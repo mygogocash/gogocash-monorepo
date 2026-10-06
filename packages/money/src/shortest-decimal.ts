@@ -80,7 +80,7 @@ export function decimalToDouble(text: string): number {
  * rounded, as JS Number() is, and that float8in keeps subnormals but refuses a
  * result that overflows to infinity or underflows to zero. This is not evidence
  * of PG behaviour: real-PG conformance stays unproven until a synthetic
- * postgres:17 check runs.
+ * postgres:18 check runs.
  */
 export function numericTextToFloat8Model(text: string): number {
   if (text === "NaN") return Number.NaN;

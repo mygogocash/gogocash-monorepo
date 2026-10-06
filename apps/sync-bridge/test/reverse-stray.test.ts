@@ -1,7 +1,7 @@
 // The reverse mirror's stray-write detector (#3016 V5a): the classifier,
 // which needs no database, and the detector suite on PGlite, one fresh
 // in-memory database per test. The pg tier runs the same suite on
-// postgres:17.
+// postgres:18.
 //
 // Every key and value is synthetic; nothing here prints a value or a hash.
 

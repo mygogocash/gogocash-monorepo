@@ -1,4 +1,4 @@
-// The local snapshot provider on a real postgres:17 with two sessions: the
+// The local snapshot provider on a real postgres:18 with two sessions: the
 // path PGlite cannot run, because it has one session and an exported
 // snapshot dies with its exporter's transaction.
 

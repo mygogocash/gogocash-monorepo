@@ -285,7 +285,7 @@ test("every download is checksum-verified and nothing is piped to a shell", () =
   assert.doesNotMatch(read(ENTRYPOINT), /\b(?:curl|wget)\b/, "the entrypoint downloads nothing");
 });
 
-test("psql 17 is the PGDG client at an exact version, behind a fingerprint-checked key", () => {
+test("psql 18 is the PGDG client at an exact version, behind a fingerprint-checked key", () => {
   const list = dockerfile();
   const runs = ofOp(list, "RUN").map((item) => item.args);
   const args = Object.fromEntries(
@@ -294,11 +294,11 @@ test("psql 17 is the PGDG client at an exact version, behind a fingerprint-check
       .filter(Boolean)
       .map((match) => [match[1], match[2]]),
   );
-  const install = runs.find((run) => /\bpostgresql-client-17=/.test(run));
-  assert.ok(install, "postgresql-client-17 is installed with an exact version");
-  const pin = /postgresql-client-17=("?)(\$\{?([A-Z0-9_]+)\}?|[^\s"]+)\1/.exec(install);
+  const install = runs.find((run) => /\bpostgresql-client-18=/.test(run));
+  assert.ok(install, "postgresql-client-18 is installed with an exact version");
+  const pin = /postgresql-client-18=("?)(\$\{?([A-Z0-9_]+)\}?|[^\s"]+)\1/.exec(install);
   const version = pin[3] ? args[pin[3]] : pin[2];
-  assert.match(version ?? "", /^17\.\d+-\d+\.pgdg\d+\.\d+\+\d+$/, "an exact 17.x PGDG package version");
+  assert.match(version ?? "", /^18\.\d+-\d+\.pgdg\d+\.\d+\+\d+$/, "an exact 18.x PGDG package version");
   assert.match(install, /\/etc\/os-release/, "the codename comes from /etc/os-release");
   assert.match(install, /VERSION_CODENAME/);
   assert.match(install, /signed-by=\/usr\/share\/postgresql-common\/pgdg\/apt\.postgresql\.org\.asc/);

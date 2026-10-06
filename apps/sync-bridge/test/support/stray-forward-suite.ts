@@ -1,7 +1,7 @@
 // The forward run's stray sink (#3016 V5b): a group applied through the real
 // applier, with the stray detector as its OwnedEventSink, records a
 // Postgres-owned write that no reverse write matches and pages it once.
-// Written once and run on PGlite (`npm test`) and on postgres:17
+// Written once and run on PGlite (`npm test`) and on postgres:18
 // (test/pg/stray-forward.pg.test.ts). Only the pg tier counts as conformance.
 // Every value is synthetic. The HMAC key is the fixed test key, never a real one.
 

@@ -1,6 +1,6 @@
 // The pg tier of the single-writer guarantee (#3020, #3012): the writer
 // suite through main() with the bridge's own lock session (src/sql/pg.ts
-// openPgLockSession) on a real postgres:17, and the lock's session rules that
+// openPgLockSession) on a real postgres:18, and the lock's session rules that
 // only a server with real sessions can show. Run only via `npm run test:pg`,
 // never in ci.yml.
 //

@@ -1,6 +1,6 @@
 // The reverse consumer (#3016 V2; plan section 8.1, ADR-0002), written once
 // and run on two engines against memoryTarget(), an in-memory Mongo double:
-// PGlite in `npm test` (test/reverse-consumer.test.ts) and a real postgres:17
+// PGlite in `npm test` (test/reverse-consumer.test.ts) and a real postgres:18
 // in the pg tier (test/pg/reverse-consumer.pg.test.ts). The pg tier also
 // passes a second-connection factory, which the concurrency and session
 // timeout cases need; without one they skip and say why. The rs0 tier

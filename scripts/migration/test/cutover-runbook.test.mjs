@@ -610,7 +610,7 @@ test("unbuilt commands are marked with the slice that lands them", () => {
 
 test("the runbook targets PlanetScale and names Neon only as the fallback", () => {
   const text = readRunbook();
-  assert.match(flat(text), /PlanetScale Postgres 17/);
+  assert.match(flat(text), /PlanetScale Postgres 18/);
   const offending = text
     .split("\n")
     .map((line, index) => ({ line, number: index + 1 }))

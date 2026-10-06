@@ -8,7 +8,7 @@
 // PGlite database. PGlite has one session, so it cannot import an exported
 // snapshot; the session stands in for the import by hiding the next group's
 // history row inside the point's transaction, as a restore before that group
-// would (the real import is proven on postgres:17 in
+// would (the real import is proven on postgres:18 in
 // test/pg/local-snapshot.pg.test.ts). Synthetic data, registers and random
 // keys only.
 

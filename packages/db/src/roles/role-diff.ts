@@ -3,7 +3,7 @@
 // Three readers and one pure comparison:
 //   - parseRoleManifest reads the CREATE ROLE, ALTER ROLE, GRANT and REVOKE
 //     statements of packages/db/roles/roles.sql into the roles, attributes and
-//     memberships a fresh apply produces. It follows PostgreSQL 17 defaults,
+//     memberships a fresh apply produces. It follows PostgreSQL 18 defaults,
 //     including PostgreSQL 16's rule that a membership's INHERIT option
 //     defaults to the member's INHERIT attribute. Anything it cannot read
 //     statically (dynamic SQL, psql meta-commands, SET ROLE, DROP ROLE) fails

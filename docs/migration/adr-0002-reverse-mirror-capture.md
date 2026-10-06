@@ -646,7 +646,7 @@ clear-halt (`clearHalt` in `src/main.ts`):
   behind a held batch lock (55P03), the start that re-applies the schema
   while a batch holds the lock, and the state check that sees a mark
   committed just before the lock need two connections, so they run only on
-  postgres:17 (`test:pg` in the conformance workflow), never on PGlite.
+  postgres:18 (`test:pg` in the conformance workflow), never on PGlite.
 
 ## Write intents and echoes (V4)
 
@@ -936,7 +936,7 @@ are no longer open at signing.
 ## Verification
 
 `test/support/reverse-enqueue-suite.ts` runs on PGlite
-(`test/reverse-enqueue.test.ts`, in `npm test`) and on a real postgres:17
+(`test/reverse-enqueue.test.ts`, in `npm test`) and on a real postgres:18
 (`test/pg/reverse-enqueue.pg.test.ts`, in the conformance workflow's
 `test:pg`). It proves:
 
@@ -981,7 +981,7 @@ gate), failed 17 of the 21 tests it had then, before the generator was written.
 
 The consumer (V2) has its own shared suite,
 `test/support/reverse-consumer-suite.ts`, run against an in-memory Mongo
-double on PGlite (`test/reverse-consumer.test.ts`) and on postgres:17
+double on PGlite (`test/reverse-consumer.test.ts`) and on postgres:18
 (`test/pg/reverse-consumer.pg.test.ts`, which adds a second connection), and
 `test/rs0/reverse-writer.rs0.test.ts` runs the production writer against a
 real mongod 8.0.28 replica set. They prove:
@@ -1032,7 +1032,7 @@ The rejection halt (V3) has a pure classifier test
 (`test/reverse-classify.test.ts`), a runner test against fakes
 (`test/reverse-runner.test.ts`), a shared suite,
 `test/support/reverse-halt-suite.ts`, run on PGlite
-(`test/reverse-halt.test.ts`) and on postgres:17
+(`test/reverse-halt.test.ts`) and on postgres:18
 (`test/pg/reverse-halt.pg.test.ts`, which adds a second connection), and
 `test/rs0/reverse-halt.rs0.test.ts` against mongod 8.0.28. They prove:
 
@@ -1058,7 +1058,7 @@ The rejection halt (V3) has a pure classifier test
   pages;
 - while HALTED, the next batch rejects `consumer-halted` without a
   statement on the outbox, a newly enqueued row stays, and nothing pages
-  again; on postgres:17 a second consumer that was busy while the first
+  again; on postgres:18 a second consumer that was busy while the first
   halted is refused the same way;
 - a transient failure that clears drains with no halt; one that persists
   backs off within its bounds and halts as transient once the budget runs
@@ -1086,7 +1086,7 @@ The rejection halt (V3) has a pure classifier test
   start on an installed schema sets `lock_timeout` first and runs no
   `ALTER`, `INSERT`, `UPDATE` or `DELETE`, and a dropped column comes back
   with the table constraint that named it;
-- on postgres:17 only: a mark behind another connection's batch lock fails
+- on postgres:18 only: a mark behind another connection's batch lock fails
   55P03 after about 5 s and marks nothing; a start re-applies the schema
   while that lock is held without waiting; and a mark committed after a
   batch began and before its `LOCK TABLE` stops that batch with
@@ -1119,7 +1119,7 @@ a start re-ran the `ALTER`, busy time ran out the budget, busy lines
 flooded (61 lines for 61 steps), the in-flight delay was 0 ms, and the
 pool-cleared classes halted as rejections. A mutant without the growth cap
 (`limit * 2`) reads 5 rows where the new case expects 4, and a mutant that
-resets the streak on busy never halts; both now fail. The postgres:17 cases
+resets the streak on busy never halts; both now fail. The postgres:18 cases
 run in the conformance workflow, not locally.
 
 The follow-up of 2026-10-04 was written test first too. Before it, an
@@ -1131,7 +1131,7 @@ unlabeled-subclass case was added; it now fails that case.
 The write ledger (V4a) has its own shared suite,
 `test/support/reverse-echo-suite.ts`, run on PGlite
 (`test/reverse-echo.test.ts`, with the hasher's unit cases) and on
-postgres:17 (`test/pg/reverse-echo.pg.test.ts`), and
+postgres:18 (`test/pg/reverse-echo.pg.test.ts`), and
 `test/rs0/reverse-echo.rs0.test.ts` on mongod 8.0.28. They prove the hash's
 exactness (null against `$unset`, Int32 against Double, 0 against -0, field
 order inside a subdocument), the matching cases above, the lost scan's
@@ -1142,7 +1142,7 @@ a write that changes nothing sends no event. Against naive stubs the unit
 and PGlite tiers failed 13 of 13 and the rs0 test 1 of 1 (#3243).
 
 The consumer's intents (V4b) are cases of the consumer suite, on PGlite and
-on postgres:17, where the intents session and the reading session are
+on postgres:18, where the intents session and the reading session are
 connections of their own to the test database (on PGlite, a second PGlite
 holds the ledger), and of `test/rs0/reverse-intents.rs0.test.ts` on mongod
 8.0.28, whose change events are matched as the forward side will match them.
@@ -1188,7 +1188,7 @@ cases and the rs0 tier 3 of 3 (every real change event was a stray). Five
 mutants now fail: no reuse (3 PGlite and 2 rs0 cases), reuse reset at each
 growth attempt (1 and 1), the session check before the intent (2), a delete
 covering only its outbox groups (1) and a replace covering only its outbox
-groups (1). The postgres:17 cases run in the conformance workflow, not
+groups (1). The postgres:18 cases run in the conformance workflow, not
 locally.
 
 The changed-image cases came from review and were written first. Before

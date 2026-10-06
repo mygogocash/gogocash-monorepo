@@ -38,7 +38,7 @@ turning on GoGoPass.
 ## Migration processor and transfer candidate (#3031)
 
 - `privacy-notice-migration-processors-addendum.bilingual.md` contains the
-  proposed §10.1 and §11 rows for the Mongo → PlanetScale Postgres 17
+  proposed §10.1 and §11 rows for the Mongo → PlanetScale Postgres 18
   migration (gate G1 of #3009): PlanetScale as the new database, Depot as the
   CI service that restores backups for verification, the Cloudflare R2 row
   widened to cover database backups, and a backup paragraph that states each

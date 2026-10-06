@@ -1,13 +1,13 @@
 // Engine outages on the real engines (#3018; plan §14.2-B "a compute restart
 // mid-group", which Amendment A1 makes a primary failover mid-group). A stage
-// child runs the bridge's real composition on rs0 and Postgres 17, and the
+// child runs the bridge's real composition on rs0 and Postgres 18, and the
 // test stops and starts the engine containers under it (docker stop, then
 // docker start, of the containers SYNC_BRIDGE_TEST_PG_CONTAINER and
 // SYNC_BRIDGE_TEST_MONGO_CONTAINER name). pg_terminate_backend, the direct
 // half of a failover, is ./commit-ambiguity.e2e.test.ts's.
 //
 // - Postgres stopped mid-group: the child stops itself inside a group's apply
-//   transaction, after its 4th statement, and the postgres:17 container is
+//   transaction, after its 4th statement, and the postgres:18 container is
 //   stopped under it: the fast shutdown ends every session, the writer
 //   lock's with it. Continued, the group's next statement fails and the lock
 //   is gone, so the bridge marks nothing. It waits for the writer lock while

@@ -1,5 +1,5 @@
 // The pg tier of the reverse consumer suite (#3016 V2): the shared suite on a
-// real postgres:17 through the production adapter (src/sql/pg.ts), with a
+// real postgres:18 through the production adapter (src/sql/pg.ts), with a
 // second connection for the concurrency cases. Run only via
 // `npm run test:pg`, never in ci.yml.
 //

@@ -120,12 +120,12 @@ table: `target-not-empty`).
 ## Image and Railway
 
 `Dockerfile` builds the loader image on the digest-pinned `mongo:8.0.28`
-base, with Node from the `NODE_SLIM_DIGEST` image and the PGDG psql 17
+base, with Node from the `NODE_SLIM_DIGEST` image and the PGDG psql 18
 client. The bake target is in no group and has no registry tag, so no
 cache-warm or deploy run builds it. Two workflows do:
 `.depot/workflows/migration-loader-image.yml` builds it on its runner for a
 PR, never pushed, and proves it with a synthetic load into a networkless
-postgres 17; `migration-image-publish.yml` runs
+postgres 18; `migration-image-publish.yml` runs
 `depot bake migration-loader` and publishes it by digest only on a founder
 dispatch. No agent publishes or deploys it.
 

@@ -24,7 +24,7 @@ import { contract, index, OBJECT_ID, path } from "./fixtures.ts";
 
 // Index parity (#3026): Mongo index definitions, from the code contracts or a
 // definitions-only live baseline, against the indexes Postgres actually holds
-// once the DDL is applied to PGlite 0.3.16 (PostgreSQL 17).
+// once the DDL is applied to PGlite 0.3.16 (PostgreSQL 17.5).
 
 const ROOT = resolve(import.meta.dirname, "..");
 const DRAFT = join(ROOT, "ddl/draft");
@@ -149,7 +149,7 @@ const outcome = (report: ParityReport) =>
     ]),
   );
 
-describe("index parity on PostgreSQL 17", () => {
+describe("index parity on PostgreSQL 18", () => {
   it("passes when Postgres holds every index the baseline implies; emitter-deferred indexes are waived and non-contract objects are out of scope", async () => {
     const schema = "parity_match";
     const catalog = await applied(

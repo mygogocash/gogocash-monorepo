@@ -11,7 +11,7 @@
 # the runner refuses COMPARE_PROVIDER=planetscale and runs only the local
 # snapshot provider. .depot/workflows/migration-compare-image.yml builds the
 # image on the runner (never pushed), smoke-tests it with no network and runs
-# one synthetic COUNTING night through it against a networkless postgres:17.
+# one synthetic COUNTING night through it against a networkless postgres:18.
 #
 # What runs: `node bin/migration-compare-nightly.ts` (the exec-form
 # ENTRYPOINT; there is no CMD, because the runner refuses any argument). It

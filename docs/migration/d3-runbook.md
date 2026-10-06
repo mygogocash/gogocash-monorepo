@@ -1,6 +1,6 @@
 # D3 backfill rehearsal runbook (#3022)
 
-D3 loads one mongodump archive into an empty Postgres 17 target, verifies the
+D3 loads one mongodump archive into an empty Postgres 18 target, verifies the
 load and records how long both took
 ([zero-loss plan §6](./zero-loss-plan.md#6-stage-d3-full-backfill-rehearsals--2--3-ew-repeatable)).
 The loader is `apps/migration-loader` (`@gogocash/migration-loader`). Every
@@ -216,7 +216,7 @@ The roughly 1.5M-document run is manual and never runs in CI (with `CI`
 set, more than 20,000 documents is refused). On PGlite its record says
 `pglite-synthetic` and is not budget evidence; PGlite also holds the whole
 database in memory, so the full-size run needs `--target psql`. The
-feasibility number comes from `--target psql` against a local postgres 17
+feasibility number comes from `--target psql` against a local postgres 18
 (builtin C.UTF-8) with synthetic data only. Not measured yet.
 
 | Run (not budget evidence)      | Documents | T_etl | T_verify | Sum    |
@@ -226,7 +226,7 @@ feasibility number comes from `--target psql` against a local postgres 17
 ## Rehearsals 1 and 2: the Depot workflow
 
 Rehearsals 1 and 2 run in `.depot/workflows/migration-rehearsal.yml`. It loads
-into an ephemeral postgres 17 container with no network, inside the Depot job.
+into an ephemeral postgres 18 container with no network, inside the Depot job.
 Depot never connects to `gogocash-prod`.
 
 **Order.** Rehearsal 1, then rehearsal 2, each on the newest archive taken
@@ -287,7 +287,7 @@ The job runs these steps in order, and the order is the control
    fetch.
 7. Fetch the archive and verify its checksum. This is the only step that sees
    the read-only backup credentials.
-8. Start postgres 17 with no network, builtin C.UTF-8.
+8. Start postgres 18 with no network, builtin C.UTF-8.
 9. Load, verify, write the rehearsal record and upload the value-free
    reports (kept 7 days). The loader's spool, which holds disposed rows in
    plaintext, lives under the archive's work directory (`TMPDIR`).
@@ -306,7 +306,7 @@ a new `main_sha`.
 Rehearsal 3 runs in the private `migration-loader` Railway service
 ([§2.3](./zero-loss-plan.md#23-where-things-run-control-surfaces)). Under
 [Amendment A1](./approved-program.md#amendment-a1) it loads into a
-`rehearsal-<date>` branch of `gogocash-prod` on PlanetScale Postgres 17, not a
+`rehearsal-<date>` branch of `gogocash-prod` on PlanetScale Postgres 18, not a
 Neon branch. Every step marked **Founder** happens outside any agent, and no
 agent or MCP server ever gets access to the branch.
 
@@ -321,7 +321,7 @@ agent or MCP server ever gets access to the branch.
    The loader runs `CREATE EXTENSION IF NOT EXISTS` for each extension its
    plan needs before any DDL. The list is `pg_trgm` today, for the
    `involve_shops` text index; it is verified available on PlanetScale
-   Postgres 17.11 (A1), and the D1 exit record is in
+   Postgres 18.6 (A1.10), and the D1 exit record is in
    [data-contracts.md](./data-contracts.md#extensions-d1-exit-3026).
    UNVERIFIED: whether `etl_loader` may create it on the branch (spike S7);
    a refused CREATE EXTENSION fails the load before any table exists. A
@@ -386,4 +386,4 @@ criterion 1).
 - The scheduled live rehearsal-branch age run waits until the founder
   records the branch-list source at G3 (step 7). `--live` makes no request.
 - Whether the 10-minute budget is feasible at about 1.5M documents. No
-  postgres 17 synthetic run has been recorded.
+  postgres 18 synthetic run has been recorded.

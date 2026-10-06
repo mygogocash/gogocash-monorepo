@@ -11,7 +11,7 @@
  * pins the Railway deploy keys. It also proves on PGlite that the synthetic
  * night the image workflow writes with test/support/night-fixture.ts is
  * COUNTING. The image itself is built, smoke-tested and run on that night
- * against a postgres:17 sidecar by .depot/workflows/migration-compare-image.yml.
+ * against a postgres:18 sidecar by .depot/workflows/migration-compare-image.yml.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -669,7 +669,7 @@ test("the written night is COUNTING through main, read from its files as the ima
 
   // The workflow's order: the seed, the held snapshot, then group 2. PGlite
   // has one session, so snapshotStandIn hides group 2 inside the point's
-  // transaction, as the snapshot exported before it does on postgres:17.
+  // transaction, as the snapshot exported before it does on postgres:18.
   const conn = await pgliteConnection();
   try {
     await runSqlScript(conn, readFileSync(file("seed"), "utf8"));

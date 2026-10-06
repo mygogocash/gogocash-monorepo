@@ -47,7 +47,7 @@ the same checks as specs:
   contract edited by hand.
 - `packages/db/test/draft-ddl.spec.ts` validates every contract against
   `contracts/contract.schema.json`, checks the draft is exactly what
-  `generate:ddl` writes, and applies all of it to PostgreSQL 17 (PGlite): the
+  `generate:ddl` writes, and applies all of it to PostgreSQL 18 (PGlite): the
   schema files, then `sync.sql`, then `write-rules.sql`.
 
 ## Failure codes
@@ -464,7 +464,7 @@ availability on the PlanetScale fallback.
 
 | Extension | Used by                                                                         | Availability                                                                                                   | Created by                                                                                                                                 |
 | --------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `pg_trgm` | The text index `catalog.involve_shops__shopName_text` (`gin_trgm_ops`, above). | Verified on PlanetScale Postgres 17.11 ([Amendment A1](./approved-program.md#amendment-a1), Extensions row). | `ddl/draft/catalog.sql`, before its tables, and the D3 loader before any DDL (`TargetPlan.extensions`, [d3-runbook](./d3-runbook.md) step 2). |
+| `pg_trgm` | The text index `catalog.involve_shops__shopName_text` (`gin_trgm_ops`, above). | PlanetScale docs list `pg_trgm` 1.6 on Postgres 18.6 (`CREATE EXTENSION`, no restart; read 2026-10-06). Vanilla `postgres:18.6` CI creates it (`pg18-proof.yml`). Cluster create on `gogocash-prod` is UNVERIFIED until G3 / S7 ([Amendment A1](./approved-program.md#amendment-a1), Extensions row; [A1.11](./approved-program.md#amendment-a111)). | `ddl/draft/catalog.sql`, before its tables, and the D3 loader before any DDL (`TargetPlan.extensions`, [d3-runbook](./d3-runbook.md) step 2). |
 
 Nothing else is used. The class-key functions and the presence and
 write-rule triggers are PL/pgSQL, which every PostgreSQL ships.

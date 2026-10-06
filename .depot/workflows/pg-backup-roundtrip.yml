@@ -1,7 +1,7 @@
 name: PG Backup Round Trip
 
 # Synthetic proof of the Postgres backup scripts (#3023, Amendment A1): a
-# source and a target postgres:17 container, a synthetic seed with concurrent
+# source and a target postgres:18 container, a synthetic seed with concurrent
 # writes during the dump, the producer image (scripts/pg-backup/Dockerfile,
 # built here and never pushed) running its baked pg-r2-backup.sh against fake
 # R2, then scripts/pg-backup/pg-restore-verify.sh into the target. Synthetic
@@ -34,9 +34,9 @@ jobs:
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15
     env:
-      # PG17_IMAGE in scripts/ci-workflows.test.mjs; pg-restore-drill.yml runs
-      # the same image. The OCI index digest of postgres:17.11.
-      PG_IMAGE: "postgres:17.11@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f"
+      # PG18_IMAGE in scripts/ci-workflows.test.mjs; pg-restore-drill.yml runs
+      # the same image. The OCI index digest of postgres:18.6.
+      PG_IMAGE: "postgres:18.6@sha256:6737476511d43c91c7cee9aa027b5d30458b7ed0f3af663ff8715c14ce4355b6"
       # The producer image, under a local tag scoped to this run. It exists
       # only in this runner's Docker: no login, no registry, no push.
       PRODUCER_IMAGE: pgrt-producer:depot-${{ github.run_id }}-${{ github.run_attempt }}

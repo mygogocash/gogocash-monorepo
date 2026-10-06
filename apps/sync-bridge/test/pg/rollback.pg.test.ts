@@ -1,5 +1,5 @@
 // The pg tier of the rollback planner and executor (#3016 V6c): the shared
-// suite on a real postgres:17 through the production adapter
+// suite on a real postgres:18 through the production adapter
 // (src/sql/pg.ts), plus what PGlite's single backend cannot show: step 1
 // terminating a live session of the fence role, which then cannot write. Run
 // only via `npm run test:pg`, never in ci.yml.

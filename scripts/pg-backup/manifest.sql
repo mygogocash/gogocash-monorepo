@@ -35,7 +35,7 @@
 -- pg_dump zeroes its own server-side timeouts; this session does the same, so a
 -- role or database default cannot cancel the single long statement below or
 -- end the transaction that holds the snapshot (transaction_timeout needs
--- PostgreSQL 17, the supported floor). The producer bounds the session from
+-- PostgreSQL 18, the supported floor). The producer bounds the session from
 -- the client instead. lock_timeout stays bounded, as pg_dump's
 -- --lock-wait-timeout, so a lock queued behind DDL fails the run rather than
 -- waiting forever.

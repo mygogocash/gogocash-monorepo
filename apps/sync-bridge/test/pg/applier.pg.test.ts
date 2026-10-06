@@ -1,5 +1,5 @@
 // The pg tier: the shared applier suite and the kill test, at both cut
-// points, on a real postgres:17 through the production adapter
+// points, on a real postgres:18 through the production adapter
 // (src/sql/pg.ts). Run only via `npm run test:pg`, never in ci.yml.
 //
 // SYNC_BRIDGE_TEST_PG_URL names a disposable server, for example

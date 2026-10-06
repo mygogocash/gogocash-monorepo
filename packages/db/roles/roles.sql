@@ -1,6 +1,6 @@
 -- SQL role manifest for the production database (#3024, gate G3).
 --
--- Target: PlanetScale Postgres 17 (approved program Amendment A1; Neon is the
+-- Target: PlanetScale Postgres 18 (approved program Amendment A1; Neon is the
 -- fallback). Role names follow the approved program §4 (least privilege) and
 -- the zero-loss plan §2.3. The provider-created default `postgres` role is
 -- break-glass only (A1.3, Roles row); no service connects as it, and it is the
@@ -33,7 +33,7 @@
 --   sync tables exist, the install runs only the owner's part
 --   (functionOwnerGrantStatements). It runs again at each flip and at
 --   rollback step 5.
--- - PUBLIC keeps its PostgreSQL 17 defaults on purpose until D1 final
+-- - PUBLIC keeps its PostgreSQL 18 defaults on purpose until D1 final
 --   (#3026): CONNECT and TEMPORARY on the database and USAGE on schema
 --   public. PUBLIC already lacks CREATE on both, so the #3024 spec's baseline
 --   REVOKEs would change only USAGE on public. A database-level REVOKE must

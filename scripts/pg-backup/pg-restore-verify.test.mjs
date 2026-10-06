@@ -5,7 +5,7 @@
 // with the real sha256sum. No database, no network. Each fake appends one line
 // per call to $FAKE_LOG so a test can assert order, arguments and the absence
 // of a call. The real restore is proven by synthetic-roundtrip.sh on two
-// postgres:17 containers in the PG Backup Round Trip workflow.
+// postgres:18 containers in the PG Backup Round Trip workflow.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";

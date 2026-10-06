@@ -5,7 +5,7 @@
 // definitions only, never a row of data.
 //
 // The reader works over the smallest client both PGlite and node-postgres
-// satisfy, so CI runs it on PGlite 0.3.16 (PostgreSQL 17) and a later run can
+// satisfy, so CI runs it on PGlite 0.3.16 (PostgreSQL 17.5) and a later run can
 // point it at a real branch database unchanged.
 
 export interface CatalogClient {

@@ -2,7 +2,7 @@
 
 The forward mirror of stage D4 of the Mongo to PlanetScale Postgres migration
 (#3020, [zero-loss plan](../../docs/migration/zero-loss-plan.md) §6.1, §7 and
-§7.1). It reads one MongoDB change stream and applies it to Postgres 17 through
+§7.1). It reads one MongoDB change stream and applies it to Postgres 18 through
 one ordered applier: each closed group (a transaction, or one batched write) is
 folded per document and written, with the resume token and a checkpoint
 history row, in one Postgres transaction.
@@ -1135,9 +1135,9 @@ no table grant (runbook section 9).
   fixture itself: plain GRANTs to `bridge_rw` only, every table and sequence
   `sync-schema.sql` creates, and each typed table column by column as the D1
   emitter writes it. `test/pg/least-privilege.pg.test.ts` runs the suite on
-  Postgres 17 with the bridge connecting as the role itself.
+  Postgres 18 with the bridge connecting as the role itself.
 - **A PGlite gap.** PGlite 0.3.16 lets no non-superuser read `pg_database`,
-  which the writer lock's confirmation reads and every PostgreSQL 17 server
+  which the writer lock's confirmation reads and every PostgreSQL 18 server
   lets PUBLIC read, so on PGlite the lock's own statements run as the
   superuser. The pg tier runs them as the role.
 - **UNVERIFIED on PlanetScale:** whether its default role may grant EXECUTE
@@ -1236,7 +1236,7 @@ SYNC_BRIDGE_TEST_MONGO_URI='mongodb://127.0.0.1:27017/?replicaSet=rs0&directConn
   SYNC_BRIDGE_TEST_AUTH_MONGO_URI='mongodb://127.0.0.1:27018/?directConnection=true' \
   SYNC_BRIDGE_TEST_MONGO_INITIATE=1 SYNC_BRIDGE_REQUIRE_MONGO=1 npm run test:rs0 -w @gogocash/sync-bridge
 
-# Postgres engine: against a disposable Postgres 17, including the
+# Postgres engine: against a disposable Postgres 18, including the
 # single-writer suite with the bridge's own lock session and two real sessions,
 # and the least-privilege suite as a LOGIN role holding only the grants fixture
 # (the URL's user must be able to create databases and roles).
@@ -1244,7 +1244,7 @@ SYNC_BRIDGE_TEST_PG_URL='postgres://postgres@127.0.0.1:5432/postgres' \
   SYNC_BRIDGE_REQUIRE_PG=1 npm run test:pg -w @gogocash/sync-bridge
 
 # e2e crash tier (#3018): kill -9 at every stage on rs0 and a file-backed
-# PGlite, or on Postgres 17 when SYNC_BRIDGE_TEST_PG_URL is set (the
+# PGlite, or on Postgres 18 when SYNC_BRIDGE_TEST_PG_URL is set (the
 # terminate cases need it and are skipped on PGlite). A few minutes.
 SYNC_BRIDGE_TEST_MONGOD=~/Developer/gogocash-worktrees/mongodb/mongodb-macos-aarch64--8.0.28/bin/mongod \
   SYNC_BRIDGE_REQUIRE_MONGO=1 npm run test:e2e -w @gogocash/sync-bridge
@@ -1356,7 +1356,7 @@ The store is a file-backed PGlite under the temp directory, or a fresh
 database on `SYNC_BRIDGE_TEST_PG_URL` (a loopback Postgres, never argv) for
 the real-engine variant. The rs0-tier soak picks its store the same way, and
 the [conformance workflow](#conformance-workflow) gives it the URL, so there
-it runs on postgres:17. Exit 0 is PASS, 1 FAIL, 2 a bad invocation. The 1 h
+it runs on postgres:18. Exit 0 is PASS, 1 FAIL, 2 a bad invocation. The 1 h
 result (verdict, kills, diffs) is recorded on #3020.
 
 ### bridge_cdc privileges
@@ -1477,9 +1477,9 @@ by the (file, name) pair `node:test` reports for it, and only tests of the
 conformance workflow's tiers (rs0, Postgres and e2e) count. In that workflow
 an rs0 test proves the Mongo side on mongod 8.0.28, and its Postgres side
 runs on PGlite unless the test takes `SYNC_BRIDGE_TEST_PG_URL`: the soak
-does, so the model case runs on postgres:17, while the fidelity corpus's
+does, so the model case runs on postgres:18, while the fidelity corpus's
 `raw.docs` and typed checks run on PGlite. Postgres-tier tests run on
-postgres:17 and e2e tests on both. A unit-tier test proves the logic, so it
+postgres:18 and e2e tests on both. A unit-tier test proves the logic, so it
 is named in a pending reason, never as coverage.
 When only part of a case is proven, the case has several entries, each
 saying which part: the A1 primary failover's direct-connection half is
@@ -1526,7 +1526,7 @@ archive-age helper and the ledger checker the bridge imports) or
 `docs/migration/zero-loss-plan.md` (the §14.2-B list the case registry
 reads), and on manual dispatch; it has no schedule. It starts the
 `docker-compose.e2e.yml` mongod pin (`mongo:8.0.28@sha256:5351bff2…`) as `rs0`
-and `postgres:17.11@sha256:d74eeac9…` with the C.UTF-8 builtin locale, both on
+and `postgres:18.6@sha256:d74eeac9…` with the C.UTF-8 builtin locale, both on
 the runner's loopback, after the hidden-code scan and `npm ci
 --ignore-scripts`, and the [case registry](#142-b-case-registry) check before
 any container starts. Every mongod runs with
@@ -1548,7 +1548,7 @@ timeout 30 minutes). Each tier writes its results file, and a last step under
 `if: always()`, before the cleanup, writes the §14.2-B step summary.
 `scripts/ci-workflows.test.mjs` pins all of it, including the exact Postgres image string, so changing the digest
 means changing the pin in the same review. The pin cannot prove a digest is
-real offline: this one is the `postgres:17` index digest Docker Hub reported
+real offline: this one is the `postgres:18` index digest Docker Hub reported
 on 2026-10-03.
 
 ## Image and Railway config

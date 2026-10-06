@@ -12,7 +12,7 @@
 //
 //   node apps/migration-compare/test/support/night-fixture.ts <dir>
 //
-// and runs it through the image against a postgres:17 sidecar;
+// and runs it through the image against a postgres:18 sidecar;
 // test/image.test.ts proves on PGlite that the written night is COUNTING.
 
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
@@ -175,7 +175,7 @@ export async function runSqlScript(conn: SqlQueryable, sql: string): Promise<voi
  * cannot import an exported snapshot: the local provider's BEGIN becomes a
  * writable BEGIN and its SET TRANSACTION SNAPSHOT hides every group after
  * group 1, as a snapshot exported before group 2 would; the provider's
- * ROLLBACK undoes it. The real import is proven on postgres:17
+ * ROLLBACK undoes it. The real import is proven on postgres:18
  * (test/pg/local-snapshot.pg.test.ts).
  */
 export function snapshotStandIn(

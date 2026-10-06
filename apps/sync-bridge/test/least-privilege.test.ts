@@ -9,7 +9,7 @@
 //
 // One exception, PGlite's and not the bridge's: PGlite 0.3.16 lets no
 // non-superuser read its shared catalogs (pg_database, pg_tablespace), and a
-// GRANT on one fails, where every PostgreSQL 17 server lets PUBLIC read them
+// GRANT on one fails, where every PostgreSQL 18 server lets PUBLIC read them
 // (the test below pins the gap). The writer lock's confirmation reads
 // pg_database, so here each of the lock's statements runs in a transaction
 // of its own under SET LOCAL SESSION AUTHORIZATION of the superuser, which
@@ -86,7 +86,7 @@ leastPrivilegeSuite(async () => {
   };
 }, "pglite");
 
-test("PGlite's gap the harness works around: a non-superuser cannot read pg_database, which every PostgreSQL 17 server lets PUBLIC read", async () => {
+test("PGlite's gap the harness works around: a non-superuser cannot read pg_database, which every PostgreSQL 18 server lets PUBLIC read", async () => {
   const db = new PGlite();
   const sql = pgliteSqlClient(db);
   try {

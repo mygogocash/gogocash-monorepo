@@ -1,7 +1,7 @@
 // The global halt on the real engines (#3018; plan §7 "Errors": without the
 // raw zone, a transform error halts the whole stream at the last committed
 // checkpoint and pages; §14.2-B "a global halt"). A stage child runs the
-// bridge's real composition on rs0 and Postgres 17 (or a file-backed PGlite)
+// bridge's real composition on rs0 and Postgres 18 (or a file-backed PGlite)
 // with its real dead-man and pager on the loopback HTTPS stub
 // (../support/https-stub.ts).
 //

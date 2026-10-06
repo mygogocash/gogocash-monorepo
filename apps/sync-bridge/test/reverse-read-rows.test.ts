@@ -1,6 +1,6 @@
 // The reverse reader on PGlite, one fresh in-memory database per test
 // (#3016 R1). The shared suite is test/support/reverse-read-rows-suite.ts;
-// the pg tier runs it on a real postgres:17.
+// the pg tier runs it on a real postgres:18.
 
 import { PGlite } from "@electric-sql/pglite";
 

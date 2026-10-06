@@ -1,7 +1,7 @@
 // The reverse mirror's write ledger (#3016 V4a; plan section 8.1 "Echoes",
 // §11.2): sync.mirror_writes, recordIntent, matchEcho, findLost and purge,
 // written once and run on two engines: PGlite in `npm test`
-// (test/reverse-echo.test.ts) and a real postgres:17 in the pg tier
+// (test/reverse-echo.test.ts) and a real postgres:18 in the pg tier
 // (test/pg/reverse-echo.pg.test.ts). The rs0 tier
 // (test/rs0/reverse-echo.rs0.test.ts) proves the keyed paths hash against
 // real change events.

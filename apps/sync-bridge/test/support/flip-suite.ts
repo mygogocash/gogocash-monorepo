@@ -1,6 +1,6 @@
 // The flip planner and executor (#3016 V6b; plan sections 8 and 8.1), written
 // once and run on two engines: PGlite in `npm test` (test/flip-plan.test.ts)
-// and a real postgres:17 in the pg tier (test/pg/flip.pg.test.ts). Each test
+// and a real postgres:18 in the pg tier (test/pg/flip.pg.test.ts). Each test
 // gets its own database and role names from `makeSql`, and closes them.
 //
 // A correct install is the forward store with one committed group that

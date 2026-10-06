@@ -231,10 +231,10 @@ rows kept, and names steps 4 and 6 to 9 as outside the planner.
 ```sh
 cd apps/sync-bridge
 node --test test/flip-plan.test.ts                                         # PGlite
-SYNC_BRIDGE_TEST_PG_URL=... node --test test/pg/flip.pg.test.ts           # postgres:17 (conformance workflow)
+SYNC_BRIDGE_TEST_PG_URL=... node --test test/pg/flip.pg.test.ts           # postgres:18 (conformance workflow)
 SYNC_BRIDGE_TEST_MONGOD=<mongod 8.0.28> node --test test/rs0/flip.rs0.test.ts
 node --test test/flip-rollback.test.ts                                     # PGlite
-SYNC_BRIDGE_TEST_PG_URL=... node --test test/pg/rollback.pg.test.ts       # postgres:17 (conformance workflow)
+SYNC_BRIDGE_TEST_PG_URL=... node --test test/pg/rollback.pg.test.ts       # postgres:18 (conformance workflow)
 SYNC_BRIDGE_TEST_MONGOD=<mongod 8.0.28> node --test test/rs0/rollback.rs0.test.ts
 ```
 

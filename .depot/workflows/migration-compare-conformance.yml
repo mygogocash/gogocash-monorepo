@@ -1,7 +1,7 @@
 name: Migration Compare Conformance
 
 # The nightly compare's real-Postgres tier (#3017): test:pg of
-# @gogocash/migration-compare against a fresh, digest-pinned postgres:17 on
+# @gogocash/migration-compare against a fresh, digest-pinned postgres:18 on
 # runner loopback. It proves what PGlite cannot (PGlite has one session): a
 # second session imports a snapshot exported by the first, sees the data as of
 # the export, is refused writes, and the restored-seq guard aborts on a wrong
@@ -29,7 +29,7 @@ concurrency:
 
 jobs:
   conformance:
-    name: Migration compare · Postgres 17 tier
+    name: Migration compare · Postgres 18 tier
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15
     steps:
@@ -63,11 +63,12 @@ jobs:
       - name: Install dependencies (no lifecycle scripts)
         run: npm ci --ignore-scripts --include=dev
 
-      # The postgres:17 index digest the #3020 scout read on 2026-10-03.
-      - name: Start Postgres 17
+      # The postgres:18 index digest Docker Hub reported on 2026-10-06
+      # (postgres:18 == postgres:18.6).
+      - name: Start Postgres 18
         run: |
           set -euo pipefail
-          docker run -d --name compare-pg -e POSTGRES_HOST_AUTH_METHOD=trust -e LANG=C.UTF-8 -p 127.0.0.1:55432:5432 postgres:17@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f
+          docker run -d --name compare-pg -e POSTGRES_HOST_AUTH_METHOD=trust -e LANG=C.UTF-8 -p 127.0.0.1:55432:5432 postgres:18@sha256:6737476511d43c91c7cee9aa027b5d30458b7ed0f3af663ff8715c14ce4355b6
 
       # Checked over TCP: the image's init-time server listens on its socket
       # only, so a TCP answer means the final server is up.

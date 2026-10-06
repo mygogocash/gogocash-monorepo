@@ -1,5 +1,5 @@
 // The pg tier of the flip grant generator (#3016 V6d): the shared suite on a
-// real postgres:17 through the production adapter (src/sql/pg.ts). Run only
+// real postgres:18 through the production adapter (src/sql/pg.ts). Run only
 // via `npm run test:pg`, never in ci.yml.
 //
 // SYNC_BRIDGE_TEST_PG_URL names a disposable server whose user may create

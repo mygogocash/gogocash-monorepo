@@ -813,7 +813,7 @@ export async function rewindCheckpoint(scenario: Scenario, back: number): Promis
 
 /**
  * The engine containers ./outage.e2e.test.ts stops and starts, by name: the
- * conformance workflow's postgres:17 and rs0 mongod. Without one, the cases
+ * conformance workflow's postgres:18 and rs0 mongod. Without one, the cases
  * that need it skip, unless SYNC_BRIDGE_REQUIRE_OUTAGE=1 fails them instead.
  */
 export const PG_CONTAINER = process.env.SYNC_BRIDGE_TEST_PG_CONTAINER || undefined;
@@ -827,7 +827,7 @@ const DOCKER_TIMEOUT_MS = 180_000;
 
 export interface EngineContainer {
   /**
-   * docker stop: the engine shuts down (postgres:17 stops on SIGINT, a fast
+   * docker stop: the engine shuts down (postgres:18 stops on SIGINT, a fast
    * shutdown that ends every session; mongod on SIGTERM, cleanly) and the
    * container's published port closes, so a new connection is refused.
    */

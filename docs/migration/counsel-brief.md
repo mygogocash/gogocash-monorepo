@@ -1,6 +1,6 @@
 # Counsel brief: the migration's open PDPA questions (#3034)
 
-The Mongo → PlanetScale Postgres 17 migration ([zero-loss plan](./zero-loss-plan.md),
+The Mongo → PlanetScale Postgres 18 migration ([zero-loss plan](./zero-loss-plan.md),
 read through [Amendment A1](./approved-program.md#amendment-a1)) cannot copy
 production-derived data into a new processor until counsel has answered the
 questions below. Plan [§2.0](./zero-loss-plan.md#20-executors) makes counsel an
@@ -31,7 +31,7 @@ question below has a recorded answer or a date for one, in the
 - **What moves.** All application data now in MongoDB on Railway (Singapore),
   about 1.3 GB and 1.49M documents for under 1,000 members
   ([plan §1](./zero-loss-plan.md#1-facts-that-shape-the-plan)), is copied into
-  PlanetScale Postgres 17 in AWS Singapore. Both stores run side by side until
+  PlanetScale Postgres 18 in AWS Singapore. Both stores run side by side until
   MongoDB is decommissioned, and erasure has to reach both
   ([plan §11](./zero-loss-plan.md#11-pdpa-across-two-stores)).
 - **New processors and locations.** PlanetScale (the database; its

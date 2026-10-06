@@ -1,4 +1,4 @@
-# G3 checklist: create `gogocash-prod` on PlanetScale Postgres 17
+# G3 checklist: create `gogocash-prod` on PlanetScale Postgres 18
 
 Gate G3 ([zero-loss plan §2.1](./zero-loss-plan.md#21-gates), read through
 [Amendment A1](./approved-program.md#amendment-a1-2026-10-02-database-vendor))
@@ -72,7 +72,7 @@ leak warning to its output.
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | Name          | `gogocash-prod`                                                                                                                                | Zero-loss plan G3                                                                                                                   |
 | Engine        | Postgres                                                                                                                                       | Amendment A1                                                                                                                        |
-| Major version | **17, selected explicitly.** New databases default to the latest version (18.6), and there is no in-place major upgrade.                       | [A1.3](./approved-program.md#a13-mapping-neon-assumption-to-planetscale-postgres), Version row                                      |
+| Major version | **18** (PlanetScale create-screen default **18.6**). Do not select 17. There is no in-place major upgrade.                                    | [A1.3](./approved-program.md#a13-mapping-neon-assumption-to-planetscale-postgres), Version row; [A1.10](./approved-program.md#amendment-a110) |
 | Region        | AWS ap-southeast-1 (Singapore)                                                                                                                 | A1.3, Region row                                                                                                                    |
 | Cluster       | HA: a primary plus two replicas across three availability zones. The smallest HA SKU that passes spike S3 for D3/D4; the P0-sized SKU at T-30. | A1.3, Availability row; [A1.5](./approved-program.md#a15-revised-cost-rows-monthly-list-prices-2026-10-02-replace-with-p0-invoices) |
 
@@ -115,7 +115,7 @@ PGCONN='host=<host> port=5432 dbname=<database> user=postgres sslmode=verify-ful
 psql "$PGCONN" -X -c 'SHOW server_version;'
 ```
 
-- [ ] Record the point release that `SHOW server_version` prints (17.x).
+- [ ] Record the point release that `SHOW server_version` prints (18.x).
 - [ ] `sslmode=verify-full` must succeed. Whether PlanetScale's server
       certificate verifies against the system trust store is UNVERIFIED; if it
       does not, use the CA file PlanetScale documents, never a weaker sslmode.
@@ -172,6 +172,37 @@ Any later Postgres client adds a row to this table and ships the same
 assertion, with the migration-compare checks, before it first connects to
 `gogocash-prod`.
 
+<a id="4b-cursor-checks-immediately-after-create"></a>
+
+## 4b. Cursor checks immediately after create
+
+These can only run against the live `gogocash-prod` cluster. Vanilla
+`postgres:18.6` CI (`pg18-proof.yml`) does not prove PlanetScale-only
+behaviour. Cursor runs this list right after step 4 succeeds, before
+applying `roles.sql`. No ledger is signed here. The leak warning applies:
+never print a password, connection string, or hostname into chat, a ticket,
+or the ledger.
+
+Reuse the step-4 conninfo (`sslmode=verify-full`). If `sslrootcert=system`
+fails, switch to the CA file PlanetScale documents and record that; never
+weaken `sslmode`.
+
+| # | Check | Exact command | Pass if |
+| - | ----- | ------------- | ------- |
+| C1 | Point release | `psql "$PGCONN" -X -At -c 'SHOW server_version;'` | Output starts with `18.6` |
+| C2 | `postgres` is not SUPERUSER | `psql "$PGCONN" -X -At -c "SELECT rolsuper, rolcreaterole, rolcreatedb, rolinherit, rolcanlogin, rolreplication, rolbypassrls FROM pg_roles WHERE rolname = 'postgres';"` | `f\|t\|t\|t\|t\|t\|t` (PlanetScale docs: `NOSUPERUSER CREATEDB CREATEROLE INHERIT LOGIN REPLICATION BYPASSRLS`). Any other tuple is recorded; do not invent an allowlist change from this row alone |
+| C3 | Stock + provider roles vs allowlist | Same snapshot path as [step 6](#6-snapshot-the-roles-and-diff-them-against-the-manifest), **before** applying `roles.sql`: `npm run --silent roles:diff -w @gogocash/db -- --print-query > "$TMPDIR/g3-pre-roles.sql"` then `psql "$PGCONN" -X -At -f "$TMPDIR/g3-pre-roles.sql" > "$TMPDIR/g3-pre-roles.json"` then `npm run --silent roles:diff -w @gogocash/db -- --snapshot "$TMPDIR/g3-pre-roles.json" --json`. Exit **1** (FAIL) is expected: `missing_roles` is every manifest role. Read `allowlisted_roles`, `extra_roles`, and `extra_memberships` only | `allowlisted_roles` names include `postgres` and `pg_signal_autovacuum_worker`. `extra_roles` / `extra_memberships` hold PlanetScale-only names (PlanetScale docs grant stock `pg_*` roles to `pscale_superuser` WITH ADMIN OPTION). List those extras for a follow-up allowlist PR that cites this snapshot. Do not add them by guess before this JSON exists |
+| C4 | Always-on PlanetScale extensions | `psql "$PGCONN" -X -c "SELECT extname FROM pg_extension WHERE extname IN ('pgextwlist','pginsights','pg_pscale_utils','pg_strict') ORDER BY 1;"` | All four names present (PlanetScale docs: PlanetScale Extensions, cannot be disabled) |
+| C5 | Plan extensions available | `psql "$PGCONN" -X -c "SELECT name, default_version, installed_version FROM pg_available_extensions WHERE name IN ('pg_trgm','pgcrypto','uuid-ossp','citext','unaccent','pg_stat_statements') ORDER BY 1;"` | Six rows. Docs expect default_version pgcrypto 1.4, uuid-ossp 1.1, citext 1.8, pg_trgm 1.6, unaccent 1.1, pg_stat_statements 1.12 |
+| C6 | `CREATE EXTENSION` for trusted plan set | `psql "$PGCONN" -X -v ON_ERROR_STOP=1 -c 'CREATE EXTENSION IF NOT EXISTS pgcrypto; CREATE EXTENSION IF NOT EXISTS "uuid-ossp"; CREATE EXTENSION IF NOT EXISTS citext; CREATE EXTENSION IF NOT EXISTS pg_trgm; CREATE EXTENSION IF NOT EXISTS unaccent;'` | Exit 0. `pg_stat_statements` is **not** in this command: dashboard enable + restart first (PlanetScale docs: pg_stat_statements), then `CREATE EXTENSION IF NOT EXISTS pg_stat_statements;` as C6b |
+| C7 | `pg_strict` GUC exists | `psql "$PGCONN" -X -c "SELECT name FROM pg_settings WHERE name LIKE 'pg_strict.%' ORDER BY 1;"` | At least `pg_strict.require_where_on_update` and `pg_strict.require_where_on_delete`. Per-role `ALTER ROLE … SET` for SQL-created roles is S7, after step 5 |
+| C8 | Collation / ICU | `psql "$PGCONN" -X -c "SELECT datcollate, datctype, datlocprovider FROM pg_database WHERE datname = current_database(); SHOW icu_validation_level;"` | Record the tuple. Nondeterministic ICU collations (Mongo index baseline) stay UNVERIFIED until S7; `COLLATE "C"` in DDL is unchanged |
+| C9 | Protocol / checksums | `psql "$PGCONN" -X -c "SHOW server_version; SHOW data_checksums; SELECT version();"` | `data_checksums` is `on` (Postgres 18 default). Record wire protocol only if `SHOW` exposes it; libpq still defaults to 3.0 |
+
+After C1–C9, continue at [step 5](#5-apply-the-role-manifest). After the apply, step 6 `roles:diff` must PASS. If it FAIL on extra PlanetScale roles or memberships, fix the allowlist in a reviewed PR that cites the snapshot; do not drop provider roles.
+
+S7 (fence canary, `pg_terminate_backend` from the admin role, `pg_current_wal_insert_lsn()` from an app role, `pg_strict` on SQL-created roles, ICU) still waits for those roles to exist and is not part of this immediate list.
+
 ## 5. Apply the role manifest
 
 [`packages/db/roles/roles.sql`](../../packages/db/roles/roles.sql) creates:
@@ -219,7 +250,7 @@ psql "$PGCONN" -X -v ON_ERROR_STOP=1 -f packages/db/roles/roles.sql
 - [ ] If the `postgres` role is not a superuser, PostgreSQL 16 and later grant
       it each role it creates WITH ADMIN OPTION. The allowlist accounts for
       exactly those rows (`creator_admin_grants`, UNVERIFIED).
-- [ ] PUBLIC keeps the PostgreSQL 17 defaults until D1 final (#3026):
+- [ ] PUBLIC keeps the PostgreSQL 18 defaults until D1 final (#3026):
       CONNECT and TEMPORARY on the database and USAGE on schema `public`. The
       manifest header says why; no step here revokes them.
 
@@ -276,7 +307,7 @@ A1.7 lists what the G3 checklist records.
 
 | Item                                                 | Status                                                                                                                                                          |
 | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Major version (17) and point release                 | From `SHOW server_version` in step 4 and the version JSON (below)                                                                                               |
+| Major version (18) and point release                 | From `SHOW server_version` in step 4 and the version JSON (below)                                                                                               |
 | Region (AWS ap-southeast-1, step 1)                  | From the region JSON (below)                                                                                                                                    |
 | HA topology (a primary and two replicas, step 1)     | From the HA topology JSON (below)                                                                                                                               |
 | Backup schedule and the resulting PITR window        | From the backup schedule JSON (below). Default: 2 days (verified). A custom schedule for the 30-day production history is decided here; it can add charges (S8) |

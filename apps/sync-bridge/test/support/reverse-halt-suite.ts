@@ -1,7 +1,7 @@
 // The reverse mirror's rejections and HALTED state (#3016 V3; plan section
 // 8.1, ADR-0002 "Rejections and the HALTED state"), written once and run on
 // two engines against memoryTarget(): PGlite in `npm test`
-// (test/reverse-halt.test.ts) and a real postgres:17 in the pg tier
+// (test/reverse-halt.test.ts) and a real postgres:18 in the pg tier
 // (test/pg/reverse-halt.pg.test.ts), which also passes a second-connection
 // factory for the two-consumer case. The rs0 tier
 // (test/rs0/reverse-halt.rs0.test.ts) proves the real server codes.

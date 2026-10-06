@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Nightly Postgres backup: pg_dump -Fc to Cloudflare R2 in two accounts (#3023).
 #
-# Vendor-neutral under Amendment A1 (PlanetScale Postgres 17): plain libpq,
-# pg_dump 17 and aws-cli, nothing provider-specific. One run:
+# Vendor-neutral under Amendment A1 (PlanetScale Postgres 18): plain libpq,
+# pg_dump 18 and aws-cli, nothing provider-specific. One run:
 #   1. guards the configuration before any connection, spool or upload;
 #   2. opens an exporter session that locks every manifest table in ACCESS
 #      SHARE mode and then exports a REPEATABLE READ snapshot, holding both
@@ -357,7 +357,7 @@ exec 4<"$exporter_out"
 # The exporter's statements, one per line:
 #   - Session timeouts as pg_dump sets its own, so a role or database default
 #     cannot cancel the session or end the transaction that holds the
-#     snapshot. transaction_timeout needs PostgreSQL 17, the supported floor.
+#     snapshot. transaction_timeout needs PostgreSQL 18, the supported floor.
 #     lock_timeout matches pg_dump's --lock-wait-timeout.
 #   - The lock list: one LOCK TABLE statement naming every table manifest.sql
 #     reads (the same filters as its rel CTE), stored in a psql variable by

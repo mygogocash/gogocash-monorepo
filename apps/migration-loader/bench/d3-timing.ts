@@ -11,11 +11,11 @@
 // --out is a new or empty directory outside the repository (the loader's
 // own --out rule); it receives load-report.json, verify-report.json and
 // rehearsal-record.md. --target psql connects through the libpq PG*
-// environment exactly as the loader does; point it at a local postgres 17
+// environment exactly as the loader does; point it at a local postgres 18
 // (builtin C.UTF-8), never at a shared database.
 //
 // PGlite timings are labelled pglite-synthetic and are not evidence for the
-// budget: only a postgres 17 run measures feasibility. The roughly 1.5M-
+// budget: only a postgres 18 run measures feasibility. The roughly 1.5M-
 // document run is manual: with CI set, more than MAX_CI_DOCS is refused.
 //
 // Exit 0 when the load and the verify pass (the budget result is reported,

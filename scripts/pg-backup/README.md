@@ -3,7 +3,7 @@
 **Status: planned. Synthetic only.** Issue
 [#3023](https://github.com/mygogocash/gogocash-monorepo/issues/3023), under
 [Amendment A1](../../docs/migration/approved-program.md#amendment-a1)
-(PlanetScale Postgres 17). Nothing here runs against a real database yet. No
+(PlanetScale Postgres 18). Nothing here runs against a real database yet. No
 pg-backup service, bucket, token, secret or heartbeat exists. The backup is a
 plain, vendor-neutral `pg_dump -Fc`, so it does not depend on PlanetScale.
 
@@ -30,7 +30,7 @@ plain, vendor-neutral `pg_dump -Fc`, so it does not depend on PlanetScale.
   read-only `PG_BACKUP_R2_*` values and `PG_RESTORE_DRILL_DEADMAN_URL`. It never
   receives `PG_BACKUP_DATABASE_*` or any `PG_BACKUP_OFFSITE_R2_*` key.
 - **Restored data has no network.** The drill restores into a throwaway
-  `postgres:17` container started with `--network none`. Nothing is published,
+  `postgres:18` container started with `--network none`. Nothing is published,
   and the verifier connects over the container's Unix socket.
 - **Never on a laptop.** Production-derived data is never restored on a laptop,
   in local Docker or by an agent. Locally, run only the synthetic round trip.
@@ -84,7 +84,7 @@ container host that runs a one-shot job with environment variables can run it.
 Where it runs in production is still the founder's S6 decision (see "Open
 decisions"). The image adds no service, schedule, registry tag or bake target.
 
-- **Base.** `FROM` is `PG17_IMAGE`, the `postgres:17.11` digest that the round
+- **Base.** `FROM` is `PG18_IMAGE`, the `postgres:18.6` digest that the round
   trip and the restore drill run. The `pg_dump` that writes a backup and the
   `pg_restore` that proves it share one pin.
 - **Contents.** `pg_dump` and `psql` 17 from the base, aws-cli 2.22.35, `curl`
@@ -99,7 +99,7 @@ decisions"). The image adds no service, schedule, registry tag or bake target.
 - **Configuration.** Only the environment at run time (the table above).
   Nothing is baked in. `producer-image.test.mjs` fails if the Dockerfile names
   a `PG_BACKUP_*` variable or declares a credential-like `ARG` or `ENV` name.
-- **Inherited metadata.** The base declares `VOLUME /var/lib/postgresql/data`
+- **Inherited metadata.** The postgres:18.6 base declares `VOLUME /var/lib/postgresql`
   and `EXPOSE 5432`, which a child image cannot remove. Nothing listens on the
   port and nothing writes to the volume.
 - **Proof.** `pg-backup-roundtrip.yml` builds the image on the runner and runs
@@ -278,7 +278,7 @@ same checkout first:
 
 ```sh
 docker build --file scripts/pg-backup/Dockerfile --tag pgrt-producer:local .
-PG_IMAGE='postgres:17.11@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f' \
+PG_IMAGE='postgres:18.6@sha256:6737476511d43c91c7cee9aa027b5d30458b7ed0f3af663ff8715c14ce4355b6' \
 PRODUCER_IMAGE=pgrt-producer:local \
 PGRT_RUN_ID="local-$(date -u +%Y%m%d%H%M%S)" \
   bash scripts/pg-backup/synthetic-roundtrip.sh
@@ -302,9 +302,9 @@ docker network ls -q --filter name=^pgrt- | xargs docker network rm
 
 In CI the same script runs in `pg-backup-roundtrip.yml` with `PGRT_SUMMARY_FILE`
 set to the step summary, after the workflow builds the producer image under a
-run-scoped local tag. The image pin is `PG17_IMAGE` in
+run-scoped local tag. The image pin is `PG18_IMAGE` in
 `scripts/ci-workflows.test.mjs`; both workflows and the producer `Dockerfile`
-must use exactly that value. To move it, resolve the new `postgres:17.x` OCI
+must use exactly that value. To move it, resolve the new `postgres:18.x` OCI
 index digest from the registry and change the constant, both workflows and the
 `Dockerfile` `FROM` in one PR.
 
@@ -408,7 +408,7 @@ anyone relies on it.
   protects against deletion, not reading. Client-side encryption is an open
   question.
 - **`pg_strict`.** PlanetScale always installs it (A1.3 "Extensions" row).
-  Whether a dump that references it restores into vanilla `postgres:17` is not
+  Whether a dump that references it restores into vanilla `postgres:18` is not
   known. If it does not, set `PG_BACKUP_EXCLUDE_EXTENSIONS=pg_strict` on the
   producer, which passes `--exclude-extension=pg_strict` to `pg_dump`.
 - **PlanetScale certificate verification.** Whether `sslmode=verify-full`

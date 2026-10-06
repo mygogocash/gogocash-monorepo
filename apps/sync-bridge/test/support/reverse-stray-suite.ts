@@ -1,7 +1,7 @@
 // The reverse mirror's stray-write detector (#3016 V5a; plan sections 8.1
 // "Echoes", 8.2 and 11.2): sync.stray_writes and the detector over the V4a
 // write ledger, written once and run on two engines: PGlite in `npm test`
-// (test/reverse-stray.test.ts) and a real postgres:17 in the pg tier
+// (test/reverse-stray.test.ts) and a real postgres:18 in the pg tier
 // (test/pg/reverse-stray.pg.test.ts).
 //
 // The forward events are synthetic: what the forward run's OwnedEventSink

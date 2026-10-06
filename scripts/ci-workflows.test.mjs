@@ -165,6 +165,8 @@ const BACKUP = '.depot/workflows/mongo-r2-backup.yml';
 const DRILL = '.depot/workflows/mongo-restore-drill.yml';
 const CAPTURE_PROBES = '.depot/workflows/capture-probes.yml';
 const SYNC_BRIDGE_CONFORMANCE = '.depot/workflows/sync-bridge-conformance.yml';
+// Every-PR postgres:18.6 roles/extensions/pg@8.22 proof (A1.11).
+const PG18_PROOF = '.depot/workflows/pg18-proof.yml';
 const ARCHIVE_READER_RS0 = '.depot/workflows/archive-reader-rs0.yml';
 // ops-run's rs0 tier and image smoke (#3042 S9).
 const OPS_RUN_RS0 = '.depot/workflows/ops-run-rs0.yml';
@@ -181,10 +183,10 @@ const MIGRATION_IMAGE_PUBLISH = '.depot/workflows/migration-image-publish.yml';
 const MIGRATION_CENSUS = '.depot/workflows/migration-census.yml';
 const PG_BACKUP_ROUNDTRIP = '.depot/workflows/pg-backup-roundtrip.yml';
 const PG_RESTORE_DRILL = '.depot/workflows/pg-restore-drill.yml';
-// The one postgres:17 image both pg-backup workflows run (#3023): the OCI index
-// digest that postgres:17.11 (and the floating postgres:17) resolved to in the
-// registry on 2026-10-03.
-const PG17_IMAGE = 'postgres:17.11@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f';
+// The one postgres:18 image both pg-backup workflows run (#3023): the OCI index
+// digest that postgres:18.6 (and the floating postgres:18) resolved to in the
+// registry on 2026-10-06.
+const PG18_IMAGE = 'postgres:18.6@sha256:6737476511d43c91c7cee9aa027b5d30458b7ed0f3af663ff8715c14ce4355b6';
 const MIGRATION_REHEARSAL = '.depot/workflows/migration-rehearsal.yml';
 const MIGRATION_ROUNDTRIP = '.depot/workflows/migration-roundtrip.yml';
 const DOCKER_CACHE = '.depot/workflows/docker-cache.yml';
@@ -217,6 +219,7 @@ const ACTIVE_DEPOT = [
   DRILL,
   CAPTURE_PROBES,
   SYNC_BRIDGE_CONFORMANCE,
+  PG18_PROOF,
   OPS_RUN_RS0,
   SYNC_BRIDGE_IMAGE,
   MIGRATION_COMPARE_IMAGE,
@@ -786,16 +789,16 @@ test('sync-bridge conformance runs in its own lean, secret-free Depot workflow',
   assert.match(w, /runs-on:\s*depot-ubuntu-24\.04-4\b/);
 
   // Every image is tag@sha256. Mongo is the docker-compose.e2e.yml pin.
-  // Postgres is exactly the string below: the postgres:17 index digest Docker
-  // Hub reported on 2026-10-03 (postgres:17 == postgres:17.11). The pin cannot
+  // Postgres is exactly the string below: the postgres:18 index digest Docker
+  // Hub reported on 2026-10-06 (postgres:18 == postgres:18.6). The pin cannot
   // prove offline that a digest exists, so changing it means changing this
   // constant in the same review, and a well-known placeholder is refused here
   // as well.
-  const PG17_IMAGE = 'postgres:17.11@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f';
-  const pg17Digest = PG17_IMAGE.split('@sha256:')[1];
-  assert.match(pg17Digest, /^[0-9a-f]{64}$/);
-  assert.doesNotMatch(pg17Digest, /^(.)\1{63}$/, 'the Postgres digest may not be one repeated character');
-  assert.doesNotMatch(pg17Digest, /deadbeef|0123456789abcdef/, 'the Postgres digest may not be a placeholder');
+  const PG18_IMAGE = 'postgres:18.6@sha256:6737476511d43c91c7cee9aa027b5d30458b7ed0f3af663ff8715c14ce4355b6';
+  const pg18Digest = PG18_IMAGE.split('@sha256:')[1];
+  assert.match(pg18Digest, /^[0-9a-f]{64}$/);
+  assert.doesNotMatch(pg18Digest, /^(.)\1{63}$/, 'the Postgres digest may not be one repeated character');
+  assert.doesNotMatch(pg18Digest, /deadbeef|0123456789abcdef/, 'the Postgres digest may not be a placeholder');
   const mongoImages = [...w.matchAll(/\bmongo:[^\s"']+/g)].map((match) => match[0]);
   assert.ok(mongoImages.length > 0, 'sync-bridge conformance must name its Mongo image');
   const e2ePin = /image:\s*(mongo:\S+)/.exec(read(E2E_COMPOSE))[1];
@@ -805,7 +808,7 @@ test('sync-bridge conformance runs in its own lean, secret-free Depot workflow',
   const postgresImages = [...w.matchAll(/\bpostgres:(?!\/\/)[^\s"']+/g)].map((match) => match[0]);
   assert.ok(postgresImages.length > 0, 'sync-bridge conformance must name its Postgres image');
   for (const image of postgresImages) {
-    assert.equal(image, PG17_IMAGE, `${image} must be the pinned postgres:17.11 digest`);
+    assert.equal(image, PG18_IMAGE, `${image} must be the pinned postgres:18.6 digest`);
   }
 
   // Both engines listen on the runner's loopback only. Postgres gets the C.UTF-8
@@ -874,6 +877,153 @@ test('sync-bridge conformance runs in its own lean, secret-free Depot workflow',
   );
 });
 
+test('postgres 18.6 proof runs in its own lean, secret-free Depot workflow on every PR', () => {
+  // Founder 2026-10-06 11:49 ICT / A1.11: roles.sql, roles:diff, the plan
+  // CREATE EXTENSION set, and pg@8.22 must hit a real postgres:18.6 on every
+  // PR, not only PGlite 17.5. ci.yml may never run Docker, so this is a
+  // sibling workflow with no path filter. Heavy PG18 suites stay in the
+  // existing path-filtered conformance/image jobs.
+  const w = stripComments(read(PG18_PROOF));
+  const on = /^on:[ \t]*\n((?:[ \t]*\n|[ \t]+\S.*\n)*)/m.exec(w)?.[1] ?? '';
+  assert.deepEqual(
+    [...on.matchAll(/^  ([a-z_]+):/gm)].map((match) => match[1]),
+    ['pull_request', 'workflow_dispatch'],
+    'pg18-proof triggers on every PR and on dispatch only',
+  );
+  assert.doesNotMatch(on, /paths:/, 'pg18-proof has no path filter: it runs on every PR');
+  assert.doesNotMatch(w, /^\s+(?:schedule|push):/m, 'pg18-proof has no schedule and no push trigger');
+
+  const lines = w.split('\n');
+  const permissionBlocks = [];
+  lines.forEach((line, index) => {
+    const head = /^(\s*)permissions:(.*)$/.exec(line);
+    if (!head) return;
+    const body = [];
+    for (const next of lines.slice(index + 1)) {
+      if (next.trim() === '') continue;
+      if (next.length - next.trimStart().length <= head[1].length) break;
+      body.push(next.trim());
+    }
+    permissionBlocks.push({ indent: head[1].length, inline: head[2].trim(), body });
+  });
+  assert.ok(
+    permissionBlocks.some((block) => block.indent === 0),
+    'pg18-proof declares top-level permissions',
+  );
+  for (const block of permissionBlocks) {
+    assert.equal(block.inline, '', 'a permissions block may not be inline (write-all, {})');
+    assert.deepEqual(block.body, ['contents: read'], 'every permissions block is exactly contents: read');
+  }
+  assert.doesNotMatch(w, /\bsecrets\./, 'pg18-proof must not receive a secret');
+
+  const uses = [...w.matchAll(/^\s*(?:-\s+)?uses:\s*(\S+)/gm)].map((match) => match[1]);
+  assert.deepEqual(
+    uses.map((ref) => ref.split('@')[0]).sort(),
+    ['actions/checkout', 'actions/setup-node'],
+    'pg18-proof uses actions/checkout and actions/setup-node only',
+  );
+  for (const ref of uses) {
+    assert.match(ref, /^actions\/(?:checkout|setup-node)@[0-9a-f]{40}$/, `${ref} must be pinned by SHA`);
+  }
+  const steps = w.slice(w.search(/^jobs:/m)).split(/^ {6}- /m).slice(1);
+  const stepsUsing = (action) =>
+    steps.filter((step) => new RegExp(`^\\s*uses:\\s*actions/${action}@`, 'm').test(step));
+  assert.equal(stepsUsing('checkout').length, 1);
+  for (const step of stepsUsing('checkout')) {
+    assert.match(step, /^\s+persist-credentials:\s*false\s*$/m, 'checkout must not persist credentials');
+    assert.equal(step.match(/persist-credentials:/g).length, 1, 'persist-credentials must be set exactly once');
+  }
+  assert.equal(stepsUsing('setup-node').length, 1);
+  for (const step of stepsUsing('setup-node')) {
+    assert.doesNotMatch(step, /^\s+cache(?:-dependency-path)?:/m, 'setup-node must not restore a cache');
+    assert.match(
+      step,
+      /^\s+package-manager-cache:\s*false\s*$/m,
+      'the pinned setup-node caches by default for a packageManager field; turn it off',
+    );
+    assert.match(step, /^\s+node-version:\s*"26\.5\.1"\s*$/m);
+  }
+  assert.doesNotMatch(w, /github\.token/, 'pg18-proof must not reach the GitHub token');
+  assert.doesNotMatch(w, /^\s*-\s*\{/m, 'flow-style steps would hide uses: from these checks');
+  assert.doesNotMatch(w, /["']uses["']\s*:/, 'quoted uses: keys would hide actions from these checks');
+  assert.doesNotMatch(w, /upload-artifact|actions\/cache/, 'no artifact or cache may carry test data');
+  assert.match(w, /runs-on:\s*depot-ubuntu-24\.04-4\b/);
+
+  const job = jobBlock(w, 'proof');
+  assert.match(
+    job,
+    new RegExp(`^ {4}env:\\n(?:[ \\t]*\\n)*? {6}PG_IMAGE: "${escapeRegExp(PG18_IMAGE)}"$`, 'm'),
+  );
+  const images = [...w.matchAll(/\bpostgres:(?!\/\/)[^\s"']+/g)].map((match) => match[0]);
+  assert.deepEqual(images, [PG18_IMAGE], 'pg18-proof names exactly one postgres image, PG18_IMAGE');
+
+  const hidden = steps.findIndex((step) => step.includes('node scripts/check-hidden-code.mjs'));
+  const install = steps.findIndex((step) => step.includes('npm ci --ignore-scripts --include=dev'));
+  const start = steps.findIndex((step) => step.includes('--name pg18-proof'));
+  const ready = steps.findIndex((step) => step.includes('docker exec pg18-proof pg_isready'));
+  const version = steps.findIndex((step) => step.includes("SHOW server_version"));
+  const extensions = steps.findIndex((step) => step.includes('CREATE EXTENSION IF NOT EXISTS pg_trgm'));
+  const roles = steps.findIndex((step) => step.includes('packages/db/roles/roles.sql'));
+  const diff = steps.findIndex((step) => step.includes('roles:diff -w @gogocash/db'));
+  const driver = steps.findIndex((step) =>
+    step.includes('node scripts/migration/pg18-driver-smoke.mjs'),
+  );
+  const cleanup = steps.findIndex((step) => step.includes('docker rm -f -v'));
+  assert.ok(hidden === 2, 'hidden-code is the first run step after the two actions');
+  assert.ok(hidden < install && install < start && start < ready);
+  assert.ok(ready < version && version < extensions && extensions < roles);
+  assert.ok(roles < diff && diff < driver && driver < cleanup);
+  assert.equal(cleanup, steps.length - 1, 'the cleanup step runs last');
+  assert.match(steps[start], /--publish 127\.0\.0\.1:5432:5432/);
+  assert.match(steps[start], /POSTGRES_HOST_AUTH_METHOD=trust/);
+  assert.match(steps[start], /--locale-provider=builtin --locale=C\.UTF-8 --encoding=UTF8/);
+  assert.match(steps[start], /shared_preload_libraries=pg_stat_statements/);
+  assert.match(steps[start], /"\$PG_IMAGE"/);
+  assert.doesNotMatch(steps[start], /0\.0\.0\.0|--publish (?!127\.0\.0\.1:)/);
+  assert.match(steps[version], /18\.6\*/);
+  for (const ext of ['pgcrypto', 'uuid-ossp', 'citext', 'pg_trgm', 'pg_stat_statements', 'unaccent']) {
+    assert.ok(steps[extensions].includes(ext), `CREATE EXTENSION must name ${ext}`);
+  }
+  assert.match(steps[roles], /roles\.sql/);
+  assert.match(steps[diff], /--print-query/);
+  assert.match(steps[diff], /--snapshot/);
+  assert.match(steps[driver], /^\s+PG18_PROOF_URL: "postgres:\/\/postgres@127\.0\.0\.1:5432\/postgres"$/m);
+  assert.match(steps[cleanup], /^\s+if:\s*always\(\)\s*$/m);
+  assert.match(steps[cleanup], /--filter "name=\^pg18-proof"/);
+
+  assert.match(read(PG18_PROOF), /npm install --global npm@12\.0\.1/);
+  assert.ok(exists('scripts/migration/pg18-driver-smoke.mjs'), 'the pg@8.22 smoke script must exist');
+  assert.match(
+    read('scripts/migration/pg18-driver-smoke.mjs'),
+    /pgVersion !== "8\.22\.0"/,
+  );
+  const knip = JSON.parse(read('knip.json'));
+  const knipRootEntry = knip.workspaces['.']?.entry ?? [];
+  assert.ok(
+    knipRootEntry.includes('scripts/migration/pg18-driver-smoke.mjs'),
+    'knip must enter the pg@8.22 smoke: the workflow YAML is not an import graph',
+  );
+  assert.deepEqual(
+    knip.ignoreIssues?.['scripts/migration/pg18-driver-smoke.mjs'],
+    ['unlisted'],
+    'the smoke createRequires pg from @gogocash/migration-loader (decision 17); knip must not demand a root pg',
+  );
+
+  for (const line of w.split('\n').filter((l) => l.includes('${{'))) {
+    assert.match(
+      line,
+      /^\s*(?:-\s+)?(?:[A-Z][A-Z0-9_]*|name|group):\s/,
+      `a workflow expression may only feed env, a name or a group: ${line.trim()}`,
+    );
+  }
+
+  assert.match(
+    read(DEPOT_WORKFLOWS_README),
+    /^\| `pg18-proof\.yml` \| [^|\n]+\| [^|\n]+\| none \|$/m,
+    'the workflows README must list pg18-proof, its trigger and that it has no secrets',
+  );
+});
+
 test('sync-bridge conformance runs the bridge_cdc privilege test on an auth-enabled rs0 (#3020, #3015)', () => {
   // The rs0 tier's bridge_cdc privilege test needs a second mongod with
   // access control on and a keyFile, which holds no user until the harness
@@ -939,7 +1089,7 @@ test('sync-bridge conformance gates the §14.2-B case registry and writes its va
 
   // The rs0 soak (model.seeded-randomized-mix) stores into a fresh database
   // on SYNC_BRIDGE_TEST_PG_URL when one is set, and into PGlite otherwise.
-  // The rs0 tier gets the URL, so the model case runs on postgres:17 here.
+  // The rs0 tier gets the URL, so the model case runs on postgres:18 here.
   const rs0 = steps[indexOf('npm run test:rs0 -w @gogocash/sync-bridge')];
   assert.match(
     rs0,
@@ -1810,7 +1960,7 @@ test('the migration-compare image build, smoke and synthetic night run in their 
   // The image needs a Docker engine, which ci.yml may never run. The workflow
   // builds apps/migration-compare/Dockerfile on the runner, never pushes it,
   // smoke-tests it with no network, and runs one synthetic COUNTING night
-  // through it against a networkless postgres:17 sidecar. ci.yml runs the
+  // through it against a networkless postgres:18 sidecar. ci.yml runs the
   // image's static contract (apps/migration-compare/test/image.test.ts). The
   // only token the workflow sees is the automatic read-only workflow token,
   // and only in the provenance step.
@@ -1859,7 +2009,7 @@ test('the migration-compare image build, smoke and synthetic night run in their 
   assert.match(job, /^\s+runs-on:\s*depot-ubuntu-24\.04-4\s*$/m);
   assert.match(job, /^\s+timeout-minutes:\s*25\s*$/m);
   // Comment lines inside the env block are blank once comments are stripped.
-  assert.match(job, new RegExp(`^ {4}env:\\n {6}TRIVY_CACHE_DIR: /tmp/trivy-cache\\n(?:[ \\t]*\\n)* {6}PG_IMAGE: "${escapeRegExp(PG17_IMAGE)}"$`, 'm'));
+  assert.match(job, new RegExp(`^ {4}env:\\n {6}TRIVY_CACHE_DIR: /tmp/trivy-cache\\n(?:[ \\t]*\\n)* {6}PG_IMAGE: "${escapeRegExp(PG18_IMAGE)}"$`, 'm'));
   assert.deepEqual(
     [...w.slice(w.search(/^jobs:/m)).matchAll(/^  ([a-zA-Z0-9_-]+):\s*$/gm)].map((match) => match[1]),
     ['image'],
@@ -2022,7 +2172,7 @@ test('the migration-compare image build, smoke and synthetic night run in their 
   assert.doesNotMatch(summaries(smoke), /\$COMPARE|not-a-secret|\$err|\$out/, 'the smoke summary line is value-free');
 
   // The night: the fixture's files and hold-session paths, written inside the
-  // image with no network; a networkless postgres:17 sidecar with TLS; the
+  // image with no network; a networkless postgres:18 sidecar with TLS; the
   // CLI's night on the local provider over verify-full, sharing only the
   // sidecar's loopback; COUNTING with EXACT evidence and nothing echoed.
   const nightStep = named('Run a synthetic night through the image').text;
@@ -2056,7 +2206,7 @@ test('the migration-compare image build, smoke and synthetic night run in their 
   assert.match(night, /127\.0\.0\.1 compare-pg localhost/);
   assert.match(night, /--volume "\$work\/hosts:\/etc\/hosts:ro"/);
   assert.match(night, /rm -f "\$tls\/ca\.key" "\$tls\/server\.csr" "\$ca\/ca\.srl"/);
-  // The sidecar: the pinned postgres:17, no network, TLS on.
+  // The sidecar: the pinned postgres:18, no network, TLS on.
   assert.match(night, /docker run -d --name "\$pg" --network none \\$/m);
   assert.match(night, /"\$PG_IMAGE" postgres -c ssl=on \\$/m);
   assert.match(night, /^pg=compare-image-pg$/m);
@@ -2197,7 +2347,7 @@ test('the migration-compare image build, smoke and synthetic night run in their 
 
 // The migration-loader image proof (#3022 L6): built on the runner, never
 // pushed, smoke-tested, then run end to end on the #3029 fixture's clean
-// variant into a networkless postgres 17 over its unix socket.
+// variant into a networkless postgres 18 over its unix socket.
 const LOADER_IMAGE_TAG = 'migration-loader-image:smoke';
 const LOADER_IMAGE_STEPS = [
   'Hidden code (before anything executes)',
@@ -2205,7 +2355,7 @@ const LOADER_IMAGE_STEPS = [
   'Build the migration-loader image (no push, no registry login)',
   'Smoke the image',
   'Write the synthetic archive',
-  'Start postgres 17 with no network',
+  'Start postgres 18 with no network',
   'Load, verify and record the synthetic archive in the image',
   'Install Trivy',
   'Warm Trivy vulnerability database',
@@ -2529,7 +2679,7 @@ test('the migration-loader image smoke pins the config, the absent files, the en
   }
 });
 
-test('the migration-loader image loads, verifies and records the synthetic archive into a networkless postgres 17 (#3022)', () => {
+test('the migration-loader image loads, verifies and records the synthetic archive into a networkless postgres 18 (#3022)', () => {
   const raw = read(MIGRATION_LOADER_IMAGE);
   // The archive: the #3029 fixture's clean variant, written by the image's
   // node with the fixture sources mounted read-only into that container only.
@@ -2549,14 +2699,14 @@ test('the migration-loader image loads, verifies and records the synthetic archi
   assert.match(support, /^export const cleanDocs = /m);
 
   // The rehearsal's postgres: the digest pin, builtin C.UTF-8, no network.
-  const start = stripComments(censusStepScript(raw, 'Start postgres 17 with no network'));
+  const start = stripComments(censusStepScript(raw, 'Start postgres 18 with no network'));
   assert.ok(start.includes('docker run -d --network none'));
-  assert.ok(start.includes(PG17_IMAGE), 'the postgres 17.11 digest the rehearsal pins');
-  assert.ok(start.includes(read(MIGRATION_REHEARSAL).match(/postgres:17\.11@sha256:[0-9a-f]{64}/)[0]), 'the same digest as the rehearsal');
+  assert.ok(start.includes(PG18_IMAGE), 'the postgres 18.6 digest the rehearsal pins');
+  assert.ok(start.includes(read(MIGRATION_REHEARSAL).match(/postgres:18\.6@sha256:[0-9a-f]{64}/)[0]), 'the same digest as the rehearsal');
   assert.ok(start.includes(`--env POSTGRES_INITDB_ARGS='--locale-provider=builtin --locale=C.UTF-8 --encoding=UTF8'`));
   assert.match(start, /--volume "\$RUNNER_TEMP\/loader-pgsock:\/var\/run\/postgresql"/);
   assert.match(start, /"\$locale" != "b\|C\.UTF-8\|UTF8"/, 'the locale is asserted on the running server');
-  // datlocprovider is "char". On postgres 17, "char" || unknown is ambiguous
+  // datlocprovider is "char". On postgres 18, "char" || unknown is ambiguous
   // and psql exits before the locale comparison.
   assert.match(start, /datlocprovider::text/);
   assert.doesNotMatch(start, /POSTGRES_PASSWORD|--publish|\s-p\s+\d/, 'no password and no port: the socket is the only way in');
@@ -5117,11 +5267,11 @@ test('the mongod checks step writes the line next to the archive, never prints i
 });
 
 // The D3 rehearsal workflow (#3022) follows the census template: it loads a
-// restored production archive into an ephemeral postgres 17, so every gate
+// restored production archive into an ephemeral postgres 18, so every gate
 // the census runs before its fetch runs here too, in the same order.
 const REHEARSAL_LEDGER_STEP_IDS = ['g1-processor-transfer-update', 'g2-branch-protection', 'decision-6-relation-v1'];
 const REHEARSAL_POSTGRES_IMAGE =
-  'postgres:17.11@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f';
+  'postgres:18.6@sha256:6737476511d43c91c7cee9aa027b5d30458b7ed0f3af663ff8715c14ce4355b6';
 const LOADER_CLI = 'node apps/migration-loader/bin/migration-loader.ts';
 // [step name, a marker its run block must contain (null for a uses: step)].
 const REHEARSAL_STEPS = [
@@ -5140,7 +5290,7 @@ const REHEARSAL_STEPS = [
   ['Install only the loader dependency closure', 'npm ci --ignore-scripts --omit=dev --no-audit --no-fund'],
   ['Check the loader arguments at the pinned SHA', `${LOADER_CLI} load --check-args`],
   ['Fetch the archive and verify its checksum', 'aws s3 cp'],
-  ['Start postgres 17 with no network', 'docker run -d --network none'],
+  ['Start postgres 18 with no network', 'docker run -d --network none'],
   ['Load the archive', `${LOADER_CLI} load`],
   ['Verify the load', `${LOADER_CLI} verify`],
   ['Write the rehearsal record', `${LOADER_CLI} runbook`],
@@ -5518,12 +5668,12 @@ test('the rehearsal checks the exact loader arguments, with a per-run HMAC key, 
   assert.doesNotMatch(raw, /\b(?:cat|echo|printf|cp|mv|tee)\b[^\n]*hmac\.key/);
 });
 
-test('the rehearsal postgres 17 is digest-pinned, C.UTF-8 and has no network', () => {
+test('the rehearsal postgres 18 is digest-pinned, C.UTF-8 and has no network', () => {
   const raw = read(MIGRATION_REHEARSAL);
-  const start = censusStepScript(raw, 'Start postgres 17 with no network');
+  const start = censusStepScript(raw, 'Start postgres 18 with no network');
   assert.match(start, /^set -euo pipefail$/m);
   assert.ok(start.includes('docker run -d --network none'), 'no network from the start');
-  assert.ok(start.includes(REHEARSAL_POSTGRES_IMAGE), 'the sync-bridge postgres 17.11 digest');
+  assert.ok(start.includes(REHEARSAL_POSTGRES_IMAGE), 'the sync-bridge postgres 18.6 digest');
   assert.ok(
     start.includes(`-e POSTGRES_INITDB_ARGS='--locale-provider=builtin --locale=C.UTF-8 --encoding=UTF8'`),
     'initdb with the builtin C.UTF-8 locale',
@@ -5532,7 +5682,7 @@ test('the rehearsal postgres 17 is digest-pinned, C.UTF-8 and has no network', (
   assert.doesNotMatch(start, /--publish|\s-p\s+\d|--network(?!\s+none)\s|network connect/, 'no port and no network');
   assert.doesNotMatch(start, /POSTGRES_PASSWORD/, 'no password: the socket is the only way in');
   // The locale is asserted on the running server, not just requested.
-  assert.match(start, /datlocprovider::text/, 'datlocprovider is "char"; cast it or || is ambiguous on postgres 17');
+  assert.match(start, /datlocprovider::text/, 'datlocprovider is "char"; cast it or || is ambiguous on postgres 18');
   assert.match(start, /C\.UTF-8/);
   // psql runs inside the container; the loader's pg client uses the socket.
   assert.match(start, /docker exec -i /);
@@ -6989,7 +7139,7 @@ test('ci.yml, pre-push and knip gate the migration-compare workspace (#3017)', (
   assert.equal(manifest.scripts['test:pg'], 'node --test --test-concurrency=1 test/pg/*.pg.test.ts');
 });
 
-test('the migration-compare postgres:17 tier runs in its own lean, secret-free workflow (#3017)', () => {
+test('the migration-compare postgres:18 tier runs in its own lean, secret-free workflow (#3017)', () => {
   const MIGRATION_COMPARE_CONFORMANCE = '.depot/workflows/migration-compare-conformance.yml';
   const w = stripComments(read(MIGRATION_COMPARE_CONFORMANCE));
 
@@ -7044,15 +7194,15 @@ test('the migration-compare postgres:17 tier runs in its own lean, secret-free w
   assert.ok(install > npmPin, 'npm ci must follow the npm pin');
   assert.doesNotMatch(w, /npm ci(?! --ignore-scripts)/, 'every npm ci must pass --ignore-scripts');
 
-  // The digest-pinned postgres:17 on loopback, waited on with pg_isready.
+  // The digest-pinned postgres:18 on loopback, waited on with pg_isready.
   const run = w.indexOf(
-    'docker run -d --name compare-pg -e POSTGRES_HOST_AUTH_METHOD=trust -e LANG=C.UTF-8 -p 127.0.0.1:55432:5432 postgres:17@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f',
+    'docker run -d --name compare-pg -e POSTGRES_HOST_AUTH_METHOD=trust -e LANG=C.UTF-8 -p 127.0.0.1:55432:5432 postgres:18@sha256:6737476511d43c91c7cee9aa027b5d30458b7ed0f3af663ff8715c14ce4355b6',
   );
   assert.ok(run > install, 'Postgres starts after the install, from the pinned digest');
   // Every image reference (not the postgres:// test URL) is tag@sha256.
   const images = [...w.matchAll(/\bpostgres:(?!\/\/)[^\s"']+/g)].map((match) => match[0]);
   assert.ok(images.length > 0, 'the workflow must name its Postgres image');
-  for (const image of images) assert.match(image, /^postgres:17@sha256:[0-9a-f]{64}$/, `${image} must be pinned by digest`);
+  for (const image of images) assert.match(image, /^postgres:18@sha256:[0-9a-f]{64}$/, `${image} must be pinned by digest`);
   const ready = w.indexOf('docker exec compare-pg pg_isready');
   assert.ok(ready > run, 'the tier waits on pg_isready inside the container');
 
@@ -7168,6 +7318,7 @@ test('Depot workflows run on depot-ubuntu-24.04* runners', () => {
     VERIFY,
     DRILL,
     CAPTURE_PROBES,
+    PG18_PROOF,
     PG_BACKUP_ROUNDTRIP,
     PG_RESTORE_DRILL,
     DOCKER_CACHE,
@@ -9515,7 +9666,7 @@ const PG_DRILL_STEPS = [
   'Check out the immutable main SHA',
   'Set up Node',
   'Hidden code (before anything executes)',
-  'Start a networkless throwaway Postgres 17',
+  'Start a networkless throwaway Postgres 18',
   'Select and download the dump, checksum and manifest',
   'Restore and verify inside the networkless container',
   'Ping the restore-drill dead-man monitor',
@@ -9589,7 +9740,7 @@ const pgDrillR2Env = {
 };
 
 test('the pg_dump round trip runs in its own lean, secret-free Depot workflow (#3023)', () => {
-  // Two ephemeral digest-pinned postgres:17 containers need Docker, which
+  // Two ephemeral digest-pinned postgres:18 containers need Docker, which
   // ci.yml may never run ("ci.yml stays lean"), so the synthetic round trip
   // gets its own path-filtered workflow, like capture-probes.yml.
   const w = stripComments(read(PG_BACKUP_ROUNDTRIP));
@@ -9650,11 +9801,11 @@ test('the pg_dump round trip runs in its own lean, secret-free Depot workflow (#
   assert.doesNotMatch(w, /upload-artifact|actions\/cache/, 'no artifact or cache may carry round-trip data');
   assert.doesNotMatch(w, /\bnpm\s+(?:ci|install|i|run|exec)\b|\bnpx\b/, 'the round trip installs and runs nothing from npm');
 
-  // One image, pinned by digest, and it is the shared PG17_IMAGE.
-  assert.match(PG17_IMAGE, /^postgres:17\.\d+@sha256:[0-9a-f]{64}$/);
-  assert.match(job, new RegExp(`^ {4}env:\\n(?:[ \\t]*\\n)*? {6}PG_IMAGE: "${escapeRegExp(PG17_IMAGE)}"$`, 'm'));
+  // One image, pinned by digest, and it is the shared PG18_IMAGE.
+  assert.match(PG18_IMAGE, /^postgres:18\.\d+@sha256:[0-9a-f]{64}$/);
+  assert.match(job, new RegExp(`^ {4}env:\\n(?:[ \\t]*\\n)*? {6}PG_IMAGE: "${escapeRegExp(PG18_IMAGE)}"$`, 'm'));
   const images = [...w.matchAll(/\bpostgres:[^\s"']+/g)].map((match) => match[0]);
-  assert.deepEqual(images, [PG17_IMAGE], 'the round trip names exactly one postgres image, PG17_IMAGE');
+  assert.deepEqual(images, [PG18_IMAGE], 'the round trip names exactly one postgres image, PG18_IMAGE');
 
   // S6a: the producer runs from scripts/pg-backup/Dockerfile, built on this
   // runner under a run-scoped local tag. It is never pushed, so no login,
@@ -9752,11 +9903,11 @@ test('the pg restore drill is dispatch-only, main-only and networkless until S7 
   assert.match(job, /^ {4}if: github\.ref == 'refs\/heads\/main'$/m);
   assert.match(job, /^ {4}runs-on: depot-ubuntu-24\.04-4$/m);
   assert.match(job, /^ {4}timeout-minutes: \d+$/m);
-  assert.match(job, new RegExp(`^ {6}PG_IMAGE: "${escapeRegExp(PG17_IMAGE)}"$`, 'm'));
+  assert.match(job, new RegExp(`^ {6}PG_IMAGE: "${escapeRegExp(PG18_IMAGE)}"$`, 'm'));
   assert.deepEqual(
     [...w.matchAll(/\bpostgres:[^\s"']+/g)].map((match) => match[0]),
-    [PG17_IMAGE],
-    'the drill names exactly one postgres image, PG17_IMAGE',
+    [PG18_IMAGE],
+    'the drill names exactly one postgres image, PG18_IMAGE',
   );
   assert.doesNotMatch(w, /\bnpm\s+(?:ci|install|i|run|exec)\b|\bnpx\b/, 'the drill installs nothing from npm');
   assert.doesNotMatch(w, /upload-artifact|actions\/cache/, 'no artifact or cache may carry a production dump');
@@ -9782,7 +9933,7 @@ test('the pg restore drill is dispatch-only, main-only and networkless until S7 
 
   // The throwaway server has no network at all, a per-run masked password
   // that never reaches a command line, and read-only mounts.
-  const start = foldContinuations(script('Start a networkless throwaway Postgres 17'));
+  const start = foldContinuations(script('Start a networkless throwaway Postgres 18'));
   assert.match(start, /^set -euo pipefail$/m);
   assert.match(start, /container="pgdrill-\$\{GITHUB_RUN_ID\}-\$\{GITHUB_RUN_ATTEMPT\}"/);
   assert.match(start, /password="\$\(openssl rand -hex 32\)"/);

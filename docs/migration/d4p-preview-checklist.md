@@ -1,10 +1,10 @@
-# D4-P checklist: create `gogocash-preview` on PlanetScale Postgres 17
+# D4-P checklist: create `gogocash-preview` on PlanetScale Postgres 18
 
 Stage D4-P ([zero-loss plan §7.6](./zero-loss-plan.md#76-d4-p-preview-first-run-before-any-production-collmod-or-oplog-gate-2))
 runs the whole live mirror on preview before any production collMod or oplog
 Gate 2. Its target is `gogocash-preview`, which
-[Amendment A1](./approved-program.md#amendment-a1) makes a PlanetScale Postgres
-17 database (A1.8, #3014). This checklist covers what #3014 can draft now: the
+[Amendment A1](./approved-program.md#amendment-a1) / [A1.10](./approved-program.md#amendment-a110) makes a PlanetScale Postgres
+18 database (A1.8, #3014). This checklist covers what #3014 can draft now: the
 founder steps that create the preview database and apply the production role
 manifest, the preview Railway service plan as text, the preview-data
 provenance decision, and the local workload proof. It follows the production
@@ -109,7 +109,7 @@ Use the Console of the route chosen in step 2.
 | ------------- | ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
 | Name          | `gogocash-preview`                                                                                                       | Zero-loss plan §7.6, Target                                                                          |
 | Engine        | Postgres                                                                                                                 | Amendment A1                                                                                         |
-| Major version | **17, selected explicitly.** New databases default to the latest version (18.6), and there is no in-place major upgrade. | [A1.3](./approved-program.md#a13-mapping-neon-assumption-to-planetscale-postgres), Version row; A1.7 |
+| Major version | **18** (PlanetScale create-screen default **18.6**). Do not select 17. There is no in-place major upgrade. | [A1.3](./approved-program.md#a13-mapping-neon-assumption-to-planetscale-postgres), Version row; [A1.10](./approved-program.md#amendment-a110) |
 | Region        | AWS ap-southeast-1 (Singapore)                                                                                           | A1.3, Region row                                                                                     |
 | Cluster       | The size chosen in step 2                                                                                                | A1.5                                                                                                 |
 
@@ -127,7 +127,7 @@ any output that carries a credential:
 pscale --version
 pscale --help
 pscale database create --help
-pscale database create gogocash-preview <flags from --help: engine Postgres, major version 17, region aws-ap-southeast-1, cluster PS-5 HA>
+pscale database create gogocash-preview <flags from --help: engine Postgres, major version 18, region aws-ap-southeast-1, cluster PS-5 HA>
 ```
 
 ## 4. Administrators and branch deletion rights
@@ -166,7 +166,7 @@ PGCONN='host=<host> port=5432 dbname=<database> user=postgres sslmode=verify-ful
 psql "$PGCONN" -X -c 'SHOW server_version;'
 ```
 
-- [ ] Record the point release that `SHOW server_version` prints (17.x).
+- [ ] Record the point release that `SHOW server_version` prints (18.x).
 - [ ] `sslmode=verify-full` must succeed. Whether PlanetScale's server
       certificate verifies against the system trust store is UNVERIFIED; if it
       does not, use the CA file PlanetScale documents, never a weaker sslmode.
@@ -196,7 +196,7 @@ psql "$PGCONN" -X -v ON_ERROR_STOP=1 -f packages/db/roles/roles.sql
       with the reverse-mirror wiring (#3016), `verify_ro` with the
       compare service (#3017), `ops_ro` with ops-run (#3042) and `etl_loader`
       with the migration loader (#3022).
-- [ ] Until D1 final (#3026), the PostgreSQL 17 default grants stay in place
+- [ ] Until D1 final (#3026), the PostgreSQL 18 default grants stay in place
       (CONNECT and TEMPORARY on the database, USAGE on the default schema). The
       manifest header says why; no step here revokes them.
 
@@ -207,7 +207,7 @@ psql "$PGCONN" -X -v ON_ERROR_STOP=1 -f packages/db/roles/roles.sql
 never connects to a database. It prints the snapshot query, and it compares a
 snapshot with `roles.sql` and the allowlist
 [`packages/db/roles/provider-roles.json`](../../packages/db/roles/provider-roles.json)
-(target `planetscale-postgres-17`, the same for preview and production).
+(target `planetscale-postgres-18`, the same for preview and production).
 
 ```sh
 # From the repository root. Only the psql line is UNVERIFIED.
@@ -238,7 +238,7 @@ Paths given to `roles:diff` resolve from `packages/db`, so pass absolute paths.
 
 | Item                                          | Status                                                                                          |
 | --------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| Major version (17) and point release          | From step 6                                                                                     |
+| Major version (18) and point release          | From step 6                                                                                     |
 | Backup schedule and the resulting PITR window | Default: 2 days (verified). Preview keeps the default unless the founder records a reason       |
 | How and when updates are applied              | UNVERIFIED. Maintenance windows are currently disabled for Postgres; image updates are optional |
 | Branch protection beyond administrator-only   | UNVERIFIED (step 4)                                                                             |

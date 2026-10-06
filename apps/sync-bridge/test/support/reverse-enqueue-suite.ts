@@ -1,6 +1,6 @@
 // The reverse mirror's capture (#3016 V1; plan section 8.1, ADR-0002), written
 // once and run on two engines: PGlite in `npm test`
-// (test/reverse-enqueue.test.ts) and a real postgres:17 in the pg tier
+// (test/reverse-enqueue.test.ts) and a real postgres:18 in the pg tier
 // (test/pg/reverse-enqueue.pg.test.ts). Each test gets its own database and
 // its own role names from `makeSql`, and closes them.
 //

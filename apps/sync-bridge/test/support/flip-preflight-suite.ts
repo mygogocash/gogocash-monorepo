@@ -1,6 +1,6 @@
 // The flip and rollback preflight (#3016 V6a; plan sections 8 and 8.1,
 // ADR-0002 "Limits and open edges"), written once and run on two engines:
-// PGlite in `npm test` (test/flip-preflight.test.ts) and a real postgres:17
+// PGlite in `npm test` (test/flip-preflight.test.ts) and a real postgres:18
 // in the pg tier (test/pg/flip-preflight.pg.test.ts). Each test gets its own
 // database and its own role names from `makeSql`, and closes them.
 //

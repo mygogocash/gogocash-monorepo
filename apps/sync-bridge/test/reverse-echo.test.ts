@@ -1,7 +1,7 @@
 // The reverse mirror's echo matching (#3016 V4a): the keyed paths hash,
 // which needs no database, and the write-ledger suite on PGlite, one fresh
 // in-memory database per test. The pg tier runs the same suite on
-// postgres:17; the rs0 tier compares the hash of a real write with that of
+// postgres:18; the rs0 tier compares the hash of a real write with that of
 // its change event.
 //
 // Every key is synthetic; nothing here prints a value or a hash.
