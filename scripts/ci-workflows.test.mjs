@@ -165,6 +165,8 @@ const BACKUP = '.depot/workflows/mongo-r2-backup.yml';
 const DRILL = '.depot/workflows/mongo-restore-drill.yml';
 const CAPTURE_PROBES = '.depot/workflows/capture-probes.yml';
 const SYNC_BRIDGE_CONFORMANCE = '.depot/workflows/sync-bridge-conformance.yml';
+// Every-PR postgres:18.6 roles/extensions/pg@8.22 proof (A1.11).
+const PG18_PROOF = '.depot/workflows/pg18-proof.yml';
 const ARCHIVE_READER_RS0 = '.depot/workflows/archive-reader-rs0.yml';
 // ops-run's rs0 tier and image smoke (#3042 S9).
 const OPS_RUN_RS0 = '.depot/workflows/ops-run-rs0.yml';
@@ -217,6 +219,7 @@ const ACTIVE_DEPOT = [
   DRILL,
   CAPTURE_PROBES,
   SYNC_BRIDGE_CONFORMANCE,
+  PG18_PROOF,
   OPS_RUN_RS0,
   SYNC_BRIDGE_IMAGE,
   MIGRATION_COMPARE_IMAGE,
@@ -871,6 +874,142 @@ test('sync-bridge conformance runs in its own lean, secret-free Depot workflow',
     read(DEPOT_WORKFLOWS_README),
     /^\| `sync-bridge-conformance\.yml` \| [^|\n]+\| [^|\n]+\| none \|$/m,
     'the workflows README must list the conformance workflow, its trigger and that it has no secrets',
+  );
+});
+
+test('postgres 18.6 proof runs in its own lean, secret-free Depot workflow on every PR', () => {
+  // Founder 2026-10-06 11:49 ICT / A1.11: roles.sql, roles:diff, the plan
+  // CREATE EXTENSION set, and pg@8.22 must hit a real postgres:18.6 on every
+  // PR, not only PGlite 17.5. ci.yml may never run Docker, so this is a
+  // sibling workflow with no path filter. Heavy PG18 suites stay in the
+  // existing path-filtered conformance/image jobs.
+  const w = stripComments(read(PG18_PROOF));
+  const on = /^on:[ \t]*\n((?:[ \t]*\n|[ \t]+\S.*\n)*)/m.exec(w)?.[1] ?? '';
+  assert.deepEqual(
+    [...on.matchAll(/^  ([a-z_]+):/gm)].map((match) => match[1]),
+    ['pull_request', 'workflow_dispatch'],
+    'pg18-proof triggers on every PR and on dispatch only',
+  );
+  assert.doesNotMatch(on, /paths:/, 'pg18-proof has no path filter: it runs on every PR');
+  assert.doesNotMatch(w, /^\s+(?:schedule|push):/m, 'pg18-proof has no schedule and no push trigger');
+
+  const lines = w.split('\n');
+  const permissionBlocks = [];
+  lines.forEach((line, index) => {
+    const head = /^(\s*)permissions:(.*)$/.exec(line);
+    if (!head) return;
+    const body = [];
+    for (const next of lines.slice(index + 1)) {
+      if (next.trim() === '') continue;
+      if (next.length - next.trimStart().length <= head[1].length) break;
+      body.push(next.trim());
+    }
+    permissionBlocks.push({ indent: head[1].length, inline: head[2].trim(), body });
+  });
+  assert.ok(
+    permissionBlocks.some((block) => block.indent === 0),
+    'pg18-proof declares top-level permissions',
+  );
+  for (const block of permissionBlocks) {
+    assert.equal(block.inline, '', 'a permissions block may not be inline (write-all, {})');
+    assert.deepEqual(block.body, ['contents: read'], 'every permissions block is exactly contents: read');
+  }
+  assert.doesNotMatch(w, /\bsecrets\./, 'pg18-proof must not receive a secret');
+
+  const uses = [...w.matchAll(/^\s*(?:-\s+)?uses:\s*(\S+)/gm)].map((match) => match[1]);
+  assert.deepEqual(
+    uses.map((ref) => ref.split('@')[0]).sort(),
+    ['actions/checkout', 'actions/setup-node'],
+    'pg18-proof uses actions/checkout and actions/setup-node only',
+  );
+  for (const ref of uses) {
+    assert.match(ref, /^actions\/(?:checkout|setup-node)@[0-9a-f]{40}$/, `${ref} must be pinned by SHA`);
+  }
+  const steps = w.slice(w.search(/^jobs:/m)).split(/^ {6}- /m).slice(1);
+  const stepsUsing = (action) =>
+    steps.filter((step) => new RegExp(`^\\s*uses:\\s*actions/${action}@`, 'm').test(step));
+  assert.equal(stepsUsing('checkout').length, 1);
+  for (const step of stepsUsing('checkout')) {
+    assert.match(step, /^\s+persist-credentials:\s*false\s*$/m, 'checkout must not persist credentials');
+    assert.equal(step.match(/persist-credentials:/g).length, 1, 'persist-credentials must be set exactly once');
+  }
+  assert.equal(stepsUsing('setup-node').length, 1);
+  for (const step of stepsUsing('setup-node')) {
+    assert.doesNotMatch(step, /^\s+cache(?:-dependency-path)?:/m, 'setup-node must not restore a cache');
+    assert.match(
+      step,
+      /^\s+package-manager-cache:\s*false\s*$/m,
+      'the pinned setup-node caches by default for a packageManager field; turn it off',
+    );
+    assert.match(step, /^\s+node-version:\s*"26\.5\.1"\s*$/m);
+  }
+  assert.doesNotMatch(w, /github\.token/, 'pg18-proof must not reach the GitHub token');
+  assert.doesNotMatch(w, /^\s*-\s*\{/m, 'flow-style steps would hide uses: from these checks');
+  assert.doesNotMatch(w, /["']uses["']\s*:/, 'quoted uses: keys would hide actions from these checks');
+  assert.doesNotMatch(w, /upload-artifact|actions\/cache/, 'no artifact or cache may carry test data');
+  assert.match(w, /runs-on:\s*depot-ubuntu-24\.04-4\b/);
+
+  const job = jobBlock(w, 'proof');
+  assert.match(
+    job,
+    new RegExp(`^ {4}env:\\n(?:[ \\t]*\\n)*? {6}PG_IMAGE: "${escapeRegExp(PG18_IMAGE)}"$`, 'm'),
+  );
+  const images = [...w.matchAll(/\bpostgres:(?!\/\/)[^\s"']+/g)].map((match) => match[0]);
+  assert.deepEqual(images, [PG18_IMAGE], 'pg18-proof names exactly one postgres image, PG18_IMAGE');
+
+  const hidden = steps.findIndex((step) => step.includes('node scripts/check-hidden-code.mjs'));
+  const install = steps.findIndex((step) => step.includes('npm ci --ignore-scripts --include=dev'));
+  const start = steps.findIndex((step) => step.includes('--name pg18-proof'));
+  const ready = steps.findIndex((step) => step.includes('docker exec pg18-proof pg_isready'));
+  const version = steps.findIndex((step) => step.includes("SHOW server_version"));
+  const extensions = steps.findIndex((step) => step.includes('CREATE EXTENSION IF NOT EXISTS pg_trgm'));
+  const roles = steps.findIndex((step) => step.includes('packages/db/roles/roles.sql'));
+  const diff = steps.findIndex((step) => step.includes('roles:diff -w @gogocash/db'));
+  const driver = steps.findIndex((step) =>
+    step.includes('node scripts/migration/pg18-driver-smoke.mjs'),
+  );
+  const cleanup = steps.findIndex((step) => step.includes('docker rm -f -v'));
+  assert.ok(hidden === 2, 'hidden-code is the first run step after the two actions');
+  assert.ok(hidden < install && install < start && start < ready);
+  assert.ok(ready < version && version < extensions && extensions < roles);
+  assert.ok(roles < diff && diff < driver && driver < cleanup);
+  assert.equal(cleanup, steps.length - 1, 'the cleanup step runs last');
+  assert.match(steps[start], /--publish 127\.0\.0\.1:5432:5432/);
+  assert.match(steps[start], /POSTGRES_HOST_AUTH_METHOD=trust/);
+  assert.match(steps[start], /--locale-provider=builtin --locale=C\.UTF-8 --encoding=UTF8/);
+  assert.match(steps[start], /shared_preload_libraries=pg_stat_statements/);
+  assert.match(steps[start], /"\$PG_IMAGE"/);
+  assert.doesNotMatch(steps[start], /0\.0\.0\.0|--publish (?!127\.0\.0\.1:)/);
+  assert.match(steps[version], /18\.6\*/);
+  for (const ext of ['pgcrypto', 'uuid-ossp', 'citext', 'pg_trgm', 'pg_stat_statements', 'unaccent']) {
+    assert.ok(steps[extensions].includes(ext), `CREATE EXTENSION must name ${ext}`);
+  }
+  assert.match(steps[roles], /roles\.sql/);
+  assert.match(steps[diff], /--print-query/);
+  assert.match(steps[diff], /--snapshot/);
+  assert.match(steps[driver], /^\s+PG18_PROOF_URL: "postgres:\/\/postgres@127\.0\.0\.1:5432\/postgres"$/m);
+  assert.match(steps[cleanup], /^\s+if:\s*always\(\)\s*$/m);
+  assert.match(steps[cleanup], /--filter "name=\^pg18-proof"/);
+
+  assert.match(read(PG18_PROOF), /npm install --global npm@12\.0\.1/);
+  assert.ok(exists('scripts/migration/pg18-driver-smoke.mjs'), 'the pg@8.22 smoke script must exist');
+  assert.match(
+    read('scripts/migration/pg18-driver-smoke.mjs'),
+    /pgVersion !== "8\.22\.0"/,
+  );
+
+  for (const line of w.split('\n').filter((l) => l.includes('${{'))) {
+    assert.match(
+      line,
+      /^\s*(?:-\s+)?(?:[A-Z][A-Z0-9_]*|name|group):\s/,
+      `a workflow expression may only feed env, a name or a group: ${line.trim()}`,
+    );
+  }
+
+  assert.match(
+    read(DEPOT_WORKFLOWS_README),
+    /^\| `pg18-proof\.yml` \| [^|\n]+\| [^|\n]+\| none \|$/m,
+    'the workflows README must list pg18-proof, its trigger and that it has no secrets',
   );
 });
 
@@ -7168,6 +7307,7 @@ test('Depot workflows run on depot-ubuntu-24.04* runners', () => {
     VERIFY,
     DRILL,
     CAPTURE_PROBES,
+    PG18_PROOF,
     PG_BACKUP_ROUNDTRIP,
     PG_RESTORE_DRILL,
     DOCKER_CACHE,

@@ -654,7 +654,9 @@ describe("snapshot query on PostgreSQL 17", () => {
     const result = await db.query<{ snapshot: unknown }>(SNAPSHOT_QUERY);
     return parseRoleSnapshot(result.rows[0]!.snapshot);
   }
-  // The committed allowlist lists every PostgreSQL 17 predefined role.
+  // The committed allowlist lists every PGlite 17.5 predefined role, plus
+  // Postgres 18's pg_signal_autovacuum_worker (absent here). Extra
+  // allowlisted names that this engine does not observe are not a failure.
   const providers = () => parseProviderRoles(readJson(COMMITTED_PROVIDERS));
 
   it("agrees with the parser after the manifest is applied twice", async () => {

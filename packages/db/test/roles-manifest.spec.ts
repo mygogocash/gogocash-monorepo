@@ -5,9 +5,11 @@ import { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 // The G3 role manifest (#3024): static guards over roles.sql and
-// provider-roles.json, then the manifest applied to real PostgreSQL 17
-// (PGlite 0.3.16 is PostgreSQL 17.5), twice, as a superuser and as a
-// non-superuser creator.
+// provider-roles.json, then the manifest applied to PGlite 0.3.16
+// (PostgreSQL 17.5), twice, as a superuser and as a non-superuser creator.
+// Production is Postgres 18.6; the every-PR real-engine proof is
+// .depot/workflows/pg18-proof.yml. PGlite pg_* names are a subset of the
+// postgresql allowlist (Postgres 18 adds pg_signal_autovacuum_worker).
 
 const ROOT = resolve(import.meta.dirname, "..");
 const MANIFEST_PATH = join(ROOT, "roles/roles.sql");
@@ -791,22 +793,26 @@ describe("roles.sql on PostgreSQL 17 as the bootstrap superuser", () => {
   });
 
   it("leaves only manifest roles and allowlisted provider roles", () => {
-    const allowlisted = PROVIDER.roles.map((r) => r.name);
-    expect(first.roles.map((r) => r.rolname).sort()).toEqual(
-      [...LISTED_NAMES, ...allowlisted].sort(),
-    );
+    const allowlisted = new Set(PROVIDER.roles.map((r) => r.name));
+    const extra = first.roles
+      .map((r) => r.rolname)
+      .filter((n) => !LISTED_NAMES.includes(n) && !allowlisted.has(n));
+    expect(extra).toEqual([]);
   });
 
-  it("allowlists exactly the PostgreSQL 17 predefined roles", () => {
+  it("PGlite PostgreSQL 17 predefined roles are a subset of the postgresql allowlist", () => {
     const predefined = first.roles
       .map((r) => r.rolname)
       .filter((n) => n.startsWith("pg_"));
-    expect(
-      PROVIDER.roles
-        .filter((r) => r.source === "postgresql")
-        .map((r) => r.name)
-        .sort(),
-    ).toEqual(predefined.sort());
+    const allowlisted = PROVIDER.roles
+      .filter((r) => r.source === "postgresql")
+      .map((r) => r.name);
+    for (const name of predefined) {
+      expect(allowlisted, name).toContain(name);
+    }
+    expect(allowlisted).toContain("pg_signal_autovacuum_worker");
+    const pgliteMissing = allowlisted.filter((n) => !predefined.includes(n));
+    expect(pgliteMissing).toEqual(["pg_signal_autovacuum_worker"]);
   });
 
   it("gives every manifest role only its listed login attribute", () => {

@@ -1,0 +1,147 @@
+name: Postgres 18.6 Proof
+
+# Every-PR proof that roles.sql, roles:diff, the plan's CREATE EXTENSION
+# set, and pg@8.22 speak to a real postgres:18.6, not only PGlite 17.5
+# (founder 2026-10-06 11:49 ICT, Amendment A1.11). Synthetic data, no
+# secrets, nothing leaves the runner. ci.yml may never run Docker engines
+# (scripts/ci-workflows.test.mjs, "ci.yml stays lean"), so this lives here.
+#
+# Path-filtered sibling workflows already run the heavy Postgres 18.6
+# suites when their code changes (sync-bridge-conformance, migration-loader
+# image, migration-compare conformance/image, pg-backup-roundtrip). This
+# job is the gap those filters leave: G3 roles + extensions + the driver,
+# on every pull request.
+#
+# Triggers: every pull_request, and workflow_dispatch. No schedule, no
+# push, no path filter. The container listens on runner loopback only and
+# is removed, with its anonymous volume, at the end.
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pg18-proof-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  proof:
+    name: postgres 18.6 · roles + extensions + pg@8.22
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 15
+    env:
+      # PG18_IMAGE in scripts/ci-workflows.test.mjs. The OCI index digest of
+      # postgres:18.6 (and floating postgres:18) on 2026-10-06.
+      PG_IMAGE: "postgres:18.6@sha256:6737476511d43c91c7cee9aa027b5d30458b7ed0f3af663ff8715c14ce4355b6"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+          # The pinned action caches by default when package.json names a
+          # packageManager, which the root package.json does.
+          package-manager-cache: false
+
+      # Hidden code FIRST (#2785): the scan reads files with node and git only,
+      # before npm or any repository tooling runs.
+      - name: Hidden code (before anything executes)
+        run: node scripts/check-hidden-code.mjs
+
+      - name: Use repository npm version
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          npm install --global npm@12.0.1
+          actual="$(npm --version)"
+          if [ "$actual" != "12.0.1" ]; then
+            echo "::error::Expected npm 12.0.1, got $actual"
+            exit 1
+          fi
+
+      # roles:diff and the pg@8.22 smoke need the workspace. No lifecycle script runs.
+      - name: Install dependencies (no lifecycle scripts)
+        run: npm ci --ignore-scripts --include=dev
+
+      # postgres:18.6, C.UTF-8 builtin locale, loopback only. shared_preload_libraries
+      # is required before CREATE EXTENSION pg_stat_statements; PlanetScale still
+      # needs a dashboard enable + restart for that extension (G3 / S7).
+      - name: Start Postgres 18.6 (C.UTF-8 builtin locale)
+        run: |
+          set -euo pipefail
+          docker run -d --name pg18-proof --publish 127.0.0.1:5432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_INITDB_ARGS='--locale-provider=builtin --locale=C.UTF-8 --encoding=UTF8' "$PG_IMAGE" -c shared_preload_libraries=pg_stat_statements
+
+      - name: Wait for Postgres
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 60); do
+            if docker exec pg18-proof pg_isready --host=127.0.0.1 --username=postgres >/dev/null 2>&1; then
+              echo "Postgres is ready (attempt $attempt)"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::Postgres did not become ready"
+          exit 1
+
+      - name: Assert server_version 18.6
+        run: |
+          set -euo pipefail
+          ver="$(docker exec pg18-proof psql -X -At --host=127.0.0.1 --username=postgres -c 'SHOW server_version;')"
+          case "$ver" in
+            18.6*) echo "server_version starts with 18.6" ;;
+            *) echo "::error::expected server_version 18.6, got $ver"; exit 1 ;;
+          esac
+
+      # Plan set from Amendment A1 / A1.11: pgcrypto, uuid-ossp, citext, pg_trgm,
+      # pg_stat_statements, unaccent. Schema load-bearing today is pg_trgm only.
+      - name: CREATE EXTENSION (plan set)
+        run: |
+          set -euo pipefail
+          docker exec -i pg18-proof psql -X -v ON_ERROR_STOP=1 --host=127.0.0.1 --username=postgres <<'SQL'
+          CREATE EXTENSION IF NOT EXISTS pgcrypto;
+          CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+          CREATE EXTENSION IF NOT EXISTS citext;
+          CREATE EXTENSION IF NOT EXISTS pg_trgm;
+          CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+          CREATE EXTENSION IF NOT EXISTS unaccent;
+          SELECT extname FROM pg_extension
+            WHERE extname IN ('pgcrypto','uuid-ossp','citext','pg_trgm','pg_stat_statements','unaccent')
+            ORDER BY 1;
+          SQL
+          names="$(docker exec pg18-proof psql -X -At --host=127.0.0.1 --username=postgres -c "SELECT string_agg(extname, ',' ORDER BY extname) FROM pg_extension WHERE extname IN ('citext','pg_stat_statements','pg_trgm','pgcrypto','unaccent','uuid-ossp');")"
+          if [ "$names" != "citext,pg_stat_statements,pg_trgm,pgcrypto,unaccent,uuid-ossp" ]; then
+            echo "::error::plan extensions missing; got $names"
+            exit 1
+          fi
+
+      - name: Apply roles.sql twice
+        run: |
+          set -euo pipefail
+          docker exec -i pg18-proof psql -X -v ON_ERROR_STOP=1 --host=127.0.0.1 --username=postgres < packages/db/roles/roles.sql
+          docker exec -i pg18-proof psql -X -v ON_ERROR_STOP=1 --host=127.0.0.1 --username=postgres < packages/db/roles/roles.sql
+
+      # roles:diff never connects. Print the snapshot SELECT, run it with psql
+      # -At, then diff. Paths given to roles:diff resolve from packages/db, so
+      # the snapshot file is an absolute RUNNER_TEMP path.
+      - name: roles:diff against the live snapshot
+        run: |
+          set -euo pipefail
+          npm run --silent roles:diff -w @gogocash/db -- --print-query > "$RUNNER_TEMP/pg18-role-snapshot.sql"
+          docker exec -i pg18-proof psql -X -At -v ON_ERROR_STOP=1 --host=127.0.0.1 --username=postgres < "$RUNNER_TEMP/pg18-role-snapshot.sql" > "$RUNNER_TEMP/pg18-role-snapshot.json"
+          npm run --silent roles:diff -w @gogocash/db -- --snapshot "$RUNNER_TEMP/pg18-role-snapshot.json"
+
+      - name: pg@8.22 driver smoke
+        env:
+          PG18_PROOF_URL: "postgres://postgres@127.0.0.1:5432/postgres"
+        run: node scripts/migration/pg18-driver-smoke.mjs
+
+      - name: Remove the container and its volumes
+        if: always()
+        run: |
+          set -euo pipefail
+          docker ps --all --quiet --filter "name=^pg18-proof" | xargs --no-run-if-empty docker rm -f -v
