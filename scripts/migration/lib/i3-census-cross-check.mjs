@@ -21,7 +21,7 @@
 import { BASE_VOCABULARY, assertValueFree, isReportableCollection, isReportableNamespace } from "./reporter.mjs";
 import { isReportableSegment, pointerOf } from "./walker.mjs";
 
-export const I3_CROSS_CHECK_SCHEMA = "census-i3-cross-check/v1";
+const I3_CROSS_CHECK_SCHEMA = "census-i3-cross-check/v1";
 
 const RESIDUE = Object.freeze(["le_1e_7", "le_1e_6", "gt_1e_6"]);
 const KINDS = Object.freeze([
@@ -49,7 +49,7 @@ const VOCABULARY = new Set([
   ...KINDS,
 ]);
 
-export class I3CrossCheckError extends Error {
+class I3CrossCheckError extends Error {
   constructor(code, at) {
     super(`${code} ${at}`);
     this.name = "I3CrossCheckError";
