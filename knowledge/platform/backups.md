@@ -76,17 +76,23 @@ What exists in the repository (synthetic and repo-only):
   [scripts/pg-backup/README.md](../../scripts/pg-backup/README.md).
 - `scripts/pg-backup/Dockerfile`: the placement-neutral producer image
   (non-root, aws-cli 2.22.35, configured only by environment). Only the round
-  trip builds it, and it is never pushed.
+  trip builds it in CI, and it is never pushed.
+- `scripts/pg-backup/railway.json`: draft Railway cron (`0 18 * * *` UTC,
+  `restartPolicyType: NEVER`). No secrets, no live service. Do not create the
+  Railway service or wire credentials until [#2785](https://github.com/mygogocash/gogocash-monorepo/issues/2785)
+  is closed and keys are rotated.
 - `pg-backup-roundtrip.yml`: a synthetic dump and restore round trip on two
   digest-pinned `postgres:18` containers, run on PRs that touch the scripts.
-- `pg-restore-drill.yml`: a read-only restore drill. It runs on manual dispatch
-  only, from `main`, and has no schedule until enablement.
+- `pg-restore-drill.yml`: a read-only restore drill. Weekly Monday 06:00 UTC
+  plus dispatch from `main`. The schedule is S7 draft code: do not merge or
+  give Depot secrets until #2785 is closed and keys are rotated.
 
 The planned shape follows the Mongo lane:
 
 - The producer never runs on Depot, which never holds a production database
-  credential (zero-loss plan §2.3). It is planned as a private Railway cron
-  service, pending the founder's S6 decision.
+  credential (zero-loss plan §2.3). The draft service definition is a private
+  Railway cron (`scripts/pg-backup/railway.json`). It is not in
+  `scripts/railway-config-drift.mjs` because no live service exists.
 - Each dump goes to a primary bucket in the production Cloudflare account and
   to an offsite bucket in a separate account.
 - Retention follows zero-loss plan §11.1. Both accounts keep `pg_dump` copies

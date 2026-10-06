@@ -9,14 +9,23 @@ name: PG Restore Drill
 # Zero-loss plan §2.3: Depot never holds a gogocash-prod credential. This
 # workflow gets a read-only token on the primary pg_dump bucket and its own
 # dead-man URL, nothing else. The producer needs the database credential, so it
-# never runs on Depot; it is planned as a private Railway service, pending the
-# founder's S6 decision.
+# never runs on Depot; it is a private Railway cron (scripts/pg-backup/railway.json).
+# Do not create that service or wire credentials until #2785 is closed and keys
+# are rotated.
 #
-# Dispatch-only until enablement (S7). The founder runs one exact-key dispatch
-# after the first real dump; the enabling PR then adds the weekly schedule and
-# flips the "no schedule" assertion in scripts/ci-workflows.test.mjs.
+# S7 draft (this PR). Weekly schedule is in the file so enablement is one
+# merge, but this must stay a draft until #2785 is closed, keys are rotated,
+# and the founder has wired credentials. Do not merge or give Depot/Railway
+# credentials before that. A scheduled run without credentials fails closed
+# at the guard. Refs #3023, Refs #2785. Never Closes/Fixes.
+#
+# Cron is Monday 06:00 UTC, one hour after mongo-restore-drill (05:00 UTC)
+# and well inside the 36 h freshness window after the planned nightly
+# producer at 18:00 UTC (scripts/pg-backup/railway.json).
 
 on:
+  schedule:
+    - cron: "0 6 * * 1" # weekly, Monday 06:00 UTC; inert until merged + secrets
   workflow_dispatch:
     inputs:
       archive_key:
