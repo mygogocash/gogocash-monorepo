@@ -1490,7 +1490,10 @@ postgres:18 and e2e tests on both. A unit-tier test proves the logic, so it
 is named in a pending reason, never as coverage.
 When only part of a case is proven, the case has several entries, each
 saying which part: the A1 primary failover's direct-connection half is
-covered, and its PgBouncer half is pending spike S1.
+covered, and its PgBouncer half is pending spike S1. The PG-native µs /
+newObjectId reverse through `toMongoCodec` is covered
+(`fidelity.pg-native-timestamps-objectids`); exact compare = 0 stays
+pending as `fidelity.pg-native-compare` (#3017).
 
 `test/conformance/registry.test.ts` fails when a plan case has no entry, when
 an entry answers no plan case (the plan was reworded), or when a test an entry

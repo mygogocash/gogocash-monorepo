@@ -15,14 +15,16 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
 
-import { Decimal128, ObjectId } from "mongodb";
+import { BSON, Decimal128, ObjectId } from "mongodb";
 
 import {
   BSON_TYPE,
   modelFor,
+  newObjectId,
   rawOnlyModel,
   toMongo,
   toPg,
+  TransformError,
   walkDocument,
   type PgCell,
   type PgRow,
@@ -59,7 +61,7 @@ import { createRng } from "../../../../packages/data-model/test/property/prng.ts
 import type { Contract } from "../../../../packages/db/src/contract.ts";
 import { emitContract, quoteIdent } from "../../../../packages/db/src/index.ts";
 import { createBinder, type TypedTarget } from "../../src/apply/bind.ts";
-import { objectIdKey, toMongoCodec } from "../../src/reverse/codec.ts";
+import { objectIdKey, toMongoCodec, type ReadRows } from "../../src/reverse/codec.ts";
 import { ReverseError } from "../../src/reverse/project.ts";
 import { createReadRows } from "../../src/reverse/read-rows.ts";
 import type { SqlClient, SqlQueryable } from "../../src/sql/client.ts";
@@ -649,5 +651,63 @@ export function reverseReadRowsSuite(make: MakeReadRowsSql, engine: "pglite" | "
       ],
     );
     assert.ok(sameBytes(toMongo(ALL.model, read), DOC_1));
+  });
+
+  withDb("a PG-native ObjectId and a leftover-µs timestamptz reverse through toMongoCodec", async ({ sql }) => {
+    const nowMs = 1_700_000_123_456;
+    const minted = newObjectId(nowMs);
+    const hex = minted.toHexString();
+    const dateMs = 1_700_000_000_000n;
+    const leftoverMicros = dateMs * 1000n + 500n;
+    const raw = doc(
+      objectId("_id", minted.id),
+      date("f_date", dateMs),
+      arr(
+        "lines",
+        (name) =>
+          sub(
+            name,
+            objectId("_id", oidBytes("65e000000000000000000010")),
+            int32("amount", 1),
+            str("note", "when"),
+            date("when", dateMs),
+          ),
+      ),
+    );
+    await write(sql, ALL, toPg(ALL.model, raw));
+    const readRows = createReadRows(ALL);
+    const overlayLeftover: ReadRows = async (tx, docId) => {
+      const rows = await readRows(tx, docId);
+      if (rows === null) return null;
+      return {
+        ...rows,
+        parent: { table: rows.parent.table, cells: { ...rows.parent.cells, f_date: leftoverMicros } },
+        children: rows.children.map((row) =>
+          typeof row.cells.when === "bigint" ? { table: row.table, cells: { ...row.cells, when: leftoverMicros } } : row,
+        ),
+      };
+    };
+    const leftover = await snapshot(sql, (tx) => overlayLeftover(tx, hex));
+    assert.ok(leftover !== null);
+    assert.throws(
+      () => toMongo(ALL.model, leftover),
+      (error: unknown) => error instanceof TransformError && error.code === "sub-millisecond",
+    );
+    const codec = toMongoCodec(ALL.model, overlayLeftover, objectIdKey);
+    const bytes = await snapshot(sql, (tx) => codec.read(tx, hex));
+    assert.ok(bytes !== null);
+    const parsed = BSON.deserialize(bytes, {
+      promoteValues: false,
+      promoteBuffers: false,
+      promoteLongs: false,
+      bsonRegExp: true,
+    }) as { _id: ObjectId; f_date: Date; lines: { when: Date }[] };
+    assert.ok(parsed._id instanceof ObjectId);
+    assert.equal(parsed._id.toHexString(), hex);
+    assert.equal(parsed._id.getTimestamp().getTime(), Math.floor(nowMs / 1000) * 1000);
+    assert.ok(parsed.f_date instanceof Date);
+    assert.equal(parsed.f_date.getTime(), Number(dateMs));
+    assert.ok(parsed.lines[0]!.when instanceof Date);
+    assert.equal(parsed.lines[0]!.when.getTime(), Number(dateMs));
   });
 }
