@@ -15,9 +15,16 @@
   - **Admin-author attestation:** if no such review exists and the PR author
     has admin/maintain permission, promote treats the author as the trusted
     party. This covers the GitHub rule that blocks self-approve on your own PR.
+  - **Admin-merged Dependabot:** if the author login is exactly `dependabot[bot]`
+    and the PR's `merged_by` collaborator has admin/maintain permission, that
+    merger is the trusted party (`admin-merged-dependabot`). The commit→PR
+    list payload often omits `merged_by`; readiness then fetches the PR.
+    Other bot authors do not inherit this path. Who pressed merge is not
+    trusted for human-authored PRs.
 
 An approval on an older revision does not count. Non-admin approvers do not
-count. Non-admin authors still fail closed on red/missing checks.
+count. Non-admin authors still fail closed on red/missing checks. Unresolvable
+collaborator permission fails closed.
 
 Both required workflows run on the PR and again after merge to `main`. The
 post-merge run is load-bearing: GitHub attaches PR checks to a different SHA,

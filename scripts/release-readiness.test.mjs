@@ -59,6 +59,8 @@ function fixture({
         'https://github.com/mygogocash/gogocash-monorepo/pull/42#pullrequestreview-1',
     },
   ],
+  /** @type {Record<string, object> | undefined} PR number -> full pull payload */
+  pullDetails,
 } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'release-readiness-'));
   roots.push(root);
@@ -70,6 +72,10 @@ function fixture({
     JSON.stringify({ total_count: checks.length, check_runs: checks }),
   );
   writeFileSync(join(root, 'pulls.json'), JSON.stringify(pulls));
+  writeFileSync(
+    join(root, 'pull-details.json'),
+    JSON.stringify(pullDetails ?? {}),
+  );
   writeFileSync(join(root, 'reviews.json'), JSON.stringify(reviews));
   writeFileSync(join(root, 'permissions.json'), JSON.stringify(permissions));
   writeFileSync(
@@ -91,13 +97,25 @@ case "$endpoint" in
     }
     exec cat "${join(root, 'reviews.json')}"
     ;;
+  *"/pulls/"*)
+    number="\${endpoint##*/pulls/}"
+    number="\${number%%\\?*}"
+    node -e '
+      const details = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+      const number = process.argv[2];
+      if (!Object.hasOwn(details, number)) {
+        console.error("unexpected pull details fetch for #" + number);
+        process.exit(2);
+      }
+      process.stdout.write(JSON.stringify(details[number]));
+    ' "${join(root, 'pull-details.json')}" "$number"
+    ;;
   *"/collaborators/"*"/permission"*)
     login="\${endpoint##*/collaborators/}"
     login="\${login%/permission}"
-    login="$(printf '%b' "\${login//%/\\x}")"
     node -e '
       const perms = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
-      const login = process.argv[2].toLowerCase();
+      const login = decodeURIComponent(process.argv[2]).toLowerCase();
       const key = Object.keys(perms).find((k) => k.toLowerCase() === login);
       if (!key) {
         console.error("404 permission for " + process.argv[2]);
@@ -125,8 +143,8 @@ esac
   };
 }
 
-function run(f) {
-  const args = [readinessScript, '--commit', commit];
+function run(f, extraArgs = []) {
+  const args = [readinessScript, '--commit', commit, ...extraArgs];
   return spawnSync(process.execPath, args, {
     cwd: f.root,
     encoding: 'utf8',
@@ -472,3 +490,168 @@ test('release readiness requires an associated PR to own the exact merge commit'
   assert.notEqual(result.status, 0, output);
   assert.match(output, /expected one merged PR/);
 });
+
+test('release readiness > given dependabot author merged by admin > then admin-merged-dependabot passes', () => {
+  const result = run(
+    fixture({
+      authorId: 'dependabot[bot]',
+      reviews: [],
+      permissions: {
+        'founder-admin': 'admin',
+      },
+      pulls: [
+        {
+          number: 42,
+          state: 'closed',
+          merged_at: '2026-07-28T00:00:00.000Z',
+          merge_commit_sha: commit,
+          user: { login: 'dependabot[bot]' },
+          merged_by: { login: 'founder-admin' },
+          head: { sha: 'c'.repeat(40) },
+          html_url: 'https://github.com/mygogocash/gogocash-monorepo/pull/42',
+        },
+      ],
+    }),
+    ['--strict'],
+  );
+
+  assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
+  assert.match(
+    result.stdout,
+    /trusted review: PR #42, dependabot\[bot\] -> founder-admin \(admin-merged-dependabot\)/,
+  );
+  assert.match(result.stdout, /RELEASE READY/);
+});
+
+test('release readiness > given dependabot list payload without merger > then fetches PR for merged_by', () => {
+  const result = run(
+    fixture({
+      reviews: [],
+      permissions: {
+        'founder-admin': 'maintain',
+      },
+      pulls: [
+        {
+          number: 42,
+          state: 'closed',
+          merged_at: '2026-07-28T00:00:00.000Z',
+          merge_commit_sha: commit,
+          user: { login: 'dependabot[bot]' },
+          head: { sha: 'c'.repeat(40) },
+          html_url: 'https://github.com/mygogocash/gogocash-monorepo/pull/42',
+        },
+      ],
+      pullDetails: {
+        42: {
+          number: 42,
+          state: 'closed',
+          merged_at: '2026-07-28T00:00:00.000Z',
+          merge_commit_sha: commit,
+          user: { login: 'dependabot[bot]' },
+          merged_by: { login: 'founder-admin' },
+          head: { sha: 'c'.repeat(40) },
+          html_url: 'https://github.com/mygogocash/gogocash-monorepo/pull/42',
+        },
+      },
+    }),
+    ['--strict'],
+  );
+
+  assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
+  assert.match(
+    result.stdout,
+    /trusted review: PR #42, dependabot\[bot\] -> founder-admin \(admin-merged-dependabot\)/,
+  );
+});
+
+test('release readiness > given dependabot author merged by non-admin > then blocks', () => {
+  const result = run(
+    fixture({
+      reviews: [],
+      permissions: {
+        'dependabot[bot]': 'read',
+        'contributor': 'write',
+      },
+      pulls: [
+        {
+          number: 42,
+          state: 'closed',
+          merged_at: '2026-07-28T00:00:00.000Z',
+          merge_commit_sha: commit,
+          user: { login: 'dependabot[bot]' },
+          merged_by: { login: 'contributor' },
+          head: { sha: 'c'.repeat(40) },
+          html_url: 'https://github.com/mygogocash/gogocash-monorepo/pull/42',
+        },
+      ],
+    }),
+    ['--strict'],
+  );
+  const output = `${result.stdout}${result.stderr}`;
+
+  assert.notEqual(result.status, 0, output);
+  assert.match(output, /no current admin approval/i);
+  assert.doesNotMatch(output, /admin-merged-dependabot/);
+  assert.doesNotMatch(output, /^RELEASE READY/m);
+});
+
+test('release readiness > given non-dependabot bot author with admin merger > then blocks', () => {
+  const result = run(
+    fixture({
+      reviews: [],
+      permissions: {
+        'github-actions[bot]': 'read',
+        'founder-admin': 'admin',
+      },
+      pulls: [
+        {
+          number: 42,
+          state: 'closed',
+          merged_at: '2026-07-28T00:00:00.000Z',
+          merge_commit_sha: commit,
+          user: { login: 'github-actions[bot]' },
+          merged_by: { login: 'founder-admin' },
+          head: { sha: 'c'.repeat(40) },
+          html_url: 'https://github.com/mygogocash/gogocash-monorepo/pull/42',
+        },
+      ],
+    }),
+    ['--strict'],
+  );
+  const output = `${result.stdout}${result.stderr}`;
+
+  assert.notEqual(result.status, 0, output);
+  assert.match(output, /no current admin approval/i);
+  assert.doesNotMatch(output, /admin-merged-dependabot/);
+  assert.doesNotMatch(output, /^RELEASE READY/m);
+});
+
+test('release readiness > given dependabot merger with unresolvable permission > then fails closed', () => {
+  const result = run(
+    fixture({
+      reviews: [],
+      permissions: {
+        'dependabot[bot]': 'read',
+      },
+      pulls: [
+        {
+          number: 42,
+          state: 'closed',
+          merged_at: '2026-07-28T00:00:00.000Z',
+          merge_commit_sha: commit,
+          user: { login: 'dependabot[bot]' },
+          merged_by: { login: 'ghost-admin' },
+          head: { sha: 'c'.repeat(40) },
+          html_url: 'https://github.com/mygogocash/gogocash-monorepo/pull/42',
+        },
+      ],
+    }),
+    ['--strict'],
+  );
+  const output = `${result.stdout}${result.stderr}`;
+
+  assert.notEqual(result.status, 0, output);
+  assert.match(output, /collaborator permission/i);
+  assert.doesNotMatch(output, /^RELEASE READY/m);
+});
+
