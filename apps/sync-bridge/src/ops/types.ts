@@ -16,7 +16,9 @@ export type AlertKind =
   | "halt-cleared"
   | "margin-low"
   | "lag-high"
-  | "images-missing";
+  | "images-missing"
+  | "collection-created"
+  | "index-drift";
 
 export interface Alert {
   readonly kind: AlertKind;

@@ -46,6 +46,12 @@
 //   privileges, so an app role that is one is reported on every object.
 // - The lag-0 barrier (B1, ./barrier.ts) is an input: its verdict comes in
 //   from the caller, which waited for it.
+// - A flip to Postgres refuses while sync.unmapped_events holds a
+//   createIndexes, dropIndexes or modify row. Nothing resolves those rows,
+//   so each one is an open index-drift alert (plan §7.1). A create row does
+//   not, and a rollback (the step's target is mongo) is not refused for
+//   them. The finding carries the namespace, when it is one, and the
+//   operation type: counts, names and operation types only.
 //
 // Every statement runs in one REPEATABLE READ, READ ONLY transaction, so the
 // checks cannot write and their table reads, the catalogs they scan
@@ -140,7 +146,13 @@ export type FlipPreflightCode =
   /** An app role that does not exist (detail: the role): a typo would leave the real one unchecked. */
   | "app-role-unknown"
   /** subject: the table, function or schema; detail: the app role. */
-  | "owner-app-role";
+  | "owner-app-role"
+  /**
+   * An unresolved index-drift row (createIndexes, dropIndexes or modify).
+   * ns is the namespace, or null when it is not one; detail is the operation
+   * type. A flip to Postgres refuses while any such row exists.
+   */
+  | "index-drift";
 
 export interface FlipPreflightFinding {
   readonly code: FlipPreflightCode;
@@ -462,6 +474,20 @@ async function check(
     add("consumer-halted", shaped(consumer.halt_ns, NS_SHAPE), null, shaped(consumer.halt_code, CODE_SHAPE));
   }
 
+  // Index drift blocks a flip to Postgres. Nothing deletes these rows, so
+  // each one is still open. A create row is an alert, not a flip block. A
+  // rollback (target mongo) is not refused for them.
+  if (input.scope.to === "pg" && (await exists(tx, "sync.unmapped_events"))) {
+    const { rows } = await tx.query<{ ns: string | null; operation_type: string }>(
+      `SELECT ns, operation_type FROM sync.unmapped_events
+        WHERE operation_type IN ('createIndexes', 'dropIndexes', 'modify')
+        ORDER BY seq`,
+    );
+    for (const row of rows) {
+      add("index-drift", shaped(row.ns, NS_SHAPE), null, shaped(row.operation_type, CODE_SHAPE));
+    }
+  }
+
   // App roles: each exists, and none holds an owner's privileges.
   const known = await tx.query<{ name: string }>(
     "SELECT rolname::text AS name FROM pg_catalog.pg_roles WHERE rolname = ANY ($1::text[])",
@@ -522,7 +548,8 @@ async function check(
  * Runs every check in one REPEATABLE READ, READ ONLY transaction and returns
  * the findings, in a fixed order: the barrier; per spec, its column check and
  * each table's triggers and function; the TRUNCATE guard function; ownership;
- * the outbox; the forward checkpoint; the consumer state; the app roles.
+ * the outbox; the forward checkpoint; the consumer state; index drift, on a
+ * flip to Postgres; the app roles.
  * Throws FlipPreflightError before any query when the input is refused, and
  * a SqlError when a statement fails.
  */

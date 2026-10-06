@@ -231,9 +231,23 @@ export const CASES: readonly ConformanceCase[] = [
     id: "capture-apply.ddl-alerts",
     group: "capture-apply",
     plan: "DDL events",
+    status: "covered",
+    scope:
+      "A flip to Postgres refuses while sync.unmapped_events holds createIndexes, dropIndexes or modify. A create row does not block the flip. A rollback to mongo is not refused for these rows.",
+    tests: [
+      pg(
+        "flip-preflight",
+        "an unresolved createIndexes, dropIndexes or modify row blocks a flip to Postgres; a create row and a rollback do not",
+      ),
+    ],
+  },
+  {
+    id: "capture-apply.ddl-page",
+    group: "capture-apply",
+    plan: "DDL events",
     status: "pending",
     reason:
-      "Plan §7.1 also wants an alert on create (then the collMod through ops-run) and an index-drift alert that blocks flips on createIndexes, dropIndexes and modify. The bridge records these events in sync.unmapped_events and the D4 evidence counts them, but neither alert is built.",
+      "main.ts pages create once per committed ApplyOutcome.ddl and pages createIndexes, dropIndexes and modify as index-drift. A duplicate group returns an empty ddl list, so the page does not fire again. That wiring is not a conformance-tier test. The collMod through ops-run stays a founder step.",
   },
   {
     id: "capture-apply.split-events",
