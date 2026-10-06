@@ -52,8 +52,9 @@ export interface FlipGrantsHarness {
 export type MakeFlipGrantsSql = () => Promise<FlipGrantsHarness>;
 
 /**
- * Stand-ins for V4's sync.mirror_writes and V5's sync.stray_writes, which
- * have not landed: the grants name only the tables and echoed_at.
+ * Stand-ins for V4's sync.mirror_writes and V5's sync.stray_writes so the
+ * grant step can name the tables, echoed_at, and the two stray EXECUTE
+ * targets without installing the full reverse DDL.
  */
 const LATER_SYNC_DDL: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS sync.mirror_writes (
@@ -72,6 +73,14 @@ const LATER_SYNC_DDL: readonly string[] = [
   paths text[] NOT NULL,
   detected_at timestamptz NOT NULL DEFAULT now()
 )`,
+  // Signatures only — bodies are unused; GRANT EXECUTE needs the regprocs.
+  `CREATE OR REPLACE FUNCTION sync.stray_writes_take_unpaged(p_limit integer)
+RETURNS TABLE (seq bigint, ns text, kind text)
+LANGUAGE sql AS $fn$ SELECT NULL::bigint, NULL::text, NULL::text WHERE false $fn$`,
+  "REVOKE ALL ON FUNCTION sync.stray_writes_take_unpaged(integer) FROM PUBLIC",
+  `CREATE OR REPLACE FUNCTION sync.stray_writes_purge() RETURNS bigint
+LANGUAGE sql AS $fn$ SELECT 0::bigint $fn$`,
+  "REVOKE ALL ON FUNCTION sync.stray_writes_purge() FROM PUBLIC",
 ];
 
 const ID_A = "65b0000000000000000000a1";
@@ -345,6 +354,20 @@ export function flipGrantsSuite(makeSql: MakeFlipGrantsSql, label: string): void
         [],
       ]);
       assert.deepEqual(await syncTable("sync.stray_writes"), [["INSERT"], [], []]);
+      const fnPriv = await sql.query<{ take: boolean; purge: boolean }>(
+        `SELECT has_function_privilege($1, 'sync.stray_writes_take_unpaged(integer)', 'EXECUTE') AS take,
+                has_function_privilege($1, 'sync.stray_writes_purge()', 'EXECUTE') AS purge`,
+        [roles.forward],
+      );
+      assert.deepEqual(fnPriv.rows[0], { take: true, purge: true });
+      for (const role of [roles.reverse, roles.functionOwner]) {
+        const denied = await sql.query<{ take: boolean; purge: boolean }>(
+          `SELECT has_function_privilege($1, 'sync.stray_writes_take_unpaged(integer)', 'EXECUTE') AS take,
+                  has_function_privilege($1, 'sync.stray_writes_purge()', 'EXECUTE') AS purge`,
+          [role],
+        );
+        assert.deepEqual(denied.rows[0], { take: false, purge: false }, role);
+      }
       const usage = await sql.query<{ usage: boolean }>(
         "SELECT pg_catalog.has_schema_privilege(r::name, 'sync', 'USAGE') AS usage FROM pg_catalog.unnest($1::text[]) AS r",
         [[roles.forward, roles.reverse, roles.functionOwner]],

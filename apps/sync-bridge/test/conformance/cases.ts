@@ -418,9 +418,17 @@ export const CASES: readonly ConformanceCase[] = [
     id: "reverse.stray-script-write",
     group: "reverse",
     plan: "a stray script write on a split users document",
-    status: "pending",
-    reason:
-      "The sink is wired (V5b): test/pg/stray-forward.pg.test.ts applies a forward group through OwnedEventSink, records the stray and pages reverse.stray-write once. It was not run in this change because SYNC_BRIDGE_TEST_PG_URL is unset and postgres:17 is not available locally, so the case stays pending. A script write on rs0 still needs the consumer. The detector itself is covered on postgres:17 (reverse-stray.pg).",
+    status: "covered",
+    scope:
+      "The forward run's OwnedEventSink on postgres:17 (#3016 V5b): a forward-applied update of a Postgres-owned path with no reverse write is recorded in sync.stray_writes and pages reverse.stray-write once; a matching reverse write is an echo and records no stray; the clear-halt probe rolls a stray row back with the group. A script write that also exercises the reverse consumer on rs0 stays under reverse.echo-race.",
+    tests: [
+      pg(
+        "stray-forward",
+        "a forward-applied update of a Postgres-owned path with no reverse write is recorded and paged once",
+      ),
+      pg("stray-forward", "a matching reverse write is an echo and records no stray"),
+      pg("stray-forward", "the clear-halt probe rolls the stray row back"),
+    ],
   },
   {
     id: "reverse.fence-db-wide-grant",
@@ -428,7 +436,7 @@ export const CASES: readonly ConformanceCase[] = [
     plan: "a fence against a db-wide grant",
     status: "pending",
     reason:
-      "G6's least-privilege roles, the grants census (which flags a db-wide write) and the negative write probe are on main (#3177; their auth-enabled rs0 proof, npm run test:g6-rs0, runs outside the conformance tiers). The stray-write detector is wired into the forward run when ownership is configured (V5b). Still missing: a proof the fence holds against a db-wide grant, and a fence proof in URI mode. A reverse write outside bridge_reverse's scope halting as Unauthorized (13) is tested in reverse-halt.rs0, which needs a spawned mongod and skips in URI mode.",
+      "G6's least-privilege roles, the grants census (which flags a db-wide write) and the negative write probe are on main (#3177; their auth-enabled rs0 proof, npm run test:g6-rs0, runs outside the conformance tiers). The stray-write detector is wired into the forward run when ownership is configured (V5b; reverse.stray-script-write). Still missing: a proof the fence holds against a db-wide grant, and a fence proof in URI mode. A reverse write outside bridge_reverse's scope halting as Unauthorized (13) is tested in reverse-halt.rs0, which needs a spawned mongod and skips in URI mode.",
   },
   {
     id: "reverse.cdc-restart-at-t-rb",

@@ -61,18 +61,15 @@
 //   The 22023 guard stays until one of those lands.
 //
 // Grants (#3015 creates the roles; nothing here grants). bridge_rw holds
-// USAGE ON SCHEMA sync and INSERT on the table (src/flip/grants.ts). It
-// also needs EXECUTE on sync.stray_writes_take_unpaged(integer) and
-// sync.stray_writes_purge(), which nothing grants yet: the install step
-// must add them (next to swapping the flip grants suite's stand-in table
-// for this DDL), or sendPages and purge fail with 42501. With them it can
-// record, page (and so mark rows paged, above) and purge what the 30-day
-// rule allows, but never SELECT, UPDATE or DELETE a row directly. The count
-// is for the flip-exit check's reader (on-call, §11.2) and is granted with
-// the install. The three functions are SECURITY DEFINER with fixed windows
-// and a pinned search_path. Erasure by document (§11.2 "Delete by _id or
-// user") is V7's, and must clear or delete the row's token as well as match
-// id_hmac.
+// USAGE ON SCHEMA sync, INSERT on the table, and EXECUTE on
+// sync.stray_writes_take_unpaged(integer) and sync.stray_writes_purge()
+// (src/flip/grants.ts). With them it can record, page (and so mark rows
+// paged, above) and purge what the 30-day rule allows, but never SELECT,
+// UPDATE or DELETE a row directly. The count is for the flip-exit check's
+// reader (on-call, §11.2) and is granted with the install. The three
+// functions are SECURITY DEFINER with fixed windows and a pinned
+// search_path. Erasure by document (§11.2 "Delete by _id or user") is
+// V7's, and must clear or delete the row's token as well as match id_hmac.
 
 import type { SqlClient } from "../../sql/client.ts";
 

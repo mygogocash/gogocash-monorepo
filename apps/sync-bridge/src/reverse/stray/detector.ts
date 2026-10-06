@@ -79,17 +79,18 @@
 // transaction back, so it leaves no row.
 //
 // Not wired: recordLost, purge, and a dead-man on them. The run's 5-minute
-// tick is the source-check clock, not a stray scheduler, and nothing grants
-// bridge_rw EXECUTE on sync.stray_writes_take_unpaged(integer) or
-// sync.stray_writes_purge() yet. The lost-write recheck against Mongo's
-// current hash (../echo/ledger.ts, "the write that changes nothing in
-// Mongo") is not built here. The consumer start (W1) and the flip and
-// rollback planners (V6) are not this slice. inspect reads owner 'pg' only,
-// so once rollback step 5 writes owner 'mongo' with T_rb as since_token, an
-// event at or before T_rb that the forward run handles after the flip (a
-// stray from the last seconds of Postgres ownership) is not checked. The
-// forward owner already knows which groups are withheld as before T_rb;
-// checking those as PG-owned stays with the V6 planner.
+// tick is the source-check clock, not a stray scheduler. flipGrantStatements
+// grants bridge_rw EXECUTE on sync.stray_writes_take_unpaged(integer) and
+// sync.stray_writes_purge(); the forward run still only records and pages
+// through OwnedEventSink. The lost-write recheck against Mongo's current
+// hash (../echo/ledger.ts, "the write that changes nothing in Mongo") is
+// not built here. The consumer start (W1) and the flip and rollback
+// planners (V6) are not this slice. inspect reads owner 'pg' only, so once
+// rollback step 5 writes owner 'mongo' with T_rb as since_token, an event
+// at or before T_rb that the forward run handles after the flip (a stray
+// from the last seconds of Postgres ownership) is not checked. The forward
+// owner already knows which groups are withheld as before T_rb; checking
+// those as PG-owned stays with the V6 planner.
 
 import { createHmac, createSecretKey, type KeyObject } from "node:crypto";
 
