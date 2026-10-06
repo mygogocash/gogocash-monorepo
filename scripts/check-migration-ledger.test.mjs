@@ -1,12 +1,12 @@
 // Contract for check-migration-ledger.mjs (#3043, plan §2.2).
 //
-// A ledger entry is the only record that the founder approved a Gate-2 step,
-// so the check must (1) keep entries PII-free, (2) accept only entries signed
-// by the one registered founder key, and (3) never pass silently when it
-// cannot verify. Keys are generated per test with ssh-keygen; nothing touches
+// A ledger entry is the record that the founder approved a Gate-2 step.
+// Decision D5 (detached SSH signatures) was waived on 2026-10-06: the check
+// must (1) keep entries PII-free and (2) enforce field and G7 value rules.
+// Entries do not need a .sig or a registered signer. Nothing here touches
 // the network or a real key.
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import {
   appendFileSync,
   mkdirSync,
@@ -37,8 +37,7 @@ const script = fileURLToPath(
 const repoLedger = fileURLToPath(
   new URL("../docs/migration/ledger", import.meta.url),
 );
-const hasSshKeygen =
-  spawnSync("ssh-keygen", ["-?"], { encoding: "utf8" }).error === undefined;
+const FIXTURE_KEY = `founder namespaces="${NAMESPACE}" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureFixtureFixtureFixtureFixtureFixture00`;
 
 const ENTRY = `---
 step_id: g7-spend-headroom
@@ -136,66 +135,16 @@ function ledgerDir(t) {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(join(root, "entries"));
   writeFileSync(join(root, "entries", ".gitkeep"), "");
-  writeFileSync(
-    join(root, "README.md"),
-    "# Ledger\n\nFingerprint: PENDING-FOUNDER\n",
-  );
+  writeFileSync(join(root, "README.md"), "# Ledger\n");
   writeFileSync(
     join(root, "TEMPLATE.md"),
     readFileSync(join(repoLedger, "TEMPLATE.md"), "utf8"),
   );
   writeFileSync(
     join(root, "allowed_signers"),
-    "# one founder key, added by the founder\n",
+    "# optional: one founder key, for a future D5 re-enable\n",
   );
   return root;
-}
-
-function keyPair(dir, name) {
-  const path = join(dir, name);
-  execFileSync("ssh-keygen", [
-    "-q",
-    "-t",
-    "ed25519",
-    "-N",
-    "",
-    "-C",
-    name,
-    "-f",
-    path,
-  ]);
-  const fingerprint = execFileSync("ssh-keygen", ["-lf", `${path}.pub`], {
-    encoding: "utf8",
-  })
-    .trim()
-    .split(/\s+/)[1];
-  return { path, pub: readFileSync(`${path}.pub`, "utf8").trim(), fingerprint };
-}
-
-function register(root, key, { namespaces = NAMESPACE } = {}) {
-  const [type, body] = key.pub.split(/\s+/);
-  const options = namespaces === null ? "" : `namespaces="${namespaces}" `;
-  writeFileSync(
-    join(root, "allowed_signers"),
-    `founder ${options}${type} ${body}\n`,
-  );
-  writeFileSync(
-    join(root, "README.md"),
-    `# Ledger\n\nFingerprint: ${key.fingerprint}\n`,
-  );
-}
-
-function sign(root, key, name) {
-  execFileSync("ssh-keygen", [
-    "-q",
-    "-Y",
-    "sign",
-    "-f",
-    key.path,
-    "-n",
-    NAMESPACE,
-    join(root, "entries", name),
-  ]);
 }
 
 const rules = (result) =>
@@ -686,11 +635,9 @@ test("the G7 template carries exactly the fields an entry needs", () => {
   assert.ok(validateEntry(template).length > 0);
 });
 
-test("the unsigned G7 draft would validate as an entry", () => {
+test("the G7 spend-headroom entry validates", () => {
   const draft = readFileSync(
-    fileURLToPath(
-      new URL("../docs/migration/g7-spend-headroom-draft.md", import.meta.url),
-    ),
+    join(repoLedger, "entries", "2026-10-06-g7-spend-headroom.md"),
     "utf8",
   );
   assert.deepEqual(validateEntry(draft), []);
@@ -803,14 +750,12 @@ test("verifyLedgerTree > an empty ledger with no key is clean", (t) => {
   assert.deepEqual(rules(verifyLedgerTree({ root: ledgerDir(t) })), []);
 });
 
-test("verifyLedgerTree > an entry with no registered key fails", (t) => {
+test("verifyLedgerTree > an entry with no registered key is clean", (t) => {
   const root = ledgerDir(t);
   writeFileSync(join(root, "entries", "2026-10-01-g7.md"), ENTRY);
-  assert.ok(
-    rules(verifyLedgerTree({ root })).includes(
-      "entries/2026-10-01-g7.md: no registered signer",
-    ),
-  );
+  const result = verifyLedgerTree({ root });
+  assert.equal(result.cannotVerify, false);
+  assert.deepEqual(rules(result), []);
 });
 
 test("verifyLedgerTree > only the ledger's own files may live under it", (t) => {
@@ -825,130 +770,59 @@ test("verifyLedgerTree > only the ledger's own files may live under it", (t) => 
   );
 });
 
-test("verifyLedgerTree > a README fingerprint with no key fails", (t) => {
+test("verifyLedgerTree > a README fingerprint is optional", (t) => {
   const root = ledgerDir(t);
   writeFileSync(join(root, "README.md"), "Fingerprint: SHA256:abc\n");
+  writeFileSync(join(root, "entries", "a.md"), ENTRY);
+  assert.deepEqual(rules(verifyLedgerTree({ root })), []);
+});
+
+test("verifyLedgerTree > an entry needs no .sig", (t) => {
+  const root = ledgerDir(t);
+  writeFileSync(join(root, "allowed_signers"), `${FIXTURE_KEY}\n`);
+  writeFileSync(join(root, "entries", "a.md"), ENTRY);
+  assert.deepEqual(rules(verifyLedgerTree({ root })), []);
+});
+
+test("verifyLedgerTree > a leftover .sig next to its entry is allowed", (t) => {
+  const root = ledgerDir(t);
+  writeFileSync(join(root, "entries", "a.md"), ENTRY);
+  writeFileSync(join(root, "entries", "a.md.sig"), "ssh-signature\n");
+  assert.deepEqual(rules(verifyLedgerTree({ root })), []);
+});
+
+test("verifyLedgerTree > a signature with no entry fails", (t) => {
+  const root = ledgerDir(t);
+  writeFileSync(join(root, "entries", "a.md.sig"), "ssh-signature\n");
   assert.ok(
     rules(verifyLedgerTree({ root })).includes(
-      "README.md: fingerprint without a registered key",
+      "entries/a.md.sig: signature without an entry",
     ),
   );
 });
 
-test(
-  "verifyLedgerTree > signatures",
-  { skip: !hasSshKeygen && "ssh-keygen not installed" },
-  async (t) => {
-    const keys = mkdtempSync(join(tmpdir(), "migration-ledger-keys-"));
-    t.after(() => rmSync(keys, { recursive: true, force: true }));
-    const founder = keyPair(keys, "founder");
-    const other = keyPair(keys, "other");
-
-    await t.test("an entry signed by the registered key is clean", (t) => {
-      const root = ledgerDir(t);
-      register(root, founder);
-      writeFileSync(join(root, "entries", "a.md"), ENTRY);
-      sign(root, founder, "a.md");
-      assert.deepEqual(rules(verifyLedgerTree({ root })), []);
-    });
-
-    await t.test("an unsigned entry fails", (t) => {
-      const root = ledgerDir(t);
-      register(root, founder);
-      writeFileSync(join(root, "entries", "a.md"), ENTRY);
-      assert.ok(
-        rules(verifyLedgerTree({ root })).includes("entries/a.md: unsigned"),
-      );
-    });
-
-    await t.test("an entry signed by another key fails", (t) => {
-      const root = ledgerDir(t);
-      register(root, founder);
-      writeFileSync(join(root, "entries", "a.md"), ENTRY);
-      sign(root, other, "a.md");
-      assert.ok(
-        rules(verifyLedgerTree({ root })).includes(
-          "entries/a.md: bad signature",
-        ),
-      );
-    });
-
-    await t.test("an entry changed after signing fails", (t) => {
-      const root = ledgerDir(t);
-      register(root, founder);
-      writeFileSync(join(root, "entries", "a.md"), ENTRY);
-      sign(root, founder, "a.md");
-      appendFileSync(join(root, "entries", "a.md"), "edited\n");
-      assert.ok(
-        rules(verifyLedgerTree({ root })).includes(
-          "entries/a.md: bad signature",
-        ),
-      );
-    });
-
-    await t.test("a signature with no entry fails", (t) => {
-      const root = ledgerDir(t);
-      register(root, founder);
-      writeFileSync(join(root, "entries", "a.md"), ENTRY);
-      sign(root, founder, "a.md");
-      rmSync(join(root, "entries", "a.md"));
-      assert.ok(
-        rules(verifyLedgerTree({ root })).includes(
-          "entries/a.md.sig: signature without an entry",
-        ),
-      );
-    });
-
-    await t.test(
-      "the README must carry the registered key's fingerprint",
-      (t) => {
-        const root = ledgerDir(t);
-        register(root, founder);
-        writeFileSync(
-          join(root, "README.md"),
-          `Fingerprint: ${other.fingerprint}\n`,
-        );
-        assert.ok(
-          rules(verifyLedgerTree({ root })).includes(
-            "README.md: fingerprint does not match allowed_signers",
-          ),
-        );
-      },
-    );
-
-    await t.test("exactly one key, restricted to the ledger namespace", (t) => {
-      const two = ledgerDir(t);
-      register(two, founder);
-      appendFileSync(join(two, "allowed_signers"), `second ${other.pub}\n`);
-      assert.ok(
-        rules(verifyLedgerTree({ root: two })).includes(
-          "allowed_signers: more than one key",
-        ),
-      );
-
-      const open = ledgerDir(t);
-      register(open, founder, { namespaces: null });
-      assert.ok(
-        rules(verifyLedgerTree({ root: open })).includes(
-          `allowed_signers: key not restricted to ${NAMESPACE}`,
-        ),
-      );
-    });
-  },
-);
-
-test("verifyLedgerTree > fails closed when ssh-keygen cannot run", (t) => {
-  const root = ledgerDir(t);
+test("verifyLedgerTree > a key, if present, is one and namespaced", (t) => {
+  const two = ledgerDir(t);
   writeFileSync(
-    join(root, "allowed_signers"),
-    `founder namespaces="${NAMESPACE}" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureFixtureFixtureFixtureFixtureFixture00\n`,
+    join(two, "allowed_signers"),
+    `${FIXTURE_KEY}\nsecond ${FIXTURE_KEY.slice("founder ".length)}\n`,
   );
-  writeFileSync(join(root, "entries", "a.md"), ENTRY);
-  const result = verifyLedgerTree({
-    root,
-    sshKeygen: "ssh-keygen-not-installed-anywhere",
-  });
-  assert.equal(result.cannotVerify, true);
+  assert.ok(
+    rules(verifyLedgerTree({ root: two })).includes(
+      "allowed_signers: more than one key",
+    ),
+  );
+
+  const open = ledgerDir(t);
+  writeFileSync(
+    join(open, "allowed_signers"),
+    "founder ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureFixtureFixtureFixtureFixtureFixture00\n",
+  );
+  assert.ok(
+    rules(verifyLedgerTree({ root: open })).includes(
+      `allowed_signers: key not restricted to ${NAMESPACE}`,
+    ),
+  );
 });
 
 test("CLI > exit codes, and values are never printed", (t) => {

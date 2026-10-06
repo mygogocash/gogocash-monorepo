@@ -176,8 +176,9 @@ never paste it into an issue, a PR, a chat or the ledger.
 
 Copy [ledger/TEMPLATE.md](./ledger/TEMPLATE.md) to
 `docs/migration/ledger/entries/<YYYY-MM-DD>-g0b-auth-census.md`, fill it with
-the counts from the summary, then sign it as described in the
-[ledger README](./ledger/README.md#signing-founder-decision-d5).
+the counts from the summary, then open a PR. Approval is the founder merge
+as described in the
+[ledger README](./ledger/README.md#approval-d5-waived).
 
 ```markdown
 ---

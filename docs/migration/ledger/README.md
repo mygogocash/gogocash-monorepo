@@ -2,10 +2,15 @@
 
 One entry per Gate-2 step and per "signed" item of the Mongo → Neon migration
 ([zero-loss plan §2.2](../zero-loss-plan.md)). An entry is the record that the
-founder approved a step, so it counts only when it carries the founder's own
-signature.
+founder approved a step.
 
-Fingerprint: PENDING-FOUNDER
+Founder decision 2026-10-06 11:38 ICT, quoted exactly: "skip signature and
+merge". Decision D5 (detached SSH signatures, #3043) is waived. An entry
+counts as approved when the founder merges the pull request that contains it.
+GitHub merge by @KunanonJ is the approval record.
+
+`allowed_signers` and optional `entries/*.md.sig` files stay in the tree for a
+future re-enable. They are not required.
 
 ## Entry format
 
@@ -49,11 +54,10 @@ on them as on entries.
 - A G7 `PASS` that records `pending-g3` covers the Railway hard limit and its
   alerts only. The plan's G7 database alert stays open until a later G7 entry
   records it.
-- The unsigned 2026-10-06 fill lives at
-  [g7-spend-headroom-draft.md](../g7-spend-headroom-draft.md), outside this
-  directory, so the checker does not treat it as an entry. The Railway hard
-  limit is 80 USD and 75%/90% alerts are confirmed. Copying into `entries/`
-  still requires the founder key; Fingerprint remains `PENDING-FOUNDER`.
+- The 2026-10-06 fill is
+  [entries/2026-10-06-g7-spend-headroom.md](entries/2026-10-06-g7-spend-headroom.md).
+  The Railway hard limit is 80 USD and 75%/90% alerts are confirmed. Founder
+  merge of this entry's PR is the approval record.
 - [templates/g1-processor-transfer-update.md](templates/g1-processor-transfer-update.md)
   (G1, #3031) adds `dpa_counterparty`, `revision_version`, `effective_date`,
   `content_digest`, `runner_region`, `bucket_regions`, `subprocessor_channels`,
@@ -67,27 +71,19 @@ on them as on entries.
   and its `result` is not `PASS`. No signed entry exists until counsel steps
   1 to 9 are done and the founder signs both.
 
-## Signing (founder decision D5)
+## Approval (D5 waived)
 
-Squash merges replace commit signatures, so each entry has its own detached
-signature, `entries/<name>.md.sig`, made with the founder's presence-required
-key:
+<a id="signing-founder-decision-d5"></a>
 
-```sh
-ssh-keygen -Y sign -f <founder key> -n gogocash-migration-ledger entries/<name>.md
-```
+Squash merges replace commit signatures. D5 used a detached SSH signature
+next to each entry. The founder waived that on 2026-10-06 11:38 ICT
+("skip signature and merge"). Approval is the GitHub merge of the PR that
+adds the entry.
 
-`allowed_signers` holds exactly that one key, restricted to the
-`gogocash-migration-ledger` namespace, and the `Fingerprint:` line above names
-it (`ssh-keygen -lf <key>.pub`). Until the founder registers the key, the line
-reads `PENDING-FOUNDER` and no entry can pass.
-
-Founder bootstrap, once:
-
-1. Create the key, for example `ssh-keygen -t ed25519-sk -O verify-required -C gogocash-ledger`.
-2. Add `founder namespaces="gogocash-migration-ledger" <type> <public key>` to `allowed_signers`.
-3. Replace `PENDING-FOUNDER` with the key's fingerprint.
-4. Merge the PR yourself. Rotating the key is the same interactive PR.
+To re-enable D5 later: put one presence-required key in `allowed_signers` as
+`founder namespaces="gogocash-migration-ledger" <type> <public key>`, sign
+each entry with `ssh-keygen -Y sign -f <founder key> -n gogocash-migration-ledger entries/<name>.md`,
+and restore the checker's signature rules.
 
 ## Verification
 
@@ -96,8 +92,8 @@ node scripts/check-migration-ledger.mjs
 ```
 
 It runs in the DevSecOps `provenance` job on every PR and lane push. Output
-names a path and a rule, never a value. Exit 0 clean, 1 a violation, 2 could
-not verify.
+names a path and a rule, never a value. Exit 0 clean, 1 a violation, 2 a usage
+error.
 
 Automerge refuses any PR that touches `docs/migration/ledger/**`; the founder
 merges ledger PRs interactively. Until branch protection exists (#2785) these
