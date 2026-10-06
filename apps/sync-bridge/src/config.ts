@@ -33,6 +33,8 @@
  * SYNC_BRIDGE_REGISTER_STATUS (`signed` or `any`). Unset, applyDisposition
  * is not run. There is no default file. bin/sync-bridge.ts reads the files
  * before any client exists. Neither path, nor the key, is ever printed.
+ * The D4 production runbook section 9 lists each of these as a credential
+ * row (scripts/migration/test/d4-production-runbook.test.mjs).
  */
 import { createHash } from "node:crypto";
 import { isAbsolute } from "node:path";
