@@ -398,9 +398,15 @@ export const CASES: readonly ConformanceCase[] = [
     id: "reverse.echo-race",
     group: "reverse",
     plan: "an echo race (V1, V2 before V1's echo → no false stray)",
-    status: "pending",
-    reason:
-      "End to end: the consumer's two writes on rs0 with the forward run's OwnedEventSink handing their real change events to the detector. The sink is wired when ownership is configured (V5b). Still open: that race on rs0, which needs the consumer. The enqueue side is covered: a forward-applied write enqueues no echo (pg reverse-enqueue).",
+    status: "covered",
+    scope:
+      "End to end on rs0 (#3016 V4+V5b): the reverse consumer records two status writes on a split cart before either echo, then the forward run's OwnedEventSink matches the real change events in order; each echo marks its own intent and sync.stray_writes stays empty.",
+    tests: [
+      rs0(
+        "flip",
+        "the echo race: V1 then V2 before V1's echo; the consumer writes both, then the forward sink marks each and records no stray",
+      ),
+    ],
   },
   {
     id: "reverse.stray-script-write-detector",
@@ -420,7 +426,7 @@ export const CASES: readonly ConformanceCase[] = [
     plan: "a stray script write on a split users document",
     status: "covered",
     scope:
-      "The forward run's OwnedEventSink on postgres:17 (#3016 V5b): a forward-applied update of a Postgres-owned path with no reverse write is recorded in sync.stray_writes and pages reverse.stray-write once; a matching reverse write is an echo and records no stray; the clear-halt probe rolls a stray row back with the group. A script write that also exercises the reverse consumer on rs0 stays under reverse.echo-race.",
+      "The forward run's OwnedEventSink on postgres:17 (#3016 V5b): a forward-applied update of a Postgres-owned path with no reverse write is recorded in sync.stray_writes and pages reverse.stray-write once; a matching reverse write is an echo and records no stray; the clear-halt probe rolls a stray row back with the group. The consumer's two writes racing their echoes on rs0 is reverse.echo-race.",
     tests: [
       pg(
         "stray-forward",

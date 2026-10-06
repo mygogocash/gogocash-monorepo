@@ -5,9 +5,12 @@
 // in-process PGlite to the D1 commerce_carts tables under the synthetic split
 // spec with V1's capture installed; the consumer reads them back through the
 // R1 row reader and the D2 toMongo and writes Mongo through the production
-// writer. The install's grants are applied with every group Mongo-owned, and
-// the barrier is written as ops-run's sync-barrier step writes it. Every
-// document is synthetic; nothing here prints a value.
+// writer. The consumer records write-ahead intents; the forward applier's
+// OwnedEventSink is the stray detector, so an echo race on the real stream
+// is not a stray (#3018 reverse.echo-race). The install's grants are applied
+// with every group Mongo-owned, and the barrier is written as ops-run's
+// sync-barrier step writes it. Every document is synthetic; nothing here
+// prints a value.
 
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
@@ -19,6 +22,7 @@ import { compareTs, type OplogTs } from "../../../../packages/data-model/src/arc
 import { equivalentV1 } from "../../../../packages/data-model/src/index.ts";
 import { createApplier, type ApplierHooks, type ApplyGroup } from "../../src/apply/applier.ts";
 import type { TypedTarget } from "../../src/apply/bind.ts";
+import type { OwnedEventSink } from "../../src/apply/ownership.ts";
 import { decodeEvent } from "../../src/capture/decode.ts";
 import { changeEventOf, type BridgeChange } from "../../src/capture/fold.ts";
 import { Grouper } from "../../src/capture/grouper.ts";
@@ -29,14 +33,17 @@ import { objectIdKey, toMongoCodec } from "../../src/reverse/codec.ts";
 import { createReverseConsumer, type ReverseConsumer } from "../../src/reverse/consumer.ts";
 import { applyMirrorWritesSchema } from "../../src/reverse/echo/ledger.ts";
 import type { MirrorSpec } from "../../src/reverse/enqueue-trigger.ts";
+import { createPathsHasher } from "../../src/reverse/echo/paths-hash.ts";
 import { createMongoReverseTarget } from "../../src/reverse/mongo-writer.ts";
 import { createReadRows } from "../../src/reverse/read-rows.ts";
+import { createStrayForward } from "../../src/reverse/stray/forward-sink.ts";
 import { applyStrayWritesSchema } from "../../src/reverse/stray/schema.ts";
-import type { SqlClient } from "../../src/sql/client.ts";
+import type { SqlClient, SqlQueryable } from "../../src/sql/client.ts";
 import { createCheckpointStore } from "../../src/state/store.ts";
 import { checkpointOf, prepareContractTables } from "../support/applier-suite.ts";
 import { cartDoc, memorySink, ownershipRegistry, prepareCartTables, type Cart } from "../support/ownership-suite.ts";
 import { pgliteSqlClient } from "../support/pglite.ts";
+import { STRAY_KEY } from "../support/stray-forward-suite.ts";
 import { capture, endMarker, hasMarker, marker, operationTimeOf, type Rs0 } from "./harness.ts";
 
 export const COLL = "commerce_carts";
@@ -53,6 +60,29 @@ const SPLIT: Readonly<Record<string, readonly string[]>> = {
   totals: ["subtotal_amount"],
   items: ["items"],
 };
+
+/**
+ * PGlite has one session. The consumer records write-ahead intents with
+ * `sql.query` while its batch holds `sql.transaction`, so those statements
+ * must ride the open transaction instead of waiting on the engine lock.
+ * On a pool this is unnecessary: intents use a second connection.
+ */
+function sharingSql(inner: SqlClient): SqlClient {
+  let active: SqlQueryable | null = null;
+  return {
+    query: (text, params) => (active ?? inner).query(text, params),
+    transaction: (fn) =>
+      inner.transaction(async (tx) => {
+        const previous = active;
+        active = tx;
+        try {
+          return await fn(tx);
+        } finally {
+          active = previous;
+        }
+      }),
+  };
+}
 
 export interface FlipBridge {
   readonly db: Db;
@@ -108,7 +138,7 @@ export async function openFlipBridge(rs: Rs0, prefix: string): Promise<FlipBridg
   const ns = `${db.databaseName}.${COLL}`;
   const start = await marker(db);
   const pg = new PGlite();
-  const sql = pgliteSqlClient(pg);
+  const sql = sharingSql(pgliteSqlClient(pg));
   await prepareContractTables(sql);
   await createCheckpointStore(sql).init({ startAt: start.at, t0: start.at });
   const spec = await prepareCartTables(sql, ns);
@@ -128,12 +158,26 @@ export async function openFlipBridge(rs: Rs0, prefix: string): Promise<FlipBridg
   const fields = target.model.slots.map((slot) => slot.name).filter((name) => name !== "_id");
   const split = new Set(Object.values(SPLIT).flat());
   const paths = { ...SPLIT, core: [...new Set(fields.filter((name) => !split.has(name)))] };
+  const hasher = createPathsHasher(STRAY_KEY);
   const consumer = createReverseConsumer({
     sql,
     target: createMongoReverseTarget(rs.client, { timeoutMS: 30_000 }),
     namespaces: [{ mirror: spec, paths, codec: toMongoCodec(target.model, createReadRows(target), objectIdKey) }],
+    intents: { sql, hasher },
   });
-  const { sink, events } = memorySink();
+  const { sink: memory, events } = memorySink();
+  const stray = createStrayForward({
+    mirrors: [spec],
+    paths: { [ns]: paths },
+    key: STRAY_KEY,
+    registry,
+  });
+  const sink: OwnedEventSink = {
+    async record(tx, event) {
+      await memory.record(tx, event);
+      await stray.sink.record(tx, event);
+    },
+  };
   const images = createSnapshotImageReader(db);
 
   return {

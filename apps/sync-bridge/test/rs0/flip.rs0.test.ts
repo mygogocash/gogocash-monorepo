@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 
 import { runFlip, type FlipInput } from "../../src/flip/flip.ts";
 import { checkpointOf } from "../support/applier-suite.ts";
-import { cartOf, ID_A, outboxOf } from "../support/ownership-suite.ts";
+import { cartOf, ID_A, outboxOf, setOwner } from "../support/ownership-suite.ts";
 import { APP_ROLE, docOf, openFlipBridge, type FlipBridge } from "./flip-bridge.ts";
 import { rs0Test } from "./harness.ts";
 
@@ -80,3 +80,58 @@ rs0Test("after a digest-gated flip, a forward event on the flipped group is with
     await bridge.close();
   }
 });
+
+rs0Test(
+  "the echo race: V1 then V2 before V1's echo; the consumer writes both, then the forward sink marks each and records no stray",
+  async (rs) => {
+    const bridge = await openFlipBridge(rs, "echo_race");
+    try {
+      const filter = { _id: docOf(ID_A)._id };
+      await bridge.coll.insertOne(docOf(ID_A));
+      await bridge.sync();
+      await setOwner(bridge.sql, "status", "pg", null, bridge.ns);
+
+      await bridge.sql.query(
+        `UPDATE "${bridge.spec.schema}"."${bridge.spec.table}" SET status = 'synthetic-v1' WHERE id = $1::text`,
+        [ID_A],
+      );
+      assert.deepEqual(await outboxOf(bridge.sql), [`${ID_A}/status`]);
+      assert.equal((await bridge.consumer.drain({ maxBatches: 10 })).updated, 1);
+
+      await bridge.sql.query(
+        `UPDATE "${bridge.spec.schema}"."${bridge.spec.table}" SET status = 'synthetic-v2' WHERE id = $1::text`,
+        [ID_A],
+      );
+      assert.equal((await bridge.consumer.drain({ maxBatches: 10 })).updated, 1);
+      assert.deepEqual(await outboxOf(bridge.sql), []);
+
+      const before = await bridge.sql.query<{ n: bigint; echoed: bigint }>(
+        `SELECT count(*) AS n, count(*) FILTER (WHERE echoed_at IS NOT NULL) AS echoed
+         FROM sync.mirror_writes WHERE ns = $1::text AND field_group = 'status'`,
+        [bridge.ns],
+      );
+      assert.equal(Number(before.rows[0]!.n), 2, "both reverse writes recorded an intent");
+      assert.equal(Number(before.rows[0]!.echoed), 0, "neither echo has arrived yet");
+
+      const straysBefore = await bridge.sql.query<{ n: bigint }>("SELECT count(*) AS n FROM sync.stray_writes");
+      assert.equal(Number(straysBefore.rows[0]!.n), 0);
+
+      await bridge.sync();
+
+      const after = await bridge.sql.query<{ n: bigint; echoed: bigint }>(
+        `SELECT count(*) AS n, count(*) FILTER (WHERE echoed_at IS NOT NULL) AS echoed
+         FROM sync.mirror_writes WHERE ns = $1::text AND field_group = 'status'`,
+        [bridge.ns],
+      );
+      assert.equal(Number(after.rows[0]!.n), 2);
+      assert.equal(Number(after.rows[0]!.echoed), 2, "each echo marked its own write");
+      const strays = await bridge.sql.query<{ n: bigint }>("SELECT count(*) AS n FROM sync.stray_writes");
+      assert.equal(Number(strays.rows[0]!.n), 0, "the race is not a stray");
+      assert.equal((await cartOf(bridge.sql, ID_A))?.status, "synthetic-v2");
+      assert.equal((await bridge.coll.findOne(filter))?.status, "synthetic-v2");
+      assert.equal(await bridge.equivalent(ID_A), true);
+    } finally {
+      await bridge.close();
+    }
+  },
+);
