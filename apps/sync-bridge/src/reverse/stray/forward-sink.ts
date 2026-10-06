@@ -32,7 +32,7 @@ import { createStrayDetector, type StrayDetector } from "./detector.ts";
 import { applyStrayWritesSchema } from "./schema.ts";
 
 /** At least the 32 bytes the id hasher and the paths hasher both require. */
-export const MIN_STRAY_KEY_BYTES = 32;
+const MIN_STRAY_KEY_BYTES = 32;
 
 /**
  * Refuses to start: ownership is configured and the sink cannot be built.
@@ -61,7 +61,7 @@ export class OwnershipNotReady extends Error {
 }
 
 /** The tables `run` reads and refuses without. init creates them. */
-export const OWNERSHIP_TABLES = ["ownership", "forward_pause", "mirror_writes", "stray_writes"] as const;
+const OWNERSHIP_TABLES = ["ownership", "forward_pause", "mirror_writes", "stray_writes"] as const;
 
 export interface StrayForwardOptions {
   readonly mirrors: readonly MirrorSpec[];
