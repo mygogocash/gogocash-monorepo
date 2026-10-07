@@ -34,7 +34,7 @@ until its slice merges or its spike or rehearsal records a result.
 
 | Piece | Where this runbook uses it | Status |
 | --- | --- | --- |
-| `ops-run` steps `oplog-window`, `oplog-retention`, `preimage-storage`, `images-on`, `images-coverage`, `sync-barrier`, `g6-roles-drift` | Sections 2, 3 and 10 | Built (#3042, #3246, #3247, #3261). G4 adapters are built behind `OPS_RUN_G4_SOURCE`; unset stays `G4_EVIDENCE_SOURCE_NOT_CONFIGURED` and every `--apply` exits 4 ([§1.5](#15-the-g4-evidence-source-selector), [ops-run decision 1](../../apps/ops-run/README.md#open-founder-decisions)) |
+| `ops-run` steps `oplog-window`, `oplog-retention`, `preimage-storage`, `images-on`, `images-coverage`, `sync-barrier`, `g6-roles-create`, `g6-roles-revoke`, `g6-roles-drift` | Sections 2, 3 and 10 | Built (#3042, #3246, #3247, #3261). G4 adapters are built behind `OPS_RUN_G4_SOURCE`; unset stays `G4_EVIDENCE_SOURCE_NOT_CONFIGURED` and every `--apply` exits 4 ([§1.5](#15-the-g4-evidence-source-selector), [ops-run decision 1](../../apps/ops-run/README.md#open-founder-decisions)) |
 | `sync-bridge` `init --archive-meta -`, `run`, `status --wait-lag-zero` and `--wait-past`, `clear-halt`, `bin/export-evidence.ts` | Sections 6 to 9 | Built (#3176, #3214, #3229, #3231, #3253) |
 | `migration-loader load` and `verify` | Section 5 | Built (#3205 and later) |
 | The images of `sync-bridge`, `ops-run` and `migration-loader` | Section 1 | Built; only a founder dispatch of [`migration-image-publish.yml`](../../.depot/workflows/migration-image-publish.yml) publishes one (#3251, Gate 2) |
@@ -272,7 +272,9 @@ creator-admin snapshot churn).
 
    Open grants CREATE on the eight D1 schemas plus `raw` and `sync`, CREATE
    on the current database (for `raw__*` schemas), and USAGE on `raw` /
-   `sync` to `verify_ro`. Defaults run as `postgres` with
+   `sync` to `etl_loader` and `verify_ro` (`CREATE TABLE sync.t` needs
+   USAGE as well as CREATE; D1 schemas already have USAGE via
+   `domain_usage`). Defaults run as `postgres` with
    `ALTER DEFAULT PRIVILEGES FOR ROLE etl_loader` (`postgres` cannot
    `SET ROLE etl_loader`: membership is SET FALSE) so future tables get
    SELECT and future schemas get USAGE for `verify_ro`.

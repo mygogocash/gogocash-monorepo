@@ -121,10 +121,19 @@ test("the guard allows rolesInfo only as rolesInfoRead() on admin, byte for byte
     const verdict = classifyCommand(database, doc);
     assert.equal(verdict.kind, "forbidden", `${database} ${JSON.stringify(doc)}`);
   }
-  // The role commands that would change what the check reads stay off the allowlist.
-  for (const name of ["createRole", "updateRole", "dropRole", "grantPrivilegesToRole", "revokePrivilegesFromRole", "grantRolesToUser"]) {
+  // grant* stays off the allowlist. createRole / updateRole / dropRole for a
+  // plan role are writes (g6-roles-create / g6-roles-revoke); a bare name or
+  // an unplanned role is still forbidden.
+  for (const name of ["grantPrivilegesToRole", "revokePrivilegesFromRole", "grantRolesToUser"]) {
     assert.equal(classifyCommand("admin", { [name]: "gogocash_api_rw" }).kind, "forbidden", name);
   }
+  assert.equal(classifyCommand("admin", { createRole: "gogocash_api_rw" }).kind, "forbidden");
+  assert.equal(classifyCommand("admin", { dropRole: "g6_drift_probe" }).kind, "forbidden");
+  assert.equal(
+    classifyCommand("admin", { createRole: "gogocash_api_rw", privileges: [], roles: [] }).kind,
+    "write",
+  );
+  assert.equal(classifyCommand("admin", { dropRole: "gogocash_api_rw" }).kind, "write");
 });
 
 test("a refused rolesInfo never reaches the server", async () => {

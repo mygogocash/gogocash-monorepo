@@ -81,6 +81,19 @@ export interface CheckpointStore {
    * reason, so it never acts over RESEED_REQUIRED.
    */
   clearHalt(clear: { readonly reason: string; readonly operator: string }): Promise<void>;
+  /**
+   * A finished re-seed (plan §7.3): RESEED_REQUIRED back to STREAMING on a
+   * fresh archive-derived start, with the Route C stale mark and resume
+   * token cleared. Throws StoreError('not-reseed-required') when the row is
+   * not RESEED_REQUIRED. Checkpoint history is left as evidence; the next
+   * stream starts at the new bounds with no token.
+   */
+  completeReseed(bounds: {
+    readonly startAt: OplogTs;
+    readonly t0: OplogTs;
+    readonly mode?: StartMode;
+    readonly operator: string;
+  }): Promise<void>;
 }
 
 /**
@@ -105,6 +118,8 @@ export type StoreErrorCode =
   | "bad-halt-kind"
   /** clearHalt found no HALTED row with the expected reason. */
   | "halt-changed"
+  /** completeReseed found no RESEED_REQUIRED row. */
+  | "not-reseed-required"
   /** A fenced mark found another writer epoch: another process holds the writer lock. */
   | "writer-epoch-fenced"
   /** A timestamp the int64 column cannot order (t past 2^31 - 1, in 2038). */
@@ -405,6 +420,33 @@ export function createCheckpointStore(sql: SqlClient): CheckpointStore {
         [expected, operator],
       );
       if (rows.length !== 1) throw new StoreError("halt-changed");
+    },
+
+    async completeReseed({ startAt, t0, mode = "archive-oplog", operator }) {
+      if (typeof operator !== "string" || !OPERATOR.test(operator)) throw new StoreError("bad-operator");
+      const start = tsToInt64(startAt);
+      const end = tsToInt64(t0);
+      if (compareTs(startAt, t0) > 0) throw new StoreError("bad-bounds");
+      const startMode = oneOf<StartMode>(mode, START_MODES, "bad-start-mode");
+      // Compare-and-set: only a RESEED_REQUIRED row becomes the fresh start.
+      // History stays; the resume token and Route C stale mark do not.
+      const { rows } = await sql.query(
+        `UPDATE sync.checkpoint SET
+           state = 'STREAMING', reason = NULL, halt_kind = NULL,
+           resume_token = NULL, last_seq = NULL,
+           start_at = $1, t0 = $2, start_mode = $3::text,
+           route_c_stale_since = NULL, route_c_stale_reason = NULL,
+           cleared_at = now(), cleared_reason = 'reseed-complete', cleared_by = $4,
+           updated_at = now()
+         WHERE id = 1 AND state = 'RESEED_REQUIRED'
+         RETURNING id`,
+        [start, end, startMode, operator],
+      );
+      if (rows.length !== 1) {
+        const exists = await sql.query("SELECT id FROM sync.checkpoint WHERE id = 1");
+        if (exists.rows.length === 0) throw new StoreError("not-initialised");
+        throw new StoreError("not-reseed-required");
+      }
     },
   };
 }
