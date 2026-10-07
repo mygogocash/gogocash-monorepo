@@ -17,8 +17,8 @@ target and its proof workflow (S9) are built but never published (see
 [The image](#the-image)); the auth-enabled role steps (S6, with G6) wait on
 founder decision 3. Publishing the image and creating the private service
 wait on G2 (#2785), G7 (#3035) and founder approval. Until the founder
-decides the G4 evidence source, every `--apply` exits 4. An irreversible
-step's `--apply` exits 2 before that, until a
+sets `OPS_RUN_G4_SOURCE` (see [How the gates work](#how-the-gates-work)), every `--apply`
+exits 4. An irreversible step's `--apply` exits 2 before that, until a
 [pre-apply dump](#pre-apply-dumps) location is configured.
 
 ## Steps
@@ -456,6 +456,15 @@ re-run it with to get the digest to confirm.
 | `--pre-apply-dump <evidence key>` | Required to apply an irreversible step; an evidence key, bound into the digest, and refused before connecting if the ledger checker would reject it. ops-run writes the dump to `<prefix>/<evidence key>/`. Pass it on the dry-run too, or the digests will differ. |
 | `OPS_RUN_PRE_APPLY_DUMP_PREFIX`   | Where ops-run writes [pre-apply dumps](#pre-apply-dumps): an absolute path to an existing directory, not a symlink, owned by the ops-run user, with no group or other permission bits. Set it together with the retention, or neither. |
 | `OPS_RUN_PRE_APPLY_DUMP_RETENTION_DAYS` | Days a dump may exist, counting the dump's UTC date as the first: its `delete_by` date is that date plus this number minus one. An integer from 1 to 60 (plan §11.1). Bound into the digest of an irreversible step, so pass the same value on the dry-run. |
+| `OPS_RUN_G4_SOURCE`               | G4 evidence source: `depot`, `github` or `bucket`. Unset, empty or `unconfigured` fails closed (`G4_EVIDENCE_SOURCE_NOT_CONFIGURED`, exit 4). No CLI flag selects a source. Leftover tokens without this selector do not enable G4. |
+| `OPS_RUN_G4_DEPOT_TOKEN`          | Depot CI read token. Required when `OPS_RUN_G4_SOURCE=depot`. |
+| `OPS_RUN_G4_GITHUB_TOKEN`         | GitHub token that can GET the pinned check-run. Required when `OPS_RUN_G4_SOURCE=github`. |
+| `OPS_RUN_G4_GITHUB_RUN_ID`        | Decimal GitHub check-run id of the scheduled restore-drill PASS. Required when `OPS_RUN_G4_SOURCE=github`. Depot reports as check-runs, not Actions runs. |
+| `OPS_RUN_G4_BUCKET_ACCOUNT`       | Cloudflare account id, 32 hex. Required when `OPS_RUN_G4_SOURCE=bucket`. |
+| `OPS_RUN_G4_BUCKET_NAME`          | Private evidence bucket name. Required when `OPS_RUN_G4_SOURCE=bucket`. |
+| `OPS_RUN_G4_BUCKET_OBJECT`        | Object key of the drill record. Optional; default `g4/mongo-restore-drill.json`. |
+| `OPS_RUN_G4_BUCKET_ACCESS_ID`     | R2 access key id. Required when `OPS_RUN_G4_SOURCE=bucket`. |
+| `OPS_RUN_G4_BUCKET_ACCESS_KEY`    | R2 secret access key. Required when `OPS_RUN_G4_SOURCE=bucket`. |
 
 The target is printed and digested as `<sorted hosts>/<db>` only, never with
 credentials, query options or the scheme. Every connection carries the appName
@@ -505,12 +514,15 @@ first.
 - **`/usr/local/bin/ops-run`** ([docker/ops-run](docker/ops-run)) starts node
   with `env -i` and no node flags. Node's environment holds only `PATH` and
   `HOME` (fixed values), `OPS_RUN_IMAGE_SHA`, and `OPS_RUN_MONGO_URI`,
-  `OPS_RUN_PRE_APPLY_DUMP_PREFIX` and `OPS_RUN_PRE_APPLY_DUMP_RETENTION_DAYS`,
-  each copied only when set. The copied values reach node through a pipe,
-  never a command line, and a value containing a newline is refused (exit 2).
-  `NODE_OPTIONS`, `NODE_PATH` and every other variable are dropped; the
-  `NODE_OPTIONS` refusal in `bin/ops-run.ts` stays as the tripwire behind it.
-  Stdin and the exit code pass through unchanged.
+  `OPS_RUN_PRE_APPLY_DUMP_PREFIX`, `OPS_RUN_PRE_APPLY_DUMP_RETENTION_DAYS`
+  and the `OPS_RUN_G4_*` selector variables, each copied only when set. The
+  copied values reach node through a pipe, never a command line, and a value
+  containing a newline is refused (exit 2). `NODE_OPTIONS`, `NODE_PATH` and
+  every other variable are dropped; the `NODE_OPTIONS` refusal in
+  `bin/ops-run.ts` stays as the tripwire behind it. Stdin and the exit code
+  pass through unchanged. Names that look like secrets (`TOKEN`, `KEY`) are
+  never Dockerfile `ARG`/`ENV`; they exist only as forwarded service
+  variables.
 - **`OPS_RUN_IMAGE_SHA`** is the 40-hex commit the image was built from. The
   build refuses any other value and writes it to `/etc/ops-run/image-sha`
   (root-owned, mode 0444), which only the wrapper reads. A service variable
@@ -641,20 +653,42 @@ or a write is classified as what the server receives.
   there, a `collMod` in the apply phase included, is refused.
 - Anything else is refused in every phase, before it reaches the driver.
 
-**G4** (`src/g4.ts`). Apply needs `newestScheduledPass()` to return a run no
-older than 7 days. A missing, stale, malformed, future-dated or unreadable
-answer refuses with exit 4, and only an error code is printed, never the
-error's message. The binary wires `unconfiguredDrillEvidenceSource`, which
-always throws `G4_EVIDENCE_SOURCE_NOT_CONFIGURED`: apply fails closed until the
-founder decides the source. No ops-run flag or variable selects another
-source; the unit tests pin that. Node can still preload code before ops-run
-runs (`NODE_OPTIONS=--import ...` or a node flag), so `bin/ops-run.ts` refuses
-to start, exit 2 with a fixed message, when `NODE_OPTIONS` is non-empty or
-node was given any flag. A preload hook runs first and could hide itself, so
-that is a tripwire: in the image, the `ops-run` wrapper also starts node
-with a cleared environment and no flags (see [The image](#the-image)). A run id the ledger checker would reject (a 24-hex
-id, an internal hostname) is UNREADABLE evidence. A dry-run reports the G4
-state and does not require it.
+**G4** (`src/g4.ts`, selector `src/g4-source.ts`). Apply needs
+`newestScheduledPass()` to return a run no older than 7 days. A missing,
+stale, malformed, future-dated or unreadable answer refuses with exit 4, and
+only an error code is printed, never the error's message. Adapters return the
+newest scheduled PASS they can read; `evaluateG4` applies the ≤7-day
+freshness rule (exactly 7 days is a PASS; one millisecond more is STALE).
+
+The binary selects an adapter from `OPS_RUN_G4_SOURCE`. No CLI flag selects a
+source. Unset, empty or `unconfigured` wires `unconfiguredDrillEvidenceSource`,
+which always throws `G4_EVIDENCE_SOURCE_NOT_CONFIGURED`: apply fails closed.
+Leftover tokens without the selector do not enable G4. An unknown selector
+fails closed as `G4_EVIDENCE_SOURCE_UNKNOWN`. A selected source missing its
+credentials fails closed at G4 read (exit 4), not at process start. The
+founder chooses with one line on the ops-run service:
+
+```bash
+OPS_RUN_G4_SOURCE=depot
+OPS_RUN_G4_SOURCE=github
+OPS_RUN_G4_SOURCE=bucket
+```
+
+| `OPS_RUN_G4_SOURCE` | Adapter | Companion variables |
+| --- | --- | --- |
+| `depot` | Depot CI `ListWorkflows` + `GetWorkflow`. `depot ci status` reports `finished` for both pass and fail; this adapter does not — `finished` is success. Client-side it still keeps only `schedule` + `.depot/workflows/mongo-restore-drill.yml`. | `OPS_RUN_G4_DEPOT_TOKEN` |
+| `github` | GET the founder-supplied GitHub check-run. Depot reports the drill as a check-run, not an Actions run, so the Actions runs API cannot list it. The check must be a completed success of `Restore Railway backup into throwaway Mongo` (or a name that includes `Mongo Restore Drill`). | `OPS_RUN_G4_GITHUB_TOKEN`, `OPS_RUN_G4_GITHUB_RUN_ID` |
+| `bucket` | SigV4 GET of a value-free JSON record in the private evidence bucket (default object `g4/mongo-restore-drill.json`). 404 is MISSING. The drill does not yet write this object; choosing bucket still needs that enablement. | `OPS_RUN_G4_BUCKET_ACCOUNT` (32 hex), `OPS_RUN_G4_BUCKET_NAME`, `OPS_RUN_G4_BUCKET_ACCESS_ID`, `OPS_RUN_G4_BUCKET_ACCESS_KEY`, optional `OPS_RUN_G4_BUCKET_OBJECT` |
+| unset / `unconfigured` | Fail closed | none |
+
+Node can still preload code before ops-run runs (`NODE_OPTIONS=--import ...`
+or a node flag), so `bin/ops-run.ts` refuses to start, exit 2 with a fixed
+message, when `NODE_OPTIONS` is non-empty or node was given any flag. A
+preload hook runs first and could hide itself, so that is a tripwire: in the
+image, the `ops-run` wrapper also starts node with a cleared environment and
+no flags (see [The image](#the-image)). A run id the ledger checker would
+reject (a 24-hex id, an internal hostname) is UNREADABLE evidence. A dry-run
+reports the G4 state and does not require it.
 
 **Ledger draft** (`src/ledger-draft.ts`). Front matter in the
 `docs/migration/ledger/TEMPLATE.md` shape, accepted by `validateEntry` in
@@ -887,11 +921,13 @@ image.
 
 ## Open founder decisions
 
-1. **G4 evidence source and credential.** Where a Railway-private service reads
-   the newest scheduled drill verdict: a Depot API read token, GitHub
-   check-runs plus a founder-supplied run id, or a record the drill writes. The
-   drill summary carries no run id or trigger type today, and `depot ci status`
-   reports `finished` for both pass and fail. Any new credential waits for G2.
+1. **G4 evidence source and credential.** All three adapters are built; the
+   default stays unconfigured and fails closed (exit 4). Choose with one line
+   on the ops-run service: `OPS_RUN_G4_SOURCE=depot`, `OPS_RUN_G4_SOURCE=github`
+   or `OPS_RUN_G4_SOURCE=bucket` (companions in the usage table). The drill
+   still does not write the bucket record, and `depot ci status` still reports
+   `finished` for both pass and fail (the Depot adapter uses ListWorkflows /
+   GetWorkflow, which can tell them apart). Any new credential waits for G2.
 2. **Replay protection.** Binding `g4_run_id` makes a digest stale once a newer
    scheduled PASS exists; that is this PR's only replay bound. A pure state
    digest repeats when state returns to an earlier shape (images on, off, on),
@@ -931,7 +967,8 @@ image.
    `scripts/check-migration-ledger.mjs` (imported for the ledger draft check)
    beside the workspace, and its `ops-run` wrapper starts node with a cleared
    environment and no node flags that still passes
-   `OPS_RUN_PRE_APPLY_DUMP_PREFIX` and `OPS_RUN_PRE_APPLY_DUMP_RETENTION_DAYS`
+   `OPS_RUN_PRE_APPLY_DUMP_PREFIX`, `OPS_RUN_PRE_APPLY_DUMP_RETENTION_DAYS`
+   and the `OPS_RUN_G4_*` selector variables
    (see [The image](#the-image)). Still open, with the deploy: the service
    must mount a restricted volume at the prefix (owned by uid 10001, the
    `opsrun` user, mode 0700), or every irreversible apply exits 2; and the

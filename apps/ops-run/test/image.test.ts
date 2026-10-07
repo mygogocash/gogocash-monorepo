@@ -19,6 +19,8 @@ import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { G4_FORWARDED_ENV } from "../src/g4-source.ts";
+
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const read = (rel: string): string => readFileSync(resolve(repoRoot, rel), "utf8");
 
@@ -27,7 +29,12 @@ const WRAPPER = "apps/ops-run/docker/ops-run";
 const IMAGE_SHA_FILE = "/etc/ops-run/image-sha";
 const NODE_BINARY = "/usr/local/bin/node";
 const ENTRY = "/app/apps/ops-run/bin/ops-run.ts";
-const FORWARDED = ["OPS_RUN_MONGO_URI", "OPS_RUN_PRE_APPLY_DUMP_PREFIX", "OPS_RUN_PRE_APPLY_DUMP_RETENTION_DAYS"];
+const FORWARDED = [
+  "OPS_RUN_MONGO_URI",
+  "OPS_RUN_PRE_APPLY_DUMP_PREFIX",
+  "OPS_RUN_PRE_APPLY_DUMP_RETENTION_DAYS",
+  ...G4_FORWARDED_ENV,
+];
 const FIXED_PATH = "/usr/local/bin:/usr/bin:/bin";
 const FIXED_HOME = "/nonexistent";
 const OPS_RUN_UID = "10001";
@@ -403,6 +410,39 @@ test("the wrapper forwards a dump variable only when it is set, and an empty one
     OPS_RUN_MONGO_URI: "mongodb://127.0.0.1/synthetic",
     OPS_RUN_PRE_APPLY_DUMP_PREFIX: "",
   });
+});
+
+test("the wrapper forwards G4 evidence-source variables when set, and drops them when unset", (t) => {
+  const { shaFile, run } = standIn(t);
+  writeFileSync(shaFile, `${SHA}\n`);
+  const unset = run(["images-on"], { PATH: "/usr/bin:/bin" });
+  assert.equal(unset.status, 0, String(unset.stderr));
+  for (const name of G4_FORWARDED_ENV) {
+    assert.equal(name in parse(unset.stdout).env, false, name);
+  }
+
+  const set = run(["images-on"], {
+    OPS_RUN_G4_SOURCE: "depot",
+    OPS_RUN_G4_DEPOT_TOKEN: "synthetic-depot-read",
+    OPS_RUN_G4_GITHUB_TOKEN: "synthetic-github-read",
+    OPS_RUN_G4_GITHUB_RUN_ID: "41234567890",
+    OPS_RUN_G4_BUCKET_ACCOUNT: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    OPS_RUN_G4_BUCKET_NAME: "gogocash-mongo-backups",
+    OPS_RUN_G4_BUCKET_OBJECT: "g4/mongo-restore-drill.json",
+    OPS_RUN_G4_BUCKET_ACCESS_ID: "synthetic-access-id",
+    OPS_RUN_G4_BUCKET_ACCESS_KEY: "synthetic-access-key",
+  });
+  assert.equal(set.status, 0, String(set.stderr));
+  const env = parse(set.stdout).env;
+  assert.equal(env.OPS_RUN_G4_SOURCE, "depot");
+  assert.equal(env.OPS_RUN_G4_DEPOT_TOKEN, "synthetic-depot-read");
+  assert.equal(env.OPS_RUN_G4_GITHUB_TOKEN, "synthetic-github-read");
+  assert.equal(env.OPS_RUN_G4_GITHUB_RUN_ID, "41234567890");
+  assert.equal(env.OPS_RUN_G4_BUCKET_ACCOUNT, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+  assert.equal(env.OPS_RUN_G4_BUCKET_NAME, "gogocash-mongo-backups");
+  assert.equal(env.OPS_RUN_G4_BUCKET_OBJECT, "g4/mongo-restore-drill.json");
+  assert.equal(env.OPS_RUN_G4_BUCKET_ACCESS_ID, "synthetic-access-id");
+  assert.equal(env.OPS_RUN_G4_BUCKET_ACCESS_KEY, "synthetic-access-key");
 });
 
 test("the wrapper passes node's exit code through, so a refused apply still exits 4", (t) => {

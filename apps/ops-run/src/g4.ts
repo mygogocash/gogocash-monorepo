@@ -2,13 +2,13 @@
  * Gate G4 (zero-loss plan §2.1): no Gate-2 apply without a scheduled
  * restore-drill PASS no older than 7 days.
  *
- * The evidence source is injected. Tests use fakes; the binary wires
+ * The evidence source is injected. Tests use fakes. The binary selects an
+ * adapter from `OPS_RUN_G4_SOURCE` (see `g4-source.ts`); the default is
  * `unconfiguredDrillEvidenceSource`, which always throws, so apply fails
- * closed until the founder decides where a Railway-private service can read
- * a scheduled drill verdict from (the drill summary carries no run id or
- * trigger type today, and `depot ci status` cannot tell pass from fail).
- * Filtering out dispatch-triggered runs is the adapter's job: the method
- * name is the contract.
+ * closed until the founder sets the selector. `depot ci status` still cannot
+ * tell pass from fail — the Depot adapter uses ListWorkflows/GetWorkflow,
+ * which can. Filtering out dispatch-triggered runs is the adapter's job: the
+ * method name is the contract.
  */
 
 import { ledgerValueViolations } from "./ledger-rules.ts";
@@ -36,7 +36,7 @@ export type G4State =
   | { status: "MISSING"; runId: null }
   | { status: "UNREADABLE"; runId: null; code: string };
 
-class G4EvidenceError extends Error {
+export class G4EvidenceError extends Error {
   readonly code: string;
 
   constructor(code: string, message: string) {
@@ -46,16 +46,19 @@ class G4EvidenceError extends Error {
   }
 }
 
-export const unconfiguredDrillEvidenceSource: DrillEvidenceSource = {
-  newestScheduledPass() {
-    return Promise.reject(
-      new G4EvidenceError(
-        "G4_EVIDENCE_SOURCE_NOT_CONFIGURED",
-        "No G4 evidence source is configured; apply stays refused until the founder decides one.",
-      ),
-    );
-  },
-};
+/** A source that never returns a PASS. evaluateG4 reports the code, never the message. */
+export function failClosedSource(code: string, message: string): DrillEvidenceSource {
+  return {
+    newestScheduledPass() {
+      return Promise.reject(new G4EvidenceError(code, message));
+    },
+  };
+}
+
+export const unconfiguredDrillEvidenceSource: DrillEvidenceSource = failClosedSource(
+  "G4_EVIDENCE_SOURCE_NOT_CONFIGURED",
+  "No G4 evidence source is configured; apply stays refused until the founder sets OPS_RUN_G4_SOURCE.",
+);
 
 const unreadable = (code: string): G4State => ({ status: "UNREADABLE", runId: null, code });
 
