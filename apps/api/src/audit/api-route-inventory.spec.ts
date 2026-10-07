@@ -670,6 +670,8 @@ describe('API route inventory', () => {
     //   role_gated) — `viewer` + RateLimitGuard; seed+expand read of order /
     //   partner / claim / member into a linked chain. Audited as
     //   universal_search.viewed. No writes.
+    // 2026-10-07: #3108 adds GET /admin/money-operations/unclaimed-conversions
+    //   (+1 path, +1 total, +1 role_gated) — viewer alias of held-conversions.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -681,13 +683,15 @@ describe('API route inventory', () => {
       // +0 public, +1 authenticated, +6 role_gated).
       // main after #3103: 624/102/540/96/136/385. #3100 catch-up GET adds
       // +1 path / +1 total / +1 role_gated on PointController. #3132 adds
-      // +1 controller / +1 path / +1 total / +1 role_gated for universal-search.
-      total: 626,
+      // +1 controller / +1 path / +1 total / +1 role_gated for universal-search
+      // → 626/103/542/387. #3108 Unclaimed alias adds another +1 path / +1
+      // total / +1 role_gated → 627/103/543/388.
+      total: 627,
       controllers: 103,
-      paths: 542,
+      paths: 543,
       public: 96,
       authenticated: 136,
-      role_gated: 387,
+      role_gated: 388,
       partner_scoped: 1,
       internal: 6,
     });
