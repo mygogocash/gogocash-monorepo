@@ -8,6 +8,7 @@ import { dirname, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import "../d4p-dress-rehearsal.mjs";
+import { reportDressFailure } from "../d4p-dress-report-failure.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const SCRIPT = "scripts/migration/d4p-dress-rehearsal.mjs";
@@ -30,16 +31,40 @@ test("the dress rehearsal script exists and is loopback-only", () => {
   assert.match(source, /etl-load-close\.sql/);
   assert.match(source, /PGUSER: "etl_loader"/);
   assert.match(source, /PGUSER: "verify_ro"/);
-  assert.match(source, /PGSSLMODE: "verify-full"/);
-  assert.match(source, /PGHOST: "localhost"/);
+  assert.match(source, /sslmode=verify-full/);
+  assert.match(source, /sslmode=disable/);
+  assert.match(source, /PGHOST: "127\.0\.0\.1"/);
+  assert.match(source, /MIGRATION_LOADER_LOOPBACK_PLAIN: "1"/);
+  assert.match(source, /shared_preload_libraries=pg_stat_statements/);
   assert.match(source, /setDefaultResultOrder\("ipv4first"\)/);
   assert.match(source, /::error::/);
   assert.match(source, /identity\.d4p_window_probe/);
-  assert.match(source, /Node 26 forbids TLS SNI of an IP/);
-  assert.match(source, /subjectAltName=DNS:localhost,IP:127\.0\.0\.1/);
-  assert.match(source, /psql --host=127\.0\.0\.1 -U "\$PGUSER" -d "\$PGDATABASE"/);
+  assert.match(source, /identity\.d4p_window_fn/);
+  assert.match(source, /-Atq/);
+  assert.match(source, /sessionUser !== "etl_loader"/);
+  assert.match(source, /pg18-driver-smoke\.mjs/);
+  assert.match(source, /pg18-etl-ddl-smoke\.mjs/);
+  assert.ok(
+    JSON.parse(read("knip.json")).workspaces["."]?.entry?.includes("scripts/migration/pg18-etl-ddl-smoke.mjs"),
+    "knip must enter the etl DDL smoke: dress YAML is not an import graph",
+  );
+  assert.match(source, /LOAD_CONNECT/);
+  assert.match(source, /\.\.\.loaderEnv/);
+  assert.match(source, /psql --host=127\.0\.0\.1 "\$@"/);
+  assert.match(source, /-e PGSSLMODE=disable/);
+  assert.match(source, /-e PGPORT=5432/);
   assert.match(source, /-e PGUSER="\$PGUSER"/);
+  assert.match(source, /ALTER SYSTEM SET ssl/);
+  assert.match(source, /\["restart", "-t", "10"/);
+  assert.match(source, /SHOW ssl;/);
+  assert.match(source, /DNS:localhost,IP:127\.0\.0\.1/);
+  assert.match(source, /postgresql:\/\/postgres@localhost:/);
+  assert.match(source, /--dns-result-order=ipv4first/);
+  assert.doesNotMatch(source, /sockDir/);
+  assert.doesNotMatch(source, /pg_hba/);
+  assert.doesNotMatch(source, /hba_file/);
   assert.match(source, /has_database_privilege\('etl_loader'/);
+  assert.match(source, /windowOk !== "t" && windowOk !== "true"/);
   assert.match(source, /sync-schema\.sql/);
   assert.match(source, /control-schema\.sql/);
   assert.match(source, /sync-bridge\.ts init/);
@@ -66,4 +91,14 @@ test("the dress rehearsal script exists and is loopback-only", () => {
   ]) {
     assert.doesNotMatch(source, banned, `must not contain ${banned}`);
   }
+});
+
+test("the dress failure reporter skips when GitHub env is missing", async () => {
+  const reporter = read("scripts/migration/d4p-dress-report-failure.mjs");
+  assert.match(reporter, /d4p-dress-error/);
+  assert.match(reporter, /check-runs/);
+  assert.match(reporter, /env\.GITHUB_TOKEN \|\| env\.GH_TOKEN/);
+  assert.doesNotMatch(reporter, /console\.(?:log|error|info)\(.*TOKEN/);
+  assert.equal(await reportDressFailure({}), "skipped");
+  assert.equal(await reportDressFailure({ RUNNER_TEMP: "/tmp", GITHUB_REPOSITORY: "o/r" }), "skipped");
 });
