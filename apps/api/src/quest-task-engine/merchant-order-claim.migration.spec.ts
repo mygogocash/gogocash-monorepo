@@ -8,6 +8,11 @@ function matchesFilter(
   filter: Record<string, unknown>,
 ): boolean {
   return Object.entries(filter).every(([field, condition]) => {
+    if (field === '$or' && Array.isArray(condition)) {
+      return condition.some((clause) =>
+        matchesFilter(row, clause as Record<string, unknown>),
+      );
+    }
     const value = row[field];
     if (!condition || typeof condition !== 'object') {
       return value === condition;
@@ -16,6 +21,7 @@ function matchesFilter(
       $in?: unknown[];
       $type?: string;
       $ne?: unknown;
+      $gt?: number;
     };
     if (
       operators.$in &&
@@ -28,7 +34,14 @@ function matchesFilter(
       return false;
     }
     if (operators.$type === 'string' && typeof value !== 'string') return false;
+    if (operators.$type === 'number' && typeof value !== 'number') return false;
     if (operators.$ne !== undefined && value === operators.$ne) return false;
+    if (
+      operators.$gt !== undefined &&
+      !(typeof value === 'number' && value > operators.$gt)
+    ) {
+      return false;
+    }
     return true;
   });
 }

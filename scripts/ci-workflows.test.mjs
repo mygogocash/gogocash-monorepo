@@ -6941,6 +6941,36 @@ test('ci.yml does not fan data-model into the Expo app job', () => {
   );
 });
 
+test('ci.yml appPackages covers every @gogocash/* dep of apps/app', () => {
+  // #3319 narrowed appPackages to a hand list so data-model PRs skip the
+  // Expo suite. That list must stay a superset of every @gogocash/* package
+  // apps/app declares (deps + devDeps), or a contracts change can break the
+  // app while CI stays green. Exact path match only — no glob widen.
+  const appPkg = JSON.parse(read('apps/app/package.json'));
+  const declared = [
+    ...Object.keys(appPkg.dependencies ?? {}),
+    ...Object.keys(appPkg.devDependencies ?? {}),
+  ].filter((name) => name.startsWith('@gogocash/'));
+  const required = [...new Set(
+    declared.map((name) => `packages/${name.slice('@gogocash/'.length)}/**`),
+  )].sort();
+
+  const ci = stripComments(read(CI));
+  const filter = /^\s{12}appPackages:\n((?:\s{14}.*\n)+)/m.exec(ci);
+  assert.ok(filter, 'ci.yml must define an appPackages path filter');
+  const listed = [...filter[1].matchAll(/- '([^']+)'/g)].map((m) => m[1]).sort();
+
+  const missing = required.filter((path) => !listed.includes(path));
+  assert.deepEqual(
+    missing,
+    [],
+    `appPackages must cover every @gogocash/* dep of apps/app.\n` +
+      `  required: ${JSON.stringify(required)}\n` +
+      `  listed:   ${JSON.stringify(listed)}\n` +
+      `  missing:  ${JSON.stringify(missing)}`,
+  );
+});
+
 test('ci.yml and pre-push gate admin-mcp with gototrack-mcp', () => {
   const ci = read(CI);
   const hook = read(PRE_PUSH);

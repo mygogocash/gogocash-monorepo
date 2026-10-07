@@ -1,4 +1,4 @@
-# Involve Conversion Reconciliation Runbook (#2092)
+# Involve Conversion Reconciliation Runbook (#2092, #3098)
 
 Operational runbook and architecture specification for auditing, reconciling, and backfilling historical Involve Asia affiliate conversion cohorts that are frozen in `pending` status.
 
@@ -64,16 +64,29 @@ npm --workspace=apps/api run audit:involve-pending-cohorts -- --json
 
 ### 3.2. Reconciliation Runner (`reconcile:involve-pending-cohorts`)
 
-Queries Involve's `conversions/range` endpoint for historical monthly date ranges and updates conversion statuses in MongoDB:
+Queries Involve's `conversions/range` endpoint for historical monthly date ranges and updates conversion statuses in MongoDB.
+
+**Default is dry-run** (read-only). `--apply` refuses without `--confirm`. Do **not** run apply against production from an agent VM — founder-authorized ops only.
 
 ```bash
 # Step 1: Dry-run preview (verifies targets and estimates backfill scope):
 npm --workspace=apps/api run reconcile:involve-pending-cohorts:dry
 
-# Step 2: Apply reconciliation across past 4 monthly cohorts (June, July, August, September):
+# Step 1b: Dry-run Jan–May 2026 stuck-Pending backlog (#3098).
+# Also note #3094's 58 old missing-order claims in the same months — re-check
+# them after this re-read lands; do not bundle the #3093 identity fix here.
+npm --workspace=apps/api run reconcile:involve-pending-cohorts -- --dry-run --from=2026-01 --to=2026-05
+
+# Step 2: Apply reconciliation across past 4 monthly cohorts (fixed window):
 MONGO_URI='<uri>' npm --workspace=apps/api run reconcile:involve-pending-cohorts:apply
 
-# Custom lookback duration (e.g. past 6 months):
+# Step 2b: Apply Jan–May 2026 one-off (founder-authorized production only):
+MONGO_URI='<uri>' npm --workspace=apps/api run reconcile:involve-pending-cohorts -- --apply --confirm --from=2026-01 --to=2026-05
+
+# Pending-aware apply (same rule as the nightly cron — 4 months + every Pending month):
+MONGO_URI='<uri>' npm --workspace=apps/api run reconcile:involve-pending-cohorts -- --apply --confirm --include-all-pending
+
+# Custom lookback duration (e.g. past 6 months, fixed window only):
 MONGO_URI='<uri>' npm --workspace=apps/api run reconcile:involve-pending-cohorts -- --apply --confirm --months=6
 ```
 
@@ -82,7 +95,8 @@ MONGO_URI='<uri>' npm --workspace=apps/api run reconcile:involve-pending-cohorts
 ### 3.3. Automated Daily Cron (`TasksService.handleHistoricalReconciliation`)
 
 - **Schedule:** Runs every day at 03:30 AM Asia/Bangkok (`0 30 3 * * *`).
-- **Scope:** Sweeps the past 4 monthly cohorts (120-day trailing window) to continuously pull settled conversions.
+- **Scope (#3098):** Always re-pulls the last 4 calendar months (final-status lookback). Also re-pulls every older month that still has at least one **Pending** Involve conversion — Pending is re-read until final, however old. Months older than 4 months with only Confirmed/Rejected rows are skipped.
+- **12-hourly pull:** Still the rolling 30-day `syncConversion` window for recent freshness; older Pending is the nightly job's job.
 - **Monitoring:** Heartbeat and execution duration are recorded under the `'purchase_pull'` scheduled flow health metric in MongoDB.
 
 ---
@@ -101,7 +115,9 @@ curl -X GET "https://api.gogocash.co/tasks/reconcile-conversions/<FIREBASE_API_K
 
 1. [ ] Run `npm --workspace=apps/api run audit:involve-pending-cohorts` to verify current pending counts by cohort.
 2. [ ] Execute dry-run preview: `npm --workspace=apps/api run reconcile:involve-pending-cohorts:dry`.
-3. [ ] Perform apply backfill on staging environment first.
-4. [ ] Verify that `approved` conversions have generated appropriate ledger point movements without duplicate credits.
-5. [ ] Execute apply on production worker.
-6. [ ] Re-run audit tool to confirm historical cohorts transition from `FROZEN` to `RESOLVED` / `SETTLING`.
+3. [ ] For the Jan–May 2026 Shopee backlog (#3098): dry-run `--from=2026-01 --to=2026-05` and confirm ~200 Pending (and note #3094's 58 claims).
+4. [ ] Perform apply backfill on staging environment first.
+5. [ ] Verify that `approved` conversions have generated appropriate ledger point movements without duplicate credits.
+6. [ ] Execute apply on production worker (founder-authorized): either `--from=2026-01 --to=2026-05` or `--include-all-pending`.
+7. [ ] Re-run audit tool to confirm historical cohorts transition from `FROZEN` to `RESOLVED` / `SETTLING`.
+8. [ ] Re-check #3094's 58 old missing-order claims after the same months have been re-read.
