@@ -320,8 +320,10 @@ export class AffiliateTrackingService {
     if (!cached) return { status: 'pending' };
     const trusted = this.assertTrustedMintedLink(target, cached.deeplink);
     // #3109 — poll settle stamps aff_sub3; reuses the background mint's tap
-    // when one exists so the client-facing URL joins that row.
-    if (this.trackingTaps) {
+    // when one exists so the client-facing URL joins that row. Guard the
+    // method (same as allocateTapId?.()) so a partial/optional wire never
+    // throws into the poll path.
+    if (typeof this.trackingTaps?.stampForPollSettle === 'function') {
       const stamped = await this.trackingTaps.stampForPollSettle(
         {
           flow: 'affiliate_tracking_link',
