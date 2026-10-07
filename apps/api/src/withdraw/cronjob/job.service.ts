@@ -17,14 +17,6 @@ import {
   selectInvolveReconciliationCohorts,
 } from './involve-reconciliation-cohorts';
 
-export {
-  INVOLVE_FINAL_STATUS_LOOKBACK_MONTHS,
-  involveCohortsBetween,
-  isInvolveCohort,
-  recentInvolveCohorts,
-  selectInvolveReconciliationCohorts,
-} from './involve-reconciliation-cohorts';
-
 /**
  * `YYYY-MM` → the first and last calendar day of that month (UTC), the range
  * the Involve cohort reconciliation pulls. Shared by the monthly backstop and
