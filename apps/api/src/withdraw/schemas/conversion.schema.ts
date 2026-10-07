@@ -120,6 +120,31 @@ export class Conversion {
   @Prop({ type: Types.ObjectId, required: false })
   activation_event_id?: Types.ObjectId;
 
+  /**
+   * #3109 — tap facts copied from `tracking_taps` when `aff_sub3=t_<id>`
+   * resolves. Tracing only; never a payment or activation receipt.
+   */
+  @Prop({ type: Types.ObjectId, required: false })
+  tap_id?: Types.ObjectId;
+
+  @Prop({ type: Date, required: false })
+  tap_occurred_at?: Date;
+
+  @Prop({ type: String, required: false })
+  tap_partner?: string;
+
+  @Prop({ type: String, required: false })
+  tap_flow?: string;
+
+  @Prop({ type: Number, required: false })
+  tap_offer_id?: number;
+
+  @Prop({ type: String, required: false })
+  tap_client_platform?: string;
+
+  @Prop({ type: String, required: false })
+  tap_client_version?: string;
+
   // Advertiser subs (Shopee)
   @Prop({ required: false })
   adv_sub1: string;

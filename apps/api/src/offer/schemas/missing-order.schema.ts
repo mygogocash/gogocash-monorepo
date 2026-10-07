@@ -179,6 +179,31 @@ export class MissionOrder {
   /** Partner name the claim was sent to, frozen at submit time. */
   @Prop({ type: String, required: false, default: null })
   partner_submitted_to?: string | null;
+
+  /**
+   * #3109 / #3127 B2 — key tap facts copied onto the claim so the chain
+   * survives tap clean-up. Tracing only; members do not see taps.
+   */
+  @Prop({ type: Types.ObjectId, required: false })
+  tap_id?: Types.ObjectId;
+
+  @Prop({ type: Date, required: false })
+  tap_occurred_at?: Date;
+
+  @Prop({ type: String, required: false })
+  tap_partner?: string;
+
+  @Prop({ type: String, required: false })
+  tap_flow?: string;
+
+  @Prop({ type: Number, required: false })
+  tap_offer_id?: number;
+
+  @Prop({ type: String, required: false })
+  tap_client_platform?: string;
+
+  @Prop({ type: String, required: false })
+  tap_client_version?: string;
 }
 
 export const MissionOrderSchema = SchemaFactory.createForClass(MissionOrder);

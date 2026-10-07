@@ -3,7 +3,7 @@ import { Types } from 'mongoose';
 
 import {
   TRACKING_TAP_MEMBER_OFFER_TIME_INDEX,
-  TRACKING_TAP_TTL_INDEX,
+  TRACKING_TAP_OCCURRED_AT_INDEX,
 } from 'src/tracking-tap/schemas/tracking-tap.schema';
 
 import { MissingOrderPartnerTracer } from './missing-order-partner-tracer.service';
@@ -635,7 +635,7 @@ describe('MissingOrderPartnerTracer.traceClaim failed-tap coverage', () => {
       jest.Mock
     >;
     expect(query.sort).toHaveBeenCalledWith({ occurred_at: 1 });
-    expect(query.hint).toHaveBeenCalledWith(TRACKING_TAP_TTL_INDEX);
+    expect(query.hint).toHaveBeenCalledWith(TRACKING_TAP_OCCURRED_AT_INDEX);
     expect(query.maxTimeMS).toHaveBeenCalledWith(2_000);
   });
 

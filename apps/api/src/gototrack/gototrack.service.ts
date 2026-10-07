@@ -551,7 +551,14 @@ export class GototrackService {
       throw error;
     }
     try {
-      this.trackingTaps?.recordSuccess(tap);
+      if (this.trackingTaps && typeof response.deeplink === 'string') {
+        response = {
+          ...response,
+          deeplink: this.trackingTaps.deliverDeeplink(tap, response.deeplink),
+        };
+      } else {
+        this.trackingTaps?.recordSuccess(tap);
+      }
     } catch {
       // Telemetry only; the caller gets the link.
     }

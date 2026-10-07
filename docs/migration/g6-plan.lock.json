@@ -2,7 +2,7 @@
   "schema": "g6-plan-lock/v1",
   "database": "gogocash",
   "plan_schema": "g6-roles/v1",
-  "plan_digest": "e73c2b890939a069",
+  "plan_digest": "9b493162f6cdf07a",
   "collections": [
     "admin_activity_events",
     "admin_invite_states",
@@ -178,6 +178,7 @@
     "terms_acceptances",
     "terms_decisions",
     "topbrandconfigs",
+    "tracking_tap_drop_counts",
     "tracking_taps",
     "user_contact_otps",
     "user_identities",

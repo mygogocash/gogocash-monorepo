@@ -130,20 +130,43 @@ export class AffiliateTrackingService {
     }
   }
 
-  private observeTap(tap: TrackingTapContext, work: Promise<unknown>): void {
+  /**
+   * #3109 — stamp `aff_sub3=t_<id>` and record the tap at the moment we hand
+   * the member a deeplink (ready mint or status poll). Failures stay on
+   * {@link recordTapFailure}.
+   */
+  private deliverTap(tap: TrackingTapContext, deeplink: string): string {
     try {
-      this.trackingTaps?.observe(tap, work).catch(() => undefined);
+      return this.trackingTaps
+        ? this.trackingTaps.deliverDeeplink(tap, deeplink)
+        : deeplink;
     } catch {
-      // Recording is telemetry; the member's answer is unaffected.
+      return deeplink;
     }
   }
 
   async mintForUser(
     request: CreateTrackingLinkDto,
     userId: string,
+    client?: TapClient,
   ): Promise<{ deeplink: string }> {
-    const target = await this.resolveMintTarget(request);
-    return { deeplink: await this.mintWithResolvedTarget(target, userId) };
+    const tap: TrackingTapContext = {
+      flow: 'affiliate_tracking_link',
+      partner: request.source,
+      userId,
+      offerId: request.offer_id,
+      merchantId: request.merchant_id,
+      startedAtMs: Date.now(),
+      client,
+    };
+    try {
+      const target = await this.resolveMintTarget(request);
+      const deeplink = await this.mintWithResolvedTarget(target, userId);
+      return { deeplink: this.deliverTap(tap, deeplink) };
+    } catch (error) {
+      this.recordTapFailure(tap, error);
+      throw error;
+    }
   }
 
   /**
@@ -196,10 +219,12 @@ export class AffiliateTrackingService {
       return this.backupOrThrow(request, userId, error, backupDeadline, client);
     }
     const mint = this.mintWithResolvedTarget(target, userId);
-    this.observeTap(tap, mint);
     if (typeof target.provider.readCachedTrackingLink !== 'function') {
       try {
-        return { status: 'ready', deeplink: await mint };
+        return {
+          status: 'ready',
+          deeplink: this.deliverTap(tap, await mint),
+        };
       } catch (error) {
         return this.backupOrThrow(
           request,
@@ -216,7 +241,10 @@ export class AffiliateTrackingService {
       let outcome: MintAttemptOutcome;
       try {
         outcome = await Promise.race<MintAttemptOutcome>([
-          mint.then((deeplink) => ({ status: 'ready' as const, deeplink })),
+          mint.then((deeplink) => ({
+            status: 'ready' as const,
+            deeplink: this.deliverTap(tap, deeplink),
+          })),
           new Promise<MintAttemptOutcome>((resolve) => {
             timer = setTimeout(() => resolve({ status: 'pending' }), budgetMs);
           }),
@@ -234,10 +262,10 @@ export class AffiliateTrackingService {
         );
       }
       if (outcome.status === 'pending') {
-        // We stop awaiting here, so a LATER failure has no request to surface
-        // on. Log it: without this a background mint failure is invisible, and
-        // the poll would only ever see the member's deadline elapse.
+        // #3109 — success is recorded when the poll hands out the link.
+        // A later failure still needs a tap row (no deeplink to stamp).
         mint.catch((error: unknown) => {
+          this.recordTapFailure(tap, error);
           this.logger.warn(
             `Background affiliate mint failed after the response budget (offer_id=${request.offer_id}, source=${request.source}): ${
               error instanceof Error ? error.message : String(error)
@@ -261,7 +289,21 @@ export class AffiliateTrackingService {
   async readMintStatus(
     request: CreateTrackingLinkDto,
     userId: string,
+    client?: TapClient,
   ): Promise<MintAttemptOutcome> {
+    const deliver = (deeplink: string, partner: string): string =>
+      this.deliverTap(
+        {
+          flow: 'affiliate_tracking_link',
+          partner,
+          userId,
+          offerId: request.offer_id,
+          merchantId: request.merchant_id,
+          startedAtMs: Date.now(),
+          client,
+        },
+        deeplink,
+      );
     let primary: MintAttemptOutcome;
     try {
       primary = await this.readPrimaryMintStatus(request, userId);
@@ -269,15 +311,29 @@ export class AffiliateTrackingService {
       // #2880 — the primary may be paused or unpollable while the backup this
       // tap started is still minting. Only a recent primary failure opens it.
       const backup = await this.readBackupMintStatus(request, userId);
+      if (backup?.status === 'ready') {
+        return {
+          status: 'ready',
+          deeplink: deliver(backup.deeplink, request.source),
+        };
+      }
       if (backup) return backup;
       throw error;
     }
-    if (primary.status === 'ready') return primary;
-    return (
-      (await this.readBackupMintStatus(request, userId)) ?? {
-        status: 'pending',
-      }
-    );
+    if (primary.status === 'ready') {
+      return {
+        status: 'ready',
+        deeplink: deliver(primary.deeplink, request.source),
+      };
+    }
+    const backup = await this.readBackupMintStatus(request, userId);
+    if (backup?.status === 'ready') {
+      return {
+        status: 'ready',
+        deeplink: deliver(backup.deeplink, request.source),
+      };
+    }
+    return backup ?? { status: 'pending' };
   }
 
   private async readPrimaryMintStatus(
@@ -390,12 +446,12 @@ export class AffiliateTrackingService {
       pollable = typeof target.provider.readCachedTrackingLink === 'function';
       return this.singleFlightBackupMint(backup, userId, target);
     })();
-    this.observeTap(tap, attempt);
-
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const outcome = await Promise.race<'late' | { deeplink: string }>([
-        attempt.then((deeplink) => ({ deeplink })),
+        attempt.then((deeplink) => ({
+          deeplink: this.deliverTap(tap, deeplink),
+        })),
         new Promise<'late'>((resolve) => {
           timer = setTimeout(
             () => resolve('late'),
@@ -405,9 +461,10 @@ export class AffiliateTrackingService {
       ]);
       if (outcome === 'late') {
         attempt.catch((error: unknown) => {
+          this.recordTapFailure(tap, error);
           this.logger.warn(
             `Background backup mint failed after the response budget (offer_id=${backup.offer_id}, source=${backup.source}): ${
-              error instanceof Error ? error.message : 'unknown error'
+              error instanceof Error ? error.message : String(error)
             }`,
           );
         });
@@ -420,6 +477,7 @@ export class AffiliateTrackingService {
       return { status: 'ready', deeplink: outcome.deeplink };
     } catch (error) {
       if (error === primaryError) throw error;
+      this.recordTapFailure(tap, error);
       this.logger.warn(
         `Backup partner mint failed (primary ${request.source}:${request.offer_id} -> ${backup.source}:${backup.offer_id}): ${
           error instanceof Error ? error.message : 'unknown error'

@@ -51,10 +51,20 @@ describe('SponsorGoService tracking taps (#2873)', () => {
           .fn()
           .mockResolvedValue({ deeplink: 'https://atrk.example/c?sub1=u' }),
     };
-    const taps = opts.taps ?? {
-      recordSuccess: jest.fn(),
-      recordFailure: jest.fn(),
-    };
+    const taps =
+      opts.taps ??
+      (() => {
+        const recordSuccess = jest.fn();
+        const recordFailure = jest.fn();
+        return {
+          recordSuccess,
+          recordFailure,
+          deliverDeeplink: jest.fn((ctx: unknown, location: string) => {
+            recordSuccess(ctx);
+            return location;
+          }),
+        };
+      })();
     const service = new SponsorGoService(
       { findOne: () => exec(link) } as never,
       { findById: () => exec(mission) } as never,
@@ -128,7 +138,11 @@ describe('SponsorGoService tracking taps (#2873)', () => {
       throw new Error('recorder broke');
     });
     const { service } = build({
-      taps: { recordSuccess: boom, recordFailure: boom },
+      taps: {
+        recordSuccess: boom,
+        recordFailure: boom,
+        deliverDeeplink: boom,
+      },
     });
     await expect(
       service.redirectAuthenticated('code-1', USER),

@@ -569,6 +569,17 @@ CREATE TABLE "money_core"."conversions" (
   "sale_amount" numeric,
   "sale_amount_neg_zero" boolean,
   "source" text,
+  "tap_client_platform" text,
+  "tap_client_version" text,
+  "tap_flow" text,
+  "tap_id_ejson" json,
+  "tap_id" jsonb,
+  "tap_id_state" text CHECK ("tap_id_state" IN ('missing', 'null', 'empty', 'value')),
+  "tap_occurred_at" timestamptz(3),
+  "tap_offer_id__t" smallint,
+  "tap_offer_id" numeric,
+  "tap_offer_id_neg_zero" boolean,
+  "tap_partner" text,
   "updatedAt" timestamptz(3),
   "upsize_max_cap_snapshot__t" smallint,
   "upsize_max_cap_snapshot" numeric,
@@ -682,6 +693,12 @@ BEGIN
   IF NEW."reward_idempotency_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reward_idempotency_key'); END IF;
   IF NEW."sale_amount" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'sale_amount'); END IF;
   IF NEW."source" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source'); END IF;
+  IF NEW."tap_client_platform" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tap_client_platform'); END IF;
+  IF NEW."tap_client_version" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tap_client_version'); END IF;
+  IF NEW."tap_flow" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tap_flow'); END IF;
+  IF NEW."tap_occurred_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tap_occurred_at'); END IF;
+  IF NEW."tap_offer_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tap_offer_id'); END IF;
+  IF NEW."tap_partner" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tap_partner'); END IF;
   IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
   IF NEW."upsize_max_cap_snapshot" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'upsize_max_cap_snapshot'); END IF;
   IF NEW."upsize_snapshot_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'upsize_snapshot_at'); END IF;

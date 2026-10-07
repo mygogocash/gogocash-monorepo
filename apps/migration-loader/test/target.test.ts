@@ -37,8 +37,8 @@ function deferralCounts(): Map<string, number> {
 
 const allPlan = planTarget({ contracts, domains, expectDb: EXPECT_DB, namespaces: [] });
 
-test("there are 186 committed contracts and pg_trgm is the one extension, for the involve_shops text index", () => {
-  assert.equal(contracts.length, 186);
+test("there are 187 committed contracts and pg_trgm is the one extension, for the involve_shops text index", () => {
+  assert.equal(contracts.length, 187);
   assert.deepEqual(allPlan.extensions, ["pg_trgm"]);
   // A plan without the text index needs none.
   const present = planTarget({ contracts, domains, expectDb: EXPECT_DB, namespaces: namespaces(), scope: "present" });
@@ -85,9 +85,10 @@ test("scope 'all' applies before and after the load on PGlite for every contract
 test("each unique-not-live entry yields one CREATE UNIQUE INDEX or a SKIPPED code", () => {
   const counts = deferralCounts();
   const all = allPlan.postLoad.filter((step) => step.kind === "unique");
-  // The 13 raw-only contracts' multi-typed _id gets its class-key unique.
+  // The 14 raw-only contracts' multi-typed _id gets its class-key unique.
+  // +1 from tracking_tap_drop_counts (#3109).
   const idKeys = all.filter((step) => step.name.endsWith("___id_"));
-  assert.equal(idKeys.length, 13);
+  assert.equal(idKeys.length, 14);
   for (const step of idKeys) assert.match(step.sql!, /\."mongo_key"\(id__t, id, false\)\) NULLS NOT DISTINCT;$/);
   const uniques = all.filter((step) => !idKeys.includes(step));
   assert.equal(uniques.length, counts.get("unique-not-live"));

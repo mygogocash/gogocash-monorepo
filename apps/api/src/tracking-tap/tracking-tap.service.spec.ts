@@ -6,13 +6,15 @@ import {
 import { Mongoose, Types } from 'mongoose';
 
 import {
+  TRACKING_TAP_EXPIRES_AT_TTL_INDEX,
   TRACKING_TAP_FLOWS,
   TRACKING_TAP_MEMBER_OFFER_TIME_INDEX,
+  TRACKING_TAP_OCCURRED_AT_INDEX,
   TRACKING_TAP_RESULT_TIME_INDEX,
   TRACKING_TAP_RETENTION_SECONDS,
-  TRACKING_TAP_TTL_INDEX,
   TrackingTapSchema,
 } from './schemas/tracking-tap.schema';
+import { TRACKING_TAP_NO_ORDER_RETENTION_MS } from './tap-retention';
 import {
   TRACKING_TAP_MAX_IN_FLIGHT,
   TrackingTapService,
@@ -74,11 +76,31 @@ describe('TrackingTapService (#2873)', () => {
       countries: ['TH'],
       result: 'success',
     });
+    expect(row._id).toBeInstanceOf(Types.ObjectId);
+    expect(row.expires_at).toBeInstanceOf(Date);
     expect(String(row.user_id)).toBe(USER);
     expect(row.occurred_at).toBeInstanceOf(Date);
     expect(row.latency_ms).toBeGreaterThanOrEqual(0);
     expect(row.failure_code).toBeUndefined();
     expect(row.http_status).toBeUndefined();
+  });
+
+  it('stamps aff_sub3=t_<id> onto a delivered deeplink (#3109)', async () => {
+    const { service, create } = build();
+    const stamped = service.deliverDeeplink(
+      {
+        flow: 'affiliate_tracking_link',
+        partner: 'involve',
+        userId: USER,
+        offerId: 1,
+      },
+      'https://invl.me/click?aff_sub=user_id%3A' + USER,
+    );
+    await service.flush();
+    const tapId = String(create.mock.calls[0][0]._id);
+    expect(stamped).toContain(`aff_sub3=t_${tapId}`);
+    expect(stamped).toContain(`aff_sub=user_id%3A${USER}`);
+    expect(stamped).not.toMatch(/aff_sub2=/);
   });
 
   it('records a failure with its code, customer status and partner status', async () => {
@@ -428,11 +450,17 @@ describe('TrackingTapSchema indexes', () => {
   const byName = (name: string) =>
     indexes.find(([, options]) => options?.name === name);
 
-  it('expires rows after 90 days', () => {
-    const ttl = byName(TRACKING_TAP_TTL_INDEX);
-    expect(ttl?.[0]).toEqual({ occurred_at: 1 });
-    expect(ttl?.[1]?.expireAfterSeconds).toBe(TRACKING_TAP_RETENTION_SECONDS);
-    expect(TRACKING_TAP_RETENTION_SECONDS).toBe(90 * 24 * 60 * 60);
+  it('keeps taps by expires_at (order-status retention), not a 90d occurred_at TTL', () => {
+    const occurred = byName(TRACKING_TAP_OCCURRED_AT_INDEX);
+    expect(occurred?.[0]).toEqual({ occurred_at: 1 });
+    expect(occurred?.[1]?.expireAfterSeconds).toBeUndefined();
+
+    const ttl = byName(TRACKING_TAP_EXPIRES_AT_TTL_INDEX);
+    expect(ttl?.[0]).toEqual({ expires_at: 1 });
+    expect(ttl?.[1]?.expireAfterSeconds).toBe(0);
+    expect(TRACKING_TAP_RETENTION_SECONDS).toBe(
+      TRACKING_TAP_NO_ORDER_RETENTION_MS / 1000,
+    );
   });
 
   it('serves the daily failure report and the per-member window', () => {
@@ -449,7 +477,14 @@ describe('TrackingTapSchema indexes', () => {
 
   it('has no field that could hold a destination URL', () => {
     const paths = Object.keys(TrackingTapSchema.paths);
-    expect(paths.filter((p) => /url|deeplink|link|email/i.test(p))).toEqual([]);
+    // #3109 linked_*_id are ObjectId refs, not destination URLs.
+    expect(
+      paths.filter(
+        (p) =>
+          /url|deeplink|email/i.test(p) ||
+          (/link/i.test(p) && !p.startsWith('linked_')),
+      ),
+    ).toEqual([]);
   });
 });
 
