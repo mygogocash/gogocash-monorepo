@@ -22,9 +22,38 @@ if (pgVersion !== "8.22.0") {
   process.exit(1);
 }
 
-const client = new pg.Client({ connectionString: url });
+// Bounded connect retry: host-published 5432 can briefly refuse after the
+// in-container pg_isready already passed. Assertions below still run once.
+const connectAttempts = 15;
+const connectDelayMs = 1000;
+let client = null;
+let lastConnectError = null;
+for (let attempt = 1; attempt <= connectAttempts; attempt += 1) {
+  const next = new pg.Client({ connectionString: url });
+  try {
+    await next.connect();
+    client = next;
+    if (attempt > 1) {
+      console.log(`pg18-driver-smoke: connected on attempt ${attempt}`);
+    }
+    break;
+  } catch (error) {
+    lastConnectError = error;
+    await next.end().catch(() => {});
+    if (attempt === connectAttempts) break;
+    await new Promise((resolve) => setTimeout(resolve, connectDelayMs));
+  }
+}
+if (client === null) {
+  const detail =
+    lastConnectError instanceof Error
+      ? lastConnectError.message
+      : String(lastConnectError ?? "unknown");
+  console.error(`pg18-driver-smoke: connect failed after ${connectAttempts} attempts: ${detail}`);
+  process.exit(1);
+}
+
 try {
-  await client.connect();
   const { rows } = await client.query(
     "SELECT current_setting('server_version') AS v",
   );

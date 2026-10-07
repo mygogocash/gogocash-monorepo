@@ -959,12 +959,16 @@ test('postgres 18.6 proof runs in its own lean, secret-free Depot workflow on ev
 
   const hidden = steps.findIndex((step) => step.includes('node scripts/check-hidden-code.mjs'));
   const install = steps.findIndex((step) => step.includes('npm ci --ignore-scripts --include=dev'));
-  const start = steps.findIndex((step) => step.includes('--name pg18-proof'));
-  const ready = steps.findIndex((step) => step.includes('docker exec pg18-proof pg_isready'));
+  const start = steps.findIndex((step) => step.includes('PG_CONTAINER_NAME='));
+  const ready = steps.findIndex(
+    (step) =>
+      step.includes('cat /proc/1/comm') && step.includes('pg_isready --host=127.0.0.1'),
+  );
   const version = steps.findIndex((step) => step.includes("SHOW server_version"));
   const extensions = steps.findIndex((step) => step.includes('CREATE EXTENSION IF NOT EXISTS pg_trgm'));
   const roles = steps.findIndex((step) => step.includes('packages/db/roles/roles.sql'));
   const diff = steps.findIndex((step) => step.includes('roles:diff -w @gogocash/db'));
+  const hostReady = steps.findIndex((step) => step.includes('/dev/tcp/127.0.0.1/5432'));
   const driver = steps.findIndex((step) =>
     step.includes('node scripts/migration/pg18-driver-smoke.mjs'),
   );
@@ -972,14 +976,19 @@ test('postgres 18.6 proof runs in its own lean, secret-free Depot workflow on ev
   assert.ok(hidden === 2, 'hidden-code is the first run step after the two actions');
   assert.ok(hidden < install && install < start && start < ready);
   assert.ok(ready < version && version < extensions && extensions < roles);
-  assert.ok(roles < diff && diff < driver && driver < cleanup);
+  assert.ok(roles < diff && diff < hostReady && hostReady < driver && driver < cleanup);
   assert.equal(cleanup, steps.length - 1, 'the cleanup step runs last');
+  assert.match(steps[start], /container="pg18-proof-\$\{GITHUB_RUN_ID\}-\$\{GITHUB_RUN_ATTEMPT\}"/);
+  assert.match(steps[start], /PG_CONTAINER_NAME=/);
+  assert.match(steps[start], /--name "\$container"/);
   assert.match(steps[start], /--publish 127\.0\.0\.1:5432:5432/);
   assert.match(steps[start], /POSTGRES_HOST_AUTH_METHOD=trust/);
   assert.match(steps[start], /--locale-provider=builtin --locale=C\.UTF-8 --encoding=UTF8/);
   assert.match(steps[start], /shared_preload_libraries=pg_stat_statements/);
   assert.match(steps[start], /"\$PG_IMAGE"/);
   assert.doesNotMatch(steps[start], /0\.0\.0\.0|--publish (?!127\.0\.0\.1:)/);
+  assert.match(steps[ready], /cat \/proc\/1\/comm/);
+  assert.match(steps[ready], /pg_isready --host=127\.0\.0\.1/);
   assert.match(steps[version], /18\.6\*/);
   for (const ext of ['pgcrypto', 'uuid-ossp', 'citext', 'pg_trgm', 'pg_stat_statements', 'unaccent']) {
     assert.ok(steps[extensions].includes(ext), `CREATE EXTENSION must name ${ext}`);
@@ -987,8 +996,10 @@ test('postgres 18.6 proof runs in its own lean, secret-free Depot workflow on ev
   assert.match(steps[roles], /roles\.sql/);
   assert.match(steps[diff], /--print-query/);
   assert.match(steps[diff], /--snapshot/);
+  assert.match(steps[hostReady], /\/dev\/tcp\/127\.0\.0\.1\/5432/);
   assert.match(steps[driver], /^\s+PG18_PROOF_URL: "postgres:\/\/postgres@127\.0\.0\.1:5432\/postgres"$/m);
   assert.match(steps[cleanup], /^\s+if:\s*always\(\)\s*$/m);
+  assert.match(steps[cleanup], /docker rm -f -v "\$PG_CONTAINER_NAME"/);
   assert.match(steps[cleanup], /--filter "name=\^pg18-proof"/);
 
   assert.match(read(PG18_PROOF), /npm install --global npm@12\.0\.1/);
@@ -996,6 +1007,11 @@ test('postgres 18.6 proof runs in its own lean, secret-free Depot workflow on ev
   assert.match(
     read('scripts/migration/pg18-driver-smoke.mjs'),
     /pgVersion !== "8\.22\.0"/,
+  );
+  assert.match(
+    read('scripts/migration/pg18-driver-smoke.mjs'),
+    /connectAttempts = 15/,
+    'the smoke retries connect only; version and pin assertions stay single-shot',
   );
   const knip = JSON.parse(read('knip.json'));
   const knipRootEntry = knip.workspaces['.']?.entry ?? [];
