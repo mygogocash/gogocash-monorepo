@@ -10,6 +10,11 @@ location ([plan §15](./zero-loss-plan.md#15-what-i-will-not-do-without-your-exp
 The founder runs every step, with counsel where marked; the agent drafted this
 checklist (#3031). Nothing here has been run yet.
 
+D4-P preview may use a PASS `w-1-synthetic-only-preview-waiver` instead of a
+preview G1 PASS, and only when preview holds synthetic data only. This
+checklist stays required for production and for any real customer data. W-1
+never publishes the notice and never applies to production.
+
 The notice wording is in the
 [processor and transfer addendum](../legal/thai-alignment/drafts/privacy-notice-migration-processors-addendum.bilingual.md)
 (a draft for counsel), and counsel's open questions are in the
@@ -231,7 +236,8 @@ a founder merge.
       `post_counts`, write the dispatch counts or `none` when a memo applies.
       Fill `environment` on each entry; the template leaves the placeholder.
 - [ ] Write one entry per environment the exit tracker checks: `preview`
-      (the D4-P exit reads it) and `production` (printed as `info`), with the
+      (the D4-P exit reads it, unless a PASS W-1 covers preview) and
+      `production` (printed as `info`), with the
       same evidence ([D4 runbook](./d4-production-runbook.md)). Name them
       `entries/<date>-g1-processor-transfer-update-preview.md` and
       `-production.md`.

@@ -62,6 +62,7 @@ function entryText({
   archiveKey,
   database,
   runId = "dashboard",
+  extra,
   body = "Recorded.",
 }) {
   return [
@@ -80,6 +81,9 @@ function entryText({
     "post_counts: none",
     `run_id: ${runId}`,
     `result: ${result}`,
+    ...(extra === undefined
+      ? []
+      : Object.entries(extra).map(([key, value]) => `${key}: ${value}`)),
     "---",
     "",
     body,
@@ -168,6 +172,27 @@ const PREVIEW_ENTRIES = Object.freeze({
     environment: "preview",
     appliedAt: "2026-10-05T00:00:00Z",
   },
+});
+
+const W1_EXTRAS = Object.freeze({
+  data_class: "synthetic",
+  applies_to: "preview",
+  revoked_if: "real-data-detected",
+});
+
+/** Preview prerequisites met by W-1 instead of G1 and G2. */
+const PREVIEW_W1_ENTRIES = Object.freeze({
+  "2026-09-01-w-1-synthetic-only-preview-waiver.md": {
+    stepId: STEP_IDS.w1,
+    environment: "preview",
+    appliedAt: "2026-09-01T00:00:00Z",
+    extra: W1_EXTRAS,
+  },
+  "2026-09-04-images-on.md": PREVIEW_ENTRIES["2026-09-04-images-on.md"],
+  "2026-09-05-d4-seed-archive.md":
+    PREVIEW_ENTRIES["2026-09-05-d4-seed-archive.md"],
+  "2026-09-05-d4-seed-load.md": PREVIEW_ENTRIES["2026-09-05-d4-seed-load.md"],
+  "2026-10-05-d4-stream-open.md": PREVIEW_ENTRIES["2026-10-05-d4-stream-open.md"],
 });
 
 /** `base` with `overrides` merged in; an override of null removes the entry. */
@@ -381,6 +406,7 @@ test("constants > the fixed exports match the contract Q3 imports", () => {
   assert.deepEqual(ENVIRONMENTS, ["production", "preview"]);
   assert.equal(STEP_IDS.collMod, "images-on");
   assert.equal(STEP_IDS.g5, "oplog-retention");
+  assert.equal(STEP_IDS.w1, "w-1-synthetic-only-preview-waiver");
   assert.equal(CRITERIA.length, 17);
   assert.deepEqual(COVERAGE_OPS, ["insert", "update", "replace", "delete"]);
   assert.equal(METRICS_MAX_AGE_HOURS, 24);
@@ -1996,4 +2022,130 @@ test("24 > a file name holding an id-like run is described, never printed", (t) 
     // Plain names still print.
     assert.ok(out.includes("2026-10-19-d4-kill-resume.md"), out);
   }
+});
+
+// ------------------------------------------- W-1 preview waiver (#3009)
+
+test("25 > preview: a PASS W-1 meets prereq-g1 and prereq-g2; production never uses it", (t) => {
+  const preview = run(t, {
+    env: "preview",
+    ledger: entries(PREVIEW_W1_ENTRIES),
+    evidence: previewEvidence(),
+  });
+  assert.equal(preview.code, 0, preview.out);
+  assert.equal(preview.result.exit, "MET");
+  for (const id of ["prereq-g1", "prereq-g2"]) {
+    assert.equal(criterion(preview.result, id).status, "MET", id);
+    assert.equal(criterion(preview.result, id).gating, true, id);
+    assert.equal(
+      criterion(preview.result, id).detail,
+      `via ${STEP_IDS.w1}`,
+      id,
+    );
+  }
+
+  const production = run(t, {
+    ledger: entries(PRODUCTION_ENTRIES, {
+      "2026-09-01-w-1-synthetic-only-preview-waiver.md": {
+        stepId: STEP_IDS.w1,
+        environment: "preview",
+        appliedAt: "2026-09-01T00:00:00Z",
+        extra: W1_EXTRAS,
+      },
+    }),
+    evidence: productionEvidence(),
+  });
+  assert.equal(production.code, 0, production.out);
+  assert.equal(criterion(production.result, "prereq-g1").gating, false);
+  assert.equal(criterion(production.result, "prereq-g2").gating, false);
+  assert.equal(criterion(production.result, "prereq-g1").reason, "no-entry");
+  assert.equal(criterion(production.result, "prereq-g2").reason, "no-entry");
+});
+
+test("25 > preview: missing G1/G2 without W-1 stays NOT_MET; PENDING-FOUNDER or incomplete extras do not unlock", (t) => {
+  const missing = run(t, {
+    env: "preview",
+    ledger: entries(PREVIEW_ENTRIES, {
+      "2026-09-01-g1-processor-transfer-update.md": null,
+      "2026-09-01-g2-branch-protection.md": null,
+    }),
+    evidence: previewEvidence(),
+  });
+  assert.equal(missing.code, 1);
+  assert.equal(criterion(missing.result, "prereq-g1").reason, "no-entry");
+  assert.equal(criterion(missing.result, "prereq-g2").reason, "no-entry");
+
+  const pending = run(t, {
+    env: "preview",
+    ledger: entries(PREVIEW_W1_ENTRIES, {
+      "2026-09-01-w-1-synthetic-only-preview-waiver.md": {
+        stepId: STEP_IDS.w1,
+        environment: "preview",
+        appliedAt: "2026-09-01T00:00:00Z",
+        result: "PENDING-FOUNDER",
+        extra: W1_EXTRAS,
+      },
+    }),
+    evidence: previewEvidence(),
+  });
+  assert.equal(pending.code, 1);
+  assert.equal(criterion(pending.result, "prereq-g1").reason, "no-entry");
+
+  const incomplete = run(t, {
+    env: "preview",
+    ledger: entries(PREVIEW_W1_ENTRIES, {
+      "2026-09-01-w-1-synthetic-only-preview-waiver.md": {
+        stepId: STEP_IDS.w1,
+        environment: "preview",
+        appliedAt: "2026-09-01T00:00:00Z",
+      },
+    }),
+    evidence: previewEvidence(),
+  });
+  assert.equal(incomplete.code, 1);
+  assert.equal(criterion(incomplete.result, "prereq-g1").reason, "no-entry");
+});
+
+test("25 > preview: G1 PASS plus W-1 covers a missing G2; a late W-1 keeps the order", (t) => {
+  const mixed = run(t, {
+    env: "preview",
+    ledger: entries(PREVIEW_ENTRIES, {
+      "2026-09-01-g2-branch-protection.md": null,
+      "2026-09-01-w-1-synthetic-only-preview-waiver.md": {
+        stepId: STEP_IDS.w1,
+        environment: "preview",
+        appliedAt: "2026-09-01T02:00:00Z",
+        extra: W1_EXTRAS,
+      },
+    }),
+    evidence: previewEvidence(),
+  });
+  assert.equal(mixed.code, 0, mixed.out);
+  assert.match(
+    criterion(mixed.result, "prereq-g1").detail,
+    /PASS at 2026-09-01T00:00:00Z/,
+  );
+  assert.equal(
+    criterion(mixed.result, "prereq-g2").detail,
+    `via ${STEP_IDS.w1}`,
+  );
+
+  const late = run(t, {
+    env: "preview",
+    ledger: entries(PREVIEW_W1_ENTRIES, {
+      "2026-09-01-w-1-synthetic-only-preview-waiver.md": {
+        stepId: STEP_IDS.w1,
+        environment: "preview",
+        appliedAt: "2026-09-04T06:00:00Z",
+        extra: W1_EXTRAS,
+      },
+    }),
+    evidence: previewEvidence(),
+  });
+  assert.equal(late.code, 1);
+  assert.equal(criterion(late.result, "prereq-g1").status, "MET");
+  assert.equal(
+    criterion(late.result, "prereq-collmod").reason,
+    "before-previous-step",
+  );
 });

@@ -88,6 +88,19 @@ on them as on entries.
   Initializing, no passwords) is recorded there; G3 is not PASS until
   `roles:diff` and the four JSON files (or a quoted Console exception) land.
   Do not sign it in the post-create PR.
+- [templates/w-1-synthetic-only-preview-waiver.md](templates/w-1-synthetic-only-preview-waiver.md)
+  (W-1, #3009) adds `data_class`, `applies_to` and `revoked_if`. Every entry
+  whose step id is `w-1` or starts with `w-1-` must carry them in their
+  shape (`synthetic`, `preview`, `real-data-detected`), with
+  `environment: preview`. `result` may be `PASS`, `FAIL`, `ABORTED` or
+  `PENDING-FOUNDER`. W-1 never applies to production or to real customer
+  data. The 2026-10-07 fill is
+  [entries/2026-10-07-w-1-synthetic-only-preview-waiver.md](entries/2026-10-07-w-1-synthetic-only-preview-waiver.md).
+  It is not `PASS`: `approval_quote`, `approved_at` and `approver` stay
+  `PENDING-FOUNDER` until the founder fills them. Founder merge of the
+  entry's PR is the approval record (D5 waived). A PASS W-1 lets the D4-P
+  preview tracker treat `prereq-g1` and `prereq-g2` as MET; production
+  G1/G2 stay required for any real customer data.
 
 ## Approval (D5 waived)
 

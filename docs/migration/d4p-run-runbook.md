@@ -65,8 +65,12 @@ until its slice merges or its spike or rehearsal records a result.
    provenance decision applied (the recommended synthetic re-seed), Railway
    sleep off for the preview API and mongo-preview, and mongo-preview's
    replica-set check PASS.
-2. **G1 and G2** as `preview` ledger entries (`g1-processor-transfer-update`,
-   `g2-branch-protection`): the tracker's preview profile gates on them
+2. **G1 and G2**, or **W-1** as the preview alternative. A `preview` PASS of
+   `g1-processor-transfer-update` and `g2-branch-protection` still meets the
+   tracker's gates. A PASS `w-1-synthetic-only-preview-waiver` (synthetic
+   data only; `data_class: synthetic`) also meets `prereq-g1` and
+   `prereq-g2` on preview. W-1 never applies to production or to real
+   customer data
    ([production runbook, ledger conventions](./d4-production-runbook.md#ledger-conventions)).
 3. **G7** (#3035) before any preview service is created
    ([checklist §10](./d4p-preview-checklist.md#10-preview-railway-service-plan-text-only)).
@@ -105,8 +109,9 @@ The founder chooses with one line on the ops-run service:
 | Evidence-bucket record | `OPS_RUN_G4_SOURCE=bucket` | `OPS_RUN_G4_BUCKET_ACCOUNT` (32 hex), `OPS_RUN_G4_BUCKET_NAME`, `OPS_RUN_G4_BUCKET_ACCESS_ID`, `OPS_RUN_G4_BUCKET_ACCESS_KEY`; optional `OPS_RUN_G4_BUCKET_OBJECT` (default `g4/mongo-restore-drill.json`) |
 
 The drill does not yet write the bucket record; choosing bucket still needs
-that enablement. Credentials wait on G2 (#2785). Do not paste values into
-this runbook. Companion names and the adapter contracts live in
+that enablement. Production credentials wait on G2 (#2785). Preview-only
+credentials for synthetic data may proceed under a PASS W-1. Do not paste
+values into this runbook. Companion names and the adapter contracts live in
 [apps/ops-run/README.md](../../apps/ops-run/README.md#how-the-gates-work).
 
 ## 2. Preview G5: the retention horizon (Gate 2)
@@ -316,7 +321,9 @@ database or branch.
 
    On preview it gates on `prereq-g1`, `prereq-g2`, `prereq-collmod`,
    `prereq-seed-archive`, `prereq-seed-load`, `prereq-stream-open`,
-   `nightly-compares` (7 nights) and `coverage`; the rest are `info`
+   `nightly-compares` (7 nights) and `coverage`; `prereq-g1` and
+   `prereq-g2` are also MET via a PASS `w-1-synthetic-only-preview-waiver`.
+   The rest are `info`
    ([production runbook §10](./d4-production-runbook.md#10-running-checks-and-the-exit-tracker)).
    Exit 0 is MET. `<N>` is the founder's coverage threshold.
 
@@ -464,8 +471,9 @@ founder's approval (founder question 7).
 
 | Step id | Recorded by | Preview tracker | Section |
 | --- | --- | --- | --- |
-| `g1-processor-transfer-update` | The founder, as a preview entry | gating | 1 |
-| `g2-branch-protection` | The founder, as a preview entry | gating | 1 |
+| `g1-processor-transfer-update` | The founder, as a preview entry | gating (or via W-1) | 1 |
+| `g2-branch-protection` | The founder, as a preview entry | gating (or via W-1) | 1 |
+| `w-1-synthetic-only-preview-waiver` | The founder, preview only, synthetic data only | gating alternative to G1/G2 | 1 |
 | `oplog-retention` | The `ops-run oplog-retention` apply | not read | 2 |
 | `d4p-preimage-storage` (proposed) | The founder, from the two `preimage-storage` records | not read | 3 |
 | `images-on` | Each `ops-run images-on` apply, one per database | gating | 3 |

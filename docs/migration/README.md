@@ -24,7 +24,7 @@ any new gate evidence by hand before it lands here.
 
 ## Ledger
 
-[ledger/README.md](./ledger/README.md): one PII-free entry per Gate-2 step and per "signed" item (plan §2.2). Decision D5 (detached SSH signatures) was waived 2026-10-06 11:38 ICT ("skip signature and merge"). An entry counts as approved when the founder merges the PR that contains it. `node scripts/check-migration-ledger.mjs` still checks fields, value rules and G7 PASS math in the DevSecOps provenance job. Automerge refuses any PR that touches the ledger.
+[ledger/README.md](./ledger/README.md): one PII-free entry per Gate-2 step and per "signed" item (plan §2.2). Decision D5 (detached SSH signatures) was waived 2026-10-06 11:38 ICT ("skip signature and merge"). An entry counts as approved when the founder merges the PR that contains it. `node scripts/check-migration-ledger.mjs` still checks fields, value rules, G7 PASS math and W-1 extras (`data_class`, `applies_to`, `revoked_if`) in the DevSecOps provenance job. Automerge refuses any PR that touches the ledger. W-1 (`w-1-synthetic-only-preview-waiver`) is the synthetic-only preview alternative to G1/G2; copy [templates/w-1-synthetic-only-preview-waiver.md](./ledger/templates/w-1-synthetic-only-preview-waiver.md).
 
 ## Runbooks
 

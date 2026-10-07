@@ -523,7 +523,7 @@ While Mongo writes a table, PG enforces only what live Mongo also enforces. Anyt
 ### 7.6 D4-P: preview-first run (before any production collMod or oplog Gate 2)
 
 - **Source.** Preview Mongo: `test` plus any stray `gogocash` DB found by `listDatabases`. Sleep off on api-preview and mongo-preview.
-- **Gates.** G1 + G2. Waiver W-1 (a held follow-up outside this plan) applies only if a ledgered check proves preview holds no production-derived data.
+- **Gates.** G1 + G2, or a ledgered PASS `w-1-synthetic-only-preview-waiver` when preview holds synthetic data only. W-1 never applies to production or to real customer data.
 - **Target.** `gogocash-preview`.
 - **Scope:**
   - collMod storage impact;
@@ -985,7 +985,7 @@ The approved program is committed as [approved-program.md](./approved-program.md
 | src_ts               | [Per field group](./approved-program.md#s4-schema)                                       | Per group on split tables, with per-group metadata ownership                                                                        |
 | Loop suppression     | [`session_user='bridge_rw'`](./approved-program.md#s4-sync-bridge)                       | Superseded by ownership, column grants and column-diff enqueue (ADR)                                                                |
 | Bridge lifetime      | [Never left running indefinitely](./approved-program.md#s2)                              | Route C has a stop date                                                                                                             |
-| Credential gate      | [No new credential](./approved-program.md#p0-hard-gate) until #2785                      | Strict G2; W-1 (a held follow-up outside this plan) synthetic only; [D-0](#d-0) limited to value-free outputs                       |
+| Credential gate      | [No new credential](./approved-program.md#p0-hard-gate) until #2785                      | Strict G2 for production; W-1 (`w-1-synthetic-only-preview-waiver`) synthetic-only preview; [D-0](#d-0) limited to value-free outputs |
 | Scale timing         | [At P11 entry](./approved-program.md#p11)                                                | Launch for D3/D4; Scale at T-30                                                                                                     |
 | Rollback windows     | [14 d preview / 30 d production and W7](./approved-program.md#s14-rollback-windows)      | Adopted                                                                                                                             |
 | Transaction clusters | [Never split](./approved-program.md#s5-rules)                                            | A global halt or the raw zone; waves = clusters                                                                                     |
