@@ -76,7 +76,13 @@ jobs:
               echo '## D4-P dress rehearsal'
               echo
               echo '```'
-              grep -E '^(d4p-dress-rehearsal:|load: |verify: )' "$err" | tail -20
+              grep -E '^(d4p-dress-rehearsal:|load: |verify: )' "$err" | tail -40 || true
+              echo '```'
+              echo
+              echo 'stderr tail'
+              echo
+              echo '```'
+              tail -40 "$err"
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
             echo "::error::${msg:-dress rehearsal exited $status}"

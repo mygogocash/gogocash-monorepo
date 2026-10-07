@@ -28,7 +28,10 @@ import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { setDefaultResultOrder } from "node:dns";
 import {
+  accessSync,
+  appendFileSync,
   chmodSync,
+  constants as fsConstants,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -71,11 +74,32 @@ class RehearsalFail extends Error {
   }
 }
 
+function note(msg) {
+  const line = `d4p-dress-rehearsal: ${msg}`;
+  process.stderr.write(`${line}\n`);
+  const summary = process.env.GITHUB_STEP_SUMMARY;
+  if (summary) {
+    try {
+      appendFileSync(summary, `${line}\n`);
+    } catch {
+      // Step summary is best-effort; stderr still carries the line.
+    }
+  }
+}
+
 function fail(code, detail) {
   const line = `d4p-dress-rehearsal: ${code}${detail ? ` ${detail}` : ""}`;
   process.stdout.write(`${line}\n`);
   process.stderr.write(`${line}\n`);
   process.stderr.write(`::error::${line}\n`);
+  const summary = process.env.GITHUB_STEP_SUMMARY;
+  if (summary) {
+    try {
+      appendFileSync(summary, `${line}\n`);
+    } catch {
+      // Step summary is best-effort; stderr still carries the line.
+    }
+  }
   process.exitCode = 1;
   throw new RehearsalFail(code, detail);
 }
@@ -321,7 +345,7 @@ async function main() {
       "--volume", `${sockDir}:/var/run/postgresql`,
       "--volume", `${tlsDir}:/d4p-tls:ro`,
       "--env", "POSTGRES_HOST_AUTH_METHOD=trust",
-      "--env", "POSTGRES_INITDB_ARGS=--locale-provider=builtin --locale=C.UTF-8 --encoding=UTF8",
+      "--env", "POSTGRES_INITDB_ARGS=--locale-provider=builtin --locale=C.UTF-8 --encoding=UTF8 --auth-local=trust --auth-host=trust",
       "--entrypoint", "/d4p-tls/entrypoint.sh",
       PG_IMAGE,
       "postgres",
@@ -348,34 +372,44 @@ async function main() {
       );
       return tcp.status === 0;
     });
-    // POSTGRES_HOST_AUTH_METHOD=trust only appends `host` lines. initdb's
-    // `local` lines stay peer/scram, and etl_loader has no password, so a
-    // unix-socket session as etl_loader is refused. Preview/production are
-    // TCP verify-full with provider auth. This overlay is loopback-only.
-    docker(
+    // local all all trust comes from initdb --auth-local=trust, not a
+    // rewrite of pg_hba.conf. POSTGRES_HOST_AUTH_METHOD=trust only appends
+    // `host` lines; without --auth-local=trust, unix stays peer/scram and
+    // etl_loader (LOGIN, no password) is refused. Preview/production stay
+    // TCP verify-full with provider auth.
+    const localTrust = docker(
       [
-        "exec", "--user", "postgres", pgName, "bash", "-lc",
-        "hba=$(psql -X -At -h /var/run/postgresql -U postgres -d postgres -c 'SHOW hba_file;') && printf '%s\\n' 'local all all trust' 'host all all all trust' 'hostssl all all all trust' > \"$hba\" && reload=$(psql -X -At -h /var/run/postgresql -U postgres -d postgres -c 'SELECT pg_reload_conf();') && test \"$reload\" = t && grep -q 'local all all trust' \"$hba\"",
+        "exec", "--user", "postgres", pgName,
+        "psql", "-X", "-At", "-h", "/var/run/postgresql", "-U", "postgres", "-d", "postgres",
+        "-c", "SELECT COUNT(*) FROM pg_hba_file_rules WHERE type = 'local' AND auth_method = 'trust';",
       ],
       { failCode: "SCHEMA" },
     );
+    if (localTrust.stdout.trim() === "0") {
+      fail("SCHEMA", "initdb local trust missing from pg_hba_file_rules");
+    }
     const socketPath = join(sockDir, ".s.PGSQL.5432");
     if (!existsSync(socketPath)) fail("SCHEMA", "postgres unix socket missing on the bind mount");
+    try {
+      accessSync(socketPath, fsConstants.R_OK | fsConstants.W_OK);
+    } catch {
+      fail("SCHEMA", "postgres unix socket not writable from the runner");
+    }
 
     writeFileSync(
       psqlWrapper,
       `#!/bin/sh
 set -eu
 exec docker exec -i --user postgres \\
-  -e PGSSLMODE=disable \\
+  -e PGHOST=/var/run/postgresql \\
   -e PGUSER="$PGUSER" \\
   -e PGDATABASE="$PGDATABASE" \\
-  ${pgName} psql --host=127.0.0.1 -U "$PGUSER" -d "$PGDATABASE" "$@"
+  ${pgName} psql "$@"
 `,
     );
     chmodSync(psqlWrapper, 0o700);
 
-    process.stderr.write("d4p-dress-rehearsal: seed\n");
+    note("seed");
     run(process.execPath, [
       SEED, "--seed", "1", "--docs-per-collection", "1", "--db", DB, "--out", seedPath,
     ], { failCode: "SEED" });
@@ -443,7 +477,7 @@ print(nonempty);
       return JSON.parse(line);
     };
 
-    process.stderr.write("d4p-dress-rehearsal: mongodump --oplog\n");
+    note("mongodump --oplog");
     dumpOnce();
     let meta = readMeta();
     if (meta.oplog?.first_ts == null && meta.oplog?.last_ts == null) {
@@ -456,12 +490,12 @@ print(nonempty);
     writeFileSync(metaPath, `${JSON.stringify(meta)}\n`);
 
     const key = archiveKeyUtc();
-    // DDL uses the bind-mounted unix socket (ssl false). COPY uses
-    // in-container TCP as etl_loader with PGSSLMODE=disable so libpq does
-    // not need the throwaway CA. unix_socket_permissions=0777 so the host
-    // runner can connect; local trust so etl_loader is not peer/scram.
-    // Do not set PGPORT: the socket is .s.PGSQL.5432. Preview/production
-    // stay TCP verify-full with provider auth.
+    // DDL uses the bind-mounted unix socket (ssl false). COPY uses the
+    // same in-container unix socket as etl_loader / verify_ro (PGHOST=/var/run/postgresql).
+    // unix_socket_permissions=0777 so the host runner can connect; initdb
+    // --auth-local=trust so etl_loader is not peer/scram. Do not set
+    // PGPORT: the socket is .s.PGSQL.5432. Preview/production stay TCP
+    // verify-full with provider auth.
     const loaderEnv = {
       ...process.env,
       PGHOST: sockDir,
@@ -500,7 +534,7 @@ CREATE EXTENSION IF NOT EXISTS unaccent;
       },
     );
 
-    process.stderr.write("d4p-dress-rehearsal: roles.sql + etl-load-open\n");
+    note("roles.sql + etl-load-open");
     applySql(ROLES_SQL);
     applySql(ETL_LOAD_OPEN);
     applySql(ETL_LOAD_DEFAULTS);
@@ -518,12 +552,12 @@ CREATE EXTENSION IF NOT EXISTS unaccent;
       fail("SCHEMA", `etl_loader CREATE window expected t,t got ${windowAcl.stdout.trim()}`);
     }
 
-    process.stderr.write("d4p-dress-rehearsal: etl_loader session probe\n");
+    note("etl_loader session probe");
     const sessionProbe = docker(
       [
         "exec", "-i", "--user", "postgres", pgName,
         "psql", "-X", "-At", "-v", "ON_ERROR_STOP=1",
-        "--host=127.0.0.1", "--dbname=postgres", "--username=etl_loader",
+        "-h", "/var/run/postgresql", "-d", "postgres", "-U", "etl_loader",
         "-c",
         "CREATE TABLE identity.d4p_window_probe (id integer); DROP TABLE identity.d4p_window_probe; SELECT current_user;",
       ],
@@ -533,7 +567,39 @@ CREATE EXTENSION IF NOT EXISTS unaccent;
       fail("SCHEMA", `etl_loader session expected etl_loader got ${sessionProbe.stdout.trim()}`);
     }
 
-    process.stderr.write("d4p-dress-rehearsal: migration-loader load\n");
+    note("host unix etl_loader probe");
+    const pgRequireFrom = join(REPO, "apps/migration-loader/package.json");
+    run(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `import { createRequire } from "node:module";
+const pg = createRequire(${JSON.stringify(pgRequireFrom)})("pg");
+const client = new pg.Client({
+  host: process.env.PGHOST,
+  user: process.env.PGUSER,
+  database: process.env.PGDATABASE,
+  ssl: false,
+});
+try {
+  await client.connect();
+  const row = (await client.query("SELECT current_user AS u")).rows[0];
+  if (row.u !== "etl_loader") process.exit(2);
+  await client.query("CREATE TABLE identity.d4p_host_probe (id integer)");
+  await client.query("DROP TABLE identity.d4p_host_probe");
+  await client.end();
+} catch (error) {
+  const code = error && error.code ? String(error.code) : "connect";
+  console.error("d4p-dress-rehearsal: HOST_SOCKET " + code);
+  process.exit(1);
+}
+`,
+      ],
+      { env: { ...loaderEnv, PGUSER: "etl_loader" }, failCode: "HOST_SOCKET" },
+    );
+
+    note("migration-loader load");
     // migration-loader load
     run(
       process.execPath,
@@ -550,7 +616,7 @@ CREATE EXTENSION IF NOT EXISTS unaccent;
       ],
       { env: { ...loaderEnv, PGUSER: "etl_loader" }, failCode: "LOAD" },
     );
-    process.stderr.write("d4p-dress-rehearsal: migration-loader verify\n");
+    note("migration-loader verify");
     // migration-loader verify
     run(
       process.execPath,
@@ -569,10 +635,10 @@ CREATE EXTENSION IF NOT EXISTS unaccent;
       { env: { ...loaderEnv, PGUSER: "verify_ro" }, failCode: "VERIFY" },
     );
 
-    process.stderr.write("d4p-dress-rehearsal: etl-load-close + roles.sql\n");
+    note("etl-load-close + roles.sql");
     applySql(ETL_LOAD_CLOSE);
     applySql(ROLES_SQL);
-    process.stderr.write("d4p-dress-rehearsal: sync-schema.sql + control-schema.sql\n");
+    note("sync-schema.sql + control-schema.sql");
     applySql(SYNC_SCHEMA);
     applySql(CONTROL_SCHEMA);
 
@@ -587,11 +653,11 @@ CREATE EXTENSION IF NOT EXISTS unaccent;
       SYNC_BRIDGE_HMAC_KEY_FILE: hmacKeyFile,
     };
 
-    process.stderr.write("d4p-dress-rehearsal: sync-bridge.ts init\n");
+    note("sync-bridge.ts init");
     // sync-bridge.ts init
     run(process.execPath, [BRIDGE, "init", "--archive-meta", metaPath], { env: bridgeEnv, failCode: "INIT" });
 
-    process.stderr.write("d4p-dress-rehearsal: sync-bridge.ts run\n");
+    note("sync-bridge.ts run");
     // sync-bridge.ts run
     runProc = spawn(process.execPath, [BRIDGE, "run"], {
       env: bridgeEnv,
@@ -608,7 +674,7 @@ CREATE EXTENSION IF NOT EXISTS unaccent;
 
     waitUntil("bridge-run", 30, 1000, () => runProc.exitCode === null && runProc.pid != null);
 
-    process.stderr.write("d4p-dress-rehearsal: status --wait-lag-zero --timeout\n");
+    note("status --wait-lag-zero --timeout");
     const status = run(
       process.execPath,
       [BRIDGE, "status", "--wait-lag-zero", "--timeout", String(args.timeout)],
