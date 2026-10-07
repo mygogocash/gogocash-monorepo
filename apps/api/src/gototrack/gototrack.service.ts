@@ -23,6 +23,7 @@ import {
   TrackingTapService,
 } from 'src/tracking-tap/tracking-tap.service';
 import type { TapClient } from 'src/tracking-tap/tap-client';
+import { withTapSubId } from 'src/tracking-tap/tap-id';
 import { ActivationRequestDto } from './dto/activation-request.dto';
 import { DetectionRequestDto } from './dto/detection-request.dto';
 import { GototrackSettingsDto } from './dto/gototrack-settings.dto';
@@ -530,6 +531,9 @@ export class GototrackService {
     /** #3096 — the app build from `readTapClient(req)`; tap row only. */
     client?: TapClient,
   ): Promise<ActivationResponse> {
+    // #3109 — pre-allocate so aff_sub3 and the tap row share one identity.
+    // Stamp AFTER mint / activation-sub stamp (never through /deeplink/generate).
+    const tapId = this.trackingTaps?.allocateTapId?.() ?? new Types.ObjectId();
     const tap: TrackingTapContext = {
       flow: 'gototrack_activate',
       partner: 'involve',
@@ -538,6 +542,7 @@ export class GototrackService {
       merchantId: null,
       startedAtMs: Date.now(),
       client,
+      tapId,
     };
     let response: ActivationResponse;
     try {
@@ -549,6 +554,12 @@ export class GototrackService {
         // Telemetry only; the caller gets the original error.
       }
       throw error;
+    }
+    if (response.deeplink) {
+      response = {
+        ...response,
+        deeplink: withTapSubId(response.deeplink, tapId),
+      };
     }
     try {
       this.trackingTaps?.recordSuccess(tap);

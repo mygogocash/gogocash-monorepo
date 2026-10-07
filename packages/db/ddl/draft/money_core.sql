@@ -571,6 +571,14 @@ CREATE TABLE "money_core"."conversions" (
   "sale_amount" numeric,
   "sale_amount_neg_zero" boolean,
   "source" text,
+  "tap_client_platform" text,
+  "tap_client_version" text,
+  "tap_flow" text,
+  "tap_id_ejson" json,
+  "tap_id" jsonb,
+  "tap_id_state" text CHECK ("tap_id_state" IN ('missing', 'null', 'empty', 'value')),
+  "tap_occurred_at" timestamptz(3),
+  "tap_partner" text,
   "terms_fee_percent__t" smallint,
   "terms_fee_percent" numeric,
   "terms_fee_percent_neg_zero" boolean,
@@ -696,6 +704,11 @@ BEGIN
   IF NEW."reward_idempotency_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reward_idempotency_key'); END IF;
   IF NEW."sale_amount" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'sale_amount'); END IF;
   IF NEW."source" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source'); END IF;
+  IF NEW."tap_client_platform" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tap_client_platform'); END IF;
+  IF NEW."tap_client_version" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tap_client_version'); END IF;
+  IF NEW."tap_flow" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tap_flow'); END IF;
+  IF NEW."tap_occurred_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tap_occurred_at'); END IF;
+  IF NEW."tap_partner" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tap_partner'); END IF;
   IF NEW."terms_fee_percent" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'terms_fee_percent'); END IF;
   IF NEW."terms_max_cap" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'terms_max_cap'); END IF;
   IF NEW."terms_member_rate" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'terms_member_rate'); END IF;

@@ -164,9 +164,18 @@ export class InvolveController {
     @Optional() private readonly trackingTaps?: TrackingTapService,
   ) {}
 
-  /** Record this tap's outcome; returns the same settlement as `work`. */
-  private recordTap<T>(context: TrackingTapContext, work: Promise<T>) {
-    return this.trackingTaps ? this.trackingTaps.observe(context, work) : work;
+  /**
+   * #3109 — stamp `deeplink` on an object mint result after partner mint /
+   * cache reuse (create-affiliate, Xtra, manual, AI). Falls back to plain
+   * observe when the recorder is unwired.
+   */
+  private recordTap<T extends { deeplink?: string }>(
+    context: TrackingTapContext,
+    work: Promise<T>,
+  ) {
+    return this.trackingTaps
+      ? this.trackingTaps.deliverDeeplinkResult(context, work)
+      : work;
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)

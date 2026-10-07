@@ -55,6 +55,7 @@ import {
   QuestConversionLifecycleService,
 } from 'src/quest-task-engine/conversion-lifecycle.service';
 import { Deeplink, XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
+import { TrackingTapService } from 'src/tracking-tap/tracking-tap.service';
 import {
   applyAttributionQuarantine,
   applyPostbackIntegrityQuarantine,
@@ -160,6 +161,13 @@ const INTERNAL_ATTRIBUTION_FIELDS = [
   'upsize_window_matched',
   'upsize_max_cap_snapshot',
   'upsize_snapshot_at',
+  // #3109 — tap snapshot is ours, written by applyTapLinkage from aff_sub3.
+  'tap_id',
+  'tap_occurred_at',
+  'tap_partner',
+  'tap_flow',
+  'tap_client_platform',
+  'tap_client_version',
   // #3106: purchase-time fee % / Max cap / member rate — write-once stamp.
   'terms_fee_percent',
   'terms_max_cap',
@@ -323,6 +331,9 @@ export class ConversionIngestService {
     // and involve.module.spec asserts the module is wired.
     @Optional()
     private readonly partnerNotices?: PartnerOrderNoticeService,
+    // #3109 — optional: copy tap_* from aff_sub3 and set tap retention.
+    @Optional()
+    private readonly trackingTaps?: TrackingTapService,
     // #3131 — optional so older test wirings keep compiling; missing = skip
     // stamp/queue (member list still classifies on read).
     @Optional()
@@ -1173,6 +1184,7 @@ export class ConversionIngestService {
     const enriched = await this.stampRowMarket(
       enrichConversionWithUserId(linked),
     );
+    const withTap = await this.stampTapSnapshot(enriched);
 
     // M0.2 (SEA expansion) / #3097: the ledger prices THB/USD only.
     // Local-currency rows convert to USD here — after activation linkage and
@@ -1180,7 +1192,7 @@ export class ConversionIngestService {
     // drops the row: it saves as Pending in the original currency with
     // `ingest_fx_pending` until a later pull/postback fills USD. Only
     // permanently unpriceable (non-numeric money) rows are refused.
-    const pricing = await this.priceConversionForLedger(enriched, conversionId);
+    const pricing = await this.priceConversionForLedger(withTap, conversionId);
     if (pricing.outcome === 'refused') {
       if (
         pricing.refusal === 'retryable' &&
@@ -1280,6 +1292,33 @@ export class ConversionIngestService {
       });
     }
     return priced;
+  }
+
+  /**
+   * #3109 — copy tap_* onto the conversion from secured `aff_sub3=t_<id>` and
+   * set tap retention from the conversion status. Never throws into ingest.
+   */
+  private async stampTapSnapshot(
+    conversion: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    if (!this.trackingTaps) return conversion;
+    try {
+      const snapshot = await this.trackingTaps.applyTapLinkage(
+        conversion.aff_sub3,
+        {
+          conversion_status: String(conversion.conversion_status ?? 'pending'),
+        },
+      );
+      if (!snapshot) return conversion;
+      return { ...conversion, ...snapshot };
+    } catch (error) {
+      this.logger.warn(
+        `tap_snapshot_failed conversion_id=${String(conversion.conversion_id)} reason=${
+          error instanceof Error ? error.name : 'UnknownError'
+        }`,
+      );
+      return conversion;
+    }
   }
 
   /**

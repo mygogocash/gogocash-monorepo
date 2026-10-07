@@ -148,6 +148,11 @@ export interface OpsAlertVars {
   /** Failed "Shop now" taps yesterday, Bangkok calendar day (#2873). */
   readonly failedTaps?: string;
   /**
+   * #3109 — taps dropped yesterday when the in-flight write queue was full
+   * (counts only; never a member).
+   */
+  readonly droppedTaps?: string;
+  /**
    * #3096 slice C — successful recorded taps in the completed Bangkok week
    * (or `Not available yet` while tap recording has no data).
    */
@@ -356,6 +361,7 @@ function hasDailyReportData(vars: OpsAlertVars): boolean {
     vars.unsentClaims,
     vars.refreshLinks,
     vars.failedTaps,
+    vars.droppedTaps,
     vars.involveNotices,
   ].some((v) => (v?.trim() ?? '') !== '');
 }
@@ -365,6 +371,7 @@ function dailyReportUnreadable(vars: OpsAlertVars): boolean {
     vars.unsentClaims,
     vars.refreshLinks,
     vars.failedTaps,
+    vars.droppedTaps,
     vars.involveNotices,
   ].some((v) => v?.trim() === DAILY_REPORT_COULD_NOT_READ);
 }
@@ -588,6 +595,7 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     ...optionalRow('Failed', vars.refreshFailed, 2),
     ...optionalRow('Not refreshed today', vars.refreshNotRun, 2),
     ...optionalRow('Failed taps yesterday', vars.failedTaps, 3),
+    ...optionalRow('Dropped taps yesterday (queue full)', vars.droppedTaps, 3),
     ...optionalRow('Involve notices yesterday', vars.involveNotices, 4),
     ...optionalRow('Saved', vars.involveNoticesSaved, 4),
     ...optionalRow('Held', vars.involveNoticesHeld, 4),
