@@ -168,6 +168,7 @@ import {
 } from 'src/media/image-optimizer.service';
 import { AffiliateProviderRegistry } from '../affiliate/affiliate-provider.registry';
 import { ACTIVE_OFFER_FILTER } from './active-offer-filter';
+import { PUBLIC_LIST_EXCLUDED_FIELDS_SELECT } from './public-offer-projection';
 import { resolveCustomerOfferName } from './offer-display-name';
 import {
   customerOfferName,
@@ -339,22 +340,22 @@ function commandOwnedOfferAssets(
   return [...assets.values()];
 }
 
+// #3130 — no raw partner link here: `tracking_link`, `directory_page` and
+// `preview_url` (admin-created rows copy the affiliate link into it) carry no
+// member tag. Shop Now mints a member-tagged link server-side instead.
 const PUBLIC_OFFER_DETAIL_FIELDS = [
   '_id',
   'offer_id',
   'merchant_id',
   'offer_name',
   'description',
-  'preview_url',
   'currency',
   'logo',
   'categories',
   'countries',
   'commissions',
-  'tracking_link',
   'commission_tracking',
   'tracking_type',
-  'directory_page',
   'logo_desktop',
   'logo_mobile',
   'offer_name_display',
@@ -405,10 +406,6 @@ const OFFER_DETAIL_DERIVATION_FIELDS = [
   // still strips the raw array.
   'competitor_rates',
 ] as const;
-// Exclusion projection for the public LIST endpoints (which otherwise return
-// whole docs): raw tracking-period config stays admin-only there too.
-const PUBLIC_LIST_EXCLUDED_FIELDS_SELECT =
-  '-tracking_period_mode -tracking_mode -confirm_mode -tracking_days -confirm_days -flow_type -tracking_subtitle -confirm_subtitle -provider_offer_id -provider_merchant_id -manual_policy_reserved_by_offer_id -merchant_domains -shop_now_url -tracking_hop_class -tracking_hop_probed_at -tracking_hop_status -tracking_hop_host -tracking_hop_error -tracking_hop_remap_previous_offer_id -tracking_hop_remap_next_offer_id -tracking_relinked_at -tracking_relink_from_offer_id -tracking_relink_to_offer_id -tracking_liveness_applied_by_type -tracking_liveness_applied_by_id -tracking_liveness_applied_by_label -tracking_liveness_applied_at -tracking_liveness_unhide_override_reason -tracking_liveness_skip_auto_hide -competitor_rates';
 const PUBLIC_OFFER_DETAIL_SELECT = [
   ...PUBLIC_OFFER_DETAIL_FIELDS,
   ...OFFER_DETAIL_DERIVATION_FIELDS,

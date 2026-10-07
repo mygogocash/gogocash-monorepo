@@ -27,6 +27,7 @@ import {
   assertCashbackAllowedAnswered,
   cashbackAllowedAnswerToSave,
 } from '../offer/cashback-allowed';
+import { PUBLIC_LIST_EXCLUDED_FIELDS_SELECT } from '../offer/public-offer-projection';
 import { BrandRoute, BrandRouteDocument } from './schemas/brand-route.schema';
 import {
   AffiliateProductImport,
@@ -902,7 +903,8 @@ export class BrandService {
   /**
    * Resolve the customer-facing variant for a brand and a given user country.
    * Mirrors the customer-app helper but server-side so deep-links (e.g. `/open/brand/apple`)
-   * pick the right tracking link without a client round-trip.
+   * pick the right variant without a client round-trip. Signed-out route: the
+   * variant never carries a raw partner link (#3130); Shop Now mints one.
    */
   async resolveVariant(
     brandSlug: string,
@@ -920,11 +922,13 @@ export class BrandService {
         variant: projectIntegrationWithBrandPresentation(brand, variant),
       };
     }
+    // #3130 — signed-out route: never return the raw partner link.
     const variants = await this.offerModel
       .find({
         brand_id: brand._id,
         ...ACTIVE_OFFER_FILTER,
       })
+      .select(PUBLIC_LIST_EXCLUDED_FIELDS_SELECT)
       .lean();
     if (variants.length === 0) {
       throw new NotFoundException('Brand has no active variants.');
@@ -1010,6 +1014,8 @@ export class BrandService {
         brand_id: brand._id,
         ...ACTIVE_OFFER_FILTER,
       })
+      // #3130 — feeds the signed-out resolve route; no raw partner link.
+      .select(PUBLIC_LIST_EXCLUDED_FIELDS_SELECT)
       .lean()) as VariantLean[];
     const byId = new Map(integrations.map((row) => [String(row._id), row]));
     for (const route of candidates) {

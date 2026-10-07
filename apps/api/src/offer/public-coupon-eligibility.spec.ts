@@ -259,7 +259,7 @@ describe('public-coupon-eligibility', () => {
       ).toMatchObject({ one_time_use_enabled: true, max_cap_enabled: false });
     });
 
-    it('allowlists populated offer fields and publishes only a safe destination', () => {
+    it('allowlists populated offer fields and never publishes the partner link (#3130)', () => {
       const result = pickPublicCoupon(
         coupon({
           offer_id: {
@@ -276,7 +276,9 @@ describe('public-coupon-eligibility', () => {
         offer_name: 'Merchant',
         logo_circle: 'https://cdn.example/logo.png',
       });
-      expect(result.destination_url).toBe('https://track.example/exact?aff=1');
+      expect(result).toHaveProperty('link_available', true);
+      expect(result).not.toHaveProperty('destination_url');
+      expect(JSON.stringify(result)).not.toContain('track.example');
     });
 
     // #3130 — the app needs only "can this coupon open", never the partner URL.
@@ -290,6 +292,7 @@ describe('public-coupon-eligibility', () => {
         }),
       );
       expect(result.link_available).toBe(true);
+      expect(JSON.stringify(result)).not.toContain('invl.me');
     });
 
     it.each([
