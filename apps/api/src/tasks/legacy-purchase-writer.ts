@@ -111,6 +111,11 @@ export type ReferralBonusHook = (input: {
   sourceConversionId: number;
   sourcePayoutKey: string;
   /**
+   * Partner / stored conversion status. Bonus waits for Confirmed (#3101 /
+   * #3107). Absent is treated as not confirmed.
+   */
+  sourceConversionStatus?: unknown;
+  /**
    * When the NETWORK APPROVED this purchase, which is the date the referral
    * programme's start line is drawn against — not the day the friend shopped.
    * Null only when the row carries no date at all.
