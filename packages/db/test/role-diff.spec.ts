@@ -3,6 +3,11 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { PGlite } from "@electric-sql/pglite";
+import { citext } from "@electric-sql/pglite/contrib/citext";
+import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
+import { unaccent } from "@electric-sql/pglite/contrib/unaccent";
+import { uuid_ossp } from "@electric-sql/pglite/contrib/uuid_ossp";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { main } from "../src/cli/role-diff.ts";
@@ -914,6 +919,12 @@ describe("role-diff CLI", () => {
     const result = run(["--print-query"]);
     expect(result.code).toBe(0);
     expect(result.out.join("\n")).toBe(SNAPSHOT_QUERY.trimEnd());
+    expect(SNAPSHOT_QUERY).toContain("user_ns AS");
+    expect(SNAPSHOT_QUERY).toContain(
+      "AND p.proname = 'pg_current_wal_insert_lsn'",
+    );
+    expect(SNAPSHOT_QUERY).toContain("n.nspname NOT LIKE 'pg_%'");
+    expect(SNAPSHOT_QUERY).toContain("AND nspname <> 'information_schema'");
   });
 });
 
@@ -1035,6 +1046,39 @@ describe("committed manifest and allowlist", () => {
     parseRoleSnapshot(
       (await db.query<{ snapshot: unknown }>(SNAPSHOT_QUERY)).rows[0]!.snapshot,
     );
+
+  it("ignores catalog ACLs other than the WAL function after contrib extensions", async () => {
+    // pg18-proof CREATE EXTENSIONs pgcrypto, uuid-ossp, citext, pg_trgm,
+    // unaccent (and pg_stat_statements, not in PGlite). Catalog ACL explosion
+    // must not SNAPSHOT_INVALID or extra-privilege FAIL.
+    const db = new PGlite({
+      extensions: { citext, pgcrypto, pg_trgm, unaccent, uuid_ossp },
+    });
+    try {
+      await db.exec(`
+        CREATE EXTENSION IF NOT EXISTS pgcrypto;
+        CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+        CREATE EXTENSION IF NOT EXISTS citext;
+        CREATE EXTENSION IF NOT EXISTS pg_trgm;
+        CREATE EXTENSION IF NOT EXISTS unaccent;
+      `);
+      await db.exec(readFileSync(COMMITTED_MANIFEST, "utf8"));
+      const snapshot = await snapshotOf(db);
+      expect(
+        snapshot.privileges.filter(
+          (row) =>
+            row.object.startsWith("pg_catalog.") &&
+            row.object !== "pg_catalog.pg_current_wal_insert_lsn()",
+        ),
+      ).toEqual([]);
+      const diff = diffRoles(manifest(), snapshot, providers());
+      expect(diff.ok).toBe(true);
+      expect(diff.extraPrivileges).toEqual([]);
+      expect(diff.missingPrivileges).toEqual([]);
+    } finally {
+      await db.close();
+    }
+  });
 
   it("diff clean after a closed break-glass, whose VALID UNTIL PostgreSQL cannot unset", async () => {
     // A ledgered break-glass enables LOGIN on ops_break_glass with a VALID

@@ -253,72 +253,80 @@ export interface RoleDiff {
  * PUBLIC is omitted. objects lists user schemas, relations and functions
  * plus pg_current_wal_insert_lsn() when it exists, so a missing privilege
  * on an absent object, or on pg_catalog, is deferred rather than FAIL.
+ * Privilege rows skip catalog ACLs other than that WAL function.
  */
 export const SNAPSHOT_QUERY = `-- role-diff snapshot v1 (packages/db/src/roles/role-diff.ts, #3024/#3026).
 -- Value-free: no rolpassword, no rolconfig, no VALID UNTIL timestamp; only
 -- whether VALID UNTIL is unset, already past or still in the future.
--- Privileges: aclexplode of non-PUBLIC ACLs; column grants from attacl.
+-- Privileges: aclexplode of non-PUBLIC ACLs on user schemas, plus EXECUTE on
+-- pg_current_wal_insert_lsn() when granted. Catalog ACLs other than that WAL
+-- function stay out of the snapshot (postgres:18.6 CREATE EXTENSION set).
 WITH
+user_ns AS (
+  SELECT oid, nspname
+    FROM pg_catalog.pg_namespace
+   WHERE nspname NOT LIKE 'pg_%'
+     AND nspname <> 'information_schema'
+),
 objects AS (
-  SELECT kind, name FROM (
-    SELECT 'schema'::text AS kind, n.nspname AS name
-      FROM pg_catalog.pg_namespace n
-     WHERE n.nspname NOT LIKE 'pg_%'
-       AND n.nspname <> 'information_schema'
+  SELECT DISTINCT kind, name FROM (
+    SELECT 'schema'::text AS kind, n.nspname::text AS name
+      FROM user_ns n
     UNION ALL
     SELECT CASE c.relkind WHEN 'S' THEN 'sequence' ELSE 'table' END,
-           n.nspname || '.' || c.relname
+           (n.nspname || '.' || c.relname)::text
       FROM pg_catalog.pg_class c
-      JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+      JOIN user_ns n ON n.oid = c.relnamespace
      WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
-       AND n.nspname NOT LIKE 'pg_%'
-       AND n.nspname <> 'information_schema'
     UNION ALL
     SELECT 'function',
-           n.nspname || '.' || p.proname || '(' ||
-             pg_catalog.pg_get_function_identity_arguments(p.oid) || ')'
+           (n.nspname || '.' || p.proname || '(' ||
+             COALESCE(pg_catalog.pg_get_function_identity_arguments(p.oid), '') ||
+           ')')::text
       FROM pg_catalog.pg_proc p
-      JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
-     WHERE n.nspname NOT LIKE 'pg_%'
-       AND n.nspname <> 'information_schema'
+      JOIN user_ns n ON n.oid = p.pronamespace
     UNION ALL
     SELECT 'function', 'pg_catalog.pg_current_wal_insert_lsn()'
       FROM pg_catalog.pg_proc p
       JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
      WHERE n.nspname = 'pg_catalog'
        AND p.proname = 'pg_current_wal_insert_lsn'
-       AND pg_catalog.pg_get_function_identity_arguments(p.oid) = ''
+       AND COALESCE(pg_catalog.pg_get_function_identity_arguments(p.oid), '') = ''
   ) AS listed
+  WHERE name IS NOT NULL AND name <> ''
 ),
 privilege_rows AS (
-  SELECT 'schema'::text AS kind, n.nspname AS object, r.rolname AS grantee,
-         acl.privilege_type AS privilege, NULL::json AS columns,
-         acl.is_grantable AS grantable
+  SELECT 'schema'::text AS kind, n.nspname::text AS object,
+         r.rolname::text AS grantee, acl.privilege_type::text AS privilege,
+         NULL::json AS columns, acl.is_grantable AS grantable
     FROM (
       SELECT nspname, nspacl
         FROM pg_catalog.pg_namespace
        WHERE nspacl IS NOT NULL
+         AND nspname NOT LIKE 'pg_%'
+         AND nspname <> 'information_schema'
     ) AS n
     CROSS JOIN LATERAL pg_catalog.aclexplode(n.nspacl) AS acl
     JOIN pg_catalog.pg_roles r ON r.oid = acl.grantee
    WHERE acl.grantee <> 0
   UNION ALL
   SELECT CASE c.relkind WHEN 'S' THEN 'sequence' ELSE 'table' END,
-         n.nspname || '.' || c.relname, r.rolname, acl.privilege_type,
-         NULL::json, acl.is_grantable
+         (n.nspname || '.' || c.relname)::text, r.rolname::text,
+         acl.privilege_type::text, NULL::json, acl.is_grantable
     FROM (
       SELECT relnamespace, relname, relkind, relacl
         FROM pg_catalog.pg_class
        WHERE relacl IS NOT NULL
          AND relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
     ) AS c
-    JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+    JOIN user_ns n ON n.oid = c.relnamespace
     CROSS JOIN LATERAL pg_catalog.aclexplode(c.relacl) AS acl
     JOIN pg_catalog.pg_roles r ON r.oid = acl.grantee
    WHERE acl.grantee <> 0
   UNION ALL
-  SELECT 'table', n.nspname || '.' || c.relname, r.rolname, acl.privilege_type,
-         json_agg(a.attname ORDER BY a.attnum), bool_or(acl.is_grantable)
+  SELECT 'table', (n.nspname || '.' || c.relname)::text, r.rolname::text,
+         acl.privilege_type::text,
+         json_agg(a.attname::text ORDER BY a.attnum), bool_or(acl.is_grantable)
     FROM (
       SELECT attrelid, attname, attnum, attacl
         FROM pg_catalog.pg_attribute
@@ -327,16 +335,17 @@ privilege_rows AS (
          AND attnum > 0
     ) AS a
     JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
-    JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+    JOIN user_ns n ON n.oid = c.relnamespace
     CROSS JOIN LATERAL pg_catalog.aclexplode(a.attacl) AS acl
     JOIN pg_catalog.pg_roles r ON r.oid = acl.grantee
    WHERE acl.grantee <> 0
    GROUP BY n.nspname, c.relname, r.rolname, acl.privilege_type
   UNION ALL
-  SELECT 'function',
-         n.nspname || '.' || p.proname || '(' ||
-           pg_catalog.pg_get_function_identity_arguments(p.oid) || ')',
-         r.rolname, acl.privilege_type, NULL::json, acl.is_grantable
+  SELECT 'function'::text,
+         (n.nspname || '.' || p.proname || '(' ||
+           COALESCE(pg_catalog.pg_get_function_identity_arguments(p.oid), '') ||
+         ')')::text,
+         r.rolname::text, acl.privilege_type::text, NULL::json, acl.is_grantable
     FROM (
       SELECT pronamespace, proname, oid, proacl
         FROM pg_catalog.pg_proc
@@ -346,6 +355,14 @@ privilege_rows AS (
     CROSS JOIN LATERAL pg_catalog.aclexplode(p.proacl) AS acl
     JOIN pg_catalog.pg_roles r ON r.oid = acl.grantee
    WHERE acl.grantee <> 0
+     AND (
+       (n.nspname NOT LIKE 'pg_%' AND n.nspname <> 'information_schema')
+       OR (
+         n.nspname = 'pg_catalog'
+         AND p.proname = 'pg_current_wal_insert_lsn'
+         AND COALESCE(pg_catalog.pg_get_function_identity_arguments(p.oid), '') = ''
+       )
+     )
 )
 SELECT json_build_object(
   'snapshot_version', 1,

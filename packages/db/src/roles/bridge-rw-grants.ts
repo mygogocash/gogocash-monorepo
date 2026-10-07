@@ -29,9 +29,7 @@ const CHILD_PARENT = "parent_id";
 export const BRIDGE_SCHEMAS = ["raw", "sync"] as const;
 
 /** Whole-object grants on the bridge's own tables, from the fixture. */
-export const BRIDGE_TABLE_PRIVILEGES: Readonly<
-  Record<string, readonly string[]>
-> = {
+const BRIDGE_TABLE_PRIVILEGES: Readonly<Record<string, readonly string[]>> = {
   "raw.docs": ["SELECT", "INSERT", "UPDATE", "DELETE"],
   "sync.checkpoint": ["SELECT", "INSERT", "UPDATE"],
   "sync.checkpoint_history": ["SELECT", "INSERT"],
@@ -42,20 +40,18 @@ export const BRIDGE_TABLE_PRIVILEGES: Readonly<
   "sync.unmapped_events": ["SELECT", "INSERT"],
 };
 
-export const BRIDGE_SEQUENCES = [
+const BRIDGE_SEQUENCES = [
   "sync.checkpoint_history_seq_seq",
   "sync.unmapped_events_seq_seq",
 ] as const;
 
-export const BRIDGE_WAL_FUNCTION = "pg_catalog.pg_current_wal_insert_lsn()";
+const BRIDGE_WAL_FUNCTION = "pg_catalog.pg_current_wal_insert_lsn()";
 
-export const TYPED_TABLES = [
+const TYPED_TABLES = [
   { relation: "identity.siwenonces", kind: "parent" },
   { relation: "money_core.usermycashbacks", kind: "parent" },
   { relation: "money_core.usermycashbacks__balance", kind: "child" },
 ] as const;
-
-export type TypedTableKind = (typeof TYPED_TABLES)[number]["kind"];
 
 const SCHEMA_FILES = [
   join(REPO_ROOT, "apps/sync-bridge/src/state/sync-schema.sql"),
@@ -65,7 +61,7 @@ const SCHEMA_FILES = [
 ] as const;
 
 /** Quote when PostgreSQL would fold or reject a bare identifier. */
-export function emitIdent(name: string): string {
+function emitIdent(name: string): string {
   return /^[a-z_][a-z0-9_]*$/.test(name) && !name.startsWith("__")
     ? name
     : quoteIdent(name);
