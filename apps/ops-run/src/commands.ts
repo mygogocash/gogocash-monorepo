@@ -29,10 +29,18 @@
  *
  * `rolesInfo` is held to one command on admin, `rolesInfoRead()`, matched
  * byte for byte: the g6-roles-drift check's read (#3015 G6 step 5).
+ *
+ * `createRole`, `updateRole` and `dropRole` are allowed on admin only, and
+ * only for a role name in the g6-roles/v1 plan (`G6_PLAN_ROLE_NAMES`), so the
+ * digest-gated g6-roles-create and g6-roles-revoke steps can apply the plan
+ * without opening grantRolesToUser, createUser or an unplanned role (#3042).
  */
 import { BSON } from "mongodb";
 
+import { G6_PLAN_ROLE_NAMES } from "../../../scripts/migration/lib/g6-roles.mjs";
 import type { CommandDocument, CommandReply, DatabaseName, ListedDatabase, OpsDb } from "./types.ts";
+
+const G6_PLAN_ROLE_NAME_SET: ReadonlySet<string> = new Set(G6_PLAN_ROLE_NAMES as readonly string[]);
 
 const READ_COMMANDS: ReadonlySet<string> = new Set([
   "listCollections",
@@ -65,7 +73,43 @@ const WRITE_COMMANDS: ReadonlyMap<string, DatabaseName> = new Map<string, Databa
   ["insert", "target"],
   ["replSetResizeOplog", "admin"],
   ["setClusterParameter", "admin"],
+  ["createRole", "admin"],
+  ["updateRole", "admin"],
+  ["dropRole", "admin"],
 ]);
+
+/** The only top-level fields a G6 plan createRole / updateRole may carry. */
+const ROLE_UPSERT_FIELDS: ReadonlySet<string> = new Set(["createRole", "updateRole", "privileges", "roles"]);
+
+/**
+ * Why `doc` is not a G6 plan role create/update, or null when it is one: a
+ * known plan role name, a privileges array, and roles: [] (no inheritance).
+ * Never quotes the privileges.
+ */
+function roleUpsertProblem(doc: CommandDocument, verb: "createRole" | "updateRole"): string | null {
+  if (!Object.keys(doc).every((key) => ROLE_UPSERT_FIELDS.has(key))) {
+    return "a role create or update takes only privileges and roles";
+  }
+  const role = doc[verb];
+  if (typeof role !== "string" || !G6_PLAN_ROLE_NAME_SET.has(role)) {
+    return "names only a g6-roles/v1 plan role";
+  }
+  if (!Array.isArray(doc.privileges)) return "needs a privileges array";
+  if (!Array.isArray(doc.roles) || doc.roles.length !== 0) {
+    return "a plan role inherits no role (roles must be [])";
+  }
+  return null;
+}
+
+/** Why `doc` is not a G6 plan dropRole, or null when it is one. */
+function dropRoleProblem(doc: CommandDocument): string | null {
+  if (Object.keys(doc).join(",") !== "dropRole") return "a dropRole takes only the role name";
+  const role = doc.dropRole;
+  if (typeof role !== "string" || !G6_PLAN_ROLE_NAME_SET.has(role)) {
+    return "names only a g6-roles/v1 plan role";
+  }
+  return null;
+}
 
 /**
  * The barrier collection of the zero-loss plan (§8 step 2, §8.1 flip step 1,
@@ -356,6 +400,14 @@ export function classifyCommand(database: DatabaseName, doc: CommandDocument): C
     }
     if (name === "insert") {
       const problem = barrierInsertProblem(doc);
+      if (problem !== null) return forbidden(name, problem);
+    }
+    if (name === "createRole" || name === "updateRole") {
+      const problem = roleUpsertProblem(doc, name);
+      if (problem !== null) return forbidden(name, problem);
+    }
+    if (name === "dropRole") {
+      const problem = dropRoleProblem(doc);
       if (problem !== null) return forbidden(name, problem);
     }
     return { kind: "write", name, reason: null };

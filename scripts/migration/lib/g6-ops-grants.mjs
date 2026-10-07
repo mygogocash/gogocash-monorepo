@@ -44,10 +44,11 @@
 // grants miss, a grant no step needs, or a guard that starts allowing another
 // write fails a test instead of failing in production with code 13. The
 // guard's writes come from its own WRITE_COMMANDS map (opsRunGuardWrites),
-// not from a list of command names, and any write outside the five the ops
+// not from a list of command names, and any write outside the ones the ops
 // roles model (update, collMod and the barrier insert on the target,
-// replSetResizeOplog and setClusterParameter on admin) is a problem, so an
-// admin-level bulkWrite or the findandmodify alias cannot slip past it. The
+// replSetResizeOplog and setClusterParameter on admin, and createRole /
+// updateRole / dropRole on admin for the G6 role-plan steps) is a problem, so
+// an admin-level bulkWrite or the findandmodify alias cannot slip past it. The
 // barrier insert is a problem too while no barrier step is live.
 //
 // VALUE-FREE AND DETERMINISTIC. This module never imports the driver and never
@@ -158,12 +159,15 @@ export const OPS_RUN_DML_ACTIONS = Object.freeze(["find", "update"]);
  * write one collection and get OPS_RUN_DML_ACTIONS on it, "ddl" steps send
  * collMod or cluster commands and belong to the separate DDL role, "barrier"
  * steps insert into sync_barrier only and run as the fixed ops_barrier role,
- * and "check" steps only read. A new step must be added here before the pin
- * passes.
+ * "roles" steps createRole / updateRole / dropRole the g6-roles/v1 plan on
+ * admin (break-glass today), and "check" steps only read. A new step must be
+ * added here before the pin passes.
  */
 export const OPS_RUN_STEP_CLASSES = Object.freeze({
   "backfill-gototrack-detection-retention": "dml",
+  "g6-roles-create": "roles",
   "g6-roles-drift": "check",
+  "g6-roles-revoke": "roles",
   "images-coverage": "check",
   "images-off": "ddl",
   "images-on": "ddl",
@@ -174,7 +178,7 @@ export const OPS_RUN_STEP_CLASSES = Object.freeze({
   "sync-barrier": "barrier",
 });
 
-const STEP_CLASSES = new Set(["barrier", "check", "ddl", "dml"]);
+const STEP_CLASSES = new Set(["barrier", "check", "ddl", "dml", "roles"]);
 /**
  * Every write the ops-run guard may allow, as name@database, and the role
  * that authorizes it: update on the target is gogocash_ops_rw's
@@ -183,19 +187,31 @@ const STEP_CLASSES = new Set(["barrier", "check", "ddl", "dml"]);
  * gogocash_ops_ddl role's (lib/g6-ops-ddl-role.mjs, whose test maps each to
  * an action the role holds); insert on the target is the fixed ops_barrier
  * role's (insert on sync_barrier only), and the guard allows it into
- * sync_barrier alone. Any other write the guard allows, whatever its name or
- * database (bulkWrite, the findandmodify alias, delete, insert on admin), is
- * one no ops role models, so the pin reports it.
+ * sync_barrier alone; createRole / updateRole / dropRole on admin are the
+ * G6 role-plan steps' (g6-roles-create, g6-roles-revoke), run as break-glass
+ * until founder decision 3 names another principal. Any other write the
+ * guard allows, whatever its name or database (bulkWrite, the findandmodify
+ * alias, delete, insert on admin), is one no ops role models, so the pin
+ * reports it.
  */
 const MODELED_WRITES = new Set([
   "collMod@target",
+  "createRole@admin",
+  "dropRole@admin",
   "insert@target",
   "replSetResizeOplog@admin",
   "setClusterParameter@admin",
   "update@target",
+  "updateRole@admin",
 ]);
 /** The barrier insert, modelled only while a barrier step needs it. */
 const BARRIER_WRITE = "insert@target";
+/** Role-plan writes, modelled only while a roles step is live. */
+const ROLE_WRITES = new Set([
+  "createRole@admin",
+  "dropRole@admin",
+  "updateRole@admin",
+]);
 
 const isObject = (value) =>
   value !== null && typeof value === "object" && !Array.isArray(value);
@@ -362,7 +378,7 @@ export function opsRunCoverageProblems({
   for (const [id, stepClass] of Object.entries(classes)) {
     if (!STEP_CLASSES.has(stepClass)) {
       problems.add(
-        `class ${id}: ${stepClass} is not barrier, check, ddl or dml`,
+        `class ${id}: ${stepClass} is not barrier, check, ddl, dml or roles`,
       );
     }
     if (!live.has(id)) problems.add(`class ${id}: no live step has this id`);
@@ -379,17 +395,25 @@ export function opsRunCoverageProblems({
     (step) =>
       Object.hasOwn(classes, step?.id) && classes[step.id] === "barrier",
   );
+  const rolesLive = steps.some(
+    (step) =>
+      Object.hasOwn(classes, step?.id) && classes[step.id] === "roles",
+  );
   for (const command of writeCommands) {
     const database = command?.database;
     const name = command?.name;
     const write = `${name}@${database}`;
     if (!MODELED_WRITES.has(write)) {
       problems.add(
-        `guard: allows ${name} on ${database}, which no ops role (gogocash_ops_rw, gogocash_ops_ddl or ops_barrier) models`,
+        `guard: allows ${name} on ${database}, which no ops role (gogocash_ops_rw, gogocash_ops_ddl, ops_barrier or the G6 role-plan steps) models`,
       );
     } else if (write === BARRIER_WRITE && !barrierLive) {
       problems.add(
         `guard: allows ${name} on ${database}, which only a barrier step needs, and none is live (over-privilege)`,
+      );
+    } else if (ROLE_WRITES.has(write) && !rolesLive) {
+      problems.add(
+        `guard: allows ${name} on ${database}, which only a roles step needs, and none is live (over-privilege)`,
       );
     }
   }
