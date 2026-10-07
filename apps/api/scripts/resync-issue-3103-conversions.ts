@@ -88,7 +88,11 @@ async function runApply(options: {
     '[resync-issue-3103] APPLY starting (Nest context). Target is whatever MONGO_URI points at.',
   );
 
-  process.env.MONGO_APP_NAME = 'gogocash-script-resync-issue-3103';
+  // AppModule's MongooseModule.forRoot reads MONGO_APP_NAME when app.module is
+  // first loaded, so name this script's connection before requiring it (#3015).
+  // Basename of this file → gogocash-script-resync-issue-3103-conversions.
+  process.env.MONGO_APP_NAME =
+    'gogocash-script-resync-issue-3103-conversions';
   // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded after MONGO_APP_NAME
   const { AppModule } =
     require('../src/app.module') as typeof import('../src/app.module');
