@@ -19,6 +19,8 @@
 > **#3023 backup filenames (2026-10-06):** the nightly `pg_dump` is a Railway cron (`scripts/pg-backup/railway.json`), not a Depot `pg-backup.yml`. The weekly drill is `.depot/workflows/pg-restore-drill.yml`. Both stay draft: do not merge or give secrets until #2785 is closed and keys are rotated. P1 step 8's `pg-backup.yml` name is reviewed text; read it as that Railway producer.
 >
 > **Amended 2026-10-07 16:48 ICT:** D4-P preview may proceed without G1 and G2 when preview holds synthetic data only (ledger W-1). G1 and G2 stay required for production and for any real customer data. See [Amendment A1.13](#amendment-a113).
+>
+> **Code inventory 2026-10-07:** `fx_rate_snapshots` (contract v2, optional `period` from #3368) and `conversions.ingest_fx_pending` are in the #3029 census inventory ([census.md](./census.md#code-inventory-after-3332-2026-10-07)). Collection counts in §1 remain the 2026-09-27 snapshot.
 
 **Evidence:** discovery workflow `wf_66528639-d52` (7 readers) and design workflow `wf_00edafe3-355` (3 research agents, 3 competing plans, 2 judges, a synthesis step and 3 adversarial reviewers). Raw outputs stay in the private session scratchpad and are not committed. The reviewers found 5 critical and 28 high issues; every one is folded in below and tagged **[R]**.
 
@@ -307,7 +309,7 @@ The step details are in the private risk register. The steps stay listed here so
 | W4   | auth, user, legal acceptance, pdpa, play-integrity, product-access, customer-billing, memberships, telegram (webhook), registration (Postgres tx + outbox, freeze at `occurred_at`) | users **identity group only**, user_identities, OTP, `admin_*`, `pdpa_*` | 110–120                | 12         | R1     | The kernel and W3 email are ready; money fields stay with Nest                                                             |
 | W5   | involve (except the postback), xtra, affiliate syncs, golink (SSRF: DoH plus per-hop checks), compare, brand, sponsor, gototrack, the offer remainder                               | offers (except `extra_point`), deeplinks, affiliate_mint_reservations    | ~120                   | 3          | R2     | `offers` has 9 writer modules, so it moves after identity                                                                  |
 | W6   | point, quest-task-engine, quest-provisional-score, tasks, partner, ads, **in shadow**                                                                                               | shadow_* only                                                            | 55–60 (not routed)     | 16 decided | R0-adj | Proves ledger equivalence with zero user impact; **≥30 zero-diff daily cycles**                                            |
-| W7   | withdraw, admin money routes, wallets, coupons, mycashback, referrals, postbacks, commerce/Stripe, plus W6                                                                          | conversions, withdraws*, usermycashbacks (1.41M), users money group      | ~100 + W6              | 16         | R0     | The users row is the lock, so the cluster flips once, last                                                                 |
+| W7   | withdraw, admin money routes, wallets, coupons, mycashback, referrals, postbacks, commerce/Stripe, fx, plus W6                                                                      | conversions (incl. `ingest_fx_pending`), `fx_rate_snapshots`, withdraws*, usermycashbacks (1.41M), users money group | ~100 + W6              | 16         | R0     | The users row is the lock, so the cluster flips once, last                                                                 |
 
 <a id="cross-wave-erasure"></a>**Cross-wave erasure [R]:** a single erasure orchestrator with an erasure ledger. Each store's current owner runs its step, and the Nest purge component stays until W7. The 03:00 UTC purge becomes an event with steps per context. There is a data inventory of every new store (Queues, DO, Workflows, logs, R2) with retention and an erasure path, and a lint rule forbids PII in Workflow params. The W4 exit is 0 rows for the user in a dual-store scan.
 
@@ -627,7 +629,7 @@ The PlanetScale totals exclude the extras row. The database rows alone go from $
 ### A1.6 PDPA
 
 - G1 changes. "The Databricks, Inc. (Neon) DPA executed and filed" becomes "the database vendor's DPA executed and filed", with a vendor assessment and a subscription to sub-processor changes. The privacy notice §10.1/§11 lists PlanetScale (Singapore storage plus its sub-processors) in place of Neon. PlanetScale's sub-processor list is **UNVERIFIED**.
-- If the database is provisioned and billed through Cloudflare, the contracting party for the database, and so the DPA counterparty, is **UNVERIFIED**. The database still sits in a PlanetScale account (PlanetScale docs: Cloudflare). Counsel decides the counterparty before G1 is published.
+- If the database is provisioned and billed through Cloudflare, the contracting party for the database, and so the DPA counterparty, is **UNVERIFIED**. The database still sits in a PlanetScale account (PlanetScale docs: Cloudflare). The founder names the counterparty before G1 is published (6 Oct 2026: no counsel review of the privacy notice).
 - The [§8](#8-security-secrets-and-pdpa) rule is unchanged: the DPA and the notice come before any production-derived data moves.
 - The backup disclosure changes with the vendor. Erased data persists for the PlanetScale PITR window (2 days by default, longer under any custom backup schedule) plus the `pg_dump` retention.
 
@@ -635,10 +637,10 @@ The PlanetScale totals exclude the extras row. The database rows alone go from $
 
 The provisioning and billing route is decided at the gate that creates the database (G3):
 
-- **Cloudflare-billed:** created from the Cloudflare dashboard, finished on PlanetScale's side, billed on the Cloudflare invoice. One invoice. The contracting party and DPA counterparty need counsel (A1.6).
+- **Cloudflare-billed:** created from the Cloudflare dashboard, finished on PlanetScale's side, billed on the Cloudflare invoice. One invoice. The contracting party and DPA counterparty are founder-named (A1.6; 6 Oct 2026).
 - **Direct PlanetScale account:** a PlanetScale DPA with PlanetScale as the counterparty. Two invoices.
 
-**Founder record (2026-10-06 13:11 ICT):** the Cloudflare-billed route was used. See [A1.12](#amendment-a112). Counsel's DPA-counterparty question in A1.6 stays open.
+**Founder record (2026-10-06 13:11 ICT):** the Cloudflare-billed route was used. See [A1.12](#amendment-a112). The DPA-counterparty fact in A1.6 stays `PENDING-FOUNDER` until the founder names it in the G1 ledger.
 
 Either way, the database is created on major version 18 (PlanetScale create-screen default 18.6). Do not select 17. [A1.10](#amendment-a110).
 
