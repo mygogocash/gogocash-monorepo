@@ -991,7 +991,7 @@ describe("committed manifest and allowlist", () => {
     parseRoleManifest(readFileSync(COMMITTED_MANIFEST, "utf8"));
   const providers = () => parseProviderRoles(readJson(COMMITTED_PROVIDERS));
 
-  it("parse, with every PlanetScale entry labelled UNVERIFIED", () => {
+  it("parse, with every PlanetScale entry labelled verified", () => {
     expect(manifest().roles.length).toBeGreaterThan(0);
     expect(
       manifest().privileges.some(
@@ -1001,7 +1001,7 @@ describe("committed manifest and allowlist", () => {
       ),
     ).toBe(true);
     const allowlist = providers();
-    expect(allowlist.providerOnlyRoles).toEqual([]);
+    expect(allowlist.providerOnlyRoles).toEqual(["pscale_superuser"]);
     expect(allowlist.roles.map((role) => role.name)).toContain("postgres");
     const planetscale = [
       ...allowlist.roles,
@@ -1009,7 +1009,7 @@ describe("committed manifest and allowlist", () => {
       ...(allowlist.creatorAdminGrants ? [allowlist.creatorAdminGrants] : []),
     ].filter((entry) => entry.source === "planetscale");
     expect(planetscale.length).toBeGreaterThan(0);
-    for (const entry of planetscale) expect(entry.status).toBe("UNVERIFIED");
+    for (const entry of planetscale) expect(entry.status).toBe("verified");
   });
 
   it("diff clean on PostgreSQL 17 when a superuser applies roles.sql", async () => {
