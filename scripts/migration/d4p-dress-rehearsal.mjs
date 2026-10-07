@@ -30,7 +30,6 @@ import { setDefaultResultOrder } from "node:dns";
 import {
   appendFileSync,
   chmodSync,
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -159,7 +158,7 @@ function rmWork(dir) {
       try {
         rmSync(dir, { recursive: true, force: true });
       } catch {
-        process.stderr.write("d4p-dress-rehearsal: leftover work dir (postgres socket ownership)\n");
+        process.stderr.write("d4p-dress-rehearsal: leftover work dir\n");
       }
     }
   }
@@ -197,13 +196,7 @@ function writeHmacKey(dir) {
   return path;
 }
 
-function archiveKeyUtc() {
-  const now = new Date();
-  const pad = (n) => String(n).padStart(2, "0");
-  const stamp = `${now.getUTCFullYear()}-${pad(now.getUTCMonth() + 1)}-${pad(now.getUTCDate())}T${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}${pad(now.getUTCSeconds())}Z`;
-  return `mongo/synthetic-${stamp}.archive.gz`;
-}
-
+/** Throwaway CA + localhost server cert for the post-load bridge TLS restart. */
 function writeTls(dir) {
   const caKey = join(dir, "ca.key");
   const caCrt = join(dir, "ca.crt");
@@ -236,19 +229,14 @@ function writeTls(dir) {
   chmodSync(caCrt, 0o644);
   chmodSync(serverCrt, 0o644);
   chmodSync(serverKey, 0o600);
-  const entry = join(dir, "entrypoint.sh");
-  writeFileSync(
-    entry,
-    `#!/bin/sh
-set -eu
-install -d -o postgres -g postgres -m 0700 /etc/d4p-tls
-install -o postgres -g postgres -m 0644 /d4p-tls/server.crt /etc/d4p-tls/server.crt
-install -o postgres -g postgres -m 0600 /d4p-tls/server.key /etc/d4p-tls/server.key
-exec docker-entrypoint.sh "$@"
-`,
-  );
-  chmodSync(entry, 0o700);
-  return { caCrt, entry };
+  return { caCrt, serverCrt, serverKey };
+}
+
+function archiveKeyUtc() {
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  const stamp = `${now.getUTCFullYear()}-${pad(now.getUTCMonth() + 1)}-${pad(now.getUTCDate())}T${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}${pad(now.getUTCSeconds())}Z`;
+  return `mongo/synthetic-${stamp}.archive.gz`;
 }
 
 function mongoshEval(mongoName, js, options = {}) {
@@ -273,7 +261,6 @@ async function main() {
   const mongoName = `d4p-dress-mongo-${id}`;
   const pgName = `d4p-dress-pg-${id}`;
   const work = mkdtempSync(join(tmpdir(), "d4p-dress-"));
-  const sockDir = join(work, "pgsock");
   const tlsDir = join(work, "tls");
   const loadOut = join(work, "load");
   const verifyOut = join(work, "verify");
@@ -282,9 +269,6 @@ async function main() {
   const metaPath = join(work, "archive-meta.json");
   const psqlWrapper = join(work, "psql");
   const hmacKeyFile = writeHmacKey(work);
-  mkdirSync(sockDir, { recursive: true });
-  mkdirSync(tlsDir, { recursive: true });
-  chmodSync(sockDir, 0o1777);
 
   let keep = args.keep;
   let runProc = null;
@@ -312,7 +296,6 @@ async function main() {
   try {
     docker(["pull", "--quiet", MONGO_IMAGE], { failCode: "PULL_MONGO" });
     docker(["pull", "--quiet", PG_IMAGE], { failCode: "PULL_PG" });
-    const tls = writeTls(tlsDir);
 
     docker([
       "run", "-d", "--name", mongoName, "--network", "host",
@@ -337,27 +320,25 @@ async function main() {
       return hello.status === 0 && hello.stdout.trim() === "true";
     });
 
+    // Same postgres:18.6 start as pg18-proof (no ssl, no unix bind, no
+    // custom entrypoint). That job already CREATE TABLEs as etl_loader over
+    // in-container TCP 127.0.0.1. Dress ssl=on + unix was a separate fail
+    // surface (Node 26 IP SNI, peer vs etl_loader, 127.0.0.1 scram before
+    // the appended host-trust line). Load/verify stay on that path.
+    // Production/preview TCP stays sslmode=verify-full with provider auth.
     docker([
       "run", "-d", "--name", pgName,
       "--publish", `127.0.0.1:${PG_PORT}:5432`,
-      "--volume", `${sockDir}:/var/run/postgresql`,
-      "--volume", `${tlsDir}:/d4p-tls:ro`,
       "--env", "POSTGRES_HOST_AUTH_METHOD=trust",
-      "--env", "POSTGRES_INITDB_ARGS=--locale-provider=builtin --locale=C.UTF-8 --encoding=UTF8 --auth-local=trust --auth-host=trust",
-      "--entrypoint", "/d4p-tls/entrypoint.sh",
+      "--env", "POSTGRES_INITDB_ARGS=--locale-provider=builtin --locale=C.UTF-8 --encoding=UTF8",
       PG_IMAGE,
-      "postgres",
-      "-c", "ssl=on",
-      "-c", "ssl_cert_file=/etc/d4p-tls/server.crt",
-      "-c", "ssl_key_file=/etc/d4p-tls/server.key",
-      "-c", "unix_socket_directories=/var/run/postgresql",
-      "-c", "unix_socket_permissions=0777",
+      "-c", "shared_preload_libraries=pg_stat_statements",
     ]);
     started.push(pgName);
     waitUntil("postgres", 60, 2000, () => {
       const comm = docker(["exec", pgName, "cat", "/proc/1/comm"], { allowFail: true });
       const ready = docker(
-        ["exec", "--user", "postgres", pgName, "pg_isready", "-q", "-h", "/var/run/postgresql"],
+        ["exec", pgName, "pg_isready", "--host=127.0.0.1", "--username=postgres"],
         { allowFail: true },
       );
       return comm.stdout.trim() === "postgres" && ready.status === 0;
@@ -370,54 +351,18 @@ async function main() {
       );
       return tcp.status === 0;
     });
-    // Replace pg_hba.conf so the first matching line is trust. initdb
-    // `--auth-local=trust` is not enough: a leftover `local all all peer`
-    // still wins for etl_loader (OS user postgres). POSTGRES_HOST_AUTH_METHOD
-    // only appends a `host` line after 127.0.0.1/32 scram. The #3380 green
-    // dress used this unix chassis as postgres (peer match). Load/verify as
-    // etl_loader/verify_ro need trust. Inline exec, not docker cp. Bridge
-    // still uses localhost TCP verify-full. Preview/production stay
-    // provider auth.
-    note("hba trust");
-    const shownHba = docker(
-      [
-        "exec", "--user", "postgres", pgName,
-        "psql", "-X", "-At", "-h", "/var/run/postgresql", "-U", "postgres", "-d", "postgres",
-        "-c", "SHOW hba_file;",
-      ],
-      { failCode: "SCHEMA" },
-    );
-    const hbaFile = shownHba.stdout.trim();
-    if (!hbaFile.startsWith("/")) fail("SCHEMA", "SHOW hba_file did not return an absolute path");
-    docker(
-      ["exec", "-i", "--user", "postgres", pgName, "tee", hbaFile],
-      {
-        input: "local all all trust\nhost all all all trust\nhostssl all all all trust\n",
-        failCode: "SCHEMA",
-      },
-    );
-    const reloaded = docker(
-      [
-        "exec", "--user", "postgres", pgName,
-        "psql", "-X", "-At", "-h", "/var/run/postgresql", "-U", "postgres", "-d", "postgres",
-        "-c", "SELECT pg_reload_conf();",
-      ],
-      { failCode: "SCHEMA" },
-    );
-    if (reloaded.stdout.trim() !== "t") fail("SCHEMA", "pg_reload_conf did not return t");
-    const socketPath = join(sockDir, ".s.PGSQL.5432");
-    if (!existsSync(socketPath)) fail("SCHEMA", "postgres unix socket missing on the bind mount");
     note("postgres ready");
 
     writeFileSync(
       psqlWrapper,
       `#!/bin/sh
 set -eu
-exec docker exec -i --user postgres \\
-  -e PGHOST=/var/run/postgresql \\
+exec docker exec -i \\
+  -e PGSSLMODE=disable \\
+  -e PGPORT=5432 \\
   -e PGUSER="$PGUSER" \\
   -e PGDATABASE="$PGDATABASE" \\
-  ${pgName} psql "$@"
+  ${pgName} psql --host=127.0.0.1 "$@"
 `,
     );
     chmodSync(psqlWrapper, 0o700);
@@ -503,18 +448,18 @@ print(nonempty);
     writeFileSync(metaPath, `${JSON.stringify(meta)}\n`);
 
     const key = archiveKeyUtc();
-    // DDL uses the bind-mounted unix socket (ssl false), same chassis as
-    // the #3380 green dress. COPY uses in-container unix as etl_loader /
-    // verify_ro (PGHOST=/var/run/postgresql). Do not set PGPORT: the socket
-    // is .s.PGSQL.5432, while the host publish is 55432. applySql stays
-    // in-container unix as postgres. Preview/production stay TCP
-    // verify-full with provider auth.
+    // Host node-pg uses pg18-proof's loopback TCP without TLS
+    // (MIGRATION_LOADER_LOOPBACK_PLAIN). COPY uses in-container TCP with
+    // sslmode=disable (PGSSLMODE=disable). applySql uses the same docker
+    // exec --host=127.0.0.1 path as pg18-proof. Production/preview stay TCP
+    // sslmode=verify-full with provider auth.
     const loaderEnv = {
       ...process.env,
-      PGHOST: sockDir,
+      PGHOST: "127.0.0.1",
+      PGPORT: String(PG_PORT),
       PGDATABASE: "postgres",
+      MIGRATION_LOADER_LOOPBACK_PLAIN: "1",
     };
-    delete loaderEnv.PGPORT;
     delete loaderEnv.PGHOSTADDR;
     delete loaderEnv.PGSERVICE;
     delete loaderEnv.PGSERVICEFILE;
@@ -524,16 +469,18 @@ print(nonempty);
     const applySql = (file, user = "postgres") => {
       docker(
         [
-          "exec", "-i", "--user", "postgres", pgName,
-          "psql", "-X", "-v", "ON_ERROR_STOP=1", "-h", "/var/run/postgresql", "-U", user, "-d", "postgres",
+          "exec", "-i", pgName,
+          "psql", "-X", "-v", "ON_ERROR_STOP=1",
+          "--host=127.0.0.1", "--dbname=postgres", "--username", user,
         ],
         { input: readFileSync(file), failCode: "SCHEMA" },
       );
     };
     docker(
       [
-        "exec", "-i", "--user", "postgres", pgName,
-        "psql", "-X", "-v", "ON_ERROR_STOP=1", "-h", "/var/run/postgresql", "-U", "postgres", "-d", "postgres",
+        "exec", "-i", pgName,
+        "psql", "-X", "-v", "ON_ERROR_STOP=1",
+        "--host=127.0.0.1", "--dbname=postgres", "--username=postgres",
       ],
       {
         input: `CREATE EXTENSION IF NOT EXISTS pgcrypto;
@@ -553,9 +500,9 @@ CREATE EXTENSION IF NOT EXISTS unaccent;
     applySql(ETL_LOAD_DEFAULTS);
     const windowAcl = docker(
       [
-        "exec", "-i", "--user", "postgres", pgName,
-        "psql", "-X", "-At", "-v", "ON_ERROR_STOP=1", "-h", "/var/run/postgresql",
-        "-U", "postgres", "-d", "postgres",
+        "exec", "-i", pgName,
+        "psql", "-X", "-At", "-v", "ON_ERROR_STOP=1",
+        "--host=127.0.0.1", "--dbname=postgres", "--username=postgres",
         "-c",
         "SELECT has_schema_privilege('etl_loader', 'identity', 'CREATE') || ',' || has_database_privilege('etl_loader', current_database(), 'CREATE');",
       ],
@@ -568,9 +515,9 @@ CREATE EXTENSION IF NOT EXISTS unaccent;
     note("etl_loader session probe");
     const sessionProbe = docker(
       [
-        "exec", "-i", "--user", "postgres", pgName,
+        "exec", "-i", pgName,
         "psql", "-X", "-At", "-v", "ON_ERROR_STOP=1",
-        "-h", "/var/run/postgresql", "-d", "postgres", "-U", "etl_loader",
+        "--host=127.0.0.1", "--dbname=postgres", "--username=etl_loader",
         "-c",
         "CREATE TABLE identity.d4p_window_probe (id integer); DROP TABLE identity.d4p_window_probe; SELECT current_user;",
       ],
@@ -623,10 +570,74 @@ CREATE EXTENSION IF NOT EXISTS unaccent;
     applySql(SYNC_SCHEMA);
     applySql(CONTROL_SCHEMA);
 
+    // The bridge refuses anything but sslmode=verify-full. Load used the
+    // pg18-proof no-TLS server; install throwaway certs, ALTER SYSTEM, and
+    // restart so ssl=on is a postmaster setting. SAN includes localhost so
+    // Node 26 is not asked to send an IP as SNI.
+    note("tls for bridge");
+    mkdirSync(tlsDir, { recursive: true });
+    const tls = writeTls(tlsDir);
+    docker(["exec", pgName, "install", "-d", "-o", "postgres", "-g", "postgres", "-m", "0700", "/etc/d4p-tls"]);
+    docker(["cp", tls.serverCrt, `${pgName}:/etc/d4p-tls/server.crt`], { failCode: "SCHEMA" });
+    docker(["cp", tls.serverKey, `${pgName}:/etc/d4p-tls/server.key`], { failCode: "SCHEMA" });
+    docker(["exec", pgName, "chown", "-R", "postgres:postgres", "/etc/d4p-tls"], { failCode: "SCHEMA" });
+    docker(["exec", pgName, "chmod", "0644", "/etc/d4p-tls/server.crt"], { failCode: "SCHEMA" });
+    docker(["exec", pgName, "chmod", "0600", "/etc/d4p-tls/server.key"], { failCode: "SCHEMA" });
+    docker(
+      [
+        "exec", "-i", pgName,
+        "psql", "-X", "-v", "ON_ERROR_STOP=1",
+        "--host=127.0.0.1", "--dbname=postgres", "--username=postgres",
+      ],
+      {
+        input: `ALTER SYSTEM SET ssl = 'on';
+ALTER SYSTEM SET ssl_cert_file = '/etc/d4p-tls/server.crt';
+ALTER SYSTEM SET ssl_key_file = '/etc/d4p-tls/server.key';
+`,
+        failCode: "SCHEMA",
+      },
+    );
+    docker(["restart", "-t", "10", pgName], { failCode: "SCHEMA" });
+    waitUntil("postgres-tls", 60, 2000, () => {
+      const comm = docker(["exec", pgName, "cat", "/proc/1/comm"], { allowFail: true });
+      const ready = docker(
+        ["exec", pgName, "pg_isready", "--host=127.0.0.1", "--username=postgres"],
+        { allowFail: true },
+      );
+      return comm.stdout.trim() === "postgres" && ready.status === 0;
+    });
+    waitUntil("postgres-tls-tcp", 30, 1000, () => {
+      const tcp = spawnSync(
+        process.execPath,
+        ["-e", `require("net").connect(${PG_PORT},"127.0.0.1",()=>process.exit(0)).on("error",()=>process.exit(1)).setTimeout(800,()=>process.exit(1))`],
+        { encoding: "utf8" },
+      );
+      return tcp.status === 0;
+    });
+    const sslOn = docker(
+      [
+        "exec", "-i", pgName,
+        "psql", "-X", "-At", "-v", "ON_ERROR_STOP=1",
+        "--host=127.0.0.1", "--dbname=postgres", "--username=postgres",
+        "-c", "SHOW ssl;",
+      ],
+      { failCode: "SCHEMA" },
+    );
+    if (sslOn.stdout.trim() !== "on") {
+      fail("SCHEMA", `ssl expected on after restart, got ${sslOn.stdout.trim()}`);
+    }
+    note("postgres tls ready");
+
     const caCrtAbs = resolve(tls.caCrt);
+    const nodeOptions = [process.env.NODE_OPTIONS, "--dns-result-order=ipv4first"]
+      .filter((value) => value && value.length > 0)
+      .join(" ");
     const bridgeEnv = {
       ...process.env,
+      NODE_OPTIONS: nodeOptions,
       SYNC_BRIDGE_MONGO_URI: `mongodb://127.0.0.1:${MONGO_PORT}/${DB}?replicaSet=rs0`,
+      // localhost (not 127.0.0.1): Node 26 forbids IP SNI; the cert SAN is
+      // DNS:localhost. ipv4first keeps the A record so the IPv4 publish hits.
       SYNC_BRIDGE_PG_URL: `postgresql://postgres@localhost:${PG_PORT}/postgres?sslmode=verify-full&sslrootcert=${caCrtAbs}`,
       SYNC_BRIDGE_PREOPEN_MARGIN_SECONDS: "0",
       SYNC_BRIDGE_REGISTER_FILE: REGISTER,
