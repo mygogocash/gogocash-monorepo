@@ -95,10 +95,39 @@ function run(command, args, options = {}) {
   });
   if (result.error) fail("SPAWN", result.error.code ?? result.error.name);
   if (result.status !== 0 && options.allowFail !== true) {
-    const err = (result.stderr ?? "").trim().split("\n").at(-1) ?? "";
-    fail(options.failCode ?? "CMD", `${command} exited ${result.status}${err ? `: ${err.slice(0, 200)}` : ""}`);
+    const tail = `${result.stderr ?? ""}\n${result.stdout ?? ""}`
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0)
+      .slice(-8)
+      .join(" | ");
+    fail(
+      options.failCode ?? "CMD",
+      `${command} exited ${result.status}${tail ? `: ${tail.slice(0, 500)}` : ""}`,
+    );
   }
   return result;
+}
+
+function rmWork(dir) {
+  try {
+    rmSync(dir, { recursive: true, force: true });
+  } catch {
+    spawnSync("chmod", ["-R", "a+rwx", dir], { encoding: "utf8" });
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch {
+      docker(
+        ["run", "--rm", "--user", "0", "-v", `${dir}:/wipe`, PG_IMAGE, "bash", "-lc", "rm -rf /wipe/* /wipe/.[!.]*"],
+        { allowFail: true },
+      );
+      try {
+        rmSync(dir, { recursive: true, force: true });
+      } catch {
+        process.stderr.write("d4p-dress-rehearsal: leftover work dir (postgres socket ownership)\n");
+      }
+    }
+  }
 }
 
 function docker(args, options) {
@@ -521,7 +550,7 @@ CREATE EXTENSION IF NOT EXISTS unaccent;
     process.exitCode = 0;
   } finally {
     cleanup();
-    if (!keep) rmSync(work, { recursive: true, force: true });
+    if (!keep) rmWork(work);
   }
 }
 
