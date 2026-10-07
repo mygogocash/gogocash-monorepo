@@ -18,7 +18,6 @@ export const BOT_SEA_CURRENCIES = [
   'IDR',
   'SGD',
 ] as const;
-export type BotSeaCurrency = (typeof BOT_SEA_CURRENCIES)[number];
 
 export const BOT_SUPPORTED_BASES: ReadonlySet<string> = new Set([
   'THB',
