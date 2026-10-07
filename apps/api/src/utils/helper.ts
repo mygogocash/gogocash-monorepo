@@ -11,10 +11,16 @@
 // a cold in-memory cache after deploy still serves the last-good DB snapshot
 // before falling through to null. Live fetch failures with no memory and no DB
 // also fire the cold-failure alert hook (ops email, at most once per base/day).
+//
+// #3009 — live fetch goes through `fetchLiveFxRates`: Bank of Thailand daily
+// mid_rate first when `BOT_FX_API_KEY` is set, then exchangerate-api.com.
 import { getFxRatePersistence } from 'src/fx/fx-rate-persistence';
+import {
+  fetchLiveFxRates,
+  resetFxProviderCachesForTests,
+} from 'src/fx/fx-rate-providers';
 
 const FX_TTL_MS = 10 * 60 * 1000;
-const FX_TIMEOUT_MS = 5000;
 const fxRatesCache = new Map<
   string,
   { rates: Record<string, number>; expiresAt: number }
@@ -23,6 +29,7 @@ const fxRatesCache = new Map<
 /** Test seam: drop the process-local FX table so the next call is cold. */
 function resetFxRatesCacheForTests(): void {
   fxRatesCache.clear();
+  resetFxProviderCachesForTests();
 }
 
 async function fetchExchangeRates(
@@ -37,29 +44,22 @@ async function fetchExchangeRates(
   const persistence = getFxRatePersistence();
 
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), FX_TIMEOUT_MS);
-    try {
-      const response = await fetch(
-        `https://api.exchangerate-api.com/v4/latest/${base}`,
-        { signal: controller.signal },
-      );
-      if (!response.ok) {
-        throw new Error(`Failed to fetch exchange rate for ${base}`);
-      }
-      const data = await response.json();
-      const rates = data?.rates;
-      if (!rates || typeof rates !== 'object') {
-        throw new Error(`Exchange rates not found for ${base}`);
-      }
-      fxRatesCache.set(base, { rates, expiresAt: now + FX_TTL_MS });
-      if (persistence) {
-        void persistence.saveLastGood(base, rates);
-      }
-      return rates;
-    } finally {
-      clearTimeout(timer);
+    const table = await fetchLiveFxRates(base, {
+      now: new Date(now),
+      fetchImpl: fetch,
+    });
+    if (!table) {
+      throw new Error(`Failed to fetch exchange rate for ${base}`);
     }
+    const rates = table.rates;
+    fxRatesCache.set(base, { rates, expiresAt: now + FX_TTL_MS });
+    if (persistence) {
+      void persistence.saveLastGood(base, rates, {
+        source: table.source,
+        period: table.period,
+      });
+    }
+    return rates;
   } catch (error) {
     // Fail-soft: serve the last-known rates through a transient outage. Only a
     // cold cache falls through — first process memory, then the DB snapshot

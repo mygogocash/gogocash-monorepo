@@ -87,6 +87,15 @@ railway variables --set 'MAIL_FROM=GoGoCash <noreply@gogocash.co>' --service gog
 # gogocash-worker (stuck-mint sweep owner; CRON_ENABLED=true). #2160.
 railway variables --set 'OPS_ALERT_EMAIL=info@gogocash.co' --service gogocash-api
 railway variables --set 'OPS_ALERT_EMAIL=info@gogocash.co' --service gogocash-worker
+# Bank of Thailand daily average FX (#3009). RUNTIME-LAZY: unset skips BOT and
+# keeps exchangerate-api.com. Set by hand (not railway-apply-secrets) on BOTH
+# gogocash-api (HTTP ingest / postbacks) and gogocash-worker (cron pulls).
+# Authorization header is the raw token — never log it.
+# railway variables --set 'BOT_FX_API_KEY=<SET_ME>' --service gogocash-api
+# railway variables --set 'BOT_FX_API_KEY=<SET_ME>' --service gogocash-worker
+# Optional order (default bot,exchangerate-api):
+# railway variables --set 'FX_RATE_PROVIDERS=bot,exchangerate-api' --service gogocash-api
+# railway variables --set 'FX_RATE_PROVIDERS=bot,exchangerate-api' --service gogocash-worker
 # 06:00 Bangkok daily ops report (#2878). Opt-in (only `true` sends); worker only,
 # because it is the CRON_ENABLED owner. Report only: switching it off loses the email.
 # Off until the owner approves the email; then run:

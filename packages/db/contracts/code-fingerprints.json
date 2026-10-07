@@ -610,12 +610,16 @@
       ]
     },
     "fx_rate_snapshots": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:72d46d4f2c3955faf23dda94285d4320e791bde7b1772ad02eb6631f574e3f67"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:12b9cc8f203608593c5955bd72680cbc3540872951b54d9004a12ba230cd6e86"
         }
       ]
     },

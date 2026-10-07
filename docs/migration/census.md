@@ -40,6 +40,11 @@ collisions across documents under each final parent path:
 `level_case_collisions`, `level_suffix_collisions`,
 `level_truncation_collisions` and `level_names_unchecked`.
 
+`fx_rate_snapshots` (#3009): optional `period` is the Bank of Thailand
+published calendar day actually used. `source` stays required and names the
+provider. Documents from exchangerate-api, and rows written before this
+field, have no `period`.
+
 Scan 9 (sizes) and the mongod-side checks need the restored mongod: see
 [the mongod checks](#the-mongod-checks-scan-9-and-the-restored-copy).
 
