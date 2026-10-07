@@ -440,10 +440,10 @@ print(nonempty);
 
     const key = archiveKeyUtc();
     // Connect to 127.0.0.1 so loader DNS cannot pick ::1 on the published
-    // IPv4-only port. Node 26 forbids TLS SNI of an IP; the loader
-    // omits ssl.servername for an IP PGHOST and upgrades the TCP socket,
-    // matching node-postgres. The COPY wrapper uses in-container TCP with
-    // PGSSLMODE=disable so libpq does not need the throwaway CA.
+    // IPv4-only port. Node 26 forbids TLS SNI of an IP; set
+    // PGSSLSERVERNAME so Node 26 SNI is a DNS name (SAN DNS:localhost)
+    // while TCP stays on 127.0.0.1. The COPY wrapper uses in-container
+    // TCP with PGSSLMODE=disable so libpq does not need the throwaway CA.
     const loaderEnv = {
       ...process.env,
       PGHOST: "127.0.0.1",
@@ -451,6 +451,7 @@ print(nonempty);
       PGDATABASE: "postgres",
       PGSSLMODE: "verify-full",
       PGSSLROOTCERT: resolve(tls.caCrt),
+      PGSSLSERVERNAME: "localhost",
     };
     delete loaderEnv.PGHOSTADDR;
     delete loaderEnv.PGSERVICE;

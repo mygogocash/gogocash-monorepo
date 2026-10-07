@@ -332,36 +332,41 @@ test("the client config verifies TLS against PGSSLROOTCERT on TCP, uses no TLS o
   assert.equal(socket.ssl, false);
 });
 
-test("an IP PGHOST omits ssl.servername so Node 26 does not reject IP SNI, and still verifies the certificate", () => {
-  const ipv4 = clientConfig({
+test("an IP PGHOST needs PGSSLSERVERNAME so Node 26 SNI is a DNS name, not the IP", () => {
+  const base = {
     PGHOST: "127.0.0.1",
     PGPORT: "5432",
     PGUSER: "etl_loader",
     PGDATABASE: "postgres",
     PGSSLMODE: "verify-full",
-  });
+  } as const;
+  for (const env of [
+    base,
+    { ...base, PGSSLSERVERNAME: "127.0.0.1" },
+    { ...base, PGSSLSERVERNAME: "::1" },
+    { ...base, PGSSLSERVERNAME: "" },
+    { ...base, PGSSLSERVERNAME: "a,b.example.invalid" },
+  ]) {
+    assert.throws(() => assertConnectionEnv(env), (error) => portError(error, "connection-env", null));
+  }
+
+  const ipv4 = clientConfig({ ...base, PGSSLSERVERNAME: "localhost" });
   assert.equal(ipv4.host, "127.0.0.1");
   assert.ok(ipv4.ssl && typeof ipv4.ssl === "object");
   assert.equal(ipv4.ssl.rejectUnauthorized, true);
-  assert.equal(ipv4.ssl.servername, undefined);
-  assert.doesNotThrow(() =>
-    assertConnectionEnv({
-      PGHOST: "127.0.0.1",
-      PGUSER: "etl_loader",
-      PGDATABASE: "postgres",
-      PGSSLMODE: "verify-full",
-    }),
-  );
+  assert.equal(ipv4.ssl.servername, "localhost");
+  assert.doesNotThrow(() => assertConnectionEnv({ ...base, PGSSLSERVERNAME: "localhost" }));
 
   const ipv6 = clientConfig({
     PGHOST: "::1",
     PGUSER: "etl_loader",
     PGDATABASE: "postgres",
     PGSSLMODE: "verify-full",
+    PGSSLSERVERNAME: "localhost",
   });
   assert.equal(ipv6.host, "::1");
   assert.ok(ipv6.ssl && typeof ipv6.ssl === "object");
-  assert.equal(ipv6.ssl.servername, undefined);
+  assert.equal(ipv6.ssl.servername, "localhost");
 });
 
 test("exec and query run through the one injected client and surface only the SQLSTATE", async () => {

@@ -75,7 +75,10 @@ const isSocketDir = (host: string): boolean => host.startsWith("/");
  * Refuses an environment psql and the pg client must not connect with:
  * PGHOST, PGDATABASE and PGUSER are required, PGHOST names one host,
  * PGHOSTADDR is unset, a TCP host needs PGSSLMODE=verify-full and PGPORT is
- * a port number. The error carries the code only, never a value.
+ * a port number. An IP PGHOST also needs PGSSLSERVERNAME as a single DNS
+ * name: Node 26 forbids TLS SNI of an IP, and verify-full still has to
+ * check a name on the certificate. The error carries the code only, never
+ * a value.
  */
 export function assertConnectionEnv(env: NodeJS.ProcessEnv): void {
   const refuse = (): never => {
@@ -86,6 +89,10 @@ export function assertConnectionEnv(env: NodeJS.ProcessEnv): void {
   if (host.includes(",")) refuse();
   if (env.PGHOSTADDR?.trim()) refuse();
   if (!isSocketDir(host) && env.PGSSLMODE !== "verify-full") refuse();
+  if (!isSocketDir(host) && isIP(host) !== 0) {
+    const sni = env.PGSSLSERVERNAME?.trim() ?? "";
+    if (sni === "" || isIP(sni) !== 0 || sni.includes(",")) refuse();
+  }
   if (env.PGPORT !== undefined && env.PGPORT !== "") {
     const port = Number(env.PGPORT);
     if (!Number.isInteger(port) || port < 1 || port > 65535) refuse();
@@ -112,10 +119,11 @@ interface ClientConfig {
  * The pg client configuration for an environment that passed
  * assertConnectionEnv: TLS verified against PGSSLROOTCERT (or the system
  * roots when it is unset or `system`, as in libpq) on TCP, none on a socket.
- * Node 26 forbids TLS SNI of an IP. pg itself omits `servername` when the
- * host is an IP and upgrades an already-connected socket; we do the same
- * so an explicit `servername: "127.0.0.1"` does not throw
- * ERR_INVALID_ARG_VALUE before verify-full runs.
+ * Node 26 forbids TLS SNI of an IP. A DNS PGHOST still sends that host as
+ * `servername`. An IP PGHOST (asserted above) uses PGSSLSERVERNAME so the
+ * Client upgrades the TCP socket with a DNS SNI/verify name. pg itself
+ * would omit `servername` for an IP; we cannot, because verify-full must
+ * still match a name on the certificate.
  */
 export function clientConfig(env: NodeJS.ProcessEnv): ClientConfig {
   const host = env.PGHOST!.trim();
@@ -128,7 +136,7 @@ export function clientConfig(env: NodeJS.ProcessEnv): ClientConfig {
       ? false
       : {
           rejectUnauthorized: true,
-          ...(isIP(host) === 0 ? { servername: host } : {}),
+          servername: isIP(host) === 0 ? host : env.PGSSLSERVERNAME!.trim(),
           ...rootCertificate(env.PGSSLROOTCERT),
         },
     application_name: "migration-loader",
