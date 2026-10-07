@@ -71,7 +71,7 @@ function shaPrefix(hash: HashFn, value: unknown): string {
   return hash(String(value ?? '')).slice(0, 12);
 }
 
-export function pickRepairPayload(
+function pickRepairPayload(
   row: MerchantOrderQuarantineRow,
 ): Record<string, unknown> | null {
   const authoritative =
