@@ -42,7 +42,7 @@ test.after(() => rmSync(scratch, { recursive: true, force: true }));
 
 const reports: LoadReport[] = [];
 
-async function load(archive: Uint8Array, db: PGlite = new PGlite(), extra: { archiveTime?: number } = {}) {
+async function load(archive: Uint8Array, db: PGlite = new PGlite(), extra: { archiveTime?: number; deferUniques?: boolean } = {}) {
   const port = await pglitePort({ db });
   const spoolDir = mkdtempSync(join(scratch, "spool-"));
   try {
@@ -339,6 +339,26 @@ test("an oplog block sets T0 to its latest ts and stamps every parent row with t
       "SELECT count(*)::text AS n FROM information_schema.columns WHERE table_name = 'usermycashbacks__balance' AND column_name = '_src_ts'",
     );
     assert.equal(child.rows[0]!.n, "0");
+  } finally {
+    await db.close();
+  }
+});
+
+test("--defer-uniques skips unique post-load steps as deferred-empty-oplog and still loads every row", async () => {
+  const { db, report } = await load(archiveOf(cleanDocs()), new PGlite(), { deferUniques: true });
+  try {
+    assert.equal(report.result, "PASS", JSON.stringify(report.failure));
+    const uniques = report.constraints.filter((c) => c.kind === "unique");
+    assert.ok(uniques.length > 0, "the present plan builds at least one unique");
+    for (const step of uniques) {
+      if (step.reason !== null && step.result === "SKIPPED" && step.reason !== "deferred-empty-oplog") continue;
+      assert.equal(step.result, "SKIPPED", step.name);
+      assert.equal(step.reason, "deferred-empty-oplog");
+    }
+    assert.ok(report.constraints.some((c) => c.kind === "index" && c.result === "PASS"));
+    assert.ok(report.constraints.some((c) => c.kind === "trigger" && c.result === "PASS"));
+    const expected = expectedCounts(cleanDocs());
+    assert.equal(await count(db, '"identity"."users"'), expected.documents.get("gogocash.users"));
   } finally {
     await db.close();
   }

@@ -86,6 +86,20 @@ test("verify --check-args --target psql runs without the PGlite package", () => 
   assert.match(result.out, /^verify: arguments ok$/m);
 });
 
+test("archive-meta --check-args runs without the PGlite package", () => {
+  const result = withoutDevDependencies([BIN, "archive-meta", "--archive", join(root, "not-fetched.archive.gz"), "--check-args"]);
+  assert.equal(result.code, 0, result.err);
+  assert.match(result.out, /^archive-meta: arguments ok$/m);
+});
+
+test("apply-uniques --check-args --target psql runs without the PGlite package", () => {
+  const report = join(root, "apply-load-report.json");
+  writeFileSync(report, JSON.stringify({ version: 1, relation: "v1", namespaces: [], constraints: [] }));
+  const result = withoutDevDependencies([BIN, "apply-uniques", ...common("apply"), "--load-report", report]);
+  assert.equal(result.code, 0, result.err);
+  assert.match(result.out, /^apply-uniques: arguments ok$/m);
+});
+
 test("a load run reaches the psql port without the PGlite package, and stops at the missing PG* environment", () => {
   // No PG* variable is set, so the psql adapter refuses before it connects
   // or spawns anything; reaching that refusal proves the run path imported

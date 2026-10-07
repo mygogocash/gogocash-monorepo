@@ -82,6 +82,14 @@ test("an unknown command or flag is a usage error", async () => {
   assert.equal((await run(base({ "--expect-db": "admin" }))).code, EXIT.USAGE);
 });
 
+test("--defer-uniques is a load-only switch accepted by --check-args", async () => {
+  const checked = await run([...base(), "--defer-uniques", "--check-args"]);
+  assert.equal(checked.code, EXIT.PASS, checked.err);
+  assert.match(checked.out, /arguments ok/);
+  const repeated = await run([...base(), "--defer-uniques", "--defer-uniques", "--check-args"]);
+  assert.equal(repeated.code, EXIT.USAGE);
+});
+
 test("--out must be given, outside the repository, and new or empty", async () => {
   assert.equal((await run(base({ "--out": null }))).code, EXIT.USAGE);
   const inside = join(REPO_ROOT, "apps/migration-loader/.tmp-out-refused");

@@ -1,0 +1,71 @@
+// The D4-P run runbook (#3014): Postgres 18, archive-meta in the loader
+// image, deferred uniques, and the flip/rollback libraries from #3280.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const RUNBOOK = fileURLToPath(new URL("../../../docs/migration/d4p-run-runbook.md", import.meta.url));
+const CHECKLIST = fileURLToPath(new URL("../../../docs/migration/d4p-preview-checklist.md", import.meta.url));
+const INDEX = fileURLToPath(new URL("../../../docs/migration/README.md", import.meta.url));
+
+const read = (path) => readFileSync(path, "utf8");
+
+test("the D4-P run runbook targets PlanetScale Postgres 18, not 17", () => {
+  const text = read(RUNBOOK);
+  assert.match(text, /PlanetScale Postgres\s+18/);
+  assert.doesNotMatch(text, /PlanetScale Postgres\s+17/);
+});
+
+test("section 0 marks archive-meta, deferred uniques, and the #3280 planners as built", () => {
+  const text = read(RUNBOOK);
+  const table = text.slice(text.indexOf("## 0. "), text.indexOf("## 1. "));
+  assert.match(table, /Where `archive-meta` runs[\s\S]*Built/);
+  assert.doesNotMatch(table, /lacks `packages\/data-model\/bin\/archive-meta\.ts`/);
+  assert.match(table, /Holding the loader's post-load uniques[\s\S]*Built/);
+  assert.match(table, /`--defer-uniques`/);
+  assert.match(table, /The flip planner, the rollback planner and `reverse-run`[\s\S]*Built as libraries \(#3280\)/);
+  assert.doesNotMatch(table, /Not built: #3016 V6b, V6c and W1/);
+});
+
+test("section 4 names the loader archive-meta runner and --defer-uniques for Q4", () => {
+  const text = read(RUNBOOK);
+  const section = text.slice(text.indexOf("## 4. "), text.indexOf("## 5. "));
+  assert.match(section, /migration-loader archive-meta --archive/);
+  assert.match(section, /packages\/data-model\/bin\/archive-meta\.ts/);
+  assert.match(section, /`--defer-uniques`/);
+  assert.doesNotMatch(section, /Two gaps remain \(founder question 4\)/);
+});
+
+test("section 5 load/verify flags match the loader CLI, including apply-uniques after wait-past", () => {
+  const text = read(RUNBOOK);
+  const section = text.slice(text.indexOf("## 5. "), text.indexOf("## 6. "));
+  assert.match(section, /migration-loader load/);
+  assert.match(section, /--expect-db test/);
+  assert.match(section, /--target psql/);
+  assert.match(section, /--hmac-key-file/);
+  assert.match(section, /migration-loader verify/);
+  assert.match(section, /apply-uniques/);
+});
+
+test("section 6 status waits name --timeout", () => {
+  const text = read(RUNBOOK);
+  const section = text.slice(text.indexOf("## 6. "), text.indexOf("## 7. "));
+  assert.match(section, /status --wait-lag-zero --timeout/);
+  assert.match(section, /status --wait-past .* --timeout/);
+});
+
+test("docs/migration/README.md is Mongo → PlanetScale Postgres, not Neon", () => {
+  const text = read(INDEX);
+  assert.match(text, /^# Mongo → PlanetScale Postgres migration$/m);
+  assert.doesNotMatch(text, /^# Mongo → Neon migration$/m);
+});
+
+test("the D4-P checklist still names Postgres 18", () => {
+  assert.match(read(CHECKLIST), /PlanetScale Postgres 18/);
+});
+
+test("the D4-P checklist seed omits purge-before-migrate paths", () => {
+  assert.match(read(CHECKLIST), /purge-before-migrate/);
+  assert.match(read(CHECKLIST), /purged-path-present/);
+});

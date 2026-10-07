@@ -397,6 +397,8 @@ test("verify on the CLI: load to a PGlite dir, verify it, write verify-report.js
   const checked = await cli(["verify", ...common, "--load-report", loadReportPath, "--out", join(dir, "checked"), "--check-args"]);
   assert.equal(checked.code, 0, checked.err);
   assert.throws(() => statSync(join(dir, "checked")), "--check-args creates nothing");
+  const deferred = await cli(["verify", ...common, "--load-report", loadReportPath, "--out", join(dir, "deferred"), "--defer-uniques"]);
+  assert.equal(deferred.code, 2, "verify refuses the load-only --defer-uniques flag");
 
   const verify = await cli(["verify", ...common, "--load-report", loadReportPath, "--out", join(dir, "verify")]);
   assert.equal(verify.code, 0, verify.err);
