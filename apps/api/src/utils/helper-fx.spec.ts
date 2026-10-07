@@ -1,10 +1,23 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { configureFxRatePersistence } from 'src/fx/fx-rate-persistence';
+import {
+  BOT_FX_SOURCE,
+  EXCHANGERATE_API_SOURCE,
+} from 'src/fx/fx-rate-provider.types';
 import {
   convertToTHB,
   convertToUSD,
   rateCurrencyUSD,
   resetFxRatesCacheForTests,
 } from './helper';
+
+const BOT_FIXTURE = JSON.parse(
+  readFileSync(
+    join(__dirname, '../fx/fixtures/bot-daily-avg-exg-rate.json'),
+    'utf8',
+  ),
+) as unknown;
 
 // prod-readiness F14/F15/F17/F18: the shared FX helpers now cache rates, apply a
 // timeout, and serve the last-known rate through a transient outage (fail-soft),
@@ -17,8 +30,12 @@ describe('FX helpers resilience', () => {
   });
 
   let fetchMock: jest.Mock;
+  const previousBotKey = process.env.BOT_FX_API_KEY;
+  const previousProviderOrder = process.env.FX_RATE_PROVIDERS;
 
   beforeEach(() => {
+    delete process.env.BOT_FX_API_KEY;
+    delete process.env.FX_RATE_PROVIDERS;
     resetFxRatesCacheForTests();
     configureFxRatePersistence(null);
     fetchMock = jest.fn();
@@ -26,8 +43,17 @@ describe('FX helpers resilience', () => {
   });
 
   afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
     configureFxRatePersistence(null);
     resetFxRatesCacheForTests();
+    if (previousBotKey === undefined) delete process.env.BOT_FX_API_KEY;
+    else process.env.BOT_FX_API_KEY = previousBotKey;
+    if (previousProviderOrder === undefined) {
+      delete process.env.FX_RATE_PROVIDERS;
+    } else {
+      process.env.FX_RATE_PROVIDERS = previousProviderOrder;
+    }
   });
 
   it('caches rates so repeated conversions hit the network once', async () => {
@@ -110,6 +136,60 @@ describe('FX helpers resilience', () => {
       exchangeRate: null,
     });
     expect(onCold).toHaveBeenCalledWith('PHP');
+  });
+
+  it('prices SEA ingest via BOT mid_rate when the key is set (#3009)', async () => {
+    process.env.BOT_FX_API_KEY = 'test-bot-fx-key-not-a-secret';
+    jest
+      .spyOn(Date, 'now')
+      .mockReturnValue(Date.parse('2026-10-03T05:00:00.000Z'));
+    const saved: Array<{
+      base: string;
+      rates: Record<string, number>;
+      meta?: { source: string; period?: string };
+    }> = [];
+    configureFxRatePersistence({
+      loadLastGood: async () => null,
+      saveLastGood: async (base, rates, meta) => {
+        saved.push({ base, rates, meta });
+      },
+    });
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('gateway.api.bot.or.th')) {
+        return { ok: true, json: async () => BOT_FIXTURE };
+      }
+      throw new Error(`unexpected fetch ${url}`);
+    });
+
+    await expect(convertToUSD('MYR', 10)).resolves.toEqual({
+      usdAmount: 2,
+      exchangeRate: 0.2,
+    });
+    expect(saved[0]?.meta).toEqual({
+      source: BOT_FX_SOURCE,
+      period: '2026-10-02',
+    });
+  });
+
+  it('keeps exchangerate-api as fallback when BOT is unset', async () => {
+    fetchMock.mockResolvedValue(okResponse({ USD: 0.22 }));
+    const saved: Array<{ source?: string }> = [];
+    configureFxRatePersistence({
+      loadLastGood: async () => null,
+      saveLastGood: async (_base, _rates, meta) => {
+        saved.push({ source: meta?.source });
+      },
+    });
+
+    await expect(convertToUSD('MYR', 10)).resolves.toEqual({
+      usdAmount: 2.2,
+      exchangeRate: 0.22,
+    });
+    expect(saved[0]?.source).toBe(EXCHANGERATE_API_SOURCE);
+    expect(String(fetchMock.mock.calls[0][0])).toContain(
+      'exchangerate-api.com',
+    );
   });
 
   it('rateCurrencyUSD returns the rates map on success', async () => {

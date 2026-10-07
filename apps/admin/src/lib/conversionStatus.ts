@@ -2,29 +2,29 @@
  * Client-side mirror of the API's `canonicalConversionStatus`
  * (apps/api/src/common/conversion-status.ts).
  *
- * Affiliate networks report a settled commission as `paid`; GoGoCash stores one
- * canonical `approved`. Legacy rows written before the ingest fold may still
- * carry `paid`, and — because nothing constrained the field — mixed case or
- * surrounding whitespace too.
+ * #3107: Involve `paid` is Confirmed / withdrawable and stays distinct from
+ * `approved` (partner-approved-not-paid). Display greens for either settled
+ * spelling use {@link isApprovedConversionStatus}; Confirmed / withdrawable
+ * is `paid` only ({@link isConfirmedConversionStatus}).
  *
- * Every admin surface that branches on conversion status must go through this,
- * or a settled row renders in the rejected colour, drops out of a total, or
- * fails to preselect in a dropdown. Trim BEFORE lowercasing, exactly as the API
- * does, so '  PAID  ' and 'Paid' resolve the same way.
- *
- * Note this deliberately does NOT default a missing status to anything: a read
- * must never invent a status. Absent stays absent ('').
+ * Trim BEFORE lowercasing, exactly as the API does, so '  PAID  ' and 'Paid'
+ * resolve the same way. A read must never invent a status — absent stays ''.
  */
 export function canonicalConversionStatus(value: unknown): string {
-  const normalized = String(value ?? "")
+  return String(value ?? "")
     .trim()
     .toLowerCase();
-  return normalized === "paid" ? "approved" : normalized;
 }
 
-/** True when the row is settled — either stored spelling, any casing/padding. */
+/** Partner-approved or partner-paid (quest / lifetime style reads). */
 export function isApprovedConversionStatus(value: unknown): boolean {
-  return canonicalConversionStatus(value) === "approved";
+  const status = canonicalConversionStatus(value);
+  return status === "approved" || status === "paid";
+}
+
+/** #3107 Confirmed — partner has paid GGC. */
+export function isConfirmedConversionStatus(value: unknown): boolean {
+  return canonicalConversionStatus(value) === "paid";
 }
 
 /**
@@ -33,11 +33,11 @@ export function isApprovedConversionStatus(value: unknown): boolean {
  * package.
  *
  * Exact match only — do not fold `paid`, and do not trim/lowercase. A release
- * restores the status the row already stored; inventing `approved` from
- * `paid` (or from `Approved`) would move money the leftover policy refused.
+ * restores the status the row already stored.
  */
 const RELEASABLE_QUARANTINE_ORIGINAL_STATUSES = [
   "approved",
+  "paid",
   "pending",
 ] as const;
 

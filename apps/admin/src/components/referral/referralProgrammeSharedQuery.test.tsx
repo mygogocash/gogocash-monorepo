@@ -39,6 +39,7 @@ describe("referral programme sections share one request", () => {
         inviter_max_cap: 0,
         inviter_max_conversions: 10,
         friend_purchase_window_days: 90,
+        referral_bonus_enabled: false,
         referral_bonus_paused: false,
       },
     });
@@ -58,8 +59,10 @@ describe("referral programme sections share one request", () => {
     await waitFor(() =>
       expect(screen.queryByText("Loading the referral programme…")).toBeNull(),
     );
-    // "Payouts": a fixed rule on the form and a tile on the inviter section.
-    expect(screen.getAllByText("Payouts")).toHaveLength(2);
+    // Form still shows the fixed "Payouts" rule; inviter section shows the
+    // #3101 "Referral bonus" switch (renamed from the old Payouts tile).
+    expect(screen.getByText("Payouts")).toBeTruthy();
+    expect(screen.getByText("Referral bonus")).toBeTruthy();
     expect(api.default.get).toHaveBeenCalledTimes(1);
     expect(api.default.get).toHaveBeenCalledWith(
       "/point/admin-referral-programme",

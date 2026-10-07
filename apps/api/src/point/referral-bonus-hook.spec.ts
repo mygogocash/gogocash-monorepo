@@ -41,7 +41,11 @@ describe('resolveReferee', () => {
     const joined = new Date('2026-11-03T00:00:00.000Z');
     const userModel = {
       findById: jest.fn(() => ({
-        lean: async () => ({ referred_by: 'x', createdAt: joined }),
+        lean: async () => ({
+          referred_by: 'x',
+          referral_bonus_eligible: true,
+          createdAt: joined,
+        }),
       })),
     };
 
@@ -81,7 +85,12 @@ describe('resolveReferee', () => {
 
   it('returns null for a blank referred_by rather than an empty referrer id', async () => {
     const userModel = {
-      findById: jest.fn(() => ({ lean: async () => ({ referred_by: '   ' }) })),
+      findById: jest.fn(() => ({
+        lean: async () => ({
+          referred_by: '   ',
+          referral_bonus_eligible: true,
+        }),
+      })),
     };
     expect(
       (
@@ -133,7 +142,10 @@ describe('buildReferralBonusHook notify', () => {
   const deps = (notify?: jest.Mock) => ({
     userModel: {
       findById: jest.fn(() => ({
-        lean: async () => ({ referred_by: REFERRER.toHexString() }),
+        lean: async () => ({
+          referred_by: REFERRER.toHexString(),
+          referral_bonus_eligible: true,
+        }),
       })),
     } as never,
     feeRateModel: {
@@ -157,6 +169,7 @@ describe('buildReferralBonusHook notify', () => {
       refereeUserId: REFEREE,
       sourceRawPayout: 200,
       sourceCurrency: 'THB',
+      sourceConversionStatus: 'approved',
       sourceConversionId: 42,
       sourcePayoutKey: 'legacy:purchase:conversion:42',
     });
@@ -187,6 +200,7 @@ describe('buildReferralBonusHook notify', () => {
       refereeUserId: REFEREE,
       sourceRawPayout: 200,
       sourceCurrency: 'THB',
+      sourceConversionStatus: 'approved',
       sourceConversionId: 42,
       sourcePayoutKey: 'legacy:purchase:conversion:42',
     });
@@ -209,6 +223,7 @@ describe('buildReferralBonusHook notify', () => {
         refereeUserId: REFEREE,
         sourceRawPayout: 200,
         sourceCurrency: 'THB',
+        sourceConversionStatus: 'approved',
         sourceConversionId: 42,
         sourcePayoutKey: 'legacy:purchase:conversion:42',
       }),
@@ -246,7 +261,10 @@ describe('the bonus row records the friend purchase that earned it', () => {
   const depsWith = (conversions: { updateOne: jest.Mock }) => ({
     userModel: {
       findById: jest.fn(() => ({
-        lean: async () => ({ referred_by: REFERRER.toHexString() }),
+        lean: async () => ({
+          referred_by: REFERRER.toHexString(),
+          referral_bonus_eligible: true,
+        }),
       })),
     } as never,
     feeRateModel: {
@@ -269,6 +287,7 @@ describe('the bonus row records the friend purchase that earned it', () => {
       refereeUserId: REFEREE,
       sourceRawPayout: 100,
       sourceCurrency: 'THB',
+      sourceConversionStatus: 'approved',
       sourceConversionId: 771733281,
       sourcePayoutKey: 'legacy:purchase:conversion:771733281',
     });
@@ -299,6 +318,7 @@ describe('the bonus row records the friend purchase that earned it', () => {
       refereeUserId: REFEREE,
       sourceRawPayout: 100,
       sourceCurrency: 'THB',
+      sourceConversionStatus: 'approved',
       sourceConversionId: 771733281,
       sourcePayoutKey: 'legacy:purchase:conversion:771733281',
       percentOverride: 15,
@@ -319,6 +339,7 @@ describe('the bonus row records the friend purchase that earned it', () => {
       refereeUserId: REFEREE,
       sourceRawPayout: 100,
       sourceCurrency: 'THB',
+      sourceConversionStatus: 'approved',
       sourceConversionId: 771733281,
       sourcePayoutKey: 'legacy:purchase:conversion:771733281',
     });
@@ -342,6 +363,7 @@ describe('the bonus row records the friend purchase that earned it', () => {
       refereeUserId: REFEREE,
       sourceRawPayout: 100,
       sourceCurrency: 'THB',
+      sourceConversionStatus: 'approved',
       sourceConversionId: 771733281,
       sourcePayoutKey: 'legacy:purchase:conversion:771733281',
     });
@@ -381,7 +403,10 @@ describe('buildReferralBonusHook onAttributed', () => {
     const hook = buildReferralBonusHook({
       userModel: {
         findById: jest.fn(() => ({
-          lean: async () => ({ referred_by: REFERRER.toHexString() }),
+          lean: async () => ({
+            referred_by: REFERRER.toHexString(),
+            referral_bonus_eligible: true,
+          }),
         })),
       } as never,
       feeRateModel: {
@@ -413,6 +438,7 @@ describe('buildReferralBonusHook onAttributed', () => {
       refereeUserId: REFEREE,
       sourceRawPayout: 200,
       sourceCurrency: 'THB',
+      sourceConversionStatus: 'approved',
       sourceConversionId: 42,
       sourcePayoutKey: 'legacy:purchase:conversion:42',
     });
@@ -437,7 +463,10 @@ describe('buildReferralBonusHook onAttributed', () => {
     const hook = buildReferralBonusHook({
       userModel: {
         findById: jest.fn(() => ({
-          lean: async () => ({ referred_by: REFERRER.toHexString() }),
+          lean: async () => ({
+            referred_by: REFERRER.toHexString(),
+            referral_bonus_eligible: true,
+          }),
         })),
       } as never,
       feeRateModel: {
@@ -469,6 +498,7 @@ describe('buildReferralBonusHook onAttributed', () => {
       refereeUserId: REFEREE,
       sourceRawPayout: 200,
       sourceCurrency: 'THB',
+      sourceConversionStatus: 'approved',
       sourceConversionId: 42,
       sourcePayoutKey: 'legacy:purchase:conversion:42',
     };
@@ -511,7 +541,10 @@ describe('the referral bonus stops at one link (#2352)', () => {
           findById: jest.fn((id: unknown) => {
             lookedUp.push(String(id));
             return {
-              lean: async () => ({ referred_by: chain[String(id)] ?? null }),
+              lean: async () => ({
+                referred_by: chain[String(id)] ?? null,
+                referral_bonus_eligible: true,
+              }),
             };
           }),
         } as never,
@@ -542,6 +575,7 @@ describe('the referral bonus stops at one link (#2352)', () => {
       refereeUserId: C.toHexString(),
       sourceRawPayout: 100,
       sourceCurrency: 'THB',
+      sourceConversionStatus: 'approved',
       sourceConversionId: 900,
       sourcePayoutKey: 'legacy:purchase:conversion:900',
     });
@@ -562,6 +596,7 @@ describe('the referral bonus stops at one link (#2352)', () => {
       refereeUserId: C.toHexString(),
       sourceRawPayout: 100,
       sourceCurrency: 'THB',
+      sourceConversionStatus: 'approved',
       sourceConversionId: 900,
       sourcePayoutKey: 'legacy:purchase:conversion:900',
     });
@@ -612,7 +647,10 @@ describe('the bonus is a share of what the friend actually receives', () => {
   const deps = (fee: Record<string, unknown>) => ({
     userModel: {
       findById: jest.fn(() => ({
-        lean: async () => ({ referred_by: REFERRER.toHexString() }),
+        lean: async () => ({
+          referred_by: REFERRER.toHexString(),
+          referral_bonus_eligible: true,
+        }),
       })),
     } as never,
     feeRateModel: {
@@ -644,6 +682,7 @@ describe('the bonus is a share of what the friend actually receives', () => {
       refereeUserId: REFEREE,
       sourceRawPayout: 200,
       sourceCurrency: 'THB',
+      sourceConversionStatus: 'approved',
       sourceConversionId: 42,
       sourcePayoutKey: 'legacy:purchase:conversion:42',
       sourceDatetimeConversion: CAPPED_ERA,
@@ -735,6 +774,7 @@ describe('the bonus is a share of what the friend actually receives', () => {
       refereeUserId: REFEREE,
       sourceRawPayout: 200,
       sourceCurrency: 'THB',
+      sourceConversionStatus: 'approved',
       sourceConversionId: 42,
       sourcePayoutKey: 'legacy:purchase:conversion:42',
       sourceDatetimeConversion: CAPPED_ERA,
@@ -769,7 +809,10 @@ describe('the operator can stop referral payouts without a deploy', () => {
   const deps = (paused: boolean) => ({
     userModel: {
       findById: jest.fn(() => ({
-        lean: async () => ({ referred_by: REFERRER.toHexString() }),
+        lean: async () => ({
+          referred_by: REFERRER.toHexString(),
+          referral_bonus_eligible: true,
+        }),
       })),
     } as never,
     feeRateModel: {
@@ -793,6 +836,7 @@ describe('the operator can stop referral payouts without a deploy', () => {
     sourceRawPayout: 200,
     sourceCurrency: 'THB',
     sourceConversionId: 42,
+    sourceConversionStatus: 'approved',
     sourcePayoutKey: 'legacy:purchase:conversion:42',
   };
 
@@ -808,17 +852,26 @@ describe('the operator can stop referral payouts without a deploy', () => {
     expect(result.status).toBe('paid');
   });
 
-  /**
-   * The property that must never be lost. The env var is opt-in precisely so a
-   * missing or mistyped value cannot start moving money; a database brake set
-   * to "not paused" must not be able to override that.
-   */
-  it('given the env kill-switch is off > then an unpaused brake cannot start payouts', async () => {
-    process.env.REFERRAL_BONUS_ENABLED = '';
-
+  it('given the emergency brake is off and the friend is eligible > then payouts run', async () => {
     const result = await buildReferralBonusHook(deps(false))(purchase);
 
-    expect(result.status).not.toBe('paid');
+    expect(result.status).toBe('paid');
+  });
+
+  it('given the friend has no eligibility stamp > then settles ineligible (#3101 case 2)', async () => {
+    const d = deps(false);
+    d.userModel = {
+      findById: jest.fn(() => ({
+        lean: async () => ({
+          referred_by: REFERRER.toHexString(),
+          referral_bonus_eligible: false,
+        }),
+      })),
+    } as never;
+
+    const result = await buildReferralBonusHook(d)(purchase);
+
+    expect(result.status).toBe('ineligible');
   });
 });
 
@@ -850,7 +903,10 @@ describe('buildReferralBonusHook > the cap is resolved only once a payout is pos
     const hook = buildReferralBonusHook({
       userModel: {
         findById: jest.fn(() => ({
-          lean: async () => ({ referred_by: REFERRER.toHexString() }),
+          lean: async () => ({
+            referred_by: REFERRER.toHexString(),
+            referral_bonus_eligible: true,
+          }),
         })),
       } as never,
       feeRateModel: {
@@ -878,28 +934,22 @@ describe('buildReferralBonusHook > the cap is resolved only once a payout is pos
     refereeUserId: REFEREE,
     sourceRawPayout: 200,
     sourceCurrency: 'THB',
+    sourceConversionStatus: 'approved',
     sourceConversionId: 42,
     sourcePayoutKey: 'legacy:purchase:conversion:42',
     sourceMaxCap,
   });
 
-  it.each([
-    ['switched off', '', false],
-    ['paused by an operator', 'true', true],
-  ])(
-    'given payouts are %s > then it answers disabled without asking for the cap',
-    async (_label, flag, paused) => {
-      process.env.REFERRAL_BONUS_ENABLED = flag;
-      const cap = unreadableCap();
-      const { hook, conversionModel } = harness(paused);
+  it('given the emergency pause is on > then it answers disabled without asking for the cap', async () => {
+    const cap = unreadableCap();
+    const { hook, conversionModel } = harness(true);
 
-      await expect(hook(purchase(cap) as never)).resolves.toEqual({
-        status: 'disabled',
-      });
-      expect(cap).not.toHaveBeenCalled();
-      expect(conversionModel.updateOne).not.toHaveBeenCalled();
-    },
-  );
+    await expect(hook(purchase(cap) as never)).resolves.toEqual({
+      status: 'disabled',
+    });
+    expect(cap).not.toHaveBeenCalled();
+    expect(conversionModel.updateOne).not.toHaveBeenCalled();
+  });
 
   it('given payouts are on > then an unreadable cap fails closed and credits nobody', async () => {
     const cap = unreadableCap();
@@ -932,7 +982,10 @@ describe('buildReferralBonusHook > the programme start line, end to end', () => 
     buildReferralBonusHook({
       userModel: {
         findById: jest.fn(() => ({
-          lean: async () => ({ referred_by: REFERRER.toHexString() }),
+          lean: async () => ({
+            referred_by: REFERRER.toHexString(),
+            referral_bonus_eligible: true,
+          }),
         })),
       } as never,
       feeRateModel: {
@@ -963,6 +1016,7 @@ describe('buildReferralBonusHook > the programme start line, end to end', () => 
       refereeUserId: REFEREE,
       sourceRawPayout: 100,
       sourceCurrency: 'THB',
+      sourceConversionStatus: 'approved',
       sourceConversionId: 1,
       sourcePayoutKey: 'legacy:purchase:conversion:1',
       sourceApprovedAt: new Date('2026-09-30T23:00:00.000Z'),
@@ -985,6 +1039,7 @@ describe('buildReferralBonusHook > the programme start line, end to end', () => 
       refereeUserId: REFEREE,
       sourceRawPayout: 100,
       sourceCurrency: 'THB',
+      sourceConversionStatus: 'approved',
       sourceConversionId: 2,
       sourcePayoutKey: 'legacy:purchase:conversion:2',
       sourceApprovedAt: new Date('2026-10-15T00:00:00.000Z'),
@@ -1016,6 +1071,7 @@ describe("buildReferralBonusHook > what the friend's ten counts", () => {
         findById: jest.fn(() => ({
           lean: async () => ({
             referred_by: REFERRER.toHexString(),
+            referral_bonus_eligible: true,
             createdAt: new Date('2026-11-03T00:00:00.000Z'),
           }),
         })),
@@ -1034,6 +1090,7 @@ describe("buildReferralBonusHook > what the friend's ten counts", () => {
       refereeUserId: REFEREE,
       sourceRawPayout: 100,
       sourceCurrency: 'THB',
+      sourceConversionStatus: 'approved',
       sourceConversionId: 9,
       sourcePayoutKey: 'legacy:purchase:conversion:9',
       sourceApprovedAt: new Date('2026-12-05T00:00:00.000Z'),

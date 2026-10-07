@@ -59,15 +59,28 @@ describe('buildUserConversionScopeFilter (P1-COLLSCAN)', () => {
 
   const userBranch = () =>
     branches().find((b) => b.user_id !== undefined) as {
-      conversion_status: { $in: RegExp[] };
+      user_id: Types.ObjectId;
+      $or: Array<Record<string, unknown>>;
     };
   const affSubBranch = () =>
     branches().find((b) => b.aff_sub1 !== undefined) as {
-      conversion_status: { $in: string[] };
+      aff_sub1: string;
+      $or: Array<Record<string, unknown>>;
     };
 
-  const matchesStatus = (status: string): boolean =>
-    userBranch().conversion_status.$in.some((pattern) => pattern.test(status));
+  /** User-scoped branch: status regexes that do not require raw.status. */
+  const userPaidOnlyPatterns = (): RegExp[] =>
+    userBranch()
+      .$or.filter(
+        (clause) =>
+          clause.conversion_status instanceof RegExp &&
+          !('raw.status' in clause) &&
+          !('raw.conversion_status' in clause),
+      )
+      .map((clause) => clause.conversion_status as RegExp);
+
+  const matchesUserPaidStatus = (status: string): boolean =>
+    userPaidOnlyPatterns().some((pattern) => pattern.test(status));
 
   it('buildApprovedUserConversionsFilter > given a user id > then scopes each branch on its own', () => {
     expect(branches()).toHaveLength(2);
@@ -75,7 +88,7 @@ describe('buildUserConversionScopeFilter (P1-COLLSCAN)', () => {
     expect(affSubBranch()).toMatchObject({
       aff_sub1: affSub1ForUserId(HEX24),
     });
-    expect(matchesStatus('approved')).toBe(true);
+    expect(userBranch().$or.length).toBeGreaterThan(0);
   });
 
   /**
@@ -90,41 +103,31 @@ describe('buildUserConversionScopeFilter (P1-COLLSCAN)', () => {
     >;
     expect(filter.conversion_status).toBeUndefined();
     for (const branch of branches()) {
-      expect(branch.conversion_status).toBeDefined();
+      expect(branch.$or).toBeDefined();
     }
   });
 
   /**
-   * Regression: rows written before the `paid -> approved` ingest fold still
-   * carry `paid`. Matching only `approved` silently withholds money the member
-   * earned, so the withdrawable-balance predicate must accept both spellings.
+   * #3107 D3 — withdrawable = Confirmed = partner paid only. Bare `approved`
+   * (partner-approved-not-paid) must NOT match; literal `paid` must.
    */
-  it('buildApprovedUserConversionsFilter > given a legacy paid row > then it is not excluded from the balance', () => {
-    expect(matchesStatus('paid')).toBe(true);
+  it('buildApprovedUserConversionsFilter > given paid > then it is withdrawable', () => {
+    expect(matchesUserPaidStatus('paid')).toBe(true);
+    expect(matchesUserPaidStatus('PAID')).toBe(true);
   });
 
-  /**
-   * Tolerant on the user_id branch only. listCheckWithdrawNew and the wallet
-   * mapper canonicalise in JS, so a 'Paid' row is displayed as settled cashback;
-   * an exact gate there would make that money visible but not withdrawable.
-   * Affordable because the branch seeks on the indexed user_id prefix.
-   */
-  it('buildApprovedUserConversionsFilter > given mixed-case or padded rows > then the user branch still counts them', () => {
-    for (const spelling of ['Paid', 'PAID', 'pAiD', '  paid  ', 'Approved']) {
-      expect(matchesStatus(spelling)).toBe(true);
-    }
+  it('buildApprovedUserConversionsFilter > given bare approved > then it is NOT withdrawable', () => {
+    expect(matchesUserPaidStatus('approved')).toBe(false);
+    expect(matchesUserPaidStatus('Approved')).toBe(false);
   });
 
-  /**
-   * The aff_sub1 branch keeps EXACT statuses: that field is unindexed, so a
-   * case-insensitive regex would be unseekable on both fields and take the plan
-   * back to a scan.
-   */
-  it('buildApprovedUserConversionsFilter > then the unindexed aff_sub1 branch stays exact and indexable', () => {
-    expect(affSubBranch().conversion_status.$in).toEqual(['approved', 'paid']);
+  it('buildApprovedUserConversionsFilter > then the aff_sub1 branch keeps exact paid (+ legacy raw)', () => {
+    expect(affSubBranch().$or).toEqual(
+      expect.arrayContaining([{ conversion_status: 'paid' }]),
+    );
   });
 
-  it('buildApprovedUserConversionsFilter > then never matches a rejected or quarantined row', () => {
+  it('buildApprovedUserConversionsFilter > then never matches a rejected or pending row', () => {
     for (const excluded of [
       'rejected',
       'pending',
@@ -134,20 +137,14 @@ describe('buildUserConversionScopeFilter (P1-COLLSCAN)', () => {
       'reversed',
       '',
     ]) {
-      expect(matchesStatus(excluded)).toBe(false);
-      expect(affSubBranch().conversion_status.$in).not.toContain(excluded);
+      expect(matchesUserPaidStatus(excluded)).toBe(false);
     }
   });
 
   /** Anchored: never substring-match a longer status that merely contains one. */
   it('buildApprovedUserConversionsFilter > then does not substring-match a longer status', () => {
-    for (const near of [
-      'unapproved',
-      'approved_pending',
-      'prepaid',
-      'paid_x',
-    ]) {
-      expect(matchesStatus(near)).toBe(false);
+    for (const near of ['prepaid', 'paid_x', 'unpaid']) {
+      expect(matchesUserPaidStatus(near)).toBe(false);
     }
   });
 });

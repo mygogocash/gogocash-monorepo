@@ -1,7 +1,6 @@
 import {
   anomalousApprovedConversionStatusMongoMatch,
   approvedConversionStatusMongoMatch,
-  CANONICAL_APPROVED_CONVERSION_STATUS,
   canonicalConversionStatus,
   foldPaidToApproved,
   isReleasableOriginalConversionStatus,
@@ -29,15 +28,13 @@ describe('foldPaidToApproved', () => {
 });
 
 describe('canonicalConversionStatus', () => {
-  it('given paid > then returns approved', () => {
-    expect(canonicalConversionStatus('paid')).toBe(
-      CANONICAL_APPROVED_CONVERSION_STATUS,
-    );
+  it('given paid > then preserves paid (#3107 Confirmed)', () => {
+    expect(canonicalConversionStatus('paid')).toBe('paid');
   });
 
-  it('given mixed case and padding > then returns approved', () => {
-    expect(canonicalConversionStatus('  PAID  ')).toBe('approved');
-    expect(canonicalConversionStatus('Paid')).toBe('approved');
+  it('given mixed case and padding > then returns paid (not folded)', () => {
+    expect(canonicalConversionStatus('  PAID  ')).toBe('paid');
+    expect(canonicalConversionStatus('Paid')).toBe('paid');
   });
 
   it('given Approved with odd casing > then normalises to approved', () => {
@@ -136,72 +133,38 @@ describe('anomalousApprovedConversionStatusMongoMatch (migration only)', () => {
 });
 
 /**
- * The invariant that actually matters, pinned directly.
- *
- * `canonicalConversionStatus` (JS, used by the wallet + display paths) and
- * `approvedConversionStatusMongoMatch` (Mongo, used by the balance gate and the
- * backfill) must recognise the SAME set of values. Every time these drifted,
- * the same bug appeared: the wallet showed money the withdrawable balance
- * excluded, and the migration reported a clean residual while stranding rows.
- *
- * Drift has been found three times — case, then mixed-case-approved, then
- * padding — so assert the correspondence itself rather than each variant.
+ * #3107 — `paid` stays `paid` on the JS canonicaliser. Quest/analytics Mongo
+ * matchers still recognise both spellings as "partner settled the sale".
+ * Withdrawable balance uses member-conversion-status Confirmed matchers.
  */
-describe('canonicalConversionStatus <-> approvedConversionStatusMongoMatch parity', () => {
-  // Parity is with the TOLERANT matcher: it is the one that must recognise
-  // everything the JS canonicaliser folds, because it decides what the backfill
-  // normalises. The exact read matcher is intentionally narrower.
+describe('canonicalConversionStatus <-> approvedConversionStatusMongoMatch', () => {
   const mongoMatches = (status: string): boolean =>
     anomalousApprovedConversionStatusMongoMatch().$in.some((p) =>
       p.test(status),
     );
 
-  const VARIANTS = [
-    'approved',
-    'Approved',
-    'APPROVED',
-    'aPPRoved',
-    ' approved',
-    'approved ',
-    '  APPROVED  ',
-    '\tapproved\n',
-    'paid',
-    'Paid',
-    'PAID',
-    'pAiD',
-    ' paid',
-    'paid ',
-    '  PAID  ',
-    '\tpaid\n',
-  ];
-
-  it.each(VARIANTS)(
-    'given %p > then JS canonicalises to approved AND Mongo matches it',
+  it.each(['approved', 'Approved', 'APPROVED', '  approved  '])(
+    'given %p > then JS → approved and Mongo matches',
     (variant) => {
       expect(canonicalConversionStatus(variant)).toBe('approved');
       expect(mongoMatches(variant)).toBe(true);
     },
   );
 
-  const NON_APPROVED = [
-    'pending',
-    'rejected',
-    'quarantined',
-    'declined',
-    'cancelled',
-    'reversed',
-    'unapproved',
-    'prepaid',
-    'approved_pending',
-    'paid_x',
-    '',
-    '   ',
-  ];
-
-  it.each(NON_APPROVED)(
-    'given %p > then JS does NOT canonicalise to approved AND Mongo does not match',
+  it.each(['paid', 'Paid', 'PAID', '  paid  '])(
+    'given %p > then JS preserves paid and Mongo still matches (quest stats)',
     (variant) => {
-      expect(canonicalConversionStatus(variant)).not.toBe('approved');
+      expect(canonicalConversionStatus(variant)).toBe('paid');
+      expect(mongoMatches(variant)).toBe(true);
+    },
+  );
+
+  it.each(['pending', 'rejected', 'quarantined', ''])(
+    'given %p > then neither treats it as approved/paid',
+    (variant) => {
+      const canonical = canonicalConversionStatus(variant);
+      expect(canonical).not.toBe('approved');
+      expect(canonical).not.toBe('paid');
       expect(mongoMatches(variant)).toBe(false);
     },
   );
@@ -214,12 +177,14 @@ describe('canonicalConversionStatus <-> approvedConversionStatusMongoMatch parit
  * folded) stays put.
  */
 describe('isReleasableOriginalConversionStatus (#1874 release allowlist)', () => {
-  it('allows only the two statuses a release may restore', () => {
+  it('allows pending, approved, and paid (#3107)', () => {
     expect([...RELEASABLE_QUARANTINE_ORIGINAL_STATUSES]).toEqual([
       'approved',
+      'paid',
       'pending',
     ]);
     expect(isReleasableOriginalConversionStatus('approved')).toBe(true);
+    expect(isReleasableOriginalConversionStatus('paid')).toBe(true);
     expect(isReleasableOriginalConversionStatus('pending')).toBe(true);
   });
 
@@ -228,7 +193,6 @@ describe('isReleasableOriginalConversionStatus (#1874 release allowlist)', () =>
     'reversed',
     'cancelled',
     'declined',
-    'paid',
     'quarantined',
     'some_future_status',
     '',

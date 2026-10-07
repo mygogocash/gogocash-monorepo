@@ -610,6 +610,9 @@ describe('API route inventory', () => {
     //   decisions that needed a developer script: held conversions, contested
     //   MyCashback ownership, Involve refresh from partner. Every write is
     //   preview → confirm → idempotent apply, HQ-only, audited.
+    // 2026-10-07: #3108 adds GET /admin/money-operations/unclaimed-conversions
+    //   (+1 path, +1 total, +1 role_gated) — viewer alias of held-conversions
+    //   for Conversion management → Unclaimed / to check.
     // 2026-09-28: #2835 adds ShopLinksController (+1 controller) at
     //   /admin/shop-links: GET and POST /, GET /programmes, GET and PATCH
     //   /{id} (+3 paths, +5 total, +5 role_gated). Reads are `viewer`;
@@ -662,6 +665,13 @@ describe('API route inventory', () => {
     // 2026-10-07: #3100 adds GET /point/catchup-purchase-ggq (+1 path, +1
     //   total, +1 role_gated) — superadmin dry-run list of approved purchases
     //   that still owe GGQ points. Read only; apply stays on the CLI.
+    // 2026-10-07: #3132 / #3127 H1 adds UniversalSearchController (+1
+    //   controller) with GET /admin/universal-search (+1 path, +1 total, +1
+    //   role_gated) — `viewer` + RateLimitGuard; seed+expand read of order /
+    //   partner / claim / member into a linked chain. Audited as
+    //   universal_search.viewed. No writes.
+    // 2026-10-07: #3108 adds GET /admin/money-operations/unclaimed-conversions
+    //   (+1 path, +1 total, +1 role_gated) — viewer alias of held-conversions.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -672,13 +682,16 @@ describe('API route inventory', () => {
       // (value preview + admin console: +7 total, +1 controller, +7 paths,
       // +0 public, +1 authenticated, +6 role_gated).
       // main after #3103: 624/102/540/96/136/385. #3100 catch-up GET adds
-      // +1 path / +1 total / +1 role_gated on PointController.
-      total: 625,
-      controllers: 102,
-      paths: 541,
+      // +1 path / +1 total / +1 role_gated on PointController. #3132 adds
+      // +1 controller / +1 path / +1 total / +1 role_gated for universal-search
+      // → 626/103/542/387. #3108 Unclaimed alias adds another +1 path / +1
+      // total / +1 role_gated → 627/103/543/388.
+      total: 627,
+      controllers: 103,
+      paths: 543,
       public: 96,
       authenticated: 136,
-      role_gated: 386,
+      role_gated: 388,
       partner_scoped: 1,
       internal: 6,
     });
@@ -700,13 +713,15 @@ describe('API route inventory', () => {
     );
   });
 
-  // #2889: the eight money-operation routes counted above. Reads of the held
-  // list are `viewer`; every preview and write sits above it, and the
-  // month-wide Involve apply sits at `superadmin` like the task it wraps.
+  // #2889 / #3108: the nine money-operation routes counted above (held list +
+  // Unclaimed alias). Reads of the held/unclaimed list are `viewer`; every
+  // preview and write sits above it, and the month-wide Involve apply sits at
+  // `superadmin` like the task it wraps.
   it('classifies the admin money-operation routes', () => {
     const admin = ['AuthAdminGuard', 'RolesGuard'];
     for (const [method, path, role] of [
       ['GET', '/admin/money-operations/held-conversions', 'viewer'],
+      ['GET', '/admin/money-operations/unclaimed-conversions', 'viewer'],
       ['POST', '/admin/money-operations/held-conversions/preview', 'approver'],
       ['POST', '/admin/money-operations/held-conversions/decide', 'approver'],
       ['GET', '/admin/money-operations/mycashback/stranded', 'approver'],
@@ -743,6 +758,18 @@ describe('API route inventory', () => {
       classification: 'role-gated',
       guards: ['AuthAdminGuard', 'RolesGuard'],
       roles: ['superadmin'],
+    });
+  });
+
+  // #3132 / #3127 H1: one admin search box — order / partner / claim /
+  // member → linked chain. Read only; RateLimitGuard like tracking-links.
+  it('classifies the admin universal-search route', () => {
+    expect(
+      findRoute(inventory, 'GET', '/admin/universal-search'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
+      roles: ['viewer'],
     });
   });
 

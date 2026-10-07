@@ -5,12 +5,10 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 /**
- * The payouts control.
+ * The referral bonus switch (#3101).
  *
- * Worth a test because it is the one control on this page that stops money,
- * and it was a tick box reading "Pause payouts" beside a tile reading
- * "Running" — the operator had to hold the inverse of what the screen said.
- * These lock the switch to the plain reading: ON is paying.
+ * One admin control for whether NEW sign-ups qualify. Turning it off must not
+ * be described as "pause all payouts" — friends already stamped keep earning.
  */
 
 const api = vi.hoisted(() => ({
@@ -31,6 +29,7 @@ const REWARD = {
   inviter_max_cap: 0,
   inviter_max_conversions: 10,
   friend_purchase_window_days: 90,
+  referral_bonus_enabled: false,
   referral_bonus_paused: false,
 };
 
@@ -39,41 +38,39 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-async function openEditor(paused: boolean) {
+async function openEditor(enabled: boolean) {
   api.default.get.mockResolvedValue({
-    reward: { ...REWARD, referral_bonus_paused: paused },
+    reward: { ...REWARD, referral_bonus_enabled: enabled },
   });
   render(
     <QueryClientProvider client={new QueryClient()}>
       <InviterRewardSection />
     </QueryClientProvider>,
   );
-  await waitFor(() => expect(screen.getByText("Payouts")).toBeTruthy());
+  await waitFor(() => expect(screen.getByText("Referral bonus")).toBeTruthy());
   await userEvent.click(screen.getByRole("button", { name: "Edit" }));
 }
 
-describe("InviterRewardSection payouts control", () => {
-  it("given payouts are running > then the switch reads Running, not Pause", async () => {
+describe("InviterRewardSection referral bonus switch (#3101)", () => {
+  it("given the bonus is off > then the switch reads Off", async () => {
     await openEditor(false);
 
-    expect(screen.getByText("Running")).toBeTruthy();
+    expect(screen.getByText("Off")).toBeTruthy();
     expect(screen.queryByText("Pause payouts")).toBeNull();
-    expect(screen.queryByRole("checkbox")).toBeNull();
   });
 
-  it("given payouts are paused > then the same control reads Paused", async () => {
+  it("given the bonus is on > then the same control reads On", async () => {
     await openEditor(true);
 
-    expect(screen.getByText("Paused")).toBeTruthy();
+    expect(screen.getByText("On")).toBeTruthy();
   });
 
-  it("given the switch is turned off > then the saved settings pause payouts", async () => {
-    api.default.saveReferralProgramme.mockResolvedValue({ reward: REWARD });
+  it("given the switch is turned on > then the saved settings enable new sign-ups", async () => {
+    api.default.saveReferralProgramme.mockResolvedValue({
+      reward: { ...REWARD, referral_bonus_enabled: true },
+    });
     await openEditor(false);
 
-    // The control itself, not its label text: the shared Switch wraps its
-    // button in a <label> whose own click is forwarded to that button, so a
-    // click on the words toggles twice and lands back where it started.
     await userEvent.click(screen.getByRole("switch"));
     await userEvent.click(screen.getByRole("button", { name: /Save/ }));
 
@@ -81,7 +78,6 @@ describe("InviterRewardSection payouts control", () => {
       expect(api.default.saveReferralProgramme).toHaveBeenCalled(),
     );
     const sent = api.default.saveReferralProgramme.mock.calls[0]?.[0];
-    // OFF means paused. The inversion lives here and nowhere else.
-    expect(sent).toMatchObject({ referral_bonus_paused: true });
+    expect(sent).toMatchObject({ referral_bonus_enabled: true });
   });
 });

@@ -1,5 +1,5 @@
 {
-  "contract_version": 1,
+  "contract_version": 2,
   "transform_version": 0,
   "relation": "v1",
   "namespace": {
@@ -66,6 +66,23 @@
           "ref": "apps/api/src/fx/schemas/fx-rate-snapshot.schema.ts#FxRateSnapshotSchema"
         }
       ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "period"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
       "source": "code"
     },
     {

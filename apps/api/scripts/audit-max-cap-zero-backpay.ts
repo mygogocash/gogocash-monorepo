@@ -24,8 +24,9 @@
  *     points, one half-up rounding per amount, integer sums. The wallet itself
  *     computes in floats, so a single row can differ from what it displays by
  *     at most 0.01;
- *   - split by status: approved/paid = withdrawable now, pending = later,
- *     anything else (rejected, reversed ...) = counted, never summed;
+ *   - split by status (#3107): paid = Confirmed / withdrawable now;
+ *     approved or pending = pending later; anything else (rejected,
+ *     reversed ...) = counted, never summed;
  *   - referral: purchases whose inviter bonus was settled `zero_bonus` and
  *     whose friend net is now above 0 - the rows the daily referral debt note
  *     will start showing as owed (`rounded_away`). Valued like the engine's
@@ -148,8 +149,9 @@ const emptyBucket = (): Bucket => ({
 });
 
 function bucketOf(status: string): BackpayBucketName {
-  if (status === 'approved') return 'withdrawable_now';
-  if (status === 'pending') return 'pending_later';
+  // #3107 Confirmed = partner paid only; approved-not-paid stays pending.
+  if (status === 'paid') return 'withdrawable_now';
+  if (status === 'approved' || status === 'pending') return 'pending_later';
   return 'not_payable';
 }
 

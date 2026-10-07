@@ -298,7 +298,7 @@ describe('JobService conversion source writes', () => {
       delete process.env.INVOLVE_RECONCILIATION_ENABLED;
     });
 
-    it('with includeAllPending, also pulls Pending months older than the lookback (#3098)', async () => {
+    it('with includeByStatus, pulls Pending + Confirmed 30d + Rejected 90d + open claims (#3110)', async () => {
       const involveService = {
         getConversionRange: jest.fn().mockResolvedValue({
           data: { data: [], nextPage: false },
@@ -307,12 +307,29 @@ describe('JobService conversion source writes', () => {
       const conversionIngestService = {
         upsertFromAuthoritativePull: jest.fn(),
       };
+      // Four aggregate calls: pending, confirmed-recent, rejected-recent.
       const conversionModel = {
+        aggregate: jest
+          .fn()
+          .mockReturnValueOnce({
+            exec: jest
+              .fn()
+              .mockResolvedValue([{ _id: '2026-01' }, { _id: '2026-05' }]),
+          })
+          .mockReturnValueOnce({
+            exec: jest.fn().mockResolvedValue([{ _id: '2026-09' }]),
+          })
+          .mockReturnValueOnce({
+            exec: jest.fn().mockResolvedValue([{ _id: '2026-08' }]),
+          }),
+      };
+      const missionOrderModel = {
         aggregate: jest.fn().mockReturnValue({
-          exec: jest
-            .fn()
-            .mockResolvedValue([{ _id: '2026-01' }, { _id: '2026-05' }]),
+          exec: jest.fn().mockResolvedValue([{ _id: '2026-03' }]),
         }),
+      };
+      const partnerHealth = {
+        recordRun: jest.fn().mockResolvedValue({ alert: null }),
       };
       const service = new JobService(
         involveService as never,
@@ -321,38 +338,111 @@ describe('JobService conversion source writes', () => {
         undefined,
         undefined,
         conversionModel as never,
+        missionOrderModel as never,
+        partnerHealth as never,
       );
 
       jest.useFakeTimers();
       jest.setSystemTime(new Date('2026-10-07T12:00:00.000Z'));
       try {
         const result = await service.reconcileInvolveHistoricalCohorts({
-          monthsBack: 4,
-          includeAllPending: true,
+          includeByStatus: true,
         });
 
         expect(result.selectedCohorts).toEqual([
           '2026-01',
+          '2026-03',
           '2026-05',
-          '2026-07',
           '2026-08',
           '2026-09',
-          '2026-10',
         ]);
-        expect(involveService.getConversionRange).toHaveBeenCalledTimes(6);
+        expect(involveService.getConversionRange).toHaveBeenCalledTimes(5);
         expect(involveService.getConversionRange).toHaveBeenCalledWith(
           { page: 1, limit: 100 },
           { start_date: '2026-01-01', end_date: '2026-01-31' },
           undefined,
         );
-        expect(involveService.getConversionRange).toHaveBeenCalledWith(
-          { page: 1, limit: 100 },
-          { start_date: '2026-05-01', end_date: '2026-05-31' },
-          undefined,
-        );
+        expect(partnerHealth.recordRun).toHaveBeenCalledWith({
+          kind: 'ok',
+          ingested: 0,
+        });
       } finally {
         jest.useRealTimers();
       }
+    });
+
+    it('includeAllPending remains a synonym for status-based selection (#3098 compat)', async () => {
+      const involveService = {
+        getConversionRange: jest.fn().mockResolvedValue({
+          data: { data: [], nextPage: false },
+        }),
+      };
+      const conversionModel = {
+        aggregate: jest.fn().mockReturnValue({
+          exec: jest.fn().mockResolvedValue([{ _id: '2026-01' }]),
+        }),
+      };
+      const missionOrderModel = {
+        aggregate: jest.fn().mockReturnValue({
+          exec: jest.fn().mockResolvedValue([]),
+        }),
+      };
+      const service = new JobService(
+        involveService as never,
+        { upsertFromAuthoritativePull: jest.fn() } as never,
+        {} as never,
+        undefined,
+        undefined,
+        conversionModel as never,
+        missionOrderModel as never,
+      );
+
+      jest.useFakeTimers();
+      jest.setSystemTime(new Date('2026-10-07T12:00:00.000Z'));
+      try {
+        const result = await service.reconcileInvolveHistoricalCohorts({
+          includeAllPending: true,
+        });
+        expect(result.selectedCohorts).toContain('2026-01');
+        // No 4-month blanket — Confirmed/Rejected only via their windows.
+        expect(result.selectedCohorts).not.toContain('2026-07');
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('fails the whole run when one cohort month fails (#3110)', async () => {
+      const involveService = {
+        getConversionRange: jest
+          .fn()
+          .mockResolvedValueOnce({
+            data: { data: [], nextPage: false },
+          })
+          .mockRejectedValueOnce(new Error('Involve 502')),
+      };
+      const partnerHealth = {
+        recordRun: jest.fn().mockResolvedValue({ alert: null }),
+      };
+      const service = new JobService(
+        involveService as never,
+        { upsertFromAuthoritativePull: jest.fn() } as never,
+        {} as never,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        partnerHealth as never,
+      );
+
+      await expect(
+        service.reconcileInvolveHistoricalCohorts({
+          cohorts: ['2026-01', '2026-02'],
+        }),
+      ).rejects.toThrow('Involve 502');
+      expect(partnerHealth.recordRun).toHaveBeenCalledWith({
+        kind: 'failed',
+        reason: 'Involve 502',
+      });
     });
 
     it('reconcileInvolveCohortRange pulls an exact inclusive range for one-offs', async () => {

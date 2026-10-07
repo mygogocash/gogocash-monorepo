@@ -597,10 +597,10 @@ describe('ConversionIngestService', () => {
       sale_amount: '5000',
     };
 
-    it('given a postback whose user+offer has an issued mint > stays approved', async () => {
+    it('given a postback whose user+offer has an issued mint > stays paid (#3107)', async () => {
       const { service, captured } = buildService(true);
       await service.upsertFromPostback(query);
-      expect(captured[0].conversion_status).toBe('approved');
+      expect(captured[0].conversion_status).toBe('paid');
       expect(captured[0].flagged).toBeUndefined();
     });
 
@@ -609,6 +609,52 @@ describe('ConversionIngestService', () => {
       await service.upsertFromPostback(query);
       expect(captured[0].conversion_status).toBe('quarantined');
       expect(captured[0].flag_reason).toBe('unmatched_attribution');
+    });
+
+    it('given a prior reviewed release > re-read does not re-quarantine (#3108)', async () => {
+      const { service, captured } = buildService(false, undefined, {
+        conversion_id: '999',
+        raw: {
+          released_at: '2026-10-02T10:00:00.000Z',
+          released_by: 'ops@gogocash.co',
+          original_conversion_status: 'approved',
+        },
+      });
+      await service.upsertFromPostback(query);
+      // #3361: Involve `paid` stays paid (Confirmed). The shared query is
+      // `status: 'paid'`; folding it to `approved` was the pre-#3361 defect.
+      expect(captured[0].conversion_status).toBe('paid');
+      expect(captured[0].flag_reason).toBeUndefined();
+      expect(captured[0].raw).toEqual(
+        expect.objectContaining({
+          released_at: '2026-10-02T10:00:00.000Z',
+          released_by: 'ops@gogocash.co',
+          original_conversion_status: 'approved',
+        }),
+      );
+    });
+
+    it('given a prior claim-attach > untagged re-read stays attributed (#3108)', async () => {
+      const { service, captured } = buildService(false, undefined, {
+        conversion_id: '999',
+        raw: {
+          claim_attached_at: '2026-10-02T10:00:00.000Z',
+          claim_attached_by: 'ops@gogocash.co',
+          claim_attached_user_id: USER_HEX,
+        },
+      });
+      await service.upsertFromPostback({
+        ...query,
+        aff_sub: '',
+      });
+      expect(captured[0].conversion_status).toBe('paid');
+      expect(captured[0].aff_sub1).toBe(`user_id:${USER_HEX}`);
+      expect(captured[0].raw).toEqual(
+        expect.objectContaining({
+          claim_attached_user_id: USER_HEX,
+          claim_attached_by: 'ops@gogocash.co',
+        }),
+      );
     });
 
     /**
@@ -654,7 +700,7 @@ describe('ConversionIngestService', () => {
       });
 
       expect(captured[0]).toMatchObject({
-        conversion_status: 'approved',
+        conversion_status: 'paid',
         attribution_source: 'shop_detail_manual',
         activation_event_id: activationId,
         catalog_offer_id: 116955730846111,
@@ -807,7 +853,7 @@ describe('ConversionIngestService', () => {
         });
 
         expect(captured[0]).toMatchObject({
-          conversion_status: 'approved',
+          conversion_status: 'paid',
           attribution_source: 'shop_detail_manual',
           ...MANUAL_CATALOG_POLICY,
         });
@@ -891,7 +937,7 @@ describe('ConversionIngestService', () => {
       expect(captured[0].conversion_status).not.toBe('approved');
     });
 
-    it('given a legacy mint row with no `source` field > still counts as an issued mint and stays approved', async () => {
+    it('given a legacy mint row with no `source` field > still counts as an issued mint and stays paid', async () => {
       // Deeplink rows minted before the `source` field existed (commit
       // c6524b0d, 2026-07-13) have no `source` key at all — not `source: null`,
       // simply absent. `findOne({ source: 'involve' })` never matches a
@@ -942,11 +988,11 @@ describe('ConversionIngestService', () => {
       await service.upsertFromPostback(query);
 
       expect(deeplinkModel.exists).toHaveBeenCalled();
-      expect(captured[0].conversion_status).toBe('approved');
+      expect(captured[0].conversion_status).toBe('paid');
       expect(captured[0].flagged).toBeUndefined();
     });
 
-    it('given an Xtra click-registration row instead of a mint > counts as attributable and stays approved', async () => {
+    it('given an Xtra click-registration row instead of a mint > counts as attributable and stays paid', async () => {
       // Involve Xtra "Shop Now" deliberately never mints (#711 REQ-ATTR-1 — the
       // /deeplink/generate cap), so there is no `source: 'involve'` deeplink to
       // find. `POST /involve/xtra-click` records the click under its own source
@@ -998,7 +1044,7 @@ describe('ConversionIngestService', () => {
 
       await service.upsertFromPostback(query);
 
-      expect(captured[0].conversion_status).toBe('approved');
+      expect(captured[0].conversion_status).toBe('paid');
       expect(captured[0].flagged).toBeUndefined();
     });
 
@@ -1246,7 +1292,7 @@ describe('ConversionIngestService', () => {
 
       // The row must NOT be flagged — same user across aff_sub1 and the
       // activation binding is exactly the receipt Phase D was built to give.
-      expect(captured[0].conversion_status).toBe('approved');
+      expect(captured[0].conversion_status).toBe('paid');
       expect(captured[0].flagged).toBeUndefined();
       expect(captured[0].attribution_source).toBe('gototrack');
       expect(String(captured[0].activation_event_id)).toBe(ACTIVATION_HEX);

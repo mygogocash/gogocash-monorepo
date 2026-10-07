@@ -54,16 +54,21 @@ interface RewardSettings {
    */
   friend_purchase_window_days: number;
   /**
-   * Stops referral payouts immediately, without waiting for a deploy (#2598).
-   *
-   * A brake, not a switch. `REFERRAL_BONUS_ENABLED` remains the only thing that
-   * can turn payouts ON — this can only ever stop them.
+   * Whether NEW sign-ups qualify for the referral cash bonus (#3101).
+   * Does not stop payouts for friends already stamped eligible.
+   */
+  referral_bonus_enabled: boolean;
+  /**
+   * Emergency "pay later" brake — defers all payout attempts without settling.
    */
   referral_bonus_paused: boolean;
 }
 
 /** The numeric fields, which share one parse-and-set path. */
-type RewardNumberField = Exclude<keyof RewardSettings, "referral_bonus_paused">;
+type RewardNumberField = Exclude<
+  keyof RewardSettings,
+  "referral_bonus_paused" | "referral_bonus_enabled"
+>;
 
 interface ProgrammeResponse {
   reward?: Partial<RewardSettings>;
@@ -75,6 +80,7 @@ const FALLBACK: RewardSettings = {
   inviter_max_cap: 0,
   inviter_max_conversions: 10,
   friend_purchase_window_days: 90,
+  referral_bonus_enabled: false,
   referral_bonus_paused: false,
 };
 
@@ -117,6 +123,7 @@ export default function InviterRewardSection() {
       draft.inviter_max_cap !== saved.inviter_max_cap ||
       draft.inviter_max_conversions !== saved.inviter_max_conversions ||
       draft.friend_purchase_window_days !== saved.friend_purchase_window_days ||
+      draft.referral_bonus_enabled !== saved.referral_bonus_enabled ||
       draft.referral_bonus_paused !== saved.referral_bonus_paused,
     [draft, saved],
   );
@@ -142,6 +149,7 @@ export default function InviterRewardSection() {
         data?.reward?.friend_purchase_window_days,
         FALLBACK.friend_purchase_window_days,
       ),
+      referral_bonus_enabled: data?.reward?.referral_bonus_enabled === true,
       referral_bonus_paused: data?.reward?.referral_bonus_paused === true,
     };
     setSaved(next);
@@ -163,10 +171,13 @@ export default function InviterRewardSection() {
     }));
   };
 
-  // The brake is a boolean, so it cannot go through `set`, which parses a
-  // number and would turn every toggle into 0.
-  const setPaused = (paused: boolean) => {
-    setDraft((current) => ({ ...current, referral_bonus_paused: paused }));
+  // Booleans cannot go through `set`, which parses a number and would turn
+  // every toggle into 0.
+  const setBonusEnabled = (enabled: boolean) => {
+    setDraft((current) => ({
+      ...current,
+      referral_bonus_enabled: enabled,
+    }));
   };
 
   const cancel = () => {
@@ -200,6 +211,7 @@ export default function InviterRewardSection() {
           res?.reward?.friend_purchase_window_days,
           draft.friend_purchase_window_days,
         ),
+        referral_bonus_enabled: res?.reward?.referral_bonus_enabled === true,
         referral_bonus_paused: res?.reward?.referral_bonus_paused === true,
         inviter_max_conversions: num(
           res?.reward?.inviter_max_conversions,
@@ -377,32 +389,28 @@ export default function InviterRewardSection() {
         </div>
 
         <div className={`${tileClass} lg:col-span-3`}>
-          <p className={labelClass}>Payouts</p>
+          <p className={labelClass}>Referral bonus</p>
           {editing ? (
             /*
-             * A switch, reading the way the value beside it reads: ON is
-             * Running. A tick box labelled "Pause payouts" asked the operator
-             * to hold the opposite of the state the tile reports, which is one
-             * inversion too many on a control that stops money.
+             * #3101 — one admin switch for whether NEW sign-ups qualify.
+             * Friends already stamped keep earning when this is turned off.
              */
             <div className="mt-1">
               <Switch
-                label={draft.referral_bonus_paused ? "Paused" : "Running"}
-                ariaLabel="Referral payouts"
-                checked={!draft.referral_bonus_paused}
-                onChange={(on) => setPaused(!on)}
+                label={draft.referral_bonus_enabled ? "On" : "Off"}
+                ariaLabel="Referral bonus for new sign-ups"
+                checked={draft.referral_bonus_enabled}
+                onChange={setBonusEnabled}
               />
             </div>
           ) : (
             <p className={valueClass}>
-              {saved.referral_bonus_paused ? "Paused" : "Running"}
+              {saved.referral_bonus_enabled ? "On" : "Off"}
             </p>
           )}
-          {/* An operator who pauses will eventually want to un-pause, and the
-              honest answer is that clearing this may not be enough on its own. */}
           <p className={footClass}>
-            Stops new referral bonuses immediately. Resuming also needs
-            REFERRAL_BONUS_ENABLED to be on.
+            Applies to friends who sign up from now on. Friends already invited
+            keep the eligibility they were stamped with.
           </p>
         </div>
       </div>

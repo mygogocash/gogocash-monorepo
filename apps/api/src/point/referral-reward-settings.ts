@@ -35,13 +35,19 @@ export interface InviterRewardSettings {
    */
   friend_purchase_window_days: number;
   /**
-   * The operator brake. `true` stops referral bonus payouts immediately.
+   * Admin switch for whether NEW sign-ups qualify for the referral bonus
+   * (#3101). Stamped onto each account at registration as
+   * `User.referral_bonus_eligible`. Turning this off never stops payouts for
+   * friends already stamped eligible; turning it on never pays friends stamped
+   * while it was off.
    *
-   * Deliberately a brake and not a switch. `REFERRAL_BONUS_ENABLED` is opt-in —
-   * only the literal 'true' pays — so a missing or mistyped variable can never
-   * silently start moving money. A database field called `enabled` would read
-   * as a second way to turn payouts ON and would quietly undo that guarantee.
-   * Both must allow a payout; either alone can stop one.
+   * Default false — bonus OFF until an operator deliberately enables it.
+   */
+  referral_bonus_enabled: boolean;
+  /**
+   * Emergency "pay later" brake. `true` defers ALL referral bonus payouts
+   * without settling them (#3101). Does not change eligibility stamps. Prefer
+   * the enabled switch for ordinary on/off of new friends.
    */
   referral_bonus_paused: boolean;
   /**
@@ -100,6 +106,7 @@ export const REFERRAL_REWARD_DEFAULTS: InviterRewardSettings = {
   // The number the customer copy already promises, so introducing the setting
   // changes nothing a member was told.
   friend_purchase_window_days: 90,
+  referral_bonus_enabled: false,
   referral_bonus_paused: false,
   // No line until the programme is switched on for the first time, and no line
   // means no launch gate — which is exactly the behaviour that shipped before
@@ -257,9 +264,12 @@ export function resolveInviterRewardSettings(
       isNumber(windowDays) && Number.isInteger(windowDays) && windowDays >= 1
         ? windowDays
         : REFERRAL_REWARD_DEFAULTS.friend_purchase_window_days,
-    // Exactly `true` pauses; everything else leaves payouts running. The
-    // inverse of the env var's idiom, for the same reason — the unclear case
-    // must be the one that does not change what is already happening.
+    // Exactly `true` enables new-signup eligibility (#3101). Absent / false /
+    // anything else is OFF — fail closed so a fresh DB never quietly qualifies
+    // friends until an operator turns the switch on.
+    referral_bonus_enabled: stored?.referral_bonus_enabled === true,
+    // Emergency deferral: exactly `true` pauses all payout attempts without
+    // settling them. Unclear values leave the emergency brake off.
     referral_bonus_paused: stored?.referral_bonus_paused === true,
     inviter_bonus_started_at: readStoredDate(stored?.inviter_bonus_started_at),
     bonus_period_starts_at: readStoredDate(stored?.bonus_period_starts_at),

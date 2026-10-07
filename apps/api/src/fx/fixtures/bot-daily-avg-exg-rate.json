@@ -1,0 +1,147 @@
+{
+  "result": {
+    "timestamp": "2026-10-02 16:30:00",
+    "api": "Daily Average Exchange Rate",
+    "data": {
+      "data_header": {
+        "report_name_eng": "Average Exchange Rate - THB / Foreign Currency",
+        "report_name_th": "อัตราแลกเปลี่ยนถัวเฉลี่ย - บาท / เงินตราต่างประเทศ",
+        "report_uoq_name_eng": "(Unit: Baht / 1 Unit of Foreign Currency)",
+        "report_uoq_name_th": "(หน่วย: บาท ต่อ 1 หน่วยเงินตราต่างประเทศ)",
+        "last_updated": "2026-10-02"
+      },
+      "data_detail": [
+        {
+          "period": "2026-10-01",
+          "currency_id": "USD",
+          "currency_name_eng": "USA : DOLLAR (USD)",
+          "currency_name_th": "สหรัฐอเมริกา : ดอลลาร์ (USD)",
+          "buying_sight": "34.9000000",
+          "buying_transfer": "34.9500000",
+          "selling": "35.1500000",
+          "mid_rate": "34.5000000"
+        },
+        {
+          "period": "2026-10-01",
+          "currency_id": "MYR",
+          "currency_name_eng": "MALAYSIA : RINGGIT (MYR)",
+          "currency_name_th": "มาเลเซีย : ริงกิต (MYR)",
+          "buying_sight": "6.9000000",
+          "buying_transfer": "6.9500000",
+          "selling": "7.1500000",
+          "mid_rate": "6.9000000"
+        },
+        {
+          "period": "2026-10-02",
+          "currency_id": "USD",
+          "currency_name_eng": "USA : DOLLAR (USD)",
+          "currency_name_th": "สหรัฐอเมริกา : ดอลลาร์ (USD)",
+          "buying_sight": "34.9000000",
+          "buying_transfer": "35.0000000",
+          "selling": "35.1000000",
+          "mid_rate": "35.0000000"
+        },
+        {
+          "period": "2026-10-02",
+          "currency_id": "MYR",
+          "currency_name_eng": "MALAYSIA : RINGGIT (MYR)",
+          "currency_name_th": "มาเลเซีย : ริงกิต (MYR)",
+          "buying_sight": "6.9000000",
+          "buying_transfer": "7.0000000",
+          "selling": "7.1000000",
+          "mid_rate": "7.0000000"
+        },
+        {
+          "period": "2026-10-02",
+          "currency_id": "SGD",
+          "currency_name_eng": "SINGAPORE : DOLLAR (SGD)",
+          "currency_name_th": "สิงคโปร์ : ดอลลาร์ (SGD)",
+          "buying_sight": "26.9000000",
+          "buying_transfer": "27.0000000",
+          "selling": "27.1000000",
+          "mid_rate": "27.0000000"
+        },
+        {
+          "period": "2026-10-02",
+          "currency_id": "PHP",
+          "currency_name_eng": "PHILIPPINES : PESO (PHP)",
+          "currency_name_th": "ฟิลิปปินส์ : เปโซ (PHP)",
+          "buying_sight": "0.5900000",
+          "buying_transfer": "0.6000000",
+          "selling": "0.6100000",
+          "mid_rate": "0.6000000"
+        },
+        {
+          "period": "2026-10-02",
+          "currency_id": "IDR",
+          "currency_name_eng": "INDONESIA : RUPIAH (1,000 RUPIAH) (IDR)",
+          "currency_name_th": "อินโดนิเซีย : รูเปีย (1,000 รูเปีย) (IDR)",
+          "buying_sight": "1.9000000",
+          "buying_transfer": "2.0000000",
+          "selling": "2.1000000",
+          "mid_rate": "2.0000000"
+        },
+        {
+          "period": "2026-10-02",
+          "currency_id": "VND",
+          "currency_name_eng": "VIET NAM : DONG(VND)",
+          "currency_name_th": "เวียดนาม : ดอง (VND)",
+          "buying_sight": "0.0013000",
+          "buying_transfer": "0.0014000",
+          "selling": "0.0015000",
+          "mid_rate": "0.0014000"
+        },
+        {
+          "period": "2026-10-02",
+          "currency_id": "LAK",
+          "currency_name_eng": "LAO PEOPLE'S DEMOCRATIC REPUBLIC : KIP(LAK)",
+          "currency_name_th": "ลาว : กีบ(LAK)",
+          "buying_sight": "",
+          "buying_transfer": "0.0016000",
+          "selling": "0.0018000",
+          "mid_rate": "0.0017000"
+        },
+        {
+          "period": "2026-10-02",
+          "currency_id": "KHR",
+          "currency_name_eng": "CAMBODIA : RIEL(KHR)",
+          "currency_name_th": "กัมพูชา : เรียล(KHR)",
+          "buying_sight": "",
+          "buying_transfer": "0.0085000",
+          "selling": "0.0087000",
+          "mid_rate": "0.0086000"
+        },
+        {
+          "period": "2026-10-02",
+          "currency_id": "JPY",
+          "currency_name_eng": "JAPAN : YEN (100 YEN) (JPY)",
+          "currency_name_th": "ญี่ปุ่น : เยน (100 เยน) (JPY)",
+          "buying_sight": "22.0000000",
+          "buying_transfer": "23.0000000",
+          "selling": "24.0000000",
+          "mid_rate": "23.0000000"
+        },
+        {
+          "period": "2026-10-02",
+          "currency_id": "EUR",
+          "currency_name_eng": "EURO ZONE : EURO (EUR)",
+          "currency_name_th": "ยูโรโซน : ยูโร (EUR)",
+          "buying_sight": "40.0000000",
+          "buying_transfer": "41.0000000",
+          "selling": "42.0000000",
+          "mid_rate": "41.0000000"
+        },
+        {
+          "period": "2026-10-02",
+          "currency_id": "MMK",
+          "currency_name_eng": "MYANMAR : KYAT (MMK)",
+          "currency_name_th": "พม่า : จัต (MMK)",
+          "buying_sight": "",
+          "buying_transfer": "0.0200000",
+          "selling": "0.0210000",
+          "mid_rate": ""
+        }
+      ]
+    }
+  }
+}

@@ -83,8 +83,9 @@ MONGO_URI='<uri>' npm --workspace=apps/api run reconcile:involve-pending-cohorts
 # Step 2b: Apply Jan–May 2026 one-off (founder-authorized production only):
 MONGO_URI='<uri>' npm --workspace=apps/api run reconcile:involve-pending-cohorts -- --apply --confirm --from=2026-01 --to=2026-05
 
-# Pending-aware apply (same rule as the nightly cron — 4 months + every Pending month):
+# Status-based apply (same rule as the nightly cron — #3110 Pending/Confirmed 30d/Rejected 90d/open claims):
 MONGO_URI='<uri>' npm --workspace=apps/api run reconcile:involve-pending-cohorts -- --apply --confirm --include-all-pending
+# (--include-all-pending is kept as a synonym for status-based selection)
 
 # Custom lookback duration (e.g. past 6 months, fixed window only):
 MONGO_URI='<uri>' npm --workspace=apps/api run reconcile:involve-pending-cohorts -- --apply --confirm --months=6
@@ -95,9 +96,12 @@ MONGO_URI='<uri>' npm --workspace=apps/api run reconcile:involve-pending-cohorts
 ### 3.3. Automated Daily Cron (`TasksService.handleHistoricalReconciliation`)
 
 - **Schedule:** Runs every day at 03:30 AM Asia/Bangkok (`0 30 3 * * *`).
-- **Scope (#3098):** Always re-pulls the last 4 calendar months (final-status lookback). Also re-pulls every older month that still has at least one **Pending** Involve conversion — Pending is re-read until final, however old. Months older than 4 months with only Confirmed/Rejected rows are skipped.
-- **12-hourly pull:** Still the rolling 30-day `syncConversion` window for recent freshness; older Pending is the nightly job's job.
-- **Monitoring:** Heartbeat and execution duration are recorded under the `'purchase_pull'` scheduled flow health metric in MongoDB.
+- **Scope (#3110 / #3127 C2, extends #3098):** Re-read by status — **Pending always** (however old); **Confirmed** (`approved`/`paid`) for **30 days**; **Rejected** for **90 days**; whole purchase months back to the oldest open order or **open missing-order claim**. Months with only older Confirmed/Rejected and nothing open are skipped. Optimise / AccessTrade use the same window when `ENABLE_OPTIMISE_CONVERSION_INGESTION` / `ENABLE_ACCESSTRADE_CONVERSION_INGESTION` are `true` on the worker.
+- **Failed month = failed run:** one cohort error aborts the sweep (no quiet continue).
+- **Health alert:** `ops.conversion.partner_reread_unhealthy` after **2 consecutive failed runs** or **24 h of 0-row** successful pulls.
+- **12-hourly pull:** Still the rolling 30-day `syncConversion` window for recent freshness; older Pending / status windows are the nightly job's job.
+- **Monitoring:** Heartbeat under `'purchase_pull'`; counters in `partner_reread_health`.
+- **Monthly archive (member id only, 2 years):** see [partner-reread-archive-runbook.md](./partner-reread-archive-runbook.md) — default dry-run, no prod R2 from agents.
 
 ---
 

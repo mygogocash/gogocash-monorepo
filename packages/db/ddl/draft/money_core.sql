@@ -824,6 +824,7 @@ CREATE TRIGGER "feerates__withdraw_regions__presence" BEFORE INSERT OR UPDATE ON
 CREATE TABLE "money_core"."fx_rate_snapshots" (
   id text COLLATE "C" PRIMARY KEY,
   "fetched_at" timestamptz(3),
+  "period" text,
   "rates_ejson" json,
   "rates" jsonb,
   "rates_state" text CHECK ("rates_state" IN ('missing', 'null', 'empty', 'value')),
@@ -841,6 +842,7 @@ CREATE TABLE "money_core"."fx_rate_snapshots" (
 CREATE FUNCTION "money_core"."fx_rate_snapshots__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
 BEGIN
   IF NEW."fetched_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'fetched_at'); END IF;
+  IF NEW."period" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'period'); END IF;
   IF NEW."source" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source'); END IF;
   RETURN NEW;
 END;
@@ -925,6 +927,44 @@ BEGIN
 END;
 $fn$;
 CREATE TRIGGER "gogopass_benefit_redemptions__presence" BEFORE INSERT OR UPDATE ON "money_core"."gogopass_benefit_redemptions" FOR EACH ROW EXECUTE FUNCTION "money_core"."gogopass_benefit_redemptions__presence"();
+
+-- partner_reread_health (apps/api/src/withdraw/cronjob/schemas/partner-reread-health.schema.ts#PartnerRereadHealthSchema)
+CREATE TABLE "money_core"."partner_reread_health" (
+  id text COLLATE "C" PRIMARY KEY,
+  "__v" integer,
+  "consecutive_failures__t" smallint,
+  "consecutive_failures" numeric,
+  "consecutive_failures_neg_zero" boolean,
+  "consecutive_zero_row_runs__t" smallint,
+  "consecutive_zero_row_runs" numeric,
+  "consecutive_zero_row_runs_neg_zero" boolean,
+  "createdAt" timestamptz(3),
+  "first_zero_row_at" timestamptz(3),
+  "last_outcome" text,
+  "updatedAt" timestamptz(3),
+  _null_present text[] NOT NULL DEFAULT '{}',
+  _extra_ejson json,
+  _extra_bson bytea,
+  _extra jsonb,
+  _src_ts bigint,
+  _image_source text,
+  _migrated_at timestamptz(3),
+  _row_hash bytea
+);
+
+CREATE FUNCTION "money_core"."partner_reread_health__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."consecutive_failures" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'consecutive_failures'); END IF;
+  IF NEW."consecutive_zero_row_runs" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'consecutive_zero_row_runs'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."first_zero_row_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'first_zero_row_at'); END IF;
+  IF NEW."last_outcome" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'last_outcome'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "partner_reread_health__presence" BEFORE INSERT OR UPDATE ON "money_core"."partner_reread_health" FOR EACH ROW EXECUTE FUNCTION "money_core"."partner_reread_health__presence"();
 
 -- referral_attribution_repairs (apps/api/src/admin/referrals/schemas/referral-attribution-repair.schema.ts#ReferralAttributionRepairSchema)
 CREATE TABLE "money_core"."referral_attribution_repairs" (
@@ -1243,6 +1283,7 @@ CREATE TABLE "money_core"."referralprogrammes" (
   "inviter_reward_percent__t" smallint,
   "inviter_reward_percent" numeric,
   "inviter_reward_percent_neg_zero" boolean,
+  "referral_bonus_enabled" boolean,
   "referral_bonus_paused" boolean,
   "referral_v2_started_at" timestamptz(3),
   "singleton_key" text,
@@ -1279,6 +1320,7 @@ BEGIN
   IF NEW."inviter_max_cap" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'inviter_max_cap'); END IF;
   IF NEW."inviter_max_conversions" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'inviter_max_conversions'); END IF;
   IF NEW."inviter_reward_percent" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'inviter_reward_percent'); END IF;
+  IF NEW."referral_bonus_enabled" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'referral_bonus_enabled'); END IF;
   IF NEW."referral_bonus_paused" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'referral_bonus_paused'); END IF;
   IF NEW."referral_v2_started_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'referral_v2_started_at'); END IF;
   IF NEW."singleton_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'singleton_key'); END IF;

@@ -2,25 +2,27 @@ import {
   REFERRAL_BONUS_ACTION,
   calculateReferralBonusPoints,
   isReferralBonusEnabled,
+  isReferralBonusEnvEnabledLegacy,
   referralBonusPayoutKey,
 } from './referral-bonus';
 
-describe('isReferralBonusEnabled', () => {
-  it('is OFF by default (unset env)', () => {
+describe('isReferralBonusEnabled (#3101 admin switch)', () => {
+  it('is OFF by default (absent / false)', () => {
     expect(isReferralBonusEnabled(undefined)).toBe(false);
+    expect(isReferralBonusEnabled(null)).toBe(false);
+    expect(isReferralBonusEnabled(false)).toBe(false);
   });
 
-  it('is OFF for any non-"true" value (fail closed)', () => {
-    expect(isReferralBonusEnabled('false')).toBe(false);
-    expect(isReferralBonusEnabled('1')).toBe(false);
-    expect(isReferralBonusEnabled('yes')).toBe(false);
-    expect(isReferralBonusEnabled('')).toBe(false);
+  it('is ON only for the literal true', () => {
+    expect(isReferralBonusEnabled(true)).toBe(true);
   });
+});
 
-  it('is ON for "true" (case-insensitive, trimmed — matches repo env idiom)', () => {
-    expect(isReferralBonusEnabled('true')).toBe(true);
-    expect(isReferralBonusEnabled(' true ')).toBe(true);
-    expect(isReferralBonusEnabled('TRUE')).toBe(true);
+describe('isReferralBonusEnvEnabledLegacy (retired env report)', () => {
+  it('keeps the old env spelling for scheduler ownership lines only', () => {
+    expect(isReferralBonusEnvEnabledLegacy(undefined)).toBe(false);
+    expect(isReferralBonusEnvEnabledLegacy('1')).toBe(false);
+    expect(isReferralBonusEnvEnabledLegacy('true')).toBe(true);
   });
 });
 
@@ -28,6 +30,14 @@ describe('calculateReferralBonusPoints', () => {
   it('keeps the satang rather than flooring to a whole baht', () => {
     // 10% of 265 = 26.50, and it used to pay 26. Changed 19 September 2026.
     expect(calculateReferralBonusPoints(265, 10)).toBe(26.5);
+  });
+
+  it('cuts the friend cashback then the share — never rounds (#3101)', () => {
+    // 24.958 → cut 24.95; ×15% = 3.7425 → cut 3.74 (Math.round would be 3.74
+    // here too; 0.735 × 15% is the decisive case below).
+    expect(calculateReferralBonusPoints(24.958, 15)).toBe(3.74);
+    // Friend 0.735 cut → 0.73; ×15% = 0.1095 → cut 0.10 (round would be 0.11).
+    expect(calculateReferralBonusPoints(0.735, 15)).toBe(0.1);
   });
 
   it('returns 0 when the percent is 0 (feature effectively disabled)', () => {
@@ -98,10 +108,10 @@ describe('calculateReferralBonusPoints > the bonus keeps its satang', () => {
     expect(calculateReferralBonusPoints(4, 15)).toBe(0.6);
   });
 
-  it('given a number with a long tail > then it lands on a whole satang', () => {
+  it('given a number with a long tail > then it lands on a whole satang by cut', () => {
     /*
-     * 6.67 x 15% is 1.0005 baht. Money stops at the satang, and one rounding
-     * at the end keeps it off binary-fraction dust like 0.6000000000000001.
+     * 6.67 x 15% is 1.0005 baht. Money stops at the satang by cut (never
+     * round), so 1.0005 → 1.00.
      */
     expect(calculateReferralBonusPoints(6.67, 15)).toBe(1);
   });

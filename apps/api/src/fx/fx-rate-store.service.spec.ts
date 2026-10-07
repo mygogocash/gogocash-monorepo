@@ -53,6 +53,50 @@ describe('FxRateStoreService', () => {
     await expect(store.loadLastGood('eur')).resolves.toEqual({ USD: 0.03 });
   });
 
+  it('persists provider source and BOT period, and unsets period for the free source', async () => {
+    const exec = jest.fn().mockResolvedValue({});
+    const findByIdAndUpdate = jest.fn().mockReturnValue({ exec });
+    const store = new FxRateStoreService(
+      { findById: jest.fn(), findByIdAndUpdate } as never,
+      { dispatch: jest.fn() } as never,
+    );
+
+    await store.saveLastGood(
+      'MYR',
+      { USD: 0.2, THB: 7 },
+      {
+        source: 'bot.or.th/Stat-ExchangeRate/v2/DAILY_AVG_EXG_RATE',
+        period: '2026-10-02',
+      },
+    );
+    expect(findByIdAndUpdate).toHaveBeenCalledWith(
+      'MYR',
+      {
+        $set: {
+          rates: { USD: 0.2, THB: 7 },
+          fetched_at: expect.any(Date),
+          source: 'bot.or.th/Stat-ExchangeRate/v2/DAILY_AVG_EXG_RATE',
+          period: '2026-10-02',
+        },
+      },
+      { upsert: true },
+    );
+
+    await store.saveLastGood('MYR', { USD: 0.22 });
+    expect(findByIdAndUpdate).toHaveBeenLastCalledWith(
+      'MYR',
+      {
+        $set: {
+          rates: { USD: 0.22 },
+          fetched_at: expect.any(Date),
+          source: 'exchangerate-api.com/v4/latest',
+        },
+        $unset: { period: 1 },
+      },
+      { upsert: true },
+    );
+  });
+
   it('dispatches a deduped ops alert for a cold fetch failure', async () => {
     const dispatch = jest.fn().mockResolvedValue({ status: 'sent' });
     const store = new FxRateStoreService(

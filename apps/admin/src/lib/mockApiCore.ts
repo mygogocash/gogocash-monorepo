@@ -2245,6 +2245,49 @@ function handleMockGET(
     });
   }
 
+  // #3132 — one search box across conversions / order numbers (mock preview).
+  if (joined === "admin/universal-search") {
+    const q = (searchParams.get("q") || search || "").trim().toLowerCase();
+    if (!q) {
+      return jsonErr(400, { message: "The search you provided is not valid." });
+    }
+    const conversions = mockConversions
+      .filter(
+        (c) =>
+          String(c.conversion_id).includes(q) ||
+          (c.adv_sub1 || "").toLowerCase().includes(q) ||
+          (c.offer_name || "").toLowerCase().includes(q),
+      )
+      .slice(0, 8)
+      .map((c) => ({
+        conversion_id: c.conversion_id,
+        provider_conversion_id: undefined,
+        offer_name: c.offer_name,
+        conversion_status: c.conversion_status,
+        adv_sub1: c.adv_sub1,
+        user_id: typeof c.aff_sub1 === "string" ? c.aff_sub1 : undefined,
+      }));
+    const chains = conversions.map((c) => ({
+      member: c.user_id
+        ? { _id: c.user_id, email: undefined, username: c.user_id }
+        : null,
+      conversions: [c],
+      claims: [],
+      taps: [],
+      withdraws: [],
+      matched_by: ["conversion_id"],
+    }));
+    return ok({
+      query: searchParams.get("q") || search || "",
+      chains,
+      members: [],
+      conversions,
+      claims: [],
+      taps: [],
+      withdraws: [],
+    });
+  }
+
   if (joined === "admin/get-fee-rate") {
     return ok(mockFee);
   }

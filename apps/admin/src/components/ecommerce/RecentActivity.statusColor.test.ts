@@ -46,8 +46,8 @@ describe("withdrawalStatusColor", () => {
 });
 
 describe("conversionStatusColor", () => {
-  it("folds the affiliate paid spelling into approved", () => {
-    // Networks report a settled commission as `paid`; GoGoCash stores `approved`.
+  it("shows partner-approved and partner-paid as success", () => {
+    // #3107: paid stays on the row (Confirmed); display still greens both.
     expect(conversionStatusColor("approved")).toBe("success");
     expect(conversionStatusColor("paid")).toBe("success");
     expect(conversionStatusColor("  PAID  ")).toBe("success");
