@@ -2,31 +2,32 @@
 //
 // Three readers and one pure comparison:
 //   - parseRoleManifest reads the CREATE ROLE, ALTER ROLE, GRANT and REVOKE
-//     statements of packages/db/roles/roles.sql into the roles, attributes and
-//     memberships a fresh apply produces. It follows PostgreSQL 18 defaults,
-//     including PostgreSQL 16's rule that a membership's INHERIT option
-//     defaults to the member's INHERIT attribute. Anything it cannot read
-//     statically (dynamic SQL, psql meta-commands, SET ROLE, DROP ROLE) fails
-//     closed instead of yielding a smaller manifest.
+//     statements of packages/db/roles/roles.sql into the roles, attributes,
+//     memberships and GRANT ... ON privileges a fresh apply produces. It
+//     follows PostgreSQL 18 defaults, including PostgreSQL 16's rule that a
+//     membership's INHERIT option defaults to the member's INHERIT attribute.
+//     Anything it cannot read statically (dynamic SQL, psql meta-commands,
+//     SET ROLE, DROP ROLE) fails closed instead of yielding a smaller
+//     manifest. Privilege GRANTs inside existence-guarded DO blocks are
+//     intended grants: they apply only when the object exists.
 //   - parseRoleSnapshot reads the JSON that SNAPSHOT_QUERY prints, a SELECT
-//     over pg_roles and pg_auth_members. It rejects any key the query does not
-//     produce, so a snapshot can never carry rolpassword, rolconfig or the
-//     VALID UNTIL timestamp.
+//     over pg_roles, pg_auth_members and non-PUBLIC ACLs. It rejects any key
+//     the query does not produce, so a snapshot can never carry rolpassword,
+//     rolconfig or the VALID UNTIL timestamp.
 //   - parseProviderRoles reads packages/db/roles/provider-roles.json, the
-//     explicit allowlist of roles and memberships the manifest does not create.
+//     explicit allowlist of roles and memberships the manifest does not create,
+//     plus provider_only_roles (empty until a ledgered G3 snapshot names them).
 //   - diffRoles compares them. Its result holds role names, attribute names,
-//     membership options and counts only, never a value from the database.
-//     PostgreSQL cannot unset VALID UNTIL once it is set, so a closed
-//     break-glass leaves a bound in the past on a role that can no longer log
-//     in. The diff accepts exactly that, a VALID UNTIL already past on a role
-//     that is NOLOGIN in both the manifest and the snapshot, and names the
-//     role; a bound still in the future, or one on a login role, is drift.
-//
-// Schema and table privileges are not compared. The manifest's GRANT ... ON
-// statements, today only USAGE on the D1 draft schemas, are skipped here, and
-// the snapshot holds no ACL, so a schema ACL changed in the database (CREATE
-// granted to a role, USAGE revoked, a grant to PUBLIC) still diffs clean.
-// Privileges join the diff with the table grants of D1 final (#3026).
+//     membership options, privilege names and counts only, never a value from
+//     the database. PostgreSQL cannot unset VALID UNTIL once it is set, so a
+//     closed break-glass leaves a bound in the past on a role that can no
+//     longer log in. The diff accepts exactly that, a VALID UNTIL already past
+//     on a role that is NOLOGIN in both the manifest and the snapshot, and
+//     names the role; a bound still in the future, or one on a login role, is
+//     drift. A manifest privilege whose object is absent from the snapshot is
+//     deferred, not FAIL, so roles.sql still diffs clean on an empty database.
+//     A missing privilege on pg_catalog is also deferred: the applying role
+//     may not own GRANT OPTION on catalog objects (PlanetScale UNVERIFIED).
 
 export const ROLE_ATTRIBUTES = [
   "SUPERUSER",
@@ -57,9 +58,36 @@ export interface Membership {
   readonly set: boolean;
 }
 
+export const PRIVILEGE_KINDS = [
+  "schema",
+  "table",
+  "sequence",
+  "function",
+] as const;
+export type PrivilegeKind = (typeof PRIVILEGE_KINDS)[number];
+
+const PRIVILEGE_NAMES: Readonly<Record<PrivilegeKind, readonly string[]>> = {
+  schema: ["USAGE"],
+  table: ["SELECT", "INSERT", "UPDATE", "DELETE"],
+  sequence: ["USAGE"],
+  function: ["EXECUTE"],
+};
+
+/** A GRANT ... ON privilege the manifest intends for a named role. */
+export interface Privilege {
+  readonly kind: PrivilegeKind;
+  readonly object: string;
+  readonly grantee: string;
+  readonly privilege: string;
+  /** null means the whole object; otherwise the granted columns, unsorted. */
+  readonly columns: readonly string[] | null;
+  readonly grantable: boolean;
+}
+
 export interface RoleManifest {
   readonly roles: readonly ManifestRole[];
   readonly memberships: readonly Membership[];
+  readonly privileges: readonly Privilege[];
 }
 
 /**
@@ -82,10 +110,17 @@ export interface ObservedRole {
   readonly validUntil: ValidUntilState;
 }
 
+export interface SnapshotObject {
+  readonly kind: PrivilegeKind;
+  readonly name: string;
+}
+
 /** An observed snapshot: a manifest's shape, with VALID UNTIL as a state. */
 export interface RoleSnapshot {
   readonly roles: readonly ObservedRole[];
   readonly memberships: readonly Membership[];
+  readonly objects: readonly SnapshotObject[];
+  readonly privileges: readonly Privilege[];
 }
 
 export interface AllowlistedRole {
@@ -115,6 +150,14 @@ export interface ProviderRoles {
     readonly source: string;
     readonly status: string;
   } | null;
+  /**
+   * Provider-owned role names (empty until a ledgered G3 snapshot names
+   * them). Extra observed roles in this list are accepted, and extra
+   * memberships between these names and other allowlisted non-manifest
+   * roles are accepted, including ADMIN. Memberships that touch a
+   * manifest role still fail. Do not guess live PlanetScale names.
+   */
+  readonly providerOnlyRoles: readonly string[];
 }
 
 export type RoleErrorCode =
@@ -151,17 +194,31 @@ export interface MembershipDrift {
   readonly observed: boolean;
 }
 
+export interface PrivilegeDrift {
+  readonly kind: PrivilegeKind;
+  readonly object: string;
+  readonly grantee: string;
+  readonly privilege: string;
+  readonly expectedColumns: readonly string[] | null;
+  readonly observedColumns: readonly string[] | null;
+  readonly expectedGrantable: boolean;
+  readonly observedGrantable: boolean;
+}
+
 export interface RoleDiff {
   readonly ok: boolean;
   readonly target: string;
   readonly counts: {
     readonly manifestRoles: number;
     readonly manifestMemberships: number;
+    readonly manifestPrivileges: number;
     readonly observedRoles: number;
     readonly observedMemberships: number;
+    readonly observedPrivileges: number;
     readonly allowlistedRoles: number;
     readonly allowlistedMemberships: number;
     readonly creatorAdminGrants: number;
+    readonly deferredPrivileges: number;
   };
   readonly missingRoles: readonly string[];
   readonly extraRoles: readonly string[];
@@ -169,6 +226,11 @@ export interface RoleDiff {
   readonly missingMemberships: readonly MembershipKey[];
   readonly extraMemberships: readonly MembershipKey[];
   readonly membershipDrift: readonly MembershipDrift[];
+  readonly missingPrivileges: readonly Privilege[];
+  readonly extraPrivileges: readonly Privilege[];
+  readonly privilegeDrift: readonly PrivilegeDrift[];
+  /** Manifest privileges whose object is absent from the snapshot. */
+  readonly deferredPrivileges: readonly Privilege[];
   /**
    * Manifest roles that are NOLOGIN in the manifest and the snapshot and
    * whose VALID UNTIL has already passed: accepted, because PostgreSQL
@@ -187,11 +249,104 @@ export interface RoleDiff {
  * The snapshot the diff reads (PostgreSQL 16+, for the membership options).
  * psql -X -At prints it as one JSON line. It selects role names, attribute
  * flags, the connection limit, whether VALID UNTIL is unset, past or in the
- * future, and membership options only.
+ * future, membership options, and non-PUBLIC GRANT ... ON privileges.
+ * PUBLIC is omitted. objects lists user schemas, relations and functions
+ * plus pg_current_wal_insert_lsn() when it exists, so a missing privilege
+ * on an absent object, or on pg_catalog, is deferred rather than FAIL.
  */
-export const SNAPSHOT_QUERY = `-- role-diff snapshot v1 (packages/db/src/roles/role-diff.ts, #3024).
+export const SNAPSHOT_QUERY = `-- role-diff snapshot v1 (packages/db/src/roles/role-diff.ts, #3024/#3026).
 -- Value-free: no rolpassword, no rolconfig, no VALID UNTIL timestamp; only
 -- whether VALID UNTIL is unset, already past or still in the future.
+-- Privileges: aclexplode of non-PUBLIC ACLs; column grants from attacl.
+WITH
+objects AS (
+  SELECT kind, name FROM (
+    SELECT 'schema'::text AS kind, n.nspname AS name
+      FROM pg_catalog.pg_namespace n
+     WHERE n.nspname NOT LIKE 'pg_%'
+       AND n.nspname <> 'information_schema'
+    UNION ALL
+    SELECT CASE c.relkind WHEN 'S' THEN 'sequence' ELSE 'table' END,
+           n.nspname || '.' || c.relname
+      FROM pg_catalog.pg_class c
+      JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+     WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
+       AND n.nspname NOT LIKE 'pg_%'
+       AND n.nspname <> 'information_schema'
+    UNION ALL
+    SELECT 'function',
+           n.nspname || '.' || p.proname || '(' ||
+             pg_catalog.pg_get_function_identity_arguments(p.oid) || ')'
+      FROM pg_catalog.pg_proc p
+      JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+     WHERE n.nspname NOT LIKE 'pg_%'
+       AND n.nspname <> 'information_schema'
+    UNION ALL
+    SELECT 'function', 'pg_catalog.pg_current_wal_insert_lsn()'
+      FROM pg_catalog.pg_proc p
+      JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+     WHERE n.nspname = 'pg_catalog'
+       AND p.proname = 'pg_current_wal_insert_lsn'
+       AND pg_catalog.pg_get_function_identity_arguments(p.oid) = ''
+  ) AS listed
+),
+privilege_rows AS (
+  SELECT 'schema'::text AS kind, n.nspname AS object, r.rolname AS grantee,
+         acl.privilege_type AS privilege, NULL::json AS columns,
+         acl.is_grantable AS grantable
+    FROM (
+      SELECT nspname, nspacl
+        FROM pg_catalog.pg_namespace
+       WHERE nspacl IS NOT NULL
+    ) AS n
+    CROSS JOIN LATERAL pg_catalog.aclexplode(n.nspacl) AS acl
+    JOIN pg_catalog.pg_roles r ON r.oid = acl.grantee
+   WHERE acl.grantee <> 0
+  UNION ALL
+  SELECT CASE c.relkind WHEN 'S' THEN 'sequence' ELSE 'table' END,
+         n.nspname || '.' || c.relname, r.rolname, acl.privilege_type,
+         NULL::json, acl.is_grantable
+    FROM (
+      SELECT relnamespace, relname, relkind, relacl
+        FROM pg_catalog.pg_class
+       WHERE relacl IS NOT NULL
+         AND relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
+    ) AS c
+    JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+    CROSS JOIN LATERAL pg_catalog.aclexplode(c.relacl) AS acl
+    JOIN pg_catalog.pg_roles r ON r.oid = acl.grantee
+   WHERE acl.grantee <> 0
+  UNION ALL
+  SELECT 'table', n.nspname || '.' || c.relname, r.rolname, acl.privilege_type,
+         json_agg(a.attname ORDER BY a.attnum), bool_or(acl.is_grantable)
+    FROM (
+      SELECT attrelid, attname, attnum, attacl
+        FROM pg_catalog.pg_attribute
+       WHERE attacl IS NOT NULL
+         AND NOT attisdropped
+         AND attnum > 0
+    ) AS a
+    JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
+    JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+    CROSS JOIN LATERAL pg_catalog.aclexplode(a.attacl) AS acl
+    JOIN pg_catalog.pg_roles r ON r.oid = acl.grantee
+   WHERE acl.grantee <> 0
+   GROUP BY n.nspname, c.relname, r.rolname, acl.privilege_type
+  UNION ALL
+  SELECT 'function',
+         n.nspname || '.' || p.proname || '(' ||
+           pg_catalog.pg_get_function_identity_arguments(p.oid) || ')',
+         r.rolname, acl.privilege_type, NULL::json, acl.is_grantable
+    FROM (
+      SELECT pronamespace, proname, oid, proacl
+        FROM pg_catalog.pg_proc
+       WHERE proacl IS NOT NULL
+    ) AS p
+    JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+    CROSS JOIN LATERAL pg_catalog.aclexplode(p.proacl) AS acl
+    JOIN pg_catalog.pg_roles r ON r.oid = acl.grantee
+   WHERE acl.grantee <> 0
+)
 SELECT json_build_object(
   'snapshot_version', 1,
   'roles', COALESCE((
@@ -224,6 +379,22 @@ SELECT json_build_object(
     FROM pg_catalog.pg_auth_members a
     JOIN pg_catalog.pg_roles g ON g.oid = a.roleid
     JOIN pg_catalog.pg_roles m ON m.oid = a.member
+  ), '[]'::json),
+  'objects', COALESCE((
+    SELECT json_agg(json_build_object('kind', o.kind, 'name', o.name)
+      ORDER BY o.kind, o.name)
+    FROM objects o
+  ), '[]'::json),
+  'privileges', COALESCE((
+    SELECT json_agg(json_build_object(
+      'kind', p.kind,
+      'object', p.object,
+      'grantee', p.grantee,
+      'privilege', p.privilege,
+      'columns', p.columns,
+      'grantable', p.grantable
+    ) ORDER BY p.kind, p.object, p.grantee, p.privilege)
+    FROM privilege_rows p
   ), '[]'::json)
 ) AS snapshot;
 `;
@@ -232,6 +403,27 @@ const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const compareKeys = (a: MembershipKey, b: MembershipKey) =>
   compareText(a.role, b.role) || compareText(a.member, b.member);
 const keyOf = (role: string, member: string) => `${role}\u0000${member}`;
+const objectKey = (kind: PrivilegeKind, name: string) => `${kind}\u0000${name}`;
+const privilegeKey = (row: Privilege) =>
+  `${row.kind}\u0000${row.object}\u0000${row.grantee}\u0000${row.privilege}`;
+const isCatalogObject = (object: string) =>
+  object === "pg_catalog" || object.startsWith("pg_catalog.");
+const sortColumns = (columns: readonly string[] | null) =>
+  columns === null ? null : [...columns].sort(compareText);
+const comparePrivileges = (a: Privilege, b: Privilege) =>
+  compareText(a.kind, b.kind) ||
+  compareText(a.object, b.object) ||
+  compareText(a.grantee, b.grantee) ||
+  compareText(a.privilege, b.privilege);
+const sameColumns = (
+  a: readonly string[] | null,
+  b: readonly string[] | null,
+) => {
+  const left = sortColumns(a);
+  const right = sortColumns(b);
+  if (left === null || right === null) return left === right;
+  return left.length === right.length && left.every((name, i) => name === right[i]);
+};
 
 const SIMPLE_NAME = /^[a-z_][a-z0-9_$]*$/;
 /** A role name for output: bare when it is a plain identifier, else JSON-quoted. */
@@ -431,6 +623,7 @@ interface MutableRole {
 class ManifestReader {
   private readonly roles = new Map<string, MutableRole>();
   private readonly memberships = new Map<string, Membership>();
+  private readonly privileges = new Map<string, Privilege>();
   private tokens: Token[] = [];
   private at = 0;
 
@@ -452,6 +645,7 @@ class ManifestReader {
         .sort((a, b) => compareText(a.name, b.name))
         .map((role) => ({ ...role, attributes: { ...role.attributes } })),
       memberships: [...this.memberships.values()].sort(compareKeys),
+      privileges: [...this.privileges.values()].sort(comparePrivileges),
     };
   }
 
@@ -796,7 +990,10 @@ class ManifestReader {
 
   private grant(): void {
     const line = this.line();
-    if (this.isPrivilegeStatement("to")) return;
+    if (this.isPrivilegeStatement("to")) {
+      this.grantPrivilege(line);
+      return;
+    }
     const roles = this.roleList();
     if (!this.takeWord("to"))
       throw manifestError("GRANT_INVALID", line, "expected TO");
@@ -835,6 +1032,237 @@ class ManifestReader {
     for (const role of roles) {
       for (const member of members)
         this.addMembership(role, member, options, line);
+    }
+  }
+
+  private sqlName(): string {
+    const token = this.peek();
+    const line = this.line();
+    if (token?.kind === "ident") {
+      this.at += 1;
+      return token.text;
+    }
+    if (token?.kind === "word") {
+      this.at += 1;
+      return token.text;
+    }
+    throw manifestError("IDENTIFIER_EXPECTED", line);
+  }
+
+  private qualifiedName(): string {
+    const parts = [this.sqlName()];
+    while (true) {
+      const token = this.peek();
+      if (token?.kind !== "punct" || token.text !== ".") break;
+      this.at += 1;
+      parts.push(this.sqlName());
+    }
+    return parts.join(".");
+  }
+
+  private functionSignature(): string {
+    const line = this.line();
+    const name = this.qualifiedName();
+    const open = this.peek();
+    if (open?.kind !== "punct" || open.text !== "(") {
+      throw manifestError(
+        "FUNCTION_SIGNATURE",
+        line,
+        `${name}: expected ()`,
+      );
+    }
+    this.at += 1;
+    const args: string[] = [];
+    const closeNow = this.peek();
+    if (!(closeNow?.kind === "punct" && closeNow.text === ")")) {
+      for (;;) {
+        let arg = this.qualifiedName();
+        while (true) {
+          const bracket = this.peek();
+          if (bracket?.kind !== "punct" || bracket.text !== "[") break;
+          this.at += 1;
+          const end = this.peek();
+          if (end?.kind !== "punct" || end.text !== "]") {
+            throw manifestError("FUNCTION_SIGNATURE", line, name);
+          }
+          this.at += 1;
+          arg += "[]";
+        }
+        args.push(arg);
+        if (!this.takeComma()) break;
+      }
+    }
+    const close = this.peek();
+    if (close?.kind !== "punct" || close.text !== ")") {
+      throw manifestError("FUNCTION_SIGNATURE", line, name);
+    }
+    this.at += 1;
+    return `${name}(${args.join(", ")})`;
+  }
+
+  private columnList(): string[] {
+    const line = this.line();
+    const open = this.peek();
+    if (open?.kind !== "punct" || open.text !== "(") {
+      throw manifestError("COLUMN_LIST", line);
+    }
+    this.at += 1;
+    const columns = [this.sqlName()];
+    while (this.takeComma()) columns.push(this.sqlName());
+    const close = this.peek();
+    if (close?.kind !== "punct" || close.text !== ")") {
+      throw manifestError("COLUMN_LIST", line);
+    }
+    this.at += 1;
+    return columns;
+  }
+
+  private objectNames(kind: PrivilegeKind): string[] {
+    const readOne = () => {
+      if (kind === "function") return this.functionSignature();
+      if (kind === "schema") return this.sqlName();
+      return this.qualifiedName();
+    };
+    const names = [readOne()];
+    while (this.takeComma()) names.push(readOne());
+    return names;
+  }
+
+  private addPrivilege(row: Privilege): void {
+    const key = privilegeKey(row);
+    const existing = this.privileges.get(key);
+    if (existing === undefined) {
+      this.privileges.set(key, {
+        ...row,
+        columns: sortColumns(row.columns),
+      });
+      return;
+    }
+    const columns =
+      existing.columns === null || row.columns === null
+        ? null
+        : sortColumns([...existing.columns, ...row.columns]);
+    this.privileges.set(key, {
+      ...existing,
+      columns,
+      grantable: existing.grantable || row.grantable,
+    });
+  }
+
+  private grantPrivilege(line: number): void {
+    const items: { name: string; columns: string[] | null }[] = [];
+    for (;;) {
+      const token = this.peek();
+      if (token?.kind !== "word") {
+        throw manifestError("PRIVILEGE_EXPECTED", line);
+      }
+      if (token.text === "all") {
+        throw manifestError(
+          "UNSUPPORTED",
+          line,
+          "GRANT ALL is not a named privilege",
+        );
+      }
+      const name = token.text.toUpperCase();
+      this.at += 1;
+      let columns: string[] | null = null;
+      const maybeParen = this.peek();
+      if (maybeParen?.kind === "punct" && maybeParen.text === "(") {
+        columns = this.columnList();
+      }
+      items.push({ name, columns });
+      if (!this.takeComma()) break;
+      if (this.isWord("on")) {
+        throw manifestError("PRIVILEGE_EXPECTED", line);
+      }
+    }
+    if (!this.takeWord("on")) {
+      throw manifestError("GRANT_INVALID", line, "expected ON");
+    }
+    if (this.isWord("all")) {
+      throw manifestError(
+        "UNSUPPORTED",
+        line,
+        "GRANT ... ON ALL is not a named object",
+      );
+    }
+    let kind: PrivilegeKind;
+    if (this.takeWord("schema")) kind = "schema";
+    else if (this.takeWord("sequence")) kind = "sequence";
+    else if (this.takeWord("function")) kind = "function";
+    else {
+      this.takeWord("table");
+      if (this.isWord("all")) {
+        throw manifestError(
+          "UNSUPPORTED",
+          line,
+          "GRANT ... ON ALL is not a named object",
+        );
+      }
+      kind = "table";
+    }
+    const objects = this.objectNames(kind);
+    if (!this.takeWord("to")) {
+      throw manifestError("GRANT_INVALID", line, "expected TO");
+    }
+    const grantees = this.roleList();
+    let grantable = false;
+    if (this.takeWord("with")) {
+      if (!this.takeWord("grant") || !this.takeWord("option")) {
+        throw manifestError("GRANT_OPTION_UNKNOWN", line);
+      }
+      grantable = true;
+    }
+    if (this.takeWord("granted")) {
+      if (!this.takeWord("by")) {
+        throw manifestError("GRANT_INVALID", line, "expected BY");
+      }
+      this.at += 1;
+    }
+    if (!this.done()) {
+      throw manifestError(
+        "GRANT_INVALID",
+        line,
+        "unexpected text after the grant",
+      );
+    }
+    const allowed = new Set(PRIVILEGE_NAMES[kind]);
+    for (const item of items) {
+      if (!allowed.has(item.name)) {
+        throw manifestError(
+          "PRIVILEGE_KIND",
+          line,
+          `${item.name} is not a ${kind} privilege`,
+        );
+      }
+      if (
+        item.columns !== null &&
+        (kind !== "table" ||
+          (item.name !== "SELECT" &&
+            item.name !== "INSERT" &&
+            item.name !== "UPDATE"))
+      ) {
+        throw manifestError(
+          "COLUMN_LIST",
+          line,
+          `${item.name} cannot name columns`,
+        );
+      }
+    }
+    for (const object of objects) {
+      for (const grantee of grantees) {
+        this.known(grantee, line);
+        for (const item of items) {
+          this.addPrivilege({
+            kind,
+            object,
+            grantee,
+            privilege: item.name,
+            columns: item.columns,
+            grantable,
+          });
+        }
+      }
     }
   }
 
@@ -968,13 +1396,91 @@ const SNAPSHOT_MEMBERSHIP_KEYS = [
  * one membership from several grantors are merged: an option holds if any
  * grant holds it.
  */
+const SNAPSHOT_OBJECT_KEYS = ["kind", "name"];
+const SNAPSHOT_PRIVILEGE_KEYS = [
+  "kind",
+  "object",
+  "grantee",
+  "privilege",
+  "columns",
+  "grantable",
+];
+
+function parsePrivilegeKind(
+  code: RoleErrorCode,
+  at: string,
+  value: unknown,
+): PrivilegeKind {
+  const kind = expectType(code, at, value, isText, "a privilege kind");
+  if (!PRIVILEGE_KINDS.includes(kind as PrivilegeKind)) {
+    throw new RoleDiffError(code, `${at} is not a privilege kind`);
+  }
+  return kind as PrivilegeKind;
+}
+
+function parseColumns(
+  code: RoleErrorCode,
+  at: string,
+  value: unknown,
+): readonly string[] | null {
+  if (value === null) return null;
+  const items = expectType(code, at, value, Array.isArray, "an array or null");
+  const columns = items.map((item, index) =>
+    expectType(code, `${at}[${index}]`, item, isName, "a column name"),
+  );
+  return sortColumns(columns);
+}
+
+function parsePrivilege(
+  code: RoleErrorCode,
+  at: string,
+  row: unknown,
+): Privilege {
+  const record = checkKeys(code, at, row, SNAPSHOT_PRIVILEGE_KEYS);
+  const kind = parsePrivilegeKind(code, `${at}.kind`, record.kind);
+  return {
+    kind,
+    object: expectType(
+      code,
+      `${at}.object`,
+      record.object,
+      isText,
+      "an object name",
+    ),
+    grantee: expectType(
+      code,
+      `${at}.grantee`,
+      record.grantee,
+      isName,
+      "a role name",
+    ),
+    privilege: expectType(
+      code,
+      `${at}.privilege`,
+      record.privilege,
+      isText,
+      "a privilege name",
+    ),
+    columns: parseColumns(code, `${at}.columns`, record.columns),
+    grantable: expectType(
+      code,
+      `${at}.grantable`,
+      record.grantable,
+      isBoolean,
+      "a boolean",
+    ),
+  };
+}
+
 export function parseRoleSnapshot(value: unknown): RoleSnapshot {
   const code = "SNAPSHOT_INVALID";
-  const top = checkKeys(code, "snapshot", value, [
-    "snapshot_version",
-    "roles",
-    "memberships",
-  ]);
+  const top = checkKeys(
+    code,
+    "snapshot",
+    value,
+    ["snapshot_version", "roles", "memberships"],
+    ["objects", "privileges"],
+  );
   if (top.snapshot_version !== 1) {
     throw new RoleDiffError(
       code,
@@ -1084,9 +1590,73 @@ export function parseRoleSnapshot(value: unknown): RoleSnapshot {
       set: set || (existing?.set ?? false),
     });
   });
+  const objects: SnapshotObject[] = [];
+  const seenObjects = new Set<string>();
+  expectType(
+    code,
+    "objects",
+    top.objects ?? [],
+    Array.isArray,
+    "an array",
+  ).forEach((row: unknown, index) => {
+    const at = `objects[${index}]`;
+    const record = checkKeys(code, at, row, SNAPSHOT_OBJECT_KEYS);
+    const kind = parsePrivilegeKind(code, `${at}.kind`, record.kind);
+    const name = expectType(
+      code,
+      `${at}.name`,
+      record.name,
+      isText,
+      "an object name",
+    );
+    const key = objectKey(kind, name);
+    if (seenObjects.has(key)) {
+      throw new RoleDiffError(
+        code,
+        `${at} DUPLICATE_OBJECT ${kind} ${name}`,
+      );
+    }
+    seenObjects.add(key);
+    objects.push({ kind, name });
+  });
+  const privileges = new Map<string, Privilege>();
+  expectType(
+    code,
+    "privileges",
+    top.privileges ?? [],
+    Array.isArray,
+    "an array",
+  ).forEach((row: unknown, index) => {
+    const at = `privileges[${index}]`;
+    const parsed = parsePrivilege(code, at, row);
+    if (!roles.has(parsed.grantee)) {
+      throw new RoleDiffError(
+        code,
+        `${at} UNKNOWN_ROLE ${showName(parsed.grantee)}`,
+      );
+    }
+    const key = privilegeKey(parsed);
+    const existing = privileges.get(key);
+    if (existing === undefined) {
+      privileges.set(key, parsed);
+      return;
+    }
+    privileges.set(key, {
+      ...existing,
+      columns:
+        existing.columns === null || parsed.columns === null
+          ? null
+          : sortColumns([...existing.columns, ...parsed.columns]),
+      grantable: existing.grantable || parsed.grantable,
+    });
+  });
   return {
     roles: [...roles.values()].sort((a, b) => compareText(a.name, b.name)),
     memberships: [...memberships.values()].sort(compareKeys),
+    objects: objects.sort(
+      (a, b) => compareText(a.kind, b.kind) || compareText(a.name, b.name),
+    ),
+    privileges: [...privileges.values()].sort(comparePrivileges),
   };
 }
 
@@ -1102,7 +1672,7 @@ export function parseProviderRoles(value: unknown): ProviderRoles {
     "allowlist",
     value,
     ["version", "target", "roles"],
-    ["_comment", "memberships", "creator_admin_grants"],
+    ["_comment", "memberships", "creator_admin_grants", "provider_only_roles"],
   );
   if (top.version !== 1) throw new RoleDiffError(code, "version is not 1");
   const target = expectType(code, "target", top.target, isText, "a string");
@@ -1219,11 +1789,30 @@ export function parseProviderRoles(value: unknown): ProviderRoles {
     creatorAdminGrants = { member, ...label(at, record) };
   }
 
+  const providerOnlyRoles: string[] = [];
+  const seenProviderOnly = new Set<string>();
+  expectType(
+    code,
+    "provider_only_roles",
+    top.provider_only_roles ?? [],
+    Array.isArray,
+    "an array",
+  ).forEach((row: unknown, index) => {
+    const at = `provider_only_roles[${index}]`;
+    const name = expectType(code, at, row, isName, "a role name");
+    if (seenProviderOnly.has(name)) {
+      throw new RoleDiffError(code, `${at} DUPLICATE_ROLE ${showName(name)}`);
+    }
+    seenProviderOnly.add(name);
+    providerOnlyRoles.push(name);
+  });
+
   return {
     target,
     roles: [...roles.values()].sort((a, b) => compareText(a.name, b.name)),
     memberships: [...memberships.values()].sort(compareKeys),
     creatorAdminGrants,
+    providerOnlyRoles,
   };
 }
 
@@ -1248,11 +1837,18 @@ export function diffRoles(
   const allowedRoles = new Map(
     providers.roles.map((role) => [role.name, role]),
   );
+  const providerOnly = new Set(providers.providerOnlyRoles);
   for (const name of expectedRoles.keys()) {
     if (allowedRoles.has(name)) {
       throw new RoleDiffError(
         "PROVIDERS_INVALID",
         `ALLOWLIST_OVERLAP ${showName(name)} is in both the manifest and the allowlist`,
+      );
+    }
+    if (providerOnly.has(name)) {
+      throw new RoleDiffError(
+        "PROVIDERS_INVALID",
+        `ALLOWLIST_OVERLAP ${showName(name)} is in both the manifest and provider_only_roles`,
       );
     }
   }
@@ -1321,8 +1917,14 @@ export function diffRoles(
   for (const observed of snapshot.roles) {
     if (expectedRoles.has(observed.name)) continue;
     const allowed = allowedRoles.get(observed.name);
-    if (allowed === undefined) extraRoles.push(observed.name);
-    else allowlistedRoles.push(allowed);
+    if (allowed !== undefined) allowlistedRoles.push(allowed);
+    else if (providerOnly.has(observed.name)) {
+      allowlistedRoles.push({
+        name: observed.name,
+        source: "provider_only",
+        status: "UNVERIFIED",
+      });
+    } else extraRoles.push(observed.name);
   }
 
   const expectedMemberships = new Map(
@@ -1381,9 +1983,70 @@ export function diffRoles(
       !observed.set
     ) {
       creatorAdminGrants.push({ role: observed.role, member: observed.member });
+    } else if (
+      (providerOnly.has(observed.role) || providerOnly.has(observed.member)) &&
+      !expectedRoles.has(observed.role) &&
+      !expectedRoles.has(observed.member) &&
+      (providerOnly.has(observed.role) || allowedRoles.has(observed.role)) &&
+      (providerOnly.has(observed.member) || allowedRoles.has(observed.member))
+    ) {
+      allowlistedMemberships.push({
+        role: observed.role,
+        member: observed.member,
+        source: "provider_only",
+        status: "UNVERIFIED",
+      });
     } else {
       extraMemberships.push({ role: observed.role, member: observed.member });
     }
+  }
+
+  const observedObjects = new Set(
+    snapshot.objects.map((row) => objectKey(row.kind, row.name)),
+  );
+  const expectedPrivileges = new Map(
+    manifest.privileges.map((row) => [privilegeKey(row), row]),
+  );
+  const observedPrivileges = new Map(
+    snapshot.privileges.map((row) => [privilegeKey(row), row]),
+  );
+  const missingPrivileges: Privilege[] = [];
+  const deferredPrivileges: Privilege[] = [];
+  const privilegeDrift: PrivilegeDrift[] = [];
+  for (const expected of manifest.privileges) {
+    const observed = observedPrivileges.get(privilegeKey(expected));
+    if (observed === undefined) {
+      if (
+        observedObjects.has(objectKey(expected.kind, expected.object)) &&
+        !isCatalogObject(expected.object)
+      ) {
+        missingPrivileges.push(expected);
+      } else {
+        deferredPrivileges.push(expected);
+      }
+      continue;
+    }
+    if (
+      !sameColumns(expected.columns, observed.columns) ||
+      expected.grantable !== observed.grantable
+    ) {
+      privilegeDrift.push({
+        kind: expected.kind,
+        object: expected.object,
+        grantee: expected.grantee,
+        privilege: expected.privilege,
+        expectedColumns: sortColumns(expected.columns),
+        observedColumns: sortColumns(observed.columns),
+        expectedGrantable: expected.grantable,
+        observedGrantable: observed.grantable,
+      });
+    }
+  }
+  const extraPrivileges: Privilege[] = [];
+  for (const observed of snapshot.privileges) {
+    if (expectedPrivileges.has(privilegeKey(observed))) continue;
+    if (!expectedRoles.has(observed.grantee)) continue;
+    extraPrivileges.push(observed);
   }
 
   return {
@@ -1393,16 +2056,22 @@ export function diffRoles(
       attributeDrift.length === 0 &&
       missingMemberships.length === 0 &&
       extraMemberships.length === 0 &&
-      membershipDrift.length === 0,
+      membershipDrift.length === 0 &&
+      missingPrivileges.length === 0 &&
+      extraPrivileges.length === 0 &&
+      privilegeDrift.length === 0,
     target: providers.target,
     counts: {
       manifestRoles: manifest.roles.length,
       manifestMemberships: manifest.memberships.length,
+      manifestPrivileges: manifest.privileges.length,
       observedRoles: snapshot.roles.length,
       observedMemberships: snapshot.memberships.length,
+      observedPrivileges: snapshot.privileges.length,
       allowlistedRoles: allowlistedRoles.length,
       allowlistedMemberships: allowlistedMemberships.length,
       creatorAdminGrants: creatorAdminGrants.length,
+      deferredPrivileges: deferredPrivileges.length,
     },
     missingRoles,
     extraRoles,
@@ -1410,6 +2079,10 @@ export function diffRoles(
     missingMemberships,
     extraMemberships,
     membershipDrift,
+    missingPrivileges,
+    extraPrivileges,
+    privilegeDrift,
+    deferredPrivileges,
     expiredValidUntil,
     allowlistedRoles,
     allowlistedMemberships,
@@ -1421,14 +2094,23 @@ export function diffRoles(
  * The text report: every finding by name, and the allowlisted entries still
  * labelled UNVERIFIED, so the G3 evidence shows what was accepted on trust.
  */
+const showPrivilege = (row: Privilege): string => {
+  const columns =
+    row.columns === null ? "" : ` (${row.columns.join(", ")})`;
+  const option = row.grantable ? " WITH GRANT OPTION" : "";
+  return `${row.privilege}${columns} on ${row.kind} ${row.object} to ${showName(row.grantee)}${option}`;
+};
+
 export function formatRoleDiff(diff: RoleDiff): string[] {
   const { counts } = diff;
   const lines = [
     `role-diff: ${diff.ok ? "PASS" : "FAIL"}`,
-    `role-diff: manifest ${counts.manifestRoles} roles, ${counts.manifestMemberships} memberships; ` +
+    `role-diff: manifest ${counts.manifestRoles} roles, ${counts.manifestMemberships} memberships, ` +
+      `${counts.manifestPrivileges} privileges; ` +
       `observed ${counts.observedRoles} roles (${counts.allowlistedRoles} allowlisted), ` +
       `${counts.observedMemberships} memberships (${counts.allowlistedMemberships} allowlisted, ` +
-      `${counts.creatorAdminGrants} creator admin grants)`,
+      `${counts.creatorAdminGrants} creator admin grants), ` +
+      `${counts.observedPrivileges} privileges (${counts.deferredPrivileges} deferred)`,
   ];
   const membership = (row: MembershipKey) =>
     `${showName(row.member)} in ${showName(row.role)}`;
@@ -1448,6 +2130,20 @@ export function formatRoleDiff(diff: RoleDiff): string[] {
   for (const drift of diff.membershipDrift) {
     lines.push(
       `role-diff: membership drift ${membership(drift)} ${drift.option} (manifest ${drift.expected})`,
+    );
+  }
+  for (const row of diff.missingPrivileges)
+    lines.push(`role-diff: missing privilege ${showPrivilege(row)}`);
+  for (const row of diff.extraPrivileges)
+    lines.push(`role-diff: extra privilege ${showPrivilege(row)}`);
+  for (const drift of diff.privilegeDrift) {
+    lines.push(
+      `role-diff: privilege drift ${drift.privilege} on ${drift.kind} ${drift.object} to ${showName(drift.grantee)}`,
+    );
+  }
+  if (diff.deferredPrivileges.length > 0) {
+    lines.push(
+      `role-diff: deferred ${diff.deferredPrivileges.length} privileges (object absent or catalog grant unapplied, accepted)`,
     );
   }
   for (const name of diff.expiredValidUntil) {

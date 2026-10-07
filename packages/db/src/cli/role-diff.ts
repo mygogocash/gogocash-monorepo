@@ -1,7 +1,7 @@
 // Diffs the G3 role manifest (#3024) against an observed role snapshot.
 //
 //   node src/cli/role-diff.ts --print-query
-//       print the snapshot SELECT (pg_roles, pg_auth_members) for psql
+//       print the snapshot SELECT (pg_roles, pg_auth_members, ACLs) for psql
 //   node src/cli/role-diff.ts --snapshot <json | -> [--manifest <sql>]
 //       [--providers <json>] [--json]
 //       exit 0 when the snapshot matches, 1 on any drift, 2 on bad input
@@ -13,6 +13,10 @@
 // connects to a database: the founder runs the query with psql and hands the
 // JSON over. Output holds role names, attribute names, options, counts and
 // SHA-256 digests of the three inputs, never a value from the database.
+// Privilege GRANTs are compared; a missing grant whose object is absent
+// or in pg_catalog is deferred, not FAIL. provider_only_roles extra
+// memberships (including ADMIN) between those names and other allowlisted
+// non-manifest roles are accepted.
 
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -104,11 +108,14 @@ function report(diff: RoleDiff, inputs: Record<string, string>) {
     counts: {
       manifest_roles: diff.counts.manifestRoles,
       manifest_memberships: diff.counts.manifestMemberships,
+      manifest_privileges: diff.counts.manifestPrivileges,
       observed_roles: diff.counts.observedRoles,
       observed_memberships: diff.counts.observedMemberships,
+      observed_privileges: diff.counts.observedPrivileges,
       allowlisted_roles: diff.counts.allowlistedRoles,
       allowlisted_memberships: diff.counts.allowlistedMemberships,
       creator_admin_grants: diff.counts.creatorAdminGrants,
+      deferred_privileges: diff.counts.deferredPrivileges,
     },
     missing_roles: diff.missingRoles,
     extra_roles: diff.extraRoles,
@@ -116,6 +123,10 @@ function report(diff: RoleDiff, inputs: Record<string, string>) {
     missing_memberships: diff.missingMemberships,
     extra_memberships: diff.extraMemberships,
     membership_drift: diff.membershipDrift,
+    missing_privileges: diff.missingPrivileges,
+    extra_privileges: diff.extraPrivileges,
+    privilege_drift: diff.privilegeDrift,
+    deferred_privileges: diff.deferredPrivileges,
     expired_valid_until: diff.expiredValidUntil,
     allowlisted_roles: diff.allowlistedRoles,
     allowlisted_memberships: diff.allowlistedMemberships,

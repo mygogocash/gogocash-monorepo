@@ -1099,9 +1099,11 @@ mode 600. They hold names and counts only.
 The bridge's Postgres role, `bridge_rw` (`packages/db/roles/roles.sql`), owns
 nothing and needs only the grants in
 [`test/support/bridge-rw-grants.sql`](test/support/bridge-rw-grants.sql)
-(#3020). That file is the list for #3026 to carry into the role manifest at
-D1 final; until then the manifest gives `bridge_rw` only `domain_usage` and
-no table grant (runbook section 9).
+(#3020). That file is the privilege-shape reference for the grants
+`packages/db/src/roles/bridge-rw-grants.ts` embeds in `roles.sql` (#3026),
+including codec columns. Table GRANTs are existence-guarded, so an empty
+database still applies; `init` still needs the schema owner to create the
+objects first (runbook section 9).
 
 - **The schema owner applies the DDL.** `src/state/sync-schema.sql` and then
   `src/state/control-schema.sql` create the `sync` and `raw` schemas, the
@@ -1122,9 +1124,9 @@ no table grant (runbook section 9).
   When ownership is configured, that same `init` also applies the stray
   sink's tables and V1's capture triggers (the wiring section above). `run`
   and `clear-halt` still emit no DDL; they refuse if those tables are missing.
-- **What the grants are.** USAGE on `sync` and `raw`, and on the domain
-  schemas, which in production come through `domain_usage` (the manifest
-  grants nothing on `sync` or `raw` yet). On the bridge's tables, only what
+- **What the grants are.** USAGE on `sync` and `raw` (the manifest grants
+  those two to `bridge_rw` only), and on the domain schemas, which in
+  production come through `domain_usage`. On the bridge's tables, only what
   its statements need: `sync.checkpoint` SELECT, INSERT and UPDATE (never
   DELETE); `sync.checkpoint_history` SELECT and INSERT (append-only);
   `raw.docs` SELECT, INSERT, UPDATE and DELETE; `sync.delete_log` and
@@ -1138,9 +1140,8 @@ no table grant (runbook section 9).
   UPDATE. No TRUNCATE, REFERENCES, TRIGGER, grant option or ownership. The
   file's header lists what the role relies on through PUBLIC (CONNECT, the
   other built-in functions, catalog reads) and what it does not cover (the
-  reverse mirror's tables, #3016). Its two typed tables are examples: #3026
-  generates the column lists per table from the D1 contracts and
-  `sync.ownership`.
+  reverse mirror's tables, #3016). Its typed tables are fixture examples:
+  #3026 generates the column lists from the D1 draft CREATE TABLE statements.
 - **The proof.** `test/support/least-privilege-suite.ts` has the owner create
   the schema, the D1 money register and two contracted tables, grants a role
   exactly the fixture, and runs as that role, through `main()` and the real
@@ -1716,8 +1717,9 @@ pending founder decision 3042-F1.
   exports no figure.
 - A procedure that resolves unmapped events: every row of
   `sync.unmapped_events` counts as unresolved.
-- `bridge_rw`'s table grants in the role manifest and their apply on a real
-  database: #3026 at D1 final, from
+- Applying `bridge_rw`'s generated grants on a live PlanetScale database:
+  G3, from `packages/db/roles/roles.sql` (existence-guarded; codec columns
+  included). The privilege shape stays
   [`test/support/bridge-rw-grants.sql`](test/support/bridge-rw-grants.sql).
 - Wiring field-group ownership into `connect.ts` (the applier and the
   clear-halt probe), the schema and trigger set-up and the grouper, and the
