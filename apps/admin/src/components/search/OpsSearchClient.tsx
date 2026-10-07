@@ -10,7 +10,7 @@ export default function OpsSearchClient() {
   return (
     <div className="space-y-4">
       {q.trim() ? (
-        <p className="text-sm text-gray-600 dark:text-gray-300">
+        <p className="text-page-desc text-gray-600 dark:text-gray-300">
           Results for <span className="font-medium">&quot;{q}&quot;</span>
         </p>
       ) : null}

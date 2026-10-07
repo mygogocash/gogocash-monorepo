@@ -120,13 +120,13 @@ export function GlobalSearchForm({
                 {hasUniversal ? (
                   <div className="px-2 pb-2">
                     <div className="mb-1 flex items-center justify-between px-2">
-                      <div className="text-xs font-semibold tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                      <div className="text-head-sm-desc font-semibold tracking-wider text-gray-600 uppercase dark:text-gray-400">
                         Orders & claims
                       </div>
                       <Link
                         href={`/ops-search?q=${encodeURIComponent(searchQuery.trim())}`}
                         onClick={() => onPreviewOpenChange(false)}
-                        className="text-brand-600 dark:text-brand-400 text-xs hover:underline"
+                        className="text-head-sm-desc text-brand-700 dark:text-brand-400 hover:underline"
                       >
                         Open linked view
                       </Link>
@@ -137,12 +137,12 @@ export function GlobalSearchForm({
                           <Link
                             href={conversionSearchHref(c)}
                             onClick={() => onPreviewOpenChange(false)}
-                            className="flex min-w-0 flex-col gap-0.5 rounded-lg px-3 py-2 text-sm text-gray-800 hover:bg-gray-100 dark:text-white/90 dark:hover:bg-gray-800"
+                            className="text-head-sm flex min-w-0 flex-col gap-0.5 rounded-lg px-3 py-2 text-gray-800 hover:bg-gray-100 dark:text-white/90 dark:hover:bg-gray-800"
                           >
                             <span className="truncate font-medium">
                               {c.offer_name || "Order"} · {c.conversion_id}
                             </span>
-                            <span className="truncate text-gray-500 dark:text-gray-400">
+                            <span className="text-head-sm-desc truncate text-gray-600 dark:text-gray-400">
                               {[
                                 c.adv_sub1,
                                 c.provider_conversion_id,
@@ -159,12 +159,12 @@ export function GlobalSearchForm({
                           <Link
                             href={claimSearchHref(claim)}
                             onClick={() => onPreviewOpenChange(false)}
-                            className="flex min-w-0 flex-col gap-0.5 rounded-lg px-3 py-2 text-sm text-gray-800 hover:bg-gray-100 dark:text-white/90 dark:hover:bg-gray-800"
+                            className="text-head-sm flex min-w-0 flex-col gap-0.5 rounded-lg px-3 py-2 text-gray-800 hover:bg-gray-100 dark:text-white/90 dark:hover:bg-gray-800"
                           >
                             <span className="truncate font-medium">
                               Claim {claim.order_id || claim._id}
                             </span>
-                            <span className="truncate text-gray-500 dark:text-gray-400">
+                            <span className="text-head-sm-desc truncate text-gray-600 dark:text-gray-400">
                               {[claim.offer_name, claim.status]
                                 .filter(Boolean)
                                 .join(" · ")}

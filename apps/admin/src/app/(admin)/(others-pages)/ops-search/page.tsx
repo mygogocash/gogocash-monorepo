@@ -28,7 +28,9 @@ export default async function OpsSearchPage(props: DefaultAppPageProps) {
       <div className="mt-6">
         <Suspense
           fallback={
-            <p className="text-sm text-gray-500 dark:text-gray-400">Loading…</p>
+            <p className="text-head-sm text-gray-600 dark:text-gray-400">
+              Loading…
+            </p>
           }
         >
           <OpsSearchClient />
