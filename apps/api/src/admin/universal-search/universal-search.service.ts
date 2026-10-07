@@ -584,82 +584,91 @@ function stringifyId(value: unknown): string | undefined {
   return undefined;
 }
 
-function toMemberHit(row: Record<string, unknown>): UniversalSearchMemberHit {
+function asRecord(row: unknown): Record<string, unknown> {
+  return row && typeof row === 'object'
+    ? (row as Record<string, unknown>)
+    : {};
+}
+
+function toMemberHit(row: unknown): UniversalSearchMemberHit {
+  const data = asRecord(row);
   return {
-    _id: stringifyId(row._id) ?? String(row._id),
-    email: typeof row.email === 'string' ? row.email : undefined,
-    username: typeof row.username === 'string' ? row.username : undefined,
-    mobile: typeof row.mobile === 'string' ? row.mobile : undefined,
-    market: typeof row.market === 'string' ? row.market : undefined,
+    _id: stringifyId(data._id) ?? String(data._id ?? ''),
+    email: typeof data.email === 'string' ? data.email : undefined,
+    username: typeof data.username === 'string' ? data.username : undefined,
+    mobile: typeof data.mobile === 'string' ? data.mobile : undefined,
+    market: typeof data.market === 'string' ? data.market : undefined,
   };
 }
 
-function toConversionHit(
-  row: Record<string, unknown>,
-): UniversalSearchConversionHit {
+function toConversionHit(row: unknown): UniversalSearchConversionHit {
+  const data = asRecord(row);
   return {
-    conversion_id: row.conversion_id as number | string,
+    conversion_id: data.conversion_id as number | string,
     provider_conversion_id:
-      typeof row.provider_conversion_id === 'string'
-        ? row.provider_conversion_id
+      typeof data.provider_conversion_id === 'string'
+        ? data.provider_conversion_id
         : undefined,
-    order_key: typeof row.order_key === 'string' ? row.order_key : undefined,
-    offer_name: typeof row.offer_name === 'string' ? row.offer_name : undefined,
+    order_key: typeof data.order_key === 'string' ? data.order_key : undefined,
+    offer_name:
+      typeof data.offer_name === 'string' ? data.offer_name : undefined,
     conversion_status:
-      typeof row.conversion_status === 'string'
-        ? row.conversion_status
+      typeof data.conversion_status === 'string'
+        ? data.conversion_status
         : undefined,
-    adv_sub1: typeof row.adv_sub1 === 'string' ? row.adv_sub1 : undefined,
-    adv_sub2: typeof row.adv_sub2 === 'string' ? row.adv_sub2 : undefined,
-    adv_sub3: typeof row.adv_sub3 === 'string' ? row.adv_sub3 : undefined,
-    adv_sub4: typeof row.adv_sub4 === 'string' ? row.adv_sub4 : undefined,
-    user_id: stringifyId(row.user_id),
-    source: typeof row.source === 'string' ? row.source : undefined,
-    datetime_conversion: row.datetime_conversion as Date | string | undefined,
+    adv_sub1: typeof data.adv_sub1 === 'string' ? data.adv_sub1 : undefined,
+    adv_sub2: typeof data.adv_sub2 === 'string' ? data.adv_sub2 : undefined,
+    adv_sub3: typeof data.adv_sub3 === 'string' ? data.adv_sub3 : undefined,
+    adv_sub4: typeof data.adv_sub4 === 'string' ? data.adv_sub4 : undefined,
+    user_id: stringifyId(data.user_id),
+    source: typeof data.source === 'string' ? data.source : undefined,
+    datetime_conversion: data.datetime_conversion as Date | string | undefined,
   };
 }
 
-function toClaimHit(row: Record<string, unknown>): UniversalSearchClaimHit {
+function toClaimHit(row: unknown): UniversalSearchClaimHit {
+  const data = asRecord(row);
   const orderId =
-    (typeof row.order_id === 'string' && row.order_id) ||
-    (typeof row.orderId === 'string' && row.orderId) ||
+    (typeof data.order_id === 'string' && data.order_id) ||
+    (typeof data.orderId === 'string' && data.orderId) ||
     undefined;
-  const offerSnapshot = row.offer_snapshot as { name?: string } | undefined;
+  const offerSnapshot = data.offer_snapshot as { name?: string } | undefined;
   return {
-    _id: stringifyId(row._id) ?? String(row._id),
+    _id: stringifyId(data._id) ?? String(data._id ?? ''),
     order_id: orderId,
-    status: typeof row.status === 'string' ? row.status : undefined,
-    user_id: stringifyId(row.user_id),
+    status: typeof data.status === 'string' ? data.status : undefined,
+    user_id: stringifyId(data.user_id),
     offer_name:
       typeof offerSnapshot?.name === 'string' ? offerSnapshot.name : undefined,
-    purchase_date: row.purchase_date as Date | string | undefined,
+    purchase_date: data.purchase_date as Date | string | undefined,
   };
 }
 
-function toTapHit(row: Record<string, unknown>): UniversalSearchTapHit {
+function toTapHit(row: unknown): UniversalSearchTapHit {
+  const data = asRecord(row);
   return {
-    _id: stringifyId(row._id) ?? String(row._id),
-    tap_id: typeof row.tap_id === 'string' ? row.tap_id : undefined,
-    user_id: stringifyId(row.user_id),
-    offer_id: typeof row.offer_id === 'number' ? row.offer_id : undefined,
-    partner: typeof row.partner === 'string' ? row.partner : undefined,
-    flow: typeof row.flow === 'string' ? row.flow : undefined,
-    result: typeof row.result === 'string' ? row.result : undefined,
-    occurred_at: row.occurred_at as Date | string | undefined,
+    _id: stringifyId(data._id) ?? String(data._id ?? ''),
+    tap_id: typeof data.tap_id === 'string' ? data.tap_id : undefined,
+    user_id: stringifyId(data.user_id),
+    offer_id: typeof data.offer_id === 'number' ? data.offer_id : undefined,
+    partner: typeof data.partner === 'string' ? data.partner : undefined,
+    flow: typeof data.flow === 'string' ? data.flow : undefined,
+    result: typeof data.result === 'string' ? data.result : undefined,
+    occurred_at: data.occurred_at as Date | string | undefined,
   };
 }
 
-function toWithdrawHit(
-  row: Record<string, unknown>,
-): UniversalSearchWithdrawHit {
+function toWithdrawHit(row: unknown): UniversalSearchWithdrawHit {
+  const data = asRecord(row);
   return {
-    _id: stringifyId(row._id) ?? String(row._id),
-    user_id: stringifyId(row.user_id),
-    status: typeof row.status === 'string' ? row.status : undefined,
-    amount_net: typeof row.amount_net === 'number' ? row.amount_net : undefined,
-    currency: typeof row.currency === 'string' ? row.currency : undefined,
-    conversion_id: Array.isArray(row.conversion_id)
-      ? (row.conversion_id as number[])
+    _id: stringifyId(data._id) ?? String(data._id ?? ''),
+    user_id: stringifyId(data.user_id),
+    status: typeof data.status === 'string' ? data.status : undefined,
+    amount_net:
+      typeof data.amount_net === 'number' ? data.amount_net : undefined,
+    currency: typeof data.currency === 'string' ? data.currency : undefined,
+    conversion_id: Array.isArray(data.conversion_id)
+      ? (data.conversion_id as number[])
       : undefined,
   };
 }
