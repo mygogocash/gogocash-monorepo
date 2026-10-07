@@ -30,7 +30,11 @@ test("the dress rehearsal script exists and is loopback-only", () => {
   assert.match(source, /etl-load-close\.sql/);
   assert.match(source, /PGUSER: "etl_loader"/);
   assert.match(source, /PGUSER: "verify_ro"/);
-  assert.match(source, /psql -U "\$PGUSER" -d "\$PGDATABASE"/);
+  assert.match(source, /PGSSLMODE: "verify-full"/);
+  assert.match(source, /PGHOST: "127\.0\.0\.1"/);
+  assert.match(source, /subjectAltName=DNS:localhost,IP:127\.0\.0\.1/);
+  assert.match(source, /psql --host=127\.0\.0\.1 -U "\$PGUSER" -d "\$PGDATABASE"/);
+  assert.match(source, /-e PGUSER="\$PGUSER"/);
   assert.match(source, /has_database_privilege\('etl_loader'/);
   assert.match(source, /sync-schema\.sql/);
   assert.match(source, /control-schema\.sql/);

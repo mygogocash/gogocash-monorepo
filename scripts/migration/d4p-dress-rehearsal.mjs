@@ -197,7 +197,7 @@ function writeTls(dir) {
   ]);
   writeFileSync(
     ext,
-    "subjectAltName=DNS:localhost\nbasicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n",
+    "subjectAltName=DNS:localhost,IP:127.0.0.1\nbasicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n",
   );
   run("openssl", [
     "x509", "-req", "-sha256", "-days", "1", "-in", serverCsr,
@@ -345,7 +345,11 @@ async function main() {
       psqlWrapper,
       `#!/bin/sh
 set -eu
-exec docker exec -i --user postgres -e PGHOST=/var/run/postgresql ${pgName} psql -U "$PGUSER" -d "$PGDATABASE" "$@"
+exec docker exec -i --user postgres \\
+  -e PGSSLMODE=disable \\
+  -e PGUSER="$PGUSER" \\
+  -e PGDATABASE="$PGDATABASE" \\
+  ${pgName} psql --host=127.0.0.1 -U "$PGUSER" -d "$PGDATABASE" "$@"
 `,
     );
     chmodSync(psqlWrapper, 0o700);
@@ -433,9 +437,15 @@ print(nonempty);
     const key = archiveKeyUtc();
     const loaderEnv = {
       ...process.env,
-      PGHOST: sockDir,
+      PGHOST: "127.0.0.1",
+      PGPORT: String(PG_PORT),
       PGDATABASE: "postgres",
+      PGSSLMODE: "verify-full",
+      PGSSLROOTCERT: resolve(tls.caCrt),
     };
+    delete loaderEnv.PGHOSTADDR;
+    delete loaderEnv.PGSERVICE;
+    delete loaderEnv.PGSERVICEFILE;
     const applySql = (file, user = "postgres") => {
       docker(
         [
