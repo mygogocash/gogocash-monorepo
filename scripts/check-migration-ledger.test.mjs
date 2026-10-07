@@ -965,8 +965,11 @@ test("the d4p-create-preview-database entry validates and stays PENDING-FOUNDER"
   assert.equal(fields.run_id, "dashboard");
   assert.equal(fields.pre_counts, "none");
   assert.equal(fields.result, "PENDING-FOUNDER");
-  assert.equal(fields.approval_quote, "PENDING-FOUNDER");
-  assert.equal(fields.approved_at, "PENDING-FOUNDER");
+  assert.equal(fields.approval_quote, "for #3380 please do it for me");
+  assert.equal(fields.approved_at, "2026-10-07T21:15:00+07:00");
+  assert.match(text, /Preview has no IP restriction by founder decision/);
+  assert.match(text, /Only step 8\nremains/);
+  assert.doesNotMatch(text, /PENDING-FOUNDER: confirm/);
   assert.match(text, /gogocash-preview/);
   assert.match(text, /18\.6/);
   assert.match(text, /roles\.sql/);

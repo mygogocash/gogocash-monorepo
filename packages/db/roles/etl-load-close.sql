@@ -24,6 +24,7 @@ REASSIGN OWNED BY etl_loader TO CURRENT_USER;
 GRANT etl_loader TO CURRENT_USER WITH INHERIT FALSE, SET FALSE, ADMIN TRUE;
 
 REVOKE CREATE ON SCHEMA app_config, content, engagement, spend, identity, catalog, rewards, money_core, raw, sync FROM etl_loader;
+REVOKE USAGE ON SCHEMA raw, sync FROM etl_loader;
 
 DO $$
 DECLARE

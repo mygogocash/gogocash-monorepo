@@ -62,6 +62,7 @@ describe("etl-load companion SQL static contract", () => {
     expect(OPEN_SQL).toMatch(/GRANT CREATE ON DATABASE %I TO etl_loader/);
     expect(OPEN_SQL).toMatch(/current_database\(\)/);
     expect(OPEN_SQL).toMatch(/etl_loader lacks CREATE on the current database/);
+    expect(OPEN_SQL).toMatch(/etl_loader lacks USAGE, CREATE on sync/);
     expect(CLOSE_SQL).toMatch(/REVOKE CREATE ON DATABASE %I FROM etl_loader/);
     expect(CLOSE_SQL).toMatch(/current_database\(\)/);
     expect(CLOSE_SQL).toMatch(/etl_loader still has CREATE on the current database/);
@@ -71,10 +72,9 @@ describe("etl-load companion SQL static contract", () => {
     expect(closeCode).not.toMatch(/gogocash-preview|gogocash-prod/i);
   });
 
-  it("gives verify_ro USAGE on raw and sync in the open file", () => {
-    expect(stripComments(OPEN_SQL).replace(/\s+/g, " ")).toMatch(
-      /GRANT USAGE ON SCHEMA raw, sync TO verify_ro/,
-    );
+  it("gives etl_loader and verify_ro USAGE on raw and sync in the open file", () => {
+    const body = stripComments(OPEN_SQL).replace(/\s+/g, " ");
+    expect(body).toMatch(/GRANT USAGE ON SCHEMA raw, sync TO etl_loader, verify_ro/);
   });
 
   it("sets default SELECT on tables and USAGE on schemas for verify_ro for role etl_loader", () => {
@@ -100,6 +100,9 @@ describe("etl-load companion SQL static contract", () => {
       new RegExp(
         `REVOKE CREATE ON SCHEMA ${LOAD_SCHEMAS.join(", ")} FROM etl_loader`,
       ),
+    );
+    expect(stripComments(CLOSE_SQL).replace(/\s+/g, " ")).toMatch(
+      /REVOKE USAGE ON SCHEMA raw, sync FROM etl_loader/,
     );
     expect(CLOSE_SQL).toMatch(/GRANT SELECT ON ALL TABLES IN SCHEMA/);
   });
@@ -147,6 +150,8 @@ describe("etl-load window on PGlite after roles.sql", () => {
     await db.exec(`
       CREATE TABLE identity.window_probe (id integer);
       INSERT INTO identity.window_probe VALUES (1);
+      CREATE TABLE sync.window_probe (id integer);
+      INSERT INTO sync.window_probe VALUES (1);
     `);
     await db.exec("RESET ROLE");
 
