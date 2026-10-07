@@ -2,13 +2,16 @@
 
 Gate G1 ([zero-loss plan §2.1](./zero-loss-plan.md#21-gates), read through
 [Amendment A1](./approved-program.md#amendment-a1) and plan
-[errata 10](./zero-loss-plan.md#errata-2026-10-01)) puts the new database
+[errata 10](./zero-loss-plan.md#errata-2026-10-01) and
+[errata 14](./zero-loss-plan.md#errata-2026-10-01)) puts the new database
 vendor, Depot and the backup copies into the privacy notice before any
 production-derived data reaches them. Until G1 is ledgered, D0, D3 and D4 do
 not start, and no production-derived byte reaches PlanetScale or a new
 location ([plan §15](./zero-loss-plan.md#15-what-i-will-not-do-without-your-explicit-go)).
-The founder runs every step, with counsel where marked; the agent drafted this
-checklist (#3031). Nothing here has been run yet.
+The founder runs every step. On 6 Oct 2026 he decided not to consult legal
+counsel on the privacy notice: he supplies the privacy-notice facts and
+publishes the revision himself. The agent drafted this checklist (#3031).
+Nothing here has been run yet.
 
 D4-P preview may use a PASS `w-1-synthetic-only-preview-waiver` instead of a
 preview G1 PASS, and only when preview holds synthetic data only. This
@@ -17,13 +20,13 @@ never publishes the notice and never applies to production.
 
 The notice wording is in the
 [processor and transfer addendum](../legal/thai-alignment/drafts/privacy-notice-migration-processors-addendum.bilingual.md)
-(a draft for counsel), and counsel's open questions are in the
-[counsel brief](./counsel-brief.md) (#3034).
+(a draft the founder fills). Other PDPA questions that are not G1
+privacy-notice facts stay in the [counsel brief](./counsel-brief.md) (#3034).
 
 ## Leak warning (read first)
 
-- DPAs, vendor assessments, counsel memos, invoices and dashboard screenshots
-  can hold account ids, bucket names, hostnames, signatories' names and email
+- DPAs, vendor assessments, invoices and dashboard screenshots can hold
+  account ids, bucket names, hostnames, signatories' names and email
   addresses. They go to the private evidence store only. The ledger cites each
   file by its evidence key and SHA-256 digest, never by its content.
 - A bucket is recorded by its role and its location as a region (for example
@@ -35,9 +38,9 @@ The notice wording is in the
 
 ## 0. Preconditions
 
-- [ ] Counsel is engaged and named in [plan §2.0](./zero-loss-plan.md#20-executors)
-      (#3034), and counsel brief questions 3, 4, 5, 6 and 7 have answers.
-      Question 7 settles addendum placeholder P12, which step 6 needs.
+- [ ] The founder will supply every privacy-notice fact this checklist
+      records (DPA counterparty, published revision, §20 outcome). Counsel
+      is not a G1 gate (6 Oct 2026).
 - [ ] The intended provisioning and billing route is recorded
       ([A1.7](./approved-program.md#a17-open-decision-g3)): Cloudflare-billed
       or a direct PlanetScale account. A1.7 decides the route at G3, but G1
@@ -51,14 +54,14 @@ The notice wording is in the
 ## 1. Database vendor DPA
 
 - [ ] **Direct route:** execute the PlanetScale DPA.
-- [ ] **Cloudflare-billed route:** get counsel's memo naming the processor and
-      the DPA counterparty (Cloudflare, PlanetScale or both;
-      [A1.6](./approved-program.md#a16-pdpa)), then execute the DPA or DPAs it
+- [ ] **Cloudflare-billed route:** the founder names the processor and the
+      DPA counterparty (Cloudflare, PlanetScale or both;
+      [A1.6](./approved-program.md#a16-pdpa)), then execute the DPA or DPAs he
       names.
 - [ ] File the executed DPA, and any memo, in the private evidence store.
       Record each key and SHA-256 digest.
 - [ ] Record the transfer safeguard the DPA provides (for example standard
-      contractual clauses). Counsel needs it for the §11 basis.
+      contractual clauses). The founder needs it for the §11 basis.
 - [ ] Save a copy of the vendor's sub-processor list as of signature (names
       and countries) to the evidence store. It fills placeholder P1 of the
       addendum.
@@ -90,7 +93,7 @@ than guess.
 ## 3. Subscribe to sub-processor changes
 
 - [ ] Subscribe to the sub-processor change notices of PlanetScale, Depot and,
-      if counsel names it as a counterparty, Cloudflare. Use a role mailbox.
+      if the founder names it as a counterparty, Cloudflare. Use a role mailbox.
 - [ ] Record each vendor and the channel type (email list, feed or portal) in
       the ledger body, never the address.
 - [ ] When a notice arrives, update the vendor's assessment column. A new
@@ -132,8 +135,8 @@ is UNVERIFIED, so write `unreported` if it shows none.
       URL off and no custom domain
       ([pg-backup R2 settings](../../scripts/pg-backup/README.md#r2-settings-zero-loss-plan-111)).
 - [ ] Record whether the Mongo backup bucket has an object lock or a lifecycle
-      rule today ([data inventory note 3](./data-inventory.md#notes)); counsel
-      brief question 7 needs it.
+      rule today ([data inventory note 3](./data-inventory.md#notes)); the
+      founder needs it for addendum placeholder P12.
 - [ ] Do not create tokens or apply the lifecycle and lock rules here: step 5
       of the pg-backup runbook's founder steps does that after G2 and G3.
 - [ ] Record who can read each backup bucket, from the members of each
@@ -144,7 +147,7 @@ is UNVERIFIED, so write `unreported` if it shows none.
 
 ## 6. Notice wording and windows
 
-- [ ] Counsel settles the
+- [ ] The founder settles the
       [addendum](../legal/thai-alignment/drafts/privacy-notice-migration-processors-addendum.bilingual.md)
       in English and Thai, and every placeholder it lists (P1 to P15) is
       filled or removed.
@@ -190,7 +193,7 @@ G1 asks that ops alerts and tickets stay value-free.
       effective date (notice §20, first bullet).
 - [ ] Verify the SHA-256 receipt: the content digest Legal Management shows
       for the draft, and again for the published revision, must equal the
-      digest of the bytes counsel approved. Legal Management hashes the
+      digest of the bytes the founder published. Legal Management hashes the
       markdown after converting line endings to LF and normalising to NFC
       (`legalContentSha256` in
       `apps/api/src/legal-documents/legal-document.service.ts`), so compute
@@ -203,14 +206,14 @@ G1 asks that ops alerts and tickets stay value-free.
 
 - [ ] Record the version, the effective date and the digest for the ledger.
 
-## 9. Notice §20: the 30-day wait or a counsel memo
+## 9. Notice §20: the 30-day wait or a founder record
 
 Notice §20 promises at least 30 days' notice, by email or in-app notice, before
 a change that materially affects members' rights (for example a new category
 of recipient or a materially longer retention period) takes effect.
 
-- [ ] **Counsel memo:** if counsel records that §20 does not apply, file the
-      memo; the ledger cites its key and digest.
+- [ ] **Founder record:** if the founder records that §20 does not apply, file
+      that record; the ledger cites its key and digest.
 - [ ] **Otherwise:** send the change notice, then wait until the effective date,
       at least 30 days later. The dispatch receipt is the date sent, the channel
       and the counts sent and failed, never an address. This checklist names no
@@ -222,11 +225,13 @@ of recipient or a materially longer retention period) takes effect.
 Ledger `g1-processor-transfer-update`. The template is
 [`templates/g1-processor-transfer-update.md`](./ledger/templates/g1-processor-transfer-update.md).
 Decision D5 is waived: founder merge of the pull request that contains the
-preview and production entries is the approval record. Fill counsel and
-publication facts first; do not invent them. Until those fields are
+preview and production entries is the approval record (signatures waived
+6 Oct 2026 under D5). The founder supplies the privacy-notice facts and
+publishes the revision himself; do not invent them. Until those fields are
 recorded, `result`, `approval_quote` and `approved_at` stay
 `PENDING-FOUNDER` (the checker accepts that token). `result: PASS` only
-after counsel steps 1 to 9 are done and the effective date has passed.
+after the founder has completed steps 1 to 9 and the effective date has
+passed.
 The file lives under `docs/migration/ledger/**`, so a ledger change needs
 a founder merge.
 

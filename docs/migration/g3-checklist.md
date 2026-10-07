@@ -63,9 +63,10 @@ A database password or connection string is a production credential
 
 - [ ] G2 (#2785) is ledgered PASS, so the [P0 hard gate](./approved-program.md#p0-hard-gate)
       allows a new PlanetScale credential ([H0 step 3](./approved-program.md#h0-step-3)).
-- [ ] G1 (#3031) is ledgered with the database vendor's DPA, and counsel has
-      named the counterparty if the database is billed through Cloudflare
-      ([A1.6](./approved-program.md#a16-pdpa)).
+- [ ] G1 (#3031) is ledgered with the database vendor's DPA, and the founder
+      has named the counterparty if the database is billed through Cloudflare
+      ([A1.6](./approved-program.md#a16-pdpa)). Counsel is not a G1 gate
+      (6 Oct 2026: the founder supplies the privacy-notice facts).
 - [ ] [Decision 2](./zero-loss-plan.md#decision-2) is re-checked for
       PlanetScale: in a new agent session, no MCP server or tool can reach the
       production database (A1.3, Agent access row). Ledger the check.

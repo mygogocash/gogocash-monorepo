@@ -348,6 +348,15 @@ code, the approved program's wave table and §5 rules, and
 | `referralclaims`, `referralcodeentries`, `referralfunneldays`, `referrallinkopens`, `referralpayouts`, `referralprogrammes`, `referralshares`, `referralvisits` | `money_core` (W7) | The W7 row lists referrals: `referralpayouts` is the payout ledger, `referralprogrammes` the payout terms (site 48), and the claim settle writes `users.referred_by`. tx-sites labels sites 48 and 49 "referral / W6"; W6 flips with W7, and rule 3 applies.                                         |
 | `splits.users`, the 11 listed before                                                                                                                            | `money_core` (W7) | `address`, `email_mcb` and `verified_phone_e164` are named by approved program §5. The `mycashback_*` fields are written by the claim verify and money operations (sites 2 and 50), `wallet_frozen*` by the wallet freeze, and `withdraw_lock_seq` is the per-user money lock (site 15).             |
 
+**Added (code, #3332 / #3368, 2026-10-07).** Not a domain-mapping change:
+`conversions` was already `money_core` (W7). New collection and pending state
+the D0 census (#3029) and D1 draft must carry:
+
+| Mapping | Schema (wave) | Evidence |
+| --- | --- | --- |
+| `fx` (`fx_rate_snapshots`) | `money_core` (W7) | Last-good FX rates. `domains.json` module `fx` → `money_core`. Writer is `FxRateStoreService` (`apps/api/src/fx/`). Contract v2 (#3368): optional `period` (BOT published day); `source` required. Flips with money_core because ingest pricing writes `conversions.ingest_fx_pending` on the same money path. |
+| `conversions.ingest_fx_pending` | `money_core` (W7) | Boolean pending state on `conversions` (orders not yet USD-priced). Not a new collection. Code contract path on `conversions.json`; draft column `money_core.conversions.ingest_fx_pending`. |
+
 **Effect on the role diffs.** None for either gate:
 
 - G3 (`roles/roles.sql`, `npm run roles:diff`): the manifest grants USAGE on
@@ -356,7 +365,8 @@ code, the approved program's wave table and §5 rules, and
   set equals `domains.json`) and `test/role-diff.spec.ts` pass.
 - G6 (the Mongo roles, `docs/migration/g6-plan.lock.json`, #3015): the plan
   is built from the code contracts' collection names and the ops-run
-  manifests. `domains.json` is not an input, and no contract changed.
+  manifests. `domains.json` is not an input. #3332 already regenerated the
+  lock for `fx_rate_snapshots`.
 
 When the users split reaches the bridge, the three added fields belong to the
 `money_core` group, so they stay Mongo-owned until W7 with the rest of that
