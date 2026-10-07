@@ -662,6 +662,11 @@ describe('API route inventory', () => {
     // 2026-10-07: #3100 adds GET /point/catchup-purchase-ggq (+1 path, +1
     //   total, +1 role_gated) — superadmin dry-run list of approved purchases
     //   that still owe GGQ points. Read only; apply stays on the CLI.
+    // 2026-10-07: #3132 / #3127 H1 adds UniversalSearchController (+1
+    //   controller) with GET /admin/universal-search (+1 path, +1 total, +1
+    //   role_gated) — `viewer` + RateLimitGuard; seed+expand read of order /
+    //   partner / claim / member into a linked chain. Audited as
+    //   universal_search.viewed. No writes.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -672,13 +677,14 @@ describe('API route inventory', () => {
       // (value preview + admin console: +7 total, +1 controller, +7 paths,
       // +0 public, +1 authenticated, +6 role_gated).
       // main after #3103: 624/102/540/96/136/385. #3100 catch-up GET adds
-      // +1 path / +1 total / +1 role_gated on PointController.
-      total: 625,
-      controllers: 102,
-      paths: 541,
+      // +1 path / +1 total / +1 role_gated on PointController. #3132 adds
+      // +1 controller / +1 path / +1 total / +1 role_gated for universal-search.
+      total: 626,
+      controllers: 103,
+      paths: 542,
       public: 96,
       authenticated: 136,
-      role_gated: 386,
+      role_gated: 387,
       partner_scoped: 1,
       internal: 6,
     });
@@ -743,6 +749,18 @@ describe('API route inventory', () => {
       classification: 'role-gated',
       guards: ['AuthAdminGuard', 'RolesGuard'],
       roles: ['superadmin'],
+    });
+  });
+
+  // #3132 / #3127 H1: one admin search box — order / partner / claim /
+  // member → linked chain. Read only; RateLimitGuard like tracking-links.
+  it('classifies the admin universal-search route', () => {
+    expect(
+      findRoute(inventory, 'GET', '/admin/universal-search'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
+      roles: ['viewer'],
     });
   });
 
