@@ -16,6 +16,7 @@ on:
 
 permissions:
   contents: read
+  statuses: write
 
 concurrency:
   group: d4p-dress-rehearsal-${{ github.ref }}
@@ -63,20 +64,25 @@ jobs:
           docker pull --quiet "$PG_IMAGE"
 
       - name: D4-P dress rehearsal
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
+          out="$RUNNER_TEMP/d4p-dress.out"
           err="$RUNNER_TEMP/d4p-dress.err"
           set +e
-          node scripts/migration/d4p-dress-rehearsal.mjs --timeout 180 2> >(tee "$err" >&2)
+          node scripts/migration/d4p-dress-rehearsal.mjs --timeout 180 >"$out" 2>"$err"
           status=$?
           set -e
+          cat "$err" >&2
+          cat "$out"
           if [ "$status" -ne 0 ]; then
-            msg="$(grep -E '^(d4p-dress-rehearsal:|load: |verify: )' "$err" | tail -5 | tr '\n' ' | ' | cut -c1-400)"
+            msg="$(grep -E '^(d4p-dress-rehearsal:|load: |verify: )' "$err" "$out" | tail -5 | tr '\n' ' | ' | cut -c1-140)"
             {
               echo '## D4-P dress rehearsal'
               echo
               echo '```'
-              grep -E '^(d4p-dress-rehearsal:|load: |verify: )' "$err" | tail -40 || true
+              grep -E '^(d4p-dress-rehearsal:|load: |verify: )' "$err" "$out" | tail -40 || true
               echo '```'
               echo
               echo 'stderr tail'
@@ -86,6 +92,23 @@ jobs:
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
             echo "::error::${msg:-dress rehearsal exited $status}"
+            node -e '
+              const desc = (process.argv[1] ?? "dress rehearsal failed").slice(0, 140);
+              const base = process.env.GITHUB_API_URL || "https://api.github.com";
+              const repo = process.env.GITHUB_REPOSITORY;
+              const sha = process.env.HEAD_SHA;
+              const token = process.env.GITHUB_TOKEN;
+              if (!repo || !sha || !token) process.exit(0);
+              fetch(`${base}/repos/${repo}/statuses/${sha}`, {
+                method: "POST",
+                headers: {
+                  Authorization: `Bearer ${token}`,
+                  Accept: "application/vnd.github+json",
+                  "Content-Type": "application/json",
+                },
+                body: JSON.stringify({ state: "failure", context: "d4p-dress-error", description: desc }),
+              }).then(() => process.exit(0)).catch(() => process.exit(0));
+            ' "${msg:-dress rehearsal exited $status}"
             exit "$status"
           fi
 

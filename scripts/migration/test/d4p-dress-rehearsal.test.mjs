@@ -38,6 +38,8 @@ test("the dress rehearsal script exists and is loopback-only", () => {
   assert.match(source, /setDefaultResultOrder\("ipv4first"\)/);
   assert.match(source, /::error::/);
   assert.match(source, /identity\.d4p_window_probe/);
+  assert.match(source, /pg18-driver-smoke\.mjs/);
+  assert.match(source, /LOAD_CONNECT/);
   assert.match(source, /psql --host=127\.0\.0\.1 "\$@"/);
   assert.match(source, /-e PGSSLMODE=disable/);
   assert.match(source, /-e PGPORT=5432/);

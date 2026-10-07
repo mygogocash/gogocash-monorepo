@@ -527,6 +527,19 @@ CREATE EXTENSION IF NOT EXISTS unaccent;
       fail("SCHEMA", `etl_loader session expected etl_loader got ${sessionProbe.stdout.trim()}`);
     }
 
+    note("host etl_loader pg smoke");
+    run(
+      process.execPath,
+      [join(REPO, "scripts/migration/pg18-driver-smoke.mjs")],
+      {
+        env: {
+          ...process.env,
+          PG18_PROOF_URL: `postgres://etl_loader@127.0.0.1:${PG_PORT}/postgres`,
+        },
+        failCode: "LOAD_CONNECT",
+      },
+    );
+
     note("migration-loader load");
     // migration-loader load
     run(
