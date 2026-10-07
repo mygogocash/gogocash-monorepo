@@ -31,7 +31,8 @@ test("the dress rehearsal script exists and is loopback-only", () => {
   assert.match(source, /PGUSER: "etl_loader"/);
   assert.match(source, /PGUSER: "verify_ro"/);
   assert.match(source, /PGSSLMODE: "verify-full"/);
-  assert.match(source, /PGHOST: "127\.0\.0\.1"/);
+  assert.match(source, /PGHOST: "localhost"/);
+  assert.match(source, /Node 26 forbids TLS SNI of an IP/);
   assert.match(source, /subjectAltName=DNS:localhost,IP:127\.0\.0\.1/);
   assert.match(source, /psql --host=127\.0\.0\.1 -U "\$PGUSER" -d "\$PGDATABASE"/);
   assert.match(source, /-e PGUSER="\$PGUSER"/);
