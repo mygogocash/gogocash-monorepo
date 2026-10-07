@@ -659,6 +659,9 @@ describe('API route inventory', () => {
     //   rows — POST /admin/claim-attach-conversion (+1 path, +1 total, +1
     //   role_gated), `approver` + conversion:manage like quarantine release.
     //   Attaches a member via the missing-order claim path; does not mint.
+    // 2026-10-07: #3100 adds GET /point/catchup-purchase-ggq (+1 path, +1
+    //   total, +1 role_gated) — superadmin dry-run list of approved purchases
+    //   that still owe GGQ points. Read only; apply stays on the CLI.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -668,12 +671,14 @@ describe('API route inventory', () => {
       // Merge of main (584/93/504/96/135/346, above) and the GoGoPass delta
       // (value preview + admin console: +7 total, +1 controller, +7 paths,
       // +0 public, +1 authenticated, +6 role_gated).
-      total: 624,
+      // main after #3103: 624/102/540/96/136/385. #3100 catch-up GET adds
+      // +1 path / +1 total / +1 role_gated on PointController.
+      total: 625,
       controllers: 102,
-      paths: 540,
+      paths: 541,
       public: 96,
       authenticated: 136,
-      role_gated: 385,
+      role_gated: 386,
       partner_scoped: 1,
       internal: 6,
     });
@@ -727,6 +732,17 @@ describe('API route inventory', () => {
       classification: 'role-gated',
       guards: ['AuthAdminGuard', 'RolesGuard'],
       roles: ['viewer'],
+    });
+  });
+
+  // #3100: dry-run GGQ catch-up list — superadmin read; apply stays on the CLI.
+  it('classifies the purchase GGQ catch-up dry-run route', () => {
+    expect(
+      findRoute(inventory, 'GET', '/point/catchup-purchase-ggq'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['superadmin'],
     });
   });
 
