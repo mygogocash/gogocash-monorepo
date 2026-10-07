@@ -1,7 +1,7 @@
 -- Fixture manifest for role-diff.spec.ts. It uses the constructs the real
 -- packages/db/roles/roles.sql may use: idempotent DO blocks, IN ROLE, ALTER
 -- ROLE convergence, GRANT ... WITH options, a predefined-role grant, and
--- privilege grants the role diff ignores.
+-- privilege grants the role diff checks.
 -- A commented statement is not a statement: CREATE ROLE ghost_in_comment LOGIN;
 /* Neither is a block comment, /* nested */ CREATE ROLE ghost_in_block; */
 

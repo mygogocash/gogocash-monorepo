@@ -360,9 +360,14 @@ the D0 census (#3029) and D1 draft must carry:
 **Effect on the role diffs.** None for either gate:
 
 - G3 (`roles/roles.sql`, `npm run roles:diff`): the manifest grants USAGE on
-  the eight `domains.json` schemas, and that set is unchanged. Table and
-  column grants wait for D1 final. `test/roles-manifest.spec.ts` (the schema
-  set equals `domains.json`) and `test/role-diff.spec.ts` pass.
+  the eight `domains.json` schemas to `domain_usage`, USAGE on `raw` and
+  `sync` to `bridge_rw`, and `bridge_rw`'s table and column grants (codec
+  columns included) from `packages/db/src/roles/bridge-rw-grants.ts`. App
+  and reporting roles still have no table privilege. A missing
+  `pg_catalog` privilege is deferred, not FAIL. `provider_only_roles`
+  in `provider-roles.json` stays empty until a ledgered G3 snapshot names
+  PlanetScale-only roles. `test/roles-manifest.spec.ts` and
+  `test/role-diff.spec.ts` pass.
 - G6 (the Mongo roles, `docs/migration/g6-plan.lock.json`, #3015): the plan
   is built from the code contracts' collection names and the ops-run
   manifests. `domains.json` is not an input. #3332 already regenerated the

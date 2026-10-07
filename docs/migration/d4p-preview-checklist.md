@@ -185,7 +185,7 @@ creates 15 roles (the five per-Worker roles, `bridge_rw`, the reverse-mirror
 consumer `bridge_reverse`, the NOLOGIN function owner `mirror_fn_owner`,
 `shadow_ro`, `ops_ro`, the NOLOGIN break-glass role `ops_break_glass`,
 `etl_loader`, `verify_ro`, `backup_ro` and the NOLOGIN group `domain_usage`)
-and the eight D1 draft schemas; it grants no table privilege and sets no password. [G3 step 5](./g3-checklist.md#5-apply-the-role-manifest)
+and the eight D1 draft schemas plus `raw` and `sync`; it grants `bridge_rw` table and column privileges when those objects exist, and sets no password. [G3 step 5](./g3-checklist.md#5-apply-the-role-manifest)
 lists what each role is for.
 
 ```sh

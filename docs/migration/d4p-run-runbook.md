@@ -44,7 +44,7 @@ until its slice merges or its spike or rehearsal records a result.
 | Canary planting through the bridge, and its revert | Section 7 | Pending (#3017); `canary plan`, `sign` and `verify` are built (#3262) |
 | The gated preview workload mode | Sections 3 and 7 | Pending (#3014). `scripts/migration/d4p-workload.mjs` refuses any target that is not loopback (exit 4) |
 | The transaction-site journeys through preview | Section 11 | Pending (#3014 follow-up) |
-| `bridge_rw`'s table grants in the role manifest | Section 6 | Pending (#3026 at D1 final) |
+| `bridge_rw`'s table grants in the role manifest | Section 6 | Generated into `roles.sql` (#3026); existence-guarded until the objects exist |
 | The `bridge_cdc` role with `getClusterParameter` and `listCollections` | Section 6 | The generated role lacks both, so the bridge cannot start; the delta is the G6 owner's decision (#3015, [bridge_cdc privileges](../../apps/sync-bridge/README.md#bridge_cdc-privileges)) |
 | Holding the loader's post-load uniques under the empty-oplog fallback | Section 5 | Not built: the loader builds them right after the COPY and has no flag to wait (#3022) |
 | The lag-0 barrier wait as a command | Section 10 | Built: `sync-bridge wait-barrier` (`apps/sync-bridge/src/flip/wait-command.ts`); `waitForBarrier` is the library (#3247) |
@@ -500,8 +500,8 @@ Each has a recommended answer.
    `proposed` row by default. Recommended: on the synthetic preview data of
    the provenance decision only, run with `--register-status any` and ledger
    it; production keeps `signed`.
-3. **`bridge_rw`'s grants before #3026.** Recommended: wait for #3026's
-   generated grants instead of a hand-written list.
+3. **`bridge_rw`'s grants.** Recommended: use the generated grants in
+   `packages/db/roles/roles.sql` (#3026); do not hand-write a parallel list.
 4. **The empty-oplog fallback.** Recommended: run the load's verify straight
    after the load, before `init`, while the target equals the archive, and
    hold only the checks after the stream opens with `status --wait-past`; and

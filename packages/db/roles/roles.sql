@@ -7,8 +7,15 @@
 -- role that applies this file.
 --
 -- Scope:
--- - Roles, group memberships and schema-level USAGE only. Table-level grants
---   wait for D1 final (#3026); until then no role can read or write a table.
+-- - Roles, group memberships, schema-level USAGE, and bridge_rw's table and
+--   column grants (#3026). App and reporting roles still have no table
+--   privilege. The bridge grants follow
+--   apps/sync-bridge/test/support/bridge-rw-grants.sql and are generated from
+--   the sync-bridge schema plus the D1 draft CREATE TABLE statements
+--   (packages/db/src/roles/bridge-rw-grants.ts), including codec columns
+--   (_extra_bson, <c>_neg_zero, <c>__subtype). _migrated_at and _row_hash stay
+--   off the list. Table GRANTs are existence-guarded (to_regclass /
+--   to_regprocedure) so this file still applies to an empty database.
 -- - No passwords. Login roles are created with LOGIN and no PASSWORD.
 --   Credentials are issued later through the secure credential workflow
 --   (CLAUDE.md §8, docs/migration/g3-checklist.md), never in this file.
@@ -18,21 +25,23 @@
 -- - USAGE without table privileges reads nothing, but it does let a role call
 --   functions in the schema that PUBLIC may execute. D1 final must revoke
 --   PUBLIC EXECUTE before any SECURITY DEFINER money function exists (§4).
--- - The schemas are the D1 draft schemas in ddl/domains.json (W1-W7). They are
---   created here with IF NOT EXISTS, as the D1 draft DDL does, so the grants
---   apply to an empty database. sync and raw are not D1 draft schemas yet, so
---   no role has USAGE on them. The applying role owns the schemas it creates.
+-- - The schemas are the D1 draft schemas in ddl/domains.json (W1-W7) plus
+--   raw and sync for the forward bridge. They are created here with IF NOT
+--   EXISTS, as the D1 draft DDL does, so the grants apply to an empty
+--   database. domain_usage gets USAGE on the eight D1 schemas; only
+--   bridge_rw gets USAGE on raw and sync. The applying role owns the
+--   schemas it creates.
 -- - The reverse mirror's roles, bridge_reverse and mirror_fn_owner (zero-loss
---   plan §8.1, ADR-0002), get their sync and mirrored-table grants, and
---   bridge_rw its column grants per field-group ownership, from the sync
---   bridge's grant generator (apps/sync-bridge/src/flip/grants.ts); this file
---   only creates the roles. The generator first runs at the reverse-mirror
---   install, with every group Mongo-owned, before the enqueue functions and
---   the TRUNCATE guard are handed to mirror_fn_owner: from then on every
---   write to a mirrored table runs them as that role. Until V4's and V5's
---   sync tables exist, the install runs only the owner's part
---   (functionOwnerGrantStatements). It runs again at each flip and at
---   rollback step 5.
+--   plan §8.1, ADR-0002), get their sync and mirrored-table grants, and the
+--   rest of bridge_rw's per-group column grants, from the sync bridge's grant
+--   generator (apps/sync-bridge/src/flip/grants.ts). This file creates the
+--   roles and the fixture-shaped bridge_rw grants (every group Mongo-owned).
+--   The generator first runs at the reverse-mirror install, with every group
+--   Mongo-owned, before the enqueue functions and the TRUNCATE guard are
+--   handed to mirror_fn_owner: from then on every write to a mirrored table
+--   runs them as that role. Until V4's and V5's sync tables exist, the
+--   install runs only the owner's part (functionOwnerGrantStatements). It
+--   runs again at each flip and at rollback step 5.
 -- - PUBLIC keeps its PostgreSQL 18 defaults on purpose until D1 final
 --   (#3026): CONNECT and TEMPORARY on the database and USAGE on schema
 --   public. PUBLIC already lacks CREATE on both, so the #3024 spec's baseline
@@ -49,8 +58,9 @@
 --   attribute, a membership the manifest does not grant, or a manifest
 --   membership with other ADMIN, INHERIT or SET options. The only changes
 --   this file makes to existing roles are granting a manifest membership a
---   role lacks and re-asserting domain_usage's USAGE on the eight schemas.
---   Run the role diff after every apply.
+--   role lacks, re-asserting domain_usage's USAGE on the eight schemas, and
+--   re-asserting bridge_rw's grants when those objects exist. Run the role
+--   diff after every apply.
 -- - ops_break_glass is NOLOGIN. A ledgered break-glass enables LOGIN with a
 --   VALID UNTIL bound and disables it again afterwards; while it is enabled
 --   this file refuses to apply. PostgreSQL cannot unset VALID UNTIL, so the
@@ -202,5 +212,73 @@ CREATE SCHEMA IF NOT EXISTS rewards;
 CREATE SCHEMA IF NOT EXISTS money_core;
 
 GRANT USAGE ON SCHEMA app_config, content, engagement, spend, identity, catalog, rewards, money_core TO domain_usage;
+
+-- BEGIN BRIDGE_RW GRANTS
+CREATE SCHEMA IF NOT EXISTS raw;
+CREATE SCHEMA IF NOT EXISTS sync;
+
+GRANT USAGE ON SCHEMA raw, sync TO bridge_rw;
+
+DO $$
+BEGIN
+  IF to_regclass('raw.docs') IS NOT NULL THEN
+    GRANT SELECT, INSERT, UPDATE, DELETE ON raw.docs TO bridge_rw;
+  END IF;
+  IF to_regclass('sync.checkpoint') IS NOT NULL THEN
+    GRANT SELECT, INSERT, UPDATE ON sync.checkpoint TO bridge_rw;
+  END IF;
+  IF to_regclass('sync.checkpoint_history') IS NOT NULL THEN
+    GRANT SELECT, INSERT ON sync.checkpoint_history TO bridge_rw;
+  END IF;
+  IF to_regclass('sync.delete_log') IS NOT NULL THEN
+    GRANT INSERT ON sync.delete_log TO bridge_rw;
+  END IF;
+  IF to_regclass('sync.image_rebuilds') IS NOT NULL THEN
+    GRANT INSERT ON sync.image_rebuilds TO bridge_rw;
+  END IF;
+  IF to_regclass('sync.money_conversion_anomalies') IS NOT NULL THEN
+    GRANT SELECT, INSERT, UPDATE ON sync.money_conversion_anomalies TO bridge_rw;
+  END IF;
+  IF to_regclass('sync.stream_counts') IS NOT NULL THEN
+    GRANT SELECT, INSERT, UPDATE ON sync.stream_counts TO bridge_rw;
+  END IF;
+  IF to_regclass('sync.unmapped_events') IS NOT NULL THEN
+    GRANT SELECT, INSERT ON sync.unmapped_events TO bridge_rw;
+  END IF;
+  IF to_regclass('sync.checkpoint_history_seq_seq') IS NOT NULL THEN
+    GRANT USAGE ON SEQUENCE sync.checkpoint_history_seq_seq TO bridge_rw;
+  END IF;
+  IF to_regclass('sync.unmapped_events_seq_seq') IS NOT NULL THEN
+    GRANT USAGE ON SEQUENCE sync.unmapped_events_seq_seq TO bridge_rw;
+  END IF;
+  IF to_regprocedure('pg_catalog.pg_current_wal_insert_lsn()') IS NOT NULL THEN
+    BEGIN
+      GRANT EXECUTE ON FUNCTION pg_catalog.pg_current_wal_insert_lsn() TO bridge_rw;
+    EXCEPTION
+      WHEN insufficient_privilege THEN
+        NULL;
+    END;
+  END IF;
+  IF to_regclass('identity.siwenonces') IS NOT NULL THEN
+    GRANT SELECT (id, "__v", address, "createdAt", nonce, "updatedAt", _ttl_expires_at, _null_present, _extra_ejson, _extra_bson, _extra, _src_ts, _image_source), INSERT (id, "__v", address, "createdAt", nonce, "updatedAt", _ttl_expires_at, _null_present, _extra_ejson, _extra_bson, _extra, _src_ts, _image_source), UPDATE ("__v", address, "createdAt", nonce, "updatedAt", _ttl_expires_at, _null_present, _extra_ejson, _extra_bson, _extra, _src_ts, _image_source) ON identity.siwenonces TO bridge_rw;
+  END IF;
+  IF to_regclass('identity.siwenonces') IS NOT NULL THEN
+    GRANT DELETE ON identity.siwenonces TO bridge_rw;
+  END IF;
+  IF to_regclass('money_core.usermycashbacks') IS NOT NULL THEN
+    GRANT SELECT (id, "__v", address, balance_state, banned, "bannedNote", binded, "buyerId", "buyerToken", city, "createdAt", "creditScoreType__t", "creditScoreType", "creditScoreType_neg_zero", "dateOfBirth", email, "emailVerified", "facebookIdentity", "firstName", flags_ejson, flags, flags_state, gender, "instagramIdentity", "isReSeller", "lastName", "lineIdentity", metadata_ejson, metadata, metadata_state, "metadata__firstTimeBonusAmount", note, "phoneNumber", "phoneNumberVerified", "pictureProfile", "publisherId_ejson", "publisherId", "publisherId_state", rating__t, rating, rating_neg_zero, "twitterIdentity", "updatedAt", "withdrawalPassword", "zipCode", _null_present, _extra_ejson, _extra_bson, _extra, _src_ts, _image_source), INSERT (id, "__v", address, balance_state, banned, "bannedNote", binded, "buyerId", "buyerToken", city, "createdAt", "creditScoreType__t", "creditScoreType", "creditScoreType_neg_zero", "dateOfBirth", email, "emailVerified", "facebookIdentity", "firstName", flags_ejson, flags, flags_state, gender, "instagramIdentity", "isReSeller", "lastName", "lineIdentity", metadata_ejson, metadata, metadata_state, "metadata__firstTimeBonusAmount", note, "phoneNumber", "phoneNumberVerified", "pictureProfile", "publisherId_ejson", "publisherId", "publisherId_state", rating__t, rating, rating_neg_zero, "twitterIdentity", "updatedAt", "withdrawalPassword", "zipCode", _null_present, _extra_ejson, _extra_bson, _extra, _src_ts, _image_source), UPDATE ("__v", address, balance_state, banned, "bannedNote", binded, "buyerId", "buyerToken", city, "createdAt", "creditScoreType__t", "creditScoreType", "creditScoreType_neg_zero", "dateOfBirth", email, "emailVerified", "facebookIdentity", "firstName", flags_ejson, flags, flags_state, gender, "instagramIdentity", "isReSeller", "lastName", "lineIdentity", metadata_ejson, metadata, metadata_state, "metadata__firstTimeBonusAmount", note, "phoneNumber", "phoneNumberVerified", "pictureProfile", "publisherId_ejson", "publisherId", "publisherId_state", rating__t, rating, rating_neg_zero, "twitterIdentity", "updatedAt", "withdrawalPassword", "zipCode", _null_present, _extra_ejson, _extra_bson, _extra, _src_ts, _image_source) ON money_core.usermycashbacks TO bridge_rw;
+  END IF;
+  IF to_regclass('money_core.usermycashbacks') IS NOT NULL THEN
+    GRANT DELETE ON money_core.usermycashbacks TO bridge_rw;
+  END IF;
+  IF to_regclass('money_core.usermycashbacks__balance') IS NOT NULL THEN
+    GRANT SELECT (parent_id), INSERT (parent_id, ordinal, _id, amount__t, amount, amount_neg_zero, "createdAt", currency, "lastUpdated", "updatedAt", _null_present, _extra_ejson, _extra_bson) ON money_core.usermycashbacks__balance TO bridge_rw;
+  END IF;
+  IF to_regclass('money_core.usermycashbacks__balance') IS NOT NULL THEN
+    GRANT DELETE ON money_core.usermycashbacks__balance TO bridge_rw;
+  END IF;
+END
+$$;
+-- END BRIDGE_RW GRANTS
 
 COMMIT;

@@ -3,6 +3,11 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { PGlite } from "@electric-sql/pglite";
+import { citext } from "@electric-sql/pglite/contrib/citext";
+import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
+import { unaccent } from "@electric-sql/pglite/contrib/unaccent";
+import { uuid_ossp } from "@electric-sql/pglite/contrib/uuid_ossp";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { main } from "../src/cli/role-diff.ts";
@@ -55,6 +60,15 @@ interface SnapshotJson {
   snapshot_version: number;
   roles: SnapshotRow[];
   memberships: SnapshotMembership[];
+  objects?: { kind: string; name: string }[];
+  privileges?: {
+    kind: string;
+    object: string;
+    grantee: string;
+    privilege: string;
+    columns: string[] | null;
+    grantable: boolean;
+  }[];
 }
 
 /** A fresh, mutable copy of the clean fixture snapshot. */
@@ -153,6 +167,16 @@ describe("parseRoleManifest", () => {
     // INHERIT defaults to the member's INHERIT attribute when the grant is
     // made (PostgreSQL 16+), so ops_break_glass (NOINHERIT) gets false and
     // customer_rw gets true only because its grant says WITH INHERIT TRUE.
+    expect(manifest.privileges).toEqual([
+      {
+        kind: "schema",
+        object: "identity",
+        grantee: "app_read",
+        privilege: "USAGE",
+        columns: null,
+        grantable: false,
+      },
+    ]);
     expect(manifest.memberships).toEqual([
       {
         role: "app_read",
@@ -241,6 +265,50 @@ describe("parseRoleManifest", () => {
         parseRoleManifest("CREATE ROLE app NOLOGIN;\nGRANT app TO stranger;"),
       ).message,
     ).toMatch(/UNKNOWN_ROLE.*stranger/);
+  });
+
+  it("reads GRANT ... ON privileges, including column lists and EXECUTE ON FUNCTION", () => {
+    const manifest = parseRoleManifest(`
+      CREATE ROLE bridge_rw LOGIN NOINHERIT;
+      GRANT USAGE ON SCHEMA raw, sync TO bridge_rw;
+      GRANT SELECT, INSERT, UPDATE, DELETE ON raw.docs TO bridge_rw;
+      GRANT SELECT (id, "__v", _extra_bson), INSERT (id, "__v", _extra_bson), UPDATE ("__v", _extra_bson) ON identity.siwenonces TO bridge_rw;
+      GRANT DELETE ON identity.siwenonces TO bridge_rw;
+      GRANT USAGE ON SEQUENCE sync.checkpoint_history_seq_seq TO bridge_rw;
+      GRANT EXECUTE ON FUNCTION pg_catalog.pg_current_wal_insert_lsn() TO bridge_rw;
+    `);
+    expect(
+      manifest.privileges.filter(
+        (row) => row.object === "identity.siwenonces" && row.privilege === "SELECT",
+      ),
+    ).toEqual([
+      {
+        kind: "table",
+        object: "identity.siwenonces",
+        grantee: "bridge_rw",
+        privilege: "SELECT",
+        columns: ["__v", "_extra_bson", "id"],
+        grantable: false,
+      },
+    ]);
+    expect(
+      manifest.privileges.some(
+        (row) =>
+          row.kind === "function" &&
+          row.object === "pg_catalog.pg_current_wal_insert_lsn()" &&
+          row.privilege === "EXECUTE",
+      ),
+    ).toBe(true);
+  });
+
+  it("refuses GRANT ... ON ALL TABLES", () => {
+    expect(
+      errorOf(() =>
+        parseRoleManifest(
+          "CREATE ROLE app NOLOGIN;\nGRANT SELECT ON ALL TABLES IN SCHEMA identity TO app;",
+        ),
+      ).message,
+    ).toMatch(/UNSUPPORTED.*ALL/);
   });
 });
 
@@ -334,14 +402,27 @@ describe("diffRoles fixtures", () => {
       "pg_stat_scan_tables",
       "postgres",
     ]);
+    expect(diff.deferredPrivileges).toEqual([
+      {
+        kind: "schema",
+        object: "identity",
+        grantee: "app_read",
+        privilege: "USAGE",
+        columns: null,
+        grantable: false,
+      },
+    ]);
     expect(diff.counts).toEqual({
       manifestRoles: 5,
       manifestMemberships: 5,
+      manifestPrivileges: 1,
       observedRoles: 11,
       observedMemberships: 8,
+      observedPrivileges: 0,
       allowlistedRoles: 6,
       allowlistedMemberships: 3,
       creatorAdminGrants: 0,
+      deferredPrivileges: 1,
     });
   });
 
@@ -552,6 +633,202 @@ describe("diffRoles fixtures", () => {
     ]);
   });
 
+  it("fails a missing privilege only when the object exists, and ignores extras on non-manifest roles", () => {
+    const present = snapshotJson();
+    present.objects = [{ kind: "schema", name: "identity" }];
+    present.privileges = [];
+    const missing = diffOf(present);
+    expect(missing.ok).toBe(false);
+    expect(missing.missingPrivileges).toEqual([
+      {
+        kind: "schema",
+        object: "identity",
+        grantee: "app_read",
+        privilege: "USAGE",
+        columns: null,
+        grantable: false,
+      },
+    ]);
+    expect(missing.deferredPrivileges).toEqual([]);
+
+    const matched = snapshotJson();
+    matched.objects = [{ kind: "schema", name: "identity" }];
+    matched.privileges = [
+      {
+        kind: "schema",
+        object: "identity",
+        grantee: "app_read",
+        privilege: "USAGE",
+        columns: null,
+        grantable: false,
+      },
+      {
+        kind: "schema",
+        object: "pg_catalog",
+        grantee: "postgres",
+        privilege: "CREATE",
+        columns: null,
+        grantable: false,
+      },
+    ];
+    const matchedDiff = diffOf(matched);
+    expect(matchedDiff.ok).toBe(true);
+    expect(matchedDiff.extraPrivileges).toEqual([]);
+    expect(matchedDiff.deferredPrivileges).toEqual([]);
+
+    const extra = snapshotJson();
+    extra.objects = [{ kind: "schema", name: "identity" }];
+    extra.privileges = [
+      {
+        kind: "schema",
+        object: "identity",
+        grantee: "app_read",
+        privilege: "USAGE",
+        columns: null,
+        grantable: false,
+      },
+      {
+        kind: "schema",
+        object: "identity",
+        grantee: "app_read",
+        privilege: "CREATE",
+        columns: null,
+        grantable: false,
+      },
+    ];
+    expect(diffOf(extra).extraPrivileges).toEqual([
+      {
+        kind: "schema",
+        object: "identity",
+        grantee: "app_read",
+        privilege: "CREATE",
+        columns: null,
+        grantable: false,
+      },
+    ]);
+  });
+
+  it("defers a missing pg_catalog EXECUTE even when the function exists", () => {
+    const manifest = parseRoleManifest(`
+      ${manifestSql}
+      GRANT EXECUTE ON FUNCTION pg_catalog.pg_current_wal_insert_lsn() TO app_read;
+    `);
+    const providers = parseProviderRoles(readJson(PROVIDERS_FILE));
+    const missing = snapshotJson();
+    missing.objects = [
+      { kind: "function", name: "pg_catalog.pg_current_wal_insert_lsn()" },
+    ];
+    missing.privileges = [];
+    const missingDiff = diffRoles(
+      manifest,
+      parseRoleSnapshot(missing),
+      providers,
+    );
+    expect(missingDiff.ok).toBe(true);
+    expect(missingDiff.missingPrivileges).toEqual([]);
+    expect(missingDiff.deferredPrivileges).toContainEqual({
+      kind: "function",
+      object: "pg_catalog.pg_current_wal_insert_lsn()",
+      grantee: "app_read",
+      privilege: "EXECUTE",
+      columns: null,
+      grantable: false,
+    });
+
+    const granted = snapshotJson();
+    granted.objects = [
+      { kind: "function", name: "pg_catalog.pg_current_wal_insert_lsn()" },
+    ];
+    granted.privileges = [
+      {
+        kind: "function",
+        object: "pg_catalog.pg_current_wal_insert_lsn()",
+        grantee: "app_read",
+        privilege: "EXECUTE",
+        columns: null,
+        grantable: false,
+      },
+    ];
+    const grantedDiff = diffRoles(
+      manifest,
+      parseRoleSnapshot(granted),
+      providers,
+    );
+    expect(grantedDiff.ok).toBe(true);
+    expect(grantedDiff.missingPrivileges).toEqual([]);
+    expect(
+      grantedDiff.deferredPrivileges.some(
+        (row) => row.object === "pg_catalog.pg_current_wal_insert_lsn()",
+      ),
+    ).toBe(false);
+  });
+
+  it("accepts provider_only_roles extras, including ADMIN memberships, without dropping them", () => {
+    const snapshot = snapshotJson();
+    snapshot.roles.push({
+      ...loginRole("pscale_fixture"),
+      rolcanlogin: false,
+    });
+    snapshot.memberships.push(
+      grant("pg_monitor", "pscale_fixture", {
+        admin_option: true,
+        inherit_option: true,
+        set_option: true,
+      }),
+    );
+    const without = diffOf(snapshot);
+    expect(without.ok).toBe(false);
+    expect(without.extraRoles).toEqual(["pscale_fixture"]);
+    expect(without.extraMemberships).toEqual([
+      { role: "pg_monitor", member: "pscale_fixture" },
+    ]);
+
+    const providers = parseProviderRoles({
+      ...(readJson(PROVIDERS_FILE) as Record<string, unknown>),
+      provider_only_roles: ["pscale_fixture"],
+    });
+    const allowed = diffRoles(
+      parseRoleManifest(manifestSql),
+      parseRoleSnapshot(snapshot),
+      providers,
+    );
+    expect(allowed.extraRoles).toEqual([]);
+    expect(allowed.extraMemberships).toEqual([]);
+    expect(allowed.ok).toBe(true);
+    expect(
+      allowed.allowlistedRoles.some((role) => role.name === "pscale_fixture"),
+    ).toBe(true);
+    expect(allowed.allowlistedMemberships).toContainEqual({
+      role: "pg_monitor",
+      member: "pscale_fixture",
+      source: "provider_only",
+      status: "UNVERIFIED",
+    });
+  });
+
+  it("never auto-allows a provider_only membership that touches a manifest role", () => {
+    const snapshot = snapshotJson();
+    snapshot.roles.push({
+      ...loginRole("pscale_fixture"),
+      rolcanlogin: false,
+    });
+    snapshot.memberships.push(grant("app_read", "pscale_fixture"));
+    const providers = parseProviderRoles({
+      ...(readJson(PROVIDERS_FILE) as Record<string, unknown>),
+      provider_only_roles: ["pscale_fixture"],
+    });
+    const diff = diffRoles(
+      parseRoleManifest(manifestSql),
+      parseRoleSnapshot(snapshot),
+      providers,
+    );
+    expect(diff.extraRoles).toEqual([]);
+    expect(diff.extraMemberships).toEqual([
+      { role: "app_read", member: "pscale_fixture" },
+    ]);
+    expect(diff.ok).toBe(false);
+  });
+
   it("formats names, attribute names and counts only", () => {
     const snapshot = snapshotJson();
     snapshot.roles.push(loginRole("stray_console_role"));
@@ -560,10 +837,11 @@ describe("diffRoles fixtures", () => {
     snapshot.memberships.push(grant("app_write", "verify_ro"));
     expect(formatRoleDiff(diffOf(snapshot))).toEqual([
       "role-diff: FAIL",
-      "role-diff: manifest 5 roles, 5 memberships; observed 12 roles (6 allowlisted), 9 memberships (3 allowlisted, 0 creator admin grants)",
+      "role-diff: manifest 5 roles, 5 memberships, 1 privileges; observed 12 roles (6 allowlisted), 9 memberships (3 allowlisted, 0 creator admin grants), 0 privileges (1 deferred)",
       "role-diff: extra role stray_console_role",
       "role-diff: attribute drift app_write CREATEROLE (manifest NOCREATEROLE)",
       "role-diff: extra membership verify_ro in app_write",
+      "role-diff: deferred 1 privileges (object absent or catalog grant unapplied, accepted)",
       "role-diff: allowlisted role postgres (provider, UNVERIFIED)",
     ]);
   });
@@ -641,6 +919,12 @@ describe("role-diff CLI", () => {
     const result = run(["--print-query"]);
     expect(result.code).toBe(0);
     expect(result.out.join("\n")).toBe(SNAPSHOT_QUERY.trimEnd());
+    expect(SNAPSHOT_QUERY).toContain("user_ns AS");
+    expect(SNAPSHOT_QUERY).toContain(
+      "AND p.proname = 'pg_current_wal_insert_lsn'",
+    );
+    expect(SNAPSHOT_QUERY).toContain("n.nspname NOT LIKE 'pg_%'");
+    expect(SNAPSHOT_QUERY).toContain("AND nspname <> 'information_schema'");
   });
 });
 
@@ -709,7 +993,15 @@ describe("committed manifest and allowlist", () => {
 
   it("parse, with every PlanetScale entry labelled UNVERIFIED", () => {
     expect(manifest().roles.length).toBeGreaterThan(0);
+    expect(
+      manifest().privileges.some(
+        (row) =>
+          row.grantee === "bridge_rw" &&
+          row.columns?.includes("_extra_bson"),
+      ),
+    ).toBe(true);
     const allowlist = providers();
+    expect(allowlist.providerOnlyRoles).toEqual([]);
     expect(allowlist.roles.map((role) => role.name)).toContain("postgres");
     const planetscale = [
       ...allowlist.roles,
@@ -732,13 +1024,19 @@ describe("committed manifest and allowlist", () => {
       );
       expect(
         formatRoleDiff(diff).filter(
-          (line) => !line.includes("allowlisted role"),
+          (line) =>
+            !line.includes("allowlisted role") &&
+            !line.startsWith("role-diff: deferred") &&
+            !line.includes("expired VALID UNTIL"),
         ),
       ).toEqual([
         "role-diff: PASS",
         expect.stringMatching(/^role-diff: manifest \d+ roles/),
       ]);
       expect(diff.ok).toBe(true);
+      expect(diff.missingPrivileges).toEqual([]);
+      expect(diff.extraPrivileges).toEqual([]);
+      expect(diff.privilegeDrift).toEqual([]);
     } finally {
       await db.close();
     }
@@ -748,6 +1046,39 @@ describe("committed manifest and allowlist", () => {
     parseRoleSnapshot(
       (await db.query<{ snapshot: unknown }>(SNAPSHOT_QUERY)).rows[0]!.snapshot,
     );
+
+  it("ignores catalog ACLs other than the WAL function after contrib extensions", async () => {
+    // pg18-proof CREATE EXTENSIONs pgcrypto, uuid-ossp, citext, pg_trgm,
+    // unaccent (and pg_stat_statements, not in PGlite). Catalog ACL explosion
+    // must not SNAPSHOT_INVALID or extra-privilege FAIL.
+    const db = new PGlite({
+      extensions: { citext, pgcrypto, pg_trgm, unaccent, uuid_ossp },
+    });
+    try {
+      await db.exec(`
+        CREATE EXTENSION IF NOT EXISTS pgcrypto;
+        CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+        CREATE EXTENSION IF NOT EXISTS citext;
+        CREATE EXTENSION IF NOT EXISTS pg_trgm;
+        CREATE EXTENSION IF NOT EXISTS unaccent;
+      `);
+      await db.exec(readFileSync(COMMITTED_MANIFEST, "utf8"));
+      const snapshot = await snapshotOf(db);
+      expect(
+        snapshot.privileges.filter(
+          (row) =>
+            row.object.startsWith("pg_catalog.") &&
+            row.object !== "pg_catalog.pg_current_wal_insert_lsn()",
+        ),
+      ).toEqual([]);
+      const diff = diffRoles(manifest(), snapshot, providers());
+      expect(diff.ok).toBe(true);
+      expect(diff.extraPrivileges).toEqual([]);
+      expect(diff.missingPrivileges).toEqual([]);
+    } finally {
+      await db.close();
+    }
+  });
 
   it("diff clean after a closed break-glass, whose VALID UNTIL PostgreSQL cannot unset", async () => {
     // A ledgered break-glass enables LOGIN on ops_break_glass with a VALID
@@ -849,6 +1180,15 @@ describe("committed manifest and allowlist", () => {
         allowlist,
       );
       expect(diff.extraMemberships).toEqual([]);
+      expect(diff.missingPrivileges).toEqual([]);
+      expect(diff.extraPrivileges).toEqual([]);
+      expect(
+        diff.deferredPrivileges.some(
+          (row) =>
+            row.object === "pg_catalog.pg_current_wal_insert_lsn()" &&
+            row.privilege === "EXECUTE",
+        ),
+      ).toBe(true);
       expect(diff.ok).toBe(true);
       expect(diff.counts.creatorAdminGrants).toBe(manifest().roles.length);
     } finally {
