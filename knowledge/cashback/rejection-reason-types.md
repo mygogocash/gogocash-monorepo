@@ -1,5 +1,5 @@
 ---
-type: Concept
+type: Policy
 title: Rejection reason types
 description: Typed partner rejection reasons for members — six kinds, server notice, unmapped team list.
 tags: [audience:public, cashback, money-path]
