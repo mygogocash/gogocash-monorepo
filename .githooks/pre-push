@@ -319,7 +319,7 @@ if touched "$ROOT_CONFIG" || touched '^cloudbuild/'; then
   API=1; APP=1; ADMIN=1; KNOWLEDGE=1
 else
   API=0; APP=0; ADMIN=0
-  touched '^apps/api/' && API=1;
+  touched '^apps/api/' && API=1
   # An api parity spec pins the ops-run purge manifest to the reviewed API script (#3042).
   touched '^apps/ops-run/manifests/' && API=1
   # An api contract spec runs the Solana preview-env generator (and the file
