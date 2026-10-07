@@ -504,12 +504,14 @@ CREATE EXTENSION IF NOT EXISTS unaccent;
         "psql", "-X", "-At", "-v", "ON_ERROR_STOP=1",
         "--host=127.0.0.1", "--dbname=postgres", "--username=postgres",
         "-c",
-        "SELECT has_schema_privilege('etl_loader', 'identity', 'CREATE') || ',' || has_database_privilege('etl_loader', current_database(), 'CREATE');",
+        "SELECT has_schema_privilege('etl_loader', 'identity', 'CREATE') AND has_database_privilege('etl_loader', current_database(), 'CREATE');",
       ],
       { failCode: "SCHEMA" },
     );
-    if (windowAcl.stdout.trim() !== "t,t") {
-      fail("SCHEMA", `etl_loader CREATE window expected t,t got ${windowAcl.stdout.trim()}`);
+    // psql -At prints a boolean column as t/f; text-cast booleans are true/false.
+    const windowOk = windowAcl.stdout.trim();
+    if (windowOk !== "t" && windowOk !== "true") {
+      fail("SCHEMA", `etl_loader CREATE window expected t got ${windowOk}`);
     }
 
     note("etl_loader session probe");

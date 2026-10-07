@@ -56,6 +56,7 @@ test("the dress rehearsal script exists and is loopback-only", () => {
   assert.doesNotMatch(source, /pg_hba/);
   assert.doesNotMatch(source, /hba_file/);
   assert.match(source, /has_database_privilege\('etl_loader'/);
+  assert.match(source, /windowOk !== "t" && windowOk !== "true"/);
   assert.match(source, /sync-schema\.sql/);
   assert.match(source, /control-schema\.sql/);
   assert.match(source, /sync-bridge\.ts init/);
