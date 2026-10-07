@@ -218,7 +218,7 @@ export const MONEY_FIELD_INVENTORY: readonly MoneyFieldEntry[] = [
     collection: 'conversions',
     field: 'legacy_point_amount',
     assetScale: POINTS,
-    source: `${CONVERSION}:400`,
+    source: `${CONVERSION}:409`,
     note: 'Legacy purchase points pinned by the reconciliation writer.',
   },
 

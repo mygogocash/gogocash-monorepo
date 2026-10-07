@@ -43,6 +43,7 @@
     "daily-checkin": "rewards",
     "flash-sale": "app_config",
     "floating-widget": "app_config",
+    "fx": "money_core",
     "gototrack": "catalog",
     "home-layout": "app_config",
     "involve": "catalog",

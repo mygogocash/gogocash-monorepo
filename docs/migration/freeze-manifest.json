@@ -612,6 +612,14 @@
       ]
     },
     {
+      "key": "fx/fx-rate-store.service.ts#FxRateStoreService.onModuleInit",
+      "hook": "onModuleInit",
+      "classification": "data-write",
+      "side_effects": [
+        "none"
+      ]
+    },
+    {
       "key": "involve/involve-tracking-liveness.service.ts#InvolveTrackingLivenessService.onModuleInit",
       "hook": "onModuleInit",
       "classification": "index-ddl",
