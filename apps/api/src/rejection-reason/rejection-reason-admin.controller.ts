@@ -18,6 +18,7 @@ import { RolesGuard } from 'src/admin/roles.guard';
 import { isHqCountrySet } from 'src/admin/scope/admin-geo-scope';
 import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
 
+import { MapRejectionReasonDto } from './dto/map-rejection-reason.dto';
 import { RejectionReasonService } from './rejection-reason.service';
 import {
   isRejectionReasonType,
@@ -60,11 +61,7 @@ export class RejectionReasonAdminController {
   @Roles('approver')
   async mapNote(
     @Req() request: Request,
-    @Body()
-    body: {
-      note?: string;
-      reason_type?: string;
-    },
+    @Body() body: MapRejectionReasonDto,
   ) {
     await this.requireHq(request);
     const note = typeof body?.note === 'string' ? body.note : '';

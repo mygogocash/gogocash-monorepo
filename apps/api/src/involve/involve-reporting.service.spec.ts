@@ -181,7 +181,9 @@ describe('InvolveReportingService', () => {
         page: 1,
         totalPages: 1,
       });
-      expect(result.data).toBe(rows);
+      // #3131 attachRejectionMemberFieldsToRows always returns a new array
+      // (same element refs when no rejection fields apply).
+      expect(result.data).toEqual(rows);
     });
 
     it('getConversationAllPage > given a user > then aggregate $match uses indexed scope filter (no $regex)', async () => {
