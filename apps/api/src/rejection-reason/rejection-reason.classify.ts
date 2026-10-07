@@ -18,9 +18,7 @@ const REJECTION_NETWORK_STATUSES = new Set([
   'failed',
 ]);
 
-const INVOLVE_EXACT_NOTE_MAP: Readonly<
-  Record<string, RejectionReasonType>
-> = {
+const INVOLVE_EXACT_NOTE_MAP: Readonly<Record<string, RejectionReasonType>> = {
   'not match with advertiser report': 'shop_cant_find',
 };
 
