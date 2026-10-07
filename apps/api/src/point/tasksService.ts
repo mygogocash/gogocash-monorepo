@@ -425,8 +425,8 @@ export class TasksService {
             row as { datetime_conversion?: Date | string | null }
           ).datetime_conversion,
           termsFeePercent:
-            typeof (row as { terms_fee_percent?: unknown }).terms_fee_percent ===
-            'number'
+            typeof (row as { terms_fee_percent?: unknown })
+              .terms_fee_percent === 'number'
               ? (row as { terms_fee_percent: number }).terms_fee_percent
               : null,
           termsMaxCap:

@@ -17,7 +17,9 @@ export function cutMoney2(value: number): number {
  * expressions (cashback nets). Tiny positive epsilon absorbs binary noise
  * before `$trunc` the same way toFixed(6) does in JS.
  */
-export function cutMoney2Expression(amountExpr: unknown): Record<string, unknown> {
+export function cutMoney2Expression(
+  amountExpr: unknown,
+): Record<string, unknown> {
   return {
     $divide: [
       {

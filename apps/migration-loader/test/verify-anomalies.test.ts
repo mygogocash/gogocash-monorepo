@@ -241,10 +241,10 @@ test("a clean load reconciles the register with the census money rules: exact wh
   // rewardlist's reward. The census, on the compared paths: the same balance
   // rows (its Decimal128 NaN taken off) plus the THB variant and THB
   // withdraws, the VND cap and the reward. The paths are the inventory's
-  // withdraws (17), usermycashbacks (2), conversions (11) and rewardlists (1)
-  // fields; since #3026 none is untyped.
+  // withdraws (17), usermycashbacks (2), conversions (12) and rewardlists (1)
+  // fields; since #3026 none is untyped. #3106 added conversions.terms_max_cap.
   assert.deepEqual(anomalies.reconciliation, {
-    paths: 31,
+    paths: 32,
     register_rows: 11,
     census_rows: 11,
     currency_unjudged: 4,

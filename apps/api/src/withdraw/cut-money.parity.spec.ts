@@ -9,10 +9,7 @@ describe('cutMoney2 parity with @gogocash/money (#3106)', () => {
   it('keeps the Nest helper body identical to packages/money', () => {
     const nest = readFileSync(join(__dirname, 'cut-money.ts'), 'utf8');
     const pkg = readFileSync(
-      join(
-        __dirname,
-        '../../../../packages/money/src/cut-money.ts',
-      ),
+      join(__dirname, '../../../../packages/money/src/cut-money.ts'),
       'utf8',
     );
     const nestBody = nest.match(

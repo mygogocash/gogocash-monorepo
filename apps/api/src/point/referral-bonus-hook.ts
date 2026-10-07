@@ -278,11 +278,7 @@ export function friendNetCashbackFrom(
     termsFeePercent: input.termsFeePercent,
     termsMaxCap: input.termsMaxCap,
   });
-  return cappedConversionNet(
-    input.sourceRawPayout,
-    feeSystemPercent,
-    maxCap,
-  );
+  return cappedConversionNet(input.sourceRawPayout, feeSystemPercent, maxCap);
 }
 
 async function resolveFriendNetCashback(

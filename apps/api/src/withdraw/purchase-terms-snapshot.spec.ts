@@ -84,7 +84,12 @@ describe('stampPurchaseTermsSnapshot (#3106)', () => {
     const offerModel = {
       find: jest.fn(() => ({
         lean: async () => [
-          { offer_id: 42, source: 'involve', max_cap: 50, commission_store: 2.94 },
+          {
+            offer_id: 42,
+            source: 'involve',
+            max_cap: 50,
+            commission_store: 2.94,
+          },
         ],
       })),
     };

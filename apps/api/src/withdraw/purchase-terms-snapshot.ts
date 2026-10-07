@@ -20,7 +20,7 @@ import {
  * dated brand-terms history + admin UI is a follow-up (screens blocked under
  * #3127); this snapshot is the runtime lock for new rows.
  */
-export const PURCHASE_TERMS_FIELDS = [
+const PURCHASE_TERMS_FIELDS = [
   'terms_fee_percent',
   'terms_max_cap',
   'terms_member_rate',
@@ -36,10 +36,7 @@ export type PurchaseTermsSnapshot = {
   terms_snapshot_at: Date;
 };
 
-export type PurchaseTermsOutcome =
-  | 'missing'
-  | 'already_decided'
-  | 'stamped';
+export type PurchaseTermsOutcome = 'missing' | 'already_decided' | 'stamped';
 
 export type PurchaseTermsConversionStore = {
   findOne: (
@@ -89,7 +86,8 @@ export function buildPurchaseTermsSnapshot(args: {
 }): PurchaseTermsSnapshot {
   const cutoff = args.cutoff ?? DEFAULT_MAX_CAP_ENFORCE_FROM;
   const configuredCap =
-    typeof args.catalogMaxCap === 'number' && Number.isFinite(args.catalogMaxCap)
+    typeof args.catalogMaxCap === 'number' &&
+    Number.isFinite(args.catalogMaxCap)
       ? args.catalogMaxCap
       : args.offerMaxCap;
   const maxCap = effectiveMaxCap({
@@ -201,19 +199,13 @@ export async function stampPurchaseTermsSnapshot(
   const snapshot = buildPurchaseTermsSnapshot({
     feeSystemPercent,
     feeMaxCap,
-    offerMaxCap:
-      typeof offer?.max_cap === 'number' ? offer.max_cap : null,
+    offerMaxCap: typeof offer?.max_cap === 'number' ? offer.max_cap : null,
     catalogMaxCap,
     datetimeConversion: row.datetime_conversion as
-      | Date
-      | string
-      | number
-      | null
-      | undefined,
+      Date | string | number | null | undefined,
     memberRate: parseMemberRate(offer?.commission_store) ?? null,
     cutoff:
-      deps.cutoff ??
-      resolveMaxCapEnforceFrom(process.env.MAX_CAP_ENFORCE_FROM),
+      deps.cutoff ?? resolveMaxCapEnforceFrom(process.env.MAX_CAP_ENFORCE_FROM),
     now: deps.now ? deps.now() : new Date(),
   });
 
