@@ -357,11 +357,10 @@ describe('UserService', () => {
     });
 
     /*
-     * The switch is the whole privacy contract of this funnel: off means no
-     * thread is written at all, and a member step must obey it exactly as the
-     * visitor steps do.
+     * #3101 — invitation tracking is always on. Unset env must not stop the
+     * funnel: a verified phone still advances the invited friend.
      */
-    it('claimVerifiedPhone > given tracking is off > then no funnel row is touched', async () => {
+    it('claimVerifiedPhone > given tracking env is unset > then the invited friend still advances', async () => {
       const previous = process.env.REFERRAL_VIEW_TRACKING_ENABLED;
       delete process.env.REFERRAL_VIEW_TRACKING_ENABLED;
       try {
@@ -373,7 +372,12 @@ describe('UserService', () => {
 
         await service.claimVerifiedPhone(id, phoneE164);
 
-        expect(visitUpdateMany).not.toHaveBeenCalled();
+        expect(visitUpdateMany).toHaveBeenCalledWith(
+          { converted_user_id: id },
+          expect.objectContaining({
+            $addToSet: { steps_reached: 'phone_verified' },
+          }),
+        );
       } finally {
         if (previous !== undefined) {
           process.env.REFERRAL_VIEW_TRACKING_ENABLED = previous;

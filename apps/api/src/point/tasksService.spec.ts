@@ -34,6 +34,8 @@ describe('Point TasksService legacy purchase writer', () => {
     // inviter's share cannot pass by coincidence.
     payout: 100,
     currency: 'THB',
+    // #3101 ↔ #3107 — bonus waits for Confirmed; fixture uses settled spelling.
+    conversion_status: 'approved',
     legacy_point_reconciliation_status: 'ready',
     legacy_point_reconciliation_version: 1,
     legacy_point_payout_key: 'legacy:purchase:conversion:involve:default:701',
@@ -54,8 +56,8 @@ describe('Point TasksService legacy purchase writer', () => {
         .mockResolvedValue({ matchedCount: 1, modifiedCount: 1 }),
       updateMany: jest.fn().mockResolvedValue({ modifiedCount: 0 }),
     };
-    // Referral bonus is OFF by default (REFERRAL_BONUS_ENABLED unset), so the
-    // hook short-circuits before touching these models — bare stubs suffice.
+    // Bare stubs: most cases here never reach the bonus hook. Tests that do
+    // arm the hook rebuild TasksService with real user / programme fixtures.
     const pointModel = {
       findOne: jest.fn().mockReturnValue({ lean: jest.fn() }),
     };
@@ -87,17 +89,18 @@ describe('Point TasksService legacy purchase writer', () => {
     );
   });
 
-  it('given a purchase still owes its inviter and payouts are off > then the nightly pass waits without spending an attempt', async () => {
+  it('given a purchase still owes its inviter and payouts are paused > then the nightly pass waits without spending an attempt', async () => {
     /*
      * End to end through the real cron entry point, because the risk here is
      * wiring rather than arithmetic: a sweep composed into a module the worker
      * never boots would pass every unit test and retry nothing forever.
      *
-     * Payouts are off in this harness (REFERRAL_BONUS_ENABLED unset), which is
-     * the case that matters most. An operator who switches payouts off for a
+     * Emergency pause (#3101) is the "pay later" brake — not the admin enable
+     * switch, which only stamps new sign-ups. An operator who pauses for a
      * week must not come back to find a week of real money marked permanently
-     * unpayable, so a pause has to cost time and never one of the eight tries.
+     * unpayable, so a pause costs time and never one of the eight tries.
      */
+    const referrerId = '507f1f77bcf86cd7994390ff';
     const owed = {
       ...conversion,
       _id: 'owed-conversion-id',
@@ -114,8 +117,40 @@ describe('Point TasksService legacy purchase writer', () => {
           filter?.referral_bonus_dispatch_status ? [owed] : [],
         ),
     }));
+    const pausedProgramme = {
+      ensureStartLine: jest.fn().mockResolvedValue(null),
+      ensureReferralV2StartLine: jest.fn().mockResolvedValue(null),
+      rewardSettings: jest.fn().mockResolvedValue({
+        ...REFERRAL_REWARD_DEFAULTS,
+        referral_bonus_paused: true,
+      }),
+    };
+    const pausedService = new TasksService(
+      pointService as never,
+      conversionModel as never,
+      { findOne: jest.fn().mockReturnValue({ lean: jest.fn() }) } as never,
+      {
+        findById: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue({
+            referred_by: referrerId,
+            referral_bonus_eligible: true,
+          }),
+        }),
+      } as never,
+      {
+        findOne: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue({ referral_bonus_percent: 15 }),
+        }),
+      } as never,
+      { updateOne: jest.fn() } as never,
+      notifications as never,
+      { capture: jest.fn().mockResolvedValue(undefined) } as never,
+      undefined,
+      pausedProgramme as never,
+      noCappedShops() as never,
+    );
 
-    await service.handleCron();
+    await pausedService.handleCron();
 
     const sweepWrite = conversionModel.updateOne.mock.calls.find(
       ([filter]: any[]) => filter?._id === 'owed-conversion-id',
@@ -281,7 +316,7 @@ describe('Point TasksService legacy purchase writer', () => {
       // referrerLookup: the friend's User record carries referred_by.
       const userModel = {
         findById: jest.fn().mockReturnValue({
-          lean: jest.fn().mockResolvedValue({ referred_by: referrerId }),
+          lean: jest.fn().mockResolvedValue({ referred_by: referrerId, referral_bonus_eligible: true }),
         }),
       };
       const feeRateModel = {
@@ -347,7 +382,7 @@ describe('Point TasksService legacy purchase writer', () => {
       const pointModel = { findOne: jest.fn() };
       const userModel = {
         findById: jest.fn().mockReturnValue({
-          lean: jest.fn().mockResolvedValue({ referred_by: referrerId }),
+          lean: jest.fn().mockResolvedValue({ referred_by: referrerId, referral_bonus_eligible: true }),
         }),
       };
       const feeRateModel = {
@@ -451,7 +486,7 @@ describe('Point TasksService legacy purchase writer', () => {
       );
       const userModel = {
         findById: jest.fn().mockReturnValue({
-          lean: jest.fn().mockResolvedValue({ referred_by: inviterId }),
+          lean: jest.fn().mockResolvedValue({ referred_by: inviterId, referral_bonus_eligible: true }),
         }),
       };
       const feeRateModel = {
@@ -613,6 +648,10 @@ describe('Point TasksService legacy purchase writer', () => {
       offers: Record<string, unknown>[],
       rows: { award?: unknown[]; owed?: unknown[] },
       referralProgramme?: unknown,
+      friend: {
+        referred_by: string;
+        referral_bonus_eligible: boolean;
+      } = { referred_by: inviterId, referral_bonus_eligible: true },
     ) {
       process.env.REFERRAL_BONUS_ENABLED = 'true';
       conversionModel.find.mockImplementation(
@@ -641,7 +680,7 @@ describe('Point TasksService legacy purchase writer', () => {
         { findOne: jest.fn().mockReturnValue({ lean: jest.fn() }) } as never,
         {
           findById: jest.fn().mockReturnValue({
-            lean: jest.fn().mockResolvedValue({ referred_by: inviterId }),
+            lean: jest.fn().mockResolvedValue(friend),
           }),
         } as never,
         {
@@ -824,26 +863,44 @@ describe('Point TasksService legacy purchase writer', () => {
             }),
           );
 
-      it('given payouts are switched off > then new awards stay points-only and the sweep waits on already-owed rows without spending an attempt', async () => {
-        // #3100 — points and referral are separate. With the switch off, a
-        // fresh completion must not mark "referral owed"; only rows already
-        // pending stay on the sweep so a pause never burns retries.
-        const { svc, offerModel, referralPayoutModel } = harness([], rows());
-        process.env.REFERRAL_BONUS_ENABLED = '';
+      it('given the friend is stamped ineligible > then partner awards settle without paying and spend no retry attempt', async () => {
+        /*
+         * #3100 + #3101 — points and referral stay separate. The admin enable
+         * switch no longer gates live payouts; the signup stamp does. An
+         * ineligible friend settles on award/sweep (no pending backlog), so a
+         * later admin On never invents case-2 money.
+         */
+        const { svc, offerModel, referralPayoutModel } = harness(
+          [],
+          rows(),
+          undefined,
+          { referred_by: inviterId, referral_bonus_eligible: false },
+        );
         offersReadFails(offerModel);
 
         await svc.handleCron();
 
         const writes = outcomeWrites();
-        expect(writes.map(({ id }) => id)).toEqual(['owed-partner']);
-        expect(writes[0].update.$set.referral_bonus_dispatch_status).toBe(
-          'pending',
-        );
-        expect(writes[0].update.$inc).toBeUndefined();
+        expect(writes.map(({ id }) => id).sort()).toEqual([
+          'fresh-partner',
+          'owed-partner',
+        ]);
+        for (const { update } of writes) {
+          expect(update.$set).toMatchObject({
+            referral_bonus_dispatch_status: 'settled',
+            referral_bonus_dispatch_outcome: 'ineligible',
+          });
+          expect(update.$inc).toBeUndefined();
+        }
         expect(referralPayoutModel.updateOne).not.toHaveBeenCalled();
       });
 
       it('given payouts are paused by an operator > then every partner purchase answers disabled and spends no retry attempt', async () => {
+        /*
+         * #3101 — emergency pause is the only live payout brake that defers
+         * without settling. The admin enable switch stamps new sign-ups only;
+         * turning it off must not park already-owed bonuses as "disabled".
+         */
         const referralProgramme = {
           ensureStartLine: jest.fn().mockResolvedValue(null),
           ensureReferralV2StartLine: jest.fn().mockResolvedValue(null),
@@ -857,7 +914,6 @@ describe('Point TasksService legacy purchase writer', () => {
           rows(),
           referralProgramme,
         );
-        process.env.REFERRAL_BONUS_ENABLED = 'true';
         offersReadFails(offerModel);
 
         await svc.handleCron();

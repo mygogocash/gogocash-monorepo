@@ -178,6 +178,10 @@ export interface ReferralBonusDeps {
 
 export type ReferralBonusResult =
   | { status: 'disabled' }
+  /** Friend stamped ineligible at signup — settle, never pay (#3101 case 2). */
+  | { status: 'ineligible' }
+  /** Friend's order not yet Confirmed (partner paid) — keep owed (#3101/#3107). */
+  | { status: 'awaiting_confirmed' }
   | { status: 'no_referrer' }
   | { status: 'self_referral' }
   | { status: 'zero_bonus' }

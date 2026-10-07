@@ -17,14 +17,14 @@ describe('deciding whether the reconciler runs, and whether it writes', () => {
     ).toBe('off');
   });
 
-  it('given route tracking is off > then it does not run', () => {
+  it('given trackingEnabled is false > then it still runs (#3101 tracking always on)', () => {
     expect(
       referralReconcileMode({
         cronEnabled: true,
         trackingEnabled: false,
         apply: 'true',
       }),
-    ).toBe('off');
+    ).toBe('apply');
   });
 
   /*
