@@ -19,6 +19,7 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
+import { isIP } from "node:net";
 
 import pg from "pg";
 
@@ -102,7 +103,7 @@ interface ClientConfig {
   user: string;
   /** Non-enumerable, so JSON.stringify and inspect never show it. */
   password?: string;
-  ssl: false | { rejectUnauthorized: true; ca?: string; servername: string };
+  ssl: false | { rejectUnauthorized: true; ca?: string; servername?: string };
   application_name: string;
   types: typeof RAW_TYPES;
 }
@@ -111,6 +112,10 @@ interface ClientConfig {
  * The pg client configuration for an environment that passed
  * assertConnectionEnv: TLS verified against PGSSLROOTCERT (or the system
  * roots when it is unset or `system`, as in libpq) on TCP, none on a socket.
+ * Node 26 forbids TLS SNI of an IP. pg itself omits `servername` when the
+ * host is an IP and upgrades an already-connected socket; we do the same
+ * so an explicit `servername: "127.0.0.1"` does not throw
+ * ERR_INVALID_ARG_VALUE before verify-full runs.
  */
 export function clientConfig(env: NodeJS.ProcessEnv): ClientConfig {
   const host = env.PGHOST!.trim();
@@ -121,7 +126,11 @@ export function clientConfig(env: NodeJS.ProcessEnv): ClientConfig {
     user: env.PGUSER!,
     ssl: isSocketDir(host)
       ? false
-      : { rejectUnauthorized: true, servername: host, ...rootCertificate(env.PGSSLROOTCERT) },
+      : {
+          rejectUnauthorized: true,
+          ...(isIP(host) === 0 ? { servername: host } : {}),
+          ...rootCertificate(env.PGSSLROOTCERT),
+        },
     application_name: "migration-loader",
     types: RAW_TYPES,
   };

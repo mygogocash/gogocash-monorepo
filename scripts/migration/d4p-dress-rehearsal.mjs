@@ -439,12 +439,14 @@ print(nonempty);
     writeFileSync(metaPath, `${JSON.stringify(meta)}\n`);
 
     const key = archiveKeyUtc();
-    // Node 26 forbids TLS SNI of an IP. migration-loader sets ssl.servername
-    // from PGHOST, so the host must be localhost (SAN DNS:localhost), not
-    // 127.0.0.1. The COPY wrapper uses in-container TCP with PGSSLMODE=disable.
+    // Connect to 127.0.0.1 so loader DNS cannot pick ::1 on the published
+    // IPv4-only port. Node 26 forbids TLS SNI of an IP; the loader
+    // omits ssl.servername for an IP PGHOST and upgrades the TCP socket,
+    // matching node-postgres. The COPY wrapper uses in-container TCP with
+    // PGSSLMODE=disable so libpq does not need the throwaway CA.
     const loaderEnv = {
       ...process.env,
-      PGHOST: "localhost",
+      PGHOST: "127.0.0.1",
       PGPORT: String(PG_PORT),
       PGDATABASE: "postgres",
       PGSSLMODE: "verify-full",
