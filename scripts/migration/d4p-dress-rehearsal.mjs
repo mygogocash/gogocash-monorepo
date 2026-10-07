@@ -4,7 +4,10 @@
  *
  * Path (must stay in this file as the pin test reads it):
  *   synthetic-preview-seed.mjs → mongodump --oplog → archive-meta →
- *   migration-loader load → migration-loader verify →
+ *   roles.sql → etl-load-open.sql → etl-load-defaults.sql (postgres,
+ *   FOR ROLE etl_loader) →
+ *   migration-loader load (etl_loader) → migration-loader verify (verify_ro) →
+ *   etl-load-close.sql → roles.sql →
  *   sync-schema.sql → control-schema.sql →
  *   sync-bridge.ts init → sync-bridge.ts run →
  *   status --wait-lag-zero --timeout
@@ -23,6 +26,7 @@
  */
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { setDefaultResultOrder } from "node:dns";
 import {
   chmodSync,
   mkdirSync,
@@ -50,6 +54,10 @@ const BRIDGE = join(REPO, "apps/sync-bridge/bin/sync-bridge.ts");
 const SEED = join(REPO, "scripts/migration/synthetic-preview-seed.mjs");
 const SYNC_SCHEMA = join(REPO, "apps/sync-bridge/src/state/sync-schema.sql");
 const CONTROL_SCHEMA = join(REPO, "apps/sync-bridge/src/state/control-schema.sql");
+const ROLES_SQL = join(REPO, "packages/db/roles/roles.sql");
+const ETL_LOAD_OPEN = join(REPO, "packages/db/roles/etl-load-open.sql");
+const ETL_LOAD_DEFAULTS = join(REPO, "packages/db/roles/etl-load-defaults.sql");
+const ETL_LOAD_CLOSE = join(REPO, "packages/db/roles/etl-load-close.sql");
 const REGISTER = join(REPO, "docs/migration/disposition-register.json");
 const CONTRACTS_DIR = join(REPO, "packages/db/contracts/code");
 
@@ -63,7 +71,9 @@ class RehearsalFail extends Error {
 }
 
 function fail(code, detail) {
-  process.stderr.write(`d4p-dress-rehearsal: ${code}${detail ? ` ${detail}` : ""}\n`);
+  const line = `d4p-dress-rehearsal: ${code}${detail ? ` ${detail}` : ""}`;
+  process.stderr.write(`${line}\n`);
+  process.stderr.write(`::error::${line}\n`);
   process.exitCode = 1;
   throw new RehearsalFail(code, detail);
 }
@@ -190,7 +200,7 @@ function writeTls(dir) {
   ]);
   writeFileSync(
     ext,
-    "subjectAltName=DNS:localhost\nbasicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n",
+    "subjectAltName=DNS:localhost,IP:127.0.0.1\nbasicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n",
   );
   run("openssl", [
     "x509", "-req", "-sha256", "-days", "1", "-in", serverCsr,
@@ -229,6 +239,7 @@ function mongoshEval(mongoName, js, options = {}) {
 }
 
 async function main() {
+  setDefaultResultOrder("ipv4first");
   const args = parseArgv(process.argv.slice(2));
   if (spawnSync("docker", ["--version"], { encoding: "utf8" }).status !== 0) {
     fail("DOCKER_MISSING", "docker is required for this rehearsal");
@@ -338,7 +349,11 @@ async function main() {
       psqlWrapper,
       `#!/bin/sh
 set -eu
-exec docker exec -i --user postgres -e PGHOST=/var/run/postgresql -e PGUSER=postgres -e PGDATABASE=postgres ${pgName} psql "$@"
+exec docker exec -i --user postgres \\
+  -e PGSSLMODE=disable \\
+  -e PGUSER="$PGUSER" \\
+  -e PGDATABASE="$PGDATABASE" \\
+  ${pgName} psql --host=127.0.0.1 -U "$PGUSER" -d "$PGDATABASE" "$@"
 `,
     );
     chmodSync(psqlWrapper, 0o700);
@@ -424,11 +439,28 @@ print(nonempty);
     writeFileSync(metaPath, `${JSON.stringify(meta)}\n`);
 
     const key = archiveKeyUtc();
+    // Node 26 forbids TLS SNI of an IP. migration-loader sets ssl.servername
+    // from PGHOST, so the host must be localhost (SAN DNS:localhost), not
+    // 127.0.0.1. The COPY wrapper uses in-container TCP with PGSSLMODE=disable.
     const loaderEnv = {
       ...process.env,
-      PGHOST: sockDir,
-      PGUSER: "postgres",
+      PGHOST: "localhost",
+      PGPORT: String(PG_PORT),
       PGDATABASE: "postgres",
+      PGSSLMODE: "verify-full",
+      PGSSLROOTCERT: resolve(tls.caCrt),
+    };
+    delete loaderEnv.PGHOSTADDR;
+    delete loaderEnv.PGSERVICE;
+    delete loaderEnv.PGSERVICEFILE;
+    const applySql = (file, user = "postgres") => {
+      docker(
+        [
+          "exec", "-i", "--user", "postgres", pgName,
+          "psql", "-X", "-v", "ON_ERROR_STOP=1", "-h", "/var/run/postgresql", "-U", user, "-d", "postgres",
+        ],
+        { input: readFileSync(file), failCode: "SCHEMA" },
+      );
     };
     docker(
       [
@@ -447,6 +479,39 @@ CREATE EXTENSION IF NOT EXISTS unaccent;
       },
     );
 
+    process.stderr.write("d4p-dress-rehearsal: roles.sql + etl-load-open\n");
+    applySql(ROLES_SQL);
+    applySql(ETL_LOAD_OPEN);
+    applySql(ETL_LOAD_DEFAULTS);
+    const windowAcl = docker(
+      [
+        "exec", "-i", "--user", "postgres", pgName,
+        "psql", "-X", "-At", "-v", "ON_ERROR_STOP=1", "-h", "/var/run/postgresql",
+        "-U", "postgres", "-d", "postgres",
+        "-c",
+        "SELECT has_schema_privilege('etl_loader', 'identity', 'CREATE') || ',' || has_database_privilege('etl_loader', current_database(), 'CREATE');",
+      ],
+      { failCode: "SCHEMA" },
+    );
+    if (windowAcl.stdout.trim() !== "t,t") {
+      fail("SCHEMA", `etl_loader CREATE window expected t,t got ${windowAcl.stdout.trim()}`);
+    }
+
+    process.stderr.write("d4p-dress-rehearsal: etl_loader session probe\n");
+    const sessionProbe = docker(
+      [
+        "exec", "-i", "--user", "postgres", pgName,
+        "psql", "-X", "-At", "-v", "ON_ERROR_STOP=1",
+        "--host=127.0.0.1", "--dbname=postgres", "--username=etl_loader",
+        "-c",
+        "CREATE TABLE identity.d4p_window_probe (id integer); DROP TABLE identity.d4p_window_probe; SELECT current_user;",
+      ],
+      { failCode: "SCHEMA" },
+    );
+    if (sessionProbe.stdout.trim() !== "etl_loader") {
+      fail("SCHEMA", `etl_loader session expected etl_loader got ${sessionProbe.stdout.trim()}`);
+    }
+
     process.stderr.write("d4p-dress-rehearsal: migration-loader load\n");
     // migration-loader load
     run(
@@ -462,7 +527,7 @@ CREATE EXTENSION IF NOT EXISTS unaccent;
         "--hmac-key-file", hmacKeyFile,
         "--psql", psqlWrapper,
       ],
-      { env: loaderEnv, failCode: "LOAD" },
+      { env: { ...loaderEnv, PGUSER: "etl_loader" }, failCode: "LOAD" },
     );
     process.stderr.write("d4p-dress-rehearsal: migration-loader verify\n");
     // migration-loader verify
@@ -480,18 +545,12 @@ CREATE EXTENSION IF NOT EXISTS unaccent;
         "--hmac-key-file", hmacKeyFile,
         "--psql", psqlWrapper,
       ],
-      { env: loaderEnv, failCode: "VERIFY" },
+      { env: { ...loaderEnv, PGUSER: "verify_ro" }, failCode: "VERIFY" },
     );
 
-    const applySql = (file) => {
-      docker(
-        [
-          "exec", "-i", "--user", "postgres", pgName,
-          "psql", "-X", "-v", "ON_ERROR_STOP=1", "-h", "/var/run/postgresql", "-U", "postgres", "-d", "postgres",
-        ],
-        { input: readFileSync(file), failCode: "SCHEMA" },
-      );
-    };
+    process.stderr.write("d4p-dress-rehearsal: etl-load-close + roles.sql\n");
+    applySql(ETL_LOAD_CLOSE);
+    applySql(ROLES_SQL);
     process.stderr.write("d4p-dress-rehearsal: sync-schema.sql + control-schema.sql\n");
     applySql(SYNC_SCHEMA);
     applySql(CONTROL_SCHEMA);
@@ -570,9 +629,9 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   main().catch((error) => {
     if (process.exitCode === undefined || process.exitCode === 0) process.exitCode = 1;
     if (!(error instanceof RehearsalFail)) {
-      process.stderr.write(
-        `d4p-dress-rehearsal: unexpected ${error instanceof Error ? error.name : "non-Error"}\n`,
-      );
+      const line = `d4p-dress-rehearsal: unexpected ${error instanceof Error ? error.name : "non-Error"}`;
+      process.stderr.write(`${line}\n`);
+      process.stderr.write(`::error::${line}\n`);
     }
   });
 }

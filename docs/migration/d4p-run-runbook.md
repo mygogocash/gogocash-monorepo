@@ -44,7 +44,8 @@ until its slice merges or its spike or rehearsal records a result.
 | Canary planting through the bridge, and its revert | Section 7 | Pending (#3017); `canary plan`, `sign` and `verify` are built (#3262) |
 | The gated preview workload mode | Sections 3 and 7 | Pending (#3014). `scripts/migration/d4p-workload.mjs` refuses any target that is not loopback (exit 4) |
 | The transaction-site journeys through preview | Section 11 | Pending (#3014 follow-up) |
-| `bridge_rw`'s table grants in the role manifest | Section 6 | Generated into `roles.sql` (#3026); existence-guarded until the objects exist |
+| `bridge_rw`'s table grants in the role manifest | Sections 5 and 6 | Generated into `roles.sql` (#3026); existence-guarded until the objects exist. Re-apply `roles.sql` after the load (section 5) so they attach |
+| Load-window CREATE for `etl_loader` | Section 5 | Built: `packages/db/roles/etl-load-open.sql`, `etl-load-defaults.sql`, `etl-load-close.sql`. Standing `roles.sql` still grants USAGE only |
 | The `bridge_cdc` role with `getClusterParameter` and `listCollections` | Section 6 | The generated role lacks both, so the bridge cannot start; the delta is the G6 owner's decision (#3015, [bridge_cdc privileges](../../apps/sync-bridge/README.md#bridge_cdc-privileges)) |
 | Holding the loader's post-load uniques under the empty-oplog fallback | Section 5 | Built: `load` `--defer-uniques` skips unique post-load steps as `deferred-empty-oplog`; `apply-uniques` builds them after `status --wait-past` |
 | The lag-0 barrier wait as a command | Section 10 | Built: `sync-bridge wait-barrier` (`apps/sync-bridge/src/flip/wait-command.ts`); `waitForBarrier` is the library (#3247) |
@@ -234,12 +235,48 @@ as one quoted argument, with `OPS_RUN_MONGO_URI` naming the database
 
 In `migration-loader-preview`, as rehearsal 3 runs it
 ([D3 runbook](./d3-runbook.md#rehearsal-3-a-planetscale-branch-amendment-a1),
-flags in [the loader README](../../apps/migration-loader/README.md#commands)):
+flags in [the loader README](../../apps/migration-loader/README.md#commands)).
 
-1. **CREATE EXTENSION** for the schema's extensions first; the list is empty
-   today. The loader creates the tables it plans and refuses a target that
-   already holds one (`target-not-empty`).
-2. **`migration-loader load`** as `etl_loader` into `gogocash-preview`:
+Standing [`packages/db/roles/roles.sql`](../../packages/db/roles/roles.sql)
+gives `etl_loader` only USAGE (via `domain_usage`) and gives `verify_ro` no
+SELECT. `postgres` owns the schemas that file creates. The loader
+([`target.ts`](../../apps/migration-loader/src/target.ts)) CREATE SCHEMAs,
+functions and tables first, so a load as `etl_loader` without the window
+files fails `permission denied`. Production uses the same `roles.sql` and
+the same loader role, so the same window files apply there.
+
+**Privilege model (founder decision):** scoped CREATE for `etl_loader`
+limited to the load window, plus SELECT for `verify_ro` through
+`ALTER DEFAULT PRIVILEGES`, then `REASSIGN OWNED` back to the applying
+role so `roles.sql` can GRANT to `bridge_rw`. No dedicated DDL-owner role
+(that would add a 16th manifest role, `SET ROLE` in the loader, and
+creator-admin snapshot churn).
+
+1. **CREATE EXTENSION** for the schema's extensions first; the list is
+   `pg_trgm` today (the `involve_shops` text index; D3 names the same
+   extension). The founder, as database owner / `postgres`, runs
+   `CREATE EXTENSION IF NOT EXISTS pg_trgm` before the load. The six G3
+   extensions may already be present from preview create. The loader also
+   runs `CREATE EXTENSION IF NOT EXISTS` for each extension its plan needs;
+   during the open window `etl_loader` has CREATE on the database, so a
+   trusted extension it still needs can install. A target that already
+   holds one planned table is refused (`target-not-empty`).
+2. **Open the load window** as `postgres`. libpq defaults the database
+   name to the user name, so always pass `-d` / `PGDATABASE` (the preview
+   database is `gogocash-preview`, never a database named `etl_loader`):
+
+   ```sh
+   psql -X -v ON_ERROR_STOP=1 -d "$PGDATABASE" -f packages/db/roles/etl-load-open.sql
+   psql -X -v ON_ERROR_STOP=1 -d "$PGDATABASE" -f packages/db/roles/etl-load-defaults.sql
+   ```
+
+   Open grants CREATE on the eight D1 schemas plus `raw` and `sync`, CREATE
+   on the current database (for `raw__*` schemas), and USAGE on `raw` /
+   `sync` to `verify_ro`. Defaults run as `postgres` with
+   `ALTER DEFAULT PRIVILEGES FOR ROLE etl_loader` (`postgres` cannot
+   `SET ROLE etl_loader`: membership is SET FALSE) so future tables get
+   SELECT and future schemas get USAGE for `verify_ro`.
+3. **`migration-loader load`** as `etl_loader` into `gogocash-preview`:
    `--target psql`, `--expect-db test` (the preview application database,
    plan §7.6), `--archive-key <final object key>`, `--register` and
    `--hmac-key-file` (a preview key, never production's). Add
@@ -250,14 +287,28 @@ flags in [the loader README](../../apps/migration-loader/README.md#commands)):
    row, which is every committed row today. **K-D9 Q2** uses
    `--register-status any` on synthetic preview data only; production keeps
    `signed`.
-3. **`migration-loader verify`** as `verify_ro`, with the load's flags plus
+4. **`migration-loader verify`** as `verify_ro`, with the load's flags plus
    `--load-report <load-report.json>` and a new `--out` (do not pass
    `--defer-uniques`; verify refuses it). Exit 0 means every gating check
    passed. Under the empty-oplog fallback, I6 skips deferred uniques; after
    `status --wait-past` (section 6), run
    `migration-loader apply-uniques` with the same archive flags, the load
    report, and a new `--out`.
-4. **Record** `T_etl` and `T_verify`. Ledger `d4-seed-load`, with the
+5. **Close the load window**, then **re-apply `roles.sql`**, as `postgres`:
+
+   ```sh
+   psql -X -v ON_ERROR_STOP=1 -d "$PGDATABASE" -f packages/db/roles/etl-load-close.sql
+   psql -X -v ON_ERROR_STOP=1 -d "$PGDATABASE" -f packages/db/roles/roles.sql
+   ```
+
+   Close `REASSIGN OWNED` the loaded objects to `postgres` (so the
+   existence-guarded column GRANTs can run; object owner only), REVOKEs
+   CREATE from `etl_loader`, and GRANT SELECT ON ALL TABLES to `verify_ro`.
+   The second `roles.sql` apply is what attaches `bridge_rw` to the typed
+   tables. The local dress rehearsal
+   (`node scripts/migration/d4p-dress-rehearsal.mjs`) runs this sequence as
+   `etl_loader` / `verify_ro` on loopback Postgres 18.
+6. **Record** `T_etl` and `T_verify`. Ledger `d4-seed-load`, with the
    deployment id as `run_id` and the verify result. Remove the `etl_loader`
    and `verify_ro` variables from `migration-loader-preview` once the load
    verifies.
@@ -268,7 +319,8 @@ The production runbook's [stream open](./d4-production-runbook.md#8-stream-open)
 applies as written on preview. In order:
 
 1. **Schema (K-D8).** The founder, as schema owner, applies
-   `packages/db/roles/roles.sql`, then
+   `packages/db/roles/roles.sql` (again: section 5 already re-applied it
+   after the load so `bridge_rw` grants exist; a third apply is safe), then
    `apps/sync-bridge/src/state/sync-schema.sql`, then
    `apps/sync-bridge/src/state/control-schema.sql`. `bridge_rw` grants come
    from #3026 generated grants, not a hand-written list. Keep `backup_ro` as
@@ -533,7 +585,9 @@ evidence bucket (#3048) must exist before the preview backup.
 3. **`bridge_rw`'s grants (K-D8, decided).** Use the generated grants in
    `packages/db/roles/roles.sql` (#3026); do not hand-write a parallel list.
    For preview, the founder applies `roles.sql`, owns the schemas and
-   applies `sync-schema.sql`. Keep `backup_ro` as the one-group design and
+   applies `sync-schema.sql`. After the seeding load, re-apply `roles.sql`
+   so those existence-guarded grants attach to the typed tables (section 5).
+   Keep `backup_ro` as the one-group design and
    the `bridge_cdc` delta as the #3015 docs state.
 4. **The empty-oplog fallback (K-D9 Q4, decided).** Run the load's verify
    straight after the load, before `init`, while the target equals the

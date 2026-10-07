@@ -145,6 +145,47 @@ jobs:
           docker exec -i "$PG_CONTAINER_NAME" psql -X -At -v ON_ERROR_STOP=1 --host=127.0.0.1 --username=postgres < "$RUNNER_TEMP/pg18-role-snapshot.sql" > "$RUNNER_TEMP/pg18-role-snapshot.json"
           npm run --silent roles:diff -w @gogocash/db -- --snapshot "$RUNNER_TEMP/pg18-role-snapshot.json"
 
+      # Load-window CREATE: standing roles.sql is USAGE-only, so etl_loader
+      # cannot DDL until etl-load-open.sql. Postgres 18.6 is the engine that
+      # can GRANT CREATE ON DATABASE (PGlite 17.5 cannot). Close REASSIGNs
+      # ownership so a second roles.sql apply can GRANT to bridge_rw.
+      - name: etl_loader load-window CREATE + verify_ro SELECT
+        run: |
+          set -euo pipefail
+          # libpq defaults the database name to the user name. etl_loader and
+          # verify_ro have no database of their own; always name postgres.
+          psql() { docker exec -i "$PG_CONTAINER_NAME" psql -X -At -v ON_ERROR_STOP=1 --host=127.0.0.1 --dbname=postgres "$@"; }
+          before="$(psql --username=postgres -c "SELECT has_schema_privilege('etl_loader', 'identity', 'CREATE');")"
+          if [ "$before" != "f" ]; then
+            echo "::error::etl_loader must lack CREATE on identity before the load window, got $before"
+            exit 1
+          fi
+          docker exec -i "$PG_CONTAINER_NAME" psql -X -v ON_ERROR_STOP=1 --host=127.0.0.1 --dbname=postgres --username=postgres < packages/db/roles/etl-load-open.sql
+          docker exec -i "$PG_CONTAINER_NAME" psql -X -v ON_ERROR_STOP=1 --host=127.0.0.1 --dbname=postgres --username=postgres < packages/db/roles/etl-load-defaults.sql
+          docker exec -i "$PG_CONTAINER_NAME" psql -X -v ON_ERROR_STOP=1 --host=127.0.0.1 --dbname=postgres --username=etl_loader <<'SQL'
+          CREATE SCHEMA IF NOT EXISTS raw__probe;
+          CREATE TABLE identity.window_probe (id integer);
+          INSERT INTO identity.window_probe VALUES (1);
+          CREATE TABLE raw__probe.docs (id integer);
+          SQL
+          got="$(psql --username=verify_ro -c 'SELECT id FROM identity.window_probe;')"
+          if [ "$got" != "1" ]; then
+            echo "::error::verify_ro SELECT expected 1, got $got"
+            exit 1
+          fi
+          docker exec -i "$PG_CONTAINER_NAME" psql -X -v ON_ERROR_STOP=1 --host=127.0.0.1 --dbname=postgres --username=postgres < packages/db/roles/etl-load-close.sql
+          docker exec -i "$PG_CONTAINER_NAME" psql -X -v ON_ERROR_STOP=1 --host=127.0.0.1 --dbname=postgres --username=postgres < packages/db/roles/roles.sql
+          owner="$(psql --username=postgres -c "SELECT tableowner FROM pg_catalog.pg_tables WHERE schemaname = 'identity' AND tablename = 'window_probe';")"
+          if [ "$owner" != "postgres" ]; then
+            echo "::error::expected postgres to own identity.window_probe after close, got $owner"
+            exit 1
+          fi
+          after="$(psql --username=postgres -c "SELECT has_schema_privilege('etl_loader', 'identity', 'CREATE');")"
+          if [ "$after" != "f" ]; then
+            echo "::error::etl_loader must lack CREATE on identity after the load window, got $after"
+            exit 1
+          fi
+
       # Host-published 5432 can lag the in-container TCP answer after a port
       # remap; wait here before the pg@8.22 smoke (which connects from the host).
       - name: Wait for host-published Postgres
