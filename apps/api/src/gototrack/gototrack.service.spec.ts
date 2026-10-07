@@ -679,11 +679,18 @@ describe('GototrackService detection and activation', () => {
         deeplink: '',
       }),
     );
+    // Persisted activation carries aff_sub2 only; #3109 stamps aff_sub3 on the
+    // client-facing response after mint (so each tap gets a fresh tap id).
     expect(activationEventModel.findByIdAndUpdate).toHaveBeenCalledWith(
       expect.any(Types.ObjectId),
-      { deeplink: response.deeplink },
+      {
+        deeplink: expect.stringMatching(
+          /^https:\/\/invol\.co\/shopee\?aff_sub2=[0-9a-f]{24}$/,
+        ),
+      },
       { returnDocument: 'after' },
     );
+    expect(response.deeplink).toMatch(/aff_sub3=t_[0-9a-f]{24}/);
     const createOrder = activationEventModel.create.mock.invocationCallOrder[0];
     const involveOrder =
       involveService.createAffiliate.mock.invocationCallOrder[0];

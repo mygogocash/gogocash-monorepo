@@ -1,5 +1,5 @@
 {
-  "contract_version": 4,
+  "contract_version": 5,
   "transform_version": 0,
   "relation": "v1",
   "namespace": {
@@ -137,6 +137,23 @@
     },
     {
       "segments": [
+        "expires_at"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
         "failure_code"
       ],
       "declared_types": [
@@ -214,6 +231,52 @@
       "type_tag": true,
       "money": null,
       "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "linked_claim_id"
+      ],
+      "declared_types": [
+        "mixed"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "ejson",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "ref:MissionOrder",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/tracking-tap/schemas/tracking-tap.schema.ts#TrackingTapSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "linked_conversion_id"
+      ],
+      "declared_types": [
+        "mixed"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "ejson",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "ref:Conversion",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/tracking-tap/schemas/tracking-tap.schema.ts#TrackingTapSchema"
+        }
+      ],
       "source": "code"
     },
     {
@@ -430,16 +493,21 @@
       "autoIndex_effective": true
     },
     {
-      "name": "tracking_tap_retention_90d_v1",
+      "name": "tracking_tap_retention_expires_at_v1",
       "key": [
         [
-          "occurred_at",
+          "expires_at",
           1
         ]
       ],
       "unique": false,
       "sparse": false,
-      "expireAfterSeconds": 7776000,
+      "partialFilterExpression": {
+        "expires_at": {
+          "$exists": true
+        }
+      },
+      "expireAfterSeconds": 0,
       "source": "code",
       "autoIndex_effective": true
     }

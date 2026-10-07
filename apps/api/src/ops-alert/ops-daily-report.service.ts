@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 
@@ -28,6 +28,7 @@ import {
   type OpsAlertVars,
 } from './ops-alert-event.catalog';
 import { OpsAlertService } from './ops-alert.service';
+import { TrackingTapService } from 'src/tracking-tap/tracking-tap.service';
 
 /**
  * Rows listed in the email. The counts above the table are never trimmed.
@@ -85,6 +86,8 @@ export interface OpsDailyReportInput {
   readonly claims: ClaimsSection | null;
   readonly refresh: RefreshSection | null;
   readonly failedTaps: FailedTapsReport | null;
+  /** #3109 — queue-full drop count for yesterday; null when unread. */
+  readonly droppedTaps?: number | null;
 }
 
 interface ClaimGroupRow {
@@ -230,6 +233,13 @@ export function buildOpsDailyReport(input: OpsDailyReportInput): {
     }
   }
 
+  // 4. #3109 — taps dropped when the write queue was saturated.
+  if (input.droppedTaps === null) {
+    vars.droppedTaps = COULD_NOT_READ;
+  } else if (typeof input.droppedTaps === 'number') {
+    vars.droppedTaps = String(input.droppedTaps);
+  }
+
   if (table.length > MAX_TABLE_ROWS) {
     vars.overflowCount = String(table.length - MAX_TABLE_ROWS);
   }
@@ -255,13 +265,20 @@ export class OpsDailyReportService {
     @InjectModel(Offer.name) private readonly offerModel: Model<OfferDocument>,
     private readonly opsAlerts: OpsAlertService,
     @Inject(FAILED_TAPS_READER) private readonly taps: FailedTapsReader,
+    // #3109 — optional so unit harnesses that omit it still send the report.
+    @Optional() private readonly trackingTaps?: TrackingTapService,
   ) {}
 
   async sendDailyReport(
     now: Date = new Date(),
   ): Promise<{ status: 'sent' | 'skipped' | 'failed' }> {
     const window = bangkokDayWindow(now);
-    const [claims, refresh, failedTaps] = await Promise.all([
+    const yesterdayKey = new Date(
+      window.yesterdayStart.getTime() + BANGKOK_OFFSET_MS,
+    )
+      .toISOString()
+      .slice(0, 10);
+    const [claims, refresh, failedTaps, droppedTaps] = await Promise.all([
       this.section('unsent claims', () => this.readUnsentClaims()),
       this.section('multi-partner refresh', () =>
         this.readRefresh(window.todayStart),
@@ -272,12 +289,18 @@ export class OpsDailyReportService {
           to: window.todayStart,
         }),
       ),
+      this.section('dropped taps', async () =>
+        this.trackingTaps
+          ? this.trackingTaps.droppedCountForDay(yesterdayKey)
+          : 0,
+      ),
     ]);
 
     const { vars, table } = buildOpsDailyReport({
       claims,
       refresh,
       failedTaps,
+      droppedTaps,
     });
     // Sent every day, including a quiet one: the report arriving is how the
     // team knows the worker and the 05:00 refresh are alive.

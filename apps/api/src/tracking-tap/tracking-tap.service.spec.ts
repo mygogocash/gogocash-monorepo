@@ -42,11 +42,13 @@ function build(
     jest.fn(() => ({
       select: () => ({ maxTimeMS: () => ({ lean }) }),
     }));
+  const dropUpdate = jest.fn().mockResolvedValue({});
   const service = new TrackingTapService(
     { create } as never,
     { findOne: offerLookup } as never,
+    { updateOne: dropUpdate } as never,
   );
-  return { service, create, offerLookup };
+  return { service, create, offerLookup, dropUpdate };
 }
 
 describe('TrackingTapService (#2873)', () => {
@@ -79,6 +81,28 @@ describe('TrackingTapService (#2873)', () => {
     expect(row.latency_ms).toBeGreaterThanOrEqual(0);
     expect(row.failure_code).toBeUndefined();
     expect(row.http_status).toBeUndefined();
+    // #3109 — preallocated _id + no-order expiry
+    expect(row._id).toBeDefined();
+    expect(row.expires_at).toBeInstanceOf(Date);
+  });
+
+  it('deliverDeeplink stamps aff_sub3=t_<id> matching the tap row (#3109)', async () => {
+    const { service, create } = build();
+    const stamped = await service.deliverDeeplink(
+      {
+        flow: 'involve_create_affiliate',
+        partner: 'involve',
+        userId: USER,
+        offerId: 1,
+      },
+      'https://invl.me/out?aff_sub=user_id%3Ax&aff_sub2=aaaaaaaaaaaaaaaaaaaaaaaa',
+    );
+    await service.flush();
+    const url = new URL(stamped);
+    expect(url.searchParams.get('aff_sub2')).toBe('aaaaaaaaaaaaaaaaaaaaaaaa');
+    const tapParam = url.searchParams.get('aff_sub3');
+    expect(tapParam).toMatch(/^t_[0-9a-f]{24}$/);
+    expect(String(create.mock.calls[0][0]._id)).toBe(tapParam!.slice(2));
   });
 
   it('records a failure with its code, customer status and partner status', async () => {
@@ -428,10 +452,14 @@ describe('TrackingTapSchema indexes', () => {
   const byName = (name: string) =>
     indexes.find(([, options]) => options?.name === name);
 
-  it('expires rows after 90 days', () => {
+  it('expires rows on expires_at (status retention, #3109)', () => {
     const ttl = byName(TRACKING_TAP_TTL_INDEX);
-    expect(ttl?.[0]).toEqual({ occurred_at: 1 });
-    expect(ttl?.[1]?.expireAfterSeconds).toBe(TRACKING_TAP_RETENTION_SECONDS);
+    expect(ttl?.[0]).toEqual({ expires_at: 1 });
+    expect(ttl?.[1]?.expireAfterSeconds).toBe(0);
+    expect(ttl?.[1]?.partialFilterExpression).toEqual({
+      expires_at: { $exists: true },
+    });
+    // Legacy constant kept for migration/read of the old index name only.
     expect(TRACKING_TAP_RETENTION_SECONDS).toBe(90 * 24 * 60 * 60);
   });
 
@@ -449,7 +477,13 @@ describe('TrackingTapSchema indexes', () => {
 
   it('has no field that could hold a destination URL', () => {
     const paths = Object.keys(TrackingTapSchema.paths);
-    expect(paths.filter((p) => /url|deeplink|link|email/i.test(p))).toEqual([]);
+    // #3109 `linked_*` are ObjectId refs, not URLs — exclude them from the scan.
+    expect(
+      paths.filter(
+        (p) =>
+          !p.startsWith('linked_') && /url|deeplink|link|email/i.test(p),
+      ),
+    ).toEqual([]);
   });
 });
 
@@ -458,6 +492,7 @@ describe('TrackingTapService.hasRecentFailure (#2880)', () => {
     return new TrackingTapService(
       { create: jest.fn(), findOne } as never,
       { findOne: jest.fn() } as never,
+      { updateOne: jest.fn() } as never,
     );
   }
 

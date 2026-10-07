@@ -964,7 +964,10 @@ describe('AffiliateTrackingService', () => {
         service.mintForUserWithinBudget(request, userId, 1_000),
       ).resolves.toEqual({
         status: 'ready',
-        deeplink: 'https://tracking.example/fast',
+        // #3109 — client-facing URL carries secured aff_sub3 after mint.
+        deeplink: expect.stringMatching(
+          /^https:\/\/tracking\.example\/fast\?aff_sub3=t_[0-9a-f]{24}$/,
+        ),
       });
     });
 
@@ -1019,7 +1022,9 @@ describe('AffiliateTrackingService', () => {
         service.mintForUserWithinBudget(request, userId, 1),
       ).resolves.toEqual({
         status: 'ready',
-        deeplink: 'https://tracking.example/member-link',
+        deeplink: expect.stringMatching(
+          /^https:\/\/tracking\.example\/member-link\?aff_sub3=t_[0-9a-f]{24}$/,
+        ),
       });
     });
 

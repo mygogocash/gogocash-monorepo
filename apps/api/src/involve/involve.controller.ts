@@ -164,9 +164,24 @@ export class InvolveController {
     @Optional() private readonly trackingTaps?: TrackingTapService,
   ) {}
 
-  /** Record this tap's outcome; returns the same settlement as `work`. */
-  private recordTap<T>(context: TrackingTapContext, work: Promise<T>) {
-    return this.trackingTaps ? this.trackingTaps.observe(context, work) : work;
+  /**
+   * #3109 — stamp `aff_sub3` on a string deeplink after mint, then record.
+   * Falls back to plain observe when the recorder is unwired.
+   */
+  private recordTap(context: TrackingTapContext, work: Promise<string>) {
+    return this.trackingTaps
+      ? this.trackingTaps.deliverDeeplink(context, work)
+      : work;
+  }
+
+  /** #3109 — stamp `deeplink` on an object mint result (Xtra / manual). */
+  private recordTapResult<T extends { deeplink: string }>(
+    context: TrackingTapContext,
+    work: Promise<T>,
+  ) {
+    return this.trackingTaps
+      ? this.trackingTaps.deliverDeeplinkResult(context, work)
+      : work;
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -315,7 +330,7 @@ export class InvolveController {
     const analyticsContext = extractAnalyticsContext(req, {
       userId: user?.sub,
     });
-    const result = await this.recordTap(
+    const result = await this.recordTapResult(
       {
         flow: 'involve_xtra_click',
         partner: 'involve',
@@ -371,7 +386,7 @@ export class InvolveController {
     @Req() req: Request,
   ): Promise<{ activationEventId: string; deeplink: string }> {
     const user = req['user'] as { sub?: string } | undefined;
-    return this.recordTap(
+    return this.recordTapResult(
       {
         flow: 'involve_manual_click',
         partner: 'manual',

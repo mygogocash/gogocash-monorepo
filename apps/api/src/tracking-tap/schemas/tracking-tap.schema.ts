@@ -14,7 +14,7 @@ import {
  * `deeplinks` keeps successful links only, and the Involve mint ledger keeps one
  * row per member x link whose failure fields a later success wipes. Neither can
  * answer "how many taps failed yesterday, on which shop and partner". This
- * collection can: one row per tap attempt, never updated.
+ * collection can: one row per tap attempt, never updated except for #3109 linkage / retention fields (`linked_*`, `expires_at`).
  *
  * Readers: the 06:00 ops email (#2878, counts per shop and partner only, never
  * member details) and the backup-partner switch (#2880, per-member history for
@@ -28,10 +28,18 @@ import {
  */
 export const TRACKING_TAP_COLLECTION = 'tracking_taps';
 
-/** 90 days, the same as the Involve mint ledger (#2873). */
+/**
+ * #3109 — absolute TTL on `expires_at` (expireAfterSeconds: 0). Pending-linked
+ * taps leave `expires_at` unset so Mongo never deletes them. Default write is
+ * 90 days (no-order / claim window).
+ */
+export const TRACKING_TAP_TTL_INDEX = 'tracking_tap_retention_expires_at_v1';
+/** Legacy fixed 90d index on `occurred_at` — drop on boot once the new index exists. */
+export const TRACKING_TAP_LEGACY_TTL_INDEX = 'tracking_tap_retention_90d_v1';
+
+/** @deprecated #3109 — kept for migration/read of the old index name only. */
 export const TRACKING_TAP_RETENTION_SECONDS = 90 * 24 * 60 * 60;
 
-export const TRACKING_TAP_TTL_INDEX = 'tracking_tap_retention_90d_v1';
 export const TRACKING_TAP_RESULT_TIME_INDEX = 'tracking_tap_result_time_v1';
 export const TRACKING_TAP_MEMBER_OFFER_TIME_INDEX =
   'tracking_tap_member_offer_time_v1';
@@ -59,7 +67,7 @@ export type TrackingTapDocument = HydratedDocument<TrackingTap>;
 // (same choice as RewardedAdPermitSchema). No production migration needed.
 @Schema({ collection: TRACKING_TAP_COLLECTION, versionKey: false })
 export class TrackingTap {
-  /** When the tap started (server clock, UTC). The TTL keys on this. */
+  /** When the tap started (server clock, UTC). */
   @Prop({ type: Date, required: true })
   occurred_at: Date;
 
@@ -122,15 +130,32 @@ export class TrackingTap {
     match: TAP_CLIENT_VERSION_PATTERN,
   })
   client_version?: string;
+
+  /**
+   * #3109 — absolute retention clock. Unset while linked to a Pending order.
+   * Mongo TTL deletes when this instant is in the past (`expireAfterSeconds: 0`).
+   */
+  @Prop({ type: Date, required: false })
+  expires_at?: Date;
+
+  /** #3109 — conversion this tap was linked to (ingest). */
+  @Prop({ type: Types.ObjectId, required: false, ref: 'Conversion' })
+  linked_conversion_id?: Types.ObjectId;
+
+  /** #3109 — missing-order claim this tap was copied onto. */
+  @Prop({ type: Types.ObjectId, required: false, ref: 'MissionOrder' })
+  linked_claim_id?: Types.ObjectId;
 }
+
 
 export const TrackingTapSchema = SchemaFactory.createForClass(TrackingTap);
 
 TrackingTapSchema.index(
-  { occurred_at: 1 },
+  { expires_at: 1 },
   {
     name: TRACKING_TAP_TTL_INDEX,
-    expireAfterSeconds: TRACKING_TAP_RETENTION_SECONDS,
+    expireAfterSeconds: 0,
+    partialFilterExpression: { expires_at: { $exists: true } },
   },
 );
 

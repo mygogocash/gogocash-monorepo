@@ -26,6 +26,7 @@ import {
 } from './failed-taps.reader';
 import { OpsDailyReportCron } from './ops-daily-report.cron';
 import { OpsDailyReportService } from './ops-daily-report.service';
+import { TrackingTapModule } from 'src/tracking-tap/tracking-tap.module';
 import { ReferralDebtReportService } from './referral-debt-report.service';
 import { OpsAlertRecipientsService } from './ops-alert-recipients.service';
 import { OpsAlertService } from './ops-alert.service';
@@ -77,6 +78,8 @@ import { TapsVsConversionsWeeklyService } from './taps-vs-conversions-weekly.ser
     // UnknownDependenciesException on OpsAlertService — i.e. a failed Railway
     // health check, not a local error.
     ConfigModule,
+    // #3109 — drop-count line on the daily ops email.
+    TrackingTapModule,
     MongooseModule.forFeature([
       { name: OpsAlertDelivery.name, schema: OpsAlertDeliverySchema },
       // Legacy-cron owner liveness: the worker beats, every service watches.
