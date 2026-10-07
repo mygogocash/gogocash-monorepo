@@ -43,7 +43,9 @@ describe('InvolveController tracking taps (#2873)', () => {
 
   it('create-affiliate: records a success row', async () => {
     const { controller, taps, create } = build({
-      createAffiliate: jest.fn().mockResolvedValue('https://invl.me/track'),
+      createAffiliate: jest
+        .fn()
+        .mockResolvedValue({ deeplink: 'https://invl.me/track' }),
     });
     await controller.createAffiliate(
       { offer_id: 4648, merchant_id: 12, deeplink: '' },
@@ -86,7 +88,11 @@ describe('InvolveController tracking taps (#2873)', () => {
 
   it('create-affiliate: a failing tap write does not fail the redirect', async () => {
     const { controller, taps } = build(
-      { createAffiliate: jest.fn().mockResolvedValue('https://invl.me/track') },
+      {
+        createAffiliate: jest
+          .fn()
+          .mockResolvedValue({ deeplink: 'https://invl.me/track' }),
+      },
       jest.fn().mockRejectedValue(new Error('mongo down')),
     );
     await expect(
@@ -94,7 +100,11 @@ describe('InvolveController tracking taps (#2873)', () => {
         { offer_id: 1, merchant_id: 2, deeplink: '' },
         req,
       ),
-    ).resolves.toEqual(expect.stringMatching(/^https:\/\/invl\.me\/track\?aff_sub3=t_[0-9a-f]{24}$/));
+    ).resolves.toEqual({
+      deeplink: expect.stringMatching(
+        /^https:\/\/invl\.me\/track\?aff_sub3=t_[0-9a-f]{24}$/,
+      ),
+    });
     await taps.flush();
   });
 
@@ -136,9 +146,10 @@ describe('InvolveController tracking taps (#2873)', () => {
 
   it('manual-click: records partner manual', async () => {
     const { controller, taps, create } = build({
-      activateManualOffer: jest
-        .fn()
-        .mockResolvedValue({ activationEventId: 'a', deeplink: 'https://invl.me/manual' }),
+      activateManualOffer: jest.fn().mockResolvedValue({
+        activationEventId: 'a',
+        deeplink: 'https://invl.me/manual',
+      }),
     });
     await controller.activateManualOffer({ offer_id: 900001 } as never, req);
     await taps.flush();
@@ -152,7 +163,9 @@ describe('InvolveController tracking taps (#2873)', () => {
 
   it('create-affiliate-ai: records the tap without a member id or email', async () => {
     const { controller, taps, create } = build({
-      createAffiliateAi: jest.fn().mockResolvedValue('https://invl.me/track'),
+      createAffiliateAi: jest
+        .fn()
+        .mockResolvedValue({ deeplink: 'https://invl.me/track' }),
     });
     await controller.createAffiliateAi(
       { offer_id: 5031, merchant_id: 3 } as never,
@@ -179,7 +192,9 @@ describe('InvolveController tracking taps (#2873)', () => {
 
     it('create-affiliate: stores the build from X-GoGoCash-Client', async () => {
       const { controller, taps, create } = build({
-        createAffiliate: jest.fn().mockResolvedValue('https://invl.me/track'),
+        createAffiliate: jest
+          .fn()
+          .mockResolvedValue({ deeplink: 'https://invl.me/track' }),
       });
       await controller.createAffiliate(
         { offer_id: 4648, merchant_id: 12, deeplink: '' },
@@ -219,9 +234,10 @@ describe('InvolveController tracking taps (#2873)', () => {
 
     it('manual-click: stores the build', async () => {
       const { controller, taps, create } = build({
-        activateManualOffer: jest
-          .fn()
-          .mockResolvedValue({ activationEventId: 'a', deeplink: 'https://invl.me/manual' }),
+        activateManualOffer: jest.fn().mockResolvedValue({
+          activationEventId: 'a',
+          deeplink: 'https://invl.me/manual',
+        }),
       });
       await controller.activateManualOffer(
         { offer_id: 900001 } as never,
@@ -233,7 +249,9 @@ describe('InvolveController tracking taps (#2873)', () => {
 
     it('create-affiliate-ai: stores the build when the caller sends one', async () => {
       const { controller, taps, create } = build({
-        createAffiliateAi: jest.fn().mockResolvedValue('https://invl.me/track'),
+        createAffiliateAi: jest
+          .fn()
+          .mockResolvedValue({ deeplink: 'https://invl.me/track' }),
       });
       await controller.createAffiliateAi(
         { offer_id: 5031, merchant_id: 3 } as never,
@@ -249,7 +267,9 @@ describe('InvolveController tracking taps (#2873)', () => {
 
     it('a malformed header is dropped and the tap is still written', async () => {
       const { controller, taps, create } = build({
-        createAffiliate: jest.fn().mockResolvedValue('https://invl.me/track'),
+        createAffiliate: jest
+          .fn()
+          .mockResolvedValue({ deeplink: 'https://invl.me/track' }),
       });
       await expect(
         controller.createAffiliate(
@@ -259,7 +279,11 @@ describe('InvolveController tracking taps (#2873)', () => {
             user: { sub: USER },
           } as unknown as Request,
         ),
-      ).resolves.toEqual(expect.stringMatching(/^https:\/\/invl\.me\/track\?aff_sub3=t_[0-9a-f]{24}$/));
+      ).resolves.toEqual({
+        deeplink: expect.stringMatching(
+          /^https:\/\/invl\.me\/track\?aff_sub3=t_[0-9a-f]{24}$/,
+        ),
+      });
       await taps.flush();
       expect(create).toHaveBeenCalledTimes(1);
       expect(create.mock.calls[0][0]).toMatchObject({ result: 'success' });
@@ -271,7 +295,9 @@ describe('InvolveController tracking taps (#2873)', () => {
   it('works unchanged when the recorder is not wired', async () => {
     const controller = new InvolveController(
       {
-        createAffiliate: jest.fn().mockResolvedValue('https://invl.me/track'),
+        createAffiliate: jest
+          .fn()
+          .mockResolvedValue({ deeplink: 'https://invl.me/track' }),
       } as never,
       { capture: jest.fn() } as never,
       {} as never,
@@ -282,6 +308,6 @@ describe('InvolveController tracking taps (#2873)', () => {
         { offer_id: 1, merchant_id: 2, deeplink: '' },
         req,
       ),
-    ).resolves.toBe('https://invl.me/track');
+    ).resolves.toEqual({ deeplink: 'https://invl.me/track' });
   });
 });

@@ -139,7 +139,8 @@ export class SponsorGoService {
     } else {
       // #2873 — one tap row per mint attempt, success or failure.
       // #3109 — stamp aff_sub3 AFTER mint + click_id overlay (never bare ObjectId).
-      const tapId = this.trackingTaps?.allocateTapId?.() ?? new Types.ObjectId();
+      const tapId =
+        this.trackingTaps?.allocateTapId?.() ?? new Types.ObjectId();
       const tap: TrackingTapContext = {
         flow: 'sponsor_go',
         partner: String(link.affiliate_network || campaign.source || 'unknown'),

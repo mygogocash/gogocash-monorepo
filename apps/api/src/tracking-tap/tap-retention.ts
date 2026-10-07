@@ -29,8 +29,7 @@ export const TAP_PENDING_STATUSES = [
 ] as const;
 
 export type TapRetentionOutcome =
-  | { kind: 'keep' }
-  | { kind: 'expire_at'; at: Date };
+  { kind: 'keep' } | { kind: 'expire_at'; at: Date };
 
 export function isTapConfirmedStatus(status: string): boolean {
   return (TAP_CONFIRMED_STATUSES as readonly string[]).includes(

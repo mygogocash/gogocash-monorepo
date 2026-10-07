@@ -147,7 +147,6 @@ export class TrackingTap {
   linked_claim_id?: Types.ObjectId;
 }
 
-
 export const TrackingTapSchema = SchemaFactory.createForClass(TrackingTap);
 
 TrackingTapSchema.index(

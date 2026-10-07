@@ -1,4 +1,9 @@
-import { HttpException, Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import {
+  HttpException,
+  Injectable,
+  Logger,
+  OnModuleInit,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { isValidObjectId, Model, Types } from 'mongoose';
 
@@ -13,10 +18,7 @@ import {
 } from './schemas/tracking-tap.schema';
 import { TapClient, toTapClient } from './tap-client';
 import { parseTapId, withTapSubId } from './tap-id';
-import {
-  noOrderTapExpiresAt,
-  retentionForOrderStatus,
-} from './tap-retention';
+import { noOrderTapExpiresAt, retentionForOrderStatus } from './tap-retention';
 import { buildTapSnapshot, type TapSnapshotFields } from './tap-snapshot';
 
 /**
@@ -206,7 +208,7 @@ export class TrackingTapService implements OnModuleInit {
    * #3109 B1 — same as {@link deliverDeeplink} for `{ deeplink }` mint results
    * (Xtra / manual click). Stamps only `deeplink`; other fields pass through.
    */
-  async deliverDeeplinkResult<T extends { deeplink: string }>(
+  async deliverDeeplinkResult<T extends { deeplink?: string }>(
     context: TrackingTapContext,
     work: PromiseLike<T> | T,
   ): Promise<T> {
@@ -216,6 +218,9 @@ export class TrackingTapService implements OnModuleInit {
     try {
       const result = await Promise.resolve(work);
       this.recordSuccess(ctx);
+      if (typeof result.deeplink !== 'string' || !result.deeplink) {
+        return result;
+      }
       return { ...result, deeplink: withTapSubId(result.deeplink, tapId) };
     } catch (error: unknown) {
       this.recordFailure(ctx, error);
@@ -297,20 +302,16 @@ export class TrackingTapService implements OnModuleInit {
       if (!hex) return undefined;
       const tap = (await this.tapModel
         .findById(hex)
-        .select(
-          '_id occurred_at partner flow client_platform client_version',
-        )
+        .select('_id occurred_at partner flow client_platform client_version')
         .maxTimeMS(HISTORY_LOOKUP_MAX_TIME_MS)
-        .lean()) as
-        | {
-            _id: Types.ObjectId;
-            occurred_at: Date;
-            partner: string;
-            flow: string;
-            client_platform?: string;
-            client_version?: string;
-          }
-        | null;
+        .lean()) as {
+        _id: Types.ObjectId;
+        occurred_at: Date;
+        partner: string;
+        flow: string;
+        client_platform?: string;
+        client_version?: string;
+      } | null;
       if (!tap) return undefined;
       const snapshot = buildTapSnapshot(tap);
       if (!snapshot) return undefined;
@@ -405,20 +406,16 @@ export class TrackingTapService implements OnModuleInit {
       const tap = (await this.tapModel
         .findOne(filter)
         .sort({ occurred_at: -1 })
-        .select(
-          '_id occurred_at partner flow client_platform client_version',
-        )
+        .select('_id occurred_at partner flow client_platform client_version')
         .maxTimeMS(HISTORY_LOOKUP_MAX_TIME_MS)
-        .lean()) as
-        | {
-            _id: Types.ObjectId;
-            occurred_at: Date;
-            partner: string;
-            flow: string;
-            client_platform?: string;
-            client_version?: string;
-          }
-        | null;
+        .lean()) as {
+        _id: Types.ObjectId;
+        occurred_at: Date;
+        partner: string;
+        flow: string;
+        client_platform?: string;
+        client_version?: string;
+      } | null;
       if (!tap) return undefined;
       return buildTapSnapshot(tap);
     } catch {

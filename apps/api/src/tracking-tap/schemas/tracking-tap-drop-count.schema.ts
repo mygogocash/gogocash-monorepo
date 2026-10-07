@@ -27,9 +27,8 @@ export class TrackingTapDropCount {
   updated_at: Date;
 }
 
-export const TrackingTapDropCountSchema = SchemaFactory.createForClass(
-  TrackingTapDropCount,
-);
+export const TrackingTapDropCountSchema =
+  SchemaFactory.createForClass(TrackingTapDropCount);
 
 TrackingTapDropCountSchema.index(
   { day: 1 },

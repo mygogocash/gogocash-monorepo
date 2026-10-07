@@ -480,8 +480,7 @@ describe('TrackingTapSchema indexes', () => {
     // #3109 `linked_*` are ObjectId refs, not URLs — exclude them from the scan.
     expect(
       paths.filter(
-        (p) =>
-          !p.startsWith('linked_') && /url|deeplink|link|email/i.test(p),
+        (p) => !p.startsWith('linked_') && /url|deeplink|link|email/i.test(p),
       ),
     ).toEqual([]);
   });

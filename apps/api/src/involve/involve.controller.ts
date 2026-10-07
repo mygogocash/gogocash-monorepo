@@ -165,17 +165,11 @@ export class InvolveController {
   ) {}
 
   /**
-   * #3109 — stamp `aff_sub3` on a string deeplink after mint, then record.
-   * Falls back to plain observe when the recorder is unwired.
+   * #3109 — stamp `deeplink` on an object mint result after partner mint /
+   * cache reuse (create-affiliate, Xtra, manual, AI). Falls back to plain
+   * observe when the recorder is unwired.
    */
-  private recordTap(context: TrackingTapContext, work: Promise<string>) {
-    return this.trackingTaps
-      ? this.trackingTaps.deliverDeeplink(context, work)
-      : work;
-  }
-
-  /** #3109 — stamp `deeplink` on an object mint result (Xtra / manual). */
-  private recordTapResult<T extends { deeplink: string }>(
+  private recordTap<T extends { deeplink?: string }>(
     context: TrackingTapContext,
     work: Promise<T>,
   ) {
@@ -330,7 +324,7 @@ export class InvolveController {
     const analyticsContext = extractAnalyticsContext(req, {
       userId: user?.sub,
     });
-    const result = await this.recordTapResult(
+    const result = await this.recordTap(
       {
         flow: 'involve_xtra_click',
         partner: 'involve',
@@ -386,7 +380,7 @@ export class InvolveController {
     @Req() req: Request,
   ): Promise<{ activationEventId: string; deeplink: string }> {
     const user = req['user'] as { sub?: string } | undefined;
-    return this.recordTapResult(
+    return this.recordTap(
       {
         flow: 'involve_manual_click',
         partner: 'manual',
