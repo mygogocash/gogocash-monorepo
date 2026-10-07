@@ -3,7 +3,7 @@ type: Environment
 title: Environments and hosts
 description: Canonical hostnames for dev, staging, and production. Hyphens, not dots.
 tags: [audience:internal, delivery]
-timestamp: 2026-09-27T00:00:00Z
+timestamp: 2026-10-07T00:00:00Z
 ---
 
 # Environments and hosts
@@ -164,11 +164,8 @@ have been retired:
 
 The two dangling CNAMEs still exist in DNS and are a subdomain-takeover
 surface until they are deleted. Do not point `NEXTAUTH_URL` or any client
-config at them; use the `*-staging` hosts.
-
-`apps/admin-native/src/config/adminAppConfig.ts` carries the same warning at
-the code level, including why re-adding the lane re-adds a production
-collision.
+config at them; use the `*-staging` hosts. Re-adding a `dev` lane re-adds a
+production collision.
 
 ## Local ports
 

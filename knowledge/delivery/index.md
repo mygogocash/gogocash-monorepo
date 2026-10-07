@@ -3,7 +3,7 @@ type: Index
 title: Delivery
 description: Environments, hosts, deploy lanes, and what can ship over the air.
 tags: [audience:internal, delivery]
-timestamp: 2026-08-27T08:45:00+07:00
+timestamp: 2026-10-07T00:00:00Z
 ---
 
 # Delivery
@@ -35,3 +35,5 @@ the `.githooks/` git hooks stay load-bearing — no longer the only gate. See
 - [ci-workflows](./ci-workflows.md) — the reintroduced lean CI + backups, and what the retired lanes did
 - [release-evidence](./release-evidence.md) — one correlation contract across GitHub, Depot, Railway, PostHog, Slack, and AI operators
 - [cursor-cloud](./cursor-cloud.md) — Cursor Cloud VM startup/run caveats: Node 24, local Mongo replica set, the three dev servers
+- [admin-native-session-review](./admin-native-session-review.md) — ⚠️ Expo admin client deleted 2026-10-07; API native-session kill switches remain fail-closed
+- [mobile-mutation-decision](./mobile-mutation-decision.md) — ⚠️ historical phone-write policy; native admin is gone, Next.js admin is the only admin

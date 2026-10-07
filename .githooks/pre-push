@@ -61,7 +61,6 @@ if [ -z "$BASE" ]; then
     apps/api/ \
     apps/app/ \
     apps/admin/ \
-    apps/admin-native/ \
     packages/gototrack-mcp/ \
     packages/admin-mcp/ \
     packages/ \
@@ -317,9 +316,9 @@ touched '^knip\.json$' && CI_WORKFLOWS=1
 
 if touched "$ROOT_CONFIG" || touched '^cloudbuild/'; then
   say 'root/build config changed — gating every workspace'
-  API=1; APP=1; ADMIN=1; ADMIN_NATIVE=1; KNOWLEDGE=1
+  API=1; APP=1; ADMIN=1; KNOWLEDGE=1
 else
-  API=0; APP=0; ADMIN=0; ADMIN_NATIVE=0
+  API=0; APP=0; ADMIN=0
   touched '^apps/api/' && API=1
   # An api parity spec pins the ops-run purge manifest to the reviewed API script (#3042).
   touched '^apps/ops-run/manifests/' && API=1
@@ -332,9 +331,8 @@ else
   # An app test pins the disposition register's notice rows to the live notice (#3027).
   touched '^docs/migration/notice-section6\.json$' && APP=1
   touched '^apps/admin/' && ADMIN=1
-  touched '^apps/admin-native/' && ADMIN_NATIVE=1
   # Source-consumed shared package: every app transpiles it.
-  touched '^packages/' && { API=1; APP=1; ADMIN=1; ADMIN_NATIVE=1; }
+  touched '^packages/' && { API=1; APP=1; ADMIN=1; }
 fi
 
 run() {
@@ -372,11 +370,6 @@ if [ "$ADMIN" = 1 ]; then
   run 'admin · typecheck' npm exec -- turbo run typecheck --filter=gogocash-admin
   run 'admin · lint'      npm run lint:ci -w gogocash-admin
   run 'admin · tests'     npm run test:coverage -w gogocash-admin
-fi
-
-if [ "$ADMIN_NATIVE" = 1 ]; then
-  run 'adminx · typecheck' npm run typecheck -w @gogocash/admin-native
-  run 'adminx · tests'     npm run test:coverage -w @gogocash/admin-native
 fi
 
 if [ "$MCP" = 1 ]; then

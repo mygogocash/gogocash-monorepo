@@ -1,12 +1,16 @@
 ---
 type: Policy
 title: Decision brief — may an admin write from a phone?
-description: The policy decision allowing future phone writes, the safeguards it requires, and the parity and parallel-run gates that still prevent web-admin decommission.
+description: Historical 2026-08-09 phone-write policy. Expo admin is deleted; Next.js admin is the only admin. Parallel-run and web-admin decommission from this brief do not apply.
 tags: [audience:internal, delivery, admin]
-timestamp: 2026-08-09T00:00:00Z
+timestamp: 2026-10-07T00:00:00Z
 ---
 
 # Decision brief — may an admin write from a phone?
+
+> **2026-10-07:** the Expo admin client is deleted. Next.js `apps/admin` is
+> the only admin. Phone-write parity, parallel-run, and Next.js decommission
+> from this brief do not apply. The 2026-08-09 policy below is historical.
 
 > **DECIDED 2026-08-09: yes, both classes.** The founder chose "yes, both" over
 > the split this brief recommended, after the tradeoffs below were stated. That
@@ -146,6 +150,5 @@ If you take the split, two things should ship with it rather than after:
 ## Related
 
 - [admin-native-session-review](./admin-native-session-review.md) — the separate
-  security gate, which asks only about preview
-- `apps/admin-native/src/migration/screenRegistry.ts` — the 12 entries, each
-  naming the component it renders
+  security gate for the remaining API native-session kill switches (the Expo
+  client that owned `screenRegistry.ts` is deleted)

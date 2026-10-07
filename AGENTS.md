@@ -97,8 +97,8 @@ Money-path concepts. Getting these wrong costs real money.
 
 ## delivery
 
-- **Security review packet — native admin session** — Reviewed native-admin session boundary, server write gate, refresh-token replay handling, and the remaining preview and device acceptance evidence. `knowledge/delivery/admin-native-session-review.md`
-- **Admin session origin gate** — /admin/session/* is origin-gated — verified live; a client sending no Origin is refused, which blocks any native admin client. `knowledge/delivery/admin-session-origin.md`
+- **Security review packet — native admin session** — Expo admin client deleted 2026-10-07. Remaining API native-session kill switches stay fail-closed; this packet is that contract, not a live client. `knowledge/delivery/admin-native-session-review.md`
+- **Admin session origin gate** — /admin/session/* is origin-gated — verified live; a client sending no Origin is refused. `knowledge/delivery/admin-session-origin.md`
 - **App Store review** — iOS 1.0.4 is live and 1.0.7 (31) is in TestFlight with Sign in with Apple; the developer-information update is in flight, so check ASC agreements before submitting. `knowledge/delivery/app-store-review.md`
 - **CI workflows** — Native Depot CI gates, DevSecOps, GHCR image publish, and retired lanes. `knowledge/delivery/ci-workflows.md`
 - **Cursor Cloud specific instructions** — Non-obvious startup/run caveats for Cursor Cloud agent VMs — Node 24, local Mongo replica set, and the three dev servers. `knowledge/delivery/cursor-cloud.md`
@@ -112,7 +112,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Kill switches and scheduler ownership** — The emergency brakes on gogocash-api, and the rule against running crons on two stacks. `knowledge/delivery/kill-switches.md`
 - **Legacy GCP and Firebase** — Retained for rollback only. Do not decommission without an explicit signal. `knowledge/delivery/legacy-gcp.md`
 - **Media buckets** — Per-environment R2 buckets, and why the staging bucket is load-bearing for production. `knowledge/delivery/media-buckets.md`
-- **Decision brief — may an admin write from a phone?** — The policy decision allowing future phone writes, the safeguards it requires, and the parity and parallel-run gates that still prevent web-admin decommission. `knowledge/delivery/mobile-mutation-decision.md`
+- **Decision brief — may an admin write from a phone?** — Historical 2026-08-09 phone-write policy. Expo admin is deleted; Next.js admin is the only admin. Parallel-run and web-admin decommission from this brief do not apply. `knowledge/delivery/mobile-mutation-decision.md`
 - **OTA versus native rebuild** — What an Expo OTA update can ship, and what forces an EAS rebuild. `knowledge/delivery/ota-vs-native.md`
 - **Play production access** — Live production-access gate, closed-test receipt, and safe Android submit sequence. `knowledge/delivery/play-production-access.md`
 - **Production cutover status** — Canonical production is Railway. DNS cutover is done; cron ownership and Cloud Run scale-to-zero still need founder close-out. `knowledge/delivery/production-cutover-status.md`

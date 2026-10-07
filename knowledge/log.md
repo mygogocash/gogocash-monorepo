@@ -8,6 +8,14 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-10-07** — Expo admin `apps/admin-native` deleted. Next.js
+  [admin](./admin/index.md) is the only admin. Native-session API kill
+  switches remain fail-closed
+  ([admin-native-session-review](./delivery/admin-native-session-review.md)).
+  Phone-write policy
+  ([mobile-mutation-decision](./delivery/mobile-mutation-decision.md)) is
+  historical.
+
 - **2026-10-02** — [eas-profiles](./delivery/eas-profiles.md): two Solana
   dApp Store lanes (#2995). `production-dappstore` is the listing APK, built
   locally with its own keystore, Solana UI off; `dappstore-devnet` is the

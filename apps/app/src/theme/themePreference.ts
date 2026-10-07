@@ -6,7 +6,7 @@ export type { ThemePreference } from "@gogocash/brand-shell";
  * Customer app default: day mode. A member with nothing stored sees the light
  * theme whatever the OS scheme; an explicitly stored "system" or "dark" choice
  * is still honoured. This deliberately overrides brand-shell's shared default
- * ("system"), which admin-native keeps.
+ * ("system").
  */
 export const DEFAULT_THEME_PREFERENCE: ThemePreference = "light";
 

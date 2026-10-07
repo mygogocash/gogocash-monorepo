@@ -37,7 +37,7 @@ describe("DEFAULT_THEME_PREFERENCE", () => {
     expect(resolveTheme(DEFAULT_THEME_PREFERENCE, "dark")).toBe("light");
   });
 
-  it("overrides only the customer app: brand-shell's shared default stays system for admin-native", () => {
+  it("overrides only the customer app: brand-shell's shared default stays system", () => {
     expect(SHARED_DEFAULT_THEME_PREFERENCE).toBe("system");
   });
 });

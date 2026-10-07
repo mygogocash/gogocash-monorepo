@@ -74,7 +74,6 @@ COPY package.json package-lock.json .npmrc ./
 # the closure install-closure computes. test/image.test.ts fails when a
 # workspace in package-lock.json has no line here.
 COPY apps/admin/package.json ./apps/admin/package.json
-COPY apps/admin-native/package.json ./apps/admin-native/package.json
 COPY apps/api/package.json ./apps/api/package.json
 COPY apps/app/package.json ./apps/app/package.json
 COPY apps/migration-compare/package.json ./apps/migration-compare/package.json

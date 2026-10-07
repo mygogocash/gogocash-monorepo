@@ -49,9 +49,6 @@
     "@swc/core"
   ],
   "ignoreIssues": {
-    "apps/admin-native/app.config.js": [
-      "unlisted"
-    ],
     "apps/admin/src/lib/api.ts": [
       "duplicates"
     ],
@@ -128,16 +125,6 @@
         "src/**/*.{ts,tsx}",
         "test/**/*.ts",
         "scripts/**/*.ts"
-      ]
-    },
-    "apps/admin-native": {
-      "entry": [
-        "app/**/*.{ts,tsx}",
-        "src/**/*.{ts,tsx}"
-      ],
-      "project": [
-        "src/**/*.{ts,tsx}",
-        "app/**/*.{ts,tsx}"
       ]
     },
     "apps/app": {

@@ -1,9 +1,9 @@
 ---
 type: Environment
 title: Admin session origin gate
-description: /admin/session/* is origin-gated — verified live; a client sending no Origin is refused, which blocks any native admin client.
+description: /admin/session/* is origin-gated — verified live; a client sending no Origin is refused.
 tags: [audience:internal, delivery, security]
-timestamp: 2026-08-09T00:00:00Z
+timestamp: 2026-10-07T00:00:00Z
 ---
 
 # Admin session origin gate
@@ -48,11 +48,13 @@ is on the allowlist. A 403 here would lock every admin out of session refresh.
 does not send a browser `Origin`, so a native admin client cannot refresh a
 session against this endpoint as it stands today.
 
-This is measured, not inferred, and it is the concrete blocker on Phase 2 of
-[the Expo migration plan](../../docs/admin-expo-migration-plan.md) — see
-Amendment 2 there. Any native admin work needs a deliberate decision about this
-guard first; loosening it re-opens the customer-app-XSS path the gate was built
-to close, so "just allow empty Origin" is not a safe default.
+This is measured, not inferred. The Expo admin client is deleted (2026-10-07);
+the origin gate on the **cookie** refresh route still exists to stop
+same-site scripts from minting an admin token. Loosening it re-opens the
+customer-app-XSS path the gate was built to close, so "just allow empty
+Origin" is not a safe default. The historical Expo plan is
+[admin-expo-migration-plan](../../docs/admin-expo-migration-plan.md)
+(superseded).
 
 ## Testing this again
 
