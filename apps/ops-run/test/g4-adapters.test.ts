@@ -8,8 +8,20 @@ import {
   signS3Get,
 } from "../src/g4-bucket.ts";
 import { G4_DEPOT_GET_URL, G4_DEPOT_LIST_URL, G4_DEPOT_REPO, G4_DRILL_WORKFLOW_PATH } from "../src/g4-depot.ts";
-import { G4_DRILL_JOB_NAME, G4_GITHUB_API, G4_GITHUB_REPO } from "../src/g4-github.ts";
-import { createDrillEvidenceSource, parseG4SourceConfig, type G4SourceConfig } from "../src/g4-source.ts";
+import { G4_DRILL_JOB_NAME, G4_DRILL_WORKFLOW_NAME, G4_GITHUB_API, G4_GITHUB_REPO } from "../src/g4-github.ts";
+import {
+  G4_BUCKET_ACCESS_ID_ENV,
+  G4_BUCKET_ACCESS_KEY_ENV,
+  G4_BUCKET_ACCOUNT_ENV,
+  G4_BUCKET_NAME_ENV,
+  G4_DEPOT_TOKEN_ENV,
+  G4_GITHUB_RUN_ID_ENV,
+  G4_GITHUB_TOKEN_ENV,
+  G4_SOURCE_ENV,
+  createDrillEvidenceSource,
+  parseG4SourceConfig,
+  type G4SourceConfig,
+} from "../src/g4-source.ts";
 import { G4_MAX_AGE_MS, evaluateG4 } from "../src/g4.ts";
 import type { G4Http, G4HttpRequest, G4HttpResponse } from "../src/g4-http.ts";
 
@@ -61,24 +73,24 @@ function assertRequestHidesSecrets(request: G4HttpRequest): void {
 }
 
 function depotEnv(): Record<string, string> {
-  return { OPS_RUN_G4_SOURCE: "depot", OPS_RUN_G4_DEPOT_TOKEN: DEPOT_TOKEN };
+  return { [G4_SOURCE_ENV]: "depot", [G4_DEPOT_TOKEN_ENV]: DEPOT_TOKEN };
 }
 
 function githubEnv(): Record<string, string> {
   return {
-    OPS_RUN_G4_SOURCE: "github",
-    OPS_RUN_G4_GITHUB_TOKEN: GITHUB_TOKEN,
-    OPS_RUN_G4_GITHUB_RUN_ID: CHECK_RUN_ID,
+    [G4_SOURCE_ENV]: "github",
+    [G4_GITHUB_TOKEN_ENV]: GITHUB_TOKEN,
+    [G4_GITHUB_RUN_ID_ENV]: CHECK_RUN_ID,
   };
 }
 
 function bucketEnv(): Record<string, string> {
   return {
-    OPS_RUN_G4_SOURCE: "bucket",
-    OPS_RUN_G4_BUCKET_ACCOUNT: ACCOUNT,
-    OPS_RUN_G4_BUCKET_NAME: "gogocash-mongo-backups",
-    OPS_RUN_G4_BUCKET_ACCESS_ID: "synthetic-access-id",
-    OPS_RUN_G4_BUCKET_ACCESS_KEY: ACCESS_KEY,
+    [G4_SOURCE_ENV]: "bucket",
+    [G4_BUCKET_ACCOUNT_ENV]: ACCOUNT,
+    [G4_BUCKET_NAME_ENV]: "gogocash-mongo-backups",
+    [G4_BUCKET_ACCESS_ID_ENV]: "synthetic-access-id",
+    [G4_BUCKET_ACCESS_KEY_ENV]: ACCESS_KEY,
   };
 }
 
@@ -245,6 +257,12 @@ test("GitHub: a completed success of the restore-drill job is a PASS", async () 
   const state = await evaluateG4(sourceOf(githubEnv(), http), NOW);
   assert.equal(state.status, "PASS");
   assert.equal(requests[0]?.url.includes(GITHUB_TOKEN), false);
+
+  const { http: workflowHttp } = recordingHttp(() => ({
+    status: 200,
+    body: JSON.stringify(githubCheck({ name: G4_DRILL_WORKFLOW_NAME })),
+  }));
+  assert.equal((await sourceOf(githubEnv(), workflowHttp).newestScheduledPass())?.runId, CHECK_RUN_ID);
 });
 
 test("GitHub: a failure, a non-drill check, or HTTP 404 fails closed", async () => {
@@ -377,7 +395,7 @@ test("createDrillEvidenceSource accepts each parsed selector kind", () => {
           : kind === "bucket"
             ? bucketEnv()
             : kind === "invalid"
-              ? { OPS_RUN_G4_SOURCE: "nope" }
+              ? { [G4_SOURCE_ENV]: "nope" }
               : {},
     );
     assert.equal(config.kind, kind);

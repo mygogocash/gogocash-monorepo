@@ -4,7 +4,15 @@ import { test } from "node:test";
 
 import { usage } from "../src/cli.ts";
 import {
+  G4_BUCKET_ACCESS_ID_ENV,
+  G4_BUCKET_ACCESS_KEY_ENV,
+  G4_BUCKET_ACCOUNT_ENV,
+  G4_BUCKET_NAME_ENV,
+  G4_BUCKET_OBJECT_ENV,
+  G4_DEPOT_TOKEN_ENV,
   G4_FORWARDED_ENV,
+  G4_GITHUB_RUN_ID_ENV,
+  G4_GITHUB_TOKEN_ENV,
   G4_SOURCE_ENV,
   createDrillEvidenceSource,
   parseG4SourceConfig,
@@ -23,9 +31,9 @@ test("unset, empty and unconfigured stay fail-closed; leftover tokens do not ena
     assert.equal(parseG4SourceConfig(env).kind, "unconfigured");
   }
   const leftover = parseG4SourceConfig({
-    OPS_RUN_G4_DEPOT_TOKEN: "synthetic-depot-read",
-    OPS_RUN_G4_GITHUB_TOKEN: "synthetic-github-read",
-    OPS_RUN_G4_GITHUB_RUN_ID: "41234567890",
+    [G4_DEPOT_TOKEN_ENV]: "synthetic-depot-read",
+    [G4_GITHUB_TOKEN_ENV]: "synthetic-github-read",
+    [G4_GITHUB_RUN_ID_ENV]: "41234567890",
   });
   assert.equal(leftover.kind, "unconfigured");
   const source = createDrillEvidenceSource(leftover, SILENT_HTTP);
@@ -35,7 +43,7 @@ test("unset, empty and unconfigured stay fail-closed; leftover tokens do not ena
 });
 
 test("an unknown selector fails closed and never echoes the value", async () => {
-  const config = parseG4SourceConfig({ OPS_RUN_G4_SOURCE: "yes" });
+  const config = parseG4SourceConfig({ [G4_SOURCE_ENV]: "yes" });
   assert.equal(config.kind, "invalid");
   assert.equal(config.kind === "invalid" && config.code, "G4_EVIDENCE_SOURCE_UNKNOWN");
   const state = await evaluateG4(createDrillEvidenceSource(config, SILENT_HTTP), NOW);
@@ -44,23 +52,23 @@ test("an unknown selector fails closed and never echoes the value", async () => 
 });
 
 test("uppercase DEPOT is unknown, not depot", () => {
-  assert.equal(parseG4SourceConfig({ OPS_RUN_G4_SOURCE: "DEPOT" }).kind, "invalid");
+  assert.equal(parseG4SourceConfig({ [G4_SOURCE_ENV]: "DEPOT" }).kind, "invalid");
 });
 
 test("a selected source without its credentials fails closed", async () => {
   const cases: Array<[Record<string, string>, string]> = [
-    [{ OPS_RUN_G4_SOURCE: "depot" }, "G4_DEPOT_NOT_CONFIGURED"],
-    [{ OPS_RUN_G4_SOURCE: "github", OPS_RUN_G4_GITHUB_TOKEN: "synthetic-github-read" }, "G4_GITHUB_NOT_CONFIGURED"],
-    [{ OPS_RUN_G4_SOURCE: "github", OPS_RUN_G4_GITHUB_RUN_ID: "41234567890" }, "G4_GITHUB_NOT_CONFIGURED"],
-    [{ OPS_RUN_G4_SOURCE: "github", OPS_RUN_G4_GITHUB_TOKEN: "synthetic-github-read", OPS_RUN_G4_GITHUB_RUN_ID: "trx035r7f7" }, "G4_GITHUB_RUN_ID_MALFORMED"],
-    [{ OPS_RUN_G4_SOURCE: "bucket" }, "G4_BUCKET_NOT_CONFIGURED"],
+    [{ [G4_SOURCE_ENV]: "depot" }, "G4_DEPOT_NOT_CONFIGURED"],
+    [{ [G4_SOURCE_ENV]: "github", [G4_GITHUB_TOKEN_ENV]: "synthetic-github-read" }, "G4_GITHUB_NOT_CONFIGURED"],
+    [{ [G4_SOURCE_ENV]: "github", [G4_GITHUB_RUN_ID_ENV]: "41234567890" }, "G4_GITHUB_NOT_CONFIGURED"],
+    [{ [G4_SOURCE_ENV]: "github", [G4_GITHUB_TOKEN_ENV]: "synthetic-github-read", [G4_GITHUB_RUN_ID_ENV]: "trx035r7f7" }, "G4_GITHUB_RUN_ID_MALFORMED"],
+    [{ [G4_SOURCE_ENV]: "bucket" }, "G4_BUCKET_NOT_CONFIGURED"],
     [
       {
-        OPS_RUN_G4_SOURCE: "bucket",
-        OPS_RUN_G4_BUCKET_ACCOUNT: "not-hex",
-        OPS_RUN_G4_BUCKET_NAME: "gogocash-mongo-backups",
-        OPS_RUN_G4_BUCKET_ACCESS_ID: "synthetic-access-id",
-        OPS_RUN_G4_BUCKET_ACCESS_KEY: "synthetic-access-key",
+        [G4_SOURCE_ENV]: "bucket",
+        [G4_BUCKET_ACCOUNT_ENV]: "not-hex",
+        [G4_BUCKET_NAME_ENV]: "gogocash-mongo-backups",
+        [G4_BUCKET_ACCESS_ID_ENV]: "synthetic-access-id",
+        [G4_BUCKET_ACCESS_KEY_ENV]: "synthetic-access-key",
       },
       "G4_BUCKET_NOT_CONFIGURED",
     ],
@@ -74,24 +82,24 @@ test("a selected source without its credentials fails closed", async () => {
 });
 
 test("each selector parses a complete config and does not put credentials in the kind", () => {
-  assert.deepEqual(parseG4SourceConfig({ OPS_RUN_G4_SOURCE: "depot", OPS_RUN_G4_DEPOT_TOKEN: "synthetic-depot-read" }), {
+  assert.deepEqual(parseG4SourceConfig({ [G4_SOURCE_ENV]: "depot", [G4_DEPOT_TOKEN_ENV]: "synthetic-depot-read" }), {
     kind: "depot",
     token: "synthetic-depot-read",
   });
   assert.deepEqual(
     parseG4SourceConfig({
-      OPS_RUN_G4_SOURCE: "github",
-      OPS_RUN_G4_GITHUB_TOKEN: "synthetic-github-read",
-      OPS_RUN_G4_GITHUB_RUN_ID: "41234567890",
+      [G4_SOURCE_ENV]: "github",
+      [G4_GITHUB_TOKEN_ENV]: "synthetic-github-read",
+      [G4_GITHUB_RUN_ID_ENV]: "41234567890",
     }),
     { kind: "github", token: "synthetic-github-read", runId: "41234567890" },
   );
   const bucket = parseG4SourceConfig({
-    OPS_RUN_G4_SOURCE: "bucket",
-    OPS_RUN_G4_BUCKET_ACCOUNT: ACCOUNT,
-    OPS_RUN_G4_BUCKET_NAME: "gogocash-mongo-backups",
-    OPS_RUN_G4_BUCKET_ACCESS_ID: "synthetic-access-id",
-    OPS_RUN_G4_BUCKET_ACCESS_KEY: "synthetic-access-key",
+    [G4_SOURCE_ENV]: "bucket",
+    [G4_BUCKET_ACCOUNT_ENV]: ACCOUNT,
+    [G4_BUCKET_NAME_ENV]: "gogocash-mongo-backups",
+    [G4_BUCKET_ACCESS_ID_ENV]: "synthetic-access-id",
+    [G4_BUCKET_ACCESS_KEY_ENV]: "synthetic-access-key",
   });
   assert.equal(bucket.kind, "bucket");
   assert.equal(bucket.kind === "bucket" && bucket.object, "g4/mongo-restore-drill.json");
@@ -99,12 +107,12 @@ test("each selector parses a complete config and does not put credentials in the
 
 test("an invalid bucket object key fails closed", () => {
   const config = parseG4SourceConfig({
-    OPS_RUN_G4_SOURCE: "bucket",
-    OPS_RUN_G4_BUCKET_ACCOUNT: ACCOUNT,
-    OPS_RUN_G4_BUCKET_NAME: "gogocash-mongo-backups",
-    OPS_RUN_G4_BUCKET_OBJECT: "../secret",
-    OPS_RUN_G4_BUCKET_ACCESS_ID: "synthetic-access-id",
-    OPS_RUN_G4_BUCKET_ACCESS_KEY: "synthetic-access-key",
+    [G4_SOURCE_ENV]: "bucket",
+    [G4_BUCKET_ACCOUNT_ENV]: ACCOUNT,
+    [G4_BUCKET_NAME_ENV]: "gogocash-mongo-backups",
+    [G4_BUCKET_OBJECT_ENV]: "../secret",
+    [G4_BUCKET_ACCESS_ID_ENV]: "synthetic-access-id",
+    [G4_BUCKET_ACCESS_KEY_ENV]: "synthetic-access-key",
   });
   assert.equal(config.kind === "invalid" && config.code, "G4_BUCKET_NOT_CONFIGURED");
 });

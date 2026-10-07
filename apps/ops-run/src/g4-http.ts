@@ -5,7 +5,7 @@
  */
 import { G4EvidenceError } from "./g4.ts";
 
-export const G4_HTTP_TIMEOUT_MS = 10_000;
+const G4_HTTP_TIMEOUT_MS = 10_000;
 
 export interface G4HttpRequest {
   readonly method: "GET" | "POST";
