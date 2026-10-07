@@ -1214,6 +1214,7 @@ CREATE TABLE "money_core"."referralprogrammes" (
   "inviter_reward_percent__t" smallint,
   "inviter_reward_percent" numeric,
   "inviter_reward_percent_neg_zero" boolean,
+  "referral_bonus_enabled" boolean,
   "referral_bonus_paused" boolean,
   "referral_v2_started_at" timestamptz(3),
   "singleton_key" text,
@@ -1250,6 +1251,7 @@ BEGIN
   IF NEW."inviter_max_cap" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'inviter_max_cap'); END IF;
   IF NEW."inviter_max_conversions" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'inviter_max_conversions'); END IF;
   IF NEW."inviter_reward_percent" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'inviter_reward_percent'); END IF;
+  IF NEW."referral_bonus_enabled" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'referral_bonus_enabled'); END IF;
   IF NEW."referral_bonus_paused" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'referral_bonus_paused'); END IF;
   IF NEW."referral_v2_started_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'referral_v2_started_at'); END IF;
   IF NEW."singleton_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'singleton_key'); END IF;
