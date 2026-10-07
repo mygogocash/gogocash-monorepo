@@ -19,6 +19,7 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
+import { isIP } from "node:net";
 
 import pg from "pg";
 
@@ -71,10 +72,23 @@ const STDERR_LIMIT = 64 * 1024;
 const isSocketDir = (host: string): boolean => host.startsWith("/");
 
 /**
+ * Dress-only loopback: pg18-proof connects etl_loader to 127.0.0.1 without
+ * TLS. Production TCP still needs verify-full. The flag is ignored when
+ * PGSSLMODE is verify-full, and it never matches a non-loopback host.
+ */
+const isLoopbackPlain = (env: NodeJS.ProcessEnv, host: string): boolean =>
+  env.MIGRATION_LOADER_LOOPBACK_PLAIN === "1" &&
+  env.PGSSLMODE !== "verify-full" &&
+  (host === "127.0.0.1" || host === "::1");
+
+/**
  * Refuses an environment psql and the pg client must not connect with:
  * PGHOST, PGDATABASE and PGUSER are required, PGHOST names one host,
  * PGHOSTADDR is unset, a TCP host needs PGSSLMODE=verify-full and PGPORT is
- * a port number. The error carries the code only, never a value.
+ * a port number unless MIGRATION_LOADER_LOOPBACK_PLAIN=1 on 127.0.0.1/::1.
+ * An IP PGHOST using TLS also needs PGSSLSERVERNAME as a single DNS name:
+ * Node 26 forbids TLS SNI of an IP, and verify-full still has to check a
+ * name on the certificate. The error carries the code only, never a value.
  */
 export function assertConnectionEnv(env: NodeJS.ProcessEnv): void {
   const refuse = (): never => {
@@ -84,7 +98,11 @@ export function assertConnectionEnv(env: NodeJS.ProcessEnv): void {
   const host = env.PGHOST!.trim();
   if (host.includes(",")) refuse();
   if (env.PGHOSTADDR?.trim()) refuse();
-  if (!isSocketDir(host) && env.PGSSLMODE !== "verify-full") refuse();
+  if (!isSocketDir(host) && env.PGSSLMODE !== "verify-full" && !isLoopbackPlain(env, host)) refuse();
+  if (!isSocketDir(host) && !isLoopbackPlain(env, host) && isIP(host) !== 0) {
+    const sni = env.PGSSLSERVERNAME?.trim() ?? "";
+    if (sni === "" || isIP(sni) !== 0 || sni.includes(",")) refuse();
+  }
   if (env.PGPORT !== undefined && env.PGPORT !== "") {
     const port = Number(env.PGPORT);
     if (!Number.isInteger(port) || port < 1 || port > 65535) refuse();
@@ -102,7 +120,7 @@ interface ClientConfig {
   user: string;
   /** Non-enumerable, so JSON.stringify and inspect never show it. */
   password?: string;
-  ssl: false | { rejectUnauthorized: true; ca?: string; servername: string };
+  ssl: false | { rejectUnauthorized: true; ca?: string; servername?: string };
   application_name: string;
   types: typeof RAW_TYPES;
 }
@@ -111,6 +129,11 @@ interface ClientConfig {
  * The pg client configuration for an environment that passed
  * assertConnectionEnv: TLS verified against PGSSLROOTCERT (or the system
  * roots when it is unset or `system`, as in libpq) on TCP, none on a socket.
+ * Node 26 forbids TLS SNI of an IP. A DNS PGHOST still sends that host as
+ * `servername`. An IP PGHOST (asserted above) uses PGSSLSERVERNAME so the
+ * Client upgrades the TCP socket with a DNS SNI/verify name. pg itself
+ * would omit `servername` for an IP; we cannot, because verify-full must
+ * still match a name on the certificate.
  */
 export function clientConfig(env: NodeJS.ProcessEnv): ClientConfig {
   const host = env.PGHOST!.trim();
@@ -119,9 +142,14 @@ export function clientConfig(env: NodeJS.ProcessEnv): ClientConfig {
     port: env.PGPORT ? Number(env.PGPORT) : undefined,
     database: env.PGDATABASE!,
     user: env.PGUSER!,
-    ssl: isSocketDir(host)
-      ? false
-      : { rejectUnauthorized: true, servername: host, ...rootCertificate(env.PGSSLROOTCERT) },
+    ssl:
+      isSocketDir(host) || isLoopbackPlain(env, host)
+        ? false
+        : {
+            rejectUnauthorized: true,
+            servername: isIP(host) === 0 ? host : env.PGSSLSERVERNAME!.trim(),
+            ...rootCertificate(env.PGSSLROOTCERT),
+          },
     application_name: "migration-loader",
     types: RAW_TYPES,
   };
