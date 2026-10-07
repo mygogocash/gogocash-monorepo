@@ -209,9 +209,15 @@ export const CASES: readonly ConformanceCase[] = [
     id: "capture-apply.dump-under-load-d3",
     group: "capture-apply",
     plan: "a dump under load",
-    status: "pending",
-    reason:
-      "Seeding typed tables from the dump (the D3 load path / migration-loader) is outside this workspace. The dump window and stream-from-first-ts proof is covered: capture-apply.dump-under-load. §14.2-A probe 6 (capture-probes.yml, #3045) still measures dump bounds on its own engines.",
+    status: "covered",
+    scope:
+      "migration-loader seeds typed tables from a dump taken under load while Mongo writes continue; the bridge then streams from the dump's first oplog ts with T0 at the last, and identity.siwenonces equals the source with 0 diffs",
+    tests: [
+      e2e(
+        "dump-load",
+        "D3 load under continuing writes: migration-loader seeds typed tables, then the stream converges with 0 diffs",
+      ),
+    ],
   },
   {
     id: "capture-apply.start-at-timestamp-1-1",
