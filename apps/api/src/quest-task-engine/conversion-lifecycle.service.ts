@@ -379,11 +379,7 @@ export class QuestConversionLifecycleService {
         this.shouldFenceMerchantOrder(conversion, options) &&
         !(await this.claimMerchantOrder(conversion, address))
       ) {
-        return this.quarantineMerchantOrderConflict(
-          address,
-          0,
-          conversion,
-        );
+        return this.quarantineMerchantOrderConflict(address, 0, conversion);
       }
       const canonicalConversion = preserveImmutableAttribution(
         existing,
@@ -568,11 +564,7 @@ export class QuestConversionLifecycleService {
         if (isDuplicateKeyError(error)) {
           const owner = await this.merchantOrderClaimOwner(conversion, address);
           if (owner === 'different') {
-            return this.quarantineMerchantOrderConflict(
-              address,
-              0,
-              conversion,
-            );
+            return this.quarantineMerchantOrderConflict(address, 0, conversion);
           }
           if (owner === 'same' && attempt === 0) continue;
         }

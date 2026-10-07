@@ -76,7 +76,10 @@ describe('repair-merchant-order-quarantine (#3093)', () => {
     const ingest = jest
       .fn()
       .mockResolvedValueOnce({ outcome: 'applied', source_event_id: 'evt-1' })
-      .mockResolvedValueOnce({ outcome: 'duplicate', source_event_id: 'evt-2' });
+      .mockResolvedValueOnce({
+        outcome: 'duplicate',
+        source_event_id: 'evt-2',
+      });
     const markResolved = jest.fn().mockResolvedValue(true);
     const rows = [
       {

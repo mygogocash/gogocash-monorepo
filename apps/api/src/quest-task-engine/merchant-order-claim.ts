@@ -16,9 +16,7 @@ export const CONVERSION_MERCHANT_ORDER_CLAIMS_READY_FLAG =
  * Logged on conflict; never includes the raw order string.
  */
 export type MerchantOrderIdentityStrategy =
-  | 'shopee_adv_sub1'
-  | 'trip_booking'
-  | 'adv_sub2';
+  'shopee_adv_sub1' | 'trip_booking' | 'adv_sub2';
 
 export type MerchantOrderIdentity = {
   merchantId: number;
@@ -85,9 +83,7 @@ export function looksLikeMerchantOrderId(value: string): boolean {
   return /^[A-Za-z0-9._/-]+$/.test(trimmed) && /\d/.test(trimmed);
 }
 
-function offerNetwork(
-  offerName: unknown,
-): 'shopee' | 'trip' | 'default' {
+function offerNetwork(offerName: unknown): 'shopee' | 'trip' | 'default' {
   const name = normalizeToken(offerName).toLowerCase();
   if (!name) return 'default';
   if (name.includes('shopee')) return 'shopee';
@@ -109,7 +105,10 @@ function isSyntheticReward(conversion: Record<string, unknown>): boolean {
 function lineItemKeyFrom(conversion: Record<string, unknown>): string | null {
   const providerId = normalizeToken(conversion.provider_conversion_id);
   if (providerId) return providerId;
-  if (conversion.conversion_id !== undefined && conversion.conversion_id !== null) {
+  if (
+    conversion.conversion_id !== undefined &&
+    conversion.conversion_id !== null
+  ) {
     const raw = String(conversion.conversion_id).trim();
     return raw || null;
   }
@@ -117,7 +116,9 @@ function lineItemKeyFrom(conversion: Record<string, unknown>): string | null {
 }
 
 /** Shopee TH: `checkout_id | order_id` in adv_sub1 (#3093). */
-function resolveShopeeOrderId(conversion: Record<string, unknown>): string | null {
+function resolveShopeeOrderId(
+  conversion: Record<string, unknown>,
+): string | null {
   const raw = normalizeToken(conversion.adv_sub1);
   if (!raw.includes('|')) return null;
   const parts = raw
@@ -130,7 +131,9 @@ function resolveShopeeOrderId(conversion: Record<string, unknown>): string | nul
 }
 
 /** Trip.com: first adv_sub that looks like a booking id, never the type label. */
-function resolveTripBookingId(conversion: Record<string, unknown>): string | null {
+function resolveTripBookingId(
+  conversion: Record<string, unknown>,
+): string | null {
   for (const key of ADV_SUB_KEYS) {
     const candidate = normalizeToken(conversion[key]);
     if (!candidate) continue;
@@ -205,7 +208,9 @@ export function merchantOrderExistingOwnerFilter(
   if (identity.strategy === 'trip_booking') {
     return {
       merchant_id: identity.merchantId,
-      $or: ADV_SUB_KEYS.map((field) => ({ [field]: identity.normalizedOrderId })),
+      $or: ADV_SUB_KEYS.map((field) => ({
+        [field]: identity.normalizedOrderId,
+      })),
     };
   }
   return {

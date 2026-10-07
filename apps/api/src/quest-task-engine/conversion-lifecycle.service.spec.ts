@@ -91,7 +91,9 @@ describe('QuestConversionLifecycleService', () => {
       freezeMatchingInSession: jest.fn().mockResolvedValue(1),
     };
     const analytics = { capture: jest.fn().mockResolvedValue(undefined) };
-    const opsAlerts = { dispatch: jest.fn().mockResolvedValue({ status: 'sent' }) };
+    const opsAlerts = {
+      dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
+    };
     const service = new QuestConversionLifecycleService(
       connection as never,
       conversionModel as never,

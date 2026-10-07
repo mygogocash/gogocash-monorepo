@@ -82,7 +82,9 @@ export function pickRepairPayload(
       : null;
   if (authoritative) return { ...authoritative };
   const payload =
-    row.payload && typeof row.payload === 'object' && !Array.isArray(row.payload)
+    row.payload &&
+    typeof row.payload === 'object' &&
+    !Array.isArray(row.payload)
       ? row.payload
       : null;
   return payload ? { ...payload } : null;

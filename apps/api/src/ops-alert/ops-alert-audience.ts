@@ -49,10 +49,7 @@ const AUDIENCE_BY_EVENT: Record<
   'ops.conversion.attributed_quarantine': ['superadmin', 'approver'],
   // #3093 — merchant-order fence parked an approval; same conversion operators
   // who handle the on-hold digest.
-  'ops.conversion.merchant_order_identity_conflict': [
-    'superadmin',
-    'approver',
-  ],
+  'ops.conversion.merchant_order_identity_conflict': ['superadmin', 'approver'],
   // #3130 — the on-hold digest's audience until the email alert plan (#3127)
   // names who gets this one.
   'ops.conversion.untagged_orders': ['superadmin', 'approver'],
