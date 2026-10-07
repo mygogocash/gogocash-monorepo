@@ -16,9 +16,14 @@ describe('OverdueConfirmationService (#3133 F3)', () => {
     const conversionFind = jest.fn().mockReturnValue({
       select: () => ({
         sort: () => ({
-          limit: () => ({
-            lean: async () => pending,
-          }),
+          // A cap here is the bug: the oldest pending rows are not the
+          // overdue ones when a short window sits behind longer ones.
+          limit: () => {
+            throw new Error(
+              'do not limit pending rows before the per-shop confirm window',
+            );
+          },
+          lean: async () => pending,
         }),
       }),
     });
@@ -94,6 +99,52 @@ describe('OverdueConfirmationService (#3133 F3)', () => {
         vars: expect.objectContaining({ count: '1' }),
         table: [['involve', 'Shopee TH', 'c1', '2026-08-20', '30d']],
       }),
+    );
+  });
+
+  it('lists a newer short-window order that an oldest-first cap would hide', async () => {
+    process.env[OVERDUE_CONFIRMATION_ALERT_ENABLED_ENV] = 'true';
+    const now = new Date('2026-10-07T00:00:00.000Z');
+    const { service, dispatch, conversionFind } = harness(
+      [
+        {
+          conversion_id: 'old-long-window',
+          offer_id: 10,
+          source: 'involve',
+          // 20 days old, 60-day window: still inside.
+          datetime_conversion: new Date('2026-09-17T00:00:00.000Z'),
+        },
+        {
+          conversion_id: 'newer-short-window',
+          offer_id: 20,
+          source: 'involve',
+          // 10 days old, 7-day window: overdue, and newer than the row above.
+          datetime_conversion: new Date('2026-09-27T00:00:00.000Z'),
+        },
+      ],
+      [
+        { offer_id: 10, confirm_mode: 'manual', confirm_days: 60 },
+        { offer_id: 20, confirm_mode: 'manual', confirm_days: 7 },
+      ],
+    );
+
+    await expect(service.sweepAndAlert(now)).resolves.toEqual({
+      listed: 1,
+      status: 'sent',
+    });
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        vars: expect.objectContaining({ count: '1' }),
+        table: [
+          ['involve', 'Offer #20', 'newer-short-window', '2026-09-27', '7d'],
+        ],
+      }),
+    );
+    const filter = conversionFind.mock.calls[0]?.[0] as {
+      datetime_conversion: { $lte: Date };
+    };
+    expect(filter.datetime_conversion.$lte.toISOString()).toBe(
+      '2026-10-06T00:00:00.000Z',
     );
   });
 

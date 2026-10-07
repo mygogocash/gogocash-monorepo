@@ -1155,10 +1155,6 @@ describe('ops.rewards.daily_checkin_coupon_budget', () => {
   });
 });
 
-/**
- * #2878 — the 06:00 daily ops report. Report only: what happened, how many,
- * what to do. Counts and shop names only, never a member (PDPA).
- */
 describe('ops.conversion.involve_notice_silence (#3133)', () => {
   it('names the stall without member data', () => {
     const rendered = renderOpsAlertEvent(
@@ -1223,6 +1219,10 @@ describe('ops.conversion.overdue_confirmation (#3133)', () => {
   });
 });
 
+/**
+ * #2878 — the 06:00 daily ops report. Report only: what happened, how many,
+ * what to do. Counts and shop names only, never a member (PDPA).
+ */
 describe('ops.daily.report', () => {
   const FULL = {
     unsentClaims: '4',

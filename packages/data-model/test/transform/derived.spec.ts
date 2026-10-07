@@ -268,7 +268,8 @@ describe("row cells against the D1 draft DDL", { timeout: 60_000 }, () => {
         }
       }
     }
-    // #3106 terms + #3131 note maps + #3133 partner_order_notices/test_order_logs
+    // #3106 terms + #3131 rejection-reason collections + #3133 notice collections.
+    // 200 base tables + 4 new collections; negZero is base 349 + #3133's 2 + #3131's 1.
     expect(counted).toEqual({ tables: 204, negZero: 352, subtype: 4 });
   });
 
