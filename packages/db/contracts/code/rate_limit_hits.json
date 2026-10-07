@@ -1,5 +1,5 @@
 {
-  "contract_version": 1,
+  "contract_version": 2,
   "transform_version": 0,
   "relation": "v1",
   "namespace": {
@@ -22,6 +22,21 @@
     "collection_resolution": "explicit"
   },
   "paths": [],
-  "indexes": [],
-  "collection_disposition": "unknown"
+  "indexes": [
+    {
+      "name": "expiresAt_1",
+      "key": [
+        [
+          "expiresAt",
+          1
+        ]
+      ],
+      "unique": false,
+      "sparse": false,
+      "source": "code",
+      "autoIndex_effective": false,
+      "expireAfterSeconds": 0
+    }
+  ],
+  "collection_disposition": "exclude-ephemeral"
 }

@@ -405,10 +405,17 @@ test("contractedCollections: every code contract of the database except exclude-
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-  // The real directory: one name per contract file, none of them excluded today.
+  // The real directory: one name per migrate|unknown contract; exclude-ephemeral
+  // (rate_limit_hits via disposition-overlay.json) is omitted.
   const real = contractedCollections(APP);
-  const files = readdirSync(new URL("../../../packages/db/contracts/code/", import.meta.url)).filter((name) => name.endsWith(".json"));
-  assert.equal(real.length, files.length);
+  const sourceDir = new URL("../../../packages/db/contracts/code/", import.meta.url);
+  const migrateFiles = readdirSync(sourceDir)
+    .filter((name) => name.endsWith(".json"))
+    .filter((name) => {
+      const contract = JSON.parse(readFileSync(new URL(name, sourceDir), "utf8"));
+      return contract.collection_disposition !== "exclude-ephemeral";
+    });
+  assert.equal(real.length, migrateFiles.length);
   assert.deepEqual(real, [...real].sort());
 });
 

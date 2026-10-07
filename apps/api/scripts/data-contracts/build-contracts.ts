@@ -18,6 +18,12 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import {
+  applyDispositionOverlay,
+  parseDispositionOverlay,
+  staleOverlayCollections,
+  type DispositionOverlay,
+} from '@gogocash/db';
+import {
   MONEY_FIELD_INVENTORY,
   type AssetScale,
 } from '../money-field-inventory';
@@ -27,6 +33,10 @@ import {
   scanCollectionSites,
 } from './collection-sites';
 import {
+  collectCodeIndexes,
+  type CodeIndexDeclaration,
+} from './code-indexes';
+import {
   describeModelCollections,
   type ContractIndex,
   type ContractPath,
@@ -34,12 +44,17 @@ import {
 
 const CONTRACTS_DIR = 'packages/db/contracts/code';
 const FINGERPRINTS_PATH = 'packages/db/contracts/code-fingerprints.json';
+const OVERLAY_PATH = 'packages/db/contracts/disposition-overlay.json';
 const BUMP_COMMAND =
   'npm run generate:data-contracts -w gogocash-api -- --bump';
 /** Everything a schema or raw-name change needs: contracts, then the draft DDL. */
 export const REGENERATE_COMMANDS = `${BUMP_COMMAND} && npm run generate:ddl -w @gogocash/db`;
 
-type Disposition = 'migrate' | 'unknown';
+type Disposition =
+  | 'migrate'
+  | 'migrate-as-fidelity'
+  | 'exclude-ephemeral'
+  | 'unknown';
 
 interface CodeRef {
   file: string;
@@ -82,7 +97,8 @@ export type BuildFindingCode =
   | 'MODEL_FINDING'
   | 'RAW_ALLOWLIST'
   | 'MONEY_PATH_UNDECLARED'
-  | 'MONEY_PATH_CONFLICT';
+  | 'MONEY_PATH_CONFLICT'
+  | 'OVERLAY_STALE';
 
 export interface BuildFinding {
   readonly code: BuildFindingCode;
@@ -168,6 +184,104 @@ function sortRefs(refs: CodeRef[]): CodeRef[] {
   );
 }
 
+const INDEX_DIRECTIONS = new Set([1, -1, 'text', '2dsphere', 'hashed']);
+
+function indexIdentityJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(indexIdentityJson).join(',')}]`;
+  if (typeof value === 'object' && value !== null) {
+    return `{${Object.keys(value)
+      .sort()
+      .map(
+        (key) =>
+          `${JSON.stringify(key)}:${indexIdentityJson((value as Record<string, unknown>)[key])}`,
+      )
+      .join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+/**
+ * Identity of a code-declared index for deduping migration-const against
+ * create-index-call when both name the same TTL or unique.
+ */
+function indexIdentity(declaration: CodeIndexDeclaration): string {
+  return indexIdentityJson({
+    name: declaration.name,
+    key: declaration.key,
+    unique: declaration.unique,
+    sparse: declaration.sparse,
+    partialFilterExpression: declaration.partialFilterExpression,
+    expireAfterSeconds: declaration.expireAfterSeconds,
+    collation: declaration.collation,
+  });
+}
+
+/**
+ * Code-declared indexes for a raw-only collection (#3026): migration-const
+ * and create-index-call sources, deduped. Schema indexes never apply (there
+ * is no model). autoIndex_effective is false: raw stores call createIndex.
+ */
+function rawOnlyIndexes(
+  declarations: readonly CodeIndexDeclaration[],
+  collection: string,
+): ContractIndex[] {
+  const byIdentity = new Map<string, ContractIndex>();
+  const preferred = (source: CodeIndexDeclaration['source']): number =>
+    source === 'migration-const' ? 0 : source === 'create-index-call' ? 1 : 2;
+  for (const declaration of [...declarations]
+    .filter((item) => item.collection === collection)
+    .filter((item) => item.source !== 'schema')
+    .sort(
+      (a, b) =>
+        preferred(a.source) - preferred(b.source) ||
+        compareText(a.name, b.name) ||
+        compareText(a.ref, b.ref),
+    )) {
+    if (declaration.key.some(([, direction]) => !INDEX_DIRECTIONS.has(direction))) {
+      continue;
+    }
+    const identity = indexIdentity(declaration);
+    if (byIdentity.has(identity)) continue;
+    const index: ContractIndex = {
+      name: declaration.name,
+      key: declaration.key as ContractIndex['key'],
+      unique: declaration.unique,
+      sparse: declaration.sparse,
+      source: 'code',
+      autoIndex_effective: false,
+    };
+    if (declaration.partialFilterExpression !== null) {
+      index.partialFilterExpression = declaration.partialFilterExpression;
+    }
+    if (declaration.expireAfterSeconds !== null) {
+      index.expireAfterSeconds = declaration.expireAfterSeconds;
+    }
+    if (declaration.collation !== null) {
+      index.collation = declaration.collation;
+    }
+    byIdentity.set(identity, index);
+  }
+  return [...byIdentity.values()].sort(
+    (a, b) =>
+      compareText(a.name, b.name) ||
+      compareText(JSON.stringify(a.key), JSON.stringify(b.key)),
+  );
+}
+
+function loadDispositionOverlay(repoRoot: string): {
+  overlay: DispositionOverlay;
+  findings: BuildFinding[];
+} {
+  const path = resolve(repoRoot, OVERLAY_PATH);
+  if (!existsSync(path)) {
+    throw new Error(`OVERLAY_MISSING ${OVERLAY_PATH}`);
+  }
+  const overlay = parseDispositionOverlay(
+    JSON.parse(readFileSync(path, 'utf8')),
+  );
+  return { overlay, findings: [] };
+}
+
 /** Builds every code contract in memory. Reads files only. */
 export function buildCodeContracts(repoRoot: string): BuildResult {
   const apiRoot = join(repoRoot, 'apps/api');
@@ -197,6 +311,9 @@ export function buildCodeContracts(repoRoot: string): BuildResult {
       symbol: site.argument,
       kind: 'raw-collection' as const,
     }));
+
+  const codeIndexes = collectCodeIndexes(repoRoot);
+  const { overlay } = loadDispositionOverlay(repoRoot);
 
   const contracts = new Map<string, CodeContract>();
   for (const model of models.collections) {
@@ -245,8 +362,20 @@ export function buildCodeContracts(repoRoot: string): BuildResult {
         collection_resolution: 'explicit',
       },
       paths: [],
-      indexes: [],
+      indexes: rawOnlyIndexes(codeIndexes.declarations, collection),
       collection_disposition: 'unknown',
+    });
+  }
+
+  const stale = staleOverlayCollections(
+    overlay,
+    new Set(contracts.keys()),
+  );
+  for (const collection of stale) {
+    findings.push({
+      code: 'OVERLAY_STALE',
+      subject: collection,
+      detail: `disposition-overlay names ${collection}, which no code contract covers`,
     });
   }
 
@@ -312,10 +441,11 @@ export function buildCodeContracts(repoRoot: string): BuildResult {
     path.money = money;
   }
 
+  const ordered = [...contracts.values()].sort((a, b) =>
+    compareText(a.namespace.collection, b.namespace.collection),
+  );
   return {
-    contracts: [...contracts.values()].sort((a, b) =>
-      compareText(a.namespace.collection, b.namespace.collection),
-    ),
+    contracts: applyDispositionOverlay(ordered, overlay),
     findings,
     report: {
       modelCollections: modelCount,

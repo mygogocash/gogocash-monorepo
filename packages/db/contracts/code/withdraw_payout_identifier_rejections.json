@@ -1,5 +1,5 @@
 {
-  "contract_version": 1,
+  "contract_version": 2,
   "transform_version": 0,
   "relation": "v1",
   "namespace": {
@@ -27,6 +27,42 @@
     "collection_resolution": "explicit"
   },
   "paths": [],
-  "indexes": [],
+  "indexes": [
+    {
+      "name": "day_1_field_1_reason_1",
+      "key": [
+        [
+          "day",
+          1
+        ],
+        [
+          "field",
+          1
+        ],
+        [
+          "reason",
+          1
+        ]
+      ],
+      "unique": false,
+      "sparse": false,
+      "source": "code",
+      "autoIndex_effective": false
+    },
+    {
+      "name": "expiresAt_1",
+      "key": [
+        [
+          "expiresAt",
+          1
+        ]
+      ],
+      "unique": false,
+      "sparse": false,
+      "source": "code",
+      "autoIndex_effective": false,
+      "expireAfterSeconds": 0
+    }
+  ],
   "collection_disposition": "unknown"
 }

@@ -1,0 +1,7 @@
+{
+  "_comment": "Plan §3 collection dispositions that the code scanner cannot decide. Applied when building code contracts and when generating the D1 draft. Only exclude-ephemeral for issued, pending state deleted on consumption (plan §3): rate_limit_hits. The plan also names siwe_nonces; the live mongoose collection is siwenonces and still migrates until sync-bridge fixtures stop using it as the typed identity sample. Unknown stays the default for every other raw-only collection until D0.",
+  "version": 1,
+  "collections": {
+    "rate_limit_hits": "exclude-ephemeral"
+  }
+}
