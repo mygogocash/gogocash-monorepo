@@ -206,6 +206,15 @@ export class Conversion {
   @Prop({ type: Date, required: false })
   ingest_fx_at?: Date;
 
+  /**
+   * #3097 — true while a non-ledger-currency row is stored Pending in its
+   * original currency because no USD rate was available at ingest. Cleared
+   * when a later pull/postback pins `ingest_fx_rate` and rewrites amounts to
+   * USD. Pending + this flag keeps the row out of approved-balance queries.
+   */
+  @Prop({ type: Boolean, required: false })
+  ingest_fx_pending?: boolean;
+
   // Optional: keep original payload for audit/debug
   @Prop({ type: Object, required: false })
   raw: Record<string, any>;

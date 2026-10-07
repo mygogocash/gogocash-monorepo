@@ -66,6 +66,8 @@ describe('audienceForOpsAlert', () => {
       'ops.conversion.untagged_orders',
       // #3096 — weekly taps vs conversions: same morning queue.
       'ops.tracking.taps_vs_conversions',
+      // #3097 — cold FX outage after deploy.
+      'ops.fx.rate_fetch_failed',
     ] as const) {
       expect(audienceForOpsAlert(key)).toEqual(['superadmin', 'approver']);
     }

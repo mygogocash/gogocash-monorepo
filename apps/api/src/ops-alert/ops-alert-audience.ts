@@ -55,6 +55,9 @@ const AUDIENCE_BY_EVENT: Record<
   'ops.conversion.untagged_orders': ['superadmin', 'approver'],
   // #3096 — same morning queue as the daily report: Admins watch shop gaps.
   'ops.tracking.taps_vs_conversions': ['superadmin', 'approver'],
+  // #3097 — FX outage after a cold deploy; same conversion audience until a
+  // dedicated FX on-call list exists.
+  'ops.fx.rate_fetch_failed': ['superadmin', 'approver'],
   'ops.scheduler.heartbeat_healthy': ['superadmin', 'approver'],
   'ops.affiliate.involve_mint_quota_warn': ['superadmin', 'approver'],
   // #2781 — a privacy obligation. Escalated by the people who can act on it.

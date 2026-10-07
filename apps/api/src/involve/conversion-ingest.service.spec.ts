@@ -1761,12 +1761,12 @@ describe('ConversionIngestService', () => {
   });
 
   /**
-   * #1912 item 3 — an unpriceable row is refused whole and never stored. The
-   * postback handler used to swallow that and ACK 200, so Involve never
-   * re-sent: an FX outage silently deleted real conversions while the member
-   * had already been emailed "we tracked your purchase".
+   * #1912 / #3097 — FX outage used to refuse the row whole (and postbacks
+   * ACK'd 200 without a store). Now the row saves as Pending in the original
+   * currency with `ingest_fx_pending`; USD fills in when a rate returns.
+   * Malformed money stays a permanent refuse.
    */
-  describe('unpriceable ingest refusals (#1912)', () => {
+  describe('FX-pending ingest (#3097)', () => {
     const vndPostback = (overrides: Record<string, string> = {}) => ({
       conversion_id: '9101',
       offer_id: '100',
@@ -1780,7 +1780,7 @@ describe('ConversionIngestService', () => {
       ...overrides,
     });
 
-    it('still ACKs an unpriceable postback, but logs it as deferred rather than losing it silently', async () => {
+    it('saves Pending in original currency when the USD rate is missing', async () => {
       mockedConvertToUSD.mockResolvedValue({
         usdAmount: null,
         exchangeRate: null,
@@ -1789,49 +1789,51 @@ describe('ConversionIngestService', () => {
         .spyOn(Logger.prototype, 'error')
         .mockImplementation(() => undefined);
 
-      const outcome = await service
-        .upsertFromPostback(vndPostback())
-        .then(() => 'acked')
-        .catch(() => 'threw');
-
-      // A non-2xx would make the provider re-send — but the same 5xx reaches
-      // the Accesstrade and Optimise postback URLs too, and this repo ACKs 200
-      // on those precisely so a provider does not DISABLE them. An FX outage is
-      // exactly the sustained 5xx run that triggers a disable, and a disabled
-      // postback URL loses EVERY conversion until a human gets it re-enabled.
-      expect(outcome).toBe('acked');
-      expect(logged).toHaveBeenCalledWith(
-        expect.stringContaining('conversion_pricing_deferred'),
+      await expect(service.upsertFromPostback(vndPostback())).resolves.toBe(
+        'upserted',
       );
+
+      expect(conversionModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      const written = conversionModel.findOneAndUpdate.mock.calls[0][1];
+      expect(written).toEqual(
+        expect.objectContaining({
+          currency: 'VND',
+          payout: 50000,
+          original_currency: 'VND',
+          original_payout: 50000,
+          ingest_fx_pending: true,
+          conversion_status: 'pending',
+          flagged: true,
+          flag_reason: 'ingest_fx_pending',
+        }),
+      );
+      expect(written.ingest_fx_rate).toBeUndefined();
+      expect(logged).toHaveBeenCalledWith(
+        expect.stringContaining('conversion_fx_pending'),
+      );
+      expect(notifications.dispatch).toHaveBeenCalledTimes(1);
 
       logged.mockRestore();
     });
 
-    it('tells nobody the purchase tracked when the row was never stored', async () => {
+    it('fills USD and clears the FX-pending flag when the rate returns', async () => {
       mockedConvertToUSD.mockResolvedValue({
         usdAmount: null,
         exchangeRate: null,
       });
+      await service.upsertFromPostback(vndPostback());
+      expect(conversionModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
 
-      await service.upsertFromPostback(vndPostback()).catch(() => undefined);
-
-      expect(conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
-      expect(notifications.dispatch).not.toHaveBeenCalled();
-      expect(analytics.capture).not.toHaveBeenCalledWith(
-        'conversion_recorded',
-        expect.anything(),
-        expect.anything(),
-      );
-    });
-
-    it('credits exactly once when the provider re-sends after the FX outage clears', async () => {
-      mockedConvertToUSD.mockResolvedValue({
-        usdAmount: null,
-        exchangeRate: null,
+      conversionModel.findOne.mockReturnValue({
+        lean: () => ({
+          exec: async () => ({
+            original_currency: 'VND',
+            ingest_fx_pending: true,
+            flagged: true,
+            flag_reason: 'ingest_fx_pending',
+          }),
+        }),
       });
-      await service.upsertFromPostback(vndPostback()).catch(() => undefined);
-      expect(conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
-
       mockedConvertToUSD.mockResolvedValue({
         usdAmount: 2,
         exchangeRate: 0.00004,
@@ -1840,14 +1842,20 @@ describe('ConversionIngestService', () => {
         'upserted',
       );
 
-      // The refusal left nothing behind, so the re-send is the FIRST write —
-      // and it is keyed on conversion_id, so any further re-send overwrites
-      // rather than adding a second credited row.
-      expect(conversionModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
-      expect(conversionModel.findOneAndUpdate.mock.calls[0][0]).toEqual({
-        conversion_id: 9101,
-      });
-      expect(notifications.dispatch).toHaveBeenCalledTimes(1);
+      expect(conversionModel.findOneAndUpdate).toHaveBeenCalledTimes(2);
+      const priced = conversionModel.findOneAndUpdate.mock.calls[1][1];
+      expect(priced).toEqual(
+        expect.objectContaining({
+          currency: 'USD',
+          payout: 2,
+          original_currency: 'VND',
+          original_payout: 50000,
+          ingest_fx_rate: 0.00004,
+          ingest_fx_pending: false,
+          flagged: false,
+          flag_reason: null,
+        }),
+      );
     });
 
     it('keeps the 200 ACK for a malformed payload no retry can fix', async () => {
@@ -1874,28 +1882,32 @@ describe('ConversionIngestService', () => {
       expect(conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
 
-    it('leaves the authoritative pull path on its return-null contract', async () => {
+    it('also persists FX-pending rows on the authoritative pull path', async () => {
       mockedConvertToUSD.mockResolvedValue({
         usdAmount: null,
         exchangeRate: null,
       });
 
-      // The pull loop re-reads the same conversion next cycle, so a null there
-      // is a delay, not a loss — throwing would abort the whole batch.
-      await expect(
-        service.upsertConversion(
-          {
-            conversion_id: 9103,
-            offer_id: 100,
-            currency: 'VND',
-            payout: 50000,
-            aff_sub1: `user_id:${HEX24}`,
-            conversion_status: 'pending',
-          },
-          { adapter: 'authoritative_pull', authoritative: true },
-        ),
-      ).resolves.toBeNull();
-      expect(conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+      const result = await service.upsertConversion(
+        {
+          conversion_id: 9103,
+          offer_id: 100,
+          currency: 'VND',
+          payout: 50000,
+          aff_sub1: `user_id:${HEX24}`,
+          conversion_status: 'pending',
+        },
+        { adapter: 'authoritative_pull', authoritative: true },
+      );
+      expect(result).toEqual(
+        expect.objectContaining({
+          currency: 'VND',
+          payout: 50000,
+          ingest_fx_pending: true,
+          conversion_status: 'pending',
+        }),
+      );
+      expect(conversionModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
     });
   });
 

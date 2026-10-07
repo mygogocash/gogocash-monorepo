@@ -102,14 +102,44 @@ describe('normalizeConversionCurrency', () => {
     });
   });
 
-  it('never values a row it cannot price: FX outage is unpriceable, not zero', async () => {
+  it('defers a row when FX is down: original currency Pending, never zero (#3097)', async () => {
     const result = await normalizeConversionCurrency(
-      { conversion_id: 9, currency: 'PHP', payout: 500 },
+      { conversion_id: 9, currency: 'PHP', payout: 500, sale_amount: 2000 },
       fxUnavailable,
       null,
       NOW,
     );
-    expect(result).toEqual({ outcome: 'unpriceable', currency: 'PHP' });
+    expect(result.outcome).toBe('deferred');
+    if (result.outcome !== 'deferred') return;
+    expect(result.conversion).toMatchObject({
+      currency: 'PHP',
+      payout: 500,
+      sale_amount: 2000,
+      original_currency: 'PHP',
+      original_payout: 500,
+      original_sale_amount: 2000,
+      ingest_fx_pending: true,
+    });
+    expect(result.conversion.ingest_fx_rate).toBeUndefined();
+  });
+
+  it('fills USD on a previously deferred row once a rate returns (#3097)', async () => {
+    const result = await normalizeConversionCurrency(
+      { conversion_id: 9, currency: 'PHP', payout: 100 },
+      fxReturning(0.0175),
+      { original_currency: 'PHP', ingest_fx_pending: true },
+      NOW,
+    );
+    expect(result.outcome).toBe('converted');
+    if (result.outcome !== 'converted') return;
+    expect(result.conversion).toMatchObject({
+      currency: 'USD',
+      payout: 1.75,
+      original_currency: 'PHP',
+      original_payout: 100,
+      ingest_fx_rate: 0.0175,
+      ingest_fx_pending: false,
+    });
   });
 
   it('reuses the rate pinned at first ingest on re-pulls (no repricing drift)', async () => {
