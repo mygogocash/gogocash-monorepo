@@ -115,6 +115,7 @@ import { AdminMoneyOperationsController } from './money-operations/admin-money-o
 import { UntaggedOrdersAdminController } from './untagged-orders/untagged-orders-admin.controller';
 import { UniversalSearchController } from './universal-search/universal-search.controller';
 import { UniversalSearchService } from './universal-search/universal-search.service';
+import { RejectionReasonsAdminController } from './rejection-reasons/rejection-reasons-admin.controller';
 import { AdminMoneyOperationsService } from './money-operations/admin-money-operations.service';
 import {
   AdminMoneyOperation,
@@ -450,6 +451,8 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
     UntaggedOrdersAdminController,
     // #3132 / #3127 H1: one search box across orders, claims, members, taps.
     UniversalSearchController,
+    // #3131 / D4: unmapped rejection notes team list (API only; no screen yet).
+    RejectionReasonsAdminController,
     InvolveQuotaAdminController,
     AffiliateCatalogAdminController,
     TrackingLivenessController,

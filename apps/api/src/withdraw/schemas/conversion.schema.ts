@@ -185,6 +185,15 @@ export class Conversion {
   @Prop({ required: false })
   affiliate_remarks: string;
 
+  /**
+   * #3131 / D4 — typed rejection reason for members. Partner original note
+   * stays in `affiliate_remarks`. One of
+   * `CONVERSION_REJECTION_REASON_TYPES` (cancelled_or_returned, another_link,
+   * item_no_earn, shop_cant_find, repeat, other). Absent on non-rejects.
+   */
+  @Prop({ type: String, required: false })
+  rejection_reason_type?: string;
+
   // Financial
   @Prop({ required: true, default: 'THB' })
   currency: string;

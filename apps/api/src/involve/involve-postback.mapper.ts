@@ -150,6 +150,8 @@ export function mapPostbackQueryToConversion(
     datetime_conversion: parseConversionDatetime(
       firstQueryValue(query, 'datetime_conversion'),
     ),
+    affiliate_remarks:
+      firstQueryValue(query, 'affiliate_remarks', 'remarks') ?? '',
     currency:
       firstQueryValue(query, 'currency', 'conversion_currency') ?? 'THB',
     sale_amount: saleAmount,

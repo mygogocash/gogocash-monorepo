@@ -384,7 +384,7 @@
       ]
     },
     "conversions": {
-      "contract_version": 6,
+      "contract_version": 7,
       "transform_version": 0,
       "history": [
         {
@@ -410,6 +410,10 @@
         {
           "contract_version": 6,
           "fingerprint": "sha256:6047b5b3af9be9b745e68108a83be410b7ab46548fe197e16cecba43af60b6f4"
+        },
+        {
+          "contract_version": 7,
+          "fingerprint": "sha256:dd18b4fe1e098bb1b3870cb7c0946dd16fbc399c02a0f24150f01cefcd075255"
         }
       ]
     },
@@ -1623,6 +1627,16 @@
         }
       ]
     },
+    "rejection_reason_note_maps": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:ad1ab2efba1e3c698daea362cadccf321de12421411476672fc06ea225cf0ad7"
+        }
+      ]
+    },
     "revenuecat_webhook_inbox": {
       "contract_version": 1,
       "transform_version": 0,
@@ -2032,6 +2046,16 @@
         {
           "contract_version": 4,
           "fingerprint": "sha256:ac9b673c8ca475bac151ffb038b4cec55885473d64cf1a551679fc8b6b10c13e"
+        }
+      ]
+    },
+    "unmapped_rejection_notes": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:ad02c8c11ae04d6788e0ebcd900a469535bdc4a0ec7faee04b0ee199b475c0c6"
         }
       ]
     },

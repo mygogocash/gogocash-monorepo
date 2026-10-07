@@ -20,6 +20,48 @@ function makeLeanQuery<T>(value: T) {
   };
 }
 
+/**
+ * #3130 — `.select()` applied the way Mongo applies an exclusion projection,
+ * so a test can prove a raw partner link never reaches a public response.
+ */
+function makeProjectingLeanQuery(rows: Record<string, unknown>[]) {
+  let projection = '';
+  const q = {
+    select: jest.fn((value: unknown) => {
+      projection = String(value ?? '');
+      return q;
+    }),
+    sort: jest.fn().mockReturnThis(),
+    lean: jest.fn(async () => {
+      const excluded = projection
+        .split(/\s+/)
+        .filter((token) => token.startsWith('-'))
+        .map((token) => token.slice(1));
+      return rows.map((row) => {
+        const kept = { ...row };
+        for (const field of excluded) delete kept[field];
+        return kept;
+      });
+    }),
+  };
+  return q;
+}
+
+const RAW_PARTNER_LINK = /invl\.(me|us)|invol\.co/;
+const RAW_PARTNER_LINK_KEY =
+  /"(tracking_link|directory_page|preview_url|shop_now_url|app_deeplink|merchant_domains)"/;
+
+function rawLinkFields(): Record<string, unknown> {
+  return {
+    tracking_link: 'https://invl.me/x',
+    directory_page: 'https://invl.us/y',
+    preview_url: 'https://invol.co/z',
+    shop_now_url: 'https://invl.me/shop',
+    app_deeplink: 'https://invl.me/app',
+    merchant_domains: ['shopee.co.th'],
+  };
+}
+
 describe('BrandService', () => {
   let service: BrandService;
   let brandModel: {
@@ -1080,6 +1122,85 @@ describe('BrandService', () => {
         brand_id: brandId,
         ...ACTIVE_OFFER_FILTER,
       });
+    });
+
+    it('resolveVariant > signed-out GET /brand/resolve/:slug > then the variant never carries a raw partner link (#3130)', async () => {
+      const brandId = new Types.ObjectId();
+      brandModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: brandId,
+          brand_name: 'Shopee',
+          brand_slug: 'shopee',
+          default_country: 'Thailand',
+          disabled: false,
+        }),
+      );
+      offerModel.find.mockReturnValue(
+        makeProjectingLeanQuery([
+          {
+            _id: new Types.ObjectId(),
+            brand_id: brandId,
+            offer_name: 'Shopee TH',
+            countries: 'Thailand',
+            countries_iso: ['TH'],
+            disabled: false,
+            status: 'approved',
+            ...rawLinkFields(),
+          },
+        ]),
+      );
+
+      const resolved = await service.resolveVariant('shopee', 'TH');
+
+      expect(resolved.variant.offer_name).toBe('Shopee TH');
+      const json = JSON.stringify(resolved);
+      expect(json).not.toMatch(RAW_PARTNER_LINK);
+      expect(json).not.toMatch(RAW_PARTNER_LINK_KEY);
+    });
+
+    it('resolveVariant > route-priority Brand > then the variant never carries a raw partner link (#3130)', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: brandId,
+          brand_name: 'Klook',
+          brand_slug: 'klook',
+          default_country: 'Thailand',
+          route_mode: 'route-priority',
+        }),
+      );
+      brandRouteModel.find.mockReturnValue(
+        makeLeanQuery([
+          {
+            _id: new Types.ObjectId(),
+            brand_id: brandId,
+            integration_id: integrationId,
+            country: 'Thailand',
+            priority: 0,
+            enabled: true,
+          },
+        ]),
+      );
+      offerModel.find.mockReturnValue(
+        makeProjectingLeanQuery([
+          {
+            _id: integrationId,
+            brand_id: brandId,
+            offer_name: 'Klook TH',
+            status: 'approved',
+            disabled: false,
+            ...rawLinkFields(),
+          },
+        ]),
+      );
+
+      const resolved = await service.resolveVariant('klook', 'TH');
+
+      expect(resolved.variant._id).toEqual(integrationId);
+      const json = JSON.stringify(resolved);
+      expect(json).not.toMatch(RAW_PARTNER_LINK);
+      expect(json).not.toMatch(RAW_PARTNER_LINK_KEY);
     });
 
     it('resolveVariant > route-priority Brand > keeps canonical R2 presentation while choosing the first available country route', async () => {

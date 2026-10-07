@@ -1,110 +1,152 @@
 {
-  "_comment": "Roles and memberships that exist in the target database but are not created by roles.sql (#3024, G3). The role diff treats an observed role or membership listed here as a known extra and never fails on it; any other role or membership that is not in the manifest fails the diff. Target: PlanetScale Postgres 18 (approved program Amendment A1.10 / A1.11). Every PlanetScale entry is UNVERIFIED until the first G3 snapshot is ledgered: add a provider role only with that evidence, never by guess. The postgresql entries are the predefined roles: PGlite 0.3.16 (PostgreSQL 17.5) observes a subset; Postgres 18 adds pg_signal_autovacuum_worker (docs + CI postgres:18.6). test/roles-manifest.spec.ts proves every PGlite pg_* name is on this list. provider_only_roles is the follow-up hook for PlanetScale-owned names such as pscale_superuser: listing a name accepts that extra role and extra memberships (including ADMIN) between it and other allowlisted non-manifest roles, so roles:diff can PASS without dropping provider roles. Leave it empty until a ledgered G3 snapshot names them; do not guess. If the Neon fallback is chosen, its roles get their own reviewed entries; none are listed here.",
+  "_comment": "Roles and memberships that exist in the target database but are not created by roles.sql (#3024, G3). The role diff treats an observed role or membership listed here as a known extra and never fails on it; any other role or membership that is not in the manifest fails the diff. Target: PlanetScale Postgres 18 (approved program Amendment A1.10 / A1.11). The PlanetScale entries are verified from the first ledgered snapshot, the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md): add or change a provider role only with that kind of evidence, never by guess. That snapshot is preview; the production G3 snapshot must still diff clean against this file before G3 is PASS. The postgresql entries are the predefined roles: PGlite 0.3.16 (PostgreSQL 17.5) observes a subset; Postgres 18 adds pg_signal_autovacuum_worker (docs + CI postgres:18.6, and observed on gogocash-preview). test/roles-manifest.spec.ts proves every PGlite pg_* name is on this list. provider_only_roles lists pscale_superuser, the PlanetScale-owned group role: listing it accepts extra memberships (including ADMIN) between it and other allowlisted non-manifest roles, so a provider change to its predefined-role grants does not fail roles:diff; the diff still reports such a membership as provider_only UNVERIFIED, and memberships that touch a manifest role still fail. Every membership observed on 2026-10-07 is also listed explicitly below. If the Neon fallback is chosen, its roles get their own reviewed entries; none are listed here.",
   "version": 1,
   "target": "planetscale-postgres-18",
   "roles": [
     {
       "name": "postgres",
       "source": "planetscale",
-      "status": "UNVERIFIED",
+      "status": "verified",
       "use": "break-glass only; no service connects as this role",
-      "evidence": "approved-program.md A1.3, Roles row: the provider-created default postgres role is break-glass only. Its existence is from PlanetScale's Postgres roles documentation; its attributes and memberships as observed in pg_roles are UNVERIFIED."
+      "evidence": "approved-program.md A1.3, Roles row: the provider-created default postgres role is break-glass only. Observed in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md): LOGIN, INHERIT, NOSUPERUSER, CREATEROLE, CREATEDB, REPLICATION, BYPASSRLS. Its only provider membership is pscale_superuser (ADMIN, INHERIT, SET), through which it reaches pg_signal_backend; it is not a direct member of pg_signal_backend."
     },
     {
       "name": "pg_checkpoint",
       "source": "postgresql",
       "status": "verified",
-      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5) and in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md)."
     },
     {
       "name": "pg_create_subscription",
       "source": "postgresql",
       "status": "verified",
-      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5) and in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md)."
     },
     {
       "name": "pg_database_owner",
       "source": "postgresql",
       "status": "verified",
-      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5) and in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md)."
     },
     {
       "name": "pg_execute_server_program",
       "source": "postgresql",
       "status": "verified",
-      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5) and in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md)."
     },
     {
       "name": "pg_maintain",
       "source": "postgresql",
       "status": "verified",
-      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5) and in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md)."
     },
     {
       "name": "pg_monitor",
       "source": "postgresql",
       "status": "verified",
-      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5) and in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md)."
     },
     {
       "name": "pg_read_all_data",
       "source": "postgresql",
       "status": "verified",
-      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5) and in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md)."
     },
     {
       "name": "pg_read_all_settings",
       "source": "postgresql",
       "status": "verified",
-      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5) and in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md)."
     },
     {
       "name": "pg_read_all_stats",
       "source": "postgresql",
       "status": "verified",
-      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5) and in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md)."
     },
     {
       "name": "pg_read_server_files",
       "source": "postgresql",
       "status": "verified",
-      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5) and in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md)."
     },
     {
       "name": "pg_signal_autovacuum_worker",
       "source": "postgresql",
       "status": "verified",
-      "evidence": "PostgreSQL 18 predefined role (https://www.postgresql.org/docs/18/predefined-roles.html). Present on postgres:18.6 (CI .depot/workflows/pg18-proof.yml). Absent from PGlite 0.3.16 (PostgreSQL 17.5); PGlite proofs treat the postgresql allowlist as a superset of observed pg_* names."
+      "evidence": "PostgreSQL 18 predefined role (https://www.postgresql.org/docs/18/predefined-roles.html). Present on postgres:18.6 (CI .depot/workflows/pg18-proof.yml) and in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md). Absent from PGlite 0.3.16 (PostgreSQL 17.5); PGlite proofs treat the postgresql allowlist as a superset of observed pg_* names."
     },
     {
       "name": "pg_signal_backend",
       "source": "postgresql",
       "status": "verified",
-      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5) and in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md)."
     },
     {
       "name": "pg_stat_scan_tables",
       "source": "postgresql",
       "status": "verified",
-      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5) and in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md)."
     },
     {
       "name": "pg_use_reserved_connections",
       "source": "postgresql",
       "status": "verified",
-      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5) and in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md)."
     },
     {
       "name": "pg_write_all_data",
       "source": "postgresql",
       "status": "verified",
-      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5) and in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md)."
     },
     {
       "name": "pg_write_server_files",
       "source": "postgresql",
       "status": "verified",
-      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5) and in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md)."
+    },
+    {
+      "name": "pscale_admin",
+      "source": "planetscale",
+      "status": "verified",
+      "evidence": "PlanetScale-owned login role: LOGIN, INHERIT, SUPERUSER, CREATEROLE, CREATEDB, REPLICATION, BYPASSRLS; no membership. Not usable by us; listed so roles:diff accepts it. Observed in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md)."
+    },
+    {
+      "name": "pscale_exporter",
+      "source": "planetscale",
+      "status": "verified",
+      "evidence": "PlanetScale-owned login role: LOGIN, INHERIT, no elevated attribute; member of pg_monitor (INHERIT, SET, no ADMIN). Observed in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md)."
+    },
+    {
+      "name": "pscale_managed",
+      "source": "planetscale",
+      "status": "verified",
+      "evidence": "PlanetScale-owned NOLOGIN role: NOINHERIT, no elevated attribute, no membership. Observed in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md)."
+    },
+    {
+      "name": "pscale_pgbouncer",
+      "source": "planetscale",
+      "status": "verified",
+      "evidence": "PlanetScale-owned login role: LOGIN, INHERIT, no elevated attribute, no membership. Observed in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md)."
+    },
+    {
+      "name": "pscale_replication",
+      "source": "planetscale",
+      "status": "verified",
+      "evidence": "PlanetScale-owned login role: LOGIN, INHERIT, REPLICATION, no other elevated attribute, no membership. Observed in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md)."
+    },
+    {
+      "name": "pscale_replication_ops",
+      "source": "planetscale",
+      "status": "verified",
+      "evidence": "PlanetScale-owned NOLOGIN role: INHERIT, no elevated attribute; pscale_superuser is its member (ADMIN, INHERIT, SET). Observed in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md)."
+    },
+    {
+      "name": "pscale_superuser",
+      "source": "planetscale",
+      "status": "verified",
+      "evidence": "PlanetScale-owned NOLOGIN group role: INHERIT, CREATEROLE, CREATEDB, REPLICATION, BYPASSRLS, not SUPERUSER. Member (ADMIN, INHERIT, SET) of pg_checkpoint, pg_create_subscription, pg_maintain, pg_monitor, pg_read_all_data, pg_read_all_settings, pg_read_all_stats, pg_signal_autovacuum_worker, pg_signal_backend, pg_stat_scan_tables, pg_use_reserved_connections, pg_write_all_data and pscale_replication_ops; postgres is its member (ADMIN, INHERIT, SET). Also in provider_only_roles. Observed in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md)."
     }
   ],
   "memberships": [
@@ -113,36 +155,136 @@
       "member": "pg_monitor",
       "source": "postgresql",
       "status": "verified",
-      "evidence": "PostgreSQL predefined membership; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+      "evidence": "PostgreSQL predefined membership; observed on PGlite 0.3.16 (PostgreSQL 17.5) and in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md)."
     },
     {
       "role": "pg_read_all_stats",
       "member": "pg_monitor",
       "source": "postgresql",
       "status": "verified",
-      "evidence": "PostgreSQL predefined membership; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+      "evidence": "PostgreSQL predefined membership; observed on PGlite 0.3.16 (PostgreSQL 17.5) and in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md)."
     },
     {
       "role": "pg_stat_scan_tables",
       "member": "pg_monitor",
       "source": "postgresql",
       "status": "verified",
-      "evidence": "PostgreSQL predefined membership; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+      "evidence": "PostgreSQL predefined membership; observed on PGlite 0.3.16 (PostgreSQL 17.5) and in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md)."
+    },
+    {
+      "role": "pscale_superuser",
+      "member": "postgres",
+      "source": "planetscale",
+      "status": "verified",
+      "evidence": "approved-program.md A1.3, Fence row: the default postgres role inherits pg_signal_backend. Observed path in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md): postgres is a member of pscale_superuser (ADMIN, INHERIT, SET), and pscale_superuser is a member of pg_signal_backend. This replaces the earlier UNVERIFIED direct postgres -> pg_signal_backend entry, which was not observed."
+    },
+    {
+      "role": "pg_monitor",
+      "member": "pscale_exporter",
+      "source": "planetscale",
+      "status": "verified",
+      "evidence": "Observed in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md): INHERIT, SET, no ADMIN."
+    },
+    {
+      "role": "pg_checkpoint",
+      "member": "pscale_superuser",
+      "source": "planetscale",
+      "status": "verified",
+      "evidence": "Observed in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md): ADMIN, INHERIT, SET."
+    },
+    {
+      "role": "pg_create_subscription",
+      "member": "pscale_superuser",
+      "source": "planetscale",
+      "status": "verified",
+      "evidence": "Observed in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md): ADMIN, INHERIT, SET."
+    },
+    {
+      "role": "pg_maintain",
+      "member": "pscale_superuser",
+      "source": "planetscale",
+      "status": "verified",
+      "evidence": "Observed in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md): ADMIN, INHERIT, SET."
+    },
+    {
+      "role": "pg_monitor",
+      "member": "pscale_superuser",
+      "source": "planetscale",
+      "status": "verified",
+      "evidence": "Observed in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md): ADMIN, INHERIT, SET."
+    },
+    {
+      "role": "pg_read_all_data",
+      "member": "pscale_superuser",
+      "source": "planetscale",
+      "status": "verified",
+      "evidence": "Observed in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md): ADMIN, INHERIT, SET."
+    },
+    {
+      "role": "pg_read_all_settings",
+      "member": "pscale_superuser",
+      "source": "planetscale",
+      "status": "verified",
+      "evidence": "Observed in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md): ADMIN, INHERIT, SET."
+    },
+    {
+      "role": "pg_read_all_stats",
+      "member": "pscale_superuser",
+      "source": "planetscale",
+      "status": "verified",
+      "evidence": "Observed in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md): ADMIN, INHERIT, SET."
+    },
+    {
+      "role": "pg_signal_autovacuum_worker",
+      "member": "pscale_superuser",
+      "source": "planetscale",
+      "status": "verified",
+      "evidence": "Observed in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md): ADMIN, INHERIT, SET."
     },
     {
       "role": "pg_signal_backend",
-      "member": "postgres",
+      "member": "pscale_superuser",
       "source": "planetscale",
-      "status": "UNVERIFIED",
-      "evidence": "approved-program.md A1.3, Fence row: the default postgres role inherits pg_signal_backend. Whether that is a direct membership or runs through another provider role is UNVERIFIED; an intermediate role fails the diff until it is ledgered here."
+      "status": "verified",
+      "evidence": "Observed in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md): ADMIN, INHERIT, SET."
+    },
+    {
+      "role": "pg_stat_scan_tables",
+      "member": "pscale_superuser",
+      "source": "planetscale",
+      "status": "verified",
+      "evidence": "Observed in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md): ADMIN, INHERIT, SET."
+    },
+    {
+      "role": "pg_use_reserved_connections",
+      "member": "pscale_superuser",
+      "source": "planetscale",
+      "status": "verified",
+      "evidence": "Observed in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md): ADMIN, INHERIT, SET."
+    },
+    {
+      "role": "pg_write_all_data",
+      "member": "pscale_superuser",
+      "source": "planetscale",
+      "status": "verified",
+      "evidence": "Observed in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md): ADMIN, INHERIT, SET."
+    },
+    {
+      "role": "pscale_replication_ops",
+      "member": "pscale_superuser",
+      "source": "planetscale",
+      "status": "verified",
+      "evidence": "Observed in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md): ADMIN, INHERIT, SET."
     }
   ],
-  "provider_only_roles": [],
+  "provider_only_roles": [
+    "pscale_superuser"
+  ],
   "creator_admin_grants": {
     "member": "postgres",
     "source": "planetscale",
-    "status": "UNVERIFIED",
+    "status": "verified",
     "applies_to": "every role roles.sql creates",
-    "evidence": "PostgreSQL 16 and later grant each role created by a non-superuser back to its creator WITH ADMIN OPTION (INHERIT FALSE, SET FALSE). test/roles-manifest.spec.ts proves this on PGlite 0.3.16 for a non-superuser creator. Whether the PlanetScale default postgres role is a superuser, and so whether these rows appear in pg_auth_members, is UNVERIFIED until the first G3 snapshot."
+    "evidence": "PostgreSQL 16 and later grant each role created by a non-superuser back to its creator WITH ADMIN OPTION (INHERIT FALSE, SET FALSE). test/roles-manifest.spec.ts proves this on PGlite 0.3.16 for a non-superuser creator. Observed in the 2026-10-07 gogocash-preview snapshot (PlanetScale Postgres 18.6; ledger docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md): the default postgres role is not a superuser and holds exactly that grant (ADMIN TRUE, INHERIT FALSE, SET FALSE) on each of the 15 roles roles.sql created."
   }
 }

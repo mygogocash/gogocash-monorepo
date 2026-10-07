@@ -172,10 +172,8 @@ export function isPublicCouponEligible(
  * It exposes the voucher `code` when `code_enabled` resolves true, and
  * `link_available` (#3130): true only when a populated `offer_id` carries a
  * safe `tracking_link`. The app needs that boolean, never the URL, because the
- * coupon's Use button mints a member-tagged link server-side.
- *
- * `destination_url` is still emitted for app bundles that predate
- * `link_available`; it is removed once that release has shipped.
+ * coupon's Use button mints a member-tagged link server-side. The populated
+ * `tracking_link` is read here and never leaves.
  * Surfaces that must never carry codes or tracking/destination URLs (Home feed,
  * Flash Sale) must build their own projection instead of calling this.
  */
@@ -226,9 +224,9 @@ export function pickPublicCoupon(coupon: Record<string, any>) {
       }
       return offer;
     }, {});
-    const destination = safeTrackingUrlOrNull(populatedOffer.tracking_link);
-    result.link_available = Boolean(destination);
-    if (destination) result.destination_url = destination;
+    result.link_available = Boolean(
+      safeTrackingUrlOrNull(populatedOffer.tracking_link),
+    );
   }
   result.remaining_quantity = result.unlimited_amount_enabled
     ? null

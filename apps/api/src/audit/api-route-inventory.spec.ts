@@ -685,13 +685,15 @@ describe('API route inventory', () => {
       // +1 path / +1 total / +1 role_gated on PointController. #3132 adds
       // +1 controller / +1 path / +1 total / +1 role_gated for universal-search
       // → 626/103/542/387. #3108 Unclaimed alias adds another +1 path / +1
-      // total / +1 role_gated → 627/103/543/388.
-      total: 627,
-      controllers: 103,
-      paths: 543,
+      // total / +1 role_gated → 627/103/543/388. #3131 adds RejectionReasonAdmin
+      // controller (+1) with GET unmapped + POST map (+2 paths / +2 total /
+      // +2 role_gated) → 629/104/545/390.
+      total: 629,
+      controllers: 104,
+      paths: 545,
       public: 96,
       authenticated: 136,
-      role_gated: 388,
+      role_gated: 390,
       partner_scoped: 1,
       internal: 6,
     });

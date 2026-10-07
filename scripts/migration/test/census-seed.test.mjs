@@ -202,7 +202,7 @@ for (const seed of SEEDS) {
     );
     assert.deepEqual(result.sections.namespaces.canary, [{ ns: CANARY_NAMESPACE, documents: 3 }]);
 
-    // The writer map: 188 of 188 code collections observed, 0 unknown.
+    // The writer map: 192 of 192 code collections observed, 0 unknown.
     const map = result.sections.writer_map;
     assert.equal(map.code_collections, COLLECTIONS.length);
     assert.equal(map.code_known_namespaces, COLLECTIONS.length);

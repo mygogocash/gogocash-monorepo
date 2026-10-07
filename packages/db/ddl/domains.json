@@ -102,7 +102,9 @@
     "terms_decisions": "identity",
     "topbrandconfigs": "app_config",
     "usermycashbacks": "money_core",
-    "withdraw_payout_identifier_rejections": "money_core"
+    "withdraw_payout_identifier_rejections": "money_core",
+    "unmapped_rejection_notes": "money_core",
+    "rejection_reason_note_maps": "money_core"
   },
   "splits": {
     "offers": {
