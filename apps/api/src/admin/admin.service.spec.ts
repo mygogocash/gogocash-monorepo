@@ -16,6 +16,7 @@ import { buildConversionMaxCapExpression } from '../withdraw/conversion-offer-id
 import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
 import { SYNTHETIC_PAYOUT_OFFER_NAMES } from 'src/withdraw/synthetic-payout-conversion';
 import { buildConversionPayoutStages } from 'src/withdraw/conversion-payout-stages';
+import { cutMoney2Expression } from 'src/withdraw/cut-money';
 import { AdminService } from './admin.service';
 import { ROLE_GRANT_FORBIDDEN_MESSAGE } from './admin-role-grant';
 import { AdminBannerService } from './admin-banner.service';
@@ -4297,17 +4298,19 @@ describe('AdminService', () => {
       const payoutNew = pipeline.find(
         (s: any) => s.$addFields && s.$addFields.payoutNew,
       ).$addFields.payoutNew;
-      const capLet = payoutNew.$cond[2].$let;
-      expect(capLet.vars.conversionAt).toEqual({
+      // #3106: $cond[2] is cutMoney2Expression({ $cond: [terms?, terms, live] }).
+      const inner = payoutNew.$cond[2].$divide[0].$trunc.$add[0].$multiply[0];
+      const liveLet = inner.$cond[2].$let;
+      expect(liveLet.vars.conversionAt).toEqual({
         $ifNull: ['$datetime_conversion', new Date(0)],
       });
-      expect(capLet.in.$cond[0]).toEqual({
+      expect(liveLet.in.$cond[0]).toEqual({
         $lt: [
           '$$conversionAt',
           resolveMaxCapEnforceFrom(process.env.MAX_CAP_ENFORCE_FROM),
         ],
       });
-      expect(capLet.in.$cond[1]).toBe('$$payoutAfterFee');
+      expect(liveLet.in.$cond[1]).toBe('$$payoutAfterFee');
     });
 
     // #2848: referral bonuses and quest-synthetic rewards are paid in full by
@@ -4331,7 +4334,8 @@ describe('AdminService', () => {
           { $eq: ['$quest_synthetic_reward', true] },
         ],
       });
-      expect(payoutNew.$cond[1]).toBe('$payout');
+      // #3106 — synthetic full payout is still cut to 2dp.
+      expect(payoutNew.$cond[1]).toEqual(cutMoney2Expression('$payout'));
     });
 
     // #2848: not a lookalike of the wallet's rule — the same builder, so the
