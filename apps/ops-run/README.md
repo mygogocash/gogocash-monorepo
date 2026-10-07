@@ -922,20 +922,25 @@ image.
 ## Open founder decisions
 
 1. **G4 evidence source and credential.** All three adapters are built; the
-   default stays unconfigured and fails closed (exit 4). Choose with one line
-   on the ops-run service: `OPS_RUN_G4_SOURCE=depot`, `OPS_RUN_G4_SOURCE=github`
-   or `OPS_RUN_G4_SOURCE=bucket` (companions in the usage table). The drill
-   still does not write the bucket record, and `depot ci status` still reports
-   `finished` for both pass and fail (the Depot adapter uses ListWorkflows /
-   GetWorkflow, which can tell them apart). Any new credential waits for G2.
+   default stays unconfigured and fails closed (exit 4). Preview **K-D5**
+   (`d4p-preview-decisions`) picks `OPS_RUN_G4_SOURCE=github` (companions
+   in the usage table). Production still chooses with one line:
+   `depot`, `github` or `bucket`. The drill still does not write the bucket
+   record, and `depot ci status` still reports `finished` for both pass and
+   fail (the Depot adapter uses ListWorkflows / GetWorkflow, which can tell
+   them apart). Any new production credential waits for G2. Preview-only
+   credentials for synthetic data may proceed under a PASS W-1.
 2. **Replay protection.** Binding `g4_run_id` makes a digest stale once a newer
    scheduled PASS exists; that is this PR's only replay bound. A pure state
    digest repeats when state returns to an earlier shape (images on, off, on),
    so a nonce, a consumed-digest record or a stage-charter binding is needed if
    an approval must not be replayable within one drill week.
-3. **Credential model.** Which MongoDB user ops-run connects as before and
-   after G6 (`gogocash_ops_rw`, a per-person user, or a time-boxed break-glass
-   role), and how `OPS_RUN_MONGO_URI` is provisioned to the service.
+3. **Credential model.** Preview **K-D6** (`d4p-preview-decisions`) uses a
+   dedicated preview-only Mongo user for `OPS_RUN_MONGO_URI`, least
+   privilege per the g6-identities plan. Production still chooses which
+   MongoDB user ops-run connects as before and after G6 (`gogocash_ops_rw`,
+   a per-person user, or a time-boxed break-glass role), and how
+   `OPS_RUN_MONGO_URI` is provisioned to the service.
 4. **Where pre-apply dumps live and when they are deleted.** ops-run now takes
    a field-only dump itself, before the first write of every irreversible step
    (see [Pre-apply dumps](#pre-apply-dumps)), and apply fails closed until a

@@ -113,7 +113,7 @@ These are hard blockers too. #3012's issue body omits them:
 | [G1](./zero-loss-plan.md#21-gates) (#3031), the processor and transfer update                                                                  | No production-derived byte is processed before G1 and G2. G1 lists the database vendor (PlanetScale, under A1) and discloses the 72 h windows of G5. |
 | [G2](./zero-loss-plan.md#21-gates) (#2785), the credential remediation and branch protection                                                   | No production credential exists before G2. Erratum 8 sets the branch settings G2 checks.                                                             |
 | [G3](./zero-loss-plan.md#21-gates) (#3024), `gogocash-prod` created                                                                            | The load target and the `etl_loader`, `verify_ro` and `bridge_rw` roles, per the [G3 checklist](./g3-checklist.md).                                  |
-| [G4](./zero-loss-plan.md#21-gates), a scheduled restore-drill PASS no older than 7 days                                                        | `ops-run --apply` refuses without it (exit 4). It fails closed until the founder decides the G4 evidence source.                                     |
+| [G4](./zero-loss-plan.md#21-gates), a scheduled restore-drill PASS no older than 7 days                                                        | `ops-run --apply` refuses without it (exit 4). Preview **K-D5** picks `OPS_RUN_G4_SOURCE=github`. Production still needs the source set.              |
 | [G6](./zero-loss-plan.md#21-gates) and `bridge_cdc` (#3015)                                                                                    | The bridge's Mongo identity (section 9). #3015 schedules G6 before the first enforce-mode fence, not before D4.                                      |
 | The [§3.1](./zero-loss-plan.md#31-stage-d05-sensitive-field-disposition-gate-1--gate-2-before-full-snapshot-d2-d3-and-d4) archive rule (#3027) | D4 seeds only from an archive strictly newer than the last `purge-*` or `backfill-*` apply (section 5).                                              |
 | G0 (#3038 and the G0-b census)                                                                                                                 | If an unnamed writer is found, the G0 action blocks D4.                                                                                              |
@@ -124,7 +124,8 @@ have an image that only a founder dispatch of
 [`migration-image-publish.yml`](../../.depot/workflows/migration-image-publish.yml)
 (#3251) publishes: from a 40-hex main SHA, pushed by digest, scanned with
 Trivy, then tagged. Pin each Railway service to the digest the run's step
-summary prints, never the tag; the registry is founder decision 3042-F1.
+summary prints, never the tag; preview **K-D7** (3042-F1) records the
+registry in `d4p-preview-decisions` as `ghcr.io/mygogocash`.
 `compare` (#3017, with [decision 11](./zero-loss-plan.md#decision-11)) has no
 image or service yet, and its PlanetScale point-in-time provider is an
 interface the CLI refuses (section 10). The §14.2-B suite (#3018) is a
@@ -603,6 +604,7 @@ dates the archive (section 7).
 | `g1-processor-transfer-update` | The founder, when G1 is published                                 | 1       |
 | `g2-branch-protection`         | The founder, when G2's branch settings are in place               | 1       |
 | `w-1-synthetic-only-preview-waiver` | The founder, preview only, synthetic data only              | 1       |
+| `d4p-preview-decisions`        | The founder, K-D2–K-D9 preview defaults                       | checklist |
 | `g7-spend-headroom`            | The founder, from the Railway dashboard                           | 2       |
 | `oplog-retention`              | The founder's `ops-run oplog-retention` apply (G5)                | 3       |
 | `images-on`                    | The founder's `ops-run images-on` apply, one per database         | 4       |

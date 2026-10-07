@@ -69,13 +69,16 @@ rules of [CLAUDE.md §8](../../CLAUDE.md) apply in full.
       still requires G2 / [H0 step 3](./approved-program.md#h0-step-3) for
       production credentials. A W-1 PASS never unlocks a production
       credential or a production Mongo dump.
-- [ ] [Decision 2](./zero-loss-plan.md#decision-2) is re-checked for
-      PlanetScale (A1.3, Agent access row: UNVERIFIED): either no PlanetScale
-      MCP at all, or one that can reach `gogocash-preview` and nothing else.
-      In a new agent session, list the connected MCP servers and their tools.
-      Ledger the server names, and whether any tool can create, delete or
-      reach a database other than `gogocash-preview`. No agent touches
-      production-derived data either way.
+- [ ] [Decision 2](./zero-loss-plan.md#decision-2) / **K-D4** is founder-owned
+      and pending ([A1.14](./approved-program.md#amendment-a114),
+      `d4p-preview-decisions`). The founder scopes or disconnects the MCP
+      connectors. This must be done before `gogocash-preview` is created.
+      Either no PlanetScale MCP at all, or one that can reach
+      `gogocash-preview` and nothing else. In a new agent session, list the
+      connected MCP servers and their tools. Ledger the server names, and
+      whether any tool can create, delete or reach a database other than
+      `gogocash-preview`. No agent touches production-derived data either
+      way.
 - [ ] G7 (#3035) is recorded before any Railway service in step 10 is
       created. The database itself is not a Railway service, so G7 does not
       block steps 3 to 9.
@@ -85,16 +88,17 @@ rules of [CLAUDE.md §8](../../CLAUDE.md) apply in full.
       checklist runs first, the recommendation is to decide it here and have
       G3 follow the same route unless its ledger entry says why not.
 - [ ] The cluster size is chosen (decision brief below) and recorded in the
-      ledger entry.
+      ledger entry. **K-D2** (2026-10-07 16:51 ICT) picks Option A: PS-5 HA,
+      Postgres 18, AWS ap-southeast-1. Recorded in
+      `d4p-preview-decisions` ([A1.14](./approved-program.md#amendment-a114)).
 
 ### Decision brief: preview cluster size
 
-- **Recommended:** PS-5 HA, the A1.5 recommendation (a recommendation, not a
-  decision).
+- **Recommended:** PS-5 HA, the A1.5 recommendation.
 - **Expected output:** preview runs the production topology, so the D4-P
   drill and the chaos suite's failover case (#3018) run on preview itself.
 - **Main trade-off:** $10/mo more than a single node.
-- **Decision needed:** the founder picks A or B.
+- **Decision:** Option A (K-D2). Ledger `d4p-preview-decisions`.
 
 | Option          | Cluster                         | Monthly list | Expected output                           | Main trade-off                                                       |
 | --------------- | ------------------------------- | ------------ | ----------------------------------------- | -------------------------------------------------------------------- |
@@ -116,7 +120,7 @@ Use the Console of the route chosen in step 2.
 | Engine        | Postgres                                                                                                                 | Amendment A1                                                                                         |
 | Major version | **18** (PlanetScale create-screen default **18.6**). Do not select 17. There is no in-place major upgrade. | [A1.3](./approved-program.md#a13-mapping-neon-assumption-to-planetscale-postgres), Version row; [A1.10](./approved-program.md#amendment-a110) |
 | Region        | AWS ap-southeast-1 (Singapore)                                                                                           | A1.3, Region row                                                                                     |
-| Cluster       | The size chosen in step 2                                                                                                | A1.5                                                                                                 |
+| Cluster       | PS-5 HA (K-D2)                                                                                                           | A1.5; `d4p-preview-decisions`                                                                        |
 
 - [ ] Record the SKU and its monthly list price against the A1.5 preview row.
 - [ ] Do not create a branch, a service token or a password for any role other
@@ -324,7 +328,10 @@ this repository shows where today's preview data came from.
   stays clean.
 - **Main trade-off:** the current preview data is replaced; preview testers
   lose their accounts and history.
-- **Decision needed:** the founder picks A or B and ledgers it.
+- **Decision:** Option A (K-D3, 2026-10-07 16:51 ICT). Ledger
+  `d4p-preview-decisions`
+  ([A1.14](./approved-program.md#amendment-a114)). The private evidence
+  bucket (#3048) must exist before the preview backup.
 
 | Option          | Solution                                                                   | Expected output                                                         | Main trade-off                                                                                                                                                                        |
 | --------------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -412,6 +419,12 @@ node scripts/migration/d4p-workload.mjs --initiate --per-op 2 --out <file> --evi
 
 ## 13. Ledger entry
 
+- [ ] The preview defaults live in
+      [`ledger/entries/2026-10-07-d4p-preview-decisions.md`](./ledger/entries/2026-10-07-d4p-preview-decisions.md)
+      (`d4p-preview-decisions`, K-D2–K-D9). `result` stays
+      `PENDING-FOUNDER` until the founder fills `approval_quote`,
+      `approved_at` and `approver`. K-D4 must be done before step 3
+      creates `gogocash-preview`.
 - [ ] Copy [`ledger/TEMPLATE.md`](./ledger/TEMPLATE.md) to
       `entries/<date>-d4p-create-preview-database.md`: `environment: preview`,
       `plan_digest: none`, `run_id: dashboard`, and `post_counts` from the

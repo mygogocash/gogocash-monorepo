@@ -889,6 +889,76 @@ test("the generic template sends W-1 to the W-1 template", () => {
   assert.match(template, /w-1-synthetic-only-preview-waiver/);
 });
 
+test("the d4p-preview-decisions entry validates and is not PASS", () => {
+  const text = readFileSync(
+    join(repoLedger, "entries", "2026-10-07-d4p-preview-decisions.md"),
+    "utf8",
+  );
+  assert.deepEqual(validateEntry(text), []);
+  const fields = frontMatterFields(text);
+  assert.equal(fields.step_id, "d4p-preview-decisions");
+  assert.equal(fields.environment, "preview");
+  assert.equal(fields.result, "PENDING-FOUNDER");
+  assert.equal(fields.approval_quote, "PENDING-FOUNDER");
+  assert.equal(fields.approved_at, "PENDING-FOUNDER");
+  assert.equal(fields.approver, "PENDING-FOUNDER");
+  for (const token of [
+    "K-D2",
+    "K-D3",
+    "K-D4",
+    "K-D5",
+    "K-D6",
+    "K-D7",
+    "K-D8",
+    "K-D9",
+    "PENDING-FOUNDER",
+    "#3042",
+    "#3046",
+    "#3048",
+  ]) {
+    assert.match(text, new RegExp(token.replace("#", "\\#")));
+  }
+  assert.match(text, /founder-owned and pending/);
+  assert.match(text, /OPS_RUN_G4_SOURCE=github/);
+  assert.match(text, /--register-status any/);
+  assert.doesNotMatch(text, /^result:\s*PASS\s*$/m);
+});
+
+test("the D4-P docs point at d4p-preview-decisions for K-D2 through K-D9", () => {
+  const checklist = readFileSync(
+    fileURLToPath(
+      new URL("../docs/migration/d4p-preview-checklist.md", import.meta.url),
+    ),
+    "utf8",
+  );
+  const runbook = readFileSync(
+    fileURLToPath(
+      new URL("../docs/migration/d4p-run-runbook.md", import.meta.url),
+    ),
+    "utf8",
+  );
+  const program = readFileSync(
+    fileURLToPath(
+      new URL("../docs/migration/approved-program.md", import.meta.url),
+    ),
+    "utf8",
+  );
+  assert.match(checklist, /d4p-preview-decisions/);
+  assert.match(checklist, /K-D2/);
+  assert.match(checklist, /K-D3/);
+  assert.match(checklist, /K-D4/);
+  assert.match(runbook, /d4p-preview-decisions/);
+  assert.match(runbook, /K-D5/);
+  assert.match(runbook, /K-D8/);
+  assert.match(runbook, /K-D9 Q1/);
+  assert.match(runbook, /#3042 decisions 2, 4 and 5/);
+  assert.match(program, /amendment-a114/);
+  assert.match(program, /d4p-preview-decisions/);
+  assert.doesNotMatch(checklist, /ghcr\.io/);
+  assert.doesNotMatch(runbook, /ghcr\.io/);
+  assert.doesNotMatch(program, /ghcr\.io/);
+});
+
 test("the G1 checklist points at W-1 as a preview-only alternative", () => {
   const checklist = readFileSync(
     fileURLToPath(new URL("../docs/migration/g1-checklist.md", import.meta.url)),

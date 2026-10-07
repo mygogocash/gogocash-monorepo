@@ -524,6 +524,7 @@ While Mongo writes a table, PG enforces only what live Mongo also enforces. Anyt
 
 - **Source.** Preview Mongo: `test` plus any stray `gogocash` DB found by `listDatabases`. Sleep off on api-preview and mongo-preview.
 - **Gates.** G1 + G2, or a ledgered PASS `w-1-synthetic-only-preview-waiver` when preview holds synthetic data only. W-1 never applies to production or to real customer data.
+- **Preview defaults.** K-D2–K-D9 are the docs' recommended answers, ledgered as `d4p-preview-decisions` ([A1.14](./approved-program.md#amendment-a114)). K-D4 (MCP scope) is founder-owned and pending, and is required before `gogocash-preview` is created. #3042 decisions 2, 4 and 5, and #3046, stay not decided. The private evidence bucket (#3048) must exist before the preview backup.
 - **Target.** `gogocash-preview`.
 - **Scope:**
   - collMod storage impact;

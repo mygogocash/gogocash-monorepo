@@ -98,9 +98,20 @@ on them as on entries.
   [entries/2026-10-07-w-1-synthetic-only-preview-waiver.md](entries/2026-10-07-w-1-synthetic-only-preview-waiver.md).
   It is not `PASS`: `approval_quote`, `approved_at` and `approver` stay
   `PENDING-FOUNDER` until the founder fills them. Founder merge of the
-  entry's PR is the approval record (D5 waived). A PASS W-1 lets the D4-P
+  entry's PR is the approval record (D5 waived).   A PASS W-1 lets the D4-P
   preview tracker treat `prereq-g1` and `prereq-g2` as MET; production
   G1/G2 stay required for any real customer data.
+- A D4-P preview-defaults fill uses [TEMPLATE.md](TEMPLATE.md) with
+  `step_id: d4p-preview-decisions` and `environment: preview`. The
+  2026-10-07 fill is
+  [entries/2026-10-07-d4p-preview-decisions.md](entries/2026-10-07-d4p-preview-decisions.md).
+  It records K-D2 through K-D9 (the docs' recommended defaults, 2026-10-07
+  16:51 ICT). It is not `PASS`: `approval_quote`, `approved_at` and
+  `approver` stay `PENDING-FOUNDER` until the founder fills them. K-D4
+  (MCP scope) stays founder-owned and pending, and is required before
+  `gogocash-preview` is created. #3042 decisions 2, 4 and 5, and #3046,
+  stay not decided. #3048: the private evidence bucket must exist before
+  the preview backup.
 
 ## Approval (D5 waived)
 
