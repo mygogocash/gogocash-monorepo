@@ -453,21 +453,6 @@ export class TrackingTapService implements OnModuleInit {
     }
   }
 
-  /** Yesterday's Bangkok-day drop count for the ops email. Never throws. */
-  async droppedCountForDay(day: string): Promise<number> {
-    try {
-      const row = (await this.dropCountModel
-        .findOne({ day })
-        .select('count')
-        .lean()) as { count?: number } | null;
-      return typeof row?.count === 'number' && Number.isFinite(row.count)
-        ? row.count
-        : 0;
-    } catch {
-      return 0;
-    }
-  }
-
   recordSuccess(context: TrackingTapContext): void {
     this.enqueue(context, 'success', undefined);
   }

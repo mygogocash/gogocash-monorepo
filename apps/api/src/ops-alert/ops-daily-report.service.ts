@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 
@@ -17,6 +17,7 @@ import {
   OfferDocument,
   type OfferSource,
 } from 'src/offer/schemas/offer.schema';
+import { TRACKING_TAP_DROP_COUNTS_COLLECTION } from 'src/tracking-tap/schemas/tracking-tap-drop-count.schema';
 import {
   FAILED_TAPS_READER,
   type FailedTapsReader,
@@ -28,7 +29,6 @@ import {
   type OpsAlertVars,
 } from './ops-alert-event.catalog';
 import { OpsAlertService } from './ops-alert.service';
-import { TrackingTapService } from 'src/tracking-tap/tracking-tap.service';
 
 /**
  * Rows listed in the email. The counts above the table are never trimmed.
@@ -265,19 +265,12 @@ export class OpsDailyReportService {
     @InjectModel(Offer.name) private readonly offerModel: Model<OfferDocument>,
     private readonly opsAlerts: OpsAlertService,
     @Inject(FAILED_TAPS_READER) private readonly taps: FailedTapsReader,
-    // #3109 — optional so unit harnesses that omit it still send the report.
-    @Optional() private readonly trackingTaps?: TrackingTapService,
   ) {}
 
   async sendDailyReport(
     now: Date = new Date(),
   ): Promise<{ status: 'sent' | 'skipped' | 'failed' }> {
     const window = bangkokDayWindow(now);
-    const yesterdayKey = new Date(
-      window.yesterdayStart.getTime() + BANGKOK_OFFSET_MS,
-    )
-      .toISOString()
-      .slice(0, 10);
     const [claims, refresh, failedTaps, droppedTaps] = await Promise.all([
       this.section('unsent claims', () => this.readUnsentClaims()),
       this.section('multi-partner refresh', () =>
@@ -289,10 +282,11 @@ export class OpsDailyReportService {
           to: window.todayStart,
         }),
       ),
-      this.section('dropped taps', async () =>
-        this.trackingTaps
-          ? this.trackingTaps.droppedCountForDay(yesterdayKey)
-          : 0,
+      // #3109 — collection-name read (same pattern as failed taps / claims).
+      // Do not import TrackingTapModule: OpsAlertModule must stay free of
+      // TrackingTapModel so its wiring specs can compile without a live DB.
+      this.section('dropped taps', () =>
+        this.readDroppedTaps(window.yesterdayStart),
       ),
     ]);
 
@@ -330,6 +324,23 @@ export class OpsDailyReportService {
       );
       return null;
     }
+  }
+
+  /**
+   * #3109 — durable counter of taps dropped when the write queue was full.
+   * Keys match TrackingTapService's Bangkok-day `day` field (YYYY-MM-DD).
+   */
+  private async readDroppedTaps(yesterdayStart: Date): Promise<number> {
+    const day = new Date(yesterdayStart.getTime() + BANGKOK_OFFSET_MS)
+      .toISOString()
+      .slice(0, 10);
+    const row = await this.offerModel.db
+      .collection<{ day: string; count: number }>(
+        TRACKING_TAP_DROP_COUNTS_COLLECTION,
+      )
+      .findOne({ day });
+    const count = Number(row?.count);
+    return Number.isFinite(count) && count > 0 ? count : 0;
   }
 
   /** Claims at New (`pending`), grouped per shop. Never a member field. */

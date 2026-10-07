@@ -174,10 +174,11 @@ export const MONEY_FIELD_INVENTORY: readonly MoneyFieldEntry[] = [
   // ── conversions (W7 money core; ledger currency THB or USD) ──────────────
   ...(
     [
-      ['sale_amount', 193, 'Order value reported by the network.'],
-      ['payout', 196, 'Cashback credited to the member.'],
-      ['base_payout', 199, 'Base component of payout.'],
-      ['bonus_payout', 202, 'Bonus component of payout.'],
+      // Lines shift when #3109 tap_* snapshot fields land above the money block.
+      ['sale_amount', 212, 'Order value reported by the network.'],
+      ['payout', 215, 'Cashback credited to the member.'],
+      ['base_payout', 218, 'Base component of payout.'],
+      ['bonus_payout', 221, 'Bonus component of payout.'],
     ] as const
   ).map(([field, line, note]): MoneyFieldEntry => ({
     collection: 'conversions',
@@ -197,22 +198,22 @@ export const MONEY_FIELD_INVENTORY: readonly MoneyFieldEntry[] = [
     collection: 'conversions',
     field: 'upsize_max_cap_snapshot',
     assetScale: byCurrency('catalog_currency', MARKET_SCALES),
-    source: `${CONVERSION}:158`,
+    source: `${CONVERSION}:177`,
     note: 'Upsize-event Max cap saved at intake (#2845), in the catalogue currency like catalog_max_cap.',
   },
   {
     collection: 'conversions',
     field: 'terms_max_cap',
     assetScale: byCurrency('currency', LEDGER_SCALES),
-    source: `${CONVERSION}:176`,
+    source: `${CONVERSION}:195`,
     note: 'Purchase-time Max cap snapshot (#3106). Omitted when the purchase was fee-only.',
   },
   ...(
     [
-      ['original_sale_amount', 214],
-      ['original_payout', 217],
-      ['original_base_payout', 220],
-      ['original_bonus_payout', 223],
+      ['original_sale_amount', 233],
+      ['original_payout', 236],
+      ['original_base_payout', 239],
+      ['original_bonus_payout', 242],
     ] as const
   ).map(([field, line]): MoneyFieldEntry => ({
     collection: 'conversions',
@@ -225,8 +226,8 @@ export const MONEY_FIELD_INVENTORY: readonly MoneyFieldEntry[] = [
     collection: 'conversions',
     field: 'legacy_point_amount',
     assetScale: POINTS,
-    // Line moves when #3106 terms_* fields land above it on the schema.
-    source: `${CONVERSION}:431`,
+    // Line moves when #3106 terms_* / #3109 tap_* fields land above it.
+    source: `${CONVERSION}:450`,
     note: 'Legacy purchase points pinned by the reconciliation writer.',
   },
 
