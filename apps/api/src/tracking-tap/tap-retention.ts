@@ -22,11 +22,7 @@ const TAP_CONFIRMED_STATUSES = ['paid'] as const;
 const TAP_REJECTED_STATUSES = ['rejected'] as const;
 
 /** Open / in-flight statuses that must never TTL-delete the tap. */
-const TAP_PENDING_STATUSES = [
-  'pending',
-  'approved',
-  'pending_review',
-] as const;
+const TAP_PENDING_STATUSES = ['pending', 'approved', 'pending_review'] as const;
 
 export type TapRetentionOutcome =
   { kind: 'keep' } | { kind: 'expire_at'; at: Date };

@@ -369,7 +369,7 @@ describe("every committed partial filter", () => {
       "withdraws.uniq_withdraw_solana_attempt_signature":
         "nested-filter solana_attempts.signature",
     });
-    expect(translated).toBe(59);
+    expect(translated).toBe(60);
     expect(filters).toHaveLength(63);
   });
 
