@@ -1,7 +1,15 @@
 # Admin panel → Expo migration plan (end to end)
 
-**Status:** approved by the founder 2026-08-09 with the tradeoffs below stated
-and accepted. This is the executable plan. Every count is measured, not
+> **SUPERSEDED 2026-10-07.** Founder Kunanon asked to remove native admin.
+> `apps/admin-native` is deleted. Next.js `apps/admin` is the only admin.
+> Do not treat this plan as current work. The API native-session and
+> native-write kill switches remain fail-closed until a separate security
+> review retires them. The Next.js headless grid flag
+> (`apps/admin/src/lib/grid/gridFlag.ts`) still says "Phase 1 of the Expo
+> migration" — that premise is dead; the flag itself was left in place.
+
+**Status (historical):** approved by the founder 2026-08-09 with the tradeoffs below stated
+and accepted. This was the executable plan. Every count is measured, not
 estimated; two earlier risk claims were wrong and are corrected in place.
 
 ## Decision and accepted tradeoffs

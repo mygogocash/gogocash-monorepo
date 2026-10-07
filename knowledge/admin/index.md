@@ -3,13 +3,14 @@ type: Index
 title: Admin
 description: Conventions for the Next.js admin app, and the mock-mode trap that hides real bugs.
 tags: [audience:internal, admin]
-timestamp: 2026-07-26T00:00:00Z
+timestamp: 2026-10-07T00:00:00Z
 ---
 
 # Admin
 
-`apps/admin`, Next.js on port 3000. Operators use it to manage offers, brands,
-banners, and quests.
+`apps/admin`, Next.js on port 3000, is the **only** admin. The Expo app
+`apps/admin-native` was deleted on 2026-10-07 (founder request). Operators
+use Next.js admin to manage offers, brands, banners, and quests.
 
 **Read [mock-mode](./mock-mode.md) first.** It is the single most common reason
 an admin change "works" locally and changes nothing for real users.

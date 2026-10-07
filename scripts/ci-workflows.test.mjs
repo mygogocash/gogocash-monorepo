@@ -6816,26 +6816,22 @@ test('ci.yml exposes a single ci-gate aggregation job', () => {
   assert.match(read(CI), /^\s{2}ci-gate:/m, 'ci.yml must define a ci-gate job (the one status check to require)');
 });
 
-test('ci.yml and pre-push gate the admin-native workspace', () => {
+test('ci.yml and pre-push do not gate a removed admin-native workspace', () => {
   const ci = stripComments(read(CI));
   const hook = read(PRE_PUSH);
 
-  // A mistyped filter name yields a permanently-skipped job, and ci-gate has
-  // `if: always()`, so a skipped job reads as green forever.
-  assert.match(ci, /adminNative: \$\{\{ steps\.filter\.outputs\.adminNative \}\}/);
-  assert.match(ci, /adminNative:\s*\n\s*- 'apps\/admin-native\/\*\*'/);
-  assert.match(ci, /npm run typecheck -w @gogocash\/admin-native/);
-  assert.match(ci, /npm run test:coverage -w @gogocash\/admin-native/);
+  // Founder 2026-10-07: Expo admin `apps/admin-native` is deleted. A leftover
+  // path filter, job, or `set -eu` ADMIN_NATIVE flag would skip-green or
+  // abort every push.
+  assert.doesNotMatch(ci, /adminNative/);
+  assert.doesNotMatch(ci, /apps\/admin-native/);
+  assert.doesNotMatch(ci, /@gogocash\/admin-native/);
+  assert.doesNotMatch(ci, /^\s{2}admin-native:/m);
 
-  // pre-push is the MANDATORY gate (CI is advisory on the Free plan), and it
-  // runs `set -eu`. ADMIN_NATIVE must be initialised in BOTH arms of the
-  // ROOT_CONFIG branch or an unbound variable aborts every push for everyone.
-  assert.match(hook, /API=1; APP=1; ADMIN=1; ADMIN_NATIVE=1;/);
-  assert.match(hook, /API=0; APP=0; ADMIN=0; ADMIN_NATIVE=0/);
-  assert.match(hook, /touched '\^apps\/admin-native\/' && ADMIN_NATIVE=1/);
-  assert.match(hook, /npm run typecheck -w @gogocash\/admin-native/);
-  assert.match(hook, /npm run test:coverage -w @gogocash\/admin-native/);
-})
+  assert.doesNotMatch(hook, /ADMIN_NATIVE/);
+  assert.doesNotMatch(hook, /apps\/admin-native/);
+  assert.doesNotMatch(hook, /@gogocash\/admin-native/);
+});
 
 test('ci.yml runs the api specs when a pinned migration artifact changes (#3039)', () => {
   // inbound-manifest.json, freeze-manifest.json (#3011) and tx-sites.md are
@@ -7162,7 +7158,7 @@ test('pg is allowed only in migration workspaces (decision 17)', () => {
   // through the back door.
   const DRIVERS = ['pg', 'pg-pool', 'postgres'];
   const FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'];
-  for (const workspace of ['apps/api', 'apps/app', 'apps/admin', 'apps/admin-native']) {
+  for (const workspace of ['apps/api', 'apps/app', 'apps/admin']) {
     const manifest = JSON.parse(read(`${workspace}/package.json`));
     for (const field of FIELDS) {
       for (const driver of DRIVERS) {

@@ -72,17 +72,12 @@ test("only Expo tooling depends on node-forge", () => {
   );
 });
 
-test("neither app enables expo-updates code signing", () => {
-  for (const config of [
-    "apps/app/app.config.js",
-    "apps/admin-native/app.config.js",
-  ]) {
-    assert.doesNotMatch(
-      read(config),
-      /codeSigning(Certificate|Metadata)/,
-      `${config} enables expo-updates code signing, which verifies manifest signatures with node-forge; the CVE-2026-85393 waiver no longer holds`,
-    );
-  }
+test("the customer app does not enable expo-updates code signing", () => {
+  assert.doesNotMatch(
+    read("apps/app/app.config.js"),
+    /codeSigning(Certificate|Metadata)/,
+    "apps/app/app.config.js enables expo-updates code signing, which verifies manifest signatures with node-forge; the CVE-2026-85393 waiver no longer holds",
+  );
 });
 
 test("API and admin manifests do not declare node-forge or Expo tooling", () => {

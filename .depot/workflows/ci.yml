@@ -51,7 +51,6 @@ jobs:
       app: ${{ steps.filter.outputs.app }}
       appPackages: ${{ steps.filter.outputs.appPackages }}
       admin: ${{ steps.filter.outputs.admin }}
-      adminNative: ${{ steps.filter.outputs.adminNative }}
       opsRun: ${{ steps.filter.outputs.opsRun }}
       syncBridge: ${{ steps.filter.outputs.syncBridge }}
       migrationCompare: ${{ steps.filter.outputs.migrationCompare }}
@@ -135,11 +134,8 @@ jobs:
               - 'packages/tsconfig/**'
             admin:
               - 'apps/admin/**'
-            # Second Expo app. The trailing `/` in the `admin:` filter above is
-            # load-bearing: `apps/admin/**` must never be shortened to
-            # `apps/admin`, or these two workspaces silently share one gate.
-            adminNative:
-              - 'apps/admin-native/**'
+            # Keep the trailing `/`. `apps/admin` as a prefix would also match
+            # a future sibling folder.
             # The Gate-2 runner (#3042). Its ledger-draft tests validate
             # against the #3043 checker, so a checker change runs them too.
             # Its g6-roles-drift check (#3015) imports the G6 role generator,
@@ -398,18 +394,6 @@ jobs:
       - run: npx turbo run typecheck --filter=gogocash-admin
       - run: npm run lint:ci -w gogocash-admin
       - run: npm run test:coverage -w gogocash-admin
-
-  admin-native:
-    name: admin-native · typecheck + tests
-    needs: changes
-    if: needs.changes.outputs.adminNative == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
-    runs-on: depot-ubuntu-24.04-4
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.depot/actions/setup-node-monorepo
-      - run: npm run typecheck -w @gogocash/admin-native
-      - run: npm run test:coverage -w @gogocash/admin-native
 
   mcp:
     name: mcp · tests

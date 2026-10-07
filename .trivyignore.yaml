@@ -17,7 +17,7 @@ vulnerabilities:
       only in developer and build tooling (iOS certificate parsing for
       `expo run:ios`, and the expo-updates codesigning CLI). Neither app
       enables expo-updates code signing (no codeSigningCertificate in
-      apps/app or apps/admin-native app.config.js), so no update manifest
+      apps/app/app.config.js), so no update manifest
       signature is verified with node-forge, and the app's JavaScript runtime
       does not import it. No apps/api or apps/admin code imports it. The
       mechanical pins live in scripts/node-forge-reachability.test.mjs.
@@ -45,8 +45,8 @@ vulnerabilities:
       pkg:npm/braces@3.0.3, required by micromatch and by chokidar 3.6.0.
       micromatch is required only by fast-glob (through globby, through the
       root devDependency repomix) and by metro-file-map and
-      @expo/metro-file-map (Metro and Expo CLI tooling for apps/app and
-      apps/admin-native); chokidar 3.6.0 serves firebase-tools, an apps/admin
+      @expo/metro-file-map (Metro and Expo CLI tooling for apps/app);
+      chokidar 3.6.0 serves firebase-tools, an apps/admin
       devDependency. Every caller passes braces a glob pattern from developer
       configuration, never a matched path or request data. apps/api and the
       packages/* workspaces declare none of these packages and no apps/api

@@ -1,16 +1,14 @@
 # Admin design system — phase progress
 
+> **2026-10-07:** Expo admin `apps/admin-native` is deleted. Next.js
+> `apps/admin` is the only admin. The log below is historical (design-system
+> work on the removed Expo app). Do not run the typecheck/test commands.
+
 Execution state for the plan approved on 2026-08-11
 (`~/.claude/plans/role-design-context-stateful-sloth.md`).
 
-**Build/verify commands** (this repo has no root `build`/`check` script; per
-workspace):
-
-```bash
-npm run typecheck -w @gogocash/admin-native
-npm test -w @gogocash/admin-native
-npm run test:coverage -w @gogocash/admin-native   # 60% floors on src/**/*.ts
-```
+**Build/verify commands:** the `@gogocash/admin-native` workspace is gone.
+Do not run typecheck/test against it. Next.js `apps/admin` remains.
 
 CI is **Depot** (`.depot/workflows/`), not GitHub Actions. `.github/workflows/`
 is deliberately empty. The pre-deploy-verify check-run reports `failure` while
@@ -246,7 +244,10 @@ Ordered by value per unit of effort, not by phase letter.
 
 ## admin-native is decoupled from production releases, not deleted
 
-Founder decision: **decouple, keep the code.** Deleting the app was considered and
+> **Superseded 2026-10-07:** the Expo app is now deleted. The API native-session
+> surface described below still ships fail-closed in `gogocash-api`.
+
+Founder decision (then): **decouple, keep the code.** Deleting the app was considered and
 declined — the audit findings below explain why deletion would not have bought the
 safety it appeared to.
 

@@ -3,7 +3,7 @@ type: Policy
 title: Security baseline
 description: Pillar 1 — zero-trust input, zero secret leaks, auditable money operations.
 tags: [audience:internal, practice, security, money-path]
-timestamp: 2026-07-28T00:00:00Z
+timestamp: 2026-10-07T00:00:00Z
 ---
 
 # Security baseline
@@ -130,7 +130,7 @@ image-size 2.0.2 exists; the advisory range still covers every published
 release through 2.0.2, so there is still no pin to land. Next moved
 16.2.12 → 16.3.1; the vendored `next/dist/compiled/image-size` copy is still
 present and still has no `version` field. Lockfile parents now include
-`apps/app` and `apps/admin-native` `@react-native/community-cli-plugin` as
+`apps/app` `@react-native/community-cli-plugin` as
 well as `@expo/metro`. `.trivyignore.yaml` expiry moved to 2026-10-08 with
 a new reachability paragraph; `scripts/image-size-reachability.test.mjs`
 makes the lockfile/policy pins fail CI if they drift.
@@ -217,7 +217,7 @@ Dependabot dismissals never expire, so treat `.trivyignore.yaml` `expired_at`
 versions move.
 
 **Not reachable from any deployed customer/API runtime.** The lockfile copy is
-reachable at *build* time from `apps/app` and `apps/admin-native` through
+reachable at *build* time from `apps/app` through
 `@expo/metro` and `@react-native/community-cli-plugin` into `metro > image-size`.
 `apps/api` and `apps/admin` do not declare image-size. Neither
 `apps/api/Dockerfile` nor `apps/admin/Dockerfile` copies `apps/app/package.json`

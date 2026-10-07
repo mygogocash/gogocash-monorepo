@@ -532,7 +532,7 @@ describe("pure helpers", () => {
       ["apps/app/src/a.ts", "apps/app"],
       ["apps/api/src/a.ts", "apps/api"],
       ["apps/admin/src/a.ts", "apps/admin"],
-      ["apps/admin-native/src/a.ts", "other"],
+      ["apps/ops-run/src/a.ts", "other"],
       ["packages/money/src/a.ts", "packages"],
       ["packages/README.md", "packages"],
       ["scripts/a.mjs", "tooling/CI"],

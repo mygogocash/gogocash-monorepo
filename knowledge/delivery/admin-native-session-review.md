@@ -1,12 +1,18 @@
 ---
 type: Policy
 title: Security review packet — native admin session
-description: Reviewed native-admin session boundary, server write gate, refresh-token replay handling, and the remaining preview and device acceptance evidence.
+description: Expo admin client deleted 2026-10-07. Remaining API native-session kill switches stay fail-closed; this packet is that contract, not a live client.
 tags: [audience:internal, delivery, security]
-timestamp: 2026-08-09T00:00:00Z
+timestamp: 2026-10-07T00:00:00Z
 ---
 
 # Security review packet — native admin session
+
+> **2026-10-07:** the Expo admin client `apps/admin-native` is deleted. Next.js
+> `apps/admin` is the only admin. This packet remains the contract for the
+> **API** native-session and native-write kill switches, which still ship in
+> `gogocash-api` and stay fail-closed. Retiring those endpoints is a separate
+> security-reviewed change; do not enable `ADMIN_NATIVE_*` flags.
 
 **Issue #1652 review result (2026-08-09):** the code boundary is now suitable
 for a preview build with native writes still disabled. This is not production
