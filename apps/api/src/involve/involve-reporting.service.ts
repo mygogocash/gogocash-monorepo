@@ -12,6 +12,7 @@ import { buildUserConversionScopeFilter } from 'src/withdraw/conversion-user-id.
 import { buildConversionOfferLookupVariables } from 'src/withdraw/conversion-offer-identity.util';
 import { buildConversionPayoutStages } from 'src/withdraw/conversion-payout-stages';
 import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
+import { attachRejectionMemberFieldsToRows } from 'src/rejection-reason/rejection-reason.member';
 
 /**
  * Read-only Mongo reports served under `/involve`: the member's purchase list
@@ -192,6 +193,14 @@ export class InvolveReportingService {
             aff_sub4: 1,
             aff_sub5: 1,
             affiliate_remarks: 1,
+            // #3131 — typed rejection reason; notice attached below.
+            rejection_reason_type: 1,
+            offer_name_display: {
+              $ifNull: [
+                '$offer.offer_name_display',
+                { $ifNull: ['$offer.offer_name', null] },
+              ],
+            },
             base_payout: 1,
             bonus_payout: 1,
             conversion_status: 1,
@@ -223,6 +232,11 @@ export class InvolveReportingService {
         },
       ])
       .exec();
+    // #3131 — same member notice fields as list-check.
+    const conversionsWithRejection = attachRejectionMemberFieldsToRows(
+      allConversions as Record<string, unknown>[],
+      (user as { locale?: string } | null)?.locale,
+    );
     // const fee = await this.feeRateModel.findOne().exec();
 
     // const conversationByUser = [];
@@ -238,7 +252,7 @@ export class InvolveReportingService {
     //   const payout = conversion.payoutNew || 0;
     //   conversationByUser.push({ ...conversion, payout: payout });
     // }
-    const totalUSDApproved = await allConversions
+    const totalUSDApproved = await conversionsWithRejection
       ?.filter((ele) => ele.conversion_status === 'approved')
       ?.reduce(async (accPromise, item) => {
         const acc = await accPromise;
@@ -262,7 +276,7 @@ export class InvolveReportingService {
         }
       }, 0);
 
-    const totalUSDPending = await allConversions
+    const totalUSDPending = await conversionsWithRejection
       ?.filter((ele) => ele.conversion_status === 'pending')
       .reduce(async (accPromise, item) => {
         const acc = await accPromise;
@@ -286,7 +300,7 @@ export class InvolveReportingService {
         }
       }, 0);
 
-    const totalTHBPending = await allConversions
+    const totalTHBPending = await conversionsWithRejection
       ?.filter((ele) => ele.conversion_status === 'pending')
       .reduce(async (accPromise, item) => {
         const acc = await accPromise;
@@ -310,7 +324,7 @@ export class InvolveReportingService {
         }
       }, 0);
 
-    const totalTHBApproved = await allConversions
+    const totalTHBApproved = await conversionsWithRejection
       ?.filter((ele) => ele.conversion_status === 'approved')
       .reduce(async (accPromise, item) => {
         const acc = await accPromise;
@@ -331,15 +345,15 @@ export class InvolveReportingService {
       }, 0);
 
     return {
-      data: allConversions,
+      data: conversionsWithRejection,
       totalUSD: { pending: totalUSDPending, approved: totalUSDApproved },
       totalTHB: { pending: totalTHBPending, approved: totalTHBApproved },
       pagination: {
-        total: allConversions.length,
+        total: conversionsWithRejection.length,
         limit: payload?.limit || 10,
         page: payload?.page || 1,
         totalPages: Math.ceil(
-          allConversions.length / Number(payload?.limit || 10),
+          conversionsWithRejection.length / Number(payload?.limit || 10),
         ),
       },
     };

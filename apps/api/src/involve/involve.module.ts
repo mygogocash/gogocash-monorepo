@@ -44,6 +44,7 @@ import {
   InvolveShop,
   InvolveShopSchema,
 } from 'src/involve-xtra/schemas/involve-shop.schema';
+import { RejectionReasonModule } from 'src/rejection-reason/rejection-reason.module';
 
 @Module({
   imports: [
@@ -69,6 +70,9 @@ import {
     // #2873 — tap record for the Involve front doors. Leaf module (Mongoose
     // only), so it cannot join the Sponsor/Affiliate cycle.
     TrackingTapModule,
+    // #3131 — stamp rejection_reason_type at ingest; optional on the service
+    // so older wirings no-op rather than crash.
+    RejectionReasonModule,
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
       { name: Deeplink.name, schema: DeeplinkSchema },

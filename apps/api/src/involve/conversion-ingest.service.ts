@@ -73,6 +73,7 @@ import { QuestProvisionalScoreCoordinator } from 'src/quest-provisional-score/qu
 import { SponsorAttributionService } from 'src/sponsor/sponsor-attribution.service';
 import { NetworkSource } from 'src/affiliate/affiliate-provider.interface';
 import { isReleasableOriginalConversionStatus } from 'src/common/conversion-status';
+import { RejectionReasonService } from 'src/rejection-reason/rejection-reason.service';
 
 /**
  * Phase D — Involve echoes back the aff_sub2 we stamp on the click as the
@@ -162,6 +163,8 @@ const INTERNAL_ATTRIBUTION_FIELDS = [
   'terms_max_cap',
   'terms_member_rate',
   'terms_snapshot_at',
+  // #3131: typed rejection reason is ours; stampAndQueue writes it after strip.
+  'rejection_reason_type',
   // `market` is deliberately NOT stripped here. It cannot be injected: both
   // postback lanes build their payload through `mapPostbackQueryToConversion`,
   // an explicit field whitelist, and the admin lane builds its payload
@@ -312,6 +315,10 @@ export class ConversionIngestService {
     @Optional()
     @InjectModel(FeeRate.name)
     private readonly feeRateModel?: Model<FeeRate>,
+    // #3131 — stamp rejection_reason_type + queue unmapped notes. Optional so
+    // hand-built test constructors and older wirings stay boot-safe.
+    @Optional()
+    private readonly rejectionReasons?: RejectionReasonService,
   ) {}
 
   /**
@@ -1102,6 +1109,10 @@ export class ConversionIngestService {
     }
     const priced = pricing.priced;
 
+    // #3131 — stamp reason type onto rejected rows before persist so the
+    // lifecycle write carries it. Original affiliate_remarks are untouched.
+    await this.stampRejectionReason(priced);
+
     const isAuthoritativePull =
       lifecycleOptions.adapter === 'authoritative_pull';
 
@@ -1206,6 +1217,14 @@ export class ConversionIngestService {
         }`,
       );
     }
+  }
+
+  /** #3131 — typed rejection reason + unmapped-note queue. No-op when unwired. */
+  private async stampRejectionReason(
+    conversion: Record<string, unknown>,
+  ): Promise<void> {
+    if (!this.rejectionReasons) return;
+    await this.rejectionReasons.stampAndQueue(conversion);
   }
 
   /**

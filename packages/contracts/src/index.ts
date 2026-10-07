@@ -233,6 +233,14 @@ export type {
   MissingOrderEvidenceRejectionReason,
 } from "./missing-order-evidence.ts";
 export {
+  REJECTION_NOTICE_CONNECTOR,
+  REJECTION_REASON_LABELS,
+  REJECTION_REASON_TYPES,
+  formatRejectionNotice,
+  isRejectionReasonType,
+} from "./rejection-reason-types.ts";
+export type { RejectionReasonType } from "./rejection-reason-types.ts";
+export {
   CATEGORY_ICON_KEYS,
   CATEGORY_ICON_LABELS,
   CATEGORY_ICON_OPTIONS,

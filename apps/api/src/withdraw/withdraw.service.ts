@@ -82,6 +82,7 @@ import {
   memberStatusKey,
   type MemberConversionStatus,
 } from 'src/common/member-conversion-status';
+import { attachRejectionMemberFieldsToRows } from 'src/rejection-reason/rejection-reason.member';
 import { isBoundedAdminMoneyAmount } from 'src/common/admin-money-amount';
 import {
   AWAITING_PAYOUT_DETAILS,
@@ -1952,6 +1953,8 @@ export class WithdrawService {
             aff_sub4: 1,
             aff_sub5: 1,
             affiliate_remarks: 1,
+            // #3131 — typed rejection reason; notice is attached in JS below.
+            rejection_reason_type: 1,
             base_payout: 1,
             bonus_payout: 1,
             conversion_status: 1,
@@ -1998,7 +2001,6 @@ export class WithdrawService {
         },
       ])
       .exec();
-
     // #3107 D1 — server sends member ladder words so older app builds show
     // Pending for partner-approved-not-paid. Quarantined stays `quarantined`
     // so #3095 pending_review UX still distinguishes holds from Failed.
@@ -2034,10 +2036,17 @@ export class WithdrawService {
       };
     });
 
+    // #3131 — server-side reason type + "<Brand> notice: …" in User.locale so
+    // older app builds get the typed line without a client release.
+    const allConversionsWithRejection = attachRejectionMemberFieldsToRows(
+      memberFacingConversions as Record<string, unknown>[],
+      (user as { locale?: string } | null)?.locale,
+    ) as typeof memberFacingConversions;
+
     const groupedByStatus: Record<
       string,
       { count: number; totalPayout: number; items: any[] }
-    > = memberFacingConversions.reduce(
+    > = allConversionsWithRejection.reduce(
       (acc, item) => {
         // #3107 D1/D3 — bucket by member ladder. Confirmed is published as
         // `approved` (and `paid` on the row) so existing Total Accumulated
@@ -2292,7 +2301,7 @@ export class WithdrawService {
         pending: withdrawSumByCurrencyPending,
         approved: withdrawSumByCurrencyApproved,
       },
-      allConversions: memberFacingConversions,
+      allConversions: allConversionsWithRejection,
       // Allowlisted projection — see `admin-user-summary.ts`. This used to be
       // `{ email, mobile }`, which left the admin page rendering an em dash for
       // every other field and let `Account created` fall through to the linked

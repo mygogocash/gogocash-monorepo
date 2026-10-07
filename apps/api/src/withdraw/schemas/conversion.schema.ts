@@ -185,6 +185,15 @@ export class Conversion {
   @Prop({ required: false })
   affiliate_remarks: string;
 
+  /**
+   * #3131 / #3127 D4 — typed rejection reason stamped at ingest from the
+   * partner note (and HQ override maps). Original note stays in
+   * `affiliate_remarks`. Absent on non-rejected rows and on historical rows
+   * ingested before the stamp; the member read path classifies when missing.
+   */
+  @Prop({ type: String, required: false })
+  rejection_reason_type?: string;
+
   // Financial
   @Prop({ required: true, default: 'THB' })
   currency: string;

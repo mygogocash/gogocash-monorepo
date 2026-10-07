@@ -10,6 +10,7 @@ import { User } from 'src/user/schemas/user.schema';
 import { Deeplink } from './schemas/deeplink.schema';
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 import { SponsorAttributionModule } from 'src/sponsor/sponsor-attribution.module';
+import { RejectionReasonModule } from 'src/rejection-reason/rejection-reason.module';
 import { InvolveModule } from './involve.module';
 import { InvolveMintQuotaService } from './involve-mint-quota.service';
 import { InvolveReportingService } from './involve-reporting.service';
@@ -79,6 +80,8 @@ describe('InvolveModule wiring', () => {
     // #2464 — confirmed-CPA observer. Leaf module only (not SponsorModule) so
     // Involve→Sponsor→Affiliate→Optimise cannot TDZ at module load.
     ['SponsorAttributionModule', SponsorAttributionModule],
+    // #3131 — rejection reason stamp. Optional on ConversionIngestService.
+    ['RejectionReasonModule', RejectionReasonModule],
   ])('imports %s for an @Optional() ingest dependency', (_label, module) => {
     expect(importedModules()).toContain(module);
   });

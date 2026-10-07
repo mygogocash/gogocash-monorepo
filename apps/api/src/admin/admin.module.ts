@@ -113,6 +113,7 @@ import {
 import { StuckReservationAdminController } from './stuck-reservations/stuck-reservation-admin.controller';
 import { AdminMoneyOperationsController } from './money-operations/admin-money-operations.controller';
 import { UntaggedOrdersAdminController } from './untagged-orders/untagged-orders-admin.controller';
+import { RejectionReasonModule } from 'src/rejection-reason/rejection-reason.module';
 import { UniversalSearchController } from './universal-search/universal-search.controller';
 import { UniversalSearchService } from './universal-search/universal-search.service';
 import { AdminMoneyOperationsService } from './money-operations/admin-money-operations.service';
@@ -425,6 +426,8 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
     AdminGoGoPassModule,
     // Group links into a brand with preview and undo (#2875): /admin/brand-grouping/*.
     BrandGroupingModule,
+    // #3131 — HQ unmapped rejection-note list + map API (no UI yet).
+    RejectionReasonModule,
   ],
   controllers: [
     AdminController,
