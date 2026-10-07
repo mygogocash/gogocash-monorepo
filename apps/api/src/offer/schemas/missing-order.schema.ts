@@ -179,6 +179,25 @@ export class MissionOrder {
   /** Partner name the claim was sent to, frozen at submit time. */
   @Prop({ type: String, required: false, default: null })
   partner_submitted_to?: string | null;
+
+  // #3109 — tap snapshot copied at claim create (survives tap TTL).
+  @Prop({ type: Types.ObjectId, required: false })
+  tap_id?: Types.ObjectId;
+
+  @Prop({ type: Date, required: false })
+  tap_occurred_at?: Date;
+
+  @Prop({ type: String, required: false })
+  tap_partner?: string;
+
+  @Prop({ type: String, required: false })
+  tap_flow?: string;
+
+  @Prop({ type: String, required: false })
+  tap_client_platform?: string;
+
+  @Prop({ type: String, required: false })
+  tap_client_version?: string;
 }
 
 export const MissionOrderSchema = SchemaFactory.createForClass(MissionOrder);

@@ -145,6 +145,11 @@ export interface OpsAlertVars {
   /** Failed "Shop now" taps yesterday, Bangkok calendar day (#2873). */
   readonly failedTaps?: string;
   /**
+   * #3109 — taps dropped yesterday when the in-flight write queue was full
+   * (counts only; never a member).
+   */
+  readonly droppedTaps?: string;
+  /**
    * #3096 slice C — successful recorded taps in the completed Bangkok week
    * (or `Not available yet` while tap recording has no data).
    */
@@ -566,6 +571,7 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     ...optionalRow('Failed', vars.refreshFailed, 2),
     ...optionalRow('Not refreshed today', vars.refreshNotRun, 2),
     ...optionalRow('Failed taps yesterday', vars.failedTaps, 3),
+    ...optionalRow('Dropped taps yesterday (queue full)', vars.droppedTaps, 3),
   ],
   // One table for all three sections: the first column says which.
   tableHeader: ['Section', 'Shop', 'Partner', 'Country', 'Result'],

@@ -17,6 +17,7 @@ import {
   OfferDocument,
   type OfferSource,
 } from 'src/offer/schemas/offer.schema';
+import { TRACKING_TAP_DROP_COUNTS_COLLECTION } from 'src/tracking-tap/schemas/tracking-tap-drop-count.schema';
 import {
   FAILED_TAPS_READER,
   type FailedTapsReader,
@@ -85,6 +86,8 @@ export interface OpsDailyReportInput {
   readonly claims: ClaimsSection | null;
   readonly refresh: RefreshSection | null;
   readonly failedTaps: FailedTapsReport | null;
+  /** #3109 — queue-full drop count for yesterday; null when unread. */
+  readonly droppedTaps?: number | null;
 }
 
 interface ClaimGroupRow {
@@ -230,6 +233,13 @@ export function buildOpsDailyReport(input: OpsDailyReportInput): {
     }
   }
 
+  // 4. #3109 — taps dropped when the write queue was saturated.
+  if (input.droppedTaps === null) {
+    vars.droppedTaps = COULD_NOT_READ;
+  } else if (typeof input.droppedTaps === 'number') {
+    vars.droppedTaps = String(input.droppedTaps);
+  }
+
   if (table.length > MAX_TABLE_ROWS) {
     vars.overflowCount = String(table.length - MAX_TABLE_ROWS);
   }
@@ -261,7 +271,7 @@ export class OpsDailyReportService {
     now: Date = new Date(),
   ): Promise<{ status: 'sent' | 'skipped' | 'failed' }> {
     const window = bangkokDayWindow(now);
-    const [claims, refresh, failedTaps] = await Promise.all([
+    const [claims, refresh, failedTaps, droppedTaps] = await Promise.all([
       this.section('unsent claims', () => this.readUnsentClaims()),
       this.section('multi-partner refresh', () =>
         this.readRefresh(window.todayStart),
@@ -272,12 +282,19 @@ export class OpsDailyReportService {
           to: window.todayStart,
         }),
       ),
+      // #3109 — collection-name read (same pattern as failed taps / claims).
+      // Do not import TrackingTapModule: OpsAlertModule must stay free of
+      // TrackingTapModel so its wiring specs can compile without a live DB.
+      this.section('dropped taps', () =>
+        this.readDroppedTaps(window.yesterdayStart),
+      ),
     ]);
 
     const { vars, table } = buildOpsDailyReport({
       claims,
       refresh,
       failedTaps,
+      droppedTaps,
     });
     // Sent every day, including a quiet one: the report arriving is how the
     // team knows the worker and the 05:00 refresh are alive.
@@ -307,6 +324,23 @@ export class OpsDailyReportService {
       );
       return null;
     }
+  }
+
+  /**
+   * #3109 — durable counter of taps dropped when the write queue was full.
+   * Keys match TrackingTapService's Bangkok-day `day` field (YYYY-MM-DD).
+   */
+  private async readDroppedTaps(yesterdayStart: Date): Promise<number> {
+    const day = new Date(yesterdayStart.getTime() + BANGKOK_OFFSET_MS)
+      .toISOString()
+      .slice(0, 10);
+    const row = await this.offerModel.db
+      .collection<{ day: string; count: number }>(
+        TRACKING_TAP_DROP_COUNTS_COLLECTION,
+      )
+      .findOne({ day });
+    const count = Number(row?.count);
+    return Number.isFinite(count) && count > 0 ? count : 0;
   }
 
   /** Claims at New (`pending`), grouped per shop. Never a member field. */

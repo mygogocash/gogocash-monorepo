@@ -9,7 +9,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 
 import { actorKeyForUserId } from 'src/analytics/actor-key';
 import { AffiliateTrackingService } from 'src/affiliate/affiliate-tracking.service';
@@ -18,6 +18,7 @@ import {
   TrackingTapService,
 } from 'src/tracking-tap/tracking-tap.service';
 import type { TapClient } from 'src/tracking-tap/tap-client';
+import { withTapSubId } from 'src/tracking-tap/tap-id';
 
 import {
   AttributionEvent,
@@ -137,6 +138,9 @@ export class SponsorGoService {
       location = dest.toString();
     } else {
       // #2873 — one tap row per mint attempt, success or failure.
+      // #3109 — stamp aff_sub3 AFTER mint + click_id overlay (never bare ObjectId).
+      const tapId =
+        this.trackingTaps?.allocateTapId?.() ?? new Types.ObjectId();
       const tap: TrackingTapContext = {
         flow: 'sponsor_go',
         partner: String(link.affiliate_network || campaign.source || 'unknown'),
@@ -145,15 +149,19 @@ export class SponsorGoService {
         merchantId: campaign.merchant_id ?? null,
         startedAtMs: Date.now(),
         client,
+        tapId,
       };
       try {
-        location = await this.mintAndOverlay(
-          link,
-          campaign,
-          mission,
-          userId,
-          clickId,
-          code,
+        location = withTapSubId(
+          await this.mintAndOverlay(
+            link,
+            campaign,
+            mission,
+            userId,
+            clickId,
+            code,
+          ),
+          tapId,
         );
       } catch (error) {
         this.recordTap(tap, error);

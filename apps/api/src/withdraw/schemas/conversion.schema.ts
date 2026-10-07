@@ -109,6 +109,25 @@ export class Conversion {
   @Prop({ required: false })
   aff_sub5: string;
 
+  // #3109 — tap snapshot (survives tap TTL). Counts/ids only; never a URL.
+  @Prop({ type: Types.ObjectId, required: false })
+  tap_id?: Types.ObjectId;
+
+  @Prop({ type: Date, required: false })
+  tap_occurred_at?: Date;
+
+  @Prop({ type: String, required: false })
+  tap_partner?: string;
+
+  @Prop({ type: String, required: false })
+  tap_flow?: string;
+
+  @Prop({ type: String, required: false })
+  tap_client_platform?: string;
+
+  @Prop({ type: String, required: false })
+  tap_client_version?: string;
+
   // Parsed user reference (recommended)
   @Prop({ type: Types.ObjectId, required: false, index: true })
   user_id?: Types.ObjectId;

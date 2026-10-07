@@ -8,6 +8,7 @@ import { InvolveModule } from 'src/involve/involve.module';
 import { SponsorModule } from 'src/sponsor/sponsor.module';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { TrackingTap } from './schemas/tracking-tap.schema';
+import { TrackingTapDropCount } from './schemas/tracking-tap-drop-count.schema';
 import { TrackingTapModule } from './tracking-tap.module';
 import { TrackingTapService } from './tracking-tap.service';
 
@@ -40,6 +41,7 @@ describe('TrackingTapModule wiring (#2873)', () => {
     expect(tokens).toEqual(
       expect.arrayContaining([
         getModelToken(TrackingTap.name),
+        getModelToken(TrackingTapDropCount.name),
         getModelToken(Offer.name),
       ]),
     );

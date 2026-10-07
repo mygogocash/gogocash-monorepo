@@ -77,7 +77,10 @@ describe('AffiliateTrackingService tracking taps (#2873)', () => {
       service.mintForUserWithinBudget(request, userId, 1_000),
     ).resolves.toEqual({
       status: 'ready',
-      deeplink: 'https://tracking.example/m',
+      // #3109 — client-facing URL carries secured aff_sub3 after mint.
+      deeplink: expect.stringMatching(
+        /^https:\/\/tracking\.example\/m\?aff_sub3=t_[0-9a-f]{24}$/,
+      ),
     });
     await new Promise((r) => setImmediate(r));
     expect(taps.recordSuccess).toHaveBeenCalledWith(
