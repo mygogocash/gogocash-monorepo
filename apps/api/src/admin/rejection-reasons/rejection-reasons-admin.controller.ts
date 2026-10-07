@@ -26,7 +26,7 @@ import { RolesGuard } from '../roles.guard';
 import { isHqCountrySet } from '../scope/admin-geo-scope';
 import { AdminScopeService } from '../scope/admin-scope.service';
 
-export const REJECTION_REASONS_HQ_ONLY =
+const REJECTION_REASONS_HQ_ONLY =
   'Unmapped rejection notes are visible to head-office admins only.';
 
 class MapRejectionNoteDto {
