@@ -77,15 +77,20 @@ until its slice merges or its spike or rehearsal records a result.
 4. **The preview G6 role split** (#3015): a `bridge_cdc` principal holding the
    role and, once the G6 owner approves it, the proposed delta the bridge
    cannot start without (section 0); an `ops_barrier` principal; and the
-   ops-run principal of ops-run decision 3. `ops-run g6-roles-drift --environment
-   preview` PASS (exit 0); it needs `viewRole` on admin (ops-run decision 11).
-5. **The G4 evidence source**, decided by the founder with one line
-   (`OPS_RUN_G4_SOURCE`, [§1.5](#15-the-g4-evidence-source-selector)). Until
-   it is set, every `ops-run --apply`, on preview too, exits 4
+   ops-run principal of **K-D6** (a dedicated preview-only Mongo user for
+   `OPS_RUN_MONGO_URI`, least privilege per the g6-identities plan).
+   `ops-run g6-roles-drift --environment preview` PASS (exit 0); it needs
+   `viewRole` on admin (ops-run decision 11).
+5. **The G4 evidence source** is **K-D5**: `OPS_RUN_G4_SOURCE=github`
+   (GitHub check-runs plus a founder-supplied run id; ref PR #3365;
+   [§1.5](#15-the-g4-evidence-source-selector)). The latest scheduled
+   restore drill must PASS within 7 days or less. Until the line is set,
+   every `ops-run --apply`, on preview too, exits 4
    (`G4_EVIDENCE_SOURCE_NOT_CONFIGURED`).
 6. **Images and services (Gate 2).** Publish `sync-bridge`, `ops-run` and
-   `migration-loader` with `migration-image-publish.yml` from one main SHA,
-   create `sync-bridge-preview`, `ops-run-preview` and
+   `migration-loader` with `migration-image-publish.yml` from one main SHA
+   to the **K-D7** registry recorded in `d4p-preview-decisions`, create
+   `sync-bridge-preview`, `ops-run-preview` and
    `migration-loader-preview` from the digests the step summaries print, as
    the checklist's plan describes, and set each credential by name only
    ([production runbook §9](./d4-production-runbook.md#9-credentials)). The
@@ -100,7 +105,10 @@ selects a source. Leftover tokens without the selector do not enable G4.
 The ≤7-day freshness rule is applied after the adapter returns (exactly 7
 days is a PASS; one millisecond more is STALE).
 
-The founder chooses with one line on the ops-run service:
+**K-D5** (2026-10-07 16:51 ICT, `d4p-preview-decisions`) picks
+`OPS_RUN_G4_SOURCE=github`. The founder still sets that one line on the
+ops-run service, plus the companion names below. The other rows stay as
+alternatives, not the preview default.
 
 | Choice | Config line | Also set |
 | --- | --- | --- |
@@ -235,7 +243,8 @@ flags in [the loader README](../../apps/migration-loader/README.md#commands)):
    comes from the libpq `PG*` environment only: the direct port 5432 and
    `PGSSLMODE=verify-full`, which the loader requires for a TCP host. The
    default `--register-status signed` refuses every `proposed` row, which is
-   every committed row today (founder question 2).
+   every committed row today. **K-D9 Q2** uses `--register-status any` on
+   synthetic preview data only; production keeps `signed`.
 3. **`migration-loader verify`** as `verify_ro`, with the load's flags plus
    `--load-report <load-report.json>` and a new `--out`. Exit 0 means every
    gating check passed. Under the empty-oplog fallback, see section 4 step 3.
@@ -249,10 +258,12 @@ flags in [the loader README](../../apps/migration-loader/README.md#commands)):
 The production runbook's [stream open](./d4-production-runbook.md#8-stream-open)
 applies as written on preview. In order:
 
-1. **Schema.** The schema owner applies
+1. **Schema (K-D8).** The founder, as schema owner, applies
+   `packages/db/roles/roles.sql`, then
    `apps/sync-bridge/src/state/sync-schema.sql`, then
-   `apps/sync-bridge/src/state/control-schema.sql`, then `bridge_rw`'s grants,
-   which are not in the role manifest until #3026 (founder question 3).
+   `apps/sync-bridge/src/state/control-schema.sql`. `bridge_rw` grants come
+   from #3026 generated grants, not a hand-written list. Keep `backup_ro` as
+   the one-group design and the `bridge_cdc` delta as the #3015 docs state.
 2. **`init`, once per seeding archive**, in `sync-bridge-preview`, with the
    archive-meta line on stdin; add `--archive-key` only under the fallback.
    Keep the sha256 it prints for the ledger. How a one-off command reaches
@@ -346,9 +357,12 @@ that comes first; it is not this step.
 
 ## 9. A PlanetScale failover rehearsal while the bridge runs (Gate 2)
 
-This needs the PS-5 HA cluster the checklist recommends; a single node
-cannot fail over, so the rehearsal would need a throwaway HA cluster
-([approved program, preview trade-off](./approved-program.md#a15-revised-cost-rows-monthly-list-prices-2026-10-02-replace-with-p0-invoices)).
+K-D2 created preview as cluster B (PS-5 single node). This rehearsal
+needs HA, so resize `gogocash-preview` to cluster A before this drill.
+A single node cannot fail over
+([A1.15](./approved-program.md#amendment-a115);
+[approved program, preview trade-off](./approved-program.md#a15-revised-cost-rows-monthly-list-prices-2026-10-02-replace-with-p0-invoices)).
+Whether a single node can be resized to HA in place is UNVERIFIED.
 
 1. **Before:** lag 0, and writes flowing (preview journeys, or the workload
    once its preview mode exists). Note the writer epoch `status` prints.
@@ -474,6 +488,7 @@ founder's approval (founder question 7).
 | `g1-processor-transfer-update` | The founder, as a preview entry | gating (or via W-1) | 1 |
 | `g2-branch-protection` | The founder, as a preview entry | gating (or via W-1) | 1 |
 | `w-1-synthetic-only-preview-waiver` | The founder, preview only, synthetic data only | gating alternative to G1/G2 | 1 |
+| `d4p-preview-decisions` | The founder, K-D2–K-D9 defaults | not read (K-D4 blocks create) | checklist |
 | `oplog-retention` | The `ops-run oplog-retention` apply | not read | 2 |
 | `d4p-preimage-storage` (proposed) | The founder, from the two `preimage-storage` records | not read | 3 |
 | `images-on` | Each `ops-run images-on` apply, one per database | gating | 3 |
@@ -490,23 +505,29 @@ founder's approval (founder question 7).
 
 ## Open founder questions
 
-Each has a recommended answer.
+K-D2–K-D9 (2026-10-07 16:51 ICT, K-D2 changed 16:59 ICT to cluster B)
+are recorded in `d4p-preview-decisions`
+([A1.14](./approved-program.md#amendment-a114),
+[A1.15](./approved-program.md#amendment-a115)).
+Resize preview to cluster A before the D4-P exit failover drill.
+#3042 decisions 2, 4 and 5, and #3046, stay not decided. The private
+evidence bucket (#3048) must exist before the preview backup.
 
-1. **The preview seeding archive.** No service or issue owns
-   `mongo-backup-preview`. Recommended: #3014 owns it, with the production
-   backup script and a preview-only bucket, as the checklist's plan
-   describes.
-2. **The disposition register on preview.** The load refuses every
-   `proposed` row by default. Recommended: on the synthetic preview data of
-   the provenance decision only, run with `--register-status any` and ledger
-   it; production keeps `signed`.
-3. **`bridge_rw`'s grants before #3026.** Recommended: wait for #3026's
-   generated grants instead of a hand-written list.
-4. **The empty-oplog fallback.** Recommended: run the load's verify straight
-   after the load, before `init`, while the target equals the archive, and
-   hold only the checks after the stream opens with `status --wait-past`; and
-   add a loader flag that defers the post-load uniques until that wait
-   returns (#3022).
+1. **The preview seeding archive (K-D9 Q1, decided).** #3014 owns
+   `mongo-backup-preview`, with the production backup script and a
+   preview-only bucket, as the checklist's plan describes.
+2. **The disposition register on preview (K-D9 Q2, decided).** On the
+   synthetic preview data of the provenance decision only, run with
+   `--register-status any` and ledger it; production keeps `signed`.
+3. **`bridge_rw`'s grants (K-D8, decided).** Wait for #3026's generated
+   grants. For preview, the founder applies `roles.sql`, owns the schemas
+   and applies `sync-schema.sql`. Keep `backup_ro` as the one-group design
+   and the `bridge_cdc` delta as the #3015 docs state.
+4. **The empty-oplog fallback (K-D9 Q4, decided).** Run the load's verify
+   straight after the load, before `init`, while the target equals the
+   archive, and hold only the checks after the stream opens with
+   `status --wait-past`; and add a loader flag that defers the post-load
+   uniques until that wait returns (#3022).
 5. **The drill's hold and the streak.** The compare's typed check after a
    flip is not designed, and the plan sets no hold for a drill. Recommended:
    hold the drill's flip for at least one day with 0 lost and 0 stray writes,
@@ -514,8 +535,8 @@ Each has a recommended answer.
    has a flipped group.
 6. **The drill's group.** Recommended: one W1 market-config collection, the
    first real wave, with no money path.
-7. **The proposed step ids** `d4p-preimage-storage`, `d4p-failover-rehearsal`
-   and `d4p-flip-drill`. Recommended: approve them.
+7. **The proposed step ids (K-D9 Q7, decided).** Approve
+   `d4p-preimage-storage`, `d4p-failover-rehearsal` and `d4p-flip-drill`.
 8. **Coverage sources.** Once the preview workload mode writes to
    mongo-preview, the bridge's stream file counts those writes too.
    Recommended: then leave the workload file out of the preview evidence
