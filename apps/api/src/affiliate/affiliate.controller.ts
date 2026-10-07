@@ -122,6 +122,7 @@ export class AffiliateController {
     const outcome = await this.tracking.readMintStatus(
       dto,
       user?.sub as string,
+      readTapClient(req),
     );
     return this.respondWithOutcome(res, outcome);
   }

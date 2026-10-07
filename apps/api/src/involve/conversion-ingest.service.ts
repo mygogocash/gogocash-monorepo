@@ -5,7 +5,13 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { ClientSession, Model, Types } from 'mongoose';
+import {
+  ClientSession,
+  isValidObjectId,
+  Model,
+  type QueryFilter,
+  Types,
+} from 'mongoose';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { User } from 'src/user/schemas/user.schema';
@@ -56,6 +62,16 @@ import { QuestProvisionalScoreCoordinator } from 'src/quest-provisional-score/qu
 import { SponsorAttributionService } from 'src/sponsor/sponsor-attribution.service';
 import { NetworkSource } from 'src/affiliate/affiliate-provider.interface';
 import { isReleasableOriginalConversionStatus } from 'src/common/conversion-status';
+import { TrackingTapService } from 'src/tracking-tap/tracking-tap.service';
+import { parseTapIdFromAffSub3 } from 'src/tracking-tap/tap-id';
+import {
+  TRACKING_TAP_CONFIRMED_RETENTION_MS,
+  TRACKING_TAP_NO_ORDER_RETENTION_MS,
+  TRACKING_TAP_REJECTED_RETENTION_MS,
+  tapRetentionStatusFromConversionStatus,
+} from 'src/tracking-tap/tap-retention';
+import { TAP_SNAPSHOT_ATTRIBUTION_FIELDS } from 'src/tracking-tap/tap-snapshot';
+import { AffiliateMintReservation } from './schemas/affiliate-mint-reservation.schema';
 
 /**
  * Phase D — Involve echoes back the aff_sub2 we stamp on the click as the
@@ -137,6 +153,8 @@ const INTERNAL_ATTRIBUTION_FIELDS = [
   'catalog_currency',
   'catalog_policy_version',
   'user_id',
+  // #3109 — tap snapshot is ours; providers must not self-assert it.
+  ...TAP_SNAPSHOT_ATTRIBUTION_FIELDS,
   // #2845: the upsize Max cap decision is ours, written once after ingest by
   // `stampUpsizeMaxCapSnapshot`. No feed or replay may set or overwrite it.
   'upsize_window_matched',
@@ -255,6 +273,12 @@ export class ConversionIngestService {
     // #2464 — optional sponsor CPA observer. Missing module = no-op.
     @Optional()
     private readonly sponsorAttribution?: SponsorAttributionService,
+    // #3109 — optional: missing wire means no tap snapshot / retention update.
+    @Optional()
+    private readonly trackingTaps?: TrackingTapService,
+    @Optional()
+    @InjectModel(AffiliateMintReservation.name)
+    private readonly mintReservationModel?: Model<AffiliateMintReservation>,
   ) {}
 
   /**
@@ -977,8 +1001,9 @@ export class ConversionIngestService {
     };
 
     const linked = await this.applyActivationLinkage(payload);
+    const withTap = await this.applyTapLinkage(linked);
     const enriched = await this.stampRowMarket(
-      enrichConversionWithUserId(linked),
+      enrichConversionWithUserId(withTap),
     );
 
     // M0.2 (SEA expansion): the ledger prices THB/USD only. Local-currency
@@ -1060,6 +1085,7 @@ export class ConversionIngestService {
             priced as Record<string, unknown>,
           );
         }
+        this.finalizeTapRetention(sideEffectPayload as Record<string, unknown>);
       }
       return sideEffectPayload;
     }
@@ -1089,6 +1115,7 @@ export class ConversionIngestService {
           ? priced.lifecycle_transition_version
           : undefined,
     });
+    this.finalizeTapRetention(priced);
     return priced;
   }
 
@@ -1226,6 +1253,127 @@ export class ConversionIngestService {
       // money-path write. Log only a stable code — never the provider payload.
       this.logger.error(
         'quest_provisional_score_enqueue_failed code=post_persist_enqueue',
+      );
+    }
+  }
+
+  /**
+   * #3109 — resolve `aff_sub3=t_<tapId>` as a tracing id only. Copy key tap
+   * facts onto the order. Retention updates run after persist via
+   * {@link finalizeTapRetention}. Never a payment or activation receipt.
+   */
+  private async applyTapLinkage<
+    T extends { aff_sub3?: string } & Record<string, unknown>,
+  >(payload: T): Promise<T> {
+    if (!this.trackingTaps) return payload;
+    const tapId = parseTapIdFromAffSub3(payload.aff_sub3);
+    if (!tapId) return payload;
+
+    const snapshot = await this.trackingTaps.loadTapSnapshot(tapId);
+    if (!snapshot) return payload;
+
+    return {
+      ...payload,
+      tap_id: snapshot.tap_id,
+      tap_occurred_at: snapshot.tap_occurred_at,
+      tap_partner: snapshot.tap_partner,
+      tap_flow: snapshot.tap_flow,
+      ...(snapshot.tap_offer_id !== undefined
+        ? { tap_offer_id: snapshot.tap_offer_id }
+        : {}),
+      ...(snapshot.tap_client_platform
+        ? { tap_client_platform: snapshot.tap_client_platform }
+        : {}),
+      ...(snapshot.tap_client_version
+        ? { tap_client_version: snapshot.tap_client_version }
+        : {}),
+    };
+  }
+
+  /** #3109 — after a durable conversion write, keep tap + mint ledger by status. */
+  private finalizeTapRetention(row: Record<string, unknown>): void {
+    if (!this.trackingTaps) return;
+    const tapId =
+      row.tap_id instanceof Types.ObjectId
+        ? row.tap_id
+        : parseTapIdFromAffSub3(row.aff_sub3);
+    if (!tapId) return;
+    const retention = tapRetentionStatusFromConversionStatus(
+      row.conversion_status,
+    );
+    const conversionId =
+      row._id instanceof Types.ObjectId ? row._id : undefined;
+    this.trackingTaps.applyOrderRetention(tapId, retention, new Date(), {
+      conversionId,
+    });
+    void this.applyMintLedgerRetention(row, retention);
+  }
+
+  /**
+   * #3109 — mint ledger follows the same order-status windows as taps so a
+   * Pending order's mint evidence is not wiped at 90 days.
+   */
+  private async applyMintLedgerRetention(
+    payload: {
+      user_id?: unknown;
+      aff_sub1?: unknown;
+      offer_id?: unknown;
+    },
+    retention: ReturnType<typeof tapRetentionStatusFromConversionStatus>,
+  ): Promise<void> {
+    if (!this.mintReservationModel) return;
+    try {
+      const userHex =
+        payload.user_id instanceof Types.ObjectId
+          ? payload.user_id.toHexString()
+          : parseUserIdFromAffSub1(
+              typeof payload.aff_sub1 === 'string'
+                ? payload.aff_sub1
+                : undefined,
+            );
+      const offerId = Number(payload.offer_id);
+      if (!userHex || !isValidObjectId(userHex) || !Number.isFinite(offerId)) {
+        return;
+      }
+      const now = Date.now();
+      let expiresAt: Date | null;
+      switch (retention) {
+        case 'pending':
+          expiresAt = null;
+          break;
+        case 'confirmed':
+          expiresAt = new Date(now + TRACKING_TAP_CONFIRMED_RETENTION_MS);
+          break;
+        case 'rejected':
+          expiresAt = new Date(now + TRACKING_TAP_REJECTED_RETENTION_MS);
+          break;
+        case 'none':
+          expiresAt = new Date(now + TRACKING_TAP_NO_ORDER_RETENTION_MS);
+          break;
+        default: {
+          const _exhaustive: never = retention;
+          expiresAt = _exhaustive;
+        }
+      }
+      const filter: QueryFilter<AffiliateMintReservation> = {
+        user_id: new Types.ObjectId(userHex),
+        offer_id: offerId,
+        status: { $in: ['committed', 'provider_succeeded'] },
+      };
+      if (expiresAt === null) {
+        await this.mintReservationModel.updateMany(filter, {
+          $unset: { expires_at: '' },
+        });
+      } else {
+        await this.mintReservationModel.updateMany(filter, {
+          $set: { expires_at: expiresAt },
+        });
+      }
+    } catch (error) {
+      this.logger.warn(
+        `Mint ledger retention not updated: ${
+          error instanceof Error ? error.message : 'unknown error'
+        }`,
       );
     }
   }

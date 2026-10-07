@@ -1,5 +1,5 @@
 {
-  "contract_version": 2,
+  "contract_version": 3,
   "transform_version": 0,
   "relation": "v1",
   "namespace": {
@@ -127,6 +127,23 @@
     },
     {
       "segments": [
+        "expires_at"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
         "failure_code"
       ],
       "declared_types": [
@@ -204,6 +221,52 @@
       "type_tag": true,
       "money": null,
       "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "linked_claim_id"
+      ],
+      "declared_types": [
+        "mixed"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "ejson",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "ref:MissionOrder",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/tracking-tap/schemas/tracking-tap.schema.ts#TrackingTapSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "linked_conversion_id"
+      ],
+      "declared_types": [
+        "mixed"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "ejson",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "ref:Conversion",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/tracking-tap/schemas/tracking-tap.schema.ts#TrackingTapSchema"
+        }
+      ],
       "source": "code"
     },
     {
@@ -377,6 +440,25 @@
   ],
   "indexes": [
     {
+      "name": "tracking_tap_expires_at_v1",
+      "key": [
+        [
+          "expires_at",
+          1
+        ]
+      ],
+      "unique": false,
+      "sparse": false,
+      "partialFilterExpression": {
+        "expires_at": {
+          "$exists": true
+        }
+      },
+      "expireAfterSeconds": 0,
+      "source": "code",
+      "autoIndex_effective": true
+    },
+    {
       "name": "tracking_tap_member_offer_time_v1",
       "key": [
         [
@@ -403,6 +485,19 @@
       "autoIndex_effective": true
     },
     {
+      "name": "tracking_tap_occurred_at_v1",
+      "key": [
+        [
+          "occurred_at",
+          1
+        ]
+      ],
+      "unique": false,
+      "sparse": false,
+      "source": "code",
+      "autoIndex_effective": true
+    },
+    {
       "name": "tracking_tap_result_time_v1",
       "key": [
         [
@@ -416,20 +511,6 @@
       ],
       "unique": false,
       "sparse": false,
-      "source": "code",
-      "autoIndex_effective": true
-    },
-    {
-      "name": "tracking_tap_retention_90d_v1",
-      "key": [
-        [
-          "occurred_at",
-          1
-        ]
-      ],
-      "unique": false,
-      "sparse": false,
-      "expireAfterSeconds": 7776000,
       "source": "code",
       "autoIndex_effective": true
     }

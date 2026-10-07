@@ -7,6 +7,7 @@ import {
   TAP_CLIENT_VERSION_PATTERN,
   TapClientPlatform,
 } from '../tap-client';
+import { TRACKING_TAP_NO_ORDER_RETENTION_MS } from '../tap-retention';
 
 /**
  * #2873 — append-only record of every tracking-link tap, successful or not.
@@ -14,7 +15,8 @@ import {
  * `deeplinks` keeps successful links only, and the Involve mint ledger keeps one
  * row per member x link whose failure fields a later success wipes. Neither can
  * answer "how many taps failed yesterday, on which shop and partner". This
- * collection can: one row per tap attempt, never updated.
+ * collection can: one row per tap attempt, never updated except retention
+ * (`expires_at`) and the conversion/claim linkage fields from #3109.
  *
  * Readers: the 06:00 ops email (#2878, counts per shop and partner only, never
  * member details) and the backup-partner switch (#2880, per-member history for
@@ -25,13 +27,21 @@ import {
  * ObjectId, the same pseudonymous key `deeplinks` and the mint ledger already
  * hold. The app build (#3096) is a platform from a fixed list and a numeric
  * version only.
+ *
+ * #3109 — `_id` is the secured tap ID stamped into `aff_sub3` as `t_<hex>`.
+ * Retention is by order status via `expires_at` (not a blanket 90-day TTL on
+ * `occurred_at`).
  */
 export const TRACKING_TAP_COLLECTION = 'tracking_taps';
 
-/** 90 days, the same as the Involve mint ledger (#2873). */
-export const TRACKING_TAP_RETENTION_SECONDS = 90 * 24 * 60 * 60;
+/** Default no-order window (claim window), in seconds — used only as docs/tests. */
+export const TRACKING_TAP_RETENTION_SECONDS =
+  TRACKING_TAP_NO_ORDER_RETENTION_MS / 1000;
 
-export const TRACKING_TAP_TTL_INDEX = 'tracking_tap_retention_90d_v1';
+/** Non-TTL time index (oldest-row / window reads). Was the 90d TTL key name. */
+export const TRACKING_TAP_OCCURRED_AT_INDEX = 'tracking_tap_occurred_at_v1';
+/** Status-based purge (#3109): Mongo deletes when `expires_at` is in the past. */
+export const TRACKING_TAP_EXPIRES_AT_TTL_INDEX = 'tracking_tap_expires_at_v1';
 export const TRACKING_TAP_RESULT_TIME_INDEX = 'tracking_tap_result_time_v1';
 export const TRACKING_TAP_MEMBER_OFFER_TIME_INDEX =
   'tracking_tap_member_offer_time_v1';
@@ -59,9 +69,17 @@ export type TrackingTapDocument = HydratedDocument<TrackingTap>;
 // (same choice as RewardedAdPermitSchema). No production migration needed.
 @Schema({ collection: TRACKING_TAP_COLLECTION, versionKey: false })
 export class TrackingTap {
-  /** When the tap started (server clock, UTC). The TTL keys on this. */
+  /** When the tap started (server clock, UTC). */
   @Prop({ type: Date, required: true })
   occurred_at: Date;
+
+  /**
+   * #3109 — when Mongo may delete this row. Absent while an order is Pending
+   * (keep always). Set to occurred_at+90d when the tap has no order; reset from
+   * conversion status changes (Confirmed 30d / Rejected 90d).
+   */
+  @Prop({ type: Date, required: false })
+  expires_at?: Date;
 
   @Prop({ type: String, required: true, enum: [...TRACKING_TAP_FLOWS] })
   flow: TrackingTapFlow;
@@ -122,15 +140,32 @@ export class TrackingTap {
     match: TAP_CLIENT_VERSION_PATTERN,
   })
   client_version?: string;
+
+  /**
+   * #3109 — conversion this tap was copied onto (survives tap purge). Set at
+   * ingest when `aff_sub3=t_<id>` resolves; never a payment decision.
+   */
+  @Prop({ type: Types.ObjectId, required: false, ref: 'Conversion' })
+  linked_conversion_id?: Types.ObjectId;
+
+  /** #3109 — claim that copied this tap onto itself. */
+  @Prop({ type: Types.ObjectId, required: false, ref: 'MissionOrder' })
+  linked_claim_id?: Types.ObjectId;
 }
 
 export const TrackingTapSchema = SchemaFactory.createForClass(TrackingTap);
 
 TrackingTapSchema.index(
   { occurred_at: 1 },
+  { name: TRACKING_TAP_OCCURRED_AT_INDEX },
+);
+
+TrackingTapSchema.index(
+  { expires_at: 1 },
   {
-    name: TRACKING_TAP_TTL_INDEX,
-    expireAfterSeconds: TRACKING_TAP_RETENTION_SECONDS,
+    name: TRACKING_TAP_EXPIRES_AT_TTL_INDEX,
+    expireAfterSeconds: 0,
+    partialFilterExpression: { expires_at: { $exists: true } },
   },
 );
 

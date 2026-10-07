@@ -1581,6 +1581,17 @@ CREATE TABLE "catalog"."missionorders" (
   "seed_record_key" text,
   "source_updated_at" timestamptz(3),
   "status" text,
+  "tap_client_platform" text,
+  "tap_client_version" text,
+  "tap_flow" text,
+  "tap_id_ejson" json,
+  "tap_id" jsonb,
+  "tap_id_state" text CHECK ("tap_id_state" IN ('missing', 'null', 'empty', 'value')),
+  "tap_occurred_at" timestamptz(3),
+  "tap_offer_id__t" smallint,
+  "tap_offer_id" numeric,
+  "tap_offer_id_neg_zero" boolean,
+  "tap_partner" text,
   "updatedAt" timestamptz(3),
   "user_id_ejson" json,
   "user_id" jsonb,
@@ -1628,6 +1639,12 @@ BEGIN
   IF NEW."seed_record_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'seed_record_key'); END IF;
   IF NEW."source_updated_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source_updated_at'); END IF;
   IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."tap_client_platform" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tap_client_platform'); END IF;
+  IF NEW."tap_client_version" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tap_client_version'); END IF;
+  IF NEW."tap_flow" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tap_flow'); END IF;
+  IF NEW."tap_occurred_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tap_occurred_at'); END IF;
+  IF NEW."tap_offer_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tap_offer_id'); END IF;
+  IF NEW."tap_partner" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tap_partner'); END IF;
   IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
   RETURN NEW;
 END;
@@ -2431,6 +2448,7 @@ CREATE TABLE "catalog"."tracking_taps" (
   "countries_ejson" json,
   "countries" jsonb,
   "countries_state" text CHECK ("countries_state" IN ('missing', 'null', 'empty', 'value')),
+  "expires_at" timestamptz(3),
   "failure_code" text,
   "flow" text,
   "http_status__t" smallint,
@@ -2439,6 +2457,12 @@ CREATE TABLE "catalog"."tracking_taps" (
   "latency_ms__t" smallint,
   "latency_ms" numeric,
   "latency_ms_neg_zero" boolean,
+  "linked_claim_id_ejson" json,
+  "linked_claim_id" jsonb,
+  "linked_claim_id_state" text CHECK ("linked_claim_id_state" IN ('missing', 'null', 'empty', 'value')),
+  "linked_conversion_id_ejson" json,
+  "linked_conversion_id" jsonb,
+  "linked_conversion_id_state" text CHECK ("linked_conversion_id_state" IN ('missing', 'null', 'empty', 'value')),
   "merchant_id__t" smallint,
   "merchant_id" numeric,
   "merchant_id_neg_zero" boolean,
@@ -2466,16 +2490,19 @@ CREATE TABLE "catalog"."tracking_taps" (
   _row_hash bytea
 );
 
+CREATE INDEX "tracking_taps__tracking_tap_expires_at_v1" ON "catalog"."tracking_taps" ("expires_at") WHERE ("expires_at" IS NOT NULL OR 'expires_at' = ANY(_null_present));
+
 CREATE INDEX "tracking_taps__tracking_tap_member_offer_time_v1" ON "catalog"."tracking_taps" ("user_id", "offer_id", "occurred_at" DESC) WHERE "user_id_state" IN ('null', 'empty', 'value');
 
-CREATE INDEX "tracking_taps__tracking_tap_result_time_v1" ON "catalog"."tracking_taps" ("result", "occurred_at");
+CREATE INDEX "tracking_taps__tracking_tap_occurred_at_v1" ON "catalog"."tracking_taps" ("occurred_at");
 
-CREATE INDEX "tracking_taps__tracking_tap_retention_90d_v1" ON "catalog"."tracking_taps" ("occurred_at");
+CREATE INDEX "tracking_taps__tracking_tap_result_time_v1" ON "catalog"."tracking_taps" ("result", "occurred_at");
 
 CREATE FUNCTION "catalog"."tracking_taps__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
 BEGIN
   IF NEW."client_platform" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'client_platform'); END IF;
   IF NEW."client_version" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'client_version'); END IF;
+  IF NEW."expires_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'expires_at'); END IF;
   IF NEW."failure_code" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'failure_code'); END IF;
   IF NEW."flow" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'flow'); END IF;
   IF NEW."http_status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'http_status'); END IF;

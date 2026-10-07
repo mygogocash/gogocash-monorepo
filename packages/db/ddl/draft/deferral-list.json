@@ -1067,6 +1067,8 @@
           "client_version"
         ],
         "ref": [
+          {"path":"linked_claim_id","column":"linked_claim_id_ejson","location":"fidelity","model":"MissionOrder","target":"catalog.missionorders"},
+          {"path":"linked_conversion_id","column":"linked_conversion_id_ejson","location":"fidelity","model":"Conversion","target":"money_core.conversions"},
           {"path":"user_id","column":"user_id_ejson","location":"fidelity","model":"User","target":"identity.users"}
         ]
       }

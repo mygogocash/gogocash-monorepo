@@ -50,18 +50,13 @@ describe('AffiliateTrackingService tracking taps (#2873)', () => {
         : {
             recordSuccess: jest.fn(),
             recordFailure: jest.fn(),
-            observe: jest.fn((ctx: unknown, work: Promise<unknown>) =>
-              Promise.resolve(work).then(
-                (v) => {
-                  taps!.recordSuccess(ctx);
-                  return v;
-                },
-                (e) => {
-                  taps!.recordFailure(ctx, e);
-                  throw e;
-                },
-              ),
-            ),
+            // #3109 — ready answers go through deliverDeeplink (stamp + record).
+            deliverDeeplink: jest.fn((ctx: unknown, deeplink: string) => {
+              taps!.recordSuccess(ctx);
+              return deeplink.includes('aff_sub3=')
+                ? deeplink
+                : `${deeplink}${deeplink.includes('?') ? '&' : '?'}aff_sub3=t_507f1f77bcf86cd799439011`;
+            }),
           };
     const service = new AffiliateTrackingService(
       offerModel as never,
@@ -77,7 +72,8 @@ describe('AffiliateTrackingService tracking taps (#2873)', () => {
       service.mintForUserWithinBudget(request, userId, 1_000),
     ).resolves.toEqual({
       status: 'ready',
-      deeplink: 'https://tracking.example/m',
+      deeplink:
+        'https://tracking.example/m?aff_sub3=t_507f1f77bcf86cd799439011',
     });
     await new Promise((r) => setImmediate(r));
     expect(taps.recordSuccess).toHaveBeenCalledWith(
@@ -153,7 +149,7 @@ describe('AffiliateTrackingService tracking taps (#2873)', () => {
       taps: {
         recordSuccess: jest.fn(boom),
         recordFailure: jest.fn(boom),
-        observe: jest.fn(boom),
+        deliverDeeplink: jest.fn(boom),
       },
     });
     await expect(

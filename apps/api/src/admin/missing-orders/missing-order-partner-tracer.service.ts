@@ -11,7 +11,7 @@ import { resolveTrackingPeriod } from 'src/offer/tracking-period.util';
 import {
   TRACKING_TAP_MEMBER_OFFER_TIME_INDEX,
   TRACKING_TAP_RETENTION_SECONDS,
-  TRACKING_TAP_TTL_INDEX,
+  TRACKING_TAP_OCCURRED_AT_INDEX,
   TrackingTap,
 } from 'src/tracking-tap/schemas/tracking-tap.schema';
 
@@ -343,7 +343,7 @@ export class MissingOrderPartnerTracer {
         .sort({ occurred_at: 1 })
         .select('occurred_at')
         .maxTimeMS(FAILED_TAP_READ_MAX_TIME_MS)
-        .hint(TRACKING_TAP_TTL_INDEX)
+        .hint(TRACKING_TAP_OCCURRED_AT_INDEX)
         .lean()
         .exec()) as Pick<FailedTapRow, 'occurred_at'> | null;
       return oldest?.occurred_at instanceof Date ? oldest.occurred_at : null;

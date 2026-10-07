@@ -140,6 +140,8 @@ export interface OpsAlertVars {
   readonly refreshNotRun?: string;
   /** Failed "Shop now" taps yesterday, Bangkok calendar day (#2873). */
   readonly failedTaps?: string;
+  /** #3109 — taps dropped yesterday when the write queue was full (>200). */
+  readonly droppedTaps?: string;
   /**
    * A closed-vocabulary cause code, e.g. the Solana halt-latch `reason`
    * (contract v0 §7.8). A code, never evidence or a free-text error.
@@ -329,15 +331,21 @@ function countOf(value?: string): number {
 
 /** True when the daily report was handed any section at all. */
 function hasDailyReportData(vars: OpsAlertVars): boolean {
-  return [vars.unsentClaims, vars.refreshLinks, vars.failedTaps].some(
-    (v) => (v?.trim() ?? '') !== '',
-  );
+  return [
+    vars.unsentClaims,
+    vars.refreshLinks,
+    vars.failedTaps,
+    vars.droppedTaps,
+  ].some((v) => (v?.trim() ?? '') !== '');
 }
 
 function dailyReportUnreadable(vars: OpsAlertVars): boolean {
-  return [vars.unsentClaims, vars.refreshLinks, vars.failedTaps].some(
-    (v) => v?.trim() === DAILY_REPORT_COULD_NOT_READ,
-  );
+  return [
+    vars.unsentClaims,
+    vars.refreshLinks,
+    vars.failedTaps,
+    vars.droppedTaps,
+  ].some((v) => v?.trim() === DAILY_REPORT_COULD_NOT_READ);
 }
 
 /** Links the 05:00 refresh did not leave fresh: failed plus never refreshed. */
@@ -524,6 +532,8 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     if (stale > 0) parts.push(`${stale} partner link(s) not refreshed`);
     const taps = countOf(vars.failedTaps);
     if (taps > 0) parts.push(`${taps} failed tap(s) yesterday`);
+    const dropped = countOf(vars.droppedTaps);
+    if (dropped > 0) parts.push(`${dropped} dropped tap(s) yesterday`);
     if (parts.length > 0) return `Daily ops report — ${parts.join(', ')}`;
     if (dailyReportUnreadable(vars)) {
       return 'Daily ops report — some numbers could not be read';
@@ -555,6 +565,7 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     ...optionalRow('Failed', vars.refreshFailed, 2),
     ...optionalRow('Not refreshed today', vars.refreshNotRun, 2),
     ...optionalRow('Failed taps yesterday', vars.failedTaps, 3),
+    ...optionalRow('Dropped taps yesterday (queue full)', vars.droppedTaps, 3),
   ],
   // One table for all three sections: the first column says which.
   tableHeader: ['Section', 'Shop', 'Partner', 'Country', 'Result'],
@@ -563,6 +574,11 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     if (countOf(vars.unsentClaims) > 0) {
       out.push(
         'Claims not sent: open Missing Orders, filter by New, send each claim to the partner\'s claim tool, then press "Submit".',
+      );
+    }
+    if (countOf(vars.droppedTaps) > 0) {
+      out.push(
+        'Dropped taps: the tap write queue was full (>200). Check Mongo health; those clicks have no tap row.',
       );
     }
     const links = countOf(vars.refreshLinks);

@@ -28,6 +28,10 @@ import {
   type OpsAlertVars,
 } from './ops-alert-event.catalog';
 import { OpsAlertService } from './ops-alert.service';
+import {
+  TRACKING_TAP_DROP_COUNTS_COLLECTION,
+  bangkokDropDayKey,
+} from 'src/tracking-tap/tracking-tap.service';
 
 /**
  * Rows listed in the email. The counts above the table are never trimmed.
@@ -85,6 +89,8 @@ export interface OpsDailyReportInput {
   readonly claims: ClaimsSection | null;
   readonly refresh: RefreshSection | null;
   readonly failedTaps: FailedTapsReport | null;
+  /** #3109 — taps dropped when the in-flight write queue was full (>200). */
+  readonly droppedTaps: number | null;
 }
 
 interface ClaimGroupRow {
@@ -230,6 +236,13 @@ export function buildOpsDailyReport(input: OpsDailyReportInput): {
     }
   }
 
+  // 3b. #3109 — taps dropped when the write queue was saturated (>200).
+  if (input.droppedTaps === null) {
+    vars.droppedTaps = COULD_NOT_READ;
+  } else {
+    vars.droppedTaps = String(input.droppedTaps);
+  }
+
   if (table.length > MAX_TABLE_ROWS) {
     vars.overflowCount = String(table.length - MAX_TABLE_ROWS);
   }
@@ -261,7 +274,7 @@ export class OpsDailyReportService {
     now: Date = new Date(),
   ): Promise<{ status: 'sent' | 'skipped' | 'failed' }> {
     const window = bangkokDayWindow(now);
-    const [claims, refresh, failedTaps] = await Promise.all([
+    const [claims, refresh, failedTaps, droppedTaps] = await Promise.all([
       this.section('unsent claims', () => this.readUnsentClaims()),
       this.section('multi-partner refresh', () =>
         this.readRefresh(window.todayStart),
@@ -272,12 +285,16 @@ export class OpsDailyReportService {
           to: window.todayStart,
         }),
       ),
+      this.section('dropped taps', () =>
+        this.readDroppedTaps(window.yesterdayStart),
+      ),
     ]);
 
     const { vars, table } = buildOpsDailyReport({
       claims,
       refresh,
       failedTaps,
+      droppedTaps,
     });
     // Sent every day, including a quiet one: the report arriving is how the
     // team knows the worker and the 05:00 refresh are alive.
@@ -367,6 +384,18 @@ export class OpsDailyReportService {
       oldest,
       shops,
     };
+  }
+
+  /** #3109 — durable counter of taps dropped when the write queue was full. */
+  private async readDroppedTaps(yesterdayStart: Date): Promise<number> {
+    const day = bangkokDropDayKey(yesterdayStart);
+    const row = await this.offerModel.db
+      .collection<{ _id: string; count: number }>(
+        TRACKING_TAP_DROP_COUNTS_COLLECTION,
+      )
+      .findOne({ _id: day });
+    const count = Number(row?.count);
+    return Number.isFinite(count) && count > 0 ? count : 0;
   }
 
   /**

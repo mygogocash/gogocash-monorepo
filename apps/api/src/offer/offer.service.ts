@@ -3148,6 +3148,54 @@ export class OfferService implements OnApplicationBootstrap {
     }
     const evidenceRefs = storedEvidenceRefs;
 
+    // #3109 B2 — copy the member's latest successful tap onto the claim so
+    // the chain survives tap clean-up. Best-effort: a missing tap log never
+    // blocks filing.
+    let tapSnapshot: Record<string, unknown> = {};
+    try {
+      const latestTap = (await this.trackingTapModel
+        .findOne({
+          user_id: userObjectId,
+          offer_id: providerOfferId,
+          partner: offerSource,
+          result: 'success',
+        })
+        .sort({ occurred_at: -1 })
+        .select(
+          '_id occurred_at partner flow offer_id client_platform client_version',
+        )
+        .maxTimeMS(1_500)
+        .lean()
+        .exec()) as {
+        _id?: Types.ObjectId;
+        occurred_at?: Date;
+        partner?: string;
+        flow?: string;
+        offer_id?: number;
+        client_platform?: string;
+        client_version?: string;
+      } | null;
+      if (latestTap?._id && latestTap.occurred_at instanceof Date) {
+        tapSnapshot = {
+          tap_id: latestTap._id,
+          tap_occurred_at: latestTap.occurred_at,
+          tap_partner: latestTap.partner ?? offerSource,
+          tap_flow: latestTap.flow ?? 'unknown',
+          ...(typeof latestTap.offer_id === 'number'
+            ? { tap_offer_id: latestTap.offer_id }
+            : {}),
+          ...(latestTap.client_platform
+            ? { tap_client_platform: latestTap.client_platform }
+            : {}),
+          ...(latestTap.client_version
+            ? { tap_client_version: latestTap.client_version }
+            : {}),
+        };
+      }
+    } catch {
+      tapSnapshot = {};
+    }
+
     const missingOrder = new this.missionOrderModel({
       user_id: userObjectId,
       offer_id: offerObjectId,
@@ -3171,8 +3219,21 @@ export class OfferService implements OnApplicationBootstrap {
         payload.offer_id,
         orderId,
       ),
+      ...tapSnapshot,
     });
     const saved = await missingOrder.save();
+    if (tapSnapshot.tap_id instanceof Types.ObjectId) {
+      void this.trackingTapModel
+        .updateOne(
+          { _id: tapSnapshot.tap_id },
+          {
+            $unset: { expires_at: '' },
+            $set: { linked_claim_id: saved._id },
+          },
+        )
+        .exec()
+        .catch(() => undefined);
+    }
     if (this.analytics) {
       const daysSincePurchase = Math.floor(
         (Date.now() - purchaseDate.getTime()) / (24 * 60 * 60 * 1000),

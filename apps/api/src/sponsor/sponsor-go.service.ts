@@ -87,6 +87,20 @@ export class SponsorGoService {
     }
   }
 
+  /** #3109 — stamp aff_sub3 onto the redirect location and record the tap. */
+  private deliverTapLocation(
+    tap: TrackingTapContext,
+    location: string,
+  ): string {
+    try {
+      return this.trackingTaps
+        ? this.trackingTaps.deliverDeeplink(tap, location)
+        : location;
+    } catch {
+      return location;
+    }
+  }
+
   /**
    * Authed path only. Caller must refuse guests before invoking (no event write).
    */
@@ -147,19 +161,21 @@ export class SponsorGoService {
         client,
       };
       try {
-        location = await this.mintAndOverlay(
-          link,
-          campaign,
-          mission,
-          userId,
-          clickId,
-          code,
+        location = this.deliverTapLocation(
+          tap,
+          await this.mintAndOverlay(
+            link,
+            campaign,
+            mission,
+            userId,
+            clickId,
+            code,
+          ),
         );
       } catch (error) {
         this.recordTap(tap, error);
         throw error;
       }
-      this.recordTap(tap);
     }
 
     // Persist click only after a successful redirect target exists.

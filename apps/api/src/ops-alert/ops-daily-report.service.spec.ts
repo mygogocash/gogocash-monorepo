@@ -91,7 +91,12 @@ function harness(opts?: {
       return opts?.claims ?? CLAIM_GROUPS;
     },
   }));
-  const collection = jest.fn(() => ({ aggregate }));
+  const collection = jest.fn((name: string) => {
+    if (name === 'tracking_tap_drop_counts') {
+      return { findOne: async () => null };
+    }
+    return { aggregate };
+  });
   const find = jest.fn(() => ({
     select: () => ({
       lean: () => ({
@@ -155,6 +160,7 @@ describe('OpsDailyReportService.sendDailyReport', () => {
       refreshFailed: '1',
       refreshNotRun: '1',
       failedTaps: 'Not available yet',
+      droppedTaps: '0',
     });
   });
 
@@ -339,6 +345,7 @@ describe('buildOpsDailyReport', () => {
       claims: { total: 70, shops },
       refresh: { pairs: 0, rows: [] },
       failedTaps: { available: false },
+      droppedTaps: 0,
     });
     expect(table).toHaveLength(60);
     expect(vars.overflowCount).toBe('10');

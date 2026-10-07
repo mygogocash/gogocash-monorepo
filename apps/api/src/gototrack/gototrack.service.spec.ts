@@ -1981,7 +1981,16 @@ describe('GototrackService.activate tracking taps (#2873)', () => {
   } satisfies ActivationRequestDto;
 
   function taps() {
-    return { recordSuccess: jest.fn(), recordFailure: jest.fn() };
+    const recordSuccess = jest.fn();
+    const recordFailure = jest.fn();
+    return {
+      recordSuccess,
+      recordFailure,
+      deliverDeeplink: jest.fn((ctx: unknown, deeplink: string) => {
+        recordSuccess(ctx);
+        return deeplink;
+      }),
+    };
   }
 
   it('records a success with the resolved offer and merchant', async () => {
@@ -2059,6 +2068,9 @@ describe('GototrackService.activate tracking taps (#2873)', () => {
         throw new Error('recorder broke');
       },
       recordFailure: () => {
+        throw new Error('recorder broke');
+      },
+      deliverDeeplink: () => {
         throw new Error('recorder broke');
       },
     });

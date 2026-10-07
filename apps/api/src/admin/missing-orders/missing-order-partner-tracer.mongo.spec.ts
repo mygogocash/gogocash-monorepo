@@ -10,7 +10,7 @@ import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import {
   TRACKING_TAP_COLLECTION,
   TRACKING_TAP_MEMBER_OFFER_TIME_INDEX,
-  TRACKING_TAP_TTL_INDEX,
+  TRACKING_TAP_OCCURRED_AT_INDEX,
   TrackingTap,
   TrackingTapSchema,
 } from 'src/tracking-tap/schemas/tracking-tap.schema';
@@ -203,7 +203,7 @@ describeLocalMongo(
       const startReads = tapFinds.filter((command) => !isMemberRead(command));
       expect(startReads).toHaveLength(1);
       const command = startReads[0];
-      expect(command.hint).toBe(TRACKING_TAP_TTL_INDEX);
+      expect(command.hint).toBe(TRACKING_TAP_OCCURRED_AT_INDEX);
       // The driver may send the sort as a Map.
       const sort =
         command.sort instanceof Map
@@ -221,9 +221,9 @@ describeLocalMongo(
         },
         verbosity: 'executionStats',
       });
-      expect(selectedPlanUsesNamedIxscan(explain, TRACKING_TAP_TTL_INDEX)).toBe(
-        true,
-      );
+      expect(
+        selectedPlanUsesNamedIxscan(explain, TRACKING_TAP_OCCURRED_AT_INDEX),
+      ).toBe(true);
     });
   },
 );
