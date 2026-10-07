@@ -199,8 +199,10 @@ plan only when that plan was generated for the same name; otherwise compare
 the collection list, or regenerate the plan for the real name at the same
 commit.
 
-The ops-run check `g6-roles-drift` checks a server against the plan. It sends
-one `rolesInfo` with `showPrivileges` on `admin`, which the ops-run guard pins
+The ops-run steps `g6-roles-create` and `g6-roles-revoke` apply or drop that
+same locked plan behind a digest gate (dry-run by default; #3042). The ops-run
+check `g6-roles-drift` checks a server against the plan. It sends one
+`rolesInfo` with `showPrivileges` on `admin`, which the ops-run guard pins
 byte for byte, and compares the live custom roles with the plan the ops-run
 image generates for its target database from the lock and the ops-run
 manifests it ships. It reports missing and extra privileges per role as counts,
@@ -303,10 +305,20 @@ orders: a preview copy of the role split comes before D4-P.
    with a generated password before anything else changes, store it in the
    password manager, and confirm it can log in. It is the one principal the
    grants census exempts (`--exempt <user>@admin`).
-2. **Apply the roles.** Generate the plan and the mongosh script for the real
-   database name, review the plan and record its digest, then run the script as
-   the break-glass administrator. Run it a second time: every role must report
-   `updated`.
+2. **Apply the roles.** Prefer the digest-gated ops-run step from the image
+   built at the commit whose lock you are applying, as the break-glass
+   administrator:
+
+   ```sh
+   OPS_RUN_MONGO_URI=... node bin/ops-run.ts g6-roles-create --environment preview
+   OPS_RUN_MONGO_URI=... node bin/ops-run.ts g6-roles-create --apply \
+     --operator <name> --environment preview --confirm-plan-digest <plan_digest>
+   ```
+
+   Record the printed `plan_digest`. A second dry-run must show
+   `roles_to_create: 0` and `roles_to_update: 0`. The mongosh script from
+   `g6-roles.mjs --format mongosh` remains a fallback when ops-run is not yet
+   reachable; if you use it, run it twice so every role reports `updated`.
 3. **Per-consumer users at the #2785 rotation.** Create one user per consumer
    holding its role, during the #2785 credential rotation rather than as a
    separate change. Generate each password on the founder's machine and enter
@@ -347,14 +359,15 @@ orders: a preview copy of the role split comes before D4-P.
 7. **Re-apply when the lock changes (G6 step 5).** Whenever a merged change
    touches [`g6-plan.lock.json`](./g6-plan.lock.json), a collection or an
    ops-run grant moved. Before the deploy that ships it reaches an environment
-   whose roles are applied, regenerate the plan and the mongosh script for
-   that environment's database at the merged commit, apply them as in step 2,
-   and probe the changed roles as in step 6. Until then, a role without the new
-   collection gets code 13 on it. Then run `ops-run g6-roles-drift` against
-   that environment from the image built at the merged commit; it must PASS.
-   Until ops-run README decision 11 names the role that holds `viewRole`, run
-   it as the break-glass administrator. Record the new plan digest and the
-   check's counts in the ledger.
+   whose roles are applied, run `ops-run g6-roles-create` from the image built
+   at the merged commit as in step 2, and probe the changed roles as in step 6.
+   Until then, a role without the new collection gets code 13 on it. Then run
+   `ops-run g6-roles-drift` against that environment from the same image; it
+   must PASS. Until ops-run README decision 11 names the role that holds
+   `viewRole`, run the drift check as the break-glass administrator. Record
+   the new plan digest and the check's counts in the ledger. To tear the plan
+   roles down on a throwaway environment, use `ops-run g6-roles-revoke` the
+   same way (unplanned custom roles are never dropped).
 
 Ledger entries follow [TEMPLATE.md](./ledger/TEMPLATE.md), one per step and
 environment, with counts and digests only: the plan digest, users and custom

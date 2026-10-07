@@ -308,35 +308,52 @@ test("every write the ops-run guard allows besides update maps to an action the 
     ({ database, name }) => `${name}@${database}`,
   );
   // classifyCommand agrees with the map for every name in it. The guard
-  // allows insert only as the barrier insert, so that is what it classifies.
+  // allows insert only as the barrier insert, and createRole / updateRole /
+  // dropRole only for a g6-roles/v1 plan role, so those are what it classifies.
   const barrierInsert = {
     insert: "sync_barrier",
     documents: [{ _id: "barrier-20261004T101500Z-3f9a0c12", at: new Date(0) }],
   };
+  const roleUpsert = (verb) => ({
+    [verb]: "gogocash_ops_rw",
+    privileges: [],
+    roles: [],
+  });
   for (const write of writes) {
     const [name, database] = write.split("@");
-    assert.equal(
-      classifyCommand(
-        database,
-        name === "insert" ? barrierInsert : { [name]: "users" },
-      ).kind,
-      "write",
-      write,
-    );
+    const doc =
+      name === "insert"
+        ? barrierInsert
+        : name === "createRole" || name === "updateRole"
+          ? roleUpsert(name)
+          : name === "dropRole"
+            ? { dropRole: "gogocash_ops_rw" }
+            : { [name]: "users" };
+    assert.equal(classifyCommand(database, doc).kind, "write", write);
   }
   assert.deepEqual(writes.sort(), [
     "collMod@target",
+    "createRole@admin",
+    "dropRole@admin",
     "insert@target",
     "replSetResizeOplog@admin",
     "setClusterParameter@admin",
     "update@target",
+    "updateRole@admin",
   ]);
-  // update@target is gogocash_ops_rw's (find and update from the manifests)
-  // and insert@target the fixed ops_barrier role's (insert on sync_barrier
-  // only, lib/g6-roles.mjs). Each other write is authorized by the action of
-  // the same name: on the cluster for an admin command, on the target
-  // collection for collMod.
-  const otherRoles = new Set(["update@target", "insert@target"]);
+  // update@target is gogocash_ops_rw's (find and update from the manifests),
+  // insert@target the fixed ops_barrier role's (insert on sync_barrier only,
+  // lib/g6-roles.mjs), and createRole / updateRole / dropRole on admin the
+  // G6 role-plan steps' (break-glass today). Each other write is authorized
+  // by the action of the same name: on the cluster for an admin command, on
+  // the target collection for collMod.
+  const otherRoles = new Set([
+    "update@target",
+    "insert@target",
+    "createRole@admin",
+    "updateRole@admin",
+    "dropRole@admin",
+  ]);
   for (const write of writes.filter((entry) => !otherRoles.has(entry))) {
     const [name, database] = write.split("@");
     const target =
