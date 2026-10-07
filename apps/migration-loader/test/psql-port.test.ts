@@ -253,6 +253,22 @@ test("a TCP PGHOST without PGSSLMODE=verify-full is refused before any spawn or 
     },
     { PATH: "/usr/bin", PGHOST: "db-a.example.invalid,db-b.example.invalid", PGUSER: "u", PGDATABASE: "d", PGSSLMODE: "verify-full" },
     { PATH: "/usr/bin", PGHOST: "/var/run/postgresql", PGPORT: "70000", PGUSER: "u", PGDATABASE: "d" },
+    { PATH: "/usr/bin", PGHOST: "127.0.0.1", PGUSER: "etl_loader", PGDATABASE: "postgres" },
+    {
+      PATH: "/usr/bin",
+      PGHOST: "127.0.0.1",
+      PGUSER: "etl_loader",
+      PGDATABASE: "postgres",
+      MIGRATION_LOADER_LOOPBACK_PLAIN: "1",
+      PGSSLMODE: "verify-full",
+    },
+    {
+      PATH: "/usr/bin",
+      PGHOST: "db.example.invalid",
+      PGUSER: "etl_loader",
+      PGDATABASE: "postgres",
+      MIGRATION_LOADER_LOOPBACK_PLAIN: "1",
+    },
   ]) {
     const { psql, dir } = fakePsql("ok");
     const client = stubClient();
@@ -265,6 +281,14 @@ test("a TCP PGHOST without PGSSLMODE=verify-full is refused before any spawn or 
     assertConnectionEnv({ PGHOST: "db.example.invalid", PGUSER: "u", PGDATABASE: "d", PGSSLMODE: "verify-full" }),
   );
   assert.doesNotThrow(() => assertConnectionEnv({ PGHOST: "/var/run/postgresql", PGUSER: "u", PGDATABASE: "d" }));
+  assert.doesNotThrow(() =>
+    assertConnectionEnv({
+      PGHOST: "127.0.0.1",
+      PGUSER: "etl_loader",
+      PGDATABASE: "postgres",
+      MIGRATION_LOADER_LOOPBACK_PLAIN: "1",
+    }),
+  );
 });
 
 test("the client config verifies TLS against PGSSLROOTCERT on TCP, uses no TLS on a socket and keeps every column as text", () => {
@@ -330,6 +354,17 @@ test("the client config verifies TLS against PGSSLROOTCERT on TCP, uses no TLS o
   const socket = clientConfig({ PGHOST: "/var/run/postgresql", PGUSER: "postgres", PGDATABASE: "postgres" });
   assert.equal(socket.host, "/var/run/postgresql");
   assert.equal(socket.ssl, false);
+
+  const loopback = clientConfig({
+    PGHOST: "127.0.0.1",
+    PGPORT: "55432",
+    PGUSER: "etl_loader",
+    PGDATABASE: "postgres",
+    MIGRATION_LOADER_LOOPBACK_PLAIN: "1",
+  });
+  assert.equal(loopback.host, "127.0.0.1");
+  assert.equal(loopback.port, 55432);
+  assert.equal(loopback.ssl, false);
 });
 
 test("an IP PGHOST needs PGSSLSERVERNAME so Node 26 SNI is a DNS name, not the IP", () => {

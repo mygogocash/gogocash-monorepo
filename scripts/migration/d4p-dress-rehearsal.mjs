@@ -401,10 +401,10 @@ async function main() {
       `#!/bin/sh
 set -eu
 exec docker exec -i --user postgres \\
-  -e PGHOST=/var/run/postgresql \\
+  -e PGSSLMODE=disable \\
   -e PGUSER="$PGUSER" \\
   -e PGDATABASE="$PGDATABASE" \\
-  ${pgName} psql "$@"
+  ${pgName} psql --host=127.0.0.1 "$@"
 `,
     );
     chmodSync(psqlWrapper, 0o700);
@@ -490,18 +490,18 @@ print(nonempty);
     writeFileSync(metaPath, `${JSON.stringify(meta)}\n`);
 
     const key = archiveKeyUtc();
-    // DDL uses the bind-mounted unix socket (ssl false). COPY uses the
-    // same in-container unix socket as etl_loader / verify_ro (PGHOST=/var/run/postgresql).
-    // unix_socket_permissions=0777 so the host runner can connect; initdb
-    // --auth-local=trust so etl_loader is not peer/scram. Do not set
-    // PGPORT: the socket is .s.PGSQL.5432. Preview/production stay TCP
-    // verify-full with provider auth.
+    // DDL uses host TCP 127.0.0.1 without TLS (pg18-proof's etl_loader
+    // path). COPY uses in-container TCP with PGSSLMODE=disable so libpq
+    // does not need the throwaway CA. MIGRATION_LOADER_LOOPBACK_PLAIN is
+    // dress-only; preview/production stay TCP verify-full with provider
+    // auth. applySql still uses the in-container unix socket as postgres.
     const loaderEnv = {
       ...process.env,
-      PGHOST: sockDir,
+      PGHOST: "127.0.0.1",
+      PGPORT: String(PG_PORT),
       PGDATABASE: "postgres",
+      MIGRATION_LOADER_LOOPBACK_PLAIN: "1",
     };
-    delete loaderEnv.PGPORT;
     delete loaderEnv.PGHOSTADDR;
     delete loaderEnv.PGSERVICE;
     delete loaderEnv.PGSERVICEFILE;
@@ -555,9 +555,9 @@ CREATE EXTENSION IF NOT EXISTS unaccent;
     note("etl_loader session probe");
     const sessionProbe = docker(
       [
-        "exec", "-i", "--user", "postgres", pgName,
+        "exec", "-i", "-e", "PGSSLMODE=disable", pgName,
         "psql", "-X", "-At", "-v", "ON_ERROR_STOP=1",
-        "-h", "/var/run/postgresql", "-d", "postgres", "-U", "etl_loader",
+        "--host=127.0.0.1", "--dbname=postgres", "--username=etl_loader",
         "-c",
         "CREATE TABLE identity.d4p_window_probe (id integer); DROP TABLE identity.d4p_window_probe; SELECT current_user;",
       ],
@@ -566,38 +566,6 @@ CREATE EXTENSION IF NOT EXISTS unaccent;
     if (sessionProbe.stdout.trim() !== "etl_loader") {
       fail("SCHEMA", `etl_loader session expected etl_loader got ${sessionProbe.stdout.trim()}`);
     }
-
-    note("host unix etl_loader probe");
-    const pgRequireFrom = join(REPO, "apps/migration-loader/package.json");
-    run(
-      process.execPath,
-      [
-        "--input-type=module",
-        "-e",
-        `import { createRequire } from "node:module";
-const pg = createRequire(${JSON.stringify(pgRequireFrom)})("pg");
-const client = new pg.Client({
-  host: process.env.PGHOST,
-  user: process.env.PGUSER,
-  database: process.env.PGDATABASE,
-  ssl: false,
-});
-try {
-  await client.connect();
-  const row = (await client.query("SELECT current_user AS u")).rows[0];
-  if (row.u !== "etl_loader") process.exit(2);
-  await client.query("CREATE TABLE identity.d4p_host_probe (id integer)");
-  await client.query("DROP TABLE identity.d4p_host_probe");
-  await client.end();
-} catch (error) {
-  const code = error && error.code ? String(error.code) : "connect";
-  console.error("d4p-dress-rehearsal: HOST_SOCKET " + code);
-  process.exit(1);
-}
-`,
-      ],
-      { env: { ...loaderEnv, PGUSER: "etl_loader" }, failCode: "HOST_SOCKET" },
-    );
 
     note("migration-loader load");
     // migration-loader load
