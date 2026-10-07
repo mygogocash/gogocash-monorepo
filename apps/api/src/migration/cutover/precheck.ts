@@ -162,6 +162,8 @@ export const SIDE_EFFECT_JOBS_WITHOUT_OUTBOX: Readonly<
     NO_QUEUE,
   'ops-alert/stuck-mint-reservation.cron.ts#StuckMintReservationCron.run':
     NO_QUEUE,
+  'ops-alert/taps-vs-conversions-weekly.cron.ts#TapsVsConversionsWeeklyCron.run':
+    NO_QUEUE,
   'ops-alert/untagged-orders-weekly.cron.ts#UntaggedOrdersWeeklyCron.run':
     NO_QUEUE,
   'ops-alert/withdraw-sla-reminder.cron.ts#WithdrawSlaReminderCron.run':

@@ -239,6 +239,16 @@
       ]
     },
     {
+      "key": "ops-alert/taps-vs-conversions-weekly.cron.ts#TapsVsConversionsWeeklyCron.run",
+      "kind": "cron",
+      "schedule": "'0 45 6 * * 1', { timeZone: 'Asia/Bangkok' }",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": [
+        "email"
+      ]
+    },
+    {
       "key": "ops-alert/untagged-orders-weekly.cron.ts#UntaggedOrdersWeeklyCron.run",
       "kind": "cron",
       "schedule": "'0 30 6 * * *', { timeZone: 'Asia/Bangkok' }",
@@ -976,6 +986,12 @@
     },
     {
       "key": "ops-alert/stuck-mint-reservation.cron.ts#StuckMintReservationCron.run",
+      "side_effects": [
+        "email"
+      ]
+    },
+    {
+      "key": "ops-alert/taps-vs-conversions-weekly.cron.ts#TapsVsConversionsWeeklyCron.run",
       "side_effects": [
         "email"
       ]

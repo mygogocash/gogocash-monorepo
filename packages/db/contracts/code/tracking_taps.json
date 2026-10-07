@@ -1,5 +1,5 @@
 {
-  "contract_version": 2,
+  "contract_version": 3,
   "transform_version": 0,
   "relation": "v1",
   "namespace": {
@@ -10,6 +10,11 @@
   "code_refs": [
     {
       "file": "apps/api/src/ops-alert/failed-taps.reader.ts",
+      "symbol": "TRACKING_TAPS_COLLECTION",
+      "kind": "raw-collection"
+    },
+    {
+      "file": "apps/api/src/ops-alert/taps-vs-conversions-weekly.service.ts",
       "symbol": "TRACKING_TAPS_COLLECTION",
       "kind": "raw-collection"
     },

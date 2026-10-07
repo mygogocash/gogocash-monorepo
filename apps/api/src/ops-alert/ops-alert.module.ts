@@ -53,6 +53,8 @@ import { StuckMintReservationAlertService } from './stuck-mint-reservation-alert
 import { StuckMintReservationCron } from './stuck-mint-reservation.cron';
 import { UntaggedOrdersWeeklyCron } from './untagged-orders-weekly.cron';
 import { UntaggedOrdersWeeklyService } from './untagged-orders-weekly.service';
+import { TapsVsConversionsWeeklyCron } from './taps-vs-conversions-weekly.cron';
+import { TapsVsConversionsWeeklyService } from './taps-vs-conversions-weekly.service';
 
 /**
  * Internal operations alerts (email to the ops mailbox).
@@ -122,6 +124,10 @@ import { UntaggedOrdersWeeklyService } from './untagged-orders-weekly.service';
     // service also backs the admin page, so it is exported below.
     UntaggedOrdersWeeklyService,
     UntaggedOrdersWeeklyCron,
+    // #3096 slice C: last week's recorded taps vs tracked conversions. Same
+    // read path as the failed-taps section (collection name, no schema import).
+    TapsVsConversionsWeeklyService,
+    TapsVsConversionsWeeklyCron,
     // #2878 daily 06:00 report. Read-only: claims and tap records are reached
     // through the Offer model's connection by collection name, so no new
     // model is registered here and #2873's schema is not imported.

@@ -1577,3 +1577,67 @@ describe('ops.conversion.untagged_orders', () => {
     expect(whole).not.toMatch(/conversion id|member ref/i);
   });
 });
+
+/**
+ * #3096 slice C — weekly recorded taps vs tracked conversions from our own
+ * data until Involve exposes a click report.
+ */
+describe('ops.tracking.taps_vs_conversions', () => {
+  it('given a completed week > then it names the totals and each shop', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.tracking.taps_vs_conversions',
+      {
+        week: '28-09-2026 to 04-10-2026',
+        count: '2',
+        recordedTaps: '150',
+        trackedConversions: '95',
+      },
+      [
+        ['Involve Asia', 'Shopee TH - CPS', '100', '62', '62%'],
+        ['Involve Asia', 'Lazada Talent', '50', '33', '66%'],
+      ],
+    );
+
+    expect(rendered.subject).toBe(
+      'Last week: 150 recorded tap(s), 95 tracked conversion(s)',
+    );
+    expect(rendered.rows).toEqual([
+      { label: 'Week (Bangkok)', value: '28-09-2026 to 04-10-2026' },
+      { label: 'Recorded taps', value: '150' },
+      { label: 'Tracked conversions', value: '95' },
+      { label: 'Shops listed', value: '2' },
+    ]);
+    expect(rendered.tableHeader).toEqual([
+      'Partner',
+      'Shop',
+      'Recorded taps',
+      'Tracked conversions',
+      'Orders per tap',
+    ]);
+    expect(rendered.text).toContain(
+      '1. Involve Asia — Shopee TH - CPS — 100 — 62 — 62%',
+    );
+    expect(rendered.text).toMatch(/Involve click counts are not included/);
+    expect(rendered.cta).toEqual({
+      label: 'Open conversion management',
+      href: expect.stringMatching(/\/conversion$/),
+    });
+  });
+
+  it('keeps member data and Involve jargon out of the body', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.tracking.taps_vs_conversions',
+      {
+        week: '28-09-2026 to 04-10-2026',
+        count: '1',
+        recordedTaps: '10',
+        trackedConversions: '7',
+      },
+      [['Involve Asia', 'Shopee TH - CPS', '10', '7', '70%']],
+    );
+
+    const whole = `${rendered.subject}\n${rendered.text}`;
+    expect(whole).not.toMatch(/aff_sub|user_id|deeplink|click_date|#3096/i);
+    expect(whole).not.toMatch(/[^\s@]+@[^\s@]+\.[^\s@]+/);
+  });
+});

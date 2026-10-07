@@ -249,6 +249,8 @@ const SIDE_EFFECTS: Readonly<Record<string, readonly SideEffect[]>> = {
   'ops-alert/stuck-mint-reservation.cron.ts#StuckMintReservationCron.run': [
     'email',
   ],
+  'ops-alert/taps-vs-conversions-weekly.cron.ts#TapsVsConversionsWeeklyCron.run':
+    ['email'],
   'ops-alert/untagged-orders-weekly.cron.ts#UntaggedOrdersWeeklyCron.run': [
     'email',
   ],

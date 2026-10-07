@@ -53,6 +53,8 @@ const AUDIENCE_BY_EVENT: Record<
   // #3130 — the on-hold digest's audience until the email alert plan (#3127)
   // names who gets this one.
   'ops.conversion.untagged_orders': ['superadmin', 'approver'],
+  // #3096 — same morning queue as the daily report: Admins watch shop gaps.
+  'ops.tracking.taps_vs_conversions': ['superadmin', 'approver'],
   'ops.scheduler.heartbeat_healthy': ['superadmin', 'approver'],
   'ops.affiliate.involve_mint_quota_warn': ['superadmin', 'approver'],
   // #2781 — a privacy obligation. Escalated by the people who can act on it.
