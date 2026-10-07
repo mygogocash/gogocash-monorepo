@@ -9,7 +9,9 @@ export const INVOLVE_NOTICE_SILENCE_ALERT_ENABLED_ENV =
   'INVOLVE_NOTICE_SILENCE_ALERT_ENABLED';
 
 export function isInvolveNoticeSilenceAlertEnabled(
-  raw: string | undefined = process.env[INVOLVE_NOTICE_SILENCE_ALERT_ENABLED_ENV],
+  raw: string | undefined = process.env[
+    INVOLVE_NOTICE_SILENCE_ALERT_ENABLED_ENV
+  ],
 ): boolean {
   return raw?.trim().toLowerCase() === 'true';
 }

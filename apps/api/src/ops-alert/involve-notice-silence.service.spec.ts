@@ -14,7 +14,10 @@ describe('InvolveNoticeSilenceService', () => {
   });
 
   function service() {
-    return new InvolveNoticeSilenceService(notices as never, opsAlerts as never);
+    return new InvolveNoticeSilenceService(
+      notices as never,
+      opsAlerts as never,
+    );
   }
 
   it('stays disabled unless the env flag is literal true', async () => {

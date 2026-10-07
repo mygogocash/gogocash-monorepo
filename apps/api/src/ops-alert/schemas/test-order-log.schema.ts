@@ -52,4 +52,7 @@ export class TestOrderLog {
 
 export const TestOrderLogSchema = SchemaFactory.createForClass(TestOrderLog);
 
-TestOrderLogSchema.index({ occurred_at: -1 }, { name: TEST_ORDER_LOG_TIME_INDEX });
+TestOrderLogSchema.index(
+  { occurred_at: -1 },
+  { name: TEST_ORDER_LOG_TIME_INDEX },
+);

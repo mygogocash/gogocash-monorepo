@@ -178,7 +178,10 @@ export class OverdueConfirmationService {
     const confirmByOffer = new Map<number, number>();
     for (const offer of offers) {
       if (typeof offer.offer_id === 'number') {
-        confirmByOffer.set(offer.offer_id, resolveConfirmDays(offer.confirm_days));
+        confirmByOffer.set(
+          offer.offer_id,
+          resolveConfirmDays(offer.confirm_days),
+        );
       }
     }
 

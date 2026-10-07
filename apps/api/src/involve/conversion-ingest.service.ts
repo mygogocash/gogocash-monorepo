@@ -700,7 +700,9 @@ export class ConversionIngestService {
       await this.recordPartnerNotice({
         outcome: 'dropped',
         reason: 'unmappable_payload',
-        offerId: Number.isInteger(providerOfferId) ? providerOfferId : undefined,
+        offerId: Number.isInteger(providerOfferId)
+          ? providerOfferId
+          : undefined,
         conversionRef: firstQueryValue(sanitized, 'conversion_id'),
       });
       return 'skipped';
