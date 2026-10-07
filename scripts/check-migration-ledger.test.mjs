@@ -179,6 +179,18 @@ function ledgerDir(t) {
   return root;
 }
 
+const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
+
+/** Filled founder approval: PASS, a real quote, an ISO time, not placeholders. */
+function assertFilledFounderApproval(fields) {
+  assert.equal(fields.result, "PASS");
+  assert.notEqual(fields.approver, "PENDING-FOUNDER");
+  assert.ok(fields.approver.trim().length > 0);
+  assert.notEqual(fields.approval_quote, "PENDING-FOUNDER");
+  assert.ok(fields.approval_quote.trim().length > 0);
+  assert.match(fields.approved_at, ISO_UTC);
+}
+
 const rules = (result) =>
   result.violations.map(({ path, rule }) => `${path}: ${rule}`);
 
@@ -865,7 +877,7 @@ test("validateEntry > the W-1 rule applies to W-1 steps only", () => {
   );
 });
 
-test("the W-1 synthetic-only preview waiver entry validates and is not PASS", () => {
+test("the W-1 synthetic-only preview waiver entry validates and is PASS", () => {
   const text = readFileSync(
     join(repoLedger, "entries", "2026-10-07-w-1-synthetic-only-preview-waiver.md"),
     "utf8",
@@ -877,10 +889,14 @@ test("the W-1 synthetic-only preview waiver entry validates and is not PASS", ()
   assert.equal(fields.data_class, "synthetic");
   assert.equal(fields.applies_to, "preview");
   assert.equal(fields.revoked_if, "real-data-detected");
-  assert.equal(fields.result, "PENDING-FOUNDER");
-  assert.equal(fields.approval_quote, "PENDING-FOUNDER");
-  assert.equal(fields.approved_at, "PENDING-FOUNDER");
-  assert.equal(fields.approver, "PENDING-FOUNDER");
+  assertFilledFounderApproval(fields);
+  assert.equal(fields.approver, "Kunanon Jarat (@KunanonJ)");
+  assert.equal(
+    fields.approval_quote,
+    "Yes, draft the synthetic-only preview waiver; G1 and G2 still required for production",
+  );
+  assert.equal(fields.approved_at, "2026-10-07T09:48:00Z");
+  assert.doesNotMatch(text, /PENDING-FOUNDER/);
 });
 
 test("the generic template sends W-1 to the W-1 template", () => {
@@ -889,7 +905,7 @@ test("the generic template sends W-1 to the W-1 template", () => {
   assert.match(template, /w-1-synthetic-only-preview-waiver/);
 });
 
-test("the d4p-preview-decisions entry validates and is not PASS", () => {
+test("the d4p-preview-decisions entry validates and is PASS", () => {
   const text = readFileSync(
     join(repoLedger, "entries", "2026-10-07-d4p-preview-decisions.md"),
     "utf8",
@@ -898,10 +914,14 @@ test("the d4p-preview-decisions entry validates and is not PASS", () => {
   const fields = frontMatterFields(text);
   assert.equal(fields.step_id, "d4p-preview-decisions");
   assert.equal(fields.environment, "preview");
-  assert.equal(fields.result, "PENDING-FOUNDER");
-  assert.equal(fields.approval_quote, "PENDING-FOUNDER");
-  assert.equal(fields.approved_at, "PENDING-FOUNDER");
-  assert.equal(fields.approver, "PENDING-FOUNDER");
+  assertFilledFounderApproval(fields);
+  assert.equal(fields.approver, "Kunanon Jarat (@KunanonJ)");
+  assert.match(
+    fields.approval_quote,
+    /Use the recommended defaults for K-D2–K-D9 in a ledger PR/,
+  );
+  assert.match(fields.approval_quote, /ok so can i setup with \$5 package\?/);
+  assert.equal(fields.approved_at, "2026-10-07T09:59:00Z");
   for (const token of [
     "K-D2",
     "K-D3",
@@ -911,7 +931,6 @@ test("the d4p-preview-decisions entry validates and is not PASS", () => {
     "K-D7",
     "K-D8",
     "K-D9",
-    "PENDING-FOUNDER",
     "#3042",
     "#3046",
     "#3048",
@@ -919,6 +938,7 @@ test("the d4p-preview-decisions entry validates and is not PASS", () => {
     assert.match(text, new RegExp(token.replace("#", "\\#")));
   }
   assert.match(text, /founder-owned and pending/);
+  assert.match(text, /K-D4 stays\nfounder-owned and is not done/);
   assert.match(text, /OPS_RUN_G4_SOURCE=github/);
   assert.match(text, /--register-status any/);
   assert.match(text, /cluster B/);
@@ -926,7 +946,8 @@ test("the d4p-preview-decisions entry validates and is not PASS", () => {
   assert.match(text, /5 USD\/mo/);
   assert.match(text, /resized to cluster A/);
   assert.doesNotMatch(text, /preview cluster A, PS-5 HA/);
-  assert.doesNotMatch(text, /^result:\s*PASS\s*$/m);
+  assert.doesNotMatch(text, /PENDING-FOUNDER/);
+  assert.match(text, /^result:\s*PASS\s*$/m);
 });
 
 test("the D4-P docs point at d4p-preview-decisions for K-D2 through K-D9", () => {

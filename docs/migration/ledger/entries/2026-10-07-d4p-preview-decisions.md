@@ -3,13 +3,13 @@ step_id: d4p-preview-decisions
 environment: preview
 plan_digest: none
 operator: founder
-approver: PENDING-FOUNDER
-approval_quote: "PENDING-FOUNDER"
-approved_at: PENDING-FOUNDER
+approver: Kunanon Jarat (@KunanonJ)
+approval_quote: "Use the recommended defaults for K-D2–K-D9 in a ledger PR; I'll handle connector scope myself. ok so can i setup with $5 package?"
+approved_at: 2026-10-07T09:59:00Z
 pre_counts: none
 post_counts: none
 run_id: dashboard
-result: PENDING-FOUNDER
+result: PASS
 ---
 
 D4-P preview defaults, founder choice 2026-10-07 16:51 ICT, with K-D2
@@ -49,6 +49,6 @@ Deferred, not decided: #3042 decisions 2, 4 and 5, and #3046.
 
 #3048: the private evidence bucket must exist before the preview backup.
 
-Founder merge of this pull request is the approval record (D5 waived). Fill
-`approval_quote`, `approved_at` and `approver` at merge; set `result: PASS`
-only when those fields are filled. Do not invent them.
+Approval recorded 2026-10-07T09:59:00Z (D5 waived). K-D4 stays
+founder-owned and is not done; it is required before `gogocash-preview`
+is created.
