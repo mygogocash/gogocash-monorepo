@@ -672,6 +672,10 @@ describe('API route inventory', () => {
     //   universal_search.viewed. No writes.
     // 2026-10-07: #3108 adds GET /admin/money-operations/unclaimed-conversions
     //   (+1 path, +1 total, +1 role_gated) — viewer alias of held-conversions.
+    // 2026-10-07: #3131 / #3127 D4 adds RejectionReasonAdminController (+1
+    //   controller) with GET /admin/rejection-reasons/unmapped and POST
+    //   /admin/rejection-reasons/map (+2 paths, +2 total, +2 role_gated) —
+    //   HQ-only viewer API for unmapped partner notes (no admin screen yet).
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -685,13 +689,14 @@ describe('API route inventory', () => {
       // +1 path / +1 total / +1 role_gated on PointController. #3132 adds
       // +1 controller / +1 path / +1 total / +1 role_gated for universal-search
       // → 626/103/542/387. #3108 Unclaimed alias adds another +1 path / +1
-      // total / +1 role_gated → 627/103/543/388.
-      total: 627,
-      controllers: 103,
-      paths: 543,
+      // total / +1 role_gated → 627/103/543/388. #3131 rejection-reason HQ
+      // API → 629/104/545/390.
+      total: 629,
+      controllers: 104,
+      paths: 545,
       public: 96,
       authenticated: 136,
-      role_gated: 388,
+      role_gated: 390,
       partner_scoped: 1,
       internal: 6,
     });
@@ -770,6 +775,26 @@ describe('API route inventory', () => {
       classification: 'role-gated',
       guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
       roles: ['viewer'],
+    });
+  });
+
+  // #3131 / #3127 D4: HQ unmapped rejection-note list (`viewer`) + map
+  // (`approver`). Controller refuses non-HQ separately from RolesGuard.
+  it('classifies the admin rejection-reason HQ routes', () => {
+    const admin = ['AuthAdminGuard', 'RolesGuard'];
+    expect(
+      findRoute(inventory, 'GET', '/admin/rejection-reasons/unmapped'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: admin,
+      roles: ['viewer'],
+    });
+    expect(
+      findRoute(inventory, 'POST', '/admin/rejection-reasons/map'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: admin,
+      roles: ['approver'],
     });
   });
 
