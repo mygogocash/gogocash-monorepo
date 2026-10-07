@@ -370,7 +370,7 @@ describe("every committed partial filter", () => {
         "nested-filter solana_attempts.signature",
     });
     expect(translated).toBe(60);
-    expect(filters).toHaveLength(63);
+    expect(filters).toHaveLength(64);
   });
 
   it("uses only the operators, literals and path shapes pinned here", () => {
