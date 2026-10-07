@@ -90,8 +90,12 @@ test.after(() => rmSync(scratch, { recursive: true, force: true }));
 const purged = new Set(
   inputs.register.rows.filter((row) => row.decision === "purge-before-migrate").map((row) => row.path),
 );
+/** migrate|unknown contracts only — exclude-ephemeral has no D1 table (#3026). */
+const migrateContracts = inputs.contracts.filter(
+  (contract) => contract.collection_disposition !== "exclude-ephemeral",
+);
 /** The code contracts without their purge-before-migrate paths, for the seed and the edge documents. */
-const seedContracts: Contract[] = inputs.contracts.map((contract) => ({
+const seedContracts: Contract[] = migrateContracts.map((contract) => ({
   ...contract,
   paths: contract.paths.filter(
     (path) => !purged.has(`${contract.namespace.collection}.${path.segments.join(".")}`),
@@ -136,7 +140,7 @@ async function seededArchive(seed: number, withEdges: boolean): Promise<SeededAr
     docsPerCollection: DOCS_PER_COLLECTION,
     db: DB,
   });
-  assert.equal(summary.namespaces, inputs.contracts.length);
+  assert.equal(summary.namespaces, migrateContracts.length);
   const prelude: { db: string; collection: string; type: string; metadata: string }[] = [];
   let serverVersion = "";
   const docs = new Map<string, Uint8Array[]>();
@@ -241,8 +245,8 @@ for (const [n, seed] of SEEDS.entries()) {
   const name = `seed ${seed}: ${what} load, verify and round-trip with 0 failures`;
   test(name, { timeout: TIMEOUT }, async () => {
     const archive = await seededArchive(seed, withEdges);
-    const contracted = inputs.contracts.length * DOCS_PER_COLLECTION;
-    const edges = withEdges ? (inputs.contracts.length + 1) * EDGE_CLASSES.length * 2 : 0;
+    const contracted = migrateContracts.length * DOCS_PER_COLLECTION;
+    const edges = withEdges ? (migrateContracts.length + 1) * EDGE_CLASSES.length * 2 : 0;
     assert.equal(archive.documents, contracted + edges);
     // The seed half is the generator's own shapes and nothing else.
     assert.equal(archive.seedDocs.length, contracted);

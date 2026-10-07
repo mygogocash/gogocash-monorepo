@@ -82,14 +82,26 @@ export function committedRegister(): DispositionRegister {
 const contracts = codeContracts();
 const register = committedRegister();
 
+/** Plan §3 exclude-ephemeral: counted in the archive, written nowhere. */
+export function isExcluded(item: FixtureDoc): boolean {
+  if (item.db !== EXPECT_DB) return false;
+  return contracts.get(item.collection)?.collection_disposition === "exclude-ephemeral";
+}
+
 /** The model the loader resolves for a namespace: the contract in the expected db, else raw-only. */
 export function modelOf(db: string, collection: string): TransformModel {
   const contract = db === EXPECT_DB ? contracts.get(collection) : undefined;
+  if (contract?.collection_disposition === "exclude-ephemeral") {
+    throw new Error(`exclude-ephemeral ${collection} has no transform model`);
+  }
   return contract === undefined ? rawOnlyModel({ db, collection }) : modelFor(contract);
 }
 
 /** The rows the loader should write for one document, through the disposition first. */
 export function rowsOf(item: FixtureDoc) {
+  if (isExcluded(item)) {
+    throw new Error(`exclude-ephemeral ${item.collection} has no toPg rows`);
+  }
   const disposed = applyDisposition(item.raw, register, { collection: item.collection });
   const model = modelOf(item.db, item.collection);
   return { model, rows: toPg(model, disposed) };
@@ -120,7 +132,7 @@ export const wellFormedDocs = (): FixtureDoc[] => fixtureDocs().filter((item) =>
 /** Drops the documents whose row key D1's key CHECK refuses (keyPassesCheck false). */
 export function withoutKeyCheckRejects(docs: readonly FixtureDoc[]): FixtureDoc[] {
   return docs.filter((item) => {
-    if (isSystem(item)) return true;
+    if (isSystem(item) || isExcluded(item)) return true;
     const { model, rows } = rowsOf(item);
     return keyPassesCheck(model, rows);
   });
@@ -133,7 +145,7 @@ export function withoutKeyCheckRejects(docs: readonly FixtureDoc[]): FixtureDoc[
 export function withoutLinkCollisions(docs: readonly FixtureDoc[]): FixtureDoc[] {
   const owned = new Set<string>();
   return docs.filter((item) => {
-    if (isSystem(item)) return true;
+    if (isSystem(item) || isExcluded(item)) return true;
     const { rows } = rowsOf(item);
     if (rows.linkOwners.some((row) => owned.has(row.mycashback_id))) return false;
     for (const row of rows.linkOwners) owned.add(row.mycashback_id);
@@ -213,7 +225,7 @@ export interface ExpectedCounts {
   readonly anomalies: number;
 }
 
-/** What toPg says the loader must write for `docs`, system databases excluded. */
+/** What toPg says the loader must write for `docs`, system/excluded omitted. */
 export function expectedCounts(docs: readonly FixtureDoc[]): ExpectedCounts {
   const documents = new Map<string, number>();
   const parents = new Map<string, number>();
@@ -223,7 +235,7 @@ export function expectedCounts(docs: readonly FixtureDoc[]): ExpectedCounts {
   for (const item of docs) {
     const ns = `${item.db}.${item.collection}`;
     documents.set(ns, (documents.get(ns) ?? 0) + 1);
-    if (isSystem(item)) continue;
+    if (isSystem(item) || isExcluded(item)) continue;
     const { rows } = rowsOf(item);
     parents.set(ns, (parents.get(ns) ?? 0) + 1);
     for (const child of rows.children) children.set(child.table, (children.get(child.table) ?? 0) + 1);

@@ -182,17 +182,19 @@ test("the clean variant loads: counts, raw-only schemas, system skipped, ctid or
     assert.equal(byNs.get("gogocash.users_view")?.kind, "excluded");
     assert.equal(byNs.get("gogocash.users")?.kind, "contract");
     assert.equal(byNs.get("gogocash.users")?.disposition, "migrate");
-    assert.equal(byNs.get("gogocash.rate_limit_hits")?.disposition, "unknown");
+    assert.equal(byNs.get("gogocash.rate_limit_hits")?.kind, "excluded");
+    assert.equal(byNs.get("gogocash.rate_limit_hits")?.disposition, "exclude-ephemeral");
+    assert.deepEqual(byNs.get("gogocash.rate_limit_hits")?.rows, {});
     const systemSchemas = await db.query<{ n: string }>(
       "SELECT count(*)::text AS n FROM pg_catalog.pg_namespace WHERE nspname LIKE 'raw\\_\\_admin%'",
     );
     assert.equal(systemSchemas.rows[0]!.n, "0");
 
-    // Every non-system namespace: parent count(*) equals the archive's documents.
+    // Every non-system, non-excluded namespace: parent count(*) equals the archive.
     for (const [ns, documents] of expected.documents) {
       const entry = byNs.get(ns)!;
       assert.equal(entry.archive_documents, documents, ns);
-      if (entry.kind === "system") continue;
+      if (entry.kind === "system" || entry.kind === "excluded") continue;
       const parent = parentTableOf(report, ns);
       assert.equal(await count(db, quoted(parent)), documents, ns);
       assert.equal(entry.rows[parent], documents, ns);
