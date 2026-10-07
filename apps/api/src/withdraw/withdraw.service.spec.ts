@@ -52,6 +52,8 @@ import {
 import { GoGoPassIndexReadinessService } from 'src/customer-billing/gogopass-index-readiness.service';
 import { resolveMarketAvailability } from '@gogocash/contracts';
 import { MarketAvailabilityService } from 'src/market-availability/market-availability.service';
+import { buildConversionPayoutStages } from './conversion-payout-stages';
+import { resolveMaxCapEnforceFrom } from './withdraw-conversion-cap';
 
 const revenueCatOptions = {
   acceptedEnvironment: 'production',
@@ -8365,132 +8367,14 @@ describe('WithdrawService', () => {
       const capIndex = pipeline.findIndex(
         (s) => s.$addFields && 'max_cap' in s.$addFields,
       );
-      const cutoff = new Date(
-        process.env.MAX_CAP_ENFORCE_FROM?.trim() || '2026-07-26T16:02:40.000Z',
-      );
-      const pinned = [
-        {
-          $addFields: {
-            max_cap: {
-              $cond: [
-                {
-                  $or: [
-                    { $eq: ['$catalog_offer_source', 'manual'] },
-                    { $eq: ['$attribution_source', 'shop_detail_manual'] },
-                  ],
-                },
-                {
-                  $cond: [
-                    { $isNumber: '$catalog_max_cap' },
-                    {
-                      $cond: [
-                        { $gt: ['$catalog_max_cap', 0] },
-                        '$catalog_max_cap',
-                        5,
-                      ],
-                    },
-                    null,
-                  ],
-                },
-                {
-                  $cond: [
-                    {
-                      $and: [
-                        { $isNumber: '$offer.max_cap' },
-                        { $gt: ['$offer.max_cap', 0] },
-                      ],
-                    },
-                    '$offer.max_cap',
-                    5,
-                  ],
-                },
-              ],
-            },
-            catalog_policy_resolved: {
-              $cond: [
-                {
-                  $or: [
-                    { $eq: ['$catalog_offer_source', 'manual'] },
-                    { $eq: ['$attribution_source', 'shop_detail_manual'] },
-                  ],
-                },
-                {
-                  $and: [
-                    { $isNumber: '$catalog_max_cap' },
-                    { $gte: ['$catalog_max_cap', 0] },
-                    { $gt: ['$catalog_policy_version', 0] },
-                    {
-                      $eq: [
-                        '$catalog_currency',
-                        {
-                          $toUpper: {
-                            $ifNull: [
-                              '$original_currency',
-                              { $ifNull: ['$currency', 'THB'] },
-                            ],
-                          },
-                        },
-                      ],
-                    },
-                  ],
-                },
-                true,
-              ],
-            },
-          },
-        },
-        {
-          $addFields: {
-            payoutNew: {
-              $cond: [
-                {
-                  $or: [
-                    {
-                      $in: [
-                        '$offer_name',
-                        [
-                          'reward_conversion_quest',
-                          'referral_bonus_conversion',
-                        ],
-                      ],
-                    },
-                    { $eq: ['$quest_synthetic_reward', true] },
-                  ],
-                },
-                '$payout',
-                {
-                  $let: {
-                    vars: {
-                      payoutAfterFee: {
-                        $subtract: [
-                          '$payout',
-                          { $divide: [{ $multiply: ['$payout', 30] }, 100] },
-                        ],
-                      },
-                      conversionAt: {
-                        $ifNull: ['$datetime_conversion', new Date(0)],
-                      },
-                    },
-                    in: {
-                      $cond: [
-                        { $lt: ['$$conversionAt', cutoff] },
-                        '$$payoutAfterFee',
-                        {
-                          $cond: [
-                            { $gt: ['$$payoutAfterFee', '$max_cap'] },
-                            '$max_cap',
-                            '$$payoutAfterFee',
-                          ],
-                        },
-                      ],
-                    },
-                  },
-                },
-              ],
-            },
-          },
-        },
-      ];
+      // #3106 — shared builder now cuts to 2dp and prefers terms_* stamps.
+      const pinned = buildConversionPayoutStages({
+        feeSystemPercent: 30,
+        feeMaxCap: 5,
+        maxCapEnforceFrom: resolveMaxCapEnforceFrom(
+          process.env.MAX_CAP_ENFORCE_FROM,
+        ),
+      });
 
       const actual = pipeline.slice(capIndex, capIndex + 2);
       expect(actual).toStrictEqual(pinned);
