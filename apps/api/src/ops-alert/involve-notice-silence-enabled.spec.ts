@@ -1,9 +1,15 @@
 import {
+  CONVERSION_SAVE_FAILURE_ALERT_ENABLED_ENV,
+  isConversionSaveFailureAlertEnabled,
+} from './conversion-save-failure-enabled';
+import {
   INVOLVE_NOTICE_SILENCE_ALERT_ENABLED_ENV,
   isInvolveNoticeSilenceAlertEnabled,
 } from './involve-notice-silence-enabled';
-import { isConversionSaveFailureAlertEnabled } from './conversion-save-failure-enabled';
-import { isOverdueConfirmationAlertEnabled } from './overdue-confirmation-enabled';
+import {
+  OVERDUE_CONFIRMATION_ALERT_ENABLED_ENV,
+  isOverdueConfirmationAlertEnabled,
+} from './overdue-confirmation-enabled';
 
 describe('#3133 opt-in alert flags', () => {
   it.each([
@@ -24,9 +30,15 @@ describe('#3133 opt-in alert flags', () => {
     expect(isOverdueConfirmationAlertEnabled(undefined)).toBe(false);
   });
 
-  it('exports the silence env name for the matrix', () => {
+  it('exports env names for the railway matrix', () => {
     expect(INVOLVE_NOTICE_SILENCE_ALERT_ENABLED_ENV).toBe(
       'INVOLVE_NOTICE_SILENCE_ALERT_ENABLED',
+    );
+    expect(CONVERSION_SAVE_FAILURE_ALERT_ENABLED_ENV).toBe(
+      'CONVERSION_SAVE_FAILURE_ALERT_ENABLED',
+    );
+    expect(OVERDUE_CONFIRMATION_ALERT_ENABLED_ENV).toBe(
+      'OVERDUE_CONFIRMATION_ALERT_ENABLED',
     );
   });
 });

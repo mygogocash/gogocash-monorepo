@@ -1,4 +1,7 @@
-import { InvolveNoticeSilenceService } from './involve-notice-silence.service';
+import {
+  INVOLVE_NOTICE_SILENCE_MS,
+  InvolveNoticeSilenceService,
+} from './involve-notice-silence.service';
 
 describe('InvolveNoticeSilenceService', () => {
   const notices = {
@@ -19,6 +22,10 @@ describe('InvolveNoticeSilenceService', () => {
       opsAlerts as never,
     );
   }
+
+  it('pins the 24h silence window', () => {
+    expect(INVOLVE_NOTICE_SILENCE_MS).toBe(24 * 60 * 60 * 1000);
+  });
 
   it('stays disabled unless the env flag is literal true', async () => {
     const result = await service().sweepAndAlert();
