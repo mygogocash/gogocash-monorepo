@@ -33,7 +33,7 @@
  */
 import { isTrackingLivenessProbesEnabled } from '../involve/involve-tracking-liveness-gate';
 import { purchasePayoutRepairMode } from '../point/purchase-payout-repair';
-import { isReferralBonusEnabled } from '../point/referral-bonus';
+import { isReferralBonusEnvEnabledLegacy } from '../point/referral-bonus';
 import { referralReconcileMode } from '../user/referral-reconcile-gate';
 import { isReferralViewTrackingEnabled } from '../user/referral-view-id';
 import { isLegacyCronEnabled } from './legacy-cron-gate';
@@ -129,15 +129,15 @@ export function describeSchedulerOwnership(
     ['1', 'true', 'yes'].includes(
       env.REVENUECAT_ENTITLEMENTS_ENABLED?.trim().toLowerCase() ?? '',
     );
-  // Opt-in, only the literal `true`. The bonus key is the env switch alone:
-  // the admin brake (`referral_bonus_paused`) lives in the database and can
-  // still stop payouts that this line reports as on.
+  // #3101 — bonus on/off is admin DB (`referral_bonus_enabled`). The retired
+  // Railway env is reported for ops visibility only and does not gate money.
   const referralBonusRaw = env.REFERRAL_BONUS_ENABLED;
   const referralBonus = withValidity(
-    onOff(isReferralBonusEnabled(referralBonusRaw ?? '')),
+    onOff(isReferralBonusEnvEnabledLegacy(referralBonusRaw ?? '')),
     referralBonusRaw,
     BOOLEAN_SPELLINGS,
   );
+  // Invitation tracking is always on (#3101); env is ignored.
   const referralViewTrackingRaw = env.REFERRAL_VIEW_TRACKING_ENABLED;
   const referralViewTrackingOn = isReferralViewTrackingEnabled(
     referralViewTrackingRaw ?? '',
@@ -153,7 +153,6 @@ export function describeSchedulerOwnership(
     referralReconcileMode({
       apply: env.REFERRAL_RECONCILE_APPLY,
       cronEnabled: legacyCrons,
-      trackingEnabled: referralViewTrackingOn,
     }),
     env.REFERRAL_RECONCILE_APPLY,
     BOOLEAN_SPELLINGS,

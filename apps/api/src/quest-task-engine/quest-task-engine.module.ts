@@ -33,6 +33,7 @@ import {
 
 import {
   AccountRegistrationService,
+  REFERRAL_BONUS_ENABLED_PROVIDER,
   REFERRAL_FRIEND_JOINED_NOTIFY,
   REFERRAL_WINDOW_DAYS_PROVIDER,
   REFERRAL_SIGNUP_ATTACHED_ANALYTICS,
@@ -203,6 +204,16 @@ import { RevenueCatConfigurationModule } from 'src/customer-billing/revenuecat-c
         resolveInviterRewardSettings(
           (await programmeModel.findOne().lean()) as never,
         ).friend_purchase_window_days,
+      inject: [getModelToken(ReferralProgramme.name)],
+    },
+    {
+      // #3101 — whether NEW sign-ups qualify for the referral cash bonus.
+      // Stamped onto every account at registration; fail-closed when absent.
+      provide: REFERRAL_BONUS_ENABLED_PROVIDER,
+      useFactory: (programmeModel: Model<ReferralProgramme>) => async () =>
+        resolveInviterRewardSettings(
+          (await programmeModel.findOne().lean()) as never,
+        ).referral_bonus_enabled,
       inject: [getModelToken(ReferralProgramme.name)],
     },
     {

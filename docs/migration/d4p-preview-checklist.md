@@ -58,12 +58,17 @@ rules of [CLAUDE.md §8](../../CLAUDE.md) apply in full.
 
 ## 2. Preconditions
 
-- [ ] G1 (#3031) is ledgered with the database vendor's DPA
-      ([A1.6](./approved-program.md#a16-pdpa)). Plan §7.6 gates D4-P on G1
-      and G2.
-- [ ] G2 (#2785) is ledgered PASS, so the
-      [P0 hard gate](./approved-program.md#p0-hard-gate) allows a new
-      PlanetScale credential ([H0 step 3](./approved-program.md#h0-step-3)).
+- [ ] G1 (#3031) is ledgered PASS with the database vendor's DPA
+      ([A1.6](./approved-program.md#a16-pdpa)), **or** W-1
+      (`w-1-synthetic-only-preview-waiver`) is ledgered PASS for
+      synthetic-only preview ([A1.13](./approved-program.md#amendment-a113)).
+      Plan §7.6 gates D4-P on G1 and G2, with W-1 as the preview alternative.
+      Production and any real customer data still require G1.
+- [ ] G2 (#2785) is ledgered PASS, **or** the same W-1 PASS covers this
+      preview path. The [P0 hard gate](./approved-program.md#p0-hard-gate)
+      still requires G2 / [H0 step 3](./approved-program.md#h0-step-3) for
+      production credentials. A W-1 PASS never unlocks a production
+      credential or a production Mongo dump.
 - [ ] [Decision 2](./zero-loss-plan.md#decision-2) is re-checked for
       PlanetScale (A1.3, Agent access row: UNVERIFIED): either no PlanetScale
       MCP at all, or one that can reach `gogocash-preview` and nothing else.
@@ -324,7 +329,7 @@ this repository shows where today's preview data came from.
 | Option          | Solution                                                                   | Expected output                                                         | Main trade-off                                                                                                                                                                        |
 | --------------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | A (recommended) | Back up mongo-preview, then replace `test` with a seeded synthetic archive | Provenance is proven by construction: every document came from the seed | Preview data is replaced; the restore is a later preview step                                                                                                                         |
-| B               | A ledgered proof that preview holds no production-derived data             | Preview keeps its current data                                          | W-1, the waiver this would rest on, is undefined in plan v3 (it is a held follow-up outside the plan), and proving that no document was copied from production has no accepted method |
+| B               | Keep today's preview data without a synthetic re-seed                      | Preview keeps its current data                                          | Refused. W-1 (`w-1-synthetic-only-preview-waiver`) is the ledgered preview alternative to G1/G2, and it requires synthetic data only (Option A). There is no accepted method to prove today's preview data was never copied from production |
 
 Option A steps, run later as a ledgered preview step:
 

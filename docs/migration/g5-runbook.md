@@ -28,7 +28,8 @@ until the next restart), not when it is scheduled.
    baseline, then `oplog-retention` (dry-run, then apply), then
    `oplog-window --post-apply`, which must PASS. Stage the startup flag
    (section 2) for mongo-preview's next restart. D4-P's kill-and-resume
-   depends on this retention, and D4-P itself is gated on G1 and G2
+   depends on this retention, and D4-P itself is gated on G1 and G2, or on
+   a PASS `w-1-synthetic-only-preview-waiver` for synthetic-only preview
    ([plan §7.6](./zero-loss-plan.md#76-d4-p-preview-first-run-before-any-production-collmod-or-oplog-gate-2));
    see the open discrepancy in section 5.
 2. **Preconditions for any production oplog change.** That covers

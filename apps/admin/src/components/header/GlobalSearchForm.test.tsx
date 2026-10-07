@@ -28,6 +28,7 @@ describe("GlobalSearchForm", () => {
           ],
           offers: [],
           withdraws: [],
+          universal: null,
         }}
         onSubmit={vi.fn()}
       />,

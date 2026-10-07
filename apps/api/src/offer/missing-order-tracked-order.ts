@@ -226,19 +226,23 @@ const REJECTED_CONVERSION_STATUSES = new Set([
 
 /**
  * One conversion's status in the closed set the customer is told. Anything
- * neither approved nor rejected (pending, a quarantined row, a blank status)
- * reads as pending: the shop has not given its final answer.
+ * neither partner-settled nor rejected (pending, a quarantined row, a blank
+ * status) reads as pending: the shop has not given its final answer.
+ *
+ * #3107: Involve `paid` (Confirmed) stays distinct on storage, but for this
+ * closed set it still means the shop settled the sale — map to `approved`.
  */
 export function trackedOrderStatus(raw: unknown): MissingOrderTrackedStatus {
   const status = canonicalConversionStatus(raw);
-  if (status === 'approved') return 'approved';
+  if (status === 'approved' || status === 'paid') return 'approved';
   if (REJECTED_CONVERSION_STATUSES.has(status)) return 'rejected';
   return 'pending';
 }
 
 /**
  * One order can arrive as several conversions, one per item. Approved when any
- * item is approved, pending while any item is still open, otherwise rejected.
+ * item is partner-settled (approved or paid), pending while any item is still
+ * open, otherwise rejected.
  */
 export function combinedTrackedOrderStatus(
   rawStatuses: readonly unknown[],

@@ -151,8 +151,8 @@ describe('Withdraw TasksService', () => {
 
       expect(jobService.reconcileInvolveHistoricalCohorts).toHaveBeenCalledWith(
         {
-          monthsBack: 4,
-          includeAllPending: true,
+          includeByStatus: true,
+          includeOtherNetworks: true,
         },
       );
     });

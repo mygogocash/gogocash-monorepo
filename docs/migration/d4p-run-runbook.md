@@ -34,7 +34,7 @@ until its slice merges or its spike or rehearsal records a result.
 
 | Piece | Where this runbook uses it | Status |
 | --- | --- | --- |
-| `ops-run` steps `oplog-window`, `oplog-retention`, `preimage-storage`, `images-on`, `images-coverage`, `sync-barrier`, `g6-roles-drift` | Sections 2, 3 and 10 | Built (#3042, #3246, #3247, #3261). Every `--apply` exits 4 until the founder decides the G4 evidence source ([ops-run decision 1](../../apps/ops-run/README.md#open-founder-decisions)) |
+| `ops-run` steps `oplog-window`, `oplog-retention`, `preimage-storage`, `images-on`, `images-coverage`, `sync-barrier`, `g6-roles-drift` | Sections 2, 3 and 10 | Built (#3042, #3246, #3247, #3261). G4 adapters are built behind `OPS_RUN_G4_SOURCE`; unset stays `G4_EVIDENCE_SOURCE_NOT_CONFIGURED` and every `--apply` exits 4 ([§1.5](#15-the-g4-evidence-source-selector), [ops-run decision 1](../../apps/ops-run/README.md#open-founder-decisions)) |
 | `sync-bridge` `init --archive-meta -`, `run`, `status --wait-lag-zero` and `--wait-past`, `clear-halt`, `bin/export-evidence.ts` | Sections 6 to 9 | Built (#3176, #3214, #3229, #3231, #3253) |
 | `migration-loader load` and `verify` | Section 5 | Built (#3205 and later) |
 | The images of `sync-bridge`, `ops-run` and `migration-loader` | Section 1 | Built; only a founder dispatch of [`migration-image-publish.yml`](../../.depot/workflows/migration-image-publish.yml) publishes one (#3251, Gate 2) |
@@ -65,8 +65,12 @@ until its slice merges or its spike or rehearsal records a result.
    provenance decision applied (the recommended synthetic re-seed), Railway
    sleep off for the preview API and mongo-preview, and mongo-preview's
    replica-set check PASS.
-2. **G1 and G2** as `preview` ledger entries (`g1-processor-transfer-update`,
-   `g2-branch-protection`): the tracker's preview profile gates on them
+2. **G1 and G2**, or **W-1** as the preview alternative. A `preview` PASS of
+   `g1-processor-transfer-update` and `g2-branch-protection` still meets the
+   tracker's gates. A PASS `w-1-synthetic-only-preview-waiver` (synthetic
+   data only; `data_class: synthetic`) also meets `prereq-g1` and
+   `prereq-g2` on preview. W-1 never applies to production or to real
+   customer data
    ([production runbook, ledger conventions](./d4-production-runbook.md#ledger-conventions)).
 3. **G7** (#3035) before any preview service is created
    ([checklist §10](./d4p-preview-checklist.md#10-preview-railway-service-plan-text-only)).
@@ -75,8 +79,10 @@ until its slice merges or its spike or rehearsal records a result.
    cannot start without (section 0); an `ops_barrier` principal; and the
    ops-run principal of ops-run decision 3. `ops-run g6-roles-drift --environment
    preview` PASS (exit 0); it needs `viewRole` on admin (ops-run decision 11).
-5. **The G4 evidence source**, decided by the founder. Until then every
-   `ops-run --apply`, on preview too, exits 4.
+5. **The G4 evidence source**, decided by the founder with one line
+   (`OPS_RUN_G4_SOURCE`, [§1.5](#15-the-g4-evidence-source-selector)). Until
+   it is set, every `ops-run --apply`, on preview too, exits 4
+   (`G4_EVIDENCE_SOURCE_NOT_CONFIGURED`).
 6. **Images and services (Gate 2).** Publish `sync-bridge`, `ops-run` and
    `migration-loader` with `migration-image-publish.yml` from one main SHA,
    create `sync-bridge-preview`, `ops-run-preview` and
@@ -84,6 +90,29 @@ until its slice merges or its spike or rehearsal records a result.
    the checklist's plan describes, and set each credential by name only
    ([production runbook §9](./d4-production-runbook.md#9-credentials)). The
    preview credentials are preview's own; no production value is copied.
+
+## 1.5 The G4 evidence-source selector
+
+ops-run reads the newest scheduled restore-drill PASS through
+`OPS_RUN_G4_SOURCE`. Unset, empty or `unconfigured` fails closed: every
+`--apply` exits 4 with `G4_EVIDENCE_SOURCE_NOT_CONFIGURED`. No CLI flag
+selects a source. Leftover tokens without the selector do not enable G4.
+The ≤7-day freshness rule is applied after the adapter returns (exactly 7
+days is a PASS; one millisecond more is STALE).
+
+The founder chooses with one line on the ops-run service:
+
+| Choice | Config line | Also set |
+| --- | --- | --- |
+| Depot read token | `OPS_RUN_G4_SOURCE=depot` | `OPS_RUN_G4_DEPOT_TOKEN` |
+| GitHub check-run | `OPS_RUN_G4_SOURCE=github` | `OPS_RUN_G4_GITHUB_TOKEN` and `OPS_RUN_G4_GITHUB_RUN_ID` (the decimal check-run id of the scheduled PASS; Depot reports as GitHub check-runs, not Actions runs) |
+| Evidence-bucket record | `OPS_RUN_G4_SOURCE=bucket` | `OPS_RUN_G4_BUCKET_ACCOUNT` (32 hex), `OPS_RUN_G4_BUCKET_NAME`, `OPS_RUN_G4_BUCKET_ACCESS_ID`, `OPS_RUN_G4_BUCKET_ACCESS_KEY`; optional `OPS_RUN_G4_BUCKET_OBJECT` (default `g4/mongo-restore-drill.json`) |
+
+The drill does not yet write the bucket record; choosing bucket still needs
+that enablement. Production credentials wait on G2 (#2785). Preview-only
+credentials for synthetic data may proceed under a PASS W-1. Do not paste
+values into this runbook. Companion names and the adapter contracts live in
+[apps/ops-run/README.md](../../apps/ops-run/README.md#how-the-gates-work).
 
 ## 2. Preview G5: the retention horizon (Gate 2)
 
@@ -292,7 +321,9 @@ database or branch.
 
    On preview it gates on `prereq-g1`, `prereq-g2`, `prereq-collmod`,
    `prereq-seed-archive`, `prereq-seed-load`, `prereq-stream-open`,
-   `nightly-compares` (7 nights) and `coverage`; the rest are `info`
+   `nightly-compares` (7 nights) and `coverage`; `prereq-g1` and
+   `prereq-g2` are also MET via a PASS `w-1-synthetic-only-preview-waiver`.
+   The rest are `info`
    ([production runbook §10](./d4-production-runbook.md#10-running-checks-and-the-exit-tracker)).
    Exit 0 is MET. `<N>` is the founder's coverage threshold.
 
@@ -440,8 +471,9 @@ founder's approval (founder question 7).
 
 | Step id | Recorded by | Preview tracker | Section |
 | --- | --- | --- | --- |
-| `g1-processor-transfer-update` | The founder, as a preview entry | gating | 1 |
-| `g2-branch-protection` | The founder, as a preview entry | gating | 1 |
+| `g1-processor-transfer-update` | The founder, as a preview entry | gating (or via W-1) | 1 |
+| `g2-branch-protection` | The founder, as a preview entry | gating (or via W-1) | 1 |
+| `w-1-synthetic-only-preview-waiver` | The founder, preview only, synthetic data only | gating alternative to G1/G2 | 1 |
 | `oplog-retention` | The `ops-run oplog-retention` apply | not read | 2 |
 | `d4p-preimage-storage` (proposed) | The founder, from the two `preimage-storage` records | not read | 3 |
 | `images-on` | Each `ops-run images-on` apply, one per database | gating | 3 |

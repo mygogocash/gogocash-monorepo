@@ -25,6 +25,14 @@ import {
   type QuarantineEvidenceBucket,
   type QuarantineEvidenceCollection,
 } from 'src/involve/quarantine-evidence';
+import {
+  CLAIM_ATTACHED_AT,
+  CLAIM_ATTACHED_BY,
+  CLAIM_ATTACHED_USER_ID,
+  RELEASED_AT,
+  RELEASED_BY,
+} from 'src/involve/team-attribution-decision';
+import { UNATTRIBUTED_LINK_REASON } from 'src/involve/postback-attribution';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { adjudicateMyCashbackLink } from 'src/user/mycashback-adjudication';
@@ -68,12 +76,16 @@ const HELD_LIST_LIMIT = 500;
 const STRANDED_LIST_LIMIT = 200;
 const QUARANTINED = 'quarantined';
 const UNMATCHED_ATTRIBUTION = 'unmatched_attribution';
-/** Hand-pasted partner link with no member tag — visible on Held, not releasable (#3095). */
-const UNATTRIBUTED_MANUAL_LINK = 'unattributed_manual_link';
-/** Attribution holds the Held screen surfaces. Release stays unmatched-only. */
-const HELD_FLAG_REASONS = [
+/**
+ * #3108 — Conversion management → Unclaimed / to check.
+ * The held-orders screen (#2917 / #3095) becomes this list: tagged holds that
+ * need a mint review (`unmatched_attribution`) plus untagged orders with no
+ * owner (`unattributed_manual_link`). Release stays unmatched-only; attach for
+ * the untagged bucket is the claim-attach path (#3103 / #3334).
+ */
+const UNCLAIMED_FLAG_REASONS = [
   UNMATCHED_ATTRIBUTION,
-  UNATTRIBUTED_MANUAL_LINK,
+  UNATTRIBUTED_LINK_REASON,
 ] as const;
 
 type ConfirmFields = {
@@ -192,7 +204,7 @@ export class AdminMoneyOperationsService {
   ) {}
 
   // ---------------------------------------------------------------------------
-  // Held conversions (attribution quarantine — #1874 / #3095)
+  // Unclaimed / to check (held conversions — #1874 / #3095 / #3108)
   // ---------------------------------------------------------------------------
 
   async listHeldConversions(access: AdminGeoAccess) {
@@ -201,9 +213,9 @@ export class AdminMoneyOperationsService {
       .find({
         conversion_status: QUARANTINED,
         // Include unattributed_manual_link so ops can see partner-approved
-        // orphans that have no Release path (#3095). Release still requires
-        // unmatched_attribution (heldRowView.open_hold).
-        flag_reason: { $in: [...HELD_FLAG_REASONS] },
+        // orphans that have no Release path (#3095 / #3108). Release still
+        // requires unmatched_attribution (heldRowView.open_hold).
+        flag_reason: { $in: [...UNCLAIMED_FLAG_REASONS] },
       } as never)
       .select({
         conversion_id: 1,
@@ -239,10 +251,13 @@ export class AdminMoneyOperationsService {
     }
 
     return {
+      // Stable alias for Conversion management → Unclaimed / to check (#3108).
+      list_kind: 'unclaimed',
       rows: out,
       total: out.length,
       truncated,
       evidence,
+      flag_reasons: [...UNCLAIMED_FLAG_REASONS],
       payout_by_currency: sumDecimalsByCurrency(
         page.map((row) => ({ amount: row.payout, currency: row.currency })),
       ),
@@ -824,7 +839,11 @@ export class AdminMoneyOperationsService {
     const openHold =
       row.conversion_status === QUARANTINED &&
       row.flag_reason === UNMATCHED_ATTRIBUTION &&
-      raw.released_at === undefined;
+      raw[RELEASED_AT] === undefined;
+    const unclaimed =
+      row.conversion_status === QUARANTINED &&
+      row.flag_reason === UNATTRIBUTED_LINK_REASON &&
+      raw[CLAIM_ATTACHED_USER_ID] === undefined;
     const releasable =
       openHold && isReleasableOriginalConversionStatus(original);
     return {
@@ -840,6 +859,8 @@ export class AdminMoneyOperationsService {
       held_since: row.createdAt ?? null,
       evidence,
       open_hold: openHold,
+      // Untagged bucket — attach-member via claim order number (#3103 / #3108).
+      unclaimed,
       original_conversion_status: original ?? null,
       release: {
         possible: releasable,
@@ -848,9 +869,11 @@ export class AdminMoneyOperationsService {
         refusal: releasable
           ? null
           : !openHold
-            ? raw.released_at !== undefined
+            ? raw[RELEASED_AT] !== undefined
               ? 'already_released'
-              : 'not_an_open_hold'
+              : row.flag_reason === UNATTRIBUTED_LINK_REASON
+                ? 'use_claim_attach'
+                : 'not_an_open_hold'
             : 'original_status_not_releasable',
       },
       release_refused_reason: raw.release_refused_reason ?? null,
@@ -861,6 +884,23 @@ export class AdminMoneyOperationsService {
             note: raw.hold_kept_note ?? null,
           }
         : null,
+      team_decision: {
+        released:
+          raw[RELEASED_AT] !== undefined
+            ? {
+                at: raw[RELEASED_AT] ?? null,
+                by: raw[RELEASED_BY] ?? null,
+              }
+            : null,
+        claim_attached:
+          raw[CLAIM_ATTACHED_USER_ID] !== undefined
+            ? {
+                at: raw[CLAIM_ATTACHED_AT] ?? null,
+                by: raw[CLAIM_ATTACHED_BY] ?? null,
+                user_id: raw[CLAIM_ATTACHED_USER_ID] ?? null,
+              }
+            : null,
+      },
     };
   }
 
@@ -1074,27 +1114,28 @@ export class AdminMoneyOperationsService {
       const current = storedStatus.get(id);
       if (current === undefined) {
         newRows += 1;
-        if (next === 'approved') newlyApproved.push(money);
+        if (next === 'approved' || next === 'paid') newlyApproved.push(money);
         continue;
       }
       if (current === QUARANTINED) {
         heldRows += 1;
         continue;
       }
-      const currentCanonical = current === 'paid' ? 'approved' : current;
-      if (currentCanonical === next) {
+      // #3107: keep paid distinct from approved in the transition key.
+      if (current === next) {
         unchanged += 1;
         continue;
       }
-      const key = `${currentCanonical}→${next}`;
+      const key = `${current}→${next}`;
       transitions[key] ??= { count: 0, rows: [] };
       transitions[key].count += 1;
       transitions[key].rows.push(money);
-      if (next === 'approved') newlyApproved.push(money);
+      // Partner-settled for display: approved or paid (Confirmed).
+      if (next === 'approved' || next === 'paid') newlyApproved.push(money);
       if (samples.length < 50) {
         samples.push({
           conversion_id: id,
-          from: currentCanonical,
+          from: current,
           to: next,
           payout: decimalText(row.payout as number | string | undefined),
           currency: row.currency ?? null,

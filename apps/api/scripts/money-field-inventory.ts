@@ -499,7 +499,7 @@ export const MONEY_FIELD_INVENTORY: readonly MoneyFieldEntry[] = [
     collection: 'referralprogrammes',
     field: 'bonus_period_max_cap',
     assetScale: FINEST_LEDGER,
-    source: `${REFERRAL_PROGRAMME}:156`,
+    source: `${REFERRAL_PROGRAMME}:161`,
     note: 'Bonus-period payout ceiling (0 = no ceiling); the schema stores no currency.',
   },
   {

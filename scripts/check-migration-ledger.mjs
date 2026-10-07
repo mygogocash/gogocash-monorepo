@@ -25,6 +25,10 @@
  *     neither, and a result of exactly PASS, FAIL or ABORTED. Unless the
  *     result is FAIL or ABORTED, it must show a hard limit of at least twice
  *     the projection and alerts at 75% and 90% (plan §2.1 G7, Amendment A1).
+ *   - A W-1 entry (step id w-1-*, #3009) is the synthetic-only preview waiver.
+ *     It records data_class, applies_to and revoked_if in their shape,
+ *     environment preview, and a result of PASS, FAIL, ABORTED or
+ *     PENDING-FOUNDER. It never applies to production.
  *
  * Output names a path and a rule, never a value. Exit 0 clean, 1 a violation,
  * 2 a usage error (unknown argument or missing ledger directory).
@@ -88,7 +92,9 @@ const VALUE_RULES = [
 // A G7 id is recognised in any case, quoted, or with `_` as its separator, so
 // a misspelt one still gets the G7 rules as well as "invalid step_id".
 const G7_STEP = /^["']?g7(?:[-_]|["']?$)/i;
+const W1_STEP = /^["']?w-1(?:[-_]|["']?$)/i;
 const RESULTS = ["PASS", "FAIL", "ABORTED"];
+const W1_RESULTS = ["PASS", "FAIL", "ABORTED", "PENDING-FOUNDER"];
 const WHOLE_USD = /^(?:0|[1-9]\d{0,8})$/;
 const REGION_LIST =
   /^[a-z0-9]+(?:-[a-z0-9]+)*(?:,\s*[a-z0-9]+(?:-[a-z0-9]+)*)*$/;
@@ -104,12 +110,20 @@ const G7_FIELDS = {
   runner_region: (value) => REGION_LIST.test(value),
 };
 
+// #3009: W-1 is preview-only and synthetic-only. Each field's accepted shape.
+const W1_FIELDS = {
+  data_class: (value) => value === "synthetic",
+  applies_to: (value) => value === "preview",
+  revoked_if: (value) => value === "real-data-detected",
+};
+
 // Fields a duplicate rule may name. Any other repeated key is reported
 // without its name, since a key the ledger does not define may hold anything.
 const NAMED_FIELDS = new Set([
   ...REQUIRED_FIELDS,
   "applied_at",
   ...Object.keys(G7_FIELDS),
+  ...Object.keys(W1_FIELDS),
 ]);
 
 /** `[75, 90]` as numbers, or null unless it is a list of 1-100 integers. */
@@ -169,6 +183,35 @@ function g7Violations(pairs) {
   const alerts = percentList(fields.get("alert_thresholds_pct"));
   if (!alerts.includes(75)) violations.push("g7 PASS: no 75% alert");
   if (!alerts.includes(90)) violations.push("g7 PASS: no 90% alert");
+  return violations;
+}
+
+/**
+ * W-1 rules an entry breaks, by name only. A W-1 id is recognised in any
+ * case, quoted, or with `_` as its separator, so a misspelt one still gets
+ * the W-1 rules as well as "invalid step_id".
+ */
+function w1Violations(pairs) {
+  const fields = new Map();
+  for (const [key, raw] of pairs) {
+    const value = raw.trim();
+    if (value !== "" && !fields.has(key)) fields.set(key, value);
+  }
+  const violations = [];
+  for (const [field, valid] of Object.entries(W1_FIELDS)) {
+    if (!fields.has(field)) violations.push(`missing ${field}`);
+    else if (!valid(fields.get(field))) {
+      violations.push(`w1 ${field}: wrong shape`);
+    }
+  }
+  const environment = fields.get("environment");
+  if (environment !== undefined && environment !== "preview") {
+    violations.push("w1 environment: must be preview");
+  }
+  const result = fields.get("result");
+  if (result !== undefined && !W1_RESULTS.includes(result)) {
+    violations.push("w1 result: wrong shape");
+  }
   return violations;
 }
 
@@ -280,6 +323,13 @@ export function validateEntry(text) {
       )
     ) {
       violations.push(...g7Violations(pairs));
+    }
+    if (
+      pairs.some(
+        ([key, value]) => key === "step_id" && W1_STEP.test(value.trim()),
+      )
+    ) {
+      violations.push(...w1Violations(pairs));
     }
   }
   violations.push(...valueViolations(text));

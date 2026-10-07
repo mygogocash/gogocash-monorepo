@@ -67,6 +67,19 @@ export const REFERRAL_WINDOW_DAYS_PROVIDER = Symbol(
 
 export type ReferralWindowDaysProvider = () => Promise<number>;
 
+/**
+ * Whether NEW sign-ups qualify for the referral cash bonus (#3101).
+ *
+ * Composed at the Nest call site so this service keeps no dependency on the
+ * point module. Optional: when absent, every new account is stamped
+ * ineligible (`false`) — fail closed, matching "no saved state → OFF".
+ */
+export const REFERRAL_BONUS_ENABLED_PROVIDER = Symbol(
+  'REFERRAL_BONUS_ENABLED_PROVIDER',
+);
+
+export type ReferralBonusEnabledProvider = () => Promise<boolean>;
+
 export type ReferralSignupAttachedAnalyticsHook = (input: {
   referrerId: string;
   signupSource: string;
@@ -228,7 +241,24 @@ export class AccountRegistrationService {
     @Optional()
     @Inject(REFERRAL_WINDOW_DAYS_PROVIDER)
     private readonly referralWindowDays?: ReferralWindowDaysProvider,
+    @Optional()
+    @Inject(REFERRAL_BONUS_ENABLED_PROVIDER)
+    private readonly referralBonusEnabled?: ReferralBonusEnabledProvider,
   ) {}
+
+  /**
+   * Eligibility stamp for EVERY new account (#3101).
+   *
+   * Locked to the admin switch on the signup day. Absent provider or a failed
+   * lookup stamps `false` (OFF) — never invent eligibility.
+   */
+  private async eligibilityStamp(): Promise<boolean> {
+    try {
+      return (await this.referralBonusEnabled?.()) === true;
+    } catch {
+      return false;
+    }
+  }
 
   /**
    * The referral fields to write on a newly created account.
@@ -238,15 +268,22 @@ export class AccountRegistrationService {
    * a friend was already promised — the number is shown to customers, so moving
    * it under an existing friend would retract a stated promise.
    *
-   * A failed or absent lookup stamps nothing, and an unstamped friend reads as
-   * the shipped 90. That is the same window every account referred before this
-   * existed already has, so the quiet path is the correct one rather than a
-   * degraded one.
+   * Bonus eligibility is stamped on every new account (#3101), including those
+   * with no inviter yet — friends linked later (nightly repair, claims) still
+   * use the stamp from this write.
+   *
+   * A failed or absent window lookup stamps nothing, and an unstamped friend
+   * reads as the shipped 90. That is the same window every account referred
+   * before this existed already has, so the quiet path is the correct one
+   * rather than a degraded one.
    */
   private async referralFieldsFor(
     referrerId: Types.ObjectId | null,
   ): Promise<Record<string, unknown>> {
-    if (!referrerId) return {};
+    const referral_bonus_eligible = await this.eligibilityStamp();
+    if (!referrerId) {
+      return { referral_bonus_eligible };
+    }
     let windowDays: number | undefined;
     try {
       const days = await this.referralWindowDays?.();
@@ -258,6 +295,7 @@ export class AccountRegistrationService {
     }
     return {
       referred_by: referrerId.toHexString(),
+      referral_bonus_eligible,
       ...(windowDays === undefined ? {} : { referral_window_days: windowDays }),
     };
   }
@@ -343,9 +381,9 @@ export class AccountRegistrationService {
         const userDocument = {
           ...input.user,
           _id: userId,
-          ...(referrerId
-            ? await this.referralFieldsFor(referrerId)
-            : { referred_by: undefined }),
+          // Always stamp eligibility (#3101); referred_by only when invited.
+          ...(await this.referralFieldsFor(referrerId)),
+          ...(referrerId ? {} : { referred_by: undefined }),
         };
         const [user] = await this.userModel.create([userDocument], { session });
         await this.recordRegistrationTermsAcceptance(

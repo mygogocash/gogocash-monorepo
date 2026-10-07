@@ -158,8 +158,11 @@ function objectId(value: unknown): Types.ObjectId | undefined {
 }
 
 function isEarningEligible(snapshot: Record<string, unknown> | undefined) {
+  // Partner-approved still earns quest progress; #3107 only gates withdrawable
+  // / referral Confirmed on `paid`. Both spellings must count here.
+  const status = String(snapshot?.conversion_status ?? '').toLowerCase();
   return (
-    String(snapshot?.conversion_status ?? '').toLowerCase() === 'approved' &&
+    (status === 'approved' || status === 'paid') &&
     numeric(snapshot?.sale_amount) > 0 &&
     numeric(snapshot?.payout) > 0
   );

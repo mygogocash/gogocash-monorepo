@@ -13,7 +13,8 @@
  * and executes JobService reconciliation:
  *   - `--from=YYYY-MM --to=YYYY-MM` → exact inclusive cohort range
  *   - `--months=N` → fixed recent window (legacy)
- *   - default apply → last 4 months plus every Pending month (#3098)
+ *   - default apply → status-based selection (#3110): Pending always,
+ *     Confirmed 30d, Rejected 90d, open-claim months (--include-all-pending)
  *
  * Usage:
  *   # Preview only (writes nothing):
@@ -30,7 +31,7 @@
  *   # Apply Jan–May 2026 one-off (founder-authorized production only):
  *   MONGO_URI='<uri>' npm run reconcile:involve-pending-cohorts -- --apply --confirm --from=2026-01 --to=2026-05
  *
- *   # Apply pending-aware nightly rule (4 months + every Pending month):
+ *   # Apply status-based nightly rule (#3110; --include-all-pending is the synonym):
  *   MONGO_URI='<uri>' npm run reconcile:involve-pending-cohorts -- --apply --confirm --include-all-pending
  */
 
@@ -213,7 +214,7 @@ async function runApply(options: {
   const label = options.range
     ? `cohorts ${options.range.from}..${options.range.to}`
     : options.includeAllPending
-      ? 'pending-aware (4 months + every Pending month)'
+      ? 'status-based (#3110 Pending / Confirmed 30d / Rejected 90d / open claims)'
       : `past ${options.months ?? 4} months`;
   console.log(
     `[reconcile-involve-pending-cohorts] Starting APPLY reconciliation for ${label}...`,
@@ -239,8 +240,8 @@ async function runApply(options: {
         )
       : options.includeAllPending
         ? await jobService.reconcileInvolveHistoricalCohorts({
-            monthsBack: options.months ?? 4,
-            includeAllPending: true,
+            includeByStatus: true,
+            includeOtherNetworks: true,
           })
         : await jobService.reconcileInvolveHistoricalCohorts(
             options.months ?? 4,

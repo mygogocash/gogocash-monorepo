@@ -108,16 +108,20 @@ test("the real adapter fails closed until the founder picks an evidence source",
   assert.equal(state.status === "UNREADABLE" && state.code, "G4_EVIDENCE_SOURCE_NOT_CONFIGURED");
 });
 
-test("the binary wires the fail-closed adapter and no ops-run flag or variable selects another", () => {
-  // The fake sources above exist only in tests. The binary must hand main()
-  // the real adapter unconditionally: no ops-run flag, variable or file selects
-  // another. A node preload (NODE_OPTIONS, --import) is refused by bin itself;
-  // cli.test.ts spawns it to prove that.
+test("the binary selects G4 from OPS_RUN_G4_SOURCE; no CLI flag selects a source", () => {
+  // The fake sources above exist only in tests. The binary hands main() the
+  // adapter createDrillEvidenceSource builds from the injected env; default
+  // is unconfigured (fail-closed). No ops-run flag selects a source. A node
+  // preload (NODE_OPTIONS, --import) is refused by bin itself; cli.test.ts
+  // spawns it to prove that.
   const bin = readFileSync(new URL("../bin/ops-run.ts", import.meta.url), "utf8");
-  assert.match(bin, /g4: unconfiguredDrillEvidenceSource,/);
+  assert.match(bin, /g4: createDrillEvidenceSource\(/);
+  assert.match(bin, /parseG4SourceConfig\(process\.env\)/);
+  assert.doesNotMatch(bin, /g4: unconfiguredDrillEvidenceSource/);
+  assert.doesNotMatch(bin, /--g4\b/);
   // argv goes to main() whole, where parseArgs refuses unknown flags; env is
   // handed over whole and main() reads only OPS_RUN_MONGO_URI and
-  // OPS_RUN_IMAGE_SHA from it. bin itself branches on neither.
+  // OPS_RUN_IMAGE_SHA from it. bin itself branches on neither CLI flag.
   assert.equal([...bin.matchAll(/process\.argv/g)].length, 1);
   assert.match(bin, /main\(process\.argv\.slice\(2\), \{/);
   // bin reads one variable itself, NODE_OPTIONS, and only to refuse to start

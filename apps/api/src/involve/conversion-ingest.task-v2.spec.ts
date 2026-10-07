@@ -49,7 +49,7 @@ describe('ConversionIngestService task-v2 adapter', () => {
     await service.upsertConversion(payload);
 
     expect(lifecycle.ingest).toHaveBeenCalledWith(
-      expect.objectContaining({ conversion_status: 'approved' }),
+      expect.objectContaining({ conversion_status: 'paid' }),
       { adapter: 'authoritative_pull', authoritative: true },
     );
     expect(conversionModel.findOneAndUpdate).not.toHaveBeenCalled();

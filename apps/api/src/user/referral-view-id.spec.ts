@@ -117,23 +117,14 @@ describe('resolveReferralViewId', () => {
   });
 });
 
-describe('isReferralViewTrackingEnabled', () => {
-  /*
-   * Opt-in by the same rule as REFERRAL_BONUS_ENABLED. This subsystem records
-   * strangers who have no account and, until the privacy notice catches up,
-   * must not start doing that because a deploy happened.
-   */
-  it('given the literal string true > then enabled', () => {
+describe('isReferralViewTrackingEnabled (#3101 always on)', () => {
+  it('is always on — the retired env gate is ignored', () => {
     expect(isReferralViewTrackingEnabled('true')).toBe(true);
     expect(isReferralViewTrackingEnabled(' TRUE ')).toBe(true);
-  });
-
-  it('given anything else > then disabled', () => {
-    expect(isReferralViewTrackingEnabled(undefined)).toBe(false);
-    expect(isReferralViewTrackingEnabled('')).toBe(false);
-    expect(isReferralViewTrackingEnabled('1')).toBe(false);
-    expect(isReferralViewTrackingEnabled('yes')).toBe(false);
-    expect(isReferralViewTrackingEnabled('false')).toBe(false);
+    expect(isReferralViewTrackingEnabled(undefined)).toBe(true);
+    expect(isReferralViewTrackingEnabled('')).toBe(true);
+    expect(isReferralViewTrackingEnabled('1')).toBe(true);
+    expect(isReferralViewTrackingEnabled('false')).toBe(true);
   });
 });
 

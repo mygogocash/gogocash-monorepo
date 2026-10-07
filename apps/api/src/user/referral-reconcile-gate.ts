@@ -22,9 +22,13 @@ export type ReferralReconcileMode = 'off' | 'dry' | 'apply';
 
 export function referralReconcileMode(input: {
   cronEnabled: boolean;
-  trackingEnabled: boolean;
+  /**
+   * Ignored since #3101 — invitation tracking is always on. Kept so call sites
+   * that still pass the retired view-tracking flag do not need a flag day.
+   */
+  trackingEnabled?: boolean;
   apply?: string;
 }): ReferralReconcileMode {
-  if (!input.cronEnabled || !input.trackingEnabled) return 'off';
+  if (!input.cronEnabled) return 'off';
   return input.apply?.trim().toLowerCase() === 'true' ? 'apply' : 'dry';
 }

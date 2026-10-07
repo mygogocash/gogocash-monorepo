@@ -111,6 +111,11 @@ export type ReferralBonusHook = (input: {
   sourceConversionId: number;
   sourcePayoutKey: string;
   /**
+   * Partner / stored conversion status. Bonus waits for Confirmed (#3101 /
+   * #3107). Absent is treated as not confirmed.
+   */
+  sourceConversionStatus?: unknown;
+  /**
    * When the NETWORK APPROVED this purchase, which is the date the referral
    * programme's start line is drawn against — not the day the friend shopped.
    * Null only when the row carries no date at all.
@@ -313,7 +318,7 @@ export async function awardReconciledPurchaseConversion(
           : { percentOverride: pinnedPercent }),
         refereeUserId: userId,
         sourceRawPayout: Number(conversion.payout ?? 0),
-        // Lazy: asked for only once payouts are on (see ReferralBonusHook).
+        // Lazy: asked for only once a payout is possible (see ReferralBonusHook).
         sourceMaxCap: () =>
           conversionConfiguredMaxCap(conversion, dependencies.offerMaxCaps),
         sourceDatetimeConversion: (
@@ -322,6 +327,9 @@ export async function awardReconciledPurchaseConversion(
         sourceCurrency: String(conversion.currency ?? 'THB'),
         sourceConversionId: conversion.conversion_id,
         sourcePayoutKey: payoutKey,
+        // #3101 ↔ #3107 — bonus waits for Confirmed (partner paid).
+        sourceConversionStatus: (conversion as { conversion_status?: unknown })
+          .conversion_status,
         // Approval, not shopping: the line the programme launched on is drawn
         // against the same date the per-friend limit counts.
         sourceApprovedAt: conversionApprovedAt(
@@ -331,13 +339,11 @@ export async function awardReconciledPurchaseConversion(
       /*
        * Exactly one definition of what settles, shared with the nightly sweep.
        *
-       * 'settled' is not 'paid': no inviter, a self-invite and a friend past
-       * their tenth paying purchase are all correct answers, and each has to
-       * be distinguishable from a bonus that failed. And 'disabled' settles
-       * NOTHING — it is the kill switch or the admin pause saying "not now",
-       * so it stays owed and comes back. Writing that one down as finished
-       * would mean switching payouts back on never pays the purchases made
-       * while they were off.
+       * 'settled' is not 'paid': no inviter, a self-invite, an ineligible
+       * friend stamp, and a friend past their tenth paying purchase are all
+       * correct answers. 'disabled' and 'awaiting_confirmed' settle NOTHING —
+       * emergency pause or not-yet-Confirmed — so they stay owed and come
+       * back.
        */
       await dependencies.conversionModel.updateOne(
         { _id: conversion._id },

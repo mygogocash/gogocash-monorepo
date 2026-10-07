@@ -14,6 +14,28 @@ never read a real archive. It must not run on one until the G1 (#3031), G2 (#278
 and [decision 1](./zero-loss-plan.md#decision-1) (#3036) ledger entries exist
 ([§2.1](./zero-loss-plan.md#21-gates), [§2.2](./zero-loss-plan.md#22-migration-ledger)).
 
+## Code inventory after #3332 (2026-10-07)
+
+<a id="code-inventory-after-3332-2026-10-07"></a>
+
+The D0 census (#3029) and the G6 collection lock must cover every code-known
+collection. PR #3332 (merged as `248c39d`) added the collection and pending
+state. PR #3368 (merged as `f83d455`) advanced the `fx_rate_snapshots` code
+contract to v2:
+
+| Item | Kind | What it is | Postgres mapping |
+| --- | --- | --- | --- |
+| `fx_rate_snapshots` | collection | Last-good FX rates (BOT daily, exchangerate-api fallback), persisted so they survive restarts. Contract v2: optional `period` is the BOT published calendar day actually used; `source` stays required. Documents from exchangerate-api, and rows written before this field, have no `period`. | `money_core.fx_rate_snapshots` via `domains.json` module `fx` (W7) |
+| `ingest_fx_pending` | pending state on `conversions` | SEA orders stored Pending in original currency until a USD rate is available | `money_core.conversions.ingest_fx_pending` (same table as `conversions`) |
+
+`docs/migration/g6-plan.lock.json` lists `fx_rate_snapshots`. The code
+contracts are `packages/db/contracts/code/fx_rate_snapshots.json`
+(`contract_version` 2) and the `ingest_fx_pending` path on
+`packages/db/contracts/code/conversions.json`.
+The approved program's 108-collection count is the 2026-09-27 snapshot; D0
+reconciles the live number. This inventory is so a later census does not
+treat them as unknown.
+
 ## What it reports
 
 | Scan                       | Module                                     | Output                             |
@@ -39,6 +61,11 @@ Collections without a contract fall back to value-like normalisation
 collisions across documents under each final parent path:
 `level_case_collisions`, `level_suffix_collisions`,
 `level_truncation_collisions` and `level_names_unchecked`.
+
+`fx_rate_snapshots` (#3009): optional `period` is the Bank of Thailand
+published calendar day actually used. `source` stays required and names the
+provider. Documents from exchangerate-api, and rows written before this
+field, have no `period`.
 
 Scan 9 (sizes) and the mongod-side checks need the restored mongod: see
 [the mongod checks](#the-mongod-checks-scan-9-and-the-restored-copy).

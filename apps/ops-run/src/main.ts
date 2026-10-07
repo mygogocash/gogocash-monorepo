@@ -10,9 +10,10 @@
  *
  * Everything the run touches is injected through `Deps`, so tests drive it
  * in-process with a recording fake database and a fake G4 source. The real
- * connector and the fail-closed G4 adapter are wired only in bin/ops-run.ts;
- * no ops-run flag or variable selects another implementation (bin refuses to
- * start under NODE_OPTIONS or node flags, which could preload one).
+ * connector and the G4 adapter (selected in bin from OPS_RUN_G4_SOURCE;
+ * default unconfigured, fail-closed) are wired only in bin/ops-run.ts; no
+ * ops-run flag selects a source (bin refuses to start under NODE_OPTIONS or
+ * node flags, which could preload one).
  *
  * Output is value-free by construction: step ids, collection names, counts,
  * digests and error names. Never a document value, a URI or an error

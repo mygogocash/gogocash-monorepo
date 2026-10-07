@@ -123,6 +123,7 @@ describe('mapAccesstradeConversionToConversionPayload', () => {
   it('normalizes status correctly', () => {
     expect(normalizeAccesstradeStatus('approved')).toBe('approved');
     expect(normalizeAccesstradeStatus('success')).toBe('approved');
+    expect(normalizeAccesstradeStatus('paid')).toBe('paid');
     expect(normalizeAccesstradeStatus('cancel')).toBe('rejected');
     expect(normalizeAccesstradeStatus('pending')).toBe('pending');
   });

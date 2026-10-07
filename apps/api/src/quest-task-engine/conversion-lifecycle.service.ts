@@ -11,7 +11,7 @@ import { ClientSession, Connection, Model } from 'mongoose';
 import { amountBand } from '@gogocash/analytics-schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { hashAnalyticsId } from 'src/analytics/actor-key';
-import { foldPaidToApproved } from 'src/common/conversion-status';
+import { canAdvanceNetworkConversionStatus } from 'src/common/member-conversion-status';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import {
   enrichConversionWithUserId,
@@ -93,7 +93,9 @@ export type ConversionLifecycleOutcome = {
     | 'duplicate'
     | 'stale'
     | 'quarantined'
-    | 'excluded_synthetic';
+    | 'excluded_synthetic'
+    /** #3107 / C1 — notice would move Confirmed/Rejected backwards; ignored. */
+    | 'ignored_regression';
   event_type?: string;
   from_status?: string;
   to_status?: string;
@@ -104,6 +106,8 @@ export type ConversionLifecycleOutcome = {
    * distinct from `occurred_at` on the transition record (when we learned of
    * this particular status). Only set on `applied`. */
   conversion_at?: Date;
+  /** Why an ignored_regression was dropped (notice log / C1). */
+  ignore_reason?: string;
 };
 
 /**
@@ -145,15 +149,22 @@ type MerchantOrderClaimCollection = {
 };
 
 /**
- * Write-path normalizer: defaults a missing status to `pending` and folds
- * `paid` into the single canonical approved state via the shared rule.
+ * Write-path normalizer: defaults a missing status to `pending`.
+ * #3107: preserves Involve `paid` (Confirmed) — does not fold to `approved`.
  */
 function status(value: unknown): string {
-  return foldPaidToApproved(
-    String(value ?? 'pending')
-      .trim()
-      .toLowerCase(),
-  );
+  return String(value ?? 'pending')
+    .trim()
+    .toLowerCase();
+}
+
+function originalStatusOf(row: Record<string, unknown> | null | undefined) {
+  if (!row) return undefined;
+  const raw =
+    row.raw && typeof row.raw === 'object'
+      ? (row.raw as Record<string, unknown>)
+      : undefined;
+  return raw?.original_conversion_status;
 }
 
 function asDate(value: unknown): Date | undefined {
@@ -374,6 +385,24 @@ export class QuestConversionLifecycleService {
           conversion,
           'immutable_attribution_conflict',
         );
+      }
+      // #3107 — production still uses this pre-v2 path. Without a forward-only
+      // fence, a late/repeated "pending" after "approved"/"paid" rewrote the
+      // row backwards and pulled money out of Available.
+      if (
+        existing &&
+        !canAdvanceNetworkConversionStatus(
+          existing.conversion_status,
+          conversion.conversion_status,
+          {
+            fromOriginal: originalStatusOf(existing),
+            toOriginal: originalStatusOf(conversion),
+            fromRaw: existing.raw,
+            toRaw: conversion.raw,
+          },
+        )
+      ) {
+        return this.recordIgnoredRegression(address, 0, existing, conversion);
       }
       if (
         this.shouldFenceMerchantOrder(conversion, options) &&
@@ -803,10 +832,16 @@ export class QuestConversionLifecycleService {
   ): string {
     const before = status(previous?.conversion_status);
     const after = status(current.conversion_status);
-    const beforeEligible = before === 'approved';
-    const afterEligible = after === 'approved';
-    if (!previous) return afterEligible ? 'approved' : 'pending';
+    // #3107 — `paid` (Confirmed) is eligible for quest/outbox alongside
+    // partner-approved; it is a forward step from approved, not a reversal.
+    const beforeEligible = before === 'approved' || before === 'paid';
+    const afterEligible = after === 'approved' || after === 'paid';
+    if (!previous) {
+      if (after === 'paid') return 'paid';
+      return afterEligible ? 'approved' : 'pending';
+    }
     if (beforeEligible && afterEligible) {
+      if (before !== 'paid' && after === 'paid') return 'paid';
       const financialChanged =
         number(previous.sale_amount) !== number(current.sale_amount) ||
         String(previous.currency ?? 'THB').toUpperCase() !==
@@ -814,6 +849,7 @@ export class QuestConversionLifecycleService {
       return financialChanged ? 'correction' : 'approved';
     }
     if (!beforeEligible && afterEligible) {
+      if (after === 'paid') return 'paid';
       return ['rejected', 'reversed', 'cancelled', 'declined'].includes(before)
         ? 'requalified'
         : 'approved';
@@ -892,6 +928,27 @@ export class QuestConversionLifecycleService {
       );
     }
     const conversionAt = storedConversionAt ?? incomingConversionAt!;
+    if (
+      existing &&
+      !canAdvanceNetworkConversionStatus(
+        existing.conversion_status,
+        conversion.conversion_status,
+        {
+          fromOriginal: originalStatusOf(existing),
+          toOriginal: originalStatusOf(conversion),
+          fromRaw: existing.raw,
+          toRaw: conversion.raw,
+        },
+      )
+    ) {
+      return this.recordIgnoredRegression(
+        address,
+        highWater,
+        existing,
+        conversion,
+        session,
+      );
+    }
     const canonicalConversion = {
       ...preserveImmutableAttribution(existing, conversion),
       datetime_conversion: conversionAt,
@@ -1201,8 +1258,55 @@ export class QuestConversionLifecycleService {
     const conversionStatus = status(conversion.conversion_status);
     return (
       conversionStatus === 'approved' ||
+      conversionStatus === 'paid' ||
       (options.adapter === 'admin' && conversionStatus === 'pending')
     );
+  }
+
+  /**
+   * #3107 / C1 — notice would reverse Confirmed/Rejected. Do not rewrite the
+   * conversion; record the ignored notice for the notice log / ops review.
+   */
+  private async recordIgnoredRegression(
+    address: Address,
+    highWater: number,
+    existing: Record<string, unknown>,
+    incoming: Record<string, unknown>,
+    session?: ClientSession,
+  ): Promise<ConversionLifecycleOutcome> {
+    const fromStatus = status(existing.conversion_status);
+    const toStatus = status(incoming.conversion_status);
+    const ambiguityKey = createHash('sha256')
+      .update(
+        `${address.source}\0${address.provider_account}\0${address.provider_conversion_id}\0${highWater}\0${fromStatus}\0${toStatus}\0status_regression_ignored`,
+      )
+      .digest('hex');
+    await this.quarantineModel.updateOne(
+      { ambiguity_key: ambiguityKey },
+      {
+        $setOnInsert: {
+          ambiguity_key: ambiguityKey,
+          ...address,
+          reason: 'status_regression_ignored',
+          observed_high_water_version: highWater,
+          payload: {
+            from_status: fromStatus,
+            to_status: toStatus,
+            conversion_status: toStatus,
+            conversion_id: incoming.conversion_id ?? existing.conversion_id,
+          },
+          status: 'pending',
+        },
+      },
+      { upsert: true, ...(session ? { session } : {}) },
+    );
+    return {
+      outcome: 'ignored_regression',
+      from_status: fromStatus,
+      to_status: toStatus,
+      high_water_version: highWater,
+      ignore_reason: 'status_regression_ignored',
+    };
   }
 
   /** Resolve only a duplicate from the dedicated order-claim namespace. */

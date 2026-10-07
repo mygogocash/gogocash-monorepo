@@ -841,7 +841,8 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
       expect(result.trackedConversions).toEqual([
         {
           conversionId: '676970821',
-          status: 'approved',
+          // #3107: stored Involve paid stays paid (Confirmed) on admin list.
+          status: 'paid',
           offerName: 'Shopee TH - CPS',
           convertedAt: '2026-06-24T10:00:00.000Z',
         },
@@ -901,7 +902,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
 
       expect(error).toBeInstanceOf(ConflictException);
       expect((error as ConflictException).message).toBe(
-        'This order is already tracked as conversion 676970821 (approved). Do not send it to the partner again.',
+        'This order is already tracked as conversion 676970821 (paid). Do not send it to the partner again.',
       );
       expect(model.findOneAndUpdate).not.toHaveBeenCalled();
     });

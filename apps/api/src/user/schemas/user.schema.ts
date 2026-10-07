@@ -219,6 +219,20 @@ export class User {
   @Prop({ type: Number, required: false, min: 1 })
   referral_window_days?: number;
 
+  /**
+   * Whether THIS friend qualifies their inviter for the referral cash bonus
+   * (#3101). Stamped once at account creation from the admin
+   * `referral_bonus_enabled` switch that day.
+   *
+   * Absent / false → inviter never earns from this friend's orders (case 2).
+   * true → inviter earns on this friend's first 10 Confirmed orders even if
+   * the live switch is later turned off (case 1). Friends linked after signup
+   * (nightly repair, inviter claims) still use this stamp — never the live
+   * switch.
+   */
+  @Prop({ type: Boolean, required: false })
+  referral_bonus_eligible?: boolean;
+
   @Prop({ type: String, required: false })
   referral_code: string;
 

@@ -33,6 +33,7 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.conversion.untagged_orders',
   'ops.tracking.taps_vs_conversions',
   'ops.fx.rate_fetch_failed',
+  'ops.conversion.partner_reread_unhealthy',
   'ops.scheduler.heartbeat_stale',
   'ops.scheduler.heartbeat_conflict',
   'ops.affiliate.tracking_hop_hidden_batch',
@@ -1070,6 +1071,40 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     closingLines: () => [
       'Check that api.exchangerate-api.com is reachable from the API hosts. A later purchase pull or postback reprices any Pending rows still waiting for USD.',
     ],
+  },
+  /**
+   * #3110 / #3127 F3 — partner re-read health. Raised when the nightly (or
+   * CLI) re-read fails twice in a row, or when successful pulls return 0 rows
+   * for 24 hours. Counts and partner name only — no member or order ids.
+   */
+  'ops.conversion.partner_reread_unhealthy': {
+    key: 'ops.conversion.partner_reread_unhealthy',
+    label: 'Partner order re-read unhealthy (ops)',
+    tag: 'Conversions',
+    subject: (vars) => {
+      const partner = vars.machine?.trim() || 'partner';
+      const detail = vars.failures?.trim();
+      return detail
+        ? `Partner re-read unhealthy — ${partner} (${detail})`
+        : `Partner re-read unhealthy — ${partner}`;
+    },
+    lines: () => [
+      'The trusted re-read of partner orders is not healthy: the partner API failed, or it returned no rows for too long.',
+      'Notices are still the fast path in; the re-read is the source of truth for Confirmed and Rejected.',
+    ],
+    rows: (vars) => [
+      ...optionalRow('Partner', vars.machine),
+      ...optionalRow('Streak / count', vars.count),
+      ...optionalRow('Detail', vars.failures),
+      ...optionalRow('What to do', vars.machineAction),
+    ],
+    closingLines: () => [
+      'A failed purchase month fails the whole run. Fix the partner call, then let the next nightly sweep (03:30 Bangkok) or a founder-authorized CLI apply recover.',
+    ],
+    cta: () => ({
+      label: 'Open conversions',
+      href: adminUrl('/conversion'),
+    }),
   },
   /**
    * The dead man's switch for the scheduler.

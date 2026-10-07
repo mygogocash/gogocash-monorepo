@@ -182,9 +182,16 @@ export class ReferralReconcileService {
         status: { $in: ['provider_succeeded', 'committed'] },
         user_id: friendId,
       }),
+      // #3107 / D7 — referral bonus waits for Confirmed (partner paid).
       db.collection('conversions').findOne({
-        conversion_status: { $in: ['approved', 'paid'] },
         user_id: friendId,
+        $or: [
+          { conversion_status: 'paid' },
+          {
+            conversion_status: 'approved',
+            'raw.status': 'paid',
+          },
+        ],
       }),
     ]);
 

@@ -1158,17 +1158,22 @@ describe('QuestConversionLifecycleService', () => {
   });
 
   it('ignores a stale out-of-order version and preserves the high-water projection', async () => {
+    // Same member-ladder rung (both Pending) so #3107 forward-only does not
+    // fire first — this pins the version high-water fence alone.
     const mocks = makeService(
       current({
-        conversion_status: 'rejected',
+        conversion_status: 'approved',
         lifecycle_transition_version: 3,
       }),
     );
 
     await expect(
-      mocks.service.ingest(conversion({ conversion_status: 'approved' }), {
-        provider_transition_version: 2,
-      }),
+      mocks.service.ingest(
+        conversion({ conversion_status: 'approved', sale_amount: 50 }),
+        {
+          provider_transition_version: 2,
+        },
+      ),
     ).resolves.toMatchObject({ outcome: 'stale', high_water_version: 3 });
     expect(mocks.conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
     expect(mocks.outboxModel.create).not.toHaveBeenCalled();
@@ -1296,7 +1301,7 @@ describe('QuestConversionLifecycleService', () => {
   it.each([
     ['approved', 'pending', 'approved', 2],
     ['reversed', 'approved', 'rejected', 3],
-    ['requalified', 'rejected', 'approved', 4],
+    ['paid', 'approved', 'paid', 4],
   ])(
     'emits distinct %s transition identity',
     async (eventType, fromStatus, toStatus, version) => {
@@ -1317,6 +1322,54 @@ describe('QuestConversionLifecycleService', () => {
       });
     },
   );
+
+  it('ignores a late pending notice after paid on the legacy path (#3107)', async () => {
+    const mocks = makeService(
+      current({
+        conversion_status: 'paid',
+        lifecycle_transition_version: undefined,
+      }),
+    );
+    mocks.transactions.durableJournalRequired.mockResolvedValue(false);
+
+    await expect(
+      mocks.service.ingest(conversion({ conversion_status: 'pending' })),
+    ).resolves.toMatchObject({
+      outcome: 'ignored_regression',
+      from_status: 'paid',
+      to_status: 'pending',
+      ignore_reason: 'status_regression_ignored',
+    });
+    expect(mocks.conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(mocks.quarantineModel.updateOne).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        $setOnInsert: expect.objectContaining({
+          reason: 'status_regression_ignored',
+        }),
+      }),
+      expect.anything(),
+    );
+  });
+
+  it('ignores Confirmed → Rejected on the v2 path (reversals are their own line)', async () => {
+    const mocks = makeService(
+      current({
+        conversion_status: 'paid',
+        lifecycle_transition_version: 2,
+      }),
+    );
+
+    await expect(
+      mocks.service.ingest(conversion({ conversion_status: 'rejected' }), {
+        provider_transition_version: 3,
+      }),
+    ).resolves.toMatchObject({
+      outcome: 'ignored_regression',
+      ignore_reason: 'status_regression_ignored',
+    });
+    expect(mocks.conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
 
   it('emits a correction when an approved amount changes at a newer version', async () => {
     const mocks = makeService(
