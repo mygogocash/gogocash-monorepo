@@ -1,4 +1,9 @@
 import type { DataWithdrawsList, Offer, RegularUser } from "@/types/api";
+import type {
+  UniversalSearchClaimHit,
+  UniversalSearchConversionHit,
+  UniversalSearchResult,
+} from "@/lib/api/universalSearchApi";
 
 export type GlobalSearchMyCashbackHit = {
   _id: string;
@@ -12,6 +17,8 @@ export type GlobalDashboardSearchResults = {
   mycashbackUsers: GlobalSearchMyCashbackHit[];
   offers: Offer[];
   withdraws: DataWithdrawsList[];
+  /** #3132 linked order / claim / conversion hits from universal search. */
+  universal: UniversalSearchResult | null;
 };
 
 const DEFAULT_PREVIEW_LIMIT = 5;
@@ -50,6 +57,10 @@ export type GlobalDashboardSearchDeps = {
     limit: number;
     search: string;
   }) => Promise<{ data?: GlobalSearchMyCashbackHit[] | null }>;
+  universalSearch?: (
+    q: string,
+    options?: { limit?: number },
+  ) => Promise<UniversalSearchResult>;
 };
 
 function settledData<T>(
@@ -61,6 +72,16 @@ function settledData<T>(
   return result.value.data ?? [];
 }
 
+const EMPTY_UNIVERSAL: UniversalSearchResult = {
+  query: "",
+  chains: [],
+  members: [],
+  conversions: [],
+  claims: [],
+  taps: [],
+  withdraws: [],
+};
+
 export async function searchGlobalAdminCatalog(
   rawQuery: string,
   deps: GlobalDashboardSearchDeps,
@@ -69,22 +90,34 @@ export async function searchGlobalAdminCatalog(
   const search = rawQuery.trim();
   const limit = options?.limit ?? DEFAULT_PREVIEW_LIMIT;
   if (!search) {
-    return { users: [], mycashbackUsers: [], offers: [], withdraws: [] };
+    return {
+      users: [],
+      mycashbackUsers: [],
+      offers: [],
+      withdraws: [],
+      universal: null,
+    };
   }
 
   const pageQuery = { search, limit, page: 1 };
-  const [users, offers, withdraws, mycashbackUsers] = await Promise.allSettled([
-    deps.getUsers(pageQuery),
-    deps.getOffers(pageQuery),
-    deps.getWithdraws(pageQuery),
-    deps.listMyCashbackUsers({ page: 1, limit, search }),
-  ]);
+  const [users, offers, withdraws, mycashbackUsers, universal] =
+    await Promise.allSettled([
+      deps.getUsers(pageQuery),
+      deps.getOffers(pageQuery),
+      deps.getWithdraws(pageQuery),
+      deps.listMyCashbackUsers({ page: 1, limit, search }),
+      deps.universalSearch
+        ? deps.universalSearch(search, { limit })
+        : Promise.resolve(EMPTY_UNIVERSAL),
+    ]);
 
   return {
     users: settledData(users),
     offers: settledData(offers),
     withdraws: settledData(withdraws),
     mycashbackUsers: settledData(mycashbackUsers),
+    universal:
+      universal.status === "fulfilled" ? universal.value : EMPTY_UNIVERSAL,
   };
 }
 
@@ -92,10 +125,19 @@ export function resolveGlobalSearchHref(
   rawQuery: string,
   results: Pick<
     GlobalDashboardSearchResults,
-    "users" | "mycashbackUsers" | "offers" | "withdraws"
+    "users" | "mycashbackUsers" | "offers" | "withdraws" | "universal"
   >,
 ): string {
   const search = rawQuery.trim();
+  const universal = results.universal;
+  if (
+    universal &&
+    (universal.chains.length > 0 ||
+      universal.conversions.length > 0 ||
+      universal.claims.length > 0)
+  ) {
+    return `/ops-search?q=${encodeURIComponent(search)}`;
+  }
   if (results.users[0]?._id) {
     return `/users?highlight=${encodeURIComponent(results.users[0]._id)}`;
   }
@@ -108,7 +150,23 @@ export function resolveGlobalSearchHref(
   if (results.withdraws[0]?._id) {
     return `/withdraw/${encodeURIComponent(results.withdraws[0]._id)}`;
   }
-  return `/users?search=${encodeURIComponent(search)}`;
+  return `/ops-search?q=${encodeURIComponent(search)}`;
+}
+
+export function conversionSearchHref(
+  hit: UniversalSearchConversionHit,
+): string {
+  if (hit.adv_sub1) {
+    return `/conversion?key=adv_sub1&search=${encodeURIComponent(hit.adv_sub1)}`;
+  }
+  return `/conversion?key=conversion_id&search=${encodeURIComponent(String(hit.conversion_id))}`;
+}
+
+export function claimSearchHref(hit: UniversalSearchClaimHit): string {
+  if (hit.order_id) {
+    return `/missing-orders?search=${encodeURIComponent(hit.order_id)}`;
+  }
+  return `/missing-orders?search=${encodeURIComponent(hit._id)}`;
 }
 
 export function myCashbackSearchLabel(user: {

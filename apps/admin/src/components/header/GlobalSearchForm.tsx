@@ -4,9 +4,12 @@ import Link from "next/link";
 import type { FormEvent, RefObject } from "react";
 import type { DataWithdrawsList, Offer, RegularUser } from "@/types/api";
 import {
+  claimSearchHref,
+  conversionSearchHref,
   myCashbackSearchLabel,
   type GlobalSearchMyCashbackHit,
 } from "@/lib/globalDashboardSearch";
+import type { UniversalSearchResult } from "@/lib/api/universalSearchApi";
 
 export type GlobalSearchFormProps = {
   inputRef: RefObject<HTMLInputElement | null>;
@@ -21,6 +24,7 @@ export type GlobalSearchFormProps = {
     mycashbackUsers: GlobalSearchMyCashbackHit[];
     offers: Offer[];
     withdraws: DataWithdrawsList[];
+    universal: UniversalSearchResult | null;
   };
   onSubmit: (e: FormEvent) => void;
 };
@@ -36,11 +40,18 @@ export function GlobalSearchForm({
   previewResults,
   onSubmit,
 }: GlobalSearchFormProps) {
+  const universal = previewResults.universal;
+  const hasUniversal =
+    !!universal &&
+    (universal.conversions.length > 0 ||
+      universal.claims.length > 0 ||
+      universal.chains.length > 0);
   const hasResults =
     previewResults.users.length > 0 ||
     previewResults.mycashbackUsers.length > 0 ||
     previewResults.offers.length > 0 ||
-    previewResults.withdraws.length > 0;
+    previewResults.withdraws.length > 0 ||
+    hasUniversal;
 
   const inputClassName =
     variant === "desktop"
@@ -86,7 +97,7 @@ export function GlobalSearchForm({
           value={searchQuery}
           onChange={(e) => onSearchQueryChange(e.target.value)}
           onFocus={() => searchQuery.trim() && onPreviewOpenChange(true)}
-          placeholder="Search or type command..."
+          placeholder="Order, partner record, claim, or member…"
           className={inputClassName}
         />
 
@@ -106,6 +117,60 @@ export function GlobalSearchForm({
               </div>
             ) : (
               <div className="max-h-[min(320px,70dvh)] overflow-y-auto overscroll-y-contain py-2">
+                {hasUniversal ? (
+                  <div className="px-2 pb-2">
+                    <div className="mb-1 flex items-center justify-between px-2">
+                      <div className="text-xs font-semibold tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        Orders & claims
+                      </div>
+                      <Link
+                        href={`/ops-search?q=${encodeURIComponent(searchQuery.trim())}`}
+                        onClick={() => onPreviewOpenChange(false)}
+                        className="text-xs text-brand-600 hover:underline dark:text-brand-400"
+                      >
+                        Open linked view
+                      </Link>
+                    </div>
+                    <ul className="space-y-0.5">
+                      {(universal?.conversions ?? []).slice(0, 3).map((c) => (
+                        <li key={String(c.conversion_id)}>
+                          <Link
+                            href={conversionSearchHref(c)}
+                            onClick={() => onPreviewOpenChange(false)}
+                            className="flex min-w-0 flex-col gap-0.5 rounded-lg px-3 py-2 text-sm text-gray-800 hover:bg-gray-100 dark:text-white/90 dark:hover:bg-gray-800"
+                          >
+                            <span className="truncate font-medium">
+                              {c.offer_name || "Order"} · {c.conversion_id}
+                            </span>
+                            <span className="truncate text-gray-500 dark:text-gray-400">
+                              {[c.adv_sub1, c.provider_conversion_id, c.conversion_status]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </span>
+                          </Link>
+                        </li>
+                      ))}
+                      {(universal?.claims ?? []).slice(0, 3).map((claim) => (
+                        <li key={claim._id}>
+                          <Link
+                            href={claimSearchHref(claim)}
+                            onClick={() => onPreviewOpenChange(false)}
+                            className="flex min-w-0 flex-col gap-0.5 rounded-lg px-3 py-2 text-sm text-gray-800 hover:bg-gray-100 dark:text-white/90 dark:hover:bg-gray-800"
+                          >
+                            <span className="truncate font-medium">
+                              Claim {claim.order_id || claim._id}
+                            </span>
+                            <span className="truncate text-gray-500 dark:text-gray-400">
+                              {[claim.offer_name, claim.status]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </span>
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
                 {previewResults.users.length > 0 && (
                   <div className="px-2 pb-2">
                     <div className="mb-1 px-2 text-xs font-semibold tracking-wider text-gray-500 uppercase dark:text-gray-400">
