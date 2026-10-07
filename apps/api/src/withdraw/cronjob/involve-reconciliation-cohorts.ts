@@ -62,9 +62,7 @@ export function involveCohortsBetween(from: string, to: string): string[] {
   const toIndex = toY * 12 + (toM - 1);
   let index = y * 12 + (m - 1);
   if (index > toIndex) {
-    throw new Error(
-      `INVALID_COHORT_RANGE: from "${from}" is after to "${to}"`,
-    );
+    throw new Error(`INVALID_COHORT_RANGE: from "${from}" is after to "${to}"`);
   }
   const cohorts: string[] = [];
   while (index <= toIndex) {

@@ -309,7 +309,9 @@ describe('JobService conversion source writes', () => {
       };
       const conversionModel = {
         aggregate: jest.fn().mockReturnValue({
-          exec: jest.fn().mockResolvedValue([{ _id: '2026-01' }, { _id: '2026-05' }]),
+          exec: jest
+            .fn()
+            .mockResolvedValue([{ _id: '2026-01' }, { _id: '2026-05' }]),
         }),
       };
       const service = new JobService(

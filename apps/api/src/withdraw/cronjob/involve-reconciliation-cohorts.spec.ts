@@ -113,13 +113,7 @@ describe('involve-reconciliation-cohorts (#3098)', () => {
     it('ignores malformed pending cohort labels', () => {
       expect(
         selectInvolveReconciliationCohorts(now, ['nope', '2026-02']),
-      ).toEqual([
-        '2026-02',
-        '2026-07',
-        '2026-08',
-        '2026-09',
-        '2026-10',
-      ]);
+      ).toEqual(['2026-02', '2026-07', '2026-08', '2026-09', '2026-10']);
     });
   });
 });
