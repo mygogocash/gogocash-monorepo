@@ -469,17 +469,15 @@ describe('ReferralProgrammeService > drawing the programme start line', () => {
   });
 
   it('given the programme is switched off > draws nothing', async () => {
-    // A service that boots while the bonus is off must not start a clock
-    // nobody launched, and must not create the record either.
-    process.env.REFERRAL_BONUS_ENABLED = 'false';
-    const docs: StoredDoc[] = [];
+    // Admin switch off (#3101) — do not start a clock nobody launched.
+    const docs: StoredDoc[] = [{ referral_bonus_enabled: false }];
     const prog = racingProgrammeModel(docs);
 
     const line = await build(feeRateModel(15), prog).ensureStartLine(API_BOOT);
 
     expect(line).toBeNull();
     expect(prog.updateOne).not.toHaveBeenCalled();
-    expect(docs).toHaveLength(0);
+    expect(docs[0]?.inviter_bonus_started_at).toBeUndefined();
   });
 
   it('given a line already exists > leaves it alone', async () => {
@@ -488,6 +486,7 @@ describe('ReferralProgrammeService > drawing the programme start line', () => {
     const drawnAt = new Date('2026-09-15T00:00:00.000Z');
     const docs: StoredDoc[] = [
       {
+        referral_bonus_enabled: true,
         singleton_key: 'referral-programme',
         inviter_bonus_started_at: drawnAt,
       },
@@ -501,14 +500,12 @@ describe('ReferralProgrammeService > drawing the programme start line', () => {
     expect(docs).toHaveLength(1);
   });
 
-  it('given an empty collection and two concurrent boots > leaves exactly one document and one agreed line', async () => {
+  it('given an armed programme and two concurrent boots > leaves exactly one document and one agreed line', async () => {
     /*
-     * Production's state on the day this ships: the collection is empty and
-     * both services boot at once. A second document here is not cosmetic —
-     * every read in this service takes the FIRST document it finds, so the
-     * inviter numbers and the start line could come from different records.
+     * #3101 — the start line is drawn when the admin switch is on. Two services
+     * booting together must still leave exactly one document and one line.
      */
-    const docs: StoredDoc[] = [];
+    const docs: StoredDoc[] = [{ referral_bonus_enabled: true }];
     const gate = arrivalBarrier(2);
     const api = build(feeRateModel(15), racingProgrammeModel(docs, gate));
     const worker = build(feeRateModel(15), racingProgrammeModel(docs, gate));
@@ -529,7 +526,9 @@ describe('ReferralProgrammeService > drawing the programme start line', () => {
      * exists because somebody saved wording, and it has no start line and no
      * key. The write has to recognise it, not step around it.
      */
-    const docs: StoredDoc[] = [{ cash_tag_en: 'Always earning' }];
+    const docs: StoredDoc[] = [
+      { cash_tag_en: 'Always earning', referral_bonus_enabled: true },
+    ];
     const gate = arrivalBarrier(2);
     const api = build(feeRateModel(15), racingProgrammeModel(docs, gate));
     const worker = build(feeRateModel(15), racingProgrammeModel(docs, gate));
@@ -554,7 +553,8 @@ describe('ReferralProgrammeService > drawing the programme start line', () => {
      * winner's document is readable, which is the whole answer.
      */
     const winnersLine = new Date('2026-09-22T02:59:59.000Z');
-    const docs: StoredDoc[] = [];
+    // Armed but not yet stamped — the other process wins the insert race.
+    const docs: StoredDoc[] = [{ referral_bonus_enabled: true }];
     let firstWrite = true;
     const prog = {
       findOne: jest.fn(() => ({ lean: async () => docs[0] ?? null })),
@@ -566,10 +566,11 @@ describe('ReferralProgrammeService > drawing the programme start line', () => {
         ) => {
           if (firstWrite) {
             firstWrite = false;
-            docs.push({
+            docs[0] = {
+              referral_bonus_enabled: true,
               singleton_key: 'referral-programme',
               inviter_bonus_started_at: winnersLine,
-            });
+            };
             throw Object.assign(
               new Error('E11000 duplicate key error collection'),
               { code: 11000 },
@@ -590,7 +591,9 @@ describe('ReferralProgrammeService > drawing the programme start line', () => {
     // This runs during startup. A programme that cannot record its own start
     // line must not stop the application from serving.
     const prog = {
-      findOne: jest.fn(() => ({ lean: async () => null })),
+      findOne: jest.fn(() => ({
+        lean: async () => ({ referral_bonus_enabled: true }),
+      })),
       updateOne: jest.fn(async () => {
         throw new Error('no primary available');
       }),

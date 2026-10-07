@@ -49,7 +49,12 @@ export function planReferralBonusSweep(input: {
    * operator who switches payouts off for a week come back to find real money
    * marked permanently unpayable. A pause costs time, never budget.
    */
-  if (input.outcome === 'disabled') {
+  /*
+   * 'disabled' — emergency pause: not now, keep owed.
+   * 'awaiting_confirmed' — friend's order not yet Confirmed (#3101/#3107):
+   * keep owed until partner paid. Neither spends an attempt budget.
+   */
+  if (input.outcome === 'disabled' || input.outcome === 'awaiting_confirmed') {
     return {
       $set: {
         referral_bonus_dispatch_status: 'pending',

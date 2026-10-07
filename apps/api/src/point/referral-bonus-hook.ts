@@ -2,10 +2,11 @@ import { Model, Types } from 'mongoose';
 import type { User } from 'src/user/schemas/user.schema';
 import type { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import type { ReferralPayout } from './schemas/referral-payout.schema';
+import { REFERRAL_BONUS_DEFAULT_PERCENT } from './referral-bonus';
 import {
-  REFERRAL_BONUS_DEFAULT_PERCENT,
-  isReferralBonusEnabled,
-} from './referral-bonus';
+  isReferralBonusEligibleStamp,
+  isReferralBonusSourceConfirmed,
+} from './referral-bonus-eligibility';
 import { legacySyntheticConversionId } from 'src/tasks/legacy-reward-identity';
 import { REFERRAL_BONUS_OFFER_NAME } from 'src/withdraw/synthetic-payout-conversion';
 import type { Conversion } from 'src/withdraw/schemas/conversion.schema';
@@ -38,15 +39,34 @@ import { readStoredDate } from './referral-bonus-launch';
 export async function resolveReferee(
   userModel: Pick<Model<User>, 'findById'>,
   refereeUserId: string,
-): Promise<{ referrerId: string | null; joinedAt: Date | null }> {
+): Promise<{
+  referrerId: string | null;
+  joinedAt: Date | null;
+  /** Signup stamp (#3101). Absent means OFF. */
+  bonusEligible: boolean;
+}> {
   const row = (await userModel
-    .findById(new Types.ObjectId(refereeUserId), 'referred_by createdAt')
-    .lean()) as { referred_by?: unknown; createdAt?: unknown } | null;
+    .findById(
+      new Types.ObjectId(refereeUserId),
+      'referred_by createdAt referral_bonus_eligible',
+    )
+    .lean()) as {
+    referred_by?: unknown;
+    createdAt?: unknown;
+    referral_bonus_eligible?: unknown;
+  } | null;
   const referrer = row?.referred_by;
   const trimmed = typeof referrer === 'string' ? referrer.trim() : '';
   return {
     referrerId: trimmed ? trimmed : null,
     joinedAt: readStoredDate(row?.createdAt),
+    bonusEligible: isReferralBonusEligibleStamp(
+      row?.referral_bonus_eligible === true
+        ? true
+        : row?.referral_bonus_eligible === false
+          ? false
+          : undefined,
+    ),
   };
 }
 
@@ -164,15 +184,20 @@ export type ReferralBonusHookInput = Omit<
 > & {
   /*
    * The purchase's configured Max cap (see `FriendCashbackSource`), handed
-   * over UNRESOLVED and asked for only once the kill switch and the admin
-   * pause both allow a payout. Choosing a partner shop's cap needs the batch's
-   * offers read, and when that read failed the choice throws
-   * (`OfferMaxCapIndexMissingError`) to fail closed. Resolved up front, that
-   * throw fired while payouts were off too, and "not now" was recorded as a
-   * failure that spent one of the purchase's retry attempts.
+   * over UNRESOLVED and asked for only once the friend's eligibility stamp
+   * and the emergency pause both allow a payout. Choosing a partner shop's
+   * cap needs the batch's offers read, and when that read failed the choice
+   * throws (`OfferMaxCapIndexMissingError`) to fail closed. Resolved up front,
+   * that throw fired while payouts were off too, and "not now" was recorded as
+   * a failure that spent one of the purchase's retry attempts.
    */
   sourceMaxCap?: () => number | null;
   sourceDatetimeConversion?: Date | string | number | null;
+  /**
+   * Partner / stored conversion status. Bonus waits for Confirmed (#3101 /
+   * #3107). Absent is treated as not confirmed.
+   */
+  sourceConversionStatus?: unknown;
   /*
    * The referral rate pinned to this purchase when it completed.
    *
@@ -296,39 +321,43 @@ export function buildReferralBonusHook(deps: {
   onAttributed?: ReferralBonusAnalyticsHook;
 }): (input: ReferralBonusHookInput) => Promise<ReferralBonusResult> {
   return async (input: ReferralBonusHookInput) => {
-    // BOTH gates must allow a payout; either alone can stop one (#2598).
-    // The env var stays opt-in and deploy-gated, so it remains the only
-    // thing that can turn payouts ON — a database field must never be able
-    // to do that, or the guarantee that a missing/mistyped variable cannot
-    // silently start moving money would quietly be gone. The brake only
-    // ever subtracts, which is what gives an operator an immediate stop
-    // without waiting for a release.
-    const enabled =
-      isReferralBonusEnabled() &&
-      !(await deps.rewardSettings?.())?.referral_bonus_paused;
     /*
-     * Answered before anything about the purchase is worked out — its cap in
-     * particular, which can throw to fail closed when the batch's offers read
-     * failed. 'disabled' keeps the purchase owed without spending a retry
-     * attempt; a throw here would spend one while nobody could be paid.
+     * Emergency pause only (#3101). The admin enable switch decides NEW
+     * sign-up stamps, not live payouts — friends stamped eligible keep
+     * earning when the switch is later turned off. The pause is the "pay
+     * later" brake: it defers without settling.
      */
-    if (!enabled) return { status: 'disabled' };
+    const paused =
+      (await deps.rewardSettings?.())?.referral_bonus_paused === true;
+    if (paused) return { status: 'disabled' };
+
+    /*
+     * Confirmed = partner paid (#3101 ↔ #3107). Not confirmed yet stays
+     * owed and is retried; never settled as a final no.
+     */
+    if (!isReferralBonusSourceConfirmed(input.sourceConversionStatus)) {
+      return { status: 'awaiting_confirmed' };
+    }
+
+    /*
+     * ONE read of the friend: inviter, join date, and eligibility stamp.
+     * Stamp absent/false settles as ineligible — case 2 never pays, even if
+     * the live switch is later turned on.
+     */
+    const referee = await resolveReferee(deps.userModel, input.refereeUserId);
+    // Unreferred friends settle as no_referrer before the eligibility stamp is
+    // judged — a stamp alone never invents an inviter.
+    if (!referee.referrerId) {
+      return { status: 'no_referrer' };
+    }
+    if (!referee.bonusEligible) {
+      return { status: 'ineligible' };
+    }
 
     const sourceNetCashback = await resolveFriendNetCashback(
       deps.feeRateModel,
       input,
     );
-
-    /*
-     * ONE read of the friend, for two questions: who invited them, and when
-     * they joined. A special bonus period prices the cohort it recruited, so
-     * the joining date has to travel with the purchase.
-     *
-     * Read only when a payout is possible at all. Most purchases are made by
-     * members nobody invited, and this keeps the engine at exactly the one
-     * lookup per purchase it has always done.
-     */
-    const referee = await resolveReferee(deps.userModel, input.refereeUserId);
 
     const result = await awardReferralBonusForConversion(
       {
@@ -337,7 +366,7 @@ export function buildReferralBonusHook(deps: {
         friendJoinedAt: input.friendJoinedAt ?? referee.joinedAt ?? null,
       },
       {
-        enabled,
+        enabled: true,
         referrerLookup: async () => referee.referrerId,
         feeRatePercentProvider: async () => {
           // A pinned rate wins over every live source: it is the rate this

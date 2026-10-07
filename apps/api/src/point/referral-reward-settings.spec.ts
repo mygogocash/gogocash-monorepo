@@ -31,6 +31,7 @@ describe('inviter reward settings > the defaults a fresh install runs on', () =>
       inviter_max_cap: 0,
       inviter_max_conversions: 10,
       friend_purchase_window_days: 90,
+      referral_bonus_enabled: false,
       referral_bonus_paused: false,
       // No line until the programme is first switched on, so a fresh install
       // gates nothing — the behaviour that shipped before the line existed.
@@ -88,6 +89,7 @@ describe('inviter reward settings > what an operator may save', () => {
     inviter_max_cap: 0,
     inviter_max_conversions: 10,
     friend_purchase_window_days: 90,
+    referral_bonus_enabled: false,
     referral_bonus_paused: false,
   };
 
@@ -179,6 +181,7 @@ describe('inviter reward settings > reading a stored record', () => {
       inviter_max_cap: 250,
       inviter_max_conversions: 5,
       friend_purchase_window_days: 90,
+      referral_bonus_enabled: false,
       referral_bonus_paused: false,
       inviter_bonus_started_at: null,
       bonus_period_starts_at: null,
@@ -194,6 +197,7 @@ describe('inviter reward settings > reading a stored record', () => {
       inviter_max_cap: 250,
       inviter_max_conversions: 10,
       friend_purchase_window_days: 90,
+      referral_bonus_enabled: false,
       referral_bonus_paused: false,
       inviter_bonus_started_at: null,
       bonus_period_starts_at: null,
@@ -318,6 +322,11 @@ describe('inviter reward settings > the operator brake', () => {
       ).toMatchObject({ referral_bonus_paused: false });
     },
   );
+
+  it('defaults referral_bonus_enabled to false (#3101)', () => {
+    expect(REFERRAL_REWARD_DEFAULTS.referral_bonus_enabled).toBe(false);
+    expect(resolveInviterRewardSettings({}).referral_bonus_enabled).toBe(false);
+  });
 });
 
 describe('resolveInviterRewardSettings > the programme start line', () => {

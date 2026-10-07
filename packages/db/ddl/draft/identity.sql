@@ -1610,6 +1610,7 @@ CREATE TABLE "identity"."users" (
   "quest_task_award_lock_seq__t" smallint,
   "quest_task_award_lock_seq" numeric,
   "quest_task_award_lock_seq_neg_zero" boolean,
+  "referral_bonus_eligible" boolean,
   "referral_code" text,
   "referral_window_days__t" smallint,
   "referral_window_days" numeric,
@@ -1727,6 +1728,8 @@ BEGIN
   IF NEW."provider" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'provider'); END IF;
   IF NEW."quest_task_award_lock_seq" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'quest_task_award_lock_seq'); END IF;
   IF NEW."quest_task_award_lock_seq" IS NOT NULL THEN NEW._null_present_money_core := array_remove(NEW._null_present_money_core, 'quest_task_award_lock_seq'); END IF;
+  IF NEW."referral_bonus_eligible" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'referral_bonus_eligible'); END IF;
+  IF NEW."referral_bonus_eligible" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'referral_bonus_eligible'); END IF;
   IF NEW."referral_code" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'referral_code'); END IF;
   IF NEW."referral_code" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'referral_code'); END IF;
   IF NEW."referral_window_days" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'referral_window_days'); END IF;

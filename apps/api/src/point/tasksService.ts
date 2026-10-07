@@ -26,7 +26,6 @@ import {
   runPurchaseGgqCatchup,
   type PurchaseGgqCatchupReport,
 } from './purchase-ggq-catchup';
-import { isReferralBonusEnabled } from './referral-bonus';
 import { Point } from './schemas/point.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import {
@@ -184,15 +183,13 @@ export class TasksService {
       );
       if (mode !== 'apply' && stamped > 0) {
         // Points and referral are separate payouts (#3100 / #3101). The repair
-        // only stamps payable; referral pays only when its own switch is on.
-        const referralNote = isReferralBonusEnabled()
-          ? ' Points pay on the award scan; referral bonus pays only while REFERRAL_BONUS_ENABLED=true.'
-          : ' Points pay on the award scan; referral bonus stays off.';
+        // only stamps payable; referral pays from the friend's eligibility
+        // stamp + Confirmed gate on the award/sweep path, not from this stamp.
         this.logger.warn(
           `Purchase payout repair is reporting only: ${stamped} purchase(s) ` +
-            'would become payable, releasing their cashback (GGQ) points.' +
-            referralNote +
-            ' Set PURCHASE_PAYOUT_REPAIR=apply to write.',
+            'would become payable, releasing their cashback (GGQ) points. ' +
+            'Referral bonus follows User.referral_bonus_eligible on award/sweep. ' +
+            'Set PURCHASE_PAYOUT_REPAIR=apply to write.',
         );
       }
     } catch (error) {
@@ -304,14 +301,11 @@ export class TasksService {
     const offerMaxCaps = await this.offerMaxCapsFor(filterApproved);
 
     /*
-     * Points and referral are separate payouts (#3100 / #3101). Wire the
-     * referral hook onto a NEW completion only while its own switch is on —
-     * otherwise every points credit would mark "referral owed" even with the
-     * programme off. The unsettled sweep below still always runs: a pause must
-     * wait without burning attempts on rows already marked owed.
+     * Points and referral are separate payouts (#3100 / #3101). Always wire
+     * the referral hook: eligibility is the per-friend signup stamp, not the
+     * live admin enable switch. Ineligible friends settle immediately;
+     * emergency pause keeps already-owed rows pending without burning attempts.
      */
-    const payReferralWithPoints = isReferralBonusEnabled();
-
     const triedThisPass = new Set<string>();
     for (const conversion of filterApproved) {
       triedThisPass.add(String((conversion as { _id?: unknown })._id));
@@ -319,14 +313,10 @@ export class TasksService {
         conversionModel: this.conversionModel as never,
         pointService: this.pointService,
         thbPerUsd: rate['THB'],
-        ...(payReferralWithPoints
-          ? {
-              referralBonus,
-              referralBonusPercent: liveReferralBonusPercent(
-                referralRateSources as never,
-              ),
-            }
-          : {}),
+        referralBonus,
+        referralBonusPercent: liveReferralBonusPercent(
+          referralRateSources as never,
+        ),
         offerMaxCaps,
         notify,
       });
@@ -428,8 +418,8 @@ export class TasksService {
         const outcome = await referralBonus({
           refereeUserId: String((row as { user_id?: unknown }).user_id ?? ''),
           sourceRawPayout: Number((row as { payout?: unknown }).payout ?? 0),
-          // Lazy: a failed offers read must not fail a purchase while payouts
-          // are off or paused — that answers 'disabled' and spends no attempt.
+          // Lazy: a failed offers read must not fail a purchase while paused
+          // or awaiting Confirmed — those answers spend no attempt.
           sourceMaxCap: () => conversionConfiguredMaxCap(row, offerMaxCaps),
           sourceDatetimeConversion: (
             row as { datetime_conversion?: Date | string | null }
@@ -444,6 +434,8 @@ export class TasksService {
             (row as { legacy_point_payout_key?: unknown })
               .legacy_point_payout_key ?? '',
           ),
+          sourceConversionStatus: (row as { conversion_status?: unknown })
+            .conversion_status,
           sourceApprovedAt: conversionApprovedAt(
             row as unknown as Record<string, unknown>,
           ),

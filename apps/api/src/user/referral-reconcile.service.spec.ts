@@ -295,10 +295,10 @@ describe('ReferralReconcileService', () => {
       expect(world().service.mode()).toBe('off');
     });
 
-    it('is off when nothing is filling the funnel it reads', () => {
+    it('stays on when the retired view-tracking env is unset (#3101 always on)', () => {
       delete process.env.REFERRAL_VIEW_TRACKING_ENABLED;
       apply();
-      expect(world().service.mode()).toBe('off');
+      expect(world().service.mode()).toBe('apply');
     });
 
     it('is off when a funnel model is not registered', () => {
