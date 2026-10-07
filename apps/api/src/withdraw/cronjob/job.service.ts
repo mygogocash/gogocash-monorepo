@@ -573,10 +573,3 @@ export class JobService {
     }
   }
 }
-
-/** Re-export cohort helpers used by admin money-ops / CLI (stable import paths). */
-export {
-  involveCohortsBetween,
-  selectInvolveReconciliationCohorts,
-  selectStatusBasedReconciliationCohorts,
-} from './involve-reconciliation-cohorts';
