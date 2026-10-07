@@ -176,16 +176,20 @@ export function indexStatementOf(sql: string): IndexStatement | null {
   };
 }
 
+/** One CREATE per string: load.ts routes CREATE SCHEMA through a 42501 skip. */
+export function ddlStatements(sql: string): string[] {
+  const trimmed = sql.trim();
+  return trimmed === "" ? [] : trimmed.split(/\n\n(?=CREATE )/).map((statement) => statement.trim());
+}
+
 /** emitContract().sql as single statements. */
 function statementsOf(emitted: EmitResult): string[] {
-  const sql = emitted.sql.trim();
-  return sql === "" ? [] : sql.split(/\n\n(?=CREATE )/).map((statement) => statement.trim());
+  return ddlStatements(emitted.sql);
 }
 
 /** emitContract().keyIndexes as single statements: each a CREATE UNIQUE INDEX. */
 function keyStatementsOf(emitted: EmitResult): string[] {
-  const sql = emitted.keyIndexes.trim();
-  return sql === "" ? [] : sql.split(/\n\n(?=CREATE )/).map((statement) => statement.trim());
+  return ddlStatements(emitted.keyIndexes);
 }
 
 /** A schema's CREATE SCHEMA and its key functions, which preLoad creates once. */
@@ -485,7 +489,7 @@ export function planTarget(input: PlanTargetInput): TargetPlan {
     ...[...schemas].sort(compareText).flatMap(schemaStatements),
     ...creates,
     linkOwnerSql,
-    anomaliesRegister(),
+    ...ddlStatements(anomaliesRegister()),
     ...[...rawSchemas].sort(compareText).flatMap(schemaStatements),
     ...raw,
   ];

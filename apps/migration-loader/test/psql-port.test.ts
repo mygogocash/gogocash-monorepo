@@ -253,6 +253,22 @@ test("a TCP PGHOST without PGSSLMODE=verify-full is refused before any spawn or 
     },
     { PATH: "/usr/bin", PGHOST: "db-a.example.invalid,db-b.example.invalid", PGUSER: "u", PGDATABASE: "d", PGSSLMODE: "verify-full" },
     { PATH: "/usr/bin", PGHOST: "/var/run/postgresql", PGPORT: "70000", PGUSER: "u", PGDATABASE: "d" },
+    { PATH: "/usr/bin", PGHOST: "127.0.0.1", PGUSER: "etl_loader", PGDATABASE: "postgres" },
+    {
+      PATH: "/usr/bin",
+      PGHOST: "127.0.0.1",
+      PGUSER: "etl_loader",
+      PGDATABASE: "postgres",
+      MIGRATION_LOADER_LOOPBACK_PLAIN: "1",
+      PGSSLMODE: "verify-full",
+    },
+    {
+      PATH: "/usr/bin",
+      PGHOST: "db.example.invalid",
+      PGUSER: "etl_loader",
+      PGDATABASE: "postgres",
+      MIGRATION_LOADER_LOOPBACK_PLAIN: "1",
+    },
   ]) {
     const { psql, dir } = fakePsql("ok");
     const client = stubClient();
@@ -265,6 +281,14 @@ test("a TCP PGHOST without PGSSLMODE=verify-full is refused before any spawn or 
     assertConnectionEnv({ PGHOST: "db.example.invalid", PGUSER: "u", PGDATABASE: "d", PGSSLMODE: "verify-full" }),
   );
   assert.doesNotThrow(() => assertConnectionEnv({ PGHOST: "/var/run/postgresql", PGUSER: "u", PGDATABASE: "d" }));
+  assert.doesNotThrow(() =>
+    assertConnectionEnv({
+      PGHOST: "127.0.0.1",
+      PGUSER: "etl_loader",
+      PGDATABASE: "postgres",
+      MIGRATION_LOADER_LOOPBACK_PLAIN: "1",
+    }),
+  );
 });
 
 test("the client config verifies TLS against PGSSLROOTCERT on TCP, uses no TLS on a socket and keeps every column as text", () => {
@@ -288,6 +312,7 @@ test("the client config verifies TLS against PGSSLROOTCERT on TCP, uses no TLS o
   assert.equal(tcp.password, FAKE_PASSWORD);
   assert.ok(tcp.ssl && typeof tcp.ssl === "object");
   assert.equal(tcp.ssl.rejectUnauthorized, true);
+  assert.equal(tcp.ssl.servername, "db.example.invalid");
   assert.equal(String(tcp.ssl.ca), readFileSync(ca, "utf8"));
   assert.ok(!JSON.stringify(tcp).includes(FAKE_PASSWORD), "the password is not enumerable");
   assert.ok(!inspect(tcp).includes(FAKE_PASSWORD));
@@ -329,6 +354,54 @@ test("the client config verifies TLS against PGSSLROOTCERT on TCP, uses no TLS o
   const socket = clientConfig({ PGHOST: "/var/run/postgresql", PGUSER: "postgres", PGDATABASE: "postgres" });
   assert.equal(socket.host, "/var/run/postgresql");
   assert.equal(socket.ssl, false);
+
+  const loopback = clientConfig({
+    PGHOST: "127.0.0.1",
+    PGPORT: "55432",
+    PGUSER: "etl_loader",
+    PGDATABASE: "postgres",
+    MIGRATION_LOADER_LOOPBACK_PLAIN: "1",
+  });
+  assert.equal(loopback.host, "127.0.0.1");
+  assert.equal(loopback.port, 55432);
+  assert.equal(loopback.ssl, false);
+});
+
+test("an IP PGHOST needs PGSSLSERVERNAME so Node 26 SNI is a DNS name, not the IP", () => {
+  const base = {
+    PGHOST: "127.0.0.1",
+    PGPORT: "5432",
+    PGUSER: "etl_loader",
+    PGDATABASE: "postgres",
+    PGSSLMODE: "verify-full",
+  } as const;
+  for (const env of [
+    base,
+    { ...base, PGSSLSERVERNAME: "127.0.0.1" },
+    { ...base, PGSSLSERVERNAME: "::1" },
+    { ...base, PGSSLSERVERNAME: "" },
+    { ...base, PGSSLSERVERNAME: "a,b.example.invalid" },
+  ]) {
+    assert.throws(() => assertConnectionEnv(env), (error) => portError(error, "connection-env", null));
+  }
+
+  const ipv4 = clientConfig({ ...base, PGSSLSERVERNAME: "localhost" });
+  assert.equal(ipv4.host, "127.0.0.1");
+  assert.ok(ipv4.ssl && typeof ipv4.ssl === "object");
+  assert.equal(ipv4.ssl.rejectUnauthorized, true);
+  assert.equal(ipv4.ssl.servername, "localhost");
+  assert.doesNotThrow(() => assertConnectionEnv({ ...base, PGSSLSERVERNAME: "localhost" }));
+
+  const ipv6 = clientConfig({
+    PGHOST: "::1",
+    PGUSER: "etl_loader",
+    PGDATABASE: "postgres",
+    PGSSLMODE: "verify-full",
+    PGSSLSERVERNAME: "localhost",
+  });
+  assert.equal(ipv6.host, "::1");
+  assert.ok(ipv6.ssl && typeof ipv6.ssl === "object");
+  assert.equal(ipv6.ssl.servername, "localhost");
 });
 
 test("exec and query run through the one injected client and surface only the SQLSTATE", async () => {

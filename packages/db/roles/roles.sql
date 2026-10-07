@@ -39,8 +39,9 @@
 --   raw and sync for the forward bridge. They are created here with IF NOT
 --   EXISTS, as the D1 draft DDL does, so the grants apply to an empty
 --   database. domain_usage gets USAGE on the eight D1 schemas; only
---   bridge_rw gets USAGE on raw and sync in this file (verify_ro gets
---   USAGE on raw and sync in etl-load-open.sql). The applying role owns
+--   bridge_rw gets USAGE on raw and sync in this file (etl_loader and
+--   verify_ro get USAGE on raw and sync in etl-load-open.sql; close
+--   revokes etl_loader's). The applying role owns
 --   the schemas it creates.
 -- - The reverse mirror's roles, bridge_reverse and mirror_fn_owner (zero-loss
 --   plan §8.1, ADR-0002), get their sync and mirrored-table grants, and the

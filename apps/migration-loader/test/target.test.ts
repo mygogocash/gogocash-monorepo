@@ -142,6 +142,16 @@ test("the primary key stays inline in CREATE TABLE", () => {
   assert.ok(!allPlan.postLoad.some((step) => /PRIMARY KEY/.test(step.sql ?? "")));
 });
 
+test("each preLoad statement is one CREATE so a schema 42501 skip cannot swallow CREATE TABLE", () => {
+  for (const statement of allPlan.preLoad) {
+    assert.equal(statement.split(/\n\n(?=CREATE )/).length, 1, statement.slice(0, 80));
+  }
+  assert.ok(allPlan.preLoad.includes('CREATE SCHEMA IF NOT EXISTS "sync";'));
+  assert.ok(
+    allPlan.preLoad.some((statement) => statement.startsWith('CREATE TABLE "sync"."money_conversion_anomalies"')),
+  );
+});
+
 test("scope 'present' plans the fixture's namespaces: contracts, raw-only schemas, system and views", () => {
   const plan = planTarget({ contracts, domains, expectDb: EXPECT_DB, namespaces: namespaces(), scope: "present" });
   const users = plan.resolve(EXPECT_DB, "users");
