@@ -235,9 +235,15 @@ const SIDE_EFFECTS: Readonly<Record<string, readonly SideEffect[]>> = {
   'notification/push-outbox-consumer.service.ts#PushOutboxConsumerService.scheduledDrain':
     ['push'],
   'offer/tasksService.ts#TasksService.handleCron': ['email', 'partner_api'],
+  'ops-alert/involve-notice-silence.cron.ts#InvolveNoticeSilenceCron.run': [
+    'email',
+  ],
   'ops-alert/on-hold-conversion-digest.cron.ts#OnHoldConversionDigestCron.run':
     ['email'],
   'ops-alert/ops-daily-report.cron.ts#OpsDailyReportCron.run': ['email'],
+  'ops-alert/overdue-confirmation.cron.ts#OverdueConfirmationCron.run': [
+    'email',
+  ],
   'ops-alert/scheduler-healthy-digest.cron.ts#SchedulerHealthyDigestCron.run': [
     'email',
     'partner_api',
