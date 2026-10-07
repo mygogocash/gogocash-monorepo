@@ -11,14 +11,18 @@ on:
     paths:
       - "apps/api/Dockerfile"
       - "apps/admin/Dockerfile"
-      # The two halves of admin's TypeScript 7 build contract. `next build` runs
+      # The three files of admin's TypeScript 7 build contract. `next build` runs
       # ONLY here (ci.yml is deliberately lean and scripts/ci-workflows.test.mjs
-      # forbids `next build` in it), so without these a change to either half is
+      # forbids `next build` in it), so without these a change to any of them is
       # never compiled anywhere before merge — and the compat test guarding them
       # only regex-matches file text, which a commented-out flag still satisfies.
       # First failure would otherwise be the Railway image build, post-merge.
+      # tsconfig.json is load-bearing: next build typechecks include minus
+      # exclude, and Playwright e2e must stay excluded because those files
+      # import repo-root e2e/helpers that this image never COPY.
       - "apps/admin/next.config.ts"
       - "apps/admin/package.json"
+      - "apps/admin/tsconfig.json"
       - "apps/app/Dockerfile.web.railway"
       - "apps/app/Dockerfile.web.depot"
       - "scripts/backup/Dockerfile"
@@ -60,14 +64,18 @@ on:
     paths:
       - "apps/api/Dockerfile"
       - "apps/admin/Dockerfile"
-      # The two halves of admin's TypeScript 7 build contract. `next build` runs
+      # The three files of admin's TypeScript 7 build contract. `next build` runs
       # ONLY here (ci.yml is deliberately lean and scripts/ci-workflows.test.mjs
-      # forbids `next build` in it), so without these a change to either half is
+      # forbids `next build` in it), so without these a change to any of them is
       # never compiled anywhere before merge — and the compat test guarding them
       # only regex-matches file text, which a commented-out flag still satisfies.
       # First failure would otherwise be the Railway image build, post-merge.
+      # tsconfig.json is load-bearing: next build typechecks include minus
+      # exclude, and Playwright e2e must stay excluded because those files
+      # import repo-root e2e/helpers that this image never COPY.
       - "apps/admin/next.config.ts"
       - "apps/admin/package.json"
+      - "apps/admin/tsconfig.json"
       - "apps/app/Dockerfile.web.railway"
       - "apps/app/Dockerfile.web.depot"
       - "scripts/backup/Dockerfile"

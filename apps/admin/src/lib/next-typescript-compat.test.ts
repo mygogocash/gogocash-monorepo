@@ -44,4 +44,11 @@ describe("admin TypeScript 7 build contract", () => {
     const config = readFileSync(join(adminRoot, "next.config.ts"), "utf8");
     expect(config).toMatch(/useTypeScriptCli:\s*true/);
   });
+
+  it("tsconfig.json > excludes Playwright e2e, which imports repo-root helpers the image does not copy", () => {
+    const tsconfig = JSON.parse(
+      readFileSync(join(adminRoot, "tsconfig.json"), "utf8"),
+    ) as { exclude?: string[] };
+    expect(tsconfig.exclude).toEqual(expect.arrayContaining(["e2e"]));
+  });
 });

@@ -18,7 +18,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 import vm from 'node:vm';
@@ -9176,6 +9176,7 @@ test('docker-cache bakes image-compiled packages on PRs and every package on mai
     'apps/admin/Dockerfile',
     'apps/admin/next.config.ts',
     'apps/admin/package.json',
+    'apps/admin/tsconfig.json',
     'apps/app/Dockerfile.web.railway',
     'apps/app/Dockerfile.web.depot',
     'scripts/backup/Dockerfile',
@@ -9228,6 +9229,57 @@ test('docker-cache bakes image-compiled packages on PRs and every package on mai
     /^\s+branches:\s*\[main\]\s*$/m,
     'the push bake stays main-only; images.yml owns preview and production',
   );
+});
+
+test('admin next-build typecheck cannot import files the Railway image does not copy', () => {
+  // 2026-10-07: gogocash-admin-preview FAILED on 9524620 and cd0b795 with
+  //   TS2307 Cannot find module '../../../e2e/helpers/admin-storage-skip'
+  // after #3316 imported repo-root e2e/helpers from apps/admin/e2e/**.
+  // `next build` typechecks include **/*.ts minus exclude, and the admin
+  // Dockerfile never COPY repo-root e2e/. CI typecheck still passed: the
+  // full checkout has that helper. `next build` is the only pre-merge
+  // compile of admin, and it runs in this image. Keep Playwright e2e out
+  // of that tsconfig so the image and tsc agree.
+  const tsconfig = JSON.parse(read('apps/admin/tsconfig.json'));
+  assert.ok(
+    Array.isArray(tsconfig.exclude) && tsconfig.exclude.includes('e2e'),
+    'apps/admin/tsconfig.json must exclude Playwright e2e from next build tsc',
+  );
+
+  const adminRoot = resolve(repoRoot, 'apps/admin');
+  const imageRoots = [
+    adminRoot,
+    resolve(repoRoot, 'packages'),
+    resolve(repoRoot, 'scripts'),
+  ];
+  const excluded = new Set(tsconfig.exclude);
+  const skipDir = (name) =>
+    name === 'node_modules' || name === '.next' || name === 'dist' || name === 'coverage' || excluded.has(name);
+  const insideImage = (abs) => imageRoots.some((root) => abs === root || abs.startsWith(`${root}${sep}`));
+  const resolveImport = (fromDir, specifier) => {
+    const base = resolve(fromDir, specifier);
+    const candidates = [base, `${base}.ts`, `${base}.tsx`, `${base}.js`, `${base}.mjs`, join(base, 'index.ts')];
+    return candidates.find((candidate) => existsSync(candidate)) ?? base;
+  };
+  const offenders = [];
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory()) {
+        if (!skipDir(entry.name)) walk(join(dir, entry.name));
+        continue;
+      }
+      if (!entry.isFile() || !SHIPPED_SOURCE.test(entry.name)) continue;
+      const file = join(dir, entry.name);
+      for (const [, specifier] of readFileSync(file, 'utf8').matchAll(/from\s+['"](\.\.?\/[^'"]+)['"]/g)) {
+        const target = resolveImport(dir, specifier);
+        if (!insideImage(target)) {
+          offenders.push(`${relative(repoRoot, file)} -> ${specifier}`);
+        }
+      }
+    }
+  };
+  walk(adminRoot);
+  assert.deepEqual(offenders, [], `next build typecheck imports outside the admin image COPY set:\n${offenders.join('\n')}`);
 });
 
 test('a change to an input of the docker-cache package list runs the workflow contract (#3192)', () => {
