@@ -1112,16 +1112,15 @@ describe('Point TasksService purchase payout repair', () => {
 });
 
 describe('Point TasksService GGQ catch-up (#3100)', () => {
-  const originalBonus = process.env.REFERRAL_BONUS_ENABLED;
   let service: TasksService;
   let conversionModel: {
     find: jest.Mock;
     updateOne: jest.Mock;
   };
   let pointService: { addPointsToUser: jest.Mock };
+  let userModel: { findById: jest.Mock };
 
   beforeEach(() => {
-    delete process.env.REFERRAL_BONUS_ENABLED;
     pointService = { addPointsToUser: jest.fn().mockResolvedValue({}) };
     conversionModel = {
       find: jest.fn().mockReturnValue({
@@ -1137,11 +1136,18 @@ describe('Point TasksService GGQ catch-up (#3100)', () => {
         .mockResolvedValue({ matchedCount: 1, modifiedCount: 1 }),
     };
     const bare = { findOne: jest.fn().mockReturnValue({ lean: jest.fn() }) };
+    // Default: no inviter. Award still wires the referral hook (#3101); the
+    // stamp settles ineligible / no_referrer instead of env-gating the wire.
+    userModel = {
+      findById: jest.fn().mockReturnValue({
+        lean: jest.fn().mockResolvedValue({ referral_bonus_eligible: false }),
+      }),
+    };
     service = new TasksService(
       pointService as never,
       conversionModel as never,
       bare as never,
-      { findById: jest.fn().mockReturnValue({ lean: jest.fn() }) } as never,
+      userModel as never,
       bare as never,
       { updateOne: jest.fn() } as never,
       { dispatch: jest.fn().mockResolvedValue({ status: 'sent' }) } as never,
@@ -1150,11 +1156,6 @@ describe('Point TasksService GGQ catch-up (#3100)', () => {
       undefined,
       noCappedShops() as never,
     );
-  });
-
-  afterEach(() => {
-    if (originalBonus === undefined) delete process.env.REFERRAL_BONUS_ENABLED;
-    else process.env.REFERRAL_BONUS_ENABLED = originalBonus;
   });
 
   it('given dry-run catch-up > then it lists owed rows older than 90 days and writes nothing', async () => {
@@ -1199,8 +1200,12 @@ describe('Point TasksService GGQ catch-up (#3100)', () => {
     expect(pointService.addPointsToUser).not.toHaveBeenCalled();
   });
 
-  it('given referral off and a points award > then completion does not mark referral owed', async () => {
-    delete process.env.REFERRAL_BONUS_ENABLED;
+  it('given an ineligible friend and a points award > then GGQ completes and referral settles without owed backlog (#3101)', async () => {
+    /*
+     * #3339 separated points from referral; #3101 always wires the referral
+     * hook. An ineligible / unreferred friend must not leave a pending owed
+     * row that a later admin On would invent money for — settle instead.
+     */
     const ready = {
       _id: 'ready1',
       conversion_id: 701,
@@ -1210,6 +1215,7 @@ describe('Point TasksService GGQ catch-up (#3100)', () => {
       currency: 'THB',
       sale_amount: 250,
       payout: 100,
+      conversion_status: 'approved',
       legacy_point_reconciliation_status: 'ready',
       legacy_point_reconciliation_version: 1,
       legacy_point_payout_key: 'legacy:purchase:conversion:involve:default:701',
@@ -1227,12 +1233,29 @@ describe('Point TasksService GGQ catch-up (#3100)', () => {
 
     expect(pointService.addPointsToUser).toHaveBeenCalled();
     const completion = conversionModel.updateOne.mock.calls.find(
-      ([filter]: any[]) => filter?._id === 'ready1',
+      ([filter]: any[]) =>
+        filter?._id === 'ready1' &&
+        (filter as { legacy_point_reconciliation_status?: string })
+          .legacy_point_reconciliation_status === 'ready',
     );
     expect(completion).toBeDefined();
-    const set = (completion as [unknown, { $set: Record<string, unknown> }])[1]
-      .$set;
-    expect(set.add_point).toBe(true);
-    expect(set.referral_bonus_dispatch_status).toBeUndefined();
+    const completionSet = (
+      completion as [unknown, { $set: Record<string, unknown> }]
+    )[1].$set;
+    expect(completionSet.add_point).toBe(true);
+    // Hook is always wired — completion stamps pending, then the hook settles.
+    expect(completionSet.referral_bonus_dispatch_status).toBe('pending');
+
+    const settle = conversionModel.updateOne.mock.calls.find(
+      ([filter, update]: any[]) =>
+        filter?._id === 'ready1' &&
+        update?.$set?.referral_bonus_dispatch_status === 'settled',
+    );
+    expect(settle).toBeDefined();
+    const settleSet = (
+      settle as [unknown, { $set: Record<string, unknown> }]
+    )[1].$set;
+    // No inviter on the friend fixture → no_referrer (same final: not owed).
+    expect(settleSet.referral_bonus_dispatch_outcome).toBe('no_referrer');
   });
 });
