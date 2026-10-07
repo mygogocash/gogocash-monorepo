@@ -498,16 +498,8 @@ test("the fixture's indexes reconcile as planted", () => {
     ns: `${FIXTURE_DB}.rate_limit_hits`,
     metadata: "present",
     live_indexes: 1,
-    code_indexes: 0,
-    indexes: [
-      {
-        live_index: { segments: ["expiresAt_1"] },
-        status: "live-only",
-        fields: [{ path: ["expiresAt"], direction: "ascending" }],
-        options: ["ttl"],
-        expire_after_seconds: 0,
-      },
-    ],
+    code_indexes: 1,
+    indexes: [{ code_index: "expiresAt_1", status: "match" }],
     enforced: [{ path: ["expiresAt"], constraint: "ttl" }],
   });
   // usermycashbacks has only _id_ live; census_edges and scratch.tmp have no code.
