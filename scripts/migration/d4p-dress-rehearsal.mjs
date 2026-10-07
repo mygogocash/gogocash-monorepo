@@ -379,20 +379,32 @@ async function main() {
     // still uses localhost TCP verify-full. Preview/production stay
     // provider auth.
     note("hba trust");
-    docker(
+    const shownHba = docker(
       [
-        "exec", "--user", "postgres", pgName, "bash", "-c",
-        [
-          "set -euo pipefail",
-          "hba=$(psql -X -At -h /var/run/postgresql -U postgres -d postgres -c 'SHOW hba_file;')",
-          "printf '%s\\n' 'local all all trust' 'host all all all trust' 'hostssl all all all trust' > \"$hba\"",
-          "reload=$(psql -X -At -h /var/run/postgresql -U postgres -d postgres -c 'SELECT pg_reload_conf();')",
-          "test \"$reload\" = t",
-          "grep -q '^local all all trust' \"$hba\"",
-        ].join("\n"),
+        "exec", "--user", "postgres", pgName,
+        "psql", "-X", "-At", "-h", "/var/run/postgresql", "-U", "postgres", "-d", "postgres",
+        "-c", "SHOW hba_file;",
       ],
       { failCode: "SCHEMA" },
     );
+    const hbaFile = shownHba.stdout.trim();
+    if (!hbaFile.startsWith("/")) fail("SCHEMA", "SHOW hba_file did not return an absolute path");
+    docker(
+      ["exec", "-i", "--user", "postgres", pgName, "tee", hbaFile],
+      {
+        input: "local all all trust\nhost all all all trust\nhostssl all all all trust\n",
+        failCode: "SCHEMA",
+      },
+    );
+    const reloaded = docker(
+      [
+        "exec", "--user", "postgres", pgName,
+        "psql", "-X", "-At", "-h", "/var/run/postgresql", "-U", "postgres", "-d", "postgres",
+        "-c", "SELECT pg_reload_conf();",
+      ],
+      { failCode: "SCHEMA" },
+    );
+    if (reloaded.stdout.trim() !== "t") fail("SCHEMA", "pg_reload_conf did not return t");
     const socketPath = join(sockDir, ".s.PGSQL.5432");
     if (!existsSync(socketPath)) fail("SCHEMA", "postgres unix socket missing on the bind mount");
     note("postgres ready");
