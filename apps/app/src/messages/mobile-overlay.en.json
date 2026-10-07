@@ -2021,5 +2021,10 @@
   "solanaWithdrawErrorNetworkUncertain": "We couldn't confirm your withdrawal. Check your connection, then tap Retry. You won't be charged twice.",
   "solanaWithdrawAboveMaximumBound": "The maximum is {max} USDC. Enter a smaller amount.",
   "solanaWithdrawErrorFeeExceedsAmount": "This amount doesn't cover the withdrawal fee. Enter a larger amount.",
-  "solanaWithdrawRetryIn": "Try again in {seconds}s"
+  "solanaWithdrawRetryIn": "Try again in {seconds}s",
+  "homeMixFavoriteShops": "My favorite shops",
+  "homeMixSwitchToNight": "Switch to night mode",
+  "homeMixSwitchToDay": "Switch to day mode",
+  "homeMixShowBanner": "Show banner",
+  "homeMixCoverBanner": "Cover banner"
 }

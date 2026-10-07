@@ -162,33 +162,45 @@ export function HomeV2Header({
         <HomeV2ProfileButton />
       </Animated.View>
       <View style={styles.row}>
-        <SpringPressable
-          accessibilityRole="button"
-          accessibilityLabel={tc(
-            "Search brands, stores, products, and cashback offers",
-          )}
-          onPress={onSearch}
-          pressScale={motion.scale.subtlePress}
-          style={styles.searchBox}
-          contentStyle={[
-            styles.search,
-            // A white pill on the green header (the legacy header's search look).
-            { backgroundColor: colors.card, borderColor: colors.card },
-          ]}
-        >
-          <Search size={20} color={colors.muted} weight="bold" />
-          <HomeSearchTypingHint
-            maxFontSizeMultiplier={SEARCH_HINT_MAX_FONT_SCALE}
-            style={[
-              styles.searchText,
-              // Muted grey clears 4.5:1 on the light field only a shade darker.
-              { color: pickThemed(colors, "#6B6B6B", colors.muted) },
-            ]}
-          />
-        </SpringPressable>
+        <HomeV2SearchPill onSearch={onSearch} />
         <HomeV2QuestBadge />
       </View>
     </View>
+  );
+}
+
+/**
+ * The header's search pill. Fills the width of a row container; the legacy
+ * Home borrows it in the local design mix (designMix.ts).
+ */
+export function HomeV2SearchPill({ onSearch }: { onSearch: () => void }) {
+  const { colors } = useTheme();
+  const tc = useCopy();
+  return (
+    <SpringPressable
+      accessibilityRole="button"
+      accessibilityLabel={tc(
+        "Search brands, stores, products, and cashback offers",
+      )}
+      onPress={onSearch}
+      pressScale={motion.scale.subtlePress}
+      style={styles.searchBox}
+      contentStyle={[
+        styles.search,
+        // A white pill on the green header (the legacy header's search look).
+        { backgroundColor: colors.card, borderColor: colors.card },
+      ]}
+    >
+      <Search size={20} color={colors.muted} weight="bold" />
+      <HomeSearchTypingHint
+        maxFontSizeMultiplier={SEARCH_HINT_MAX_FONT_SCALE}
+        style={[
+          styles.searchText,
+          // Muted grey clears 4.5:1 on the light field only a shade darker.
+          { color: pickThemed(colors, "#6B6B6B", colors.muted) },
+        ]}
+      />
+    </SpringPressable>
   );
 }
 const styles = StyleSheet.create({

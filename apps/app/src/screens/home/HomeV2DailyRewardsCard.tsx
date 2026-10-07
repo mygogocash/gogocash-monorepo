@@ -1,4 +1,5 @@
 import { Link, useRouter } from "expo-router";
+import { iosTextWeight } from "@mobile/design/designMixType";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ActivityIndicator,
@@ -246,7 +247,7 @@ export function DailyRewardsCardView(props: DailyRewardsCardViewProps) {
     <Animated.View style={[styles.outer, entrance]}>
       <SurfaceCard style={styles.card} testID="home-v2-daily-rewards">
         <View style={styles.header}>
-          <Text accessibilityRole="header" numberOfLines={2} style={[styles.title, { color: surfaces.inkStrong }]}>
+          <Text accessibilityRole="header" numberOfLines={2} style={[styles.title, { color: surfaces.inkStrong }, iosTextWeight("headline")]}>
             {tc(DAILY_REWARDS_COPY.title)}
           </Text>
           {canExplain ? <InfoButton label={tc(DAILY_REWARDS_COPY.rulesButton)} onPress={() => setRulesOpen(true)} /> : null}
@@ -568,7 +569,7 @@ function BottomBar({
       {text ? (
         <Text
           {...(textRole ? { role: textRole } : null)}
-          style={[styles.barText, stacked ? styles.barTextStacked : null, { color: colors.ink }]}
+          style={[styles.barText, stacked ? styles.barTextStacked : null, { color: colors.ink }, iosTextWeight("body")]}
           testID="daily-rewards-bar-text"
         >
           {text}
@@ -626,7 +627,7 @@ function PrimaryButton({
       testID={testID}
     >
       {busy ? <ActivityIndicator color={palette.ink} size="small" /> : null}
-      <Text numberOfLines={largeText ? 2 : 1} style={[styles.buttonText, { color: palette.ink }]}>
+      <Text numberOfLines={largeText ? 2 : 1} style={[styles.buttonText, { color: palette.ink }, iosTextWeight("button")]}>
         {label}
       </Text>
     </SpringPressable>
@@ -658,7 +659,7 @@ function SecondaryButton({
       testID={testID}
     >
       {busy ? <ActivityIndicator color={palette.text} size="small" /> : null}
-      <Text numberOfLines={2} style={[styles.buttonText, { color: palette.text }]}>
+      <Text numberOfLines={2} style={[styles.buttonText, { color: palette.text }, iosTextWeight("button")]}>
         {label}
       </Text>
     </SpringPressable>
@@ -673,7 +674,7 @@ function SignInButton({ label }: { readonly label: string }) {
   return (
     <Link asChild href={buildLoginRedirectWithCallback("/") as never}>
       <Pressable accessibilityLabel={label} accessibilityRole="link" style={flat} testID="daily-rewards-sign-in">
-        <Text numberOfLines={labelLines} style={[styles.buttonText, { color: palette.ink }]}>
+        <Text numberOfLines={labelLines} style={[styles.buttonText, { color: palette.ink }, iosTextWeight("button")]}>
           {label}
         </Text>
       </Pressable>
@@ -740,7 +741,7 @@ function CouponRow({
   if (row.kind === "ineligible") {
     return (
       <View style={styles.couponRow} testID="daily-rewards-coupon-ineligible">
-        <Text style={[styles.couponText, { color: colors.ink }]}>{tc(dailyRewardsIneligibleCopy(row.reason))}</Text>
+        <Text style={[styles.couponText, { color: colors.ink }, iosTextWeight("body")]}>{tc(dailyRewardsIneligibleCopy(row.reason))}</Text>
         {row.reason === "phone_unverified" ? (
           <SecondaryButton label={tc(DAILY_REWARDS_COPY.verifyPhone)} onPress={onVerifyPhone} testID="daily-rewards-verify-phone" />
         ) : null}
@@ -756,7 +757,7 @@ function CouponRow({
         <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.couponGlyph, { backgroundColor: quest.tint }]}>
           <Ticket color={quest.fg} size={18} weight="bold" />
         </View>
-        <Text style={[styles.couponText, { color: colors.ink }]}>
+        <Text style={[styles.couponText, { color: colors.ink }, iosTextWeight("body")]}>
           {date ? tc(DAILY_REWARDS_COPY.couponActive, { date }) : tc(DAILY_REWARDS_COPY.freeWithdrawalChip)}
         </Text>
         <PrimaryButton

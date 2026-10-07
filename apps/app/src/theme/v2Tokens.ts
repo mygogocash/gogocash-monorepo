@@ -1,5 +1,6 @@
 import type { GradientFillStop } from "@mobile/components/GradientFill";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
+import { designMixSectionTitle } from "@mobile/design/designMixType";
 
 /*
  * v2 (Gojek-pattern) shell tokens.
@@ -36,12 +37,17 @@ export const v2Space = {
 } as const;
 
 /** Type roles on the allowed scale (type-scale.test): 13 / 15 / 17 / 20 / 22 / 28. */
+const V2_SECTION_TYPE = { fontSize: 20, lineHeight: 26, fontWeight: "700" as const };
+
 export const v2Type = {
   caption: { fontSize: 13, lineHeight: 18 },
   body: { fontSize: 15, lineHeight: 22 },
   label: { fontSize: 13, lineHeight: 18, fontWeight: "600" as const },
   title: { fontSize: 17, lineHeight: 24, fontWeight: "700" as const },
-  section: { fontSize: 20, lineHeight: 26, fontWeight: "700" as const },
+  // Local design mix: every section title in the app at 16 Bold (owner, 2026-10-07).
+  get section() {
+    return designMixSectionTitle() ?? V2_SECTION_TYPE;
+  },
   headline: { fontSize: 22, lineHeight: 28, fontWeight: "800" as const },
   amount: { fontSize: 22, lineHeight: 28, fontWeight: "800" as const },
   display: { fontSize: 28, lineHeight: 34, fontWeight: "800" as const },

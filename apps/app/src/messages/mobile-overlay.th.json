@@ -2021,5 +2021,10 @@
   "solanaWithdrawErrorNetworkUncertain": "เรายังยืนยันการถอนเงินของคุณไม่ได้ ตรวจสอบการเชื่อมต่อ แล้วแตะส่งอีกครั้ง คุณจะไม่ถูกหักเงินซ้ำ",
   "solanaWithdrawAboveMaximumBound": "สูงสุดคือ {max} USDC โปรดกรอกจำนวนที่น้อยลง",
   "solanaWithdrawErrorFeeExceedsAmount": "จำนวนเงินนี้ไม่พอสำหรับค่าธรรมเนียมการถอน โปรดกรอกจำนวนที่มากขึ้น",
-  "solanaWithdrawRetryIn": "ลองอีกครั้งได้ใน {seconds} วินาที"
+  "solanaWithdrawRetryIn": "ลองอีกครั้งได้ใน {seconds} วินาที",
+  "homeMixFavoriteShops": "ร้านโปรดของฉัน",
+  "homeMixSwitchToNight": "เปลี่ยนเป็นโหมดกลางคืน",
+  "homeMixSwitchToDay": "เปลี่ยนเป็นโหมดกลางวัน",
+  "homeMixShowBanner": "แสดงแบนเนอร์",
+  "homeMixCoverBanner": "ปิดแบนเนอร์"
 }

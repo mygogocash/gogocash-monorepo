@@ -27,9 +27,12 @@ import { type HomeLayoutMetrics } from "./homeTypes";
 
 export function HomeHeroBanners({
   homeLayout,
+  part = "all",
   primaryOnly = false,
 }: {
   homeLayout: HomeLayoutMetrics;
+  /** Local design mix: the main banner and the side row can sit in different places. */
+  part?: "all" | "main" | "side";
   primaryOnly?: boolean;
 }) {
   const styles = useHomeScreenStyles();
@@ -46,10 +49,10 @@ export function HomeHeroBanners({
     heroBannerResource.data,
     webHomeHeroBanners,
   );
-  const mainBanners = heroBanners.filter(
-    (banner) => banner.placement === "main",
-  );
-  const sideBanners = primaryOnly
+  const mainBanners = part === "side"
+    ? []
+    : heroBanners.filter((banner) => banner.placement === "main");
+  const sideBanners = primaryOnly || part === "main"
     ? []
     : heroBanners.filter((banner) => banner.placement === "side");
   const loopedMainBanners = useMemo(

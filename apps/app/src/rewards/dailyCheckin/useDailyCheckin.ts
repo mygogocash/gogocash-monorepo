@@ -21,6 +21,11 @@ import {
 } from "@mobile/auth/session";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { getMobileEnv, isProductionMobileEnv } from "@mobile/config/env";
+import {
+  designMixSampleDailySchedule,
+  designMixSampleDailyStatus,
+  isDesignMixSampleOn,
+} from "@mobile/design/designMixSamples";
 import { ToastContext } from "@mobile/hooks/useToast";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { requestLegalAcceptancePrompt } from "@mobile/legal/legalAcceptanceRecheck";
@@ -137,7 +142,10 @@ export function useDailyCheckin(input: {
   identityRef.current = identity;
   const scope = resolveMobileSessionAccountScope(session);
   const signedIn = identity !== null && scope !== null;
-  const active = enabled && env.accountDataSource === "backend";
+  // Local design mix on sample accounts: sample days instead of the server,
+  // and Claim does nothing (look only, until the admin step).
+  const sample = isDesignMixSampleOn("homeDailyRewards");
+  const active = enabled && (sample || env.accountDataSource === "backend");
   const [disabledByServer, setDisabledByServer] = useState(false);
 
   const statusKey = useMemo(
@@ -148,6 +156,7 @@ export function useDailyCheckin(input: {
     enabled: active && signedIn && !disabledByServer,
     queryKey: statusKey,
     queryFn: async () => {
+      if (sample) return designMixSampleDailyStatus(Date.now());
       const client = await getSharedMobileApiClient(env.apiUrl);
       if (!client || !identity) {
         throw new Error("Daily Rewards needs a signed-in API client.");
@@ -165,6 +174,7 @@ export function useDailyCheckin(input: {
     enabled: active && !signedIn && !disabledByServer,
     queryKey: [...DAILY_CHECKIN_QUERY_KEY, "schedule", env.apiUrl],
     queryFn: async () => {
+      if (sample) return designMixSampleDailySchedule();
       const client = await getSharedMobileApiClient(env.apiUrl);
       if (!client) throw new Error("Daily Rewards needs an API client.");
       return createDailyCheckinApi(client).getSchedule();
@@ -326,7 +336,7 @@ export function useDailyCheckin(input: {
   }, [accountKey, dataStamp, recheckTerms, statusTermsWall, termsReview]);
 
   const claim = useCallback(async () => {
-    if (claimInFlight.current || !status || status.cycle.claimed_today) return;
+    if (sample || claimInFlight.current || !status || status.cycle.claimed_today) return;
     if (!identity || !scope) return;
     const started = identity;
     const startedScope = scope;
@@ -373,7 +383,7 @@ export function useDailyCheckin(input: {
       claimInFlight.current = false;
       setClaiming(false);
     }
-  }, [dataStamp, env.apiUrl, identity, queryClient, scope, status, statusKey, tc, toast]);
+  }, [dataStamp, env.apiUrl, identity, queryClient, sample, scope, status, statusKey, tc, toast]);
 
   const watchBoost = useCallback(async () => {
     if (boostInFlight.current || !status || !boostOffer || !identity?.accountId) return;

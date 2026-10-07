@@ -8,6 +8,8 @@
 export type UiFontOs = "ios" | "android" | "web" | string | undefined;
 
 const DM_SANS_SPECIFIC: Record<number, string> = {
+  // Light: the design mix's grey helper lines (owner, 2026-10-07).
+  300: "DMSans_300Light",
   500: "DMSans_500Medium",
   600: "DMSans_600SemiBold",
   800: "DMSans_800ExtraBold",

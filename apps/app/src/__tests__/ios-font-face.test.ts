@@ -66,6 +66,12 @@ describe("iOS font face resolution (#2746)", () => {
     });
   });
 
+  it("resolveIosFontFace > given DM Sans Light > then it is its own face (the design mix's grey helper lines)", () => {
+    expect(resolveIosFontFace("DM Sans", "300")).toEqual({
+      fontFamily: "DMSans_300Light",
+    });
+  });
+
   it("resolveIosFontFace > given Anuphan weights > then Medium/SemiBold are their own faces and 800 falls to Bold", () => {
     expect(resolveIosFontFace("Anuphan", "400")).toEqual({
       fontFamily: "Anuphan",

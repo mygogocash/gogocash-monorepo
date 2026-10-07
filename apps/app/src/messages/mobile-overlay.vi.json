@@ -1953,5 +1953,10 @@
   "solanaWithdrawErrorNetworkUncertain": "Chúng tôi chưa thể xác nhận yêu cầu rút tiền. Hãy kiểm tra kết nối rồi nhấn Gửi lại. Bạn sẽ không bị trừ tiền hai lần.",
   "solanaWithdrawAboveMaximumBound": "Mức tối đa là {max} USDC. Hãy nhập số tiền nhỏ hơn.",
   "solanaWithdrawErrorFeeExceedsAmount": "Số tiền này không đủ để trả phí rút. Hãy nhập số tiền lớn hơn.",
-  "solanaWithdrawRetryIn": "Thử lại sau {seconds} giây"
+  "solanaWithdrawRetryIn": "Thử lại sau {seconds} giây",
+  "homeMixFavoriteShops": "Cửa hàng yêu thích của tôi",
+  "homeMixSwitchToNight": "Chuyển sang chế độ tối",
+  "homeMixSwitchToDay": "Chuyển sang chế độ sáng",
+  "homeMixShowBanner": "Hiện banner",
+  "homeMixCoverBanner": "Che banner"
 }

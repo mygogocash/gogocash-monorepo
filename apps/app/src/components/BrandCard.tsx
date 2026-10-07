@@ -1,4 +1,5 @@
 import { memo } from "react";
+import { iosTextWeight } from "@mobile/design/designMixType";
 import type { BrandDetailSourceSection } from "@gogocash/analytics-schema";
 import { useFavoriteBrands } from "@mobile/account/FavoriteBrandsProvider";
 import { resolveFavoriteOfferId } from "@mobile/account/resolveFavoriteOfferId";
@@ -275,6 +276,7 @@ export const BrandCard = memo(function BrandCard(props: BrandCardProps) {
             props.size === "L"
               ? [
                   styles.lShopCardTitle,
+                  iosTextWeight("headline"),
                   {
                     fontSize: largeMetrics!.titleFontSize,
                     lineHeight: largeMetrics!.titleLineHeight,
@@ -283,6 +285,7 @@ export const BrandCard = memo(function BrandCard(props: BrandCardProps) {
                 ]
               : [
                   styles.compactBrandName,
+                  iosTextWeight("headline"),
                   {
                     fontSize: compactMetrics!.titleFontSize,
                     lineHeight: compactMetrics!.titleLineHeight,

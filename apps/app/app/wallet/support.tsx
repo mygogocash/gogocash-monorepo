@@ -11,6 +11,7 @@ import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { isSupportChatEnabled } from "@mobile/config/featureFlags";
 import { useSessionAppChromeStatus } from "@mobile/navigation/appChrome";
 import { useCustomerShellVariant } from "@mobile/navigation/CustomerShellProvider";
+import { isDesignMixOn } from "@mobile/design/designMix";
 import { resolveChatGate } from "@mobile/screens/v2/activity/messages/activityMessagesModel";
 import { SupportThreadScreenV2 } from "@mobile/screens/v2/activity/support/SupportThreadScreenV2";
 
@@ -52,7 +53,7 @@ export default function WalletSupportRoute() {
     );
   }
 
-  if (variant !== "v2" || !isSupportChatEnabled()) {
+  if ((variant !== "v2" && !isDesignMixOn("supportChat")) || !isSupportChatEnabled()) {
     return <Redirect href={"/wallet" as never} />;
   }
 

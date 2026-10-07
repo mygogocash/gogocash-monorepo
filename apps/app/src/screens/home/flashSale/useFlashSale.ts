@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 
 import { getMobileEnv } from "@mobile/config/env";
+import { designMixSampleFlashSale, isDesignMixSampleOn } from "@mobile/design/designMixSamples";
 import { isFlashSaleEnabled } from "@mobile/config/featureFlags";
 import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
 import { useScreenFocused } from "@mobile/navigation/useScreenFocused";
@@ -81,13 +82,22 @@ function isOfflineError(error: unknown): boolean {
 export function useFlashSale({ enabled = true }: { readonly enabled?: boolean } = {}): UseFlashSaleResult {
   const env = useMemo(() => getMobileEnv(), []);
   const country = useCatalogCountry();
+  // Local design mix on sample accounts: a sample sale instead of the server.
+  const sample = isDesignMixSampleOn("homeFlashSale");
   const canFetch =
-    enabled && isFlashSaleEnabled() && env.accountDataSource === "backend" && Boolean(env.apiUrl);
+    enabled &&
+    isFlashSaleEnabled() &&
+    (sample || (env.accountDataSource === "backend" && Boolean(env.apiUrl)));
 
   const query = useQuery<FlashSaleSnapshot, Error>({
     enabled: canFetch,
     queryKey: flashSaleQueryKey(env.apiUrl, country),
-    queryFn: ({ signal }) => fetchFlashSaleCurrent({ baseUrl: env.apiUrl, country, signal }),
+    queryFn: async ({ signal }) => {
+      if (!sample) return fetchFlashSaleCurrent({ baseUrl: env.apiUrl, country, signal });
+      const snapshot = designMixSampleFlashSale(Date.now());
+      if (!snapshot) throw new FlashSaleFetchError("malformed", 200);
+      return snapshot;
+    },
     retry: false,
     staleTime: FLASH_SALE_STALE_MS,
   });

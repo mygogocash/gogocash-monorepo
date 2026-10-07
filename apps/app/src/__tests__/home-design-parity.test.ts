@@ -978,8 +978,12 @@ describe("Expo home design parity", () => {
     expect(homeScreenSource).toMatch(
       /const headerActionIconSize\s*=\s*isTabletFrame\s*\?\s*24\s*:\s*20/,
     );
+    // Outside the local design mix (always, in release builds) the default is HOME_GOLINK_COVERED_BY_DEFAULT.
+    expect(homeScreenSource).toContain(
+      "const sheetCoveredByDefault = mixBannerCover ? false : HOME_GOLINK_COVERED_BY_DEFAULT;",
+    );
     expect(homeScreenSource).toMatch(
-      /const \[mobileTabletGoLinkCovered,\s*setMobileTabletGoLinkCovered\]\s*=\s*useState\(\s*HOME_GOLINK_COVERED_BY_DEFAULT,\s*\)/,
+      /const \[mobileTabletGoLinkCovered,\s*setMobileTabletGoLinkCovered\]\s*=\s*useState\(\s*sheetCoveredByDefault,\s*\)/,
     );
     expect(homeScreenSource).toContain("isGoLinkCovered={mobileTabletGoLinkCovered}");
     expect(homeScreenSource).toContain("setMobileTabletGoLinkCovered((covered) => !covered)");

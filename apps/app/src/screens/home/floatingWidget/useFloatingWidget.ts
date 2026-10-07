@@ -11,6 +11,7 @@ import { AppState } from "react-native";
 import { parseIsoInstantMs, type FloatingWidget } from "@gogocash/contracts";
 
 import { getMobileEnv } from "@mobile/config/env";
+import { designMixSampleFloatingWidget, isDesignMixSampleOn } from "@mobile/design/designMixSamples";
 import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
 import { useScreenFocused } from "@mobile/navigation/useScreenFocused";
 
@@ -43,12 +44,15 @@ const EXPIRY_TIMER_MAX_MS = 24 * 60 * 60_000;
 export function useFloatingWidget(enabled: boolean): FloatingWidget | null {
   const env = useMemo(() => getMobileEnv(), []);
   const region = useCatalogCountry();
+  // Local design mix on sample accounts: the sample bubble instead of the server.
+  const sample = isDesignMixSampleOn("homeFloatingWidget");
   const canFetch =
-    enabled && Boolean(env.apiUrl) && env.accountDataSource !== "disabled";
+    enabled && (sample || (Boolean(env.apiUrl) && env.accountDataSource !== "disabled"));
 
   const query = useQuery<FloatingWidget | null, Error>({
     enabled: canFetch,
-    queryFn: () => fetchFloatingWidget(env.apiUrl, fetch, region),
+    queryFn: async () =>
+      sample ? designMixSampleFloatingWidget(Date.now()) : fetchFloatingWidget(env.apiUrl, fetch, region),
     queryKey: floatingWidgetQueryKey(env.apiUrl, region),
     retry: false,
     staleTime: FLOATING_WIDGET_STALE_MS,

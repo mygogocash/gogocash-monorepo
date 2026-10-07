@@ -1,0 +1,85 @@
+/**
+ * Local design-mix preview (owner, 2026-10-02 — design stage, never live).
+ *
+ * The owner keeps the old (legacy) design as the base and borrows chosen
+ * pieces of the new (v2) design. In a development build only,
+ * `EXPO_PUBLIC_DESIGN_MIX` lists those pieces ("all", or a comma list);
+ * release builds ignore it, so the mix can never reach members.
+ */
+
+export const DESIGN_MIX_PIECES = [
+  "homeServiceGrid",
+  "homeSearchBar",
+  "homeQuestBadge",
+  "homeDailyRewards",
+  "homeFlashSale",
+  "homeMoreFeed",
+  "homeFloatingWidget",
+  "shopPage",
+  "goLink",
+  "supportChat",
+  "updatesHub",
+  "thaiSystemFont",
+  "followPhoneTheme",
+  "phoneDock",
+  "homeSectionRhythm",
+  "homeSoonTags",
+  "homeBannerCover",
+  "dockLabelsBank",
+  "homeBankType",
+  "iosTextWeights",
+  "appTextRules",
+  "homeIconsB",
+  "homeBankHeader",
+  "homeFavoriteShops",
+  "homePromotionsBelow",
+] as const;
+
+/**
+ * The legacy floating bottom nav's footprint above the safe area (measured on
+ * web, 2026-10-02). v2 bodies borrowed into the legacy shell sit above it.
+ */
+export const DESIGN_MIX_LEGACY_DOCK_HEIGHT = 92;
+
+/** Gap between sections in the legacy Home sheet (owner, 2026-10-07). */
+export const DESIGN_MIX_HOME_SECTION_GAP = 48;
+
+export type DesignMixPiece = (typeof DESIGN_MIX_PIECES)[number];
+
+const KNOWN_PIECES: ReadonlySet<string> = new Set(DESIGN_MIX_PIECES);
+
+export function parseDesignMix(
+  raw: string | undefined,
+  isDevBuild: boolean,
+): ReadonlySet<DesignMixPiece> {
+  if (!isDevBuild || !raw) return new Set();
+  const names = raw.split(",").map((name) => name.trim());
+  if (names.includes("all")) return new Set(DESIGN_MIX_PIECES);
+  return new Set(
+    names.filter((name): name is DesignMixPiece => KNOWN_PIECES.has(name)),
+  );
+}
+
+// Read on use, not at import: theme modules import this file early (the font
+// stack), before a test can set the env. Expo inlines EXPO_PUBLIC_* at build
+// time, so in the app the value is a constant either way.
+export function isDesignMixOn(piece: DesignMixPiece): boolean {
+  return parseDesignMix(
+    process.env.EXPO_PUBLIC_DESIGN_MIX,
+    typeof __DEV__ !== "undefined" && __DEV__,
+  ).has(piece);
+}
+
+const DESIGN_MIX_SOON_SERVICE_IDS: ReadonlySet<string> = new Set(["golink", "gototrack"]);
+
+/** Home grid tiles shown as "Soon" in the mix (owner, 2026-10-07). */
+export function applyDesignMixSoonTags<
+  T extends { readonly id: string; readonly state: "available" | "comingSoon" },
+>(
+  services: readonly T[],
+): readonly T[] {
+  if (!isDesignMixOn("homeSoonTags")) return services;
+  return services.map((service) =>
+    DESIGN_MIX_SOON_SERVICE_IDS.has(service.id) ? ({ ...service, state: "comingSoon" } as T) : service,
+  );
+}

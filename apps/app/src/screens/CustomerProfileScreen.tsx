@@ -36,7 +36,12 @@ import { useMobileLogout } from "@mobile/auth/useMobileLogout";
 import { mapUserProfileToWalletSummary } from "@mobile/api/profileMapper";
 import { isProfileResourceBlocking, isUserProfileResponse } from "@mobile/api/profileTypes";
 import { readMembershipTier } from "@mobile/lib/membershipTier";
-import { filterHiddenProfileMenuItems } from "@mobile/config/featureFlags";
+import {
+  filterHiddenProfileMenuItems,
+  isChatHubEnabled,
+  isSupportChatEnabled,
+} from "@mobile/config/featureFlags";
+import { isDesignMixOn } from "@mobile/design/designMix";
 import { FeatureBetaBadge } from "@mobile/components/FeatureBetaBadge";
 import { profileRowShowsBeta, useSessionAppChrome } from "@mobile/navigation/appChrome";
 import { useProductAccessMe } from "@mobile/productAccess";
@@ -198,6 +203,25 @@ export function CustomerProfileScreen() {
                   />
                 )
               )}
+            {/* Local design mix (designMix.ts): v2-only chat surfaces reachable from the legacy Profile. */}
+            {isDesignMixOn("supportChat") && isSupportChatEnabled() ? (
+              <ProfileNavRow
+                external={false}
+                href="/wallet/support"
+                icon={getProfileMenuIcon("Chat with us")}
+                label="Chat with us"
+                showBeta
+              />
+            ) : null}
+            {isDesignMixOn("updatesHub") && isChatHubEnabled() ? (
+              <ProfileNavRow
+                external={false}
+                href="/wallet/updates"
+                icon={getProfileMenuIcon("Updates")}
+                label="Updates"
+                showBeta
+              />
+            ) : null}
             <MotionPressable
               accessibilityLabel={tc("Log Out")}
               accessibilityRole="button"

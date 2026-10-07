@@ -1,6 +1,7 @@
 import type { TextStyle } from "react-native";
 
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
+import { designMixSectionTitle } from "@mobile/design/designMixType";
 import { typography } from "@mobile/theme/tokens";
 
 /**
@@ -23,6 +24,8 @@ export function sectionHeaderStyle(
     fontSize: 22,
     fontWeight: "600",
     lineHeight: 31,
+    // Local design mix: every section title in the app at 16 Bold (owner, 2026-10-07).
+    ...designMixSectionTitle(),
     ...overrides,
   };
 }

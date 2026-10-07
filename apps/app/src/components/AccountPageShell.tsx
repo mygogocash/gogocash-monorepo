@@ -1,4 +1,5 @@
 import { Link, useLocalSearchParams, usePathname } from "expo-router";
+import { designMixRegular } from "@mobile/design/designMixType";
 import {
   Banknote as BanknoteIcon,
   ChevronDown as ChevronDownIcon,
@@ -761,7 +762,12 @@ export function AccountWalletHeroCard({
             <GoGoPassBadge tier={tier} />
             <Text
               numberOfLines={2}
-              style={[styles.walletHeroName, isCompact ? styles.walletHeroNameCompact : null]}
+              style={[
+                styles.walletHeroName,
+                isCompact ? styles.walletHeroNameCompact : null,
+                designMixRegular(),
+              ]}
+              testID="wallet-hero-name"
             >
               {title}
             </Text>

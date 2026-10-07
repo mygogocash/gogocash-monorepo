@@ -1,4 +1,5 @@
 import { Redirect, useRouter } from "expo-router";
+import { applyDesignMixTextRules, isDesignMixTextRulesOn } from "@mobile/design/designMixType";
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { IntlContext } from "react-intl";
 import { Animated, Pressable, StyleSheet, View } from "react-native";
@@ -550,6 +551,10 @@ export function CustomerSpendAllScreen() {
           style={[
             styles.message,
             message.tone === "bad" && styles.messageBad,
+            // Animated.Text skips AppText; the design mix's text rules apply here too.
+            isDesignMixTextRulesOn()
+              ? applyDesignMixTextRules(StyleSheet.flatten([styles.message, message.tone === "bad" && styles.messageBad]) as Record<string, unknown>)
+              : null,
             savedPop,
           ]}
           testID={`spend-message-${message.tone}`}

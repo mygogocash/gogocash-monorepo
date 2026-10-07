@@ -56,6 +56,7 @@ import {
 } from "@mobile/config/featureFlags";
 import { useMarketCompareEnabled } from "@mobile/navigation/appChrome";
 import { useCustomerShellVariant } from "@mobile/navigation/CustomerShellProvider";
+import { DESIGN_MIX_LEGACY_DOCK_HEIGHT, isDesignMixOn } from "@mobile/design/designMix";
 import { ShopDetailV2Body } from "@mobile/screens/v2/shop/ShopDetailV2Body";
 import { ShopDetailV2Skeleton } from "@mobile/screens/v2/shop/ShopDetailV2Skeleton";
 import { ShopV2CashbackTips } from "@mobile/screens/v2/shop/ShopV2CashbackTips";
@@ -214,6 +215,9 @@ export function CustomerShopDetailScreen({
   const shellVariant = useCustomerShellVariant();
   const showV2Body =
     shellVariant === "v2" && !isDesktop && !embeddedInDualPane;
+  // Local design mix: the new shop page on the old base (dev builds only).
+  const showShopBodyV2 =
+    showV2Body || (isDesignMixOn("shopPage") && !isDesktop && !embeddedInDualPane);
   const fixtureShop = webShopDetailGroceryGalaxy;
   const [redirecting, setRedirecting] = useState(false);
   const [redirectFailed, setRedirectFailed] = useState(false);
@@ -1045,7 +1049,7 @@ export function CustomerShopDetailScreen({
         )}
         emptyTitle={tc("No merchant details yet")}
         loadingSkeleton={
-          showV2Body ? <ShopDetailV2Skeleton /> : <ShopDetailSkeleton />
+          showShopBodyV2 ? <ShopDetailV2Skeleton /> : <ShopDetailSkeleton />
         }
         resource={
           liveOfferMissing
@@ -1225,7 +1229,7 @@ export function CustomerShopDetailScreen({
   // The v2 body reuses this screen's handlers and state as-is: Shop Now is
   // handleShopNow (the sticky bar is the page's only Shop Now), coupons go
   // through handleUseCoupon, and the redirect overlay below stays the wall.
-  const v2PhoneDetailBody = showV2Body ? (
+  const v2PhoneDetailBody = showShopBodyV2 ? (
     <ShopDetailV2Body
       authReady={authReady}
       onBack={handleBack}
@@ -1257,6 +1261,7 @@ export function CustomerShopDetailScreen({
           />
         ) : null
       }
+      dockBarHeight={shellVariant === "v2" ? undefined : DESIGN_MIX_LEGACY_DOCK_HEIGHT}
       insets={insets}
       isAuthed={isAuthed}
       onRetryCoupons={couponResource.retry}
