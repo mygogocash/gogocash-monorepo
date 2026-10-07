@@ -29,8 +29,7 @@ export const RELEASED_AT = 'released_at';
 export const RELEASED_BY = 'released_by';
 
 export type TeamAttributionDecision =
-  | { kind: 'released' }
-  | { kind: 'claim_attached'; userId: string };
+  { kind: 'released' } | { kind: 'claim_attached'; userId: string };
 
 function rawRecord(raw: unknown): Record<string, unknown> {
   return raw && typeof raw === 'object' && !Array.isArray(raw)

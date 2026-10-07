@@ -25,9 +25,9 @@ describe('team-attribution-decision (#3108)', () => {
   });
 
   it('detects a reviewed release stamp', () => {
-    expect(hasReleasedDecision({ [RELEASED_AT]: '2026-10-02T00:00:00.000Z' })).toBe(
-      true,
-    );
+    expect(
+      hasReleasedDecision({ [RELEASED_AT]: '2026-10-02T00:00:00.000Z' }),
+    ).toBe(true);
     expect(hasReleasedDecision({})).toBe(false);
   });
 
