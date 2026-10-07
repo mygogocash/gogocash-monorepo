@@ -621,7 +621,9 @@ describe('ConversionIngestService', () => {
         },
       });
       await service.upsertFromPostback(query);
-      expect(captured[0].conversion_status).toBe('approved');
+      // #3361: Involve `paid` stays paid (Confirmed). The shared query is
+      // `status: 'paid'`; folding it to `approved` was the pre-#3361 defect.
+      expect(captured[0].conversion_status).toBe('paid');
       expect(captured[0].flag_reason).toBeUndefined();
       expect(captured[0].raw).toEqual(
         expect.objectContaining({
@@ -645,7 +647,7 @@ describe('ConversionIngestService', () => {
         ...query,
         aff_sub: '',
       });
-      expect(captured[0].conversion_status).toBe('approved');
+      expect(captured[0].conversion_status).toBe('paid');
       expect(captured[0].aff_sub1).toBe(`user_id:${USER_HEX}`);
       expect(captured[0].raw).toEqual(
         expect.objectContaining({
