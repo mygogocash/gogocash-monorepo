@@ -1063,7 +1063,7 @@ test('D4-P dress rehearsal runs on loopback docker mongo rs0 + postgres 18.6, se
   );
   assert.doesNotMatch(w, /^\s+(?:schedule|push):/m, 'no schedule and no push');
   assert.doesNotMatch(w, /\bsecrets\./, 'no secret');
-  assert.match(w, /^permissions:\n  contents: read\n  statuses: write$/m);
+  assert.match(w, /^permissions:\n  contents: read\n  statuses: write\n  checks: write$/m);
   assert.match(w, /runs-on:\s*depot-ubuntu-24\.04-4\b/);
   assert.match(w, /node scripts\/check-hidden-code\.mjs/);
   assert.match(w, /npm ci --ignore-scripts --include=dev/);
@@ -1074,8 +1074,10 @@ test('D4-P dress rehearsal runs on loopback docker mongo rs0 + postgres 18.6, se
   assert.match(w, /::error::/);
   assert.match(w, /d4p-dress-rehearsal:/);
   assert.match(w, /d4p-dress-error/);
+  assert.match(w, /node <<'NODE'/);
   assert.match(w, /2>"\$err"/);
   assert.doesNotMatch(w, /2> >\(/);
+  assert.doesNotMatch(w, /node -e/);
   for (const line of w.split('\n').filter((l) => l.includes('${{'))) {
     assert.match(
       line,
