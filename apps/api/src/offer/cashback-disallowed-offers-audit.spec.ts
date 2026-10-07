@@ -49,7 +49,8 @@ describe('summariseCashbackDisallowed (#2874)', () => {
     expect(row.state).toBe('live_unflagged');
     expect(row.live).toBe(true);
     expect(row.cashback_allowed).toBe('unset');
-    expect(row.conversions_by_status).toEqual({ pending: 2, approved: 1 });
+    // #3107: paid is preserved (not folded to approved).
+    expect(row.conversions_by_status).toEqual({ pending: 2, paid: 1 });
     expect(summary.action_needed).toBe(true);
     expect(summary.rows.find((r) => r.offer_id === 9999)!.state).toBe(
       'not_found',
