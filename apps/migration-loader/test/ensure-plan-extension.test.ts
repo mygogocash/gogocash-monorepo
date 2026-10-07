@@ -72,3 +72,19 @@ test("CREATE SCHEMA 42501 fails closed when the schema is missing", async () => 
     (error: unknown) => error instanceof PortError && error.sqlstate === "42501",
   );
 });
+
+test("CREATE SCHEMA 42501 skip refuses a blob that also creates a table", async () => {
+  await assert.rejects(
+    () =>
+      ensurePlanSchema(
+        stub(
+          async () => {
+            throw new PortError("exec-failed", "42501");
+          },
+          async () => [{ nspname: "sync" }],
+        ),
+        'CREATE SCHEMA IF NOT EXISTS "sync";\n\nCREATE TABLE "sync"."money_conversion_anomalies" (\n  collection text NOT NULL\n);',
+      ),
+    (error: unknown) => error instanceof PortError && error.sqlstate === "42501",
+  );
+});

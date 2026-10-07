@@ -54,7 +54,7 @@ import { encodeCopyLine } from "./copy-text.ts";
 import { KEY_SEPARATOR, keyOf, rowKey } from "./keys.ts";
 import { asPortError, PortError, qualifiedName, quoteIdent, type CatalogColumn, type LoaderPort, type PgColumnType, type QualifiedTable } from "./ports/types.ts";
 import { createSortedSpool, type SortedSpool } from "./spool.ts";
-import { planTarget, type NamespaceTarget, type PlannedTable, type TargetPlan } from "./target.ts";
+import { ddlStatements, planTarget, type NamespaceTarget, type PlannedTable, type TargetPlan } from "./target.ts";
 
 export interface LoadOptions {
   readonly archive: AsyncIterable<Uint8Array>;
@@ -271,13 +271,15 @@ export async function ensurePlanExtension(port: LoaderPort, extension: string): 
   if (!found.some((row) => row.extname === extension)) throw new PortError("exec-failed", "42501");
 }
 
-const CREATE_SCHEMA = /^CREATE SCHEMA IF NOT EXISTS ("(?:[^"]|"")+")/;
+const CREATE_SCHEMA = /^CREATE SCHEMA IF NOT EXISTS ("(?:[^"]|"")+")\s*;\s*$/;
 
 /**
  * roles.sql already created the D1 schemas. CREATE SCHEMA IF NOT EXISTS as
  * etl_loader is still 42501 on Postgres 18 even when the schema exists
  * (privilege is checked first). Skip that when pg_namespace already has
- * the name. A missing schema (raw__*) stays fail-closed.
+ * the name. The skip matches a single CREATE SCHEMA statement only: a blob
+ * that also CREATE TABLEs must not succeed as a schema skip. A missing
+ * schema (raw__*) stays fail-closed.
  */
 export async function ensurePlanSchema(port: LoaderPort, sql: string): Promise<void> {
   try {
@@ -430,12 +432,14 @@ export async function loadArchive(options: LoadOptions): Promise<LoadReport> {
         portFailure(error, { table: `EXTENSION ${extension}` });
       }
     }
-    for (const statement of plan!.preLoad) {
-      try {
-        if (statement.startsWith("CREATE SCHEMA")) await ensurePlanSchema(port, statement);
-        else await port.exec(statement);
-      } catch (error) {
-        portFailure(error, { table: ddlKind(statement) });
+    for (const chunk of plan!.preLoad) {
+      for (const statement of ddlStatements(chunk)) {
+        try {
+          if (statement.startsWith("CREATE SCHEMA")) await ensurePlanSchema(port, statement);
+          else await port.exec(statement);
+        } catch (error) {
+          portFailure(error, { table: ddlKind(statement) });
+        }
       }
     }
     const catalog = await readCatalog(port, plan!.tables).catch((error: unknown) => {
