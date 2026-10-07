@@ -2996,6 +2996,23 @@
           {"index":"referral_visit_view_code","columns":["view_id","referral_code"]}
         ]
       },
+      "rejection_reason_note_maps": {
+        "required": [
+          "mapped_at",
+          "note_key",
+          "reason_type",
+          "sample_note"
+        ],
+        "enum": [
+          "reason_type"
+        ],
+        "immutable": [
+          "createdAt"
+        ],
+        "unique-not-live": [
+          {"index":"note_key_1","columns":["note_key"]}
+        ]
+      },
       "rewardlists": {
         "immutable": [
           "createdAt"
@@ -3137,6 +3154,21 @@
         "unique-not-live": [
           {"index":"uniq_solana_challenge_nonce","columns":["nonce"]},
           {"index":"uniq_solana_challenge_payout_id","columns":["payout_id"]}
+        ]
+      },
+      "unmapped_rejection_notes": {
+        "required": [
+          "first_seen_at",
+          "hit_count",
+          "last_seen_at",
+          "note_key",
+          "sample_note"
+        ],
+        "immutable": [
+          "createdAt"
+        ],
+        "unique-not-live": [
+          {"index":"note_key_1","columns":["note_key"]}
         ]
       },
       "user_contact_otps": {

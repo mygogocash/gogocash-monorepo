@@ -63,6 +63,7 @@
     "product-access": "identity",
     "quest-provisional-score": "rewards",
     "quest-task-engine": "rewards",
+    "rejection-reason": "money_core",
     "spend": "spend",
     "sponsor": "catalog",
     "support-inbox": "engagement",

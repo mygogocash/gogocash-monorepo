@@ -1,5 +1,5 @@
 {
-  "contract_version": 6,
+  "contract_version": 7,
   "transform_version": 0,
   "relation": "v1",
   "namespace": {
@@ -1603,6 +1603,23 @@
       "null_meaning_post_flip": "undecided",
       "fidelity": "none",
       "type_tag": true,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "rejection_reason_type"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
       "money": null,
       "constraints": [],
       "source": "code"

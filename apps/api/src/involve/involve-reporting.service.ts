@@ -236,7 +236,7 @@ export class InvolveReportingService {
     const conversionsWithRejection = attachRejectionMemberFieldsToRows(
       allConversions as Record<string, unknown>[],
       (user as { locale?: string } | null)?.locale,
-    );
+    ) as typeof allConversions;
     // const fee = await this.feeRateModel.findOne().exec();
 
     // const conversationByUser = [];
