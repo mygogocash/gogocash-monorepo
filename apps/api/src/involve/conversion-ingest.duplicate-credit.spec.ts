@@ -36,7 +36,12 @@ import { ConversionIngestService } from './conversion-ingest.service';
 describe('postback duplicate vendor-id credit (#2066)', () => {
   const HEX24 = '68bf99fed9667685c1637607';
 
-  const conversionModel = { findOneAndUpdate: jest.fn() };
+  const conversionModel = {
+    findOne: jest.fn().mockReturnValue({
+      lean: () => Promise.resolve(null),
+    }),
+    findOneAndUpdate: jest.fn(),
+  };
   const offerModel = {
     findOne: jest.fn().mockReturnValue({
       select: jest.fn().mockReturnValue({
@@ -216,7 +221,12 @@ describe('HTTP postback retries share the ingest credit fence (#2066)', () => {
     ACCESSTRADE_POSTBACK_SECRET: process.env.ACCESSTRADE_POSTBACK_SECRET,
   };
 
-  const conversionModel = { findOneAndUpdate: jest.fn() };
+  const conversionModel = {
+    findOne: jest.fn().mockReturnValue({
+      lean: () => Promise.resolve(null),
+    }),
+    findOneAndUpdate: jest.fn(),
+  };
   const offerModel = {
     findOne: jest.fn().mockReturnValue({
       select: jest.fn().mockReturnValue({

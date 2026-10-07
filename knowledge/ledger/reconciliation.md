@@ -19,6 +19,7 @@ them, do not summarise them from memory.
 | Legacy quest rewards mismatched | [legacy-quest-reward-reconciliation.md](../../docs/legacy-quest-reward-reconciliation.md) |
 | Quest task v2 mismatched | [quest-task-v2-reconciliation.md](../../docs/quest-task-v2-reconciliation.md) |
 | Member says a GoGoQuest reward is missing | [missing-quest-reward-cs-sop.md](../../docs/missing-quest-reward-cs-sop.md) |
+| Lazada Involve paid/approved but GGC stuck (#3103) | [issue-3103-lazada-stuck-conversion-runbook.md](../../docs/issue-3103-lazada-stuck-conversion-runbook.md) |
 
 ## Rule
 
