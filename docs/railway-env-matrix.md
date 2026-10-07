@@ -98,6 +98,11 @@ railway variables --set 'OPS_ALERT_EMAIL=info@gogocash.co' --service gogocash-wo
 # Off until the owner approves the email; then run both:
 # railway variables --set 'UNTAGGED_ORDER_ALERT_ENABLED=true' --service gogocash-worker
 # railway variables --set 'UNTAGGED_ORDER_ALERT_ENABLED=true' --service gogocash-api
+# Monday 06:45 Bangkok weekly taps vs conversions (#3096). Opt-in (only `true`
+# sends); worker only, because it is the CRON_ENABLED owner. Report only: our
+# recorded Shop Now taps vs ingested conversions per programme/shop — not
+# Involve click counts. Off until the owner approves the email; then run:
+# railway variables --set 'TAPS_VS_CONVERSIONS_WEEKLY_ENABLED=true' --service gogocash-worker
 railway variables --set 'WEB_APP_URL=https://app-staging.gogocash.co' --service gogocash-api
 railway variables --set 'API_BASE_URL=https://api-staging.gogocash.co' --service gogocash-api
 railway variables --set 'ADMIN_APP_URL=https://admin-staging.gogocash.co' --service gogocash-api

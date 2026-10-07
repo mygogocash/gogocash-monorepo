@@ -64,6 +64,8 @@ describe('audienceForOpsAlert', () => {
       // #3130 — untagged orders: the same people as the on-hold digest until
       // the email alert plan (#3127) names its own audience.
       'ops.conversion.untagged_orders',
+      // #3096 — weekly taps vs conversions: same morning queue.
+      'ops.tracking.taps_vs_conversions',
     ] as const) {
       expect(audienceForOpsAlert(key)).toEqual(['superadmin', 'approver']);
     }
