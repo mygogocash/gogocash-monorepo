@@ -272,7 +272,9 @@ creator-admin snapshot churn).
 
    Open grants CREATE on the eight D1 schemas plus `raw` and `sync`, CREATE
    on the current database (for `raw__*` schemas), and USAGE on `raw` /
-   `sync` to `verify_ro`. Defaults run as `postgres` with
+   `sync` to `etl_loader` and `verify_ro` (`CREATE TABLE sync.t` needs
+   USAGE as well as CREATE; D1 schemas already have USAGE via
+   `domain_usage`). Defaults run as `postgres` with
    `ALTER DEFAULT PRIVILEGES FOR ROLE etl_loader` (`postgres` cannot
    `SET ROLE etl_loader`: membership is SET FALSE) so future tables get
    SELECT and future schemas get USAGE for `verify_ro`.
