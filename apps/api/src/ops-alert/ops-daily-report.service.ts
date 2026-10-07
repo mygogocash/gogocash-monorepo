@@ -28,6 +28,10 @@ import {
   type OpsAlertVars,
 } from './ops-alert-event.catalog';
 import { OpsAlertService } from './ops-alert.service';
+import {
+  PartnerOrderNoticeService,
+  type PartnerOrderNoticeTotals,
+} from './partner-order-notice.service';
 
 /**
  * Rows listed in the email. The counts above the table are never trimmed.
@@ -85,6 +89,8 @@ export interface OpsDailyReportInput {
   readonly claims: ClaimsSection | null;
   readonly refresh: RefreshSection | null;
   readonly failedTaps: FailedTapsReport | null;
+  /** #3133 — Involve notice totals for yesterday; null when unread. */
+  readonly involveNotices: PartnerOrderNoticeTotals | null;
 }
 
 interface ClaimGroupRow {
@@ -230,6 +236,17 @@ export function buildOpsDailyReport(input: OpsDailyReportInput): {
     }
   }
 
+  // 4. Involve order notices yesterday (#3133 C1).
+  if (!input.involveNotices) {
+    vars.involveNotices = COULD_NOT_READ;
+  } else {
+    vars.involveNotices = String(input.involveNotices.total);
+    vars.involveNoticesSaved = String(input.involveNotices.saved);
+    vars.involveNoticesHeld = String(input.involveNotices.held);
+    vars.involveNoticesDropped = String(input.involveNotices.dropped);
+    vars.involveNoticesSaveFailed = String(input.involveNotices.save_failed);
+  }
+
   if (table.length > MAX_TABLE_ROWS) {
     vars.overflowCount = String(table.length - MAX_TABLE_ROWS);
   }
@@ -255,13 +272,14 @@ export class OpsDailyReportService {
     @InjectModel(Offer.name) private readonly offerModel: Model<OfferDocument>,
     private readonly opsAlerts: OpsAlertService,
     @Inject(FAILED_TAPS_READER) private readonly taps: FailedTapsReader,
+    private readonly partnerOrderNotices: PartnerOrderNoticeService,
   ) {}
 
   async sendDailyReport(
     now: Date = new Date(),
   ): Promise<{ status: 'sent' | 'skipped' | 'failed' }> {
     const window = bangkokDayWindow(now);
-    const [claims, refresh, failedTaps] = await Promise.all([
+    const [claims, refresh, failedTaps, involveNotices] = await Promise.all([
       this.section('unsent claims', () => this.readUnsentClaims()),
       this.section('multi-partner refresh', () =>
         this.readRefresh(window.todayStart),
@@ -272,12 +290,16 @@ export class OpsDailyReportService {
           to: window.todayStart,
         }),
       ),
+      this.section('Involve notices', () =>
+        this.partnerOrderNotices.involveTotalsForBangkokDay(now),
+      ),
     ]);
 
     const { vars, table } = buildOpsDailyReport({
       claims,
       refresh,
       failedTaps,
+      involveNotices,
     });
     // Sent every day, including a quiet one: the report arriving is how the
     // team knows the worker and the 05:00 refresh are alive.

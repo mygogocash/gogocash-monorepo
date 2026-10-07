@@ -116,10 +116,20 @@ function harness(opts?: {
   const dispatch = jest
     .fn()
     .mockResolvedValue({ status: opts?.dispatchStatus ?? 'sent' });
+  const partnerOrderNotices = {
+    involveTotalsForBangkokDay: jest.fn().mockResolvedValue({
+      total: 0,
+      saved: 0,
+      held: 0,
+      dropped: 0,
+      save_failed: 0,
+    }),
+  };
   const service = new OpsDailyReportService(
     offerModel as never,
     { dispatch } as never,
     opts?.failedTaps ?? NOT_RECORDED_YET,
+    partnerOrderNotices as never,
   );
   return { service, dispatch, offerModel, collection, aggregate };
 }
@@ -339,6 +349,13 @@ describe('buildOpsDailyReport', () => {
       claims: { total: 70, shops },
       refresh: { pairs: 0, rows: [] },
       failedTaps: { available: false },
+      involveNotices: {
+        total: 0,
+        saved: 0,
+        held: 0,
+        dropped: 0,
+        save_failed: 0,
+      },
     });
     expect(table).toHaveLength(60);
     expect(vars.overflowCount).toBe('10');

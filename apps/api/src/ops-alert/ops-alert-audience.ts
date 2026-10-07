@@ -53,6 +53,11 @@ const AUDIENCE_BY_EVENT: Record<
   // #3130 — the on-hold digest's audience until the email alert plan (#3127)
   // names who gets this one.
   'ops.conversion.untagged_orders': ['superadmin', 'approver'],
+  // #3133 — notice silence, save failures, overdue confirmation. Same
+  // conversion operators until the email alert plan names recipients.
+  'ops.conversion.involve_notice_silence': ['superadmin', 'approver'],
+  'ops.conversion.save_failed': ['superadmin', 'approver'],
+  'ops.conversion.overdue_confirmation': ['superadmin', 'approver'],
   // #3096 — same morning queue as the daily report: Admins watch shop gaps.
   'ops.tracking.taps_vs_conversions': ['superadmin', 'approver'],
   // #3097 — FX outage after a cold deploy; same conversion audience until a

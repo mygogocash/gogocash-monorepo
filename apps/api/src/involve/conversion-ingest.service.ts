@@ -66,6 +66,8 @@ import { QuestProvisionalScoreCoordinator } from 'src/quest-provisional-score/qu
 import { SponsorAttributionService } from 'src/sponsor/sponsor-attribution.service';
 import { NetworkSource } from 'src/affiliate/affiliate-provider.interface';
 import { isReleasableOriginalConversionStatus } from 'src/common/conversion-status';
+import { ConversionSaveFailureAlert } from 'src/ops-alert/conversion-save-failure-alert';
+import { PartnerOrderNoticeService } from 'src/ops-alert/partner-order-notice.service';
 
 /**
  * Phase D — Involve echoes back the aff_sub2 we stamp on the click as the
@@ -295,6 +297,13 @@ export class ConversionIngestService {
     // #2464 — optional sponsor CPA observer. Missing module = no-op.
     @Optional()
     private readonly sponsorAttribution?: SponsorAttributionService,
+    // #3133 — append-only Involve notice log + save-failure alert. Optional so
+    // unit tests that construct the service by hand keep working; production
+    // InvolveModule always imports OpsAlertModule which exports both.
+    @Optional()
+    private readonly partnerOrderNotices?: PartnerOrderNoticeService,
+    @Optional()
+    private readonly saveFailureAlert?: ConversionSaveFailureAlert,
   ) {}
 
   /**
@@ -688,6 +697,12 @@ export class ConversionIngestService {
 
     const payload = mapPostbackQueryToConversion(sanitized, merchantId);
     if (!payload) {
+      await this.recordPartnerNotice({
+        outcome: 'dropped',
+        reason: 'unmappable_payload',
+        offerId: Number.isInteger(providerOfferId) ? providerOfferId : undefined,
+        conversionRef: firstQueryValue(sanitized, 'conversion_id'),
+      });
       return 'skipped';
     }
 
@@ -756,12 +771,54 @@ export class ConversionIngestService {
     // old `?? guarded` fallback was telling the member "we tracked your
     // purchase" and emitting conversion_recorded about a row that does not
     // exist. ACK it (retrying a malformed payload is pointless) and stay quiet.
-    const finalized = await this.upsertConversion(guarded, {
-      adapter: 'postback',
-      authoritative: false,
-    });
+    // #3133 — every notice is logged; a thrown save is never silent.
+    let finalized: Record<string, unknown> | null;
+    try {
+      finalized = await this.upsertConversion(guarded, {
+        adapter: 'postback',
+        authoritative: false,
+      });
+    } catch (error) {
+      await this.saveFailureAlert?.recordAndMaybeAlert({
+        reason: error instanceof Error ? error.name : 'UnknownError',
+        conversionRef: String(guarded.conversion_id ?? ''),
+        offerId:
+          typeof guarded.offer_id === 'number' ? guarded.offer_id : undefined,
+      });
+      throw error;
+    }
     if (finalized === null) {
+      await this.recordPartnerNotice({
+        outcome: 'dropped',
+        reason: 'pricing_refused',
+        conversionRef: String(guarded.conversion_id ?? ''),
+        offerId:
+          typeof guarded.offer_id === 'number' ? guarded.offer_id : undefined,
+      });
       return 'skipped';
+    }
+
+    const status = String(finalized.conversion_status ?? '').toLowerCase();
+    if (status === QUARANTINE_STATUS) {
+      await this.recordPartnerNotice({
+        outcome: 'held',
+        reason: String(finalized.flag_reason ?? 'quarantined'),
+        conversionRef: String(finalized.conversion_id ?? ''),
+        offerId:
+          typeof finalized.offer_id === 'number'
+            ? finalized.offer_id
+            : undefined,
+      });
+    } else {
+      await this.recordPartnerNotice({
+        outcome: 'saved',
+        reason: status || 'saved',
+        conversionRef: String(finalized.conversion_id ?? ''),
+        offerId:
+          typeof finalized.offer_id === 'number'
+            ? finalized.offer_id
+            : undefined,
+      });
     }
 
     this.captureConversionRecorded(sanitized, finalized);
@@ -771,6 +828,23 @@ export class ConversionIngestService {
     await this.notifyCashbackTracked(finalized);
 
     return 'upserted';
+  }
+
+  /** #3133 — never throws; a notice-log miss must not break postback ACK. */
+  private async recordPartnerNotice(input: {
+    outcome: 'saved' | 'held' | 'dropped' | 'save_failed';
+    reason?: string;
+    conversionRef?: string;
+    offerId?: number;
+  }): Promise<void> {
+    if (!this.partnerOrderNotices) return;
+    await this.partnerOrderNotices.record({
+      partner: 'involve',
+      outcome: input.outcome,
+      reason: input.reason,
+      conversionRef: input.conversionRef,
+      offerId: input.offerId,
+    });
   }
 
   /**

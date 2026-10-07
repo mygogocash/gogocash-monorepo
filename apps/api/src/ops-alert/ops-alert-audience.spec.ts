@@ -64,6 +64,10 @@ describe('audienceForOpsAlert', () => {
       // #3130 — untagged orders: the same people as the on-hold digest until
       // the email alert plan (#3127) names its own audience.
       'ops.conversion.untagged_orders',
+      // #3133 — notice silence / save failure / overdue confirmation.
+      'ops.conversion.involve_notice_silence',
+      'ops.conversion.save_failed',
+      'ops.conversion.overdue_confirmation',
       // #3096 — weekly taps vs conversions: same morning queue.
       'ops.tracking.taps_vs_conversions',
       // #3097 — cold FX outage after deploy.

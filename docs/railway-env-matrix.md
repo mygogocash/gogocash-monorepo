@@ -103,6 +103,14 @@ railway variables --set 'OPS_ALERT_EMAIL=info@gogocash.co' --service gogocash-wo
 # recorded Shop Now taps vs ingested conversions per programme/shop — not
 # Involve click counts. Off until the owner approves the email; then run:
 # railway variables --set 'TAPS_VS_CONVERSIONS_WEEKLY_ENABLED=true' --service gogocash-worker
+# #3133 tracking/notice health alerts. Opt-in (only `true` sends); ship dark
+# until the email alert plan names recipients. Worker owns the silence and
+# overdue crons; save-failure fires from API ingest on the postback path, so
+# set CONVERSION_SAVE_FAILURE_ALERT_ENABLED on gogocash-api too when enabling.
+# railway variables --set 'INVOLVE_NOTICE_SILENCE_ALERT_ENABLED=true' --service gogocash-worker
+# railway variables --set 'OVERDUE_CONFIRMATION_ALERT_ENABLED=true' --service gogocash-worker
+# railway variables --set 'CONVERSION_SAVE_FAILURE_ALERT_ENABLED=true' --service gogocash-api
+# railway variables --set 'CONVERSION_SAVE_FAILURE_ALERT_ENABLED=true' --service gogocash-worker
 railway variables --set 'WEB_APP_URL=https://app-staging.gogocash.co' --service gogocash-api
 railway variables --set 'API_BASE_URL=https://api-staging.gogocash.co' --service gogocash-api
 railway variables --set 'ADMIN_APP_URL=https://admin-staging.gogocash.co' --service gogocash-api

@@ -55,6 +55,21 @@ import { UntaggedOrdersWeeklyCron } from './untagged-orders-weekly.cron';
 import { UntaggedOrdersWeeklyService } from './untagged-orders-weekly.service';
 import { TapsVsConversionsWeeklyCron } from './taps-vs-conversions-weekly.cron';
 import { TapsVsConversionsWeeklyService } from './taps-vs-conversions-weekly.service';
+import { ConversionSaveFailureAlert } from './conversion-save-failure-alert';
+import { InvolveNoticeSilenceCron } from './involve-notice-silence.cron';
+import { InvolveNoticeSilenceService } from './involve-notice-silence.service';
+import { OverdueConfirmationCron } from './overdue-confirmation.cron';
+import { OverdueConfirmationService } from './overdue-confirmation.service';
+import { PartnerOrderNoticeService } from './partner-order-notice.service';
+import { TestOrderLogService } from './test-order-log.service';
+import {
+  PartnerOrderNotice,
+  PartnerOrderNoticeSchema,
+} from './schemas/partner-order-notice.schema';
+import {
+  TestOrderLog,
+  TestOrderLogSchema,
+} from './schemas/test-order-log.schema';
 
 /**
  * Internal operations alerts (email to the ops mailbox).
@@ -109,6 +124,9 @@ import { TapsVsConversionsWeeklyService } from './taps-vs-conversions-weekly.ser
       // Read-only for the bank-transfer SLA reminder. Companions stay on the
       // same collection; the sweep never writes a withdraw row.
       { name: Withdraw.name, schema: WithdrawSchema },
+      // #3133 — Involve notice log + B4 test-order log (API/worker writers).
+      { name: PartnerOrderNotice.name, schema: PartnerOrderNoticeSchema },
+      { name: TestOrderLog.name, schema: TestOrderLogSchema },
     ]),
   ],
   providers: [
@@ -128,6 +146,14 @@ import { TapsVsConversionsWeeklyService } from './taps-vs-conversions-weekly.ser
     // read path as the failed-taps section (collection name, no schema import).
     TapsVsConversionsWeeklyService,
     TapsVsConversionsWeeklyCron,
+    // #3133 — notice log, silence, save-failure, overdue confirmation, B4 hook.
+    PartnerOrderNoticeService,
+    TestOrderLogService,
+    ConversionSaveFailureAlert,
+    InvolveNoticeSilenceService,
+    InvolveNoticeSilenceCron,
+    OverdueConfirmationService,
+    OverdueConfirmationCron,
     // #2878 daily 06:00 report. Read-only: claims and tap records are reached
     // through the Offer model's connection by collection name, so no new
     // model is registered here and #2873's schema is not imported.
@@ -157,6 +183,10 @@ import { TapsVsConversionsWeeklyService } from './taps-vs-conversions-weekly.ser
     SolanaFlowHeartbeatService,
     // #3130: Conversion management → Untagged orders reads the same counts.
     UntaggedOrdersWeeklyService,
+    // #3133: Involve ingest records every notice; save-failure alert too.
+    PartnerOrderNoticeService,
+    ConversionSaveFailureAlert,
+    TestOrderLogService,
   ],
 })
 export class OpsAlertModule {}
