@@ -1071,6 +1071,8 @@ test('D4-P dress rehearsal runs on loopback docker mongo rs0 + postgres 18.6, se
   assert.ok(w.includes(e2ePin), 'mongo pin matches docker-compose.e2e.yml');
   assert.ok(w.includes(PG18_IMAGE), 'postgres pin is PG18_IMAGE');
   assert.match(w, /node scripts\/migration\/d4p-dress-rehearsal\.mjs/);
+  assert.match(w, /::error::/);
+  assert.match(w, /d4p-dress-rehearsal:/);
   assert.doesNotMatch(w, /planetscale|railway\.app|hyperdrive|gogocash-prod|NEON_/i);
   assert.match(w, /127\.0\.0\.1/);
   assert.match(w, /if:\s*always\(\)/);

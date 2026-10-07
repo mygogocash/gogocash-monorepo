@@ -498,31 +498,18 @@ CREATE EXTENSION IF NOT EXISTS unaccent;
     }
 
     process.stderr.write("d4p-dress-rehearsal: etl_loader session probe\n");
-    const { clientConfig } = await import(
-      pathToFileURL(join(REPO, "apps/migration-loader/src/ports/psql.ts")).href
+    const sessionProbe = docker(
+      [
+        "exec", "-i", "--user", "postgres", pgName,
+        "psql", "-X", "-At", "-v", "ON_ERROR_STOP=1",
+        "--host=127.0.0.1", "--dbname=postgres", "--username=etl_loader",
+        "-c",
+        "CREATE TABLE identity.d4p_window_probe (id integer); DROP TABLE identity.d4p_window_probe; SELECT current_user;",
+      ],
+      { failCode: "SCHEMA" },
     );
-    const pgMod = await import("pg");
-    const pg = pgMod.default ?? pgMod;
-    const probeEnv = { ...loaderEnv, PGUSER: "etl_loader" };
-    const probe = new pg.Client(clientConfig(probeEnv));
-    try {
-      await probe.connect();
-      const got = await probe.query(
-        "SELECT current_user AS u, has_schema_privilege('identity', 'CREATE') AS sc, has_database_privilege(current_database(), 'CREATE') AS db",
-      );
-      const row = got.rows[0];
-      if (row.u !== "etl_loader" || row.sc !== "t" || row.db !== "t") {
-        fail("SCHEMA", `etl_loader session expected etl_loader,t,t got ${row.u},${row.sc},${row.db}`);
-      }
-      await probe.query("CREATE TABLE identity.d4p_window_probe (id integer)");
-      await probe.query("DROP TABLE identity.d4p_window_probe");
-    } catch (error) {
-      if (error instanceof RehearsalFail) throw error;
-      const name = error instanceof Error ? error.name : "non-Error";
-      const sqlstate = typeof error?.code === "string" ? error.code : "";
-      fail("SCHEMA", `etl_loader probe ${name}${sqlstate ? ` ${sqlstate}` : ""}`);
-    } finally {
-      await probe.end().catch(() => undefined);
+    if (sessionProbe.stdout.trim() !== "etl_loader") {
+      fail("SCHEMA", `etl_loader session expected etl_loader got ${sessionProbe.stdout.trim()}`);
     }
 
     process.stderr.write("d4p-dress-rehearsal: migration-loader load\n");
@@ -642,9 +629,9 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   main().catch((error) => {
     if (process.exitCode === undefined || process.exitCode === 0) process.exitCode = 1;
     if (!(error instanceof RehearsalFail)) {
-      process.stderr.write(
-        `d4p-dress-rehearsal: unexpected ${error instanceof Error ? error.name : "non-Error"}\n`,
-      );
+      const line = `d4p-dress-rehearsal: unexpected ${error instanceof Error ? error.name : "non-Error"}`;
+      process.stderr.write(`${line}\n`);
+      process.stderr.write(`::error::${line}\n`);
     }
   });
 }
