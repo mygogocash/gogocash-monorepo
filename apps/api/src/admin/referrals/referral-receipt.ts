@@ -69,9 +69,10 @@ function when(value: unknown): string | null {
   return null;
 }
 
-/** Two places is past the smallest unit either supported currency has. */
+/** Two places is past the smallest unit either supported currency has (#3106 cut). */
 function round(value: number): number {
-  return Math.round(value * 100) / 100;
+  if (!Number.isFinite(value)) return 0;
+  return Math.trunc(Number((value * 100).toFixed(6))) / 100;
 }
 
 /** Newest first — the run of a payout is read backwards from the latest. */

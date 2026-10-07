@@ -1,5 +1,6 @@
 import type { PipelineStage } from 'mongoose';
 
+import { cutMoney2Expression } from './cut-money';
 import {
   buildConversionMaxCapExpression,
   buildConversionPolicyResolvedExpression,
@@ -22,14 +23,15 @@ import { SYNTHETIC_PAYOUT_OFFER_NAMES } from './synthetic-payout-conversion';
  *  1. Payouts GoGoCash minted (`SYNTHETIC_PAYOUT_OFFER_NAMES`, or any row
  *     flagged `quest_synthetic_reward`) are paid in full — the same predicate
  *     as `isFeeExemptConversion`, which the withdrawal gate uses.
- *  2. Everything else pays `payout - payout * fee% / 100`.
- *  3. From the enforcement cutoff (`maxCapEnforceFrom`, #998) that is capped at
- *     `max_cap` (`buildConversionMaxCapExpression`). A missing purchase time
- *     reads as the epoch, so it is never capped.
+ *  2. #3106: when `terms_fee_percent` is present, use that fee and
+ *     `terms_max_cap` (omit = fee-only). Otherwise live FeeRate + disclosure.
+ *  3. Everything else pays `payout - payout * fee% / 100`, then Max cap, then
+ *     cut to 2 decimals (never round).
  *
- * The JS twin is `effectiveMaxCap` + `cappedConversionNet`
- * (withdraw-conversion-cap.ts); test/conversion-payout-parity.e2e-spec.ts runs
- * these stages on a real MongoDB and checks every row against it.
+ * The JS twin is `effectiveMaxCap` + `cappedConversionNet` +
+ * `resolveConversionNetTerms` (withdraw-conversion-cap.ts);
+ * test/conversion-payout-parity.e2e-spec.ts runs these stages on a real
+ * MongoDB and checks every row against it.
  */
 export function buildConversionPayoutStages(args: {
   /** `FeeRate.system`, the fee percentage GoGoCash keeps. */
@@ -44,6 +46,69 @@ export function buildConversionPayoutStages(args: {
    */
   upsizeEnforceFrom?: Date | null;
 }): PipelineStage.AddFields[] {
+  const livePayoutAfterFee = {
+    $subtract: [
+      '$payout',
+      {
+        $divide: [{ $multiply: ['$payout', args.feeSystemPercent] }, 100],
+      },
+    ],
+  };
+  const termsPayoutAfterFee = {
+    $subtract: [
+      '$payout',
+      {
+        $divide: [{ $multiply: ['$payout', '$terms_fee_percent'] }, 100],
+      },
+    ],
+  };
+  const liveCapped = {
+    $let: {
+      vars: {
+        payoutAfterFee: livePayoutAfterFee,
+        conversionAt: {
+          $ifNull: ['$datetime_conversion', new Date(0)],
+        },
+      },
+      in: {
+        $cond: [
+          { $lt: ['$$conversionAt', args.maxCapEnforceFrom] },
+          '$$payoutAfterFee',
+          {
+            $cond: [
+              { $gt: ['$$payoutAfterFee', '$max_cap'] },
+              '$max_cap',
+              '$$payoutAfterFee',
+            ],
+          },
+        ],
+      },
+    },
+  };
+  const termsCapped = {
+    $let: {
+      vars: { payoutAfterFee: termsPayoutAfterFee },
+      in: {
+        $cond: [
+          {
+            $and: [
+              { $isNumber: '$terms_max_cap' },
+              { $gt: ['$terms_max_cap', 0] },
+            ],
+          },
+          {
+            $cond: [
+              { $gt: ['$$payoutAfterFee', '$terms_max_cap'] },
+              '$terms_max_cap',
+              '$$payoutAfterFee',
+            ],
+          },
+          '$$payoutAfterFee',
+        ],
+      },
+    },
+  };
+
   return [
     {
       $addFields: {
@@ -61,50 +126,20 @@ export function buildConversionPayoutStages(args: {
       $addFields: {
         payoutNew: {
           $cond: [
-            // Must mirror isFeeExemptConversion, or the number a member
-            // reads differs from the balance they can actually withdraw.
             {
               $or: [
                 { $in: ['$offer_name', SYNTHETIC_PAYOUT_OFFER_NAMES] },
                 { $eq: ['$quest_synthetic_reward', true] },
               ],
             },
-            '$payout',
-            {
-              $let: {
-                vars: {
-                  payoutAfterFee: {
-                    $subtract: [
-                      '$payout',
-                      {
-                        $divide: [
-                          { $multiply: ['$payout', args.feeSystemPercent] },
-                          100,
-                        ],
-                      },
-                    ],
-                  },
-                  // #998: missing datetime → epoch → pre-cutoff (fee only).
-                  conversionAt: {
-                    $ifNull: ['$datetime_conversion', new Date(0)],
-                  },
-                },
-                in: {
-                  $cond: [
-                    // Pre-disclosure: FeeRate.system only — no Max cap.
-                    { $lt: ['$$conversionAt', args.maxCapEnforceFrom] },
-                    '$$payoutAfterFee',
-                    {
-                      $cond: [
-                        { $gt: ['$$payoutAfterFee', '$max_cap'] },
-                        '$max_cap',
-                        '$$payoutAfterFee',
-                      ],
-                    },
-                  ],
-                },
-              },
-            },
+            cutMoney2Expression('$payout'),
+            cutMoney2Expression({
+              $cond: [
+                { $isNumber: '$terms_fee_percent' },
+                termsCapped,
+                liveCapped,
+              ],
+            }),
           ],
         },
       },

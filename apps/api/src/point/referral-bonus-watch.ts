@@ -141,7 +141,8 @@ export function bonusOwedSatang(netCashback: number, percent: number): number {
    */
   if (netCashback <= 0) return 0;
   const clampedPercent = Math.min(100, Math.max(0, percent));
-  return Math.round(netCashback * clampedPercent);
+  // #3106: cut satang (never round) — same rule as calculateReferralBonusPoints.
+  return Math.trunc(Number((netCashback * clampedPercent).toFixed(6)));
 }
 
 export type BonusHeartbeat = {
@@ -309,6 +310,15 @@ export function bonusDebtRowFrom(
       sourceRawPayout: Number(doc.payout ?? 0),
       sourceMaxCap: conversionConfiguredMaxCap(doc, offerMaxCaps),
       sourceDatetimeConversion: doc.datetime_conversion,
+      termsFeePercent:
+        typeof (doc as { terms_fee_percent?: unknown }).terms_fee_percent ===
+        'number'
+          ? (doc as { terms_fee_percent: number }).terms_fee_percent
+          : null,
+      termsMaxCap:
+        typeof (doc as { terms_max_cap?: unknown }).terms_max_cap === 'number'
+          ? (doc as { terms_max_cap: number }).terms_max_cap
+          : null,
     }),
   };
 }

@@ -21,7 +21,7 @@ describe("applyThirtyPercentFee", () => {
     expect(applyThirtyPercentFee(5)).toBe(3.5);
   });
 
-  it("given 3.33 > then 2.33 (rounded to 2 decimals)", () => {
+  it("given 3.33 > then 2.33 (cut to 2 decimals)", () => {
     expect(applyThirtyPercentFee(3.33)).toBe(2.33);
   });
 });
@@ -63,9 +63,10 @@ describe("applyPlatformFee", () => {
     expect(applyPlatformFee(12.34, 0)).toBe(12.34);
   });
 
-  it("rounds the net to 2 decimals", () => {
+  it("cuts the net to 2 decimals (never rounds up)", () => {
     expect(applyPlatformFee(3.33, 30)).toBe(2.33);
-    expect(applyPlatformFee(1.234, 20)).toBe(0.99);
+    // 1.234 × 0.8 = 0.9872 → cut 0.98 (round would be 0.99).
+    expect(applyPlatformFee(1.234, 20)).toBe(0.98);
   });
 
   it("given non-finite or out-of-range fee > then falls back to the 30% default", () => {

@@ -32,3 +32,4 @@ export {
   type ResidueClass,
   type ScaleCheck,
 } from "./scale.ts";
+export { cutMoney2 } from "./cut-money.ts";

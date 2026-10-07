@@ -467,7 +467,8 @@ describe("FormOffer > headline rate on a brand with per-row rates (#2884)", () =
     });
     await userEvent.click(cashback().getByRole("button", { name: "Edit" }));
 
-    expect(rawCommission()).toBe("1.84");
+    // #3106 cut (never round): 1.47 / 0.8 = 1.8375 → 1.83
+    expect(rawCommission()).toBe("1.83");
     expect(netCommission()).toBe("1.47");
   });
 });

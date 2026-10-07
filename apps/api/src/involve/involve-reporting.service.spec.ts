@@ -5,6 +5,7 @@ import { Types } from 'mongoose';
 import { buildUserConversionScopeFilter } from 'src/withdraw/conversion-user-id.util';
 import { SYNTHETIC_PAYOUT_OFFER_NAMES } from 'src/withdraw/synthetic-payout-conversion';
 import { buildConversionPayoutStages } from 'src/withdraw/conversion-payout-stages';
+import { cutMoney2Expression } from 'src/withdraw/cut-money';
 import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
 import { Offer } from '../offer/schemas/offer.schema';
 import { User } from '../user/schemas/user.schema';
@@ -301,7 +302,8 @@ describe('InvolveReportingService', () => {
           { $eq: ['$quest_synthetic_reward', true] },
         ],
       });
-      expect(payoutNew.$cond[1]).toBe('$payout');
+      // #3106 — synthetic full payout is still cut to 2dp.
+      expect(payoutNew.$cond[1]).toEqual(cutMoney2Expression('$payout'));
     });
 
     // #2848: the same builder as the wallet, so this list cannot drift again.

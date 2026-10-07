@@ -2,6 +2,7 @@ import {
   cappedConversionNet,
   DEFAULT_MAX_CAP_ENFORCE_FROM,
   effectiveMaxCap,
+  resolveConversionNetTerms,
   resolveMaxCapEnforceFrom,
 } from './withdraw-conversion-cap';
 
@@ -31,6 +32,54 @@ describe('cappedConversionNet (F7 per-offer cap, fee-first)', () => {
   it('#998 > given Infinity maxCap > then returns fee-only net (70/30 style)', () => {
     // payout 100, system 30% → user 70; Infinity means no Max cap.
     expect(cappedConversionNet(100, 30, Number.POSITIVE_INFINITY)).toBe(70);
+  });
+
+  it('#3106 > cuts to 2 decimals and never rounds up', () => {
+    // 35.655 after 30% of 50.935 → cut 35.65 (round would be 35.66).
+    expect(cappedConversionNet(50.935, 30, Number.POSITIVE_INFINITY)).toBe(
+      35.65,
+    );
+    expect(cappedConversionNet(24.958, 0, Number.POSITIVE_INFINITY)).toBe(
+      24.95,
+    );
+  });
+});
+
+describe('resolveConversionNetTerms (#3106 purchase-time lock)', () => {
+  it('prefers stamped fee % and Max cap when present', () => {
+    expect(
+      resolveConversionNetTerms({
+        liveFeeSystemPercent: 40,
+        liveMaxCap: 10,
+        termsFeePercent: 30,
+        termsMaxCap: 50,
+      }),
+    ).toEqual({ feeSystemPercent: 30, maxCap: 50 });
+  });
+
+  it('treats a stamp without terms_max_cap as fee-only (Infinity)', () => {
+    expect(
+      resolveConversionNetTerms({
+        liveFeeSystemPercent: 40,
+        liveMaxCap: 10,
+        termsFeePercent: 30,
+        termsMaxCap: null,
+      }),
+    ).toEqual({
+      feeSystemPercent: 30,
+      maxCap: Number.POSITIVE_INFINITY,
+    });
+  });
+
+  it('falls back to live terms when no stamp', () => {
+    expect(
+      resolveConversionNetTerms({
+        liveFeeSystemPercent: 30,
+        liveMaxCap: 100,
+        termsFeePercent: null,
+        termsMaxCap: null,
+      }),
+    ).toEqual({ feeSystemPercent: 30, maxCap: 100 });
   });
 });
 

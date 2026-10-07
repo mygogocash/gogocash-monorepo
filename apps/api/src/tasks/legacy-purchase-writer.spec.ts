@@ -209,6 +209,10 @@ describe('awardReconciledPurchaseConversion', () => {
       sourceRawPayout: 100,
       // Handed over unresolved: the hook asks only once payouts are on.
       sourceMaxCap: expect.any(Function),
+      sourceDatetimeConversion: undefined,
+      // #3106 — unstamped fixture → null (prefer live FeeRate in the hook).
+      termsFeePercent: null,
+      termsMaxCap: null,
       sourceCurrency: 'THB',
       sourceConversionId: conversion.conversion_id,
       sourcePayoutKey: conversion.legacy_point_payout_key,

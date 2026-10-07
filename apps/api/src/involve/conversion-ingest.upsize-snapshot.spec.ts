@@ -47,15 +47,30 @@ describe('ConversionIngestService upsize snapshot (#2845)', () => {
         lean: async () => (stored ? { ...stored } : null),
       })),
       updateOne: jest.fn(async (filter: Record<string, unknown>, update) => {
-        if (!stored || stored.upsize_window_matched !== undefined) {
-          return { modifiedCount: 0 };
+        if (!stored) return { modifiedCount: 0 };
+        // #3106 purchase-terms stamp (write-once; independent of upsize).
+        if (
+          (filter as { terms_fee_percent?: { $exists?: boolean } })
+            .terms_fee_percent?.$exists === false
+        ) {
+          if (stored.terms_fee_percent !== undefined) {
+            return { modifiedCount: 0 };
+          }
+          Object.assign(stored, (update as { $set: object }).$set);
+          return { modifiedCount: 1 };
         }
-        expect(filter).toEqual({
-          _id: 'row-1',
-          upsize_window_matched: { $exists: false },
-        });
-        Object.assign(stored, (update as { $set: object }).$set);
-        return { modifiedCount: 1 };
+        // #2845 upsize stamp.
+        if (
+          (filter as { upsize_window_matched?: { $exists?: boolean } })
+            .upsize_window_matched?.$exists === false
+        ) {
+          if (stored.upsize_window_matched !== undefined) {
+            return { modifiedCount: 0 };
+          }
+          Object.assign(stored, (update as { $set: object }).$set);
+          return { modifiedCount: 1 };
+        }
+        return { modifiedCount: 0 };
       }),
     };
     offerModel = {
@@ -147,16 +162,31 @@ describe('ConversionIngestService upsize snapshot (#2845)', () => {
       upsize_window_matched: first.upsize_window_matched,
       upsize_max_cap_snapshot: 500,
       upsize_snapshot_at: first.upsize_snapshot_at,
+      terms_fee_percent: first.terms_fee_percent,
     });
-    expect(conversionModel.updateOne).toHaveBeenCalledTimes(1);
+    // First ingest: upsize stamp + #3106 terms stamp. Re-ingest is write-once.
+    expect(conversionModel.updateOne).toHaveBeenCalledTimes(2);
   });
 
   it('does nothing extra while UPSIZE_MAX_CAP_ENFORCE_FROM is unset', async () => {
     delete process.env.UPSIZE_MAX_CAP_ENFORCE_FROM;
     await service.upsertConversion(providerRow());
-    expect(conversionModel.updateOne).not.toHaveBeenCalled();
-    expect(offerModel.find).not.toHaveBeenCalled();
+    // Upsize stays off; #3106 still stamps purchase terms once.
+    expect(conversionModel.updateOne).toHaveBeenCalledTimes(1);
+    expect(conversionModel.updateOne).toHaveBeenCalledWith(
+      expect.objectContaining({
+        terms_fee_percent: { $exists: false },
+      }),
+      expect.objectContaining({
+        $set: expect.objectContaining({
+          terms_fee_percent: expect.any(Number),
+        }),
+      }),
+    );
     expect(stored).not.toHaveProperty('upsize_window_matched');
+    expect(stored).toMatchObject({
+      terms_fee_percent: expect.any(Number),
+    });
   });
 
   it('a failed snapshot never fails the ingest; the row falls back to the live offer', async () => {

@@ -30,6 +30,10 @@ interface LegacyPurchaseConversion extends ConversionCapIdentity {
   sale_amount: number;
   /** Brand's raw cashback, before GoGoCash's fee. */
   payout?: number;
+  /** #3106 write-once purchase-time fee % when stamped at ingest. */
+  terms_fee_percent?: number | null;
+  /** #3106 write-once purchase-time Max cap when stamped at ingest. */
+  terms_max_cap?: number | null;
   legacy_point_reconciliation_status?: string;
   legacy_point_reconciliation_version?: number;
   legacy_point_payout_key?: string;
@@ -121,6 +125,13 @@ export type ReferralBonusHook = (input: {
    * Null only when the row carries no date at all.
    */
   sourceApprovedAt?: Date | null;
+  /**
+   * #3106 — purchase-time Fee Structure % and Max cap when the conversion
+   * carries a write-once stamp. Prefer these over live FeeRate so referral
+   * net matches wallet net for the same order.
+   */
+  termsFeePercent?: number | null;
+  termsMaxCap?: number | null;
 }) => Promise<unknown>;
 
 /**
@@ -324,6 +335,14 @@ export async function awardReconciledPurchaseConversion(
         sourceDatetimeConversion: (
           conversion as { datetime_conversion?: Date | string | null }
         ).datetime_conversion,
+        termsFeePercent:
+          typeof conversion.terms_fee_percent === 'number'
+            ? conversion.terms_fee_percent
+            : null,
+        termsMaxCap:
+          typeof conversion.terms_max_cap === 'number'
+            ? conversion.terms_max_cap
+            : null,
         sourceCurrency: String(conversion.currency ?? 'THB'),
         sourceConversionId: conversion.conversion_id,
         sourcePayoutKey: payoutKey,
