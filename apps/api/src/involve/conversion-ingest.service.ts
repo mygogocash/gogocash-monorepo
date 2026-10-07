@@ -74,6 +74,7 @@ import { QuestProvisionalScoreCoordinator } from 'src/quest-provisional-score/qu
 import { SponsorAttributionService } from 'src/sponsor/sponsor-attribution.service';
 import { NetworkSource } from 'src/affiliate/affiliate-provider.interface';
 import { isReleasableOriginalConversionStatus } from 'src/common/conversion-status';
+import { RejectionReasonService } from './rejection-reason.service';
 
 /**
  * Phase D — Involve echoes back the aff_sub2 we stamp on the click as the
@@ -170,6 +171,9 @@ const INTERNAL_ATTRIBUTION_FIELDS = [
   'terms_max_cap',
   'terms_member_rate',
   'terms_snapshot_at',
+  // #3131 — reason type is ours. Partner notes stay in affiliate_remarks; a
+  // feed must never choose the member-facing type.
+  'rejection_reason_type',
   // `market` is deliberately NOT stripped here. It cannot be injected: both
   // postback lanes build their payload through `mapPostbackQueryToConversion`,
   // an explicit field whitelist, and the admin lane builds its payload
@@ -323,6 +327,10 @@ export class ConversionIngestService {
     // #3109 — optional: copy tap_* from aff_sub3 and set tap retention.
     @Optional()
     private readonly trackingTaps?: TrackingTapService,
+    // #3131 — optional so older test wirings keep compiling; missing = skip
+    // stamp/queue (member list still classifies on read).
+    @Optional()
+    private readonly rejectionReasons?: RejectionReasonService,
   ) {}
 
   /**
@@ -1113,6 +1121,15 @@ export class ConversionIngestService {
       return null;
     }
     const priced = pricing.priced;
+
+    // #3131 — classify the partner note into a reason type before persist so
+    // the stored row and the member list agree. Queue unknowns for the team.
+    if (this.rejectionReasons) {
+      await this.rejectionReasons.stampAndQueue(
+        priced as Record<string, unknown>,
+        String(priced.source ?? 'involve'),
+      );
+    }
 
     const isAuthoritativePull =
       lifecycleOptions.adapter === 'authoritative_pull';

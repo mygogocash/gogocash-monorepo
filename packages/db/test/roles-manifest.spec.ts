@@ -714,14 +714,19 @@ describe("roles.sql static guards", () => {
 });
 
 describe("provider-roles.json", () => {
-  it("labels every PlanetScale entry UNVERIFIED", () => {
+  it("labels every PlanetScale entry verified, citing the 2026-10-07 preview ledger entry", () => {
     const planetscale = [
       ...PROVIDER.roles,
       ...PROVIDER.memberships,
       PROVIDER.creator_admin_grants,
     ].filter((e) => e.source === "planetscale");
     expect(planetscale.length).toBeGreaterThan(0);
-    for (const entry of planetscale) expect(entry.status).toBe("UNVERIFIED");
+    for (const entry of planetscale) {
+      expect(entry.status).toBe("verified");
+      expect(entry.evidence).toContain(
+        "docs/migration/ledger/entries/2026-10-07-d4p-create-preview-database.md",
+      );
+    }
   });
 
   it("names each role once, and never a manifest role", () => {
@@ -1143,9 +1148,10 @@ describe("roles.sql over pre-existing roles", () => {
   });
 });
 
-// The PlanetScale default role may not be a superuser (UNVERIFIED until the
-// first G3 snapshot). This applies the manifest as a CREATEROLE role that owns
-// the database, and records the creator ADMIN grants PostgreSQL 16+ adds.
+// The 2026-10-07 gogocash-preview snapshot observed the default postgres role
+// as a non-superuser creator. This applies the manifest as a CREATEROLE role
+// that owns the database, and records the creator ADMIN grants PostgreSQL 16+
+// adds.
 describe("roles.sql applied by a non-superuser creator", () => {
   const db = new PGlite();
   let first: Awaited<ReturnType<typeof snapshot>>;
@@ -1190,7 +1196,7 @@ describe("roles.sql applied by a non-superuser creator", () => {
     }
     expect(PROVIDER.creator_admin_grants).toMatchObject({
       member: "postgres",
-      status: "UNVERIFIED",
+      status: "verified",
       applies_to: "every role roles.sql creates",
     });
   });

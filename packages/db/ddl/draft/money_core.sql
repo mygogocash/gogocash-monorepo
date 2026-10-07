@@ -563,6 +563,7 @@ CREATE TABLE "money_core"."conversions" (
   "referral_bonus_source_conversion_id__t" smallint,
   "referral_bonus_source_conversion_id" numeric,
   "referral_bonus_source_conversion_id_neg_zero" boolean,
+  "rejection_reason_type" text,
   "reward_idempotency_actor_id" text,
   "reward_idempotency_effect_hash" text,
   "reward_idempotency_key" text,
@@ -697,6 +698,7 @@ BEGIN
   IF NEW."referral_bonus_dispatch_status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'referral_bonus_dispatch_status'); END IF;
   IF NEW."referral_bonus_payout_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'referral_bonus_payout_key'); END IF;
   IF NEW."referral_bonus_source_conversion_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'referral_bonus_source_conversion_id'); END IF;
+  IF NEW."rejection_reason_type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'rejection_reason_type'); END IF;
   IF NEW."reward_idempotency_actor_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reward_idempotency_actor_id'); END IF;
   IF NEW."reward_idempotency_effect_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reward_idempotency_effect_hash'); END IF;
   IF NEW."reward_idempotency_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reward_idempotency_key'); END IF;
@@ -1460,6 +1462,40 @@ END;
 $fn$;
 CREATE TRIGGER "referralvisits__presence" BEFORE INSERT OR UPDATE ON "money_core"."referralvisits" FOR EACH ROW EXECUTE FUNCTION "money_core"."referralvisits__presence"();
 
+-- rejection_reason_note_maps (apps/api/src/involve/schemas/rejection-reason-note-map.schema.ts#RejectionReasonNoteMapSchema)
+CREATE TABLE "money_core"."rejection_reason_note_maps" (
+  id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
+  "__v" integer,
+  "createdAt" timestamptz(3),
+  "mapped_at" timestamptz(3),
+  "mapped_by" text,
+  "note_key" text,
+  "type" text,
+  "updatedAt" timestamptz(3),
+  _null_present text[] NOT NULL DEFAULT '{}',
+  _extra_ejson json,
+  _extra_bson bytea,
+  _extra jsonb,
+  _src_ts bigint,
+  _image_source text,
+  _migrated_at timestamptz(3),
+  _row_hash bytea
+);
+
+CREATE FUNCTION "money_core"."rejection_reason_note_maps__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."mapped_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'mapped_at'); END IF;
+  IF NEW."mapped_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'mapped_by'); END IF;
+  IF NEW."note_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'note_key'); END IF;
+  IF NEW."type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'type'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "rejection_reason_note_maps__presence" BEFORE INSERT OR UPDATE ON "money_core"."rejection_reason_note_maps" FOR EACH ROW EXECUTE FUNCTION "money_core"."rejection_reason_note_maps__presence"();
+
 -- rewardlists (apps/api/src/withdraw/schemas/rewardList.schema.ts#RewardListSchema)
 CREATE TABLE "money_core"."rewardlists" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -1769,6 +1805,59 @@ BEGIN
 END;
 $fn$;
 CREATE TRIGGER "solana_withdraw_challenges__presence" BEFORE INSERT OR UPDATE ON "money_core"."solana_withdraw_challenges" FOR EACH ROW EXECUTE FUNCTION "money_core"."solana_withdraw_challenges__presence"();
+
+-- unmapped_rejection_notes (apps/api/src/involve/schemas/unmapped-rejection-note.schema.ts#UnmappedRejectionNoteSchema)
+CREATE TABLE "money_core"."unmapped_rejection_notes" (
+  id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
+  "__v" integer,
+  "createdAt" timestamptz(3),
+  "example_conversion_ids_ejson" json,
+  "example_conversion_ids" jsonb,
+  "example_conversion_ids_state" text CHECK ("example_conversion_ids_state" IN ('missing', 'null', 'empty', 'value')),
+  "first_seen_at" timestamptz(3),
+  "last_seen_at" timestamptz(3),
+  "mapped_at" timestamptz(3),
+  "mapped_by" text,
+  "mapped_type" text,
+  "note_key" text,
+  "open" boolean,
+  "sample_note" text,
+  "sightings__t" smallint,
+  "sightings" numeric,
+  "sightings_neg_zero" boolean,
+  "source" text,
+  "updatedAt" timestamptz(3),
+  _null_present text[] NOT NULL DEFAULT '{}',
+  _extra_ejson json,
+  _extra_bson bytea,
+  _extra jsonb,
+  _src_ts bigint,
+  _image_source text,
+  _migrated_at timestamptz(3),
+  _row_hash bytea
+);
+
+CREATE INDEX "unmapped_rejection_notes__unmapped_rejection_notes_open_recent" ON "money_core"."unmapped_rejection_notes" ("open", "last_seen_at" DESC);
+
+CREATE FUNCTION "money_core"."unmapped_rejection_notes__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."first_seen_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'first_seen_at'); END IF;
+  IF NEW."last_seen_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'last_seen_at'); END IF;
+  IF NEW."mapped_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'mapped_at'); END IF;
+  IF NEW."mapped_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'mapped_by'); END IF;
+  IF NEW."mapped_type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'mapped_type'); END IF;
+  IF NEW."note_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'note_key'); END IF;
+  IF NEW."open" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'open'); END IF;
+  IF NEW."sample_note" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'sample_note'); END IF;
+  IF NEW."sightings" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'sightings'); END IF;
+  IF NEW."source" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "unmapped_rejection_notes__presence" BEFORE INSERT OR UPDATE ON "money_core"."unmapped_rejection_notes" FOR EACH ROW EXECUTE FUNCTION "money_core"."unmapped_rejection_notes__presence"();
 
 -- user_contact_otps (apps/api/src/withdraw/schemas/user-contact-otp.schema.ts#UserContactOtpSchema)
 CREATE TABLE "money_core"."user_contact_otps" (
