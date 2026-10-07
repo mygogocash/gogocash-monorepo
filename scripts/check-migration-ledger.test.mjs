@@ -179,6 +179,18 @@ function ledgerDir(t) {
   return root;
 }
 
+const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
+
+/** Filled founder approval: PASS, a real quote, an ISO time, not placeholders. */
+function assertFilledFounderApproval(fields) {
+  assert.equal(fields.result, "PASS");
+  assert.notEqual(fields.approver, "PENDING-FOUNDER");
+  assert.ok(fields.approver.trim().length > 0);
+  assert.notEqual(fields.approval_quote, "PENDING-FOUNDER");
+  assert.ok(fields.approval_quote.trim().length > 0);
+  assert.match(fields.approved_at, ISO_UTC);
+}
+
 const rules = (result) =>
   result.violations.map(({ path, rule }) => `${path}: ${rule}`);
 
@@ -865,7 +877,7 @@ test("validateEntry > the W-1 rule applies to W-1 steps only", () => {
   );
 });
 
-test("the W-1 synthetic-only preview waiver entry validates and is not PASS", () => {
+test("the W-1 synthetic-only preview waiver entry validates and is PASS", () => {
   const text = readFileSync(
     join(repoLedger, "entries", "2026-10-07-w-1-synthetic-only-preview-waiver.md"),
     "utf8",
@@ -877,16 +889,108 @@ test("the W-1 synthetic-only preview waiver entry validates and is not PASS", ()
   assert.equal(fields.data_class, "synthetic");
   assert.equal(fields.applies_to, "preview");
   assert.equal(fields.revoked_if, "real-data-detected");
-  assert.equal(fields.result, "PENDING-FOUNDER");
-  assert.equal(fields.approval_quote, "PENDING-FOUNDER");
-  assert.equal(fields.approved_at, "PENDING-FOUNDER");
-  assert.equal(fields.approver, "PENDING-FOUNDER");
+  assertFilledFounderApproval(fields);
+  assert.equal(fields.approver, "founder (KunanonJ)");
+  assert.equal(
+    fields.approval_quote,
+    "Yes, draft the synthetic-only preview waiver; G1 and G2 still required for production",
+  );
+  assert.equal(fields.approved_at, "2026-10-07T09:48:00Z");
+  assert.match(text, /Merge of this pull request confirms them/);
+  assert.doesNotMatch(text, /PENDING-FOUNDER/);
 });
 
 test("the generic template sends W-1 to the W-1 template", () => {
   const template = readFileSync(join(repoLedger, "TEMPLATE.md"), "utf8");
   assert.match(template, /templates\/w-1-synthetic-only-preview-waiver\.md/);
   assert.match(template, /w-1-synthetic-only-preview-waiver/);
+});
+
+test("the d4p-preview-decisions entry validates and is PASS", () => {
+  const text = readFileSync(
+    join(repoLedger, "entries", "2026-10-07-d4p-preview-decisions.md"),
+    "utf8",
+  );
+  assert.deepEqual(validateEntry(text), []);
+  const fields = frontMatterFields(text);
+  assert.equal(fields.step_id, "d4p-preview-decisions");
+  assert.equal(fields.environment, "preview");
+  assertFilledFounderApproval(fields);
+  assert.equal(fields.approver, "founder (KunanonJ)");
+  assert.match(
+    fields.approval_quote,
+    /Use the recommended defaults for K-D2–K-D9 in a ledger PR/,
+  );
+  assert.match(fields.approval_quote, /ok so can i setup with \$5 package\?/);
+  assert.equal(fields.approved_at, "2026-10-07T09:59:00Z");
+  for (const token of [
+    "K-D2",
+    "K-D3",
+    "K-D4",
+    "K-D5",
+    "K-D6",
+    "K-D7",
+    "K-D8",
+    "K-D9",
+    "#3042",
+    "#3046",
+    "#3048",
+  ]) {
+    assert.match(text, new RegExp(token.replace("#", "\\#")));
+  }
+  assert.match(text, /founder-owned and pending/);
+  assert.match(text, /K-D4 stays founder-owned and is not done/);
+  assert.match(text, /Merge of this pull request confirms them/);
+  assert.match(text, /OPS_RUN_G4_SOURCE=github/);
+  assert.match(text, /--register-status any/);
+  assert.match(text, /cluster B/);
+  assert.match(text, /single node/);
+  assert.match(text, /5 USD\/mo/);
+  assert.match(text, /resized to cluster A/);
+  assert.doesNotMatch(text, /preview cluster A, PS-5 HA/);
+  assert.doesNotMatch(text, /PENDING-FOUNDER/);
+  assert.match(text, /^result:\s*PASS\s*$/m);
+});
+
+test("the D4-P docs point at d4p-preview-decisions for K-D2 through K-D9", () => {
+  const checklist = readFileSync(
+    fileURLToPath(
+      new URL("../docs/migration/d4p-preview-checklist.md", import.meta.url),
+    ),
+    "utf8",
+  );
+  const runbook = readFileSync(
+    fileURLToPath(
+      new URL("../docs/migration/d4p-run-runbook.md", import.meta.url),
+    ),
+    "utf8",
+  );
+  const program = readFileSync(
+    fileURLToPath(
+      new URL("../docs/migration/approved-program.md", import.meta.url),
+    ),
+    "utf8",
+  );
+  assert.match(checklist, /d4p-preview-decisions/);
+  assert.match(checklist, /K-D2/);
+  assert.match(checklist, /K-D3/);
+  assert.match(checklist, /K-D4/);
+  assert.match(checklist, /Option B \(K-D2/);
+  assert.match(checklist, /PS-5 single node \(K-D2\)/);
+  assert.match(checklist, /resize preview to cluster A/);
+  assert.match(runbook, /d4p-preview-decisions/);
+  assert.match(runbook, /K-D5/);
+  assert.match(runbook, /K-D8/);
+  assert.match(runbook, /K-D9 Q1/);
+  assert.match(runbook, /#3042 decisions 2, 4 and 5/);
+  assert.match(runbook, /resize `gogocash-preview` to cluster A/);
+  assert.match(program, /amendment-a114/);
+  assert.match(program, /amendment-a115/);
+  assert.match(program, /d4p-preview-decisions/);
+  assert.match(program, /K-D2 is preview cluster B/);
+  assert.doesNotMatch(checklist, /ghcr\.io/);
+  assert.doesNotMatch(runbook, /ghcr\.io/);
+  assert.doesNotMatch(program, /ghcr\.io/);
 });
 
 test("the G1 checklist points at W-1 as a preview-only alternative", () => {
