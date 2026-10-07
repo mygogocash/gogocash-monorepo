@@ -39,6 +39,8 @@ test("the dress rehearsal script exists and is loopback-only", () => {
   assert.match(source, /setDefaultResultOrder\("ipv4first"\)/);
   assert.match(source, /::error::/);
   assert.match(source, /identity\.d4p_window_probe/);
+  assert.match(source, /-Atq/);
+  assert.match(source, /sessionUser !== "etl_loader"/);
   assert.match(source, /pg18-driver-smoke\.mjs/);
   assert.match(source, /LOAD_CONNECT/);
   assert.match(source, /\.\.\.loaderEnv/);

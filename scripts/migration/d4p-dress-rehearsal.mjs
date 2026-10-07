@@ -518,15 +518,16 @@ CREATE EXTENSION IF NOT EXISTS unaccent;
     const sessionProbe = docker(
       [
         "exec", "-i", pgName,
-        "psql", "-X", "-At", "-v", "ON_ERROR_STOP=1",
+        "psql", "-X", "-Atq", "-v", "ON_ERROR_STOP=1",
         "--host=127.0.0.1", "--dbname=postgres", "--username=etl_loader",
         "-c",
         "CREATE TABLE identity.d4p_window_probe (id integer); DROP TABLE identity.d4p_window_probe; SELECT current_user;",
       ],
       { failCode: "SCHEMA" },
     );
-    if (sessionProbe.stdout.trim() !== "etl_loader") {
-      fail("SCHEMA", `etl_loader session expected etl_loader got ${sessionProbe.stdout.trim()}`);
+    const sessionUser = sessionProbe.stdout.trim().split("\n").filter(Boolean).at(-1);
+    if (sessionUser !== "etl_loader") {
+      fail("SCHEMA", `etl_loader session expected etl_loader got ${sessionUser ?? ""}`);
     }
 
     note("host etl_loader pg smoke");
