@@ -1,8 +1,9 @@
 # Mongo → PlanetScale Postgres migration
 
-The plans, maps and read-only tooling for the approved Cloudflare Workers + Neon
-Postgres migration. Nothing here writes to MongoDB, creates credentials, or
-touches Neon.
+The plans, maps and read-only tooling for the approved Cloudflare Workers +
+PlanetScale Postgres 18 migration (Amendment A1 / A1.10; Neon remains the
+documented fallback). Nothing here writes to MongoDB, creates credentials, or
+touches PlanetScale or Neon.
 
 ## Plans
 
@@ -18,7 +19,7 @@ any new gate evidence by hand before it lands here.
 | Document                                     | What it answers                                                                                                                                                                 |
 | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [zero-loss-plan.md](./zero-loss-plan.md)     | The reviewed zero-data-loss plan v3 (2026-09-30): the invariants, gates, stages D0–D4, the three routes and the founder decisions, with errata for anything found after review. |
-| [approved-program.md](./approved-program.md) | The program approved on 2026-09-27: the Workers rewrite on Neon, its phases and waves, and the Gate-1 decisions.                                                                |
+| [approved-program.md](./approved-program.md) | The program approved on 2026-09-27: the Workers rewrite, amended to PlanetScale Postgres 18 (Neon as fallback), its phases and waves, and the Gate-1 decisions.                |
 
 [counsel-brief.md](./counsel-brief.md): every open PDPA question (#3034), each with its decision or gate, the plan default, the evidence, what it blocks and the date an answer is needed: the 1.41M legacy `usermycashbacks` identities (decision 3), the D0.5 purges (decision 4), the retention windows against the 90-day promise, the notice gaps, the 2026-07-28 archive (decision 5) and the G0 action. G1 privacy-notice facts (wording, notice §20, DPA counterparty) are founder-filled, not counsel (6 Oct 2026). It holds no values, and an answer log records each answer.
 
@@ -42,7 +43,7 @@ any new gate evidence by hand before it lands here.
 
 [apps/ops-run/README.md](../../apps/ops-run/README.md): the digest-gated runner for Gate-2 MongoDB steps (#3042): `images-on`, `images-off`, `oplog-retention` (G5) and `purge-identity-documents` (D0.5), the `sync-barrier` write as the insert-only `ops_barrier` role (#3016, plan §8 step 2), plus the read-only `oplog-window` (#3013), `images-coverage` (#3012) and `preimage-storage` (#3014, the D4-P collMod storage-impact record) checks. A dry-run is the default and sends reads only; apply needs the `plan_digest` of a plan recomputed from live state and a scheduled restore-drill PASS no older than 7 days (G4), then prints a draft ledger entry. Not deployed yet, and apply fails closed until `OPS_RUN_G4_SOURCE` is set. Preview K-D5 (`d4p-preview-decisions`) picks `github`.
 
-[apps/sync-bridge/README.md](../../apps/sync-bridge/README.md): the D4 forward mirror (#3020, plan §6.1, §7 and §7.1): `init --archive-meta <path>` records the stream start (`oplog.first_ts`) and T0 (`oplog.last_ts`) from the seeding archive's archive-meta/v1 file, and `run` resumes from the stored token, runs the pre-open checks and applies each closed group, with its resume token and a checkpoint history row, in one Postgres transaction. Connection strings come from `SYNC_BRIDGE_MONGO_URI` and `SYNC_BRIDGE_PG_URL` only (a database is required, and `sslmode=verify-full` and the other URL rules are the same as migration-compare's, refused with exit 2), any `--start` is refused, and the exit codes are 2 usage, 3 `RESEED_REQUIRED`, 4 `HALTED` and 5 not initialised. The real-engine tiers run in `.depot/workflows/sync-bridge-conformance.yml`. Not deployed. It marks RESEED_REQUIRED on the three §7.3 server codes; the rest of S4 and later (delta rebuild, dead-man, soak, the service) are out of scope. `src/flip/barrier.ts` is the lag-0 barrier wait (#3016): bounded, until the barrier ops-run's `sync-barrier` wrote is in `raw.docs` and the checkpoint is at or past its clusterTime; no command runs it yet.
+[apps/sync-bridge/README.md](../../apps/sync-bridge/README.md): the D4 forward mirror (#3020, plan §6.1, §7 and §7.1): `init --archive-meta <path>` records the stream start (`oplog.first_ts`) and T0 (`oplog.last_ts`) from the seeding archive's archive-meta/v1 file, and `run` resumes from the stored token, runs the pre-open checks and applies each closed group, with its resume token and a checkpoint history row, in one Postgres transaction. Connection strings come from `SYNC_BRIDGE_MONGO_URI` and `SYNC_BRIDGE_PG_URL` only (a database is required, and `sslmode=verify-full` and the other URL rules are the same as migration-compare's, refused with exit 2), any `--start` is refused, and the exit codes are 2 usage, 3 `RESEED_REQUIRED`, 4 `HALTED` and 5 not initialised. The real-engine tiers run in `.depot/workflows/sync-bridge-conformance.yml`. Not deployed. It marks RESEED_REQUIRED on the three §7.3 server codes; the rest of S4 and later (delta rebuild, dead-man, soak, the service) are out of scope. `sync-bridge wait-barrier` (#3312) runs the lag-0 barrier wait in `src/flip/wait-command.ts` / `src/flip/barrier.ts`: bounded, until the barrier ops-run's `sync-barrier` wrote is in `raw.docs` and the checkpoint is at or past its clusterTime.
 
 [apps/migration-compare/README.md](../../apps/migration-compare/README.md): the exact nightly compare (#3017), redesigned for Amendment A1: PlanetScale Postgres 18 has no branch at an LSN, so the compare reads Postgres at a point in time chosen from `sync.checkpoint_history` (after the last bridge group at or before T0, before the next, at least 5 minutes old) and refuses unless the restored `max(seq)` is the expected one. It covers compare-point selection, the local exported-snapshot provider, the PlanetScale point-in-time provider (an interface only, refused by the CLI; every PlanetScale capability is UNVERIFIED pending S4, S5, the G3 checklist and decision 11), the dump-window rules (a document the window leaves unresolved makes the night VOID), the signed canary manifest and its exact set-equality verdict, the dead-man rule, the fallback flag (refused: the production recheck is not built), the value-free output contract and the exit codes. Its Postgres connection string comes from `COMPARE_PG_URL` only, and `sslmode=verify-full` is enforced (exit 2 otherwise). Not deployed: no service, credential or real data.
 
@@ -126,7 +127,12 @@ Store them with the migration evidence, not in git.
 
 ## Next (needs the gates in the [zero-loss plan](./zero-loss-plan.md#21-gates))
 
-The P0 spikes that need a Neon preview project — Hyperdrive latency from
-Bangkok, 1,000 concurrent withdraws, change-stream kill and resume, Neon
-`max_connections` and compute-restart time — wait for the #2785 credential
-remediation and the DPA and privacy-notice update.
+`gogocash-preview` exists on PlanetScale Postgres 18.6 (2026-10-07; W-1
+synthetic-only). Open before any D4-P P4–P6 run: finish checklist step 8
+(live `roles:diff`), resolve the K-D4 ordering conflict (preview was created
+before K-D4; K-D4 still required before production access), complete G7
+before preview Railway services, and keep G1/G2 for production. P0 spikes
+on PlanetScale (Hyperdrive latency from Bangkok, 1,000 concurrent withdraws,
+change-stream kill and resume, connection budget and failover RTO; Neon only
+as fallback) still wait on #2785 credential remediation and the production
+DPA / privacy-notice path.

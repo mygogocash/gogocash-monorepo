@@ -24,6 +24,8 @@
 >
 > **Amended 2026-10-07 16:59 ICT:** K-D2 is preview cluster B (PS-5 single node, 5 USD/mo), not A. Resize to HA (A) before the D4-P exit failover drill. See [Amendment A1.15](#amendment-a115).
 >
+> **Draft amendment A1.16 (2026-10-07):** `gogocash-preview` was created 7 Oct 2026. Founder-approval field on the create-preview ledger stays `PENDING-FOUNDER` until step 8. K-D4 ordering conflict is open. See [Amendment A1.16](#amendment-a116).
+>
 > **Code inventory 2026-10-07:** `fx_rate_snapshots` (contract v2, optional `period` from #3368) and `conversions.ingest_fx_pending` are in the #3029 census inventory ([census.md](./census.md#code-inventory-after-3332-2026-10-07)). Collection counts in §1 remain the 2026-09-27 snapshot.
 
 **Evidence:** discovery workflow `wf_66528639-d52` (7 readers) and design workflow `wf_00edafe3-355` (3 research agents, 3 competing plans, 2 judges, a synthesis step and 3 adversarial reviewers). Raw outputs stay in the private session scratchpad and are not committed. The reviewers found 5 critical and 28 high issues; every one is folded in below and tagged **[R]**.
@@ -785,3 +787,37 @@ Nothing else in A1 / A1.13 is reopened.
 - Nothing else in A1.14 is reopened (K-D3–K-D9, deferred items, #3048).
 
 **No live mutation by agents:** this amendment records the change. It does not create or resize a database, rotate a key, or merge the ledger entry.
+
+<a id="amendment-a116"></a>
+
+### A1.16 (2026-10-07, draft): `gogocash-preview` created
+
+**Status:** draft amendment recording what landed on 2026-10-07. Founder
+approval of this amendment text: **PENDING-FOUNDER**. The create-preview
+ledger entry's `result` is also `PENDING-FOUNDER` until checklist step 8
+(live `roles:diff` on a `--print-query` snapshot) passes.
+
+**Recorded facts** (ledger
+[`d4p-create-preview-database`](./ledger/entries/2026-10-07-d4p-create-preview-database.md),
+PRs #3380, #3382; load-window companions #3381):
+
+- Database: `gogocash-preview`, PlanetScale Postgres **18.6**, AWS
+  ap-southeast-1, PS-5 single node (K-D2), x86-64 (aarch64 not offered in
+  that region), Cloudflare-billed route.
+- Data class: synthetic only under W-1
+  (`w-1-synthetic-only-preview-waiver`).
+- IP restrictions: none on preview by founder decision. Production IP
+  restriction deferred to G3.
+- Role manifest and sync-bridge state schemas applied; live step-8
+  `roles:diff` still open.
+
+**Open conflict — K-D4 ordering:** [A1.14](#amendment-a114) /
+`d4p-preview-decisions` required K-D4 (MCP connector scope) before
+`gogocash-preview` is created. The database now exists and K-D4 is still
+not done. Do not resolve this silently. K-D4 remains required before any
+production access. Founder decision on the ordering breach:
+**PENDING-FOUNDER**.
+
+**No live mutation by agents:** this draft records what already happened.
+It does not create or resize a database, rotate a key, complete K-D4, or
+change production.

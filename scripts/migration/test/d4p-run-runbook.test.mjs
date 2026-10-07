@@ -24,8 +24,13 @@ test("section 0 marks archive-meta, deferred uniques, and the #3280 planners as 
   assert.doesNotMatch(table, /lacks `packages\/data-model\/bin\/archive-meta\.ts`/);
   assert.match(table, /Holding the loader's post-load uniques[\s\S]*Built/);
   assert.match(table, /`--defer-uniques`/);
-  assert.match(table, /The flip planner, the rollback planner and `reverse-run`[\s\S]*Built as libraries \(#3280\)/);
+  assert.match(
+    table,
+    /The flip planner, the rollback planner and `reverse-run`[\s\S]*`reverse-run` built \(#3282\)[\s\S]*built as libraries \(#3280\)/,
+  );
+  assert.match(table, /The stray-write detector wired into the forward run[\s\S]*Built \(#3291/);
   assert.doesNotMatch(table, /Not built: #3016 V6b, V6c and W1/);
+  assert.doesNotMatch(table, /Not built \(#3016 V5b\)/);
 });
 
 test("section 4 names the loader archive-meta runner and --defer-uniques for Q4", () => {
