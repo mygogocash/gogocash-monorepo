@@ -22,6 +22,7 @@ them, do not summarise them from memory.
 | Member says a GoGoQuest reward is missing | [missing-quest-reward-cs-sop.md](../../docs/missing-quest-reward-cs-sop.md) |
 | Lazada Involve paid/approved but GGC stuck (#3103) | [issue-3103-lazada-stuck-conversion-runbook.md](../../docs/issue-3103-lazada-stuck-conversion-runbook.md) |
 | Shopee/Trip pending after merchant-order conflict (#3093) | [3093-merchant-order-identity-repair.md](../../docs/runbooks/3093-merchant-order-identity-repair.md) |
+| Approved purchases still owe GGQ points (#3100) | [3100-purchase-ggq-points-catchup.md](../../docs/runbooks/3100-purchase-ggq-points-catchup.md) |
 
 ## Rule
 

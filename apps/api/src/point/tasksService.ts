@@ -20,6 +20,13 @@ import {
   purchasePayoutRepairMode,
   type PurchasePayoutRepairMode,
 } from './purchase-payout-repair';
+import {
+  awardPurchaseGgqCatchupConversion,
+  purchaseGgqCatchupCandidateFilter,
+  runPurchaseGgqCatchup,
+  type PurchaseGgqCatchupReport,
+} from './purchase-ggq-catchup';
+import { isReferralBonusEnabled } from './referral-bonus';
 import { Point } from './schemas/point.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import {
@@ -176,10 +183,16 @@ export class TasksService {
           `skipped=${detail || 'none'}`,
       );
       if (mode !== 'apply' && stamped > 0) {
+        // Points and referral are separate payouts (#3100 / #3101). The repair
+        // only stamps payable; referral pays only when its own switch is on.
+        const referralNote = isReferralBonusEnabled()
+          ? ' Points pay on the award scan; referral bonus pays only while REFERRAL_BONUS_ENABLED=true.'
+          : ' Points pay on the award scan; referral bonus stays off.';
         this.logger.warn(
           `Purchase payout repair is reporting only: ${stamped} purchase(s) ` +
-            'would become payable, releasing their cashback points and any ' +
-            'referral bonus. Set PURCHASE_PAYOUT_REPAIR=apply to write.',
+            'would become payable, releasing their cashback (GGQ) points.' +
+            referralNote +
+            ' Set PURCHASE_PAYOUT_REPAIR=apply to write.',
         );
       }
     } catch (error) {
@@ -290,6 +303,15 @@ export class TasksService {
     const notify = buildCashbackConfirmedNotifyHook(this.notifications);
     const offerMaxCaps = await this.offerMaxCapsFor(filterApproved);
 
+    /*
+     * Points and referral are separate payouts (#3100 / #3101). Wire the
+     * referral hook onto a NEW completion only while its own switch is on —
+     * otherwise every points credit would mark "referral owed" even with the
+     * programme off. The unsettled sweep below still always runs: a pause must
+     * wait without burning attempts on rows already marked owed.
+     */
+    const payReferralWithPoints = isReferralBonusEnabled();
+
     const triedThisPass = new Set<string>();
     for (const conversion of filterApproved) {
       triedThisPass.add(String((conversion as { _id?: unknown })._id));
@@ -297,18 +319,74 @@ export class TasksService {
         conversionModel: this.conversionModel as never,
         pointService: this.pointService,
         thbPerUsd: rate['THB'],
-        referralBonus,
-        // Pins the rate this purchase was earned at, so a later edit on the
-        // admin screen never changes a bonus somebody already earned.
-        referralBonusPercent: liveReferralBonusPercent(
-          referralRateSources as never,
-        ),
+        ...(payReferralWithPoints
+          ? {
+              referralBonus,
+              referralBonusPercent: liveReferralBonusPercent(
+                referralRateSources as never,
+              ),
+            }
+          : {}),
         offerMaxCaps,
         notify,
       });
     }
 
     await this.sweepUnsettledReferralBonuses(now, referralBonus, triedThisPass);
+  }
+
+  /**
+   * #3100 — one-time catch-up for approved purchases that still owe GGQ points,
+   * including approvals older than the nightly 90-day repair window.
+   *
+   * Dry-run by default. Apply stamps payable and credits points only — never
+   * the referral bonus. Prefer the CLI with `--confirm-target` for apply;
+   * the admin route exposes dry-run only.
+   */
+  async catchupPurchaseGgqPoints(options: {
+    apply: boolean;
+    limit?: number;
+    now?: Date;
+  }): Promise<PurchaseGgqCatchupReport> {
+    const now = options.now ?? new Date();
+    const limit = Math.min(Math.max(options.limit ?? 5000, 1), 20_000);
+    const rate = await rateCurrencyUSD();
+    const thbPerUsd = Number(rate['THB']);
+    const fx = Number.isFinite(thbPerUsd) && thbPerUsd > 0 ? thbPerUsd : 35;
+
+    const candidates = await this.conversionModel
+      .find(purchaseGgqCatchupCandidateFilter())
+      .sort({ lifecycle_occurred_at: 1, datetime_conversion: 1 })
+      .limit(limit)
+      .lean();
+
+    return runPurchaseGgqCatchup(
+      candidates as unknown as Record<string, unknown>[],
+      { apply: options.apply },
+      {
+        now,
+        thbPerUsd: fx,
+        repairWindowDays: PURCHASE_PAYOUT_REPAIR_WINDOW_DAYS,
+        stamp: async (conversionId, update) => {
+          const result = await this.conversionModel.updateOne(
+            {
+              _id: conversionId,
+              add_point: { $ne: true },
+              legacy_point_reconciliation_status: { $ne: 'quarantined' },
+            },
+            { $set: update },
+          );
+          return (result.matchedCount ?? 0) > 0;
+        },
+        award: (conversion) =>
+          awardPurchaseGgqCatchupConversion(conversion, {
+            conversionModel: this.conversionModel as never,
+            pointService: this.pointService,
+            thbPerUsd: fx,
+            now,
+          }),
+      },
+    );
   }
 
   /**
