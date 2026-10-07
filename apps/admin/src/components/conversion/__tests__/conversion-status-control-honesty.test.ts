@@ -114,21 +114,24 @@ describe("conversion status control honesty", () => {
     expect(tableSource).toContain("!list.release_refused_reason");
   });
 
-  it("admin and API share the same two-status release allowlist without admin importing the API", () => {
+  it("admin and API share the same release allowlist without admin importing the API", () => {
+    // #3107: paid stays distinct from approved on storage; quarantine release
+    // must restore either original (plus pending). Slice wider so the paid
+    // entry is inside the compared window.
     const adminAllowlist = statusLibSource.slice(
       statusLibSource.indexOf("RELEASABLE_QUARANTINE_ORIGINAL_STATUSES"),
-      statusLibSource.indexOf("RELEASABLE_QUARANTINE_ORIGINAL_STATUSES") + 120,
+      statusLibSource.indexOf("RELEASABLE_QUARANTINE_ORIGINAL_STATUSES") + 160,
     );
     const apiAllowlist = apiStatusSource.slice(
       apiStatusSource.indexOf("RELEASABLE_QUARANTINE_ORIGINAL_STATUSES"),
-      apiStatusSource.indexOf("RELEASABLE_QUARANTINE_ORIGINAL_STATUSES") + 120,
+      apiStatusSource.indexOf("RELEASABLE_QUARANTINE_ORIGINAL_STATUSES") + 160,
     );
     expect(adminAllowlist).toContain('"approved"');
+    expect(adminAllowlist).toContain('"paid"');
     expect(adminAllowlist).toContain('"pending"');
-    expect(adminAllowlist).not.toContain("paid");
     expect(apiAllowlist).toContain("'approved'");
+    expect(apiAllowlist).toContain("'paid'");
     expect(apiAllowlist).toContain("'pending'");
-    expect(apiAllowlist).not.toContain("paid");
     // Admin must keep its own copy — a workspace import of apps/api would
     // couple the Next bundle to Nest.
     expect(statusLibSource).not.toMatch(/from\s+["'][^"']*apps\/api/);

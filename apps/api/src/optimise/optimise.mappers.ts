@@ -129,9 +129,15 @@ export function mapOptimiseCampaignToOffer(
   return offer;
 }
 
+/**
+ * #3107: literal `paid` is Confirmed / withdrawable. `validated` is only
+ * partner-approved (Pending for members) until Optimise's paid signal is
+ * verified end-to-end (#3127 C5).
+ */
 export function normalizeOptimiseStatus(status: unknown): string {
   const s = asString(status)?.toLowerCase() ?? 'pending';
-  if (s === 'approved' || s === 'paid' || s === 'validated') return 'approved';
+  if (s === 'paid') return 'paid';
+  if (s === 'approved' || s === 'validated') return 'approved';
   if (s === 'rejected' || s === 'declined' || s === 'cancelled')
     return 'rejected';
   return 'pending';

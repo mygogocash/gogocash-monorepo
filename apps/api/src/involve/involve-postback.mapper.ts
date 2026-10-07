@@ -1,4 +1,3 @@
-import { foldPaidToApproved } from 'src/common/conversion-status';
 import { stripCredentialFields } from 'src/common/strip-credential-fields';
 import { MAX_CONVERSION_AMOUNT } from './postback-attribution';
 
@@ -38,11 +37,13 @@ export function sanitizePostbackQuery(
 
 /**
  * Write-path normalizer: defaults a missing status to `pending` (a postback
- * that omits it is a fresh, unvalidated conversion) and folds Involve's `paid`
- * into the single canonical approved state via the shared rule.
+ * that omits it is a fresh, unvalidated conversion).
+ *
+ * #3107: Involve `paid` is preserved — Confirmed / withdrawable — and is not
+ * folded into `approved` (partner-approved-not-paid stays Pending).
  */
 export function normalizeConversionStatus(status: string | undefined): string {
-  return foldPaidToApproved((status ?? 'pending').trim().toLowerCase());
+  return (status ?? 'pending').trim().toLowerCase();
 }
 
 export function firstQueryValue(

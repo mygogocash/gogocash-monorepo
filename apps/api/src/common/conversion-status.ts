@@ -1,18 +1,18 @@
 /**
- * The single canonical approved state for an affiliate conversion.
+ * Partner-approved (not yet paid) network spelling.
  *
- * Involve Asia reports a settled commission as `paid`; AccessTrade uses `paid`
- * and `success`; Optimise uses `paid` and `validated`. All of them mean the
- * same thing to GoGoCash — the merchant confirmed the sale and the payout is
- * earned — so the platform stores exactly one value for it.
+ * #3107: Involve `paid` is Confirmed / withdrawable and must stay distinct
+ * from `approved`. `foldPaidToApproved` is retained only for call sites that
+ * have not yet migrated; new write/read money paths must preserve `paid`.
  */
 export const CANONICAL_APPROVED_CONVERSION_STATUS = 'approved';
 
 /**
- * The one `paid -> approved` rule. Input must ALREADY be trimmed + lowercased;
- * this deliberately does no shaping of its own so each caller keeps ownership
- * of its own defaulting (which differs, and load-bearingly so — see
- * `canonicalConversionStatus` below).
+ * @deprecated #3107 — do not fold Involve `paid` into `approved`. Preserved
+ * for non-money call sites mid-migration; write-path normalizers and
+ * `canonicalConversionStatus` no longer call this.
+ *
+ * Input must ALREADY be trimmed + lowercased.
  */
 export function foldPaidToApproved(normalized: string): string {
   return normalized === 'paid'
@@ -21,19 +21,13 @@ export function foldPaidToApproved(normalized: string): string {
 }
 
 /**
- * Every spelling of the approved state that may appear in ALREADY-STORED rows.
+ * Spellings that mean "partner approved the sale" for non-withdrawable reads
+ * (quest ranks, profile aggregates, Top Brands). Withdrawable balance uses
+ * {@link confirmedConversionStatusMongoMatch} in member-conversion-status.ts
+ * instead — #3107 Confirmed = partner paid only.
  *
- * Ingest has folded `paid -> approved` since the normalizers landed, so new
- * rows only ever use `approved` — but rows written before that still carry
- * `paid`, and a money-path predicate that matches only `approved` silently
- * hides them (the member is never paid for a conversion they earned).
- *
- * Use this in Mongo `$in` predicates that run BEFORE any stage could rewrite
- * the field. Once the backfill migration reports a zero residual count, this
- * collapses to `['approved']` and every call site contracts with it.
- *
- * TODO(paid-unify): drop 'paid' after conversion-paid-status.migration reports
- * `residual_non_canonical: 0` on production.
+ * `paid` stays in this set so a Confirmed row still counts toward quest /
+ * lifetime purchase stats.
  */
 const STORED_APPROVED_CONVERSION_STATUSES = ['approved', 'paid'] as const;
 
@@ -121,13 +115,14 @@ export function anomalousApprovedConversionStatusMongoMatch(): {
  * a status: defaulting here would silently move status-less legacy rows into
  * the pending-cashback bucket and misreport a member's balance. Absent stays
  * absent (`''`) so the caller can classify it as unknown.
+ *
+ * #3107: `paid` is preserved (not folded to `approved`). Member-facing lists
+ * should prefer {@link mapMemberConversionStatusForRow}.
  */
 export function canonicalConversionStatus(value: unknown): string {
-  return foldPaidToApproved(
-    String(value ?? '')
-      .trim()
-      .toLowerCase(),
-  );
+  return String(value ?? '')
+    .trim()
+    .toLowerCase();
 }
 
 /**
@@ -139,12 +134,13 @@ export function canonicalConversionStatus(value: unknown): string {
  * network-rejected BEFORE the attribution guard quarantined them. A denylist
  * would let any status nobody enumerated through into a payable state.
  *
- * Do not add `paid`. Ingest folds `paid -> approved` before quarantine, and
- * the measured #1874 originals were only pending / approved / rejected.
- * Folding `paid` here would invent a restore target the row never stored.
+ * `paid` is releasable after #3107: ingest preserves Involve `paid`, so a
+ * quarantined partner-paid hold must restore to `paid` (Confirmed), not invent
+ * `approved`.
  */
 export const RELEASABLE_QUARANTINE_ORIGINAL_STATUSES = [
   'approved',
+  'paid',
   'pending',
 ] as const;
 

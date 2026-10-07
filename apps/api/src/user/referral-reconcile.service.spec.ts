@@ -189,15 +189,21 @@ function world(opts?: {
     conversions,
   };
   const collectionFindOne = jest.fn(async (name: string, filter: Doc) => {
-    const statuses = (
-      (filter.status ?? filter.conversion_status) as { $in: string[] }
-    ).$in;
     return (
-      (collections[name] ?? []).find(
-        (row) =>
-          sameId(row.user_id, filter.user_id) &&
-          statuses.includes(String(row.status ?? row.conversion_status)),
-      ) ?? null
+      (collections[name] ?? []).find((row) => {
+        if (!sameId(row.user_id, filter.user_id)) return false;
+        // #3107 — Confirmed = paid (or legacy approved + raw.status=paid).
+        if (name === 'conversions') {
+          const status = String(row.conversion_status ?? '');
+          if (status === 'paid') return true;
+          const rawStatus = String(
+            (row.raw as { status?: unknown } | undefined)?.status ?? '',
+          );
+          return status === 'approved' && rawStatus === 'paid';
+        }
+        const statuses = (filter.status as { $in: string[] }).$in;
+        return statuses.includes(String(row.status));
+      }) ?? null
     );
   });
   const connection = {
@@ -437,7 +443,7 @@ describe('ReferralReconcileService', () => {
           { _id: INVITER, createdAt: JOINED, referral_code: INVITER_CODE },
         ],
         reservations: [{ user_id: FRIEND, status: 'committed' }],
-        conversions: [{ user_id: FRIEND, conversion_status: 'approved' }],
+        conversions: [{ user_id: FRIEND, conversion_status: 'paid' }],
       });
 
       await w.service.run();

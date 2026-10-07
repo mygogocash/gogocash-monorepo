@@ -77,7 +77,11 @@ import {
   findManualStablecoinChain,
   resolveManualPayoutChain,
 } from './manual-stablecoin-registry';
-import { canonicalConversionStatus } from 'src/common/conversion-status';
+import {
+  mapMemberConversionStatusForRow,
+  memberStatusKey,
+  type MemberConversionStatus,
+} from 'src/common/member-conversion-status';
 import { isBoundedAdminMoneyAmount } from 'src/common/admin-money-amount';
 import {
   AWAITING_PAYOUT_DETAILS,
@@ -1936,6 +1940,10 @@ export class WithdrawService {
             // #1874 leftover — wallet labels On hold vs Failed from the
             // pre-quarantine network status. Do not project flag_reason.
             original_conversion_status: '$raw.original_conversion_status',
+            // #3107 — legacy ingest folded Involve `paid` → `approved`; the
+            // original spelling still lives on raw.status for Confirmed.
+            raw_status: '$raw.status',
+            raw_conversion_status: '$raw.conversion_status',
             currency: 1,
             datetime_conversion: 1,
             merchant_id: 1,
@@ -1972,36 +1980,62 @@ export class WithdrawService {
         },
       ])
       .exec();
+
+    // #3107 D1 — server sends member ladder words so older app builds show
+    // Pending for partner-approved-not-paid. Quarantined stays `quarantined`
+    // so #3095 pending_review UX still distinguishes holds from Failed.
+    const memberFacingConversions = allConversions.map((item) => {
+      const networkStatus = item.conversion_status;
+      const memberStatus = mapMemberConversionStatusForRow({
+        conversion_status: networkStatus,
+        original_conversion_status: item.original_conversion_status,
+        raw: {
+          status: item.raw_status,
+          conversion_status: item.raw_conversion_status,
+          original_conversion_status: item.original_conversion_status,
+        },
+      });
+      const stored = String(networkStatus ?? '')
+        .trim()
+        .toLowerCase();
+      let memberFacingStatus: string;
+      if (stored === 'quarantined') {
+        memberFacingStatus = 'quarantined';
+      } else if (memberStatus === 'Confirmed') {
+        memberFacingStatus = 'paid';
+      } else if (memberStatus === 'Rejected') {
+        memberFacingStatus = 'rejected';
+      } else {
+        memberFacingStatus = 'pending';
+      }
+      return {
+        ...item,
+        network_conversion_status: networkStatus,
+        member_status: memberStatus,
+        conversion_status: memberFacingStatus,
+      };
+    });
+
     const groupedByStatus: Record<
       string,
       { count: number; totalPayout: number; items: any[] }
-    > = allConversions.reduce(
+    > = memberFacingConversions.reduce(
       (acc, item) => {
-        // Canonicalise so a legacy `paid` row lands in the SAME bucket as
-        // `approved` instead of minting a separate one every consumer must
-        // remember to add in (mobile wallet, admin cashback totals, withdraw
-        // detail). `canonicalConversionStatus` deliberately does NOT default a
-        // missing status to `pending` — status-less rows must stay 'unknown',
-        // not silently join the pending-cashback bucket.
+        // #3107 D1/D3 — bucket by member ladder. Confirmed is published as
+        // `approved` (and `paid` on the row) so existing Total Accumulated
+        // readers keep working; partner-approved-not-paid is Pending only.
+        const memberStatus = item.member_status as MemberConversionStatus;
         const status =
-          canonicalConversionStatus(item.conversion_status) || 'unknown';
+          memberStatus === 'Confirmed'
+            ? 'approved'
+            : memberStatusKey(memberStatus);
+        const payout = item.payoutNew || 0;
+        const credit = payout > 0 ? payout : 0;
         if (!acc[status]) {
-          acc[status] = {
-            count: 0,
-            totalPayout: 0,
-            items: [],
-          };
+          acc[status] = { count: 0, totalPayout: 0, items: [] };
         }
         acc[status].count += 1;
-
-        // const payout =
-        //   item.offer_name === 'reward_conversion_quest'
-        //     ? item.payout
-        //     : item.payout >= fee.max_cap
-        //       ? fee.max_cap
-        //       : item.payout;
-        const payout = item.payoutNew || 0;
-        acc[status].totalPayout += payout > 0 ? payout : 0;
+        acc[status].totalPayout += credit;
         acc[status].items.push(item);
         return acc;
       },
@@ -2240,7 +2274,7 @@ export class WithdrawService {
         pending: withdrawSumByCurrencyPending,
         approved: withdrawSumByCurrencyApproved,
       },
-      allConversions,
+      allConversions: memberFacingConversions,
       // Allowlisted projection — see `admin-user-summary.ts`. This used to be
       // `{ email, mobile }`, which left the admin page rendering an em dash for
       // every other field and let `Account created` fall through to the linked

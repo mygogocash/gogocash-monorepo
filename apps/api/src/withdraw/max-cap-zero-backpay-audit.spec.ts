@@ -40,7 +40,8 @@ function conversion(
     source: 'involve',
     currency: 'THB',
     payout: 100,
-    conversion_status: 'approved',
+    // #3107: Confirmed / withdrawable_now is partner paid only.
+    conversion_status: 'paid',
     datetime_conversion: POST,
     ...over,
   };
@@ -62,7 +63,7 @@ async function summarise(rows: BackpayConversionRow[], fee = FEE) {
 }
 
 describe('accumulateMaxCapZeroBackpay (#2844)', () => {
-  it('counts the net after fee as back-pay for an approved post-cutoff purchase at a 0-cap shop', async () => {
+  it('counts the net after fee as back-pay for a paid (Confirmed) post-cutoff purchase at a 0-cap shop', async () => {
     const s = await summarise([conversion({ payout: 100 })]);
     // 100 - 30% = 70.00; old cap 0 paid 0.00.
     expect(s.backpay.THB.withdrawable_now).toEqual({
@@ -77,6 +78,14 @@ describe('accumulateMaxCapZeroBackpay (#2844)', () => {
       extra_minor: 7000,
       bucket: 'withdrawable_now',
     });
+  });
+
+  it('buckets partner-approved-not-paid as pending_later (#3107)', async () => {
+    const s = await summarise([
+      conversion({ conversion_status: 'approved', payout: 10 }),
+    ]);
+    expect(s.backpay.THB.pending_later.extra_minor).toBe(700);
+    expect(s.backpay.THB.withdrawable_now?.extra_minor ?? 0).toBe(0);
   });
 
   it('caps the new amount at the global safety limit', async () => {

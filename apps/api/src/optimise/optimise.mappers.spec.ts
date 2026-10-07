@@ -151,7 +151,8 @@ describe('mapOptimiseCampaignToOffer', () => {
 describe('mapOptimiseConversionToConversionPayload', () => {
   it('normalizes status correctly', () => {
     expect(normalizeOptimiseStatus('approved')).toBe('approved');
-    expect(normalizeOptimiseStatus('paid')).toBe('approved');
+    expect(normalizeOptimiseStatus('paid')).toBe('paid');
+    expect(normalizeOptimiseStatus('validated')).toBe('approved');
     expect(normalizeOptimiseStatus('rejected')).toBe('rejected');
     expect(normalizeOptimiseStatus('pending')).toBe('pending');
   });

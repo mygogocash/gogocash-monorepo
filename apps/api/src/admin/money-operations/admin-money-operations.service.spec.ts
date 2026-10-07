@@ -963,10 +963,13 @@ describe('AdminMoneyOperationsService — Involve refresh from partner', () => {
       new_rows: 1,
       held_rows: 1,
       transitions: {
-        'pending→approved': { count: 2, payout_by_currency: { THB: '0.3' } },
+        // #3107: paid stays distinct from approved in transition keys.
+        'pending→paid': { count: 1, payout_by_currency: { THB: '0.1' } },
+        'pending→approved': { count: 1, payout_by_currency: { THB: '0.2' } },
         'pending→rejected': { count: 1, payout_by_currency: { THB: '5' } },
       },
       newly_approved: {
+        // Partner settled for ops preview: approved + paid (Confirmed).
         count: 3,
         payout_by_currency: { THB: '0.3', USD: '7' },
       },
