@@ -62,6 +62,7 @@ export const STEP_IDS = Object.freeze({
   decision9: "decision-9-production-d4",
   g1: "g1-processor-transfer-update",
   g2: "g2-branch-protection",
+  w1: "w-1-synthetic-only-preview-waiver",
   g5: "oplog-retention",
   g7: "g7-spend-headroom",
   collMod: "images-on",
@@ -576,7 +577,8 @@ const PREREQUISITE_STEPS = Object.freeze({
  * `orderedFrom` on, a step must come at or after every step of every earlier
  * stage; steps in one stage have no order between them. Production follows
  * plan §7 (G5 and G7, then the collMod, then the seeding archive). Preview
- * follows the same physical sequence after its gates G1 and G2 (plan §7.6).
+ * follows the same physical sequence after its gates G1 and G2, or after a
+ * PASS W-1 synthetic-only preview waiver in place of those gates (plan §7.6).
  *
  * What "after" means depends on the earlier step:
  *   - A RERUNNABLE step may be applied again after a later step without
@@ -710,6 +712,23 @@ function untimedDecision(index, stepId, environment) {
  * PASS. Several entries at the latest time must all be PASS, and no entry
  * may lack a valid time.
  */
+/**
+ * A counting W-1 PASS on preview, or null. The waiver substitutes for
+ * preview G1 and G2 only when every latest entry carries the synthetic-only
+ * extras. Production never consults this.
+ */
+function waiverDecision(index) {
+  const decision = latestDecision(index, STEP_IDS.w1, "preview");
+  if (decision.reason !== undefined) return null;
+  const extrasOk = decision.entries.every(
+    (item) =>
+      item.fields.data_class === "synthetic" &&
+      item.fields.applies_to === "preview" &&
+      item.fields.revoked_if === "real-data-detected",
+  );
+  return extrasOk ? decision : null;
+}
+
 function latestDecision(index, stepId, environment) {
   const untimed = untimedDecision(index, stepId, environment);
   if (untimed !== null) return untimed;
@@ -892,13 +911,23 @@ function prerequisites(ctx) {
   ];
   for (const id of ids) {
     const { stepId, environment = ctx.environment } = PREREQUISITE_STEPS[id];
-    const decision =
+    let viaWaiver = false;
+    let decision =
       id === "prereq-collmod"
         ? collModDecision(ctx.index, stepId, environment)
         : latestDecision(ctx.index, stepId, environment);
     if (decision.reason !== undefined) {
-      results.set(id, notMet(id, decision.reason, decision.detail));
-      continue;
+      const waiver =
+        ctx.environment === "preview" &&
+        (id === "prereq-g1" || id === "prereq-g2")
+          ? waiverDecision(ctx.index)
+          : null;
+      if (waiver === null) {
+        results.set(id, notMet(id, decision.reason, decision.detail));
+        continue;
+      }
+      viaWaiver = true;
+      decision = waiver;
     }
     if (NEEDS_APPLIED_AT.has(id)) {
       const missing = entriesOf(ctx.index, stepId, environment).filter(
@@ -944,12 +973,16 @@ function prerequisites(ctx) {
     }
     followFrom.set(
       id,
-      RERUNNABLE.has(id)
-        ? earliestPassFrom(ctx.index, stepId, environment, previous)
-        : decision.time,
+      viaWaiver
+        ? earliestPassFrom(ctx.index, STEP_IDS.w1, "preview", previous)
+        : RERUNNABLE.has(id)
+          ? earliestPassFrom(ctx.index, stepId, environment, previous)
+          : decision.time,
     );
     let result;
-    if (id === "prereq-seed-archive") {
+    if (viaWaiver) {
+      result = met(id, `via ${STEP_IDS.w1}`);
+    } else if (id === "prereq-seed-archive") {
       result = seedArchiveRule(
         id,
         decision,

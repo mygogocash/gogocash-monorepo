@@ -96,6 +96,12 @@ const g3Template = fileURLToPath(
     import.meta.url,
   ),
 );
+const w1Template = fileURLToPath(
+  new URL(
+    "../docs/migration/ledger/templates/w-1-synthetic-only-preview-waiver.md",
+    import.meta.url,
+  ),
+);
 
 // The evidence fields section 10 of the G1 checklist names, on top of the
 // base template. A missing or renamed one fails the pin below.
@@ -125,6 +131,26 @@ const LEDGER_BASE_FIELDS = [
   "run_id",
   "result",
 ];
+const W1_FIELDS = ["data_class", "applies_to", "revoked_if"];
+const W1_ENTRY = `---
+step_id: w-1-synthetic-only-preview-waiver
+environment: preview
+plan_digest: none
+operator: founder
+approver: founder
+approval_quote: "Preview may proceed on synthetic data only."
+approved_at: 2026-10-07T09:48:00Z
+pre_counts: none
+post_counts: none
+run_id: dashboard
+result: PASS
+data_class: synthetic
+applies_to: preview
+revoked_if: real-data-detected
+---
+
+Preview-only synthetic waiver.
+`;
 
 /** Front-matter keys, in file order. A non-key line is dropped. */
 function frontMatterKeys(text) {
@@ -761,6 +787,115 @@ test("the generic template sends G3 to the G3 template", () => {
   const template = readFileSync(join(repoLedger, "TEMPLATE.md"), "utf8");
   assert.match(template, /templates\/g3-create-prod-database\.md/);
   assert.match(template, /g3-create-prod-database/);
+});
+
+test("the W-1 template is pinned and is not a signed PASS", () => {
+  const template = readFileSync(w1Template, "utf8");
+  assert.deepEqual(frontMatterKeys(template), [
+    ...LEDGER_BASE_FIELDS,
+    ...W1_FIELDS,
+  ]);
+  assert.match(template, /^step_id: w-1-synthetic-only-preview-waiver$/m);
+  assert.match(template, /^environment: preview$/m);
+  assert.match(template, /^plan_digest: none$/m);
+  assert.match(template, /^run_id: dashboard$/m);
+  assert.match(template, /^pre_counts: none$/m);
+  assert.match(template, /^data_class: synthetic$/m);
+  assert.match(template, /^applies_to: preview$/m);
+  assert.match(template, /^revoked_if: real-data-detected$/m);
+  assert.doesNotMatch(template, /^result:\s*PASS\s*$/m);
+  assert.ok(validateEntry(template).length > 0);
+});
+
+test("validateEntry > a complete W-1 PASS is clean", () => {
+  assert.deepEqual(validateEntry(W1_ENTRY), []);
+});
+
+test("validateEntry > a W-1 entry must carry every W-1 field", () => {
+  for (const field of W1_FIELDS) {
+    const text = W1_ENTRY.replace(new RegExp(`^${field}:.*\\n`, "m"), "");
+    assert.ok(validateEntry(text).includes(`missing ${field}`), field);
+    assert.ok(
+      validateEntry(withField(field, "", W1_ENTRY)).includes(`missing ${field}`),
+      `${field} empty`,
+    );
+  }
+});
+
+test("validateEntry > W-1 fields must have their shape and stay on preview", () => {
+  for (const [field, value] of [
+    ["data_class", "production-derived"],
+    ["applies_to", "production"],
+    ["revoked_if", "never"],
+  ]) {
+    assert.ok(
+      validateEntry(withField(field, value, W1_ENTRY)).includes(
+        `w1 ${field}: wrong shape`,
+      ),
+      `${field}: ${value}`,
+    );
+  }
+  assert.ok(
+    validateEntry(withField("environment", "production", W1_ENTRY)).includes(
+      "w1 environment: must be preview",
+    ),
+  );
+  assert.ok(
+    validateEntry(withField("result", "pass", W1_ENTRY)).includes(
+      "w1 result: wrong shape",
+    ),
+  );
+  assert.deepEqual(
+    validateEntry(withField("result", "PENDING-FOUNDER", W1_ENTRY)),
+    [],
+  );
+  assert.deepEqual(validateEntry(withField("result", "FAIL", W1_ENTRY)), []);
+});
+
+test("validateEntry > the W-1 rule applies to W-1 steps only", () => {
+  let text = withField("step_id", "g5-oplog-retention", W1_ENTRY);
+  for (const field of W1_FIELDS) {
+    text = text.replace(new RegExp(`^${field}:.*\\n`, "m"), "");
+  }
+  assert.deepEqual(validateEntry(text), []);
+  assert.ok(
+    validateEntry(withField("step_id", "w-1-other", text)).includes(
+      "missing data_class",
+    ),
+  );
+});
+
+test("the W-1 synthetic-only preview waiver entry validates and is not PASS", () => {
+  const text = readFileSync(
+    join(repoLedger, "entries", "2026-10-07-w-1-synthetic-only-preview-waiver.md"),
+    "utf8",
+  );
+  assert.deepEqual(validateEntry(text), []);
+  const fields = frontMatterFields(text);
+  assert.equal(fields.step_id, "w-1-synthetic-only-preview-waiver");
+  assert.equal(fields.environment, "preview");
+  assert.equal(fields.data_class, "synthetic");
+  assert.equal(fields.applies_to, "preview");
+  assert.equal(fields.revoked_if, "real-data-detected");
+  assert.equal(fields.result, "PENDING-FOUNDER");
+  assert.equal(fields.approval_quote, "PENDING-FOUNDER");
+  assert.equal(fields.approved_at, "PENDING-FOUNDER");
+  assert.equal(fields.approver, "PENDING-FOUNDER");
+});
+
+test("the generic template sends W-1 to the W-1 template", () => {
+  const template = readFileSync(join(repoLedger, "TEMPLATE.md"), "utf8");
+  assert.match(template, /templates\/w-1-synthetic-only-preview-waiver\.md/);
+  assert.match(template, /w-1-synthetic-only-preview-waiver/);
+});
+
+test("the G1 checklist points at W-1 as a preview-only alternative", () => {
+  const checklist = readFileSync(
+    fileURLToPath(new URL("../docs/migration/g1-checklist.md", import.meta.url)),
+    "utf8",
+  );
+  assert.match(checklist, /w-1-synthetic-only-preview-waiver/);
+  assert.match(checklist, /synthetic data only/);
 });
 
 test("the G3 checklist points at the G3 template and the post-create runbook", () => {

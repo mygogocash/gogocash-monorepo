@@ -17,6 +17,8 @@
 > **Amended 2026-10-06 11:49 ICT:** 18.6 safety close-out without a live DB — every-PR `postgres:18.6` proof, `pg_signal_autovacuum_worker` allowlist, G3 §4b post-create checks. See [Amendment A1.11](#amendment-a111).
 >
 > **#3023 backup filenames (2026-10-06):** the nightly `pg_dump` is a Railway cron (`scripts/pg-backup/railway.json`), not a Depot `pg-backup.yml`. The weekly drill is `.depot/workflows/pg-restore-drill.yml`. Both stay draft: do not merge or give secrets until #2785 is closed and keys are rotated. P1 step 8's `pg-backup.yml` name is reviewed text; read it as that Railway producer.
+>
+> **Amended 2026-10-07 16:48 ICT:** D4-P preview may proceed without G1 and G2 when preview holds synthetic data only (ledger W-1). G1 and G2 stay required for production and for any real customer data. See [Amendment A1.13](#amendment-a113).
 
 **Evidence:** discovery workflow `wf_66528639-d52` (7 readers) and design workflow `wf_00edafe3-355` (3 research agents, 3 competing plans, 2 judges, a synthesis step and 3 adversarial reviewers). Raw outputs stay in the private session scratchpad and are not committed. The reviewers found 5 critical and 28 high issues; every one is folded in below and tagged **[R]**.
 
@@ -721,3 +723,22 @@ Nothing else in A1 / A1.10 is reopened.
 **No live mutation by agents:** this amendment records a founder Console create. It does not sign a ledger, rotate a credential, or change Railway, Depot, or Hyperdrive.
 
 Nothing else in A1 / A1.11 is reopened.
+
+<a id="amendment-a113"></a>
+
+### A1.13 (2026-10-07 16:48 ICT): synthetic-only preview waiver (W-1)
+
+**Decided by:** Founder (Kunanon), 7 Oct 2026 16:48 ICT — D4-P preview may proceed without G1 and G2 when preview holds synthetic data only.
+
+**TL;DR**
+
+- **Scope:** preview only. `gogocash-preview`, the mongo-preview sync-bridge, the preview loader, and preview G5/G6.
+- **Condition:** synthetic data only, via `scripts/migration/synthetic-preview-seed.mjs` and the Option A re-seed. No production Mongo dump, credential or personal data may reach `gogocash-preview`. mongo-preview must be re-seeded synthetic before any dump that feeds the preview mirror.
+- **Ledger:** `w-1-synthetic-only-preview-waiver`. A PASS lets the D4-P tracker treat `prereq-g1` and `prereq-g2` as MET on preview. Production never reads W-1 as a substitute.
+- **Expiry:** revoked automatically if any real customer data is detected. It never applies to production.
+- **Still required:** G1 (processor-transfer notice) and G2 (#2785 key rotation) for production and for any real customer data.
+- **P0 hard gate:** still blocks production, Cloudflare and signer credentials until H0 step 3 / G2. A preview-only PlanetScale credential for `gogocash-preview` may be created when W-1 is ledgered PASS and preview is synthetic-only.
+
+**No live mutation by agents:** this amendment records the waiver. It does not create a database, rotate a key, or merge the ledger entry.
+
+Nothing else in A1 / A1.12 is reopened.
