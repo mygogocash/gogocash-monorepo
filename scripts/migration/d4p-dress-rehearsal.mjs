@@ -381,7 +381,7 @@ async function main() {
     note("hba trust");
     docker(
       [
-        "exec", "--user", "postgres", pgName, "bash", "-lc",
+        "exec", "--user", "postgres", pgName, "bash", "-c",
         [
           "set -euo pipefail",
           "hba=$(psql -X -At -h /var/run/postgresql -U postgres -d postgres -c 'SHOW hba_file;')",
