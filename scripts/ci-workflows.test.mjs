@@ -6927,7 +6927,7 @@ test('ci.yml appPackages covers every @gogocash/* dep of apps/app', () => {
   // #3319 narrowed appPackages to a hand list so data-model PRs skip the
   // Expo suite. That list must stay a superset of every @gogocash/* package
   // apps/app declares (deps + devDeps), or a contracts change can break the
-  // app while CI stays green.
+  // app while CI stays green. Exact path match only — no glob widen.
   const appPkg = JSON.parse(read('apps/app/package.json'));
   const declared = [
     ...Object.keys(appPkg.dependencies ?? {}),
