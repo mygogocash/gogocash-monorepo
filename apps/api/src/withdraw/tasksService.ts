@@ -39,13 +39,14 @@ export class TasksService {
   }
 
   /**
-   * Daily reconciliation backstop for Involve historical conversion cohorts
-   * (#2092, #3098).
+   * Daily reconciliation backstop for partner conversion cohorts
+   * (#2092, #3098, #3110 / #3127 C2).
    *
-   * Always re-pulls the last 4 calendar months (final-status lookback). Also
-   * re-pulls every older month that still has Pending Involve rows — Pending
-   * is re-read until final, however old; Confirmed/Rejected older than 4
-   * months are not.
+   * Re-read by status: Pending always; Confirmed (approved/paid) for 30 days;
+   * Rejected for 90 days; whole purchase months back to the oldest open order
+   * or open claim. Optimise / AccessTrade use the same window when their
+   * ENABLE_* flags are on. A failed month fails the run; partner health alerts
+   * fire after 2 failed runs or 24 h of 0 rows.
    */
   @Cron('0 30 3 * * *', { timeZone: 'Asia/Bangkok' })
   async handleHistoricalReconciliation() {
@@ -54,8 +55,8 @@ export class TasksService {
     this.logger.debug('Running daily Involve conversion reconciliation sweep');
     await this.tracked('purchase_pull', () =>
       this.jobService.reconcileInvolveHistoricalCohorts({
-        monthsBack: 4,
-        includeAllPending: true,
+        includeByStatus: true,
+        includeOtherNetworks: true,
       }),
     );
   }
