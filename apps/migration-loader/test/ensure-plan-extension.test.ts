@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { ensurePlanExtension, ensurePlanSchema } from "../src/load.ts";
+import { assertSchemaCreate, ddlKind, ensurePlanExtension, ensurePlanSchema } from "../src/load.ts";
 import { PortError, type LoaderPort } from "../src/ports/types.ts";
 
 function stub(exec: LoaderPort["exec"], query: LoaderPort["query"]): LoaderPort {
@@ -70,6 +70,29 @@ test("CREATE SCHEMA 42501 fails closed when the schema is missing", async () => 
         'CREATE SCHEMA IF NOT EXISTS "raw__test";',
       ),
     (error: unknown) => error instanceof PortError && error.sqlstate === "42501",
+  );
+});
+
+test("assertSchemaCreate fails closed when this session lacks CREATE on identity", async () => {
+  await assert.rejects(
+    () => assertSchemaCreate(stub(async () => undefined, async () => [{ can_create: "false" }])),
+    (error: unknown) => error instanceof PortError && error.sqlstate === "42501",
+  );
+});
+
+test("assertSchemaCreate accepts t or true", async () => {
+  await assertSchemaCreate(stub(async () => undefined, async () => [{ can_create: "true" }]));
+  await assertSchemaCreate(stub(async () => undefined, async () => [{ can_create: "t" }]));
+});
+
+test("ddlKind names the schema.table of a CREATE TABLE statement", () => {
+  assert.equal(
+    ddlKind('CREATE TABLE "identity"."admin_activity_events" (\n  id text\n);'),
+    "CREATE TABLE identity.admin_activity_events",
+  );
+  assert.equal(
+    ddlKind('CREATE OR REPLACE FUNCTION "identity"."mongo_key"(tag integer, value text, folded boolean) RETURNS text AS $$ BEGIN RETURN NULL; END; $$;'),
+    "CREATE FUNCTION identity.mongo_key",
   );
 });
 

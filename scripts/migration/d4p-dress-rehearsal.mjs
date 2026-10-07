@@ -553,6 +553,12 @@ CREATE EXTENSION IF NOT EXISTS unaccent;
         failCode: "LOAD_CONNECT",
       },
     );
+    note("host etl_loader CREATE TABLE");
+    run(
+      process.execPath,
+      [join(REPO, "scripts/migration/pg18-etl-ddl-smoke.mjs")],
+      { env: { ...loaderEnv, PGUSER: "etl_loader" }, failCode: "LOAD_CONNECT" },
+    );
 
     note("migration-loader load");
     // migration-loader load

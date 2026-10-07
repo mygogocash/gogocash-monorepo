@@ -240,11 +240,37 @@ async function assertTargetEmpty(port: LoaderPort, plan: TargetPlan): Promise<vo
   }
 }
 
-function ddlKind(sql: string): string {
+const QUALIFIED_DDL =
+  /^(CREATE TABLE|CREATE (?:OR REPLACE )?FUNCTION) ("(?:[^"]|"")+")\.("(?:[^"]|"")+")/;
+
+function unquoteIdent(quoted: string): string {
+  return quoted.slice(1, -1).replaceAll('""', '"');
+}
+
+/** Value-free DDL label: kind plus schema.table/function when the statement names one. */
+export function ddlKind(sql: string): string {
+  const qualified = QUALIFIED_DDL.exec(sql);
+  if (qualified !== null) {
+    const kind = qualified[1]!.startsWith("CREATE TABLE") ? "CREATE TABLE" : "CREATE FUNCTION";
+    return `${kind} ${unquoteIdent(qualified[2]!)}.${unquoteIdent(qualified[3]!)}`;
+  }
   if (sql.startsWith("CREATE SCHEMA")) return "CREATE SCHEMA";
   if (sql.startsWith("CREATE OR REPLACE FUNCTION") || sql.startsWith("CREATE FUNCTION")) return "CREATE FUNCTION";
   if (sql.startsWith("CREATE TABLE")) return "CREATE TABLE";
   return "DDL";
+}
+
+/**
+ * The load-window GRANT CREATE on identity must still hold on this session
+ * before the first CREATE TABLE. Docker-exec probes can succeed while the
+ * host node-pg session does not.
+ */
+export async function assertSchemaCreate(port: LoaderPort): Promise<void> {
+  const found = await port.query(
+    "SELECT has_schema_privilege(current_user, 'identity', 'CREATE')::text AS can_create",
+  );
+  const can = found[0]?.can_create;
+  if (can !== "t" && can !== "true") throw new PortError("exec-failed", "42501");
 }
 
 const portFailure = (error: unknown, failure: Partial<LoadFailure>): never => {
@@ -432,11 +458,22 @@ export async function loadArchive(options: LoadOptions): Promise<LoadReport> {
         portFailure(error, { table: `EXTENSION ${extension}` });
       }
     }
+    let createWindowChecked = false;
     for (const chunk of plan!.preLoad) {
       for (const statement of ddlStatements(chunk)) {
         try {
           if (statement.startsWith("CREATE SCHEMA")) await ensurePlanSchema(port, statement);
-          else await port.exec(statement);
+          else {
+            if (!createWindowChecked && statement.startsWith("CREATE TABLE")) {
+              createWindowChecked = true;
+              try {
+                await assertSchemaCreate(port);
+              } catch (error) {
+                portFailure(error, { table: "identity CREATE" });
+              }
+            }
+            await port.exec(statement);
+          }
         } catch (error) {
           portFailure(error, { table: ddlKind(statement) });
         }

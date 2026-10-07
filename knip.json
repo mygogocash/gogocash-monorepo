@@ -97,6 +97,9 @@
     ],
     "scripts/migration/pg18-driver-smoke.mjs": [
       "unlisted"
+    ],
+    "scripts/migration/pg18-etl-ddl-smoke.mjs": [
+      "unlisted"
     ]
   },
   "workspaces": {
@@ -109,6 +112,7 @@
         "scripts/staging-coupon-qa-mongo.cjs",
         "scripts/ops/tiktok-shop-1525-lib.mjs",
         "scripts/migration/pg18-driver-smoke.mjs",
+        "scripts/migration/pg18-etl-ddl-smoke.mjs",
         "scripts/migration/d4p-dress-report-failure.mjs",
         "scripts/migration/g3-prod-post-create.mjs"
       ],

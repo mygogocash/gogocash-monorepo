@@ -43,6 +43,11 @@ test("the dress rehearsal script exists and is loopback-only", () => {
   assert.match(source, /-Atq/);
   assert.match(source, /sessionUser !== "etl_loader"/);
   assert.match(source, /pg18-driver-smoke\.mjs/);
+  assert.match(source, /pg18-etl-ddl-smoke\.mjs/);
+  assert.ok(
+    JSON.parse(read("knip.json")).workspaces["."]?.entry?.includes("scripts/migration/pg18-etl-ddl-smoke.mjs"),
+    "knip must enter the etl DDL smoke: dress YAML is not an import graph",
+  );
   assert.match(source, /LOAD_CONNECT/);
   assert.match(source, /\.\.\.loaderEnv/);
   assert.match(source, /psql --host=127\.0\.0\.1 "\$@"/);
