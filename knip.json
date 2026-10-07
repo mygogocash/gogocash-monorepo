@@ -148,7 +148,6 @@
       "entry": [
         "src/app/**/*.{ts,tsx}"
       ],
-      "ignoreDependencies": ["@svgr/webpack"],
       "project": [
         "src/**/*.{ts,tsx}"
       ]
