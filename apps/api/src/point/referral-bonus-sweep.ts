@@ -54,10 +54,7 @@ export function planReferralBonusSweep(input: {
    * 'awaiting_confirmed' — friend's order not yet Confirmed (#3101/#3107):
    * keep owed until partner paid. Neither spends an attempt budget.
    */
-  if (
-    input.outcome === 'disabled' ||
-    input.outcome === 'awaiting_confirmed'
-  ) {
+  if (input.outcome === 'disabled' || input.outcome === 'awaiting_confirmed') {
     return {
       $set: {
         referral_bonus_dispatch_status: 'pending',

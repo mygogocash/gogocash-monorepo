@@ -316,7 +316,12 @@ describe('Point TasksService legacy purchase writer', () => {
       // referrerLookup: the friend's User record carries referred_by.
       const userModel = {
         findById: jest.fn().mockReturnValue({
-          lean: jest.fn().mockResolvedValue({ referred_by: referrerId, referral_bonus_eligible: true }),
+          lean: jest
+            .fn()
+            .mockResolvedValue({
+              referred_by: referrerId,
+              referral_bonus_eligible: true,
+            }),
         }),
       };
       const feeRateModel = {
@@ -382,7 +387,12 @@ describe('Point TasksService legacy purchase writer', () => {
       const pointModel = { findOne: jest.fn() };
       const userModel = {
         findById: jest.fn().mockReturnValue({
-          lean: jest.fn().mockResolvedValue({ referred_by: referrerId, referral_bonus_eligible: true }),
+          lean: jest
+            .fn()
+            .mockResolvedValue({
+              referred_by: referrerId,
+              referral_bonus_eligible: true,
+            }),
         }),
       };
       const feeRateModel = {
@@ -486,7 +496,12 @@ describe('Point TasksService legacy purchase writer', () => {
       );
       const userModel = {
         findById: jest.fn().mockReturnValue({
-          lean: jest.fn().mockResolvedValue({ referred_by: inviterId, referral_bonus_eligible: true }),
+          lean: jest
+            .fn()
+            .mockResolvedValue({
+              referred_by: inviterId,
+              referral_bonus_eligible: true,
+            }),
         }),
       };
       const feeRateModel = {

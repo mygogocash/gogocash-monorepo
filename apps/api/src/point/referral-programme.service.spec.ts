@@ -485,7 +485,8 @@ describe('ReferralProgrammeService > drawing the programme start line', () => {
     // which purchases were ever eligible, so this path writes nothing at all.
     const drawnAt = new Date('2026-09-15T00:00:00.000Z');
     const docs: StoredDoc[] = [
-      { referral_bonus_enabled: true,
+      {
+        referral_bonus_enabled: true,
         singleton_key: 'referral-programme',
         inviter_bonus_started_at: drawnAt,
       },

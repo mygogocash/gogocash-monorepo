@@ -41,7 +41,11 @@ describe('resolveReferee', () => {
     const joined = new Date('2026-11-03T00:00:00.000Z');
     const userModel = {
       findById: jest.fn(() => ({
-        lean: async () => ({ referred_by: 'x', referral_bonus_eligible: true, createdAt: joined }),
+        lean: async () => ({
+          referred_by: 'x',
+          referral_bonus_eligible: true,
+          createdAt: joined,
+        }),
       })),
     };
 
@@ -81,7 +85,12 @@ describe('resolveReferee', () => {
 
   it('returns null for a blank referred_by rather than an empty referrer id', async () => {
     const userModel = {
-      findById: jest.fn(() => ({ lean: async () => ({ referred_by: '   ', referral_bonus_eligible: true }) })),
+      findById: jest.fn(() => ({
+        lean: async () => ({
+          referred_by: '   ',
+          referral_bonus_eligible: true,
+        }),
+      })),
     };
     expect(
       (
@@ -133,7 +142,10 @@ describe('buildReferralBonusHook notify', () => {
   const deps = (notify?: jest.Mock) => ({
     userModel: {
       findById: jest.fn(() => ({
-        lean: async () => ({ referred_by: REFERRER.toHexString(), referral_bonus_eligible: true }),
+        lean: async () => ({
+          referred_by: REFERRER.toHexString(),
+          referral_bonus_eligible: true,
+        }),
       })),
     } as never,
     feeRateModel: {
@@ -249,7 +261,10 @@ describe('the bonus row records the friend purchase that earned it', () => {
   const depsWith = (conversions: { updateOne: jest.Mock }) => ({
     userModel: {
       findById: jest.fn(() => ({
-        lean: async () => ({ referred_by: REFERRER.toHexString(), referral_bonus_eligible: true }),
+        lean: async () => ({
+          referred_by: REFERRER.toHexString(),
+          referral_bonus_eligible: true,
+        }),
       })),
     } as never,
     feeRateModel: {
@@ -388,7 +403,10 @@ describe('buildReferralBonusHook onAttributed', () => {
     const hook = buildReferralBonusHook({
       userModel: {
         findById: jest.fn(() => ({
-          lean: async () => ({ referred_by: REFERRER.toHexString(), referral_bonus_eligible: true }),
+          lean: async () => ({
+            referred_by: REFERRER.toHexString(),
+            referral_bonus_eligible: true,
+          }),
         })),
       } as never,
       feeRateModel: {
@@ -445,7 +463,10 @@ describe('buildReferralBonusHook onAttributed', () => {
     const hook = buildReferralBonusHook({
       userModel: {
         findById: jest.fn(() => ({
-          lean: async () => ({ referred_by: REFERRER.toHexString(), referral_bonus_eligible: true }),
+          lean: async () => ({
+            referred_by: REFERRER.toHexString(),
+            referral_bonus_eligible: true,
+          }),
         })),
       } as never,
       feeRateModel: {
@@ -626,7 +647,10 @@ describe('the bonus is a share of what the friend actually receives', () => {
   const deps = (fee: Record<string, unknown>) => ({
     userModel: {
       findById: jest.fn(() => ({
-        lean: async () => ({ referred_by: REFERRER.toHexString(), referral_bonus_eligible: true }),
+        lean: async () => ({
+          referred_by: REFERRER.toHexString(),
+          referral_bonus_eligible: true,
+        }),
       })),
     } as never,
     feeRateModel: {
@@ -785,7 +809,10 @@ describe('the operator can stop referral payouts without a deploy', () => {
   const deps = (paused: boolean) => ({
     userModel: {
       findById: jest.fn(() => ({
-        lean: async () => ({ referred_by: REFERRER.toHexString(), referral_bonus_eligible: true }),
+        lean: async () => ({
+          referred_by: REFERRER.toHexString(),
+          referral_bonus_eligible: true,
+        }),
       })),
     } as never,
     feeRateModel: {
@@ -876,7 +903,10 @@ describe('buildReferralBonusHook > the cap is resolved only once a payout is pos
     const hook = buildReferralBonusHook({
       userModel: {
         findById: jest.fn(() => ({
-          lean: async () => ({ referred_by: REFERRER.toHexString(), referral_bonus_eligible: true }),
+          lean: async () => ({
+            referred_by: REFERRER.toHexString(),
+            referral_bonus_eligible: true,
+          }),
         })),
       } as never,
       feeRateModel: {
@@ -952,7 +982,10 @@ describe('buildReferralBonusHook > the programme start line, end to end', () => 
     buildReferralBonusHook({
       userModel: {
         findById: jest.fn(() => ({
-          lean: async () => ({ referred_by: REFERRER.toHexString(), referral_bonus_eligible: true }),
+          lean: async () => ({
+            referred_by: REFERRER.toHexString(),
+            referral_bonus_eligible: true,
+          }),
         })),
       } as never,
       feeRateModel: {
@@ -1037,7 +1070,8 @@ describe("buildReferralBonusHook > what the friend's ten counts", () => {
       userModel: {
         findById: jest.fn(() => ({
           lean: async () => ({
-            referred_by: REFERRER.toHexString(), referral_bonus_eligible: true,
+            referred_by: REFERRER.toHexString(),
+            referral_bonus_eligible: true,
             createdAt: new Date('2026-11-03T00:00:00.000Z'),
           }),
         })),

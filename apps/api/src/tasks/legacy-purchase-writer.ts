@@ -328,9 +328,8 @@ export async function awardReconciledPurchaseConversion(
         sourceConversionId: conversion.conversion_id,
         sourcePayoutKey: payoutKey,
         // #3101 ↔ #3107 — bonus waits for Confirmed (partner paid).
-        sourceConversionStatus: (
-          conversion as { conversion_status?: unknown }
-        ).conversion_status,
+        sourceConversionStatus: (conversion as { conversion_status?: unknown })
+          .conversion_status,
         // Approval, not shopping: the line the programme launched on is drawn
         // against the same date the per-friend limit counts.
         sourceApprovedAt: conversionApprovedAt(
