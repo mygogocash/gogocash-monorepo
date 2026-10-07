@@ -44,7 +44,7 @@ until its slice merges or its spike or rehearsal records a result.
 | Canary planting through the bridge, and its revert | Section 7 | Pending (#3017); `canary plan`, `sign` and `verify` are built (#3262) |
 | The gated preview workload mode | Sections 3 and 7 | Pending (#3014). `scripts/migration/d4p-workload.mjs` refuses any target that is not loopback (exit 4) |
 | The transaction-site journeys through preview | Section 11 | Pending (#3014 follow-up) |
-| `bridge_rw`'s table grants in the role manifest | Section 6 | Pending (#3026 at D1 final) |
+| `bridge_rw`'s table grants in the role manifest | Section 6 | Generated into `roles.sql` (#3026); existence-guarded until the objects exist |
 | The `bridge_cdc` role with `getClusterParameter` and `listCollections` | Section 6 | The generated role lacks both, so the bridge cannot start; the delta is the G6 owner's decision (#3015, [bridge_cdc privileges](../../apps/sync-bridge/README.md#bridge_cdc-privileges)) |
 | Holding the loader's post-load uniques under the empty-oplog fallback | Section 5 | Not built: the loader builds them right after the COPY and has no flag to wait (#3022) |
 | The lag-0 barrier wait as a command | Section 10 | Built: `sync-bridge wait-barrier` (`apps/sync-bridge/src/flip/wait-command.ts`); `waitForBarrier` is the library (#3247) |
@@ -519,10 +519,11 @@ evidence bucket (#3048) must exist before the preview backup.
 2. **The disposition register on preview (K-D9 Q2, decided).** On the
    synthetic preview data of the provenance decision only, run with
    `--register-status any` and ledger it; production keeps `signed`.
-3. **`bridge_rw`'s grants (K-D8, decided).** Wait for #3026's generated
-   grants. For preview, the founder applies `roles.sql`, owns the schemas
-   and applies `sync-schema.sql`. Keep `backup_ro` as the one-group design
-   and the `bridge_cdc` delta as the #3015 docs state.
+3. **`bridge_rw`'s grants (K-D8, decided).** Use the generated grants in
+   `packages/db/roles/roles.sql` (#3026); do not hand-write a parallel list.
+   For preview, the founder applies `roles.sql`, owns the schemas and
+   applies `sync-schema.sql`. Keep `backup_ro` as the one-group design and
+   the `bridge_cdc` delta as the #3015 docs state.
 4. **The empty-oplog fallback (K-D9 Q4, decided).** Run the load's verify
    straight after the load, before `init`, while the target equals the
    archive, and hold only the checks after the stream opens with

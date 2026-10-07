@@ -232,7 +232,7 @@ C3 `roles:diff` is expected to FAIL before `roles.sql`. C6 is the trusted
 `CREATE EXTENSION` set. Enable `pg_stat_statements` in the dashboard, wait
 for restart, then C6b. Then apply `roles.sql`, then `roles:diff` must PASS.
 
-After C1–C9, continue at [step 5](#5-apply-the-role-manifest). After the apply, step 6 `roles:diff` must PASS. If it FAIL on extra PlanetScale roles or memberships, fix the allowlist in a reviewed PR that cites the snapshot; do not drop provider roles.
+After C1–C9, continue at [step 5](#5-apply-the-role-manifest). After the apply, step 6 `roles:diff` must PASS. If it FAIL on extra PlanetScale roles or memberships, add the observed names to `provider_only_roles` (and `roles` when you have evidence) in a reviewed PR that cites the snapshot; do not drop provider roles.
 
 S7 (fence canary, `pg_terminate_backend` from the admin role, `pg_current_wal_insert_lsn()` from an app role, `pg_strict` on SQL-created roles, ICU) still waits for those roles to exist and is not part of this immediate list.
 
@@ -257,12 +257,25 @@ S7 (fence canary, `pg_terminate_backend` from the admin role, `pg_current_wal_in
 - the NOLOGIN group `domain_usage`, which every other manifest role joins.
   It holds USAGE on the eight D1 draft schemas and nothing else;
 - the eight D1 draft schemas themselves (`app_config`, `content`,
-  `engagement`, `spend`, `identity`, `catalog`, `rewards`, `money_core`),
-  when they do not exist. The role that applies the file, `postgres`, owns
-  them.
+  `engagement`, `spend`, `identity`, `catalog`, `rewards`, `money_core`)
+  plus `raw` and `sync` for the forward bridge, when they do not exist. The
+  role that applies the file, `postgres`, owns them.
 
-It grants no table privilege, which waits for D1 final (#3026), and sets no
-password; credentials wait for the services that use them.
+It grants `bridge_rw` the table and column privileges in
+[`bridge-rw-grants.sql`](../../apps/sync-bridge/test/support/bridge-rw-grants.sql)
+when those objects exist (generated into the manifest, codec columns
+included; #3026). App and reporting roles still have no table privilege.
+`GRANT EXECUTE` on `pg_catalog.pg_current_wal_insert_lsn()` is attempted
+when that function exists and swallowed on `insufficient_privilege`;
+`roles:diff` defers a missing `pg_catalog` privilege rather than FAIL,
+because a non-superuser provider role may not hold GRANT OPTION on it.
+`provider_only_roles` in
+[`provider-roles.json`](../../packages/db/roles/provider-roles.json) is
+empty until a ledgered G3 snapshot names PlanetScale-only roles such as
+`pscale_superuser`; listing a name there accepts that extra role and its
+ADMIN memberships onto other allowlisted non-manifest roles, so
+`roles:diff` can PASS without dropping provider roles. No passwords;
+credentials wait for the services that use them.
 
 ```sh
 # UNVERIFIED psql flags; run from the repository root at the reviewed commit.

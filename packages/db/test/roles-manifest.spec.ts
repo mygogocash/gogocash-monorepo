@@ -4,6 +4,12 @@ import { join, resolve } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import {
+  BRIDGE_SCHEMAS,
+  extractBridgeRwGrantSql,
+  generateBridgeRwGrantSql,
+} from "../src/roles/bridge-rw-grants.ts";
+
 // The G3 role manifest (#3024): static guards over roles.sql and
 // provider-roles.json, then the manifest applied to PGlite 0.3.16
 // (PostgreSQL 17.5), twice, as a superuser and as a non-superuser creator.
@@ -111,11 +117,12 @@ const FORBIDDEN = [
   "ADMIN",
   "DROP",
   "REVOKE",
-  "EXECUTE",
   "SECURITY",
   "OWNER",
   "AUTHORIZATION",
 ];
+const GUARDED_GRANT =
+  /IF to_reg(?:class|procedure)\('[^']+'\) IS NOT NULL THEN(?: BEGIN GRANT .+?; EXCEPTION WHEN insufficient_privilege THEN NULL; END;| GRANT .+?) END IF;/gi;
 const FORBIDDEN_PHRASES = [
   /\bCREATE\s+(?:USER|GROUP)\b/i,
   /\bALTER\s+(?:ROLE|USER|GROUP|DEFAULT)\b/i,
@@ -201,10 +208,17 @@ function checkManifest(sql: string, schemas: string[]): string[] {
   const groups = listed.filter((r) => r.kind === "group").map((r) => r.name);
 
   const code = stripComments(sql);
+  const withoutFunctionExecute = code.replace(
+    /\bGRANT\s+EXECUTE\s+ON\s+FUNCTION\b/gi,
+    "GRANT ON FUNCTION",
+  );
   for (const word of FORBIDDEN) {
-    if (new RegExp(`\\b${word}\\b`, "i").test(code)) {
+    if (new RegExp(`\\b${word}\\b`, "i").test(withoutFunctionExecute)) {
       violations.push(`forbidden keyword ${word}`);
     }
+  }
+  if (/\bEXECUTE\b/i.test(withoutFunctionExecute)) {
+    violations.push("forbidden keyword EXECUTE");
   }
   for (const phrase of FORBIDDEN_PHRASES) {
     const hit = phrase.exec(code);
@@ -274,6 +288,7 @@ function checkManifest(sql: string, schemas: string[]): string[] {
   const memberships: string[] = [];
   const createdSchemas: string[] = [];
   const usageSchemas: string[] = [];
+  const bridgeUsageSchemas: string[] = [];
   const driftChecks: { at: number; body: string }[] = [];
   let firstGrant = Infinity;
   for (const [at, statement] of statements.slice(1, -1).entries()) {
@@ -288,9 +303,13 @@ function checkManifest(sql: string, schemas: string[]): string[] {
     }
     if (/^GRANT\b/.test(statement)) firstGrant = Math.min(firstGrant, at);
     if ((m = /^DO \$\$ BEGIN (.*) END \$\$$/.exec(statement))) {
-      if (m[1]!.replace(unit, "").trim() !== "") {
+      const leftover = m[1]!
+        .replace(unit, "")
+        .replace(GUARDED_GRANT, "")
+        .trim();
+      if (leftover !== "") {
         violations.push(
-          "a DO block holds more than existence-guarded CREATE ROLE",
+          "a DO block holds more than existence-guarded CREATE ROLE or GRANT",
         );
       }
       continue;
@@ -321,9 +340,18 @@ function checkManifest(sql: string, schemas: string[]): string[] {
       continue;
     }
     if ((m = /^GRANT USAGE ON SCHEMA ([a-z_, ]+) TO (\S+)$/.exec(statement))) {
-      usageSchemas.push(...m[1]!.split(",").map((s) => s.trim()));
-      if (!groups.includes(m[2]!)) {
-        violations.push(`USAGE grantee ${m[2]} is not a group role`);
+      const names = m[1]!.split(",").map((s) => s.trim());
+      const grantee = m[2]!;
+      if (
+        grantee === "bridge_rw" &&
+        names.every((name) => (BRIDGE_SCHEMAS as readonly string[]).includes(name))
+      ) {
+        bridgeUsageSchemas.push(...names);
+        continue;
+      }
+      usageSchemas.push(...names);
+      if (!groups.includes(grantee)) {
+        violations.push(`USAGE grantee ${grantee} is not a group role`);
       }
       continue;
     }
@@ -346,9 +374,9 @@ function checkManifest(sql: string, schemas: string[]): string[] {
   );
   violations.push(
     ...setDiff(
-      "CREATE SCHEMA set differs from domains.json",
+      "CREATE SCHEMA set differs from domains.json plus raw and sync",
       createdSchemas,
-      schemas,
+      [...schemas, ...BRIDGE_SCHEMAS],
     ),
   );
   violations.push(
@@ -356,6 +384,13 @@ function checkManifest(sql: string, schemas: string[]): string[] {
       "USAGE schema set differs from domains.json",
       usageSchemas,
       schemas,
+    ),
+  );
+  violations.push(
+    ...setDiff(
+      "bridge_rw USAGE schema set differs from raw and sync",
+      bridgeUsageSchemas,
+      [...BRIDGE_SCHEMAS],
     ),
   );
 
@@ -430,6 +465,21 @@ const LISTED_NAMES = LISTED.map((r) => r.name);
 describe("roles.sql static guards", () => {
   it("passes every guard as shipped", () => {
     expect(checkManifest(MANIFEST, SCHEMAS)).toEqual([]);
+  });
+
+  it("embeds the generated bridge_rw grants, including codec columns", () => {
+    expect(extractBridgeRwGrantSql(MANIFEST)).toBe(generateBridgeRwGrantSql());
+    const grants = extractBridgeRwGrantSql(MANIFEST) ?? "";
+    expect(grants).toContain("_extra_bson");
+    expect(grants).toContain("creditScoreType_neg_zero");
+    expect(grants).toContain("rating_neg_zero");
+    expect(grants).toContain("amount_neg_zero");
+    expect(grants).not.toContain("_migrated_at");
+    expect(grants).not.toContain("_row_hash");
+    expect(grants).toContain("GRANT USAGE ON SCHEMA raw, sync TO bridge_rw");
+    expect(grants).toContain(
+      "GRANT EXECUTE ON FUNCTION pg_catalog.pg_current_wal_insert_lsn()",
+    );
   });
 
   it("lists exactly the approved, plan, reverse-mirror and group roles", () => {
@@ -599,7 +649,7 @@ describe("roles.sql static guards", () => {
     [
       "a missing domain schema",
       (s) => dropLine(s, "CREATE SCHEMA IF NOT EXISTS money_core;"),
-      /CREATE SCHEMA set differs from domains.json: missing money_core/,
+      /CREATE SCHEMA set differs from domains.json.*missing money_core/,
     ],
     [
       "USAGE granted to a login role",
@@ -858,6 +908,22 @@ describe("roles.sql on PostgreSQL 17 as the bootstrap superuser", () => {
     );
   });
 
+  it("grants only bridge_rw USAGE on raw and sync", async () => {
+    for (const listed of LISTED) {
+      for (const schema of BRIDGE_SCHEMAS) {
+        const { rows } = await db.query<{ usage: boolean; create: boolean }>(
+          `SELECT has_schema_privilege($1, $2, 'USAGE') AS usage,
+                  has_schema_privilege($1, $2, 'CREATE') AS create`,
+          [listed.name, schema],
+        );
+        expect(rows[0], `${listed.name} on ${schema}`).toEqual({
+          usage: listed.name === "bridge_rw",
+          create: false,
+        });
+      }
+    }
+  });
+
   it("grants every manifest role USAGE on each domain schema and nothing more", async () => {
     await db.exec("BEGIN; CREATE TABLE identity.grant_probe (id integer);");
     try {
@@ -902,6 +968,39 @@ describe("roles.sql on PostgreSQL 17 as the bootstrap superuser", () => {
         public_usage: true,
         public_create: false,
       });
+    }
+  });
+
+  it("grants bridge_rw table privileges once the objects exist", async () => {
+    const local = new PGlite();
+    try {
+      await apply(local);
+      await local.exec(`
+        CREATE TABLE sync.checkpoint (
+          id smallint PRIMARY KEY,
+          state text NOT NULL
+        );
+      `);
+      await apply(local);
+      const { rows } = await local.query<{
+        sel: boolean;
+        ins: boolean;
+        upd: boolean;
+        del: boolean;
+      }>(
+        `SELECT has_table_privilege('bridge_rw', 'sync.checkpoint', 'SELECT') AS sel,
+                has_table_privilege('bridge_rw', 'sync.checkpoint', 'INSERT') AS ins,
+                has_table_privilege('bridge_rw', 'sync.checkpoint', 'UPDATE') AS upd,
+                has_table_privilege('bridge_rw', 'sync.checkpoint', 'DELETE') AS del`,
+      );
+      expect(rows[0]).toEqual({
+        sel: true,
+        ins: true,
+        upd: true,
+        del: false,
+      });
+    } finally {
+      await local.close();
     }
   });
 
