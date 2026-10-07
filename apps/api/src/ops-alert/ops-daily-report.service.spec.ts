@@ -116,12 +116,24 @@ function harness(opts?: {
   const dispatch = jest
     .fn()
     .mockResolvedValue({ status: opts?.dispatchStatus ?? 'sent' });
+  const partnerNotices = {
+    dailyTotals: jest.fn().mockResolvedValue({
+      day: '2026-09-27',
+      partner: 'involve',
+      total: 12,
+      saved: 10,
+      held: 1,
+      dropped: 0,
+      save_failed: 1,
+    }),
+  };
   const service = new OpsDailyReportService(
     offerModel as never,
     { dispatch } as never,
     opts?.failedTaps ?? NOT_RECORDED_YET,
+    partnerNotices as never,
   );
-  return { service, dispatch, offerModel, collection, aggregate };
+  return { service, dispatch, offerModel, collection, aggregate, partnerNotices };
 }
 
 describe('bangkokDayWindow', () => {
@@ -135,7 +147,7 @@ describe('bangkokDayWindow', () => {
 });
 
 describe('OpsDailyReportService.sendDailyReport', () => {
-  it('sends one report per Bangkok day with all three sections', async () => {
+  it('sends one report per Bangkok day with all four sections', async () => {
     const { service, dispatch } = harness();
 
     await expect(service.sendDailyReport(NOW)).resolves.toEqual({
@@ -155,6 +167,11 @@ describe('OpsDailyReportService.sendDailyReport', () => {
       refreshFailed: '1',
       refreshNotRun: '1',
       failedTaps: 'Not available yet',
+      involveNotices: '12',
+      involveNoticesSaved: '10',
+      involveNoticesHeld: '1',
+      involveNoticesDropped: '0',
+      involveNoticesSaveFailed: '1',
     });
   });
 
@@ -339,6 +356,15 @@ describe('buildOpsDailyReport', () => {
       claims: { total: 70, shops },
       refresh: { pairs: 0, rows: [] },
       failedTaps: { available: false },
+      involveNotices: {
+        day: '2026-09-27',
+        partner: 'involve',
+        total: 0,
+        saved: 0,
+        held: 0,
+        dropped: 0,
+        save_failed: 0,
+      },
     });
     expect(table).toHaveLength(60);
     expect(vars.overflowCount).toBe('10');

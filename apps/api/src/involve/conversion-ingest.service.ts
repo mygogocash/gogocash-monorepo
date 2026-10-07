@@ -73,6 +73,8 @@ import { QuestProvisionalScoreCoordinator } from 'src/quest-provisional-score/qu
 import { SponsorAttributionService } from 'src/sponsor/sponsor-attribution.service';
 import { NetworkSource } from 'src/affiliate/affiliate-provider.interface';
 import { isReleasableOriginalConversionStatus } from 'src/common/conversion-status';
+import { PartnerOrderNoticeService } from 'src/ops-alert/partner-order-notice.service';
+import { INVOLVE_NOTICE_PARTNER } from 'src/ops-alert/partner-order-notice';
 
 /**
  * Phase D — Involve echoes back the aff_sub2 we stamp on the click as the
@@ -312,6 +314,11 @@ export class ConversionIngestService {
     @Optional()
     @InjectModel(FeeRate.name)
     private readonly feeRateModel?: Model<FeeRate>,
+    // #3133 C1 — append-only notice log + save-failure alert. Optional so a
+    // missing OpsAlertModule import fails soft (same shape as notifications),
+    // and involve.module.spec asserts the module is wired.
+    @Optional()
+    private readonly partnerNotices?: PartnerOrderNoticeService,
   ) {}
 
   /**
@@ -709,6 +716,14 @@ export class ConversionIngestService {
 
     const payload = mapPostbackQueryToConversion(sanitized, merchantId);
     if (!payload) {
+      // #3133 C1 — still record the notice so a flood of unmappable payloads
+      // is visible and the 24h silence clock keeps ticking.
+      await this.recordInvolveNotice({
+        outcome: 'dropped',
+        reason: 'unmappable_payload',
+        conversion_id: firstQueryValue(sanitized, 'conversion_id'),
+        offer_id: Number.isInteger(providerOfferId) ? providerOfferId : undefined,
+      });
       return 'skipped';
     }
 
@@ -795,18 +810,60 @@ export class ConversionIngestService {
       existingRaw,
     );
 
-    // A retryable refusal (FX outage) throws out of here as a 503 so Involve
-    // re-sends. A null is the PERMANENT refusal: nothing was written, so the
-    // old `?? guarded` fallback was telling the member "we tracked your
-    // purchase" and emitting conversion_recorded about a row that does not
-    // exist. ACK it (retrying a malformed payload is pointless) and stay quiet.
-    const finalized = await this.upsertConversion(guarded, {
-      adapter: 'postback',
-      authoritative: false,
-    });
+    // A retryable refusal (FX outage) used to leave as a silent ACK. #3133 F3:
+    // still ACK (so Involve does not disable the URL), but record save_failed
+    // and alert when the flag is on. A null is also the permanent refusal path.
+    let finalized: Record<string, unknown> | null;
+    try {
+      finalized = await this.upsertConversion(guarded, {
+        adapter: 'postback',
+        authoritative: false,
+      });
+    } catch (error) {
+      await this.recordInvolveNotice({
+        outcome: 'save_failed',
+        reason: 'ingest_exception',
+        conversion_id:
+          typeof payload.conversion_id === 'string' ||
+          typeof payload.conversion_id === 'number'
+            ? String(payload.conversion_id)
+            : undefined,
+        offer_id:
+          typeof payload.offer_id === 'number' ? payload.offer_id : undefined,
+      });
+      throw error;
+    }
     if (finalized === null) {
+      await this.recordInvolveNotice({
+        outcome: 'save_failed',
+        reason: 'pricing_refused',
+        conversion_id:
+          typeof payload.conversion_id === 'string' ||
+          typeof payload.conversion_id === 'number'
+            ? String(payload.conversion_id)
+            : undefined,
+        offer_id:
+          typeof payload.offer_id === 'number' ? payload.offer_id : undefined,
+      });
       return 'skipped';
     }
+
+    const status = String(finalized.conversion_status ?? '').toLowerCase();
+    const held = status === QUARANTINE_STATUS;
+    await this.recordInvolveNotice({
+      outcome: held ? 'held' : 'saved',
+      reason: held
+        ? String(finalized.flag_reason ?? 'quarantined')
+        : status || 'saved',
+      conversion_id:
+        typeof finalized.conversion_id === 'string' ||
+        typeof finalized.conversion_id === 'number'
+          ? String(finalized.conversion_id)
+          : undefined,
+      offer_id:
+        typeof finalized.offer_id === 'number' ? finalized.offer_id : undefined,
+      conversion_status: status || undefined,
+    });
 
     this.captureConversionRecorded(sanitized, finalized);
     // Use the post-linkage payload. Manual activation identity checks run
@@ -815,6 +872,32 @@ export class ConversionIngestService {
     await this.notifyCashbackTracked(finalized);
 
     return 'upserted';
+  }
+
+  /**
+   * #3133 C1 — notice log write. Never throws: a log outage must not turn a
+   * successful conversion into a provider retry loop.
+   */
+  private async recordInvolveNotice(input: {
+    outcome: 'saved' | 'held' | 'dropped' | 'save_failed';
+    reason: string;
+    conversion_id?: string;
+    offer_id?: number;
+    conversion_status?: string;
+  }): Promise<void> {
+    if (!this.partnerNotices) return;
+    try {
+      await this.partnerNotices.record({
+        partner: INVOLVE_NOTICE_PARTNER,
+        ...input,
+      });
+    } catch (error) {
+      this.logger.error(
+        `partner_order_notice_hook_failed: ${
+          error instanceof Error ? error.name : 'unknown error'
+        }`,
+      );
+    }
   }
 
   /**

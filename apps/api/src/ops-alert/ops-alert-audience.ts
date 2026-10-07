@@ -61,6 +61,12 @@ const AUDIENCE_BY_EVENT: Record<
   // #3110 — partner re-read down or 0 rows; same audience as other conversion
   // health until the email alert plan names a narrower list.
   'ops.conversion.partner_reread_unhealthy': ['superadmin', 'approver'],
+  // #3133 — notice health / save failures / overdue confirmations. Placeholders
+  // until the email alert plan names each audience; same people as the other
+  // conversion digests for now.
+  'ops.conversion.involve_notice_silence': ['superadmin', 'approver'],
+  'ops.conversion.save_failed': ['superadmin', 'approver'],
+  'ops.conversion.overdue_confirmation': ['superadmin', 'approver'],
   'ops.scheduler.heartbeat_healthy': ['superadmin', 'approver'],
   'ops.affiliate.involve_mint_quota_warn': ['superadmin', 'approver'],
   // #2781 — a privacy obligation. Escalated by the people who can act on it.

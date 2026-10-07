@@ -34,6 +34,9 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.tracking.taps_vs_conversions',
   'ops.fx.rate_fetch_failed',
   'ops.conversion.partner_reread_unhealthy',
+  'ops.conversion.involve_notice_silence',
+  'ops.conversion.save_failed',
+  'ops.conversion.overdue_confirmation',
   'ops.scheduler.heartbeat_stale',
   'ops.scheduler.heartbeat_conflict',
   'ops.affiliate.tracking_hop_hidden_batch',
@@ -151,6 +154,15 @@ export interface OpsAlertVars {
   readonly recordedTaps?: string;
   /** #3096 — conversions we ingested in that same week. */
   readonly trackedConversions?: string;
+  /**
+   * #3133 C1 — Involve order notices yesterday (Bangkok day), by outcome.
+   * Counts only; never a conversion id or member.
+   */
+  readonly involveNotices?: string;
+  readonly involveNoticesSaved?: string;
+  readonly involveNoticesHeld?: string;
+  readonly involveNoticesDropped?: string;
+  readonly involveNoticesSaveFailed?: string;
   /**
    * A closed-vocabulary cause code, e.g. the Solana halt-latch `reason`
    * (contract v0 §7.8). A code, never evidence or a free-text error.
@@ -340,15 +352,21 @@ function countOf(value?: string): number {
 
 /** True when the daily report was handed any section at all. */
 function hasDailyReportData(vars: OpsAlertVars): boolean {
-  return [vars.unsentClaims, vars.refreshLinks, vars.failedTaps].some(
-    (v) => (v?.trim() ?? '') !== '',
-  );
+  return [
+    vars.unsentClaims,
+    vars.refreshLinks,
+    vars.failedTaps,
+    vars.involveNotices,
+  ].some((v) => (v?.trim() ?? '') !== '');
 }
 
 function dailyReportUnreadable(vars: OpsAlertVars): boolean {
-  return [vars.unsentClaims, vars.refreshLinks, vars.failedTaps].some(
-    (v) => v?.trim() === DAILY_REPORT_COULD_NOT_READ,
-  );
+  return [
+    vars.unsentClaims,
+    vars.refreshLinks,
+    vars.failedTaps,
+    vars.involveNotices,
+  ].some((v) => v?.trim() === DAILY_REPORT_COULD_NOT_READ);
 }
 
 /** Links the 05:00 refresh did not leave fresh: failed plus never refreshed. */
@@ -535,6 +553,10 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     if (stale > 0) parts.push(`${stale} partner link(s) not refreshed`);
     const taps = countOf(vars.failedTaps);
     if (taps > 0) parts.push(`${taps} failed tap(s) yesterday`);
+    const saveFailed = countOf(vars.involveNoticesSaveFailed);
+    if (saveFailed > 0) {
+      parts.push(`${saveFailed} Involve notice(s) failed to save`);
+    }
     if (parts.length > 0) return `Daily ops report — ${parts.join(', ')}`;
     if (dailyReportUnreadable(vars)) {
       return 'Daily ops report — some numbers could not be read';
@@ -566,6 +588,11 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     ...optionalRow('Failed', vars.refreshFailed, 2),
     ...optionalRow('Not refreshed today', vars.refreshNotRun, 2),
     ...optionalRow('Failed taps yesterday', vars.failedTaps, 3),
+    ...optionalRow('Involve notices yesterday', vars.involveNotices, 4),
+    ...optionalRow('Saved', vars.involveNoticesSaved, 4),
+    ...optionalRow('Held', vars.involveNoticesHeld, 4),
+    ...optionalRow('Dropped', vars.involveNoticesDropped, 4),
+    ...optionalRow('Failed to save', vars.involveNoticesSaveFailed, 4),
   ],
   // One table for all three sections: the first column says which.
   tableHeader: ['Section', 'Shop', 'Partner', 'Country', 'Result'],
@@ -598,6 +625,19 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     } else if (countOf(vars.failedTaps) > 0) {
       out.push(
         'Failed taps: customers tapped "Shop now" and did not get a working link. If one shop or partner has many, open its link yourself and tell the partner if it does not reach the shop.',
+      );
+    }
+    if (countOf(vars.involveNoticesSaveFailed) > 0) {
+      out.push(
+        'Involve notices that failed to save were acknowledged to the partner, so they will not arrive again by themselves. Re-read those orders or send this email to a developer.',
+      );
+    } else if (
+      vars.involveNotices?.trim() &&
+      vars.involveNotices.trim() !== DAILY_REPORT_COULD_NOT_READ &&
+      countOf(vars.involveNotices) === 0
+    ) {
+      out.push(
+        'No Involve order notice arrived yesterday. If that lasts a full day, the 24-hour silence alert will page separately.',
       );
     }
     if (dailyReportUnreadable(vars)) {
@@ -1105,6 +1145,105 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
       label: 'Open conversions',
       href: adminUrl('/conversion'),
     }),
+  },
+  /**
+   * #3133 C1. Raised by `InvolveNoticeSilenceService` when no Involve order
+   * notice has been logged for 24 hours. Gaps of up to ~17 hours are normal;
+   * a silent stop would otherwise go unseen. OPT-IN via
+   * `INVOLVE_NOTICE_SILENCE_ALERT_ENABLED` until the email plan names who
+   * gets it.
+   */
+  'ops.conversion.involve_notice_silence': {
+    key: 'ops.conversion.involve_notice_silence',
+    label: 'No Involve order notices for 24 hours (ops)',
+    tag: 'Conversions',
+    subject: (vars) => {
+      const hours = vars.count?.trim();
+      return hours
+        ? `Involve order notices have stopped — nothing for ${hours} hours`
+        : 'Involve order notices have stopped — nothing for 24 hours';
+    },
+    lines: () => [
+      'Involve normally sends order notices through the day. None have arrived for at least 24 hours, so new purchases may not be reaching GoGoCash.',
+      'Gaps of up to about 17 hours can be normal. A full day with none is not.',
+    ],
+    rows: (vars) => [
+      ...optionalRow('Hours without a notice', vars.count, 1),
+      ...optionalRow('Alert after', vars.threshold?.trim()
+        ? `${vars.threshold.trim()} hours`
+        : '24 hours', 1),
+      ...optionalRow('Last notice at', bangkokDateTime(vars.occurredAt), 2),
+      ...optionalRow('Checked at', bangkokDateTime(vars.occurredAtFailure), 2),
+      ...optionalRow('Partner', vars.machine, 2),
+    ],
+    closingLines: () => [
+      'Check the Involve postback URL is still live and that the API accepted recent notices. Send this email to a developer if the partner side looks fine.',
+    ],
+  },
+  /**
+   * #3133 F3. Raised when a partner notice could not be saved (pricing refuse,
+   * write failure). One email per conversion + reason + Bangkok day, so a
+   * retry does not re-page and a new day of the same stall does. OPT-IN via
+   * `CONVERSION_SAVE_FAILURE_ALERT_ENABLED`.
+   */
+  'ops.conversion.save_failed': {
+    key: 'ops.conversion.save_failed',
+    label: 'Order notice could not be saved (ops)',
+    tag: 'Conversions',
+    subject: (vars) => {
+      const reason = vars.reason?.trim();
+      return reason
+        ? `Order notice could not be saved (${reason})`
+        : 'Order notice could not be saved';
+    },
+    lines: () => [
+      'A partner sent an order notice and GoGoCash could not save it. The partner was told the notice was received, so it will not send that order again by itself.',
+    ],
+    rows: (vars) => [
+      ...optionalRow('Reason', vars.reason, 1),
+      ...optionalRow('Partner', vars.machine, 1),
+      ...optionalRow('Offer id', vars.brands, 1),
+      ...optionalRow('Conversion id', vars.reference, 2),
+      ...optionalRow('When', bangkokDateTime(vars.occurredAt), 2),
+    ],
+    closingLines: () => [
+      'If the reason is a temporary rate problem, re-read that order from the partner. If it keeps failing, send this email to a developer.',
+    ],
+    cta: () => ({ label: 'Open conversions', href: adminUrl('/conversion') }),
+  },
+  /**
+   * #3133 F3. Daily digest of Pending orders past their shop's confirmation
+   * window. OPT-IN via `OVERDUE_CONFIRMATION_ALERT_ENABLED`.
+   */
+  'ops.conversion.overdue_confirmation': {
+    key: 'ops.conversion.overdue_confirmation',
+    label: 'Orders past their shop confirmation time (ops)',
+    tag: 'Conversions',
+    subject: (vars) => {
+      const count = vars.count?.trim();
+      return count
+        ? `${count} pending order(s) are past their shop confirmation time`
+        : 'Pending orders are past their shop confirmation time';
+    },
+    lines: (vars) => [
+      'These orders are still Pending after the confirmation window the shop promised. Re-read them on the partner, or the member will keep waiting.',
+      ...(vars.overflowCount?.trim()
+        ? [
+            `Showing the oldest 50. ${vars.overflowCount.trim()} more are not listed.`,
+          ]
+        : []),
+    ],
+    tableHeader: [
+      'Partner',
+      'Shop',
+      'Conversion ID',
+      'Purchase day',
+      'Confirm window',
+    ],
+    closingLines: () => [
+      'Open Conversion Management, re-check each order on the partner, and leave Pending only when the partner still has it open.',
+    ],
+    cta: () => ({ label: 'Open conversions', href: adminUrl('/conversion') }),
   },
   /**
    * The dead man's switch for the scheduler.

@@ -558,6 +558,49 @@ END;
 $fn$;
 CREATE TRIGGER "opsalertdeliveries__presence" BEFORE INSERT OR UPDATE ON "engagement"."opsalertdeliveries" FOR EACH ROW EXECUTE FUNCTION "engagement"."opsalertdeliveries__presence"();
 
+-- partner_order_notices (apps/api/src/ops-alert/schemas/partner-order-notice.schema.ts#PartnerOrderNoticeSchema)
+CREATE TABLE "engagement"."partner_order_notices" (
+  id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
+  "conversion_id" text,
+  "conversion_status" text,
+  "offer_id__t" smallint,
+  "offer_id" numeric,
+  "offer_id_neg_zero" boolean,
+  "outcome" text,
+  "partner" text,
+  "reason" text,
+  "received_at" timestamptz(3),
+  _ttl_expires_at timestamptz(3),
+  _null_present text[] NOT NULL DEFAULT '{}',
+  _extra_ejson json,
+  _extra_bson bytea,
+  _extra jsonb,
+  _src_ts bigint,
+  _image_source text,
+  _migrated_at timestamptz(3),
+  _row_hash bytea
+);
+
+CREATE INDEX "partner_order_notices__partner_order_notice_outcome_time_v1" ON "engagement"."partner_order_notices" ("partner", "outcome", "received_at" DESC);
+
+CREATE INDEX "partner_order_notices__partner_order_notice_partner_time_v1" ON "engagement"."partner_order_notices" ("partner", "received_at" DESC);
+
+CREATE INDEX "partner_order_notices__partner_order_notice_retention_365d_v1" ON "engagement"."partner_order_notices" ("received_at");
+
+CREATE FUNCTION "engagement"."partner_order_notices__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."conversion_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'conversion_id'); END IF;
+  IF NEW."conversion_status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'conversion_status'); END IF;
+  IF NEW."offer_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'offer_id'); END IF;
+  IF NEW."outcome" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'outcome'); END IF;
+  IF NEW."partner" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'partner'); END IF;
+  IF NEW."reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reason'); END IF;
+  IF NEW."received_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'received_at'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "partner_order_notices__presence" BEFORE INSERT OR UPDATE ON "engagement"."partner_order_notices" FOR EACH ROW EXECUTE FUNCTION "engagement"."partner_order_notices__presence"();
+
 -- posthog_person_deletions (apps/api/src/analytics/schemas/posthog-person-deletion.schema.ts#PosthogPersonDeletionSchema)
 CREATE TABLE "engagement"."posthog_person_deletions" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -929,3 +972,51 @@ BEGIN
 END;
 $fn$;
 CREATE TRIGGER "support_threads__presence" BEFORE INSERT OR UPDATE ON "engagement"."support_threads" FOR EACH ROW EXECUTE FUNCTION "engagement"."support_threads__presence"();
+
+-- test_order_logs (apps/api/src/ops-alert/schemas/test-order-log.schema.ts#TestOrderLogSchema)
+CREATE TABLE "engagement"."test_order_logs" (
+  id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
+  "actor_ref" text,
+  "client_platform" text,
+  "client_version" text,
+  "createdAt" timestamptz(3),
+  "occurred_at" timestamptz(3),
+  "offer_id__t" smallint,
+  "offer_id" numeric,
+  "offer_id_neg_zero" boolean,
+  "partner" text,
+  "reason" text,
+  "result" text,
+  "shop" text,
+  "updatedAt" timestamptz(3),
+  _null_present text[] NOT NULL DEFAULT '{}',
+  _extra_ejson json,
+  _extra_bson bytea,
+  _extra jsonb,
+  _src_ts bigint,
+  _image_source text,
+  _migrated_at timestamptz(3),
+  _row_hash bytea
+);
+
+CREATE INDEX "test_order_logs__test_order_log_shop_time_v1" ON "engagement"."test_order_logs" ("partner", "offer_id", "occurred_at" DESC);
+
+CREATE INDEX "test_order_logs__test_order_log_time_v1" ON "engagement"."test_order_logs" ("occurred_at" DESC);
+
+CREATE FUNCTION "engagement"."test_order_logs__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."actor_ref" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'actor_ref'); END IF;
+  IF NEW."client_platform" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'client_platform'); END IF;
+  IF NEW."client_version" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'client_version'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."occurred_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'occurred_at'); END IF;
+  IF NEW."offer_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'offer_id'); END IF;
+  IF NEW."partner" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'partner'); END IF;
+  IF NEW."reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reason'); END IF;
+  IF NEW."result" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'result'); END IF;
+  IF NEW."shop" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'shop'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "test_order_logs__presence" BEFORE INSERT OR UPDATE ON "engagement"."test_order_logs" FOR EACH ROW EXECUTE FUNCTION "engagement"."test_order_logs__presence"();

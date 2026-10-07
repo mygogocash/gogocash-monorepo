@@ -671,14 +671,44 @@ describe('ConversionIngestService', () => {
      * alert keyed on the CONVERSION, so both would send and the operator would
      * be told about the same frozen conversion twice.
      */
-    it('does not alert from ingest — the daily digest owns that signal', async () => {
+    it('does not alert quarantine from ingest — the daily digest owns that signal', async () => {
       const dispatch = jest.fn();
+      const record = jest.fn().mockResolvedValue(undefined);
       const { service } = buildService(false);
       (service as unknown as { opsAlerts?: unknown }).opsAlerts = { dispatch };
+      (service as unknown as { partnerNotices?: unknown }).partnerNotices = {
+        record,
+      };
 
       await service.upsertFromPostback(query);
 
       expect(dispatch).not.toHaveBeenCalled();
+      // #3133 C1 — the notice log still records the held outcome.
+      expect(record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          partner: 'involve',
+          outcome: 'held',
+          reason: 'unmatched_attribution',
+        }),
+      );
+    });
+
+    it('records a saved Involve notice on a matched postback (#3133)', async () => {
+      const record = jest.fn().mockResolvedValue(undefined);
+      const { service } = buildService(true);
+      (service as unknown as { partnerNotices?: unknown }).partnerNotices = {
+        record,
+      };
+
+      await service.upsertFromPostback(query);
+
+      expect(record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          partner: 'involve',
+          outcome: 'saved',
+          reason: 'approved',
+        }),
+      );
     });
 
     it('given a valid manual-offer activation receipt > accepts the postback without a matching synthetic offer id', async () => {

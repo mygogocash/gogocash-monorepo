@@ -1159,6 +1159,49 @@ describe('ops.rewards.daily_checkin_coupon_budget', () => {
  * #2878 — the 06:00 daily ops report. Report only: what happened, how many,
  * what to do. Counts and shop names only, never a member (PDPA).
  */
+describe('ops.conversion.involve_notice_silence (#3133)', () => {
+  it('names the stall without member data', () => {
+    const rendered = renderOpsAlertEvent('ops.conversion.involve_notice_silence', {
+      count: '26',
+      threshold: '24',
+      machine: 'involve',
+      occurredAt: '2026-10-06T10:00:00.000Z',
+      occurredAtFailure: '2026-10-07T12:00:00.000Z',
+    });
+    expect(rendered.subject).toContain('26 hours');
+    expect(rendered.text).toContain('Partner : involve');
+    expect(rendered.text).not.toMatch(/[^\s@]+@[^\s@]+\.[^\s@]+/);
+  });
+});
+
+describe('ops.conversion.save_failed (#3133)', () => {
+  it('names the reason and conversion id only', () => {
+    const rendered = renderOpsAlertEvent('ops.conversion.save_failed', {
+      reason: 'pricing_refused',
+      reference: '9001',
+      machine: 'involve',
+      brands: '10',
+      occurredAt: '2026-10-07T05:00:00.000Z',
+    });
+    expect(rendered.subject).toContain('pricing_refused');
+    expect(rendered.text).toContain('Conversion id : 9001');
+    expect(rendered.cta?.href).toContain('/conversion');
+  });
+});
+
+describe('ops.conversion.overdue_confirmation (#3133)', () => {
+  it('lists overdue pending orders as a digest table', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.conversion.overdue_confirmation',
+      { count: '2', occurredAt: '2026-10-07T00:00:00.000Z' },
+      [['involve', 'Shopee', 'c1', '2026-08-01', '30d']],
+    );
+    expect(rendered.subject).toContain('2 pending order(s)');
+    expect(rendered.tableHeader?.[0]).toBe('Partner');
+    expect(rendered.text).toContain('1. involve — Shopee — c1 — 2026-08-01 — 30d');
+  });
+});
+
 describe('ops.daily.report', () => {
   const FULL = {
     unsentClaims: '4',
