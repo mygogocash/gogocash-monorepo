@@ -706,7 +706,7 @@ describe('ConversionIngestService', () => {
         expect.objectContaining({
           partner: 'involve',
           outcome: 'saved',
-          reason: 'approved',
+          reason: 'paid',
         }),
       );
     });
