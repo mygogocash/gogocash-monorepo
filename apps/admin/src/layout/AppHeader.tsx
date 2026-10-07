@@ -8,6 +8,7 @@ import AdminBrandMark from "@/components/common/AdminBrandMark";
 import { isAdminOverlayNav, useSidebar } from "@/context/SidebarContext";
 import { useApi } from "@/hooks/useApi";
 import { listMyCashbackUsers } from "@/lib/api/myCashbackUsersApi";
+import { universalSearch } from "@/lib/api/universalSearchApi";
 import { publishAdminHeaderBottom } from "@/lib/adminResponsive";
 import {
   createSearchGenerationGate,
@@ -39,6 +40,7 @@ const AppHeader: React.FC = () => {
       mycashbackUsers: [],
       offers: [],
       withdraws: [],
+      universal: null,
     });
   const searchBoundaryRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLElement>(null);
@@ -49,6 +51,7 @@ const AppHeader: React.FC = () => {
     getOffers,
     getWithdraws,
     listMyCashbackUsers,
+    universalSearch,
   });
   const router = useRouter();
 
@@ -58,6 +61,7 @@ const AppHeader: React.FC = () => {
       getOffers,
       getWithdraws,
       listMyCashbackUsers,
+      universalSearch,
     };
   }, [getUsers, getOffers, getWithdraws]);
 
@@ -126,6 +130,7 @@ const AppHeader: React.FC = () => {
           mycashbackUsers: [],
           offers: [],
           withdraws: [],
+          universal: null,
         });
         setPreviewOpen(false);
         setSearchLoading(false);
@@ -151,6 +156,7 @@ const AppHeader: React.FC = () => {
               mycashbackUsers: [],
               offers: [],
               withdraws: [],
+              universal: null,
             });
           }
         })

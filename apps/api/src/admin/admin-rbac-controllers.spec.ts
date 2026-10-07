@@ -24,6 +24,7 @@ import { TrackingLivenessController } from './tracking-liveness/tracking-livenes
 import { TrackingLinksController } from './tracking-links/tracking-links.controller';
 import { FeatureStatusController } from './feature-status/feature-status.controller';
 import { UntaggedOrdersAdminController } from './untagged-orders/untagged-orders-admin.controller';
+import { UniversalSearchController } from './universal-search/universal-search.controller';
 
 const GUARDS = '__guards__';
 const rolesOnMethod = (C: unknown, m: string): string[] => {
@@ -66,6 +67,7 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     TrackingLinksController,
     FeatureStatusController,
     UntaggedOrdersAdminController,
+    UniversalSearchController,
   ];
 
   it('all attach RolesGuard at the class level', () => {

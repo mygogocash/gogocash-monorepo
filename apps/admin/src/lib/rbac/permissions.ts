@@ -163,6 +163,8 @@ const ROUTE_VIEW_PERMISSION: { prefix: string; permission: Permission }[] = [
   { prefix: "/withdraw", permission: "withdraw:view" },
   { prefix: "/fee", permission: "fee:view" },
   { prefix: "/conversion", permission: "conversion:view" },
+  // #3132 linked order / claim / member search results.
+  { prefix: "/ops-search", permission: "conversion:view" },
   { prefix: "/transactions", permission: "conversion:view" },
   { prefix: "/banner", permission: "banner:view" },
   { prefix: "/catalog/orders", permission: "orders:view" },

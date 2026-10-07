@@ -26,6 +26,15 @@ describe("searchGlobalAdminCatalog", () => {
       getOffers: vi.fn().mockResolvedValue({ data: [] }),
       getWithdraws: vi.fn().mockResolvedValue({ data: [] }),
       listMyCashbackUsers,
+      universalSearch: vi.fn().mockResolvedValue({
+        query: "prajuabmon@gmail.com",
+        chains: [],
+        members: [],
+        conversions: [],
+        claims: [],
+        taps: [],
+        withdraws: [],
+      }),
     });
 
     expect(listMyCashbackUsers).toHaveBeenCalledWith({
@@ -48,12 +57,46 @@ describe("searchGlobalAdminCatalog", () => {
       }),
       getWithdraws: vi.fn().mockRejectedValue(new Error("withdraws down")),
       listMyCashbackUsers: vi.fn().mockRejectedValue(new Error("mcb down")),
+      universalSearch: vi.fn().mockRejectedValue(new Error("universal down")),
     });
 
     expect(result.users).toHaveLength(1);
     expect(result.offers).toHaveLength(1);
     expect(result.withdraws).toEqual([]);
     expect(result.mycashbackUsers).toEqual([]);
+    expect(result.universal?.conversions).toEqual([]);
+  });
+
+  it("given a universal order hit > then includes it in the catalog result", async () => {
+    const universalSearch = vi.fn().mockResolvedValue({
+      query: "LZD-1",
+      chains: [
+        {
+          member: { _id: "u1" },
+          conversions: [{ conversion_id: 1, adv_sub1: "LZD-1" }],
+          claims: [],
+          taps: [],
+          withdraws: [],
+          matched_by: ["order_number"],
+        },
+      ],
+      members: [],
+      conversions: [{ conversion_id: 1, adv_sub1: "LZD-1" }],
+      claims: [],
+      taps: [],
+      withdraws: [],
+    });
+
+    const result = await searchGlobalAdminCatalog("LZD-1", {
+      getUsers: vi.fn().mockResolvedValue({ data: [] }),
+      getOffers: vi.fn().mockResolvedValue({ data: [] }),
+      getWithdraws: vi.fn().mockResolvedValue({ data: [] }),
+      listMyCashbackUsers: vi.fn().mockResolvedValue({ data: [] }),
+      universalSearch,
+    });
+
+    expect(universalSearch).toHaveBeenCalledWith("LZD-1", { limit: 5 });
+    expect(result.universal?.conversions[0]?.adv_sub1).toBe("LZD-1");
   });
 });
 
@@ -65,6 +108,7 @@ describe("admin header wiring", () => {
     );
     expect(header).toContain("searchGlobalAdminCatalog");
     expect(header).toContain("listMyCashbackUsers");
+    expect(header).toContain("universalSearch");
     expect(header).toContain("createSearchGenerationGate");
     expect(header).not.toContain("searchCancelledRef");
   });
@@ -90,7 +134,45 @@ describe("resolveGlobalSearchHref", () => {
         ],
         offers: [],
         withdraws: [],
+        universal: {
+          query: "prajuabmon@gmail.com",
+          chains: [],
+          members: [],
+          conversions: [],
+          claims: [],
+          taps: [],
+          withdraws: [],
+        },
       }),
     ).toBe("/users/mycashback?search=prajuabmon%40gmail.com");
+  });
+
+  it("given a universal order hit > then opens the linked ops-search page", () => {
+    expect(
+      resolveGlobalSearchHref("LZD-1", {
+        users: [],
+        mycashbackUsers: [],
+        offers: [],
+        withdraws: [],
+        universal: {
+          query: "LZD-1",
+          chains: [
+            {
+              member: null,
+              conversions: [{ conversion_id: 1, adv_sub1: "LZD-1" }],
+              claims: [],
+              taps: [],
+              withdraws: [],
+              matched_by: ["order_number"],
+            },
+          ],
+          members: [],
+          conversions: [{ conversion_id: 1, adv_sub1: "LZD-1" }],
+          claims: [],
+          taps: [],
+          withdraws: [],
+        },
+      }),
+    ).toBe("/ops-search?q=LZD-1");
   });
 });

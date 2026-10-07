@@ -113,6 +113,8 @@ import {
 import { StuckReservationAdminController } from './stuck-reservations/stuck-reservation-admin.controller';
 import { AdminMoneyOperationsController } from './money-operations/admin-money-operations.controller';
 import { UntaggedOrdersAdminController } from './untagged-orders/untagged-orders-admin.controller';
+import { UniversalSearchController } from './universal-search/universal-search.controller';
+import { UniversalSearchService } from './universal-search/universal-search.service';
 import { AdminMoneyOperationsService } from './money-operations/admin-money-operations.service';
 import {
   AdminMoneyOperation,
@@ -446,6 +448,8 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
     // #3130 slice C: read-only untagged-order counts; the service comes from
     // OpsAlertModule, which also runs the alert.
     UntaggedOrdersAdminController,
+    // #3132 / #3127 H1: one search box across orders, claims, members, taps.
+    UniversalSearchController,
     InvolveQuotaAdminController,
     AffiliateCatalogAdminController,
     TrackingLivenessController,
@@ -483,6 +487,7 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
     WithdrawFeeCouponsService,
     StuckReservationAdminService,
     AdminMoneyOperationsService,
+    UniversalSearchService,
     StuckReservationAutoClearCron,
     JwtService,
     JobService,
