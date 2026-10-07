@@ -328,7 +328,9 @@ describe('JobService conversion source writes', () => {
           exec: jest.fn().mockResolvedValue([{ _id: '2026-03' }]),
         }),
       };
-      const partnerHealth = { recordRun: jest.fn().mockResolvedValue({ alert: null }) };
+      const partnerHealth = {
+        recordRun: jest.fn().mockResolvedValue({ alert: null }),
+      };
       const service = new JobService(
         involveService as never,
         conversionIngestService as never,
@@ -376,11 +378,9 @@ describe('JobService conversion source writes', () => {
         }),
       };
       const conversionModel = {
-        aggregate: jest
-          .fn()
-          .mockReturnValue({
-            exec: jest.fn().mockResolvedValue([{ _id: '2026-01' }]),
-          }),
+        aggregate: jest.fn().mockReturnValue({
+          exec: jest.fn().mockResolvedValue([{ _id: '2026-01' }]),
+        }),
       };
       const missionOrderModel = {
         aggregate: jest.fn().mockReturnValue({

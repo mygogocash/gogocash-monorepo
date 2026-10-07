@@ -353,13 +353,17 @@ export class JobService {
       if (options.cohorts && options.cohorts.length > 0) {
         cohortKeys = [...options.cohorts];
       } else if (byStatus) {
-        const [pendingCohorts, confirmedRecentCohorts, rejectedRecentCohorts, openClaimCohorts] =
-          await Promise.all([
-            this.listInvolvePendingCohorts(),
-            this.listInvolveConfirmedRecentCohorts(now),
-            this.listInvolveRejectedRecentCohorts(now),
-            this.listOpenClaimCohorts(),
-          ]);
+        const [
+          pendingCohorts,
+          confirmedRecentCohorts,
+          rejectedRecentCohorts,
+          openClaimCohorts,
+        ] = await Promise.all([
+          this.listInvolvePendingCohorts(),
+          this.listInvolveConfirmedRecentCohorts(now),
+          this.listInvolveRejectedRecentCohorts(now),
+          this.listOpenClaimCohorts(),
+        ]);
         cohortKeys = selectStatusBasedReconciliationCohorts({
           pendingCohorts,
           confirmedRecentCohorts,

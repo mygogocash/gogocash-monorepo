@@ -14,16 +14,18 @@ describe('PartnerRereadHealthService (#3110)', () => {
     const healthModel = {
       findById: jest.fn().mockReturnValue({
         lean: () => ({
-          exec: jest.fn().mockResolvedValue(
-            opts?.existing
-              ? { _id: 'involve', ...opts.existing }
-              : null,
-          ),
+          exec: jest
+            .fn()
+            .mockResolvedValue(
+              opts?.existing ? { _id: 'involve', ...opts.existing } : null,
+            ),
         }),
       }),
       updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
     };
-    const opsAlerts = { dispatch: jest.fn().mockResolvedValue({ status: 'sent' }) };
+    const opsAlerts = {
+      dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
+    };
     const service = new PartnerRereadHealthService(
       healthModel as never,
       opsAlerts as never,

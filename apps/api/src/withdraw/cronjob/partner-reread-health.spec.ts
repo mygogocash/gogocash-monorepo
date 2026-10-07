@@ -71,7 +71,9 @@ describe('partner-reread-health (#3110)', () => {
       { kind: 'ok', ingested: 0 },
       t0,
     );
-    const later = new Date(t0.getTime() + PARTNER_REREAD_ZERO_ROW_ALERT_AFTER_MS);
+    const later = new Date(
+      t0.getTime() + PARTNER_REREAD_ZERO_ROW_ALERT_AFTER_MS,
+    );
     const second = advancePartnerRereadHealth(
       first.state,
       { kind: 'ok', ingested: 0 },

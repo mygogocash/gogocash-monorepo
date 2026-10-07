@@ -26,7 +26,11 @@ export type PartnerRereadHealthState = {
 };
 
 export type PartnerRereadHealthAlert =
-  | { type: 'consecutive_failures'; consecutiveFailures: number; reason: string }
+  | {
+      type: 'consecutive_failures';
+      consecutiveFailures: number;
+      reason: string;
+    }
   | {
       type: 'zero_rows';
       consecutiveZeroRowRuns: number;

@@ -161,7 +161,9 @@ export function selectStatusBasedReconciliationCohorts(
 /** UTC instant `days` before `now` (for Confirmed / Rejected windows). */
 export function rereadWindowStart(now: Date, days: number): Date {
   if (!Number.isFinite(days) || days < 0) {
-    throw new Error(`INVALID_REREAD_DAYS: expected non-negative, got "${days}"`);
+    throw new Error(
+      `INVALID_REREAD_DAYS: expected non-negative, got "${days}"`,
+    );
   }
   return new Date(now.getTime() - Math.floor(days) * 24 * 60 * 60 * 1000);
 }
