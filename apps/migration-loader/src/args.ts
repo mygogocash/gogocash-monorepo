@@ -116,22 +116,34 @@ const DATABASE = /^[A-Za-z0-9_-]{1,63}$/;
 
 /**
  * Parses the common flags plus `extraFlags` (each takes one value) and
- * returns the extras by flag name in `rest`. Throws a UsageError for an
- * unknown, repeated or valueless flag, a missing required flag, or a
- * combination the loader refuses.
+ * `extraSwitches` (each takes no value) and returns the extras by flag
+ * name in `rest` and `switches`. Throws a UsageError for an unknown,
+ * repeated or valueless flag, a missing required flag, or a combination
+ * the loader refuses.
  */
 export function parseCommonArgs(
   argv: readonly string[],
   extraFlags: readonly string[] = [],
-): { common: CommonArgs; rest: Readonly<Record<string, string>> } {
+  extraSwitches: readonly string[] = [],
+): {
+  common: CommonArgs;
+  rest: Readonly<Record<string, string>>;
+  switches: Readonly<Record<string, boolean>>;
+} {
   const values = new Map<string, string>();
   const rest: Record<string, string> = {};
+  const switches: Record<string, boolean> = {};
   let checkArgs = false;
   for (let i = 0; i < argv.length; i += 1) {
     const flag = argv[i]!;
     if (flag === "--check-args") {
       if (checkArgs) throw new UsageError("flag-repeated", flag);
       checkArgs = true;
+      continue;
+    }
+    if (extraSwitches.includes(flag)) {
+      if (switches[flag] === true) throw new UsageError("flag-repeated", flag);
+      switches[flag] = true;
       continue;
     }
     const known = (VALUE_FLAGS as readonly string[]).includes(flag);
@@ -180,6 +192,7 @@ export function parseCommonArgs(
       scope,
     },
     rest,
+    switches,
   };
 }
 

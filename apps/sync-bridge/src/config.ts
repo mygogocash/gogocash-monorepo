@@ -76,6 +76,8 @@ export type ConfigErrorCode =
   | "REGISTER_STATUS_INVALID"
   | "HMAC_KEY_FILE_INVALID"
   | "CANARY_PLAN_FILE_INVALID"
+  | "PREOPEN_MARGIN_INVALID"
+  | "PREOPEN_MARGIN_NOT_LOOPBACK"
   | "USAGE";
 
 export class ConfigError extends Error {
@@ -162,6 +164,12 @@ export interface BridgeConfig {
    * never printed. connect.ts loads it before any client exists.
    */
   readonly canaryPlanFile: string | null;
+  /**
+   * Loopback-only 0-second pre-open margin
+   * (`SYNC_BRIDGE_PREOPEN_MARGIN_SECONDS=0`). Unset in production.
+   * Non-enumerable, and never printed.
+   */
+  readonly preopenMarginSeconds?: 0;
 }
 
 /** The `status` arguments (src/status/status.ts), each checked against its shape. */
@@ -267,6 +275,8 @@ const REGISTER_FILE_ENV = "SYNC_BRIDGE_REGISTER_FILE";
 const REGISTER_STATUS_ENV = "SYNC_BRIDGE_REGISTER_STATUS";
 const HMAC_KEY_FILE_ENV = "SYNC_BRIDGE_HMAC_KEY_FILE";
 const CANARY_PLAN_FILE_ENV = "SYNC_BRIDGE_CANARY_PLAN_FILE";
+const PREOPEN_MARGIN_ENV = "SYNC_BRIDGE_PREOPEN_MARGIN_SECONDS";
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
 
 const USAGE_TEXT =
   "usage: sync-bridge init --archive-meta <path|-> [--archive-key <key>] | sync-bridge run | " +
@@ -383,6 +393,52 @@ function decodeDatabase(path: string | undefined): string | null {
 
 function withSecret<T extends object, K extends string>(target: T, key: K, value: string): T & Record<K, string> {
   return Object.freeze(Object.defineProperty(target, key, { value, enumerable: false })) as T & Record<K, string>;
+}
+
+/** Host name of a normalised `host:port` or `[ipv6]:port`, never printed. */
+function hostnameOf(hostPort: string): string {
+  if (hostPort.startsWith("[")) {
+    const end = hostPort.indexOf("]");
+    return end === -1 ? hostPort : hostPort.slice(1, end);
+  }
+  const colon = hostPort.lastIndexOf(":");
+  return colon === -1 ? hostPort : hostPort.slice(0, colon);
+}
+
+function hostsOf(raw: string, shape: RegExp, defaultPort: number | null): string[] {
+  const match = shape.exec(raw.trim());
+  if (match === null) return [];
+  return normalizeHosts(match[2]!, defaultPort) ?? [];
+}
+
+/**
+ * SYNC_BRIDGE_PREOPEN_MARGIN_SECONDS may only be unset or exactly `"0"`, and
+ * `"0"` only when every Mongo and Postgres host is loopback. The value is
+ * never echoed.
+ */
+function parsePreopenMargin(
+  env: Readonly<Record<string, string | undefined>>,
+  mongoUri: string,
+  pgUrl: string,
+): 0 | undefined {
+  const raw = env[PREOPEN_MARGIN_ENV]?.trim() ?? "";
+  if (raw === "") return undefined;
+  if (raw !== "0") {
+    throw new ConfigError(
+      "PREOPEN_MARGIN_INVALID",
+      `${PREOPEN_MARGIN_ENV} may only be 0, and only on loopback hosts (value not echoed)`,
+    );
+  }
+  const mongoHosts = hostsOf(mongoUri, MONGO_SHAPE, 27017).map(hostnameOf);
+  const pgHosts = hostsOf(pgUrl, PG_SHAPE, 5432).map(hostnameOf);
+  const hosts = [...mongoHosts, ...pgHosts];
+  if (hosts.length === 0 || hosts.some((host) => !LOOPBACK_HOSTS.has(host))) {
+    throw new ConfigError(
+      "PREOPEN_MARGIN_NOT_LOOPBACK",
+      `${PREOPEN_MARGIN_ENV}=0 is only for loopback Mongo and Postgres hosts (127.0.0.1, localhost, ::1; value not echoed)`,
+    );
+  }
+  return 0;
 }
 
 function parseMongoUri(raw: string | undefined, variable: string = MONGO_ENV): MongoTarget {
@@ -788,7 +844,8 @@ export function parseConfig(argv: readonly string[], env: Readonly<Record<string
   const pg = parsePgUrl(env);
   const register = parseRegisterConfig(env);
   const canary = parseCanaryPlanConfig(env);
-  const config = {
+  const preopenMarginSeconds = parsePreopenMargin(env, mongo.uri, pg.url);
+  const config: BridgeConfig = {
     command: args.command,
     archiveMetaPath: args.archiveMetaPath,
     archiveKey: args.archiveKey,
@@ -803,6 +860,9 @@ export function parseConfig(argv: readonly string[], env: Readonly<Record<string
   Object.defineProperty(config, "registerFile", { value: register.registerFile, enumerable: false });
   Object.defineProperty(config, "hmacKeyFile", { value: register.hmacKeyFile, enumerable: false });
   Object.defineProperty(config, "canaryPlanFile", { value: canary.canaryPlanFile, enumerable: false });
+  if (preopenMarginSeconds === 0) {
+    Object.defineProperty(config, "preopenMarginSeconds", { value: 0, enumerable: false });
+  }
   return Object.freeze(config);
 }
 

@@ -75,6 +75,12 @@ export interface LoadOptions {
    * It sets T0 only when the archive has no oplog (plan §6.1).
    */
   readonly archiveTime?: number;
+  /**
+   * Q4 empty-oplog fallback: skip unique post-load steps as
+   * `deferred-empty-oplog` so I6 does not compare them until
+   * `apply-uniques` after `status --wait-past`.
+   */
+  readonly deferUniques?: boolean;
   /** Milliseconds, monotonic; default performance.now. */
   readonly clock?: () => number;
 }
@@ -548,12 +554,17 @@ export async function loadArchive(options: LoadOptions): Promise<LoadReport> {
     }
     timings.copy_ms = clock() - copyStart;
 
-    // The post-load steps: every one runs and is reported.
+    // The post-load steps: every one runs and is reported. `--defer-uniques`
+    // holds unique builds under the empty-oplog fallback (Q4).
     const postStart = clock();
     for (const step of plan!.postLoad) {
       const base = { kind: step.kind, name: step.name, table: step.table };
       if (step.sql === null) {
         constraints.push({ ...base, result: "SKIPPED", sqlstate: null, reason: step.skip });
+        continue;
+      }
+      if (options.deferUniques === true && step.kind === "unique") {
+        constraints.push({ ...base, result: "SKIPPED", sqlstate: null, reason: "deferred-empty-oplog" });
         continue;
       }
       try {

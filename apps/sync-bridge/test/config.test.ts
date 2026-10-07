@@ -456,6 +456,29 @@ test("NODE_TLS_REJECT_UNAUTHORIZED=0 is PG_TLS_VERIFY_DISABLED: it would turn of
   assert.equal(configCode(["run"], { SYNC_BRIDGE_PG_URL: PG_URL, NODE_TLS_REJECT_UNAUTHORIZED: "0" }), "MONGO_URI_MISSING");
 });
 
+test("SYNC_BRIDGE_PREOPEN_MARGIN_SECONDS=0 is loopback-only and stays off Object.keys", () => {
+  const unset = parseConfig(["run"], ENV);
+  assert.equal(unset.preopenMarginSeconds, undefined);
+  assert.ok(!Object.keys(unset).includes("preopenMarginSeconds"));
+  assert.equal(configCode(["run"], { ...ENV, SYNC_BRIDGE_PREOPEN_MARGIN_SECONDS: "0" }), "PREOPEN_MARGIN_NOT_LOOPBACK");
+  assert.equal(configCode(["run"], { ...ENV, SYNC_BRIDGE_PREOPEN_MARGIN_SECONDS: "1" }), "PREOPEN_MARGIN_INVALID");
+  assert.equal(configCode(["run"], { ...ENV, SYNC_BRIDGE_PREOPEN_MARGIN_SECONDS: "86400" }), "PREOPEN_MARGIN_INVALID");
+  const loopback = parseConfig(["run"], {
+    SYNC_BRIDGE_MONGO_URI: "mongodb://127.0.0.1:27017/gogocash?replicaSet=rs0",
+    SYNC_BRIDGE_PG_URL: "postgresql://localhost:5432/gogocash?sslmode=verify-full",
+    SYNC_BRIDGE_PREOPEN_MARGIN_SECONDS: "0",
+  });
+  assert.equal(loopback.preopenMarginSeconds, 0);
+  assert.ok(!Object.keys(loopback).includes("preopenMarginSeconds"));
+  assert.ok(!JSON.stringify(loopback).includes("preopenMarginSeconds"));
+  const ipv6 = parseConfig(["run"], {
+    SYNC_BRIDGE_MONGO_URI: "mongodb://[::1]:27017/gogocash?replicaSet=rs0",
+    SYNC_BRIDGE_PG_URL: "postgresql://127.0.0.1:5432/gogocash?sslmode=verify-full",
+    SYNC_BRIDGE_PREOPEN_MARGIN_SECONDS: "0",
+  });
+  assert.equal(ipv6.preopenMarginSeconds, 0);
+});
+
 test("a verified Postgres URL with absolute file parameters or a well-formed escape still parses, trimmed", () => {
   const expected = parseConfig(["run"], ENV).pg.fingerprint;
   for (const url of [
