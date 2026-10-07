@@ -9,12 +9,12 @@
 import { G4EvidenceError, RUN_ID_PATTERN, type DrillPass } from "./g4.ts";
 import { asJsonObject, httpErrorCode, parseJsonValue, type G4Http } from "./g4-http.ts";
 
-export const G4_DEPOT_API = "https://api.depot.dev";
+const G4_DEPOT_API = "https://api.depot.dev";
 export const G4_DEPOT_LIST_URL = `${G4_DEPOT_API}/depot.ci.v1.CIService/ListWorkflows`;
 export const G4_DEPOT_GET_URL = `${G4_DEPOT_API}/depot.ci.v1.CIService/GetWorkflow`;
 export const G4_DEPOT_REPO = "mygogocash/gogocash-monorepo";
 export const G4_DRILL_WORKFLOW_PATH = ".depot/workflows/mongo-restore-drill.yml";
-export const G4_DRILL_WORKFLOW_NAME_FILTER = "mongo-restore-drill.yml";
+const G4_DRILL_WORKFLOW_NAME_FILTER = "mongo-restore-drill.yml";
 
 const MAX_DETAIL_LOOKUPS = 3;
 

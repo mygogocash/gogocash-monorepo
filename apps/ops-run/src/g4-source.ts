@@ -36,8 +36,6 @@ export const G4_FORWARDED_ENV = [
   G4_BUCKET_ACCESS_KEY_ENV,
 ] as const;
 
-export type G4SourceKind = "unconfigured" | "depot" | "github" | "bucket" | "invalid";
-
 export type G4SourceConfig =
   | { readonly kind: "unconfigured" }
   | { readonly kind: "depot"; readonly token: string }

@@ -13,10 +13,10 @@ import { G4EvidenceError, RUN_ID_PATTERN, type DrillPass } from "./g4.ts";
 import { asJsonObject, httpErrorCode, parseJsonValue, type G4Http } from "./g4-http.ts";
 
 export const G4_BUCKET_OBJECT_DEFAULT = "g4/mongo-restore-drill.json";
-export const G4_BUCKET_RECORD_KIND = "mongo-restore-drill";
-export const G4_BUCKET_RECORD_VERSION = 1;
+const G4_BUCKET_RECORD_KIND = "mongo-restore-drill";
+const G4_BUCKET_RECORD_VERSION = 1;
 export const G4_BUCKET_REGION = "auto";
-export const G4_R2_HOST_SUFFIX = ".r2.cloudflarestorage.com";
+const G4_R2_HOST_SUFFIX = ".r2.cloudflarestorage.com";
 /** Cloudflare account ids are 32 hex; refuse dots so the host cannot be steered. */
 export const G4_BUCKET_ACCOUNT = /^[a-f0-9]{32}$/;
 export const G4_BUCKET_NAME = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/;
@@ -88,7 +88,7 @@ export function formatG4BucketRecord(pass: DrillPass): string {
   })}\n`;
 }
 
-export function parseG4BucketRecord(text: string): DrillPass | null {
+function parseG4BucketRecord(text: string): DrillPass | null {
   const body = asJsonObject(parseJsonValue(text));
   for (const key of Object.keys(body)) {
     if (!RECORD_KEYS.has(key)) throw new G4EvidenceError("G4_EVIDENCE_MALFORMED", "the bucket drill record held an unexpected key");
