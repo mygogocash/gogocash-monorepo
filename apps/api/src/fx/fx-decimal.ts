@@ -17,7 +17,7 @@ const EXACT_ZERO: ExactRate = Object.freeze({ units: 0n, scale: 0 });
 const PLAIN_DECIMAL = /^(-?)(\d+)(?:\.(\d+))?$/;
 const TEN = 10n;
 /** Half-up quotient scale for FX crosses — well past ingest's 1e-6 money step. */
-export const FX_CROSS_SCALE = 18;
+const FX_CROSS_SCALE = 18;
 
 const QUOTE_UNIT_IN_NAME =
   /\(\s*([0-9]{1,3}(?:,[0-9]{3})+|[1-9][0-9]*)\s+[A-Za-z\u0E00-\u0E7F]/;
