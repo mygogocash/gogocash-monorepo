@@ -17,6 +17,7 @@ import {
   OfferDocument,
   type OfferSource,
 } from 'src/offer/schemas/offer.schema';
+import { TRACKING_TAP_DROP_COUNTS_COLLECTION } from 'src/tracking-tap/schemas/tracking-tap-drop-count.schema';
 import {
   FAILED_TAPS_READER,
   type FailedTapsReader,
@@ -92,6 +93,8 @@ export interface OpsDailyReportInput {
   readonly failedTaps: FailedTapsReport | null;
   /** #3133 C1 — Involve notice totals for yesterday. */
   readonly involveNotices: PartnerNoticeDailyTotal | null;
+  /** #3109 — queue-full drop count for yesterday; null when unread. */
+  readonly droppedTaps?: number | null;
 }
 
 interface ClaimGroupRow {
@@ -237,7 +240,14 @@ export function buildOpsDailyReport(input: OpsDailyReportInput): {
     }
   }
 
-  // 4. Involve notice outcomes yesterday (#3133 C1).
+  // 4. #3109 — taps dropped when the write queue was saturated.
+  if (input.droppedTaps === null) {
+    vars.droppedTaps = COULD_NOT_READ;
+  } else if (typeof input.droppedTaps === 'number') {
+    vars.droppedTaps = String(input.droppedTaps);
+  }
+
+  // 5. Involve notice outcomes yesterday (#3133 C1).
   if (!input.involveNotices) {
     vars.involveNotices = COULD_NOT_READ;
   } else {
@@ -263,7 +273,7 @@ export function buildOpsDailyReport(input: OpsDailyReportInput): {
  * into the email, the same rule as the stuck-mint alert.
  *
  * Each section is read on its own: one failing query prints "Could not be
- * read" in its place and the other two still go out.
+ * read" in its place and the others still go out.
  */
 @Injectable()
 export class OpsDailyReportService {
@@ -281,26 +291,34 @@ export class OpsDailyReportService {
   ): Promise<{ status: 'sent' | 'skipped' | 'failed' }> {
     const window = bangkokDayWindow(now);
     const yesterdayKey = bangkokDayKey(window.yesterdayStart);
-    const [claims, refresh, failedTaps, involveNotices] = await Promise.all([
-      this.section('unsent claims', () => this.readUnsentClaims()),
-      this.section('multi-partner refresh', () =>
-        this.readRefresh(window.todayStart),
-      ),
-      this.section('failed taps', () =>
-        this.taps.failedTaps({
-          from: window.yesterdayStart,
-          to: window.todayStart,
-        }),
-      ),
-      this.section('involve notices', () =>
-        this.partnerNotices.dailyTotals('involve', yesterdayKey, now),
-      ),
-    ]);
+    const [claims, refresh, failedTaps, droppedTaps, involveNotices] =
+      await Promise.all([
+        this.section('unsent claims', () => this.readUnsentClaims()),
+        this.section('multi-partner refresh', () =>
+          this.readRefresh(window.todayStart),
+        ),
+        this.section('failed taps', () =>
+          this.taps.failedTaps({
+            from: window.yesterdayStart,
+            to: window.todayStart,
+          }),
+        ),
+        // #3109 — collection-name read (same pattern as failed taps / claims).
+        // Do not import TrackingTapModule: OpsAlertModule must stay free of
+        // TrackingTapModel so its wiring specs can compile without a live DB.
+        this.section('dropped taps', () =>
+          this.readDroppedTaps(window.yesterdayStart),
+        ),
+        this.section('involve notices', () =>
+          this.partnerNotices.dailyTotals('involve', yesterdayKey, now),
+        ),
+      ]);
 
     const { vars, table } = buildOpsDailyReport({
       claims,
       refresh,
       failedTaps,
+      droppedTaps,
       involveNotices,
     });
     // Sent every day, including a quiet one: the report arriving is how the
@@ -331,6 +349,23 @@ export class OpsDailyReportService {
       );
       return null;
     }
+  }
+
+  /**
+   * #3109 — durable counter of taps dropped when the write queue was full.
+   * Keys match TrackingTapService's Bangkok-day `day` field (YYYY-MM-DD).
+   */
+  private async readDroppedTaps(yesterdayStart: Date): Promise<number> {
+    const day = new Date(yesterdayStart.getTime() + BANGKOK_OFFSET_MS)
+      .toISOString()
+      .slice(0, 10);
+    const row = await this.offerModel.db
+      .collection<{ day: string; count: number }>(
+        TRACKING_TAP_DROP_COUNTS_COLLECTION,
+      )
+      .findOne({ day });
+    const count = Number(row?.count);
+    return Number.isFinite(count) && count > 0 ? count : 0;
   }
 
   /** Claims at New (`pending`), grouped per shop. Never a member field. */

@@ -91,7 +91,13 @@ function harness(opts?: {
       return opts?.claims ?? CLAIM_GROUPS;
     },
   }));
-  const collection = jest.fn(() => ({ aggregate }));
+  // #3109 — drop-count collection is read by name (findOne), not aggregate.
+  const collection = jest.fn((name: string) => {
+    if (name === 'tracking_tap_drop_counts') {
+      return { findOne: async () => null };
+    }
+    return { aggregate };
+  });
   const find = jest.fn(() => ({
     select: () => ({
       lean: () => ({
@@ -174,6 +180,7 @@ describe('OpsDailyReportService.sendDailyReport', () => {
       refreshFailed: '1',
       refreshNotRun: '1',
       failedTaps: 'Not available yet',
+      droppedTaps: '0',
       involveNotices: '12',
       involveNoticesSaved: '10',
       involveNoticesHeld: '1',

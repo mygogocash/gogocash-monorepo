@@ -1,0 +1,139 @@
+{
+  "contract_version": 2,
+  "transform_version": 0,
+  "relation": "v1",
+  "namespace": {
+    "db": null,
+    "collection": "tracking_tap_drop_counts"
+  },
+  "source": "code",
+  "code_refs": [
+    {
+      "file": "apps/api/src/ops-alert/ops-daily-report.service.ts",
+      "symbol": "TRACKING_TAP_DROP_COUNTS_COLLECTION",
+      "kind": "raw-collection"
+    },
+    {
+      "file": "apps/api/src/tracking-tap/schemas/tracking-tap-drop-count.schema.ts",
+      "symbol": "TrackingTapDropCountSchema",
+      "kind": "createForClass"
+    }
+  ],
+  "options": {
+    "timestamps": false,
+    "autoIndex": true,
+    "versionKey": false,
+    "strict": true,
+    "collection_resolution": "explicit"
+  },
+  "paths": [
+    {
+      "segments": [
+        "_id"
+      ],
+      "declared_types": [
+        "objectId"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "count"
+      ],
+      "declared_types": [
+        "double",
+        "int"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": true,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "min",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/tracking-tap/schemas/tracking-tap-drop-count.schema.ts#TrackingTapDropCountSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/tracking-tap/schemas/tracking-tap-drop-count.schema.ts#TrackingTapDropCountSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "day"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/tracking-tap/schemas/tracking-tap-drop-count.schema.ts#TrackingTapDropCountSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "updated_at"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/tracking-tap/schemas/tracking-tap-drop-count.schema.ts#TrackingTapDropCountSchema"
+        }
+      ],
+      "source": "code"
+    }
+  ],
+  "indexes": [
+    {
+      "name": "tracking_tap_drop_day_unique_v1",
+      "key": [
+        [
+          "day",
+          1
+        ]
+      ],
+      "unique": true,
+      "sparse": false,
+      "source": "code",
+      "autoIndex_effective": true
+    }
+  ],
+  "collection_disposition": "migrate"
+}

@@ -138,6 +138,7 @@ import {
 import { syncOfferTopBrandMembership } from './top-brand-membership';
 import { MISSION_ORDER_SCHEMA_VERSION } from './schemas/missing-order.schema';
 import { TrackingTap } from 'src/tracking-tap/schemas/tracking-tap.schema';
+import { TrackingTapService } from 'src/tracking-tap/tracking-tap.service';
 import {
   offerDeleteBlockedBody,
   offerHistoryFilters,
@@ -693,6 +694,14 @@ export class OfferService implements OnApplicationBootstrap {
    */
   @InjectModel(TrackingTap.name)
   private readonly trackingTapModel!: Model<TrackingTap>;
+
+  /**
+   * #3109 — optional tap service for copying the latest tap onto a new
+   * missing-order claim. Property-injected for constructor-arity reasons.
+   */
+  @Optional()
+  @Inject(TrackingTapService)
+  private readonly trackingTaps?: TrackingTapService;
 
   /**
    * Live country registry for public CMS `?country=` accept. Optional so
@@ -3145,6 +3154,12 @@ export class OfferService implements OnApplicationBootstrap {
     }
     const evidenceRefs = storedEvidenceRefs;
 
+    // #3109 — copy the member's latest success tap onto the claim so the
+    // secured chain survives tap TTL cleanup.
+    const tapSnapshot = await this.trackingTaps?.latestTapSnapshot(
+      user_id,
+      Number.isFinite(providerOfferId) ? providerOfferId : undefined,
+    );
     const missingOrder = new this.missionOrderModel({
       user_id: userObjectId,
       offer_id: offerObjectId,
@@ -3168,8 +3183,12 @@ export class OfferService implements OnApplicationBootstrap {
         payload.offer_id,
         orderId,
       ),
+      ...(tapSnapshot ?? {}),
     });
     const saved = await missingOrder.save();
+    if (tapSnapshot?.tap_id && saved?._id) {
+      void this.trackingTaps?.linkClaim(tapSnapshot.tap_id, saved._id);
+    }
     if (this.analytics) {
       const daysSincePurchase = Math.floor(
         (Date.now() - purchaseDate.getTime()) / (24 * 60 * 60 * 1000),

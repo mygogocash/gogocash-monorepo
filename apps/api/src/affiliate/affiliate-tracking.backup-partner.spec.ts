@@ -31,6 +31,13 @@ describe('AffiliateTrackingService backup partner (#2880)', () => {
   };
   const PRIMARY_LINK = 'https://invol.co/primary';
   const BACKUP_LINK = 'https://atsrv.example/backup';
+  /** #3109 — mintForUserWithinBudget always stamps aff_sub3 after mint. */
+  const stamped = (base: string) =>
+    expect.stringMatching(
+      new RegExp(
+        `^${base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\?aff_sub3=t_[0-9a-f]{24}$`,
+      ),
+    );
 
   const previousFlag = process.env[BACKUP_PARTNER_ENABLED_ENV];
   beforeEach(() => {
@@ -160,7 +167,7 @@ describe('AffiliateTrackingService backup partner (#2880)', () => {
 
     await expect(
       service.mintForUserWithinBudget(primaryRequest, userId, 1_500),
-    ).resolves.toEqual({ status: 'ready', deeplink: BACKUP_LINK });
+    ).resolves.toEqual({ status: 'ready', deeplink: stamped(BACKUP_LINK) });
     await settle();
 
     expect(resolver.findBackup).toHaveBeenCalledWith(
@@ -206,7 +213,7 @@ describe('AffiliateTrackingService backup partner (#2880)', () => {
 
     await expect(
       service.mintForUserWithinBudget(primaryRequest, userId, 1_500, client),
-    ).resolves.toEqual({ status: 'ready', deeplink: BACKUP_LINK });
+    ).resolves.toEqual({ status: 'ready', deeplink: stamped(BACKUP_LINK) });
     await settle();
 
     expect(taps.recordFailure).toHaveBeenCalledWith(
@@ -238,7 +245,7 @@ describe('AffiliateTrackingService backup partner (#2880)', () => {
     const { service, backup, resolver } = build({});
     await expect(
       service.mintForUserWithinBudget(primaryRequest, userId, 1_500),
-    ).resolves.toEqual({ status: 'ready', deeplink: PRIMARY_LINK });
+    ).resolves.toEqual({ status: 'ready', deeplink: stamped(PRIMARY_LINK) });
     expect(resolver.findBackup).not.toHaveBeenCalled();
     expect(backup.mintTrackingLink).not.toHaveBeenCalled();
   });
@@ -322,7 +329,7 @@ describe('AffiliateTrackingService backup partner (#2880)', () => {
 
     await expect(
       service.mintForUserWithinBudget(primaryRequest, userId, 1_500),
-    ).resolves.toEqual({ status: 'ready', deeplink: BACKUP_LINK });
+    ).resolves.toEqual({ status: 'ready', deeplink: stamped(BACKUP_LINK) });
     expect(primary.mintTrackingLink).not.toHaveBeenCalled();
     expect(backup.mintTrackingLink).toHaveBeenCalledTimes(1);
     expect(taps.recordFailure).toHaveBeenCalledWith(
@@ -399,11 +406,11 @@ describe('AffiliateTrackingService backup partner (#2880)', () => {
 
     await expect(a).resolves.toEqual({
       status: 'ready',
-      deeplink: BACKUP_LINK,
+      deeplink: stamped(BACKUP_LINK),
     });
     await expect(b).resolves.toEqual({
       status: 'ready',
-      deeplink: BACKUP_LINK,
+      deeplink: stamped(BACKUP_LINK),
     });
     expect(backup.mintTrackingLink).toHaveBeenCalledTimes(1);
   });

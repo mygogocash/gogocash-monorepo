@@ -174,10 +174,11 @@ export const MONEY_FIELD_INVENTORY: readonly MoneyFieldEntry[] = [
   // ── conversions (W7 money core; ledger currency THB or USD) ──────────────
   ...(
     [
-      ['sale_amount', 202, 'Order value reported by the network.'],
-      ['payout', 205, 'Cashback credited to the member.'],
-      ['base_payout', 208, 'Base component of payout.'],
-      ['bonus_payout', 211, 'Bonus component of payout.'],
+      // Lines shift when #3109 tap_* and #3131 rejection_reason_type land above the money block.
+      ['sale_amount', 221, 'Order value reported by the network.'],
+      ['payout', 224, 'Cashback credited to the member.'],
+      ['base_payout', 227, 'Base component of payout.'],
+      ['bonus_payout', 230, 'Bonus component of payout.'],
     ] as const
   ).map(([field, line, note]): MoneyFieldEntry => ({
     collection: 'conversions',
@@ -197,22 +198,22 @@ export const MONEY_FIELD_INVENTORY: readonly MoneyFieldEntry[] = [
     collection: 'conversions',
     field: 'upsize_max_cap_snapshot',
     assetScale: byCurrency('catalog_currency', MARKET_SCALES),
-    source: `${CONVERSION}:158`,
+    source: `${CONVERSION}:177`,
     note: 'Upsize-event Max cap saved at intake (#2845), in the catalogue currency like catalog_max_cap.',
   },
   {
     collection: 'conversions',
     field: 'terms_max_cap',
     assetScale: byCurrency('currency', LEDGER_SCALES),
-    source: `${CONVERSION}:176`,
+    source: `${CONVERSION}:195`,
     note: 'Purchase-time Max cap snapshot (#3106). Omitted when the purchase was fee-only.',
   },
   ...(
     [
-      ['original_sale_amount', 223],
-      ['original_payout', 226],
-      ['original_base_payout', 229],
-      ['original_bonus_payout', 232],
+      ['original_sale_amount', 242],
+      ['original_payout', 245],
+      ['original_base_payout', 248],
+      ['original_bonus_payout', 251],
     ] as const
   ).map(([field, line]): MoneyFieldEntry => ({
     collection: 'conversions',
@@ -225,8 +226,8 @@ export const MONEY_FIELD_INVENTORY: readonly MoneyFieldEntry[] = [
     collection: 'conversions',
     field: 'legacy_point_amount',
     assetScale: POINTS,
-    // Line moves when terms_* / rejection_reason_type land above it.
-    source: `${CONVERSION}:440`,
+    // Line moves when #3106 terms_*, #3109 tap_*, and #3131 rejection_reason_type land above it.
+    source: `${CONVERSION}:459`,
     note: 'Legacy purchase points pinned by the reconciliation writer.',
   },
 

@@ -9,6 +9,7 @@ import {
   TrackingTap,
   TrackingTapSchema,
 } from 'src/tracking-tap/schemas/tracking-tap.schema';
+import { TrackingTapModule } from 'src/tracking-tap/tracking-tap.module';
 import { JwtService } from '@nestjs/jwt';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { TasksService } from './tasksService';
@@ -98,6 +99,8 @@ import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
     AffiliateModule,
     // TasksService (the offer-sync cron) injects OfferPendingReviewAlertService.
     OpsAlertModule,
+    // #3109 — claim create copies the latest tap snapshot via TrackingTapService.
+    TrackingTapModule,
     CountriesModule,
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
