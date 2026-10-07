@@ -14,7 +14,7 @@ The [production runbook](./d4-production-runbook.md) starts after that exit
 and [decision 9](./zero-loss-plan.md#decision-9).
 
 **Status:** draft. Nothing here has been run. Its commands and the state of
-the repository work it names were checked against main on 2026-10-05.
+the repository work it names were checked against main on 2026-10-07.
 
 **Who runs what.** The founder runs every step. The agent drafted this
 runbook, never connects to mongo-preview, `gogocash-preview` or any preview
@@ -51,10 +51,10 @@ until its slice merges or its spike or rehearsal records a result.
 | The lag-0 barrier wait as a command | Section 10 | Built: `sync-bridge wait-barrier` (`apps/sync-bridge/src/flip/wait-command.ts`); `waitForBarrier` is the library (#3247) |
 | The Nest driver fence, report then enforce | Section 10 | Not built; no issue tracks it |
 | The G6 Mongo fence and unfence in `ops-run` | Section 10 | Not built (#3042 S6), after the preview G6 identities (#3015) |
-| The flip and rollback preflight | Section 10 | `apps/sync-bridge/src/flip/preflight.ts` is a library (#3242); no command yet (#3016 V6) |
-| The flip planner, the rollback planner and `reverse-run` | Section 10 | Built as libraries (#3280); CLI wiring is a #3016 follow-up |
-| The stray-write detector wired into the forward run | Section 10 | Not built (#3016 V5b); the detector core is merged (#3259) |
-| The erasure ledger replay (I9) | Section 10, rollback step 9 | Not built (#3016 FD-ERASURE) |
+| The flip and rollback preflight | Section 10 | Library built (`apps/sync-bridge/src/flip/preflight.ts`, #3242). CLI not built; #3016 is closed — needs owner issue under epic #3009 |
+| The flip planner, the rollback planner and `reverse-run` | Section 10 | `reverse-run` built (#3282). Flip and rollback planners built as libraries (#3280); CLI wiring not built; #3016 is closed — needs owner issue under epic #3009 |
+| The stray-write detector wired into the forward run | Section 10 | Built (#3291, merged 2026-10-06); detector core #3259 |
+| The erasure ledger replay (I9) | Section 10, rollback step 9 | Not built; #3016 is closed — needs owner issue under epic #3009 (was #3016 FD-ERASURE) |
 | Railway: running a one-off bridge command with the service's variables | Sections 6 and 7 | UNVERIFIED. The bridge image's main process is `run`, not an idle shell as in ops-run |
 | Railway: stopping a service for an hour and restarting the same deployment | Section 8 | UNVERIFIED; prove it in this run ([cutover runbook](./cutover-runbook.md#what-is-not-built-or-proven-yet), `railway down` rows) |
 | PlanetScale: triggering a primary failover, and its error window | Section 9 | UNVERIFIED, spike S2 |
@@ -450,8 +450,10 @@ One drill with the reverse mirror and the stray-write detector, on one group
 the founder picks (founder question 6), in the order of plan
 [§8](./zero-loss-plan.md#8-route-a-per-domain-flip-the-approved-strangler-default)
 and [§8.1](./zero-loss-plan.md#81-reverse-mirror-specification-both-routes-built-in-the-foundation).
-Most of its commands are not built (section 0), so the drill waits for #3016
-V5b, V6 and W1, #3042 S6 and the driver fence. The
+`reverse-run` and the stray-write detector wiring are built (section 0).
+The drill still waits for the flip/rollback CLI (libraries only; #3016 is
+closed — needs owner issue under epic #3009), #3042 S6 and the driver fence.
+The
 [cutover runbook's per-wave variant](./cutover-runbook.md#11-route-a-the-per-wave-variant)
 uses the same order. Every step is Gate 2.
 
@@ -469,21 +471,22 @@ uses the same order. Every step is Gate 2.
 | --- | --- | --- |
 | 4 | Barrier lag 0: write a barrier, then wait until the bridge has applied it | `ops-run sync-barrier --apply` as `ops_barrier` (built, [the sync barrier](../../apps/ops-run/README.md#the-sync-barrier)); `sync-bridge wait-barrier --id <barrier_id> --operation-time 'Timestamp(<t>, <i>)' --timeout <seconds> --database <name>` (from `SYNC_BRIDGE_PG_URL` only) |
 | 5 | Record `T_switch` | By hand, in the drill's entry |
-| 6 | Stop forward apply for the flipped groups | `pauseForward` in `apps/sync-bridge/src/apply/ownership.ts` is a library (#3239); the flip planner calls it (#3016 V6b) |
-| 7 | Capture triggers enabled and the outbox empty for the group | The preflight library (#3242); its command is #3016 V6 |
-| 8 | Flip the `sync.ownership` rows, and switch the routes, the side-effect jobs and the TTL purges | The flip planner (#3016 V6b) |
+| 6 | Stop forward apply for the flipped groups | `pauseForward` in `apps/sync-bridge/src/apply/ownership.ts` is a library (#3239); the flip planner calls it (library #3280; CLI needs owner issue under epic #3009) |
+| 7 | Capture triggers enabled and the outbox empty for the group | The preflight library (#3242); CLI needs owner issue under epic #3009 |
+| 8 | Flip the `sync.ownership` rows, and switch the routes, the side-effect jobs and the TTL purges | The flip planner library (#3280); CLI needs owner issue under epic #3009 |
 | 9 | Deploy | The founder's deploy |
-| 10 | Start the consumer, with the stray-write detector reading the flipped namespaces | `reverse-run` (#3016 W1) and the detector wiring (#3016 V5b) |
+| 10 | Start the consumer, with the stray-write detector reading the flipped namespaces | `reverse-run` built (#3282); detector wiring built (#3291) |
 
 How long the drill holds the flip before the rollback is founder question 5;
 plan §8 soaks a real wave's flip for 14 days on preview.
 
-**Rollback, plan §8 steps 1 to 9.** The rollback planner (#3016 V6c) is not
-built; each step names what exists:
+**Rollback, plan §8 steps 1 to 9.** The rollback planner is a library
+(#3280); its CLI is not built (#3016 is closed — needs owner issue under
+epic #3009). Each step names what exists:
 
 1. Fence Postgres: REVOKE the app role's DML, then `pg_terminate_backend`.
    The fence SQL is UNVERIFIED on PlanetScale (spike S7).
-2. Drain the outbox to 0 and verify (`reverse-run`, #3016 W1).
+2. Drain the outbox to 0 and verify (`reverse-run`, built #3282).
 3. Record `T_rb` after the last mirror write; stop the consumer; disable the
    group's enqueue triggers.
 4. Disable the group's Postgres TTL purges.
@@ -498,7 +501,8 @@ built; each step names what exists:
    the rollback planner sets from the checkpoint. Otherwise run the
    per-group re-seed ([plan §7.3](./zero-loss-plan.md#73-resume-failure-and-re-seed)),
    which is not automated. Never resume a pre-flip token.
-9. Replay the erasure ledger (I9): not built (#3016 FD-ERASURE).
+9. Replay the erasure ledger (I9): not built; #3016 is closed — needs owner
+   issue under epic #3009 (was #3016 FD-ERASURE).
 
 After the rollback, `status --wait-lag-zero` returns 0 and the next exact
 night has 0 unplanned diffs. Ledger: proposed step `d4p-flip-drill`, whose
@@ -551,7 +555,7 @@ founder's approval (founder question 7).
 | `g1-processor-transfer-update` | The founder, as a preview entry | gating (or via W-1) | 1 |
 | `g2-branch-protection` | The founder, as a preview entry | gating (or via W-1) | 1 |
 | `w-1-synthetic-only-preview-waiver` | The founder, preview only, synthetic data only | gating alternative to G1/G2 | 1 |
-| `d4p-preview-decisions` | The founder, K-D2–K-D9 defaults | not read (K-D4 blocks create) | checklist |
+| `d4p-preview-decisions` | The founder, K-D2–K-D9 defaults | not read by the tracker; K-D4 still open (ordering conflict: preview created before K-D4) | checklist |
 | `oplog-retention` | The `ops-run oplog-retention` apply | not read | 2 |
 | `d4p-preimage-storage` (proposed) | The founder, from the two `preimage-storage` records | not read | 3 |
 | `images-on` | Each `ops-run images-on` apply, one per database | gating | 3 |
