@@ -611,6 +611,50 @@ describe('ConversionIngestService', () => {
       expect(captured[0].flag_reason).toBe('unmatched_attribution');
     });
 
+    it('given a prior reviewed release > re-read does not re-quarantine (#3108)', async () => {
+      const { service, captured } = buildService(false, undefined, {
+        conversion_id: '999',
+        raw: {
+          released_at: '2026-10-02T10:00:00.000Z',
+          released_by: 'ops@gogocash.co',
+          original_conversion_status: 'approved',
+        },
+      });
+      await service.upsertFromPostback(query);
+      expect(captured[0].conversion_status).toBe('approved');
+      expect(captured[0].flag_reason).toBeUndefined();
+      expect(captured[0].raw).toEqual(
+        expect.objectContaining({
+          released_at: '2026-10-02T10:00:00.000Z',
+          released_by: 'ops@gogocash.co',
+          original_conversion_status: 'approved',
+        }),
+      );
+    });
+
+    it('given a prior claim-attach > untagged re-read stays attributed (#3108)', async () => {
+      const { service, captured } = buildService(false, undefined, {
+        conversion_id: '999',
+        raw: {
+          claim_attached_at: '2026-10-02T10:00:00.000Z',
+          claim_attached_by: 'ops@gogocash.co',
+          claim_attached_user_id: USER_HEX,
+        },
+      });
+      await service.upsertFromPostback({
+        ...query,
+        aff_sub: '',
+      });
+      expect(captured[0].conversion_status).toBe('approved');
+      expect(captured[0].aff_sub1).toBe(`user_id:${USER_HEX}`);
+      expect(captured[0].raw).toEqual(
+        expect.objectContaining({
+          claim_attached_user_id: USER_HEX,
+          claim_attached_by: 'ops@gogocash.co',
+        }),
+      );
+    });
+
     /**
      * #1874 moved the alert OUT of ingest.
      *

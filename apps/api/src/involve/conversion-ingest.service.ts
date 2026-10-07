@@ -33,6 +33,11 @@ import {
   CLAIM_ATTACHED_USER_ID,
   readClaimAttachedUserId,
 } from './claim-attach-unattributed';
+import {
+  preserveTeamDecisionStamps,
+  readTeamAttributionDecision,
+  type TeamAttributionDecision,
+} from './team-attribution-decision';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { amountBand } from '@gogocash/analytics-schema';
 import { NotificationService } from 'src/notification/notification.service';
@@ -532,16 +537,18 @@ export class ConversionIngestService {
     // it must never select another network's attribution receipt.
     delete providerConversion.source;
     const source = trustedSource;
-    // #3103 / #3108 — a durable claim-attach decision survives partner re-reads
-    // that still carry no tag. Without this, Re-sync re-quarantines as
-    // unattributed_manual_link within 12h and undoes the credit.
-    const claimAttachedUserId = await this.resolveClaimAttachedUserId(
-      providerConversion.conversion_id,
-    );
+    // #3103 / #3108 — durable release / claim-attach decisions survive partner
+    // re-reads that would otherwise re-quarantine within the ~12h sync window.
+    const { decision: teamDecision, existingRaw } =
+      await this.loadPersistedTeamAttributionDecision(
+        providerConversion.conversion_id,
+      );
     const providerAffSub =
       typeof providerConversion.aff_sub1 === 'string'
         ? providerConversion.aff_sub1
         : undefined;
+    const claimAttachedUserId =
+      teamDecision?.kind === 'claim_attached' ? teamDecision.userId : null;
     const affSub = claimAttachedUserId
       ? affSub1ForUserId(claimAttachedUserId)
       : providerAffSub;
@@ -560,8 +567,9 @@ export class ConversionIngestService {
     })) as Record<string, unknown>;
 
     let matched = false;
-    if (claimAttachedUserId) {
-      // Operator claim-attach is the attribution receipt for an untagged row.
+    if (teamDecision) {
+      // Reviewed release or claim-attach is the attribution receipt for this
+      // row — re-running the mint check would undo the team's decision.
       matched = true;
     } else if (claimedUserId && Number.isSafeInteger(offerId) && offerId > 0) {
       matched = await this.hasIssuedMint(
@@ -589,19 +597,20 @@ export class ConversionIngestService {
         : UNMATCHED_ATTRIBUTION_REASON,
     );
     const guarded = applyPostbackIntegrityQuarantine(attributed);
+    const withDecisions = preserveTeamDecisionStamps(guarded, existingRaw);
     const rawBase =
-      guarded.raw &&
-      typeof guarded.raw === 'object' &&
-      !Array.isArray(guarded.raw)
-        ? (guarded.raw as Record<string, unknown>)
+      withDecisions.raw &&
+      typeof withDecisions.raw === 'object' &&
+      !Array.isArray(withDecisions.raw)
+        ? (withDecisions.raw as Record<string, unknown>)
         : {};
     const receipted =
-      matched && guarded.conversion_status !== QUARANTINE_STATUS
+      matched && withDecisions.conversion_status !== QUARANTINE_STATUS
         ? {
-            ...guarded,
+            ...withDecisions,
             raw: { ...rawBase, attribution_receipt_source: source },
           }
-        : guarded;
+        : withDecisions;
 
     return this.upsertConversion(receipted, lifecycleOptions);
   }
@@ -691,6 +700,21 @@ export class ConversionIngestService {
       return 'skipped';
     }
 
+    // #3108 — honor durable release / claim-attach before the mint gate so a
+    // partner re-postback cannot undo a reviewed decision.
+    const { decision: teamDecision, existingRaw } =
+      await this.loadPersistedTeamAttributionDecision(payload.conversion_id);
+    const claimAttachedUserId =
+      teamDecision?.kind === 'claim_attached' ? teamDecision.userId : null;
+    const effectiveAffSub = claimAttachedUserId
+      ? affSub1ForUserId(claimAttachedUserId)
+      : affSub;
+    const effectiveClaimedUserId =
+      claimAttachedUserId ?? parseUserIdFromAffSub1(effectiveAffSub);
+    if (claimAttachedUserId) {
+      payload.aff_sub1 = effectiveAffSub;
+    }
+
     const manualProviderBound =
       Number.isInteger(providerOfferId) &&
       (await this.hasManualProviderBinding(providerOfferId, merchantId));
@@ -699,7 +723,7 @@ export class ConversionIngestService {
     if (
       manualActivation === null &&
       !manualIdentityMatches &&
-      claimedUserId !== null &&
+      effectiveClaimedUserId !== null &&
       affSub2 &&
       OBJECT_ID_HEX_24.test(affSub2)
     ) {
@@ -714,7 +738,12 @@ export class ConversionIngestService {
     }
 
     let matched = false;
-    if (claimedUserId !== null && typeof payload.offer_id === 'number') {
+    if (teamDecision) {
+      matched = true;
+    } else if (
+      effectiveClaimedUserId !== null &&
+      typeof payload.offer_id === 'number'
+    ) {
       if (manualProviderBound) {
         // A provider identity bound to a manual catalogue row must never
         // downgrade to an ordinary/Xtra mint and therefore to the provider or
@@ -723,7 +752,7 @@ export class ConversionIngestService {
         matched = manualIdentityMatches || persistedManualIdentityMatches;
       } else {
         matched = await this.hasIssuedMint(
-          claimedUserId,
+          effectiveClaimedUserId,
           payload.offer_id,
           'involve',
           merchantId,
@@ -740,8 +769,8 @@ export class ConversionIngestService {
     const attributed = applyAttributionQuarantine(
       attributionCandidate,
       matched,
-      claimedUserId === null
-        ? isGuestAffSub(affSub)
+      effectiveClaimedUserId === null
+        ? isGuestAffSub(effectiveAffSub)
           ? UNATTRIBUTED_GUEST_REASON
           : UNATTRIBUTED_LINK_REASON
         : UNMATCHED_ATTRIBUTION_REASON,
@@ -749,7 +778,10 @@ export class ConversionIngestService {
     // Soft mapper flags (amount_out_of_range) and forgeable offer_name values
     // must still leave conversion_status != approved — attribution alone keeps
     // a matched mint through with flagged:true, which balance queries ignore.
-    const guarded = applyPostbackIntegrityQuarantine(attributed);
+    const guarded = preserveTeamDecisionStamps(
+      applyPostbackIntegrityQuarantine(attributed),
+      existingRaw,
+    );
 
     // A retryable refusal (FX outage) throws out of here as a 503 so Involve
     // re-sends. A null is the PERMANENT refusal: nothing was written, so the
@@ -1625,6 +1657,68 @@ export class ConversionIngestService {
    * are left in place, and the release is recorded additively. The quarantine
    * history must survive the release that acted on it.
    */
+  /**
+   * #3108 — load durable team decision stamps for a conversion_id before the
+   * attribution mint gate. Incomplete test doubles that only stub
+   * findOneAndUpdate must not 500 every postback/pull — treat as "no stamp".
+   */
+  private async loadPersistedTeamAttributionDecision(
+    conversionId: unknown,
+  ): Promise<{
+    decision: TeamAttributionDecision | null;
+    existingRaw: Record<string, unknown>;
+  }> {
+    const empty = {
+      decision: null as TeamAttributionDecision | null,
+      existingRaw: {} as Record<string, unknown>,
+    };
+    if (
+      conversionId === undefined ||
+      conversionId === null ||
+      conversionId === ''
+    ) {
+      return empty;
+    }
+    if (typeof this.conversionModel.findOne !== 'function') {
+      return empty;
+    }
+    // Projection via findOne's second arg (not `.select()`) so stubs that only
+    // implement `.lean()` / `.lean().exec()` keep working.
+    const query = this.conversionModel.findOne(
+      { conversion_id: conversionId } as never,
+      { raw: 1 } as never,
+    ) as {
+      lean?: () => unknown;
+    };
+    if (typeof query?.lean !== 'function') {
+      return empty;
+    }
+    let result: unknown = query.lean();
+    if (
+      result &&
+      typeof result === 'object' &&
+      typeof (result as { exec?: unknown }).exec === 'function'
+    ) {
+      result = await (result as { exec: () => Promise<unknown> }).exec();
+    } else {
+      result = await result;
+    }
+    if (!result || typeof result !== 'object') return empty;
+    const existingRaw =
+      (result as { raw?: unknown }).raw &&
+      typeof (result as { raw?: unknown }).raw === 'object' &&
+      !Array.isArray((result as { raw?: unknown }).raw)
+        ? ((result as { raw: Record<string, unknown> }).raw as Record<
+            string,
+            unknown
+          >)
+        : {};
+    return {
+      decision: readTeamAttributionDecision(existingRaw),
+      existingRaw,
+    };
+  }
+
   async releaseQuarantinedAttribution(
     conversionId: string,
     release: {

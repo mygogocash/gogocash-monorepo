@@ -54,6 +54,19 @@ export class AdminMoneyOperationsController {
     );
   }
 
+  /**
+   * #3108 alias — Conversion management → Unclaimed / to check.
+   * Same payload as `held-conversions` (list_kind: 'unclaimed').
+   */
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @Roles('viewer')
+  @Get('unclaimed-conversions')
+  async listUnclaimed(@Req() request: Request) {
+    return this.service.listHeldConversions(
+      await this.adminScope.resolveFromRequest(request),
+    );
+  }
+
   @UseGuards(AuthAdminGuard, RolesGuard)
   @Roles('approver')
   @RequirePermission('conversion:manage')

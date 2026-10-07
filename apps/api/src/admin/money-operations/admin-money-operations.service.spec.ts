@@ -268,6 +268,7 @@ function build(
     previews,
     adminService,
     conversionIngest,
+    conversionModel,
     jobService,
     adminActivity,
     userModel,
@@ -287,6 +288,11 @@ describe('AdminMoneyOperationsService — held conversions', () => {
     const { service } = build();
     const list = await service.listHeldConversions(HQ_ACCESS);
     expect(list.total).toBe(1);
+    expect(list.list_kind).toBe('unclaimed');
+    expect(list.flag_reasons).toEqual([
+      'unmatched_attribution',
+      'unattributed_manual_link',
+    ]);
     expect(list.payout_by_currency).toEqual({ THB: '12.3456' });
     expect(list.rows[0]).toMatchObject({
       conversion_id: '4242',
@@ -294,6 +300,40 @@ describe('AdminMoneyOperationsService — held conversions', () => {
       flag_reason: 'unmatched_attribution',
       evidence: 'no_deeplink',
       release: { possible: true, restores_to: 'approved' },
+      unclaimed: false,
+      team_decision: { released: null, claim_attached: null },
+    });
+  });
+
+  it('queries unmatched_attribution and unattributed_manual_link (#3108 Unclaimed)', async () => {
+    const { service, conversionModel } = build();
+    await service.listHeldConversions(HQ_ACCESS);
+    expect(conversionModel.find).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversion_status: 'quarantined',
+        flag_reason: {
+          $in: ['unmatched_attribution', 'unattributed_manual_link'],
+        },
+      }),
+    );
+  });
+
+  it('marks untagged rows as unclaimed and points release at claim-attach', async () => {
+    const { service } = build({
+      conversion: heldRow({
+        conversion_id: '787184292',
+        flag_reason: 'unattributed_manual_link',
+        user_id: undefined,
+        aff_sub1: '',
+      }),
+    });
+    const list = await service.listHeldConversions(HQ_ACCESS);
+    expect(list.rows[0]).toMatchObject({
+      conversion_id: '787184292',
+      flag_reason: 'unattributed_manual_link',
+      unclaimed: true,
+      open_hold: false,
+      release: { possible: false, refusal: 'use_claim_attach' },
     });
   });
 
