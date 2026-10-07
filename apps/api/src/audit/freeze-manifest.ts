@@ -333,6 +333,8 @@ const SIDE_EFFECTS: Readonly<Record<string, readonly SideEffect[]>> = {
     NONE,
   'daily-checkin/daily-checkin.service.ts#DailyCheckinService.onModuleInit':
     NONE,
+  // #3097 — wires helper callbacks only; Mongo last-good writes are request-path.
+  'fx/fx-rate-store.service.ts#FxRateStoreService.onModuleInit': NONE,
   'involve/involve-tracking-liveness.service.ts#InvolveTrackingLivenessService.onModuleInit':
     NONE,
   'involve/involve.service.ts#InvolveService.onApplicationBootstrap': NONE,
@@ -381,6 +383,8 @@ const LIFECYCLE_CLASSES: Readonly<Record<string, LifecycleClass>> = {
     'data-write',
   'daily-checkin/daily-checkin.service.ts#DailyCheckinService.onModuleInit':
     'index-ddl',
+  // #3097 — boot wires helper callbacks that persist last-good FX to Mongo.
+  'fx/fx-rate-store.service.ts#FxRateStoreService.onModuleInit': 'data-write',
   'involve/involve-tracking-liveness.service.ts#InvolveTrackingLivenessService.onModuleInit':
     'index-ddl',
   'involve/involve.service.ts#InvolveService.onApplicationBootstrap':

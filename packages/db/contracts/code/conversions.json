@@ -1,5 +1,5 @@
 {
-  "contract_version": 3,
+  "contract_version": 4,
   "transform_version": 0,
   "relation": "v1",
   "namespace": {
@@ -808,6 +808,23 @@
       ],
       "declared_types": [
         "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "ingest_fx_pending"
+      ],
+      "declared_types": [
+        "bool"
       ],
       "observed_types": null,
       "presence": null,

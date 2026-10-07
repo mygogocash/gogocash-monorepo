@@ -1,8 +1,15 @@
-import { convertToTHB, convertToUSD, rateCurrencyUSD } from './helper';
+import { configureFxRatePersistence } from 'src/fx/fx-rate-persistence';
+import {
+  convertToTHB,
+  convertToUSD,
+  rateCurrencyUSD,
+  resetFxRatesCacheForTests,
+} from './helper';
 
 // prod-readiness F14/F15/F17/F18: the shared FX helpers now cache rates, apply a
 // timeout, and serve the last-known rate through a transient outage (fail-soft),
 // only returning the legacy null/[] sentinel on a genuine cold-cache failure.
+// #3097 — a wired Mongo last-good snapshot also covers post-deploy cold starts.
 describe('FX helpers resilience', () => {
   const okResponse = (rates: Record<string, number>) => ({
     ok: true,
@@ -12,8 +19,15 @@ describe('FX helpers resilience', () => {
   let fetchMock: jest.Mock;
 
   beforeEach(() => {
+    resetFxRatesCacheForTests();
+    configureFxRatePersistence(null);
     fetchMock = jest.fn();
     (globalThis as unknown as { fetch: jest.Mock }).fetch = fetchMock;
+  });
+
+  afterEach(() => {
+    configureFxRatePersistence(null);
+    resetFxRatesCacheForTests();
   });
 
   it('caches rates so repeated conversions hit the network once', async () => {
@@ -51,6 +65,51 @@ describe('FX helpers resilience', () => {
 
     expect(result.usdAmount).toBeNull();
     expect(result.exchangeRate).toBeNull();
+  });
+
+  it('persists last-good rates and serves them after a cold restart (#3097)', async () => {
+    const saved = new Map<string, Record<string, number>>();
+    const onCold = jest.fn();
+    configureFxRatePersistence({
+      loadLastGood: async (base) => saved.get(base) ?? null,
+      saveLastGood: async (base, rates) => {
+        saved.set(base, rates);
+      },
+      onColdFetchFailure: onCold,
+    });
+
+    fetchMock.mockResolvedValueOnce(okResponse({ USD: 0.22 }));
+    await expect(convertToUSD('MYR', 10)).resolves.toEqual({
+      usdAmount: 2.2,
+      exchangeRate: 0.22,
+    });
+    expect(saved.get('MYR')).toEqual({ USD: 0.22 });
+
+    // Simulate a deploy: empty process memory, upstream still down.
+    resetFxRatesCacheForTests();
+    fetchMock.mockRejectedValue(new Error('upstream down'));
+
+    await expect(convertToUSD('MYR', 10)).resolves.toEqual({
+      usdAmount: 2.2,
+      exchangeRate: 0.22,
+    });
+    expect(onCold).not.toHaveBeenCalled();
+  });
+
+  it('alerts only when live fetch and DB last-good are both empty (#3097)', async () => {
+    const onCold = jest.fn();
+    configureFxRatePersistence({
+      loadLastGood: async () => null,
+      saveLastGood: async () => undefined,
+      onColdFetchFailure: onCold,
+    });
+    fetchMock.mockRejectedValue(new Error('upstream down'));
+
+    await expect(convertToUSD('PHP', 100)).resolves.toEqual({
+      usdAmount: null,
+      exchangeRate: null,
+    });
+    expect(onCold).toHaveBeenCalledWith('PHP');
   });
 
   it('rateCurrencyUSD returns the rates map on success', async () => {

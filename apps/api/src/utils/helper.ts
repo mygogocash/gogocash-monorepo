@@ -6,12 +6,24 @@
 // transient outage is absorbed rather than corrupting output. Only a genuine
 // COLD-CACHE outage still returns the legacy null/[] sentinel, so every existing
 // caller contract is preserved.
+//
+// #3097 — when Nest has wired Mongo persistence (`configureFxRatePersistence`),
+// a cold in-memory cache after deploy still serves the last-good DB snapshot
+// before falling through to null. Live fetch failures with no memory and no DB
+// also fire the cold-failure alert hook (ops email, at most once per base/day).
+import { getFxRatePersistence } from 'src/fx/fx-rate-persistence';
+
 const FX_TTL_MS = 10 * 60 * 1000;
 const FX_TIMEOUT_MS = 5000;
 const fxRatesCache = new Map<
   string,
   { rates: Record<string, number>; expiresAt: number }
 >();
+
+/** Test seam: drop the process-local FX table so the next call is cold. */
+function resetFxRatesCacheForTests(): void {
+  fxRatesCache.clear();
+}
 
 async function fetchExchangeRates(
   base: string,
@@ -21,6 +33,8 @@ async function fetchExchangeRates(
   if (cached && cached.expiresAt > now) {
     return cached.rates;
   }
+
+  const persistence = getFxRatePersistence();
 
   try {
     const controller = new AbortController();
@@ -39,15 +53,27 @@ async function fetchExchangeRates(
         throw new Error(`Exchange rates not found for ${base}`);
       }
       fxRatesCache.set(base, { rates, expiresAt: now + FX_TTL_MS });
+      if (persistence) {
+        void persistence.saveLastGood(base, rates);
+      }
       return rates;
     } finally {
       clearTimeout(timer);
     }
   } catch (error) {
     // Fail-soft: serve the last-known rates through a transient outage. Only a
-    // cold cache falls through to the caller's null/[] sentinel.
+    // cold cache falls through — first process memory, then the DB snapshot
+    // that survives deploys (#3097).
     if (cached) {
       return cached.rates;
+    }
+    if (persistence) {
+      const fromDb = await persistence.loadLastGood(base);
+      if (fromDb) {
+        fxRatesCache.set(base, { rates: fromDb, expiresAt: now + FX_TTL_MS });
+        return fromDb;
+      }
+      persistence.onColdFetchFailure?.(base);
     }
     console.error(`Error fetching exchange rates for ${base}:`, error);
     return null;
@@ -184,4 +210,11 @@ const thaiBanks = [
     nameTh: 'ธนาคารเกียรตินาคินภัทร',
   },
 ];
-export { convertToUSD, thaiBanks, convertToTHB, rateCurrencyUSD };
+export {
+  convertToUSD,
+  thaiBanks,
+  convertToTHB,
+  rateCurrencyUSD,
+  fetchExchangeRates,
+  resetFxRatesCacheForTests,
+};

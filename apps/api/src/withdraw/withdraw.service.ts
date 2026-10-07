@@ -130,7 +130,7 @@ import {
 import { Withdraw, type WithdrawDocument } from './schemas/withdraw.schema';
 import { FeeRate } from './schemas/feeRate.schema';
 import { WithdrawMethod } from './schemas/withdrawMethod.schema';
-import { rateCurrencyUSD } from 'src/utils/helper';
+import { fetchExchangeRates, rateCurrencyUSD } from 'src/utils/helper';
 import { toMarket } from 'src/utils/market';
 import {
   buildAutoMyCashbackWithdrawFields,
@@ -2796,6 +2796,22 @@ export class WithdrawService {
       return rate;
     } catch {
       if (cached) return cached.rate;
+      // #3097 — shared helper also checks the Mongo last-good snapshot that
+      // survives deploys. Prefer that over a hard 503 when the free upstream
+      // is down on a cold process.
+      try {
+        const shared = await fetchExchangeRates(base);
+        const sharedRate = shared?.[target];
+        if (sharedRate && Number.isFinite(sharedRate) && sharedRate > 0) {
+          this.fxCache.set(key, {
+            rate: sharedRate,
+            expiresAt: now + this.FX_TTL_MS,
+          });
+          return sharedRate;
+        }
+      } catch {
+        // fall through to 503
+      }
       throw new HttpException(
         { message: `Currency conversion temporarily unavailable (${base})` },
         503,

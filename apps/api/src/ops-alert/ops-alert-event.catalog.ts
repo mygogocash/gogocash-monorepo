@@ -32,6 +32,7 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.conversion.merchant_order_identity_conflict',
   'ops.conversion.untagged_orders',
   'ops.tracking.taps_vs_conversions',
+  'ops.fx.rate_fetch_failed',
   'ops.scheduler.heartbeat_stale',
   'ops.scheduler.heartbeat_conflict',
   'ops.affiliate.tracking_hop_hidden_batch',
@@ -1041,6 +1042,34 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
       label: 'Open conversion management',
       href: adminUrl('/conversion'),
     }),
+  },
+  /**
+   * #3097 — the free FX upstream was unreachable and this process had neither
+   * an in-memory rate nor a stored last-good snapshot for the base currency.
+   * Non-THB/USD orders still save as Pending in their original currency; USD
+   * fills in when a rate returns. Currency code only — no conversion ids.
+   */
+  'ops.fx.rate_fetch_failed': {
+    key: 'ops.fx.rate_fetch_failed',
+    label: 'Exchange rate fetch failed (ops)',
+    tag: 'FX',
+    subject: (vars) => {
+      const currency = vars.currency?.trim();
+      return currency
+        ? `Could not fetch the ${currency} exchange rate`
+        : 'Could not fetch an exchange rate';
+    },
+    lines: () => [
+      'The free exchange-rate site did not answer, and this server had no saved rate for that currency after a restart.',
+      'Orders in that currency are still saved as Pending in their original amount. The USD value fills in when a rate returns.',
+    ],
+    rows: (vars) => [
+      ...optionalRow('Currency', vars.currency),
+      ...optionalRow('When', bangkokDateTime(vars.occurredAt)),
+    ],
+    closingLines: () => [
+      'Check that api.exchangerate-api.com is reachable from the API hosts. A later purchase pull or postback reprices any Pending rows still waiting for USD.',
+    ],
   },
   /**
    * The dead man's switch for the scheduler.

@@ -493,6 +493,7 @@ CREATE TABLE "money_core"."conversions" (
   "flag_reason" text,
   "flagged" boolean,
   "ingest_fx_at" timestamptz(3),
+  "ingest_fx_pending" boolean,
   "ingest_fx_rate__t" smallint,
   "ingest_fx_rate" numeric,
   "ingest_fx_rate_neg_zero" boolean,
@@ -639,6 +640,7 @@ BEGIN
   IF NEW."flag_reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'flag_reason'); END IF;
   IF NEW."flagged" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'flagged'); END IF;
   IF NEW."ingest_fx_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'ingest_fx_at'); END IF;
+  IF NEW."ingest_fx_pending" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'ingest_fx_pending'); END IF;
   IF NEW."ingest_fx_rate" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'ingest_fx_rate'); END IF;
   IF NEW."legacy_point_amount" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'legacy_point_amount'); END IF;
   IF NEW."legacy_point_completed_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'legacy_point_completed_at'); END IF;
@@ -817,6 +819,33 @@ BEGIN
 END;
 $fn$;
 CREATE TRIGGER "feerates__withdraw_regions__presence" BEFORE INSERT OR UPDATE ON "money_core"."feerates__withdraw_regions" FOR EACH ROW EXECUTE FUNCTION "money_core"."feerates__withdraw_regions__presence"();
+
+-- fx_rate_snapshots (apps/api/src/fx/schemas/fx-rate-snapshot.schema.ts#FxRateSnapshotSchema)
+CREATE TABLE "money_core"."fx_rate_snapshots" (
+  id text COLLATE "C" PRIMARY KEY,
+  "fetched_at" timestamptz(3),
+  "rates_ejson" json,
+  "rates" jsonb,
+  "rates_state" text CHECK ("rates_state" IN ('missing', 'null', 'empty', 'value')),
+  "source" text,
+  _null_present text[] NOT NULL DEFAULT '{}',
+  _extra_ejson json,
+  _extra_bson bytea,
+  _extra jsonb,
+  _src_ts bigint,
+  _image_source text,
+  _migrated_at timestamptz(3),
+  _row_hash bytea
+);
+
+CREATE FUNCTION "money_core"."fx_rate_snapshots__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."fetched_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'fetched_at'); END IF;
+  IF NEW."source" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "fx_rate_snapshots__presence" BEFORE INSERT OR UPDATE ON "money_core"."fx_rate_snapshots" FOR EACH ROW EXECUTE FUNCTION "money_core"."fx_rate_snapshots__presence"();
 
 -- gogopass_benefit_redemptions (apps/api/src/withdraw/schemas/gogopass-benefit-redemption.schema.ts#GoGoPassBenefitRedemptionSchema)
 CREATE TABLE "money_core"."gogopass_benefit_redemptions" (

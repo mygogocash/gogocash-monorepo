@@ -14,6 +14,7 @@ import { stampUpsizeMaxCapSnapshot } from 'src/withdraw/upsize-max-cap-snapshot'
 import { upsizeMaxCapEnforceFromEnv } from 'src/withdraw/upsize-max-cap';
 import { convertToUSD } from 'src/utils/helper';
 import {
+  INGEST_FX_PENDING_REASON,
   isLedgerCurrency,
   normalizeConversionCurrency,
   type PinnedIngestFx,
@@ -74,13 +75,11 @@ import { isReleasableOriginalConversionStatus } from 'src/common/conversion-stat
 const OBJECT_ID_HEX_24 = /^[0-9a-fA-F]{24}$/;
 
 /**
- * #1912 — why an ingest-time pricing refusal happened. The two cases need
- * OPPOSITE answers on a postback:
+ * #1912 / #3097 — why an ingest-time pricing refusal happened.
  *
- * - `retryable` — no USD rate was available (FX outage or a cold cache on a
- *   currency the provider does serve). The identical payload prices fine once
- *   the rate returns, so the provider must re-send it. ACKing 200 here is how
- *   a real, earned conversion disappears for good.
+ * - `retryable` — reserved for a future recoverable pricing gap. #3097 no
+ *   longer refuses on a missing FX rate; those rows save as Pending in the
+ *   original currency (`ingest_fx_pending`) instead.
  * - `permanent` — a monetary field is not a number. No amount of retrying
  *   fixes a malformed payload, so keep the 200 and let the provider stop
  *   hammering a row that can never succeed.
@@ -1037,37 +1036,20 @@ export class ConversionIngestService {
       enrichConversionWithUserId(linked),
     );
 
-    // M0.2 (SEA expansion): the ledger prices THB/USD only. Local-currency
-    // rows are converted to USD here — after activation linkage (which
-    // validates the PROVIDER currency against the catalog snapshot) and
-    // before any persist or lifecycle write. Unpriceable rows are refused
-    // whole and retried by the next pull/postback: delayed money over wrong
-    // money, and never the silent zero-valuation this replaces.
+    // M0.2 (SEA expansion) / #3097: the ledger prices THB/USD only.
+    // Local-currency rows convert to USD here — after activation linkage and
+    // before any persist or lifecycle write. A missing FX rate no longer
+    // drops the row: it saves as Pending in the original currency with
+    // `ingest_fx_pending` until a later pull/postback fills USD. Only
+    // permanently unpriceable (non-numeric money) rows are refused.
     const pricing = await this.priceConversionForLedger(enriched, conversionId);
     if (pricing.outcome === 'refused') {
-      // #1912 — refusing is only ever a DELAY on the pull/admin adapters: they
-      // re-read the same conversion next cycle, so returning null there is
-      // right. On a postback it is a LOSS, because the handler ACKs 200 and
-      // the provider never sends the row again. A retryable refusal therefore
-      // has to leave as a non-2xx, which also stops the "we tracked your
-      // purchase" side effects downstream from firing for a row we did not
-      // store.
       if (
         pricing.refusal === 'retryable' &&
         lifecycleOptions.adapter === 'postback'
       ) {
-        // A non-2xx here would make the provider re-send — but the same 5xx
-        // also reaches the Accesstrade and Optimise postback handlers, and this
-        // codebase deliberately ACKs 200 on those URLs precisely so a provider
-        // does not DISABLE them (see involve.controller.ts). An FX outage is
-        // exactly the unbounded, minutes-to-hours 5xx run that triggers that,
-        // and a disabled postback URL loses every conversion until a human gets
-        // the provider to re-enable it — strictly worse than the rows a retry
-        // would have saved, and not recoverable by us alone.
-        //
-        // So: still ACK, but make the loss visible and repayable instead of
-        // silent. `conversion_pricing_deferred` is the line to alert on and the
-        // handle a re-pricing sweep works from.
+        // Legacy retryable path: ACK 200 so partner postback URLs are not
+        // disabled by a sustained 5xx, but make the gap visible in logs.
         this.logger.error(
           `conversion_pricing_deferred conversion_id=${conversionId} adapter=postback reason=retryable`,
         );
@@ -1102,8 +1084,9 @@ export class ConversionIngestService {
       // enqueueing them let a provider retry double-score the same vendor id.
       // Same predicate as conversion_recorded above.
       if (
-        outcome.outcome === 'applied' ||
-        outcome.outcome === 'legacy_applied'
+        (outcome.outcome === 'applied' ||
+          outcome.outcome === 'legacy_applied') &&
+        priced.ingest_fx_pending !== true
       ) {
         await this.enqueueProvisionalScore(priced, {
           authoritative: lifecycleOptions.authoritative === true,
@@ -1138,13 +1121,15 @@ export class ConversionIngestService {
         true,
       );
     }
-    await this.enqueueProvisionalScore(priced, {
-      authoritative: lifecycleOptions.authoritative === true,
-      transitionVersion:
-        typeof priced.lifecycle_transition_version === 'number'
-          ? priced.lifecycle_transition_version
-          : undefined,
-    });
+    if (priced.ingest_fx_pending !== true) {
+      await this.enqueueProvisionalScore(priced, {
+        authoritative: lifecycleOptions.authoritative === true,
+        transitionVersion:
+          typeof priced.lifecycle_transition_version === 'number'
+            ? priced.lifecycle_transition_version
+            : undefined,
+      });
+    }
     return priced;
   }
 
@@ -1225,10 +1210,10 @@ export class ConversionIngestService {
 
   /**
    * Convert a non-ledger-currency conversion to USD before it can touch the
-   * lifecycle machine or the collection. Refuses the row whole when it cannot
-   * be priced, and says WHY: `retryable` (no rate yet) versus `permanent`
-   * (malformed money). The caller turns that into either a provider re-send or
-   * a final ACK — see `IngestPricingRefusal`.
+   * lifecycle machine or the collection. #3097: a missing USD rate no longer
+   * refuses the row — it returns a Pending original-currency payload with
+   * `ingest_fx_pending`. Only permanently unpriceable (non-numeric money)
+   * payloads are refused — see `IngestPricingRefusal`.
    */
   private async priceConversionForLedger<T extends Record<string, unknown>>(
     conversion: T,
@@ -1244,10 +1229,21 @@ export class ConversionIngestService {
       : ((await this.conversionModel
           .findOne(
             { conversion_id: conversionId },
-            { ingest_fx_rate: 1, original_currency: 1 },
+            {
+              ingest_fx_rate: 1,
+              original_currency: 1,
+              ingest_fx_pending: 1,
+              flagged: 1,
+              flag_reason: 1,
+            },
           )
           .lean()
-          .exec()) as PinnedIngestFx | null);
+          .exec()) as
+          | (PinnedIngestFx & {
+              flagged?: unknown;
+              flag_reason?: unknown;
+            })
+          | null);
     const normalization = await normalizeConversionCurrency(
       conversion,
       convertToUSD,
@@ -1262,7 +1258,75 @@ export class ConversionIngestService {
       );
       return { outcome: 'refused', refusal };
     }
+    if (normalization.outcome === 'deferred') {
+      this.logger.error(
+        `conversion_fx_pending conversion_id=${String(conversionId)} currency=${normalization.currency}. Saved Pending in original currency until a USD rate returns.`,
+      );
+      return {
+        outcome: 'priced',
+        priced: this.stampFxPending(normalization.conversion, conversion) as T,
+      };
+    }
+    if (
+      normalization.outcome === 'converted' &&
+      existing?.ingest_fx_pending === true
+    ) {
+      return {
+        outcome: 'priced',
+        priced: this.clearFxPending(normalization.conversion, existing) as T,
+      };
+    }
     return { outcome: 'priced', priced: normalization.conversion as T };
+  }
+
+  /**
+   * #3097 — keep an unpriced SEA row durable without inventing USD. Force
+   * Pending so approved-balance queries never treat original-currency amounts
+   * as ledger money, and stamp a machine flag for ops visibility.
+   */
+  private stampFxPending<T extends Record<string, unknown>>(
+    deferred: T,
+    providerPayload: Record<string, unknown>,
+  ): T {
+    const rawBase =
+      deferred.raw &&
+      typeof deferred.raw === 'object' &&
+      !Array.isArray(deferred.raw)
+        ? (deferred.raw as Record<string, unknown>)
+        : {};
+    const providerStatus = providerPayload.conversion_status;
+    return {
+      ...deferred,
+      conversion_status: 'pending',
+      ingest_fx_pending: true,
+      flagged: true,
+      flag_reason: INGEST_FX_PENDING_REASON,
+      raw: {
+        ...rawBase,
+        ...(providerStatus !== undefined
+          ? { provider_conversion_status: providerStatus }
+          : {}),
+        fx_pending_at: new Date().toISOString(),
+      },
+    };
+  }
+
+  /** #3097 — first successful USD pin clears the FX-pending machine flag. */
+  private clearFxPending<T extends Record<string, unknown>>(
+    converted: T,
+    existing: { flagged?: unknown; flag_reason?: unknown },
+  ): T {
+    const cleared: Record<string, unknown> = {
+      ...converted,
+      ingest_fx_pending: false,
+    };
+    if (existing.flag_reason === INGEST_FX_PENDING_REASON) {
+      cleared.flagged = false;
+      // null so a plain $set clears the prior machine reason (undefined is
+      // dropped by the driver and would leave `ingest_fx_pending` sticky).
+      cleared.flag_reason = null;
+    }
+    return cleared as T;
   }
 
   private async enqueueProvisionalScore(

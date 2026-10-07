@@ -37,8 +37,8 @@ function deferralCounts(): Map<string, number> {
 
 const allPlan = planTarget({ contracts, domains, expectDb: EXPECT_DB, namespaces: [] });
 
-test("there are 186 committed contracts and pg_trgm is the one extension, for the involve_shops text index", () => {
-  assert.equal(contracts.length, 186);
+test("there are 187 committed contracts and pg_trgm is the one extension, for the involve_shops text index", () => {
+  assert.equal(contracts.length, 187);
   assert.deepEqual(allPlan.extensions, ["pg_trgm"]);
   // A plan without the text index needs none.
   const present = planTarget({ contracts, domains, expectDb: EXPECT_DB, namespaces: namespaces(), scope: "present" });
