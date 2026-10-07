@@ -9,7 +9,8 @@
  *   sync-bridge.ts init → sync-bridge.ts run →
  *   status --wait-lag-zero --timeout
  *
- * Loader flags: --expect-db test --register-status any --target psql.
+ * Loader flags: --expect-db test --register-status any --target psql
+ * --hmac-key-file (throwaway 0600 hex key, never printed).
  * Bridge run: SYNC_BRIDGE_PREOPEN_MARGIN_SECONDS=0 (loopback hosts only:
  * 127.0.0.1, localhost). Images: mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd
  * and postgres:18.6@sha256:6737476511d43c91c7cee9aa027b5d30458b7ed0f3af663ff8715c14ce4355b6.
@@ -155,6 +156,13 @@ function contractedCollections() {
     .sort();
 }
 
+function writeHmacKey(dir) {
+  const path = join(dir, "hmac.key");
+  writeFileSync(path, `${randomBytes(32).toString("hex")}\n`);
+  chmodSync(path, 0o600);
+  return path;
+}
+
 function archiveKeyUtc() {
   const now = new Date();
   const pad = (n) => String(n).padStart(2, "0");
@@ -238,6 +246,7 @@ async function main() {
   const dumpPath = join(work, "dump.archive.gz");
   const metaPath = join(work, "archive-meta.json");
   const psqlWrapper = join(work, "psql");
+  const hmacKeyFile = writeHmacKey(work);
   mkdirSync(sockDir, { recursive: true });
   mkdirSync(tlsDir, { recursive: true });
   chmodSync(sockDir, 0o1777);
@@ -450,6 +459,7 @@ CREATE EXTENSION IF NOT EXISTS unaccent;
         "--out", loadOut,
         "--archive-key", key,
         "--register-status", "any",
+        "--hmac-key-file", hmacKeyFile,
         "--psql", psqlWrapper,
       ],
       { env: loaderEnv, failCode: "LOAD" },
@@ -467,6 +477,7 @@ CREATE EXTENSION IF NOT EXISTS unaccent;
         "--out", verifyOut,
         "--archive-key", key,
         "--register-status", "any",
+        "--hmac-key-file", hmacKeyFile,
         "--psql", psqlWrapper,
       ],
       { env: loaderEnv, failCode: "VERIFY" },
@@ -493,6 +504,7 @@ CREATE EXTENSION IF NOT EXISTS unaccent;
       SYNC_BRIDGE_PREOPEN_MARGIN_SECONDS: "0",
       SYNC_BRIDGE_REGISTER_FILE: REGISTER,
       SYNC_BRIDGE_REGISTER_STATUS: "any",
+      SYNC_BRIDGE_HMAC_KEY_FILE: hmacKeyFile,
     };
 
     process.stderr.write("d4p-dress-rehearsal: sync-bridge.ts init\n");
