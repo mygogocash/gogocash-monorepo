@@ -1,25 +1,28 @@
 #!/usr/bin/env node
 /**
  * Executable entry for ops-run (#3042). The only place real dependencies are
- * wired: the MongoDB connector, the G4 adapter, which fails closed until the
- * founder decides the drill evidence source, and the pre-apply dump sink
- * (#3027), a directory under OPS_RUN_PRE_APPLY_DUMP_PREFIX kept for
- * OPS_RUN_PRE_APPLY_DUMP_RETENTION_DAYS. With neither variable set there is
- * no sink, and a step that takes a dump refuses to apply, as G4 fails closed.
- * No ops-run flag or variable selects another implementation; see
- * apps/ops-run/README.md for usage and exit codes.
+ * wired: the MongoDB connector, the G4 adapter selected from OPS_RUN_G4_SOURCE
+ * (default unconfigured, which fails closed until the founder sets it), and
+ * the pre-apply dump sink (#3027), a directory under
+ * OPS_RUN_PRE_APPLY_DUMP_PREFIX kept for OPS_RUN_PRE_APPLY_DUMP_RETENTION_DAYS.
+ * With neither dump variable set there is no sink, and a step that takes a
+ * dump refuses to apply, as G4 fails closed when the selector is unset. No
+ * ops-run flag selects a G4 source; see apps/ops-run/README.md for usage and
+ * exit codes.
  *
  * Node itself can load code before this file runs: `NODE_OPTIONS` or a node
- * flag such as `--import` or `--require` can preload a hook that replaces the
- * G4 adapter or the guard. So ops-run refuses to start when either is set.
- * That is a tripwire, not a lock: a preload hook runs first and could hide
- * itself, so the S9 container entrypoint must also start node with a cleared
- * environment and no flags. The cleared environment keeps only
- * OPS_RUN_MONGO_URI, OPS_RUN_IMAGE_SHA, OPS_RUN_PRE_APPLY_DUMP_PREFIX and
- * OPS_RUN_PRE_APPLY_DUMP_RETENTION_DAYS: dropping either dump variable makes
- * every irreversible step refuse to apply.
+ * flag such as `--import` or `--require` can preload a hook that replaces
+ * the G4 adapter or the guard. So ops-run refuses to start when either is
+ * set. That is a tripwire, not a lock: a preload hook runs first and could
+ * hide itself, so the S9 container entrypoint must also start node with a
+ * cleared environment and no flags. The cleared environment keeps only
+ * OPS_RUN_MONGO_URI, OPS_RUN_IMAGE_SHA, the two dump variables, and the
+ * OPS_RUN_G4_* selector variables: dropping either dump variable makes every
+ * irreversible step refuse to apply; leaving OPS_RUN_G4_SOURCE unset keeps
+ * apply refused at G4 (exit 4).
  */
-import { unconfiguredDrillEvidenceSource } from "../src/g4.ts";
+import { g4Fetch } from "../src/g4-http.ts";
+import { createDrillEvidenceSource, parseG4SourceConfig } from "../src/g4-source.ts";
 import { main, type PreApplyDumpDeps } from "../src/main.ts";
 import {
   PRE_APPLY_DUMP_PREFIX_ENV,
@@ -69,7 +72,7 @@ if (preloaded) {
 function run(preApplyDump: PreApplyDumpDeps | undefined): void {
   main(process.argv.slice(2), {
     connect: connectMongo,
-    g4: unconfiguredDrillEvidenceSource,
+    g4: createDrillEvidenceSource(parseG4SourceConfig(process.env), g4Fetch),
     now: () => new Date(),
     env: process.env,
     steps: registry,

@@ -181,6 +181,8 @@ Environment:
   OPS_RUN_PRE_APPLY_DUMP_PREFIX           absolute private directory for field-only pre-apply dumps
   OPS_RUN_PRE_APPLY_DUMP_RETENTION_DAYS   days a dump is kept, 1 to 60, bound into the digest
                       Set both or neither; without them an irreversible step refuses to apply.
+  OPS_RUN_G4_SOURCE   depot, github or bucket; unset, empty or unconfigured fails closed (exit 4)
+                      Companion variables depend on the selector; see apps/ops-run/README.md
 
 Exit codes: 0 ok, 1 unexpected error, 2 usage or target error, 3 plan digest mismatch,
 4 G4 refused, 5 verify failed after apply, 6 check FAIL (nothing written).

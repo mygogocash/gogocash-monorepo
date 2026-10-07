@@ -14,10 +14,15 @@
 #                       build wrote from a checked 40-hex commit; a variable
 #                       of that name in the service environment is ignored;
 #   OPS_RUN_MONGO_URI, OPS_RUN_PRE_APPLY_DUMP_PREFIX,
-#   OPS_RUN_PRE_APPLY_DUMP_RETENTION_DAYS
+#   OPS_RUN_PRE_APPLY_DUMP_RETENTION_DAYS,
+#   OPS_RUN_G4_SOURCE, OPS_RUN_G4_DEPOT_TOKEN, OPS_RUN_G4_GITHUB_TOKEN,
+#   OPS_RUN_G4_GITHUB_RUN_ID, OPS_RUN_G4_BUCKET_ACCOUNT,
+#   OPS_RUN_G4_BUCKET_NAME, OPS_RUN_G4_BUCKET_OBJECT,
+#   OPS_RUN_G4_BUCKET_ACCESS_ID, OPS_RUN_G4_BUCKET_ACCESS_KEY
 #                       copied from the service environment, each only when
 #                       it is set (ops-run needs the two dump variables both
-#                       set or both unset).
+#                       set or both unset; OPS_RUN_G4_SOURCE unset keeps G4
+#                       fail-closed).
 #
 # The copied values never appear on a command line, where the process list or
 # an exec audit log could record them. They reach the cleared shell on file
@@ -48,10 +53,22 @@ fi
 
 nl='
 '
-for value in "${OPS_RUN_MONGO_URI-}" "${OPS_RUN_PRE_APPLY_DUMP_PREFIX-}" "${OPS_RUN_PRE_APPLY_DUMP_RETENTION_DAYS-}"; do
+for value in \
+  "${OPS_RUN_MONGO_URI-}" \
+  "${OPS_RUN_PRE_APPLY_DUMP_PREFIX-}" \
+  "${OPS_RUN_PRE_APPLY_DUMP_RETENTION_DAYS-}" \
+  "${OPS_RUN_G4_SOURCE-}" \
+  "${OPS_RUN_G4_DEPOT_TOKEN-}" \
+  "${OPS_RUN_G4_GITHUB_TOKEN-}" \
+  "${OPS_RUN_G4_GITHUB_RUN_ID-}" \
+  "${OPS_RUN_G4_BUCKET_ACCOUNT-}" \
+  "${OPS_RUN_G4_BUCKET_NAME-}" \
+  "${OPS_RUN_G4_BUCKET_OBJECT-}" \
+  "${OPS_RUN_G4_BUCKET_ACCESS_ID-}" \
+  "${OPS_RUN_G4_BUCKET_ACCESS_KEY-}"; do
   case $value in
     *"$nl"*)
-      printf '%s\n' "ops-run: refusing to start: OPS_RUN_MONGO_URI, OPS_RUN_PRE_APPLY_DUMP_PREFIX and OPS_RUN_PRE_APPLY_DUMP_RETENTION_DAYS must each be one line (values not echoed)." >&2
+      printf '%s\n' "ops-run: refusing to start: forwarded OPS_RUN_ values must each be one line (values not echoed)." >&2
       exit 2
       ;;
   esac
@@ -62,12 +79,21 @@ exec 3<<HANDOFF
 ${OPS_RUN_MONGO_URI+1}${OPS_RUN_MONGO_URI-}
 ${OPS_RUN_PRE_APPLY_DUMP_PREFIX+1}${OPS_RUN_PRE_APPLY_DUMP_PREFIX-}
 ${OPS_RUN_PRE_APPLY_DUMP_RETENTION_DAYS+1}${OPS_RUN_PRE_APPLY_DUMP_RETENTION_DAYS-}
+${OPS_RUN_G4_SOURCE+1}${OPS_RUN_G4_SOURCE-}
+${OPS_RUN_G4_DEPOT_TOKEN+1}${OPS_RUN_G4_DEPOT_TOKEN-}
+${OPS_RUN_G4_GITHUB_TOKEN+1}${OPS_RUN_G4_GITHUB_TOKEN-}
+${OPS_RUN_G4_GITHUB_RUN_ID+1}${OPS_RUN_G4_GITHUB_RUN_ID-}
+${OPS_RUN_G4_BUCKET_ACCOUNT+1}${OPS_RUN_G4_BUCKET_ACCOUNT-}
+${OPS_RUN_G4_BUCKET_NAME+1}${OPS_RUN_G4_BUCKET_NAME-}
+${OPS_RUN_G4_BUCKET_OBJECT+1}${OPS_RUN_G4_BUCKET_OBJECT-}
+${OPS_RUN_G4_BUCKET_ACCESS_ID+1}${OPS_RUN_G4_BUCKET_ACCESS_ID-}
+${OPS_RUN_G4_BUCKET_ACCESS_KEY+1}${OPS_RUN_G4_BUCKET_ACCESS_KEY-}
 HANDOFF
 
 exec /usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/nonexistent OPS_RUN_IMAGE_SHA="$image_sha" \
   /bin/sh -c '
     set -eu
-    for name in OPS_RUN_MONGO_URI OPS_RUN_PRE_APPLY_DUMP_PREFIX OPS_RUN_PRE_APPLY_DUMP_RETENTION_DAYS; do
+    for name in OPS_RUN_MONGO_URI OPS_RUN_PRE_APPLY_DUMP_PREFIX OPS_RUN_PRE_APPLY_DUMP_RETENTION_DAYS OPS_RUN_G4_SOURCE OPS_RUN_G4_DEPOT_TOKEN OPS_RUN_G4_GITHUB_TOKEN OPS_RUN_G4_GITHUB_RUN_ID OPS_RUN_G4_BUCKET_ACCOUNT OPS_RUN_G4_BUCKET_NAME OPS_RUN_G4_BUCKET_OBJECT OPS_RUN_G4_BUCKET_ACCESS_ID OPS_RUN_G4_BUCKET_ACCESS_KEY; do
       line=
       IFS= read -r line <&3 || :
       case $line in
