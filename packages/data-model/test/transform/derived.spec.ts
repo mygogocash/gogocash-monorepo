@@ -245,7 +245,7 @@ describe("row cells against the D1 draft DDL", { timeout: 60_000 }, () => {
     ].filter(
       (contract) => contract.collection_disposition !== "exclude-ephemeral",
     );
-    expect(contracts.length).toBe(191);
+    expect(contracts.length).toBe(193);
     const counted = { tables: 0, negZero: 0, subtype: 0 };
     for (const contract of contracts) {
       const columns = ddlColumns(contract);
@@ -268,8 +268,9 @@ describe("row cells against the D1 draft DDL", { timeout: 60_000 }, () => {
         }
       }
     }
-    // #3106 terms + #3133 partner_order_notices/test_order_logs
-    expect(counted).toEqual({ tables: 202, negZero: 351, subtype: 4 });
+    // #3106 terms + #3131 rejection-reason collections + #3133 notice collections.
+    // 200 base tables + 4 new collections; negZero is base 349 + #3133's 2 + #3131's 1.
+    expect(counted).toEqual({ tables: 204, negZero: 352, subtype: 4 });
   });
 
   it("writes -0 flags, a binary subtype and the envelope into those columns (all-types)", () => {

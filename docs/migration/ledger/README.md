@@ -111,6 +111,14 @@ on them as on entries.
   before `gogocash-preview` is created. #3042 decisions 2, 4 and 5, and
   #3046, stay not decided. #3048: the private evidence bucket must exist
   before the preview backup.
+- A D4-P create-preview-database fill uses [TEMPLATE.md](TEMPLATE.md) with
+  `step_id: d4p-create-preview-database` and `environment: preview`. The
+  2026-10-07 fill is
+  [entries/2026-10-07-d4p-create-preview-database.md](entries/2026-10-07-d4p-create-preview-database.md).
+  It records the dashboard create and the psql apply of roles.sql,
+  sync-schema.sql and control-schema.sql. `result`, `approval_quote` and
+  `approved_at` stay `PENDING-FOUNDER` until `roles:diff` runs on a
+  `--print-query` snapshot (checklist steps 8 and 13).
 
 ## Approval (D5 waived)
 

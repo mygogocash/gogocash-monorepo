@@ -251,9 +251,11 @@ describe("committed deferral-list.json", () => {
       .flatMap((tables) => Object.values(tables))
       .flatMap((recipes) => Object.values(recipes))
       .reduce((sum, entries) => sum + entries.length, 0);
-    // 183 code-declared uniques: two nested-key uniques reach [unique-not-live]
-    // since #3026 maps nested keys.
-    expect(mapped).toBe(2399 + 183);
+    // 185 code-declared uniques: two nested-key uniques reach [unique-not-live]
+    // since #3026 maps nested keys; +2 from #3131 rejection-reason note maps.
+    // Constraint lines include #3106 terms_*, #3131 note-map fields, and
+    // #3133 partner_order_notices / test_order_logs.
+    expect(mapped).toBe(2415 + 185);
     expect(total).toBe(mapped);
   });
 

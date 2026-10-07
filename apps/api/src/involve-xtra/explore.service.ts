@@ -26,13 +26,30 @@ const DEFAULT_COUNTRY = 'Thailand';
 const DEFAULT_LIMIT = 20;
 
 // REQ-API-3 — display-safe projection only (no source/hash/raw-rate/internal ids
-// beyond what the app renders). trackingLink is a public affiliate URL, not a secret.
+// beyond what the app renders). #3130 — and no `trackingLink`: the raw partner
+// link carries no member tag, so a signed-out caller could buy through it and
+// no member would be credited. `POST /involve/xtra-click` reads it from the
+// database and stamps the member tag instead.
 const PUBLIC_SHOP_FIELDS =
   'shopId shopName shopType shopLink shopImage shopBanner cashbackRate ' +
-  'trackingLink categoryKey country periodEnd offerId parentOfferName';
+  'categoryKey country periodEnd offerId parentOfferName';
 const PUBLIC_CAMPAIGN_FIELDS =
   'campaignBannerId offerName campaignName description voucherCode ' +
-  'bannerImageUrl trackingLink categoryKey withBanner dateEnd offerId country';
+  'bannerImageUrl categoryKey withBanner dateEnd offerId country';
+// Internal only (GoGoLink coverage): a shop row is coverage only when it has a
+// link to open. Never return a row read with this projection to a client.
+const XTRA_SHOP_COVERAGE_FIELDS =
+  'shopId shopName cashbackRate trackingLink offerId parentOfferName';
+
+/** One Xtra shop row as the GoGoLink coverage check reads it. Internal only. */
+export type XtraShopCoverageRow = {
+  shopId?: unknown;
+  shopName?: unknown;
+  cashbackRate?: unknown;
+  trackingLink?: unknown;
+  offerId?: unknown;
+  parentOfferName?: unknown;
+};
 
 export interface Envelope<T> {
   page: number;
@@ -99,6 +116,41 @@ export class ExploreService {
     query: ExploreShopsQueryDto,
     now: Date = new Date(),
   ): Promise<Envelope<Record<string, unknown>>> {
+    const sort =
+      query.sort === 'latest'
+        ? ({ syncedAt: -1 } as const)
+        : ({ cashbackRate: -1 } as const);
+
+    return this.paginate(
+      this.shopModel,
+      this.shopFilter(query, now),
+      sort,
+      PUBLIC_SHOP_FIELDS,
+      query.page,
+      query.limit,
+    );
+  }
+
+  /**
+   * #3130 — the GoGoLink coverage read for one exact Shopee TH shop id: the
+   * same servable-row filter as `listShops`, plus whether the row has a
+   * `trackingLink`. Internal only; no controller may return this row.
+   */
+  async findShopCoverage(
+    shopId: number,
+    now: Date = new Date(),
+  ): Promise<XtraShopCoverageRow | null> {
+    const rows = (await this.shopModel
+      .find(this.shopFilter({ shopId, country: DEFAULT_COUNTRY }, now) as never)
+      .select(XTRA_SHOP_COVERAGE_FIELDS)
+      .sort({ cashbackRate: -1 })
+      .limit(1)
+      .lean()
+      .exec()) as XtraShopCoverageRow[];
+    return rows[0] ?? null;
+  }
+
+  private shopFilter(query: ExploreShopsQueryDto, now: Date): QueryFilter {
     const country = query.country?.trim() || DEFAULT_COUNTRY;
     // M2 — match every known spelling of the country, whole-string anchored:
     // the app sends ISO-2 ("VN") while Involve rows store full names
@@ -127,20 +179,7 @@ export class ExploreService {
     if (query.shopId != null) {
       filter.shopId = query.shopId;
     }
-
-    const sort =
-      query.sort === 'latest'
-        ? ({ syncedAt: -1 } as const)
-        : ({ cashbackRate: -1 } as const);
-
-    return this.paginate(
-      this.shopModel,
-      filter,
-      sort,
-      PUBLIC_SHOP_FIELDS,
-      query.page,
-      query.limit,
-    );
+    return filter;
   }
 
   async listDeals(

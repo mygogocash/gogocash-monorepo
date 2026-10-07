@@ -15,8 +15,10 @@ import {
   type GoLinkDecisionReason,
   type GoLinkDecisionStatus,
 } from 'src/golink/golink-resolve.util';
-import { ExploreService } from 'src/involve-xtra/explore.service';
-import type { ExploreShopsQueryDto } from 'src/involve-xtra/dto/explore.dto';
+import {
+  ExploreService,
+  type XtraShopCoverageRow,
+} from 'src/involve-xtra/explore.service';
 import { Offer } from 'src/offer/schemas/offer.schema';
 
 /** Offer sources the customer app can mint through. */
@@ -50,15 +52,6 @@ type CatalogOfferRow = {
   banner_mobile?: unknown;
 };
 
-type XtraShopRow = {
-  shopId?: unknown;
-  shopName?: unknown;
-  cashbackRate?: unknown;
-  trackingLink?: unknown;
-  offerId?: unknown;
-  parentOfferName?: unknown;
-};
-
 /**
  * The offer the customer app renders and mints from, in the app's own
  * `GoLinkOfferLike` field names so the client can use it unchanged.
@@ -78,8 +71,10 @@ export type GoLinkDecisionOffer = {
   logo_desktop?: string;
   banner?: string;
   banner_mobile?: string;
-  /** Xtra only: the pre-minted public shop link the app decorates on click. */
-  tracking_link?: string;
+  /**
+   * Xtra only, with `xtraShopId`. #3130: never the shop's raw tracking link —
+   * `POST /involve/xtra-click` loads it from the row and stamps the member tag.
+   */
   isXtra: boolean;
   xtraShopId?: number;
 };
@@ -141,10 +136,11 @@ function toDecisionOffer(row: CatalogOfferRow): GoLinkDecisionOffer {
 /**
  * Xtra row → offer, mirroring the client's `mapXtraShopToGoLinkOffer`.
  * `cashbackRate` is a fraction (0.7147 → 71.47); a row without a tracking
- * link, a shop name or a positive rate is not coverage.
+ * link, a shop name or a positive rate is not coverage. The link is only
+ * checked for presence and never copied into the (public) decision (#3130).
  */
 function toXtraDecisionOffer(
-  row: XtraShopRow,
+  row: XtraShopCoverageRow,
   parent: GoLinkDecisionOffer | null,
 ): GoLinkDecisionOffer | null {
   const trackingLink = optionalString(row.trackingLink)?.trim();
@@ -170,7 +166,6 @@ function toXtraDecisionOffer(
     logo_circle: parent?.logo_circle,
     logo_mobile: parent?.logo_mobile,
     logo_desktop: parent?.logo_desktop,
-    tracking_link: trackingLink,
     isXtra: true,
     xtraShopId: optionalFiniteNumber(row.shopId),
   };
@@ -287,20 +282,17 @@ export class GolinkResolveService {
       url: judged,
       country,
     });
-    const xtraPromise: Promise<{ row: XtraShopRow | null; failed: boolean }> =
+    // #3130 — the internal coverage read: the public `/explore/shops`
+    // projection no longer carries `trackingLink`.
+    const xtraPromise: Promise<{
+      row: XtraShopCoverageRow | null;
+      failed: boolean;
+    }> =
       shopId == null
         ? Promise.resolve({ row: null, failed: false })
         : this.explore
-            .listShops({
-              shopId,
-              country: 'Thailand',
-              limit: 1,
-              page: 1,
-            } as ExploreShopsQueryDto)
-            .then((envelope) => ({
-              row: (envelope.data[0] as XtraShopRow | undefined) ?? null,
-              failed: false,
-            }))
+            .findShopCoverage(shopId)
+            .then((row) => ({ row, failed: false }))
             .catch(() => ({ row: null, failed: true }));
 
     const [domainRow, tokenRow, xtra] = await Promise.all([

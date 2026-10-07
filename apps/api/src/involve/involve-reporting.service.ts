@@ -12,6 +12,7 @@ import { buildUserConversionScopeFilter } from 'src/withdraw/conversion-user-id.
 import { buildConversionOfferLookupVariables } from 'src/withdraw/conversion-offer-identity.util';
 import { buildConversionPayoutStages } from 'src/withdraw/conversion-payout-stages';
 import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
+import { resolveMemberRejectionFields } from 'src/common/conversion-rejection-reason';
 
 /**
  * Read-only Mongo reports served under `/involve`: the member's purchase list
@@ -192,6 +193,7 @@ export class InvolveReportingService {
             aff_sub4: 1,
             aff_sub5: 1,
             affiliate_remarks: 1,
+            rejection_reason_type: 1,
             base_payout: 1,
             bonus_payout: 1,
             conversion_status: 1,
@@ -200,6 +202,12 @@ export class InvolveReportingService {
             merchant_id: 1,
             offer_id: 1,
             offer_name: 1,
+            offer_name_display: {
+              $ifNull: [
+                '$offer.offer_name_display',
+                { $ifNull: ['$offer.offer_name', null] },
+              ],
+            },
             payout: 1,
             sale_amount: 1,
             add_point: 1,
@@ -223,6 +231,19 @@ export class InvolveReportingService {
         },
       ])
       .exec();
+    // #3131 — same member rejection fields as list-check.
+    const memberLocale = (user as { locale?: string }).locale;
+    for (const item of allConversions) {
+      const fields = resolveMemberRejectionFields({
+        status: item.conversion_status,
+        note: item.affiliate_remarks,
+        brand: item.offer_name_display ?? item.offer_name,
+        locale: memberLocale,
+        storedType: item.rejection_reason_type,
+      });
+      item.rejection_reason_type = fields.rejection_reason_type;
+      item.rejection_notice = fields.rejection_notice;
+    }
     // const fee = await this.feeRateModel.findOne().exec();
 
     // const conversationByUser = [];

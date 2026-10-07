@@ -44,6 +44,15 @@ import {
   InvolveShop,
   InvolveShopSchema,
 } from 'src/involve-xtra/schemas/involve-shop.schema';
+import { RejectionReasonService } from './rejection-reason.service';
+import {
+  UnmappedRejectionNote,
+  UnmappedRejectionNoteSchema,
+} from './schemas/unmapped-rejection-note.schema';
+import {
+  RejectionReasonNoteMap,
+  RejectionReasonNoteMapSchema,
+} from './schemas/rejection-reason-note-map.schema';
 
 @Module({
   imports: [
@@ -92,6 +101,15 @@ import {
         name: GototrackActivationEvent.name,
         schema: GototrackActivationEventSchema,
       },
+      // #3131 — unknown rejection notes + team overrides.
+      {
+        name: UnmappedRejectionNote.name,
+        schema: UnmappedRejectionNoteSchema,
+      },
+      {
+        name: RejectionReasonNoteMap.name,
+        schema: RejectionReasonNoteMapSchema,
+      },
     ]),
   ],
   controllers: [InvolveController],
@@ -106,6 +124,7 @@ import {
     InvolveTrackingLivenessCron,
     InvolveTokenPrewarmCron,
     ConversionIngestService,
+    RejectionReasonService,
     JwtService,
     RateLimitGuard,
   ],
@@ -114,6 +133,7 @@ import {
     InvolveMintQuotaService,
     InvolveTrackingLivenessService,
     ConversionIngestService,
+    RejectionReasonService,
   ],
 })
 export class InvolveModule {}
