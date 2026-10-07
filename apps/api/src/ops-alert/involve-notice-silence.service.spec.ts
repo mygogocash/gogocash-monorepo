@@ -69,7 +69,9 @@ describe('InvolveNoticeSilenceService (#3133 C1)', () => {
     expect(dispatch).toHaveBeenCalledWith(
       expect.objectContaining({
         event: 'ops.conversion.involve_notice_silence',
-        occurrenceId: expect.stringMatching(/^involve-notice-silence:\d{4}-\d{2}-\d{2}$/),
+        occurrenceId: expect.stringMatching(
+          /^involve-notice-silence:\d{4}-\d{2}-\d{2}$/,
+        ),
         vars: expect.objectContaining({
           machine: 'involve',
           threshold: '24',

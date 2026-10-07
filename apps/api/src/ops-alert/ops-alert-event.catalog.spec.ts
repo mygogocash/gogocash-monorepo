@@ -1161,13 +1161,16 @@ describe('ops.rewards.daily_checkin_coupon_budget', () => {
  */
 describe('ops.conversion.involve_notice_silence (#3133)', () => {
   it('names the stall without member data', () => {
-    const rendered = renderOpsAlertEvent('ops.conversion.involve_notice_silence', {
-      count: '26',
-      threshold: '24',
-      machine: 'involve',
-      occurredAt: '2026-10-06T10:00:00.000Z',
-      occurredAtFailure: '2026-10-07T12:00:00.000Z',
-    });
+    const rendered = renderOpsAlertEvent(
+      'ops.conversion.involve_notice_silence',
+      {
+        count: '26',
+        threshold: '24',
+        machine: 'involve',
+        occurredAt: '2026-10-06T10:00:00.000Z',
+        occurredAtFailure: '2026-10-07T12:00:00.000Z',
+      },
+    );
     expect(rendered.subject).toContain('26 hours');
     expect(rendered.text).toContain('Partner : involve');
     expect(rendered.text).not.toMatch(/[^\s@]+@[^\s@]+\.[^\s@]+/);
@@ -1198,7 +1201,9 @@ describe('ops.conversion.overdue_confirmation (#3133)', () => {
     );
     expect(rendered.subject).toContain('2 pending order(s)');
     expect(rendered.tableHeader?.[0]).toBe('Partner');
-    expect(rendered.text).toContain('1. involve — Shopee — c1 — 2026-08-01 — 30d');
+    expect(rendered.text).toContain(
+      '1. involve — Shopee — c1 — 2026-08-01 — 30d',
+    );
   });
 });
 

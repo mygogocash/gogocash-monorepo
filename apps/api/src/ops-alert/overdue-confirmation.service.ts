@@ -34,11 +34,7 @@ interface OfferWindow {
 }
 
 export type OverdueConfirmationStatus =
-  | 'disabled'
-  | 'noop'
-  | 'sent'
-  | 'skipped'
-  | 'failed';
+  'disabled' | 'noop' | 'sent' | 'skipped' | 'failed';
 
 /**
  * #3133 F3 — alert when a Pending order has passed its shop's confirmation
@@ -116,7 +112,9 @@ export class OverdueConfirmationService {
         const shop =
           windows.get(offerId)?.offer_name ||
           (row.offer_name || '').trim() ||
-          (Number.isSafeInteger(offerId) ? `Offer #${offerId}` : 'Unknown shop');
+          (Number.isSafeInteger(offerId)
+            ? `Offer #${offerId}`
+            : 'Unknown shop');
         const partner = (row.source || 'involve').trim() || 'involve';
         const purchased =
           row.datetime_conversion instanceof Date
@@ -192,11 +190,7 @@ export class OverdueConfirmationService {
       const offerId = Number(row.offer_id);
       if (!Number.isSafeInteger(offerId) || offerId <= 0) continue;
       const period = resolveTrackingPeriod(row);
-      const name = (
-        row.offer_name_display ||
-        row.offer_name ||
-        ''
-      ).trim();
+      const name = (row.offer_name_display || row.offer_name || '').trim();
       byId.set(offerId, {
         offer_id: offerId,
         confirm_days: period.confirm_days,

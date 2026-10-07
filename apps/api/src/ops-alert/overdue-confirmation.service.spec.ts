@@ -92,9 +92,7 @@ describe('OverdueConfirmationService (#3133 F3)', () => {
       expect.objectContaining({
         event: 'ops.conversion.overdue_confirmation',
         vars: expect.objectContaining({ count: '1' }),
-        table: [
-          ['involve', 'Shopee TH', 'c1', '2026-08-20', '30d'],
-        ],
+        table: [['involve', 'Shopee TH', 'c1', '2026-08-20', '30d']],
       }),
     );
   });

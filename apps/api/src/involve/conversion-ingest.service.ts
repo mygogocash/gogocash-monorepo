@@ -722,7 +722,9 @@ export class ConversionIngestService {
         outcome: 'dropped',
         reason: 'unmappable_payload',
         conversion_id: firstQueryValue(sanitized, 'conversion_id'),
-        offer_id: Number.isInteger(providerOfferId) ? providerOfferId : undefined,
+        offer_id: Number.isInteger(providerOfferId)
+          ? providerOfferId
+          : undefined,
       });
       return 'skipped';
     }

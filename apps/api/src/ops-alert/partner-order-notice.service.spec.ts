@@ -66,7 +66,9 @@ describe('PartnerOrderNoticeService (#3133 C1)', () => {
     expect(dispatch).toHaveBeenCalledWith(
       expect.objectContaining({
         event: 'ops.conversion.save_failed',
-        occurrenceId: expect.stringContaining('save-failed:involve:9002:pricing_refused:'),
+        occurrenceId: expect.stringContaining(
+          'save-failed:involve:9002:pricing_refused:',
+        ),
         vars: expect.objectContaining({
           reason: 'pricing_refused',
           reference: '9002',
@@ -131,7 +133,11 @@ describe('PartnerOrderNoticeService (#3133 C1)', () => {
     ]);
 
     await expect(
-      service.dailyTotals('involve', '2026-10-06', new Date('2026-10-07T00:00:00Z')),
+      service.dailyTotals(
+        'involve',
+        '2026-10-06',
+        new Date('2026-10-07T00:00:00Z'),
+      ),
     ).resolves.toEqual({
       day: '2026-10-06',
       partner: 'involve',

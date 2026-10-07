@@ -1169,9 +1169,11 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     ],
     rows: (vars) => [
       ...optionalRow('Hours without a notice', vars.count, 1),
-      ...optionalRow('Alert after', vars.threshold?.trim()
-        ? `${vars.threshold.trim()} hours`
-        : '24 hours', 1),
+      ...optionalRow(
+        'Alert after',
+        vars.threshold?.trim() ? `${vars.threshold.trim()} hours` : '24 hours',
+        1,
+      ),
       ...optionalRow('Last notice at', bangkokDateTime(vars.occurredAt), 2),
       ...optionalRow('Checked at', bangkokDateTime(vars.occurredAtFailure), 2),
       ...optionalRow('Partner', vars.machine, 2),

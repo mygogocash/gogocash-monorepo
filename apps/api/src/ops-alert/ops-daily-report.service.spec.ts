@@ -133,7 +133,14 @@ function harness(opts?: {
     opts?.failedTaps ?? NOT_RECORDED_YET,
     partnerNotices as never,
   );
-  return { service, dispatch, offerModel, collection, aggregate, partnerNotices };
+  return {
+    service,
+    dispatch,
+    offerModel,
+    collection,
+    aggregate,
+    partnerNotices,
+  };
 }
 
 describe('bangkokDayWindow', () => {

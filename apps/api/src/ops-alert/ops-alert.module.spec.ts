@@ -105,7 +105,11 @@ describe('OpsAlertModule wiring', () => {
         .overrideProvider(getModelToken(SchedulerHeartbeat.name))
         .useValue(schedulerHeartbeatModelStub())
         .overrideProvider(getModelToken(PartnerOrderNotice.name))
-        .useValue({ create: jest.fn(), findOne: jest.fn(), aggregate: jest.fn() })
+        .useValue({
+          create: jest.fn(),
+          findOne: jest.fn(),
+          aggregate: jest.fn(),
+        })
         .overrideProvider(getModelToken(TestOrderLog.name))
         .useValue({ create: jest.fn() })
         .overrideProvider(EmailService)

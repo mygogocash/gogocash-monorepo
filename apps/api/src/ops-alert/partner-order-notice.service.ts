@@ -52,8 +52,11 @@ export class PartnerOrderNoticeService {
 
   async record(input: RecordPartnerNoticeInput): Promise<void> {
     const receivedAt = input.received_at ?? new Date();
-    const reason = (input.reason || 'unknown').trim().slice(0, 120) || 'unknown';
-    const partner = (input.partner || INVOLVE_NOTICE_PARTNER).trim().toLowerCase();
+    const reason =
+      (input.reason || 'unknown').trim().slice(0, 120) || 'unknown';
+    const partner = (input.partner || INVOLVE_NOTICE_PARTNER)
+      .trim()
+      .toLowerCase();
     try {
       await this.noticeModel.create({
         received_at: receivedAt,

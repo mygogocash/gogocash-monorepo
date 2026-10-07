@@ -10,11 +10,7 @@ import {
 import { PartnerOrderNoticeService } from './partner-order-notice.service';
 
 export type InvolveNoticeSilenceStatus =
-  | 'disabled'
-  | 'no_notices_yet'
-  | 'healthy'
-  | 'alerted'
-  | 'failed';
+  'disabled' | 'no_notices_yet' | 'healthy' | 'alerted' | 'failed';
 
 /**
  * #3133 C1 — alert when no Involve order notice has arrived for 24 hours.

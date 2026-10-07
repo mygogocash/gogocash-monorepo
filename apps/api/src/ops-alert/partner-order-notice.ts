@@ -20,7 +20,9 @@ export const INVOLVE_NOTICE_SILENCE_AFTER_MS = 24 * 60 * 60 * 1000;
 export const INVOLVE_NOTICE_PARTNER = 'involve';
 
 export function isInvolveNoticeSilenceAlertEnabled(
-  raw: string | undefined = process.env[INVOLVE_NOTICE_SILENCE_ALERT_ENABLED_ENV],
+  raw: string | undefined = process.env[
+    INVOLVE_NOTICE_SILENCE_ALERT_ENABLED_ENV
+  ],
 ): boolean {
   return raw?.trim().toLowerCase() === 'true';
 }
