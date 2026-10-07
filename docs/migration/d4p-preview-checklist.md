@@ -336,7 +336,11 @@ Option A steps, run later as a ledgered preview step:
 3. Generate the archive with
    `node scripts/migration/synthetic-preview-seed.mjs --seed <uint32> --docs-per-collection 3 --db test --out <new file outside the repository>`.
    Record the seed, the commit and the printed summary in the ledger, never
-   the archive. The archive carries every index the committed contracts
+   the archive. The archive omits `purge-before-migrate` paths (today
+   `users.id_card`, `users.passport`, `usermycashbacks.withdrawalPassword`,
+   `usermycashbacks.buyerToken`) so a D4-P load does not fail
+   `purged-path-present`; production would already have run those D0.5
+   purges. The archive carries every index the committed contracts
    declare, including the unique and idempotency indexes that only migration
    scripts build (the API builds only its autoIndex ones at boot). The
    summary's `indexes_left_out` names the indexes the archive leaves out

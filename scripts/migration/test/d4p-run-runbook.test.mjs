@@ -63,3 +63,8 @@ test("docs/migration/README.md is Mongo → PlanetScale Postgres, not Neon", () 
 test("the D4-P checklist still names Postgres 18", () => {
   assert.match(read(CHECKLIST), /PlanetScale Postgres 18/);
 });
+
+test("the D4-P checklist seed omits purge-before-migrate paths", () => {
+  assert.match(read(CHECKLIST), /purge-before-migrate/);
+  assert.match(read(CHECKLIST), /purged-path-present/);
+});
