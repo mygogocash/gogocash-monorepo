@@ -22,7 +22,7 @@ import {
   parseDispositionOverlay,
   staleOverlayCollections,
   type DispositionOverlay,
-} from '../../../../packages/db/src/disposition-overlay.ts';
+} from '@gogocash/db';
 import {
   MONEY_FIELD_INVENTORY,
   type AssetScale,
