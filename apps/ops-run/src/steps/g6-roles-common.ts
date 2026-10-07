@@ -46,7 +46,7 @@ export const defaultG6PlanSource: G6PlanSource = {
   opsGrants: opsRunGrants,
 };
 
-export function asRecord(value: unknown): Record<string, unknown> | undefined {
+function asRecord(value: unknown): Record<string, unknown> | undefined {
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : undefined;
@@ -64,7 +64,7 @@ export function compareCodeUnits(a: string, b: string): number {
  * name, any other database literally, and the cluster, anyResource or an
  * unknown shape as fixed keys, which no plan privilege holds.
  */
-export function resourceKey(resource: Record<string, unknown>, target: string): string {
+function resourceKey(resource: Record<string, unknown>, target: string): string {
   if (resource.anyResource === true) return JSON.stringify(["anyResource"]);
   if (resource.cluster === true) return JSON.stringify(["cluster"]);
   const { db, collection } = resource;
@@ -72,10 +72,10 @@ export function resourceKey(resource: Record<string, unknown>, target: string): 
   return db === target ? JSON.stringify(["target", collection]) : JSON.stringify(["db", db, collection]);
 }
 
-export const pairKey = (resource: string, action: string): string => `${resource}\u0000${action}`;
+const pairKey = (resource: string, action: string): string => `${resource}\u0000${action}`;
 
 /** The privileges of a live role as resource-action pairs. Halts on a shape it cannot read. */
-export function livePairs(privileges: unknown, target: string, halt: string): Set<string> {
+function livePairs(privileges: unknown, target: string, halt: string): Set<string> {
   if (!Array.isArray(privileges)) throw new Error(`rolesInfo returned a role without a privileges array; ${halt}`);
   const pairs = new Set<string>();
   for (const raw of privileges) {
@@ -91,7 +91,7 @@ export function livePairs(privileges: unknown, target: string, halt: string): Se
 }
 
 /** The custom roles of admin by name. Halts on a reply it cannot read. */
-export function liveRoles(reply: Record<string, unknown>, halt: string): Map<string, Record<string, unknown>> {
+function liveRoles(reply: Record<string, unknown>, halt: string): Map<string, Record<string, unknown>> {
   const roles = reply.roles;
   if (!Array.isArray(roles)) throw new Error(`rolesInfo returned no roles array; ${halt}`);
   const byName = new Map<string, Record<string, unknown>>();
