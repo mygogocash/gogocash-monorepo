@@ -1073,11 +1073,16 @@ test('D4-P dress rehearsal runs on loopback docker mongo rs0 + postgres 18.6, se
   assert.match(w, /node scripts\/migration\/d4p-dress-rehearsal\.mjs/);
   assert.match(w, /::error::/);
   assert.match(w, /d4p-dress-rehearsal:/);
-  assert.match(w, /d4p-dress-error/);
-  assert.match(w, /node <<'NODE'/);
+  assert.match(w, /node scripts\/migration\/d4p-dress-report-failure\.mjs/);
+  assert.match(read('scripts/migration/d4p-dress-report-failure.mjs'), /d4p-dress-error/);
+  assert.ok(
+    JSON.parse(read('knip.json')).workspaces['.']?.entry?.includes('scripts/migration/d4p-dress-report-failure.mjs'),
+    'knip must enter the dress failure reporter: the workflow YAML is not an import graph',
+  );
   assert.match(w, /2>"\$err"/);
   assert.doesNotMatch(w, /2> >\(/);
   assert.doesNotMatch(w, /node -e/);
+  assert.doesNotMatch(w, /node <</);
   for (const line of w.split('\n').filter((l) => l.includes('${{'))) {
     assert.match(
       line,
