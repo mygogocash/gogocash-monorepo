@@ -2725,6 +2725,14 @@
           {"path":"withdraw_regions.*.max_cap_percent","column":"max_cap_percent"}
         ]
       },
+      "fx_rate_snapshots": {
+        "required": [
+          {"path":"_id","column":"id"},
+          "fetched_at",
+          {"path":"rates","column":"rates_ejson","location":"fidelity"},
+          "source"
+        ]
+      },
       "gogopass_benefit_redemptions": {
         "required": [
           "base_fee",
