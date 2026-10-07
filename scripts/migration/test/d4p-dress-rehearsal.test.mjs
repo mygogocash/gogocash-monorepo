@@ -31,13 +31,11 @@ test("the dress rehearsal script exists and is loopback-only", () => {
   assert.match(source, /PGUSER: "etl_loader"/);
   assert.match(source, /PGUSER: "verify_ro"/);
   assert.match(source, /sslmode=verify-full/);
-  assert.match(source, /PGHOST: "127\.0\.0\.1"/);
-  assert.match(source, /MIGRATION_LOADER_LOOPBACK_PLAIN: "1"/);
+  assert.match(source, /PGHOST: sockDir/);
+  assert.match(source, /delete loaderEnv\.PGPORT/);
   assert.match(source, /unix_socket_permissions=0777/);
   assert.match(source, /--auth-local=trust/);
   assert.match(source, /local all all trust/);
-  assert.match(source, /pg_hba_file_rules/);
-  assert.match(source, /hba-trust\.sh/);
   assert.match(source, /SHOW hba_file/);
   assert.match(source, /pg_reload_conf/);
   assert.match(source, /setDefaultResultOrder\("ipv4first"\)/);
@@ -45,8 +43,7 @@ test("the dress rehearsal script exists and is loopback-only", () => {
   assert.match(source, /identity\.d4p_window_probe/);
   assert.match(source, /\.s\.PGSQL\.5432/);
   assert.match(source, /subjectAltName=DNS:localhost,IP:127\.0\.0\.1/);
-  assert.match(source, /psql --host=127\.0\.0\.1 "\$@"/);
-  assert.match(source, /-e PGSSLMODE=disable/);
+  assert.match(source, /-e PGHOST=\/var\/run\/postgresql/);
   assert.match(source, /-e PGUSER="\$PGUSER"/);
   assert.match(source, /has_database_privilege\('etl_loader'/);
   assert.match(source, /sync-schema\.sql/);

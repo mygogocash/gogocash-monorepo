@@ -370,40 +370,29 @@ async function main() {
       );
       return tcp.status === 0;
     });
-    // local all all trust: initdb --auth-local=trust, then a copied rewrite
-    // so we do not depend on eval of POSTGRES_INITDB_ARGS. applySql uses
-    // in-container unix as postgres (peer). Loader/verify use loopback TCP.
-    // Preview/production stay TCP verify-full with provider auth.
+    // Replace pg_hba.conf so the first matching line is trust. initdb
+    // `--auth-local=trust` is not enough: a leftover `local all all peer`
+    // still wins for etl_loader (OS user postgres). POSTGRES_HOST_AUTH_METHOD
+    // only appends a `host` line after 127.0.0.1/32 scram. The #3380 green
+    // dress used this unix chassis as postgres (peer match). Load/verify as
+    // etl_loader/verify_ro need trust. Inline exec, not docker cp. Bridge
+    // still uses localhost TCP verify-full. Preview/production stay
+    // provider auth.
     note("hba trust");
-    const hbaFix = join(work, "hba-trust.sh");
-    writeFileSync(
-      hbaFix,
-      `#!/bin/bash
-set -euo pipefail
-hba=$(psql -X -At -h /var/run/postgresql -U postgres -d postgres -c 'SHOW hba_file;')
-cat > "$hba" <<'EOF'
-local all all trust
-host all all all trust
-hostssl all all all trust
-EOF
-reload=$(psql -X -At -h /var/run/postgresql -U postgres -d postgres -c 'SELECT pg_reload_conf();')
-test "$reload" = t
-grep -q '^local all all trust' "$hba"
-`,
-    );
-    docker(["cp", hbaFix, `${pgName}:/tmp/hba-trust.sh`], { failCode: "SCHEMA" });
-    docker(["exec", "--user", "postgres", pgName, "bash", "/tmp/hba-trust.sh"], { failCode: "SCHEMA" });
-    const localTrust = docker(
+    docker(
       [
-        "exec", "--user", "postgres", pgName,
-        "psql", "-X", "-At", "-h", "/var/run/postgresql", "-U", "postgres", "-d", "postgres",
-        "-c", "SELECT COUNT(*) FROM pg_hba_file_rules WHERE type = 'local' AND auth_method = 'trust';",
+        "exec", "--user", "postgres", pgName, "bash", "-lc",
+        [
+          "set -euo pipefail",
+          "hba=$(psql -X -At -h /var/run/postgresql -U postgres -d postgres -c 'SHOW hba_file;')",
+          "printf '%s\\n' 'local all all trust' 'host all all all trust' 'hostssl all all all trust' > \"$hba\"",
+          "reload=$(psql -X -At -h /var/run/postgresql -U postgres -d postgres -c 'SELECT pg_reload_conf();')",
+          "test \"$reload\" = t",
+          "grep -q '^local all all trust' \"$hba\"",
+        ].join("\n"),
       ],
       { failCode: "SCHEMA" },
     );
-    if (localTrust.stdout.trim() === "0") {
-      fail("SCHEMA", "local trust missing from pg_hba_file_rules after rewrite");
-    }
     const socketPath = join(sockDir, ".s.PGSQL.5432");
     if (!existsSync(socketPath)) fail("SCHEMA", "postgres unix socket missing on the bind mount");
     note("postgres ready");
@@ -413,10 +402,10 @@ grep -q '^local all all trust' "$hba"
       `#!/bin/sh
 set -eu
 exec docker exec -i --user postgres \\
-  -e PGSSLMODE=disable \\
+  -e PGHOST=/var/run/postgresql \\
   -e PGUSER="$PGUSER" \\
   -e PGDATABASE="$PGDATABASE" \\
-  ${pgName} psql --host=127.0.0.1 "$@"
+  ${pgName} psql "$@"
 `,
     );
     chmodSync(psqlWrapper, 0o700);
@@ -502,18 +491,18 @@ print(nonempty);
     writeFileSync(metaPath, `${JSON.stringify(meta)}\n`);
 
     const key = archiveKeyUtc();
-    // DDL uses host TCP 127.0.0.1 without TLS (pg18-proof's etl_loader
-    // path). COPY uses in-container TCP with PGSSLMODE=disable so libpq
-    // does not need the throwaway CA. MIGRATION_LOADER_LOOPBACK_PLAIN is
-    // dress-only; preview/production stay TCP verify-full with provider
-    // auth. applySql still uses the in-container unix socket as postgres.
+    // DDL uses the bind-mounted unix socket (ssl false), same chassis as
+    // the #3380 green dress. COPY uses in-container unix as etl_loader /
+    // verify_ro (PGHOST=/var/run/postgresql). Do not set PGPORT: the socket
+    // is .s.PGSQL.5432, while the host publish is 55432. applySql stays
+    // in-container unix as postgres. Preview/production stay TCP
+    // verify-full with provider auth.
     const loaderEnv = {
       ...process.env,
-      PGHOST: "127.0.0.1",
-      PGPORT: String(PG_PORT),
+      PGHOST: sockDir,
       PGDATABASE: "postgres",
-      MIGRATION_LOADER_LOOPBACK_PLAIN: "1",
     };
+    delete loaderEnv.PGPORT;
     delete loaderEnv.PGHOSTADDR;
     delete loaderEnv.PGSERVICE;
     delete loaderEnv.PGSERVICEFILE;
@@ -567,9 +556,9 @@ CREATE EXTENSION IF NOT EXISTS unaccent;
     note("etl_loader session probe");
     const sessionProbe = docker(
       [
-        "exec", "-i", "-e", "PGSSLMODE=disable", pgName,
+        "exec", "-i", "--user", "postgres", pgName,
         "psql", "-X", "-At", "-v", "ON_ERROR_STOP=1",
-        "--host=127.0.0.1", "--dbname=postgres", "--username=etl_loader",
+        "-h", "/var/run/postgresql", "-d", "postgres", "-U", "etl_loader",
         "-c",
         "CREATE TABLE identity.d4p_window_probe (id integer); DROP TABLE identity.d4p_window_probe; SELECT current_user;",
       ],
