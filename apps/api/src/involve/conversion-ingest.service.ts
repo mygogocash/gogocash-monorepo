@@ -549,8 +549,7 @@ export class ConversionIngestService {
     if (claimAttachedUserId) {
       providerConversion.aff_sub1 = affSub;
     }
-    const claimedUserId =
-      claimAttachedUserId ?? parseUserIdFromAffSub1(affSub);
+    const claimedUserId = claimAttachedUserId ?? parseUserIdFromAffSub1(affSub);
     const offerId = Number(providerConversion.offer_id);
     const linked = (await this.applyActivationLinkage({
       ...providerConversion,

@@ -22,9 +22,7 @@ const OBJECT_ID_HEX_24 = /^[0-9a-fA-F]{24}$/;
  * Read a durable claim-attach decision from a conversion's `raw` bag.
  * Returns null when absent or malformed — ingest must then use provider tags.
  */
-export function readClaimAttachedUserId(
-  raw: unknown,
-): string | null {
+export function readClaimAttachedUserId(raw: unknown): string | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const value = (raw as Record<string, unknown>)[CLAIM_ATTACHED_USER_ID];
   if (typeof value !== 'string') return null;

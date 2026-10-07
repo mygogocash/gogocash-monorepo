@@ -37,11 +37,11 @@ describe('attachClaimMemberToUnattributedConversion', () => {
       findOne: jest.fn().mockReturnValue({
         lean: jest.fn().mockResolvedValue(row),
         select: jest.fn().mockReturnValue({
-          lean: jest.fn().mockResolvedValue(
-            row
-              ? { raw: (row as { raw?: unknown }).raw }
-              : null,
-          ),
+          lean: jest
+            .fn()
+            .mockResolvedValue(
+              row ? { raw: (row as { raw?: unknown }).raw } : null,
+            ),
         }),
       }),
       findOneAndUpdate: jest.fn(),
