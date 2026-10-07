@@ -154,6 +154,10 @@ describe('admin money operations HTTP boundary', () => {
       roles: ['viewer'],
       permissions: undefined,
     });
+    expect(tier('listUnclaimed')).toEqual({
+      roles: ['viewer'],
+      permissions: undefined,
+    });
     expect(tier('previewHeld')).toEqual({
       roles: ['approver'],
       permissions: ['conversion:manage'],
