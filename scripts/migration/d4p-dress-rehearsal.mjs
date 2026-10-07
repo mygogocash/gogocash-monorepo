@@ -26,6 +26,7 @@
  */
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { setDefaultResultOrder } from "node:dns";
 import {
   chmodSync,
   mkdirSync,
@@ -70,7 +71,9 @@ class RehearsalFail extends Error {
 }
 
 function fail(code, detail) {
-  process.stderr.write(`d4p-dress-rehearsal: ${code}${detail ? ` ${detail}` : ""}\n`);
+  const line = `d4p-dress-rehearsal: ${code}${detail ? ` ${detail}` : ""}`;
+  process.stderr.write(`${line}\n`);
+  process.stderr.write(`::error::${line}\n`);
   process.exitCode = 1;
   throw new RehearsalFail(code, detail);
 }
@@ -236,6 +239,7 @@ function mongoshEval(mongoName, js, options = {}) {
 }
 
 async function main() {
+  setDefaultResultOrder("ipv4first");
   const args = parseArgv(process.argv.slice(2));
   if (spawnSync("docker", ["--version"], { encoding: "utf8" }).status !== 0) {
     fail("DOCKER_MISSING", "docker is required for this rehearsal");
@@ -491,6 +495,34 @@ CREATE EXTENSION IF NOT EXISTS unaccent;
     );
     if (windowAcl.stdout.trim() !== "t,t") {
       fail("SCHEMA", `etl_loader CREATE window expected t,t got ${windowAcl.stdout.trim()}`);
+    }
+
+    process.stderr.write("d4p-dress-rehearsal: etl_loader session probe\n");
+    const { clientConfig } = await import(
+      pathToFileURL(join(REPO, "apps/migration-loader/src/ports/psql.ts")).href
+    );
+    const pgMod = await import("pg");
+    const pg = pgMod.default ?? pgMod;
+    const probeEnv = { ...loaderEnv, PGUSER: "etl_loader" };
+    const probe = new pg.Client(clientConfig(probeEnv));
+    try {
+      await probe.connect();
+      const got = await probe.query(
+        "SELECT current_user AS u, has_schema_privilege('identity', 'CREATE') AS sc, has_database_privilege(current_database(), 'CREATE') AS db",
+      );
+      const row = got.rows[0];
+      if (row.u !== "etl_loader" || row.sc !== "t" || row.db !== "t") {
+        fail("SCHEMA", `etl_loader session expected etl_loader,t,t got ${row.u},${row.sc},${row.db}`);
+      }
+      await probe.query("CREATE TABLE identity.d4p_window_probe (id integer)");
+      await probe.query("DROP TABLE identity.d4p_window_probe");
+    } catch (error) {
+      if (error instanceof RehearsalFail) throw error;
+      const name = error instanceof Error ? error.name : "non-Error";
+      const sqlstate = typeof error?.code === "string" ? error.code : "";
+      fail("SCHEMA", `etl_loader probe ${name}${sqlstate ? ` ${sqlstate}` : ""}`);
+    } finally {
+      await probe.end().catch(() => undefined);
     }
 
     process.stderr.write("d4p-dress-rehearsal: migration-loader load\n");
