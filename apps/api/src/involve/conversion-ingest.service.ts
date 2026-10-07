@@ -820,9 +820,10 @@ export class ConversionIngestService {
       existingRaw,
     );
 
-    // A retryable refusal (FX outage) used to leave as a silent ACK. #3133 F3:
-    // still ACK (so Involve does not disable the URL), but record save_failed
-    // and alert when the flag is on. A null is also the permanent refusal path.
+    // Null from upsertConversion is a pricing refusal. Record save_failed
+    // (reason pricing_refused) and return 'skipped' so the postback controller
+    // ACKs 200. A thrown error is recorded as ingest_exception and rethrown so
+    // Involve retries — do not catch it into an ACK.
     let finalized: Record<string, unknown> | null;
     try {
       finalized = await this.upsertConversion(guarded, {

@@ -1188,7 +1188,23 @@ describe('ops.conversion.save_failed (#3133)', () => {
     });
     expect(rendered.subject).toContain('pricing_refused');
     expect(rendered.text).toContain('Conversion id : 9001');
+    expect(rendered.text).toContain(
+      'The partner was told the notice was received',
+    );
     expect(rendered.cta?.href).toContain('/conversion');
+  });
+
+  it('ingest_exception says the partner can retry', () => {
+    const rendered = renderOpsAlertEvent('ops.conversion.save_failed', {
+      reason: 'ingest_exception',
+      reference: '9001',
+      machine: 'involve',
+    });
+    expect(rendered.text).toContain('The partner got an error');
+    expect(rendered.text).toContain('can send that order again');
+    expect(rendered.text).not.toContain(
+      'will not send that order again by itself',
+    );
   });
 });
 

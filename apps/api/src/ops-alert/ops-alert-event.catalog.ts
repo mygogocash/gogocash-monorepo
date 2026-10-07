@@ -1187,6 +1187,10 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
    * write failure). One email per conversion + reason + Bangkok day, so a
    * retry does not re-page and a new day of the same stall does. OPT-IN via
    * `CONVERSION_SAVE_FAILURE_ALERT_ENABLED`.
+   *
+   * `reason=ingest_exception` means upsert threw and the postback returned
+   * 5xx, so the partner can retry. Any other reason, including
+   * `pricing_refused`, was ACKed with 200.
    */
   'ops.conversion.save_failed': {
     key: 'ops.conversion.save_failed',
@@ -1198,8 +1202,10 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
         ? `Order notice could not be saved (${reason})`
         : 'Order notice could not be saved';
     },
-    lines: () => [
-      'A partner sent an order notice and GoGoCash could not save it. The partner was told the notice was received, so it will not send that order again by itself.',
+    lines: (vars) => [
+      vars.reason?.trim() === 'ingest_exception'
+        ? 'A partner sent an order notice and GoGoCash could not save it. The partner got an error, so it can send that order again.'
+        : 'A partner sent an order notice and GoGoCash could not save it. The partner was told the notice was received, so it will not send that order again by itself.',
     ],
     rows: (vars) => [
       ...optionalRow('Reason', vars.reason, 1),
