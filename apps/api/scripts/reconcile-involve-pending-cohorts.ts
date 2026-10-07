@@ -1,30 +1,47 @@
 /**
- * Involve Asia pending conversion cohort reconciliation runner (#2092).
+ * Involve Asia pending conversion cohort reconciliation runner (#2092, #3098).
  *
  * Pulls authoritative conversion statuses from Involve Asia for historical
  * monthly cohorts that contain conversions stuck in `pending` status.
  *
  * In --dry-run mode (default), executes the read-only audit across target cohorts
  * and reports the number of pending rows, dormancy, and locked THB amounts.
+ * With --from/--to, dry-run scopes the audit preview to that inclusive range
+ * (e.g. Jan–May 2026 for #3098) without writing.
  *
  * In --apply mode (requires --confirm), boots the NestJS application context
- * and executes `JobService.reconcileInvolveHistoricalCohorts(monthsBack)`, which
- * fetches authoritative statuses from Involve API and ingests them through
- * `ConversionIngestService.upsertFromAuthoritativePull()`.
+ * and executes JobService reconciliation:
+ *   - `--from=YYYY-MM --to=YYYY-MM` → exact inclusive cohort range
+ *   - `--months=N` → fixed recent window (legacy)
+ *   - default apply → last 4 months plus every Pending month (#3098)
  *
  * Usage:
  *   # Preview only (writes nothing):
  *   npm run reconcile:involve-pending-cohorts
  *   npm run reconcile:involve-pending-cohorts -- --dry-run
  *
- *   # Apply reconciliation across past 4 months (June - September):
+ *   # Preview Jan–May 2026 backlog (#3098) — also covers #3094's 58 old claims
+ *   # once those months are re-read after #3098 lands:
+ *   npm run reconcile:involve-pending-cohorts -- --dry-run --from=2026-01 --to=2026-05
+ *
+ *   # Apply reconciliation across past 4 months (legacy fixed window):
  *   MONGO_URI='<uri>' npm run reconcile:involve-pending-cohorts -- --apply --confirm --months=4
+ *
+ *   # Apply Jan–May 2026 one-off (founder-authorized production only):
+ *   MONGO_URI='<uri>' npm run reconcile:involve-pending-cohorts -- --apply --confirm --from=2026-01 --to=2026-05
+ *
+ *   # Apply pending-aware nightly rule (4 months + every Pending month):
+ *   MONGO_URI='<uri>' npm run reconcile:involve-pending-cohorts -- --apply --confirm --include-all-pending
  */
 
 import 'dotenv/config';
 import mongoose from 'mongoose';
 import { NestFactory } from '@nestjs/core';
 import { JobService } from '../src/withdraw/cronjob/job.service';
+import {
+  involveCohortsBetween,
+  isInvolveCohort,
+} from '../src/withdraw/cronjob/involve-reconciliation-cohorts';
 import {
   buildCohortAggregationPipeline,
   compileAuditSummary,
@@ -37,14 +54,20 @@ function parseCliArgs(): {
   isApply: boolean;
   isConfirmed: boolean;
   asJson: boolean;
-  months: number;
+  months: number | undefined;
+  fromCohort: string | undefined;
+  toCohort: string | undefined;
+  includeAllPending: boolean;
 } {
   const args = process.argv.slice(2);
   const isApply = args.includes('--apply');
   const isConfirmed = args.includes('--confirm');
   const asJson = args.includes('--json');
+  const includeAllPending = args.includes('--include-all-pending');
 
-  let months = 4;
+  let months: number | undefined;
+  let fromCohort: string | undefined;
+  let toCohort: string | undefined;
   for (const arg of args) {
     if (arg.startsWith('--months=')) {
       const parsed = parseInt(arg.split('=')[1], 10);
@@ -52,15 +75,58 @@ function parseCliArgs(): {
         months = parsed;
       }
     }
+    if (arg.startsWith('--from=')) {
+      fromCohort = arg.slice('--from='.length).trim();
+    }
+    if (arg.startsWith('--to=')) {
+      toCohort = arg.slice('--to='.length).trim();
+    }
   }
 
-  return { isApply, isConfirmed, asJson, months };
+  return {
+    isApply,
+    isConfirmed,
+    asJson,
+    months,
+    fromCohort,
+    toCohort,
+    includeAllPending,
+  };
 }
 
-async function runDryRun(mongoUri: string, asJson: boolean): Promise<void> {
+function assertCohortRange(
+  fromCohort: string | undefined,
+  toCohort: string | undefined,
+): { from: string; to: string } | undefined {
+  if (!fromCohort && !toCohort) return undefined;
+  if (!fromCohort || !toCohort) {
+    console.error(
+      '[reconcile-involve-pending-cohorts] REFUSED: --from and --to must be used together (YYYY-MM).',
+    );
+    process.exit(1);
+  }
+  if (!isInvolveCohort(fromCohort) || !isInvolveCohort(toCohort)) {
+    console.error(
+      `[reconcile-involve-pending-cohorts] REFUSED: invalid cohort range "${fromCohort}".."${toCohort}".`,
+    );
+    process.exit(1);
+  }
+  return { from: fromCohort, to: toCohort };
+}
+
+async function runDryRun(
+  mongoUri: string,
+  asJson: boolean,
+  range?: { from: string; to: string },
+): Promise<void> {
   console.log(
     '[reconcile-involve-pending-cohorts] Running in DRY-RUN mode (read-only)...',
   );
+  if (range) {
+    console.log(
+      `[reconcile-involve-pending-cohorts] Scoped preview: ${range.from}..${range.to} (#3098 Jan–May one-off; also note #3094 58 claims).`,
+    );
+  }
   await mongoose.connect(
     mongoUri,
     scriptMongoAppNameOption('reconcile-involve-pending-cohorts'),
@@ -80,7 +146,7 @@ async function runDryRun(mongoUri: string, asJson: boolean): Promise<void> {
       .aggregate(pipeline)
       .toArray();
 
-    const statsList: CohortAuditStats[] = rawResults.map((doc) => ({
+    let statsList: CohortAuditStats[] = rawResults.map((doc) => ({
       cohort: String(doc._id),
       totalCount: Number(doc.totalCount ?? 0),
       pendingCount: Number(doc.pendingCount ?? 0),
@@ -94,25 +160,63 @@ async function runDryRun(mongoUri: string, asJson: boolean): Promise<void> {
         : null,
     }));
 
+    if (range) {
+      const allowed = new Set(involveCohortsBetween(range.from, range.to));
+      statsList = statsList.filter((row) => allowed.has(row.cohort));
+    }
+
     const summary = compileAuditSummary(statsList);
 
     if (asJson) {
-      console.log(JSON.stringify(summary, null, 2));
+      console.log(
+        JSON.stringify(
+          {
+            ...summary,
+            scope: range
+              ? { from: range.from, to: range.to }
+              : { all_cohorts: true },
+            note_3094:
+              'After #3098 re-read lands, re-check the 58 old missing-order claims from #3094 for the same months.',
+          },
+          null,
+          2,
+        ),
+      );
     } else {
       console.log(formatCohortAuditReport(summary));
-      console.log(
-        '\nTo apply reconciliation, run with: --apply --confirm --months=' +
-          summary.frozenCohorts.length,
-      );
+      if (range) {
+        console.log(
+          `\nScoped dry-run ${range.from}..${range.to}. To apply (founder-authorized):\n  --apply --confirm --from=${range.from} --to=${range.to}`,
+        );
+        console.log(
+          'Also note #3094: 58 old missing-order claims in these months may clear after the same re-read.',
+        );
+      } else {
+        console.log(
+          '\nTo apply pending-aware reconciliation (4 months + every Pending month):\n  --apply --confirm --include-all-pending',
+        );
+        console.log(
+          'One-off Jan–May 2026 (#3098):\n  --dry-run --from=2026-01 --to=2026-05',
+        );
+      }
     }
   } finally {
     await mongoose.disconnect();
   }
 }
 
-async function runApply(months: number): Promise<void> {
+async function runApply(options: {
+  months?: number;
+  range?: { from: string; to: string };
+  includeAllPending: boolean;
+}): Promise<void> {
+  const label = options.range
+    ? `cohorts ${options.range.from}..${options.range.to}`
+    : options.includeAllPending
+      ? 'pending-aware (4 months + every Pending month)'
+      : `past ${options.months ?? 4} months`;
   console.log(
-    `[reconcile-involve-pending-cohorts] Starting APPLY reconciliation for past ${months} months...`,
+    `[reconcile-involve-pending-cohorts] Starting APPLY reconciliation for ${label}...`,
   );
 
   // AppModule's MongooseModule.forRoot reads MONGO_APP_NAME when app.module is
@@ -128,7 +232,19 @@ async function runApply(months: number): Promise<void> {
 
   try {
     const jobService = app.get(JobService);
-    const result = await jobService.reconcileInvolveHistoricalCohorts(months);
+    const result = options.range
+      ? await jobService.reconcileInvolveCohortRange(
+          options.range.from,
+          options.range.to,
+        )
+      : options.includeAllPending
+        ? await jobService.reconcileInvolveHistoricalCohorts({
+            monthsBack: options.months ?? 4,
+            includeAllPending: true,
+          })
+        : await jobService.reconcileInvolveHistoricalCohorts(
+            options.months ?? 4,
+          );
 
     console.log('[reconcile-involve-pending-cohorts] Reconciliation complete:');
     console.log(JSON.stringify(result, null, 2));
@@ -146,7 +262,16 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  const { isApply, isConfirmed, asJson, months } = parseCliArgs();
+  const {
+    isApply,
+    isConfirmed,
+    asJson,
+    months,
+    fromCohort,
+    toCohort,
+    includeAllPending,
+  } = parseCliArgs();
+  const range = assertCohortRange(fromCohort, toCohort);
 
   if (isApply) {
     if (!isConfirmed) {
@@ -155,9 +280,19 @@ async function main(): Promise<void> {
       );
       process.exit(1);
     }
-    await runApply(months);
+    if (range && includeAllPending) {
+      console.error(
+        '[reconcile-involve-pending-cohorts] REFUSED: use either --from/--to or --include-all-pending, not both.',
+      );
+      process.exit(1);
+    }
+    await runApply({
+      months: months ?? 4,
+      range,
+      includeAllPending,
+    });
   } else {
-    await runDryRun(mongoUri, asJson);
+    await runDryRun(mongoUri, asJson, range);
   }
 }
 

@@ -150,7 +150,10 @@ describe('Withdraw TasksService', () => {
       await service.handleHistoricalReconciliation();
 
       expect(jobService.reconcileInvolveHistoricalCohorts).toHaveBeenCalledWith(
-        4,
+        {
+          monthsBack: 4,
+          includeAllPending: true,
+        },
       );
     });
   });
