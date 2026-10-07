@@ -724,6 +724,14 @@
       ]
     },
     {
+      "key": "tracking-tap/tracking-tap.service.ts#TrackingTapService.onModuleInit",
+      "hook": "onModuleInit",
+      "classification": "index-ddl",
+      "side_effects": [
+        "none"
+      ]
+    },
+    {
       "key": "withdraw/payout-shadow-histogram.module.ts#PayoutShadowHistogramModule.onModuleInit",
       "hook": "onModuleInit",
       "classification": "index-ddl",
