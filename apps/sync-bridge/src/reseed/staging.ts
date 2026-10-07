@@ -29,7 +29,7 @@ export class StagingError extends Error {
 const q = (schema: string, table: string) => `${quoteIdent(schema)}.${quoteIdent(table)}`;
 
 /** The distinct live (schema, table) pairs the owned groups touch, parent first. */
-export function stagingTables(
+function stagingTables(
   specs: readonly MirrorSpec[],
   owned: readonly MongoOwnedGroup[],
 ): readonly { readonly schema: string; readonly table: string }[] {
