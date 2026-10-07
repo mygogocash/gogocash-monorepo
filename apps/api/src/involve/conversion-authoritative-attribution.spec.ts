@@ -11,6 +11,10 @@ describe('ConversionIngestService authoritative pull attribution', () => {
   ) {
     const persisted: Record<string, unknown>[] = [];
     const conversionModel = {
+      // Claim-attach honor (#3103) looks up raw.claim_attached_user_id first.
+      findOne: jest.fn().mockReturnValue({
+        lean: () => Promise.resolve(null),
+      }),
       findOneAndUpdate: jest.fn(
         (_filter: unknown, payload: Record<string, unknown>) => {
           persisted.push(payload);

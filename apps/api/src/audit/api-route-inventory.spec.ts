@@ -655,6 +655,10 @@ describe('API route inventory', () => {
     //   POST /brand/{id}/integrations (managed attach, also an optional
     //   `cashback_allowed`) save the answer only while none is stored, and
     //   answer 409 CASHBACK_ALLOWED_ALREADY_ANSWERED for a different one.
+    // 2026-10-07: #3103 claim-attach for held `unattributed_manual_link`
+    //   rows — POST /admin/claim-attach-conversion (+1 path, +1 total, +1
+    //   role_gated), `approver` + conversion:manage like quarantine release.
+    //   Attaches a member via the missing-order claim path; does not mint.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -664,12 +668,12 @@ describe('API route inventory', () => {
       // Merge of main (584/93/504/96/135/346, above) and the GoGoPass delta
       // (value preview + admin console: +7 total, +1 controller, +7 paths,
       // +0 public, +1 authenticated, +6 role_gated).
-      total: 623,
+      total: 624,
       controllers: 102,
-      paths: 539,
+      paths: 540,
       public: 96,
       authenticated: 136,
-      role_gated: 384,
+      role_gated: 385,
       partner_scoped: 1,
       internal: 6,
     });

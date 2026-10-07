@@ -101,6 +101,7 @@ import { requireAdminActor } from './activity/admin-activity.actor';
 import { AdminActivityService } from './activity/admin-activity.service';
 import { recordAdminRead } from './activity/admin-activity-read';
 import { ReleaseQuarantinedConversionDto } from './dto/release-quarantined-conversion.dto';
+import { ClaimAttachConversionDto } from './dto/claim-attach-conversion.dto';
 import { addConversionFrozen } from './add-conversion-frozen';
 import { Public } from './public.decorator';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
@@ -1511,6 +1512,32 @@ export class AdminController {
       ? await this.adminScope.resolveFromRequest(request)
       : HQ_ACCESS;
     return this.adminService.releaseQuarantinedConversion(body, actor, access);
+  }
+
+  /**
+   * Attach a member to one held `unattributed_manual_link` conversion via the
+   * missing-order claim path (#3103 / #3108).
+   *
+   * Same `approver` + `conversion:manage` gate as quarantine release. A
+   * refusal returns 200 with `attached: false` and a `reason` so the operator
+   * knows which fence applied.
+   */
+  @Roles('approver')
+  @RequirePermission('conversion:manage')
+  @Post('claim-attach-conversion')
+  async claimAttachConversion(
+    @Body() body: ClaimAttachConversionDto,
+    @Req() request: Request,
+  ) {
+    const actor = requireAdminActor(request);
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(request)
+      : HQ_ACCESS;
+    return this.adminService.claimAttachUnattributedConversion(
+      body,
+      actor,
+      access,
+    );
   }
 
   /**

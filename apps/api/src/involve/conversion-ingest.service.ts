@@ -19,10 +19,19 @@ import {
   type PinnedIngestFx,
 } from './conversion-currency-normalization';
 import {
+  affSub1ForUserId,
   enrichConversionWithUserId,
   isGuestAffSub,
   parseUserIdFromAffSub1,
 } from 'src/withdraw/conversion-user-id.util';
+import {
+  CLAIM_ATTACH_NOTE,
+  CLAIM_ATTACH_ORDER_ID,
+  CLAIM_ATTACHED_AT,
+  CLAIM_ATTACHED_BY,
+  CLAIM_ATTACHED_USER_ID,
+  readClaimAttachedUserId,
+} from './claim-attach-unattributed';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { amountBand } from '@gogocash/analytics-schema';
 import { NotificationService } from 'src/notification/notification.service';
@@ -220,6 +229,38 @@ export type QuarantineReleaseResult =
       released: false;
       reason: QuarantineReleaseRefusal;
       restored_status?: string;
+    };
+
+export type ClaimAttachRefusal =
+  | 'reviewer_required'
+  | 'user_id_required'
+  | 'user_id_invalid'
+  | 'user_not_found'
+  | 'lifecycle_unavailable'
+  | 'not_found'
+  | 'already_attached'
+  | 'already_attached_other_user'
+  | 'not_quarantined'
+  | 'wrong_flag_reason'
+  | 'already_has_member'
+  | 'original_status_missing'
+  | 'original_status_not_releasable'
+  | 'lifecycle_quarantined'
+  | 'lifecycle_rejected';
+
+export type ClaimAttachResult =
+  | {
+      attached: true;
+      conversion_id: string;
+      user_id: string;
+      restored_status: string;
+      lifecycle_outcome: string;
+    }
+  | {
+      attached: false;
+      reason: ClaimAttachRefusal;
+      restored_status?: string;
+      user_id?: string;
     };
 
 @Injectable()
@@ -492,11 +533,23 @@ export class ConversionIngestService {
     // it must never select another network's attribution receipt.
     delete providerConversion.source;
     const source = trustedSource;
-    const affSub =
+    // #3103 / #3108 — a durable claim-attach decision survives partner re-reads
+    // that still carry no tag. Without this, Re-sync re-quarantines as
+    // unattributed_manual_link within 12h and undoes the credit.
+    const claimAttachedUserId = await this.resolveClaimAttachedUserId(
+      providerConversion.conversion_id,
+    );
+    const providerAffSub =
       typeof providerConversion.aff_sub1 === 'string'
         ? providerConversion.aff_sub1
         : undefined;
-    const claimedUserId = parseUserIdFromAffSub1(affSub);
+    const affSub = claimAttachedUserId
+      ? affSub1ForUserId(claimAttachedUserId)
+      : providerAffSub;
+    if (claimAttachedUserId) {
+      providerConversion.aff_sub1 = affSub;
+    }
+    const claimedUserId = claimAttachedUserId ?? parseUserIdFromAffSub1(affSub);
     const offerId = Number(providerConversion.offer_id);
     const linked = (await this.applyActivationLinkage({
       ...providerConversion,
@@ -508,7 +561,10 @@ export class ConversionIngestService {
     })) as Record<string, unknown>;
 
     let matched = false;
-    if (claimedUserId && Number.isSafeInteger(offerId) && offerId > 0) {
+    if (claimAttachedUserId) {
+      // Operator claim-attach is the attribution receipt for an untagged row.
+      matched = true;
+    } else if (claimedUserId && Number.isSafeInteger(offerId) && offerId > 0) {
       matched = await this.hasIssuedMint(
         claimedUserId,
         offerId,
@@ -1633,6 +1689,209 @@ export class ConversionIngestService {
     return {
       released: true,
       conversion_id: conversionId,
+      restored_status: originalStatus,
+      lifecycle_outcome: outcome.outcome,
+    };
+  }
+
+  /**
+   * Look up a durable claim-attach stamp for this Involve conversion_id.
+   * Used on every authoritative pull / postback so an untagged partner re-read
+   * cannot undo #3103-style member recovery (#3108).
+   */
+  private async resolveClaimAttachedUserId(
+    conversionId: unknown,
+  ): Promise<string | null> {
+    if (
+      conversionId === undefined ||
+      conversionId === null ||
+      conversionId === ''
+    ) {
+      return null;
+    }
+    // Production always has findOne. Incomplete test doubles that only stub
+    // findOneAndUpdate must not 500 every postback/pull — treat as "no stamp".
+    if (typeof this.conversionModel.findOne !== 'function') {
+      return null;
+    }
+    // Projection via findOne's second arg (not `.select()`) so stubs that only
+    // implement `.lean()` / `.lean().exec()` keep working.
+    const query = this.conversionModel.findOne(
+      { conversion_id: conversionId } as never,
+      { raw: 1 } as never,
+    ) as {
+      lean?: () => unknown;
+    };
+    if (typeof query?.lean !== 'function') {
+      return null;
+    }
+    let result: unknown = query.lean();
+    if (
+      result &&
+      typeof result === 'object' &&
+      typeof (result as { exec?: unknown }).exec === 'function'
+    ) {
+      result = await (result as { exec: () => Promise<unknown> }).exec();
+    } else {
+      result = await result;
+    }
+    if (!result || typeof result !== 'object') return null;
+    return readClaimAttachedUserId((result as { raw?: unknown }).raw);
+  }
+
+  /**
+   * Attach a member to a held `unattributed_manual_link` conversion via the
+   * missing-order claim path (#3103 / #3108).
+   *
+   * Scope fence: only `unattributed_manual_link` (no member tag). The existing
+   * `releaseQuarantinedAttribution` path stays for `unmatched_attribution`
+   * (tag present, mint missing) and must not attach a different member.
+   *
+   * Idempotent: a second call with the same user is `already_attached`; a
+   * different user is refused. Re-reads honor `raw.claim_attached_user_id`.
+   */
+  async attachClaimMemberToUnattributedConversion(
+    conversionId: string,
+    attach: {
+      userId: string;
+      reviewedBy: string;
+      note?: string;
+      orderId?: string;
+      afterApplyInTransaction?: ConversionLifecycleOptions['afterApplyInTransaction'];
+      now?: Date;
+    },
+  ): Promise<ClaimAttachResult> {
+    const reviewedBy = attach.reviewedBy?.trim();
+    if (!reviewedBy) {
+      return { attached: false, reason: 'reviewer_required' };
+    }
+    const userId = String(attach.userId ?? '').trim();
+    if (!userId) {
+      return { attached: false, reason: 'user_id_required' };
+    }
+    if (!OBJECT_ID_HEX_24.test(userId)) {
+      return { attached: false, reason: 'user_id_invalid' };
+    }
+    if (!this.lifecycleService) {
+      return { attached: false, reason: 'lifecycle_unavailable' };
+    }
+
+    const user = await this.userModel.findById(userId).select('_id').lean();
+    if (!user) {
+      return { attached: false, reason: 'user_not_found' };
+    }
+
+    const existing = await this.conversionModel
+      .findOne({ conversion_id: conversionId } as never)
+      .lean();
+    if (!existing) {
+      return { attached: false, reason: 'not_found' };
+    }
+
+    const stored = existing as unknown as Record<string, unknown>;
+    const raw =
+      stored.raw && typeof stored.raw === 'object' && !Array.isArray(stored.raw)
+        ? (stored.raw as Record<string, unknown>)
+        : {};
+
+    const priorAttach = readClaimAttachedUserId(raw);
+    if (priorAttach) {
+      if (priorAttach === userId) {
+        return {
+          attached: false,
+          reason: 'already_attached',
+          user_id: userId,
+          restored_status:
+            typeof stored.conversion_status === 'string'
+              ? stored.conversion_status
+              : undefined,
+        };
+      }
+      return {
+        attached: false,
+        reason: 'already_attached_other_user',
+        user_id: priorAttach,
+      };
+    }
+
+    if (stored.conversion_status !== QUARANTINE_STATUS) {
+      return { attached: false, reason: 'not_quarantined' };
+    }
+    if (stored.flag_reason !== UNATTRIBUTED_LINK_REASON) {
+      return { attached: false, reason: 'wrong_flag_reason' };
+    }
+
+    // A row that somehow already carries a member must not be reassigned.
+    const existingUserId =
+      stored.user_id instanceof Types.ObjectId
+        ? stored.user_id.toHexString()
+        : typeof stored.user_id === 'string'
+          ? stored.user_id.trim()
+          : parseUserIdFromAffSub1(
+              typeof stored.aff_sub1 === 'string' ? stored.aff_sub1 : undefined,
+            );
+    if (existingUserId && existingUserId !== userId) {
+      return {
+        attached: false,
+        reason: 'already_has_member',
+        user_id: existingUserId,
+      };
+    }
+
+    const originalStatus = raw.original_conversion_status;
+    if (typeof originalStatus !== 'string' || originalStatus.trim() === '') {
+      return { attached: false, reason: 'original_status_missing' };
+    }
+    if (!isReleasableOriginalConversionStatus(originalStatus)) {
+      return {
+        attached: false,
+        reason: 'original_status_not_releasable',
+        restored_status: originalStatus,
+      };
+    }
+
+    const now = attach.now ?? new Date();
+    const note = attach.note?.trim();
+    const orderId = attach.orderId?.trim();
+    const attachedPayload: Record<string, unknown> = {
+      ...stored,
+      conversion_status: originalStatus,
+      flagged: false,
+      aff_sub1: affSub1ForUserId(userId),
+      user_id: new Types.ObjectId(userId),
+      raw: {
+        ...raw,
+        [CLAIM_ATTACHED_AT]: now.toISOString(),
+        [CLAIM_ATTACHED_BY]: reviewedBy,
+        [CLAIM_ATTACHED_USER_ID]: userId,
+        ...(note ? { [CLAIM_ATTACH_NOTE]: note } : {}),
+        ...(orderId ? { [CLAIM_ATTACH_ORDER_ID]: orderId } : {}),
+      },
+    };
+
+    const outcome = await this.lifecycleService.ingest(attachedPayload, {
+      adapter: 'admin',
+      authoritative: true,
+      afterApplyInTransaction: attach.afterApplyInTransaction,
+      allowNonTransactionalAudit: true,
+    });
+
+    if (outcome.outcome === 'quarantined') {
+      return { attached: false, reason: 'lifecycle_quarantined' };
+    }
+    if (outcome.outcome === 'duplicate' || outcome.outcome === 'stale') {
+      return { attached: false, reason: 'lifecycle_rejected' };
+    }
+
+    await this.enqueueProvisionalScore(attachedPayload, {
+      authoritative: true,
+      transitionVersion: outcome.transition_version,
+    });
+
+    return {
+      attached: true,
+      conversion_id: conversionId,
+      user_id: userId,
       restored_status: originalStatus,
       lifecycle_outcome: outcome.outcome,
     };

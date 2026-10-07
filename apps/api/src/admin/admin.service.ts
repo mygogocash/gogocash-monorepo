@@ -3819,6 +3819,100 @@ export class AdminService {
   }
 
   /**
+   * Attach a member to a held `unattributed_manual_link` conversion via the
+   * missing-order claim path (#3103 / #3108).
+   *
+   * AUTHORITY. Same `approver` + `conversion:manage` gate as quarantine
+   * release: this moves an existing partner row onto a named member, it does
+   * not mint value from nothing.
+   *
+   * The audit is REQUIRED. `appendRequired` runs inside the lifecycle
+   * transaction (or immediately after on pre-task-v2), so a claim-attach that
+   * cannot be attributed to a named reviewer does not commit.
+   */
+  async claimAttachUnattributedConversion(
+    input: {
+      conversion_id: string;
+      user_id: string;
+      order_id?: string;
+      note?: string;
+    },
+    actor: { id: string; label: string },
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    const conversionId = String(input.conversion_id ?? '').trim();
+    if (!conversionId) {
+      throw new BadRequestException('conversion_id is required.');
+    }
+    const userId = String(input.user_id ?? '').trim();
+    if (!userId) {
+      throw new BadRequestException('user_id is required.');
+    }
+    const existing = await this.conversionModel
+      .findOne({ conversion_id: conversionId } as never)
+      .lean()
+      .exec();
+    if (existing) {
+      assertInScope(marketCodesOf(existing), access.countrySet);
+    }
+    const note = input.note?.trim();
+    const orderId = input.order_id?.trim();
+
+    const activity = {
+      actor_type: 'admin' as const,
+      actor_id: actor.id,
+      actor_label: actor.label,
+      action: 'conversion.claim_attach',
+      entity_type: 'conversion',
+      entity_id: conversionId,
+      summary: `Claim-attached user ${userId} to unattributed conversion ${conversionId}`,
+      metadata: {
+        conversion_id: conversionId,
+        user_id: userId,
+        ...(orderId ? { order_id: orderId } : {}),
+        ...(note ? { note } : {}),
+      },
+    };
+
+    const result =
+      await this.conversionIngest.attachClaimMemberToUnattributedConversion(
+        conversionId,
+        {
+          userId,
+          reviewedBy: actor.label || actor.id,
+          note,
+          orderId,
+          afterApplyInTransaction: (session) =>
+            this.adminActivity.appendRequired(activity, session),
+        },
+      );
+
+    if (result.attached === true) {
+      return {
+        attached: true,
+        conversion_id: result.conversion_id,
+        user_id: result.user_id,
+        restored_status: result.restored_status,
+      };
+    }
+
+    if (result.reason === 'not_found') {
+      throw new NotFoundException('That conversion does not exist.');
+    }
+    if (result.reason === 'user_not_found') {
+      throw new NotFoundException('That user does not exist.');
+    }
+    return {
+      attached: false,
+      reason: result.reason,
+      ...(result.restored_status
+        ? { original_status: result.restored_status }
+        : {}),
+      ...(result.user_id ? { user_id: result.user_id } : {}),
+    };
+  }
+
+  /**
    * Record a manual conversion, authored by an admin.
    *
    * FROZEN (#3114 S1, owner decision 2 Oct 2026): orders come only from
