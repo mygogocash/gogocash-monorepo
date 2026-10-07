@@ -17,7 +17,14 @@ import { digestOf } from './occurrence-digest';
 
 /** Rows listed in the email. Counts above the table are never trimmed. */
 const MAX_TABLE_ROWS = 50;
-const MAX_BATCH = 200;
+
+/**
+ * Confirm windows are whole days in [1, 365]. A pending row newer than one
+ * day cannot be overdue for any shop. The sweep does not cap the read: a
+ * short-window order can be newer than many still-in-window orders, and
+ * keeping only the oldest pending rows would hide it on every run.
+ */
+const MIN_CONFIRM_DAYS = 1;
 
 interface PendingRow {
   conversion_id?: string;
@@ -66,7 +73,12 @@ export class OverdueConfirmationService {
       const pending = (await this.conversionModel
         .find({
           conversion_status: 'pending',
-          datetime_conversion: { $type: 'date', $lte: now },
+          datetime_conversion: {
+            $type: 'date',
+            $lte: new Date(
+              now.getTime() - MIN_CONFIRM_DAYS * 24 * 60 * 60 * 1000,
+            ),
+          },
         })
         .select({
           conversion_id: 1,
@@ -76,7 +88,6 @@ export class OverdueConfirmationService {
           datetime_conversion: 1,
         })
         .sort({ datetime_conversion: 1 })
-        .limit(MAX_BATCH)
         .lean()) as unknown as PendingRow[];
 
       if (pending.length === 0) {
