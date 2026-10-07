@@ -56,6 +56,7 @@ test("section 5 load/verify flags match the loader CLI, including apply-uniques 
   assert.match(section, /same `roles\.sql`/);
   assert.match(section, /-d "\$PGDATABASE"/);
   assert.match(section, /FOR ROLE etl_loader/);
+  assert.match(section, /USAGE as well as CREATE/);
 });
 
 test("section 6 status waits name --timeout", () => {

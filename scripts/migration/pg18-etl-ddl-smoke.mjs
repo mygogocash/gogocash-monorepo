@@ -52,6 +52,10 @@ try {
   }
   await client.query(TABLE);
   await client.query('DROP TABLE "identity"."d4p_emitted_probe"');
+  await client.query(
+    'CREATE TABLE "sync"."d4p_emitted_probe" (collection text NOT NULL, PRIMARY KEY (collection))',
+  );
+  await client.query('DROP TABLE "sync"."d4p_emitted_probe"');
   console.log("pg18-etl-ddl-smoke: etl_loader CREATE TABLE ok");
 } catch (error) {
   const code = error && typeof error === "object" && "code" in error ? String(error.code) : "unknown";
