@@ -96,6 +96,12 @@ describe("generate:ddl CLI", () => {
     const dir = mkdtempSync(join(tmpdir(), "generate-ddl-"));
     mkdirSync(join(dir, "contracts"));
     writeFileSync(join(dir, "domains.json"), JSON.stringify(domains));
+    // Empty overlay: CLI tests use a contract subset, so the committed
+    // disposition-overlay.json would be OVERLAY_STALE here.
+    writeFileSync(
+      join(dir, "disposition-overlay.json"),
+      JSON.stringify({ version: 1, collections: {} }),
+    );
     const write = (name: string, value: unknown) =>
       writeFileSync(
         join(dir, "contracts", `${name}.json`),
@@ -106,6 +112,8 @@ describe("generate:ddl CLI", () => {
       join(dir, "contracts"),
       "--domains",
       join(dir, "domains.json"),
+      "--overlay",
+      join(dir, "disposition-overlay.json"),
       "--out",
       join(dir, "draft"),
       ...extra,

@@ -2226,6 +2226,7 @@ CREATE TRIGGER "withdraw_fee_coupons__presence" BEFORE INSERT OR UPDATE ON "mone
 CREATE TABLE "money_core"."withdraw_payout_identifier_rejections" (
   id__t smallint NOT NULL,
   id text COLLATE "C" NOT NULL,
+  _ttl_expires_at timestamptz(3),
   _null_present text[] NOT NULL DEFAULT '{}',
   _extra_ejson json,
   _extra_bson bytea,

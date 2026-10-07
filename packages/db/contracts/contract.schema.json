@@ -133,7 +133,8 @@
             "type": "object",
             "properties": {
               "collection": {
-                "enum": ["siwe_nonces", "rate_limit_hits"]
+                "$comment": "Plan §3 names siwe_nonces; the live mongoose collection is siwenonces. Both are allowed so fixtures and the live contract can use exclude-ephemeral.",
+                "enum": ["siwe_nonces", "siwenonces", "rate_limit_hits"]
               }
             }
           }

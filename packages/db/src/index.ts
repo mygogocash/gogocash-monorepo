@@ -12,6 +12,13 @@ export type {
 } from "./contract.ts";
 export { validateContract } from "./validate-contract.ts";
 export type { ContractError } from "./validate-contract.ts";
+export {
+  applyDispositionOverlay,
+  DispositionOverlayError,
+  parseDispositionOverlay,
+  staleOverlayCollections,
+} from "./disposition-overlay.ts";
+export type { DispositionOverlay } from "./disposition-overlay.ts";
 export { emitContract, translateIndexFilter } from "./ddl/emit.ts";
 export type { ColumnLayout, EmitOptions, EmitResult } from "./ddl/emit.ts";
 export {
