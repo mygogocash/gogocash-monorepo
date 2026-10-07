@@ -33,7 +33,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const MONGO_IMAGE =
@@ -525,9 +525,13 @@ CREATE EXTENSION IF NOT EXISTS unaccent;
   }
 }
 
-main().catch((error) => {
-  if (process.exitCode === undefined || process.exitCode === 0) process.exitCode = 1;
-  if (!(error instanceof RehearsalFail)) {
-    process.stderr.write(`d4p-dress-rehearsal: unexpected ${error instanceof Error ? error.name : "non-Error"}\n`);
-  }
-});
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  main().catch((error) => {
+    if (process.exitCode === undefined || process.exitCode === 0) process.exitCode = 1;
+    if (!(error instanceof RehearsalFail)) {
+      process.stderr.write(
+        `d4p-dress-rehearsal: unexpected ${error instanceof Error ? error.name : "non-Error"}\n`,
+      );
+    }
+  });
+}

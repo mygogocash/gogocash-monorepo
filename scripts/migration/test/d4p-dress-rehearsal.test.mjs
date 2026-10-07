@@ -7,6 +7,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import "../d4p-dress-rehearsal.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const SCRIPT = "scripts/migration/d4p-dress-rehearsal.mjs";
@@ -29,6 +30,7 @@ test("the dress rehearsal script exists and is loopback-only", () => {
   assert.match(source, /sync-bridge\.ts run/);
   assert.match(source, /status --wait-lag-zero --timeout/);
   assert.match(source, /SYNC_BRIDGE_PREOPEN_MARGIN_SECONDS/);
+  assert.match(source, /pathToFileURL\(process\.argv\[1\]/);
   assert.match(source, /--register-status any/);
   assert.match(source, /--expect-db test/);
   assert.match(source, /127\.0\.0\.1/);
