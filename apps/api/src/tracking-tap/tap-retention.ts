@@ -16,13 +16,13 @@ export const TAP_RETENTION_CONFIRMED_MS = 30 * 24 * 60 * 60 * 1000;
 export const TAP_RETENTION_REJECTED_MS = 90 * 24 * 60 * 60 * 1000;
 
 /** Partner-paid Confirmed (money rule 3 / #3107). */
-export const TAP_CONFIRMED_STATUSES = ['paid'] as const;
+const TAP_CONFIRMED_STATUSES = ['paid'] as const;
 
 /** Terminal reject statuses on conversion ingest. */
-export const TAP_REJECTED_STATUSES = ['rejected'] as const;
+const TAP_REJECTED_STATUSES = ['rejected'] as const;
 
 /** Open / in-flight statuses that must never TTL-delete the tap. */
-export const TAP_PENDING_STATUSES = [
+const TAP_PENDING_STATUSES = [
   'pending',
   'approved',
   'pending_review',
@@ -31,19 +31,19 @@ export const TAP_PENDING_STATUSES = [
 export type TapRetentionOutcome =
   { kind: 'keep' } | { kind: 'expire_at'; at: Date };
 
-export function isTapConfirmedStatus(status: string): boolean {
+function isTapConfirmedStatus(status: string): boolean {
   return (TAP_CONFIRMED_STATUSES as readonly string[]).includes(
     status.trim().toLowerCase(),
   );
 }
 
-export function isTapRejectedStatus(status: string): boolean {
+function isTapRejectedStatus(status: string): boolean {
   return (TAP_REJECTED_STATUSES as readonly string[]).includes(
     status.trim().toLowerCase(),
   );
 }
 
-export function isTapPendingStatus(status: string): boolean {
+function isTapPendingStatus(status: string): boolean {
   return (TAP_PENDING_STATUSES as readonly string[]).includes(
     status.trim().toLowerCase(),
   );

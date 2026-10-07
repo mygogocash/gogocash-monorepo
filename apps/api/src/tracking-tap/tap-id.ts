@@ -17,7 +17,7 @@ export const TAP_ID_PARAM = 'aff_sub3';
 export const TAP_ID_PREFIX = 't_';
 
 /** Exactly `t_` + 24 lowercase hex chars (Mongo ObjectId). */
-export const TAP_ID_PATTERN = /^t_([0-9a-f]{24})$/;
+const TAP_ID_PATTERN = /^t_([0-9a-f]{24})$/;
 
 /** Encode a tap row `_id` for the secured link slot. Never a bare ObjectId. */
 export function formatTapId(tapObjectId: Types.ObjectId | string): string {
