@@ -1,5 +1,6 @@
 import {
   TRACKING_HEALTH_DROP_THRESHOLD,
+  TRACKING_HEALTH_MIN_TAPS,
   shopsWithTrackingDrop,
   trackingRate,
   type ShopTrackingDay,
@@ -35,6 +36,7 @@ describe('tracking-health-watch (#3133 F2 hook)', () => {
 
     const drops = shopsWithTrackingDrop(today, yesterday);
     expect(TRACKING_HEALTH_DROP_THRESHOLD).toBe(0.2);
+    expect(TRACKING_HEALTH_MIN_TAPS).toBe(20);
     expect(drops).toHaveLength(1);
     expect(drops[0].drop).toBeCloseTo(0.2);
     expect(drops[0].shop).toBe('Shopee');
