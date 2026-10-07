@@ -1,4 +1,4 @@
-# Mongo → Neon migration
+# Mongo → PlanetScale Postgres migration
 
 The plans, maps and read-only tooling for the approved Cloudflare Workers + Neon
 Postgres migration. Nothing here writes to MongoDB, creates credentials, or

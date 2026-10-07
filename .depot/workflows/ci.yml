@@ -277,6 +277,9 @@ jobs:
               # migration index, so an edit to either alone must run it.
               - 'docs/migration/d4-production-runbook.md'
               - 'docs/migration/README.md'
+              # #3014: the D4-P run-runbook and checklist pin tests.
+              - 'docs/migration/d4p-run-runbook.md'
+              - 'docs/migration/d4p-preview-checklist.md'
               # #3011: the cutover runbook's pin test reads the runbook.
               - 'docs/migration/cutover-runbook.md'
               # G3 post-create runbook and C1–C9 helper (#3024).

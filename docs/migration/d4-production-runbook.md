@@ -241,14 +241,14 @@ G2, G7 and founder approval.
      compares the UTC stamp in the archive key with the latest `applied_at`,
      reading main's ledger, and fails closed.
 2. **Read its metadata** next to the archive, never on a laptop:
-   `node packages/data-model/bin/archive-meta.ts <archive.gz>` (in a checkout,
-   `npm run archive:meta -w @gogocash/data-model -- <archive.gz>`) prints one
-   `archive-meta/v1` line
+   `migration-loader archive-meta --archive <archive.gz>` in the loader
+   image, or `node packages/data-model/bin/archive-meta.ts <archive.gz>`
+   (in a checkout, `npm run archive:meta -w @gogocash/data-model --
+   <archive.gz>`). Either prints one `archive-meta/v1` line
    ([`archive-meta.ts`](../../packages/data-model/bin/archive-meta.ts)), which
-   section 8 pipes into `init --archive-meta -`. Where it runs for the seeding
-   archive is open (founder question 6): the `migration-loader` image copies
-   `packages/data-model/src` but not `bin/archive-meta.ts`, and has no npm,
-   and the census workflow runs it only on its own archive. Two fields set
+   section 8 pipes into `init --archive-meta -`. The loader image copies
+   `packages/data-model/bin/archive-meta.ts` and the `archive-meta` command
+   skips mongod. Two fields set
    the stream:
    - **start** = `oplog.first_ts`, inclusive;
    - **T0** = `oplog.last_ts`
@@ -497,6 +497,7 @@ image or a variable another service can read.
 | `SYNC_BRIDGE_REGISTER_FILE` | Optional. Absolute path of the disposition register export. Unset, applyDisposition is not run. There is no default file: the committed register's rows are `proposed`, and `signed` mode would refuse it. Neither the path nor the rows are printed. | The founder sets it on the production `sync-bridge` service when C4 signs the register. The register itself is not a secret. |
 | `SYNC_BRIDGE_REGISTER_STATUS` | Optional with a register file; default `signed`. `signed` refuses any `proposed` row. `any` is for synthetic runs. Set without a register file is refused. | Operator choice on the production `sync-bridge` service. Not a secret. |
 | `SYNC_BRIDGE_CANARY_PLAN_FILE` | Optional. Absolute path of the `canary plan` JSON (`gogocash-compare-canary-plan/v1`). Unset, every event applies. A relative path is `CANARY_PLAN_FILE_INVALID`. The withheld-event hook exists only for `<database>.sync_canary`. Neither the path nor a canary id is printed. | The founder sets it on the production `sync-bridge` service when 3017-F-canary plants canaries. The plan itself is not a secret. |
+| `SYNC_BRIDGE_PREOPEN_MARGIN_SECONDS` | Loopback-only. May be unset or exactly `0`. `0` drops the 24 h pre-open oplog/pre-image margin so a fresh single-member rs0 can open. Any other value is `PREOPEN_MARGIN_INVALID`; `0` on a non-loopback host is `PREOPEN_MARGIN_NOT_LOOPBACK`. The value is never printed. | **Never set on preview or production.** Only `scripts/migration/d4p-dress-rehearsal.mjs` sets `0`, and only against 127.0.0.1 / localhost. |
 | `COMPARE_CANARY_SIGNING_KEY_FILE` | The Ed25519 private key that signs the nightly canary manifest (`canary sign`); the night verifies it with the public key in `COMPARE_CANARY_PUBLIC_KEY_FILE` and never reads the private key. | Custody is founder item 3017-F-canary. It never enters the repository or CI. |
 | `SYNC_BRIDGE_REVERSE_MONGO_URI` | `reverse-run` and `reverse-clear-halt`: the Mongo connection string of `bridge_reverse`, under the same rules as `SYNC_BRIDGE_MONGO_URI`. | The founder sets it on the reverse service only. It is never logged. |
 | `SYNC_BRIDGE_REVERSE_PG_URL` | The reverse commands' Postgres connection string, under the same rules as `SYNC_BRIDGE_PG_URL`, including the pooler refusal. `bridge_reverse` for `reverse-run`; the schema owner for `reverse-init`. | The founder sets it on the reverse service only. It is never logged. |
@@ -748,11 +749,10 @@ Each has a recommended answer; none blocks this draft.
    loopback workload file counts toward production coverage (#3014).
 5. **The G4 evidence source.** Until it is decided, every `ops-run --apply`
    exits 4, so no production step in sections 3 and 4 can run.
-6. **Where `archive-meta` runs for the seeding archive** (section 5). The
-   `migration-loader` image lacks `packages/data-model/bin/archive-meta.ts`
-   and npm. Recommended: a small #3022 follow-up copies the file into the
-   loader image, so the line is read next to the archive and piped into
-   `init --archive-meta -` without a file or a laptop.
+6. **Where `archive-meta` runs for the seeding archive** (section 5). Built:
+   `migration-loader archive-meta --archive` in the loader image, which
+   copies `packages/data-model/bin/archive-meta.ts`. Pipe the line into
+   `init --archive-meta -` next to the archive, without a laptop.
 7. **The paging vendor behind `SYNC_BRIDGE_PAGE_URL`** (section 9), a Gate-1
    item. Recommended: the dead-man provider already used for
    `BACKUP_DEADMAN_URL`, if its webhook accepts the bridge's JSON POST

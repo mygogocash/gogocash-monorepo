@@ -23,6 +23,15 @@ trap stop_mongod EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
 
+# archive-meta only hashes the archive; it never restores into mongod.
+if [ "${1-}" = "archive-meta" ]; then
+  set +e
+  node /app/apps/migration-loader/bin/migration-loader.ts "$@"
+  status=$?
+  set -e
+  exit "$status"
+fi
+
 mongod --bind_ip 127.0.0.1 --port 27017 --dbpath /data/db --setParameter ttlMonitorEnabled=false --fork \
   --logpath "$RUN_DIR/mongod.log" --pidfilepath "$RUN_DIR/mongod.pid" >/dev/null
 MONGOD_STARTED=1

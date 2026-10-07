@@ -18,7 +18,24 @@ node bin/migration-loader.ts load --archive <path|-> --expect-db <db> \
   --target pglite|psql --out <dir> [--archive-key <R2 key>] \
   [--pglite-dir <dir>] [--psql <binary>] [--register <file>] \
   [--register-status signed|any] [--hmac-key-file <file>] \
-  [--scope all|present] [--check-args]
+  [--scope all|present] [--defer-uniques] [--check-args]
+```
+
+`archive-meta` prints one `archive-meta/v1` line (no `--out`, no target; the
+image skips mongod for this command):
+
+```sh
+node bin/migration-loader.ts archive-meta --archive <path|-> [--check-args]
+```
+
+`apply-uniques` builds unique post-load steps that `load --defer-uniques`
+skipped as `deferred-empty-oplog`, after `sync-bridge status --wait-past`:
+
+```sh
+node bin/migration-loader.ts apply-uniques --archive <path|-> --expect-db <db> \
+  --target pglite|psql --load-report <load-report.json> --out <dir> \
+  [--archive-key <R2 key>] [--psql <binary>] [--register-status signed|any] \
+  [--check-args]
 ```
 
 | Flag | Meaning |
@@ -32,6 +49,7 @@ node bin/migration-loader.ts load --archive <path|-> --expect-db <db> \
 | `--hmac-key-file` | The key for `hmac` rows: mode 0600, at least 64 hex characters. |
 | `--out` | A new or empty directory outside the repository and its worktrees; created mode 0700. Required. |
 | `--scope` | `all` (default) plans every contract; `present` plans only the archive's namespaces. |
+| `--defer-uniques` | Load only. Skip unique post-load steps as `deferred-empty-oplog` under the empty-oplog fallback (runbook Q4). Indexes, triggers and write rules still build. Verify and `apply-uniques` refuse this flag. |
 | `--check-args` | Checks the arguments, the archive rule, `--out` and the inputs, then stops: no archive byte is read, nothing connects, nothing is created. |
 
 Exit codes: 0 PASS, 1 FAIL (the run or a check failed; `load-report.json`

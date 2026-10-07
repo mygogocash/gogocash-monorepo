@@ -21,10 +21,12 @@ import { asPortError } from "./ports/types.ts";
 
 export const REPORT_FILE = "load-report.json";
 
+const DEFER_UNIQUES = "--defer-uniques";
+
 const USAGE =
   "usage: migration-loader load --archive <path|-> --expect-db <db> --target pglite|psql --out <dir> " +
   "[--archive-key <key>] [--pglite-dir <dir>] [--psql <binary>] [--register <file>] " +
-  "[--register-status signed|any] [--hmac-key-file <file>] [--scope all|present] [--check-args]";
+  "[--register-status signed|any] [--hmac-key-file <file>] [--scope all|present] [--defer-uniques] [--check-args]";
 
 export interface LoadCommandDeps extends ArgsDeps {
   /** Where the spool's private directory is made; default the OS temp directory. */
@@ -46,8 +48,11 @@ function summary(report: LoadReport): string {
 
 export async function run(argv: readonly string[], io: Io, deps: LoadCommandDeps = {}): Promise<number> {
   let common;
+  let deferUniques = false;
   try {
-    common = parseCommonArgs(argv).common;
+    const parsed = parseCommonArgs(argv, [], [DEFER_UNIQUES]);
+    common = parsed.common;
+    deferUniques = parsed.switches[DEFER_UNIQUES] === true;
   } catch (error) {
     if (!(error instanceof UsageError)) throw error;
     io.err(`load: ${error.message}`);
@@ -91,6 +96,7 @@ export async function run(argv: readonly string[], io: Io, deps: LoadCommandDeps
         scope: common.scope,
         // Sets T0 when the archive has no oplog (plan §6.1).
         ...(common.archiveKey === null ? {} : { archiveTime: archiveStampFromKey(common.archiveKey) }),
+        ...(deferUniques ? { deferUniques: true } : {}),
       });
     } finally {
       await port.close();

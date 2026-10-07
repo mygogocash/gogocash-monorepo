@@ -181,23 +181,30 @@ export class IndexCheck {
   async finish(port: LoaderPort, loadReport: LoadReport): Promise<void> {
     const nsOf = (table: string | null) => (table === null ? "*" : (this.nsOfTable.get(table) ?? "*"));
     const failed = new Set<string>();
-    const reported = new Map<string, string>();
+    const reported = new Map<string, { result: string; reason: string | null }>();
     for (const constraint of loadReport.constraints) {
       const key = stepKey(constraint.kind, constraint.name, constraint.table);
-      reported.set(key, constraint.result);
-      if (constraint.result !== "FAIL") continue;
-      failed.add(key);
-      this.fail({
-        ns: nsOf(constraint.table),
-        id: null,
-        path: pathOf(constraint.table, constraint.name),
-        kind: "build-failed",
-      });
+      reported.set(key, { result: constraint.result, reason: constraint.reason });
+      if (constraint.result === "FAIL") {
+        failed.add(key);
+        this.fail({
+          ns: nsOf(constraint.table),
+          id: null,
+          path: pathOf(constraint.table, constraint.name),
+          kind: "build-failed",
+        });
+        continue;
+      }
+      // Q4: a unique held until status --wait-past is not missing and is not compared.
+      if (constraint.result === "SKIPPED" && constraint.reason === "deferred-empty-oplog") {
+        failed.add(key);
+      }
     }
     for (const step of this.built) {
       const key = stepKey(step.kind, step.name, step.table);
-      const result = reported.get(key);
-      if (result === "PASS" || result === "FAIL") continue;
+      const entry = reported.get(key);
+      if (entry?.result === "PASS" || entry?.result === "FAIL") continue;
+      if (failed.has(key)) continue;
       failed.add(key);
       this.fail({ ns: nsOf(step.table), id: null, path: pathOf(step.table, step.name), kind: "build-missing" });
     }

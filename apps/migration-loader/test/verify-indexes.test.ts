@@ -306,6 +306,24 @@ test("a load report with a failed unique build is I6 build-failed, and one witho
   assert.equal(i6.indexes, comparedSteps.length);
 });
 
+test("a unique SKIPPED as deferred-empty-oplog is not I6 build-missing and is not compared", async () => {
+  const unique = loadReport.constraints.find((c) => c.kind === "unique" && c.result === "PASS" && c.name === "uniq_user_referral_code");
+  assert.ok(unique, "the present plan builds uniq_user_referral_code");
+  const altered: LoadReport = {
+    ...loadReport,
+    constraints: loadReport.constraints.map((c) =>
+      c === unique ? { ...c, result: "SKIPPED" as const, reason: "deferred-empty-oplog" } : c,
+    ),
+  };
+  const report = await verifyAfter(undefined, altered);
+  assert.equal(check(report, "I6").result, "PASS");
+  assert.equal(
+    i6Sample(report).filter((entry) => entry.path === "identity.users:uniq_user_referral_code").length,
+    0,
+    "the deferred unique is not compared",
+  );
+});
+
 test("a load report without a built non-unique step's entry is I6 build-missing too: the constraint build must be clean", async () => {
   const index = loadReport.constraints.find((c) => c.kind === "index" && c.result === "PASS");
   assert.ok(index, "the present plan builds at least one index");

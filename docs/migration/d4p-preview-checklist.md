@@ -362,6 +362,11 @@ follows the budget in #3028.
 
 ## 12. Local workload proof
 
+The D4-P path on synthetic data, end to end, is
+`node scripts/migration/d4p-dress-rehearsal.mjs` (Depot job
+`d4p-dress-rehearsal.yml`): seed → dump → archive-meta → load/verify →
+bridge schemas → init / run / lag 0. Loopback docker only.
+
 The workload generator drives every (collection with a writer × insert,
 update, replace, delete) from the committed code contracts against a throwaway
 local replica set, and writes a value-free coverage report: collection names,

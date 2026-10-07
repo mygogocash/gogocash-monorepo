@@ -170,10 +170,11 @@ export async function connectPorts(config: BridgeConfig, parts: ConnectParts) {
     const pageStrays = forward === null ? undefined : forward.page.bind(forward);
     const grouperOf = (t0: OplogTs) =>
       new Grouper({ t0, ...(withhold === null ? {} : { withhold: withhold.matches.bind(withhold) }) });
+    const loopbackMargin = config.preopenMarginSeconds === 0 ? { marginSeconds: 0 as const } : {};
     return {
       store: createCheckpointStore(sql),
       preOpen: (start: StreamStart, options: { readonly resumeAt?: OplogTs | null } = {}) =>
-        preOpenCheck(mongo, start, parts.now(), { resumeAt: options.resumeAt ?? null, contracted }),
+        preOpenCheck(mongo, start, parts.now(), { resumeAt: options.resumeAt ?? null, contracted, ...loopbackMargin }),
       stream: (start: StreamStart) => openChangeStream(db, start),
       grouper: grouperOf,
       applier,
@@ -195,7 +196,7 @@ export async function connectPorts(config: BridgeConfig, parts: ConnectParts) {
       checks: {
         imagesMissing: (options: { readonly maxTimeMS: number }) => namespacesWithoutImages(mongo, database, options),
         window: (at: OplogTs, options: { readonly archive: boolean; readonly maxTimeMS: number }) =>
-          windowCheck(mongo, at, parts.now(), options),
+          windowCheck(mongo, at, parts.now(), { ...options, ...loopbackMargin }),
       },
       close: closeAll,
     };

@@ -4,7 +4,7 @@ Stage D4-P ([zero-loss plan §7.6](./zero-loss-plan.md#76-d4-p-preview-first-run
 runs the whole live mirror on preview before any production collMod or
 production oplog Gate 2. The [D4-P checklist](./d4p-preview-checklist.md)
 covers P1 to P3 of #3014: creating `gogocash-preview` on PlanetScale Postgres
-17 ([Amendment A1](./approved-program.md#amendment-a1)), the preview service
+18 ([Amendment A1](./approved-program.md#amendment-a1)), the preview service
 plan and the preview-data provenance decision. This runbook covers P4 to P6:
 the preview collMod and its storage impact, the seeding archive, the load,
 the bridge's init and run, lag 0, the daily evidence, the 1 h kill-and-resume,
@@ -38,7 +38,7 @@ until its slice merges or its spike or rehearsal records a result.
 | `sync-bridge` `init --archive-meta -`, `run`, `status --wait-lag-zero` and `--wait-past`, `clear-halt`, `bin/export-evidence.ts` | Sections 6 to 9 | Built (#3176, #3214, #3229, #3231, #3253) |
 | `migration-loader load` and `verify` | Section 5 | Built (#3205 and later) |
 | The images of `sync-bridge`, `ops-run` and `migration-loader` | Section 1 | Built; only a founder dispatch of [`migration-image-publish.yml`](../../.depot/workflows/migration-image-publish.yml) publishes one (#3251, Gate 2) |
-| Where `archive-meta` runs | Section 4 | Open: the loader image lacks `packages/data-model/bin/archive-meta.ts` and npm (production runbook, founder question 6) |
+| Where `archive-meta` runs | Section 4 | Built: `migration-loader archive-meta --archive` in the loader image (copies `packages/data-model/bin/archive-meta.ts`); checkout runner `node packages/data-model/bin/archive-meta.ts` remains |
 | The preview seeding archive (`mongo-backup-preview`) | Section 4 | No service, and no issue owns it ([checklist §10](./d4p-preview-checklist.md#10-preview-railway-service-plan-text-only)) |
 | The nightly compare's PlanetScale point-in-time provider | Sections 7 and 11 | Pending (#3017): the CLI refuses `--provider planetscale` (exit 4) until spikes S4 and S5, the G3 checklist and decision 11. No image or service |
 | Canary planting through the bridge, and its revert | Section 7 | Pending (#3017); `canary plan`, `sign` and `verify` are built (#3262) |
@@ -46,12 +46,12 @@ until its slice merges or its spike or rehearsal records a result.
 | The transaction-site journeys through preview | Section 11 | Pending (#3014 follow-up) |
 | `bridge_rw`'s table grants in the role manifest | Section 6 | Pending (#3026 at D1 final) |
 | The `bridge_cdc` role with `getClusterParameter` and `listCollections` | Section 6 | The generated role lacks both, so the bridge cannot start; the delta is the G6 owner's decision (#3015, [bridge_cdc privileges](../../apps/sync-bridge/README.md#bridge_cdc-privileges)) |
-| Holding the loader's post-load uniques under the empty-oplog fallback | Section 5 | Not built: the loader builds them right after the COPY and has no flag to wait (#3022) |
+| Holding the loader's post-load uniques under the empty-oplog fallback | Section 5 | Built: `load` `--defer-uniques` skips unique post-load steps as `deferred-empty-oplog`; `apply-uniques` builds them after `status --wait-past` |
 | The lag-0 barrier wait as a command | Section 10 | Built: `sync-bridge wait-barrier` (`apps/sync-bridge/src/flip/wait-command.ts`); `waitForBarrier` is the library (#3247) |
 | The Nest driver fence, report then enforce | Section 10 | Not built; no issue tracks it |
 | The G6 Mongo fence and unfence in `ops-run` | Section 10 | Not built (#3042 S6), after the preview G6 identities (#3015) |
 | The flip and rollback preflight | Section 10 | `apps/sync-bridge/src/flip/preflight.ts` is a library (#3242); no command yet (#3016 V6) |
-| The flip planner, the rollback planner and `reverse-run` | Section 10 | Not built: #3016 V6b, V6c and W1 |
+| The flip planner, the rollback planner and `reverse-run` | Section 10 | Built as libraries (#3280); CLI wiring is a #3016 follow-up |
 | The stray-write detector wired into the forward run | Section 10 | Not built (#3016 V5b); the detector core is merged (#3259) |
 | The erasure ledger replay (I9) | Section 10, rollback step 9 | Not built (#3016 FD-ERASURE) |
 | Railway: running a one-off bridge command with the service's variables | Sections 6 and 7 | UNVERIFIED. The bridge image's main process is `run`, not an idle shell as in ops-run |
@@ -167,22 +167,25 @@ as one quoted argument, with `OPS_RUN_MONGO_URI` naming the database
    - strictly later than the last `purge-*` or `backfill-*` apply, whatever
      its environment (the archive rule in
      `scripts/migration/lib/archive-age.mjs`).
-2. **Read its metadata** next to the archive, never on a laptop:
-   `node packages/data-model/bin/archive-meta.ts <archive.gz>` prints one
-   `archive-meta/v1` line. Where it runs is open (section 0). With oplog
-   bounds, **start** = `oplog.first_ts` (inclusive) and **T0** =
-   `oplog.last_ts` ([plan §6.1](./zero-loss-plan.md#61-snapshot-point-and-t0)).
+2. **Read its metadata** next to the archive, never on a laptop.
+   In the loader image: `migration-loader archive-meta --archive <archive.gz>`.
+   In a checkout: `node packages/data-model/bin/archive-meta.ts <archive.gz>`
+   (or `npm run archive:meta -w @gogocash/data-model -- <archive.gz>`). Either
+   prints one `archive-meta/v1` line. With oplog bounds, **start** =
+   `oplog.first_ts` (inclusive) and **T0** = `oplog.last_ts`
+   ([plan §6.1](./zero-loss-plan.md#61-snapshot-point-and-t0)).
 3. **The empty-oplog fallback is likely on a quiet preview.** When both bounds
    are null (nothing was written during the dump), start and T0 are the
    archive key's stamp minus 10 minutes. `init` and the loader then need
    `--archive-key <final object key>`, the loader gives every row that
    start as `_src_ts`, and the store records `start_mode =
-   empty-oplog-fallback`. No unique constraint is built and no verify runs
-   until the checkpoint passes the dump's end time; `status --wait-past`
-   (section 6) holds that gate. Two gaps remain (founder question 4): the
-   loader builds its post-load uniques at once, and the plan does not say
-   whether the hold covers the verify of the load itself. To avoid the
-   fallback, run preview journeys during the dump so its oplog is not empty.
+   empty-oplog-fallback`. Pass `load` `--defer-uniques` so unique post-load
+   steps are SKIPPED `deferred-empty-oplog` (indexes, triggers and write
+   rules still build). Verify the load itself (counts and v1); I6 does not
+   treat those uniques as missing. `status --wait-past` (section 6) holds
+   the dump-end gate; then `migration-loader apply-uniques` builds the
+   deferred uniques. To avoid the fallback, run preview journeys during the
+   dump so its oplog is not empty.
 4. **Ledger `d4-seed-archive`**, with `archive_key` (the final object key,
    never a `.incoming/` key or a bucket name) and `applied_at`. Counts come
    from the metadata.
@@ -202,14 +205,19 @@ flags in [the loader README](../../apps/migration-loader/README.md#commands)):
 2. **`migration-loader load`** as `etl_loader` into `gogocash-preview`:
    `--target psql`, `--expect-db test` (the preview application database,
    plan §7.6), `--archive-key <final object key>`, `--register` and
-   `--hmac-key-file` (a preview key, never production's). The connection
-   comes from the libpq `PG*` environment only: the direct port 5432 and
-   `PGSSLMODE=verify-full`, which the loader requires for a TCP host. The
-   default `--register-status signed` refuses every `proposed` row, which is
-   every committed row today (founder question 2).
+   `--hmac-key-file` (a preview key, never production's). Add
+   `--defer-uniques` under the empty-oplog fallback (section 4 step 3). The
+   connection comes from the libpq `PG*` environment only: the direct port
+   5432 and `PGSSLMODE=verify-full`, which the loader requires for a TCP
+   host. The default `--register-status signed` refuses every `proposed`
+   row, which is every committed row today (founder question 2).
 3. **`migration-loader verify`** as `verify_ro`, with the load's flags plus
-   `--load-report <load-report.json>` and a new `--out`. Exit 0 means every
-   gating check passed. Under the empty-oplog fallback, see section 4 step 3.
+   `--load-report <load-report.json>` and a new `--out` (do not pass
+   `--defer-uniques`; verify refuses it). Exit 0 means every gating check
+   passed. Under the empty-oplog fallback, I6 skips deferred uniques; after
+   `status --wait-past` (section 6), run
+   `migration-loader apply-uniques` with the same archive flags, the load
+   report, and a new `--out`.
 4. **Record** `T_etl` and `T_verify`. Ledger `d4-seed-load`, with the
    deployment id as `run_id` and the verify result. Remove the `etl_loader`
    and `verify_ro` variables from `migration-loader-preview` once the load
@@ -232,6 +240,8 @@ applies as written on preview. In order:
    lock, runs the [pre-open assertions](./d4-production-runbook.md#7-pre-open-assertions)
    and opens the stream at the archive start. `SYNC_BRIDGE_PG_URL` is the
    direct port 5432 with `sslmode=verify-full`, never a pooler (exits 2 and 6).
+   Leave `SYNC_BRIDGE_PREOPEN_MARGIN_SECONDS` unset on preview; `=0` is
+   loopback-only (the local dress rehearsal, `node scripts/migration/d4p-dress-rehearsal.mjs`).
 4. **Lag 0**, then, under the fallback, past the dump's end:
 
    ```bash
