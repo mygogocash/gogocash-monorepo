@@ -2777,6 +2777,22 @@
           {"index":"uniq_gogopass_withdraw_benefit","columns":["withdraw_id_ejson","benefit_key"],"location":"fidelity"}
         ]
       },
+      "partner_reread_health": {
+        "required": [
+          {"path":"_id","column":"id"},
+          "consecutive_failures",
+          "consecutive_zero_row_runs"
+        ],
+        "enum": [
+          "last_outcome"
+        ],
+        "default-null": [
+          "first_zero_row_at"
+        ],
+        "immutable": [
+          "createdAt"
+        ]
+      },
       "referral_attribution_repairs": {
         "required": [
           "action",
