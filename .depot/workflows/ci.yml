@@ -130,6 +130,7 @@ jobs:
             appPackages:
               - 'packages/analytics-schema/**'
               - 'packages/brand-shell/**'
+              - 'packages/contracts/**'
               - 'packages/i18n/**'
               - 'packages/tsconfig/**'
             admin:
