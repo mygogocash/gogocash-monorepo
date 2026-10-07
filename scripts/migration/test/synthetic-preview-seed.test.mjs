@@ -60,7 +60,12 @@ import {
 } from "../lib/synthetic-seed.mjs";
 import { loadCodeContracts } from "../lib/writer-map.mjs";
 import { assertWorkloadThrowaway } from "../d4p-workload.mjs";
-import { main, parseArgs } from "../synthetic-preview-seed.mjs";
+import {
+  main,
+  omitPurgeBeforeMigratePaths,
+  parseArgs,
+  purgeBeforeMigratePaths,
+} from "../synthetic-preview-seed.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, "../../..");
@@ -716,6 +721,24 @@ test("(6) parseArgs accepts the documented flags and refuses everything else", (
   }
 });
 
+test("the D4-P preview seed omits purge-before-migrate paths so load can run", () => {
+  const purged = purgeBeforeMigratePaths();
+  assert.ok(purged.has("usermycashbacks.buyerToken"));
+  assert.ok(purged.has("users.id_card"));
+  const omitted = omitPurgeBeforeMigratePaths(loadCodeContracts(), purged);
+  const byName = new Map(omitted.map((contract) => [contract.namespace.collection, contract]));
+  for (const path of purged) {
+    const [collection, ...segments] = path.split(".");
+    const contract = byName.get(collection);
+    if (contract === undefined) continue;
+    assert.equal(
+      contract.paths.some((entry) => entry.segments.join(".") === segments.join(".")),
+      false,
+      path,
+    );
+  }
+});
+
 /** The CLI in process, with its output captured instead of printed. */
 async function runMain(argv, deps = {}) {
   const out = [];
@@ -821,7 +844,9 @@ test("(6) the CLI writes a 0600 archive outside the repository and prints a valu
     assert.equal(summary.seed, 7);
     assert.equal(summary.namespaces, contracts.length);
     assert.equal(summary.archive_sha256, sha256(readFileSync(out)));
-    assert.deepEqual(summary, buildSeedArchive(contracts, { seed: 7 }).summary);
+    const omitted = omitPurgeBeforeMigratePaths(contracts);
+    assert.deepEqual(summary, buildSeedArchive(omitted, { seed: 7 }).summary);
+    assert.notEqual(summary.archive_sha256, buildSeedArchive(contracts, { seed: 7 }).summary.archive_sha256);
     assert.ok(!run.stdout.includes("syn-"));
     assert.ok(!run.stdout.includes("@example.invalid"));
     assert.ok(!run.stderr.includes("syn-"));

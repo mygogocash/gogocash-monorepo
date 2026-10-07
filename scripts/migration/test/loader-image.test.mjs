@@ -153,6 +153,7 @@ test("the runtime copies the loader and the pinned inputs it reads", () => {
     "apps/migration-loader/src",
     "apps/migration-loader/docker",
     "packages/data-model/src",
+    "packages/data-model/bin/archive-meta.ts",
     "packages/db/src",
     "packages/db/contracts",
     "packages/db/ddl",
@@ -254,7 +255,14 @@ test("every module the loader entry imports sits under a runtime COPY, and every
   const copies = runtimeCopies();
   const missing = [...files].filter((path) => !copies.some((copy) => path === copy || path.startsWith(`${copy}/`)));
   assert.deepEqual(missing, [], "a module the loader imports is not copied into the runtime");
-  for (const path of ["load-command.ts", "verify-command.ts", "runbook-command.ts", "ports/psql.ts"]) {
+  for (const path of [
+    "load-command.ts",
+    "verify-command.ts",
+    "runbook-command.ts",
+    "archive-meta-command.ts",
+    "apply-uniques-command.ts",
+    "ports/psql.ts",
+  ]) {
     assert.ok(files.has(`apps/migration-loader/src/${path}`), `src/${path} must be reached from the entry`);
   }
   for (const path of files) assert.doesNotMatch(path, /(?:^|\/)(?:test|bench)\//, `${path} must not be needed at runtime`);
@@ -325,6 +333,7 @@ test("the entrypoint starts mongod on loopback with the TTL monitor off, then th
   assert.doesNotMatch(script, /bind_ip_all|0\.0\.0\.0|::\/0|--bind_ip\s+(?!127\.0\.0\.1\b)/);
   assert.match(script, /getParameter: 1, ttlMonitorEnabled: 1/, "the TTL monitor state is asserted");
   assert.match(script, /^\s*node \/app\/apps\/migration-loader\/bin\/migration-loader\.ts "\$@"$/m);
+  assert.match(script, /\[ "\$\{1-\}" = "archive-meta" \]/, "archive-meta skips mongod");
   assert.match(script, /^trap [^\n]+ EXIT$/m, "mongod is shut down on exit");
   assert.match(script, /mongod --dbpath \/data\/db --shutdown|shutdown: 1/);
   assert.doesNotMatch(script, /\b(?:cat|tail|head)\b[^\n]*mongod\.log/, "the mongod log can quote values");

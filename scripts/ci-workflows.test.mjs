@@ -188,6 +188,7 @@ const PG_RESTORE_DRILL = '.depot/workflows/pg-restore-drill.yml';
 // registry on 2026-10-06.
 const PG18_IMAGE = 'postgres:18.6@sha256:6737476511d43c91c7cee9aa027b5d30458b7ed0f3af663ff8715c14ce4355b6';
 const MIGRATION_REHEARSAL = '.depot/workflows/migration-rehearsal.yml';
+const D4P_DRESS_REHEARSAL = '.depot/workflows/d4p-dress-rehearsal.yml';
 const MIGRATION_ROUNDTRIP = '.depot/workflows/migration-roundtrip.yml';
 const DOCKER_CACHE = '.depot/workflows/docker-cache.yml';
 const DEVSECOPS = '.depot/workflows/devsecops.yml';
@@ -230,6 +231,7 @@ const ACTIVE_DEPOT = [
   PG_BACKUP_ROUNDTRIP,
   PG_RESTORE_DRILL,
   MIGRATION_REHEARSAL,
+  D4P_DRESS_REHEARSAL,
   REHEARSAL_BRANCH_AGE,
   MIGRATION_ROUNDTRIP,
   DOCKER_CACHE,
@@ -1039,6 +1041,37 @@ test('postgres 18.6 proof runs in its own lean, secret-free Depot workflow on ev
     read(DEPOT_WORKFLOWS_README),
     /^\| `pg18-proof\.yml` \| [^|\n]+\| [^|\n]+\| none \|$/m,
     'the workflows README must list pg18-proof, its trigger and that it has no secrets',
+  );
+});
+
+test('D4-P dress rehearsal runs on loopback docker mongo rs0 + postgres 18.6, secret-free (#3014, #3022)', () => {
+  const raw = read(D4P_DRESS_REHEARSAL);
+  const w = stripComments(raw);
+  assert.match(w, /^name: D4-P Dress Rehearsal$/m);
+  const on = /^on:[ \t]*\n((?:[ \t]*\n|[ \t]+\S.*\n)*)/m.exec(w)?.[1] ?? '';
+  assert.deepEqual(
+    [...on.matchAll(/^  ([a-z_]+):/gm)].map((match) => match[1]),
+    ['pull_request', 'workflow_dispatch'],
+    'the dress rehearsal triggers on a PR and on dispatch only',
+  );
+  assert.doesNotMatch(w, /^\s+(?:schedule|push):/m, 'no schedule and no push');
+  assert.doesNotMatch(w, /\bsecrets\./, 'no secret');
+  assert.match(w, /^permissions:\n  contents: read$/m);
+  assert.match(w, /runs-on:\s*depot-ubuntu-24\.04-4\b/);
+  assert.match(w, /node scripts\/check-hidden-code\.mjs/);
+  assert.match(w, /npm ci --ignore-scripts --include=dev/);
+  const e2ePin = /image:\s*(mongo:\S+)/.exec(read(E2E_COMPOSE))[1];
+  assert.ok(w.includes(e2ePin), 'mongo pin matches docker-compose.e2e.yml');
+  assert.ok(w.includes(PG18_IMAGE), 'postgres pin is PG18_IMAGE');
+  assert.match(w, /node scripts\/migration\/d4p-dress-rehearsal\.mjs/);
+  assert.doesNotMatch(w, /planetscale|railway\.app|hyperdrive|gogocash-prod|NEON_/i);
+  assert.match(w, /127\.0\.0\.1/);
+  assert.match(w, /if:\s*always\(\)/);
+  assert.match(w, /docker rm -f -v/);
+  assert.match(
+    read(DEPOT_WORKFLOWS_README),
+    /^\| `d4p-dress-rehearsal\.yml` \| [^|\n]+\| [^|\n]+\| none \|$/m,
+    'the workflows README must list the dress rehearsal, its trigger and that it has no secrets',
   );
 });
 
@@ -4605,6 +4638,28 @@ test('a ledger or register change runs the tests that read them (#3027)', () => 
     "touched '^packages/data-model/' && DELIVERY_SCRIPTS=1",
     "touched '^docs/migration/disposition-register\\.md$' && DELIVERY_SCRIPTS=1",
     "touched '^docs/migration/disposition-register\\.json$' && DELIVERY_SCRIPTS=1",
+  ]) {
+    assert.match(prePush, new RegExp(`^${escapeRegExp(pattern)}\\s*$`, 'm'), pattern);
+  }
+});
+
+test('a change to the D4-P run runbook or checklist runs the test that reads them (#3014)', () => {
+  const ci = stripComments(read(CI));
+  const deliveryFilter = ci.slice(
+    ci.indexOf('\n            delivery:'),
+    ci.indexOf('\n            workflows:', ci.indexOf('\n            delivery:')),
+  );
+  for (const path of ['docs/migration/d4p-run-runbook.md', 'docs/migration/d4p-preview-checklist.md']) {
+    assert.match(
+      deliveryFilter,
+      new RegExp(`^\\s+- '${escapeRegExp(path)}'\\s*$`, 'm'),
+      `${path} must trigger the delivery job`,
+    );
+  }
+  const prePush = stripComments(read(PRE_PUSH));
+  for (const pattern of [
+    "touched '^docs/migration/d4p-run-runbook\\.md$' && MIGRATION_SCRIPTS=1",
+    "touched '^docs/migration/d4p-preview-checklist\\.md$' && MIGRATION_SCRIPTS=1",
   ]) {
     assert.match(prePush, new RegExp(`^${escapeRegExp(pattern)}\\s*$`, 'm'), pattern);
   }

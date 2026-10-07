@@ -5,13 +5,14 @@
 //     --out <new file outside the repository>
 //
 // It builds the gzipped mongodump archive of lib/synthetic-seed.mjs from the
-// committed code contracts, reads it back through the census archive reader,
-// and writes it only when findNonSyntheticValues finds nothing in what was
-// read back. The file is created exclusively (flag 'wx') with mode 0600, and
-// stdout receives one JSON summary line: schema, seed, database, counts of
-// namespaces, documents and indexes, the names of any committed index the
-// archive leaves out (indexes_left_out) and the archive's SHA-256, never a
-// value.
+// committed code contracts with purge-before-migrate paths omitted (so a
+// D4-P load does not fail purged-path-present), reads it back through the
+// census archive reader, and writes it only when findNonSyntheticValues finds
+// nothing in what was read back. The file is created exclusively (flag 'wx')
+// with mode 0600, and stdout receives one JSON summary line: schema, seed,
+// database, counts of namespaces, documents and indexes, the names of any
+// committed index the archive leaves out (indexes_left_out) and the archive's
+// SHA-256, never a value.
 //
 // It never connects anywhere. Restoring the archive into mongo-preview is a
 // separate, founder-run step after a backup (docs/migration/d4p-preview-checklist.md).
@@ -26,12 +27,13 @@ import {
   fchmodSync,
   lstatSync,
   openSync,
+  readFileSync,
   realpathSync,
   statSync,
   unlinkSync,
   writeSync,
 } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -51,6 +53,28 @@ const USAGE =
   "usage: node scripts/migration/synthetic-preview-seed.mjs --seed <uint32> " +
   "[--docs-per-collection <1..50>] [--db <name>] --out <new file outside the repository>\n";
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const REGISTER = join(REPO_ROOT, "docs/migration/disposition-register.json");
+
+/**
+ * Paths the D4-P load refuses (`purged-path-present`). The preview seed omits
+ * them so the archive matches a post-D0.5 dump; production would already have
+ * run those purges.
+ */
+export function purgeBeforeMigratePaths(register = JSON.parse(readFileSync(REGISTER, "utf8"))) {
+  return new Set(
+    (register.rows ?? []).filter((row) => row.decision === "purge-before-migrate").map((row) => row.path),
+  );
+}
+
+/** Drop purge-before-migrate paths from code contracts before planting documents. */
+export function omitPurgeBeforeMigratePaths(contracts, purged = purgeBeforeMigratePaths()) {
+  return contracts.map((contract) => ({
+    ...contract,
+    paths: contract.paths.filter(
+      (path) => !purged.has(`${contract.namespace.collection}.${path.segments.join(".")}`),
+    ),
+  }));
+}
 
 const FLAGS = new Map([
   ["--seed", "seed"],
@@ -194,11 +218,14 @@ export async function main(argv, env = process.env, deps = {}) {
     const roots = repositoryRootIdentities(realPathOf(REPO_ROOT));
     // Before any work: a refused --out costs nothing.
     const out = checkOut(args.out, roots);
-    const { archive, summary } = buildSeedArchive(deps.contracts ?? loadCodeContracts(), {
-      seed: args.seed,
-      docsPerCollection: args.docsPerCollection,
-      db: args.db,
-    });
+    const { archive, summary } = buildSeedArchive(
+      deps.contracts ?? omitPurgeBeforeMigratePaths(loadCodeContracts()),
+      {
+        seed: args.seed,
+        docsPerCollection: args.docsPerCollection,
+        db: args.db,
+      },
+    );
     const check = await readBack(archive);
     if (check.findings.length > 0) {
       stderr(

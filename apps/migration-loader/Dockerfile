@@ -141,6 +141,7 @@ COPY apps/migration-loader/src ./apps/migration-loader/src
 COPY apps/migration-loader/docker ./apps/migration-loader/docker
 COPY packages/data-model/package.json ./packages/data-model/package.json
 COPY packages/data-model/src ./packages/data-model/src
+COPY packages/data-model/bin/archive-meta.ts ./packages/data-model/bin/archive-meta.ts
 COPY packages/money/package.json ./packages/money/package.json
 COPY packages/money/src ./packages/money/src
 COPY packages/db/package.json ./packages/db/package.json
