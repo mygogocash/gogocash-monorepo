@@ -132,6 +132,13 @@ const KNOWN_ROLES = new Set([
   ...ALWAYS_EMITTED,
   ...Object.values(ROLE_BY_CONSUMER),
 ]);
+/**
+ * Every role name a `g6-roles/v1` plan may hold, sorted. The ops-run
+ * create/revoke steps and their command-guard allowlist use this set so a
+ * createRole, updateRole or dropRole outside the plan is refused before it
+ * reaches the server (#3042).
+ */
+export const G6_PLAN_ROLE_NAMES = Object.freeze([...KNOWN_ROLES].sort());
 const KNOWN_ACTIONS = new Set([
   ...WRITER_ACTIONS,
   ...LISTING_ACTIONS,
