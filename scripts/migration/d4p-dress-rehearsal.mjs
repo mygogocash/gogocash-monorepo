@@ -29,6 +29,7 @@ import { randomBytes } from "node:crypto";
 import { setDefaultResultOrder } from "node:dns";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -72,6 +73,7 @@ class RehearsalFail extends Error {
 
 function fail(code, detail) {
   const line = `d4p-dress-rehearsal: ${code}${detail ? ` ${detail}` : ""}`;
+  process.stdout.write(`${line}\n`);
   process.stderr.write(`${line}\n`);
   process.stderr.write(`::error::${line}\n`);
   process.exitCode = 1;
@@ -326,6 +328,8 @@ async function main() {
       "-c", "ssl=on",
       "-c", "ssl_cert_file=/etc/d4p-tls/server.crt",
       "-c", "ssl_key_file=/etc/d4p-tls/server.key",
+      "-c", "unix_socket_directories=/var/run/postgresql",
+      "-c", "unix_socket_permissions=0777",
     ]);
     started.push(pgName);
     waitUntil("postgres", 60, 2000, () => {
@@ -344,6 +348,19 @@ async function main() {
       );
       return tcp.status === 0;
     });
+    // POSTGRES_HOST_AUTH_METHOD=trust only appends `host` lines. initdb's
+    // `local` lines stay peer/scram, and etl_loader has no password, so a
+    // unix-socket session as etl_loader is refused. Preview/production are
+    // TCP verify-full with provider auth. This overlay is loopback-only.
+    docker(
+      [
+        "exec", "--user", "postgres", pgName, "bash", "-lc",
+        "hba=$(psql -X -At -h /var/run/postgresql -U postgres -d postgres -c 'SHOW hba_file;') && printf '%s\\n' 'local all all trust' 'host all all all trust' 'hostssl all all all trust' > \"$hba\" && reload=$(psql -X -At -h /var/run/postgresql -U postgres -d postgres -c 'SELECT pg_reload_conf();') && test \"$reload\" = t && grep -q 'local all all trust' \"$hba\"",
+      ],
+      { failCode: "SCHEMA" },
+    );
+    const socketPath = join(sockDir, ".s.PGSQL.5432");
+    if (!existsSync(socketPath)) fail("SCHEMA", "postgres unix socket missing on the bind mount");
 
     writeFileSync(
       psqlWrapper,
@@ -439,23 +456,24 @@ print(nonempty);
     writeFileSync(metaPath, `${JSON.stringify(meta)}\n`);
 
     const key = archiveKeyUtc();
-    // Connect to 127.0.0.1 so loader DNS cannot pick ::1 on the published
-    // IPv4-only port. Node 26 forbids TLS SNI of an IP; set
-    // PGSSLSERVERNAME so Node 26 SNI is a DNS name (SAN DNS:localhost)
-    // while TCP stays on 127.0.0.1. The COPY wrapper uses in-container
-    // TCP with PGSSLMODE=disable so libpq does not need the throwaway CA.
+    // DDL uses the bind-mounted unix socket (ssl false). COPY uses
+    // in-container TCP as etl_loader with PGSSLMODE=disable so libpq does
+    // not need the throwaway CA. unix_socket_permissions=0777 so the host
+    // runner can connect; local trust so etl_loader is not peer/scram.
+    // Do not set PGPORT: the socket is .s.PGSQL.5432. Preview/production
+    // stay TCP verify-full with provider auth.
     const loaderEnv = {
       ...process.env,
-      PGHOST: "127.0.0.1",
-      PGPORT: String(PG_PORT),
+      PGHOST: sockDir,
       PGDATABASE: "postgres",
-      PGSSLMODE: "verify-full",
-      PGSSLROOTCERT: resolve(tls.caCrt),
-      PGSSLSERVERNAME: "localhost",
     };
+    delete loaderEnv.PGPORT;
     delete loaderEnv.PGHOSTADDR;
     delete loaderEnv.PGSERVICE;
     delete loaderEnv.PGSERVICEFILE;
+    delete loaderEnv.PGSSLMODE;
+    delete loaderEnv.PGSSLSERVERNAME;
+    delete loaderEnv.PGSSLROOTCERT;
     const applySql = (file, user = "postgres") => {
       docker(
         [
