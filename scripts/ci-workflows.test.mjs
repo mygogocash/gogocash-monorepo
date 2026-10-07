@@ -4264,7 +4264,9 @@ const assertRepositoryNpmStep = (raw, installStepName) => {
     chmodSync(join(bin, 'npm'), 0o755);
     const run = (version) => {
       rmSync(log, { force: true });
-      return spawnSync('bash', ['-c', script], {
+      // --noprofile/--norc: agent and developer shells often source ~/.bashrc
+      // (nvm, cargo) which prepends to PATH and steals the fake npm below.
+      return spawnSync('bash', ['--noprofile', '--norc', '-c', script], {
         cwd: repoRoot,
         encoding: 'utf8',
         env: {
@@ -5353,7 +5355,7 @@ test('the mongod checks step writes the line next to the archive, never prints i
     const work = join(root, 'work');
     mkdirSync(work);
     const step = (mode, planMode = 'ok') =>
-      spawnSync('bash', ['-c', script], {
+      spawnSync('bash', ['--noprofile', '--norc', '-c', script], {
         cwd: repoRoot,
         encoding: 'utf8',
         env: {
