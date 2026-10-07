@@ -74,16 +74,14 @@ describe('conversion rejection reason types (#3131)', () => {
   });
 
   it('falls back from cancelled/reversed status when the note is empty', () => {
-    expect(
-      classifyRejectionReason({ note: '', status: 'cancelled' }),
-    ).toEqual({
+    expect(classifyRejectionReason({ note: '', status: 'cancelled' })).toEqual({
       type: 'cancelled_or_returned',
       unmapped: false,
       noteKey: '',
     });
-    expect(classifyRejectionReason({ note: '  ', status: 'reversed' }).type).toBe(
-      'cancelled_or_returned',
-    );
+    expect(
+      classifyRejectionReason({ note: '  ', status: 'reversed' }).type,
+    ).toBe('cancelled_or_returned');
     expect(classifyRejectionReason({ note: '', status: 'rejected' })).toEqual({
       type: 'other',
       unmapped: false,

@@ -117,12 +117,14 @@ const REASON_COPY: Record<
   },
 };
 
-const NOTICE_TEMPLATE: Record<UserLocale, (brand: string, reason: string) => string> =
-  {
-    en: (brand, reason) => `${brand} notice: ${reason}`,
-    th: (brand, reason) => `${brand} แจ้งเตือน: ${reason}`,
-    vi: (brand, reason) => `${brand} thông báo: ${reason}`,
-  };
+const NOTICE_TEMPLATE: Record<
+  UserLocale,
+  (brand: string, reason: string) => string
+> = {
+  en: (brand, reason) => `${brand} notice: ${reason}`,
+  th: (brand, reason) => `${brand} แจ้งเตือน: ${reason}`,
+  vi: (brand, reason) => `${brand} thông báo: ${reason}`,
+};
 
 /** Same normalisation the #3052 client map used. */
 export function partnerNoteKey(note: string): string {

@@ -16,14 +16,7 @@ describe('conversion rejection reason contract parity', () => {
   });
 
   it('agrees on the type guard for every probe', () => {
-    for (const probe of [
-      ...contractTypes,
-      'other',
-      'unknown',
-      '',
-      null,
-      1,
-    ]) {
+    for (const probe of [...contractTypes, 'other', 'unknown', '', null, 1]) {
       expect(apiIs(probe)).toBe(contractIs(probe));
     }
   });

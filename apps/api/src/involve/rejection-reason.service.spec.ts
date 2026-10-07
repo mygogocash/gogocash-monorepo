@@ -90,9 +90,11 @@ describe('RejectionReasonService', () => {
     const map = mockModel({
       find: jest.fn().mockReturnValue({
         lean: jest.fn().mockReturnValue({
-          exec: jest.fn().mockResolvedValue([
-            { note_key: 'weird partner wording', type: 'item_no_earn' },
-          ]),
+          exec: jest
+            .fn()
+            .mockResolvedValue([
+              { note_key: 'weird partner wording', type: 'item_no_earn' },
+            ]),
         }),
       }),
     });
