@@ -41,7 +41,7 @@ function resolveBrand(row: Record<string, unknown>): string {
   return String(row.offer_name ?? '').trim();
 }
 
-export function resolveRejectionReasonType(
+function resolveRejectionReasonType(
   row: Record<string, unknown>,
   noteOverrides?: ReadonlyMap<string, RejectionReasonType> | null,
 ): ClassifyRejectionResult {

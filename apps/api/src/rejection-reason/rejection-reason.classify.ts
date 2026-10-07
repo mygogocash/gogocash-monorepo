@@ -9,7 +9,7 @@ import {
   type RejectionReasonType,
 } from './rejection-reason.types';
 
-export const REJECTION_NETWORK_STATUSES = new Set([
+const REJECTION_NETWORK_STATUSES = new Set([
   'rejected',
   'reversed',
   'cancelled',
@@ -18,7 +18,7 @@ export const REJECTION_NETWORK_STATUSES = new Set([
   'failed',
 ]);
 
-export const INVOLVE_EXACT_NOTE_MAP: Readonly<
+const INVOLVE_EXACT_NOTE_MAP: Readonly<
   Record<string, RejectionReasonType>
 > = {
   'not match with advertiser report': 'shop_cant_find',

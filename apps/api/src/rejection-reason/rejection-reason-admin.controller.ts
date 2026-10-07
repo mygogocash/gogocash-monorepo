@@ -24,7 +24,7 @@ import {
   type RejectionReasonType,
 } from './rejection-reason.types';
 
-export const REJECTION_REASONS_HQ_ONLY =
+const REJECTION_REASONS_HQ_ONLY =
   'Rejection reason maps are visible to head-office admins only.';
 
 /**
