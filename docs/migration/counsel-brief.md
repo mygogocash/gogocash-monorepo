@@ -2,18 +2,21 @@
 
 The Mongo → PlanetScale Postgres 18 migration ([zero-loss plan](./zero-loss-plan.md),
 read through [Amendment A1](./approved-program.md#amendment-a1)) cannot copy
-production-derived data into a new processor until counsel has answered the
-questions below. Plan [§2.0](./zero-loss-plan.md#20-executors) makes counsel an
-executor: dispositions for national IDs, legacy credentials and the 1.41M
-legacy rows, and notice timing. This page puts every open question in one
-place, each with the decision it belongs to, the plan's default, the evidence,
-what it blocks and when the answer is needed.
+production-derived data into a new processor until the questions below have
+answers. On 6 Oct 2026 the founder decided not to consult legal counsel on the
+privacy notice: he supplies the G1 privacy-notice facts and publishes the
+revision himself. Plan [§2.0](./zero-loss-plan.md#20-executors) still lists
+counsel for dispositions of national IDs, legacy credentials and the 1.41M
+legacy rows. This page puts every open question in one place, each with the
+decision it belongs to, the plan's default, the evidence, what it blocks and
+when the answer is needed.
 
 It is a brief, not legal advice, and it holds no values: field paths, counts,
 plan sections and issue numbers only. Store names, hostnames, bucket names,
 account ids and anything about a person stay in the private risk register.
 
-The agent drafted this page. Nothing in it has been sent to counsel or decided.
+The agent drafted this page. G1 privacy-notice facts (questions 3 and 4) are
+founder-filled, not sent to counsel. Other questions have not been decided.
 
 ## Done when
 
@@ -53,7 +56,7 @@ drill) after G2 and the G1 publication, plus 30 days if notice §20 applies:
 
 | Milestone                                   | Earliest date (proposed)            | Why                                                                                                                    |
 | ------------------------------------------- | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Counsel answers for the G1 revision         | 2026-11-06                          | One week to merge the wording into the complete bilingual notice and publish it through Legal Management              |
+| Founder fills G1 privacy-notice facts        | 2026-11-06                          | One week to merge the wording into the complete bilingual notice and publish it through Legal Management              |
 | G1 published                                | 2026-11-13                          | Starts the 30-day notice period if §20 applies                                                                         |
 | D0 may start                                | 2026-12-14                          | G1 + 30 days, and only once G2 has passed                                                                               |
 | D0 exit: decisions 3 and 4 recorded         | 2026-12-25                          | D0 is 2 engineer-weeks at P50, at 1.3 per calendar week (plan §13); D0.5 and full-snapshot D2 follow it                |
@@ -68,8 +71,8 @@ row after it by the same amount.
 | --- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------- | -------------------------------------------------- |
 | 1   | The 1.41M legacy `usermycashbacks` identities                    | [Decision 3](./zero-loss-plan.md#decision-3)                                                | Migrate linked rows and rows inside the notice window; purge or hold the rest                   | The D0 exit, D3                       | D0 exit, 2026-12-25 at the earliest                |
 | 2   | D0.5 purges: national IDs, MyCashBack credentials, pre-apply dump | [Decision 4](./zero-loss-plan.md#decision-4)                                                | Purge national IDs before migrating; purge or exclude the credentials; dump deleted ≤ 60 d     | D0.5, full-snapshot D2, D3, D4        | D0 exit, 2026-12-25 at the earliest                |
-| 3   | G1 wording, and whether notice §20's 30 days apply               | [G1](./zero-loss-plan.md#21-gates)                                                          | Wait 30 days unless counsel's memo says §20 does not apply                                      | D0, D3, D4 and any production-derived copy | 2026-11-06                                     |
-| 4   | The DPA counterparty if PlanetScale is billed through Cloudflare | [A1.6](./approved-program.md#a16-pdpa), [A1.7](./approved-program.md#a17-open-decision-g3) | None: counsel decides                                                                           | G1, the A1.7 route choice, G3         | 2026-11-06, and before the A1.7 route is chosen   |
+| 3   | G1 wording, and whether notice §20's 30 days apply               | [G1](./zero-loss-plan.md#21-gates)                                                          | Wait 30 days unless the founder records that §20 does not apply                                 | D0, D3, D4 and any production-derived copy | 2026-11-06                                     |
+| 4   | The DPA counterparty if PlanetScale is billed through Cloudflare | [A1.6](./approved-program.md#a16-pdpa), [A1.7](./approved-program.md#a17-open-decision-g3) | None: the founder names it (6 Oct 2026)                                                         | G1, the A1.7 route choice, G3         | 2026-11-06, and before the A1.7 route is chosen   |
 | 5   | Retention windows against the 90-day promise                     | [§11.1](./zero-loss-plan.md#111-retention-budget), [decision 5](./zero-loss-plan.md#decision-5) | Every copy gone ≤ 60 d after the purge, or the longer window disclosed in G1                | G1                                    | 2026-11-06                                         |
 | 6   | Notice gaps (GoGoTrack, uploads, staff, wallets)                 | [§3.1](./zero-loss-plan.md#31-stage-d05-sensitive-field-disposition-gate-1--gate-2-before-full-snapshot-d2-d3-and-d4) | The register's proposed decisions; wording rides the G1 revision                     | G1 wording; signing those register rows | 2026-11-06 for wording; D0 exit for the rows   |
 | 7   | The 2026-07-28 archive                                           | [Decision 5](./zero-loss-plan.md#decision-5)                                                | Copy it to separately governed storage or delete it, before the 30-day prune is enabled         | G1 (if kept), the 30-day prune        | 2026-11-06 if it is kept; otherwise the G0-a verdict |
@@ -182,8 +185,9 @@ at least 30 days' notice by email or in-app notice before it takes effect?
 
 **Plan default.** [G1](./zero-loss-plan.md#21-gates) evidence: the published
 revision (version, SHA-256, date) and the dispatch receipt, and either 30 days
-elapsed (if §20 applies) or a counsel memo saying it does not. Plan §13 assumes
-the 30 days.
+elapsed (if §20 applies) or a founder record saying it does not. Plan §13
+assumes the 30 days. Founder-filled (6 Oct 2026: no counsel review of the
+privacy notice).
 
 **Evidence.**
 
@@ -201,7 +205,8 @@ the 30 days.
 
 **Blocks.** D0, D3 and D4, and any production-derived byte reaching
 PlanetScale or a new location ([plan §15](./zero-loss-plan.md#15-what-i-will-not-do-without-your-explicit-go)).
-A "§20 does not apply" memo removes the 30 days from the critical path.
+A founder record that "§20 does not apply" removes the 30 days from the
+critical path.
 
 **Answer needed by.** 2026-11-06 (see [the dates](#where-the-dates-come-from)).
 
@@ -212,23 +217,24 @@ and pays for it on the Cloudflare invoice, who is the processor, and with whom
 is the DPA executed: Cloudflare, PlanetScale or both? Which sub-processor list
 then governs, and which transfer safeguard applies?
 
-**Plan default.** None. [A1.6](./approved-program.md#a16-pdpa) says counsel
-decides the counterparty before G1 is published.
+**Plan default.** None. [A1.6](./approved-program.md#a16-pdpa) says the
+founder names the counterparty before G1 is published (6 Oct 2026: no counsel
+review of the privacy notice).
 [A1.7](./approved-program.md#a17-open-decision-g3) leaves the route to the
 founder at G3: Cloudflare-billed (one invoice; the database still sits in a
 PlanetScale account) or a direct PlanetScale account (a PlanetScale DPA; two
-invoices).
+invoices). The Cloudflare-billed route was chosen on 2026-10-06 13:11 ICT.
 
 **Evidence.** A1.1 ("One dashboard") and A1.6; plan
 [errata 10](./zero-loss-plan.md#errata-2026-10-01) (G1 reads "the database
-vendor's DPA"); the G3 checklist's precondition that counsel has named the
+vendor's DPA"); the G3 checklist's precondition that the founder has named the
 counterparty ([G3 checklist §0](./g3-checklist.md#0-preconditions)).
 
 **Blocks.** G1 (which DPA is executed and filed), the founder's A1.7 route
 choice, and G3.
 
-**Answer needed by.** 2026-11-06, and in any case before the founder chooses
-the A1.7 route: if one route needs no counsel memo, that can decide it.
+**Answer needed by.** 2026-11-06. The A1.7 route is already Cloudflare-billed;
+the remaining G1 fact is which counterparty the founder names.
 
 ### 5. Retention windows against the 90-day promise
 
@@ -373,13 +379,14 @@ response has to be agreed before the run. D4 is blocked until G0 clears.
 - **Register rows** are signed in the same change as their ledger entry, with
   `counsel` as the approver for national IDs, the MyCashBack credentials and
   the legacy rows ([signing a row](./disposition-register.md#signing-a-row)).
-- **Notice wording** goes into the
+- **Notice wording** is founder-filled into the
   [addendum draft](../legal/thai-alignment/drafts/privacy-notice-migration-processors-addendum.bilingual.md),
   then into the complete bilingual notice published through Legal Management
-  ([G1 checklist](./g1-checklist.md)).
-- **Memos** (the §20 memo, the counterparty memo) are filed in the private
-  evidence store; the ledger cites their key and SHA-256 digest, never their
-  content.
+  ([G1 checklist](./g1-checklist.md)). Merge of the filled G1 ledger PR is the
+  approval (signatures waived 6 Oct 2026 under D5).
+- **Founder records** (the §20 outcome, the DPA counterparty) are filed in the
+  private evidence store; the ledger cites their key and SHA-256 digest, never
+  their content.
 
 ## Answer log
 
