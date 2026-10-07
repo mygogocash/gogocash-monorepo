@@ -27,9 +27,10 @@ import {
 export class RejectionReasonService {
   private readonly logger = new Logger(RejectionReasonService.name);
 
-  private overrideCache:
-    | { at: number; map: ReadonlyMap<string, RejectionReasonType> }
-    | null = null;
+  private overrideCache: {
+    at: number;
+    map: ReadonlyMap<string, RejectionReasonType>;
+  } | null = null;
 
   private static readonly OVERRIDE_CACHE_MS = 30_000;
 
