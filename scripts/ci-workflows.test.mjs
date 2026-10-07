@@ -1063,7 +1063,7 @@ test('D4-P dress rehearsal runs on loopback docker mongo rs0 + postgres 18.6, se
   );
   assert.doesNotMatch(w, /^\s+(?:schedule|push):/m, 'no schedule and no push');
   assert.doesNotMatch(w, /\bsecrets\./, 'no secret');
-  assert.match(w, /^permissions:\n  contents: read$/m);
+  assert.match(w, /^permissions:\n  contents: read\n  statuses: write\n  checks: write$/m);
   assert.match(w, /runs-on:\s*depot-ubuntu-24\.04-4\b/);
   assert.match(w, /node scripts\/check-hidden-code\.mjs/);
   assert.match(w, /npm ci --ignore-scripts --include=dev/);
@@ -1073,6 +1073,27 @@ test('D4-P dress rehearsal runs on loopback docker mongo rs0 + postgres 18.6, se
   assert.match(w, /node scripts\/migration\/d4p-dress-rehearsal\.mjs/);
   assert.match(w, /::error::/);
   assert.match(w, /d4p-dress-rehearsal:/);
+  assert.match(w, /node scripts\/migration\/d4p-dress-report-failure\.mjs/);
+  assert.match(w, /if:\s*failure\(\)/);
+  assert.ok(w.includes('GH_TOKEN: ${{ github.token }}'), 'Depot does not inject GITHUB_TOKEN unless github.token is referenced');
+  assert.equal((w.match(/github\.token/g) ?? []).length, 1, 'github.token may appear exactly once');
+  assert.match(read('scripts/migration/d4p-dress-report-failure.mjs'), /d4p-dress-error/);
+  assert.match(read('scripts/migration/d4p-dress-report-failure.mjs'), /env\.GITHUB_TOKEN \|\| env\.GH_TOKEN/);
+  assert.ok(
+    JSON.parse(read('knip.json')).workspaces['.']?.entry?.includes('scripts/migration/d4p-dress-report-failure.mjs'),
+    'knip must enter the dress failure reporter: the workflow YAML is not an import graph',
+  );
+  assert.match(w, /2>"\$err"/);
+  assert.doesNotMatch(w, /2> >\(/);
+  assert.doesNotMatch(w, /node -e/);
+  assert.doesNotMatch(w, /node <</);
+  for (const line of w.split('\n').filter((l) => l.includes('${{'))) {
+    assert.match(
+      line,
+      /^\s*(?:-\s+)?(?:[A-Z][A-Z0-9_]*|name|group):\s/,
+      `a workflow expression may only feed env, a name or a group: ${line.trim()}`,
+    );
+  }
   assert.doesNotMatch(w, /planetscale|railway\.app|hyperdrive|gogocash-prod|NEON_/i);
   assert.match(w, /127\.0\.0\.1/);
   assert.match(w, /if:\s*always\(\)/);
