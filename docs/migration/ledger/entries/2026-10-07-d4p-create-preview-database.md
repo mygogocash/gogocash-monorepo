@@ -4,8 +4,8 @@ environment: preview
 plan_digest: none
 operator: founder (KunanonJ) created the database in the PlanetScale dashboard; Grok Bot applied the SQL files with psql
 approver: founder (KunanonJ)
-approval_quote: PENDING-FOUNDER
-approved_at: PENDING-FOUNDER
+approval_quote: "for #3380 please do it for me"
+approved_at: 2026-10-07T21:15:00+07:00
 pre_counts: none
 post_counts: manifest_roles=15 provider_pscale_roles=7 pg_predefined_roles=16 observed_roles=39 extra_roles=0 attribute_drift=0 membership_drift=0 (manual catalog read)
 run_id: dashboard
@@ -30,7 +30,8 @@ EBS storage.
 
 IP restrictions: not restricted for preview. This is the founder's call
 (D4-P checklist step 9, G3 step 8 options).
-PENDING-FOUNDER: confirm "no IP restriction on preview" or name the option.
+Preview has no IP restriction by founder decision (synthetic data only
+under W-1). Production IP restriction is decided separately at G3.
 
 Apply, 2026-10-07 about 19:15 ICT, in this order; each exited 0:
 
@@ -96,6 +97,6 @@ are UNVERIFIED (not read on this run). K-D4 (MCP connector scope) stays
 founder-owned and is not recorded by this entry.
 
 `result` stays PENDING-FOUNDER: checklist step 13 allows PASS only after
-step 8 (`roles:diff` on a `--print-query` snapshot) passes. Founder merge
-of this pull request is the approval record (D5 waived); the founder fills
-`approval_quote`, `approved_at` and `result`.
+step 8 (`roles:diff` on a `--print-query` snapshot) passes. Only step 8
+remains. Founder merge of this pull request is the approval record (D5
+waived).
