@@ -952,6 +952,32 @@ test("the d4p-preview-decisions entry validates and is PASS", () => {
   assert.match(text, /^result:\s*PASS\s*$/m);
 });
 
+test("the d4p-create-preview-database entry validates and stays PENDING-FOUNDER", () => {
+  const text = readFileSync(
+    join(repoLedger, "entries", "2026-10-07-d4p-create-preview-database.md"),
+    "utf8",
+  );
+  assert.deepEqual(validateEntry(text), []);
+  const fields = frontMatterFields(text);
+  assert.equal(fields.step_id, "d4p-create-preview-database");
+  assert.equal(fields.environment, "preview");
+  assert.equal(fields.plan_digest, "none");
+  assert.equal(fields.run_id, "dashboard");
+  assert.equal(fields.pre_counts, "none");
+  assert.equal(fields.result, "PENDING-FOUNDER");
+  assert.equal(fields.approval_quote, "PENDING-FOUNDER");
+  assert.equal(fields.approved_at, "PENDING-FOUNDER");
+  assert.match(text, /gogocash-preview/);
+  assert.match(text, /18\.6/);
+  assert.match(text, /roles\.sql/);
+  assert.match(text, /sync-schema\.sql/);
+  assert.match(text, /control-schema\.sql/);
+  assert.match(
+    text,
+    /packages\/db\/test\/role-diff-fixtures\/preview-2026-10-07\.json/,
+  );
+});
+
 test("the D4-P docs point at d4p-preview-decisions for K-D2 through K-D9", () => {
   const checklist = readFileSync(
     fileURLToPath(
