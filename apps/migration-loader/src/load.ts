@@ -240,6 +240,13 @@ async function assertTargetEmpty(port: LoaderPort, plan: TargetPlan): Promise<vo
   }
 }
 
+function ddlKind(sql: string): string {
+  if (sql.startsWith("CREATE SCHEMA")) return "CREATE SCHEMA";
+  if (sql.startsWith("CREATE OR REPLACE FUNCTION") || sql.startsWith("CREATE FUNCTION")) return "CREATE FUNCTION";
+  if (sql.startsWith("CREATE TABLE")) return "CREATE TABLE";
+  return "DDL";
+}
+
 const portFailure = (error: unknown, failure: Partial<LoadFailure>): never => {
   const port = asPortError(error);
   if (port !== null) return stop({ ...failure, code: port.code, sqlstate: port.sqlstate });
@@ -260,11 +267,8 @@ export async function ensurePlanExtension(port: LoaderPort, extension: string): 
     const failed = asPortError(error);
     if (failed?.sqlstate !== "42501") throw error;
   }
-  const found = await port.query(
-    "SELECT extname::text AS extname FROM pg_catalog.pg_extension WHERE extname = $1",
-    [extension],
-  );
-  if (found.length === 0) throw new PortError("exec-failed", "42501");
+  const found = await port.query("SELECT extname::text AS extname FROM pg_catalog.pg_extension");
+  if (!found.some((row) => row.extname === extension)) throw new PortError("exec-failed", "42501");
 }
 
 export async function loadArchive(options: LoadOptions): Promise<LoadReport> {
@@ -400,14 +404,14 @@ export async function loadArchive(options: LoadOptions): Promise<LoadReport> {
       try {
         await ensurePlanExtension(port, extension);
       } catch (error) {
-        portFailure(error, {});
+        portFailure(error, { table: `EXTENSION ${extension}` });
       }
     }
     for (const statement of plan!.preLoad) {
       try {
         await port.exec(statement);
       } catch (error) {
-        portFailure(error, {});
+        portFailure(error, { table: ddlKind(statement) });
       }
     }
     const catalog = await readCatalog(port, plan!.tables).catch((error: unknown) => {

@@ -22,7 +22,7 @@ test("CREATE EXTENSION 42501 is ok when the extension is already installed", asy
         execSql.push(sql);
         throw new PortError("exec-failed", "42501");
       },
-      async () => [{ extname: "pg_trgm" }],
+      async () => [{ extname: "plpgsql" }, { extname: "pg_trgm" }],
     ),
     "pg_trgm",
   );
