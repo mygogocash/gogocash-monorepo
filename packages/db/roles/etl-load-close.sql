@@ -13,28 +13,15 @@
 --
 -- GRANT SELECT ON ALL TABLES (and USAGE on those schemas, including
 -- raw__*) re-asserts verify_ro read after ownership moves.
+--
+-- REVOKE CREATE ON DATABASE runs after that transaction commits, matching
+-- etl-load-open.sql. Postgres 18.6 must actually lose the privilege.
 
 BEGIN;
 
 GRANT etl_loader TO CURRENT_USER WITH INHERIT FALSE, SET TRUE, ADMIN TRUE;
 REASSIGN OWNED BY etl_loader TO CURRENT_USER;
 GRANT etl_loader TO CURRENT_USER WITH INHERIT FALSE, SET FALSE, ADMIN TRUE;
-
-DO $$
-BEGIN
-  EXECUTE format(
-    'REVOKE CREATE ON DATABASE %I FROM etl_loader',
-    current_database()
-  );
-EXCEPTION
-  WHEN OTHERS THEN
-    IF SQLERRM LIKE '%tuple concurrently%' THEN
-      RAISE NOTICE 'etl-load-close: REVOKE CREATE ON DATABASE skipped (%)', SQLERRM;
-    ELSE
-      RAISE;
-    END IF;
-END
-$$;
 
 REVOKE CREATE ON SCHEMA app_config, content, engagement, spend, identity, catalog, rewards, money_core, raw, sync FROM etl_loader;
 
@@ -59,3 +46,28 @@ END
 $$;
 
 COMMIT;
+
+DO $$
+BEGIN
+  EXECUTE format(
+    'REVOKE CREATE ON DATABASE %I FROM etl_loader',
+    current_database()
+  );
+EXCEPTION
+  WHEN OTHERS THEN
+    IF SQLERRM LIKE '%tuple concurrently%' THEN
+      RAISE NOTICE 'etl-load-close: REVOKE CREATE ON DATABASE skipped (%)', SQLERRM;
+    ELSE
+      RAISE;
+    END IF;
+END
+$$;
+
+DO $$
+BEGIN
+  IF current_setting('server_version_num')::integer >= 180000
+     AND has_database_privilege('etl_loader', current_database(), 'CREATE') THEN
+    RAISE EXCEPTION 'etl-load-close: etl_loader still has CREATE on the current database';
+  END IF;
+END
+$$;

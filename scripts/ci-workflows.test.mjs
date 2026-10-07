@@ -985,6 +985,7 @@ test('postgres 18.6 proof runs in its own lean, secret-free Depot workflow on ev
   assert.match(steps[loadWindow], /etl-load-open\.sql/);
   assert.match(steps[loadWindow], /etl-load-defaults\.sql/);
   assert.match(steps[loadWindow], /etl-load-close\.sql/);
+  assert.match(steps[loadWindow], /--dbname=postgres/);
   assert.match(steps[loadWindow], /--username=etl_loader/);
   assert.match(steps[loadWindow], /--username=verify_ro/);
   assert.equal(cleanup, steps.length - 1, 'the cleanup step runs last');

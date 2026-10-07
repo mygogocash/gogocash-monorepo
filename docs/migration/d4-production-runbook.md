@@ -316,7 +316,10 @@ and the same commands as
   `etl_loader` only USAGE, so the load would `permission denied` without a
   window. Same gap as preview (shared file). Before load, apply
   `packages/db/roles/etl-load-open.sql` as `postgres` and
-  `packages/db/roles/etl-load-defaults.sql` as `etl_loader`. After verify,
+  `packages/db/roles/etl-load-defaults.sql` as `postgres`
+  (`ALTER DEFAULT PRIVILEGES FOR ROLE etl_loader`; always pass `-d` /
+  `PGDATABASE`, because libpq otherwise uses the user name as the
+  database). After verify,
   apply `packages/db/roles/etl-load-close.sql` then `roles.sql` again so
   `bridge_rw` grants attach. Privilege model: scoped CREATE for the load
   window, not a dedicated DDL-owner role (D4-P runbook §5).

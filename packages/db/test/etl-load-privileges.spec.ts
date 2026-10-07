@@ -61,8 +61,10 @@ describe("etl-load companion SQL static contract", () => {
   it("names CREATE ON DATABASE through current_database(), never a literal database", () => {
     expect(OPEN_SQL).toMatch(/GRANT CREATE ON DATABASE %I TO etl_loader/);
     expect(OPEN_SQL).toMatch(/current_database\(\)/);
+    expect(OPEN_SQL).toMatch(/etl_loader lacks CREATE on the current database/);
     expect(CLOSE_SQL).toMatch(/REVOKE CREATE ON DATABASE %I FROM etl_loader/);
     expect(CLOSE_SQL).toMatch(/current_database\(\)/);
+    expect(CLOSE_SQL).toMatch(/etl_loader still has CREATE on the current database/);
     const openCode = stripComments(OPEN_SQL);
     const closeCode = stripComments(CLOSE_SQL);
     expect(openCode).not.toMatch(/gogocash-preview|gogocash-prod/i);
@@ -75,15 +77,15 @@ describe("etl-load companion SQL static contract", () => {
     );
   });
 
-  it("sets default SELECT on tables and USAGE on schemas for verify_ro as etl_loader", () => {
+  it("sets default SELECT on tables and USAGE on schemas for verify_ro for role etl_loader", () => {
     const body = stripComments(DEFAULTS_SQL).replace(/\s+/g, " ");
     expect(body).toMatch(
-      /ALTER DEFAULT PRIVILEGES GRANT SELECT ON TABLES TO verify_ro/,
+      /ALTER DEFAULT PRIVILEGES FOR ROLE etl_loader GRANT SELECT ON TABLES TO verify_ro/,
     );
     expect(body).toMatch(
-      /ALTER DEFAULT PRIVILEGES GRANT USAGE ON SCHEMAS TO verify_ro/,
+      /ALTER DEFAULT PRIVILEGES FOR ROLE etl_loader GRANT USAGE ON SCHEMAS TO verify_ro/,
     );
-    expect(DEFAULTS_SQL).toMatch(/Apply as etl_loader/);
+    expect(DEFAULTS_SQL).toMatch(/Apply as the provider default role/);
   });
 
   it("closes by REASSIGN OWNED, restoring SET FALSE, then REVOKEing CREATE", () => {
@@ -140,8 +142,8 @@ describe("etl-load window on PGlite after roles.sql", () => {
 
   it("lets etl_loader create a table after open, and verify_ro SELECT it", async () => {
     await execSql(db, OPEN_SQL);
-    await db.exec("SET ROLE etl_loader");
     await execSql(db, DEFAULTS_SQL);
+    await db.exec("SET ROLE etl_loader");
     await db.exec(`
       CREATE TABLE identity.window_probe (id integer);
       INSERT INTO identity.window_probe VALUES (1);

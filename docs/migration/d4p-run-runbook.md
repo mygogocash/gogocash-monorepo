@@ -261,18 +261,21 @@ creator-admin snapshot churn).
    during the open window `etl_loader` has CREATE on the database, so a
    trusted extension it still needs can install. A target that already
    holds one planned table is refused (`target-not-empty`).
-2. **Open the load window** as `postgres`, then as `etl_loader`:
+2. **Open the load window** as `postgres`. libpq defaults the database
+   name to the user name, so always pass `-d` / `PGDATABASE` (the preview
+   database is `gogocash-preview`, never a database named `etl_loader`):
 
    ```sh
-   psql -X -v ON_ERROR_STOP=1 -f packages/db/roles/etl-load-open.sql
-   PGUSER=etl_loader psql -X -v ON_ERROR_STOP=1 -f packages/db/roles/etl-load-defaults.sql
+   psql -X -v ON_ERROR_STOP=1 -d "$PGDATABASE" -f packages/db/roles/etl-load-open.sql
+   psql -X -v ON_ERROR_STOP=1 -d "$PGDATABASE" -f packages/db/roles/etl-load-defaults.sql
    ```
 
    Open grants CREATE on the eight D1 schemas plus `raw` and `sync`, CREATE
    on the current database (for `raw__*` schemas), and USAGE on `raw` /
-   `sync` to `verify_ro`. Defaults (must run as `etl_loader`: `postgres`
-   has ADMIN on that role with SET FALSE) GRANT SELECT on future tables
-   and USAGE on future schemas to `verify_ro`.
+   `sync` to `verify_ro`. Defaults run as `postgres` with
+   `ALTER DEFAULT PRIVILEGES FOR ROLE etl_loader` (`postgres` cannot
+   `SET ROLE etl_loader`: membership is SET FALSE) so future tables get
+   SELECT and future schemas get USAGE for `verify_ro`.
 3. **`migration-loader load`** as `etl_loader` into `gogocash-preview`:
    `--target psql`, `--expect-db test` (the preview application database,
    plan §7.6), `--archive-key <final object key>`, `--register` and
@@ -294,8 +297,8 @@ creator-admin snapshot churn).
 5. **Close the load window**, then **re-apply `roles.sql`**, as `postgres`:
 
    ```sh
-   psql -X -v ON_ERROR_STOP=1 -f packages/db/roles/etl-load-close.sql
-   psql -X -v ON_ERROR_STOP=1 -f packages/db/roles/roles.sql
+   psql -X -v ON_ERROR_STOP=1 -d "$PGDATABASE" -f packages/db/roles/etl-load-close.sql
+   psql -X -v ON_ERROR_STOP=1 -d "$PGDATABASE" -f packages/db/roles/roles.sql
    ```
 
    Close `REASSIGN OWNED` the loaded objects to `postgres` (so the

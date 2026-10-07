@@ -27,8 +27,8 @@
 --   PUBLIC EXECUTE before any SECURITY DEFINER money function exists (§4).
 -- - etl_loader has USAGE only. It cannot CREATE on the database or on the
 --   schemas this file creates, so a load as etl_loader must open the
---   load-window files first (etl-load-open.sql as the applying role,
---   etl-load-defaults.sql as etl_loader). Close with etl-load-close.sql,
+--   load-window files first (etl-load-open.sql and etl-load-defaults.sql
+--   as the applying role; defaults use FOR ROLE etl_loader). Close with etl-load-close.sql,
 --   then apply this file again so the existence-guarded bridge_rw grants
 --   attach to the typed tables. verify_ro SELECT is not granted here; it
 --   comes from etl-load-defaults.sql (ALTER DEFAULT PRIVILEGES) and from

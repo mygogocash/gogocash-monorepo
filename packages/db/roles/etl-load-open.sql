@@ -16,12 +16,18 @@
 -- raw__* namespaces and CREATE EXTENSION of trusted extensions the
 -- loader still issues. Production uses the same files: the gap is in
 -- this shared roles.sql, not preview-only.
+--
+-- Schema GRANTs commit first. GRANT CREATE ON DATABASE runs in its own
+-- statement afterwards so a catalog engine that cannot grant it inside
+-- the first transaction still keeps the schema CREATE grants.
 
 BEGIN;
 
 GRANT CREATE ON SCHEMA app_config, content, engagement, spend, identity, catalog, rewards, money_core, raw, sync TO etl_loader;
 
 GRANT USAGE ON SCHEMA raw, sync TO verify_ro;
+
+COMMIT;
 
 DO $$
 BEGIN
@@ -42,4 +48,11 @@ EXCEPTION
 END
 $$;
 
-COMMIT;
+DO $$
+BEGIN
+  IF current_setting('server_version_num')::integer >= 180000
+     AND NOT has_database_privilege('etl_loader', current_database(), 'CREATE') THEN
+    RAISE EXCEPTION 'etl-load-open: etl_loader lacks CREATE on the current database';
+  END IF;
+END
+$$;

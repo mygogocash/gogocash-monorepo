@@ -4,7 +4,8 @@
  *
  * Path (must stay in this file as the pin test reads it):
  *   synthetic-preview-seed.mjs → mongodump --oplog → archive-meta →
- *   roles.sql → etl-load-open.sql → etl-load-defaults.sql →
+ *   roles.sql → etl-load-open.sql → etl-load-defaults.sql (postgres,
+ *   FOR ROLE etl_loader) →
  *   migration-loader load (etl_loader) → migration-loader verify (verify_ro) →
  *   etl-load-close.sql → roles.sql →
  *   sync-schema.sql → control-schema.sql →
@@ -344,7 +345,7 @@ async function main() {
       psqlWrapper,
       `#!/bin/sh
 set -eu
-exec docker exec -i --user postgres -e PGHOST=/var/run/postgresql -e PGUSER="$PGUSER" -e PGDATABASE="$PGDATABASE" ${pgName} psql "$@"
+exec docker exec -i --user postgres -e PGHOST=/var/run/postgresql ${pgName} psql -U "$PGUSER" -d "$PGDATABASE" "$@"
 `,
     );
     chmodSync(psqlWrapper, 0o700);
@@ -464,7 +465,20 @@ CREATE EXTENSION IF NOT EXISTS unaccent;
     process.stderr.write("d4p-dress-rehearsal: roles.sql + etl-load-open\n");
     applySql(ROLES_SQL);
     applySql(ETL_LOAD_OPEN);
-    applySql(ETL_LOAD_DEFAULTS, "etl_loader");
+    applySql(ETL_LOAD_DEFAULTS);
+    const windowAcl = docker(
+      [
+        "exec", "-i", "--user", "postgres", pgName,
+        "psql", "-X", "-At", "-v", "ON_ERROR_STOP=1", "-h", "/var/run/postgresql",
+        "-U", "postgres", "-d", "postgres",
+        "-c",
+        "SELECT has_schema_privilege('etl_loader', 'identity', 'CREATE') || ',' || has_database_privilege('etl_loader', current_database(), 'CREATE');",
+      ],
+      { failCode: "SCHEMA" },
+    );
+    if (windowAcl.stdout.trim() !== "t,t") {
+      fail("SCHEMA", `etl_loader CREATE window expected t,t got ${windowAcl.stdout.trim()}`);
+    }
 
     process.stderr.write("d4p-dress-rehearsal: migration-loader load\n");
     // migration-loader load

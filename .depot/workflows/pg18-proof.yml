@@ -152,15 +152,17 @@ jobs:
       - name: etl_loader load-window CREATE + verify_ro SELECT
         run: |
           set -euo pipefail
-          psql() { docker exec -i "$PG_CONTAINER_NAME" psql -X -At -v ON_ERROR_STOP=1 --host=127.0.0.1 "$@"; }
+          # libpq defaults the database name to the user name. etl_loader and
+          # verify_ro have no database of their own; always name postgres.
+          psql() { docker exec -i "$PG_CONTAINER_NAME" psql -X -At -v ON_ERROR_STOP=1 --host=127.0.0.1 --dbname=postgres "$@"; }
           before="$(psql --username=postgres -c "SELECT has_schema_privilege('etl_loader', 'identity', 'CREATE');")"
           if [ "$before" != "f" ]; then
             echo "::error::etl_loader must lack CREATE on identity before the load window, got $before"
             exit 1
           fi
-          docker exec -i "$PG_CONTAINER_NAME" psql -X -v ON_ERROR_STOP=1 --host=127.0.0.1 --username=postgres < packages/db/roles/etl-load-open.sql
-          docker exec -i "$PG_CONTAINER_NAME" psql -X -v ON_ERROR_STOP=1 --host=127.0.0.1 --username=etl_loader < packages/db/roles/etl-load-defaults.sql
-          docker exec -i "$PG_CONTAINER_NAME" psql -X -v ON_ERROR_STOP=1 --host=127.0.0.1 --username=etl_loader <<'SQL'
+          docker exec -i "$PG_CONTAINER_NAME" psql -X -v ON_ERROR_STOP=1 --host=127.0.0.1 --dbname=postgres --username=postgres < packages/db/roles/etl-load-open.sql
+          docker exec -i "$PG_CONTAINER_NAME" psql -X -v ON_ERROR_STOP=1 --host=127.0.0.1 --dbname=postgres --username=postgres < packages/db/roles/etl-load-defaults.sql
+          docker exec -i "$PG_CONTAINER_NAME" psql -X -v ON_ERROR_STOP=1 --host=127.0.0.1 --dbname=postgres --username=etl_loader <<'SQL'
           CREATE SCHEMA IF NOT EXISTS raw__probe;
           CREATE TABLE identity.window_probe (id integer);
           INSERT INTO identity.window_probe VALUES (1);
@@ -171,8 +173,8 @@ jobs:
             echo "::error::verify_ro SELECT expected 1, got $got"
             exit 1
           fi
-          docker exec -i "$PG_CONTAINER_NAME" psql -X -v ON_ERROR_STOP=1 --host=127.0.0.1 --username=postgres < packages/db/roles/etl-load-close.sql
-          docker exec -i "$PG_CONTAINER_NAME" psql -X -v ON_ERROR_STOP=1 --host=127.0.0.1 --username=postgres < packages/db/roles/roles.sql
+          docker exec -i "$PG_CONTAINER_NAME" psql -X -v ON_ERROR_STOP=1 --host=127.0.0.1 --dbname=postgres --username=postgres < packages/db/roles/etl-load-close.sql
+          docker exec -i "$PG_CONTAINER_NAME" psql -X -v ON_ERROR_STOP=1 --host=127.0.0.1 --dbname=postgres --username=postgres < packages/db/roles/roles.sql
           owner="$(psql --username=postgres -c "SELECT tableowner FROM pg_catalog.pg_tables WHERE schemaname = 'identity' AND tablename = 'window_probe';")"
           if [ "$owner" != "postgres" ]; then
             echo "::error::expected postgres to own identity.window_probe after close, got $owner"
