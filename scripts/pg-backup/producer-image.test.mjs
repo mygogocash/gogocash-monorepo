@@ -78,12 +78,22 @@ test("the producer Dockerfile exists, is one stage and is pinned by digest to th
   const source = read(DOCKERFILE);
   const froms = ofOp(dockerfile(), "FROM");
   assert.equal(froms.length, 1, "one stage: the image is the base plus aws-cli, curl and the script");
-  const image = froms[0].args;
-  assert.match(image, DIGEST_REF, `FROM ${image} must be tag@sha256 with nothing else`);
+  const ops = dockerfile();
+  const firstArg = ops.find((item) => item.op === "ARG");
+  const firstFrom = ops.findIndex((item) => item.op === "FROM");
+  assert.ok(firstArg, "PG18_IMAGE ARG must exist");
+  assert.equal(firstArg.args.split("=")[0], "PG18_IMAGE", "PG18_IMAGE is the first ARG so FROM can use it");
+  assert.ok(
+    ops.findIndex((item) => item.op === "ARG") < firstFrom,
+    "ARG PG18_IMAGE must be declared before FROM",
+  );
+  const image = argDefaults().PG18_IMAGE;
+  assert.equal(froms[0].args, "${PG18_IMAGE}", "FROM uses the PG18_IMAGE ARG, not a duplicated digest");
+  assert.match(image, DIGEST_REF, `ARG PG18_IMAGE=${image} must be tag@sha256 with nothing else`);
   // One pin governs pg_dump here and pg_restore in the round trip and the
   // drill, so a dump is always restored by the same major and minor.
-  assert.equal(image, workflowPgImage(ROUNDTRIP), "FROM equals PG_IMAGE in pg-backup-roundtrip.yml");
-  assert.equal(image, workflowPgImage(DRILL), "FROM equals PG_IMAGE in pg-restore-drill.yml");
+  assert.equal(image, workflowPgImage(ROUNDTRIP), "ARG default equals PG_IMAGE in pg-backup-roundtrip.yml");
+  assert.equal(image, workflowPgImage(DRILL), "ARG default equals PG_IMAGE in pg-restore-drill.yml");
   assert.match(image, /^postgres:18\.\d+@/, "the base is the Debian postgres:18 image");
   // A `# syntax=` directive pulls a BuildKit frontend image by tag.
   assert.doesNotMatch(source, /^#\s*syntax\s*=/im, "no unpinned dockerfile frontend");
@@ -239,11 +249,11 @@ test("no ARG or ENV name reads as a secret to the DevSecOps Trivy misconfig scan
     .split("\n")
     .map((line) => /^\s*(?:ARG|ENV)\s+([A-Za-z_][A-Za-z0-9_]*)/.exec(line)?.[1])
     .filter(Boolean);
-  assert.deepEqual(names.sort(), ["AWSCLI_SHA256_AMD64", "AWSCLI_SHA256_ARM64", "AWSCLI_VERSION", "PATH"]);
+  assert.deepEqual(names.sort(), ["AWSCLI_SHA256_AMD64", "AWSCLI_SHA256_ARM64", "AWSCLI_VERSION", "PATH", "PG18_IMAGE"]);
   for (const name of names) assert.doesNotMatch(name, SECRET_LIKE, `${name} would be flagged by DS-0031`);
 });
 
-test("only the synthetic round trip builds the image: no bake target, publish lane, service or schedule (S6 is open)", () => {
+test("only CI round trip builds the image; railway.json is the draft producer host, not a bake or publish lane", () => {
   for (const file of ["docker-bake.hcl", ".depot/workflows/images.yml", ".depot/workflows/docker-cache.yml"]) {
     assert.doesNotMatch(read(file), /scripts\/pg-backup|pg-backup-producer|pgrt-producer/, `${file} must not build the producer image`);
   }
@@ -255,17 +265,34 @@ test("only the synthetic round trip builds the image: no bake target, publish la
     }
   }
   assert.deepEqual(builders, [ROUNDTRIP], "pg-backup-roundtrip.yml is the only workflow that names the Dockerfile");
-  // S6b adds the service definition once the founder decides placement, and
-  // replaces this assertion in the same review.
-  for (const file of ["railway.json", "railway.toml", "fly.toml", "Procfile"]) {
-    assert.equal(existsSync(resolve(repoRoot, "scripts/pg-backup", file)), false, `scripts/pg-backup/${file} waits for S6b`);
+  for (const file of ["railway.toml", "fly.toml", "Procfile"]) {
+    assert.equal(existsSync(resolve(repoRoot, "scripts/pg-backup", file)), false, `scripts/pg-backup/${file} is not a host`);
   }
+
+  const railwayPath = "scripts/pg-backup/railway.json";
+  assert.ok(existsSync(resolve(repoRoot, railwayPath)), `${railwayPath} is the S6b draft`);
+  const railway = JSON.parse(read(railwayPath));
+  assert.equal(railway.build?.builder, "DOCKERFILE");
+  assert.equal(railway.build?.dockerfilePath, DOCKERFILE);
+  assert.deepEqual(railway.build?.watchPatterns, ["scripts/pg-backup/**"]);
+  assert.equal(railway.deploy?.startCommand, `${INSTALL_DIR}/pg-r2-backup.sh`);
+  assert.equal(railway.deploy?.restartPolicyType, "NEVER");
+  assert.equal(railway.deploy?.numReplicas, 1);
+  assert.equal(railway.deploy?.cronSchedule, "0 18 * * *", "after mongo-backup at 17:00 UTC");
+  const railwayText = read(railwayPath);
+  assert.doesNotMatch(railwayText, /PG_BACKUP_|AWS_ACCESS|AWS_SECRET|PGPASSWORD|MONGO_BACKUP/);
+  assert.doesNotMatch(railwayText, /postgres(?:ql)?:\/\/[^\s"]*@/);
+  assert.doesNotMatch(
+    read("scripts/railway-config-drift.mjs"),
+    /scripts\/pg-backup\/railway\.json/,
+    "no live Railway pg-backup service: keep it out of config drift",
+  );
 });
 
-test("the runbook lists the image, its user and its pins, and keeps placement open", () => {
+test("the runbook lists the image, its user and its pins, and names the Railway draft host", () => {
   const readme = read("scripts/pg-backup/README.md");
   assert.match(readme, /^\| Producer image +\| `Dockerfile` +\|[^\n]*pg-backup-roundtrip\.yml[^\n]*\|$/m);
-  assert.match(readme, /Never Depot; planned as a private Railway cron service, pending S6/);
+  assert.match(readme, /Never Depot; Railway cron `railway\.json` \(draft; no secrets; gated on #2785\)/);
   const at = readme.indexOf("\n## Producer image\n");
   assert.notEqual(at, -1, "the README must have a 'Producer image' section");
   const end = readme.indexOf("\n## ", at + 1);

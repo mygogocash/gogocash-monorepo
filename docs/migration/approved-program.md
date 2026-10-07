@@ -15,6 +15,8 @@
 > **Amended 2026-10-06 11:22 ICT:** production uses Postgres **18** (PlanetScale create screen **18.6**), not 17. See [Amendment A1.10](#amendment-a110).
 >
 > **Amended 2026-10-06 11:49 ICT:** 18.6 safety close-out without a live DB — every-PR `postgres:18.6` proof, `pg_signal_autovacuum_worker` allowlist, G3 §4b post-create checks. See [Amendment A1.11](#amendment-a111).
+>
+> **#3023 backup filenames (2026-10-06):** the nightly `pg_dump` is a Railway cron (`scripts/pg-backup/railway.json`), not a Depot `pg-backup.yml`. The weekly drill is `.depot/workflows/pg-restore-drill.yml`. Both stay draft: do not merge or give secrets until #2785 is closed and keys are rotated. P1 step 8's `pg-backup.yml` name is reviewed text; read it as that Railway producer.
 
 **Evidence:** discovery workflow `wf_66528639-d52` (7 readers) and design workflow `wf_00edafe3-355` (3 research agents, 3 competing plans, 2 judges, a synthesis step and 3 adversarial reviewers). Raw outputs stay in the private session scratchpad and are not committed. The reviewers found 5 critical and 28 high issues; every one is folded in below and tagged **[R]**.
 

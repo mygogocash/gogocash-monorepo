@@ -216,9 +216,14 @@ of recipient or a materially longer retention period) takes effect.
 
 Ledger `g1-processor-transfer-update`. The template is
 [`templates/g1-processor-transfer-update.md`](./ledger/templates/g1-processor-transfer-update.md).
-No signed entry exists until counsel steps 1 to 9 are done and the founder
-signs the preview and production entries. The file lives under
-`docs/migration/ledger/**`, so a ledger change needs a founder merge.
+Decision D5 is waived: founder merge of the pull request that contains the
+preview and production entries is the approval record. Fill counsel and
+publication facts first; do not invent them. Until those fields are
+recorded, `result`, `approval_quote` and `approved_at` stay
+`PENDING-FOUNDER` (the checker accepts that token). `result: PASS` only
+after counsel steps 1 to 9 are done and the effective date has passed.
+The file lives under `docs/migration/ledger/**`, so a ledger change needs
+a founder merge.
 
 - [ ] Copy the template. Its `step_id` is `g1-processor-transfer-update`, the
       id `scripts/migration/d4-exit-status.mjs` reads (`STEP_IDS.g1`). Keep
@@ -237,7 +242,9 @@ signs the preview and production entries. The file lives under
       ops-alert check and the §20 outcome, plus the evidence key and SHA-256
       of every filed document. No hostname, bucket name, account id,
       credential or person.
-- [ ] Sign each entry as the [ledger README](./ledger/README.md) describes.
+- [ ] Merge the entries as the [ledger README](./ledger/README.md) describes
+      (D5 waived; no `.sig`). Fill `PENDING-FOUNDER` facts at merge; do not
+      invent them.
 
 ## Out of scope
 

@@ -688,11 +688,33 @@ test("the G1 template is pinned and is not a signed PASS", () => {
   assert.match(template, /^evidence_digest: <sha256 of each filed document>$/m);
   assert.doesNotMatch(template, /^environment: (?:preview|production)$/m);
   assert.doesNotMatch(template, /^result:\s*PASS\s*$/m);
-  const entries = readdirSync(join(repoLedger, "entries"));
-  assert.equal(
-    entries.some((name) => name.includes("g1-processor-transfer-update")),
-    false,
-  );
+});
+
+test("the G1 processor-transfer entries validate and are not PASS", () => {
+  const names = [
+    "2026-10-06-g1-processor-transfer-update-preview.md",
+    "2026-10-06-g1-processor-transfer-update-production.md",
+  ];
+  const environments = ["preview", "production"];
+  for (const [i, name] of names.entries()) {
+    const text = readFileSync(join(repoLedger, "entries", name), "utf8");
+    assert.deepEqual(validateEntry(text), []);
+    const fields = frontMatterFields(text);
+    assert.equal(fields.step_id, "g1-processor-transfer-update");
+    assert.equal(fields.environment, environments[i]);
+    assert.equal(fields.plan_digest, "none");
+    assert.equal(fields.run_id, "dashboard");
+    assert.equal(fields.pre_counts, "none");
+    assert.equal(fields.post_counts, "none");
+    assert.equal(fields.runner_region, "us-east-1");
+    assert.equal(fields.result, "PENDING-FOUNDER");
+    assert.equal(fields.approval_quote, "PENDING-FOUNDER");
+    assert.equal(fields.approved_at, "PENDING-FOUNDER");
+    for (const field of G1_FIELDS) {
+      assert.equal(typeof fields[field], "string");
+      assert.notEqual(fields[field].trim(), "");
+    }
+  }
 });
 
 test("the generic template sends G1 to the G1 template", () => {
@@ -712,8 +734,9 @@ test("the G1 checklist points at the G1 template", () => {
   );
   assert.match(
     checklist,
-    /No signed entry exists until counsel steps 1 to 9 are done and the founder\s+signs the preview and production entries\./,
+    /founder merge of the pull request that contains the\s+preview and production entries is the approval record/,
   );
+  assert.match(checklist, /PENDING-FOUNDER/);
 });
 
 test("the G3 template is pinned and is not a signed PASS", () => {

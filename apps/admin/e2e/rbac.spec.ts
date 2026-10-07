@@ -1,4 +1,7 @@
 import { expect, test } from "@playwright/test";
+import { skipAdminUiIfHostedStorageMissing } from "../../../e2e/helpers/admin-storage-skip";
+
+skipAdminUiIfHostedStorageMissing();
 
 test.describe("admin RBAC", () => {
   test("viewer admin-users route resolves", async ({ page }) => {
