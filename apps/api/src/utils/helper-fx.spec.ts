@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { configureFxRatePersistence } from 'src/fx/fx-rate-persistence';
-import { BOT_FX_SOURCE, EXCHANGERATE_API_SOURCE } from 'src/fx/fx-rate-provider.types';
+import {
+  BOT_FX_SOURCE,
+  EXCHANGERATE_API_SOURCE,
+} from 'src/fx/fx-rate-provider.types';
 import {
   convertToTHB,
   convertToUSD,
@@ -137,7 +140,9 @@ describe('FX helpers resilience', () => {
 
   it('prices SEA ingest via BOT mid_rate when the key is set (#3009)', async () => {
     process.env.BOT_FX_API_KEY = 'test-bot-fx-key-not-a-secret';
-    jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-03T05:00:00.000Z'));
+    jest
+      .spyOn(Date, 'now')
+      .mockReturnValue(Date.parse('2026-10-03T05:00:00.000Z'));
     const saved: Array<{
       base: string;
       rates: Record<string, number>;
@@ -182,7 +187,9 @@ describe('FX helpers resilience', () => {
       exchangeRate: 0.22,
     });
     expect(saved[0]?.source).toBe(EXCHANGERATE_API_SOURCE);
-    expect(String(fetchMock.mock.calls[0][0])).toContain('exchangerate-api.com');
+    expect(String(fetchMock.mock.calls[0][0])).toContain(
+      'exchangerate-api.com',
+    );
   });
 
   it('rateCurrencyUSD returns the rates map on success', async () => {

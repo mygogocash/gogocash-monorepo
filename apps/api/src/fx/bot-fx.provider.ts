@@ -81,7 +81,9 @@ function parseDetailRow(item: unknown): BotDetailRow | null {
   if (!row) return null;
   const period = typeof row.period === 'string' ? row.period.trim() : '';
   const currencyId =
-    typeof row.currency_id === 'string' ? row.currency_id.trim().toUpperCase() : '';
+    typeof row.currency_id === 'string'
+      ? row.currency_id.trim().toUpperCase()
+      : '';
   if (!isIsoDate(period) || !currencyId) return null;
   const mid = parseMidRate(row.mid_rate);
   if (!mid) return null;
@@ -140,7 +142,9 @@ function buildRatesForBase(
     for (const code of BOT_SEA_CURRENCIES) {
       const foreign = latestRowOnOrBefore(rows, code, asOf);
       if (!foreign) continue;
-      rates[code] = exactRateToNumber(divideRates(usd.perUnit, foreign.perUnit));
+      rates[code] = exactRateToNumber(
+        divideRates(usd.perUnit, foreign.perUnit),
+      );
     }
     return { rates, source: BOT_FX_SOURCE, period: usd.period };
   }

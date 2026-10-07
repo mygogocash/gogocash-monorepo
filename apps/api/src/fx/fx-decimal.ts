@@ -12,7 +12,7 @@ export type ExactRate = {
   readonly scale: number;
 };
 
-export const EXACT_ZERO: ExactRate = Object.freeze({ units: 0n, scale: 0 });
+const EXACT_ZERO: ExactRate = Object.freeze({ units: 0n, scale: 0 });
 
 const PLAIN_DECIMAL = /^(-?)(\d+)(?:\.(\d+))?$/;
 const TEN = 10n;
@@ -35,7 +35,8 @@ function normalized(units: bigint, scale: number): ExactRate {
 
 /** Plain decimal text only. Exponents, NaN, empty and junk throw RangeError. */
 export function parsePlainDecimal(text: string): ExactRate {
-  const match = typeof text === 'string' ? PLAIN_DECIMAL.exec(text.trim()) : null;
+  const match =
+    typeof text === 'string' ? PLAIN_DECIMAL.exec(text.trim()) : null;
   if (match === null) {
     throw new RangeError('parsePlainDecimal: not a plain decimal');
   }
@@ -44,15 +45,11 @@ export function parsePlainDecimal(text: string): ExactRate {
   return normalized(sign === '-' ? -magnitude : magnitude, fraction.length);
 }
 
-export function exactFromInteger(value: number): ExactRate {
+function exactFromInteger(value: number): ExactRate {
   if (!Number.isSafeInteger(value)) {
     throw new RangeError('exactFromInteger: not a safe integer');
   }
   return normalized(BigInt(value), 0);
-}
-
-export function isExactZero(value: ExactRate): boolean {
-  return value.units === 0n;
 }
 
 export function isPositiveRate(value: ExactRate): boolean {
@@ -64,7 +61,9 @@ export function exactRateToText(value: ExactRate): string {
   const { units, scale } = normalized(value.units, value.scale);
   if (scale === 0) return units.toString();
   const negative = units < 0n;
-  const digits = (negative ? -units : units).toString().padStart(scale + 1, '0');
+  const digits = (negative ? -units : units)
+    .toString()
+    .padStart(scale + 1, '0');
   const point = digits.length - scale;
   return `${negative ? '-' : ''}${digits.slice(0, point)}.${digits.slice(point)}`;
 }

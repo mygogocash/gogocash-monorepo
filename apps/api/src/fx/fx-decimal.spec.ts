@@ -31,13 +31,11 @@ describe('fx-decimal', () => {
     });
 
     it('reads 100 and 1,000 quote units from the English name', () => {
+      expect(quoteUnitFromCurrencyName('JAPAN : YEN (100 YEN) (JPY)')).toBe(
+        100,
+      );
       expect(
-        quoteUnitFromCurrencyName('JAPAN : YEN (100 YEN) (JPY)'),
-      ).toBe(100);
-      expect(
-        quoteUnitFromCurrencyName(
-          'INDONESIA : RUPIAH (1,000 RUPIAH) (IDR)',
-        ),
+        quoteUnitFromCurrencyName('INDONESIA : RUPIAH (1,000 RUPIAH) (IDR)'),
       ).toBe(1000);
     });
   });

@@ -1,5 +1,6 @@
 export const EXCHANGERATE_API_SOURCE = 'exchangerate-api.com/v4/latest';
-export const BOT_FX_SOURCE = 'bot.or.th/Stat-ExchangeRate/v2/DAILY_AVG_EXG_RATE';
+export const BOT_FX_SOURCE =
+  'bot.or.th/Stat-ExchangeRate/v2/DAILY_AVG_EXG_RATE';
 
 export const BOT_FX_API_BASE =
   'https://gateway.api.bot.or.th/Stat-ExchangeRate/v2';
@@ -38,8 +39,3 @@ export type FxFetchContext = {
   now: Date;
   fetchImpl: typeof fetch;
 };
-
-export type FxRateProvider = (
-  base: string,
-  ctx: FxFetchContext,
-) => Promise<FxRateTable | null>;

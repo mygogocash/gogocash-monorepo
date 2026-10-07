@@ -1,6 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fetchBotFxRates, readBotFxApiKey, resetBotFxCacheForTests } from './bot-fx.provider';
+import {
+  fetchBotFxRates,
+  readBotFxApiKey,
+  resetBotFxCacheForTests,
+} from './bot-fx.provider';
 import { exactRateToNumber, invertRate, parsePlainDecimal } from './fx-decimal';
 import { BOT_FX_API_BASE, BOT_FX_SOURCE } from './fx-rate-provider.types';
 
@@ -59,21 +63,25 @@ describe('fetchBotFxRates', () => {
   });
 
   it('calls the daily endpoint with a raw Authorization token and no key in the URL', async () => {
-    const fetchImpl = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = new URL(String(input));
-      expect(url.origin + url.pathname).toBe(
-        `${BOT_FX_API_BASE}/DAILY_AVG_EXG_RATE/`,
-      );
-      expect(url.searchParams.get('start_period')).toBe('2026-09-23');
-      expect(url.searchParams.get('end_period')).toBe('2026-10-03');
-      expect(url.href).not.toContain(TEST_KEY);
-      expect(init?.headers).toEqual(
-        expect.objectContaining({ Authorization: TEST_KEY }),
-      );
-      const auth = (init?.headers as Record<string, string>).Authorization;
-      expect(auth.startsWith('Bearer ')).toBe(false);
-      return jsonResponse(FIXTURE);
-    });
+    const fetchImpl = jest.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input));
+        expect(url.origin + url.pathname).toBe(
+          `${BOT_FX_API_BASE}/DAILY_AVG_EXG_RATE/`,
+        );
+        expect(url.searchParams.get('start_period')).toBe('2026-09-23');
+        expect(url.searchParams.get('end_period')).toBe('2026-10-03');
+        expect(url.href).not.toContain(TEST_KEY);
+        const headers = init?.headers as Record<string, string> | undefined;
+        expect(headers).toEqual(
+          expect.objectContaining({ Authorization: TEST_KEY }),
+        );
+        expect(String(headers?.Authorization ?? '').startsWith('Bearer ')).toBe(
+          false,
+        );
+        return jsonResponse(FIXTURE);
+      },
+    );
 
     const table = await fetchBotFxRates('MYR', {
       now: SATURDAY_BANGKOK_NOON,
@@ -165,7 +173,9 @@ describe('fetchBotFxRates', () => {
   });
 
   it('returns null on HTTP failure without throwing', async () => {
-    const fetchImpl = jest.fn(async () => jsonResponse({ error: 'nope' }, false, 401));
+    const fetchImpl = jest.fn(async () =>
+      jsonResponse({ error: 'nope' }, false, 401),
+    );
     await expect(
       fetchBotFxRates('MYR', { now: SATURDAY_BANGKOK_NOON, fetchImpl }),
     ).resolves.toBeNull();

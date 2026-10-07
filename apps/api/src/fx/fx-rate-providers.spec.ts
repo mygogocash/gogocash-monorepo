@@ -33,7 +33,10 @@ describe('fx rate provider chain', () => {
   });
 
   it('defaults to bot then exchangerate-api, ignoring unknown ids', () => {
-    expect(parseFxProviderOrder(undefined)).toEqual(['bot', 'exchangerate-api']);
+    expect(parseFxProviderOrder(undefined)).toEqual([
+      'bot',
+      'exchangerate-api',
+    ]);
     expect(parseFxProviderOrder('')).toEqual(['bot', 'exchangerate-api']);
     expect(parseFxProviderOrder('exchangerate-api,bot,nope,bot')).toEqual([
       'exchangerate-api',
