@@ -21,42 +21,8 @@ type Props = {
  * final UX still follows the owner's screen design.
  */
 export default function UniversalSearchResults({ query }: Props) {
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<UniversalSearchResult | null>(null);
-
-  useEffect(() => {
-    const q = query.trim();
-    if (!q) {
-      setResult(null);
-      setError(null);
-      setLoading(false);
-      return;
-    }
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-    void universalSearch(q, { limit: 12 })
-      .then((data) => {
-        if (!cancelled) setResult(data);
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) {
-          setError(
-            err instanceof Error ? err.message : "Search failed. Try again.",
-          );
-          setResult(null);
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [query]);
-
-  if (!query.trim()) {
+  const trimmed = query.trim();
+  if (!trimmed) {
     return (
       <p className="text-sm text-gray-500 dark:text-gray-400">
         Type an order number, partner record id, claim id, or member in the
@@ -64,6 +30,38 @@ export default function UniversalSearchResults({ query }: Props) {
       </p>
     );
   }
+  // Remount on query change so loading starts true without a sync setState.
+  return <UniversalSearchResultsLoaded key={trimmed} query={trimmed} />;
+}
+
+function UniversalSearchResultsLoaded({ query }: { query: string }) {
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<UniversalSearchResult | null>(null);
+
+  // Same async-IIFE shape as MarketAvailabilityPanel: no sync setState before
+  // the first await (`react-hooks/set-state-in-effect`).
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const data = await universalSearch(query, { limit: 12 });
+        if (!cancelled) setResult(data);
+      } catch (err: unknown) {
+        if (!cancelled) {
+          setError(
+            err instanceof Error ? err.message : "Search failed. Try again.",
+          );
+          setResult(null);
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [query]);
 
   if (loading) {
     return (
