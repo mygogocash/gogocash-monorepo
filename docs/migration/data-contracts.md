@@ -39,6 +39,10 @@ the next `contract_version` and a new history entry; a new collection starts at
 1; a removed one loses its file. Commit the contract diff, the fingerprints and
 the regenerated draft together, so review sees exactly what changed.
 
+`fx_rate_snapshots` gained optional `period` (the BOT published day actually
+used). `source` stays required. After that schema edit, regenerate with the two
+commands above — do not hand-edit the JSON or the draft DDL.
+
 `--check` on either command fails when the committed files are stale. CI runs
 the same checks as specs:
 

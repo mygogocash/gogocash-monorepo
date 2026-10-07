@@ -8,10 +8,12 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { bangkokDayKey } from 'src/utils/bangkok-day';
-import { configureFxRatePersistence } from './fx-rate-persistence';
+import {
+  configureFxRatePersistence,
+  type FxRateSnapshotMeta,
+} from './fx-rate-persistence';
+import { EXCHANGERATE_API_SOURCE } from './fx-rate-provider.types';
 import { FxRateSnapshot } from './schemas/fx-rate-snapshot.schema';
-
-const FX_RATE_SNAPSHOT_SOURCE = 'exchangerate-api.com/v4/latest';
 
 /**
  * #3097 — Mongo last-good FX table + ops alert when a cold fetch fails.
@@ -33,7 +35,7 @@ export class FxRateStoreService implements OnModuleInit, OnModuleDestroy {
   onModuleInit(): void {
     configureFxRatePersistence({
       loadLastGood: (base) => this.loadLastGood(base),
-      saveLastGood: (base, rates) => this.saveLastGood(base, rates),
+      saveLastGood: (base, rates, meta) => this.saveLastGood(base, rates, meta),
       onColdFetchFailure: (base) => {
         void this.alertColdFetchFailure(base);
       },
@@ -70,22 +72,30 @@ export class FxRateStoreService implements OnModuleInit, OnModuleDestroy {
   async saveLastGood(
     base: string,
     rates: Record<string, number>,
+    meta?: FxRateSnapshotMeta,
   ): Promise<void> {
     const key = normalizeBase(base);
     if (!key) return;
+    const source = meta?.source?.trim() || EXCHANGERATE_API_SOURCE;
+    const period = meta?.period?.trim();
+    const update: {
+      $set: Record<string, unknown>;
+      $unset?: Record<string, 1>;
+    } = {
+      $set: {
+        rates,
+        fetched_at: new Date(),
+        source,
+      },
+    };
+    if (period) {
+      update.$set.period = period;
+    } else {
+      update.$unset = { period: 1 };
+    }
     try {
       await this.snapshotModel
-        .findByIdAndUpdate(
-          key,
-          {
-            $set: {
-              rates,
-              fetched_at: new Date(),
-              source: FX_RATE_SNAPSHOT_SOURCE,
-            },
-          },
-          { upsert: true },
-        )
+        .findByIdAndUpdate(key, update, { upsert: true })
         .exec();
     } catch (error) {
       // Persistence must never break pricing — memory cache still holds the

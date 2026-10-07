@@ -8,9 +8,10 @@ import {
 } from './schemas/fx-rate-snapshot.schema';
 
 /**
- * #3097 — shared FX last-good persistence. Global so Involve ingest and
- * Withdraw both see the same Mongo-backed rates after a deploy, without each
- * feature module re-registering the snapshot collection.
+ * #3097 / #3009 — shared FX last-good persistence. Global so Involve ingest
+ * and Withdraw both see the same Mongo-backed rates after a deploy, without
+ * each feature module re-registering the snapshot collection. `source` and
+ * optional BOT `period` are written on every snapshot.
  */
 @Global()
 @Module({

@@ -824,6 +824,7 @@ CREATE TRIGGER "feerates__withdraw_regions__presence" BEFORE INSERT OR UPDATE ON
 CREATE TABLE "money_core"."fx_rate_snapshots" (
   id text COLLATE "C" PRIMARY KEY,
   "fetched_at" timestamptz(3),
+  "period" text,
   "rates_ejson" json,
   "rates" jsonb,
   "rates_state" text CHECK ("rates_state" IN ('missing', 'null', 'empty', 'value')),
@@ -841,6 +842,7 @@ CREATE TABLE "money_core"."fx_rate_snapshots" (
 CREATE FUNCTION "money_core"."fx_rate_snapshots__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
 BEGIN
   IF NEW."fetched_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'fetched_at'); END IF;
+  IF NEW."period" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'period'); END IF;
   IF NEW."source" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source'); END IF;
   RETURN NEW;
 END;
