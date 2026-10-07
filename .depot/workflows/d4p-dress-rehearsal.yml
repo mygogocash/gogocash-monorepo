@@ -93,9 +93,16 @@ jobs:
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
             echo "::error::${msg:-dress rehearsal exited $status}"
-            node scripts/migration/d4p-dress-report-failure.mjs || true
             exit "$status"
           fi
+
+      - name: Surface dress failure
+        if: failure()
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: node scripts/migration/d4p-dress-report-failure.mjs || true
 
       - name: Remove throwaway containers
         if: always()

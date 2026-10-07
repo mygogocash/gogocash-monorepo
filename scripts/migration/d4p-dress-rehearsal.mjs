@@ -533,8 +533,9 @@ CREATE EXTENSION IF NOT EXISTS unaccent;
       [join(REPO, "scripts/migration/pg18-driver-smoke.mjs")],
       {
         env: {
-          ...process.env,
-          PG18_PROOF_URL: `postgres://etl_loader@127.0.0.1:${PG_PORT}/postgres`,
+          ...loaderEnv,
+          PGUSER: "etl_loader",
+          PG18_PROOF_URL: `postgres://etl_loader@127.0.0.1:${PG_PORT}/postgres?sslmode=disable`,
         },
         failCode: "LOAD_CONNECT",
       },

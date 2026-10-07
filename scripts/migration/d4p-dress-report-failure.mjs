@@ -25,32 +25,52 @@ export async function reportDressFailure(env = process.env) {
   const base = env.GITHUB_API_URL || "https://api.github.com";
   const repo = env.GITHUB_REPOSITORY;
   const sha = env.HEAD_SHA;
-  const token = env.GITHUB_TOKEN;
-  if (!repo || !sha || !token) return "skipped";
+  const token = env.GITHUB_TOKEN || env.GH_TOKEN;
+  if (!repo || !sha || !token) {
+    const missing = [
+      !repo ? "GITHUB_REPOSITORY" : null,
+      !sha ? "HEAD_SHA" : null,
+      !token ? "GH_TOKEN" : null,
+    ].filter(Boolean).join(",");
+    process.stderr.write(`d4p-dress-report-failure: skipped missing=${missing}\n`);
+    return "skipped";
+  }
   const headers = {
     Authorization: `Bearer ${token}`,
     Accept: "application/vnd.github+json",
     "Content-Type": "application/json",
   };
-  await Promise.all([
-    fetch(`${base}/repos/${repo}/statuses/${sha}`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ state: "failure", context: "d4p-dress-error", description: desc }),
-    }),
-    fetch(`${base}/repos/${repo}/check-runs`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        name: "d4p-dress-error",
-        head_sha: sha,
-        status: "completed",
-        conclusion: "failure",
-        output: { title: desc, summary: body },
+  let statusCode = 0;
+  let checkCode = 0;
+  try {
+    const [statusRes, checkRes] = await Promise.all([
+      fetch(`${base}/repos/${repo}/statuses/${sha}`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ state: "failure", context: "d4p-dress-error", description: desc }),
       }),
-    }),
-  ]);
-  return "posted";
+      fetch(`${base}/repos/${repo}/check-runs`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          name: "d4p-dress-error",
+          head_sha: sha,
+          status: "completed",
+          conclusion: "failure",
+          output: { title: desc, summary: body },
+        }),
+      }),
+    ]);
+    statusCode = statusRes.status;
+    checkCode = checkRes.status;
+  } catch (error) {
+    process.stderr.write(
+      `d4p-dress-report-failure: fetch ${error instanceof Error ? error.name : "non-Error"}\n`,
+    );
+    return "skipped";
+  }
+  process.stderr.write(`d4p-dress-report-failure: status=${statusCode} check=${checkCode}\n`);
+  return statusCode >= 200 && statusCode < 300 ? "posted" : "skipped";
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {

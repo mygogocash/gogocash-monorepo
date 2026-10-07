@@ -1074,7 +1074,11 @@ test('D4-P dress rehearsal runs on loopback docker mongo rs0 + postgres 18.6, se
   assert.match(w, /::error::/);
   assert.match(w, /d4p-dress-rehearsal:/);
   assert.match(w, /node scripts\/migration\/d4p-dress-report-failure\.mjs/);
+  assert.match(w, /if:\s*failure\(\)/);
+  assert.ok(w.includes('GH_TOKEN: ${{ github.token }}'), 'Depot does not inject GITHUB_TOKEN unless github.token is referenced');
+  assert.equal((w.match(/github\.token/g) ?? []).length, 1, 'github.token may appear exactly once');
   assert.match(read('scripts/migration/d4p-dress-report-failure.mjs'), /d4p-dress-error/);
+  assert.match(read('scripts/migration/d4p-dress-report-failure.mjs'), /env\.GITHUB_TOKEN \|\| env\.GH_TOKEN/);
   assert.ok(
     JSON.parse(read('knip.json')).workspaces['.']?.entry?.includes('scripts/migration/d4p-dress-report-failure.mjs'),
     'knip must enter the dress failure reporter: the workflow YAML is not an import graph',

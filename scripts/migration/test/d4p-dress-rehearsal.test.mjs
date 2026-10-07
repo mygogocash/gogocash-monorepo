@@ -41,6 +41,7 @@ test("the dress rehearsal script exists and is loopback-only", () => {
   assert.match(source, /identity\.d4p_window_probe/);
   assert.match(source, /pg18-driver-smoke\.mjs/);
   assert.match(source, /LOAD_CONNECT/);
+  assert.match(source, /\.\.\.loaderEnv/);
   assert.match(source, /psql --host=127\.0\.0\.1 "\$@"/);
   assert.match(source, /-e PGSSLMODE=disable/);
   assert.match(source, /-e PGPORT=5432/);
@@ -87,6 +88,7 @@ test("the dress failure reporter skips when GitHub env is missing", async () => 
   const reporter = read("scripts/migration/d4p-dress-report-failure.mjs");
   assert.match(reporter, /d4p-dress-error/);
   assert.match(reporter, /check-runs/);
+  assert.match(reporter, /env\.GITHUB_TOKEN \|\| env\.GH_TOKEN/);
   assert.doesNotMatch(reporter, /console\.(?:log|error|info)\(.*TOKEN/);
   assert.equal(await reportDressFailure({}), "skipped");
   assert.equal(await reportDressFailure({ RUNNER_TEMP: "/tmp", GITHUB_REPOSITORY: "o/r" }), "skipped");
