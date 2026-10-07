@@ -59,10 +59,7 @@ export class RejectionReasonAdminController {
 
   @Post('map')
   @Roles('approver')
-  async mapNote(
-    @Req() request: Request,
-    @Body() body: MapRejectionReasonDto,
-  ) {
+  async mapNote(@Req() request: Request, @Body() body: MapRejectionReasonDto) {
     await this.requireHq(request);
     const note = typeof body?.note === 'string' ? body.note : '';
     const reasonType = body?.reason_type;
