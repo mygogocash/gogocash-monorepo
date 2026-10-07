@@ -157,7 +157,7 @@ async function main(): Promise<void> {
     const lifecycle = app.get(QuestConversionLifecycleService);
     await mongoose.connect(
       uri,
-      scriptMongoAppNameOption('repair-merchant-order-quarantine-apply'),
+      scriptMongoAppNameOption('repair-merchant-order-quarantine'),
     );
     const rows = await loadPendingRows(limit);
     const db = mongoose.connection.db;
