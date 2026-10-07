@@ -33,8 +33,17 @@ import {
 } from 'src/user/schemas/user-my-cashback.schema';
 import { Category, CategorySchema } from 'src/offer/schemas/category.schema';
 import { Conversion, ConversionSchema } from './schemas/conversion.schema';
+import {
+  MissionOrder,
+  MissionOrderSchema,
+} from 'src/offer/schemas/missing-order.schema';
 import { TasksService } from './tasksService';
 import { JobService } from './cronjob/job.service';
+import { PartnerRereadHealthService } from './cronjob/partner-reread-health.service';
+import {
+  PartnerRereadHealthRecord,
+  PartnerRereadHealthSchema,
+} from './cronjob/schemas/partner-reread-health.schema';
 import { Quest, QuestSchema } from 'src/point/schemas/quest.schema';
 import { Point, PointSchema } from 'src/point/schemas/point.schema';
 import {
@@ -141,6 +150,12 @@ import { SolanaAllowlistService } from './solana/solana-allowlist.service';
       { name: UserMyCashback.name, schema: UserMyCashbackSchema },
       { name: Category.name, schema: CategorySchema },
       { name: Conversion.name, schema: ConversionSchema },
+      // #3110 — open missing-order claim months feed status-based re-read.
+      { name: MissionOrder.name, schema: MissionOrderSchema },
+      {
+        name: PartnerRereadHealthRecord.name,
+        schema: PartnerRereadHealthSchema,
+      },
       { name: Quest.name, schema: QuestSchema },
       { name: Point.name, schema: PointSchema },
       { name: SocialReward.name, schema: SocialRewardSchema },
@@ -184,6 +199,7 @@ import { SolanaAllowlistService } from './solana/solana-allowlist.service';
     JwtService,
     TasksService,
     JobService,
+    PartnerRereadHealthService,
     GoogleDriveService,
     QuestProvisionalScoreReconciliationService,
     SolanaAllowlistService,

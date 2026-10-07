@@ -31,6 +31,8 @@
     "resync:issue-3103": "node -r ./scripts/register-swc-runtime.cjs scripts/resync-issue-3103-conversions.ts",
     "resync:issue-3103:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/resync-issue-3103-conversions.ts --dry-run",
     "resync:issue-3103:apply": "node -r ./scripts/register-swc-runtime.cjs scripts/resync-issue-3103-conversions.ts --apply --confirm",
+    "archive:partner-reread-month": "node -r ./scripts/register-swc-runtime.cjs scripts/archive-partner-reread-month.ts",
+    "archive:partner-reread-month:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/archive-partner-reread-month.ts --dry-run",
     "audit:notification-campaign-audience": "node -r ./scripts/register-swc-runtime.cjs scripts/audit-notification-campaign-audience.ts",
     "review:quarantined-attribution": "node -r ./scripts/register-swc-runtime.cjs scripts/review-quarantined-attribution.ts",
     "inventory:quarantined-partner-approved": "node -r ./scripts/register-swc-runtime.cjs scripts/inventory-quarantined-partner-approved.ts",
