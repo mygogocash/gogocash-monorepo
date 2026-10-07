@@ -12,6 +12,7 @@ import { amountBand } from '@gogocash/analytics-schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { hashAnalyticsId } from 'src/analytics/actor-key';
 import { foldPaidToApproved } from 'src/common/conversion-status';
+import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import {
   enrichConversionWithUserId,
   parseUserIdFromAffSub1,
@@ -43,6 +44,8 @@ import { QuestRevisionFenceService } from './quest-revision-fence.service';
 import {
   MERCHANT_ORDER_CLAIMS_COLLECTION,
   merchantOrderClaim,
+  merchantOrderExistingOwnerFilter,
+  resolveMerchantOrderIdentity,
 } from './merchant-order-claim';
 
 export type ConversionLifecycleAdapter =
@@ -298,6 +301,7 @@ export class QuestConversionLifecycleService {
     private readonly transactions: QuestTaskTransactionService,
     private readonly revisionFence: QuestRevisionFenceService,
     @Optional() private readonly analytics?: AnalyticsService,
+    @Optional() private readonly opsAlerts?: OpsAlertService,
   ) {}
 
   payloadHash(conversion: Record<string, unknown>): string {
@@ -375,11 +379,10 @@ export class QuestConversionLifecycleService {
         this.shouldFenceMerchantOrder(conversion, options) &&
         !(await this.claimMerchantOrder(conversion, address))
       ) {
-        return this.quarantineImmutableTimestamp(
+        return this.quarantineMerchantOrderConflict(
           address,
           0,
           conversion,
-          'merchant_order_identity_conflict',
         );
       }
       const canonicalConversion = preserveImmutableAttribution(
@@ -565,11 +568,10 @@ export class QuestConversionLifecycleService {
         if (isDuplicateKeyError(error)) {
           const owner = await this.merchantOrderClaimOwner(conversion, address);
           if (owner === 'different') {
-            return this.quarantineImmutableTimestamp(
+            return this.quarantineMerchantOrderConflict(
               address,
               0,
               conversion,
-              'merchant_order_identity_conflict',
             );
           }
           if (owner === 'same' && attempt === 0) continue;
@@ -731,6 +733,19 @@ export class QuestConversionLifecycleService {
       string,
       unknown
     >;
+    // #3093: keep adv_sub1..5 on the lifecycle snapshot so the merchant-order
+    // fence can read Shopee checkout|order and Trip.com booking ids. Trimming
+    // only the string values; absent fields stay absent.
+    const advSubs = Object.fromEntries(
+      (['adv_sub1', 'adv_sub2', 'adv_sub3', 'adv_sub4', 'adv_sub5'] as const)
+        .map((field) => {
+          const raw = conversion[field];
+          if (typeof raw !== 'string') return null;
+          return [field, raw.normalize('NFKC').trim()] as const;
+        })
+        .filter((entry): entry is readonly [string, string] => entry !== null),
+    );
+
     return {
       ...address,
       conversion_id: conversion.conversion_id,
@@ -739,10 +754,7 @@ export class QuestConversionLifecycleService {
       merchant_id: number(conversion.merchant_id),
       user_id: enriched.user_id,
       aff_sub1: conversion.aff_sub1,
-      adv_sub2:
-        typeof conversion.adv_sub2 === 'string'
-          ? conversion.adv_sub2.normalize('NFKC').trim()
-          : undefined,
+      ...advSubs,
       conversion_status: status(conversion.conversion_status),
       datetime_conversion:
         immutableAt ??
@@ -983,11 +995,10 @@ export class QuestConversionLifecycleService {
       this.shouldFenceMerchantOrder(current, options) &&
       !(await this.claimMerchantOrder(current, address, session))
     ) {
-      return this.quarantineImmutableTimestamp(
+      return this.quarantineMerchantOrderConflict(
         address,
         highWater,
         conversion,
-        'merchant_order_identity_conflict',
         session,
       );
     }
@@ -1114,28 +1125,29 @@ export class QuestConversionLifecycleService {
     const claim = merchantOrderClaim(conversion, address);
     if (!claim) return true;
 
-    // Protect rows created before the claim collection existed. The exact
-    // normalized order is what new admin writes persist; the atomic claim
-    // below closes the race between two new ingresses.
-    const existingOrder = (await this.conversionModel.findOne(
-      {
-        merchant_id: claim.merchantId,
-        adv_sub2: claim.normalizedOrderId,
-      },
-      null,
-      session ? { session } : undefined,
-    )) as unknown as Record<string, unknown> | null;
-    if (existingOrder) {
-      try {
-        if (
-          canonicalConversionIdentity(existingOrder) !== claim.canonicalIdentity
-        ) {
+    // Protect rows created before the claim collection existed. Multi-item
+    // networks (Shopee line items) skip this scan — siblings share an order
+    // id and must not block each other (#3093).
+    const existingFilter = merchantOrderExistingOwnerFilter(claim);
+    if (existingFilter) {
+      const existingOrder = (await this.conversionModel.findOne(
+        existingFilter,
+        null,
+        session ? { session } : undefined,
+      )) as unknown as Record<string, unknown> | null;
+      if (existingOrder) {
+        try {
+          if (
+            canonicalConversionIdentity(existingOrder) !==
+            claim.canonicalIdentity
+          ) {
+            return false;
+          }
+        } catch {
+          // An existing payable row whose identity cannot be established is a
+          // conflict, never permission to create another one.
           return false;
         }
-      } catch {
-        // An existing payable row whose identity cannot be established is a
-        // conflict, never permission to create another one.
-        return false;
       }
     }
 
@@ -1211,6 +1223,82 @@ export class QuestConversionLifecycleService {
     return owner.canonical_identity === claim.canonicalIdentity
       ? 'same'
       : 'different';
+  }
+
+  /**
+   * #3093 — never silently park a merchant-order conflict. Structured log +
+   * at-most-once ops alert (occurrence = ambiguity key). No order id, product
+   * name, or member id in either channel.
+   */
+  private async quarantineMerchantOrderConflict(
+    address: Address,
+    highWater: number,
+    conversion: Record<string, unknown>,
+    session?: ClientSession,
+  ): Promise<ConversionLifecycleOutcome> {
+    const reason = 'merchant_order_identity_conflict';
+    const ambiguityKey = createHash('sha256')
+      .update(
+        `${address.source}\0${address.provider_account}\0${address.provider_conversion_id}\0${highWater}\0${reason}\0${this.payloadHash(conversion)}`,
+      )
+      .digest('hex');
+    const identity = resolveMerchantOrderIdentity(conversion);
+    const merchantId =
+      identity?.merchantId ??
+      (Number.isSafeInteger(Number(conversion.merchant_id))
+        ? Number(conversion.merchant_id)
+        : undefined);
+
+    this.logger.warn(
+      JSON.stringify({
+        event: 'ops.conversion.merchant_order_identity_conflict',
+        reason,
+        strategy: identity?.strategy ?? 'unknown',
+        merchant_id: merchantId ?? null,
+        source: address.source,
+        // Hashed provider identity — enough to correlate, never the order text.
+        ambiguity_key_prefix: ambiguityKey.slice(0, 12),
+        has_line_item_key: Boolean(identity?.lineItemKey),
+      }),
+    );
+
+    if (this.opsAlerts) {
+      void this.opsAlerts
+        .dispatch({
+          event: 'ops.conversion.merchant_order_identity_conflict',
+          occurrenceId: `merchant-order-conflict:${ambiguityKey}`,
+          vars: {
+            method: identity?.strategy ?? 'unknown',
+            reference:
+              merchantId !== undefined ? String(merchantId) : undefined,
+            machine: address.source,
+            occurredAt: new Date().toISOString(),
+          },
+        })
+        .catch((error: unknown) =>
+          this.logger.error(
+            `Ops alert failed for merchant_order_identity_conflict: ${
+              error instanceof Error ? error.name : 'unknown error'
+            }`,
+          ),
+        );
+    }
+
+    await this.quarantineModel.updateOne(
+      { ambiguity_key: ambiguityKey },
+      {
+        $setOnInsert: {
+          ambiguity_key: ambiguityKey,
+          ...address,
+          reason,
+          observed_high_water_version: highWater,
+          payload: { ...conversion, ...address },
+          status: 'pending',
+        },
+      },
+      { upsert: true, ...(session ? { session } : {}) },
+    );
+    return { outcome: 'quarantined', high_water_version: highWater };
   }
 
   private async quarantineImmutableTimestamp(
