@@ -344,6 +344,17 @@ async function main() {
       );
       return tcp.status === 0;
     });
+    // POSTGRES_HOST_AUTH_METHOD=trust only appends `host` lines. initdb's
+    // `local` lines stay peer/scram, and etl_loader has no password, so a
+    // unix-socket session as etl_loader is refused. Preview/production are
+    // TCP verify-full with provider auth. This overlay is loopback-only.
+    docker(
+      [
+        "exec", "--user", "postgres", pgName, "bash", "-lc",
+        "hba=$(psql -X -At -h /var/run/postgresql -U postgres -d postgres -c 'SHOW hba_file;') && printf '%s\\n' 'local all all trust' 'host all all all trust' 'hostssl all all all trust' > \"$hba\" && psql -X -At -h /var/run/postgresql -U postgres -d postgres -c 'SELECT pg_reload_conf();'",
+      ],
+      { failCode: "SCHEMA" },
+    );
 
     writeFileSync(
       psqlWrapper,
@@ -439,20 +450,19 @@ print(nonempty);
     writeFileSync(metaPath, `${JSON.stringify(meta)}\n`);
 
     const key = archiveKeyUtc();
-    // Node 26 forbids TLS SNI of an IP. migration-loader sets ssl.servername
-    // from PGHOST, so the host must be localhost (SAN DNS:localhost), not
-    // 127.0.0.1. The COPY wrapper uses in-container TCP with PGSSLMODE=disable.
+    // DDL uses the bind-mounted unix socket (ssl false). COPY uses
+    // in-container TCP as etl_loader with PGSSLMODE=disable so libpq does
+    // not need the throwaway CA. Do not set PGPORT: the socket is .s.PGSQL.5432.
     const loaderEnv = {
       ...process.env,
-      PGHOST: "localhost",
-      PGPORT: String(PG_PORT),
+      PGHOST: sockDir,
       PGDATABASE: "postgres",
-      PGSSLMODE: "verify-full",
-      PGSSLROOTCERT: resolve(tls.caCrt),
     };
+    delete loaderEnv.PGPORT;
     delete loaderEnv.PGHOSTADDR;
     delete loaderEnv.PGSERVICE;
     delete loaderEnv.PGSERVICEFILE;
+    delete loaderEnv.PGSSLMODE;
     const applySql = (file, user = "postgres") => {
       docker(
         [
