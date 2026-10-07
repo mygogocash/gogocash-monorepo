@@ -69,7 +69,6 @@ import {
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 import {
-  QUEST_TASK_OFFER_SELECT,
   withCanonicalQuestTasks,
   withEffectiveQuestStatus,
 } from './quest-service-shared';
@@ -106,8 +105,15 @@ const PUBLIC_QUEST_TASK_OFFER_FIELDS = [
   'extra_point',
 ] as const;
 
-/** The customer quest read also needs the link to the Brand that names it. */
-const PUBLIC_QUEST_TASK_OFFER_SELECT = `${QUEST_TASK_OFFER_SELECT} brand_id`;
+/**
+ * Customer `GET /point/get-quest-open` populate. Same display fields as the
+ * response allowlist, plus `brand_id` so the shop can be named after its
+ * Brand. Admin reads keep `QUEST_TASK_OFFER_SELECT` (including `tracking_link`
+ * / `preview_url`). #3130 — this public path must not load a raw partner link.
+ */
+const PUBLIC_QUEST_TASK_OFFER_SELECT = `${PUBLIC_QUEST_TASK_OFFER_FIELDS.filter(
+  (field) => field !== '_id',
+).join(' ')} brand_id`;
 
 /**
  * The friend a referral row is about.

@@ -174,11 +174,11 @@ export const MONEY_FIELD_INVENTORY: readonly MoneyFieldEntry[] = [
   // ── conversions (W7 money core; ledger currency THB or USD) ──────────────
   ...(
     [
-      // Lines shift when #3109 tap_* snapshot fields land above the money block.
-      ['sale_amount', 212, 'Order value reported by the network.'],
-      ['payout', 215, 'Cashback credited to the member.'],
-      ['base_payout', 218, 'Base component of payout.'],
-      ['bonus_payout', 221, 'Bonus component of payout.'],
+      // Lines shift when #3109 tap_* and #3131 rejection_reason_type land above the money block.
+      ['sale_amount', 221, 'Order value reported by the network.'],
+      ['payout', 224, 'Cashback credited to the member.'],
+      ['base_payout', 227, 'Base component of payout.'],
+      ['bonus_payout', 230, 'Bonus component of payout.'],
     ] as const
   ).map(([field, line, note]): MoneyFieldEntry => ({
     collection: 'conversions',
@@ -210,10 +210,10 @@ export const MONEY_FIELD_INVENTORY: readonly MoneyFieldEntry[] = [
   },
   ...(
     [
-      ['original_sale_amount', 233],
-      ['original_payout', 236],
-      ['original_base_payout', 239],
-      ['original_bonus_payout', 242],
+      ['original_sale_amount', 242],
+      ['original_payout', 245],
+      ['original_base_payout', 248],
+      ['original_bonus_payout', 251],
     ] as const
   ).map(([field, line]): MoneyFieldEntry => ({
     collection: 'conversions',
@@ -226,8 +226,8 @@ export const MONEY_FIELD_INVENTORY: readonly MoneyFieldEntry[] = [
     collection: 'conversions',
     field: 'legacy_point_amount',
     assetScale: POINTS,
-    // Line moves when #3106 terms_* / #3109 tap_* fields land above it.
-    source: `${CONVERSION}:450`,
+    // Line moves when #3106 terms_*, #3109 tap_*, and #3131 rejection_reason_type land above it.
+    source: `${CONVERSION}:459`,
     note: 'Legacy purchase points pinned by the reconciliation writer.',
   },
 

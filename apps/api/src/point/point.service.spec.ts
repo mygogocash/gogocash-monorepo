@@ -5118,6 +5118,37 @@ describe('PointService', () => {
         disabled: { $ne: true },
       });
     });
+
+    it('getQuestOpen > then populated task offers never carry a raw partner link (#3130)', async () => {
+      const query = makeQuery({
+        _id: 'q1',
+        start_date: new Date('2026-01-01'),
+        end_date: new Date('2099-01-01'),
+        publication_status: 'published',
+        tasks: [
+          {
+            task_key: 'shopee',
+            offer: {
+              _id: 'offer-1',
+              offer_name: 'Shopee',
+              offer_name_display: 'Shopee',
+              tracking_link: 'https://invl.me/x',
+              preview_url: 'https://invol.co/z',
+            },
+          },
+        ],
+      });
+      questModel.findOne.mockReturnValue(query);
+
+      const result = await service.getQuestOpen();
+
+      const select = String(query.populate.mock.calls[0][0].select);
+      expect(select).not.toMatch(/tracking_link|preview_url/);
+      expect(JSON.stringify(result)).not.toMatch(/invl\.(me|us)|invol\.co/);
+      expect(JSON.stringify(result)).not.toMatch(
+        /"(tracking_link|preview_url)"/,
+      );
+    });
   });
 
   describe('getQuestAll', () => {

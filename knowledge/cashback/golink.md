@@ -70,7 +70,7 @@ unchanged. It is the same route, so the same 30/min per-IP limit applies.
 | `status` | `matched`, `unmatched`, `product_not_covered`, `coverage_check_failed`, `link_unresolved`, `invalid_url` |
 | `reason` | `merchant_domain_match`, `catalog_match`, `xtra_shop_match`, `no_brand_token`, `no_catalog_match`, `no_xtra_coverage`, `xtra_lookup_failed`, `short_link_unresolved`, `invalid_url` |
 | `brand_token`, `was_short_link`, `destination_url` | Which token was matched, and which URL was judged. For a short link, that is the expanded destination. |
-| `offer` | Uses the app's `GoLinkOfferLike` field names. It is non-null only when `status` is `matched`. Xtra offers carry `isXtra`, `xtraShopId` and `tracking_link`. |
+| `offer` | Uses the app's `GoLinkOfferLike` field names. It is non-null only when `status` is `matched`. Xtra offers carry `isXtra` and `xtraShopId`, never `tracking_link` (#3130): the route is public, and `POST /involve/xtra-click` loads the shop link from the row. |
 
 `decision: null` means the resolver failed (for example, a catalog outage).
 The server makes the same decisions the client does:
@@ -208,8 +208,10 @@ For Shopee TH product URLs that embed `i.{shopId}.{itemId}`,
 `/product/{shopId}/{itemId}`, or `/{username}/{shopId}/{itemId}` (the shape
 short links expand to), resolution also queries
 `GET /explore/shops?shopId=<id>&country=Thailand`. A hit prefers that Involve
-Xtra shop: boosted `cashbackRate`, pre-minted `trackingLink`, Shop Now via an
-awaited `registerXtraClick` (no `/deeplink/generate` mint). That authenticated
+Xtra shop: boosted `cashbackRate`, Shop Now via an awaited `registerXtraClick`
+keyed on `xtraShopId` (no `/deeplink/generate` mint). The public explore
+projection carries no `trackingLink` (#3130); the server resolver checks it
+through the internal `ExploreService.findShopCoverage`. That authenticated
 endpoint writes the receipt and returns the exact server-decorated member link;
 the client does not construct `aff_sub`. The merchant opens only after the
 receipt write succeeds. Xtra rows without a

@@ -169,8 +169,9 @@ export function CustomerShopDetailScreen({
   xtraShopId,
 }: {
   shopId?: string;
-  /** #711 — Involve Xtra shop: "Shop Now" reuses the pre-minted trackingLink +
-   * aff_sub instead of minting a per-user link (keeps the generate cap untouched). */
+  /** #711 — Involve Xtra shop: "Shop Now" calls registerXtraClick with the
+   * xtraShopId; the API loads the shop's pre-minted link and adds the member
+   * tag (#3130), so no per-user mint and the generate cap stays untouched. */
   isXtra?: boolean;
   /** Exact Involve row, distinct from the parent Offer id in `shopId`. */
   xtraShopId?: number;
@@ -715,7 +716,7 @@ export function CustomerShopDetailScreen({
         });
         setPendingShopNowIntent(shop.id);
         // Preserve the Xtra marker so the post-login redirect still takes the
-        // pre-minted trackingLink + aff_sub path rather than minting (#711).
+        // Xtra click path (API-tagged pre-minted link) rather than minting (#711).
         const callback =
           liveXtra && xtraShopId
             ? `/shop/${shop.id}?xtra=1&xtraShopId=${encodeURIComponent(String(xtraShopId))}`

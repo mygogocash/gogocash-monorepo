@@ -82,6 +82,7 @@ import {
   memberStatusKey,
   type MemberConversionStatus,
 } from 'src/common/member-conversion-status';
+import { resolveMemberRejectionFields } from 'src/common/conversion-rejection-reason';
 import { isBoundedAdminMoneyAmount } from 'src/common/admin-money-amount';
 import {
   AWAITING_PAYOUT_DETAILS,
@@ -1952,6 +1953,8 @@ export class WithdrawService {
             aff_sub4: 1,
             aff_sub5: 1,
             affiliate_remarks: 1,
+            // #3131 — stored type; notice string is filled in JS below.
+            rejection_reason_type: 1,
             base_payout: 1,
             bonus_payout: 1,
             conversion_status: 1,
@@ -2002,6 +2005,8 @@ export class WithdrawService {
     // #3107 D1 — server sends member ladder words so older app builds show
     // Pending for partner-approved-not-paid. Quarantined stays `quarantined`
     // so #3095 pending_review UX still distinguishes holds from Failed.
+    // #3131 / D4 — server also decides the member rejection notice.
+    const memberLocale = (user as { locale?: string }).locale;
     const memberFacingConversions = allConversions.map((item) => {
       const networkStatus = item.conversion_status;
       const memberStatus = mapMemberConversionStatusForRow({
@@ -2026,14 +2031,22 @@ export class WithdrawService {
       } else {
         memberFacingStatus = 'pending';
       }
+      const fields = resolveMemberRejectionFields({
+        status: networkStatus,
+        note: item.affiliate_remarks,
+        brand: item.offer_name_display ?? item.offer_name,
+        locale: memberLocale,
+        storedType: item.rejection_reason_type,
+      });
       return {
         ...item,
         network_conversion_status: networkStatus,
         member_status: memberStatus,
         conversion_status: memberFacingStatus,
+        rejection_reason_type: fields.rejection_reason_type,
+        rejection_notice: fields.rejection_notice,
       };
     });
-
     const groupedByStatus: Record<
       string,
       { count: number; totalPayout: number; items: any[] }
