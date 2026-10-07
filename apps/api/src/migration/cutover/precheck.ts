@@ -153,9 +153,13 @@ export const SIDE_EFFECT_JOBS_WITHOUT_OUTBOX: Readonly<
   'notification/gogopass-trial-reminder.service.ts#GoGoPassTrialReminderService.remindOnSchedule':
     NO_QUEUE,
   'offer/tasksService.ts#TasksService.handleCron': NO_QUEUE,
+  'ops-alert/involve-notice-silence.cron.ts#InvolveNoticeSilenceCron.run':
+    NO_QUEUE,
   'ops-alert/on-hold-conversion-digest.cron.ts#OnHoldConversionDigestCron.run':
     NO_QUEUE,
   'ops-alert/ops-daily-report.cron.ts#OpsDailyReportCron.run': NO_QUEUE,
+  'ops-alert/overdue-confirmation.cron.ts#OverdueConfirmationCron.run':
+    NO_QUEUE,
   'ops-alert/scheduler-healthy-digest.cron.ts#SchedulerHealthyDigestCron.run':
     NO_QUEUE,
   'ops-alert/scheduler-heartbeat-watchdog.cron.ts#SchedulerHeartbeatWatchdogCron.run':
