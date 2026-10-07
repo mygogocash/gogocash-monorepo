@@ -9,13 +9,14 @@ plain, vendor-neutral `pg_dump -Fc`, so it does not depend on PlanetScale.
 
 | Piece                     | File                                                                                  | Runs where                                       |
 | ------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| Producer                  | `pg-r2-backup.sh`                                                                     | Never Depot; planned as a private Railway cron service, pending S6 |
-| Producer image            | `Dockerfile`                                                                          | Built and run only by `pg-backup-roundtrip.yml`, never pushed; placement pending S6 |
+| Producer                  | `pg-r2-backup.sh`                                                                     | Never Depot; Railway cron `railway.json` (draft; no secrets; gated on #2785) |
+| Producer image            | `Dockerfile`                                                                          | Built and run only by `pg-backup-roundtrip.yml` in CI; never pushed |
+| Producer service (S6b)    | `railway.json`                                                                        | Draft only: `0 18 * * *` UTC, `NEVER` restart. No live Railway service |
 | Manifest query            | `manifest.sql`                                                                        | Inside the producer and the verifier             |
 | Restore + verify          | `pg-restore-verify.sh`                                                                | `pg-restore-drill.yml` and the round trip        |
 | Synthetic round trip      | `synthetic-roundtrip.sh`, `fixtures/synthetic-seed.sql`                               | `pg-backup-roundtrip.yml`, or a laptop with Docker |
 | Fake-tool tests           | `pg-r2-backup.test.mjs`, `pg-restore-verify.test.mjs`, `roundtrip-harness.test.mjs`, `producer-image.test.mjs` | `npm run test:pg-backup`, CI delivery, pre-push  |
-| Restore drill             | [`.depot/workflows/pg-restore-drill.yml`](../../.depot/workflows/pg-restore-drill.yml) | Depot, manual dispatch from `main` only          |
+| Restore drill             | [`.depot/workflows/pg-restore-drill.yml`](../../.depot/workflows/pg-restore-drill.yml) | Depot, manual dispatch from `main` only; no schedule until first PASS |
 | Round-trip workflow       | [`.depot/workflows/pg-backup-roundtrip.yml`](../../.depot/workflows/pg-backup-roundtrip.yml) | Depot, PRs touching `scripts/pg-backup/**` |
 
 ## Where things run (zero-loss plan §2.3)
@@ -23,9 +24,9 @@ plain, vendor-neutral `pg_dump -Fc`, so it does not depend on PlanetScale.
 - **The producer never runs on Depot.** Depot never holds a `gogocash-prod`
   credential, and `scripts/ci-workflows.test.mjs` fails if any Depot workflow
   names `PG_BACKUP_DATABASE_URL`, `PG_BACKUP_DATABASE_PASSWORD` or a
-  `PG_BACKUP_OFFSITE_R2_*` key. Where the producer runs is the founder's S6
-  decision; the plan is a private Railway cron service with no public domain
-  (see "Open decisions" below).
+  `PG_BACKUP_OFFSITE_R2_*` key. The draft host is a private Railway cron
+  (`railway.json`, `0 18 * * *` UTC, after mongo-backup at 17:00). No
+  Railway service exists yet; this file is not in the live drift inventory.
 - **Depot gets read-only access only.** `pg-restore-drill.yml` receives the four
   read-only `PG_BACKUP_R2_*` values and `PG_RESTORE_DRILL_DEADMAN_URL`. It never
   receives `PG_BACKUP_DATABASE_*` or any `PG_BACKUP_OFFSITE_R2_*` key.
@@ -81,12 +82,14 @@ same rationale as [`scripts/backup/Dockerfile`](../backup/Dockerfile)).
 
 [`Dockerfile`](Dockerfile) builds the producer. It is placement-neutral: any
 container host that runs a one-shot job with environment variables can run it.
-Where it runs in production is still the founder's S6 decision (see "Open
-decisions"). The image adds no service, schedule, registry tag or bake target.
+The draft production host is Railway (`railway.json`). Image-by-digest versus
+a repository build remains the founder's S6 confirm (see "Open decisions").
+The image adds no registry tag or bake target.
 
-- **Base.** `FROM` is `PG18_IMAGE`, the `postgres:18.6` digest that the round
-  trip and the restore drill run. The `pg_dump` that writes a backup and the
-  `pg_restore` that proves it share one pin.
+- **Base.** `FROM ${PG18_IMAGE}` — `PG18_IMAGE` is an `ARG` whose default is
+  the `postgres:18.6` digest that the round trip and the restore drill run.
+  The `pg_dump` that writes a backup and the `pg_restore` that proves it share
+  one pin.
 - **Contents.** `pg_dump` and `psql` 17 from the base, aws-cli 2.22.35, `curl`
   for the dead-man, `timeout(1)` and the Debian CA bundle
   (`/etc/ssl/certs/ca-certificates.crt`). The build fails if any is missing.
@@ -306,12 +309,17 @@ run-scoped local tag. The image pin is `PG18_IMAGE` in
 `scripts/ci-workflows.test.mjs`; both workflows and the producer `Dockerfile`
 must use exactly that value. To move it, resolve the new `postgres:18.x` OCI
 index digest from the registry and change the constant, both workflows and the
-`Dockerfile` `FROM` in one PR.
+`Dockerfile` `ARG PG18_IMAGE` default in one PR.
 
 ## Restore drill
 
 `pg-restore-drill.yml` runs on manual dispatch from `main` only and has **no
-schedule** until enablement.
+schedule** until the first restore-drill PASS is ledgered. After that PASS,
+the enabling PR adds `schedule: "0 6 * * 1"` (Monday 06:00 UTC, after
+mongo-restore-drill at 05:00) and flips the no-schedule assertion. **Do not
+create Depot secrets until
+[#2785](https://github.com/mygogocash/gogocash-monorepo/issues/2785) is closed
+and keys are rotated.**
 
 - **`archive_key` given** (path `exact`): that dump, at any age. Use this for the
   first proof. The dead-man is not pinged.
@@ -380,19 +388,20 @@ Each step needs the founder. None of them can be done by an agent.
 10. Dispatch `pg-restore-drill.yml` from `main` with that run's exact
     `archive_key`, and require PASS with a non-empty manifest. A PASS on an
     empty database does not count as I8 evidence.
-11. Approve the agent PR that adds the weekly `schedule:` and flips the
-    no-schedule assertion. Ledger the Depot run id and the retention settings.
+11. After the first exact-key PASS is ledgered (and #2785 is closed and keys
+    are rotated), approve the PR that adds the weekly `schedule:` (`0 6 * * 1`)
+    and flips the no-schedule assertion. Ledger the Depot run id and the
+    retention settings.
 
 ## Open decisions
 
 - **Producer placement (S6).** The producer cannot run on Depot (zero-loss plan
-  §2.3), and this runbook plans a private Railway cron service. The founder has
-  not confirmed that yet. `docs/migration/approved-program.md` (P1 step 8 and
-  the A1 notes) and `docs/migration/data-inventory.md` still name a nightly
-  `pg-backup.yml`. Reconcile those documents in a `docs/migration` follow-up once
-  S6 is recorded. The producer image (S6a) exists and is proven in the round
-  trip; S6 still decides where it runs, how it is deployed (image by digest or
-  repository build) and its service definition.
+  §2.3). This PR records the recommended Railway cron as `railway.json`
+  (`0 18 * * *` UTC). That file is draft and creates no service. The founder
+  still confirms image-by-digest versus a repository build, G7, and wiring.
+  `docs/migration/approved-program.md` P1 still names a Depot `pg-backup.yml`
+  (reviewed text). Read it as this Railway producer plus
+  `.depot/workflows/pg-restore-drill.yml`.
 - **Time bounds.** `PG_BACKUP_DUMP_TIMEOUT_SECONDS` (default 14400) and
   `PG_BACKUP_MANIFEST_TIMEOUT_SECONDS` (default 7200) are provisional until a
   real run's duration is known (S7).
