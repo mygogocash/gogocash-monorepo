@@ -357,6 +357,8 @@ const SIDE_EFFECTS: Readonly<Record<string, readonly SideEffect[]>> = {
   'quest-provisional-score/quest-provisional-score.startup.ts#QuestProvisionalScoreStartupGuard.onModuleInit':
     NONE,
   'spend/spend-import.service.ts#SpendImportService.onModuleInit': NONE,
+  // #3109 — drops the legacy fixed-TTL tap index once the partial TTL exists.
+  'tracking-tap/tracking-tap.service.ts#TrackingTapService.onModuleInit': NONE,
   'withdraw/payout-shadow-histogram.module.ts#PayoutShadowHistogramModule.onModuleInit':
     NONE,
   'withdraw/solana/solana-rail-status.service.ts#SolanaRailStatusService.onApplicationBootstrap':
@@ -409,6 +411,9 @@ const LIFECYCLE_CLASSES: Readonly<Record<string, LifecycleClass>> = {
   'quest-provisional-score/quest-provisional-score.startup.ts#QuestProvisionalScoreStartupGuard.onModuleInit':
     'none',
   'spend/spend-import.service.ts#SpendImportService.onModuleInit': 'index-ddl',
+  // #3109 — drops legacy tap TTL index name once the status-based TTL is live.
+  'tracking-tap/tracking-tap.service.ts#TrackingTapService.onModuleInit':
+    'index-ddl',
   'withdraw/payout-shadow-histogram.module.ts#PayoutShadowHistogramModule.onModuleInit':
     'index-ddl',
   'withdraw/solana/solana-rail-status.service.ts#SolanaRailStatusService.onApplicationBootstrap':
