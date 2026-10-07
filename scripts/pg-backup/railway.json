@@ -1,0 +1,14 @@
+{
+  "$schema": "https://railway.com/railway.schema.json",
+  "build": {
+    "builder": "DOCKERFILE",
+    "dockerfilePath": "scripts/pg-backup/Dockerfile",
+    "watchPatterns": ["scripts/pg-backup/**"]
+  },
+  "deploy": {
+    "startCommand": "/opt/pg-backup/pg-r2-backup.sh",
+    "restartPolicyType": "NEVER",
+    "numReplicas": 1,
+    "cronSchedule": "0 18 * * *"
+  }
+}

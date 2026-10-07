@@ -28,7 +28,7 @@ builds and DevSecOps live in separate lanes so the PR gate stays lean.
 | `mongo-restore-drill.yml` | weekly + exact-key manual | Verify Railway archive digest, restore with oplog replay (TTL monitor off), assert collection/schema floors in throwaway Mongo, and, only on a dispatch with `g0a_fingerprint=true`, emit the shape-guarded, value-free G0-a `usermycashbacks` fingerprint (summary line + `g0a-fingerprint-<run id>` artifact; [runbook](../../docs/migration/g0a-fingerprint.md)). Only newest-archive runs ping the restore dead-man. |
 | `pg-backup-roundtrip.yml` | PR touching `scripts/pg-backup/**` or the workflow + manual | Synthetic Postgres backup proof (#3023): two ephemeral digest-pinned `postgres:18` containers, a synthetic seed with concurrent writes during `pg_dump -Fc`, the producer against fake R2, then `pg-restore-verify.sh` and a manifest compare. Secret-free, no `npm ci`, no artifact. Kept out of `ci.yml` by the lean rule. |
 | `pg18-proof.yml` | every PR + manual | Real `postgres:18.6` proof on every PR (A1.11): roles.sql apply, roles:diff, plan CREATE EXTENSION set, pg@8.22.0 smoke. Secret-free, loopback only. Kept out of `ci.yml` by the lean rule. Path-filtered heavy PG18 suites stay in sync-bridge / loader / compare / backup jobs. |
-| `pg-restore-drill.yml` | manual (main only); no schedule until #3023 S7 | Restore one Postgres dump (exact key, or the newest at most 36 h old) into a throwaway `postgres:18` container with `--network none`, after a sha256 check, and compare it with the producer's value-free manifest. Read-only `PG_BACKUP_R2_*`; the dead-man pings only on the newest-dump path. |
+| `pg-restore-drill.yml` | manual (main only); no schedule until the first restore-drill PASS is ledgered (#3023 S7) | Restore one Postgres dump (exact key, or the newest at most 36 h old) into a throwaway `postgres:18` container with `--network none`, after a sha256 check, and compare it with the producer's value-free manifest. Read-only `PG_BACKUP_R2_*`; the dead-man pings only on the newest-dump path. |
 | `posthog-control-plane.yml` | manual | PostHog plan/apply/re-plan without placing personal keys in Railway. Apply is main-only and gated on `confirm_plan_digest`; Depot CI cannot enforce a reviewer approval, so the `environment:` keys only scope secrets (#2718). |
 | `railway-config-drift.yml` | schedule + manual (main) | Read-only Railway config/availability drift. |
 | `native-android.yml` | manual | Android `eas build --local` on `depot-ubuntu-24.04-8` (#1131 Phase 3). Uploads the APK/AAB as an artifact — `--local` writes to the sandbox, so without that step the binary dies with the runner. |
@@ -70,13 +70,14 @@ SHA.
 Depot does not produce dumps. The recurring verifier gets only four
 workflow-scoped, read-only `MONGO_BACKUP_R2_*` values. Railway alone holds
 `MONGO_BACKUP_URI` and the write-capable backup R2 token. Never reuse app
-`R2_*`. Postgres (#3023) follows the same split: the producer is planned as a
-private Railway cron service (pending the founder's S6 decision), and Depot
+`R2_*`. Postgres (#3023) follows the same split: the producer is a draft
+private Railway cron (`scripts/pg-backup/railway.json`), and Depot
 never receives `PG_BACKUP_DATABASE_*`
 or the offsite `PG_BACKUP_OFFSITE_R2_*` keys (zero-loss plan §2.3). Depot runs
-only the synthetic `pg-backup-roundtrip.yml` and the read-only, dispatch-only
+only the synthetic `pg-backup-roundtrip.yml` and the read-only
 `pg-restore-drill.yml` (four `PG_BACKUP_R2_*` values plus
-`PG_RESTORE_DRILL_DEADMAN_URL`). Runbook:
+`PG_RESTORE_DRILL_DEADMAN_URL`, none of them wired until #2785 is closed and
+keys are rotated). Runbook:
 [scripts/pg-backup/README.md](../../scripts/pg-backup/README.md).
 
 ⚠️ **Railway image pull.** `images.yml` publishes GHCR tags; Railway still
