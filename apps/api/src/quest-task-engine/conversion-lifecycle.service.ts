@@ -736,15 +736,20 @@ export class QuestConversionLifecycleService {
     // #3093: keep adv_sub1..5 on the lifecycle snapshot so the merchant-order
     // fence can read Shopee checkout|order and Trip.com booking ids. Trimming
     // only the string values; absent fields stay absent.
-    const advSubs = Object.fromEntries(
-      (['adv_sub1', 'adv_sub2', 'adv_sub3', 'adv_sub4', 'adv_sub5'] as const)
-        .map((field) => {
-          const raw = conversion[field];
-          if (typeof raw !== 'string') return null;
-          return [field, raw.normalize('NFKC').trim()] as const;
-        })
-        .filter((entry): entry is readonly [string, string] => entry !== null),
-    );
+    const advSubFields = [
+      'adv_sub1',
+      'adv_sub2',
+      'adv_sub3',
+      'adv_sub4',
+      'adv_sub5',
+    ] as const;
+    const advSubs: Record<string, string> = {};
+    for (const field of advSubFields) {
+      const raw = conversion[field];
+      if (typeof raw === 'string') {
+        advSubs[field] = raw.normalize('NFKC').trim();
+      }
+    }
 
     return {
       ...address,
