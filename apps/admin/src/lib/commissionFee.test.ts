@@ -21,7 +21,7 @@ describe("applyThirtyPercentFee", () => {
     expect(applyThirtyPercentFee(5)).toBe(3.5);
   });
 
-  it("given 3.33 > then 2.33 (rounded to 2 decimals)", () => {
+  it("given 3.33 > then 2.33 (cut to 2 decimals)", () => {
     expect(applyThirtyPercentFee(3.33)).toBe(2.33);
   });
 });

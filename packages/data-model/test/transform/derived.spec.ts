@@ -269,7 +269,8 @@ describe("row cells against the D1 draft DDL", { timeout: 60_000 }, () => {
       }
     }
     // The committed draft's 197 contract tables, plus all-types' three.
-    expect(counted).toEqual({ tables: 200, negZero: 346, subtype: 4 });
+    // #3106 added conversions.terms_{fee_percent,max_cap,member_rate} → +3 negZero.
+    expect(counted).toEqual({ tables: 200, negZero: 349, subtype: 4 });
   });
 
   it("writes -0 flags, a binary subtype and the envelope into those columns (all-types)", () => {

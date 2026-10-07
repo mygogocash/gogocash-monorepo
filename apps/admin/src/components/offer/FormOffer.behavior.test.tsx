@@ -656,7 +656,8 @@ describe("FormOffer behavior", () => {
     const secondOffer = offer("offer-2");
     view.rerender(root(queryClient, secondForm, secondOffer));
     await waitFor(() => {
-      expect(rawCommissionInput()).toHaveValue("8.89");
+      // #3106 cut (never round): 8 / 0.9 = 8.888… → 8.88
+      expect(rawCommissionInput()).toHaveValue("8.88");
       expect(screen.getByTestId("commission-store")).toHaveTextContent("8");
     });
 
