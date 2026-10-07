@@ -426,9 +426,8 @@ node scripts/migration/d4p-workload.mjs --initiate --per-op 2 --out <file> --evi
 
 - [ ] The preview defaults live in
       [`ledger/entries/2026-10-07-d4p-preview-decisions.md`](./ledger/entries/2026-10-07-d4p-preview-decisions.md)
-      (`d4p-preview-decisions`, K-D2–K-D9). `result` stays
-      `PENDING-FOUNDER` until the founder fills `approval_quote`,
-      `approved_at` and `approver`. K-D4 must be done before step 3
+      (`d4p-preview-decisions`, K-D2–K-D9). `result` is `PASS`. K-D4
+      stays founder-owned and is not done; it must be done before step 3
       creates `gogocash-preview`.
 - [ ] Copy [`ledger/TEMPLATE.md`](./ledger/TEMPLATE.md) to
       `entries/<date>-d4p-create-preview-database.md`: `environment: preview`,

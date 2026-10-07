@@ -738,7 +738,7 @@ Nothing else in A1 / A1.11 is reopened.
 
 - **Scope:** preview only. `gogocash-preview`, the mongo-preview sync-bridge, the preview loader, and preview G5/G6.
 - **Condition:** synthetic data only, via `scripts/migration/synthetic-preview-seed.mjs` and the Option A re-seed. No production Mongo dump, credential or personal data may reach `gogocash-preview`. mongo-preview must be re-seeded synthetic before any dump that feeds the preview mirror.
-- **Ledger:** `w-1-synthetic-only-preview-waiver`. A PASS lets the D4-P tracker treat `prereq-g1` and `prereq-g2` as MET on preview. Production never reads W-1 as a substitute.
+- **Ledger:** `w-1-synthetic-only-preview-waiver`. The 2026-10-07 fill is `PASS`. A PASS lets the D4-P tracker treat `prereq-g1` and `prereq-g2` as MET on preview. Production never reads W-1 as a substitute; production G1/G2 remain unmet.
 - **Expiry:** revoked automatically if any real customer data is detected. It never applies to production.
 - **Still required:** G1 (processor-transfer notice) and G2 (#2785 key rotation) for production and for any real customer data.
 - **P0 hard gate:** still blocks production, Cloudflare and signer credentials until H0 step 3 / G2. A preview-only PlanetScale credential for `gogocash-preview` may be created when W-1 is ledgered PASS and preview is synthetic-only.
@@ -751,7 +751,7 @@ Nothing else in A1 / A1.12 is reopened.
 
 ### A1.14 (2026-10-07 16:51 ICT): D4-P preview defaults (K-D2–K-D9)
 
-**Decided by:** Founder (Kunanon), 7 Oct 2026 16:51 ICT — D4-P preview defaults, ledger `d4p-preview-decisions`. K-D2 later changed by [A1.15](#amendment-a115).
+**Decided by:** Founder (Kunanon), 7 Oct 2026 16:51 ICT — D4-P preview defaults, ledger `d4p-preview-decisions` (`PASS`). K-D2 later changed by [A1.15](#amendment-a115). K-D4 stays founder-owned and is not done.
 
 **TL;DR**
 
