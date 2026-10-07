@@ -31,12 +31,17 @@ const STATUS_LABEL: Record<string, string> = {
   pending: "Pending",
 };
 
+const FLAG_REASON_LABEL: Record<string, string> = {
+  unmatched_attribution: "No matching Shop Now click",
+  unattributed_manual_link: "No member tag (manual partner link)",
+  unattributed_guest_click: "Guest click (no account)",
+};
+
 /**
- * Admin → Conversions → Held (#2889). Conversions held in the
- * `unmatched_attribution` quarantine, with the click evidence behind each.
- * Release restores the status the network originally reported, through the
- * same reviewed-release path as before; Keep records the decision and moves
- * nothing. Both are previewed, confirmed with a reason, and logged.
+ * Admin → Conversions → Held (#2889 / #3095). Attribution quarantine rows with
+ * click evidence. Release is only for `unmatched_attribution` when the original
+ * network status is releasable; `unattributed_manual_link` is listed for triage
+ * but cannot be released here. Keep records the decision and moves nothing.
  */
 export default function HeldConversionsPanel() {
   const { can, isHq } = usePermissions();
@@ -80,8 +85,11 @@ export default function HeldConversionsPanel() {
     <div className="space-y-4">
       <div className="text-head-md-desc rounded-xl border border-gray-200 p-4 dark:border-gray-800">
         <p className="text-gray-800 dark:text-gray-300">
-          Held because no matching click was recorded for the member. Release
-          only when you have other evidence the purchase is theirs.
+          Held by our attribution check — the partner may still have approved
+          the order. Release only for &quot;No matching Shop Now click&quot;
+          when you have other evidence the purchase is theirs. Rows with no
+          member tag cannot be released here; fix the pasted tracking link
+          first.
         </p>
         {list ? (
           <p className="mt-2 text-gray-600 dark:text-gray-400">
@@ -122,6 +130,7 @@ export default function HeldConversionsPanel() {
                 <th className="px-3 py-2">Conversion</th>
                 <th className="px-3 py-2">Shop</th>
                 <th className="px-3 py-2">Payout</th>
+                <th className="px-3 py-2">Hold reason</th>
                 <th className="px-3 py-2">Evidence</th>
                 <th className="px-3 py-2">If released</th>
                 <th className="px-3 py-2">Decision so far</th>
@@ -131,6 +140,7 @@ export default function HeldConversionsPanel() {
             <tbody>
               {list.rows.map((row) => {
                 const id = String(row.conversion_id);
+                const reason = row.flag_reason ?? "";
                 return (
                   <tr
                     key={id}
@@ -142,6 +152,9 @@ export default function HeldConversionsPanel() {
                     </td>
                     <td className="px-3 py-2">
                       {row.payout ?? "—"} {row.currency ?? ""}
+                    </td>
+                    <td className="px-3 py-2">
+                      {FLAG_REASON_LABEL[reason] ?? (reason || "—")}
                     </td>
                     <td className="px-3 py-2">
                       {EVIDENCE_LABEL[row.evidence]}
@@ -197,6 +210,13 @@ export default function HeldConversionsPanel() {
                   <dt className="text-gray-600">Payout</dt>
                   <dd>
                     {summary.payout ?? "—"} {summary.currency ?? ""}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-gray-600">Hold reason</dt>
+                  <dd>
+                    {FLAG_REASON_LABEL[summary.flag_reason ?? ""] ??
+                      (summary.flag_reason || "—")}
                   </dd>
                 </div>
                 <div>

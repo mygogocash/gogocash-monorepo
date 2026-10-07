@@ -556,6 +556,8 @@ export function WalletTransactions({
     { label: tc("All statuses"), value: "all" },
     { label: tc("Success"), value: "success" },
     { label: tc("Pending"), value: "pending" },
+    // #3095 — partner-approved attribution holds, not store refusals.
+    { label: tc("Pending review"), value: "pending_review" },
     { label: tc("Failed"), value: "failed" },
   ];
   const dateOptions: ListFilterOption[] = [
@@ -566,11 +568,8 @@ export function WalletTransactions({
   const statusPillLabel =
     statusFilter === "all"
       ? tc("Status")
-      : statusFilter === "success"
-        ? tc("Success")
-        : statusFilter === "pending"
-          ? tc("Pending")
-          : tc("Failed");
+      : (statusOptions.find((option) => option.value === statusFilter)?.label ??
+        tc("Status"));
   const datePillLabel =
     dateDays === 0 ? tc("Date Range") : dateDays === 7 ? tc("Last 7 days") : tc("Last 30 days");
 
@@ -745,6 +744,8 @@ export function WalletTransactions({
 const WALLET_STATUS_TONE: Record<WalletTxStatus, StatusPillTone> = {
   success: "success",
   pending: "pending",
+  // Neutral info — not the red Failed tone (#3095).
+  pending_review: "info",
   failed: "failed",
 };
 

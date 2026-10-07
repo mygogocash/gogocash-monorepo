@@ -764,6 +764,7 @@
   "referralInvitePageSummary": "Trang {page} / {pageCount} · {total} lời mời",
   "mobileQuestTasksDailyReset": "Nhiệm vụ đặt lại mỗi ngày vào {time}",
   "walletTxOnHold": "Tạm giữ",
+  "walletTxPendingReview": "Đang chờ duyệt",
   "walletTxCashbackUnderReview": "Đang xét hoàn tiền",
   "walletTxInfoOrderCancelled": "Đơn hàng đã bị hủy",
   "walletTxInfoAwaitingStore": "Đang chờ cửa hàng xác nhận",

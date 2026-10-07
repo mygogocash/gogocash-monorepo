@@ -204,7 +204,10 @@ describe("Activity v2 status chips", () => {
     expect(ACTIVITY_STATUS.updateBankDetails.tone).toBe("info");
   });
 
-  it("reads the mapper's own labels for On hold and Update bank details", () => {
+  it("reads pending_review / legacy On hold and Update bank details (#3095)", () => {
+    expect(
+      resolveActivityStatus({ status: "pending_review", statusLabel: "Pending review" }),
+    ).toBe("onHold");
     expect(resolveActivityStatus({ status: "failed", statusLabel: "On hold" })).toBe("onHold");
     expect(
       resolveActivityStatus({ status: "pending", statusLabel: "Update bank details" }),
@@ -286,7 +289,10 @@ describe("Activity v2 timeline (truthful)", () => {
     ["earn pending", { kind: "earn", status: "pending", statusLabel: "Pending" }],
     ["earn confirmed", { kind: "earn", status: "success", statusLabel: "Success" }],
     ["earn failed", { kind: "earn", status: "failed", statusLabel: "Failed" }],
-    ["earn on hold", { kind: "earn", status: "failed", statusLabel: "On hold" }],
+    [
+      "earn pending review",
+      { kind: "earn", status: "pending_review", statusLabel: "Pending review" },
+    ],
     ["withdraw pending", { kind: "withdraw", status: "pending", statusLabel: "Pending" }],
     ["withdraw paid", { kind: "withdraw", status: "success", statusLabel: "Success" }],
     ["withdraw failed", { kind: "withdraw", status: "failed", statusLabel: "Failed" }],
@@ -325,7 +331,9 @@ describe("Activity v2 timeline (truthful)", () => {
       "current",
       "future",
     ]);
-    expect(states({ kind: "earn", status: "failed", statusLabel: "On hold" })).toEqual(["done", "hold"]);
+    expect(
+      states({ kind: "earn", status: "pending_review", statusLabel: "Pending review" }),
+    ).toEqual(["done", "hold"]);
     expect(
       states({ kind: "withdraw", status: "pending", statusLabel: "Update bank details" }),
     ).toEqual(["done", "action", "future"]);
@@ -417,7 +425,7 @@ describe("Activity v2 timeline accessibility", () => {
       current: "In progress",
       action: "Action needed",
       failed: "Failed",
-      hold: "On hold",
+      hold: "Pending review",
       future: "Not yet",
     });
   });
@@ -436,17 +444,18 @@ describe("Activity v2 timeline accessibility", () => {
     // The hold step's title is its state: say it once.
     expect(
       activityStepAccessibilityLabel({
-        title: "On hold",
-        state: "On hold",
+        title: "Pending review",
+        state: "Pending review",
         meta: "Cashback under review",
       }),
-    ).toBe("On hold, Cashback under review");
+    ).toBe("Pending review, Cashback under review");
   });
 });
 
 describe("Activity v2 missing-orders entry", () => {
   it("offers the missing-orders claim only on unconfirmed earn rows", () => {
     expect(rowOffersMissingOrders({ kind: "earn", status: "pending" })).toBe(true);
+    expect(rowOffersMissingOrders({ kind: "earn", status: "pending_review" })).toBe(true);
     expect(rowOffersMissingOrders({ kind: "earn", status: "failed" })).toBe(true);
     expect(rowOffersMissingOrders({ kind: "earn", status: "success" })).toBe(false);
     expect(rowOffersMissingOrders({ kind: "withdraw", status: "failed" })).toBe(false);
@@ -547,11 +556,11 @@ describe("Activity v2 copy", () => {
       { ...reward, status: "success", statusLabel: "Success" },
       { ...reward, status: "pending", statusLabel: "Pending" },
       { ...reward, status: "failed", statusLabel: "Failed" },
-      { ...reward, status: "failed", statusLabel: "On hold" },
+      { ...reward, status: "pending_review", statusLabel: "Pending review" },
       { kind: "earn", status: "pending", statusLabel: "Pending" },
       { kind: "earn", status: "success", statusLabel: "Success" },
       { kind: "earn", status: "failed", statusLabel: "Failed" },
-      { kind: "earn", status: "failed", statusLabel: "On hold" },
+      { kind: "earn", status: "pending_review", statusLabel: "Pending review" },
       { kind: "withdraw", status: "pending", statusLabel: "Pending" },
       { kind: "withdraw", status: "success", statusLabel: "Success" },
       { kind: "withdraw", status: "failed", statusLabel: "Failed" },

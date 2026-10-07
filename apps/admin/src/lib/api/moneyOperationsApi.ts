@@ -47,6 +47,8 @@ export type HeldConversionRow = {
   held_since: string | null;
   evidence: EvidenceBucket;
   open_hold: boolean;
+  /** Machine quarantine reason — distinguishes Release-eligible holds (#3095). */
+  flag_reason: string | null;
   original_conversion_status: string | null;
   release: {
     possible: boolean;

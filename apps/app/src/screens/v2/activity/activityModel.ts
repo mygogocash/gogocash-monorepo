@@ -196,8 +196,8 @@ export type ActivityStatusId =
 
 /**
  * Status -> chip. A total Record: a new status id fails the typecheck here
- * instead of rendering an unstyled chip. On hold is neutral, not red — it is a
- * review, not a final decline.
+ * instead of rendering an unstyled chip. Pending review is neutral, not red —
+ * it is our attribution hold, not a store refusal (#3095).
  */
 export const ACTIVITY_STATUS: Record<
   ActivityStatusId,
@@ -206,7 +206,7 @@ export const ACTIVITY_STATUS: Record<
   pending: { label: "Pending", tone: "pending" },
   confirmed: { label: "Confirmed", tone: "success" },
   failed: { label: "Failed", tone: "danger" },
-  onHold: { label: "On hold", tone: "neutral" },
+  onHold: { label: "Pending review", tone: "neutral" },
   updateBankDetails: { label: "Update bank details", tone: "info" },
   // #3113: the bank sent a paid-out withdrawal back and the full amount is in
   // the balance again. Info, not danger: the member lost nothing.
@@ -216,6 +216,7 @@ export const ACTIVITY_STATUS: Record<
 const STATUS_BY_WALLET_STATUS: Record<WalletTxStatus, ActivityStatusId> = {
   success: "confirmed",
   pending: "pending",
+  pending_review: "onHold",
   failed: "failed",
 };
 
@@ -223,7 +224,11 @@ const STATUS_BY_WALLET_STATUS: Record<WalletTxStatus, ActivityStatusId> = {
 export function resolveActivityStatus(
   row: Pick<WalletTxRow, "status" | "statusLabel">,
 ): ActivityStatusId {
-  if (row.statusLabel === "On hold") return "onHold";
+  if (row.status === "pending_review") return "onHold";
+  // Legacy label from before #3095; keep recognising it so cached rows still chip.
+  if (row.statusLabel === "On hold" || row.statusLabel === "Pending review") {
+    return "onHold";
+  }
   if (row.statusLabel === "Update bank details") return "updateBankDetails";
   if (row.statusLabel === "Returned") return "returned";
   return STATUS_BY_WALLET_STATUS[row.status];
@@ -426,15 +431,15 @@ export const ACTIVITY_STEP_STATE_LABEL: Record<ActivityStepState, string> = {
   current: "In progress",
   action: "Action needed",
   failed: "Failed",
-  hold: "On hold",
+  hold: "Pending review",
   future: "Not yet",
 };
 
 /**
  * One spoken label per timeline step: "<title>, <state>", then the step's
  * date / destination / explanation so grouping the row loses nothing. All parts
- * arrive already translated. A step whose title IS its state (the earn "On
- * hold" step) says it once.
+ * arrive already translated. A step whose title IS its state (the earn
+ * "Pending review" step) says it once.
  */
 export function activityStepAccessibilityLabel({
   meta,
@@ -541,7 +546,7 @@ export function buildActivityTimeline(
           first,
           {
             id: "on-hold",
-            title: "On hold",
+            title: "Pending review",
             state: "hold",
             meta: { type: "copy", english: "Cashback under review" },
           },
