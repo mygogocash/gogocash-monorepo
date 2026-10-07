@@ -362,9 +362,15 @@ export const CASES: readonly ConformanceCase[] = [
     id: "capture-apply.reseed-after-w1-staging",
     group: "capture-apply",
     plan: "RESEED_REQUIRED after W1 has flipped",
-    status: "pending",
-    reason:
-      "The in-place per-group re-seed through staging tables (§7.3: load Mongo-owned groups into staging, stream, swap in one transaction) is not built. Never promote a branch over PG-owned tables. The halt, wait-barrier refuse and 0 lost PG writes are covered: capture-apply.reseed-after-w1.",
+    status: "covered",
+    scope:
+      "After a digest-gated W1 flip of commerce_carts.status, an in-place per-group re-seed loads Mongo-owned groups into staging tables, fills them from Mongo, swaps in one transaction and returns the store to STREAMING; a PG-owned write during that window survives; Mongo and Postgres end equal. Never promotes over PG-owned tables. The halt and wait-barrier refuse are covered: capture-apply.reseed-after-w1.",
+    tests: [
+      rs0(
+        "reseed-staging",
+        "in-place staging re-seed after a W1 flip: PG-owned writes survive, Mongo-owned columns swap, store returns to STREAMING",
+      ),
+    ],
   },
 
   // -------------------------------------------------------- reverse mirror
@@ -602,9 +608,15 @@ export const CASES: readonly ConformanceCase[] = [
     id: "ops.reseed-runbooks",
     group: "ops",
     plan: "the re-seed runbooks end to end",
-    status: "pending",
-    reason:
-      "The re-seed (fresh archive, load into a new database or branch, stream, exact verify, Hyperdrive switch; d4-production-runbook.md section 12) is not automated. Its trigger is covered: the §7.3 drill marks RESEED_REQUIRED and opens no stream (fallback.rs0).",
+    status: "covered",
+    scope:
+      "Pre-flip re-seed automation on a new target: load archive bounds, stream from the archive start, exact verify with 0 diffs; the Hyperdrive switch stays PENDING for the founder (never called from this workspace). Trigger covered: the §7.3 drill marks RESEED_REQUIRED and opens no stream (fallback.rs0). Post-flip staging path: capture-apply.reseed-after-w1-staging.",
+    tests: [
+      rs0(
+        "reseed-runbook",
+        "re-seed runbook: load, stream and exact verify on a new target; Hyperdrive switch stays PENDING",
+      ),
+    ],
   },
   {
     id: "ops.canary-manifest",
