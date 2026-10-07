@@ -52,7 +52,7 @@ import type { Domains } from "../../../packages/db/src/ddl/domains.ts";
 import { readCatalog } from "./catalog.ts";
 import { encodeCopyLine } from "./copy-text.ts";
 import { KEY_SEPARATOR, keyOf, rowKey } from "./keys.ts";
-import { asPortError, qualifiedName, quoteIdent, type CatalogColumn, type LoaderPort, type PgColumnType, type QualifiedTable } from "./ports/types.ts";
+import { asPortError, PortError, qualifiedName, quoteIdent, type CatalogColumn, type LoaderPort, type PgColumnType, type QualifiedTable } from "./ports/types.ts";
 import { createSortedSpool, type SortedSpool } from "./spool.ts";
 import { planTarget, type NamespaceTarget, type PlannedTable, type TargetPlan } from "./target.ts";
 
@@ -246,6 +246,27 @@ const portFailure = (error: unknown, failure: Partial<LoadFailure>): never => {
   throw error;
 };
 
+/**
+ * Founder/postgres creates the plan extensions first. The loader still
+ * issues CREATE EXTENSION IF NOT EXISTS; on a least-privilege etl_loader
+ * session that is 42501 even when the extension is already installed.
+ * Missing extensions stay fail-closed.
+ */
+export async function ensurePlanExtension(port: LoaderPort, extension: string): Promise<void> {
+  try {
+    await port.exec(`CREATE EXTENSION IF NOT EXISTS ${quoteIdent(extension)};`);
+    return;
+  } catch (error) {
+    const failed = asPortError(error);
+    if (failed?.sqlstate !== "42501") throw error;
+  }
+  const found = await port.query(
+    "SELECT extname::text AS extname FROM pg_catalog.pg_extension WHERE extname = $1",
+    [extension],
+  );
+  if (found.length === 0) throw new PortError("exec-failed", "42501");
+}
+
 export async function loadArchive(options: LoadOptions): Promise<LoadReport> {
   const clock = options.clock ?? (() => performance.now());
   const started = clock();
@@ -377,7 +398,7 @@ export async function loadArchive(options: LoadOptions): Promise<LoadReport> {
     await assertTargetEmpty(port, plan!);
     for (const extension of plan!.extensions) {
       try {
-        await port.exec(`CREATE EXTENSION IF NOT EXISTS ${quoteIdent(extension)};`);
+        await ensurePlanExtension(port, extension);
       } catch (error) {
         portFailure(error, {});
       }

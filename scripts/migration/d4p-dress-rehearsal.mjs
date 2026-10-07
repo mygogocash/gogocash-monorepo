@@ -529,6 +529,16 @@ CREATE EXTENSION IF NOT EXISTS unaccent;
     if (sessionUser !== "etl_loader") {
       fail("SCHEMA", `etl_loader session expected etl_loader got ${sessionUser ?? ""}`);
     }
+    docker(
+      [
+        "exec", "-i", pgName,
+        "psql", "-X", "-Atq", "-v", "ON_ERROR_STOP=1",
+        "--host=127.0.0.1", "--dbname=postgres", "--username=etl_loader",
+        "-c",
+        "CREATE OR REPLACE FUNCTION identity.d4p_window_fn() RETURNS text LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$ BEGIN RETURN current_user; END; $$; DROP FUNCTION identity.d4p_window_fn();",
+      ],
+      { failCode: "SCHEMA" },
+    );
 
     note("host etl_loader pg smoke");
     run(

@@ -1,0 +1,46 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { ensurePlanExtension } from "../src/load.ts";
+import { PortError, type LoaderPort } from "../src/ports/types.ts";
+
+function stub(exec: LoaderPort["exec"], query: LoaderPort["query"]): LoaderPort {
+  return {
+    kind: "psql",
+    exec,
+    query,
+    copyIn: async () => 0,
+    close: async () => undefined,
+  };
+}
+
+test("CREATE EXTENSION 42501 is ok when the extension is already installed", async () => {
+  const execSql: string[] = [];
+  await ensurePlanExtension(
+    stub(
+      async (sql) => {
+        execSql.push(sql);
+        throw new PortError("exec-failed", "42501");
+      },
+      async () => [{ extname: "pg_trgm" }],
+    ),
+    "pg_trgm",
+  );
+  assert.match(execSql[0] ?? "", /CREATE EXTENSION IF NOT EXISTS "pg_trgm"/);
+});
+
+test("CREATE EXTENSION 42501 fails closed when the extension is missing", async () => {
+  await assert.rejects(
+    () =>
+      ensurePlanExtension(
+        stub(
+          async () => {
+            throw new PortError("exec-failed", "42501");
+          },
+          async () => [],
+        ),
+        "pg_trgm",
+      ),
+    (error: unknown) => error instanceof PortError && error.sqlstate === "42501",
+  );
+});
