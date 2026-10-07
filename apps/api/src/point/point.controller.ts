@@ -268,6 +268,23 @@ export class PointController {
     return this.tasksService.handleCron();
   }
 
+  /**
+   * #3100 — dry-run list of approved purchases that still owe GGQ points,
+   * including approvals older than the nightly 90-day window.
+   *
+   * Read-only. Apply stays on the CLI with `--confirm-target` (see
+   * docs/runbooks/3100-purchase-ggq-points-catchup.md). Never pays referral.
+   */
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Roles('superadmin')
+  @AdminMcpRead()
+  @Get('catchup-purchase-ggq')
+  catchupPurchaseGgq() {
+    return this.tasksService.catchupPurchaseGgqPoints({ apply: false });
+  }
+
   @UseInterceptors(
     // prod-readiness F11: cap multipart body size at the multer layer (Multer
     // buffers each field into memory before validation runs).

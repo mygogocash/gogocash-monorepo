@@ -824,47 +824,58 @@ describe('Point TasksService legacy purchase writer', () => {
             }),
           );
 
-      it.each([
-        ['switched off', { enabled: '', paused: false }],
-        ['paused by an operator', { enabled: 'true', paused: true }],
-      ])(
-        'given payouts are %s > then every partner purchase answers disabled and spends no retry attempt',
-        async (_label, gate) => {
-          const referralProgramme = gate.paused
-            ? {
-                ensureStartLine: jest.fn().mockResolvedValue(null),
-                ensureReferralV2StartLine: jest.fn().mockResolvedValue(null),
-                rewardSettings: jest.fn().mockResolvedValue({
-                  ...REFERRAL_REWARD_DEFAULTS,
-                  referral_bonus_paused: true,
-                }),
-              }
-            : undefined;
-          const { svc, offerModel, referralPayoutModel } = harness(
-            [],
-            rows(),
-            referralProgramme,
+      it('given payouts are switched off > then new awards stay points-only and the sweep waits on already-owed rows without spending an attempt', async () => {
+        // #3100 — points and referral are separate. With the switch off, a
+        // fresh completion must not mark "referral owed"; only rows already
+        // pending stay on the sweep so a pause never burns retries.
+        const { svc, offerModel, referralPayoutModel } = harness([], rows());
+        process.env.REFERRAL_BONUS_ENABLED = '';
+        offersReadFails(offerModel);
+
+        await svc.handleCron();
+
+        const writes = outcomeWrites();
+        expect(writes.map(({ id }) => id)).toEqual(['owed-partner']);
+        expect(writes[0].update.$set.referral_bonus_dispatch_status).toBe(
+          'pending',
+        );
+        expect(writes[0].update.$inc).toBeUndefined();
+        expect(referralPayoutModel.updateOne).not.toHaveBeenCalled();
+      });
+
+      it('given payouts are paused by an operator > then every partner purchase answers disabled and spends no retry attempt', async () => {
+        const referralProgramme = {
+          ensureStartLine: jest.fn().mockResolvedValue(null),
+          ensureReferralV2StartLine: jest.fn().mockResolvedValue(null),
+          rewardSettings: jest.fn().mockResolvedValue({
+            ...REFERRAL_REWARD_DEFAULTS,
+            referral_bonus_paused: true,
+          }),
+        };
+        const { svc, offerModel, referralPayoutModel } = harness(
+          [],
+          rows(),
+          referralProgramme,
+        );
+        process.env.REFERRAL_BONUS_ENABLED = 'true';
+        offersReadFails(offerModel);
+
+        await svc.handleCron();
+
+        const writes = outcomeWrites();
+        expect(writes.map(({ id }) => id).sort()).toEqual([
+          'fresh-partner',
+          'owed-partner',
+        ]);
+        for (const { update } of writes) {
+          expect(update.$set.referral_bonus_dispatch_status).toBe('pending');
+          expect(update.$set.referral_bonus_dispatch_last_error).toBe(
+            undefined,
           );
-          process.env.REFERRAL_BONUS_ENABLED = gate.enabled;
-          offersReadFails(offerModel);
-
-          await svc.handleCron();
-
-          const writes = outcomeWrites();
-          expect(writes.map(({ id }) => id).sort()).toEqual([
-            'fresh-partner',
-            'owed-partner',
-          ]);
-          for (const { update } of writes) {
-            expect(update.$set.referral_bonus_dispatch_status).toBe('pending');
-            expect(update.$set.referral_bonus_dispatch_last_error).toBe(
-              undefined,
-            );
-            expect(update.$inc).toBeUndefined();
-          }
-          expect(referralPayoutModel.updateOne).not.toHaveBeenCalled();
-        },
-      );
+          expect(update.$inc).toBeUndefined();
+        }
+        expect(referralPayoutModel.updateOne).not.toHaveBeenCalled();
+      });
 
       it('given payouts are on > then the partner bonus still fails closed: nothing paid, the attempt spent, the sweep comes back', async () => {
         const { svc, offerModel, referralPayoutModel } = harness([], rows());
@@ -1032,5 +1043,131 @@ describe('Point TasksService purchase payout repair', () => {
       legacy_point_reconciliation_status: 'ready',
       legacy_point_reconciliation_version: 1,
     });
+  });
+});
+
+describe('Point TasksService GGQ catch-up (#3100)', () => {
+  const originalBonus = process.env.REFERRAL_BONUS_ENABLED;
+  let service: TasksService;
+  let conversionModel: {
+    find: jest.Mock;
+    updateOne: jest.Mock;
+  };
+  let pointService: { addPointsToUser: jest.Mock };
+
+  beforeEach(() => {
+    delete process.env.REFERRAL_BONUS_ENABLED;
+    pointService = { addPointsToUser: jest.fn().mockResolvedValue({}) };
+    conversionModel = {
+      find: jest.fn().mockReturnValue({
+        sort: jest.fn().mockReturnValue({
+          limit: jest.fn().mockReturnValue({
+            lean: jest.fn().mockResolvedValue([]),
+          }),
+        }),
+        lean: jest.fn().mockResolvedValue([]),
+      }),
+      updateOne: jest
+        .fn()
+        .mockResolvedValue({ matchedCount: 1, modifiedCount: 1 }),
+    };
+    const bare = { findOne: jest.fn().mockReturnValue({ lean: jest.fn() }) };
+    service = new TasksService(
+      pointService as never,
+      conversionModel as never,
+      bare as never,
+      { findById: jest.fn().mockReturnValue({ lean: jest.fn() }) } as never,
+      bare as never,
+      { updateOne: jest.fn() } as never,
+      { dispatch: jest.fn().mockResolvedValue({ status: 'sent' }) } as never,
+      { capture: jest.fn().mockResolvedValue(undefined) } as never,
+      undefined,
+      undefined,
+      noCappedShops() as never,
+    );
+  });
+
+  afterEach(() => {
+    if (originalBonus === undefined) delete process.env.REFERRAL_BONUS_ENABLED;
+    else process.env.REFERRAL_BONUS_ENABLED = originalBonus;
+  });
+
+  it('given dry-run catch-up > then it lists owed rows older than 90 days and writes nothing', async () => {
+    conversionModel.find.mockReturnValue({
+      sort: jest.fn().mockReturnValue({
+        limit: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue([
+            {
+              _id: 'old1',
+              conversion_id: 42,
+              source: 'involve',
+              provider_account: 'default',
+              user_id: '507f1f77bcf86cd799439011',
+              offer_name: 'Shopee TH',
+              payout: 1000,
+              sale_amount: 250,
+              currency: 'THB',
+              conversion_status: 'approved',
+              lifecycle_occurred_at: new Date('2026-05-01T00:00:00.000Z'),
+            },
+          ]),
+        }),
+      }),
+    });
+
+    const report = await service.catchupPurchaseGgqPoints({
+      apply: false,
+      now: new Date('2026-10-07T00:00:00.000Z'),
+    });
+
+    expect(report.mode).toBe('dry-run');
+    expect(report.owed).toBe(1);
+    expect(report.olderThanRepairWindow).toBe(1);
+    expect(report.rows[0]).toMatchObject({
+      conversionId: 42,
+      shop: 'Shopee TH',
+      pointsDue: 250,
+      needsStamp: true,
+      olderThanRepairWindow: true,
+    });
+    expect(conversionModel.updateOne).not.toHaveBeenCalled();
+    expect(pointService.addPointsToUser).not.toHaveBeenCalled();
+  });
+
+  it('given referral off and a points award > then completion does not mark referral owed', async () => {
+    delete process.env.REFERRAL_BONUS_ENABLED;
+    const ready = {
+      _id: 'ready1',
+      conversion_id: 701,
+      source: 'involve',
+      provider_account: 'default',
+      user_id: '507f1f77bcf86cd799439011',
+      currency: 'THB',
+      sale_amount: 250,
+      payout: 100,
+      legacy_point_reconciliation_status: 'ready',
+      legacy_point_reconciliation_version: 1,
+      legacy_point_payout_key: 'legacy:purchase:conversion:involve:default:701',
+      legacy_point_amount: 250,
+    };
+    conversionModel.find.mockImplementation((filter: any) => ({
+      lean: jest
+        .fn()
+        .mockResolvedValue(
+          filter?.referral_bonus_dispatch_status ? [] : [ready],
+        ),
+    }));
+
+    await service.handleCron();
+
+    expect(pointService.addPointsToUser).toHaveBeenCalled();
+    const completion = conversionModel.updateOne.mock.calls.find(
+      ([filter]: any[]) => filter?._id === 'ready1',
+    );
+    expect(completion).toBeDefined();
+    const set = (completion as [unknown, { $set: Record<string, unknown> }])[1]
+      .$set;
+    expect(set.add_point).toBe(true);
+    expect(set.referral_bonus_dispatch_status).toBeUndefined();
   });
 });
