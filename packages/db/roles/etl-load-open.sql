@@ -20,12 +20,16 @@
 -- Schema GRANTs commit first. GRANT CREATE ON DATABASE runs in its own
 -- statement afterwards so a catalog engine that cannot grant it inside
 -- the first transaction still keeps the schema CREATE grants.
+--
+-- D1 schemas already have USAGE via domain_usage. raw and sync do not:
+-- CREATE TABLE schema.table needs USAGE as well as CREATE. Identity
+-- probes can pass while sync.money_conversion_anomalies is still 42501.
 
 BEGIN;
 
 GRANT CREATE ON SCHEMA app_config, content, engagement, spend, identity, catalog, rewards, money_core, raw, sync TO etl_loader;
 
-GRANT USAGE ON SCHEMA raw, sync TO verify_ro;
+GRANT USAGE ON SCHEMA raw, sync TO etl_loader, verify_ro;
 
 COMMIT;
 
@@ -53,6 +57,10 @@ BEGIN
   IF current_setting('server_version_num')::integer >= 180000
      AND NOT has_database_privilege('etl_loader', current_database(), 'CREATE') THEN
     RAISE EXCEPTION 'etl-load-open: etl_loader lacks CREATE on the current database';
+  END IF;
+  IF NOT has_schema_privilege('etl_loader', 'sync', 'USAGE')
+     OR NOT has_schema_privilege('etl_loader', 'sync', 'CREATE') THEN
+    RAISE EXCEPTION 'etl-load-open: etl_loader lacks USAGE, CREATE on sync';
   END IF;
 END
 $$;

@@ -314,7 +314,9 @@ and the same commands as
   it before the load.
 - **Load-window CREATE.** Standing `packages/db/roles/roles.sql` gives
   `etl_loader` only USAGE, so the load would `permission denied` without a
-  window. Same gap as preview (shared file). Before load, apply
+  window. Same gap as preview (shared file). Open also grants USAGE on
+  `raw` and `sync` (`CREATE TABLE sync.t` needs USAGE; D1 schemas already
+  have it via `domain_usage`). Before load, apply
   `packages/db/roles/etl-load-open.sql` as `postgres` and
   `packages/db/roles/etl-load-defaults.sql` as `postgres`
   (`ALTER DEFAULT PRIVILEGES FOR ROLE etl_loader`; always pass `-d` /
