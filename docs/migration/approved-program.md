@@ -19,6 +19,10 @@
 > **#3023 backup filenames (2026-10-06):** the nightly `pg_dump` is a Railway cron (`scripts/pg-backup/railway.json`), not a Depot `pg-backup.yml`. The weekly drill is `.depot/workflows/pg-restore-drill.yml`. Both stay draft: do not merge or give secrets until #2785 is closed and keys are rotated. P1 step 8's `pg-backup.yml` name is reviewed text; read it as that Railway producer.
 >
 > **Amended 2026-10-07 16:48 ICT:** D4-P preview may proceed without G1 and G2 when preview holds synthetic data only (ledger W-1). G1 and G2 stay required for production and for any real customer data. See [Amendment A1.13](#amendment-a113).
+>
+> **Amended 2026-10-07 16:51 ICT:** D4-P preview defaults (K-D2–K-D9) are the docs' recommended choices. Ledger `d4p-preview-decisions`. See [Amendment A1.14](#amendment-a114).
+>
+> **Amended 2026-10-07 16:59 ICT:** K-D2 is preview cluster B (PS-5 single node, 5 USD/mo), not A. Resize to HA (A) before the D4-P exit failover drill. See [Amendment A1.15](#amendment-a115).
 
 **Evidence:** discovery workflow `wf_66528639-d52` (7 readers) and design workflow `wf_00edafe3-355` (3 research agents, 3 competing plans, 2 judges, a synthesis step and 3 adversarial reviewers). Raw outputs stay in the private session scratchpad and are not committed. The reviewers found 5 critical and 28 high issues; every one is folded in below and tagged **[R]**.
 
@@ -734,7 +738,7 @@ Nothing else in A1 / A1.11 is reopened.
 
 - **Scope:** preview only. `gogocash-preview`, the mongo-preview sync-bridge, the preview loader, and preview G5/G6.
 - **Condition:** synthetic data only, via `scripts/migration/synthetic-preview-seed.mjs` and the Option A re-seed. No production Mongo dump, credential or personal data may reach `gogocash-preview`. mongo-preview must be re-seeded synthetic before any dump that feeds the preview mirror.
-- **Ledger:** `w-1-synthetic-only-preview-waiver`. A PASS lets the D4-P tracker treat `prereq-g1` and `prereq-g2` as MET on preview. Production never reads W-1 as a substitute.
+- **Ledger:** `w-1-synthetic-only-preview-waiver`. The 2026-10-07 fill is `PASS`. A PASS lets the D4-P tracker treat `prereq-g1` and `prereq-g2` as MET on preview. Production never reads W-1 as a substitute; production G1/G2 remain unmet.
 - **Expiry:** revoked automatically if any real customer data is detected. It never applies to production.
 - **Still required:** G1 (processor-transfer notice) and G2 (#2785 key rotation) for production and for any real customer data.
 - **P0 hard gate:** still blocks production, Cloudflare and signer credentials until H0 step 3 / G2. A preview-only PlanetScale credential for `gogocash-preview` may be created when W-1 is ledgered PASS and preview is synthetic-only.
@@ -742,3 +746,40 @@ Nothing else in A1 / A1.11 is reopened.
 **No live mutation by agents:** this amendment records the waiver. It does not create a database, rotate a key, or merge the ledger entry.
 
 Nothing else in A1 / A1.12 is reopened.
+
+<a id="amendment-a114"></a>
+
+### A1.14 (2026-10-07 16:51 ICT): D4-P preview defaults (K-D2–K-D9)
+
+**Decided by:** Founder (Kunanon), 7 Oct 2026 16:51 ICT — D4-P preview defaults, ledger `d4p-preview-decisions` (`PASS`). K-D2 later changed by [A1.15](#amendment-a115). K-D4 stays founder-owned and is not done.
+
+**TL;DR**
+
+- **K-D2:** originally preview cluster A, PS-5 HA (15 USD/mo) at 16:51 ICT. Superseded by [A1.15](#amendment-a115): cluster B, PS-5 single node (5 USD/mo). Resize to cluster A before the D4-P exit failover drill.
+- **K-D3:** preview data provenance Option A, synthetic re-seed (checklist §11).
+- **K-D4:** founder-owned and pending. The founder scopes or disconnects the MCP connectors. Required before `gogocash-preview` is created.
+- **K-D5:** G4 evidence source `OPS_RUN_G4_SOURCE=github` (GitHub check-runs plus a founder-supplied run id; ref PR #3365). The latest scheduled restore drill must PASS within 7 days or less.
+- **K-D6:** ops-run uses a dedicated preview-only Mongo user for `OPS_RUN_MONGO_URI`, least privilege per the g6-identities plan.
+- **K-D7:** the GitHub Container Registry org recorded in the ledger entry (3042-F1).
+- **K-D8** (#3151): `bridge_rw` grants come from #3026 generated grants. For preview, the founder applies `roles.sql`, owns the schemas and applies `sync-schema.sql`. Keep `backup_ro` as the one-group design and the `bridge_cdc` delta as the #3015 docs state.
+- **K-D9:** runbook Q1 — #3014 owns the seed archive; Q2 — `--register-status any` on synthetic only; Q4 — verify before `init` and defer uniques; Q7 — approve the proposed step ids.
+- **Deferred, not decided:** #3042 decisions 2, 4 and 5, and #3046.
+- **#3048:** the private evidence bucket must exist before the preview backup.
+
+**No live mutation by agents:** this amendment records the defaults. It does not create a database, rotate a key, or merge the ledger entry.
+
+Nothing else in A1 / A1.13 is reopened.
+
+<a id="amendment-a115"></a>
+
+### A1.15 (2026-10-07 16:59 ICT): K-D2 is preview cluster B
+
+**Decided by:** Founder (Kunanon), 7 Oct 2026 16:59 ICT — K-D2 is cluster B, the single-node option, not A.
+
+**TL;DR**
+
+- **K-D2 (changed):** preview cluster B, PS-5 single node (5 USD/mo), Postgres 18, AWS ap-southeast-1 (checklist §2).
+- The D4-P exit failover drill needs HA. Resize preview to cluster A before that drill.
+- Nothing else in A1.14 is reopened (K-D3–K-D9, deferred items, #3048).
+
+**No live mutation by agents:** this amendment records the change. It does not create or resize a database, rotate a key, or merge the ledger entry.

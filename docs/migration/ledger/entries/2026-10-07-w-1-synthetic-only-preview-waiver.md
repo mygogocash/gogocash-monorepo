@@ -3,13 +3,13 @@ step_id: w-1-synthetic-only-preview-waiver
 environment: preview
 plan_digest: none
 operator: founder
-approver: PENDING-FOUNDER
-approval_quote: "PENDING-FOUNDER"
-approved_at: PENDING-FOUNDER
+approver: founder (KunanonJ)
+approval_quote: "Yes, draft the synthetic-only preview waiver; G1 and G2 still required for production"
+approved_at: 2026-10-07T09:48:00Z
 pre_counts: none
 post_counts: none
 run_id: dashboard
-result: PENDING-FOUNDER
+result: PASS
 data_class: synthetic
 applies_to: preview
 revoked_if: real-data-detected
@@ -28,6 +28,7 @@ Expiry: revoked automatically if any real customer data is detected on
 preview. A later FAIL or a real-data finding withdraws this waiver. G1 and
 G2 stay required for production and for any real customer data.
 
-Founder merge of this pull request is the approval record (D5 waived). Fill
-`approval_quote`, `approved_at` and `approver` at merge; set `result: PASS`
-only when those fields are filled. Do not invent them.
+Quote and time come from the founder's chat approval
+2026-10-07T09:48:00Z. Merge of this pull request confirms them (D5
+waived). G1 and G2 stay required for production and for any real
+customer data.

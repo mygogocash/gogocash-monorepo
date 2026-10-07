@@ -8,8 +8,10 @@ start-command change, the order of operations, the read-only check, and the
 disk-headroom worksheet.
 
 **Status:** repo-only. Nothing in this runbook has been applied to preview or
-production. ops-run is not deployed (S9), and its `--apply` exits 4 until the
-founder decides the G4 evidence source.
+production. ops-run is not deployed (S9), and its `--apply` exits 4 until
+`OPS_RUN_G4_SOURCE` is set. Preview **K-D5** (`d4p-preview-decisions`)
+picks `github`; the latest scheduled restore drill must PASS within 7
+days or less.
 
 Every command below that has not been run against a local replica set is
 marked UNVERIFIED. "Verified locally" means a throwaway mongod 8.0.28
