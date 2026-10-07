@@ -972,6 +972,7 @@ test('postgres 18.6 proof runs in its own lean, secret-free Depot workflow on ev
   const extensions = steps.findIndex((step) => step.includes('CREATE EXTENSION IF NOT EXISTS pg_trgm'));
   const roles = steps.findIndex((step) => step.includes('packages/db/roles/roles.sql'));
   const diff = steps.findIndex((step) => step.includes('roles:diff -w @gogocash/db'));
+  const loadWindow = steps.findIndex((step) => step.includes('etl-load-open.sql'));
   const hostReady = steps.findIndex((step) => step.includes('/dev/tcp/127.0.0.1/5432'));
   const driver = steps.findIndex((step) =>
     step.includes('node scripts/migration/pg18-driver-smoke.mjs'),
@@ -980,7 +981,12 @@ test('postgres 18.6 proof runs in its own lean, secret-free Depot workflow on ev
   assert.ok(hidden === 2, 'hidden-code is the first run step after the two actions');
   assert.ok(hidden < install && install < start && start < ready);
   assert.ok(ready < version && version < extensions && extensions < roles);
-  assert.ok(roles < diff && diff < hostReady && hostReady < driver && driver < cleanup);
+  assert.ok(roles < diff && diff < loadWindow && loadWindow < hostReady && hostReady < driver && driver < cleanup);
+  assert.match(steps[loadWindow], /etl-load-open\.sql/);
+  assert.match(steps[loadWindow], /etl-load-defaults\.sql/);
+  assert.match(steps[loadWindow], /etl-load-close\.sql/);
+  assert.match(steps[loadWindow], /--username=etl_loader/);
+  assert.match(steps[loadWindow], /--username=verify_ro/);
   assert.equal(cleanup, steps.length - 1, 'the cleanup step runs last');
   assert.match(steps[start], /container="pg18-proof-\$\{GITHUB_RUN_ID\}-\$\{GITHUB_RUN_ATTEMPT\}"/);
   assert.match(steps[start], /PG_CONTAINER_NAME=/);

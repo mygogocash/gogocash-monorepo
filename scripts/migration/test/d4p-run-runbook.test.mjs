@@ -46,6 +46,14 @@ test("section 5 load/verify flags match the loader CLI, including apply-uniques 
   assert.match(section, /--hmac-key-file/);
   assert.match(section, /migration-loader verify/);
   assert.match(section, /apply-uniques/);
+  assert.match(section, /pg_trgm/);
+  assert.doesNotMatch(section, /the list is empty/);
+  assert.match(section, /etl-load-open\.sql/);
+  assert.match(section, /etl-load-defaults\.sql/);
+  assert.match(section, /etl-load-close\.sql/);
+  assert.match(section, /re-apply `roles\.sql`/);
+  assert.match(section, /founder decision/);
+  assert.match(section, /same `roles\.sql`/);
 });
 
 test("section 6 status waits name --timeout", () => {

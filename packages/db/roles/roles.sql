@@ -25,12 +25,23 @@
 -- - USAGE without table privileges reads nothing, but it does let a role call
 --   functions in the schema that PUBLIC may execute. D1 final must revoke
 --   PUBLIC EXECUTE before any SECURITY DEFINER money function exists (§4).
+-- - etl_loader has USAGE only. It cannot CREATE on the database or on the
+--   schemas this file creates, so a load as etl_loader must open the
+--   load-window files first (etl-load-open.sql as the applying role,
+--   etl-load-defaults.sql as etl_loader). Close with etl-load-close.sql,
+--   then apply this file again so the existence-guarded bridge_rw grants
+--   attach to the typed tables. verify_ro SELECT is not granted here; it
+--   comes from etl-load-defaults.sql (ALTER DEFAULT PRIVILEGES) and from
+--   etl-load-close.sql (GRANT SELECT ON ALL TABLES after REASSIGN). The
+--   same gap exists on production: this file is shared, and D4 load is
+--   also as etl_loader. Preview and production use the same window files.
 -- - The schemas are the D1 draft schemas in ddl/domains.json (W1-W7) plus
 --   raw and sync for the forward bridge. They are created here with IF NOT
 --   EXISTS, as the D1 draft DDL does, so the grants apply to an empty
 --   database. domain_usage gets USAGE on the eight D1 schemas; only
---   bridge_rw gets USAGE on raw and sync. The applying role owns the
---   schemas it creates.
+--   bridge_rw gets USAGE on raw and sync in this file (verify_ro gets
+--   USAGE on raw and sync in etl-load-open.sql). The applying role owns
+--   the schemas it creates.
 -- - The reverse mirror's roles, bridge_reverse and mirror_fn_owner (zero-loss
 --   plan §8.1, ADR-0002), get their sync and mirrored-table grants, and the
 --   rest of bridge_rw's per-group column grants, from the sync bridge's grant
@@ -59,7 +70,9 @@
 --   membership with other ADMIN, INHERIT or SET options. The only changes
 --   this file makes to existing roles are granting a manifest membership a
 --   role lacks, re-asserting domain_usage's USAGE on the eight schemas, and
---   re-asserting bridge_rw's grants when those objects exist. Run the role
+--   re-asserting bridge_rw's grants when those objects exist. After a
+--   migration-loader load, apply etl-load-close.sql then this file again
+--   so those guarded grants see the typed tables. Run the role
 --   diff after every apply.
 -- - ops_break_glass is NOLOGIN. A ledgered break-glass enables LOGIN with a
 --   VALID UNTIL bound and disables it again afterwards; while it is enabled

@@ -24,6 +24,12 @@ test("the dress rehearsal script exists and is loopback-only", () => {
   assert.match(source, /archive-meta/);
   assert.match(source, /migration-loader load/);
   assert.match(source, /migration-loader verify/);
+  assert.match(source, /packages\/db\/roles\/roles\.sql/);
+  assert.match(source, /etl-load-open\.sql/);
+  assert.match(source, /etl-load-defaults\.sql/);
+  assert.match(source, /etl-load-close\.sql/);
+  assert.match(source, /PGUSER: "etl_loader"/);
+  assert.match(source, /PGUSER: "verify_ro"/);
   assert.match(source, /sync-schema\.sql/);
   assert.match(source, /control-schema\.sql/);
   assert.match(source, /sync-bridge\.ts init/);
