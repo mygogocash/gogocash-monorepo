@@ -203,6 +203,7 @@ const AUTOMERGE = '.depot/workflows/automerge.yml';
 const PROMOTE = '.depot/workflows/promote.yml';
 const PRODUCTION_SMOKE = '.depot/workflows/production-smoke.yml';
 const STAGING_SMOKE = '.depot/workflows/staging-smoke.yml';
+const PREVIEW_PLAYWRIGHT = '.depot/workflows/preview-playwright.yml';
 const DEPOT_JSON = 'depot.json';
 const DOCKER_BAKE = 'docker-bake.hcl';
 const GH_WORKFLOWS_DIR = '.github/workflows';
@@ -242,6 +243,7 @@ const ACTIVE_DEPOT = [
   PROMOTE,
   PRODUCTION_SMOKE,
   STAGING_SMOKE,
+  PREVIEW_PLAYWRIGHT,
 ];
 
 test('all native Depot workflow files exist', () => {
@@ -7403,6 +7405,7 @@ test('Depot workflows run on depot-ubuntu-24.04* runners', () => {
     PROMOTE,
     PRODUCTION_SMOKE,
     STAGING_SMOKE,
+    PREVIEW_PLAYWRIGHT,
   ]) {
     const body = stripComments(read(file));
     assert.match(body, depotRunner, `${file} must use a depot-ubuntu-24.04* runner`);
@@ -7903,6 +7906,78 @@ test('staging smoke is scheduled twice daily and guards against production API h
     'admin hosts are Access-enforced; staging smoke needs the service-token secret',
   );
   assert.doesNotMatch(w, /ubuntu-latest/, 'staging smoke must not use GitHub-hosted runners');
+});
+
+test('preview Playwright is nightly + manual, preview-only, and secret-free until #2785', () => {
+  const w = read(PREVIEW_PLAYWRIGHT);
+  const on = w.match(/^on:\n([\s\S]*?)\npermissions:/m)?.[1] ?? '';
+  assert.deepEqual(
+    [...on.matchAll(/^  ([a-z_]+):/gm)].map((match) => match[1]),
+    ['schedule', 'workflow_dispatch'],
+    'preview Playwright is nightly plus manual only — never pull_request or production push',
+  );
+  assert.match(w, /cron:\s*"15 3 \* \* \*"/, 'nightly cron sits after the 02:00 UTC smoke');
+  assert.match(w, /confirm_2785_closed:/);
+  assert.match(w, /issue-2785-closed-and-keys-rotated/);
+  assert.match(w, /E2E_API_URL:\s*https:\/\/api-preview\.gogocash\.co/);
+  assert.match(w, /E2E_ADMIN_URL:\s*https:\/\/admin-preview\.gogocash\.co/);
+  assert.match(w, /E2E_APP_URL:\s*https:\/\/preview\.gogocash\.co/);
+  assert.match(w, /MOBILE_PLAYWRIGHT_BASE_URL:\s*https:\/\/preview\.gogocash\.co/);
+  assert.doesNotMatch(w, /https:\/\/api\.gogocash\.co/);
+  assert.doesNotMatch(w, /https:\/\/admin\.gogocash\.co/);
+  assert.doesNotMatch(w, /https:\/\/app\.gogocash\.co(?!\/)/);
+  assert.doesNotMatch(w, /secrets\./, 'no Depot secrets while #2785 is open');
+  assert.doesNotMatch(w, /ubuntu-latest/, 'preview Playwright must not use GitHub-hosted runners');
+  assert.match(w, /runs-on:\s*depot-ubuntu-24\.04-8/, 'browser suites need the heavy Depot runner');
+  assert.match(w, /Hidden code \(before anything executes\)/);
+  assert.match(w, /npm ci --ignore-scripts --include=dev/);
+  assert.match(w, /persist-credentials:\s*false/);
+  assert.match(w, /npx playwright test --config e2e\/playwright\.config\.ts/);
+  assert.match(w, /npm run test:e2e -w gogocash-admin/);
+  assert.match(
+    w,
+    /npm run test:e2e -w @gogocash\/mobile -- --project=backend-desktop --project=backend-mobile --project=commerce-checkout-webkit/,
+  );
+  assert.match(w, /npx playwright install --with-deps chromium webkit/);
+  assert.match(w, /needs\.gate\.outputs\.run_suites == 'true'/);
+  assert.match(w, /E2E_HOSTED_PREVIEW:\s*"1"/);
+  const gate = jobBlock(w, 'gate');
+  assert.match(
+    gate,
+    /^ {4}if: github\.ref == 'refs\/heads\/main'$/m,
+    'the 2785 gate job is main-only in addition to the typed dispatch input',
+  );
+  const playwright = jobBlock(w, 'playwright');
+  assert.match(
+    playwright,
+    /^ {4}if: github\.ref == 'refs\/heads\/main' && needs\.gate\.outputs\.run_suites == 'true'$/m,
+    'suites stay main-only even after the typed #2785 lift input',
+  );
+});
+
+test('hosted preview global setup still creates admin storage or records a skip reason', () => {
+  const src = read('e2e/global-setup.ts');
+  assert.match(src, /ensureHostedPreviewAdminStorage/);
+  assert.match(src, /writeAdminStorageSkip/);
+  assert.match(src, /ensureAdminStorageState/);
+  assert.doesNotMatch(
+    src,
+    /E2E_HOSTED_PREVIEW === "1"\) \{\s*applySeedFile\(outPath\);\s*return;/,
+    'hosted preview must not return before admin storage setup',
+  );
+  const adminSetup = read('apps/admin/e2e/global-setup.ts');
+  assert.match(adminSetup, /E2E_HOSTED_PREVIEW === "1"/);
+  assert.match(adminSetup, /writeAdminStorageSkip/);
+});
+
+test('the workflows README lists preview Playwright as secret-free and #2785-gated', () => {
+  const readme = read(DEPOT_WORKFLOWS_README);
+  assert.match(
+    readme,
+    /^\| `preview-playwright\.yml` \| cron nightly `15 3 \* \* \*` \+ manual \| [^|\n]+\| none \|$/m,
+    'the workflows README must list preview Playwright, its trigger and that it has no secrets',
+  );
+  assert.match(readme, /#2785/);
 });
 
 test('restore drill is scheduled and accepts an exact manual archive key', () => {
