@@ -91,7 +91,7 @@ test("each unique-not-live entry yields one CREATE UNIQUE INDEX or a SKIPPED cod
   for (const step of idKeys) assert.match(step.sql!, /\."mongo_key"\(id__t, id, false\)\) NULLS NOT DISTINCT;$/);
   const uniques = all.filter((step) => !idKeys.includes(step));
   assert.equal(uniques.length, counts.get("unique-not-live"));
-  assert.equal(uniques.length, 183);
+  assert.equal(uniques.length, 185);
   // A unique over a Mixed, multi-typed or nested path is built on the class
   // key now, and $type on a Mixed path translates; what is still SKIPPED is a
   // filter the translator refuses ($ne, and a filter on a nested path).
@@ -137,7 +137,7 @@ test("postLoad runs index, then unique, then trigger, then write-rules", () => {
 
 test("the primary key stays inline in CREATE TABLE", () => {
   const creates = allPlan.preLoad.filter((statement) => statement.startsWith("CREATE TABLE"));
-  assert.ok(creates.length > 186);
+  assert.ok(creates.length > 188);
   for (const statement of creates) assert.match(statement, /PRIMARY KEY/);
   assert.ok(!allPlan.postLoad.some((step) => /PRIMARY KEY/.test(step.sql ?? "")));
 });
