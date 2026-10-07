@@ -29,6 +29,7 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.offers.pending_review_batch',
   'ops.affiliate.stuck_mint_reservations',
   'ops.conversion.attributed_quarantine',
+  'ops.conversion.merchant_order_identity_conflict',
   'ops.conversion.untagged_orders',
   'ops.scheduler.heartbeat_stale',
   'ops.scheduler.heartbeat_conflict',
@@ -914,6 +915,30 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     // repeated on every row.
     tableHeader: ['Partner', 'Shop', 'Conversion ID', 'User ID', 'Date'],
     cta: () => ({ label: 'Review now', href: adminUrl('/conversion') }),
+  },
+  /**
+   * #3093: merchant-order fence rejected a provider identity. At most once per
+   * ambiguity key (ledger occurrence id). No order number, product name, or
+   * member id — those flooded the previous silent quarantine path.
+   */
+  'ops.conversion.merchant_order_identity_conflict': {
+    key: 'ops.conversion.merchant_order_identity_conflict',
+    label: 'Merchant-order identity conflict (ops)',
+    tag: 'Conversions',
+    subject: () =>
+      'A conversion was set aside: another identity already claimed its merchant order',
+    lines: () => [
+      'The merchant-order fence refused an approval because a different provider identity already owns that order claim.',
+      'The conversion row was not updated, so the member may still see Pending while the partner shows Approved.',
+      'Check quest_conversion_quarantine for reason merchant_order_identity_conflict, then re-run the #3093 repair dry-run before any apply.',
+    ],
+    rows: (vars) => [
+      ...optionalRow('Strategy', vars.method),
+      ...optionalRow('Merchant id', vars.reference),
+      ...optionalRow('Source', vars.machine),
+      ...optionalRow('Observed at', bangkokDateTime(vars.occurredAt)),
+    ],
+    cta: () => ({ label: 'Open conversions', href: adminUrl('/conversion') }),
   },
   /**
    * #3130 slice C. Raised by `UntaggedOrdersWeeklyService` when a shop has at

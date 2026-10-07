@@ -4,6 +4,7 @@ import { MongooseModule, getModelToken } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
 import { AnalyticsModule } from 'src/analytics/analytics.module';
 import { MarketAvailabilityModule } from 'src/market-availability/market-availability.module';
+import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { NotificationModule } from 'src/notification/notification.module';
 import { QUEST_TASK_STATE_INSPECTOR } from 'src/point/quest-task.contract';
@@ -106,6 +107,9 @@ import { RevenueCatConfigurationModule } from 'src/customer-billing/revenuecat-c
     NotificationModule,
     RevenueCatConfigurationModule,
     AnalyticsModule,
+    // #3093: QuestConversionLifecycleService alerts on merchant-order conflicts.
+    // Optional injection there; importing here so Nest can resolve it.
+    OpsAlertModule,
     // #1953: AccountRegistrationService holds a declared market to the markets
     // operators have actually opened, and that allowlist is recorded state now
     // rather than the LAUNCHED_MARKETS environment variable. Required, not

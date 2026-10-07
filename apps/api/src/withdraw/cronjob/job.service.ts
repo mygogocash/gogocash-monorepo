@@ -1,9 +1,21 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
 import { InvolveService } from 'src/involve/involve.service';
 import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
 import { OptimiseService } from 'src/optimise/optimise.service';
 import { AccesstradeService } from 'src/accesstrade/accesstrade.service';
 import { AnalyticsService } from 'src/analytics/analytics.service';
+import {
+  Conversion,
+  ConversionDocument,
+} from 'src/withdraw/schemas/conversion.schema';
+import {
+  INVOLVE_FINAL_STATUS_LOOKBACK_MONTHS,
+  involveCohortsBetween,
+  recentInvolveCohorts,
+  selectInvolveReconciliationCohorts,
+} from './involve-reconciliation-cohorts';
 
 /**
  * `YYYY-MM` → the first and last calendar day of that month (UTC), the range
@@ -27,6 +39,25 @@ export function involveCohortRange(cohort: string): {
   };
 }
 
+/** Options for {@link JobService.reconcileInvolveHistoricalCohorts} (#3098). */
+export type ReconcileInvolveHistoricalCohortsOptions = {
+  /**
+   * Always-pulled recent window in calendar months. Default 4 — Confirmed /
+   * Rejected older than this are not re-read unless their month still has Pending.
+   */
+  monthsBack?: number;
+  /**
+   * When true (cron default), also pull every older month that still has at
+   * least one Pending Involve conversion — however old.
+   */
+  includeAllPending?: boolean;
+  /**
+   * Explicit cohort list (`YYYY-MM`). When set, skips monthsBack / pending
+   * discovery and pulls exactly these months (one-off Jan–May backfill).
+   */
+  cohorts?: string[];
+};
+
 @Injectable()
 export class JobService {
   private readonly logger = new Logger(JobService.name);
@@ -41,6 +72,9 @@ export class JobService {
     private readonly analytics: AnalyticsService,
     @Optional() private readonly optimiseService?: OptimiseService,
     @Optional() private readonly accesstradeService?: AccesstradeService,
+    @Optional()
+    @InjectModel(Conversion.name)
+    private readonly conversionModel?: Model<ConversionDocument>,
   ) {
     this.start = new Date(this.start_date).toISOString().split('T')[0];
     this.end = new Date(this.end_date).toISOString().split('T')[0];
@@ -124,13 +158,60 @@ export class JobService {
   }
 
   /**
-   * Reconciles Involve conversions across historical monthly cohorts (#2092).
-   *
-   * By default, pulls active monthly cohorts up to `monthsBack` in the past
-   * (e.g. 4 months: current month + past 3 months, covering the full 90-120 day
-   * e-commerce reconciliation lifecycle).
+   * Distinct `YYYY-MM` cohorts that still have Pending Involve conversions.
+   * Used so old Pending rows keep being re-read until final (#3098).
    */
-  async reconcileInvolveHistoricalCohorts(monthsBack = 4): Promise<{
+  async listInvolvePendingCohorts(): Promise<string[]> {
+    if (!this.conversionModel) {
+      this.logger.warn(
+        'listInvolvePendingCohorts: Conversion model unavailable; pending lookback skipped',
+      );
+      return [];
+    }
+    const rows = await this.conversionModel
+      .aggregate<{ _id: string }>([
+        {
+          $match: {
+            conversion_status: 'pending',
+            datetime_conversion: { $exists: true, $ne: null },
+            $or: [
+              { source: 'involve' },
+              { source: { $exists: false } },
+              { source: null },
+            ],
+          },
+        },
+        {
+          $group: {
+            _id: {
+              $dateToString: {
+                format: '%Y-%m',
+                date: '$datetime_conversion',
+              },
+            },
+          },
+        },
+        { $sort: { _id: 1 } },
+      ])
+      .exec();
+    return rows
+      .map((row) => String(row._id ?? '').trim())
+      .filter((cohort) => cohort.length > 0);
+  }
+
+  /**
+   * Reconciles Involve conversions across monthly cohorts (#2092, #3098).
+   *
+   * Accepts a legacy numeric `monthsBack` (fixed recent window) or an options
+   * object. Cron uses `{ monthsBack: 4, includeAllPending: true }` so every
+   * Pending month is re-read however old, while final statuses outside the
+   * 4-month window are skipped.
+   */
+  async reconcileInvolveHistoricalCohorts(
+    monthsBackOrOptions:
+      | number
+      | ReconcileInvolveHistoricalCohortsOptions = INVOLVE_FINAL_STATUS_LOOKBACK_MONTHS,
+  ): Promise<{
     cohorts: Array<{
       cohort: string;
       start: string;
@@ -139,6 +220,7 @@ export class JobService {
     }>;
     totalIngested: number;
     skipped?: boolean;
+    selectedCohorts?: string[];
   }> {
     if (process.env.INVOLVE_RECONCILIATION_ENABLED === 'false') {
       this.logger.log(
@@ -147,7 +229,32 @@ export class JobService {
       return { cohorts: [], totalIngested: 0, skipped: true };
     }
 
+    const options: ReconcileInvolveHistoricalCohortsOptions =
+      typeof monthsBackOrOptions === 'number'
+        ? { monthsBack: monthsBackOrOptions, includeAllPending: false }
+        : monthsBackOrOptions;
+
+    const monthsBack =
+      options.monthsBack ?? INVOLVE_FINAL_STATUS_LOOKBACK_MONTHS;
     const now = new Date();
+
+    let cohortKeys: string[];
+    if (options.cohorts && options.cohorts.length > 0) {
+      cohortKeys = [...options.cohorts];
+    } else if (options.includeAllPending) {
+      const pendingCohorts = await this.listInvolvePendingCohorts();
+      cohortKeys = selectInvolveReconciliationCohorts(
+        now,
+        pendingCohorts,
+        monthsBack,
+      );
+      this.logger.log(
+        `Involve reconciliation cohorts: ${cohortKeys.join(', ')} (pendingBeyondLookback=${pendingCohorts.filter((c) => !recentInvolveCohorts(now, monthsBack).includes(c)).length})`,
+      );
+    } else {
+      cohortKeys = recentInvolveCohorts(now, monthsBack);
+    }
+
     const results: Array<{
       cohort: string;
       start: string;
@@ -156,11 +263,7 @@ export class JobService {
     }> = [];
     let totalIngested = 0;
 
-    for (let m = monthsBack - 1; m >= 0; m--) {
-      const d = new Date(
-        Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - m, 1),
-      );
-      const cohort = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+    for (const cohort of cohortKeys) {
       const { start_date: start, end_date: end } = involveCohortRange(cohort);
 
       this.logger.log(
@@ -184,7 +287,30 @@ export class JobService {
     this.logger.log(
       `Involve historical reconciliation completed: ${totalIngested} conversions ingested across ${results.length} cohorts.`,
     );
-    return { cohorts: results, totalIngested };
+    return { cohorts: results, totalIngested, selectedCohorts: cohortKeys };
+  }
+
+  /**
+   * One-off inclusive cohort range pull (dry-run helper / CLI apply path).
+   * Example: Jan–May 2026 stuck Pending backlog (#3098).
+   */
+  async reconcileInvolveCohortRange(
+    fromCohort: string,
+    toCohort: string,
+  ): Promise<{
+    cohorts: Array<{
+      cohort: string;
+      start: string;
+      end: string;
+      ingested: number;
+    }>;
+    totalIngested: number;
+    skipped?: boolean;
+    selectedCohorts?: string[];
+  }> {
+    return this.reconcileInvolveHistoricalCohorts({
+      cohorts: involveCohortsBetween(fromCohort, toCohort),
+    });
   }
 
   async syncConversionByConversionId(conversionId?: string) {

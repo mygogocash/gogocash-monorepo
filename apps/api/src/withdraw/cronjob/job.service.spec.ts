@@ -297,5 +297,89 @@ describe('JobService conversion source writes', () => {
       expect(involveService.getConversionRange).not.toHaveBeenCalled();
       delete process.env.INVOLVE_RECONCILIATION_ENABLED;
     });
+
+    it('with includeAllPending, also pulls Pending months older than the lookback (#3098)', async () => {
+      const involveService = {
+        getConversionRange: jest.fn().mockResolvedValue({
+          data: { data: [], nextPage: false },
+        }),
+      };
+      const conversionIngestService = {
+        upsertFromAuthoritativePull: jest.fn(),
+      };
+      const conversionModel = {
+        aggregate: jest.fn().mockReturnValue({
+          exec: jest
+            .fn()
+            .mockResolvedValue([{ _id: '2026-01' }, { _id: '2026-05' }]),
+        }),
+      };
+      const service = new JobService(
+        involveService as never,
+        conversionIngestService as never,
+        {} as never,
+        undefined,
+        undefined,
+        conversionModel as never,
+      );
+
+      jest.useFakeTimers();
+      jest.setSystemTime(new Date('2026-10-07T12:00:00.000Z'));
+      try {
+        const result = await service.reconcileInvolveHistoricalCohorts({
+          monthsBack: 4,
+          includeAllPending: true,
+        });
+
+        expect(result.selectedCohorts).toEqual([
+          '2026-01',
+          '2026-05',
+          '2026-07',
+          '2026-08',
+          '2026-09',
+          '2026-10',
+        ]);
+        expect(involveService.getConversionRange).toHaveBeenCalledTimes(6);
+        expect(involveService.getConversionRange).toHaveBeenCalledWith(
+          { page: 1, limit: 100 },
+          { start_date: '2026-01-01', end_date: '2026-01-31' },
+          undefined,
+        );
+        expect(involveService.getConversionRange).toHaveBeenCalledWith(
+          { page: 1, limit: 100 },
+          { start_date: '2026-05-01', end_date: '2026-05-31' },
+          undefined,
+        );
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('reconcileInvolveCohortRange pulls an exact inclusive range for one-offs', async () => {
+      const involveService = {
+        getConversionRange: jest.fn().mockResolvedValue({
+          data: { data: [], nextPage: false },
+        }),
+      };
+      const service = new JobService(
+        involveService as never,
+        { upsertFromAuthoritativePull: jest.fn() } as never,
+        {} as never,
+      );
+
+      const result = await service.reconcileInvolveCohortRange(
+        '2026-01',
+        '2026-05',
+      );
+
+      expect(result.selectedCohorts).toEqual([
+        '2026-01',
+        '2026-02',
+        '2026-03',
+        '2026-04',
+        '2026-05',
+      ]);
+      expect(involveService.getConversionRange).toHaveBeenCalledTimes(5);
+    });
   });
 });

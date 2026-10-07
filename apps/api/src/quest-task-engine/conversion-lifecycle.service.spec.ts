@@ -91,6 +91,9 @@ describe('QuestConversionLifecycleService', () => {
       freezeMatchingInSession: jest.fn().mockResolvedValue(1),
     };
     const analytics = { capture: jest.fn().mockResolvedValue(undefined) };
+    const opsAlerts = {
+      dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
+    };
     const service = new QuestConversionLifecycleService(
       connection as never,
       conversionModel as never,
@@ -100,6 +103,7 @@ describe('QuestConversionLifecycleService', () => {
       transactions as never,
       revisionFence as never,
       analytics as never,
+      opsAlerts as never,
     );
     orderClaims.findOne.mockImplementation(
       (_filter: Record<string, unknown>) => {
@@ -112,6 +116,7 @@ describe('QuestConversionLifecycleService', () => {
     return {
       service,
       analytics,
+      opsAlerts,
       session,
       connection,
       orderClaims,
@@ -190,6 +195,52 @@ describe('QuestConversionLifecycleService', () => {
       }),
       expect.objectContaining({ session: mocks.session, upsert: true }),
     );
+    expect(mocks.opsAlerts.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: 'ops.conversion.merchant_order_identity_conflict',
+        occurrenceId: expect.stringMatching(/^merchant-order-conflict:/),
+      }),
+    );
+  });
+
+  it('#3093 > allows two Shopee line items on one order to both approve', async () => {
+    const mocks = makeService();
+    // First ingest claims; then simulate owner read returning same identity
+    // for the second line's distinct claim id via the default findOne mock.
+
+    await expect(
+      mocks.service.ingest(
+        conversion({
+          offer_name: 'Shopee TH - CPS',
+          provider_account: 'publisher-th',
+          provider_conversion_id: '111',
+          adv_sub1: '99 | 260224gr68u4u3',
+          adv_sub2: 'Wireless earbuds',
+          conversion_status: 'approved',
+        }),
+      ),
+    ).resolves.toMatchObject({ outcome: 'applied' });
+
+    await expect(
+      mocks.service.ingest(
+        conversion({
+          offer_name: 'Shopee TH - CPS',
+          conversion_id: 9002,
+          provider_account: 'publisher-th',
+          provider_conversion_id: '222',
+          adv_sub1: '99 | 260224gr68u4u3',
+          adv_sub2: 'Wireless earbuds',
+          conversion_status: 'approved',
+        }),
+      ),
+    ).resolves.toMatchObject({ outcome: 'applied' });
+
+    expect(mocks.orderClaims.updateOne).toHaveBeenCalledTimes(2);
+    const claimIds = mocks.orderClaims.updateOne.mock.calls.map(
+      (call) => (call[0] as { _id: string })._id,
+    );
+    expect(claimIds[0]).not.toBe(claimIds[1]);
+    expect(mocks.opsAlerts.dispatch).not.toHaveBeenCalled();
   });
 
   it('quarantines the concurrent loser of the atomic merchant-order claim', async () => {
