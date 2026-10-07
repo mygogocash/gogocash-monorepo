@@ -40,8 +40,9 @@ const row = {
   payout: "12.3456",
   currency: "THB",
   held_since: null,
-  evidence: "no_deeplink",
+  evidence: "no_deeplink" as const,
   open_hold: true,
+  flag_reason: "unmatched_attribution",
   original_conversion_status: "approved",
   release: { possible: true, restores_to: "approved", refusal: null },
   release_refused_reason: null,
@@ -66,7 +67,7 @@ describe("HeldConversionsPanel", () => {
     );
   }
 
-  it("lists held conversions with their evidence and exact payout", async () => {
+  it("lists held conversions with their evidence, hold reason and exact payout", async () => {
     api.listHeldConversions.mockResolvedValue({
       rows: [row],
       total: 1,
@@ -76,6 +77,7 @@ describe("HeldConversionsPanel", () => {
     });
     renderPanel();
     expect(await screen.findByText("No recorded click")).toBeTruthy();
+    expect(screen.getByText("No matching Shop Now click")).toBeTruthy();
     expect(screen.getByText(/payout THB 12.3456/)).toBeTruthy();
   });
 

@@ -11,7 +11,12 @@ import {
 } from "@mobile/withdraw/solana/solanaWithdrawFormat";
 
 export type WalletTxKind = "earn" | "withdraw";
-export type WalletTxStatus = "success" | "pending" | "failed";
+/**
+ * #3095 — `pending_review` is an app-owned attribution hold (quarantined while
+ * the partner still approved/pending the order). It must not share the Failed
+ * filter with store rejections, or members think the shop refused them.
+ */
+export type WalletTxStatus = "success" | "pending" | "pending_review" | "failed";
 
 /** Labeled earn-row identifier (#1019) — title is English for `tc()`, value never translated. */
 export type WalletTxIdentifier = {
@@ -159,26 +164,6 @@ function isAwaitingPayoutDetailsStatus(raw: string): boolean {
   return raw.trim().toLowerCase() === "awaiting_payout_details";
 }
 
-function mapStatus(raw: string): WalletTxStatus {
-  // Trim before comparing, mirroring the API canonicaliser: a padded legacy
-  // "  PAID  " would otherwise fall through to "pending" and a settled row
-  // would render as still-processing.
-  const s = raw.trim().toLowerCase();
-  // `completed` is the legacy withdrawal spelling of a settled payout — the
-  // value apps/api's withdraw schema documented for years (#1351). Without it a
-  // withdrawal whose money actually left rendered as a "Pending" pill forever
-  // while admin reported it settled. Unknown values still fall through to
-  // "pending": never claim a payout arrived on a status we do not understand.
-  if (s === "approved" || s === "paid" || s === "completed") return "success";
-  // UX-12-AC03 — a network reversal claws the cashback back: it must read as
-  // a ended state ("Order cancelled"), never as "Awaiting store confirmation".
-  if (s === "rejected" || s === "failed" || s === "cancelled" || s === "reversed") return "failed";
-  // #1874 leftover — quarantined cashback cannot become withdrawable. Map to
-  // the Failed filter (no fourth status) and label separately below.
-  if (s === "quarantined") return "failed";
-  return "pending";
-}
-
 function isQuarantinedConversionStatus(raw: string): boolean {
   return raw.trim().toLowerCase() === "quarantined";
 }
@@ -194,9 +179,51 @@ function isRejectedOriginalConversionStatus(raw: string): boolean {
   );
 }
 
+/**
+ * Withdrawals and non-quarantine conversions. Quarantine needs the partner's
+ * original status — use `mapConversionWalletStatus` for earn rows.
+ */
+function mapStatus(raw: string): WalletTxStatus {
+  // Trim before comparing, mirroring the API canonicaliser: a padded legacy
+  // "  PAID  " would otherwise fall through to "pending" and a settled row
+  // would render as still-processing.
+  const s = raw.trim().toLowerCase();
+  // `completed` is the legacy withdrawal spelling of a settled payout — the
+  // value apps/api's withdraw schema documented for years (#1351). Without it a
+  // withdrawal whose money actually left rendered as a "Pending" pill forever
+  // while admin reported it settled. Unknown values still fall through to
+  // "pending": never claim a payout arrived on a status we do not understand.
+  if (s === "approved" || s === "paid" || s === "completed") return "success";
+  // UX-12-AC03 — a network reversal claws the cashback back: it must read as
+  // a ended state ("Order cancelled"), never as "Awaiting store confirmation".
+  if (s === "rejected" || s === "failed" || s === "cancelled" || s === "reversed") return "failed";
+  // Quarantine without an original status is treated as our review hold (#3095).
+  // Callers that have `original_conversion_status` must use
+  // `mapConversionWalletStatus` instead.
+  if (s === "quarantined") return "pending_review";
+  return "pending";
+}
+
+/**
+ * Earn-row status. Partner-approved / pending holds stay under Pending review;
+ * partner-rejected quarantines stay Failed (#3095).
+ */
+function mapConversionWalletStatus(
+  conversionStatus: string,
+  originalConversionStatus: string,
+): WalletTxStatus {
+  if (isQuarantinedConversionStatus(conversionStatus)) {
+    return isRejectedOriginalConversionStatus(originalConversionStatus)
+      ? "failed"
+      : "pending_review";
+  }
+  return mapStatus(conversionStatus);
+}
+
 const STATUS_LABEL: Record<WalletTxStatus, string> = {
   failed: "Failed",
   pending: "Pending",
+  pending_review: "Pending review",
   success: "Success",
 };
 
@@ -207,7 +234,7 @@ function mapConversionStatusLabel(
   if (isQuarantinedConversionStatus(conversionStatus)) {
     return isRejectedOriginalConversionStatus(originalConversionStatus)
       ? "Failed"
-      : "On hold";
+      : "Pending review";
   }
   return STATUS_LABEL[mapStatus(conversionStatus)];
 }
@@ -215,6 +242,7 @@ function mapConversionStatusLabel(
 const EARN_INFO: Record<WalletTxStatus, string> = {
   failed: "Order cancelled",
   pending: "Awaiting store confirmation",
+  pending_review: "Cashback under review",
   success: "Cashback confirmed",
 };
 
@@ -244,11 +272,11 @@ function partnerNoteKey(note: string): string {
  * remark is still whatever the network sent while the order was open.
  */
 function isEndedPurchase(conversion: Record<string, unknown>): boolean {
-  const status = str(conversion.conversion_status);
-  if (mapStatus(status) !== "failed") return false;
   return (
-    !isQuarantinedConversionStatus(status) ||
-    isRejectedOriginalConversionStatus(str(conversion.original_conversion_status))
+    mapConversionWalletStatus(
+      str(conversion.conversion_status),
+      str(conversion.original_conversion_status),
+    ) === "failed"
   );
 }
 
@@ -590,7 +618,10 @@ export function formatWalletTxBrand(
 
 function mapConversion(raw: unknown, i: number): WalletTxRow {
   const c = (raw ?? {}) as Record<string, unknown>;
-  const status = mapStatus(str(c.conversion_status));
+  const status = mapConversionWalletStatus(
+    str(c.conversion_status),
+    str(c.original_conversion_status),
+  );
   const ts = tsOf(c.datetime_conversion ?? c.createdAt);
   const amount = num(c.payoutNew ?? c.payout ?? c.base_payout);
   const earnInfo = resolveEarnInfo(c, status);

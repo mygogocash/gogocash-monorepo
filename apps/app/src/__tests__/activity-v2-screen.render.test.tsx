@@ -272,7 +272,9 @@ describe("Activity v2 — pending strip, tabs and rows", () => {
     expect(within(list).getByText("Today")).toBeTruthy();
     expect(within(screen.getByTestId("activity-row-conv-771733281")).getByText("Pending")).toBeTruthy();
     expect(within(screen.getByTestId("activity-row-conv-799865501")).getByText("Confirmed")).toBeTruthy();
-    expect(within(screen.getByTestId("activity-row-conv-769382022")).getByText("On hold")).toBeTruthy();
+    expect(
+      within(screen.getByTestId("activity-row-conv-769382022")).getByText("Pending review"),
+    ).toBeTruthy();
     expect(within(screen.getByTestId("activity-row-wd-w-paid")).getByText("-1,000.00 THB")).toBeTruthy();
   });
 

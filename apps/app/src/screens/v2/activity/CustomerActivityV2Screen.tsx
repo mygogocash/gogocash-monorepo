@@ -577,6 +577,8 @@ function ActivityReady({
     // Same word as the row chips (a success row reads "Confirmed").
     { label: tc("Confirmed"), value: "success" },
     { label: tc("Pending"), value: "pending" },
+    // #3095 — partner-approved attribution holds, not store refusals.
+    { label: tc("Pending review"), value: "pending_review" },
     { label: tc("Failed"), value: "failed" },
   ];
   const dateOptions: ListFilterOption[] = [

@@ -271,6 +271,7 @@ function build(
     jobService,
     adminActivity,
     userModel,
+    conversionModel,
     setConversion: (next: Record<string, unknown> | null) => {
       conversion = next;
     },
@@ -290,9 +291,23 @@ describe('AdminMoneyOperationsService — held conversions', () => {
     expect(list.rows[0]).toMatchObject({
       conversion_id: '4242',
       payout: '12.3456',
+      flag_reason: 'unmatched_attribution',
       evidence: 'no_deeplink',
       release: { possible: true, restores_to: 'approved' },
     });
+  });
+
+  it('queries both unmatched_attribution and unattributed_manual_link (#3095)', async () => {
+    const { service, conversionModel } = build();
+    await service.listHeldConversions(HQ_ACCESS);
+    expect(conversionModel.find).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversion_status: 'quarantined',
+        flag_reason: {
+          $in: ['unmatched_attribution', 'unattributed_manual_link'],
+        },
+      }),
+    );
   });
 
   it('is HQ-only', async () => {

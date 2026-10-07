@@ -68,6 +68,13 @@ const HELD_LIST_LIMIT = 500;
 const STRANDED_LIST_LIMIT = 200;
 const QUARANTINED = 'quarantined';
 const UNMATCHED_ATTRIBUTION = 'unmatched_attribution';
+/** Hand-pasted partner link with no member tag — visible on Held, not releasable (#3095). */
+const UNATTRIBUTED_MANUAL_LINK = 'unattributed_manual_link';
+/** Attribution holds the Held screen surfaces. Release stays unmatched-only. */
+const HELD_FLAG_REASONS = [
+  UNMATCHED_ATTRIBUTION,
+  UNATTRIBUTED_MANUAL_LINK,
+] as const;
 
 type ConfirmFields = {
   reason: string;
@@ -185,7 +192,7 @@ export class AdminMoneyOperationsService {
   ) {}
 
   // ---------------------------------------------------------------------------
-  // Held conversions (`unmatched_attribution` quarantine)
+  // Held conversions (attribution quarantine — #1874 / #3095)
   // ---------------------------------------------------------------------------
 
   async listHeldConversions(access: AdminGeoAccess) {
@@ -193,7 +200,10 @@ export class AdminMoneyOperationsService {
     const rows = (await this.conversionModel
       .find({
         conversion_status: QUARANTINED,
-        flag_reason: UNMATCHED_ATTRIBUTION,
+        // Include unattributed_manual_link so ops can see partner-approved
+        // orphans that have no Release path (#3095). Release still requires
+        // unmatched_attribution (heldRowView.open_hold).
+        flag_reason: { $in: [...HELD_FLAG_REASONS] },
       } as never)
       .select({
         conversion_id: 1,
@@ -204,6 +214,7 @@ export class AdminMoneyOperationsService {
         payout: 1,
         currency: 1,
         market: 1,
+        flag_reason: 1,
         createdAt: 1,
         datetime_conversion: 1,
         raw: 1,

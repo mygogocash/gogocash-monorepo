@@ -384,7 +384,7 @@
       ]
     },
     "conversions": {
-      "contract_version": 2,
+      "contract_version": 3,
       "transform_version": 0,
       "history": [
         {
@@ -394,6 +394,10 @@
         {
           "contract_version": 2,
           "fingerprint": "sha256:f117cdb981e39ce511188330918ef645dd55ef27b8761b3d3f2130342bfd7c73"
+        },
+        {
+          "contract_version": 3,
+          "fingerprint": "sha256:715afa9f943260540f3856cd2ae6ea1b23e58eece2cde02358985ea7d4e8d9df"
         }
       ]
     },

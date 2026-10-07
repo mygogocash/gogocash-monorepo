@@ -33,6 +33,7 @@
     "resync:issue-3103:apply": "node -r ./scripts/register-swc-runtime.cjs scripts/resync-issue-3103-conversions.ts --apply --confirm",
     "audit:notification-campaign-audience": "node -r ./scripts/register-swc-runtime.cjs scripts/audit-notification-campaign-audience.ts",
     "review:quarantined-attribution": "node -r ./scripts/register-swc-runtime.cjs scripts/review-quarantined-attribution.ts",
+    "inventory:quarantined-partner-approved": "node -r ./scripts/register-swc-runtime.cjs scripts/inventory-quarantined-partner-approved.ts",
     "audit:consent-link-gap": "node -r ./scripts/register-swc-runtime.cjs scripts/audit-consent-link-gap.ts",
     "backfill:consent-link-gap": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-consent-link-gap.ts",
     "audit:blank-unique-contacts": "node -r ./scripts/register-swc-runtime.cjs scripts/cleanup-blank-unique-contacts.ts --dry-run",

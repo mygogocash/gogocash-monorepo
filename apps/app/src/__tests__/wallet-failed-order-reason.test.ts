@@ -134,7 +134,7 @@ describe("failed order reason > rows that must not get one", () => {
     expect(row.identifiers).toContainEqual({ title: "Order ID", value: "CPTH7021801875" });
   });
 
-  it("never blames the store for a hold that is our own review, and keeps its product title (#991)", () => {
+  it("never blames the store for a hold that is our own review, and keeps its product title (#991/#3095)", () => {
     for (const original of ["pending", "approved"]) {
       const row = rowFor(
         rejectedShopee({
@@ -143,7 +143,8 @@ describe("failed order reason > rows that must not get one", () => {
           affiliate_remarks: "Samsung Galaxy S24 Ultra 256GB",
         }),
       );
-      expect(row.statusLabel, original).toBe("On hold");
+      expect(row.status, original).toBe("pending_review");
+      expect(row.statusLabel, original).toBe("Pending review");
       expect(row.failureReason, original).toBeUndefined();
       expect(row.info, original).toBe("Samsung Galaxy S24 Ultra 256GB");
     }

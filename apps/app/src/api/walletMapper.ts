@@ -105,10 +105,12 @@ function isRejectedConversionStatus(status: string): boolean {
 }
 
 /**
- * #1874 leftover — `quarantined` is an app-owned hold, not a store-pending
+ * #1874 / #3095 — `quarantined` is an app-owned hold, not a store-pending
  * earning. Pending cashback means "can still become withdrawable." These rows
- * cannot. They share the Failed / rejected summary bucket so the money does
+ * cannot. The transaction list uses Pending review for partner-approved holds;
+ * the summary still folds quarantined totals into rejected so the money does
  * not vanish from both accumulators the way a missed `paid` once did.
+ * (`totalsByStatusAndCurrency` has no original_conversion_status to split on.)
  */
 function isQuarantinedConversionStatus(status: string): boolean {
   return status.trim().toLowerCase() === "quarantined";

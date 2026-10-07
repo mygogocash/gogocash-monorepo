@@ -224,8 +224,9 @@ describe("i18n screen copy coverage — CustomerWalletScreen", () => {
       "Next page",
       "Transaction pages",
       WALLET_TX_PAGE_SUMMARY_TEMPLATE,
-      // #1874 leftover — quarantined rows render these via tc(statusLabel / earn fallback)
+      // #1874 / #3095 — quarantined holds render these via tc(statusLabel / earn fallback)
       "On hold",
+      "Pending review",
       "Cashback under review",
       "Update bank details",
       "Update your bank details",

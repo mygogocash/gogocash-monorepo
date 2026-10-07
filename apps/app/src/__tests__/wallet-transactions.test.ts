@@ -294,26 +294,27 @@ describe("mapListCheckToWalletTxRows", () => {
   });
 
   /**
-   * #1874 leftover — quarantined rows used to fall through mapStatus to
-   * pending, so the wallet promised cashback that can still become
-   * withdrawable. They cannot. Keep the three-status vocabulary: Failed
-   * filter, "On hold" pill, review fallback — unless the original network
-   * status was already a rejection.
+   * #1874 / #3095 — quarantined partner-approved holds used to sit under Failed
+   * (with an "On hold" pill). They cannot become withdrawable on their own, but
+   * they are our review — not a store refusal. Map them to Pending review;
+   * partner-rejected quarantines stay Failed.
    */
-  it("maps quarantined leftover rows to failed / On hold, not pending", () => {
-    const [held] = mapListCheckToWalletTxRows({
-      allConversions: [
-        conv({
-          conversion_id: 8,
-          conversion_status: "quarantined",
-          original_conversion_status: "pending",
-          datetime_conversion: "2026-07-13",
-        }),
-      ],
-      withdrawList: [],
-    });
-    expect(held.status).toBe("failed");
-    expect(held.statusLabel).toBe("On hold");
+  it("maps quarantined leftover rows to pending_review, not failed or pending", () => {
+    for (const original of ["pending", "approved", "paid"]) {
+      const [held] = mapListCheckToWalletTxRows({
+        allConversions: [
+          conv({
+            conversion_id: 8,
+            conversion_status: "quarantined",
+            original_conversion_status: original,
+            datetime_conversion: "2026-07-13",
+          }),
+        ],
+        withdrawList: [],
+      });
+      expect(held.status, original).toBe("pending_review");
+      expect(held.statusLabel, original).toBe("Pending review");
+    }
   });
 
   it("maps quarantined leftover rows whose original was rejected to Failed", () => {
