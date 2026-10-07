@@ -14,6 +14,7 @@ import type { InviterRewardSettings } from './referral-reward-settings';
 import {
   cappedConversionNet,
   effectiveMaxCap,
+  resolveConversionNetTerms,
   resolveMaxCapEnforceFrom,
 } from 'src/withdraw/withdraw-conversion-cap';
 import {
@@ -198,6 +199,9 @@ export type ReferralBonusHookInput = Omit<
    * #3107). Absent is treated as not confirmed.
    */
   sourceConversionStatus?: unknown;
+  /** #3106 — purchase-time fee % / Max cap when the ingest stamp wrote them. */
+  termsFeePercent?: number | null;
+  termsMaxCap?: number | null;
   /*
    * The referral rate pinned to this purchase when it completed.
    *
@@ -236,6 +240,10 @@ export type FriendCashbackSource = {
    */
   sourceMaxCap?: number | null;
   sourceDatetimeConversion?: Date | string | number | null;
+  /** #3106 — purchase-time fee % when the ingest stamp wrote it. */
+  termsFeePercent?: number | null;
+  /** #3106 — purchase-time Max cap when stamped (omit = fee-only). */
+  termsMaxCap?: number | null;
 };
 
 /**
@@ -258,13 +266,23 @@ export function friendNetCashbackFrom(
     : Number.POSITIVE_INFINITY;
   const configuredCap =
     typeof input.sourceMaxCap === 'number' ? input.sourceMaxCap : feeMaxCap;
-  const maxCap = effectiveMaxCap({
+  const liveMaxCap = effectiveMaxCap({
     datetimeConversion: input.sourceDatetimeConversion,
     cutoff: resolveMaxCapEnforceFrom(process.env.MAX_CAP_ENFORCE_FROM),
     offerMaxCap: configuredCap,
     feeMaxCap,
   });
-  return cappedConversionNet(input.sourceRawPayout, systemPercent, maxCap);
+  const { feeSystemPercent, maxCap } = resolveConversionNetTerms({
+    liveFeeSystemPercent: systemPercent,
+    liveMaxCap,
+    termsFeePercent: input.termsFeePercent,
+    termsMaxCap: input.termsMaxCap,
+  });
+  return cappedConversionNet(
+    input.sourceRawPayout,
+    feeSystemPercent,
+    maxCap,
+  );
 }
 
 async function resolveFriendNetCashback(
@@ -279,6 +297,8 @@ async function resolveFriendNetCashback(
       sourceRawPayout: input.sourceRawPayout,
       sourceMaxCap,
       sourceDatetimeConversion: input.sourceDatetimeConversion,
+      termsFeePercent: input.termsFeePercent,
+      termsMaxCap: input.termsMaxCap,
     },
   );
 }

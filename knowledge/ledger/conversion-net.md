@@ -40,13 +40,19 @@ For non-quest conversions:
    - Pre-cutoff (or missing/invalid `datetime_conversion`): **fee only**,
      ignore Max cap even if admin has caps set
 
-Net after fee and optional cap:
+Net after fee and optional cap (#3106 — cut to 2 decimals, never round):
 
 ```
-net = min(payout - payout * system/100, effectiveMaxCap)
+net = cutMoney2(min(payout - payout * system/100, effectiveMaxCap))
 ```
 
 where `effectiveMaxCap` is `Infinity` (no cap) before cutoff.
+
+When a conversion carries purchase-time `terms_fee_percent` / `terms_max_cap`
+(stamped at ingest), those values replace live `FeeRate.system` and the live
+offer Max cap so Fee Structure edits cannot re-price old orders. Dated
+brand-terms history + admin UI remains a follow-up (screens blocked under
+#3127).
 
 ## Payouts GoGoCash minted
 

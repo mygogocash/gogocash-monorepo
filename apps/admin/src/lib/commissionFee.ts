@@ -2,19 +2,22 @@
  * Platform-fee commission math.
  *
  * The user-facing commission is the raw partner rate reduced by the platform
- * fee (raw × (1 − fee/100)), rounded to 2 decimals. `reverse` recovers the raw
- * from a stored net so the raw input can be re-populated when an offer loads.
- * The fee % comes from Fee Structure (`ResponseFee.system`); 30 is only the
- * fallback when no configured rate is available.
+ * fee (raw × (1 − fee/100)), cut to 2 decimals (#3106 — never round).
+ * `reverse` recovers the raw from a stored net so the raw input can be
+ * re-populated when an offer loads. The fee % comes from Fee Structure
+ * (`ResponseFee.system`); 30 is only the fallback when no configured rate is
+ * available.
  */
 export const DEFAULT_PLATFORM_FEE_PERCENT = 30;
 
-const round2 = (n: number): number => Math.round(n * 100) / 100;
+/** #3106 twin of `@gogocash/money` cutMoney2 — cut, never round. */
+const cutMoney2 = (n: number): number =>
+  Number.isFinite(n) ? Math.trunc(Number((n * 100).toFixed(6))) / 100 : 0;
 
 /** User-facing percent with at most 2 decimal digits (0.29, 5.6, 7). */
 export function formatPercentAmount(n: number): string {
   if (!Number.isFinite(n)) return "";
-  return String(round2(n));
+  return String(cutMoney2(n));
 }
 
 /** Fee % → net factor (e.g. 30 → 0.7). Non-finite / out-of-range fees fall back to the 30% default. */
@@ -26,14 +29,14 @@ function netFactorForFee(feePercent: number): number {
   return 1 - fee / 100;
 }
 
-/** raw → net (raw minus the platform fee), rounded to 2 decimals. */
+/** raw → net (raw minus the platform fee), cut to 2 decimals (#3106). */
 export function applyPlatformFee(raw: number, feePercent: number): number {
-  return round2(raw * netFactorForFee(feePercent));
+  return cutMoney2(raw * netFactorForFee(feePercent));
 }
 
 /** net → raw, the inverse of {@link applyPlatformFee}. */
 export function reversePlatformFee(net: number, feePercent: number): number {
-  return round2(net / netFactorForFee(feePercent));
+  return cutMoney2(net / netFactorForFee(feePercent));
 }
 
 /** raw → net at the default 30% fee (legacy fixed-fee call sites). */

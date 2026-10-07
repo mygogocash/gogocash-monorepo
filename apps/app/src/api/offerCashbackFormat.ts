@@ -51,8 +51,12 @@ export function formatPercentValue(raw: unknown): string | null {
 const CURRENCY_CODE = /^[A-Z]{3}$/;
 const FIXED_AMOUNT_RATE = /^([A-Z]{3}) (\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?)$/;
 
-/** Cuts to 2 decimals (never rounds up); the scaled toFixed absorbs float noise (6.37 × 100). */
-function cutToCents(value: number): number {
+/**
+ * #3106 twin of `@gogocash/money` cutMoney2 — cut to 2 decimals, never round.
+ * The scaled toFixed absorbs float noise (6.37 × 100).
+ */
+function cutMoney2(value: number): number {
+  if (!Number.isFinite(value)) return 0;
   return Math.trunc(Number((value * 100).toFixed(6))) / 100;
 }
 
@@ -74,7 +78,7 @@ export function formatFixedAmount(
         ? Number(amount.trim())
         : Number.NaN;
   if (!Number.isFinite(raw)) return null;
-  const value = cutToCents(raw);
+  const value = cutMoney2(raw);
   if (!(value > 0)) return null;
   const [whole, cents] = value
     .toFixed(Number.isInteger(value) ? 0 : 2)

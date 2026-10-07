@@ -160,6 +160,28 @@ export class Conversion {
   @Prop({ type: Date, required: false })
   upsize_snapshot_at?: Date;
 
+  /**
+   * #3106 — purchase-time brand terms, written ONCE at first ingest
+   * (`stampPurchaseTermsSnapshot`). Fee %, effective Max cap, and member rate
+   * in force at the partner's purchase time. Absent on legacy rows → live
+   * FeeRate + offer cap (grandfather). Admin Fee Structure / Max cap edits
+   * must not re-price a row that has these fields. Dated brand-terms history
+   * admin UI is a follow-up (screens blocked under #3127).
+   */
+  @Prop({ type: Number, required: false })
+  terms_fee_percent?: number;
+
+  /** Effective Max cap at purchase; omitted when the purchase was fee-only. */
+  @Prop({ type: Number, required: false })
+  terms_max_cap?: number;
+
+  /** Member-facing rate (%) at purchase when known. */
+  @Prop({ type: Number, required: false })
+  terms_member_rate?: number;
+
+  @Prop({ type: Date, required: false })
+  terms_snapshot_at?: Date;
+
   @Prop({ required: false })
   affiliate_remarks: string;
 

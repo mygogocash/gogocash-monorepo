@@ -424,6 +424,16 @@ export class TasksService {
           sourceDatetimeConversion: (
             row as { datetime_conversion?: Date | string | null }
           ).datetime_conversion,
+          termsFeePercent:
+            typeof (row as { terms_fee_percent?: unknown }).terms_fee_percent ===
+            'number'
+              ? (row as { terms_fee_percent: number }).terms_fee_percent
+              : null,
+          termsMaxCap:
+            typeof (row as { terms_max_cap?: unknown }).terms_max_cap ===
+            'number'
+              ? (row as { terms_max_cap: number }).terms_max_cap
+              : null,
           sourceCurrency: String(
             (row as { currency?: unknown }).currency ?? 'THB',
           ),

@@ -12,6 +12,8 @@ import { User } from 'src/user/schemas/user.schema';
 import { conversionRowMarket } from './conversion-row-market';
 import { stampUpsizeMaxCapSnapshot } from 'src/withdraw/upsize-max-cap-snapshot';
 import { upsizeMaxCapEnforceFromEnv } from 'src/withdraw/upsize-max-cap';
+import { stampPurchaseTermsSnapshot } from 'src/withdraw/purchase-terms-snapshot';
+import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { convertToUSD } from 'src/utils/helper';
 import {
   INGEST_FX_PENDING_REASON,
@@ -155,6 +157,11 @@ const INTERNAL_ATTRIBUTION_FIELDS = [
   'upsize_window_matched',
   'upsize_max_cap_snapshot',
   'upsize_snapshot_at',
+  // #3106: purchase-time fee % / Max cap / member rate — write-once stamp.
+  'terms_fee_percent',
+  'terms_max_cap',
+  'terms_member_rate',
+  'terms_snapshot_at',
   // `market` is deliberately NOT stripped here. It cannot be injected: both
   // postback lanes build their payload through `mapPostbackQueryToConversion`,
   // an explicit field whitelist, and the admin lane builds its payload
@@ -300,6 +307,11 @@ export class ConversionIngestService {
     // #2464 — optional sponsor CPA observer. Missing module = no-op.
     @Optional()
     private readonly sponsorAttribution?: SponsorAttributionService,
+    // #3106 — optional FeeRate for purchase-terms stamp. Missing = stamp with
+    // the 30% default (same as FeeRate schema default).
+    @Optional()
+    @InjectModel(FeeRate.name)
+    private readonly feeRateModel?: Model<FeeRate>,
   ) {}
 
   /**
@@ -1099,6 +1111,7 @@ export class ConversionIngestService {
         lifecycleOptions,
       );
       await this.stampUpsizeSnapshot(priced);
+      await this.stampPurchaseTerms(priced);
       const sideEffectPayload =
         outcome.outcome === 'quarantined'
           ? this.quarantineActivationMismatch(priced, 'lifecycle_quarantined', {
@@ -1147,6 +1160,7 @@ export class ConversionIngestService {
       { upsert: true, returnDocument: 'after' },
     );
     await this.stampUpsizeSnapshot(priced);
+    await this.stampPurchaseTerms(priced);
     if (isAuthoritativePull) {
       this.captureAuthoritativeConversionRecorded(
         priced as Record<string, unknown>,
@@ -1188,6 +1202,32 @@ export class ConversionIngestService {
     } catch (error) {
       this.logger.warn(
         `upsize_snapshot_failed conversion_id=${String(conversion.conversion_id)} reason=${
+          error instanceof Error ? error.name : 'UnknownError'
+        }`,
+      );
+    }
+  }
+
+  /**
+   * #3106 — lock fee % / Max cap / member rate at first ingest. Failure is
+   * logged and swallowed: the row then reads live FeeRate + offer (legacy),
+   * and the next ingest retries the stamp.
+   */
+  private async stampPurchaseTerms(
+    conversion: Record<string, unknown>,
+  ): Promise<void> {
+    try {
+      await stampPurchaseTermsSnapshot(
+        {
+          conversionModel: this.conversionModel as never,
+          offerModel: this.offerModel as never,
+          feeRateModel: this.feeRateModel as never,
+        },
+        conversion,
+      );
+    } catch (error) {
+      this.logger.warn(
+        `purchase_terms_snapshot_failed conversion_id=${String(conversion.conversion_id)} reason=${
           error instanceof Error ? error.name : 'UnknownError'
         }`,
       );

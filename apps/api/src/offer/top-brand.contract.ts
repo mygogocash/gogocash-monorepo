@@ -83,8 +83,9 @@ function bestPartnerPercent(commissions: unknown): number {
 }
 
 function formatPercent(value: number): string {
-  const rounded = Math.round((value + Number.EPSILON) * 100) / 100;
-  return `${rounded}%`;
+  // #3106: cut to 2 decimals, never round (partner × 0.7 display).
+  const cut = Math.trunc(Number((value * 100).toFixed(6))) / 100;
+  return `${cut}%`;
 }
 
 /**

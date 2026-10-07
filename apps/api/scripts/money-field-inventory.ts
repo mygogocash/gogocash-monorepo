@@ -174,10 +174,10 @@ export const MONEY_FIELD_INVENTORY: readonly MoneyFieldEntry[] = [
   // ── conversions (W7 money core; ledger currency THB or USD) ──────────────
   ...(
     [
-      ['sale_amount', 171, 'Order value reported by the network.'],
-      ['payout', 174, 'Cashback credited to the member.'],
-      ['base_payout', 177, 'Base component of payout.'],
-      ['bonus_payout', 180, 'Bonus component of payout.'],
+      ['sale_amount', 193, 'Order value reported by the network.'],
+      ['payout', 196, 'Cashback credited to the member.'],
+      ['base_payout', 199, 'Base component of payout.'],
+      ['bonus_payout', 202, 'Bonus component of payout.'],
     ] as const
   ).map(([field, line, note]): MoneyFieldEntry => ({
     collection: 'conversions',
@@ -200,12 +200,19 @@ export const MONEY_FIELD_INVENTORY: readonly MoneyFieldEntry[] = [
     source: `${CONVERSION}:158`,
     note: 'Upsize-event Max cap saved at intake (#2845), in the catalogue currency like catalog_max_cap.',
   },
+  {
+    collection: 'conversions',
+    field: 'terms_max_cap',
+    assetScale: byCurrency('currency', LEDGER_SCALES),
+    source: `${CONVERSION}:176`,
+    note: 'Purchase-time Max cap snapshot (#3106). Omitted when the purchase was fee-only.',
+  },
   ...(
     [
-      ['original_sale_amount', 192],
-      ['original_payout', 195],
-      ['original_base_payout', 198],
-      ['original_bonus_payout', 201],
+      ['original_sale_amount', 214],
+      ['original_payout', 217],
+      ['original_base_payout', 220],
+      ['original_bonus_payout', 223],
     ] as const
   ).map(([field, line]): MoneyFieldEntry => ({
     collection: 'conversions',
@@ -218,7 +225,8 @@ export const MONEY_FIELD_INVENTORY: readonly MoneyFieldEntry[] = [
     collection: 'conversions',
     field: 'legacy_point_amount',
     assetScale: POINTS,
-    source: `${CONVERSION}:409`,
+    // Line moves when #3106 terms_* fields land above it on the schema.
+    source: `${CONVERSION}:431`,
     note: 'Legacy purchase points pinned by the reconciliation writer.',
   },
 

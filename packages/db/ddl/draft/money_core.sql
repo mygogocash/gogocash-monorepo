@@ -570,6 +570,16 @@ CREATE TABLE "money_core"."conversions" (
   "sale_amount" numeric,
   "sale_amount_neg_zero" boolean,
   "source" text,
+  "terms_fee_percent__t" smallint,
+  "terms_fee_percent" numeric,
+  "terms_fee_percent_neg_zero" boolean,
+  "terms_max_cap__t" smallint,
+  "terms_max_cap" numeric,
+  "terms_max_cap_neg_zero" boolean,
+  "terms_member_rate__t" smallint,
+  "terms_member_rate" numeric,
+  "terms_member_rate_neg_zero" boolean,
+  "terms_snapshot_at" timestamptz(3),
   "updatedAt" timestamptz(3),
   "upsize_max_cap_snapshot__t" smallint,
   "upsize_max_cap_snapshot" numeric,
@@ -684,6 +694,10 @@ BEGIN
   IF NEW."reward_idempotency_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reward_idempotency_key'); END IF;
   IF NEW."sale_amount" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'sale_amount'); END IF;
   IF NEW."source" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source'); END IF;
+  IF NEW."terms_fee_percent" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'terms_fee_percent'); END IF;
+  IF NEW."terms_max_cap" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'terms_max_cap'); END IF;
+  IF NEW."terms_member_rate" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'terms_member_rate'); END IF;
+  IF NEW."terms_snapshot_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'terms_snapshot_at'); END IF;
   IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
   IF NEW."upsize_max_cap_snapshot" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'upsize_max_cap_snapshot'); END IF;
   IF NEW."upsize_snapshot_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'upsize_snapshot_at'); END IF;

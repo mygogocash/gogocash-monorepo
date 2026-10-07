@@ -8,15 +8,21 @@
 // withdraw more than they earned under the per-offer ceiling.
 //
 // This helper makes both paths compute the same value:
-//   net = min(payout - payout * feeSystemPercent/100, maxCap)
+//   net = cutMoney2(min(payout - payout * feeSystemPercent/100, maxCap))
 // where maxCap is the per-offer cap (offer.max_cap ?? fee.max_cap).
 //
 // #998: Max cap only applies on/after customer-app disclosure
 // (DEFAULT_MAX_CAP_ENFORCE_FROM / MAX_CAP_ENFORCE_FROM). Pre-cutoff conversions
 // use fee-only (FeeRate.system % to GoGoCash; user keeps the rest) — no Max cap.
 //
+// #3106: cut to 2 decimals (never round). Prefer purchase-time
+// `terms_fee_percent` / `terms_max_cap` when present so Fee Structure edits
+// cannot re-price old orders.
+//
 // Quest rewards (`reward_conversion_quest`) are uncapped and fee-exempt and are
 // handled by the caller, not here.
+
+import { cutMoney2 } from './cut-money';
 
 /** #955 / PR #960 merge — Max cap first shown on customer shop detail. */
 export const DEFAULT_MAX_CAP_ENFORCE_FROM = new Date(
@@ -81,5 +87,37 @@ export function cappedConversionNet(
   const payoutAfterFee = safePayout - (safePayout * feePct) / 100;
   // Infinity (pre-cutoff / uncapped) is not finite → leave at payoutAfterFee.
   const cap = Number.isFinite(maxCap) ? maxCap : payoutAfterFee;
-  return Math.min(payoutAfterFee, cap);
+  // #3106: cut per order line; balances sum already-cut lines.
+  return cutMoney2(Math.min(payoutAfterFee, cap));
+}
+
+/**
+ * #3106 — prefer purchase-time terms when the ingest stamp wrote them.
+ * Legacy rows without `terms_fee_percent` keep the live FeeRate + effective
+ * Max cap path.
+ */
+export function resolveConversionNetTerms(args: {
+  liveFeeSystemPercent: number;
+  liveMaxCap: number;
+  termsFeePercent?: number | null;
+  termsMaxCap?: number | null;
+}): { feeSystemPercent: number; maxCap: number } {
+  if (
+    typeof args.termsFeePercent === 'number' &&
+    Number.isFinite(args.termsFeePercent)
+  ) {
+    return {
+      feeSystemPercent: args.termsFeePercent,
+      maxCap:
+        typeof args.termsMaxCap === 'number' &&
+        Number.isFinite(args.termsMaxCap) &&
+        args.termsMaxCap > 0
+          ? args.termsMaxCap
+          : Number.POSITIVE_INFINITY,
+    };
+  }
+  return {
+    feeSystemPercent: args.liveFeeSystemPercent,
+    maxCap: args.liveMaxCap,
+  };
 }

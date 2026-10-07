@@ -184,6 +184,7 @@ import { buildConversionPayoutStages } from './conversion-payout-stages';
 import {
   cappedConversionNet,
   effectiveMaxCap,
+  resolveConversionNetTerms,
   resolveMaxCapEnforceFrom,
 } from './withdraw-conversion-cap';
 import {
@@ -1470,13 +1471,30 @@ export class WithdrawService {
           // (FeeRate.system % to GoGoCash). Matches listCheckWithdrawNew.payoutNew.
           const configuredCap =
             typeof item.max_cap === 'number' ? item.max_cap : fee.max_cap;
-          const maxCap = effectiveMaxCap({
+          const liveMaxCap = effectiveMaxCap({
             datetimeConversion: item.datetime_conversion,
             cutoff: maxCapEnforceFrom,
             offerMaxCap: configuredCap,
             feeMaxCap: fee.max_cap,
           });
-          acc[currency] += cappedConversionNet(item.payout, fee.system, maxCap);
+          // #3106: purchase-time terms lock fee % / Max cap when stamped.
+          const { feeSystemPercent, maxCap } = resolveConversionNetTerms({
+            liveFeeSystemPercent: fee.system,
+            liveMaxCap,
+            termsFeePercent:
+              typeof item.terms_fee_percent === 'number'
+                ? item.terms_fee_percent
+                : null,
+            termsMaxCap:
+              typeof item.terms_max_cap === 'number'
+                ? item.terms_max_cap
+                : null,
+          });
+          acc[currency] += cappedConversionNet(
+            item.payout,
+            feeSystemPercent,
+            maxCap,
+          );
         }
         return acc;
       },

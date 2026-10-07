@@ -8,6 +8,7 @@
 
 import { ConflictException } from '@nestjs/common';
 
+import { cutMoney2 } from './cut-money';
 import {
   canonicalWithdrawStatus,
   isSettledWithdrawStatus,
@@ -47,11 +48,9 @@ export type DualPayoutSettlementFail = {
 export type DualPayoutSettlementResult =
   DualPayoutSettlementOk | DualPayoutSettlementFail;
 
-/** Money is compared at 2dp so binary drift never settles a shortfall. */
+/** Money is compared at 2dp (cut, never round — #3106) so binary drift never settles a shortfall. */
 function money2(value: unknown): number {
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed)) return 0;
-  return Math.round((parsed + Number.EPSILON) * 100) / 100;
+  return cutMoney2(Number(value));
 }
 
 /**

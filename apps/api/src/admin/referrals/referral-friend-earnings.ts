@@ -69,7 +69,8 @@ export function summariseFriendEarnings(
   // fractional per-payout cap produces a fractional bonus. Two places is past
   // the smallest unit either supported currency has.
   for (const entry of out.values()) {
-    entry.earned = Math.round(entry.earned * 100) / 100;
+    entry.earned =
+      Math.trunc(Number((entry.earned * 100).toFixed(6))) / 100;
   }
 
   return out;

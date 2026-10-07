@@ -110,9 +110,14 @@ describe('calculateReferralBonusPoints > the bonus keeps its satang', () => {
 
   it('given a number with a long tail > then it lands on a whole satang by cut', () => {
     /*
-     * 6.67 x 15% is 1.0005 baht. Money stops at the satang by cut (never
-     * round), so 1.0005 → 1.00.
+     * 6.67 x 15% is 1.0005 baht. Money stops at the satang via cut (#3106),
+     * never round — 1.0005 → 1.00.
      */
     expect(calculateReferralBonusPoints(6.67, 15)).toBe(1);
+  });
+
+  it('#3106 > cuts the bonus to 2 decimals and never rounds up', () => {
+    // 0.666 × 15% = 0.0999 → cut 0.09 (Math.round satang path paid 0.10).
+    expect(calculateReferralBonusPoints(0.666, 15)).toBe(0.09);
   });
 });
