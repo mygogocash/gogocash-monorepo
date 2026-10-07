@@ -37,6 +37,9 @@ test("the dress rehearsal script exists and is loopback-only", () => {
   assert.match(source, /--auth-local=trust/);
   assert.match(source, /local all all trust/);
   assert.match(source, /pg_hba_file_rules/);
+  assert.match(source, /hba-trust\.sh/);
+  assert.match(source, /SHOW hba_file/);
+  assert.match(source, /pg_reload_conf/);
   assert.match(source, /setDefaultResultOrder\("ipv4first"\)/);
   assert.match(source, /::error::/);
   assert.match(source, /identity\.d4p_window_probe/);

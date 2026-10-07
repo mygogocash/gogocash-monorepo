@@ -28,10 +28,8 @@ import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { setDefaultResultOrder } from "node:dns";
 import {
-  accessSync,
   appendFileSync,
   chmodSync,
-  constants as fsConstants,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -372,11 +370,29 @@ async function main() {
       );
       return tcp.status === 0;
     });
-    // local all all trust comes from initdb --auth-local=trust, not a
-    // rewrite of pg_hba.conf. POSTGRES_HOST_AUTH_METHOD=trust only appends
-    // `host` lines; without --auth-local=trust, unix stays peer/scram and
-    // etl_loader (LOGIN, no password) is refused. Preview/production stay
-    // TCP verify-full with provider auth.
+    // local all all trust: initdb --auth-local=trust, then a copied rewrite
+    // so we do not depend on eval of POSTGRES_INITDB_ARGS. applySql uses
+    // in-container unix as postgres (peer). Loader/verify use loopback TCP.
+    // Preview/production stay TCP verify-full with provider auth.
+    note("hba trust");
+    const hbaFix = join(work, "hba-trust.sh");
+    writeFileSync(
+      hbaFix,
+      `#!/bin/bash
+set -euo pipefail
+hba=$(psql -X -At -h /var/run/postgresql -U postgres -d postgres -c 'SHOW hba_file;')
+cat > "$hba" <<'EOF'
+local all all trust
+host all all all trust
+hostssl all all all trust
+EOF
+reload=$(psql -X -At -h /var/run/postgresql -U postgres -d postgres -c 'SELECT pg_reload_conf();')
+test "$reload" = t
+grep -q '^local all all trust' "$hba"
+`,
+    );
+    docker(["cp", hbaFix, `${pgName}:/tmp/hba-trust.sh`], { failCode: "SCHEMA" });
+    docker(["exec", "--user", "postgres", pgName, "bash", "/tmp/hba-trust.sh"], { failCode: "SCHEMA" });
     const localTrust = docker(
       [
         "exec", "--user", "postgres", pgName,
@@ -386,15 +402,11 @@ async function main() {
       { failCode: "SCHEMA" },
     );
     if (localTrust.stdout.trim() === "0") {
-      fail("SCHEMA", "initdb local trust missing from pg_hba_file_rules");
+      fail("SCHEMA", "local trust missing from pg_hba_file_rules after rewrite");
     }
     const socketPath = join(sockDir, ".s.PGSQL.5432");
     if (!existsSync(socketPath)) fail("SCHEMA", "postgres unix socket missing on the bind mount");
-    try {
-      accessSync(socketPath, fsConstants.R_OK | fsConstants.W_OK);
-    } catch {
-      fail("SCHEMA", "postgres unix socket not writable from the runner");
-    }
+    note("postgres ready");
 
     writeFileSync(
       psqlWrapper,
