@@ -1063,27 +1063,28 @@ export class AdminMoneyOperationsService {
       const current = storedStatus.get(id);
       if (current === undefined) {
         newRows += 1;
-        if (next === 'approved') newlyApproved.push(money);
+        if (next === 'approved' || next === 'paid') newlyApproved.push(money);
         continue;
       }
       if (current === QUARANTINED) {
         heldRows += 1;
         continue;
       }
-      const currentCanonical = current === 'paid' ? 'approved' : current;
-      if (currentCanonical === next) {
+      // #3107: keep paid distinct from approved in the transition key.
+      if (current === next) {
         unchanged += 1;
         continue;
       }
-      const key = `${currentCanonical}→${next}`;
+      const key = `${current}→${next}`;
       transitions[key] ??= { count: 0, rows: [] };
       transitions[key].count += 1;
       transitions[key].rows.push(money);
-      if (next === 'approved') newlyApproved.push(money);
+      // Partner-settled for display: approved or paid (Confirmed).
+      if (next === 'approved' || next === 'paid') newlyApproved.push(money);
       if (samples.length < 50) {
         samples.push({
           conversion_id: id,
-          from: currentCanonical,
+          from: current,
           to: next,
           payout: decimalText(row.payout as number | string | undefined),
           currency: row.currency ?? null,
