@@ -178,6 +178,14 @@
       ]
     },
     {
+      "key": "ops-alert/involve-notice-silence.cron.ts#InvolveNoticeSilenceCron.run",
+      "kind": "cron",
+      "schedule": "'0 20 * * * *', { timeZone: 'Asia/Bangkok' }",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": []
+    },
+    {
       "key": "ops-alert/on-hold-conversion-digest.cron.ts#OnHoldConversionDigestCron.run",
       "kind": "cron",
       "schedule": "'0 0 6 * * *', { timeZone: 'Asia/Bangkok' }",
@@ -196,6 +204,14 @@
       "side_effects": [
         "email"
       ]
+    },
+    {
+      "key": "ops-alert/overdue-confirmation.cron.ts#OverdueConfirmationCron.run",
+      "kind": "cron",
+      "schedule": "'0 10 6 * * *', { timeZone: 'Asia/Bangkok' }",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": []
     },
     {
       "key": "ops-alert/scheduler-healthy-digest.cron.ts#SchedulerHealthyDigestCron.run",

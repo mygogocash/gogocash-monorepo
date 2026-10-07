@@ -1039,6 +1039,16 @@
         }
       ]
     },
+    "partner_order_notices": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:4818d1f4b9d69fb763bd113f5e73ea87b7727e029ea766e70a88ef3af2f5d14f"
+        }
+      ]
+    },
     "partner_reread_health": {
       "contract_version": 1,
       "transform_version": 0,
@@ -1972,6 +1982,16 @@
         {
           "contract_version": 2,
           "fingerprint": "sha256:1a7ea2cc0cd4d5a9c4a904754556ce654004663628fc618f51304743c937d6f3"
+        }
+      ]
+    },
+    "test_order_logs": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:3e8f867a9e39a66f1623ae48bc8adffa888acf239f49e8fd52b3bb4dd503a98e"
         }
       ]
     },
