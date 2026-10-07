@@ -5869,7 +5869,7 @@ describe('OfferService', () => {
   describe('public responses never carry a raw partner link (#3130)', () => {
     const RAW_LINK = /invl\.(me|us)|invol\.co/;
     const RAW_LINK_KEY =
-      /"(tracking_link|directory_page|preview_url|destination_url|trackingLink|shop_now_url|app_deeplink)"/;
+      /"(tracking_link|directory_page|preview_url|destination_url|trackingLink|shop_now_url|app_deeplink|merchant_domains)"/;
     const NOW = new Date('2026-07-15T12:00:00.000Z');
     const offerId = new Types.ObjectId().toHexString();
 
@@ -5891,6 +5891,7 @@ describe('OfferService', () => {
         shop_now_url: 'https://invl.me/shop',
         // Admin-writable to any URL, so a pasted partner link must not leak.
         app_deeplink: 'https://invl.me/app',
+        merchant_domains: ['shopee.co.th'],
       };
     }
 
@@ -5990,10 +5991,14 @@ describe('OfferService', () => {
         tracking_link: 'https://invl.me/x',
         directory_page: 'https://invl.us/y',
         preview_url: 'https://invol.co/z',
+        merchant_domains: ['shopee.co.th'],
+        shop_now_url: 'https://invl.me/shop',
+        app_deeplink: 'https://invl.me/app',
       });
       expect(detail).toMatchObject({
         tracking_link: 'https://invl.me/x',
         directory_page: 'https://invl.us/y',
+        merchant_domains: ['shopee.co.th'],
       });
     });
   });

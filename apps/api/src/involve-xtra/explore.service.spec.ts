@@ -1,13 +1,43 @@
 import { ExploreService } from './explore.service';
 
+/**
+ * Apply a Mongo projection string the way Mongoose does, so a test can prove
+ * a raw partner `trackingLink` never reaches a public explore response.
+ */
+function applyMongoSelect(
+  row: Record<string, unknown>,
+  projection: string,
+): Record<string, unknown> {
+  const tokens = projection.split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return { ...row };
+  if (tokens.every((token) => token.startsWith('-'))) {
+    const kept = { ...row };
+    for (const token of tokens) delete kept[token.slice(1)];
+    return kept;
+  }
+  const kept: Record<string, unknown> = {};
+  for (const field of ['_id', ...tokens]) {
+    if (row[field] !== undefined) kept[field] = row[field];
+  }
+  return kept;
+}
+
 function chainModel(rows: unknown[], total: number) {
+  let projection = '';
   const chain = {
-    select: jest.fn().mockReturnThis(),
+    select: jest.fn((value: unknown) => {
+      projection = String(value ?? '');
+      return chain;
+    }),
     sort: jest.fn().mockReturnThis(),
     skip: jest.fn().mockReturnThis(),
     limit: jest.fn().mockReturnThis(),
     lean: jest.fn().mockReturnThis(),
-    exec: jest.fn().mockResolvedValue(rows),
+    exec: jest.fn(async () =>
+      (rows as Record<string, unknown>[]).map((row) =>
+        applyMongoSelect(row, projection),
+      ),
+    ),
   };
   return {
     find: jest.fn().mockReturnValue(chain),
@@ -298,6 +328,9 @@ describe('ExploreService raw partner link (#3130)', () => {
     return String(model.__chain.select.mock.calls[0][0]).split(/\s+/);
   }
 
+  const RAW_XTRA_LINK = 'https://invol.co/aff_x';
+  const RAW_XTRA_KEY = /"(trackingLink)"/;
+
   it('listShops never selects trackingLink', async () => {
     const shopModel = chainModel([], 0);
     const service = new ExploreService(
@@ -312,6 +345,35 @@ describe('ExploreService raw partner link (#3130)', () => {
     expect(projection).toEqual(
       expect.arrayContaining(['shopId', 'shopName', 'cashbackRate', 'offerId']),
     );
+  });
+
+  it('listShops serialised page never carries trackingLink (#3130)', async () => {
+    const shopModel = chainModel(
+      [
+        {
+          shopId: 2422275,
+          shopName: 'OPA Official',
+          cashbackRate: 0.7147,
+          trackingLink: RAW_XTRA_LINK,
+          offerId: 'offer-shopee',
+        },
+      ],
+      1,
+    );
+    const service = new ExploreService(
+      shopModel as never,
+      chainModel([], 0) as never,
+    );
+
+    const res = await service.listShops({}, NOW);
+
+    expect(res.data).toHaveLength(1);
+    expect(res.data[0]).toMatchObject({
+      shopId: 2422275,
+      shopName: 'OPA Official',
+    });
+    expect(JSON.stringify(res)).not.toMatch(RAW_XTRA_KEY);
+    expect(JSON.stringify(res)).not.toContain('invol.co');
   });
 
   it('listDeals never selects trackingLink', async () => {
@@ -330,8 +392,47 @@ describe('ExploreService raw partner link (#3130)', () => {
     );
   });
 
+  it('listDeals serialised page never carries trackingLink (#3130)', async () => {
+    const campaignModel = chainModel(
+      [
+        {
+          campaignName: 'Shopee voucher',
+          voucherCode: 'SAVE',
+          trackingLink: RAW_XTRA_LINK,
+          offerId: 'offer-shopee',
+        },
+      ],
+      1,
+    );
+    const service = new ExploreService(
+      chainModel([], 0) as never,
+      campaignModel as never,
+    );
+
+    const res = await service.listDeals({}, NOW);
+
+    expect(res.data).toHaveLength(1);
+    expect(res.data[0]).toMatchObject({
+      campaignName: 'Shopee voucher',
+      voucherCode: 'SAVE',
+    });
+    expect(JSON.stringify(res)).not.toMatch(RAW_XTRA_KEY);
+    expect(JSON.stringify(res)).not.toContain('invol.co');
+  });
+
   it('findShopCoverage (internal, GoGoLink) reads trackingLink with the public filter', async () => {
-    const shopModel = chainModel([{ shopId: 2422275 }], 1);
+    const shopModel = chainModel(
+      [
+        {
+          shopId: 2422275,
+          shopName: 'OPA Official',
+          cashbackRate: 0.7147,
+          trackingLink: RAW_XTRA_LINK,
+          offerId: 'offer-shopee',
+        },
+      ],
+      1,
+    );
     const service = new ExploreService(
       shopModel as never,
       chainModel([], 0) as never,
@@ -339,7 +440,13 @@ describe('ExploreService raw partner link (#3130)', () => {
 
     const row = await service.findShopCoverage(2422275, NOW);
 
-    expect(row).toEqual({ shopId: 2422275 });
+    expect(row).toEqual({
+      shopId: 2422275,
+      shopName: 'OPA Official',
+      cashbackRate: 0.7147,
+      trackingLink: RAW_XTRA_LINK,
+      offerId: 'offer-shopee',
+    });
     const filter = shopModel.find.mock.calls[0][0];
     expect(filter.shopId).toBe(2422275);
     expect(filter.source).toBe('involve_shopeextra');
