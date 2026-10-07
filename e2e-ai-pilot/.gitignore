@@ -1,0 +1,6 @@
+node_modules/
+.e2e/
+.env
+.env.local
+.env.*.local
+playwright/.cache/
