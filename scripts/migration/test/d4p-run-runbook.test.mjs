@@ -43,6 +43,7 @@ test("section 5 load/verify flags match the loader CLI, including apply-uniques 
   assert.match(section, /migration-loader load/);
   assert.match(section, /--expect-db test/);
   assert.match(section, /--target psql/);
+  assert.match(section, /--hmac-key-file/);
   assert.match(section, /migration-loader verify/);
   assert.match(section, /apply-uniques/);
 });

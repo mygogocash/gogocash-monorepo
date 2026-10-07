@@ -33,6 +33,8 @@ test("the dress rehearsal script exists and is loopback-only", () => {
   assert.match(source, /pathToFileURL\(process\.argv\[1\]/);
   assert.match(source, /--register-status any/);
   assert.match(source, /--expect-db test/);
+  assert.match(source, /--hmac-key-file/);
+  assert.match(source, /SYNC_BRIDGE_HMAC_KEY_FILE/);
   assert.match(source, /127\.0\.0\.1/);
   assert.match(source, /localhost/);
   assert.ok(source.includes(e2ePin()), "mongo pin matches docker-compose.e2e.yml");
