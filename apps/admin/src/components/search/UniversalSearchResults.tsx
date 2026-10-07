@@ -72,7 +72,7 @@ export default function UniversalSearchResults({ query }: Props) {
   }
 
   if (error) {
-    return <p className="text-sm text-error-500">{error}</p>;
+    return <p className="text-error-500 text-sm">{error}</p>;
   }
 
   if (!result || result.chains.length === 0) {
@@ -121,7 +121,7 @@ function ChainBlock({ chain }: { chain: UniversalSearchChain }) {
           Member{" "}
           <Link
             href={`/users?highlight=${encodeURIComponent(chain.member._id)}`}
-            className="text-brand-600 hover:underline dark:text-brand-400"
+            className="text-brand-600 dark:text-brand-400 hover:underline"
           >
             {chain.member.email || chain.member._id}
           </Link>
@@ -134,7 +134,7 @@ function ChainBlock({ chain }: { chain: UniversalSearchChain }) {
             <li key={String(c.conversion_id)}>
               <Link
                 href={conversionSearchHref(c)}
-                className="text-brand-600 hover:underline dark:text-brand-400"
+                className="text-brand-600 dark:text-brand-400 hover:underline"
               >
                 {c.offer_name || "Conversion"} · {c.conversion_id}
               </Link>
@@ -154,7 +154,7 @@ function ChainBlock({ chain }: { chain: UniversalSearchChain }) {
             <li key={claim._id}>
               <Link
                 href={claimSearchHref(claim)}
-                className="text-brand-600 hover:underline dark:text-brand-400"
+                className="text-brand-600 dark:text-brand-400 hover:underline"
               >
                 {claim.order_id || claim._id}
               </Link>
@@ -172,7 +172,11 @@ function ChainBlock({ chain }: { chain: UniversalSearchChain }) {
             <li key={tap._id} className="text-gray-700 dark:text-gray-300">
               {tap.tap_id || tap._id}
               <span className="ml-2 text-gray-500 dark:text-gray-400">
-                {[tap.partner, tap.result, tap.offer_id && `offer ${tap.offer_id}`]
+                {[
+                  tap.partner,
+                  tap.result,
+                  tap.offer_id && `offer ${tap.offer_id}`,
+                ]
                   .filter(Boolean)
                   .join(" · ")}
               </span>
@@ -187,7 +191,7 @@ function ChainBlock({ chain }: { chain: UniversalSearchChain }) {
             <li key={w._id}>
               <Link
                 href={`/withdraw/${w._id}`}
-                className="text-brand-600 hover:underline dark:text-brand-400"
+                className="text-brand-600 dark:text-brand-400 hover:underline"
               >
                 {w.amount_net ?? "—"} {w.currency || "THB"}
               </Link>
@@ -202,13 +206,7 @@ function ChainBlock({ chain }: { chain: UniversalSearchChain }) {
   );
 }
 
-function HitList({
-  title,
-  children,
-}: {
-  title: string;
-  children: ReactNode;
-}) {
+function HitList({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div>
       <h3 className="mb-1 text-xs font-semibold tracking-wider text-gray-500 uppercase dark:text-gray-400">

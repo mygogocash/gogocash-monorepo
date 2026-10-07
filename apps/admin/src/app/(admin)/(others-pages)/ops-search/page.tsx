@@ -23,17 +23,12 @@ export default async function OpsSearchPage(props: DefaultAppPageProps) {
     <div className="min-w-0">
       <PageBreadcrumb
         pageTitle="Find order"
-        items={[
-          { label: "Home", href: "/dashboard" },
-          { label: "Find order" },
-        ]}
+        items={[{ label: "Home", href: "/dashboard" }, { label: "Find order" }]}
       />
       <div className="mt-6">
         <Suspense
           fallback={
-            <p className="text-sm text-gray-500 dark:text-gray-400">
-              Loading…
-            </p>
+            <p className="text-sm text-gray-500 dark:text-gray-400">Loading…</p>
           }
         >
           <OpsSearchClient />

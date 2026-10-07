@@ -126,7 +126,7 @@ export function GlobalSearchForm({
                       <Link
                         href={`/ops-search?q=${encodeURIComponent(searchQuery.trim())}`}
                         onClick={() => onPreviewOpenChange(false)}
-                        className="text-xs text-brand-600 hover:underline dark:text-brand-400"
+                        className="text-brand-600 dark:text-brand-400 text-xs hover:underline"
                       >
                         Open linked view
                       </Link>
@@ -143,7 +143,11 @@ export function GlobalSearchForm({
                               {c.offer_name || "Order"} · {c.conversion_id}
                             </span>
                             <span className="truncate text-gray-500 dark:text-gray-400">
-                              {[c.adv_sub1, c.provider_conversion_id, c.conversion_status]
+                              {[
+                                c.adv_sub1,
+                                c.provider_conversion_id,
+                                c.conversion_status,
+                              ]
                                 .filter(Boolean)
                                 .join(" · ")}
                             </span>
