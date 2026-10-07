@@ -116,9 +116,10 @@ on them as on entries.
   2026-10-07 fill is
   [entries/2026-10-07-d4p-create-preview-database.md](entries/2026-10-07-d4p-create-preview-database.md).
   It records the dashboard create and the psql apply of roles.sql,
-  sync-schema.sql and control-schema.sql. `result`, `approval_quote` and
-  `approved_at` stay `PENDING-FOUNDER` until `roles:diff` runs on a
-  `--print-query` snapshot (checklist steps 8 and 13).
+  sync-schema.sql and control-schema.sql. `approval_quote` and
+  `approved_at` record the founder approval at 2026-10-07 21:15 ICT.
+  `result` stays `PENDING-FOUNDER` until `roles:diff` runs on a
+  `--print-query` snapshot (checklist steps 8 and 13). Only step 8 remains.
 
 ## Approval (D5 waived)
 
