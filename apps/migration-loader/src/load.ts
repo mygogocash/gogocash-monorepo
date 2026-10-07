@@ -271,6 +271,29 @@ export async function ensurePlanExtension(port: LoaderPort, extension: string): 
   if (!found.some((row) => row.extname === extension)) throw new PortError("exec-failed", "42501");
 }
 
+const CREATE_SCHEMA = /^CREATE SCHEMA IF NOT EXISTS ("(?:[^"]|"")+")/;
+
+/**
+ * roles.sql already created the D1 schemas. CREATE SCHEMA IF NOT EXISTS as
+ * etl_loader is still 42501 on Postgres 18 even when the schema exists
+ * (privilege is checked first). Skip that when pg_namespace already has
+ * the name. A missing schema (raw__*) stays fail-closed.
+ */
+export async function ensurePlanSchema(port: LoaderPort, sql: string): Promise<void> {
+  try {
+    await port.exec(sql);
+    return;
+  } catch (error) {
+    const failed = asPortError(error);
+    if (failed?.sqlstate !== "42501") throw error;
+  }
+  const quoted = CREATE_SCHEMA.exec(sql)?.[1];
+  if (quoted === undefined) throw new PortError("exec-failed", "42501");
+  const name = quoted.slice(1, -1).replaceAll('""', '"');
+  const found = await port.query("SELECT nspname::text AS nspname FROM pg_catalog.pg_namespace");
+  if (!found.some((row) => row.nspname === name)) throw new PortError("exec-failed", "42501");
+}
+
 export async function loadArchive(options: LoadOptions): Promise<LoadReport> {
   const clock = options.clock ?? (() => performance.now());
   const started = clock();
@@ -409,7 +432,8 @@ export async function loadArchive(options: LoadOptions): Promise<LoadReport> {
     }
     for (const statement of plan!.preLoad) {
       try {
-        await port.exec(statement);
+        if (statement.startsWith("CREATE SCHEMA")) await ensurePlanSchema(port, statement);
+        else await port.exec(statement);
       } catch (error) {
         portFailure(error, { table: ddlKind(statement) });
       }

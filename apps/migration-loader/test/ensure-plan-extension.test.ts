@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { ensurePlanExtension } from "../src/load.ts";
+import { ensurePlanExtension, ensurePlanSchema } from "../src/load.ts";
 import { PortError, type LoaderPort } from "../src/ports/types.ts";
 
 function stub(exec: LoaderPort["exec"], query: LoaderPort["query"]): LoaderPort {
@@ -40,6 +40,34 @@ test("CREATE EXTENSION 42501 fails closed when the extension is missing", async 
           async () => [],
         ),
         "pg_trgm",
+      ),
+    (error: unknown) => error instanceof PortError && error.sqlstate === "42501",
+  );
+});
+
+test("CREATE SCHEMA 42501 is ok when the schema already exists", async () => {
+  await ensurePlanSchema(
+    stub(
+      async () => {
+        throw new PortError("exec-failed", "42501");
+      },
+      async () => [{ nspname: "pg_catalog" }, { nspname: "app_config" }],
+    ),
+    'CREATE SCHEMA IF NOT EXISTS "app_config";',
+  );
+});
+
+test("CREATE SCHEMA 42501 fails closed when the schema is missing", async () => {
+  await assert.rejects(
+    () =>
+      ensurePlanSchema(
+        stub(
+          async () => {
+            throw new PortError("exec-failed", "42501");
+          },
+          async () => [{ nspname: "pg_catalog" }],
+        ),
+        'CREATE SCHEMA IF NOT EXISTS "raw__test";',
       ),
     (error: unknown) => error instanceof PortError && error.sqlstate === "42501",
   );
