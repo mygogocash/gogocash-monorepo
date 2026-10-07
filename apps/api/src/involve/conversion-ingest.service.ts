@@ -1672,7 +1672,11 @@ export class ConversionIngestService {
       });
       return { released: false, reason: 'lifecycle_quarantined' };
     }
-    if (outcome.outcome === 'duplicate' || outcome.outcome === 'stale') {
+    if (
+      outcome.outcome === 'duplicate' ||
+      outcome.outcome === 'stale' ||
+      outcome.outcome === 'ignored_regression'
+    ) {
       await this.persistReleaseRefusal(conversionId, {
         reason: 'lifecycle_rejected',
         reviewedBy,

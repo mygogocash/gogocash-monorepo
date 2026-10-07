@@ -1,9 +1,9 @@
 import { Types } from 'mongoose';
 
 import {
-  approvedConversionStatusMongoMatch,
-  approvedConversionStatusMongoMatchUserScoped,
-} from 'src/common/conversion-status';
+  confirmedConversionStatusMongoMatch,
+  confirmedConversionStatusMongoMatchUserScoped,
+} from 'src/common/member-conversion-status';
 
 /**
  * P1-COLLSCAN helper: extract the 24-hex Mongo ObjectId a conversion's legacy
@@ -68,40 +68,33 @@ export function buildUserConversionScopeFilter(
 }
 
 /**
- * The single withdrawable-balance predicate.
+ * The single withdrawable-balance predicate (#3107 D3).
+ *
+ * Withdrawable = Confirmed = partner paid GGC only. Partner-approved-not-paid
+ * stays out of this filter. Legacy rows whose ingest folded `paid → approved`
+ * still match when `raw.status` / `raw.conversion_status` is `paid`.
  *
  * Status is pushed INTO each `$or` branch rather than sitting beside it. With a
  * top-level status and `$or: [{user_id}, {aff_sub1}]`, Mongo needs every branch
  * indexed to build an index-union plan — and `aff_sub1` has no index — so the
  * whole balance check degraded to a collection scan. Per-branch predicates let
- * each branch be planned on its own:
- *
- *  - user_id branch: seeks `{user_id, conversion_status}` on the user_id prefix,
- *    so the tolerant status pattern only filters that member's own rows. Worth
- *    paying for here: listCheckWithdrawNew and the wallet mapper canonicalise in
- *    JS, so a row stored as 'Paid' is DISPLAYED as settled cashback, and an
- *    exact gate would make that money visible but not withdrawable.
- *  - aff_sub1 branch: legacy rows whose user_id was never backfilled. `aff_sub1`
- *    is unindexed, so this branch keeps the EXACT status match — a
- *    case-insensitive regex here would be unseekable on both fields and take
- *    the plan back to a scan.
- *
- * The asymmetry is deliberate: an anomalous status AND a missing user_id on the
- * same row is the intersection of two conditions ingest cannot produce.
+ * each branch be planned on its own.
  */
 export function buildApprovedUserConversionsFilter(
   userId: string | Types.ObjectId,
 ) {
   const oid = toUserObjectId(userId);
+  const userScoped = confirmedConversionStatusMongoMatchUserScoped();
+  const exact = confirmedConversionStatusMongoMatch();
   return {
     $or: [
       {
         user_id: oid,
-        conversion_status: approvedConversionStatusMongoMatchUserScoped(),
+        $or: userScoped.$or,
       },
       {
         aff_sub1: affSub1ForUserId(oid),
-        conversion_status: approvedConversionStatusMongoMatch(),
+        $or: exact.$or,
       },
     ],
   };

@@ -5,8 +5,8 @@ import {
 } from './involve-postback.mapper';
 
 describe('normalizeConversionStatus', () => {
-  it('given paid > then returns approved', () => {
-    expect(normalizeConversionStatus('paid')).toBe('approved');
+  it('given paid > then preserves paid (#3107 Confirmed)', () => {
+    expect(normalizeConversionStatus('paid')).toBe('paid');
   });
 
   it('given pending > then returns pending', () => {
@@ -53,7 +53,7 @@ describe('mapPostbackQueryToConversion', () => {
     );
   });
 
-  it('given status paid > then stores approved', () => {
+  it('given status paid > then stores paid (#3107 Confirmed)', () => {
     const mapped = mapPostbackQueryToConversion(
       {
         conversion_id: '1',
@@ -65,7 +65,7 @@ describe('mapPostbackQueryToConversion', () => {
       10,
     );
 
-    expect(mapped?.conversion_status).toBe('approved');
+    expect(mapped?.conversion_status).toBe('paid');
   });
 
   it('given missing conversion_id > then returns null', () => {

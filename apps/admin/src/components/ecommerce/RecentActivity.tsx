@@ -49,10 +49,10 @@ export type ActivityBadgeColor = "success" | "warning" | "error";
  *
  * Splitting lets each branch defer to the authority that already exists for its
  * own vocabulary, so neither restates a status literal and neither can drift:
- * conversions fold `paid` into `approved` (`canonicalConversionStatus`), while
- * withdrawals treat approved/paid/completed as settled
- * (`WITHDRAW_SETTLED_STATUSES`, fenced against the API in
- * `withdraw-status.contract-parity.spec.ts`).
+ * conversions treat approved|paid as settled green (`isApprovedConversionStatus`;
+ * #3107 keeps paid distinct for Confirmed/withdrawable), while withdrawals treat
+ * approved/paid/completed as settled (`WITHDRAW_SETTLED_STATUSES`, fenced against
+ * the API in `withdraw-status.contract-parity.spec.ts`).
  *
  * Both authorities trim before lowercasing, so a padded `"  PAID  "` from a legacy
  * row still resolves correctly rather than reading as rejected.

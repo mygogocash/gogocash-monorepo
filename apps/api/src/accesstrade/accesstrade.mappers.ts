@@ -95,9 +95,15 @@ export function mapAccesstradeCampaignToOffer(
   return offer;
 }
 
+/**
+ * #3107: literal `paid` is Confirmed / withdrawable. `success` is only
+ * partner-approved (Pending for members) until AccessTrade's paid signal is
+ * verified end-to-end (#3127 C5).
+ */
 export function normalizeAccesstradeStatus(status: unknown): string {
   const s = asString(status)?.toLowerCase() ?? 'pending';
-  if (s === 'approved' || s === 'success' || s === 'paid') return 'approved';
+  if (s === 'paid') return 'paid';
+  if (s === 'approved' || s === 'success') return 'approved';
   if (s === 'rejected' || s === 'cancel' || s === 'failed') return 'rejected';
   return 'pending';
 }
