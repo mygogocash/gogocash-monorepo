@@ -233,7 +233,9 @@ export class UniversalSearchService {
       taps: [...tapById.values()],
       withdraws: [...withdrawById.values()],
       seedMemberIds: new Set(members.map((m) => m._id)),
-      seedConversionIds: new Set(conversions.map((c) => String(c.conversion_id))),
+      seedConversionIds: new Set(
+        conversions.map((c) => String(c.conversion_id)),
+      ),
       seedClaimIds: new Set(claims.map((c) => c._id)),
       seedTapIds: new Set(taps.map((t) => t._id)),
     });
@@ -263,7 +265,10 @@ export class UniversalSearchService {
     if (OBJECT_ID_HEX.test(query)) {
       or.push({ _id: new Types.ObjectId(query) });
     }
-    const filter = mergeMarketScope(mongoFilter({ $or: or }), access.countrySet);
+    const filter = mergeMarketScope(
+      mongoFilter({ $or: or }),
+      access.countrySet,
+    );
     const rows = await this.userModel
       .find(filter)
       .select({ _id: 1, username: 1, email: 1, mobile: 1, market: 1 })
@@ -289,9 +294,14 @@ export class UniversalSearchService {
     ];
     if (OBJECT_ID_HEX.test(query)) {
       or.push({ user_id: new Types.ObjectId(query) });
-      or.push({ aff_sub1: { $regex: escapeRegexLiteral(query), $options: 'i' } });
+      or.push({
+        aff_sub1: { $regex: escapeRegexLiteral(query), $options: 'i' },
+      });
     }
-    const filter = mergeMarketScope(mongoFilter({ $or: or }), access.countrySet);
+    const filter = mergeMarketScope(
+      mongoFilter({ $or: or }),
+      access.countrySet,
+    );
     const rows = await this.conversionModel
       .find(filter)
       .select(CONVERSION_PROJECTION)
@@ -364,7 +374,10 @@ export class UniversalSearchService {
         .lean()
         .exec();
       filter = {
-        $and: [{ $or: or }, { user_id: { $in: scopedUsers.map((u) => u._id) } }],
+        $and: [
+          { $or: or },
+          { user_id: { $in: scopedUsers.map((u) => u._id) } },
+        ],
       };
     }
     const rows = await this.tapModel
@@ -424,7 +437,10 @@ export class UniversalSearchService {
       or.push({ provider_conversion_id: mongoEq(token) });
     }
     if (!or.length) return [];
-    const filter = mergeMarketScope(mongoFilter({ $or: or }), access.countrySet);
+    const filter = mergeMarketScope(
+      mongoFilter({ $or: or }),
+      access.countrySet,
+    );
     const rows = await this.conversionModel
       .find(filter)
       .select(CONVERSION_PROJECTION)
@@ -585,9 +601,7 @@ function stringifyId(value: unknown): string | undefined {
 }
 
 function asRecord(row: unknown): Record<string, unknown> {
-  return row && typeof row === 'object'
-    ? (row as Record<string, unknown>)
-    : {};
+  return row && typeof row === 'object' ? (row as Record<string, unknown>) : {};
 }
 
 function toMemberHit(row: unknown): UniversalSearchMemberHit {
@@ -825,11 +839,7 @@ function addKind(
   if (!chain.matched_by.includes(kind)) chain.matched_by.push(kind);
 }
 
-function pushUnique<T>(
-  list: T[],
-  item: T,
-  keyOf: (item: T) => string,
-): void {
+function pushUnique<T>(list: T[], item: T, keyOf: (item: T) => string): void {
   const key = keyOf(item);
   if (list.some((existing) => keyOf(existing) === key)) return;
   list.push(item);

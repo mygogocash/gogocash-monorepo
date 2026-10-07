@@ -205,11 +205,7 @@ describe('UniversalSearchService (#3132)', () => {
       ]),
     );
 
-    const result = await service.search(
-      memberId.toHexString(),
-      {},
-      HQ_ACCESS,
-    );
+    const result = await service.search(memberId.toHexString(), {}, HQ_ACCESS);
 
     expect(result.chains).toHaveLength(1);
     expect(result.chains[0]?.member?._id).toBe(memberId.toHexString());
@@ -232,9 +228,7 @@ describe('UniversalSearchService (#3132)', () => {
       .mockReturnValue(chain([]));
     userModel.find
       .mockReturnValueOnce(chain([]))
-      .mockReturnValueOnce(
-        chain([{ _id: memberId, email: 'k@x.co' }]),
-      )
+      .mockReturnValueOnce(chain([{ _id: memberId, email: 'k@x.co' }]))
       .mockReturnValue(chain([]));
     claimModel.find.mockReturnValue(chain([]));
     tapModel.find.mockReturnValue(chain([]));
