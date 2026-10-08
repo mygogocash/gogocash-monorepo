@@ -51,7 +51,7 @@ unset PV_HOST PV_USER PV_DB
 | - | ------ | ---- | ----------- | ---------- |
 | 1 | K-D4 | Disconnect agent connectors; record the remaining names | nothing | 15 min |
 | 2 | ledger | Review and merge the decisions PR (your merge is the approval) | 1 | 20 min |
-| 3 | #3014 | Preview `roles:diff` snapshot (checklist step 8) | 1 | 20 min |
+| 3 | #3014 | Re-apply sync-schema + roles.sql, then preview `roles:diff` (checklist §7–§8); before any load | 1 | 20 min |
 | 4 | #3026 | `pg_trgm` on preview | 1 | 5 min |
 | 5 | #3033 | Preview index baseline (before any re-seed) | nothing | 15 min |
 | 6 | #3044 | Index diff and parity on the baseline | 5 | 20 min |
@@ -87,15 +87,27 @@ it, or open a follow-up entry `k-d4-connector-scope` (TEMPLATE.md,
 `environment: production`, `plan_digest: none`, `run_id: dashboard`,
 `post_counts: connectors_remaining=<n>`, `result: PASS`).
 
-## 2. #3014: preview `roles:diff` (20 min)
+## 2. #3014: preview re-sync, then `roles:diff` (20 min)
 
 Preview credential rotation waived by founder 2026-10-08. Connect (psql
-prompts for the password) and run checklist step 8, from the repository
-root at `main`. Agent local-exec stays off while the credential is open
-(step 1).
+prompts for the password) from the repository root at `main`. Agent
+local-exec stays off while the credential is open (step 1).
+
+**Order (decisions entry, K-D4):** re-sync the schemas and the role
+manifest first, then `roles:diff`, and only after a PASS may any load run.
+#3398 added the 16th manifest role `erasure_orchestrator`; a preview
+database created before that merge will FAIL `roles:diff` until the re-sync
+below. Do not confuse the Mongo G6 lock digest in
+[`g6-plan.lock.json`](./g6-plan.lock.json) (`35621f87297e1dd4`) with a
+`roles:diff` output — that digest is the Mongo G6 role-plan digest only.
 
 ```sh
 psql "$PGCONN" -X -At -c 'SHOW server_version;'          # want 18.6
+# Re-sync after #3398 (erasure_orchestrator) and any sync-schema change.
+# sync-schema first (creates/updates sync.* objects the manifest grants on),
+# then roles.sql. Existence-guarded GRANTs attach when the objects exist.
+psql "$PGCONN" -X -v ON_ERROR_STOP=1 -f apps/sync-bridge/src/state/sync-schema.sql
+psql "$PGCONN" -X -v ON_ERROR_STOP=1 -f packages/db/roles/roles.sql
 ( umask 077; set +x
   npm run --silent roles:diff -w @gogocash/db -- --print-query > "$EVID/d4p-role-snapshot.sql"
   psql "$PGCONN" -X -At -f "$EVID/d4p-role-snapshot.sql" > "$EVID/d4p-role-snapshot.json"
@@ -105,13 +117,16 @@ psql "$PGCONN" -X -At -c 'SHOW server_version;'          # want 18.6
 shasum -a 256 "$EVID/d4p-role-snapshot.json" "$EVID/d4p-role-diff.json"
 ```
 
-- **PASS:** exit 0. Capture the third command's text output (role and
-  attribute names and counts only) and the two SHA-256 lines.
+- **PASS:** exit 0. Capture the text output (role, membership and privilege
+  names and counts only; deferred privileges for absent objects are
+  accepted) and the two SHA-256 lines. Expect 16 manifest roles, including
+  `erasure_orchestrator`.
 - **FAIL:** stop. Do not drop a provider role. Send the agent only the
-  value-free names under `extra_roles` and `extra_memberships`, for an
-  allowlist PR.
+  value-free names under `extra_roles`, `extra_memberships`,
+  `missing_roles`, `missing_privileges` and `extra_privileges`, for an
+  allowlist or manifest PR.
 - **K-D4 condition 2** is this PASS: no role beyond the manifest and the
-  allowlist.
+  allowlist. **Before any load** (decisions entry): this PASS must hold.
 
 Also check K-D4 condition 3, names only: open the `gogocash-preview`
 branches and service tokens in the Console, and confirm that every one is
@@ -119,10 +134,12 @@ yours.
 
 Ledger: edit `entries/2026-10-07-d4p-create-preview-database.md`.
 
-- `post_counts: roles_diff=PASS missing=0 extra=0 attribute_drift=0 membership_drift=0 snapshot_sha256=<64-hex>`
+- `post_counts: roles_diff=PASS missing=0 extra=0 attribute_drift=0 membership_drift=0 privilege_drift=0 snapshot_sha256=<64-hex>`
 - `result: PASS`
-- In the body: the evidence keys, "Preview credential rotation waived by
-  founder 2026-10-08", and "agent local-exec off".
+- In the body: the evidence keys, "re-applied sync-schema.sql then roles.sql
+  before roles:diff", "Preview credential rotation waived by founder
+  2026-10-08", and "agent local-exec off". Leave other founder fields that
+  are still `PENDING-FOUNDER` untouched until this PASS.
 
 ## 3. #3026: `pg_trgm` on preview (5 min)
 
@@ -367,10 +384,18 @@ Under the decisions entry, `postgres` owns the schemas.
 | Ticket | State | Next live step |
 | ------ | ----- | -------------- |
 | #3019 | Decision 10 is not decided; it needs the spike | Replay one production day in migration-loader after G1, G2 and G3; record disk and backup growth and apply p99 |
+| #3017 S4/S5 | Repo harness ready; live Console restore is founder-only | [d4p-run-runbook §7.5](./d4p-run-runbook.md#75-s4s5-planetscale-pitr-onto-a-throwaway-branch-gate-2): PITR onto a throwaway branch, never `gogocash-preview` primary |
+| #3014 preview pg restore drill | Workflow on main; secrets not wired | Founder dispatch of `pg-restore-drill-preview.yml` from `main` only after a preview dump exists; never schedule |
 | #3020 | Repo work | The 1 h kill-and-resume runs on local rs0 (synthetic); no live step |
 | #3027 | Blocked by plan decisions 3 and 4 (purge choices) and #3029 | Dump location and retention are now decided (7 d preview, 30 d production) |
 | #3029 | Blocked by G1, G2 and decision 1 | Dispatch `migration-census.yml` only after those PASS |
 | #3032 | Merging it redeploys the production backup cron | Your approval and one manual execution with `BACKUP_SIDECAR=1` (scripts/backup README step 6) |
+
+D4-P run start (when the 7-day preview mirror begins): ledger `d4-seed-archive`
+→ `d4-seed-load` → `d4-stream-open`, then finish with
+`d4-exit-status.mjs --env preview` and `d4p-exit`
+([runbook §4 / §12](./d4p-run-runbook.md#run-start-how-the-7-day-run-is-recorded);
+[ledger README](./ledger/README.md#d4-p-run-start-and-exit)).
 
 ## Ledger checklist
 

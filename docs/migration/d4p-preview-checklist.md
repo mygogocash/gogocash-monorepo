@@ -216,31 +216,53 @@ psql "$PGCONN" -X -c 'SHOW server_version;'
 Preview applies [`packages/db/roles/roles.sql`](../../packages/db/roles/roles.sql)
 (#3151), the same manifest as production, so preview runs the production role
 set. The file names no database, so it applies to preview unchanged. It
-creates 15 roles (the five per-Worker roles, `bridge_rw`, the reverse-mirror
-consumer `bridge_reverse`, the NOLOGIN function owner `mirror_fn_owner`,
-`shadow_ro`, `ops_ro`, the NOLOGIN break-glass role `ops_break_glass`,
-`etl_loader`, `verify_ro`, `backup_ro` and the NOLOGIN group `domain_usage`)
-and the eight D1 draft schemas plus `raw` and `sync`; it grants `bridge_rw` table and column privileges when those objects exist, and sets no password. `etl_loader` has USAGE only; the D4-P load opens CREATE for the load window with [`etl-load-open.sql`](../../packages/db/roles/etl-load-open.sql) / [`etl-load-defaults.sql`](../../packages/db/roles/etl-load-defaults.sql) and closes it with [`etl-load-close.sql`](../../packages/db/roles/etl-load-close.sql), then re-applies `roles.sql` ([run runbook §5](./d4p-run-runbook.md#5-the-load-gate-2)). [G3 step 5](./g3-checklist.md#5-apply-the-role-manifest)
-lists what each role is for.
+creates **16 roles** (the five per-Worker roles, `bridge_rw`, the
+reverse-mirror consumer `bridge_reverse`, the NOLOGIN function owner
+`mirror_fn_owner`, `shadow_ro`, `ops_ro`, the NOLOGIN break-glass role
+`ops_break_glass`, `etl_loader`, `verify_ro`, `backup_ro`, the erasure /
+I9 role `erasure_orchestrator` from #3398, and the NOLOGIN group
+`domain_usage`) and the eight D1 draft schemas plus `raw` and `sync`; it
+grants `bridge_rw` and `erasure_orchestrator` table and column privileges
+when those objects exist, and sets no password. `etl_loader` has USAGE only;
+the D4-P load opens CREATE for the load window with
+[`etl-load-open.sql`](../../packages/db/roles/etl-load-open.sql) /
+[`etl-load-defaults.sql`](../../packages/db/roles/etl-load-defaults.sql) and
+closes it with [`etl-load-close.sql`](../../packages/db/roles/etl-load-close.sql),
+then re-applies `roles.sql` ([run runbook §5](./d4p-run-runbook.md#5-the-load-gate-2)).
+[G3 step 5](./g3-checklist.md#5-apply-the-role-manifest) lists what each
+role is for.
+
+**Re-sync before step 8 (after #3398).** If preview was created before the
+16th role landed, re-apply
+`apps/sync-bridge/src/state/sync-schema.sql` first (so existence-guarded
+grants have objects), then `packages/db/roles/roles.sql`, then run step 8.
+The founder runbook §2 has the exact commands.
+[Decisions entry](./ledger/entries/2026-10-08-founder-delegated-decisions.md):
+`roles:diff` PASS must hold **before any load**.
 
 ```sh
 # UNVERIFIED psql flags; run from the repository root at the reviewed commit.
+psql "$PGCONN" -X -v ON_ERROR_STOP=1 -f apps/sync-bridge/src/state/sync-schema.sql
 psql "$PGCONN" -X -v ON_ERROR_STOP=1 -f packages/db/roles/roles.sql
 ```
 
 - [x] Record the commit you applied. The role diff's `--json` report in step 8
       carries the manifest's SHA-256 (`inputs.manifest_sha256`).
-      **Done 2026-10-07:** `roles.sql` blob
+      **Done 2026-10-07 (15-role manifest):** `roles.sql` blob
       `45394420b4807decaa02f37947544f7ce9bf834f`, then sync-schema and
       control-schema, then `roles.sql` again
       ([`d4p-create-preview-database`](./ledger/entries/2026-10-07-d4p-create-preview-database.md),
       #3380). Load-window CREATE companions landed in #3381.
+      **Re-sync required before step 8 PASS:** after #3398, re-apply
+      sync-schema then today's `roles.sql` (16 roles) as above; founder
+      runbook §2.
 - [x] Set no password. Each login role stays unusable until its preview
       service exists and its credential is issued through the secure
       workflow: `bridge_rw` with the sync bridge (#3020), `bridge_reverse`
       with the reverse-mirror wiring (#3016), `verify_ro` with the
-      compare service (#3017), `ops_ro` with ops-run (#3042) and `etl_loader`
-      with the migration loader (#3022).
+      compare service (#3017), `ops_ro` with ops-run (#3042), `etl_loader`
+      with the migration loader (#3022) and `erasure_orchestrator` with I9
+      replay (#3390 / #3398).
       **Done 2026-10-07:** no passwords set (same ledger entry).
 - [x] Until D1 final (#3026), the PostgreSQL 18 default grants stay in place
       (CONNECT and TEMPORARY on the database, USAGE on the default schema). The
@@ -255,6 +277,10 @@ never connects to a database. It prints the snapshot query, and it compares a
 snapshot with `roles.sql` and the allowlist
 [`packages/db/roles/provider-roles.json`](../../packages/db/roles/provider-roles.json)
 (target `planetscale-postgres-18`, the same for preview and production).
+Run this **after** step 7's re-sync and **before any load** (decisions
+entry). The digest `35621f87297e1dd4` in
+[`g6-plan.lock.json`](./g6-plan.lock.json) is the Mongo G6 role-plan digest,
+not a `roles:diff` output.
 
 ```sh
 # From the repository root. Only the psql line is UNVERIFIED.
@@ -268,15 +294,17 @@ Paths given to `roles:diff` resolve from `packages/db`, so pass absolute paths.
 
 | Exit | Meaning                                                                                                                                         |
 | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | PASS: every manifest role, attribute and membership matches, and every other role is allowlisted. Schema and table privileges are not compared. |
-| 1    | FAIL: a missing or extra role, an attribute drift, or a missing, extra or changed membership                                                    |
+| 0    | PASS: every manifest role, attribute, membership and privilege matches (deferred privileges for absent objects or unapplied `pg_catalog` grants are accepted), and every other role is allowlisted |
+| 1    | FAIL: a missing or extra role, an attribute drift, a missing/extra/changed membership, or a missing/extra/changed privilege                     |
 | 2    | Bad input: an unreadable manifest, allowlist or snapshot, or a snapshot with a key the query never selects                                      |
 
 - [ ] The result must be PASS. A role created in the Console, or any role the
-      allowlist does not name, fails the diff by design.
-- [ ] A PASS covers roles, attributes and memberships only, not grants. The
-      diff reads no schema ACL until the D1 final grants (#3026); the ledger
-      entry states this limit.
+      allowlist does not name, fails the diff by design. Expect 16 manifest
+      roles, including `erasure_orchestrator`.
+- [ ] A PASS covers roles, attributes, memberships **and** privileges. A
+      missing grant whose object is absent from the snapshot (or a
+      `pg_catalog` grant the applying role cannot make) is deferred, not
+      FAIL. The ledger entry may note deferred counts.
 - [ ] On FAIL, fix the database, not the evidence, then snapshot again.
 - [ ] Keep the snapshot and the `--json` report in the private evidence
       bucket. Both are value-free, but they describe a live database.
