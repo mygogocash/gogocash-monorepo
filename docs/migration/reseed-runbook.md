@@ -113,8 +113,9 @@ After at least one field group is Postgres-owned:
 ## I9 erasure-replay drill (preview restore)
 
 Runnable drill for invariant I9 after a preview restore (#3390, #3028). Uses
-`bin/erasure-replay.ts` (`runErasureReplay`). Never paste connection strings,
-HMAC values, user ids or document values into chat, tickets or the ledger.
+`sync-bridge erasure-replay` (`apps/sync-bridge/bin/erasure-replay.ts` /
+`runErasureReplay`). Never paste connection strings, HMAC values, user ids or
+document values into chat, tickets or the ledger.
 
 ### Preconditions
 
