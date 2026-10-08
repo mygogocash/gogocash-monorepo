@@ -8,8 +8,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
  */
 
 export type InboundHoldCryptoErrorCode =
-  | 'HOLD_KEY_INVALID'
-  | 'HOLD_CIPHERTEXT_INVALID';
+  'HOLD_KEY_INVALID' | 'HOLD_CIPHERTEXT_INVALID';
 
 export class InboundHoldCryptoError extends Error {
   override name = 'InboundHoldCryptoError';

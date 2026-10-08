@@ -129,10 +129,12 @@ describe('inbound hold (X5)', () => {
       until: new Date('2026-10-08T12:10:00.000Z'),
     });
     expect(received).toBe(1);
-    expect(await holdPostbacksReceived(null, {
-      since: new Date('2026-10-08T11:55:00.000Z'),
-      until: new Date('2026-10-08T12:10:00.000Z'),
-    })).toBe(0);
+    expect(
+      await holdPostbacksReceived(null, {
+        since: new Date('2026-10-08T11:55:00.000Z'),
+        until: new Date('2026-10-08T12:10:00.000Z'),
+      }),
+    ).toBe(0);
   });
 
   it('canary answers 200 only when the hold is on', async () => {

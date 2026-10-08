@@ -6,12 +6,7 @@
  */
 
 export type ShadowDiffKind =
-  | 'missing'
-  | 'extra'
-  | 'changed'
-  | 'order'
-  | 'type'
-  | 'lag';
+  'missing' | 'extra' | 'changed' | 'order' | 'type' | 'lag';
 
 export type ShadowDiff = {
   readonly op: string;
@@ -164,8 +159,6 @@ function typeName(value: unknown): string {
   return typeof value;
 }
 
-function isPlainObject(
-  value: unknown,
-): value is Record<string, unknown> {
+function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

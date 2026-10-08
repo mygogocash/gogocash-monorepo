@@ -22,11 +22,7 @@ export {
 } from './hold';
 export { readHoldKeyFile } from './key-file';
 export { holdPostbacksReceived } from './postbacks-received';
-export {
-  holdListedRoutes,
-  isHoldListedRoute,
-  type HoldRoute,
-} from './routes';
+export { holdListedRoutes, isHoldListedRoute, type HoldRoute } from './routes';
 export {
   HOLD_MAX_AGE_MS,
   memoryHoldStore,

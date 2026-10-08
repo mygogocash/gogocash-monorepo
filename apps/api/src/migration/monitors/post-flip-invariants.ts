@@ -228,8 +228,8 @@ export function withdrawBalanceSource(options: {
         const hex =
           typeof id === 'string'
             ? id
-            : (id as { toHexString?: () => string }).toHexString?.() ??
-              String(id);
+            : ((id as { toHexString?: () => string }).toHexString?.() ??
+              String(id));
         const ggc = await options.checkWithdraw(hex);
         const mcb = options.checkWithdrawMyCashback
           ? await options.checkWithdrawMyCashback(hex)

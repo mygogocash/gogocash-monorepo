@@ -13,7 +13,10 @@ describe('monitor BalanceSource (MON2)', () => {
 
   it('withdrawBalanceSource returns only negative ids, never amounts', async () => {
     const source = withdrawBalanceSource({
-      listUserIds: async () => ['aaaaaaaaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbbbbbbbb'],
+      listUserIds: async () => [
+        'aaaaaaaaaaaaaaaaaaaaaaaa',
+        'bbbbbbbbbbbbbbbbbbbbbbbb',
+      ],
       checkWithdraw: async (id) =>
         id.startsWith('a') ? { balance: -1 } : { balance: 10 },
       checkWithdrawMyCashback: async () => ({ cashback: 0 }),

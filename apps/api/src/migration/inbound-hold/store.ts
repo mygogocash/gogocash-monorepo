@@ -86,10 +86,7 @@ export function memoryHoldStore(): InboundHoldStore {
       const cutoff = now.getTime() - maxAgeMs;
       let deleted = 0;
       for (const [id, row] of rows) {
-        if (
-          row.ingestedAt !== null ||
-          row.capturedAt.getTime() < cutoff
-        ) {
+        if (row.ingestedAt !== null || row.capturedAt.getTime() < cutoff) {
           rows.delete(id);
           deleted += 1;
         }
