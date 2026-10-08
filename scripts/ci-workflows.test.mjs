@@ -167,6 +167,8 @@ const CAPTURE_PROBES = '.depot/workflows/capture-probes.yml';
 const SYNC_BRIDGE_CONFORMANCE = '.depot/workflows/sync-bridge-conformance.yml';
 // Every-PR postgres:18.6 roles/extensions/pg@8.22 proof (A1.11).
 const PG18_PROOF = '.depot/workflows/pg18-proof.yml';
+// PR body lint: no closing keywords / do-not-merge prose (#3009, #3103).
+const PR_BODY = '.depot/workflows/pr-body.yml';
 const ARCHIVE_READER_RS0 = '.depot/workflows/archive-reader-rs0.yml';
 // ops-run's rs0 tier and image smoke (#3042 S9).
 const OPS_RUN_RS0 = '.depot/workflows/ops-run-rs0.yml';
@@ -222,6 +224,7 @@ const ACTIVE_DEPOT = [
   CAPTURE_PROBES,
   SYNC_BRIDGE_CONFORMANCE,
   PG18_PROOF,
+  PR_BODY,
   OPS_RUN_RS0,
   SYNC_BRIDGE_IMAGE,
   MIGRATION_COMPARE_IMAGE,
@@ -2996,6 +2999,77 @@ test('the rehearsal-branch age check is dispatch-only and refuses --live without
     read(DEPOT_WORKFLOWS_README),
     /^\| `rehearsal-branch-age\.yml` \| manual; scheduled live run waits until the founder records the branch-list source at G3 \| [^|\n]+\| none \|$/m,
     'the workflows README must list the age check, its trigger and that it has no secrets',
+  );
+});
+
+test('PR body lint runs in its own lean, secret-free Depot workflow on PR body events', () => {
+  // #3009 / #3103: GitHub closing keywords (including negated forms) and
+  // do-not-merge prose must fail the PR check so automerge stays red. The
+  // event payload already carries body + labels — no API token, no npm.
+  const raw = read(PR_BODY);
+  const w = stripComments(raw);
+  assert.match(w, /^name: PR Body$/m);
+  const on = /^on:[ \t]*\n((?:[ \t]*\n|[ \t]+\S.*\n)*)/m.exec(w)?.[1] ?? '';
+  assert.deepEqual(
+    [...on.matchAll(/^  ([a-z_]+):/gm)].map((match) => match[1]),
+    ['pull_request'],
+    'pr-body triggers on pull_request only',
+  );
+  assert.match(
+    on,
+    /types:\s*\[opened,\s*edited,\s*synchronize,\s*reopened\]/,
+    'pr-body must re-check when the body is edited',
+  );
+  assert.match(on, /branches:\s*\[main\]/);
+  assert.doesNotMatch(w, /^\s+(?:schedule|push|workflow_dispatch):/m);
+
+  assert.deepEqual(
+    permissionBlocksOf(w).map(({ indent, inline, body }) => ({ indent, inline, body })),
+    [{ indent: 0, inline: '', body: ['contents: read'] }],
+    'pr-body is contents: read only — body and labels come from the event payload',
+  );
+  assert.doesNotMatch(w, /\bsecrets\.|github\.token|GH_TOKEN|pull-requests:/);
+
+  const job = jobBlock(w, 'lint');
+  assert.match(job, /^\s+runs-on:\s*depot-ubuntu-24\.04\s*$/m);
+  assert.match(job, /^\s+timeout-minutes:\s*5\s*$/m);
+
+  const uses = [...w.matchAll(/^\s*(?:-\s+)?uses:\s*(\S+)/gm)].map((match) => match[1]);
+  assert.deepEqual(
+    uses.map((ref) => ref.split('@')[0]).sort(),
+    ['actions/checkout', 'actions/setup-node'],
+  );
+  for (const ref of uses) {
+    assert.match(ref, /^actions\/(?:checkout|setup-node)@[0-9a-f]{40}$/, `${ref} must be pinned by SHA`);
+  }
+  assert.match(w, /persist-credentials:\s*false/);
+  assert.match(w, /package-manager-cache:\s*false/);
+  assert.doesNotMatch(
+    w,
+    /\bnpm (?:ci|install|run|exec)\b|\bnpx\b|upload-artifact|actions\/cache|continue-on-error/,
+  );
+
+  const steps = workflowSteps(raw);
+  assert.deepEqual(steps.map((s) => s.name), [
+    'Hidden code (before anything executes)',
+    'Lint PR body',
+  ]);
+  assert.match(steps[0].text, /^\s+run:\s*node scripts\/check-hidden-code\.mjs\s*$/m);
+  assert.match(steps[1].text, /^\s+run:\s*node scripts\/check-pr-body\.mjs\s*$/m);
+
+  assert.ok(exists('scripts/check-pr-body.mjs'));
+  assert.ok(exists('scripts/check-pr-body.test.mjs'));
+  const manifest = JSON.parse(read('package.json'));
+  assert.equal(manifest.scripts['test:pr-body'], 'node --test scripts/check-pr-body.test.mjs');
+  assert.match(
+    manifest.scripts['test:delivery-scripts'],
+    /(?:^|\s)scripts\/check-pr-body\.test\.mjs(?:\s|$)/,
+    'test:delivery-scripts must run the PR body unit tests',
+  );
+  assert.match(
+    read(DEPOT_WORKFLOWS_README),
+    /^\| `pr-body\.yml` \| PR → `main` \(opened, edited, synchronize, reopened\) \| [^|\n]+\| none \|$/m,
+    'the workflows README must list pr-body, its trigger and that it has no secrets',
   );
 });
 
