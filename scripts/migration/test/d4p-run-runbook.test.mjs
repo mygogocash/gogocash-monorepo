@@ -1,7 +1,10 @@
 // The D4-P run runbook (#3014): Postgres 18, archive-meta in the loader
 // image, deferred uniques, and the flip/rollback libraries from #3280.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -119,4 +122,137 @@ test("the D4-P checklist counts 16 roles and compares privileges", () => {
   assert.doesNotMatch(text, /privileges are not compared/);
   assert.match(text, /35621f87297e1dd4/);
   assert.match(text, /Mongo G6 role-plan digest/);
+});
+
+
+test("the storage baseline precedes the image-enabled barrier in both founder paths", () => {
+  const section = read(RUNBOOK).split("## 3. ")[1].split("## 4. ")[0];
+  const baseline = section.indexOf("1. **The baseline");
+  const barrier = section.indexOf("2. **Then create `sync_barrier`");
+  assert.ok(baseline >= 0 && barrier > baseline);
+  assert.match(section, /already has images, stop/);
+  assert.match(section, /Do not disable images/);
+  const founder = read(fileURLToPath(new URL("../../../docs/migration/founder-runbook-2026-10-08.md", import.meta.url)));
+  assert.match(founder, /first record the D4-P before-images[\s\S]*?baseline[\s\S]*?then create it/);
+});
+
+test("preview app writes cannot be replaced by the throwaway workload", () => {
+  const section = read(RUNBOOK).split("## 3. ")[1].split("## 4. ")[0];
+  assert.match(section, /mongo-preview database `test`/);
+  assert.match(section, /throwaway-server guard refuses a server holding `test`/);
+  assert.match(section, /Do not weaken that guard/);
+  assert.doesNotMatch(section, /Prefer\s+the gated preview workload/);
+  assert.match(read(CHECKLIST), /still refuses any server holding the application database\s+`test`/);
+  const failover = read(RUNBOOK).split("## 9. ")[1].split("## 10. ")[0];
+  assert.doesNotMatch(failover, /preview journeys, or the workload/);
+});
+
+test("deferred unique DDL after ownership return is held for a founder decision", () => {
+  const section = read(RUNBOOK).split("## 5. ")[1].split("## 6. ")[0];
+  assert.match(section, /Blocked pending founder choice/);
+  assert.match(section, /reassigned the tables to `postgres`/);
+  assert.match(section, /`verify_ro` has SELECT only/);
+  assert.match(section, /Reopening CREATE alone\s+does not restore table ownership/);
+  assert.match(section, /Owner-run completion/);
+  assert.match(section, /Scoped loader completion/);
+  assert.match(section, /No option is selected or executed/);
+});
+
+test("bridge schema objects exist before existence-guarded role grants attach", () => {
+  const section = read(RUNBOOK).split("## 6. ")[1].split("## 7. ")[0];
+  const sync = section.indexOf("`apps/sync-bridge/src/state/sync-schema.sql`");
+  const control = section.indexOf("`apps/sync-bridge/src/state/control-schema.sql`");
+  const roles = section.indexOf("`packages/db/roles/roles.sql`");
+  assert.ok(sync >= 0 && control > sync && roles > control);
+  const decision = read(RUNBOOK).split("3. **`bridge_rw`'s grants")[1].split("4. **")[0];
+  assert.match(decision, /`sync-schema.sql`,\s+then `control-schema.sql`, then `roles.sql`/);
+});
+
+
+test("deferred completion keeps catalog, retries and post-CDC archive verification as explicit limits", () => {
+  const text = read(RUNBOOK);
+  assert.match(text, /Catalog validation remains a stop gate/);
+  assert.match(text, /No blind retry after partial DDL success/);
+  assert.match(text, /Archive verification after CDC is not a completion check/);
+  assert.match(text, /not a replacement load report/);
+  assert.match(text, /Its bridge connects as\s+`postgres`/);
+  assert.match(text, /does not prove `bridge_rw` grants/);
+  assert.match(text, /no\s+ownership preflight/);
+  assert.match(text, /`CURRENT_USER`, not a hard-coded\s+role/);
+});
+
+test("the documented report-only check requires exact successful deferred tuple coverage", () => {
+  const block = read(RUNBOOK).split("<!-- deferred-unique-coverage:start -->")[1]
+    .split("<!-- deferred-unique-coverage:end -->")[0];
+  const code = block.match(/<<'NODE'\n([\s\S]*?)\nNODE/)[1];
+  const dir = mkdtempSync(join(tmpdir(), "d4p-report-coverage-"));
+  const loadPath = join(dir, "load.json");
+  const applyPath = join(dir, "apply.json");
+  const row = (name, table = "identity.users") => ({
+    kind: "unique", name, table, result: "PASS", reason: null, sqlstate: null,
+  });
+  const expected = [row("users__id"), row("offers__id", "catalog.offers")];
+  const load = {
+    version: 1, relation: "v1", result: "PASS", failure: null,
+    constraints: expected.map((x) => ({ ...x, result: "SKIPPED", reason: "deferred-empty-oplog" })),
+  };
+  const apply = { version: 1, result: "PASS", failure: null, constraints: expected };
+  const check = (a, l = load) => {
+    writeFileSync(loadPath, JSON.stringify(l));
+    writeFileSync(applyPath, JSON.stringify(a));
+    return spawnSync(process.execPath, ["--input-type=module", "-", loadPath, applyPath], {
+      input: code, encoding: "utf8", env: { PATH: process.env.PATH },
+    });
+  };
+  try {
+    const good = check(apply);
+    assert.equal(good.status, 0, good.stderr);
+    assert.equal(good.stdout.trim(), "coverage: COMPLETE expected=2 applied=2");
+    const refusals = [
+      { ...apply, constraints: [] },
+      { ...apply, constraints: [expected[0]] },
+      { ...apply, constraints: [...expected, row("extra")] },
+      { ...apply, constraints: [expected[0], expected[0]] },
+      { ...apply, constraints: [expected[0], row(expected[1].name, "identity.wrong_table")] },
+      { ...apply, constraints: [{ ...expected[0], result: "SKIPPED" }, expected[1]] },
+      { ...apply, constraints: [{ ...expected[0], sqlstate: "42501" }, expected[1]] },
+      { ...apply, result: "FAIL", failure: { code: "constraint-failed" } },
+    ];
+    for (const invalid of refusals) {
+      const got = check(invalid);
+      assert.equal(got.status, 1);
+      assert.equal(got.stdout, "");
+      assert.equal(got.stderr.trim(), "coverage: STOP; reports need reconciliation");
+    }
+    assert.equal(check(apply, { ...load, constraints: [] }).status, 1);
+    assert.equal(check(apply, { ...load, constraints: [...load.constraints, load.constraints[0]] }).status, 1);
+    assert.equal(check(apply, { ...load, result: "FAIL" }).status, 1);
+    writeFileSync(loadPath, "invalid-json");
+    const malformed = spawnSync(process.execPath, ["--input-type=module", "-", loadPath, applyPath], {
+      input: code, encoding: "utf8", env: { PATH: process.env.PATH },
+    });
+    assert.equal(malformed.status, 1);
+    assert.equal(malformed.stderr.trim(), "coverage: STOP; reports need reconciliation");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+
+test("the one-time owner procedure stays founder-only and uses supported CLI flags", () => {
+  const section = read(RUNBOOK).split("#### Proposed one-time founder current-owner procedure")[1]
+    .split("Run this report-only check")[0];
+  assert.match(section, /conditional on live checks/);
+  assert.match(section, /actual current owner of every/);
+  assert.match(section, /live and catalog checks remain pending/);
+  assert.match(section, /never by copying an archive or a database\s+credential onto the Mac/);
+  assert.match(section, /--check-args/);
+  assert.match(section, /--expect-db test/);
+  assert.match(section, /--target psql/);
+  assert.match(section, /--load-report "\$LOAD_REPORT"/);
+  assert.match(section, /--scope "\$LOAD_SCOPE"/);
+  const cli = read(fileURLToPath(new URL("../../../apps/migration-loader/src/apply-uniques-command.ts", import.meta.url)));
+  assert.match(cli, /if \(common.checkArgs\)/);
+  assert.match(cli, /if \(step.kind !== "unique"\) continue/);
+  assert.match(section, /Founder only, after every condition/);
 });
