@@ -69,6 +69,23 @@ After at least one field group is Postgres-owned:
   `STREAMING` with `route_c_stale_since` null.
 - Conformance: `npm run test:rs0 -w @gogocash/sync-bridge` includes
   `reseed-staging.rs0` and `reseed-runbook.rs0`.
+- **I9 after re-seed / restore:** run `runErasureReplay` (#3390) with the
+  restore point (or `T_rb` wall time). Dry-run first; production apply needs
+  the plan digest confirmed. PASS only when `erased_subjects_present=0`.
+  Nest records erasures in Mongo `erasure_ledger` during the migration
+  window; replay syncs those rows into `sync.erasure_ledger` before apply.
+
+## What #3028's erasure-replay drill needs next
+
+With the replay built (#3390), the #3028 retention drill can:
+
+1. Plant a synthetic erased subject (ledger row + live Postgres user / `raw.docs`).
+2. Take or simulate a restore that brings the subject back while the Mongo
+   ledger (or a preserved `sync.erasure_ledger`) still holds the entry.
+3. Dry-run then apply `runErasureReplay` with the restore point.
+4. Assert `erased_subjects_present=0` and keep the value-free ledger draft.
+5. Still outstanding on #3028 itself: retention windows, dual-store I5/I5b
+   coverage beyond the I9 presence scan, and founder decision 5.
 
 ## Out of this runbook
 

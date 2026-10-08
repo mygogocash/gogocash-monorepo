@@ -61,6 +61,24 @@ CREATE TABLE IF NOT EXISTS sync.delete_log (
   PRIMARY KEY (ns, id, cluster_time)
 );
 
+-- Erasure ledger (plan §11.2; I9). User id (12-byte ObjectId) and keyed
+-- HMACs of email/phone only — never plaintext. I9 replays entries newer than
+-- a restore point; the dual-store scan checks this table for ids only.
+-- Re-recording the same (user_id, erased_at) is a no-op.
+CREATE TABLE IF NOT EXISTS sync.erasure_ledger (
+  user_id bytea NOT NULL CHECK (octet_length(user_id) = 12),
+  email_hmac bytea CHECK (email_hmac IS NULL OR octet_length(email_hmac) = 32),
+  phone_hmac bytea CHECK (phone_hmac IS NULL OR octet_length(phone_hmac) = 32),
+  erased_at timestamptz NOT NULL,
+  stores_completed text[] NOT NULL DEFAULT '{}',
+  recorded_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, erased_at)
+);
+
+-- No CREATE INDEX here: applySyncSchema's presence check only accepts
+-- CREATE SCHEMA / CREATE TABLE / ADD COLUMN (see header). An erased_at
+-- lookup index, if needed at scale, is created by the erasure module.
+
 -- Metadata only: never an event's documents or descriptions.
 CREATE TABLE IF NOT EXISTS sync.unmapped_events (
   seq bigserial PRIMARY KEY,

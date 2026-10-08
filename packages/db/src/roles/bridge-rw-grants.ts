@@ -34,6 +34,7 @@ const BRIDGE_TABLE_PRIVILEGES: Readonly<Record<string, readonly string[]>> = {
   "sync.checkpoint": ["SELECT", "INSERT", "UPDATE"],
   "sync.checkpoint_history": ["SELECT", "INSERT"],
   "sync.delete_log": ["INSERT"],
+  "sync.erasure_ledger": ["SELECT", "INSERT"],
   "sync.image_rebuilds": ["INSERT"],
   "sync.money_conversion_anomalies": ["SELECT", "INSERT", "UPDATE"],
   "sync.stream_counts": ["SELECT", "INSERT", "UPDATE"],

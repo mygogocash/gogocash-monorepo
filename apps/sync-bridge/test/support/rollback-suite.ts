@@ -127,9 +127,12 @@ export function rollbackSuite(makeSql: MakeFlipSql, engine: string): void {
       "founder via ops-run (Gate 2)",
       "founder (Gate 2)",
       "sync-bridge run (automatic)",
-      "no owner",
+      "founder via sync-bridge erasure-replay (Gate 2)",
     ]);
-    assert.match(formatSteps(first.steps)[8]!, /^step 9 PENDING \(no owner\): replay the erasure ledger \(I9\); 3016-FD-ERASURE/);
+    assert.match(
+      formatSteps(first.steps)[8]!,
+      /^step 9 PENDING \(founder via sync-bridge erasure-replay \(Gate 2\)\): replay the erasure ledger \(I9\); #3390/,
+    );
     assert.match(formatSteps(first.steps)[5]!, /#3042 S6/);
     assert.equal(await snapshot(f.h.sql), before);
 

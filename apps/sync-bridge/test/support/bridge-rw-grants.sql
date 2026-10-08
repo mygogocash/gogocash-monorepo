@@ -57,6 +57,10 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON raw.docs TO bridge_rw;
 GRANT INSERT ON sync.delete_log TO bridge_rw;
 GRANT INSERT ON sync.image_rebuilds TO bridge_rw;
 
+-- Erasure ledger (I9; #3390): append + read for dual-store scan evidence.
+-- Digest-gated replay apply runs as erasure_orchestrator (roles.sql), not here.
+GRANT SELECT, INSERT ON sync.erasure_ledger TO bridge_rw;
+
 -- Unmapped events are inserted by run and counted by export-evidence.
 GRANT SELECT, INSERT ON sync.unmapped_events TO bridge_rw;
 GRANT USAGE ON SEQUENCE sync.unmapped_events_seq_seq TO bridge_rw;

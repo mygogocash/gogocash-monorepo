@@ -65,12 +65,12 @@ describe("2026-10-07 gogocash-preview role snapshot", () => {
     expect(diff.privilegeDrift).toEqual([]);
     expect(diff.ok).toBe(true);
     expect(diff.counts).toMatchObject({
-      manifestRoles: 15,
-      observedRoles: 39,
+      manifestRoles: 16,
+      observedRoles: 40,
       allowlistedRoles: 24,
-      observedMemberships: 47,
+      observedMemberships: 49,
       allowlistedMemberships: 18,
-      creatorAdminGrants: 15,
+      creatorAdminGrants: 16,
       observedPrivileges: 0,
     });
     expect(diff.deferredPrivileges.length).toBe(
@@ -79,18 +79,18 @@ describe("2026-10-07 gogocash-preview role snapshot", () => {
     expect(formatRoleDiff(diff)[0]).toBe("role-diff: PASS");
   });
 
-  it("observes 15 manifest roles, 7 pscale_* roles and 16 pg_* roles", () => {
+  it("observes 16 manifest roles, 7 pscale_* roles and 16 pg_* roles", () => {
     const names = snapshot().roles.map((role) => role.name);
     const manifestNames = manifest().roles.map((role) => role.name);
     expect(names.filter((name) => manifestNames.includes(name))).toHaveLength(
-      15,
+      16,
     );
     expect(names.filter((name) => name.startsWith("pscale_"))).toEqual(
       PSCALE_ROLES,
     );
     expect(names.filter((name) => name.startsWith("pg_"))).toHaveLength(16);
     expect(names).toContain("postgres");
-    expect(names).toHaveLength(15 + 7 + 16 + 1);
+    expect(names).toHaveLength(16 + 7 + 16 + 1);
   });
 
   it("accepts every observed provider role and membership through a verified explicit entry", () => {

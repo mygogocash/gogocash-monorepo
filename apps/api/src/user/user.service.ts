@@ -88,6 +88,7 @@ import { PosthogPersonDeletionService } from 'src/analytics/posthog-person-delet
 import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
 import { ProductAccessService } from 'src/product-access/product-access.service';
 import { SpendImportService } from 'src/spend/spend-import.service';
+import { ErasureLedgerRecorder } from 'src/pdpa/erasure-ledger.recorder';
 import { PdpaExportRetentionService } from 'src/pdpa/pdpa-export-retention.service';
 import { PdpaConsentService } from 'src/pdpa/pdpa-consent.service';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
@@ -407,6 +408,13 @@ export class UserService {
      */
     @Optional()
     private readonly campaignInboxData?: CampaignInboxMemberDataService,
+    /**
+     * I9 erasure ledger (#3390). Optional so existing constructions keep
+     * working; missing recorder skips the append (logged) and never blocks
+     * the anonymize.
+     */
+    @Optional()
+    private readonly erasureLedger?: ErasureLedgerRecorder,
   ) {}
 
   /**
@@ -2307,6 +2315,14 @@ export class UserService {
       // Read before the write so the released grant can be logged. `find()`
       // above is unprojected, so the field is present.
       const releasedMyCashbackIds = resolveLinkedMyCashbackIds(user);
+      // Capture contacts for the I9 ledger HMAC before the anonymize clears them.
+      const ledgerEmail = typeof user.email === 'string' ? user.email : null;
+      const ledgerMobile =
+        typeof user.mobile === 'string'
+          ? user.mobile
+          : typeof user.verified_phone_e164 === 'string'
+            ? user.verified_phone_e164
+            : null;
 
       // First-party quest telemetry stores HMAC(actor) only — recompute and wipe.
       try {
@@ -2622,6 +2638,19 @@ export class UserService {
             .map(String)
             .join(', ')}`,
         );
+      }
+
+      // I9: append the erasure ledger after the anonymize committed so a
+      // Postgres restore cannot resurrect this subject without a replay.
+      // Failures are logged inside the recorder; they never roll back the
+      // anonymize (already committed).
+      if (this.erasureLedger) {
+        await this.erasureLedger.recordAccountErasure({
+          userId: user._id,
+          email: ledgerEmail,
+          mobile: ledgerMobile,
+          erasedAt: now,
+        });
       }
 
       // PH-1.3: enqueue the PostHog person-deletion job only AFTER the Mongo

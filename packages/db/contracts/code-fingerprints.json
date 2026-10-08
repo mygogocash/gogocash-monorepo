@@ -539,6 +539,16 @@
         }
       ]
     },
+    "erasure_ledger": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:0742de938d6c8655ca7db53ab0fa9d68d895b11b3992945276a0b6ec786539f7"
+        }
+      ]
+    },
     "expo_push_receipts": {
       "contract_version": 2,
       "transform_version": 0,

@@ -525,6 +525,46 @@ END;
 $fn$;
 CREATE TRIGGER "emailotpverifications__presence" BEFORE INSERT OR UPDATE ON "identity"."emailotpverifications" FOR EACH ROW EXECUTE FUNCTION "identity"."emailotpverifications__presence"();
 
+-- erasure_ledger (apps/api/src/pdpa/schemas/erasure-ledger.schema.ts#ErasureLedgerSchema)
+CREATE TABLE "identity"."erasure_ledger" (
+  id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
+  "__v" integer,
+  "email_hmac" bytea,
+  "email_hmac__subtype" smallint,
+  "erased_at" timestamptz(3),
+  "phone_hmac" bytea,
+  "phone_hmac__subtype" smallint,
+  "recorded_at" timestamptz(3),
+  "stores_completed_ejson" json,
+  "stores_completed" jsonb,
+  "stores_completed_state" text CHECK ("stores_completed_state" IN ('missing', 'null', 'empty', 'value')),
+  "user_id_ejson" json,
+  "user_id" jsonb,
+  "user_id_state" text CHECK ("user_id_state" IN ('missing', 'null', 'empty', 'value')),
+  _null_present text[] NOT NULL DEFAULT '{}',
+  _extra_ejson json,
+  _extra_bson bytea,
+  _extra jsonb,
+  _src_ts bigint,
+  _image_source text,
+  _migrated_at timestamptz(3),
+  _row_hash bytea
+);
+
+CREATE INDEX "erasure_ledger__erasure_ledger_erased_at" ON "identity"."erasure_ledger" ("erased_at");
+
+CREATE FUNCTION "identity"."erasure_ledger__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."email_hmac" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'email_hmac'); END IF;
+  IF NEW."erased_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'erased_at'); END IF;
+  IF NEW."phone_hmac" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'phone_hmac'); END IF;
+  IF NEW."recorded_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'recorded_at'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "erasure_ledger__presence" BEFORE INSERT OR UPDATE ON "identity"."erasure_ledger" FOR EACH ROW EXECUTE FUNCTION "identity"."erasure_ledger__presence"();
+
 -- gogopass_billing_events (apps/api/src/customer-billing/schemas/gogopass-billing-ledger.schema.ts#GoGoPassBillingEventSchema)
 CREATE TABLE "identity"."gogopass_billing_events" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
