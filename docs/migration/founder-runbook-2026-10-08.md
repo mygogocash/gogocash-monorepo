@@ -35,8 +35,8 @@ export EVID="$HOME/.gogocash-evidence/2026-10-08"
 export DEPOT_ORG='<depot org>'
 export OPS_SVC='ops-run-preview'        # confirm the name in Railway (d4p checklist §10)
 export PS_ORG='<planetscale org>'
-export ATLAS_PROJECT_ID='<atlas project id>'   # step 8 only
-export ATLAS_CLUSTER='<atlas cluster name>'    # step 8 only
+export ATLAS_PROJECT_ID='<atlas project id>'   # step 9 only
+export ATLAS_CLUSTER='<atlas cluster name>'    # step 9 only
 # Postgres, preview: host, user and dbname from the Console Connect page. No password here.
 printf 'preview host: '; read -r PV_HOST
 printf 'preview user (exact): '; read -r PV_USER
@@ -51,16 +51,15 @@ unset PV_HOST PV_USER PV_DB
 | - | ------ | ---- | ----------- | ---------- |
 | 1 | K-D4 | Disconnect agent connectors; record the remaining names | nothing | 15 min |
 | 2 | ledger | Review and merge the decisions PR (your merge is the approval) | 1 | 20 min |
-| 3 | #3014/#3024 | Rotate the preview `postgres` credential | 1 | 10 min |
-| 4 | #3014 | Preview `roles:diff` snapshot (checklist step 8) | 3 | 20 min |
-| 5 | #3026 | `pg_trgm` on preview | 3 | 5 min |
-| 6 | #3033 | Preview index baseline (before any re-seed) | nothing | 15 min |
-| 7 | #3044 | Index diff and parity on the baseline | 6 | 20 min |
-| 8 | #3038/#3045 | Restore-drill dispatches with the G0-a fingerprint | 2 (D-0 merged) | 3–5 h of runs, 30 min hands-on |
-| 9 | #3030 | G0-b auth census, 7 UTC days | 2 | 45 min if retention ≥ 7 d; else 10 min/day for 7 days |
-| 10 | #3037 | Atlas: access logs, delete, remove the variable | 8 (a fresh drill PASS) | 1–1.5 h |
-| 11 | #3015 | Preview G6 role split | ops-run-preview image and service | 2–3 h |
-| 12 | #3013 | Preview G5 retention, then the weekly record | 11 and the G4 run id | 45 min, then 72 h before a weekly PASS |
+| 3 | #3014 | Preview `roles:diff` snapshot (checklist step 8) | 1 | 20 min |
+| 4 | #3026 | `pg_trgm` on preview | 1 | 5 min |
+| 5 | #3033 | Preview index baseline (before any re-seed) | nothing | 15 min |
+| 6 | #3044 | Index diff and parity on the baseline | 5 | 20 min |
+| 7 | #3038/#3045 | Restore-drill dispatches with the G0-a fingerprint | 2 (D-0 merged) | 3–5 h of runs, 30 min hands-on |
+| 8 | #3030 | G0-b auth census, 7 UTC days | 2 | 45 min if retention ≥ 7 d; else 10 min/day for 7 days |
+| 9 | #3037 | Atlas: access logs, delete, remove the variable | 7 (a fresh drill PASS) | 1–1.5 h |
+| 10 | #3015 | Preview G6 role split | ops-run-preview image and service | 2–3 h |
+| 11 | #3013 | Preview G5 retention, then the weekly record | 10 and the G4 run id | 45 min, then 72 h before a weekly PASS |
 | — | #3024 | Production G3 | G2 PASS and K-D4 | 2–3 h |
 
 Dependencies that must hold:
@@ -88,24 +87,12 @@ it, or open a follow-up entry `k-d4-connector-scope` (TEMPLATE.md,
 `environment: production`, `plan_digest: none`, `run_id: dashboard`,
 `post_counts: connectors_remaining=<n>`, `result: PASS`).
 
-## 2. #3014 / #3024: preview credential and `roles:diff` (30 min)
+## 2. #3014: preview `roles:diff` (20 min)
 
-Rotate the default role first, because an agent session used it on
-2026-10-07. Nothing else uses the preview `postgres` password yet. The
-`pscale` session needs agent local-exec off (step 1).
-
-```sh
-# UNVERIFIED: read `pscale role reset-default --help` first.
-pscale auth login
-pscale role reset-default --help
-( umask 077; set +x; pscale role reset-default gogocash-preview main --org "$PS_ORG" --format json --force > "$HOME/.d4p-credential.tmp" ); echo "exit $?"
-# Move the new password into the password manager (break-glass entry), then:
-rm -f "$HOME/.d4p-credential.tmp"
-pscale auth logout
-```
-
-Connect (psql prompts for the password) and run checklist step 8, from the
-repository root at `main`:
+Preview credential rotation waived by founder 2026-10-08. Connect (psql
+prompts for the password) and run checklist step 8, from the repository
+root at `main`. Agent local-exec stays off while the credential is open
+(step 1).
 
 ```sh
 psql "$PGCONN" -X -At -c 'SHOW server_version;'          # want 18.6
@@ -123,10 +110,10 @@ shasum -a 256 "$EVID/d4p-role-snapshot.json" "$EVID/d4p-role-diff.json"
 - **FAIL:** stop. Do not drop a provider role. Send the agent only the
   value-free names under `extra_roles` and `extra_memberships`, for an
   allowlist PR.
-- **K-D4 condition 3** is this PASS: no role beyond the manifest and the
+- **K-D4 condition 2** is this PASS: no role beyond the manifest and the
   allowlist.
 
-Also check K-D4 condition 4, names only: open the `gogocash-preview`
+Also check K-D4 condition 3, names only: open the `gogocash-preview`
 branches and service tokens in the Console, and confirm that every one is
 yours.
 
@@ -134,8 +121,8 @@ Ledger: edit `entries/2026-10-07-d4p-create-preview-database.md`.
 
 - `post_counts: roles_diff=PASS missing=0 extra=0 attribute_drift=0 membership_drift=0 snapshot_sha256=<64-hex>`
 - `result: PASS`
-- In the body: the rotation date, the evidence keys, and "agent
-  local-exec off".
+- In the body: the evidence keys, "Preview credential rotation waived by
+  founder 2026-10-08", and "agent local-exec off".
 
 ## 3. #3026: `pg_trgm` on preview (5 min)
 
@@ -269,7 +256,7 @@ Ledger: `entries/<date>-g0b-auth-census.md`, from section 5.
 ## 8. #3037: delete the legacy Atlas copy (1–1.5 h; after a fresh drill PASS)
 
 Precondition: a restore-drill PASS no older than 7 days, taken before the
-deletion. That is the step 6 newest-archive run, or the Monday 2026-10-05
+deletion. That is the step 7 newest-archive run, or the Monday 2026-10-05
 scheduled run, which is valid until 2026-10-12 12:00 ICT. Record its run id
 first. The agent never deletes anything here.
 
