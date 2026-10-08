@@ -1,0 +1,47 @@
+name: PR Body
+
+# Fail when a PR body would auto-close an issue (including negated
+# "does not close #N" forms) or signal do-not-merge in prose that GitHub Free
+# cannot enforce. Automerge only merges when every check is green, so a red
+# check here stops automation even though a human can still click Merge.
+#
+# Reads the pull_request payload from GITHUB_EVENT_PATH only — no API call,
+# no secrets. Link issues with `Refs #N`; hold merges with draft state or the
+# `do-not-merge` label.
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-body-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: PR body · Refs only · no do-not-merge prose
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+          # The pinned action caches by default when package.json names a
+          # packageManager, which the root package.json does.
+          package-manager-cache: false
+
+      # Hidden code FIRST (#2785): the scan reads files with node and git only.
+      - name: Hidden code (before anything executes)
+        run: node scripts/check-hidden-code.mjs
+
+      # Zero npm dependencies: node runs the committed script directly against
+      # GITHUB_EVENT_PATH (body + labels from the pull_request payload).
+      - name: Lint PR body
+        run: node scripts/check-pr-body.mjs

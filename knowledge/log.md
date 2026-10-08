@@ -8,6 +8,11 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-10-08** — [pr-body](./practice/pr-body.md): PR bodies must use only
+  `Refs #N`. Depot `pr-body.yml` fails on closing keywords (including negated
+  forms) and do-not-merge prose; hold merges with draft state or the
+  `do-not-merge` label.
+
 - **2026-10-07** — Expo admin `apps/admin-native` deleted. Next.js
   [admin](./admin/index.md) is the only admin. Native-session API kill
   switches remain fail-closed
