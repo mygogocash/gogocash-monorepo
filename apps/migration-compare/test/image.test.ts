@@ -637,6 +637,9 @@ test("the README documents the image, the Railway cron as UNVERIFIED, and no lon
   const notBuilt = /## Not built (.*)$/.exec(readme)?.[1] ?? "";
   assert.notEqual(notBuilt, "");
   assert.doesNotMatch(notBuilt, /The Dockerfile, the Railway service/, "the Dockerfile is built now");
+  assert.doesNotMatch(notBuilt, /it runs only the local provider until/, "K16 planetscale provider is wired");
+  assert.match(notBuilt, /canary-plant\.mjs/);
+  assert.match(notBuilt, /COMPARE_CANARY_MONGO_URI/);
 });
 
 // ---------------------------------------------------------------------------

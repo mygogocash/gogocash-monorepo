@@ -60,6 +60,7 @@ function fakeApi(options: { failAt?: Step; restoredSeq?: bigint | null } = {}): 
       calls.push(`setRolePassword ${input.branchId} ${input.role}`);
       passwords.push(input.password.reveal());
       maybeFail("setRolePassword");
+      return { password: input.password };
     },
     async connect(input) {
       calls.push(`connect ${input.branchId} ${input.role}`);

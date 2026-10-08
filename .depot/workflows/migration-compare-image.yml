@@ -12,12 +12,13 @@ name: Migration Compare Image
 #   runs from the copied install; the runner refuses no environment (exit 2)
 #   and any argument (exit 2, a connection string unechoed), and the CLI
 #   refuses a connection string as an argument (exit 2, unechoed);
-#   COMPARE_PROVIDER=planetscale and the CLI's --provider planetscale exit 4
-#   (provider-unverified); a full synthetic configuration without the canary
-#   public key is refused before the store is built (exit 2, no record), and
-#   with a synthetic public key and no network the store cannot be reached,
-#   and the run records exit 70, reason r2-list-failed, echoing no
-#   credential, account id, bucket or connection string; no test files, lockfile, npm config, compiler, PGlite, mongodb
+#   COMPARE_PROVIDER=planetscale and the CLI's --provider planetscale without
+#   COMPARE_PLANETSCALE_* exit 2 (config-missing); a full synthetic
+#   configuration without the canary public key is refused before the store
+#   is built (exit 2, no record), and with a synthetic public key and no
+#   network the store cannot be reached, and the run records exit 70, reason
+#   r2-list-failed, echoing no credential, account id, bucket or connection
+#   string; no test files, lockfile, npm config, compiler, PGlite, mongodb
 #   driver, scanner, curl or unzip is in the image, nothing under /app is
 #   writable by uid 10001, and /tmp is;
 # - one synthetic night through the image: test/support/night-fixture.ts
@@ -210,11 +211,12 @@ jobs:
             exit 1
           fi
 
-          # 6. The PlanetScale provider is refused until K16 (exit 4,
-          # provider-unverified): the runner's variable and the CLI's flag.
+          # 6. The PlanetScale provider (K16) refuses without its token config
+          # (exit 2), never echoes a secret, and never opens a network call:
+          # the runner's variable and the CLI's flag.
           if docker run --rm --network none --env COMPARE_PROVIDER=planetscale "$image" 2>"$err"; then code=0; else code=$?; fi
-          if ! { [ "$code" -eq 4 ] && grep -qF 'migration-compare-nightly: refused: provider-unverified' "$err"; }; then
-            echo "::error::COMPARE_PROVIDER=planetscale exited $code; expected 4, provider-unverified"
+          if ! { [ "$code" -eq 2 ] && grep -qE 'COMPARE_PROVIDER|COMPARE_DATABASE|COMPARE_PLANETSCALE|COMPARE_SNAPSHOT|COMPARE_ENVIRONMENT|COMPARE_ARCHIVE|COMPARE_MANIFEST|COMPARE_PG_URL|COMPARE_CANARY' "$err"; }; then
+            echo "::error::COMPARE_PROVIDER=planetscale exited $code; expected 2, a missing-config refusal"
             exit 1
           fi
           if docker run --rm --network none --entrypoint node "$image" /app/apps/migration-compare/bin/migration-compare.ts night \
@@ -222,8 +224,8 @@ jobs:
             --sha256-file /nonexistent/archive.gz.sha256 --manifest /nonexistent/manifest.json \
             --signature /nonexistent/manifest.sig --out /tmp/outcome.json --provider planetscale --database gogocash \
             2>"$err"; then code=0; else code=$?; fi
-          if ! { [ "$code" -eq 4 ] && grep -qF 'migration-compare: refused: provider-unverified' "$err"; }; then
-            echo "::error::the CLI with --provider planetscale exited $code; expected 4, provider-unverified"
+          if ! { [ "$code" -eq 2 ] && grep -qF 'COMPARE_PLANETSCALE_*: config-missing' "$err"; }; then
+            echo "::error::the CLI with --provider planetscale exited $code; expected 2, COMPARE_PLANETSCALE_* config-missing"
             exit 1
           fi
 
@@ -287,7 +289,7 @@ jobs:
             if [ ! -w /tmp ]; then echo "::error::uid 10001 cannot write /tmp"; exit 1; fi
           '
 
-          echo "migration-compare image smoke: uid 10001, no exposed port, exec-form runner entry with no CMD; aws-cli 2.22.35 runs; refusals exit 2 (no environment, an argument, a URL argument to the CLI, no canary public key before the store) and 4 (planetscale by variable and by flag); an unreachable store is recorded as exit 70 r2-list-failed with nothing echoed; no test, lockfile, compiler, mongodb driver or curl; /app read-only to the compare user." >> "$GITHUB_STEP_SUMMARY"
+          echo "migration-compare image smoke: uid 10001, no exposed port, exec-form runner entry with no CMD; aws-cli 2.22.35 runs; refusals exit 2 (no environment, an argument, a URL argument to the CLI, planetscale without COMPARE_PLANETSCALE_*, no canary public key before the store); an unreachable store is recorded as exit 70 r2-list-failed with nothing echoed; no test, lockfile, compiler, mongodb driver or curl; /app read-only to the compare user." >> "$GITHUB_STEP_SUMMARY"
 
       # The image's real night path, with no network: the CLI's night on the
       # local snapshot provider against a postgres:18 sidecar over

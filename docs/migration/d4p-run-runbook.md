@@ -40,9 +40,9 @@ until its slice merges or its spike or rehearsal records a result.
 | The images of `sync-bridge`, `ops-run` and `migration-loader` | Section 1 | Built; only a founder dispatch of [`migration-image-publish.yml`](../../.depot/workflows/migration-image-publish.yml) publishes one (#3251, Gate 2) |
 | Where `archive-meta` runs | Section 4 | Built: `migration-loader archive-meta --archive` in the loader image (copies `packages/data-model/bin/archive-meta.ts`); checkout runner `node packages/data-model/bin/archive-meta.ts` remains |
 | The preview seeding archive (`mongo-backup-preview`) | Section 4 | No service, and no issue owns it ([checklist §10](./d4p-preview-checklist.md#10-preview-railway-service-plan-text-only)) |
-| The nightly compare's PlanetScale point-in-time provider | Sections 7 and 11 | Pending (#3017): the CLI refuses `--provider planetscale` (exit 4) until spikes S4 and S5, the G3 checklist and decision 11. No image or service |
-| Canary planting through the bridge, and its revert | Section 7 | Pending (#3017); `canary plan`, `sign` and `verify` are built (#3262) |
-| The gated preview workload mode | Sections 3 and 7 | Pending (#3014). `scripts/migration/d4p-workload.mjs` refuses any target that is not loopback (exit 4) |
+| The nightly compare's PlanetScale point-in-time provider | Sections 7 and 11 | Built (#3017 K16): `--provider planetscale` / `COMPARE_PROVIDER=planetscale` with `COMPARE_PLANETSCALE_*`. Image and nightly runner exist (#3275); founder deploy, spikes S4/S5 and decision 11 / G3 token scoping remain |
+| Canary planting through the bridge, and its revert | Section 7 | Plan/sign/verify/revert built (#3262); `scripts/migration/canary-plant.mjs` plants when `COMPARE_CANARY_MONGO_URI` is set (3017-F-canary decides custody). Bridge withheld-event hook exists; who runs plant/revert nightly is founder |
+| The gated preview workload mode | Sections 3 and 7 | Built off-by-default (#3017): `--allow-preview` plus `D4P_WORKLOAD_ALLOW_PREVIEW=1` skips the loopback host check; foreign databases and `mongodb+srv` stay refused. Default still loopback-only (exit 4) |
 | The transaction-site journeys through preview | Section 11 | Pending (#3014 follow-up) |
 | `bridge_rw`'s table grants in the role manifest | Sections 5 and 6 | Generated into `roles.sql` (#3026); existence-guarded until the objects exist. Re-apply `roles.sql` after the load (section 5) so they attach |
 | Load-window CREATE for `etl_loader` | Section 5 | Built: `packages/db/roles/etl-load-open.sql`, `etl-load-defaults.sql`, `etl-load-close.sql`. Standing `roles.sql` still grants USAGE only |
@@ -179,10 +179,11 @@ as one quoted argument, with `OPS_RUN_MONGO_URI` naming the database
 
    Ledger `images-on`, one entry per database, with its `plan_digest`, its
    `database` and its `applied_at`.
-5. **A sample of writes**: updates, replaces and deletes on the target. The
-   gated preview workload mode is pending (#3014); until it lands the sample
-   is preview app journeys the founder runs. Write nothing else meanwhile:
-   the pre-image totals are server-wide.
+5. **A sample of writes**: updates, replaces and deletes on the target. Prefer
+   the gated preview workload (`--allow-preview` plus
+   `D4P_WORKLOAD_ALLOW_PREVIEW=1` against a throwaway `d4p_workload_*`-only
+   target); otherwise preview app journeys the founder runs. Write nothing
+   else meanwhile: the pre-image totals are server-wide.
 6. **The post-apply record.** `ops-run preimage-storage --environment preview
    --post-apply` PASSes when every regular collection has images. The
    difference between the two records is the storage impact; the check does
@@ -403,15 +404,15 @@ database or branch.
    [the local workload proof](./d4p-preview-checklist.md#12-local-workload-proof)).
 3. **The nightly compare**: one `d4-compare-night/v1` file per night from
    `migration-compare night --evidence-out compare-night-preview-<night>.json
-   --environment preview` ([CLI](../../apps/migration-compare/README.md#cli)).
-   It cannot run on `gogocash-preview` until the PlanetScale provider and
-   canary planting land (section 0). Measure S4 and S5 first
+   --environment preview` with `--provider planetscale` (or the nightly
+   runner with `COMPARE_PROVIDER=planetscale`) once the founder has set
+   `COMPARE_PLANETSCALE_*`, planted canaries (`COMPARE_CANARY_MONGO_URI` /
+   3017-F-canary) and measured S4/S5
    ([§7.5](#75-s4s5-planetscale-pitr-onto-a-throwaway-branch-gate-2)) with the
    [spike harness](../../apps/migration-compare/README.md#spike-harness-s4-and-s5)
    (`apps/migration-compare/spike/pitr/spike-pitr.ts`, #3240) on a throwaway
-   PlanetScale database, as its README requires, never on `gogocash-preview`:
-   its writer creates its own markers table and needs a fresh database per
-   run.
+   PlanetScale database, never on `gogocash-preview`: its writer creates its
+   own markers table and needs a fresh database per run.
 4. **Optional preview pg_dump restore drill** (founder dispatch only): once a
    preview `pg_dump -Fc` producer writes to the preview-only R2 bucket,
    dispatch [`.depot/workflows/pg-restore-drill-preview.yml`](../../.depot/workflows/pg-restore-drill-preview.yml)

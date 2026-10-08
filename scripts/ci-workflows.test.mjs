@@ -2194,8 +2194,8 @@ test('the migration-compare image build, smoke and synthetic night run in their 
   assert.match(smoke, /docker run --rm --network none --entrypoint id "\$image" -u\)" != "10001"/);
   assert.match(smoke, /docker run --rm --network none --entrypoint aws "\$image" --version 2>&1\)"/);
   assert.match(smoke, /"aws-cli\/2\.22\.35 "\*\) ;;/);
-  // Refusals: no environment, an argument, a URL argument to the CLI (exit
-  // 2); planetscale by variable and by flag (exit 4).
+  // Refusals: no environment, an argument, a URL argument to the CLI, and
+  // planetscale without its token config (exit 2).
   assert.match(smoke, /docker run --rm --network none "\$image" 2>"\$err"/, 'no environment at all');
   assert.match(smoke, /grep -qF 'migration-compare-nightly: COMPARE_PROVIDER is not set' "\$err"/);
   assert.match(smoke, /docker run --rm --network none "\$image" "\$COMPARE_PG_URL" 2>"\$err"/, 'an argument to the runner');
@@ -2204,10 +2204,11 @@ test('the migration-compare image build, smoke and synthetic night run in their 
   assert.match(smoke, /grep -qF 'a URL or connection string was passed as an argument \(not echoed\)' "\$err"/);
   assert.equal((smoke.match(/! grep -q 'not-a-secret' "\$err"/g) ?? []).length, 3, 'both argument cases and the missing canary key check the marker is not echoed');
   assert.match(smoke, /docker run --rm --network none --env COMPARE_PROVIDER=planetscale "\$image" 2>"\$err"/);
-  assert.match(smoke, /grep -qF 'migration-compare-nightly: refused: provider-unverified' "\$err"/);
+  assert.match(smoke, /grep -qE 'COMPARE_PROVIDER\|COMPARE_DATABASE\|COMPARE_PLANETSCALE\|COMPARE_SNAPSHOT\|COMPARE_ENVIRONMENT\|COMPARE_ARCHIVE\|COMPARE_MANIFEST\|COMPARE_PG_URL\|COMPARE_CANARY' "\$err"/);
   assert.match(smoke, /--out \/tmp\/outcome\.json --provider planetscale --database gogocash/);
-  assert.match(smoke, /grep -qF 'migration-compare: refused: provider-unverified' "\$err"/);
-  for (const code of ['2', '4']) assert.match(smoke, new RegExp(`\\[ "\\$code" -eq ${code} \\]`));
+  assert.match(smoke, /grep -qF 'COMPARE_PLANETSCALE_\*: config-missing' "\$err"/);
+  assert.match(smoke, new RegExp('\\[ "\\$code" -eq 2 \\]'));
+  assert.doesNotMatch(smoke, new RegExp('\\[ "\\$code" -eq 4 \\]'));
   // Main's variables are checked before the store: a full configuration
   // without the canary public key exits 2 with no record and no aws call.
   assert.match(smokeStep, /^ {10}COMPARE_CANARY_PUBLIC_KEY_FILE: "\/compare-key\/canary\.pub\.pem"$/m);

@@ -4,8 +4,9 @@
 //
 //   1. refuse any argument and any unusable configuration before anything is
 //      fetched: its own variables, and main's with main's own rules
-//      (src/service/config.ts) (exit 2; `COMPARE_PROVIDER=planetscale` and an
-//      enabled fallback exit 4). A set COMPARE_REGISTER_FILE is passed as
+//      (src/service/config.ts) (exit 2; an enabled fallback exits 4).
+//      COMPARE_PROVIDER is local (with COMPARE_SNAPSHOT) or planetscale
+//      (K16, COMPARE_PLANETSCALE_*). A set COMPARE_REGISTER_FILE is passed as
 //      --register after the same loadDisposition checks main uses;
 //   2. list one night's prefix of the backup bucket, read-only, and pick the
 //      newest `mongo/<label>-<night>T<HHMMSS>Z.archive.gz` (none: exit 4,
@@ -174,9 +175,9 @@ async function writeDurably(path: string, text: string): Promise<void> {
 /**
  * One nightly run; returns the exit code: main's for a night it judged (0
  * COUNTING, 1 FAIL, 3 VOID, 4 REFUSED, 70 crash, 75 WAIT past the deadline),
- * 2 for a usage or configuration refusal, 4 for provider-unverified,
- * fallback-not-built or no archive, 70 for a store failure, a failed evidence
- * write, or a crash of the runner itself (which records nothing).
+ * 2 for a usage or configuration refusal, 4 for fallback-not-built or no
+ * archive, 70 for a store failure, a failed evidence write, or a crash of the
+ * runner itself (which records nothing).
  */
 export async function runNightly(argv: readonly string[], env: Env, deps: NightlyDeps): Promise<number> {
   const io = deps.io ?? processIo;
@@ -285,9 +286,10 @@ async function judgeNight(input: JudgeInput): Promise<NightResult> {
     "--out",
     paths.out,
     "--provider",
-    "local",
-    "--snapshot",
-    config.snapshot,
+    config.provider,
+    ...(config.provider === "local" && config.snapshot !== null
+      ? ["--snapshot", config.snapshot]
+      : []),
     "--database",
     config.database,
     "--evidence-out",

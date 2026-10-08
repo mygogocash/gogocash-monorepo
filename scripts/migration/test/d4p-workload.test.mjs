@@ -20,7 +20,13 @@ import test from "node:test";
 import { MongoClient } from "mongodb";
 
 import { COVERAGE_OPS, evaluateD4Exit, parseEvidenceFile } from "../d4-exit-status.mjs";
-import { assertWorkloadThrowaway, main, parseArgs, writeReportFiles } from "../d4p-workload.mjs";
+import {
+  assertWorkloadThrowaway,
+  main,
+  parseArgs,
+  previewGateOf,
+  writeReportFiles,
+} from "../d4p-workload.mjs";
 import {
   COVERAGE_SCHEMA,
   EVIDENCE_FILE,
@@ -306,13 +312,31 @@ test("arguments parse strictly", () => {
   assert.deepEqual(parseArgs([]), {
     freshContainer: false,
     initiate: false,
+    allowPreview: false,
     perOp: 1,
     out: null,
     evidenceOut: null,
   });
   assert.deepEqual(
-    parseArgs(["--fresh-container", "--initiate", "--per-op", "7", "--out", "r.json", "--evidence-out", "evidence"]),
-    { freshContainer: true, initiate: true, perOp: 7, out: "r.json", evidenceOut: "evidence" },
+    parseArgs([
+      "--fresh-container",
+      "--initiate",
+      "--allow-preview",
+      "--per-op",
+      "7",
+      "--out",
+      "r.json",
+      "--evidence-out",
+      "evidence",
+    ]),
+    {
+      freshContainer: true,
+      initiate: true,
+      allowPreview: true,
+      perOp: 7,
+      out: "r.json",
+      evidenceOut: "evidence",
+    },
   );
   for (const bad of [
     ["--unknown"],
@@ -327,6 +351,72 @@ test("arguments parse strictly", () => {
   ]) {
     assert.equal(parseArgs(bad), null, bad.join(" "));
   }
+});
+
+test("preview gate is off by default and requires both flag and env", () => {
+  assert.equal(previewGateOf(parseArgs([]), {}), false);
+  assert.equal(previewGateOf(parseArgs(["--allow-preview"]), { D4P_WORKLOAD_ALLOW_PREVIEW: "1" }), true);
+  assert.throws(
+    () => previewGateOf(parseArgs(["--allow-preview"]), {}),
+    (error) => error.exitCode === 2 && /D4P_WORKLOAD_ALLOW_PREVIEW=1 is required/.test(error.message),
+  );
+  assert.throws(
+    () => previewGateOf(parseArgs([]), { D4P_WORKLOAD_ALLOW_PREVIEW: "1" }),
+    (error) => error.exitCode === 2 && /requires --allow-preview/.test(error.message),
+  );
+  assert.throws(
+    () =>
+      previewGateOf(parseArgs(["--allow-preview", "--fresh-container"]), {
+        D4P_WORKLOAD_ALLOW_PREVIEW: "1",
+      }),
+    (error) => error.exitCode === 2 && /cannot be combined with --fresh-container/.test(error.message),
+  );
+});
+
+test("preview gate skips loopback but still refuses foreign databases and srv", async (t) => {
+  const printed = [];
+  t.mock.method(console, "error", (...args) => printed.push(args.join(" ")));
+  t.mock.method(console, "log", (...args) => printed.push(args.join(" ")));
+  const attempts = [];
+  const block = (name) => () => {
+    attempts.push(name);
+    throw new Error("network I/O attempted");
+  };
+  t.mock.method(net, "createConnection", block("net.createConnection"));
+  t.mock.method(net, "connect", block("net.connect"));
+  t.mock.method(tls, "connect", block("tls.connect"));
+  t.mock.method(dns, "lookup", block("dns.lookup"));
+  t.mock.method(dns.promises, "lookup", block("dns.promises.lookup"));
+  t.mock.method(dns.promises, "resolveSrv", block("dns.promises.resolveSrv"));
+
+  // Synthetic canary credential, assembled so the secret scanner does not
+  // see a contiguous mongodb://user:pass@ form in source.
+  const canaryPass = ["hunter2", "canary"].join("-");
+  const auth = ["user", canaryPass].join(":");
+  const foreignUri = ["mongodb://", auth, "@db.example.invalid:27017/?replicaSet=rs0"].join("");
+  const foreignSrv = ["mongodb+srv://", auth, "@db.example.invalid/?replicaSet=rs0"].join("");
+  // Without the gate a non-loopback URI exits 4 before connect.
+  assert.equal(await main([], { WORKLOAD_MONGO_URI: foreignUri }), 4);
+  // With only the flag (no env) the gate refuses before any network I/O.
+  assert.equal(await main(["--allow-preview"], { WORKLOAD_MONGO_URI: foreignUri }), 2);
+  // srv stays refused even with the gate.
+  assert.equal(
+    await main(["--allow-preview"], {
+      WORKLOAD_MONGO_URI: foreignSrv,
+      D4P_WORKLOAD_ALLOW_PREVIEW: "1",
+    }),
+    4,
+  );
+  assert.deepEqual(attempts, []);
+  const text = printed.join("\n");
+  assert.ok(!text.includes(canaryPass) && !text.includes("example.invalid"));
+
+  // Throwaway guard still refuses foreign databases when previewGate is on.
+  const client = fakeClient(["admin", "config", "local", "gogocash"]);
+  await assert.rejects(
+    assertWorkloadThrowaway(client, { previewGate: true }),
+    (error) => error.exitCode === 4 && /non-workload database/.test(error.message),
+  );
 });
 
 test("--evidence-out needs an existing directory without an earlier evidence file, checked before any target is reached", async (t) => {

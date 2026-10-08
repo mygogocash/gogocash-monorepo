@@ -196,12 +196,20 @@ test("NODE_TLS_REJECT_UNAUTHORIZED=0 exits 2 before any connection: it would tur
   assert.match(text, /NODE_TLS_REJECT_UNAUTHORIZED/);
 });
 
-test("the PlanetScale provider is refused (exit 4): every capability is UNVERIFIED", async () => {
+test("the PlanetScale provider refuses missing COMPARE_PLANETSCALE_* (exit 2), value-free", async () => {
   const argv = replaced("--provider", "planetscale");
   argv.splice(argv.indexOf("--snapshot"), 2);
   const { code, text } = await run(argv, { COMPARE_PG_URL: PG_SENTINEL, COMPARE_CANARY_PUBLIC_KEY_FILE: keyFile });
-  assert.equal(code, EXIT.REFUSED);
-  assert.match(text, /provider-unverified/);
+  assert.equal(code, EXIT.USAGE);
+  assert.match(text, /COMPARE_PLANETSCALE_\*: config-missing/);
+  assert.ok(!text.includes(PG_SENTINEL));
+});
+
+test("--snapshot is refused with --provider planetscale", async () => {
+  const argv = replaced("--provider", "planetscale");
+  const { code, text } = await run(argv, { COMPARE_PG_URL: PG_SENTINEL, COMPARE_CANARY_PUBLIC_KEY_FILE: keyFile });
+  assert.equal(code, EXIT.USAGE);
+  assert.match(text, /--snapshot is only valid with --provider local/);
 });
 
 test("the fallback flag: invalid exits 2; enabled with a ledger entry exits 4 (not built)", async () => {

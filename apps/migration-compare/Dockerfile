@@ -7,11 +7,11 @@
 # migration-image-publish.yml publishes it: pushed by digest, Trivy on that
 # exact digest, then tagged. Nothing deploys it: the Railway service, its
 # variables and its config are founder deploy steps (G7, G2), and production
-# use also waits on the PlanetScale point-in-time provider (K16); until then
-# the runner refuses COMPARE_PROVIDER=planetscale and runs only the local
-# snapshot provider. .depot/workflows/migration-compare-image.yml builds the
-# image on the runner (never pushed), smoke-tests it with no network and runs
-# one synthetic COUNTING night through it against a networkless postgres:18.
+# use takes COMPARE_PROVIDER=local (exported snapshot) or planetscale (K16
+# PITR branch API via COMPARE_PLANETSCALE_*).
+# .depot/workflows/migration-compare-image.yml builds the image on the runner
+# (never pushed), smoke-tests it with no network and runs one synthetic
+# COUNTING night through it against a networkless postgres:18.
 #
 # What runs: `node bin/migration-compare-nightly.ts` (the exec-form
 # ENTRYPOINT; there is no CMD, because the runner refuses any argument). It

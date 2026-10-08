@@ -280,6 +280,22 @@ code is printed, as the night prints it), 2 for a usage or configuration
 error (nothing is written) and 70 for a crash. Who holds the signing key,
 signs nightly and plants the canaries is founder item 3017-F-canary.
 
+Planting (opt-in, outside the compare image — no mongodb driver there):
+
+```bash
+COMPARE_CANARY_MONGO_URI='mongodb://…' \
+  node scripts/migration/canary-plant.mjs --plan plan.json [--out receipt.json]
+COMPARE_CANARY_MONGO_URI='…' \
+  node scripts/migration/canary-plant.mjs --plan plan.json --dry-run
+```
+
+`--dry-run` prints a value-free receipt (`gogocash-compare-canary-plant/v1`:
+`ns`, `night`, mode `counts`, `applied: 0`) and never connects. A live plant
+applies the plan's insert/update/delete sequence to `<database>.sync_canary`
+and prints the same receipt with `applied`. Exit 0 planted (or dry-run), 2
+usage, 4 refused (missing URI / bad plan / no mongodb driver), 1 plant
+failure. The URI name is fixed; who holds the secret is 3017-F-canary.
+
 ### Disposition register
 
 A bridge that applies the disposition register writes
@@ -395,8 +411,11 @@ node apps/migration-compare/bin/migration-compare.ts night \
 unset COMPARE_PG_URL
 ```
 
-`--provider planetscale` is refused (exit 4, `provider-unverified`), and any
-`--*url*` flag or URL-shaped argument is refused without echo (exit 2).
+`--provider planetscale` needs `COMPARE_PLANETSCALE_ORG`, `COMPARE_PLANETSCALE_DATABASE`,
+`COMPARE_PLANETSCALE_TOKEN_ID` and `COMPARE_PLANETSCALE_TOKEN` (or
+`COMPARE_PLANETSCALE_TOKEN_FILE`); missing any of those is exit 2
+(`COMPARE_PLANETSCALE_*: config-missing`). Any `--*url*` flag or URL-shaped
+argument is refused without echo (exit 2).
 `--register` and `--register-status` apply the disposition register (see
 [Disposition register](#disposition-register); with a register that has an
 `hmac` row, also export `COMPARE_HMAC_KEY_FILE`). The outcome
@@ -432,7 +451,7 @@ Exit codes:
 | 1    | FAIL: a diff that no canary explains, a truncated diff list, or a raw.docs row that is v1-equal to the truth but not byte-exact.                                                                                                                                                                 |
 | 2    | Usage or configuration error, including a `COMPARE_PG_URL` the verify-full guard refuses (see `COMPARE_PG_URL` above), `NODE_TLS_REJECT_UNAUTHORIZED=0`, or a disposition register or HMAC key file the compare cannot use, refused before any connection.                                       |
 | 3    | VOID: an incomplete run, no valid manifest, a missed canary or an unresolved document; the night proves nothing.                                                                                                                                                                                 |
-| 4    | REFUSED: no valid compare point (`NO_T0`, `HISTORY_NOT_MONOTONIC`, `BEFORE_HISTORY`, `WINDOW_EMPTY`, `OUT_OF_RETENTION`), a seq-guard refusal (`SEQ_MISMATCH`, `HISTORY_EMPTY`), `archive-sha-mismatch`, `provider-unverified` or `fallback-not-built`.                                          |
+| 4    | REFUSED: no valid compare point (`NO_T0`, `HISTORY_NOT_MONOTONIC`, `BEFORE_HISTORY`, `WINDOW_EMPTY`, `OUT_OF_RETENTION`), a seq-guard refusal (`SEQ_MISMATCH`, `HISTORY_EMPTY`), `archive-sha-mismatch` or `fallback-not-built`.                                          |
 | 70   | Crash: an unexpected error, including a document the disposition register cannot dispose and a D1 table or column the typed check cannot read; only its name and code are printed. Nothing is recorded (except the outcome, when only the evidence write failed) and the dead-man is not pinged. |
 | 75   | WAIT: `BRIDGE_BEHIND` or `TOO_RECENT`; retry later.                                                                                                                                                                                                                                              |
 
@@ -444,8 +463,8 @@ them and runs the same night in process:
 
 1. It refuses any argument (exit 2, not echoed) and any unusable variable
    below (exit 2, the variable named, the value never), and
-   `COMPARE_PROVIDER=planetscale` (exit 4, `provider-unverified`), before
-   anything is fetched. main's variables are checked here too, with main's
+   an incomplete `COMPARE_PLANETSCALE_*` set when `COMPARE_PROVIDER=planetscale`
+   (exit 2), before anything is fetched. main's variables are checked here too, with main's
    own rules and exit codes, so a misconfigured service never downloads the
    archive just to refuse it: `COMPARE_PG_URL` (`sslmode=verify-full`),
    `COMPARE_CANARY_PUBLIC_KEY_FILE` (set, readable, an Ed25519 public key),
@@ -501,8 +520,16 @@ the night unchanged):
 
 | Variable                        | Purpose                                                                                                                                                                                                                  |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `COMPARE_PROVIDER`              | Required. `local` (the only provider built); `planetscale` is refused with exit 4 until K16.                                                                                                                             |
-| `COMPARE_SNAPSHOT`              | Required with `local`: the exported snapshot id.                                                                                                                                                                         |
+| `COMPARE_PROVIDER`              | Required. `local` (exported snapshot) or `planetscale` (K16 PITR branch API; needs `COMPARE_PLANETSCALE_*`).                                                                                                               |
+| `COMPARE_SNAPSHOT`              | Required with `local`: the exported snapshot id. Refused with `planetscale`.                                                                                                                                               |
+| `COMPARE_PLANETSCALE_ORG`       | Required with `planetscale`: PlanetScale organization slug.                                                                                                                                                              |
+| `COMPARE_PLANETSCALE_DATABASE`  | Required with `planetscale`: database slug (preview or production).                                                                                                                                                      |
+| `COMPARE_PLANETSCALE_TOKEN_ID`  | Required with `planetscale`: service token id.                                                                                                                                                                           |
+| `COMPARE_PLANETSCALE_TOKEN`     | Required with `planetscale` unless `COMPARE_PLANETSCALE_TOKEN_FILE` is set: the service token. Never printed. Decision 11 / G3 scoping is provisional.                                                                  |
+| `COMPARE_PLANETSCALE_TOKEN_FILE`| Alternative to `COMPARE_PLANETSCALE_TOKEN`: absolute path of a mode-0600 file holding the token.                                                                                                                          |
+| `COMPARE_PLANETSCALE_PARENT_BRANCH` | Optional with `planetscale`; default `main`.                                                                                                                                                                          |
+| `COMPARE_PLANETSCALE_CLUSTER_SIZE`  | Optional with `planetscale`: restore-branch SKU; omit to inherit the parent.                                                                                                                                          |
+| `COMPARE_CANARY_MONGO_URI`      | Canary planting only (`scripts/migration/canary-plant.mjs`). Founder item 3017-F-canary decides custody; never in the compare image.                                                                                      |
 | `COMPARE_DATABASE`              | Required: the database the bridge mirrors (`--database`).                                                                                                                                                                |
 | `COMPARE_ENVIRONMENT`           | Required: `preview` or `production` (`--environment` of the evidence).                                                                                                                                                   |
 | `COMPARE_ARCHIVE_LABEL`         | Required: the backup's `BACKUP_LABEL`, the `<env>` of `mongo/<env>-<stamp>.archive.gz`.                                                                                                                                  |
@@ -522,8 +549,9 @@ the night unchanged):
 The store is the pinned aws-cli 2.22.35 (`s3api list-objects-v2` and
 `get-object` only, with R2's checksum settings from
 `scripts/backup/mongo-r2-backup.sh`); a failure is `R2Error` with its code
-and exit status, never aws's output. Production use also needs the
-PlanetScale provider (K16); see [Not built](#not-built).
+and exit status, never aws's output. `COMPARE_PROVIDER=planetscale` uses the
+K16 PITR client (`src/point/planetscale-api.ts`); founder deploy still needs
+a scoped service token (decision 11 / G3) and spikes S4/S5.
 
 ## Service image
 
@@ -563,10 +591,11 @@ deployed from the repository.
 - **Proof:** [`migration-compare-image.yml`](../../.depot/workflows/migration-compare-image.yml)
   builds the image on the runner (never pushed) and smokes it with no
   network: no environment exits 2, an argument exits 2 unechoed,
-  `COMPARE_PROVIDER=planetscale` and the CLI's `--provider planetscale` exit
-  4, a full configuration without the canary public key exits 2 before the
-  store, and with a synthetic key a store it cannot reach is recorded as exit
-  70 with nothing echoed.
+  `COMPARE_PROVIDER=planetscale` and the CLI's `--provider planetscale`
+  without `COMPARE_PLANETSCALE_*` exit 2 (`config-missing`), a full
+  configuration without the canary public key exits 2 before the store, and
+  with a synthetic key a store it cannot reach is recorded as exit 70 with
+  nothing echoed.
   It then writes the synthetic night of `test/support/night-fixture.ts` with
   the image's own closure and runs it through the image's CLI against a
   networkless `postgres:18`, over `sslmode=verify-full` and an exported
@@ -577,8 +606,8 @@ deployed from the repository.
   with target `migration-compare` publishes it (pushed by digest, Trivy on
   that digest, then tagged). The Railway service, its variables (see
   [Nightly runner](#nightly-runner)) and the dead-man are founder deploy
-  steps (G7, G2), and production use also needs the PlanetScale provider
-  (K16).
+  steps (G7, G2). Set `COMPARE_PROVIDER=planetscale` (K16) with a scoped
+  service token once decision 11 / G3 is settled.
 
 ## Value-free output (plan §14.1)
 
@@ -601,21 +630,20 @@ a connection string:
 
 ## UNVERIFIED
 
-Everything PlanetScale-related is UNVERIFIED, and `src/point/planetscale.ts`
-names no endpoint, URL, CLI flag, header or field:
+PlanetScale restore behaviour that still needs a founder measurement on a
+throwaway database (the [spike harness](#spike-harness-s4-and-s5)):
 
 - restore time and the finest restore granularity, including whether a
   restore can land between two bridge groups, and whether a restore to time
   T includes a transaction that committed exactly at T (spike S4; see the
   accepted deviation under [Compare-point rules](#compare-point-rules));
 - branch creation time (spike S5);
-- the compare token's scoping (the G3 checklist) and the token itself
-  (decision 11);
-- that the restored branch opens read-only for `verify_ro`.
+- the compare token's scoping (the G3 checklist); decision 11 is provisional;
+- that the restored branch opens read-only for the role the compare creates.
 
-A `PitrBranchApi` implementation is written only after S4, S5 and the G3
-checklist confirm the real API. The S4 and S5 measurements are taken with the
-[spike harness](#spike-harness-s4-and-s5).
+The live `PitrBranchApi` client is `src/point/planetscale-api.ts` (K16). It
+talks to the documented PlanetScale REST API; the restored-seq guard still
+fails closed if a restore lands on the wrong side of a bridge group.
 
 ## Spike harness: S4 and S5
 
@@ -685,21 +713,26 @@ lines hold no value and can be kept as the spike's evidence.
 - The Railway service itself, its variables and the dead-man heartbeat
   (founder deploy steps; wait on G7 and G2). The image is built (see
   [Service image](#service-image)) and publishes only on a founder dispatch.
-- The nightly runner in production: it runs only the local provider until
-  K16, and needs the canary public key as a file in the service
-  (3017-F-canary decides where it lives). A disposition register is opt-in
-  (`COMPARE_REGISTER_FILE`); C4 is where the HMAC key file lives.
+- The canary public key as a file in the service (3017-F-canary decides
+  where it lives). A disposition register is opt-in (`COMPARE_REGISTER_FILE`);
+  C4 is where the HMAC key file lives.
 - Who holds the canary signing key and signs nightly without a founder step,
   and who plants and deletes the canaries in Mongo. `canary plan`, `sign`,
   `verify` and `revert` make, check and re-derive the ids; the bridge's
   withheld-event hook (`SYNC_BRIDGE_CANARY_PLAN_FILE`, apps/sync-bridge)
-  holds back one `sync_canary` event per planted mode. This workspace does
-  not plant or delete in Mongo (the compare image excludes mongodb; founder
-  3017-F-canary).
+  holds back one `sync_canary` event per planted mode.
+  `scripts/migration/canary-plant.mjs` plants from a plan when
+  `COMPARE_CANARY_MONGO_URI` is set (value-free receipts; never in the
+  compare image). Custody of that URI and the signing key is founder item
+  3017-F-canary — this workspace documents the env var name and does not
+  decide who holds it.
 - The production fallback recheck (a Gate-2 production read); the flag is
   parsed and refused.
-- A `PitrBranchApi` implementation (after S4, S5, the G3 checklist and
-  decision 11); the CLI refuses `--provider planetscale`.
+- Founder deploy of the compare service with `COMPARE_PROVIDER=planetscale`
+  and a scoped service token (decision 11 / G3 still provisional on scoping).
+  The K16 PITR client is in-repo (`src/point/planetscale-api.ts`); spikes S4
+  and S5 remain the measurement of restore granularity and branch ready
+  time; the restored-seq guard fails closed on a wrong restore point.
 - Replaying an in-window `$v:2` update whose base is the dumped document
   (it still VOIDs the night; see [The dump window](#the-dump-window)).
 - The `verify_ro` SELECT grants on the D1 tables (#3026); without them, a

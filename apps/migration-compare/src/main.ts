@@ -17,14 +17,14 @@
 // Connection strings and secrets come only from the environment, read by
 // name and never printed: COMPARE_PG_URL, COMPARE_CANARY_PUBLIC_KEY_FILE,
 // COMPARE_HMAC_KEY_FILE, COMPARE_DEADMAN_URL, COMPARE_FALLBACK_RECHECK,
-// COMPARE_FALLBACK_LEDGER_ENTRY and COMPARE_RUN_ID. COMPARE_PG_URL must set
+// COMPARE_FALLBACK_LEDGER_ENTRY, COMPARE_RUN_ID and, with --provider
+// planetscale, COMPARE_PLANETSCALE_*. COMPARE_PG_URL must set
 // sslmode=verify-full (G3, #3024); any other URL is refused with exit 2
 // before any connection, without echo (src/sql/pg-url.ts). A --*url* flag or
-// any URL-shaped argument is refused without echo. `--provider planetscale` is refused because every
-// PlanetScale capability is UNVERIFIED (S4, S5, G3, decision 11), and an
-// enabled fallback flag is refused because the production recheck is not
-// built. Output is value-free: the outcome JSON (names, counts, seq numbers),
-// error codes and error names.
+// any URL-shaped argument is refused without echo. An enabled fallback flag
+// is refused because the production recheck is not built. Output is
+// value-free: the outcome JSON (names, counts, seq numbers), error codes and
+// error names.
 //
 // The canary manifest's tooling (K10, src/canary/plan.ts and sign.ts), none of
 // which connects to anything:
@@ -87,6 +87,12 @@ import { FallbackError, fallbackAuthorityFromEnv } from "./fallback.ts";
 import { runNight, type NightDeps, type NightOutcome } from "./night.ts";
 import { readHistoryWindow } from "./point/history.ts";
 import { localSnapshotProvider } from "./point/local-snapshot.ts";
+import {
+  PlanetScaleApiError,
+  planetScaleApiConfigFromEnv,
+  planetScaleBranchApi,
+} from "./point/planetscale-api.ts";
+import { planetScalePitrProvider } from "./point/planetscale.ts";
 import type { ComparePointProvider } from "./point/provider.ts";
 import { connectPg } from "./sql/pg.ts";
 import { PgUrlError, verifiedPgUrlFromEnv } from "./sql/pg-url.ts";
@@ -153,8 +159,8 @@ class UsageError extends Error {
 
 const USAGE =
   "usage: migration-compare night --archive <file.gz> --archive-key <key> --sha256-file <file> " +
-  "--manifest <file> --signature <file> --out <file> --provider local --snapshot <id> " +
-  "--database <name> [--register <file> [--register-status signed|any]] " +
+  "--manifest <file> --signature <file> --out <file> --provider local|planetscale " +
+  "[--snapshot <id>] --database <name> [--register <file> [--register-status signed|any]] " +
   "[--evidence-out <file.json> --environment preview|production] | " +
   "migration-compare canary plan|sign|verify|revert ...";
 
@@ -643,14 +649,28 @@ export async function main(
   };
 
   const provider = values.get("--provider")!;
-  if (provider === "planetscale") {
-    return refused(
-      "provider-unverified",
-      "every PlanetScale point-in-time capability is UNVERIFIED until S4, S5, the G3 checklist and decision 11",
-    );
+  if (provider !== "local" && provider !== "planetscale") {
+    return usage("--provider must be local or planetscale");
   }
-  if (provider !== "local") return usage("--provider must be local or planetscale");
-  if (!values.has("--snapshot")) return usage("--snapshot is required with --provider local");
+  if (provider === "local" && !values.has("--snapshot")) {
+    return usage("--snapshot is required with --provider local");
+  }
+  if (provider === "planetscale" && values.has("--snapshot")) {
+    return usage("--snapshot is only valid with --provider local");
+  }
+  // Refuse a missing PlanetScale token set before any other connection env,
+  // so a misconfigured compare service never fetches an archive only to fail.
+  let planetScaleConfig: ReturnType<typeof planetScaleApiConfigFromEnv> | null = null;
+  if (provider === "planetscale") {
+    try {
+      planetScaleConfig = planetScaleApiConfigFromEnv(env);
+    } catch (error) {
+      if (error instanceof PlanetScaleApiError) {
+        return usage(`COMPARE_PLANETSCALE_*: ${error.code}`);
+      }
+      throw error;
+    }
+  }
 
   const database = values.get("--database")!;
   if (!isUserDatabase(database)) {
@@ -725,13 +745,17 @@ export async function main(
   }
 
   let pointProvider: ComparePointProvider;
-  try {
-    pointProvider = localSnapshotProvider({
-      connect: () => connect(pgUrl),
-      snapshotId: values.get("--snapshot")!,
-    });
-  } catch {
-    return usage("--snapshot is not a snapshot id (not echoed)");
+  if (provider === "local") {
+    try {
+      pointProvider = localSnapshotProvider({
+        connect: () => connect(pgUrl),
+        snapshotId: values.get("--snapshot")!,
+      });
+    } catch {
+      return usage("--snapshot is not a snapshot id (not echoed)");
+    }
+  } else {
+    pointProvider = planetScalePitrProvider(planetScaleBranchApi(planetScaleConfig!));
   }
 
   const archivePath = values.get("--archive")!;

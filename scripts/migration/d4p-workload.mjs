@@ -30,6 +30,14 @@
  * no target the run is SKIPPED (exit 0), or exit 3 with
  * WORKLOAD_REQUIRE_MONGO=1.
  *
+ * GATED PREVIEW MODE (off by default). `--allow-preview` plus
+ * `D4P_WORKLOAD_ALLOW_PREVIEW=1` skips the loopback host check so the
+ * founder can aim WORKLOAD_MONGO_URI at mongo-preview for the D4-P sample
+ * writes (d4p-run-runbook §3 / §7). The database allow-list is unchanged:
+ * only admin, config, local and d4p_workload_* are accepted, so the script
+ * still never writes into an application database. Either flag alone is
+ * refused (exit 2). `--fresh-container` rejects `--allow-preview`.
+ *
  * WRITES. Only to the database d4p_workload_<sanitized run id>
  * (WORKLOAD_RUN_ID, default local-<hex>). A marker insert into `_d4p_marker`
  * opens `db.watch` at its operationTime; then, per collection, perOp
@@ -102,7 +110,7 @@ import { loadCodeContracts } from "./lib/writer-map.mjs";
 
 const LOG = "[d4p-workload]";
 const USAGE =
-  "usage: d4p-workload.mjs [--fresh-container] [--initiate] [--per-op N] [--out <file>] [--evidence-out <dir>]";
+  "usage: d4p-workload.mjs [--fresh-container] [--initiate] [--allow-preview] [--per-op N] [--out <file>] [--evidence-out <dir>]";
 const IMAGE_REF = /^mongo:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$/;
 const RUN_ID = /^[A-Za-z0-9._-]{1,64}$/;
 const PER_OP = /^[1-9]\d{0,2}$/;
@@ -129,11 +137,19 @@ class WorkloadError extends Error {
 }
 
 export function parseArgs(argv) {
-  const args = { freshContainer: false, initiate: false, perOp: 1, out: null, evidenceOut: null };
+  const args = {
+    freshContainer: false,
+    initiate: false,
+    allowPreview: false,
+    perOp: 1,
+    out: null,
+    evidenceOut: null,
+  };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === "--fresh-container") args.freshContainer = true;
     else if (arg === "--initiate") args.initiate = true;
+    else if (arg === "--allow-preview") args.allowPreview = true;
     else if (arg === "--per-op" && argv[index + 1]) {
       const value = argv[++index];
       if (!PER_OP.test(value) || Number(value) > MAX_PER_OP) return null;
@@ -143,6 +159,26 @@ export function parseArgs(argv) {
     else return null;
   }
   return args;
+}
+
+/**
+ * Preview gate: both `--allow-preview` and D4P_WORKLOAD_ALLOW_PREVIEW=1, or
+ * neither. Exactly one is refused. Fresh containers stay loopback-only.
+ */
+export function previewGateOf(args, env) {
+  const envOn = env.D4P_WORKLOAD_ALLOW_PREVIEW === "1";
+  if (args.allowPreview && args.freshContainer) {
+    throw new WorkloadError("--allow-preview cannot be combined with --fresh-container", 2);
+  }
+  if (args.allowPreview !== envOn) {
+    throw new WorkloadError(
+      args.allowPreview
+        ? "D4P_WORKLOAD_ALLOW_PREVIEW=1 is required with --allow-preview"
+        : "D4P_WORKLOAD_ALLOW_PREVIEW=1 requires --allow-preview",
+      2,
+    );
+  }
+  return args.allowPreview;
 }
 
 function assertWorkloadLoopback(client) {
@@ -157,11 +193,15 @@ function assertWorkloadLoopback(client) {
 }
 
 /**
- * Refuse a client whose seeds are not loopback, or whose server holds any
- * database but admin, config, local and this script's d4p_workload_*.
+ * Refuse a client whose seeds are not loopback (unless previewGate), or whose
+ * server holds any database but admin, config, local and this script's
+ * d4p_workload_*.
  */
-export async function assertWorkloadThrowaway(client) {
-  assertWorkloadLoopback(client);
+export async function assertWorkloadThrowaway(client, { previewGate = false } = {}) {
+  if (!previewGate) assertWorkloadLoopback(client);
+  else if (client.options.srvHost) {
+    throw new WorkloadError("WORKLOAD_MONGO_URI must not be a mongodb+srv URI", 4);
+  }
   const { databases } = await client
     .db("admin")
     .command({ listDatabases: 1, nameOnly: true })
@@ -175,19 +215,22 @@ export async function assertWorkloadThrowaway(client) {
 }
 
 /**
- * A client for one loopback node. The URI is parsed and its seeds checked
- * before the real client exists; nothing here opens a connection.
+ * A client for the target. Loopback is required unless previewGate; nothing
+ * here opens a connection.
  */
-function clientFor(uri) {
+function clientFor(uri, { previewGate = false } = {}) {
   let parsed;
   try {
     parsed = new MongoClient(uri);
   } catch {
     throw new WorkloadError("WORKLOAD_MONGO_URI is not a valid connection string", 2);
   }
-  assertWorkloadLoopback(parsed);
+  if (!previewGate) assertWorkloadLoopback(parsed);
+  else if (parsed.options.srvHost) {
+    throw new WorkloadError("WORKLOAD_MONGO_URI must not be a mongodb+srv URI", 4);
+  }
   if (parsed.options.hosts.length !== 1) {
-    throw new WorkloadError("WORKLOAD_MONGO_URI must name exactly one loopback host", 2);
+    throw new WorkloadError("WORKLOAD_MONGO_URI must name exactly one host", 2);
   }
   return new MongoClient(uri, CLIENT_OPTIONS);
 }
@@ -305,6 +348,7 @@ async function run(argv, env) {
     throw new WorkloadError("WORKLOAD_RUN_ID must match [A-Za-z0-9._-]{1,64}", 2);
   }
   if (args.evidenceOut !== null) assertEvidenceDir(args.evidenceOut);
+  const previewGate = previewGateOf(args, env);
   let uri;
   if (args.freshContainer) {
     if (!IMAGE_REF.test(env.WORKLOAD_IMAGE ?? "")) {
@@ -336,7 +380,7 @@ async function run(argv, env) {
       container = startContainer(env.WORKLOAD_IMAGE, name);
       uri = `mongodb://127.0.0.1:${container.port}/?directConnection=true`;
     }
-    client = clientFor(uri);
+    client = clientFor(uri, { previewGate });
     await client.connect();
     const host = client.options.hosts[0];
     const info = await client.db("admin").command({ buildInfo: 1 });
@@ -349,12 +393,13 @@ async function run(argv, env) {
       port: host.port,
       allowPort: env.WORKLOAD_ALLOW_INITIATE,
     });
-    await assertWorkloadThrowaway(client);
+    await assertWorkloadThrowaway(client, { previewGate });
     guarded = true;
 
     const started = Date.now();
     console.error(
-      `${LOG} server ${serverVersion}: ${plan.cells.length} cells over ${collections.length} collections, perOp ${plan.perOp}`,
+      `${LOG} server ${serverVersion}: ${plan.cells.length} cells over ${collections.length} collections, perOp ${plan.perOp}` +
+        (previewGate ? " (preview gate)" : ""),
     );
     const db = client.db(dbName);
     const startAtOperationTime = await marker(db, `start-${randomBytes(4).toString("hex")}`);

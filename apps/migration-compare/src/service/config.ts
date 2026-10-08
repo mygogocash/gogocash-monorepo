@@ -14,11 +14,12 @@ import { isCalendarDate, isEvidenceEnvironment, isRunId, type EvidenceEnvironmen
 import { FallbackError, fallbackAuthorityFromEnv } from "../fallback.ts";
 import { verifierFromEnv } from "../main.ts";
 import { SNAPSHOT_ID } from "../point/local-snapshot.ts";
+import { PlanetScaleApiError, planetScaleApiConfigFromEnv } from "../point/planetscale-api.ts";
 import { PgUrlError, verifiedPgUrlFromEnv } from "../sql/pg-url.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
-/** A refusal before anything is fetched: exit 2, or exit 4 for provider-unverified and fallback-not-built. */
+/** A refusal before anything is fetched: exit 2, or exit 4 for fallback-not-built. */
 export class ConfigError extends Error {
   readonly refused: boolean;
 
@@ -29,13 +30,17 @@ export class ConfigError extends Error {
   }
 }
 
+export type CompareProviderName = "local" | "planetscale";
+
 export interface RunnerConfig {
   readonly environment: EvidenceEnvironment;
   /** The backup's BACKUP_LABEL: the `<env>` of `mongo/<env>-<stamp>.archive.gz`. */
   readonly archiveLabel: string;
   readonly database: string;
-  /** The local provider's exported snapshot id. */
-  readonly snapshot: string;
+  /** local | planetscale. */
+  readonly provider: CompareProviderName;
+  /** The local provider's exported snapshot id; null with planetscale. */
+  readonly snapshot: string | null;
   /** Where the night's manifest and signature live in the store. */
   readonly manifestPrefix: string;
   /** YYYY-MM-DD, or null for the UTC date of the run's start. */
@@ -79,19 +84,16 @@ function required(env: Env, name: string): string {
 }
 
 /**
- * The provider check, first and alone, as main does it: planetscale is
- * refused (exit 4) before any other variable is read, because every
- * PlanetScale point-in-time capability is UNVERIFIED (K16).
+ * The provider check, first and alone, as main does it. `local` needs a
+ * snapshot id; `planetscale` needs the COMPARE_PLANETSCALE_* token set
+ * (checked again in main before any restore).
  */
-function checkProvider(env: Env): void {
+function checkProvider(env: Env): CompareProviderName {
   const provider = required(env, "COMPARE_PROVIDER");
-  if (provider === "planetscale") {
-    throw new ConfigError(
-      "refused: provider-unverified (every PlanetScale point-in-time capability is UNVERIFIED until S4, S5, the G3 checklist and decision 11)",
-      true,
-    );
+  if (provider !== "local" && provider !== "planetscale") {
+    throw new ConfigError("COMPARE_PROVIDER must be local or planetscale");
   }
-  if (provider !== "local") throw new ConfigError("COMPARE_PROVIDER must be local or planetscale");
+  return provider;
 }
 
 /**
@@ -158,9 +160,24 @@ function checkRegister(env: Env): { registerFile: string | null; registerStatus:
 }
 
 export function runnerConfigFromEnv(env: Env): RunnerConfig {
-  checkProvider(env);
-  const snapshot = required(env, "COMPARE_SNAPSHOT");
-  if (!SNAPSHOT_ID.test(snapshot)) throw new ConfigError("COMPARE_SNAPSHOT is not a snapshot id (not echoed)");
+  const provider = checkProvider(env);
+  let snapshot: string | null = null;
+  if (provider === "local") {
+    snapshot = required(env, "COMPARE_SNAPSHOT");
+    if (!SNAPSHOT_ID.test(snapshot)) throw new ConfigError("COMPARE_SNAPSHOT is not a snapshot id (not echoed)");
+  } else if (setValue(env, "COMPARE_SNAPSHOT") !== null) {
+    throw new ConfigError("COMPARE_SNAPSHOT is only valid with COMPARE_PROVIDER=local");
+  } else {
+    // Fail closed before any R2 fetch: same COMPARE_PLANETSCALE_* rules main uses.
+    try {
+      planetScaleApiConfigFromEnv(env);
+    } catch (error) {
+      if (error instanceof PlanetScaleApiError) {
+        throw new ConfigError(`COMPARE_PLANETSCALE_*: ${error.code}`);
+      }
+      throw error;
+    }
+  }
   const database = required(env, "COMPARE_DATABASE");
   if (!isUserDatabase(database)) throw new ConfigError("COMPARE_DATABASE is not a user database name (not echoed)");
   const environment = required(env, "COMPARE_ENVIRONMENT");
@@ -202,6 +219,7 @@ export function runnerConfigFromEnv(env: Env): RunnerConfig {
     environment,
     archiveLabel,
     database,
+    provider,
     snapshot,
     manifestPrefix,
     night,
