@@ -7286,15 +7286,17 @@ test('ci.yml, pre-push and knip gate the sync-bridge workspace (#3020)', () => {
   assert.doesNotMatch(hook, /test:(?:rs0|pg|e2e) -w @gogocash\/sync-bridge/);
   assert.doesNotMatch(hook, /\brun soak\b/, 'pre-push must never run the soak');
 
-  // knip enters at the three binaries (the bridge, its evidence export and the
-  // flip/rollback CLI) and the tests. The soak command is run directly, and
-  // kill-child.ts and stage-child.ts are spawned as child processes, never
+  // knip enters at the binaries (the bridge, evidence export, flip/rollback,
+  // erasure-replay, reseed) and the tests. The soak command is run directly,
+  // and kill-child.ts and stage-child.ts are spawned as child processes, never
   // imported, so each is an entry of its own.
   const knip = JSON.parse(read('knip.json'));
   assert.deepEqual(knip.workspaces['apps/sync-bridge'], {
     entry: [
+      'bin/erasure-replay.ts',
       'bin/export-evidence.ts',
       'bin/flip.ts',
+      'bin/reseed.ts',
       'bin/sync-bridge.ts',
       'test/**/*.test.ts',
       'test/soak/kill-resume-soak.ts',
