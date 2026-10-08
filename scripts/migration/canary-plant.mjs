@@ -115,7 +115,7 @@ async function main(argv, env = process.env) {
     client = new MongoClient(uri, {
       directConnection: true,
       serverSelectionTimeoutMS: 30_000,
-      appName: "canary-plant",
+      appName: "gogocash-script-canary-plant",
     });
     await client.connect();
     const coll = client.db(database).collection(collection);
