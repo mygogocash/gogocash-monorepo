@@ -171,8 +171,10 @@
     },
     "apps/sync-bridge": {
       "entry": [
+        "bin/erasure-replay.ts",
         "bin/export-evidence.ts",
         "bin/flip.ts",
+        "bin/reseed.ts",
         "bin/sync-bridge.ts",
         "test/**/*.test.ts",
         "test/soak/kill-resume-soak.ts", "test/support/kill-child.ts", "test/support/stage-child.ts"

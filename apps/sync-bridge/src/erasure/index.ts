@@ -6,11 +6,6 @@ export { applyErasureToPostgres } from "./apply-pg.ts";
 export { hmacContact } from "./hmac.ts";
 export { userIdFromHex } from "./ids.ts";
 export { listErasureEntriesNewerThan, recordErasure } from "./ledger.ts";
-export {
-  listMongoErasureEntriesNewerThan,
-  recordMongoErasure,
-  syncMongoLedgerIntoPostgres,
-} from "./mongo-ledger.ts";
-export { ERASURE_EXIT, erasureReplayMain } from "./cli.ts";
+export { recordMongoErasure, syncMongoLedgerIntoPostgres } from "./mongo-ledger.ts";
 export { ERASURE_REPLAY_STEP_ID, runErasureReplay } from "./replay.ts";
 export { scanErasedSubjects } from "./scan.ts";
