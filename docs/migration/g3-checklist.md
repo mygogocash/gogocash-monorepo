@@ -321,16 +321,16 @@ Paths given to `roles:diff` resolve from `packages/db`, so pass absolute paths.
 
 | Exit | Meaning                                                                                                                                        |
 | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | PASS: every manifest role, attribute and membership matches, and every other role is allowlisted. Schema and table privileges are not compared |
-| 1    | FAIL: a missing or extra role, an attribute drift, or a missing, extra or changed membership                                                   |
+| 0    | PASS: every manifest role, attribute, membership and privilege matches (deferred privileges for absent objects or unapplied `pg_catalog` grants are accepted), and every other role is allowlisted |
+| 1    | FAIL: a missing or extra role, an attribute drift, a missing/extra/changed membership, or a missing/extra/changed privilege                    |
 | 2    | Bad input: an unreadable manifest, allowlist or snapshot, or a snapshot with a key the query never selects                                     |
 
 - [ ] The result is PASS. A role created in the Console, or any role the
-      allowlist does not name, fails the diff by design.
-- [ ] A PASS covers roles, attributes and memberships only. The diff reads no
-      schema ACL, so CREATE granted on a schema, USAGE revoked or a grant to
-      PUBLIC still passes. Privileges join the diff with the D1 final grants
-      (#3026); until then the ledger entry states this limit.
+      allowlist does not name, fails the diff by design. Expect 16 manifest
+      roles, including `erasure_orchestrator` (#3398).
+- [ ] A PASS covers roles, attributes, memberships and privileges. A missing
+      grant whose object is absent (or a `pg_catalog` grant the applying role
+      cannot make) is deferred, not FAIL.
 - [ ] A closed break-glass is not a failure. PostgreSQL cannot unset VALID
       UNTIL, so `ops_break_glass` keeps its bound after LOGIN is disabled
       again. The diff accepts a bound that has passed on a role that is

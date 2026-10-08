@@ -185,6 +185,7 @@ const MIGRATION_IMAGE_PUBLISH = '.depot/workflows/migration-image-publish.yml';
 const MIGRATION_CENSUS = '.depot/workflows/migration-census.yml';
 const PG_BACKUP_ROUNDTRIP = '.depot/workflows/pg-backup-roundtrip.yml';
 const PG_RESTORE_DRILL = '.depot/workflows/pg-restore-drill.yml';
+const PG_RESTORE_DRILL_PREVIEW = '.depot/workflows/pg-restore-drill-preview.yml';
 // The one postgres:18 image both pg-backup workflows run (#3023): the OCI index
 // digest that postgres:18.6 (and the floating postgres:18) resolved to in the
 // registry on 2026-10-06.
@@ -233,6 +234,7 @@ const ACTIVE_DEPOT = [
   MIGRATION_CENSUS,
   PG_BACKUP_ROUNDTRIP,
   PG_RESTORE_DRILL,
+  PG_RESTORE_DRILL_PREVIEW,
   MIGRATION_REHEARSAL,
   D4P_DRESS_REHEARSAL,
   REHEARSAL_BRANCH_AGE,
@@ -7584,6 +7586,7 @@ test('Depot workflows run on depot-ubuntu-24.04* runners', () => {
     PG18_PROOF,
     PG_BACKUP_ROUNDTRIP,
     PG_RESTORE_DRILL,
+    PG_RESTORE_DRILL_PREVIEW,
     DOCKER_CACHE,
     DEVSECOPS,
     IMAGES,
@@ -10695,16 +10698,22 @@ test('Depot never holds a production database credential or the offsite keys (§
   // This pins the credential boundary, not a file name or the producer's
   // placement, which is the founder's S6 decision.
   const workflows = readdirSync(resolve(repoRoot, '.depot/workflows')).filter((f) => /\.ya?ml$/.test(f));
-  assert.ok(workflows.includes('pg-restore-drill.yml') && workflows.includes('pg-backup-roundtrip.yml'));
+  assert.ok(
+    workflows.includes('pg-restore-drill.yml') &&
+      workflows.includes('pg-restore-drill-preview.yml') &&
+      workflows.includes('pg-backup-roundtrip.yml'),
+  );
   for (const file of workflows) {
     const body = read(`.depot/workflows/${file}`);
     for (const name of ['PG_BACKUP_DATABASE_URL', 'PG_BACKUP_DATABASE_PASSWORD', 'PG_BACKUP_OFFSITE_R2_']) {
       assert.ok(!body.includes(name), `${file} must not reference ${name}`);
     }
   }
-  const drill = read(PG_RESTORE_DRILL);
-  assert.doesNotMatch(drill, /secrets\.R2_/, "the drill must not reuse the app's public-media R2 secrets");
-  assert.doesNotMatch(drill, /postgres(?:ql)?:\/\/[^\s"']*@/, 'the drill must not inline a credentialed URI');
+  for (const drillPath of [PG_RESTORE_DRILL, PG_RESTORE_DRILL_PREVIEW]) {
+    const drill = read(drillPath);
+    assert.doesNotMatch(drill, /secrets\.R2_/, `${drillPath} must not reuse the app's public-media R2 secrets`);
+    assert.doesNotMatch(drill, /postgres(?:ql)?:\/\/[^\s"']*@/, `${drillPath} must not inline a credentialed URI`);
+  }
 });
 
 test('the pg-backup fake-tool suites run in the delivery suite; the Docker round trip does not (#3023)', () => {
@@ -10735,7 +10744,46 @@ test('the workflows README lists both pg-backup workflows and the Depot secret b
     /^\| `pg-restore-drill\.yml` \| manual \(main only\)[^|\n]*\| [^|\n]+\| read-only `PG_BACKUP_R2_\*` \+ `PG_RESTORE_DRILL_DEADMAN_URL` \(not wired\) \|$/m,
     'the workflows README must list the drill, dispatch-only trigger and unwired secrets',
   );
+  assert.match(
+    readme,
+    /^\| `pg-restore-drill-preview\.yml` \| manual \(main only\); never schedule, push or PR[^|\n]*\| [^|\n]+\| read-only `PG_BACKUP_PREVIEW_R2_\*` \+ `PG_RESTORE_DRILL_PREVIEW_DEADMAN_URL` \(not wired\) \|$/m,
+    'the workflows README must list the preview drill as dispatch-only with preview secrets',
+  );
   assert.match(readme, /Depot never receives `PG_BACKUP_DATABASE_\*`/);
+});
+
+test('the preview pg restore drill is dispatch-only forever, labelled gogocash-preview, and secret-isolated (#3014)', () => {
+  const raw = read(PG_RESTORE_DRILL_PREVIEW);
+  const w = stripComments(raw);
+  assert.match(w, /^name: PG Restore Drill \(preview\)$/m);
+  const on = /^on:\n((?: {2,}.*\n|\n)+)/m.exec(w);
+  assert.ok(on, 'the preview drill must declare its triggers');
+  assert.deepEqual(
+    [...on[1].matchAll(/^ {2}([a-z_]+):/gm)].map((match) => match[1]),
+    ['workflow_dispatch'],
+    'workflow_dispatch must be the only trigger',
+  );
+  assert.doesNotMatch(w, /^\s*schedule:/m, 'preview drill must never gain a schedule');
+  assert.doesNotMatch(w, /push:|pull_request:/, 'preview drill is never a push or PR job');
+  assert.match(w, /^concurrency:\n {2}group: pg-restore-drill-preview\n {2}cancel-in-progress: false\n/m);
+  assert.match(w, /^ {2}PG_BACKUP_LABEL: gogocash-preview$/m);
+  assert.doesNotMatch(w, /PG_BACKUP_LABEL: gogocash-prod/);
+  for (const secret of [
+    'PG_BACKUP_PREVIEW_R2_ACCOUNT_ID',
+    'PG_BACKUP_PREVIEW_R2_ACCESS_KEY_ID',
+    'PG_BACKUP_PREVIEW_R2_SECRET_ACCESS_KEY',
+    'PG_BACKUP_PREVIEW_R2_BUCKET',
+    'PG_RESTORE_DRILL_PREVIEW_DEADMAN_URL',
+  ]) {
+    assert.match(w, new RegExp(`secrets\\.${secret}`), `preview drill must use ${secret}`);
+  }
+  assert.doesNotMatch(w, /secrets\.PG_BACKUP_R2_/, 'preview drill must not use production PG_BACKUP_R2_* secrets');
+  assert.doesNotMatch(w, /secrets\.PG_RESTORE_DRILL_DEADMAN_URL\b/, 'preview drill must not use the production dead-man');
+  const job = jobBlock(w, 'restore-drill');
+  assert.match(job, /^ {4}if: github\.ref == 'refs\/heads\/main'$/m);
+  assert.match(job, new RegExp(`^ {6}PG_IMAGE: "${escapeRegExp(PG18_IMAGE)}"$`, 'm'));
+  assert.match(raw, /Dispatch-only forever/);
+  assert.match(raw, /Agents never dispatch/);
 });
 
 test('backup dead-man ownership and restore proof stay explicit', () => {

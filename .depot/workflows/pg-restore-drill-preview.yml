@@ -1,0 +1,337 @@
+name: PG Restore Drill (preview)
+
+# Preview twin of pg-restore-drill.yml for dumps labelled gogocash-preview.
+# Same restore proof (throwaway networkless postgres:18, sha256 + manifest),
+# different R2 secrets and concurrency group so a preview dispatch cannot
+# touch the production dump bucket or cancel a production drill.
+#
+# Dispatch-only forever. Never add schedule, push or pull_request. Production
+# may gain a weekly schedule after its first S7 PASS; preview must not.
+# The founder dispatches from main by hand. Agents never dispatch. Refs #3014,
+# Refs #3009. Never Closes/Fixes.
+#
+# Zero-loss plan §2.3: Depot never holds a gogocash-preview database
+# credential. This workflow gets a read-only token on the preview pg_dump
+# bucket and its own dead-man URL, nothing else.
+
+on:
+  workflow_dispatch:
+    inputs:
+      archive_key:
+        description: Exact R2 key, e.g. pg/gogocash-preview-2026-10-08T180000Z.dump. Empty selects the newest dump, which must be at most 36 hours old.
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+# Queue, never cancel. Separate from the production drill's group.
+concurrency:
+  group: pg-restore-drill-preview
+  cancel-in-progress: false
+
+env:
+  PG_BACKUP_LABEL: gogocash-preview
+  MAX_DUMP_AGE_HOURS: "36"
+  AWS_DEFAULT_REGION: auto
+  # R2 rejects the default CRC checksums that aws-cli 2.23 and later send.
+  AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+  AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+
+jobs:
+  restore-drill:
+    name: Restore a preview pg_dump into throwaway Postgres 18 and verify its manifest
+    if: github.ref == 'refs/heads/main'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 45
+    env:
+      # PG18_IMAGE in scripts/ci-workflows.test.mjs; same pin as the production drill.
+      PG_IMAGE: "postgres:18.6@sha256:6737476511d43c91c7cee9aa027b5d30458b7ed0f3af663ff8715c14ce4355b6"
+    steps:
+      - name: Guard the dispatch ref, the archive key and the required secrets
+        env:
+          REQUESTED_ARCHIVE_KEY: ${{ inputs.archive_key }}
+          R2_ACCOUNT_ID: ${{ secrets.PG_BACKUP_PREVIEW_R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.PG_BACKUP_PREVIEW_R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.PG_BACKUP_PREVIEW_R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.PG_BACKUP_PREVIEW_R2_BUCKET }}
+          DEADMAN_URL: ${{ secrets.PG_RESTORE_DRILL_PREVIEW_DEADMAN_URL }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::The preview restore drill runs only from refs/heads/main"
+            exit 1
+          fi
+          missing=0
+          for name in R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Missing required read-only secret: PG_BACKUP_PREVIEW_${name}"
+              missing=1
+            fi
+          done
+          [ "$missing" -eq 0 ] || exit 1
+
+          if [[ ! "$PG_BACKUP_LABEL" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]]; then
+            echo "::error::PG_BACKUP_LABEL must be lowercase letters, digits and single hyphens"
+            exit 1
+          fi
+          key_re="^pg/${PG_BACKUP_LABEL}-[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}Z\\.dump\$"
+          if [ -n "${REQUESTED_ARCHIVE_KEY:-}" ]; then
+            if [[ ! "$REQUESTED_ARCHIVE_KEY" =~ $key_re ]]; then
+              echo "::error::archive_key must be an exact pg/${PG_BACKUP_LABEL}-<YYYY-MM-DDTHHMMSSZ>.dump key"
+              exit 1
+            fi
+          elif [ -z "${DEADMAN_URL:-}" ]; then
+            echo "::error::PG_RESTORE_DRILL_PREVIEW_DEADMAN_URL is required when no archive_key is given"
+            exit 1
+          fi
+          echo "Dispatch ref, archive key and secrets present"
+
+      - name: Check out the immutable main SHA
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+          package-manager-cache: false
+
+      - name: Hidden code (before anything executes)
+        run: node scripts/check-hidden-code.mjs
+
+      - name: Start a networkless throwaway Postgres 18
+        run: |
+          set -euo pipefail
+          container="pgdrill-preview-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          password="$(openssl rand -hex 32)"
+          echo "::add-mask::$password"
+          printf 'PGDRILL_CONTAINER=%s\n' "$container" >> "$GITHUB_ENV"
+          (umask 077 && mkdir -p "$RUNNER_TEMP/pgdrill")
+
+          POSTGRES_PASSWORD="$password" docker run --detach \
+            --name "$container" \
+            --network none \
+            --env POSTGRES_PASSWORD \
+            --volume "$RUNNER_TEMP/pgdrill:/work:ro" \
+            --volume "$GITHUB_WORKSPACE/scripts/pg-backup:/pgb:ro" \
+            "$PG_IMAGE" >/dev/null
+
+          ready=0
+          for _ in $(seq 1 60); do
+            if docker exec "$container" pg_isready --quiet --host /var/run/postgresql --username postgres \
+              && [ "$(docker exec "$container" cat /proc/1/comm)" = postgres ]; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" -ne 1 ]; then
+            echo "::error::The throwaway Postgres did not become ready"
+            exit 1
+          fi
+          echo "Throwaway Postgres is ready with no network"
+
+      - name: Select and download the dump, checksum and manifest
+        id: fetch
+        env:
+          REQUESTED_ARCHIVE_KEY: ${{ inputs.archive_key }}
+          R2_ACCOUNT_ID: ${{ secrets.PG_BACKUP_PREVIEW_R2_ACCOUNT_ID }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.PG_BACKUP_PREVIEW_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.PG_BACKUP_PREVIEW_R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.PG_BACKUP_PREVIEW_R2_BUCKET }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/pgdrill"
+          endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          key_re="^pg/${PG_BACKUP_LABEL}-[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}Z\\.dump\$"
+
+          dump_key="${REQUESTED_ARCHIVE_KEY:-}"
+          if [ -n "$dump_key" ]; then
+            path=exact
+          else
+            path=newest
+            if ! listing="$(
+              aws s3api list-objects-v2 \
+                --bucket "$R2_BUCKET" \
+                --prefix "pg/${PG_BACKUP_LABEL}-" \
+                --endpoint-url "$endpoint" \
+                --query 'sort_by(Contents[?ends_with(Key, `.dump`)] || `[]`, &LastModified)[-1].Key' \
+                --output json
+            )"; then
+              echo "::error::Could not list the preview pg_dump bucket"
+              exit 1
+            fi
+            dump_key="$(
+              printf '%s' "$listing" | node -e '
+                const value = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+                process.stdout.write(typeof value === "string" ? value : "None");
+              '
+            )"
+          fi
+
+          if [ -z "$dump_key" ] || [ "$dump_key" = "None" ]; then
+            echo "::error::No pg/${PG_BACKUP_LABEL}-*.dump is available"
+            exit 1
+          fi
+          if [[ ! "$dump_key" =~ $key_re ]]; then
+            echo "::error::The selected key is not an exact pg/${PG_BACKUP_LABEL}-<YYYY-MM-DDTHHMMSSZ>.dump key"
+            exit 1
+          fi
+
+          if ! metadata="$(
+            aws s3api head-object \
+              --bucket "$R2_BUCKET" \
+              --key "$dump_key" \
+              --endpoint-url "$endpoint" \
+              --query '[ContentLength,LastModified]' \
+              --output text
+          )"; then
+            echo "::error::Could not read the selected dump's metadata"
+            exit 1
+          fi
+          read -r dump_size dump_modified <<<"$metadata"
+          case "${dump_size:-}" in
+            '' | *[!0-9]*)
+              echo "::error::The selected dump has no valid size"
+              exit 1
+              ;;
+          esac
+          if [ "$dump_size" -lt 1024 ]; then
+            echo "::error::The selected dump is under 1024 bytes"
+            exit 1
+          fi
+
+          if [ -z "${dump_modified:-}" ] || ! modified_epoch="$(date -u -d "$dump_modified" +%s)"; then
+            echo "::error::The selected dump has no valid LastModified"
+            exit 1
+          fi
+          now_epoch="$(date -u +%s)"
+          age_seconds=$((now_epoch - modified_epoch))
+          if [ "$age_seconds" -lt -300 ]; then
+            echo "::error::The selected dump's timestamp is in the future"
+            exit 1
+          fi
+          if [ "$path" = newest ] && [ "$age_seconds" -gt $((MAX_DUMP_AGE_HOURS * 3600)) ]; then
+            echo "::error::The newest dump is older than ${MAX_DUMP_AGE_HOURS} hours"
+            exit 1
+          fi
+
+          umask 077
+          mkdir -p "$work"
+          aws s3 cp "s3://${R2_BUCKET}/${dump_key}" "$work/backup.dump" \
+            --endpoint-url "$endpoint" --only-show-errors
+          aws s3 cp "s3://${R2_BUCKET}/${dump_key}.sha256" "$work/backup.dump.sha256" \
+            --endpoint-url "$endpoint" --only-show-errors
+          aws s3 cp "s3://${R2_BUCKET}/${dump_key}.manifest.json" "$work/backup.dump.manifest.json" \
+            --endpoint-url "$endpoint" --only-show-errors
+
+          actual_size="$(wc -c < "$work/backup.dump" | tr -d ' ')"
+          if [ "$actual_size" != "$dump_size" ]; then
+            echo "::error::The downloaded dump size does not match its R2 metadata"
+            exit 1
+          fi
+          dump_sha="$(sha256sum "$work/backup.dump" | awk '{print $1}')"
+          {
+            echo "path=$path"
+            echo "dump_key=$dump_key"
+            echo "dump_size=$dump_size"
+            echo "dump_sha256=$dump_sha"
+          } >> "$GITHUB_OUTPUT"
+          echo "Selected $dump_key ($dump_size bytes, path=$path)"
+
+      - name: Restore and verify inside the networkless container
+        id: verify
+        run: |
+          set -euo pipefail
+          set +e
+          docker exec \
+            --env PGHOST=/var/run/postgresql \
+            --env PGUSER=postgres \
+            "$PGDRILL_CONTAINER" \
+            bash /pgb/pg-restore-verify.sh \
+              --dump /work/backup.dump \
+              --sha256 /work/backup.dump.sha256 \
+              --manifest /work/backup.dump.manifest.json \
+              --target-db restore_verify \
+              --require-rows \
+              --summary /tmp/s
+          verify_exit=$?
+          set -e
+          echo "verify_exit=$verify_exit" >> "$GITHUB_OUTPUT"
+          verify_summary="$(docker exec "$PGDRILL_CONTAINER" cat /tmp/s 2>/dev/null || true)"
+          while IFS='=' read -r field value; do
+            case "$field" in
+              tables | rows) value_re='^[0-9]{1,20}$' ;;
+              result) value_re='^[A-Z][A-Z0-9_]{0,39}$' ;;
+              *) continue ;;
+            esac
+            if [[ "$value" =~ $value_re ]]; then
+              echo "${field}=${value}" >> "$GITHUB_OUTPUT"
+            fi
+          done <<<"$verify_summary"
+          if [ "$verify_exit" -ne 0 ]; then
+            echo "::error::pg-restore-verify.sh exited $verify_exit (see scripts/pg-backup/README.md)"
+            exit "$verify_exit"
+          fi
+          echo "Restore and manifest verification passed"
+
+      - name: Ping the preview restore-drill dead-man monitor
+        if: steps.fetch.outputs.path == 'newest'
+        env:
+          DEADMAN_URL: ${{ secrets.PG_RESTORE_DRILL_PREVIEW_DEADMAN_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DEADMAN_URL:-}" ]; then
+            echo "::error::PG_RESTORE_DRILL_PREVIEW_DEADMAN_URL is required on the newest-dump path"
+            exit 1
+          fi
+          curl -fsS --max-time 20 "$DEADMAN_URL" >/dev/null
+          echo "Dead-man pinged"
+
+      - name: Drill summary (value-free)
+        if: always()
+        env:
+          WORKFLOW_SHA: ${{ github.sha }}
+          DRILL_PATH: ${{ steps.fetch.outputs.path }}
+          DUMP_KEY: ${{ steps.fetch.outputs.dump_key }}
+          DUMP_BYTES: ${{ steps.fetch.outputs.dump_size }}
+          DUMP_SHA256: ${{ steps.fetch.outputs.dump_sha256 }}
+          VERIFY_EXIT: ${{ steps.verify.outputs.verify_exit }}
+          VERIFY_RESULT: ${{ steps.verify.outputs.result }}
+          VERIFY_TABLES: ${{ steps.verify.outputs.tables }}
+          VERIFY_ROWS: ${{ steps.verify.outputs.rows }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          {
+            echo "## PG restore drill (preview)"
+            echo "- Workflow SHA: ${WORKFLOW_SHA}"
+            echo "- Label: gogocash-preview"
+            echo "- Path: ${DRILL_PATH:-n/a}"
+            echo "- Dump: ${DUMP_KEY:-n/a}"
+            echo "- Dump bytes: ${DUMP_BYTES:-n/a}"
+            echo "- SHA-256: ${DUMP_SHA256:-n/a}"
+            echo "- pg-restore-verify exit: ${VERIFY_EXIT:-n/a}"
+            echo "- pg-restore-verify result: ${VERIFY_RESULT:-n/a}"
+            echo "- Tables in the manifest: ${VERIFY_TABLES:-n/a}"
+            echo "- Rows in the manifest: ${VERIFY_ROWS:-n/a}"
+            echo "- Result: ${JOB_STATUS}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the dump, the sidecars and the throwaway container
+        if: always()
+        run: |
+          work="$RUNNER_TEMP/pgdrill"
+          if [ -n "${PGDRILL_CONTAINER:-}" ]; then
+            docker rm --force --volumes "$PGDRILL_CONTAINER" >/dev/null 2>&1 || true
+          fi
+          if [ -f "$work/backup.dump" ]; then
+            shred -u "$work/backup.dump"
+          fi
+          rm -f "$work/backup.dump.sha256" "$work/backup.dump.manifest.json"
+          if [ -d "$work" ]; then
+            find "$work" -type f -exec shred -u {} +
+            rm -rf "$work"
+          fi
