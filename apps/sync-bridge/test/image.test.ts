@@ -378,8 +378,12 @@ function walk(entries: readonly string[]): Reach {
   return { files, bare };
 }
 
-test("every file the two entries import or read sits under a runtime COPY, and only the closure's packages are imported", () => {
-  const { files, bare } = walk(["apps/sync-bridge/bin/sync-bridge.ts", "apps/sync-bridge/bin/export-evidence.ts"]);
+test("every file the three entries import or read sits under a runtime COPY, and only the closure's packages are imported", () => {
+  const { files, bare } = walk([
+    "apps/sync-bridge/bin/sync-bridge.ts",
+    "apps/sync-bridge/bin/export-evidence.ts",
+    "apps/sync-bridge/bin/flip.ts",
+  ]);
   const shipped = runtimePaths();
   const under = (path: string) => shipped.some((dest) => path === dest || path.startsWith(`${dest}/`));
   const missing = [...files].map((path) => path.replace(/\/$/, "")).filter((path) => !under(path));

@@ -51,8 +51,8 @@ until its slice merges or its spike or rehearsal records a result.
 | The lag-0 barrier wait as a command | Section 10 | Built: `sync-bridge wait-barrier` (`apps/sync-bridge/src/flip/wait-command.ts`); `waitForBarrier` is the library (#3247) |
 | The Nest driver fence, report then enforce | Section 10 | Not built; no issue tracks it |
 | The G6 Mongo fence and unfence in `ops-run` | Section 10 | Not built (#3042 S6), after the preview G6 identities (#3015) |
-| The flip and rollback preflight | Section 10 | Library built (`apps/sync-bridge/src/flip/preflight.ts`, #3242). CLI not built; #3016 is closed — needs owner issue under epic #3009 |
-| The flip planner, the rollback planner and `reverse-run` | Section 10 | `reverse-run` built (#3282). Flip and rollback planners built as libraries (#3280); CLI wiring not built; #3016 is closed — needs owner issue under epic #3009 |
+| The flip and rollback preflight | Section 10 | Built: the preflight library (`apps/sync-bridge/src/flip/preflight.ts`, #3242) runs inside `bin/flip.ts` (#3389) |
+| The flip planner, the rollback planner and `reverse-run` | Section 10 | `reverse-run` built (#3282). Flip and rollback planners built as libraries (#3280); CLI built as `apps/sync-bridge/bin/flip.ts` (#3389) |
 | The stray-write detector wired into the forward run | Section 10 | Built (#3291, merged 2026-10-06); detector core #3259 |
 | The erasure ledger replay (I9) | Section 10, rollback step 9 | Not built; #3016 is closed — needs owner issue under epic #3009 (was #3016 FD-ERASURE) |
 | Railway: running a one-off bridge command with the service's variables | Sections 6 and 7 | UNVERIFIED. The bridge image's main process is `run`, not an idle shell as in ops-run |
@@ -452,9 +452,9 @@ One drill with the reverse mirror and the stray-write detector, on one group
 the founder picks (founder question 6), in the order of plan
 [§8](./zero-loss-plan.md#8-route-a-per-domain-flip-the-approved-strangler-default)
 and [§8.1](./zero-loss-plan.md#81-reverse-mirror-specification-both-routes-built-in-the-foundation).
-`reverse-run` and the stray-write detector wiring are built (section 0).
-The drill still waits for the flip/rollback CLI (libraries only; #3016 is
-closed — needs owner issue under epic #3009), #3042 S6 and the driver fence.
+`reverse-run`, the stray-write detector wiring and the flip/rollback CLI
+(`bin/flip.ts`, #3389) are built (section 0). The drill still waits for
+#3042 S6 and the driver fence.
 The
 [cutover runbook's per-wave variant](./cutover-runbook.md#11-route-a-the-per-wave-variant)
 uses the same order. Every step is Gate 2.
@@ -473,18 +473,17 @@ uses the same order. Every step is Gate 2.
 | --- | --- | --- |
 | 4 | Barrier lag 0: write a barrier, then wait until the bridge has applied it | `ops-run sync-barrier --apply` as `ops_barrier` (built, [the sync barrier](../../apps/ops-run/README.md#the-sync-barrier)); `sync-bridge wait-barrier --id <barrier_id> --operation-time 'Timestamp(<t>, <i>)' --timeout <seconds> --database <name>` (from `SYNC_BRIDGE_PG_URL` only) |
 | 5 | Record `T_switch` | By hand, in the drill's entry |
-| 6 | Stop forward apply for the flipped groups | `pauseForward` in `apps/sync-bridge/src/apply/ownership.ts` is a library (#3239); the flip planner calls it (library #3280; CLI needs owner issue under epic #3009) |
-| 7 | Capture triggers enabled and the outbox empty for the group | The preflight library (#3242); CLI needs owner issue under epic #3009 |
-| 8 | Flip the `sync.ownership` rows, and switch the routes, the side-effect jobs and the TTL purges | The flip planner library (#3280); CLI needs owner issue under epic #3009 |
+| 6 | Stop forward apply for the flipped groups | `bin/flip.ts flip` (#3389); the planner calls `pauseForward` (#3239, #3280) |
+| 7 | Capture triggers enabled and the outbox empty for the group | `bin/flip.ts flip` (#3389); the preflight library (#3242) |
+| 8 | Flip the `sync.ownership` rows, and switch the routes, the side-effect jobs and the TTL purges | `bin/flip.ts flip` (#3389); the flip planner (#3280). Routes, side-effect jobs and TTL purges stay founder PENDING |
 | 9 | Deploy | The founder's deploy |
 | 10 | Start the consumer, with the stray-write detector reading the flipped namespaces | `reverse-run` built (#3282); detector wiring built (#3291) |
 
 How long the drill holds the flip before the rollback is founder question 5;
 plan §8 soaks a real wave's flip for 14 days on preview.
 
-**Rollback, plan §8 steps 1 to 9.** The rollback planner is a library
-(#3280); its CLI is not built (#3016 is closed — needs owner issue under
-epic #3009). Each step names what exists:
+**Rollback, plan §8 steps 1 to 9.** `bin/flip.ts rollback` (#3389) drives
+the rollback planner (#3280). Each step names what exists:
 
 1. Fence Postgres: REVOKE the app role's DML, then `pg_terminate_backend`.
    The fence SQL is UNVERIFIED on PlanetScale (spike S7).

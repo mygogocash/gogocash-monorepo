@@ -34,6 +34,12 @@
  * echo key's file path, SYNC_BRIDGE_ECHO_KEY_FILE, is a path only: the
  * service reads the key, and neither is ever printed.
  *
+ * `parseFlipPgUrl` reads the flip/rollback CLI's Postgres URL (#3389;
+ * bin/flip.ts, src/flip/cli.ts) from SYNC_BRIDGE_FLIP_PG_URL only, under the
+ * same rules as SYNC_BRIDGE_PG_URL. That is the privileged planner credential
+ * (3016-FD-EXEC): the CLI stays off src/main.ts and never reads the forward
+ * or reverse URLs.
+ *
  * The optional disposition register (#3020 B-1) is the same shape: paths
  * only, from SYNC_BRIDGE_REGISTER_FILE and SYNC_BRIDGE_HMAC_KEY_FILE, plus
  * SYNC_BRIDGE_REGISTER_STATUS (`signed` or `any`). Unset, applyDisposition
@@ -270,6 +276,8 @@ const MONGO_ENV = "SYNC_BRIDGE_MONGO_URI";
 const PG_ENV = "SYNC_BRIDGE_PG_URL";
 const REVERSE_MONGO_ENV = "SYNC_BRIDGE_REVERSE_MONGO_URI";
 const REVERSE_PG_ENV = "SYNC_BRIDGE_REVERSE_PG_URL";
+/** The flip/rollback planners' privileged Postgres URL (bin/flip.ts, #3389). */
+export const FLIP_PG_ENV = "SYNC_BRIDGE_FLIP_PG_URL";
 const ECHO_KEY_ENV = "SYNC_BRIDGE_ECHO_KEY_FILE";
 const REGISTER_FILE_ENV = "SYNC_BRIDGE_REGISTER_FILE";
 const REGISTER_STATUS_ENV = "SYNC_BRIDGE_REGISTER_STATUS";
@@ -294,6 +302,8 @@ const POOLER_WHY: Readonly<Record<string, string>> = {
   [PG_ENV]: "the writer lock needs a direct connection",
   [REVERSE_PG_ENV]:
     "the reverse mirror reads its state and the outbox age outside its batches, which a pooler may serve from another backend or a cache, so it needs a direct connection too",
+  [FLIP_PG_ENV]:
+    "the flip planner takes the sync.checkpoint row lock and applies grants in one session, so it needs a direct connection",
 };
 
 const CONNECTION_STRING = /[a-z][a-z0-9+.-]*:\/\//i;
@@ -957,6 +967,15 @@ export function parseWaitBarrierConfig(
   const waitBarrier = parseWaitBarrierArgs(argv);
   const pg = parsePgUrl(env);
   return Object.freeze({ command: "wait-barrier", waitBarrier, pg });
+}
+
+/**
+ * The flip/rollback CLI's Postgres target from SYNC_BRIDGE_FLIP_PG_URL only
+ * (#3389). Same refusals as SYNC_BRIDGE_PG_URL (sslmode=verify-full, one host,
+ * an explicit database, no pooler). The URL is never echoed.
+ */
+export function parseFlipPgUrl(env: Readonly<Record<string, string | undefined>>): PgTarget {
+  return parsePgUrl(env, FLIP_PG_ENV);
 }
 
 /**

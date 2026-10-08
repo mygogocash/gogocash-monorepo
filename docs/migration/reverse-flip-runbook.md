@@ -10,19 +10,19 @@ rollback section. Nothing here has been run against preview or production.
 
 ## Status
 
-- **Library only.** `runFlip` (`apps/sync-bridge/src/flip/flip.ts`) and
-  `runRollback` (`apps/sync-bridge/src/flip/rollback.ts`) are merged with
-  this runbook. No command runs them yet: the CLI entry
-  (`apps/sync-bridge/bin/flip.ts`, beside `export-evidence`, so it stays off
-  `src/main.ts`) is a follow-up of the reverse-wiring lane, which owns
-  `src/main.ts`, `src/config.ts` and `bin/` this wave. That entry reads the
-  Postgres URL from its own environment variable, prints the plan lines
-  (`formatSteps`) and the `plan_digest`, takes `--confirm-plan-digest`, and
-  prints the ledger draft.
+- **CLI built (#3389).** `apps/sync-bridge/bin/flip.ts` (beside
+  `export-evidence`, so it stays off `src/main.ts`) drives `runFlip`
+  (`apps/sync-bridge/src/flip/flip.ts`) and `runRollback`
+  (`apps/sync-bridge/src/flip/rollback.ts`). Dry-run is the default.
+  `--apply` needs `--confirm-plan-digest` (one digest approves one apply).
+  The Postgres URL comes from `SYNC_BRIDGE_FLIP_PG_URL` only. Output is
+  value-free: `formatSteps` lines, `plan_digest`, result codes, findings
+  and the ledger draft after an apply.
 - **Where flips run, and their privileged credential, is founder item
   3016-FD-EXEC.** The planners take a database client and never read an
-  environment variable, a credential or a key. Until the founder decides,
-  nothing deploys them.
+  environment variable, a credential or a key. The CLI reads
+  `SYNC_BRIDGE_FLIP_PG_URL` only. Until the founder decides where it runs,
+  nothing deploys it.
 - **The Mongo G6 fence and unfence stay `ops-run` steps** (#3042 S6, not
   built). The planners print them as PENDING; they cannot check them.
 
@@ -226,13 +226,38 @@ rows kept, and names steps 4 and 6 to 9 as outside the planner.
   detector reports) reaches Postgres with the document's next event, whose
   post-image carries Mongo's current state.
 
+## The command
+
+```sh
+# Dry-run (default): prints the plan, plan_digest and refusal codes; writes nothing.
+SYNC_BRIDGE_FLIP_PG_URL=... node bin/flip.ts flip \
+  --environment preview --operator <name> --input /absolute/path/to/input.json
+
+# Apply: one digest from that dry-run approves one apply.
+SYNC_BRIDGE_FLIP_PG_URL=... node bin/flip.ts flip \
+  --environment preview --operator <name> --input /absolute/path/to/input.json \
+  --apply --confirm-plan-digest <plan_digest>
+
+# Rollback is the same shape with `rollback` and a rollback input file.
+SYNC_BRIDGE_FLIP_PG_URL=... node bin/flip.ts rollback \
+  --environment preview --operator <name> --input /absolute/path/to/rollback.json
+```
+
+The input file is `gogocash-sync-bridge-flip/v1`: route, scope, specs,
+`app_roles`, barrier (flip) or `fence_roles` and `max_batches` (rollback).
+Optional `grant_roles` overrides the `roles.sql` names. Never put a
+connection string on argv; `--dry-run` beats `--apply`.
+
 ## Verification
 
 ```sh
 cd apps/sync-bridge
 node --test test/flip-plan.test.ts                                         # PGlite
+node --test test/flip-cli.test.ts                                          # CLI on PGlite (#3389)
 SYNC_BRIDGE_TEST_PG_URL=... node --test test/pg/flip.pg.test.ts           # postgres:18 (conformance workflow)
+SYNC_BRIDGE_TEST_PG_URL=... node --test test/pg/flip-cli.pg.test.ts       # CLI on postgres:18
 SYNC_BRIDGE_TEST_MONGOD=<mongod 8.0.28> node --test test/rs0/flip.rs0.test.ts
+SYNC_BRIDGE_TEST_MONGOD=<mongod 8.0.28> node --test test/rs0/flip-cli.rs0.test.ts
 node --test test/flip-rollback.test.ts                                     # PGlite
 SYNC_BRIDGE_TEST_PG_URL=... node --test test/pg/rollback.pg.test.ts       # postgres:18 (conformance workflow)
 SYNC_BRIDGE_TEST_MONGOD=<mongod 8.0.28> node --test test/rs0/rollback.rs0.test.ts
