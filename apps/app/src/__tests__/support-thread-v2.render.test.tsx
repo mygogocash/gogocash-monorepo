@@ -333,7 +333,10 @@ describe("/wallet/support — thread", () => {
     expect(screen.getByText("Today")).toBeTruthy();
     expect(screen.getByText("Where is my cashback?")).toBeTruthy();
     expect(within(screen.getByTestId("support-bubble-m1")).getByText("Seen")).toBeTruthy();
-    expect(screen.getByTestId("support-thread-unread")).toBeTruthy();
+    // Unread bar is latched in an effect after home+timeline both settle
+    // (unreadAtOpen → unreadBeforeId). Messages can paint one commit earlier;
+    // sync getByTestId flakes under coverage load. Wait for the bar itself.
+    expect(await screen.findByTestId("support-thread-unread")).toBeTruthy();
     await waitFor(() =>
       expect(state.post).toHaveBeenCalledWith("/support/chat/read", { through: "L1" }, undefined, expect.anything()),
     );
