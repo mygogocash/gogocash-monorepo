@@ -83,7 +83,7 @@ export async function gatherForUserPostgres(
       .filter((row) =>
         matchesSection(name, row.doc, { hex, oid, linked, supportThreadIds }),
       )
-      .sort(byIdBytes)
+      .sort(byLoadedId)
       .map((row) => row.bytes);
     sections.set(name, matched);
     if (name === "support_threads") {
@@ -105,7 +105,7 @@ export async function gatherForUserPostgres(
           supportThreadIds,
         }),
       )
-      .sort(byIdBytes)
+      .sort(byLoadedId)
       .map((row) => row.bytes),
   );
 
@@ -288,9 +288,9 @@ function sameId(a: unknown, b: unknown): boolean {
   }
 }
 
-function byIdBytes(a: Uint8Array, b: Uint8Array): number {
-  const idA = BSON.deserialize(a)._id;
-  const idB = BSON.deserialize(b)._id;
+function byLoadedId(a: Loaded, b: Loaded): number {
+  const idA = a.doc._id;
+  const idB = b.doc._id;
   const ha =
     idA instanceof ObjectId
       ? idA.toHexString()
