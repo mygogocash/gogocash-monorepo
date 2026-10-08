@@ -11,9 +11,9 @@
 # What runs: `node bin/sync-bridge.ts run` (ENTRYPOINT plus CMD, exec form),
 # which resumes from the stored token or starts at the archive start, and
 # refuses an uninitialised, HALTED or RESEED_REQUIRED store without paging.
-# init, clear-halt, status, wait-barrier and export-evidence are one-off
-# commands the founder runs at deploy time (#3012 runbook), with the same
-# image and the same variables.
+# init, clear-halt, status, wait-barrier, export-evidence, flip,
+# erasure-replay and reseed are one-off commands the founder runs at deploy
+# time (#3012 runbook), with the same image and the same variables.
 #
 # Stopping: Railway sends SIGTERM to PID 1, which is node. The bridge sets no
 # SIGTERM listener, and the kernel never applies a signal's default action to

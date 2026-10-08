@@ -272,7 +272,7 @@ export interface ArchiveBounds {
   readonly mode: StartMode;
 }
 
-const MONGO_ENV = "SYNC_BRIDGE_MONGO_URI";
+export const MONGO_ENV = "SYNC_BRIDGE_MONGO_URI";
 const PG_ENV = "SYNC_BRIDGE_PG_URL";
 const REVERSE_MONGO_ENV = "SYNC_BRIDGE_REVERSE_MONGO_URI";
 const REVERSE_PG_ENV = "SYNC_BRIDGE_REVERSE_PG_URL";
@@ -976,6 +976,19 @@ export function parseWaitBarrierConfig(
  */
 export function parseFlipPgUrl(env: Readonly<Record<string, string | undefined>>): PgTarget {
   return parsePgUrl(env, FLIP_PG_ENV);
+}
+
+/**
+ * Optional Mongo target for dual-store CLIs (erasure-replay I9). Unset or blank
+ * → null (Postgres-only scan). When set, the same refusals as parseConfig.
+ * The URI is never echoed.
+ */
+export function parseOptionalMongoUri(
+  env: Readonly<Record<string, string | undefined>>,
+): MongoTarget | null {
+  const raw = env[MONGO_ENV]?.trim() ?? "";
+  if (raw === "") return null;
+  return parseMongoUri(raw);
 }
 
 /**
