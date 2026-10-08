@@ -198,7 +198,8 @@
     },
     "apps/migration-compare": {
       "entry": [
-        "bin/*.ts",
+        "bin/migration-compare.ts",
+        "bin/migration-compare-nightly.ts",
         "test/**/*.test.ts"
       ],
       "project": [
