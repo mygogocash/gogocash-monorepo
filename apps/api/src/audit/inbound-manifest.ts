@@ -157,7 +157,7 @@ const INBOUND_PROVIDER_ROUTES: Readonly<Record<string, InboundProviderRoute>> =
  * window (#3011 X5). Provider-retry and stop-issuance stay on their live
  * handlers; no-write handshakes never capture.
  */
-export const HELD_INBOUND_STRATEGIES: ReadonlySet<InboundStrategy> = new Set([
+const HELD_INBOUND_STRATEGIES: ReadonlySet<InboundStrategy> = new Set([
   'edge-hold',
   'hold',
   'enforce-then-hold',

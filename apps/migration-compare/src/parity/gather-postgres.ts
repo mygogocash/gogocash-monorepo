@@ -17,12 +17,12 @@ const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
 const MANUAL_OFFER_ACTIVATION_SOURCE = "shop_detail_manual";
 const DAILY_CHECKIN_COUPON_SOURCE = "daily_checkin";
 
-export type PostgresGatherErrorCode =
+type PostgresGatherErrorCode =
   | "INVALID_USER_ID"
   | "PARITY_SOURCE_MISSING"
   | "PARITY_DATABASE_MISSING";
 
-export class PostgresGatherError extends Error {
+class PostgresGatherError extends Error {
   readonly code: PostgresGatherErrorCode;
 
   constructor(code: PostgresGatherErrorCode, detail: string) {
