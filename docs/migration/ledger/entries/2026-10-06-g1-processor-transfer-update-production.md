@@ -12,8 +12,8 @@ run_id: dashboard
 result: PENDING-FOUNDER
 dpa_counterparty: PlanetScale, Inc.
 revision_version: "3.3"
-effective_date: 2026-10-22
-content_digest: db89465be7d1835731bc08f5adfa540117de1c7ffdb8bc9e6b00ce46985b09cb
+effective_date: 2026-11-07
+content_digest: 0b1fa0ae7352d55b5b3365724b6ee639809d21d3c3153798225ad2df239653fc
 runner_region: us-east-1
 bucket_regions: unreported
 subprocessor_channels: privacy-notice page version changelog (/privacy-notice; /privacy-policy redirects there); in-app notice (LegalReacceptanceGate and notice section 20)

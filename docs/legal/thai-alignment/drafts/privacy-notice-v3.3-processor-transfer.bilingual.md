@@ -1,6 +1,6 @@
 # Privacy Notice
 
-**Effective Date:** 22 October 2026
+**Effective Date:** 7 November 2026
 **Last Updated:** 8 October 2026
 **Version:** 3.3
 **Supersedes:** Privacy Notice 3.2 (Effective 5 September 2026)
@@ -390,7 +390,7 @@ The Service links to Partner websites, apps, and other third-party services. We 
 
 | Version | Effective date | Summary |
 |---|---|---|
-| 3.3 | 22 October 2026 | Named PlanetScale, Inc. (PostgreSQL in Singapore, ap-southeast-1) as a database processor and cross-border destination; named Depot for CI restore drills; clarified that Cloudflare R2 holds database backups as well as export packages. |
+| 3.3 | 7 November 2026 | Named PlanetScale, Inc. (PostgreSQL in Singapore, ap-southeast-1) as a database processor and cross-border destination; named Depot for CI restore drills; clarified that Cloudflare R2 holds database backups as well as export packages. |
 | 3.2 | 5 September 2026 | Prior published revision. |
 
 We may update this Notice to reflect changes in law, technology, our processing, or our processors.
@@ -421,7 +421,7 @@ This Notice is published in English and Thai. In the event of any inconsistency,
 
 # ประกาศความเป็นส่วนตัว
 
-**วันที่มีผลบังคับใช้:** 22 ตุลาคม 2569
+**วันที่มีผลบังคับใช้:** 7 พฤศจิกายน 2569
 **อัปเดตล่าสุด:** 8 ตุลาคม 2569
 **เวอร์ชัน:** 3.3
 **ใช้แทน:** ประกาศความเป็นส่วนตัว ฉบับที่ 3.2 (มีผลบังคับใช้ 5 กันยายน 2569)
@@ -809,7 +809,7 @@ GoGoTrack เป็นฟีเจอร์ **เสริมและใช้�
 
 | เวอร์ชัน | วันที่มีผลบังคับใช้ | สรุป |
 |---|---|---|
-| 3.3 | 22 ตุลาคม 2569 | ระบุ PlanetScale, Inc. (PostgreSQL ในสิงคโปร์ ap-southeast-1) เป็นผู้ประมวลผลฐานข้อมูลและปลายทางการโอนข้ามพรมแดน; ระบุ Depot สำหรับการทดสอบกู้คืนข้อมูลใน CI; ชี้แจงว่า Cloudflare R2 เก็บข้อมูลสำรองฐานข้อมูลนอกเหนือจากแพ็กเกจส่งออกข้อมูล |
+| 3.3 | 7 พฤศจิกายน 2569 | ระบุ PlanetScale, Inc. (PostgreSQL ในสิงคโปร์ ap-southeast-1) เป็นผู้ประมวลผลฐานข้อมูลและปลายทางการโอนข้ามพรมแดน; ระบุ Depot สำหรับการทดสอบกู้คืนข้อมูลใน CI; ชี้แจงว่า Cloudflare R2 เก็บข้อมูลสำรองฐานข้อมูลนอกเหนือจากแพ็กเกจส่งออกข้อมูล |
 | 3.2 | 5 กันยายน 2569 | ฉบับที่เผยแพร่ก่อนหน้า |
 
 เราอาจปรับปรุงประกาศนี้เพื่อให้สอดคล้องกับการเปลี่ยนแปลงของกฎหมาย เทคโนโลยี การประมวลผล หรือผู้ประมวลผลของเรา
