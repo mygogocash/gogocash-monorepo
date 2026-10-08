@@ -1162,30 +1162,6 @@ END;
 $fn$;
 CREATE TRIGGER "product_access_grants__presence" BEFORE INSERT OR UPDATE ON "identity"."product_access_grants" FOR EACH ROW EXECUTE FUNCTION "identity"."product_access_grants__presence"();
 
--- rate_limit_hits (raw-only: no model, disposition unknown)
-CREATE TABLE "identity"."rate_limit_hits" (
-  id__t smallint NOT NULL,
-  id text COLLATE "C" NOT NULL,
-  _null_present text[] NOT NULL DEFAULT '{}',
-  _extra_ejson json,
-  _extra_bson bytea,
-  _extra jsonb,
-  _src_ts bigint,
-  _image_source text,
-  _migrated_at timestamptz(3),
-  _row_hash bytea,
-  PRIMARY KEY (id__t, id)
-);
-
-CREATE UNIQUE INDEX "rate_limit_hits___id_" ON "identity"."rate_limit_hits" ("identity"."mongo_key"(id__t, id, false)) NULLS NOT DISTINCT;
-
-CREATE FUNCTION "identity"."rate_limit_hits__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
-BEGIN
-  RETURN NEW;
-END;
-$fn$;
-CREATE TRIGGER "rate_limit_hits__presence" BEFORE INSERT OR UPDATE ON "identity"."rate_limit_hits" FOR EACH ROW EXECUTE FUNCTION "identity"."rate_limit_hits__presence"();
-
 -- revenuecat_webhook_inbox (apps/api/src/customer-billing/schemas/revenuecat-webhook-inbox.schema.ts#RevenueCatWebhookInboxSchema)
 CREATE TABLE "identity"."revenuecat_webhook_inbox" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),

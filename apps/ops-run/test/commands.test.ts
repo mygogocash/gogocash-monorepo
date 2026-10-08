@@ -36,6 +36,9 @@ const WRITES: Array<[DatabaseName, CommandDocument]> = [
   ["target", { update: "users", updates: [{ q: {}, u: { $unset: { id_card: "" } }, multi: true }] }],
   ["admin", { replSetResizeOplog: 1, minRetentionHours: 72 }],
   ["admin", { setClusterParameter: { changeStreamOptions: { preAndPostImages: { expireAfterSeconds: 259200 } } } }],
+  ["admin", { createRole: "gogocash_api_rw", privileges: [], roles: [] }],
+  ["admin", { updateRole: "ops_barrier", privileges: [], roles: [] }],
+  ["admin", { dropRole: "bridge_cdc" }],
 ];
 
 function recordingDb() {
@@ -133,7 +136,15 @@ test("the guard sends allowlisted writes only in the apply phase", async () => {
   const guard = createCommandGuard(db);
   guard.setPhase("apply");
   for (const [database, doc] of WRITES) await guard.db.command(database, doc);
-  assert.deepEqual(sent, ["collMod", "update", "replSetResizeOplog", "setClusterParameter"]);
+  assert.deepEqual(sent, [
+    "collMod",
+    "update",
+    "replSetResizeOplog",
+    "setClusterParameter",
+    "createRole",
+    "updateRole",
+    "dropRole",
+  ]);
   assert.deepEqual(guard.sent, { reads: 0, writes: WRITES.length });
 });
 

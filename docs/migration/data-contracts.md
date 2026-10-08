@@ -9,6 +9,9 @@ in git. This page covers the code side, which is in git:
   `.collection()` calls.
 - `packages/db/contracts/code-fingerprints.json`: each contract's version
   history.
+- `packages/db/contracts/disposition-overlay.json`: plan §3 collection
+  dispositions the code scanner cannot decide (`exclude-ephemeral` for issued,
+  pending state). Applied when building contracts and when generating the draft.
 - `packages/db/contracts/raw-collection-allowlist.json`: every raw
   `.collection()` call whose name the scanner cannot resolve, with the names it
   can reach and why.
@@ -93,11 +96,17 @@ the same checks as specs:
   `mongo_enforced: "no"`; the draft never emits them (§4.1).
 - **Raw-only collections** (13 when this was written, for example
   `rate_limit_hits` and the `quest_conversion_score_operator_*` collections)
-  have no model, so their contract has no paths and an `unknown` disposition,
-  which blocks the D0 exit (§3). Their draft table holds only the fidelity
-  columns (`_extra_bson` included), a `(id__t, id)` key and the
+  have no model, so their contract has no paths. Disposition defaults to
+  `unknown` (blocks the D0 exit, §3) unless
+  `disposition-overlay.json` decides otherwise: `rate_limit_hits` is
+  `exclude-ephemeral` (plan §3), so it has no draft table. The other raw-only
+  contracts keep an `unknown` disposition and a draft table that holds only
+  the fidelity columns (`_extra_bson` included), a `(id__t, id)` key and the
   `(type_class, canonical_value)` unique on it (below), as the D3 loader's
-  `raw__<db>` tables do.
+  `raw__<db>` tables do. Code-declared indexes from `*.indexes.ts` /
+  migration-const and resolved `createIndex` calls are recorded on the
+  contract; until live paths exist they stay `[undeclared-field]` in the
+  deferral list.
 - **Money under a Mixed field.** An inventory money path below a Mixed field
   (`rewardlists.data.*.reward`) is recorded as a Mixed path with its scale; the
   draft keeps its value in fidelity JSON with a derived numeric beside it

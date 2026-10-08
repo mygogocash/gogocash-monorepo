@@ -85,9 +85,10 @@ test("scope 'all' applies before and after the load on PGlite for every contract
 test("each unique-not-live entry yields one CREATE UNIQUE INDEX or a SKIPPED code", () => {
   const counts = deferralCounts();
   const all = allPlan.postLoad.filter((step) => step.kind === "unique");
-  // The 13 raw-only contracts' multi-typed _id gets its class-key unique.
+  // Raw-only migrate|unknown contracts' multi-typed _id gets its class-key
+  // unique. rate_limit_hits is exclude-ephemeral (#3026), so 12 remain.
   const idKeys = all.filter((step) => step.name.endsWith("___id_"));
-  assert.equal(idKeys.length, 13);
+  assert.equal(idKeys.length, 12);
   for (const step of idKeys) assert.match(step.sql!, /\."mongo_key"\(id__t, id, false\)\) NULLS NOT DISTINCT;$/);
   const uniques = all.filter((step) => !idKeys.includes(step));
   assert.equal(uniques.length, counts.get("unique-not-live"));
@@ -140,6 +141,16 @@ test("the primary key stays inline in CREATE TABLE", () => {
   assert.ok(creates.length > 192);
   for (const statement of creates) assert.match(statement, /PRIMARY KEY/);
   assert.ok(!allPlan.postLoad.some((step) => /PRIMARY KEY/.test(step.sql ?? "")));
+});
+
+test("each preLoad statement is one CREATE so a schema 42501 skip cannot swallow CREATE TABLE", () => {
+  for (const statement of allPlan.preLoad) {
+    assert.equal(statement.split(/\n\n(?=CREATE )/).length, 1, statement.slice(0, 80));
+  }
+  assert.ok(allPlan.preLoad.includes('CREATE SCHEMA IF NOT EXISTS "sync";'));
+  assert.ok(
+    allPlan.preLoad.some((statement) => statement.startsWith('CREATE TABLE "sync"."money_conversion_anomalies"')),
+  );
 });
 
 test("scope 'present' plans the fixture's namespaces: contracts, raw-only schemas, system and views", () => {

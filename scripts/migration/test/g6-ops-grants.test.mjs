@@ -80,9 +80,18 @@ const BARRIER_INSERT = Object.freeze({
   documents: [{ _id: "barrier-20261004T101500Z-3f9a0c12", at: new Date(0) }],
 });
 
-/** The command classified for `name`: the barrier insert for insert, otherwise `{[name]: "users"}`. */
-const candidateFor = (name) =>
-  name === "insert" ? BARRIER_INSERT : { [name]: "users" };
+/**
+ * The command classified for `name`: the barrier insert for insert, a plan
+ * role create/update/drop for those verbs, otherwise `{[name]: "users"}`.
+ */
+const candidateFor = (name) => {
+  if (name === "insert") return BARRIER_INSERT;
+  if (name === "createRole" || name === "updateRole") {
+    return { [name]: "gogocash_ops_rw", privileges: [], roles: [] };
+  }
+  if (name === "dropRole") return { dropRole: "gogocash_ops_rw" };
+  return { [name]: "users" };
+};
 
 /**
  * The live ops-run registry, the writes its command guard allows (read from
@@ -146,7 +155,9 @@ test("1. the constants: find and update only, and a class for every step", () =>
   assert.ok(Object.isFrozen(OPS_RUN_STEP_CLASSES));
   assert.deepEqual(OPS_RUN_STEP_CLASSES, {
     "backfill-gototrack-detection-retention": "dml",
+    "g6-roles-create": "roles",
     "g6-roles-drift": "check",
+    "g6-roles-revoke": "roles",
     "images-coverage": "check",
     "images-off": "ddl",
     "images-on": "ddl",
@@ -271,11 +282,14 @@ test("5. THE PIN: every collection an ops-run step writes is granted, no grant i
       ({ database, name }) => database === "target" && name === "update",
     ),
   );
-  // The guard's map, read from its source, is exactly the five writes the
-  // ops roles model, and classifyCommand agrees with it over every candidate.
+  // The guard's map, read from its source, is exactly the writes the ops
+  // roles and G6 role-plan steps model, and classifyCommand agrees with it.
   assert.deepEqual(writeCommands.map(writeKey), [
+    "createRole@admin",
+    "dropRole@admin",
     "replSetResizeOplog@admin",
     "setClusterParameter@admin",
+    "updateRole@admin",
     "collMod@target",
     "insert@target",
     "update@target",
@@ -556,8 +570,11 @@ test("8. opsRunGuardWrites reads the guard's WRITE_COMMANDS map, so a write adde
   assert.ok(OPS_RUN_COMMANDS.href.endsWith("/apps/ops-run/src/commands.ts"));
   const writes = opsRunGuardWrites();
   assert.deepEqual(writes, [
+    { database: "admin", name: "createRole" },
+    { database: "admin", name: "dropRole" },
     { database: "admin", name: "replSetResizeOplog" },
     { database: "admin", name: "setClusterParameter" },
+    { database: "admin", name: "updateRole" },
     { database: "target", name: "collMod" },
     { database: "target", name: "insert" },
     { database: "target", name: "update" },

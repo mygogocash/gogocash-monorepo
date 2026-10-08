@@ -245,7 +245,10 @@ describe("row cells against the D1 draft DDL", { timeout: 60_000 }, () => {
     ].filter(
       (contract) => contract.collection_disposition !== "exclude-ephemeral",
     );
-    expect(contracts.length).toBe(194);
+    // all-types + every migrate|unknown code contract; rate_limit_hits is
+    // exclude-ephemeral via disposition-overlay.json (#3026). #3133 adds
+    // partner_order_notices + test_order_logs (+2).
+    expect(contracts.length).toBe(193);
     const counted = { tables: 0, negZero: 0, subtype: 0 };
     for (const contract of contracts) {
       const columns = ddlColumns(contract);
@@ -268,9 +271,11 @@ describe("row cells against the D1 draft DDL", { timeout: 60_000 }, () => {
         }
       }
     }
-    // 193 committed contracts plus the in-memory all-types contract
-    // (#3106, #3109, #3131, #3133).
-    expect(counted).toEqual({ tables: 205, negZero: 353, subtype: 4 });
+    // The committed draft's contract tables, plus all-types' three.
+    // #3109 tracking_tap_drop_counts (+1 table) and #3131 note maps (+2 tables).
+    // rate_limit_hits dropped from the draft (-1 table) under plan §3.
+    // #3133 partner_order_notices + test_order_logs (+2 tables).
+    expect(counted).toEqual({ tables: 204, negZero: 353, subtype: 4 });
   });
 
   it("writes -0 flags, a binary subtype and the envelope into those columns (all-types)", () => {

@@ -152,7 +152,9 @@ test("test:roundtrip finds no failure on the well-formed synthetic archive", () 
       .map(({ ns, key_check_rejects }) => [ns, key_check_rejects]),
     [["gogocash.usermycashbacks", 1]],
   );
-  assert.equal(report.checked, report.documents);
+  // rate_limit_hits is exclude-ephemeral (#3026): counted, not checked.
+  assert.equal(report.excluded, 2);
+  assert.equal(report.checked + report.excluded, report.documents);
   assert.ok(report.documents > 0);
   assert.deepEqual(report.system_skipped, [
     { ns: "admin.system.version", documents: 1 },
@@ -292,7 +294,9 @@ test("the CLI refuses a stale archive key and round-trips the W0 canary on the s
   const report = JSON.parse(fresh.out[0]);
   assert.equal(report.failures, 0);
   assert.equal(report.canary_documents, 3);
-  assert.equal(report.checked, report.documents);
+  // rate_limit_hits is exclude-ephemeral (#3026): counted, not checked.
+  assert.equal(report.excluded, 2);
+  assert.equal(report.checked + report.excluded, report.documents);
   assert.deepEqual(
     report.namespaces.filter(({ ns }) => ns.startsWith("sync_canary.")),
     [

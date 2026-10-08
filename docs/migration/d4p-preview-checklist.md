@@ -11,7 +11,12 @@ provenance decision, and the local workload proof. It follows the production
 [G3 checklist](./g3-checklist.md) wherever the two match.
 
 The founder runs every step. The agent drafted this checklist and holds no
-PlanetScale role. Nothing here has been run yet.
+PlanetScale role. Steps 3, 6 and 7 were run on 2026-10-07 (ledger
+[`d4p-create-preview-database`](./ledger/entries/2026-10-07-d4p-create-preview-database.md),
+PRs #3380, #3381, #3382). Step 8 (live `roles:diff` on a `--print-query`
+snapshot) is still open, so that entry's `result` stays `PENDING-FOUNDER`.
+K-D4 was required before create and is still not done — see the open
+conflict under Preconditions.
 
 ## 0. CLI status
 
@@ -58,36 +63,48 @@ rules of [CLAUDE.md §8](../../CLAUDE.md) apply in full.
 
 ## 2. Preconditions
 
-- [ ] G1 (#3031) is ledgered PASS with the database vendor's DPA
+- [x] G1 (#3031) is ledgered PASS with the database vendor's DPA
       ([A1.6](./approved-program.md#a16-pdpa)), **or** W-1
       (`w-1-synthetic-only-preview-waiver`) is ledgered PASS for
       synthetic-only preview ([A1.13](./approved-program.md#amendment-a113)).
       Plan §7.6 gates D4-P on G1 and G2, with W-1 as the preview alternative.
       Production and any real customer data still require G1.
-- [ ] G2 (#2785) is ledgered PASS, **or** the same W-1 PASS covers this
+      **Done for preview:** W-1 PASS
+      ([`2026-10-07-w-1-synthetic-only-preview-waiver`](./ledger/entries/2026-10-07-w-1-synthetic-only-preview-waiver.md)).
+- [x] G2 (#2785) is ledgered PASS, **or** the same W-1 PASS covers this
       preview path. The [P0 hard gate](./approved-program.md#p0-hard-gate)
       still requires G2 / [H0 step 3](./approved-program.md#h0-step-3) for
       production credentials. A W-1 PASS never unlocks a production
       credential or a production Mongo dump.
+      **Done for preview:** same W-1 PASS.
 - [ ] [Decision 2](./zero-loss-plan.md#decision-2) / **K-D4** is founder-owned
       and pending ([A1.14](./approved-program.md#amendment-a114),
       `d4p-preview-decisions`). The founder scopes or disconnects the MCP
-      connectors. This must be done before `gogocash-preview` is created.
-      Either no PlanetScale MCP at all, or one that can reach
+      connectors. Either no PlanetScale MCP at all, or one that can reach
       `gogocash-preview` and nothing else. In a new agent session, list the
       connected MCP servers and their tools. Ledger the server names, and
       whether any tool can create, delete or reach a database other than
       `gogocash-preview`. No agent touches production-derived data either
       way.
+      **Open conflict (needs founder decision):** the checklist and
+      `d4p-preview-decisions` required K-D4 before `gogocash-preview` is
+      created. The database now exists (step 3, 2026-10-07) and K-D4 is
+      still not done. Do not resolve this silently. K-D4 remains required
+      before any production access and before any agent tool may reach
+      production-derived data. Record the decision (complete K-D4 now,
+      accept the ordering breach for synthetic preview only, or another
+      founder path) in a ledger entry.
 - [ ] G7 (#3035) is recorded before any Railway service in step 10 is
       created. The database itself is not a Railway service, so G7 does not
       block steps 3 to 9.
-- [ ] The provisioning and billing route is decided
+- [x] The provisioning and billing route is decided
       ([A1.7](./approved-program.md#a17-open-decision-g3)): Cloudflare-billed
       or a direct PlanetScale account. A1.7 decides it at G3. If this
       checklist runs first, the recommendation is to decide it here and have
       G3 follow the same route unless its ledger entry says why not.
-- [ ] The cluster size is chosen (decision brief below) and recorded in the
+      **Done for preview:** Cloudflare-billed
+      ([`d4p-create-preview-database`](./ledger/entries/2026-10-07-d4p-create-preview-database.md)).
+- [x] The cluster size is chosen (decision brief below) and recorded in the
       ledger entry. **K-D2** (2026-10-07 16:59 ICT) picks Option B: PS-5
       single node, Postgres 18, AWS ap-southeast-1. Recorded in
       `d4p-preview-decisions` ([A1.15](./approved-program.md#amendment-a115)).
@@ -127,9 +144,14 @@ Use the Console of the route chosen in step 2.
 | Region        | AWS ap-southeast-1 (Singapore)                                                                                           | A1.3, Region row                                                                                     |
 | Cluster       | PS-5 single node (K-D2)                                                                                                  | A1.5; `d4p-preview-decisions`                                                                        |
 
-- [ ] Record the SKU and its monthly list price against the A1.5 preview row.
-- [ ] Do not create a branch, a service token or a password for any role other
+- [x] Record the SKU and its monthly list price against the A1.5 preview row.
+      **Done 2026-10-07:** PS-5 single node, Cloudflare-billed route
+      ([`d4p-create-preview-database`](./ledger/entries/2026-10-07-d4p-create-preview-database.md),
+      #3380).
+- [x] Do not create a branch, a service token or a password for any role other
       than the default `postgres` role at this step.
+      **Done 2026-10-07:** create used the default `postgres` role only
+      (same ledger entry).
 
 If you use `pscale` instead of the Console, sign in the way its `--help`
 documents (never with a token in an argument), and apply the leak warning to
@@ -180,10 +202,14 @@ PGCONN='host=<host> port=5432 dbname=<database> user=postgres sslmode=verify-ful
 psql "$PGCONN" -X -c 'SHOW server_version;'
 ```
 
-- [ ] Record the point release that `SHOW server_version` prints (18.x).
-- [ ] `sslmode=verify-full` must succeed. Whether PlanetScale's server
+- [x] Record the point release that `SHOW server_version` prints (18.x).
+      **Done 2026-10-07:** `18.6 (Debian 18.6-1.pgdg12+2)`
+      ([`d4p-create-preview-database`](./ledger/entries/2026-10-07-d4p-create-preview-database.md)).
+- [x] `sslmode=verify-full` must succeed. Whether PlanetScale's server
       certificate verifies against the system trust store is UNVERIFIED; if it
       does not, use the CA file PlanetScale documents, never a weaker sslmode.
+      **Done 2026-10-07:** `sslmode=verify-full sslrootcert=system` on the
+      direct port 5432 (same ledger entry).
 
 ## 7. Apply the role manifest
 
@@ -194,7 +220,7 @@ creates 15 roles (the five per-Worker roles, `bridge_rw`, the reverse-mirror
 consumer `bridge_reverse`, the NOLOGIN function owner `mirror_fn_owner`,
 `shadow_ro`, `ops_ro`, the NOLOGIN break-glass role `ops_break_glass`,
 `etl_loader`, `verify_ro`, `backup_ro` and the NOLOGIN group `domain_usage`)
-and the eight D1 draft schemas plus `raw` and `sync`; it grants `bridge_rw` table and column privileges when those objects exist, and sets no password. [G3 step 5](./g3-checklist.md#5-apply-the-role-manifest)
+and the eight D1 draft schemas plus `raw` and `sync`; it grants `bridge_rw` table and column privileges when those objects exist, and sets no password. `etl_loader` has USAGE only; the D4-P load opens CREATE for the load window with [`etl-load-open.sql`](../../packages/db/roles/etl-load-open.sql) / [`etl-load-defaults.sql`](../../packages/db/roles/etl-load-defaults.sql) and closes it with [`etl-load-close.sql`](../../packages/db/roles/etl-load-close.sql), then re-applies `roles.sql` ([run runbook §5](./d4p-run-runbook.md#5-the-load-gate-2)). [G3 step 5](./g3-checklist.md#5-apply-the-role-manifest)
 lists what each role is for.
 
 ```sh
@@ -202,17 +228,24 @@ lists what each role is for.
 psql "$PGCONN" -X -v ON_ERROR_STOP=1 -f packages/db/roles/roles.sql
 ```
 
-- [ ] Record the commit you applied. The role diff's `--json` report in step 8
+- [x] Record the commit you applied. The role diff's `--json` report in step 8
       carries the manifest's SHA-256 (`inputs.manifest_sha256`).
-- [ ] Set no password. Each login role stays unusable until its preview
+      **Done 2026-10-07:** `roles.sql` blob
+      `45394420b4807decaa02f37947544f7ce9bf834f`, then sync-schema and
+      control-schema, then `roles.sql` again
+      ([`d4p-create-preview-database`](./ledger/entries/2026-10-07-d4p-create-preview-database.md),
+      #3380). Load-window CREATE companions landed in #3381.
+- [x] Set no password. Each login role stays unusable until its preview
       service exists and its credential is issued through the secure
       workflow: `bridge_rw` with the sync bridge (#3020), `bridge_reverse`
       with the reverse-mirror wiring (#3016), `verify_ro` with the
       compare service (#3017), `ops_ro` with ops-run (#3042) and `etl_loader`
       with the migration loader (#3022).
-- [ ] Until D1 final (#3026), the PostgreSQL 18 default grants stay in place
+      **Done 2026-10-07:** no passwords set (same ledger entry).
+- [x] Until D1 final (#3026), the PostgreSQL 18 default grants stay in place
       (CONNECT and TEMPORARY on the database, USAGE on the default schema). The
       manifest header says why; no step here revokes them.
+      **Done 2026-10-07:** defaults left in place (same ledger entry).
 
 ## 8. Snapshot the roles and diff them against the manifest
 
@@ -256,14 +289,18 @@ Paths given to `roles:diff` resolve from `packages/db`, so pass absolute paths.
 | Backup schedule and the resulting PITR window | Default: 2 days (verified). Preview keeps the default unless the founder records a reason       |
 | How and when updates are applied              | UNVERIFIED. Maintenance windows are currently disabled for Postgres; image updates are optional |
 | Branch protection beyond administrator-only   | UNVERIFIED (step 4)                                                                             |
-| IP restrictions                               | The founder's choice, below                                                                     |
+| IP restrictions                               | Preview: none (founder decision, #3382 ledger). Production IP decision deferred to G3. |
 
-- [ ] IP restrictions: use the options of
+- [x] IP restrictions: use the options of
       [G3 step 8](./g3-checklist.md#8-decision-ip-restrictions). The
       recommendation is the same: a per-role rule that limits `postgres` to
       the founder's admin network if the Console offers per-role rules on this
       route, otherwise none, revisited at the first service credential. Record
       the option chosen, and why, in the ledger entry.
+      **Done for preview (2026-10-07):** no IP restriction by founder
+      decision (synthetic data only under W-1), recorded in
+      [`d4p-create-preview-database`](./ledger/entries/2026-10-07-d4p-create-preview-database.md)
+      (#3382). Production IP restriction is decided separately at G3.
 
 ## 10. Preview Railway service plan (text only)
 
@@ -433,21 +470,29 @@ node scripts/migration/d4p-workload.mjs --initiate --per-op 2 --out <file> --evi
 
 ## 13. Ledger entry
 
-- [ ] The preview defaults live in
+- [x] The preview defaults live in
       [`ledger/entries/2026-10-07-d4p-preview-decisions.md`](./ledger/entries/2026-10-07-d4p-preview-decisions.md)
       (`d4p-preview-decisions`, K-D2–K-D9). `result` is `PASS`. K-D4
-      stays founder-owned and is not done; it must be done before step 3
-      creates `gogocash-preview`.
-- [ ] Copy [`ledger/TEMPLATE.md`](./ledger/TEMPLATE.md) to
+      stays founder-owned and is not done. **Open conflict:** that entry
+      required K-D4 before step 3 creates `gogocash-preview`; the database
+      now exists and K-D4 is still not done (see Preconditions). K-D4 remains
+      required before any production access.
+- [x] Copy [`ledger/TEMPLATE.md`](./ledger/TEMPLATE.md) to
       `entries/<date>-d4p-create-preview-database.md`: `environment: preview`,
       `plan_digest: none`, `run_id: dashboard`, and `post_counts` from the
       role diff (manifest roles, observed roles, extra roles, drift).
+      **Done:** [`2026-10-07-d4p-create-preview-database.md`](./ledger/entries/2026-10-07-d4p-create-preview-database.md)
+      (#3380); founder approval fields filled in #3382. `post_counts` came
+      from a manual catalog read; live step-8 `roles:diff` is still open.
 - [ ] `result: PASS` only when step 8 passes and every row of step 9 is
       recorded or labelled UNVERIFIED.
-- [ ] The body names the route, the version, the SKU, the IP-restriction
+      The create-preview entry's `result` is still `PENDING-FOUNDER` until
+      step 8 passes on a live `--print-query` snapshot.
+- [x] The body names the route, the version, the SKU, the IP-restriction
       decision and the provenance decision, and states that the role diff does
       not cover grants until D1 final (#3026). No hostname, connection string,
       credential, person or id.
+      **Done** in the create-preview ledger body (#3380 / #3382).
 
 ## 14. Out of scope
 

@@ -972,6 +972,7 @@ test('postgres 18.6 proof runs in its own lean, secret-free Depot workflow on ev
   const extensions = steps.findIndex((step) => step.includes('CREATE EXTENSION IF NOT EXISTS pg_trgm'));
   const roles = steps.findIndex((step) => step.includes('packages/db/roles/roles.sql'));
   const diff = steps.findIndex((step) => step.includes('roles:diff -w @gogocash/db'));
+  const loadWindow = steps.findIndex((step) => step.includes('etl-load-open.sql'));
   const hostReady = steps.findIndex((step) => step.includes('/dev/tcp/127.0.0.1/5432'));
   const driver = steps.findIndex((step) =>
     step.includes('node scripts/migration/pg18-driver-smoke.mjs'),
@@ -980,7 +981,13 @@ test('postgres 18.6 proof runs in its own lean, secret-free Depot workflow on ev
   assert.ok(hidden === 2, 'hidden-code is the first run step after the two actions');
   assert.ok(hidden < install && install < start && start < ready);
   assert.ok(ready < version && version < extensions && extensions < roles);
-  assert.ok(roles < diff && diff < hostReady && hostReady < driver && driver < cleanup);
+  assert.ok(roles < diff && diff < loadWindow && loadWindow < hostReady && hostReady < driver && driver < cleanup);
+  assert.match(steps[loadWindow], /etl-load-open\.sql/);
+  assert.match(steps[loadWindow], /etl-load-defaults\.sql/);
+  assert.match(steps[loadWindow], /etl-load-close\.sql/);
+  assert.match(steps[loadWindow], /--dbname=postgres/);
+  assert.match(steps[loadWindow], /--username=etl_loader/);
+  assert.match(steps[loadWindow], /--username=verify_ro/);
   assert.equal(cleanup, steps.length - 1, 'the cleanup step runs last');
   assert.match(steps[start], /container="pg18-proof-\$\{GITHUB_RUN_ID\}-\$\{GITHUB_RUN_ATTEMPT\}"/);
   assert.match(steps[start], /PG_CONTAINER_NAME=/);
@@ -1056,7 +1063,7 @@ test('D4-P dress rehearsal runs on loopback docker mongo rs0 + postgres 18.6, se
   );
   assert.doesNotMatch(w, /^\s+(?:schedule|push):/m, 'no schedule and no push');
   assert.doesNotMatch(w, /\bsecrets\./, 'no secret');
-  assert.match(w, /^permissions:\n  contents: read$/m);
+  assert.match(w, /^permissions:\n  contents: read\n  statuses: write\n  checks: write$/m);
   assert.match(w, /runs-on:\s*depot-ubuntu-24\.04-4\b/);
   assert.match(w, /node scripts\/check-hidden-code\.mjs/);
   assert.match(w, /npm ci --ignore-scripts --include=dev/);
@@ -1064,6 +1071,29 @@ test('D4-P dress rehearsal runs on loopback docker mongo rs0 + postgres 18.6, se
   assert.ok(w.includes(e2ePin), 'mongo pin matches docker-compose.e2e.yml');
   assert.ok(w.includes(PG18_IMAGE), 'postgres pin is PG18_IMAGE');
   assert.match(w, /node scripts\/migration\/d4p-dress-rehearsal\.mjs/);
+  assert.match(w, /::error::/);
+  assert.match(w, /d4p-dress-rehearsal:/);
+  assert.match(w, /node scripts\/migration\/d4p-dress-report-failure\.mjs/);
+  assert.match(w, /if:\s*failure\(\)/);
+  assert.ok(w.includes('GH_TOKEN: ${{ github.token }}'), 'Depot does not inject GITHUB_TOKEN unless github.token is referenced');
+  assert.equal((w.match(/github\.token/g) ?? []).length, 1, 'github.token may appear exactly once');
+  assert.match(read('scripts/migration/d4p-dress-report-failure.mjs'), /d4p-dress-error/);
+  assert.match(read('scripts/migration/d4p-dress-report-failure.mjs'), /env\.GITHUB_TOKEN \|\| env\.GH_TOKEN/);
+  assert.ok(
+    JSON.parse(read('knip.json')).workspaces['.']?.entry?.includes('scripts/migration/d4p-dress-report-failure.mjs'),
+    'knip must enter the dress failure reporter: the workflow YAML is not an import graph',
+  );
+  assert.match(w, /2>"\$err"/);
+  assert.doesNotMatch(w, /2> >\(/);
+  assert.doesNotMatch(w, /node -e/);
+  assert.doesNotMatch(w, /node <</);
+  for (const line of w.split('\n').filter((l) => l.includes('${{'))) {
+    assert.match(
+      line,
+      /^\s*(?:-\s+)?(?:[A-Z][A-Z0-9_]*|name|group):\s/,
+      `a workflow expression may only feed env, a name or a group: ${line.trim()}`,
+    );
+  }
   assert.doesNotMatch(w, /planetscale|railway\.app|hyperdrive|gogocash-prod|NEON_/i);
   assert.match(w, /127\.0\.0\.1/);
   assert.match(w, /if:\s*always\(\)/);
@@ -4234,7 +4264,9 @@ const assertRepositoryNpmStep = (raw, installStepName) => {
     chmodSync(join(bin, 'npm'), 0o755);
     const run = (version) => {
       rmSync(log, { force: true });
-      return spawnSync('bash', ['-c', script], {
+      // --noprofile/--norc: agent and developer shells often source ~/.bashrc
+      // (nvm, cargo) which prepends to PATH and steals the fake npm below.
+      return spawnSync('bash', ['--noprofile', '--norc', '-c', script], {
         cwd: repoRoot,
         encoding: 'utf8',
         env: {
@@ -5323,7 +5355,7 @@ test('the mongod checks step writes the line next to the archive, never prints i
     const work = join(root, 'work');
     mkdirSync(work);
     const step = (mode, planMode = 'ok') =>
-      spawnSync('bash', ['-c', script], {
+      spawnSync('bash', ['--noprofile', '--norc', '-c', script], {
         cwd: repoRoot,
         encoding: 'utf8',
         env: {

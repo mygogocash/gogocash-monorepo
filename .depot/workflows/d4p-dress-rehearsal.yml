@@ -16,6 +16,8 @@ on:
 
 permissions:
   contents: read
+  statuses: write
+  checks: write
 
 concurrency:
   group: d4p-dress-rehearsal-${{ github.ref }}
@@ -63,7 +65,44 @@ jobs:
           docker pull --quiet "$PG_IMAGE"
 
       - name: D4-P dress rehearsal
-        run: node scripts/migration/d4p-dress-rehearsal.mjs --timeout 180
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/d4p-dress.out"
+          err="$RUNNER_TEMP/d4p-dress.err"
+          set +e
+          node scripts/migration/d4p-dress-rehearsal.mjs --timeout 180 >"$out" 2>"$err"
+          status=$?
+          set -e
+          cat "$err" >&2
+          cat "$out"
+          if [ "$status" -ne 0 ]; then
+            msg="$(grep -E '^(d4p-dress-rehearsal:|load: |verify: )' "$err" "$out" 2>/dev/null | tail -5 | tr '\n' ' | ' | cut -c1-140 || true)"
+            {
+              echo '## D4-P dress rehearsal'
+              echo
+              echo '```'
+              grep -E '^(d4p-dress-rehearsal:|load: |verify: )' "$err" "$out" 2>/dev/null | tail -40 || true
+              echo '```'
+              echo
+              echo 'stderr tail'
+              echo
+              echo '```'
+              tail -40 "$err" || true
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::${msg:-dress rehearsal exited $status}"
+            exit "$status"
+          fi
+
+      - name: Surface dress failure
+        if: failure()
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: node scripts/migration/d4p-dress-report-failure.mjs || true
 
       - name: Remove throwaway containers
         if: always()
