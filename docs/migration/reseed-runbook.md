@@ -15,7 +15,7 @@ into chat, tickets or the ledger.
 
 | When | Path | Module |
 | --- | --- | --- |
-| **Before any flip** | Fresh archive → load into a **new** database or branch → stream → exact verify → Hyperdrive switch. Keep the old target until the new one verifies. | `runReseedRunbook` |
+| **Before any flip** | Fresh archive → load into a **new** database or branch → stream → exact verify → Hyperdrive switch. Keep the old target until the new one verifies. | `runReseedRunbook` / `bin/reseed.ts` |
 | **After the first flip** | Re-seed **only Mongo-owned** `(ns, field_group)`s **in place** through staging tables on the live branch. **Never promote a branch over PG-owned tables.** | `runInPlaceReseed` |
 
 The §7.3 CI drill (start at `Timestamp(1,1)` → exit 3, mark `RESEED_REQUIRED`,
@@ -34,12 +34,50 @@ and `fallback.rs0`.
    target until the new one has verified. The automation leaves this step
    `PENDING` and never calls Cloudflare or Hyperdrive itself.
 
+### Ops entrypoint (`bin/reseed.ts`)
+
 Dry-run first. On production, confirm the plan digest the dry-run printed.
+`SYNC_BRIDGE_FLIP_PG_URL` is the **new** target only. The old-target
+fingerprint is a 16-hex value from a prior dry-run or inventory — never a URL.
 
 ```bash
-# Dry-run prints the plan and digest; apply needs --confirm-plan-digest on production.
-# Wiring: call runReseedRunbook from an ops entrypoint with SqlClient + hooks.
-# The Hyperdrive switch stays PENDING unless a test hook is injected.
+cd apps/sync-bridge
+
+# Dry-run: prints steps, plan_digest, hyperdrive_pending=yes. Exit 0.
+# Never writes. Never echoes the connection string.
+SYNC_BRIDGE_FLIP_PG_URL="$SYNC_BRIDGE_FLIP_PG_URL" \
+  node bin/reseed.ts \
+  --environment preview \
+  --operator ops.preview \
+  --archive-key archives/<label>-<UTC-stamp>.archive.gz \
+  --old-target-fingerprint <16hex-old-target>
+
+# Production apply needs the digest from that dry-run. This bin leaves
+# load/stream/verify hooks unset, so apply refuses with hooks-missing until a
+# drill wires them (see test/reseed-cli.test.ts). Operators still run
+# migration-loader + sync-bridge + exact verify by hand for a live re-seed;
+# the CLI owns the plan digest and the Hyperdrive PENDING gate.
+SYNC_BRIDGE_FLIP_PG_URL="$SYNC_BRIDGE_FLIP_PG_URL" \
+  node bin/reseed.ts \
+  --environment production \
+  --operator ops.prod \
+  --archive-key archives/<label>-<UTC-stamp>.archive.gz \
+  --old-target-fingerprint <16hex-old-target> \
+  --apply --confirm-plan-digest <plan_digest>
+```
+
+Expected dry-run lines (value-free):
+
+```
+reseed: reseed plan on preview
+reseed: step 1 TODO (ops): fresh archive (section 5); archives/...
+reseed: step 2 TODO (migration-loader): load into a new database or branch (section 6)
+reseed: step 3 TODO (sync-bridge): stream per §6.1 (sections 7 and 8)
+reseed: step 4 TODO (sync-bridge): lag 0 and exact verify
+reseed: step 5 PENDING (founder): switch each Hyperdrive config; keep the old target until verified; founder: switch Hyperdrive; keep old target
+reseed: plan_digest: <16 hex>
+reseed: result: dry-run
+reseed: hyperdrive_pending: yes
 ```
 
 ## Post-flip (in-place staging)
@@ -69,23 +107,109 @@ After at least one field group is Postgres-owned:
   `STREAMING` with `route_c_stale_since` null.
 - Conformance: `npm run test:rs0 -w @gogocash/sync-bridge` includes
   `reseed-staging.rs0` and `reseed-runbook.rs0`.
-- **I9 after re-seed / restore:** run `runErasureReplay` (#3390) with the
-  restore point (or `T_rb` wall time). Dry-run first; production apply needs
-  the plan digest confirmed. PASS only when `erased_subjects_present=0`.
-  Nest records erasures in Mongo `erasure_ledger` during the migration
-  window; replay syncs those rows into `sync.erasure_ledger` before apply.
+- Unit: `node --test test/reseed-cli.test.ts` (arg parsing, digest gate, exit
+  codes) and `node --test test/reseed.test.ts`.
 
-## What #3028's erasure-replay drill needs next
+## I9 erasure-replay drill (preview restore)
 
-With the replay built (#3390), the #3028 retention drill can:
+Runnable drill for invariant I9 after a preview restore (#3390, #3028). Uses
+`sync-bridge erasure-replay` (`apps/sync-bridge/bin/erasure-replay.ts` /
+`runErasureReplay`). Never paste connection strings, HMAC values, user ids or
+document values into chat, tickets or the ledger.
 
-1. Plant a synthetic erased subject (ledger row + live Postgres user / `raw.docs`).
-2. Take or simulate a restore that brings the subject back while the Mongo
-   ledger (or a preserved `sync.erasure_ledger`) still holds the entry.
-3. Dry-run then apply `runErasureReplay` with the restore point.
-4. Assert `erased_subjects_present=0` and keep the value-free ledger draft.
-5. Still outstanding on #3028 itself: retention windows, dual-store I5/I5b
-   coverage beyond the I9 presence scan, and founder decision 5.
+### Preconditions
+
+- Preview Postgres restored (or a synthetic resurrect) while Mongo
+  `erasure_ledger` (or `sync.erasure_ledger`) still holds at least one entry
+  newer than the restore point / `T_rb` wall time.
+- `SYNC_BRIDGE_FLIP_PG_URL` points at that preview target.
+- Optional `SYNC_BRIDGE_MONGO_URI` for the dual-store half of the scan and for
+  syncing Mongo ledger rows into Postgres before apply.
+
+### Commands
+
+```bash
+cd apps/sync-bridge
+
+# 1) Dry-run: prints plan + plan_digest + scan. Exit 4 when unclean
+#    (erased_subjects_present>0) — that is the expected pre-apply signal on a
+#    restore that resurrected an erased subject. Exit 0 only when the scan is
+#    already clean.
+SYNC_BRIDGE_FLIP_PG_URL="$SYNC_BRIDGE_FLIP_PG_URL" \
+  SYNC_BRIDGE_MONGO_URI="$SYNC_BRIDGE_MONGO_URI" \
+  node bin/erasure-replay.ts \
+  --environment preview \
+  --operator ops.preview \
+  --restore-point 2026-10-01T00:00:00.000Z
+# --t-rb <ISO8601> is an alias for --restore-point (same wall-time semantics).
+
+# 2) Apply with the digest from step 1. Exit 0 only when the post-apply scan
+#    reports erased_subjects_present=0. Prints a value-free ledger draft.
+SYNC_BRIDGE_FLIP_PG_URL="$SYNC_BRIDGE_FLIP_PG_URL" \
+  SYNC_BRIDGE_MONGO_URI="$SYNC_BRIDGE_MONGO_URI" \
+  node bin/erasure-replay.ts \
+  --environment preview \
+  --operator ops.preview \
+  --restore-point 2026-10-01T00:00:00.000Z \
+  --apply --confirm-plan-digest <plan_digest>
+
+# 3) Re-scan (dry-run): must exit 0 with erased_subjects_present=0.
+SYNC_BRIDGE_FLIP_PG_URL="$SYNC_BRIDGE_FLIP_PG_URL" \
+  SYNC_BRIDGE_MONGO_URI="$SYNC_BRIDGE_MONGO_URI" \
+  node bin/erasure-replay.ts \
+  --environment preview \
+  --operator ops.preview \
+  --restore-point 2026-10-01T00:00:00.000Z
+```
+
+### Expected PASS output (step 2)
+
+```
+erasure-replay: erasure-replay plan on preview
+erasure-replay: step 1 DONE (sync-bridge): load erasure-ledger entries newer than the restore point; entries=<n>
+erasure-replay: step 2 DONE (erasure_orchestrator): apply each entry to Postgres (anonymise typed users; clear raw.docs); applied=<n>
+erasure-replay: step 3 DONE (sync-bridge): dual-store presence scan; PASS when erased_subjects_present = 0; erased_subjects_present=0
+erasure-replay: plan_digest: <16 hex>
+erasure-replay: result: applied
+erasure-replay: applied: <n>
+erasure-replay: scan: erased_subjects_present=0 scanned=<n> postgres_present=0 mongo_present=0
+erasure-replay: ledger draft:
+---
+step_id: erasure-ledger-replay
+environment: preview
+plan_digest: <16 hex>
+...
+result: PASS
+---
+```
+
+Exit codes: `0` clean dry-run / applied / already-applied; `2` usage; `3`
+digest gate; `4` refusal or unclean scan (`scan-not-zero`); `5` connect
+failure.
+
+### Evidence / ledger entry
+
+1. Save the printed ledger draft under `docs/migration/ledger/` with the
+   founder-filled approval fields (`approver`, `approval_quote`,
+   `approved_at`, `run_id`).
+2. Record in the migration ledger (or the preview restore ticket) only:
+   - `step_id: erasure-ledger-replay`
+   - `environment: preview`
+   - `plan_digest`
+   - `pre_counts` / `post_counts` lines from the draft
+   - `result: PASS`
+   - the dry-run exit `4` (unclean) then apply exit `0` as the drill sequence
+3. Automated proof of the same contracts (no live preview required):
+
+```bash
+cd apps/sync-bridge
+node --test test/erasure-cli.test.ts test/erasure-replay.test.ts
+```
+
+### Still outstanding on #3028
+
+Retention windows, dual-store I5/I5b coverage beyond the I9 presence scan, and
+founder decision 5. This drill covers the I9 replay path only.
 
 ## Out of this runbook
 

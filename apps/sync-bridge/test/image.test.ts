@@ -266,7 +266,7 @@ test("the runtime ships only scanned build-stage files: the closure, the bridge 
 });
 
 // ---------------------------------------------------------------------------
-// Import coverage: every repository file the two entries reach must be under a
+// Import coverage: every repository file the entrypoints reach must be under a
 // runtime COPY destination, so a missing COPY fails here without Docker.
 // ---------------------------------------------------------------------------
 
@@ -378,11 +378,13 @@ function walk(entries: readonly string[]): Reach {
   return { files, bare };
 }
 
-test("every file the three entries import or read sits under a runtime COPY, and only the closure's packages are imported", () => {
+test("every file the entrypoints import or read sits under a runtime COPY, and only the closure's packages are imported", () => {
   const { files, bare } = walk([
     "apps/sync-bridge/bin/sync-bridge.ts",
     "apps/sync-bridge/bin/export-evidence.ts",
     "apps/sync-bridge/bin/flip.ts",
+    "apps/sync-bridge/bin/erasure-replay.ts",
+    "apps/sync-bridge/bin/reseed.ts",
   ]);
   const shipped = runtimePaths();
   const under = (path: string) => shipped.some((dest) => path === dest || path.startsWith(`${dest}/`));
