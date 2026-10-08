@@ -120,6 +120,25 @@ on them as on entries.
   `approved_at` record the founder approval at 2026-10-07 21:15 ICT.
   `result` stays `PENDING-FOUNDER` until `roles:diff` runs on a
   `--print-query` snapshot (checklist steps 8 and 13). Only step 8 remains.
+- A founder-delegated decisions fill uses [TEMPLATE.md](TEMPLATE.md) with
+  `step_id: founder-delegated-decisions` and `environment: production`. The
+  2026-10-08 fill is
+  [entries/2026-10-08-founder-delegated-decisions.md](entries/2026-10-08-founder-delegated-decisions.md).
+  Status: decided by Grok Bot on founder delegation 2026-10-08, pending
+  founder merge (`approved_at` and `result` stay `PENDING-FOUNDER` until
+  then). It records:
+  - D-0, with #3046 kept as `archive-meta/v1` with namespace names;
+  - the seven D1 questions from #3155;
+  - `pg_trgm` on preview;
+  - K-D4, including how to handle the databases created before it;
+  - #3042 decisions 2, 4 and 5;
+  - the G6 and ops-run supporting choices;
+  - plan decisions 8, 11 (provisional) and 14.
+
+  Decision 10 stays open until the #3019 spike data exists. On merge it
+  supersedes the "not decided" lines above for #3042 decisions 2, 4 and 5,
+  and for #3046. The founder's live steps are in
+  [founder-runbook-2026-10-08.md](../founder-runbook-2026-10-08.md).
 
 ## Approval (D5 waived)
 
