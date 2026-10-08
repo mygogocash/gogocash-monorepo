@@ -17,6 +17,7 @@ plain, vendor-neutral `pg_dump -Fc`, so it does not depend on PlanetScale.
 | Synthetic round trip      | `synthetic-roundtrip.sh`, `fixtures/synthetic-seed.sql`                               | `pg-backup-roundtrip.yml`, or a laptop with Docker |
 | Fake-tool tests           | `pg-r2-backup.test.mjs`, `pg-restore-verify.test.mjs`, `roundtrip-harness.test.mjs`, `producer-image.test.mjs` | `npm run test:pg-backup`, CI delivery, pre-push  |
 | Restore drill             | [`.depot/workflows/pg-restore-drill.yml`](../../.depot/workflows/pg-restore-drill.yml) | Depot, manual dispatch from `main` only; no schedule until first PASS |
+| Preview restore drill     | [`.depot/workflows/pg-restore-drill-preview.yml`](../../.depot/workflows/pg-restore-drill-preview.yml) | Depot, founder manual dispatch from `main` only; never schedule, push or PR |
 | Round-trip workflow       | [`.depot/workflows/pg-backup-roundtrip.yml`](../../.depot/workflows/pg-backup-roundtrip.yml) | Depot, PRs touching `scripts/pg-backup/**` |
 
 ## Where things run (zero-loss plan §2.3)
@@ -321,12 +322,20 @@ create Depot secrets until
 [#2785](https://github.com/mygogocash/gogocash-monorepo/issues/2785) is closed
 and keys are rotated.**
 
+`pg-restore-drill-preview.yml` is the preview twin (`PG_BACKUP_LABEL=
+gogocash-preview`). It is **dispatch-only forever**: never add `schedule`,
+`push` or `pull_request`. The founder dispatches it from `main`; agents never
+dispatch. It uses a separate concurrency group and preview-only secrets
+(`PG_BACKUP_PREVIEW_R2_*`, `PG_RESTORE_DRILL_PREVIEW_DEADMAN_URL`) so it
+cannot read the production dump bucket or cancel a production drill.
+
 - **`archive_key` given** (path `exact`): that dump, at any age. Use this for the
   first proof. The dead-man is not pinged.
 - **`archive_key` empty** (path `newest`): the newest final `.dump` by
   `LastModified`, which must be at most `MAX_DUMP_AGE_HOURS` (36) hours old. On
-  PASS the drill pings `PG_RESTORE_DRILL_DEADMAN_URL`; without that secret it
-  fails closed.
+  PASS the production drill pings `PG_RESTORE_DRILL_DEADMAN_URL` and the
+  preview drill pings `PG_RESTORE_DRILL_PREVIEW_DEADMAN_URL`; without that
+  secret it fails closed.
 
 Every run requires the dump to be at least 1024 bytes, downloads the three
 objects under `umask 077`, verifies the sha256 before restoring, restores into

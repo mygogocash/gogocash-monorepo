@@ -168,6 +168,33 @@ Automerge refuses any PR that touches `docs/migration/ledger/**`; the founder
 merges ledger PRs interactively. Until branch protection exists (#2785) these
 checks are tripwires, not locks.
 
+## D4-P run start and exit
+
+The preview 7-day run ([d4p-run-runbook](../d4p-run-runbook.md#run-start-how-the-7-day-run-is-recorded))
+is recorded with three PASS entries, all `environment: preview`, in this
+order:
+
+1. **`d4-seed-archive`** — after the seeding archive and archive-meta
+   (`archive_key`, `applied_at`). Starts the 48 h stream-open clock, not the
+   7-day streak.
+2. **`d4-seed-load`** — after load + verify (deployment id as `run_id`).
+3. **`d4-stream-open`** — when the bridge opens the stream (start, T0,
+   archive-meta sha256). Counting nights for `nightly-compares` begin on
+   this entry's UTC date.
+
+Copy [TEMPLATE.md](TEMPLATE.md). Do not invent a separate `d4p-run-start`
+step id; the three entries above are the run start. End the run only when
+`node scripts/migration/d4-exit-status.mjs --env preview --evidence <dir>
+--coverage-min <N>` exits 0 (MET), then ledger **`d4p-exit`**
+([runbook §12](../d4p-run-runbook.md#12-the-7-day-exit-and-the-d4p-exit-entry)).
+Production reads that exit as `prereq-d4p-exit`.
+
+`plan_digest` on these entries is `none` unless an `ops-run` apply produced
+one. Do not put the Mongo G6 lock digest from
+[`g6-plan.lock.json`](../g6-plan.lock.json) (`35621f87297e1dd4`) in a
+Postgres `roles:diff` or D4-P seed entry: that value is the Mongo G6
+role-plan digest from `g6-roles.mjs`, not a `roles:diff` output.
+
 ## Closing keywords
 
 Ledger pull requests (and any other PR whose issue is not actually finished)

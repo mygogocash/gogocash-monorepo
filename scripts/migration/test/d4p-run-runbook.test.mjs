@@ -42,6 +42,29 @@ test("section 4 names the loader archive-meta runner and --defer-uniques for Q4"
   assert.doesNotMatch(section, /Two gaps remain \(founder question 4\)/);
 });
 
+test("section 4 defines the run-start ledger sequence ending at d4p-exit", () => {
+  const text = read(RUNBOOK);
+  const section = text.slice(text.indexOf("## 4. "), text.indexOf("## 5. "));
+  assert.match(section, /Run start: how the 7-day run is recorded/);
+  assert.match(section, /`d4-seed-archive`/);
+  assert.match(section, /`d4-seed-load`/);
+  assert.match(section, /`d4-stream-open`/);
+  assert.match(section, /Counting nights begin/);
+  const exit = text.slice(text.indexOf("## 12. "), text.indexOf("## Ledger steps"));
+  assert.match(exit, /d4-exit-status\.mjs/);
+  assert.match(exit, /`d4p-exit`/);
+  assert.match(exit, /run-start/);
+});
+
+test("section 7.5 documents S4/S5 PITR on a throwaway branch and the preview restore drill", () => {
+  const text = read(RUNBOOK);
+  assert.match(text, /## 7\.5 S4\/S5: PlanetScale PITR onto a throwaway branch/);
+  assert.match(text, /pg-restore-drill-preview\.yml/);
+  assert.match(text, /Never on a schedule, push or PR/);
+  assert.match(text, /spike-pitr\.ts/);
+  assert.match(text, /throwaway/);
+});
+
 test("section 5 load/verify flags match the loader CLI, including apply-uniques after wait-past", () => {
   const text = read(RUNBOOK);
   const section = text.slice(text.indexOf("## 5. "), text.indexOf("## 6. "));
@@ -84,4 +107,16 @@ test("the D4-P checklist still names Postgres 18", () => {
 test("the D4-P checklist seed omits purge-before-migrate paths", () => {
   assert.match(read(CHECKLIST), /purge-before-migrate/);
   assert.match(read(CHECKLIST), /purged-path-present/);
+});
+
+test("the D4-P checklist counts 16 roles and compares privileges", () => {
+  const text = read(CHECKLIST);
+  assert.match(text, /\*\*16 roles\*\*/);
+  assert.match(text, /erasure_orchestrator/);
+  assert.match(text, /before any load/);
+  assert.match(text, /roles, attributes, memberships \*\*and\*\* privileges/);
+  assert.doesNotMatch(text, /creates 15 roles/);
+  assert.doesNotMatch(text, /privileges are not compared/);
+  assert.match(text, /35621f87297e1dd4/);
+  assert.match(text, /Mongo G6 role-plan digest/);
 });
