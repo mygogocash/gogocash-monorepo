@@ -373,8 +373,3 @@ export function planetScaleBranchApi(
     },
   };
 }
-
-/** Config from env plus the live HTTP client. */
-export function planetScaleBranchApiFromEnv(env: Env): PitrBranchApi {
-  return planetScaleBranchApi(planetScaleApiConfigFromEnv(env));
-}

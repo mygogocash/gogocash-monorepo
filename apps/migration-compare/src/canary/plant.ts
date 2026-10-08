@@ -10,7 +10,7 @@
 // Output never holds a document value or an ObjectId hex: only mode counts,
 // the namespace and action kinds.
 
-import { PLAN_FORMAT, type CanaryMode, type PlannedCanary } from "./plan.ts";
+import { PLAN_FORMAT, type CanaryMode } from "./plan.ts";
 
 export const PLANT_FORMAT = "gogocash-compare-canary-plant/v1";
 
@@ -137,14 +137,4 @@ export function plantReceiptOf(
     applied,
     counts: plan.counts,
   };
-}
-
-/** Re-export for callers that already hold PlannedCanary rows. */
-export function plantActionsFromCanaries(
-  ns: string,
-  night: string,
-  canaries: readonly PlannedCanary[],
-): CanaryPlantPlan {
-  const text = `${JSON.stringify({ format: PLAN_FORMAT, night, ns, canaries })}\n`;
-  return plantActionsFromPlanText(text);
 }
