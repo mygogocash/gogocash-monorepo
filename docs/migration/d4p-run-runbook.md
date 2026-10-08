@@ -226,10 +226,32 @@ as one quoted argument, with `OPS_RUN_MONGO_URI` naming the database
    dump so its oplog is not empty.
 4. **Ledger `d4-seed-archive`**, with `archive_key` (the final object key,
    never a `.incoming/` key or a bucket name) and `applied_at`. Counts come
-   from the metadata.
+   from the metadata. This is the first ledger step of the D4-P run start
+   ([Run start](#run-start-how-the-7-day-run-is-recorded)).
 
-**The clock starts here.** The stream must open within 48 h of the start
-([production runbook §7](./d4-production-runbook.md#7-pre-open-assertions)).
+**The 48 h open clock starts here.** The stream must open within 48 h of the
+start ([production runbook §7](./d4-production-runbook.md#7-pre-open-assertions)).
+The 7-day exit streak does **not** start until `d4-stream-open` (section 6).
+
+### Run start: how the 7-day run is recorded
+
+The preview 7-day run is a ledgered sequence, all `environment: preview`,
+copied from [TEMPLATE.md](./ledger/TEMPLATE.md). Record each step as soon as
+it PASSes; do not backfill later nights against an unledgered open.
+
+| Order | Step id | When | What the entry must carry |
+| --- | --- | --- | --- |
+| 1 | `d4-seed-archive` | After this section's archive and archive-meta | `archive_key`, `applied_at`, value-free counts from metadata; `result: PASS` |
+| 2 | `d4-seed-load` | After section 5 load + verify | Deployment id as `run_id`, verify outcome; `result: PASS` |
+| 3 | `d4-stream-open` | When section 6 opens the stream | Deployment id as `run_id`, start and T0, archive-meta sha256; `result: PASS` |
+
+**Counting nights begin on the UTC date of `d4-stream-open`.** A night before
+that date does not count toward the streak (exit tracker
+`nightly-compares`). Run the daily evidence loop of section 7; when seven
+consecutive EXACT nights and coverage are MET, finish with section 12
+(`d4-exit-status.mjs` then ledger `d4p-exit`).
+
+See [ledger/README.md](./ledger/README.md#d4-p-run-start-and-exit).
 
 ## 5. The load (Gate 2)
 
@@ -383,13 +405,22 @@ database or branch.
    `migration-compare night --evidence-out compare-night-preview-<night>.json
    --environment preview` ([CLI](../../apps/migration-compare/README.md#cli)).
    It cannot run on `gogocash-preview` until the PlanetScale provider and
-   canary planting land (section 0). Measure S4 and S5 first with the
+   canary planting land (section 0). Measure S4 and S5 first
+   ([§7.5](#75-s4s5-planetscale-pitr-onto-a-throwaway-branch-gate-2)) with the
    [spike harness](../../apps/migration-compare/README.md#spike-harness-s4-and-s5)
    (`apps/migration-compare/spike/pitr/spike-pitr.ts`, #3240) on a throwaway
    PlanetScale database, as its README requires, never on `gogocash-preview`:
    its writer creates its own markers table and needs a fresh database per
    run.
-4. **The tracker**, where the evidence is, never on a laptop:
+4. **Optional preview pg_dump restore drill** (founder dispatch only): once a
+   preview `pg_dump -Fc` producer writes to the preview-only R2 bucket,
+   dispatch [`.depot/workflows/pg-restore-drill-preview.yml`](../../.depot/workflows/pg-restore-drill-preview.yml)
+   from `main` with the dump's exact `archive_key` (or empty for newest ≤ 36 h).
+   Never on a schedule, push or PR. Separate secrets
+   (`PG_BACKUP_PREVIEW_R2_*`, `PG_RESTORE_DRILL_PREVIEW_DEADMAN_URL`). Agents
+   never dispatch. This proves the dump is restorable; it is not the S4/S5
+   PlanetScale PITR spike.
+5. **The tracker**, where the evidence is, never on a laptop:
 
    ```bash
    node scripts/migration/d4-exit-status.mjs --env preview --evidence <dir> --coverage-min <N>
@@ -402,6 +433,47 @@ database or branch.
    The rest are `info`
    ([production runbook §10](./d4-production-runbook.md#10-running-checks-and-the-exit-tracker)).
    Exit 0 is MET. `<N>` is the founder's coverage threshold.
+
+## 7.5 S4/S5: PlanetScale PITR onto a throwaway branch (Gate 2)
+
+The nightly compare's PlanetScale provider waits on spikes S4 (restore lands
+between two bridge groups / commit-at-target semantics) and S5 (time for a
+new or restored branch to accept a session). Run them on a **throwaway**
+PlanetScale database or branch the founder creates for the spike, never on
+the `gogocash-preview` primary and never on `gogocash-prod`. Agents never
+create branches, restore points or credentials.
+
+Use the harness in
+[migration-compare README · Spike harness](../../apps/migration-compare/README.md#spike-harness-s4-and-s5)
+(`apps/migration-compare/spike/pitr/spike-pitr.ts`). Connection strings come
+from a hidden prompt or a secret-manager pipe, never argv. Wait at least
+five minutes after the writer before the first restore (the console cannot
+target the last five minutes).
+
+```bash
+# UNVERIFIED Console steps: create a fresh throwaway database (or empty
+# branch) for this spike only. Then, with its verify-full URL at each prompt:
+node apps/migration-compare/spike/pitr/spike-pitr.ts writer --count 200 > "$EVID/spike-pitr-markers.json"
+# S4: in the Console, restore a throwaway branch to a time from markers.json.
+# Start the timer as the restore starts (restored branch's connection string).
+node apps/migration-compare/spike/pitr/spike-pitr.ts timer
+node apps/migration-compare/spike/pitr/spike-pitr.ts reader \
+  --markers "$EVID/spike-pitr-markers.json" --target <the restore time>
+# S5: create an empty throwaway branch and a branch-from-backup in the
+# Console; run timer against each.
+node apps/migration-compare/spike/pitr/spike-pitr.ts timer
+```
+
+Restore to a marker's `start`, its `commit_clock`, and a few milliseconds
+either side (with `--gap-ms 0` and a wider gap). Keep only the value-free
+JSON lines as evidence. Delete the throwaway database or branch when the
+spike is ledgered. A daily check must fail any rehearsal branch older than
+seven days (Amendment A1; `rehearsal-branch-age.yml`).
+
+Ledger (proposed body under an existing compare or spike entry, or a short
+`d4p-pitr-spike` fill): S4 verdicts (`MATCH` / `UNCERTAIN` / `MISMATCH`
+counts only), S5 `elapsed_ms` for empty and restored branches, and the
+evidence keys. No hostname, connection string or id.
 
 ## 8. The 1 h kill-and-resume on preview (Gate 2)
 
@@ -528,22 +600,34 @@ that workload is pending (section 0).
 ## 12. The 7-day exit and the `d4p-exit` entry
 
 The exit is **7 consecutive days at 0 unplanned diffs, plus coverage**
-([plan §7.6](./zero-loss-plan.md#76-d4-p-preview-first-run-before-any-production-collmod-or-oplog-gate-2)):
-the tracker of section 7 exits 0 (MET) with `--env preview`, so the newest
-night is yesterday or today, 7 counting nights run back from it, and every
-(collection × operation) pair reached `<N>`.
+([plan §7.6](./zero-loss-plan.md#76-d4-p-preview-first-run-before-any-production-collmod-or-oplog-gate-2)).
+It closes the run that [Run start](#run-start-how-the-7-day-run-is-recorded)
+opened with `d4-seed-archive` → `d4-seed-load` → `d4-stream-open`.
 
-The tracker does not gate the rest of the §7.6 scope on preview. Before
-recording the exit, check by hand that each has a PASS entry: the storage
-impact (section 3), the kill-and-resume (8), the failover rehearsal (9), the
-drill (10), §14.2-B and the transaction-site journeys (11).
+1. Confirm the three run-start entries are PASS and in order (seed archive
+   before load before stream open; see
+   [ledger conventions](./d4-production-runbook.md#ledger-conventions)).
+2. Run the tracker where the evidence lives, never on a laptop:
 
-**Ledger `d4p-exit`**, `environment: preview`, with `applied_at`: the id of
-the job or deployment that ran the tracker as `run_id`; `post_counts` with the night streak and the pairs
-that reached `<N>`; a body that names the scope entries above; `result:
-PASS` only when the tracker is MET and every scope entry passed. The
-production tracker reads it as `prereq-d4p-exit`, and decision 9 (#3036)
-then gates any production live mirror.
+   ```bash
+   node scripts/migration/d4-exit-status.mjs --env preview --evidence <dir> --coverage-min <N>
+   ```
+
+   Exit 0 is MET: the newest night is yesterday or today (UTC), 7 counting
+   nights run back from it (none before the `d4-stream-open` date), and every
+   (collection × operation) pair reached `<N>`.
+3. The tracker does not gate the rest of the §7.6 scope on preview. Before
+   recording the exit, check by hand that each has a PASS entry: the storage
+   impact (section 3), the kill-and-resume (8), the failover rehearsal (9),
+   the drill (10), §14.2-B and the transaction-site journeys (11).
+4. **Ledger `d4p-exit`**, `environment: preview`, with `applied_at`: the id of
+   the job or deployment that ran the tracker as `run_id`; `post_counts` with
+   the night streak and the pairs that reached `<N>`; a body that names the
+   scope entries above and cites the three run-start step ids; `result: PASS`
+   only when the tracker is MET and every scope entry passed.
+
+The production tracker reads `d4p-exit` as `prereq-d4p-exit`, and decision 9
+(#3036) then gates any production live mirror.
 
 ## Ledger steps
 
@@ -561,9 +645,9 @@ founder's approval (founder question 7).
 | `oplog-retention` | The `ops-run oplog-retention` apply | not read | 2 |
 | `d4p-preimage-storage` (proposed) | The founder, from the two `preimage-storage` records | not read | 3 |
 | `images-on` | Each `ops-run images-on` apply, one per database | gating | 3 |
-| `d4-seed-archive` | The founder, with `archive_key` | gating | 4 |
-| `d4-seed-load` | The founder, after the verify | gating | 5 |
-| `d4-stream-open` | The founder, when the stream opens | gating | 6 |
+| `d4-seed-archive` | The founder, with `archive_key` (run start 1/3) | gating | 4 |
+| `d4-seed-load` | The founder, after the verify (run start 2/3) | gating | 5 |
+| `d4-stream-open` | The founder, when the stream opens (run start 3/3; counting nights begin) | gating | 6 |
 | `d4-clear-halt` | The draft `clear-halt` prints | not read | 6 |
 | `d4-kill-resume` | The founder | info | 8 |
 | `d4p-failover-rehearsal` (proposed) | The founder | not read | 9 |
