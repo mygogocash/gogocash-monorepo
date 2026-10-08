@@ -49,7 +49,11 @@ const FADED_TEXT_MAX_ALPHA = 0.85;
  * 12. "greeting": the Home greeting, the only words over 16 (owner's choice).
  * "input": a text field, whose line height is left to the field.
  */
-export type DesignMixTextRole = "text" | "tabBar" | "greeting" | "input";
+/**
+ * "guide": a design-guide page sets its own exact size, line and weight
+ * (owner approved the guide, 2026-10-08), so the older ladder leaves it alone.
+ */
+export type DesignMixTextRole = "text" | "tabBar" | "greeting" | "input" | "guide";
 
 /** Words, numbers (money, scores, ranks) and emoji icons each follow their own ladder. */
 export type DesignMixTextKind = "words" | "number" | "emoji";
@@ -139,7 +143,7 @@ export function applyDesignMixTextRules<T extends Record<string, unknown>>(
   kind: DesignMixTextKind = "words",
   numberOfLines?: number,
 ): T {
-  if (kind === "emoji") return style;
+  if (kind === "emoji" || role === "guide") return style;
   const next: Record<string, unknown> = { ...style };
   const original = typeof style.fontSize === "number" ? style.fontSize : null;
   if (original !== null) {

@@ -4,6 +4,8 @@ import { useCustomerServices } from "@mobile/navigation/useCustomerServices";
 import { resolveHomeCustomerServices } from "@mobile/navigation/customerServiceRegistry";
 import { useHomeServicePreference } from "@mobile/navigation/homeServicePreference";
 import { HomeServiceLauncher, HomeServiceLauncherFootprint } from "./home/HomeServiceLauncher";
+import { HomeGuideSheet } from "./guide/home/HomeGuide";
+import { GUIDE } from "@mobile/design/guide/guideTokens";
 import { HomeCashbackSummary } from "./home/HomeCashbackSummary";
 import { HOME_V2_GREETING_ROW, HOME_V2_HEADER_TUCK, HomeV2Header, homeV2HeaderHeight } from "./home/HomeV2Header";
 import { HomeV2HeroBand, homeV2CashbackCardOffset, useHomeV2ScrollLink } from "./home/HomeV2HeroBand";
@@ -635,6 +637,8 @@ export const CustomerHomeScreen = memo(function CustomerHomeScreen() {
   // header under the sheet arrow, and the two small banners move down to
   // "Promos" above Top Brands (owner, 2026-10-07).
   const mixLegacyPhone = shellVariant === "legacy" && !homeLayout.isDesktop;
+  // Design guide (owner approved, 2026-10-08): the white sheet is the drawn Home; the green top stays.
+  const homeGuide = mixLegacyPhone && isDesignMixOn("guideHome");
   const mixMainBannerUp = mixLegacyPhone && mixBannerCover;
   const mixPromotionsBelow = mixLegacyPhone && isDesignMixOn("homePromotionsBelow");
   const heroPart = mixMainBannerUp ? "side" : mixPromotionsBelow ? "main" : "all";
@@ -938,6 +942,10 @@ export const CustomerHomeScreen = memo(function CustomerHomeScreen() {
                 shellVariant === "legacy" && isDesignMixOn("homeSectionRhythm")
                   ? { gap: DESIGN_MIX_HOME_SECTION_GAP }
                   : null,
+                homeGuide
+                  ? // As drawn: the sheet rides 24 further up over the banner's foot.
+                    { backgroundColor: GUIDE.white, borderTopLeftRadius: 24, borderTopRightRadius: 24, gap: 32, marginTop: -64, paddingHorizontal: 16, paddingTop: 32 }
+                  : null,
                 // v2: a flat white page, not the legacy rounded sheet. Sections
                 // own their gutters so the carousel and rails can run edge to edge.
                 shellVariant === "v2"
@@ -963,11 +971,20 @@ export const CustomerHomeScreen = memo(function CustomerHomeScreen() {
                   accessibilityRole="button"
                   onPress={toggleMobileTabletGoLinkCovered}
                   pressScale={motion.scale.subtlePress}
-                  style={styles.mobileTabletSheetToggleButton}
+                  style={[
+                    styles.mobileTabletSheetToggleButton,
+                    homeGuide
+                      ? { backgroundColor: GUIDE.white, borderColor: GUIDE.line, borderRadius: 16, boxShadow: "none", height: 32, top: -16, width: 32 }
+                      : null,
+                  ]}
                   testID="mobile-tablet-golink-sheet-toggle"
                 >
                   <Animated.View style={{ transform: [{ rotate: goLinkToggleChevronRotate }] }}>
-                    <ChevronUpIcon color={colors.ink} size={18} strokeWidth={homeIconStrokeWidth} />
+                    {homeGuide ? (
+                      <ChevronUpIcon color={GUIDE.ink2} size={16} strokeWidth={homeIconStrokeWidth} />
+                    ) : (
+                      <ChevronUpIcon color={colors.ink} size={18} strokeWidth={homeIconStrokeWidth} />
+                    )}
                   </Animated.View>
                 </MotionPressable>
               ) : null}
@@ -997,7 +1014,7 @@ export const CustomerHomeScreen = memo(function CustomerHomeScreen() {
                     railPosition={liveHomeModules.filter((moduleId) => moduleId !== "hero_banners").length + 1}
                   />
                 ) : null}
-              </> : homeSections}
+              </> : homeGuide ? <HomeGuideSheet brandCatalogData={brandCatalogResource.data} ref={topBrandsAnchorRef} /> : homeSections}
             </View>
             {/* While the Flash Sale bar shows, the last row can still scroll clear of it. */}
             {homeV2FlashBarLift > 0 ? (

@@ -240,6 +240,9 @@ const SEARCH_CONTROLS: readonly string[] = [
   // pill in the pinned header. The one v2 shop-kit file that mounts a text box;
   // /shops, /category, /search and /favorite all reuse it.
   "src/components/v2/shops/SearchPillV2.tsx",
+  // Style-guide kit (2026-10-08): GuideSearch, the 44-tall round search pill the
+  // guide Wallet page uses (owner: "Search box on Wallet - keep").
+  "src/design/guide/GuideBlocks.tsx",
 ];
 
 /** Every non-test source file that mounts a text box. */

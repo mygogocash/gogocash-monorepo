@@ -7,7 +7,7 @@ import { ServiceTile, ServiceTileFootprint } from "@mobile/components/v2/Service
 import { useCopy } from "@mobile/i18n/useCopy";
 import type { CustomerServiceEntry } from "@mobile/navigation/customerServiceRegistry";
 
-function useServiceNavigation() {
+export function useServiceNavigation() {
   const router = useRouter();
   const { ready, isAuthed } = useAuthGuardSession();
   return (href: string) =>

@@ -1,0 +1,348 @@
+import { useRouter } from "expo-router";
+import { Image, Pressable, Share, View } from "react-native";
+import Svg, { Circle, Defs, RadialGradient, Stop } from "react-native-svg";
+
+import { countReferralInvites } from "@mobile/api/referralMapper";
+import { isReferralPointList, type ReferralPointRecord } from "@mobile/api/referralTypes";
+import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
+import { reportReferralShare } from "@mobile/auth/referralShare";
+import { useReferralInviteLink } from "@mobile/auth/useReferralInviteLink";
+import { useGuideCopiedFlag } from "@mobile/design/guide/GuideBlocks";
+import { GuideSection } from "@mobile/design/guide/GuideControls";
+import { GuideGradientFill } from "@mobile/design/guide/GuideGradient";
+import { GText } from "@mobile/design/guide/GuideText";
+import { GUIDE, GUIDE_DARK_CARD_STOPS, GUIDE_ROUND, GUIDE_SOFT_CARD_STOPS } from "@mobile/design/guide/guideTokens";
+import { useCopy } from "@mobile/i18n/useCopy";
+import { copyToClipboard } from "@mobile/lib/clipboard";
+import { Check, CheckCircle, CoinVertical, Copy, Export, Info, PlayCircle } from "@mobile/theme/icons";
+
+import shopeeLogo from "../../../../assets/partner-shopee.png";
+import { type QuestGuideTask } from "./questGuideModel";
+
+const RING = 192;
+/** Lazada's own blue for its sample letter tile, as drawn. */
+const SAMPLE_TILE: Record<string, string> = { Lazada: "rgb(15, 20, 109)" };
+
+/** Tasks tab, the band half: total points inside a glowing 192 ring. */
+export function QuestTasksBand({ points }: { points: string }) {
+  const tc = useCopy();
+  return (
+    <View style={{ alignItems: "center", paddingVertical: 8 }}>
+      <View
+        style={{
+          alignItems: "center",
+          borderRadius: GUIDE_ROUND,
+          boxShadow: "0px 0px 40px rgba(255, 214, 102, 0.25)",
+          gap: 2,
+          height: RING,
+          justifyContent: "center",
+          width: RING,
+        }}
+      >
+        <Svg height={RING} style={{ left: 0, position: "absolute", top: 0 }} width={RING}>
+          <Defs>
+            <RadialGradient cx="50%" cy="45%" id="questRingGlow" r="50%">
+              <Stop offset={0} stopColor="rgb(255, 214, 102)" stopOpacity={0.35} />
+              <Stop offset={0.62} stopColor="rgb(255, 255, 255)" stopOpacity={0.06} />
+              <Stop offset={1} stopColor="rgb(255, 255, 255)" stopOpacity={0.06} />
+            </RadialGradient>
+          </Defs>
+          <Circle cx={RING / 2} cy={RING / 2} fill="url(#questRingGlow)" r={RING / 2} />
+          <Circle cx={RING / 2} cy={RING / 2} fill="none" r={RING / 2 - 5} stroke="rgba(255, 255, 255, 0.22)" strokeWidth={10} />
+        </Svg>
+        <GText color={GUIDE.onBandWords} size={12}>
+          {tc("Points so far")}
+        </GText>
+        <GText bold color={GUIDE.white} size={44}>
+          {points}
+        </GText>
+      </View>
+    </View>
+  );
+}
+
+function TaskLogoTile({ task }: { task: QuestGuideTask }) {
+  const box = { borderRadius: 12, flexShrink: 0, height: 40, width: 40 } as const;
+  if (task.brand === "LINE" && !task.row) {
+    return (
+      <View style={[box, { alignItems: "center", backgroundColor: GUIDE.lineBrand, justifyContent: "center" }]}>
+        <GText bold color={GUIDE.white} size={10}>
+          LINE
+        </GText>
+      </View>
+    );
+  }
+  const source = task.logoUri ? { uri: task.logoUri } : task.brand === "Shopee" && !task.row ? shopeeLogo : null;
+  if (source) return <Image accessibilityIgnoresInvertColors source={source} style={[box, { backgroundColor: GUIDE.surface }]} />;
+  return (
+    <View style={[box, { alignItems: "center", backgroundColor: SAMPLE_TILE[task.brand] ?? GUIDE.tint, justifyContent: "center" }]}>
+      <GText bold color={SAMPLE_TILE[task.brand] ? GUIDE.white : GUIDE.greenText} size={16}>
+        {task.brand.charAt(0).toUpperCase()}
+      </GText>
+    </View>
+  );
+}
+
+/** Coin 16 + "+50" 12 Bold Amber, then "· ครั้งเดียว" 12 Ink 3 for a once-only task. */
+function TaskPoints({ once, points }: { once: boolean; points: number }) {
+  const tc = useCopy();
+  return (
+    <View style={{ alignItems: "center", flexDirection: "row", gap: 8 }}>
+      <View style={{ alignItems: "center", flexDirection: "row", gap: 4 }}>
+        <CoinVertical color={GUIDE.gold} size={16} weight="fill" />
+        <GText bold color={GUIDE.amber} size={12}>
+          {`+${points}`}
+        </GText>
+      </View>
+      {once ? (
+        <GText color={GUIDE.ink3} size={12}>
+          {tc("· once")}
+        </GText>
+      ) : null}
+    </View>
+  );
+}
+
+function TaskRow({ last, onGo, task }: { last: boolean; onGo: (task: QuestGuideTask) => void; task: QuestGuideTask }) {
+  const tc = useCopy();
+  const title = task.title ?? (task.brand === "LINE" ? tc("Add LINE GoGoCash as a friend") : tc("Shop {brand} for the first time", { brand: task.brand }));
+  const goLabel = task.action === "addFriend" ? tc("Add friend") : task.action === "invite" ? tc("Invite friends") : tc("Go shop");
+  return (
+    <View
+      style={{ alignItems: "center", borderBottomColor: GUIDE.line, borderBottomWidth: last ? 0 : 1, flexDirection: "row", gap: 12, paddingVertical: 12 }}
+      testID={`guide-quest-task-${task.key}`}
+    >
+      <TaskLogoTile task={task} />
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <GText bold numberOfLines={2} size={14}>
+          {title}
+        </GText>
+        <TaskPoints once={task.once} points={task.points} />
+      </View>
+      {task.done ? (
+        <View style={{ alignItems: "center", backgroundColor: GUIDE.surface, borderRadius: GUIDE_ROUND, flexDirection: "row", flexShrink: 0, gap: 4, height: 32, paddingHorizontal: 12 }}>
+          <CheckCircle color={GUIDE.ink3} size={16} />
+          <GText bold color={GUIDE.ink3} size={14}>
+            {tc("Got it")}
+          </GText>
+        </View>
+      ) : (
+        <Pressable
+          accessibilityRole="link"
+          hitSlop={{ bottom: 6, top: 6 }}
+          onPress={() => onGo(task)}
+          style={({ pressed }) => ({
+            alignItems: "center",
+            backgroundColor: pressed ? GUIDE.greenPressed : GUIDE.greenText,
+            borderRadius: GUIDE_ROUND,
+            flexShrink: 0,
+            height: 32,
+            justifyContent: "center",
+            paddingHorizontal: 16,
+          })}
+        >
+          <GText bold color={GUIDE.white} size={14}>
+            {goLabel}
+          </GText>
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
+/** Dark card, 200 as drawn (168 inside + 16 padding): "+10 / ครั้ง" pill, a white play button, the title and how many times this month. */
+function WatchAdsCard({ adsThisMonth, onPress }: { adsThisMonth: number | null; onPress: () => void }) {
+  const tc = useCopy();
+  return (
+    <Pressable
+      accessibilityLabel={tc("Watch ads, get points")}
+      accessibilityRole="link"
+      onPress={onPress}
+      style={{ borderRadius: 20, height: 200, justifyContent: "flex-end", overflow: "hidden", padding: 16 }}
+    >
+      <GuideGradientFill stops={GUIDE_DARK_CARD_STOPS} />
+      <View
+        style={{
+          alignItems: "center",
+          backgroundColor: GUIDE.onDarkSoft,
+          borderRadius: GUIDE_ROUND,
+          flexDirection: "row",
+          gap: 4,
+          height: 28,
+          paddingHorizontal: 12,
+          position: "absolute",
+          right: 12,
+          top: 12,
+        }}
+      >
+        <CoinVertical color={GUIDE.goldLight} size={16} weight="fill" />
+        <GText bold color={GUIDE.white} size={12}>
+          {tc("+10 / time")}
+        </GText>
+      </View>
+      <View
+        style={{
+          alignItems: "center",
+          alignSelf: "center",
+          backgroundColor: GUIDE.white,
+          borderRadius: GUIDE_ROUND,
+          height: 56,
+          justifyContent: "center",
+          position: "absolute",
+          top: 40,
+          width: 56,
+        }}
+      >
+        <PlayCircle color={GUIDE.ink} size={32} />
+      </View>
+      <View style={{ alignItems: "flex-end", flexDirection: "row", justifyContent: "space-between" }}>
+        <GText bold color={GUIDE.white} size={16}>
+          {tc("Watch ads, get points")}
+        </GText>
+        <GText color={GUIDE.onBandWordsSoft} size={12}>
+          {adsThisMonth === null ? tc("No limit") : tc("Unlimited · {count} this month", { count: adsThisMonth })}
+        </GText>
+      </View>
+    </Pressable>
+  );
+}
+
+/** 32 Tint circles in a white 3 ring, overlapping by 10. */
+function AvatarStack({ letters }: { letters: readonly string[] }) {
+  return (
+    <View style={{ flexDirection: "row" }}>
+      {letters.map((letter, index) => (
+        <View
+          key={letter}
+          style={{
+            alignItems: "center",
+            backgroundColor: GUIDE.tint,
+            borderRadius: GUIDE_ROUND,
+            boxShadow: `0px 0px 0px 3px ${GUIDE.white}`,
+            height: 32,
+            justifyContent: "center",
+            marginLeft: index === 0 ? 0 : -10,
+            width: 32,
+          }}
+        >
+          <GText bold color={GUIDE.greenText} size={16}>
+            {letter}
+          </GText>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/** Soft green invite card: 50 points a friend, my count so far, share or copy my link. */
+function InviteCard({ sampleFaces }: { sampleFaces: boolean }) {
+  const tc = useCopy();
+  const inviteLink = useReferralInviteLink();
+  const [copied, flagCopied] = useGuideCopiedFlag();
+  const referral = useCustomerAccountResource({ fixtureData: [] as ReferralPointRecord[], resourceId: "referral" });
+  const invited =
+    referral.status === "ready" && isReferralPointList(referral.data) ? countReferralInvites(referral.data) : referral.status === "empty" ? 0 : null;
+  const CopyIcon = copied ? Check : Copy;
+  return (
+    <View style={{ borderRadius: 20, gap: 12, overflow: "hidden", padding: 16 }}>
+      <GuideGradientFill stops={GUIDE_SOFT_CARD_STOPS} />
+      <View style={{ alignItems: "flex-start", flexDirection: "row", gap: 8, justifyContent: "space-between" }}>
+        <View style={{ flex: 1 }}>
+          <GText bold size={16}>
+            {tc("Invite 1 friend = 50 points")}
+          </GText>
+          <GText color={GUIDE.ink2} size={12}>
+            {invited === null ? tc("No limit") : tc("Unlimited · invited {count}, earned {points} points", { count: invited, points: invited * 50 })}
+          </GText>
+        </View>
+        {sampleFaces ? <AvatarStack letters={["A", "M", "+"]} /> : null}
+      </View>
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <Pressable
+          accessibilityRole="button"
+          hitSlop={{ bottom: 2, top: 2 }}
+          onPress={() => {
+            void Share.share({ message: inviteLink.inviteUrl }).catch(() => undefined);
+          }}
+          style={({ pressed }) => ({
+            alignItems: "center",
+            backgroundColor: pressed ? GUIDE.greenPressed : GUIDE.greenText,
+            borderRadius: GUIDE_ROUND,
+            flex: 1,
+            flexDirection: "row",
+            gap: 8,
+            height: 40,
+            justifyContent: "center",
+          })}
+        >
+          <Export color={GUIDE.white} size={20} />
+          <GText bold color={GUIDE.white} size={14}>
+            {tc("Share link")}
+          </GText>
+        </Pressable>
+        <Pressable
+          accessibilityLabel={copied ? tc("Copied") : tc("Copy")}
+          accessibilityRole="button"
+          hitSlop={{ bottom: 2, top: 2 }}
+          onPress={() => {
+            // Same channel the referral page reports for a copied link (the server keeps a fixed list).
+            void reportReferralShare({ channel: "copy" });
+            void copyToClipboard(inviteLink.inviteUrl).then((ok) => {
+              if (ok) flagCopied();
+            });
+          }}
+          style={({ pressed }) => ({
+            alignItems: "center",
+            backgroundColor: pressed ? GUIDE.surface : GUIDE.white,
+            borderRadius: GUIDE_ROUND,
+            flexDirection: "row",
+            gap: 4,
+            height: 40,
+            paddingHorizontal: 14,
+          })}
+        >
+          <CopyIcon color={GUIDE.greenText} size={16} />
+          <GText bold color={GUIDE.greenText} size={14}>
+            {copied ? tc("Copied") : tc("Copy")}
+          </GText>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+/** Tasks tab, the sheet half (drawing "Quest tasks"). */
+export function QuestTasksSheet({
+  adsThisMonth,
+  onGo,
+  sample,
+  tasks,
+}: {
+  adsThisMonth: number | null;
+  onGo: (task: QuestGuideTask) => void;
+  /** Preview build: the drawing's sample faces on the invite card. */
+  sample: boolean;
+  tasks: readonly QuestGuideTask[];
+}) {
+  const tc = useCopy();
+  const router = useRouter();
+  return (
+    <GuideSection title={tc("This month's tasks")}>
+      <View style={{ alignItems: "flex-start", backgroundColor: GUIDE.tint, borderRadius: 12, flexDirection: "row", gap: 8, padding: 12 }}>
+        <Info color={GUIDE.greenText} size={16} />
+        <GText color={GUIDE.greenText} size={12} style={{ flex: 1 }}>
+          {tc("Every approved order from a listed brand earns 1 point per 1 baht. The +50 bonus is once per brand.")}
+        </GText>
+      </View>
+      <View style={{ marginTop: 4 }}>
+        {tasks.map((task, index) => (
+          <TaskRow key={task.key} last={index === tasks.length - 1} onGo={onGo} task={task} />
+        ))}
+      </View>
+      <View style={{ gap: 12, marginTop: 16 }}>
+        <WatchAdsCard adsThisMonth={adsThisMonth} onPress={() => router.push("/" as never)} />
+        <InviteCard sampleFaces={sample} />
+      </View>
+    </GuideSection>
+  );
+}

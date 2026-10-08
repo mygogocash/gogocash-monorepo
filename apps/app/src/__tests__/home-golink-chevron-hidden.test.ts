@@ -18,5 +18,8 @@ describe("CustomerHomeScreen > GoLink sheet chevron (#1122)", () => {
     expect(homeSource).toMatch(
       /\(mixBannerCover \|\| goLinkMode !== "hidden"\) \? \(\s*<MotionPressable[\s\S]*mobile-tablet-golink-sheet-toggle/,
     );
+    // The bypass is the mix switch and nothing else, which is always off in release
+    // builds (design-mix.test.ts), so #1122 still holds for members.
+    expect(homeSource).toContain('const mixBannerCover = isDesignMixOn("homeBannerCover");');
   });
 });

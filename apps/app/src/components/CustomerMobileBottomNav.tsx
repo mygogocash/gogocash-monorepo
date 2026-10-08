@@ -70,6 +70,7 @@ import {
 } from "@mobile/components/bottomNavScrollCollapse";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { isDesignMixOn } from "@mobile/design/designMix";
+import { GuideDock } from "@mobile/design/guide/GuideDock";
 import { WalletRevealOverlay } from "@mobile/components/WalletRevealOverlay";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { queueProtectedBottomNavWhileSessionHydrates } from "@mobile/auth/protectedBottomNavPress";
@@ -685,6 +686,19 @@ export function CustomerMobileBottomNav({
      * pop an existing stack entry for a plain navigate() call.
      */
     router.navigate(href as never);
+  }
+
+  // Design guide (owner approved, 2026-10-08): the drawn glass bar, four tabs
+  // (Home, Wallet, Quest, Profile). Same press handling as every bar.
+  if (shellVariant === "legacy" && isDesignMixOn("guideDock")) {
+    return (
+      <GuideDock
+        activeRouteId={activeRouteId}
+        bottomInset={bottomInset}
+        items={visibleNavItems.filter((item) => bottomNavRouteIdFromHref(item.href) !== "golink")}
+        onPress={handleBottomNavPress}
+      />
+    );
   }
 
   return (

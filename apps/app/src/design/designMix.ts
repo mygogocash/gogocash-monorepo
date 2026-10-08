@@ -33,6 +33,13 @@ export const DESIGN_MIX_PIECES = [
   "homeBankHeader",
   "homeFavoriteShops",
   "homePromotionsBelow",
+  // The design guide (owner approved the guide + 7 picks, 2026-10-08): the 13 drawn pages.
+  "guideWallet",
+  "guideProfile",
+  "guideQuest",
+  "guideBrand",
+  "guideHome",
+  "guideDock",
 ] as const;
 
 /**

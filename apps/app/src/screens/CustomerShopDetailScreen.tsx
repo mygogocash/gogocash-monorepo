@@ -132,8 +132,11 @@ import { ShopTermsPanel } from "@mobile/screens/customerShopDetail/ShopTermsPane
 import { ShopTrackingPeriod } from "@mobile/screens/customerShopDetail/ShopTrackingPeriod";
 import {
   questBannerAssets,
+  shopBannerAssets,
   type ShopDetail,
 } from "@mobile/screens/customerShopDetail/shopDetailModel";
+import { BrandGuideBody } from "@mobile/screens/guide/brand/BrandGuide";
+import { brandGuideSampleCoupons } from "@mobile/screens/guide/brand/brandGuideModel";
 import { createShopDetailScreenStyles } from "@mobile/screens/customerShopDetail/shopDetailStyles";
 
 // Re-exported so existing importers keep the screen's import path.
@@ -1296,9 +1299,48 @@ export function CustomerShopDetailScreen({
     />
   ) : null;
 
+  // Design guide (owner approved, 2026-10-08): on a phone the brand page is the
+  // drawn one. Same Shop Now, coupons, share and redirect wall as every body.
+  const brandGuideBody =
+    isDesignMixOn("guideBrand") && !isDesktop && !embeddedInDualPane ? (
+      <BrandGuideBody
+        // As drawn: the brand's own square art fills the 361 square; a banner only stands in without one.
+        cover={
+          shop.logoUri
+            ? { uri: shop.logoUri }
+            : shop.bannerUri
+              ? { uri: shop.bannerUri }
+              : shop.bannerAsset
+                ? shopBannerAssets[shop.bannerAsset]
+                : null
+        }
+        // The preview build shows the drawing's two coupons only when the shop has none.
+        coupons={
+          coupons.length === 0 && getMobileEnv().accountDataSource === "fixtures"
+            ? brandGuideSampleCoupons(new Date())
+            : coupons
+        }
+        dock={
+          showBottomNav ? (
+            <CustomerMobileBottomNav
+              activeRouteId={undefined}
+              bottomInset={insets.bottom}
+            />
+          ) : null
+        }
+        isAuthed={authReady && isAuthed}
+        onShare={handleShareReferral}
+        onShopNow={handleShopNow}
+        onUseCoupon={handleUseCoupon}
+        refreshControl={refreshControl}
+        shop={shop}
+        topInset={insets.top}
+      />
+    ) : null;
+
   const detailBody = isDesktop
     ? desktopDetailBody
-    : (v2PhoneDetailBody ?? phoneDetailBody);
+    : (brandGuideBody ?? v2PhoneDetailBody ?? phoneDetailBody);
 
   const redirectOverlay = redirecting ? (
     <ShopRedirectOverlay

@@ -16,8 +16,6 @@ import {
 
 export const gogoCashRuntimeFonts = {
   "DM Sans": DMSans_400Regular,
-  // Light: the local design mix's grey helper lines (owner, 2026-10-07).
-  DMSans_300Light,
   DMSans_400Regular,
   DMSans_500Medium,
   DMSans_600SemiBold,
@@ -29,5 +27,10 @@ export const gogoCashRuntimeFonts = {
   Anuphan_500Medium,
   Anuphan_600SemiBold,
   Anuphan_700Bold,
+} as const;
+
+/** Local design mix only: Light for its grey helper lines (owner, 2026-10-07). Release builds never load it. */
+export const designMixOnlyFonts = {
+  DMSans_300Light,
 } as const;
 
