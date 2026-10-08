@@ -2067,6 +2067,19 @@
           {"index":"email_1","columns":["email"]}
         ]
       },
+      "erasure_ledger": {
+        "required": [
+          "erased_at",
+          {"path":"user_id","column":"user_id_ejson","location":"fidelity"}
+        ],
+        "default-null": [
+          "email_hmac",
+          "phone_hmac"
+        ],
+        "unique-not-live": [
+          {"index":"uniq_erasure_ledger_user_erased_at","columns":["user_id_ejson","erased_at"],"location":"fidelity"}
+        ]
+      },
       "gogopass_billing_events": {
         "required": [
           "event_id",
