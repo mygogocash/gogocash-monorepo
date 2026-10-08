@@ -1,26 +1,19 @@
-// K2 (#3017): the PlanetScale point-in-time compare-point provider, as an
-// interface only.
+// K2 / K16 (#3017): the PlanetScale point-in-time compare-point provider.
 //
-// EVERY CAPABILITY HERE IS UNVERIFIED. Amendment A1.3 records the facts it
-// rests on, and their status:
+// Amendment A1.3 facts this rests on:
 // - 'History and PITR': a restore goes to a new branch; the default window
 //   runs from 2 days ago to 5 minutes before now; a restore does not restore
 //   extensions and resets user-defined role passwords (verified from docs).
-// - 'PITR timing': restore time is UNVERIFIED (spike S4).
-// - 'LSN restore': no LSN target is assumed; the compare restores to a point
-//   in time (UNVERIFIED, spike S4, including whether the granularity lands
-//   between two bridge groups).
-// - 'Compare key': a PlanetScale service token limited to the production
-//   database, able to create and delete a branch from a point in time and to
-//   create a role on it. Token scoping is UNVERIFIED (G3 checklist), and the
-//   token itself waits on decision 11.
-// - Branch creation time is UNVERIFIED (spike S5).
+// - 'PITR timing' / 'LSN restore' / branch creation time: measured by spikes
+//   S4 and S5; the restored-seq guard (provider.ts) fails closed if a restore
+//   lands on the wrong side of a bridge group.
+// - 'Compare key': a PlanetScale service token limited to one database
+//   (decision 11, provisional). The live client is ./planetscale-api.ts.
 //
-// So no endpoint, URL, CLI flag, header or field name of any PlanetScale API
-// is written here. PitrBranchApi is the seam: an implementation is written
-// only after S4, S5 and the G3 checklist confirm the real API, and it must
-// open the role's session read-only. Until then the only implementations are
-// test fakes.
+// PitrBranchApi is the seam. setRolePassword returns the password to use for
+// connect: PlanetScale generates role passwords, so the live client ignores
+// any preferred value and returns the API password; test fakes echo the
+// preferred value. The role's session must open read-only.
 
 import { randomBytes as nodeRandomBytes } from "node:crypto";
 
@@ -54,15 +47,23 @@ export function secretText(value: string): SecretText {
 }
 
 /**
- * What the provider needs from PlanetScale, by capability, not by API
- * shape. Every method is UNVERIFIED (see the header).
+ * What the provider needs from PlanetScale, by capability, not by API shape.
+ * The live client is planetscale-api.ts; tests use fakes.
  */
 export interface PitrBranchApi {
   /** A new branch restored to `pointInTimeUs` (microseconds since the epoch). */
   createBranchAt(input: { name: string; pointInTimeUs: bigint }): Promise<{ branchId: string }>;
   waitReady(branchId: string): Promise<void>;
-  /** A restore resets role passwords, so the compare sets its own. */
-  setRolePassword(input: { branchId: string; role: string; password: SecretText }): Promise<void>;
+  /**
+   * Ensure `role` can connect. `password` is a preferred value for fakes;
+   * PlanetScale generates its own and the returned password is what connect
+   * must use.
+   */
+  setRolePassword(input: {
+    branchId: string;
+    role: string;
+    password: SecretText;
+  }): Promise<{ password: SecretText }>;
   /** A read-only session on the branch as `role`. */
   connect(input: { branchId: string; role: string; password: SecretText }): Promise<PgConnection>;
   deleteBranch(branchId: string): Promise<void>;
@@ -86,8 +87,8 @@ function safeCause(error: unknown, step: Step | "createBranchAt" | "end" | "dele
 }
 
 /**
- * Restores a branch to the point's targetUs, sets a fresh random password
- * for `role` on it and connects. The branch is named
+ * Restores a branch to the point's targetUs, obtains a password for `role`
+ * on it and connects. The branch is named
  * `<branchPrefix>-<expectedSeq>-<targetUs>`, so an orphan left by a failed
  * delete can be found by name. close() ends the session and always attempts
  * to delete the branch.
@@ -132,8 +133,8 @@ export function planetScalePitrProvider(
         step = "setRolePassword";
         const bytes = randomBytes(PASSWORD_BYTES);
         if (bytes.length !== PASSWORD_BYTES) throw new RangeError("randomBytes returned the wrong length");
-        const password = secretText(Buffer.from(bytes).toString("base64url"));
-        await api.setRolePassword({ branchId, role, password });
+        const preferred = secretText(Buffer.from(bytes).toString("base64url"));
+        const { password } = await api.setRolePassword({ branchId, role, password: preferred });
         step = "connect";
         session = await api.connect({ branchId, role, password });
       } catch (error) {

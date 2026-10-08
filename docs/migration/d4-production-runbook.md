@@ -538,16 +538,16 @@ Once the stream is open ([§7](./zero-loss-plan.md#7-stage-d4-live-mirror-route-
   expected highest `seq`; compare 100% under v1; delete the branch the same
   day. It runs in the private `compare` service with a PlanetScale service
   token whose scoping is UNVERIFIED (G3 checklist). The fallback compare's
-  production rechecks are themselves a Gate 2. Pending: the compare CLI
-  refuses `--provider planetscale` (exit 4, `provider-unverified`) until
-  spikes S4 and S5, measured with its harness
-  (`apps/migration-compare/spike/pitr/spike-pitr.ts`, #3240), the G3
-  checklist and decision 11 confirm the API; the compare has no image or
-  service yet.
+  production rechecks are themselves a Gate 2. The PlanetScale PITR provider
+  (K16) and the compare image / nightly runner are in-repo; founder deploy
+  still needs spikes S4 and S5 (harness
+  `apps/migration-compare/spike/pitr/spike-pitr.ts`), the G3 checklist and
+  decision 11 for a scoped service token.
 - **Canaries** daily: synthetic documents in `sync_canary`, listed in a signed
   manifest before the compare. A night with a missed canary does not count.
-  `canary plan`, `sign` and `verify` are built (#3262); planting a canary
-  through the bridge and reverting it are not (#3017).
+  `canary plan`, `sign`, `verify` and `revert` are built (#3262);
+  `scripts/migration/canary-plant.mjs` plants when `COMPARE_CANARY_MONGO_URI`
+  is set (custody is founder item 3017-F-canary).
 - **Dead-man**: `SYNC_BRIDGE_DEADMAN_URL`, plus the compare service's own
   `COMPARE_DEADMAN_URL`.
 - **Evidence exports**, at least daily and before every tracker run. In the
