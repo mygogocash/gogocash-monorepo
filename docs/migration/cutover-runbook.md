@@ -41,18 +41,18 @@ records a result. Documentation is not a measurement.
 | -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | The Mongo fence and unfence steps in `ops-run` (G6 `revokePrivilegesFromRole` and the re-grant, each checked by a canary)  | T+10, the abort path, rollback step 6, Route A T+0 | Not built (#3042 S6). The production G6 identities come first (#3015)                                                                                                                                                                  |
 | The lag-0 barrier wait                                                                                                     | T-60, T+15, the switch                             | Built: `sync-bridge wait-barrier` (`apps/sync-bridge/src/flip/wait-command.ts`); `waitForBarrier` is the library (#3247)                                                                                                                |
-| The flip planner (the §8.1 order, digest-gated)                                                                            | T+45, the Route A switch                           | Built: `apps/sync-bridge/bin/flip.ts flip` (#3389) drives the planner (#3280). Where flips run, and their privileged Postgres credential (`SYNC_BRIDGE_FLIP_PG_URL`), is a founder decision (#3016 FD-EXEC)                            |
-| The reverse-mirror consumer, `reverse-run`                                                                                 | T+50, the rollback                                 | Built: `reverse-run` (#3282)                                                                                                                                                                                                           |
-| The rollback planner (the §8 rollback steps 1–9)                                                                           | Section 12                                         | Built: `apps/sync-bridge/bin/flip.ts rollback` (#3389) drives the planner (#3280)                                                                                                                                                      |
-| The T-15 precheck                                                                                                          | T-15                                               | pending (#3011 PRE). The SSV issuance pause it checks is merged (#3248)                                                                                                                                                                |
-| The delta verify since the T-60 barrier                                                                                    | T+15–45                                            | pending (#3011 DELTA)                                                                                                                                                                                                                  |
-| Every-user parity ([plan §9.5](./zero-loss-plan.md#95-per-user-parity-oracle-and-shadow-reads))                            | T-7 d, T+15–45                                     | The driver and the Mongo side are merged (#3248, `npm run parity:all-users -w gogocash-api`). The Postgres side waits on decision 8 (#3011 PAR2), which also decides where parity runs while the api is down                           |
-| The inbound hold and its drain                                                                                             | T+0 to T+75, the abort path                        | Not built: #3011 X5, after [decision 14](./zero-loss-plan.md#decision-14)                                                                                                                                                              |
+| The flip planner (the §8.1 order, digest-gated)                                                                            | T+45, the Route A switch                           | Built: `apps/sync-bridge/bin/flip.ts flip` (#3389) drives the planner (#3280). Dry-run is the default; `--apply` needs `--confirm-plan-digest`. Where flips run, and their privileged Postgres credential (`SYNC_BRIDGE_FLIP_PG_URL`), is a founder decision (#3016 FD-EXEC) |
+| The reverse-mirror consumer, `reverse-run`                                                                                 | T+50, the rollback                                 | Built: `node bin/sync-bridge.ts reverse-run` (#3282)                                                                                                                                                                                   |
+| The rollback planner (the §8 rollback steps 1–9)                                                                           | Section 12                                         | Built: `apps/sync-bridge/bin/flip.ts rollback` (#3389) drives the planner (#3280). Dry-run is the default; `--apply` needs `--confirm-plan-digest`                                                                                      |
+| The T-15 precheck                                                                                                          | T-15                                               | Built: `npm run cutover:precheck -w gogocash-api` (#3267). Hold canary SKIPPED until `INBOUND_HOLD_ENABLED=1`                                                                                                                           |
+| The delta verify since the T-60 barrier                                                                                    | T+15–45                                            | Library merged (`apps/migration-compare/src/delta/run-delta.ts`, #3272). Mongo adapter / cutover CLI still open                                                                                                                         |
+| Every-user parity ([plan §9.5](./zero-loss-plan.md#95-per-user-parity-oracle-and-shadow-reads))                            | T-7 d, T+15–45                                     | Mongo driver: `npm run parity:all-users -w gogocash-api` (#3248). Postgres side: `npm run parity:all-users -w @gogocash/migration-compare` (#3011 PAR2; decision 17 keeps `pg` out of apps/api). Shadow reads OFF unless `DB_SHADOW=postgres` |
+| The inbound hold and its drain                                                                                             | T+0 to T+75, the abort path                        | Built OFF by default: `INBOUND_HOLD_ENABLED=1` plus `INBOUND_HOLD_KEY_FILE` (#3011 X5, decision 14). Drain through the hold service until held = ingested                                                                              |
 | The maintenance edge rule and the hold on every ingress                                                                    | T+0 to T+50                                        | Founder configuration after X5 (#3011 FD-EDGE)                                                                                                                                                                                         |
-| The maintenance crawl (every customer GET answers 2xx or the maintenance status)                                           | Rehearsals                                         | Not built (#3011 RB2)                                                                                                                                                                                                                  |
+| The maintenance crawl (every customer GET answers 2xx or the maintenance status)                                           | Rehearsals                                         | Built: `npm run audit:maintenance-crawl -w gogocash-api`                                                                                                                                                                               |
 | The PlanetScale point-in-time provider of the compare                                                                      | T-60                                               | An interface only. The compare CLI refuses it until spikes S4 and S5, the [G3 checklist](./g3-checklist.md) and [decision 11](./zero-loss-plan.md#decision-11)                                                                         |
 | The Route B data layer behind `DB_BACKEND=mongo\|postgres`                                                                 | T+50                                               | Not built ([plan §9](./zero-loss-plan.md#9-route-b-one-shot-cutover-keep-nestjs-re-opens-the-approved-fixed-decision-to-rewrite-onto-workers)). Nothing reads `DB_BACKEND` yet, so the boot line prints `postgres` as `mongo(invalid)` |
-| The erasure ledger replay (I9)                                                                                             | Rollback step 9                                    | Built (#3390): `runErasureReplay` in `apps/sync-bridge/src/erasure/`; Nest writes Mongo `erasure_ledger` on anonymize; dual-store scan PASS when `erased_subjects_present=0`                                                          |
+| The erasure ledger replay (I9)                                                                                             | Rollback step 9                                    | Built (#3390 / #3398): `sync-bridge erasure-replay` (`runErasureReplay` in `apps/sync-bridge/src/erasure/`). Dry-run is the default; `--apply` needs `--confirm-plan-digest`. Nest writes Mongo `erasure_ledger` on anonymize; dual-store scan PASS when `erased_subjects_present=0` |
 | Railway: `railway down` removes the live deployment, and the deployment list then shows it as `REMOVED`                    | T+0                                                | UNVERIFIED. Read `railway down --help`; prove it in a rehearsal                                                                                                                                                                        |
 | Railway: whether a variable change on a service with no deployment starts one, and how to stage a change without deploying | T+0 to T+50, the abort path                        | UNVERIFIED. On a running service a variable change redeploys it (`apps/api/src/common/maintenance-mode.ts`)                                                                                                                            |
 | Railway: redeploying a recorded deployment id after `railway down`, and whether it takes the service's current variables   | The abort path                                     | UNVERIFIED; prove it in a rehearsal. Railway's deployment-actions docs say a Rollback restores the variables with the image, so the abort redeploys only the T+0 ids (section 6), whose variables are the T+0 set either way           |
@@ -267,16 +267,18 @@ window.
   The T+0 settings redeploy both services once more on the same build, and
   section 6 records those ids for the abort path.
 
-- **The precheck**, pending (#3011 PRE): read-only and value-free, through the
-  read-only source facade in the api container. Each check is PASS, FAIL or
-  SKIPPED with counts and HMAC ids only, and the exit is non-zero on any FAIL:
+- **The precheck** (`npm run cutover:precheck -w gogocash-api`, #3267):
+  read-only and value-free, through the read-only source facade in the api
+  container. Each check is PASS, FAIL or SKIPPED with counts and HMAC ids
+  only, and the exit is non-zero on any FAIL:
   - 0 withdrawals in `broadcast`;
   - 0 reservations in `provider_started`;
   - every outbox drained (the outbox collections of the freeze manifest's
     side-effect jobs);
   - every lease free;
   - SSV issuance paused;
-  - the hold canary answers 200, once X5 exists.
+  - the hold canary answers 200 when `INBOUND_HOLD_ENABLED=1` (otherwise
+    SKIPPED / `HOLD_NOT_BUILT`).
 
   Ledger `cutover-precheck`.
 
@@ -364,10 +366,13 @@ confirmations, with `dashboard` for the hold and the edge rule.
   (`barrier-halted`) and the switch must not go on over it: unless the halt
   is cleared and the barrier applied before T+45, abort.
 - **T+15 to T+45, the in-window verify.** Both checks block:
-  - the delta verify, pending (#3011 DELTA): only the keys whose `raw.docs`
-    clusterTime is after the T-60 barrier, fenced Mongo against Postgres,
-    under relation v1, value-free (`cutover-delta-verify`);
-  - every-user parity on one snapshot per side (`cutover-parity`).
+  - the delta verify (`apps/migration-compare/src/delta/run-delta.ts`,
+    #3272; Mongo adapter / cutover CLI still open): only the keys whose
+    `raw.docs` clusterTime is after the T-60 barrier, fenced Mongo against
+    Postgres, under relation v1, value-free (`cutover-delta-verify`);
+  - every-user parity on one snapshot per side (`cutover-parity`): Mongo via
+    `npm run parity:all-users -w gogocash-api`, Postgres via
+    `npm run parity:all-users -w @gogocash/migration-compare`.
 
   The budget is the §6 rule `T_etl + T_verify ≤ 1/3 of the freeze window`,
   which for Route B is the 30-minute T+15–45 slot
@@ -448,8 +453,9 @@ back is the rollback (section 12). Between T+45 and T+50 ownership has already
 flipped: going back is also the rollback, with an empty outbox, so its drain
 step has nothing to send.
 
-**T+45, the switch** (`cutover-switch`, Founder, Gate 2; `bin/flip.ts flip`,
-#3389), in the
+**T+45, the switch** (`cutover-switch`, Founder, Gate 2;
+`node bin/flip.ts flip` (#3389); dry-run is the default; `--apply` needs
+`--confirm-plan-digest`), in the
 [§8.1 order](./zero-loss-plan.md#81-reverse-mirror-specification-both-routes-built-in-the-foundation):
 
 1. Lag 0 holds: the T+15 barrier is applied, and the fence has stopped every
@@ -467,8 +473,9 @@ step has nothing to send.
 1. Stage `DB_BACKEND=postgres` on the api, with maintenance still on.
 2. Deploy the api's Route B build. Its boot line must read
    `db_backend=postgres maintenance=on`.
-3. Start the reverse-mirror consumer (`reverse-run`, #3282). From here every
-   Postgres write is mirrored back to Mongo.
+3. Start the reverse-mirror consumer:
+   `node bin/sync-bridge.ts reverse-run` (#3282). From here every Postgres
+   write is mirrored back to Mongo.
 
 **T+60, smoke tests** (`cutover-smoke`) on a tagged synthetic account only,
 never a member's account.
@@ -508,8 +515,10 @@ After the window:
   extended deadline (decision 15).
 - The post-flip invariant monitors
   ([plan §12](./zero-loss-plan.md#12-safety-nets-monitors-decommission)): the
-  checks are merged (#3157); their runner and balance source are #3011 MON1
-  and MON2.
+  checks are merged (#3157); `withdrawBalanceSource` (MON2) and the hold's
+  `postbacks.received` counter are wired as ports. A scheduled Nest runner
+  (MON1) is still open — call `readMoneyInvariants` /
+  `readHourlyInvariants` from ops until it lands.
 - The stray-write detector: after the cutover, any Mongo write the mirror did
   not produce is a stray write
   ([plan §8.2](./zero-loss-plan.md#82-stray-write-detector)).
@@ -563,8 +572,9 @@ preview ([approved rollback windows](./approved-program.md#s14-rollback-windows)
 Within it, the rollback follows the
 [plan §8 rollback steps](./zero-loss-plan.md#8-route-a-per-domain-flip-the-approved-strangler-default),
 the inverse of the §8.1 flip order. For Route B, a stop-start back to Mongo
-wraps them (below). The executor is `bin/flip.ts rollback` (#3389), which
-drives the #3016 V6c rollback planner; see
+wraps them (below). The executor is `node bin/flip.ts rollback` (#3389),
+which drives the #3016 V6c rollback planner; dry-run is the default;
+`--apply` needs `--confirm-plan-digest`. See
 [reverse-flip-runbook.md](./reverse-flip-runbook.md). Ledger
 `cutover-rollback` (Founder, Gate 2), with `T_rb`.
 
@@ -580,9 +590,10 @@ What the steps wait on:
   ([plan §7.3](./zero-loss-plan.md#73-resume-failure-and-re-seed),
   [D4 runbook section 12](./d4-production-runbook.md#12-halt-and-re-seed)).
   Never resume a pre-flip token.
-- **Step 9** replays the erasure ledger (I9) with `runErasureReplay` (#3390):
-  dry-run, then digest-gated apply; the dual-store scan must report
-  `erased_subjects_present=0` before writes reopen.
+- **Step 9** replays the erasure ledger (I9) with
+  `sync-bridge erasure-replay` / `runErasureReplay` (#3390 / #3398): dry-run
+  is the default; `--apply` needs `--confirm-plan-digest`; the dual-store
+  scan must report `erased_subjects_present=0` before writes reopen.
 
 **Route B: the stop-start wraps the §8 steps.**
 [Plan §9.4](./zero-loss-plan.md#94-timed-cutover-runbook) runs the §8 steps

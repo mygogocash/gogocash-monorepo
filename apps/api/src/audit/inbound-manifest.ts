@@ -152,6 +152,28 @@ const INBOUND_PROVIDER_ROUTES: Readonly<Record<string, InboundProviderRoute>> =
     },
   };
 
+/**
+ * Strategies whose Nest (or edge) path stores the request during a hold
+ * window (#3011 X5). Provider-retry and stop-issuance stay on their live
+ * handlers; no-write handshakes never capture.
+ */
+const HELD_INBOUND_STRATEGIES: ReadonlySet<InboundStrategy> = new Set([
+  'edge-hold',
+  'hold',
+  'enforce-then-hold',
+]);
+
+/** Provider routes the inbound hold captures when `INBOUND_HOLD_ENABLED=1`. */
+export function holdListedProviderRoutes(): Readonly<
+  Record<string, InboundProviderRoute>
+> {
+  return Object.fromEntries(
+    Object.entries(INBOUND_PROVIDER_ROUTES).filter(([, route]) =>
+      HELD_INBOUND_STRATEGIES.has(route.strategy),
+    ),
+  );
+}
+
 export type NotInboundReason =
   /** A member signs in or refreshes a session from the first-party app. */
   | 'member-auth'

@@ -10,9 +10,17 @@ import mongoose from 'mongoose';
 
 import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 import {
+  type HoldCanary,
   runCutoverPrecheck,
   summarizeCutoverPrecheck,
 } from '../src/migration/cutover/precheck';
+import {
+  createInboundHold,
+  inboundHoldCanary,
+  readInboundHoldMode,
+  readHoldKeyFile,
+  memoryHoldStore,
+} from '../src/migration/inbound-hold';
 import {
   type ReadOnlySource,
   readOnlySource,
@@ -85,7 +93,9 @@ Checks, each PASS, FAIL or SKIPPED:
   outbox_drained:<collection>      0 unsettled rows in each outbox
   lease_free:<collection>.<field>  0 leases held, 0 claimed jobs running
   ssv_issuance_paused              0 rewarded-ad permits created since the pause
-  hold_canary                      SKIPPED until the inbound hold (X5) exists
+  hold_canary                      PASS when INBOUND_HOLD_ENABLED=1 and the
+                                   canary capture answers 200; SKIPPED
+                                   (HOLD_NOT_BUILT) while the hold is off
 
 Output on stdout, JSON lines, value-free: {"type":"check",...} per check, then
 {"type":"summary",...}. Rows appear only as counts and HMAC ids.
@@ -152,6 +162,7 @@ export async function cutoverPrecheckCli(io: CliIo): Promise<number> {
       now,
       ssvPausedSince: config.ssvPausedSince,
       idCap: config.idCap,
+      holdCanary: resolveHoldCanary(io.env),
     });
     for (const result of results) {
       io.out(JSON.stringify({ type: 'check', ...result }));
@@ -333,6 +344,33 @@ function errorDetail(error: unknown, uri: string): string {
     `${e?.name ?? 'Error'}: ${e?.message ?? String(error)}`,
     uri,
   );
+}
+
+/**
+ * When the hold is on, probe one synthetic capture through the X5 service
+ * (memory store — the canary proves capture + encrypt, not Nest wiring).
+ * When off, omit the port so hold_canary stays SKIPPED / HOLD_NOT_BUILT.
+ */
+function resolveHoldCanary(env: NodeJS.ProcessEnv): HoldCanary | undefined {
+  const mode = readInboundHoldMode(env);
+  if (!mode.enabled) return undefined;
+  let key: Buffer;
+  try {
+    key = readHoldKeyFile(env.INBOUND_HOLD_KEY_FILE);
+  } catch {
+    // Probe will fail closed with HOLD_CANARY_FAILED — never echo the path.
+    return {
+      async probe() {
+        throw new Error('HOLD_KEY_UNREADABLE');
+      },
+    };
+  }
+  const hold = createInboundHold({
+    enabled: true,
+    key,
+    store: memoryHoldStore(),
+  });
+  return inboundHoldCanary(hold, { enabled: true });
 }
 
 function usage(message: string): never {

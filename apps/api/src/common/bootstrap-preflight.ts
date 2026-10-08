@@ -10,6 +10,8 @@ import {
   playIntegrityDecoderAlarm,
 } from '../play-integrity/play-integrity-mode';
 import { describeRewardedAdsPermitIssuance } from '../ads/rewarded-ads-enabled';
+import { describeInboundHoldMode } from '../migration/inbound-hold';
+import { describeShadowReadMode } from '../migration/shadow-read';
 import { describeMaintenanceMode } from './maintenance-mode';
 import { describeMongoAppName } from './mongo-app-name';
 
@@ -56,6 +58,10 @@ export function runHttpBootstrapPreflight(): void {
   Logger.log(describeMaintenanceMode(), 'Bootstrap');
   // HTTP only: the worker serves no rewarded-ad permit route (#3011).
   Logger.log(describeRewardedAdsPermitIssuance(), 'Bootstrap');
+  // HTTP only: the inbound hold captures provider callbacks (#3011 X5).
+  Logger.log(describeInboundHoldMode(), 'Bootstrap');
+  // HTTP only: lag-aware shadow reads on safe GETs (#3011 §9.5).
+  Logger.log(describeShadowReadMode(), 'Bootstrap');
   Logger.log(describePlayIntegrityMode(), 'Bootstrap');
   Logger.log(describePlayIntegrityBlockSignals(), 'Bootstrap');
   Logger.log(describePlayIntegrityCertDigests(), 'Bootstrap');

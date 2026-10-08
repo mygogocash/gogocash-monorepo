@@ -1,0 +1,1 @@
+export { describeShadowReadMode } from './config';

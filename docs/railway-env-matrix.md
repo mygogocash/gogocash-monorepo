@@ -64,6 +64,16 @@ railway variables --set 'NODE_ENV=production' --service gogocash-api
 # /ads/rewarded/permit answering 503 MAINTENANCE. Unsetting it resumes
 # issuance. The timed cutover runbook (plan §9.4) owns both times.
 # railway variables --set 'REWARDED_ADS_PERMIT_ISSUANCE_PAUSED=1' --service gogocash-api
+# Inbound hold (#3011 X5). OFF by default. Only the literal 1 captures hold-listed
+# provider callbacks byte-exact (encrypted). Needs INBOUND_HOLD_KEY_FILE on the
+# service (0600, 64 hex chars) — never paste the key into a Railway variable.
+# Confirm from the boot line `inbound-hold mode=on|off`. Unset is off.
+# railway variables --set 'INBOUND_HOLD_ENABLED=1' --service gogocash-api
+# Shadow reads (#3011 §9.5). OFF by default. Only the literal postgres enables
+# lag-aware shadowing on safe GETs. Product Nest ships with a null ShadowBackend
+# (decision 17: no pg in apps/api); turning this on without an injected adapter
+# is a no-op. Confirm from `db-shadow mode=on|off`.
+# railway variables --set 'DB_SHADOW=postgres' --service gogocash-api
 # GoGoQuest Sponsor MVP-S OpenQuok webhook (#2467). Fail-closed; both must be 1.
 # railway variables --set 'SPONSOR_MVP_S_ENABLED=1' --service gogocash-api
 # railway variables --set 'SPONSOR_PARTNER_EVENTS_API=1' --service gogocash-api
