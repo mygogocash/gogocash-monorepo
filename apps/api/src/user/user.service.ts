@@ -2316,8 +2316,7 @@ export class UserService {
       // above is unprojected, so the field is present.
       const releasedMyCashbackIds = resolveLinkedMyCashbackIds(user);
       // Capture contacts for the I9 ledger HMAC before the anonymize clears them.
-      const ledgerEmail =
-        typeof user.email === 'string' ? user.email : null;
+      const ledgerEmail = typeof user.email === 'string' ? user.email : null;
       const ledgerMobile =
         typeof user.mobile === 'string'
           ? user.mobile

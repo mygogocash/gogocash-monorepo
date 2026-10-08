@@ -51,12 +51,17 @@ describe('ErasureLedgerRecorder', () => {
     ).resolves.toBe('exists');
 
     expect(model.updateOne).toHaveBeenCalledTimes(2);
-    const [, update] = calls[0] as [unknown, { $setOnInsert: Record<string, unknown> }];
+    const [, update] = calls[0] as [
+      unknown,
+      { $setOnInsert: Record<string, unknown> },
+    ];
     const inserted = update.$setOnInsert;
     expect(inserted.user_id).toEqual(userId);
     expect(inserted.stores_completed).toEqual(['mongo']);
     expect(inserted.email_hmac).toEqual(
-      createHmac('sha256', secret).update('person@example.invalid', 'utf8').digest(),
+      createHmac('sha256', secret)
+        .update('person@example.invalid', 'utf8')
+        .digest(),
     );
     expect(Buffer.isBuffer(inserted.email_hmac)).toBe(true);
     // Never stores plaintext.
