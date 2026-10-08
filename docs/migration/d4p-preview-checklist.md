@@ -456,7 +456,11 @@ bridge schemas → init / run / lag 0. Loopback docker only.
 The workload generator drives every (collection with a writer × insert,
 update, replace, delete) from the committed code contracts against a throwaway
 local replica set, and writes a value-free coverage report: collection names,
-op names and counts only. It never touches preview.
+op names and counts only. By default it is loopback-only. The opt-in gate
+(`--allow-preview` plus `D4P_WORKLOAD_ALLOW_PREVIEW=1`) permits a non-loopback
+throwaway server but still refuses any server holding the application database
+`test` (exit 4). It cannot replace founder-run mongo-preview application journeys
+or the storage-impact sample; do not weaken the database guard.
 
 ```sh
 # Set WORKLOAD_MONGO_URI first, to a mongod started for this run on the
@@ -487,8 +491,8 @@ node scripts/migration/d4p-workload.mjs --initiate --per-op 2 --out <file> --evi
       `source: workload`), on a PASS run only. Pass that directory to
       `d4-exit-status.mjs --evidence` for the preview coverage exit. Despite
       its labels, the file counts this script's own change stream on the
-      throwaway local replica set, never preview and never the bridge, and
-      under `--env production` the tracker counts it as preview workload
+      throwaway replica set, never the application database `test` or the
+      bridge, and under `--env production` the tracker counts it as preview workload
       counts topping up production coverage. Until the founder decides whether
       production may count it (#3014), never put it in a production evidence
       directory.
