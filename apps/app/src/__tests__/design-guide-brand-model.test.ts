@@ -28,5 +28,7 @@ describe("brand guide model (owner approved the Brand drawing, 2026-10-08)", () 
     const coupons = brandGuideSampleCoupons(new Date(2026, 9, 8));
     expect(coupons.map(brandCouponHeadline).map((h) => h.value)).toEqual(["฿200", "8"]);
     expect(coupons.map((c) => c.endDate)).toEqual(["2026-10-12", "2026-10-20"]);
+    // #3130: a code-less coupon says whether Use can mint a link; the drawing's are usable.
+    expect(coupons.map((c) => c.linkAvailable)).toEqual([true, true]);
   });
 });

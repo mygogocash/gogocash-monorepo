@@ -39,9 +39,9 @@ export function guideSampleCoupon(
   brandName: string | null = null,
 ): ShopCoupon {
   return {
-    brandId: null, brandLogoUri: null, brandName, code: null, codeEnabled: false, description: null, destinationUrl: null,
+    brandId: null, brandLogoUri: null, brandName, code: null, codeEnabled: false, description: null,
     discount, discountCurrency: discountType === "cash" ? "THB" : null, discountType, endDate, endTime: null, eligibility: null, id,
-    link: null, maxCap: null, maxCapCurrency: null, minimumSpend: null, minimumSpendCurrency: null, name, oneTimeUse: null,
+    link: null, linkAvailable: true, maxCap: null, maxCapCurrency: null, minimumSpend: null, minimumSpendCurrency: null, name, oneTimeUse: null,
     remainingQuantity: null, startDate: null, startTime: null, termsAndConditions: null, totalQuantity: null, usagePerUser: null,
   };
 }

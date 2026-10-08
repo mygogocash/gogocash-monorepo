@@ -79,17 +79,26 @@ export function walletRowKind(row: WalletTxRow): WalletRowKind {
   return "shop";
 }
 
-/** Amount colour (guide): paid in = Green text; waiting or failed = Ink 3, failed crossed out; a paid withdrawal = Ink. */
+/** Amount colour (guide): paid in = Green text; waiting, on hold or failed = Ink 3, failed crossed out; a paid withdrawal = Ink. */
 export function walletAmountTone(row: WalletTxRow): { color: string; struck: boolean } {
   if (row.status === "failed") return { color: GUIDE.ink3, struck: true };
-  if (row.status === "pending") return { color: GUIDE.ink3, struck: false };
+  if (row.status === "pending" || row.status === "pending_review") return { color: GUIDE.ink3, struck: false };
   return { color: row.amount.trim().startsWith("+") ? GUIDE.greenText : GUIDE.ink, struck: false };
 }
 
+/** Pending review (#3095) is an on-hold check, not a refusal: neutral Ink 2, never Failed's red. */
 export const WALLET_STATUS_COLOR: Record<WalletTxRow["status"], string> = {
   failed: GUIDE.red,
   pending: GUIDE.amber,
+  pending_review: GUIDE.ink2,
   success: GUIDE.greenText,
+};
+
+export const WALLET_STATUS_WORD: Record<WalletTxRow["status"], string> = {
+  failed: "Failed",
+  pending: "Pending",
+  pending_review: "Pending review",
+  success: "Success",
 };
 
 const DAY_MS = 86_400_000;

@@ -5,6 +5,8 @@ import {
   filterWalletRows,
   guideWalletSampleRows,
   isFutureMonth,
+  WALLET_STATUS_COLOR,
+  WALLET_STATUS_WORD,
   walletAmountTone,
   walletMonthLabel,
   walletPickerYears,
@@ -82,5 +84,12 @@ describe("wallet guide model (owner, Wallet flow 1, 2026-10-08)", () => {
     expect(walletAmountTone(row({ status: "pending" }))).toEqual({ color: "#6B7570", struck: false });
     expect(walletAmountTone(row({ status: "failed" }))).toEqual({ color: "#6B7570", struck: true });
     expect(walletAmountTone(row({ amount: "-1,000.00", kind: "withdraw" }))).toEqual({ color: "#1F2421", struck: false });
+  });
+
+  it("pending review > given cashback on hold (#3095) > then grey words 'Pending review' and a grey amount, never the red or crossing-out of Failed", () => {
+    expect(walletAmountTone(row({ status: "pending_review" }))).toEqual({ color: "#6B7570", struck: false });
+    expect(WALLET_STATUS_WORD.pending_review).toBe("Pending review");
+    expect(WALLET_STATUS_COLOR.pending_review).toBe("#56605C");
+    expect(WALLET_STATUS_COLOR.pending_review).not.toBe(WALLET_STATUS_COLOR.failed);
   });
 });

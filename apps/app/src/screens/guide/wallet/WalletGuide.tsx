@@ -65,6 +65,7 @@ import {
   walletShortDate,
   WALLET_GUIDE_PREVIEW_ROWS,
   WALLET_STATUS_COLOR,
+  WALLET_STATUS_WORD,
   type WalletGuideFilter,
   type WalletGuideTab,
   type WalletRowKind,
@@ -78,12 +79,6 @@ const KIND_ICON: Record<WalletRowKind, IconComponent> = {
   referral: UserPlus,
   shop: ShoppingBagOpen,
   withdraw: Landmark,
-};
-
-const STATUS_WORD: Record<WalletTxRow["status"], string> = {
-  failed: "Failed",
-  pending: "Pending",
-  success: "Success",
 };
 
 /** The member's rows; in a fixture build, the drawing's sample rows dated back from today. */
@@ -289,7 +284,7 @@ function WalletGuideRow({
           {`${walletShortDate(row.ts, locale)} · ${formatWalletTxListInfo(row, tc)}`}
         </GText>
         <GText color={WALLET_STATUS_COLOR[row.status]} size={12}>
-          {tc(STATUS_WORD[row.status])}
+          {tc(WALLET_STATUS_WORD[row.status])}
         </GText>
       </View>
       <GText
@@ -356,7 +351,7 @@ function WalletDetailSheet({
             </GText>
           </View>
           <GText color={WALLET_STATUS_COLOR[row.status]} size={14}>
-            {tc(STATUS_WORD[row.status])}
+            {tc(WALLET_STATUS_WORD[row.status])}
           </GText>
         </View>
         <View>
