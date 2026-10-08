@@ -46,6 +46,7 @@ import {
   WithdrawMethodSchema,
 } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { ConsentDecisionCacheService } from './consent-decision-cache.service';
+import { ErasureLedgerRecorder } from './erasure-ledger.recorder';
 import { PdpaController } from './pdpa.controller';
 import { PdpaExportRetentionCron } from './pdpa-export-retention.cron';
 import { PdpaExportRetentionService } from './pdpa-export-retention.service';
@@ -56,6 +57,10 @@ import {
   DataExportRequest,
   DataExportRequestSchema,
 } from './schemas/data-export-request.schema';
+import {
+  ErasureLedger,
+  ErasureLedgerSchema,
+} from './schemas/erasure-ledger.schema';
 import { PdpaConsent, PdpaConsentSchema } from './schemas/pdpa-consent.schema';
 import {
   AffiliateMintReservation,
@@ -105,6 +110,7 @@ import { CampaignInboxDataModule } from 'src/notification-campaign/campaign-inbo
     MongooseModule.forFeature([
       { name: DataExportRequest.name, schema: DataExportRequestSchema },
       { name: PdpaConsent.name, schema: PdpaConsentSchema },
+      { name: ErasureLedger.name, schema: ErasureLedgerSchema },
       { name: User.name, schema: UserSchema },
       { name: UserMyCashback.name, schema: UserMyCashbackSchema },
       { name: WithdrawMethod.name, schema: WithdrawMethodSchema },
@@ -144,9 +150,14 @@ import { CampaignInboxDataModule } from 'src/notification-campaign/campaign-inbo
     PdpaExportRetentionCron,
     ConsentDecisionCacheService,
     PdpaConsentService,
+    ErasureLedgerRecorder,
     FirebaseAuthGuard,
     OptionalFirebaseAuthGuard,
   ],
-  exports: [PdpaConsentService, PdpaExportRetentionService],
+  exports: [
+    PdpaConsentService,
+    PdpaExportRetentionService,
+    ErasureLedgerRecorder,
+  ],
 })
 export class PdpaModule {}

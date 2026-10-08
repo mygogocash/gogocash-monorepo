@@ -52,7 +52,7 @@ records a result. Documentation is not a measurement.
 | The maintenance crawl (every customer GET answers 2xx or the maintenance status)                                           | Rehearsals                                         | Not built (#3011 RB2)                                                                                                                                                                                                                  |
 | The PlanetScale point-in-time provider of the compare                                                                      | T-60                                               | An interface only. The compare CLI refuses it until spikes S4 and S5, the [G3 checklist](./g3-checklist.md) and [decision 11](./zero-loss-plan.md#decision-11)                                                                         |
 | The Route B data layer behind `DB_BACKEND=mongo\|postgres`                                                                 | T+50                                               | Not built ([plan §9](./zero-loss-plan.md#9-route-b-one-shot-cutover-keep-nestjs-re-opens-the-approved-fixed-decision-to-rewrite-onto-workers)). Nothing reads `DB_BACKEND` yet, so the boot line prints `postgres` as `mongo(invalid)` |
-| The erasure ledger replay (I9)                                                                                             | Rollback step 9                                    | Not built, and no #3009 child owns it yet (#3016 FD-ERASURE)                                                                                                                                                                           |
+| The erasure ledger replay (I9)                                                                                             | Rollback step 9                                    | Built (#3390): `runErasureReplay` in `apps/sync-bridge/src/erasure/`; Nest writes Mongo `erasure_ledger` on anonymize; dual-store scan PASS when `erased_subjects_present=0`                                                          |
 | Railway: `railway down` removes the live deployment, and the deployment list then shows it as `REMOVED`                    | T+0                                                | UNVERIFIED. Read `railway down --help`; prove it in a rehearsal                                                                                                                                                                        |
 | Railway: whether a variable change on a service with no deployment starts one, and how to stage a change without deploying | T+0 to T+50, the abort path                        | UNVERIFIED. On a running service a variable change redeploys it (`apps/api/src/common/maintenance-mode.ts`)                                                                                                                            |
 | Railway: redeploying a recorded deployment id after `railway down`, and whether it takes the service's current variables   | The abort path                                     | UNVERIFIED; prove it in a rehearsal. Railway's deployment-actions docs say a Rollback restores the variables with the image, so the abort redeploys only the T+0 ids (section 6), whose variables are the T+0 set either way           |
@@ -580,8 +580,9 @@ What the steps wait on:
   ([plan §7.3](./zero-loss-plan.md#73-resume-failure-and-re-seed),
   [D4 runbook section 12](./d4-production-runbook.md#12-halt-and-re-seed)).
   Never resume a pre-flip token.
-- **Step 9** replays the erasure ledger (I9), which is not built
-  (#3016 FD-ERASURE).
+- **Step 9** replays the erasure ledger (I9) with `runErasureReplay` (#3390):
+  dry-run, then digest-gated apply; the dual-store scan must report
+  `erased_subjects_present=0` before writes reopen.
 
 **Route B: the stop-start wraps the §8 steps.**
 [Plan §9.4](./zero-loss-plan.md#94-timed-cutover-runbook) runs the §8 steps

@@ -67,7 +67,7 @@ const PROVIDER = JSON.parse(
 // The approved program §4 names the per-Worker roles; the zero-loss plan §2.3
 // adds the loader and verify roles, and the nightly pg_dump needs its own
 // read role. PostgreSQL reserves the pg_ prefix, so it is backup_ro.
-const PLAN_ROLES = ["etl_loader", "verify_ro", "backup_ro"];
+const PLAN_ROLES = ["etl_loader", "verify_ro", "backup_ro", "erasure_orchestrator"];
 const GROUP_ROLES = ["domain_usage"];
 // The reverse mirror (zero-loss plan §8.1, ADR-0002): the consumer's login
 // role, and the NOLOGIN owner of the enqueue functions (ADR-0002's "Function
@@ -289,6 +289,7 @@ function checkManifest(sql: string, schemas: string[]): string[] {
   const createdSchemas: string[] = [];
   const usageSchemas: string[] = [];
   const bridgeUsageSchemas: string[] = [];
+  const erasureUsageSchemas: string[] = [];
   const driftChecks: { at: number; body: string }[] = [];
   let firstGrant = Infinity;
   for (const [at, statement] of statements.slice(1, -1).entries()) {
@@ -349,6 +350,13 @@ function checkManifest(sql: string, schemas: string[]): string[] {
         bridgeUsageSchemas.push(...names);
         continue;
       }
+      if (
+        grantee === "erasure_orchestrator" &&
+        names.every((name) => (BRIDGE_SCHEMAS as readonly string[]).includes(name))
+      ) {
+        erasureUsageSchemas.push(...names);
+        continue;
+      }
       usageSchemas.push(...names);
       if (!groups.includes(grantee)) {
         violations.push(`USAGE grantee ${grantee} is not a group role`);
@@ -390,6 +398,13 @@ function checkManifest(sql: string, schemas: string[]): string[] {
     ...setDiff(
       "bridge_rw USAGE schema set differs from raw and sync",
       bridgeUsageSchemas,
+      [...BRIDGE_SCHEMAS],
+    ),
+  );
+  violations.push(
+    ...setDiff(
+      "erasure_orchestrator USAGE schema set differs from raw and sync",
+      erasureUsageSchemas,
       [...BRIDGE_SCHEMAS],
     ),
   );
@@ -913,7 +928,8 @@ describe("roles.sql on PostgreSQL 17 as the bootstrap superuser", () => {
     );
   });
 
-  it("grants only bridge_rw USAGE on raw and sync", async () => {
+  it("grants only bridge_rw and erasure_orchestrator USAGE on raw and sync", async () => {
+    const bridgeReaders = new Set(["bridge_rw", "erasure_orchestrator"]);
     for (const listed of LISTED) {
       for (const schema of BRIDGE_SCHEMAS) {
         const { rows } = await db.query<{ usage: boolean; create: boolean }>(
@@ -922,7 +938,7 @@ describe("roles.sql on PostgreSQL 17 as the bootstrap superuser", () => {
           [listed.name, schema],
         );
         expect(rows[0], `${listed.name} on ${schema}`).toEqual({
-          usage: listed.name === "bridge_rw",
+          usage: bridgeReaders.has(listed.name),
           create: false,
         });
       }

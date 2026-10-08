@@ -54,7 +54,7 @@ until its slice merges or its spike or rehearsal records a result.
 | The flip and rollback preflight | Section 10 | Built: the preflight library (`apps/sync-bridge/src/flip/preflight.ts`, #3242) runs inside `bin/flip.ts` (#3389) |
 | The flip planner, the rollback planner and `reverse-run` | Section 10 | `reverse-run` built (#3282). Flip and rollback planners built as libraries (#3280); CLI built as `apps/sync-bridge/bin/flip.ts` (#3389) |
 | The stray-write detector wired into the forward run | Section 10 | Built (#3291, merged 2026-10-06); detector core #3259 |
-| The erasure ledger replay (I9) | Section 10, rollback step 9 | Not built; #3016 is closed — needs owner issue under epic #3009 (was #3016 FD-ERASURE) |
+| The erasure ledger replay (I9) | Section 10, rollback step 9 | Built (#3390): `runErasureReplay` in `apps/sync-bridge/src/erasure/`; dry-run default, digest-gated apply; Nest appends Mongo `erasure_ledger` on anonymize |
 | Railway: running a one-off bridge command with the service's variables | Sections 6 and 7 | UNVERIFIED. The bridge image's main process is `run`, not an idle shell as in ops-run |
 | Railway: stopping a service for an hour and restarting the same deployment | Section 8 | UNVERIFIED; prove it in this run ([cutover runbook](./cutover-runbook.md#what-is-not-built-or-proven-yet), `railway down` rows) |
 | PlanetScale: triggering a primary failover, and its error window | Section 9 | UNVERIFIED, spike S2 |
@@ -502,8 +502,9 @@ the rollback planner (#3280). Each step names what exists:
    the rollback planner sets from the checkpoint. Otherwise run the
    per-group re-seed ([plan §7.3](./zero-loss-plan.md#73-resume-failure-and-re-seed)),
    which is not automated. Never resume a pre-flip token.
-9. Replay the erasure ledger (I9): not built; #3016 is closed — needs owner
-   issue under epic #3009 (was #3016 FD-ERASURE).
+9. Replay the erasure ledger (I9): `runErasureReplay` (#3390) with the restore
+   point / `T_rb` wall time. Dry-run first; production apply needs
+   `--confirm-plan-digest`. PASS only when `erased_subjects_present=0`.
 
 After the rollback, `status --wait-lag-zero` returns 0 and the next exact
 night has 0 unplanned diffs. Ledger: proposed step `d4p-flip-drill`, whose

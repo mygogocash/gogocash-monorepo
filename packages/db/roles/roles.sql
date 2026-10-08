@@ -104,6 +104,7 @@
 -- etl_loader       service      LOGIN    domain_usage  migration-loader: rehearsal 3, D4 seeding, re-seeds (zero-loss plan §2.3)
 -- verify_ro        service      LOGIN    domain_usage  compare service (zero-loss plan §2.3, §7.4)
 -- backup_ro        service      LOGIN    domain_usage  Nightly pg_dump (approved program §10); pg_backup_ro in the #3024 plan, renamed because PostgreSQL reserves the pg_ prefix
+-- erasure_orchestrator service LOGIN domain_usage  Erasure orchestrator and I9 ledger replay (plan §11; founder D1 item 3)
 -- END ROLE LIST
 
 BEGIN;
@@ -155,6 +156,9 @@ BEGIN
   IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'backup_ro') THEN
     CREATE ROLE backup_ro LOGIN NOINHERIT;
   END IF;
+  IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'erasure_orchestrator') THEN
+    CREATE ROLE erasure_orchestrator LOGIN NOINHERIT;
+  END IF;
 END
 $$;
 
@@ -183,7 +187,8 @@ BEGIN
       ('ops_break_glass', false),
       ('etl_loader', true),
       ('verify_ro', true),
-      ('backup_ro', true)
+      ('backup_ro', true),
+      ('erasure_orchestrator', true)
     ) AS m (rolname, login) ON m.rolname = r.rolname
    WHERE r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication
       OR r.rolbypassrls OR r.rolinherit OR r.rolcanlogin <> m.login
@@ -215,6 +220,7 @@ GRANT domain_usage TO ops_break_glass WITH INHERIT TRUE, SET FALSE;
 GRANT domain_usage TO etl_loader WITH INHERIT TRUE, SET FALSE;
 GRANT domain_usage TO verify_ro WITH INHERIT TRUE, SET FALSE;
 GRANT domain_usage TO backup_ro WITH INHERIT TRUE, SET FALSE;
+GRANT domain_usage TO erasure_orchestrator WITH INHERIT TRUE, SET FALSE;
 
 CREATE SCHEMA IF NOT EXISTS app_config;
 CREATE SCHEMA IF NOT EXISTS content;
@@ -246,6 +252,9 @@ BEGIN
   END IF;
   IF to_regclass('sync.delete_log') IS NOT NULL THEN
     GRANT INSERT ON sync.delete_log TO bridge_rw;
+  END IF;
+  IF to_regclass('sync.erasure_ledger') IS NOT NULL THEN
+    GRANT SELECT, INSERT ON sync.erasure_ledger TO bridge_rw;
   END IF;
   IF to_regclass('sync.image_rebuilds') IS NOT NULL THEN
     GRANT INSERT ON sync.image_rebuilds TO bridge_rw;
@@ -294,5 +303,34 @@ BEGIN
 END
 $$;
 -- END BRIDGE_RW GRANTS
+
+-- BEGIN ERASURE_ORCHESTRATOR GRANTS
+-- I9 ledger + Postgres apply surface (plan §11.2; #3390). App roles lose
+-- UPDATE/DELETE on erasure-governed tables at D1 final; this role keeps them.
+GRANT USAGE ON SCHEMA raw, sync TO erasure_orchestrator;
+
+DO $$
+BEGIN
+  IF to_regclass('sync.erasure_ledger') IS NOT NULL THEN
+    GRANT SELECT, INSERT, UPDATE ON sync.erasure_ledger TO erasure_orchestrator;
+  END IF;
+  IF to_regclass('sync.erasure_ledger') IS NOT NULL THEN
+    GRANT SELECT ON sync.erasure_ledger TO verify_ro;
+  END IF;
+  IF to_regclass('sync.delete_log') IS NOT NULL THEN
+    GRANT SELECT ON sync.delete_log TO erasure_orchestrator;
+  END IF;
+  IF to_regclass('raw.docs') IS NOT NULL THEN
+    GRANT SELECT, DELETE ON raw.docs TO erasure_orchestrator;
+  END IF;
+  IF to_regclass('identity.users') IS NOT NULL THEN
+    GRANT SELECT, UPDATE ON identity.users TO erasure_orchestrator;
+  END IF;
+  IF to_regclass('identity."pdpa-consent"') IS NOT NULL THEN
+    GRANT SELECT, DELETE ON identity."pdpa-consent" TO erasure_orchestrator;
+  END IF;
+END
+$$;
+-- END ERASURE_ORCHESTRATOR GRANTS
 
 COMMIT;

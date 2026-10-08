@@ -34,7 +34,7 @@
 // manifest (plan section 9.3); 8, forward CDC resuming at T_rb, which forward
 // ownership does by itself while the bridge streams inside both G5 windows,
 // and otherwise the per-group re-seed (src/reseed/, plan §7.3);
-// 9, the erasure-ledger replay (I9), which no issue owns (3016-FD-ERASURE).
+// 9, the erasure-ledger replay (I9), owned by #3390 (src/erasure/replay.ts).
 //
 // Dry-run is the default and writes nothing. The plan's facts and digest come
 // from live state (./plan.ts): the scope, the stage, the fence roles and
@@ -315,8 +315,8 @@ function rollbackSteps(done: ReadonlySet<string>, notes: Readonly<Record<string,
     pending(
       "9",
       "replay the erasure ledger (I9)",
-      "no owner",
-      "3016-FD-ERASURE: no issue owns the erasure orchestrator",
+      "founder via sync-bridge erasure-replay (Gate 2)",
+      "#3390: runErasureReplay after step 8; dry-run default, digest-gated --apply",
     ),
   ];
 }
@@ -477,7 +477,7 @@ function draftOf(
       `Postgres was fenced (DML revoked from ${checked.fenceRoles.length} roles, ${outcome.terminated} sessions terminated), ` +
       `the outbox drained (${outcome.drained.rows} rows, ${outcome.drained.documents} documents), and T_rb was recorded as ${formatPoint(outcome.moved.tRb)} ` +
       `under the consumer lock, with bridge_rw's column grants restored in the same transaction; ${kept} post-fence outbox rows were kept as evidence. ` +
-      "Steps 4, 6, 7, 8 and 9 are outside the planner: the Postgres TTL purges, the Mongo unfence and canary, routes and jobs, the forward resume at T_rb, and the erasure-ledger replay (3016-FD-ERASURE).",
+      "Steps 4, 6, 7, 8 and 9 are outside the planner: the Postgres TTL purges, the Mongo unfence and canary, routes and jobs, the forward resume at T_rb, and the erasure-ledger replay (#3390 runErasureReplay).",
   });
 }
 
