@@ -139,6 +139,43 @@ function confirmButton() {
   return screen.getByRole("button", { name: "Confirm" });
 }
 
+/**
+ * Confirm → feedback under coverage load: lookup already waits up to 2s, but
+ * Confirm's answer used the default 1s findBy budget. Under the merged
+ * coverage suite the press's microtask + re-render often lands after that, so
+ * the assertion times out while the form is still painted (same flake class as
+ * support-thread unread in #3400). Wait for Confirm to be enabled, for this
+ * press to reach submit when given, then for the expected feedback with
+ * headroom.
+ */
+async function confirmAndAwaitFeedback(
+  feedback: string,
+  submit?: ReturnType<typeof vi.fn>,
+) {
+  await screen.findByText("Invited by Nok", undefined, { timeout: 2000 });
+  await waitFor(() => {
+    expect(confirmButton().getAttribute("aria-disabled")).not.toBe("true");
+  });
+  const callsBefore = submit?.mock.calls.length ?? 0;
+  fireEvent.click(confirmButton());
+  if (submit) {
+    await waitFor(
+      () => expect(submit.mock.calls.length).toBeGreaterThan(callsBefore),
+      { timeout: 5000 },
+    );
+  }
+  expect(
+    await screen.findByText(feedback, undefined, { timeout: 5000 }),
+  ).toBeTruthy();
+}
+
+async function confirmNamedInviter(submit?: ReturnType<typeof vi.fn>) {
+  await confirmAndAwaitFeedback(
+    "Nok will get a bonus when you shop.",
+    submit,
+  );
+}
+
 describe("NameInviterCard — post-signup", () => {
   it("asks the question with a labelled field, Confirm (disabled until a code) and Skip", async () => {
     renderCard();
@@ -189,12 +226,7 @@ describe("NameInviterCard — post-signup", () => {
   it("Confirm names the inviter, collapses to the thank-you line, and remembers it", async () => {
     const { submit } = renderCard();
     await typeCode("ABC234");
-    await screen.findByText("Invited by Nok", undefined, { timeout: 2000 });
-    fireEvent.click(confirmButton());
-
-    expect(
-      await screen.findByText("Nok will get a bonus when you shop."),
-    ).toBeTruthy();
+    await confirmNamedInviter(submit);
     expect(submit).toHaveBeenCalledWith(
       expect.objectContaining({ code: "ABC234", source: "post_signup" }),
     );
@@ -229,11 +261,7 @@ describe("NameInviterCard — post-signup", () => {
     async (reason, sentence) => {
       renderCard({ kind: "refused", reason });
       await typeCode("ABC234");
-      await screen.findByText("Invited by Nok", undefined, { timeout: 2000 });
-      fireEvent.click(confirmButton());
-
-      const line = await screen.findByTestId("name-inviter-feedback");
-      expect(line.textContent).toBe(sentence);
+      await confirmAndAwaitFeedback(sentence);
       expect(screen.getByRole("textbox", { name: LABEL })).toBeTruthy();
       expect(trackReferralInviterNamed).toHaveBeenCalledWith({
         outcome: reason,
@@ -251,12 +279,7 @@ describe("NameInviterCard — post-signup", () => {
     async (reason, sentence) => {
       renderCard({ kind: "refused", reason });
       await typeCode("ABC234");
-      await screen.findByText("Invited by Nok", undefined, { timeout: 2000 });
-      fireEvent.click(confirmButton());
-
-      expect(
-        (await screen.findByTestId("name-inviter-feedback")).textContent,
-      ).toBe(sentence);
+      await confirmAndAwaitFeedback(sentence);
       expect(screen.queryByRole("textbox", { name: LABEL })).toBeNull();
       expect(await readNameInviterMemory("user-a")).toEqual({
         resolved: true,
@@ -268,11 +291,9 @@ describe("NameInviterCard — post-signup", () => {
   it("an unknown refusal reason gets the generic sentence", async () => {
     renderCard({ kind: "refused", reason: null });
     await typeCode("ABC234");
-    await screen.findByText("Invited by Nok", undefined, { timeout: 2000 });
-    fireEvent.click(confirmButton());
-    expect(
-      (await screen.findByTestId("name-inviter-feedback")).textContent,
-    ).toBe("We couldn't use that code. Check it with your friend.");
+    await confirmAndAwaitFeedback(
+      "We couldn't use that code. Check it with your friend.",
+    );
     expect(trackReferralInviterNamed).toHaveBeenCalledWith({
       outcome: "refused",
       source: "post_signup",
@@ -295,21 +316,14 @@ describe("NameInviterCard — post-signup", () => {
     async (result, sentence, outcome) => {
       const { submit } = renderCard(result);
       await typeCode("ABC234");
-      await screen.findByText("Invited by Nok", undefined, { timeout: 2000 });
-      fireEvent.click(confirmButton());
-      expect(
-        (await screen.findByTestId("name-inviter-feedback")).textContent,
-      ).toBe(sentence);
+      await confirmAndAwaitFeedback(sentence, submit);
       expect(trackReferralInviterNamed).toHaveBeenCalledWith({
         outcome,
         source: "post_signup",
       });
 
       submit.mockResolvedValueOnce({ kind: "named" });
-      fireEvent.click(confirmButton());
-      expect(
-        await screen.findByText("Nok will get a bonus when you shop."),
-      ).toBeTruthy();
+      await confirmNamedInviter(submit);
       expect(submit).toHaveBeenCalledTimes(2);
     },
   );
@@ -356,11 +370,7 @@ describe("NameInviterCard — Referral page row", () => {
     expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
 
     await typeCode("ABC234");
-    await screen.findByText("Invited by Nok", undefined, { timeout: 2000 });
-    fireEvent.click(confirmButton());
-    expect(
-      await screen.findByText("Nok will get a bonus when you shop."),
-    ).toBeTruthy();
+    await confirmNamedInviter(clientSubmit);
     expect(clientSubmit).toHaveBeenCalledWith(
       expect.objectContaining({ code: "ABC234", source: "referral_page" }),
     );
@@ -414,11 +424,10 @@ describe("NameInviterCard — Referral page row", () => {
       await screen.findByRole("button", { name: "Have an invite code?" }),
     );
     await typeCode("ABC234");
-    await screen.findByText("Invited by Nok", undefined, { timeout: 2000 });
-    fireEvent.click(confirmButton());
-    expect(
-      await screen.findByText("Your account already has an inviter."),
-    ).toBeTruthy();
+    await confirmAndAwaitFeedback(
+      "Your account already has an inviter.",
+      clientSubmit,
+    );
     expect(
       screen.queryByRole("button", { name: "Have an invite code?" }),
     ).toBeNull();
@@ -473,9 +482,7 @@ describe("NameInviterCard — per-account memory", () => {
   it("already_referred for member A is remembered for member A only", async () => {
     renderCard({ kind: "refused", reason: "already_referred" });
     await typeCode("ABC234");
-    await screen.findByText("Invited by Nok", undefined, { timeout: 2000 });
-    fireEvent.click(confirmButton());
-    await screen.findByTestId("name-inviter-feedback");
+    await confirmAndAwaitFeedback("Your account already has an inviter.");
     await waitFor(() =>
       expect([...store.data.keys()]).toEqual([
         "gogocash.nameInviter.v2:user-a",
