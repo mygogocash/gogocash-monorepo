@@ -100,6 +100,24 @@ describe("legacy Home in the local design mix: bank-style night drawing (owner, 
     expect(screen.queryByTestId("home-v2-quest-badge")).toBeNull();
   });
 
+  it("menu > given the bank menu > then the favourites tile reads the short name (owner, 2026-10-08: ร้านโปรด)", () => {
+    setViewportWidth(390);
+    renderLegacyHome();
+    const grid = screen.getByTestId("customer-service-launcher");
+    expect(grid.textContent).toContain("Favorite shops");
+    expect(grid.textContent).not.toContain("Favorites");
+  });
+
+  it("header > given the bank header > then it has only day/night and the bell, with the bell last (owner, 2026-10-08)", () => {
+    // The region bar is the one-time way to confirm a region; Profile keeps the setting.
+    setViewportWidth(390);
+    renderLegacyHome();
+    const header = screen.getByTestId("home-bank-header-top");
+    expect(screen.queryByLabelText("Language and region")).toBeNull();
+    const buttons = [...header.querySelectorAll('[role="button"]')].map((el) => el.getAttribute("aria-label"));
+    expect(buttons.slice(-2)).toEqual(["Switch to night mode", "Notifications"]);
+  });
+
   it("header day/night button > given it is tapped in day mode > then the app turns to night mode", () => {
     setViewportWidth(390);
     renderLegacyHome();

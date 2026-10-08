@@ -106,7 +106,6 @@ describe("customer type scale (#2747)", () => {
       "src/components/CustomerMobileBottomNav.tsx → bottomNavProfileInitialsTextPhoneDock",
       "src/components/v2/ServiceTile.tsx → labelBank",
       "src/screens/home/HomeBankHeaderTop.tsx → subcopy",
-      "src/screens/home/HomeBankHeaderTop.tsx → flag",
       "src/screens/home/HomeFavoriteShopsRow.tsx → chipLabel",
       "src/screens/home/HomeFavoriteShopsRow.tsx → emptyTitle",
       "src/screens/home/HomeFavoriteShopsRow.tsx → emptyBody",

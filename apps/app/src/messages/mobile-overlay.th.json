@@ -2026,5 +2026,6 @@
   "homeMixSwitchToNight": "เปลี่ยนเป็นโหมดกลางคืน",
   "homeMixSwitchToDay": "เปลี่ยนเป็นโหมดกลางวัน",
   "homeMixShowBanner": "แสดงแบนเนอร์",
-  "homeMixCoverBanner": "ปิดแบนเนอร์"
+  "homeMixCoverBanner": "ปิดแบนเนอร์",
+  "homeMixFavoritesTile": "ร้านโปรด"
 }

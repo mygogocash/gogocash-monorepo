@@ -93,11 +93,7 @@ export function MobileTabletHomeHeader({
       />
       {/* Local design mix: the bank-app top row (owner, 2026-10-07). */}
       {isDesignMixOn("homeBankHeader") ? (
-        <HomeBankHeaderTop
-          greetingName={greetingName}
-          onOpenRegion={() => setRegionSheetOpen(true)}
-          regionFlag={regionFlag}
-        />
+        <HomeBankHeaderTop greetingName={greetingName} />
       ) : (
         <View style={styles.mobileTabletHeaderTopRow}>
           <View style={styles.mobileTabletHeaderCopy}>

@@ -44,7 +44,8 @@ export function HomeServiceLauncher({
     <View style={styles.grid} testID="customer-service-launcher">
       {services.map((service, index) => {
         const disabled = service.state === "comingSoon";
-        const label = tc(service.label);
+        // Local design mix: the bank menu's short favourites name (owner, 2026-10-08: ร้านโปรด).
+        const label = tc(look === "bank" && service.id === "favorite" ? "Favorite shops" : service.label);
         return (
           <ServiceTile
             key={service.id}

@@ -10,7 +10,7 @@ import { useCopy } from "@mobile/i18n/useCopy";
 import { countUnreadUpdates } from "@mobile/screens/v2/activity/messages/activityMessagesModel";
 import { Text } from "@mobile/theme/AppText";
 import { useTheme } from "@mobile/theme/ThemeProvider";
-import { Bell, Globe, Moon, Sun } from "@mobile/theme/icons";
+import { Bell, Moon, Sun } from "@mobile/theme/icons";
 import { motion } from "@mobile/theme/motion";
 import { TAP_TARGET_HIT_SLOP } from "@mobile/theme/tapTarget";
 import { typography } from "@mobile/theme/tokens";
@@ -24,18 +24,12 @@ export const HOME_BANK_UPDATES_HREF = "/wallet/updates";
 
 /**
  * Local design mix "bank header" (owner, 2026-10-07): the Thai bank-app top
- * row on the green band. Profile picture and greeting on the left; day/night,
- * bell and language on solid discs on the right (the trophy left the header).
+ * row on the green band. Profile picture and greeting on the left; day/night
+ * and the bell on solid discs on the right, the bell last as in the bank apps
+ * (the trophy and the language globe left the header, owner 2026-10-08: the
+ * region bar confirms a region once and Profile keeps the setting).
  */
-export function HomeBankHeaderTop({
-  greetingName,
-  onOpenRegion,
-  regionFlag,
-}: {
-  readonly greetingName?: string;
-  readonly onOpenRegion: () => void;
-  readonly regionFlag: string;
-}) {
+export function HomeBankHeaderTop({ greetingName }: { readonly greetingName?: string }) {
   const { colors, resolved, setPreference } = useTheme();
   const tc = useCopy();
   const router = useRouter();
@@ -88,17 +82,6 @@ export function HomeBankHeaderTop({
               testID="home-bank-header-unread"
             />
           ) : null}
-        </MotionPressable>
-        <MotionPressable
-          accessibilityLabel={tc("Language and region")}
-          accessibilityRole="button"
-          hitSlop={TAP_TARGET_HIT_SLOP}
-          onPress={onOpenRegion}
-          pressScale={motion.scale.subtlePress}
-          style={disc}
-        >
-          <Globe color={button.icon} size={ICON} weight="regular" />
-          {regionFlag ? <Text style={styles.flag}>{regionFlag}</Text> : null}
         </MotionPressable>
       </View>
     </View>
@@ -158,12 +141,5 @@ const styles = StyleSheet.create({
     right: 8,
     top: 7,
     width: 10,
-  },
-  flag: {
-    bottom: -2,
-    fontSize: 11,
-    lineHeight: 12,
-    position: "absolute",
-    right: -2,
   },
 });
