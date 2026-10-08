@@ -1,3 +1,5 @@
+import { createRequire } from "node:module";
+
 import type { NextConfig } from "next";
 import { imageRemotePatterns } from "./src/config/imageHosts";
 import bundleAnalyzer from "@next/bundle-analyzer";
@@ -5,6 +7,11 @@ import bundleAnalyzer from "@next/bundle-analyzer";
 const withBundleAnalyzer = bundleAnalyzer({
   enabled: process.env.ANALYZE === "true",
 });
+
+// Loader names below are strings, so knip cannot see @svgr/webpack as used.
+// Resolve it so the dependency stays installed and the pre-push dead-code gate
+// does not report a false unused-dependency finding.
+createRequire(import.meta.url).resolve("@svgr/webpack");
 
 // Note: "Preloaded using link preload but not used" console warnings for layout.css are a known
 // Next.js + browser behavior (NEXT-1307). They are harmless and can be ignored; no config fix exists.
