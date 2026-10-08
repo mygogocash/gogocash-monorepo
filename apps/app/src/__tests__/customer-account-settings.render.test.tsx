@@ -1181,18 +1181,23 @@ describe("account deletion (Play policy)", () => {
 
     fireEvent.click(screen.getByText("Request account deletion"));
 
+    // Observe the pending relabel first. findByText("Request account deletion")
+    // after the toast can still match the original button if the pending
+    // re-render has not flushed, and the retry click is swallowed (#1790).
+    expect(
+      await screen.findByRole("button", {
+        name: "Checking subscription status…",
+      }),
+    ).toBeTruthy();
     expect(
       await screen.findByText(
         "Could not submit your request. Please try again.",
       ),
     ).toBeTruthy();
 
-    // The toast is emitted before the finally block clears the preflight. Wait
-    // for the pending label to reset so a coverage-slowed retry is not swallowed.
-    const retryButtonLabel = await screen.findByText(
-      "Request account deletion",
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Request account deletion" }),
     );
-    fireEvent.click(retryButtonLabel);
     expect(await screen.findByLabelText("Type DELETE to confirm")).toBeTruthy();
   });
 

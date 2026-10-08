@@ -359,6 +359,8 @@ describe("every committed partial filter", () => {
       }
     }
     // $type on a Mixed path translates through the derived jsonb (#3026).
+    // Raw-only quest_conversion_score_operations indexes land with no paths,
+    // so the reconcile partial filter stays undeclared-field until D0 shapes.
     expect(failures).toEqual({
       "mycashbackclaimotps.uniq_live_mycashback_claim_contact":
         "partial-filter $ne",
@@ -366,11 +368,13 @@ describe("every committed partial filter", () => {
         "nested-filter asset.object_key",
       "policy_media_write_commands.planned_asset_owner_1_attempt_1_object_1":
         "nested-filter planned_assets.asset.object_key",
+      "quest_conversion_score_operations.uniq_quest_authoritative_reconciliation_cycle":
+        "undeclared-field action",
       "withdraws.uniq_withdraw_solana_attempt_signature":
         "nested-filter solana_attempts.signature",
     });
     expect(translated).toBe(60);
-    expect(filters).toHaveLength(64);
+    expect(filters).toHaveLength(65);
   });
 
   it("uses only the operators, literals and path shapes pinned here", () => {
@@ -381,6 +385,7 @@ describe("every committed partial filter", () => {
       "$gt string",
       "$in string",
       "$ne string",
+      "$type date",
       "$type number",
       "$type objectId",
       "$type string",

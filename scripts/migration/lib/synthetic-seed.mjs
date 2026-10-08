@@ -229,7 +229,46 @@ function treeOf(contract) {
     node.k = k;
     node.path = segments.join(".");
   });
+  // Raw-only contracts declare unique indexes on paths the scanner never
+  // saw as fields. Graft those key paths so every document's unique key
+  // differs and mongorestore can build the index (#3026).
+  graftUniqueIndexPaths(root, contract);
   return { collection, root };
+}
+
+const DATE_LIKE = /(?:At|_at|expiresAt)$/;
+
+/** Ensure each unique index key path has a typed leaf the renderer can fill. */
+function graftUniqueIndexPaths(root, contract) {
+  const indexes = contract.indexes;
+  if (!Array.isArray(indexes)) return;
+  let syntheticK = 10_000;
+  for (const index of indexes) {
+    if (index?.unique !== true || !Array.isArray(index.key)) continue;
+    for (const part of index.key) {
+      if (!Array.isArray(part) || typeof part[0] !== "string" || part[0] === "") continue;
+      const segments = part[0].split(".");
+      // Nested/array unique keys already come from declared paths; skip those.
+      if (segments.some((segment) => segment === "" || segment === "*")) continue;
+      let node = root;
+      let skipped = false;
+      for (const segment of segments) {
+        if (node.star !== null) {
+          skipped = true;
+          break;
+        }
+        if (!node.children.has(segment)) node.children.set(segment, newNode());
+        node = node.children.get(segment);
+      }
+      if (skipped) continue;
+      if (node.types !== null || node.children.size > 0 || node.star !== null) continue;
+      const leaf = segments[segments.length - 1] ?? "";
+      node.types = DATE_LIKE.test(leaf) ? ["date"] : ["string"];
+      node.k = syntheticK;
+      syntheticK += 1;
+      node.path = part[0];
+    }
+  }
 }
 
 const fieldName = (name) => utf8.encode(name);

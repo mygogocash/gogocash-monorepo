@@ -14,7 +14,7 @@ The [production runbook](./d4-production-runbook.md) starts after that exit
 and [decision 9](./zero-loss-plan.md#decision-9).
 
 **Status:** draft. Nothing here has been run. Its commands and the state of
-the repository work it names were checked against main on 2026-10-05.
+the repository work it names were checked against main on 2026-10-07.
 
 **Who runs what.** The founder runs every step. The agent drafted this
 runbook, never connects to mongo-preview, `gogocash-preview` or any preview
@@ -34,7 +34,7 @@ until its slice merges or its spike or rehearsal records a result.
 
 | Piece | Where this runbook uses it | Status |
 | --- | --- | --- |
-| `ops-run` steps `oplog-window`, `oplog-retention`, `preimage-storage`, `images-on`, `images-coverage`, `sync-barrier`, `g6-roles-drift` | Sections 2, 3 and 10 | Built (#3042, #3246, #3247, #3261). G4 adapters are built behind `OPS_RUN_G4_SOURCE`; unset stays `G4_EVIDENCE_SOURCE_NOT_CONFIGURED` and every `--apply` exits 4 ([§1.5](#15-the-g4-evidence-source-selector), [ops-run decision 1](../../apps/ops-run/README.md#open-founder-decisions)) |
+| `ops-run` steps `oplog-window`, `oplog-retention`, `preimage-storage`, `images-on`, `images-coverage`, `sync-barrier`, `g6-roles-create`, `g6-roles-revoke`, `g6-roles-drift` | Sections 2, 3 and 10 | Built (#3042, #3246, #3247, #3261). G4 adapters are built behind `OPS_RUN_G4_SOURCE`; unset stays `G4_EVIDENCE_SOURCE_NOT_CONFIGURED` and every `--apply` exits 4 ([§1.5](#15-the-g4-evidence-source-selector), [ops-run decision 1](../../apps/ops-run/README.md#open-founder-decisions)) |
 | `sync-bridge` `init --archive-meta -`, `run`, `status --wait-lag-zero` and `--wait-past`, `clear-halt`, `bin/export-evidence.ts` | Sections 6 to 9 | Built (#3176, #3214, #3229, #3231, #3253) |
 | `migration-loader load` and `verify` | Section 5 | Built (#3205 and later) |
 | The images of `sync-bridge`, `ops-run` and `migration-loader` | Section 1 | Built; only a founder dispatch of [`migration-image-publish.yml`](../../.depot/workflows/migration-image-publish.yml) publishes one (#3251, Gate 2) |
@@ -44,16 +44,17 @@ until its slice merges or its spike or rehearsal records a result.
 | Canary planting through the bridge, and its revert | Section 7 | Pending (#3017); `canary plan`, `sign` and `verify` are built (#3262) |
 | The gated preview workload mode | Sections 3 and 7 | Pending (#3014). `scripts/migration/d4p-workload.mjs` refuses any target that is not loopback (exit 4) |
 | The transaction-site journeys through preview | Section 11 | Pending (#3014 follow-up) |
-| `bridge_rw`'s table grants in the role manifest | Section 6 | Generated into `roles.sql` (#3026); existence-guarded until the objects exist |
+| `bridge_rw`'s table grants in the role manifest | Sections 5 and 6 | Generated into `roles.sql` (#3026); existence-guarded until the objects exist. Re-apply `roles.sql` after the load (section 5) so they attach |
+| Load-window CREATE for `etl_loader` | Section 5 | Built: `packages/db/roles/etl-load-open.sql`, `etl-load-defaults.sql`, `etl-load-close.sql`. Standing `roles.sql` still grants USAGE only |
 | The `bridge_cdc` role with `getClusterParameter` and `listCollections` | Section 6 | The generated role lacks both, so the bridge cannot start; the delta is the G6 owner's decision (#3015, [bridge_cdc privileges](../../apps/sync-bridge/README.md#bridge_cdc-privileges)) |
 | Holding the loader's post-load uniques under the empty-oplog fallback | Section 5 | Built: `load` `--defer-uniques` skips unique post-load steps as `deferred-empty-oplog`; `apply-uniques` builds them after `status --wait-past` |
 | The lag-0 barrier wait as a command | Section 10 | Built: `sync-bridge wait-barrier` (`apps/sync-bridge/src/flip/wait-command.ts`); `waitForBarrier` is the library (#3247) |
 | The Nest driver fence, report then enforce | Section 10 | Not built; no issue tracks it |
 | The G6 Mongo fence and unfence in `ops-run` | Section 10 | Not built (#3042 S6), after the preview G6 identities (#3015) |
-| The flip and rollback preflight | Section 10 | `apps/sync-bridge/src/flip/preflight.ts` is a library (#3242); no command yet (#3016 V6) |
-| The flip planner, the rollback planner and `reverse-run` | Section 10 | Built as libraries (#3280); CLI wiring is a #3016 follow-up |
-| The stray-write detector wired into the forward run | Section 10 | Not built (#3016 V5b); the detector core is merged (#3259) |
-| The erasure ledger replay (I9) | Section 10, rollback step 9 | Not built (#3016 FD-ERASURE) |
+| The flip and rollback preflight | Section 10 | Library built (`apps/sync-bridge/src/flip/preflight.ts`, #3242). CLI not built; #3016 is closed — needs owner issue under epic #3009 |
+| The flip planner, the rollback planner and `reverse-run` | Section 10 | `reverse-run` built (#3282). Flip and rollback planners built as libraries (#3280); CLI wiring not built; #3016 is closed — needs owner issue under epic #3009 |
+| The stray-write detector wired into the forward run | Section 10 | Built (#3291, merged 2026-10-06); detector core #3259 |
+| The erasure ledger replay (I9) | Section 10, rollback step 9 | Not built; #3016 is closed — needs owner issue under epic #3009 (was #3016 FD-ERASURE) |
 | Railway: running a one-off bridge command with the service's variables | Sections 6 and 7 | UNVERIFIED. The bridge image's main process is `run`, not an idle shell as in ops-run |
 | Railway: stopping a service for an hour and restarting the same deployment | Section 8 | UNVERIFIED; prove it in this run ([cutover runbook](./cutover-runbook.md#what-is-not-built-or-proven-yet), `railway down` rows) |
 | PlanetScale: triggering a primary failover, and its error window | Section 9 | UNVERIFIED, spike S2 |
@@ -234,12 +235,50 @@ as one quoted argument, with `OPS_RUN_MONGO_URI` naming the database
 
 In `migration-loader-preview`, as rehearsal 3 runs it
 ([D3 runbook](./d3-runbook.md#rehearsal-3-a-planetscale-branch-amendment-a1),
-flags in [the loader README](../../apps/migration-loader/README.md#commands)):
+flags in [the loader README](../../apps/migration-loader/README.md#commands)).
 
-1. **CREATE EXTENSION** for the schema's extensions first; the list is empty
-   today. The loader creates the tables it plans and refuses a target that
-   already holds one (`target-not-empty`).
-2. **`migration-loader load`** as `etl_loader` into `gogocash-preview`:
+Standing [`packages/db/roles/roles.sql`](../../packages/db/roles/roles.sql)
+gives `etl_loader` only USAGE (via `domain_usage`) and gives `verify_ro` no
+SELECT. `postgres` owns the schemas that file creates. The loader
+([`target.ts`](../../apps/migration-loader/src/target.ts)) CREATE SCHEMAs,
+functions and tables first, so a load as `etl_loader` without the window
+files fails `permission denied`. Production uses the same `roles.sql` and
+the same loader role, so the same window files apply there.
+
+**Privilege model (founder decision):** scoped CREATE for `etl_loader`
+limited to the load window, plus SELECT for `verify_ro` through
+`ALTER DEFAULT PRIVILEGES`, then `REASSIGN OWNED` back to the applying
+role so `roles.sql` can GRANT to `bridge_rw`. No dedicated DDL-owner role
+(that would add a 16th manifest role, `SET ROLE` in the loader, and
+creator-admin snapshot churn).
+
+1. **CREATE EXTENSION** for the schema's extensions first; the list is
+   `pg_trgm` today (the `involve_shops` text index; D3 names the same
+   extension). The founder, as database owner / `postgres`, runs
+   `CREATE EXTENSION IF NOT EXISTS pg_trgm` before the load. The six G3
+   extensions may already be present from preview create. The loader also
+   runs `CREATE EXTENSION IF NOT EXISTS` for each extension its plan needs;
+   during the open window `etl_loader` has CREATE on the database, so a
+   trusted extension it still needs can install. A target that already
+   holds one planned table is refused (`target-not-empty`).
+2. **Open the load window** as `postgres`. libpq defaults the database
+   name to the user name, so always pass `-d` / `PGDATABASE` (the preview
+   database is `gogocash-preview`, never a database named `etl_loader`):
+
+   ```sh
+   psql -X -v ON_ERROR_STOP=1 -d "$PGDATABASE" -f packages/db/roles/etl-load-open.sql
+   psql -X -v ON_ERROR_STOP=1 -d "$PGDATABASE" -f packages/db/roles/etl-load-defaults.sql
+   ```
+
+   Open grants CREATE on the eight D1 schemas plus `raw` and `sync`, CREATE
+   on the current database (for `raw__*` schemas), and USAGE on `raw` /
+   `sync` to `etl_loader` and `verify_ro` (`CREATE TABLE sync.t` needs
+   USAGE as well as CREATE; D1 schemas already have USAGE via
+   `domain_usage`). Defaults run as `postgres` with
+   `ALTER DEFAULT PRIVILEGES FOR ROLE etl_loader` (`postgres` cannot
+   `SET ROLE etl_loader`: membership is SET FALSE) so future tables get
+   SELECT and future schemas get USAGE for `verify_ro`.
+3. **`migration-loader load`** as `etl_loader` into `gogocash-preview`:
    `--target psql`, `--expect-db test` (the preview application database,
    plan §7.6), `--archive-key <final object key>`, `--register` and
    `--hmac-key-file` (a preview key, never production's). Add
@@ -250,14 +289,28 @@ flags in [the loader README](../../apps/migration-loader/README.md#commands)):
    row, which is every committed row today. **K-D9 Q2** uses
    `--register-status any` on synthetic preview data only; production keeps
    `signed`.
-3. **`migration-loader verify`** as `verify_ro`, with the load's flags plus
+4. **`migration-loader verify`** as `verify_ro`, with the load's flags plus
    `--load-report <load-report.json>` and a new `--out` (do not pass
    `--defer-uniques`; verify refuses it). Exit 0 means every gating check
    passed. Under the empty-oplog fallback, I6 skips deferred uniques; after
    `status --wait-past` (section 6), run
    `migration-loader apply-uniques` with the same archive flags, the load
    report, and a new `--out`.
-4. **Record** `T_etl` and `T_verify`. Ledger `d4-seed-load`, with the
+5. **Close the load window**, then **re-apply `roles.sql`**, as `postgres`:
+
+   ```sh
+   psql -X -v ON_ERROR_STOP=1 -d "$PGDATABASE" -f packages/db/roles/etl-load-close.sql
+   psql -X -v ON_ERROR_STOP=1 -d "$PGDATABASE" -f packages/db/roles/roles.sql
+   ```
+
+   Close `REASSIGN OWNED` the loaded objects to `postgres` (so the
+   existence-guarded column GRANTs can run; object owner only), REVOKEs
+   CREATE from `etl_loader`, and GRANT SELECT ON ALL TABLES to `verify_ro`.
+   The second `roles.sql` apply is what attaches `bridge_rw` to the typed
+   tables. The local dress rehearsal
+   (`node scripts/migration/d4p-dress-rehearsal.mjs`) runs this sequence as
+   `etl_loader` / `verify_ro` on loopback Postgres 18.
+6. **Record** `T_etl` and `T_verify`. Ledger `d4-seed-load`, with the
    deployment id as `run_id` and the verify result. Remove the `etl_loader`
    and `verify_ro` variables from `migration-loader-preview` once the load
    verifies.
@@ -268,7 +321,8 @@ The production runbook's [stream open](./d4-production-runbook.md#8-stream-open)
 applies as written on preview. In order:
 
 1. **Schema (K-D8).** The founder, as schema owner, applies
-   `packages/db/roles/roles.sql`, then
+   `packages/db/roles/roles.sql` (again: section 5 already re-applied it
+   after the load so `bridge_rw` grants exist; a third apply is safe), then
    `apps/sync-bridge/src/state/sync-schema.sql`, then
    `apps/sync-bridge/src/state/control-schema.sql`. `bridge_rw` grants come
    from #3026 generated grants, not a hand-written list. Keep `backup_ro` as
@@ -398,8 +452,10 @@ One drill with the reverse mirror and the stray-write detector, on one group
 the founder picks (founder question 6), in the order of plan
 [§8](./zero-loss-plan.md#8-route-a-per-domain-flip-the-approved-strangler-default)
 and [§8.1](./zero-loss-plan.md#81-reverse-mirror-specification-both-routes-built-in-the-foundation).
-Most of its commands are not built (section 0), so the drill waits for #3016
-V5b, V6 and W1, #3042 S6 and the driver fence. The
+`reverse-run` and the stray-write detector wiring are built (section 0).
+The drill still waits for the flip/rollback CLI (libraries only; #3016 is
+closed — needs owner issue under epic #3009), #3042 S6 and the driver fence.
+The
 [cutover runbook's per-wave variant](./cutover-runbook.md#11-route-a-the-per-wave-variant)
 uses the same order. Every step is Gate 2.
 
@@ -417,21 +473,22 @@ uses the same order. Every step is Gate 2.
 | --- | --- | --- |
 | 4 | Barrier lag 0: write a barrier, then wait until the bridge has applied it | `ops-run sync-barrier --apply` as `ops_barrier` (built, [the sync barrier](../../apps/ops-run/README.md#the-sync-barrier)); `sync-bridge wait-barrier --id <barrier_id> --operation-time 'Timestamp(<t>, <i>)' --timeout <seconds> --database <name>` (from `SYNC_BRIDGE_PG_URL` only) |
 | 5 | Record `T_switch` | By hand, in the drill's entry |
-| 6 | Stop forward apply for the flipped groups | `pauseForward` in `apps/sync-bridge/src/apply/ownership.ts` is a library (#3239); the flip planner calls it (#3016 V6b) |
-| 7 | Capture triggers enabled and the outbox empty for the group | The preflight library (#3242); its command is #3016 V6 |
-| 8 | Flip the `sync.ownership` rows, and switch the routes, the side-effect jobs and the TTL purges | The flip planner (#3016 V6b) |
+| 6 | Stop forward apply for the flipped groups | `pauseForward` in `apps/sync-bridge/src/apply/ownership.ts` is a library (#3239); the flip planner calls it (library #3280; CLI needs owner issue under epic #3009) |
+| 7 | Capture triggers enabled and the outbox empty for the group | The preflight library (#3242); CLI needs owner issue under epic #3009 |
+| 8 | Flip the `sync.ownership` rows, and switch the routes, the side-effect jobs and the TTL purges | The flip planner library (#3280); CLI needs owner issue under epic #3009 |
 | 9 | Deploy | The founder's deploy |
-| 10 | Start the consumer, with the stray-write detector reading the flipped namespaces | `reverse-run` (#3016 W1) and the detector wiring (#3016 V5b) |
+| 10 | Start the consumer, with the stray-write detector reading the flipped namespaces | `reverse-run` built (#3282); detector wiring built (#3291) |
 
 How long the drill holds the flip before the rollback is founder question 5;
 plan §8 soaks a real wave's flip for 14 days on preview.
 
-**Rollback, plan §8 steps 1 to 9.** The rollback planner (#3016 V6c) is not
-built; each step names what exists:
+**Rollback, plan §8 steps 1 to 9.** The rollback planner is a library
+(#3280); its CLI is not built (#3016 is closed — needs owner issue under
+epic #3009). Each step names what exists:
 
 1. Fence Postgres: REVOKE the app role's DML, then `pg_terminate_backend`.
    The fence SQL is UNVERIFIED on PlanetScale (spike S7).
-2. Drain the outbox to 0 and verify (`reverse-run`, #3016 W1).
+2. Drain the outbox to 0 and verify (`reverse-run`, built #3282).
 3. Record `T_rb` after the last mirror write; stop the consumer; disable the
    group's enqueue triggers.
 4. Disable the group's Postgres TTL purges.
@@ -446,7 +503,8 @@ built; each step names what exists:
    the rollback planner sets from the checkpoint. Otherwise run the
    per-group re-seed ([plan §7.3](./zero-loss-plan.md#73-resume-failure-and-re-seed)),
    which is not automated. Never resume a pre-flip token.
-9. Replay the erasure ledger (I9): not built (#3016 FD-ERASURE).
+9. Replay the erasure ledger (I9): not built; #3016 is closed — needs owner
+   issue under epic #3009 (was #3016 FD-ERASURE).
 
 After the rollback, `status --wait-lag-zero` returns 0 and the next exact
 night has 0 unplanned diffs. Ledger: proposed step `d4p-flip-drill`, whose
@@ -499,7 +557,7 @@ founder's approval (founder question 7).
 | `g1-processor-transfer-update` | The founder, as a preview entry | gating (or via W-1) | 1 |
 | `g2-branch-protection` | The founder, as a preview entry | gating (or via W-1) | 1 |
 | `w-1-synthetic-only-preview-waiver` | The founder, preview only, synthetic data only | gating alternative to G1/G2 | 1 |
-| `d4p-preview-decisions` | The founder, K-D2–K-D9 defaults | not read (K-D4 blocks create) | checklist |
+| `d4p-preview-decisions` | The founder, K-D2–K-D9 defaults | not read by the tracker; K-D4 still open (ordering conflict: preview created before K-D4) | checklist |
 | `oplog-retention` | The `ops-run oplog-retention` apply | not read | 2 |
 | `d4p-preimage-storage` (proposed) | The founder, from the two `preimage-storage` records | not read | 3 |
 | `images-on` | Each `ops-run images-on` apply, one per database | gating | 3 |
@@ -533,7 +591,9 @@ evidence bucket (#3048) must exist before the preview backup.
 3. **`bridge_rw`'s grants (K-D8, decided).** Use the generated grants in
    `packages/db/roles/roles.sql` (#3026); do not hand-write a parallel list.
    For preview, the founder applies `roles.sql`, owns the schemas and
-   applies `sync-schema.sql`. Keep `backup_ro` as the one-group design and
+   applies `sync-schema.sql`. After the seeding load, re-apply `roles.sql`
+   so those existence-guarded grants attach to the typed tables (section 5).
+   Keep `backup_ro` as the one-group design and
    the `bridge_cdc` delta as the #3015 docs state.
 4. **The empty-oplog fallback (K-D9 Q4, decided).** Run the load's verify
    straight after the load, before `init`, while the target equals the

@@ -249,7 +249,7 @@ export function createG6RolesDrift(source: G6PlanSource): CheckStep<G6RolesDrift
       }
       if (reasons.length > 0) {
         notes.push(
-          `${G6_LOCK_STEP5}: generate the plan and the mongosh script for ${report.target} at this image's commit (plan digest ${report.plan_digest}) and apply them as the break-glass administrator (docs/migration/g6-identities.md, founder steps 2 and 7).`,
+          `${G6_LOCK_STEP5}: run ops-run g6-roles-create for ${report.target} at this image's commit (plan digest ${report.plan_digest}) as the break-glass administrator, or generate the mongosh script (docs/migration/g6-identities.md, founder steps 2 and 7).`,
         );
       }
       return { ok: reasons.length === 0, reasons, notes };

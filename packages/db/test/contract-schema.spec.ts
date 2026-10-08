@@ -104,14 +104,17 @@ describe("contract schema v0", () => {
       });
       expect(rules(contract).length, collection).toBeGreaterThan(0);
     }
-    expect(
-      rules(
-        usersContract({
-          namespace: { db: null, collection: "siwe_nonces" },
-          collection_disposition: "exclude-ephemeral",
-        }),
-      ),
-    ).toEqual([]);
+    for (const collection of ["siwe_nonces", "siwenonces", "rate_limit_hits"]) {
+      expect(
+        rules(
+          usersContract({
+            namespace: { db: null, collection },
+            collection_disposition: "exclude-ephemeral",
+          }),
+        ),
+        collection,
+      ).toEqual([]);
+    }
   });
 
   it("rejects a source outside code, preview and live", () => {

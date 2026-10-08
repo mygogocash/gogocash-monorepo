@@ -148,6 +148,32 @@ test("clearHalt never acts over RESEED_REQUIRED, STREAMING or an uninitialised s
   await db.close();
 });
 
+test("completeReseed returns RESEED_REQUIRED to STREAMING on fresh bounds and clears Route C stale", async () => {
+  const { db, sql, store } = await fresh();
+  await store.init({ startAt: START, t0: T0 });
+  await store.markReseedRequired("ChangeStreamHistoryLost");
+  assert.ok((await store.loadControl())?.routeCStaleSince instanceof Date);
+
+  const next = { t: START.t + 60, i: 1 };
+  await store.completeReseed({ startAt: next, t0: next, operator: "ops.synthetic" });
+  const point = await store.load();
+  assert.equal(point?.state, "STREAMING");
+  assert.equal(point?.reason, null);
+  assert.equal(point?.token, null);
+  assert.deepEqual(point?.startAt, next);
+  assert.deepEqual(point?.t0, next);
+  assert.equal((await store.loadControl())?.routeCStaleSince, null);
+
+  const row = await controlRow(sql);
+  assert.equal(row.cleared_reason, "reseed-complete");
+  assert.equal(row.cleared_by, "ops.synthetic");
+
+  await assert.rejects(store.completeReseed({ startAt: next, t0: next, operator: "ops.synthetic" }), {
+    code: "not-reseed-required",
+  });
+  await db.close();
+});
+
 test("clearHalt refuses a reason or operator that is not a value-free name", async () => {
   const { db, store } = await fresh();
   await store.init({ startAt: START, t0: T0 });

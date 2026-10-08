@@ -40,8 +40,12 @@ test("the default registry: every code contract resolves to a table and a domain
   const files = readdirSync(CONTRACTS).filter((name) => name.endsWith(".json"));
   assert.ok(files.length > 100);
   for (const name of files) {
-    const { namespace } = JSON.parse(readFileSync(new URL(name, CONTRACTS), "utf8"));
-    const target = registry.resolve(`gogocash.${namespace.collection}`);
+    const contract = JSON.parse(readFileSync(new URL(name, CONTRACTS), "utf8"));
+    const target = registry.resolve(`gogocash.${contract.namespace.collection}`);
+    if (contract.collection_disposition === "exclude-ephemeral") {
+      assert.equal(target, "excluded", name);
+      continue;
+    }
     assert.notEqual(typeof target, "string", name);
   }
   // Without a register the post-image passes through untouched.

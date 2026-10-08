@@ -44,6 +44,7 @@ on:
       - "packages/brand-shell/**"
       - "packages/contracts/**"
       - "packages/data-model/**"
+      - "packages/db/**"
       - "packages/i18n/**"
       - "packages/tsconfig/**"
       # Every workspace manifest, because the admin image runs `npm ci` with

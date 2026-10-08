@@ -52,9 +52,9 @@ import type { Domains } from "../../../packages/db/src/ddl/domains.ts";
 import { readCatalog } from "./catalog.ts";
 import { encodeCopyLine } from "./copy-text.ts";
 import { KEY_SEPARATOR, keyOf, rowKey } from "./keys.ts";
-import { asPortError, qualifiedName, quoteIdent, type CatalogColumn, type LoaderPort, type PgColumnType, type QualifiedTable } from "./ports/types.ts";
+import { asPortError, PortError, qualifiedName, quoteIdent, type CatalogColumn, type LoaderPort, type PgColumnType, type QualifiedTable } from "./ports/types.ts";
 import { createSortedSpool, type SortedSpool } from "./spool.ts";
-import { planTarget, type NamespaceTarget, type PlannedTable, type TargetPlan } from "./target.ts";
+import { ddlStatements, planTarget, type NamespaceTarget, type PlannedTable, type TargetPlan } from "./target.ts";
 
 export interface LoadOptions {
   readonly archive: AsyncIterable<Uint8Array>;
@@ -240,11 +240,87 @@ async function assertTargetEmpty(port: LoaderPort, plan: TargetPlan): Promise<vo
   }
 }
 
+const QUALIFIED_DDL =
+  /^(CREATE TABLE|CREATE (?:OR REPLACE )?FUNCTION) ("(?:[^"]|"")+")\.("(?:[^"]|"")+")/;
+
+function unquoteIdent(quoted: string): string {
+  return quoted.slice(1, -1).replaceAll('""', '"');
+}
+
+/** Value-free DDL label: kind plus schema.table/function when the statement names one. */
+export function ddlKind(sql: string): string {
+  const qualified = QUALIFIED_DDL.exec(sql);
+  if (qualified !== null) {
+    const kind = qualified[1]!.startsWith("CREATE TABLE") ? "CREATE TABLE" : "CREATE FUNCTION";
+    return `${kind} ${unquoteIdent(qualified[2]!)}.${unquoteIdent(qualified[3]!)}`;
+  }
+  if (sql.startsWith("CREATE SCHEMA")) return "CREATE SCHEMA";
+  if (sql.startsWith("CREATE OR REPLACE FUNCTION") || sql.startsWith("CREATE FUNCTION")) return "CREATE FUNCTION";
+  if (sql.startsWith("CREATE TABLE")) return "CREATE TABLE";
+  return "DDL";
+}
+
+/**
+ * The load-window GRANT CREATE on identity must still hold on this session
+ * before the first CREATE TABLE. Docker-exec probes can succeed while the
+ * host node-pg session does not.
+ */
+export async function assertSchemaCreate(port: LoaderPort): Promise<void> {
+  const found = await port.query(
+    "SELECT has_schema_privilege(current_user, 'identity', 'CREATE')::text AS can_create",
+  );
+  const can = found[0]?.can_create;
+  if (can !== "t" && can !== "true") throw new PortError("exec-failed", "42501");
+}
+
 const portFailure = (error: unknown, failure: Partial<LoadFailure>): never => {
   const port = asPortError(error);
   if (port !== null) return stop({ ...failure, code: port.code, sqlstate: port.sqlstate });
   throw error;
 };
+
+/**
+ * Founder/postgres creates the plan extensions first. The loader still
+ * issues CREATE EXTENSION IF NOT EXISTS; on a least-privilege etl_loader
+ * session that is 42501 even when the extension is already installed.
+ * Missing extensions stay fail-closed.
+ */
+export async function ensurePlanExtension(port: LoaderPort, extension: string): Promise<void> {
+  try {
+    await port.exec(`CREATE EXTENSION IF NOT EXISTS ${quoteIdent(extension)};`);
+    return;
+  } catch (error) {
+    const failed = asPortError(error);
+    if (failed?.sqlstate !== "42501") throw error;
+  }
+  const found = await port.query("SELECT extname::text AS extname FROM pg_catalog.pg_extension");
+  if (!found.some((row) => row.extname === extension)) throw new PortError("exec-failed", "42501");
+}
+
+const CREATE_SCHEMA = /^CREATE SCHEMA IF NOT EXISTS ("(?:[^"]|"")+")\s*;\s*$/;
+
+/**
+ * roles.sql already created the D1 schemas. CREATE SCHEMA IF NOT EXISTS as
+ * etl_loader is still 42501 on Postgres 18 even when the schema exists
+ * (privilege is checked first). Skip that when pg_namespace already has
+ * the name. The skip matches a single CREATE SCHEMA statement only: a blob
+ * that also CREATE TABLEs must not succeed as a schema skip. A missing
+ * schema (raw__*) stays fail-closed.
+ */
+export async function ensurePlanSchema(port: LoaderPort, sql: string): Promise<void> {
+  try {
+    await port.exec(sql);
+    return;
+  } catch (error) {
+    const failed = asPortError(error);
+    if (failed?.sqlstate !== "42501") throw error;
+  }
+  const quoted = CREATE_SCHEMA.exec(sql)?.[1];
+  if (quoted === undefined) throw new PortError("exec-failed", "42501");
+  const name = quoted.slice(1, -1).replaceAll('""', '"');
+  const found = await port.query("SELECT nspname::text AS nspname FROM pg_catalog.pg_namespace");
+  if (!found.some((row) => row.nspname === name)) throw new PortError("exec-failed", "42501");
+}
 
 export async function loadArchive(options: LoadOptions): Promise<LoadReport> {
   const clock = options.clock ?? (() => performance.now());
@@ -377,16 +453,30 @@ export async function loadArchive(options: LoadOptions): Promise<LoadReport> {
     await assertTargetEmpty(port, plan!);
     for (const extension of plan!.extensions) {
       try {
-        await port.exec(`CREATE EXTENSION IF NOT EXISTS ${quoteIdent(extension)};`);
+        await ensurePlanExtension(port, extension);
       } catch (error) {
-        portFailure(error, {});
+        portFailure(error, { table: `EXTENSION ${extension}` });
       }
     }
-    for (const statement of plan!.preLoad) {
-      try {
-        await port.exec(statement);
-      } catch (error) {
-        portFailure(error, {});
+    let createWindowChecked = false;
+    for (const chunk of plan!.preLoad) {
+      for (const statement of ddlStatements(chunk)) {
+        try {
+          if (statement.startsWith("CREATE SCHEMA")) await ensurePlanSchema(port, statement);
+          else {
+            if (!createWindowChecked && statement.startsWith("CREATE TABLE")) {
+              createWindowChecked = true;
+              try {
+                await assertSchemaCreate(port);
+              } catch (error) {
+                portFailure(error, { table: "identity CREATE" });
+              }
+            }
+            await port.exec(statement);
+          }
+        } catch (error) {
+          portFailure(error, { table: ddlKind(statement) });
+        }
       }
     }
     const catalog = await readCatalog(port, plan!.tables).catch((error: unknown) => {

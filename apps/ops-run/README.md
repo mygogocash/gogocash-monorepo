@@ -34,6 +34,8 @@ exits 4. An irreversible step's `--apply` exits 2 before that, until a
 | `images-coverage`          | **A read-only check, with no apply** (#3012). It proves `changeStreamPreAndPostImages.enabled: true` on every regular collection in every non-system database, the plan §7 exit's zero namespaces without images; see below. `--apply` exits 2 before connecting. | Nothing to undo: it never writes |
 | `preimage-storage`         | **A read-only check, with no apply** (#3014). It records D4-P's collMod storage impact: pre-image totals, oplog size and maximum, filesystem headroom and each regular collection's sizes and `avgObjSize`, once before `images-on` and once with `--post-apply` after it; see below. `--apply` exits 2 before connecting. | Nothing to undo: it never writes |
 | `sync-barrier`             | One `insert` of a `{_id, at}` barrier document into `sync_barrier`, as the insert-only `ops_barrier` role, with `w: "majority"`; then it prints the `_id` and the insert's `operationTime` for the bridge's lag-0 wait (#3016, plan §8 step 2, §8.1 flip step 1, §9.4 T+15); see below. | No, but nothing removes a barrier: `ops_barrier` cannot |
+| `g6-roles-create`          | Create or update the `g6-roles/v1` plan roles in admin from this image's plan lock (`createRole` / `updateRole`, digest-gated; #3042, #3015). Roles that already match are skipped. Needs `createRole` and `updateRole` on admin (break-glass today). | No (`g6-roles-revoke`) |
+| `g6-roles-revoke`          | `dropRole` for each plan role that still exists in admin (digest-gated; #3042, #3015). Unplanned custom roles are never touched. Needs `dropRole` on admin (break-glass today). | No (`g6-roles-create`) |
 | `g6-roles-drift`           | **A read-only check, with no apply** (#3015, G6 step 5). One `rolesInfo` on admin compares the live custom roles with the `g6-roles/v1` plan this image generates for the target database, and reports missing and extra privileges as counts; see below. Needs `viewRole` on admin. `--apply` exits 2 before connecting. | Nothing to undo: it never writes |
 
 `oplog-retention` reads the minimum retention in effect from
@@ -353,6 +355,33 @@ waits for it.
   a value with an `@`, a `/`, a quote or anything the ledger checker's value
   rules reject.
 
+### The `g6-roles-create` and `g6-roles-revoke` steps
+
+G6 founder steps 2 and 7 (#3015) used to mean generating a mongosh script and
+running it by hand. `g6-roles-create` and `g6-roles-revoke` are the
+digest-gated ops-run path for the same locked plan (#3042):
+
+- **Same plan as the drift check.** Both steps call `planFromLock` on the
+  image's plan lock and ops-run manifests for the target database, so the
+  `plan_digest` they print is the digest `g6-roles-drift` checks.
+- **Dry-run by default.** One `rolesInfoRead` (and, for create, one
+  `listDatabases`); no write. Apply recomputes the plan and refuses unless
+  `--confirm-plan-digest` matches.
+- **Create.** `createRole` for a plan role admin lacks, `updateRole` (which
+  replaces the privileges) for one that drifts; roles that already match are
+  skipped, so a second apply's plan is empty. Refuses when the target
+  database is absent from `listDatabases` and there is work to do.
+- **Revoke.** One `dropRole` per plan role that is present. Unplanned custom
+  roles (`gogocash_ops_ddl`, a viewRole operator role) are never named or
+  dropped. Dropping a role that users still hold removes their privileges
+  from it; end those sessions too.
+- **Value-free.** The plan names plan role names and counts only — never
+  privilege documents, credentials or connection strings. The command guard
+  allows `createRole` / `updateRole` / `dropRole` on admin only for a name in
+  `G6_PLAN_ROLE_NAMES`.
+- **Credential.** Needs a principal that can create, update and drop roles on
+  admin. Today that is the break-glass administrator (open decision 3).
+
 ### The `g6-roles-drift` check
 
 G6 step 5 (#3015) says to regenerate and re-apply the roles whenever a deploy
@@ -390,8 +419,8 @@ built from, for the database `OPS_RUN_MONGO_URI` names.
 - **What it prints.** Plan role names, plan collection names (committed code)
   and counts: per role `present`, `missing_privileges`, `extra_privileges`,
   `missing_collections` and `inherited_roles`. A live-only role or collection
-  is counted, never named. A FAIL adds a note to regenerate the plan for the
-  target at the image's commit and apply it as the break-glass administrator
+  is counted, never named. A FAIL adds a note to run `g6-roles-create` for the
+  target at the image's commit as the break-glass administrator
   ([g6-identities.md](../../docs/migration/g6-identities.md), founder steps 2
   and 7).
 - **The credential needs `viewRole` on admin.** No G6 role holds it:
@@ -433,6 +462,14 @@ OPS_RUN_MONGO_URI=... node bin/ops-run.ts preimage-storage --environment preview
 # The read-only G6 step 5 check: the custom roles in admin against this image's
 # plan for the target. Exit 0 is PASS, 6 is FAIL; it has no --apply. Needs viewRole on admin.
 OPS_RUN_MONGO_URI=... node bin/ops-run.ts g6-roles-drift --environment preview
+
+# Apply (or revoke) the locked G6 roles as the break-glass administrator.
+OPS_RUN_MONGO_URI=... node bin/ops-run.ts g6-roles-create --environment preview
+OPS_RUN_MONGO_URI=... node bin/ops-run.ts g6-roles-create --apply \
+  --operator <name> --environment preview --confirm-plan-digest <plan_digest>
+OPS_RUN_MONGO_URI=... node bin/ops-run.ts g6-roles-revoke --environment preview
+OPS_RUN_MONGO_URI=... node bin/ops-run.ts g6-roles-revoke --apply \
+  --operator <name> --environment preview --confirm-plan-digest <plan_digest>
 
 # The sync barrier, as an ops_barrier user: dry-run, then apply the digest it printed.
 OPS_RUN_MONGO_URI=... node bin/ops-run.ts sync-barrier --environment preview

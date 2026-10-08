@@ -33,7 +33,7 @@
 // and its canary (ops-run, #3042 S6); 7, routes and jobs back by the freeze
 // manifest (plan section 9.3); 8, forward CDC resuming at T_rb, which forward
 // ownership does by itself while the bridge streams inside both G5 windows,
-// and otherwise the per-group re-seed that #3020 lists and nobody has built;
+// and otherwise the per-group re-seed (src/reseed/, plan §7.3);
 // 9, the erasure-ledger replay (I9), which no issue owns (3016-FD-ERASURE).
 //
 // Dry-run is the default and writes nothing. The plan's facts and digest come
@@ -310,7 +310,7 @@ function rollbackSteps(done: ReadonlySet<string>, notes: Readonly<Record<string,
       "8",
       "forward CDC takes the scope back from T_rb",
       "sync-bridge run (automatic)",
-      "forward ownership applies every event after T_rb while the bridge streams inside both G5 windows; outside them, the per-group re-seed (plan section 7.3), which #3020 lists and nobody has built",
+      "forward ownership applies every event after T_rb while the bridge streams inside both G5 windows; outside them, the per-group re-seed (src/reseed/, plan section 7.3)",
     ),
     pending(
       "9",

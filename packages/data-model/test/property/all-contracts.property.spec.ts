@@ -38,7 +38,14 @@ import {
 import { forEachCase, propertyCases, propertySeed } from "./prng.ts";
 
 const RAW_ONLY = "raw-only";
-const LABELS = [...codeContractNames(), RAW_ONLY];
+// exclude-ephemeral contracts have no D1 table; modelFor refuses them and
+// round-trip property coverage only runs migrate|unknown|migrate-as-fidelity.
+const LABELS = [
+  ...codeContractNames().filter(
+    (name) => loadContract(name).collection_disposition !== "exclude-ephemeral",
+  ),
+  RAW_ONLY,
+];
 const SEED = propertySeed();
 // Bounded for CI: the default 2 000 cases a spec gives 20 random documents
 // a contract, the deep run (D2_PROPERTY_CASES=20000) 200. The edge documents
@@ -243,6 +250,9 @@ describe("toPg then toMongo over every committed contract", () => {
     const committed = readdirSync(new URL("../../../db/contracts/code/", import.meta.url))
       .filter((name) => name.endsWith(".json"))
       .map((name) => name.slice(0, -".json".length))
+      .filter(
+        (name) => loadContract(name).collection_disposition !== "exclude-ephemeral",
+      )
       .sort();
     const exercised = (label: string) => {
       const entry = coverage.get(label);

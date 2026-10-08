@@ -581,6 +581,18 @@ describe('collectCodeIndexes on the real tree (#3044 S5)', () => {
         ref: `${constants}#PAYOUT_SHADOW_DAY_FIELD_REASON_INDEX`,
       },
       {
+        name: 'day_1_field_1_reason_1',
+        key: [
+          ['day', 1],
+          ['field', 1],
+          ['reason', 1],
+        ],
+        source: 'schema',
+        expireAfterSeconds: null,
+        unstated: [],
+        ref: 'packages/db/contracts/code/withdraw_payout_identifier_rejections.json',
+      },
+      {
         name: 'expiresAt_1',
         key: [['expiresAt', 1]],
         source: 'create-index-call',
@@ -595,6 +607,14 @@ describe('collectCodeIndexes on the real tree (#3044 S5)', () => {
         expireAfterSeconds: 0,
         unstated: ['unique', 'sparse', 'partialFilterExpression', 'collation'],
         ref: `${constants}#PAYOUT_SHADOW_TTL_INDEX`,
+      },
+      {
+        name: 'expiresAt_1',
+        key: [['expiresAt', 1]],
+        source: 'schema',
+        expireAfterSeconds: 0,
+        unstated: [],
+        ref: 'packages/db/contracts/code/withdraw_payout_identifier_rejections.json',
       },
     ]);
     expect(
