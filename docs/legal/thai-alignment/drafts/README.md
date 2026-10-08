@@ -35,22 +35,21 @@ turning on GoGoPass.
   anonymisation test for on-chain-linkable ids, and Thai/English equivalence.
   Its masking clause waits on the #3005 engineering items.
 
-## Migration processor and transfer candidate (#3031)
+## Migration processor and transfer candidate (#3031 / G1 of #3009)
 
-- `privacy-notice-migration-processors-addendum.bilingual.md` contains the
-  proposed §10.1 and §11 rows for the Mongo → PlanetScale Postgres 18
-  migration (gate G1 of #3009): PlanetScale as the new database, Depot as the
-  CI service that restores backups for verification, the Cloudflare R2 row
-  widened to cover database backups, and a backup paragraph that states each
-  zero-loss plan §11.1 window. Every unverified fact is a `‹‹…››` placeholder
-  listed at the top, including the PlanetScale sub-processors and the DPA
-  counterparty if the database is billed through Cloudflare. It must be live,
-  and its §20 period over or waived by a counsel memo, before any
-  production-derived data reaches PlanetScale or a new location.
-  Founder/counsel must settle the placeholders, the transfer bases, whether
-  §20 applies and Thai/English equivalence; the open questions are in
-  `docs/migration/counsel-brief.md` and the publication steps in
-  `docs/migration/g1-checklist.md`.
+- `privacy-notice-v3.3-processor-transfer.bilingual.md` is the complete
+  bilingual Privacy Notice **3.3** draft for founder publication through Legal
+  Management (effective 2026-11-07). It starts from live 3.2 and changes only
+  the processor / cross-border rows plus a document changelog: PlanetScale,
+  Inc. (PostgreSQL in Singapore, ap-southeast-1), Depot for CI restore drills,
+  and Cloudflare R2 widened to database backups. Founder decided 6 Oct 2026:
+  no counsel review; he publishes himself. Do not edit the bundled app
+  baseline until after publication.
+- `privacy-notice-migration-processors-addendum.bilingual.md` remains the
+  earlier clause-level working addendum (still holds UNVERIFIED placeholders
+  such as PlanetScale sub-processors and longer retention windows). Prefer the
+  3.3 complete draft for the G1 publish path; see
+  `docs/migration/g1/README.md` and `docs/migration/g1-checklist.md`.
 
 ## Cookies Notice publication candidate (#1877)
 
