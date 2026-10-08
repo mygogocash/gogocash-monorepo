@@ -1,33 +1,11 @@
-export { applyErasureToPostgres, type ApplyErasureResult } from "./apply-pg.ts";
-export { erasureHmacSecret, hmacContact, ErasureHmacError, sameHmac } from "./hmac.ts";
-export {
-  documentKeyOf,
-  USERS_NS,
-  userIdFromHex,
-  userIdToHex,
-} from "./ids.ts";
-export {
-  erasurePlanFacts,
-  listErasureEntriesNewerThan,
-  markStoreCompleted,
-  recordErasure,
-  type ErasureLedgerEntry,
-  type ErasureLedgerRecordInput,
-  type ErasureStore,
-} from "./ledger.ts";
-export {
-  listMongoErasureEntriesNewerThan,
-  MONGO_ERASURE_LEDGER,
-  recordMongoErasure,
-  syncMongoLedgerIntoPostgres,
-  type MongoErasureRecordInput,
-} from "./mongo-ledger.ts";
-export {
-  ERASURE_REPLAY_STEP_ID,
-  runErasureReplay,
-  type ErasureReplayInput,
-  type ErasureReplayOptions,
-  type ErasureReplayPlan,
-  type ErasureReplayResult,
-} from "./replay.ts";
-export { scanErasedSubjects, type ErasureScanResult } from "./scan.ts";
+// Public surface for I9 erasure-ledger replay (#3390). Keep this list to
+// what callers and tests import — knip treats unused barrel re-exports as
+// dead code.
+
+export { applyErasureToPostgres } from "./apply-pg.ts";
+export { hmacContact } from "./hmac.ts";
+export { userIdFromHex } from "./ids.ts";
+export { listErasureEntriesNewerThan, recordErasure } from "./ledger.ts";
+export { recordMongoErasure, syncMongoLedgerIntoPostgres } from "./mongo-ledger.ts";
+export { ERASURE_REPLAY_STEP_ID, runErasureReplay } from "./replay.ts";
+export { scanErasedSubjects } from "./scan.ts";

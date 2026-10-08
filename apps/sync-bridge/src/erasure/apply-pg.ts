@@ -7,7 +7,7 @@ import type { SqlQueryable } from "../sql/client.ts";
 import { documentKeyOf, USERS_NS, userIdToHex } from "./ids.ts";
 import { markStoreCompleted, type ErasureLedgerEntry } from "./ledger.ts";
 
-export interface ApplyErasureResult {
+interface ApplyErasureResult {
   /** identity.users rows updated (0 or 1). */
   readonly usersAnonymized: number;
   /** raw.docs rows deleted for the users namespace. */

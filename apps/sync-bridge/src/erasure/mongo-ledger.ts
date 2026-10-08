@@ -15,9 +15,9 @@ import {
   type ErasureStore,
 } from "./ledger.ts";
 
-export const MONGO_ERASURE_LEDGER = "erasure_ledger";
+const MONGO_ERASURE_LEDGER = "erasure_ledger";
 
-export interface MongoErasureRecordInput {
+interface MongoErasureRecordInput {
   readonly userIdHex: string;
   readonly emailHmac: Uint8Array | null;
   readonly phoneHmac: Uint8Array | null;
