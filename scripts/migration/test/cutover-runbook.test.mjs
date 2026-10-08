@@ -603,7 +603,9 @@ test("the rehearsals are 2 forward and 2 rollback, under write load, with a reve
 
 test("unbuilt commands are marked with the slice that lands them", () => {
   const text = flat(readRunbook());
-  assert.match(text, /command lands in #3016 V6\/W1/);
+  assert.match(text, /bin\/flip\.ts flip/);
+  assert.match(text, /bin\/flip\.ts rollback/);
+  assert.match(text, /Built: `reverse-run` \(#3282\)/);
   assert.match(text, /pending \(#3011 PRE\)/);
   assert.match(text, /pending \(#3011 DELTA\)/);
 });

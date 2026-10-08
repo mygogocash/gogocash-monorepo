@@ -41,9 +41,9 @@ records a result. Documentation is not a measurement.
 | -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | The Mongo fence and unfence steps in `ops-run` (G6 `revokePrivilegesFromRole` and the re-grant, each checked by a canary)  | T+10, the abort path, rollback step 6, Route A T+0 | Not built (#3042 S6). The production G6 identities come first (#3015)                                                                                                                                                                  |
 | The lag-0 barrier wait                                                                                                     | T-60, T+15, the switch                             | Built: `sync-bridge wait-barrier` (`apps/sync-bridge/src/flip/wait-command.ts`); `waitForBarrier` is the library (#3247)                                                                                                                |
-| The flip planner (the §8.1 order, digest-gated)                                                                            | T+45, the Route A switch                           | Not built: command lands in #3016 V6/W1 (V6b). Where flips run, and their privileged Postgres credential, is a founder decision (#3016 FD-EXEC)                                                                                        |
-| The reverse-mirror consumer, `reverse-run`                                                                                 | T+50, the rollback                                 | Not built: command lands in #3016 V6/W1 (W1)                                                                                                                                                                                           |
-| The rollback planner (the §8 rollback steps 1–9)                                                                           | Section 12                                         | Not built: command lands in #3016 V6/W1 (V6c)                                                                                                                                                                                          |
+| The flip planner (the §8.1 order, digest-gated)                                                                            | T+45, the Route A switch                           | Built: `apps/sync-bridge/bin/flip.ts flip` (#3389) drives the planner (#3280). Where flips run, and their privileged Postgres credential (`SYNC_BRIDGE_FLIP_PG_URL`), is a founder decision (#3016 FD-EXEC)                            |
+| The reverse-mirror consumer, `reverse-run`                                                                                 | T+50, the rollback                                 | Built: `reverse-run` (#3282)                                                                                                                                                                                                           |
+| The rollback planner (the §8 rollback steps 1–9)                                                                           | Section 12                                         | Built: `apps/sync-bridge/bin/flip.ts rollback` (#3389) drives the planner (#3280)                                                                                                                                                      |
 | The T-15 precheck                                                                                                          | T-15                                               | pending (#3011 PRE). The SSV issuance pause it checks is merged (#3248)                                                                                                                                                                |
 | The delta verify since the T-60 barrier                                                                                    | T+15–45                                            | pending (#3011 DELTA)                                                                                                                                                                                                                  |
 | Every-user parity ([plan §9.5](./zero-loss-plan.md#95-per-user-parity-oracle-and-shadow-reads))                            | T-7 d, T+15–45                                     | The driver and the Mongo side are merged (#3248, `npm run parity:all-users -w gogocash-api`). The Postgres side waits on decision 8 (#3011 PAR2), which also decides where parity runs while the api is down                           |
@@ -448,8 +448,8 @@ back is the rollback (section 12). Between T+45 and T+50 ownership has already
 flipped: going back is also the rollback, with an empty outbox, so its drain
 step has nothing to send.
 
-**T+45, the switch** (`cutover-switch`, Founder, Gate 2; the flip planner,
-command lands in #3016 V6/W1), in the
+**T+45, the switch** (`cutover-switch`, Founder, Gate 2; `bin/flip.ts flip`,
+#3389), in the
 [§8.1 order](./zero-loss-plan.md#81-reverse-mirror-specification-both-routes-built-in-the-foundation):
 
 1. Lag 0 holds: the T+15 barrier is applied, and the fence has stopped every
@@ -467,8 +467,8 @@ command lands in #3016 V6/W1), in the
 1. Stage `DB_BACKEND=postgres` on the api, with maintenance still on.
 2. Deploy the api's Route B build. Its boot line must read
    `db_backend=postgres maintenance=on`.
-3. Start the reverse-mirror consumer (`reverse-run`, command lands in
-   #3016 V6/W1). From here every Postgres write is mirrored back to Mongo.
+3. Start the reverse-mirror consumer (`reverse-run`, #3282). From here every
+   Postgres write is mirrored back to Mongo.
 
 **T+60, smoke tests** (`cutover-smoke`) on a tagged synthetic account only,
 never a member's account.
@@ -563,8 +563,9 @@ preview ([approved rollback windows](./approved-program.md#s14-rollback-windows)
 Within it, the rollback follows the
 [plan §8 rollback steps](./zero-loss-plan.md#8-route-a-per-domain-flip-the-approved-strangler-default),
 the inverse of the §8.1 flip order. For Route B, a stop-start back to Mongo
-wraps them (below). The executor is the #3016 V6c rollback planner (command
-lands in #3016 V6/W1); its own runbook lands with it. Ledger
+wraps them (below). The executor is `bin/flip.ts rollback` (#3389), which
+drives the #3016 V6c rollback planner; see
+[reverse-flip-runbook.md](./reverse-flip-runbook.md). Ledger
 `cutover-rollback` (Founder, Gate 2), with `T_rb`.
 
 What the steps wait on:
