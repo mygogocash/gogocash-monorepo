@@ -724,7 +724,7 @@ describe('gatherForUserRaw (#3011, Mongo side)', () => {
       expect((await gather(HEX)).user_present).toBe(true);
     });
 
-    it('throws PARITY_BACKEND_NOT_IMPLEMENTED for postgres (decision 8)', () => {
+    it('throws PARITY_BACKEND_NOT_IMPLEMENTED for postgres without an injected gatherer (decision 17)', () => {
       const { src } = fakeSource(fixtures());
       let error: unknown;
       try {
@@ -734,6 +734,28 @@ describe('gatherForUserRaw (#3011, Mongo side)', () => {
       }
       expect(error).toBeInstanceOf(RawGatherError);
       expect(error).toMatchObject({ code: 'PARITY_BACKEND_NOT_IMPLEMENTED' });
+      expect(String(error)).toContain('migration-compare');
+    });
+
+    it('uses an injected postgres gatherer when provided', async () => {
+      const gather = selectRawGatherer('postgres', {
+        postgres: async (userId) => {
+          const hex =
+            typeof userId === 'string'
+              ? userId
+              : (userId as { toHexString: () => string }).toHexString();
+          const result = {
+            backend: 'postgres' as const,
+            user_present: false,
+            sections: new Map(),
+          };
+          return Object.defineProperty(result, 'user_id', {
+            value: hex,
+            enumerable: false,
+          }) as never;
+        },
+      });
+      expect((await gather(HEX)).backend).toBe('postgres');
     });
 
     it('refuses an unknown backend and a mongo selection without a source', () => {

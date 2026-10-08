@@ -557,8 +557,10 @@ test("T+0 turns both split withdrawal switches off, so the reopen can bring requ
   assert.match(notBuilt, /`apps\/api\/src\/audit\/freeze-manifest\.ts`/);
 });
 
-test("the rollback points to #3016 V6c and the plan's §8 rollback steps", () => {
+test("the rollback points to bin/flip.ts rollback / #3389 and the plan's §8 rollback steps", () => {
   const rollback = flat(section(readRunbook(), "12-rollback-within-30-days"));
+  assert.match(rollback, /bin\/flip\.ts rollback/);
+  assert.match(rollback, /#3389/);
   assert.match(rollback, /#3016 V6c/);
   assert.match(
     rollback,
@@ -601,13 +603,21 @@ test("the rehearsals are 2 forward and 2 rollback, under write load, with a reve
   assert.match(rehearsals, /`cutover-rehearsal-rollback`/);
 });
 
-test("unbuilt commands are marked with the slice that lands them", () => {
+test("shipped commands and #3389 / #3398 CLIs are named", () => {
   const text = flat(readRunbook());
   assert.match(text, /bin\/flip\.ts flip/);
   assert.match(text, /bin\/flip\.ts rollback/);
-  assert.match(text, /Built: `reverse-run` \(#3282\)/);
-  assert.match(text, /pending \(#3011 PRE\)/);
-  assert.match(text, /pending \(#3011 DELTA\)/);
+  assert.match(text, /dry-run is the default/);
+  assert.match(text, /--confirm-plan-digest/);
+  assert.match(text, /npm run cutover:precheck -w gogocash-api/);
+  assert.match(text, /npm run parity:all-users -w @gogocash\/migration-compare/);
+  assert.match(text, /npm run audit:maintenance-crawl -w gogocash-api/);
+  assert.match(text, /INBOUND_HOLD_ENABLED=1/);
+  assert.match(text, /DB_SHADOW=postgres/);
+  assert.match(text, /node bin\/sync-bridge\.ts reverse-run/);
+  assert.match(text, /sync-bridge erasure-replay/);
+  assert.match(text, /runErasureReplay/);
+  assert.doesNotMatch(text, /CLI placeholder — waiting on #3389/);
 });
 
 test("the runbook targets PlanetScale and names Neon only as the fallback", () => {

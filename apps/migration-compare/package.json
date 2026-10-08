@@ -7,15 +7,16 @@
   "scripts": {
     "test": "node --test test/*.test.ts",
     "test:pg": "node --test --test-concurrency=1 test/pg/*.pg.test.ts",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "parity:all-users": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types bin/parity-all-users.ts"
   },
   "dependencies": {
+    "bson": "7.3.1",
     "pg": "8.22.0"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.3.16",
     "@types/pg": "8.15.6",
-    "bson": "7.3.1",
     "typescript": "^7.0.2"
   }
 }

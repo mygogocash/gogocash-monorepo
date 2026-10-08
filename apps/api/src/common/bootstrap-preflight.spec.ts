@@ -184,6 +184,19 @@ describe('runHttpBootstrapPreflight', () => {
     );
   });
 
+  it('states inbound-hold and db-shadow switches OFF by default (#3011)', () => {
+    runHttpBootstrapPreflight();
+    expect(lines(logSpy)).toContain('inbound-hold mode=off config=unset');
+    expect(lines(logSpy)).toContain('db-shadow mode=off config=unset');
+
+    logSpy.mockClear();
+    process.env.INBOUND_HOLD_ENABLED = '1';
+    process.env.DB_SHADOW = 'postgres';
+    runHttpBootstrapPreflight();
+    expect(lines(logSpy)).toContain('inbound-hold mode=on config=1');
+    expect(lines(logSpy)).toContain('db-shadow mode=on config=postgres');
+  });
+
   it('runs from the HTTP entry point only, never the worker', () => {
     const read = (file: string) =>
       readFileSync(join(__dirname, '..', file), 'utf8');

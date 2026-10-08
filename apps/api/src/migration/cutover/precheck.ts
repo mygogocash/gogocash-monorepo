@@ -429,10 +429,10 @@ export type CutoverPrecheckResult = {
 };
 
 /**
- * Port for the hold canary (plan §9.4 "Hold canary 200"). The inbound hold
- * (plan §9.1, X5) is not built yet, so the CLI passes none and `hold_canary`
- * reports SKIPPED with HOLD_NOT_BUILT. X5 supplies the adapter: one canary
- * request through the hold, answered with its HTTP status.
+ * Port for the hold canary (plan §9.4 "Hold canary 200"). The cutover-precheck
+ * CLI wires X5 when `INBOUND_HOLD_ENABLED=1`; while the hold is off it passes
+ * none and `hold_canary` reports SKIPPED with HOLD_NOT_BUILT. The adapter
+ * probes one canary request through the hold and returns its HTTP status.
  */
 export interface HoldCanary {
   probe(): Promise<{ readonly status: number }>;

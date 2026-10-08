@@ -50,8 +50,10 @@ import { FlashSaleModule } from './flash-sale/flash-sale.module';
 import { FloatingWidgetModule } from './floating-widget/floating-widget.module';
 import { isTelegramPollerEnabled } from './common/telegram-poller-gate';
 import { mongoAppNameOption } from './common/mongo-app-name';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { MaintenanceGuard } from './common/maintenance.guard';
+import { InboundHoldInterceptor } from './migration/inbound-hold/inbound-hold.interceptor';
+import { ShadowReadInterceptor } from './migration/shadow-read/interceptor';
 
 @Module({
   imports: [
@@ -133,6 +135,18 @@ import { MaintenanceGuard } from './common/maintenance.guard';
     // The migration freeze's maintenance window (#3040). Global, so it runs
     // before every route guard; inert unless MAINTENANCE_MODE_ENABLED=1.
     { provide: APP_GUARD, useClass: MaintenanceGuard },
+    // Inbound hold (#3011 X5). Inert unless INBOUND_HOLD_ENABLED=1.
+    // useFactory so Nest does not try to inject the store/env ctor args.
+    {
+      provide: APP_INTERCEPTOR,
+      useFactory: () => new InboundHoldInterceptor(),
+    },
+    // Shadow reads (#3011 §9.5). Inert unless DB_SHADOW=postgres and a
+    // ShadowBackend is injected; product Nest ships with a null backend.
+    {
+      provide: APP_INTERCEPTOR,
+      useFactory: () => new ShadowReadInterceptor(null),
+    },
   ],
 })
 export class AppModule {}

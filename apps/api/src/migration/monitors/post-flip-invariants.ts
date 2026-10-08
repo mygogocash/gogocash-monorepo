@@ -186,11 +186,12 @@ export interface BalanceSource {
 }
 
 /**
- * The production adapter is not wired yet. `checkWithdraw` converts every
- * non-THB currency through `fetchRate`, an external FX call, so running it
- * for every member every 15 minutes needs a decision on cost and rate limits
- * first. Until then this stub fails loudly instead of reporting "no negative
- * balances": `negative_balance` reports status `error`, never `ok`.
+ * Default production port when no adapter is injected. `checkWithdraw`
+ * converts every non-THB currency through `fetchRate`, an external FX call,
+ * so running it for every member every 15 minutes needs a cost decision.
+ * Until `withdrawBalanceSource` (or another adapter) is passed to the
+ * monitor runner, this stub fails loudly: `negative_balance` reports
+ * status `error`, never `ok`.
  */
 export const productionBalanceSource: BalanceSource = Object.freeze({
   findNegativeBalances: async () => {
@@ -200,6 +201,46 @@ export const productionBalanceSource: BalanceSource = Object.freeze({
     );
   },
 });
+
+/**
+ * BalanceSource over the canonical withdrawable-balance functions (#3011
+ * MON2). Callers supply `listUserIds` (read-only) and the two check helpers;
+ * amounts never leave this adapter — only member ids with a negative total.
+ */
+export function withdrawBalanceSource(options: {
+  readonly listUserIds: (limit: number) => Promise<readonly HmacIdInput[]>;
+  readonly checkWithdraw: (userId: string) => Promise<{ balance: number }>;
+  readonly checkWithdrawMyCashback?: (
+    userId: string,
+  ) => Promise<{ cashback: number }>;
+}): BalanceSource {
+  return {
+    async findNegativeBalances({ limit }) {
+      if (!Number.isSafeInteger(limit) || limit <= 0) {
+        throw new PostFlipMonitorError(
+          'INVALID_MONITOR_INPUT',
+          'limit must be a positive integer.',
+        );
+      }
+      const ids = await options.listUserIds(limit);
+      const negative: HmacIdInput[] = [];
+      for (const id of ids) {
+        const hex =
+          typeof id === 'string'
+            ? id
+            : (id as { toHexString?: () => string }).toHexString?.() ??
+              String(id);
+        const ggc = await options.checkWithdraw(hex);
+        const mcb = options.checkWithdrawMyCashback
+          ? await options.checkWithdrawMyCashback(hex)
+          : { cashback: 0 };
+        if (ggc.balance < 0 || mcb.cashback < 0) negative.push(hex);
+        if (negative.length >= limit) break;
+      }
+      return { count: negative.length, userIds: negative };
+    },
+  };
+}
 
 // ---------------------------------------------------------------------------
 // Evaluation (pure)

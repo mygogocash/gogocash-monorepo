@@ -330,7 +330,11 @@ export const REQUIRED_EXTRA_SECTIONS: readonly SectionName[] = [
   'referralpayouts',
 ];
 
-/** Route-neutral backend switch; Postgres waits on decision 8. */
+/**
+ * Route-neutral backend switch. Decision 8 framing (Route A default; B′ at
+ * the D3 exit) unblocks the Postgres gatherer in `@gogocash/migration-compare`
+ * (decision 17 keeps `pg` out of apps/api).
+ */
 export type ParityBackend = 'mongo' | 'postgres';
 
 export type RawGatherResult = {
@@ -445,12 +449,17 @@ export function describeRawGather(
 export type RawGatherer = (userId: HmacIdInput) => Promise<RawGatherResult>;
 
 /**
- * The gatherer for one side of the comparison. Only Mongo exists today: the
- * Postgres side depends on the route (decision 8) and throws until then.
+ * The gatherer for one side of the comparison. Mongo stays in apps/api.
+ * Postgres lives in `@gogocash/migration-compare` (decision 17: no `pg` in
+ * product workspaces); pass `sources.postgres` when a compare-side adapter
+ * injects one, otherwise the selector points operators at that CLI.
  */
 export function selectRawGatherer(
   backend: ParityBackend,
-  sources: { readonly mongo?: ReadOnlySource },
+  sources: {
+    readonly mongo?: ReadOnlySource;
+    readonly postgres?: RawGatherer;
+  },
 ): RawGatherer {
   switch (backend) {
     case 'mongo': {
@@ -463,11 +472,14 @@ export function selectRawGatherer(
       }
       return (userId) => gatherForUserRaw(mongo, userId);
     }
-    case 'postgres':
+    case 'postgres': {
+      const postgres = sources?.postgres;
+      if (postgres) return postgres;
       throw new RawGatherError(
         'PARITY_BACKEND_NOT_IMPLEMENTED',
-        'the Postgres gather waits on decision 8 (route framing).',
+        'the Postgres gather runs in @gogocash/migration-compare (npm run parity:all-users -w @gogocash/migration-compare); apps/api cannot load pg (decision 17).',
       );
+    }
     default:
       throw new RawGatherError(
         'PARITY_BACKEND_UNKNOWN',
