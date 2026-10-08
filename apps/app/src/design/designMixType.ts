@@ -192,4 +192,6 @@ export function designMixRegular(): { readonly fontWeight: "400" } | null {
 }
 
 /** Page titles read like section titles in the mix (owner, 2026-10-07): 16, Bold. */
-export const designMixPageTitle = designMixSectionTitle;
+export function designMixPageTitle(): typeof DESIGN_MIX_SECTION_TITLE | null {
+  return designMixSectionTitle();
+}
