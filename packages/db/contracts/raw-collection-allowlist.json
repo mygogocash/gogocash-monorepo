@@ -552,10 +552,8 @@
       "file": "scripts/migration/canary-plant.mjs",
       "argument": "collection",
       "count": 1,
-      "names": [
-        "sync_canary"
-      ],
-      "reason": "The planter applies a gogocash-compare-canary-plan/v1 whose ns is always <database>.sync_canary (CANARY_COLLECTION); collection is the suffix of that ns."
+      "names": "unbounded",
+      "reason": "The planter takes ns from a gogocash-compare-canary-plan/v1 at run time (product target <database>.sync_canary). sync_canary has no code contract by design (raw-only compare), so naming it here would invent a stale contract the drift sweep would demand."
     },
     {
       "file": "scripts/migration/d4p-workload.mjs",
