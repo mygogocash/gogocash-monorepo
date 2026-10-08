@@ -179,10 +179,11 @@ as one quoted argument, with `OPS_RUN_MONGO_URI` naming the database
 
    Ledger `images-on`, one entry per database, with its `plan_digest`, its
    `database` and its `applied_at`.
-5. **A sample of writes**: updates, replaces and deletes on the target. The
-   gated preview workload mode is pending (#3014); until it lands the sample
-   is preview app journeys the founder runs. Write nothing else meanwhile:
-   the pre-image totals are server-wide.
+5. **A sample of writes**: updates, replaces and deletes on the target. Prefer
+   the gated preview workload (`--allow-preview` plus
+   `D4P_WORKLOAD_ALLOW_PREVIEW=1` against a throwaway `d4p_workload_*`-only
+   target); otherwise preview app journeys the founder runs. Write nothing
+   else meanwhile: the pre-image totals are server-wide.
 6. **The post-apply record.** `ops-run preimage-storage --environment preview
    --post-apply` PASSes when every regular collection has images. The
    difference between the two records is the storage impact; the check does
