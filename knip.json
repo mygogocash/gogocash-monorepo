@@ -46,7 +46,8 @@
     "js-yaml",
     "morgan",
     "svgo",
-    "@swc/core"
+    "@swc/core",
+    "@svgr/webpack"
   ],
   "ignoreIssues": {
     "apps/admin/src/lib/api.ts": [
