@@ -37,8 +37,8 @@ function deferralCounts(): Map<string, number> {
 
 const allPlan = planTarget({ contracts, domains, expectDb: EXPECT_DB, namespaces: [] });
 
-test("there are 191 committed contracts and pg_trgm is the one extension, for the involve_shops text index", () => {
-  assert.equal(contracts.length, 191);
+test("there are 193 committed contracts and pg_trgm is the one extension, for the involve_shops text index", () => {
+  assert.equal(contracts.length, 193);
   assert.deepEqual(allPlan.extensions, ["pg_trgm"]);
   // A plan without the text index needs none.
   const present = planTarget({ contracts, domains, expectDb: EXPECT_DB, namespaces: namespaces(), scope: "present" });
@@ -138,7 +138,7 @@ test("postLoad runs index, then unique, then trigger, then write-rules", () => {
 
 test("the primary key stays inline in CREATE TABLE", () => {
   const creates = allPlan.preLoad.filter((statement) => statement.startsWith("CREATE TABLE"));
-  assert.ok(creates.length > 190);
+  assert.ok(creates.length > 192);
   for (const statement of creates) assert.match(statement, /PRIMARY KEY/);
   assert.ok(!allPlan.postLoad.some((step) => /PRIMARY KEY/.test(step.sql ?? "")));
 });

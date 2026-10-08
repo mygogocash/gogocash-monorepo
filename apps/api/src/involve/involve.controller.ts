@@ -215,8 +215,9 @@ export class InvolveController {
   }
 
   // Involve Asia server-to-server GET postback (real-time conversion notifications).
-  // Guarded by INVOLVE_POSTBACK_SECRET query token; always returns 200 OK for valid
-  // auth so Involve does not disable the URL after repeated 4xx/5xx responses.
+  // Guarded by INVOLVE_POSTBACK_SECRET query token. A resolved ingest returns
+  // 200 OK, including a pricing refusal reported as 'skipped', so Involve does
+  // not disable the URL. An ingest exception propagates as 5xx so Involve retries.
   @UseGuards(InvolvePostbackTokenGuard, RateLimitGuard)
   @RateLimit(POSTBACK_RATE_LIMIT)
   @MaintenanceExempt()

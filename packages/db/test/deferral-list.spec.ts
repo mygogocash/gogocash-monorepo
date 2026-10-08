@@ -251,10 +251,9 @@ describe("committed deferral-list.json", () => {
       .flatMap((tables) => Object.values(tables))
       .flatMap((recipes) => Object.values(recipes))
       .reduce((sum, entries) => sum + entries.length, 0);
-    // 186 code-declared uniques: two nested-key uniques reach [unique-not-live]
-    // since #3026 maps nested keys; +1 from #3109 and +2 from #3131 note maps.
-    // Constraint lines include #3109 tap_* and #3131 note-map fields.
-    expect(mapped).toBe(2407 + 186);
+    // Counts from the regenerated deferred-constraints.md header: constraint
+    // lines plus unique-not-live. Includes #3106, #3109, #3131, and #3133.
+    expect(mapped).toBe(2421 + 186);
     expect(total).toBe(mapped);
   });
 

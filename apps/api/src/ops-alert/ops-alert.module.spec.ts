@@ -22,6 +22,8 @@ import { WithdrawTelemetryService } from 'src/withdraw/withdraw-telemetry.servic
 import { OpsAlertModule } from './ops-alert.module';
 import { OpsAlertService } from './ops-alert.service';
 import { OpsAlertDelivery } from './schemas/ops-alert-delivery.schema';
+import { PartnerOrderNotice } from './schemas/partner-order-notice.schema';
+import { TestOrderLog } from './schemas/test-order-log.schema';
 import { SchedulerHeartbeat } from './schemas/scheduler-heartbeat.schema';
 
 const schedulerHeartbeatModelStub = () => ({
@@ -58,6 +60,10 @@ describe('OpsAlertModule wiring', () => {
       .useValue({ db: { collection: jest.fn() } })
       .overrideProvider(getModelToken(SchedulerHeartbeat.name))
       .useValue(schedulerHeartbeatModelStub())
+      .overrideProvider(getModelToken(PartnerOrderNotice.name))
+      .useValue({ create: jest.fn(), findOne: jest.fn(), aggregate: jest.fn() })
+      .overrideProvider(getModelToken(TestOrderLog.name))
+      .useValue({ create: jest.fn() })
       .overrideProvider(EmailService)
       .useValue({ sendEmail: jest.fn() })
       .compile();
@@ -98,6 +104,14 @@ describe('OpsAlertModule wiring', () => {
         .useValue({ db: { collection: jest.fn() } })
         .overrideProvider(getModelToken(SchedulerHeartbeat.name))
         .useValue(schedulerHeartbeatModelStub())
+        .overrideProvider(getModelToken(PartnerOrderNotice.name))
+        .useValue({
+          create: jest.fn(),
+          findOne: jest.fn(),
+          aggregate: jest.fn(),
+        })
+        .overrideProvider(getModelToken(TestOrderLog.name))
+        .useValue({ create: jest.fn() })
         .overrideProvider(EmailService)
         .useValue({ sendEmail: jest.fn() })
         .compile();

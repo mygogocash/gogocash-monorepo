@@ -1,0 +1,247 @@
+{
+  "contract_version": 1,
+  "transform_version": 0,
+  "relation": "v1",
+  "namespace": {
+    "db": null,
+    "collection": "partner_order_notices"
+  },
+  "source": "code",
+  "code_refs": [
+    {
+      "file": "apps/api/src/ops-alert/schemas/partner-order-notice.schema.ts",
+      "symbol": "PartnerOrderNoticeSchema",
+      "kind": "createForClass"
+    }
+  ],
+  "options": {
+    "timestamps": false,
+    "autoIndex": true,
+    "versionKey": false,
+    "strict": true,
+    "collection_resolution": "explicit"
+  },
+  "paths": [
+    {
+      "segments": [
+        "_id"
+      ],
+      "declared_types": [
+        "objectId"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "conversion_id"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "conversion_status"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "offer_id"
+      ],
+      "declared_types": [
+        "double",
+        "int"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": true,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "outcome"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "enum",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/ops-alert/schemas/partner-order-notice.schema.ts#PartnerOrderNoticeSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/ops-alert/schemas/partner-order-notice.schema.ts#PartnerOrderNoticeSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "partner"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/ops-alert/schemas/partner-order-notice.schema.ts#PartnerOrderNoticeSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "reason"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/ops-alert/schemas/partner-order-notice.schema.ts#PartnerOrderNoticeSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "received_at"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/ops-alert/schemas/partner-order-notice.schema.ts#PartnerOrderNoticeSchema"
+        }
+      ],
+      "source": "code"
+    }
+  ],
+  "indexes": [
+    {
+      "name": "partner_order_notice_outcome_time_v1",
+      "key": [
+        [
+          "partner",
+          1
+        ],
+        [
+          "outcome",
+          1
+        ],
+        [
+          "received_at",
+          -1
+        ]
+      ],
+      "unique": false,
+      "sparse": false,
+      "source": "code",
+      "autoIndex_effective": true
+    },
+    {
+      "name": "partner_order_notice_partner_time_v1",
+      "key": [
+        [
+          "partner",
+          1
+        ],
+        [
+          "received_at",
+          -1
+        ]
+      ],
+      "unique": false,
+      "sparse": false,
+      "source": "code",
+      "autoIndex_effective": true
+    },
+    {
+      "name": "partner_order_notice_retention_365d_v1",
+      "key": [
+        [
+          "received_at",
+          1
+        ]
+      ],
+      "unique": false,
+      "sparse": false,
+      "expireAfterSeconds": 31536000,
+      "source": "code",
+      "autoIndex_effective": true
+    }
+  ],
+  "collection_disposition": "migrate"
+}

@@ -68,6 +68,10 @@ describe('audienceForOpsAlert', () => {
       'ops.tracking.taps_vs_conversions',
       // #3097 — cold FX outage after deploy.
       'ops.fx.rate_fetch_failed',
+      // #3133 — notice silence / save failures / overdue confirmations.
+      'ops.conversion.involve_notice_silence',
+      'ops.conversion.save_failed',
+      'ops.conversion.overdue_confirmation',
     ] as const) {
       expect(audienceForOpsAlert(key)).toEqual(['superadmin', 'approver']);
     }
