@@ -46,7 +46,8 @@
     "js-yaml",
     "morgan",
     "svgo",
-    "@swc/core"
+    "@swc/core",
+    "@svgr/webpack"
   ],
   "ignoreIssues": {
     "apps/admin/src/lib/api.ts": [
@@ -171,6 +172,7 @@
     "apps/sync-bridge": {
       "entry": [
         "bin/export-evidence.ts",
+        "bin/flip.ts",
         "bin/sync-bridge.ts",
         "test/**/*.test.ts",
         "test/soak/kill-resume-soak.ts", "test/support/kill-child.ts", "test/support/stage-child.ts"
