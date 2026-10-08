@@ -106,16 +106,15 @@ holds no data, and `DROP EXTENSION` reverses it.
   `gogocash-prod` (2026-10-06) were both created before K-D4. This ordering
   breach is accepted with no data impact, because neither database holds
   production-derived data (preview is synthetic under W-1). Recreating
-  them is not required. These conditions must all hold before any load and
-  before G3 PASS:
+  them is not required. Preview credential rotation waived by founder
+  2026-10-08. These conditions must all hold before any load and before G3
+  PASS:
   1. K-D4 is done and recorded.
-  2. The founder rotates the preview default `postgres` credential, because
-     an agent session used it on 2026-10-07 to apply the SQL files.
-  3. The preview `roles:diff` snapshot (checklist step 8) shows no role
+  2. The preview `roles:diff` snapshot (checklist step 8) shows no role
      beyond the manifest and the provider allowlist.
-  4. The branch and service-token lists of both databases show nothing the
+  3. The branch and service-token lists of both databases show nothing the
      founder did not create.
-  5. Production: re-point Hyperdrive to a least-privilege role first, then
+  4. Production: re-point Hyperdrive to a least-privilege role first, then
      rotate the default role, as in the G3 runbook.
 
 ## #3042 deferred decisions 2, 4 and 5 (apps/ops-run README)
