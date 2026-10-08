@@ -11,11 +11,11 @@
     "bench:timing": "node bench/d3-timing.ts"
   },
   "dependencies": {
-    "pg": "8.22.0"
+    "pg": "8.23.1"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "0.3.16",
-    "@types/pg": "8.15.6",
+    "@electric-sql/pglite": "0.5.8",
+    "@types/pg": "8.23.1",
     "typescript": "^7.0.2"
   }
 }
