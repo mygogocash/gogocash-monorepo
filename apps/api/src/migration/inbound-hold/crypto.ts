@@ -43,7 +43,9 @@ export function encryptHoldPayload(
 ): Uint8Array {
   assertKey(key);
   const iv = randomBytes(IV_BYTES);
-  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const cipher = createCipheriv('aes-256-gcm', key, iv, {
+    authTagLength: TAG_BYTES,
+  });
   const body = Buffer.concat([
     cipher.update(Buffer.from(plaintext)),
     cipher.final(),
@@ -67,7 +69,9 @@ export function decryptHoldPayload(
   const iv = buf.subarray(0, IV_BYTES);
   const tag = buf.subarray(IV_BYTES, IV_BYTES + TAG_BYTES);
   const body = buf.subarray(IV_BYTES + TAG_BYTES);
-  const decipher = createDecipheriv('aes-256-gcm', key, iv);
+  const decipher = createDecipheriv('aes-256-gcm', key, iv, {
+    authTagLength: TAG_BYTES,
+  });
   decipher.setAuthTag(tag);
   try {
     return Buffer.concat([decipher.update(body), decipher.final()]);
