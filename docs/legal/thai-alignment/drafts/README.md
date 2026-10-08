@@ -39,7 +39,7 @@ turning on GoGoPass.
 
 - `privacy-notice-v3.3-processor-transfer.bilingual.md` is the complete
   bilingual Privacy Notice **3.3** draft for founder publication through Legal
-  Management (effective 2026-10-22). It starts from live 3.2 and changes only
+  Management (effective 2026-11-07). It starts from live 3.2 and changes only
   the processor / cross-border rows plus a document changelog: PlanetScale,
   Inc. (PostgreSQL in Singapore, ap-southeast-1), Depot for CI restore drills,
   and Cloudflare R2 widened to database backups. Founder decided 6 Oct 2026:
