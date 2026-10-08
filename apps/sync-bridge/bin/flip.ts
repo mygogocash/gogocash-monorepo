@@ -21,13 +21,25 @@ import { MongoClient } from "mongodb";
 import { ConfigError, parseReverseConfig } from "../src/config.ts";
 import { flipMain, type FlipCliConfig, type FlipCliPorts } from "../src/flip/cli.ts";
 import type { RollbackFileInput } from "../src/flip/input.ts";
-import { createReverseConsumer } from "../src/reverse/consumer.ts";
+import { createReverseConsumer, type ReverseConsumer } from "../src/reverse/consumer.ts";
 import { createPathsHasher } from "../src/reverse/echo/paths-hash.ts";
 import { connectReversePorts, readEchoKeyFile } from "../src/reverse/service.ts";
 import type { SqlClient } from "../src/sql/client.ts";
 import { createPgSqlClient } from "../src/sql/pg.ts";
 
 const APP_NAME = "sync-bridge-flip";
+
+const EMPTY_DRAIN = {
+  rows: 0,
+  documents: 0,
+  batches: 0,
+  drained: true,
+  updated: 0,
+  replaced: 0,
+  upserted: 0,
+  deleted: 0,
+  deletedAbsent: 0,
+} as const;
 
 async function connect(config: FlipCliConfig): Promise<FlipCliPorts> {
   const sql = createPgSqlClient({ connectionString: config.pg.url, applicationName: APP_NAME, max: 1 });
@@ -44,17 +56,13 @@ async function buildConsumer(
   _input: RollbackFileInput,
   options: { readonly apply: boolean },
 ): Promise<{
-  readonly consumer: {
-    drain: (args: {
-      readonly maxBatches: number;
-    }) => Promise<{ rows: number; documents: number; batches: number; drained: boolean }>;
-  };
+  readonly consumer: Pick<ReverseConsumer, "drain">;
   close(): Promise<void>;
 }> {
   if (!options.apply) {
     return {
       consumer: {
-        drain: async () => ({ rows: 0, documents: 0, batches: 0, drained: true }),
+        drain: async () => EMPTY_DRAIN,
       },
       close: async () => undefined,
     };
