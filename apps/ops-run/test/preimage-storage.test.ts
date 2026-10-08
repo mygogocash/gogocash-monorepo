@@ -265,6 +265,18 @@ test("preimage-storage: a baseline PASSes when no regular collection has images,
   assert.deepEqual(verdict.notes, ["a baseline is taken before images-on; to record the state after it, run with --post-apply."]);
 });
 
+test("preimage-storage: an empty image-enabled sync_barrier invalidates the baseline", async () => {
+  const before = await reportWith([{ name: "users" }]);
+  assert.equal(preimageStorage.evaluate(before).ok, true);
+  const after = await reportWith([
+    { name: "users" },
+    { name: "sync_barrier", enabled: true, stats: { count: 0, size: 0, storageSize: 0 } },
+  ]);
+  const verdict = preimageStorage.evaluate(after);
+  assert.equal(verdict.ok, false);
+  assert.match(verdict.reasons.join("\n"), /sync_barrier already has changeStreamPreAndPostImages enabled/);
+});
+
 test("preimage-storage: a --post-apply run PASSes when every regular collection has images, and FAILs naming each one without", async () => {
   const covered = await reportWith(
     [{ name: "users", enabled: true }, { name: "offers", enabled: true }, { name: "metrics", type: "timeseries" }],

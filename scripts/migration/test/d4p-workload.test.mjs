@@ -419,6 +419,14 @@ test("preview gate skips loopback but still refuses foreign databases and srv", 
   );
 });
 
+test("preview opt-in still refuses the synthetic application test database", async () => {
+  const client = fakeClient(["admin", "config", "local", "test", "d4p_workload_old"]);
+  await assert.rejects(
+    assertWorkloadThrowaway(client, { previewGate: true }),
+    (error) => error.exitCode === 4 && /non-workload database/.test(error.message),
+  );
+});
+
 test("--evidence-out needs an existing directory without an earlier evidence file, checked before any target is reached", async (t) => {
   const printed = [];
   t.mock.method(console, "error", (...args) => printed.push(args.join(" ")));

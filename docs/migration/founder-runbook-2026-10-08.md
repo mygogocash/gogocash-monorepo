@@ -339,8 +339,11 @@ railway ssh --environment preview --service "$OPS_SVC" -- 'ops-run g6-roles-drif
 - **Probe** (founder step 6), once per role. Set the URI through
   `read -rs G6_PROBE_URI` and unset it afterwards:
   `node scripts/migration/g6-negative-probe.mjs --plan "$EVID/g6-plan.preview.json" --role <role>`.
-- **`sync_barrier`** (decided): create it in `test`, with pre- and
-  post-images, as break-glass, before `images-coverage`.
+- **`sync_barrier`** (decided): first record the D4-P before-images
+  `preimage-storage` baseline (run runbook section 3 step 1), then create it
+  in `test`, with pre- and post-images, as break-glass, before
+  `images-coverage`. If any regular collection already has images, stop and
+  resolve the missing baseline evidence; do not disable images to recreate it.
 - **Ledger,** one entry per step with counts and digests:
   - `g6-roles-create` with its `plan_digest`;
   - the grants census (users, roles, violations and the SHA-256);
