@@ -1,0 +1,32 @@
+// Customer web on Cloudflare Workers, preview lane (migration frontend track F).
+//
+// Deploy-ready except for the route: attaching preview.gogocash.co moves live
+// preview traffic off Railway, so it is a separate, owner-approved cutover
+// step (apps/app/edge/README.md). The program's P0 hard gate also applies: no
+// new Cloudflare credential until H0 step 3 (G2) passes.
+{
+  "$schema": "../../../node_modules/wrangler/config-schema.json",
+  "name": "gogocash-app-web-preview",
+  "main": "./worker.mjs",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": "../dist",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "not_found_handling": "none",
+    "html_handling": "none"
+  },
+  "vars": {
+    "FIREBASE_HELPER_HOST": "gogocash-7518f.firebaseapp.com"
+  },
+  "ratelimits": [
+    {
+      "name": "INGEST_RATE_LIMITER",
+      "namespace_id": "1001",
+      "simple": { "limit": 140, "period": 10 }
+    }
+  ],
+  "observability": { "enabled": false }
+}

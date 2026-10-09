@@ -14,6 +14,8 @@ dist/
 out/
 build/
 .expo/
+# wrangler dev's local state (simulated bindings, build cache)
+.wrangler/
 web-build/
 apps/app/.bundle-measure/
 
