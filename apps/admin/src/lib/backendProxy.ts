@@ -27,6 +27,26 @@ const HOP_BY_HOP_HEADERS = new Set([
   "content-length",
 ]);
 
+/** The BFF is a session-bound transport, including media and recovery results. */
+function privateBackendResponseHeaders(upstream?: Headers): Headers {
+  const headers = new Headers(upstream);
+  // NextAuth owns browser cookies. The API's refresh cookies belong to its
+  // separate direct transport, and the BFF never forwards browser cookies back.
+  headers.delete("set-cookie");
+  headers.delete("set-cookie2");
+  headers.delete("expires");
+  headers.delete("transfer-encoding");
+  headers.delete("connection");
+  headers.delete("content-encoding");
+  // Override CDN-specific controls too: they can take precedence over the
+  // browser Cache-Control, including on upstream 401/403/5xx responses.
+  headers.set("Cache-Control", "private, no-store");
+  headers.set("CDN-Cache-Control", "no-store");
+  headers.set("Cloudflare-CDN-Cache-Control", "no-store");
+  headers.set("Surrogate-Control", "no-store");
+  return headers;
+}
+
 /**
  * Edge-owned headers (Cloudflare stamps these on the inbound leg when the
  * admin domain is proxied). A Cloudflare-proxied upstream rejects external
@@ -66,7 +86,7 @@ export function upstreamMisconfiguredResponse(
         "This service is temporarily unavailable. Please try again later, or contact an administrator if it continues.",
       code: resolution.code,
     },
-    { status: 503 },
+    { status: 503, headers: privateBackendResponseHeaders() },
   );
 }
 
@@ -126,7 +146,7 @@ export function assertProxyBodyWithinLimit(
           message:
             "The file you're uploading is too large. Please use a smaller file (under 32 MB).",
         },
-        { status: 413 },
+        { status: 413, headers: privateBackendResponseHeaders() },
       );
     }
     // #487 — if Next truncated the buffered body below Content-Length, refuse
@@ -142,14 +162,14 @@ export function assertProxyBodyWithinLimit(
           message:
             "Upload was cut off before it finished. Use a file under 32 MB, or compress the image, then try again.",
         },
-        { status: 413 },
+        { status: 413, headers: privateBackendResponseHeaders() },
       );
     }
   }
   if (body && body.byteLength > MAX_PROXY_BODY_BYTES) {
     return Response.json(
       { message: "Request body too large" },
-      { status: 413 },
+      { status: 413, headers: privateBackendResponseHeaders() },
     );
   }
   return null;
@@ -202,7 +222,7 @@ export function isPublicBackendPath(pathSegments: string[]): boolean {
 export function sessionExpiredResponse(): Response {
   return Response.json(
     { message: "Session expired. Please sign in again." },
-    { status: 401 },
+    { status: 401, headers: privateBackendResponseHeaders() },
   );
 }
 
@@ -215,6 +235,8 @@ export type ProxyToBackendArgs = {
   accessToken: string | null | undefined;
   upstreamBase: string;
   fetchImpl?: typeof fetch;
+  /** The incoming request's lifetime also bounds the upstream fetch/stream. */
+  signal?: AbortSignal;
   /**
    * Set only for `isPublicBackendPath()` routes. Permits a token-less forward
    * of an endpoint that is `@Public()` upstream; every other path still 401s
@@ -231,6 +253,7 @@ export async function proxyToBackend(
   if (!accessToken && !args.allowUnauthenticated) {
     return sessionExpiredResponse();
   }
+  args.signal?.throwIfAborted();
 
   const headers = filterOutgoingRequestHeaders(args.requestHeaders);
   if (accessToken) {
@@ -253,16 +276,17 @@ export async function proxyToBackend(
     method,
     headers,
     redirect: "manual",
+    cache: "no-store",
+    // Native fetch owns abort propagation and its listener/stream cleanup; do
+    // not add a second controller or detach the signal after receiving headers.
+    signal: args.signal,
   };
   if (method !== "GET" && method !== "HEAD" && args.body) {
     init.body = args.body;
   }
 
   const upstream = await fetchImpl(upstreamUrl, init);
-  const responseHeaders = new Headers(upstream.headers);
-  responseHeaders.delete("transfer-encoding");
-  responseHeaders.delete("connection");
-  responseHeaders.delete("content-encoding");
+  const responseHeaders = privateBackendResponseHeaders(upstream.headers);
 
   return new Response(upstream.body, {
     status: upstream.status,
