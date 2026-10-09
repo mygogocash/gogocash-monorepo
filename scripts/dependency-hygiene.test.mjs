@@ -707,6 +707,13 @@ const OVERRIDE_EXPLAINED = [
     reason:
       "@nestjs/swagger 12.0.1 pins js-yaml to exactly 5.4.1. The root override keeps the 5.x line on ^5.2.2 so a regeneration cannot drop below the Dependabot #68 floor (5.2.1 flow-collection exponential parse). Deleting the override lets swagger's exact pin drive the tree.",
   },
+  {
+    requiredBy: "node_modules/miniflare",
+    dependency: "sharp",
+    wants: "0.35.4",
+    reason:
+      "miniflare (wrangler's local runtime, admin dev tooling only) pins sharp to exactly 0.35.4, inside GHSA-wq5f-xc86-pv6w. The root sharp override keeps every copy on patched 0.35.5; deleting it would install the vulnerable libvips/librsvg build under wrangler.",
+  },
 ];
 
 test("lockfile > exact dependency pins agree with the tree, or are explained (#1568)", () => {
