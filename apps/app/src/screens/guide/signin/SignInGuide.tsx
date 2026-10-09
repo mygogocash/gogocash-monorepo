@@ -12,6 +12,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
 import { CustomerCookieConsentBanner } from "@mobile/components/CustomerCookieConsentBanner";
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
+import { GuideSegmented } from "@mobile/design/guide/GuideBlocks";
 import { GuideButton } from "@mobile/design/guide/GuideControls";
 import { GText } from "@mobile/design/guide/GuideText";
 import {
@@ -19,6 +20,7 @@ import {
   GUIDE_EDGE,
   GUIDE_ROUND,
 } from "@mobile/design/guide/guideTokens";
+import { webAuthPage } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { AuthBannersV2 } from "@mobile/screens/v2/auth/AuthBannersV2";
 import type { AuthV2Country } from "@mobile/screens/v2/auth/AuthCountrySheetV2";
@@ -33,11 +35,20 @@ import logoMarkImage from "../../../../assets/nav/logo.png";
 import { SignInCountrySheet } from "./SignInCountrySheet";
 import { SignInAgreeSheet } from "./SignInAgreeSheet";
 import { SignInCodeStep, type SignInCodeProps } from "./SignInCodeStep";
+import { SignInEmailFields, type SignInEmailProps } from "./SignInEmailFields";
 import { isSignInAgreed } from "./signInGuideModel";
 
+/** Switch B (owner 2026-10-09): members sign in, new members sign up. */
+export type SignInTab = "member" | "new";
+
+const TAB_MODE = { member: "login", new: "register" } as const;
+
 export type SignInGuideProps = {
-  /** Translated "Sign in". */
-  title: string;
+  /** /login opens on "member", /register on "new". */
+  startTab: SignInTab;
+  /** Phone, or email + password in its place (canvas email A). */
+  method: "phone" | "email";
+  email: SignInEmailProps;
   /** The phone page, or the code step after it. */
   phase: "phone" | "otp";
   code: SignInCodeProps;
@@ -61,7 +72,8 @@ export type SignInGuideProps = {
     busy: boolean;
     /** Already translated: send error, cooldown or "invalid number", whichever applies. */
     notice: string | null;
-    onEmailPress(): void;
+    /** True on the Sign up tab: email opens its sign-up form. */
+    onEmailPress(signUp: boolean): void;
   };
   consent: {
     privacyAccepted: boolean;
@@ -71,8 +83,6 @@ export type SignInGuideProps = {
   };
   providers: {
     list: readonly AuthV2Provider[];
-    /** Translated "Other ways to sign in". */
-    dividerText: string;
     onPress(provider: AuthV2Provider): void;
     disabled: boolean;
     busyProviderId: string | null;
@@ -83,33 +93,54 @@ export type SignInGuideProps = {
   recaptchaModal: ReactNode;
 };
 
-type Held = { kind: "phone" } | { kind: "provider"; provider: AuthV2Provider };
+type Held =
+  | { kind: "phone" }
+  | { kind: "email" }
+  | { kind: "provider"; provider: AuthV2Provider };
 
 /**
- * Sign in, design B (owner picked 2026-10-09; canvas "หน้าเข้าสู่ระบบ" B1–B3).
- * A clean page; the 2 required ticks sit on a sheet that opens when the member
- * signs in, by phone or any other way, and the held sign-in goes ahead after
- * "Accept and sign in". Presentation only: every rule stays in
- * CustomerAuthScreen, and the ticks are the screen's own consent state.
+ * Sign in, design B (owner picked 2026-10-09; canvas "หน้าเข้าสู่ระบบ" B1–B3),
+ * with switch B on top (canvas "เข้าสู่ระบบ / สมัครสมาชิก" B1–B2): one form
+ * for members and new members, the words follow the tab. The 2 required ticks
+ * sit on a sheet that opens on sign-in, by phone or any other way, and the held
+ * sign-in goes ahead after "Accept and …". Presentation only: every rule stays
+ * in CustomerAuthScreen, and the ticks are the screen's own consent state.
  */
 export function SignInGuide({
   banners,
   code,
   consent,
+  email,
+  method,
   pageScrollRef,
   phase,
   phone,
   providers,
   recaptchaModal,
-  title,
+  startTab,
 }: SignInGuideProps) {
   const tc = useCopy();
   const insets = useSafeAreaInsets();
   const [held, setHeld] = useState<Held | null>(null);
+  const [chosenTab, setChosenTab] = useState<SignInTab>(startTab);
+  const byEmail = method === "email";
+  // On email the screen's own email mode is the tab, so the two never disagree.
+  const tab: SignInTab = byEmail
+    ? email.signUp
+      ? "new"
+      : "member"
+    : chosenTab;
   const agreed = isSignInAgreed(consent);
+  const signUp = tab === "new";
+  const verb = tc(webAuthPage.titleByMode[TAB_MODE[tab]]);
+  const changeTab = (next: SignInTab) => {
+    setChosenTab(next);
+    email.onModeChange(next === "new");
+  };
 
   const run = (action: Held) => {
     if (action.kind === "phone") phone.onSubmit();
+    else if (action.kind === "email") email.onSubmit();
     else providers?.onPress(action.provider);
   };
   const ask = (action: Held) => {
@@ -137,7 +168,7 @@ export function SignInGuide({
         showsVerticalScrollIndicator={false}
       >
         {phase === "otp" ? (
-          <SignInCodeStep code={code} title={title} />
+          <SignInCodeStep code={code} title={verb} />
         ) : (
           <>
             <View style={styles.header}>
@@ -147,26 +178,41 @@ export function SignInGuide({
                 source={logoMarkImage}
                 style={styles.logo}
               />
-              <GText
-                accessibilityRole="header"
-                bold
-                size={22}
-                style={styles.titleGap}
-              >
-                {title}
-              </GText>
+              <View style={styles.switch}>
+                <GuideSegmented
+                  onChange={changeTab}
+                  options={[
+                    {
+                      label: tc(webAuthPage.titleByMode.login),
+                      value: "member",
+                    },
+                    {
+                      label: tc(webAuthPage.titleByMode.register),
+                      value: "new",
+                    },
+                  ]}
+                  value={tab}
+                />
+              </View>
               <GText color={GUIDE.ink2} size={14}>
-                {tc("Get started earning cashback")}
+                {tc(signUp ? "Get started earning cashback" : "Welcome back")}
               </GText>
             </View>
             <AuthBannersV2 {...banners} />
-            <PhoneField phone={phone} />
+            {byEmail ? (
+              <SignInEmailFields email={email} />
+            ) : (
+              <PhoneField phone={phone} />
+            )}
             <GuideButton
-              disabled={!phone.canSubmit}
-              label={title}
-              loading={phone.busy}
-              onPress={() => ask({ kind: "phone" })}
-              style={styles.submit}
+              disabled={!(byEmail ? email.canSubmit : phone.canSubmit)}
+              label={verb}
+              loading={byEmail ? email.busy : phone.busy}
+              onPress={() => ask({ kind: byEmail ? "email" : "phone" })}
+              // As drawn: "Forgot password?" already spaces the sign-in button.
+              style={
+                byEmail && !signUp ? styles.submitAfterLink : styles.submit
+              }
               testID="guide-signin-submit"
             />
             {agreed ? null : (
@@ -176,8 +222,10 @@ export function SignInGuide({
             )}
             <Pressable
               accessibilityRole="link"
-              disabled={phone.disabled}
-              onPress={phone.onEmailPress}
+              disabled={byEmail ? email.disabled : phone.disabled}
+              onPress={() =>
+                byEmail ? email.onUsePhone() : phone.onEmailPress(signUp)
+              }
               style={styles.emailLink}
             >
               <GText
@@ -186,11 +234,15 @@ export function SignInGuide({
                 size={14}
                 style={styles.underline}
               >
-                {tc("Use email instead")}
+                {tc(byEmail ? "Use phone number instead" : "Use email instead")}
               </GText>
             </Pressable>
             {providers ? (
               <OtherWays
+                gap={byEmail ? 16 : 24}
+                dividerText={tc(
+                  webAuthPage.mobileSocialDividerByMode[TAB_MODE[tab]],
+                )}
                 onPress={(provider) => ask({ kind: "provider", provider })}
                 providers={providers}
               />
@@ -215,6 +267,7 @@ export function SignInGuide({
             run(held);
           }}
           onClose={() => setHeld(null)}
+          signUp={signUp}
         />
       ) : null}
       {recaptchaModal}
@@ -276,19 +329,23 @@ function PhoneField({ phone }: { phone: SignInGuideProps["phone"] }) {
 
 /** "Other ways to sign in": a 4-across grid of 52 round icons with the name under each. */
 function OtherWays({
+  dividerText,
+  gap,
   onPress,
   providers,
 }: {
+  dividerText: string;
+  gap: number;
   onPress(provider: AuthV2Provider): void;
   providers: NonNullable<SignInGuideProps["providers"]>;
 }) {
   const tc = useCopy();
   return (
-    <View style={styles.otherWays}>
+    <View style={[styles.otherWays, { marginTop: gap }]}>
       <View style={styles.divider}>
         <View style={styles.dividerRule} />
         <GText color={GUIDE.ink3} size={12}>
-          {providers.dividerText}
+          {dividerText}
         </GText>
         <View style={styles.dividerRule} />
       </View>
@@ -346,7 +403,7 @@ const styles = StyleSheet.create({
     marginTop: 8,
     minHeight: 44,
   },
-  field: { gap: 8, marginTop: 32 },
+  field: { gap: 8, marginTop: 24 },
   fieldBox: {
     alignItems: "center",
     backgroundColor: GUIDE.white,
@@ -368,13 +425,14 @@ const styles = StyleSheet.create({
     paddingLeft: 12,
     paddingRight: 16,
   },
-  logo: { borderRadius: 16, height: 64, marginBottom: 16, width: 64 },
+  logo: { borderRadius: 16, height: 64, marginBottom: 24, width: 64 },
   note: { alignSelf: "center", marginTop: 12, textAlign: "center" },
   otherWays: { gap: 16, marginTop: 24 },
   page: { paddingHorizontal: GUIDE_EDGE },
   root: { backgroundColor: GUIDE.white, flex: 1 },
   submit: { marginTop: 24 },
-  titleGap: { marginBottom: 4 },
+  submitAfterLink: { marginTop: 16 },
+  switch: { alignSelf: "stretch", marginBottom: 24 },
   underline: { textDecorationLine: "underline" },
   way: { alignItems: "center", gap: 8, width: "25%" },
   wayCircle: {

@@ -2150,5 +2150,20 @@
   "guideSignInSheetBody": "Please tick both to sign in",
   "guideSignInAcceptAll": "Accept all",
   "guideSignInAcceptAndSignIn": "Accept and sign in",
-  "guideSignInCodeSentTo": "We sent a 6-digit code by SMS to"
+  "guideSignInCodeSentTo": "We sent a 6-digit code by SMS to",
+  "guideSignUpSheetTitle": "Before you sign up",
+  "guideSignUpSheetBody": "Please tick both to sign up",
+  "guideSignUpAccept": "Accept and sign up",
+  "guideNewMemberTitle": "Set up your profile",
+  "guideNewMemberSubtitle": "Takes under a minute. You can skip for now.",
+  "guideNewMemberNamePlaceholder": "The name people see in the app",
+  "guideNewMemberNameHint": "Friends you invite will see this name and photo",
+  "guideNewMemberPayoutTitle": "Payout method",
+  "guideNewMemberAddPayout": "Add a payout method",
+  "guideNewMemberPayoutKinds": "PromptPay or bank account",
+  "guideNewMemberAddPhoto": "Add profile photo",
+  "guideNewMemberPayoutUse": "Use it when you withdraw your cashback",
+  "guideNewMemberGoHome": "Go to Home",
+  "guideSignInShowPassword": "Show password",
+  "guideSignInHidePassword": "Hide password"
 }

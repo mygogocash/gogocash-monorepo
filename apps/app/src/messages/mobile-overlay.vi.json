@@ -2082,5 +2082,20 @@
   "guideSignInSheetBody": "Vui lòng đánh dấu cả hai mục để đăng nhập",
   "guideSignInAcceptAll": "Chấp nhận tất cả",
   "guideSignInAcceptAndSignIn": "Chấp nhận và đăng nhập",
-  "guideSignInCodeSentTo": "Chúng tôi đã gửi mã 6 chữ số qua SMS đến"
+  "guideSignInCodeSentTo": "Chúng tôi đã gửi mã 6 chữ số qua SMS đến",
+  "guideSignUpSheetTitle": "Trước khi đăng ký",
+  "guideSignUpSheetBody": "Vui lòng đánh dấu cả hai để đăng ký",
+  "guideSignUpAccept": "Đồng ý và đăng ký",
+  "guideNewMemberTitle": "Thiết lập hồ sơ",
+  "guideNewMemberSubtitle": "Chưa đến 1 phút. Bạn có thể bỏ qua lúc này.",
+  "guideNewMemberNamePlaceholder": "Tên hiển thị trong ứng dụng",
+  "guideNewMemberNameHint": "Bạn bè bạn mời sẽ thấy tên và ảnh này",
+  "guideNewMemberPayoutTitle": "Phương thức nhận tiền",
+  "guideNewMemberAddPayout": "Thêm phương thức nhận tiền",
+  "guideNewMemberPayoutKinds": "PromptPay hoặc tài khoản ngân hàng",
+  "guideNewMemberAddPhoto": "Thêm ảnh đại diện",
+  "guideNewMemberPayoutUse": "Dùng phương thức này khi rút tiền hoàn",
+  "guideNewMemberGoHome": "Về trang chủ",
+  "guideSignInShowPassword": "Hiện mật khẩu",
+  "guideSignInHidePassword": "Ẩn mật khẩu"
 }

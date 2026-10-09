@@ -223,6 +223,14 @@ const NOT_YET_ADOPTED: ReadonlyArray<{ file: string; why: string }> = [
     file: "src/screens/guide/signin/SignInCodeStep.tsx",
     why: "Guide code step (design mix only): one hidden code field over six 56-tall boxes, as drawn.",
   },
+  {
+    file: "src/screens/guide/signin/SignInEmailFields.tsx",
+    why: "Guide email sign-in (design mix only): 52 email and password fields, radius 12 at 1px, as drawn.",
+  },
+  {
+    file: "src/screens/guide/newMember/NewMemberGuide.tsx",
+    why: "Guide new-member page (design mix only): 52 username field, radius 12 at 1px, as drawn.",
+  },
 ];
 
 /**

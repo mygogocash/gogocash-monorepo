@@ -2150,5 +2150,20 @@
   "guideSignInSheetBody": "กรุณาติ๊กยอมรับ 2 ข้อนี้ เพื่อเข้าสู่ระบบ",
   "guideSignInAcceptAll": "ยอมรับทั้งหมด",
   "guideSignInAcceptAndSignIn": "ยอมรับและเข้าสู่ระบบ",
-  "guideSignInCodeSentTo": "เราส่งรหัส 6 หลักทาง SMS ไปที่"
+  "guideSignInCodeSentTo": "เราส่งรหัส 6 หลักทาง SMS ไปที่",
+  "guideSignUpSheetTitle": "ก่อนสมัครสมาชิก",
+  "guideSignUpSheetBody": "กรุณาติ๊กยอมรับ 2 ข้อนี้ เพื่อสมัครสมาชิก",
+  "guideSignUpAccept": "ยอมรับและสมัครสมาชิก",
+  "guideNewMemberTitle": "ตั้งค่าโปรไฟล์",
+  "guideNewMemberSubtitle": "ใช้เวลาไม่ถึง 1 นาที ข้ามไปก่อนก็ได้",
+  "guideNewMemberNamePlaceholder": "ชื่อที่จะแสดงในแอป",
+  "guideNewMemberNameHint": "เพื่อนที่คุณชวนจะเห็นชื่อและรูปนี้",
+  "guideNewMemberPayoutTitle": "ช่องทางรับเงิน",
+  "guideNewMemberAddPayout": "เพิ่มช่องทางรับเงิน",
+  "guideNewMemberPayoutKinds": "พร้อมเพย์ หรือบัญชีธนาคาร",
+  "guideNewMemberAddPhoto": "เพิ่มรูปโปรไฟล์",
+  "guideNewMemberPayoutUse": "ใช้ช่องทางนี้ได้ตอนถอนเงินคืน",
+  "guideNewMemberGoHome": "กลับหน้าแรก",
+  "guideSignInShowPassword": "แสดงรหัสผ่าน",
+  "guideSignInHidePassword": "ซ่อนรหัสผ่าน"
 }

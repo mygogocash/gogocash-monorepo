@@ -15,18 +15,21 @@ import { acceptAllFlips, isSignInAgreed } from "./signInGuideModel";
 
 /**
  * The sheet that asks for the 2 required ticks (canvas B2–B3): "Accept all",
- * the privacy notice + terms line and the age line, then "Accept and sign in",
- * which stays off until both are ticked. The boxes are the screen's own
- * consent state, so the evidence sent at sign-up is what the old page sent.
+ * the privacy notice + terms line and the age line, then "Accept and sign in"
+ * (or "… sign up" on the Sign up tab), which stays off until both are ticked.
+ * The boxes are the screen's own consent state, so the evidence sent at
+ * sign-up is what the old page sent.
  */
 export function SignInAgreeSheet({
   consent,
   onAccept,
   onClose,
+  signUp,
 }: {
   consent: SignInGuideProps["consent"];
   onAccept(): void;
   onClose(): void;
+  signUp: boolean;
 }) {
   const tc = useCopy();
   const agreed = isSignInAgreed(consent);
@@ -48,12 +51,16 @@ export function SignInAgreeSheet({
       headGap={12}
       onClose={onClose}
       testID="guide-signin-agree-sheet"
-      title={tc("Before you sign in")}
+      title={tc(signUp ? "Before you sign up" : "Before you sign in")}
       // Mounted only while a sign-in is held, so it is always open.
       visible
     >
       <GText color={GUIDE.ink2} size={14}>
-        {tc("Please tick both to sign in")}
+        {tc(
+          signUp
+            ? "Please tick both to sign up"
+            : "Please tick both to sign in",
+        )}
       </GText>
       <View style={styles.card}>
         <TickRow
@@ -95,7 +102,7 @@ export function SignInAgreeSheet({
       </View>
       <GuideButton
         disabled={!agreed}
-        label={tc("Accept and sign in")}
+        label={tc(signUp ? "Accept and sign up" : "Accept and sign in")}
         onPress={onAccept}
         testID="guide-signin-accept"
       />

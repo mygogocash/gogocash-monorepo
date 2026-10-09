@@ -2520,13 +2520,15 @@ export function CustomerAuthScreen({ mode, presentation = "legacy", welcomeV2 = 
   // Local design mix only (dev builds; owner picked design B 2026-10-09): the
   // Sign in page from the guide, the 2 ticks on a sheet. Presentation only, like
   // the v2 gate above: the same state, rules and handlers, no new side effects.
-  // The code step is the owner's second pick (B page + A boxes). Sign up, email
-  // and desktop keep today's page.
+  // The code step is the owner's second pick (B page + A boxes); Sign in and
+  // Sign up share the page behind the owner's switch B (phone and social reach
+  // the same account either way). Email swaps in on the same page (owner's
+  // pick A); the password reset and desktop keep today's page.
   if (
     isDesignMixOn("guideSignIn") &&
-    mode === "login" &&
+    (mode === "login" || mode === "register") &&
     isMobileShell &&
-    authPhase !== "email"
+    !(authPhase === "email" && emailMode === "reset")
   ) {
     return (
       <SignInGuide
@@ -2571,6 +2573,29 @@ export function CustomerAuthScreen({ mode, presentation = "legacy", welcomeV2 = 
           onTogglePrivacy: togglePrivacyAccepted,
           onToggleAge: () => setAgeAttested((attested) => !attested),
         }}
+        email={{
+          value: emailInput,
+          onChangeText: handleEmailChange,
+          password: passwordInput,
+          onPasswordChange: handlePasswordChange,
+          signUp: emailMode === "signup",
+          onModeChange: (signUp) => {
+            setEmailMode(signUp ? "signup" : "signin");
+            setEmailError(null);
+          },
+          errorText: emailError ? tc(emailAuthErrorCopy[emailError]) : null,
+          // The ticks are asked for on the sheet, as on the phone page.
+          canSubmit:
+            emailInput.trim().length > 0 &&
+            passwordInput.length > 0 &&
+            !authOperationBusy,
+          busy: emailBusy,
+          disabled: authOperationBusy,
+          onSubmit: handleEmailSubmit,
+          onForgotPassword: handleOpenPasswordReset,
+          onUsePhone: handleOpenPhoneAuth,
+        }}
+        method={authPhase === "email" ? "email" : "phone"}
         pageScrollRef={pageScrollRef}
         phase={authPhase === "otp" ? "otp" : "phone"}
         phone={{
@@ -2596,13 +2621,15 @@ export function CustomerAuthScreen({ mode, presentation = "legacy", welcomeV2 = 
               : showLocalPhoneValidationError
                 ? tc(sendErrorCopy["invalid-phone"])
                 : null,
-          onEmailPress: handleOpenEmailAuth,
+          onEmailPress: (signUp) => {
+            setEmailMode(signUp ? "signup" : "signin");
+            handleOpenEmailAuth();
+          },
         }}
         providers={
           authSocialProviders.length > 0
             ? {
                 list: authSocialProviders,
-                dividerText: tc(dividerText),
                 onPress: handleSocialSignIn,
                 disabled: socialSignInDisabled,
                 busyProviderId: socialBusyProviderId,
@@ -2613,7 +2640,11 @@ export function CustomerAuthScreen({ mode, presentation = "legacy", welcomeV2 = 
             : null
         }
         recaptchaModal={liveAuth ? recaptchaModal : null}
-        title={title}
+        startTab={
+          (authPhase === "email" ? emailMode === "signup" : mode === "register")
+            ? "new"
+            : "member"
+        }
       />
     );
   }
@@ -2828,7 +2859,10 @@ function resolvePostLoginPath(
   // (#957: claim-dark builds skip the dead-end link intro), or You're in when
   // Welcome v2 is live. A callback (the member's own intent) always wins.
   return sanitized === "/"
-    ? resolveDefaultPostLoginPath(getMobileEnv().accountDataSource, isNewUser, { welcomeV2 })
+    ? resolveDefaultPostLoginPath(getMobileEnv().accountDataSource, isNewUser, {
+        // Local design mix: a new account lands on the new-member page (/welcome).
+        welcomeV2: welcomeV2 || isDesignMixOn("guideNewMember"),
+      })
     : sanitized;
 }
 

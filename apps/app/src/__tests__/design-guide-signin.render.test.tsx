@@ -72,12 +72,13 @@ const PRIVACY_LABEL =
   "I have read and understand Privacy Notice and Terms of Service";
 const AGE_LABEL = webAuthPage.ageAttestationLabel;
 const NOTE = "Next, we'll ask you to tick 2 terms to accept";
+const toastShow = vi.fn();
 
 function renderSignIn(mode: "login" | "register" = "login") {
   return render(
     createElement(
       ToastContext.Provider,
-      { value: { show: vi.fn() } } as never,
+      { value: { show: toastShow } } as never,
       createElement(CustomerAuthScreen, { mode, presentation: "legacy" }),
     ),
   );
@@ -97,6 +98,14 @@ function sheet() {
   return screen.getByTestId("guide-signin-agree-sheet");
 }
 
+function passwordField(): HTMLElement {
+  return screen.getByLabelText("Password");
+}
+
+function tab(name: "Sign in" | "Sign up") {
+  return within(screen.getByRole("tablist")).getByRole("tab", { name });
+}
+
 /** Sign in with a number, tick both on the sheet, accept: the code step opens. */
 function reachCodeStep() {
   renderSignIn();
@@ -111,6 +120,7 @@ function reachCodeStep() {
 }
 
 beforeEach(() => {
+  toastShow.mockReset();
   process.env.EXPO_PUBLIC_DESIGN_MIX = "guideSignIn";
   resetConsentPromptBlockersForTests();
   resetRouteFocusForTests();
@@ -129,8 +139,9 @@ describe("Sign in · design B (2 ticks on a sheet)", () => {
     renderSignIn();
 
     expect(screen.getByTestId("guide-signin-screen")).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Sign in" })).toBeTruthy();
-    expect(screen.getByText("Get started earning cashback")).toBeTruthy();
+    expect(tab("Sign in").getAttribute("aria-selected")).toBe("true");
+    expect(tab("Sign up").getAttribute("aria-selected")).toBe("false");
+    expect(screen.getByText("Welcome back")).toBeTruthy();
     expect(screen.getByText("Phone number")).toBeTruthy();
     expect(screen.getByText(NOTE)).toBeTruthy();
     expect(
@@ -336,11 +347,160 @@ describe("Sign in · design B (2 ticks on a sheet)", () => {
     }
   });
 
-  it("scope > given Sign up > keeps today's page (only Sign in was drawn)", () => {
+  it("switch > given Sign up tapped > the greeting, button and other-ways line say sign up", () => {
+    renderSignIn();
+
+    fireEvent.click(tab("Sign up"));
+
+    expect(tab("Sign up").getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByText("Get started earning cashback")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Sign up" })).toBeTruthy();
+    expect(screen.getByText("Other ways to sign up")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
+  });
+
+  it("switch > given the Sign up page > opens on the Sign up tab", () => {
     renderSignIn("register");
 
+    expect(screen.getByTestId("guide-signin-screen")).toBeTruthy();
+    expect(tab("Sign up").getAttribute("aria-selected")).toBe("true");
+    expect(screen.queryByRole("checkbox")).toBeNull();
+  });
+
+  it("switch > given the Sign up tab > the sheet and the code page say sign up", () => {
+    renderSignIn();
+    fireEvent.click(tab("Sign up"));
+    typeValidPhone();
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign up" }));
+    expect(within(sheet()).getByText("Before you sign up")).toBeTruthy();
+    fireEvent.click(
+      within(sheet()).getByRole("checkbox", { name: "Accept all" }),
+    );
+    fireEvent.click(
+      within(sheet()).getByRole("button", { name: "Accept and sign up" }),
+    );
+
+    expect(
+      within(screen.getByTestId("guide-signin-code-screen")).getByText(
+        "Sign up",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("email > given Use email instead > the same page swaps the phone box for email and password", () => {
+    renderSignIn();
+
+    fireEvent.click(screen.getByRole("link", { name: "Use email instead" }));
+
+    expect(screen.getByTestId("guide-signin-screen")).toBeTruthy();
+    expect(tab("Sign in").getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("textbox", { name: "Email address" })).toBeTruthy();
+    expect(passwordField().getAttribute("autocomplete")).toBe(
+      "current-password",
+    );
+    expect(screen.getByRole("link", { name: "Forgot password?" })).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Use phone number instead" }),
+    ).toBeTruthy();
+    expect(screen.getByText("Other ways to sign in")).toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: "Phone Number" })).toBeNull();
+    expect(screen.queryByText("Sign in with email")).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+  });
+
+  it("email > given the Sign up tab > it becomes email sign-up: no Forgot password, the button says Sign up", () => {
+    renderSignIn();
+    fireEvent.click(tab("Sign up"));
+
+    fireEvent.click(screen.getByRole("link", { name: "Use email instead" }));
+
+    expect(tab("Sign up").getAttribute("aria-selected")).toBe("true");
+    expect(passwordField().getAttribute("autocomplete")).toBe("new-password");
+    expect(screen.queryByRole("link", { name: "Forgot password?" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Sign up" })).toBeTruthy();
+    expect(screen.getByText("Other ways to sign up")).toBeTruthy();
+  });
+
+  it("email > given the tab is switched on the email page > sign-in and sign-up swap there too", () => {
+    renderSignIn("register");
+    fireEvent.click(screen.getByRole("link", { name: "Use email instead" }));
+    expect(passwordField().getAttribute("autocomplete")).toBe("new-password");
+
+    fireEvent.click(tab("Sign in"));
+
+    expect(passwordField().getAttribute("autocomplete")).toBe(
+      "current-password",
+    );
+    expect(screen.getByRole("link", { name: "Forgot password?" })).toBeTruthy();
+  });
+
+  it("email > given email and password but no ticks > the sheet asks first, then the sign-in goes ahead", () => {
+    renderSignIn();
+    fireEvent.click(screen.getByRole("link", { name: "Use email instead" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Email address" }), {
+      target: { value: "malee@example.com" },
+    });
+    fireEvent.change(passwordField(), { target: { value: "secret-pass" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(sheet()).toBeTruthy();
+    expect(toastShow).not.toHaveBeenCalled();
+
+    fireEvent.click(
+      within(sheet()).getByRole("checkbox", { name: "Accept all" }),
+    );
+    fireEvent.click(
+      within(sheet()).getByRole("button", { name: "Accept and sign in" }),
+    );
+
+    // Fixtures builds answer the real email sign-in with this notice.
+    expect(toastShow).toHaveBeenCalledTimes(1);
+  });
+
+  it("email > given an empty box > the button stays off", () => {
+    renderSignIn();
+    fireEvent.click(screen.getByRole("link", { name: "Use email instead" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Email address" }), {
+      target: { value: "malee@example.com" },
+    });
+
+    expect(isDisabled(screen.getByRole("button", { name: "Sign in" }))).toBe(
+      true,
+    );
+  });
+
+  it("email > given the eye > shows, then hides, the password", () => {
+    renderSignIn();
+    fireEvent.click(screen.getByRole("link", { name: "Use email instead" }));
+    expect(passwordField().getAttribute("type")).toBe("password");
+
+    fireEvent.click(screen.getByRole("button", { name: "Show password" }));
+    expect(passwordField().getAttribute("type")).not.toBe("password");
+
+    fireEvent.click(screen.getByRole("button", { name: "Hide password" }));
+    expect(passwordField().getAttribute("type")).toBe("password");
+  });
+
+  it("email > given Use phone number instead > back to the phone box", () => {
+    renderSignIn();
+    fireEvent.click(screen.getByRole("link", { name: "Use email instead" }));
+
+    fireEvent.click(
+      screen.getByRole("link", { name: "Use phone number instead" }),
+    );
+
+    expect(screen.getByRole("textbox", { name: "Phone Number" })).toBeTruthy();
+  });
+
+  it("email > given Forgot password > keeps today's reset page (not drawn yet)", () => {
+    renderSignIn();
+    fireEvent.click(screen.getByRole("link", { name: "Use email instead" }));
+
+    fireEvent.click(screen.getByRole("link", { name: "Forgot password?" }));
+
     expect(screen.queryByTestId("guide-signin-screen")).toBeNull();
-    expect(screen.getByRole("checkbox", { name: PRIVACY_LABEL })).toBeTruthy();
+    expect(screen.getByText("Reset your password")).toBeTruthy();
   });
 
   it("switch > given the mix is off > keeps today's page with the boxes on it", () => {
