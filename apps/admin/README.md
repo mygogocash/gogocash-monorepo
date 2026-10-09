@@ -634,9 +634,145 @@ interface Pagination { page, limit, total, totalPages }
 
 ## Deployment
 
-This app lives in a monorepo (`apps/admin`). The wired-up paths are a Docker image
-for Cloud Run, Firebase (App Hosting or static export), and Vercel. See the dedicated
-guides for step-by-step instructions:
+Railway is the configured web-panel host (`railway.json` and the monorepo
+[environment matrix](../../docs/railway-env-matrix.md)). The legacy deployment
+guides below are reference material. The `packages/admin-mcp` Cloudflare Worker
+is a separate operator service; it does not host this dashboard.
+
+### Cloudflare preview: source spike and runtime gate
+
+The admin builds for Cloudflare Workers with OpenNext **1.20.7** and Wrangler
+**4.146.0**. Both are pinned exactly and installed under the repository's normal
+npm policy (`min-release-age=7`, no exception). Next stays **16.3.8**. The
+adapter also moves nine shared AWS SDK/Smithy versions that `apps/api` uses; the
+API media and storage specs pass with them. `wrangler.preview.jsonc` is the
+preview Worker:
+
+- no route
+- `workers_dev` and `preview_urls` off
+- no server inputs in the file
+- `nodejs_compat` and `enable_request_signal`, so the BFF's cancellation (#3416)
+  works
+
+`open-next.config.ts` keeps no persistent caches, because every admin page and
+the BFF are dynamic. Build it with `npm run cloudflare:build -w gogocash-admin`.
+
+**Local runtime evidence (2026-10-09).** The build ran under `wrangler dev`
+(Workers runtime plus the static-assets layer, synthetic upstream and values
+only) with a real Chromium. It passed **21 of 23** acceptance cases, including:
+
+- NextAuth credentials, secure encrypted cookies, CSRF, RBAC, logout and
+  revocation
+- 24 concurrent requests from two sessions
+- 11 MiB and 32 MiB multipart uploads, and 413 above the cap
+- the BFF cookie and private-cache policy
+- browser sign-in with assets
+- cancellation of an upstream that is still streaming when the browser
+  disconnects
+
+The two failures are idle disconnects: the browser leaves while the upstream
+has not answered yet, or has gone quiet. Local `workerd` does not detect a
+client that disconnects on an idle connection, even for a bare Worker with no
+app code, so these two cases need a deployed preview to prove.
+
+No deployed preview URL, hosting or identity change exists. Railway remains the
+current host and rollback path. The approved program's
+[frontend track](../../docs/migration/approved-program.md#f-frontend-track-parallel)
+requires runtime proof before an OpenNext move.
+
+Run the small offline checks from the monorepo root (Node >=24, no install):
+
+```bash
+npm run test:cloudflare-preview -w gogocash-admin
+npm run cloudflare:preview:check -w gogocash-admin
+```
+
+The source preflight prints a structured report and deliberately exits **2**
+when blocked or unverified (**1** on inspection failure). It reads specified
+source files only, never environment files or credentials. The synthetic tests
+exercise existing pure BFF/session helpers with injected fetch functions, no
+network or servers, and no large upload allocation. Passing these checks proves
+those Node helper behaviors only; it does not prove workerd or browser behavior.
+
+| Surface             | Finding and required proof                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Framework/runtime   | Next **16.3.8**, React **19.2.8**, next-auth **4.24.15** and TypeScript **7.0.2**. Next 16.3.8 meets OpenNext **1.20.7**'s Next 16 peer floor (>=16.3.6). The adapter's **Node middleware bundler is experimental and maintainer-unsupported**. Preserve Node `src/proxy.ts`, authentication, recovery allowlist, callback query, legacy redirects and RBAC until deployed workerd proof passes. See the [candidate peer range](https://github.com/opennextjs/opennextjs-cloudflare/blob/%40opennextjs/cloudflare%401.20.7/packages/cloudflare/package.json), [experimental bundler](https://github.com/opennextjs/opennextjs-cloudflare/blob/%40opennextjs/cloudflare%401.20.7/packages/cloudflare/src/cli/build/open-next/bundle-node-middleware.ts) and [Next Proxy runtime](https://nextjs.org/docs/app/api-reference/file-conventions/proxy#runtime). |
+| Toolchain/SSR       | OpenNext **1.20.7** and Wrangler **4.146.0** are pinned in `apps/admin`. The build bundles the Node Proxy and passes TypeScript checking, and it fetches Google Fonts at build time. Preserve App Router and dynamic auth/BFF handlers; Firebase static export removes required server behavior. A Node dev server is insufficient runtime evidence.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Auth/cookies        | Keep NextAuth credentials/JWT, the shared server secret resolver, server-only backend bearer, role/scope claims, API-side permissions, expiry and logout revocation. Use distinct preview-only session material and the exact preview origin. Prove HttpOnly/Secure/SameSite and host/path scope, CSRF, large/chunked session cookies, both remember windows, logout and revoked/expired tokens on workerd. Never enable `ALLOW_MOCK_ADMIN_PASSWORD` on a hosted preview: its explicit opt-in currently overrides a real API URL.                                                                                                                                                                                                                                                                                                                          |
+| Access/identity     | Retain staff Access protection outside NextAuth on every preview path, including assets and API routes. Test missing/invalid/wrong-audience Access identity and customer-versus-admin isolation. Keep `workers_dev` and `preview_urls` false, no PR preview URLs and no Workers Builds. Access alone does not replace application RBAC. No existing Access audience, cookie domain or backend origin allowlist changes are authorized here.                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Backend routing     | Railway's private API hostname is unreachable from Workers. Server login and the BFF both require a reviewed synthetic upstream. Non-Railway `NEXT_PUBLIC_API_URL` fallback can currently accept a production public origin; it is not an isolation gate. Do not point the Worker at live data or bypass `adminUpstreamSafety`. Decide between a synthetic preview service binding and an Access-authenticated BFF upstream. Validate Access identity and reconstruct trusted staff-IP/edge headers for rate limits and audit; the current BFF strips `cf-*`, browser Cookie and Authorization. Never forward browser service-auth credentials. Keep the direct-browser session prototype disabled and preserve the backend refresh Origin gate.                                                                                                           |
+| Assets/cache        | Serve the adapter's generated assets; test static chunks, SVGs, fonts, redirects and base path. Cache immutable `/_next/static/*` only. Prove two sessions cannot share cached HTML, RSC, auth, BFF or admin data; verify cookie-bearing responses and API errors are not cached. Decide whether persistent ISR storage is needed after inspecting the build. Do not add an R2/KV/DO binding merely to make a sample configuration match. Next Images needs a reviewed Images binding or loader, preserving the existing source allowlist; see [image guidance](https://opennext.js.org/cloudflare/howtos/image).                                                                                                                                                                                                                                          |
+| Uploads             | Preserve multipart boundaries and the **32 MiB total BFF body ceiling**. The route buffers with `arrayBuffer`; demonstrate exact bytes, a successful near-limit multipart request, 413 above the ceiling and on truncation, and peak memory/concurrency inside a **128 MB isolate**. Local workerd proved single-request multipart round trips at 11 MiB and exactly 32 MiB, with matching byte counts/digests, 413 above the cap, and no upstream forwarding of a disconnected partial body. Upload concurrency and the deployed isolate memory budget remain unverified. Storage remains backend-owned, with synthetic-only media and no production bucket or credentials.                                                                                                                                                                               |
+| Environment/release | `NEXT_PUBLIC_*` values are build-time inputs; `API_URL`, `NEXTAUTH_URL` and the session secret are server inputs. Never reuse a production build or production session secret. Preserve the env manifest's lane/revision proof and feature-flag defaults. Mock in-memory fixtures are process-local UI fixtures, not persistent backend-contract or data-provenance evidence. Keep `BUILD_FOR_FIREBASE` and `NEXT_PUBLIC_FIREBASE_STATIC` off.                                                                                                                                                                                                                                                                                                                                                                                                             |
+
+#### Local evidence and remaining acceptance
+
+- The 102 targeted auth/BFF/upstream/RBAC tests and the 10 source helper
+  tests pass. The helper tests include the preview Worker config guardrails.
+  Admin lint, TypeScript and the OpenNext build pass.
+- The API media and storage specs (10 suites, 176 tests) pass with the AWS
+  SDK/Smithy versions the adapter brings.
+- **Client cancellation (diagnosed 2026-10-09, local workerd `2026-10-06`):**
+  - When workerd detects the disconnect, the full chain works: an upstream
+    that keeps streaming is cancelled through workerd, OpenNext, Next's route
+    `request.signal` and the BFF fetch.
+  - Local `workerd serve` does not notice a client that disconnects while the
+    connection is idle (before response headers, or a stream that has gone
+    quiet). A bare Worker that passes `request.signal` straight to `fetch`
+    behaves the same way, with no OpenNext or Next code involved.
+  - The two original disconnect cases use an upstream that stays silent for
+    3 s, so on raw workerd they cannot pass, whatever the app code does.
+  - Whether the Cloudflare edge cancels an idle disconnected request needs a
+    deployed preview; that proof is part of the separate deployment approval.
+  - No adapter or runtime change is needed for the BFF fix.
+- **Still unverified:** custom roles across pages and backend calls,
+  large/chunked session cookies, backend token lifetime windows, cold
+  authenticated module-loading
+  races, Images behavior, feature smoke tests, parallel upload memory in the
+  deployed isolate, staff Access identity, trusted upstream transport and
+  rollback receipts. No live data or hosting APIs were used for acceptance.
+- `wrangler.preview.jsonc` and `open-next.config.ts` are in the repository. No
+  deployment, upload or remote cache population has been run.
+- Keep auth/Proxy/RBAC source intact until a reviewed fix and equivalent runtime
+  behavior pass. Do not use the automatic `migrate` command or copy environment
+  files or credentials. Record status/byte counts and PASS/FAIL evidence without
+  bearer, cookie or password values.
+
+#### Deployment dependencies and approval boundary
+
+After the local runtime gate passes, request explicit authorization for **one
+admin web-panel preview Worker**, its exact existing preview origin and
+synthetic backend target. Preview deployment still needs verified data
+provenance, the reviewed upstream transport and trusted-IP contract, a tested
+asset/image/cache configuration, preview-only session material, existing staff
+Access coverage, negative identity tests and a reviewed rollback receipt.
+
+The [P0 credential gate](../../docs/migration/approved-program.md#p0-hard-gate)
+requires evidence that H0 step 3 is complete before **any new Cloudflare
+credential**. A future Depot deployment identity must be scoped to the specified
+preview Worker, with routes/DNS human-held. Provisioning a secret, binding,
+service-auth identity, route, Access policy or deployment is a separate action
+requiring approval; none was created or read here. Depot is the approved delivery
+lane; no workflow was edited or dispatched. PR/commit/push, production hosting,
+DNS changes and production-derived data remain outside this initial task.
+
+#### Rollback
+
+There is nothing deployed to roll back. Discard only this isolated preparation
+if it is rejected. Keep Railway configuration and unrelated work intact.
+
+For a later approved preview move, capture the current preview origin mapping,
+Railway revision/image, build manifest, Access policy and environment names
+before changing a route. Keep the Railway preview available. If auth/RBAC,
+upstream identity, upload memory, cache isolation or asset acceptance fails,
+the authorized operator restores **only the preview** origin mapping to that
+Railway revision, verifies sign-in/401/403 and a synthetic upload, and withdraws
+the failed Worker version. Preserve production and backend state. Cookie/secret
+differences may require preview users to sign in again; never share production
+session material to avoid that. Do not decommission Railway on spike evidence.
+
+The repo also retains deployment references for Docker/Cloud Run, Firebase
+(App Hosting or static export), and Vercel. See the dedicated legacy guides:
 
 - [`DEPLOY_FIREBASE.md`](./DEPLOY_FIREBASE.md) — Firebase App Hosting (frontend + mock API) or static export.
 - [`DEPLOY_VERCEL.md`](./DEPLOY_VERCEL.md) — Vercel deploy.

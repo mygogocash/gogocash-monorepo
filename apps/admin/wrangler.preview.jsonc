@@ -1,0 +1,26 @@
+// Admin web panel on Cloudflare Workers via OpenNext, preview lane
+// (migration track F). Build with `npm run cloudflare:build -w gogocash-admin`.
+//
+// Deploy-ready except for what the owner decides (README "Cloudflare preview"):
+// - no route: attaching the preview admin host moves live staff traffic off
+//   Railway, so it is the approved cutover, not a config default;
+// - no server inputs here: API_URL, NEXTAUTH_URL and the preview-only session
+//   secret are applied as Worker secrets by the program's P1 tooling, after
+//   the P0 hard gate (H0 step 3 / G2) allows a Cloudflare credential;
+// - the upstream is undecided: Workers cannot reach Railway's private API
+//   host, so the BFF needs a reviewed synthetic service binding or an
+//   Access-authenticated upstream first.
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "gogocash-admin-preview",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat", "enable_request_signal"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS",
+  },
+  "observability": { "enabled": false },
+}
