@@ -1,5 +1,5 @@
 import { useRouter } from "expo-router";
-import { useRef, useState, type ReactElement, type ReactNode } from "react";
+import { useContext, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { Image, Pressable, ScrollView, View, useWindowDimensions, type ImageSourcePropType, type RefreshControlProps } from "react-native";
 
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
@@ -14,10 +14,15 @@ import { GuideGradientFill } from "@mobile/design/guide/GuideGradient";
 import { GuideLogoRow, useGuideTopBrands } from "@mobile/design/guide/GuideShops";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE, GUIDE_ROUND, GUIDE_SHADOW, GUIDE_SHOP_BUTTON_STOPS } from "@mobile/design/guide/guideTokens";
+import { ToastContext } from "@mobile/hooks/useToast";
+import { toastErrorMessages } from "@mobile/i18n/toastMessages";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { copyToClipboard } from "@mobile/lib/clipboard";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { translateTrackingDetail } from "@mobile/screens/customerShopDetail/ShopTrackingPeriod";
 import type { ShopDetail } from "@mobile/screens/customerShopDetail/shopDetailModel";
 import { HOME_TOP_BRANDS_HREF } from "@mobile/screens/home/homeSectionFocus";
+import { resolveShopV2CouponAction } from "@mobile/screens/v2/shop/shopV2CouponModel";
 import { ChevronLeft, Clock3, Export, Heart, Percent, SealCheck, ShoppingBag, ShoppingCartSimple, Ticket, type IconComponent } from "@mobile/theme/icons";
 
 import { GUIDE_NAV_CLEARANCE } from "../wallet/WalletGuide";
@@ -145,6 +150,31 @@ function TrackingSteps({ steps }: { steps: ShopDetail["trackingPeriod"] }) {
   );
 }
 
+/**
+ * A drawn coupon card that does what the team's coupon ticket (ShopV2CouponTicket) does:
+ * a visible code copies with the same toast and haptic, a link coupon goes to the screen's
+ * hand-off, and a coupon that is neither is not a working button.
+ */
+function BrandCouponCard({ coupon, logo, onUseCoupon }: { coupon: ShopCoupon; logo: ImageSourcePropType | null; onUseCoupon: (coupon: ShopCoupon) => void }) {
+  const tc = useCopy();
+  // Read like useDailyCheckin does: the app always has a ToastProvider, a bare render may not.
+  const toast = useContext(ToastContext);
+  const action = resolveShopV2CouponAction(coupon);
+  const code = action === "copy" ? coupon.code : null;
+  const copyCode = (value: string) => {
+    void copyToClipboard(value).then((ok) => {
+      if (!ok) {
+        toast?.show(tc(toastErrorMessages.copyFailed), { variant: "error" });
+        return;
+      }
+      playHaptic("valueCopied");
+      toast?.show(tc("Copied to clipboard"));
+    });
+  };
+  const onPress = code ? () => copyCode(code) : action === "use" ? () => onUseCoupon(coupon) : undefined;
+  return <GuideCouponCard coupon={coupon} logo={logo} onPress={onPress} />;
+}
+
 export type BrandGuideBodyProps = {
   readonly cover: ImageSourcePropType | null;
   readonly coupons: readonly ShopCoupon[];
@@ -199,7 +229,7 @@ export function BrandGuideBody({ cover, coupons, dock, isAuthed, onShare, onShop
                 </GText>
               </Chip>
             ) : null}
-            <Pressable accessibilityRole="link" onPress={() => router.push(`/category/${encodeURIComponent(shop.category)}` as never)}>
+            <Pressable accessibilityRole="link" hitSlop={{ bottom: 8, top: 8 }} onPress={() => router.push(`/category/${encodeURIComponent(shop.category)}` as never)}>
               <Chip tone="plain">
                 <CategoryGlyph category={shop.category} color={GUIDE.ink2} iconKey={iconKeys[shop.category]} size={16} />
                 <GText color={GUIDE.ink2} numberOfLines={1} size={14}>
@@ -225,7 +255,7 @@ export function BrandGuideBody({ cover, coupons, dock, isAuthed, onShare, onShop
             <GuideSection action={{ label: tc("See all"), onPress: () => router.push("/coupons") }} title={tc("{brand} coupons", { brand: shop.brand })}>
               <ScrollView contentContainerStyle={{ gap: 12, paddingRight: 16 }} horizontal showsHorizontalScrollIndicator={false} style={{ marginRight: -16 }}>
                 {coupons.map((coupon) => (
-                  <GuideCouponCard coupon={coupon} key={coupon.id} logo={logo} onPress={() => onUseCoupon(coupon)} />
+                  <BrandCouponCard coupon={coupon} key={coupon.id} logo={logo} onUseCoupon={onUseCoupon} />
                 ))}
               </ScrollView>
             </GuideSection>

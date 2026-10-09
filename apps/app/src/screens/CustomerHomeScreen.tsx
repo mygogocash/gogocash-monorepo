@@ -969,6 +969,8 @@ export const CustomerHomeScreen = memo(function CustomerHomeScreen() {
                       : mobileTabletGoLinkCovered ? "Show GoLink banner" : "Cover GoLink banner"
                   )}
                   accessibilityRole="button"
+                  // Design guide: the drawn 32 circle still answers a 44 touch.
+                  hitSlop={homeGuide ? 6 : undefined}
                   onPress={toggleMobileTabletGoLinkCovered}
                   pressScale={motion.scale.subtlePress}
                   style={[

@@ -43,7 +43,8 @@ describe("Quest from the design guide (owner approved, 2026-10-08)", () => {
     const title = await screen.findByTestId("guide-quest-title");
     expect(title.textContent).toBe("Shop & Get Bonus");
     expect(getComputedStyle(title).fontSize).toBe("22px");
-    expect(screen.getByText(/^GoGoQuest · \d+ days left$/)).toBeTruthy();
+    // Real clock: the last two days of a month read '1 day left' / 'Last day of this round'.
+    expect(screen.getByText(/^GoGoQuest · (\d+ days left|1 day left|Last day of this round)$/)).toBeTruthy();
   });
 
   it("tabs > given the band > then ranking, tasks and how-to-earn sit in the drawn order", async () => {

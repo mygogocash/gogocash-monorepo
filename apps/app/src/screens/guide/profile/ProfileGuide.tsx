@@ -56,12 +56,12 @@ const ICON_BY_LABEL: Record<string, IconComponent> = {
   "Connect with GoGoCash": Globe,
   FAQs: HelpCircle,
   "GoGoCash Terms and Conditions": FileText,
+  "GoGoCash updates": Megaphone,
   "GoGoQuest History": Trophy,
   "Missing Orders": FileText,
   "My Rating Score": Star,
   "My Wallet": Wallet,
   "Personal Information": IdentificationCard,
-  Updates: Megaphone,
   "Withdraw Methods": Landmark,
 };
 
@@ -169,7 +169,12 @@ function RecommendedShops() {
   if (shops.length === 0) return null;
   return (
     <View style={{ gap: 12 }}>
-      <Pressable accessibilityRole="button" onPress={() => router.push("/shops")} style={{ alignItems: "center", flexDirection: "row", justifyContent: "space-between" }}>
+      <Pressable
+        accessibilityRole="button"
+        hitSlop={{ bottom: 11, top: 11 }}
+        onPress={() => router.push("/shops")}
+        style={{ alignItems: "center", flexDirection: "row", justifyContent: "space-between" }}
+      >
         <GText accessibilityRole="header" bold size={16}>
           {tc("Recommended for you")}
         </GText>
@@ -214,6 +219,8 @@ export function ProfileGuidePage({
   const helpCenter = items.find((item) => item.label === "Help Center");
   const accountSetting = items.find((item) => item.label === "Account Setting");
   const open = (item: GuideProfileItem) => (item.external ? openExternalUrl(item.href) : router.push(item.href as never));
+  // A shortcut stands in for its menu row, so it shows only where the market's gates kept that row.
+  const kept = (href: string) => items.some((item) => item.href === href);
   return (
     <View style={{ backgroundColor: GUIDE.white, paddingBottom: GUIDE_NAV_CLEARANCE }}>
       <GuideTintTop
@@ -265,9 +272,9 @@ export function ProfileGuidePage({
           style={{ borderBottomColor: GUIDE.line, borderBottomWidth: 1, flexDirection: "row", paddingBottom: 20 }}
           testID="guide-profile-shortcuts"
         >
-          <Shortcut icon={Bell} label={tc("Activity")} onPress={() => router.push("/activity")} />
+          {kept("/activity") ? <Shortcut icon={Bell} label={tc("Activity")} onPress={() => router.push("/activity")} /> : null}
           <Shortcut icon={Heart} label={tc("Saved brands")} onPress={() => router.push("/favorite")} />
-          <Shortcut icon={ShieldCheck} label="GoGoTrack" onPress={() => router.push("/gototrack")} />
+          {kept("/gototrack") ? <Shortcut icon={ShieldCheck} label="GoGoTrack" onPress={() => router.push("/gototrack")} /> : null}
           <Shortcut icon={Headset} label={tc("Help")} onPress={() => (helpCenter ? open(helpCenter) : router.push("/faqs"))} />
         </View>
         <InviteCard />

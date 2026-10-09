@@ -104,6 +104,8 @@ export function GuideSegmented<T extends string>({
           <Pressable
             accessibilityRole="tab"
             accessibilityState={{ selected: on }}
+            // 36 drawn + 4 above and below = a 44 touch (pick 1); no side slop, so a tap never lands on the next tab.
+            hitSlop={{ bottom: 4, top: 4 }}
             key={option.value}
             onPress={() => onChange(option.value)}
             style={[

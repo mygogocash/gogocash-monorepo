@@ -22,10 +22,26 @@ export function questRound(window: Pick<QuestWindow, "endPath" | "startPath"> | 
   return { end: new Date(now.getFullYear(), now.getMonth() + 1, 0), start: new Date(now.getFullYear(), now.getMonth(), 1) };
 }
 
-/** Whole days from today to the last day of the round. */
+/**
+ * Whole days from today to the round's last day (the end date counts): 0 on the
+ * last day, below 0 once the round is over — the same cases the team's Quest
+ * page tells apart (formatQuestDaysLeft).
+ */
 export function questDaysLeft(round: QuestRound, now: Date): number {
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  return Math.max(0, Math.round((round.end.getTime() - today.getTime()) / DAY_MS));
+  return Math.round((round.end.getTime() - today.getTime()) / DAY_MS);
+}
+
+/**
+ * The band's days-left line, as English copy for tc() plus its values. Same
+ * cases as the team's Quest page (formatQuestDaysLeft): over, last day, one
+ * day, many — so the last day never reads "0 days left".
+ */
+export function questDaysLeftLine(daysLeft: number): { text: string; values?: { days: number } } {
+  if (daysLeft < 0) return { text: "GoGoQuest · This round has ended" };
+  if (daysLeft === 0) return { text: "GoGoQuest · Last day of this round" };
+  if (daysLeft === 1) return { text: "GoGoQuest · 1 day left" };
+  return { text: "GoGoQuest · {days} days left", values: { days: daysLeft } };
 }
 
 /** How far along the round today is (0–1), for the start → end line. */
@@ -134,6 +150,32 @@ export function questMonthBars(points: readonly number[]): Array<{ current: bool
     height: top > 0 ? Math.floor((Math.max(0, value) / top) * QUEST_MONTH_BAR_MAX) : 0,
     points: value,
   }));
+}
+
+/** The chart shows the last four months, as drawn. */
+const QUEST_MONTH_BAR_COUNT = 4;
+
+/**
+ * Points-by-month bars from the member's per-quest totals (key "<start>_<end>",
+ * dates as YYYY-MM-DD). The API sends them in no set order and can send two
+ * quests from one month, so: the last four by start date, oldest first; this
+ * round's bar found by its own dates, not by being last; one key per bar.
+ */
+export function questMonthChart(
+  rows: ReadonlyArray<{ key: string; points: number }>,
+  roundStartPath: string | null,
+): Array<{ current: boolean; height: number; key: string; month: number; points: number }> {
+  const shown = [...rows].sort((a, b) => a.key.localeCompare(b.key)).slice(-QUEST_MONTH_BAR_COUNT);
+  const bars = questMonthBars(shown.map((row) => row.points));
+  return shown.map((row, index) => {
+    const twinsBefore = shown.slice(0, index).filter((other) => other.key === row.key).length;
+    return {
+      ...bars[index],
+      current: roundStartPath !== null && row.key.startsWith(`${roundStartPath}_`),
+      key: twinsBefore > 0 ? `${row.key}#${twinsBefore}` : row.key,
+      month: fromPath(row.key.slice(0, 10))?.getMonth() ?? 0,
+    };
+  });
 }
 
 /** How much of the split bar is shopping (the rest is tasks). */

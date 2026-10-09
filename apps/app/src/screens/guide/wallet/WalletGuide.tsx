@@ -3,6 +3,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { useIntl } from "react-intl";
 
+import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountResourceState";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import {
   formatWalletTxBrand,
@@ -11,8 +12,10 @@ import {
   mapListCheckToWalletTxRows,
   type WalletTxRow,
 } from "@mobile/api/walletTransactions";
+import { isWalletResourceBlocking } from "@mobile/api/walletTypes";
 import { openExternalUrl } from "@mobile/components/openExternalUrl";
 import { getMobileEnv } from "@mobile/config/env";
+import { filterHiddenProfileMenuItems } from "@mobile/config/featureFlags";
 import {
   GuideCopyPill,
   GuideMoneyCard,
@@ -34,6 +37,7 @@ import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
 import { webLineOfficialFab } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { useSessionAppChrome } from "@mobile/navigation/appChrome";
 import {
   ArrowRight,
   CalendarDays,
@@ -81,20 +85,25 @@ const KIND_ICON: Record<WalletRowKind, IconComponent> = {
   withdraw: Landmark,
 };
 
-/** The member's rows; in a fixture build, the drawing's sample rows dated back from today. */
-export function useWalletGuideRows(): readonly WalletTxRow[] {
+/**
+ * The member's rows; in a fixture build, the drawing's sample rows dated back
+ * from today. The resource rides along so a page can tell "still loading" or
+ * "could not load" apart from a month that is really empty.
+ */
+export function useWalletGuideRows() {
   const fixtures = getMobileEnv().accountDataSource === "fixtures";
   const resource = useCustomerAccountResource({
     enabled: !fixtures,
     fixtureData: [] as WalletTxRow[],
     resourceId: "walletTransactions",
   });
-  return useMemo(() => {
+  const rows = useMemo<readonly WalletTxRow[]>(() => {
     if (fixtures) return guideWalletSampleRows(new Date());
     return Array.isArray(resource.data)
       ? (resource.data as WalletTxRow[])
       : mapListCheckToWalletTxRows(resource.data);
   }, [fixtures, resource.data]);
+  return { resource, rows };
 }
 
 function useWalletLocale() {
@@ -123,6 +132,8 @@ export function WalletGuideControls({
   const tc = useCopy();
   const locale = useWalletLocale();
   const [picking, setPicking] = useState(false);
+  // Each open starts a fresh sheet from the pill's month, so a cancelled pick never comes back.
+  const [opens, setOpens] = useState(0);
   return (
     <>
       <GuideSegmented<WalletGuideTab>
@@ -143,10 +154,14 @@ export function WalletGuideControls({
         <GuidePill
           icon={CalendarDays}
           label={walletMonthLabel(filter.year, filter.month, locale)}
-          onPress={() => setPicking(true)}
+          onPress={() => {
+            setOpens((count) => count + 1);
+            setPicking(true);
+          }}
         />
       </View>
       <WalletMonthSheet
+        key={opens}
         onClose={() => setPicking(false)}
         onPick={(year, month) => {
           setFilter({ ...filter, month, year });
@@ -185,6 +200,7 @@ function WalletMonthSheet({
             <Pressable
               accessibilityRole="button"
               accessibilityState={{ selected: on }}
+              hitSlop={{ bottom: 4, top: 4 }}
               key={y}
               onPress={() => {
                 setYear(y);
@@ -214,7 +230,7 @@ function WalletMonthSheet({
           const on = m === month && !future;
           return (
             <Pressable
-              accessibilityLabel={`${walletMonthShort(m, "en")} ${year}`}
+              accessibilityLabel={`${walletMonthShort(m, locale)} ${year}`}
               accessibilityRole="button"
               accessibilityState={{ disabled: future, selected: on }}
               disabled={future}
@@ -492,8 +508,13 @@ export function WalletGuidePage({
 }) {
   const tc = useCopy();
   const router = useRouter();
+  const chrome = useSessionAppChrome();
   const { filter, setFilter } = useWalletGuideFilter();
   const shown = filterWalletRows(rows, filter);
+  // Same market gate as the Profile menu's missing-order entry.
+  const showMissingOrder =
+    filterHiddenProfileMenuItems([{ href: "/missing-orders" }], chrome.features)
+      .length > 0;
   return (
     <View
       style={{
@@ -629,13 +650,15 @@ export function WalletGuidePage({
         </GuideSection>
         <GuideSection title={tc("Need help?")}>
           <View>
-            <GuideMenuRow
-              end={ExternalLink}
-              endSize={20}
-              icon={FileText}
-              label={tc("Report a missing order")}
-              onPress={() => router.push("/missing-orders")}
-            />
+            {showMissingOrder ? (
+              <GuideMenuRow
+                end={ExternalLink}
+                endSize={20}
+                icon={FileText}
+                label={tc("Report a missing order")}
+                onPress={() => router.push("/missing-orders")}
+              />
+            ) : null}
             <GuideMenuRow
               end={ExternalLink}
               endSize={20}
@@ -667,9 +690,11 @@ export function WalletGuideAllTransactions({
   const tc = useCopy();
   const router = useRouter();
   const locale = useWalletLocale();
-  const rows = useWalletGuideRows();
+  const { resource, rows } = useWalletGuideRows();
   const { filter, setFilter } = useWalletGuideFilter(initial);
   const shown = filterWalletRows(rows, filter);
+  // Same hold as the Wallet page: no "No transactions" until the list has loaded.
+  const blocked = isWalletResourceBlocking(resource.status);
   return (
     <View
       style={{
@@ -702,7 +727,13 @@ export function WalletGuideAllTransactions({
         <View style={{ gap: 4 }}>
           <WalletGuideControls filter={filter} setFilter={setFilter} />
         </View>
-        {shown.length === 0 ? (
+        {blocked ? (
+          <CustomerAccountResourceState
+            embedded
+            resource={resource}
+            resourceLabel="wallet transactions"
+          />
+        ) : shown.length === 0 ? (
           <GuideEmptyState
             icon={CalendarDays}
             line={tc("Try another month")}

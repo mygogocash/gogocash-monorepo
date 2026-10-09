@@ -17,7 +17,7 @@ import { ChevronLeft, CoinVertical } from "@mobile/theme/icons";
 import { GUIDE_NAV_CLEARANCE } from "../wallet/WalletGuide";
 import { walletLocale, walletMonthShort, walletShortDate, type WalletGuideLocale } from "../wallet/walletGuideModel";
 import { QuestBand, QuestRankRow, QuestRanksSheet, QuestSeeAllRow, QuestSheet } from "./QuestGuideParts";
-import { groupNumber, questMonthBars, questRound, questShopShare, readQuestNumber } from "./questGuideModel";
+import { groupNumber, questMonthBars, questMonthChart, questRound, questShopShare, readQuestNumber } from "./questGuideModel";
 
 /** Preview build only: the drawing's four months (the API returns none without a signed-in member). */
 const SAMPLE_MONTH_POINTS = [640, 980, 1120, 1250] as const;
@@ -115,11 +115,11 @@ function ResultCard({ endLabel, pointsValue, rankValue, spending, tasks }: { end
 }
 
 /** Points by month: 206 box as drawn (176 inside + padding + edge), 40 bars (Tint; this round Green), value over, month under. */
-function MonthBars({ bars }: { bars: ReadonlyArray<{ current: boolean; height: number; label: string; points: number }> }) {
+function MonthBars({ bars }: { bars: ReadonlyArray<{ current: boolean; height: number; key: string; label: string; points: number }> }) {
   return (
     <View style={{ alignItems: "flex-end", borderColor: GUIDE.line, borderRadius: 16, borderWidth: 1, flexDirection: "row", height: 206, paddingBottom: 12, paddingHorizontal: 12, paddingTop: 16 }}>
       {bars.map((bar) => (
-        <View key={bar.label} style={{ alignItems: "center", flex: 1, gap: 8 }} testID="guide-quest-month-bar">
+        <View key={bar.key} style={{ alignItems: "center", flex: 1, gap: 8 }} testID="guide-quest-month-bar">
           <GText bold color={bar.current ? GUIDE.ink : GUIDE.ink2} size={12}>
             {groupNumber(bar.points)}
           </GText>
@@ -157,20 +157,16 @@ export function QuestGuideHistoryPage() {
   }));
   const end = isRound ? questRound(roundWindow, new Date()).end : fromPath(picked.window?.endPath);
   const now = new Date();
-  const monthRows = sample
-    ? SAMPLE_MONTH_POINTS.map((points, index) => ({
-        isRound: index === SAMPLE_MONTH_POINTS.length - 1,
+  const monthBars = sample
+    ? questMonthBars(SAMPLE_MONTH_POINTS).map((bar, index) => ({
+        ...bar,
+        key: `sample:${index}`,
         month: (now.getMonth() - (SAMPLE_MONTH_POINTS.length - 1 - index) + 12) % 12,
-        points,
       }))
-    : sums.rows.slice(-4).map((row) => ({
-        isRound: Boolean(roundWindow) && row.key.startsWith(`${roundWindow?.startPath}_`),
-        month: fromPath(row.key)?.getMonth() ?? 0,
-        points: row.points,
-      }));
-  const bars = questMonthBars(monthRows.map((row) => row.points)).map((bar, index) => ({
+    : questMonthChart(sums.rows, roundWindow?.startPath ?? null);
+  const bars = monthBars.map((bar) => ({
     ...bar,
-    label: monthRows[index].isRound ? tc("This round") : walletMonthShort(monthRows[index].month, loc),
+    label: bar.current ? tc("This round") : walletMonthShort(bar.month, loc),
   }));
   const goBack = () => (router.canGoBack() ? router.back() : router.replace("/quest"));
   return (

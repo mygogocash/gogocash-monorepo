@@ -25,7 +25,7 @@ import { QUEST_GUIDE_TITLE, QuestBand, QuestRanksSheet, QuestSheet } from "./Que
 import { QuestHowBand, QuestHowSheet } from "./QuestGuideHow";
 import { QuestRankingBand, QuestRankingSheet, type QuestGuideMine } from "./QuestGuideRanking";
 import { QuestTasksBand, QuestTasksSheet } from "./QuestGuideTasks";
-import { questDaysLeft, questGuideSampleTasks, questGuideTaskFromRow, questRound, questRoundProgress, type QuestGuideTask } from "./questGuideModel";
+import { questDaysLeft, questDaysLeftLine, questGuideSampleTasks, questGuideTaskFromRow, questRound, questRoundProgress, type QuestGuideTask } from "./questGuideModel";
 
 export type QuestGuideTab = "leaderboard" | "tasks" | "how-to-win";
 
@@ -34,11 +34,12 @@ function QuestHeader({ daysLeft }: { daysLeft: number }) {
   const tc = useCopy();
   const router = useRouter();
   const inviteLink = useReferralInviteLink();
+  const line = questDaysLeftLine(daysLeft);
   return (
     <View style={{ alignItems: "center", flexDirection: "row", justifyContent: "space-between" }}>
       <View style={{ flex: 1, minWidth: 0 }}>
         <GText color={GUIDE.onBandWords} size={12}>
-          {tc("GoGoQuest · {days} days left", { days: daysLeft })}
+          {tc(line.text, line.values)}
         </GText>
         <GText accessibilityRole="header" bold color={GUIDE.white} numberOfLines={1} size={22} testID="guide-quest-title">
           {QUEST_GUIDE_TITLE}

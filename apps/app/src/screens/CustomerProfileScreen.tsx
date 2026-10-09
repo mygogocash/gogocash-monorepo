@@ -64,6 +64,9 @@ import { useSyncProfileSessionFields } from "@mobile/hooks/useSyncProfileSession
 import { useLegalProfileMenuItems } from "@mobile/legal/legalNavigation";
 import { ProfileGuidePage, type GuideProfileItem } from "@mobile/screens/guide/profile/ProfileGuide";
 
+/** The feed's own page title, which the catalog already carries in Thai and Vietnamese (a bare "Updates" has none). */
+const UPDATES_ROW_LABEL = "GoGoCash updates";
+
 export function CustomerProfileScreen() {
   const styles = useThemedStyles(createProfileScreenStyles);
   const { colors } = useTheme();
@@ -137,7 +140,7 @@ export function CustomerProfileScreen() {
       label: item.label,
     }));
     if (isDesignMixOn("supportChat") && isSupportChatEnabled()) guideItems.push({ beta: true, external: false, href: "/wallet/support", label: "Chat with us" });
-    if (isDesignMixOn("updatesHub") && isChatHubEnabled()) guideItems.push({ beta: true, external: false, href: "/wallet/updates", label: "Updates" });
+    if (isDesignMixOn("updatesHub") && isChatHubEnabled()) guideItems.push({ beta: true, external: false, href: "/wallet/updates", label: UPDATES_ROW_LABEL });
     return (
       <AccountPageShell
         activeRouteId="profile"
@@ -260,7 +263,7 @@ export function CustomerProfileScreen() {
                 external={false}
                 href="/wallet/updates"
                 icon={getProfileMenuIcon("Updates")}
-                label="Updates"
+                label={UPDATES_ROW_LABEL}
                 showBeta
               />
             ) : null}

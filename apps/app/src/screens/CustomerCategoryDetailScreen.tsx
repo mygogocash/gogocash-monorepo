@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "expo-router";
+import { isDesignMixOn } from "@mobile/design/designMix";
 import { CategoryGlyph } from "@mobile/components/CategoryGlyph";
 import {
   Platform,
@@ -92,8 +93,10 @@ export function CustomerCategoryDetailScreen({ categoryName }: { categoryName?: 
   const desktopFooterHorizontalOffset = getDesktopShellOffset(width);
   const isDesktop = homeLayout.isDesktop;
   const showBottomNav = !isDesktop;
+  // The design guide's glass bar stays outside the scroll area: react-native-web's
+  // ScrollView would carry a fixed bar along with the list.
   const webBottomNavInScroll =
-    showBottomNav && Platform.OS === "web";
+    showBottomNav && Platform.OS === "web" && !isDesignMixOn("guideDock");
   const category = safeDecodeCategoryName(categoryName);
   const [searchQuery, setSearchQuery] = useState("");
   // #437 — default Sort by to All (unforced catalog order), not Highest Cashback.

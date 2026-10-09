@@ -9,7 +9,10 @@ import { walletLocale, walletShortDate } from "@mobile/screens/guide/wallet/wall
 import { GText } from "./GuideText";
 import { GUIDE } from "./guideTokens";
 
-/** Coupon card (guide 5): 148 × 168, 16 corners, the deal in 20 Bold, its name, the brand logo and "ถึง 12 ต.ค.". */
+/**
+ * Coupon card (guide 5): 148 × 168, 16 corners, the deal in 20 Bold, its name, the brand logo and "ถึง 12 ต.ค.".
+ * Without `onPress` it looks the same but is a disabled button: a coupon nobody can use yet.
+ */
 export function GuideCouponCard({
   coupon,
   logo,
@@ -18,7 +21,7 @@ export function GuideCouponCard({
 }: {
   coupon: ShopCoupon;
   logo: ImageSourcePropType | null;
-  onPress: () => void;
+  onPress?: () => void;
   tint?: string;
 }) {
   const tc = useCopy();
@@ -34,6 +37,7 @@ export function GuideCouponCard({
   return (
     <Pressable
       accessibilityRole="button"
+      disabled={!onPress}
       onPress={onPress}
       style={{ backgroundColor: tint, borderRadius: 16, flexShrink: 0, height: 168, justifyContent: "space-between", padding: 12, width: 148 }}
     >
