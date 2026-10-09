@@ -55,6 +55,11 @@ export function walletMonthLabel(year: number, month: number, locale: WalletGuid
   return `${MONTHS_LONG[locale][month]} ${year}`;
 }
 
+/** "กุมภาพันธ์" / "February" — also the age check's month wheel. */
+export function walletMonthLong(month: number, locale: WalletGuideLocale): string {
+  return MONTHS_LONG[locale][month] ?? "";
+}
+
 export function walletMonthShort(month: number, locale: WalletGuideLocale): string {
   return MONTHS_SHORT[locale][month] ?? "";
 }

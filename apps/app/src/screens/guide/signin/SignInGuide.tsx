@@ -36,6 +36,7 @@ import { SignInCountrySheet } from "./SignInCountrySheet";
 import { SignInAgreeSheet } from "./SignInAgreeSheet";
 import { SignInCodeStep, type SignInCodeProps } from "./SignInCodeStep";
 import { SignInEmailFields, type SignInEmailProps } from "./SignInEmailFields";
+import { SignInResetStep, type SignInResetProps } from "./SignInResetStep";
 import { isSignInAgreed } from "./signInGuideModel";
 
 /** Switch B (owner 2026-10-09): members sign in, new members sign up. */
@@ -49,6 +50,8 @@ export type SignInGuideProps = {
   /** Phone, or email + password in its place (canvas email A). */
   method: "phone" | "email";
   email: SignInEmailProps;
+  /** "Forgot password?" swaps the page for its own step (canvas reset A); null otherwise. */
+  reset: SignInResetProps | null;
   /** The phone page, or the code step after it. */
   phase: "phone" | "otp";
   code: SignInCodeProps;
@@ -117,6 +120,7 @@ export function SignInGuide({
   phone,
   providers,
   recaptchaModal,
+  reset,
   startTab,
 }: SignInGuideProps) {
   const tc = useCopy();
@@ -138,6 +142,8 @@ export function SignInGuide({
     email.onModeChange(next === "new");
   };
 
+  const step = reset ? "reset" : phase;
+
   const run = (action: Held) => {
     if (action.kind === "phone") phone.onSubmit();
     else if (action.kind === "email") email.onSubmit();
@@ -152,7 +158,11 @@ export function SignInGuide({
     <View
       style={styles.root}
       testID={
-        phase === "otp" ? "guide-signin-code-root" : "guide-signin-screen"
+        step === "reset"
+          ? "guide-signin-reset-root"
+          : step === "otp"
+            ? "guide-signin-code-root"
+            : "guide-signin-screen"
       }
     >
       <KeyboardAwareScreen
@@ -161,13 +171,15 @@ export function SignInGuide({
           styles.page,
           {
             paddingBottom: insets.bottom + 40,
-            paddingTop: insets.top + (phase === "otp" ? 16 : 32),
+            paddingTop: insets.top + (step === "phone" ? 32 : 16),
           },
         ]}
         scrollRef={pageScrollRef}
         showsVerticalScrollIndicator={false}
       >
-        {phase === "otp" ? (
+        {reset ? (
+          <SignInResetStep reset={reset} title={verb} />
+        ) : phase === "otp" ? (
           <SignInCodeStep code={code} title={verb} />
         ) : (
           <>

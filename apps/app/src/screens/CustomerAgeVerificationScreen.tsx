@@ -1,11 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "expo-router";
 import Svg, { Defs, LinearGradient, Path, Stop } from "react-native-svg";
 import {
   LockKeyhole as LockKeyholeIcon,
 } from "@mobile/theme/icons";
 import { Text } from "@mobile/theme/AppText";
 import { useMemo, useRef, useState, type ReactNode } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { planAgeVerificationSubmit } from "@mobile/account/ageVerification";
 import { persistVerifiedBirthdate } from "@mobile/account/ageVerificationResource";
@@ -16,6 +17,8 @@ import { BirthDateField } from "@mobile/components/BirthDateField";
 import { resolveMobileSessionIdentity } from "@mobile/auth/session";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { getMobileEnv } from "@mobile/config/env";
+import { isDesignMixOn } from "@mobile/design/designMix";
+import { mobileShellLayout } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { haptics } from "@mobile/lib/haptics";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
@@ -26,6 +29,7 @@ import {
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
+import { AgeGuide } from "@mobile/screens/guide/age/AgeGuide";
 
 /* The profile menu label for this route — see profile-menu-headline-parity. */
 const pdpaAgeVerifyTitle = "Age Verification";
@@ -145,6 +149,8 @@ export function CustomerAgeVerificationScreen() {
   const tc = useCopy();
   const env = useMemo(() => getMobileEnv(), []);
   const queryClient = useQueryClient();
+  const router = useRouter();
+  const { width } = useWindowDimensions();
   const sessionSnapshot = useMobileSessionSnapshot();
   const snapshotIdentity = resolveMobileSessionIdentity(sessionSnapshot);
   const formOwnerRef = useRef(snapshotIdentity);
@@ -241,6 +247,23 @@ export function CustomerAgeVerificationScreen() {
     setMessage(pdpaAgeVerifySaving);
     void persistVerification(plan.storedBirthdate);
   };
+
+  // Local design mix: the age check, design B (owner, 2026-10-09) — the same rule and save.
+  if (width < mobileShellLayout.desktopBreakpoint && isDesignMixOn("guideAge")) {
+    return (
+      <AgeGuide
+        busy={status === "saving"}
+        disabled={!formReady}
+        isError={isErrorTone}
+        message={resolvedMessage}
+        onBack={() => router.navigate("/profile")}
+        onChange={setBirthDate}
+        onVerify={submit}
+        value={birthDate}
+        verifiedDate={isVerified && fieldValue ? fieldValue : null}
+      />
+    );
+  }
 
   return (
     /*

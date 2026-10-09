@@ -2097,5 +2097,22 @@
   "guideNewMemberPayoutUse": "Dùng phương thức này khi rút tiền hoàn",
   "guideNewMemberGoHome": "Về trang chủ",
   "guideSignInShowPassword": "Hiện mật khẩu",
-  "guideSignInHidePassword": "Ẩn mật khẩu"
+  "guideSignInHidePassword": "Ẩn mật khẩu",
+  "guideResetLinkNewPassword": "Mật khẩu mới",
+  "guideResetLinkFor": "Cho {email}",
+  "guideResetLinkSave": "Lưu mật khẩu mới",
+  "guideResetLinkUpdated": "Đã cập nhật mật khẩu",
+  "guideResetLinkNextTime": "Dùng mật khẩu này cho lần đăng nhập tới.",
+  "guideResetLinkDead": "Liên kết này đã hết hạn hoặc đã được sử dụng",
+  "guideResetLinkAskAgain": "Yêu cầu liên kết mới",
+  "guideMethodWhere": "Chúng tôi nên chuyển tiền hoàn của bạn đến đâu?",
+  "guideMethodPromptPaySub": "Dùng số điện thoại hoặc số căn cước",
+  "guideMethodBankSub": "Chuyển vào tài khoản ngân hàng của bạn",
+  "guideMethodCryptoSub": "Chuyển vào ví tiền mã hóa của bạn",
+  "guideMethodBankAccount": "Tài khoản ngân hàng",
+  "guideMethodChooseBank": "Chọn ngân hàng",
+  "guideMethodSearchBanks": "Tìm ngân hàng",
+  "guideAgeDay": "Ngày",
+  "guideAgeYear": "Năm",
+  "guideAgeEmpty": "Ngày / Tháng / Năm"
 }

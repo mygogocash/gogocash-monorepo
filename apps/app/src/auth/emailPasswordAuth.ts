@@ -1,8 +1,10 @@
 import {
+  confirmPasswordReset,
   createUserWithEmailAndPassword,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   updatePassword,
+  verifyPasswordResetCode,
 } from "firebase/auth";
 import { Platform } from "react-native";
 
@@ -133,6 +135,48 @@ async function sendEmailPasswordResetOnce(email: string): Promise<void> {
 
   assertConfigured();
   await sendPasswordResetEmail(getClientAuth(), email);
+}
+
+/**
+ * The page a reset email's link opens: check the link's one-time code first
+ * (resolves to the account's email; Firebase rejects an expired or used code),
+ * then set the new password with it. Neither signs anyone in.
+ */
+export function checkPasswordResetCode(code: string): Promise<string> {
+  return runAuthProviderLifecycle(() => checkPasswordResetCodeOnce(code));
+}
+
+async function checkPasswordResetCodeOnce(code: string): Promise<string> {
+  if (Platform.OS !== "web") {
+    const { auth, nativeAuth } = await getNativeAuthContext();
+    return nativeAuth.verifyPasswordResetCode(auth, code);
+  }
+
+  assertConfigured();
+  return verifyPasswordResetCode(getClientAuth(), code);
+}
+
+export function setPasswordFromResetCode(
+  code: string,
+  newPassword: string,
+): Promise<void> {
+  return runAuthProviderLifecycle(() =>
+    setPasswordFromResetCodeOnce(code, newPassword),
+  );
+}
+
+async function setPasswordFromResetCodeOnce(
+  code: string,
+  newPassword: string,
+): Promise<void> {
+  if (Platform.OS !== "web") {
+    const { auth, nativeAuth } = await getNativeAuthContext();
+    await nativeAuth.confirmPasswordReset(auth, code, newPassword);
+    return;
+  }
+
+  assertConfigured();
+  await confirmPasswordReset(getClientAuth(), code, newPassword);
 }
 
 /**
