@@ -36,9 +36,19 @@ npx wrangler dev --config wrangler.preview.jsonc --ip 127.0.0.1 --port 8795 \
 
 `ORIGIN_BASE` points the gateway at a test origin; on a real route the origin is the same hostname.
 
+### Against the preview API (2026-10-10, read-only)
+
+With `ORIGIN_BASE:https://api-preview.gogocash.co`, each check compared the gateway's response with a direct call:
+
+- **`GET /health` and `GET /health/ready`:** byte-identical bodies and the same status.
+- **`GET /app-chrome?market=TH` and `market=VN`:** identical after decompression.
+- **CORS preflights:** the allowed origin (`https://preview.gogocash.co`) returned 204 with the same `Access-Control-Allow-Origin`; an unknown origin returned 404 both ways.
+
+One difference is not the gateway's. A client that sends no `Accept-Encoding` gets `Content-Encoding: gzip` through the Worker, but plain text direct. The Workers runtime always shows the Worker `Accept-Encoding: br, gzip`, whatever the client sent, and encodes the response for the client itself. The gateway cannot see or pin the client's choice. HTTP allows gzip here, since no header means any coding is acceptable. Simple callers that read the body without decompressing would still break: uptime checks, or webhook senders that log the reply. The spike checks this on Cloudflare's edge.
+
 ## Preview deploy (not done; needs the owner)
 
 1. **Gate.** The program's P0 hard gate allows no new Cloudflare credential until H0 step 3 (G2) passes. Then the P1 delivery tooling (Depot `workers-deploy`, `cloudflare-apply-secrets.sh` for `CF_EDGE_SECRET`) applies.
-2. **Spike on a throwaway host** with `ORIGIN_BASE` set to the preview origin. Check the client IP, signed Stripe and RevenueCat webhooks, an Involve postback, a 10 MB multipart upload, a 25 s mint, and `CF-Connecting-IP` on the admin BFF and admin-mcp paths. Gateway overhead must be p95 ≤ 10 ms.
+2. **Spike on a throwaway host** with `ORIGIN_BASE` set to the preview origin. Check the client IP, signed Stripe and RevenueCat webhooks, an Involve postback, a 10 MB multipart upload, a 25 s mint, `CF-Connecting-IP` on the admin BFF and admin-mcp paths, and the encoding a client gets when it sends no `Accept-Encoding` (see above). Gateway overhead must be p95 ≤ 10 ms.
 3. **Route** the preview API hostname to the gateway (owner-approved). Exit: 7 days of 100% of preview API traffic with 0 gateway 5xx.
 4. **Roll back** by deleting the route. Traffic returns to the origin within seconds.
