@@ -1,0 +1,108 @@
+// gogocash-gateway: pass-through stage (migration program P2/W0). The Worker
+// entry is worker.mjs; this module holds the logic so it can export helpers
+// (a Worker's main module may only export handlers).
+//
+// Sits on the API hostnames and forwards every request to the NestJS origin
+// unchanged, except for the headers the origin must be able to trust:
+// - client-IP headers a caller could forge are dropped and rebuilt from
+//   Cloudflare's own `cf-connecting-ip` (pinned into x-real-ip and
+//   x-forwarded-for);
+// - the edge-proof header (`CF_EDGE_HEADER`, default x-edge-auth) is dropped
+//   and re-injected from the CF_EDGE_SECRET Worker secret, which is how
+//   apps/api's rate-limit guard tells edge traffic from direct-to-origin
+//   traffic.
+//
+// Bodies are streamed through untouched, so signed webhooks and postbacks
+// stay byte-identical; redirects are not followed; there are no retries.
+// Later stages add per-op routing to Workers and brake-only kill switches
+// (ControlPlaneDO); this file deliberately has neither.
+
+export const GATEWAY_SERVICE = "gogocash-gateway";
+export const PROOF_PATH = "/__gateway/proof";
+export const DEFAULT_EDGE_HEADER = "x-edge-auth";
+const EDGE_HEADER_PATTERN = /^[a-z0-9-]{1,64}$/;
+
+/** Client-supplied headers that claim an identity or a path through a proxy. */
+export const SPOOFABLE_HEADERS = Object.freeze([
+  "x-real-ip",
+  "x-forwarded-for",
+  "x-forwarded-host",
+  "x-forwarded-proto",
+  "forwarded",
+  "true-client-ip",
+  "x-client-ip",
+  "x-cluster-client-ip",
+]);
+
+const HOP_BY_HOP = new Set([
+  "connection",
+  "keep-alive",
+  "proxy-authenticate",
+  "proxy-authorization",
+  "te",
+  "trailer",
+  "transfer-encoding",
+  "upgrade",
+]);
+
+export async function handleRequest(request, env, fetchImpl = fetch) {
+  const url = new URL(request.url);
+  if (url.pathname === PROOF_PATH) return proof(env);
+
+  const edgeHeader = (env.CF_EDGE_HEADER ?? DEFAULT_EDGE_HEADER).trim().toLowerCase();
+  if (!EDGE_HEADER_PATTERN.test(edgeHeader)) {
+    // A misconfigured header name must never let a caller's value through.
+    return new Response("Gateway misconfigured", { status: 503, headers: { "Cache-Control": "no-store" } });
+  }
+
+  const target = originUrl(url, env);
+  const headers = rebuildHeaders(request.headers, edgeHeader, env.CF_EDGE_SECRET);
+  const hasBody = request.method !== "GET" && request.method !== "HEAD";
+  return fetchImpl(target, {
+    method: request.method,
+    headers,
+    body: hasBody ? request.body : undefined,
+    redirect: "manual",
+  });
+}
+
+/**
+ * On a Worker Route the origin is the same hostname (a same-zone subrequest
+ * goes to the origin, not back to the Worker). ORIGIN_BASE overrides it for
+ * a throwaway test host that points at the preview origin.
+ */
+export function originUrl(url, env) {
+  if (!env.ORIGIN_BASE) return url.toString();
+  const base = new URL(env.ORIGIN_BASE);
+  return new URL(`${url.pathname}${url.search}`, base).toString();
+}
+
+export function rebuildHeaders(incoming, edgeHeader, edgeSecret) {
+  const headers = new Headers();
+  for (const [name, value] of incoming) {
+    const lower = name.toLowerCase();
+    if (HOP_BY_HOP.has(lower) || SPOOFABLE_HEADERS.includes(lower) || lower === edgeHeader) continue;
+    headers.append(name, value);
+  }
+  const client = incoming.get("cf-connecting-ip")?.trim();
+  if (client) {
+    headers.set("x-real-ip", client);
+    headers.set("x-forwarded-for", client);
+  }
+  const secret = typeof edgeSecret === "string" ? edgeSecret.trim() : "";
+  if (secret) headers.set(edgeHeader, secret);
+  return headers;
+}
+
+function proof(env) {
+  const body = {
+    service: GATEWAY_SERVICE,
+    stage: "pass-through",
+    revision: env.DEPLOY_REVISION ?? "unknown",
+    edgeSecretConfigured: Boolean(typeof env.CF_EDGE_SECRET === "string" && env.CF_EDGE_SECRET.trim()),
+  };
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+  });
+}

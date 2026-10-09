@@ -269,6 +269,7 @@ touched '^docs/posthog-web-sourcemaps\.md$' && DELIVERY_SCRIPTS=1
 touched '^scripts/ops/tiktok-shop-1525' && DELIVERY_SCRIPTS=1
 touched '^apps/app/scripts/check-dappstore-apk' && DELIVERY_SCRIPTS=1
 touched '^apps/app/well-known/' && DELIVERY_SCRIPTS=1
+touched '^infra/cloudflare/' && DELIVERY_SCRIPTS=1
 # #3027: the register lint's parity tests import the data-model port and read
 # the register and its export.
 touched '^packages/data-model/' && DELIVERY_SCRIPTS=1
