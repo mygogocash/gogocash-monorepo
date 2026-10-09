@@ -124,6 +124,9 @@ ARG EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER=0
 # Solana USDC withdraw (#2995): fail-CLOSED and Android-only, so web never
 # shows it. Pinned 0 so an omitted build arg stays explicit.
 ARG EXPO_PUBLIC_ENABLE_SOLANA_WALLET=0
+# Design mix (style-guide design, #3409): "all" or a comma list of pieces.
+# Fail-closed: empty keeps main's design. Pinned empty until a lane turns it on.
+ARG EXPO_PUBLIC_DESIGN_MIX=
 # VAPID public key for Web Push. Public by design; the private half is
 # server-side only and must never be baked into a client bundle.
 ARG EXPO_PUBLIC_VAPID_PUBLIC_KEY
@@ -174,6 +177,7 @@ ENV EXPO_PUBLIC_API_URL=$EXPO_PUBLIC_API_URL \
     EXPO_PUBLIC_ENABLE_CHAT_HUB=$EXPO_PUBLIC_ENABLE_CHAT_HUB \
     EXPO_PUBLIC_ENABLE_SUPPORT_CHAT=$EXPO_PUBLIC_ENABLE_SUPPORT_CHAT \
     EXPO_PUBLIC_ENABLE_SOLANA_WALLET=$EXPO_PUBLIC_ENABLE_SOLANA_WALLET \
+    EXPO_PUBLIC_DESIGN_MIX=$EXPO_PUBLIC_DESIGN_MIX \
     EXPO_PUBLIC_VAPID_PUBLIC_KEY=$EXPO_PUBLIC_VAPID_PUBLIC_KEY \
     EXPO_PUBLIC_TELEGRAM_BOT_USERNAME=$EXPO_PUBLIC_TELEGRAM_BOT_USERNAME \
     EXPO_PUBLIC_TELEGRAM_BOT_ID=$EXPO_PUBLIC_TELEGRAM_BOT_ID
