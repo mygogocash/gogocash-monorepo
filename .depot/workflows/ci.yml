@@ -253,6 +253,10 @@ jobs:
               - 'apps/app/scripts/check-dappstore-apk.mjs'
               - 'apps/app/scripts/check-dappstore-apk.test.mjs'
               - 'apps/app/well-known/**'
+              # The Cloudflare Workers under infra/cloudflare (the API gateway,
+              # migration P2) are outside every workspace; their node tests run
+              # in this suite, so any change there must trigger it.
+              - 'infra/cloudflare/**'
               # The census engine tests (#3029) import, by relative path, the
               # raw-BSON walker and archive reader (packages/data-model), the
               # float classifier (packages/money), validateContract and the
