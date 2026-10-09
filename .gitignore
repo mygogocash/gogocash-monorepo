@@ -29,6 +29,7 @@ apps/app/.bundle-measure/
 !.env.example
 !.env.e2e.example
 !.env.railway.production.example
+!.env.cloudflare.preview.example
 
 # Signing material (#2974, #2995). `eas build --local` with `credentialsSource:
 # local` reads apps/app/credentials.json, which holds keystore passwords in
