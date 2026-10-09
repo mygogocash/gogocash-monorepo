@@ -661,6 +661,11 @@ railway variables --set 'EXPO_PUBLIC_ENABLE_GOGOPASS=0' --service app-web
 # cluster devnet on the dappstore-devnet channel or __DEV__; web is always
 # hidden by platform. Dockerfile ARG pins 0.
 # railway variables --set 'EXPO_PUBLIC_ENABLE_SOLANA_WALLET=0' --service app-web
+# Design mix (BUILD-TIME, fail-closed, #3409): "all" or a comma list of style-guide
+# pieces; unset or empty keeps main's design. Dockerfile ARG and docker-bake.hcl
+# pin it empty. Turning a lane on is an owner decision and needs a rebuild (and,
+# on preview, a Depot rebuild plus digest repin).
+# railway variables --set 'EXPO_PUBLIC_DESIGN_MIX=' --service app-web
 # Rewarded video ads (BUILD-TIME, #2311). Fail-open: unset ≠ "0" reveals the
 # JS surface. AdMob has no web SDK — pin 0 on app-web until a dogfood profile.
 railway variables --set 'EXPO_PUBLIC_ENABLE_REWARDED_ADS=0' --service app-web
