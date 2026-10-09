@@ -161,6 +161,9 @@ import {
   WithdrawScreenTitle,
 } from "@mobile/screens/customerMoneyAction/WithdrawAmountSection";
 import { WithdrawCouponCard } from "@mobile/screens/customerMoneyAction/WithdrawCouponCard";
+import { isDesignMixOn } from "@mobile/design/designMix";
+import { NewMemberPayoutSaved } from "@mobile/screens/guide/newMember/NewMemberPayoutSaved";
+import { NEW_MEMBER_SOURCE } from "@mobile/screens/guide/newMember/newMemberModel";
 import { WithdrawMethodField } from "@mobile/screens/customerMoneyAction/WithdrawMethodField";
 import { WithdrawTotals } from "@mobile/screens/customerMoneyAction/WithdrawTotals";
 import { SolanaWalletWithdrawPanel } from "@mobile/screens/customerMoneyAction/SolanaWalletWithdrawPanel";
@@ -403,10 +406,21 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     ? "bank"
     : (payoutMethodTabs[0] ?? "bank");
   const { methods, saveMethod, findMethodById } = usePayoutMethods();
-  const { id: editMethodId, coupon: couponQuery } = useLocalSearchParams<{
+  const {
+    id: editMethodId,
+    coupon: couponQuery,
+    from: openedFrom,
+  } = useLocalSearchParams<{
     coupon?: string | string[];
+    from?: string | string[];
     id?: string;
   }>();
+  // Local design mix: opened from the new-member page, a save offers "Go to Home" once.
+  const fromNewMember =
+    mode === "methodCreate" &&
+    isDesignMixOn("guideNewMember") &&
+    openedFrom === NEW_MEMBER_SOURCE;
+  const [newMemberSaved, setNewMemberSaved] = useState(false);
   const editMethod = editMethodId ? findMethodById(editMethodId) : undefined;
   const isEditingMethod = Boolean(editMethod);
 
@@ -977,9 +991,13 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
         setBankEnglishName("");
         setCryptoAddress("");
 
-        setTimeout(() => {
-          router.push("/method");
-        }, 1000);
+        if (fromNewMember) {
+          setNewMemberSaved(true);
+        } else {
+          setTimeout(() => {
+            router.push("/method");
+          }, 1000);
+        }
       } catch (error) {
         haptics.error();
         const isDuplicateMethod = isDuplicateWithdrawMethodError(error);
@@ -1973,6 +1991,12 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
           <Text style={styles.secondaryActionText}>{tc("Back to wallet")}</Text>
         </Pressable>
       )}
+      {fromNewMember ? (
+        <NewMemberPayoutSaved
+          onHome={() => router.replace("/" as never)}
+          visible={newMemberSaved}
+        />
+      ) : null}
     </>
   );
 

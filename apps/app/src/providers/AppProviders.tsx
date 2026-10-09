@@ -2,7 +2,7 @@ import {
   CustomerShellProvider,
   useCustomerShellLaunchHold,
 } from "@mobile/navigation/CustomerShellProvider";
-import { useFonts } from "expo-font";
+import { loadAsync, useFonts } from "expo-font";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { PropsWithChildren, useEffect, useMemo } from "react";
 import { Platform } from "react-native";
@@ -64,7 +64,9 @@ import { FirstClickOutPushPrompt } from "@mobile/push/v2/PushPrePromptSheet";
 import { PublicCatalogRefetchOnFocus } from "@mobile/providers/PublicCatalogRefetchOnFocus";
 import { customerQueryDefaults } from "@mobile/query/queryDefaults";
 import { PrivacyScreenGuard } from "@mobile/security/PrivacyScreenGuard";
-import { gogoCashRuntimeFonts } from "@mobile/theme/appFonts";
+import { loadDesignMixLightFont } from "@mobile/design/designMixFonts";
+import { isDesignMixTextRulesOn } from "@mobile/design/designMixType";
+import { designMixOnlyFonts, gogoCashRuntimeFonts } from "@mobile/theme/appFonts";
 import { areLaunchFontsReady } from "@mobile/theme/fontLaunchGate";
 import { NavDensityProvider } from "@mobile/navigation/NavDensityProvider";
 import { ThemeProvider } from "@mobile/theme/ThemeProvider";
@@ -99,6 +101,15 @@ if (launchV2Expected) {
 export function AppProviders({ children }: PropsWithChildren) {
   useOtaUpdateOnLaunch();
   const [fontsLoaded, fontError] = useFonts(gogoCashRuntimeFonts);
+  useEffect(() => {
+    // Local design mix only, never in release builds: DM Sans Light for its grey helper lines.
+    if (!isDesignMixTextRulesOn()) return;
+    void loadDesignMixLightFont({
+      doc: Platform.OS === "web" ? document : undefined,
+      load: () => loadAsync(designMixOnlyFonts),
+      warn: console.warn,
+    });
+  }, []);
   const { isAuthed, ready: sessionReady } = useAuthGuardSession();
   const sessionHydrated = useMobileSessionHydrated();
   const session = useMobileSessionSnapshot();

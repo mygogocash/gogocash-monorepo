@@ -4,6 +4,7 @@ import {
   LATIN_UI_FONT_FAMILY,
   THAI_UI_FONT_FAMILY,
 } from "@mobile/theme/uiFontFamily";
+import { designMixSectionTitle } from "@mobile/design/designMixType";
 
 /** @deprecated Prefer `useThemeColors()` for theme-aware UI. Static light palette for legacy imports. */
 export const colors = lightColors;
@@ -79,6 +80,17 @@ export const typography = {
   ...typographyScale,
   get family(): string {
     return getUiFontFamily();
+  },
+  /** Local design mix: every section title in the app at 16 (owner, 2026-10-07). */
+  get sectionTitle(): number {
+    return designMixSectionTitle()?.fontSize ?? typographyScale.sectionTitle;
+  },
+  /** Local design mix: page titles at 16 too (owner, 2026-10-07). */
+  get pageTitle(): number {
+    return designMixSectionTitle()?.fontSize ?? typographyScale.pageTitle;
+  },
+  get pageTitleLineHeight(): number {
+    return designMixSectionTitle()?.lineHeight ?? typographyScale.pageTitleLineHeight;
   },
 };
 

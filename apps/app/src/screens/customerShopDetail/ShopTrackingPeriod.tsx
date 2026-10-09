@@ -38,7 +38,7 @@ export function ShopTrackingPeriod({ shop }: { shop: ShopDetail }) {
 // Tracking details like "within 30 day" carry a dynamic count, so the catalog
 // can't hold every variant — translate the "within"/"day" halves around the
 // number; anything else goes through tc() whole.
-function translateTrackingDetail(
+export function translateTrackingDetail(
   detail: string,
   tc: (s: string) => string,
 ): string {

@@ -1,4 +1,5 @@
 import { Link } from "expo-router";
+import { designMixPageTitle } from "@mobile/design/designMixType";
 import type { ReactNode, RefObject } from "react";
 import {
   Pressable,
@@ -301,7 +302,10 @@ export function ProfileSubPageTopBar({
         size={26}
         strokeWidth={typography.iconStrokeWidth}
       />
-      <Text style={styles.topBarTitle}>{title}</Text>
+      {/* Local design mix: page titles at 16 Bold (owner, 2026-10-07). */}
+      <Text style={[styles.topBarTitle, designMixPageTitle()]} testID="profile-subpage-top-bar-title">
+        {title}
+      </Text>
     </>
   );
 

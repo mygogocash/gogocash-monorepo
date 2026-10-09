@@ -6,6 +6,7 @@ import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { isChatHubEnabled } from "@mobile/config/featureFlags";
 import { useSessionAppChromeStatus } from "@mobile/navigation/appChrome";
 import { useCustomerShellVariant } from "@mobile/navigation/CustomerShellProvider";
+import { isDesignMixOn } from "@mobile/design/designMix";
 import { resolveChatGate } from "@mobile/screens/v2/activity/messages/activityMessagesModel";
 import { UpdatesFeedScreenV2 } from "@mobile/screens/v2/activity/messages/UpdatesFeedScreenV2";
 
@@ -35,7 +36,7 @@ export default function WalletUpdatesRoute() {
     );
   }
 
-  if (variant !== "v2" || !isChatHubEnabled()) {
+  if ((variant !== "v2" && !isDesignMixOn("updatesHub")) || !isChatHubEnabled()) {
     return <Redirect href={"/wallet" as never} />;
   }
 

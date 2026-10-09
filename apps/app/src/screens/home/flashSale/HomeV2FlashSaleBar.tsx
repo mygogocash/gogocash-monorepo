@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { iosTextWeight } from "@mobile/design/designMixType";
 import { Platform, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent } from "react-native";
 import * as ReanimatedModule from "react-native-reanimated";
 import Animated, {
@@ -96,7 +97,12 @@ export type HomeV2FlashSaleBarProps = {
    * Distance from the bottom of the overlay container to the bottom of the
    * bar. I-home passes `tabBarHeight + insets.bottom + 8`.
    */
-  readonly bottom: number;
+  readonly bottom?: number;
+  /**
+   * `dock` (default) pins the bar above the tab bar. `inline` lays it in the
+   * page flow as a rounded card (local design mix: under the legacy Home grid).
+   */
+  readonly placement?: "dock" | "inline";
   /** A keyboard, search overlay or sheet is open: render nothing. */
   readonly hidden?: boolean;
   /**
@@ -121,7 +127,12 @@ export type HomeV2FlashSaleBarProps = {
  * nothing: this is a non-critical promo and never holds Home up. A live
  * campaign that reaches its end collapses (the hook re-reads once).
  */
-export function HomeV2FlashSaleBar({ bottom, hidden = false, onVisibilityChange }: HomeV2FlashSaleBarProps) {
+export function HomeV2FlashSaleBar({
+  bottom = 0,
+  hidden = false,
+  onVisibilityChange,
+  placement = "dock",
+}: HomeV2FlashSaleBarProps) {
   const flagOn = isFlashSaleEnabled();
   const sale = useFlashSale({ enabled: flagOn });
   const { view } = sale;
@@ -159,6 +170,7 @@ export function HomeV2FlashSaleBar({ bottom, hidden = false, onVisibilityChange 
       bottom={bottom}
       offsetMs={sale.offsetMs}
       onDockHeight={setMeasuredHeight}
+      placement={placement}
       view={shown}
     />
   );
@@ -170,12 +182,14 @@ function FlashSaleBarBody({
   active,
   bottom,
   onDockHeight,
+  placement,
 }: {
   readonly view: Extract<FlashSaleView, { kind: "live" | "upcoming" }>;
   readonly offsetMs: number;
   readonly active: boolean;
   readonly bottom: number;
   readonly onDockHeight: (height: number) => void;
+  readonly placement: "dock" | "inline";
 }) {
   const tc = useCopy();
   const { locale } = useLocale();
@@ -267,13 +281,18 @@ function FlashSaleBarBody({
       entering={entering}
       exiting={BAR_EXIT}
       onLayout={onDockLayout}
-      style={[styles.dock, { bottom }]}
+      style={placement === "inline" ? styles.inline : [styles.dock, { bottom }]}
       testID="home-v2-flash-sale-bar"
     >
       <SpringPressable
         accessibilityLabel={label}
         accessibilityRole="link"
-        contentStyle={[styles.plate, { borderColor: surfaces.borderSubtle, backgroundColor: appearance.background }, lifted]}
+        contentStyle={[
+          styles.plate,
+          placement === "inline" ? styles.plateInline : null,
+          { borderColor: surfaces.borderSubtle, backgroundColor: appearance.background },
+          lifted,
+        ]}
         onPress={() => openLink(FLASH_SALE_PAGE_HREF)}
         pressScale={motion.scale.subtlePress}
         testID="home-v2-flash-sale-open"
@@ -309,7 +328,7 @@ function FlashSaleBarBody({
         </Animated.View>
         <View style={styles.copy}>
           <View style={[styles.titleRow, largeText && styles.titleStack]}>
-            <Text numberOfLines={largeText ? 2 : 1} style={[styles.title, { color: appearance.text }]}>
+            <Text numberOfLines={largeText ? 2 : 1} style={[styles.title, { color: appearance.text }, iosTextWeight("headline")]}>
               {tc(FLASH_SALE_COPY.barTitle)}
             </Text>
             {live ? (
@@ -396,6 +415,17 @@ const styles = StyleSheet.create({
     paddingTop: DOCK_TOP_ROOM,
     // The room above the plate (for the × badge) passes touches through.
     pointerEvents: "box-none",
+  },
+  // In the page flow; the room kept above the plate for the × badge overlaps
+  // the gap before it, so the plate sits where the page's own gap ends.
+  inline: {
+    marginTop: -DOCK_TOP_ROOM,
+    paddingTop: DOCK_TOP_ROOM,
+    pointerEvents: "box-none",
+  },
+  plateInline: {
+    borderRadius: v2Shape.card,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   plate: {
     minHeight: FLASH_BAR_HEIGHT,

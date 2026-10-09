@@ -36,7 +36,12 @@ import { useMobileLogout } from "@mobile/auth/useMobileLogout";
 import { mapUserProfileToWalletSummary } from "@mobile/api/profileMapper";
 import { isProfileResourceBlocking, isUserProfileResponse } from "@mobile/api/profileTypes";
 import { readMembershipTier } from "@mobile/lib/membershipTier";
-import { filterHiddenProfileMenuItems } from "@mobile/config/featureFlags";
+import {
+  filterHiddenProfileMenuItems,
+  isChatHubEnabled,
+  isSupportChatEnabled,
+} from "@mobile/config/featureFlags";
+import { isDesignMixOn } from "@mobile/design/designMix";
 import { FeatureBetaBadge } from "@mobile/components/FeatureBetaBadge";
 import { profileRowShowsBeta, useSessionAppChrome } from "@mobile/navigation/appChrome";
 import { useProductAccessMe } from "@mobile/productAccess";
@@ -57,6 +62,10 @@ import { LogoutConfirmCard } from "@mobile/components/LogoutConfirmCard";
 import { getProfileMenuIcon, type ProfileMenuIcon } from "@mobile/components/profileMenuIcons";
 import { useSyncProfileSessionFields } from "@mobile/hooks/useSyncProfileSessionFields";
 import { useLegalProfileMenuItems } from "@mobile/legal/legalNavigation";
+import { ProfileGuidePage, type GuideProfileItem } from "@mobile/screens/guide/profile/ProfileGuide";
+
+/** The feed's own page title, which the catalog already carries in Thai and Vietnamese (a bare "Updates" has none). */
+const UPDATES_ROW_LABEL = "GoGoCash updates";
 
 export function CustomerProfileScreen() {
   const styles = useThemedStyles(createProfileScreenStyles);
@@ -116,6 +125,47 @@ export function CustomerProfileScreen() {
         resource={profileResource}
         resourceLabel="profile"
       />
+    );
+  }
+
+  // Design guide (owner approved, 2026-10-08): the phone Profile is the drawn page.
+  if (!isDesktop && isDesignMixOn("guideProfile")) {
+    const guideItems: GuideProfileItem[] = [
+      ...filterHiddenProfileMenuItems(profileHubSubNavItems, chrome.features, access),
+      ...filterHiddenProfileMenuItems(profileMenuItems, chrome.features, access),
+    ].map((item) => ({
+      beta: profileRowShowsBeta(item.href, chrome),
+      external: "external" in item && item.external === true,
+      href: item.href,
+      label: item.label,
+    }));
+    if (isDesignMixOn("supportChat") && isSupportChatEnabled()) guideItems.push({ beta: true, external: false, href: "/wallet/support", label: "Chat with us" });
+    if (isDesignMixOn("updatesHub") && isChatHubEnabled()) guideItems.push({ beta: true, external: false, href: "/wallet/updates", label: UPDATES_ROW_LABEL });
+    return (
+      <AccountPageShell
+        activeRouteId="profile"
+        contentEdgeToEdge
+        onRefresh={profileResource.retry}
+        overlay={
+          logoutConfirmOpen ? (
+            <LogoutConfirmCard onCancel={() => setLogoutConfirmOpen(false)} onConfirm={handleLogout} pending={logoutPending} />
+          ) : null
+        }
+        showTitle={false}
+        title={tc("Profile")}
+      >
+        <ProfileGuidePage
+          identity={{
+            amount: walletSummary.amount,
+            currency: walletSummary.currency,
+            maskedId: walletSummary.maskedId,
+            name: walletSummary.username,
+            userId: walletSummary.userId,
+          }}
+          items={guideItems}
+          onLogout={() => setLogoutConfirmOpen(true)}
+        />
+      </AccountPageShell>
     );
   }
 
@@ -198,6 +248,25 @@ export function CustomerProfileScreen() {
                   />
                 )
               )}
+            {/* Local design mix (designMix.ts): v2-only chat surfaces reachable from the legacy Profile. */}
+            {isDesignMixOn("supportChat") && isSupportChatEnabled() ? (
+              <ProfileNavRow
+                external={false}
+                href="/wallet/support"
+                icon={getProfileMenuIcon("Chat with us")}
+                label="Chat with us"
+                showBeta
+              />
+            ) : null}
+            {isDesignMixOn("updatesHub") && isChatHubEnabled() ? (
+              <ProfileNavRow
+                external={false}
+                href="/wallet/updates"
+                icon={getProfileMenuIcon("Updates")}
+                label={UPDATES_ROW_LABEL}
+                showBeta
+              />
+            ) : null}
             <MotionPressable
               accessibilityLabel={tc("Log Out")}
               accessibilityRole="button"

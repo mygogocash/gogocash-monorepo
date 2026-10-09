@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Redirect, useRouter } from "expo-router";
 
 import { wasPendingReferralConsumed } from "@mobile/auth/pendingReferral";
+import { isDesignMixOn } from "@mobile/design/designMix";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
@@ -10,6 +11,7 @@ import { useFocusedConsentPromptBlocker } from "@mobile/pdpa/useFocusedConsentPr
 import { NameInviterCard } from "@mobile/referral/NameInviterCard";
 import { resolveHomeGreetingName } from "@mobile/screens/home/homeGreeting";
 import { useTapGuard } from "@mobile/screens/v2/auth/useTapGuard";
+import { NewMemberRoute } from "@mobile/screens/guide/newMember/NewMemberRoute";
 import { YoureInV2View } from "@mobile/screens/v2/auth/YoureInV2View";
 import { peekYoureInDue, spendYoureInDue } from "@mobile/screens/v2/auth/youreInLatch";
 
@@ -31,6 +33,13 @@ import { peekYoureInDue, spendYoureInDue } from "@mobile/screens/v2/auth/youreIn
  * to Home.
  */
 export default function WelcomeRoute() {
+  // Local design mix only (dev builds; owner picked design A 2026-10-09): the
+  // new-member page in place of "You're in". The switch is fixed per build, so
+  // the two routes never swap hooks under a mounted screen.
+  return isDesignMixOn("guideNewMember") ? <NewMemberRoute /> : <YoureInRoute />;
+}
+
+function YoureInRoute() {
   const router = useRouter();
   const { isAuthed, ready } = useAuthGuardSession();
   const session = useMobileSessionSnapshot();

@@ -1,5 +1,7 @@
 import type { ThemePreference } from "@gogocash/brand-shell";
 
+import { isDesignMixOn } from "@mobile/design/designMix";
+
 export type { ThemePreference } from "@gogocash/brand-shell";
 
 /**
@@ -7,8 +9,13 @@ export type { ThemePreference } from "@gogocash/brand-shell";
  * theme whatever the OS scheme; an explicitly stored "system" or "dark" choice
  * is still honoured. This deliberately overrides brand-shell's shared default
  * ("system").
+ *
+ * Local design mix (designMix.ts): follow the phone, as the live app did
+ * before #2843 (owner, 2026-10-07).
  */
-export const DEFAULT_THEME_PREFERENCE: ThemePreference = "light";
+export const DEFAULT_THEME_PREFERENCE: ThemePreference = isDesignMixOn("followPhoneTheme")
+  ? "system"
+  : "light";
 
 const THEME_PREFERENCES: readonly ThemePreference[] = [
   "system",

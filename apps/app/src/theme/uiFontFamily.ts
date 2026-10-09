@@ -1,18 +1,30 @@
 import { useSyncExternalStore } from "react";
 
+import { isDesignMixOn } from "@mobile/design/designMix";
 import type { Locale } from "@mobile/i18n/locales";
 
 const isNativeRuntime = process.env.EXPO_OS === "ios" || process.env.EXPO_OS === "android";
 
+/**
+ * Local design mix (designMix.ts): Thai in the device's built-in font, the way
+ * the new design's unstyled text renders (owner, 2026-10-07). "System" is React
+ * Native's name for that font; react-native-web expands it to its system stack.
+ */
+const thaiInSystemFont = isDesignMixOn("thaiSystemFont");
+
 /** Default / English UI stack — DM Sans first (web includes Anuphan as glyph fallback). */
 export const LATIN_UI_FONT_FAMILY = isNativeRuntime
   ? "DM Sans"
-  : '"DM Sans", Anuphan, system-ui, sans-serif';
+  : thaiInSystemFont
+    ? '"DM Sans", System'
+    : '"DM Sans", Anuphan, system-ui, sans-serif';
 
 /** Thai UI stack — Anuphan first so body copy renders with the Thai face. */
-export const THAI_UI_FONT_FAMILY = isNativeRuntime
-  ? "Anuphan"
-  : 'Anuphan, "DM Sans", system-ui, sans-serif';
+export const THAI_UI_FONT_FAMILY = thaiInSystemFont
+  ? "System"
+  : isNativeRuntime
+    ? "Anuphan"
+    : 'Anuphan, "DM Sans", system-ui, sans-serif';
 
 let currentFamily = LATIN_UI_FONT_FAMILY;
 let version = 0;

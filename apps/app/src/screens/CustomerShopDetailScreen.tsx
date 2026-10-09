@@ -56,6 +56,7 @@ import {
 } from "@mobile/config/featureFlags";
 import { useMarketCompareEnabled } from "@mobile/navigation/appChrome";
 import { useCustomerShellVariant } from "@mobile/navigation/CustomerShellProvider";
+import { DESIGN_MIX_LEGACY_DOCK_HEIGHT, isDesignMixOn } from "@mobile/design/designMix";
 import { ShopDetailV2Body } from "@mobile/screens/v2/shop/ShopDetailV2Body";
 import { ShopDetailV2Skeleton } from "@mobile/screens/v2/shop/ShopDetailV2Skeleton";
 import { ShopV2CashbackTips } from "@mobile/screens/v2/shop/ShopV2CashbackTips";
@@ -131,8 +132,11 @@ import { ShopTermsPanel } from "@mobile/screens/customerShopDetail/ShopTermsPane
 import { ShopTrackingPeriod } from "@mobile/screens/customerShopDetail/ShopTrackingPeriod";
 import {
   questBannerAssets,
+  shopBannerAssets,
   type ShopDetail,
 } from "@mobile/screens/customerShopDetail/shopDetailModel";
+import { BrandGuideBody } from "@mobile/screens/guide/brand/BrandGuide";
+import { brandGuideSampleCoupons } from "@mobile/screens/guide/brand/brandGuideModel";
 import { createShopDetailScreenStyles } from "@mobile/screens/customerShopDetail/shopDetailStyles";
 
 // Re-exported so existing importers keep the screen's import path.
@@ -214,6 +218,9 @@ export function CustomerShopDetailScreen({
   const shellVariant = useCustomerShellVariant();
   const showV2Body =
     shellVariant === "v2" && !isDesktop && !embeddedInDualPane;
+  // Local design mix: the new shop page on the old base (dev builds only).
+  const showShopBodyV2 =
+    showV2Body || (isDesignMixOn("shopPage") && !isDesktop && !embeddedInDualPane);
   const fixtureShop = webShopDetailGroceryGalaxy;
   const [redirecting, setRedirecting] = useState(false);
   const [redirectFailed, setRedirectFailed] = useState(false);
@@ -1045,7 +1052,7 @@ export function CustomerShopDetailScreen({
         )}
         emptyTitle={tc("No merchant details yet")}
         loadingSkeleton={
-          showV2Body ? <ShopDetailV2Skeleton /> : <ShopDetailSkeleton />
+          showShopBodyV2 ? <ShopDetailV2Skeleton /> : <ShopDetailSkeleton />
         }
         resource={
           liveOfferMissing
@@ -1225,7 +1232,7 @@ export function CustomerShopDetailScreen({
   // The v2 body reuses this screen's handlers and state as-is: Shop Now is
   // handleShopNow (the sticky bar is the page's only Shop Now), coupons go
   // through handleUseCoupon, and the redirect overlay below stays the wall.
-  const v2PhoneDetailBody = showV2Body ? (
+  const v2PhoneDetailBody = showShopBodyV2 ? (
     <ShopDetailV2Body
       authReady={authReady}
       onBack={handleBack}
@@ -1257,6 +1264,7 @@ export function CustomerShopDetailScreen({
           />
         ) : null
       }
+      dockBarHeight={shellVariant === "v2" ? undefined : DESIGN_MIX_LEGACY_DOCK_HEIGHT}
       insets={insets}
       isAuthed={isAuthed}
       onRetryCoupons={couponResource.retry}
@@ -1291,9 +1299,48 @@ export function CustomerShopDetailScreen({
     />
   ) : null;
 
+  // Design guide (owner approved, 2026-10-08): on a phone the brand page is the
+  // drawn one. Same Shop Now, coupons, share and redirect wall as every body.
+  const brandGuideBody =
+    isDesignMixOn("guideBrand") && !isDesktop && !embeddedInDualPane ? (
+      <BrandGuideBody
+        // As drawn: the brand's own square art fills the 361 square; a banner only stands in without one.
+        cover={
+          shop.logoUri
+            ? { uri: shop.logoUri }
+            : shop.bannerUri
+              ? { uri: shop.bannerUri }
+              : shop.bannerAsset
+                ? shopBannerAssets[shop.bannerAsset]
+                : null
+        }
+        // The preview build shows the drawing's two coupons only when the shop has none.
+        coupons={
+          coupons.length === 0 && getMobileEnv().accountDataSource === "fixtures"
+            ? brandGuideSampleCoupons(new Date())
+            : coupons
+        }
+        dock={
+          showBottomNav ? (
+            <CustomerMobileBottomNav
+              activeRouteId={undefined}
+              bottomInset={insets.bottom}
+            />
+          ) : null
+        }
+        isAuthed={authReady && isAuthed}
+        onShare={handleShareReferral}
+        onShopNow={handleShopNow}
+        onUseCoupon={handleUseCoupon}
+        refreshControl={refreshControl}
+        shop={shop}
+        topInset={insets.top}
+      />
+    ) : null;
+
   const detailBody = isDesktop
     ? desktopDetailBody
-    : (v2PhoneDetailBody ?? phoneDetailBody);
+    : (brandGuideBody ?? v2PhoneDetailBody ?? phoneDetailBody);
 
   const redirectOverlay = redirecting ? (
     <ShopRedirectOverlay

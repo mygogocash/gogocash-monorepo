@@ -7,7 +7,7 @@ import { ServiceTile, ServiceTileFootprint } from "@mobile/components/v2/Service
 import { useCopy } from "@mobile/i18n/useCopy";
 import type { CustomerServiceEntry } from "@mobile/navigation/customerServiceRegistry";
 
-function useServiceNavigation() {
+export function useServiceNavigation() {
   const router = useRouter();
   const { ready, isAuthed } = useAuthGuardSession();
   return (href: string) =>
@@ -27,8 +27,14 @@ function useServiceNavigation() {
 export function HomeServiceLauncher({
   services,
   entranceKey = "service-launcher",
+  look = "art",
+  soonBadge = true,
 }: {
   services: readonly CustomerServiceEntry[];
+  /** Local design mix "icons B" (legacy Home only). */
+  look?: "art" | "bank";
+  /** Local design mix: Soon tiles stay dimmed (and spoken) but drop the tag (owner, 2026-10-07). */
+  soonBadge?: boolean;
   /** Session-entrance group, so Home and More each greet once. */
   entranceKey?: string;
 }) {
@@ -38,7 +44,8 @@ export function HomeServiceLauncher({
     <View style={styles.grid} testID="customer-service-launcher">
       {services.map((service, index) => {
         const disabled = service.state === "comingSoon";
-        const label = tc(service.label);
+        // Local design mix: the bank menu's short favourites name (owner, 2026-10-08: ร้านโปรด).
+        const label = tc(look === "bank" && service.id === "favorite" ? "Favorite shops" : service.label);
         return (
           <ServiceTile
             key={service.id}
@@ -46,12 +53,13 @@ export function HomeServiceLauncher({
             accessibilityLabel={
               disabled ? `${label}, ${tc("Coming soon")}` : label
             }
-            badge={disabled ? tc("Soon") : undefined}
+            badge={disabled && soonBadge ? tc("Soon") : undefined}
             disabled={disabled}
             entranceKey={entranceKey}
             id={service.id}
             index={index}
             label={label}
+            look={look}
             onPress={() => {
               // GoGoPass funnel: the legacy and desktop All services tile.
               if (service.id === "membership") trackGoGoPassEntryTapped("more_tile");

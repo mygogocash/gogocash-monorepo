@@ -1,8 +1,11 @@
 import { useCustomerShellVariant } from "@mobile/navigation/CustomerShellProvider";
+import { applyDesignMixSoonTags, DESIGN_MIX_HOME_SECTION_GAP, isDesignMixOn } from "@mobile/design/designMix";
 import { useCustomerServices } from "@mobile/navigation/useCustomerServices";
 import { resolveHomeCustomerServices } from "@mobile/navigation/customerServiceRegistry";
 import { useHomeServicePreference } from "@mobile/navigation/homeServicePreference";
 import { HomeServiceLauncher, HomeServiceLauncherFootprint } from "./home/HomeServiceLauncher";
+import { HomeGuideSheet } from "./guide/home/HomeGuide";
+import { GUIDE } from "@mobile/design/guide/guideTokens";
 import { HomeCashbackSummary } from "./home/HomeCashbackSummary";
 import { HOME_V2_GREETING_ROW, HOME_V2_HEADER_TUCK, HomeV2Header, homeV2HeaderHeight } from "./home/HomeV2Header";
 import { HomeV2HeroBand, homeV2CashbackCardOffset, useHomeV2ScrollLink } from "./home/HomeV2HeroBand";
@@ -139,6 +142,8 @@ import {
 import { useBangkokDayClock } from "@mobile/screens/v2/deals/useBangkokDayClock";
 import { LineMiniAppStoreLaunchSection } from "@mobile/components/LineMiniAppStoreLaunchCard";
 import { HomeHeroBanners } from "./home/HomeHeroBanners";
+import { HomeFavoriteShopsRow } from "./home/HomeFavoriteShopsRow";
+import { HomePromotionsBlock } from "./home/HomePromotionsBlock";
 import { HomeSearchPopularPopover } from "./home/HomeSearchPopularPopover";
 import { filterHomePromoSectionsForSurface } from "./home/homePromoVisibility";
 import type { SearchAnchorFrame } from "./home/searchPopoverFrame";
@@ -173,12 +178,16 @@ export const CustomerHomeScreen = memo(function CustomerHomeScreen() {
   }
   const mobileTabletGreetingName =
     typeof session?.username === "string" ? session.username.trim() || undefined : undefined;
+  // Local design mix: the sheet arrow covers the main banner instead, and the
+  // banner shows when Home opens (owner, 2026-10-07).
+  const mixBannerCover = isDesignMixOn("homeBannerCover");
+  const sheetCoveredByDefault = mixBannerCover ? false : HOME_GOLINK_COVERED_BY_DEFAULT;
   const [mobileTabletGoLinkCovered, setMobileTabletGoLinkCovered] = useState(
-    HOME_GOLINK_COVERED_BY_DEFAULT,
+    sheetCoveredByDefault,
   );
   const reducedMotion = useReducedMotion();
   const goLinkToggleProgress = useRef(
-    new Animated.Value(HOME_GOLINK_COVERED_BY_DEFAULT ? 1 : 0),
+    new Animated.Value(sheetCoveredByDefault ? 1 : 0),
   ).current;
   const desktopScrollRef = useRef<ScrollView>(null);
   const mobileScrollRef = useRef<ScrollView>(null);
@@ -223,12 +232,21 @@ export const CustomerHomeScreen = memo(function CustomerHomeScreen() {
   // v2 Home engagement (plan 2026-09-27-v2-engagement). The client flags are a
   // build-time ceiling; each surface also answers its own server kill switch.
   // Desktop returns before any of these mount, and legacy never reads them.
-  const homeV2FeedOn = shellVariant === "v2" && isHomeMoreFeedEnabled();
+  // Local design mix (designMix.ts): a dev build can borrow these v2 pieces
+  // into the legacy Home; release builds ignore the mix.
+  const homeV2FeedOn =
+    (shellVariant === "v2" || isDesignMixOn("homeMoreFeed")) && isHomeMoreFeedEnabled();
   const homeV2FlashSaleOn = shellVariant === "v2" && isFlashSaleEnabled();
-  const homeV2WidgetOn = shellVariant === "v2" && isFloatingWidgetEnabled();
+  // Mixed into legacy Home, the bar sits in the page under the icon grid
+  // instead of docking above the tab bar (owner, 2026-10-07).
+  const homeFlashSaleInline =
+    shellVariant === "legacy" && isDesignMixOn("homeFlashSale") && isFlashSaleEnabled();
+  const homeV2WidgetOn =
+    (shellVariant === "v2" || isDesignMixOn("homeFloatingWidget")) && isFloatingWidgetEnabled();
+  const homeDailyRewardsOn =
+    (shellVariant === "v2" || isDesignMixOn("homeDailyRewards")) && isDailyCheckinEnabled();
   const homeV2EngagementOn =
-    shellVariant === "v2" &&
-    (isDailyCheckinEnabled() || homeV2FeedOn || homeV2FlashSaleOn || homeV2WidgetOn);
+    homeDailyRewardsOn || homeV2FeedOn || homeV2FlashSaleOn || homeFlashSaleInline || homeV2WidgetOn;
   const homeFeedRef = useRef<HomeMoreFeedHandle>(null);
   const [homeV2BackToTopVisible, setHomeV2BackToTopVisible] = useState(false);
   // The room the docked Flash Sale bar takes (0 while it is not on screen).
@@ -615,9 +633,23 @@ export const CustomerHomeScreen = memo(function CustomerHomeScreen() {
     return () => clearTimeout(timer);
   }, [homeSectionParam, scrollToTopBrands]);
 
-  const heroBanners = webHomeSectionOrder.includes("banner") ? (
-    <HomeHeroBanners homeLayout={homeLayout} primaryOnly={shellVariant === "v2"} />
-  ) : null;
+  // Local design mix (legacy phone/tablet Home): the main banner lives in the
+  // header under the sheet arrow, and the two small banners move down to
+  // "Promos" above Top Brands (owner, 2026-10-07).
+  const mixLegacyPhone = shellVariant === "legacy" && !homeLayout.isDesktop;
+  // Design guide (owner approved, 2026-10-08): the white sheet is the drawn Home; the green top stays.
+  const homeGuide = mixLegacyPhone && isDesignMixOn("guideHome");
+  const mixMainBannerUp = mixLegacyPhone && mixBannerCover;
+  const mixPromotionsBelow = mixLegacyPhone && isDesignMixOn("homePromotionsBelow");
+  const heroPart = mixMainBannerUp ? "side" : mixPromotionsBelow ? "main" : "all";
+  const heroBanners =
+    webHomeSectionOrder.includes("banner") && !(mixMainBannerUp && mixPromotionsBelow) ? (
+      <HomeHeroBanners
+        homeLayout={homeLayout}
+        part={heroPart}
+        primaryOnly={shellVariant === "v2"}
+      />
+    ) : null;
   const desktopGoLinkBanner =
     homeLayout.isDesktop && goLinkMode !== "hidden" ? (
       <DesktopGoLinkBanner
@@ -651,11 +683,27 @@ export const CustomerHomeScreen = memo(function CustomerHomeScreen() {
       <PromoSection homeLayout={homeLayout} key={section.id} {...section} />
     ));
   const catalogReady = brandCatalogResource.status === "ready";
+  const mixServiceGrid =
+    shellVariant === "legacy" && !homeLayout.isDesktop && isDesignMixOn("homeServiceGrid") ? (
+      <HomeServiceGridOnly />
+    ) : null;
+  const mixDailyRewardsUp = mixServiceGrid !== null && homeDailyRewardsOn;
   const chromeSandwich = (
     <>
       {homeLayout.isDesktop ? <HomePrimaryShopCta /> : null}
       {desktopGoLinkBanner}
-      {browseShortcuts}
+      {/* Local design mix: the new grid replaces the old category row (owner, 2026-10-07). */}
+      {mixServiceGrid ? null : browseShortcuts}
+      {mixServiceGrid}
+      {mixServiceGrid && homeFlashSaleInline ? <HomeV2FlashSaleBar placement="inline" /> : null}
+      {/* Owner, 2026-10-07: Daily Rewards moves up, under the Flash Sale bar. */}
+      {mixDailyRewardsUp ? <HomeV2DailyRewardsCard /> : null}
+      {mixLegacyPhone && isDesignMixOn("homeFavoriteShops") ? (
+        <HomeFavoriteShopsRow brandCatalogData={brandCatalogResource.data} homeLayout={homeLayout} />
+      ) : null}
+      {mixPromotionsBelow && webHomeSectionOrder.includes("banner") ? (
+        <HomePromotionsBlock homeLayout={homeLayout} />
+      ) : null}
     </>
   );
   const homeSections = (
@@ -672,7 +720,12 @@ export const CustomerHomeScreen = memo(function CustomerHomeScreen() {
           );
         }
         if (moduleId === "quest_promo") {
-          return <DailyBonusSection key={moduleId} />;
+          if (mixDailyRewardsUp) return null;
+          return homeDailyRewardsOn && !homeLayout.isDesktop ? (
+            <HomeV2DailyRewardsCard key={moduleId} />
+          ) : (
+            <DailyBonusSection key={moduleId} />
+          );
         }
         if (!catalogReady) return null;
         if (moduleId === "top_brands") {
@@ -695,6 +748,15 @@ export const CustomerHomeScreen = memo(function CustomerHomeScreen() {
           resourceLabel="catalog"
         />
       )}
+      {shellVariant === "legacy" && !homeLayout.isDesktop && homeV2FeedOn ? (
+        <HomeV2MoreFeedSection
+          brandCatalogData={brandCatalogResource.data}
+          excludePromotions={false}
+          excludeTopBrands={catalogReady && liveHomeModules.includes("top_brands")}
+          feedRef={homeFeedRef}
+          railPosition={liveHomeModules.filter((moduleId) => moduleId !== "hero_banners").length + 1}
+        />
+      ) : null}
     </>
   );
 
@@ -877,6 +939,13 @@ export const CustomerHomeScreen = memo(function CustomerHomeScreen() {
                   paddingHorizontal: 24,
                   paddingTop: 24,
                 },
+                shellVariant === "legacy" && isDesignMixOn("homeSectionRhythm")
+                  ? { gap: DESIGN_MIX_HOME_SECTION_GAP }
+                  : null,
+                homeGuide
+                  ? // As drawn: the sheet rides 24 further up over the banner's foot.
+                    { backgroundColor: GUIDE.white, borderTopLeftRadius: 24, borderTopRightRadius: 24, gap: 32, marginTop: -64, paddingHorizontal: 16, paddingTop: 32 }
+                  : null,
                 // v2: a flat white page, not the legacy rounded sheet. Sections
                 // own their gutters so the carousel and rails can run edge to edge.
                 shellVariant === "v2"
@@ -892,19 +961,32 @@ export const CustomerHomeScreen = memo(function CustomerHomeScreen() {
                   : null,
               ]}
             >
-              {shellVariant === "legacy" && goLinkMode !== "hidden" ? (
+              {shellVariant === "legacy" && (mixBannerCover || goLinkMode !== "hidden") ? (
                 <MotionPressable
                   accessibilityLabel={tc(
-                    mobileTabletGoLinkCovered ? "Show GoLink banner" : "Cover GoLink banner"
+                    mixBannerCover
+                      ? mobileTabletGoLinkCovered ? "Show banner" : "Cover banner"
+                      : mobileTabletGoLinkCovered ? "Show GoLink banner" : "Cover GoLink banner"
                   )}
                   accessibilityRole="button"
+                  // Design guide: the drawn 32 circle still answers a 44 touch.
+                  hitSlop={homeGuide ? 6 : undefined}
                   onPress={toggleMobileTabletGoLinkCovered}
                   pressScale={motion.scale.subtlePress}
-                  style={styles.mobileTabletSheetToggleButton}
+                  style={[
+                    styles.mobileTabletSheetToggleButton,
+                    homeGuide
+                      ? { backgroundColor: GUIDE.white, borderColor: GUIDE.line, borderRadius: 16, boxShadow: "none", height: 32, top: -16, width: 32 }
+                      : null,
+                  ]}
                   testID="mobile-tablet-golink-sheet-toggle"
                 >
                   <Animated.View style={{ transform: [{ rotate: goLinkToggleChevronRotate }] }}>
-                    <ChevronUpIcon color={colors.ink} size={18} strokeWidth={homeIconStrokeWidth} />
+                    {homeGuide ? (
+                      <ChevronUpIcon color={GUIDE.ink2} size={16} strokeWidth={homeIconStrokeWidth} />
+                    ) : (
+                      <ChevronUpIcon color={colors.ink} size={18} strokeWidth={homeIconStrokeWidth} />
+                    )}
                   </Animated.View>
                 </MotionPressable>
               ) : null}
@@ -934,7 +1016,7 @@ export const CustomerHomeScreen = memo(function CustomerHomeScreen() {
                     railPosition={liveHomeModules.filter((moduleId) => moduleId !== "hero_banners").length + 1}
                   />
                 ) : null}
-              </> : homeSections}
+              </> : homeGuide ? <HomeGuideSheet brandCatalogData={brandCatalogResource.data} ref={topBrandsAnchorRef} /> : homeSections}
             </View>
             {/* While the Flash Sale bar shows, the last row can still scroll clear of it. */}
             {homeV2FlashBarLift > 0 ? (
@@ -1065,6 +1147,21 @@ const HOME_V2_WIDGET_TOP_GAP = 22;
 function HomeScrollFrame({ children, offsetTop }: { children: ReactNode; offsetTop: number | null }) {
   if (offsetTop == null) return <>{children}</>;
   return <View style={{ flex: 1, marginTop: offsetTop, width: "100%" }}>{children}</View>;
+}
+
+/** The v2 service grid alone, for the legacy Home in the local design mix. */
+function HomeServiceGridOnly() {
+  const services = useCustomerServices();
+  const { preference, ready } = useHomeServicePreference();
+  if (!ready) return null;
+  return (
+    <HomeServiceLauncher
+      entranceKey="home-mix:services"
+      look={isDesignMixOn("homeIconsB") ? "bank" : "art"}
+      soonBadge={false}
+      services={applyDesignMixSoonTags(resolveHomeCustomerServices(services, preference))}
+    />
+  );
 }
 
 function HomeServices({ showsAds }: { showsAds: boolean }) {

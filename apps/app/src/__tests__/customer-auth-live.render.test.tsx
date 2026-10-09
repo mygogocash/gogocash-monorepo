@@ -782,6 +782,36 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     });
   });
 
+  it("design mix > new user after OTP > lands on the new-member page (/welcome)", async () => {
+    process.env.EXPO_PUBLIC_DESIGN_MIX = "guideNewMember";
+    try {
+      const confirmation = { confirm: vi.fn() };
+      sendPhoneOtp.mockResolvedValue(confirmation);
+      confirmPhoneOtp.mockResolvedValue({ idToken: "firebase-id-token" });
+      exchangeFirebaseIdToken.mockResolvedValue({
+        access_token: "new-user-token",
+        provider: "firebase",
+        is_new_user: true,
+      });
+
+      render(createElement(CustomerAuthScreen, { mode: "login" }));
+      submitPhone();
+      await waitFor(() => {
+        expect(screen.getByLabelText("Verification code")).toBeTruthy();
+      });
+      fireEvent.change(screen.getByLabelText("Verification code"), {
+        target: { value: "654321" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Next" }));
+
+      await waitFor(() => {
+        expect(routerReplace).toHaveBeenCalledWith("/welcome");
+      });
+    } finally {
+      delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+    }
+  });
+
   async function reachOtpStepAndSubmit(code: string) {
     render(createElement(CustomerAuthScreen, { mode: "login" }));
     submitPhone();

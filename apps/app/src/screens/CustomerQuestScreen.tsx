@@ -38,6 +38,8 @@ import {
 } from "@mobile/billing/upsell/gogoPassUpsellModel";
 import { isGoGoPassUpsellBuildEnabled } from "@mobile/billing/upsell/useGoGoPassUpsellAudience";
 import { getMobileEnv } from "@mobile/config/env";
+import { isDesignMixOn } from "@mobile/design/designMix";
+import { QuestGuideHistoryPage, QuestGuidePage } from "@mobile/screens/guide/quest/QuestGuide";
 import {
   getAccountShellFrameMetrics,
   mobileShellLayout,
@@ -166,6 +168,17 @@ export function CustomerQuestScreen({
   questId?: string;
 }) {
   const liveRefreshActive = useQuestRouteRefreshActive();
+  const { width } = useWindowDimensions();
+  // Design guide (owner approved, 2026-10-08): on a phone, Quest is the drawn page.
+  if (width < mobileShellLayout.desktopBreakpoint && isDesignMixOn("guideQuest")) {
+    return (
+      <QuestGuideScreen
+        history={history}
+        liveRefreshActive={liveRefreshActive}
+        questId={questId}
+      />
+    );
+  }
   if (history) {
     return <CustomerQuestHistoryScreen />;
   }
@@ -174,6 +187,34 @@ export function CustomerQuestScreen({
       liveRefreshActive={liveRefreshActive}
       questId={questId}
     />
+  );
+}
+
+function QuestGuideScreen({
+  history,
+  liveRefreshActive,
+  questId,
+}: {
+  history: boolean;
+  liveRefreshActive: boolean;
+  questId?: string;
+}) {
+  const tc = useCopy();
+  const { onRefresh } = useQuestPullToRefresh();
+  return (
+    <AccountPageShell
+      activeRouteId="quest"
+      contentEdgeToEdge
+      onRefresh={onRefresh}
+      showTitle={false}
+      title={history ? tc("GoGoQuest history") : tc("Quest")}
+    >
+      {history ? (
+        <QuestGuideHistoryPage />
+      ) : (
+        <QuestGuidePage liveRefreshActive={liveRefreshActive} questId={questId} />
+      )}
+    </AccountPageShell>
   );
 }
 

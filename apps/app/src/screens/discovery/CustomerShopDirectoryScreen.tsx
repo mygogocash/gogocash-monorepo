@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { designMixPageTitle } from "@mobile/design/designMixType";
 import {
   RefreshControl,
   ScrollView,
@@ -341,14 +342,17 @@ export function CustomerShopDirectoryScreen() {
             style={[
               styles.shopDirectoryTitle,
               homeLayout.isDesktop ? styles.shopDirectoryTitleDesktop : null,
+              // Local design mix: page titles at 16 Bold (owner, 2026-10-07).
+              designMixPageTitle(),
             ]}
+            testID="shop-directory-title"
           >
             {tc(webShopDirectory.title)}
           </Text>
           <Text
             accessibilityElementsHidden
             importantForAccessibility="no"
-            style={styles.shopDirectoryTitleIcon}
+            style={[styles.shopDirectoryTitleIcon, designMixPageTitle()]}
           >
             {webShopDirectory.titleIcon}
           </Text>

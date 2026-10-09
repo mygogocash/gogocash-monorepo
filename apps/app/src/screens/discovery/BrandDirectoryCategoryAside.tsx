@@ -1,4 +1,5 @@
 import { ScrollView, View } from "react-native";
+import { designMixSectionTitle } from "@mobile/design/designMixType";
 import { CategoryGlyph } from "@mobile/components/CategoryGlyph";
 import { webBrandDirectory } from "@mobile/design/webDesignParity";
 import { MotionPressable } from "@mobile/components/MotionPressable";
@@ -44,7 +45,10 @@ export function BrandDirectoryCategoryAside({
         style={[
           styles.shopDirectoryCategoryTitle,
           isDesktop ? styles.shopDirectoryCategoryTitleDesktop : null,
+          // Local design mix: every section title in the app at 16 Bold (owner, 2026-10-07).
+          designMixSectionTitle(),
         ]}
+        testID="brand-directory-category-title"
       >
         {tc(webBrandDirectory.categoryHeading)}
       </Text>

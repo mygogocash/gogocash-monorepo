@@ -68,6 +68,8 @@ export type ShopDetailV2BodyProps = {
   readonly relatedSlot: ReactNode;
   /** The dock this screen renders (#1090 keeps it); null when not shown. */
   readonly dock: ReactNode;
+  /** Height the dock takes above the safe area; the legacy floating nav is taller (design mix). */
+  readonly dockBarHeight?: number;
 };
 
 /*
@@ -89,6 +91,7 @@ export function ShopDetailV2Body({
   couponStatus,
   coupons,
   dock,
+  dockBarHeight = SHOP_V2_DOCK_BAR_HEIGHT,
   insets,
   isAuthed,
   isXtra = false,
@@ -134,7 +137,7 @@ export function ShopDetailV2Body({
   const heroHeight = insets.top + SHOP_V2_HERO_BODY;
   const headerHeight = insets.top + SHOP_V2_HEADER_BAR;
   const dockVisible = dock != null;
-  const dockHeight = dockVisible ? SHOP_V2_DOCK_BAR_HEIGHT + insets.bottom : 0;
+  const dockHeight = dockVisible ? dockBarHeight + insets.bottom : 0;
   // The pill floats 16 above the dock, or 16 above the safe area without one.
   const barBottomPadding = dockVisible ? 16 : insets.bottom + 16;
   const thresholds = resolveShopV2HeaderThresholds({

@@ -1,5 +1,6 @@
 import React from "react";
 
+import { withDesignMixSectionTitles } from "@mobile/design/designMixBank";
 import { type ThemeColors } from "@mobile/theme/colorPalettes";
 import { type ThemeSurfaces } from "@mobile/theme/themeSurfaces";
 
@@ -34,7 +35,9 @@ export function useHomeScreenTheme(): HomeScreenTheme {
 }
 
 export function useHomeScreenStyles(): HomeScreenStyles {
-  return useHomeScreenTheme().styles;
+  const { styles } = useHomeScreenTheme();
+  // Local design mix: every section title in the app at 16 Bold (owner, 2026-10-07).
+  return React.useMemo(() => withDesignMixSectionTitles(styles), [styles]);
 }
 
 export function useHomeScreenColors(): ThemeColors {

@@ -66,7 +66,7 @@ export function resolveHomeV2ProfileTarget(member: boolean): string {
  * bar). Decorative avatar inside one labelled 44pt button; a GoGoPass
  * subscriber's ring is static, so Reduce Motion has nothing to stop.
  */
-export function HomeV2ProfileButton() {
+export function HomeV2ProfileButton({ size = SIZE }: { readonly size?: number } = {}) {
   const { colors } = useTheme();
   const tc = useCopy();
   const router = useRouter();
@@ -75,6 +75,9 @@ export function HomeV2ProfileButton() {
   const member = ready && isAuthed;
   const avatar = resolveHomeV2ProfileAvatar(session, member);
   const ringed = avatar.kind !== "guest" && avatar.subscriber;
+  // A smaller disc (the local design mix's bank header) keeps the 44pt tap target.
+  const avatarSize = size - (SIZE - AVATAR);
+  const hitSlop = Math.max(0, (SIZE - size) / 2);
 
   return (
     <SpringPressable
@@ -82,6 +85,7 @@ export function HomeV2ProfileButton() {
       accessibilityRole="button"
       contentStyle={[
         styles.frame,
+        size === SIZE ? null : { width: size, height: size },
         // A solid disc like the header's white search pill: the green header
         // showed through the old see-through frame, and its grey hairline and
         // dark glyph read as a broken control.
@@ -90,6 +94,7 @@ export function HomeV2ProfileButton() {
           ? { borderColor: getServiceTone(colors, "membership").fg, borderWidth: RING }
           : { borderColor: colors.card, borderWidth: 0 },
       ]}
+      hitSlop={hitSlop || undefined}
       onPress={() => router.push(resolveHomeV2ProfileTarget(member) as never)}
       pressScale={motion.scale.tabIconPress}
       testID="home-v2-profile-button"
@@ -105,12 +110,12 @@ export function HomeV2ProfileButton() {
             <ProfileAvatarImage
               accessibilityLabel={tc("Profile avatar")}
               avatarUrl={avatar.avatarUrl}
-              size={AVATAR}
+              size={avatarSize}
             />
           </View>
         ) : avatar.kind === "initials" ? (
           <View
-            style={[styles.disc, { backgroundColor: colors.primaryDark }]}
+            style={[styles.disc, { backgroundColor: colors.primaryDark, width: avatarSize, height: avatarSize }]}
             testID="home-v2-profile-initials"
           >
             <Text numberOfLines={1} style={[styles.initials, { color: colors.onPrimaryDark }]}>
@@ -119,7 +124,7 @@ export function HomeV2ProfileButton() {
           </View>
         ) : (
           <View testID="home-v2-profile-glyph">
-            <UserRound color={colors.ink} size={22} weight="duotone" />
+            <UserRound color={colors.ink} size={size === SIZE ? 22 : 18} weight="duotone" />
           </View>
         )}
       </View>

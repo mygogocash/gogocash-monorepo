@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Animated, View, type LayoutChangeEvent } from "react-native";
 
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
@@ -16,6 +16,8 @@ type MobileTabletGoLinkBannerCollapseProps = {
   readonly onResultHref: (href: string) => void;
   /** Coming-soon state forwarded to the paste box so it renders disabled. */
   readonly comingSoon?: boolean;
+  /** Local design mix: what the sheet covers instead of the paste box (the main banner). */
+  readonly children?: ReactNode;
 };
 
 const BANNER_GAP = 12;
@@ -33,6 +35,7 @@ export function MobileTabletGoLinkBannerCollapse({
   onOpenGuideline,
   onResultHref,
   comingSoon = false,
+  children,
 }: MobileTabletGoLinkBannerCollapseProps) {
   const reducedMotion = useReducedMotion();
   const [bannerMounted, setBannerMounted] = useState(!isCovered);
@@ -206,12 +209,14 @@ export function MobileTabletGoLinkBannerCollapse({
         style={{ paddingBottom: BANNER_GAP }}
         testID="mobile-tablet-golink-collapse-measure"
       >
-        <DesktopGoLinkBanner
-          comingSoon={comingSoon}
-          onOpenGuideline={onOpenGuideline}
-          onResultHref={onResultHref}
-          variant="mobileTabletHeader"
-        />
+        {children ?? (
+          <DesktopGoLinkBanner
+            comingSoon={comingSoon}
+            onOpenGuideline={onOpenGuideline}
+            onResultHref={onResultHref}
+            variant="mobileTabletHeader"
+          />
+        )}
       </View>
     </Animated.View>
   );

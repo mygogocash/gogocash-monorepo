@@ -1,4 +1,5 @@
 import type { Dispatch, SetStateAction } from "react";
+import { designMixPageTitle } from "@mobile/design/designMixType";
 import { Image, Pressable, View } from "react-native";
 
 import logoMarkImage from "../../../assets/nav/logo.png";
@@ -59,7 +60,10 @@ export function AuthCardIntro({
             usesMobileFormLayout ? styles.formLogoMobile : null,
           ]}
         />
-        <Text style={styles.formTitle}>{title}</Text>
+        {/* Local design mix: page titles at 16 Bold (owner, 2026-10-07). */}
+        <Text style={[styles.formTitle, designMixPageTitle()]} testID="auth-form-title">
+          {title}
+        </Text>
         <Text style={styles.formSubtitle}>{tc(webAuthPage.subtitle)}</Text>
       </View>
 

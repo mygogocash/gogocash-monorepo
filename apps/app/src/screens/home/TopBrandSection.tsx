@@ -20,6 +20,8 @@ import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
 import { prefetchRemoteImages } from "@mobile/lib/prefetchRemoteImages";
 import { webTopBrandCards } from "@mobile/design/webDesignParity";
 import { motion } from "@mobile/theme/motion";
+import { isDesignMixOn } from "@mobile/design/designMix";
+import { withDesignMixBankSectionType } from "@mobile/design/designMixBank";
 import {
   arrangeTopBrandCardsRowMajor,
   getTopBrandGridMetrics,
@@ -35,10 +37,16 @@ export function TopBrandSection({
   brandCatalogData: unknown;
   homeLayout: HomeLayoutMetrics;
 }) {
-  const styles = useHomeScreenStyles();
+  const homeStyles = useHomeScreenStyles();
   const colors = useHomeScreenColors();
   const tc = useCopy();
   const region = useCatalogCountry();
+  // Local design mix: the bank apps' section sizes (owner, 2026-10-07).
+  const bankType = isDesignMixOn("homeBankType");
+  const styles = useMemo(
+    () => (bankType ? withDesignMixBankSectionType(homeStyles) : homeStyles),
+    [bankType, homeStyles],
+  );
   const topBrandResource = useCustomerAccountResource<readonly TopBrandCardProps[], TopBrandsPayload>({
     fixtureData: webTopBrandCards,
     resourceId: "topBrand",

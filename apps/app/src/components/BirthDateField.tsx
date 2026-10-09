@@ -1,6 +1,7 @@
 import { useCallback, type ChangeEvent } from "react";
 
 import type { BirthDateFieldProps } from "@mobile/components/BirthDateField.types";
+import { designMixTextSize, isDesignMixTextRulesOn } from "@mobile/design/designMixType";
 import { dmyToIso, isoToDmy } from "@mobile/lib/birthdate";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { typography } from "@mobile/theme/tokens";
@@ -78,7 +79,8 @@ export function BirthDateField({
         cursor: editable ? "pointer" : "default",
         flex: 1,
         fontFamily: typography.family,
-        fontSize: 17,
+        // A plain web input skips AppText, so the local design mix's size ladder applies here by hand.
+        fontSize: isDesignMixTextRulesOn() ? designMixTextSize(17) : 17,
         minHeight: 24,
         minWidth: 0,
         outline: "none",

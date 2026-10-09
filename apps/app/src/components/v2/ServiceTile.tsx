@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { iosTextWeight } from "@mobile/design/designMixType";
 import { StyleSheet, View } from "react-native";
 import Animated, {
   useAnimatedStyle,
@@ -11,6 +12,7 @@ import Animated, {
 
 import { SpringPressable } from "@mobile/components/SpringPressable";
 import { ServiceArt } from "@mobile/components/v2/serviceArt/ServiceArt";
+import { SERVICE_BANK_PLATE, ServiceBankIcon } from "@mobile/components/v2/ServiceBankIcon";
 import { SERVICE_ART_TILE } from "@mobile/components/v2/serviceArt/serviceArtShapes";
 import { useSessionEntrance } from "@mobile/components/v2/useSessionEntrance";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
@@ -38,6 +40,8 @@ type ServiceTileProps = {
   readonly entranceKey: string;
   readonly index: number;
   readonly testID?: string;
+  /** Local design mix "icons B": a simple icon on a round plate instead of the art. */
+  readonly look?: "art" | "bank";
 };
 
 /*
@@ -60,6 +64,7 @@ export function ServiceTile({
   entranceKey,
   index,
   testID,
+  look = "art",
 }: ServiceTileProps) {
   const { colors } = useTheme();
   const reducedMotion = useReducedMotion();
@@ -102,13 +107,19 @@ export function ServiceTile({
       contentStyle={styles.content}
       testID={testID}
     >
-      <Animated.View style={[styles.plateBox, entrance]}>
-        <View style={[styles.plate, { backgroundColor: tone.tint }]} />
-        <Animated.View
-          style={[styles.art, disabled ? styles.artDisabled : null, artStyle]}
-        >
-          <ServiceArt disabled={disabled} id={id} size={SERVICE_ART_TILE.art} />
-        </Animated.View>
+      <Animated.View style={[styles.plateBox, look === "bank" ? styles.plateBoxBank : null, entrance]}>
+        {look === "bank" ? (
+          <ServiceBankIcon disabled={disabled} id={id} />
+        ) : (
+          <>
+            <View style={[styles.plate, { backgroundColor: tone.tint }]} />
+            <Animated.View
+              style={[styles.art, disabled ? styles.artDisabled : null, artStyle]}
+            >
+              <ServiceArt disabled={disabled} id={id} size={SERVICE_ART_TILE.art} />
+            </Animated.View>
+          </>
+        )}
         {badge ? (
           <View
             style={[
@@ -132,7 +143,7 @@ export function ServiceTile({
         ellipsizeMode="tail"
         maxFontSizeMultiplier={v2ChromeLabelMaxFontScale}
         numberOfLines={v2ChromeLabelLines(label)}
-        style={[styles.label, { color: disabled ? colors.muted : colors.ink }]}
+        style={[styles.label, look === "bank" ? styles.labelBank : null, look === "bank" ? iosTextWeight("label") : null, { color: disabled ? colors.muted : colors.ink }]}
       >
         {label}
       </Text>
@@ -214,5 +225,14 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     fontWeight: "600",
     textAlign: "center",
+  },
+  // Local design mix "icons B": the bank apps' menu words, in an even number.
+  plateBoxBank: {
+    width: SERVICE_BANK_PLATE,
+    height: SERVICE_BANK_PLATE,
+  },
+  labelBank: {
+    fontSize: 12,
+    lineHeight: 16,
   },
 });
