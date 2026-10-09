@@ -232,8 +232,8 @@ export const CustomerHomeScreen = memo(function CustomerHomeScreen() {
   // v2 Home engagement (plan 2026-09-27-v2-engagement). The client flags are a
   // build-time ceiling; each surface also answers its own server kill switch.
   // Desktop returns before any of these mount, and legacy never reads them.
-  // Local design mix (designMix.ts): a dev build can borrow these v2 pieces
-  // into the legacy Home; release builds ignore the mix.
+  // Design mix (designMix.ts): a build with EXPO_PUBLIC_DESIGN_MIX set borrows
+  // these v2 pieces into the legacy Home. Release lanes pin it empty (off).
   const homeV2FeedOn =
     (shellVariant === "v2" || isDesignMixOn("homeMoreFeed")) && isHomeMoreFeedEnabled();
   const homeV2FlashSaleOn = shellVariant === "v2" && isFlashSaleEnabled();
