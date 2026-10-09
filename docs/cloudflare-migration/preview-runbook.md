@@ -4,29 +4,36 @@ What stands between the preview lane and testing the customer web, the admin web
 
 ## Where each surface stands (2026-10-10)
 
-| Surface         | Code                                                                                                                     | Local proof                                                                                                                          | Blocked on                                                                                |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
-| Customer web    | `apps/app/edge/` (#3418): one route contract shared with nginx, a Worker over Workers Static Assets, the preview config. | A real web export served by `wrangler dev`: nginx's status and headers on every route class; the app renders with no CSP violations. | Gate G2, then deploy and cutover (steps 1–4).                                             |
-| Admin web panel | `apps/admin` OpenNext build and preview config (admin OpenNext PR). The BFF fix shipped as #3416.                        | 21 of 23 browser acceptance cases under `wrangler dev`. The 2 idle-disconnect cases cannot be proven locally.                        | Gate G2, the upstream decision (D2) and the Workers plan (D3).                            |
-| API             | `infra/cloudflare/gateway/` (gateway PR): a pass-through gateway with header rebuild and a proof endpoint.               | Under `wrangler dev`: a 10 MB body byte-identical, forged identity and edge headers replaced.                                        | Gate G2, then the throwaway-host spike. The full API rewrite follows the program's waves. |
+| Surface         | Code                                                                                                                                      | Local proof                                                                                                                                                                                                        | Blocked on                                                                                                             |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| Customer web    | `apps/app/edge/` (#3418): one route contract shared with nginx, a Worker over Workers Static Assets, the preview config, and `probe.mjs`. | A real web export served by `wrangler dev`: nginx's status and headers on every route class; the app renders with no CSP violations; the probe passes 63 / 63.                                                     | The preview credential gate (step 1), then deploy and cutover (steps 1–4).                                             |
+| Admin web panel | `apps/admin` OpenNext build and preview config (#3421). The BFF fix shipped as #3416.                                                     | 21 of 23 browser acceptance cases under `wrangler dev`. The 2 idle-disconnect cases cannot be proven locally.                                                                                                      | The preview credential gate (step 1), Workers Paid (D1) and the synthetic upstream (D2).                               |
+| API             | `infra/cloudflare/gateway/` (#3422): a pass-through gateway with header rebuild and a proof endpoint.                                     | Under `wrangler dev`: a 10 MB body byte-identical, forged identity and edge headers replaced. Against the real preview API: `/health` byte-identical, `/app-chrome` identical after decompression, CORS unchanged. | The preview credential gate (step 1), then the throwaway-host spike. The full API rewrite follows the program's waves. |
 
 Nothing is deployed and no route exists. Railway serves every lane until a cutover step below.
 
-## 1. Clear gate G2 (founder only)
+## 1. Clear the preview credential gate (founder only)
 
-The program's [P0 hard gate](../migration/approved-program.md#p0-hard-gate) allows **no new Cloudflare credential** until H0 step 3 passes. The [G2 ledger entry](../migration/ledger/entries/2026-10-06-g2-branch-protection.md) lists what is still pending:
+The program's [P0 hard gate](../migration/approved-program.md#p0-hard-gate) allows **no new Cloudflare credential** until H0 step 3 passes. H0 step 3 includes GitHub Team and branch protection. On 2026-10-10 the founder chose to keep the organization on GitHub Free, where a private repository can have neither. The preview lane therefore follows draft [Amendment A1.17](../migration/approved-program.md#amendment-a117) (ledger [W-2](../migration/ledger/entries/2026-10-10-w-2-github-free-preview-cloudflare.md)):
 
-1. Buy **GitHub Team** for the organization. The repository is on GitHub Free, where branch protection is unavailable.
-2. Turn on **branch protection** for `main`, `preview` and `production`: no force-push, and pull requests required.
-3. Finish the **#2785 human actions 1–5** (credential revocation and rotation; see the private risk register).
-4. Get a clean hidden-code branch sweep and provenance PASS on `main`.
-5. Merge the G2 ledger pull request. That merge is the approval record.
+1. Merge the A1.17 pull request. That merge approves the amendment and its residual risk.
+2. Finish the **#2785 human actions 1–5** (credential revocation and rotation; see the private risk register).
+3. Get a clean hidden-code branch sweep and provenance PASS on `main`.
+4. Record a read-only list of the account's Workers in the W-2 entry and set its `result` to `PASS`.
+
+Production still needs H0 step 3 in full ([G2 ledger entry](../migration/ledger/entries/2026-10-06-g2-branch-protection.md)), or a later amendment.
 
 ## 2. One scoped deploy credential
 
-After G2 passes, create **one Cloudflare API token** that can upload Worker versions on the account and nothing else. It gets no DNS, route or Access permissions; routes stay human-held. Store it only as a Depot secret for the Workers deploy workflow (program P1). That workflow is the next PR in this track: it is dispatch-only, verifies main and provenance before anything runs, and runs `wrangler versions upload --tag <sha>`, which never attaches traffic.
+After step 1, create **one Cloudflare API token** with the account permission Workers Scripts:Edit and nothing else. It gets no DNS, route, Access or other zone permission, so routes stay human-held. Set an expiry of 90 days or less.
 
-## 3. Decisions needed before deploying
+- Store it only as the Depot secrets `CLOUDFLARE_WORKERS_PREVIEW_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+- They are used by `.depot/workflows/workers-deploy.yml` (#3423). That workflow is dispatch-only and verifies `main` and provenance before the token is readable. It runs `wrangler versions upload --tag <sha>`, which never attaches traffic.
+- Worker secrets (the gateway's edge proof, the admin's API URL, session URL and session secret) go through `scripts/cloudflare-apply-secrets.sh` (#3424). It reads a gitignored file and passes values on stdin only.
+
+## 3. Decisions (approved 2026-10-10)
+
+The founder approved D1–D4 as recommended on 2026-10-10.
 
 | #   | Decision                             | Recommendation                                                                                                                                                                                         |
 | --- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -41,10 +48,11 @@ For each surface:
 
 1. **Upload a version** with the deploy workflow. Nothing changes for users.
 2. **Test it on a throwaway host** pointed at that version:
-   - Customer web: the contract probes, a CSP probe on every route, the Firebase OAuth redirect check, a manual iOS Safari Google sign-in, and the AASA file through Apple's CDN.
+   - Customer web: `node apps/app/edge/probe.mjs https://<test-host>` (contract and per-route CSP), the Firebase OAuth redirect check, a manual iOS Safari Google sign-in, and the AASA file through Apple's CDN.
    - Admin: the browser acceptance suite, including the two idle-disconnect cases, plus staff Access identity tests.
    - API gateway: the client IP, signed Stripe and RevenueCat webhooks, an Involve postback, a 10 MB upload and a 25 s mint. Gateway overhead must be p95 ≤ 10 ms.
 3. **Cut over** by attaching the preview hostname. Railway keeps running untouched.
+   - Before the customer web cutover, make the zone respect origin cache headers on `/robots.txt` and `/sw.js`. On 2026-10-10 the preview zone served both with `Cache-Control: max-age=14400` instead of `no-cache`, so a browser can keep a stale service worker for up to 4 hours. The probe reports it, and a Worker cannot fix it ([apps/app/edge/README.md](../../apps/app/edge/README.md#contract-probe)).
 4. **Roll back** by removing the route. Traffic returns to Railway within seconds.
 
 Program exit before production: customer web 14 days with 0 probe failures; API gateway 7 days at 100% of preview traffic with 0 gateway 5xx.

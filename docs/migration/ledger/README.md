@@ -100,6 +100,14 @@ on them as on entries.
   It is `PASS`. A PASS W-1 lets the D4-P preview tracker treat `prereq-g1`
   and `prereq-g2` as MET; production G1/G2 stay required for any real
   customer data and remain unmet.
+- [entries/2026-10-10-w-2-github-free-preview-cloudflare.md](entries/2026-10-10-w-2-github-free-preview-cloudflare.md)
+  (W-2, draft Amendment A1.17) uses [TEMPLATE.md](TEMPLATE.md) with
+  `environment: preview`. The organization stays on GitHub Free, so it
+  replaces "Buy GitHub Team and enforce branch protection" for one
+  preview-only Cloudflare Workers token, under compensating controls. It is
+  `PENDING-FOUNDER` until #2785 actions 1–5, a clean hidden-code sweep with
+  provenance PASS, and the account's Worker list are recorded. Production
+  still needs H0 step 3 in full.
 - A D4-P preview-defaults fill uses [TEMPLATE.md](TEMPLATE.md) with
   `step_id: d4p-preview-decisions` and `environment: preview`. The
   2026-10-07 fill is
