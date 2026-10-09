@@ -1,0 +1,334 @@
+name: Workers Deploy
+
+# Uploads one Cloudflare Worker version for a main commit, for the preview
+# lane of the Cloudflare migration (docs/migration/approved-program.md, P1
+# delivery; docs/cloudflare-migration/preview-runbook.md). The founder
+# dispatches it from main with a target and a 40-hex main SHA. Uploading is a
+# Gate-2 step, so nothing else triggers it: no push, PR or schedule.
+#
+# It never moves traffic. `wrangler versions upload --tag <sha>` stores a
+# version that serves nothing; attaching a route or a custom domain, and
+# deploying a version to it, stay human-held cutover steps.
+#
+# The program's P0 hard gate allows no Cloudflare credential until H0 step 3
+# (G2) passes. Until the founder adds CLOUDFLARE_WORKERS_PREVIEW_TOKEN (scoped
+# to uploading Worker versions, with no DNS, route or Access permission) and
+# CLOUDFLARE_ACCOUNT_ID to Depot CI secrets, a dispatch stops at the
+# credential guard.
+#
+# Targets and their sources:
+#   gateway-preview  infra/cloudflare/gateway/wrangler.preview.jsonc; no build.
+#   admin-preview    apps/admin/wrangler.preview.jsonc; OpenNext build with the
+#                    NEXT_PUBLIC_* values docker-bake.hcl gives admin-preview.
+#   app-web-preview  apps/app/edge/wrangler.preview.jsonc; the static files of
+#                    the scanned app-web preview image, so Cloudflare serves
+#                    the bytes Railway preview serves. The SHA's
+#                    candidate-preview digest must equal the :preview lane
+#                    digest images.yml promoted after its Trivy scan.
+#
+# Order is the control. scripts/ci-workflows.test.mjs pins it.
+#   verify (contents: read, no secret): guard the inputs; prove the SHA is on
+#     main's first-parent chain; hidden-code scan over main's tree and the
+#     SHA's tree before anything executes; the lane provenance audit plus
+#     GitHub's verification of the SHA itself.
+#   upload (needs verify; contents: read): refuse without the credential;
+#     check out the SHA; refuse a config that would expose the Worker; npm ci;
+#     require the pinned wrangler; build the target; then upload the version.
+#     The Cloudflare secrets reach only the credential guard and the upload
+#     step; GHCR_TOKEN only the app-web image step.
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Worker to upload a version of
+        required: true
+        type: choice
+        options:
+          - gateway-preview
+          - admin-preview
+          - app-web-preview
+      sha:
+        description: Full 40-hex SHA of the main commit to upload
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# At most one run per target is in progress, and it is never cancelled.
+concurrency:
+  group: workers-deploy-${{ inputs.target }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Prove the SHA is on main, then hidden code and provenance
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      DEPLOY_TARGET: ${{ inputs.target }}
+      DEPLOY_SHA: ${{ inputs.sha }}
+    steps:
+      - name: Guard the dispatch inputs
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Dispatch the upload from main, so the workflow that runs is main's"
+            exit 1
+          fi
+          case "$DEPLOY_TARGET" in
+            gateway-preview|admin-preview|app-web-preview) ;;
+            *)
+              echo "::error::target must be gateway-preview, admin-preview or app-web-preview"
+              exit 1
+              ;;
+          esac
+          # [[ =~ ]] anchors to the whole value, so a second line cannot pass.
+          if ! [[ "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::sha must be a full 40-hex lowercase commit SHA"
+            exit 1
+          fi
+
+      - name: Check out the main tip with full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+          package-manager-cache: false
+
+      - name: Prove the SHA is a main commit
+        run: |
+          set -euo pipefail
+          git rev-list --first-parent refs/remotes/origin/main > "$RUNNER_TEMP/main-first-parent"
+          if ! grep -qxF "$DEPLOY_SHA" "$RUNNER_TEMP/main-first-parent"; then
+            echo "::error::The SHA is not a commit on main's first-parent chain"
+            exit 1
+          fi
+
+      # --ref reads the SHA's tree from the object store: nothing is checked
+      # out or executed.
+      - name: Hidden code (before anything executes)
+        run: |
+          set -euo pipefail
+          node scripts/check-hidden-code.mjs
+          node scripts/check-hidden-code.mjs --ref "$DEPLOY_SHA"
+
+      - name: Verify lane commit provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROVENANCE_EVENT: workflow_dispatch
+        run: |
+          set -euo pipefail
+          node scripts/check-commit-provenance.mjs
+          node --input-type=module -e '
+            import { githubApi } from "./scripts/check-commit-provenance.mjs";
+            const sha = process.env.DEPLOY_SHA;
+            let commit;
+            try {
+              commit = await githubApi({ repository: process.env.GITHUB_REPOSITORY, token: process.env.GH_TOKEN }).commit(sha);
+            } catch (error) {
+              console.log(`::error::Could not read the GitHub verification of ${sha} (${error.message}); refusing to upload`);
+              process.exit(2);
+            }
+            if (commit.sha !== sha || !commit.verified) {
+              console.log(`::error::${sha} is not a GitHub-verified commit (${commit.reason ?? "unknown"}); refusing to upload (#2785)`);
+              process.exit(1);
+            }
+            console.log(`${sha} is a GitHub-verified commit (${commit.reason}).`);
+          '
+
+  upload:
+    name: Build the target, then upload a Worker version (no traffic)
+    needs: verify
+    if: github.ref == 'refs/heads/main'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      DEPLOY_TARGET: ${{ inputs.target }}
+      DEPLOY_SHA: ${{ inputs.sha }}
+      GHCR_PREFIX: ghcr.io/mygogocash
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - name: Require the Cloudflare deploy credential (program P0 hard gate)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_PREVIEW_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
+            echo "::error::No Cloudflare deploy credential. The program's P0 hard gate allows none until H0 step 3 (G2) passes; see docs/cloudflare-migration/preview-runbook.md."
+            exit 1
+          fi
+          echo "Cloudflare deploy credential present; values omitted."
+
+      - name: Check out the SHA
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+
+      - name: Prove the checkout is the SHA
+        run: |
+          set -euo pipefail
+          if [ "$(git rev-parse HEAD)" != "$DEPLOY_SHA" ]; then
+            echo "::error::The checkout is not the dispatched SHA"
+            exit 1
+          fi
+
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+          package-manager-cache: false
+
+      # Every preview config must keep the Worker unreachable until a human
+      # attaches a route: no route, no workers.dev host, no preview URLs.
+      - name: Resolve the target's config and refuse any exposure
+        id: target
+        run: |
+          set -euo pipefail
+          case "$DEPLOY_TARGET" in
+            gateway-preview) config=infra/cloudflare/gateway/wrangler.preview.jsonc ;;
+            admin-preview) config=apps/admin/wrangler.preview.jsonc ;;
+            app-web-preview) config=apps/app/edge/wrangler.preview.jsonc ;;
+          esac
+          if [ ! -f "$config" ]; then
+            echo "::error::$config does not exist at $DEPLOY_SHA"
+            exit 1
+          fi
+          CONFIG="$config" node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const raw = readFileSync(process.env.CONFIG, "utf8");
+            const config = JSON.parse(raw.replace(/^\s*\/\/.*$/gm, "").replace(/,(\s*[}\]])/g, "$1"));
+            const problems = [];
+            if (config.workers_dev !== false) problems.push("workers_dev must be false");
+            if (config.preview_urls !== false) problems.push("preview_urls must be false");
+            if (config.routes !== undefined || config.route !== undefined) problems.push("no route may be declared");
+            if (problems.length) {
+              console.log(`::error::${process.env.CONFIG}: ${problems.join("; ")}`);
+              process.exit(1);
+            }
+          '
+          echo "config=$config" >> "$GITHUB_OUTPUT"
+
+      - name: Install the locked workspace
+        run: npm ci --no-audit --no-fund
+
+      - name: Require the pinned wrangler
+        run: |
+          set -euo pipefail
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const pinned = JSON.parse(readFileSync("apps/admin/package.json", "utf8")).devDependencies?.wrangler;
+            let installed;
+            try {
+              installed = JSON.parse(readFileSync("node_modules/wrangler/package.json", "utf8")).version;
+            } catch {
+              installed = undefined;
+            }
+            if (!pinned || installed !== pinned) {
+              console.log(`::error::wrangler must be pinned in apps/admin and installed at that version (pinned ${pinned ?? "none"}, installed ${installed ?? "none"})`);
+              process.exit(1);
+            }
+            console.log(`wrangler ${installed}`);
+          '
+
+      - name: Admin — OpenNext build with the admin-preview bake values
+        if: inputs.target == 'admin-preview'
+        run: |
+          set -euo pipefail
+          COMMIT_SHA="$DEPLOY_SHA" docker buildx bake --print admin-preview > "$RUNNER_TEMP/admin-preview.json"
+          node --input-type=module -e '
+            import { appendFileSync, readFileSync } from "node:fs";
+            const plan = JSON.parse(readFileSync(process.argv[1], "utf8"));
+            const args = plan.target?.["admin-preview"]?.args ?? {};
+            const lines = [];
+            for (const [name, value] of Object.entries(args)) {
+              if (!/^(NEXT_PUBLIC_[A-Z0-9_]+|RAILWAY_GIT_COMMIT_SHA)$/.test(name)) continue;
+              if (!/^[A-Za-z0-9:\/._-]*$/.test(value)) {
+                console.log(`::error::${name} has an unexpected value shape`);
+                process.exit(1);
+              }
+              lines.push(`${name}=${value}`);
+            }
+            if (!lines.some((line) => line.startsWith("NEXT_PUBLIC_API_URL="))) {
+              console.log("::error::admin-preview defines no NEXT_PUBLIC_API_URL");
+              process.exit(1);
+            }
+            appendFileSync(process.env.GITHUB_ENV, lines.join("\n") + "\n");
+          ' "$RUNNER_TEMP/admin-preview.json"
+
+      - name: Admin — build
+        if: inputs.target == 'admin-preview'
+        env:
+          NODE_ENV: production
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: npm run cloudflare:build -w gogocash-admin
+
+      - name: App web — take the scanned preview image's static files
+        if: inputs.target == 'app-web-preview'
+        env:
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          GHCR_USERNAME: ${{ secrets.GHCR_USERNAME != '' && secrets.GHCR_USERNAME || github.actor }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GHCR_TOKEN:-}" ]; then
+            echo "::error::GHCR_TOKEN is required to read the scanned preview image"
+            exit 1
+          fi
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USERNAME" --password-stdin
+          inspect_digest() {
+            docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' \
+              | node -e '
+                  let raw = "";
+                  process.stdin.on("data", (chunk) => (raw += chunk));
+                  process.stdin.on("end", () => {
+                    const digest = JSON.parse(raw).digest;
+                    if (!/^sha256:[0-9a-f]{64}$/.test(digest ?? "")) process.exit(1);
+                    process.stdout.write(digest);
+                  });
+                '
+          }
+          candidate="${GHCR_PREFIX}/gogocash-app-web:candidate-preview-${DEPLOY_SHA}"
+          lane="${GHCR_PREFIX}/gogocash-app-web:preview"
+          candidate_digest="$(inspect_digest "$candidate")"
+          lane_digest="$(inspect_digest "$lane")"
+          if [ "$candidate_digest" != "$lane_digest" ]; then
+            echo "::error::The SHA's preview image is not the scanned digest on the :preview lane; run images.yml for it first"
+            exit 1
+          fi
+          container="$(docker create --platform linux/amd64 "${candidate}@${candidate_digest}")"
+          rm -rf apps/app/dist
+          docker cp "${container}:/usr/share/nginx/html" apps/app/dist
+          docker rm "$container" > /dev/null
+          docker logout ghcr.io > /dev/null
+          test -s apps/app/dist/index.html
+          echo "app-web static files from ${candidate}@${candidate_digest}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the Worker version (no route, no traffic)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_PREVIEW_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CONFIG: ${{ steps.target.outputs.config }}
+        run: |
+          set -euo pipefail
+          node_modules/.bin/wrangler versions upload \
+            --config "$CONFIG" \
+            --tag "$DEPLOY_SHA" \
+            --message "workers-deploy ${DEPLOY_TARGET} ${DEPLOY_SHA}" \
+            | tee "$RUNNER_TEMP/upload.log"
+          {
+            echo "Uploaded ${DEPLOY_TARGET} at ${DEPLOY_SHA} (no route, no traffic)."
+            grep -E "Worker Version ID" "$RUNNER_TEMP/upload.log" || true
+          } >> "$GITHUB_STEP_SUMMARY"
