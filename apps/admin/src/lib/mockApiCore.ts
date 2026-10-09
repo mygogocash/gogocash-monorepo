@@ -38,7 +38,7 @@ import {
   buildSuggestedAppDeeplink,
   resolveTopBrandCashbackLabel,
 } from "@/lib/offerDeeplink";
-import { CATEGORY_ICON_KEYS } from "@/components/policy/CategoryIcon";
+import { CATEGORY_ICON_KEYS } from "@gogocash/contracts";
 import {
   normalizeOfferDisplayTags,
   normalizeOfferProductTypes,

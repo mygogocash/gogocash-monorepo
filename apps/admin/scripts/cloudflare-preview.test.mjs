@@ -12,6 +12,7 @@ const sourceRoot = fileURLToPath(new URL("../src/", import.meta.url));
 const helpers = new Set([
   "adminApiMode",
   "adminUpstreamSafety",
+  "adminWorkersUpstream",
   "uploadLimits",
 ]);
 registerHooks({
@@ -52,6 +53,7 @@ test("approved toolchain declarations cannot certify runtime or deployment", () 
   assert.equal(byId["node-proxy"].status, "pending");
   assert.equal(byId["adapter-toolchain"].status, "pending");
   assert.equal(byId["dynamic-auth-and-bff"].status, "source-compatible");
+  assert.equal(byId["worker-upstream"].status, "source-compatible");
   assert.equal(byId["workerd-acceptance"].status, "pending");
 });
 
@@ -240,6 +242,13 @@ test("preview Worker config keeps exposure off and secrets out of the file", () 
     "enable_request_signal",
   ]);
   assert.deepEqual(config.observability, { enabled: false });
+  // Preview D2: the only upstream is the synthetic API Worker.
+  assert.deepEqual(config.services, [
+    {
+      binding: "ADMIN_SYNTHETIC_API",
+      service: "gogocash-admin-synthetic-api-preview",
+    },
+  ]);
   // Server inputs are Worker secrets, never plain vars in the repository.
   assert.equal(config.vars, undefined);
   assert.doesNotMatch(raw, /NEXTAUTH_SECRET|API_KEY|TOKEN\s*"/);

@@ -28,6 +28,18 @@ export function inspectCloudflarePreview(root = adminRoot) {
   const bff = read("src/app/api/backend/[...path]/route.ts");
   const dynamic = (source) =>
     /export const dynamic\s*=\s*["']force-dynamic["']/.test(source);
+  // Preview D2: sign-in and the BFF reach only the synthetic API Worker, over
+  // a service binding the preview config declares.
+  const workerConfig = read("wrangler.preview.jsonc");
+  const syntheticBinding =
+    /"binding"\s*:\s*"ADMIN_SYNTHETIC_API"/.test(workerConfig) &&
+    /"service"\s*:\s*"gogocash-admin-synthetic-api-preview"/.test(workerConfig);
+  const bindingOnlyUpstream =
+    existsSync(resolve(root, "src/lib/adminWorkersUpstream.ts")) &&
+    /resolveWorkersUpstream\(\)/.test(auth) &&
+    /loginThroughWorkersUpstream\(/.test(auth) &&
+    /resolveBackendTransport\(\)/.test(bff) &&
+    /fetchImpl:\s*upstream\.fetchImpl/.test(bff);
   const checks = [
     {
       id: "next-version",
@@ -62,9 +74,12 @@ export function inspectCloudflarePreview(root = adminRoot) {
     },
     {
       id: "worker-upstream",
-      status: "pending",
+      status:
+        syntheticBinding && bindingOnlyUpstream
+          ? "source-compatible"
+          : "pending",
       detail:
-        "Workers cannot resolve Railway private DNS. Review a synthetic preview service binding or Access-authenticated upstream; do not reuse the non-Railway public-URL fallback as a security decision.",
+        "Workers cannot resolve Railway private DNS. Preview D2: sign-in and the BFF use only the ADMIN_SYNTHETIC_API service binding to the synthetic API Worker, and fail closed without it. An Access-authenticated upstream is a separate, later review; never reuse the non-Railway public-URL fallback as a security decision.",
     },
     {
       id: "uploads-assets-and-cache",

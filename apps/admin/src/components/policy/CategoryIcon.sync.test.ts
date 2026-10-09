@@ -63,8 +63,10 @@ describe("CATEGORY_ICON_KEYS cross-package sync", () => {
       resolve(repoRoot, "apps/admin/src/lib/mockApiCore.ts"),
       "utf8",
     );
+    // Straight from the contracts package (the source of truth), not via the
+    // React component, so the synthetic API Worker bundles no React.
     expect(mockSource).toContain(
-      'import { CATEGORY_ICON_KEYS } from "@/components/policy/CategoryIcon"',
+      'import { CATEGORY_ICON_KEYS } from "@gogocash/contracts"',
     );
     expect(mockSource).toContain(
       "(CATEGORY_ICON_KEYS as readonly string[]).includes(iconKey)",
