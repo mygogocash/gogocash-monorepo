@@ -182,6 +182,7 @@ const MIGRATION_LOADER_IMAGE = '.depot/workflows/migration-loader-image.yml';
 const REHEARSAL_BRANCH_AGE = '.depot/workflows/rehearsal-branch-age.yml';
 // The one publish path for the migration images (#3042 B3, #3020).
 const MIGRATION_IMAGE_PUBLISH = '.depot/workflows/migration-image-publish.yml';
+const WORKERS_DEPLOY = '.depot/workflows/workers-deploy.yml';
 const MIGRATION_CENSUS = '.depot/workflows/migration-census.yml';
 const PG_BACKUP_ROUNDTRIP = '.depot/workflows/pg-backup-roundtrip.yml';
 const PG_RESTORE_DRILL = '.depot/workflows/pg-restore-drill.yml';
@@ -231,6 +232,7 @@ const ACTIVE_DEPOT = [
   MIGRATION_COMPARE_IMAGE,
   MIGRATION_LOADER_IMAGE,
   MIGRATION_IMAGE_PUBLISH,
+  WORKERS_DEPLOY,
   MIGRATION_CENSUS,
   PG_BACKUP_ROUNDTRIP,
   PG_RESTORE_DRILL,
@@ -10989,4 +10991,84 @@ test('production config never enables the native admin session', () => {
     /ADMIN_NATIVE_SESSION_ENABLED=/,
     'apps/api/.env.example should still document the native session switch',
   );
+});
+
+test('workers-deploy uploads a Worker version only from a verified main SHA, never moving traffic (migration P1)', () => {
+  const body = read(WORKERS_DEPLOY);
+  const flow = stripComments(body);
+
+  // Founder dispatch only: no push, PR, schedule or other trigger.
+  assert.match(flow, /^on:\n  workflow_dispatch:\n/m);
+  for (const trigger of ['push:', 'pull_request', 'schedule:', 'workflow_run', 'repository_dispatch']) {
+    assert.ok(!flow.includes(trigger), `workers-deploy must not trigger on ${trigger}`);
+  }
+  assert.match(flow, /^permissions:\n  contents: read\n/m);
+  assert.match(flow, /cancel-in-progress: false/);
+
+  // The three preview targets, each mapped to its config, and nothing else.
+  for (const [target, config] of [
+    ['gateway-preview', 'infra/cloudflare/gateway/wrangler.preview.jsonc'],
+    ['admin-preview', 'apps/admin/wrangler.preview.jsonc'],
+    ['app-web-preview', 'apps/app/edge/wrangler.preview.jsonc'],
+  ]) {
+    assert.match(flow, new RegExp(`^          - ${target}$`, 'm'), `${target} must be a dispatch option`);
+    assert.ok(flow.includes(`${target}) config=${config} ;;`), `${target} must upload ${config}`);
+  }
+  assert.equal([...flow.matchAll(/^          - [a-z-]+-preview$/gm)].length, 3);
+
+  // verify runs before anything privileged and holds no secret.
+  const verifyStart = flow.indexOf('\n  verify:');
+  const uploadStart = flow.indexOf('\n  upload:');
+  assert.ok(verifyStart > 0 && uploadStart > verifyStart);
+  const verify = flow.slice(verifyStart, uploadStart);
+  const upload = flow.slice(uploadStart);
+  assert.ok(!verify.includes('secrets.'), 'the verify job must hold no secret');
+  assert.match(verify, /GITHUB_REF" != "refs\/heads\/main"/);
+  assert.match(verify, /\^\[0-9a-f\]\{40\}\$/);
+  assert.match(verify, /git rev-list --first-parent refs\/remotes\/origin\/main/);
+  assert.match(verify, /node scripts\/check-hidden-code\.mjs --ref "\$DEPLOY_SHA"/);
+  assert.match(verify, /node scripts\/check-commit-provenance\.mjs/);
+  assert.match(verify, /!commit\.verified/);
+  assert.match(upload, /^    needs: verify$/m);
+  assert.match(upload, /^    if: github\.ref == 'refs\/heads\/main'$/m);
+
+  // The Cloudflare credential reaches exactly two steps: the guard and the upload.
+  assert.equal([...flow.matchAll(/secrets\.CLOUDFLARE_WORKERS_PREVIEW_TOKEN/g)].length, 2);
+  assert.equal([...flow.matchAll(/secrets\.CLOUDFLARE_ACCOUNT_ID/g)].length, 2);
+  assert.match(upload, /P0 hard gate allows none until H0 step 3 \(G2\) passes/);
+  assert.ok(
+    upload.indexOf('Require the Cloudflare deploy credential') < upload.indexOf('Check out the SHA'),
+    'the credential guard must run before anything is checked out',
+  );
+
+  // Upload a version only: never deploy one, never touch routes or Railway.
+  assert.match(upload, /node_modules\/\.bin\/wrangler versions upload/);
+  assert.match(upload, /--tag "\$DEPLOY_SHA"/);
+  assert.doesNotMatch(flow, /wrangler\s+deploy\b/);
+  assert.doesNotMatch(flow, /versions\s+deploy\b/);
+  assert.doesNotMatch(flow, /--route\b|--routes\b|custom_domain/);
+  assert.doesNotMatch(flow, /railway\s/i);
+
+  // A config that would expose the Worker is refused before any build.
+  assert.match(upload, /workers_dev must be false/);
+  assert.match(upload, /preview_urls must be false/);
+  assert.match(upload, /no route may be declared/);
+  assert.ok(upload.indexOf('refuse any exposure') < upload.indexOf('Install the locked workspace'));
+
+  // The upload uses the wrangler pinned in apps/admin.
+  assert.match(upload, /apps\/admin\/package\.json", "utf8"\)\)\.devDependencies\?\.wrangler/);
+
+  // app-web ships the scanned preview image's bytes: candidate digest == :preview lane digest.
+  assert.match(upload, /gogocash-app-web:candidate-preview-\$\{DEPLOY_SHA\}/);
+  assert.match(upload, /gogocash-app-web:preview"/);
+  assert.match(upload, /"\$candidate_digest" != "\$lane_digest"/);
+  assert.match(upload, /docker cp "\$\{container\}:\/usr\/share\/nginx\/html" apps\/app\/dist/);
+  assert.equal([...flow.matchAll(/secrets\.GHCR_TOKEN/g)].length, 1);
+
+  // admin builds with the admin-preview bake values only, shape-checked.
+  assert.match(upload, /docker buildx bake --print admin-preview/);
+  assert.match(upload, /NEXT_PUBLIC_\[A-Z0-9_\]\+\|RAILWAY_GIT_COMMIT_SHA/);
+  assert.match(upload, /npm run cloudflare:build -w gogocash-admin/);
+
+  assert.match(read(DEPOT_WORKFLOWS_README), /\| `workers-deploy\.yml` \| manual \(main only\)/);
 });
