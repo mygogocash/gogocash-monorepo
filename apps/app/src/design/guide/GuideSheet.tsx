@@ -18,8 +18,10 @@ export function GuideSheet({
   children,
   fromTop,
   gap = 16,
+  headGap,
   onClose,
   paddingBottom = 32,
+  testID,
   title,
   visible,
 }: {
@@ -27,6 +29,9 @@ export function GuideSheet({
   /** A tall sheet: its top edge sits this far from the top of the screen and the body scrolls. */
   fromTop?: number;
   gap?: number;
+  /** Handle to title row, when it differs from `gap` (the sign-in sheet: 12, then 0 below). */
+  headGap?: number;
+  testID?: string;
   onClose: () => void;
   paddingBottom?: number;
   title?: string;
@@ -51,10 +56,17 @@ export function GuideSheet({
             paddingHorizontal: 16,
             paddingTop: 8,
           }}
-          testID="guide-sheet-panel"
+          testID={testID ?? "guide-sheet-panel"}
         >
           <View
-            style={{ alignSelf: "center", backgroundColor: GUIDE.lineStrong, borderRadius: GUIDE_ROUND, height: 5, width: 36 }}
+            style={{
+              alignSelf: "center",
+              backgroundColor: GUIDE.lineStrong,
+              borderRadius: GUIDE_ROUND,
+              height: 5,
+              marginBottom: headGap != null ? headGap - gap : 0,
+              width: 36,
+            }}
             testID="guide-sheet-handle"
           />
           <View style={{ alignItems: "center", flexDirection: "row", justifyContent: title ? "space-between" : "flex-end" }}>

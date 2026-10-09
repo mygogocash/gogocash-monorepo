@@ -40,6 +40,8 @@ export const DESIGN_MIX_PIECES = [
   "guideBrand",
   "guideHome",
   "guideDock",
+  // Page by page from the guide (owner, 2026-10-09): Sign in, design B.
+  "guideSignIn",
 ] as const;
 
 /**

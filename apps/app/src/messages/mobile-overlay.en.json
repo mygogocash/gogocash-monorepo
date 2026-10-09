@@ -2144,5 +2144,11 @@
   "guideHomeGetPoints": "Get points",
   "guideHomePopularShops": "Popular shops",
   "guideHomeWithdrawable": "Withdrawable",
-  "guideDockLabel": "Main menu"
+  "guideDockLabel": "Main menu",
+  "guideSignInNextNote": "Next, we'll ask you to tick 2 terms to accept",
+  "guideSignInSheetTitle": "Before you sign in",
+  "guideSignInSheetBody": "Please tick both to sign in",
+  "guideSignInAcceptAll": "Accept all",
+  "guideSignInAcceptAndSignIn": "Accept and sign in",
+  "guideSignInCodeSentTo": "We sent a 6-digit code by SMS to"
 }

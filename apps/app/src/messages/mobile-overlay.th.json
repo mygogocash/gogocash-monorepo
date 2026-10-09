@@ -2144,5 +2144,11 @@
   "guideHomeGetPoints": "รับแต้มเลย",
   "guideHomePopularShops": "ร้านยอดนิยม",
   "guideHomeWithdrawable": "ยอดถอนได้",
-  "guideDockLabel": "เมนูหลัก"
+  "guideDockLabel": "เมนูหลัก",
+  "guideSignInNextNote": "ขั้นต่อไป เราจะขอให้คุณติ๊กยอมรับเงื่อนไข 2 ข้อ",
+  "guideSignInSheetTitle": "ก่อนเข้าสู่ระบบ",
+  "guideSignInSheetBody": "กรุณาติ๊กยอมรับ 2 ข้อนี้ เพื่อเข้าสู่ระบบ",
+  "guideSignInAcceptAll": "ยอมรับทั้งหมด",
+  "guideSignInAcceptAndSignIn": "ยอมรับและเข้าสู่ระบบ",
+  "guideSignInCodeSentTo": "เราส่งรหัส 6 หลักทาง SMS ไปที่"
 }

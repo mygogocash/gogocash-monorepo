@@ -144,6 +144,7 @@ import { useBottomNavHosted } from "@mobile/navigation/bottomNavHost";
 import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
 import { resolveDefaultPostLoginPath } from "@mobile/account/myCashbackSurfaces";
 import { getMobileEnv } from "@mobile/config/env";
+import { isDesignMixOn } from "@mobile/design/designMix";
 import {
   getDesktopShellHorizontalPadding,
   getDeviceClass,
@@ -210,6 +211,7 @@ import {
   createAuthScreenStyles,
 } from "@mobile/screens/customerAuth/customerAuthStyles";
 import { useInviteLinkInviterName } from "@mobile/screens/customerAuth/useInviteLinkInviterName";
+import { SignInGuide } from "@mobile/screens/guide/signin/SignInGuide";
 
 export function CustomerAuthScreen({ mode, presentation = "legacy", welcomeV2 = false }: { mode: "login" | "register"; presentation?: "legacy" | "v2"; welcomeV2?: boolean }) {
   // Sign-in and phone one-time code entry: Android window protection
@@ -2513,6 +2515,107 @@ export function CustomerAuthScreen({ mode, presentation = "legacy", welcomeV2 = 
       },
     };
     return <CustomerAuthV2View vm={vm} />;
+  }
+
+  // Local design mix only (dev builds; owner picked design B 2026-10-09): the
+  // Sign in page from the guide, the 2 ticks on a sheet. Presentation only, like
+  // the v2 gate above: the same state, rules and handlers, no new side effects.
+  // The code step is the owner's second pick (B page + A boxes). Sign up, email
+  // and desktop keep today's page.
+  if (
+    isDesignMixOn("guideSignIn") &&
+    mode === "login" &&
+    isMobileShell &&
+    authPhase !== "email"
+  ) {
+    return (
+      <SignInGuide
+        code={{
+          maskedPhone,
+          onChangePhone: handleChangePhone,
+          value: otpInput,
+          onChangeText: handleOtpChange,
+          disabled: authOperationBusy,
+          errorText: otpFailure ? tc(getOtpFailureCopy(otpFailure)) : null,
+          notice: sendError
+            ? tc(sendErrorCopy[sendError])
+            : sendCooldownSeconds > 0
+              ? sendCooldownLabel
+              : null,
+          canResend: canResendOtp,
+          onResend: handleOtpResend,
+          resendSecondsRemaining,
+          resendCountdownLabel,
+          // As drawn: Next stays grey until all 6 digits are in.
+          canSubmit: canSubmitOtp && otpInput.length === 6,
+          busy: otpSubmitBusy,
+          onSubmit: handleOtpSubmit,
+        }}
+        banners={{
+          lineNotice: shouldShowLineAppLoginNotice(mode)
+            ? { title: lineAppLoginNoticeTitle, body: lineAppLoginNoticeBody }
+            : null,
+          providerError: providerError
+            ? { title: providerError.title, body: providerError.body }
+            : null,
+          onDismissProviderError: () => setProviderError(null),
+          mockSignIn: {
+            available: mockSignInAvailable,
+            busy: mockSignInBusy,
+            onPress: handleMockSignIn,
+          },
+        }}
+        consent={{
+          privacyAccepted,
+          ageAttested,
+          onTogglePrivacy: togglePrivacyAccepted,
+          onToggleAge: () => setAgeAttested((attested) => !attested),
+        }}
+        pageScrollRef={pageScrollRef}
+        phase={authPhase === "otp" ? "otp" : "phone"}
+        phone={{
+          country: selectedCountry,
+          countries: webAuthPage.countries,
+          countryMenuOpen,
+          onCountryPress: handleCountryMenuToggle,
+          onCountrySelect: handleCountrySelect,
+          onCountryClose: () => setCountryMenuOpen(false),
+          value: phoneLocal,
+          onChangeText: handlePhoneChange,
+          focused: phoneFocused,
+          onFocus: () => setPhoneFocused(true),
+          onBlur: () => setPhoneFocused(false),
+          onSubmit: handlePhoneSubmit,
+          disabled: authOperationBusy,
+          canSubmit: canSubmitPhoneBeforeAgreement,
+          busy: otpSendBusy,
+          notice: sendError
+            ? tc(sendErrorCopy[sendError])
+            : sendCooldownSeconds > 0
+              ? sendCooldownLabel
+              : showLocalPhoneValidationError
+                ? tc(sendErrorCopy["invalid-phone"])
+                : null,
+          onEmailPress: handleOpenEmailAuth,
+        }}
+        providers={
+          authSocialProviders.length > 0
+            ? {
+                list: authSocialProviders,
+                dividerText: tc(dividerText),
+                onPress: handleSocialSignIn,
+                disabled: socialSignInDisabled,
+                busyProviderId: socialBusyProviderId,
+                renderIcon: (provider) => (
+                  <SocialProviderIcon provider={provider} />
+                ),
+              }
+            : null
+        }
+        recaptchaModal={liveAuth ? recaptchaModal : null}
+        title={title}
+      />
+    );
   }
 
   return (

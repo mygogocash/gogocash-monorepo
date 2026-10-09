@@ -16,6 +16,7 @@ import { ArrowRight as PhArrowRight } from "phosphor-react-native/src/icons/Arro
 import { ArrowUp as PhArrowUp } from "phosphor-react-native/src/icons/ArrowUp";
 import { ArrowSquareOut as PhArrowSquareOut } from "phosphor-react-native/src/icons/ArrowSquareOut";
 import { ArrowsClockwise as PhArrowsClockwise } from "phosphor-react-native/src/icons/ArrowsClockwise";
+import { ArrowLeft as PhArrowLeft } from "phosphor-react-native/src/icons/ArrowLeft";
 import { ArrowsLeftRight as PhArrowsLeftRight } from "phosphor-react-native/src/icons/ArrowsLeftRight";
 import { Baby as PhBaby } from "phosphor-react-native/src/icons/Baby";
 import { Bank as PhBank } from "phosphor-react-native/src/icons/Bank";
@@ -163,6 +164,7 @@ function adapt(Glyph: ComponentType<PhosphorIconProps>, displayName: string): Ic
 export const Activity: IconComponent = adapt(PhPulse, "Activity");
 export const AirplaneTilt: IconComponent = adapt(PhAirplaneTilt, "AirplaneTilt");
 export const AlertCircle: IconComponent = adapt(PhWarningCircle, "AlertCircle");
+export const ArrowLeft: IconComponent = adapt(PhArrowLeft, "ArrowLeft");
 export const ArrowLeftRight: IconComponent = adapt(PhArrowsLeftRight, "ArrowLeftRight");
 export const ArrowRight: IconComponent = adapt(PhArrowRight, "ArrowRight");
 export const ArrowUp: IconComponent = adapt(PhArrowUp, "ArrowUp");

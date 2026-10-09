@@ -213,6 +213,16 @@ const NOT_YET_ADOPTED: ReadonlyArray<{ file: string; why: string }> = [
     file: "src/screens/v2/auth/AuthEmailStepV2.tsx",
     why: "v2 sign-in (Gojek pattern): 48dp underline email/password fields, no box; browser check pending.",
   },
+  // Local design mix (owner picked sign-in design B, 2026-10-09): the guide's
+  // phone field, drawn on the canvas and applied exactly as shown.
+  {
+    file: "src/screens/guide/signin/SignInGuide.tsx",
+    why: "Guide sign-in (design mix only): 52 phone field with the flag inside, radius 12 at 1px, as drawn.",
+  },
+  {
+    file: "src/screens/guide/signin/SignInCodeStep.tsx",
+    why: "Guide code step (design mix only): one hidden code field over six 56-tall boxes, as drawn.",
+  },
 ];
 
 /**

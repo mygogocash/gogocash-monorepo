@@ -2076,5 +2076,11 @@
   "guideHomeGetPoints": "Nhận điểm ngay",
   "guideHomePopularShops": "Cửa hàng phổ biến",
   "guideHomeWithdrawable": "Có thể rút",
-  "guideDockLabel": "Menu chính"
+  "guideDockLabel": "Menu chính",
+  "guideSignInNextNote": "Tiếp theo, chúng tôi sẽ đề nghị bạn đánh dấu chấp nhận 2 điều khoản",
+  "guideSignInSheetTitle": "Trước khi đăng nhập",
+  "guideSignInSheetBody": "Vui lòng đánh dấu cả hai mục để đăng nhập",
+  "guideSignInAcceptAll": "Chấp nhận tất cả",
+  "guideSignInAcceptAndSignIn": "Chấp nhận và đăng nhập",
+  "guideSignInCodeSentTo": "Chúng tôi đã gửi mã 6 chữ số qua SMS đến"
 }
