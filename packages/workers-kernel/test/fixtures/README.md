@@ -18,7 +18,7 @@ npm run audit:admin-authz-matrix -w gogocash-api      # rewrites admin-authz-mat
 cd apps/api && NODE_OPTIONS=--experimental-vm-modules npx jest src/admin/admin-authz-matrix.golden.spec.ts
 ```
 
-The golden spec regenerates the matrix in memory and fails if the committed file differs. A guard, decorator or module-wiring change therefore cannot ship without this file changing too. Both commands run offline. `AppModule` is loaded only for its metadata: no provider is instantiated and nothing connects.
+The golden spec regenerates the matrix in memory and fails if the committed file differs. A guard, decorator or module-wiring change therefore cannot ship without this file changing too. The spec proves it on itself: it raises `GET /admin/home-layout` from `@Roles('viewer')` to `@Roles('superadmin')` in memory and requires the regenerated matrix to differ from this file on that op's cases, and on no others. Both commands run offline. `AppModule` is loaded only for its metadata: no provider is instantiated and nothing connects.
 
 ## Shape (`gogocash.admin-authz-matrix.v1`)
 

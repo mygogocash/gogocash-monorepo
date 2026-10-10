@@ -3,6 +3,7 @@ import path from 'node:path';
 
 import { ExecutionContext, Logger } from '@nestjs/common';
 
+import { AdminHomeLayoutController } from '../home-layout/admin-home-layout.controller';
 import { ADMIN_NATIVE_WRITE_CAPABILITIES } from './admin-native-write-capability';
 import {
   ADMIN_AUTHZ_MATRIX_FIXTURE,
@@ -15,6 +16,7 @@ import type {
   AdminAuthzMatrixCase,
 } from './admin-authz-matrix.plan';
 import { AuthAdminGuard } from './jwt-auth-admin.guard';
+import { ROLES_KEY } from './roles.decorator';
 
 const ROUTE_MANIFEST = path.resolve(
   __dirname,
@@ -314,4 +316,41 @@ describe('admin authorization golden matrix (migration S1, W1)', () => {
     },
     120_000,
   );
+
+  // A decorator change must reach the fixture, and only on the op it touches.
+  // GET /admin/home-layout goes from @Roles('viewer') to @Roles('superadmin') in
+  // memory: the metadata the decorator writes on the handler is redefined for
+  // one build and restored. No controller file changes.
+  it('differs from the committed fixture on exactly the op whose @Roles changes', async () => {
+    const handler = AdminHomeLayoutController.prototype.read;
+    const declared: unknown = Reflect.getMetadata(ROLES_KEY, handler);
+    expect(declared).toEqual(['viewer']);
+    Reflect.defineMetadata(ROLES_KEY, ['superadmin'], handler);
+    const stricter = await buildAdminAuthzMatrix().finally(() => {
+      Reflect.defineMetadata(ROLES_KEY, declared, handler);
+    });
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual(['viewer']);
+
+    const committedText = readFileSync(ADMIN_AUTHZ_MATRIX_FIXTURE, 'utf8');
+    expect(formatAdminAuthzMatrix(stricter)).not.toBe(committedText);
+    const committed = JSON.parse(committedText) as AdminAuthzMatrix;
+    // The plan reads the manifest, not the decorator: the same inputs, in order ...
+    expect(stricter.cases.map((entry) => entry.id)).toEqual(
+      committed.cases.map((entry) => entry.id),
+    );
+    // ... and different answers on that op alone.
+    const changed = stricter.cases.filter(
+      (entry, index) =>
+        JSON.stringify(entry) !== JSON.stringify(committed.cases[index]),
+    );
+    expect(changed.length).toBeGreaterThan(0);
+    expect(
+      new Set(changed.map((entry) => `${entry.op.method} ${entry.op.path}`)),
+    ).toEqual(new Set(['GET /admin/home-layout']));
+    const viewer = 'GET /admin/home-layout|web|role=viewer|row=ok|env=default';
+    expect(find(viewer).expect.outcome).toBe('allow');
+    expect(
+      stricter.cases.find((entry) => entry.id === viewer)?.expect,
+    ).toMatchObject({ outcome: 'deny', status: 403 });
+  }, 120_000);
 });
