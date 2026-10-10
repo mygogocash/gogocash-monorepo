@@ -24,30 +24,38 @@ The first backend piece of the Cloudflare migration ([approved program P2/W0](..
 
 ## Edge brakes (program P2/W0)
 
-Brake-only kill switches for the money and MiniPay routes. An engaged brake refuses a route Nest would also refuse under the matching env switch. The gateway can never open anything Nest has closed, and Nest's own switches stay in force.
+Brake-only kill switches for the money and MiniPay routes. An engaged brake refuses requests; it can never open anything Nest has closed, and Nest's own switches stay in force.
+
+**What a brake binds:** traffic through this gateway, meaning the public API host and the admin's `AdminUpstream` binding. A caller that reaches the origin another way is braked by Nest's env switches only. The Railway admin calls the API over Railway's private network, and a direct call to the origin skips the edge too. **In an incident, engage the edge brake and Nest's env switch together.**
 
 | Brake | Routes, in Nest's check order | Message (Nest's own) |
 | --- | --- | --- |
 | `withdrawals` (master) | Both sets below | Each route's own message |
 | `withdrawal_requests` | `POST /withdraw`, `POST /withdraw/request-manual`, `POST /withdraw/bank-transfer` | "Withdrawal requests are temporarily paused…" |
-| `withdrawal_settlements` | `POST /withdraw/signature`, `POST /withdraw` (after requests), `PATCH /withdraw/{id}/mark-paid`, `PATCH /withdraw/{id}/approve`, `PATCH /admin/update-request-withdraw` (only a move to approved or paid) | "Withdrawal settlement is temporarily paused…" |
+| `withdrawal_settlements` | `POST /withdraw/signature`, `POST /withdraw` (after requests), `PATCH /withdraw/{id}/mark-paid`, `PATCH /withdraw/{id}/approve`, `PATCH /admin/update-request-withdraw` (every status change; see below) | "Withdrawal settlement is temporarily paused…" |
 | `minipay` | `GET /auth/siwe-nonce`, `POST /auth/minipay-siwe`, `POST /auth/identities/minipay/link`, `POST /withdraw/request-manual` (before requests) | "MiniPay is not available on this environment." |
 
 - **Matching:** each request is resolved to its op with the API's own Express rules, so `/Withdraw/` is braked exactly where Nest would route it. Ordinary traffic never reads the brake state; only the ten braked ops do.
 - **Response:** 503 with the `SanitisedExceptionFilter` envelope `{statusCode, message, timestamp, path}`. The path is the forwarded URL with query values redacted, as the API does. It carries `Cache-Control: no-store`, and CORS for the origins in the `BRAKE_CORS_ORIGINS` var (comma-separated; set it to the API's allowlist so the app can read the message).
 - **Difference from Nest:** Nest throws these 503s inside the service, after auth and validation. The edge answers first, so a request with no token or a bad body gets the 503 where Nest would answer 401, 428 or 400.
-- **Admin status route:** while its brake is engaged, the gateway reads the body (multipart or JSON) to find the status. A body it cannot read is refused.
-- **State:** `ControlPlaneDO` (SQLite-backed). Each isolate caches it for 5 s, so a change shows everywhere within 5 s; the isolate that made the change shows it at once.
-  - If the Durable Object cannot be read, the last state the isolate saw is kept. With none, the gateway forwards and Nest's switches remain the brake.
+- **Admin status route, stricter than Nest:** Nest brakes only a move to approved or paid. The status is in a multipart or urlencoded body, and the edge cannot parse that exactly as busboy and qs do: charsets, duplicate names and bracket keys all diverged in the security review. So under a settlement brake the gateway holds every status change on this route, reject and return included, and never reads the body.
+- **State:** `ControlPlaneDO` (SQLite-backed). Each isolate caches it for 5 s, so a change shows everywhere within 5 s.
+  - A read gives up after 1 s. If the Durable Object cannot be read, the last state the isolate saw is kept for another 5 s. With none, the gateway forwards and Nest's switches remain the brake.
+  - Only a literal `true` engages a brake. A missing or unreadable key releases that brake alone, so a brake added later never releases the engaged ones.
+- **Drift:** the proof reports `brakes: "degraded"` if a braked op disappears from the route manifest. The tests read Nest's messages from `withdraw-gate.ts` and `minipay-gate.ts`, and compare the URL sanitiser with the API's on a corpus. CI runs them when those files or the manifest change.
+- **Path rewriting (checked live, 2026-10-10):** nothing between the gateway and Express rewrites the path. `POST //withdraw`, `/withdraw%2Fbank-transfer` and `/withdraw//` reach Nest as sent and get its 404. `/Withdraw/` is routed to the handler, exactly as the matcher predicts.
   - Stored data: the four booleans, plus the last change (time, the staff email from the Access token, the change). Each change overwrites the previous one.
 
 ### Engaging and releasing (the brake drill)
 
-`/__control/brakes` exists only when `ACCESS_TEAM_DOMAIN` (`<team>.cloudflareaccess.com`) and `ACCESS_AUD` (the Access application's audience tag) are set at upload. The Worker verifies `Cf-Access-Jwt-Assertion` itself: the RS256 signature against the team's keys, the audience, the issuer and expiry. Any path that normalizes under `/__control` (`/%5F_control`, `//__control`, upper case) meets the same check, and none ever reaches the origin.
+`/__control/brakes` exists only when `ACCESS_TEAM_DOMAIN` (`<team>.cloudflareaccess.com`) and `ACCESS_AUD` (the Access application's audience tag) are set at upload. The Worker verifies `Cf-Access-Jwt-Assertion` itself: the RS256 signature against the team's keys, the audience, the issuer and expiry.
+- **Path variants:** any path that starts with `/__control` once every valid escape is decoded (`/%5F_control`, `/%255F_control`, `//__control`, upper case, a trailing `%ZZ`) meets the same check. None ever reaches the origin.
+- **Keys:** cached for 10 minutes. An unknown `kid` triggers at most one refetch a minute, and a failed fetch keeps the keys already held.
+- **Writes:** need `Content-Type: application/json` (so a cross-site write must pass a preflight, which is never granted), and are refused when the browser reports `Sec-Fetch-Site: cross-site`. Failures answer `{"error":"unauthorized"}` with no reason.
 
 1. The founder adds a Cloudflare Access application for the API host's `/__control/*` path (staff only), and uploads the gateway with the two vars.
 2. Signed in through Access: `GET /__control/brakes` shows the state. `POST /__control/brakes` with `{"withdrawals": true}` engages the master brake. The body is a partial change of the four booleans.
-3. The drill passes when `POST /withdraw` answers the 503 within 10 s (P2 exit). Then release with `{"withdrawals": false}`.
+3. The drill passes when `POST /withdraw` answers the 503 within 10 s (P2 exit). Also check that `POST //withdraw` still gets Nest's 404, so nothing rewrites the path. Then release with `{"withdrawals": false}`.
 
 Local proof (2026-10-10, workerd, a throwaway entry that wrote to the Durable Object directly): engaged, the 503 with Nest's message appeared after 5 s. Released, the origin answered again after 5 s. `/__control` was 404 without the Access vars and 401 without a token, including for `/%5F_control` and `//__control`.
 
