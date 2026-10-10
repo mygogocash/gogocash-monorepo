@@ -809,7 +809,8 @@ describe("GET /flash-sale/current refuses what W1 cannot answer exactly (503, ne
     expect(await expect503()).toContain("appearance-held-as-bson");
   });
 
-  it("answers Nest's 500 envelope when the database fails", async () => {
+  // Nest answers this 500 with no-store only once its rate-limit write has succeeded; the Worker has no such write (README gap 1).
+  it("answers Nest's 500 envelope when the campaign read fails, as Nest does once its rate-limit write succeeds (README gap 1)", async () => {
     sql = { query: async () => Promise.reject(new Error("connection reset")) };
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const { response, text } = await get("/flash-sale/current?country=TH");

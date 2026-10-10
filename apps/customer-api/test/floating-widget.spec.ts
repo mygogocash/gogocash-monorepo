@@ -241,7 +241,9 @@ describe("GET /floating-widget on Workers, against the bridge's rows", () => {
     expect(await response.text()).toMatch(/^\{"widget":/);
   });
 
-  it("answers Nest's JSON 500 envelope when the connection cannot open, and opens none when it needs none", async () => {
+  // Nest's RateLimitGuard reads Mongo before the flag, the query and the market are checked, so with Mongo down Nest
+  // answers 500 for the first two requests below too. The Worker has no such read (README gap 1).
+  it("answers the JSON 500 envelope when the connection cannot open, and opens none when it needs none (README gap 1)", async () => {
     await loadSets(set("TH", [widget()]));
     let opens = 0;
     const refused = lazySqlClient({
