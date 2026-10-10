@@ -185,8 +185,12 @@ export function permissionsForAdminRole(role: unknown): string[] {
 // ---------------------------------------------------------------------------
 // AdminRoleService.permissionsForRole
 
-/** A custom role row: `admin_roles.findOne({roleId, system: false})`. */
+/**
+ * A custom role row: `admin_roles.findOne({roleId, system: false})`. `system` is
+ * part of the contract, so the port can refuse a row the reader did not filter.
+ */
 export interface CustomAdminRole {
+  readonly system: boolean;
   readonly permissions?: readonly unknown[] | null;
 }
 
@@ -194,30 +198,46 @@ export interface CustomAdminRole {
 export type CustomAdminRoleLookup = (roleId: string) => Promise<CustomAdminRole | null>;
 
 /**
- * Mongoose's cast of the `roleId` filter. admin_roles' roleId is a trimmed String
- * path (apps/api/src/admin/roles/admin-role.schema.ts:7), so mongoose's trim setter
- * runs first (mongoose/lib/schema/string.js): a non-string is cast with
- * mongoose/lib/cast/string.js, then the string is trimmed. The id is a string unless
- * the role names an Object.prototype member (the catalog lookup then yields that
- * member, as in the API): a function is cast with its own toString, as mongoose does;
- * anything mongoose would refuse (Object.prototype, for a role named `__proto__`)
- * throws, which reaches the client as a 500, exactly as the API answers. It never
- * turns into a pass.
+ * The error mongoose raises when it cannot cast the `roleId` filter to a string.
+ * It reaches the client as a 500, exactly as the API answers.
+ */
+function castFailure(): Error {
+  return new Error('Cast to string failed for value at path "roleId"');
+}
+
+/**
+ * Mongoose's string cast of the `roleId` filter. admin_roles' roleId is a trimmed String
+ * path (apps/api/src/admin/roles/admin-role.schema.ts:7), so mongoose casts the value to a
+ * string with its own toString (mongoose/lib/cast/string.js), then trims it
+ * (mongoose/lib/schema/string.js). The id is a string unless the role names an
+ * Object.prototype member: a function is cast with its own toString, and an object with
+ * the default toString (Object.prototype, for a role named `__proto__`) throws. Arrays are
+ * refused here too: mongoose would turn one into an `$in` query, which the port does not
+ * model, so the port answers 500 rather than match it.
  */
 function castRoleId(value: unknown): string {
-  if (typeof (value as { _id?: unknown })._id === "string") return (value as { _id: string })._id.trim();
   const { toString } = value as { toString?: unknown };
   if (typeof toString === "function" && toString !== Object.prototype.toString && !Array.isArray(value)) {
     return (value as { toString(): string }).toString().trim();
   }
-  throw new Error('Cast to string failed for value at path "roleId"');
+  throw castFailure();
 }
 
-/** The custom role's permissions when one exists, else the built-in catalog's. */
+/**
+ * The custom role's permissions when one exists, else the built-in catalog's. A stored role
+ * that is an object or an array is refused before the lookup: the API's filter cast cannot
+ * take it (an `_id` or `$ne` key, or an `$in` array, is an operator, not a role id), so the
+ * port never reads admin_roles for it. The lookup must filter `system: false`; a built-in row
+ * coming back is a reader bug and throws, so a custom id never gets Super Admin's catalog.
+ */
 export async function permissionsForRole(role: unknown, lookup: CustomAdminRoleLookup): Promise<unknown[]> {
+  if (typeof role === "object" && role !== null) throw castFailure();
   const id = toUiRoleId(role);
   const custom = await lookup(castRoleId(id));
-  if (custom) return [...(custom.permissions ?? [])];
+  if (custom) {
+    if (custom.system !== false) throw new Error("admin_roles lookup returned a built-in role: the reader must filter system: false");
+    return [...(custom.permissions ?? [])];
+  }
   return permissionsForAdminRole(role);
 }
 

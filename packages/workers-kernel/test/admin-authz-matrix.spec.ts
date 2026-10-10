@@ -58,17 +58,24 @@ function opMeta(route: RouteManifestRowV2): AdminOpMeta {
     mcpRead: admin.mcp_read,
     mcpWrite: admin.mcp_write,
     nativeCapability: admin.native_write_capability ?? undefined,
+    guards: route.guards,
+    moneyApproval: admin.money_approval,
+    isPublic: route.classification === "public",
   };
 }
 
-/** useradmins.findOne({_id}): the case's row when the ids match (hex compares case-blind, as ObjectIds do); "read-error" rejects. */
+/**
+ * useradmins.findOne({_id}): the case's row when the ids match (hex compares case-blind, as ObjectIds do); "read-error" rejects.
+ * The port looks up the lowercase id, so any other spelling is a port bug and throws.
+ */
 const readAdminFor =
   (entry: MatrixCase) =>
   async (adminId: string): Promise<AdminRow | null> => {
+    if (adminId !== adminId.toLowerCase()) throw new Error(`matrix: the port looked up ${adminId}, not its lowercase id`);
     const row = entry.db.useradmin;
     if (row === "read-error") throw new Error("matrix: simulated useradmins read failure");
     if (row === "missing") return null;
-    return row._id.toLowerCase() === adminId.toLowerCase() ? { ...row } : null;
+    return row._id.toLowerCase() === adminId ? { ...row } : null;
   };
 
 /** admin_roles.findOne({roleId, system: false}) for the id the port already cast: exact equality, as the database compares. */
@@ -76,7 +83,7 @@ const readCustomRoleFor =
   (entry: MatrixCase) =>
   async (roleId: string): Promise<CustomAdminRole | null> => {
     const row = entry.db.adminRoles.find((candidate) => candidate.roleId === roleId && candidate.system === false);
-    return row ? { permissions: [...row.permissions] } : null;
+    return row ? { system: row.system, permissions: [...row.permissions] } : null;
   };
 
 describe("admin authorization golden matrix (recorded from Nest, replayed through authorizeAdminRequest)", () => {

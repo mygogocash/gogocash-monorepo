@@ -23,6 +23,34 @@ import { rolesGuard, type CustomAdminRoleLookup, type RolesGuardRoute } from "./
 export interface AdminOpMeta extends AdminOperationMarks, RolesGuardRoute {
   /** The route manifest's `maintenance` value. */
   readonly maintenance: RouteMaintenance;
+  /** The route manifest's `guards`, in order: the guards Nest runs for the route. */
+  readonly guards: readonly string[];
+  /** The route's `@MoneyApproval` (the manifest's admin.money_approval), or null. */
+  readonly moneyApproval: "route" | "handler" | null;
+  /** The route is `@Public()`: not admin-authenticated, which the pipeline does not model. */
+  readonly isPublic: boolean;
+}
+
+/** The only guards the port runs: AuthAdminGuard, then RolesGuard (a repeat of either is the same check). */
+const MODELLED_GUARDS: ReadonlySet<string> = new Set(["AuthAdminGuard", "RolesGuard"]);
+
+/** Epoch milliseconds for any clock this port can be given: 2001-09-09 or later. */
+const MIN_EPOCH_MS = 1e12;
+
+/**
+ * Whether the port models the Nest pipeline of this op. Anything else (an extra
+ * guard, a rate limit, @MoneyApproval, @Public(), no RolesGuard) would be decided
+ * by rank alone here, so the port answers 500 for it instead of an allow.
+ */
+export function isModelledAdminOp(op: AdminOpMeta): boolean {
+  return (
+    Array.isArray(op.guards) &&
+    op.guards[0] === "AuthAdminGuard" &&
+    op.guards.includes("RolesGuard") &&
+    op.guards.every((guard) => MODELLED_GUARDS.has(guard)) &&
+    op.moneyApproval === null &&
+    op.isPublic === false
+  );
 }
 
 export type AdminAuthzEnv = AdminSessionEnv & AdminWriteEnv & MaintenanceEnv;
@@ -37,7 +65,13 @@ export interface AuthorizeAdminRequestInput {
   readonly env: AdminAuthzEnv;
   /** JWT_ADMIN_SECRET. */
   readonly adminSecret: string;
+  /** The current time in epoch milliseconds. Any other value is a caller bug, and the port answers 500 rather than skip expiry. */
   readonly nowMs: number;
+  /**
+   * The error body's `timestamp` (ISO text), placed before `path` as the filter places it.
+   * Omit it for a body to compare against a recorded one.
+   */
+  readonly timestamp?: string;
   /**
    * useradmins.findOne by _id, given as lowercase hex (the token's `sub` as
    * an ObjectId). Resolves to null when there is no row; rejects when the read
@@ -53,7 +87,7 @@ export type AdminAuthzResult =
   | {
       readonly outcome: "deny";
       readonly status: number;
-      /** The filter's body without `timestamp`. */
+      /** The filter's body: `timestamp` only when the caller passed one, before `path`. */
       readonly body: Record<string, unknown>;
       /** Headers the guard set (lowercase names): Retry-After on a maintenance refusal. */
       readonly headers: Record<string, string>;
@@ -66,6 +100,12 @@ export type AdminAuthzResult =
 
 export async function authorizeAdminRequest(input: AuthorizeAdminRequestInput): Promise<AdminAuthzResult> {
   try {
+    // Refusals below are the API's; these two are the port's own fail-closed checks (a 500 with no detail).
+    if (!isModelledAdminOp(input.op)) throw new Error("authorizeAdminRequest: the op's guards or decorators are not modelled by the port");
+    if (!Number.isFinite(input.nowMs) || input.nowMs <= MIN_EPOCH_MS) {
+      throw new Error("authorizeAdminRequest: nowMs must be epoch milliseconds");
+    }
+
     maintenanceGuard(input.env, input.op.maintenance);
 
     const access = await verifyAdminAccess(input.authorization, input.adminSecret, input.env, input.nowMs);
@@ -83,7 +123,7 @@ export async function authorizeAdminRequest(input: AuthorizeAdminRequestInput): 
     await rolesGuard(user, input.op, input.readCustomRole);
     return { outcome: "allow", user: JSON.parse(JSON.stringify(user)) as Record<string, unknown> };
   } catch (exception) {
-    const body = sanitisedErrorBody(exception, input.url);
+    const body = sanitisedErrorBody(exception, input.url, input.timestamp);
     return {
       outcome: "deny",
       status: body.statusCode as number,

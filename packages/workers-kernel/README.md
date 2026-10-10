@@ -56,7 +56,7 @@ The claim tests mirror `apps/api/src/auth/firebase-auth.guard.backend-token.spec
 | `envelope.ts` | The `SanitisedExceptionFilter` body: `{statusCode, message, [allowlisted code and extras], timestamp, path}`, with `sanitiseLogUrl` from edge-kit |
 | `authorize.ts` | `authorizeAdminRequest`: maintenance, `verifyAdminAccess`, the row read, the post-read checks, `assertOperationAllowed`, then RolesGuard, answering `{outcome: "deny", status, body, headers}` or `{outcome: "allow", user}` |
 
-The guard ports throw `NestHttpException` where Nest throws, and `sanitisedErrorBody` reads it the way the filter reads Nest's, so one catch gives Nest's status and body. The op's metadata (roles, permissions, MCP and admin read/write marks, native capability, whether `AdminRoleService` is injected, the manifest's maintenance value) is an input, read from route manifest v2 (`parseRouteManifestV2`).
+The guard ports throw `NestHttpException` where Nest throws, and `sanitisedErrorBody` reads it the way the filter reads Nest's, so one catch gives Nest's status and body. The op's metadata (roles, permissions, MCP and admin read/write marks, native capability, whether `AdminRoleService` is injected, the manifest's maintenance value, its guards, `@MoneyApproval` and whether it is `@Public()`) is an input, read from route manifest v2 (`parseRouteManifestV2`). An op the port does not model (any guard other than `AuthAdminGuard` and `RolesGuard`, `@MoneyApproval`, `@Public()`, or no `RolesGuard`) answers 500 and is never allowed. `nowMs` must be epoch milliseconds, or the call answers 500 rather than skip token expiry. The optional `timestamp` is placed before `path`, as the filter places it.
 
 **The proof** (`test/admin/`): each module's cases follow the Nest spec it ports, with Nest's exact strings, and the specs pin the port to the API's source:
 - Every refusal text is found verbatim in the Nest file that throws it.
@@ -66,7 +66,7 @@ The guard ports throw `NestHttpException` where Nest throws, and `sanitisedError
 
 Deliberate mutations each fail them: an off-by-one rank, an unknown role read as viewer, attached permissions narrowing instead of replacing, a native write allowed, a missing scope not treated as HQ, a read error treated as a missing row, the role taken from the token, catalog or allowlist drift.
 
-**Known limits.** The Solana rail's per-code envelope extras and `@MoneyApproval` are not ported (no W1 op uses them). Repeated `AuthAdminGuard`s after `RolesGuard` (top-brands, landing-rails, banners) are not re-run: they read the same row. A role named `__proto__` cannot be cast to an `admin_roles` id, so a `@RequirePermission` route that reads `admin_roles` answers 500, as Nest does; it never passes.
+**Known limits.** The Solana rail's per-code envelope extras and `@MoneyApproval` are not ported: an op that carries them answers 500 (no W1 op does). Repeated `AuthAdminGuard`s after `RolesGuard` (top-brands, landing-rails, banners) are not re-run: they read the same row. A role named `__proto__` cannot be cast to an `admin_roles` id, so a `@RequirePermission` route that reads `admin_roles` answers 500, as Nest does; it never passes. A stored role that is an object or an array is refused the same way, before any lookup. The custom role lookup must filter `system: false`; a built-in row it returns throws.
 
 ## Not yet
 

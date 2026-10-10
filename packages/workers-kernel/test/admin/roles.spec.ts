@@ -151,6 +151,19 @@ describe("permissionsForRole (AdminRoleService)", () => {
     expect(calls).toEqual(["custom-ops"]);
     expect(nestSource("admin/roles/admin-role.schema.ts")).toMatch(/@Prop\(\{ required: true, unique: true, trim: true \}\)\s+roleId: string;/);
   });
+
+  it("given a stored role that is an object or an array > then the API's cast refuses it before any lookup, so it never matches a custom role", async () => {
+    const { lookup, calls } = lookupFrom([{ roleId: "ops_custom", system: false, permissions: ["banner:manage"] }]);
+    for (const role of [{ _id: "ops_custom", $ne: null }, { $ne: null }, ["ops_custom"], {}]) {
+      await expect(permissionsForRole(role, lookup), JSON.stringify(role)).rejects.toThrow(/Cast to string failed/);
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it("given a lookup that returns a built-in row > then it throws, rather than handing a built-in catalog to a custom id", async () => {
+    const builtInRow: CustomAdminRoleLookup = async () => ({ system: true, permissions: ["everything"] });
+    await expect(permissionsForRole("custom-ops", builtInRow)).rejects.toThrow(/system: false/);
+  });
 });
 
 describe("rolesGuard (RolesGuard)", () => {

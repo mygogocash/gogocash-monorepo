@@ -19,13 +19,16 @@ const SECRET = "test-admin-secret-do-not-use";
 const NOW_S = 1_790_000_000;
 const ADMIN = "66f0000000000000000000aa";
 
+/** A W1 op's manifest facts beyond the decorators: AuthAdminGuard then RolesGuard, no money approval, not public. */
+const GATED = { guards: ["AuthAdminGuard", "RolesGuard"], moneyApproval: null, isPublic: false } as const;
+
 const OPS = {
-  getHomeLayout: { roles: ["viewer"], adminRoleService: false, maintenance: "allow" },
-  putHomeLayout: { roles: ["superadmin"], nativeCapability: "market.home_layout", adminRoleService: false, maintenance: "refuse" },
-  putPopups: { roles: ["support"], permissions: ["banner:manage"], adminRoleService: true, maintenance: "refuse" },
-  getFlashSales: { roles: ["viewer"], permissions: ["banner:view"], adminRoleService: true, maintenance: "allow" },
-  getMarketAvailability: { roles: ["viewer"], mcpRead: true, adminRoleService: false, maintenance: "allow" },
-  putTopBrands: { roles: ["approver"], permissions: ["brands:manage"], mcpWrite: true, adminRoleService: true, maintenance: "refuse" },
+  getHomeLayout: { ...GATED, roles: ["viewer"], adminRoleService: false, maintenance: "allow" },
+  putHomeLayout: { ...GATED, roles: ["superadmin"], nativeCapability: "market.home_layout", adminRoleService: false, maintenance: "refuse" },
+  putPopups: { ...GATED, roles: ["support"], permissions: ["banner:manage"], adminRoleService: true, maintenance: "refuse" },
+  getFlashSales: { ...GATED, roles: ["viewer"], permissions: ["banner:view"], adminRoleService: true, maintenance: "allow" },
+  getMarketAvailability: { ...GATED, roles: ["viewer"], mcpRead: true, adminRoleService: false, maintenance: "allow" },
+  putTopBrands: { ...GATED, roles: ["approver"], permissions: ["brands:manage"], mcpWrite: true, adminRoleService: true, maintenance: "refuse" },
 } satisfies Record<string, AdminOpMeta>;
 
 const SESSIONS_ON: AdminAuthzEnv = {
@@ -44,7 +47,7 @@ function request(overrides: Partial<AuthorizeAdminRequestInput> & { row?: AdminR
   const roleReads: string[] = [];
   const readCustomRole: CustomAdminRoleLookup = async (roleId) => {
     roleReads.push(roleId);
-    return roleId in customRoles ? { permissions: customRoles[roleId] } : null;
+    return roleId in customRoles ? { system: false, permissions: customRoles[roleId] } : null;
   };
   const input: AuthorizeAdminRequestInput = {
     method: "GET",
@@ -210,5 +213,48 @@ describe("authorizeAdminRequest", () => {
     expect(await request({ url: "/admin/flash-sales?market=TH&token=abc", authorization: null }).run()).toEqual(
       deny(401, ADMIN_TOKEN_NOT_FOUND, "/admin/flash-sales?market=[redacted]&token=[redacted]"),
     );
+  });
+
+  it("given an op whose Nest guards or decorators the port does not model > then 500 for a superadmin, never an allow", async () => {
+    const unmodelled: [string, Partial<AdminOpMeta>][] = [
+      ["@MoneyApproval on the route", { moneyApproval: "route" }],
+      ["@MoneyApproval on the handler", { moneyApproval: "handler" }],
+      ["an extra guard", { guards: ["AuthAdminGuard", "RolesGuard", "PolicyQaFailureInjectionGuard"] }],
+      ["a rate limit ahead of auth", { guards: ["RateLimitGuard", "AuthAdminGuard", "RolesGuard"] }],
+      ["@Public()", { isPublic: true }],
+      ["no RolesGuard", { guards: ["AuthAdminGuard"] }],
+      ["no guards", { guards: [] }],
+    ];
+    for (const [name, change] of unmodelled) {
+      const { run } = request({ row: { _id: ADMIN, role: "superadmin" }, op: { ...OPS.getHomeLayout, ...change } });
+      expect(await run(), name).toEqual(deny(500, "Internal server error"));
+    }
+    expect((await request({ row: { _id: ADMIN, role: "superadmin" } }).run()).outcome).toBe("allow");
+  });
+
+  it("given a clock that is not epoch milliseconds > then 500, so no token's expiry is skipped", async () => {
+    const expired = bearer({ exp: NOW_S - 1 });
+    for (const nowMs of [Number.NaN, Number.POSITIVE_INFINITY, -1, 0, NOW_S]) {
+      expect(await request({ authorization: expired, nowMs }).run(), String(nowMs)).toEqual(deny(500, "Internal server error"));
+    }
+    expect(await request({ authorization: expired }).run()).toEqual(deny(401, ADMIN_EXPIRED));
+  });
+
+  it("given a timestamp > then the body carries it before path, in the filter's key order", async () => {
+    const result = await request({ authorization: null, timestamp: "2026-10-10T00:00:00.000Z" }).run();
+    if (result.outcome !== "deny") throw new Error("expected a refusal");
+    expect(Object.keys(result.body)).toEqual(["statusCode", "message", "timestamp", "path"]);
+    expect(result.body.timestamp).toBe("2026-10-10T00:00:00.000Z");
+  });
+
+  it("given a stored role object > then the API's cast refuses it: 500, and the custom role is never read", async () => {
+    const { run, roleReads } = request({
+      method: "PUT",
+      op: OPS.putPopups,
+      row: { _id: ADMIN, role: { _id: "ops_custom", $ne: null } },
+      customRoles: { ops_custom: ["banner:manage"] },
+    });
+    expect(await run()).toEqual(deny(500, "Internal server error"));
+    expect(roleReads).toEqual([]);
   });
 });
