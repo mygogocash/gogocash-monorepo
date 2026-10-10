@@ -145,6 +145,35 @@ const CLASSIFICATIONS = new Set<string>([
 ]);
 const MAINTENANCE = new Set<string>(["allow", "refuse", "clickout", "exempt"]);
 const MONEY_APPROVAL = new Set<string>(["route", "handler"]);
+const SAFE_METHODS = new Set<string>(["GET", "HEAD", "OPTIONS"]);
+/** The roles `@Roles()` may name (api-route-inventory.ts ADMIN_ROLES). */
+const ADMIN_ROLE_NAMES = new Set<string>(["viewer", "support", "approver", "superadmin"]);
+/**
+ * The guard names the route inventory generator records (api-route-inventory.ts GUARD_NAMES).
+ * contract.spec.ts pins this list to the generator's table, so a new guard is added in both places.
+ */
+export const ROUTE_GUARD_NAMES: readonly string[] = [
+  "AccesstradePostbackTokenGuard",
+  "ApiKeyGuard",
+  "AuthAdminGuard",
+  "CategoryIntegrityReadinessGuard",
+  "CrossmintAuthGuard",
+  "DailyCheckinEnabledGuard",
+  "FirebaseAuthGuard",
+  "GoLinkPreviewSignInGuard",
+  "InvolvePostbackTokenGuard",
+  "MyCashbackLinkingClosedGuard",
+  "OptimisePostbackTokenGuard",
+  "OptionalFirebaseAuthGuard",
+  "PartnerCredentialGuard",
+  "PlayIntegrityGuard",
+  "PolicyQaFailureInjectionGuard",
+  "PolicyTransactionCapabilityGuard",
+  "RateLimitGuard",
+  "RolesGuard",
+  "TermsAcceptanceGuard",
+];
+const KNOWN_GUARDS = new Set<string>(ROUTE_GUARD_NAMES);
 const LITERAL_SEGMENT = /^[A-Za-z0-9._~%!$&'=@,;-]+$/;
 const PARAM_SEGMENT = /^\{[A-Za-z0-9_]+\}$/;
 
@@ -239,8 +268,8 @@ function parseAdmin(value: unknown, guards: readonly string[], where: string): R
   if (value === null) return null;
   if (!isRecord(value)) return invalid(`${where}.admin: expected an object or null`);
   const permissions = stringArray(value.permissions, `${where}.admin.permissions`);
-  if (permissions.some((permission) => permission === "") || new Set(permissions).size !== permissions.length) {
-    return invalid(`${where}.admin.permissions: expected unique non-empty strings`);
+  if (permissions.some((permission) => permission.trim() === "") || new Set(permissions).size !== permissions.length) {
+    return invalid(`${where}.admin.permissions: expected unique non-blank strings`);
   }
   for (const flag of ["mcp_read", "mcp_write", "read_operation", "write_operation"] as const) {
     if (typeof value[flag] !== "boolean") return invalid(`${where}.admin.${flag}: expected a boolean`);
@@ -286,6 +315,46 @@ function parseRowV2(value: Record<string, unknown>, guards: readonly string[], w
   };
 }
 
+/**
+ * The rules the route inventory generator applies to roles, guards and maintenance
+ * (api-route-inventory.ts: normalizeRoles, classifyRouteSecurity, routeMaintenance),
+ * re-checked here so a drifted or hand-edited manifest is refused rather than served.
+ * A Worker takes `roles` straight into its guard.
+ */
+function checkRoleRules(
+  where: string,
+  row: {
+    readonly method: string;
+    readonly classification: RouteClassification;
+    readonly guards: readonly string[];
+    readonly roles: readonly string[];
+    readonly maintenance: RouteMaintenance;
+    readonly admin: RouteAdmin | null;
+  },
+): void {
+  const { method, classification, guards, roles, maintenance, admin } = row;
+  for (const guard of guards) {
+    if (!KNOWN_GUARDS.has(guard)) invalid(`${where}.guards: unknown guard ${guard}`);
+  }
+  const hasAdminAuth = guards.includes("AuthAdminGuard");
+  const hasRolesGuard = guards.includes("RolesGuard");
+  if (new Set(roles).size !== roles.length) invalid(`${where}.roles: expected unique roles`);
+  for (const role of roles) {
+    if (!ADMIN_ROLE_NAMES.has(role)) invalid(`${where}.roles: unknown role ${role}`);
+  }
+  if (roles.length > 0 && (classification !== "role-gated" || !hasAdminAuth || !hasRolesGuard)) {
+    invalid(`${where}.roles: only on a role-gated route guarded by AuthAdminGuard and RolesGuard`);
+  }
+  if (classification === "role-gated" && roles.length === 0) invalid(`${where}.roles: a role-gated route names a role`);
+  if (hasRolesGuard && !hasAdminAuth) invalid(`${where}.guards: RolesGuard without AuthAdminGuard`);
+  if (hasAdminAuth && classification !== "public" && roles.length === 0) {
+    invalid(`${where}.roles: AuthAdminGuard without a role, on a route that is not public`);
+  }
+  // MaintenanceGuard refuses every write, so no write may be recorded as allowed in maintenance.
+  const write = !SAFE_METHODS.has(method) || admin?.write_operation === true;
+  if (write && maintenance === "allow") invalid(`${where}.maintenance: allow is only for a safe read`);
+}
+
 function parseRow(value: unknown, index: number, schema: RouteManifestSchema): RouteManifestRow {
   const where = `routes[${index}]`;
   if (!isRecord(value)) return invalid(`${where}: expected an object`);
@@ -311,6 +380,11 @@ function parseRow(value: unknown, index: number, schema: RouteManifestSchema): R
   if ((rateLimit !== null) !== guards.includes("RateLimitGuard")) {
     return invalid(`${where}.rate_limit: present exactly when RateLimitGuard is`);
   }
+  const classification = value.classification as RouteClassification;
+  const roles = stringArray(value.roles, `${where}.roles`);
+  const maintenance = value.maintenance as RouteMaintenance;
+  const v2 = schema === ROUTE_MANIFEST_SCHEMA ? parseRowV2(value, guards, where) : null;
+  if (v2) checkRoleRules(where, { method, classification, guards, roles, maintenance, admin: v2.admin });
   return {
     op,
     method,
@@ -318,13 +392,13 @@ function parseRow(value: unknown, index: number, schema: RouteManifestSchema): R
     registration_index,
     controller,
     handler,
-    classification: value.classification as RouteClassification,
+    classification,
     guards,
-    roles: stringArray(value.roles, `${where}.roles`),
+    roles,
     rate_limit: rateLimit,
     raw_body: value.raw_body,
-    maintenance: value.maintenance as RouteMaintenance,
-    ...(schema === ROUTE_MANIFEST_SCHEMA ? parseRowV2(value, guards, where) : {}),
+    maintenance,
+    ...(v2 ?? {}),
   };
 }
 

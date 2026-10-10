@@ -61,6 +61,10 @@ Schema `gogocash.api-route-manifest.v2` adds four fields to every row. Every v1 
 
 The generator fails closed on what it cannot carry: `@UsePipes`, pipes on any parameter other than body and query, a parameter schema, an unknown pipe instance, a custom `exceptionFactory`, `@Redirect`, `@Render` and `@Sse`. The API declares none of them today.
 
+It does not record `@UseInterceptors`, `@UploadedFile` / `@UploadedFiles`, `@Res()` or `@Header()`, and it does not refuse them. A route that uses them is recorded without them. The W1 upload routes use `@UseInterceptors` (multer), so a Worker port of one of them must add that handling by hand.
+
+`parseRouteManifestV2` also re-checks the generator's role, guard and maintenance rules on every v2 row: `roles` only on a `role-gated` route guarded by `AuthAdminGuard` and `RolesGuard`, roles from the API vocabulary and unique, a `role-gated` route always named a role, an `AuthAdminGuard` route that is not public always has one, `RolesGuard` only with `AuthAdminGuard`, only the guard names the generator records (`ROUTE_GUARD_NAMES`, pinned to its table by `test/contract.spec.ts`), no write recorded as `allow` in maintenance, and no blank permission.
+
 `apps/api/src/audit/api-route-inventory.spec.ts` is the drift test: changing any of these decorators fails it until the manifest is regenerated. It also pins the admin facts of every role-gated W1 op.
 
 ## Not in v2 yet

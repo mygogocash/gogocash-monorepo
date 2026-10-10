@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   parseRouteManifest,
   parseRouteManifestV2,
+  ROUTE_GUARD_NAMES,
   ROUTE_MANIFEST_SCHEMA,
   ROUTE_MANIFEST_SCHEMA_V1,
   RouteManifestError,
@@ -118,7 +119,7 @@ describe("route manifest", () => {
       query: [{ key: "page", type: "Number", pipes: [{ name: "ParseIntPipe", options: null }] }],
       admin: adminFacts({ permissions: ["banner:manage"], money_approval: "handler", mcp_write: true }),
     };
-    const parsed = parseRouteManifestV2(manifestV2Of(adminRow(facts)));
+    const parsed = parseRouteManifestV2(manifestV2Of(adminRow({ ...facts, classification: "role-gated", maintenance: "refuse" })));
     expect(parsed.routes[0]).toMatchObject(facts);
     const publicAdmin = rowV2(0, "GET", "/admin/p", { guards: ["AuthAdminGuard"], admin: adminFacts({ role_service: null }) });
     expect(parseRouteManifestV2(manifestV2Of(publicAdmin)).routes[0].admin).toMatchObject({ role_service: null });
@@ -149,6 +150,44 @@ describe("route manifest", () => {
     for (const [name, value] of cases) {
       expect(() => parseRouteManifest(value), name).toThrow(RouteManifestError);
     }
+  });
+
+  it("refuses v2 rows whose roles, guards or maintenance contradict each other, as the generator refuses them", () => {
+    // A role-gated row with its roles, guards and admin facts: the valid control for each case below.
+    const gated = (overrides: Record<string, unknown> = {}) =>
+      adminRow({ classification: "role-gated", admin: adminFacts(), maintenance: "refuse", ...overrides });
+    expect(() => parseRouteManifest(manifestV2Of(gated()))).not.toThrow();
+    expect(() => parseRouteManifest(manifestV2Of(rowV2(0, "PUT", "/a", { maintenance: "refuse" })))).not.toThrow();
+    expect(() => parseRouteManifest(manifestV2Of(rowV2(0, "GET", "/a", { maintenance: "refuse" })))).not.toThrow();
+
+    const cases: [string, unknown][] = [
+      ["role outside the API vocabulary", gated({ roles: ["root"] })],
+      ["role repeated", gated({ roles: ["support", "support"] })],
+      ["role without the guards that check it", rowV2(0, "PUT", "/a", { classification: "role-gated", roles: ["support"] })],
+      ["role on an authenticated route", gated({ classification: "authenticated" })],
+      ["role-gated without a role", gated({ roles: [] })],
+      ["admin guard, not public, without a role", gated({ classification: "authenticated", roles: [] })],
+      ["role on a public route", gated({ classification: "public" })],
+      ["RolesGuard without AuthAdminGuard", rowV2(0, "GET", "/a", { classification: "authenticated", guards: ["RolesGuard"] })],
+      ["guard the generator does not know", gated({ guards: ["AuthAdminGuard", "RolesGuard", "MysteryGuard"] })],
+      ["write allowed in maintenance", rowV2(0, "PUT", "/a", { maintenance: "allow" })],
+      [
+        "admin write allowed in maintenance on GET",
+        gated({ method: "GET", op: "GET /admin/x", maintenance: "allow", admin: adminFacts({ write_operation: true }) }),
+      ],
+      ["blank permission", gated({ admin: adminFacts({ permissions: [" "] }) })],
+    ];
+    for (const [name, route] of cases) {
+      expect(() => parseRouteManifest(manifestV2Of(route)), name).toThrow(RouteManifestError);
+    }
+  });
+
+  it("knows exactly the guard names the route inventory generator knows", () => {
+    const source = readFileSync(new URL("../../../apps/api/src/audit/api-route-inventory.ts", import.meta.url), "utf8");
+    const table = /const GUARD_NAMES = new Map<[^>]+>\(\[([\s\S]*?)\]\);/.exec(source)?.[1] ?? "";
+    const generated = [...table.matchAll(/\[\w+, '(\w+)'\]/g)].map((match) => match[1]).sort();
+    expect(generated.length).toBeGreaterThan(0);
+    expect([...ROUTE_GUARD_NAMES].sort()).toEqual(generated);
   });
 
   it("refuses rows that would mislead the gateway", () => {
