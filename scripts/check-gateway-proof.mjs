@@ -13,8 +13,8 @@
 // (FAIL). Exit 2: not expected and absent (INFO). One line on stdout, built
 // only from the proof's own fields; nothing secret is involved.
 
-export const PROOF_PATH = "/__gateway/proof";
-export const GATEWAY_SERVICE = "gogocash-gateway";
+const PROOF_PATH = "/__gateway/proof";
+const GATEWAY_SERVICE = "gogocash-gateway";
 
 /**
  * @param {string} apiUrl
