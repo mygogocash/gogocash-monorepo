@@ -58,6 +58,7 @@ COPY packages/gototrack-mcp/package.json ./packages/gototrack-mcp/package.json
 COPY packages/i18n/package.json ./packages/i18n/package.json
 COPY packages/money/package.json ./packages/money/package.json
 COPY packages/tsconfig/package.json ./packages/tsconfig/package.json
+COPY packages/workers-kernel/package.json ./packages/workers-kernel/package.json
 COPY scripts/migration/install-closure.mjs ./scripts/migration/install-closure.mjs
 COPY scripts/migration/lib/install-closure.mjs ./scripts/migration/lib/install-closure.mjs
 
