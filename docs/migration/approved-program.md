@@ -26,6 +26,8 @@
 >
 > **Draft amendment A1.16 (2026-10-07):** `gogocash-preview` was created 7 Oct 2026. Founder-approval field on the create-preview ledger stays `PENDING-FOUNDER` until step 8. K-D4 ordering conflict is open. See [Amendment A1.16](#amendment-a116).
 >
+> **Draft amendment A1.17 (2026-10-10):** the organization stays on GitHub Free, so branch protection cannot exist. A preview-only Cloudflare Workers token may be created without GitHub Team and branch protection, under compensating controls (ledger W-2, `PENDING-FOUNDER`). Production still needs H0 step 3 in full. See [Amendment A1.17](#amendment-a117).
+>
 > **Code inventory 2026-10-07:** `fx_rate_snapshots` (contract v2, optional `period` from #3368) and `conversions.ingest_fx_pending` are in the #3029 census inventory ([census.md](./census.md#code-inventory-after-3332-2026-10-07)). Collection counts in §1 remain the 2026-09-27 snapshot.
 
 **Evidence:** discovery workflow `wf_66528639-d52` (7 readers) and design workflow `wf_00edafe3-355` (3 research agents, 3 competing plans, 2 judges, a synthesis step and 3 adversarial reviewers). Raw outputs stay in the private session scratchpad and are not committed. The reviewers found 5 critical and 28 high issues; every one is folded in below and tagged **[R]**.
@@ -821,3 +823,39 @@ production access. Founder decision on the ordering breach:
 **No live mutation by agents:** this draft records what already happened.
 It does not create or resize a database, rotate a key, complete K-D4, or
 change production.
+
+<a id="amendment-a117"></a>
+
+### A1.17 (2026-10-10, draft): preview Cloudflare lane on GitHub Free (W-2)
+
+**Status:** draft. Founder approval of this text: **PENDING-FOUNDER**. The founder's merge of this pull request is the approval record (D5 waived). Ledger [`w-2-github-free-preview-cloudflare`](./ledger/entries/2026-10-10-w-2-github-free-preview-cloudflare.md) stays `PENDING-FOUNDER` until its preconditions are confirmed.
+
+**Why:** on 2026-10-10 the founder was asked how to clear G2 and answered "keep on free plan". On GitHub Free a private repository can have neither branch protection nor rulesets. [H0 step 3](#h0-step-3) as written can therefore never pass, and the [P0 hard gate](#p0-hard-gate) would block every Cloudflare credential indefinitely, including the preview lane's.
+
+**TL;DR**
+
+- **Scope:** one Cloudflare API token for the preview lane only. It uploads versions of `gogocash-app-web-preview`, `gogocash-admin-preview` and `gogocash-gateway-preview` through `.depot/workflows/workers-deploy.yml`. It never covers production, DNS, routes, custom domains, Access, cache or WAF rules, R2, databases or signer keys.
+- **Replaces, for this scope only:** H0 step 3's "Buy GitHub Team and enforce branch protection on main, preview and production". Production still needs H0 step 3 in full, or a later amendment.
+- **Still required before the token exists:**
+  1. #2785 human actions 1–5 are done (credential revocation and rotation).
+  2. A clean hidden-code branch sweep, and provenance PASS on `main`.
+  3. A read-only list of the account's Workers is recorded in the W-2 ledger entry. Cloudflare cannot scope Workers Scripts:Edit to named Workers, so every non-preview Worker on the account is exposed to this token and must be listed.
+- **Compensating controls, in place of server-side branch protection:**
+  - **Token:** account permission Workers Scripts:Edit only, with no zone permissions. It expires in 90 days or less and is stored only as the Depot secret `CLOUDFLARE_WORKERS_PREVIEW_TOKEN`.
+  - **Workflow:** dispatch-only. A secret-free verify job proves the SHA is a first-parent commit of `main`, the hidden-code scan is clean and provenance passes, before the upload job can read the token (#3423).
+  - **Traffic stays human-held:** attaching or removing a route or custom domain needs zone permissions the token does not have. It stays a founder dashboard action.
+  - **Preview-only material:** preview Workers hold preview-only secrets (runbook D3), and the admin reaches a synthetic upstream (D2).
+  - **Tripwires stay:** `check-hidden-code`, provenance, and the founder's interactive merges.
+- **Residual risk, accepted by merging:**
+  - Without branch protection, anyone with write access can push to `main`, so a malicious commit can pass the first-parent check. The verify job is a tripwire, not a lock.
+  - Workers Scripts:Edit can deploy versions, not only upload them, to any Worker on the account. It can also turn on a Worker's `workers_dev` address. A stolen token could replace the preview gateway once it carries the preview API hostname and read preview API traffic.
+  - Both are acceptable only while preview is synthetic-only ([W-1](#amendment-a113)).
+- **Revoked if:**
+  - hidden-code or provenance FAILs on `main`
+  - real customer data is detected on preview (W-1 expiry)
+  - the token is found outside Depot
+  - 90 days pass
+
+  Revoking means deleting the token in the Cloudflare dashboard. Routes are removed separately if needed.
+
+**No live mutation by agents:** this amendment records the decision. It creates no token, route, Worker or secret, and it does not change production.
