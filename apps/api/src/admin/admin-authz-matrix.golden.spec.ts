@@ -1,0 +1,177 @@
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+
+import { Logger } from '@nestjs/common';
+
+import { ADMIN_NATIVE_WRITE_CAPABILITIES } from './admin-native-write-capability';
+import {
+  ADMIN_AUTHZ_MATRIX_FIXTURE,
+  buildAdminAuthzMatrix,
+  formatAdminAuthzMatrix,
+  readW1RoleGatedRoutes,
+} from './admin-authz-matrix';
+import type {
+  AdminAuthzMatrix,
+  AdminAuthzMatrixCase,
+} from './admin-authz-matrix.plan';
+
+/**
+ * The Workers admin API replays packages/workers-kernel/test/fixtures/
+ * admin-authz-matrix.json and must answer every case as Nest does. This spec
+ * regenerates the matrix from Nest's real guards and fails when the committed
+ * file differs, so a guard, decorator or module-wiring change cannot ship
+ * without the Worker seeing it. Regenerate with
+ * `npm run audit:admin-authz-matrix -w gogocash-api`.
+ */
+describe('admin authorization golden matrix (migration S1, W1)', () => {
+  let matrix: AdminAuthzMatrix;
+
+  beforeAll(async () => {
+    // SanitisedExceptionFilter logs every refusal; thousands of lines here.
+    Logger.overrideLogger(false);
+    matrix = await buildAdminAuthzMatrix();
+  }, 120_000);
+
+  const find = (id: string): AdminAuthzMatrixCase => {
+    const found = matrix.cases.find((entry) => entry.id === id);
+    if (!found) throw new Error(`no matrix case ${id}`);
+    return found;
+  };
+
+  it('covers all 30 role-gated W1 ops with unique case ids', () => {
+    const routes = readW1RoleGatedRoutes();
+    expect(routes).toHaveLength(30);
+    const covered = new Set(matrix.cases.map((entry) => entry.op.index));
+    expect([...covered].sort((a, b) => a - b)).toEqual(
+      routes.map((route) => route.registration_index),
+    );
+    expect(new Set(matrix.cases.map((entry) => entry.id)).size).toBe(
+      matrix.cases.length,
+    );
+    for (const route of routes) {
+      const outcomes = new Set(
+        matrix.cases
+          .filter((entry) => entry.op.index === route.registration_index)
+          .map((entry) => entry.expect.outcome),
+      );
+      expect(outcomes).toEqual(new Set(['allow', 'deny']));
+    }
+  });
+
+  it('matches the committed fixture the Workers kernel replays', () => {
+    expect(existsSync(ADMIN_AUTHZ_MATRIX_FIXTURE)).toBe(true);
+    const committed = readFileSync(ADMIN_AUTHZ_MATRIX_FIXTURE, 'utf8');
+    expect(committed.length).toBeLessThan(8 * 1024 * 1024);
+    expect(committed).toBe(formatAdminAuthzMatrix(matrix));
+  });
+
+  // Spot checks: if one of these flips, the regenerated fixture is wrong
+  // about Nest, not merely different.
+  it('records the refusals the plan names', () => {
+    // Maintenance refuses a write before auth, with Retry-After.
+    expect(
+      find(
+        'PUT /admin/home-layout|none|token=absent|role=superadmin|row=ok|env=maintenance=1',
+      ).expect,
+    ).toEqual({
+      outcome: 'deny',
+      status: 503,
+      body: {
+        statusCode: 503,
+        message:
+          'GoGoCash is having a short maintenance break. Please try again in a few minutes.',
+        code: 'MAINTENANCE',
+        retry_after_seconds: 300,
+        path: '/admin/home-layout',
+      },
+      headers: { 'retry-after': '300' },
+    });
+    // A missing role ranks as viewer; an unknown id ranks below it.
+    expect(
+      find('GET /admin/home-layout|web|role=(absent)|row=ok|env=default').expect
+        .outcome,
+    ).toBe('allow');
+    expect(
+      find('GET /admin/home-layout|web|role=ghost-role|row=ok|env=default')
+        .expect,
+    ).toMatchObject({ outcome: 'deny', status: 403 });
+    // A native write stays refused even with every capability listed.
+    expect(
+      find(
+        'PUT /admin/home-layout|native|role=superadmin|row=ok|env=native=true,native-gen=native-gen-1,native-writes=true,native-caps=' +
+          JSON.stringify(
+            Object.values(ADMIN_NATIVE_WRITE_CAPABILITIES).join(','),
+          ),
+      ).expect,
+    ).toMatchObject({
+      outcome: 'deny',
+      status: 403,
+      body: {
+        message:
+          'This native admin write has not been approved for this environment.',
+      },
+    });
+    // A token `permissions` claim replaces the admin_roles lookup.
+    expect(
+      find(
+        'PUT /admin/flash-sales/{id}|web|role=custom[dashboard:view]|claim=permissions[banner:manage]|row=ok|env=default',
+      ).expect.outcome,
+    ).toBe('allow');
+    expect(
+      find(
+        'PUT /admin/flash-sales/{id}|web|role=custom[banner:manage]|claim=permissions[dashboard:view]|row=ok|env=default',
+      ).expect,
+    ).toMatchObject({ outcome: 'deny', status: 403 });
+    // RolesGuard reads admin_roles where the module provides AdminRoleService
+    // (flash sale imports AdminRoleModule) ...
+    expect(
+      find(
+        'PUT /admin/flash-sales/{id}|web|role=custom[banner:manage]|row=ok|env=default',
+      ).expect.outcome,
+    ).toBe('allow');
+    // ... and modules without it deny custom roles outright.
+    expect(
+      find(
+        'GET /admin/home-layout|web|role=custom[banner:manage+banner:view+brands:manage]|row=ok|env=default',
+      ).expect,
+    ).toMatchObject({ outcome: 'deny', status: 403 });
+    // admin_roles lookups go through mongoose's own cast: roleId is a trimmed
+    // String path, so a padded custom id still finds its role ...
+    expect(
+      find(
+        'PUT /admin/flash-sales/{id}|web|role=custom[banner:manage](padded id)|row=ok|env=default',
+      ).expect.outcome,
+    ).toBe('allow');
+    expect(
+      find(
+        'GET /admin/home-layout|web|role=custom[banner:manage+banner:view+brands:manage](padded id)|row=ok|env=default',
+      ).expect,
+    ).toMatchObject({ outcome: 'deny', status: 403 });
+    // ... and `__proto__` (Object.prototype) cannot be cast: the read rejects,
+    // which the filter answers with 500, not 403.
+    expect(
+      find('PUT /admin/flash-sales/{id}|web|role=__proto__|row=ok|env=default')
+        .expect,
+    ).toEqual({
+      outcome: 'deny',
+      status: 500,
+      body: {
+        statusCode: 500,
+        message: 'Internal server error',
+        path: '/admin/flash-sales/{id}',
+      },
+      headers: {},
+    });
+  });
+
+  it('assumes no global guard or filter outside AppModule metadata', () => {
+    // The builder reads APP_GUARD/APP_FILTER from module metadata; main.ts
+    // registrations are invisible to it, so pin them here.
+    const main = readFileSync(path.resolve(__dirname, '../main.ts'), 'utf8');
+    expect(main).not.toMatch(/useGlobalGuards\s*\(/);
+    expect(main.match(/useGlobalFilters\s*\(/g)).toHaveLength(1);
+    expect(main).toMatch(
+      /useGlobalFilters\(\s*new SanitisedExceptionFilter\(\)\s*\)/,
+    );
+  });
+});
