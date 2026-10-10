@@ -425,6 +425,14 @@ describe("GET /auth/provider-availability: fields the bridge parks in the _extra
     expect((await get("/auth/provider-availability?market=th")).text).toBe('{"ios":{"google":true}}');
   });
 
+  it("keeps a byte-order mark that starts a stored value, so \"\\uFEFFgoogle\" is no provider and its row is dropped", async () => {
+    await loadBytes(
+      doc(1, element("platform", "ios"), element("provider", "apple"), element("enabled", true)),
+      doc(2, element("platform", "ios"), element("provider", "google"), element("provider", "\uFEFFgoogle"), element("enabled", true)),
+    );
+    expect((await get()).text).toBe('{"ios":{"apple":true}}');
+  });
+
   it("reads a BSON symbol that sits beside an extra forcing the bytes envelope (dotted, integer-like, $-prefixed)", async () => {
     await load(
       cell(1, { platform: "ios", provider: "line", enabled: true }),
