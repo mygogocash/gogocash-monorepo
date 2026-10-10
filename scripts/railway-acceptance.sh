@@ -408,6 +408,16 @@ else
   fail "API /health did not return 200 ok" "status=$status body=$body"
 fi
 
+# Migration P2/W0: pre-deploy verify checks the Cloudflare gateway's proof as
+# well as the Nest SHA. EXPECT_GATEWAY=1 (the preview lane) makes a missing
+# gateway a failure; elsewhere its absence is only reported.
+gateway_line="$(node scripts/check-gateway-proof.mjs "$API_URL")"
+case $? in
+  0) pass "API host runs the Cloudflare gateway" "$gateway_line" ;;
+  2) printf '[%s] %s\n' "$(c_dim INFO)" "$gateway_line" ;;
+  *) fail "API host gateway proof" "$gateway_line" ;;
+esac
+
 status="$(http_status "$API_URL/offer/top-brands")"
 body="$(http_body "$API_URL/offer/top-brands" | head -c 200)"
 if [ "$status" = "200" ] && printf '%s' "$body" | grep -qE '^\s*[\[{]'; then

@@ -494,6 +494,9 @@ jobs:
           # Per railway-acceptance.sh: the API host that belongs to the OTHER
           # environment, so the cross-env build-reuse guard (#646) can fail closed.
           FOREIGN_API_HOSTS: ${{ steps.env.outputs.foreign_api_hosts }}
+          # Migration P2/W0: only the preview API host runs the Cloudflare
+          # gateway, so only that lane fails when its proof is missing.
+          EXPECT_GATEWAY: ${{ steps.env.outputs.lane == 'preview' && '1' || '' }}
           # A2 admin-login check, preview lane only: a dedicated low-privilege
           # acceptance account. Empty on production, so A2 SKIPs there — the
           # smoke stays GET-only against the canonical hosts.
