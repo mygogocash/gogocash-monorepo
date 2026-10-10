@@ -834,7 +834,7 @@ change production.
 
 **TL;DR**
 
-- **Scope:** one Cloudflare API token for the preview lane only. It uploads versions of `gogocash-app-web-preview`, `gogocash-admin-preview` and `gogocash-gateway-preview` through `.depot/workflows/workers-deploy.yml`. It never covers production, DNS, routes, custom domains, Access, cache or WAF rules, R2, databases or signer keys.
+- **Scope:** one Cloudflare API token for the preview lane only. It uploads versions of `gogocash-app-web-preview`, `gogocash-admin-preview`, `gogocash-admin-synthetic-api-preview` (the admin's only upstream, preview D2, #3427) and `gogocash-gateway-preview` through `.depot/workflows/workers-deploy.yml`. It never covers production, DNS, routes, custom domains, Access, cache or WAF rules, R2, databases or signer keys.
 - **Replaces, for this scope only:** H0 step 3's "Buy GitHub Team and enforce branch protection on main, preview and production". Production still needs H0 step 3 in full, or a later amendment.
 - **Still required before the token exists:**
   1. #2785 human actions 1–5 are done (credential revocation and rotation).

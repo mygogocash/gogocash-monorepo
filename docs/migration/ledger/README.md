@@ -105,9 +105,10 @@ on them as on entries.
   `environment: preview`. The organization stays on GitHub Free, so it
   replaces "Buy GitHub Team and enforce branch protection" for one
   preview-only Cloudflare Workers token, under compensating controls. It is
-  `PENDING-FOUNDER` until #2785 actions 1–5, a clean hidden-code sweep with
-  provenance PASS, and the account's Worker list are recorded. Production
-  still needs H0 step 3 in full.
+  `PENDING-FOUNDER` until the account's Worker list is recorded. On
+  2026-10-10 the founder confirmed #2785 actions 1–5. Provenance passed, and
+  the hidden-code sweep is clean after 154 stale infected branches were
+  deleted. Production still needs H0 step 3 in full.
 - A D4-P preview-defaults fill uses [TEMPLATE.md](TEMPLATE.md) with
   `step_id: d4p-preview-decisions` and `environment: preview`. The
   2026-10-07 fill is
