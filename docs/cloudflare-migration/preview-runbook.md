@@ -4,13 +4,13 @@ What stands between the preview lane and testing the customer web, the admin web
 
 ## Where each surface stands (2026-10-10)
 
-| Surface         | Code                                                                                                                                      | Local proof                                                                                                                                                                                                        | Blocked on                                                                                                             |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| Customer web    | `apps/app/edge/` (#3418): one route contract shared with nginx, a Worker over Workers Static Assets, the preview config, and `probe.mjs`. | A real web export served by `wrangler dev`: nginx's status and headers on every route class; the app renders with no CSP violations; the probe passes 63 / 63.                                                     | The preview credential gate (step 1), then deploy and cutover (steps 1–4).                                             |
-| Admin web panel | `apps/admin` OpenNext build and preview config (#3421). The BFF fix shipped as #3416.                                                     | 21 of 23 browser acceptance cases under `wrangler dev`. The 2 idle-disconnect cases cannot be proven locally.                                                                                                      | The preview credential gate (step 1), Workers Paid (D1) and the synthetic upstream (D2).                               |
-| API             | `infra/cloudflare/gateway/` (#3422): a pass-through gateway with header rebuild and a proof endpoint.                                     | Under `wrangler dev`: a 10 MB body byte-identical, forged identity and edge headers replaced. Against the real preview API: `/health` byte-identical, `/app-chrome` identical after decompression, CORS unchanged. | The preview credential gate (step 1), then the throwaway-host spike. The full API rewrite follows the program's waves. |
+| Surface         | Code                                                                                                                                      | On Cloudflare (preview test hosts)                                                                                                                                                                                                                                               | Next                                                                                                   |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Customer web    | `apps/app/edge/` (#3418): one route contract shared with nginx, a Worker over Workers Static Assets, the preview config, and `probe.mjs`. | Not uploaded yet. The upload uses the static files of the scanned `:preview` image, which needs read access to GitHub's container registry on the uploading machine.                                                                                                             | Upload, then the probe, OAuth redirect, iOS Safari sign-in and AASA checks on a test host.             |
+| Admin web panel | `apps/admin` on OpenNext (#3421), with the synthetic API Worker as its only upstream (#3427, D2).                                         | **Live** at `cf-test-admin.gogocash.co`, with the synthetic API Worker behind its binding. End to end 10/10: sign-in, refusals, BFF fixtures `private, no-store`, sign-out, recovery, `/api/mock` closed. Cookies are `__Host-`/`__Secure-` with HttpOnly, Secure and SameSite.  | Staff Cloudflare Access on the test host; the two idle-disconnect cases; static pages send `s-maxage`. |
+| API             | `infra/cloudflare/gateway/` (#3422): a pass-through gateway with header rebuild and a proof endpoint.                                     | **Live** at `cf-test-api.gogocash.co`, forwarding to `api-preview`. 7/7: `/health` byte-identical, `/app-chrome` identical, CORS unchanged, identity encoding when the client sends no `Accept-Encoding`. Overhead from the founder's machine is about p50 +3 ms and p95 +10 ms. | The edge secret, then the rest of the spike list (step 4).                                             |
 
-Nothing is deployed and no route exists. Railway serves every lane until a cutover step below.
+`preview.gogocash.co`, `admin-preview.gogocash.co` and `api-preview.gogocash.co` still serve from Railway. The `cf-test-*` hosts are throwaway test hosts, and detaching one makes its Worker unreachable again.
 
 ## 1. Clear the preview credential gate (founder only)
 
@@ -23,7 +23,17 @@ The program's [P0 hard gate](../migration/approved-program.md#p0-hard-gate) allo
 
 Production still needs H0 step 3 in full ([G2 ledger entry](../migration/ledger/entries/2026-10-06-g2-branch-protection.md)), or a later amendment.
 
-## 2. One scoped deploy credential
+Status on 2026-10-10: steps 1–3 are done (#3425, #3428). Step 4 found 27 Workers in the account, including production Workers and other businesses' sites, and a Workers Scripts:Edit token cannot be narrowed below all of them. So no token was created, and W-2 stays `PENDING-FOUNDER`.
+
+## 2. How preview versions are uploaded
+
+**For now, from the founder's machine.** The founder chose this on 2026-10-10 (ledger [cf-preview-upload-founder-mac](../migration/ledger/entries/2026-10-10-cf-preview-upload-founder-mac.md)). Uploads use the wrangler login already on that machine, so no new credential exists. Each upload:
+
+1. Runs the verify job's checks locally on a `main` commit: GitHub signature verification, `scripts/check-hidden-code.mjs --ref <sha>` and `scripts/check-commit-provenance.mjs`.
+2. Pins `CLOUDFLARE_ACCOUNT_ID` to the GoGoCash account, because the same login reaches another account.
+3. Keeps `workers_dev` off and declares no route in the config.
+
+**Later, a CI token, once a preview-only Cloudflare account exists:**
 
 After step 1, create **one Cloudflare API token** with the account permission Workers Scripts:Edit and nothing else. It gets no DNS, route, Access or other zone permission, so routes stay human-held. Set an expiry of 90 days or less.
 

@@ -45,9 +45,16 @@ Preconditions before result can be PASS:
      local branches of the founder's machine.
    - The branch list with tip and payload SHAs is evidence outside git, for
      the private evidence bucket.
-3. A read-only list of the account's Workers recorded here. OPEN. Workers
-   Scripts:Edit cannot be scoped to named Workers, so any non-preview Worker
-   is exposed to this token.
+3. A read-only list of the account's Workers recorded here. RECORDED on
+   2026-10-10. The account holds 27 Workers:
+   - 15 named gogocash-* or intranet-*, including the production landing
+     page, admin-mcp, the docs and their CMS, and the intranet edge Workers
+   - 12 others that appear to belong to other businesses
+   A Workers Scripts:Edit token would expose all 27. The founder therefore
+   did not create the token. Preview uploads run from the founder's machine
+   with no new credential (entry cf-preview-upload-founder-mac). A CI token
+   waits for a preview-only Cloudflare account. The result stays
+   PENDING-FOUNDER because no token exists.
 
 Revoked if hidden-code or provenance FAILs on main, real customer data is
 detected on preview, the token is found outside Depot, or 90 days pass.

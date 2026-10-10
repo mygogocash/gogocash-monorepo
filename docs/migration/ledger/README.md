@@ -109,6 +109,11 @@ on them as on entries.
   2026-10-10 the founder confirmed #2785 actions 1–5. Provenance passed, and
   the hidden-code sweep is clean after 154 stale infected branches were
   deleted. Production still needs H0 step 3 in full.
+- [entries/2026-10-10-cf-preview-upload-founder-mac.md](entries/2026-10-10-cf-preview-upload-founder-mac.md)
+  records the first Cloudflare preview upload (2026-10-10, `PASS`): the
+  synthetic API, admin and gateway Workers, from a verified `main` commit,
+  run from the founder's machine with no new credential. W-2 found that a
+  Workers token would expose all 27 Workers in the account.
 - A D4-P preview-defaults fill uses [TEMPLATE.md](TEMPLATE.md) with
   `step_id: d4p-preview-decisions` and `environment: preview`. The
   2026-10-07 fill is
