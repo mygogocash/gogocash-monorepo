@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 
 import { PGlite } from "@electric-sql/pglite";
 import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
@@ -14,6 +15,14 @@ import { createBinder } from "../../sync-bridge/src/apply/bind.ts";
 import type { SqlQueryable } from "../../sync-bridge/src/sql/client.ts";
 import { createApp } from "../src/app.ts";
 import type { SqlClient } from "../src/sql.ts";
+
+// Express's own response helpers, as Nest's res.json runs them.
+const requireFromHere = createRequire(import.meta.url);
+const etag = requireFromHere("etag") as (body: Buffer, options: { weak: boolean }) => string;
+const fresh = requireFromHere("fresh") as (
+  reqHeaders: Record<string, string | undefined>,
+  resHeaders: Record<string, string | undefined>,
+) => boolean;
 
 const contract = (() => {
   const result = validateContract(
@@ -49,8 +58,8 @@ async function load(...documents: Record<string, unknown>[]) {
   }
 }
 
-async function get(path = "/countries") {
-  const response = await createApp().request(path, {}, { sql });
+async function get(path = "/countries", init: RequestInit = {}) {
+  const response = await createApp().request(path, init, { sql });
   return { response, text: await response.text() };
 }
 
@@ -137,5 +146,39 @@ describe("GET /countries on Workers, against the bridge's rows", () => {
     const { text } = await get();
     const { SEEDED_COUNTRIES } = await import("@gogocash/contracts");
     expect(JSON.parse(text)).toEqual({ countries: JSON.parse(JSON.stringify(SEEDED_COUNTRIES)) });
+  });
+});
+
+describe("GET /countries as Express's res.json writes it", () => {
+  it("sends Content-Length and a weak ETag, and answers HEAD with GET's headers and no body", async () => {
+    await load(TH);
+    const { response, text } = await get();
+    expect(response.headers.get("content-length")).toBe(String(Buffer.byteLength(text)));
+    expect(response.headers.get("etag")).toBe(etag(Buffer.from(text), { weak: true }));
+    const head = await get("/countries", { method: "HEAD" });
+    expect(head.response.status).toBe(200);
+    expect(head.text).toBe("");
+    expect(head.response.headers.get("etag")).toBe(response.headers.get("etag"));
+    expect(head.response.headers.get("content-length")).toBe(response.headers.get("content-length"));
+  });
+
+  it("answers a conditional GET as fresh@2 decides: 304 with the ETag and no body for a match", async () => {
+    await load(TH);
+    const { text } = await get();
+    const tag = etag(Buffer.from(text), { weak: true });
+    for (const headers of [{ "if-none-match": tag }, { "if-none-match": `"other", ${tag.slice(2)}` }, { "if-none-match": 'W/"0-x"' }]) {
+      const { response, text: body } = await get("/countries", { headers });
+      const notModified = fresh(headers, { etag: tag });
+      expect(response.status).toBe(notModified ? 304 : 200);
+      expect(response.headers.get("etag")).toBe(tag);
+      expect(body).toBe(notModified ? "" : text);
+    }
+  });
+
+  it("is matched as Express matches it: any case, one trailing slash, and Nest's 404 otherwise", async () => {
+    expect((await get("/COUNTRIES/")).response.status).toBe(200);
+    const { response, text } = await get("/countrie%73?x=1");
+    expect(response.status).toBe(404);
+    expect(JSON.parse(text)).toMatchObject({ statusCode: 404, message: "Cannot GET /countrie%73?x=1", path: "/countrie%73?x=[redacted]" });
   });
 });
