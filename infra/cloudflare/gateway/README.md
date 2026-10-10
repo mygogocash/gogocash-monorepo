@@ -5,7 +5,7 @@ The first backend piece of the Cloudflare migration ([approved program P2/W0](..
 | File | Role |
 | --- | --- |
 | `gateway.mjs` | The pass-through logic and `/__gateway/proof`. |
-| `worker.mjs` | The Worker entry. It exports only the default handler, because the Workers runtime treats every named export of the main module as an entrypoint and will not start on a plain value. |
+| `worker.mjs` | The Worker entry. It exports only handlers: the default fetch handler and the `AdminUpstream` entrypoint. The Workers runtime treats every named export of the main module as an entrypoint and will not start on a plain value. |
 | `wrangler.preview.jsonc` | The preview Worker: no route, `workers_dev` and `preview_urls` off, logs off. |
 | `worker.test.mjs` | Node tests (run by `npm run test:delivery-scripts`). |
 
@@ -26,6 +26,17 @@ Under local `wrangler dev` (2026-10-09), the gateway's subrequest reached the or
 
 - **If the edge drops `cf-connecting-ip` or keeps the client's,** nothing changes in the API.
 - **If it sets the Worker's address,** the API must prefer the gateway-pinned value. That change goes behind a switch that is off by default (program P1: Nest changes inert by default) and is turned on only once the gateway is on the hostname. Until then a client can send its own forwarding headers through the Transform-Rule-only path. The change touches rate limiting, so it needs its own security review.
+
+## The admin's upstream (preview D2 phase 2)
+
+`worker.mjs` also exports `AdminUpstream`, a `WorkerEntrypoint`. Only a Worker bound with `entrypoint: "AdminUpstream"` (the admin Worker) can call `forward(request, clientIp)`; public traffic on the route reaches only the default handler. The caller chooses the IP, so any Worker in the account that binds this entrypoint could pick one: bind it from the admin Worker only. `forward` keeps the target on `ORIGIN_BASE`'s origin and strips `cookie`, `cf-*` and `x-middleware-*` itself.
+
+`forwardForAdmin` (`gateway.mjs`):
+
+- forwards to `ORIGIN_BASE`, refusing (503) without it
+- requires one literal client IP and refuses without it, so it never sends the Worker's own address
+- pins that IP into `x-real-ip` and `x-forwarded-for`
+- drops forged client-IP and edge headers, and injects the edge secret when one is set
 
 ## Run it locally
 

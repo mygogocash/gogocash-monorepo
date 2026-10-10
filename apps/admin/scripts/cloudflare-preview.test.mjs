@@ -1,5 +1,12 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { registerHooks } from "node:module";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -55,6 +62,75 @@ test("approved toolchain declarations cannot certify runtime or deployment", () 
   assert.equal(byId["dynamic-auth-and-bff"].status, "source-compatible");
   assert.equal(byId["worker-upstream"].status, "source-compatible");
   assert.equal(byId["workerd-acceptance"].status, "pending");
+});
+
+// A copy of the files the check reads, so a test can change one of them.
+function adminCopy(edit) {
+  const adminRoot = fileURLToPath(new URL("../", import.meta.url));
+  const root = mkdtempSync(resolve(tmpdir(), "admin-cf-check-"));
+  for (const path of [
+    "package.json",
+    "wrangler.preview.jsonc",
+    "src/proxy.ts",
+    "src/lib/adminWorkersUpstream.ts",
+    "src/app/api/auth/[...nextauth]/route.ts",
+    "src/app/api/backend/[...path]/route.ts",
+  ]) {
+    cpSync(resolve(adminRoot, path), resolve(root, path), { recursive: true });
+  }
+  edit((path, change) =>
+    writeFileSync(
+      resolve(root, path),
+      change(readFileSync(resolve(root, path), "utf8")),
+    ),
+  );
+  try {
+    return Object.fromEntries(
+      inspectCloudflarePreview(root).checks.map((check) => [check.id, check]),
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test("a real-data binding must target the gateway's AdminUpstream entrypoint", () => {
+  const withBinding = (entrypoint) => (config) =>
+    config.replace(
+      '"services": [',
+      `"services": [ { "binding": "ADMIN_API_UPSTREAM", "service": "gogocash-gateway-preview"${entrypoint} },`,
+    );
+  assert.equal(
+    adminCopy((edit) => edit("wrangler.preview.jsonc", withBinding("")))[
+      "worker-upstream"
+    ].status,
+    "blocked",
+  );
+  assert.equal(
+    adminCopy((edit) =>
+      edit(
+        "wrangler.preview.jsonc",
+        withBinding(', "entrypoint": "AdminUpstream"'),
+      ),
+    )["worker-upstream"].status,
+    "source-compatible",
+  );
+});
+
+test("the BFF and sign-in must pass Cloudflare's own client IP, not another header", () => {
+  const swap = (source) =>
+    source.replaceAll('"cf-connecting-ip"', '"x-forwarded-for"');
+  assert.equal(
+    adminCopy((edit) => edit("src/app/api/backend/[...path]/route.ts", swap))[
+      "worker-upstream"
+    ].status,
+    "pending",
+  );
+  assert.equal(
+    adminCopy((edit) => edit("src/app/api/auth/[...nextauth]/route.ts", swap))[
+      "worker-upstream"
+    ].status,
+    "pending",
+  );
 });
 
 test("a deployed session gets no development-secret or mock-login fallback", () => {

@@ -70,6 +70,76 @@ export async function handleRequest(request, env, fetchImpl = fetch) {
   });
 }
 
+const IPV4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
+const IPV6_CHARACTERS = /^[0-9a-f:.]+$/i;
+
+/**
+ * A literal IPv4 or IPv6 address, as Cloudflare puts in cf-connecting-ip.
+ * IPv6 goes through the URL parser's strict address grammar, which refuses
+ * forms like `:::`, `a:b`, `1.2.3.4:80` and zone ids.
+ */
+export function isClientIp(value) {
+  if (typeof value !== "string") return false;
+  if (IPV4.test(value)) return true;
+  if (!value.includes(":") || !IPV6_CHARACTERS.test(value)) return false;
+  try {
+    return new URL(`http://[${value}]/`).hostname !== "[::]";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Headers the admin path never forwards. The admin BFF strips them already,
+ * but the gateway injects the edge secret, so it enforces the boundary
+ * itself: no browser cookie, no Cloudflare or Next.js internal header, and
+ * no cf-connecting-ip (a Worker cannot set it; the origin reads the pinned
+ * x-real-ip and x-forwarded-for).
+ */
+function isAdminPrivateHeader(lower) {
+  return lower === "cookie" || lower.startsWith("cf-") || lower.startsWith("x-middleware-");
+}
+
+function refuse(message) {
+  return new Response(message, { status: 503, headers: { "Cache-Control": "no-store" } });
+}
+
+/**
+ * The admin Worker's real-data upstream (preview runbook D2, phase 2). The
+ * admin Worker calls this over a service binding (the AdminUpstream
+ * entrypoint in worker.mjs), so the public route never reaches it. The admin
+ * Worker passes the staff member's IP from its own inbound cf-connecting-ip;
+ * it is pinned into x-real-ip and x-forwarded-for exactly as handleRequest
+ * does for public traffic. A missing or malformed IP is refused rather than
+ * replaced with the Worker's own address, which would merge every staff
+ * member into one rate-limit bucket.
+ */
+export async function forwardForAdmin(request, clientIp, env, fetchImpl = fetch) {
+  const ip = typeof clientIp === "string" ? clientIp.trim() : "";
+  if (!isClientIp(ip)) return refuse("Admin upstream refused: no client IP");
+  if (!env.ORIGIN_BASE) return refuse("Admin upstream misconfigured: no origin");
+
+  const edgeHeader = (env.CF_EDGE_HEADER ?? DEFAULT_EDGE_HEADER).trim().toLowerCase();
+  if (!EDGE_HEADER_PATTERN.test(edgeHeader)) return refuse("Gateway misconfigured");
+
+  const target = originUrl(new URL(request.url), env);
+  if (new URL(target).origin !== new URL(env.ORIGIN_BASE).origin) {
+    return refuse("Admin upstream refused: target is not the origin");
+  }
+  const inbound = new Headers();
+  for (const [name, value] of request.headers) {
+    if (!isAdminPrivateHeader(name.toLowerCase())) inbound.append(name, value);
+  }
+  const headers = rebuildHeaders(inbound, edgeHeader, env.CF_EDGE_SECRET, ip);
+  const hasBody = request.method !== "GET" && request.method !== "HEAD";
+  return fetchImpl(target, {
+    method: request.method,
+    headers,
+    body: hasBody ? request.body : undefined,
+    redirect: "manual",
+  });
+}
+
 /**
  * On a Worker Route the origin is the same hostname (a same-zone subrequest
  * goes to the origin, not back to the Worker). ORIGIN_BASE overrides it with
@@ -93,14 +163,15 @@ function expectedOrigin(url, env) {
   return env.ORIGIN_BASE ? new URL(env.ORIGIN_BASE).origin : url.origin;
 }
 
-export function rebuildHeaders(incoming, edgeHeader, edgeSecret) {
+/** @param clientIp overrides the inbound cf-connecting-ip (the admin path). */
+export function rebuildHeaders(incoming, edgeHeader, edgeSecret, clientIp) {
   const headers = new Headers();
   for (const [name, value] of incoming) {
     const lower = name.toLowerCase();
     if (HOP_BY_HOP.has(lower) || SPOOFABLE_HEADERS.includes(lower) || lower === edgeHeader) continue;
     headers.append(name, value);
   }
-  const client = incoming.get("cf-connecting-ip")?.trim();
+  const client = (clientIp ?? incoming.get("cf-connecting-ip"))?.trim();
   if (client) {
     headers.set("x-real-ip", client);
     headers.set("x-forwarded-for", client);

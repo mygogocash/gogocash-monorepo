@@ -18,7 +18,11 @@ async function handle(
   request: NextRequest,
   context: RouteContext,
 ): Promise<Response> {
-  const upstream = resolveBackendTransport();
+  const upstream = resolveBackendTransport(
+    globalThis,
+    process.env,
+    request.headers.get("cf-connecting-ip"),
+  );
   if (!upstream.ok) {
     return upstreamMisconfiguredResponse(upstream);
   }

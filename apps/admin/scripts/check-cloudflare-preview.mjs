@@ -34,12 +34,26 @@ export function inspectCloudflarePreview(root = adminRoot) {
   const syntheticBinding =
     /"binding"\s*:\s*"ADMIN_SYNTHETIC_API"/.test(workerConfig) &&
     /"service"\s*:\s*"gogocash-admin-synthetic-api-preview"/.test(workerConfig);
+  // D2 phase 2: a real-data binding must target the gateway's AdminUpstream
+  // entrypoint. A plain service binding also has `forward` as an RPC stub, so
+  // a missing entrypoint would only show per call, as a 500.
+  const realBinding =
+    /\{[^{}]*"binding"\s*:\s*"ADMIN_API_UPSTREAM"[^{}]*\}/.exec(
+      workerConfig,
+    )?.[0];
+  const realBindingTargetsEntrypoint =
+    realBinding === undefined ||
+    /"entrypoint"\s*:\s*"AdminUpstream"/.test(realBinding);
   const bindingOnlyUpstream =
     existsSync(resolve(root, "src/lib/adminWorkersUpstream.ts")) &&
-    /resolveWorkersUpstream\(\)/.test(auth) &&
+    /const forwardedIp = req\?\.headers\?\.\["cf-connecting-ip"\];\s*const workers = resolveWorkersUpstream\(\s*globalThis,\s*process\.env,\s*Array\.isArray\(forwardedIp\) \? null : forwardedIp,?\s*\)/.test(
+      auth,
+    ) &&
     /loginThroughWorkersUpstream\(/.test(auth) &&
     /inProcessMockPasswordAllowed\(workers,/.test(auth) &&
-    /resolveBackendTransport\(\)/.test(bff) &&
+    /resolveBackendTransport\(\s*globalThis,\s*process\.env,\s*request\.headers\.get\("cf-connecting-ip"\),?\s*\)/.test(
+      bff,
+    ) &&
     /fetchImpl:\s*upstream\.fetchImpl/.test(bff);
   const checks = [
     {
@@ -75,8 +89,9 @@ export function inspectCloudflarePreview(root = adminRoot) {
     },
     {
       id: "worker-upstream",
-      status:
-        syntheticBinding && bindingOnlyUpstream
+      status: !realBindingTargetsEntrypoint
+        ? "blocked"
+        : syntheticBinding && bindingOnlyUpstream
           ? "source-compatible"
           : "pending",
       detail:

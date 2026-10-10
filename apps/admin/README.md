@@ -737,6 +737,30 @@ Local evidence (2026-10-10, local workerd):
 - The BFF's `/admin/dashboard/stats` answered from the fixtures with `private, no-store`. Without a session, the BFF answered 401 itself.
 - The dashboard rendered in a browser, signed in through the binding.
 
+#### Real upstream (preview D2 phase 2, built, not switched on)
+
+The admin can reach the real preview API through the gateway Worker instead of the synthetic one. The admin Worker calls the gateway's `AdminUpstream` RPC entrypoint over a service binding (`ADMIN_API_UPSTREAM`), so the public route cannot call it. The gateway then calls the API origin at `ORIGIN_BASE` over HTTPS, like any API client; that leg crosses the internet. The admin passes the staff member's IP from its own `cf-connecting-ip`. The gateway pins that IP into `x-real-ip` and `x-forwarded-for` for the API's rate limits and audit, and refuses (503) without one. It also strips `cookie`, every `cf-*` header and every `x-middleware-*` header itself, and sends no `cf-connecting-ip`.
+
+The RPC call carries no AbortSignal: workerd cannot serialize one into an RPC call. So in this mode, a staff member closing the page does not cancel the origin call.
+
+Exactly one binding is allowed. Both at once, or `API_URL` next to either, fails closed.
+
+Local proof (2026-10-10, workerd, a hand-written caller bound with `entrypoint: "AdminUpstream"`, not the OpenNext build, which is why the AbortSignal failure the security review found did not show):
+
+- The binding connected, and the request reached the origin with its body and server bearer intact.
+- A spoofed `x-forwarded-for` was replaced by the pinned IP.
+- An IP list was refused with 503.
+
+Switching it on is the founder's decision, because the admin on Cloudflare would then show real preview data:
+
+1. In `wrangler.preview.jsonc`, replace the `services` entry with `{ "binding": "ADMIN_API_UPSTREAM", "service": "gogocash-gateway-preview", "entrypoint": "AdminUpstream" }`.
+2. Upload the gateway, then the admin.
+3. On the Access-protected test host, sign in with a staff account and load a data page through the OpenNext build (not a hand-written caller).
+4. Prove which IP the API's rate limit keys on. Railway's request log shows the TCP peer, not the header the guard reads, so it cannot prove this. Instead, fail `/admin/login` N+1 times from one staff IP and read the guard's `rate-limit hit <route>::<key>` log. The key must be the staff IP, not a Cloudflare egress address such as `2a06:98c0:3600::103`. If Cloudflare sets `cf-connecting-ip` on the gateway's subrequest, the API must prefer the gateway-pinned value. That change goes behind an off-by-default switch and needs its own security review (see the gateway README's open item).
+5. Cut over the preview admin host, then retire the Railway admin service (Amendment A1.18).
+
+Known limit: the API's BFF sign-out checks the request's Origin against the admin origins. Test sign-out on the real preview admin host, not the test host.
+
 #### Local evidence and remaining acceptance
 
 - The 102 targeted auth/BFF/upstream/RBAC tests and the 10 source helper
