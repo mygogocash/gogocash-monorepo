@@ -104,6 +104,10 @@ touched '^packages/admin-mcp/' && MCP=1
 # data-safety declaration.
 PACKAGES=0
 touched '^packages/' && PACKAGES=1
+# packages/edge-kit's redaction test reads the API's URL sanitiser and the W0
+# canary scan.
+touched '^apps/api/src/common/sanitise-log-url\.ts$' && PACKAGES=1
+touched '^scripts/migration/lib/canary-scan\.mjs$' && PACKAGES=1
 
 # ops-run (#3042) is the only path for Gate-2 database writes. Its unit tests
 # use a recording fake database, so they are cheap; the rs0 suites need a
@@ -399,6 +403,8 @@ if [ "$PACKAGES" = 1 ]; then
   run 'pkg  · api-contract tests'         npm run test -w @gogocash/api-contract
   run 'pkg  · workers-kernel typecheck'   npm run typecheck -w @gogocash/workers-kernel
   run 'pkg  · workers-kernel tests'       npm run test -w @gogocash/workers-kernel
+  run 'pkg  · edge-kit typecheck'         npm run typecheck -w @gogocash/edge-kit
+  run 'pkg  · edge-kit tests'             npm run test -w @gogocash/edge-kit
 fi
 
 if [ "$OPS_RUN" = 1 ]; then
