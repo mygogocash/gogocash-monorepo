@@ -368,8 +368,19 @@ jobs:
               - 'knip.json'
               # ci-workflows.test.mjs walks customer-api's sources and specs
               # for the files they import or read, and its pg pin reads
-              # customer-api's package.json.
+              # customer-api's package.json. The walk also follows the files
+              # below outside customer-api, so a change to one of them alters
+              # what it reads (the packages filter lists them as well).
               - 'apps/customer-api/**'
+              - 'apps/api/src/common/api-csp.ts'
+              - 'apps/api/src/common/cors-origins.ts'
+              - 'apps/api/src/common/sanitise-log-url.ts'
+              - 'apps/api/src/app-open-popup/app-open-popup.contract.ts'
+              - 'apps/api/src/utils/strict-cms-market.ts'
+              - 'apps/api/src/utils/market.ts'
+              - 'apps/api/src/utils/country.ts'
+              - 'apps/sync-bridge/src/apply/bind.ts'
+              - 'apps/sync-bridge/src/sql/client.ts'
 
   # The api gates run as three parallel jobs: serialized they were the
   # longest job in CI (~118s); split, wall clock tracks the slowest leg.

@@ -7169,7 +7169,8 @@ test('pre-push runs the standalone packages suites', () => {
 // read as text is not followed, since its imports never run. packages/**
 // triggers the packages job as a whole, so the walk stops there. A template
 // literal's `${…}` stays in the path, so a read built at run time has to sit
-// under a `/**` entry.
+// under a `/**` entry. It returns every such file as `inputs`, and the files
+// whose imports it followed as `followed`.
 const CUSTOMER_API_SOURCE = /\.(?:[cm]?[jt]s|tsx)$/;
 const RELATIVE_LITERAL = /['"`](\.\.?\/[^'"`\n]*)['"`]/g;
 const RELATIVE_IMPORT = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)['"](\.\.?\/[^'"\n]+)['"]/g;
@@ -7213,7 +7214,10 @@ const customerApiInputs = () => {
   walk(join(workspace, 'src'));
   walk(join(workspace, 'test'));
   while (queue.length > 0) visit(queue.shift(), false);
-  return [...inputs].sort();
+  return {
+    inputs: [...inputs].sort(),
+    followed: [...followed].map((target) => relative(repoRoot, target).split(sep).join('/')).sort(),
+  };
 };
 
 // The entries of one ci.yml paths filter, comments stripped.
@@ -7261,7 +7265,7 @@ test('ci.yml and pre-push re-run customer-api when a file its specs import or re
   // allowlist) and the app-open-popup service as text. A change to one of
   // them alone must run the packages job and the PACKAGES lane, or the drift
   // the specs exist to catch merges green.
-  const inputs = customerApiInputs();
+  const { inputs, followed } = customerApiInputs();
   // The walk reaches a file read as text, an extensionless import two levels
   // down and a type-only import, and does not follow a file read as text.
   for (const reached of ['apps/api/src/main.ts', 'apps/api/src/utils/country.ts', 'apps/sync-bridge/src/sql/client.ts']) {
@@ -7292,6 +7296,25 @@ test('ci.yml and pre-push re-run customer-api when a file its specs import or re
       `pre-push must set CI_WORKFLOWS=1 when ${example} changes`,
     );
   }
+
+  // The walk follows the files outside customer-api that its imports reach. A
+  // change to any of them alters what this contract reads, so each must re-run
+  // it, as customer-api's own files do. A file it only reads as text is not
+  // followed, so it is not listed here.
+  const followedMissing = [];
+  for (const path of followed) {
+    if (!workflowsFilter.some((glob) => pathFilterMatches(glob, path))) {
+      followedMissing.push(`ci.yml workflows filter: ${path}`);
+    }
+    if (!workflowsTriggers.some((trigger) => trigger.test(path))) {
+      followedMissing.push(`pre-push CI_WORKFLOWS: ${path}`);
+    }
+  }
+  assert.deepEqual(
+    followedMissing,
+    [],
+    `every file the walk follows must re-run this contract:\n${followedMissing.join('\n')}`,
+  );
 });
 
 test('ci.yml, pre-push and knip gate the ops-run workspace (#3042)', () => {
