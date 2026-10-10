@@ -7,10 +7,13 @@
 // - no server inputs here: NEXTAUTH_URL and the preview-only session secret
 //   are applied as Worker secrets by the program's P1 tooling, after the P0
 //   hard gate allows a Cloudflare credential;
-// - the upstream is the synthetic API Worker (preview runbook D2): sign-in and
-//   the BFF use only the ADMIN_SYNTHETIC_API service binding and fail closed
-//   without it, so no URL upstream can reach live data. Upload that Worker
-//   (synthetic-api/wrangler.preview.jsonc) before this one.
+// - the upstream is the preview API through the gateway Worker's AdminUpstream
+//   entrypoint (preview runbook D2 phase 2, switched on 2026-10-10): sign-in
+//   and the BFF use only the ADMIN_API_UPSTREAM service binding and fail
+//   closed without it, so no URL upstream is ever used. The gateway pins the
+//   staff member's IP for the API's rate limits. Upload the gateway first.
+//   The synthetic API Worker (ADMIN_SYNTHETIC_API) remains the fallback: swap
+//   the binding back to return to fixture data.
 {
   "$schema": "../../node_modules/wrangler/config-schema.json",
   "name": "gogocash-admin-preview",
@@ -25,8 +28,9 @@
   },
   "services": [
     {
-      "binding": "ADMIN_SYNTHETIC_API",
-      "service": "gogocash-admin-synthetic-api-preview",
+      "binding": "ADMIN_API_UPSTREAM",
+      "service": "gogocash-gateway-preview",
+      "entrypoint": "AdminUpstream",
     },
   ],
   "observability": { "enabled": false },

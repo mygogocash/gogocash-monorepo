@@ -737,7 +737,7 @@ Local evidence (2026-10-10, local workerd):
 - The BFF's `/admin/dashboard/stats` answered from the fixtures with `private, no-store`. Without a session, the BFF answered 401 itself.
 - The dashboard rendered in a browser, signed in through the binding.
 
-#### Real upstream (preview D2 phase 2, built, not switched on)
+#### Real upstream (preview D2 phase 2, switched on 2026-10-10)
 
 The admin can reach the real preview API through the gateway Worker instead of the synthetic one. The admin Worker calls the gateway's `AdminUpstream` RPC entrypoint over a service binding (`ADMIN_API_UPSTREAM`), so the public route cannot call it. The gateway then calls the API origin at `ORIGIN_BASE` over HTTPS, like any API client; that leg crosses the internet. The admin passes the staff member's IP from its own `cf-connecting-ip`. The gateway pins that IP into `x-real-ip` and `x-forwarded-for` for the API's rate limits and audit, and refuses (503) without one. It also strips `cookie`, every `cf-*` header and every `x-middleware-*` header itself, and sends no `cf-connecting-ip`.
 
@@ -751,7 +751,13 @@ Local proof (2026-10-10, workerd, a hand-written caller bound with `entrypoint: 
 - A spoofed `x-forwarded-for` was replaced by the pinned IP.
 - An IP list was refused with 503.
 
-Switching it on is the founder's decision, because the admin on Cloudflare would then show real preview data:
+Switched on 2026-10-10 at the founder's request: `wrangler.preview.jsonc` binds `ADMIN_API_UPSTREAM` to the gateway's `AdminUpstream` entrypoint.
+
+Step 4 evidence (2026-10-10): six failed `/admin/login` calls for a made-up email went through the gateway on the preview API host. The sixth got 429, and the guard logged `rate-limit hit /admin/login::<the caller's own public IPv4> (5/5) bucket=client`, not a Cloudflare address. The admin path pins the same IP into `x-real-ip` and `x-forwarded-for` and sends no `cf-connecting-ip`.
+
+To return to fixture data, put the `ADMIN_SYNTHETIC_API` binding back in `wrangler.preview.jsonc` and upload the admin again.
+
+The switch-on steps, for the record:
 
 1. In `wrangler.preview.jsonc`, replace the `services` entry with `{ "binding": "ADMIN_API_UPSTREAM", "service": "gogocash-gateway-preview", "entrypoint": "AdminUpstream" }`.
 2. Upload the gateway, then the admin.
