@@ -5,6 +5,8 @@
 
 const JWKS_TTL_MS = 10 * 60 * 1000;
 const UNKNOWN_KID_REFETCH_MS = 60 * 1000;
+const FETCH_TIMEOUT_MS = 5_000;
+const FAILURE_BACKOFF_MS = 10_000;
 const CLOCK_SKEW_S = 60;
 const TEAM_DOMAIN_PATTERN = /^[a-z0-9-]+\.cloudflareaccess\.com$/;
 
@@ -16,14 +18,17 @@ export class AccessJwtError extends Error {
   }
 }
 
-// Per team domain: { at, keys, refetchedAt }, plus one fetch in flight.
+// Per team domain: { at, keys, refetchedAt }, one fetch in flight, and the
+// time of the last failed fetch.
 const jwksCache = new Map();
 const inflight = new Map();
+const failedAt = new Map();
 
 /** Test seam: forget cached signing keys. */
 export function clearAccessKeyCache() {
   jwksCache.clear();
   inflight.clear();
+  failedAt.clear();
 }
 
 function base64UrlBytes(segment) {
@@ -37,7 +42,12 @@ function base64UrlJson(segment) {
 }
 
 async function fetchKeys(teamDomain, fetchImpl) {
-  const response = await fetchImpl(`https://${teamDomain}/cdn-cgi/access/certs`, { redirect: "error" });
+  // workerd accepts only "follow" or "manual"; a redirect is not ok, so it
+  // fails below as unavailable keys.
+  const response = await fetchImpl(`https://${teamDomain}/cdn-cgi/access/certs`, {
+    redirect: "manual",
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+  });
   if (!response.ok) throw new AccessJwtError("ACCESS_KEYS_UNAVAILABLE");
   const document = await response.json();
   if (!Array.isArray(document?.keys)) throw new AccessJwtError("ACCESS_KEYS_UNAVAILABLE");
@@ -68,6 +78,13 @@ async function fetchKeys(teamDomain, fetchImpl) {
  * a failed fetch keeps the keys already held.
  */
 async function refresh(teamDomain, fetchImpl, now) {
+  // After a failure, give the certs endpoint a rest: requests in the next
+  // few seconds use the held keys, or fail as unavailable without a fetch.
+  if (now - (failedAt.get(teamDomain) ?? -Infinity) < FAILURE_BACKOFF_MS) {
+    const held = jwksCache.get(teamDomain);
+    if (held) return held.keys;
+    throw new AccessJwtError("ACCESS_KEYS_UNAVAILABLE");
+  }
   let pending = inflight.get(teamDomain);
   if (!pending) {
     pending = fetchKeys(teamDomain, fetchImpl).finally(() => inflight.delete(teamDomain));
@@ -79,9 +96,10 @@ async function refresh(teamDomain, fetchImpl, now) {
     jwksCache.set(teamDomain, { at: now, keys, refetchedAt: previous?.refetchedAt ?? 0 });
     return keys;
   } catch (error) {
+    failedAt.set(teamDomain, now);
     const held = jwksCache.get(teamDomain);
     if (held) return held.keys;
-    throw error;
+    throw error instanceof AccessJwtError ? error : new AccessJwtError("ACCESS_KEYS_UNAVAILABLE");
   }
 }
 
