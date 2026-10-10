@@ -726,16 +726,19 @@ async function runCase(
   }
   // The request URL is the manifest path template itself, so a refusal's
   // `path` is reproducible from `op.path` alone (README).
+  const headers: Record<string, string> =
+    input.request.authorization === null
+      ? {}
+      : { authorization: input.request.authorization };
+  // Only Authorization is modelled. Any other header read (host, cookie, ...)
+  // is a fault: a real request carries headers the matrix does not record.
   const request: RecordedRequest = modelled(
     state,
     'REQUEST',
     {
       method: input.request.method,
       url: prepared.route.path,
-      headers:
-        input.request.authorization === null
-          ? {}
-          : { authorization: input.request.authorization },
+      headers: modelled(state, 'REQUEST_HEADERS', headers, ['authorization']),
     },
     ['method', 'url', 'headers', 'user'],
   );

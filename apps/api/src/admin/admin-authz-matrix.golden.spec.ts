@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { Logger } from '@nestjs/common';
+import { ExecutionContext, Logger } from '@nestjs/common';
 
 import { ADMIN_NATIVE_WRITE_CAPABILITIES } from './admin-native-write-capability';
 import {
@@ -14,6 +14,7 @@ import type {
   AdminAuthzMatrix,
   AdminAuthzMatrixCase,
 } from './admin-authz-matrix.plan';
+import { AuthAdminGuard } from './jwt-auth-admin.guard';
 
 /**
  * The Workers admin API replays packages/workers-kernel/test/fixtures/
@@ -213,4 +214,25 @@ describe('admin authorization golden matrix (migration S1, W1)', () => {
       /useGlobalFilters\(\s*new SanitisedExceptionFilter\(\)\s*\)/,
     );
   });
+
+  // The matrix models the Authorization header and no other. A guard that
+  // reads any other header must stop the run, not get undefined and record it.
+  it('fails the run when a guard reads a request header the matrix does not model', async () => {
+    const original = AuthAdminGuard.prototype.canActivate;
+    AuthAdminGuard.prototype.canActivate = function (
+      this: AuthAdminGuard,
+      context: ExecutionContext,
+    ) {
+      // A real request always carries `host`; the matrix must not answer for it.
+      void context.switchToHttp().getRequest().headers.host;
+      return original.call(this, context);
+    };
+    try {
+      await expect(buildAdminAuthzMatrix()).rejects.toThrow(
+        'UNMODELLED_REQUEST_HEADERS.host',
+      );
+    } finally {
+      AuthAdminGuard.prototype.canActivate = original;
+    }
+  }, 120_000);
 });
