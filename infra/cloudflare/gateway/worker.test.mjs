@@ -183,7 +183,7 @@ test("entry > given the Worker main module > then it exports only handlers: defa
   assert.equal(typeof entry.AdminUpstream.prototype.forward, "function");
 });
 
-test("admin upstream > given the entrypoint > then forward uses its own env, so only a bound Worker reaches the origin", async () => {
+test("admin upstream > given the entrypoint with no ORIGIN_BASE in its env > then it refuses before any fetch", async () => {
   const { AdminUpstream } = await import("./worker.mjs");
   const upstream = new AdminUpstream({}, {});
   const res = await upstream.forward(new Request("https://admin-api.invalid/admin/me"), "203.0.113.7");
@@ -199,6 +199,11 @@ test("admin upstream > given a staff request and IP > then the IP is pinned, spo
       "x-real-ip": "198.51.100.66",
       "true-client-ip": "198.51.100.66",
       "x-edge-auth": "guess",
+      cookie: "next-auth.session-token=browser",
+      "cf-connecting-ip": "198.51.100.66",
+      "cf-access-jwt-assertion": "synthetic-access-jwt",
+      "cf-ray": "synthetic-ray",
+      "x-middleware-subrequest": "middleware",
     },
   });
   const env = { ORIGIN_BASE: "https://origin.example.test", CF_EDGE_SECRET: SECRET };
@@ -212,6 +217,23 @@ test("admin upstream > given a staff request and IP > then the IP is pinned, spo
   assert.equal(calls[0].headers.get("x-edge-auth"), SECRET);
   assert.equal(calls[0].headers.get("authorization"), "Bearer server-bearer");
   assert.equal(calls[0].init.redirect, "manual");
+  for (const name of ["cookie", "cf-connecting-ip", "cf-access-jwt-assertion", "cf-ray", "x-middleware-subrequest"]) {
+    assert.equal(calls[0].headers.get(name), null, `${name} is not forwarded`);
+  }
+});
+
+test("admin upstream > given a path that parses as another host > then it is fetched from the origin only", async () => {
+  for (const path of ["//evil.example/x", "/\\evil.example/x", "///evil.example/x"]) {
+    const { calls, fetchImpl } = recorder();
+    const res = await forwardForAdmin(
+      new Request(`https://admin-api.invalid${path}`),
+      "203.0.113.7",
+      { ORIGIN_BASE: "https://origin.example.test", CF_EDGE_SECRET: SECRET },
+      fetchImpl,
+    );
+    assert.equal(res.status, 200);
+    assert.equal(new URL(calls[0].target).origin, "https://origin.example.test", path);
+  }
 });
 
 test("admin upstream > given no client IP, a malformed one or no origin > then 503 and nothing is fetched", async () => {
@@ -244,8 +266,8 @@ test("admin upstream > given a POST body > then it reaches the origin byte-ident
 });
 
 test("client IP > given addresses > then only literal IPv4 or IPv6 pass", () => {
-  for (const ok of ["203.0.113.7", "2001:db8::7", "::1"]) assert.equal(isClientIp(ok), true, ok);
-  for (const bad of ["", "203.0.113.256", "203.0.113", "a.b.c.d", "203.0.113.7, 198.51.100.1", "localhost", undefined]) {
+  for (const ok of ["203.0.113.7", "2001:db8::7", "::1", "::ffff:203.0.113.7", "2a06:98c0:3600::103"]) assert.equal(isClientIp(ok), true, ok);
+  for (const bad of ["", "203.0.113.256", "203.0.113", "a.b.c.d", "203.0.113.7, 198.51.100.1", "localhost", undefined, "1.2.3.4:80", ":::", "a:b", "::", "1::2::3", "fe80::1%eth0", "[::1]"]) {
     assert.equal(isClientIp(bad), false, String(bad));
   }
 });

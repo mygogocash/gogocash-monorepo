@@ -71,12 +71,33 @@ export async function handleRequest(request, env, fetchImpl = fetch) {
 }
 
 const IPV4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
-const IPV6 = /^[0-9a-f:.]{2,45}$/i;
+const IPV6_CHARACTERS = /^[0-9a-f:.]+$/i;
 
-/** A literal IPv4 or IPv6 address, as Cloudflare puts in cf-connecting-ip. */
+/**
+ * A literal IPv4 or IPv6 address, as Cloudflare puts in cf-connecting-ip.
+ * IPv6 goes through the URL parser's strict address grammar, which refuses
+ * forms like `:::`, `a:b`, `1.2.3.4:80` and zone ids.
+ */
 export function isClientIp(value) {
   if (typeof value !== "string") return false;
-  return IPV4.test(value) || (value.includes(":") && IPV6.test(value));
+  if (IPV4.test(value)) return true;
+  if (!value.includes(":") || !IPV6_CHARACTERS.test(value)) return false;
+  try {
+    return new URL(`http://[${value}]/`).hostname !== "[::]";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Headers the admin path never forwards. The admin BFF strips them already,
+ * but the gateway injects the edge secret, so it enforces the boundary
+ * itself: no browser cookie, no Cloudflare or Next.js internal header, and
+ * no cf-connecting-ip (a Worker cannot set it; the origin reads the pinned
+ * x-real-ip and x-forwarded-for).
+ */
+function isAdminPrivateHeader(lower) {
+  return lower === "cookie" || lower.startsWith("cf-") || lower.startsWith("x-middleware-");
 }
 
 function refuse(message) {
@@ -101,11 +122,15 @@ export async function forwardForAdmin(request, clientIp, env, fetchImpl = fetch)
   const edgeHeader = (env.CF_EDGE_HEADER ?? DEFAULT_EDGE_HEADER).trim().toLowerCase();
   if (!EDGE_HEADER_PATTERN.test(edgeHeader)) return refuse("Gateway misconfigured");
 
-  const url = new URL(request.url);
-  const target = new URL(`${url.pathname}${url.search}`, new URL(env.ORIGIN_BASE)).toString();
-  const inbound = new Headers(request.headers);
-  inbound.set("cf-connecting-ip", ip);
-  const headers = rebuildHeaders(inbound, edgeHeader, env.CF_EDGE_SECRET);
+  const target = originUrl(new URL(request.url), env);
+  if (new URL(target).origin !== new URL(env.ORIGIN_BASE).origin) {
+    return refuse("Admin upstream refused: target is not the origin");
+  }
+  const inbound = new Headers();
+  for (const [name, value] of request.headers) {
+    if (!isAdminPrivateHeader(name.toLowerCase())) inbound.append(name, value);
+  }
+  const headers = rebuildHeaders(inbound, edgeHeader, env.CF_EDGE_SECRET, ip);
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
   return fetchImpl(target, {
     method: request.method,
@@ -138,14 +163,15 @@ function expectedOrigin(url, env) {
   return env.ORIGIN_BASE ? new URL(env.ORIGIN_BASE).origin : url.origin;
 }
 
-export function rebuildHeaders(incoming, edgeHeader, edgeSecret) {
+/** @param clientIp overrides the inbound cf-connecting-ip (the admin path). */
+export function rebuildHeaders(incoming, edgeHeader, edgeSecret, clientIp) {
   const headers = new Headers();
   for (const [name, value] of incoming) {
     const lower = name.toLowerCase();
     if (HOP_BY_HOP.has(lower) || SPOOFABLE_HEADERS.includes(lower) || lower === edgeHeader) continue;
     headers.append(name, value);
   }
-  const client = incoming.get("cf-connecting-ip")?.trim();
+  const client = (clientIp ?? incoming.get("cf-connecting-ip"))?.trim();
   if (client) {
     headers.set("x-real-ip", client);
     headers.set("x-forwarded-for", client);

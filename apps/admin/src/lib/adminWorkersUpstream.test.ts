@@ -15,7 +15,6 @@ import {
   resolveWorkersUpstream,
 } from "./adminWorkersUpstream";
 // The gateway half of D2 phase 2, so the two halves are tested together.
-import { forwardForAdmin } from "../../../../infra/cloudflare/gateway/gateway.mjs";
 import { proxyToBackend, resolveBackendTransport } from "./backendProxy";
 
 /**
@@ -417,56 +416,73 @@ describe("D2 phase 2: the real binding (gateway AdminUpstream)", () => {
     });
   });
 
-  it("given the admin BFF and the real gateway half > then the origin sees the server bearer and the pinned staff IP", async () => {
-    const originCalls: { target: string; headers: Headers }[] = [];
-    const originFetch = (async (
-      target: RequestInfo | URL,
-      init?: RequestInit,
-    ) => {
-      originCalls.push({
-        target: String(target),
-        headers: new Headers(init?.headers),
-      });
-      return new Response("{}", { status: 200 });
-    }) as typeof fetch;
+  // The gateway half (pinned IP, edge secret, origin host) is tested in
+  // infra/cloudflare/gateway/worker.test.mjs. It is not imported here: the
+  // admin image copies only apps/admin and packages, and next build
+  // type-checks test files too.
+  it("given the admin BFF through the real binding > then forward gets the server bearer and no caller signal", async () => {
+    const received: Request[] = [];
     const binding = {
-      forward: (request: Request, ip: string) =>
-        forwardForAdmin(
-          request,
-          ip,
-          { ORIGIN_BASE: "https://origin.example.test" },
-          originFetch,
-        ),
+      forward: async (request: Request) => {
+        received.push(request);
+        return new Response("{}", { status: 200 });
+      },
     };
     const scope = {
       [CLOUDFLARE_CONTEXT_SYMBOL]: { env: { [REAL_API_BINDING]: binding } },
     };
     const transport = resolveBackendTransport(scope, {}, "203.0.113.7");
     if (!transport.ok) throw new Error(transport.reason);
+    const caller = new AbortController();
     const response = await proxyToBackend({
       method: "GET",
       pathSegments: ["admin", "dashboard", "stats"],
       search: "",
       requestHeaders: new Headers({
         cookie: "next-auth.session-token=browser",
-        "x-forwarded-for": "198.51.100.66",
         authorization: "Bearer browser-supplied",
       }),
       body: null,
       accessToken: "server-bearer",
       upstreamBase: transport.url,
       fetchImpl: transport.fetchImpl,
+      signal: caller.signal,
     });
     expect(response.status).toBe(200);
-    expect(originCalls).toHaveLength(1);
-    expect(originCalls[0].target).toBe(
-      "https://origin.example.test/admin/dashboard/stats",
-    );
-    expect(originCalls[0].headers.get("authorization")).toBe(
+    expect(received).toHaveLength(1);
+    expect(received[0].url).toBe(`${REAL_API_ORIGIN}/admin/dashboard/stats`);
+    expect(received[0].headers.get("authorization")).toBe(
       "Bearer server-bearer",
     );
-    expect(originCalls[0].headers.get("x-forwarded-for")).toBe("203.0.113.7");
-    expect(originCalls[0].headers.get("cookie")).toBeNull();
+    expect(received[0].headers.get("cookie")).toBeNull();
+    // workerd cannot serialize an AbortSignal into an RPC call, so the
+    // Request handed to forward must not follow the caller's signal.
+    caller.abort();
+    expect(received[0].signal.aborted).toBe(false);
+  });
+
+  it("given a Request input that carries its own signal > then forward still gets an unlinked one", async () => {
+    const received: Request[] = [];
+    const scope = {
+      [CLOUDFLARE_CONTEXT_SYMBOL]: {
+        env: {
+          [REAL_API_BINDING]: {
+            forward: async (request: Request) => {
+              received.push(request);
+              return new Response("ok");
+            },
+          },
+        },
+      },
+    };
+    const upstream = resolveWorkersUpstream(scope, {}, "203.0.113.7");
+    if (!upstream.onWorkers || !upstream.ok) throw new Error("expected ok");
+    const caller = new AbortController();
+    await upstream.fetchImpl(
+      new Request(`${REAL_API_ORIGIN}/admin/me`, { signal: caller.signal }),
+    );
+    caller.abort();
+    expect(received[0].signal.aborted).toBe(false);
   });
 });
 

@@ -107,6 +107,17 @@ function withoutCache(init?: RequestInit): RequestInit {
 }
 
 /**
+ * For the real binding's RPC call, also drops `signal`. workerd cannot
+ * serialize an AbortSignal into a named-entrypoint RPC call ("AbortSignal
+ * serialization is not enabled"), and OpenNext hands each route handler a
+ * signal of its own, so keeping it would fail every BFF data call. The cost:
+ * a staff member's disconnect does not cancel the origin call in this mode.
+ */
+function forRpc(init?: RequestInit): RequestInit {
+  return { ...withoutCache(init), signal: null };
+}
+
+/**
  * @param clientIp the staff member's IP from this request's cf-connecting-ip;
  *   required by the real binding, ignored by the synthetic one.
  */
@@ -161,7 +172,7 @@ export function resolveWorkersUpstream(
     }
     const fetchImpl = ((input: RequestInfo | URL, init?: RequestInit) =>
       (real as AdminUpstreamBinding).forward(
-        new Request(input, withoutCache(init)),
+        new Request(input, forRpc(init)),
         ip,
       )) as FetchLike;
     return {
