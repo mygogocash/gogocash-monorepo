@@ -178,7 +178,7 @@
     "brace-expansion@>=2 <3": "2.1.6",
     "brace-expansion@>=5 <6": "5.0.11",
     "csv-parse": "$csv-parse",
-    "hono": "4.13.5",
+    "hono": "4.13.12",
     "ip-address": "10.3.1",
     "js-yaml@>=4 <5": "$js-yaml",
     "js-yaml@>=5 <6": "^5.2.2",

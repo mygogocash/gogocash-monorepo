@@ -202,6 +202,10 @@ jobs:
               # packages/api-contract's waves drift test reads every API
               # controller to re-derive W1 from packages/db's domains.
               - 'apps/api/src/**/*.controller.ts'
+              # The Workers customer API (Route A) and what its tests load:
+              # the bridge's binder writes the fixtures it reads.
+              - 'apps/customer-api/**'
+              - 'apps/sync-bridge/src/apply/**'
             mcp:
               - 'packages/gototrack-mcp/**'
               - 'packages/admin-mcp/**'
@@ -466,6 +470,8 @@ jobs:
       - run: npm run test -w @gogocash/workers-kernel
       - run: npm run typecheck -w @gogocash/edge-kit
       - run: npm run test -w @gogocash/edge-kit
+      - run: npm run typecheck -w @gogocash/customer-api
+      - run: npm run test -w @gogocash/customer-api
 
   # ops-run (#3042) is the only path for Gate-2 database writes, so its
   # refusal tests (dry-run sends no write, stale digest exits 3, no G4 PASS

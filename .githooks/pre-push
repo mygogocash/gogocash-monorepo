@@ -110,6 +110,9 @@ touched '^apps/api/src/common/sanitise-log-url\.ts$' && PACKAGES=1
 touched '^scripts/migration/lib/canary-scan\.mjs$' && PACKAGES=1
 # packages/api-contract's waves drift test reads every API controller.
 touched '^apps/api/src/.*\.controller\.ts$' && PACKAGES=1
+# The Workers customer API, and the bridge binder its tests load fixtures with.
+touched '^apps/customer-api/' && PACKAGES=1
+touched '^apps/sync-bridge/src/apply/' && PACKAGES=1
 
 # ops-run (#3042) is the only path for Gate-2 database writes. Its unit tests
 # use a recording fake database, so they are cheap; the rs0 suites need a
@@ -407,6 +410,8 @@ if [ "$PACKAGES" = 1 ]; then
   run 'pkg  · workers-kernel tests'       npm run test -w @gogocash/workers-kernel
   run 'pkg  · edge-kit typecheck'         npm run typecheck -w @gogocash/edge-kit
   run 'pkg  · edge-kit tests'             npm run test -w @gogocash/edge-kit
+  run 'pkg  · customer-api typecheck'     npm run typecheck -w @gogocash/customer-api
+  run 'pkg  · customer-api tests'         npm run test -w @gogocash/customer-api
 fi
 
 if [ "$OPS_RUN" = 1 ]; then

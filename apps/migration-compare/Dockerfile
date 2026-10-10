@@ -76,6 +76,7 @@ COPY package.json package-lock.json .npmrc ./
 COPY apps/admin/package.json ./apps/admin/package.json
 COPY apps/api/package.json ./apps/api/package.json
 COPY apps/app/package.json ./apps/app/package.json
+COPY apps/customer-api/package.json ./apps/customer-api/package.json
 COPY apps/migration-compare/package.json ./apps/migration-compare/package.json
 COPY apps/migration-loader/package.json ./apps/migration-loader/package.json
 COPY apps/ops-run/package.json ./apps/ops-run/package.json

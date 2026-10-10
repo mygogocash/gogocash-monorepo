@@ -198,6 +198,15 @@
         "src/**/*.ts"
       ]
     },
+    "apps/customer-api": {
+      "entry": [
+        "src/worker.ts"
+      ],
+      "project": [
+        "src/**/*.ts",
+        "test/**/*.ts"
+      ]
+    },
     "apps/migration-compare": {
       "entry": [
         "bin/migration-compare.ts",
