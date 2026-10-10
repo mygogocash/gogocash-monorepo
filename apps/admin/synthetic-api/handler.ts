@@ -16,6 +16,11 @@
  *   caller is the admin Worker, which takes it from the encrypted NextAuth
  *   session and strips any browser Authorization header. Exposing this
  *   Worker directly would expose fixtures only.
+ * - Paths the fixtures do not model for a signed-in caller answer as the
+ *   real API does: BFF sign-out, the recovery paths, and the caller's own
+ *   profile.
+ * - Bodies reach the fixtures as `/api/mock` passes them; HEAD answers as
+ *   GET without a body; a fixture that throws becomes a JSON 500.
  * - Fixture writes live in module state, so they last only as long as the
  *   isolate: synthetic UI evidence, not backend-contract evidence.
  */
@@ -99,6 +104,8 @@ async function signIn(
   });
 }
 
+type FixtureAdmin = (typeof mockAdminUsers)[number];
+
 function adminFromBearer(authorization: string | null) {
   const match = /^Bearer\s+(\S+)$/i.exec(authorization ?? "");
   const token = match?.[1] ?? "";
@@ -107,10 +114,32 @@ function adminFromBearer(authorization: string | null) {
   return activeAdmin((candidate) => candidate._id === id);
 }
 
-/** JSON bodies as objects; multipart fields as strings, files as fixture paths (as `/api/mock` does). */
-async function readBody(request: Request, path: string[]): Promise<unknown> {
-  const method = request.method.toUpperCase();
-  if (method === "GET" || method === "HEAD") return undefined;
+function profileOf(admin: FixtureAdmin) {
+  return {
+    _id: admin._id,
+    username: admin.username,
+    email: admin.email,
+    role: admin.role,
+    createdAt: admin.createdAt,
+    updatedAt: admin.updatedAt,
+    scope: admin.scope,
+    countrySet: admin.countrySet,
+  };
+}
+
+/**
+ * Bodies as `/api/mock` passes them: JSON for POST (undefined if absent),
+ * JSON or `{}` for PUT and PATCH, none for GET, HEAD and DELETE; multipart
+ * fields as strings and files as fixture paths.
+ */
+async function readBody(
+  request: Request,
+  method: string,
+  path: string[],
+): Promise<unknown> {
+  if (method === "GET" || method === "HEAD" || method === "DELETE") {
+    return undefined;
+  }
   const contentType = request.headers.get("content-type") ?? "";
   if (contentType.includes("multipart/form-data")) {
     const form = await request.formData();
@@ -124,16 +153,72 @@ async function readBody(request: Request, path: string[]): Promise<unknown> {
     }
     return fields;
   }
+  const fallback = method === "POST" ? undefined : {};
   const text = await request.text();
-  if (!text) return undefined;
+  if (!text) return fallback;
   try {
     return JSON.parse(text);
   } catch {
-    return undefined;
+    return fallback;
   }
 }
 
-export async function handleSyntheticRequest(
+/**
+ * Paths the fixtures do not model for a signed-in caller, answered the way
+ * the real API does (apps/api/src/admin/admin.controller.ts,
+ * admin-invite.service.ts, session/admin-session.controller.ts).
+ */
+async function syntheticRoute(
+  method: string,
+  joined: string,
+  admin: FixtureAdmin | undefined,
+  request: Request,
+): Promise<Response | null> {
+  if (method === "POST" && joined === "admin/forgot-password") {
+    // Same answer for every email, as upstream (no account enumeration).
+    return json(200, {
+      message: "If that email is registered, a reset link has been sent.",
+    });
+  }
+  // The synthetic preview never issues reset links or invitations.
+  if (method === "POST" && joined === "admin/reset-password") {
+    return json(400, { message: "Invalid or expired reset link" });
+  }
+  if (method === "POST" && joined === "admin/accept-invite") {
+    return json(400, { message: "Invalid or expired invitation" });
+  }
+  if (!admin) return null;
+  if (method === "POST" && joined === "admin/session/bff/logout") {
+    return json(200, { ok: true });
+  }
+  if (
+    method === "GET" &&
+    (joined === "admin/profile" || joined === "auth/profile")
+  ) {
+    return json(200, profileOf(admin));
+  }
+  if (method === "PATCH" && joined === "admin/profile") {
+    const body = (await request.json().catch(() => ({}))) as {
+      username?: unknown;
+    };
+    const username = String(body.username ?? "").trim();
+    if (username.length < 2 || username.length > 80) {
+      return json(400, {
+        message: "Display name must be between 2 and 80 characters",
+      });
+    }
+    const index = mockAdminUsers.findIndex((row) => row._id === admin._id);
+    mockAdminUsers[index] = {
+      ...admin,
+      username,
+      updatedAt: new Date().toISOString(),
+    };
+    return json(200, profileOf(mockAdminUsers[index]));
+  }
+  return null;
+}
+
+async function respond(
   request: Request,
   env: SyntheticApiEnv,
 ): Promise<Response> {
@@ -147,7 +232,11 @@ export async function handleSyntheticRequest(
   } catch {
     return json(400, { message: "Bad path" });
   }
-  const method = request.method.toUpperCase();
+  // HEAD answers as GET without a body, as Nest does.
+  const method =
+    request.method.toUpperCase() === "HEAD"
+      ? "GET"
+      : request.method.toUpperCase();
 
   if (method === "POST" && path.join("/") === "admin/login")
     return signIn(request, env);
@@ -161,12 +250,36 @@ export async function handleSyntheticRequest(
     return json(401, { message: "Unauthorized" });
   }
 
+  const own = await syntheticRoute(method, path.join("/"), admin, request);
+  if (own) return own;
+
   const result = await handleMockApiRequest({
     method,
     path,
     searchParams: url.searchParams,
-    body: await readBody(request, path),
+    body: await readBody(request, method, path),
     role: admin?.role ?? "viewer",
   });
   return json(result.status, result.body);
+}
+
+export async function handleSyntheticRequest(
+  request: Request,
+  env: SyntheticApiEnv,
+): Promise<Response> {
+  let response: Response;
+  try {
+    response = await respond(request, env);
+  } catch {
+    // A fixture handler threw (for example on an unexpected body): answer as
+    // the API would, never with an unlabelled runtime error.
+    response = json(500, {
+      message: "The synthetic API could not handle this request.",
+    });
+  }
+  if (request.method.toUpperCase() !== "HEAD") return response;
+  return new Response(null, {
+    status: response.status,
+    headers: response.headers,
+  });
 }

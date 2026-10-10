@@ -14,6 +14,7 @@ import {
   resolveAdminTransportBaseURL,
 } from "@/lib/adminDirectApi";
 import { AxiosRequestConfig } from "axios";
+import { resolveWorkersUpstream } from "@/lib/adminWorkersUpstream";
 
 export class ApiClientCore {
   protected getRuntimeApiUrl(): string | undefined {
@@ -32,6 +33,13 @@ export class ApiClientCore {
 
   protected getBaseURL(): string {
     const isBrowser = typeof window !== "undefined";
+    if (!isBrowser && resolveWorkersUpstream().onWorkers) {
+      // Preview D2: on Workers the server reaches the API only through the
+      // ADMIN_SYNTHETIC_API binding, never a URL from this client.
+      throw new Error(
+        "On Cloudflare Workers the admin server calls its API through the ADMIN_SYNTHETIC_API binding, not the API client.",
+      );
+    }
     const realApiUrl = this.getRuntimeApiUrl();
     if (this.directApi && isBrowser && realApiUrl) {
       return resolveAdminTransportBaseURL({

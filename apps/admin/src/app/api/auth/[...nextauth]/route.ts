@@ -7,6 +7,7 @@ import { resolveNextAuthSecret } from "@/lib/nextAuthSecret";
 import { devError } from "@/lib/devConsole";
 import { isMockAdminPasswordAllowed } from "@/lib/mockAuthPolicy";
 import {
+  inProcessMockPasswordAllowed,
   loginThroughWorkersUpstream,
   resolveWorkersUpstream,
 } from "@/lib/adminWorkersUpstream";
@@ -37,9 +38,8 @@ const authOptions: NextAuthOptions = {
         const workers = resolveWorkersUpstream();
 
         if (
-          !workers.onWorkers &&
           password === "1234" &&
-          isMockAdminPasswordAllowed()
+          inProcessMockPasswordAllowed(workers, isMockAdminPasswordAllowed)
         ) {
           const mockEmail =
             (email ?? "").trim().toLowerCase() || "admin@gogocash.co";

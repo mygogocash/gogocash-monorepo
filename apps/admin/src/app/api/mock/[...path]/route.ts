@@ -3,6 +3,7 @@ import { getToken } from "next-auth/jwt";
 import { mockAdminUsers, mockUsers, mockOffers } from "../data";
 import { handleMockApiRequest } from "@/lib/mockApiCore";
 import { resolveNextAuthSecret } from "@/lib/nextAuthSecret";
+import { resolveWorkersUpstream } from "@/lib/adminWorkersUpstream";
 
 const isFirebaseStaticExport = process.env.BUILD_FOR_FIREBASE === "1";
 
@@ -87,6 +88,17 @@ export function generateStaticParams() {
   return out;
 }
 
+/**
+ * On Cloudflare Workers the only fixture store is the synthetic API Worker
+ * behind the ADMIN_SYNTHETIC_API binding (preview D2); this in-process route
+ * stays closed there.
+ */
+function closedOnWorkers(): Response | null {
+  return resolveWorkersUpstream().onWorkers
+    ? NextResponse.json({ message: "Not found" }, { status: 404 })
+    : null;
+}
+
 function toNextResponse(r: { status: number; body: unknown }) {
   return NextResponse.json(r.body, { status: r.status });
 }
@@ -108,6 +120,8 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ path: string[] }> },
 ) {
+  const closed = closedOnWorkers();
+  if (closed) return closed;
   const { path } = await params;
   const r = await handleMockApiRequest({
     method: "GET",
@@ -123,6 +137,8 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ path: string[] }> },
 ) {
+  const closed = closedOnWorkers();
+  if (closed) return closed;
   const { path } = await params;
   const contentType = request.headers.get("content-type") ?? "";
   let body: unknown;
@@ -159,6 +175,8 @@ export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ path: string[] }> },
 ) {
+  const closed = closedOnWorkers();
+  if (closed) return closed;
   const { path } = await params;
   const body = await request.json().catch(() => ({}));
   const r = await handleMockApiRequest({
@@ -175,6 +193,8 @@ export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ path: string[] }> },
 ) {
+  const closed = closedOnWorkers();
+  if (closed) return closed;
   const { path } = await params;
   const contentType = request.headers.get("content-type") ?? "";
   let body: unknown = {};
@@ -228,6 +248,8 @@ export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ path: string[] }> },
 ) {
+  const closed = closedOnWorkers();
+  if (closed) return closed;
   const { path } = await params;
   const r = await handleMockApiRequest({
     method: "DELETE",
