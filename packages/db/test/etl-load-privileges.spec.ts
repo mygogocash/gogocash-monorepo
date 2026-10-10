@@ -8,9 +8,10 @@ import { BRIDGE_SCHEMAS } from "../src/roles/bridge-rw-grants.ts";
 
 // Load-window CREATE for etl_loader plus verify_ro SELECT through
 // default privileges. Standing roles.sql stays USAGE-only; these
-// companion files open, default, and close the window. PGlite 0.3.16
-// is PostgreSQL 17.5; GRANT CREATE ON DATABASE is proven on Postgres
-// 18.6 (pg18-proof and the D4-P dress rehearsal).
+// companion files open, default, and close the window. PGlite 0.5.8
+// is PostgreSQL 18.3, so the files' server_version_num >= 180000 checks
+// run here too: GRANT and REVOKE CREATE ON DATABASE are proven in process
+// as well as on Postgres 18.6 (pg18-proof and the D4-P dress rehearsal).
 
 const ROOT = resolve(import.meta.dirname, "..");
 const ROLES_SQL = readFileSync(join(ROOT, "roles/roles.sql"), "utf8");

@@ -7,15 +7,11 @@
 // commands: the owner's session refuses to run while a command holds the
 // session, so nothing the bridge runs can borrow the owner's privileges.
 //
-// One exception, PGlite's and not the bridge's: PGlite 0.3.16 lets no
-// non-superuser read its shared catalogs (pg_database, pg_tablespace), and a
-// GRANT on one fails, where every PostgreSQL 18 server lets PUBLIC read them
-// (the test below pins the gap). The writer lock's confirmation reads
-// pg_database, so here each of the lock's statements runs in a transaction
-// of its own under SET LOCAL SESSION AUTHORIZATION of the superuser, which
-// ends with that transaction; PGlite's transaction lock keeps every other
-// statement out meanwhile. The pg tier runs the lock as the role itself, and
-// here the applier's checkpoint UPDATE still runs as the role.
+// The writer lock runs as the role too, as on the pg tier: PGlite 0.5.8
+// (PostgreSQL 18.3), like every PostgreSQL 18 server, lets PUBLIC read the
+// shared catalog pg_database, which the lock's confirmation reads (the test
+// below pins that). PGlite 0.3.16 did not, and this harness then ran each of
+// the lock's statements as the superuser.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -23,7 +19,7 @@ import { test } from "node:test";
 
 import { PGlite } from "@electric-sql/pglite";
 
-import { SqlError, type SqlClient, type SqlParam, type SqlQueryable } from "../src/sql/client.ts";
+import type { SqlClient, SqlParam, SqlQueryable } from "../src/sql/client.ts";
 import { applySyncSchema } from "../src/state/store.ts";
 import { createWriterLock, openSqlLockSession } from "../src/state/writer-lock.ts";
 import { statementsOf } from "./support/applier-suite.ts";
@@ -35,14 +31,6 @@ leastPrivilegeSuite(async () => {
   const sql = pgliteSqlClient(db);
   const home = (await sql.query<{ home: string }>("SELECT session_user::text AS home")).rows[0]!.home;
   const role = "bridge_rw";
-  /** The lock's statements, each in its own transaction as the superuser (the header says why). */
-  const lockSql: SqlQueryable = {
-    query: <Row extends Record<string, unknown>>(text: string, params?: readonly SqlParam[]) =>
-      sql.transaction(async (tx) => {
-        await tx.query(`SET LOCAL SESSION AUTHORIZATION ${home}`);
-        return tx.query<Row>(text, params);
-      }),
-  };
   await sql.query(`CREATE ROLE ${role} NOLOGIN`);
   await sql.query(`SET SESSION AUTHORIZATION ${role}`);
   let open = 0;
@@ -78,7 +66,7 @@ leastPrivilegeSuite(async () => {
         // As test/support/pglite.ts pgliteWriterLock: the session outlives
         // every lock, so the lock is always granted and close() leaves it.
         lock: createWriterLock(() =>
-          openSqlLockSession(lockSql, { ended: new Promise<void>(() => undefined), close: async () => undefined }),
+          openSqlLockSession(sql, { ended: new Promise<void>(() => undefined), close: async () => undefined }),
         ),
       };
     },
@@ -86,18 +74,18 @@ leastPrivilegeSuite(async () => {
   };
 }, "pglite");
 
-test("PGlite's gap the harness works around: a non-superuser cannot read pg_database, which every PostgreSQL 18 server lets PUBLIC read", async () => {
+test("a non-superuser reads pg_database, as on every PostgreSQL 18 server, so the writer lock runs as the role", async () => {
   const db = new PGlite();
   const sql = pgliteSqlClient(db);
   try {
     await sql.query("CREATE ROLE gap_probe NOLOGIN");
     await sql.query("SET SESSION AUTHORIZATION gap_probe");
-    // If this starts to pass, PGlite closed the gap: drop the lock's
-    // superuser transaction above and run the lock as the role here too.
-    await assert.rejects(
-      sql.query("SELECT oid FROM pg_catalog.pg_database WHERE datname = current_database()"),
-      (error: unknown) => error instanceof SqlError && error.sqlState === "42501",
+    // If this starts to fail, PGlite reopened the 0.3.16 gap: the lock's
+    // confirmation needs this read.
+    const database = await sql.query<{ oid: unknown }>(
+      "SELECT oid FROM pg_catalog.pg_database WHERE datname = current_database()",
     );
+    assert.equal(database.rows.length, 1);
     // The bridge's own catalog reads are not affected.
     const { rows } = await sql.query<{ n: bigint }>(
       "SELECT count(*) AS n FROM pg_catalog.pg_namespace n JOIN pg_catalog.pg_class c ON c.relnamespace = n.oid JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid",

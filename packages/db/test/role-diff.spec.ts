@@ -23,7 +23,7 @@ import {
 
 // The G3 role diff (#3024): the manifest parser, the value-free diff against
 // a pg_roles / pg_auth_members snapshot, the CLI, and the snapshot query run
-// on real Postgres (PGlite 0.3.16 is PostgreSQL 17.5).
+// on real Postgres (PGlite 0.5.8 is PostgreSQL 18.3).
 
 const ROOT = resolve(import.meta.dirname, "..");
 const FIXTURES = join(import.meta.dirname, "role-diff-fixtures");
@@ -928,7 +928,7 @@ describe("role-diff CLI", () => {
   });
 });
 
-describe("snapshot query on PostgreSQL 17", () => {
+describe("snapshot query on PostgreSQL 18", () => {
   const db = new PGlite();
   afterAll(async () => {
     await db.close();
@@ -938,9 +938,9 @@ describe("snapshot query on PostgreSQL 17", () => {
     const result = await db.query<{ snapshot: unknown }>(SNAPSHOT_QUERY);
     return parseRoleSnapshot(result.rows[0]!.snapshot);
   }
-  // The committed allowlist lists every PGlite 17.5 predefined role, plus
-  // Postgres 18's pg_signal_autovacuum_worker (absent here). Extra
-  // allowlisted names that this engine does not observe are not a failure.
+  // The committed allowlist lists every PGlite 18.3 predefined role,
+  // Postgres 18's pg_signal_autovacuum_worker included. Extra allowlisted
+  // names that this engine does not observe are not a failure.
   const providers = () => parseProviderRoles(readJson(COMMITTED_PROVIDERS));
 
   it("agrees with the parser after the manifest is applied twice", async () => {
@@ -1012,7 +1012,7 @@ describe("committed manifest and allowlist", () => {
     for (const entry of planetscale) expect(entry.status).toBe("verified");
   });
 
-  it("diff clean on PostgreSQL 17 when a superuser applies roles.sql", async () => {
+  it("diff clean on PostgreSQL 18 when a superuser applies roles.sql", async () => {
     const db = new PGlite();
     try {
       await db.exec(readFileSync(COMMITTED_MANIFEST, "utf8"));
@@ -1082,7 +1082,7 @@ describe("committed manifest and allowlist", () => {
 
   it("diff clean after a closed break-glass, whose VALID UNTIL PostgreSQL cannot unset", async () => {
     // A ledgered break-glass enables LOGIN on ops_break_glass with a VALID
-    // UNTIL bound and disables LOGIN afterwards. PostgreSQL 17 has no way
+    // UNTIL bound and disables LOGIN afterwards. PostgreSQL 18 has no way
     // back to an unset VALID UNTIL (`VALID UNTIL NULL` is a syntax error,
     // and 'infinity' or RESET ALL leave it set), so the bound stays, in the
     // past. That state must still diff clean, and roles.sql must still apply.
@@ -1145,9 +1145,9 @@ describe("committed manifest and allowlist", () => {
     // then every role it creates is granted back to it. creator_admin_grants
     // accounts for exactly those rows; here PGlite plays the provider with a
     // stand-in creator, because its own postgres role is a superuser.
-    // The stand-in owns the database so it may CREATE SCHEMA: on PGlite
-    // 0.3.16, GRANT CREATE ON DATABASE fails with "tuple concurrently
-    // deleted", while ALTER DATABASE ... OWNER TO works.
+    // The stand-in owns the database so it may CREATE SCHEMA (ALTER
+    // DATABASE ... OWNER TO; PGlite 0.3.16 could not GRANT CREATE ON
+    // DATABASE, which 0.5.8 can).
     const db = new PGlite();
     try {
       const { rows } = await db.query<{ name: string }>(

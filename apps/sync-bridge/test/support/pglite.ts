@@ -1,4 +1,4 @@
-// The test SqlClient over PGlite 0.3.16 (PostgreSQL 17.5 in WebAssembly).
+// The test SqlClient over PGlite 0.5.8 (PostgreSQL 18.3 in WebAssembly).
 // PGlite stays a devDependency: nothing under src/ imports it.
 //
 // It mirrors the pg adapter's contract: int8 parses to bigint (PGlite's own

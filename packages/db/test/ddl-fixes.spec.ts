@@ -13,7 +13,7 @@ import { contract, index, OBJECT_ID, path, rawOnly } from "./fixtures.ts";
 
 // One test per census #3044 [2] fix. Each synthetic contract mirrors a real
 // construct from the code base, and every emitted statement is applied to
-// PGlite (PostgreSQL 17.5), so "the SQL is valid" is proven, not assumed.
+// PGlite (PostgreSQL 18.3), so "the SQL is valid" is proven, not assumed.
 
 // pg_trgm backs the text index (§4); PGlite ships it as a contrib extension.
 const db = new PGlite({ extensions: { pg_trgm } });

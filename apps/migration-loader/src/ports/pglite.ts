@@ -1,4 +1,4 @@
-// The test adapter of the loader port (#3022): PGlite 0.3.16 in process.
+// The test adapter of the loader port (#3022): PGlite 0.5.8 in process.
 // COPY reads the lines from a Blob through PGlite's `/dev/blob` device, the
 // same text format psql \copy streams in production. Errors keep the
 // SQLSTATE and drop the message, which can quote a row.

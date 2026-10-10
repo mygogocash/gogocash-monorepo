@@ -14,7 +14,7 @@ import { contract, index, OBJECT_ID, path } from "./fixtures.ts";
 
 // Identifier, reserved-name and money lints (#3026) over the applied draft:
 // the SQL text (Postgres truncates long identifiers silently, so the catalog
-// cannot show them) and the PGlite 0.3.16 (PostgreSQL 17.5) catalog.
+// cannot show them) and the PGlite 0.5.8 (PostgreSQL 18.3) catalog.
 
 const ROOT = resolve(import.meta.dirname, "..");
 const DRAFT = join(ROOT, "ddl/draft");

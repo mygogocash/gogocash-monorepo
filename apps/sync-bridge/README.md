@@ -1161,10 +1161,10 @@ objects first (runbook section 9).
   `sync-schema.sql` creates, and each typed table column by column as the D1
   emitter writes it. `test/pg/least-privilege.pg.test.ts` runs the suite on
   Postgres 18 with the bridge connecting as the role itself.
-- **A PGlite gap.** PGlite 0.3.16 lets no non-superuser read `pg_database`,
-  which the writer lock's confirmation reads and every PostgreSQL 18 server
-  lets PUBLIC read, so on PGlite the lock's own statements run as the
-  superuser. The pg tier runs them as the role.
+- **The writer lock runs as the role on both tiers.** The lock's
+  confirmation reads `pg_database`, which every PostgreSQL 18 server lets
+  PUBLIC read. PGlite 0.5.8 (PostgreSQL 18.3) does too; PGlite 0.3.16 did
+  not, and its harness ran the lock's statements as the superuser.
 - **UNVERIFIED on PlanetScale:** whether its default role may grant EXECUTE
   on a `pg_catalog` function. The suite revokes `pg_current_wal_insert_lsn()`
   from PUBLIC first, so the fixture's grant is what lets the applier read the

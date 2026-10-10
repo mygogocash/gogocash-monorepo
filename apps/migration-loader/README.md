@@ -8,7 +8,7 @@ order, then builds the post-load constraints and reports what it did. A
 D3 runbook from measured timings.
 
 Nothing here has run against a real archive or a real database. The proof is
-the synthetic #3029 archive on PGlite 0.3.16 (`test/load.e2e.test.ts`).
+the synthetic #3029 archive on PGlite 0.5.8 (`test/load.e2e.test.ts`).
 Rehearsals on production archives wait for the gates listed in #3022.
 
 ## Commands
@@ -176,5 +176,5 @@ npm test -w @gogocash/migration-loader
 npm run typecheck -w @gogocash/migration-loader
 ```
 
-The tests use PGlite 0.3.16 and the synthetic archive only; nothing touches
+The tests use PGlite 0.5.8 and the synthetic archive only; nothing touches
 the network or a real database.
