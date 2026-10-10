@@ -11,22 +11,24 @@ export const CONTROL_PREFIX = "/__control";
 export const BRAKES_PATH = "/__control/brakes";
 
 /**
- * The path as the control check sees it: percent-decoded, slashes collapsed,
- * lower case. Anything that normalizes under /__control is a control request.
+ * The path as the control check sees it: every valid %XX decoded until
+ * nothing changes (so %255F and a stray %ZZ cannot hide the prefix),
+ * backslashes as slashes, slashes collapsed, lower case. Anything that
+ * normalizes under /__control is a control request.
  */
 export function controlPath(pathname) {
-  let decoded;
-  try {
-    decoded = decodeURIComponent(pathname);
-  } catch {
-    decoded = pathname;
+  let path = pathname;
+  for (let round = 0; round < 8; round += 1) {
+    const next = path.replace(/%([0-9a-f]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+    if (next === path) break;
+    path = next;
   }
-  return decoded.replace(/\\/g, "/").replace(/\/{2,}/g, "/").toLowerCase();
+  return path.replace(/\\/g, "/").replace(/\/{2,}/g, "/").toLowerCase();
 }
 
+/** Any path that normalizes to start with /__control; no API route does. */
 export function isControlRequest(url) {
-  const path = controlPath(url.pathname);
-  return path === CONTROL_PREFIX || path.startsWith(`${CONTROL_PREFIX}/`);
+  return controlPath(url.pathname).startsWith(CONTROL_PREFIX);
 }
 
 function json(status, body) {
@@ -52,8 +54,10 @@ export async function handleControl(request, env, fetchImpl = fetch) {
       fetchImpl,
     });
   } catch (error) {
-    const code = error instanceof AccessJwtError ? error.code : "ACCESS_UNVERIFIED";
-    return json(code === "ACCESS_KEYS_UNAVAILABLE" ? 503 : 401, { error: code });
+    // The reason stays out of the response: a caller learns nothing about
+    // which check failed.
+    const unavailable = error instanceof AccessJwtError && error.code === "ACCESS_KEYS_UNAVAILABLE";
+    return unavailable ? json(503, { error: "unavailable" }) : json(401, { error: "unauthorized" });
   }
 
   const path = new URL(request.url).pathname;
@@ -64,6 +68,14 @@ export async function handleControl(request, env, fetchImpl = fetch) {
     return json(200, { brakes: await stub.getBrakes(), last_change: await stub.lastChange() });
   }
   if (request.method !== "POST") return json(405, { error: "method_not_allowed" });
+
+  // Cross-site writes: a JSON content type forces a CORS preflight, which
+  // this endpoint never answers with a grant, and a browser that says the
+  // request is cross-site is refused outright.
+  const mediaType = (request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+  if (mediaType !== "application/json") return json(415, { error: "json_required" });
+  const site = request.headers.get("sec-fetch-site");
+  if (site !== null && site !== "same-origin" && site !== "none") return json(403, { error: "cross_site" });
 
   let change;
   try {
@@ -76,7 +88,9 @@ export async function handleControl(request, env, fetchImpl = fetch) {
   if (keys.length === 0 || keys.some((key) => !BRAKE_NAMES.includes(key) || typeof change[key] !== "boolean")) {
     return json(400, { error: "invalid_change", allowed: BRAKE_NAMES });
   }
-  const actor = typeof claims.email === "string" ? claims.email : typeof claims.sub === "string" ? claims.sub : "unknown";
+  const actor =
+    [claims.email, claims.common_name, claims.sub].find((value) => typeof value === "string" && value.trim() !== "") ??
+    "unknown";
   const brakes = await stub.setBrakes(change, actor);
   forgetBrakeState();
   return json(200, { brakes });

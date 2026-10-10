@@ -4,6 +4,7 @@
 // only, no dependency: RS256 against the team's published signing keys.
 
 const JWKS_TTL_MS = 10 * 60 * 1000;
+const UNKNOWN_KID_REFETCH_MS = 60 * 1000;
 const CLOCK_SKEW_S = 60;
 const TEAM_DOMAIN_PATTERN = /^[a-z0-9-]+\.cloudflareaccess\.com$/;
 
@@ -15,11 +16,14 @@ export class AccessJwtError extends Error {
   }
 }
 
+// Per team domain: { at, keys, refetchedAt }, plus one fetch in flight.
 const jwksCache = new Map();
+const inflight = new Map();
 
 /** Test seam: forget cached signing keys. */
 export function clearAccessKeyCache() {
   jwksCache.clear();
+  inflight.clear();
 }
 
 function base64UrlBytes(segment) {
@@ -32,9 +36,7 @@ function base64UrlJson(segment) {
   return JSON.parse(new TextDecoder().decode(base64UrlBytes(segment)));
 }
 
-async function signingKeys(teamDomain, fetchImpl, now) {
-  const cached = jwksCache.get(teamDomain);
-  if (cached && now - cached.at < JWKS_TTL_MS) return cached.keys;
+async function fetchKeys(teamDomain, fetchImpl) {
   const response = await fetchImpl(`https://${teamDomain}/cdn-cgi/access/certs`, { redirect: "error" });
   if (!response.ok) throw new AccessJwtError("ACCESS_KEYS_UNAVAILABLE");
   const document = await response.json();
@@ -42,17 +44,58 @@ async function signingKeys(teamDomain, fetchImpl, now) {
   const keys = new Map();
   for (const jwk of document.keys) {
     if (jwk?.kty !== "RSA" || typeof jwk.kid !== "string") continue;
-    const key = await crypto.subtle.importKey(
-      "jwk",
-      { kty: "RSA", n: jwk.n, e: jwk.e, alg: "RS256", ext: true },
-      { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
-      false,
-      ["verify"],
-    );
-    keys.set(jwk.kid, key);
+    try {
+      keys.set(
+        jwk.kid,
+        await crypto.subtle.importKey(
+          "jwk",
+          { kty: "RSA", n: jwk.n, e: jwk.e, alg: "RS256", ext: true },
+          { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+          false,
+          ["verify"],
+        ),
+      );
+    } catch {
+      // One malformed key must not stop verification with the others.
+    }
   }
-  jwksCache.set(teamDomain, { at: now, keys });
+  if (keys.size === 0) throw new AccessJwtError("ACCESS_KEYS_UNAVAILABLE");
   return keys;
+}
+
+/**
+ * Fetches the team's keys once at a time and swaps them in only on success:
+ * a failed fetch keeps the keys already held.
+ */
+async function refresh(teamDomain, fetchImpl, now) {
+  let pending = inflight.get(teamDomain);
+  if (!pending) {
+    pending = fetchKeys(teamDomain, fetchImpl).finally(() => inflight.delete(teamDomain));
+    inflight.set(teamDomain, pending);
+  }
+  try {
+    const keys = await pending;
+    const previous = jwksCache.get(teamDomain);
+    jwksCache.set(teamDomain, { at: now, keys, refetchedAt: previous?.refetchedAt ?? 0 });
+    return keys;
+  } catch (error) {
+    const held = jwksCache.get(teamDomain);
+    if (held) return held.keys;
+    throw error;
+  }
+}
+
+async function keyFor(teamDomain, kid, fetchImpl, now) {
+  const held = jwksCache.get(teamDomain);
+  if (!held || now - held.at >= JWKS_TTL_MS) {
+    return (await refresh(teamDomain, fetchImpl, now)).get(kid);
+  }
+  if (held.keys.has(kid)) return held.keys.get(kid);
+  // Access rotates keys, so an unknown kid earns one refetch, but at most one
+  // a minute: a stream of made-up kids must not hammer the certs endpoint.
+  if (now - held.refetchedAt < UNKNOWN_KID_REFETCH_MS) return undefined;
+  held.refetchedAt = now;
+  return (await refresh(teamDomain, fetchImpl, now)).get(kid);
 }
 
 /**
@@ -78,12 +121,7 @@ export async function verifyAccessJwt(token, { teamDomain, audience, now = Date.
   }
   if (header?.alg !== "RS256" || typeof header.kid !== "string") throw new AccessJwtError("ACCESS_TOKEN_MALFORMED");
 
-  let key = (await signingKeys(teamDomain, fetchImpl, now)).get(header.kid);
-  if (!key) {
-    // Access rotates keys; refetch once before refusing an unknown kid.
-    jwksCache.delete(teamDomain);
-    key = (await signingKeys(teamDomain, fetchImpl, now)).get(header.kid);
-  }
+  const key = await keyFor(teamDomain, header.kid, fetchImpl, now);
   if (!key) throw new AccessJwtError("ACCESS_KEY_UNKNOWN");
 
   let signature;
