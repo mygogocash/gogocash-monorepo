@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import type { AdminMcpClient } from "./client.js";
 import {
   ADMIN_MCP_HTTP_MAX_BODY_BYTES,
+  apiTransport,
   handleAdminMcpHttp,
   type AdminMcpWorkerEnv,
 } from "./http.js";
@@ -389,5 +390,111 @@ describe("handleAdminMcpHttp", () => {
       },
     );
     assert.equal(response.status, 413);
+  });
+});
+
+describe("API transport (migration P2/W0: admin-mcp through the gateway)", () => {
+  function gatewayBinding() {
+    const seen: Request[] = [];
+    return {
+      seen,
+      binding: {
+        fetch: async (request: Request) => {
+          seen.push(request);
+          if (request.url.endsWith("/admin/session/mcp/exchange")) {
+            return Response.json({ token: "admin-session-token" });
+          }
+          return Response.json({ email: "ops@example.test" });
+        },
+      },
+    };
+  }
+
+  it("given no binding > then the global fetch is used, as before", () => {
+    assert.equal(apiTransport(env(), "203.0.113.7"), undefined);
+  });
+
+  it("given the binding > then calls go to it with the caller's IP, replacing any forged one", async () => {
+    const { seen, binding } = gatewayBinding();
+    const transport = apiTransport(
+      env({ API_GATEWAY: binding }),
+      " 203.0.113.7 ",
+    );
+    assert.ok(transport);
+    await transport("https://api-preview.gogocash.co/admin/profile", {
+      method: "POST",
+      headers: {
+        "cf-connecting-ip": "198.51.100.66",
+        authorization: "Bearer t",
+      },
+      body: "{}",
+    });
+    assert.equal(seen[0].url, "https://api-preview.gogocash.co/admin/profile");
+    assert.equal(seen[0].method, "POST");
+    assert.equal(seen[0].headers.get("cf-connecting-ip"), "203.0.113.7");
+    assert.equal(seen[0].headers.get("authorization"), "Bearer t");
+    assert.equal(await seen[0].text(), "{}");
+
+    const listed = apiTransport(
+      env({ API_GATEWAY: binding }),
+      "198.51.100.1, 203.0.113.7",
+    );
+    await listed?.("https://api-preview.gogocash.co/admin/profile", {
+      headers: { "cf-connecting-ip": "198.51.100.66" },
+    });
+    assert.equal(
+      seen[1].headers.get("cf-connecting-ip"),
+      null,
+      "a list is never passed on, nor a forged value",
+    );
+  });
+
+  it("given the binding > then the session exchange and the tool call both travel through it, never the network", async () => {
+    const { seen, binding } = gatewayBinding();
+    const original = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      throw new Error(
+        "global fetch must not be used when the gateway is bound",
+      );
+    }) as typeof fetch;
+    try {
+      const response = await handleAdminMcpHttp(
+        new Request("https://mcp-admin-preview.gogocash.co/mcp", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "cf-connecting-ip": "203.0.113.9",
+          },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "tools/call",
+            params: { name: "admin_whoami", arguments: {} },
+          }),
+        }),
+        {
+          env: env({ API_GATEWAY: binding }),
+          accessJwt: "synthetic-access-jwt",
+          sessionCache: new Map(),
+        },
+      );
+      assert.equal(response.status, 200);
+      assert.deepEqual(
+        seen.map(
+          (request) =>
+            `${request.method} ${new URL(request.url).pathname} ${request.headers.get("cf-connecting-ip")}`,
+        ),
+        [
+          "POST /admin/session/mcp/exchange 203.0.113.9",
+          "GET /admin/profile 203.0.113.9",
+        ],
+      );
+      assert.equal(
+        seen[1].headers.get("authorization"),
+        "Bearer admin-session-token",
+      );
+    } finally {
+      globalThis.fetch = original;
+    }
   });
 });

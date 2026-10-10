@@ -35,8 +35,20 @@ const SUPPORTED_PROTOCOL_VERSIONS = new Set([
   "2025-06-18",
 ]);
 
+/** A service binding to the API gateway Worker (its default fetch handler). */
+export type ApiGatewayBinding = {
+  fetch(request: Request): Promise<Response>;
+};
+
 export type AdminMcpWorkerEnv = AccessOAuthEnv & {
   GOGOCASH_API_URL: string;
+  /**
+   * The gateway Worker on the API host (migration program P2/W0). A Worker's
+   * plain fetch to a host in its own zone goes straight to the origin and
+   * skips the Worker routed there, so without this binding admin-mcp's API
+   * calls bypass the gateway and its brakes.
+   */
+  API_GATEWAY?: ApiGatewayBinding;
   GOGOCASH_ADMIN_MCP_WRITES?: string;
   GOGOCASH_ADMIN_MCP_ALLOW_PRODUCTION?: string;
   MCP_PUBLIC_ORIGIN?: string;
@@ -145,11 +157,40 @@ async function hashAccessJwt(token: string): Promise<string> {
     .join("");
 }
 
+/** One literal IP, as Cloudflare sets cf-connecting-ip (never a list). */
+function singleClientIp(value: string | null): string | null {
+  const ip = value?.trim() ?? "";
+  return ip && !/[\s,]/.test(ip) ? ip : null;
+}
+
+/**
+ * The transport for API calls: the gateway binding when bound, else the
+ * global fetch. Through the binding, the MCP caller's IP rides in
+ * cf-connecting-ip, which the gateway pins into x-real-ip and x-forwarded-for
+ * so the API's rate limits see the caller, not this Worker.
+ */
+export function apiTransport(
+  env: AdminMcpWorkerEnv,
+  clientIp: string | null,
+): typeof fetch | undefined {
+  const gateway = env.API_GATEWAY;
+  if (!gateway || typeof gateway.fetch !== "function") return undefined;
+  const ip = singleClientIp(clientIp);
+  return ((input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init);
+    const headers = new Headers(request.headers);
+    headers.delete("cf-connecting-ip");
+    if (ip) headers.set("cf-connecting-ip", ip);
+    return gateway.fetch(new Request(request, { headers }));
+  }) as typeof fetch;
+}
+
 async function resolveAdminToken(
   accessJwt: string,
   deps: AdminMcpHttpDeps,
   apiUrl: string,
   allowCache: boolean,
+  fetchImpl?: typeof fetch,
 ): Promise<string> {
   const now = deps.now ?? Date.now;
   const cache = allowCache
@@ -162,7 +203,7 @@ async function resolveAdminToken(
   }
 
   const exchange = deps.exchangeSession ?? exchangeMcpSession;
-  const token = await exchange({ apiUrl, accessJwt });
+  const token = await exchange({ apiUrl, accessJwt, fetchImpl });
   if (cache) {
     cache.set(cacheKey, { token, exp: now() + ADMIN_MCP_SESSION_CACHE_TTL_MS });
     if (cache.size > 256) {
@@ -420,6 +461,10 @@ export async function handleAdminMcpHttp(
     }
   }
 
+  const fetchImpl = apiTransport(
+    deps.env,
+    request.headers.get("cf-connecting-ip"),
+  );
   let adminToken: string;
   try {
     adminToken = await resolveAdminToken(
@@ -427,6 +472,7 @@ export async function handleAdminMcpHttp(
       deps,
       apiUrl,
       shouldVerifyAccessJwt,
+      fetchImpl,
     );
   } catch {
     return unauthorized(request, deps.env, "MCP session exchange failed");
@@ -434,7 +480,7 @@ export async function handleAdminMcpHttp(
 
   const createClient = deps.createClient ?? createAdminMcpClient;
   const ctx: AdminMcpToolContext = {
-    client: createClient({ apiUrl, accessToken: adminToken }),
+    client: createClient({ apiUrl, accessToken: adminToken, fetchImpl }),
     writesEnabled: deps.env.GOGOCASH_ADMIN_MCP_WRITES === "1",
   };
   const dispatched = await dispatchRpc(message, ctx);
