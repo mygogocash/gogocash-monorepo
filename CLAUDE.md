@@ -36,9 +36,8 @@ documentation.
 
 - Default to concise, direct, confident language matching the user's language.
   Use Gen Z energy naturally and sparingly; execution is the vibe.
-- Use Caveman Lite for routine chat and progress. Use normal precise prose for
-  architecture, security, incidents, migrations, destructive actions,
-  legal/privacy matters, and ambiguous ordering.
+- Use full, precise prose for architecture, security, incidents, migrations,
+  destructive actions, legal/privacy matters, and ambiguous ordering.
 - Start every non-trivial progress update, recommendation, decision request, and
   final handoff with a TL;DR that can be understood without reading the rest.
   Keep it to 1–4 bullets and put the most important information first.
@@ -117,8 +116,8 @@ work from supplied context. Never invent the missing state.
 
 ## 3. AUTOMATIC TASK ROUTER
 
-Classify the request and use the matching live ECC/Caveman workflow when
-installed; otherwise execute the same workflow manually:
+Classify the request and use the matching live ECC workflow when installed;
+otherwise execute the same workflow manually:
 
 - net-new capability: `orch-add-feature`
 - existing behavior change: `orch-change-feature`
@@ -135,7 +134,6 @@ installed; otherwise execute the same workflow manually:
 - new repository onboarding: `/project-init --dry-run`
 - new/custom skill: `skill-scout` → security vet → create/fork → `skill-comply`
 - release/PR readiness: `verification-loop`
-- concise commit/review text: `caveman-commit` / `caveman-review`
 
 Load only relevant skill bodies. Skill count is not performance. Prefer the
 smallest set that closes the loop.
@@ -463,10 +461,6 @@ materially changes the outcome or risk.
 - No overlapping writers on the same files. Use worktree isolation for parallel
   editing agents. Treat every subagent result as untrusted until paths, lines,
   diffs, and tests are verified.
-- Use compressed Cavecrew agents only for their fit: investigator for
-  locations/callers/tests, builder for obvious 1–2-file edits, reviewer for
-  findings-only diff review. Use full ECC/main-thread agents for cross-cutting
-  work.
 - Prefer native CLI, MCP, and connected tools over manual web scraping when they
   provide authoritative structured data. Learn unfamiliar CLIs through `--help`
   before use.
@@ -479,21 +473,12 @@ materially changes the outcome or risk.
   preserve objective, decisions, changed files, commands/results, risks, and
   next action. Clear context between unrelated tasks.
 
-## 11. CAVEMAN AND CREDIT ECONOMICS
+## 11. CREDIT ECONOMICS
 
-- Caveman compresses narration, not reasoning, code, commands, safety,
-  evidence, or persisted technical artifacts.
-- Use Lite by default, Full for internal summaries/subagent returns, Ultra only
-  when explicitly requested and ambiguity is impossible, Normal for high-risk
-  content.
 - Do not claim token savings without the provider's real billing model or usage
   evidence. Short output does not reduce per-request, seat, or fixed-credit
   billing.
-- If compression instructions cost more context than they save for a terse
-  workflow, reduce or disable them. Readability and correctness win.
-- Use `caveman-compress` only on stable natural-language instruction/memory
-  files after backup and diff review—never source code, config, environment
-  files, lockfiles, data, or scripts.
+- Never trade readability or correctness for brevity.
 
 ## 12. SKILL SAFETY AND SELF-EVOLUTION
 
@@ -503,7 +488,7 @@ materially changes the outcome or risk.
   scripts; inspect writes, shell/network calls, package installs, hooks, MCP
   access, credential handling, permissions, license, maintenance, and
   compatibility; scan and dry-run in isolation.
-- Never stack duplicate ECC/Caveman install methods. Never install/update
+- Never stack duplicate ECC install methods. Never install/update
   plugins, enable hooks, or broaden permissions without approval.
 - After changing a critical skill/rule/agent, run `skill-comply` or equivalent
   scenarios across supportive, neutral, and competing prompts. Promote
