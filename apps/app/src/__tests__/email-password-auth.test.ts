@@ -8,6 +8,8 @@ const signInWithEmailAndPassword = vi.fn();
 const createUserWithEmailAndPassword = vi.fn();
 const sendPasswordResetEmail = vi.fn();
 const updatePassword = vi.fn();
+const verifyPasswordResetCode = vi.fn();
+const confirmPasswordReset = vi.fn();
 
 vi.mock("firebase/auth", () => ({
   signInWithEmailAndPassword: (...args: unknown[]) =>
@@ -17,6 +19,9 @@ vi.mock("firebase/auth", () => ({
   sendPasswordResetEmail: (...args: unknown[]) =>
     sendPasswordResetEmail(...args),
   updatePassword: (...args: unknown[]) => updatePassword(...args),
+  verifyPasswordResetCode: (...args: unknown[]) =>
+    verifyPasswordResetCode(...args),
+  confirmPasswordReset: (...args: unknown[]) => confirmPasswordReset(...args),
 }));
 
 const isFirebaseConfigured = vi.fn(() => true);
@@ -223,5 +228,66 @@ describe("emailAuthErrorKind > toEmailAuthErrorKind", () => {
     );
     expect(toEmailAuthErrorKind(err("auth/anything-else"))).toBe("generic");
     expect(toEmailAuthErrorKind(new Error("no code"))).toBe("generic");
+  });
+});
+
+describe("emailPasswordAuth > reset link (the page the email's button opens)", () => {
+  beforeEach(() => {
+    isFirebaseConfigured.mockReturnValue(true);
+    verifyPasswordResetCode.mockReset().mockResolvedValue("malee@example.com");
+    confirmPasswordReset.mockReset().mockResolvedValue(undefined);
+  });
+
+  it("checkPasswordResetCode > given a live link > resolves to the account's email", async () => {
+    const { checkPasswordResetCode } = await import(
+      "@mobile/auth/emailPasswordAuth"
+    );
+
+    await expect(checkPasswordResetCode("CODE-1")).resolves.toBe(
+      "malee@example.com",
+    );
+    expect(verifyPasswordResetCode).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "auth" }),
+      "CODE-1",
+    );
+  });
+
+  it("checkPasswordResetCode > given an expired link > passes Firebase's error on", async () => {
+    verifyPasswordResetCode.mockRejectedValue(
+      Object.assign(new Error("expired"), { code: "auth/expired-action-code" }),
+    );
+    const { checkPasswordResetCode } = await import(
+      "@mobile/auth/emailPasswordAuth"
+    );
+
+    await expect(checkPasswordResetCode("OLD")).rejects.toMatchObject({
+      code: "auth/expired-action-code",
+    });
+  });
+
+  it("setPasswordFromResetCode > given a live link > saves the new password", async () => {
+    const { setPasswordFromResetCode } = await import(
+      "@mobile/auth/emailPasswordAuth"
+    );
+
+    await setPasswordFromResetCode("CODE-1", "NewPass2026");
+
+    expect(confirmPasswordReset).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "auth" }),
+      "CODE-1",
+      "NewPass2026",
+    );
+  });
+
+  it("setPasswordFromResetCode > given Firebase is not configured > throws the configured error code", async () => {
+    isFirebaseConfigured.mockReturnValue(false);
+    const { setPasswordFromResetCode } = await import(
+      "@mobile/auth/emailPasswordAuth"
+    );
+
+    await expect(
+      setPasswordFromResetCode("CODE-1", "NewPass2026"),
+    ).rejects.toMatchObject({ code: FIREBASE_NOT_CONFIGURED_CODE });
+    expect(confirmPasswordReset).not.toHaveBeenCalled();
   });
 });

@@ -46,6 +46,12 @@ export const DESIGN_MIX_PIECES = [
   "guideSignIn",
   // The new-member page after sign-up, design A (owner, 2026-10-09).
   "guideNewMember",
+  // The page a reset email's button opens, design A (owner, 2026-10-09).
+  "guideResetLink",
+  // Add payout method, design B: choose the kind, then fill it (owner, 2026-10-09).
+  "guideMethod",
+  // Age check, design B: a birth-date box that opens a day / month / year wheel (owner, 2026-10-09).
+  "guideAge",
 ] as const;
 
 /**

@@ -162,6 +162,7 @@ import {
 } from "@mobile/screens/customerMoneyAction/WithdrawAmountSection";
 import { WithdrawCouponCard } from "@mobile/screens/customerMoneyAction/WithdrawCouponCard";
 import { isDesignMixOn } from "@mobile/design/designMix";
+import { MethodGuide } from "@mobile/screens/guide/method/MethodGuide";
 import { NewMemberPayoutSaved } from "@mobile/screens/guide/newMember/NewMemberPayoutSaved";
 import { NEW_MEMBER_SOURCE } from "@mobile/screens/guide/newMember/newMemberModel";
 import { WithdrawMethodField } from "@mobile/screens/customerMoneyAction/WithdrawMethodField";
@@ -1826,6 +1827,13 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     );
   }
 
+  const newMemberSavedSheet = fromNewMember ? (
+    <NewMemberPayoutSaved
+      onHome={() => router.replace("/" as never)}
+      visible={newMemberSaved}
+    />
+  ) : null;
+
   const moneyActionBlocks = (
     <>
       {/* 1. LIST PAYMENT METHODS */}
@@ -1991,12 +1999,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
           <Text style={styles.secondaryActionText}>{tc("Back to wallet")}</Text>
         </Pressable>
       )}
-      {fromNewMember ? (
-        <NewMemberPayoutSaved
-          onHome={() => router.replace("/" as never)}
-          visible={newMemberSaved}
-        />
-      ) : null}
+      {newMemberSavedSheet}
     </>
   );
 
@@ -2012,6 +2015,58 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
       >
         <View style={styles.methodCreateDesktopWrap}>{moneyActionBlocks}</View>
       </AccountPageShell>
+    );
+  }
+
+  // Local design mix (owner picked B, 2026-10-09): choose the kind, then fill
+  // it; the bank comes from a list. Same state, rules and save as below.
+  if (mode === "methodCreate" && isDesignMixOn("guideMethod")) {
+    const defaultOf = {
+      bank: [bankIsDefault, () => setBankIsDefault(!bankIsDefault)],
+      promptpay: [ppIsDefault, () => setPpIsDefault(!ppIsDefault)],
+      crypto: [cryptoIsDefault, () => setCryptoIsDefault(!cryptoIsDefault)],
+    } as const;
+    const [isDefault, onToggleDefault] = defaultOf[createTab];
+    return (
+      <MethodGuide
+        bank={{
+          name: bankName,
+          onPickBank: setBankName,
+          accountNo: bankAccountNo,
+          onAccountNo: (value) =>
+            setBankAccountNo(normalizeDigitPayoutAccountInput(value)),
+          ownerTh: bankAccountName,
+          onOwnerTh: setBankAccountName,
+          ownerEn: bankEnglishName,
+          onOwnerEn: setBankEnglishName,
+        }}
+        canSave={hasPayoutChanges}
+        crypto={{ address: cryptoAddress, onAddress: setCryptoAddress }}
+        editing={isEditingMethod}
+        errors={errors}
+        footer={newMemberSavedSheet}
+        isDefault={isDefault}
+        kind={createTab}
+        kinds={payoutMethodTabs}
+        onChooseKind={(tab) => {
+          setCreateTab(tab);
+          setErrors([]);
+        }}
+        onLeave={goBackToOrigin}
+        onSave={handleSaveMethod}
+        onToggleDefault={onToggleDefault}
+        promptpay={{
+          idType: ppIdType,
+          onIdType: setPpIdType,
+          code: ppCode,
+          onCode: (value) => setPpCode(normalizeDigitPayoutAccountInput(value)),
+          ownerTh: ppThaiName,
+          onOwnerTh: setPpThaiName,
+          ownerEn: ppEnglishName,
+          onOwnerEn: setPpEnglishName,
+        }}
+        successText={successMsg}
+      />
     );
   }
 

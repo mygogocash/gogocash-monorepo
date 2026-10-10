@@ -1,5 +1,12 @@
 import { createElement, type ReactNode } from "react";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /*
@@ -51,6 +58,14 @@ vi.mock("expo-router", async () => ({
   useLocalSearchParams: () => ({}),
 }));
 
+// The reset send only: the real one would leave the machine.
+const sendEmailPasswordReset = vi.fn();
+vi.mock("@mobile/auth/emailPasswordAuth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@mobile/auth/emailPasswordAuth")>()),
+  sendEmailPasswordReset: (...args: unknown[]) =>
+    sendEmailPasswordReset(...args),
+}));
+
 vi.mock("@mobile/components/CustomerMobileBottomNav", () => ({
   CustomerMobileBottomNav: () =>
     createElement("div", { "data-testid": "mock-bottom-nav" }),
@@ -64,8 +79,14 @@ vi.mock("@mobile/navigation/CustomerMenuScreen", () => ({
 import { resetPendingAgeAttestationForTests } from "@mobile/auth/pendingAgeAttestation";
 import { webAuthPage } from "@mobile/design/webDesignParity";
 import { ToastContext } from "@mobile/hooks/useToast";
+import { authEmailNoticeMessages } from "@mobile/i18n/toastMessages";
 import { resetConsentPromptBlockersForTests } from "@mobile/pdpa/consentPromptBlockers";
 import { CustomerAuthScreen } from "@mobile/screens/CustomerAuthScreen";
+import {
+  handOverToSignIn,
+  peekSignInHandoff,
+  spendSignInHandoff,
+} from "@mobile/screens/guide/resetLink/signInHandoff";
 import { resetRouteFocusForTests } from "@mobile/test-support/routeFocusStub";
 
 const PRIVACY_LABEL =
@@ -102,6 +123,20 @@ function passwordField(): HTMLElement {
   return screen.getByLabelText("Password");
 }
 
+function emailBox(): HTMLInputElement {
+  return screen.getByRole("textbox", {
+    name: "Email address",
+  }) as HTMLInputElement;
+}
+
+/** Email sign-in with an address typed, then "Forgot password?". */
+function openResetStep() {
+  renderSignIn();
+  fireEvent.click(screen.getByRole("link", { name: "Use email instead" }));
+  fireEvent.change(emailBox(), { target: { value: "malee@example.com" } });
+  fireEvent.click(screen.getByRole("link", { name: "Forgot password?" }));
+}
+
 function tab(name: "Sign in" | "Sign up") {
   return within(screen.getByRole("tablist")).getByRole("tab", { name });
 }
@@ -121,6 +156,7 @@ function reachCodeStep() {
 
 beforeEach(() => {
   toastShow.mockReset();
+  sendEmailPasswordReset.mockReset().mockResolvedValue(undefined);
   process.env.EXPO_PUBLIC_DESIGN_MIX = "guideSignIn";
   resetConsentPromptBlockersForTests();
   resetRouteFocusForTests();
@@ -128,6 +164,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  spendSignInHandoff();
+  vi.unstubAllEnvs();
   delete process.env.EXPO_PUBLIC_DESIGN_MIX;
   resetPendingAgeAttestationForTests();
   window.localStorage.clear();
@@ -493,14 +531,75 @@ describe("Sign in · design B (2 ticks on a sheet)", () => {
     expect(screen.getByRole("textbox", { name: "Phone Number" })).toBeTruthy();
   });
 
-  it("email > given Forgot password > keeps today's reset page (not drawn yet)", () => {
+  it("reset > given Forgot password > opens the drawn reset step with the typed email and no other sign-in ways", () => {
+    openResetStep();
+
+    expect(screen.getByTestId("guide-signin-reset-screen")).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: "Reset your password" }),
+    ).toBeTruthy();
+    expect(emailBox().value).toBe("malee@example.com");
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(screen.queryByTestId("guide-signin-way-google")).toBeNull();
+    expect(screen.queryByLabelText("Password")).toBeNull();
+  });
+
+  it("reset > given Back > returns to email sign-in with the email kept", () => {
+    openResetStep();
+
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+
+    expect(screen.getByTestId("guide-signin-screen")).toBeTruthy();
+    expect(screen.getByLabelText("Password")).toBeTruthy();
+    expect(emailBox().value).toBe("malee@example.com");
+  });
+
+  it("reset > given Send reset link > shows the sent step with the masked address and the 5-minute wait, then Back to sign in", async () => {
+    vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
+    vi.stubEnv("EXPO_PUBLIC_API_URL", "https://api-staging.gogocash.co");
+    openResetStep();
+
+    fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("guide-signin-reset-sent")).toBeTruthy();
+    });
+    expect(sendEmailPasswordReset).toHaveBeenCalledWith("malee@example.com");
+    expect(screen.getByTestId("guide-signin-reset-sent").textContent).toBe(
+      `${authEmailNoticeMessages.resetEmailSentToLabel} m***@example.com`,
+    );
+    expect(screen.getByTestId("guide-signin-reset-wait").textContent).toMatch(
+      /in (05:00|04:59)$/,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Back to sign in" }));
+    expect(screen.getByLabelText("Password")).toBeTruthy();
+  });
+
+  it("handoff > given Sign in from the reset-link page > email sign-in opens with the address filled, once", () => {
+    handOverToSignIn({ email: "malee@example.com", then: "signIn" });
+    const first = renderSignIn();
+
+    expect(emailBox().value).toBe("malee@example.com");
+    expect(screen.getByLabelText("Password")).toBeTruthy();
+    expect(peekSignInHandoff()).toBeNull();
+
+    first.unmount();
     renderSignIn();
-    fireEvent.click(screen.getByRole("link", { name: "Use email instead" }));
+    expect(screen.getByRole("textbox", { name: "Phone Number" })).toBeTruthy();
+  });
 
-    fireEvent.click(screen.getByRole("link", { name: "Forgot password?" }));
+  it("handoff > given Request a new link from an old link > Forgot password opens with the address and the link goes out", async () => {
+    vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
+    vi.stubEnv("EXPO_PUBLIC_API_URL", "https://api-staging.gogocash.co");
+    handOverToSignIn({ email: "malee@example.com", then: "newLink" });
+    renderSignIn();
 
-    expect(screen.queryByTestId("guide-signin-screen")).toBeNull();
-    expect(screen.getByText("Reset your password")).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.getByTestId("guide-signin-reset-sent")).toBeTruthy();
+    });
+    expect(sendEmailPasswordReset).toHaveBeenCalledTimes(1);
+    expect(sendEmailPasswordReset).toHaveBeenCalledWith("malee@example.com");
   });
 
   it("switch > given the mix is off > keeps today's page with the boxes on it", () => {

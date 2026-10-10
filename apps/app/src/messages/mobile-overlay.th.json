@@ -2165,5 +2165,22 @@
   "guideNewMemberPayoutUse": "ใช้ช่องทางนี้ได้ตอนถอนเงินคืน",
   "guideNewMemberGoHome": "กลับหน้าแรก",
   "guideSignInShowPassword": "แสดงรหัสผ่าน",
-  "guideSignInHidePassword": "ซ่อนรหัสผ่าน"
+  "guideSignInHidePassword": "ซ่อนรหัสผ่าน",
+  "guideResetLinkNewPassword": "รหัสผ่านใหม่",
+  "guideResetLinkFor": "สำหรับ {email}",
+  "guideResetLinkSave": "บันทึกรหัสผ่านใหม่",
+  "guideResetLinkUpdated": "เปลี่ยนรหัสผ่านแล้ว",
+  "guideResetLinkNextTime": "ใช้รหัสผ่านใหม่ในการเข้าสู่ระบบครั้งถัดไป",
+  "guideResetLinkDead": "ลิงก์นี้หมดอายุหรือถูกใช้ไปแล้ว",
+  "guideResetLinkAskAgain": "ขอลิงก์ใหม่",
+  "guideMethodWhere": "จะให้เราโอนเงินคืนไปที่ไหน",
+  "guideMethodPromptPaySub": "ใช้เบอร์โทรหรือเลขบัตรประชาชน",
+  "guideMethodBankSub": "โอนเข้าบัญชีธนาคารของคุณ",
+  "guideMethodCryptoSub": "โอนเข้ากระเป๋าคริปโตของคุณ",
+  "guideMethodBankAccount": "บัญชีธนาคาร",
+  "guideMethodChooseBank": "เลือกธนาคาร",
+  "guideMethodSearchBanks": "ค้นหาธนาคาร",
+  "guideAgeDay": "วัน",
+  "guideAgeYear": "ปี (พ.ศ.)",
+  "guideAgeEmpty": "วัน / เดือน / ปี"
 }

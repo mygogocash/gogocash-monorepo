@@ -34,84 +34,21 @@ export type SignInEmailProps = {
  */
 export function SignInEmailFields({ email }: { email: SignInEmailProps }) {
   const tc = useCopy();
-  const [focus, setFocus] = useState<"email" | "password" | null>(null);
-  const [shown, setShown] = useState(false);
-  const edge = (lit: boolean) => ({
-    borderColor: lit ? GUIDE.greenText : GUIDE.line,
-  });
 
   return (
     <View style={styles.fields}>
-      <View style={styles.field}>
-        <GText bold size={14}>
-          {tc("Email address")}
-        </GText>
-        <View
-          style={[
-            styles.box,
-            edge(focus === "email" || email.value.length > 0),
-          ]}
-        >
-          <TextInput
-            accessibilityLabel={tc("Email address")}
-            autoCapitalize="none"
-            autoComplete="email"
-            editable={!email.disabled}
-            inputMode="email"
-            keyboardType="email-address"
-            onBlur={() => setFocus(null)}
-            onChangeText={email.onChangeText}
-            onFocus={() => setFocus("email")}
-            placeholder={tc("Email address")}
-            placeholderTextColor={GUIDE.ink3}
-            // The box's own edge turns green; the browser's focus ring stays off (as GuideSearch).
-            style={[styles.input, { outlineStyle: "none" } as never]}
-            testID="guide-signin-email"
-            textContentType="emailAddress"
-            value={email.value}
-          />
-        </View>
-      </View>
-      <View style={styles.field}>
-        <GText bold size={14}>
-          {tc("Password")}
-        </GText>
-        <View
-          style={[
-            styles.box,
-            edge(focus === "password" || email.password.length > 0),
-          ]}
-        >
-          <TextInput
-            accessibilityLabel={tc("Password")}
-            autoCapitalize="none"
-            autoComplete={email.signUp ? "new-password" : "current-password"}
-            editable={!email.disabled}
-            onBlur={() => setFocus(null)}
-            onChangeText={email.onPasswordChange}
-            onFocus={() => setFocus("password")}
-            placeholder={tc("Password")}
-            placeholderTextColor={GUIDE.ink3}
-            secureTextEntry={!shown}
-            style={[styles.input, { outlineStyle: "none" } as never]}
-            testID="guide-signin-password"
-            textContentType={email.signUp ? "newPassword" : "password"}
-            value={email.password}
-          />
-          <Pressable
-            accessibilityLabel={tc(shown ? "Hide password" : "Show password")}
-            accessibilityRole="button"
-            onPress={() => setShown((value) => !value)}
-            style={styles.eye}
-          >
-            {shown ? (
-              <EyeSlash color={GUIDE.ink3} size={20} />
-            ) : (
-              <Eye color={GUIDE.ink3} size={20} />
-            )}
-          </Pressable>
-        </View>
-      </View>
+      <SignInEmailBox
+        disabled={email.disabled}
+        onChangeText={email.onChangeText}
+        value={email.value}
+      />
+      <SignInPasswordBox
+        disabled={email.disabled}
+        label={tc("Password")}
+        newPassword={email.signUp}
+        onChangeText={email.onPasswordChange}
+        value={email.password}
+      />
       {email.signUp ? null : (
         <Pressable
           accessibilityRole="link"
@@ -137,6 +74,109 @@ export function SignInEmailFields({ email }: { email: SignInEmailProps }) {
     </View>
   );
 }
+
+/** The email box with its label (also the reset step's only box). */
+export function SignInEmailBox({
+  disabled,
+  onChangeText,
+  value,
+}: {
+  disabled: boolean;
+  onChangeText(value: string): void;
+  value: string;
+}) {
+  const tc = useCopy();
+  const [focused, setFocused] = useState(false);
+  return (
+    <View style={styles.field}>
+      <GText bold size={14}>
+        {tc("Email address")}
+      </GText>
+      <View style={[styles.box, edge(focused || value.length > 0)]}>
+        <TextInput
+          accessibilityLabel={tc("Email address")}
+          autoCapitalize="none"
+          autoComplete="email"
+          editable={!disabled}
+          inputMode="email"
+          keyboardType="email-address"
+          onBlur={() => setFocused(false)}
+          onChangeText={onChangeText}
+          onFocus={() => setFocused(true)}
+          placeholder={tc("Email address")}
+          placeholderTextColor={GUIDE.ink3}
+          // The box's own edge turns green; the browser's focus ring stays off (as GuideSearch).
+          style={[styles.input, { outlineStyle: "none" } as never]}
+          testID="guide-signin-email"
+          textContentType="emailAddress"
+          value={value}
+        />
+      </View>
+    </View>
+  );
+}
+
+/** A 52 password box with its label and an eye to show what was typed. */
+export function SignInPasswordBox({
+  disabled,
+  label,
+  newPassword,
+  onChangeText,
+  value,
+}: {
+  disabled: boolean;
+  /** Already translated. */
+  label: string;
+  /** Lets the phone offer a strong password instead of the saved one. */
+  newPassword: boolean;
+  onChangeText(value: string): void;
+  value: string;
+}) {
+  const tc = useCopy();
+  const [focused, setFocused] = useState(false);
+  const [shown, setShown] = useState(false);
+  return (
+    <View style={styles.field}>
+      <GText bold size={14}>
+        {label}
+      </GText>
+      <View style={[styles.box, edge(focused || value.length > 0)]}>
+        <TextInput
+          accessibilityLabel={label}
+          autoCapitalize="none"
+          autoComplete={newPassword ? "new-password" : "current-password"}
+          editable={!disabled}
+          onBlur={() => setFocused(false)}
+          onChangeText={onChangeText}
+          onFocus={() => setFocused(true)}
+          placeholder={label}
+          placeholderTextColor={GUIDE.ink3}
+          secureTextEntry={!shown}
+          style={[styles.input, { outlineStyle: "none" } as never]}
+          testID="guide-signin-password"
+          textContentType={newPassword ? "newPassword" : "password"}
+          value={value}
+        />
+        <Pressable
+          accessibilityLabel={tc(shown ? "Hide password" : "Show password")}
+          accessibilityRole="button"
+          onPress={() => setShown((visible) => !visible)}
+          style={styles.eye}
+        >
+          {shown ? (
+            <EyeSlash color={GUIDE.ink3} size={20} />
+          ) : (
+            <Eye color={GUIDE.ink3} size={20} />
+          )}
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+const edge = (lit: boolean) => ({
+  borderColor: lit ? GUIDE.greenText : GUIDE.line,
+});
 
 const styles = StyleSheet.create({
   box: {

@@ -2165,5 +2165,22 @@
   "guideNewMemberPayoutUse": "Use it when you withdraw your cashback",
   "guideNewMemberGoHome": "Go to Home",
   "guideSignInShowPassword": "Show password",
-  "guideSignInHidePassword": "Hide password"
+  "guideSignInHidePassword": "Hide password",
+  "guideResetLinkNewPassword": "Your new password",
+  "guideResetLinkFor": "For {email}",
+  "guideResetLinkSave": "Save new password",
+  "guideResetLinkUpdated": "Password updated",
+  "guideResetLinkNextTime": "Use it next time you sign in.",
+  "guideResetLinkDead": "This link has expired or was already used",
+  "guideResetLinkAskAgain": "Request a new link",
+  "guideMethodWhere": "Where should we send your cashback?",
+  "guideMethodPromptPaySub": "Use your phone number or citizen ID",
+  "guideMethodBankSub": "Send it to your bank account",
+  "guideMethodCryptoSub": "Send it to your crypto wallet",
+  "guideMethodBankAccount": "Bank account",
+  "guideMethodChooseBank": "Choose a bank",
+  "guideMethodSearchBanks": "Search banks",
+  "guideAgeDay": "Day",
+  "guideAgeYear": "Year",
+  "guideAgeEmpty": "Day / Month / Year"
 }

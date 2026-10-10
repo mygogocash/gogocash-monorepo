@@ -211,6 +211,10 @@ import {
   createAuthScreenStyles,
 } from "@mobile/screens/customerAuth/customerAuthStyles";
 import { useInviteLinkInviterName } from "@mobile/screens/customerAuth/useInviteLinkInviterName";
+import {
+  peekSignInHandoff,
+  spendSignInHandoff,
+} from "@mobile/screens/guide/resetLink/signInHandoff";
 import { SignInGuide } from "@mobile/screens/guide/signin/SignInGuide";
 
 export function CustomerAuthScreen({ mode, presentation = "legacy", welcomeV2 = false }: { mode: "login" | "register"; presentation?: "legacy" | "v2"; welcomeV2?: boolean }) {
@@ -292,7 +296,11 @@ export function CustomerAuthScreen({ mode, presentation = "legacy", welcomeV2 = 
   // checkmark, country menu) snap to their end state instantly (duration 0) instead
   // of easing. MotionPressable already handles its own press-feedback reduction.
   const reducedMotion = useReducedMotion();
-  const [authPhase, setAuthPhase] = useState<AuthPhase>("phone");
+  // Design mix: the reset-link page hands an address over (memory only).
+  // Peeked for the first state, spent once in the effect after the reset send.
+  const [arrivedWith] = useState(peekSignInHandoff);
+  const arrivedWithRef = useRef(arrivedWith);
+  const [authPhase, setAuthPhase] = useState<AuthPhase>(arrivedWith ? "email" : "phone");
   const [otpFailure, setOtpFailure] = useState<OtpFailureKind | null>(null);
   const [sendError, setSendError] = useState<SendErrorKind | null>(null);
   // Countdowns are stored as absolute deadlines, not remaining-second counters —
@@ -301,7 +309,7 @@ export function CustomerAuthScreen({ mode, presentation = "legacy", welcomeV2 = 
   const [sendCooldownUntil, setSendCooldownUntil] = useState<number | null>(null);
   const [otpSendBusy, setOtpSendBusy] = useState(false);
   const [otpSubmitBusy, setOtpSubmitBusy] = useState(false);
-  const [emailInput, setEmailInput] = useState("");
+  const [emailInput, setEmailInput] = useState(arrivedWith?.email ?? "");
   const [passwordInput, setPasswordInput] = useState("");
   /**
    * `reset` is a third surface, not a flag on sign-in.
@@ -311,7 +319,9 @@ export function CustomerAuthScreen({ mode, presentation = "legacy", welcomeV2 = 
    * member with a toast telling them to go fill in a field first. Reset now asks
    * one question — the address — and nothing else is on screen to answer.
    */
-  const [emailMode, setEmailMode] = useState<"signin" | "signup" | "reset">("signin");
+  const [emailMode, setEmailMode] = useState<"signin" | "signup" | "reset">(
+    arrivedWith?.then === "newLink" ? "reset" : "signin",
+  );
   const [emailError, setEmailError] = useState<EmailAuthErrorKind | null>(null);
   const [emailBusy, setEmailBusy] = useState(false);
   // #1865 — reset confirmation is a panel, not a 2.5s toast: the member leaves
@@ -1563,6 +1573,21 @@ export function CustomerAuthScreen({ mode, presentation = "legacy", welcomeV2 = 
     })();
   };
 
+  // An old reset link's "Request a new link" arrives already asked: send it now,
+  // through the same gate, cooldown and neutral notice as a tap here.
+  useEffect(() => {
+    const handoff = arrivedWithRef.current;
+    if (!handoff) {
+      return;
+    }
+    arrivedWithRef.current = null;
+    spendSignInHandoff();
+    if (handoff.then === "newLink") {
+      handleForgotPassword();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on arrival
+  }, []);
+
   // #1477 — native fallback for the blocked-tap scroll. Web scrolls via the DOM
   // anchor inside the helper; native has to measure the row against the page
   // ScrollView, mirroring CustomerHomeScreen's top-brands focus.
@@ -2523,12 +2548,12 @@ export function CustomerAuthScreen({ mode, presentation = "legacy", welcomeV2 = 
   // The code step is the owner's second pick (B page + A boxes); Sign in and
   // Sign up share the page behind the owner's switch B (phone and social reach
   // the same account either way). Email swaps in on the same page (owner's
-  // pick A); the password reset and desktop keep today's page.
+  // pick A); "Forgot password?" opens its own step (owner's pick A); desktop
+  // keeps today's page.
   if (
     isDesignMixOn("guideSignIn") &&
     (mode === "login" || mode === "register") &&
-    isMobileShell &&
-    !(authPhase === "email" && emailMode === "reset")
+    isMobileShell
   ) {
     return (
       <SignInGuide
@@ -2596,6 +2621,23 @@ export function CustomerAuthScreen({ mode, presentation = "legacy", welcomeV2 = 
           onUsePhone: handleOpenPhoneAuth,
         }}
         method={authPhase === "email" ? "email" : "phone"}
+        reset={
+          authPhase === "email" && isPasswordResetSurface
+            ? {
+                value: emailInput,
+                onChangeText: handleEmailChange,
+                disabled: authOperationBusy,
+                errorText: emailError ? tc(emailAuthErrorCopy[emailError]) : null,
+                canSubmit: canSubmitPasswordReset,
+                busy: emailBusy,
+                onSubmit: handleForgotPassword,
+                sentTo: resetSentMask,
+                waitLabel: resetCooldownSeconds > 0 ? resetCooldownLabel : null,
+                // Reset's only way back is sign-in (the toggle's own rule).
+                onBack: handleEmailModeToggle,
+              }
+            : null
+        }
         pageScrollRef={pageScrollRef}
         phase={authPhase === "otp" ? "otp" : "phone"}
         phone={{

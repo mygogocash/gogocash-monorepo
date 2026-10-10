@@ -231,6 +231,10 @@ const NOT_YET_ADOPTED: ReadonlyArray<{ file: string; why: string }> = [
     file: "src/screens/guide/newMember/NewMemberGuide.tsx",
     why: "Guide new-member page (design mix only): 52 username field, radius 12 at 1px, as drawn.",
   },
+  {
+    file: "src/screens/guide/method/MethodFields.tsx",
+    why: "Guide add-payout page (design mix only): 52 account fields, radius 12 at 1px, as drawn.",
+  },
 ];
 
 /**
