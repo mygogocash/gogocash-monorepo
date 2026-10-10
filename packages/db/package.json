@@ -19,7 +19,7 @@
     "roles:diff": "node src/cli/role-diff.ts"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "0.3.16",
+    "@electric-sql/pglite": "0.5.8",
     "typescript": "^7.0.2",
     "vitest": "^4.1.11"
   },
