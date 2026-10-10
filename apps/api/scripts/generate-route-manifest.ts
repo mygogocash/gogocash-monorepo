@@ -15,12 +15,18 @@ import {
  * api-route-inventory spec fails when the committed file is out of date.
  */
 async function main(): Promise<void> {
-  const head = spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' });
-  if (head.status !== 0) throw new Error('LOCAL_GIT_STATE_UNAVAILABLE');
-  const inventory = await createApiRouteInventory(head.stdout.trim());
+  const git = (args: string[]) => {
+    const result = spawnSync('git', args, { encoding: 'utf8' });
+    if (result.status !== 0) throw new Error('LOCAL_GIT_STATE_UNAVAILABLE');
+    return result.stdout.trim();
+  };
+  const inventory = await createApiRouteInventory(git(['rev-parse', 'HEAD']));
+  // Written, not imported: the API image never depends on the package.
   const path = resolve(
-    __dirname,
-    '../../../packages/api-contract/route-manifest.json',
+    git(['rev-parse', '--show-toplevel']),
+    'packages',
+    'api-contract',
+    'route-manifest.json',
   );
   writeFileSync(path, formatRouteManifest(buildRouteManifest(inventory)));
   process.stdout.write('route-manifest: written\n');
