@@ -54,7 +54,7 @@ Each spec loads Mongo documents through the sync bridge's own write path (`packa
 - `node:querystring`, Express's `etag` and `fresh`, and helmet and cors run against a stand-in response.
 - The route manifest, for which paths Express routes where.
 
-CI's `packages` job and the pre-push `PACKAGES` lane run the specs and the typecheck when this workspace changes, and when a file outside it that the workspace imports or reads changes: the `apps/api` sources above and the two files `strict-cms-market.ts` imports, the sync bridge's binder and SQL port, and `packages/**`. `scripts/ci-workflows.test.mjs` walks those imports and reads, and fails when either trigger list misses one.
+CI's `packages` job and the pre-push `PACKAGES` lane run the specs and the typecheck when this workspace changes, and when a file outside it that the workspace imports or reads changes: the `apps/api` sources above, `market.ts` and, through it, `country.ts`, the sync bridge's binder and SQL port, and `packages/**`. `scripts/ci-workflows.test.mjs` walks those imports and reads, and fails when either trigger list misses one.
 
 Run one spec at a time, and the typecheck:
 

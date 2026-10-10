@@ -211,8 +211,9 @@ jobs:
               # bridge's SQL port, and the Nest sources its parity tests take
               # as their oracle, namely helmet and the CORS allowlist in
               # main.ts, the CSP and CORS helpers, the app-open-popup contract
-              # and service, and the strict CMS market parser with the two
-              # files it imports. sanitise-log-url.ts is listed above.
+              # and service, and the strict CMS market parser with market.ts
+              # and, through it, country.ts. sanitise-log-url.ts is listed
+              # above.
               - 'apps/sync-bridge/src/sql/client.ts'
               - 'apps/api/src/main.ts'
               - 'apps/api/src/common/api-csp.ts'
