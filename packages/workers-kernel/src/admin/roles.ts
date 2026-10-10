@@ -194,18 +194,21 @@ export interface CustomAdminRole {
 export type CustomAdminRoleLookup = (roleId: string) => Promise<CustomAdminRole | null>;
 
 /**
- * Mongoose's string cast of the `roleId` filter (mongoose/lib/cast/string.js).
- * The id is a string unless the role names an Object.prototype member (the
- * catalog lookup then yields that member, as in the API): a function is cast
- * with its own toString, as mongoose does; anything mongoose would refuse
- * throws, which reaches the client as a 500. That can turn the API's 403 into
- * a 500, never into a pass.
+ * Mongoose's cast of the `roleId` filter. admin_roles' roleId is a trimmed String
+ * path (apps/api/src/admin/roles/admin-role.schema.ts:7), so mongoose's trim setter
+ * runs first (mongoose/lib/schema/string.js): a non-string is cast with
+ * mongoose/lib/cast/string.js, then the string is trimmed. The id is a string unless
+ * the role names an Object.prototype member (the catalog lookup then yields that
+ * member, as in the API): a function is cast with its own toString, as mongoose does;
+ * anything mongoose would refuse (Object.prototype, for a role named `__proto__`)
+ * throws, which reaches the client as a 500, exactly as the API answers. It never
+ * turns into a pass.
  */
 function castRoleId(value: unknown): string {
-  if (typeof (value as { _id?: unknown })._id === "string") return (value as { _id: string })._id;
+  if (typeof (value as { _id?: unknown })._id === "string") return (value as { _id: string })._id.trim();
   const { toString } = value as { toString?: unknown };
   if (typeof toString === "function" && toString !== Object.prototype.toString && !Array.isArray(value)) {
-    return (value as { toString(): string }).toString();
+    return (value as { toString(): string }).toString().trim();
   }
   throw new Error('Cast to string failed for value at path "roleId"');
 }

@@ -144,6 +144,13 @@ describe("permissionsForRole (AdminRoleService)", () => {
     expect(calls).toEqual([String(Object.prototype.toString)]);
     await expect(permissionsForRole("__proto__", lookup)).rejects.toThrow(/Cast to string failed/);
   });
+
+  it("given a padded role id > then the lookup gets it trimmed, as admin_roles' trimmed roleId casts the filter", async () => {
+    const { lookup, calls } = lookupFrom([{ roleId: "custom-ops", system: false, permissions: ["banner:manage"] }]);
+    expect(await permissionsForRole("  custom-ops  ", lookup)).toEqual(["banner:manage"]);
+    expect(calls).toEqual(["custom-ops"]);
+    expect(nestSource("admin/roles/admin-role.schema.ts")).toMatch(/@Prop\(\{ required: true, unique: true, trim: true \}\)\s+roleId: string;/);
+  });
 });
 
 describe("rolesGuard (RolesGuard)", () => {
