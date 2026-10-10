@@ -1,0 +1,18 @@
+// gogocash-customer-api, preview lane (migration Route A, approved program
+// P3/W1 onward). The customer-facing ops moved off Nest, behind the gateway.
+//
+// Not deployable yet, on purpose: the Hyperdrive binding to the PlanetScale
+// preview database (A1.19) is added when that database and its W1 tables
+// exist. Without it every request is a 503 (src/worker.ts), so nothing can
+// read a database it was not given. No route either: the gateway sends an op
+// here only when owners.json says so.
+{
+  "name": "gogocash-customer-api-preview",
+  "main": "./src/worker.ts",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "placement": { "region": "aws:ap-southeast-1" },
+  "observability": { "enabled": false }
+}

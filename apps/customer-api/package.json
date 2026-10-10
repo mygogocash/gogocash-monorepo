@@ -1,0 +1,23 @@
+{
+  "name": "@gogocash/customer-api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "gogocash-customer-api Worker (migration Route A, approved program P3/W1 onward): the customer-facing API ops moved off Nest, one wave at a time. Hono, Postgres through Hyperdrive. Not deployed until the W1 tables exist on PlanetScale preview.",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@gogocash/contracts": "0.1.0",
+    "hono": "4.13.12",
+    "pg": "8.22.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.3.16",
+    "@types/pg": "8.15.6",
+    "mongodb": "7.5.0",
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.11"
+  }
+}
