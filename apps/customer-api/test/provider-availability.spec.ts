@@ -600,6 +600,26 @@ describe("GET /auth/provider-availability when the database cannot be reached", 
     expect(calls).toEqual(["connect", "query SELECT 1", "query SELECT 2", "end"]);
   });
 
+  it("lazySqlClient ends no client whose connect failed: a refused socket has nothing to close", async () => {
+    const calls: string[] = [];
+    const refused: PgConnection = {
+      connect: async () => {
+        calls.push("connect");
+        throw new Error("connect ECONNREFUSED 127.0.0.1:5432");
+      },
+      query: async (text) => {
+        calls.push(`query ${text}`);
+        return { rows: [] };
+      },
+      end: async () => void calls.push("end"),
+    };
+    const client = lazySqlClient(refused);
+    await expect(client.query("SELECT 1")).rejects.toThrow("ECONNREFUSED");
+    await expect(client.query("SELECT 2")).rejects.toThrow("ECONNREFUSED");
+    await client.end();
+    expect(calls).toEqual(["connect"]);
+  });
+
   // worker.ts builds its client with lazySqlClient, so a failed connect
   // answers the JSON envelope, as Nest does, not Cloudflare's 1101 page.
   it("a failed connect answers the 500 envelope through the shipped Worker", async () => {

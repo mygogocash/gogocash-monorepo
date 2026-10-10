@@ -26,16 +26,21 @@ export interface PgConnection {
  * connects. end() closes only a client it connected.
  */
 export function lazySqlClient(client: PgConnection): SqlClient & { end(): Promise<void> } {
-  let connected: Promise<unknown> | undefined;
+  let connected: Promise<void> | undefined;
+  let open = false;
   return {
     async query<Row extends Record<string, unknown>>(text: string, params?: readonly SqlParam[]) {
-      connected ??= client.connect();
+      connected ??= client.connect().then(() => {
+        open = true;
+      });
       await connected;
       const result = await client.query(text, params === undefined ? [] : [...params]);
       return { rows: result.rows as Row[] };
     },
     async end() {
-      if (connected !== undefined) await client.end?.();
+      // A failed connect holds no socket. On workerd, end() after one never
+      // settles (pg-cloudflare emits no 'end'), so the Worker's waitUntil would hang.
+      if (open) await client.end?.();
     },
   };
 }
