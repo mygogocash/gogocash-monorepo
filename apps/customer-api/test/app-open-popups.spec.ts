@@ -402,7 +402,7 @@ describe("the active window, in the country's timezone", () => {
       _id: oid(),
       iso2: "SG",
       name: "Singapore",
-      timezone: new Binary(Buffer.from("﻿Asia/Singapore", "utf8")),
+      timezone: new Binary(Buffer.from("\uFEFFAsia/Singapore", "utf8")),
       locale_ids: ["en"],
     });
     // Singapore time would be 00:30 on 13 April, when the set is live; Bangkok's clock says 23:30 on 12 April.
@@ -518,7 +518,7 @@ describe("the registry, read the way CountriesService.list() reads it", () => {
       { _id: oid(), iso2: new Binary(Buffer.from([0xef, 0xbb, 0xbf, 0x56, 0x4e])), name: "Vietnam", timezone: "Asia/Ho_Chi_Minh" },
       { _id: oid(), iso2: "TH", name: "Thailand", timezone: "Asia/Bangkok" },
     );
-    // "﻿VN" is not "VN": no registered code, so the VN set (live on NOW) is not served.
+    // "\uFEFFVN" is not "VN": no registered code, so the VN set (live on NOW) is not served.
     expect(await ids("/app-open-popups?country=VN")).toEqual([]);
   });
 
