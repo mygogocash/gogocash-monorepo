@@ -87,7 +87,11 @@ export function createExpressApp<B extends HttpBindings>(
     served.set(route.op, route);
   }
 
-  const app = new Hono<{ Bindings: B }>();
+  // Hono routes on the raw, percent-encoded pathname, as Express does. Its
+  // default getPath decodes %0A and its kin, and the catch-all's `.*` cannot
+  // match the line break that decoding leaves, so such a path would skip the
+  // dispatcher below (no helmet, no CORS, no preflight).
+  const app = new Hono<{ Bindings: B }>({ getPath: (request) => targetPathname(requestTarget(request.url)) });
   app.notFound((c) => notFoundResponse(c.req.raw, clock()));
   app.onError((error, c) => exceptionResponse(c.req.raw, error, clock()));
   app.all("*", async (c, next) => {

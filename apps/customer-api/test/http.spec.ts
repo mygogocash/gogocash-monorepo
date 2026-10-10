@@ -261,6 +261,8 @@ describe("routing, as Express 5 matches the raw path against the API's manifest"
     ["/countrie%73", "Cannot GET /countrie%73"],
     ["/nope?token=abc", "Cannot GET /nope?token=abc"],
     ["/countries/x", "Cannot GET /countries/x"],
+    ["/countries%0A", "Cannot GET /countries%0A"],
+    ["/%E2%80%A8countries", "Cannot GET /%E2%80%A8countries"],
   ])("answers Nest's 404 envelope for %s, the query unredacted in the message only", async (path, message) => {
     const { response, text } = await send(path);
     expect(response.status).toBe(404);
@@ -320,6 +322,9 @@ describe("the headers Nest's bootstrap sets on every response (helmet, enableCor
     ["a preflight from an allowed origin", "OPTIONS", "/flash-sale/current", ORIGIN, undefined],
     ["a preflight from a refused origin (Nest's 404)", "OPTIONS", "/countries", "https://evil.example", undefined],
     ["a preflight on an unknown path", "OPTIONS", "/nope", ORIGIN, undefined],
+    ["a GET on a path with an encoded line feed", "GET", "/countries%0A", ORIGIN, undefined],
+    ["a preflight with no Origin on a path with an encoded line separator", "OPTIONS", "/countries%E2%80%A8", undefined, undefined],
+    ["a preflight from an allowed origin on a path with an encoded carriage return", "OPTIONS", "/countries%0D", ORIGIN, undefined],
   ];
 
   it.each(cases)("%s", async (_name, method, path, origin, extraOrigins) => {
