@@ -4,12 +4,17 @@ import { sanitisedErrorBody } from "../../src/admin/envelope.ts";
 import { NestHttpException } from "../../src/admin/nest-exception.ts";
 import {
   ADMIN_MCP_READ_NOT_ALLOWLISTED,
+  ADMIN_MCP_READ_NOT_ALLOWLISTED_CODE,
   ADMIN_MCP_WRITE_NOT_ALLOWLISTED,
+  ADMIN_MCP_WRITE_NOT_ALLOWLISTED_CODE,
   ADMIN_MCP_WRITES_DISABLED,
+  ADMIN_MCP_WRITES_DISABLED_CODE,
   ADMIN_NATIVE_WRITE_APPROVALS,
   ADMIN_NATIVE_WRITE_CAPABILITIES,
   ADMIN_NATIVE_WRITE_NOT_APPROVED,
+  ADMIN_NATIVE_WRITE_NOT_APPROVED_CODE,
   ADMIN_NATIVE_WRITES_DISABLED,
+  ADMIN_NATIVE_WRITES_DISABLED_CODE,
   assertOperationAllowed,
   isAdminNativeWriteCapabilityApproved,
   isAdminReadOnlyOperation,
@@ -31,6 +36,17 @@ function refusal(method: string, channel: Channel, marks: AdminOperationMarks, e
   } catch (error) {
     if (!(error instanceof NestHttpException)) throw error;
     return sanitisedErrorBody(error, "/admin/x");
+  }
+}
+
+/** The response the guard threw, code included: refusal() keeps only the fields the filter sends, and drops the code. */
+function thrownResponse(method: string, channel: Channel, marks: AdminOperationMarks, env: AdminWriteEnv, approvals?: readonly AdminNativeWriteApproval[]) {
+  try {
+    assertOperationAllowed(method, channel, marks, env, approvals);
+    return null;
+  } catch (error) {
+    if (!(error instanceof NestHttpException)) throw error;
+    return error.getResponse();
   }
 }
 
@@ -118,6 +134,31 @@ describe("pinned to the API's source", () => {
       ADMIN_MCP_WRITE_NOT_ALLOWLISTED,
     ]) {
       expect(literals).toContain(message);
+    }
+  });
+
+  it("given the guard's refusals > then each carries the code and message the API throws with, and the guard's source names the code", () => {
+    const literals = nestStringLiterals("admin/jwt-auth-admin.guard.ts");
+    const refusals: [string, unknown, string, string][] = [
+      ["an MCP read", thrownResponse("GET", "mcp", {}, ALL_ON), ADMIN_MCP_READ_NOT_ALLOWLISTED_CODE, ADMIN_MCP_READ_NOT_ALLOWLISTED],
+      [
+        "a native write with writes off",
+        thrownResponse("PUT", "native", { nativeCapability: "market.home_layout" }, {}),
+        ADMIN_NATIVE_WRITES_DISABLED_CODE,
+        ADMIN_NATIVE_WRITES_DISABLED,
+      ],
+      [
+        "a native write not approved",
+        thrownResponse("PUT", "native", { nativeCapability: "market.home_layout" }, ALL_ON),
+        ADMIN_NATIVE_WRITE_NOT_APPROVED_CODE,
+        ADMIN_NATIVE_WRITE_NOT_APPROVED,
+      ],
+      ["an MCP write with writes off", thrownResponse("PUT", "mcp", {}, {}), ADMIN_MCP_WRITES_DISABLED_CODE, ADMIN_MCP_WRITES_DISABLED],
+      ["an MCP write not allowlisted", thrownResponse("PUT", "mcp", {}, ALL_ON), ADMIN_MCP_WRITE_NOT_ALLOWLISTED_CODE, ADMIN_MCP_WRITE_NOT_ALLOWLISTED],
+    ];
+    for (const [name, response, code, message] of refusals) {
+      expect(response, name).toEqual({ statusCode: 403, code, message });
+      expect(literals, name).toContain(code);
     }
   });
 

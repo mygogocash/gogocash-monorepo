@@ -2,7 +2,13 @@ import jwt from "jsonwebtoken";
 import { describe, expect, it } from "vitest";
 
 import { ADMIN_SESSION_UNAVAILABLE, type AdminRow } from "../../src/admin/admin-session.ts";
-import { authorizeAdminRequest, type AdminAuthzEnv, type AdminOpMeta, type AuthorizeAdminRequestInput } from "../../src/admin/authorize.ts";
+import {
+  authorizeAdminRequest,
+  isModelledAdminOp,
+  type AdminAuthzEnv,
+  type AdminOpMeta,
+  type AuthorizeAdminRequestInput,
+} from "../../src/admin/authorize.ts";
 import { MAINTENANCE_MESSAGE } from "../../src/admin/maintenance.ts";
 import {
   ADMIN_MCP_READ_NOT_ALLOWLISTED,
@@ -256,5 +262,26 @@ describe("authorizeAdminRequest", () => {
     });
     expect(await run()).toEqual(deny(500, "Internal server error"));
     expect(roleReads).toEqual([]);
+  });
+});
+
+describe("isModelledAdminOp", () => {
+  it("given AuthAdminGuard first and RolesGuard after it, with the repeated AuthAdminGuard the W1 controllers carry > then modelled", () => {
+    expect(isModelledAdminOp(OPS.getHomeLayout)).toBe(true);
+    expect(isModelledAdminOp({ ...OPS.getHomeLayout, guards: ["AuthAdminGuard", "RolesGuard", "AuthAdminGuard", "RolesGuard"] })).toBe(true);
+  });
+
+  it("given a guard order or guard set the port does not run > then not modelled, whatever the decorators", () => {
+    const shapes: readonly (readonly string[])[] = [
+      ["RolesGuard", "AuthAdminGuard"],
+      ["AuthAdminGuard", "RateLimitGuard", "RolesGuard"],
+      ["AuthAdminGuard", "RolesGuard", "RateLimitGuard"],
+      ["AuthAdminGuard"],
+      ["RolesGuard"],
+      [],
+    ];
+    for (const guards of shapes) {
+      expect(isModelledAdminOp({ ...OPS.getHomeLayout, guards }), guards.join(">")).toBe(false);
+    }
   });
 });
