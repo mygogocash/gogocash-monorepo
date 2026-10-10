@@ -124,6 +124,29 @@ test("origin > given ORIGIN_BASE for a throwaway host > then path and query move
   assert.equal(originUrl(url, { ORIGIN_BASE: "https://origin.example.test" }), "https://origin.example.test/offer?country=TH&page=2");
 });
 
+test("origin > given a path that parses as another host (//host, /\\host, ///host) > then the target stays on ORIGIN_BASE", async () => {
+  // A pathname of //evil.example/x resolved against ORIGIN_BASE with
+  // new URL(path, base) is the network-path reference https://evil.example/x:
+  // the gateway would carry the caller's request, and the edge secret once
+  // it is set, to any host. Cloudflare does not merge the slashes first.
+  const base = "https://origin.example.test";
+  for (const path of ["//evil.example/x", "/\\evil.example/x", "///evil.example/x", "//evil.example", "/%2F%2Fevil.example/x"]) {
+    const url = new URL(`https://api-preview.example.test${path}?q=1`);
+    const target = new URL(originUrl(url, { ORIGIN_BASE: base }));
+    assert.equal(target.origin, base, `${path} must not leave the origin`);
+    assert.equal(`${target.pathname}${target.search}`, `${url.pathname}${url.search}`, `${path} keeps its path for the origin to refuse`);
+
+    const { calls, fetchImpl } = recorder();
+    await handleRequest(new Request(url, { headers: { "cf-connecting-ip": "203.0.113.9" } }), { ORIGIN_BASE: base, CF_EDGE_SECRET: SECRET }, fetchImpl);
+    assert.equal(new URL(calls[0].target).origin, base, `${path} is fetched from the origin only`);
+  }
+});
+
+test("origin > given an ORIGIN_BASE with a path > then only its origin is used, as before", () => {
+  const url = new URL("https://api-preview.example.test/offer?country=TH");
+  assert.equal(originUrl(url, { ORIGIN_BASE: "https://origin.example.test/ignored/" }), "https://origin.example.test/offer?country=TH");
+});
+
 test("spoofable list > given the API's client-IP reader > then every header it trusts is rebuilt or stripped", () => {
   const guard = readFileSync(new URL("../../../apps/api/src/auth/rate-limit.guard.ts", import.meta.url), "utf8");
   for (const name of ["x-forwarded-for"]) {

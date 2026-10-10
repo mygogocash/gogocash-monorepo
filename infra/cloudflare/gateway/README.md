@@ -13,6 +13,7 @@ The first backend piece of the Cloudflare migration ([approved program P2/W0](..
 
 - **Client IP:** it drops every client-supplied identity header (`x-real-ip`, `x-forwarded-for`, `forwarded`, `true-client-ip` and similar). It then pins `x-real-ip` and `x-forwarded-for` to Cloudflare's `cf-connecting-ip`.
 - **Edge proof:** it drops any inbound `CF_EDGE_HEADER` (default `x-edge-auth`) and re-injects it from the `CF_EDGE_SECRET` Worker secret. With no secret, nothing is injected and the origin treats the request as unverified, which fails closed.
+- **Origin:** the target host is always the origin, never something the request picks. The path is copied with the URL `pathname` setter rather than resolved against `ORIGIN_BASE`, because resolving `//other.example/x` as a reference yields `https://other.example/x`. Cloudflare does not merge the slashes first. On 2026-10-10 that turned the preview route into an open proxy, and the route was rolled back until this fix was deployed. A second check refuses any target whose origin is not the expected one.
 - **Everything else:** the method, path, query, other headers and body pass through as they are. Signed webhooks and postbacks arrive byte-identical. Redirects are returned, not followed, and there are no retries. The origin's response comes back unchanged.
 
 `GET /__gateway/proof` answers from the gateway itself with `{service, stage, revision, edgeSecretConfigured}`. The pre-deploy verify step can then check the gateway alongside the Nest SHA, as the program's P2 calls for.

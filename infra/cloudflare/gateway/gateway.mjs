@@ -56,6 +56,10 @@ export async function handleRequest(request, env, fetchImpl = fetch) {
   }
 
   const target = originUrl(url, env);
+  if (new URL(target).origin !== expectedOrigin(url, env)) {
+    // Unreachable with originUrl as written; a second lock on the edge secret.
+    return new Response("Gateway refused", { status: 400, headers: { "Cache-Control": "no-store" } });
+  }
   const headers = rebuildHeaders(request.headers, edgeHeader, env.CF_EDGE_SECRET);
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
   return fetchImpl(target, {
@@ -68,13 +72,25 @@ export async function handleRequest(request, env, fetchImpl = fetch) {
 
 /**
  * On a Worker Route the origin is the same hostname (a same-zone subrequest
- * goes to the origin, not back to the Worker). ORIGIN_BASE overrides it for
- * a throwaway test host that points at the preview origin.
+ * goes to the origin, not back to the Worker). ORIGIN_BASE overrides it with
+ * the preview origin.
+ *
+ * The path is set with the pathname setter, never resolved as a reference:
+ * `new URL("//evil.example/x", base)` is https://evil.example/x, so a caller
+ * could otherwise send the request (and the edge secret) to any host. With
+ * the setter the host is fixed and the origin answers the odd path itself.
  */
 export function originUrl(url, env) {
   if (!env.ORIGIN_BASE) return url.toString();
-  const base = new URL(env.ORIGIN_BASE);
-  return new URL(`${url.pathname}${url.search}`, base).toString();
+  const target = new URL(new URL(env.ORIGIN_BASE).origin);
+  target.pathname = url.pathname;
+  target.search = url.search;
+  return target.toString();
+}
+
+/** The host every forwarded request must go to. */
+function expectedOrigin(url, env) {
+  return env.ORIGIN_BASE ? new URL(env.ORIGIN_BASE).origin : url.origin;
 }
 
 export function rebuildHeaders(incoming, edgeHeader, edgeSecret) {
