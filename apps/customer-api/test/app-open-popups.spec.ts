@@ -395,6 +395,19 @@ describe("the active window, in the country's timezone", () => {
     });
     expect(JSON.parse(text).popups.map((p: { id: string }) => p.id)).toEqual(["pop-songkran"]);
   });
+
+  it("reads a timezone held as a Binary with a BOM as an unknown zone, which falls back to Bangkok as Nest does", async () => {
+    await loadSets(legacy([SONGKRAN]));
+    await loadCountries({
+      _id: oid(),
+      iso2: "SG",
+      name: "Singapore",
+      timezone: new Binary(Buffer.from("﻿Asia/Singapore", "utf8")),
+      locale_ids: ["en"],
+    });
+    // Singapore time would be 00:30 on 13 April, when the set is live; Bangkok's clock says 23:30 on 12 April.
+    expect(await ids("/app-open-popups?country=SG", BEFORE_MIDNIGHT)).toEqual([]);
+  });
 });
 
 describe("?country, as Express parses it and the ValidationPipe passes it on", () => {
@@ -498,6 +511,15 @@ describe("the registry, read the way CountriesService.list() reads it", () => {
     );
     expect(await ids("/app-open-popups?country=VN")).toEqual([]);
     expect(await ids("/app-open-popups")).toEqual(["legacy-th"]);
+  });
+
+  it("keeps a BOM in an iso2 held as a Binary, so the code is not registered (String() of the driver's Binary)", async () => {
+    await loadCountries(
+      { _id: oid(), iso2: new Binary(Buffer.from([0xef, 0xbb, 0xbf, 0x56, 0x4e])), name: "Vietnam", timezone: "Asia/Ho_Chi_Minh" },
+      { _id: oid(), iso2: "TH", name: "Thailand", timezone: "Asia/Bangkok" },
+    );
+    // "﻿VN" is not "VN": no registered code, so the VN set (live on NOW) is not served.
+    expect(await ids("/app-open-popups?country=VN")).toEqual([]);
   });
 
   it("reads the last occurrence of a repeated iso2, which the bridge keeps as bytes", async () => {
