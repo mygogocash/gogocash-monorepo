@@ -91,11 +91,11 @@ export function inspectCloudflarePreview(root = adminRoot) {
       id: "worker-upstream",
       status: !realBindingTargetsEntrypoint
         ? "blocked"
-        : syntheticBinding && bindingOnlyUpstream
+        : (syntheticBinding || realBinding !== undefined) && bindingOnlyUpstream
           ? "source-compatible"
           : "pending",
       detail:
-        "Workers cannot resolve Railway private DNS. Preview D2: sign-in and the BFF use only the ADMIN_SYNTHETIC_API service binding to the synthetic API Worker, and fail closed without it. An Access-authenticated upstream is a separate, later review; never reuse the non-Railway public-URL fallback as a security decision.",
+        "Workers cannot resolve Railway private DNS. Sign-in and the BFF use only a service binding and fail closed without it: ADMIN_API_UPSTREAM to the gateway's AdminUpstream entrypoint (D2 phase 2, real preview data) or ADMIN_SYNTHETIC_API to the synthetic API Worker (D2, fixtures). Never reuse the non-Railway public-URL fallback as a security decision.",
     },
     {
       id: "uploads-assets-and-cache",

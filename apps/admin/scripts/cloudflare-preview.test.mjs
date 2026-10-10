@@ -318,11 +318,13 @@ test("preview Worker config keeps exposure off and secrets out of the file", () 
     "enable_request_signal",
   ]);
   assert.deepEqual(config.observability, { enabled: false });
-  // Preview D2: the only upstream is the synthetic API Worker.
+  // Preview D2 phase 2: the only upstream is the gateway's AdminUpstream
+  // entrypoint, which pins the staff IP and keeps the origin fixed.
   assert.deepEqual(config.services, [
     {
-      binding: "ADMIN_SYNTHETIC_API",
-      service: "gogocash-admin-synthetic-api-preview",
+      binding: "ADMIN_API_UPSTREAM",
+      service: "gogocash-gateway-preview",
+      entrypoint: "AdminUpstream",
     },
   ]);
   // Server inputs are Worker secrets, never plain vars in the repository.
