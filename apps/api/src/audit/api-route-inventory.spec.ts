@@ -1,8 +1,12 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
+import { DefaultValuePipe, ParseIntPipe, ValidationPipe } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
+import { AdminRoleService } from '../admin/roles/admin-role.service';
 import { FirebaseAuthGuard } from '../auth/firebase-auth.guard';
 import { PartnerCredentialGuard } from '../partner/partner-credential.guard';
 import { DEPLOYMENT_REVISION_HEADER } from '../offer/deployment-proof';
@@ -15,7 +19,10 @@ import {
   assertCleanApiTree,
   classifyRouteSecurity,
   createApiRouteInventory,
+  describeRoutePipe,
+  rolesGuardInjectsRoleService,
   verifyPreviewRouteInventory,
+  type ApiRouteAdmin,
   type ApiRouteInventory,
 } from './api-route-inventory';
 import {
@@ -1004,7 +1011,7 @@ describe('API route inventory', () => {
 
   it('flags the routes that verify a signature over the raw body (#3039)', () => {
     // The cutover's inbound hold must store these requests byte-exact.
-    expect(inventory.schema).toBe('gogocash.api-route-inventory.v3');
+    expect(inventory.schema).toBe('gogocash.api-route-inventory.v4');
     expect(
       inventory.routes
         .filter((route) => route.raw_body)
@@ -1090,6 +1097,269 @@ describe('API route inventory', () => {
       'utf8',
     );
     expect(committed).toBe(formatRouteManifest(buildRouteManifest(inventory)));
+  });
+
+  it('records what AuthAdminGuard and RolesGuard read for every role-gated W1 op (migration W1 admin API)', () => {
+    // The admin-api Worker ports both guards from these facts, so each one is
+    // pinned here as well as in the committed manifest. AdminRoleService is
+    // wired into the flash-sale, floating-widget, app-open-popup and admin
+    // modules only: elsewhere a custom role never passes on permission.
+    const admin = (
+      roleService: boolean,
+      overrides: Partial<ApiRouteAdmin> = {},
+    ): ApiRouteAdmin => ({
+      permissions: [],
+      mcp_read: false,
+      mcp_write: false,
+      read_operation: false,
+      write_operation: false,
+      native_write_capability: null,
+      money_approval: null,
+      role_service: roleService,
+      ...overrides,
+    });
+    const view = { permissions: ['banner:view'] };
+    const banner = { permissions: ['banner:manage'] };
+    const brands = { permissions: ['brands:manage'] };
+    const expected: Record<string, [string, ApiRouteAdmin]> = {
+      'GET /admin/home-layout': ['viewer', admin(false)],
+      'PUT /admin/home-layout': [
+        'superadmin',
+        admin(false, { native_write_capability: 'market.home_layout' }),
+      ],
+      'GET /admin/app-chrome': ['viewer', admin(false)],
+      'PATCH /admin/app-chrome': [
+        'superadmin',
+        admin(false, { native_write_capability: 'market.app_chrome' }),
+      ],
+      'GET /admin/auth-provider-availability': ['viewer', admin(false)],
+      'PATCH /admin/auth-provider-availability': [
+        'superadmin',
+        admin(false, { native_write_capability: 'auth.provider_availability' }),
+      ],
+      'GET /admin/app-open-popups': ['viewer', admin(true)],
+      'PUT /admin/app-open-popups': ['support', admin(true, banner)],
+      'POST /admin/app-open-popups/media': ['support', admin(true, banner)],
+      'GET /admin/floating-widget/{market}': ['viewer', admin(true, view)],
+      'PUT /admin/floating-widget/{market}': ['support', admin(true, banner)],
+      'POST /admin/floating-widget/media': ['support', admin(true, banner)],
+      'GET /admin/flash-sales': ['viewer', admin(true, view)],
+      'POST /admin/flash-sales': ['support', admin(true, banner)],
+      'PUT /admin/flash-sales/{id}': ['support', admin(true, banner)],
+      'DELETE /admin/flash-sales/{id}': ['support', admin(true, banner)],
+      'GET /admin/countries': ['viewer', admin(false)],
+      'POST /admin/countries': [
+        'superadmin',
+        admin(false, { native_write_capability: 'market.country_create' }),
+      ],
+      'GET /admin/landing-rails': ['viewer', admin(true)],
+      'PUT /admin/landing-rails': ['approver', admin(true, brands)],
+      'GET /admin/market-availability': [
+        'viewer',
+        admin(false, { mcp_read: true }),
+      ],
+      'PATCH /admin/market-availability': [
+        'superadmin',
+        admin(false, { native_write_capability: 'market.availability' }),
+      ],
+      'GET /admin/top-brands': ['viewer', admin(true)],
+      'PUT /admin/top-brands': [
+        'approver',
+        admin(true, { ...brands, mcp_write: true }),
+      ],
+      'GET /admin/banner-home': ['viewer', admin(true, { mcp_read: true })],
+      'POST /admin/banner-home': ['support', admin(true, banner)],
+      'GET /admin/banner-specific-page/{target}': ['viewer', admin(true)],
+      'POST /admin/banner-specific-page/{target}': [
+        'support',
+        admin(true, banner),
+      ],
+      'GET /admin/banner-all-brand-page': ['viewer', admin(true)],
+      'POST /admin/banner-all-brand-page': ['support', admin(true, banner)],
+    };
+    const waves = JSON.parse(
+      readFileSync(
+        path.resolve(__dirname, '../../../../packages/api-contract/waves.json'),
+        'utf8',
+      ),
+    ) as { waves: { W1: { ops: string[] } } };
+    const roleGated = waves.waves.W1.ops.filter(
+      (op) =>
+        inventory.routes.find((route) => `${route.method} ${route.path}` === op)
+          ?.classification === 'role-gated',
+    );
+    expect(roleGated.sort()).toEqual(Object.keys(expected).sort());
+    for (const [op, [role, adminFacts]] of Object.entries(expected)) {
+      const [method, routePath] = op.split(' ');
+      const route = findRoute(inventory, method, routePath);
+      expect({ op, roles: route.roles, admin: route.admin }).toEqual({
+        op,
+        roles: [role],
+        admin: adminFacts,
+      });
+    }
+  });
+
+  it('records admin metadata exactly on AuthAdminGuard routes and money approval where declared (route manifest v2)', () => {
+    for (const route of inventory.routes) {
+      expect({
+        route: `${route.method} ${route.path}`,
+        admin: route.admin !== null,
+        roleService: route.admin?.role_service !== null,
+      }).toEqual({
+        route: `${route.method} ${route.path}`,
+        admin: route.guards.includes('AuthAdminGuard'),
+        roleService:
+          !route.guards.includes('AuthAdminGuard') ||
+          route.guards.includes('RolesGuard'),
+      });
+    }
+    expect(
+      findRoute(inventory, 'PATCH', '/withdraw/{id}/approve').admin,
+    ).toMatchObject({ money_approval: 'route' });
+    expect(
+      findRoute(inventory, 'PATCH', '/admin/update-request-withdraw').admin,
+    ).toMatchObject({ money_approval: 'handler' });
+    expect(
+      findRoute(inventory, 'POST', '/withdraw/check-admin/{userId}').admin,
+    ).toMatchObject({ read_operation: true, write_operation: false });
+    expect(
+      findRoute(inventory, 'GET', '/tasks/update-offers/{id}').admin,
+    ).toMatchObject({ read_operation: false, write_operation: true });
+  });
+
+  it("records each route's default status, body and query inputs and their explicit pipes (route manifest v2)", () => {
+    // POST is 201 and everything else 200, unless @HttpCode says otherwise.
+    expect(
+      findRoute(inventory, 'POST', '/admin/flash-sales').default_status,
+    ).toBe(201);
+    expect(
+      findRoute(inventory, 'PUT', '/admin/home-layout').default_status,
+    ).toBe(200);
+    expect(
+      findRoute(inventory, 'POST', '/support/chat/read').default_status,
+    ).toBe(204);
+    expect(
+      findRoute(inventory, 'POST', '/user/referral-step').default_status,
+    ).toBe(202);
+    expect(
+      findRoute(
+        inventory,
+        'DELETE',
+        '/withdraw/solana/admin/allowlist/{user_id}',
+      ).default_status,
+    ).toBe(204);
+
+    // The explicit param pipe Nest runs after the global ValidationPipe.
+    expect(findRoute(inventory, 'PUT', '/admin/home-layout').body).toEqual([
+      {
+        key: null,
+        type: 'ReplaceHomeLayoutDto',
+        pipes: [
+          {
+            name: 'ValidationPipe',
+            options: {
+              forbidNonWhitelisted: true,
+              forbidUnknownValues: false,
+              transform: true,
+              whitelist: true,
+            },
+          },
+        ],
+      },
+    ]);
+    // Only the global pipe: the DTO name is what the Worker validates against.
+    expect(findRoute(inventory, 'POST', '/admin/flash-sales').body).toEqual([
+      { key: null, type: 'FlashSaleCampaignDto', pipes: [] },
+    ]);
+    expect(findRoute(inventory, 'GET', '/admin/flash-sales').query).toEqual([
+      { key: null, type: 'ListFlashSalesQueryDto', pipes: [] },
+    ]);
+    // A keyed query with a String metatype: Nest coerces it with String().
+    expect(findRoute(inventory, 'GET', '/admin/home-layout').query).toEqual([
+      { key: 'market', type: 'String', pipes: [] },
+    ]);
+    expect(findRoute(inventory, 'GET', '/admin/home-layout').body).toEqual([]);
+    expect(findRoute(inventory, 'GET', '/admin/emails/members').query).toEqual([
+      { key: 'market', type: 'String', pipes: [] },
+      {
+        key: 'page',
+        type: 'Number',
+        pipes: [
+          { name: 'DefaultValuePipe', options: { defaultValue: 1 } },
+          { name: 'ParseIntPipe', options: null },
+        ],
+      },
+      {
+        key: 'limit',
+        type: 'Number',
+        pipes: [
+          { name: 'DefaultValuePipe', options: { defaultValue: 50 } },
+          { name: 'ParseIntPipe', options: null },
+        ],
+      },
+    ]);
+  });
+
+  it('describes only the pipes it can carry, and fails closed on the rest', () => {
+    expect(describeRoutePipe(ParseIntPipe)).toEqual({
+      name: 'ParseIntPipe',
+      options: null,
+    });
+    expect(describeRoutePipe(new ValidationPipe())).toEqual({
+      name: 'ValidationPipe',
+      options: { forbidUnknownValues: false, transform: false },
+    });
+    expect(
+      describeRoutePipe(
+        new ValidationPipe({
+          transform: true,
+          errorHttpStatusCode: 422,
+          disableErrorMessages: true,
+          transformOptions: { enableImplicitConversion: true },
+        }),
+      ),
+    ).toEqual({
+      name: 'ValidationPipe',
+      options: {
+        disableErrorMessages: true,
+        errorHttpStatusCode: 422,
+        forbidUnknownValues: false,
+        transform: true,
+        transformOptions: { enableImplicitConversion: true },
+      },
+    });
+    const unsupported = [
+      new ValidationPipe({ exceptionFactory: () => new Error('custom') }),
+      new ValidationPipe({ expectedType: Object }),
+      new (class StrictValidationPipe extends ValidationPipe {})(),
+      new ParseIntPipe(),
+      new DefaultValuePipe(() => 1),
+      { transform: (value: unknown) => value },
+    ];
+    for (const pipe of unsupported) {
+      expect(() => describeRoutePipe(pipe)).toThrow(
+        expect.objectContaining({ code: 'UNSUPPORTED_ROUTE_METADATA' }),
+      );
+    }
+  });
+
+  it('reads AdminRoleService from the RolesGuard Nest resolved, and fails closed when it resolved none', () => {
+    const injectables = (dependencies?: Array<{ token: unknown }>) =>
+      new Map([[RolesGuard, { getCtorMetadata: () => dependencies as never }]]);
+    expect(
+      rolesGuardInjectsRoleService(
+        injectables([{ token: Reflector }, { token: AdminRoleService }]),
+      ),
+    ).toBe(true);
+    expect(
+      rolesGuardInjectsRoleService(injectables([{ token: Reflector }])),
+    ).toBe(false);
+    for (const unresolved of [new Map(), injectables(), injectables([])]) {
+      expect(() => rolesGuardInjectsRoleService(unresolved)).toThrow(
+        expect.objectContaining({ code: 'UNSUPPORTED_ROUTE_METADATA' }),
+      );
+    }
   });
 
   it('classifies every inbound provider route, matching the committed manifest (#3039)', () => {

@@ -7,8 +7,18 @@
  * An op is named "METHOD /path", the way the route inventory and the inbound
  * manifest spell a route. Paths are literal segments and `{param}` segments
  * only: the inventory refuses wildcards, optional segments and regex routes.
+ *
+ * v2 adds, on every row, what a Workers port of the op needs beyond routing:
+ * the default status, the body and query inputs with their explicit pipes,
+ * and the admin metadata AuthAdminGuard and RolesGuard read. Every v1 field
+ * keeps its name and meaning, so a v1 reader (the gateway, the matcher,
+ * owners and waves) reads a v2 manifest unchanged, and `parseRouteManifest`
+ * still accepts a v1 manifest. A consumer of the v2 facts uses
+ * `parseRouteManifestV2`, which refuses v1.
  */
-export const ROUTE_MANIFEST_SCHEMA = "gogocash.api-route-manifest.v1";
+export const ROUTE_MANIFEST_SCHEMA_V1 = "gogocash.api-route-manifest.v1";
+export const ROUTE_MANIFEST_SCHEMA = "gogocash.api-route-manifest.v2";
+export type RouteManifestSchema = typeof ROUTE_MANIFEST_SCHEMA_V1 | typeof ROUTE_MANIFEST_SCHEMA;
 
 export type RouteClassification =
   | "public"
@@ -29,6 +39,55 @@ export interface RouteRateLimit {
   readonly max_per_client: number | null;
 }
 
+export type RouteJsonValue =
+  | null
+  | boolean
+  | number
+  | string
+  | readonly RouteJsonValue[]
+  | { readonly [key: string]: RouteJsonValue };
+
+/** A pipe declared on a handler parameter. Nest runs it after the global ValidationPipe. */
+export interface RoutePipe {
+  readonly name: string;
+  /** The effective options of a pipe instance, or null for a pipe class run with its defaults. */
+  readonly options: Readonly<Record<string, RouteJsonValue>> | null;
+}
+
+/** One `@Body()` or `@Query()` handler parameter. */
+export interface RouteInput {
+  /** `@Body('key')` / `@Query('key')`, or null when the parameter takes the whole object. */
+  readonly key: string | null;
+  /** The design type: the DTO class name, or a built-in such as String or Object. */
+  readonly type: string | null;
+  readonly pipes: readonly RoutePipe[];
+}
+
+export type RouteMoneyApproval = "route" | "handler";
+
+/** What AuthAdminGuard and RolesGuard read, handler over class. */
+export interface RouteAdmin {
+  /** `@RequirePermission`: what a custom role needs when it fails `@Roles` rank. */
+  readonly permissions: readonly string[];
+  /** `@AdminMcpRead`. */
+  readonly mcp_read: boolean;
+  /** `@AdminMcpWrite`. */
+  readonly mcp_write: boolean;
+  /** `@AdminReadOperation`: a non-GET route that only reads. */
+  readonly read_operation: boolean;
+  /** `@AdminWriteOperation`: a GET route that writes. Wins over read_operation. */
+  readonly write_operation: boolean;
+  /** `@AdminNativeWriteCapability`, or null. */
+  readonly native_write_capability: string | null;
+  /** `@MoneyApproval`, or null. */
+  readonly money_approval: RouteMoneyApproval | null;
+  /**
+   * Whether the route's RolesGuard was given AdminRoleService, so a custom
+   * role's permissions come from `admin_roles`. Null without RolesGuard.
+   */
+  readonly role_service: boolean | null;
+}
+
 export interface RouteManifestRow {
   readonly op: string;
   readonly method: string;
@@ -45,11 +104,31 @@ export interface RouteManifestRow {
   /** The handler verifies a signature over the raw body. */
   readonly raw_body: boolean;
   readonly maintenance: RouteMaintenance;
+  /** v2: `@HttpCode`, else 201 for POST and 200 otherwise. Absent in v1. */
+  readonly default_status?: number;
+  /** v2: each `@Body()` parameter, in parameter order. Absent in v1. */
+  readonly body?: readonly RouteInput[];
+  /** v2: each `@Query()` parameter, in parameter order. Absent in v1. */
+  readonly query?: readonly RouteInput[];
+  /** v2: null exactly when AuthAdminGuard does not guard the route. Absent in v1. */
+  readonly admin?: RouteAdmin | null;
+}
+
+export interface RouteManifestRowV2 extends RouteManifestRow {
+  readonly default_status: number;
+  readonly body: readonly RouteInput[];
+  readonly query: readonly RouteInput[];
+  readonly admin: RouteAdmin | null;
 }
 
 export interface RouteManifest {
-  readonly schema: typeof ROUTE_MANIFEST_SCHEMA;
+  readonly schema: RouteManifestSchema;
   readonly routes: readonly RouteManifestRow[];
+}
+
+export interface RouteManifestV2 extends RouteManifest {
+  readonly schema: typeof ROUTE_MANIFEST_SCHEMA;
+  readonly routes: readonly RouteManifestRowV2[];
 }
 
 export class RouteManifestError extends Error {
@@ -65,6 +144,7 @@ const CLASSIFICATIONS = new Set<string>([
   "internal",
 ]);
 const MAINTENANCE = new Set<string>(["allow", "refuse", "clickout", "exempt"]);
+const MONEY_APPROVAL = new Set<string>(["route", "handler"]);
 const LITERAL_SEGMENT = /^[A-Za-z0-9._~%!$&'=@,;-]+$/;
 const PARAM_SEGMENT = /^\{[A-Za-z0-9_]+\}$/;
 
@@ -117,7 +197,96 @@ function parseRateLimit(value: unknown, where: string): RouteRateLimit | null {
   };
 }
 
-function parseRow(value: unknown, index: number): RouteManifestRow {
+function isJsonValue(value: unknown): value is RouteJsonValue {
+  if (value === null || typeof value === "boolean" || typeof value === "string") return true;
+  if (typeof value === "number") return Number.isFinite(value);
+  if (Array.isArray(value)) return value.every(isJsonValue);
+  return isRecord(value) && Object.values(value).every(isJsonValue);
+}
+
+function parsePipe(value: unknown, where: string): RoutePipe {
+  if (!isRecord(value)) return invalid(`${where}: expected an object`);
+  const { name, options } = value;
+  if (typeof name !== "string" || name === "") return invalid(`${where}.name: expected a non-empty string`);
+  if (options !== null && !(isRecord(options) && isJsonValue(options))) {
+    return invalid(`${where}.options: expected a JSON object or null`);
+  }
+  return { name, options };
+}
+
+function parseInputs(value: unknown, where: string): RouteInput[] {
+  if (!Array.isArray(value)) return invalid(`${where}: expected an array`);
+  return value.map((input: unknown, position) => {
+    const at = `${where}[${position}]`;
+    if (!isRecord(input)) return invalid(`${at}: expected an object`);
+    const { key, type, pipes } = input;
+    if (key !== null && typeof key !== "string") return invalid(`${at}.key: expected a string or null`);
+    if (type !== null && (typeof type !== "string" || type === "")) {
+      return invalid(`${at}.type: expected a non-empty string or null`);
+    }
+    if (!Array.isArray(pipes)) return invalid(`${at}.pipes: expected an array`);
+    return { key, type, pipes: pipes.map((pipe: unknown, index) => parsePipe(pipe, `${at}.pipes[${index}]`)) };
+  });
+}
+
+function parseAdmin(value: unknown, guards: readonly string[], where: string): RouteAdmin | null {
+  // The decorators only act through these guards, so the facts must be
+  // present exactly when the guards are: a missing block on a guarded route
+  // would read as "no restriction".
+  if ((value !== null) !== guards.includes("AuthAdminGuard")) {
+    return invalid(`${where}.admin: present exactly when AuthAdminGuard is`);
+  }
+  if (value === null) return null;
+  if (!isRecord(value)) return invalid(`${where}.admin: expected an object or null`);
+  const permissions = stringArray(value.permissions, `${where}.admin.permissions`);
+  if (permissions.some((permission) => permission === "") || new Set(permissions).size !== permissions.length) {
+    return invalid(`${where}.admin.permissions: expected unique non-empty strings`);
+  }
+  for (const flag of ["mcp_read", "mcp_write", "read_operation", "write_operation"] as const) {
+    if (typeof value[flag] !== "boolean") return invalid(`${where}.admin.${flag}: expected a boolean`);
+  }
+  const capability = value.native_write_capability;
+  if (capability !== null && (typeof capability !== "string" || capability === "")) {
+    return invalid(`${where}.admin.native_write_capability: expected a non-empty string or null`);
+  }
+  const money = value.money_approval;
+  if (money !== null && (typeof money !== "string" || !MONEY_APPROVAL.has(money))) {
+    return invalid(`${where}.admin.money_approval: unsupported`);
+  }
+  const roleService = value.role_service;
+  if (roleService !== null && typeof roleService !== "boolean") {
+    return invalid(`${where}.admin.role_service: expected a boolean or null`);
+  }
+  if ((roleService !== null) !== guards.includes("RolesGuard")) {
+    return invalid(`${where}.admin.role_service: present exactly when RolesGuard is`);
+  }
+  return {
+    permissions,
+    mcp_read: value.mcp_read as boolean,
+    mcp_write: value.mcp_write as boolean,
+    read_operation: value.read_operation as boolean,
+    write_operation: value.write_operation as boolean,
+    native_write_capability: capability,
+    money_approval: money as RouteMoneyApproval | null,
+    role_service: roleService,
+  };
+}
+
+/** The v2 facts of one row. */
+function parseRowV2(value: Record<string, unknown>, guards: readonly string[], where: string) {
+  const status = value.default_status;
+  if (!Number.isInteger(status) || (status as number) < 100 || (status as number) > 599) {
+    return invalid(`${where}.default_status: expected an HTTP status`);
+  }
+  return {
+    default_status: status as number,
+    body: parseInputs(value.body, `${where}.body`),
+    query: parseInputs(value.query, `${where}.query`),
+    admin: parseAdmin(value.admin, guards, where),
+  };
+}
+
+function parseRow(value: unknown, index: number, schema: RouteManifestSchema): RouteManifestRow {
   const where = `routes[${index}]`;
   if (!isRecord(value)) return invalid(`${where}: expected an object`);
   const { op, method, path, registration_index, controller, handler } = value;
@@ -155,19 +324,32 @@ function parseRow(value: unknown, index: number): RouteManifestRow {
     rate_limit: rateLimit,
     raw_body: value.raw_body,
     maintenance: value.maintenance as RouteMaintenance,
+    ...(schema === ROUTE_MANIFEST_SCHEMA ? parseRowV2(value, guards, where) : {}),
   };
 }
 
-/** Validates an untrusted manifest (for example the committed JSON). */
+/**
+ * Validates an untrusted manifest (for example the committed JSON), v1 or v2.
+ * A v2 manifest's rows carry the v2 facts; a v1 manifest's rows do not.
+ */
 export function parseRouteManifest(value: unknown): RouteManifest {
-  if (!isRecord(value) || value.schema !== ROUTE_MANIFEST_SCHEMA) {
-    return invalid(`schema: expected ${ROUTE_MANIFEST_SCHEMA}`);
+  if (!isRecord(value) || (value.schema !== ROUTE_MANIFEST_SCHEMA && value.schema !== ROUTE_MANIFEST_SCHEMA_V1)) {
+    return invalid(`schema: expected ${ROUTE_MANIFEST_SCHEMA} or ${ROUTE_MANIFEST_SCHEMA_V1}`);
   }
+  const schema = value.schema as RouteManifestSchema;
   if (!Array.isArray(value.routes) || value.routes.length === 0) {
     return invalid("routes: expected a non-empty array");
   }
-  const routes = value.routes.map(parseRow);
+  const routes = value.routes.map((row: unknown, index) => parseRow(row, index, schema));
   const ops = new Set(routes.map((route) => route.op));
   if (ops.size !== routes.length) invalid("routes: duplicate op");
-  return { schema: ROUTE_MANIFEST_SCHEMA, routes };
+  return { schema, routes };
+}
+
+/** Like `parseRouteManifest`, for a consumer of the v2 facts: a v1 manifest is refused. */
+export function parseRouteManifestV2(value: unknown): RouteManifestV2 {
+  if (!isRecord(value) || value.schema !== ROUTE_MANIFEST_SCHEMA) {
+    return invalid(`schema: expected ${ROUTE_MANIFEST_SCHEMA}`);
+  }
+  return parseRouteManifest(value) as RouteManifestV2;
 }

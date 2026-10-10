@@ -26,13 +26,17 @@ function route(
     maintenance: 'allow',
     rate_limit: null,
     registration_index: 0,
+    default_status: method === 'POST' ? 201 : 200,
+    body: [],
+    query: [],
+    admin: null,
     ...overrides,
   };
 }
 
 function inventoryOf(routes: ApiRouteInventoryRow[]): ApiRouteInventory {
   return {
-    schema: 'gogocash.api-route-inventory.v3',
+    schema: 'gogocash.api-route-inventory.v4',
     source_revision: '0'.repeat(40),
     counts: {
       total: routes.length,
