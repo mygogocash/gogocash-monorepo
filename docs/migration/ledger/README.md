@@ -114,6 +114,11 @@ on them as on entries.
   synthetic API, admin and gateway Workers, from a verified `main` commit,
   run from the founder's machine with no new credential. W-2 found that a
   Workers token would expose all 27 Workers in the account.
+- [entries/2026-10-10-w-3-agent-preview-database-credential.md](entries/2026-10-10-w-3-agent-preview-database-credential.md)
+  (W-3, draft Amendment A1.19) records one agent credential for
+  `gogocash-preview` only, under W-1. It is `PENDING-FOUNDER` until the
+  founder records the preview role's Keychain item name and Railway access
+  scoped to preview. Every other K-D4 rule stands.
 - A D4-P preview-defaults fill uses [TEMPLATE.md](TEMPLATE.md) with
   `step_id: d4p-preview-decisions` and `environment: preview`. The
   2026-10-07 fill is
