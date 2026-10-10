@@ -11,11 +11,11 @@
     "parity:all-users": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types bin/parity-all-users.ts"
   },
   "dependencies": {
-    "pg": "8.22.0"
+    "pg": "8.23.1"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.3.16",
-    "@types/pg": "8.15.6",
+    "@types/pg": "8.23.1",
     "bson": "7.3.1",
     "typescript": "^7.0.2"
   }

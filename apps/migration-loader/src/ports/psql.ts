@@ -1,7 +1,7 @@
 /**
  * The production loader port (#3022): rows reach Postgres through
  * `psql \copy ... FROM pstdin`, and DDL, the post-load constraint builds and
- * the checks go through one pg 8.22.0 client (decision 17). COPY goes through
+ * the checks go through one pg 8.23.1 client (decision 17). COPY goes through
  * psql so the loader needs no pg-copy-streams.
  *
  * The connection comes from the libpq PG* environment only, never from argv:

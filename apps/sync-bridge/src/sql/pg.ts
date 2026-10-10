@@ -1,4 +1,4 @@
-// The production SqlClient over a node-postgres Pool (decision 17: pg 8.22.0,
+// The production SqlClient over a node-postgres Pool (decision 17: pg 8.23.1,
 // pinned, allowed only in migration workspaces).
 //
 // The type parsers are the pool's own, never pg.types.setTypeParser, so no

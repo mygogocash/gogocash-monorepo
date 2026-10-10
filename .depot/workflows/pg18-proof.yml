@@ -1,7 +1,7 @@
 name: Postgres 18.6 Proof
 
 # Every-PR proof that roles.sql, roles:diff, the plan's CREATE EXTENSION
-# set, and pg@8.22 speak to a real postgres:18.6, not only PGlite 17.5
+# set, and pg@8.23 speak to a real postgres:18.6, not only PGlite 17.5
 # (founder 2026-10-06 11:49 ICT, Amendment A1.11). Synthetic data, no
 # secrets, nothing leaves the runner. ci.yml may never run Docker engines
 # (scripts/ci-workflows.test.mjs, "ci.yml stays lean"), so this lives here.
@@ -29,7 +29,7 @@ concurrency:
 
 jobs:
   proof:
-    name: postgres 18.6 · roles + extensions + pg@8.22
+    name: postgres 18.6 · roles + extensions + pg@8.23
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15
     env:
@@ -63,7 +63,7 @@ jobs:
             exit 1
           fi
 
-      # roles:diff and the pg@8.22 smoke need the workspace. No lifecycle script runs.
+      # roles:diff and the pg@8.23 smoke need the workspace. No lifecycle script runs.
       - name: Install dependencies (no lifecycle scripts)
         run: npm ci --ignore-scripts --include=dev
 
@@ -82,7 +82,7 @@ jobs:
 
       # The image's init phase runs a temporary server on the unix socket only;
       # ready means PID 1 is the final postgres and it answers TCP. Host publish
-      # for the pg@8.22 smoke is checked again just before that step.
+      # for the pg@8.23 smoke is checked again just before that step.
       - name: Wait for Postgres
         run: |
           set -euo pipefail
@@ -187,7 +187,7 @@ jobs:
           fi
 
       # Host-published 5432 can lag the in-container TCP answer after a port
-      # remap; wait here before the pg@8.22 smoke (which connects from the host).
+      # remap; wait here before the pg@8.23 smoke (which connects from the host).
       - name: Wait for host-published Postgres
         run: |
           set -euo pipefail
@@ -203,7 +203,7 @@ jobs:
           docker logs "$PG_CONTAINER_NAME" >&2 || true
           exit 1
 
-      - name: pg@8.22 driver smoke
+      - name: pg@8.23 driver smoke
         env:
           PG18_PROOF_URL: "postgres://postgres@127.0.0.1:5432/postgres"
         run: node scripts/migration/pg18-driver-smoke.mjs

@@ -43,7 +43,7 @@ node bin/migration-loader.ts apply-uniques --archive <path|-> --expect-db <db> \
 | `--archive` | The archive, gzipped or not; `-` reads stdin. Required. |
 | `--archive-key` | The archive's final R2 key. Required for `--target psql`. Its UTC stamp must be later than the last ledgered purge or backfill (`scripts/migration/lib/archive-age.mjs`). |
 | `--expect-db` | The application database. Only its collections get their code contracts; `admin`, `config` and `local` are refused. Required. |
-| `--target` | `pglite` (in process, for tests and timing) or `psql` (production: `psql \copy` plus pg 8.22.0, connection from the libpq `PG*` environment only). Required. |
+| `--target` | `pglite` (in process, for tests and timing) or `psql` (production: `psql \copy` plus pg 8.23.1, connection from the libpq `PG*` environment only). Required. |
 | `--register` | The register export; default `docs/migration/disposition-register.json`. |
 | `--register-status` | `signed` (default) refuses any row still `proposed`; `any` is for synthetic runs. |
 | `--hmac-key-file` | The key for `hmac` rows: mode 0600, at least 64 hex characters. |

@@ -105,7 +105,7 @@ test("(a) the loader selection on darwin-arm64 equals the measured npm set", () 
     platform: DARWIN,
     legacyPeerDeps: readNpmConfig(NPMRC).legacyPeerDeps,
   });
-  assert.equal(Object.keys(LOADER.installed).length, 50);
+  assert.equal(Object.keys(LOADER.installed).length, 49);
   assert.deepEqual(closure.packages, LOADER.installed, remeasure(LOADER, closure.packages));
   assert.deepEqual(closure.links, LOADER_LINKS);
   assert.deepEqual(Object.keys(closure.packages), Object.keys(closure.packages).toSorted());
@@ -129,7 +129,7 @@ test("(c) on linux-x64-glibc the lightningcss binary follows the lockfile", () =
   const musl = LOCK.packages["node_modules/lightningcss-linux-x64-musl"];
   const muslInstalled = musl !== undefined && musl.optional === true && !musl.libc;
   for (const [fixture, workspaces, darwinCount] of [
-    [LOADER, LOADER_WORKSPACES, 50],
+    [LOADER, LOADER_WORKSPACES, 49],
     [CENSUS, CENSUS_WORKSPACES, 33],
   ]) {
     const derived = derivedFor(fixture, LINUX_GLIBC);
@@ -138,7 +138,7 @@ test("(c) on linux-x64-glibc the lightningcss binary follows the lockfile", () =
     assert.ok("node_modules/lightningcss-linux-x64-gnu" in closure.packages);
     assert.ok(!("node_modules/lightningcss-darwin-arm64" in closure.packages));
     assert.equal("node_modules/lightningcss-linux-x64-musl" in closure.packages, muslInstalled);
-    // Today neither binary records libc, so npm installs both (51 and 34).
+    // Today neither binary records libc, so npm installs both (50 and 34).
     assert.equal(Object.keys(closure.packages).length, darwinCount - 1 + 1 + (muslInstalled ? 1 : 0));
   }
 });
@@ -500,7 +500,7 @@ test("(g) a missing package fails", () => {
 test("(g) a version drift fails", () => {
   const result = compareClosure(EXPECTED, installedWith({ add: { "node_modules/pg": "8.21.0" } }));
   assert.equal(result.ok, false);
-  assert.deepEqual(result.drift, [{ path: "node_modules/pg", expected: "8.22.0", actual: "8.21.0" }]);
+  assert.deepEqual(result.drift, [{ path: "node_modules/pg", expected: "8.23.1", actual: "8.21.0" }]);
 });
 
 test("(g) a denied package fails, hoisted or nested, installed or expected", () => {
@@ -663,7 +663,7 @@ test("(h) the CLI exits 0 with one line for a match", async () => {
   assert.equal(code, 0);
   assert.equal(
     stdout,
-    "install closure: 50 packages match package-lock.json for @gogocash/migration-loader, @gogocash/data-model, " +
+    "install closure: 49 packages match package-lock.json for @gogocash/migration-loader, @gogocash/data-model, " +
       "@gogocash/db on darwin-arm64 (no denied package, no install script)\n",
   );
 
@@ -680,7 +680,7 @@ test("(h) the CLI exits 1 for each mismatch, listing only paths and versions", a
   const cases = [
     [{ ...LOADER.installed, "node_modules/left-pad": "1.3.0" }, LOADER_LINKS, {}, "extra node_modules/left-pad@1.3.0"],
     [withoutBson, LOADER_LINKS, {}, "missing node_modules/bson@7.3.1"],
-    [{ ...LOADER.installed, "node_modules/pg": "8.21.0" }, LOADER_LINKS, {}, "drift node_modules/pg@8.21.0 (lockfile 8.22.0)"],
+    [{ ...LOADER.installed, "node_modules/pg": "8.21.0" }, LOADER_LINKS, {}, "drift node_modules/pg@8.21.0 (lockfile 8.23.1)"],
     [
       LOADER.installed,
       LOADER_LINKS,
@@ -702,8 +702,8 @@ test("(h) the CLI exits 1 for each mismatch, listing only paths and versions", a
     [
       LOADER.installed,
       LOADER_LINKS,
-      { "node_modules/pg": { version: "8.22.0", hasInstallScript: true, resolved: CANARY } },
-      "install script node_modules/pg@8.22.0",
+      { "node_modules/pg": { version: "8.23.1", hasInstallScript: true, resolved: CANARY } },
+      "install script node_modules/pg@8.23.1",
     ],
     [
       LOADER.installed,

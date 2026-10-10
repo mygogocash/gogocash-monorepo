@@ -11,11 +11,11 @@
   "dependencies": {
     "@gogocash/contracts": "0.1.0",
     "hono": "4.13.12",
-    "pg": "8.22.0"
+    "pg": "8.23.1"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.3.16",
-    "@types/pg": "8.15.6",
+    "@types/pg": "8.23.1",
     "mongodb": "7.5.0",
     "typescript": "^7.0.2",
     "vitest": "^4.1.11"
