@@ -87,6 +87,7 @@ COPY packages/brand-shell/package.json ./packages/brand-shell/package.json
 COPY packages/contracts/package.json ./packages/contracts/package.json
 COPY packages/data-model/package.json ./packages/data-model/package.json
 COPY packages/db/package.json ./packages/db/package.json
+COPY packages/edge-kit/package.json ./packages/edge-kit/package.json
 COPY packages/gototrack-mcp/package.json ./packages/gototrack-mcp/package.json
 COPY packages/i18n/package.json ./packages/i18n/package.json
 COPY packages/money/package.json ./packages/money/package.json
