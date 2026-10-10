@@ -42,6 +42,31 @@ Those reads come from the bridge's first read-models (auth fields, admin roles, 
 
 The claim tests mirror `apps/api/src/auth/firebase-auth.guard.backend-token.spec.ts` and `apps/api/src/admin/jwt-auth-admin.guard.spec.ts`, signed with the same jsonwebtoken.
 
+## Admin guard pipeline (W1 slice S1)
+
+`src/admin/` ports the rest of what Nest runs before a role-gated admin handler, so the admin-api Worker can refuse and admit exactly as Nest does. Every function is pure: the admin row and custom roles are read through injected functions.
+
+| Module | Nest source |
+| --- | --- |
+| `maintenance.ts` | `MaintenanceGuard` and `readMaintenanceMode`: 503 `MAINTENANCE` (504 for click-out) with `Retry-After`, before any token check |
+| `admin-session.ts` | `AuthAdminGuard` after its read: a failed read is 503, a missing row 401, then the strict `session_version` match; `request.user` takes sub, email, username, role, session_version and scope from the row |
+| `operation-allowed.ts` | `assertOperationAllowed` (the read-only rule, MCP read/write allowlists, native write switch) and the native write capability gate, whose approval list stays empty |
+| `roles.ts` | `RolesGuard` (minus `@MoneyApproval`), `roleHasAccess`, the built-in role catalog and `AdminRoleService.permissionsForRole` |
+| `geo-scope.ts` | The handler-side scope helpers: missing or unknown kind is HQ, `clampRequestedMarket`, `assertInScope`, `assertCanMutateGlobal` |
+| `envelope.ts` | The `SanitisedExceptionFilter` body: `{statusCode, message, [allowlisted code and extras], timestamp, path}`, with `sanitiseLogUrl` from edge-kit |
+| `authorize.ts` | `authorizeAdminRequest`: maintenance, `verifyAdminAccess`, the row read, the post-read checks, `assertOperationAllowed`, then RolesGuard, answering `{outcome: "deny", status, body, headers}` or `{outcome: "allow", user}` |
+
+The guard ports throw `NestHttpException` where Nest throws, and `sanitisedErrorBody` reads it the way the filter reads Nest's, so one catch gives Nest's status and body. The op's metadata (roles, permissions, MCP and admin read/write marks, native capability, whether `AdminRoleService` is injected, the manifest's maintenance value) is an input until route manifest v2 carries it.
+
+**The proof** (`test/admin/`): each module's cases follow the Nest spec it ports, with Nest's exact strings, and the specs pin the port to the API's source:
+- Every refusal text is found verbatim in the Nest file that throws it.
+- The built-in role catalog, `toUiRoleId`, `isBuiltInAdminRole` and `permissionsForAdminRole` are compared with the API's own `built-in-admin-roles.ts`, `readMaintenanceMode` with `maintenance-mode.ts`, and `toIso2Server` and `parseMarketListFilter` with `utils/country.ts` and `utils/market.ts`.
+- The rank tables, the allowlisted error codes, the capability names and the empty approval list are read from the Nest source.
+
+Deliberate mutations each fail them: an off-by-one rank, an unknown role read as viewer, attached permissions narrowing instead of replacing, a native write allowed, a missing scope not treated as HQ, a read error treated as a missing row, the role taken from the token, catalog or allowlist drift.
+
+**Known limits.** The Solana rail's per-code envelope extras and `@MoneyApproval` are not ported (no W1 op uses them). Repeated `AuthAdminGuard`s after `RolesGuard` (top-brands, landing-rails, banners) are not re-run: they read the same row. A role value that names an `Object.prototype` member can turn Nest's 403 into a 500, never into a pass. The golden authorization matrix (`test/fixtures/admin-authz-matrix.json`) and its replay come from separate lanes.
+
 ## Not yet
 
 - Firebase ID tokens (Google x509 certificates).
