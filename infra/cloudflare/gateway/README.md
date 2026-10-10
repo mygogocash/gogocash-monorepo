@@ -51,7 +51,7 @@ Brake-only kill switches for the money and MiniPay routes. An engaged brake refu
 `/__control/brakes` exists only when `ACCESS_TEAM_DOMAIN` (`<team>.cloudflareaccess.com`) and `ACCESS_AUD` (the Access application's audience tag) are set at upload. The Worker verifies `Cf-Access-Jwt-Assertion` itself: the RS256 signature against the team's keys, the audience, the issuer and expiry.
 - **Path variants:** any path that starts with `/__control` once every valid escape is decoded (`/%5F_control`, `/%255F_control`, `//__control`, upper case, a trailing `%ZZ`) meets the same check. None ever reaches the origin.
 - **Keys:** cached for 10 minutes. An unknown `kid` triggers at most one refetch a minute, and a failed fetch keeps the keys already held.
-- **Writes:** need `Content-Type: application/json` (so a cross-site write must pass a preflight, which is never granted), and are refused when the browser reports `Sec-Fetch-Site: cross-site`. Failures answer `{"error":"unauthorized"}` with no reason.
+- **Writes:** need `Content-Type: application/json` (so a cross-site write must pass a preflight, which is never granted), and are refused when the browser reports any `Sec-Fetch-Site` other than `same-origin` or `none`. Failures answer `{"error":"unauthorized"}` with no reason.
 
 1. The founder adds a Cloudflare Access application for the API host's `/__control/*` path (staff only), and uploads the gateway with the two vars.
 2. Signed in through Access: `GET /__control/brakes` shows the state. `POST /__control/brakes` with `{"withdrawals": true}` engages the master brake. The body is a partial change of the four booleans.

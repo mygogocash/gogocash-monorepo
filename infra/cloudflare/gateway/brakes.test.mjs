@@ -410,6 +410,37 @@ test("access jwt > given the certs endpoint failing after a good fetch > then th
   await verifyAccessJwt(later, { teamDomain: TEAM, audience: AUD, fetchImpl, now: now + 11 * 60 * 1000 });
 });
 
+test("access jwt > given the certs fetch > then it uses options workerd accepts: manual redirects and a timeout", async () => {
+  clearAccessKeyCache();
+  const seen = [];
+  const fetchImpl = async (target, init) => {
+    seen.push(init);
+    return Response.json({ keys: [publicJwk] });
+  };
+  await verifyAccessJwt(await token(), { teamDomain: TEAM, audience: AUD, fetchImpl });
+  // workerd refuses redirect "error" with a TypeError, which broke every check.
+  assert.equal(seen[0].redirect, "manual");
+  assert.ok(seen[0].signal instanceof AbortSignal);
+});
+
+test("access jwt > given a cold cache and a failing certs endpoint > then failures back off instead of fetching per request", async () => {
+  clearAccessKeyCache();
+  let fetches = 0;
+  const fetchImpl = async () => {
+    fetches += 1;
+    throw new TypeError("network down");
+  };
+  const now = Date.now();
+  for (let i = 0; i < 10; i += 1) {
+    await assert.rejects(
+      verifyAccessJwt(await token(), { teamDomain: TEAM, audience: AUD, fetchImpl, now: now + i }),
+      { code: "ACCESS_KEYS_UNAVAILABLE" },
+      "a runtime fetch error reads as unavailable keys, never as a bad token",
+    );
+  }
+  assert.equal(fetches, 1);
+});
+
 test("access jwt > given a malformed key beside a good one, and a string aud > then verification still works", async () => {
   clearAccessKeyCache();
   const fetchImpl = async () => Response.json({ keys: [{ kty: "RSA", kid: "broken", n: "!!", e: "AQAB" }, publicJwk] });
@@ -441,6 +472,8 @@ test("control > given path variants of /__control without a token > then each me
     "/__control%ZZ",
     "/%5F_control/brakes%ZZ",
     "/__controlx",
+    // Nine levels of encoding of "_": still decoding after eight rounds.
+    `/%${"25".repeat(9)}5F_control/brakes`,
   ]) {
     const { response, forwarded } = await send("POST", path, env, { body: JSON.stringify({ withdrawals: true }) });
     assert.equal(response.status, 401, path);
@@ -491,6 +524,17 @@ test("control > given a verified staff token > then GET reads and POST engages, 
   const { fetchImpl } = origin();
   const braked = await handleRequest(new Request(`${ORIGIN}/withdraw`, { method: "POST", body: "{}" }), env, fetchImpl);
   assert.equal(braked.status, 503);
+});
+
+test("control > given the certs endpoint unreachable > then 503 unavailable, not a 401 that blames the token", async () => {
+  clearAccessKeyCache();
+  const env = controlEnv(controlPlane());
+  const fetchImpl = async () => {
+    throw new TypeError("Invalid redirect value");
+  };
+  const response = await handleControl(new Request(`${ORIGIN}/__control/brakes`, { headers: { "cf-access-jwt-assertion": await token() } }), env, fetchImpl);
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { error: "unavailable" });
 });
 
 test("control > given a bad change, method or path > then 400, 405 or 404 and nothing is written", async () => {

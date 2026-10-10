@@ -20,10 +20,12 @@ export function controlPath(pathname) {
   let path = pathname;
   for (let round = 0; round < 8; round += 1) {
     const next = path.replace(/%([0-9a-f]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
-    if (next === path) break;
+    if (next === path) return path.replace(/\\/g, "/").replace(/\/{2,}/g, "/").toLowerCase();
     path = next;
   }
-  return path.replace(/\\/g, "/").replace(/\/{2,}/g, "/").toLowerCase();
+  // Still decoding after eight rounds: no client needs that, so it is
+  // treated as a control request (and meets the token check).
+  return CONTROL_PREFIX;
 }
 
 /** Any path that normalizes to start with /__control; no API route does. */
@@ -55,7 +57,10 @@ export async function handleControl(request, env, fetchImpl = fetch) {
     });
   } catch (error) {
     // The reason stays out of the response: a caller learns nothing about
-    // which check failed.
+    // which check failed. A failure that is not a token verdict is a bug or
+    // a runtime refusal, so it is logged (as a constant) rather than passed
+    // off as a bad token.
+    if (!(error instanceof AccessJwtError)) console.error("gateway: control token check failed unexpectedly");
     const unavailable = error instanceof AccessJwtError && error.code === "ACCESS_KEYS_UNAVAILABLE";
     return unavailable ? json(503, { error: "unavailable" }) : json(401, { error: "unauthorized" });
   }
