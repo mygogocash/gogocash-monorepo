@@ -26,12 +26,18 @@ export const MATRIX_NOW = 1_790_000_000;
  * and log-URL redaction they read; the W1 controllers, their modules and
  * AdminRoleModule (which decides whether RolesGuard gets AdminRoleService); and
  * the manifest and waves the cases are planned from. The matrix never runs a
- * route handler, so no handler file is listed. Besides the guards and Nest's
- * Reflector, it builds only the guards' own dependencies: the real
- * AdminRoleService (listed, with its schema and the built-in role catalog),
- * which reads through the stubbed admin_roles model, and @nestjs/jwt's
- * JwtService, a package rather than a source file here. Any other class it
- * would have to build stops the run (UNSUPPORTED_GUARD_DEPENDENCY).
+ * route handler, so no handler file is listed. Besides the guards, it
+ * constructs only Nest's pipeline classes (Reflector, GuardsConsumer,
+ * ExceptionsHandler, ExecutionContextHost, and the ForbiddenException that
+ * RouterExecutionContext throws when a guard returns false); the API's
+ * SanitisedExceptionFilter, built as main.ts builds it; test doubles for the
+ * request, the response and each I/O read; and the guards' own dependencies:
+ * the real AdminRoleService (listed, with its schema and the built-in role
+ * catalog), which reads through the stubbed admin_roles model, and
+ * @nestjs/jwt's JwtService, a package rather than a source file here. A guard
+ * dependency outside that set, or one a factory provides, stops the run
+ * (UNSUPPORTED_GUARD_DEPENDENCY); one nothing provides stops it as
+ * UNRESOLVED_GUARD_DEPENDENCY.
  */
 export const ADMIN_AUTHZ_MATRIX_GENERATED_FROM = [
   'apps/api/src/common/maintenance.guard.ts',
