@@ -14,10 +14,44 @@
 //
 // Bodies are streamed through untouched, so signed webhooks and postbacks
 // stay byte-identical; redirects are not followed; there are no retries.
-// Later stages add per-op routing to Workers and brake-only kill switches
-// (ControlPlaneDO); this file deliberately has neither.
+//
+// Each request is resolved to its op with the API's own Express matching
+// rules (packages/api-contract). Brake-only kill switches (brakes.mjs, state
+// in ControlPlaneDO) can refuse the WITHDRAWAL* and MINIPAY route sets; the
+// /__control surface (control-plane.mjs) engages and releases them. Per-op
+// routing to Workers comes with the first op that moves.
+import manifestJson from "../../../packages/api-contract/route-manifest.json" with { type: "json" };
+import { parseRouteManifest } from "../../../packages/api-contract/src/manifest.ts";
+import { createRouteMatcher } from "../../../packages/api-contract/src/matcher.ts";
+
+import { BRAKE_ROUTES, brakeMessageFor, brakeResponse, readBrakeState } from "./brakes.mjs";
+import { handleControl, isControlRequest } from "./control-plane.mjs";
 
 export const GATEWAY_SERVICE = "gogocash-gateway";
+
+const manifest = parseRouteManifest(manifestJson);
+
+/** Resolves a request to its op exactly as the API's Express router does. */
+export const matchRoute = createRouteMatcher(manifest);
+
+/**
+ * Braked ops the route manifest no longer has: a Nest rename would otherwise
+ * stop a brake silently. The proof reports it, and brakes.test.mjs fails.
+ */
+export const MISSING_BRAKE_OPS = Object.freeze(
+  Object.keys(BRAKE_ROUTES).filter((op) => !manifest.routes.some((route) => route.op === op)),
+);
+
+/**
+ * The brake check every way into the gateway runs: the public route and the
+ * admin's AdminUpstream binding. Returns the 503 to send, or null.
+ */
+async function brakeFor(request, url, env) {
+  const match = matchRoute(request.method, url.pathname);
+  if (match.kind !== "op" || !Object.hasOwn(BRAKE_ROUTES, match.route.op)) return null;
+  const message = brakeMessageFor(match.route.op, await readBrakeState(env));
+  return message ? brakeResponse(request, url, message, env) : null;
+}
 export const PROOF_PATH = "/__gateway/proof";
 export const DEFAULT_EDGE_HEADER = "x-edge-auth";
 const EDGE_HEADER_PATTERN = /^[a-z0-9-]{1,64}$/;
@@ -48,6 +82,10 @@ const HOP_BY_HOP = new Set([
 export async function handleRequest(request, env, fetchImpl = fetch) {
   const url = new URL(request.url);
   if (url.pathname === PROOF_PATH) return proof(env);
+  if (isControlRequest(url)) return handleControl(request, env);
+
+  const braked = await brakeFor(request, url, env);
+  if (braked) return braked;
 
   const edgeHeader = (env.CF_EDGE_HEADER ?? DEFAULT_EDGE_HEADER).trim().toLowerCase();
   if (!EDGE_HEADER_PATTERN.test(edgeHeader)) {
@@ -122,7 +160,13 @@ export async function forwardForAdmin(request, clientIp, env, fetchImpl = fetch)
   const edgeHeader = (env.CF_EDGE_HEADER ?? DEFAULT_EDGE_HEADER).trim().toLowerCase();
   if (!EDGE_HEADER_PATTERN.test(edgeHeader)) return refuse("Gateway misconfigured");
 
-  const target = originUrl(new URL(request.url), env);
+  const url = new URL(request.url);
+  // The control surface is never an admin data call.
+  if (isControlRequest(url)) return refuse("Admin upstream refused: not an API path");
+  const braked = await brakeFor(request, url, env);
+  if (braked) return braked;
+
+  const target = originUrl(url, env);
   if (new URL(target).origin !== new URL(env.ORIGIN_BASE).origin) {
     return refuse("Admin upstream refused: target is not the origin");
   }
@@ -185,6 +229,7 @@ function proof(env) {
   const body = {
     service: GATEWAY_SERVICE,
     stage: "pass-through",
+    brakes: !env.CONTROL_PLANE ? "unavailable" : MISSING_BRAKE_OPS.length > 0 ? "degraded" : "available",
     revision: env.DEPLOY_REVISION ?? "unknown",
     edgeSecretConfigured: Boolean(typeof env.CF_EDGE_SECRET === "string" && env.CF_EDGE_SECRET.trim()),
   };

@@ -22,7 +22,7 @@ registerHooks({
     if (specifier === "cloudflare:workers") {
       return {
         url: `data:text/javascript,${encodeURIComponent(
-          "export class WorkerEntrypoint { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }",
+          "export class WorkerEntrypoint { constructor(ctx, env) { this.ctx = ctx; this.env = env; } } export class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }",
         )}`,
         shortCircuit: true,
       };
@@ -48,7 +48,7 @@ test("proof > given /__gateway/proof > then it answers itself, uncached, without
   const res = await handleRequest(new Request(`https://api-preview.example.test${PROOF_PATH}`), { DEPLOY_REVISION: "abc123", CF_EDGE_SECRET: SECRET }, fetchImpl);
   assert.equal(res.status, 200);
   assert.equal(res.headers.get("Cache-Control"), "no-store");
-  assert.deepEqual(await res.json(), { service: "gogocash-gateway", stage: "pass-through", revision: "abc123", edgeSecretConfigured: true });
+  assert.deepEqual(await res.json(), { service: "gogocash-gateway", stage: "pass-through", brakes: "unavailable", revision: "abc123", edgeSecretConfigured: true });
   assert.equal(calls.length, 0);
   assert.equal(JSON.stringify(await (await handleRequest(new Request(`https://x.test${PROOF_PATH}`), {}, fetchImpl)).json()).includes(SECRET), false);
 });
@@ -176,9 +176,9 @@ test("spoofable list > given the API's client-IP reader > then every header it t
   assert.equal(DEFAULT_EDGE_HEADER, "x-edge-auth");
 });
 
-test("entry > given the Worker main module > then it exports only handlers: default and the AdminUpstream entrypoint", async () => {
+test("entry > given the Worker main module > then it exports only handlers: default, the AdminUpstream entrypoint and ControlPlaneDO", async () => {
   const entry = await import("./worker.mjs");
-  assert.deepEqual(Object.keys(entry).sort(), ["AdminUpstream", "default"]);
+  assert.deepEqual(Object.keys(entry).sort(), ["AdminUpstream", "ControlPlaneDO", "default"]);
   assert.equal(typeof entry.default.fetch, "function");
   assert.equal(typeof entry.AdminUpstream.prototype.forward, "function");
 });
@@ -284,4 +284,7 @@ test("config > given wrangler.preview.jsonc > then no exposure, no route and no 
   assert.deepEqual(config.observability, { enabled: false });
   assert.equal(config.vars?.CF_EDGE_SECRET, undefined);
   assert.doesNotMatch(raw, /CF_EDGE_SECRET"\s*:/);
+  // The brake store: one SQLite-backed Durable Object class, bound by name.
+  assert.deepEqual(config.durable_objects, { bindings: [{ name: "CONTROL_PLANE", class_name: "ControlPlaneDO" }] });
+  assert.deepEqual(config.migrations, [{ tag: "v1-control-plane", new_sqlite_classes: ["ControlPlaneDO"] }]);
 });

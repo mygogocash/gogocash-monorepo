@@ -4,11 +4,19 @@
 // request through it, so it is an owner-approved step after the program's P0
 // hard gate (H0 step 3 / G2) allows a Cloudflare credential. CF_EDGE_SECRET is
 // a Worker secret applied by the P1 tooling, never a value in this file.
+//
+// CONTROL_PLANE holds the edge brake state (brakes.mjs). The /__control
+// surface stays 404 until ACCESS_TEAM_DOMAIN and ACCESS_AUD are set at upload
+// for a Cloudflare Access application that covers it.
 {
   "name": "gogocash-gateway-preview",
   "main": "./worker.mjs",
   "compatibility_date": "2026-10-01",
   "workers_dev": false,
   "preview_urls": false,
-  "observability": { "enabled": false }
+  "observability": { "enabled": false },
+  "durable_objects": {
+    "bindings": [{ "name": "CONTROL_PLANE", "class_name": "ControlPlaneDO" }]
+  },
+  "migrations": [{ "tag": "v1-control-plane", "new_sqlite_classes": ["ControlPlaneDO"] }]
 }

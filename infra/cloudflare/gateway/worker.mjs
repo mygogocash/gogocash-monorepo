@@ -5,6 +5,9 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 
 import { forwardForAdmin, handleRequest } from "./gateway.mjs";
 
+// Durable Object classes must be exported by the main module.
+export { ControlPlaneDO } from "./control-plane-do.mjs";
+
 export default {
   async fetch(request, env) {
     return handleRequest(request, env);
