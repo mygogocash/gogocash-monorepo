@@ -49,6 +49,7 @@ COPY apps/ops-run/package.json ./apps/ops-run/package.json
 COPY apps/sync-bridge/package.json ./apps/sync-bridge/package.json
 COPY packages/admin-mcp/package.json ./packages/admin-mcp/package.json
 COPY packages/analytics-schema/package.json ./packages/analytics-schema/package.json
+COPY packages/api-contract/package.json ./packages/api-contract/package.json
 COPY packages/brand-shell/package.json ./packages/brand-shell/package.json
 COPY packages/contracts/package.json ./packages/contracts/package.json
 COPY packages/data-model/package.json ./packages/data-model/package.json

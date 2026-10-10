@@ -24,13 +24,15 @@ function route(
     roles: [],
     raw_body: false,
     maintenance: 'allow',
+    rate_limit: null,
+    registration_index: 0,
     ...overrides,
   };
 }
 
 function inventoryOf(routes: ApiRouteInventoryRow[]): ApiRouteInventory {
   return {
-    schema: 'gogocash.api-route-inventory.v2',
+    schema: 'gogocash.api-route-inventory.v3',
     source_revision: '0'.repeat(40),
     counts: {
       total: routes.length,

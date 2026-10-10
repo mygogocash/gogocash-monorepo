@@ -391,6 +391,8 @@ if [ "$PACKAGES" = 1 ]; then
   run 'pkg  · money tests'                npm run test -w @gogocash/money
   run 'pkg  · db typecheck'               npm run typecheck -w @gogocash/db
   run 'pkg  · db tests'                   npm run test -w @gogocash/db
+  run 'pkg  · api-contract typecheck'     npm run typecheck -w @gogocash/api-contract
+  run 'pkg  · api-contract tests'         npm run test -w @gogocash/api-contract
 fi
 
 if [ "$OPS_RUN" = 1 ]; then

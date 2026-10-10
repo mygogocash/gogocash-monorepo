@@ -27,7 +27,12 @@ import { CrossmintAuthGuard } from '../auth/jwt-auth.guard';
 import { DailyCheckinEnabledGuard } from '../daily-checkin/daily-checkin-enabled.guard';
 import { GoLinkPreviewSignInGuard } from '../golink/golink-preview-sign-in.guard';
 import { OptionalFirebaseAuthGuard } from '../auth/optional-firebase-auth.guard';
-import { RateLimitGuard } from '../auth/rate-limit.guard';
+import {
+  RateLimitGuard,
+  RATE_LIMIT_DEFAULTS,
+  RATE_LIMIT_KEY,
+  type RateLimitOptions,
+} from '../auth/rate-limit.guard';
 import { InvolvePostbackTokenGuard } from '../involve/involve-postback-token.guard';
 import { TermsAcceptanceGuard } from '../legal-documents/terms-acceptance.guard';
 import { OptimisePostbackTokenGuard } from '../optimise/optimise-postback-token.guard';
@@ -49,8 +54,11 @@ import {
 } from '../offer/deployment-proof';
 
 // v2 (#3039): every row carries raw_body.
+// v3 (migration P2/W0 route manifest): every row carries rate_limit (the
+// budget RateLimitGuard applies) and registration_index (its position in
+// Express's router stack, which is the order overlapping paths match in).
 export const API_ROUTE_INVENTORY_SCHEMA =
-  'gogocash.api-route-inventory.v2' as const;
+  'gogocash.api-route-inventory.v3' as const;
 export const PREVIEW_API_ORIGIN = 'https://api-preview.gogocash.co' as const;
 export const PREVIEW_REQUEST_TIMEOUT_MS = 15_000;
 export const MAX_PREVIEW_BODY_BYTES = 2 * 1024 * 1024;
@@ -171,6 +179,36 @@ export interface ApiRouteInventoryRow {
   raw_body: boolean;
   /** What MaintenanceGuard does to the route while MAINTENANCE_MODE_ENABLED=1 (#3040). */
   maintenance: RouteMaintenance;
+  /** The budget RateLimitGuard applies, or null when the route has no RateLimitGuard. */
+  rate_limit: ApiRouteRateLimit | null;
+  /** Position in Express's router stack: the first matching route handles a request. */
+  registration_index: number;
+}
+
+export interface ApiRouteRateLimit {
+  window_ms: number;
+  max: number;
+  /** An explicit shared bucket (`@RateLimit({ key })`), else per route. */
+  bucket: string | null;
+  /** The per-client ceiling for a principal-keyed budget, if any. */
+  max_per_client: number | null;
+}
+
+function routeRateLimit(
+  guards: readonly string[],
+  methodTarget: object,
+): ApiRouteRateLimit | null {
+  if (!guards.includes('RateLimitGuard')) return null;
+  // Handler-level only, exactly as RateLimitGuard reads it.
+  const options =
+    (Reflect.getMetadata(RATE_LIMIT_KEY, methodTarget) as
+      RateLimitOptions | undefined) ?? RATE_LIMIT_DEFAULTS;
+  return {
+    window_ms: options.windowMs,
+    max: options.max,
+    bucket: options.key ?? null,
+    max_per_client: options.authenticatedPrincipal?.maxPerClient ?? null,
+  };
 }
 
 export type RouteMaintenance = 'allow' | 'refuse' | 'clickout' | 'exempt';
@@ -454,12 +492,12 @@ function routeMaintenance(
   return marked(MAINTENANCE_CLICKOUT_KEY) ? 'clickout' : 'refuse';
 }
 
-function extractMetadataRows(
-  app: INestApplication,
-): Map<string, ApiRouteInventoryRow> {
+type MetadataRow = Omit<ApiRouteInventoryRow, 'registration_index'>;
+
+function extractMetadataRows(app: INestApplication): Map<string, MetadataRow> {
   const modules = app.get(ModulesContainer);
   const scanner = new MetadataScanner();
-  const rows = new Map<string, ApiRouteInventoryRow>();
+  const rows = new Map<string, MetadataRow>();
 
   for (const moduleRef of modules.values()) {
     const moduleType = moduleRef.metatype;
@@ -539,6 +577,7 @@ function extractMetadataRows(
                   Reflect.getMetadata(RAW_BODY_ROUTE_KEY, methodTarget) ===
                   true,
                 maintenance: routeMaintenance(method, methodTarget, controller),
+                rate_limit: routeRateLimit(security.guards, methodTarget),
               });
             }
           }
@@ -548,6 +587,37 @@ function extractMetadataRows(
   }
   if (rows.size === 0) fail('SOURCE_ROUTE_SET_MISMATCH');
   return rows;
+}
+
+/**
+ * The order Express tries routes in, read from the initialised router: Nest
+ * registers each route as one layer, and the first layer whose path and method
+ * match handles the request. Keyed "METHOD /path" like the metadata rows.
+ */
+function expressRouteOrder(app: INestApplication): Map<string, number> {
+  const instance = app.getHttpAdapter().getInstance() as {
+    router?: { stack?: unknown };
+  };
+  const stack = instance.router?.stack;
+  if (!Array.isArray(stack)) return fail('RUNTIME_ROUTE_SET_MISMATCH');
+  const order = new Map<string, number>();
+  for (const layer of stack as Array<{ route?: unknown }>) {
+    if (layer.route === undefined) continue;
+    const route = layer.route as { path?: unknown; methods?: unknown };
+    if (typeof route.path !== 'string') fail('UNSUPPORTED_ROUTE_METADATA');
+    const path = normalizeRoutePath(route.path as string, '');
+    for (const [method, enabled] of Object.entries(asRecord(route.methods))) {
+      // `_all` (router.all) would match every method at one position; the
+      // API registers none, and the matcher does not model it.
+      if (enabled !== true || method === '_all') {
+        fail('UNSUPPORTED_ROUTE_METADATA');
+      }
+      const key = `${method.toUpperCase()} ${path}`;
+      if (order.has(key)) fail('RUNTIME_ROUTE_SET_MISMATCH');
+      order.set(key, order.size);
+    }
+  }
+  return order;
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -610,7 +680,12 @@ function routeContractKey(
   return JSON.stringify([method, path, operationId]);
 }
 
-function inventoryRouteContractKey(route: ApiRouteInventoryRow): string {
+function inventoryRouteContractKey(
+  route: Pick<
+    ApiRouteInventoryRow,
+    'method' | 'path' | 'controller' | 'handler'
+  >,
+): string {
   return routeContractKey(
     route.method,
     route.path,
@@ -668,7 +743,16 @@ function buildApiRouteInventory(
     swaggerKeys,
     'SOURCE_ROUTE_SET_MISMATCH',
   );
-  const routes = metadataKeys.map((key) => metadataRows.get(key)!);
+  const order = expressRouteOrder(app);
+  assertExactRouteKeys(
+    metadataKeys,
+    [...order.keys()].sort(),
+    'RUNTIME_ROUTE_SET_MISMATCH',
+  );
+  const routes: ApiRouteInventoryRow[] = metadataKeys.map((key) => ({
+    ...metadataRows.get(key)!,
+    registration_index: order.get(key)!,
+  }));
   const count = (classification: ApiRouteClassification) =>
     routes.filter((route) => route.classification === classification).length;
 
@@ -729,6 +813,9 @@ export async function createApiRouteInventory(
     }
   }
   try {
+    // Preview mode instantiates no providers, so init only registers the
+    // routes on Express: the registration order is read from the router.
+    await app.init();
     return buildApiRouteInventory(app, sourceRevision);
   } finally {
     await app.close();

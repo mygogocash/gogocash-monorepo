@@ -23,6 +23,7 @@ import {
   sweepInboundManifest,
   type InboundManifest,
 } from './inbound-manifest';
+import { buildRouteManifest, formatRouteManifest } from './route-manifest';
 import {
   buildGetWriters,
   sweepFreezeRoutes,
@@ -963,7 +964,7 @@ describe('API route inventory', () => {
 
   it('flags the routes that verify a signature over the raw body (#3039)', () => {
     // The cutover's inbound hold must store these requests byte-exact.
-    expect(inventory.schema).toBe('gogocash.api-route-inventory.v2');
+    expect(inventory.schema).toBe('gogocash.api-route-inventory.v3');
     expect(
       inventory.routes
         .filter((route) => route.raw_body)
@@ -981,6 +982,74 @@ describe('API route inventory', () => {
     expect(
       findRoute(inventory, 'GET', '/webhooks/facebook-messenger').raw_body,
     ).toBe(false);
+  });
+
+  it('records each route in registration order (migration P2/W0 route manifest)', () => {
+    // Express matches overlapping paths in the order Nest registers them, so
+    // the gateway's matcher replays this order rather than the sorted one.
+    const indexes = inventory.routes.map((route) => route.registration_index);
+    expect([...indexes].sort((a, b) => a - b)).toEqual(
+      indexes.map((_, position) => position),
+    );
+    const order = (method: string, routePath: string) =>
+      findRoute(inventory, method, routePath).registration_index;
+    // Declaration order inside one controller is registration order.
+    expect(order('POST', '/auth/refresh')).toBeLessThan(
+      order('POST', '/auth/register'),
+    );
+  });
+
+  it('records the budget RateLimitGuard applies to each route (migration P2/W0 route manifest)', () => {
+    for (const route of inventory.routes) {
+      expect({
+        route: `${route.method} ${route.path}`,
+        limited: route.rate_limit !== null,
+      }).toEqual({
+        route: `${route.method} ${route.path}`,
+        limited: route.guards.includes('RateLimitGuard'),
+      });
+    }
+    expect(findRoute(inventory, 'POST', '/auth/register').rate_limit).toEqual({
+      window_ms: 60_000,
+      max: 10,
+      bucket: null,
+      max_per_client: null,
+    });
+    expect(
+      findRoute(inventory, 'POST', '/ads/rewarded/permit').rate_limit,
+    ).toEqual({
+      window_ms: 60_000,
+      max: 10,
+      bucket: 'ads:rewarded-permit',
+      max_per_client: 60,
+    });
+    expect(findRoute(inventory, 'GET', '/ads/rewarded/ssv').rate_limit).toEqual(
+      findRoute(inventory, 'POST', '/ads/rewarded/ssv').rate_limit,
+    );
+    // RateLimitGuard reads handler metadata only, so a class-level
+    // @RateLimit (TasksController declares max 10) is not applied: these
+    // routes run on the default budget. The inventory records what the guard
+    // does, not what the decorator says.
+    expect(
+      findRoute(inventory, 'GET', '/tasks/update-offers/{id}').rate_limit,
+    ).toEqual({
+      window_ms: 60_000,
+      max: 20,
+      bucket: null,
+      max_per_client: null,
+    });
+  });
+
+  it('matches the committed route manifest the gateway routes by (migration P2/W0)', () => {
+    // Regenerate with `npm run audit:route-manifest -w gogocash-api`.
+    const committed = readFileSync(
+      path.resolve(
+        __dirname,
+        '../../../../packages/api-contract/route-manifest.json',
+      ),
+      'utf8',
+    );
+    expect(committed).toBe(formatRouteManifest(buildRouteManifest(inventory)));
   });
 
   it('classifies every inbound provider route, matching the committed manifest (#3039)', () => {
