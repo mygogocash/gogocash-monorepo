@@ -109,6 +109,8 @@ const DOCUMENTS: Record<string, unknown>[] = [
   { proto },
   // A subtype-4 Binary that is not 16 bytes stays a Binary.
   { notUuid: new Binary(Buffer.from("KH"), 4) },
+  // A Binary's text keeps a leading BOM, as Buffer#toString does: a port must not strip it.
+  { bomText: new Binary(Uint8Array.of(0xef, 0xbb, 0xbf, 0x56, 0x4e)) },
 ];
 
 describe("decodeDocument: verbatim BSON bytes as the driver deserializes them", () => {
@@ -156,6 +158,10 @@ describe("decodeDocument: verbatim BSON bytes as the driver deserializes them", 
     ["a subtype-2 binary whose inner length is too long", element(0x05, "b", concat(int32(6), Uint8Array.of(2), int32(3), utf8("ab")))],
     ["a subtype-2 binary whose inner length is too short", element(0x05, "b", concat(int32(6), Uint8Array.of(2), int32(1), utf8("ab")))],
     ["a subtype-2 binary shorter than its inner length", element(0x05, "b", concat(int32(3), Uint8Array.of(2), Uint8Array.of(1, 2, 3)))],
+    [
+      "a subtype-2 binary shorter than 4 bytes, whose next 4 bytes read as its size less 4",
+      concat(element(0x05, "b", concat(int32(3), Uint8Array.of(2), Uint8Array.of(0xff, 0xff, 0xff))), element(0xff, "z", new Uint8Array())),
+    ],
   ];
 
   it.each(refused)("throws where the driver throws: %s", (_name, bad) => {

@@ -538,6 +538,11 @@ describe("GET /app-chrome on Workers, against the bridge's rows", () => {
           ),
       ],
       [
+        "a subtype-2 binary shorter than 4 bytes, whose next bytes read as its size less 4",
+        "bytes",
+        () => documentOf(base(), element(0x05, "blob", [...int32le(3), 0x02, 0xff, 0xff, 0xff]), element(0xff, "z", [])),
+      ],
+      [
         "invalid UTF-8 in an array item",
         "bytes",
         () => documentOf(base(), element(0x04, "tags", [...documentOf(element(0x02, "0", stringValue(NOT_UTF8)))])),
