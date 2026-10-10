@@ -36,6 +36,14 @@ describe("edge config > wrangler.preview.jsonc", () => {
     expect(config.vars.FIREBASE_HELPER_HOST).toMatch(FIREBASE_HELPER_HOST_PATTERN);
   });
 
+  it("vars > given the preview lane > then the helper is the preview Firebase project, never production's", () => {
+    // The preview build's EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN (Railway app-preview,
+    // checked 2026-10-10). Production's project would send preview sign-in
+    // through the wrong Firebase helper.
+    expect(config.vars.FIREBASE_HELPER_HOST).toBe("gogocash-staging.firebaseapp.com");
+    expect(config.vars.FIREBASE_HELPER_HOST).not.toBe("gogocash-7518f.firebaseapp.com");
+  });
+
   it("ingest limit > given the rate-limit binding > then it matches nginx's 10 r/s plus burst 40 per 10 s", () => {
     expect(config.ratelimits).toEqual([
       { name: "INGEST_RATE_LIMITER", namespace_id: "1001", simple: { limit: INGEST_RATE.limitPerWindow, period: INGEST_RATE.windowSeconds } },

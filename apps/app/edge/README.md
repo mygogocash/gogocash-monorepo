@@ -52,6 +52,8 @@ Results on 2026-10-10:
   - The impact: a browser can keep a stale service worker for up to 4 hours.
   - The fix is a zone setting. The Worker cannot change it, so the probe will show the same two failures on the Worker until the zone respects origin cache headers for these paths.
 
+On Cloudflare's edge (2026-10-10), the Worker on a test host served the hosted preview export from `main`: 63 / 63. The zone rule that rewrites `/robots.txt` and `/sw.js` does not apply to Worker responses, so those two pass there.
+
 ## Differences from nginx
 
 - Cloudflare serves `.js` files as `text/javascript`; nginx sends `application/javascript`. Both are valid JavaScript MIME types.
