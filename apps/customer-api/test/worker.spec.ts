@@ -100,6 +100,8 @@ describe("the shipped Worker (src/worker.ts)", () => {
     const cut = setTimeout(() => void silent.forEach((socket) => socket.destroy()), 15_000);
     try {
       const { response, text } = await fetchWorker("/countries", { HYPERDRIVE: { connectionString: silentUrl } });
+      // Nest's buffer waits the full 10 s, so a shorter bound would 500 a slow but healthy connect (9.5 s allows timer slack).
+      expect(Date.now() - started).toBeGreaterThanOrEqual(9_500);
       expect(Date.now() - started).toBeLessThan(15_000);
       expect(response.status).toBe(500);
       expect(JSON.parse(text)).toMatchObject({ statusCode: 500, message: "Internal server error", path: "/countries" });
