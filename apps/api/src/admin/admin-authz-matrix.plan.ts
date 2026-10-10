@@ -20,30 +20,55 @@ export const MATRIX_TEST_SECRET = 'test-admin-secret-do-not-use';
 /** Fixed clock (seconds). Every token's iat/exp is relative to it. */
 export const MATRIX_NOW = 1_790_000_000;
 
-/** Every source file whose text decides a recorded answer, or the inputs a case reads. */
+/**
+ * The source files whose text decides a recorded answer: the admin guards and
+ * the exception filter; the decorators, session flags, maintenance constants
+ * and log-URL redaction they read; the W1 controllers, their modules and
+ * AdminRoleModule (which decides whether RolesGuard gets AdminRoleService); and
+ * the manifest and waves the cases are planned from. The matrix never runs a
+ * handler or a service, so those are not listed.
+ */
 export const ADMIN_AUTHZ_MATRIX_GENERATED_FROM = [
   'apps/api/src/common/maintenance.guard.ts',
   'apps/api/src/common/maintenance-mode.ts',
+  'apps/api/src/common/maintenance.decorators.ts',
+  'packages/contracts/src/maintenance.ts',
   'apps/api/src/admin/jwt-auth-admin.guard.ts',
+  'apps/api/src/admin/public.decorator.ts',
   'apps/api/src/admin/roles.guard.ts',
+  'apps/api/src/admin/roles.decorator.ts',
   'apps/api/src/admin/money-approval.ts',
   'apps/api/src/admin/admin-native-write-capability.ts',
+  'apps/api/src/admin/admin-mcp-write.ts',
   'apps/api/src/admin/permissions.decorator.ts',
+  'apps/api/src/admin/session/admin-native-session.ts',
+  'apps/api/src/admin/session/admin-mcp-session.ts',
+  'apps/api/src/admin/session/admin-session.service.ts',
+  'apps/api/src/admin/roles/admin-role.module.ts',
   'apps/api/src/admin/roles/admin-role.service.ts',
   'apps/api/src/admin/roles/admin-role.schema.ts',
   'apps/api/src/admin/roles/built-in-admin-roles.ts',
   'apps/api/src/admin/user-admin/schemas/user-admin.schema.ts',
-  'apps/api/src/admin/session/admin-session.service.ts',
   'apps/api/src/common/sanitised-exception.filter.ts',
+  'apps/api/src/common/sanitise-log-url.ts',
   'apps/api/src/app.module.ts',
+  'apps/api/src/admin/admin.module.ts',
   'apps/api/src/admin/admin.controller.ts',
+  'apps/api/src/app-chrome/app-chrome.module.ts',
   'apps/api/src/app-chrome/admin-app-chrome.controller.ts',
+  'apps/api/src/app-open-popup/app-open-popup.module.ts',
   'apps/api/src/app-open-popup/app-open-popup-admin.controller.ts',
+  'apps/api/src/auth-provider-availability/auth-provider-availability.module.ts',
   'apps/api/src/auth-provider-availability/admin-auth-provider-availability.controller.ts',
+  'apps/api/src/countries/countries.module.ts',
   'apps/api/src/countries/admin-countries.controller.ts',
+  'apps/api/src/flash-sale/flash-sale.module.ts',
   'apps/api/src/flash-sale/flash-sale-admin.controller.ts',
+  'apps/api/src/floating-widget/floating-widget.module.ts',
   'apps/api/src/floating-widget/floating-widget-admin.controller.ts',
+  'apps/api/src/home-layout/home-layout.module.ts',
   'apps/api/src/home-layout/admin-home-layout.controller.ts',
+  'apps/api/src/market-availability/market-availability.module.ts',
   'apps/api/src/market-availability/admin-market-availability.controller.ts',
   'packages/api-contract/waves.json',
   'packages/api-contract/route-manifest.json',
