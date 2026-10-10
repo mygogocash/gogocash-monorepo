@@ -81,7 +81,11 @@ function passesPlatform(entry, platform) {
   return !entry.libc || (Boolean(platform.libc) && entry.libc.includes(platform.libc));
 }
 
-/** The darwin set moved to another platform using only lockfile facts. */
+/**
+ * The darwin set moved to another platform using only lockfile facts. The
+ * lightningcss platform binaries are optional dependencies of the hoisted
+ * lightningcss, so they follow it: added only when the set holds lightningcss.
+ */
 function derivedFor(fixture, platform) {
   const out = {};
   for (const [path, version] of Object.entries(fixture.installed)) {
@@ -89,9 +93,11 @@ function derivedFor(fixture, platform) {
     if (entry.optional && !passesPlatform(entry, platform)) continue;
     out[path] = version;
   }
-  for (const [path, entry] of Object.entries(LOCK.packages)) {
-    if (/^node_modules\/lightningcss-/.test(path) && entry.optional && passesPlatform(entry, platform)) {
-      out[path] = entry.version;
+  if ("node_modules/lightningcss" in fixture.installed) {
+    for (const [path, entry] of Object.entries(LOCK.packages)) {
+      if (/^node_modules\/lightningcss-/.test(path) && entry.optional && passesPlatform(entry, platform)) {
+        out[path] = entry.version;
+      }
     }
   }
   return keyed(out);
@@ -105,7 +111,7 @@ test("(a) the loader selection on darwin-arm64 equals the measured npm set", () 
     platform: DARWIN,
     legacyPeerDeps: readNpmConfig(NPMRC).legacyPeerDeps,
   });
-  assert.equal(Object.keys(LOADER.installed).length, 49);
+  assert.equal(Object.keys(LOADER.installed).length, 44);
   assert.deepEqual(closure.packages, LOADER.installed, remeasure(LOADER, closure.packages));
   assert.deepEqual(closure.links, LOADER_LINKS);
   assert.deepEqual(Object.keys(closure.packages), Object.keys(closure.packages).toSorted());
@@ -120,26 +126,32 @@ test("(b) the census selection on darwin-arm64 equals the measured npm set", () 
     platform: DARWIN,
     legacyPeerDeps: readNpmConfig(NPMRC).legacyPeerDeps,
   });
-  assert.equal(Object.keys(CENSUS.installed).length, 33);
+  assert.equal(Object.keys(CENSUS.installed).length, 28);
   assert.deepEqual(closure.packages, CENSUS.installed, remeasure(CENSUS, closure.packages));
   assert.deepEqual(closure.links, CENSUS_LINKS);
 });
 
-test("(c) on linux-x64-glibc the lightningcss binary follows the lockfile", () => {
-  const musl = LOCK.packages["node_modules/lightningcss-linux-x64-musl"];
-  const muslInstalled = musl !== undefined && musl.optional === true && !musl.libc;
+test("(c) on linux-x64-glibc the selection follows the lockfile and holds no platform binary", () => {
   for (const [fixture, workspaces, darwinCount] of [
-    [LOADER, LOADER_WORKSPACES, 49],
-    [CENSUS, CENSUS_WORKSPACES, 33],
+    [LOADER, LOADER_WORKSPACES, 44],
+    [CENSUS, CENSUS_WORKSPACES, 28],
   ]) {
     const derived = derivedFor(fixture, LINUX_GLIBC);
     const closure = computeInstallClosure(LOCK, { workspaces, platform: LINUX_GLIBC, legacyPeerDeps: true });
     assert.deepEqual(closure.packages, derived);
-    assert.ok("node_modules/lightningcss-linux-x64-gnu" in closure.packages);
-    assert.ok(!("node_modules/lightningcss-darwin-arm64" in closure.packages));
-    assert.equal("node_modules/lightningcss-linux-x64-musl" in closure.packages, muslInstalled);
-    // Today neither binary records libc, so npm installs both (50 and 34).
-    assert.equal(Object.keys(closure.packages).length, darwinCount - 1 + 1 + (muslInstalled ? 1 : 0));
+    // Since Vitest 5, vite is a declared devDependency whose own lightningcss
+    // and postcss sit nested under node_modules/vite (dev), so these
+    // workspaces no longer reach the hoisted lightningcss or its platform
+    // binaries. No selected package carries an os, cpu or libc constraint, so
+    // the linux set is exactly the measured darwin set. A platform-constrained
+    // package entering the closure fails here and needs a fresh derivation.
+    for (const path of Object.keys(closure.packages)) {
+      const entry = LOCK.packages[path];
+      assert.ok(!entry.os && !entry.cpu && !entry.libc, path);
+      assert.ok(!/(^|\/)node_modules\/lightningcss/.test(path), path);
+    }
+    assert.deepEqual(closure.packages, fixture.installed);
+    assert.equal(Object.keys(closure.packages).length, darwinCount);
   }
 });
 
@@ -154,9 +166,14 @@ test("(d) without legacy peer deps the census selection follows peer edges", () 
   for (const path of Object.keys(CENSUS.installed)) assert.ok(path in closure.packages, path);
   // 73 since #3046: the data-model rs0 tier's mongodb devDependency brings
   // its optional peers (gcp-metadata and gaxios, socks via ip-address, and
-  // others), which only this non-legacy mode follows.
+  // others), which only this non-legacy mode follows. 63 since Vitest 5:
+  // lightningcss (and its darwin binary), postcss, magic-string,
+  // @standard-schema/spec, convert-source-map, tslib, supports-color,
+  // has-flag and semver are no longer reached through vitest, its coverage
+  // peer and vite (rolldown dropped its wasm binding, istanbul-lib-report
+  // became @vitest/istanbul-lib-report).
   assert.ok("node_modules/gcp-metadata" in closure.packages);
-  assert.equal(Object.keys(closure.packages).length, 73);
+  assert.equal(Object.keys(closure.packages).length, 63);
 });
 
 test("(e) readNpmConfig reads legacy-peer-deps and refuses unknown keys by line number only", () => {
@@ -663,7 +680,7 @@ test("(h) the CLI exits 0 with one line for a match", async () => {
   assert.equal(code, 0);
   assert.equal(
     stdout,
-    "install closure: 49 packages match package-lock.json for @gogocash/migration-loader, @gogocash/data-model, " +
+    "install closure: 44 packages match package-lock.json for @gogocash/migration-loader, @gogocash/data-model, " +
       "@gogocash/db on darwin-arm64 (no denied package, no install script)\n",
   );
 
@@ -672,7 +689,7 @@ test("(h) the CLI exits 0 with one line for a match", async () => {
     { hidden: hiddenLockOf(derivedFor(CENSUS, LINUX_GLIBC), CENSUS_LINKS), platform: LINUX_GLIBC },
   );
   assert.equal(census.code, 0, census.stderr);
-  assert.match(census.stdout, /^install closure: 34 packages match .* on linux-x64-glibc \(/);
+  assert.match(census.stdout, /^install closure: 28 packages match .* on linux-x64-glibc \(/);
 });
 
 test("(h) the CLI exits 1 for each mismatch, listing only paths and versions", async () => {
