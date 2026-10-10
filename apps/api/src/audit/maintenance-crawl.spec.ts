@@ -19,11 +19,13 @@ function route(
     roles: [],
     raw_body: false,
     maintenance: 'allow',
+    rate_limit: null,
+    registration_index: 0,
   };
 }
 
 const inventory = {
-  schema: 'gogocash.api-route-inventory.v2',
+  schema: 'gogocash.api-route-inventory.v3',
   source_revision: '0'.repeat(40),
   counts: {} as ApiRouteInventory['counts'],
   routes: [

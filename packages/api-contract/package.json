@@ -1,0 +1,27 @@
+{
+  "name": "@gogocash/api-contract",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Migration P2/W0 route contract: the generated route manifest (every API route in Express registration order), owners.json (which stack serves each op in each environment) and the matcher that resolves a request to its op with Express's own matching rules.",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./route-manifest.json": "./route-manifest.json",
+    "./owners.json": "./owners.json"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "express": "^5.1.0",
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.11"
+  }
+}

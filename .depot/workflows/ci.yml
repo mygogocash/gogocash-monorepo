@@ -105,6 +105,9 @@ jobs:
               - 'docs/migration/inbound-manifest.json'
               - 'docs/migration/freeze-manifest.json'
               - 'docs/migration/tx-sites.md'
+              # The gateway's route manifest (migration P2/W0) is pinned by the
+              # api-route-inventory spec.
+              - 'packages/api-contract/route-manifest.json'
               # The data-contract drift sweep reads raw .collection() names
               # from repo-root scripts too (#3044).
               - 'scripts/**/*.mjs'
@@ -443,6 +446,8 @@ jobs:
       - run: npm run test -w @gogocash/money
       - run: npm run typecheck -w @gogocash/db
       - run: npm run test -w @gogocash/db
+      - run: npm run typecheck -w @gogocash/api-contract
+      - run: npm run test -w @gogocash/api-contract
 
   # ops-run (#3042) is the only path for Gate-2 database writes, so its
   # refusal tests (dry-run sends no write, stale digest exits 3, no G4 PASS

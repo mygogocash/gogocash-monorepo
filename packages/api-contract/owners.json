@@ -1,0 +1,8 @@
+{
+  "schema": "gogocash.api-owners.v1",
+  "environments": {
+    "preview": { "default": "nest", "ops": {} },
+    "staging": { "default": "nest", "ops": {} },
+    "production": { "default": "nest", "ops": {} }
+  }
+}

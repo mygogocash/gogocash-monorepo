@@ -55,7 +55,11 @@ export interface RateLimitOptions {
   };
 }
 
-const DEFAULTS: RateLimitOptions = { windowMs: 60_000, max: 20 };
+/** The budget a RateLimitGuard route gets without `@RateLimit` (also read by the route inventory). */
+export const RATE_LIMIT_DEFAULTS: Readonly<RateLimitOptions> = Object.freeze({
+  windowMs: 60_000,
+  max: 20,
+});
 
 @Injectable()
 export class RateLimitGuard implements CanActivate {
@@ -93,7 +97,7 @@ export class RateLimitGuard implements CanActivate {
       this.reflector.get<RateLimitOptions>(
         RATE_LIMIT_KEY,
         context.getHandler(),
-      ) ?? DEFAULTS;
+      ) ?? RATE_LIMIT_DEFAULTS;
 
     const header = (name: string): string | undefined => {
       const v = req.headers?.[name];
