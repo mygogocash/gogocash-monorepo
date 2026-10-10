@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import {
   Image,
   Pressable,
@@ -7,6 +7,7 @@ import {
   StyleSheet,
   useWindowDimensions,
   View,
+  type LayoutChangeEvent,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -45,10 +46,14 @@ export type ShopsGuideWords = {
   emptyBody: string;
 };
 
+/** What a tile shows: an All shops row, or a category page's shop. */
+export type ShopsGuideStore = Pick<ShopDirectoryStore, "brand" | "cashback" | "href" | "id" | "logoUri" | "tint"> &
+  Partial<Pick<ShopDirectoryStore, "expireInDays" | "isXtra" | "label" | "showGrabCoupon">>;
+
 export type ShopsGuideProps = {
   words: ShopsGuideWords;
   /** This page's shops (already searched, filtered, sorted and paged by the screen). */
-  stores: readonly ShopDirectoryStore[];
+  stores: readonly ShopsGuideStore[];
   /** "26 shops", already translated. */
   count: string;
   query: string;
@@ -64,8 +69,9 @@ export type ShopsGuideProps = {
   page: number;
   totalPages: number;
   onPage(page: number): void;
-  refreshing: boolean;
-  onRefresh(): void;
+  /** Pull to refresh, where the page has it today (a category page has none). */
+  refreshing?: boolean;
+  onRefresh?(): void;
   onBack(): void;
   /** The admin's page banner, when one is set (not drawn; kept above the search). */
   banner?: ReactNode;
@@ -88,6 +94,16 @@ export function ShopsGuide(props: ShopsGuideProps) {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const [sheet, setSheet] = useState<Sheet>(null);
+  // #1416 — a chip far along the row (Travel) opens in view, or the row reads as
+  // if "All" were picked. Offsets exist only after layout, so the picked chip's
+  // onLayout scrolls it in (again on any re-layout) until the member taps a chip,
+  // so a tap never jumps the row.
+  const chipRow = useRef<ScrollView>(null);
+  const chipTapped = useRef(false);
+  const showPickedChip = (x: number) => {
+    if (chipTapped.current) return;
+    chipRow.current?.scrollTo({ animated: false, x });
+  };
   const side = Math.floor((width - GUIDE_EDGE * 2 - GAP * (COLUMNS - 1)) / COLUMNS);
   const { onShopType, words } = props;
   const typeLabel = webShopDirectory.shopTypePills.find((pill) => pill.value === props.shopType)?.label;
@@ -100,7 +116,11 @@ export function ShopsGuide(props: ShopsGuideProps) {
     <View style={styles.root} testID="shops-guide-screen">
       <ScrollView
         contentContainerStyle={[styles.page, { paddingBottom: insets.bottom + 40, paddingTop: insets.top + 16 }]}
-        refreshControl={<RefreshControl onRefresh={props.onRefresh} refreshing={props.refreshing} tintColor={GUIDE.greenText} />}
+        refreshControl={
+          props.onRefresh ? (
+            <RefreshControl onRefresh={props.onRefresh} refreshing={props.refreshing ?? false} tintColor={GUIDE.greenText} />
+          ) : undefined
+        }
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.topBar}>
@@ -132,7 +152,7 @@ export function ShopsGuide(props: ShopsGuideProps) {
             </Pressable>
           ) : null}
         </View>
-        <ScrollView contentContainerStyle={styles.chips} horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+        <ScrollView contentContainerStyle={styles.chips} horizontal ref={chipRow} showsHorizontalScrollIndicator={false} style={styles.chipRow}>
           {props.categories.map((category) => {
             const on = category === props.category;
             return (
@@ -142,7 +162,11 @@ export function ShopsGuide(props: ShopsGuideProps) {
                 // RN Web does not turn accessibilityState into aria-selected (as GuideSegmented).
                 aria-selected={on}
                 key={category}
-                onPress={() => props.onCategory(category)}
+                onLayout={on ? (event: LayoutChangeEvent) => showPickedChip(event.nativeEvent.layout.x) : undefined}
+                onPress={() => {
+                  chipTapped.current = true;
+                  props.onCategory(category);
+                }}
                 style={[styles.chip, on ? styles.chipOn : null]}
                 testID={`shops-category-${category}`}
               >
@@ -237,7 +261,7 @@ function FilterButton({ icon: Icon, label, onPress, testID }: { icon: IconCompon
  * One shop: logo (no outline; today's one tag and the heart), name, "Cashback up to"
  * in Ink 3 and the rate (owner's card picks, 2026-10-10).
  */
-function ShopTile({ side, store }: { side: number; store: ShopDirectoryStore }) {
+function ShopTile({ side, store }: { side: number; store: ShopsGuideStore }) {
   const tc = useCopy();
   const days = typeof store.expireInDays === "number" && store.expireInDays > 0 ? store.expireInDays : null;
   // Today's card shows one tag: the coupon wins; otherwise the closing date.
@@ -294,9 +318,9 @@ function ShopTile({ side, store }: { side: number; store: ShopDirectoryStore }) 
             cashback: store.cashback,
             href: store.href,
             id: store.id,
-            label: store.label,
+            label: store.label ?? "",
             logoUri: store.logoUri,
-            showGrabCoupon: store.showGrabCoupon,
+            showGrabCoupon: store.showGrabCoupon ?? false,
             tint: store.tint,
           }}
         />

@@ -58,6 +58,8 @@ export const DESIGN_MIX_PIECES = [
   "guideBrands",
   // Categories, design B: one row per category with its shop count and logos, grey icons (owner, 2026-10-10).
   "guideCategories",
+  // One category's page, design A: the All shops page opened on the category (owner, 2026-10-10).
+  "guideCategoryPage",
 ] as const;
 
 /**
