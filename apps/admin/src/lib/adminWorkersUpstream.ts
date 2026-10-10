@@ -99,6 +99,18 @@ export function resolveWorkersUpstream(
 }
 
 /**
+ * Whether the in-process mock password (`1234`) may sign someone in. Never on
+ * Workers, whatever `ALLOW_MOCK_ADMIN_PASSWORD` or `NODE_ENV` say: there the
+ * synthetic API's own secret is the only way in.
+ */
+export function inProcessMockPasswordAllowed(
+  upstream: WorkersUpstream,
+  policyAllows: () => boolean,
+): boolean {
+  return !upstream.onWorkers && policyAllows();
+}
+
+/**
  * Server sign-in through the Workers upstream. The Railway path keeps using
  * `apiClient.login` (axios); this one is a plain fetch through the binding.
  */
@@ -106,7 +118,11 @@ export async function loginThroughWorkersUpstream(
   upstream: Extract<WorkersUpstream, { onWorkers: true }>,
   credentials: LoginRequest,
 ): Promise<LoginResponse> {
-  if (!upstream.ok) throw new Error(upstream.reason);
+  if (!upstream.ok) {
+    // The route reports only "invalid credentials"; operators need the cause.
+    console.error(`[admin sign-in] ${upstream.code}: ${upstream.reason}`);
+    throw new Error(upstream.reason);
+  }
   const response = await upstream.fetchImpl(`${upstream.origin}/admin/login`, {
     method: "POST",
     headers: {

@@ -1,12 +1,14 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
+import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   CLOUDFLARE_CONTEXT_SYMBOL,
   SYNTHETIC_API_BINDING,
   SYNTHETIC_API_ORIGIN,
+  inProcessMockPasswordAllowed,
   loginThroughWorkersUpstream,
   resolveWorkersUpstream,
 } from "./adminWorkersUpstream";
@@ -194,6 +196,7 @@ describe("loginThroughWorkersUpstream", () => {
       }),
     ).rejects.toThrow("HTTP 401");
 
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     const missing = resolveWorkersUpstream(
       { [CLOUDFLARE_CONTEXT_SYMBOL]: { env: {} } },
       {},
@@ -204,6 +207,77 @@ describe("loginThroughWorkersUpstream", () => {
         email: "a@example.test",
         password: "x",
       }),
+    ).rejects.toThrow(SYNTHETIC_API_BINDING);
+    // The route only says "invalid credentials", so the cause is logged here.
+    expect(logged).toHaveBeenCalledWith(
+      expect.stringContaining("ADMIN_UPSTREAM_MISSING"),
+    );
+    logged.mockRestore();
+  });
+});
+
+describe("inProcessMockPasswordAllowed", () => {
+  it("given Workers > then never, even when the mock policy allows it", () => {
+    const { scope } = bindingScope();
+    const onWorkers = resolveWorkersUpstream(scope, {});
+    expect(inProcessMockPasswordAllowed(onWorkers, () => true)).toBe(false);
+    const misconfigured = resolveWorkersUpstream(
+      { navigator: { userAgent: "Cloudflare-Workers" } },
+      {},
+    );
+    expect(inProcessMockPasswordAllowed(misconfigured, () => true)).toBe(false);
+  });
+
+  it("given Node > then the existing mock policy decides", () => {
+    const node = resolveWorkersUpstream({}, {});
+    expect(inProcessMockPasswordAllowed(node, () => true)).toBe(true);
+    expect(inProcessMockPasswordAllowed(node, () => false)).toBe(false);
+  });
+});
+
+describe("Workers detection against the real global", () => {
+  it("given this Node test process > then not on Workers, so Railway behaviour is unchanged", () => {
+    expect(resolveWorkersUpstream(globalThis, {})).toEqual({
+      onWorkers: false,
+    });
+  });
+});
+
+describe("URL paths stay closed on Workers", () => {
+  const symbolSlot = globalThis as unknown as Record<symbol, unknown>;
+  afterEach(() => {
+    delete symbolSlot[CLOUDFLARE_CONTEXT_SYMBOL];
+  });
+
+  it("given the in-process /api/mock route on Workers > then 404 for every method", async () => {
+    symbolSlot[CLOUDFLARE_CONTEXT_SYMBOL] = { env: {} };
+    const route = await import("@/app/api/mock/[...path]/route");
+    const params = {
+      params: Promise.resolve({ path: ["dashboard", "stats"] }),
+    };
+    for (const handler of [
+      route.GET,
+      route.POST,
+      route.PUT,
+      route.PATCH,
+      route.DELETE,
+    ]) {
+      const res = await handler(
+        new NextRequest("http://127.0.0.1/api/mock/dashboard/stats", {
+          method: "POST",
+          body: "{}",
+        }),
+        params,
+      );
+      expect(res.status).toBe(404);
+    }
+  });
+
+  it("given the API client on the server on Workers > then it refuses to build a URL", async () => {
+    symbolSlot[CLOUDFLARE_CONTEXT_SYMBOL] = { env: {} };
+    const { apiClient } = await import("@/lib/api");
+    await expect(
+      apiClient.login({ email: "a@example.test", password: "x" }),
     ).rejects.toThrow(SYNTHETIC_API_BINDING);
   });
 });

@@ -711,6 +711,8 @@ those Node helper behaviors only; it does not prove workerd or browser behavior.
 
 - **Sign-in:** checks the `SYNTHETIC_ADMIN_PASSWORD` secret (at least 16 characters) for a fixture admin's email. When the secret is unset, every sign-in is refused. The mock's fixed password is never accepted.
 - **Other paths:** need the bearer that sign-in returned, except the BFF's public recovery paths. The caller's role comes from that admin, so the fixtures' RBAC checks still apply.
+- **Paths the fixtures don't model:** BFF sign-out, the recovery paths and the caller's own profile answer as the real API does.
+- **Closed on Workers:** the in-process `/api/mock` route answers 404, and the API client refuses to build a server-side URL. A sign-in that fails because the binding is missing or `API_URL` is set logs the cause.
 - **State:** fixture writes last only as long as the isolate. This is synthetic UI evidence, not backend-contract evidence.
 
 Upload it before the admin Worker, because the admin's service binding needs it to exist.

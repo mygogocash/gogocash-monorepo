@@ -38,6 +38,7 @@ export function inspectCloudflarePreview(root = adminRoot) {
     existsSync(resolve(root, "src/lib/adminWorkersUpstream.ts")) &&
     /resolveWorkersUpstream\(\)/.test(auth) &&
     /loginThroughWorkersUpstream\(/.test(auth) &&
+    /inProcessMockPasswordAllowed\(workers,/.test(auth) &&
     /resolveBackendTransport\(\)/.test(bff) &&
     /fetchImpl:\s*upstream\.fetchImpl/.test(bff);
   const checks = [
