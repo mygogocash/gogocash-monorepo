@@ -1,0 +1,25 @@
+{
+  "name": "@gogocash/workers-kernel",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Migration P2/W0 Workers kernel: verifies the API's tokens with the API's exact accept/reject rules (HS-signed JWTs as jsonwebtoken 9 does, then the member and admin claim checks that need no database), proven against jsonwebtoken itself.",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "@types/jsonwebtoken": "^9.0.10",
+    "jsonwebtoken": "9.0.3",
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.11"
+  }
+}
