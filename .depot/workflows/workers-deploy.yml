@@ -20,6 +20,11 @@ name: Workers Deploy
 #   gateway-preview  infra/cloudflare/gateway/wrangler.preview.jsonc; no build.
 #   admin-preview    apps/admin/wrangler.preview.jsonc; OpenNext build with the
 #                    NEXT_PUBLIC_* values docker-bake.hcl gives admin-preview.
+#                    Its only upstream is the synthetic API Worker below (D2),
+#                    so upload that one first.
+#   admin-synthetic-api-preview
+#                    apps/admin/synthetic-api/wrangler.preview.jsonc; no
+#                    build step (wrangler bundles the TypeScript entry).
 #   app-web-preview  apps/app/edge/wrangler.preview.jsonc; the static files of
 #                    the scanned app-web preview image, so Cloudflare serves
 #                    the bytes Railway preview serves. The SHA's
@@ -47,6 +52,7 @@ on:
         options:
           - gateway-preview
           - admin-preview
+          - admin-synthetic-api-preview
           - app-web-preview
       sha:
         description: Full 40-hex SHA of the main commit to upload
@@ -80,9 +86,9 @@ jobs:
             exit 1
           fi
           case "$DEPLOY_TARGET" in
-            gateway-preview|admin-preview|app-web-preview) ;;
+            gateway-preview|admin-preview|admin-synthetic-api-preview|app-web-preview) ;;
             *)
-              echo "::error::target must be gateway-preview, admin-preview or app-web-preview"
+              echo "::error::target must be gateway-preview, admin-preview, admin-synthetic-api-preview or app-web-preview"
               exit 1
               ;;
           esac
@@ -201,6 +207,7 @@ jobs:
           case "$DEPLOY_TARGET" in
             gateway-preview) config=infra/cloudflare/gateway/wrangler.preview.jsonc ;;
             admin-preview) config=apps/admin/wrangler.preview.jsonc ;;
+            admin-synthetic-api-preview) config=apps/admin/synthetic-api/wrangler.preview.jsonc ;;
             app-web-preview) config=apps/app/edge/wrangler.preview.jsonc ;;
           esac
           if [ ! -f "$config" ]; then

@@ -6,6 +6,11 @@ import { apiClient } from "@/lib/api";
 import { resolveNextAuthSecret } from "@/lib/nextAuthSecret";
 import { devError } from "@/lib/devConsole";
 import { isMockAdminPasswordAllowed } from "@/lib/mockAuthPolicy";
+import {
+  inProcessMockPasswordAllowed,
+  loginThroughWorkersUpstream,
+  resolveWorkersUpstream,
+} from "@/lib/adminWorkersUpstream";
 import { DEFAULT_MOCK_ACCESS_TOKEN } from "@/lib/authTokens";
 import { resolveAdminAuthRoleClaims } from "@/lib/adminAuthRoleClaims";
 import { resolveAdminAuthScopeClaims } from "@/lib/adminAuthScopeClaims";
@@ -28,8 +33,14 @@ const authOptions: NextAuthOptions = {
         const { email, password } = credentials;
         // "Keep me logged in" — credentials arrive as strings.
         const rememberMe = credentials.rememberMe === "true";
+        // On Cloudflare Workers sign-in goes only through the synthetic
+        // binding (preview D2): no in-process mock password, no URL upstream.
+        const workers = resolveWorkersUpstream();
 
-        if (password === "1234" && isMockAdminPasswordAllowed()) {
+        if (
+          password === "1234" &&
+          inProcessMockPasswordAllowed(workers, isMockAdminPasswordAllowed)
+        ) {
           const mockEmail =
             (email ?? "").trim().toLowerCase() || "admin@gogocash.co";
           const mockRole = mockRoleForEmail(mockEmail);
@@ -54,12 +65,15 @@ const authOptions: NextAuthOptions = {
         }
 
         try {
-          const userData = await apiClient.login({
+          const loginRequest = {
             email: credentials.email,
             password: credentials.password,
             // Forwarded so the API signs a 30-day (vs 7-day) admin token.
             rememberMe,
-          });
+          };
+          const userData = workers.onWorkers
+            ? await loginThroughWorkersUpstream(workers, loginRequest)
+            : await apiClient.login(loginRequest);
           const apiRole = (userData as { role?: string }).role;
           const roleClaims = resolveAdminAuthRoleClaims(
             apiRole,

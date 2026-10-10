@@ -4,7 +4,7 @@ import {
   assertProxyBodyWithinLimit,
   isPublicBackendPath,
   proxyToBackend,
-  resolveUpstreamBaseUrlDetailed,
+  resolveBackendTransport,
   sessionExpiredResponse,
   upstreamMisconfiguredResponse,
 } from "@/lib/backendProxy";
@@ -18,7 +18,7 @@ async function handle(
   request: NextRequest,
   context: RouteContext,
 ): Promise<Response> {
-  const upstream = resolveUpstreamBaseUrlDetailed();
+  const upstream = resolveBackendTransport();
   if (!upstream.ok) {
     return upstreamMisconfiguredResponse(upstream);
   }
@@ -65,6 +65,7 @@ async function handle(
     body,
     accessToken,
     upstreamBase,
+    fetchImpl: upstream.fetchImpl,
     allowUnauthenticated: isPublic,
     signal: request.signal,
   });

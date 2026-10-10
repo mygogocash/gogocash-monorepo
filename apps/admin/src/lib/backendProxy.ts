@@ -7,8 +7,13 @@
 import { normalizeAdminApiUrl } from "@/lib/adminApiMode";
 import {
   resolveAdminUpstream,
-  type AdminUpstreamResolution,
+  type AdminUpstreamIssueCode,
 } from "@/lib/adminUpstreamSafety";
+import {
+  resolveWorkersUpstream,
+  type EnvLike,
+  type WorkersUpstreamIssueCode,
+} from "@/lib/adminWorkersUpstream";
 import { MAX_ADMIN_UPLOAD_BYTES } from "@/lib/uploadLimits";
 
 /** Cap for buffered proxy bodies (banner/brand multipart). Reject before reading. */
@@ -68,14 +73,32 @@ export function resolveUpstreamBaseUrl(): string | null {
   return resolved.ok ? resolved.url : null;
 }
 
-/** Full resolution (ok / missing / unsafe) for BFF route error responses. */
-export function resolveUpstreamBaseUrlDetailed(): AdminUpstreamResolution {
-  return resolveAdminUpstream();
+export type BackendTransport =
+  | { ok: true; url: string; fetchImpl?: typeof fetch }
+  | {
+      ok: false;
+      code: AdminUpstreamIssueCode | WorkersUpstreamIssueCode;
+      reason: string;
+    };
+
+/**
+ * The BFF's upstream and how to reach it: on Cloudflare Workers only the
+ * synthetic service binding (preview D2), elsewhere `resolveAdminUpstream`.
+ */
+export function resolveBackendTransport(
+  scope: object = globalThis,
+  env: EnvLike = process.env,
+): BackendTransport {
+  const workers = resolveWorkersUpstream(scope, env);
+  if (!workers.onWorkers) return resolveAdminUpstream(env as NodeJS.ProcessEnv);
+  return workers.ok
+    ? { ok: true, url: workers.origin, fetchImpl: workers.fetchImpl }
+    : { ok: false, code: workers.code, reason: workers.reason };
 }
 
 /** Structured 503 when the BFF upstream is missing or unsafe (#407). */
 export function upstreamMisconfiguredResponse(
-  resolution: Extract<AdminUpstreamResolution, { ok: false }>,
+  resolution: Extract<BackendTransport, { ok: false }>,
 ): Response {
   // Keep the real cause in server logs for ops — the client only ever gets a
   // generic message that never names env vars or internal hostnames.

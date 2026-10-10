@@ -14,9 +14,13 @@
 # TARGETS AND KEYS (nothing else is accepted)
 #   gateway-preview  CF_EDGE_SECRET
 #                    -> infra/cloudflare/gateway/wrangler.preview.jsonc
-#   admin-preview    API_URL NEXTAUTH_URL NEXTAUTH_SECRET
+#   admin-preview    NEXTAUTH_URL NEXTAUTH_SECRET
 #                    -> apps/admin/wrangler.preview.jsonc
+#   admin-synthetic-api-preview  SYNTHETIC_ADMIN_PASSWORD
+#                    -> apps/admin/synthetic-api/wrangler.preview.jsonc
 #   app-web-preview has no secrets (FIREBASE_HELPER_HOST is a plain var).
+#   API_URL is refused: on Workers the admin's only upstream is the synthetic
+#   API binding (preview runbook D2), and the admin fails closed if it is set.
 #
 # USAGE
 #   cp .env.cloudflare.preview.example .env.cloudflare.preview   # then fill it
@@ -29,7 +33,8 @@
 #   - Parses the file as strict data; it is never sourced.
 #   - Refuses a file git tracks or that group/other can read.
 #   - Requires GOGOCASH_CLOUDFLARE_LANE=preview in the file.
-#   - Refuses unknown keys, http:// URLs and secrets under 32 characters.
+#   - Refuses unknown keys, http:// URLs, secrets under 32 characters and a
+#     synthetic sign-in password under 16.
 #   - Only keys with a non-empty value are applied; --dry-run lists KEY -> Worker.
 #   - Non-dry runs need CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in the
 #     environment (the founder's scoped token); they are never printed.
@@ -60,10 +65,14 @@ case "$TARGET" in
     ;;
   admin-preview)
     CONFIG="apps/admin/wrangler.preview.jsonc"
-    ALLOWED_KEYS=(API_URL NEXTAUTH_URL NEXTAUTH_SECRET)
+    ALLOWED_KEYS=(NEXTAUTH_URL NEXTAUTH_SECRET)
+    ;;
+  admin-synthetic-api-preview)
+    CONFIG="apps/admin/synthetic-api/wrangler.preview.jsonc"
+    ALLOWED_KEYS=(SYNTHETIC_ADMIN_PASSWORD)
     ;;
   *)
-    echo "ERROR: target must be gateway-preview or admin-preview (app-web-preview has no secrets)." >&2
+    echo "ERROR: target must be gateway-preview, admin-preview or admin-synthetic-api-preview (app-web-preview has no secrets)." >&2
     exit 2
     ;;
 esac
@@ -116,7 +125,11 @@ while IFS= read -r line || [[ -n "$line" ]]; do
   fi
   # Keys for the other target may share the file; anything unknown is refused.
   case "$key" in
-    CF_EDGE_SECRET|API_URL|NEXTAUTH_URL|NEXTAUTH_SECRET) ;;
+    CF_EDGE_SECRET|NEXTAUTH_URL|NEXTAUTH_SECRET|SYNTHETIC_ADMIN_PASSWORD) ;;
+    API_URL)
+      echo "ERROR: $ENV_FILE sets API_URL. On Workers the admin's only upstream is the synthetic API binding (preview D2); remove it." >&2
+      exit 1
+      ;;
     *)
       echo "ERROR: $ENV_FILE sets $key, which this helper does not manage." >&2
       exit 1
@@ -125,7 +138,7 @@ while IFS= read -r line || [[ -n "$line" ]]; do
   is_allowed "$key" || continue
   [[ -z "$value" ]] && continue
   case "$key" in
-    API_URL|NEXTAUTH_URL)
+    NEXTAUTH_URL)
       if ! [[ "$value" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[^[:space:]]*)?$ ]]; then
         echo "ERROR: $key must be an https:// URL." >&2
         exit 1
@@ -134,6 +147,12 @@ while IFS= read -r line || [[ -n "$line" ]]; do
     CF_EDGE_SECRET|NEXTAUTH_SECRET)
       if (( ${#value} < 32 )); then
         echo "ERROR: $key must be at least 32 characters." >&2
+        exit 1
+      fi
+      ;;
+    SYNTHETIC_ADMIN_PASSWORD)
+      if (( ${#value} < 16 )); then
+        echo "ERROR: $key must be at least 16 characters." >&2
         exit 1
       fi
       ;;
