@@ -7162,6 +7162,138 @@ test('pre-push runs the standalone packages suites', () => {
   }
 });
 
+// Every file outside apps/customer-api that its sources and specs import
+// (types included: its tsc checks src and test and every file they import)
+// or read as text through `new URL(…, import.meta.url)`, with the relative
+// imports of each imported file outside packages/ followed in turn. A file
+// read as text is not followed, since its imports never run. packages/**
+// triggers the packages job as a whole, so the walk stops there. A template
+// literal's `${…}` stays in the path, so a read built at run time has to sit
+// under a `/**` entry.
+const CUSTOMER_API_SOURCE = /\.(?:[cm]?[jt]s|tsx)$/;
+const RELATIVE_LITERAL = /['"`](\.\.?\/[^'"`\n]*)['"`]/g;
+const RELATIVE_IMPORT = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)['"](\.\.?\/[^'"\n]+)['"]/g;
+const customerApiInputs = () => {
+  const workspace = resolve(repoRoot, 'apps/customer-api');
+  const packagesRoot = resolve(repoRoot, 'packages');
+  const inputs = new Set();
+  const followed = new Set();
+  const queue = [];
+  // apps/api imports without an extension: './market' is market.ts.
+  const resolveModule = (from, specifier) => {
+    const target = resolve(dirname(from), specifier);
+    return [`${target}.ts`, join(target, 'index.ts')].find((candidate) => existsSync(candidate)) ?? target;
+  };
+  const visit = (file, everyLiteral) => {
+    const text = readFileSync(file, 'utf8');
+    const imports = new Set([...text.matchAll(RELATIVE_IMPORT)].map((match) => match[1]));
+    const specifiers = everyLiteral ? [...text.matchAll(RELATIVE_LITERAL)].map((match) => match[1]) : [...imports];
+    for (const specifier of specifiers) {
+      const target = resolveModule(file, specifier);
+      if (target.startsWith(`${workspace}${sep}`)) continue;
+      inputs.add(relative(repoRoot, target).split(sep).join('/'));
+      if (
+        imports.has(specifier) &&
+        !target.startsWith(`${packagesRoot}${sep}`) &&
+        CUSTOMER_API_SOURCE.test(target) &&
+        !followed.has(target)
+      ) {
+        followed.add(target);
+        queue.push(target);
+      }
+    }
+  };
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) walk(path);
+      else if (entry.isFile() && CUSTOMER_API_SOURCE.test(entry.name)) visit(path, true);
+    }
+  };
+  walk(join(workspace, 'src'));
+  walk(join(workspace, 'test'));
+  while (queue.length > 0) visit(queue.shift(), false);
+  return [...inputs].sort();
+};
+
+// The entries of one ci.yml paths filter, comments stripped.
+const pathsFilterEntries = (output) => {
+  const lines = stripComments(read(CI)).split('\n');
+  const at = lines.indexOf(`            ${output}:`);
+  assert.notEqual(at, -1, `ci.yml must declare the ${output} paths filter`);
+  const entries = [];
+  for (const line of lines.slice(at + 1)) {
+    if (line.trim() === '') continue;
+    const match = line.match(/^ {14}- '([^']+)'\s*$/);
+    if (!match) break;
+    entries.push(match[1]);
+  }
+  assert.ok(entries.length > 0, `the ${output} paths filter must not be empty`);
+  return entries;
+};
+
+// dorny/paths-filter matches with picomatch. These filters use only literal
+// text, `*` and `**`, which this reads the same way.
+const pathFilterMatches = (glob, path) => {
+  const source = glob
+    .split(/(\*\*\/|\*\*|\*)/)
+    .map((part) => {
+      if (part === '**/') return '(?:[^/]*/)*';
+      if (part === '**') return '.*';
+      if (part === '*') return '[^/]*';
+      return escapeRegExp(part);
+    })
+    .join('');
+  return new RegExp(`^${source}$`).test(path);
+};
+
+// The pre-push `touched` patterns that set one flag. They are grep basic
+// regular expressions, where `\(`, `\|` and `\)` group and alternate.
+const prePushFlagTriggers = (flag) =>
+  [...stripComments(read(PRE_PUSH)).matchAll(new RegExp(`^touched '([^']+)' && ${flag}=1\\s*$`, 'gm'))].map(
+    ([, pattern]) => new RegExp(pattern.replace(/\\([()|])/g, '$1')),
+  );
+
+test('ci.yml and pre-push re-run customer-api when a file its specs import or read changes', () => {
+  // customer-api's parity specs take Nest's own code as their oracle: they
+  // import the CSP, CORS and URL helpers, the app-open-popup contract and the
+  // strict CMS market parser, and read main.ts (helmet and the CORS
+  // allowlist) and the app-open-popup service as text. A change to one of
+  // them alone must run the packages job and the PACKAGES lane, or the drift
+  // the specs exist to catch merges green.
+  const inputs = customerApiInputs();
+  // The walk reaches a file read as text, an extensionless import two levels
+  // down and a type-only import, and does not follow a file read as text.
+  for (const reached of ['apps/api/src/main.ts', 'apps/api/src/utils/country.ts', 'apps/sync-bridge/src/sql/client.ts']) {
+    assert.ok(inputs.includes(reached), `the walk must reach ${reached}`);
+  }
+  assert.ok(!inputs.includes('apps/api/src/app.module.ts'), 'main.ts is read as text, so its imports are not inputs');
+
+  const packagesFilter = pathsFilterEntries('packages');
+  const packagesTriggers = prePushFlagTriggers('PACKAGES');
+  const missing = [];
+  for (const path of inputs) {
+    if (!packagesFilter.some((glob) => pathFilterMatches(glob, path))) missing.push(`ci.yml packages filter: ${path}`);
+    if (!packagesTriggers.some((trigger) => trigger.test(path))) missing.push(`pre-push PACKAGES: ${path}`);
+  }
+  assert.deepEqual(missing, [], `every file customer-api's specs import or read must re-run them:\n${missing.join('\n')}`);
+
+  // The walk reads customer-api's sources and specs, so a change there alone
+  // must run this contract too.
+  const workflowsFilter = pathsFilterEntries('workflows');
+  const workflowsTriggers = prePushFlagTriggers('CI_WORKFLOWS');
+  for (const example of ['apps/customer-api/src/app.ts', 'apps/customer-api/test/http.spec.ts']) {
+    assert.ok(
+      workflowsFilter.some((glob) => pathFilterMatches(glob, example)),
+      `ci.yml's workflows filter must match ${example}`,
+    );
+    assert.ok(
+      workflowsTriggers.some((trigger) => trigger.test(example)),
+      `pre-push must set CI_WORKFLOWS=1 when ${example} changes`,
+    );
+  }
+});
+
 test('ci.yml, pre-push and knip gate the ops-run workspace (#3042)', () => {
   // ops-run is the only path for Gate-2 database writes, so its refusal
   // tests must run on every change to it. A mistyped filter output yields a
