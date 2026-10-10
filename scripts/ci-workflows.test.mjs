@@ -11005,16 +11005,17 @@ test('workers-deploy uploads a Worker version only from a verified main SHA, nev
   assert.match(flow, /^permissions:\n  contents: read\n/m);
   assert.match(flow, /cancel-in-progress: false/);
 
-  // The three preview targets, each mapped to its config, and nothing else.
+  // The four preview targets, each mapped to its config, and nothing else.
   for (const [target, config] of [
     ['gateway-preview', 'infra/cloudflare/gateway/wrangler.preview.jsonc'],
     ['admin-preview', 'apps/admin/wrangler.preview.jsonc'],
+    ['admin-synthetic-api-preview', 'apps/admin/synthetic-api/wrangler.preview.jsonc'],
     ['app-web-preview', 'apps/app/edge/wrangler.preview.jsonc'],
   ]) {
     assert.match(flow, new RegExp(`^          - ${target}$`, 'm'), `${target} must be a dispatch option`);
     assert.ok(flow.includes(`${target}) config=${config} ;;`), `${target} must upload ${config}`);
   }
-  assert.equal([...flow.matchAll(/^          - [a-z-]+-preview$/gm)].length, 3);
+  assert.equal([...flow.matchAll(/^          - [a-z-]+-preview$/gm)].length, 4);
 
   // verify runs before anything privileged and holds no secret.
   const verifyStart = flow.indexOf('\n  verify:');
