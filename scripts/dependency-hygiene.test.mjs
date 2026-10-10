@@ -350,9 +350,14 @@ test("lockfile > hono > no copy below 4.13.5 (Dependabot #102/#103/#104)", () =>
 });
 
 test("manifest > hono > override pins the patched floor", () => {
-  assert.equal(
-    manifest.overrides?.hono,
-    "4.13.5",
+  // Any exact version at or above the floor: the override exists so
+  // @modelcontextprotocol/sdk cannot keep 4.13.0, and upgrading past the
+  // floor (to the newest release past min-release-age) must not need this
+  // test changed.
+  const pinned = manifest.overrides?.hono;
+  assert.match(pinned ?? "", /^\d+\.\d+\.\d+$/, "hono must be overridden to an exact version");
+  assert.ok(
+    compareVersions(pinned, "4.13.5") >= 0,
     "hono must be overridden so @modelcontextprotocol/sdk cannot keep 4.13.0",
   );
 });
