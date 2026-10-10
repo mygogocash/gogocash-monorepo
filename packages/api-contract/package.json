@@ -12,7 +12,8 @@
       "default": "./src/index.ts"
     },
     "./route-manifest.json": "./route-manifest.json",
-    "./owners.json": "./owners.json"
+    "./owners.json": "./owners.json",
+    "./waves.json": "./waves.json"
   },
   "scripts": {
     "test": "vitest run",

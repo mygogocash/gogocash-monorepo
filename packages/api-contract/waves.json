@@ -1,0 +1,47 @@
+{
+  "schema": "gogocash.api-waves.v1",
+  "waves": {
+    "W1": {
+      "domain": "app_config",
+      "ops": [
+        "DELETE /admin/flash-sales/{id}",
+        "GET /admin/app-chrome",
+        "GET /admin/app-open-popups",
+        "GET /admin/auth-provider-availability",
+        "GET /admin/banner-all-brand-page",
+        "GET /admin/banner-home",
+        "GET /admin/banner-specific-page/{target}",
+        "GET /admin/countries",
+        "GET /admin/flash-sales",
+        "GET /admin/floating-widget/{market}",
+        "GET /admin/home-layout",
+        "GET /admin/landing-rails",
+        "GET /admin/market-availability",
+        "GET /admin/top-brands",
+        "GET /app-chrome",
+        "GET /app-open-popups",
+        "GET /auth/provider-availability",
+        "GET /countries",
+        "GET /flash-sale/current",
+        "GET /floating-widget",
+        "GET /home-layout",
+        "PATCH /admin/app-chrome",
+        "PATCH /admin/auth-provider-availability",
+        "PATCH /admin/market-availability",
+        "POST /admin/app-open-popups/media",
+        "POST /admin/banner-all-brand-page",
+        "POST /admin/banner-home",
+        "POST /admin/banner-specific-page/{target}",
+        "POST /admin/countries",
+        "POST /admin/flash-sales",
+        "POST /admin/floating-widget/media",
+        "PUT /admin/app-open-popups",
+        "PUT /admin/flash-sales/{id}",
+        "PUT /admin/floating-widget/{market}",
+        "PUT /admin/home-layout",
+        "PUT /admin/landing-rails",
+        "PUT /admin/top-brands"
+      ]
+    }
+  }
+}

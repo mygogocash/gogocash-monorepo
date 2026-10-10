@@ -13,6 +13,16 @@ The route contract for the Cloudflare gateway ([approved program §5, "Routing f
 | `src/matcher.ts` | `createRouteMatcher`: Express-equivalent matching. |
 | `src/owners.ts` | `parseOwners` and `resolveOwner`. |
 
+## waves.json: which ops move together
+
+A wave is a transaction cluster, decided by the Postgres domain of the tables it writes (`packages/db/ddl/domains.json`), never by module alone ([approved program §6](../../docs/migration/approved-program.md#waves)). `waves.json` lists each wave's ops, and `owners.json` flips them.
+
+**W1 (`app_config`): 37 ops.**
+- The routes of the nine modules `domains.json` maps to `app_config`: market availability, countries, app-open popup, auth-provider availability, app chrome, home layout, flash sale, floating widget, admin scope.
+- The ten `AdminController` routes that write the W1 banner and merchandising tables: top brands, landing rails, home, page and all-brand banners.
+
+`test/waves.spec.ts` re-derives W1 from that source on every run. A new route in a W1 module, or a banner handler, fails the test until `waves.json` is updated. Later waves are added as each one is scoped.
+
 ## Regenerating the manifest
 
 ```bash
