@@ -91,6 +91,7 @@ COPY packages/gototrack-mcp/package.json ./packages/gototrack-mcp/package.json
 COPY packages/i18n/package.json ./packages/i18n/package.json
 COPY packages/money/package.json ./packages/money/package.json
 COPY packages/tsconfig/package.json ./packages/tsconfig/package.json
+COPY packages/workers-kernel/package.json ./packages/workers-kernel/package.json
 # The sources and data files the runner and the CLI import or read.
 COPY apps/migration-compare/bin ./apps/migration-compare/bin
 COPY apps/migration-compare/src ./apps/migration-compare/src

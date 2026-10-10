@@ -91,6 +91,7 @@ COPY packages/gototrack-mcp/package.json ./packages/gototrack-mcp/package.json
 COPY packages/i18n/package.json ./packages/i18n/package.json
 COPY packages/money/package.json ./packages/money/package.json
 COPY packages/tsconfig/package.json ./packages/tsconfig/package.json
+COPY packages/workers-kernel/package.json ./packages/workers-kernel/package.json
 # The sources and data files the bridge imports or reads.
 COPY apps/sync-bridge/bin ./apps/sync-bridge/bin
 COPY apps/sync-bridge/src ./apps/sync-bridge/src
