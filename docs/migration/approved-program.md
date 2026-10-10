@@ -28,6 +28,10 @@
 >
 > **Draft amendment A1.17 (2026-10-10):** the organization stays on GitHub Free, so branch protection cannot exist. A preview-only Cloudflare Workers token may be created without GitHub Team and branch protection, under compensating controls (ledger W-2, `PENDING-FOUNDER`). Production still needs H0 step 3 in full. See [Amendment A1.17](#amendment-a117).
 >
+> **Draft amendment A1.18 (2026-10-10):** the founder will retire all of Railway. No new service goes on Railway, and each Railway service retires as soon as its replacement passes on preview. The MongoDB-bound migration services leave together with MongoDB. See [Amendment A1.18](#amendment-a118).
+>
+> **Draft amendment A1.19 (2026-10-10):** the agent may hold one credential for `gogocash-preview` only, and run the preview database steps under W-1 (ledger W-3, `PENDING-FOUNDER`). Every other K-D4 rule stands. See [Amendment A1.19](#amendment-a119).
+>
 > **Code inventory 2026-10-07:** `fx_rate_snapshots` (contract v2, optional `period` from #3368) and `conversions.ingest_fx_pending` are in the #3029 census inventory ([census.md](./census.md#code-inventory-after-3332-2026-10-07)). Collection counts in §1 remain the 2026-09-27 snapshot.
 
 **Evidence:** discovery workflow `wf_66528639-d52` (7 readers) and design workflow `wf_00edafe3-355` (3 research agents, 3 competing plans, 2 judges, a synthesis step and 3 adversarial reviewers). Raw outputs stay in the private session scratchpad and are not committed. The reviewers found 5 critical and 28 high issues; every one is folded in below and tagged **[R]**.
@@ -859,3 +863,67 @@ change production.
   Revoking means deleting the token in the Cloudflare dashboard. Routes are removed separately if needed.
 
 **No live mutation by agents:** this amendment records the decision. It creates no token, route, Worker or secret, and it does not change production.
+
+<a id="amendment-a118"></a>
+
+### A1.18 (2026-10-10, draft): retire Railway service by service
+
+**Status:** draft. Founder approval of this text: **PENDING-FOUNDER**. The founder's merge of this pull request is the approval record (D5 waived).
+
+**Why:** on 2026-10-10 the founder said "please continue migrate to planetscale as well" and "we will retire all railway related". Today the program puts its temporary migration services on Railway (§3 hosting table; D4-P checklist §10), and it retires Railway only at [P11 PC-E](#p11).
+
+**TL;DR**
+
+- **Rule:** no new service goes on Railway. Each Railway service retires as soon as its replacement has passed on preview, and on production under P11's gates.
+- **Already moved (preview, 2026-10-10):** the preview customer web and the gateway in front of the preview API run on Cloudflare Workers (ledger entry `cf-preview-upload-founder-mac`, #3430, and the Cloudflare preview runbook). Railway is still the origin behind the gateway, and the rollback for the web.
+- **Order of retirement:**
+
+  | Railway service | Leaves when | Replacement |
+  | --- | --- | --- |
+  | Preview customer web | After a 14-day Worker soak with 0 probe failures | `gogocash-app-web` Worker (live since 2026-10-10) |
+  | Preview admin | After D2 phase 2 passes: an Access-authenticated upstream to the preview API | OpenNext admin Worker (#3421, #3427) |
+  | `pg-backup` (#3023, not yet created) | Never created on Railway | A scheduled Depot job that writes to the R2 backup buckets |
+  | Migration loader and compare | When they run without Railway's private network (inferred for the loader, which reads archives from R2) | Depot dispatch jobs |
+  | Sync bridge, ops-run Mongo steps, `mongo-backup` | With MongoDB, after each environment's W7 | None: their work ends with MongoDB |
+  | API and worker | After W7 (API) and the W2–W4 job handovers (worker) | The Workers waves (Route A) |
+  | MongoDB | After D4 and W7 | PlanetScale (`gogocash-preview`, `gogocash-prod`) |
+
+- **Why the MongoDB-bound services stay until MongoDB leaves:** they reach MongoDB over Railway's private network. Moving them first would expose MongoDB outside Railway, a security regression in exchange for a few months of savings.
+- **Open strategic question, not decided here:** under Route A, the API and MongoDB leave only after W7. Leaving Railway sooner needs a separate Gate-1 decision. The options:
+  - Route B: keep Nest and move it to Postgres behind `DB_BACKEND`. The spike measured P50 83 and P90 125 engineer-weeks ([route-b-calibration](./route-b-calibration.md)).
+  - Host Nest elsewhere for a while. This conflicts with the fixed decision of no long-term Containers.
+- **Cost:** each retired service removes its Railway line. The PC-E cost comparison publishes the totals.
+
+**No live mutation by agents:** this amendment records the plan. Retiring or deleting any Railway service stays a founder Gate-2 step.
+
+<a id="amendment-a119"></a>
+
+### A1.19 (2026-10-10, draft): agent access to the preview database (W-3)
+
+**Status:** draft. Founder approval of this text: **PENDING-FOUNDER**. The founder's merge of this pull request is the approval record (D5 waived). Ledger [`w-3-agent-preview-database-credential`](./ledger/entries/2026-10-10-w-3-agent-preview-database-credential.md) stays `PENDING-FOUNDER` until its preconditions are recorded.
+
+**Why:** on 2026-10-10, before travelling, the founder chose to let the agent run the preview-only database steps. [K-D4](./ledger/entries/2026-10-08-founder-delegated-decisions.md) gives the agent no PlanetScale connector, and keeps agent local-exec off while a database credential is open on the machine.
+
+**TL;DR**
+
+- **Scope:** the agent may hold one credential, for `gogocash-preview` only:
+  - It is the connection string of a role on that database.
+  - The founder creates it in the PlanetScale dashboard and stores it in the founder's macOS Keychain.
+  - It never covers `gogocash-prod`. There is still no PlanetScale MCP and no organization-wide `pscale` login.
+- **Optional, also preview-only:** a mongo-preview user limited to the preview database, as K-D6 already plans for ops-run, for the synthetic re-seed.
+- **What the agent may run with it, all under W-1 (synthetic data only):**
+  - D4-P checklist step 8: re-apply `sync-schema.sql` and `roles.sql`, then run `roles:diff`.
+  - The `pg_trgm` extension (#3026).
+  - Synthetic seeding and loads, compares, and the G5/G6 rehearsals on preview.
+- **Railway (K-D4 still open):** the agent's machine today holds a Railway login and connector that reach production. Replace them with a Railway project token scoped to the preview environment, or disconnect them. The agent does not use production variables.
+- **K-D4's local-exec rule:** amended for this one preview credential only. Every other K-D4 rule stands.
+- **Revoked if:**
+  - real customer data appears on preview (W-1)
+  - the credential is found outside the Keychain
+  - any production access is attempted
+  - 30 days pass
+
+  Revoking means deleting the role's password in PlanetScale.
+
+**No live mutation by agents:** this amendment creates no role, credential or database change.
+
