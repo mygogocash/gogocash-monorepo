@@ -913,9 +913,9 @@ describe("query validation (global ValidationPipe over FloatingWidgetQueryDto, a
     expect(await servedId(`/floating-widget?country=${"x".repeat(60)}`)).toBeNull();
     // A surrogate pair counts once, and a variation selector after a character not at all.
     expect(await servedId(`/floating-widget?country=${encodeURIComponent(`😀${"x".repeat(59)}`)}`)).toBeNull();
-    expect(await servedId(`/floating-widget?country=${encodeURIComponent(`x️${"x".repeat(59)}`)}`)).toBeNull();
+    expect(await servedId(`/floating-widget?country=${encodeURIComponent(`x\uFE0F${"x".repeat(59)}`)}`)).toBeNull();
     await expectEnvelope(
-      `/floating-widget?country=${encodeURIComponent(`x️${"x".repeat(60)}`)}`,
+      `/floating-widget?country=${encodeURIComponent(`x\uFE0F${"x".repeat(60)}`)}`,
       400,
       "country must be shorter than or equal to 60 characters",
       "/floating-widget?country=[redacted]",

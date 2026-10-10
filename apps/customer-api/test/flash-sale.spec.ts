@@ -258,7 +258,7 @@ describe("GET /flash-sale/current input (ValidationPipe over FlashSaleCurrentQue
     ["a digit", "/flash-sale/current?country=T1", false],
     ["60 characters (the MaxLength bound)", `/flash-sale/current?country=${"A".repeat(60)}`, false],
     ["31 emoji (62 UTF-16 units, 31 for validator.js)", `/flash-sale/current?country=${encodeURIComponent("😀".repeat(31))}`, false],
-    ["31 letters with VS16 (62 units, 31 counted)", `/flash-sale/current?country=${encodeURIComponent("a️".repeat(31))}`, false],
+    ["31 letters each followed by U+FE0F (62 UTF-16 units, 31 for validator.js)", `/flash-sale/current?country=${encodeURIComponent("a\uFE0F".repeat(31))}`, false],
     ["a malformed percent escape", "/flash-sale/current?country=%E0%A4%A", false],
   ])("answers none for %s", async (_label, path, queriesTable) => {
     await load(campaign());
