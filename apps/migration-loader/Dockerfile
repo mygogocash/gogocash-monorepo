@@ -12,7 +12,7 @@
 # What runs: docker/entrypoint.sh starts a loopback-only mongod with the TTL
 # monitor off, then the loader CLI (bin/migration-loader.ts) under Node type
 # stripping. The loader writes to Postgres through psql \copy, so the image
-# carries the PGDG psql 18 client and pg 8.22.0 (decision 17), and no
+# carries the PGDG psql 18 client and pg 8.23.1 (decision 17), and no
 # pg-copy-streams.
 #
 # Supply chain (scripts/migration/test/loader-image.test.mjs pins all of it):

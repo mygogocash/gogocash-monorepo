@@ -181,15 +181,17 @@ updates:
       # Major bumps stay blocked until SVGR upgrades its peer/dependency range.
       - dependency-name: "svgo"
         update-types: ["version-update:semver-major"]
-      # Vitest v5 has major breaking changes across 4 workspaces (apps/admin,
-      # apps/app, packages/analytics-schema, packages/brand-shell):
-      # clearMocks defaults to true (breaking mock-dependent test suites), inlines
-      # runner and expect packages, relocates coverage to .vitest/, and removes
-      # entry points. Major migration must be driven deliberately by engineers,
-      # not through automated weekly PR groups. Minor and patch updates remain allowed.
+      # Vitest majors are migrated deliberately, not through automated weekly PR
+      # groups: the 4 -> 5 move (2026-10-10) touched 11 workspaces and changed
+      # defaults such as clearMocks. Since Vitest 5, vite is a required peer that
+      # every vitest workspace declares itself (legacy-peer-deps=true installs no
+      # peers), so vite majors move in lockstep with vitest and stay manual too.
+      # Minor and patch updates remain allowed.
       - dependency-name: "vitest"
         update-types: ["version-update:semver-major"]
       - dependency-name: "@vitest/coverage-v8"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "vite"
         update-types: ["version-update:semver-major"]
       # React minors move with the Expo SDK, not with a weekly group. #2783
       # took react / react-dom / react-test-renderer 19.2.8 -> 19.3.0 and failed

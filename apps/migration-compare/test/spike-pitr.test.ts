@@ -580,7 +580,7 @@ test("writer then reader through the CLI: value-free JSON, a writable writer ses
     assert.equal(written.stdout.length, 1);
     const markers = parseMarkers(written.stdout[0]!);
     assert.equal(markers.length, 3);
-    assert.match(JSON.parse(written.stdout[0]!).server_version_num, /^17\d{4}$/);
+    assert.match(JSON.parse(written.stdout[0]!).server_version_num, /^18\d{4}$/);
 
     const file = join(dir, "markers.json");
     writeFileSync(file, written.stdout[0]!);

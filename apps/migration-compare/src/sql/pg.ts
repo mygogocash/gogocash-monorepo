@@ -1,5 +1,5 @@
 // The production PgConnection over one node-postgres Client (decision 17:
-// pg 8.22.0, pinned, allowed only in migration workspaces).
+// pg 8.23.1, pinned, allowed only in migration workspaces).
 //
 // The type parsers are the client's own, never pg.types.setTypeParser, so no
 // other pg user in the process is affected: int8 parses to bigint (the

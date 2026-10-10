@@ -54,7 +54,7 @@ vulnerabilities:
       only because the build stage installs the root devDependencies and the
       runtime stage copies node_modules wholesale; its sole path there is
       repomix, and the runtime command (node dist/main, with npm and npx
-      deleted) never loads repomix. prettier 3.9.8 and vite 8.1.4 also bundle
+      deleted) never loads repomix. prettier 3.9.8 and vite 8.3.2 also bundle
       braces 3.0.3 source that Trivy cannot see: @react-email/render loads
       only prettier/standalone and prettier/plugins/html, which do not contain
       it, and vite is present only for vitest. The mechanical pins live in

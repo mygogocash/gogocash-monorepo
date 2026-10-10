@@ -165,7 +165,7 @@ const BACKUP = '.depot/workflows/mongo-r2-backup.yml';
 const DRILL = '.depot/workflows/mongo-restore-drill.yml';
 const CAPTURE_PROBES = '.depot/workflows/capture-probes.yml';
 const SYNC_BRIDGE_CONFORMANCE = '.depot/workflows/sync-bridge-conformance.yml';
-// Every-PR postgres:18.6 roles/extensions/pg@8.22 proof (A1.11).
+// Every-PR postgres:18.6 roles/extensions/pg@8.23 proof (A1.11).
 const PG18_PROOF = '.depot/workflows/pg18-proof.yml';
 // PR body lint: no closing keywords / do-not-merge prose (#3009, #3103).
 const PR_BODY = '.depot/workflows/pr-body.yml';
@@ -890,7 +890,7 @@ test('sync-bridge conformance runs in its own lean, secret-free Depot workflow',
 
 test('postgres 18.6 proof runs in its own lean, secret-free Depot workflow on every PR', () => {
   // Founder 2026-10-06 11:49 ICT / A1.11: roles.sql, roles:diff, the plan
-  // CREATE EXTENSION set, and pg@8.22 must hit a real postgres:18.6 on every
+  // CREATE EXTENSION set, and pg@8.23 must hit a real postgres:18.6 on every
   // PR, not only PGlite 17.5. ci.yml may never run Docker, so this is a
   // sibling workflow with no path filter. Heavy PG18 suites stay in the
   // existing path-filtered conformance/image jobs.
@@ -1021,10 +1021,10 @@ test('postgres 18.6 proof runs in its own lean, secret-free Depot workflow on ev
   assert.match(steps[cleanup], /--filter "name=\^pg18-proof"/);
 
   assert.match(read(PG18_PROOF), /npm install --global npm@12\.0\.1/);
-  assert.ok(exists('scripts/migration/pg18-driver-smoke.mjs'), 'the pg@8.22 smoke script must exist');
+  assert.ok(exists('scripts/migration/pg18-driver-smoke.mjs'), 'the pg@8.23 smoke script must exist');
   assert.match(
     read('scripts/migration/pg18-driver-smoke.mjs'),
-    /pgVersion !== "8\.22\.0"/,
+    /pgVersion !== "8\.23\.1"/,
   );
   assert.match(
     read('scripts/migration/pg18-driver-smoke.mjs'),
@@ -1035,7 +1035,7 @@ test('postgres 18.6 proof runs in its own lean, secret-free Depot workflow on ev
   const knipRootEntry = knip.workspaces['.']?.entry ?? [];
   assert.ok(
     knipRootEntry.includes('scripts/migration/pg18-driver-smoke.mjs'),
-    'knip must enter the pg@8.22 smoke: the workflow YAML is not an import graph',
+    'knip must enter the pg@8.23 smoke: the workflow YAML is not an import graph',
   );
   assert.deepEqual(
     knip.ignoreIssues?.['scripts/migration/pg18-driver-smoke.mjs'],
@@ -5790,7 +5790,7 @@ test('the rehearsal ledger gate needs a signed PASS entry for each of G1, G2 and
 });
 
 test('the rehearsal installs only the loader closure and asserts it with the shared install-closure CLI', () => {
-  // pg 8.22.0 (decision 17, this workspace only), bson for the archive reader
+  // pg 8.23.1 (decision 17, this workspace only), bson for the archive reader
   // and ajv for validateContract are the runtime needs: no root workspace and
   // no lifecycle scripts. The CLI derives the exact installed set, including
   // what npm keeps under --omit=dev, from package-lock.json, and denies PGlite,
@@ -5809,9 +5809,9 @@ test('the rehearsal installs only the loader closure and asserts it with the sha
   ]);
 
   const lock = JSON.parse(read('package-lock.json'));
-  assert.equal(JSON.parse(read('apps/migration-loader/package.json')).dependencies?.pg, '8.22.0');
-  assert.deepEqual(lock.packages['apps/migration-loader'].dependencies, { pg: '8.22.0' });
-  assert.equal(lock.packages['node_modules/pg'].version, '8.22.0');
+  assert.equal(JSON.parse(read('apps/migration-loader/package.json')).dependencies?.pg, '8.23.1');
+  assert.deepEqual(lock.packages['apps/migration-loader'].dependencies, { pg: '8.23.1' });
+  assert.equal(lock.packages['node_modules/pg'].version, '8.23.1');
   assert.deepEqual(lock.packages['packages/data-model'].dependencies, { bson: '7.3.1' });
   assert.deepEqual(lock.packages['packages/db'].dependencies, { ajv: lock.packages['node_modules/ajv'].version });
 });
@@ -7342,7 +7342,7 @@ test('pg is allowed only in migration workspaces (decision 17)', () => {
   }
   const bridge = JSON.parse(read('apps/sync-bridge/package.json'));
   assert.equal(bridge.name, '@gogocash/sync-bridge');
-  assert.deepEqual(bridge.dependencies, { mongodb: '7.5.0', pg: '8.22.0' });
+  assert.deepEqual(bridge.dependencies, { mongodb: '7.5.0', pg: '8.23.1' });
   // Extended 2026-10-10 (Route A): the Workers API reaches Postgres through
   // Hyperdrive with the same driver, at the same exact version, so the repo
   // never carries two.
@@ -7401,12 +7401,12 @@ test('ci.yml, pre-push and knip gate the migration-compare workspace (#3017)', (
   assert.deepEqual(workspace?.entry, ['bin/migration-compare.ts', 'bin/migration-compare-nightly.ts', 'test/**/*.test.ts']);
   assert.deepEqual(workspace?.project, ['bin/**/*.ts', 'src/**/*.ts', 'test/**/*.ts']);
 
-  // Decision 17: pg 8.22.0 pinned exactly, and the compare never connects to
+  // Decision 17: pg 8.23.1 pinned exactly, and the compare never connects to
   // Mongo, so it has no mongodb dependency at all.
   const manifest = JSON.parse(read('apps/migration-compare/package.json'));
   assert.equal(manifest.name, '@gogocash/migration-compare');
   assert.equal(manifest.private, true);
-  assert.equal(manifest.dependencies?.pg, '8.22.0');
+  assert.equal(manifest.dependencies?.pg, '8.23.1');
   for (const section of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']) {
     assert.equal(manifest[section]?.mongodb, undefined, `migration-compare must not depend on mongodb (${section})`);
   }

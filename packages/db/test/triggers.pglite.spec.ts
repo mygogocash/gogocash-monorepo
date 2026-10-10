@@ -14,7 +14,7 @@ import {
 } from "../src/ddl/triggers.ts";
 import { contract, OBJECT_ID, path } from "./fixtures.ts";
 
-// The §4.2 write rules on PostgreSQL 18 (PGlite 0.3.16): the presence trigger
+// The §4.2 write rules on PostgreSQL 18 (PGlite 0.5.8): the presence trigger
 // on every table, the append-only triggers that replace the terms_decisions
 // and pdpa-consent pre-hooks, and the immutable-prop trigger generator. The
 // superuser is a member of every role, so every exemption test SETs ROLE to a

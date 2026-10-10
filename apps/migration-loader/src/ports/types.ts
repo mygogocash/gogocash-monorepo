@@ -1,6 +1,6 @@
 // The loader port (#3022): the one seam between the loader and a Postgres
 // target. The production adapter (./psql.ts) streams COPY through
-// `psql \copy`; the test adapter (./pglite.ts) loads PGlite 0.3.16 in
+// `psql \copy`; the test adapter (./pglite.ts) loads PGlite 0.5.8 in
 // process. Both report failures as a PortError that carries a code and a
 // SQLSTATE only, never server text, because a server message can quote a row.
 

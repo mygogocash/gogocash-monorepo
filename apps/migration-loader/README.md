@@ -8,7 +8,7 @@ order, then builds the post-load constraints and reports what it did. A
 D3 runbook from measured timings.
 
 Nothing here has run against a real archive or a real database. The proof is
-the synthetic #3029 archive on PGlite 0.3.16 (`test/load.e2e.test.ts`).
+the synthetic #3029 archive on PGlite 0.5.8 (`test/load.e2e.test.ts`).
 Rehearsals on production archives wait for the gates listed in #3022.
 
 ## Commands
@@ -43,7 +43,7 @@ node bin/migration-loader.ts apply-uniques --archive <path|-> --expect-db <db> \
 | `--archive` | The archive, gzipped or not; `-` reads stdin. Required. |
 | `--archive-key` | The archive's final R2 key. Required for `--target psql`. Its UTC stamp must be later than the last ledgered purge or backfill (`scripts/migration/lib/archive-age.mjs`). |
 | `--expect-db` | The application database. Only its collections get their code contracts; `admin`, `config` and `local` are refused. Required. |
-| `--target` | `pglite` (in process, for tests and timing) or `psql` (production: `psql \copy` plus pg 8.22.0, connection from the libpq `PG*` environment only). Required. |
+| `--target` | `pglite` (in process, for tests and timing) or `psql` (production: `psql \copy` plus pg 8.23.1, connection from the libpq `PG*` environment only). Required. |
 | `--register` | The register export; default `docs/migration/disposition-register.json`. |
 | `--register-status` | `signed` (default) refuses any row still `proposed`; `any` is for synthetic runs. |
 | `--hmac-key-file` | The key for `hmac` rows: mode 0600, at least 64 hex characters. |
@@ -176,5 +176,5 @@ npm test -w @gogocash/migration-loader
 npm run typecheck -w @gogocash/migration-loader
 ```
 
-The tests use PGlite 0.3.16 and the synthetic archive only; nothing touches
+The tests use PGlite 0.5.8 and the synthetic archive only; nothing touches
 the network or a real database.

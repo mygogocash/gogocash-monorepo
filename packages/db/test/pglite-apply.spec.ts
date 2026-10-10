@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Contract, ContractPath } from "../src/contract.ts";
 import { emitContract } from "../src/ddl/emit.ts";
 
-// The draft DDL applied to real Postgres (PGlite 0.3.16 is PostgreSQL 17.5),
+// The draft DDL applied to real Postgres (PGlite 0.5.8 is PostgreSQL 18.3),
 // so the sparse-unique and presence semantics are proven, not just printed.
 
 function path(
@@ -76,12 +76,12 @@ afterAll(async () => {
   await db.close();
 });
 
-describe("draft DDL on Postgres 17", () => {
-  it("runs on PostgreSQL 17", async () => {
+describe("draft DDL on Postgres 18", () => {
+  it("runs on PostgreSQL 18", async () => {
     const { rows } = await db.query<{ v: string }>(
       "SELECT current_setting('server_version_num') AS v",
     );
-    expect(Number(rows[0]!.v)).toBeGreaterThanOrEqual(170000);
+    expect(Number(rows[0]!.v)).toBeGreaterThanOrEqual(180000);
   });
 
   it("refuses an id that is not 24 lowercase hex characters", async () => {

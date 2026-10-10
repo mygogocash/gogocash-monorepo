@@ -24,7 +24,7 @@ import { contract, index, OBJECT_ID, path } from "./fixtures.ts";
 
 // Index parity (#3026): Mongo index definitions, from the code contracts or a
 // definitions-only live baseline, against the indexes Postgres actually holds
-// once the DDL is applied to PGlite 0.3.16 (PostgreSQL 17.5).
+// once the DDL is applied to PGlite 0.5.8 (PostgreSQL 18.3).
 
 const ROOT = resolve(import.meta.dirname, "..");
 const DRAFT = join(ROOT, "ddl/draft");

@@ -11,10 +11,10 @@ import {
 } from "../src/roles/bridge-rw-grants.ts";
 
 // The G3 role manifest (#3024): static guards over roles.sql and
-// provider-roles.json, then the manifest applied to PGlite 0.3.16
-// (PostgreSQL 17.5), twice, as a superuser and as a non-superuser creator.
+// provider-roles.json, then the manifest applied to PGlite 0.5.8
+// (PostgreSQL 18.3), twice, as a superuser and as a non-superuser creator.
 // Production is Postgres 18.6; the every-PR real-engine proof is
-// .depot/workflows/pg18-proof.yml. PGlite pg_* names are a subset of the
+// .depot/workflows/pg18-proof.yml. PGlite's pg_* names are exactly the
 // postgresql allowlist (Postgres 18 adds pg_signal_autovacuum_worker).
 
 const ROOT = resolve(import.meta.dirname, "..");
@@ -843,7 +843,7 @@ const postgresMemberships = (): MemberRow[] =>
 const byPair = (a: MemberRow, b: MemberRow) =>
   `${a.role}\u0000${a.member}`.localeCompare(`${b.role}\u0000${b.member}`);
 
-describe("roles.sql on PostgreSQL 17 as the bootstrap superuser", () => {
+describe("roles.sql on PostgreSQL 18 as the bootstrap superuser", () => {
   const db = new PGlite();
   let first: Awaited<ReturnType<typeof snapshot>>;
   let second: Awaited<ReturnType<typeof snapshot>>;
@@ -870,7 +870,7 @@ describe("roles.sql on PostgreSQL 17 as the bootstrap superuser", () => {
     expect(extra).toEqual([]);
   });
 
-  it("PGlite PostgreSQL 17 predefined roles are a subset of the postgresql allowlist", () => {
+  it("PGlite PostgreSQL 18 predefined roles are exactly the postgresql allowlist", () => {
     const predefined = first.roles
       .map((r) => r.rolname)
       .filter((n) => n.startsWith("pg_"));
@@ -882,7 +882,7 @@ describe("roles.sql on PostgreSQL 17 as the bootstrap superuser", () => {
     }
     expect(allowlisted).toContain("pg_signal_autovacuum_worker");
     const pgliteMissing = allowlisted.filter((n) => !predefined.includes(n));
-    expect(pgliteMissing).toEqual(["pg_signal_autovacuum_worker"]);
+    expect(pgliteMissing).toEqual([]);
   });
 
   it("gives every manifest role only its listed login attribute", () => {
