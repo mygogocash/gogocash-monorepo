@@ -29,7 +29,12 @@ After step 1, create **one Cloudflare API token** with the account permission Wo
 
 - Store it only as the Depot secrets `CLOUDFLARE_WORKERS_PREVIEW_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
 - They are used by `.depot/workflows/workers-deploy.yml` (#3423). That workflow is dispatch-only and verifies `main` and provenance before the token is readable. It runs `wrangler versions upload --tag <sha>`, which never attaches traffic.
-- Worker secrets (the gateway's edge proof, the admin's API URL, session URL and session secret) go through `scripts/cloudflare-apply-secrets.sh` (#3424). It reads a gitignored file and passes values on stdin only.
+- Worker secrets go through `scripts/cloudflare-apply-secrets.sh` (#3424). It reads a gitignored file and passes values on stdin only. They are:
+  - the gateway's edge proof
+  - the admin's session URL and session secret
+  - the synthetic API's sign-in password (D2)
+
+  The admin takes no API URL: on Workers its only upstream is the synthetic API Worker's binding.
 
 ## 3. Decisions (approved 2026-10-10)
 
