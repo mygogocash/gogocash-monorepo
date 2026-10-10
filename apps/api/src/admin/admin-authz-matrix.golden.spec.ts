@@ -162,6 +162,45 @@ describe('admin authorization golden matrix (migration S1, W1)', () => {
       },
       headers: {},
     });
+    // admin_roles unreadable: the custom role's lookup runs and rejects, so 500 ...
+    expect(
+      find(
+        'PUT /admin/flash-sales/{id}|web|role=custom[banner:manage]|row=admin_roles:read-error|env=default',
+      ).expect,
+    ).toEqual({
+      outcome: 'deny',
+      status: 500,
+      body: {
+        statusCode: 500,
+        message: 'Internal server error',
+        path: '/admin/flash-sales/{id}',
+      },
+      headers: {},
+    });
+    // ... and an op that never looks a custom role up is refused 403 as without the read.
+    expect(
+      find(
+        'GET /admin/market-availability|web|role=custom[banner:manage+banner:view+brands:manage]|row=admin_roles:read-error|env=default',
+      ).expect,
+    ).toMatchObject({ outcome: 'deny', status: 403 });
+    // The subject is checked before the row is read: a malformed id is 401 even when the read fails.
+    expect(
+      find(
+        'GET /admin/home-layout|web|token=sub:not-an-objectid|role=superadmin|row=read-error|env=default',
+      ).expect,
+    ).toMatchObject({ outcome: 'deny', status: 401 });
+    // A string subject is what matches; a number or an array is not. An array of the id stringifies to it (String(sub)), so it passes.
+    expect(
+      find(
+        'GET /admin/home-layout|web|token=sub:array-of-id|role=superadmin|row=ok|env=default',
+      ).expect.outcome,
+    ).toBe('allow');
+    // HEAD reaches the GET handler and is a safe read: it passes wherever GET does.
+    expect(
+      find(
+        'GET /admin/home-layout|web|method=HEAD|role=superadmin|row=ok|env=default',
+      ).expect.outcome,
+    ).toBe('allow');
   });
 
   it('assumes no global guard or filter outside AppModule metadata', () => {

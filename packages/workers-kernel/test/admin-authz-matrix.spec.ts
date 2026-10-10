@@ -29,7 +29,8 @@ interface MatrixCase {
   readonly env: AdminAuthzEnv;
   readonly db: {
     readonly useradmin: "missing" | "read-error" | AdminRow;
-    readonly adminRoles: readonly { readonly roleId: string; readonly system: boolean; readonly permissions: readonly string[] }[];
+    /** "read-error": the admin_roles read rejects. */
+    readonly adminRoles: "read-error" | readonly { readonly roleId: string; readonly system: boolean; readonly permissions: readonly string[] }[];
   };
   readonly expect: AdminAuthzResult;
 }
@@ -82,6 +83,7 @@ const readAdminFor =
 const readCustomRoleFor =
   (entry: MatrixCase) =>
   async (roleId: string): Promise<CustomAdminRole | null> => {
+    if (entry.db.adminRoles === "read-error") throw new Error("matrix: simulated admin_roles read failure");
     const row = entry.db.adminRoles.find((candidate) => candidate.roleId === roleId && candidate.system === false);
     return row ? { system: row.system, permissions: [...row.permissions] } : null;
   };
@@ -98,7 +100,7 @@ describe("admin authorization golden matrix (recorded from Nest, replayed throug
     }
   });
 
-  it("given the manifest > then every op runs only the guards the port models, and each case names its op's method and path", () => {
+  it("given the manifest > then every op runs only the guards the port models, and each case names its op's path and method (HEAD only on a GET)", () => {
     for (const route of roleGated) {
       expect(route.guards.slice(0, 2), route.op).toEqual(["AuthAdminGuard", "RolesGuard"]);
       expect(new Set(route.guards), route.op).toEqual(new Set(["AuthAdminGuard", "RolesGuard"]));
@@ -106,7 +108,9 @@ describe("admin authorization golden matrix (recorded from Nest, replayed throug
     }
     for (const entry of matrix.cases) {
       const route = routeByIndex.get(entry.op.index);
-      expect([route?.method, route?.path, entry.request.method], entry.id).toEqual([entry.op.method, entry.op.path, entry.op.method]);
+      // Express sends HEAD to a GET handler; no other method is replayed for a route.
+      const method = entry.request.method === "HEAD" && entry.op.method === "GET" ? "GET" : entry.request.method;
+      expect([route?.method, route?.path, method], entry.id).toEqual([entry.op.method, entry.op.path, entry.op.method]);
     }
   });
 

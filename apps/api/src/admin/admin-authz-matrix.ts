@@ -3,6 +3,7 @@ import path from 'node:path';
 
 import {
   ForbiddenException,
+  HttpException,
   RequestMethod,
   type CanActivate,
   type DynamicModule,
@@ -29,7 +30,7 @@ import {
 } from '@nestjs/core/internal';
 import { JwtService } from '@nestjs/jwt';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
-import { Mongoose, Types } from 'mongoose';
+import { Error as MongooseError, Mongoose, Types } from 'mongoose';
 
 import { MaintenanceGuard } from '../common/maintenance.guard';
 import { SanitisedExceptionFilter } from '../common/sanitised-exception.filter';
@@ -92,6 +93,8 @@ type ManifestRoute = {
   handler: string;
   classification: string;
   guards: string[];
+  /** The v2 admin facts Nest's booted container recorded; null without AuthAdminGuard. */
+  admin: { money_approval: string | null; role_service: boolean | null } | null;
 };
 
 function fail(code: string): never {
@@ -286,37 +289,100 @@ function harnessFault(state: IoState, code: string): never {
   throw new Error(code);
 }
 
-function useradminConnection(state: IoState) {
-  return {
-    collection(name: string) {
-      if (name !== USER_ADMIN_COLLECTION) {
-        harnessFault(state, 'UNEXPECTED_COLLECTION');
+/**
+ * A read the case says fails. The stubs throw it where the database would reject:
+ * the useradmins read (the guard answers 503) and the admin_roles read (no guard
+ * catches it, so the filter answers 500).
+ */
+class SimulatedReadFailure extends Error {
+  override readonly name = 'SimulatedReadFailure';
+}
+
+/**
+ * Wraps an object the guards or the filter reach through. It answers only the
+ * members the matrix models; any other read or write is a harness fault, so the
+ * run fails instead of recording whatever a stub happens to answer. Symbols
+ * (inspection, iteration) pass through.
+ */
+function modelled<T extends object>(
+  state: IoState,
+  name: string,
+  target: T,
+  members: readonly string[],
+): T {
+  const allowed = new Set<PropertyKey>(members);
+  return new Proxy(target, {
+    get(object, property, receiver) {
+      if (typeof property !== 'symbol' && !allowed.has(property)) {
+        harnessFault(state, `UNMODELLED_${name}.${property}`);
       }
-      return {
-        // Mongo semantics for the guard's call: match on `_id`, inclusion
-        // projection, `_id` always returned.
-        async findOne(
-          filter: { _id: Types.ObjectId },
-          options: { projection: Record<string, 1> },
-        ) {
-          const row = state.db.useradmin;
-          if (row === 'read-error') {
-            throw new Error('matrix: simulated useradmins read failure');
-          }
-          if (row === 'missing') return null;
-          const id = new Types.ObjectId(row._id);
-          if (!id.equals(filter._id)) return null;
-          const projected: Record<string, unknown> = { _id: id };
-          for (const field of Object.keys(options.projection)) {
-            if (field in row) {
-              projected[field] = row[field as keyof MatrixAdminRow];
-            }
-          }
-          return projected;
-        },
-      };
+      return Reflect.get(object, property, receiver);
     },
-  };
+    set(object, property, value, receiver) {
+      if (typeof property !== 'symbol' && !allowed.has(property)) {
+        harnessFault(state, `UNMODELLED_${name}.${property}`);
+      }
+      return Reflect.set(object, property, value, receiver);
+    },
+  });
+}
+
+function useradminConnection(state: IoState) {
+  return modelled(
+    state,
+    'CONNECTION',
+    {
+      collection(name: string) {
+        if (name !== USER_ADMIN_COLLECTION) {
+          harnessFault(state, 'UNEXPECTED_COLLECTION');
+        }
+        return modelled(
+          state,
+          'USERADMIN_COLLECTION',
+          {
+            // Mongo semantics for the guard's call: match on `_id`, inclusion
+            // projection, `_id` always returned.
+            async findOne(
+              filter: { _id: Types.ObjectId },
+              options: { projection: Record<string, 1> },
+            ) {
+              // The guard asks by an ObjectId `_id`, with an inclusion projection, and nothing else.
+              if (
+                Object.keys(filter).join() !== '_id' ||
+                !(filter._id instanceof Types.ObjectId)
+              ) {
+                harnessFault(state, 'UNMODELLED_USERADMIN_FILTER');
+              }
+              if (
+                Object.keys(options).join() !== 'projection' ||
+                Object.values(options.projection).some((value) => value !== 1)
+              ) {
+                harnessFault(state, 'UNMODELLED_USERADMIN_PROJECTION');
+              }
+              const row = state.db.useradmin;
+              if (row === 'read-error') {
+                throw new SimulatedReadFailure(
+                  'matrix: simulated useradmins read failure',
+                );
+              }
+              if (row === 'missing') return null;
+              const id = new Types.ObjectId(row._id);
+              if (!id.equals(filter._id)) return null;
+              const projected: Record<string, unknown> = { _id: id };
+              for (const field of Object.keys(options.projection)) {
+                if (field in row) {
+                  projected[field] = row[field as keyof MatrixAdminRow];
+                }
+              }
+              return projected;
+            },
+          },
+          ['findOne'],
+        );
+      },
+    },
+    ['collection'],
+  );
 }
 
 /**
@@ -333,34 +399,62 @@ function adminRoleModel(state: IoState) {
     AdminRoleRecord.name,
     AdminRoleRecordSchema,
   );
-  return {
-    // AdminRoleService.permissionsForRole: findOne({ roleId, system: false })
-    // .lean().exec(). Equality on both cast fields, first row in array order.
-    findOne(filter: Record<string, unknown>) {
-      const query = offline.findOne(filter);
-      return {
-        lean: () => ({
-          exec: async () => {
-            const cast = query.cast(offline) as {
-              roleId?: unknown;
-              system?: unknown;
-            };
-            if (
-              typeof cast.roleId !== 'string' ||
-              typeof cast.system !== 'boolean'
-            ) {
-              harnessFault(state, 'UNSUPPORTED_ADMIN_ROLES_FILTER');
-            }
-            const row = state.db.adminRoles.find(
-              (entry) =>
-                entry.roleId === cast.roleId && entry.system === cast.system,
-            );
-            return row ? { ...row, permissions: [...row.permissions] } : null;
+  return modelled(
+    state,
+    'ADMIN_ROLE_MODEL',
+    {
+      // AdminRoleService.permissionsForRole: findOne({ roleId, system: false })
+      // .lean().exec(). Equality on both cast fields, first row in array order.
+      findOne(filter: Record<string, unknown>) {
+        if (Object.keys(filter).sort().join() !== 'roleId,system') {
+          harnessFault(state, 'UNMODELLED_ADMIN_ROLES_FILTER');
+        }
+        const query = offline.findOne(filter);
+        return modelled(
+          state,
+          'ADMIN_ROLE_QUERY',
+          {
+            lean: () =>
+              modelled(
+                state,
+                'ADMIN_ROLE_LEAN',
+                {
+                  exec: async () => {
+                    const cast = query.cast(offline) as {
+                      roleId?: unknown;
+                      system?: unknown;
+                    };
+                    if (
+                      typeof cast.roleId !== 'string' ||
+                      typeof cast.system !== 'boolean'
+                    ) {
+                      harnessFault(state, 'UNSUPPORTED_ADMIN_ROLES_FILTER');
+                    }
+                    const roles = state.db.adminRoles;
+                    if (roles === 'read-error') {
+                      throw new SimulatedReadFailure(
+                        'matrix: simulated admin_roles read failure',
+                      );
+                    }
+                    const row = roles.find(
+                      (entry) =>
+                        entry.roleId === cast.roleId &&
+                        entry.system === cast.system,
+                    );
+                    return row
+                      ? { ...row, permissions: [...row.permissions] }
+                      : null;
+                  },
+                },
+                ['exec'],
+              ),
           },
-        }),
-      };
+          ['lean'],
+        );
+      },
     },
-  };
+    ['findOne'],
+  );
 }
 
 /**
@@ -527,7 +621,8 @@ function prepareRoutes(
     ) {
       fail('MANIFEST_GUARDS_MISMATCH');
     }
-    // One instance per guard class per module, as Nest's injectables are.
+    // One instance per guard class per route. These guards hold no per-request
+    // state, so this behaves as Nest's per-module instances do for them.
     const instances = new Map<unknown, CanActivate>();
     const routeGuards = routeGuardTypes.map((guard) => {
       if (typeof guard !== 'function') fail('UNSUPPORTED_GUARD_INSTANCE');
@@ -539,6 +634,22 @@ function prepareRoutes(
       }
       return instances.get(guard);
     });
+    // The harness does not model @MoneyApproval: a route that gains it must fail here, not record an answer without it.
+    if (!route.admin) fail('MANIFEST_ADMIN_FACTS_MISSING');
+    if (route.admin.money_approval !== null)
+      fail('MONEY_APPROVAL_NOT_MODELLED');
+    // Whether RolesGuard got AdminRoleService is this harness's own copy of Nest's
+    // injection (lookupProvider above). Nest's booted container recorded it in the
+    // manifest, so the two must agree for every route.
+    const rolesGuard = routeGuards.find(
+      (guard) => guard instanceof RolesGuard,
+    ) as RolesGuard | undefined;
+    const roleServiceInjected = rolesGuard
+      ? (rolesGuard as unknown as { adminRoles?: unknown })
+          .adminRoles instanceof AdminRoleService
+      : null;
+    if (roleServiceInjected !== route.admin.role_service)
+      fail('ROLE_SERVICE_MISMATCH');
     const permissions =
       injector.reflector.getAllAndOverride<string[] | undefined>(
         PERMISSIONS_KEY,
@@ -579,6 +690,27 @@ class RecordingResponse {
   }
 }
 
+/** The request object the guards read: method, url, the headers, and request.user once a guard sets it. */
+type RecordedRequest = {
+  method: string;
+  url: string;
+  headers: Record<string, string>;
+  user?: unknown;
+};
+
+/**
+ * The failures a guard may raise into the filter: Nest's HTTP exceptions, the
+ * stubs' read failures, and mongoose's cast of a role id it cannot cast (the
+ * API answers that 500, as the matrix records).
+ */
+function isModelledFailure(error: unknown): boolean {
+  return (
+    error instanceof HttpException ||
+    error instanceof SimulatedReadFailure ||
+    error instanceof MongooseError.CastError
+  );
+}
+
 async function runCase(
   prepared: PreparedRoute,
   input: PlannedCase,
@@ -594,20 +726,27 @@ async function runCase(
   }
   // The request URL is the manifest path template itself, so a refusal's
   // `path` is reproducible from `op.path` alone (README).
-  const request: {
-    method: string;
-    url: string;
-    headers: Record<string, string>;
-    user?: unknown;
-  } = {
-    method: input.request.method,
-    url: prepared.route.path,
-    headers:
-      input.request.authorization === null
-        ? {}
-        : { authorization: input.request.authorization },
-  };
-  const response = new RecordingResponse();
+  const request: RecordedRequest = modelled(
+    state,
+    'REQUEST',
+    {
+      method: input.request.method,
+      url: prepared.route.path,
+      headers:
+        input.request.authorization === null
+          ? {}
+          : { authorization: input.request.authorization },
+    },
+    ['method', 'url', 'headers', 'user'],
+  );
+  const response = modelled(state, 'RESPONSE', new RecordingResponse(), [
+    'statusCode',
+    'headers',
+    'body',
+    'setHeader',
+    'status',
+    'json',
+  ]);
   const args = [request, response, () => undefined];
   let refusal: MatrixExpectation | undefined;
   try {
@@ -621,6 +760,14 @@ async function runCase(
     );
     if (!allowed) throw new ForbiddenException(FORBIDDEN_MESSAGE);
   } catch (error: unknown) {
+    // Only an HTTP exception from Nest's guards, or a failure the stubs model,
+    // may be recorded as a refusal. Anything else is a status no guard decided.
+    if (state.fault) fail(state.fault);
+    if (!isModelledFailure(error)) {
+      fail(
+        `UNEXPECTED_GUARD_ERROR:${error instanceof Error ? error.name : typeof error}`,
+      );
+    }
     // RouterProxy.createProxy.
     // The filter takes anything thrown (bare @Catch()); the type is nominal.
     exceptions.next(error as Error, new ExecutionContextHost(args));

@@ -20,18 +20,40 @@ export const MATRIX_TEST_SECRET = 'test-admin-secret-do-not-use';
 /** Fixed clock (seconds). Every token's iat/exp is relative to it. */
 export const MATRIX_NOW = 1_790_000_000;
 
+/** Every source file whose text decides a recorded answer, or the inputs a case reads. */
 export const ADMIN_AUTHZ_MATRIX_GENERATED_FROM = [
   'apps/api/src/common/maintenance.guard.ts',
+  'apps/api/src/common/maintenance-mode.ts',
   'apps/api/src/admin/jwt-auth-admin.guard.ts',
   'apps/api/src/admin/roles.guard.ts',
+  'apps/api/src/admin/money-approval.ts',
+  'apps/api/src/admin/admin-native-write-capability.ts',
+  'apps/api/src/admin/permissions.decorator.ts',
   'apps/api/src/admin/roles/admin-role.service.ts',
+  'apps/api/src/admin/roles/admin-role.schema.ts',
+  'apps/api/src/admin/roles/built-in-admin-roles.ts',
+  'apps/api/src/admin/user-admin/schemas/user-admin.schema.ts',
+  'apps/api/src/admin/session/admin-session.service.ts',
   'apps/api/src/common/sanitised-exception.filter.ts',
   'apps/api/src/app.module.ts',
+  'apps/api/src/admin/admin.controller.ts',
+  'apps/api/src/app-chrome/admin-app-chrome.controller.ts',
+  'apps/api/src/app-open-popup/app-open-popup-admin.controller.ts',
+  'apps/api/src/auth-provider-availability/admin-auth-provider-availability.controller.ts',
+  'apps/api/src/countries/admin-countries.controller.ts',
+  'apps/api/src/flash-sale/flash-sale-admin.controller.ts',
+  'apps/api/src/floating-widget/floating-widget-admin.controller.ts',
+  'apps/api/src/home-layout/admin-home-layout.controller.ts',
+  'apps/api/src/market-availability/admin-market-availability.controller.ts',
   'packages/api-contract/waves.json',
   'packages/api-contract/route-manifest.json',
 ].join(', ');
 
-/** The only environment the guards read, besides the signing secret. */
+/**
+ * The only environment the guards read, besides the signing secret. Every key
+ * is unset before each case: WITHDRAW_APPROVAL_ACCOUNTANT_ONLY is read by the
+ * @MoneyApproval branch, which no W1 op declares, so it is pinned unset.
+ */
 export const MATRIX_ENV_KEYS = [
   'MAINTENANCE_MODE_ENABLED',
   'MAINTENANCE_RETRY_AFTER_SECONDS',
@@ -42,6 +64,7 @@ export const MATRIX_ENV_KEYS = [
   'ADMIN_NATIVE_WRITES_ENABLED',
   'ADMIN_NATIVE_WRITE_CAPABILITIES',
   'ADMIN_MCP_WRITES_ENABLED',
+  'WITHDRAW_APPROVAL_ACCOUNTANT_ONLY',
 ] as const;
 /** Set by the harness to MATRIX_TEST_SECRET for the run. */
 export const MATRIX_SECRET_ENV_KEY = 'JWT_ADMIN_SECRET';
@@ -80,7 +103,8 @@ export type AdminAuthzMatrixCase = {
   env: MatrixEnv;
   db: {
     useradmin: 'missing' | 'read-error' | MatrixAdminRow;
-    adminRoles: MatrixAdminRoleRow[];
+    /** 'read-error': the admin_roles read rejects. */
+    adminRoles: MatrixAdminRoleRow[] | 'read-error';
   };
   expect: MatrixExpectation;
 };
@@ -209,6 +233,7 @@ const ENV_LABELS: Record<MatrixEnvKey, string> = {
   ADMIN_NATIVE_WRITES_ENABLED: 'native-writes',
   ADMIN_NATIVE_WRITE_CAPABILITIES: 'native-caps',
   ADMIN_MCP_WRITES_ENABLED: 'mcp-writes',
+  WITHDRAW_APPROVAL_ACCOUNTANT_ONLY: 'withdraw-accountant',
 };
 
 function envLabel(env: MatrixEnv): string {
@@ -224,6 +249,8 @@ function envLabel(env: MatrixEnv): string {
 
 type Variant = {
   channel: Channel | 'none';
+  /** The request method when it is not the route's own: HEAD, which Express sends to a GET handler. */
+  method?: 'HEAD';
   token?: string;
   role: string;
   claim?: string;
@@ -231,7 +258,7 @@ type Variant = {
   env?: MatrixEnv;
   authorization: string | null;
   useradmin?: AdminAuthzMatrixCase['db']['useradmin'];
-  adminRoles?: MatrixAdminRoleRow[];
+  adminRoles?: MatrixAdminRoleRow[] | 'read-error';
 };
 
 function roleLabel(role: string | null | undefined): string {
@@ -324,6 +351,16 @@ function planVariants(
     useradmin: adminRow(` ${CUSTOM_ROLE_ID} `),
     adminRoles: [customRole(held)],
   });
+  // admin_roles unreadable: a lookup that runs rejects, so the API answers 500;
+  // an op that never looks a custom role up answers as it does without the read.
+  add({
+    channel: 'web',
+    role: heldLabel,
+    row: 'admin_roles:read-error',
+    authorization: webAs(CUSTOM_ROLE_ID),
+    useradmin: adminRow(CUSTOM_ROLE_ID),
+    adminRoles: 'read-error',
+  });
 
   // A signed `permissions` claim (issued tokens carry none): it replaces the
   // admin_roles lookup for custom roles and never lifts a built-in role.
@@ -387,6 +424,14 @@ function planVariants(
       role: lackingLabel,
       claim: 'permissions(string)',
       value: held.join(','),
+      adminRoles: [customRole([UNRELATED_PERMISSION])],
+      dbRole: CUSTOM_ROLE_ID,
+    },
+    // Strings and non-strings: only the strings count, and they replace the lookup.
+    {
+      role: lackingLabel,
+      claim: `permissions[${held.join('+')}+7]`,
+      value: [...held, 7],
       adminRoles: [customRole([UNRELATED_PERMISSION])],
       dbRole: CUSTOM_ROLE_ID,
     },
@@ -538,6 +583,9 @@ function planVariants(
     { token: 'sub:uppercase-hex', sub: ADMIN_ID.toUpperCase() },
     { token: 'sub:padded', sub: `  ${ADMIN_ID}  ` },
     { token: 'sub:other-admin', sub: OTHER_ADMIN_ID },
+    // Not strings: a stringified id is still the id (String(sub)), anything else is not.
+    { token: 'sub:array-of-id', sub: [ADMIN_ID] },
+    { token: 'sub:object-with-id', sub: { id: ADMIN_ID } },
   ];
   for (const subject of subjects) {
     add({
@@ -548,6 +596,15 @@ function planVariants(
       useradmin: adminRow('superadmin'),
     });
   }
+  // The subject is checked before the row is read: an invalid id is 401 even when the read would fail.
+  add({
+    channel: 'web',
+    token: 'sub:not-an-objectid',
+    role: 'superadmin',
+    row: 'read-error',
+    authorization: webAs('superadmin', { sub: 'not-an-object-id' }),
+    useradmin: 'read-error',
+  });
 
   // Row state and session_version.
   add({
@@ -666,6 +723,23 @@ function planVariants(
       role: 'superadmin',
       env: on,
       authorization: as('superadmin', { session_generation: ABSENT }),
+      useradmin: adminRow('superadmin'),
+    });
+    // Only a string generation can match; a number or an array is off, though it stringifies to the generation.
+    add({
+      channel,
+      token: 'generation:number',
+      role: 'superadmin',
+      env: on,
+      authorization: as('superadmin', { session_generation: 7 }),
+      useradmin: adminRow('superadmin'),
+    });
+    add({
+      channel,
+      token: 'generation:array',
+      role: 'superadmin',
+      env: on,
+      authorization: as('superadmin', { session_generation: [generation] }),
       useradmin: adminRow('superadmin'),
     });
 
@@ -824,6 +898,34 @@ function planVariants(
     authorization: bearer(claims('mcp', 'superadmin')),
     useradmin: adminRow('superadmin'),
   });
+
+  // HEAD: Express routes it to a GET handler, so the guards see HEAD. It is a
+  // safe read to MaintenanceGuard and to the operation check, like GET.
+  if (route.method === 'GET') {
+    add({
+      channel: 'web',
+      method: 'HEAD',
+      role: 'superadmin',
+      authorization: webAs('superadmin'),
+      useradmin: adminRow('superadmin'),
+    });
+    add({
+      channel: 'none',
+      method: 'HEAD',
+      token: 'absent',
+      role: 'superadmin',
+      authorization: null,
+      useradmin: adminRow('superadmin'),
+    });
+    add({
+      channel: 'web',
+      method: 'HEAD',
+      role: 'superadmin',
+      env: maintenanceOn,
+      authorization: webAs('superadmin'),
+      useradmin: adminRow('superadmin'),
+    });
+  }
   return variants;
 }
 
@@ -831,6 +933,7 @@ function caseId(route: MatrixPlanRoute, variant: Variant): string {
   return [
     route.op,
     variant.channel,
+    ...(variant.method ? [`method=${variant.method}`] : []),
     ...(variant.token ? [`token=${variant.token}`] : []),
     `role=${variant.role}`,
     ...(variant.claim ? [`claim=${variant.claim}`] : []),
@@ -846,7 +949,10 @@ export function planAdminAuthzCases(
 ): PlannedCase[] {
   return planVariants(route, allW1Permissions).map((variant) => ({
     id: caseId(route, variant),
-    request: { method: route.method, authorization: variant.authorization },
+    request: {
+      method: variant.method ?? route.method,
+      authorization: variant.authorization,
+    },
     env: variant.env ?? {},
     db: {
       useradmin: variant.useradmin ?? adminRow('superadmin'),
