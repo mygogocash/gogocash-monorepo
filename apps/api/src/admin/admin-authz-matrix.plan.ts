@@ -34,10 +34,15 @@ export const MATRIX_NOW = 1_790_000_000;
  * request, the response and each I/O read; and the guards' own dependencies:
  * the real AdminRoleService (listed, with its schema and the built-in role
  * catalog), which reads through the stubbed admin_roles model, and
- * @nestjs/jwt's JwtService, a package rather than a source file here. A guard
- * dependency outside that set, or one a factory provides, stops the run
- * (UNSUPPORTED_GUARD_DEPENDENCY); one nothing provides stops it as
- * UNRESOLVED_GUARD_DEPENDENCY.
+ * @nestjs/jwt's JwtService, a package rather than a source file here. A class
+ * outside that set that a module provides, or a factory or alias provider
+ * (useFactory, useExisting), stops the run (UNSUPPORTED_GUARD_DEPENDENCY). A
+ * required dependency that nothing provides stops it as
+ * UNRESOLVED_GUARD_DEPENDENCY. As in Nest, a value provider is passed as given,
+ * unchecked against that set (JwtModule.register's options reach JwtService).
+ * An @Optional() dependency that nothing provides is undefined (RolesGuard's
+ * AdminRoleService in a module that does not import AdminRoleModule;
+ * ROLE_SERVICE_MISMATCH checks that against the manifest).
  */
 export const ADMIN_AUTHZ_MATRIX_GENERATED_FROM = [
   'apps/api/src/common/maintenance.guard.ts',
