@@ -54,6 +54,8 @@ Each spec loads Mongo documents through the sync bridge's own write path (`packa
 - `node:querystring`, Express's `etag` and `fresh`, and helmet and cors run against a stand-in response.
 - The route manifest, for which paths Express routes where.
 
+CI's `packages` job and the pre-push `PACKAGES` lane run the specs and the typecheck when this workspace changes, and when a file outside it that the workspace imports or reads changes: the `apps/api` sources above and the two files `strict-cms-market.ts` imports, the sync bridge's binder and SQL port, and `packages/**`. `scripts/ci-workflows.test.mjs` walks those imports and reads, and fails when either trigger list misses one.
+
 Run one spec at a time, and the typecheck:
 
 ```bash
@@ -77,3 +79,11 @@ npx tsc
 11. **`express.static` over `apps/api/uploads`** (main.ts) is not ported. A file there named like a W1 path would be served by Nest.
 12. **RegExp syntax follows the runtime's V8.** A pattern one V8 accepts and the other refuses answers 200 on one stack and 500 on the other.
 13. **Logging** is one `console.error` line per error, without Nest Logger's stack or format.
+
+## Follow-ups
+
+Each is a change of its own.
+
+1. **Rate limiting before a flip** (gap 1). The gateway enforces Nest's limit for `GET /flash-sale/current` and `GET /floating-widget`, and the owner chooses between the Worker making the guard's Mongo write and accepting the outage difference, before either op flips.
+2. **Lift the bytes-held refusals** (gap 6), one per change. `src/bson/` already decodes those values, so each lift replaces a pinned 500 or 503 with Nest's answer.
+3. **Root DBRefs and `/countries` extras** (gaps 7 and 8). App-open popups, Flash Sale, the floating widget and `/countries` can read a root DBRef with `isRootDbRef`, and `/countries` can select its extras columns and read iso2, name and timezone from them with `readExtras`. Do it only if a census of the W1 collections finds such a document.
