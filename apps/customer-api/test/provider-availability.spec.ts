@@ -415,6 +415,16 @@ describe("GET /auth/provider-availability: fields the bridge parks in the _extra
     expect((await get("/auth/provider-availability?market=TH")).text).toBe(BASE);
   });
 
+  it("drops a row whose root is shaped like a DBRef, as lean() hands buildMatrix no platform for it", async () => {
+    // $ref and $id make bson's root a DBRef (deserializer.ts:789-792); Nest's buildMatrix skips it (service.ts:306).
+    await load(
+      { _id: oid(1), platform: "ios", provider: "google", enabled: true },
+      { _id: oid(2), platform: "ios", provider: "apple", enabled: true, $ref: "auth_provider_availability", $id: 1 },
+    );
+    expect((await get()).text).toBe('{"ios":{"google":true}}');
+    expect((await get("/auth/provider-availability?market=th")).text).toBe('{"ios":{"google":true}}');
+  });
+
   it("reads a BSON symbol that sits beside an extra forcing the bytes envelope (dotted, integer-like, $-prefixed)", async () => {
     await load(
       cell(1, { platform: "ios", provider: "line", enabled: true }),
