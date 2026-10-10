@@ -36,10 +36,12 @@ export function inspectCloudflarePreview(root = adminRoot) {
     /"service"\s*:\s*"gogocash-admin-synthetic-api-preview"/.test(workerConfig);
   const bindingOnlyUpstream =
     existsSync(resolve(root, "src/lib/adminWorkersUpstream.ts")) &&
-    /resolveWorkersUpstream\(\)/.test(auth) &&
+    /cf-connecting-ip[\s\S]*?resolveWorkersUpstream\(\s*globalThis,/.test(
+      auth,
+    ) &&
     /loginThroughWorkersUpstream\(/.test(auth) &&
     /inProcessMockPasswordAllowed\(workers,/.test(auth) &&
-    /resolveBackendTransport\(\)/.test(bff) &&
+    /resolveBackendTransport\([\s\S]*?cf-connecting-ip/.test(bff) &&
     /fetchImpl:\s*upstream\.fetchImpl/.test(bff);
   const checks = [
     {

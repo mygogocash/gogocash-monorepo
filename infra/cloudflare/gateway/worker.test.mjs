@@ -1,16 +1,35 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
 import test from "node:test";
 
 import {
   DEFAULT_EDGE_HEADER,
   PROOF_PATH,
   SPOOFABLE_HEADERS,
+  forwardForAdmin,
   handleRequest,
+  isClientIp,
   originUrl,
   rebuildHeaders,
 } from "./gateway.mjs";
+
+// Node cannot load the Workers runtime module; a stub base class stands in
+// for WorkerEntrypoint so the entry module's exports can be checked.
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === "cloudflare:workers") {
+      return {
+        url: `data:text/javascript,${encodeURIComponent(
+          "export class WorkerEntrypoint { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }",
+        )}`,
+        shortCircuit: true,
+      };
+    }
+    return nextResolve(specifier, context);
+  },
+});
 
 const SECRET = "synthetic-edge-secret-not-a-real-value";
 
@@ -157,10 +176,78 @@ test("spoofable list > given the API's client-IP reader > then every header it t
   assert.equal(DEFAULT_EDGE_HEADER, "x-edge-auth");
 });
 
-test("entry > given the Worker main module > then it exports only the default handler", async () => {
+test("entry > given the Worker main module > then it exports only handlers: default and the AdminUpstream entrypoint", async () => {
   const entry = await import("./worker.mjs");
-  assert.deepEqual(Object.keys(entry), ["default"]);
+  assert.deepEqual(Object.keys(entry).sort(), ["AdminUpstream", "default"]);
   assert.equal(typeof entry.default.fetch, "function");
+  assert.equal(typeof entry.AdminUpstream.prototype.forward, "function");
+});
+
+test("admin upstream > given the entrypoint > then forward uses its own env, so only a bound Worker reaches the origin", async () => {
+  const { AdminUpstream } = await import("./worker.mjs");
+  const upstream = new AdminUpstream({}, {});
+  const res = await upstream.forward(new Request("https://admin-api.invalid/admin/me"), "203.0.113.7");
+  assert.equal(res.status, 503, "no ORIGIN_BASE in env: refused before any fetch");
+});
+
+test("admin upstream > given a staff request and IP > then the IP is pinned, spoofed headers dropped and the edge secret injected", async () => {
+  const { calls, fetchImpl } = recorder();
+  const request = new Request("https://admin-api.invalid/admin/dashboard/stats?range=7d", {
+    headers: {
+      authorization: "Bearer server-bearer",
+      "x-forwarded-for": "198.51.100.66",
+      "x-real-ip": "198.51.100.66",
+      "true-client-ip": "198.51.100.66",
+      "x-edge-auth": "guess",
+    },
+  });
+  const env = { ORIGIN_BASE: "https://origin.example.test", CF_EDGE_SECRET: SECRET };
+  const res = await forwardForAdmin(request, "203.0.113.7", env, fetchImpl);
+  assert.equal(res.status, 200);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].target, "https://origin.example.test/admin/dashboard/stats?range=7d");
+  assert.equal(calls[0].headers.get("x-forwarded-for"), "203.0.113.7");
+  assert.equal(calls[0].headers.get("x-real-ip"), "203.0.113.7");
+  assert.equal(calls[0].headers.get("true-client-ip"), null);
+  assert.equal(calls[0].headers.get("x-edge-auth"), SECRET);
+  assert.equal(calls[0].headers.get("authorization"), "Bearer server-bearer");
+  assert.equal(calls[0].init.redirect, "manual");
+});
+
+test("admin upstream > given no client IP, a malformed one or no origin > then 503 and nothing is fetched", async () => {
+  for (const [ip, env] of [
+    [undefined, { ORIGIN_BASE: "https://origin.example.test" }],
+    ["", { ORIGIN_BASE: "https://origin.example.test" }],
+    ["198.51.100.1, 203.0.113.7", { ORIGIN_BASE: "https://origin.example.test" }],
+    ["not-an-ip", { ORIGIN_BASE: "https://origin.example.test" }],
+    ["203.0.113.7", {}],
+  ]) {
+    const { calls, fetchImpl } = recorder();
+    const res = await forwardForAdmin(new Request("https://admin-api.invalid/admin/me"), ip, env, fetchImpl);
+    assert.equal(res.status, 503, `refused for ${JSON.stringify(ip)}`);
+    assert.equal(res.headers.get("cache-control"), "no-store");
+    assert.equal(calls.length, 0);
+  }
+});
+
+test("admin upstream > given a POST body > then it reaches the origin byte-identical", async () => {
+  const { calls, fetchImpl } = recorder();
+  const body = JSON.stringify({ email: "ops@example.test", password: "synthetic" });
+  await forwardForAdmin(
+    new Request("https://admin-api.invalid/admin/login", { method: "POST", body, headers: { "content-type": "application/json" } }),
+    "2001:db8::7",
+    { ORIGIN_BASE: "https://origin.example.test" },
+    fetchImpl,
+  );
+  assert.equal(new TextDecoder().decode(calls[0].body), body);
+  assert.equal(calls[0].headers.get("x-forwarded-for"), "2001:db8::7");
+});
+
+test("client IP > given addresses > then only literal IPv4 or IPv6 pass", () => {
+  for (const ok of ["203.0.113.7", "2001:db8::7", "::1"]) assert.equal(isClientIp(ok), true, ok);
+  for (const bad of ["", "203.0.113.256", "203.0.113", "a.b.c.d", "203.0.113.7, 198.51.100.1", "localhost", undefined]) {
+    assert.equal(isClientIp(bad), false, String(bad));
+  }
 });
 
 test("config > given wrangler.preview.jsonc > then no exposure, no route and no secret in the file", () => {

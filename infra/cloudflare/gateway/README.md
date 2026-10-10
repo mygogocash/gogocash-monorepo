@@ -27,6 +27,17 @@ Under local `wrangler dev` (2026-10-09), the gateway's subrequest reached the or
 - **If the edge drops `cf-connecting-ip` or keeps the client's,** nothing changes in the API.
 - **If it sets the Worker's address,** the API must prefer the gateway-pinned value. That change goes behind a switch that is off by default (program P1: Nest changes inert by default) and is turned on only once the gateway is on the hostname. Until then a client can send its own forwarding headers through the Transform-Rule-only path. The change touches rate limiting, so it needs its own security review.
 
+## The admin's upstream (preview D2 phase 2)
+
+`worker.mjs` also exports `AdminUpstream`, a `WorkerEntrypoint`. Only a Worker bound with `entrypoint: "AdminUpstream"` (the admin Worker) can call `forward(request, clientIp)`; public traffic on the route reaches only the default handler.
+
+`forwardForAdmin` (`gateway.mjs`):
+
+- forwards to `ORIGIN_BASE`, refusing (503) without it
+- requires one literal client IP and refuses without it, so it never sends the Worker's own address
+- pins that IP into `x-real-ip` and `x-forwarded-for`
+- drops forged client-IP and edge headers, and injects the edge secret when one is set
+
 ## Run it locally
 
 ```bash

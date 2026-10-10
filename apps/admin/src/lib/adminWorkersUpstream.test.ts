@@ -6,12 +6,16 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   CLOUDFLARE_CONTEXT_SYMBOL,
+  REAL_API_BINDING,
+  REAL_API_ORIGIN,
   SYNTHETIC_API_BINDING,
   SYNTHETIC_API_ORIGIN,
   inProcessMockPasswordAllowed,
   loginThroughWorkersUpstream,
   resolveWorkersUpstream,
 } from "./adminWorkersUpstream";
+// The gateway half of D2 phase 2, so the two halves are tested together.
+import { forwardForAdmin } from "../../../../infra/cloudflare/gateway/gateway.mjs";
 import { proxyToBackend, resolveBackendTransport } from "./backendProxy";
 
 /**
@@ -279,6 +283,190 @@ describe("URL paths stay closed on Workers", () => {
     await expect(
       apiClient.login({ email: "a@example.test", password: "x" }),
     ).rejects.toThrow(SYNTHETIC_API_BINDING);
+  });
+});
+
+describe("D2 phase 2: the real binding (gateway AdminUpstream)", () => {
+  type Forwarded = {
+    url: string;
+    method: string;
+    ip: string;
+    auth: string | null;
+    body: string;
+  };
+  function realScope(extra: Record<string, unknown> = {}) {
+    const forwarded: Forwarded[] = [];
+    const binding = {
+      forward: vi.fn(async (request: Request, ip: string) => {
+        forwarded.push({
+          url: request.url,
+          method: request.method,
+          ip,
+          auth: request.headers.get("authorization"),
+          body: await request.text(),
+        });
+        return Response.json({ token: "real-token", _id: "u1" });
+      }),
+    };
+    const scope = {
+      [CLOUDFLARE_CONTEXT_SYMBOL]: {
+        env: { [REAL_API_BINDING]: binding, ...extra },
+      },
+    };
+    return { scope, binding, forwarded };
+  }
+
+  it("given the real binding and the staff IP > then requests go to forward with that IP, never the network", async () => {
+    const network = vi.fn(async () => new Response("live"));
+    vi.stubGlobal("fetch", network);
+    const { scope, forwarded } = realScope();
+    const upstream = resolveWorkersUpstream(scope, {}, "203.0.113.7");
+    expect(upstream).toMatchObject({
+      onWorkers: true,
+      ok: true,
+      mode: "real",
+      origin: REAL_API_ORIGIN,
+    });
+    if (!upstream.onWorkers || !upstream.ok) throw new Error("expected ok");
+    await upstream.fetchImpl(`${REAL_API_ORIGIN}/admin/me`, {
+      method: "GET",
+      cache: "no-store",
+    });
+    expect(forwarded).toEqual([
+      {
+        url: `${REAL_API_ORIGIN}/admin/me`,
+        method: "GET",
+        ip: "203.0.113.7",
+        auth: null,
+        body: "",
+      },
+    ]);
+    expect(network).not.toHaveBeenCalled();
+  });
+
+  it("given no staff IP or a list of IPs > then it fails closed instead of sending without one", () => {
+    const { scope } = realScope();
+    for (const ip of [
+      undefined,
+      null,
+      "",
+      "198.51.100.1, 203.0.113.7",
+      "203.0.113.7 198.51.100.1",
+    ]) {
+      expect(resolveWorkersUpstream(scope, {}, ip)).toMatchObject({
+        onWorkers: true,
+        ok: false,
+        code: "ADMIN_UPSTREAM_CLIENT_IP_MISSING",
+      });
+    }
+  });
+
+  it("given both bindings, or API_URL next to the real one > then ambiguous, fails closed", () => {
+    const both = realScope({
+      [SYNTHETIC_API_BINDING]: { fetch: async () => new Response("x") },
+    });
+    expect(resolveWorkersUpstream(both.scope, {}, "203.0.113.7")).toMatchObject(
+      {
+        ok: false,
+        code: "ADMIN_UPSTREAM_AMBIGUOUS",
+      },
+    );
+    const { scope } = realScope();
+    expect(
+      resolveWorkersUpstream(
+        scope,
+        { API_URL: "https://api.example.test" },
+        "203.0.113.7",
+      ),
+    ).toMatchObject({
+      ok: false,
+      code: "ADMIN_UPSTREAM_AMBIGUOUS",
+    });
+  });
+
+  it("given the synthetic binding > then the staff IP is not needed and the mode says synthetic", () => {
+    const scope = {
+      [CLOUDFLARE_CONTEXT_SYMBOL]: {
+        env: {
+          [SYNTHETIC_API_BINDING]: { fetch: async () => new Response("x") },
+        },
+      },
+    };
+    expect(resolveWorkersUpstream(scope, {}, undefined)).toMatchObject({
+      ok: true,
+      mode: "synthetic",
+    });
+  });
+
+  it("given sign-in through the real binding > then the credentials and the staff IP reach forward", async () => {
+    const { scope, forwarded } = realScope();
+    const upstream = resolveWorkersUpstream(scope, {}, "2001:db8::7");
+    if (!upstream.onWorkers) throw new Error("expected Workers");
+    await loginThroughWorkersUpstream(upstream, {
+      email: "ops@example.test",
+      password: "synthetic",
+    });
+    expect(forwarded[0]).toMatchObject({
+      url: `${REAL_API_ORIGIN}/admin/login`,
+      method: "POST",
+      ip: "2001:db8::7",
+    });
+    expect(JSON.parse(forwarded[0].body)).toEqual({
+      email: "ops@example.test",
+      password: "synthetic",
+    });
+  });
+
+  it("given the admin BFF and the real gateway half > then the origin sees the server bearer and the pinned staff IP", async () => {
+    const originCalls: { target: string; headers: Headers }[] = [];
+    const originFetch = (async (
+      target: RequestInfo | URL,
+      init?: RequestInit,
+    ) => {
+      originCalls.push({
+        target: String(target),
+        headers: new Headers(init?.headers),
+      });
+      return new Response("{}", { status: 200 });
+    }) as typeof fetch;
+    const binding = {
+      forward: (request: Request, ip: string) =>
+        forwardForAdmin(
+          request,
+          ip,
+          { ORIGIN_BASE: "https://origin.example.test" },
+          originFetch,
+        ),
+    };
+    const scope = {
+      [CLOUDFLARE_CONTEXT_SYMBOL]: { env: { [REAL_API_BINDING]: binding } },
+    };
+    const transport = resolveBackendTransport(scope, {}, "203.0.113.7");
+    if (!transport.ok) throw new Error(transport.reason);
+    const response = await proxyToBackend({
+      method: "GET",
+      pathSegments: ["admin", "dashboard", "stats"],
+      search: "",
+      requestHeaders: new Headers({
+        cookie: "next-auth.session-token=browser",
+        "x-forwarded-for": "198.51.100.66",
+        authorization: "Bearer browser-supplied",
+      }),
+      body: null,
+      accessToken: "server-bearer",
+      upstreamBase: transport.url,
+      fetchImpl: transport.fetchImpl,
+    });
+    expect(response.status).toBe(200);
+    expect(originCalls).toHaveLength(1);
+    expect(originCalls[0].target).toBe(
+      "https://origin.example.test/admin/dashboard/stats",
+    );
+    expect(originCalls[0].headers.get("authorization")).toBe(
+      "Bearer server-bearer",
+    );
+    expect(originCalls[0].headers.get("x-forwarded-for")).toBe("203.0.113.7");
+    expect(originCalls[0].headers.get("cookie")).toBeNull();
   });
 });
 

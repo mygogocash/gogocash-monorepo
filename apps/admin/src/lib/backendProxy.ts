@@ -82,14 +82,16 @@ export type BackendTransport =
     };
 
 /**
- * The BFF's upstream and how to reach it: on Cloudflare Workers only the
- * synthetic service binding (preview D2), elsewhere `resolveAdminUpstream`.
+ * The BFF's upstream and how to reach it: on Cloudflare Workers only a service
+ * binding (preview D2: synthetic, or the gateway's AdminUpstream with the
+ * staff member's IP), elsewhere `resolveAdminUpstream`.
  */
 export function resolveBackendTransport(
   scope: object = globalThis,
   env: EnvLike = process.env,
+  clientIp?: string | null,
 ): BackendTransport {
-  const workers = resolveWorkersUpstream(scope, env);
+  const workers = resolveWorkersUpstream(scope, env, clientIp);
   if (!workers.onWorkers) return resolveAdminUpstream(env as NodeJS.ProcessEnv);
   return workers.ok
     ? { ok: true, url: workers.origin, fetchImpl: workers.fetchImpl }

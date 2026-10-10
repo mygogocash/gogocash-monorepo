@@ -70,6 +70,51 @@ export async function handleRequest(request, env, fetchImpl = fetch) {
   });
 }
 
+const IPV4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
+const IPV6 = /^[0-9a-f:.]{2,45}$/i;
+
+/** A literal IPv4 or IPv6 address, as Cloudflare puts in cf-connecting-ip. */
+export function isClientIp(value) {
+  if (typeof value !== "string") return false;
+  return IPV4.test(value) || (value.includes(":") && IPV6.test(value));
+}
+
+function refuse(message) {
+  return new Response(message, { status: 503, headers: { "Cache-Control": "no-store" } });
+}
+
+/**
+ * The admin Worker's real-data upstream (preview runbook D2, phase 2). The
+ * admin Worker calls this over a service binding (the AdminUpstream
+ * entrypoint in worker.mjs), so the public route never reaches it. The admin
+ * Worker passes the staff member's IP from its own inbound cf-connecting-ip;
+ * it is pinned into x-real-ip and x-forwarded-for exactly as handleRequest
+ * does for public traffic. A missing or malformed IP is refused rather than
+ * replaced with the Worker's own address, which would merge every staff
+ * member into one rate-limit bucket.
+ */
+export async function forwardForAdmin(request, clientIp, env, fetchImpl = fetch) {
+  const ip = typeof clientIp === "string" ? clientIp.trim() : "";
+  if (!isClientIp(ip)) return refuse("Admin upstream refused: no client IP");
+  if (!env.ORIGIN_BASE) return refuse("Admin upstream misconfigured: no origin");
+
+  const edgeHeader = (env.CF_EDGE_HEADER ?? DEFAULT_EDGE_HEADER).trim().toLowerCase();
+  if (!EDGE_HEADER_PATTERN.test(edgeHeader)) return refuse("Gateway misconfigured");
+
+  const url = new URL(request.url);
+  const target = new URL(`${url.pathname}${url.search}`, new URL(env.ORIGIN_BASE)).toString();
+  const inbound = new Headers(request.headers);
+  inbound.set("cf-connecting-ip", ip);
+  const headers = rebuildHeaders(inbound, edgeHeader, env.CF_EDGE_SECRET);
+  const hasBody = request.method !== "GET" && request.method !== "HEAD";
+  return fetchImpl(target, {
+    method: request.method,
+    headers,
+    body: hasBody ? request.body : undefined,
+    redirect: "manual",
+  });
+}
+
 /**
  * On a Worker Route the origin is the same hostname (a same-zone subrequest
  * goes to the origin, not back to the Worker). ORIGIN_BASE overrides it with

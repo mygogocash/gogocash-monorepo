@@ -4,18 +4,28 @@ import type { LoginRequest, LoginResponse } from "@/types/api";
  * The admin's API upstream on Cloudflare Workers (preview runbook D2,
  * approved 2026-10-10).
  *
- * On Workers the admin reaches its API only through the ADMIN_SYNTHETIC_API
- * service binding: a Worker that serves synthetic fixtures and has no route to
- * real data. URL upstreams are never used there, so a public `API_URL` or
- * `NEXT_PUBLIC_API_URL` cannot connect the preview to live data
- * (`NEXT_PUBLIC_API_URL` stays the browser's BFF-mode signal only). An
- * Access-authenticated upstream (D2 phase 2) will be its own reviewed change.
+ * On Workers the admin reaches its API only through a service binding, never
+ * a URL, so a public `API_URL` or `NEXT_PUBLIC_API_URL` cannot connect it to
+ * live data (`NEXT_PUBLIC_API_URL` stays the browser's BFF-mode signal only).
+ * Exactly one of two bindings is allowed:
+ * - ADMIN_SYNTHETIC_API: the synthetic API Worker (fixtures, no real data).
+ * - ADMIN_API_UPSTREAM (D2 phase 2): the gateway's AdminUpstream RPC
+ *   entrypoint, which forwards to the real API origin. It needs the staff
+ *   member's IP from this request's cf-connecting-ip, which the gateway pins
+ *   for the API's rate limits and audit; without it the call is refused.
+ * Both bindings at once, or API_URL next to either, fails closed.
  *
  * Outside Workers (Railway, local Node, tests) this reports `onWorkers: false`
  * and `resolveAdminUpstream` applies unchanged.
  */
 
 export const SYNTHETIC_API_BINDING = "ADMIN_SYNTHETIC_API";
+
+/** D2 phase 2: the gateway's AdminUpstream entrypoint (real preview API). */
+export const REAL_API_BINDING = "ADMIN_API_UPSTREAM";
+
+/** Placeholder origin for the real binding; the gateway uses its ORIGIN_BASE. */
+export const REAL_API_ORIGIN = "https://admin-api.invalid";
 
 /** A service binding ignores the host; `.invalid` never resolves (RFC 6761). */
 export const SYNTHETIC_API_ORIGIN = "https://synthetic-api.invalid";
@@ -37,12 +47,24 @@ interface ServiceBinding {
   fetch(request: Request): Promise<Response>;
 }
 
+interface AdminUpstreamBinding {
+  forward(request: Request, clientIp: string): Promise<Response>;
+}
+
 export type WorkersUpstreamIssueCode =
-  "ADMIN_UPSTREAM_MISSING" | "ADMIN_UPSTREAM_AMBIGUOUS";
+  | "ADMIN_UPSTREAM_MISSING"
+  | "ADMIN_UPSTREAM_AMBIGUOUS"
+  | "ADMIN_UPSTREAM_CLIENT_IP_MISSING";
 
 export type WorkersUpstream =
   | { onWorkers: false }
-  | { onWorkers: true; ok: true; origin: string; fetchImpl: FetchLike }
+  | {
+      onWorkers: true;
+      ok: true;
+      mode: "synthetic" | "real";
+      origin: string;
+      fetchImpl: FetchLike;
+    }
   | {
       onWorkers: true;
       ok: false;
@@ -63,39 +85,104 @@ function isServiceBinding(value: unknown): value is ServiceBinding {
   );
 }
 
+function isAdminUpstreamBinding(value: unknown): value is AdminUpstreamBinding {
+  // An RPC stub answers any property, so check the method is callable.
+  return (
+    (typeof value === "object" || typeof value === "function") &&
+    value !== null &&
+    typeof (value as { forward?: unknown }).forward === "function"
+  );
+}
+
+/** One literal IP, as Cloudflare puts in cf-connecting-ip (never a list). */
+function singleClientIp(value: string | null | undefined): string | null {
+  const ip = typeof value === "string" ? value.trim() : "";
+  return ip && !/[\s,]/.test(ip) ? ip : null;
+}
+
+/** Drops `cache`: a binding call never touches a cache, as OpenNext does. */
+function withoutCache(init?: RequestInit): RequestInit {
+  const { cache: _cache, ...rest } = init ?? {};
+  return rest;
+}
+
+/**
+ * @param clientIp the staff member's IP from this request's cf-connecting-ip;
+ *   required by the real binding, ignored by the synthetic one.
+ */
 export function resolveWorkersUpstream(
   scope: object = globalThis,
   env: EnvLike = process.env,
+  clientIp?: string | null,
 ): WorkersUpstream {
   const context = (scope as Record<symbol, unknown>)[
     CLOUDFLARE_CONTEXT_SYMBOL
   ] as { env?: Record<string, unknown> } | undefined;
   if (!context && !isWorkersRuntime(scope)) return { onWorkers: false };
 
-  const binding = context?.env?.[SYNTHETIC_API_BINDING];
-  if (!isServiceBinding(binding)) {
+  const synthetic = context?.env?.[SYNTHETIC_API_BINDING];
+  const real = context?.env?.[REAL_API_BINDING];
+  const hasSynthetic = isServiceBinding(synthetic);
+  const hasReal = isAdminUpstreamBinding(real);
+  if (hasSynthetic && hasReal) {
+    return {
+      onWorkers: true,
+      ok: false,
+      code: "ADMIN_UPSTREAM_AMBIGUOUS",
+      reason: `Both ${SYNTHETIC_API_BINDING} and ${REAL_API_BINDING} are bound. Keep exactly one.`,
+    };
+  }
+  if (!hasSynthetic && !hasReal) {
     return {
       onWorkers: true,
       ok: false,
       code: "ADMIN_UPSTREAM_MISSING",
-      reason: `On Cloudflare Workers the admin needs the ${SYNTHETIC_API_BINDING} service binding; URL upstreams are not used.`,
+      reason: `On Cloudflare Workers the admin needs the ${SYNTHETIC_API_BINDING} or ${REAL_API_BINDING} service binding; URL upstreams are not used.`,
     };
   }
+  const bindingName = hasReal ? REAL_API_BINDING : SYNTHETIC_API_BINDING;
   if (env.API_URL?.trim()) {
     return {
       onWorkers: true,
       ok: false,
       code: "ADMIN_UPSTREAM_AMBIGUOUS",
-      reason: `API_URL is set next to the ${SYNTHETIC_API_BINDING} binding. Remove API_URL: on Workers the binding is the only upstream.`,
+      reason: `API_URL is set next to the ${bindingName} binding. Remove API_URL: on Workers the binding is the only upstream.`,
     };
   }
-  const fetchImpl = ((input: RequestInfo | URL, init?: RequestInit) => {
-    // A binding call never touches a cache; OpenNext's fetch wrapper drops
-    // `cache` on Workers for the same reason.
-    const { cache: _cache, ...rest } = init ?? {};
-    return binding.fetch(new Request(input, rest));
-  }) as FetchLike;
-  return { onWorkers: true, ok: true, origin: SYNTHETIC_API_ORIGIN, fetchImpl };
+  if (hasReal) {
+    const ip = singleClientIp(clientIp);
+    if (!ip) {
+      return {
+        onWorkers: true,
+        ok: false,
+        code: "ADMIN_UPSTREAM_CLIENT_IP_MISSING",
+        reason: `The ${REAL_API_BINDING} upstream needs the request's cf-connecting-ip; refusing rather than sending the Worker's own address.`,
+      };
+    }
+    const fetchImpl = ((input: RequestInfo | URL, init?: RequestInit) =>
+      (real as AdminUpstreamBinding).forward(
+        new Request(input, withoutCache(init)),
+        ip,
+      )) as FetchLike;
+    return {
+      onWorkers: true,
+      ok: true,
+      mode: "real",
+      origin: REAL_API_ORIGIN,
+      fetchImpl,
+    };
+  }
+  const fetchImpl = ((input: RequestInfo | URL, init?: RequestInit) =>
+    (synthetic as ServiceBinding).fetch(
+      new Request(input, withoutCache(init)),
+    )) as FetchLike;
+  return {
+    onWorkers: true,
+    ok: true,
+    mode: "synthetic",
+    origin: SYNTHETIC_API_ORIGIN,
+    fetchImpl,
+  };
 }
 
 /**

@@ -26,16 +26,22 @@ const authOptions: NextAuthOptions = {
         password: { label: "Password", type: "password" },
         rememberMe: { label: "Remember", type: "text" },
       },
-      async authorize(credentials) {
+      async authorize(credentials, req) {
         if (!credentials?.email || !credentials?.password) {
           return null;
         }
         const { email, password } = credentials;
         // "Keep me logged in" — credentials arrive as strings.
         const rememberMe = credentials.rememberMe === "true";
-        // On Cloudflare Workers sign-in goes only through the synthetic
-        // binding (preview D2): no in-process mock password, no URL upstream.
-        const workers = resolveWorkersUpstream();
+        // On Cloudflare Workers sign-in goes only through a service binding
+        // (preview D2): no in-process mock password, no URL upstream. The real
+        // binding needs the staff member's IP for the API's rate limit.
+        const forwardedIp = req?.headers?.["cf-connecting-ip"];
+        const workers = resolveWorkersUpstream(
+          globalThis,
+          process.env,
+          Array.isArray(forwardedIp) ? null : forwardedIp,
+        );
 
         if (
           password === "1234" &&
