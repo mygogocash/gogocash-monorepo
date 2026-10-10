@@ -301,11 +301,13 @@ describe("GET /flash-sale/current input (ValidationPipe over FlashSaleCurrentQue
     expect(text).toBe(refusal(400, "property debug should not exist", "/flash-sale/current?country=[redacted]&debug=[redacted]"));
   });
 
-  it("matches Express's routing: case-insensitive, optional trailing slash", async () => {
+  it("matches Express's routing: case-insensitive, optional trailing slash, no percent-encoded spelling", async () => {
     await load(campaign());
     expect((await get("/flash-sale/current/?country=TH")).text).toBe(UPCOMING_TH);
     expect((await get("/Flash-Sale/CURRENT?country=TH")).text).toBe(UPCOMING_TH);
     expect((await get("/flash-sale/currentx?country=TH")).response.status).toBe(404);
+    // Express matches the raw path, so an encoded hyphen is no segment of the route (router layer.js:86-89).
+    expect((await get("/flash%2Dsale/current?country=TH")).response.status).toBe(404);
   });
 });
 
