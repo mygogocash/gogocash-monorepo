@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { authorizeAdminRequest } from "../src/admin/authorize.ts";
-import { matrix, replayInput, roleGated, routeByIndex } from "./admin-authz-matrix-cases.ts";
+import { expectNestAnswer, matrix, replayInput, roleGated, routeByIndex } from "./admin-authz-matrix-cases.ts";
 
 /**
  * The golden authorization matrix (test/fixtures/admin-authz-matrix.json), recorded from Nest's
@@ -43,10 +43,7 @@ describe("admin authorization golden matrix (recorded from Nest, replayed throug
 
   for (const entry of matrix.cases) {
     it(entry.id, async () => {
-      const actual = await authorizeAdminRequest(replayInput(entry));
-      expect(actual).toStrictEqual(entry.expect);
-      // The client receives the body's bytes: key order matters too.
-      if (actual.outcome === "deny") expect(JSON.stringify(actual.body)).toBe(JSON.stringify(entry.expect.outcome === "deny" ? entry.expect.body : null));
+      expectNestAnswer(await authorizeAdminRequest(replayInput(entry)), entry.expect);
     });
   }
 });

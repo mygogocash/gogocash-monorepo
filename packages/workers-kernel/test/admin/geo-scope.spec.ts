@@ -20,6 +20,7 @@ import {
   type AdminGeoAccess,
 } from "../../src/admin/geo-scope.ts";
 import { NestHttpException } from "../../src/admin/nest-exception.ts";
+import { expectMissingScopesParseToHq, expectNoScopeUsersResolveToHq } from "./geo-scope-sentinels.ts";
 import { importNest, nestStringLiterals } from "./nest-source.ts";
 
 // Cases follow apps/api/src/admin/scope/admin-geo-scope.spec.ts.
@@ -37,9 +38,7 @@ function refusal(run: () => void) {
 
 describe("parseAdminGeoScope", () => {
   it("given a missing scope or an unknown kind > then HQ, so legacy admins keep working", () => {
-    for (const value of [undefined, null, "country", 7, [], {}, { kind: "unknown" }, { kind: "HQ" }, { kind: "Country", countryCodes: ["TH"] }, { kind: null }]) {
-      expect(parseAdminGeoScope(value), JSON.stringify(value)).toEqual(HQ_SCOPE);
-    }
+    expectMissingScopesParseToHq(parseAdminGeoScope);
   });
 
   it("given an incomplete assignment > then it stays scoped with nothing in it, never HQ", () => {
@@ -63,8 +62,7 @@ describe("resolveCountrySet and resolveAccessFromUser", () => {
   });
 
   it("given request.user > then its stored scope decides; no scope is HQ", () => {
-    expect(resolveAccessFromUser({}, sea)).toEqual(HQ_ACCESS);
-    expect(resolveAccessFromUser(undefined, sea)).toEqual(HQ_ACCESS);
+    expectNoScopeUsersResolveToHq(resolveAccessFromUser, sea);
     expect(resolveAccessFromUser({ scope: { kind: "country", countryCodes: [] } }, sea)).toEqual({
       scope: { kind: "country", countryCodes: [] },
       countrySet: [],

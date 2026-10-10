@@ -1,11 +1,10 @@
-import { isDeepStrictEqual } from "node:util";
-
 import { describe, expect, it, vi } from "vitest";
 
 import { authorizeAdminRequest, type AdminAuthzResult } from "../src/admin/authorize.ts";
 import * as geoScope from "../src/admin/geo-scope.ts";
 import { forbiddenException } from "../src/admin/nest-exception.ts";
-import { matrix, replayInput } from "./admin-authz-matrix-cases.ts";
+import { expectNestAnswer, matrix, replayInput } from "./admin-authz-matrix-cases.ts";
+import { expectMissingScopesParseToHq, expectNoScopeUsersResolveToHq } from "./admin/geo-scope-sentinels.ts";
 
 /**
  * Mutation proofs for the golden-matrix replay (admin-authz-matrix.spec.ts): each guard bug below must make the
@@ -18,7 +17,9 @@ import { matrix, replayInput } from "./admin-authz-matrix-cases.ts";
  * The rank table, roleHasAccess and the claim branch are called inside roles.ts, where no mock reaches, so M1-M3
  * replace rolesGuard (what authorize.ts calls) with the real guard plus that one bug, built from the module's real
  * exports. M5 is not a pipeline bug: handlers resolve scope, so it is proven on the geo-scope exports against the
- * sentinels of test/admin/geo-scope.spec.ts.
+ * missing-scope checks of test/admin/geo-scope-sentinels.ts, which geo-scope.spec.ts runs as well.
+ *
+ * Every verdict on an answer comes from the replay's own check (expectNestAnswer), never from a copy of it.
  */
 
 type MaintenanceModule = typeof import("../src/admin/maintenance.ts");
@@ -110,10 +111,14 @@ async function withMutant<T>(mutant: Mutant | undefined, run: () => T | Promise<
   }
 }
 
-/** The replay spec's test: deep strict equality, and a refusal's body in the same key order (the client gets its bytes). */
-function matchesNest(actual: AdminAuthzResult, expected: AdminAuthzResult): boolean {
-  if (!isDeepStrictEqual(actual, expected)) return false;
-  return actual.outcome !== "deny" || expected.outcome !== "deny" || JSON.stringify(actual.body) === JSON.stringify(expected.body);
+/** Whether an answer differs from Nest's, by the replay's own check (expectNestAnswer), so a proof and the replay agree. */
+function differsFromNest(actual: AdminAuthzResult, expected: AdminAuthzResult): boolean {
+  try {
+    expectNestAnswer(actual, expected);
+    return false;
+  } catch {
+    return true;
+  }
 }
 
 /** `allow`, or `deny <status>`: how a sentinel's answer reads. */
@@ -126,7 +131,7 @@ async function replayAll(): Promise<{ readonly answers: ReadonlyMap<string, Admi
   for (const entry of matrix.cases) {
     const answer = await authorizeAdminRequest(replayInput(entry));
     answers.set(entry.id, answer);
-    if (!matchesNest(answer, entry.expect)) mismatched.push(entry.id);
+    if (differsFromNest(answer, entry.expect)) mismatched.push(entry.id);
   }
   return { answers, mismatched };
 }
@@ -272,8 +277,8 @@ const MUTATIONS: readonly Mutation[] = [
   },
 ];
 
-// M5. test/admin/geo-scope.spec.ts "given a missing scope or an unknown kind > then HQ, so legacy admins keep working".
-const MISSING_OR_UNKNOWN_SCOPES: readonly unknown[] = [undefined, null, "country", 7, [], {}, { kind: "unknown" }, { kind: "HQ" }, { kind: "Country", countryCodes: ["TH"] }, { kind: null }];
+// M5: a missing or unknown scope parses as an empty country assignment. The checks it must fail are shared with
+// geo-scope.spec.ts (test/admin/geo-scope-sentinels.ts), so this proof runs the spec's own sentinels.
 
 /** parseAdminGeoScope with M5: a valid kind parses as before; a missing scope or an unknown kind is an empty country assignment, not HQ. */
 function parseWithoutHqDefault(value: unknown): ReturnType<GeoModule["parseAdminGeoScope"]> {
@@ -304,7 +309,7 @@ describe("golden matrix replay under injected guard mutations (each must be caug
         if (!entry) throw new Error(`no matrix case ${sentinel.id}`);
         expect(summary(entry.expect), sentinel.id).toBe(sentinel.nest);
         const real = await withMutant(undefined, () => authorizeAdminRequest(replayInput(entry)));
-        expect(matchesNest(real, entry.expect), sentinel.id).toBe(true);
+        expect(differsFromNest(real, entry.expect), sentinel.id).toBe(false);
       }
       const { answers, mismatched } = await withMutant(mutation.mutant, replayAll);
       for (const sentinel of mutation.sentinels) {
@@ -318,12 +323,14 @@ describe("golden matrix replay under injected guard mutations (each must be caug
 
   it("given M5 missing scope not treated as HQ > then the replay cannot see it (handlers resolve scope), and the geo-scope sentinels catch it", async () => {
     const regions = [realGeo.SEA_ADMIN_REGION];
-    for (const value of MISSING_OR_UNKNOWN_SCOPES) expect(geoScope.parseAdminGeoScope(value), JSON.stringify(value)).toEqual(realGeo.HQ_SCOPE);
-    expect(geoScope.resolveAccessFromUser({}, regions)).toEqual(realGeo.HQ_ACCESS);
+    // The checks pass on the real exports ...
+    expect(() => expectMissingScopesParseToHq(realGeo.parseAdminGeoScope)).not.toThrow();
+    expect(() => expectNoScopeUsersResolveToHq(realGeo.resolveAccessFromUser, regions)).not.toThrow();
 
     const { mismatched } = await withMutant(M5, () => {
-      for (const value of MISSING_OR_UNKNOWN_SCOPES) expect(geoScope.parseAdminGeoScope(value), JSON.stringify(value)).not.toEqual(realGeo.HQ_SCOPE);
-      expect(geoScope.resolveAccessFromUser({}, regions)).not.toEqual(realGeo.HQ_ACCESS);
+      // ... and fail under M5: inside withMutant the mocked module dispatches to M5.
+      expect(() => expectMissingScopesParseToHq(geoScope.parseAdminGeoScope)).toThrow();
+      expect(() => expectNoScopeUsersResolveToHq(geoScope.resolveAccessFromUser, regions)).toThrow();
       return replayAll();
     });
     // authorizeAdminRequest never resolves a scope: request.user carries the row's scope through, as recorded.

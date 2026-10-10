@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 
+import { expect } from "vitest";
+
 // By path, as test/admin/nest-source.ts reaches the API: the kernel takes no package dependency on api-contract for a test.
 import { parseRouteManifestV2, type RouteManifestRowV2 } from "../../api-contract/src/manifest.ts";
 import type { AdminRow } from "../src/admin/admin-session.ts";
@@ -98,4 +100,15 @@ export function replayInput(entry: MatrixCase): AuthorizeAdminRequestInput {
     readAdmin: readAdminFor(entry),
     readCustomRole: readCustomRoleFor(entry),
   };
+}
+
+/**
+ * The replay's check for one case: the answer equals Nest's recorded answer under toStrictEqual, and a refusal's body
+ * serialises to the same bytes, key order included. The replay spec and the mutation proofs both judge an answer by
+ * this function, so a proof's verdict is the replay's verdict. Throws (vitest's assertion) on a mismatch.
+ */
+export function expectNestAnswer(actual: AdminAuthzResult, expected: AdminAuthzResult): void {
+  expect(actual).toStrictEqual(expected);
+  // The client receives the body's bytes: key order matters too.
+  if (actual.outcome === "deny") expect(JSON.stringify(actual.body)).toBe(JSON.stringify(expected.outcome === "deny" ? expected.body : null));
 }
