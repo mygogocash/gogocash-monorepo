@@ -561,6 +561,8 @@ describe("fields beside widgets: lean() ignores them, but the driver decodes the
       // A regex whose source JavaScript cannot compile, in the text extras and inside widgets.
       set("TH", [widget()], { notes: new BSONRegExp("(", "") }),
       set("TH", [widget({ tag: new BSONRegExp("[", "i") })]),
+      // A regex inside a code-with-scope's scope: the driver's deserialize throws there too.
+      set("TH", [widget()], { legacy: new Code("f()", { re: new BSONRegExp("(", "") }) }),
       // A string that is not UTF-8, in the bytes extras and in a code-with-scope's scope.
       withElements(set("TH", [widget()]), bsonEl(0x02, "notes", bsonStr(INVALID_UTF8))),
       withElements(set("TH", [widget()]), bsonEl(0x0f, "legacy", codeWithScope("f()", bsonDoc(bsonEl(0x02, "s", bsonStr(INVALID_UTF8)))))),
