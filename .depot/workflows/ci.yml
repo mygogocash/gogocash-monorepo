@@ -195,6 +195,10 @@ jobs:
               - 'packages/contracts/src/production-domains.ts'
             packages:
               - 'packages/**'
+              # packages/edge-kit's redaction test compares with the API's
+              # URL sanitiser and runs the W0 canary scan.
+              - 'apps/api/src/common/sanitise-log-url.ts'
+              - 'scripts/migration/lib/canary-scan.mjs'
             mcp:
               - 'packages/gototrack-mcp/**'
               - 'packages/admin-mcp/**'
@@ -457,6 +461,8 @@ jobs:
       - run: npm run test -w @gogocash/api-contract
       - run: npm run typecheck -w @gogocash/workers-kernel
       - run: npm run test -w @gogocash/workers-kernel
+      - run: npm run typecheck -w @gogocash/edge-kit
+      - run: npm run test -w @gogocash/edge-kit
 
   # ops-run (#3042) is the only path for Gate-2 database writes, so its
   # refusal tests (dry-run sends no write, stale digest exits 3, no G4 PASS
