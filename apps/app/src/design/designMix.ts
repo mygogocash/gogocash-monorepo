@@ -56,6 +56,8 @@ export const DESIGN_MIX_PIECES = [
   "guideShops",
   // Explore Brands: the All shops page, no shop type, today's five sorts (owner approved the layout, 2026-10-10).
   "guideBrands",
+  // Categories, design B: one row per category with its shop count and logos, grey icons (owner, 2026-10-10).
+  "guideCategories",
 ] as const;
 
 /**

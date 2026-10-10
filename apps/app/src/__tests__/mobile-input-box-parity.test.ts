@@ -257,6 +257,8 @@ const SEARCH_CONTROLS: readonly string[] = [
   "src/screens/discovery/CustomerShopDirectoryScreen.tsx",
   // Guide all-shops page (design mix only, 2026-10-10): the drawn 44-tall Surface search pill.
   "src/screens/guide/shops/ShopsGuide.tsx",
+  // Guide categories page (design mix only, 2026-10-10): the same Surface search pill.
+  "src/screens/guide/categories/CategoriesGuide.tsx",
   "src/screens/discovery/CustomerProductDiscoveryScreen.tsx",
   "src/components/DesktopHeaderSearch.tsx",
   "src/components/RegionPickerList.tsx",
