@@ -31,7 +31,7 @@ The file holds one case per line, so a diff names the case that changed.
 | `request` | `method` and the literal `authorization` header, or `null` when the header is absent. |
 | `env` | Only the keys that are set. The matrix sets no other variable the guards read. |
 | `db.useradmin` | `"missing"`, `"read-error"` (the read rejects), or the row. Lookup is by `_id`, with the guard's inclusion projection; `_id` is always returned. |
-| `db.adminRoles` | The `admin_roles` rows. `findOne({ roleId, system: false })` returns the first row equal on both fields. |
+| `db.adminRoles` | The `admin_roles` rows, or `"read-error"` (the read rejects). `findOne({ roleId, system: false })` returns the first row equal on both fields. |
 | `expect` | Either `{ outcome: "deny", status, body, headers }` or `{ outcome: "allow", user }`. |
 
 On a deny:
@@ -145,13 +145,13 @@ Channel and environment groups use a representative role subset. Every role runs
 - **A `permissions` claim replaces the `admin_roles` lookup** for non-built-in roles, but only when it is a non-empty array with at least one string. It never lifts a built-in role.
 - **Without `AdminRoleService`** in the module, a custom role is refused on every op of that module.
 - **`admin_roles` lookups are cast by mongoose.** `roleId` is a trimmed string path, so a custom role stored with surrounding spaces still finds its row. A role named `__proto__` looks up `Object.prototype`, which mongoose cannot cast: on a `@RequirePermission` route that reads `admin_roles`, Nest answers 500 `Internal server error`, not 403.
+- **An unreadable `admin_roles`** rejects the custom role's lookup. Nest answers 500 `Internal server error` on the 14 ops that declare `@RequirePermission`, and 403 on the other 16, which refuse the role by rank before any lookup.
 
 ## Not covered here
 
-- Express-level behaviour before the guards: body-parser 400 and 413, helmet, CORS and ETag. OPTIONS is not planned: the CORS middleware (`app.enableCors()`, `main.ts`) ends an OPTIONS request before routing, so no guard sees one. HEAD is planned on GET ops (Dimension plan).
+- Express-level behaviour before the guards: body-parser 400 and 413, helmet, CORS and ETag. OPTIONS is not planned because no route in the route manifest registers one, so no guard runs for an OPTIONS request. The CORS middleware (`app.enableCors()`, `main.ts`) answers an OPTIONS request from an allowed origin, or with no Origin header, before routing. From any other origin it calls `next()` (cors 2.8.6, when the origin callback returns false), so the request reaches routing, where no W1 route matches it. HEAD is planned on GET ops (Dimension plan).
 - Query-string redaction in `path`.
 - Handler-level scope checks.
-- An `admin_roles` read failure, which Nest answers with 500 (the same 500 body the `__proto__` cases record).
 - The Worker-only freshness gate (a stale bridge).
 
 Those need their own fixtures.

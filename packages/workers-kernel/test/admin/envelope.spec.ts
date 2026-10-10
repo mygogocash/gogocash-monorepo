@@ -72,6 +72,17 @@ describe("sanitisedErrorBody (SanitisedExceptionFilter)", () => {
     expect(body({ code: "MISSING_ORDER_ALREADY_TRACKED", message: "m", tracked_status: "pending" }, 409)).toMatchObject({ tracked_status: "pending" });
   });
 
+  it("given a Solana rail error with an extra > then its code and status pass and the extra does not (not ported)", () => {
+    // The API's filter also copies the validated extra (solanaWithdrawErrorExtras). The kernel does not port it,
+    // so a Worker must not serve a Solana rail op. The answer is still the rail's status, never a 500.
+    expect(
+      sanitisedErrorBody(
+        new NestHttpException({ code: "SOLANA_AMOUNT_OUT_OF_RANGE", message: "m", reason: "below_minimum", min_payout_atomic: "100" }, 400),
+        "/a",
+      ),
+    ).toEqual({ statusCode: 400, message: "m", code: "SOLANA_AMOUNT_OUT_OF_RANGE", path: "/a" });
+  });
+
   it("given an Express middleware 4xx > then its fixed text; anything else that is not an HttpException is a 500", () => {
     expect(sanitisedErrorBody({ status: 413, expose: true, type: "entity.too.large", message: "secret body" }, "/a")).toEqual({
       statusCode: 413,

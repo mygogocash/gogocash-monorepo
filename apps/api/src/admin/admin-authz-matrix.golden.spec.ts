@@ -16,6 +16,11 @@ import type {
 } from './admin-authz-matrix.plan';
 import { AuthAdminGuard } from './jwt-auth-admin.guard';
 
+const ROUTE_MANIFEST = path.resolve(
+  __dirname,
+  '../../../../packages/api-contract/route-manifest.json',
+);
+
 /**
  * The Workers admin API replays packages/workers-kernel/test/fixtures/
  * admin-authz-matrix.json and must answer every case as Nest does. This spec
@@ -213,6 +218,41 @@ describe('admin authorization golden matrix (migration S1, W1)', () => {
     expect(main).toMatch(
       /useGlobalFilters\(\s*new SanitisedExceptionFilter\(\)\s*\)/,
     );
+  });
+
+  // The fixture README states these facts, so the README and the matrix must agree.
+  it('answers an unreadable admin_roles 500 on the ops that declare @RequirePermission, and 403 on the rest', () => {
+    const manifest = JSON.parse(readFileSync(ROUTE_MANIFEST, 'utf8')) as {
+      routes: {
+        registration_index: number;
+        admin: { permissions: string[] } | null;
+      }[];
+    };
+    for (const route of readW1RoleGatedRoutes()) {
+      const declared =
+        manifest.routes.find(
+          (row) => row.registration_index === route.registration_index,
+        )?.admin?.permissions ?? [];
+      const reads = matrix.cases.filter(
+        (entry) =>
+          entry.op.index === route.registration_index &&
+          entry.id.includes('|row=admin_roles:read-error|'),
+      );
+      expect(reads).toHaveLength(1);
+      expect(reads[0].expect).toMatchObject({
+        outcome: 'deny',
+        status: declared.length > 0 ? 500 : 403,
+      });
+    }
+  });
+
+  it('plans no OPTIONS request: no route in the route manifest registers one', () => {
+    const manifest = JSON.parse(readFileSync(ROUTE_MANIFEST, 'utf8')) as {
+      routes: { method: string }[];
+    };
+    expect(
+      manifest.routes.filter((route) => route.method === 'OPTIONS'),
+    ).toEqual([]);
   });
 
   // The matrix models the Authorization header and no other. A guard that
