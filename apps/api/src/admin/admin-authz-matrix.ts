@@ -300,9 +300,12 @@ class SimulatedReadFailure extends Error {
 
 /**
  * Wraps an object the guards or the filter reach through. It answers only the
- * members the matrix models; any other read or write is a harness fault, so the
- * run fails instead of recording whatever a stub happens to answer. Symbols
- * (inspection, iteration) pass through.
+ * members the matrix models. Reading, writing or testing for any other member
+ * (`in`, hasOwnProperty, a property descriptor) is a harness fault, and so is
+ * listing the keys at all: the real object has members the matrix does not
+ * record (a real request always carries `host`). The run then fails instead of
+ * recording whatever a stub happens to answer. Symbols (inspection, iteration)
+ * pass through.
  */
 function modelled<T extends object>(
   state: IoState,
@@ -311,18 +314,30 @@ function modelled<T extends object>(
   members: readonly string[],
 ): T {
   const allowed = new Set<PropertyKey>(members);
+  const check = (property: string | symbol): void => {
+    if (typeof property !== 'symbol' && !allowed.has(property)) {
+      harnessFault(state, `UNMODELLED_${name}.${property}`);
+    }
+  };
   return new Proxy(target, {
     get(object, property, receiver) {
-      if (typeof property !== 'symbol' && !allowed.has(property)) {
-        harnessFault(state, `UNMODELLED_${name}.${property}`);
-      }
+      check(property);
       return Reflect.get(object, property, receiver);
     },
     set(object, property, value, receiver) {
-      if (typeof property !== 'symbol' && !allowed.has(property)) {
-        harnessFault(state, `UNMODELLED_${name}.${property}`);
-      }
+      check(property);
       return Reflect.set(object, property, value, receiver);
+    },
+    has(object, property) {
+      check(property);
+      return Reflect.has(object, property);
+    },
+    getOwnPropertyDescriptor(object, property) {
+      check(property);
+      return Reflect.getOwnPropertyDescriptor(object, property);
+    },
+    ownKeys() {
+      return harnessFault(state, `UNMODELLED_${name}.(keys)`);
     },
   });
 }

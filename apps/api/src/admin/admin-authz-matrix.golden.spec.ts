@@ -275,4 +275,43 @@ describe('admin authorization golden matrix (migration S1, W1)', () => {
       AuthAdminGuard.prototype.canActivate = original;
     }
   }, 120_000);
+
+  // Testing for a header, or listing them, is a read too: a guard that checks
+  // for `host` must stop the run, not find it absent and record the answer.
+  it.each([
+    [
+      "'host' in headers",
+      (headers: object) => 'host' in headers,
+      'UNMODELLED_REQUEST_HEADERS.host',
+    ],
+    [
+      'hasOwnProperty',
+      (headers: object) =>
+        Object.prototype.hasOwnProperty.call(headers, 'host') as boolean,
+      'UNMODELLED_REQUEST_HEADERS.host',
+    ],
+    [
+      'Object.keys',
+      (headers: object) => Object.keys(headers).length > 0,
+      'UNMODELLED_REQUEST_HEADERS.(keys)',
+    ],
+  ])(
+    'fails the run when a guard probes the request headers with %s',
+    async (_probe, probe, fault) => {
+      const original = AuthAdminGuard.prototype.canActivate;
+      AuthAdminGuard.prototype.canActivate = function (
+        this: AuthAdminGuard,
+        context: ExecutionContext,
+      ) {
+        void probe(context.switchToHttp().getRequest().headers);
+        return original.call(this, context);
+      };
+      try {
+        await expect(buildAdminAuthzMatrix()).rejects.toThrow(fault);
+      } finally {
+        AuthAdminGuard.prototype.canActivate = original;
+      }
+    },
+    120_000,
+  );
 });
