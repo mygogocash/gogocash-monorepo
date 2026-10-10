@@ -69,3 +69,21 @@ Open:
 - The gateway edge secret.
 - Static admin pages send s-maxage=31536000.
 - A CI token waits for a preview-only Cloudflare account.
+
+Incident, same day (gateway open proxy, fixed):
+- 02:25Z: the security review of the unmerged D2 phase 2 change found that
+  the gateway resolved the request path against ORIGIN_BASE as a URL
+  reference. A path beginning with two slashes therefore named another
+  host. Confirmed on the preview API host and on the gateway test host: the
+  gateway fetched an arbitrary host for the caller. No edge secret was
+  bound, so no secret left the gateway, but it worked as an open proxy.
+- Containment, under the founder's standing rollback approval: the preview
+  API Worker Route was deleted, so traffic went straight to Railway again.
+  The customer web Worker was checked and is not affected.
+- Fix #3433 (merged 33985f073): the target is the origin, with the path
+  copied by the URL pathname setter; any other origin is refused. Uploaded
+  from the founder's machine as DEPLOY_REVISION 33985f073051. The same
+  probes then got the API's own 404, and reads were identical to direct.
+- 02:33Z: the route was restored to the fixed Worker. The P2 seven-day
+  clock restarts at 02:34Z. The cutover monitor now rolls the route back at
+  once if the probe ever leaves the origin again.
