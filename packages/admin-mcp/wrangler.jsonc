@@ -15,6 +15,12 @@
       "custom_domain": true
     }
   ],
+  // The API gateway Worker (migration P2/W0). A plain fetch to the API host
+  // from this Worker goes straight to the origin and skips the gateway's
+  // route, so API calls use this binding when it is present.
+  "services": [
+    { "binding": "API_GATEWAY", "service": "gogocash-gateway-preview" }
+  ],
   "kv_namespaces": [
     {
       "binding": "OAUTH_KV",
