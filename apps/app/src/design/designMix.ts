@@ -52,6 +52,10 @@ export const DESIGN_MIX_PIECES = [
   "guideMethod",
   // Age check, design B: a birth-date box that opens a day / month / year wheel (owner, 2026-10-09).
   "guideAge",
+  // All shops, design C: three small logo tiles a row; type and sort open a sheet (owner, 2026-10-10).
+  "guideShops",
+  // Explore Brands: the All shops page, no shop type, today's five sorts (owner approved the layout, 2026-10-10).
+  "guideBrands",
 ] as const;
 
 /**

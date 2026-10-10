@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "expo-router";
 import { designMixPageTitle } from "@mobile/design/designMixType";
 import {
   RefreshControl,
@@ -30,7 +31,10 @@ import type { OfferListResponse } from "@mobile/api/catalogTypes";
 import { CustomerDesktopFooter } from "@mobile/components/CustomerDesktopFooter";
 import { CustomerDesktopFooterSlot } from "@mobile/components/CustomerDesktopFooterSlot";
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
-import { useBottomNavHosted } from "@mobile/navigation/bottomNavHost";
+import { useBottomNavHosted, useSuppressHostedBottomNav } from "@mobile/navigation/bottomNavHost";
+import { useScreenFocused } from "@mobile/navigation/useScreenFocused";
+import { isDesignMixOn } from "@mobile/design/designMix";
+import { ShopsGuide } from "@mobile/screens/guide/shops/ShopsGuide";
 import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { isInvolveXtraShopsEnabled, isWebMcpEnabled } from "@mobile/config/featureFlags";
@@ -79,6 +83,12 @@ export function CustomerShopDirectoryScreen() {
   // The (tabs) layout renders one dock outside the scene; only the stack
   // routes that reach this screen still render their own.
   const bottomNavHosted = useBottomNavHosted();
+  const router = useRouter();
+  // Local design mix: all shops, design C (owner, 2026-10-10). Opened from Home's
+  // "See all", it has a back arrow, so the hosted bar stands down while it is in front.
+  const shopsGuide = !homeLayout.isDesktop && isDesignMixOn("guideShops");
+  const screenFocused = useScreenFocused();
+  useSuppressHostedBottomNav(shopsGuide && screenFocused);
   const desktopFooterHorizontalOffset = getDesktopShellOffset(width);
   const webmcp = useWebMcpSnapshot();
   const [searchQuery, setSearchQuery] = useState("");
@@ -510,6 +520,41 @@ export function CustomerShopDirectoryScreen() {
       </View>
     </>
   );
+
+  if (shopsGuide) {
+    return (
+      <ShopsGuide
+        banner={
+          specificPageBanner.promo ? (
+            <SpecificPageBannerCarousel
+              contentWidth={homeLayout.contentWidth}
+              isDesktop={false}
+              pageTarget={specificPageBanner.target}
+              promo={specificPageBanner.promo}
+            />
+          ) : null
+        }
+        categories={directoryCategories}
+        category={selectedCategory}
+        count={resultsLabel}
+        onBack={() => (router.canGoBack() ? router.back() : router.navigate("/"))}
+        onCategory={updateCategory}
+        onPage={setCurrentPage}
+        onQuery={updateSearchQuery}
+        onRefresh={onRefresh}
+        onShopType={updateShopType}
+        onSort={(value) => setSortBy(value as WebShopDirectorySort)}
+        page={activePage}
+        query={searchQuery}
+        refreshing={refreshing}
+        shopType={selectedShopType}
+        sort={sortBy}
+        stores={visibleStores}
+        totalPages={totalPages}
+        words={webShopDirectory}
+      />
+    );
+  }
 
   if (homeLayout.isDesktop) {
     return (

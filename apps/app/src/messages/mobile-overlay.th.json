@@ -2182,5 +2182,6 @@
   "guideMethodSearchBanks": "ค้นหาธนาคาร",
   "guideAgeDay": "วัน",
   "guideAgeYear": "ปี (พ.ศ.)",
-  "guideAgeEmpty": "วัน / เดือน / ปี"
+  "guideAgeEmpty": "วัน / เดือน / ปี",
+  "guideShopsType": "ประเภทร้าน"
 }

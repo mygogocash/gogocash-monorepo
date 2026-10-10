@@ -112,6 +112,7 @@ describe("customer type scale (#2747)", () => {
       "src/screens/guide/newMember/NewMemberGuide.tsx → input",
       "src/screens/guide/signin/SignInEmailFields.tsx → input",
       "src/screens/guide/method/MethodFields.tsx → input",
+      "src/screens/guide/shops/ShopsGuide.tsx → searchInput",
     ]);
     const STYLE_BLOCK = /\n([ \t]*)(\w+): \{([\s\S]*?)\n\1\},(?=\n)/g;
     const offenders: string[] = [];

@@ -16,6 +16,7 @@ import { ArrowRight as PhArrowRight } from "phosphor-react-native/src/icons/Arro
 import { ArrowUp as PhArrowUp } from "phosphor-react-native/src/icons/ArrowUp";
 import { ArrowSquareOut as PhArrowSquareOut } from "phosphor-react-native/src/icons/ArrowSquareOut";
 import { ArrowsClockwise as PhArrowsClockwise } from "phosphor-react-native/src/icons/ArrowsClockwise";
+import { ArrowsDownUp as PhArrowsDownUp } from "phosphor-react-native/src/icons/ArrowsDownUp";
 import { ArrowLeft as PhArrowLeft } from "phosphor-react-native/src/icons/ArrowLeft";
 import { ArrowsLeftRight as PhArrowsLeftRight } from "phosphor-react-native/src/icons/ArrowsLeftRight";
 import { Baby as PhBaby } from "phosphor-react-native/src/icons/Baby";
@@ -195,6 +196,7 @@ export const Cloud: IconComponent = adapt(PhCloud, "Cloud");
 export const Coins: IconComponent = adapt(PhCoins, "Coins");
 export const Cookie: IconComponent = adapt(PhCookie, "Cookie");
 export const ArrowsClockwise: IconComponent = adapt(PhArrowsClockwise, "ArrowsClockwise");
+export const ArrowsDownUp: IconComponent = adapt(PhArrowsDownUp, "ArrowsDownUp");
 export const Copy: IconComponent = adapt(PhCopy, "Copy");
 export const CreditCard: IconComponent = adapt(PhCreditCard, "CreditCard");
 export const DeviceMobile: IconComponent = adapt(PhDeviceMobile, "DeviceMobile");

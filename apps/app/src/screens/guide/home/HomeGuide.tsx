@@ -236,7 +236,7 @@ function Deals({ topBrands }: { topBrands: readonly TopBrandCard[] }) {
   );
 }
 
-/** "ร้านยอดนิยม": two across, square logo with the heart, name, then "เงินคืนสูงสุด" and the rate in 20 Bold. */
+/** "ร้านยอดนิยม": two across, square logo with the heart, name, then "เงินคืนสูงสุด" in Ink 3 and the rate in 20 Bold. */
 const TopShops = forwardRef<View, { brands: readonly TopBrandCard[] }>(function TopShops({ brands }, ref) {
   const tc = useCopy();
   const router = useRouter();
@@ -257,7 +257,7 @@ const TopShops = forwardRef<View, { brands: readonly TopBrandCard[] }>(function 
                 {brand.brand}
               </GText>
               <View style={{ alignItems: "baseline", flexDirection: "row", justifyContent: "space-between" }}>
-                <GText color={GUIDE.ink2} size={12}>
+                <GText color={GUIDE.ink3} size={12}>
                   {tc("Cashback up to")}
                 </GText>
                 <GText bold color={GUIDE.greenText} size={20}>

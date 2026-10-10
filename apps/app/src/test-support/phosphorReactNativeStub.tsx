@@ -16,6 +16,7 @@ export {
   StubIcon as ArrowRight,
   StubIcon as ArrowUp,
   StubIcon as ArrowsClockwise,
+  StubIcon as ArrowsDownUp,
   StubIcon as ArrowSquareOut,
   StubIcon as ArrowLeft,
   StubIcon as ArrowsLeftRight,

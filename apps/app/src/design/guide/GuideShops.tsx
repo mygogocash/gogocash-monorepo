@@ -1,6 +1,6 @@
 import { useRouter } from "expo-router";
 import { useMemo } from "react";
-import { Image, Pressable, ScrollView, View, type GestureResponderEvent } from "react-native";
+import { Image, Pressable, ScrollView, StyleSheet, View, type GestureResponderEvent } from "react-native";
 
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { useFavoriteBrands } from "@mobile/account/FavoriteBrandsProvider";
@@ -14,7 +14,7 @@ import { brandHref } from "@mobile/screens/home/homeHelpers";
 import { Heart } from "@mobile/theme/icons";
 
 import { GText } from "./GuideText";
-import { GUIDE, GUIDE_ROUND } from "./guideTokens";
+import { GUIDE } from "./guideTokens";
 
 /** The shops the app recommends (same list as Home's top brands), first `limit`. */
 export function useGuideTopBrands(limit: number): TopBrandCard[] {
@@ -24,7 +24,11 @@ export function useGuideTopBrands(limit: number): TopBrandCard[] {
   return resolveTopBrands(resource.source, resource.data, webTopBrandCards, null, region, apiBaseUrl, "mobile").slice(0, limit);
 }
 
-/** Heart (pick 7): one look everywhere — 32 white circle, 16 heart; saved = filled; touch area 44. */
+/**
+ * Heart (owner picked H2, 2026-10-10): a bare white heart, no circle, 20 at 8
+ * from the logo's corner, with a soft shadow so it shows on any logo; saved =
+ * the same white rim filled bright red. The touch area stays 44.
+ */
 export function GuideHeart({ brand }: { brand: TopBrandCard }) {
   const tc = useCopy();
   const { isFavorite, toggleFavorite } = useFavoriteBrands();
@@ -35,28 +39,34 @@ export function GuideHeart({ brand }: { brand: TopBrandCard }) {
       accessibilityLabel={saved ? tc("Remove from favorites") : tc("Add to favorites")}
       accessibilityRole="button"
       accessibilityState={{ selected: saved }}
-      hitSlop={6}
       onPress={(event: GestureResponderEvent) => {
         event.stopPropagation?.();
         event.preventDefault?.();
         toggleFavorite(id, { sourceSection: "guide" });
       }}
-      style={{
-        alignItems: "center",
-        backgroundColor: "rgba(255, 255, 255, 0.92)",
-        borderRadius: GUIDE_ROUND,
-        bottom: 6,
-        height: 32,
-        justifyContent: "center",
-        position: "absolute",
-        right: 6,
-        width: 32,
-      }}
+      style={heartStyles.touch}
     >
-      <Heart color={GUIDE.green} size={16} weight={saved ? "fill" : "regular"} />
+      <View style={heartStyles.heart}>
+        {saved ? (
+          <View style={heartStyles.layer}>
+            <Heart color={GUIDE.heart} size={20} testID="guide-heart-fill" weight="fill" />
+          </View>
+        ) : null}
+        <View style={heartStyles.layer}>
+          <Heart color={GUIDE.white} size={20} testID="guide-heart-rim" weight="bold" />
+        </View>
+      </View>
     </Pressable>
   );
 }
+
+const heartStyles = StyleSheet.create({
+  // The heart's own outline casts the shadow (a box shadow would draw a square).
+  heart: { filter: "drop-shadow(0px 1px 2px rgba(0, 0, 0, 0.45))", height: 20, width: 20 },
+  layer: { left: 0, position: "absolute", top: 0 },
+  // 44 square in the logo's corner; the heart sits at its bottom-right, 8 in.
+  touch: { alignItems: "flex-end", bottom: 0, height: 44, justifyContent: "flex-end", padding: 8, position: "absolute", right: 0, width: 44 },
+});
 
 /** Logo tile (guide 5): 96 square logo, 16 corners, heart; name 12 Ink 2, "สูงสุด x%" 14 Bold Green text. */
 export function GuideLogoTile({ brand }: { brand: TopBrandCard }) {

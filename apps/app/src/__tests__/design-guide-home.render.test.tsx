@@ -24,6 +24,7 @@ import { ToastProvider } from "@mobile/components/Toast";
 import { LocaleProvider } from "@mobile/i18n/LocaleProvider";
 import { CustomerShellContext } from "@mobile/navigation/CustomerShellProvider";
 import { CustomerHomeScreen } from "@mobile/screens/CustomerHomeScreen";
+import { GUIDE } from "@mobile/design/guide/guideTokens";
 
 const DEFAULT_WINDOW_WIDTH = window.innerWidth;
 
@@ -95,5 +96,17 @@ describe("Home from the design guide (owner approved, 2026-10-08)", () => {
     expect(screen.getByText("Deals and coupons")).toBeTruthy();
     expect(screen.getByText("Popular shops")).toBeTruthy();
     expect(screen.queryByTestId("home-favorite-shops")).toBeNull();
+  });
+
+  it("popular shops > given the owner's card picks (2026-10-10) > then 'Cashback up to' is Ink 3", () => {
+    setViewportWidth(390);
+    renderLegacyHome();
+    const words = screen.getAllByText("Cashback up to");
+    expect(words.length).toBeGreaterThan(0);
+    const hex = GUIDE.ink3.slice(1);
+    const ink3 = [0, 2, 4].map((at) => String(parseInt(hex.slice(at, at + 2), 16))).join(",");
+    for (const word of words) {
+      expect((getComputedStyle(word).color.match(/[\d.]+/g) ?? []).slice(0, 3).join(",")).toBe(ink3);
+    }
   });
 });
