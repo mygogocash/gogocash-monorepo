@@ -1,4 +1,4 @@
-import { createServer, type AddressInfo, type Server } from "node:net";
+import { createServer, type AddressInfo, type Server, type Socket } from "node:net";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -87,4 +87,26 @@ describe("the shipped Worker (src/worker.ts)", () => {
     expect(on.response.status).toBe(500);
     expect(connections).toBe(1);
   });
+
+  it("answers the 500 envelope within 15 s when the database accepts the connection and never answers", async () => {
+    // Nest's Mongoose fails a buffered read after bufferTimeoutMS (10 s, mongoose/lib/connection.js:884).
+    const silent: Socket[] = [];
+    const quiet = createServer((socket) => void silent.push(socket));
+    await new Promise<void>((resolve) => quiet.listen(0, "127.0.0.1", resolve));
+    const silentUrl = `postgres://customer_api:unused@127.0.0.1:${(quiet.address() as AddressInfo).port}/gogocash`;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const started = Date.now();
+    // Cuts the silent socket at 15 s, so a missing bound fails this test on its timing instead of hanging it.
+    const cut = setTimeout(() => void silent.forEach((socket) => socket.destroy()), 15_000);
+    try {
+      const { response, text } = await fetchWorker("/countries", { HYPERDRIVE: { connectionString: silentUrl } });
+      expect(Date.now() - started).toBeLessThan(15_000);
+      expect(response.status).toBe(500);
+      expect(JSON.parse(text)).toMatchObject({ statusCode: 500, message: "Internal server error", path: "/countries" });
+    } finally {
+      clearTimeout(cut);
+      for (const socket of silent) socket.destroy();
+      await new Promise((resolve) => quiet.close(resolve));
+    }
+  }, 30_000);
 });

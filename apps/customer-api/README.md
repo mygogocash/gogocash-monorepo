@@ -31,7 +31,7 @@ The seven W1 public reads, in Nest's registration order. Each answers with the s
 
 `src/bson/` reads what the sync bridge kept for a field no typed column holds: canonical EJSON text (`<field>_ejson`, `_extra_ejson`) or the verbatim BSON bytes of the `_extra_bson` envelope. It decodes them as the Node driver hands them to Mongoose's `lean()` (bson 7.3.1, the driver's defaults): a symbol becomes a string, a Long within ±2^53 a number, the last of a repeated name wins, a document shaped like a DBRef becomes a DBRef. It throws where the driver throws (invalid UTF-8 in a value, a regex JavaScript cannot compile, a malformed subtype-2 binary), so a port answers Nest's 500 there. Matching on bytes (Mongo's equality, first occurrence) reads the raw bytes and decodes nothing else.
 
-`src/sql.ts` connects on the first query. An answer that needs no database never connects, and a refused connection is the route's 500 envelope, not Cloudflare's error page.
+`src/sql.ts` connects on the first query. An answer that needs no database never connects, and a refused connection is the route's 500 envelope, not Cloudflare's error page. A connect that takes longer than 10 s (Mongoose's `bufferTimeoutMS`) gets the same 500.
 
 ## Configuration
 
