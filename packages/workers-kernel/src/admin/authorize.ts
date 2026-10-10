@@ -1,3 +1,4 @@
+import { MIN_EPOCH_MS } from "../hs-jwt.ts";
 import { verifyAdminAccess, type AdminSessionEnv } from "../nest-claims.ts";
 import { adminRequestUser, type AdminRow, type AdminRowRead } from "./admin-session.ts";
 import { sanitisedErrorBody } from "./envelope.ts";
@@ -33,9 +34,6 @@ export interface AdminOpMeta extends AdminOperationMarks, RolesGuardRoute {
 
 /** The only guards the port runs: AuthAdminGuard, then RolesGuard (a repeat of either is the same check). */
 const MODELLED_GUARDS: ReadonlySet<string> = new Set(["AuthAdminGuard", "RolesGuard"]);
-
-/** Epoch milliseconds for any clock this port can be given: 2001-09-09 or later. */
-const MIN_EPOCH_MS = 1e12;
 
 /**
  * Whether the port models the Nest pipeline of this op. Anything else (an extra

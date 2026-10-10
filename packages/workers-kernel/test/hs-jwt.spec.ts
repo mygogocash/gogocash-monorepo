@@ -163,3 +163,15 @@ describe("verifyNestHs against jsonwebtoken 9.0.3", () => {
     expect(mismatches.slice(0, 10)).toEqual([]);
   });
 });
+
+describe("verifyNestHs clock", () => {
+  it("given a clock that is not epoch milliseconds > then it throws, so no exp check is skipped", async () => {
+    const secret = SECRETS[0];
+    const token = jwt.sign({ iat: T - 10, exp: T - 1 }, secret, { noTimestamp: true });
+    for (const nowMs of [Number.NaN, Number.POSITIVE_INFINITY, 0, -1, T]) {
+      await expect(verifyNestHs(token, secret, nowMs), String(nowMs)).rejects.toThrow(/epoch milliseconds/);
+    }
+    // With a real millisecond clock the same token is expired, as jsonwebtoken says.
+    expect(await verifyNestHs(token, secret, T * 1000)).toEqual({ ok: false, reason: "expired" });
+  });
+});
