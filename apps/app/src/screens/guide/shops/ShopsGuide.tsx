@@ -190,7 +190,7 @@ export function ShopsGuide(props: ShopsGuideProps) {
         {props.stores.length > 0 ? (
           <View style={styles.grid}>
             {props.stores.map((store) => (
-              <ShopTile key={store.id} side={side} store={store} />
+              <ShopsGuideTile key={store.id} side={side} store={store} />
             ))}
           </View>
         ) : (
@@ -261,7 +261,7 @@ function FilterButton({ icon: Icon, label, onPress, testID }: { icon: IconCompon
  * One shop: logo (no outline; today's one tag and the heart), name, "Cashback up to"
  * in Ink 3 and the rate (owner's card picks, 2026-10-10).
  */
-function ShopTile({ side, store }: { side: number; store: ShopsGuideStore }) {
+export function ShopsGuideTile({ side, store }: { side: number; store: ShopsGuideStore }) {
   const tc = useCopy();
   const days = typeof store.expireInDays === "number" && store.expireInDays > 0 ? store.expireInDays : null;
   // Today's card shows one tag: the coupon wins; otherwise the closing date.
