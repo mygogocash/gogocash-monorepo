@@ -1,0 +1,118 @@
+// What Express writes for a Nest handler's return value, and what
+// SanitisedExceptionFilter (apps/api/src/common/sanitised-exception.filter.ts)
+// writes for anything thrown, byte for byte.
+import { HttpError } from "./errors.ts";
+import { requestTarget, sanitiseLogUrl } from "./url.ts";
+
+/** Express's res.json content type, byte for byte. */
+const JSON_CONTENT_TYPE = "application/json; charset=utf-8";
+
+/** fresh@2's no-cache test on the request's Cache-Control. */
+const NO_CACHE = /(?:^|,)\s*?no-cache\s*?(?:,|$)/;
+
+/** Express's default `etag fn`: etag@1.8.1, weak, over the body's UTF-8 bytes. */
+async function weakEtag(body: Uint8Array<ArrayBuffer>): Promise<string> {
+  if (body.length === 0) return 'W/"0-2jmj7l5rSw0yVb/vlWAYkK/YBwk"';
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-1", body));
+  let binary = "";
+  for (const byte of digest) binary += String.fromCharCode(byte);
+  return `W/"${body.length.toString(16)}-${btoa(binary).slice(0, 27)}"`;
+}
+
+/** fresh@2's token list split. */
+function parseTokenList(value: string): string[] {
+  let end = 0;
+  let start = 0;
+  const list: string[] = [];
+  for (let i = 0; i < value.length; i++) {
+    switch (value.charCodeAt(i)) {
+      case 0x20:
+        if (start === end) start = end = i + 1;
+        break;
+      case 0x2c:
+        list.push(value.substring(start, end));
+        start = end = i + 1;
+        break;
+      default:
+        end = i + 1;
+    }
+  }
+  list.push(value.substring(start, end));
+  return list;
+}
+
+/**
+ * Express's req.fresh (express/lib/request.js): GET or HEAD, a 2xx status,
+ * then fresh@2 with the response's ETag and no Last-Modified (res.json never
+ * sets one, so If-Modified-Since alone is always stale).
+ */
+function isFresh(request: Request, etag: string, status: number): boolean {
+  if (request.method !== "GET" && request.method !== "HEAD") return false;
+  if (status < 200 || status >= 300) return false;
+  const modifiedSince = request.headers.get("if-modified-since");
+  const noneMatch = request.headers.get("if-none-match");
+  if (!modifiedSince && !noneMatch) return false;
+  const cacheControl = request.headers.get("cache-control");
+  if (cacheControl && NO_CACHE.test(cacheControl)) return false;
+  if (noneMatch) {
+    if (noneMatch === "*") return true;
+    return parseTokenList(noneMatch).some((match) => match === etag || match === `W/${etag}` || `W/${match}` === etag);
+  }
+  return false;
+}
+
+/**
+ * res.status(status).json(body) on Express 5 with its default settings:
+ * JSON.stringify, the content type, Content-Length, a weak ETag, and a 304
+ * with neither type nor length when the request is fresh. `headers` are the
+ * ones the route set before (Nest's @Header); they ride on every answer. A
+ * HEAD answer is the same with the body dropped, which Hono does.
+ */
+export async function expressJson(
+  request: Request,
+  body: unknown,
+  status = 200,
+  headers?: Readonly<Record<string, string>>,
+): Promise<Response> {
+  const text = JSON.stringify(body);
+  const bytes = new TextEncoder().encode(text);
+  const etag = await weakEtag(bytes);
+  if (isFresh(request, etag, status)) {
+    return new Response(null, { status: 304, headers: { ...headers, ETag: etag } });
+  }
+  return new Response(text, {
+    status,
+    headers: { ...headers, "Content-Type": JSON_CONTENT_TYPE, "Content-Length": String(bytes.length), ETag: etag },
+  });
+}
+
+/**
+ * SanitisedExceptionFilter for anything a route throws. An HttpError keeps
+ * its status and message; anything else is a 500 whose own text never
+ * reaches the client. One console.error line, query values redacted: the
+ * status, then the HttpError's logDetail or the 500's error message.
+ */
+export function exceptionResponse(
+  request: Request,
+  error: unknown,
+  timestamp: Date,
+  headers?: Readonly<Record<string, string>>,
+): Promise<Response> {
+  const path = sanitiseLogUrl(requestTarget(request.url));
+  const status = error instanceof HttpError ? error.status : 500;
+  const message = error instanceof HttpError ? error.message : "Internal server error";
+  const detail =
+    error instanceof HttpError ? error.logDetail : error instanceof Error ? error.message : String(error);
+  console.error(`${request.method} ${path} → ${status}${detail === undefined ? "" : `: ${detail}`}`);
+  return expressJson(request, { statusCode: status, message, timestamp: timestamp.toISOString(), path }, status, headers);
+}
+
+/**
+ * Nest's not-found handler (@nestjs/core router/routes-resolver.js
+ * registerNotFoundHandler): NotFoundException(`Cannot ${method} ${originalUrl}`)
+ * through the filter. The message keeps the query unredacted, as Nest's does.
+ */
+export function notFoundResponse(request: Request, timestamp: Date): Promise<Response> {
+  const message = `Cannot ${request.method} ${requestTarget(request.url)}`;
+  return exceptionResponse(request, new HttpError(404, message), timestamp);
+}

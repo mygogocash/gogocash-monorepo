@@ -20,6 +20,8 @@ import {
   type CountryRecord,
 } from "@gogocash/contracts";
 
+import type { AppBindings } from "../app.ts";
+import type { Route } from "../http/router.ts";
 import type { SqlClient } from "../sql.ts";
 
 export type CountryView = CountryRecord & { updated_at?: Date; updated_by?: string };
@@ -48,7 +50,7 @@ function stored<K extends keyof CountryRow>(row: CountryRow, field: K): CountryR
   return row._null_present?.includes(field) ? null : undefined;
 }
 
-export async function listCountries(sql: SqlClient): Promise<{ countries: CountryView[] }> {
+async function listCountries(sql: SqlClient): Promise<{ countries: CountryView[] }> {
   const { rows } = await sql.query<CountryRow>(LIST_SQL);
   if (rows.length === 0) {
     return { countries: SEEDED_COUNTRIES.map((country) => ({ ...country })) };
@@ -71,3 +73,9 @@ export async function listCountries(sql: SqlClient): Promise<{ countries: Countr
     }),
   };
 }
+
+/** GET /countries (W1): the registered markets, or the compiled seed list. */
+export const countriesRoute: Route<AppBindings> = {
+  op: "GET /countries",
+  handle: ({ env }) => listCountries(env.sql),
+};

@@ -113,6 +113,18 @@ touched '^apps/api/src/.*\.controller\.ts$' && PACKAGES=1
 # The Workers customer API, and the bridge binder its tests load fixtures with.
 touched '^apps/customer-api/' && PACKAGES=1
 touched '^apps/sync-bridge/src/apply/' && PACKAGES=1
+# Every other file customer-api's specs import or read (ci-workflows.test.mjs
+# checks this list against them): the bridge's SQL port, and the Nest sources
+# its parity tests take as their oracle. sanitise-log-url.ts is listed above.
+touched '^apps/sync-bridge/src/sql/client\.ts$' && PACKAGES=1
+touched '^apps/api/src/main\.ts$' && PACKAGES=1
+touched '^apps/api/src/common/api-csp\.ts$' && PACKAGES=1
+touched '^apps/api/src/common/cors-origins\.ts$' && PACKAGES=1
+touched '^apps/api/src/app-open-popup/app-open-popup\.contract\.ts$' && PACKAGES=1
+touched '^apps/api/src/app-open-popup/app-open-popup\.service\.ts$' && PACKAGES=1
+touched '^apps/api/src/utils/strict-cms-market\.ts$' && PACKAGES=1
+touched '^apps/api/src/utils/market\.ts$' && PACKAGES=1
+touched '^apps/api/src/utils/country\.ts$' && PACKAGES=1
 
 # ops-run (#3042) is the only path for Gate-2 database writes. Its unit tests
 # use a recording fake database, so they are cheap; the rs0 suites need a
@@ -329,6 +341,19 @@ touched '^packages/[^/]*/package\.json$' && CI_WORKFLOWS=1
 touched '^docs/migration/d3-runbook\.md$' && CI_WORKFLOWS=1
 touched '^apps/migration-loader/package\.json$' && CI_WORKFLOWS=1
 touched '^knip\.json$' && CI_WORKFLOWS=1
+# ci-workflows.test.mjs walks customer-api's sources and specs for the files
+# they import or read, and its pg pin reads customer-api's package.json. The
+# files the walk follows outside customer-api are listed below as well.
+touched '^apps/customer-api/' && CI_WORKFLOWS=1
+touched '^apps/api/src/common/api-csp\.ts$' && CI_WORKFLOWS=1
+touched '^apps/api/src/common/cors-origins\.ts$' && CI_WORKFLOWS=1
+touched '^apps/api/src/common/sanitise-log-url\.ts$' && CI_WORKFLOWS=1
+touched '^apps/api/src/app-open-popup/app-open-popup\.contract\.ts$' && CI_WORKFLOWS=1
+touched '^apps/api/src/utils/strict-cms-market\.ts$' && CI_WORKFLOWS=1
+touched '^apps/api/src/utils/market\.ts$' && CI_WORKFLOWS=1
+touched '^apps/api/src/utils/country\.ts$' && CI_WORKFLOWS=1
+touched '^apps/sync-bridge/src/apply/bind\.ts$' && CI_WORKFLOWS=1
+touched '^apps/sync-bridge/src/sql/client\.ts$' && CI_WORKFLOWS=1
 
 if touched "$ROOT_CONFIG" || touched '^cloudbuild/'; then
   say 'root/build config changed — gating every workspace'

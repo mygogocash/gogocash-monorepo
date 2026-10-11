@@ -206,6 +206,23 @@ jobs:
               # the bridge's binder writes the fixtures it reads.
               - 'apps/customer-api/**'
               - 'apps/sync-bridge/src/apply/**'
+              # Every other file customer-api's specs import or read
+              # (ci-workflows.test.mjs checks this list against them): the
+              # bridge's SQL port, and the Nest sources its parity tests take
+              # as their oracle, namely helmet and the CORS allowlist in
+              # main.ts, the CSP and CORS helpers, the app-open-popup contract
+              # and service, and the strict CMS market parser with market.ts
+              # and, through it, country.ts. sanitise-log-url.ts is listed
+              # above.
+              - 'apps/sync-bridge/src/sql/client.ts'
+              - 'apps/api/src/main.ts'
+              - 'apps/api/src/common/api-csp.ts'
+              - 'apps/api/src/common/cors-origins.ts'
+              - 'apps/api/src/app-open-popup/app-open-popup.contract.ts'
+              - 'apps/api/src/app-open-popup/app-open-popup.service.ts'
+              - 'apps/api/src/utils/strict-cms-market.ts'
+              - 'apps/api/src/utils/market.ts'
+              - 'apps/api/src/utils/country.ts'
             mcp:
               - 'packages/gototrack-mcp/**'
               - 'packages/admin-mcp/**'
@@ -350,6 +367,21 @@ jobs:
               - 'docs/migration/d3-runbook.md'
               - 'apps/migration-loader/package.json'
               - 'knip.json'
+              # ci-workflows.test.mjs walks customer-api's sources and specs
+              # for the files they import or read, and its pg pin reads
+              # customer-api's package.json. The walk also follows the files
+              # below outside customer-api, so a change to one of them alters
+              # what it reads (the packages filter lists them as well).
+              - 'apps/customer-api/**'
+              - 'apps/api/src/common/api-csp.ts'
+              - 'apps/api/src/common/cors-origins.ts'
+              - 'apps/api/src/common/sanitise-log-url.ts'
+              - 'apps/api/src/app-open-popup/app-open-popup.contract.ts'
+              - 'apps/api/src/utils/strict-cms-market.ts'
+              - 'apps/api/src/utils/market.ts'
+              - 'apps/api/src/utils/country.ts'
+              - 'apps/sync-bridge/src/apply/bind.ts'
+              - 'apps/sync-bridge/src/sql/client.ts'
 
   # The api gates run as three parallel jobs: serialized they were the
   # longest job in CI (~118s); split, wall clock tracks the slowest leg.
