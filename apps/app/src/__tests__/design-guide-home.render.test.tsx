@@ -83,6 +83,14 @@ describe("Home from the design guide (owner approved, 2026-10-08)", () => {
     expect(screen.getByLabelText("GoLink, Coming soon")).toBeTruthy();
   });
 
+  it("favourites tile > given the guide Home > then it is named as the page it opens, My favorites (รายการโปรด, owner 2026-10-11)", () => {
+    setViewportWidth(390);
+    renderLegacyHome();
+    const grid = screen.getByTestId("guide-home-services");
+    expect(grid.textContent).toContain("My favorites");
+    expect(grid.textContent).not.toContain("Favorite shops");
+  });
+
   it("quick cards > given the sheet > then withdrawable, check in and invite sit in one row", () => {
     setViewportWidth(390);
     renderLegacyHome();

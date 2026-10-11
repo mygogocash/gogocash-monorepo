@@ -2055,7 +2055,6 @@
   "guideProfileGroupRewards": "เงินคืนและรางวัล",
   "guideProfileGroupShopping": "การช้อป",
   "guideProfileInvited": "เชิญแล้ว {count} คน",
-  "guideProfileSavedBrands": "แบรนด์โปรด",
   "guideProfileInviteTitle": "ชวนเพื่อน รับเงินสดทุกครั้งที่เพื่อนช้อป",
   "guideProfileInviteFine": "นับ {limit} คำสั่งซื้อแรกที่อนุมัติแล้วของเพื่อน",
   "guideProfileId": "ID {id}",
@@ -2183,5 +2182,11 @@
   "guideAgeDay": "วัน",
   "guideAgeYear": "ปี (พ.ศ.)",
   "guideAgeEmpty": "วัน / เดือน / ปี",
-  "discoverGuideSample": "(ตัวอย่าง)"
+  "discoverGuideSample": "(ตัวอย่าง)",
+  "guideSavedTitle": "รายการโปรด",
+  "guideSavedItems": "สินค้า",
+  "guideSavedShopsEmptyTitle": "ยังไม่มีร้านค้าที่บันทึกไว้",
+  "guideSavedShopsEmptyBody": "แตะรูปหัวใจบนร้านค้าเพื่อบันทึกไว้ที่นี่ สำหรับเข้าถึงได้รวดเร็ว",
+  "guideSavedProductsEmptyTitle": "ยังไม่มีสินค้าที่บันทึกไว้",
+  "guideSavedProductsEmptyBody": "แตะรูปหัวใจบนสินค้าเพื่อบันทึกไว้ที่นี่ สำหรับเข้าถึงได้รวดเร็ว"
 }

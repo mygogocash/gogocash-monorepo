@@ -7,6 +7,8 @@ import {
 } from "@mobile/chat/chatQueryKeys";
 import { clearWithdrawCouponHandoff } from "@mobile/withdraw/withdrawCouponHandoff";
 
+import { SAVED_ITEMS_QUERY_ROOT } from "./savedItemsResource";
+
 /**
  * Removes identity-scoped resource queries whenever the session changes.
  *
@@ -42,6 +44,8 @@ export function createSessionQueryCacheBridge({
     queryClient.removeQueries({ queryKey: ["home-feed"] });
     queryClient.removeQueries({ queryKey: ["flash-sale"] });
     queryClient.removeQueries({ queryKey: ["floating-widget"] });
+    // รายการโปรด: one member's saved shops and products never reach the next.
+    queryClient.removeQueries({ queryKey: [SAVED_ITEMS_QUERY_ROOT] });
     // The same coupon code can sit in the one-shot withdraw handoff when Use
     // was tapped but /withdraw never mounted (for example, an expired session
     // sent the member to sign-in). It must not reach the next member's screen.

@@ -37,6 +37,8 @@ export type BrandDirectoryStore = {
   isXtra?: boolean;
   // The marketplace an Xtra shop sells on ("Shopee"), shown above its name.
   platform?: string;
+  // An Xtra shop's own number (Involve shopId); its heart saves the shop by it (รายการโปรด).
+  xtraShopId?: number;
 };
 
 export type ShopDirectoryStore = BrandDirectoryStore;

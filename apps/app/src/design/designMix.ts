@@ -66,6 +66,8 @@ export const DESIGN_MIX_PIECES = [
   "guideSearch",
   // Discover, layout 1: the All shops frame without the % chips over two sample product cards a row (owner, 2026-10-11).
   "guideDiscover",
+  // รายการโปรด, layout A: brands / shops / products tabs over each kind's own card (owner, 2026-10-11).
+  "guideSaved",
 ] as const;
 
 /**

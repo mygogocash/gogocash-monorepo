@@ -93,6 +93,7 @@ export function mapExploreShopsToDirectoryStores(
       tint: TINTS[index % TINTS.length],
       isXtra: true,
       platform: platformFromShopLink(row.shopLink),
+      xtraShopId: typeof row.shopId === "number" ? row.shopId : undefined,
     });
   });
   return stores;

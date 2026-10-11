@@ -34,6 +34,14 @@ describe("mapExploreShopsToDirectoryStores", () => {
 
     expect(store).toMatchObject({ brand: "B&W.th", isXtra: true, platform: "Shopee" });
   });
+
+  it("given a feed row > then the card carries the shop's own number, which its heart saves (รายการโปรด)", () => {
+    const [store] = mapExploreShopsToDirectoryStores({
+      data: [{ cashbackRate: 0.7147, offerId: "offer-1", shopId: 770724167, shopLink: "https://shopee.co.th/shop/1", shopName: "B&W.th" }],
+    });
+
+    expect(store?.xtraShopId).toBe(770724167);
+  });
 });
 
 describe("buildXtraShopsPagePath", () => {

@@ -55,6 +55,11 @@ const SERVICE_ICONS: Record<string, IconComponent> = {
   shop: Storefront,
   travel: AirplaneTilt,
 };
+/**
+ * The Shop tile and "Popular shops" show brands, so they open Explore Brands (owner,
+ * 2026-10-11: brand > brand page). The live app's service registry keeps "/shops".
+ */
+const BRAND_PAGE_HREF = "/brand";
 /** The faded icon on a "soon" tile. */
 const SOON_ICON = "#A3ACA8";
 /** Preview build only: the drawing's four favourites, taken from the real top shops. */
@@ -73,7 +78,8 @@ function ServiceGrid({ rates }: { rates: { all: string | null; travel: string | 
       {tiles.map((service) => {
         const soon = service.state === "comingSoon";
         const Icon = SERVICE_ICONS[service.id] ?? SquaresFour;
-        const label = tc(service.id === "favorite" ? "Favorite shops" : service.label);
+        // The favourites tile is named as the page it opens, รายการโปรด (owner, 2026-10-11).
+        const label = tc(service.id === "favorite" ? "My favorites" : service.label);
         const rate = service.id === "shop" ? rates.all : service.id === "travel" ? rates.travel : null;
         return (
           <Pressable
@@ -82,7 +88,7 @@ function ServiceGrid({ rates }: { rates: { all: string | null; travel: string | 
             accessibilityState={{ disabled: soon }}
             disabled={soon}
             key={service.id}
-            onPress={() => openService(service.href)}
+            onPress={() => openService(service.id === "shop" ? BRAND_PAGE_HREF : service.href)}
             style={{ alignItems: "center", gap: 8, width: "25%" }}
           >
             <View style={{ alignItems: "center", backgroundColor: soon ? GUIDE.surface : GUIDE.tint, borderRadius: GUIDE_ROUND, height: 52, justifyContent: "center", width: 52 }}>
@@ -245,7 +251,7 @@ const TopShops = forwardRef<View, { brands: readonly TopBrandCard[] }>(function 
   if (brands.length === 0) return null;
   return (
     <View collapsable={false} ref={ref}>
-      <GuideSection action={{ label: tc("See all"), onPress: () => router.push("/shops") }} title={tc("Popular shops")}>
+      <GuideSection action={{ label: tc("See all"), onPress: () => router.push(BRAND_PAGE_HREF) }} title={tc("Popular shops")}>
         <View style={{ columnGap: 12, flexDirection: "row", flexWrap: "wrap", rowGap: 20 }}>
           {brands.map((brand) => (
             <Pressable accessibilityLabel={brand.brand} accessibilityRole="link" key={brand.id ?? brand.brand} onPress={() => router.push((brand.href ?? "/shops") as never)} style={{ width: side }}>

@@ -15,7 +15,7 @@ import { BrandDetailLink } from "@mobile/components/BrandDetailLink";
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { GuideRoundButton } from "@mobile/design/guide/GuideControls";
 import { GuideSheet } from "@mobile/design/guide/GuideSheet";
-import { GuideHeart } from "@mobile/design/guide/GuideShops";
+import { GuideHeart, GuideSavedHeart } from "@mobile/design/guide/GuideShops";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE, GUIDE_EDGE } from "@mobile/design/guide/guideTokens";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -40,8 +40,9 @@ export type GuideDirectoryWords = {
   title: string;
   searchLabel: string;
   searchPlaceholder: string;
-  sortLabel: string;
-  sortPills: readonly { label: string; value: string }[];
+  /** Only where the page sorts. */
+  sortLabel?: string;
+  sortPills?: readonly { label: string; value: string }[];
 };
 
 /** The page's own words and sorts (today's webShopDirectory or webBrandDirectory). */
@@ -52,7 +53,7 @@ export type ShopsGuideWords = GuideDirectoryWords & {
 
 /** What a tile shows: an All shops row, or a category page's shop. */
 export type ShopsGuideStore = Pick<ShopDirectoryStore, "brand" | "cashback" | "href" | "id" | "logoUri" | "tint"> &
-  Partial<Pick<ShopDirectoryStore, "expireInDays" | "isXtra" | "label" | "platform" | "showGrabCoupon">>;
+  Partial<Pick<ShopDirectoryStore, "expireInDays" | "isXtra" | "label" | "platform" | "showGrabCoupon" | "xtraShopId">>;
 
 /** The page around the tiles: back, title, search, categories, filters and their sheets. */
 export type GuideDirectoryFrameProps = {
@@ -62,11 +63,15 @@ export type GuideDirectoryFrameProps = {
   count: string;
   query: string;
   onQuery(value: string): void;
-  categories: readonly string[];
-  category: string;
-  onCategory(value: string): void;
-  sort: string;
-  onSort(value: string): void;
+  /** The category chips; a page without them (รายการโปรด) leaves these out. */
+  categories?: readonly string[];
+  category?: string;
+  onCategory?(value: string): void;
+  /** The sort button; a page that does not sort leaves these out. */
+  sort?: string;
+  onSort?(value: string): void;
+  /** A control under the search in place of the chips (รายการโปรด's tabs). */
+  toolbar?: ReactNode;
   /** Pull to refresh, where the page has it today (a category page has none). */
   refreshing?: boolean;
   onRefresh?(): void;
@@ -151,9 +156,9 @@ export function GuideDirectoryFrame(props: GuideDirectoryFrameProps) {
   };
   const { words } = props;
   // As drawn: the sort title without today's trailing colon ("Sort by:" on Explore Brands).
-  const sortTitle = words.sortLabel.replace(/:$/, "");
+  const sortTitle = (words.sortLabel ?? "").replace(/:$/, "");
   // "All" would repeat the "All" category, so the button reads the sort title until one is picked.
-  const sortLabel = props.sort === "all" ? sortTitle : words.sortPills.find((pill) => pill.value === props.sort)?.label;
+  const sortLabel = props.sort === "all" ? sortTitle : words.sortPills?.find((pill) => pill.value === props.sort)?.label;
 
   return (
     <View style={styles.root} testID={props.testID}>
@@ -197,33 +202,38 @@ export function GuideDirectoryFrame(props: GuideDirectoryFrameProps) {
             </Pressable>
           ) : null}
         </View>
-        <ScrollView contentContainerStyle={styles.chips} horizontal ref={chipRow} showsHorizontalScrollIndicator={false} style={styles.chipRow}>
-          {props.categories.map((category) => {
-            const on = category === props.category;
-            return (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ selected: on }}
-                // RN Web does not turn accessibilityState into aria-selected (as GuideSegmented).
-                aria-selected={on}
-                key={category}
-                onLayout={on ? (event: LayoutChangeEvent) => showPickedChip(event.nativeEvent.layout.x) : undefined}
-                onPress={() => {
-                  chipTapped.current = true;
-                  props.onCategory(category);
-                }}
-                style={[styles.chip, on ? styles.chipOn : null]}
-                testID={`shops-category-${category}`}
-              >
-                <GText bold={on} color={on ? GUIDE.white : GUIDE.ink} numberOfLines={1} size={14}>
-                  {tc(category)}
-                </GText>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
+        {props.toolbar ? <View style={styles.toolbar}>{props.toolbar}</View> : null}
+        {props.categories?.length ? (
+          <ScrollView contentContainerStyle={styles.chips} horizontal ref={chipRow} showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+            {props.categories.map((category) => {
+              const on = category === props.category;
+              return (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: on }}
+                  // RN Web does not turn accessibilityState into aria-selected (as GuideSegmented).
+                  aria-selected={on}
+                  key={category}
+                  onLayout={on ? (event: LayoutChangeEvent) => showPickedChip(event.nativeEvent.layout.x) : undefined}
+                  onPress={() => {
+                    chipTapped.current = true;
+                    props.onCategory?.(category);
+                  }}
+                  style={[styles.chip, on ? styles.chipOn : null]}
+                  testID={`shops-category-${category}`}
+                >
+                  <GText bold={on} color={on ? GUIDE.white : GUIDE.ink} numberOfLines={1} size={14}>
+                    {tc(category)}
+                  </GText>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        ) : null}
         <View style={styles.filters}>
-          <FilterButton icon={ArrowsDownUp} label={tc(sortLabel ?? "")} onPress={() => setSheet("sort")} testID="shops-sort-button" />
+          {props.onSort ? (
+            <FilterButton icon={ArrowsDownUp} label={tc(sortLabel ?? "")} onPress={() => setSheet("sort")} testID="shops-sort-button" />
+          ) : null}
           <View style={styles.grow} />
           <GText color={GUIDE.ink3} size={12}>
             {props.count}
@@ -231,15 +241,15 @@ export function GuideDirectoryFrame(props: GuideDirectoryFrameProps) {
         </View>
         {props.children}
       </ScrollView>
-      {sheet === "sort" ? (
+      {sheet === "sort" && props.onSort ? (
         <OptionSheet
           onClose={() => setSheet(null)}
           onPick={(value) => {
-            props.onSort(value);
+            props.onSort?.(value);
             setSheet(null);
           }}
-          options={words.sortPills}
-          picked={props.sort}
+          options={words.sortPills ?? []}
+          picked={props.sort ?? ""}
           testID="shops-sort-sheet"
           title={tc(sortTitle)}
         />
@@ -382,18 +392,23 @@ export function ShopsGuideTile({ side, store }: { side: number; store: ShopsGuid
       </BrandDetailLink>
       {/* A sibling of the link, never inside it (no button in a button), over the logo's corner. */}
       <View style={[styles.heartLayer, { height: side, width: side }]}>
-        <GuideHeart
-          brand={{
-            brand: store.brand,
-            cashback: store.cashback,
-            href: store.href,
-            id: store.id,
-            label: store.label ?? "",
-            logoUri: store.logoUri,
-            showGrabCoupon: store.showGrabCoupon ?? false,
-            tint: store.tint,
-          }}
-        />
+        {/* รายการโปรด: an Xtra shop's heart saves the shop itself; a brand's saves the brand. */}
+        {store.isXtra && typeof store.xtraShopId === "number" ? (
+          <GuideSavedHeart kind="shop" refId={String(store.xtraShopId)} />
+        ) : (
+          <GuideHeart
+            brand={{
+              brand: store.brand,
+              cashback: store.cashback,
+              href: store.href,
+              id: store.id,
+              label: store.label ?? "",
+              logoUri: store.logoUri,
+              showGrabCoupon: store.showGrabCoupon ?? false,
+              tint: store.tint,
+            }}
+          />
+        )}
       </View>
     </View>
   );
@@ -517,6 +532,7 @@ const styles = StyleSheet.create({
     position: "absolute",
     top: 6,
   },
+  toolbar: { marginTop: 12 },
   topBar: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
   xtra: {
     backgroundColor: GUIDE.greenText,

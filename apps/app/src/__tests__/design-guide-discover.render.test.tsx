@@ -16,6 +16,15 @@ vi.mock("expo-router", async () => {
   return { ...actual, useRouter: () => ({ back: vi.fn(), canGoBack: () => true, navigate: vi.fn(), push: vi.fn() }) };
 });
 
+// รายการโปรด (owner picked 1, 2026-10-11): the card's heart saves the product, not its shop.
+const saved = vi.hoisted(() => ({ kinds: [] as string[], toggle: vi.fn() }));
+vi.mock("@mobile/account/useSavedItems", () => ({
+  useSavedItems: (kind: string) => {
+    saved.kinds.push(kind);
+    return { isSaved: () => false, refs: [], retry: vi.fn(), status: "ready", stores: [], toggle: saved.toggle };
+  },
+}));
+
 import { DISCOVER_GUIDE_WORDS, DiscoverGuide, type DiscoverGuideProps } from "@mobile/screens/guide/discover/DiscoverGuide";
 import { DISCOVER_SAMPLES, withLiveShops } from "@mobile/screens/guide/discover/discoverGuideModel";
 
@@ -100,6 +109,16 @@ describe("DiscoverGuide · layout 1", () => {
     renderGuide();
 
     expect(screen.getByTestId("discover-card-link-earbuds").getAttribute("aria-label")).toContain("AliExpress");
+  });
+
+  it("heart > given a product (รายการโปรด) > the heart saves the product itself", () => {
+    renderGuide();
+    const card = screen.getByTestId(`discover-card-${PRODUCTS[0].id}`);
+
+    fireEvent.click(within(card).getByRole("button", { name: "Add to favorites" }));
+
+    expect(saved.kinds).toContain("product");
+    expect(saved.toggle).toHaveBeenCalledWith(PRODUCTS[0].id);
   });
 
   it("sort > given the sheet > lists today's three and picks one", () => {

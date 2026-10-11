@@ -5,7 +5,9 @@ import { Image, Pressable, ScrollView, StyleSheet, View, type GestureResponderEv
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { useFavoriteBrands } from "@mobile/account/FavoriteBrandsProvider";
 import { resolveFavoriteOfferId } from "@mobile/account/resolveFavoriteOfferId";
+import type { SavedKind } from "@mobile/account/savedItemsResource";
 import { resolveTopBrands, type TopBrandCard } from "@mobile/account/topBrandResource";
+import { useSavedItems } from "@mobile/account/useSavedItems";
 import { getMobileEnv } from "@mobile/config/env";
 import { webTopBrandCards } from "@mobile/design/webDesignParity";
 import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
@@ -30,10 +32,22 @@ export function useGuideTopBrands(limit: number): TopBrandCard[] {
  * the same white rim filled bright red. The touch area stays 44.
  */
 export function GuideHeart({ brand }: { brand: TopBrandCard }) {
-  const tc = useCopy();
   const { isFavorite, toggleFavorite } = useFavoriteBrands();
   const id = resolveFavoriteOfferId({ brand: brand.brand, href: brand.href ?? brandHref(brand.brand), id: brand.id });
-  const saved = isFavorite(id);
+  return <GuideHeartButton onPress={() => toggleFavorite(id, { sourceSection: "guide" })} saved={isFavorite(id)} />;
+}
+
+/**
+ * The same heart for an Xtra shop or a product (รายการโปรด, owner 2026-10-11): it saves
+ * the shop or product itself, never its brand (useSavedItems).
+ */
+export function GuideSavedHeart({ kind, refId }: { kind: SavedKind; refId: string }) {
+  const { isSaved, toggle } = useSavedItems(kind);
+  return <GuideHeartButton onPress={() => toggle(refId)} saved={isSaved(refId)} />;
+}
+
+function GuideHeartButton({ onPress, saved }: { onPress(): void; saved: boolean }) {
+  const tc = useCopy();
   return (
     <Pressable
       accessibilityLabel={saved ? tc("Remove from favorites") : tc("Add to favorites")}
@@ -42,7 +56,7 @@ export function GuideHeart({ brand }: { brand: TopBrandCard }) {
       onPress={(event: GestureResponderEvent) => {
         event.stopPropagation?.();
         event.preventDefault?.();
-        toggleFavorite(id, { sourceSection: "guide" });
+        onPress();
       }}
       style={heartStyles.touch}
     >

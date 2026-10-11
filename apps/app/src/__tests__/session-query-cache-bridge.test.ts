@@ -166,6 +166,24 @@ describe("createSessionQueryCacheBridge", () => {
     });
   });
 
+  it("given a member's saved shops and products (รายการโปรด) > when the session changes > then the next member starts with none", () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(["saved-items", "https://api", "user-1", "shop", "TH", true], { refs: ["7"], stores: [] });
+    queryClient.setQueryData(["saved-items", "https://api", "user-1", "product", null, true], { refs: ["pack"], stores: [] });
+    let listener: (() => void) | undefined;
+    createSessionQueryCacheBridge({
+      queryClient,
+      subscribe: (fn) => {
+        listener = fn;
+        return () => {};
+      },
+    });
+
+    listener?.();
+
+    expect(queryClient.getQueryCache().findAll({ queryKey: ["saved-items"] })).toHaveLength(0);
+  });
+
   it("given a Daily Rewards coupon handed off to /withdraw > when the session changes before the screen takes it > then the next member's withdraw screen gets no code", () => {
     // The Day-7 coupon is a bearer code held in memory for the next withdraw
     // mount. If member A taps Use and /withdraw never mounts (an expired

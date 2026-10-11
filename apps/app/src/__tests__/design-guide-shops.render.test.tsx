@@ -14,6 +14,15 @@ vi.mock("expo-router", async () => {
   return { ...actual, useRouter: () => ({ back: vi.fn(), canGoBack: () => true, navigate: vi.fn(), push: vi.fn() }) };
 });
 
+// รายการโปรด: an Xtra shop's heart saves the shop (useSavedItems), a brand's heart the brand.
+const saved = vi.hoisted(() => ({ kinds: [] as string[], toggle: vi.fn() }));
+vi.mock("@mobile/account/useSavedItems", () => ({
+  useSavedItems: (kind: string) => {
+    saved.kinds.push(kind);
+    return { isSaved: () => false, refs: [], retry: vi.fn(), status: "ready", stores: [], toggle: saved.toggle };
+  },
+}));
+
 import { ShopsGuide, type ShopsGuideProps } from "@mobile/screens/guide/shops/ShopsGuide";
 import type { ShopDirectoryStore } from "@mobile/screens/discovery/discoveryTypes";
 import { webShopDirectory } from "@mobile/design/webDesignParity";
@@ -56,7 +65,7 @@ function renderGuide(overrides: Partial<ShopsGuideProps> = {}) {
       store({}),
       store({ brand: "Klook Travel", cashback: "14%", id: "klook", label: "Grab Coupon", showGrabCoupon: true }),
       store({ brand: "Shein", cashback: "12.2%", expireInDays: 3, id: "shein" }),
-      store({ brand: "B&W.th", cashback: "71.47%", id: "xtra-2422275", isXtra: true, platform: "Shopee" }),
+      store({ brand: "B&W.th", cashback: "71.47%", id: "xtra-2422275", isXtra: true, platform: "Shopee", xtraShopId: 2422275 }),
     ],
     totalPages: 1,
     words: webShopDirectory,
@@ -86,6 +95,26 @@ describe("All shops · design C", () => {
     expect(tile.textContent).toContain("29.4%");
     expect(screen.getByTestId("shops-tile-link-capcut").getAttribute("href")).toBe("/shop/capcut");
     expect(within(tile).getByRole("button", { name: "Add to favorites" })).toBeTruthy();
+  });
+
+  it("heart > given an Xtra shop (รายการโปรด) > the heart saves the shop itself, by its own number", () => {
+    saved.toggle.mockReset();
+    renderGuide();
+
+    fireEvent.click(within(screen.getByTestId("shops-tile-xtra-2422275")).getByRole("button", { name: "Add to favorites" }));
+
+    expect(saved.kinds).toContain("shop");
+    expect(saved.toggle).toHaveBeenCalledWith("2422275");
+  });
+
+  it("heart > given a brand tile > the heart still saves the brand, not a shop", () => {
+    saved.toggle.mockReset();
+    renderGuide();
+
+    fireEvent.click(within(screen.getByTestId("shops-tile-capcut")).getByRole("button", { name: "Add to favorites" }));
+
+    expect(saved.toggle).not.toHaveBeenCalled();
+    expect(within(screen.getByTestId("shops-tile-capcut")).getByRole("button", { name: "Remove from favorites" })).toBeTruthy();
   });
 
   it("shop type > given the page (owner, 2026-10-11: same as the All category) > no shop-type button", () => {

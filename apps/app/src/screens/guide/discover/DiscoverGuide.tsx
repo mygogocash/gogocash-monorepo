@@ -2,7 +2,7 @@ import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useIntl } from "react-intl";
 
 import { BrandDetailLink } from "@mobile/components/BrandDetailLink";
-import { GuideHeart } from "@mobile/design/guide/GuideShops";
+import { GuideSavedHeart } from "@mobile/design/guide/GuideShops";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE, GUIDE_EDGE } from "@mobile/design/guide/guideTokens";
 import { webProductDiscovery } from "@mobile/design/webDesignParity";
@@ -93,11 +93,11 @@ export function DiscoverGuide({ onRetry, products, status, ...frame }: DiscoverG
 
 /**
  * The owner's product card, V2 with the small pill (2026-10-11): the picture
- * (a "-N%" tag only with an old price, and the heart, which saves the shop),
+ * (a "-N%" tag only with an old price, and the heart, which saves the product),
  * the shop, the name in two lines at most, "Cashback up to X%" in a green
  * pill, then the price and the old price. Cashback is a rate, never baht.
  */
-function DiscoverGuideCard({ product, side }: { product: DiscoverProduct; side: number }) {
+export function DiscoverGuideCard({ product, side }: { product: DiscoverProduct; side: number }) {
   const tc = useCopy();
   const { locale } = useIntl();
   const name = locale.startsWith("th") ? product.name.th : product.name.en;
@@ -143,20 +143,10 @@ function DiscoverGuideCard({ product, side }: { product: DiscoverProduct; side: 
           </View>
         </Pressable>
       </BrandDetailLink>
-      {/* A sibling of the link, never inside it (no button in a button), over the picture's corner. */}
+      {/* A sibling of the link, never inside it (no button in a button), over the picture's corner.
+          รายการโปรด (owner picked 1, 2026-10-11): the heart saves the product itself. */}
       <View style={[styles.heartLayer, { height: side, width: side }]}>
-        <GuideHeart
-          brand={{
-            brand: product.shop,
-            cashback: product.cashback,
-            href: product.href,
-            id: product.shopId,
-            label: "",
-            logoUri: product.logoUri,
-            showGrabCoupon: false,
-            tint: product.shopTint,
-          }}
-        />
+        <GuideSavedHeart kind="product" refId={product.id} />
       </View>
     </View>
   );
