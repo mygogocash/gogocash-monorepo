@@ -476,7 +476,12 @@ function adminRoleModel(state: IoState) {
  * Builds a guard the way Nest's injector would in `scope`: constructor
  * tokens from design/self-declared metadata, @Optional() honoured, I/O
  * tokens swapped for stubs. Only the classes the admin guards depend on are
- * constructible; anything else fails loudly so a new dependency is reviewed.
+ * constructible, and any other class or provider shape fails loudly so a new
+ * dependency is reviewed. Two paths pass through as Nest itself would: a
+ * value provider (JwtModule.register's JWT_MODULE_OPTIONS, for one) and an
+ * @Optional() dependency that nothing provides (RolesGuard's
+ * AdminRoleService in modules that do not import it), which resolves to
+ * undefined.
  */
 function createInjector(state: IoState) {
   const reflector = new Reflector();
