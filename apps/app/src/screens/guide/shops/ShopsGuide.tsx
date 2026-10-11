@@ -12,6 +12,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { BrandDetailLink } from "@mobile/components/BrandDetailLink";
+import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { GuideRoundButton } from "@mobile/design/guide/GuideControls";
 import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GuideHeart } from "@mobile/design/guide/GuideShops";
@@ -35,13 +36,17 @@ import {
 import { ShopDirectoryPagination } from "@mobile/screens/discovery/ShopDirectoryPagination";
 import type { ShopDirectoryStore } from "@mobile/screens/discovery/discoveryTypes";
 
-/** The page's own words and sorts (today's webShopDirectory or webBrandDirectory). */
-export type ShopsGuideWords = {
+/** The frame's words and sorts (today's webShopDirectory, webBrandDirectory or webProductDiscovery). */
+export type GuideDirectoryWords = {
   title: string;
   searchLabel: string;
   searchPlaceholder: string;
   sortLabel: string;
   sortPills: readonly { label: string; value: string }[];
+};
+
+/** The page's own words and sorts (today's webShopDirectory or webBrandDirectory). */
+export type ShopsGuideWords = GuideDirectoryWords & {
   emptyTitle: string;
   emptyBody: string;
 };
@@ -50,10 +55,10 @@ export type ShopsGuideWords = {
 export type ShopsGuideStore = Pick<ShopDirectoryStore, "brand" | "cashback" | "href" | "id" | "logoUri" | "tint"> &
   Partial<Pick<ShopDirectoryStore, "expireInDays" | "isXtra" | "label" | "showGrabCoupon">>;
 
-export type ShopsGuideProps = {
-  words: ShopsGuideWords;
-  /** This page's shops (already searched, filtered, sorted and paged by the screen). */
-  stores: readonly ShopsGuideStore[];
+/** The page around the tiles: back, title, search, categories, filters and their sheets. */
+export type GuideDirectoryFrameProps = {
+  testID: string;
+  words: GuideDirectoryWords;
   /** "26 shops", already translated. */
   count: string;
   query: string;
@@ -66,16 +71,26 @@ export type ShopsGuideProps = {
   onShopType?(value: WebShopType): void;
   sort: string;
   onSort(value: string): void;
-  page: number;
-  totalPages: number;
-  onPage(page: number): void;
   /** Pull to refresh, where the page has it today (a category page has none). */
   refreshing?: boolean;
   onRefresh?(): void;
   onBack(): void;
   /** The admin's page banner, when one is set (not drawn; kept above the search). */
   banner?: ReactNode;
+  /** The tiles, cards or states under the filters. */
+  children: ReactNode;
 };
+
+export type ShopsGuideProps = Omit<GuideDirectoryFrameProps, "children" | "testID" | "words"> & {
+  words: ShopsGuideWords;
+  /** This page's shops (already searched, filtered, sorted and paged by the screen). */
+  stores: readonly ShopsGuideStore[];
+  page: number;
+  totalPages: number;
+  onPage(page: number): void;
+};
+
+export type GuideDirectoryStatus = "error" | "loading" | "ready";
 
 type Sheet = "type" | "sort" | null;
 
@@ -89,10 +104,29 @@ const GAP = 12;
  * the same page with its own words and no shop type (owner, 2026-10-10).
  * Presentation only: the search, filters, sort and pages stay in the screens.
  */
-export function ShopsGuide(props: ShopsGuideProps) {
+export function ShopsGuide({ onPage, page, stores, totalPages, ...frame }: ShopsGuideProps) {
+  const { width } = useWindowDimensions();
+  const side = Math.floor((width - GUIDE_EDGE * 2 - GAP * (COLUMNS - 1)) / COLUMNS);
+  return (
+    <GuideDirectoryFrame {...frame} testID="shops-guide-screen">
+      {stores.length > 0 ? (
+        <View style={styles.grid}>
+          {stores.map((store) => (
+            <ShopsGuideTile key={store.id} side={side} store={store} />
+          ))}
+        </View>
+      ) : (
+        <GuideDirectoryEmpty body={frame.words.emptyBody} title={frame.words.emptyTitle} />
+      )}
+      {totalPages > 1 ? <ShopDirectoryPagination activePage={page} onChangePage={onPage} totalPages={totalPages} /> : null}
+    </GuideDirectoryFrame>
+  );
+}
+
+/** The All shops page without its tiles (Discover fills it with product cards). */
+export function GuideDirectoryFrame(props: GuideDirectoryFrameProps) {
   const tc = useCopy();
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
   const [sheet, setSheet] = useState<Sheet>(null);
   // #1416 — a chip far along the row (Travel) opens in view, or the row reads as
   // if "All" were picked. Offsets exist only after layout, so the picked chip's
@@ -104,7 +138,6 @@ export function ShopsGuide(props: ShopsGuideProps) {
     if (chipTapped.current) return;
     chipRow.current?.scrollTo({ animated: false, x });
   };
-  const side = Math.floor((width - GUIDE_EDGE * 2 - GAP * (COLUMNS - 1)) / COLUMNS);
   const { onShopType, words } = props;
   const typeLabel = webShopDirectory.shopTypePills.find((pill) => pill.value === props.shopType)?.label;
   // As drawn: the sort title without today's trailing colon ("Sort by:" on Explore Brands).
@@ -113,7 +146,7 @@ export function ShopsGuide(props: ShopsGuideProps) {
   const sortLabel = props.sort === "all" ? sortTitle : words.sortPills.find((pill) => pill.value === props.sort)?.label;
 
   return (
-    <View style={styles.root} testID="shops-guide-screen">
+    <View style={styles.root} testID={props.testID}>
       <ScrollView
         contentContainerStyle={[styles.page, { paddingBottom: insets.bottom + 40, paddingTop: insets.top + 16 }]}
         refreshControl={
@@ -187,28 +220,7 @@ export function ShopsGuide(props: ShopsGuideProps) {
             {props.count}
           </GText>
         </View>
-        {props.stores.length > 0 ? (
-          <View style={styles.grid}>
-            {props.stores.map((store) => (
-              <ShopsGuideTile key={store.id} side={side} store={store} />
-            ))}
-          </View>
-        ) : (
-          <View style={styles.empty}>
-            <View style={styles.emptyDisc}>
-              <Storefront color={GUIDE.greenText} size={28} />
-            </View>
-            <GText bold size={16} style={styles.centre}>
-              {tc(words.emptyTitle)}
-            </GText>
-            <GText color={GUIDE.ink2} size={14} style={styles.centre}>
-              {tc(words.emptyBody)}
-            </GText>
-          </View>
-        )}
-        {props.totalPages > 1 ? (
-          <ShopDirectoryPagination activePage={props.page} onChangePage={props.onPage} totalPages={props.totalPages} />
-        ) : null}
+        {props.children}
       </ScrollView>
       {sheet === "sort" ? (
         <OptionSheet
@@ -235,6 +247,62 @@ export function ShopsGuide(props: ShopsGuideProps) {
           testID="shops-type-sheet"
           title={tc("Shop type")}
         />
+      ) : null}
+    </View>
+  );
+}
+
+/** Loading, a failed load with its retry, or nothing found, under the filters. */
+export function GuideDirectoryNotice({
+  emptyBody,
+  emptyTitle,
+  isEmpty,
+  onRetry,
+  status,
+}: {
+  emptyBody?: string;
+  emptyTitle: string;
+  isEmpty: boolean;
+  onRetry?(): void;
+  status: GuideDirectoryStatus;
+}) {
+  const tc = useCopy();
+  if (status === "loading") {
+    return (
+      <GText color={GUIDE.ink3} size={12}>
+        {tc("Loading…")}
+      </GText>
+    );
+  }
+  if (status === "error") {
+    return (
+      <CustomerRouteState
+        action={onRetry ? { label: tc("Try again"), onPress: onRetry } : undefined}
+        body={tc("Something went wrong. Please try again.")}
+        embedded
+        testID="guide-directory-error"
+        variant="error"
+      />
+    );
+  }
+  return isEmpty ? <GuideDirectoryEmpty body={emptyBody} title={emptyTitle} /> : null;
+}
+
+/** Nothing found: the green disc, the page's words, and its second line when it has one. */
+export function GuideDirectoryEmpty({ body, title }: { body?: string; title: string }) {
+  const tc = useCopy();
+  return (
+    <View style={styles.empty}>
+      <View style={styles.emptyDisc}>
+        <Storefront color={GUIDE.greenText} size={28} />
+      </View>
+      <GText bold size={16} style={styles.centre}>
+        {tc(title)}
+      </GText>
+      {body ? (
+        <GText color={GUIDE.ink2} size={14} style={styles.centre}>
+          {tc(body)}
+        </GText>
       ) : null}
     </View>
   );

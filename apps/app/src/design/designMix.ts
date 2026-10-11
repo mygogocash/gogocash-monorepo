@@ -62,6 +62,8 @@ export const DESIGN_MIX_PIECES = [
   "guideCategoryPage",
   // Search: design C before typing (category grid), design A after (plain result rows) (owner, 2026-10-11).
   "guideSearch",
+  // Discover, layout 1: the All shops frame without the % chips over two sample product cards a row (owner, 2026-10-11).
+  "guideDiscover",
 ] as const;
 
 /**

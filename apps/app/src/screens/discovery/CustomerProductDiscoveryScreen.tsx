@@ -14,13 +14,23 @@ import { useSpecificPageBanner } from "@mobile/account/specificPageBannerResourc
 import { CustomerDesktopFooter } from "@mobile/components/CustomerDesktopFooter";
 import { CustomerDesktopFooterSlot } from "@mobile/components/CustomerDesktopFooterSlot";
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
-import { useBottomNavHosted } from "@mobile/navigation/bottomNavHost";
+import { useBottomNavHosted, useSuppressHostedBottomNav } from "@mobile/navigation/bottomNavHost";
+import { useScreenFocused } from "@mobile/navigation/useScreenFocused";
+import { useDirectoryOfferBrowse } from "@mobile/account/useDirectoryOfferBrowse";
+import { isDesignMixOn } from "@mobile/design/designMix";
+import { DISCOVER_GUIDE_WORDS, DiscoverGuide } from "@mobile/screens/guide/discover/DiscoverGuide";
+import {
+  DISCOVER_SAMPLES,
+  discoverResults,
+  withLiveShops,
+} from "@mobile/screens/guide/discover/discoverGuideModel";
 import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import {
   filterDirectoryStoresByRegion,
   resolveCategoryIconImages,
   resolveCategoryIconKeys,
+  resolveCategoryList,
 } from "@mobile/account/directoryCatalogResource";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
@@ -39,6 +49,7 @@ import {
   getProductDiscoveryResults,
   getResponsiveHomeLayoutMetrics,
   webProductDiscovery,
+  webShopDirectory,
   type WebProductDiscoveryCashbackMin,
   type WebProductDiscoveryProduct,
   type WebProductDiscoverySort,
@@ -67,6 +78,14 @@ export function CustomerProductDiscoveryScreen() {
   // The (tabs) layout renders one dock outside the scene; only the stack
   // routes that reach this screen still render their own.
   const bottomNavHosted = useBottomNavHosted();
+  // Local design mix: Discover, layout 1 (owner, 2026-10-11). It has a back arrow,
+  // so the hosted bar stands down while it is in front (as All shops).
+  const discoverGuide = !homeLayout.isDesktop && isDesignMixOn("guideDiscover");
+  const screenFocused = useScreenFocused();
+  useSuppressHostedBottomNav(discoverGuide && screenFocused);
+  // No product data exists yet: the guide shows the drawing's samples, each on a
+  // real shop from today's full shop list (its live rate and page).
+  const liveShops = useDirectoryOfferBrowse(discoverGuide);
   const desktopFooterHorizontalOffset = getDesktopShellOffset(width);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("");
@@ -306,6 +325,53 @@ export function CustomerProductDiscoveryScreen() {
       </View>
     </>
   );
+
+  const guideCategory = selectedCategory || "All";
+  const guideProducts = useMemo(
+    () =>
+      discoverResults({
+        category: guideCategory,
+        products: withLiveShops(DISCOVER_SAMPLES, liveShops.stores ?? []),
+        query: searchQuery,
+        sort: sortBy,
+      }),
+    [guideCategory, liveShops.stores, searchQuery, sortBy],
+  );
+
+  if (discoverGuide) {
+    return (
+      <DiscoverGuide
+        banner={
+          specificPageBanner.promo ? (
+            <SpecificPageBannerCarousel
+              contentWidth={homeLayout.contentWidth}
+              isDesktop={false}
+              pageTarget={specificPageBanner.target}
+              promo={specificPageBanner.promo}
+            />
+          ) : null
+        }
+        categories={resolveCategoryList(categoryResource.source, categoryResource.data, webShopDirectory.categories)}
+        category={guideCategory}
+        count={`${guideProducts.length} ${tc("products")} ${tc("(sample)")}`}
+        onBack={() => (router.canGoBack() ? router.back() : router.navigate("/"))}
+        onCategory={(value) => updateCategory(value === "All" ? "" : value)}
+        onQuery={updateSearchQuery}
+        onRefresh={() => {
+          liveShops.retry();
+          onRefresh();
+        }}
+        onRetry={liveShops.retry}
+        onSort={(value) => setSortBy(value as WebProductDiscoverySort)}
+        products={guideProducts}
+        query={searchQuery}
+        refreshing={refreshing}
+        sort={sortBy}
+        status={liveShops.status === "idle" ? "loading" : liveShops.status}
+        words={DISCOVER_GUIDE_WORDS}
+      />
+    );
+  }
 
   const termsDialog = (
     <ProductDiscoveryTermsDialog

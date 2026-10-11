@@ -2183,5 +2183,6 @@
   "guideAgeDay": "Day",
   "guideAgeYear": "Year",
   "guideAgeEmpty": "Day / Month / Year",
-  "guideShopsType": "Shop type"
+  "guideShopsType": "Shop type",
+  "discoverGuideSample": "(sample)"
 }
