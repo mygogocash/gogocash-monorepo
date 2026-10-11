@@ -73,8 +73,8 @@ describe('ExploreService.listShops', () => {
     expect(filter.$or).toEqual(
       expect.arrayContaining([{ periodEnd: { $gte: NOW } }]),
     );
-    // Default sort = highest cashback.
-    expect(shopModel.__chain.sort).toHaveBeenCalledWith({ cashbackRate: -1 });
+    // Default sort = highest cashback; _id breaks ties so page-by-page reads never repeat or skip a shop.
+    expect(shopModel.__chain.sort).toHaveBeenCalledWith({ cashbackRate: -1, _id: 1 });
     expect(shopModel.__chain.skip).toHaveBeenCalledWith(0);
     expect(shopModel.__chain.limit).toHaveBeenCalledWith(20);
     expect(res).toMatchObject({ page: 1, limit: 20, total: 42, totalPages: 3 });
@@ -104,9 +104,21 @@ describe('ExploreService.listShops', () => {
     expect(filter.shopType).toBe('mall');
     expect(filter.cashbackRate).toEqual({ $gte: 0.02 });
     expect(String(filter.shopName)).toContain('alpha');
-    expect(shopModel.__chain.sort).toHaveBeenCalledWith({ syncedAt: -1 });
+    expect(shopModel.__chain.sort).toHaveBeenCalledWith({ syncedAt: -1, _id: 1 });
     expect(shopModel.__chain.skip).toHaveBeenCalledWith(10); // (page2-1)*limit10
     expect(shopModel.__chain.limit).toHaveBeenCalledWith(10);
+  });
+
+  it('honors sort=lowest_cashback (the shop page\'s lowest-to-highest sort), ties broken by _id', async () => {
+    const shopModel = chainModel([], 0);
+    const service = new ExploreService(
+      shopModel as never,
+      chainModel([], 0) as never,
+    );
+
+    await service.listShops({ sort: 'lowest_cashback' }, NOW);
+
+    expect(shopModel.__chain.sort).toHaveBeenCalledWith({ cashbackRate: 1, _id: 1 });
   });
 
   it('escapes regex metacharacters in search', async () => {

@@ -35,6 +35,8 @@ export type BrandDirectoryStore = {
   // #586 — true for an Involve Commission Xtra shop; drives the "Xtra" boosted-
   // cashback badge. Absent/false on ordinary offer-backed stores.
   isXtra?: boolean;
+  // The marketplace an Xtra shop sells on ("Shopee"), shown above its name.
+  platform?: string;
 };
 
 export type ShopDirectoryStore = BrandDirectoryStore;

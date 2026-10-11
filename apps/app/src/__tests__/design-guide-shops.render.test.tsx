@@ -41,23 +41,22 @@ function renderGuide(overrides: Partial<ShopsGuideProps> = {}) {
   const value: ShopsGuideProps = {
     categories: ["All", "Digital Services", "Education"],
     category: "All",
-    count: "3 shops",
+    count: "4 shops",
     onBack: vi.fn(),
     onCategory: vi.fn(),
     onPage: vi.fn(),
     onQuery: vi.fn(),
     onRefresh: vi.fn(),
-    onShopType: vi.fn(),
     onSort: vi.fn(),
     page: 1,
     query: "",
     refreshing: false,
-    shopType: "all",
     sort: "highest_cashback",
     stores: [
       store({}),
       store({ brand: "Klook Travel", cashback: "14%", id: "klook", label: "Grab Coupon", showGrabCoupon: true }),
       store({ brand: "Shein", cashback: "12.2%", expireInDays: 3, id: "shein" }),
+      store({ brand: "B&W.th", cashback: "71.47%", id: "xtra-2422275", isXtra: true, platform: "Shopee" }),
     ],
     totalPages: 1,
     words: webShopDirectory,
@@ -68,15 +67,14 @@ function renderGuide(overrides: Partial<ShopsGuideProps> = {}) {
 }
 
 describe("All shops · design C", () => {
-  it("page > given shops > shows the back bar, today's search, chips, the two buttons and the count", () => {
+  it("page > given shops > shows the back bar, today's search, chips, the sort button and the count", () => {
     renderGuide();
 
     expect(screen.getByText("All Shops")).toBeTruthy();
     expect(screen.getByLabelText("Search partners")).toBeTruthy();
     expect(screen.getByTestId("shops-category-All").getAttribute("aria-selected")).toBe("true");
-    expect(screen.getByTestId("shops-type-button").textContent).toContain("All shop types");
     expect(screen.getByTestId("shops-sort-button").textContent).toContain("Highest Cashback");
-    expect(screen.getByText("3 shops")).toBeTruthy();
+    expect(screen.getByText("4 shops")).toBeTruthy();
   });
 
   it("tiles > given shops > three a row: logo, heart, name and 'Cashback up to' with the rate, opening the shop", () => {
@@ -88,6 +86,32 @@ describe("All shops · design C", () => {
     expect(tile.textContent).toContain("29.4%");
     expect(screen.getByTestId("shops-tile-link-capcut").getAttribute("href")).toBe("/shop/capcut");
     expect(within(tile).getByRole("button", { name: "Add to favorites" })).toBeTruthy();
+  });
+
+  it("shop type > given the page (owner, 2026-10-11: same as the All category) > no shop-type button", () => {
+    renderGuide();
+
+    expect(screen.queryByTestId("shops-type-button")).toBeNull();
+    expect(screen.queryByText("All shop types")).toBeNull();
+  });
+
+  it("tiles > given an Xtra shop > its tag sits top-left like the other tags, and its marketplace sits above its name", () => {
+    renderGuide();
+
+    const tile = screen.getByTestId("shops-tile-xtra-2422275");
+    const badge = within(tile).getByTestId("shops-tile-xtra");
+    expect(getComputedStyle(badge).left).toBe("6px");
+    expect(getComputedStyle(badge).right).not.toBe("6px");
+    const platform = within(tile).getByTestId("shops-tile-platform");
+    expect(platform.textContent).toBe("Shopee");
+    const name = within(tile).getByText("B&W.th");
+    expect(platform.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("tiles > given a brand (no marketplace) > no marketplace line", () => {
+    renderGuide();
+
+    expect(within(screen.getByTestId("shops-tile-capcut")).queryByTestId("shops-tile-platform")).toBeNull();
   });
 
   it("tiles > given a coupon or a closing date > keeps today's one tag on the logo", () => {
@@ -131,22 +155,38 @@ describe("All shops · design C", () => {
     expect(screen.queryByTestId("shops-sort-sheet")).toBeNull();
   });
 
-  it("shop type > given the type button > opens the same sheet with today's four types", () => {
-    const { value } = renderGuide();
-
-    fireEvent.click(screen.getByTestId("shops-type-button"));
-    const sheet = screen.getByTestId("shops-type-sheet");
-    expect(within(sheet).getByText("Shop type")).toBeTruthy();
-    fireEvent.click(within(sheet).getByTestId("shops-option-mall"));
-
-    expect(value.onShopType).toHaveBeenCalledWith("mall");
-  });
-
   it("nothing found > given no shops > shows today's words", () => {
     renderGuide({ count: "0 shops", stores: [] });
 
     expect(screen.getByText("No shops match those filters.")).toBeTruthy();
     expect(screen.getByText("Try another search, category, or shop type.")).toBeTruthy();
+  });
+
+  it("loading > given the shops on their way > loading, not nothing-found", () => {
+    renderGuide({ count: "0 shops", status: "loading", stores: [] });
+
+    expect(screen.getByText("Loading…")).toBeTruthy();
+    expect(screen.queryByText("No shops match those filters.")).toBeNull();
+  });
+
+  it("error > given the shops failed to load > a retry, not nothing-found", () => {
+    const onRetry = vi.fn();
+    renderGuide({ count: "0 shops", onRetry, status: "error", stores: [] });
+
+    fireEvent.click(screen.getByText("Try again"));
+
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("No shops match those filters.")).toBeNull();
+  });
+
+  it("pages > given another page is picked > the list starts again from the top", () => {
+    const { value, view } = renderGuide({ totalPages: 3 });
+    const scroller = screen.getByTestId("guide-directory-scroll");
+    scroller.scrollTop = 900;
+
+    view.rerender(createElement(ShopsGuide, { ...value, page: 2 }));
+
+    expect(scroller.scrollTop).toBe(0);
   });
 
   it("back > given a tap > leaves the page", () => {

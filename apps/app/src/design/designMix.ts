@@ -52,7 +52,9 @@ export const DESIGN_MIX_PIECES = [
   "guideMethod",
   // Age check, design B: a birth-date box that opens a day / month / year wheel (owner, 2026-10-09).
   "guideAge",
-  // All shops, design C: three small logo tiles a row; type and sort open a sheet (owner, 2026-10-10).
+  // All shops, design C: three small logo tiles a row; sort opens a sheet (owner, 2026-10-10).
+  // Shops only since 2026-10-11: every Xtra shop from the server, no shop-type button,
+  // Xtra tag top-left and the marketplace above the shop name.
   "guideShops",
   // Explore Brands: the All shops page, no shop type, today's five sorts (owner approved the layout, 2026-10-10).
   "guideBrands",

@@ -116,10 +116,14 @@ export class ExploreService {
     query: ExploreShopsQueryDto,
     now: Date = new Date(),
   ): Promise<Envelope<Record<string, unknown>>> {
+    // _id breaks ties (many shops share a rate) so skip/limit pages never
+    // repeat or skip a shop as the shop page reads them one by one.
     const sort =
       query.sort === 'latest'
-        ? ({ syncedAt: -1 } as const)
-        : ({ cashbackRate: -1 } as const);
+        ? ({ syncedAt: -1, _id: 1 } as const)
+        : query.sort === 'lowest_cashback'
+          ? ({ cashbackRate: 1, _id: 1 } as const)
+          : ({ cashbackRate: -1, _id: 1 } as const);
 
     return this.paginate(
       this.shopModel,

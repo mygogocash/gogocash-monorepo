@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Image,
   Pressable,
@@ -18,7 +18,6 @@ import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GuideHeart } from "@mobile/design/guide/GuideShops";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE, GUIDE_EDGE } from "@mobile/design/guide/guideTokens";
-import { webShopDirectory, type WebShopType } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { TextInput } from "@mobile/theme/AppText";
 import {
@@ -53,7 +52,7 @@ export type ShopsGuideWords = GuideDirectoryWords & {
 
 /** What a tile shows: an All shops row, or a category page's shop. */
 export type ShopsGuideStore = Pick<ShopDirectoryStore, "brand" | "cashback" | "href" | "id" | "logoUri" | "tint"> &
-  Partial<Pick<ShopDirectoryStore, "expireInDays" | "isXtra" | "label" | "showGrabCoupon">>;
+  Partial<Pick<ShopDirectoryStore, "expireInDays" | "isXtra" | "label" | "platform" | "showGrabCoupon">>;
 
 /** The page around the tiles: back, title, search, categories, filters and their sheets. */
 export type GuideDirectoryFrameProps = {
@@ -66,9 +65,6 @@ export type GuideDirectoryFrameProps = {
   categories: readonly string[];
   category: string;
   onCategory(value: string): void;
-  /** All shops only; without it there is no shop-type button. */
-  shopType?: WebShopType;
-  onShopType?(value: WebShopType): void;
   sort: string;
   onSort(value: string): void;
   /** Pull to refresh, where the page has it today (a category page has none). */
@@ -79,20 +75,25 @@ export type GuideDirectoryFrameProps = {
   banner?: ReactNode;
   /** The tiles, cards or states under the filters. */
   children: ReactNode;
+  /** The page in view, where the list has pages; picking another starts it again from the top. */
+  page?: number;
 };
 
-export type ShopsGuideProps = Omit<GuideDirectoryFrameProps, "children" | "testID" | "words"> & {
+export type ShopsGuideProps = Omit<GuideDirectoryFrameProps, "children" | "page" | "testID" | "words"> & {
   words: ShopsGuideWords;
   /** This page's shops (already searched, filtered, sorted and paged by the screen). */
   stores: readonly ShopsGuideStore[];
   page: number;
   totalPages: number;
   onPage(page: number): void;
+  /** Where the shops come from the server a page at a time (All shops); ready when omitted. */
+  status?: GuideDirectoryStatus;
+  onRetry?(): void;
 };
 
 export type GuideDirectoryStatus = "error" | "loading" | "ready";
 
-type Sheet = "type" | "sort" | null;
+type Sheet = "sort" | null;
 
 const COLUMNS = 3;
 const GAP = 12;
@@ -104,20 +105,25 @@ const GAP = 12;
  * the same page with its own words and no shop type (owner, 2026-10-10).
  * Presentation only: the search, filters, sort and pages stay in the screens.
  */
-export function ShopsGuide({ onPage, page, stores, totalPages, ...frame }: ShopsGuideProps) {
+export function ShopsGuide({ onPage, onRetry, page, status = "ready", stores, totalPages, ...frame }: ShopsGuideProps) {
   const { width } = useWindowDimensions();
   const side = Math.floor((width - GUIDE_EDGE * 2 - GAP * (COLUMNS - 1)) / COLUMNS);
   return (
-    <GuideDirectoryFrame {...frame} testID="shops-guide-screen">
+    <GuideDirectoryFrame {...frame} page={page} testID="shops-guide-screen">
+      <GuideDirectoryNotice
+        emptyBody={frame.words.emptyBody}
+        emptyTitle={frame.words.emptyTitle}
+        isEmpty={stores.length === 0}
+        onRetry={onRetry}
+        status={status}
+      />
       {stores.length > 0 ? (
         <View style={styles.grid}>
           {stores.map((store) => (
             <ShopsGuideTile key={store.id} side={side} store={store} />
           ))}
         </View>
-      ) : (
-        <GuideDirectoryEmpty body={frame.words.emptyBody} title={frame.words.emptyTitle} />
-      )}
+      ) : null}
       {totalPages > 1 ? <ShopDirectoryPagination activePage={page} onChangePage={onPage} totalPages={totalPages} /> : null}
     </GuideDirectoryFrame>
   );
@@ -134,12 +140,16 @@ export function GuideDirectoryFrame(props: GuideDirectoryFrameProps) {
   // so a tap never jumps the row.
   const chipRow = useRef<ScrollView>(null);
   const chipTapped = useRef(false);
+  // A page-number tap sits at the bottom of the list; the next page starts at the top.
+  const pageScroll = useRef<ScrollView>(null);
+  useEffect(() => {
+    pageScroll.current?.scrollTo({ animated: false, y: 0 });
+  }, [props.page]);
   const showPickedChip = (x: number) => {
     if (chipTapped.current) return;
     chipRow.current?.scrollTo({ animated: false, x });
   };
-  const { onShopType, words } = props;
-  const typeLabel = webShopDirectory.shopTypePills.find((pill) => pill.value === props.shopType)?.label;
+  const { words } = props;
   // As drawn: the sort title without today's trailing colon ("Sort by:" on Explore Brands).
   const sortTitle = words.sortLabel.replace(/:$/, "");
   // "All" would repeat the "All" category, so the button reads the sort title until one is picked.
@@ -149,12 +159,14 @@ export function GuideDirectoryFrame(props: GuideDirectoryFrameProps) {
     <View style={styles.root} testID={props.testID}>
       <ScrollView
         contentContainerStyle={[styles.page, { paddingBottom: insets.bottom + 40, paddingTop: insets.top + 16 }]}
+        ref={pageScroll}
         refreshControl={
           props.onRefresh ? (
             <RefreshControl onRefresh={props.onRefresh} refreshing={props.refreshing ?? false} tintColor={GUIDE.greenText} />
           ) : undefined
         }
         showsVerticalScrollIndicator={false}
+        testID="guide-directory-scroll"
       >
         <View style={styles.topBar}>
           <GuideRoundButton accessibilityLabel={tc("Back")} icon={ArrowLeft} onPress={props.onBack} />
@@ -211,9 +223,6 @@ export function GuideDirectoryFrame(props: GuideDirectoryFrameProps) {
           })}
         </ScrollView>
         <View style={styles.filters}>
-          {onShopType ? (
-            <FilterButton icon={Storefront} label={tc(typeLabel ?? "")} onPress={() => setSheet("type")} testID="shops-type-button" />
-          ) : null}
           <FilterButton icon={ArrowsDownUp} label={tc(sortLabel ?? "")} onPress={() => setSheet("sort")} testID="shops-sort-button" />
           <View style={styles.grow} />
           <GText color={GUIDE.ink3} size={12}>
@@ -233,19 +242,6 @@ export function GuideDirectoryFrame(props: GuideDirectoryFrameProps) {
           picked={props.sort}
           testID="shops-sort-sheet"
           title={tc(sortTitle)}
-        />
-      ) : null}
-      {sheet === "type" && onShopType ? (
-        <OptionSheet
-          onClose={() => setSheet(null)}
-          onPick={(value) => {
-            onShopType(value as WebShopType);
-            setSheet(null);
-          }}
-          options={webShopDirectory.shopTypePills}
-          picked={props.shopType ?? "all"}
-          testID="shops-type-sheet"
-          title={tc("Shop type")}
         />
       ) : null}
     </View>
@@ -358,16 +354,22 @@ export function ShopsGuideTile({ side, store }: { side: number; store: ShopsGuid
                 </GText>
               </View>
             ) : null}
-            {/* #586 — today's "Xtra" badge on boosted shops (flag-gated). */}
+            {/* #586 — today's "Xtra" badge on boosted shops (flag-gated), top-left where the other tags sit (owner, 2026-10-11). */}
             {store.isXtra ? (
-              <View style={styles.xtra}>
+              <View style={styles.xtra} testID="shops-tile-xtra">
                 <GText bold color={GUIDE.white} size={12}>
                   Xtra
                 </GText>
               </View>
             ) : null}
           </View>
-          <GText bold numberOfLines={1} size={12} style={styles.name}>
+          {/* The marketplace the shop sells on, above its name, as the product card names its shop (owner, 2026-10-11). */}
+          {store.platform ? (
+            <GText color={GUIDE.ink3} numberOfLines={1} size={12} style={styles.name} testID="shops-tile-platform">
+              {store.platform}
+            </GText>
+          ) : null}
+          <GText bold numberOfLines={1} size={12} style={store.platform ? null : styles.name}>
             {store.brand}
           </GText>
           <GText color={GUIDE.ink3} numberOfLines={1} size={12} testID="shops-tile-rate">
@@ -521,8 +523,8 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     paddingHorizontal: 8,
     paddingVertical: 2,
+    left: 6,
     position: "absolute",
-    right: 6,
     top: 6,
   },
 });

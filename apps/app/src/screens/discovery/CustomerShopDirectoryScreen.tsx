@@ -35,6 +35,7 @@ import { useBottomNavHosted, useSuppressHostedBottomNav } from "@mobile/navigati
 import { useScreenFocused } from "@mobile/navigation/useScreenFocused";
 import { isDesignMixOn } from "@mobile/design/designMix";
 import { ShopsGuide } from "@mobile/screens/guide/shops/ShopsGuide";
+import { useXtraShopsPage } from "@mobile/account/useXtraShopsPage";
 import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { isInvolveXtraShopsEnabled, isWebMcpEnabled } from "@mobile/config/featureFlags";
@@ -55,6 +56,7 @@ import {
   getDesktopShellOffset,
   getResponsiveHomeLayoutMetrics,
   getShopDirectoryGridMetrics,
+  webBrandDirectory,
   webShopDirectory,
   type WebShopDirectorySort,
   type WebShopType,
@@ -124,6 +126,16 @@ export function CustomerShopDirectoryScreen() {
   // the fetch entirely and no Xtra stores are produced.
   const session = useMobileSessionSnapshot();
   const xtraShopsEnabled = isInvolveXtraShopsEnabled();
+  // Local design mix: the shop page lists shops only — every Xtra shop, a page at
+  // a time from the server, searched and sorted there (owner, 2026-10-11: "brand >
+  // brand page, shop > shop page"). Shops carry no category yet, so a chip other
+  // than All finds none.
+  const shopsPage = useXtraShopsPage({
+    enabled: shopsGuide && xtraShopsEnabled && selectedCategory === "All",
+    page: currentPage,
+    query: searchQuery,
+    sort: sortBy,
+  });
   const xtraResource = useCustomerAccountResource<
     ExploreShopsPayload,
     ExploreShopsPayload
@@ -145,15 +157,21 @@ export function CustomerShopDirectoryScreen() {
   );
   // #586 REQ-OBS-1 — one shop_view impression when the Xtra set renders (again
   // only when its size changes). Coarse props (count + region), no PII.
+  // On the shops-only page the Xtra shops in view are the page from the server.
+  const shownXtraCount = shopsGuide ? shopsPage.stores.length : xtraStores.length;
   useEffect(() => {
-    if (xtraStores.length > 0) {
+    if (shownXtraCount > 0) {
       trackXtraShopView(null, {
-        count: xtraStores.length,
+        count: shownXtraCount,
         source: "shop_directory",
         country: region,
       });
     }
-  }, [region, xtraStores.length]);
+  }, [region, shownXtraCount]);
+  // Another region's shops have their own pages; start again from the first.
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [region]);
   // prettier-ignore -- single-line call pinned by specific-page-banner-screen.source.test
   const specificPageBanner = useSpecificPageBanner("shops", webShopDirectory.promo);
   const directoryCategories = resolveCategoryList(
@@ -536,22 +554,34 @@ export function CustomerShopDirectoryScreen() {
         }
         categories={directoryCategories}
         category={selectedCategory}
-        count={resultsLabel}
+        // No count until the server has answered (not "0 shops" beside "Loading…").
+        count={
+          shopsPage.status === "loading" || shopsPage.status === "error"
+            ? ""
+            : `${shopsPage.total.toLocaleString("en-US")} ${tc(webShopDirectory.resultsUnit)}`
+        }
         onBack={() => (router.canGoBack() ? router.back() : router.navigate("/"))}
         onCategory={updateCategory}
         onPage={setCurrentPage}
         onQuery={updateSearchQuery}
-        onRefresh={onRefresh}
-        onShopType={updateShopType}
-        onSort={(value) => setSortBy(value as WebShopDirectorySort)}
-        page={activePage}
+        onRefresh={() => {
+          shopsPage.retry();
+          onRefresh();
+        }}
+        onRetry={shopsPage.retry}
+        onSort={(value) => {
+          setSortBy(value as WebShopDirectorySort);
+          setCurrentPage(1);
+        }}
+        page={currentPage}
         query={searchQuery}
         refreshing={refreshing}
-        shopType={selectedShopType}
         sort={sortBy}
-        stores={visibleStores}
-        totalPages={totalPages}
-        words={webShopDirectory}
+        status={shopsPage.status === "idle" ? "ready" : shopsPage.status}
+        stores={shopsPage.stores}
+        totalPages={Math.max(1, shopsPage.totalPages)}
+        // No shop type any more, so the nothing-found line is the brand page's.
+        words={{ ...webShopDirectory, emptyBody: webBrandDirectory.emptyBody }}
       />
     );
   }
