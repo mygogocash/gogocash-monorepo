@@ -104,6 +104,60 @@ test("gatherForUserPostgres reads raw.docs and stays value-free in describe", as
   await db.close();
 });
 
+test("gatherForUserPostgres reads the member's saved shops and products, never another member's", async () => {
+  const db = new PGlite();
+  await db.exec(`
+    CREATE SCHEMA raw;
+    CREATE TABLE raw.docs (
+      ns text NOT NULL,
+      id bytea NOT NULL,
+      doc bytea NOT NULL,
+      cluster_time bigint NOT NULL DEFAULT 1,
+      token bytea NOT NULL DEFAULT decode('00','hex'),
+      sha256 bytea NOT NULL,
+      PRIMARY KEY (ns, id)
+    );
+  `);
+  const member = new ObjectId();
+  const other = new ObjectId();
+  const rows: [string, Record<string, unknown>][] = [
+    ["app.users", { _id: member, mycashback_linked_ids: [] }],
+    ["app.saved_items", { _id: new ObjectId(), user_id: member, kind: "shop", ref: "101" }],
+    ["app.saved_items", { _id: new ObjectId(), user_id: member, kind: "product", ref: "earbuds" }],
+    ["app.saved_items", { _id: new ObjectId(), user_id: other, kind: "shop", ref: "101" }],
+  ];
+  for (const [ns, doc] of rows) {
+    await db.query(`INSERT INTO raw.docs (ns, id, doc, sha256) VALUES ($1, $2, $3, $4)`, [
+      ns,
+      Buffer.from((doc._id as ObjectId).id),
+      BSON.serialize(doc),
+      Buffer.alloc(32, 0),
+    ]);
+  }
+  const sql = {
+    query: async <Row extends Record<string, unknown>>(
+      text: string,
+      params?: readonly unknown[],
+    ) => {
+      const result = await db.query(text, params as unknown[]);
+      return { rows: result.rows as Row[], rowCount: result.rows.length };
+    },
+  };
+
+  const gathered = await gatherForUserPostgres(
+    { sql, database: "app" },
+    member.toHexString(),
+  );
+
+  const saved = gathered.sections.get("saved_items") ?? [];
+  assert.equal(saved.length, 2);
+  for (const bytes of saved) {
+    assert.ok((BSON.deserialize(bytes).user_id as ObjectId).equals(member));
+  }
+
+  await db.close();
+});
+
 test("shadow sampler is inert unless DB_SHADOW=postgres", async () => {
   assert.equal(shadowReadsEnabled({}), false);
   assert.equal(shadowReadsEnabled({ DB_SHADOW: "postgres" }), true);

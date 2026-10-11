@@ -490,3 +490,86 @@ describe('ExploreService raw partner link (#3130)', () => {
     await expect(service.findShopCoverage(1, NOW)).resolves.toBeNull();
   });
 });
+
+/**
+ * Saved shops — `GET /saved/shops` joins the member's saved Involve shop ids
+ * through this read, so a saved row renders exactly like a `/explore/shops`
+ * row: the same public projection (never `trackingLink`), the same servable
+ * filter, and the member's saved order rather than a cashback sort.
+ */
+describe('ExploreService.listShopsByIds', () => {
+  const LIVE_A = {
+    _id: 'row-a',
+    shopId: 101,
+    shopName: 'Alpha',
+    cashbackRate: 0.05,
+    offerId: 'offer-1',
+    trackingLink: 'https://invol.co/aff_a',
+  };
+  const LIVE_B = {
+    _id: 'row-b',
+    shopId: 202,
+    shopName: 'Bravo',
+    cashbackRate: 0.02,
+    offerId: 'offer-1',
+    trackingLink: 'https://invol.co/aff_b',
+  };
+
+  it('listShopsByIds > given saved ids > then returns the live public rows in the given order', async () => {
+    // Mongo returns rows in its own order; the saved order must win.
+    const shopModel = chainModel([LIVE_A, LIVE_B], 2);
+    const service = new ExploreService(
+      shopModel as never,
+      chainModel([], 0) as never,
+    );
+
+    const rows = await service.listShopsByIds([202, 999, 101], undefined, NOW);
+
+    expect(rows.map((row) => row.shopId)).toEqual([202, 101]);
+    expect(rows[0]).toEqual({
+      _id: 'row-b',
+      shopId: 202,
+      shopName: 'Bravo',
+      cashbackRate: 0.02,
+      offerId: 'offer-1',
+    });
+    expect(JSON.stringify(rows)).not.toContain('trackingLink');
+  });
+
+  it('listShopsByIds > given a country > then applies the same servable filter as listShops, scoped to the ids', async () => {
+    const shopModel = chainModel([], 0);
+    const service = new ExploreService(
+      shopModel as never,
+      chainModel([], 0) as never,
+    );
+
+    await service.listShopsByIds([101, 202], 'VN', NOW);
+
+    const filter = shopModel.find.mock.calls[0][0];
+    expect(filter.shopId).toEqual({ $in: [101, 202] });
+    expect(filter.source).toBe('involve_shopeextra');
+    expect(filter.marketplace).toBe('shopee');
+    expect(filter.active).toBe(true);
+    expect((filter.country as RegExp).test('Vietnam')).toBe(true);
+    expect((filter.country as RegExp).test('Thailand')).toBe(false);
+    expect(filter.$or).toEqual(
+      expect.arrayContaining([{ periodEnd: { $gte: NOW } }]),
+    );
+    expect(String(shopModel.__chain.select.mock.calls[0][0])).not.toContain(
+      'trackingLink',
+    );
+  });
+
+  it('listShopsByIds > given no ids > then answers empty without a query', async () => {
+    const shopModel = chainModel([LIVE_A], 1);
+    const service = new ExploreService(
+      shopModel as never,
+      chainModel([], 0) as never,
+    );
+
+    await expect(service.listShopsByIds([], undefined, NOW)).resolves.toEqual(
+      [],
+    );
+    expect(shopModel.find).not.toHaveBeenCalled();
+  });
+});

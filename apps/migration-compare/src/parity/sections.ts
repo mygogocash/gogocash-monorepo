@@ -35,6 +35,7 @@ export const PARITY_SECTIONS = [
   "withdraw_fee_coupons:daily_checkin",
   "campaign_inbox_items",
   "campaign_inbox_cursors",
+  "saved_items",
   "conversions",
   "quest_task_progress",
   "walletadjustments",

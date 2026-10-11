@@ -218,6 +218,11 @@ function fixtures(): Fixtures {
     ],
     campaign_inbox_items: [own(), theirs()],
     campaign_inbox_cursors: [own(), theirs()],
+    saved_items: [
+      own({ kind: 'shop', ref: '101' }),
+      own({ kind: 'product', ref: 'earbuds' }),
+      theirs({ kind: 'shop', ref: '101' }),
+    ],
     conversions: [
       own({ conversion_status: 'pending' }),
       own({ conversion_status: 'approved' }),
@@ -269,6 +274,7 @@ const EXPECTED_COUNTS: Record<SectionName, number> = {
   'withdraw_fee_coupons:daily_checkin': 1,
   campaign_inbox_items: 1,
   campaign_inbox_cursors: 1,
+  saved_items: 2,
   conversions: 3,
   quest_task_progress: 2,
   walletadjustments: 1,
@@ -660,12 +666,15 @@ describe('gatherForUserRaw (#3011, Mongo side)', () => {
       );
       expect(inbox).toContain('.find({ user_id: oid })');
       expect(inbox).toContain('.findOne({ user_id: oid })');
+      const saved = flat('saved/saved-items-member-data.service.ts');
+      expect(saved).toContain('this.savedModel .find({ user_id: oid })');
       for (const name of [
         'play_integrity_challenges',
         'play_integrity_verdicts',
         'daily_checkins',
         'campaign_inbox_items',
         'campaign_inbox_cursors',
+        'saved_items',
       ] as const) {
         expect(filterOf(name)).toEqual({ user_id: member });
       }

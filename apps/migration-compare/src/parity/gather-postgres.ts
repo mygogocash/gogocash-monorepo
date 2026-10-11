@@ -209,6 +209,7 @@ function matchesSection(
     case "daily_checkins":
     case "campaign_inbox_items":
     case "campaign_inbox_cursors":
+    case "saved_items":
     case "walletadjustments":
     case "gogopass_billing_events":
       return oidEquals(doc.user_id, ctx.oid);

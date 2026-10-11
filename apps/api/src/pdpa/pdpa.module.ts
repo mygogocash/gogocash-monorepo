@@ -91,6 +91,7 @@ import { SupportInboxModule } from 'src/support-inbox/support-inbox.module';
 import { PlayIntegrityModule } from 'src/play-integrity/play-integrity.module';
 import { DailyCheckinModule } from 'src/daily-checkin/daily-checkin.module';
 import { CampaignInboxDataModule } from 'src/notification-campaign/campaign-inbox-data.module';
+import { SavedItemsDataModule } from 'src/saved/saved-items-data.module';
 
 @Module({
   imports: [
@@ -106,6 +107,9 @@ import { CampaignInboxDataModule } from 'src/notification-campaign/campaign-inbo
     // The "GoGoCash updates" the member received. Registers only its own
     // schemas, so this adds no cycle.
     CampaignInboxDataModule,
+    // The member's saved shops and products. Registers only its own schema,
+    // so this adds no cycle.
+    SavedItemsDataModule,
     JwtModule.register({ secret: process.env.JWT_SECRET }),
     MongooseModule.forFeature([
       { name: DataExportRequest.name, schema: DataExportRequestSchema },

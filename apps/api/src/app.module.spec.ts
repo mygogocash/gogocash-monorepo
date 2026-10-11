@@ -33,6 +33,9 @@ import { OfferModule } from './offer/offer.module';
 import { Coupon, CouponSchema } from './offer/schemas/coupon.schema';
 import { Offer, OfferSchema } from './offer/schemas/offer.schema';
 import { PdpaModule } from './pdpa/pdpa.module';
+import { SavedItemsDataModule } from './saved/saved-items-data.module';
+import { SavedItemsMemberDataService } from './saved/saved-items-member-data.service';
+import { SavedModule } from './saved/saved.module';
 import { UserModule } from './user/user.module';
 
 /**
@@ -106,6 +109,31 @@ describe('AppModule engagement wiring (module graph)', () => {
       DailyCheckinModule,
     ) ?? []) as unknown[];
     expect(exported).toContain(DailyCheckinMemberDataService);
+  });
+
+  // Saved shops and saved products: mounted by AppModule, and erased / exported
+  // with the account through SavedItemsDataModule. Both PDPA duties inject the
+  // member-data service `@Optional()`, so a missing import would skip silently.
+  it('AppModule imports SavedModule (saved shops and saved products)', () => {
+    expect(importsOf(AppModule)).toContain(SavedModule);
+  });
+
+  it.each([
+    ['UserModule (account erasure)', UserModule],
+    ['PdpaModule (PDPA export)', PdpaModule],
+  ])(
+    '%s imports SavedItemsDataModule — its @Optional injection would otherwise skip silently',
+    (_label, moduleClass) => {
+      expect(importsOf(moduleClass)).toContain(SavedItemsDataModule);
+    },
+  );
+
+  it('SavedItemsDataModule exports the member-data service the PDPA duties inject', () => {
+    const exported = (Reflect.getMetadata(
+      MODULE_METADATA.EXPORTS,
+      SavedItemsDataModule,
+    ) ?? []) as unknown[];
+    expect(exported).toContain(SavedItemsMemberDataService);
   });
 });
 

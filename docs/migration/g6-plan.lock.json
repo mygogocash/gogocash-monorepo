@@ -2,7 +2,7 @@
   "schema": "g6-plan-lock/v1",
   "database": "gogocash",
   "plan_schema": "g6-roles/v1",
-  "plan_digest": "35621f87297e1dd4",
+  "plan_digest": "9dcd8afcc6b1213c",
   "collections": [
     "admin_activity_events",
     "admin_invite_states",
@@ -152,6 +152,7 @@
     "revenuecat_webhook_inbox",
     "rewarded_ad_permits",
     "rewardlists",
+    "saved_items",
     "scheduled_flow_health",
     "scheduler_heartbeats",
     "searchblacklists",

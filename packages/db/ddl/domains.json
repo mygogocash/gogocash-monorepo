@@ -63,6 +63,7 @@
     "product-access": "identity",
     "quest-provisional-score": "rewards",
     "quest-task-engine": "rewards",
+    "saved": "catalog",
     "spend": "spend",
     "sponsor": "catalog",
     "support-inbox": "engagement",
@@ -131,5 +132,5 @@
       ]
     }
   },
-  "_guesses": []
+  "_guesses": ["saved"]
 }

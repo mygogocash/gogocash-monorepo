@@ -389,6 +389,7 @@
         "quest_task_progress",
         "referralpayouts",
         "rewarded_ad_permits",
+        "saved_items",
         "socialrewards",
         "spend_categories",
         "spend_import_jobs",
