@@ -55,6 +55,7 @@ import { FileText as PhFileText } from "phosphor-react-native/src/icons/FileText
 import { FloppyDisk as PhFloppyDisk } from "phosphor-react-native/src/icons/FloppyDisk";
 import { ForkKnife as PhForkKnife } from "phosphor-react-native/src/icons/ForkKnife";
 import { GearSix as PhGearSix } from "phosphor-react-native/src/icons/GearSix";
+import { Gauge as PhGauge } from "phosphor-react-native/src/icons/Gauge";
 import { Gift as PhGift } from "phosphor-react-native/src/icons/Gift";
 import { Globe as PhGlobe } from "phosphor-react-native/src/icons/Globe";
 import { GridFour as PhGridFour } from "phosphor-react-native/src/icons/GridFour";
@@ -223,6 +224,7 @@ export const EyeSlash: IconComponent = adapt(PhEyeSlash, "EyeSlash");
 export const FileQuestion: IconComponent = adapt(PhFileText, "FileQuestion");
 export const FileSearch: IconComponent = adapt(PhFileMagnifyingGlass, "FileSearch");
 export const FileText: IconComponent = adapt(PhFileText, "FileText");
+export const Gauge: IconComponent = adapt(PhGauge, "Gauge");
 export const Gift: IconComponent = adapt(PhGift, "Gift");
 export const Globe: IconComponent = adapt(PhGlobe, "Globe");
 export const Globe2: IconComponent = adapt(PhGlobe, "Globe2");

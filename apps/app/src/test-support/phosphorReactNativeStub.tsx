@@ -73,6 +73,7 @@ export {
   StubIcon as FloppyDisk,
   StubIcon as ForkKnife,
   StubIcon as GearSix,
+  StubIcon as Gauge,
   StubIcon as Gift,
   StubIcon as Globe,
   StubIcon as GridFour,

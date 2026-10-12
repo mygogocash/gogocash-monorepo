@@ -68,6 +68,8 @@ export const DESIGN_MIX_PIECES = [
   "guideDiscover",
   // รายการโปรด, layout A: brands / shops / products tabs over each kind's own card (owner, 2026-10-11).
   "guideSaved",
+  // All services, layout A: Home's own tiles grouped, Edit picks and orders Home's seven (owner, 2026-10-12).
+  "guideServices",
 ] as const;
 
 /**

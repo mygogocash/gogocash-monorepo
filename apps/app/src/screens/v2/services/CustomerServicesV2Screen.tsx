@@ -57,8 +57,9 @@ import {
 /**
  * Same rule as Home's launcher: a protected route goes through sign-in and
  * back. Tab services (Shop, Quest) return to the existing (tabs) navigator.
+ * All services in the design mix opens its tiles the same way.
  */
-function useOpenService() {
+export function useOpenService() {
   const openLink = useOpenCustomerV2Link();
   const { ready, isAuthed } = useAuthGuardSession();
   return useCallback(
@@ -80,8 +81,9 @@ function useOpenService() {
  * "Your services" edit mode: every change saves at once (Home updates through
  * the shared preference), is announced to screen readers, and reports one
  * `home_services_customized` event with the registry id — never a label.
+ * All services in the design mix edits Home with the same rules.
  */
-function useYourServicesEditor(
+export function useYourServicesEditor(
   services: readonly CustomerServiceEntry[],
   pinned: readonly CustomerServiceEntry[],
   stored: readonly string[] | null,
