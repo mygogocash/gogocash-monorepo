@@ -12,6 +12,7 @@ import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { typography } from "@mobile/theme/tokens";
 
 import { createDiscoveryScreenStyles } from "./customerDiscoveryStyles";
+import { pageWindow } from "./shopDirectoryPageWindow";
 
 export function ShopDirectoryPagination({
   activePage,
@@ -25,7 +26,8 @@ export function ShopDirectoryPagination({
   const styles = useThemedStyles(createDiscoveryScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
-  const pages = Array.from({ length: totalPages }).map((_, index) => index + 1);
+  // Past 7 pages, the first, the page in view and the last (the shop page has ~180).
+  const pages = pageWindow(activePage, totalPages);
 
   return (
     <View style={styles.shopDirectoryPagination}>
@@ -47,28 +49,36 @@ export function ShopDirectoryPagination({
           strokeWidth={typography.iconStrokeWidth}
         />
       </MotionPressable>
-      {pages.map((page) => (
-        <MotionPressable
-          accessibilityRole="button"
-          hitSlop={6}
-          key={page}
-          onPress={() => onChangePage(page)}
-          pressScale={motion.scale.subtlePress}
-          style={[
-            styles.shopDirectoryPageButton,
-            activePage === page ? styles.shopDirectoryPageButtonActive : null,
-          ]}
-        >
-          <Text
+      {pages.map((page, index) =>
+        page === "gap" ? (
+          <Text key={`gap-${index}`} style={styles.shopDirectoryPageButtonText}>
+            …
+          </Text>
+        ) : (
+          <MotionPressable
+            accessibilityRole="button"
+            hitSlop={6}
+            key={page}
+            onPress={() => onChangePage(page)}
+            pressScale={motion.scale.subtlePress}
             style={[
-              styles.shopDirectoryPageButtonText,
-              activePage === page ? styles.shopDirectoryPageButtonTextActive : null,
+              styles.shopDirectoryPageButton,
+              activePage === page ? styles.shopDirectoryPageButtonActive : null,
             ]}
           >
-            {page}
-          </Text>
-        </MotionPressable>
-      ))}
+            <Text
+              style={[
+                styles.shopDirectoryPageButtonText,
+                activePage === page
+                  ? styles.shopDirectoryPageButtonTextActive
+                  : null,
+              ]}
+            >
+              {page}
+            </Text>
+          </MotionPressable>
+        ),
+      )}
       <MotionPressable
         accessibilityLabel={tc("Next page")}
         accessibilityRole="button"

@@ -50,7 +50,8 @@ function TopBar({ onShare, shop, showFavorite, topInset }: { onShare: () => void
             style={({ pressed }) => ({ alignItems: "center", backgroundColor: pressed ? GUIDE.line : GUIDE.surface, borderRadius: GUIDE_ROUND, height: 44, justifyContent: "center", width: 44 })}
             testID="guide-brand-favorite"
           >
-            <Heart color={GUIDE.green} size={20} weight={saved ? "fill" : "regular"} />
+            {/* Saved = bright red, as on every brand card (owner, 2026-10-10). */}
+            <Heart color={saved ? GUIDE.heart : GUIDE.green} size={20} weight={saved ? "fill" : "regular"} />
           </Pressable>
         ) : null}
       </View>

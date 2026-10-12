@@ -63,9 +63,10 @@ export class ExploreShopsQueryDto {
   @Max(100)
   limit?: number;
 
+  // lowest_cashback: the app's shop page sorts lowest to highest too (owner, 2026-10-11).
   @IsOptional()
-  @IsEnum(['highest_cashback', 'latest'])
-  sort?: 'highest_cashback' | 'latest';
+  @IsEnum(['highest_cashback', 'lowest_cashback', 'latest'])
+  sort?: 'highest_cashback' | 'lowest_cashback' | 'latest';
 }
 
 // #586 REQ-API-2 — GET /explore/deals query.

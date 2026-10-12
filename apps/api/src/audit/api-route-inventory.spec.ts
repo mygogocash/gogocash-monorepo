@@ -673,6 +673,12 @@ describe('API route inventory', () => {
     //   universal_search.viewed. No writes.
     // 2026-10-07: #3108 adds GET /admin/money-operations/unclaimed-conversions
     //   (+1 path, +1 total, +1 role_gated) — viewer alias of held-conversions.
+    // 2026-10-11: saved shops and saved products add SavedController (+1
+    //   controller) with GET /saved/shops, PUT and DELETE /saved/shops/
+    //   {shopId}, GET /saved/products, PUT and DELETE /saved/products/{ref}
+    //   (+4 paths, +6 total, +6 authenticated). Member routes: Firebase auth,
+    //   Terms `current_required`, per-member rate limit; the writes are
+    //   idempotent saves and unsaves of the caller's own rows.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -688,12 +694,13 @@ describe('API route inventory', () => {
       // → 626/103/542/387. #3108 Unclaimed alias adds another +1 path / +1
       // total / +1 role_gated → 627/103/543/388. #3131 adds RejectionReasonAdmin
       // controller (+1) with GET unmapped + POST map (+2 paths / +2 total /
-      // +2 role_gated) → 629/104/545/390.
-      total: 629,
-      controllers: 104,
-      paths: 545,
+      // +2 role_gated) → 629/104/545/390. Saved shops and products add +1
+      // controller / +4 paths / +6 total / +6 authenticated → 635/105/549/142.
+      total: 635,
+      controllers: 105,
+      paths: 549,
       public: 96,
-      authenticated: 136,
+      authenticated: 142,
       role_gated: 390,
       partner_scoped: 1,
       internal: 6,
@@ -864,6 +871,39 @@ describe('API route inventory', () => {
     // The feed must not be swallowed by OfferController's `GET /offer/{id}`:
     // both exist, and the literal path is its own route.
     expect(findRoute(inventory, 'GET', '/offer/{id}')).toBeDefined();
+  });
+
+  // Saved shops and saved products: the six routes counted above. Every one is
+  // a member route behind the full member guard stack with a per-member rate
+  // budget; the four writes share one bucket and refuse during maintenance.
+  it('classifies the saved shops and saved products routes', () => {
+    const member = [
+      'FirebaseAuthGuard',
+      'TermsAcceptanceGuard',
+      'RateLimitGuard',
+    ];
+    for (const [method, path, bucket, max, maxPerClient, maintenance] of [
+      ['GET', '/saved/shops', 'saved:shops-list', 30, 120, 'allow'],
+      ['PUT', '/saved/shops/{shopId}', 'saved:write', 60, 240, 'refuse'],
+      ['DELETE', '/saved/shops/{shopId}', 'saved:write', 60, 240, 'refuse'],
+      ['GET', '/saved/products', 'saved:products-list', 30, 120, 'allow'],
+      ['PUT', '/saved/products/{ref}', 'saved:write', 60, 240, 'refuse'],
+      ['DELETE', '/saved/products/{ref}', 'saved:write', 60, 240, 'refuse'],
+    ] as const) {
+      expect(findRoute(inventory, method, path)).toMatchObject({
+        controller: 'SavedController',
+        classification: 'authenticated',
+        guards: member,
+        roles: [],
+        rate_limit: {
+          window_ms: 60_000,
+          max,
+          bucket,
+          max_per_client: maxPerClient,
+        },
+        maintenance,
+      });
+    }
   });
 
   // 2026-09-27 in-app support chat plan, Wave 1: the seven routes counted

@@ -21,6 +21,8 @@ export const GUIDE = {
   amberBg: "#FFF4E0",
   red: "#C2410C",
   redBg: "#FDECE7",
+  /** A saved heart (owner picked bright red over Red, 2026-10-10 — today's app red). */
+  heart: "#CD0D0D",
   gold: "#E8A317",
   goldLight: "#FFD666",
   silver: "#9AA3A0",

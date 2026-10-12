@@ -2083,6 +2083,41 @@ END;
 $fn$;
 CREATE TRIGGER "offers__presence" BEFORE INSERT OR UPDATE ON "catalog"."offers" FOR EACH ROW EXECUTE FUNCTION "catalog"."offers__presence"();
 
+-- saved_items (apps/api/src/saved/schemas/saved-item.schema.ts#SavedItemSchema)
+CREATE TABLE "catalog"."saved_items" (
+  id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
+  "__v" integer,
+  "createdAt" timestamptz(3),
+  "kind" text,
+  "ref" text,
+  "updatedAt" timestamptz(3),
+  "user_id_ejson" json,
+  "user_id" jsonb,
+  "user_id_state" text CHECK ("user_id_state" IN ('missing', 'null', 'empty', 'value')),
+  _null_present text[] NOT NULL DEFAULT '{}',
+  _extra_ejson json,
+  _extra_bson bytea,
+  _extra jsonb,
+  _src_ts bigint,
+  _image_source text,
+  _migrated_at timestamptz(3),
+  _row_hash bytea
+);
+
+CREATE INDEX "saved_items__saved_item_user_kind_created_v1" ON "catalog"."saved_items" ("user_id", "kind", "createdAt" DESC);
+
+CREATE FUNCTION "catalog"."saved_items__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."kind" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'kind'); END IF;
+  IF NEW."ref" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'ref'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "saved_items__presence" BEFORE INSERT OR UPDATE ON "catalog"."saved_items" FOR EACH ROW EXECUTE FUNCTION "catalog"."saved_items__presence"();
+
 -- shop_links (apps/api/src/admin/shop-links/schemas/shop-link.schema.ts#ShopLinkSchema)
 CREATE TABLE "catalog"."shop_links" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),

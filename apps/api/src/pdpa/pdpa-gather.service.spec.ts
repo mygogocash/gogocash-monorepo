@@ -29,6 +29,7 @@ function makeService(options?: {
   playIntegrity?: { gatherForUser: jest.Mock };
   dailyCheckin?: { gatherForUser: jest.Mock };
   campaignInbox?: { gatherForUser: jest.Mock };
+  savedItems?: { gatherForUser: jest.Mock };
 }) {
   const user = {
     _id: new Types.ObjectId(USER_ID),
@@ -298,6 +299,7 @@ function makeService(options?: {
     options?.playIntegrity as never,
     options?.dailyCheckin as never,
     options?.campaignInbox as never,
+    options?.savedItems as never,
   );
 
   return {
@@ -861,5 +863,41 @@ describe('PdpaGatherService > GoGoCash updates', () => {
 
     expect(bundle.campaignUpdates).toEqual([]);
     expect(bundle.campaignUpdatesReadState).toBeNull();
+  });
+});
+
+/**
+ * Saved shops and saved products (`saved_items`) are keyed to the member, so
+ * an access (PDPA s.30) or portability (s.31) request must include them. The
+ * owning module allowlists the fields.
+ */
+describe('PdpaGatherService > saved shops and products', () => {
+  it('gatherForUser > given saved rows > then the bundle carries them', async () => {
+    const savedAt = new Date('2026-10-10T09:00:00Z');
+    const savedItems = {
+      gatherForUser: jest.fn().mockResolvedValue({
+        savedItems: [
+          { kind: 'shop', ref: '2422275', savedAt },
+          { kind: 'product', ref: 'earbuds', savedAt },
+        ],
+      }),
+    };
+    const { service } = makeService({ savedItems });
+
+    const bundle = await service.gatherForUser(USER_ID);
+
+    expect(savedItems.gatherForUser).toHaveBeenCalledWith(USER_ID);
+    expect(bundle.savedItems).toEqual([
+      { kind: 'shop', ref: '2422275', savedAt },
+      { kind: 'product', ref: 'earbuds', savedAt },
+    ]);
+  });
+
+  it('gatherForUser > given the module is not wired > then an empty section, never a failed export', async () => {
+    const { service } = makeService();
+
+    const bundle = await service.gatherForUser(USER_ID);
+
+    expect(bundle.savedItems).toEqual([]);
   });
 });

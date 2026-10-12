@@ -18,6 +18,7 @@ import { UserRatingController } from 'src/admin/credit-scores/user-rating.contro
 import { PlayIntegrityController } from 'src/play-integrity/play-integrity.controller';
 import { GolinkController } from 'src/golink/golink.controller';
 import { GoLinkPreviewSignInGuard } from 'src/golink/golink-preview-sign-in.guard';
+import { SavedController } from 'src/saved/saved.controller';
 import { LegalDocumentController } from './legal-document.controller';
 import { TermsAcceptanceGuard } from './terms-acceptance.guard';
 import { TERMS_ACCESS_KEY } from './terms-access.decorator';
@@ -42,6 +43,8 @@ const CUSTOMER_CONTROLLERS = [
   // #2587 — GoGoLink paste-to-resolve requires a member while
   // GOLINK_PREVIEW_REQUIRE_SIGNIN=1 (founder decision 2026-10-03).
   GolinkController,
+  // Saved shops and saved products (hearts), `current_required`.
+  SavedController,
 ];
 
 /**

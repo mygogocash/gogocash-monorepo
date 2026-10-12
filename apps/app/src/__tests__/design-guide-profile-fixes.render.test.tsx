@@ -85,7 +85,7 @@ describe("Profile design guide fixes (preview bug sweep, 2026-10-09)", () => {
     vi.stubEnv("EXPO_PUBLIC_ENABLE_GOTOTRACK", "0");
     renderProfile();
     const shortcuts = await screen.findByTestId("guide-profile-shortcuts");
-    expect(shortcuts.textContent).toContain("Saved brands");
+    expect(shortcuts.textContent).toContain("My favorites");
     expect(shortcuts.textContent).not.toContain("GoGoTrack");
   });
 

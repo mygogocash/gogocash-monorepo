@@ -238,6 +238,12 @@ export const RAW_GATHER_SECTIONS = [
       source.collection('campaign_inbox_cursors'),
     filter: byUserOid,
   },
+  // SavedItemsMemberDataService.gatherForUser.
+  {
+    name: 'saved_items',
+    open: (source: ReadOnlySource) => source.collection('saved_items'),
+    filter: byUserOid,
+  },
   // The money group beyond the PDPA set.
   {
     name: 'conversions',
@@ -316,6 +322,7 @@ export const PDPA_DELEGATE_SECTIONS: Readonly<
   playIntegrityData: ['play_integrity_challenges', 'play_integrity_verdicts'],
   dailyCheckinData: ['daily_checkins', 'withdraw_fee_coupons:daily_checkin'],
   campaignInboxData: ['campaign_inbox_items', 'campaign_inbox_cursors'],
+  savedItemsData: ['saved_items'],
 };
 
 /** The money group the parity comparison must always see. */

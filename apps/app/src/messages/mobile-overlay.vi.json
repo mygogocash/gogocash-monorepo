@@ -1987,7 +1987,6 @@
   "guideProfileGroupRewards": "Hoàn tiền và phần thưởng",
   "guideProfileGroupShopping": "Mua sắm",
   "guideProfileInvited": "Đã mời {count} người",
-  "guideProfileSavedBrands": "Thương hiệu yêu thích",
   "guideProfileInviteTitle": "Mời bạn bè, nhận tiền mỗi lần họ mua sắm",
   "guideProfileInviteFine": "Tính {limit} đơn đầu tiên được duyệt của bạn bè",
   "guideProfileId": "ID {id}",
@@ -2114,5 +2113,12 @@
   "guideMethodSearchBanks": "Tìm ngân hàng",
   "guideAgeDay": "Ngày",
   "guideAgeYear": "Năm",
-  "guideAgeEmpty": "Ngày / Tháng / Năm"
+  "guideAgeEmpty": "Ngày / Tháng / Năm",
+  "discoverGuideSample": "(mẫu)",
+  "guideSavedTitle": "Danh sách yêu thích",
+  "guideSavedItems": "Sản phẩm",
+  "guideSavedShopsEmptyTitle": "Chưa có cửa hàng nào được lưu",
+  "guideSavedShopsEmptyBody": "Chạm vào biểu tượng trái tim trên một cửa hàng để lưu tại đây và truy cập nhanh.",
+  "guideSavedProductsEmptyTitle": "Chưa có sản phẩm nào được lưu",
+  "guideSavedProductsEmptyBody": "Chạm vào biểu tượng trái tim trên một sản phẩm để lưu tại đây và truy cập nhanh."
 }

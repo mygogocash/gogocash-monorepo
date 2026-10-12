@@ -16,6 +16,7 @@ import { ArrowRight as PhArrowRight } from "phosphor-react-native/src/icons/Arro
 import { ArrowUp as PhArrowUp } from "phosphor-react-native/src/icons/ArrowUp";
 import { ArrowSquareOut as PhArrowSquareOut } from "phosphor-react-native/src/icons/ArrowSquareOut";
 import { ArrowsClockwise as PhArrowsClockwise } from "phosphor-react-native/src/icons/ArrowsClockwise";
+import { ArrowsDownUp as PhArrowsDownUp } from "phosphor-react-native/src/icons/ArrowsDownUp";
 import { ArrowLeft as PhArrowLeft } from "phosphor-react-native/src/icons/ArrowLeft";
 import { ArrowsLeftRight as PhArrowsLeftRight } from "phosphor-react-native/src/icons/ArrowsLeftRight";
 import { Baby as PhBaby } from "phosphor-react-native/src/icons/Baby";
@@ -54,6 +55,7 @@ import { FileText as PhFileText } from "phosphor-react-native/src/icons/FileText
 import { FloppyDisk as PhFloppyDisk } from "phosphor-react-native/src/icons/FloppyDisk";
 import { ForkKnife as PhForkKnife } from "phosphor-react-native/src/icons/ForkKnife";
 import { GearSix as PhGearSix } from "phosphor-react-native/src/icons/GearSix";
+import { Gauge as PhGauge } from "phosphor-react-native/src/icons/Gauge";
 import { Gift as PhGift } from "phosphor-react-native/src/icons/Gift";
 import { Globe as PhGlobe } from "phosphor-react-native/src/icons/Globe";
 import { GridFour as PhGridFour } from "phosphor-react-native/src/icons/GridFour";
@@ -130,6 +132,21 @@ import { CircleNotch as PhCircleNotch } from "phosphor-react-native/src/icons/Ci
 import { ChatCircleDots as PhChatCircleDots } from "phosphor-react-native/src/icons/ChatCircleDots";
 import { Gear as PhGear } from "phosphor-react-native/src/icons/Gear";
 import { Headset as PhHeadset } from "phosphor-react-native/src/icons/Headset";
+// Discover's sample product pictures (owner picked layout 1, 2026-10-11).
+import { Backpack as PhBackpack } from "phosphor-react-native/src/icons/Backpack";
+import { Bicycle as PhBicycle } from "phosphor-react-native/src/icons/Bicycle";
+import { Book as PhBook } from "phosphor-react-native/src/icons/Book";
+import { Coffee as PhCoffee } from "phosphor-react-native/src/icons/Coffee";
+import { CookingPot as PhCookingPot } from "phosphor-react-native/src/icons/CookingPot";
+import { Dress as PhDress } from "phosphor-react-native/src/icons/Dress";
+import { Drop as PhDrop } from "phosphor-react-native/src/icons/Drop";
+import { Eyeglasses as PhEyeglasses } from "phosphor-react-native/src/icons/Eyeglasses";
+import { GameController as PhGameController } from "phosphor-react-native/src/icons/GameController";
+import { Laptop as PhLaptop } from "phosphor-react-native/src/icons/Laptop";
+import { SneakerMove as PhSneakerMove } from "phosphor-react-native/src/icons/SneakerMove";
+import { SuitcaseRolling as PhSuitcaseRolling } from "phosphor-react-native/src/icons/SuitcaseRolling";
+import { Television as PhTelevision } from "phosphor-react-native/src/icons/Television";
+import { Watch as PhWatch } from "phosphor-react-native/src/icons/Watch";
 
 export type IconProps = Omit<PhosphorIconProps, "weight" | "size"> & {
   // Screens pass numeric sizes; keep this `number` so the adapter stays
@@ -195,6 +212,7 @@ export const Cloud: IconComponent = adapt(PhCloud, "Cloud");
 export const Coins: IconComponent = adapt(PhCoins, "Coins");
 export const Cookie: IconComponent = adapt(PhCookie, "Cookie");
 export const ArrowsClockwise: IconComponent = adapt(PhArrowsClockwise, "ArrowsClockwise");
+export const ArrowsDownUp: IconComponent = adapt(PhArrowsDownUp, "ArrowsDownUp");
 export const Copy: IconComponent = adapt(PhCopy, "Copy");
 export const CreditCard: IconComponent = adapt(PhCreditCard, "CreditCard");
 export const DeviceMobile: IconComponent = adapt(PhDeviceMobile, "DeviceMobile");
@@ -206,6 +224,7 @@ export const EyeSlash: IconComponent = adapt(PhEyeSlash, "EyeSlash");
 export const FileQuestion: IconComponent = adapt(PhFileText, "FileQuestion");
 export const FileSearch: IconComponent = adapt(PhFileMagnifyingGlass, "FileSearch");
 export const FileText: IconComponent = adapt(PhFileText, "FileText");
+export const Gauge: IconComponent = adapt(PhGauge, "Gauge");
 export const Gift: IconComponent = adapt(PhGift, "Gift");
 export const Globe: IconComponent = adapt(PhGlobe, "Globe");
 export const Globe2: IconComponent = adapt(PhGlobe, "Globe2");
@@ -292,3 +311,18 @@ export const CircleNotch: IconComponent = adapt(PhCircleNotch, "CircleNotch");
 export const ChatCircleDots: IconComponent = adapt(PhChatCircleDots, "ChatCircleDots");
 export const Gear: IconComponent = adapt(PhGear, "Gear");
 export const Headset: IconComponent = adapt(PhHeadset, "Headset");
+// Discover's sample product pictures (owner picked layout 1, 2026-10-11).
+export const Backpack: IconComponent = adapt(PhBackpack, "Backpack");
+export const Bicycle: IconComponent = adapt(PhBicycle, "Bicycle");
+export const Book: IconComponent = adapt(PhBook, "Book");
+export const Coffee: IconComponent = adapt(PhCoffee, "Coffee");
+export const CookingPot: IconComponent = adapt(PhCookingPot, "CookingPot");
+export const Dress: IconComponent = adapt(PhDress, "Dress");
+export const Drop: IconComponent = adapt(PhDrop, "Drop");
+export const Eyeglasses: IconComponent = adapt(PhEyeglasses, "Eyeglasses");
+export const GameController: IconComponent = adapt(PhGameController, "GameController");
+export const Laptop: IconComponent = adapt(PhLaptop, "Laptop");
+export const SneakerMove: IconComponent = adapt(PhSneakerMove, "SneakerMove");
+export const SuitcaseRolling: IconComponent = adapt(PhSuitcaseRolling, "SuitcaseRolling");
+export const Television: IconComponent = adapt(PhTelevision, "Television");
+export const Watch: IconComponent = adapt(PhWatch, "Watch");

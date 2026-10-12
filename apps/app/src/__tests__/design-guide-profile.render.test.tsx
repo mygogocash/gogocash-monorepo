@@ -39,10 +39,10 @@ describe("Profile from the design guide (owner approved, 2026-10-08)", () => {
     expect(screen.getByTestId("guide-money-card")).toBeTruthy();
   });
 
-  it("shortcuts > given the page > then Activity, Saved brands, GoGoTrack and Help sit as four round shortcuts", async () => {
+  it("shortcuts > given the page > then Activity, My favorites (รายการโปรด, owner 2026-10-11), GoGoTrack and Help sit as four round shortcuts", async () => {
     renderProfile();
     const row = await screen.findByTestId("guide-profile-shortcuts");
-    for (const label of ["Activity", "Saved brands", "GoGoTrack", "Help"]) expect(row.textContent).toContain(label);
+    for (const label of ["Activity", "My favorites", "GoGoTrack", "Help"]) expect(row.textContent).toContain(label);
   });
 
   it("invite card > given the card replaces the old invite row > then Copy turns into Copied after a tap", async () => {

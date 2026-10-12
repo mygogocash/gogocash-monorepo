@@ -172,7 +172,8 @@ function RecommendedShops() {
       <Pressable
         accessibilityRole="button"
         hitSlop={{ bottom: 11, top: 11 }}
-        onPress={() => router.push("/shops")}
+        // These are brands, so the heading opens Explore Brands (owner, 2026-10-11: brand > brand page).
+        onPress={() => router.push("/brand")}
         style={{ alignItems: "center", flexDirection: "row", justifyContent: "space-between" }}
       >
         <GText accessibilityRole="header" bold size={16}>
@@ -273,7 +274,8 @@ export function ProfileGuidePage({
           testID="guide-profile-shortcuts"
         >
           {kept("/activity") ? <Shortcut icon={Bell} label={tc("Activity")} onPress={() => router.push("/activity")} /> : null}
-          <Shortcut icon={Heart} label={tc("Saved brands")} onPress={() => router.push("/favorite")} />
+          {/* Named as the page it opens, รายการโปรด (owner, 2026-10-11). */}
+          <Shortcut icon={Heart} label={tc("My favorites")} onPress={() => router.push("/favorite")} />
           {kept("/gototrack") ? <Shortcut icon={ShieldCheck} label="GoGoTrack" onPress={() => router.push("/gototrack")} /> : null}
           <Shortcut icon={Headset} label={tc("Help")} onPress={() => (helpCenter ? open(helpCenter) : router.push("/faqs"))} />
         </View>

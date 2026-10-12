@@ -2055,7 +2055,6 @@
   "guideProfileGroupRewards": "Cashback and rewards",
   "guideProfileGroupShopping": "Shopping help",
   "guideProfileInvited": "Invited {count}",
-  "guideProfileSavedBrands": "Saved brands",
   "guideProfileInviteTitle": "Invite friends, get cash every time they shop",
   "guideProfileInviteFine": "Counts their first {limit} approved orders",
   "guideProfileId": "ID {id}",
@@ -2182,5 +2181,12 @@
   "guideMethodSearchBanks": "Search banks",
   "guideAgeDay": "Day",
   "guideAgeYear": "Year",
-  "guideAgeEmpty": "Day / Month / Year"
+  "guideAgeEmpty": "Day / Month / Year",
+  "discoverGuideSample": "(sample)",
+  "guideSavedTitle": "My favorites",
+  "guideSavedItems": "Items",
+  "guideSavedShopsEmptyTitle": "No saved shops yet",
+  "guideSavedShopsEmptyBody": "Tap the heart on a shop to save it here for quick access.",
+  "guideSavedProductsEmptyTitle": "No saved products yet",
+  "guideSavedProductsEmptyBody": "Tap the heart on a product to save it here for quick access."
 }

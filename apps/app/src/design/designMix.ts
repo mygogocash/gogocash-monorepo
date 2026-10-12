@@ -52,6 +52,24 @@ export const DESIGN_MIX_PIECES = [
   "guideMethod",
   // Age check, design B: a birth-date box that opens a day / month / year wheel (owner, 2026-10-09).
   "guideAge",
+  // All shops, design C: three small logo tiles a row; sort opens a sheet (owner, 2026-10-10).
+  // Shops only since 2026-10-11: every Xtra shop from the server, no shop-type button,
+  // Xtra tag top-left and the marketplace above the shop name.
+  "guideShops",
+  // Explore Brands: the All shops page, no shop type, today's five sorts (owner approved the layout, 2026-10-10).
+  "guideBrands",
+  // Categories, design B: one row per category with its shop count and logos, grey icons (owner, 2026-10-10).
+  "guideCategories",
+  // One category's page, design A: the All shops page opened on the category (owner, 2026-10-10).
+  "guideCategoryPage",
+  // Search: design C before typing (category grid), design A after (plain result rows) (owner, 2026-10-11).
+  "guideSearch",
+  // Discover, layout 1: the All shops frame without the % chips over two sample product cards a row (owner, 2026-10-11).
+  "guideDiscover",
+  // รายการโปรด, layout A: brands / shops / products tabs over each kind's own card (owner, 2026-10-11).
+  "guideSaved",
+  // All services, layout A: Home's own tiles grouped, Edit picks and orders Home's seven (owner, 2026-10-12).
+  "guideServices",
 ] as const;
 
 /**

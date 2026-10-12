@@ -73,8 +73,11 @@ describe('ExploreService.listShops', () => {
     expect(filter.$or).toEqual(
       expect.arrayContaining([{ periodEnd: { $gte: NOW } }]),
     );
-    // Default sort = highest cashback.
-    expect(shopModel.__chain.sort).toHaveBeenCalledWith({ cashbackRate: -1 });
+    // Default sort = highest cashback; _id breaks ties so page-by-page reads never repeat or skip a shop.
+    expect(shopModel.__chain.sort).toHaveBeenCalledWith({
+      cashbackRate: -1,
+      _id: 1,
+    });
     expect(shopModel.__chain.skip).toHaveBeenCalledWith(0);
     expect(shopModel.__chain.limit).toHaveBeenCalledWith(20);
     expect(res).toMatchObject({ page: 1, limit: 20, total: 42, totalPages: 3 });
@@ -104,9 +107,27 @@ describe('ExploreService.listShops', () => {
     expect(filter.shopType).toBe('mall');
     expect(filter.cashbackRate).toEqual({ $gte: 0.02 });
     expect(String(filter.shopName)).toContain('alpha');
-    expect(shopModel.__chain.sort).toHaveBeenCalledWith({ syncedAt: -1 });
+    expect(shopModel.__chain.sort).toHaveBeenCalledWith({
+      syncedAt: -1,
+      _id: 1,
+    });
     expect(shopModel.__chain.skip).toHaveBeenCalledWith(10); // (page2-1)*limit10
     expect(shopModel.__chain.limit).toHaveBeenCalledWith(10);
+  });
+
+  it("honors sort=lowest_cashback (the shop page's lowest-to-highest sort), ties broken by _id", async () => {
+    const shopModel = chainModel([], 0);
+    const service = new ExploreService(
+      shopModel as never,
+      chainModel([], 0) as never,
+    );
+
+    await service.listShops({ sort: 'lowest_cashback' }, NOW);
+
+    expect(shopModel.__chain.sort).toHaveBeenCalledWith({
+      cashbackRate: 1,
+      _id: 1,
+    });
   });
 
   it('escapes regex metacharacters in search', async () => {
@@ -467,5 +488,88 @@ describe('ExploreService raw partner link (#3130)', () => {
     );
 
     await expect(service.findShopCoverage(1, NOW)).resolves.toBeNull();
+  });
+});
+
+/**
+ * Saved shops — `GET /saved/shops` joins the member's saved Involve shop ids
+ * through this read, so a saved row renders exactly like a `/explore/shops`
+ * row: the same public projection (never `trackingLink`), the same servable
+ * filter, and the member's saved order rather than a cashback sort.
+ */
+describe('ExploreService.listShopsByIds', () => {
+  const LIVE_A = {
+    _id: 'row-a',
+    shopId: 101,
+    shopName: 'Alpha',
+    cashbackRate: 0.05,
+    offerId: 'offer-1',
+    trackingLink: 'https://invol.co/aff_a',
+  };
+  const LIVE_B = {
+    _id: 'row-b',
+    shopId: 202,
+    shopName: 'Bravo',
+    cashbackRate: 0.02,
+    offerId: 'offer-1',
+    trackingLink: 'https://invol.co/aff_b',
+  };
+
+  it('listShopsByIds > given saved ids > then returns the live public rows in the given order', async () => {
+    // Mongo returns rows in its own order; the saved order must win.
+    const shopModel = chainModel([LIVE_A, LIVE_B], 2);
+    const service = new ExploreService(
+      shopModel as never,
+      chainModel([], 0) as never,
+    );
+
+    const rows = await service.listShopsByIds([202, 999, 101], undefined, NOW);
+
+    expect(rows.map((row) => row.shopId)).toEqual([202, 101]);
+    expect(rows[0]).toEqual({
+      _id: 'row-b',
+      shopId: 202,
+      shopName: 'Bravo',
+      cashbackRate: 0.02,
+      offerId: 'offer-1',
+    });
+    expect(JSON.stringify(rows)).not.toContain('trackingLink');
+  });
+
+  it('listShopsByIds > given a country > then applies the same servable filter as listShops, scoped to the ids', async () => {
+    const shopModel = chainModel([], 0);
+    const service = new ExploreService(
+      shopModel as never,
+      chainModel([], 0) as never,
+    );
+
+    await service.listShopsByIds([101, 202], 'VN', NOW);
+
+    const filter = shopModel.find.mock.calls[0][0];
+    expect(filter.shopId).toEqual({ $in: [101, 202] });
+    expect(filter.source).toBe('involve_shopeextra');
+    expect(filter.marketplace).toBe('shopee');
+    expect(filter.active).toBe(true);
+    expect((filter.country as RegExp).test('Vietnam')).toBe(true);
+    expect((filter.country as RegExp).test('Thailand')).toBe(false);
+    expect(filter.$or).toEqual(
+      expect.arrayContaining([{ periodEnd: { $gte: NOW } }]),
+    );
+    expect(String(shopModel.__chain.select.mock.calls[0][0])).not.toContain(
+      'trackingLink',
+    );
+  });
+
+  it('listShopsByIds > given no ids > then answers empty without a query', async () => {
+    const shopModel = chainModel([LIVE_A], 1);
+    const service = new ExploreService(
+      shopModel as never,
+      chainModel([], 0) as never,
+    );
+
+    await expect(service.listShopsByIds([], undefined, NOW)).resolves.toEqual(
+      [],
+    );
+    expect(shopModel.find).not.toHaveBeenCalled();
   });
 });

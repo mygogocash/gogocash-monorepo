@@ -252,9 +252,10 @@ describe("committed deferral-list.json", () => {
       .flatMap((recipes) => Object.values(recipes))
       .reduce((sum, entries) => sum + entries.length, 0);
     // Counts from the regenerated deferred-constraints.md header: constraint
-    // lines plus unique-not-live. Includes #3106, #3109, #3131, #3133, and
-    // #3390 erasure_ledger (+4 constraint, +1 unique-not-live).
-    expect(mapped).toBe(2425 + 187);
+    // lines plus unique-not-live. Includes #3106, #3109, #3131, #3133,
+    // #3390 erasure_ledger (+4 constraint, +1 unique-not-live), and saved_items
+    // (+6 constraint, +1 unique-not-live).
+    expect(mapped).toBe(2431 + 188);
     expect(total).toBe(mapped);
   });
 

@@ -37,9 +37,9 @@ function deferralCounts(): Map<string, number> {
 
 const allPlan = planTarget({ contracts, domains, expectDb: EXPECT_DB, namespaces: [] });
 
-test("there are 194 committed contracts and pg_trgm is the one extension, for the involve_shops text index", () => {
-  // #3390 adds erasure_ledger (+1).
-  assert.equal(contracts.length, 194);
+test("there are 195 committed contracts and pg_trgm is the one extension, for the involve_shops text index", () => {
+  // #3390 adds erasure_ledger (+1); saved_items for the favourites page (+1).
+  assert.equal(contracts.length, 195);
   assert.deepEqual(allPlan.extensions, ["pg_trgm"]);
   // A plan without the text index needs none.
   const present = planTarget({ contracts, domains, expectDb: EXPECT_DB, namespaces: namespaces(), scope: "present" });
@@ -94,7 +94,8 @@ test("each unique-not-live entry yields one CREATE UNIQUE INDEX or a SKIPPED cod
   const uniques = all.filter((step) => !idKeys.includes(step));
   assert.equal(uniques.length, counts.get("unique-not-live"));
   // #3390 erasure_ledger uniq_erasure_ledger_user_erased_at (+1).
-  assert.equal(uniques.length, 187);
+  // saved_items uniq_saved_item_user_kind_ref_v1 (+1).
+  assert.equal(uniques.length, 188);
   // A unique over a Mixed, multi-typed or nested path is built on the class
   // key now, and $type on a Mixed path translates; what is still SKIPPED is a
   // filter the translator refuses ($ne, and a filter on a nested path).

@@ -11,6 +11,7 @@ import { getMobileEnv } from "@mobile/config/env";
 import { applyDesignMixSoonTags } from "@mobile/design/designMix";
 import { GuideSection } from "@mobile/design/guide/GuideControls";
 import { GuideCouponCard } from "@mobile/design/guide/GuideCouponCard";
+import { GuideServiceTile, guideServiceHref, guideServiceRate, type GuideServiceRates } from "@mobile/design/guide/GuideServiceTile";
 import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GuideHeart, useGuideTopBrands } from "@mobile/design/guide/GuideShops";
 import { GText } from "@mobile/design/guide/GuideText";
@@ -24,44 +25,19 @@ import { selectHomePromotions } from "@mobile/screens/home/HomeV2PromotionsGrid"
 import { useServiceNavigation } from "@mobile/screens/home/HomeServiceLauncher";
 import { ADD_FAVORITE_HREF, HOME_FAVORITE_SHOPS_MAX, resolveFavoriteShopChips } from "@mobile/screens/home/homeFavoriteShopsModel";
 import { useBangkokDayClock } from "@mobile/screens/v2/deals/useBangkokDayClock";
-import {
-  AirplaneTilt,
-  BadgePercent,
-  CircleUserRound,
-  Gift,
-  Heart,
-  Link2,
-  MapPin,
-  Plus,
-  SquaresFour,
-  Storefront,
-  Trophy,
-  Wallet,
-  type IconComponent,
-} from "@mobile/theme/icons";
+import { CircleUserRound, Gift, Plus, Wallet, type IconComponent } from "@mobile/theme/icons";
 
 import { guideMoneyText, useGuideWalletMetrics } from "../guideWalletMetrics";
 import { GuideFlashSaleBar } from "./GuideFlashSaleBar";
 import { HOME_GUIDE_COUPON_TINTS, homeGuideSampleCoupons, homeGuideTopRates } from "./homeGuideModel";
 
-const SERVICE_ICONS: Record<string, IconComponent> = {
-  deals: BadgePercent,
-  favorite: Heart,
-  golink: Link2,
-  gototrack: MapPin,
-  more: SquaresFour,
-  quest: Trophy,
-  referral: CircleUserRound,
-  shop: Storefront,
-  travel: AirplaneTilt,
-};
-/** The faded icon on a "soon" tile. */
-const SOON_ICON = "#A3ACA8";
+/** "Popular shops" shows brands, so See all opens Explore Brands (owner, 2026-10-11), as the Shop tile. */
+const BRAND_PAGE_HREF = "/brand";
 /** Preview build only: the drawing's four favourites, taken from the real top shops. */
 const SAMPLE_FAVORITES = ["Shopee", "Lotus's", "Klook Travel", "Trip.com"] as const;
 
-/** 8 tiles, 4 a row: 52 Tint circles (Surface + faded when soon), 12 words, "สูงสุด x%" on Shop and Travel. */
-function ServiceGrid({ rates }: { rates: { all: string | null; travel: string | null } }) {
+/** 8 tiles, 4 a row (GuideServiceTile): "สูงสุด x%" on Shop and Travel. */
+function ServiceGrid({ rates }: { rates: GuideServiceRates }) {
   const tc = useCopy();
   const services = useCustomerServices();
   const { preference, ready } = useHomeServicePreference();
@@ -70,39 +46,16 @@ function ServiceGrid({ rates }: { rates: { all: string | null; travel: string | 
   const tiles = applyDesignMixSoonTags(resolveHomeCustomerServices(services, preference));
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", paddingTop: 8, rowGap: 16 }} testID="guide-home-services">
-      {tiles.map((service) => {
-        const soon = service.state === "comingSoon";
-        const Icon = SERVICE_ICONS[service.id] ?? SquaresFour;
-        const label = tc(service.id === "favorite" ? "Favorite shops" : service.label);
-        const rate = service.id === "shop" ? rates.all : service.id === "travel" ? rates.travel : null;
-        return (
-          <Pressable
-            accessibilityLabel={soon ? `${label}, ${tc("Coming soon")}` : label}
-            accessibilityRole="button"
-            accessibilityState={{ disabled: soon }}
-            disabled={soon}
-            key={service.id}
-            onPress={() => openService(service.href)}
-            style={{ alignItems: "center", gap: 8, width: "25%" }}
-          >
-            <View style={{ alignItems: "center", backgroundColor: soon ? GUIDE.surface : GUIDE.tint, borderRadius: GUIDE_ROUND, height: 52, justifyContent: "center", width: 52 }}>
-              <Icon color={soon ? SOON_ICON : GUIDE.green} size={24} />
-              {rate ? (
-                <View style={{ alignItems: "center", left: -40, position: "absolute", right: -40, top: -8 }}>
-                  <View style={{ backgroundColor: GUIDE.badge, borderRadius: GUIDE_ROUND, paddingHorizontal: 8 }}>
-                    <GText bold color={GUIDE.white} numberOfLines={1} size={10}>
-                      {tc("Up to {rate}", { rate })}
-                    </GText>
-                  </View>
-                </View>
-              ) : null}
-            </View>
-            <GText color={soon ? GUIDE.ink3 : GUIDE.ink} numberOfLines={1} size={12}>
-              {label}
-            </GText>
-          </Pressable>
-        );
-      })}
+      {tiles.map((service) => (
+        <GuideServiceTile
+          key={service.id}
+          // The favourites tile is named as the page it opens, รายการโปรด (owner, 2026-10-11).
+          label={tc(service.id === "favorite" ? "My favorites" : service.label)}
+          onPress={() => openService(guideServiceHref(service))}
+          rate={guideServiceRate(service.id, rates)}
+          service={service}
+        />
+      ))}
     </View>
   );
 }
@@ -236,7 +189,7 @@ function Deals({ topBrands }: { topBrands: readonly TopBrandCard[] }) {
   );
 }
 
-/** "ร้านยอดนิยม": two across, square logo with the heart, name, then "เงินคืนสูงสุด" and the rate in 20 Bold. */
+/** "ร้านยอดนิยม": two across, square logo with the heart, name, then "เงินคืนสูงสุด" in Ink 3 and the rate in 20 Bold. */
 const TopShops = forwardRef<View, { brands: readonly TopBrandCard[] }>(function TopShops({ brands }, ref) {
   const tc = useCopy();
   const router = useRouter();
@@ -245,7 +198,7 @@ const TopShops = forwardRef<View, { brands: readonly TopBrandCard[] }>(function 
   if (brands.length === 0) return null;
   return (
     <View collapsable={false} ref={ref}>
-      <GuideSection action={{ label: tc("See all"), onPress: () => router.push("/shops") }} title={tc("Popular shops")}>
+      <GuideSection action={{ label: tc("See all"), onPress: () => router.push(BRAND_PAGE_HREF) }} title={tc("Popular shops")}>
         <View style={{ columnGap: 12, flexDirection: "row", flexWrap: "wrap", rowGap: 20 }}>
           {brands.map((brand) => (
             <Pressable accessibilityLabel={brand.brand} accessibilityRole="link" key={brand.id ?? brand.brand} onPress={() => router.push((brand.href ?? "/shops") as never)} style={{ width: side }}>
@@ -257,7 +210,7 @@ const TopShops = forwardRef<View, { brands: readonly TopBrandCard[] }>(function 
                 {brand.brand}
               </GText>
               <View style={{ alignItems: "baseline", flexDirection: "row", justifyContent: "space-between" }}>
-                <GText color={GUIDE.ink2} size={12}>
+                <GText color={GUIDE.ink3} size={12}>
                   {tc("Cashback up to")}
                 </GText>
                 <GText bold color={GUIDE.greenText} size={20}>

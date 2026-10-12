@@ -23,6 +23,7 @@ import { CustomerBillingModule } from './customer-billing/customer-billing.modul
 import { CatalogModule } from './catalog/catalog.module';
 import { InvolveModule } from './involve/involve.module';
 import { InvolveXtraModule } from './involve-xtra/involve-xtra.module';
+import { SavedModule } from './saved/saved.module';
 import { FxModule } from './fx/fx.module';
 import { TasksModule } from './tasks/tasks.module';
 import { PdpaModule } from './pdpa/pdpa.module';
@@ -124,6 +125,8 @@ import { ShadowReadInterceptor } from './migration/shadow-read/interceptor';
     FxModule,
     InvolveModule,
     InvolveXtraModule,
+    // Saved shops and saved products (`/saved/...`); joins Xtra shop rows.
+    SavedModule,
     TasksModule,
     PartnerModule,
     SponsorModule,
