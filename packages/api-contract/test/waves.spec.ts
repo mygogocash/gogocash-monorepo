@@ -200,6 +200,12 @@ for (const schema of Object.keys(domains.schemas)) {
 const tableWave = (table: string): WaveId | undefined =>
   domains.schemas[PROPOSED_COLLECTIONS[table] ?? ddlSchemaOf.get(table) ?? ""] as WaveId | undefined;
 
+/** The wave that owns a money-group field of a table (domains.json `splits`): the wave of the schema it is split into. */
+const fieldWave = (table: string, field: string): WaveId | undefined => {
+  const split = Object.entries(domains.splits[table] ?? {}).find(([, fields]) => fields.includes(field));
+  return split ? (domains.schemas[split[0]] as WaveId | undefined) : undefined;
+};
+
 interface HandlerRule {
   readonly controller: string;
   /** Tested against each handler body of the controller; a match adopts or drops that route. */
@@ -242,11 +248,15 @@ const INVOLVE_POSTBACK: HandlerRule = {
   calls: /this\.conversionIngestService\./,
   writes: ["conversions"],
 };
-/** Referral and MyCashback writers (238–242, 245, 258–260). The reads 243, 244, 256 and 257 stay in `user` (W4). */
+/**
+ * Referral writers (238–242, 245). The MyCashback linking routes (258–260) call MyCashbackClaimService, but
+ * MyCashbackLinkingClosedGuard throws before their handler runs, so they write nothing and stay in `user`. The reads
+ * 243, 244, 256 and 257 stay in `user` too.
+ */
 const USER_MONEY_WRITERS: HandlerRule = {
   controller: "UserController",
   calls:
-    /this\.myCashbackClaimService\.|this\.userService\.(recordReferralLinkOpen|recordReferralStep|recordReferralShare|fileReferralClaim|nameMyInviter|forgetReferralView)\(/,
+    /this\.userService\.(recordReferralLinkOpen|recordReferralStep|recordReferralShare|fileReferralClaim|nameMyInviter|forgetReferralView)\(/,
   writes: [
     "referrallinkopens",
     "referralvisits",
@@ -254,7 +264,6 @@ const USER_MONEY_WRITERS: HandlerRule = {
     "referralshares",
     "referralclaims",
     "referralcodeentries",
-    "mycashbackclaimotps",
   ],
 };
 /** The `/tasks/*` conversion jobs (602–606, 608). */
@@ -410,11 +419,44 @@ const MODULE_READS: Readonly<Record<string, WaveId>> = {
   "GET /admin/missing-orders/stats": "W5",
   "GET /admin/missing-orders/{id}": "W5",
   "GET /offer/search/featured": "W5",
+  "GET /offer/banner-home": "W5",
+  "GET /offer/banner-all-brand-page": "W5",
+  "GET /offer/banner-specific-page/{target}": "W5",
   "POST /involve/conversion-all": "W5",
   "GET /point/admin-referral-programme": "W6",
   "GET /point/referral-programme": "W6",
   "GET /point/catchup-purchase-ggq": "W6",
   "GET /rewards/daily-checkin": "W6",
+};
+
+/**
+ * Writers of a money-group field (domains.json `splits`). They keep their module's wave and flip with the wave that owns the
+ * field (docs/migration/waves/README.md, "Writers held to a later flip"): a field is a column, not a table, so the table rule
+ * does not move them. `POST /offer` writes it on insert (offer/offer.service.ts:1640, :1738), and
+ * `PATCH /point/admin-quest/{id}/tasks` writes it through the quest mirror (point/quest-admin.service.ts:760, :769).
+ */
+const HELD_FIELD_WRITERS: readonly { readonly op: string; readonly table: string; readonly field: string }[] = [
+  { op: "POST /offer", table: "offers", field: "extra_point" },
+  { op: "PATCH /point/admin-quest/{id}/tasks", table: "offers", field: "extra_point" },
+];
+
+/**
+ * The reads that cross into a later wave's tables, with the tables they read (docs/migration/waves/W<n>.md, "Cross-wave
+ * reads"). A read stays in its module's wave, so each table must sit in a later wave. These are the entries this placement
+ * touched. The list's completeness is a static scan, not this test (docs/migration/waves/README.md, "Known limits").
+ */
+const CROSS_WAVE_READ_TABLES: Readonly<Record<string, readonly string[]>> = {
+  // The FX rate cache is W7's. The Nest helper fills it on a cold live fetch; a Worker port reads it and never fills it.
+  "POST /involve/conversion-all": ["conversions", "feerates", "fx_rate_snapshots"],
+  "GET /point/quest-list/{startDate}/{endDate}": ["conversions", "fx_rate_snapshots"],
+  "GET /point/catchup-purchase-ggq": ["conversions", "fx_rate_snapshots"],
+  // The admin bell list and its unread count read the W5 offers, missing orders and affiliate reservations.
+  "GET /admin/notifications": ["withdraws", "conversions", "offers", "missionorders", "affiliate_mint_reservations"],
+  "GET /admin/notifications/unread-count": ["withdraws", "conversions", "offers", "missionorders", "affiliate_mint_reservations"],
+  // The device writers resolve the subject against the W4 users row (notification/push-device.service.ts:63, :102, :264-270).
+  "POST /notifications/devices": ["users"],
+  "DELETE /notifications/devices": ["users"],
+  "POST /notifications/devices/unregister": ["users"],
 };
 
 describe("waves", () => {
@@ -536,6 +578,66 @@ describe("waves", () => {
       expect(route, op).toBeDefined();
       expect(controllerWave(route?.controller ?? ""), op).toBe(id);
       expect(waveOf(committed, op), op).toBe(id);
+    }
+  });
+
+  it("reads each cross-wave table from a later wave, in the wave of the read's module", () => {
+    for (const [op, tables] of Object.entries(CROSS_WAVE_READ_TABLES)) {
+      const route = manifest.routes.find((candidate) => candidate.op === op);
+      const home = controllerWave(route?.controller ?? "");
+      expect(route, op).toBeDefined();
+      expect(waveOf(committed, op), op).toBe(home);
+      for (const table of tables) {
+        const owner = tableWave(table);
+        expect(owner, `${op} reads ${table}, which no DDL schema holds`).toBeDefined();
+        expect(WAVE_IDS.indexOf(owner ?? "W1"), `${op} reads ${table}, which is not in a later wave`).toBeGreaterThan(
+          WAVE_IDS.indexOf(home ?? "W1"),
+        );
+      }
+    }
+  });
+
+  it("moves a module-routed op out of its module's wave only as a writer that a handler rule drops", () => {
+    const dropped = new Set(
+      Object.values(RULES).flatMap((rule) =>
+        (rule.drop ?? []).flatMap((handlerRule) => matches(handlerRule).map((route) => route.op)),
+      ),
+    );
+    for (const route of manifest.routes) {
+      const home = controllerWave(route.controller);
+      if (home === null || bucketOf(committed, route.op) !== null) continue;
+      const id = waveOf(committed, route.op);
+      if (id !== home) {
+        expect(dropped.has(route.op), `${route.op} sits in ${id}, not in its module's ${home}, and no rule drops it as a writer`).toBe(true);
+      }
+    }
+  });
+
+  it("holds the writers of a money-group field to the wave that owns the field", () => {
+    expect(fieldWave("offers", "extra_point")).toBe("W7");
+    for (const { op, table, field } of HELD_FIELD_WRITERS) {
+      const route = manifest.routes.find((candidate) => candidate.op === op);
+      const home = controllerWave(route?.controller ?? "");
+      expect(route, op).toBeDefined();
+      expect(waveOf(committed, op), op).toBe(home);
+      const owner = fieldWave(table, field);
+      expect(owner, `${op} writes ${table}.${field}, which no split owns`).toBeDefined();
+      expect(WAVE_IDS.indexOf(owner ?? "W1"), `${op} writes ${table}.${field}, a later wave's field`).toBeGreaterThan(
+        WAVE_IDS.indexOf(home ?? "W1"),
+      );
+    }
+    expect(flipWaveOf(committed, "PATCH /point/admin-quest/{id}/tasks")).toBe("W7");
+  });
+
+  it("keeps the MyCashback linking routes in user: their closed guard throws before the handler runs", () => {
+    for (const op of [
+      "POST /user/mycashback/claim/email/request",
+      "POST /user/mycashback/claim/email/verify",
+      "POST /user/mycashback/claim/phone",
+    ]) {
+      const route = manifest.routes.find((candidate) => candidate.op === op);
+      expect(route?.guards, op).toContain("MyCashbackLinkingClosedGuard");
+      expect(waveOf(committed, op), op).toBe("W4");
     }
   });
 

@@ -24,14 +24,14 @@ A wave is a transaction cluster. The drift test places each route by its module 
 | W1 | `app_config` | 37 | Market configuration, banners and merchandising. A founder re-scope is pending: market availability to W7, top brands to W5, banners to sub-scope W1b. |
 | W2 | `content` | 29 | Legal content, search configuration and Discover, and the stored-media stream. |
 | W3 | `engagement`, `spend` | 54 | Support inbox, notifications, campaigns, spend, channel usage and the admin dashboard. |
-| W4 | `identity` | 119 | Admin identity, access, consent, OTP, sign-in and the users-row ops. |
-| W5 | `catalog` | 198 | Offers, brands, affiliate tracking, the policy and category cluster, storefront and commerce, sponsor, saved items. |
+| W4 | `identity` | 122 | Admin identity, access, consent, OTP, sign-in, the users-row ops and the MyCashback linking routes (constant 403s). |
+| W5 | `catalog` | 201 | Offers, brands, affiliate tracking, the policy and category cluster, storefront and commerce, sponsor, saved items, public banner reads. |
 | W6 | `rewards` | 59 | Built and proven in shadow in W6; `flips_with: "W7"` routes them in W7's switch. |
-| W7 | `money_core` | 115 | Withdraw, wallets, conversion admin, referrals, MyCashback, postbacks and fees. |
+| W7 | `money_core` | 112 | Withdraw, wallets, conversion admin, referrals, MyCashback, postbacks and fees. |
 
-The buckets hold the 24 ops that no wave ports, each with its reason:
+The buckets hold the 21 ops that no wave ports, each with its reason:
 - `retire` (12): deleted instead of ported, in the owning wave's S0.
-- `stays-nest-until-W1` (4): proposed for W1, waiting for its re-scope.
+- `stays-nest-until-W1` (1): `GET /admin/regions`, proposed for W1, waiting for its re-scope.
 - `stays-nest-until-P10` (8): Nest's own probes and Railway-bound hooks, served by Nest until P10 retires it.
 
 ### Schema (still `gogocash.api-waves.v1`)
@@ -46,7 +46,7 @@ The file grew without breaking W1 readers: `domain` and `ops` keep their meaning
 
 `test/waves.spec.ts` re-derives every wave from the code on each run:
 - **Module rule.** A route belongs to the wave of its controller's module: the longest `domains.json` module prefix of the controller file, mapped through `schemas`. The root `admin` entry places no route.
-- **Handler rules.** Named controllers, plus handlers that a wave adopts or drops by the service calls in their bodies. For example, the `AdminController` handlers that call money services are W7. On a controller with a module wave a rule moves only writers and names the tables they write (`writes`); the test checks that the latest wave among them, in the draft DDL with `PROPOSED_COLLECTIONS`, is the rule's wave. A read stays in its module's wave (`MODULE_READS` pins the reads that earlier drafts moved, or would have moved, by table).
+- **Handler rules.** Named controllers, plus handlers that a wave adopts or drops by the service calls in their bodies. For example, the `AdminController` handlers that call money services are W7. On a controller with a module wave a rule moves only writers and names the tables they write (`writes`); the test checks that the latest wave among them, in the draft DDL with `PROPOSED_COLLECTIONS`, is the rule's wave. A read stays in its module's wave (`MODULE_READS` pins the reads that earlier drafts moved, or would have moved, by table). Writers of a money-group field (`HELD_FIELD_WRITERS`) keep their module's wave and flip with the field's wave, and `CROSS_WAVE_READ_TABLES` pins the listed cross-wave reads to later tables.
 - **Pending mappings.** `PROPOSED_MODULES` holds the module mappings the wave plans propose and the founder has not decided yet; they place routes only. `PROPOSED_COLLECTIONS` holds the pending collection re-maps; the writer check reads table waves through them. The test fails once `domains.json` or the generated DDL adopts one, so the entry is deleted in that PR.
 - **Coverage.** Bucketed ops are subtracted, every route must sit in exactly one wave or bucket, no rule may derive an op into two waves, and every rule must still match a route.
 

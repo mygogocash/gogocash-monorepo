@@ -252,6 +252,9 @@
         "POST /pdpa/data-export",
         "POST /user/account-deletion",
         "POST /user/account-deletion/cancel",
+        "POST /user/mycashback/claim/email/request",
+        "POST /user/mycashback/claim/email/verify",
+        "POST /user/mycashback/claim/phone",
         "POST /user/profile/avatar",
         "PUT /admin/credit-scores/config",
         "PUT /admin/credit-scores/{userId}/override",
@@ -337,6 +340,9 @@
         "GET /offer/admin",
         "GET /offer/admin/category/list",
         "GET /offer/admin/{id}",
+        "GET /offer/banner-all-brand-page",
+        "GET /offer/banner-home",
+        "GET /offer/banner-specific-page/{target}",
         "GET /offer/claim-brands",
         "GET /offer/coupons/{couponId}/insights",
         "GET /offer/extra",
@@ -619,9 +625,6 @@
         "POST /optimise/postback",
         "POST /play-integrity/challenge",
         "POST /rewards/daily-checkin/claim",
-        "POST /user/mycashback/claim/email/request",
-        "POST /user/mycashback/claim/email/verify",
-        "POST /user/mycashback/claim/phone",
         "POST /user/referral-claim",
         "POST /user/referral-inviter",
         "POST /user/referral-link-open",
@@ -669,10 +672,7 @@
       "POST /point": "Scaffold stub that returns a fixed string. Deleted in W6 S0, not ported (docs/migration/waves/W6.md)."
     },
     "stays-nest-until-W1": {
-      "GET /admin/regions": "Reads admin_regions (app_config). Proposed W1 addition; waits for the founder's W1 re-scope (docs/migration/waves/W1.md).",
-      "GET /offer/banner-all-brand-page": "Reads only W1 banner tables. Proposed for W1b with the banner admin ops; waits for the founder's W1 re-scope (docs/migration/waves/W1.md).",
-      "GET /offer/banner-home": "Reads only W1 banner tables. Proposed for W1b with the banner admin ops; waits for the founder's W1 re-scope (docs/migration/waves/W1.md).",
-      "GET /offer/banner-specific-page/{target}": "Reads only W1 banner tables. Proposed for W1b with the banner admin ops; waits for the founder's W1 re-scope (docs/migration/waves/W1.md)."
+      "GET /admin/regions": "Reads admin_regions (app_config). Proposed W1 addition; waits for the founder's W1 re-scope (docs/migration/waves/W1.md)."
     },
     "stays-nest-until-P10": {
       "DELETE /policy/qa/failure-injection": "In-process QA fault hook for Nest's policy saga, bound to Railway env. Never ported; removed with Nest at P10 (docs/migration/waves/W5.md).",
