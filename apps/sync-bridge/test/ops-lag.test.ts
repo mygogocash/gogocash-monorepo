@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { OplogTs } from "../../../packages/data-model/src/archive/oplog.ts";
-import { formatDuration, lagHighNote, lagReportLine, LagMonitor, PLAN_LAG_LIMITS } from "../src/ops/lag.ts";
+import { CAUGHT_UP_LIMITS, formatDuration, lagHighNote, lagReportLine, LagMonitor, PLAN_LAG_LIMITS } from "../src/ops/lag.ts";
 
 // Pure: every time is a number the test picks, on a clock aligned to the
 // monitor's 10 s slots.
@@ -224,4 +224,80 @@ test("durations print in their largest whole unit", () => {
     [250, 1_000, 2_500, 15_000, 60_000, 90_000, 300_000, 3_600_000].map(formatDuration),
     ["250 ms", "1 s", "2.5 s", "15 s", "1 min", "90 s", "5 min", "1 h"],
   );
+});
+
+// ------------------------------------------------------------ the caught-up heartbeat (W1 S4a)
+
+test("the caught-up heartbeat's limits: within 1 cluster second, on evidence at most 1 s old, at most one try a second", () => {
+  assert.deepEqual({ ...CAUGHT_UP_LIMITS }, { maxBehindSeconds: 1, maxEvidenceAgeMs: 1_000, minIntervalMs: 1_000 });
+  assert.ok(Object.isFrozen(CAUGHT_UP_LIMITS));
+});
+
+test("caughtUpThrough is the high-water mark only while it is within 1 cluster second of operationTime", () => {
+  assert.deepEqual(positioned(0).caughtUpThrough(T0, T0), tsAt(T0));
+  assert.deepEqual(positioned(1).caughtUpThrough(T0, T0), tsAt(T0 - SECOND), "1 s behind is within the limit");
+  assert.equal(positioned(2).caughtUpThrough(T0, T0), null);
+  // The dead-man's gate is far wider: 60 s behind still pings, and attests nothing.
+  assert.equal(positioned(60).caughtUp(T0, T0), true);
+  assert.equal(positioned(60).caughtUpThrough(T0, T0), null);
+  // A high-water mark past operationTime (an older reply's) is not behind: it is attested as it is.
+  const ahead = new LagMonitor(T0);
+  ahead.observe(tsAt(T0), T0);
+  ahead.consumedTo(tsAt(T0 + 5 * SECOND));
+  assert.deepEqual(ahead.caughtUpThrough(T0, T0), tsAt(T0 + 5 * SECOND));
+});
+
+test("caughtUpThrough is null while either side is unknown, and after restart()", () => {
+  assert.equal(new LagMonitor(T0).caughtUpThrough(T0, T0), null);
+  const noHighWater = new LagMonitor(T0);
+  noHighWater.observe(tsAt(T0), T0);
+  noHighWater.consumedTo(null);
+  noHighWater.committed(null, T0);
+  assert.equal(noHighWater.caughtUpThrough(T0, T0), null);
+  const noOperationTime = new LagMonitor(T0);
+  noOperationTime.observe(null, T0);
+  noOperationTime.consumedTo(tsAt(T0));
+  assert.equal(noOperationTime.caughtUpThrough(T0, T0), null);
+  const restarted = positioned(0);
+  restarted.restart();
+  assert.equal(restarted.caughtUpThrough(T0, T0), null, "a new stream attests only from its own replies");
+});
+
+test("caughtUpThrough is null on evidence more than 1 s old: the batch, or the last reply that carried an operationTime", () => {
+  const lag = positioned(0);
+  assert.deepEqual(lag.caughtUpThrough(T0 + SECOND, T0), tsAt(T0), "a batch 1 s old is within the limit");
+  assert.equal(lag.caughtUpThrough(T0 + SECOND + 1, T0), null, "a batch more than 1 s old is not");
+  assert.equal(lag.caughtUp(T0 + SECOND + 1, T0), true, "while the dead-man's 60 s still hold");
+  assert.equal(lag.caughtUpThrough(Number.NaN, T0), null, "a clock that is not a number attests nothing");
+  // The batch's own age counts even when a later reply carried a fresh operationTime.
+  const later = positioned(0);
+  later.observe(tsAt(T0), T0 + SECOND + 1);
+  assert.equal(later.caughtUpThrough(T0 + SECOND + 1, T0), null, "a batch more than 1 s old, a fresh reply");
+  assert.deepEqual(later.caughtUpThrough(T0 + SECOND + 1, T0 + 1), tsAt(T0), "a batch 1 s old, a fresh reply");
+
+  // Later replies carry no operationTime, while the token keeps up with the clock.
+  const quiet = new LagMonitor(T0);
+  quiet.observe(tsAt(T0), T0);
+  quiet.observe(null, T0 + SECOND);
+  quiet.consumedTo(tsAt(T0 + SECOND));
+  assert.deepEqual(quiet.caughtUpThrough(T0 + SECOND, T0 + SECOND), tsAt(T0 + SECOND), "1 s after the last one is within the limit");
+  quiet.observe(null, T0 + SECOND + 1);
+  assert.equal(quiet.caughtUpThrough(T0 + SECOND + 1, T0 + SECOND + 1), null);
+  // A reply that carries one again, even a lower one than the highest seen, is fresh evidence.
+  quiet.observe(tsAt(T0 - SECOND), T0 + 2 * SECOND);
+  assert.deepEqual(quiet.caughtUpThrough(T0 + 2 * SECOND, T0 + 2 * SECOND), tsAt(T0 + SECOND));
+});
+
+test("caughtUpThrough keeps its own limits whatever the dead-man's are, and hands back a copy", () => {
+  const wide = new LagMonitor(T0, { maxBehindSeconds: 600, maxGroupWaitMs: 600_000 });
+  wide.observe(tsAt(T0), T0);
+  wide.consumedTo(tsAt(T0 - 2 * SECOND));
+  assert.equal(wide.caughtUp(T0, T0), true);
+  assert.equal(wide.caughtUpThrough(T0, T0), null);
+  assert.equal(wide.caughtUpThrough(T0 + SECOND + 1, T0 + SECOND + 1), null);
+
+  const lag = positioned(0);
+  const through = lag.caughtUpThrough(T0, T0) as { t: number; i: number };
+  through.t = 0;
+  assert.deepEqual(lag.caughtUpThrough(T0, T0), tsAt(T0), "changing the answer never moves the high-water mark");
 });

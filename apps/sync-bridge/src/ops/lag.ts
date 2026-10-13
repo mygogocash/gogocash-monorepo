@@ -15,6 +15,15 @@
  *   commit. Either side unknown is not caught up, and an operationTime no
  *   reply has carried for more than maxGroupWaitMs counts as unknown, so a
  *   stale one is never compared against a fresh high-water mark.
+ * - The caught-up heartbeat (W1 S4a). The same two values, under far tighter
+ *   limits of their own (CAUGHT_UP_LIMITS, never the dead-man's): the
+ *   high-water mark within 1 cluster second of operationTime, on a batch
+ *   and an operationTime each at most 1 s old on the caller's clock. Only
+ *   then may the bridge attest on sync.checkpoint, stamped on the database
+ *   clock, that it is caught up through the high-water mark (src/main.ts,
+ *   src/state/store.ts markCaughtUp), which is what the admin API's
+ *   freshness gate ages. Both cluster times are on Mongo's clock and both
+ *   ages on the caller's, so no two clocks are compared.
  * - Apply lag. Each committed group adds commit time minus its maxClusterTime
  *   to a histogram of fixed buckets, kept per 10 s slot (windowMs / 30) for
  *   the last windowMs. A clusterTime counts whole seconds, so a sample can be
@@ -44,6 +53,28 @@ export const PLAN_LAG_LIMITS: LagLimits = Object.freeze({
   maxGroupWaitMs: 60_000,
   p99LimitMs: 15_000,
   windowMs: 300_000,
+});
+
+export interface CaughtUpLimits {
+  /** The caught-up heartbeat attests only while the high-water mark is within this many cluster seconds of operationTime (1). */
+  readonly maxBehindSeconds: number;
+  /** ... and while the batch, and the last reply that carried an operationTime, arrived at most this long ago (1 s). */
+  readonly maxEvidenceAgeMs: number;
+  /** The least time between two tries of the heartbeat, on the bridge clock (1 s). */
+  readonly minIntervalMs: number;
+}
+
+/**
+ * The caught-up heartbeat's limits (W1 S4a; apps/admin-api README gaps 1 and
+ * 10). With the admin gate's 5 s heartbeat age they bound the revocation
+ * window to about 8 s: under 2 s for the whole-second cluster times, under
+ * 1 s of evidence age and the write's own latency, on any database load.
+ * Constants, never configuration: they are part of the gate's contract.
+ */
+export const CAUGHT_UP_LIMITS: CaughtUpLimits = Object.freeze({
+  maxBehindSeconds: 1,
+  maxEvidenceAgeMs: 1_000,
+  minIntervalMs: 1_000,
 });
 
 /** The histogram's bucket bounds in ms; the limit is added to them. A sample over the last falls in an overflow bucket. */
@@ -154,6 +185,23 @@ export class LagMonitor {
     const behind = this.behindSeconds();
     if (behind === null || this.#observedAt === null || behind > maxBehindSeconds) return false;
     return at - batchAt <= maxGroupWaitMs && at - this.#observedAt <= maxGroupWaitMs;
+  }
+
+  /**
+   * The high-water mark the caught-up heartbeat may attest at `at`, for a
+   * batch that arrived at `batchAt`, or null: both sides known, the
+   * high-water mark within CAUGHT_UP_LIMITS.maxBehindSeconds of
+   * operationTime, and the batch and the last reply that carried an
+   * operationTime at most maxEvidenceAgeMs old. A copy, so the caller can
+   * never move the mark.
+   */
+  caughtUpThrough(at: number, batchAt: number): OplogTs | null {
+    const { maxBehindSeconds, maxEvidenceAgeMs } = CAUGHT_UP_LIMITS;
+    const behind = this.behindSeconds();
+    const highWater = this.#highWater;
+    if (behind === null || highWater === null || this.#observedAt === null || behind > maxBehindSeconds) return null;
+    if (!(at - batchAt <= maxEvidenceAgeMs && at - this.#observedAt <= maxEvidenceAgeMs)) return null;
+    return { t: highWater.t, i: highWater.i };
   }
 
   /**

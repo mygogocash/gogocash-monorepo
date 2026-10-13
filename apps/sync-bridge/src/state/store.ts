@@ -9,6 +9,15 @@
 // claims the epoch (./writer-lock.ts); this store only initialises, reads,
 // marks and clears the state, and a `run` mark carries the epoch as a fence.
 //
+// It also writes the caught-up heartbeat (W1 S4a): `run` attests, under its
+// fence and only while STREAMING, that it is caught up with Mongo through a
+// cluster time, stamped with the database clock of that one statement. Every
+// change of state clears it in the same UPDATE, so a halted, re-seeding or
+// newly cleared bridge attests nothing until it is caught up again, and one
+// that stopped or crashed stops renewing it: the admin session snapshot ages
+// the stamp on the database clock alone (packages/db
+// src/ddl/admin-session.ts).
+//
 // Reasons and operator names are value-free. The stored token embeds
 // document ids, so it is never printed.
 
@@ -94,6 +103,18 @@ export interface CheckpointStore {
     readonly mode?: StartMode;
     readonly operator: string;
   }): Promise<void>;
+  /**
+   * The caught-up heartbeat (W1 S4a): sets caught_up_at to the database
+   * clock (statement_timestamp() of this one statement, run on its own,
+   * outside any group transaction) and caught_up_through to `through`, only
+   * while the row is STREAMING, the writer epoch is the fence's and `through`
+   * is not before the stored mark. True when it wrote. False, never an
+   * error, when the row is not STREAMING, another epoch holds the lock, the
+   * mark would move back, or there is no row. A `through` the int64 column
+   * cannot order rejects (ts-out-of-range), as does a SQL failure. Leaves
+   * updated_at alone, which keeps meaning that the state or the token changed.
+   */
+  markCaughtUp(through: OplogTs, fence: WriterFence): Promise<boolean>;
 }
 
 /**
@@ -299,6 +320,12 @@ export async function applySyncSchema(sql: SqlClient): Promise<SchemaOutcome> {
 
 const STATES: readonly string[] = ["STREAMING", "HALTED", "RESEED_REQUIRED"];
 
+/**
+ * Every change of state sets these in its own UPDATE: the caught-up heartbeat
+ * attests the state it was written in, so a new state must be attested again.
+ */
+const CLEAR_CAUGHT_UP = "caught_up_at = NULL, caught_up_through = NULL";
+
 export function createCheckpointStore(sql: SqlClient): CheckpointStore {
   const mark = async (sets: string, params: readonly SqlParam[], guard: string, fence: WriterFence | undefined) => {
     const epochAt = params.length + 1;
@@ -393,7 +420,8 @@ export function createCheckpointStore(sql: SqlClient): CheckpointStore {
       mark(
         `state = 'RESEED_REQUIRED', reason = $1, halt_kind = NULL,
          route_c_stale_since = COALESCE(route_c_stale_since, now()),
-         route_c_stale_reason = COALESCE(route_c_stale_reason, $1)`,
+         route_c_stale_reason = COALESCE(route_c_stale_reason, $1),
+         ${CLEAR_CAUGHT_UP}`,
         [reasonOf(code)],
         "",
         fence,
@@ -403,7 +431,12 @@ export function createCheckpointStore(sql: SqlClient): CheckpointStore {
     markHalted: async (code, kind, fence) => {
       const reason = reasonOf(code);
       const haltKind = kind === undefined ? null : oneOf<HaltKind>(kind, HALT_KINDS, "bad-halt-kind");
-      await mark("state = 'HALTED', reason = $1, halt_kind = $2::text", [reason, haltKind], "AND state <> 'RESEED_REQUIRED'", fence);
+      await mark(
+        `state = 'HALTED', reason = $1, halt_kind = $2::text, ${CLEAR_CAUGHT_UP}`,
+        [reason, haltKind],
+        "AND state <> 'RESEED_REQUIRED'",
+        fence,
+      );
     },
 
     async clearHalt({ reason, operator }) {
@@ -414,7 +447,8 @@ export function createCheckpointStore(sql: SqlClient): CheckpointStore {
       const { rows } = await sql.query(
         `UPDATE sync.checkpoint SET
            state = 'STREAMING', reason = NULL, halt_kind = NULL,
-           cleared_at = now(), cleared_reason = $1, cleared_by = $2, updated_at = now()
+           cleared_at = now(), cleared_reason = $1, cleared_by = $2, updated_at = now(),
+           ${CLEAR_CAUGHT_UP}
          WHERE id = 1 AND state = 'HALTED' AND reason = $1
          RETURNING id`,
         [expected, operator],
@@ -437,7 +471,8 @@ export function createCheckpointStore(sql: SqlClient): CheckpointStore {
            start_at = $1, t0 = $2, start_mode = $3::text,
            route_c_stale_since = NULL, route_c_stale_reason = NULL,
            cleared_at = now(), cleared_reason = 'reseed-complete', cleared_by = $4,
-           updated_at = now()
+           updated_at = now(),
+           ${CLEAR_CAUGHT_UP}
          WHERE id = 1 AND state = 'RESEED_REQUIRED'
          RETURNING id`,
         [start, end, startMode, operator],
@@ -447,6 +482,24 @@ export function createCheckpointStore(sql: SqlClient): CheckpointStore {
         if (exists.rows.length === 0) throw new StoreError("not-initialised");
         throw new StoreError("not-reseed-required");
       }
+    },
+
+    // One statement on its own, never inside a group's transaction, so
+    // statement_timestamp() is when the attestation was made, never earlier
+    // evidence. Only the bigint mark and the epoch are sent: no time crosses
+    // from the bridge, so the admin gate compares the database clock with
+    // itself. The guard makes a refused write a no-op, never an error.
+    async markCaughtUp(through, fence) {
+      const attested = tsToInt64(through);
+      const { rows } = await sql.query(
+        `UPDATE sync.checkpoint
+            SET caught_up_at = statement_timestamp(), caught_up_through = $1::bigint
+          WHERE id = 1 AND state = 'STREAMING' AND writer_epoch = $2::bigint
+            AND (caught_up_through IS NULL OR caught_up_through <= $1::bigint)
+          RETURNING id`,
+        [attested, fence.epoch],
+      );
+      return rows.length === 1;
     },
   };
 }
