@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Migration P2/W0 Workers kernel: verifies the API's tokens with the API's exact accept/reject rules (HS-signed JWTs as jsonwebtoken 9 does, then the member and admin claim checks that need no database), proven against jsonwebtoken itself; and the admin guard pipeline after the token (maintenance, admin row checks, operation and role guards, scope helpers, error envelope), pinned to the API source.",
+  "description": "Migration P2/W0 Workers kernel: verifies the API's tokens with the API's exact accept/reject rules (HS-signed JWTs as jsonwebtoken 9 does, then the member and admin claim checks that need no database), proven against jsonwebtoken itself; the admin guard pipeline after the token (maintenance, admin row checks, operation and role guards, scope helpers, error envelope), pinned to the API source; and, since W1 S2, the Express and Nest HTTP layer and bridge-row decoders both API Workers share.",
   "main": "./src/index.ts",
   "types": "./src/index.ts",
   "exports": {
@@ -18,7 +18,8 @@
   },
   "dependencies": {
     "@gogocash/contracts": "0.1.0",
-    "@gogocash/edge-kit": "0.1.0"
+    "@gogocash/edge-kit": "0.1.0",
+    "hono": "4.13.12"
   },
   "devDependencies": {
     "@types/jsonwebtoken": "^9.0.10",

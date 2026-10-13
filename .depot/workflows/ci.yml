@@ -223,6 +223,22 @@ jobs:
               - 'apps/api/src/utils/strict-cms-market.ts'
               - 'apps/api/src/utils/market.ts'
               - 'apps/api/src/utils/country.ts'
+              # The Workers admin API (Route A) and what its specs import or
+              # read (ci-workflows.test.mjs walks them): the bridge's SQL port
+              # and checkpoint store, the gateway's client-IP rule, and the
+              # Nest sources its parity specs pin (the admin guard, the
+              # session and write switches, maintenance mode; main.ts is
+              # listed above). packages/db's admin session spec and the golden
+              # harness load rows through the same bridge files.
+              - 'apps/admin-api/**'
+              - 'apps/sync-bridge/src/sql/**'
+              - 'apps/sync-bridge/src/state/**'
+              - 'infra/cloudflare/gateway/gateway.mjs'
+              - 'apps/api/src/admin/jwt-auth-admin.guard.ts'
+              - 'apps/api/src/admin/session/**'
+              - 'apps/api/src/admin/admin-native-write-capability.ts'
+              - 'apps/api/src/admin/admin-mcp-write.ts'
+              - 'apps/api/src/common/maintenance-mode.ts'
             mcp:
               - 'packages/gototrack-mcp/**'
               - 'packages/admin-mcp/**'
@@ -382,6 +398,10 @@ jobs:
               - 'apps/api/src/utils/country.ts'
               - 'apps/sync-bridge/src/apply/bind.ts'
               - 'apps/sync-bridge/src/sql/client.ts'
+              # The same walk over admin-api's sources and specs, and its pg
+              # pin; it follows the bridge's checkpoint store outside admin-api.
+              - 'apps/admin-api/**'
+              - 'apps/sync-bridge/src/state/store.ts'
 
   # The api gates run as three parallel jobs: serialized they were the
   # longest job in CI (~118s); split, wall clock tracks the slowest leg.
@@ -504,6 +524,10 @@ jobs:
       - run: npm run test -w @gogocash/edge-kit
       - run: npm run typecheck -w @gogocash/customer-api
       - run: npm run test -w @gogocash/customer-api
+      - run: npm run typecheck -w @gogocash/api-contract-golden
+      - run: npm run test -w @gogocash/api-contract-golden
+      - run: npm run typecheck -w @gogocash/admin-api
+      - run: npm run test -w @gogocash/admin-api
 
   # ops-run (#3042) is the only path for Gate-2 database writes, so its
   # refusal tests (dry-run sends no write, stale digest exits 3, no G4 PASS

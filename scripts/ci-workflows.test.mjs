@@ -7050,7 +7050,7 @@ test('ci.yml runs the standalone packages suites', () => {
   // Scoped to the packages job: a step moved into a job that never runs on a
   // packages/** change must not satisfy this pin.
   const job = jobBlock(ci, 'packages');
-  for (const workspace of ['@gogocash/analytics-schema', '@gogocash/brand-shell', '@gogocash/data-model', '@gogocash/money', '@gogocash/db', '@gogocash/api-contract', '@gogocash/workers-kernel', '@gogocash/edge-kit', '@gogocash/customer-api']) {
+  for (const workspace of ['@gogocash/analytics-schema', '@gogocash/brand-shell', '@gogocash/data-model', '@gogocash/money', '@gogocash/db', '@gogocash/api-contract', '@gogocash/workers-kernel', '@gogocash/edge-kit', '@gogocash/customer-api', '@gogocash/api-contract-golden', '@gogocash/admin-api']) {
     assert.match(
       job,
       new RegExp(`npm run test -w ${escapeRegExp(workspace)}`),
@@ -7148,7 +7148,7 @@ test('pre-push runs the standalone packages suites', () => {
   // same hole has to stay closed locally or a --no-verify-free push is the
   // only thing that ever exercises these packages.
   const hook = read(PRE_PUSH);
-  for (const workspace of ['@gogocash/analytics-schema', '@gogocash/brand-shell', '@gogocash/data-model', '@gogocash/money', '@gogocash/db', '@gogocash/api-contract', '@gogocash/workers-kernel', '@gogocash/edge-kit', '@gogocash/customer-api']) {
+  for (const workspace of ['@gogocash/analytics-schema', '@gogocash/brand-shell', '@gogocash/data-model', '@gogocash/money', '@gogocash/db', '@gogocash/api-contract', '@gogocash/workers-kernel', '@gogocash/edge-kit', '@gogocash/customer-api', '@gogocash/api-contract-golden', '@gogocash/admin-api']) {
     assert.match(
       hook,
       new RegExp(`npm run test -w ${escapeRegExp(workspace)}`),
@@ -7503,6 +7503,9 @@ test('pg is allowed only in migration workspaces (decision 17)', () => {
   // never carries two.
   const customerApi = JSON.parse(read('apps/customer-api/package.json'));
   assert.equal(customerApi.dependencies.pg, bridge.dependencies.pg);
+  // The admin API Worker (W1 S2) takes the same driver at the same version.
+  const adminApi = JSON.parse(read('apps/admin-api/package.json'));
+  assert.equal(adminApi.dependencies.pg, bridge.dependencies.pg);
 });
 
 test('ci.yml, pre-push and knip gate the migration-compare workspace (#3017)', () => {
