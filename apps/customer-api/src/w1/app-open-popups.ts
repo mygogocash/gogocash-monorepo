@@ -118,9 +118,12 @@ type RegistryEntry = { readonly iso2: string; readonly timezone: string };
 
 /** Raised for a stored value the port does not answer from yet; answers 500 (see the header). */
 class AppOpenPopupsGapError extends Error {
+  /** Value-free by construction (field names and codes), so the 500 log line may carry it. */
+  readonly logDetail: string;
   constructor(message: string) {
     super(message);
     this.name = "AppOpenPopupsGapError";
+    this.logDetail = this.message;
   }
 }
 

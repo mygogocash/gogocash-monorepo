@@ -236,7 +236,7 @@ describe("SanitisedExceptionFilter's envelope", () => {
     expect(response.headers.get("content-type")).toBe("application/json; charset=utf-8");
     expect(response.headers.get("etag")).toBe(etag(Buffer.from(expected), { weak: true }));
     expect(logged).toHaveBeenCalledOnce();
-    expect(String(logged.mock.calls[0]![0])).toBe("GET /countries?market=[redacted]&x=[redacted] → 500: connection terminated: host=db.internal");
+    expect(String(logged.mock.calls[0]![0])).toBe("GET /countries?market=[redacted]&x=[redacted] → 500: Error");
   });
 
   it("keeps an HttpError's status and message, and logs its detail only", async () => {

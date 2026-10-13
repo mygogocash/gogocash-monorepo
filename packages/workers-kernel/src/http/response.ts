@@ -136,10 +136,28 @@ export function exceptionResponse(
   }
   const status = error instanceof HttpError ? error.status : 500;
   const message = error instanceof HttpError ? error.message : "Internal server error";
-  const detail =
-    error instanceof HttpError ? error.logDetail : error instanceof Error ? error.message : String(error);
+  const detail = error instanceof HttpError ? error.logDetail : logSummary(error);
   console.error(`${request.method} ${path} → ${status}${detail === undefined ? "" : `: ${detail}`}`);
   return expressJson(request, { statusCode: status, message, timestamp: timestamp.toISOString(), path }, status, headers);
+}
+
+/** A short code a driver or runtime sets (a SQLSTATE, ECONNREFUSED): safe to log. */
+const LOG_CODE = /^[A-Za-z0-9_.-]{1,64}$/;
+
+/**
+ * What the 500 log line says about an error that is not an HttpError, never a
+ * stored value or a connection detail. An error class this codebase writes
+ * declares a value-free `logDetail` (a field name or a code); anything else,
+ * such as a pg or network error whose message can carry a host or a user, logs
+ * its class name and, when it has one, a short code. Stricter than Nest, whose
+ * filter logs the message and stack; the response bytes are unchanged.
+ */
+function logSummary(error: unknown): string {
+  if (!(error instanceof Error)) return typeof error;
+  const own = (error as { logDetail?: unknown }).logDetail;
+  if (typeof own === "string") return own;
+  const code = (error as { code?: unknown }).code;
+  return typeof code === "string" && LOG_CODE.test(code) ? `${error.name} ${code}` : error.name;
 }
 
 /**

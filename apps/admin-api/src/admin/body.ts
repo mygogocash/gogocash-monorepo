@@ -12,9 +12,12 @@
 // refused here, before any guard or query: never half-read.
 
 export class BodyNotPortedError extends Error {
+  /** Value-free by construction (field names and codes), so the 500 log line may carry it. */
+  readonly logDetail: string;
   constructor(method: string) {
     super(`admin-api: request bodies are not ported yet (W1 S3); refused a ${method}`);
     this.name = "BodyNotPortedError";
+    this.logDetail = this.message;
   }
 }
 
