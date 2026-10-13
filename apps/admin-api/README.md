@@ -29,7 +29,7 @@ No ops yet. The W1 S2 read lanes each add one `adminRoute(op, handler)` to `src/
 
 Before the request reaches the app, the Worker removes the headers that no admin call forwards: `cookie`, `cf-*` and `x-middleware-*`. One pg client serves the request. It opens on the first query, and the Worker closes it after the response.
 
-Every op is an `adminRoute` (`src/admin/pipeline.ts`). It runs these steps in Nest's order:
+Every op is an `adminRoute` (`src/admin/pipeline.ts`): `createAdminApp` refuses, when it is built, any route that `adminRoute` did not build. An `adminRoute` runs these steps in Nest's order:
 
 1. **Body parsers** (`src/admin/body.ts`). GET and HEAD read no body. Any other method is refused with a 500 until W1 S3 ports body-parser 2.3.0 exactly: the 256 KiB limits, and the 400, 413 and 415 answers without cors headers. That refusal comes before any guard or statement.
 2. **MaintenanceGuard, then AuthAdminGuard's token checks.** These are the kernel's `authorizeAdminRequest` (`packages/workers-kernel/src/admin/authorize.ts`). An answer at this step reads nothing.

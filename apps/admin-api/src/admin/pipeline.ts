@@ -43,10 +43,24 @@ export type AdminRouteOptions = {
 
 const readModel = (bindings: AdminBindings): AdminSessionSource => readModelSessionSource(bindings.sql);
 
+/**
+ * adminRoute's mark on each route it builds, holding that route's own handle.
+ * The symbol never leaves this module, so nothing else can set the mark; it
+ * is not enumerable, so a spread copy does not carry it; and a copy whose
+ * handle was swapped no longer matches it. createAdminApp refuses any route
+ * without it, so every op it serves runs the guard pipeline.
+ */
+const GUARDED_HANDLE = Symbol("adminRoute");
+
+/** Whether adminRoute built this route, with the handle it built. */
+export function isAdminRoute(route: Route<AdminBindings>): boolean {
+  return (route as { readonly [GUARDED_HANDLE]?: unknown })[GUARDED_HANDLE] === route.handle;
+}
+
 export function adminRoute(op: string, handler: AdminHandler, options: AdminRouteOptions = {}): Route<AdminBindings> {
   const meta = adminOpMeta(op);
   const sourceFor = options.source ?? readModel;
-  return {
+  const route: Route<AdminBindings> = {
     op,
     headers: options.headers,
     async handle(context) {
@@ -89,4 +103,6 @@ export function adminRoute(op: string, handler: AdminHandler, options: AdminRout
       });
     },
   };
+  Object.defineProperty(route, GUARDED_HANDLE, { value: route.handle });
+  return Object.freeze(route);
 }
