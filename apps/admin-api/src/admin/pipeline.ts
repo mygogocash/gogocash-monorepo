@@ -44,17 +44,17 @@ export type AdminRouteOptions = {
 const readModel = (bindings: AdminBindings): AdminSessionSource => readModelSessionSource(bindings.sql);
 
 /**
- * adminRoute's mark on each route it builds, holding that route's own handle.
- * The symbol never leaves this module, so nothing else can set the mark; it
- * is not enumerable, so a spread copy does not carry it; and a copy whose
- * handle was swapped no longer matches it. createAdminApp refuses any route
- * without it, so every op it serves runs the guard pipeline.
+ * The routes adminRoute built, each frozen. Only adminRoute adds to this set,
+ * and the set is module-private, so no other object can join it. A plain
+ * route, a spread or Object.assign copy, and an Object.create copy with a
+ * swapped op or handle are different objects, so createAdminApp refuses them,
+ * and every op it serves runs the guard pipeline.
  */
-const GUARDED_HANDLE = Symbol("adminRoute");
+const BUILT = new WeakSet<Route<AdminBindings>>();
 
-/** Whether adminRoute built this route, with the handle it built. */
+/** Whether adminRoute built this route. */
 export function isAdminRoute(route: Route<AdminBindings>): boolean {
-  return (route as { readonly [GUARDED_HANDLE]?: unknown })[GUARDED_HANDLE] === route.handle;
+  return BUILT.has(route);
 }
 
 export function adminRoute(op: string, handler: AdminHandler, options: AdminRouteOptions = {}): Route<AdminBindings> {
@@ -103,6 +103,7 @@ export function adminRoute(op: string, handler: AdminHandler, options: AdminRout
       });
     },
   };
-  Object.defineProperty(route, GUARDED_HANDLE, { value: route.handle });
-  return Object.freeze(route);
+  const built = Object.freeze(route);
+  BUILT.add(built);
+  return built;
 }
