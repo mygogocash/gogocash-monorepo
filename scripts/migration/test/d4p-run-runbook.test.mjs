@@ -112,9 +112,16 @@ test("the D4-P checklist seed omits purge-before-migrate paths", () => {
   assert.match(read(CHECKLIST), /purged-path-present/);
 });
 
-test("the D4-P checklist counts 16 roles and compares privileges", () => {
+test("the D4-P checklist counts the manifest's roles and compares privileges", () => {
   const text = read(CHECKLIST);
-  assert.match(text, /\*\*16 roles\*\*/);
+  // The count follows packages/db/roles/roles.sql: 16 after #3398, 17 since
+  // W1 S4a added admin_fn_owner.
+  const manifest = read(fileURLToPath(new URL("../../../packages/db/roles/roles.sql", import.meta.url)));
+  const roles = manifest.match(/^\s*CREATE ROLE \w+/gm) ?? [];
+  assert.equal(roles.length, 17, "roles.sql changed its role count: update the D4-P checklist and this pin together");
+  assert.match(text, new RegExp(`\\*\\*${roles.length} roles\\*\\*`));
+  assert.match(text, /admin_fn_owner/);
+  assert.match(text, /admin-definer-owner\.sql/);
   assert.match(text, /erasure_orchestrator/);
   assert.match(text, /before any load/);
   assert.match(text, /roles, attributes, memberships \*\*and\*\* privileges/);
