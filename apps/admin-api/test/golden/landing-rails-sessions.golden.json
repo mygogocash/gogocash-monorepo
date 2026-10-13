@@ -1,0 +1,666 @@
+{
+  "schema": "gogocash.golden-http.v1",
+  "op": "GET /admin/landing-rails",
+  "env": {
+    "ADMIN_MCP_SESSION_ENABLED": "true",
+    "ADMIN_MCP_SESSION_GENERATION": "mcp-gen-1",
+    "ADMIN_NATIVE_SESSION_ENABLED": "true",
+    "ADMIN_NATIVE_SESSION_GENERATION": "native-gen-1",
+    "MAINTENANCE_MODE_ENABLED": "1"
+  },
+  "scenarios": [
+    {
+      "name": "lr-a",
+      "now": "2026-10-01T03:04:05.678Z",
+      "collections": {
+        "useradmins": [
+          {
+            "_id": {
+              "$oid": "66a000000000000000001701"
+            },
+            "email": "admin-66a000000000000000001701@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-66a000000000000000001701",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "superadmin"
+          },
+          {
+            "_id": {
+              "$oid": "66a000000000000000001702"
+            },
+            "email": "admin-66a000000000000000001702@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-66a000000000000000001702",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "viewer",
+            "scope": {
+              "kind": "hq"
+            }
+          },
+          {
+            "_id": {
+              "$oid": "66a000000000000000001703"
+            },
+            "email": "admin-66a000000000000000001703@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-66a000000000000000001703",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "viewer",
+            "scope": null
+          },
+          {
+            "_id": {
+              "$oid": "66a000000000000000001704"
+            },
+            "email": "admin-66a000000000000000001704@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-66a000000000000000001704",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "viewer",
+            "scope": {
+              "kind": "continent",
+              "countryCodes": [
+                "VN"
+              ]
+            }
+          },
+          {
+            "_id": {
+              "$oid": "66a000000000000000001705"
+            },
+            "email": "admin-66a000000000000000001705@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-66a000000000000000001705",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "viewer",
+            "scope": {
+              "kind": "country",
+              "countryCodes": [
+                "TH"
+              ]
+            }
+          },
+          {
+            "_id": {
+              "$oid": "66a000000000000000001706"
+            },
+            "email": "admin-66a000000000000000001706@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-66a000000000000000001706",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "editor",
+            "scope": {
+              "kind": "country",
+              "countryCodes": [
+                "vn",
+                " Thailand "
+              ]
+            }
+          },
+          {
+            "_id": {
+              "$oid": "66a000000000000000001707"
+            },
+            "email": "admin-66a000000000000000001707@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-66a000000000000000001707",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "viewer",
+            "scope": {
+              "kind": "country",
+              "countryCodes": [
+                "Narnia"
+              ]
+            }
+          },
+          {
+            "_id": {
+              "$oid": "66a000000000000000001708"
+            },
+            "email": "admin-66a000000000000000001708@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-66a000000000000000001708",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "viewer",
+            "scope": {
+              "kind": "country",
+              "countryCodes": []
+            }
+          },
+          {
+            "_id": {
+              "$oid": "66a000000000000000001709"
+            },
+            "email": "admin-66a000000000000000001709@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-66a000000000000000001709",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "accountant",
+            "scope": {
+              "kind": "region",
+              "regionIds": [
+                "sea"
+              ]
+            }
+          },
+          {
+            "_id": {
+              "$oid": "66a00000000000000000170a"
+            },
+            "email": "admin-66a00000000000000000170a@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-66a00000000000000000170a",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "viewer",
+            "scope": {
+              "kind": "region",
+              "regionIds": [
+                "sea",
+                "aa-first"
+              ]
+            }
+          },
+          {
+            "_id": {
+              "$oid": "66a00000000000000000170b"
+            },
+            "email": "admin-66a00000000000000000170b@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-66a00000000000000000170b",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "viewer",
+            "scope": {
+              "kind": "region",
+              "regionIds": [
+                "nowhere"
+              ]
+            }
+          },
+          {
+            "_id": {
+              "$oid": "66a00000000000000000170c"
+            },
+            "email": "admin-66a00000000000000000170c@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-66a00000000000000000170c",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "scope": {
+              "kind": "hq"
+            }
+          },
+          {
+            "_id": {
+              "$oid": "66a00000000000000000170d"
+            },
+            "email": "admin-66a00000000000000000170d@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-66a00000000000000000170d",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "ghost-role",
+            "scope": {
+              "kind": "hq"
+            }
+          },
+          {
+            "_id": {
+              "$oid": "66a00000000000000000170e"
+            },
+            "email": "admin-66a00000000000000000170e@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-66a00000000000000000170e",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "brands_manager",
+            "scope": {
+              "kind": "hq"
+            }
+          },
+          {
+            "_id": {
+              "$oid": "66a00000000000000000170f"
+            },
+            "email": "admin-66a00000000000000000170f@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-66a00000000000000000170f",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "superadmin",
+            "scope": {
+              "kind": "hq"
+            }
+          },
+          {
+            "_id": {
+              "$oid": "66a000000000000000001710"
+            },
+            "email": "admin-66a000000000000000001710@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-66a000000000000000001710",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "viewer",
+            "scope": {
+              "kind": "hq"
+            }
+          }
+        ],
+        "admin_roles": [
+          {
+            "_id": {
+              "$oid": "65c000000000000000000001"
+            },
+            "roleId": "brands_manager",
+            "system": false,
+            "permissions": [
+              "brands:manage",
+              "banner:view"
+            ]
+          }
+        ],
+        "admin_regions": [
+          {
+            "_id": {
+              "$oid": "65d000000000000000000001"
+            },
+            "slug": "sea",
+            "label": "SEA",
+            "countryCodes": [
+              "TH",
+              "VN",
+              "PH",
+              "LA"
+            ]
+          },
+          {
+            "_id": {
+              "$oid": "65d000000000000000000002"
+            },
+            "slug": "aa-first",
+            "label": "AA first",
+            "countryCodes": [
+              "PH"
+            ]
+          }
+        ],
+        "landingrailconfigs": [
+          {
+            "_id": {
+              "$oid": "65a000000000000000001901"
+            },
+            "railId": "trending",
+            "market": "TH",
+            "title": " Trending Brands ",
+            "emoji": "",
+            "link": "/brand",
+            "cardVariant": "brandLogoBadge",
+            "position": {
+              "$numberInt": "0"
+            },
+            "enabled": true,
+            "brands": [
+              {
+                "offerId": "650100000000000000000001",
+                "cashback": "9%"
+              }
+            ],
+            "brandsDesktop": [
+              {
+                "offerId": " 650100000000000000000001 ",
+                "cashback": ""
+              },
+              {
+                "offerId": "650100000000000000000002"
+              },
+              {
+                "offerId": "650100000000000000000001"
+              }
+            ]
+          },
+          {
+            "_id": {
+              "$oid": "65a000000000000000001902"
+            },
+            "railId": "trending",
+            "market": "VN",
+            "title": "Trending VN",
+            "position": {
+              "$numberInt": "0"
+            },
+            "brands": [],
+            "brandsDesktop": [],
+            "brandsMobile": [
+              {
+                "offerId": "650100000000000000000003"
+              }
+            ]
+          },
+          {
+            "_id": {
+              "$oid": "65a000000000000000001903"
+            },
+            "railId": "Travel Deals!",
+            "market": "TH",
+            "title": "Travel",
+            "emoji": "✈️",
+            "position": "1",
+            "enabled": "false",
+            "brands": [
+              {
+                "offerId": "650100000000000000000004"
+              }
+            ],
+            "brandsDesktop": null,
+            "brandsMobile": []
+          },
+          {
+            "_id": {
+              "$oid": "65a000000000000000001904"
+            },
+            "railId": "makeup",
+            "market": "TH",
+            "title": "Makeup",
+            "cardVariant": "",
+            "brands": [
+              {
+                "offerId": "650100000000000000000005"
+              }
+            ]
+          },
+          {
+            "_id": {
+              "$oid": "65a000000000000000001905"
+            },
+            "railId": "beauty",
+            "market": "TH",
+            "position": null,
+            "enabled": null,
+            "emoji": "💄",
+            "brands": []
+          },
+          {
+            "_id": {
+              "$oid": "65a000000000000000001906"
+            },
+            "railId": "zeta",
+            "market": "TH",
+            "position": {
+              "$numberDouble": "-1.5"
+            },
+            "enabled": {
+              "$numberInt": "0"
+            },
+            "link": {
+              "$numberInt": "5"
+            },
+            "brandsDesktop": [
+              {
+                "offerId": "65010000000000000000000a"
+              },
+              {
+                "offerId": "65010000000000000000000b"
+              },
+              {
+                "offerId": "65010000000000000000000c"
+              },
+              {
+                "offerId": "65010000000000000000000d"
+              },
+              {
+                "offerId": "65010000000000000000000e"
+              },
+              {
+                "offerId": "65010000000000000000000f"
+              },
+              {
+                "offerId": "650100000000000000000010"
+              },
+              {
+                "offerId": "650100000000000000000011"
+              },
+              {
+                "offerId": "650100000000000000000012"
+              },
+              {
+                "offerId": "650100000000000000000013"
+              },
+              {
+                "offerId": "650100000000000000000014"
+              },
+              {
+                "offerId": "650100000000000000000015"
+              },
+              {
+                "offerId": "650100000000000000000016"
+              },
+              {
+                "offerId": "650100000000000000000017"
+              },
+              {
+                "offerId": "650100000000000000000018"
+              },
+              {
+                "offerId": "650100000000000000000019"
+              },
+              {
+                "offerId": "65010000000000000000001a"
+              }
+            ],
+            "brandsMobile": [
+              {
+                "offerId": ""
+              },
+              {
+                "offerId": "   "
+              },
+              {},
+              "str",
+              {
+                "offerId": "650100000000000000000006"
+              }
+            ]
+          },
+          {
+            "_id": {
+              "$oid": "65a000000000000000001907"
+            },
+            "railId": "quirk",
+            "market": "a",
+            "position": {
+              "$numberInt": "0"
+            }
+          },
+          {
+            "_id": {
+              "$oid": "65a000000000000000001908"
+            },
+            "railId": "multi",
+            "market": [
+              "TH",
+              "VN"
+            ],
+            "position": {
+              "$numberInt": "5"
+            }
+          },
+          {
+            "_id": {
+              "$oid": "65a000000000000000001909"
+            },
+            "railId": "ph-only",
+            "market": "PH",
+            "position": {
+              "$numberInt": "0"
+            },
+            "brands": [
+              {
+                "offerId": {
+                  "$oid": "650100000000000000000007"
+                }
+              }
+            ]
+          },
+          {
+            "_id": {
+              "$oid": "65a00000000000000000190a"
+            },
+            "railId": "legacy",
+            "position": {
+              "$numberInt": "2"
+            }
+          },
+          {
+            "_id": {
+              "$oid": "65a00000000000000000190b"
+            },
+            "railId": "nullmkt",
+            "market": null,
+            "position": {
+              "$numberInt": "3"
+            }
+          },
+          {
+            "_id": {
+              "$oid": "65a00000000000000000190c"
+            },
+            "railId": "TRENDING",
+            "market": "TH",
+            "position": {
+              "$numberInt": "0"
+            }
+          },
+          {
+            "_id": {
+              "$oid": "65a00000000000000000190d"
+            },
+            "railId": "symbol",
+            "market": {
+              "$symbol": "TH"
+            },
+            "position": {
+              "$numberInt": "0"
+            }
+          },
+          {
+            "_id": {
+              "$oid": "65a00000000000000000190e"
+            },
+            "railId": "narnia",
+            "market": "NARNIA",
+            "position": {
+              "$numberInt": "0"
+            }
+          }
+        ]
+      },
+      "exchanges": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/admin/landing-rails",
+            "headers": {},
+            "auth": {
+              "admin": {
+                "sub": "66a00000000000000000170f",
+                "session_channel": "mcp",
+                "session_generation": "mcp-gen-1"
+              }
+            }
+          },
+          "response": {
+            "status": 403,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "content-length": "139",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"8b-qI/ZxbgGJnF1B25vvi5ieVncFC0\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"statusCode\":403,\"message\":\"This admin MCP read is not allowlisted.\",\"timestamp\":\"2026-10-01T03:04:05.678Z\",\"path\":\"/admin/landing-rails\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/admin/landing-rails",
+            "headers": {},
+            "auth": {
+              "admin": {
+                "sub": "66a000000000000000001710",
+                "session_channel": "native",
+                "session_generation": "native-gen-1"
+              }
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "content-length": "4743",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"1287-/jKcbzQOFp0Kz4UPVEqhjB/rBVA\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"rails\":[{\"railId\":\"zeta\",\"title\":\"\",\"emoji\":\"\",\"link\":\"5\",\"cardVariant\":\"brandLogoBadge\",\"position\":-1.5,\"enabled\":false,\"orderDesktop\":[\"65010000000000000000000a\",\"65010000000000000000000b\",\"65010000000000000000000c\",\"65010000000000000000000d\",\"65010000000000000000000e\",\"65010000000000000000000f\",\"650100000000000000000010\",\"650100000000000000000011\",\"650100000000000000000012\",\"650100000000000000000013\",\"650100000000000000000014\",\"650100000000000000000015\",\"650100000000000000000016\",\"650100000000000000000017\",\"650100000000000000000018\",\"650100000000000000000019\"],\"orderMobile\":[\"650100000000000000000006\"],\"brandsDesktop\":[{\"offerId\":\"65010000000000000000000a\",\"cashback\":\"\"},{\"offerId\":\"65010000000000000000000b\",\"cashback\":\"\"},{\"offerId\":\"65010000000000000000000c\",\"cashback\":\"\"},{\"offerId\":\"65010000000000000000000d\",\"cashback\":\"\"},{\"offerId\":\"65010000000000000000000e\",\"cashback\":\"\"},{\"offerId\":\"65010000000000000000000f\",\"cashback\":\"\"},{\"offerId\":\"650100000000000000000010\",\"cashback\":\"\"},{\"offerId\":\"650100000000000000000011\",\"cashback\":\"\"},{\"offerId\":\"650100000000000000000012\",\"cashback\":\"\"},{\"offerId\":\"650100000000000000000013\",\"cashback\":\"\"},{\"offerId\":\"650100000000000000000014\",\"cashback\":\"\"},{\"offerId\":\"650100000000000000000015\",\"cashback\":\"\"},{\"offerId\":\"650100000000000000000016\",\"cashback\":\"\"},{\"offerId\":\"650100000000000000000017\",\"cashback\":\"\"},{\"offerId\":\"650100000000000000000018\",\"cashback\":\"\"},{\"offerId\":\"650100000000000000000019\",\"cashback\":\"\"}],\"brandsMobile\":[{\"offerId\":\"650100000000000000000006\",\"cashback\":\"\"}]},{\"railId\":\"beauty\",\"title\":\"\",\"emoji\":\"💄\",\"link\":\"\",\"cardVariant\":\"brandLogoBadge\",\"position\":0,\"enabled\":true,\"orderDesktop\":[],\"orderMobile\":[],\"brandsDesktop\":[],\"brandsMobile\":[]},{\"railId\":\"makeup\",\"title\":\"Makeup\",\"emoji\":\"\",\"link\":\"\",\"cardVariant\":\"brandLogoBadge\",\"position\":2,\"enabled\":true,\"orderDesktop\":[\"650100000000000000000005\"],\"orderMobile\":[\"650100000000000000000005\"],\"brandsDesktop\":[{\"offerId\":\"650100000000000000000005\",\"cashback\":\"\"}],\"brandsMobile\":[{\"offerId\":\"650100000000000000000005\",\"cashback\":\"\"}]},{\"railId\":\"narnia\",\"title\":\"\",\"emoji\":\"\",\"link\":\"\",\"cardVariant\":\"brandLogoBadge\",\"position\":0,\"enabled\":true,\"orderDesktop\":[],\"orderMobile\":[],\"brandsDesktop\":[],\"brandsMobile\":[]},{\"railId\":\"ph-only\",\"title\":\"\",\"emoji\":\"\",\"link\":\"\",\"cardVariant\":\"brandLogoBadge\",\"position\":0,\"enabled\":true,\"orderDesktop\":[\"650100000000000000000007\"],\"orderMobile\":[\"650100000000000000000007\"],\"brandsDesktop\":[{\"offerId\":\"650100000000000000000007\",\"cashback\":\"\"}],\"brandsMobile\":[{\"offerId\":\"650100000000000000000007\",\"cashback\":\"\"}]},{\"railId\":\"quirk\",\"title\":\"\",\"emoji\":\"\",\"link\":\"\",\"cardVariant\":\"brandLogoBadge\",\"position\":0,\"enabled\":true,\"orderDesktop\":[],\"orderMobile\":[],\"brandsDesktop\":[],\"brandsMobile\":[]},{\"railId\":\"symbol\",\"title\":\"\",\"emoji\":\"\",\"link\":\"\",\"cardVariant\":\"brandLogoBadge\",\"position\":0,\"enabled\":true,\"orderDesktop\":[],\"orderMobile\":[],\"brandsDesktop\":[],\"brandsMobile\":[]},{\"railId\":\"trending\",\"title\":\"Trending Brands\",\"emoji\":\"\",\"link\":\"/brand\",\"cardVariant\":\"brandLogoBadge\",\"position\":0,\"enabled\":true,\"orderDesktop\":[\"650100000000000000000001\",\"650100000000000000000002\"],\"orderMobile\":[\"650100000000000000000001\"],\"brandsDesktop\":[{\"offerId\":\"650100000000000000000001\",\"cashback\":\"\"},{\"offerId\":\"650100000000000000000002\",\"cashback\":\"\"}],\"brandsMobile\":[{\"offerId\":\"650100000000000000000001\",\"cashback\":\"\"}]},{\"railId\":\"trending\",\"title\":\"Trending VN\",\"emoji\":\"\",\"link\":\"\",\"cardVariant\":\"brandLogoBadge\",\"position\":0,\"enabled\":true,\"orderDesktop\":[],\"orderMobile\":[\"650100000000000000000003\"],\"brandsDesktop\":[],\"brandsMobile\":[{\"offerId\":\"650100000000000000000003\",\"cashback\":\"\"}]},{\"railId\":\"trending\",\"title\":\"\",\"emoji\":\"\",\"link\":\"\",\"cardVariant\":\"brandLogoBadge\",\"position\":0,\"enabled\":true,\"orderDesktop\":[],\"orderMobile\":[],\"brandsDesktop\":[],\"brandsMobile\":[]},{\"railId\":\"travel-deals\",\"title\":\"Travel\",\"emoji\":\"✈️\",\"link\":\"\",\"cardVariant\":\"brandLogoBadge\",\"position\":1,\"enabled\":false,\"orderDesktop\":[\"650100000000000000000004\"],\"orderMobile\":[],\"brandsDesktop\":[{\"offerId\":\"650100000000000000000004\",\"cashback\":\"\"}],\"brandsMobile\":[]},{\"railId\":\"legacy\",\"title\":\"\",\"emoji\":\"\",\"link\":\"\",\"cardVariant\":\"brandLogoBadge\",\"position\":2,\"enabled\":true,\"orderDesktop\":[],\"orderMobile\":[],\"brandsDesktop\":[],\"brandsMobile\":[]},{\"railId\":\"nullmkt\",\"title\":\"\",\"emoji\":\"\",\"link\":\"\",\"cardVariant\":\"brandLogoBadge\",\"position\":3,\"enabled\":true,\"orderDesktop\":[],\"orderMobile\":[],\"brandsDesktop\":[],\"brandsMobile\":[]},{\"railId\":\"multi\",\"title\":\"\",\"emoji\":\"\",\"link\":\"\",\"cardVariant\":\"brandLogoBadge\",\"position\":5,\"enabled\":true,\"orderDesktop\":[],\"orderMobile\":[],\"brandsDesktop\":[],\"brandsMobile\":[]}],\"items\":[],\"maxRails\":12,\"maxBrands\":16}"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
