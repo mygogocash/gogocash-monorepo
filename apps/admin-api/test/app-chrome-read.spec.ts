@@ -442,39 +442,33 @@ describe("GET /admin/app-chrome: the Worker's read against Nest's answer (W1 S2 
     });
   });
 
-  it("V19: pinned gap 8: a non-string iso2 prints undefined here, where Nest prints 12", async () => {
+  it("V19: gap 14 (W1 S4a): a non-string iso2 answers 503 here, where Nest prints 12 first: the port cannot place it", async () => {
     await seed([], [country(1, new Int32(12)), country(2, "TH", "Thailand", "Asia/Bangkok")]);
-    const view = await readAdminAppChromeView(database.sql);
-    expect(Object.keys(view.chrome)).toEqual(["undefined", "TH"]);
-    // Nest's keys, hand-written: Mongo sorts the Int32 before the strings, and String(12) is "12".
-    expect(Object.keys(view.chrome)).not.toEqual(["12", "TH"]);
+    // Nest's keys would be ["12", "TH"]: Mongo sorts the Int32 before the strings, and String(12) is "12".
+    await expect(readAdminAppChromeView(database.sql)).rejects.toMatchObject({ status: 503, logDetail: "countries_unportable iso2-held" });
   });
 
-  it("V20: pinned gap 8: a registry document the driver refuses is read here, and fails Nest's read", async () => {
+  it("V20: gap 14 (W1 S4a): a registry document the driver refuses fails the read here, as it fails Nest's", async () => {
     const refusedCountry = documentOf(
       elementsOf({ _id: countryId(2), iso2: "VN", name: "Vietnam", timezone: "UTC" }),
       element(0x02, "note", stringValue(NOT_UTF8)),
     );
     const { chromeRaws, countryRaws } = await seed([], [country(1, "TH", "Thailand", "Asia/Bangkok"), refusedCountry]);
-    const view = await readAdminAppChromeView(database.sql);
-    expect(Object.keys(view.chrome)).toEqual(["TH", "VN"]);
+    await expect(readAdminAppChromeView(database.sql)).rejects.toMatchObject({ name: "DriverRefusal" });
     expect(nestView(chromeRaws, countryRaws).status).toBe(500);
   });
 
-  it("V21: pinned gap 8: a name whose String() throws is read here, and fails Nest's read", async () => {
+  it("V21: gap 14 (W1 S4a): a name whose String() throws fails the read here too, as a 503 where Nest's is a 500", async () => {
     const throwingName = BSON.serialize({ _id: countryId(2), iso2: "VN", name: { toString: 1 }, timezone: "UTC" });
     const { chromeRaws, countryRaws } = await seed([], [country(1, "TH", "Thailand", "Asia/Bangkok"), throwingName]);
-    const view = await readAdminAppChromeView(database.sql);
-    expect(Object.keys(view.chrome)).toEqual(["TH", "VN"]);
+    await expect(readAdminAppChromeView(database.sql)).rejects.toMatchObject({ status: 503, logDetail: "countries_unportable name-not-printable" });
     expect(nestView(chromeRaws, countryRaws).status).toBe(500);
   });
 
-  it("V22: pinned DBRef analogue: a root DBRef-shaped registry document keeps its iso2 here, and prints undefined in Nest", async () => {
+  it("V22: gap 14 (W1 S4a): a root DBRef-shaped registry document answers 503 here, where Nest prints undefined", async () => {
     const dbref = BSON.serialize({ _id: countryId(3), $ref: "x", $id: 1, iso2: "MM", name: "Myanmar", timezone: "Asia/Yangon" });
     await seed([], [country(1, "TH", "Thailand", "Asia/Bangkok"), country(2, "VN", "Vietnam", "Asia/Ho_Chi_Minh"), dbref]);
-    const view = await readAdminAppChromeView(database.sql);
-    expect(Object.keys(view.chrome)).toEqual(["MM", "TH", "VN"]);
-    expect(Object.keys(view.chrome)).not.toEqual(["undefined", "TH", "VN"]);
+    await expect(readAdminAppChromeView(database.sql)).rejects.toMatchObject({ status: 503, logDetail: "countries_unportable root-dbref" });
   });
 
   it("V23: 25 generated scenarios match Nest's answer for the same documents", async () => {

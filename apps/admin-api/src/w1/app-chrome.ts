@@ -24,8 +24,9 @@
 //   its codec and fidelity columns (W1 Gate-1 Q8).
 // - Countries: getView calls CountriesService.list(), so this calls customer-api's
 //   port of it (listCountries; one SQL, one mapping, shared with GET /countries
-//   and GET /admin/countries) through its definer call, and keeps its
-//   documented gaps (README gap 8).
+//   and GET /admin/countries) through its definer call. Since W1 S4a that
+//   reader fails closed (503 countries_unportable) on the values it cannot
+//   print as Nest does, instead of guessing (customer-api README gap 8).
 // - Body: { chrome, recorded } from the contracts functions getView calls and
 //   getView's own mapping, so every default, coercion and key order is Nest's.
 import {
