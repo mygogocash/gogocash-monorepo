@@ -1,9 +1,19 @@
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-import { PGlite } from "@electric-sql/pglite";
+import { PGlite, type Transaction } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import type {
+  SqlClient,
+  SqlParam,
+  SqlQueryable,
+} from "../../../apps/sync-bridge/src/sql/client.ts";
+import { applySyncSchema } from "../../../apps/sync-bridge/src/state/store.ts";
+import {
+  ADMIN_FUNCTION_OWNER,
+  functionOwnerGrantManifest,
+} from "../src/roles/admin-definer-grants.ts";
 import {
   BRIDGE_SCHEMAS,
   extractBridgeRwGrantSql,
@@ -74,6 +84,14 @@ const GROUP_ROLES = ["domain_usage"];
 // owner" row). Their table and column grants come from the sync bridge's
 // flip grant generator (apps/sync-bridge/src/flip/grants.ts), not from here.
 const REVERSE_ROLES = ["bridge_reverse", "mirror_fn_owner"];
+// The admin read model (W1 S4a, gap 4): the NOLOGIN owner of the admin
+// session snapshot and the W1 read functions, with SELECT on exactly the
+// columns they declare (src/roles/admin-definer-grants.ts). Its grants are
+// the generated ADMIN DEFINER GRANTS block; the ownership hand-off is
+// roles/admin-definer-owner.sql (test/admin-definers.pglite.spec.ts).
+const ADMIN_DEFINER_ROLES = [ADMIN_FUNCTION_OWNER];
+// The schemas outside domain_usage's eight that the owner reads: sync.
+const OWNER_USAGE_SCHEMAS = [...functionOwnerGrantManifest().usage];
 
 function approvedRoles(): string[] {
   const doc = readFileSync(PROGRAM_PATH, "utf8");
@@ -290,6 +308,7 @@ function checkManifest(sql: string, schemas: string[]): string[] {
   const usageSchemas: string[] = [];
   const bridgeUsageSchemas: string[] = [];
   const erasureUsageSchemas: string[] = [];
+  const ownerUsageSchemas: string[] = [];
   const driftChecks: { at: number; body: string }[] = [];
   let firstGrant = Infinity;
   for (const [at, statement] of statements.slice(1, -1).entries()) {
@@ -357,6 +376,13 @@ function checkManifest(sql: string, schemas: string[]): string[] {
         erasureUsageSchemas.push(...names);
         continue;
       }
+      if (
+        grantee === ADMIN_FUNCTION_OWNER &&
+        names.every((name) => (BRIDGE_SCHEMAS as readonly string[]).includes(name))
+      ) {
+        ownerUsageSchemas.push(...names);
+        continue;
+      }
       usageSchemas.push(...names);
       if (!groups.includes(grantee)) {
         violations.push(`USAGE grantee ${grantee} is not a group role`);
@@ -406,6 +432,13 @@ function checkManifest(sql: string, schemas: string[]): string[] {
       "erasure_orchestrator USAGE schema set differs from raw and sync",
       erasureUsageSchemas,
       [...BRIDGE_SCHEMAS],
+    ),
+  );
+  violations.push(
+    ...setDiff(
+      `${ADMIN_FUNCTION_OWNER} USAGE schema set differs from the bridge schemas its functions read`,
+      ownerUsageSchemas,
+      OWNER_USAGE_SCHEMAS,
     ),
   );
 
@@ -497,12 +530,32 @@ describe("roles.sql static guards", () => {
     );
   });
 
-  it("lists exactly the approved, plan, reverse-mirror and group roles", () => {
+  it("lists exactly the approved, plan, reverse-mirror, admin read model and group roles", () => {
     const approved = approvedRoles();
     expect(approved).toHaveLength(9);
     expect([...LISTED_NAMES].sort()).toEqual(
-      [...approved, ...PLAN_ROLES, ...REVERSE_ROLES, ...GROUP_ROLES].sort(),
+      [
+        ...approved,
+        ...PLAN_ROLES,
+        ...REVERSE_ROLES,
+        ...ADMIN_DEFINER_ROLES,
+        ...GROUP_ROLES,
+      ].sort(),
     );
+  });
+
+  it("lists the admin read model's function owner as a NOLOGIN owner, only in domain_usage, with USAGE on sync alone beyond it", () => {
+    expect(LISTED.find((r) => r.name === ADMIN_FUNCTION_OWNER)).toMatchObject({
+      kind: "owner",
+      login: false,
+      memberOf: ["domain_usage"],
+    });
+    expect(OWNER_USAGE_SCHEMAS).toEqual(["sync"]);
+    expect(
+      stripComments(MANIFEST).match(
+        new RegExp(`\\bGRANT USAGE ON SCHEMA [a-z_, ]+ TO ${ADMIN_FUNCTION_OWNER};`, "g"),
+      ),
+    ).toEqual([`GRANT USAGE ON SCHEMA sync TO ${ADMIN_FUNCTION_OWNER};`]);
   });
 
   it("lists the reverse-mirror consumer as a service and the function owner as a NOLOGIN owner, both only in domain_usage", () => {
@@ -697,6 +750,31 @@ describe("roles.sql static guards", () => {
       /mirror_fn_owner: LOGIN differs from the documented list/,
     ],
     [
+      "an admin function owner that can log in",
+      (s) =>
+        replaceOnce(
+          s,
+          `CREATE ROLE ${ADMIN_FUNCTION_OWNER} NOLOGIN NOINHERIT;`,
+          `CREATE ROLE ${ADMIN_FUNCTION_OWNER} LOGIN NOINHERIT;`,
+        ),
+      /admin_fn_owner: LOGIN differs from the documented list/,
+    ],
+    [
+      "USAGE on raw for the admin function owner",
+      (s) =>
+        replaceOnce(
+          s,
+          `GRANT USAGE ON SCHEMA sync TO ${ADMIN_FUNCTION_OWNER};`,
+          `GRANT USAGE ON SCHEMA raw, sync TO ${ADMIN_FUNCTION_OWNER};`,
+        ),
+      /admin_fn_owner USAGE schema set differs from the bridge schemas its functions read: missing none; extra raw/,
+    ],
+    [
+      "a drift check that omits the admin function owner",
+      (s) => dropLine(s, `('${ADMIN_FUNCTION_OWNER}', false)`),
+      /drift check list differs from the documented role list: missing admin_fn_owner:NOLOGIN/,
+    ],
+    [
       "a drift check that omits a reverse-mirror role",
       (s) => dropLine(s, "('bridge_reverse', true)"),
       /drift check list differs from the documented role list: missing bridge_reverse:LOGIN/,
@@ -805,6 +883,35 @@ async function snapshot(db: PGlite) {
     [SCHEMAS],
   );
   return { roles: roles.rows, members: members.rows, schemas: schemas.rows };
+}
+
+/** The sync bridge's SqlClient contract over PGlite, for its schema applier. */
+function bridgeClient(db: PGlite): SqlClient {
+  const run = async (
+    on: PGlite | Transaction,
+    text: string,
+    params?: readonly SqlParam[],
+  ) => {
+    const result = await on.query<Record<string, unknown>>(
+      text,
+      params === undefined ? [] : [...params],
+    );
+    return {
+      rows: result.rows,
+      rowCount: Math.max(result.affectedRows ?? 0, result.rows.length),
+    };
+  };
+  return {
+    query: ((text: string, params?: readonly SqlParam[]) =>
+      run(db, text, params)) as SqlQueryable["query"],
+    transaction: (fn) =>
+      db.transaction((tx) =>
+        fn({
+          query: ((text: string, params?: readonly SqlParam[]) =>
+            run(tx, text, params)) as SqlQueryable["query"],
+        }),
+      ),
+  };
 }
 
 // psql turns the COMMIT after a failed statement into a rollback; PGlite stops
@@ -928,8 +1035,11 @@ describe("roles.sql on PostgreSQL 18 as the bootstrap superuser", () => {
     );
   });
 
-  it("grants only bridge_rw and erasure_orchestrator USAGE on raw and sync", async () => {
-    const bridgeReaders = new Set(["bridge_rw", "erasure_orchestrator"]);
+  it("grants USAGE on raw only to bridge_rw and erasure_orchestrator, and on sync also to the admin function owner", async () => {
+    const readers: Record<string, Set<string>> = {
+      raw: new Set(["bridge_rw", "erasure_orchestrator"]),
+      sync: new Set(["bridge_rw", "erasure_orchestrator", ADMIN_FUNCTION_OWNER]),
+    };
     for (const listed of LISTED) {
       for (const schema of BRIDGE_SCHEMAS) {
         const { rows } = await db.query<{ usage: boolean; create: boolean }>(
@@ -938,7 +1048,7 @@ describe("roles.sql on PostgreSQL 18 as the bootstrap superuser", () => {
           [listed.name, schema],
         );
         expect(rows[0], `${listed.name} on ${schema}`).toEqual({
-          usage: bridgeReaders.has(listed.name),
+          usage: readers[schema]!.has(listed.name),
           create: false,
         });
       }
@@ -993,15 +1103,13 @@ describe("roles.sql on PostgreSQL 18 as the bootstrap superuser", () => {
   });
 
   it("grants bridge_rw table privileges once the objects exist", async () => {
+    // The bridge's own sync and raw tables, as its init creates them, so every
+    // column the generated grants name exists (the admin function owner's
+    // column grants on sync.checkpoint and sync.checkpoint_history included).
     const local = new PGlite();
     try {
       await apply(local);
-      await local.exec(`
-        CREATE TABLE sync.checkpoint (
-          id smallint PRIMARY KEY,
-          state text NOT NULL
-        );
-      `);
+      await applySyncSchema(bridgeClient(local));
       await apply(local);
       const { rows } = await local.query<{
         sel: boolean;
@@ -1020,6 +1128,12 @@ describe("roles.sql on PostgreSQL 18 as the bootstrap superuser", () => {
         upd: true,
         del: false,
       });
+      const owner = await local.query<{ state: boolean; table: boolean }>(
+        `SELECT has_column_privilege($1, 'sync.checkpoint', 'state', 'SELECT') AS state,
+                has_table_privilege($1, 'sync.checkpoint', 'SELECT') AS table`,
+        [ADMIN_FUNCTION_OWNER],
+      );
+      expect(owner.rows[0]).toEqual({ state: true, table: false });
     } finally {
       await local.close();
     }
@@ -1133,6 +1247,11 @@ describe("roles.sql over pre-existing roles", () => {
       "a function owner that inherits by default",
       "CREATE ROLE mirror_fn_owner NOLOGIN INHERIT",
       "mirror_fn_owner",
+    ],
+    [
+      "an admin function owner that can log in",
+      "CREATE ROLE admin_fn_owner LOGIN NOINHERIT",
+      "admin_fn_owner",
     ],
     [
       "a consumer that is a member of pg_read_all_data",

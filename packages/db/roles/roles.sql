@@ -16,9 +16,16 @@
 --   (_extra_bson, <c>_neg_zero, <c>__subtype). _migrated_at and _row_hash stay
 --   off the list. Table GRANTs are existence-guarded (to_regclass /
 --   to_regprocedure) so this file still applies to an empty database.
--- - admin_rw's only privilege beyond USAGE is EXECUTE on the admin session
---   snapshot (ADMIN_RW GRANTS below; ddl/draft/admin-session.sql), granted
---   once the function exists.
+-- - The admin read model (W1 S4a; W1 Gate-1 Q8): admin_rw's only privilege
+--   beyond USAGE is EXECUTE on the SECURITY DEFINER entry points of
+--   ddl/draft/admin-session.sql and ddl/draft/w1-reads.sql, granted once
+--   they exist. admin_fn_owner, NOLOGIN, owns those functions and their
+--   helper, with SELECT on exactly the columns they declare
+--   (src/roles/definers.ts), USAGE on sync, and no table privilege. The
+--   ADMIN DEFINER GRANTS block below is generated from the declarations
+--   (node src/cli/generate-admin-definers.ts, from packages/db). This file
+--   never alters ownership, so roles/admin-definer-owner.sql, generated
+--   beside it, hands the functions to admin_fn_owner after this file.
 -- - No passwords. Login roles are created with LOGIN and no PASSWORD.
 --   Credentials are issued later through the secure credential workflow
 --   (CLAUDE.md §8, docs/migration/g3-checklist.md), never in this file.
@@ -76,8 +83,9 @@
 --   role lacks, re-asserting domain_usage's USAGE on the eight schemas, and
 --   re-asserting bridge_rw's grants when those objects exist. After a
 --   migration-loader load, apply etl-load-close.sql then this file again
---   so those guarded grants see the typed tables. Run the role
---   diff after every apply.
+--   so those guarded grants see the typed tables. After this file, apply
+--   roles/admin-definer-owner.sql (the admin read model's ownership
+--   hand-off). Run the role diff after every apply.
 -- - ops_break_glass is NOLOGIN. A ledgered break-glass enables LOGIN with a
 --   VALID UNTIL bound and disables it again afterwards; while it is enabled
 --   this file refuses to apply. PostgreSQL cannot unset VALID UNTIL, so the
@@ -101,6 +109,7 @@
 -- bridge_rw        service      LOGIN    domain_usage  Sync bridge (approved program §4; zero-loss plan §7)
 -- bridge_reverse   service      LOGIN    domain_usage  Reverse-mirror consumer, Postgres to Mongo (zero-loss plan §8.1; ADR-0002, consumer role grants)
 -- mirror_fn_owner  owner        NOLOGIN  domain_usage  Owner of the reverse-mirror enqueue functions: INSERT (and SELECT on its ON CONFLICT key) on sync.mirror_outbox, SELECT on sync.ownership (ADR-0002)
+-- admin_fn_owner   owner        NOLOGIN  domain_usage  Owner of the admin read model's functions (W1 S4a): SELECT on exactly the columns they read; no login, no table privilege
 -- shadow_ro        service      LOGIN    domain_usage  Live shadow of safe reads (approved program §4, P3-P9)
 -- ops_ro           service      LOGIN    domain_usage  ops-run, read-only (approved program §4, script path)
 -- ops_break_glass  break-glass  NOLOGIN  domain_usage  Time-boxed ops-run break-glass; LOGIN only during a ledgered break-glass
@@ -140,6 +149,9 @@ BEGIN
   END IF;
   IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'mirror_fn_owner') THEN
     CREATE ROLE mirror_fn_owner NOLOGIN NOINHERIT;
+  END IF;
+  IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'admin_fn_owner') THEN
+    CREATE ROLE admin_fn_owner NOLOGIN NOINHERIT;
   END IF;
   IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'shadow_ro') THEN
     CREATE ROLE shadow_ro LOGIN NOINHERIT;
@@ -185,6 +197,7 @@ BEGIN
       ('bridge_rw', true),
       ('bridge_reverse', true),
       ('mirror_fn_owner', false),
+      ('admin_fn_owner', false),
       ('shadow_ro', true),
       ('ops_ro', true),
       ('ops_break_glass', false),
@@ -217,6 +230,7 @@ GRANT domain_usage TO signer_ro WITH INHERIT TRUE, SET FALSE;
 GRANT domain_usage TO bridge_rw WITH INHERIT TRUE, SET FALSE;
 GRANT domain_usage TO bridge_reverse WITH INHERIT TRUE, SET FALSE;
 GRANT domain_usage TO mirror_fn_owner WITH INHERIT TRUE, SET FALSE;
+GRANT domain_usage TO admin_fn_owner WITH INHERIT TRUE, SET FALSE;
 GRANT domain_usage TO shadow_ro WITH INHERIT TRUE, SET FALSE;
 GRANT domain_usage TO ops_ro WITH INHERIT TRUE, SET FALSE;
 GRANT domain_usage TO ops_break_glass WITH INHERIT TRUE, SET FALSE;
@@ -336,21 +350,60 @@ END
 $$;
 -- END ERASURE_ORCHESTRATOR GRANTS
 
--- BEGIN ADMIN_RW GRANTS
--- The admin-api Worker's only privilege beyond USAGE (W1 S2; W1 Gate-1 Q5 and
--- Q8): EXECUTE on the admin session snapshot, a SECURITY DEFINER function in
--- the D1 draft (ddl/draft/admin-session.sql) that returns the useradmins row
--- as AuthAdminGuard projects it, the bridge's freshness, admin_regions and
--- the custom admin_roles. admin_rw therefore needs no grant on those tables,
--- on the sync schema, or on any codec or fidelity column. The draft revokes
--- PUBLIC's EXECUTE when it creates the function.
+-- BEGIN ADMIN DEFINER GRANTS
+-- Generated by src/cli/generate-admin-definers.ts from the owned-function
+-- declarations (src/roles/definers.ts); do not edit by hand. admin_fn_owner
+-- owns these functions once roles/admin-definer-owner.sql has run, and reads
+-- exactly these columns. admin_rw executes the entry points and holds no
+-- table or column privilege (W1 Gate-1 Q8). After the hand-off a
+-- non-superuser applier's GRANT EXECUTE is refused (42501) and swallowed:
+-- the grant made before the hand-off stands, and roles:diff still reports
+-- one that is missing.
+GRANT USAGE ON SCHEMA sync TO admin_fn_owner;
+
 DO $$
 BEGIN
+  IF to_regclass('identity.useradmins') IS NOT NULL THEN
+    GRANT SELECT ("id", "email", "username", "role", "session_version", "session_version__t", "session_version_neg_zero", "scope_state", "scope_ejson", "_null_present", "_extra_ejson", "_extra_bson") ON identity.useradmins TO admin_fn_owner;
+  END IF;
+  IF to_regclass('sync.checkpoint') IS NOT NULL THEN
+    GRANT SELECT ("id", "state") ON sync.checkpoint TO admin_fn_owner;
+  END IF;
+  IF to_regclass('sync.checkpoint_history') IS NOT NULL THEN
+    GRANT SELECT ("seq", "group_max_cluster_time") ON sync.checkpoint_history TO admin_fn_owner;
+  END IF;
+  IF to_regclass('app_config.admin_regions') IS NOT NULL THEN
+    GRANT SELECT ("id", "slug", "label", "countryCodes_state", "countryCodes_ejson", "_null_present", "_extra_ejson", "_extra_bson") ON app_config.admin_regions TO admin_fn_owner;
+  END IF;
+  IF to_regclass('identity.admin_roles') IS NOT NULL THEN
+    GRANT SELECT ("id", "roleId", "system", "permissions_state", "permissions_ejson", "_null_present", "_extra_ejson", "_extra_bson") ON identity.admin_roles TO admin_fn_owner;
+  END IF;
   IF to_regprocedure('identity.admin_session_snapshot(text)') IS NOT NULL THEN
-    GRANT EXECUTE ON FUNCTION identity.admin_session_snapshot(text) TO admin_rw;
+    BEGIN
+      GRANT EXECUTE ON FUNCTION identity.admin_session_snapshot(text) TO admin_rw;
+    EXCEPTION
+      WHEN insufficient_privilege THEN
+        NULL;
+    END;
+  END IF;
+  IF to_regprocedure('identity.admin_session_snapshot(text)') IS NOT NULL THEN
+    BEGIN
+      GRANT EXECUTE ON FUNCTION identity.admin_session_snapshot(text) TO admin_fn_owner;
+    EXCEPTION
+      WHEN insufficient_privilege THEN
+        NULL;
+    END;
+  END IF;
+  IF to_regprocedure('identity.admin_session__envelope_has_extras(bytea)') IS NOT NULL THEN
+    BEGIN
+      GRANT EXECUTE ON FUNCTION identity.admin_session__envelope_has_extras(bytea) TO admin_fn_owner;
+    EXCEPTION
+      WHEN insufficient_privilege THEN
+        NULL;
+    END;
   END IF;
 END
 $$;
--- END ADMIN_RW GRANTS
+-- END ADMIN DEFINER GRANTS
 
 COMMIT;
