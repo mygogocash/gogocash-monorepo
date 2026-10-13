@@ -176,7 +176,7 @@ Nest preparation, inert by default, comes first:
 | `gogocash-api-preview` (HTTP and every preview job: preview has no worker) | P10 |
 | `mongo-preview` | P10, after the reverse-mirror window. A final archive is kept for 90 days. |
 | Sync bridge, ops-run, `mongo-backup-preview` (not created yet) | With MongoDB at P10. Creating them needs an A1.18 exception, decision 2 below. |
-| `compare-preview` (#3017) and `migration-loader-preview` (#3022) | When they run without Railway's private network (A1.18 row, `approved-program.md:885`) |
+| `compare-preview` (#3017) and `migration-loader-preview` (#3022) | When they run without Railway's private network (A1.18 row, `approved-program.md:886`) |
 | Config files no wave doc names: `apps/migration-compare/railway.json:6` (cron `30 18 * * *`), `scripts/pg-backup/railway.json:12` (cron `0 18 * * *`), `apps/migration-loader/railway.json` (restart never, no cron) | A1.18 rows: `pg-backup` is never created on Railway; compare and loader leave as above |
 
 **Critical path.** These steps must happen in order:
