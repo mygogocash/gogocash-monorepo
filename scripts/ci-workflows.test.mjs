@@ -7162,8 +7162,9 @@ test('pre-push runs the standalone packages suites', () => {
   }
 });
 
-// Every file outside apps/customer-api that its sources and specs import
-// (types included: its tsc checks src and test and every file they import)
+// Every file outside a Workers API app (apps/customer-api, apps/admin-api)
+// that its sources and specs import (types included: its tsc checks src and
+// test and every file they import)
 // or read as text through `new URL(…, import.meta.url)`, with the relative
 // imports of each imported file outside packages/ followed in turn. A file
 // read as text is not followed, since its imports never run. packages/**
@@ -7174,8 +7175,8 @@ test('pre-push runs the standalone packages suites', () => {
 const CUSTOMER_API_SOURCE = /\.(?:[cm]?[jt]s|tsx)$/;
 const RELATIVE_LITERAL = /['"`](\.\.?\/[^'"`\n]*)['"`]/g;
 const RELATIVE_IMPORT = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)['"](\.\.?\/[^'"\n]+)['"]/g;
-const customerApiInputs = () => {
-  const workspace = resolve(repoRoot, 'apps/customer-api');
+const workspaceInputs = (dir) => {
+  const workspace = resolve(repoRoot, dir);
   const packagesRoot = resolve(repoRoot, 'packages');
   const inputs = new Set();
   const followed = new Set();
@@ -7265,7 +7266,7 @@ test('ci.yml and pre-push re-run customer-api when a file its specs import or re
   // allowlist) and the app-open-popup service as text. A change to one of
   // them alone must run the packages job and the PACKAGES lane, or the drift
   // the specs exist to catch merges green.
-  const { inputs, followed } = customerApiInputs();
+  const { inputs, followed } = workspaceInputs('apps/customer-api');
   // The walk reaches a file read as text, an extensionless import two levels
   // down and a type-only import, and does not follow a file read as text.
   for (const reached of ['apps/api/src/main.ts', 'apps/api/src/utils/country.ts', 'apps/sync-bridge/src/sql/client.ts']) {
@@ -7315,6 +7316,33 @@ test('ci.yml and pre-push re-run customer-api when a file its specs import or re
     [],
     `every file the walk follows must re-run this contract:\n${followedMissing.join('\n')}`,
   );
+});
+
+test('ci.yml and pre-push re-run admin-api when a file its specs import or read changes', () => {
+  // admin-api's specs load rows through the bridge's binder and checkpoint
+  // store, pin the gateway's client-IP rule, and read the Nest sources that
+  // name the settings it reads (env-parity.spec.ts). A change to one of them
+  // alone must run the packages job and the PACKAGES lane.
+  const { inputs, followed } = workspaceInputs('apps/admin-api');
+  for (const reached of ['apps/sync-bridge/src/state/store.ts', 'infra/cloudflare/gateway/gateway.mjs', 'apps/api/src/common/maintenance-mode.ts']) {
+    assert.ok(inputs.includes(reached), `the walk must reach ${reached}`);
+  }
+  const packagesFilter = pathsFilterEntries('packages');
+  const packagesTriggers = prePushFlagTriggers('PACKAGES');
+  const missing = [];
+  for (const path of inputs) {
+    if (!packagesFilter.some((glob) => pathFilterMatches(glob, path))) missing.push(`ci.yml packages filter: ${path}`);
+    if (!packagesTriggers.some((trigger) => trigger.test(path))) missing.push(`pre-push PACKAGES: ${path}`);
+  }
+  assert.deepEqual(missing, [], `every file admin-api's specs import or read must re-run them:\n${missing.join('\n')}`);
+  const workflowsFilter = pathsFilterEntries('workflows');
+  const workflowsTriggers = prePushFlagTriggers('CI_WORKFLOWS');
+  const followedMissing = [];
+  for (const path of [...followed, 'apps/admin-api/src/app.ts', 'apps/admin-api/test/pipeline.spec.ts']) {
+    if (!workflowsFilter.some((glob) => pathFilterMatches(glob, path))) followedMissing.push(`ci.yml workflows filter: ${path}`);
+    if (!workflowsTriggers.some((trigger) => trigger.test(path))) followedMissing.push(`pre-push CI_WORKFLOWS: ${path}`);
+  }
+  assert.deepEqual(followedMissing, [], `every file the walk follows must re-run this contract:\n${followedMissing.join('\n')}`);
 });
 
 test('ci.yml, pre-push and knip gate the ops-run workspace (#3042)', () => {
