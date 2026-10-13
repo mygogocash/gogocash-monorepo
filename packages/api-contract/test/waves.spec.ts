@@ -79,7 +79,7 @@ const PROPOSED_MODULES: Readonly<Record<string, string>> = {
   policy: "catalog",
   // W4: Play Integrity challenges are consumed by the W7 withdraw guards.
   "play-integrity": "money_core",
-  // W4: GoGoPass admin reads, today caught by the root admin entry. The redemptions list is W7 (GOGOPASS_REDEMPTIONS).
+  // W4: GoGoPass admin reads, today caught by the root admin entry, the redemptions list (496) included.
   "admin/gogopass": "identity",
   // W5: directories without a schema whose routes write or read catalog tables.
   "admin/affiliate-catalog": "catalog",
@@ -170,14 +170,49 @@ const PINNED_TABLES = {
   },
 } as const;
 
+/**
+ * Collection re-maps the wave designs propose and the founder has not decided yet
+ * (docs/migration/waves/README.md, "Pending map changes"). Like PROPOSED_MODULES they change no DDL
+ * here: the writer check reads table waves through them. A test below fails once the generated DDL
+ * places a table in its proposed schema, so the entry is deleted in that PR.
+ */
+const PROPOSED_COLLECTIONS: Readonly<Record<string, string>> = {
+  // W5: written inside the catalog writers' transactions (the policy fence, the offer delete).
+  categories: "catalog",
+  searchboostrules: "catalog",
+  // W5: commerce follows the catalog inventory it changes (decision 13).
+  commerce_carts: "catalog",
+  commerce_inventory_reservations: "catalog",
+  commerce_orders: "catalog",
+  commerce_payment_attempts: "catalog",
+  // W7: its only writers are the MyCashback claims, in tx site 2.
+  mycashbackclaimotps: "money_core",
+};
+
+/** Each table's schema in the generated draft DDL (packages/db/ddl/draft/<schema>.sql). */
+const ddlSchemaOf = new Map<string, string>();
+for (const schema of Object.keys(domains.schemas)) {
+  const sql = readFileSync(join(repo, `packages/db/ddl/draft/${schema}.sql`), "utf8");
+  for (const match of sql.matchAll(/^CREATE TABLE "([a-z_]+)"\."([a-z0-9_]+)" \(/gm)) ddlSchemaOf.set(match[2], match[1]);
+}
+
+/** The wave that owns a table: its pending re-map or its DDL schema, through `schemas`. Undefined for an unknown table. */
+const tableWave = (table: string): WaveId | undefined =>
+  domains.schemas[PROPOSED_COLLECTIONS[table] ?? ddlSchemaOf.get(table) ?? ""] as WaveId | undefined;
+
 interface HandlerRule {
   readonly controller: string;
   /** Tested against each handler body of the controller; a match adopts or drops that route. */
   readonly calls: RegExp;
+  /**
+   * Tables the matched handlers write. Required when the controller has a module wave: there a rule moves only
+   * writers, to the latest wave among the tables they write. A read stays in its module's wave.
+   */
+  readonly writes?: readonly string[];
 }
 
 interface WaveRule {
-  /** Whole controllers added by name: read-only views that span waves. */
+  /** Whole controllers added by name. Only for controllers with no module wave (an `admin/*` directory without a mapping). */
   readonly controllers?: readonly string[];
   /** Handlers in other modules that this wave takes, by the service calls in their bodies. */
   readonly adopt?: readonly HandlerRule[];
@@ -185,40 +220,77 @@ interface WaveRule {
   readonly drop?: readonly HandlerRule[];
 }
 
-const TERMS = /this\.service\.(acceptanceStatus|acceptTerms|declineTerms)\(/;
-const SEARCH_RULES =
-  /this\.searchService\.(getRules|createRule|updateRule|deleteRule|getBoostRules|createBoostRule|updateBoostRule|deleteBoostRule)\(/;
-const FEATURED_TERMS = /this\.offerService\.getFeaturedSearchTerms\(/;
-const INVOLVE_MONEY = /this\.conversionIngestService\.|this\.involveReporting\.getConversationAllPage\(/;
-const USER_MONEY =
-  /this\.myCashbackClaimService\.|this\.userService\.(recordReferralLinkOpen|recordReferralStep|recordReferralShare|fileReferralClaim|nameMyInviter|listReferralReports|summariseReferralView|forgetReferralView|getBalanceMyCashback)\(/;
-const TASKS_MONEY =
-  /this\.jobService\.|this\.withdrawService\.|this\.tasksService\.(awardApprovedConversionPoints|changeConversionPaid|updateStatusConversionIsPending)\(/;
-const REFERRAL_PROGRAMME = /this\.referralProgramme\./;
-/** Read-only admin views whose data is money: the last wave they read is W7 (waves/README.md, "Read-only and writer ops that span waves"). */
-const NOTIFICATION_READS = /this\.service\.(list|unreadCount)\(/;
-const CREDIT_SCORE_DETAIL = /this\.creditScoresService\.getUserDetail\(/;
-const MISSING_ORDER_READS = /this\.missingOrdersService\.(getStats|findOne)\(/;
-const GOGOPASS_REDEMPTIONS = /this\.gogopass\.listRedemptions\(/;
-/** Point handler that runs the conversion cron, a writer (165). Its catch-up dry run (166) is a read in the point module, which the program names in W6, so it stays in W6. The leading newline and `return` skip commented-out code. */
-const POINT_CONVERSIONS = /\n\s+return this\.tasksService\.handleCron\(/;
-/** The daily check-in claim writes a withdraw-fee coupon inside its transaction (38), so it is W7 like the conversion writers. */
-const DAILY_CHECKIN_CLAIM = /this\.dailyCheckin\.claim\(/;
+// The writers a wave moves off their module's wave, each with the tables that set its wave (waves/README.md,
+// "Read-only and writer ops that span waves"). A read in the same controller stays in its module's wave, so each
+// pattern names the writing calls only.
+
+/** Terms accept and decline (141, 142). The status read (140) stays in `legal-documents` (W2). */
+const TERMS_WRITERS: HandlerRule = {
+  controller: "LegalDocumentController",
+  calls: /this\.service\.(acceptTerms|declineTerms)\(/,
+  writes: ["users", "terms_acceptances", "terms_decisions"],
+};
+/** Search and boost rule writes (411–413, 420–422). The two list reads (410, 419) stay in `admin/search` (W2). */
+const SEARCH_RULE_WRITERS: HandlerRule = {
+  controller: "SearchController",
+  calls: /this\.searchService\.(createRule|updateRule|deleteRule|createBoostRule|updateBoostRule|deleteBoostRule)\(/,
+  writes: ["searchboostrules"],
+};
+/** The Involve postback (66) ingests conversions. The conversion report (74) is a read and stays in `involve` (W5). */
+const INVOLVE_POSTBACK: HandlerRule = {
+  controller: "InvolveController",
+  calls: /this\.conversionIngestService\./,
+  writes: ["conversions"],
+};
+/** Referral and MyCashback writers (238–242, 245, 258–260). The reads 243, 244, 256 and 257 stay in `user` (W4). */
+const USER_MONEY_WRITERS: HandlerRule = {
+  controller: "UserController",
+  calls:
+    /this\.myCashbackClaimService\.|this\.userService\.(recordReferralLinkOpen|recordReferralStep|recordReferralShare|fileReferralClaim|nameMyInviter|forgetReferralView)\(/,
+  writes: [
+    "referrallinkopens",
+    "referralvisits",
+    "referralfunneldays",
+    "referralshares",
+    "referralclaims",
+    "referralcodeentries",
+    "mycashbackclaimotps",
+  ],
+};
+/** The `/tasks/*` conversion jobs (602–606, 608). */
+const TASKS_MONEY: HandlerRule = {
+  controller: "TasksController",
+  calls:
+    /this\.jobService\.|this\.withdrawService\.|this\.tasksService\.(awardApprovedConversionPoints|changeConversionPaid|updateStatusConversionIsPending)\(/,
+  writes: ["conversions"],
+};
+/** The referral programme save (197). Its two reads (195, 196) stay in `point` (W6). */
+const REFERRAL_PROGRAMME_SAVE: HandlerRule = {
+  controller: "PointController",
+  calls: /this\.referralProgramme\.save\(/,
+  writes: ["referralprogrammes"],
+};
+/** The conversion cron (165). The leading newline and `return` skip the commented-out call in `addPoint` (164). */
+const POINT_CONVERSIONS: HandlerRule = {
+  controller: "PointController",
+  calls: /\n\s+return this\.tasksService\.handleCron\(/,
+  writes: ["conversions", "referralpayouts"],
+};
+/** The daily check-in claim (38) issues a withdraw-fee coupon inside its transaction. The status read (36) stays in W6. */
+const DAILY_CHECKIN_CLAIM: HandlerRule = {
+  controller: "DailyCheckinController",
+  calls: /this\.dailyCheckin\.claim\(/,
+  writes: ["daily_checkins", "withdraw_fee_coupons"],
+};
 
 /** Each wave's rule (docs/migration/waves/W<n>.md, "Derivation rule"). */
-// Hand-kept: a handler that starts calling a money service is not caught until one of these lists names the call
+// Hand-kept: a handler that starts writing a later wave's table is not caught until one of these rules names the call
 // (docs/migration/waves/README.md, "Known limits of the drift test").
 const RULES: Readonly<Record<WaveId, WaveRule>> = {
   W1: { adopt: [{ controller: "AdminController", calls: /this\.adminBanners\.|this\.adminMerchandising\./ }] },
   W2: {
-    adopt: [
-      { controller: "AdminController", calls: /this\.adminService\.streamStoredMedia\(/ },
-      { controller: "OfferController", calls: FEATURED_TERMS },
-    ],
-    drop: [
-      { controller: "LegalDocumentController", calls: TERMS },
-      { controller: "SearchController", calls: SEARCH_RULES },
-    ],
+    adopt: [{ controller: "AdminController", calls: /this\.adminService\.streamStoredMedia\(/ }],
+    drop: [TERMS_WRITERS, SEARCH_RULE_WRITERS],
   },
   W3: { controllers: ["DashboardController"] },
   W4: {
@@ -228,14 +300,9 @@ const RULES: Readonly<Record<WaveId, WaveRule>> = {
         calls:
           /this\.(userAdminService|adminInviteService|closedBetaInviteService|adminSessions|adminRoles)\b|this\.adminService\.(update|remove|findAll|create|updateUser)\(/,
       },
-      { controller: "LegalDocumentController", calls: TERMS },
+      TERMS_WRITERS,
     ],
-    drop: [
-      { controller: "UserController", calls: USER_MONEY },
-      { controller: "AdminNotificationController", calls: NOTIFICATION_READS },
-      { controller: "CreditScoresController", calls: CREDIT_SCORE_DETAIL },
-      { controller: "AdminGoGoPassController", calls: GOGOPASS_REDEMPTIONS },
-    ],
+    drop: [USER_MONEY_WRITERS],
   },
   W5: {
     adopt: [
@@ -244,22 +311,11 @@ const RULES: Readonly<Record<WaveId, WaveRule>> = {
         calls:
           /this\.adminService\.(updateOffer|patchOfferCountryMembership|approveOffer|rejectOffer|getDeepLinkList|createCategory|updateCategory)\(/,
       },
-      { controller: "SearchController", calls: SEARCH_RULES },
+      SEARCH_RULE_WRITERS,
     ],
-    drop: [
-      { controller: "InvolveController", calls: INVOLVE_MONEY },
-      { controller: "OfferController", calls: FEATURED_TERMS },
-      { controller: "MissingOrdersController", calls: MISSING_ORDER_READS },
-    ],
+    drop: [INVOLVE_POSTBACK],
   },
-  W6: {
-    drop: [
-      { controller: "TasksController", calls: TASKS_MONEY },
-      { controller: "PointController", calls: REFERRAL_PROGRAMME },
-      { controller: "PointController", calls: POINT_CONVERSIONS },
-      { controller: "DailyCheckinController", calls: DAILY_CHECKIN_CLAIM },
-    ],
-  },
+  W6: { drop: [TASKS_MONEY, REFERRAL_PROGRAMME_SAVE, POINT_CONVERSIONS, DAILY_CHECKIN_CLAIM] },
   W7: {
     controllers: ["FeatureStatusController", "UniversalSearchController", "UntaggedOrdersAdminController"],
     adopt: [
@@ -268,16 +324,12 @@ const RULES: Readonly<Record<WaveId, WaveRule>> = {
         calls:
           /this\.adminMyCashbackClaim\.|this\.adminService\.(getCreatedConversions|getWithdrawAll|getConversionAll|getConversionInWithdraw|getFeeRate|getReferralBonusPercent|updateFeeRate|updateRequestWithdraw|getMyCashBackUser|listMyCashbackUsers|updateConversionDataByConversionId|releaseQuarantinedConversion|claimAttachUnattributedConversion)\(|addConversionFrozen\(/,
       },
-      { controller: "InvolveController", calls: INVOLVE_MONEY },
-      { controller: "UserController", calls: USER_MONEY },
-      { controller: "TasksController", calls: TASKS_MONEY },
-      { controller: "PointController", calls: REFERRAL_PROGRAMME },
-      { controller: "PointController", calls: POINT_CONVERSIONS },
-      { controller: "DailyCheckinController", calls: DAILY_CHECKIN_CLAIM },
-      { controller: "AdminNotificationController", calls: NOTIFICATION_READS },
-      { controller: "CreditScoresController", calls: CREDIT_SCORE_DETAIL },
-      { controller: "MissingOrdersController", calls: MISSING_ORDER_READS },
-      { controller: "AdminGoGoPassController", calls: GOGOPASS_REDEMPTIONS },
+      INVOLVE_POSTBACK,
+      USER_MONEY_WRITERS,
+      TASKS_MONEY,
+      REFERRAL_PROGRAMME_SAVE,
+      POINT_CONVERSIONS,
+      DAILY_CHECKIN_CLAIM,
     ],
   },
 };
@@ -287,6 +339,13 @@ const byLength = Object.keys(modules).sort((a, b) => b.length - a.length);
 
 /** The longest module prefix of a controller file: the generator's own rule (domains.json `_comment`). */
 const moduleOf = (file: string): string | null => byLength.find((module) => file.startsWith(`${module}/`)) ?? null;
+
+/** The wave of a controller's module, or null when it has none (the root `admin` entry places no route). */
+function controllerWave(controller: string): WaveId | null {
+  const module = moduleOf(files.get(controller) ?? "");
+  if (module === null || module === "admin") return null;
+  return (domains.schemas[modules[module]] as WaveId | undefined) ?? null;
+}
 
 /** A handler's source, from its method line to the next route decorator, inside its own class. */
 function handlerBody(controller: string, handler: string): string {
@@ -330,6 +389,33 @@ function deriveWave(id: WaveId): string[] {
   for (const op of bucketed) ops.delete(op);
   return [...ops].sort();
 }
+
+/**
+ * Reads that an earlier design moved, or would have moved, by the tables they read. The read rule keeps each in its
+ * module's wave: a read changes no ownership, so it reads a later wave's tables through the mirror, behind the freshness
+ * gate (docs/migration/waves/README.md, "Read-only and writer ops that span waves"; each wave's "Cross-wave reads").
+ */
+const MODULE_READS: Readonly<Record<string, WaveId>> = {
+  "GET /legal-documents/terms/acceptance-status": "W2",
+  "GET /admin/search/rules": "W2",
+  "GET /admin/search/boost-rules": "W2",
+  "GET /admin/credit-scores/{userId}": "W4",
+  "GET /admin/gogopass/redemptions": "W4",
+  "GET /admin/notifications": "W4",
+  "GET /admin/notifications/unread-count": "W4",
+  "GET /user/balance/me/mycashback": "W4",
+  "GET /user/balance/me/mycashback/admin/{id}": "W4",
+  "GET /user/referral-claim": "W4",
+  "GET /user/referral-view": "W4",
+  "GET /admin/missing-orders/stats": "W5",
+  "GET /admin/missing-orders/{id}": "W5",
+  "GET /offer/search/featured": "W5",
+  "POST /involve/conversion-all": "W5",
+  "GET /point/admin-referral-programme": "W6",
+  "GET /point/referral-programme": "W6",
+  "GET /point/catchup-purchase-ggq": "W6",
+  "GET /rewards/daily-checkin": "W6",
+};
 
 describe("waves", () => {
   it("parses the committed waves file: W1 is app_config, every op real, sorted, once", () => {
@@ -379,7 +465,10 @@ describe("waves", () => {
       for (const handlerRule of [...(rule.adopt ?? []), ...(rule.drop ?? [])]) {
         expect(matches(handlerRule).length, `${id} ${handlerRule.controller} ${handlerRule.calls}`).toBeGreaterThan(0);
       }
-      for (const controller of rule.controllers ?? []) expect(files.has(controller), `${id} ${controller}`).toBe(true);
+      for (const controller of rule.controllers ?? []) {
+        expect(files.has(controller), `${id} ${controller}`).toBe(true);
+        expect(controllerWave(controller), `${id} ${controller} has a module wave: place it by its module`).toBeNull();
+      }
     }
   });
 
@@ -408,25 +497,63 @@ describe("waves", () => {
     expect(bucketOf(committed, "POST /withdraw")).toBeNull();
   });
 
-  it("moves the read-only money views and the conversion writers in W4–W6 to W7", () => {
+  it("keeps proposed collection re-maps pending: a DDL table, a known schema, not yet in the DDL", () => {
+    for (const [table, schema] of Object.entries(PROPOSED_COLLECTIONS)) {
+      expect(ddlSchemaOf.has(table), table).toBe(true);
+      expect(Object.keys(domains.schemas), table).toContain(schema);
+      expect(ddlSchemaOf.get(table), `${table} is in the DDL now: delete it from PROPOSED_COLLECTIONS`).not.toBe(schema);
+    }
+  });
+
+  it("moves only writers off their module's wave, to the latest wave among the tables they write", () => {
+    const latest = (tables: readonly string[]): number =>
+      Math.max(...tables.map((table) => WAVE_IDS.indexOf(tableWave(table) ?? "W1")));
+    for (const id of WAVE_IDS) {
+      const moves = [
+        ...(RULES[id].adopt ?? []).map((handlerRule) => ["adopt", handlerRule] as const),
+        ...(RULES[id].drop ?? []).map((handlerRule) => ["drop", handlerRule] as const),
+      ];
+      for (const [kind, handlerRule] of moves) {
+        const home = controllerWave(handlerRule.controller);
+        if (home === null) continue; // no module wave: the handler rule is the only placement
+        const label = `${id} ${kind} ${handlerRule.controller} ${handlerRule.calls}`;
+        const writes = handlerRule.writes ?? [];
+        expect(writes.length, `${label}: name the tables it writes`).toBeGreaterThan(0);
+        for (const table of writes) expect(tableWave(table), `${label}: ${table} is not a DDL table`).toBeDefined();
+        if (kind === "adopt") {
+          expect(WAVE_IDS[latest(writes)], label).toBe(id);
+        } else {
+          expect(home, label).toBe(id);
+          expect(latest(writes), label).toBeGreaterThan(WAVE_IDS.indexOf(id));
+        }
+      }
+    }
+  });
+
+  it("keeps reads in their module's wave, even when they read a later wave's tables", () => {
+    for (const [op, id] of Object.entries(MODULE_READS)) {
+      const route = manifest.routes.find((candidate) => candidate.op === op);
+      expect(route, op).toBeDefined();
+      expect(controllerWave(route?.controller ?? ""), op).toBe(id);
+      expect(waveOf(committed, op), op).toBe(id);
+    }
+  });
+
+  it("moves the writers of later waves' tables: money writers to W7, terms writers to W4", () => {
     for (const op of [
-      "GET /admin/gogopass/redemptions",
-      "GET /admin/notifications",
-      "GET /admin/notifications/unread-count",
-      "GET /admin/credit-scores/{userId}",
-      "GET /admin/missing-orders/stats",
-      "GET /admin/missing-orders/{id}",
+      "GET /involve/postback",
       "GET /point/save-points",
+      "PATCH /point/admin-referral-programme",
       "GET /tasks/update-points/{id}",
       "POST /rewards/daily-checkin/claim",
+      "POST /user/referral-claim",
+      "DELETE /user/referral-view",
     ]) {
       expect(waveOf(committed, op), op).toBe("W7");
     }
+    expect(waveOf(committed, "POST /legal-documents/terms/acceptances")).toBe("W4");
+    expect(waveOf(committed, "POST /admin/search/rules")).toBe("W5");
     expect(waveOf(committed, "POST /admin/notifications/read")).toBe("W4");
-  });
-
-  it("keeps the catch-up dry run in W6: a read in the point module, which the program names in W6", () => {
-    expect(waveOf(committed, "GET /point/catchup-purchase-ggq")).toBe("W6");
   });
 
   it("refuses unknown ops, an op in two places, unsorted lists, unknown waves, buckets and keys", () => {

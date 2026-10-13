@@ -17,17 +17,17 @@ The route contract for the Cloudflare gateway ([approved program §5, "Routing f
 
 ## waves.json: which ops move together
 
-A wave is a transaction cluster. The drift test places each route by its module (`packages/db/ddl/domains.json`) and by the handler rules that name the service calls which write or read a later wave's tables ([approved program §6](../../docs/migration/approved-program.md#waves); [placement rules](../../docs/migration/waves/README.md#how-a-route-is-placed)). `waves.json` places every route of the manifest in exactly one wave or one bucket, and `owners.json` flips them. W1 is the committed scope. W2–W7 are the proposed scope and wait for each wave's Gate-1 decisions. The rules, the decisions behind each placement and the wave designs are in [docs/migration/waves](../../docs/migration/waves/README.md).
+A wave is a transaction cluster. The drift test places each route by its module (`packages/db/ddl/domains.json`) and by the handler rules that name the service calls which write a later wave's tables, while a read stays in its module's wave ([approved program §6](../../docs/migration/approved-program.md#waves); [placement rules](../../docs/migration/waves/README.md#how-a-route-is-placed)). `waves.json` places every route of the manifest in exactly one wave or one bucket, and `owners.json` flips them. W1 is the committed scope. W2–W7 are the proposed scope and wait for each wave's Gate-1 decisions. The rules, the decisions behind each placement and the wave designs are in [docs/migration/waves](../../docs/migration/waves/README.md).
 
 | Wave | Schemas | Ops | What it holds |
 | --- | --- | --- | --- |
 | W1 | `app_config` | 37 | Market configuration, banners and merchandising. A founder re-scope is pending: market availability to W7, top brands to W5, banners to sub-scope W1b. |
-| W2 | `content` | 27 | Legal content, search configuration and Discover, and the stored-media stream. |
+| W2 | `content` | 29 | Legal content, search configuration and Discover, and the stored-media stream. |
 | W3 | `engagement`, `spend` | 54 | Support inbox, notifications, campaigns, spend, channel usage and the admin dashboard. |
-| W4 | `identity` | 112 | Admin identity, access, consent, OTP, sign-in and the users-row ops. |
-| W5 | `catalog` | 190 | Offers, brands, affiliate tracking, the policy and category cluster, storefront and commerce, sponsor. |
-| W6 | `rewards` | 57 | Built and proven in shadow in W6; `flips_with: "W7"` routes them in W7's switch. |
-| W7 | `money_core` | 128 | Withdraw, wallets, conversion admin, referrals, MyCashback, postbacks and fees. |
+| W4 | `identity` | 119 | Admin identity, access, consent, OTP, sign-in and the users-row ops. |
+| W5 | `catalog` | 198 | Offers, brands, affiliate tracking, the policy and category cluster, storefront and commerce, sponsor, saved items. |
+| W6 | `rewards` | 59 | Built and proven in shadow in W6; `flips_with: "W7"` routes them in W7's switch. |
+| W7 | `money_core` | 115 | Withdraw, wallets, conversion admin, referrals, MyCashback, postbacks and fees. |
 
 The buckets hold the 24 ops that no wave ports, each with its reason:
 - `retire` (12): deleted instead of ported, in the owning wave's S0.
@@ -46,11 +46,11 @@ The file grew without breaking W1 readers: `domain` and `ops` keep their meaning
 
 `test/waves.spec.ts` re-derives every wave from the code on each run:
 - **Module rule.** A route belongs to the wave of its controller's module: the longest `domains.json` module prefix of the controller file, mapped through `schemas`. The root `admin` entry places no route.
-- **Handler rules.** Named controllers, plus handlers that a wave adopts or drops by the service calls in their bodies. For example, the `AdminController` handlers that call money services are W7.
-- **Pending mappings.** `PROPOSED_MODULES` holds the module mappings the wave plans propose and the founder has not decided yet. They place routes only. The test fails once `domains.json` adopts one, so the entry is deleted in that PR.
+- **Handler rules.** Named controllers, plus handlers that a wave adopts or drops by the service calls in their bodies. For example, the `AdminController` handlers that call money services are W7. On a controller with a module wave a rule moves only writers and names the tables they write (`writes`); the test checks that the latest wave among them, in the draft DDL with `PROPOSED_COLLECTIONS`, is the rule's wave. A read stays in its module's wave (`MODULE_READS` pins the reads that earlier drafts moved, or would have moved, by table).
+- **Pending mappings.** `PROPOSED_MODULES` holds the module mappings the wave plans propose and the founder has not decided yet; they place routes only. `PROPOSED_COLLECTIONS` holds the pending collection re-maps; the writer check reads table waves through them. The test fails once `domains.json` or the generated DDL adopts one, so the entry is deleted in that PR.
 - **Coverage.** Bucketed ops are subtracted, every route must sit in exactly one wave or bucket, no rule may derive an op into two waves, and every rule must still match a route.
 
-There is no generator: `waves.json` is kept by hand. A new route in a mapped module, a route moved, a module or table re-mapped, or a rule that matches nothing fails the test until `waves.json` and the spec agree. A new money-service call inside a handler is not seen until a handler rule names it (`docs/migration/waves/README.md`, "Known limits of the drift test").
+There is no generator: `waves.json` is kept by hand. A new route in a mapped module, a route moved, a module or table re-mapped, or a rule that matches nothing fails the test until `waves.json` and the spec agree. A handler that starts writing a later wave's table is not seen until a handler rule names the call (`docs/migration/waves/README.md`, "Known limits of the drift test").
 
 ## Regenerating the manifest
 
