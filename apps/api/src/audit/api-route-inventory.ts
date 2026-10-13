@@ -295,11 +295,12 @@ export interface ApiRouteRateLimit {
 function routeRateLimit(
   guards: readonly string[],
   methodTarget: object,
+  controller: object,
 ): ApiRouteRateLimit | null {
   if (!guards.includes('RateLimitGuard')) return null;
-  // Handler-level only, exactly as RateLimitGuard reads it.
+  // Handler metadata, else class metadata, exactly as RateLimitGuard reads it.
   const options =
-    (Reflect.getMetadata(RATE_LIMIT_KEY, methodTarget) as
+    (readOverrideMetadata(methodTarget, controller, RATE_LIMIT_KEY) as
       RateLimitOptions | undefined) ?? RATE_LIMIT_DEFAULTS;
   return {
     window_ms: options.windowMs,
@@ -984,7 +985,11 @@ function extractMetadataRows(app: INestApplication): Map<string, MetadataRow> {
                   Reflect.getMetadata(RAW_BODY_ROUTE_KEY, methodTarget) ===
                   true,
                 maintenance: routeMaintenance(method, methodTarget, controller),
-                rate_limit: routeRateLimit(security.guards, methodTarget),
+                rate_limit: routeRateLimit(
+                  security.guards,
+                  methodTarget,
+                  controller,
+                ),
                 default_status: routeDefaultStatus(method, methodTarget),
                 body: structuredClone(inputs.body),
                 query: structuredClone(inputs.query),

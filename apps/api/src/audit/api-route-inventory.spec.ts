@@ -1073,18 +1073,29 @@ describe('API route inventory', () => {
     expect(findRoute(inventory, 'GET', '/ads/rewarded/ssv').rate_limit).toEqual(
       findRoute(inventory, 'POST', '/ads/rewarded/ssv').rate_limit,
     );
-    // RateLimitGuard reads handler metadata only, so a class-level
-    // @RateLimit (TasksController declares max 10) is not applied: these
-    // routes run on the default budget. The inventory records what the guard
-    // does, not what the decorator says.
+    // A class-level @RateLimit applies to every handler without its own, as
+    // RateLimitGuard reads handler metadata first, then class metadata. Each
+    // route keeps its own bucket.
+    for (const path of [
+      '/tasks/update-offers/{id}',
+      '/tasks/update-conversions-paid-to-approved/{id}',
+    ]) {
+      expect(findRoute(inventory, 'GET', path).rate_limit).toEqual({
+        window_ms: 60_000,
+        max: 10,
+        bucket: null,
+        max_per_client: null,
+      });
+    }
     expect(
-      findRoute(inventory, 'GET', '/tasks/update-offers/{id}').rate_limit,
-    ).toEqual({
-      window_ms: 60_000,
-      max: 20,
-      bucket: null,
-      max_per_client: null,
-    });
+      findRoute(inventory, 'POST', '/admin/involve-xtra/sync-shops').rate_limit,
+    ).toMatchObject({ max: 10, bucket: null });
+    expect(
+      findRoute(inventory, 'GET', '/admin/universal-search').rate_limit,
+    ).toMatchObject({ max: 60, bucket: null });
+    expect(
+      findRoute(inventory, 'GET', '/admin/tracking-links').rate_limit,
+    ).toMatchObject({ max: 60, bucket: null });
   });
 
   it('matches the committed route manifest the gateway routes by (migration P2/W0)', () => {
