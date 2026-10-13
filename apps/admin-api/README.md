@@ -73,6 +73,7 @@ Every op is an `adminRoute` (`src/admin/pipeline.ts`). It runs these steps in Ne
 ## How the tests prove parity
 
 - `test/authz-matrix.http.spec.ts` replays the S1 golden authorization matrix over HTTP and SQL for every W1 role-gated GET op. That matrix was recorded from Nest's real guards (`packages/workers-kernel/test/fixtures/admin-authz-matrix.json`). Each case's rows are written the bridge's way, read back by the snapshot function, decoded and judged behind a fresh bridge. Every case must get Nest's answer.
+- `test/golden.spec.ts` replays what the real Nest app answered to GET `/admin/home-layout` requests that its guards refuse (`packages/api-contract-golden`). The CORS preflight and the cors headers on each answer are included.
 - `test/pipeline.spec.ts` covers the rest of the pipeline:
   - what is read, and when;
   - the gate's bound and its place in the order;
