@@ -9,6 +9,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@gogocash/contracts": "0.1.0",
     "hono": "4.13.12",
     "pg": "8.23.1"
   },

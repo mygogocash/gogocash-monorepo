@@ -1,0 +1,306 @@
+{
+  "schema": "gogocash.golden-http.v1",
+  "op": "GET /admin/auth-provider-availability",
+  "env": {
+    "ADMIN_MCP_SESSION_ENABLED": "true",
+    "ADMIN_MCP_SESSION_GENERATION": "mcp-gen-1",
+    "ADMIN_NATIVE_SESSION_ENABLED": "true",
+    "ADMIN_NATIVE_SESSION_GENERATION": "native-gen-1",
+    "MAINTENANCE_MODE_ENABLED": "1"
+  },
+  "scenarios": [
+    {
+      "name": "D1 with R_BOOT, native and MCP sessions on and maintenance on: the MCP refusal, the native read, HQ on a market",
+      "now": "2026-10-01T03:04:05.678Z",
+      "collections": {
+        "useradmins": [
+          {
+            "_id": {
+              "$oid": "64f0c0ffee0000000000a001"
+            },
+            "email": "admin-64f0c0ffee0000000000a001@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-64f0c0ffee0000000000a001",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "viewer",
+            "scope": {
+              "kind": "hq"
+            }
+          },
+          {
+            "_id": {
+              "$oid": "64f0c0ffee0000000000a006"
+            },
+            "email": "admin-64f0c0ffee0000000000a006@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-64f0c0ffee0000000000a006",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "viewer",
+            "scope": {
+              "kind": "country",
+              "countryCodes": [
+                "TH"
+              ]
+            }
+          },
+          {
+            "_id": {
+              "$oid": "64f0c0ffee0000000000a037"
+            },
+            "email": "admin-64f0c0ffee0000000000a037@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-64f0c0ffee0000000000a037",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "superadmin",
+            "scope": {
+              "kind": "hq"
+            }
+          }
+        ],
+        "admin_regions": [
+          {
+            "_id": {
+              "$oid": "66f0000000000000000000a1"
+            },
+            "slug": "sea",
+            "label": "Southeast Asia",
+            "countryCodes": [
+              "TH",
+              "VN",
+              "PH",
+              "LA"
+            ]
+          }
+        ],
+        "auth_provider_availability": [
+          {
+            "_id": {
+              "$oid": "66f000000000000000000001"
+            },
+            "platform": "web",
+            "provider": "line",
+            "market": "TH",
+            "enabled": true,
+            "updated_at": {
+              "$date": {
+                "$numberLong": "1790823845678"
+              }
+            },
+            "updated_by": "admin-1"
+          },
+          {
+            "_id": {
+              "$oid": "66f000000000000000000002"
+            },
+            "platform": "ios",
+            "provider": "apple",
+            "enabled": true,
+            "updated_at": {
+              "$date": {
+                "$numberLong": "1790823845678"
+              }
+            },
+            "updated_by": "admin-1"
+          },
+          {
+            "_id": {
+              "$oid": "66f000000000000000000003"
+            },
+            "platform": "ios",
+            "provider": "google",
+            "market": null,
+            "enabled": true,
+            "updated_at": {
+              "$date": {
+                "$numberLong": "1790823845678"
+              }
+            },
+            "updated_by": "admin-1"
+          },
+          {
+            "_id": {
+              "$oid": "66f000000000000000000004"
+            },
+            "platform": "android",
+            "provider": "google",
+            "enabled": true,
+            "updated_at": {
+              "$date": {
+                "$numberLong": "1790823845678"
+              }
+            },
+            "updated_by": "admin-1"
+          },
+          {
+            "_id": {
+              "$oid": "66f000000000000000000005"
+            },
+            "platform": "ios",
+            "provider": "line",
+            "market": "TH",
+            "enabled": true,
+            "updated_at": {
+              "$date": {
+                "$numberLong": "1790823845678"
+              }
+            },
+            "updated_by": "admin-1"
+          },
+          {
+            "_id": {
+              "$oid": "66f000000000000000000006"
+            },
+            "platform": "ios",
+            "provider": "google",
+            "market": "TH",
+            "enabled": false,
+            "updated_at": {
+              "$date": {
+                "$numberLong": "1790823845678"
+              }
+            },
+            "updated_by": "admin-1"
+          },
+          {
+            "_id": {
+              "$oid": "66f000000000000000000007"
+            },
+            "platform": "ios",
+            "provider": "apple",
+            "market": "VN",
+            "enabled": false,
+            "updated_at": {
+              "$date": {
+                "$numberLong": "1790823845678"
+              }
+            },
+            "updated_by": "admin-1"
+          }
+        ]
+      },
+      "exchanges": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/admin/auth-provider-availability",
+            "headers": {},
+            "auth": {
+              "admin": {
+                "sub": "64f0c0ffee0000000000a037",
+                "session_channel": "mcp",
+                "session_generation": "mcp-gen-1"
+              }
+            }
+          },
+          "response": {
+            "status": 403,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "content-length": "152",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"98-TPeruVt84JoUUW06oHIT8e2mpcs\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"statusCode\":403,\"message\":\"This admin MCP read is not allowlisted.\",\"timestamp\":\"2026-10-01T03:04:05.678Z\",\"path\":\"/admin/auth-provider-availability\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/admin/auth-provider-availability",
+            "headers": {},
+            "auth": {
+              "admin": {
+                "sub": "64f0c0ffee0000000000a006",
+                "session_channel": "native",
+                "session_generation": "native-gen-1"
+              }
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "content-length": "95",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"5f-B4LsOF4HP+uEtz1h8E7gv0+Z/l4\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"ios\":{\"apple\":true,\"google\":false,\"line\":true},\"android\":{\"google\":true},\"web\":{\"line\":true}}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/admin/auth-provider-availability?market=th",
+            "headers": {},
+            "auth": {
+              "admin": {
+                "sub": "64f0c0ffee0000000000a001"
+              }
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "content-length": "95",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"5f-B4LsOF4HP+uEtz1h8E7gv0+Z/l4\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"ios\":{\"apple\":true,\"google\":false,\"line\":true},\"android\":{\"google\":true},\"web\":{\"line\":true}}"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

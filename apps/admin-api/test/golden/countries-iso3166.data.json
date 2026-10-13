@@ -1,0 +1,5239 @@
+[
+  {
+    "_id": {
+      "$oid": "d50000000000000000000001"
+    },
+    "iso2": "ZW",
+    "name": "Zimbabwe",
+    "timezone": "Africa/Harare",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000002"
+    },
+    "iso2": "ZM",
+    "name": "Zambia",
+    "timezone": "Africa/Lusaka",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000003"
+    },
+    "iso2": "ZA",
+    "name": "South Africa",
+    "timezone": "Africa/Johannesburg",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000004"
+    },
+    "iso2": "YT",
+    "name": "Mayotte",
+    "timezone": "Indian/Mayotte",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000005"
+    },
+    "iso2": "YE",
+    "name": "Yemen",
+    "timezone": "Asia/Aden",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000006"
+    },
+    "iso2": "WS",
+    "name": "Samoa",
+    "timezone": "Pacific/Apia",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000007"
+    },
+    "iso2": "WF",
+    "name": "Wallis & Futuna",
+    "timezone": "Pacific/Wallis",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000008"
+    },
+    "iso2": "VU",
+    "name": "Vanuatu",
+    "timezone": "Pacific/Efate",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000009"
+    },
+    "iso2": "VN",
+    "name": "Vietnam",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "locale_ids": [
+      "en",
+      "vi"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000000a"
+    },
+    "iso2": "VI",
+    "name": "U.S. Virgin Islands",
+    "timezone": "America/St_Thomas",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000000b"
+    },
+    "iso2": "VG",
+    "name": "British Virgin Islands",
+    "timezone": "America/Tortola",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000000c"
+    },
+    "iso2": "VE",
+    "name": "Venezuela",
+    "timezone": "America/Caracas",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000000d"
+    },
+    "iso2": "VC",
+    "name": "St. Vincent & Grenadines",
+    "timezone": "America/St_Vincent",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000000e"
+    },
+    "iso2": "VA",
+    "name": "Vatican City",
+    "timezone": "Europe/Vatican",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000000f"
+    },
+    "iso2": "UZ",
+    "name": "Uzbekistan",
+    "timezone": "Asia/Samarkand",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000010"
+    },
+    "iso2": "UY",
+    "name": "Uruguay",
+    "timezone": "America/Montevideo",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000011"
+    },
+    "iso2": "US",
+    "name": "United States",
+    "timezone": "America/New_York",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000012"
+    },
+    "iso2": "UM",
+    "name": "U.S. Outlying Islands",
+    "timezone": "Pacific/Midway",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000013"
+    },
+    "iso2": "UG",
+    "name": "Uganda",
+    "timezone": "Africa/Kampala",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000014"
+    },
+    "iso2": "UA",
+    "name": "Ukraine",
+    "timezone": "Europe/Kyiv",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000015"
+    },
+    "iso2": "TZ",
+    "name": "Tanzania",
+    "timezone": "Africa/Dar_es_Salaam",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000016"
+    },
+    "iso2": "TW",
+    "name": "Taiwan",
+    "timezone": "Asia/Taipei",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000017"
+    },
+    "iso2": "TV",
+    "name": "Tuvalu",
+    "timezone": "Pacific/Funafuti",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000018"
+    },
+    "iso2": "TT",
+    "name": "Trinidad & Tobago",
+    "timezone": "America/Port_of_Spain",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000019"
+    },
+    "iso2": "TR",
+    "name": "Türkiye",
+    "timezone": "Europe/Istanbul",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000001a"
+    },
+    "iso2": "TO",
+    "name": "Tonga",
+    "timezone": "Pacific/Tongatapu",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000001b"
+    },
+    "iso2": "TN",
+    "name": "Tunisia",
+    "timezone": "Africa/Tunis",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000001c"
+    },
+    "iso2": "TM",
+    "name": "Turkmenistan",
+    "timezone": "Asia/Ashgabat",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000001d"
+    },
+    "iso2": "TL",
+    "name": "Timor-Leste",
+    "timezone": "Asia/Dili",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000001e"
+    },
+    "iso2": "TK",
+    "name": "Tokelau",
+    "timezone": "Pacific/Fakaofo",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000001f"
+    },
+    "iso2": "TJ",
+    "name": "Tajikistan",
+    "timezone": "Asia/Dushanbe",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000020"
+    },
+    "iso2": "TH",
+    "name": "Thailand",
+    "timezone": "Asia/Bangkok",
+    "locale_ids": [
+      "en",
+      "th"
+    ],
+    "payout_rails": [
+      "bank",
+      "promptpay",
+      "crypto"
+    ],
+    "fee_lane": "THB",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000021"
+    },
+    "iso2": "TG",
+    "name": "Togo",
+    "timezone": "Africa/Lome",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000022"
+    },
+    "iso2": "TF",
+    "name": "French Southern Territories",
+    "timezone": "Indian/Kerguelen",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000023"
+    },
+    "iso2": "TD",
+    "name": "Chad",
+    "timezone": "Africa/Ndjamena",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000024"
+    },
+    "iso2": "TC",
+    "name": "Turks & Caicos Islands",
+    "timezone": "America/Grand_Turk",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000025"
+    },
+    "iso2": "SZ",
+    "name": "Eswatini",
+    "timezone": "Africa/Mbabane",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000026"
+    },
+    "iso2": "SY",
+    "name": "Syria",
+    "timezone": "Asia/Damascus",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000027"
+    },
+    "iso2": "SX",
+    "name": "Sint Maarten",
+    "timezone": "America/Anguilla",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000028"
+    },
+    "iso2": "SV",
+    "name": "El Salvador",
+    "timezone": "America/El_Salvador",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000029"
+    },
+    "iso2": "ST",
+    "name": "São Tomé & Príncipe",
+    "timezone": "Africa/Sao_Tome",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000002a"
+    },
+    "iso2": "SS",
+    "name": "South Sudan",
+    "timezone": "Africa/Juba",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000002b"
+    },
+    "iso2": "SR",
+    "name": "Suriname",
+    "timezone": "America/Paramaribo",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000002c"
+    },
+    "iso2": "SO",
+    "name": "Somalia",
+    "timezone": "Africa/Mogadishu",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000002d"
+    },
+    "iso2": "SN",
+    "name": "Senegal",
+    "timezone": "Africa/Dakar",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000002e"
+    },
+    "iso2": "SM",
+    "name": "San Marino",
+    "timezone": "Europe/San_Marino",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000002f"
+    },
+    "iso2": "SL",
+    "name": "Sierra Leone",
+    "timezone": "Africa/Freetown",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000030"
+    },
+    "iso2": "SK",
+    "name": "Slovakia",
+    "timezone": "Europe/Bratislava",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000031"
+    },
+    "iso2": "SJ",
+    "name": "Svalbard & Jan Mayen",
+    "timezone": "Arctic/Longyearbyen",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000032"
+    },
+    "iso2": "SI",
+    "name": "Slovenia",
+    "timezone": "Europe/Ljubljana",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000033"
+    },
+    "iso2": "SH",
+    "name": "St. Helena",
+    "timezone": "Atlantic/St_Helena",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000034"
+    },
+    "iso2": "SG",
+    "name": "Singapore",
+    "timezone": "Asia/Singapore",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000035"
+    },
+    "iso2": "SE",
+    "name": "Sweden",
+    "timezone": "Europe/Stockholm",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000036"
+    },
+    "iso2": "SD",
+    "name": "Sudan",
+    "timezone": "Africa/Khartoum",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000037"
+    },
+    "iso2": "SC",
+    "name": "Seychelles",
+    "timezone": "Indian/Mahe",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000038"
+    },
+    "iso2": "SB",
+    "name": "Solomon Islands",
+    "timezone": "Pacific/Guadalcanal",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000039"
+    },
+    "iso2": "SA",
+    "name": "Saudi Arabia",
+    "timezone": "Asia/Riyadh",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000003a"
+    },
+    "iso2": "RW",
+    "name": "Rwanda",
+    "timezone": "Africa/Kigali",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000003b"
+    },
+    "iso2": "RU",
+    "name": "Russia",
+    "timezone": "Europe/Moscow",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000003c"
+    },
+    "iso2": "RS",
+    "name": "Serbia",
+    "timezone": "Europe/Belgrade",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000003d"
+    },
+    "iso2": "RO",
+    "name": "Romania",
+    "timezone": "Europe/Bucharest",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000003e"
+    },
+    "iso2": "RE",
+    "name": "Réunion",
+    "timezone": "Indian/Reunion",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000003f"
+    },
+    "iso2": "QA",
+    "name": "Qatar",
+    "timezone": "Asia/Qatar",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000040"
+    },
+    "iso2": "PY",
+    "name": "Paraguay",
+    "timezone": "America/Asuncion",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000041"
+    },
+    "iso2": "PW",
+    "name": "Palau",
+    "timezone": "Pacific/Palau",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000042"
+    },
+    "iso2": "PT",
+    "name": "Portugal",
+    "timezone": "Europe/Lisbon",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000043"
+    },
+    "iso2": "PS",
+    "name": "Palestinian Territories",
+    "timezone": "Asia/Gaza",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000044"
+    },
+    "iso2": "PR",
+    "name": "Puerto Rico",
+    "timezone": "America/Puerto_Rico",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000045"
+    },
+    "iso2": "PN",
+    "name": "Pitcairn Islands",
+    "timezone": "Pacific/Pitcairn",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000046"
+    },
+    "iso2": "PM",
+    "name": "St. Pierre & Miquelon",
+    "timezone": "America/Miquelon",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000047"
+    },
+    "iso2": "PL",
+    "name": "Poland",
+    "timezone": "Europe/Warsaw",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000048"
+    },
+    "iso2": "PK",
+    "name": "Pakistan",
+    "timezone": "Asia/Karachi",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000049"
+    },
+    "iso2": "PH",
+    "name": "Philippines",
+    "timezone": "Asia/Manila",
+    "locale_ids": [
+      "en",
+      "fil"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000004a"
+    },
+    "iso2": "PG",
+    "name": "Papua New Guinea",
+    "timezone": "Pacific/Bougainville",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000004b"
+    },
+    "iso2": "PF",
+    "name": "French Polynesia",
+    "timezone": "Pacific/Gambier",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000004c"
+    },
+    "iso2": "PE",
+    "name": "Peru",
+    "timezone": "America/Lima",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000004d"
+    },
+    "iso2": "PA",
+    "name": "Panama",
+    "timezone": "America/Panama",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000004e"
+    },
+    "iso2": "OM",
+    "name": "Oman",
+    "timezone": "Asia/Muscat",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000004f"
+    },
+    "iso2": "NZ",
+    "name": "New Zealand",
+    "timezone": "Pacific/Auckland",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000050"
+    },
+    "iso2": "NU",
+    "name": "Niue",
+    "timezone": "Pacific/Niue",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000051"
+    },
+    "iso2": "NR",
+    "name": "Nauru",
+    "timezone": "Pacific/Nauru",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000052"
+    },
+    "iso2": "NP",
+    "name": "Nepal",
+    "timezone": "Asia/Kathmandu",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000053"
+    },
+    "iso2": "NO",
+    "name": "Norway",
+    "timezone": "Europe/Oslo",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000054"
+    },
+    "iso2": "NL",
+    "name": "Netherlands",
+    "timezone": "Europe/Amsterdam",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000055"
+    },
+    "iso2": "NI",
+    "name": "Nicaragua",
+    "timezone": "America/Managua",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000056"
+    },
+    "iso2": "NG",
+    "name": "Nigeria",
+    "timezone": "Africa/Lagos",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000057"
+    },
+    "iso2": "NF",
+    "name": "Norfolk Island",
+    "timezone": "Pacific/Norfolk",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000058"
+    },
+    "iso2": "NE",
+    "name": "Niger",
+    "timezone": "Africa/Niamey",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000059"
+    },
+    "iso2": "NC",
+    "name": "New Caledonia",
+    "timezone": "Pacific/Noumea",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000005a"
+    },
+    "iso2": "NA",
+    "name": "Namibia",
+    "timezone": "Africa/Windhoek",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000005b"
+    },
+    "iso2": "MZ",
+    "name": "Mozambique",
+    "timezone": "Africa/Maputo",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000005c"
+    },
+    "iso2": "MY",
+    "name": "Malaysia",
+    "timezone": "Asia/Kuala_Lumpur",
+    "locale_ids": [
+      "en",
+      "ms"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000005d"
+    },
+    "iso2": "MX",
+    "name": "Mexico",
+    "timezone": "America/Mexico_City",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000005e"
+    },
+    "iso2": "MW",
+    "name": "Malawi",
+    "timezone": "Africa/Blantyre",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000005f"
+    },
+    "iso2": "MV",
+    "name": "Maldives",
+    "timezone": "Indian/Maldives",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000060"
+    },
+    "iso2": "MU",
+    "name": "Mauritius",
+    "timezone": "Indian/Mauritius",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000061"
+    },
+    "iso2": "MT",
+    "name": "Malta",
+    "timezone": "Europe/Malta",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000062"
+    },
+    "iso2": "MS",
+    "name": "Montserrat",
+    "timezone": "America/Montserrat",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000063"
+    },
+    "iso2": "MR",
+    "name": "Mauritania",
+    "timezone": "Africa/Nouakchott",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000064"
+    },
+    "iso2": "MQ",
+    "name": "Martinique",
+    "timezone": "America/Martinique",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000065"
+    },
+    "iso2": "MP",
+    "name": "Northern Mariana Islands",
+    "timezone": "Pacific/Saipan",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000066"
+    },
+    "iso2": "MO",
+    "name": "Macao SAR China",
+    "timezone": "Asia/Macau",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000067"
+    },
+    "iso2": "MN",
+    "name": "Mongolia",
+    "timezone": "Asia/Choibalsan",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000068"
+    },
+    "iso2": "MM",
+    "name": "Myanmar",
+    "timezone": "Asia/Yangon",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000069"
+    },
+    "iso2": "ML",
+    "name": "Mali",
+    "timezone": "Africa/Bamako",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000006a"
+    },
+    "iso2": "MK",
+    "name": "North Macedonia",
+    "timezone": "Europe/Skopje",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000006b"
+    },
+    "iso2": "MH",
+    "name": "Marshall Islands",
+    "timezone": "Pacific/Kwajalein",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000006c"
+    },
+    "iso2": "MG",
+    "name": "Madagascar",
+    "timezone": "Indian/Antananarivo",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000006d"
+    },
+    "iso2": "MF",
+    "name": "St. Martin",
+    "timezone": "America/Marigot",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000006e"
+    },
+    "iso2": "ME",
+    "name": "Montenegro",
+    "timezone": "Europe/Podgorica",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000006f"
+    },
+    "iso2": "MD",
+    "name": "Moldova",
+    "timezone": "Europe/Chisinau",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000070"
+    },
+    "iso2": "MC",
+    "name": "Monaco",
+    "timezone": "Europe/Monaco",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000071"
+    },
+    "iso2": "MA",
+    "name": "Morocco",
+    "timezone": "Africa/Casablanca",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000072"
+    },
+    "iso2": "LY",
+    "name": "Libya",
+    "timezone": "Africa/Tripoli",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000073"
+    },
+    "iso2": "LV",
+    "name": "Latvia",
+    "timezone": "Europe/Riga",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000074"
+    },
+    "iso2": "LU",
+    "name": "Luxembourg",
+    "timezone": "Europe/Luxembourg",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000075"
+    },
+    "iso2": "LT",
+    "name": "Lithuania",
+    "timezone": "Europe/Vilnius",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000076"
+    },
+    "iso2": "LS",
+    "name": "Lesotho",
+    "timezone": "Africa/Maseru",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000077"
+    },
+    "iso2": "LR",
+    "name": "Liberia",
+    "timezone": "Africa/Monrovia",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000078"
+    },
+    "iso2": "LK",
+    "name": "Sri Lanka",
+    "timezone": "Asia/Colombo",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000079"
+    },
+    "iso2": "LI",
+    "name": "Liechtenstein",
+    "timezone": "Europe/Vaduz",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000007a"
+    },
+    "iso2": "LC",
+    "name": "St. Lucia",
+    "timezone": "America/St_Lucia",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000007b"
+    },
+    "iso2": "LB",
+    "name": "Lebanon",
+    "timezone": "Asia/Beirut",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000007c"
+    },
+    "iso2": "LA",
+    "name": "Laos",
+    "timezone": "Asia/Vientiane",
+    "locale_ids": [
+      "en",
+      "lo"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000007d"
+    },
+    "iso2": "KZ",
+    "name": "Kazakhstan",
+    "timezone": "Asia/Almaty",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000007e"
+    },
+    "iso2": "KY",
+    "name": "Cayman Islands",
+    "timezone": "America/Cayman",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000007f"
+    },
+    "iso2": "KW",
+    "name": "Kuwait",
+    "timezone": "Asia/Kuwait",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000080"
+    },
+    "iso2": "KR",
+    "name": "South Korea",
+    "timezone": "Asia/Seoul",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000081"
+    },
+    "iso2": "KP",
+    "name": "North Korea",
+    "timezone": "Asia/Pyongyang",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000082"
+    },
+    "iso2": "KN",
+    "name": "St. Kitts & Nevis",
+    "timezone": "America/St_Kitts",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000083"
+    },
+    "iso2": "KM",
+    "name": "Comoros",
+    "timezone": "Indian/Comoro",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000084"
+    },
+    "iso2": "KI",
+    "name": "Kiribati",
+    "timezone": "Pacific/Enderbury",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000085"
+    },
+    "iso2": "KH",
+    "name": "Cambodia",
+    "timezone": "Asia/Phnom_Penh",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000086"
+    },
+    "iso2": "KG",
+    "name": "Kyrgyzstan",
+    "timezone": "Asia/Bishkek",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000087"
+    },
+    "iso2": "KE",
+    "name": "Kenya",
+    "timezone": "Africa/Nairobi",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000088"
+    },
+    "iso2": "JP",
+    "name": "Japan",
+    "timezone": "Asia/Tokyo",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000089"
+    },
+    "iso2": "JO",
+    "name": "Jordan",
+    "timezone": "Asia/Amman",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000008a"
+    },
+    "iso2": "JM",
+    "name": "Jamaica",
+    "timezone": "America/Jamaica",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000008b"
+    },
+    "iso2": "JE",
+    "name": "Jersey",
+    "timezone": "Europe/Jersey",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000008c"
+    },
+    "iso2": "IT",
+    "name": "Italy",
+    "timezone": "Europe/Rome",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000008d"
+    },
+    "iso2": "IS",
+    "name": "Iceland",
+    "timezone": "Atlantic/Reykjavik",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000008e"
+    },
+    "iso2": "IR",
+    "name": "Iran",
+    "timezone": "Asia/Tehran",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000008f"
+    },
+    "iso2": "IQ",
+    "name": "Iraq",
+    "timezone": "Asia/Baghdad",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000090"
+    },
+    "iso2": "IO",
+    "name": "British Indian Ocean Territory",
+    "timezone": "Indian/Chagos",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000091"
+    },
+    "iso2": "IN",
+    "name": "India",
+    "timezone": "Asia/Kolkata",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000092"
+    },
+    "iso2": "IM",
+    "name": "Isle of Man",
+    "timezone": "Europe/Isle_of_Man",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000093"
+    },
+    "iso2": "IL",
+    "name": "Israel",
+    "timezone": "Asia/Jerusalem",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000094"
+    },
+    "iso2": "IE",
+    "name": "Ireland",
+    "timezone": "Europe/Dublin",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000095"
+    },
+    "iso2": "ID",
+    "name": "Indonesia",
+    "timezone": "Asia/Jakarta",
+    "locale_ids": [
+      "en",
+      "id"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000096"
+    },
+    "iso2": "HU",
+    "name": "Hungary",
+    "timezone": "Europe/Budapest",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000097"
+    },
+    "iso2": "HT",
+    "name": "Haiti",
+    "timezone": "America/Port-au-Prince",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000098"
+    },
+    "iso2": "HR",
+    "name": "Croatia",
+    "timezone": "Europe/Zagreb",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d50000000000000000000099"
+    },
+    "iso2": "HN",
+    "name": "Honduras",
+    "timezone": "America/Tegucigalpa",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000009a"
+    },
+    "iso2": "HM",
+    "name": "Heard & McDonald Islands",
+    "timezone": "Indian/Kerguelen",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000009b"
+    },
+    "iso2": "HK",
+    "name": "Hong Kong SAR China",
+    "timezone": "Asia/Hong_Kong",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000009c"
+    },
+    "iso2": "GY",
+    "name": "Guyana",
+    "timezone": "America/Guyana",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000009d"
+    },
+    "iso2": "GW",
+    "name": "Guinea-Bissau",
+    "timezone": "Africa/Bissau",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000009e"
+    },
+    "iso2": "GU",
+    "name": "Guam",
+    "timezone": "Pacific/Guam",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d5000000000000000000009f"
+    },
+    "iso2": "GT",
+    "name": "Guatemala",
+    "timezone": "America/Guatemala",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000a0"
+    },
+    "iso2": "GS",
+    "name": "South Georgia & South Sandwich Islands",
+    "timezone": "Atlantic/South_Georgia",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000a1"
+    },
+    "iso2": "GR",
+    "name": "Greece",
+    "timezone": "Europe/Athens",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000a2"
+    },
+    "iso2": "GQ",
+    "name": "Equatorial Guinea",
+    "timezone": "Africa/Malabo",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000a3"
+    },
+    "iso2": "GP",
+    "name": "Guadeloupe",
+    "timezone": "America/Guadeloupe",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000a4"
+    },
+    "iso2": "GN",
+    "name": "Guinea",
+    "timezone": "Africa/Conakry",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000a5"
+    },
+    "iso2": "GM",
+    "name": "Gambia",
+    "timezone": "Africa/Banjul",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000a6"
+    },
+    "iso2": "GL",
+    "name": "Greenland",
+    "timezone": "America/Danmarkshavn",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000a7"
+    },
+    "iso2": "GI",
+    "name": "Gibraltar",
+    "timezone": "Europe/Gibraltar",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000a8"
+    },
+    "iso2": "GH",
+    "name": "Ghana",
+    "timezone": "Africa/Accra",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000a9"
+    },
+    "iso2": "GG",
+    "name": "Guernsey",
+    "timezone": "Europe/Guernsey",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000aa"
+    },
+    "iso2": "GF",
+    "name": "French Guiana",
+    "timezone": "America/Cayenne",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000ab"
+    },
+    "iso2": "GE",
+    "name": "Georgia",
+    "timezone": "Asia/Tbilisi",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000ac"
+    },
+    "iso2": "GD",
+    "name": "Grenada",
+    "timezone": "America/Grenada",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000ad"
+    },
+    "iso2": "GB",
+    "name": "United Kingdom",
+    "timezone": "Europe/London",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000ae"
+    },
+    "iso2": "GA",
+    "name": "Gabon",
+    "timezone": "Africa/Libreville",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000af"
+    },
+    "iso2": "FR",
+    "name": "France",
+    "timezone": "Europe/Paris",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000b0"
+    },
+    "iso2": "FO",
+    "name": "Faroe Islands",
+    "timezone": "Atlantic/Faroe",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000b1"
+    },
+    "iso2": "FM",
+    "name": "Micronesia",
+    "timezone": "Pacific/Chuuk",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000b2"
+    },
+    "iso2": "FK",
+    "name": "Falkland Islands",
+    "timezone": "Atlantic/Stanley",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000b3"
+    },
+    "iso2": "FJ",
+    "name": "Fiji",
+    "timezone": "Pacific/Fiji",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000b4"
+    },
+    "iso2": "FI",
+    "name": "Finland",
+    "timezone": "Europe/Helsinki",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000b5"
+    },
+    "iso2": "ET",
+    "name": "Ethiopia",
+    "timezone": "Africa/Addis_Ababa",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000b6"
+    },
+    "iso2": "ES",
+    "name": "Spain",
+    "timezone": "Europe/Madrid",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000b7"
+    },
+    "iso2": "ER",
+    "name": "Eritrea",
+    "timezone": "Africa/Asmara",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000b8"
+    },
+    "iso2": "EH",
+    "name": "Western Sahara",
+    "timezone": "Africa/El_Aaiun",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000b9"
+    },
+    "iso2": "EG",
+    "name": "Egypt",
+    "timezone": "Africa/Cairo",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000ba"
+    },
+    "iso2": "EE",
+    "name": "Estonia",
+    "timezone": "Europe/Tallinn",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000bb"
+    },
+    "iso2": "EC",
+    "name": "Ecuador",
+    "timezone": "America/Guayaquil",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000bc"
+    },
+    "iso2": "DZ",
+    "name": "Algeria",
+    "timezone": "Africa/Algiers",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000bd"
+    },
+    "iso2": "DO",
+    "name": "Dominican Republic",
+    "timezone": "America/Santo_Domingo",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000be"
+    },
+    "iso2": "DM",
+    "name": "Dominica",
+    "timezone": "America/Dominica",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000bf"
+    },
+    "iso2": "DK",
+    "name": "Denmark",
+    "timezone": "Europe/Copenhagen",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000c0"
+    },
+    "iso2": "DJ",
+    "name": "Djibouti",
+    "timezone": "Africa/Djibouti",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000c1"
+    },
+    "iso2": "DE",
+    "name": "Germany",
+    "timezone": "Europe/Berlin",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000c2"
+    },
+    "iso2": "CZ",
+    "name": "Czechia",
+    "timezone": "Europe/Prague",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000c3"
+    },
+    "iso2": "CY",
+    "name": "Cyprus",
+    "timezone": "Asia/Nicosia",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000c4"
+    },
+    "iso2": "CX",
+    "name": "Christmas Island",
+    "timezone": "Indian/Christmas",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000c5"
+    },
+    "iso2": "CW",
+    "name": "Curaçao",
+    "timezone": "America/Curacao",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000c6"
+    },
+    "iso2": "CV",
+    "name": "Cape Verde",
+    "timezone": "Atlantic/Cape_Verde",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000c7"
+    },
+    "iso2": "CU",
+    "name": "Cuba",
+    "timezone": "America/Havana",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000c8"
+    },
+    "iso2": "CR",
+    "name": "Costa Rica",
+    "timezone": "America/Costa_Rica",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000c9"
+    },
+    "iso2": "CO",
+    "name": "Colombia",
+    "timezone": "America/Bogota",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000ca"
+    },
+    "iso2": "CN",
+    "name": "China",
+    "timezone": "Asia/Shanghai",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000cb"
+    },
+    "iso2": "CM",
+    "name": "Cameroon",
+    "timezone": "Africa/Douala",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000cc"
+    },
+    "iso2": "CL",
+    "name": "Chile",
+    "timezone": "America/Punta_Arenas",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000cd"
+    },
+    "iso2": "CK",
+    "name": "Cook Islands",
+    "timezone": "Pacific/Rarotonga",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000ce"
+    },
+    "iso2": "CI",
+    "name": "Côte d’Ivoire",
+    "timezone": "Africa/Abidjan",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000cf"
+    },
+    "iso2": "CH",
+    "name": "Switzerland",
+    "timezone": "Europe/Zurich",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000d0"
+    },
+    "iso2": "CG",
+    "name": "Congo - Brazzaville",
+    "timezone": "Africa/Brazzaville",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000d1"
+    },
+    "iso2": "CF",
+    "name": "Central African Republic",
+    "timezone": "Africa/Bangui",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000d2"
+    },
+    "iso2": "CD",
+    "name": "Congo - Kinshasa",
+    "timezone": "Africa/Kinshasa",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000d3"
+    },
+    "iso2": "CC",
+    "name": "Cocos (Keeling) Islands",
+    "timezone": "Indian/Cocos",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000d4"
+    },
+    "iso2": "CA",
+    "name": "Canada",
+    "timezone": "America/Toronto",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000d5"
+    },
+    "iso2": "BZ",
+    "name": "Belize",
+    "timezone": "America/Belize",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000d6"
+    },
+    "iso2": "BY",
+    "name": "Belarus",
+    "timezone": "Europe/Minsk",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000d7"
+    },
+    "iso2": "BW",
+    "name": "Botswana",
+    "timezone": "Africa/Gaborone",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000d8"
+    },
+    "iso2": "BV",
+    "name": "Bouvet Island",
+    "timezone": "Europe/Oslo",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000d9"
+    },
+    "iso2": "BT",
+    "name": "Bhutan",
+    "timezone": "Asia/Thimphu",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000da"
+    },
+    "iso2": "BS",
+    "name": "Bahamas",
+    "timezone": "America/Nassau",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000db"
+    },
+    "iso2": "BR",
+    "name": "Brazil",
+    "timezone": "America/Sao_Paulo",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000dc"
+    },
+    "iso2": "BQ",
+    "name": "Caribbean Netherlands",
+    "timezone": "America/Kralendijk",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000dd"
+    },
+    "iso2": "BO",
+    "name": "Bolivia",
+    "timezone": "America/La_Paz",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000de"
+    },
+    "iso2": "BN",
+    "name": "Brunei",
+    "timezone": "Asia/Brunei",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000df"
+    },
+    "iso2": "BM",
+    "name": "Bermuda",
+    "timezone": "Atlantic/Bermuda",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000e0"
+    },
+    "iso2": "BL",
+    "name": "St. Barthélemy",
+    "timezone": "America/St_Barthelemy",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000e1"
+    },
+    "iso2": "BJ",
+    "name": "Benin",
+    "timezone": "Africa/Porto-Novo",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000e2"
+    },
+    "iso2": "BI",
+    "name": "Burundi",
+    "timezone": "Africa/Bujumbura",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000e3"
+    },
+    "iso2": "BH",
+    "name": "Bahrain",
+    "timezone": "Asia/Bahrain",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000e4"
+    },
+    "iso2": "BG",
+    "name": "Bulgaria",
+    "timezone": "Europe/Sofia",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000e5"
+    },
+    "iso2": "BF",
+    "name": "Burkina Faso",
+    "timezone": "Africa/Ouagadougou",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000e6"
+    },
+    "iso2": "BE",
+    "name": "Belgium",
+    "timezone": "Europe/Brussels",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000e7"
+    },
+    "iso2": "BD",
+    "name": "Bangladesh",
+    "timezone": "Asia/Dhaka",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000e8"
+    },
+    "iso2": "BB",
+    "name": "Barbados",
+    "timezone": "America/Barbados",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000e9"
+    },
+    "iso2": "BA",
+    "name": "Bosnia & Herzegovina",
+    "timezone": "Europe/Sarajevo",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000ea"
+    },
+    "iso2": "AZ",
+    "name": "Azerbaijan",
+    "timezone": "Asia/Baku",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000eb"
+    },
+    "iso2": "AX",
+    "name": "Åland Islands",
+    "timezone": "Europe/Mariehamn",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000ec"
+    },
+    "iso2": "AW",
+    "name": "Aruba",
+    "timezone": "America/Aruba",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000ed"
+    },
+    "iso2": "AU",
+    "name": "Australia",
+    "timezone": "Australia/Sydney",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000ee"
+    },
+    "iso2": "AT",
+    "name": "Austria",
+    "timezone": "Europe/Vienna",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000ef"
+    },
+    "iso2": "AS",
+    "name": "American Samoa",
+    "timezone": "Pacific/Pago_Pago",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000f0"
+    },
+    "iso2": "AR",
+    "name": "Argentina",
+    "timezone": "America/Argentina/Buenos_Aires",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000f1"
+    },
+    "iso2": "AQ",
+    "name": "Antarctica",
+    "timezone": "Antarctica/Casey",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000f2"
+    },
+    "iso2": "AO",
+    "name": "Angola",
+    "timezone": "Africa/Luanda",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000f3"
+    },
+    "iso2": "AM",
+    "name": "Armenia",
+    "timezone": "Asia/Yerevan",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000f4"
+    },
+    "iso2": "AL",
+    "name": "Albania",
+    "timezone": "Europe/Tirane",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000f5"
+    },
+    "iso2": "AI",
+    "name": "Anguilla",
+    "timezone": "America/Anguilla",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000f6"
+    },
+    "iso2": "AG",
+    "name": "Antigua & Barbuda",
+    "timezone": "America/Antigua",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000f7"
+    },
+    "iso2": "AF",
+    "name": "Afghanistan",
+    "timezone": "Asia/Kabul",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000f8"
+    },
+    "iso2": "AE",
+    "name": "United Arab Emirates",
+    "timezone": "Asia/Dubai",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  },
+  {
+    "_id": {
+      "$oid": "d500000000000000000000f9"
+    },
+    "iso2": "AD",
+    "name": "Andorra",
+    "timezone": "Europe/Andorra",
+    "locale_ids": [
+      "en"
+    ],
+    "payout_rails": [
+      "crypto"
+    ],
+    "fee_lane": "USD",
+    "updated_at": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updated_by": "seed:countries"
+  }
+]

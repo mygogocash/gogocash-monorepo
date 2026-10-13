@@ -12,9 +12,12 @@ import { BSON_TYPE, walkDocument, type BsonElement } from "../../../data-model/s
 
 /** A value the driver refuses (Nest's read then fails); the message is a code, never a value or a name. */
 export class DriverRefusal extends Error {
+  /** Value-free by construction (field names and codes), so the 500 log line may carry it. */
+  readonly logDetail: string;
   constructor(code: "invalid-utf8" | "invalid-regexp" | "bad-subtype-2-binary") {
     super(`the Mongo driver refuses to deserialize this document: ${code}`);
     this.name = "DriverRefusal";
+    this.logDetail = this.message;
   }
 }
 

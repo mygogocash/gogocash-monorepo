@@ -89,6 +89,25 @@ export async function expressJson(
 }
 
 /**
+ * What Nest sends for a null or undefined handler result: ExpressAdapter.reply
+ * calls res.send() with no body (@nestjs/platform-express
+ * adapters/express-adapter.js), so Express 5 sets no Content-Type and no ETag,
+ * and Node writes Content-Length 0, none on a HEAD. With no ETag, fresh@2
+ * finds only If-None-Match: * fresh: a 304 with no length.
+ */
+export function expressEmpty(request: Request, status = 200, headers?: Readonly<Record<string, string>>): Response {
+  const conditional =
+    (request.method === "GET" || request.method === "HEAD") &&
+    status >= 200 &&
+    status < 300 &&
+    request.headers.get("if-none-match") === "*" &&
+    !NO_CACHE.test(request.headers.get("cache-control") ?? "");
+  if (conditional) return new Response(null, { status: 304, headers: { ...headers } });
+  if (request.method === "HEAD") return new Response(null, { status, headers: { ...headers } });
+  return new Response(null, { status, headers: { ...headers, "Content-Length": "0" } });
+}
+
+/**
  * SanitisedExceptionFilter for anything a route throws. An HttpError keeps
  * its status and message. A Nest HttpException (packages/workers-kernel
  * admin/nest-exception.ts) or a body-parser refusal gets the filter's whole
@@ -117,10 +136,28 @@ export function exceptionResponse(
   }
   const status = error instanceof HttpError ? error.status : 500;
   const message = error instanceof HttpError ? error.message : "Internal server error";
-  const detail =
-    error instanceof HttpError ? error.logDetail : error instanceof Error ? error.message : String(error);
+  const detail = error instanceof HttpError ? error.logDetail : logSummary(error);
   console.error(`${request.method} ${path} → ${status}${detail === undefined ? "" : `: ${detail}`}`);
   return expressJson(request, { statusCode: status, message, timestamp: timestamp.toISOString(), path }, status, headers);
+}
+
+/** A short code a driver or runtime sets (a SQLSTATE, ECONNREFUSED): safe to log. */
+const LOG_CODE = /^[A-Za-z0-9_.-]{1,64}$/;
+
+/**
+ * What the 500 log line says about an error that is not an HttpError, never a
+ * stored value or a connection detail. An error class this codebase writes
+ * declares a value-free `logDetail` (a field name or a code); anything else,
+ * such as a pg or network error whose message can carry a host or a user, logs
+ * its class name and, when it has one, a short code. Stricter than Nest, whose
+ * filter logs the message and stack; the response bytes are unchanged.
+ */
+function logSummary(error: unknown): string {
+  if (!(error instanceof Error)) return typeof error;
+  const own = (error as { logDetail?: unknown }).logDetail;
+  if (typeof own === "string") return own;
+  const code = (error as { code?: unknown }).code;
+  return typeof code === "string" && LOG_CODE.test(code) ? `${error.name} ${code}` : error.name;
 }
 
 /**

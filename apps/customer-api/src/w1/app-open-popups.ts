@@ -118,9 +118,12 @@ type RegistryEntry = { readonly iso2: string; readonly timezone: string };
 
 /** Raised for a stored value the port does not answer from yet; answers 500 (see the header). */
 class AppOpenPopupsGapError extends Error {
+  /** Value-free by construction (field names and codes), so the 500 log line may carry it. */
+  readonly logDetail: string;
   constructor(message: string) {
     super(message);
     this.name = "AppOpenPopupsGapError";
+    this.logDetail = this.message;
   }
 }
 
@@ -184,7 +187,7 @@ function storedPopups(doc: SetRow): unknown {
 }
 
 /** rowsFromDoc: every stored row, ordered; not capped (getActive caps after filtering). */
-function rowsFromDoc(doc: SetRow | null): AppOpenPopup[] {
+export function rowsFromDoc(doc: SetRow | null): AppOpenPopup[] {
   if (doc === null) return [];
   const popups = storedPopups(doc);
   const rows = Array.isArray(popups) ? (popups as StoredPopupRow[]) : [];
@@ -202,13 +205,13 @@ function bytesMatch(envelope: Uint8Array | null, name: MatchField, value: string
   throw new AppOpenPopupsGapError(`${name} repeats and only some occurrences match; the server's pick is not modelled`);
 }
 
-/** findOne({ [name]: value }): the first matching row in id order. */
-async function findSet(sql: SqlClient, name: MatchField, value: string): Promise<SetRow | null> {
+/** findOne({ [name]: value }): the first matching row in id order. GET /admin/app-open-popups (apps/admin-api) shares it. */
+export async function findSet(sql: SqlClient, name: MatchField, value: string): Promise<SetRow | null> {
   const { rows } = await sql.query<SetRow>(FIND_SQL[name], [value]);
   return rows.find((row) => row.matched || bytesMatch(row.extra_bson, name, value)) ?? null;
 }
 
-async function readThSet(sql: SqlClient): Promise<AppOpenPopup[]> {
+export async function readThSet(sql: SqlClient): Promise<AppOpenPopup[]> {
   const namedTh = await findSet(sql, "market", "TH");
   if (namedTh) return rowsFromDoc(namedTh);
   return rowsFromDoc(await findSet(sql, "key", APP_OPEN_POPUP_SET_KEY));
@@ -241,8 +244,8 @@ function registryText(row: RegistryRow, extras: ReadonlyMap<string, unknown>, na
   return typeof value === "string" ? value : UNDECODED;
 }
 
-/** list(): the rows' iso2 and timezone, or the compiled seed when there is no row. */
-async function listRegistry(sql: SqlClient): Promise<readonly RegistryEntry[]> {
+/** list(): the rows' iso2 and timezone, or the compiled seed when there is no row. The admin read (apps/admin-api) calls it with no fallback. */
+export async function listRegistry(sql: SqlClient): Promise<readonly RegistryEntry[]> {
   const { rows } = await sql.query<RegistryRow>(REGISTRY_SQL);
   if (rows.length === 0) return SEEDED_COUNTRIES;
   // find() deserializes every document, then list() calls String() on iso2,

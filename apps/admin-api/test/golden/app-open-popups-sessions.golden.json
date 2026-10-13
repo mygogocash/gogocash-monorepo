@@ -1,0 +1,401 @@
+{
+  "schema": "gogocash.golden-http.v1",
+  "op": "GET /admin/app-open-popups",
+  "env": {
+    "ADMIN_MCP_SESSION_ENABLED": "true",
+    "ADMIN_MCP_SESSION_GENERATION": "mcp-gen-1",
+    "ADMIN_NATIVE_SESSION_ENABLED": "true",
+    "ADMIN_NATIVE_SESSION_GENERATION": "native-gen-1",
+    "MAINTENANCE_MODE_ENABLED": "1"
+  },
+  "scenarios": [
+    {
+      "name": "std, with the native and MCP sessions on and maintenance mode on",
+      "now": "2026-10-01T03:04:05.678Z",
+      "collections": {
+        "useradmins": [
+          {
+            "_id": {
+              "$oid": "64f0c0ffee0000000000a001"
+            },
+            "email": "admin-64f0c0ffee0000000000a001@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-64f0c0ffee0000000000a001",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "viewer"
+          }
+        ],
+        "app_open_popup_sets": [
+          {
+            "_id": {
+              "$oid": "64f0c0ffee0000000000b001"
+            },
+            "key": "default",
+            "popups": [
+              {
+                "popup_id": "legacy-a",
+                "order": {
+                  "$numberInt": "1"
+                },
+                "image_desktop": "https://cdn.gogocash.co/app-open-popups/legacy-a-desktop.webp",
+                "image_mobile": "https://cdn.gogocash.co/app-open-popups/legacy-a-mobile.webp",
+                "link": "https://app.gogocash.co/quest",
+                "duration": "5",
+                "start_date": "",
+                "end_forever": true,
+                "end_date": "",
+                "enabled": true
+              },
+              {
+                "popup_id": "legacy-b",
+                "order": {
+                  "$numberInt": "2"
+                },
+                "image_desktop": "https://cdn.gogocash.co/app-open-popups/legacy-b-desktop.webp",
+                "image_mobile": "https://cdn.gogocash.co/app-open-popups/legacy-b-mobile.webp",
+                "link": "https://app.gogocash.co/quest",
+                "duration": "5",
+                "start_date": "",
+                "end_forever": true,
+                "end_date": "",
+                "enabled": true
+              }
+            ]
+          },
+          {
+            "_id": {
+              "$oid": "64f0c0ffee0000000000b002"
+            },
+            "key": "TH",
+            "market": "TH",
+            "popups": [
+              {
+                "popup_id": "th-c",
+                "order": {
+                  "$numberInt": "3"
+                },
+                "image_desktop": "https://cdn.gogocash.co/app-open-popups/th-c-desktop.webp",
+                "image_mobile": "https://cdn.gogocash.co/app-open-popups/th-c-mobile.webp",
+                "link": "https://app.gogocash.co/quest",
+                "duration": "5",
+                "start_date": "",
+                "end_forever": true,
+                "end_date": "",
+                "enabled": true
+              },
+              {
+                "popup_id": "th-a",
+                "order": {
+                  "$numberInt": "1"
+                },
+                "image_desktop": "https://cdn.gogocash.co/app-open-popups/th-a-desktop.webp",
+                "image_mobile": "https://cdn.gogocash.co/app-open-popups/th-a-mobile.webp",
+                "link": "https://app.gogocash.co/quest",
+                "duration": "5",
+                "start_date": "",
+                "end_forever": true,
+                "end_date": "",
+                "enabled": true
+              },
+              {
+                "popup_id": "th-off",
+                "order": {
+                  "$numberInt": "2"
+                },
+                "image_desktop": "https://cdn.gogocash.co/app-open-popups/th-off-desktop.webp",
+                "image_mobile": "https://cdn.gogocash.co/app-open-popups/th-off-mobile.webp",
+                "link": "https://app.gogocash.co/quest",
+                "duration": "5",
+                "start_date": "",
+                "end_forever": true,
+                "end_date": "",
+                "enabled": false
+              },
+              {
+                "popup_id": "th-b",
+                "order": {
+                  "$numberInt": "2"
+                },
+                "image_desktop": "https://cdn.gogocash.co/app-open-popups/th-b-desktop.webp",
+                "image_mobile": "https://cdn.gogocash.co/app-open-popups/th-b-mobile.webp",
+                "link": "https://app.gogocash.co/quest",
+                "duration": "5",
+                "start_date": "",
+                "end_forever": true,
+                "end_date": "",
+                "enabled": true
+              },
+              {
+                "popup_id": "th-ended",
+                "order": {
+                  "$numberInt": "4"
+                },
+                "image_desktop": "https://cdn.gogocash.co/app-open-popups/th-ended-desktop.webp",
+                "image_mobile": "https://cdn.gogocash.co/app-open-popups/th-ended-mobile.webp",
+                "link": "https://app.gogocash.co/quest",
+                "duration": "5",
+                "start_date": "",
+                "end_forever": false,
+                "end_date": "2020-01-01",
+                "enabled": true
+              },
+              {
+                "popup_id": "th-noart",
+                "order": {
+                  "$numberInt": "5"
+                },
+                "image_desktop": "",
+                "image_mobile": "",
+                "link": "https://app.gogocash.co/quest",
+                "duration": "5",
+                "start_date": "",
+                "end_forever": true,
+                "end_date": "",
+                "enabled": true
+              },
+              {
+                "popup_id": "th-future",
+                "order": {
+                  "$numberInt": "6"
+                },
+                "image_desktop": "https://cdn.gogocash.co/app-open-popups/th-future-desktop.webp",
+                "image_mobile": "https://cdn.gogocash.co/app-open-popups/th-future-mobile.webp",
+                "link": "https://app.gogocash.co/quest",
+                "duration": "5",
+                "start_date": "2099-01-01",
+                "end_forever": true,
+                "end_date": "",
+                "enabled": true
+              }
+            ]
+          },
+          {
+            "_id": {
+              "$oid": "64f0c0ffee0000000000b003"
+            },
+            "key": "VN",
+            "market": "VN",
+            "popups": [
+              {
+                "popup_id": "vn-1",
+                "order": {
+                  "$numberInt": "1"
+                },
+                "image_desktop": "https://cdn.gogocash.co/app-open-popups/vn-1-desktop.webp",
+                "image_mobile": "https://cdn.gogocash.co/app-open-popups/vn-1-mobile.webp",
+                "link": "https://app.gogocash.co/quest",
+                "duration": "5",
+                "start_date": "",
+                "end_forever": true,
+                "end_date": "",
+                "enabled": true
+              }
+            ]
+          }
+        ]
+      },
+      "exchanges": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/admin/app-open-popups",
+            "headers": {},
+            "auth": {
+              "admin": {
+                "sub": "64f0c0ffee0000000000a001",
+                "role": "viewer",
+                "session_channel": "native",
+                "session_generation": "native-gen-1"
+              }
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "content-length": "1967",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"7af-2eKLtFugNp34oLFsHvYiarNsO5o\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"popups\":[{\"id\":\"th-a\",\"order\":1,\"imageDesktop\":\"https://cdn.gogocash.co/app-open-popups/th-a-desktop.webp\",\"imageMobile\":\"https://cdn.gogocash.co/app-open-popups/th-a-mobile.webp\",\"link\":\"https://app.gogocash.co/quest\",\"duration\":\"5\",\"startDate\":\"\",\"endForever\":true,\"endDate\":\"\",\"enabled\":true},{\"id\":\"th-off\",\"order\":2,\"imageDesktop\":\"https://cdn.gogocash.co/app-open-popups/th-off-desktop.webp\",\"imageMobile\":\"https://cdn.gogocash.co/app-open-popups/th-off-mobile.webp\",\"link\":\"https://app.gogocash.co/quest\",\"duration\":\"5\",\"startDate\":\"\",\"endForever\":true,\"endDate\":\"\",\"enabled\":false},{\"id\":\"th-b\",\"order\":2,\"imageDesktop\":\"https://cdn.gogocash.co/app-open-popups/th-b-desktop.webp\",\"imageMobile\":\"https://cdn.gogocash.co/app-open-popups/th-b-mobile.webp\",\"link\":\"https://app.gogocash.co/quest\",\"duration\":\"5\",\"startDate\":\"\",\"endForever\":true,\"endDate\":\"\",\"enabled\":true},{\"id\":\"th-c\",\"order\":3,\"imageDesktop\":\"https://cdn.gogocash.co/app-open-popups/th-c-desktop.webp\",\"imageMobile\":\"https://cdn.gogocash.co/app-open-popups/th-c-mobile.webp\",\"link\":\"https://app.gogocash.co/quest\",\"duration\":\"5\",\"startDate\":\"\",\"endForever\":true,\"endDate\":\"\",\"enabled\":true},{\"id\":\"th-ended\",\"order\":4,\"imageDesktop\":\"https://cdn.gogocash.co/app-open-popups/th-ended-desktop.webp\",\"imageMobile\":\"https://cdn.gogocash.co/app-open-popups/th-ended-mobile.webp\",\"link\":\"https://app.gogocash.co/quest\",\"duration\":\"5\",\"startDate\":\"\",\"endForever\":false,\"endDate\":\"2020-01-01\",\"enabled\":true},{\"id\":\"th-noart\",\"order\":5,\"imageDesktop\":\"\",\"imageMobile\":\"\",\"link\":\"https://app.gogocash.co/quest\",\"duration\":\"5\",\"startDate\":\"\",\"endForever\":true,\"endDate\":\"\",\"enabled\":true},{\"id\":\"th-future\",\"order\":6,\"imageDesktop\":\"https://cdn.gogocash.co/app-open-popups/th-future-desktop.webp\",\"imageMobile\":\"https://cdn.gogocash.co/app-open-popups/th-future-mobile.webp\",\"link\":\"https://app.gogocash.co/quest\",\"duration\":\"5\",\"startDate\":\"2099-01-01\",\"endForever\":true,\"endDate\":\"\",\"enabled\":true}]}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/admin/app-open-popups?market=VN",
+            "headers": {},
+            "auth": {
+              "admin": {
+                "sub": "64f0c0ffee0000000000a001",
+                "role": "viewer",
+                "session_channel": "native",
+                "session_generation": "native-gen-1"
+              }
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "content-length": "299",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"12b-Ujbdpe6d1kwuKSTu+Fo++QzxHBI\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"popups\":[{\"id\":\"vn-1\",\"order\":1,\"imageDesktop\":\"https://cdn.gogocash.co/app-open-popups/vn-1-desktop.webp\",\"imageMobile\":\"https://cdn.gogocash.co/app-open-popups/vn-1-mobile.webp\",\"link\":\"https://app.gogocash.co/quest\",\"duration\":\"5\",\"startDate\":\"\",\"endForever\":true,\"endDate\":\"\",\"enabled\":true}]}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/admin/app-open-popups",
+            "headers": {},
+            "auth": {
+              "admin": {
+                "sub": "64f0c0ffee0000000000a001",
+                "role": "viewer",
+                "session_channel": "mcp",
+                "session_generation": "mcp-gen-1"
+              }
+            }
+          },
+          "response": {
+            "status": 403,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "content-length": "141",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"8d-nveCgj7EhWoHD+pV/7mj9IQQdx8\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"statusCode\":403,\"message\":\"This admin MCP read is not allowlisted.\",\"timestamp\":\"2026-10-01T03:04:05.678Z\",\"path\":\"/admin/app-open-popups\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/admin/app-open-popups?market=ZZ",
+            "headers": {},
+            "auth": {
+              "admin": {
+                "sub": "64f0c0ffee0000000000a001",
+                "role": "viewer",
+                "session_channel": "mcp",
+                "session_generation": "mcp-gen-1"
+              }
+            }
+          },
+          "response": {
+            "status": 403,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "content-length": "159",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"9f-ZQlVXrFhmzpqNoeLo7IPIVCgTWo\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"statusCode\":403,\"message\":\"This admin MCP read is not allowlisted.\",\"timestamp\":\"2026-10-01T03:04:05.678Z\",\"path\":\"/admin/app-open-popups?market=[redacted]\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/admin/app-open-popups",
+            "headers": {},
+            "auth": {
+              "admin": {
+                "sub": "64f0c0ffee0000000000a001",
+                "role": "viewer"
+              }
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "content-length": "1967",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"7af-2eKLtFugNp34oLFsHvYiarNsO5o\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"popups\":[{\"id\":\"th-a\",\"order\":1,\"imageDesktop\":\"https://cdn.gogocash.co/app-open-popups/th-a-desktop.webp\",\"imageMobile\":\"https://cdn.gogocash.co/app-open-popups/th-a-mobile.webp\",\"link\":\"https://app.gogocash.co/quest\",\"duration\":\"5\",\"startDate\":\"\",\"endForever\":true,\"endDate\":\"\",\"enabled\":true},{\"id\":\"th-off\",\"order\":2,\"imageDesktop\":\"https://cdn.gogocash.co/app-open-popups/th-off-desktop.webp\",\"imageMobile\":\"https://cdn.gogocash.co/app-open-popups/th-off-mobile.webp\",\"link\":\"https://app.gogocash.co/quest\",\"duration\":\"5\",\"startDate\":\"\",\"endForever\":true,\"endDate\":\"\",\"enabled\":false},{\"id\":\"th-b\",\"order\":2,\"imageDesktop\":\"https://cdn.gogocash.co/app-open-popups/th-b-desktop.webp\",\"imageMobile\":\"https://cdn.gogocash.co/app-open-popups/th-b-mobile.webp\",\"link\":\"https://app.gogocash.co/quest\",\"duration\":\"5\",\"startDate\":\"\",\"endForever\":true,\"endDate\":\"\",\"enabled\":true},{\"id\":\"th-c\",\"order\":3,\"imageDesktop\":\"https://cdn.gogocash.co/app-open-popups/th-c-desktop.webp\",\"imageMobile\":\"https://cdn.gogocash.co/app-open-popups/th-c-mobile.webp\",\"link\":\"https://app.gogocash.co/quest\",\"duration\":\"5\",\"startDate\":\"\",\"endForever\":true,\"endDate\":\"\",\"enabled\":true},{\"id\":\"th-ended\",\"order\":4,\"imageDesktop\":\"https://cdn.gogocash.co/app-open-popups/th-ended-desktop.webp\",\"imageMobile\":\"https://cdn.gogocash.co/app-open-popups/th-ended-mobile.webp\",\"link\":\"https://app.gogocash.co/quest\",\"duration\":\"5\",\"startDate\":\"\",\"endForever\":false,\"endDate\":\"2020-01-01\",\"enabled\":true},{\"id\":\"th-noart\",\"order\":5,\"imageDesktop\":\"\",\"imageMobile\":\"\",\"link\":\"https://app.gogocash.co/quest\",\"duration\":\"5\",\"startDate\":\"\",\"endForever\":true,\"endDate\":\"\",\"enabled\":true},{\"id\":\"th-future\",\"order\":6,\"imageDesktop\":\"https://cdn.gogocash.co/app-open-popups/th-future-desktop.webp\",\"imageMobile\":\"https://cdn.gogocash.co/app-open-popups/th-future-mobile.webp\",\"link\":\"https://app.gogocash.co/quest\",\"duration\":\"5\",\"startDate\":\"2099-01-01\",\"endForever\":true,\"endDate\":\"\",\"enabled\":true}]}"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

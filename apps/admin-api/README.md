@@ -6,18 +6,20 @@ The Worker cannot be deployed yet. Its Hyperdrive binding to the `admin_rw` prev
 
 ## What it serves
 
-No ops yet. The W1 S2 read lanes each add one `adminRoute(op, handler)` to `src/app.ts`, in Nest's registration order. Each must answer with the same status, body bytes and headers as the Nest handler it replaces.
+The eight W1 S2 reads, each one `adminRoute(op, handler)` in `src/w1/`, registered in `src/app.ts` in Nest's registration order (`test/routes.spec.ts` pins the list). Each answers with the same status, body bytes and headers as the Nest handler it replaces: its PGlite specs and its golden replay (`test/<op>.golden.spec.ts`, recorded from the real Nest app) prove it. None applies a geo-scope Nest does not apply.
 
-| Op | Manifest index | Port of |
-| --- | --- | --- |
-| `GET /admin/countries` | 78 | `AdminCountriesController.list` |
-| `GET /admin/app-open-popups` | 279 | `AppOpenPopupAdminController.list` |
-| `GET /admin/auth-provider-availability` | 282 | `AdminAuthProviderAvailabilityController.read` |
-| `GET /admin/app-chrome` | 285 | `AdminAppChromeController.read` |
-| `GET /admin/home-layout` | 288 | `AdminHomeLayoutController.read` |
-| `GET /admin/landing-rails` | 307 | `AdminController.getLandingRails` |
-| `GET /admin/flash-sales` | 583 | `FlashSaleAdminController.list` |
-| `GET /admin/floating-widget/{market}` | 589 | `FloatingWidgetAdminController.getSet` |
+| Op | Manifest index | Port of | Module |
+| --- | --- | --- | --- |
+| `GET /admin/countries` | 78 | `AdminCountriesController.list` | `src/w1/countries.ts` (customer-api's `listCountries`) |
+| `GET /admin/app-open-popups` | 279 | `AppOpenPopupAdminController.list` | `src/w1/app-open-popups.ts` |
+| `GET /admin/auth-provider-availability` | 282 | `AdminAuthProviderAvailabilityController.read` | `src/w1/auth-provider-availability.ts` |
+| `GET /admin/app-chrome` | 285 | `AdminAppChromeController.read` | `src/w1/app-chrome.ts` |
+| `GET /admin/home-layout` | 288 | `AdminHomeLayoutController.read` | `src/w1/home-layout.ts` |
+| `GET /admin/landing-rails` | 307 | `AdminController.getLandingRails` | `src/w1/landing-rails.ts` (a found Offer answers 503 until lane 17b) |
+| `GET /admin/flash-sales` | 583 | `FlashSaleAdminController.list` | `src/w1/flash-sales.ts` |
+| `GET /admin/floating-widget/{market}` | 589 | `FloatingWidgetAdminController.getSet` | `src/w1/floating-widget.ts` |
+
+The shared readers stay in `apps/customer-api/src/w1/`, which both Workers import, so one SQL and one row mapping serve the public and the admin route.
 
 ## How a request is served
 
@@ -103,3 +105,7 @@ The security review of this pipeline (PR #3456, 2026-10-13) found no Critical or
 8. **Client forwarding headers reach handlers** (security review L6). Before the app sees a request, `src/serve.ts:40-49` removes only `cookie`, `cf-*` and `x-middleware-*`. On the way to Nest, the gateway also drops hop-by-hop headers and the proxy headers a client can forge (`SPOOFABLE_HEADERS`: `x-real-ip`, `x-forwarded-for`, `forwarded`, `true-client-ip` and four more), then pins `x-real-ip` and `x-forwarded-for` to the staff member's IP (`infra/cloudflare/gateway/gateway.mjs:59-69`, `:173-177`, `:210-226`). No handler reads these headers today: in Nest only RateLimitGuard does, and the kernel answers 500 for any op that carries it (`packages/workers-kernel/src/admin/authorize.ts:44-53`). Owner: W1 S3 makes `serve.ts` rebuild the headers as the gateway's `rebuildHeaders` does, before any handler reads a request header.
 9. **Revocation settings live on both Nest and the Worker** (security review L7). The Worker reads `JWT_ADMIN_SECRET` and the `ADMIN_NATIVE_SESSION_*` and `ADMIN_MCP_SESSION_*` settings from its own bindings (`src/serve.ts:60`, `packages/workers-kernel/src/nest-claims.ts:165-178`). Nest reads the same names from `process.env` (`apps/api/src/admin/jwt-auth-admin.guard.ts:102-104`, `:138-162`). Rotating the secret, or bumping a session generation, on one side only leaves the other side accepting the tokens the change was meant to revoke. Today the Worker's vars are empty (`wrangler.preview.jsonc`), so its native and MCP sessions are off and fail closed. Owner: W1 S5's rotation runbook changes `JWT_ADMIN_SECRET` and each session generation on Nest and on the Worker in one step, then runs a smoke check that a token issued before the change is refused by both.
 10. **A stopped bridge whose last group runs ahead of the database clock can reopen the gate** (found while fixing L1; not in the security review). Once the bridge stops, the gate passes only while the lag is between -1 s and 5 s. With the last group stamped `s` ahead of the database clock, that window runs from `s` - 1 s to `s` + 5 s after the group was written, each bound to within the one-second cut of the stamp. For `s` above 1 s, a revocation the bridge never applied is therefore refused for the first `s` - 1 s, then served for 6 s (`packages/db/src/ddl/admin-session.ts:230-233`, `apps/admin-api/src/admin/freshness.ts:38`). A crash that writes no halt leaves the state `STREAMING`, so the gate cannot see the stop. Owner: W1 S4. Either the bridge halts (a `HALTED` store, as its other halts do) when it commits a group stamped more than `ADMIN_CLOCK_SKEW_MS` ahead of the database clock, or the heartbeat in item 1 is stamped on the database clock, so the gate ages it without Mongo's clock.
+11. **Natural order.** Every `find()` with no sort reads in `_id` order (`ORDER BY id COLLATE "C"`), which equals Mongo's natural order for server-generated ids (customer-api README gap 3). A census before each flip confirms it (W1 design risk 13).
+12. **Fidelity columns (W1 Gate-1 Q8).** Against the shipped roles, `admin_rw` has no table `SELECT` at all, only `EXECUTE` on the session snapshot (`packages/db/roles/roles.sql`), so every one of these reads fails closed with a 500 until S4's SECURITY DEFINER read functions exist; those must also cover the `catalog.offers` lookup landing-rails makes. The read SQL selects codec and fidelity columns (`_extra`, `_extra_ejson`, `_extra_bson`, `<f>_ejson`) that `admin_rw` is not granted. PGlite runs as its owner, so S2 is unaffected; S4 wraps each read in a SECURITY DEFINER function before S5 shadows it.
+13. **Values Nest prints but the port cannot reproduce answer 503, never a guess:** flash-sale starts that are not dates, repeated sort or filter fields and opaque item values (`src/w1/flash-sales-rows.ts`), and a found Offer document on landing rails until the hydrated-Offer serializer lands. Mongoose writes none of them; a census before each flip confirms it.
+14. **Inherited from customer-api's readers** (its README gaps 5–8): a value the bridge keeps only in the extras is read as Nest reads it where the reader decodes extras, and as missing where it reads typed columns only (the countries registry). Each op's spec pins its cases. The countries reader (`apps/customer-api/src/w1/countries.ts`, used by `GET /admin/countries` and `GET /admin/app-chrome`) is the one reader that answers a guess instead of failing closed for a value kept only in the extras (pinned by `test/w1-countries.spec.ts` W4–W6); it reads extras as `listRegisteredCodes` does, or refuses, before S5.

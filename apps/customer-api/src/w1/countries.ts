@@ -50,7 +50,8 @@ function stored<K extends keyof CountryRow>(row: CountryRow, field: K): CountryR
   return row._null_present?.includes(field) ? null : undefined;
 }
 
-async function listCountries(sql: SqlClient): Promise<{ countries: CountryView[] }> {
+// Also serves GET /admin/countries and GET /admin/app-chrome (apps/admin-api): both call CountriesService.list().
+export async function listCountries(sql: SqlClient): Promise<{ countries: CountryView[] }> {
   const { rows } = await sql.query<CountryRow>(LIST_SQL);
   if (rows.length === 0) {
     return { countries: SEEDED_COUNTRIES.map((country) => ({ ...country })) };

@@ -13,9 +13,12 @@ import { decodeValue, elementName, fromCanonicalEjson, isDbRefShaped, stringCont
 
 /** A cell the bridge could not have written. Answering from it would be a guess, so the route answers 500. */
 export class StoredValueError extends Error {
+  /** Value-free by construction (field names and codes), so the 500 log line may carry it. */
+  readonly logDetail: string;
   constructor(what: string) {
     super(`${what} is not in any shape the bridge writes`);
     this.name = "StoredValueError";
+    this.logDetail = this.message;
   }
 }
 

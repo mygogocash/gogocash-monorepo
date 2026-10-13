@@ -128,7 +128,8 @@ function storedLayout(market: string, row: LayoutRow): HomeLayoutView {
   };
 }
 
-async function readMarket(sql: SqlClient, market: string): Promise<HomeLayoutView> {
+// Also serves GET /admin/home-layout (apps/admin-api): getAdminLayout calls the same readMarket.
+export async function readMarket(sql: SqlClient, market: string): Promise<HomeLayoutView> {
   const { rows } = await sql.query<LayoutRow>(READ_SQL, [market]);
   for (const row of rows) {
     // Every candidate's envelope is checked, so a row the bridge did not write fails closed.
