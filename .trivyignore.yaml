@@ -61,8 +61,9 @@ vulnerabilities:
       Reachability re-derived from package-lock.json, every workspace and
       every image a Trivy step scans with this file: the only copy is
       pkg:npm/braces@3.0.3, required by micromatch and by chokidar 3.6.0.
-      micromatch is required only by fast-glob (through globby, through the
-      root devDependency repomix) and by metro-file-map and
+      micromatch is required only by fast-glob and globby (both through the
+      root devDependency repomix; globby 16.2.4 also calls it directly on
+      ignore-file patterns) and by metro-file-map and
       @expo/metro-file-map (Metro and Expo CLI tooling for apps/app);
       chokidar 3.6.0 serves firebase-tools, an apps/admin devDependency.
       Every caller passes braces a glob pattern from developer configuration,
@@ -81,7 +82,7 @@ vulnerabilities:
       runtime holds only the static export, and the sync-bridge, ops-run,
       migration-loader and migration-compare images install only named
       workspaces with npm ci --omit=dev, none of which reaches it. prettier
-      3.9.8 and vite 8.3.2 also bundle braces 3.0.3 source that Trivy cannot
+      3.9.9 and vite 8.3.3 also bundle braces 3.0.3 source that Trivy cannot
       see: @react-email/render loads only prettier/standalone and
       prettier/plugins/html, which do not contain it, and vite is present
       only for vitest. The mechanical pins live in

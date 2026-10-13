@@ -202,10 +202,13 @@ test("npm policy > every retained install surface follows the root packageManage
 });
 
 test("npm policy > dependency install scripts are explicitly reviewed", () => {
+  // @swc/core moved 1.16.2 -> 1.16.13 in #3458. Its postinstall is still
+  // `node postinstall.js`, and that file is byte-identical in both tarballs,
+  // so the approval moves with the version.
   assert.deepEqual(manifest.allowScripts, {
     "@firebase/util": false,
     "@scarf/scarf": false,
-    "@swc/core@1.16.2": true,
+    "@swc/core@1.16.13": true,
     "bcrypt@6.0.0": true,
     "core-js": false,
     "fsevents@2.3.2 || 2.3.3": true,
@@ -254,9 +257,11 @@ test("manifest > csv-parse > override pins the patched floor", () => {
     "$csv-parse",
     "csv-parse must be overridden from the root pin so firebase-tools cannot keep 5.6.0",
   );
+  // 7.0.2 is the GHSA-8cw4-87c7-c6xx fix; #3458 moved the exact pin to the
+  // 7.0.3 patch on the same fixed line. The lockfile floor above stays 7.0.2.
   assert.equal(
     manifest.devDependencies?.["csv-parse"],
-    "7.0.2",
+    "7.0.3",
     "root csv-parse pin must stay on the GHSA-8cw4-87c7-c6xx patched release",
   );
 });
@@ -708,9 +713,9 @@ const OVERRIDE_EXPLAINED = [
   {
     requiredBy: "node_modules/@nestjs/swagger",
     dependency: "js-yaml",
-    wants: "5.4.1",
+    wants: "5.4.2",
     reason:
-      "@nestjs/swagger 12.0.1 pins js-yaml to exactly 5.4.1. The root override keeps the 5.x line on ^5.2.2 so a regeneration cannot drop below the Dependabot #68 floor (5.2.1 flow-collection exponential parse). Deleting the override lets swagger's exact pin drive the tree.",
+      "@nestjs/swagger 12.0.2 pins js-yaml to exactly 5.4.2 (12.0.1 pinned 5.4.1). The root override keeps the 5.x line on ^5.2.2 so a regeneration cannot drop below the Dependabot #68 floor (5.2.1 flow-collection exponential parse). Deleting the override lets swagger's exact pin drive the tree.",
   },
   {
     requiredBy: "node_modules/miniflare",

@@ -353,11 +353,17 @@ test("only glob tooling depends on braces", () => {
     ["node_modules/chokidar", "node_modules/micromatch"],
     "a new braces dependent may expand request data; re-derive reachability before keeping the waiver",
   );
+  // globby 16.2.4 (repomix 1.18.1 requires ^16.2.4, #3458) also imports
+  // micromatch directly: its ignore-file pruning calls micromatch.isMatch on
+  // the caller's ignore patterns. globby already reached braces through
+  // fast-glob, and its only dependent is still repomix (asserted below), so
+  // the set of callers that can hand braces a pattern is unchanged.
   assert.deepEqual(
     dependentsOf(packages, "micromatch"),
     [
       "node_modules/@expo/metro-file-map",
       "node_modules/fast-glob",
+      "node_modules/globby",
       "node_modules/metro-file-map",
     ],
     "a new micromatch dependent changes who can hand braces a pattern",
