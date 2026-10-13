@@ -1,0 +1,22 @@
+// gogocash-admin-api, preview lane (migration Route A, W1 S2). The
+// role-gated admin ops moved off Nest, reached only through the gateway.
+//
+// Not deployable yet, on purpose: the Hyperdrive binding to the admin_rw
+// PlanetScale preview role (A1.19) and the JWT_ADMIN_SECRET Worker secret
+// arrive in W1 S5. Without either, every call is a 503 (src/serve.ts), so
+// nothing can read a database it was not given. No route, no workers.dev and
+// no preview URLs: the gateway's service binding calls the AdminUpstream
+// entrypoint (src/worker.ts), and only for the ops owners.json gives it.
+// Vars are Nest's settings for this environment (env-parity.json); unset is
+// Nest's default (off).
+{
+  "name": "gogocash-admin-api-preview",
+  "main": "./src/worker.ts",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "placement": { "region": "aws:ap-southeast-1" },
+  "observability": { "enabled": false },
+  "vars": {}
+}
