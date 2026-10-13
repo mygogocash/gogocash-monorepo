@@ -239,6 +239,21 @@ jobs:
               - 'apps/api/src/admin/admin-native-write-capability.ts'
               - 'apps/api/src/admin/admin-mcp-write.ts'
               - 'apps/api/src/common/maintenance-mode.ts'
+              # Nest sources the W1 S2 read lanes' parity specs read or import
+              # (ci-workflows.test.mjs walks admin-api's specs).
+              - 'apps/api/src/admin/admin-merchandising.service.ts'
+              - 'apps/api/src/admin/scope/admin-scope.service.ts'
+              - 'apps/api/src/auth-provider-availability/auth-provider-availability.service.ts'
+              - 'apps/api/src/countries/countries.service.ts'
+              - 'apps/api/src/flash-sale/dto/flash-sale-campaign.dto.ts'
+              - 'apps/api/src/flash-sale/flash-sale-admin.service.ts'
+              - 'apps/api/src/flash-sale/flash-sale-items.ts'
+              - 'apps/api/src/flash-sale/flash-sale.module.ts'
+              - 'apps/api/src/floating-widget/floating-widget.mapping.ts'
+              - 'apps/api/src/floating-widget/floating-widget.service.ts'
+              - 'apps/api/src/home-layout/home-layout.service.ts'
+              - 'apps/api/src/offer/landing-rail.contract.ts'
+              - 'apps/api/src/offer/top-brand.contract.ts'
             mcp:
               - 'packages/gototrack-mcp/**'
               - 'packages/admin-mcp/**'
@@ -402,6 +417,9 @@ jobs:
               # pin; it follows the bridge's checkpoint store outside admin-api.
               - 'apps/admin-api/**'
               - 'apps/sync-bridge/src/state/store.ts'
+              # Nest sources the W1 S2 read lanes' specs import: the walk follows them.
+              - 'apps/api/src/offer/landing-rail.contract.ts'
+              - 'apps/api/src/offer/top-brand.contract.ts'
 
   # The api gates run as three parallel jobs: serialized they were the
   # longest job in CI (~118s); split, wall clock tracks the slowest leg.

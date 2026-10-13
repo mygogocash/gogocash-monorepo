@@ -138,6 +138,20 @@ touched '^apps/api/src/admin/session/' && PACKAGES=1
 touched '^apps/api/src/admin/admin-native-write-capability\.ts$' && PACKAGES=1
 touched '^apps/api/src/admin/admin-mcp-write\.ts$' && PACKAGES=1
 touched '^apps/api/src/common/maintenance-mode\.ts$' && PACKAGES=1
+# Nest sources the W1 S2 read lanes' parity specs read or import (as ci.yml's packages filter).
+touched '^apps/api/src/admin/admin-merchandising\.service\.ts$' && PACKAGES=1
+touched '^apps/api/src/admin/scope/admin-scope\.service\.ts$' && PACKAGES=1
+touched '^apps/api/src/auth-provider-availability/auth-provider-availability\.service\.ts$' && PACKAGES=1
+touched '^apps/api/src/countries/countries\.service\.ts$' && PACKAGES=1
+touched '^apps/api/src/flash-sale/dto/flash-sale-campaign\.dto\.ts$' && PACKAGES=1
+touched '^apps/api/src/flash-sale/flash-sale-admin\.service\.ts$' && PACKAGES=1
+touched '^apps/api/src/flash-sale/flash-sale-items\.ts$' && PACKAGES=1
+touched '^apps/api/src/flash-sale/flash-sale\.module\.ts$' && PACKAGES=1
+touched '^apps/api/src/floating-widget/floating-widget\.mapping\.ts$' && PACKAGES=1
+touched '^apps/api/src/floating-widget/floating-widget\.service\.ts$' && PACKAGES=1
+touched '^apps/api/src/home-layout/home-layout\.service\.ts$' && PACKAGES=1
+touched '^apps/api/src/offer/landing-rail\.contract\.ts$' && PACKAGES=1
+touched '^apps/api/src/offer/top-brand\.contract\.ts$' && PACKAGES=1
 
 # ops-run (#3042) is the only path for Gate-2 database writes. Its unit tests
 # use a recording fake database, so they are cheap; the rs0 suites need a
@@ -370,6 +384,9 @@ touched '^apps/sync-bridge/src/sql/client\.ts$' && CI_WORKFLOWS=1
 # The same walk over admin-api, which follows the bridge's checkpoint store.
 touched '^apps/admin-api/' && CI_WORKFLOWS=1
 touched '^apps/sync-bridge/src/state/store\.ts$' && CI_WORKFLOWS=1
+# Nest sources the W1 S2 read lanes' specs import (as ci.yml's workflows filter).
+touched '^apps/api/src/offer/landing-rail\.contract\.ts$' && CI_WORKFLOWS=1
+touched '^apps/api/src/offer/top-brand\.contract\.ts$' && CI_WORKFLOWS=1
 
 if touched "$ROOT_CONFIG" || touched '^cloudbuild/'; then
   say 'root/build config changed — gating every workspace'
