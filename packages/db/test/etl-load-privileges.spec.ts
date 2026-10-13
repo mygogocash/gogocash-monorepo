@@ -205,7 +205,9 @@ describe("etl-load window on PGlite after roles.sql", () => {
     await db.exec(`
       CREATE TABLE sync.checkpoint (
         id smallint PRIMARY KEY,
-        state text NOT NULL
+        state text NOT NULL,
+        caught_up_at timestamptz,
+        caught_up_through bigint CHECK (caught_up_through >= 0)
       );
     `);
     await execSql(db, ROLES_SQL);

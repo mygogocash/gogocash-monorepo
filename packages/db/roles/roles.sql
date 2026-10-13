@@ -367,10 +367,13 @@ BEGIN
     GRANT SELECT ("id", "email", "username", "role", "session_version", "session_version__t", "session_version_neg_zero", "scope_state", "scope_ejson", "_null_present", "_extra_ejson", "_extra_bson") ON identity.useradmins TO admin_fn_owner;
   END IF;
   IF to_regclass('sync.checkpoint') IS NOT NULL THEN
-    GRANT SELECT ("id", "state") ON sync.checkpoint TO admin_fn_owner;
+    GRANT SELECT ("id", "state", "caught_up_at") ON sync.checkpoint TO admin_fn_owner;
   END IF;
-  IF to_regclass('sync.checkpoint_history') IS NOT NULL THEN
-    GRANT SELECT ("seq", "group_max_cluster_time") ON sync.checkpoint_history TO admin_fn_owner;
+  IF to_regclass('sync.forward_pause') IS NOT NULL THEN
+    GRANT SELECT ("ns") ON sync.forward_pause TO admin_fn_owner;
+  END IF;
+  IF to_regclass('sync.ownership') IS NOT NULL THEN
+    GRANT SELECT ("ns") ON sync.ownership TO admin_fn_owner;
   END IF;
   IF to_regclass('app_config.admin_regions') IS NOT NULL THEN
     GRANT SELECT ("id", "slug", "label", "countryCodes_state", "countryCodes_ejson", "_null_present", "_extra_ejson", "_extra_bson") ON app_config.admin_regions TO admin_fn_owner;
@@ -378,9 +381,156 @@ BEGIN
   IF to_regclass('identity.admin_roles') IS NOT NULL THEN
     GRANT SELECT ("id", "roleId", "system", "permissions_state", "permissions_ejson", "_null_present", "_extra_ejson", "_extra_bson") ON identity.admin_roles TO admin_fn_owner;
   END IF;
+  IF to_regclass('app_config.countries') IS NOT NULL THEN
+    GRANT SELECT ("id", "iso2", "name", "timezone", "locale_ids_ejson", "payout_rails_ejson", "fee_lane", "updated_at", "updated_by", "_null_present", "_extra_ejson", "_extra_bson") ON app_config.countries TO admin_fn_owner;
+  END IF;
+  IF to_regclass('app_config.market_home_layout') IS NOT NULL THEN
+    GRANT SELECT ("id", "market", "_extra", "_extra_bson", "modules", "modules_state", "updated_at", "updated_by", "_extra_ejson") ON app_config.market_home_layout TO admin_fn_owner;
+  END IF;
+  IF to_regclass('app_config.auth_provider_availability') IS NOT NULL THEN
+    GRANT SELECT ("id", "platform", "provider", "market", "enabled", "_extra", "_extra_ejson", "_extra_bson") ON app_config.auth_provider_availability TO admin_fn_owner;
+  END IF;
+  IF to_regclass('app_config.app_open_popup_sets') IS NOT NULL THEN
+    GRANT SELECT ("id", "market", "popups_ejson", "popups_state", "_extra", "_extra_ejson", "_extra_bson", "key") ON app_config.app_open_popup_sets TO admin_fn_owner;
+  END IF;
+  IF to_regclass('app_config.floating_widget_sets') IS NOT NULL THEN
+    GRANT SELECT ("id", "key", "widgets_state", "widgets_ejson", "_extra_ejson", "_extra_bson") ON app_config.floating_widget_sets TO admin_fn_owner;
+  END IF;
+  IF to_regclass('app_config.market_app_chrome') IS NOT NULL THEN
+    GRANT SELECT ("id", "market", "slot", "destination", "badge", "updated_at", "updated_by", "_null_present", "_extra_ejson", "_extra_bson") ON app_config.market_app_chrome TO admin_fn_owner;
+  END IF;
+  IF to_regclass('app_config.flash_sale_campaigns') IS NOT NULL THEN
+    GRANT SELECT ("id", "market", "title", "subtitle", "enabled", "starts_at", "ends_at", "createdAt", "updatedAt", "appearance_ejson", "appearance_state", "items_ejson", "items_state", "_extra_ejson", "_extra_bson") ON app_config.flash_sale_campaigns TO admin_fn_owner;
+  END IF;
+  IF to_regclass('app_config.landingrailconfigs') IS NOT NULL THEN
+    GRANT SELECT ("id", "railId", "title", "emoji", "link", "cardVariant", "position", "position__t", "enabled", "brands_ejson", "brands_state", "brandsDesktop_ejson", "brandsDesktop_state", "brandsMobile_ejson", "brandsMobile_state", "_null_present", "_extra_ejson", "_extra_bson", "market", "_extra") ON app_config.landingrailconfigs TO admin_fn_owner;
+  END IF;
+  IF to_regclass('catalog.offers') IS NOT NULL THEN
+    GRANT SELECT ("id") ON catalog.offers TO admin_fn_owner;
+  END IF;
   IF to_regprocedure('identity.admin_session_snapshot(text)') IS NOT NULL THEN
     BEGIN
       GRANT EXECUTE ON FUNCTION identity.admin_session_snapshot(text) TO admin_rw;
+    EXCEPTION
+      WHEN insufficient_privilege THEN
+        NULL;
+    END;
+  END IF;
+  IF to_regprocedure('app_config.countries__list()') IS NOT NULL THEN
+    BEGIN
+      GRANT EXECUTE ON FUNCTION app_config.countries__list() TO admin_rw;
+    EXCEPTION
+      WHEN insufficient_privilege THEN
+        NULL;
+    END;
+  END IF;
+  IF to_regprocedure('app_config.countries__registry()') IS NOT NULL THEN
+    BEGIN
+      GRANT EXECUTE ON FUNCTION app_config.countries__registry() TO admin_rw;
+    EXCEPTION
+      WHEN insufficient_privilege THEN
+        NULL;
+    END;
+  END IF;
+  IF to_regprocedure('app_config.countries__registered_codes()') IS NOT NULL THEN
+    BEGIN
+      GRANT EXECUTE ON FUNCTION app_config.countries__registered_codes() TO admin_rw;
+    EXCEPTION
+      WHEN insufficient_privilege THEN
+        NULL;
+    END;
+  END IF;
+  IF to_regprocedure('app_config.market_home_layout__read_market(text)') IS NOT NULL THEN
+    BEGIN
+      GRANT EXECUTE ON FUNCTION app_config.market_home_layout__read_market(text) TO admin_rw;
+    EXCEPTION
+      WHEN insufficient_privilege THEN
+        NULL;
+    END;
+  END IF;
+  IF to_regprocedure('app_config.auth_provider_availability__rows()') IS NOT NULL THEN
+    BEGIN
+      GRANT EXECUTE ON FUNCTION app_config.auth_provider_availability__rows() TO admin_rw;
+    EXCEPTION
+      WHEN insufficient_privilege THEN
+        NULL;
+    END;
+  END IF;
+  IF to_regprocedure('app_config.app_open_popup_sets__find_by_market(text)') IS NOT NULL THEN
+    BEGIN
+      GRANT EXECUTE ON FUNCTION app_config.app_open_popup_sets__find_by_market(text) TO admin_rw;
+    EXCEPTION
+      WHEN insufficient_privilege THEN
+        NULL;
+    END;
+  END IF;
+  IF to_regprocedure('app_config.app_open_popup_sets__find_by_key(text)') IS NOT NULL THEN
+    BEGIN
+      GRANT EXECUTE ON FUNCTION app_config.app_open_popup_sets__find_by_key(text) TO admin_rw;
+    EXCEPTION
+      WHEN insufficient_privilege THEN
+        NULL;
+    END;
+  END IF;
+  IF to_regprocedure('app_config.floating_widget_sets__find_by_key(text)') IS NOT NULL THEN
+    BEGIN
+      GRANT EXECUTE ON FUNCTION app_config.floating_widget_sets__find_by_key(text) TO admin_rw;
+    EXCEPTION
+      WHEN insufficient_privilege THEN
+        NULL;
+    END;
+  END IF;
+  IF to_regprocedure('app_config.market_app_chrome__admin_rows()') IS NOT NULL THEN
+    BEGIN
+      GRANT EXECUTE ON FUNCTION app_config.market_app_chrome__admin_rows() TO admin_rw;
+    EXCEPTION
+      WHEN insufficient_privilege THEN
+        NULL;
+    END;
+  END IF;
+  IF to_regprocedure('app_config.flash_sale_campaigns__admin_list_all()') IS NOT NULL THEN
+    BEGIN
+      GRANT EXECUTE ON FUNCTION app_config.flash_sale_campaigns__admin_list_all() TO admin_rw;
+    EXCEPTION
+      WHEN insufficient_privilege THEN
+        NULL;
+    END;
+  END IF;
+  IF to_regprocedure('app_config.flash_sale_campaigns__admin_list_market(text)') IS NOT NULL THEN
+    BEGIN
+      GRANT EXECUTE ON FUNCTION app_config.flash_sale_campaigns__admin_list_market(text) TO admin_rw;
+    EXCEPTION
+      WHEN insufficient_privilege THEN
+        NULL;
+    END;
+  END IF;
+  IF to_regprocedure('app_config.flash_sale_campaigns__admin_list_markets(text[])') IS NOT NULL THEN
+    BEGIN
+      GRANT EXECUTE ON FUNCTION app_config.flash_sale_campaigns__admin_list_markets(text[]) TO admin_rw;
+    EXCEPTION
+      WHEN insufficient_privilege THEN
+        NULL;
+    END;
+  END IF;
+  IF to_regprocedure('app_config.landingrailconfigs__find_all()') IS NOT NULL THEN
+    BEGIN
+      GRANT EXECUTE ON FUNCTION app_config.landingrailconfigs__find_all() TO admin_rw;
+    EXCEPTION
+      WHEN insufficient_privilege THEN
+        NULL;
+    END;
+  END IF;
+  IF to_regprocedure('app_config.landingrailconfigs__find_by_market(text)') IS NOT NULL THEN
+    BEGIN
+      GRANT EXECUTE ON FUNCTION app_config.landingrailconfigs__find_by_market(text) TO admin_rw;
+    EXCEPTION
+      WHEN insufficient_privilege THEN
+        NULL;
+    END;
+  END IF;
+  IF to_regprocedure('catalog.offers__any_id(text[])') IS NOT NULL THEN
+    BEGIN
+      GRANT EXECUTE ON FUNCTION catalog.offers__any_id(text[]) TO admin_rw;
     EXCEPTION
       WHEN insufficient_privilege THEN
         NULL;
@@ -397,6 +547,126 @@ BEGIN
   IF to_regprocedure('identity.admin_session__envelope_has_extras(bytea)') IS NOT NULL THEN
     BEGIN
       GRANT EXECUTE ON FUNCTION identity.admin_session__envelope_has_extras(bytea) TO admin_fn_owner;
+    EXCEPTION
+      WHEN insufficient_privilege THEN
+        NULL;
+    END;
+  END IF;
+  IF to_regprocedure('app_config.countries__list()') IS NOT NULL THEN
+    BEGIN
+      GRANT EXECUTE ON FUNCTION app_config.countries__list() TO admin_fn_owner;
+    EXCEPTION
+      WHEN insufficient_privilege THEN
+        NULL;
+    END;
+  END IF;
+  IF to_regprocedure('app_config.countries__registry()') IS NOT NULL THEN
+    BEGIN
+      GRANT EXECUTE ON FUNCTION app_config.countries__registry() TO admin_fn_owner;
+    EXCEPTION
+      WHEN insufficient_privilege THEN
+        NULL;
+    END;
+  END IF;
+  IF to_regprocedure('app_config.countries__registered_codes()') IS NOT NULL THEN
+    BEGIN
+      GRANT EXECUTE ON FUNCTION app_config.countries__registered_codes() TO admin_fn_owner;
+    EXCEPTION
+      WHEN insufficient_privilege THEN
+        NULL;
+    END;
+  END IF;
+  IF to_regprocedure('app_config.market_home_layout__read_market(text)') IS NOT NULL THEN
+    BEGIN
+      GRANT EXECUTE ON FUNCTION app_config.market_home_layout__read_market(text) TO admin_fn_owner;
+    EXCEPTION
+      WHEN insufficient_privilege THEN
+        NULL;
+    END;
+  END IF;
+  IF to_regprocedure('app_config.auth_provider_availability__rows()') IS NOT NULL THEN
+    BEGIN
+      GRANT EXECUTE ON FUNCTION app_config.auth_provider_availability__rows() TO admin_fn_owner;
+    EXCEPTION
+      WHEN insufficient_privilege THEN
+        NULL;
+    END;
+  END IF;
+  IF to_regprocedure('app_config.app_open_popup_sets__find_by_market(text)') IS NOT NULL THEN
+    BEGIN
+      GRANT EXECUTE ON FUNCTION app_config.app_open_popup_sets__find_by_market(text) TO admin_fn_owner;
+    EXCEPTION
+      WHEN insufficient_privilege THEN
+        NULL;
+    END;
+  END IF;
+  IF to_regprocedure('app_config.app_open_popup_sets__find_by_key(text)') IS NOT NULL THEN
+    BEGIN
+      GRANT EXECUTE ON FUNCTION app_config.app_open_popup_sets__find_by_key(text) TO admin_fn_owner;
+    EXCEPTION
+      WHEN insufficient_privilege THEN
+        NULL;
+    END;
+  END IF;
+  IF to_regprocedure('app_config.floating_widget_sets__find_by_key(text)') IS NOT NULL THEN
+    BEGIN
+      GRANT EXECUTE ON FUNCTION app_config.floating_widget_sets__find_by_key(text) TO admin_fn_owner;
+    EXCEPTION
+      WHEN insufficient_privilege THEN
+        NULL;
+    END;
+  END IF;
+  IF to_regprocedure('app_config.market_app_chrome__admin_rows()') IS NOT NULL THEN
+    BEGIN
+      GRANT EXECUTE ON FUNCTION app_config.market_app_chrome__admin_rows() TO admin_fn_owner;
+    EXCEPTION
+      WHEN insufficient_privilege THEN
+        NULL;
+    END;
+  END IF;
+  IF to_regprocedure('app_config.flash_sale_campaigns__admin_list_all()') IS NOT NULL THEN
+    BEGIN
+      GRANT EXECUTE ON FUNCTION app_config.flash_sale_campaigns__admin_list_all() TO admin_fn_owner;
+    EXCEPTION
+      WHEN insufficient_privilege THEN
+        NULL;
+    END;
+  END IF;
+  IF to_regprocedure('app_config.flash_sale_campaigns__admin_list_market(text)') IS NOT NULL THEN
+    BEGIN
+      GRANT EXECUTE ON FUNCTION app_config.flash_sale_campaigns__admin_list_market(text) TO admin_fn_owner;
+    EXCEPTION
+      WHEN insufficient_privilege THEN
+        NULL;
+    END;
+  END IF;
+  IF to_regprocedure('app_config.flash_sale_campaigns__admin_list_markets(text[])') IS NOT NULL THEN
+    BEGIN
+      GRANT EXECUTE ON FUNCTION app_config.flash_sale_campaigns__admin_list_markets(text[]) TO admin_fn_owner;
+    EXCEPTION
+      WHEN insufficient_privilege THEN
+        NULL;
+    END;
+  END IF;
+  IF to_regprocedure('app_config.landingrailconfigs__find_all()') IS NOT NULL THEN
+    BEGIN
+      GRANT EXECUTE ON FUNCTION app_config.landingrailconfigs__find_all() TO admin_fn_owner;
+    EXCEPTION
+      WHEN insufficient_privilege THEN
+        NULL;
+    END;
+  END IF;
+  IF to_regprocedure('app_config.landingrailconfigs__find_by_market(text)') IS NOT NULL THEN
+    BEGIN
+      GRANT EXECUTE ON FUNCTION app_config.landingrailconfigs__find_by_market(text) TO admin_fn_owner;
+    EXCEPTION
+      WHEN insufficient_privilege THEN
+        NULL;
+    END;
+  END IF;
+  IF to_regprocedure('catalog.offers__any_id(text[])') IS NOT NULL THEN
+    BEGIN
+      GRANT EXECUTE ON FUNCTION catalog.offers__any_id(text[]) TO admin_fn_owner;
     EXCEPTION
       WHEN insufficient_privilege THEN
         NULL;
