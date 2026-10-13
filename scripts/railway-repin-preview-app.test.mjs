@@ -9,8 +9,11 @@ import {
   classifyDeploymentProgress,
   deploymentIdentityFrom,
   findAppInstance,
+  publicLagNotice,
+  RAILWAY_APP_DOMAIN,
   resolveAuthorizedImage,
   resolveExpectedSha,
+  resolveRuntimeUrl,
 } from "./railway-repin-preview-app.mjs";
 import { validateDeploymentIdentity } from "./railway-deployment-identity.mjs";
 
@@ -233,4 +236,53 @@ test("runtime marker rejects a missing commit field", () => {
       ),
     /no usable commit marker/,
   );
+});
+
+// 2026-10-13: preview.gogocash.co is a Cloudflare Worker uploaded separately
+// from this repin, so the release marker must come from Railway's own domain.
+test("runtime URL defaults to the app service's own Railway domain", () => {
+  assert.equal(RAILWAY_APP_DOMAIN, "gogocash-app-preview-preview.up.railway.app");
+  assert.equal(resolveRuntimeUrl({}), `https://${RAILWAY_APP_DOMAIN}`);
+});
+
+test("runtime URL accepts another https Railway service domain override", () => {
+  assert.equal(
+    resolveRuntimeUrl({ APP_WEB_URL: "https://other-service.up.railway.app" }),
+    "https://other-service.up.railway.app",
+  );
+});
+
+test("runtime URL refuses the Cloudflare-fronted public host", () => {
+  assert.throws(
+    () => resolveRuntimeUrl({ APP_WEB_URL: "https://preview.gogocash.co" }),
+    /Railway service domain/,
+  );
+});
+
+test("runtime URL refuses plain http, paths, credentials and look-alike hosts", () => {
+  for (const url of [
+    "http://gogocash-app-preview-preview.up.railway.app",
+    "https://gogocash-app-preview-preview.up.railway.app/env-manifest.json",
+    "https://user:pw@gogocash-app-preview-preview.up.railway.app",
+    "https://gogocash-app-preview-preview.up.railway.app:8443",
+    "https://up.railway.app.evil.example",
+    "https://notrailway.app",
+  ]) {
+    assert.throws(() => resolveRuntimeUrl({ APP_WEB_URL: url }), /Railway service domain/, url);
+  }
+});
+
+test("public lag notice is silent when the public host serves this release", () => {
+  assert.equal(publicLagNotice({ commit: releaseSha.slice(0, 12) }, releaseSha), null);
+});
+
+test("public lag notice names both commits when the public host lags", () => {
+  const notice = publicLagNotice({ commit: "60e54903a143" }, releaseSha);
+  assert.match(notice, /60e54903a143/);
+  assert.match(notice, new RegExp(releaseSha.slice(0, 12)));
+  assert.match(notice, /gogocash-app-web-preview/);
+});
+
+test("public lag notice reports an unreadable public manifest", () => {
+  assert.match(publicLagNotice(undefined, releaseSha), /could not be read/);
 });
