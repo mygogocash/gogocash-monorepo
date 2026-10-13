@@ -155,9 +155,16 @@ test("decode-uri-component > no global ESM override while the chain is CJS (Depe
   );
 });
 
-test("stream-json > no global major override while firebase-tools is on 1.x (Dependabot #98)", () => {
+// Re-derived 2026-10-13 (Dependabot #3461). firebase-tools 15.33.0 moved its
+// own dependency to stream-json ^3.6.0 and stream-chain ^4.2.5, so the 3.x line
+// (which fixes CVE-2026-104182 and CVE-2026-104183) now arrives through
+// firebase-tools itself, not through a global override that would force 3.x on
+// a 1.x consumer. The pins below keep that true: one stream-json copy on the
+// 3.x line, firebase-tools declaring the 3.x range, stream-chain on the 4.x line
+// both of them need, and still no override.
+test("stream-json > 3.x arrives through firebase-tools' own range, never a global override (Dependabot #98, #3461)", () => {
   const packages = lockPackages();
-  assert.deepEqual(versionsOf(packages, "stream-json"), ["1.9.1"]);
+  assert.deepEqual(versionsOf(packages, "stream-json"), ["3.7.0"]);
   for (const { path, range } of declaredRanges(
     packages,
     "firebase-tools",
@@ -165,14 +172,24 @@ test("stream-json > no global major override while firebase-tools is on 1.x (Dep
   )) {
     assert.equal(
       range,
-      "^1.7.3",
-      `firebase-tools at ${path} moved off stream-json ^1.7.3 — re-derive the fix (3.5.0 renames filters/Pick and needs stream-chain 4)`,
+      "^3.6.0",
+      `firebase-tools at ${path} moved off stream-json ^3.6.0 — re-derive the fix (1.x lacks the CVE-2026-104182/104183 fixes; 3.x renames filters/Pick and needs stream-chain 4)`,
     );
+  }
+  assert.deepEqual(
+    versionsOf(packages, "stream-chain"),
+    ["4.2.6"],
+    "stream-json 3.x and firebase-tools 15.33+ both need stream-chain 4.x; a second copy means a consumer is still on 2.x",
+  );
+  for (const consumer of ["firebase-tools", "stream-json"]) {
+    for (const { path, range } of declaredRanges(packages, consumer, "stream-chain")) {
+      assert.equal(range, "^4.2.5", `${consumer} at ${path} moved off stream-chain ^4.2.5 — re-derive the fix`);
+    }
   }
   assert.equal(
     Object.hasOwn(manifest().overrides ?? {}, "stream-json"),
     false,
-    "no stream-json override: 3.x breaks firebase-tools CJS filters/Pick requires",
+    "no stream-json override: the 3.x line must come from firebase-tools' own range, not be forced on other consumers",
   );
   const admin = JSON.parse(read("apps/admin/package.json"));
   assert.equal(admin.devDependencies?.["firebase-tools"] !== undefined, true);
