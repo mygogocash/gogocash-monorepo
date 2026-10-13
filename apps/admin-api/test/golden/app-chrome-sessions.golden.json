@@ -1,0 +1,368 @@
+{
+  "schema": "gogocash.golden-http.v1",
+  "op": "GET /admin/app-chrome",
+  "env": {
+    "ADMIN_MCP_SESSION_ENABLED": "true",
+    "ADMIN_MCP_SESSION_GENERATION": "mcp-gen-1",
+    "ADMIN_NATIVE_SESSION_ENABLED": "true",
+    "ADMIN_NATIVE_SESSION_GENERATION": "native-gen-1",
+    "MAINTENANCE_MODE_ENABLED": "1"
+  },
+  "scenarios": [
+    {
+      "name": "F3 over the native and MCP sessions and maintenance mode: MCP is refused, native and maintenance answer the view",
+      "now": "2026-10-01T03:04:05.678Z",
+      "collections": {
+        "useradmins": [
+          {
+            "_id": {
+              "$oid": "64f0c0ffee0000000000a001"
+            },
+            "email": "admin-64f0c0ffee0000000000a001@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-64f0c0ffee0000000000a001",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "viewer"
+          }
+        ],
+        "countries": [
+          {
+            "_id": {
+              "$oid": "66f0c0de00000000000c0001"
+            },
+            "iso2": "VN",
+            "name": "Vietnam",
+            "timezone": "Asia/Ho_Chi_Minh",
+            "locale_ids": [
+              "en"
+            ],
+            "payout_rails": [],
+            "fee_lane": "USD",
+            "updated_at": {
+              "$date": {
+                "$numberLong": "1788220800000"
+              }
+            },
+            "updated_by": "seed:countries"
+          },
+          {
+            "_id": {
+              "$oid": "66f0c0de00000000000c0002"
+            },
+            "iso2": "TH",
+            "name": "Thailand",
+            "timezone": "Asia/Bangkok",
+            "locale_ids": [
+              "en"
+            ],
+            "payout_rails": [],
+            "fee_lane": "USD",
+            "updated_at": {
+              "$date": {
+                "$numberLong": "1788220800000"
+              }
+            },
+            "updated_by": "seed:countries"
+          },
+          {
+            "_id": {
+              "$oid": "66f0c0de00000000000c0003"
+            },
+            "iso2": "PH",
+            "name": "Philippines",
+            "timezone": "Asia/Manila",
+            "locale_ids": [
+              "en"
+            ],
+            "payout_rails": [],
+            "fee_lane": "USD",
+            "updated_at": {
+              "$date": {
+                "$numberLong": "1788220800000"
+              }
+            },
+            "updated_by": "seed:countries"
+          },
+          {
+            "_id": {
+              "$oid": "66f0c0de00000000000c0004"
+            },
+            "iso2": "LA",
+            "name": "Laos",
+            "timezone": "Asia/Vientiane",
+            "locale_ids": [
+              "en"
+            ],
+            "payout_rails": [],
+            "fee_lane": "USD",
+            "updated_at": {
+              "$date": {
+                "$numberLong": "1788220800000"
+              }
+            },
+            "updated_by": "seed:countries"
+          },
+          {
+            "_id": {
+              "$oid": "66f0c0de00000000000c0005"
+            },
+            "iso2": "SG",
+            "name": "Singapore",
+            "timezone": "Asia/Singapore",
+            "locale_ids": [
+              "en"
+            ],
+            "payout_rails": [],
+            "fee_lane": "USD",
+            "updated_at": {
+              "$date": {
+                "$numberLong": "1788220800000"
+              }
+            },
+            "updated_by": "seed:countries"
+          }
+        ],
+        "market_app_chrome": [
+          {
+            "_id": {
+              "$oid": "66f0c0de00000000000a0001"
+            },
+            "market": "VN",
+            "slot": "bottom_nav_4",
+            "destination": "favorites",
+            "updated_at": {
+              "$date": {
+                "$numberLong": "1790553600000"
+              }
+            },
+            "updated_by": "seed:app-chrome"
+          },
+          {
+            "_id": {
+              "$oid": "66f0c0de00000000000a0002"
+            },
+            "market": "PH",
+            "slot": "bottom_nav_4",
+            "destination": "favorites",
+            "updated_at": {
+              "$date": {
+                "$numberLong": "1790553600000"
+              }
+            },
+            "updated_by": "seed:app-chrome"
+          },
+          {
+            "_id": {
+              "$oid": "66f0c0de00000000000a0003"
+            },
+            "market": "TH",
+            "slot": "feature.spend",
+            "destination": "live",
+            "badge": "beta",
+            "updated_at": {
+              "$date": {
+                "$numberLong": "1790823845678"
+              }
+            },
+            "updated_by": "64f0c0ffee0000000000a001"
+          },
+          {
+            "_id": {
+              "$oid": "66f0c0de00000000000a0004"
+            },
+            "market": "TH",
+            "slot": "mobile.density",
+            "destination": "3",
+            "badge": "none",
+            "updated_at": {
+              "$date": {
+                "$numberLong": "1790823845678"
+              }
+            },
+            "updated_by": "64f0c0ffee0000000000a001"
+          },
+          {
+            "_id": {
+              "$oid": "66f0c0de00000000000a0005"
+            },
+            "market": "TH",
+            "slot": "customer.shell",
+            "destination": "v2",
+            "badge": "none",
+            "updated_at": {
+              "$date": {
+                "$numberLong": "1790823845678"
+              }
+            },
+            "updated_by": "64f0c0ffee0000000000a001"
+          },
+          {
+            "_id": {
+              "$oid": "66f0c0de00000000000a0006"
+            },
+            "market": "VN",
+            "slot": "feature.quest",
+            "destination": "hidden",
+            "badge": "none",
+            "updated_at": {
+              "$date": {
+                "$numberLong": "1790823845678"
+              }
+            },
+            "updated_by": "64f0c0ffee0000000000a001"
+          },
+          {
+            "_id": {
+              "$oid": "66f0c0de00000000000a0007"
+            },
+            "market": "SG",
+            "slot": "feature.golink",
+            "destination": "coming_soon",
+            "badge": "beta",
+            "updated_at": {
+              "$date": {
+                "$numberLong": "1790823845678"
+              }
+            },
+            "updated_by": "64f0c0ffee0000000000a001"
+          },
+          {
+            "_id": {
+              "$oid": "66f0c0de00000000000a0008"
+            },
+            "market": "JP",
+            "slot": "bottom_nav_4",
+            "destination": "hidden",
+            "badge": "none",
+            "updated_at": {
+              "$date": {
+                "$numberLong": "1790823845678"
+              }
+            },
+            "updated_by": "64f0c0ffee0000000000a001"
+          }
+        ]
+      },
+      "exchanges": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/admin/app-chrome",
+            "headers": {},
+            "auth": {
+              "admin": {
+                "sub": "64f0c0ffee0000000000a001",
+                "session_channel": "mcp",
+                "session_generation": "mcp-gen-1"
+              }
+            }
+          },
+          "response": {
+            "status": 403,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "content-length": "136",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"88-EO9xhXBzrZZMoxQ0OEPuaiXS0bg\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"statusCode\":403,\"message\":\"This admin MCP read is not allowlisted.\",\"timestamp\":\"2026-10-01T03:04:05.678Z\",\"path\":\"/admin/app-chrome\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/admin/app-chrome",
+            "headers": {},
+            "auth": {
+              "admin": {
+                "sub": "64f0c0ffee0000000000a001",
+                "session_channel": "native",
+                "session_generation": "native-gen-1"
+              }
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "content-length": "5156",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"1424-aJ36krziku3THwIu8sQfLzX3EEA\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"chrome\":{\"LA\":{\"bottom_nav_4\":\"quest\",\"features\":{\"golink\":\"live\",\"quest\":\"live\",\"gogopass\":\"live\",\"gototrack\":\"live\",\"referral\":\"live\",\"credit_score\":\"live\",\"missing_order\":\"live\",\"spend\":\"hidden\",\"compare\":\"hidden\",\"onboarding\":\"hidden\",\"welcome_v2\":\"hidden\",\"chat\":\"hidden\",\"support_chat\":\"hidden\"},\"feature_badges\":{\"golink\":\"none\",\"quest\":\"none\",\"gogopass\":\"none\",\"gototrack\":\"none\",\"referral\":\"none\",\"credit_score\":\"none\",\"missing_order\":\"none\",\"spend\":\"none\",\"compare\":\"none\",\"onboarding\":\"none\",\"welcome_v2\":\"none\",\"chat\":\"none\",\"support_chat\":\"none\"},\"desktop\":{\"quest_pill\":true},\"profile_quest_history\":true,\"mobile\":{\"density\":5},\"customer\":{\"shell\":\"legacy\"}},\"PH\":{\"bottom_nav_4\":\"favorites\",\"features\":{\"golink\":\"live\",\"quest\":\"live\",\"gogopass\":\"live\",\"gototrack\":\"live\",\"referral\":\"live\",\"credit_score\":\"live\",\"missing_order\":\"live\",\"spend\":\"hidden\",\"compare\":\"hidden\",\"onboarding\":\"hidden\",\"welcome_v2\":\"hidden\",\"chat\":\"hidden\",\"support_chat\":\"hidden\"},\"feature_badges\":{\"golink\":\"none\",\"quest\":\"none\",\"gogopass\":\"none\",\"gototrack\":\"none\",\"referral\":\"none\",\"credit_score\":\"none\",\"missing_order\":\"none\",\"spend\":\"none\",\"compare\":\"none\",\"onboarding\":\"none\",\"welcome_v2\":\"none\",\"chat\":\"none\",\"support_chat\":\"none\"},\"desktop\":{\"quest_pill\":true},\"profile_quest_history\":true,\"mobile\":{\"density\":5},\"customer\":{\"shell\":\"legacy\"}},\"SG\":{\"bottom_nav_4\":\"quest\",\"features\":{\"golink\":\"coming_soon\",\"quest\":\"live\",\"gogopass\":\"live\",\"gototrack\":\"live\",\"referral\":\"live\",\"credit_score\":\"live\",\"missing_order\":\"live\",\"spend\":\"hidden\",\"compare\":\"hidden\",\"onboarding\":\"hidden\",\"welcome_v2\":\"hidden\",\"chat\":\"hidden\",\"support_chat\":\"hidden\"},\"feature_badges\":{\"golink\":\"none\",\"quest\":\"none\",\"gogopass\":\"none\",\"gototrack\":\"none\",\"referral\":\"none\",\"credit_score\":\"none\",\"missing_order\":\"none\",\"spend\":\"none\",\"compare\":\"none\",\"onboarding\":\"none\",\"welcome_v2\":\"none\",\"chat\":\"none\",\"support_chat\":\"none\"},\"desktop\":{\"quest_pill\":true},\"profile_quest_history\":true,\"mobile\":{\"density\":5},\"customer\":{\"shell\":\"legacy\"}},\"TH\":{\"bottom_nav_4\":\"quest\",\"features\":{\"golink\":\"live\",\"quest\":\"live\",\"gogopass\":\"live\",\"gototrack\":\"live\",\"referral\":\"live\",\"credit_score\":\"live\",\"missing_order\":\"live\",\"spend\":\"live\",\"compare\":\"hidden\",\"onboarding\":\"hidden\",\"welcome_v2\":\"hidden\",\"chat\":\"hidden\",\"support_chat\":\"hidden\"},\"feature_badges\":{\"golink\":\"none\",\"quest\":\"none\",\"gogopass\":\"none\",\"gototrack\":\"none\",\"referral\":\"none\",\"credit_score\":\"none\",\"missing_order\":\"none\",\"spend\":\"beta\",\"compare\":\"none\",\"onboarding\":\"none\",\"welcome_v2\":\"none\",\"chat\":\"none\",\"support_chat\":\"none\"},\"desktop\":{\"quest_pill\":true},\"profile_quest_history\":true,\"mobile\":{\"density\":3},\"customer\":{\"shell\":\"v2\"}},\"VN\":{\"bottom_nav_4\":\"favorites\",\"features\":{\"golink\":\"live\",\"quest\":\"hidden\",\"gogopass\":\"live\",\"gototrack\":\"live\",\"referral\":\"live\",\"credit_score\":\"live\",\"missing_order\":\"live\",\"spend\":\"hidden\",\"compare\":\"hidden\",\"onboarding\":\"hidden\",\"welcome_v2\":\"hidden\",\"chat\":\"hidden\",\"support_chat\":\"hidden\"},\"feature_badges\":{\"golink\":\"none\",\"quest\":\"none\",\"gogopass\":\"none\",\"gototrack\":\"none\",\"referral\":\"none\",\"credit_score\":\"none\",\"missing_order\":\"none\",\"spend\":\"none\",\"compare\":\"none\",\"onboarding\":\"none\",\"welcome_v2\":\"none\",\"chat\":\"none\",\"support_chat\":\"none\"},\"desktop\":{\"quest_pill\":false},\"profile_quest_history\":false,\"mobile\":{\"density\":5},\"customer\":{\"shell\":\"legacy\"}},\"JP\":{\"bottom_nav_4\":\"hidden\",\"features\":{\"golink\":\"live\",\"quest\":\"live\",\"gogopass\":\"live\",\"gototrack\":\"live\",\"referral\":\"live\",\"credit_score\":\"live\",\"missing_order\":\"live\",\"spend\":\"hidden\",\"compare\":\"hidden\",\"onboarding\":\"hidden\",\"welcome_v2\":\"hidden\",\"chat\":\"hidden\",\"support_chat\":\"hidden\"},\"feature_badges\":{\"golink\":\"none\",\"quest\":\"none\",\"gogopass\":\"none\",\"gototrack\":\"none\",\"referral\":\"none\",\"credit_score\":\"none\",\"missing_order\":\"none\",\"spend\":\"none\",\"compare\":\"none\",\"onboarding\":\"none\",\"welcome_v2\":\"none\",\"chat\":\"none\",\"support_chat\":\"none\"},\"desktop\":{\"quest_pill\":true},\"profile_quest_history\":true,\"mobile\":{\"density\":5},\"customer\":{\"shell\":\"legacy\"}}},\"recorded\":[{\"market\":\"VN\",\"slot\":\"bottom_nav_4\",\"destination\":\"favorites\",\"updated_at\":\"2026-09-28T00:00:00.000Z\",\"updated_by\":\"seed:app-chrome\"},{\"market\":\"PH\",\"slot\":\"bottom_nav_4\",\"destination\":\"favorites\",\"updated_at\":\"2026-09-28T00:00:00.000Z\",\"updated_by\":\"seed:app-chrome\"},{\"market\":\"TH\",\"slot\":\"feature.spend\",\"destination\":\"live\",\"badge\":\"beta\",\"updated_at\":\"2026-10-01T03:04:05.678Z\",\"updated_by\":\"64f0c0ffee0000000000a001\"},{\"market\":\"TH\",\"slot\":\"mobile.density\",\"destination\":\"3\",\"updated_at\":\"2026-10-01T03:04:05.678Z\",\"updated_by\":\"64f0c0ffee0000000000a001\"},{\"market\":\"TH\",\"slot\":\"customer.shell\",\"destination\":\"v2\",\"updated_at\":\"2026-10-01T03:04:05.678Z\",\"updated_by\":\"64f0c0ffee0000000000a001\"},{\"market\":\"VN\",\"slot\":\"feature.quest\",\"destination\":\"hidden\",\"updated_at\":\"2026-10-01T03:04:05.678Z\",\"updated_by\":\"64f0c0ffee0000000000a001\"},{\"market\":\"SG\",\"slot\":\"feature.golink\",\"destination\":\"coming_soon\",\"updated_at\":\"2026-10-01T03:04:05.678Z\",\"updated_by\":\"64f0c0ffee0000000000a001\"},{\"market\":\"JP\",\"slot\":\"bottom_nav_4\",\"destination\":\"hidden\",\"updated_at\":\"2026-10-01T03:04:05.678Z\",\"updated_by\":\"64f0c0ffee0000000000a001\"}]}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/admin/app-chrome",
+            "headers": {},
+            "auth": {
+              "admin": {
+                "sub": "64f0c0ffee0000000000a001",
+                "role": "viewer"
+              }
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "content-length": "5156",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"1424-aJ36krziku3THwIu8sQfLzX3EEA\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"chrome\":{\"LA\":{\"bottom_nav_4\":\"quest\",\"features\":{\"golink\":\"live\",\"quest\":\"live\",\"gogopass\":\"live\",\"gototrack\":\"live\",\"referral\":\"live\",\"credit_score\":\"live\",\"missing_order\":\"live\",\"spend\":\"hidden\",\"compare\":\"hidden\",\"onboarding\":\"hidden\",\"welcome_v2\":\"hidden\",\"chat\":\"hidden\",\"support_chat\":\"hidden\"},\"feature_badges\":{\"golink\":\"none\",\"quest\":\"none\",\"gogopass\":\"none\",\"gototrack\":\"none\",\"referral\":\"none\",\"credit_score\":\"none\",\"missing_order\":\"none\",\"spend\":\"none\",\"compare\":\"none\",\"onboarding\":\"none\",\"welcome_v2\":\"none\",\"chat\":\"none\",\"support_chat\":\"none\"},\"desktop\":{\"quest_pill\":true},\"profile_quest_history\":true,\"mobile\":{\"density\":5},\"customer\":{\"shell\":\"legacy\"}},\"PH\":{\"bottom_nav_4\":\"favorites\",\"features\":{\"golink\":\"live\",\"quest\":\"live\",\"gogopass\":\"live\",\"gototrack\":\"live\",\"referral\":\"live\",\"credit_score\":\"live\",\"missing_order\":\"live\",\"spend\":\"hidden\",\"compare\":\"hidden\",\"onboarding\":\"hidden\",\"welcome_v2\":\"hidden\",\"chat\":\"hidden\",\"support_chat\":\"hidden\"},\"feature_badges\":{\"golink\":\"none\",\"quest\":\"none\",\"gogopass\":\"none\",\"gototrack\":\"none\",\"referral\":\"none\",\"credit_score\":\"none\",\"missing_order\":\"none\",\"spend\":\"none\",\"compare\":\"none\",\"onboarding\":\"none\",\"welcome_v2\":\"none\",\"chat\":\"none\",\"support_chat\":\"none\"},\"desktop\":{\"quest_pill\":true},\"profile_quest_history\":true,\"mobile\":{\"density\":5},\"customer\":{\"shell\":\"legacy\"}},\"SG\":{\"bottom_nav_4\":\"quest\",\"features\":{\"golink\":\"coming_soon\",\"quest\":\"live\",\"gogopass\":\"live\",\"gototrack\":\"live\",\"referral\":\"live\",\"credit_score\":\"live\",\"missing_order\":\"live\",\"spend\":\"hidden\",\"compare\":\"hidden\",\"onboarding\":\"hidden\",\"welcome_v2\":\"hidden\",\"chat\":\"hidden\",\"support_chat\":\"hidden\"},\"feature_badges\":{\"golink\":\"none\",\"quest\":\"none\",\"gogopass\":\"none\",\"gototrack\":\"none\",\"referral\":\"none\",\"credit_score\":\"none\",\"missing_order\":\"none\",\"spend\":\"none\",\"compare\":\"none\",\"onboarding\":\"none\",\"welcome_v2\":\"none\",\"chat\":\"none\",\"support_chat\":\"none\"},\"desktop\":{\"quest_pill\":true},\"profile_quest_history\":true,\"mobile\":{\"density\":5},\"customer\":{\"shell\":\"legacy\"}},\"TH\":{\"bottom_nav_4\":\"quest\",\"features\":{\"golink\":\"live\",\"quest\":\"live\",\"gogopass\":\"live\",\"gototrack\":\"live\",\"referral\":\"live\",\"credit_score\":\"live\",\"missing_order\":\"live\",\"spend\":\"live\",\"compare\":\"hidden\",\"onboarding\":\"hidden\",\"welcome_v2\":\"hidden\",\"chat\":\"hidden\",\"support_chat\":\"hidden\"},\"feature_badges\":{\"golink\":\"none\",\"quest\":\"none\",\"gogopass\":\"none\",\"gototrack\":\"none\",\"referral\":\"none\",\"credit_score\":\"none\",\"missing_order\":\"none\",\"spend\":\"beta\",\"compare\":\"none\",\"onboarding\":\"none\",\"welcome_v2\":\"none\",\"chat\":\"none\",\"support_chat\":\"none\"},\"desktop\":{\"quest_pill\":true},\"profile_quest_history\":true,\"mobile\":{\"density\":3},\"customer\":{\"shell\":\"v2\"}},\"VN\":{\"bottom_nav_4\":\"favorites\",\"features\":{\"golink\":\"live\",\"quest\":\"hidden\",\"gogopass\":\"live\",\"gototrack\":\"live\",\"referral\":\"live\",\"credit_score\":\"live\",\"missing_order\":\"live\",\"spend\":\"hidden\",\"compare\":\"hidden\",\"onboarding\":\"hidden\",\"welcome_v2\":\"hidden\",\"chat\":\"hidden\",\"support_chat\":\"hidden\"},\"feature_badges\":{\"golink\":\"none\",\"quest\":\"none\",\"gogopass\":\"none\",\"gototrack\":\"none\",\"referral\":\"none\",\"credit_score\":\"none\",\"missing_order\":\"none\",\"spend\":\"none\",\"compare\":\"none\",\"onboarding\":\"none\",\"welcome_v2\":\"none\",\"chat\":\"none\",\"support_chat\":\"none\"},\"desktop\":{\"quest_pill\":false},\"profile_quest_history\":false,\"mobile\":{\"density\":5},\"customer\":{\"shell\":\"legacy\"}},\"JP\":{\"bottom_nav_4\":\"hidden\",\"features\":{\"golink\":\"live\",\"quest\":\"live\",\"gogopass\":\"live\",\"gototrack\":\"live\",\"referral\":\"live\",\"credit_score\":\"live\",\"missing_order\":\"live\",\"spend\":\"hidden\",\"compare\":\"hidden\",\"onboarding\":\"hidden\",\"welcome_v2\":\"hidden\",\"chat\":\"hidden\",\"support_chat\":\"hidden\"},\"feature_badges\":{\"golink\":\"none\",\"quest\":\"none\",\"gogopass\":\"none\",\"gototrack\":\"none\",\"referral\":\"none\",\"credit_score\":\"none\",\"missing_order\":\"none\",\"spend\":\"none\",\"compare\":\"none\",\"onboarding\":\"none\",\"welcome_v2\":\"none\",\"chat\":\"none\",\"support_chat\":\"none\"},\"desktop\":{\"quest_pill\":true},\"profile_quest_history\":true,\"mobile\":{\"density\":5},\"customer\":{\"shell\":\"legacy\"}}},\"recorded\":[{\"market\":\"VN\",\"slot\":\"bottom_nav_4\",\"destination\":\"favorites\",\"updated_at\":\"2026-09-28T00:00:00.000Z\",\"updated_by\":\"seed:app-chrome\"},{\"market\":\"PH\",\"slot\":\"bottom_nav_4\",\"destination\":\"favorites\",\"updated_at\":\"2026-09-28T00:00:00.000Z\",\"updated_by\":\"seed:app-chrome\"},{\"market\":\"TH\",\"slot\":\"feature.spend\",\"destination\":\"live\",\"badge\":\"beta\",\"updated_at\":\"2026-10-01T03:04:05.678Z\",\"updated_by\":\"64f0c0ffee0000000000a001\"},{\"market\":\"TH\",\"slot\":\"mobile.density\",\"destination\":\"3\",\"updated_at\":\"2026-10-01T03:04:05.678Z\",\"updated_by\":\"64f0c0ffee0000000000a001\"},{\"market\":\"TH\",\"slot\":\"customer.shell\",\"destination\":\"v2\",\"updated_at\":\"2026-10-01T03:04:05.678Z\",\"updated_by\":\"64f0c0ffee0000000000a001\"},{\"market\":\"VN\",\"slot\":\"feature.quest\",\"destination\":\"hidden\",\"updated_at\":\"2026-10-01T03:04:05.678Z\",\"updated_by\":\"64f0c0ffee0000000000a001\"},{\"market\":\"SG\",\"slot\":\"feature.golink\",\"destination\":\"coming_soon\",\"updated_at\":\"2026-10-01T03:04:05.678Z\",\"updated_by\":\"64f0c0ffee0000000000a001\"},{\"market\":\"JP\",\"slot\":\"bottom_nav_4\",\"destination\":\"hidden\",\"updated_at\":\"2026-10-01T03:04:05.678Z\",\"updated_by\":\"64f0c0ffee0000000000a001\"}]}"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
