@@ -166,7 +166,7 @@
     "repomix": "^1.18.1",
     "rxjs": "7.8.2",
     "svgo": "3.3.5",
-    "turbo": "^2.11.7",
+    "turbo": "^2.10.13",
     "typescript": "npm:@typescript/typescript6@6.0.2"
   },
   "overrides": {
