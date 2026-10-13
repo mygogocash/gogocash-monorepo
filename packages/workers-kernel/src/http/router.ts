@@ -18,6 +18,7 @@ import { Hono } from "hono";
 import manifestJson from "../../../api-contract/route-manifest.json" with { type: "json" };
 import { parseRouteManifest } from "../../../api-contract/src/manifest.ts";
 import { createRouteMatcher } from "../../../api-contract/src/matcher.ts";
+import { isBodyParserRefusal } from "../admin/envelope.ts";
 import { corsAllowSet, preflightResponse, withAppHeaders } from "./app-headers.ts";
 import { HttpError } from "./errors.ts";
 import { parseExpressQuery, type ExpressQuery } from "./query.ts";
@@ -129,6 +130,7 @@ export function createExpressApp<B extends HttpBindings>(
     }
     const match = matchRoute(request.method, pathname);
     let answer: Response;
+    let cors = true;
     if (match.kind === "bad-request") {
       const message = `Failed to decode param '${undecodableSegment(pathname)}'`;
       answer = await exceptionResponse(request, new HttpError(400, message), clock());
@@ -153,10 +155,12 @@ export function createExpressApp<B extends HttpBindings>(
               : await expressJson(request, result, match.route.default_status ?? 200, route.headers);
         } catch (error) {
           answer = await exceptionResponse(request, error, clock(), route.headers);
+          // body-parser refuses before Nest's cors middleware runs (main.ts registers the parsers first).
+          cors = !isBodyParserRefusal(error);
         }
       }
     }
-    return withAppHeaders(answer, request, pathname, allow);
+    return withAppHeaders(answer, request, pathname, allow, cors);
   });
   return app;
 }
