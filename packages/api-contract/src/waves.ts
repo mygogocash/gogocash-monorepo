@@ -28,8 +28,12 @@ export interface Wave {
   readonly domains: readonly string[];
   /** Ops as packages/api-contract names them, sorted. */
   readonly ops: readonly string[];
-  /** The later wave whose switch routes these ops when this wave only builds and shadows them (W6), else null. */
-  readonly flips_with: WaveId | null;
+  /**
+   * The later wave whose switch routes this wave's ops. A wave name routes every op (W6 builds and shadows its ops, and W7's
+   * switch routes them). A map routes only the held ops it names, each with a later wave (W5 holds POST /offer to W7). Null
+   * when this wave's own switch routes its ops.
+   */
+  readonly flips_with: WaveId | Readonly<Partial<Record<string, WaveId>>> | null;
 }
 
 export interface WavesFile {
@@ -49,6 +53,11 @@ function invalid(message: string): never {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/** True when `wave` names a real wave after `id`: a wave flips only with a later one. */
+function isLaterWave(id: string, wave: string): boolean {
+  return (WAVE_IDS as readonly string[]).indexOf(wave) > (WAVE_IDS as readonly string[]).indexOf(id);
 }
 
 const FILE_KEYS = new Set(["schema", "waves", "buckets"]);
@@ -92,24 +101,27 @@ export function parseWaves(value: unknown, manifest: RouteManifest): WavesFile {
     ) {
       invalid(`waves.${id}.domains: expected distinct schema names, starting with domain`);
     }
-    const flipsWith = entry.flips_with ?? null;
-    if (
-      flipsWith !== null &&
-      !(
-        typeof flipsWith === "string" &&
-        (WAVE_IDS as readonly string[]).indexOf(flipsWith) > (WAVE_IDS as readonly string[]).indexOf(id)
-      )
-    ) {
-      invalid(`waves.${id}.flips_with: expected a later wave`);
-    }
     const ops = entry.ops as unknown[];
+    const flipsWith = entry.flips_with ?? null;
+    if (typeof flipsWith === "string") {
+      if (!isLaterWave(id, flipsWith)) invalid(`waves.${id}.flips_with: expected a later wave`);
+    } else if (flipsWith !== null) {
+      if (!isRecord(flipsWith) || Object.keys(flipsWith).length === 0) {
+        invalid(`waves.${id}.flips_with: expected a later wave or a map of held ops to later waves`);
+      }
+      for (const [op, wave] of Object.entries(flipsWith)) {
+        if (!ops.includes(op) || typeof wave !== "string" || !isLaterWave(id, wave)) {
+          invalid(`waves.${id}.flips_with.${op}: expected an op of this wave and a later wave`);
+        }
+      }
+    }
     for (const op of ops) claim(`waves.${id}`, op);
     assertSorted(`waves.${id}`, ops as string[]);
     waves[id as WaveId] = {
       domain: entry.domain as string,
       domains: domains as string[],
       ops: ops as string[],
-      flips_with: flipsWith as WaveId | null,
+      flips_with: flipsWith as Wave["flips_with"],
     };
   }
   const buckets: Record<string, Record<string, string>> = {};
@@ -139,10 +151,16 @@ export function waveOf(waves: WavesFile, op: string): WaveId | null {
   return null;
 }
 
-/** The wave whose switch routes an op: its own wave, or the later wave it flips with (W6 flips with W7). */
+/**
+ * The wave whose switch routes an op: its own wave, or the later wave it flips with (W6 flips with W7; W5 holds
+ * POST /offer to W7, so its map names that op only).
+ */
 export function flipWaveOf(waves: WavesFile, op: string): WaveId | null {
   const id = waveOf(waves, op);
-  return id === null ? null : (waves.waves[id]?.flips_with ?? id);
+  if (id === null) return null;
+  const flips = waves.waves[id]?.flips_with ?? null;
+  if (flips === null) return id;
+  return typeof flips === "string" ? flips : (flips[op] ?? id);
 }
 
 /** The bucket an op is in (`retire` or `stays-nest-until-…`), or null. */

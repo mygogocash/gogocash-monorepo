@@ -625,8 +625,19 @@ describe("waves", () => {
       expect(WAVE_IDS.indexOf(owner ?? "W1"), `${op} writes ${table}.${field}, a later wave's field`).toBeGreaterThan(
         WAVE_IDS.indexOf(home ?? "W1"),
       );
+      // The held route flips with the wave that owns the field, not with its own wave (waves.json `flips_with`).
+      expect(flipWaveOf(committed, op), `${op} flips with the wave that owns ${table}.${field}`).toBe(owner);
     }
-    expect(flipWaveOf(committed, "PATCH /point/admin-quest/{id}/tasks")).toBe("W7");
+  });
+
+  it("routes a held op with the later wave its flips_with map names, and its wave's other ops with their own switch", () => {
+    const [first, second] = [manifest.routes[0].op, manifest.routes[1].op].sort();
+    const held = parseWaves(
+      { schema: "gogocash.api-waves.v1", waves: { W5: { domain: "catalog", ops: [first, second], flips_with: { [first]: "W7" } } } },
+      manifest,
+    );
+    expect(flipWaveOf(held, first)).toBe("W7");
+    expect(flipWaveOf(held, second)).toBe("W5");
   });
 
   it("keeps the MyCashback linking routes in user: their closed guard throws before the handler runs", () => {
@@ -675,6 +686,11 @@ describe("waves", () => {
       { schema, waves: { W3: { domain: "a", domains: ["a", "a"], ops: [] } } },
       { schema, waves: { W7: { domain: "a", ops: [], flips_with: "W6" } } },
       { schema, waves: { W6: { domain: "a", ops: [], flips_with: "W6" } } },
+      { schema, waves: { W5: { domain: "a", ops: [op], flips_with: { [op]: "W5" } } } },
+      { schema, waves: { W5: { domain: "a", ops: [op], flips_with: { [other]: "W7" } } } },
+      { schema, waves: { W5: { domain: "a", ops: [op], flips_with: { [op]: "W9" } } } },
+      { schema, waves: { W5: { domain: "a", ops: [op], flips_with: {} } } },
+      { schema, waves: { W5: { domain: "a", ops: [op], flips_with: ["W7"] } } },
       { schema, waves: { W1: { domain: "a", ops: [op] } }, buckets: { retire: { [op]: "dead" } } },
       { schema, waves: {}, buckets: { later: { [op]: "dead" } } },
       { schema, waves: {}, buckets: { "stays-nest-until-W9": { [op]: "dead" } } },

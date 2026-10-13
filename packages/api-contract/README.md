@@ -25,7 +25,7 @@ A wave is a transaction cluster. The drift test places each route by its module 
 | W2 | `content` | 29 | Legal content, search configuration and Discover, and the stored-media stream. |
 | W3 | `engagement`, `spend` | 54 | Support inbox, notifications, campaigns, spend, channel usage and the admin dashboard. |
 | W4 | `identity` | 122 | Admin identity, access, consent, OTP, sign-in, the users-row ops and the MyCashback linking routes (constant 403s). |
-| W5 | `catalog` | 201 | Offers, brands, affiliate tracking, the policy and category cluster, storefront and commerce, sponsor, saved items, public banner reads. |
+| W5 | `catalog` | 201 | Offers, brands, affiliate tracking, the policy and category cluster, storefront and commerce, sponsor, saved items, public banner reads. `POST /offer` (510) flips with W7, as a held writer of `offers.extra_point`. |
 | W6 | `rewards` | 59 | Built and proven in shadow in W6; `flips_with: "W7"` routes them in W7's switch. |
 | W7 | `money_core` | 112 | Withdraw, wallets, conversion admin, referrals, MyCashback, postbacks and fees. |
 
@@ -38,7 +38,7 @@ The buckets hold the 21 ops that no wave ports, each with its reason:
 
 The file grew without breaking W1 readers: `domain` and `ops` keep their meaning, and a file with only W1 still parses.
 - `waves.<id>.domains` (optional): every schema the wave owns, `domain` first. Absent means `[domain]`.
-- `waves.<id>.flips_with` (optional): a later wave whose switch routes these ops (W6 flips with W7). `flipWaveOf` resolves it; `waveOf` still names the wave that ports the op.
+- `waves.<id>.flips_with` (optional): the later wave whose switch routes this wave's ops. A wave name routes every op (W6 flips with W7). A map from op to a later wave routes only the held ops it names (W5 holds `POST /offer` to W7). `flipWaveOf` resolves it; `waveOf` still names the wave that ports the op.
 - `buckets` (optional): `retire` or `stays-nest-until-<W1..W7|P10>`, each mapping an op to its reason, sorted by op. `bucketOf` reads it.
 - Unknown keys are refused, so a misspelt key cannot pass silently.
 

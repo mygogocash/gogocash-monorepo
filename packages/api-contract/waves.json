@@ -269,6 +269,9 @@
     },
     "W5": {
       "domain": "catalog",
+      "flips_with": {
+        "POST /offer": "W7"
+      },
       "ops": [
         "DELETE /admin/catalog/banners/{id}",
         "DELETE /admin/catalog/products/{id}",
