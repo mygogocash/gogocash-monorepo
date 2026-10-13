@@ -8,7 +8,9 @@
  *   - per-service Railway deployment status AND identity (commit for
  *     github-sourced services, image digest for the pinned preview app)
  *   - the served env-manifest.json commit vs the lane SHA — the digest-pin
- *     staleness detector that needs no authorized-digest input
+ *     staleness detector that needs no authorized-digest input. Preview is
+ *     read on Railway's own domain (the pin) and on the public host (the
+ *     Cloudflare Worker), each reported separately.
  *   - GitHub check-run conclusions on each lane tip
  *
  * Conclusions come from GitHub check-runs only: `depot ci status` reports
@@ -21,6 +23,7 @@ import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 
 import { LANES, readLiveLanePayload } from "./railway-lane-check.mjs";
+import { RAILWAY_APP_DOMAIN } from "./railway-repin-preview-app.mjs";
 
 // required: absent is a failure. CI gate and DevSecOps run on every commit,
 // so a lane tip without them has lost its release evidence. Images and
@@ -33,10 +36,40 @@ const INTERESTING_CHECKS = [
   { name: "Pre-deploy verify", required: false },
 ];
 
-const LANE_APP_URLS = Object.freeze({
-  preview: "https://preview.gogocash.co",
-  production: "https://app.gogocash.co",
+// Where each lane's served bundle is observed (changed 2026-10-13). Since the
+// 2026-10-10 Cloudflare cutover, preview.gogocash.co is the Worker
+// gogocash-app-web-preview, uploaded separately from Railway. Reading only the
+// public host reported the Worker's commit as if it were the digest pin. So
+// preview is observed twice: the Railway service's own domain (the pin, which
+// the repin script verifies the same way) and the public host (the Worker).
+// Production is not on Cloudflare, so its public host is still the app.
+export const LANE_APP_PROBES = Object.freeze({
+  preview: Object.freeze([
+    Object.freeze({ kind: "railway", url: `https://${RAILWAY_APP_DOMAIN}` }),
+    Object.freeze({ kind: "worker", url: "https://preview.gogocash.co" }),
+  ]),
+  production: Object.freeze([
+    Object.freeze({ kind: "app", url: "https://app.gogocash.co" }),
+  ]),
 });
+
+const PROBE_LABELS = Object.freeze({
+  railway: "railway app",
+  worker: "public worker",
+  app: "app",
+});
+
+/** The ATTENTION line for a probe whose served commit is not the lane SHA. */
+export function staleAppProblem(lane, kind, commit, laneSha) {
+  const expected = laneSha.slice(0, 12);
+  if (kind === "railway") {
+    return `${lane} Railway app serves ${commit}, lane is ${expected} (stale digest pin)`;
+  }
+  if (kind === "worker") {
+    return `${lane} public host (Cloudflare Worker gogocash-app-web-preview) serves ${commit}, lane is ${expected}: upload the scanned bytes (owner go)`;
+  }
+  return `${lane} app serves ${commit}, lane is ${expected}`;
+}
 
 function edges(container) {
   const list = container?.edges;
@@ -219,23 +252,24 @@ export async function main() {
       problems.push(`${lane} services unreadable`);
     }
 
-    try {
-      const { commit, fresh } = manifestFreshness(
-        await fetchManifest(LANE_APP_URLS[lane]),
-        sha[lane],
-      );
-      say(
-        `   app serves commit ${commit} ${fresh ? "(matches lane)" : "(STALE)"}`,
-      );
-      if (!fresh) {
-        problems.push(
-          `${lane} app serves ${commit}, lane is ${sha[lane].slice(0, 12)}`,
+    for (const probe of LANE_APP_PROBES[lane]) {
+      const label = PROBE_LABELS[probe.kind];
+      try {
+        const { commit, fresh } = manifestFreshness(
+          await fetchManifest(probe.url),
+          sha[lane],
         );
+        say(
+          `   ${label} serves commit ${commit} ${fresh ? "(matches lane)" : "(STALE)"}`,
+        );
+        if (!fresh) {
+          problems.push(staleAppProblem(lane, probe.kind, commit, sha[lane]));
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "unreadable";
+        say(`   ${label} manifest unreadable: ${message}`);
+        problems.push(`${lane} ${label} manifest unreadable`);
       }
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "unreadable";
-      say(`   app manifest unreadable: ${message}`);
-      problems.push(`${lane} app manifest unreadable`);
     }
 
     say(`   checks @ ${sha[lane].slice(0, 8)}:`);
