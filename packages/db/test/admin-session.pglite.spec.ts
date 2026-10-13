@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 
 import { PGlite, type Transaction } from "@electric-sql/pglite";
 import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
-import { Binary, BSON, Decimal128, Double, Int32, Long, ObjectId } from "mongodb";
+import { Binary, BSON, Decimal128, Double, Int32, Long, ObjectId } from "bson";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 // The bridge's own write path (data-model toPg, then the sync-bridge binder)
