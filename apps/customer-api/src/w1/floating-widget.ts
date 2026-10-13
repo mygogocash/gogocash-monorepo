@@ -297,9 +297,13 @@ function storedWidgets(row: SetRow): unknown {
   }
 }
 
-/** FloatingWidgetService.findSet: findOne({ key }).lean(). */
-export async function findFloatingWidgetSet(sql: SqlClient, code: string): Promise<StoredSet | null> {
-  const { rows } = await sql.query<SetRow>(FIND_SET_SQL, [code]);
+/**
+ * FloatingWidgetService.findSet: findOne({ key }).lean(). `statement` returns FIND_SET_SQL's rows for
+ * [code]: FIND_SET_SQL itself (GET /floating-widget), or the admin read model's call of the SECURITY
+ * DEFINER function that runs it (packages/db src/ddl/w1-reads.ts).
+ */
+export async function findFloatingWidgetSet(sql: SqlClient, code: string, statement: string = FIND_SET_SQL): Promise<StoredSet | null> {
+  const { rows } = await sql.query<SetRow>(statement, [code]);
   const row = rows[0];
   return row === undefined ? null : { widgets: storedWidgets(row) };
 }
@@ -334,9 +338,12 @@ const REGISTRY_SQL = `
  * Symbol, a Binary: String(["KH"]) is "KH") from the extras, and decodes each
  * row as the driver would, so a document the driver refuses, or a String()
  * that throws (name: { toString: 1 }), fails the read as find() does.
+ * `statement` returns REGISTRY_SQL's rows: REGISTRY_SQL itself, or the admin
+ * read model's call of the SECURITY DEFINER function that runs it
+ * (packages/db src/ddl/w1-reads.ts).
  */
-export async function listRegisteredCodes(sql: SqlClient): Promise<readonly string[]> {
-  const { rows } = await sql.query<RegistryRow>(REGISTRY_SQL);
+export async function listRegisteredCodes(sql: SqlClient, statement: string = REGISTRY_SQL): Promise<readonly string[]> {
+  const { rows } = await sql.query<RegistryRow>(statement);
   // SEEDED_COUNTRY_CODES is SEEDED_COUNTRIES' iso2 list, what list() answers for no rows.
   if (rows.length === 0) return SEEDED_COUNTRY_CODES;
   return rows.map((row) => {

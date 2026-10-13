@@ -106,8 +106,14 @@ function mergeAvailability(
 
 /** The base matrix, with ?market's overlay merged on top when it names a market. */
 // Also serves GET /admin/auth-provider-availability (apps/admin-api): both controllers call getMatrix.
-export async function getProviderAvailability(sql: SqlClient, market: string | undefined): Promise<AuthProviderAvailability> {
-  const rows = (await sql.query<AvailabilityRow>(ROWS_SQL)).rows.map(leanRow);
+// `statement` returns ROWS_SQL's rows: ROWS_SQL itself (GET /auth/provider-availability), or the admin
+// read model's call of the SECURITY DEFINER function that runs it (packages/db src/ddl/w1-reads.ts).
+export async function getProviderAvailability(
+  sql: SqlClient,
+  market: string | undefined,
+  statement: string = ROWS_SQL,
+): Promise<AuthProviderAvailability> {
+  const rows = (await sql.query<AvailabilityRow>(statement)).rows.map(leanRow);
   const marketCode = parseIso2(market);
   const base = buildMatrix(rows, undefined);
   if (!marketCode) return base;

@@ -11,6 +11,7 @@ import {
 import { BSON, BSONRegExp, BSONSymbol, Decimal128, Double, Int32, Long, ObjectId } from "mongodb";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { W1_READS } from "../../../packages/db/src/ddl/w1-reads.ts";
 import { readAdminAppChromeView } from "../src/w1/app-chrome.ts";
 import { adminDatabase, type AdminDatabase } from "./support/database.ts";
 
@@ -260,9 +261,12 @@ async function parity(chromeRaws: readonly Raw[], countryRaws: readonly Raw[]): 
 describe("GET /admin/app-chrome: the Worker's read against Nest's answer (W1 S2 op 3)", () => {
   it("V1: the source reads market_app_chrome in _id order and the shared countries reader, never app_config.countries", () => {
     const source = readFileSync(new URL("../src/w1/app-chrome.ts", import.meta.url), "utf8");
-    expect(source).toContain("FROM app_config.market_app_chrome");
-    expect(source).toContain('ORDER BY id COLLATE "C" ASC');
-    expect(source).toContain("(extract(epoch FROM updated_at) * 1000)::bigint::text AS updated_at_ms");
+    // W1 S4a: the statement is the definer function's body (packages/db src/ddl/w1-reads.ts); the module sends its call.
+    const body = W1_READS.appChromeAdminRows.body;
+    expect(body).toContain("FROM app_config.market_app_chrome");
+    expect(body).toContain('ORDER BY id COLLATE "C" ASC');
+    expect(body).toContain("(extract(epoch FROM updated_at) * 1000)::bigint::text AS updated_at_ms");
+    expect(source).toContain("W1_READS.appChromeAdminRows.call");
     expect(source).not.toMatch(/app_config\.countries/);
     expect(source).toMatch(/from "\.\.\/\.\.\/\.\.\/customer-api\/src\/w1\/countries\.ts"/);
   });

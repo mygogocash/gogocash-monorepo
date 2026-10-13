@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // never from the port.
 
 import type { GoldenAdminAuth } from "../../../packages/api-contract-golden/src/index.ts";
+import { W1_READS } from "../../../packages/db/src/ddl/w1-reads.ts";
 import { HQ_ACCESS, isHqCountrySet, clampRequestedMarket, type AdminGeoAccess } from "../../../packages/workers-kernel/src/index.ts";
 import type { SqlClient, SqlParam } from "../../../packages/workers-kernel/src/sql.ts";
 import * as nestRail from "../../api/src/offer/landing-rail.contract.ts";
@@ -481,9 +482,11 @@ describe("the pipeline in front of the route", () => {
 
 describe("source pins", () => {
   it("H20: the statements keep Mongo's order and equality, the module keeps the bug for bug, and Nest still has the lines the port copies", () => {
-    expect(LEGACY_RAILS_SQL).toContain('ORDER BY id COLLATE "C" ASC');
-    expect(MARKET_RAILS_SQL).toContain('ORDER BY id COLLATE "C" ASC');
-    expect(MARKET_RAILS_SQL).toContain('market COLLATE "C" = $1');
+    // W1 S4a: each statement is a definer function's body (packages/db src/ddl/w1-reads.ts); the module sends its call.
+    expect([LEGACY_RAILS_SQL, MARKET_RAILS_SQL]).toEqual([W1_READS.landingRailsAll.call, W1_READS.landingRailsByMarket.call]);
+    expect(W1_READS.landingRailsAll.body).toContain('ORDER BY id COLLATE "C" ASC');
+    expect(W1_READS.landingRailsByMarket.body).toContain('ORDER BY id COLLATE "C" ASC');
+    expect(W1_READS.landingRailsByMarket.body).toContain('market COLLATE "C" = $1');
     const port = readFileSync(new URL("../src/w1/landing-rails.ts", import.meta.url), "utf8");
     expect(port).toContain('"all"[0]');
     expect(MERCHANDISING).toContain("const first = access.countrySet[0];");

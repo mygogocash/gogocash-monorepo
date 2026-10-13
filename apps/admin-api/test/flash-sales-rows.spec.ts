@@ -6,6 +6,7 @@
 import { BSON, BSONSymbol, Int32, ObjectId, Timestamp } from "mongodb";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { W1_READS } from "../../../packages/db/src/ddl/w1-reads.ts";
 import { HQ_ACCESS, type AdminGeoAccess } from "../../../packages/workers-kernel/src/index.ts";
 import type { SqlClient, SqlParam } from "../../../packages/workers-kernel/src/sql.ts";
 import { ADMIN_LIST_LIMIT, ALL_CAMPAIGNS_SQL, MARKETS_CAMPAIGNS_SQL, MARKET_CAMPAIGNS_SQL, SIDE_SCAN_LIMIT } from "../src/w1/flash-sales-rows.ts";
@@ -249,7 +250,10 @@ describe("R14-R16: the market that Postgres text cannot hold, the SQL text, and 
   });
 
   it("R15: the three statements carry the collations, the order, the limits and the fidelity columns, and no jsonb copy", () => {
-    for (const text of [ALL_CAMPAIGNS_SQL, MARKET_CAMPAIGNS_SQL, MARKETS_CAMPAIGNS_SQL]) {
+    // W1 S4a: each statement is a definer function's body (packages/db src/ddl/w1-reads.ts); the module sends its call.
+    const reads = [W1_READS.flashSaleCampaignsAll, W1_READS.flashSaleCampaignsMarket, W1_READS.flashSaleCampaignsMarkets];
+    expect([ALL_CAMPAIGNS_SQL, MARKET_CAMPAIGNS_SQL, MARKETS_CAMPAIGNS_SQL]).toEqual(reads.map((read) => read.call));
+    for (const { body: text } of reads) {
       expect(count(text, 'id COLLATE "C" DESC')).toBe(2);
       for (const part of ["ORDER BY starts_at DESC", `LIMIT ${ADMIN_LIST_LIMIT}`, `LIMIT ${SIDE_SCAN_LIMIT + 1}`, "appearance_ejson::text", "items_ejson::text", "_extra_ejson::text", "extract(epoch FROM starts_at)"]) {
         expect(text).toContain(part);
@@ -258,8 +262,8 @@ describe("R14-R16: the market that Postgres text cannot hold, the SQL text, and 
       expect(text).not.toMatch(/\bitems\b/);
       expect(text).not.toMatch(/\b_extra\b/);
     }
-    expect(count(MARKET_CAMPAIGNS_SQL, 'market COLLATE "C"')).toBe(2);
-    expect(count(MARKETS_CAMPAIGNS_SQL, 'market COLLATE "C"')).toBe(2);
+    expect(count(W1_READS.flashSaleCampaignsMarket.body, 'market COLLATE "C"')).toBe(2);
+    expect(count(W1_READS.flashSaleCampaignsMarkets.body, 'market COLLATE "C"')).toBe(2);
   });
 
   it("R16: an empty scope, and a scoped admin's out-of-scope market, answer {campaigns: []} with zero statements", async () => {

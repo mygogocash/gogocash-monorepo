@@ -22,6 +22,11 @@
 //   (LandingRailOffers seam). Ids that find nothing answer exactly.
 // - An offer id Mongoose cannot cast to an ObjectId is its CastError: 500,
 //   before any offer read.
+// - Statements: the rail reads and the offer lookup are the SECURITY DEFINER
+//   functions W1_READS.landingRailsAll, .landingRailsByMarket and .offersAnyId
+//   (packages/db src/ddl/w1-reads.ts, which holds their text): admin_rw holds
+//   EXECUTE on them and no grant on the tables (W1 Gate-1 Q8).
+import { W1_READS } from "../../../../packages/db/src/ddl/w1-reads.ts";
 import {
   NestHttpException,
   clampRequestedMarket,
@@ -95,7 +100,8 @@ export interface LandingRailOffers {
   find(sql: SqlClient, ids: readonly string[]): Promise<ReadonlyMap<string, LandingRailOffer>>;
 }
 
-const OFFER_EXISTS_SQL = `SELECT id FROM catalog.offers WHERE id = ANY($1::text[]) LIMIT 1`;
+/** Whether any of the ids is a stored offer: at most one row (catalog.offers__any_id). */
+const OFFER_EXISTS_SQL = W1_READS.offersAnyId.call;
 
 /** W1 S2 default: no hydrated-Offer serializer yet (lane 17b). Any offer row for the ids answers 503; none answers exactly. */
 export const OFFERS_NOT_PORTED: LandingRailOffers = {
@@ -124,36 +130,17 @@ export function resolveMerchandisingMarket(
 
 // ------------------------------------------------------------------ SQL
 
-const RAIL_COLUMNS = `id,
-         "railId" AS rail_id, title, emoji, link, "cardVariant" AS card_variant,
-         "position"::text AS position_text, "position__t" AS position_tag, enabled,
-         brands_ejson::text AS brands_ejson, brands_state,
-         "brandsDesktop_ejson"::text AS brands_desktop_ejson, "brandsDesktop_state" AS brands_desktop_state,
-         "brandsMobile_ejson"::text AS brands_mobile_ejson, "brandsMobile_state" AS brands_mobile_state,
-         _null_present, _extra_ejson::text AS extra_ejson, _extra_bson AS extra_bson`;
-
 /** find().lean(): every rail. _id is ObjectId hex, so id COLLATE "C" is byte order, which approximates natural (insertion) order. */
-export const LEGACY_RAILS_SQL = `SELECT ${RAIL_COLUMNS}, true AS matched
-    FROM app_config.landingrailconfigs
-   ORDER BY id COLLATE "C" ASC`;
+export const LEGACY_RAILS_SQL = W1_READS.landingRailsAll.call;
 
-/** Mongo's { market: $1 } over the typed column and the canonical-EJSON extras (capi:src/w1/home-layout.ts:63-68, same table shape). */
-const MARKET_MATCH = `(market COLLATE "C" = $1
-      OR (market IS NULL AND (
-            _extra -> 'market' = jsonb_build_object('$symbol', $1::text)
-         OR (jsonb_typeof(_extra -> 'market') = 'array'
-             AND (_extra -> 'market' @> jsonb_build_array($1::text)
-               OR _extra -> 'market' @> jsonb_build_array(jsonb_build_object('$symbol', $1::text)))))))`;
+/**
+ * find({ market: $1 }).lean(): the matches (Mongo's equality over the typed column and the
+ * canonical-EJSON extras, the same rule as customer-api's GET /home-layout), plus rows whose
+ * market may sit only in the bytes extras (decided in code), in _id order.
+ */
+export const MARKET_RAILS_SQL = W1_READS.landingRailsByMarket.call;
 
-/** find({ market: $1 }).lean(): the matches, plus rows whose market may sit only in the bytes extras (decided in code). */
-export const MARKET_RAILS_SQL = `SELECT * FROM (
-  SELECT ${RAIL_COLUMNS},
-         ${MARKET_MATCH} IS TRUE AS matched,
-         (market IS NULL AND _extra IS NULL AND _extra_bson IS NOT NULL) AS bytes_market
-    FROM app_config.landingrailconfigs) AS candidate
- WHERE matched OR bytes_market
- ORDER BY id COLLATE "C" ASC`;
-
+/** A row of either rail read (the market read adds bytes_market, which readRails does not use). */
 type RailRow = {
   id: string;
   rail_id: string | null;

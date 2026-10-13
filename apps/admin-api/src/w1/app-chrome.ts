@@ -15,9 +15,17 @@
 //   Node driver decodes it. A document the driver refuses fails the read (500);
 //   one shaped like a DBRef at its root has none of its fields. updated_at is
 //   read as epoch milliseconds, so no driver's timestamp parser can move it.
+//   No ORDER BY in Nest: natural order, which Postgres does not keep and the
+//   bridge does not record. _id order equals insertion order while every _id is
+//   server-generated or comes from one process in clock order (README gap).
+// - Statements: the rows come from the SECURITY DEFINER function
+//   W1_READS.appChromeAdminRows (packages/db src/ddl/w1-reads.ts, which holds
+//   the statement); admin_rw holds EXECUTE on it and no grant on the table or
+//   its codec and fidelity columns (W1 Gate-1 Q8).
 // - Countries: getView calls CountriesService.list(), so this calls customer-api's
 //   port of it (listCountries; one SQL, one mapping, shared with GET /countries
-//   and GET /admin/countries) and keeps its documented gaps (README gap 8).
+//   and GET /admin/countries) through its definer call, and keeps its
+//   documented gaps (README gap 8).
 // - Body: { chrome, recorded } from the contracts functions getView calls and
 //   getView's own mapping, so every default, coercion and key order is Nest's.
 import {
@@ -29,6 +37,7 @@ import {
   type AppChromeRowLike,
 } from "@gogocash/contracts";
 
+import { W1_READS } from "../../../../packages/db/src/ddl/w1-reads.ts";
 import { isRootDbRef, leanExtras, readExtras } from "../../../../packages/workers-kernel/src/bson/extras.ts";
 import type { SqlClient } from "../../../../packages/workers-kernel/src/sql.ts";
 import { listCountries } from "../../../customer-api/src/w1/countries.ts";
@@ -47,24 +56,7 @@ type AppChromeRecord = {
 /** AppChromeView (app-chrome.service.ts:48-53). */
 type AppChromeView = { chrome: AppChromeMatrix; recorded: AppChromeRecord[] };
 
-/** Every market_app_chrome row with the cells getView reads, unordered. */
-const APP_CHROME_ADMIN_ROWS_BODY = `
-  SELECT id, market, slot, destination, badge,
-         (extract(epoch FROM updated_at) * 1000)::bigint::text AS updated_at_ms,
-         updated_by, _null_present,
-         _extra_ejson::text AS extra_ejson, _extra_bson AS extra_bson
-    FROM app_config.market_app_chrome`;
-
-// No ORDER BY in Nest: natural order, which Postgres does not keep and the
-// bridge does not record. _id order equals insertion order while every _id is
-// server-generated or comes from one process in clock order (README gap).
-// W1 Gate-1 Q8: this inline read needs SELECT on _extra_ejson and _extra_bson;
-// S4 swaps it for a SECURITY DEFINER call with the same columns.
-const APP_CHROME_ADMIN_ROWS_SQL = `
-  SELECT market, slot, destination, badge, updated_at_ms, updated_by, _null_present, extra_ejson, extra_bson
-    FROM (${APP_CHROME_ADMIN_ROWS_BODY}) AS stored
-   ORDER BY id COLLATE "C" ASC`;
-
+/** A row of W1_READS.appChromeAdminRows: every market_app_chrome row in _id order, with the cells getView reads. */
 type ChromeRow = {
   market: string | null;
   slot: string | null;
@@ -104,10 +96,10 @@ function leanRow(row: ChromeRow): LeanChromeRow {
 
 /** AppChromeService.getView(): resolved chrome of every known market plus the recorded rows. */
 export async function readAdminAppChromeView(sql: SqlClient): Promise<AppChromeView> {
-  const { rows } = await sql.query<ChromeRow>(APP_CHROME_ADMIN_ROWS_SQL);
+  const { rows } = await sql.query<ChromeRow>(W1_READS.appChromeAdminRows.call);
   // The driver decodes every document before find() resolves, so a refusal fails the read here.
   const lean = rows.map(leanRow);
-  const { countries } = await listCountries(sql);
+  const { countries } = await listCountries(sql, W1_READS.countriesList.call);
   return {
     chrome: resolveAppChromeMatrix(
       lean,

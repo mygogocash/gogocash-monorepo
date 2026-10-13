@@ -20,16 +20,23 @@
 //   Timestamp, an empty or mixed array), a repeated start, a repeated market one
 //   of whose copies could match, and more side rows than one read scans answer
 //   503: never a guess.
-// - This file is the Q8 seam: if admin_rw may not read the fidelity columns,
-//   only the three SQL constants change (to a SECURITY DEFINER call).
+// - The statements are the SECURITY DEFINER functions
+//   app_config.flash_sale_campaigns__admin_list_{all,market,markets}
+//   (W1_READS.flashSaleCampaigns*, packages/db src/ddl/w1-reads.ts, which holds
+//   their text): admin_rw holds EXECUTE on them and no grant on the table or its
+//   fidelity columns (W1 Gate-1 Q8). They return instants as int64 ms text (the
+//   pg parser would mangle a timestamptz past the JS Date range, which lean()
+//   reads as an Invalid Date) and <f>_ejson and the extras as json text, which
+//   keeps the stored key order.
 import { BSON_TYPE, walkDocument, type BsonElement } from "../../../../packages/data-model/src/bson-walk.ts";
+import { W1_READS } from "../../../../packages/db/src/ddl/w1-reads.ts";
 import { bsonEqualsText, elementsNamed, envelopeExtras } from "../../../../packages/workers-kernel/src/bson/extras.ts";
 import { HttpError } from "../../../../packages/workers-kernel/src/http/errors.ts";
 import type { SqlClient, SqlParam } from "../../../../packages/workers-kernel/src/sql.ts";
 
-/** ADMIN_LIST_LIMIT (flash-sale-admin.service.ts:49). */
+/** ADMIN_LIST_LIMIT (flash-sale-admin.service.ts:49): the statements' page LIMIT. */
 export const ADMIN_LIST_LIMIT = 200;
-/** Side rows read at most. One more answers 503 (scan-limit). Mongoose writes none. */
+/** Side rows read at most (the statements' side LIMIT is one more). One more answers 503 (scan-limit). Mongoose writes none. */
 export const SIDE_SCAN_LIMIT = 1000;
 
 /** The 503 for what the port cannot answer exactly. Logs the reason code, never a value. */
@@ -63,38 +70,12 @@ export type CampaignRow = {
   extra_bson: unknown;
 };
 
-// Instants as int64 ms text: the pg parser would mangle a timestamptz past the
-// JS Date range, which lean() reads as an Invalid Date. <f>_ejson and
-// _extra_ejson as text: json keeps the stored key order.
-const COLUMNS = `id, market, title, subtitle, enabled,
-       (extract(epoch FROM starts_at) * 1000)::int8::text AS starts_at_ms,
-       (extract(epoch FROM ends_at) * 1000)::int8::text AS ends_at_ms,
-       (extract(epoch FROM "createdAt") * 1000)::int8::text AS created_at_ms,
-       (extract(epoch FROM "updatedAt") * 1000)::int8::text AS updated_at_ms,
-       appearance_ejson::text AS appearance_ejson, appearance_state,
-       items_ejson::text AS items_ejson, items_state,
-       _extra_ejson::text AS extra_ejson, _extra_bson AS extra_bson`;
-
-function campaignRowsSql(typedMarket: string, untypedMarket: string): string {
-  return `(SELECT 'page' AS part, ${COLUMNS}
-     FROM app_config.flash_sale_campaigns
-    WHERE ${typedMarket} AND starts_at IS NOT NULL
-    ORDER BY starts_at DESC, id COLLATE "C" DESC
-    LIMIT ${ADMIN_LIST_LIMIT})
-UNION ALL
-(SELECT 'side' AS part, ${COLUMNS}
-     FROM app_config.flash_sale_campaigns
-    WHERE (starts_at IS NULL AND ${typedMarket}) OR ${untypedMarket}
-    ORDER BY id COLLATE "C" DESC
-    LIMIT ${SIDE_SCAN_LIMIT + 1})`;
-}
-
 /** {}: HQ with no market. */
-export const ALL_CAMPAIGNS_SQL = campaignRowsSql("TRUE", "FALSE");
+export const ALL_CAMPAIGNS_SQL = W1_READS.flashSaleCampaignsAll.call;
 /** { market: $1 } */
-export const MARKET_CAMPAIGNS_SQL = campaignRowsSql(`market COLLATE "C" = $1`, "market IS NULL");
+export const MARKET_CAMPAIGNS_SQL = W1_READS.flashSaleCampaignsMarket.call;
 /** { market: { $in: $1 } } */
-export const MARKETS_CAMPAIGNS_SQL = campaignRowsSql(`market COLLATE "C" = ANY($1::text[])`, "market IS NULL");
+export const MARKETS_CAMPAIGNS_SQL = W1_READS.flashSaleCampaignsMarkets.call;
 
 /** A row's extras: canonical EJSON text, the envelope's verbatim BSON, or none. */
 type HeldExtras =
