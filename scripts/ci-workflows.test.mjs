@@ -546,6 +546,48 @@ test('app-web nginx runtime pins a pcre2 floor past CVE-2026-103111', () => {
   }
 });
 
+test('app-web nginx runtime pins a tiff floor past CVE-2026-4775', () => {
+  // The app-web candidate scan has failed on every main and preview push since
+  // 35bc9a233 (2026-10-09) with nothing in the image's own inputs at fault:
+  // Trivy's database added HIGH CVE-2026-4775 (libtiff arbitrary code
+  // execution or denial of service) against tiff 4.7.1-r0, which nginx:alpine
+  // ships. The fixed 4.7.2-r0 is in Alpine v3.24 main on x86_64 and aarch64
+  // (built 2026-10-08). The scan loop stops at app-web, so the api candidate
+  // went unscanned and the preview repin was skipped for the whole window.
+  //
+  // Same shape as the pcre2 and libexpat floors: a floor changes the RUN text
+  // (so Depot cannot reuse a cached layer built before 4.7.2 existed) and keeps
+  // resolving when Alpine ships a later revision. Quoted, because `>` is a
+  // redirect.
+  for (const file of [
+    'apps/app/Dockerfile.web',
+    'apps/app/Dockerfile.web.depot',
+    'apps/app/Dockerfile.web.railway',
+  ]) {
+    const source = read(file);
+    const lastFrom = source.lastIndexOf('\nFROM nginx:alpine\n');
+    assert.notEqual(lastFrom, -1, `${file} must declare an nginx:alpine runtime stage`);
+    const runtime = source.slice(lastFrom);
+    assert.match(
+      runtime,
+      /apk add --no-cache --upgrade [^\n]*"tiff>=4\.7\.2-r0"/,
+      `${file} runtime must upgrade tiff to >=4.7.2-r0, quoted (CVE-2026-4775)`,
+    );
+    assert.doesNotMatch(
+      runtime,
+      /apk add[^\n]*[^"]tiff>=/,
+      `${file} must quote the tiff floor so the shell does not redirect`,
+    );
+    const userNginx = runtime.search(/^USER nginx\s*$/m);
+    if (userNginx !== -1) {
+      assert.ok(
+        runtime.search(/"tiff>=4\.7\.2-r0"/) < userNginx,
+        `${file} must upgrade tiff before dropping to USER nginx`,
+      );
+    }
+  }
+});
+
 test('app-web nginx runtime upgrades Alpine libuuid past util-linux CVEs', () => {
   // Images retry on 1fc90210 (2026-09-05) cleared the Trivy DB CDN blip, then
   // failed closed on seven HIGH findings in libuuid 2.42.1-r0. Alpine then
