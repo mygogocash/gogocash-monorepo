@@ -1,0 +1,1019 @@
+{
+  "schema": "gogocash.golden-http.v1",
+  "op": "GET /admin/home-layout",
+  "env": {
+    "ADMIN_MCP_SESSION_ENABLED": "true",
+    "ADMIN_MCP_SESSION_GENERATION": "mcp-gen-1",
+    "ADMIN_NATIVE_SESSION_ENABLED": "true",
+    "ADMIN_NATIVE_SESSION_GENERATION": "native-gen-1",
+    "MAINTENANCE_MODE_ENABLED": "1"
+  },
+  "scenarios": [
+    {
+      "name": "native and MCP sessions, and maintenance on a read: the recorded scenario's documents",
+      "now": "2026-10-01T03:04:05.678Z",
+      "collections": {
+        "market_home_layout": [
+          {
+            "_id": {
+              "$oid": "000000000000000000000001"
+            },
+            "market": "TH",
+            "modules": [
+              {
+                "id": "landing_rails",
+                "state": "hidden"
+              },
+              {
+                "id": "hero_banners",
+                "state": "live"
+              },
+              {
+                "id": "top_brands",
+                "state": "live"
+              },
+              {
+                "id": "categories",
+                "state": "hidden"
+              },
+              {
+                "id": "quest_promo",
+                "state": "live"
+              }
+            ],
+            "updated_at": {
+              "$date": {
+                "$numberLong": "1790823845678"
+              }
+            },
+            "updated_by": "admin-1"
+          },
+          {
+            "_id": {
+              "$oid": "000000000000000000000002"
+            },
+            "market": "JP",
+            "modules": [
+              {
+                "id": "categories",
+                "state": "hidden"
+              },
+              {
+                "id": "categories",
+                "state": "live"
+              },
+              {
+                "id": "top_brands",
+                "state": "LIVE"
+              },
+              {
+                "id": "made_up",
+                "state": "live"
+              },
+              {
+                "id": "quest_promo",
+                "state": "hidden",
+                "note": {
+                  "$date": {
+                    "$numberLong": "1790823845678"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "_id": {
+              "$oid": "000000000000000000000003"
+            },
+            "market": "VN",
+            "modules": [
+              {
+                "id": "bogus",
+                "state": "live"
+              },
+              "hero_banners",
+              {
+                "$numberInt": "5"
+              },
+              {
+                "id": {
+                  "$numberInt": "7"
+                }
+              },
+              [
+                {
+                  "id": "categories",
+                  "state": "hidden"
+                }
+              ]
+            ]
+          },
+          {
+            "_id": {
+              "$oid": "000000000000000000000004"
+            },
+            "market": "SG"
+          },
+          {
+            "_id": {
+              "$oid": "000000000000000000000005"
+            },
+            "market": "MY",
+            "modules": null
+          },
+          {
+            "_id": {
+              "$oid": "000000000000000000000006"
+            },
+            "market": "ID",
+            "modules": [],
+            "updated_at": {
+              "$date": {
+                "$numberLong": "1790823845678"
+              }
+            },
+            "updated_by": "a"
+          },
+          {
+            "_id": {
+              "$oid": "000000000000000000000007"
+            },
+            "market": "KH",
+            "modules": "hero_banners"
+          },
+          {
+            "_id": {
+              "$oid": "000000000000000000000008"
+            },
+            "market": "TL",
+            "modules": {
+              "id": "categories",
+              "state": "hidden"
+            }
+          },
+          {
+            "_id": {
+              "$oid": "000000000000000000000009"
+            },
+            "market": "PH",
+            "modules": [
+              {
+                "id": "landing_rails",
+                "state": "hidden"
+              },
+              {
+                "id": "hero_banners",
+                "state": "live"
+              },
+              {
+                "id": "top_brands",
+                "state": "live"
+              },
+              {
+                "id": "categories",
+                "state": "hidden"
+              },
+              {
+                "id": "quest_promo",
+                "state": "live"
+              }
+            ],
+            "updated_at": null,
+            "updated_by": null
+          },
+          {
+            "_id": {
+              "$oid": "00000000000000000000000a"
+            },
+            "market": "HK",
+            "modules": [
+              {
+                "id": "landing_rails",
+                "state": "hidden"
+              },
+              {
+                "id": "hero_banners",
+                "state": "live"
+              },
+              {
+                "id": "top_brands",
+                "state": "live"
+              },
+              {
+                "id": "categories",
+                "state": "hidden"
+              },
+              {
+                "id": "quest_promo",
+                "state": "live"
+              }
+            ],
+            "updated_at": "2026-10-01T03:04:05.678Z",
+            "updated_by": {
+              "$numberInt": "42"
+            }
+          },
+          {
+            "_id": {
+              "$oid": "00000000000000000000000b"
+            },
+            "market": "gb",
+            "modules": [
+              {
+                "id": "landing_rails",
+                "state": "hidden"
+              },
+              {
+                "id": "hero_banners",
+                "state": "live"
+              },
+              {
+                "id": "top_brands",
+                "state": "live"
+              },
+              {
+                "id": "categories",
+                "state": "hidden"
+              },
+              {
+                "id": "quest_promo",
+                "state": "live"
+              }
+            ],
+            "updated_at": {
+              "$date": {
+                "$numberLong": "1790823845678"
+              }
+            },
+            "updated_by": "admin-1"
+          },
+          {
+            "_id": {
+              "$oid": "00000000000000000000000c"
+            },
+            "market": [
+              "LA",
+              "MM"
+            ],
+            "modules": [
+              {
+                "id": "landing_rails",
+                "state": "hidden"
+              },
+              {
+                "id": "hero_banners",
+                "state": "live"
+              },
+              {
+                "id": "top_brands",
+                "state": "live"
+              },
+              {
+                "id": "categories",
+                "state": "hidden"
+              },
+              {
+                "id": "quest_promo",
+                "state": "live"
+              }
+            ],
+            "updated_at": {
+              "$date": {
+                "$numberLong": "1790823845678"
+              }
+            },
+            "updated_by": "admin-1"
+          },
+          {
+            "_id": {
+              "$oid": "00000000000000000000000d"
+            },
+            "market": [
+              {
+                "$numberInt": "5"
+              },
+              "KR"
+            ],
+            "modules": [
+              {
+                "id": "landing_rails",
+                "state": "hidden"
+              },
+              {
+                "id": "hero_banners",
+                "state": "live"
+              },
+              {
+                "id": "top_brands",
+                "state": "live"
+              },
+              {
+                "id": "categories",
+                "state": "hidden"
+              },
+              {
+                "id": "quest_promo",
+                "state": "live"
+              }
+            ],
+            "updated_at": {
+              "$date": {
+                "$numberLong": "1790823845678"
+              }
+            },
+            "updated_by": "admin-1"
+          },
+          {
+            "_id": {
+              "$oid": "00000000000000000000000e"
+            },
+            "market": [
+              [
+                "AU"
+              ]
+            ],
+            "modules": [
+              {
+                "id": "landing_rails",
+                "state": "hidden"
+              },
+              {
+                "id": "hero_banners",
+                "state": "live"
+              },
+              {
+                "id": "top_brands",
+                "state": "live"
+              },
+              {
+                "id": "categories",
+                "state": "hidden"
+              },
+              {
+                "id": "quest_promo",
+                "state": "live"
+              }
+            ],
+            "updated_at": {
+              "$date": {
+                "$numberLong": "1790823845678"
+              }
+            },
+            "updated_by": "admin-1"
+          },
+          {
+            "_id": {
+              "$oid": "00000000000000000000000f"
+            },
+            "market": {
+              "$numberInt": "7"
+            },
+            "modules": [
+              {
+                "id": "landing_rails",
+                "state": "hidden"
+              },
+              {
+                "id": "hero_banners",
+                "state": "live"
+              },
+              {
+                "id": "top_brands",
+                "state": "live"
+              },
+              {
+                "id": "categories",
+                "state": "hidden"
+              },
+              {
+                "id": "quest_promo",
+                "state": "live"
+              }
+            ]
+          },
+          {
+            "_id": {
+              "$oid": "000000000000000000000010"
+            },
+            "market": {
+              "$symbol": "BN"
+            },
+            "modules": [
+              {
+                "id": {
+                  "$symbol": "top_brands"
+                },
+                "state": {
+                  "$symbol": "hidden"
+                }
+              }
+            ],
+            "updated_by": {
+              "$symbol": "adm"
+            }
+          },
+          {
+            "_id": {
+              "$oid": "000000000000000000000011"
+            },
+            "market": [
+              {
+                "$symbol": "NZ"
+              }
+            ],
+            "modules": [
+              {
+                "id": "categories",
+                "state": "hidden"
+              }
+            ]
+          },
+          {
+            "_id": {
+              "$oid": "000000000000000000000012"
+            },
+            "market": "CN",
+            "updated_at": {
+              "$date": {
+                "$numberLong": "-200000000000000"
+              }
+            }
+          },
+          {
+            "_id": {
+              "$oid": "000000000000000000000013"
+            },
+            "market": "IN",
+            "updated_at": {
+              "$date": {
+                "$numberLong": "-8600000000000000"
+              }
+            }
+          },
+          {
+            "_id": {
+              "$oid": "000000000000000000000014"
+            },
+            "market": "US",
+            "updated_at": {
+              "$date": {
+                "$numberLong": "8640000000000000"
+              }
+            }
+          },
+          {
+            "_id": {
+              "$oid": "000000000000000000000015"
+            },
+            "market": "DE",
+            "modules": [
+              {
+                "id": "categories",
+                "state": "live"
+              },
+              null
+            ]
+          }
+        ],
+        "useradmins": [
+          {
+            "_id": {
+              "$oid": "64f0c0ffee0000000000a001"
+            },
+            "email": "admin-64f0c0ffee0000000000a001@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-64f0c0ffee0000000000a001",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "viewer"
+          },
+          {
+            "_id": {
+              "$oid": "64f0c0ffee0000000000a002"
+            },
+            "email": "admin-64f0c0ffee0000000000a002@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-64f0c0ffee0000000000a002",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "support"
+          },
+          {
+            "_id": {
+              "$oid": "64f0c0ffee0000000000a003"
+            },
+            "email": "admin-64f0c0ffee0000000000a003@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-64f0c0ffee0000000000a003",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "approver"
+          },
+          {
+            "_id": {
+              "$oid": "64f0c0ffee0000000000a004"
+            },
+            "email": "admin-64f0c0ffee0000000000a004@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-64f0c0ffee0000000000a004",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "superadmin"
+          },
+          {
+            "_id": {
+              "$oid": "64f0c0ffee0000000000a005"
+            },
+            "email": "admin-64f0c0ffee0000000000a005@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-64f0c0ffee0000000000a005",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "super_admin"
+          },
+          {
+            "_id": {
+              "$oid": "64f0c0ffee0000000000a006"
+            },
+            "email": "admin-64f0c0ffee0000000000a006@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-64f0c0ffee0000000000a006",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "admin"
+          },
+          {
+            "_id": {
+              "$oid": "64f0c0ffee0000000000a007"
+            },
+            "email": "admin-64f0c0ffee0000000000a007@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-64f0c0ffee0000000000a007",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "editor"
+          },
+          {
+            "_id": {
+              "$oid": "64f0c0ffee0000000000a008"
+            },
+            "email": "admin-64f0c0ffee0000000000a008@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-64f0c0ffee0000000000a008",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "accountant"
+          },
+          {
+            "_id": {
+              "$oid": "64f0c0ffee0000000000a009"
+            },
+            "email": "admin-64f0c0ffee0000000000a009@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-64f0c0ffee0000000000a009",
+            "session_version": {
+              "$numberInt": "0"
+            }
+          },
+          {
+            "_id": {
+              "$oid": "64f0c0ffee0000000000a010"
+            },
+            "email": "admin-64f0c0ffee0000000000a010@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-64f0c0ffee0000000000a010",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": null
+          },
+          {
+            "_id": {
+              "$oid": "64f0c0ffee0000000000a011"
+            },
+            "email": "admin-64f0c0ffee0000000000a011@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-64f0c0ffee0000000000a011",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": ""
+          },
+          {
+            "_id": {
+              "$oid": "64f0c0ffee0000000000a012"
+            },
+            "email": "admin-64f0c0ffee0000000000a012@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-64f0c0ffee0000000000a012",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "ghost-role"
+          },
+          {
+            "_id": {
+              "$oid": "64f0c0ffee0000000000a013"
+            },
+            "email": "admin-64f0c0ffee0000000000a013@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-64f0c0ffee0000000000a013",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "Superadmin"
+          },
+          {
+            "_id": {
+              "$oid": "64f0c0ffee0000000000a014"
+            },
+            "email": "admin-64f0c0ffee0000000000a014@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-64f0c0ffee0000000000a014",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "constructor"
+          },
+          {
+            "_id": {
+              "$oid": "64f0c0ffee0000000000a015"
+            },
+            "email": "admin-64f0c0ffee0000000000a015@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-64f0c0ffee0000000000a015",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "__proto__"
+          },
+          {
+            "_id": {
+              "$oid": "64f0c0ffee0000000000a016"
+            },
+            "email": "admin-64f0c0ffee0000000000a016@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-64f0c0ffee0000000000a016",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "matrix_custom_role"
+          },
+          {
+            "_id": {
+              "$oid": "64f0c0ffee0000000000a017"
+            },
+            "email": "admin-64f0c0ffee0000000000a017@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-64f0c0ffee0000000000a017",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "custom-held"
+          },
+          {
+            "_id": {
+              "$oid": "64f0c0ffee0000000000a018"
+            },
+            "email": "admin-64f0c0ffee0000000000a018@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-64f0c0ffee0000000000a018",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "viewer",
+            "scope": {
+              "kind": "hq"
+            }
+          },
+          {
+            "_id": {
+              "$oid": "64f0c0ffee0000000000a019"
+            },
+            "email": "admin-64f0c0ffee0000000000a019@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-64f0c0ffee0000000000a019",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "viewer",
+            "scope": {
+              "kind": "country",
+              "countryCodes": [
+                "TH"
+              ]
+            }
+          },
+          {
+            "_id": {
+              "$oid": "64f0c0ffee0000000000a020"
+            },
+            "email": "admin-64f0c0ffee0000000000a020@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-64f0c0ffee0000000000a020",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "viewer",
+            "scope": {
+              "kind": "country",
+              "countryCodes": [
+                "SG"
+              ]
+            }
+          },
+          {
+            "_id": {
+              "$oid": "64f0c0ffee0000000000a021"
+            },
+            "email": "admin-64f0c0ffee0000000000a021@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-64f0c0ffee0000000000a021",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "viewer",
+            "scope": {
+              "kind": "country",
+              "countryCodes": []
+            }
+          },
+          {
+            "_id": {
+              "$oid": "64f0c0ffee0000000000a022"
+            },
+            "email": "admin-64f0c0ffee0000000000a022@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-64f0c0ffee0000000000a022",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "viewer",
+            "scope": {
+              "kind": "region",
+              "regionIds": [
+                "sea"
+              ]
+            }
+          },
+          {
+            "_id": {
+              "$oid": "64f0c0ffee0000000000a023"
+            },
+            "email": "admin-64f0c0ffee0000000000a023@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-64f0c0ffee0000000000a023",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "viewer",
+            "scope": {
+              "kind": "region",
+              "regionIds": [
+                "nowhere"
+              ]
+            }
+          },
+          {
+            "_id": {
+              "$oid": "64f0c0ffee0000000000a024"
+            },
+            "email": "admin-64f0c0ffee0000000000a024@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-64f0c0ffee0000000000a024",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "viewer",
+            "scope": {}
+          },
+          {
+            "_id": {
+              "$oid": "64f0c0ffee0000000000a025"
+            },
+            "email": "admin-64f0c0ffee0000000000a025@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-64f0c0ffee0000000000a025",
+            "session_version": {
+              "$numberInt": "0"
+            },
+            "role": "viewer",
+            "scope": {
+              "kind": "galaxy"
+            }
+          },
+          {
+            "_id": {
+              "$oid": "64f0c0ffee0000000000a026"
+            },
+            "email": "admin-64f0c0ffee0000000000a026@example.test",
+            "password": "synthetic-not-a-hash",
+            "username": "admin-64f0c0ffee0000000000a026",
+            "session_version": {
+              "$numberInt": "1"
+            },
+            "role": "viewer"
+          }
+        ],
+        "admin_roles": [
+          {
+            "_id": {
+              "$oid": "64f0c0ffee0000000000d017"
+            },
+            "roleId": "custom-held",
+            "label": "Custom held",
+            "description": "",
+            "system": false,
+            "permissions": [
+              "banner:manage",
+              "banner:view",
+              "brands:manage",
+              "catalog:manage",
+              "conversion:manage",
+              "coupon:manage",
+              "fee:manage",
+              "inbox:manage",
+              "inbox:view",
+              "legal:manage",
+              "legal:publish",
+              "notification:approve",
+              "notification:manage",
+              "notification:view",
+              "orders:manage",
+              "partner:credentials",
+              "partner:manage",
+              "sponsor:manage",
+              "users:view",
+              "withdraw:approve",
+              "withdraw:manage"
+            ]
+          }
+        ]
+      },
+      "exchanges": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/admin/home-layout?market=TH",
+            "headers": {},
+            "auth": {
+              "admin": {
+                "sub": "64f0c0ffee0000000000a001",
+                "session_channel": "native",
+                "session_generation": "native-gen-1"
+              }
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "content-length": "295",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"127-AYzIvVXmMXh7nc/VyjKsbbeFduo\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"market\":\"TH\",\"modules\":[{\"id\":\"landing_rails\",\"state\":\"hidden\"},{\"id\":\"hero_banners\",\"state\":\"live\"},{\"id\":\"top_brands\",\"state\":\"live\"},{\"id\":\"categories\",\"state\":\"hidden\"},{\"id\":\"quest_promo\",\"state\":\"live\"}],\"source\":\"recorded\",\"updated_at\":\"2026-10-01T03:04:05.678Z\",\"updated_by\":\"admin-1\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/admin/home-layout?market=TH",
+            "headers": {},
+            "auth": {
+              "admin": {
+                "sub": "64f0c0ffee0000000000a004",
+                "session_channel": "mcp",
+                "session_generation": "mcp-gen-1"
+              }
+            }
+          },
+          "response": {
+            "status": 403,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "content-length": "155",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"9b-kyINqu8iHBF2LfeKyTxx4suOTIA\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"statusCode\":403,\"message\":\"This admin MCP read is not allowlisted.\",\"timestamp\":\"2026-10-01T03:04:05.678Z\",\"path\":\"/admin/home-layout?market=[redacted]\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/admin/home-layout?market=TH",
+            "headers": {},
+            "auth": {
+              "admin": {
+                "sub": "64f0c0ffee0000000000a001"
+              }
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "content-length": "295",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"127-AYzIvVXmMXh7nc/VyjKsbbeFduo\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"market\":\"TH\",\"modules\":[{\"id\":\"landing_rails\",\"state\":\"hidden\"},{\"id\":\"hero_banners\",\"state\":\"live\"},{\"id\":\"top_brands\",\"state\":\"live\"},{\"id\":\"categories\",\"state\":\"hidden\"},{\"id\":\"quest_promo\",\"state\":\"live\"}],\"source\":\"recorded\",\"updated_at\":\"2026-10-01T03:04:05.678Z\",\"updated_by\":\"admin-1\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/admin/home-layout",
+            "headers": {},
+            "auth": {
+              "admin": {
+                "sub": "64f0c0ffee0000000000a004",
+                "session_channel": "mcp",
+                "session_generation": "mcp-gen-1"
+              }
+            }
+          },
+          "response": {
+            "status": 403,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "content-length": "137",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"89-M4TlXxRGxD44W5PKu9m7W+dq85M\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"statusCode\":403,\"message\":\"This admin MCP read is not allowlisted.\",\"timestamp\":\"2026-10-01T03:04:05.678Z\",\"path\":\"/admin/home-layout\"}"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
