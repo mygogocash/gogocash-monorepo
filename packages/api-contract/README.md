@@ -17,17 +17,17 @@ The route contract for the Cloudflare gateway ([approved program §5, "Routing f
 
 ## waves.json: which ops move together
 
-A wave is a transaction cluster, decided by the Postgres domain of the tables it writes (`packages/db/ddl/domains.json`), never by module alone ([approved program §6](../../docs/migration/approved-program.md#waves)). `waves.json` places every route of the manifest in exactly one wave or one bucket, and `owners.json` flips them. W1 is the committed scope. W2–W7 are the proposed scope and wait for each wave's Gate-1 decisions. The rules, the decisions behind each placement and the wave designs are in [docs/migration/waves](../../docs/migration/waves/README.md).
+A wave is a transaction cluster. The drift test places each route by its module (`packages/db/ddl/domains.json`) and by the handler rules that name the service calls which write or read a later wave's tables ([approved program §6](../../docs/migration/approved-program.md#waves); [placement rules](../../docs/migration/waves/README.md#how-a-route-is-placed)). `waves.json` places every route of the manifest in exactly one wave or one bucket, and `owners.json` flips them. W1 is the committed scope. W2–W7 are the proposed scope and wait for each wave's Gate-1 decisions. The rules, the decisions behind each placement and the wave designs are in [docs/migration/waves](../../docs/migration/waves/README.md).
 
 | Wave | Schemas | Ops | What it holds |
 | --- | --- | --- | --- |
 | W1 | `app_config` | 37 | Market configuration, banners and merchandising. A founder re-scope is pending: market availability to W7, top brands to W5, banners to sub-scope W1b. |
 | W2 | `content` | 27 | Legal content, search configuration and Discover, and the stored-media stream. |
 | W3 | `engagement`, `spend` | 54 | Support inbox, notifications, campaigns, spend, channel usage and the admin dashboard. |
-| W4 | `identity` | 116 | Admin identity, access, consent, OTP, sign-in and the users-row ops. |
-| W5 | `catalog` | 192 | Offers, brands, affiliate tracking, the policy and category cluster, storefront and commerce, sponsor. |
-| W6 | `rewards` | 60 | Built and proven in shadow in W6; `flips_with: "W7"` routes them in W7's switch. |
-| W7 | `money_core` | 119 | Withdraw, wallets, conversion admin, referrals, MyCashback, postbacks and fees. |
+| W4 | `identity` | 112 | Admin identity, access, consent, OTP, sign-in and the users-row ops. |
+| W5 | `catalog` | 190 | Offers, brands, affiliate tracking, the policy and category cluster, storefront and commerce, sponsor. |
+| W6 | `rewards` | 57 | Built and proven in shadow in W6; `flips_with: "W7"` routes them in W7's switch. |
+| W7 | `money_core` | 128 | Withdraw, wallets, conversion admin, referrals, MyCashback, postbacks and fees. |
 
 The buckets hold the 24 ops that no wave ports, each with its reason:
 - `retire` (12): deleted instead of ported, in the owning wave's S0.

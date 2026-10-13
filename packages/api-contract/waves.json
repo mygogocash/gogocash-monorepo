@@ -468,6 +468,7 @@
         "GET /point/admin-quest/{id}/leaderboard",
         "GET /point/admin-quest/{id}/score-status",
         "GET /point/admin-quest/{id}/task-deeplinks",
+        "GET /point/catchup-purchase-ggq",
         "GET /point/check-points/{startDate}/{endDate}",
         "GET /point/get-my-point-sum-all-month",
         "GET /point/get-quest-all",
@@ -509,8 +510,7 @@
         "POST /point/admin-quest/{id}/publish",
         "POST /point/admin-quest/{id}/revisions",
         "POST /point/create-quest",
-        "POST /point/quest-tasks/events",
-        "POST /rewards/daily-checkin/claim"
+        "POST /point/quest-tasks/events"
       ]
     },
     "W7": {
@@ -560,7 +560,6 @@
         "GET /involve/postback",
         "GET /optimise/postback",
         "GET /point/admin-referral-programme",
-        "GET /point/catchup-purchase-ggq",
         "GET /point/referral-programme",
         "GET /point/save-points",
         "GET /tasks/reconcile-conversions/{id}",
@@ -613,6 +612,7 @@
         "POST /involve/conversion-all",
         "POST /optimise/postback",
         "POST /play-integrity/challenge",
+        "POST /rewards/daily-checkin/claim",
         "POST /user/mycashback/claim/email/request",
         "POST /user/mycashback/claim/email/verify",
         "POST /user/mycashback/claim/phone",

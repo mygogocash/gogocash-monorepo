@@ -195,13 +195,15 @@ const USER_MONEY =
 const TASKS_MONEY =
   /this\.jobService\.|this\.withdrawService\.|this\.tasksService\.(awardApprovedConversionPoints|changeConversionPaid|updateStatusConversionIsPending)\(/;
 const REFERRAL_PROGRAMME = /this\.referralProgramme\./;
-/** Read-only admin views whose data is money: the last wave they read is W7 (waves/README.md, "A read-only op that spans waves"). */
+/** Read-only admin views whose data is money: the last wave they read is W7 (waves/README.md, "Read-only and writer ops that span waves"). */
 const NOTIFICATION_READS = /this\.service\.(list|unreadCount)\(/;
 const CREDIT_SCORE_DETAIL = /this\.creditScoresService\.getUserDetail\(/;
 const MISSING_ORDER_READS = /this\.missingOrdersService\.(getStats|findOne)\(/;
 const GOGOPASS_REDEMPTIONS = /this\.gogopass\.listRedemptions\(/;
-/** Point handlers that run the conversion writers (the cron) or their dry run. The leading newline and `return` skip commented-out code. */
-const POINT_CONVERSIONS = /\n\s+return this\.tasksService\.(handleCron|catchupPurchaseGgqPoints)\(/;
+/** Point handler that runs the conversion cron, a writer (165). Its catch-up dry run (166) is a read in the point module, which the program names in W6, so it stays in W6. The leading newline and `return` skip commented-out code. */
+const POINT_CONVERSIONS = /\n\s+return this\.tasksService\.handleCron\(/;
+/** The daily check-in claim writes a withdraw-fee coupon inside its transaction (38), so it is W7 like the conversion writers. */
+const DAILY_CHECKIN_CLAIM = /this\.dailyCheckin\.claim\(/;
 
 /** Each wave's rule (docs/migration/waves/W<n>.md, "Derivation rule"). */
 // Hand-kept: a handler that starts calling a money service is not caught until one of these lists names the call
@@ -255,6 +257,7 @@ const RULES: Readonly<Record<WaveId, WaveRule>> = {
       { controller: "TasksController", calls: TASKS_MONEY },
       { controller: "PointController", calls: REFERRAL_PROGRAMME },
       { controller: "PointController", calls: POINT_CONVERSIONS },
+      { controller: "DailyCheckinController", calls: DAILY_CHECKIN_CLAIM },
     ],
   },
   W7: {
@@ -270,6 +273,7 @@ const RULES: Readonly<Record<WaveId, WaveRule>> = {
       { controller: "TasksController", calls: TASKS_MONEY },
       { controller: "PointController", calls: REFERRAL_PROGRAMME },
       { controller: "PointController", calls: POINT_CONVERSIONS },
+      { controller: "DailyCheckinController", calls: DAILY_CHECKIN_CLAIM },
       { controller: "AdminNotificationController", calls: NOTIFICATION_READS },
       { controller: "CreditScoresController", calls: CREDIT_SCORE_DETAIL },
       { controller: "MissingOrdersController", calls: MISSING_ORDER_READS },
@@ -333,11 +337,11 @@ describe("waves", () => {
     expect(committed.waves.W1?.ops.length).toBeGreaterThanOrEqual(35);
   });
 
-  it("matches W1 as the source decides it (regenerate waves.json when this fails)", () => {
+  it("matches W1 as the source decides it (edit waves.json by hand when this fails)", () => {
     expect(committed.waves.W1?.ops).toEqual(deriveW1());
   });
 
-  it.each(WAVE_IDS)("matches %s as its rule derives it (regenerate waves.json when this fails)", (id) => {
+  it.each(WAVE_IDS)("matches %s as its rule derives it (edit waves.json by hand when this fails)", (id) => {
     expect(committed.waves[id]?.ops).toEqual(deriveWave(id));
   });
 
@@ -412,13 +416,17 @@ describe("waves", () => {
       "GET /admin/credit-scores/{userId}",
       "GET /admin/missing-orders/stats",
       "GET /admin/missing-orders/{id}",
-      "GET /point/catchup-purchase-ggq",
       "GET /point/save-points",
       "GET /tasks/update-points/{id}",
+      "POST /rewards/daily-checkin/claim",
     ]) {
       expect(waveOf(committed, op), op).toBe("W7");
     }
     expect(waveOf(committed, "POST /admin/notifications/read")).toBe("W4");
+  });
+
+  it("keeps the catch-up dry run in W6: a read in the point module, which the program names in W6", () => {
+    expect(waveOf(committed, "GET /point/catchup-purchase-ggq")).toBe("W6");
   });
 
   it("refuses unknown ops, an op in two places, unsorted lists, unknown waves, buckets and keys", () => {
