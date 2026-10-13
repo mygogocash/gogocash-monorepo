@@ -9,9 +9,27 @@ import type { Hono } from "hono";
 import { createExpressApp, type Route } from "../../../packages/workers-kernel/src/http/router.ts";
 import { isAdminRoute } from "./admin/pipeline.ts";
 import type { AdminBindings } from "./env.ts";
+import { adminAppChromeReadRoute } from "./w1/app-chrome.ts";
+import { adminAppOpenPopupsRoute } from "./w1/app-open-popups.ts";
+import { adminAuthProviderAvailabilityReadRoute } from "./w1/auth-provider-availability.ts";
+import { adminCountriesRoute } from "./w1/countries.ts";
+import { adminFlashSalesListRoute } from "./w1/flash-sales.ts";
+import { adminFloatingWidgetRoute } from "./w1/floating-widget.ts";
+import { adminHomeLayoutReadRoute } from "./w1/home-layout.ts";
+import { landingRailsRoute, OFFERS_NOT_PORTED } from "./w1/landing-rails.ts";
 
-/** The ops this Worker serves, in Nest's registration order. W1 S2's read lanes add the eight W1a reads. */
-const ROUTES: readonly Route<AdminBindings>[] = [];
+/** The ops this Worker serves, in Nest's registration order: the eight W1a reads (W1 S2). test/routes.spec.ts pins the list. */
+export const ROUTES: readonly Route<AdminBindings>[] = [
+  adminCountriesRoute, // 78
+  adminAppOpenPopupsRoute, // 279
+  adminAuthProviderAvailabilityReadRoute, // 282
+  adminAppChromeReadRoute, // 285
+  adminHomeLayoutReadRoute, // 288
+  // A found Offer answers 503 until the hydrated-Offer serializer (lane 17b) replaces OFFERS_NOT_PORTED.
+  landingRailsRoute(OFFERS_NOT_PORTED), // 307
+  adminFlashSalesListRoute, // 583
+  adminFloatingWidgetRoute, // 589
+];
 
 export type AdminAppOptions = {
   /** The clock for routes, tokens and error timestamps; new Date() by default. */
