@@ -19,13 +19,13 @@
   "dependencies": {
     "@gogocash/contracts": "0.1.0",
     "@gogocash/edge-kit": "0.1.0",
-    "hono": "4.13.12"
+    "hono": "4.13.13"
   },
   "devDependencies": {
     "@types/jsonwebtoken": "^9.0.10",
     "jsonwebtoken": "9.0.3",
     "typescript": "^7.0.2",
-    "vite": "^8.3.2",
+    "vite": "^8.3.3",
     "vitest": "^5.0.3"
   }
 }
