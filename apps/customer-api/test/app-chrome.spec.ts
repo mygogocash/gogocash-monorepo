@@ -22,8 +22,8 @@ import { applyD1Draft } from "../../../packages/db/src/route-b/apply-draft.ts";
 import { createBinder } from "../../sync-bridge/src/apply/bind.ts";
 import type { SqlQueryable } from "../../sync-bridge/src/sql/client.ts";
 import { createApp } from "../src/app.ts";
-import { parseExpressQuery } from "../src/http/query.ts";
-import { lazySqlClient, type SqlClient } from "../src/sql.ts";
+import { parseExpressQuery } from "../../../packages/workers-kernel/src/http/query.ts";
+import { lazySqlClient, type SqlClient } from "../../../packages/workers-kernel/src/sql.ts";
 
 // Express's own response helpers, as Nest's res.json runs them.
 const requireFromHere = createRequire(import.meta.url);

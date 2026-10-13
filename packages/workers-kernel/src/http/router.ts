@@ -15,9 +15,9 @@
 //   cors's headers on every answer, preflights included.
 import { Hono } from "hono";
 
-import manifestJson from "../../../../packages/api-contract/route-manifest.json" with { type: "json" };
-import { parseRouteManifest } from "../../../../packages/api-contract/src/manifest.ts";
-import { createRouteMatcher } from "../../../../packages/api-contract/src/matcher.ts";
+import manifestJson from "../../../api-contract/route-manifest.json" with { type: "json" };
+import { parseRouteManifest } from "../../../api-contract/src/manifest.ts";
+import { createRouteMatcher } from "../../../api-contract/src/matcher.ts";
 import { corsAllowSet, preflightResponse, withAppHeaders } from "./app-headers.ts";
 import { HttpError } from "./errors.ts";
 import { parseExpressQuery, type ExpressQuery } from "./query.ts";

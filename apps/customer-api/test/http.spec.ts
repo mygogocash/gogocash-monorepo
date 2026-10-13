@@ -14,10 +14,10 @@ import {
 } from "../../api/src/common/cors-origins.ts";
 import { sanitiseLogUrl as nestSanitiseLogUrl } from "../../api/src/common/sanitise-log-url.ts";
 import manifestJson from "../../../packages/api-contract/route-manifest.json" with { type: "json" };
-import { HttpError } from "../src/http/errors.ts";
-import { parseExpressQuery, queryString, validateQueryDto } from "../src/http/query.ts";
-import { createExpressApp, type HttpBindings, type Route } from "../src/http/router.ts";
-import { requestTarget, sanitiseLogUrl } from "../src/http/url.ts";
+import { HttpError } from "../../../packages/workers-kernel/src/http/errors.ts";
+import { parseExpressQuery, queryString, validateQueryDto } from "../../../packages/workers-kernel/src/http/query.ts";
+import { createExpressApp, type HttpBindings, type Route } from "../../../packages/workers-kernel/src/http/router.ts";
+import { requestTarget, sanitiseLogUrl } from "../../../packages/workers-kernel/src/http/url.ts";
 
 // Express's and Nest's own middleware, run against a stand-in response.
 const requireFromHere = createRequire(import.meta.url);
