@@ -37,7 +37,12 @@ export type AdminHandler = (context: AdminRouteContext) => Promise<unknown>;
 export type AdminRouteOptions = {
   /** The controller's @Header headers, on every answer of the route. */
   readonly headers?: Readonly<Record<string, string>>;
-  /** Where the session is read; the read model over the request's SqlClient unless the founder picks a Nest callback (Gate-1 Q5). */
+  /**
+   * Where the session is read; the read model over the request's SqlClient
+   * unless the founder picks a Nest callback (Gate-1 Q5). A spec passes
+   * readModelSessionSource(bindings.sql, clock) to move the Worker clock that
+   * the freshness gate compares the database clock with.
+   */
   readonly source?: (bindings: AdminBindings) => AdminSessionSource;
 };
 

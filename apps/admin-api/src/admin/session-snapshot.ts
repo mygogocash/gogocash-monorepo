@@ -15,6 +15,10 @@
 //   in the BSON bytes envelope (which the function never returns), throws.
 //   For the admin row that is the guard's 503; for a custom role or a region,
 //   the read Nest makes later fails, a 500.
+// - Only snapshot v2 is read (W1 S4a): it carries the bridge's heartbeat age,
+//   the withheld auth collections and the database clock, which the
+//   freshness gate needs (./freshness.ts). Any other version is the guard's
+//   503, so a Worker and a draft that disagree fail closed.
 import { ADMIN_SESSION_SNAPSHOT_QUERY, type AdminSessionSnapshotJson } from "../../../../packages/db/src/ddl/admin-session.ts";
 import { fromCanonicalEjson } from "../../../../packages/workers-kernel/src/bson/decode.ts";
 import { StoredValueError } from "../../../../packages/workers-kernel/src/bson/extras.ts";
@@ -52,6 +56,14 @@ export interface AdminSessionSource {
   /** One read per request. Rejects when the read fails or its data cannot be trusted, which AuthAdminGuard answers with 503. */
   load(adminIdHex: string): Promise<AdminSession>;
 }
+
+/**
+ * The Worker's own clock, in ms since the epoch (Date.now by default). The
+ * session source reads it just before the snapshot query is sent and just
+ * after its answer arrives; the freshness gate needs the snapshot's database
+ * clock between the two. A spec injects a skewed one here.
+ */
+export type WallClock = () => number;
 
 /** session_version__t (a BSON type number) to the canonical EJSON wrapper of that numeric type. */
 const NUMERIC_WRAPPERS: Readonly<Record<number, string>> = {
@@ -133,26 +145,38 @@ function regions(rows: readonly RegionCells[]): AdminRegionRecord[] {
   });
 }
 
-/** Decodes the admin row at once (a failure is the guard's 503) and the custom roles and regions when first asked. */
-function decodeSessionSnapshot(snapshot: AdminSessionSnapshotJson): AdminSession {
-  if (snapshot.v !== 1) throw new StoredValueError("admin session snapshot");
+/**
+ * Decodes the admin row at once (a failure is the guard's 503) and the custom
+ * roles and regions when first asked. The bridge part goes to the gate as
+ * read: the gate checks every value's type itself.
+ */
+function decodeSessionSnapshot(snapshot: AdminSessionSnapshotJson, sentAtMs: number, receivedAtMs: number): AdminSession {
+  if (snapshot.v !== 2) throw new StoredValueError("admin session snapshot");
   const admin = snapshot.admin === null ? null : adminRow(snapshot.admin);
+  const { state, heartbeat_age_ms: heartbeatAgeMs, withheld } = snapshot.bridge;
   return {
     admin,
-    bridge: { state: snapshot.bridge.state, lagMs: snapshot.bridge.lag_ms },
+    bridge: { state, heartbeatAgeMs, withheld, dbNowMs: snapshot.db_now_ms, sentAtMs, receivedAtMs },
     customRole: (roleId) => customRole(snapshot.custom_roles, roleId),
     regions: () => regions(snapshot.regions),
   };
 }
 
-/** The read model: one call of identity.admin_session_snapshot under admin_rw, through the request's SqlClient. */
-export function readModelSessionSource(sql: SqlClient): AdminSessionSource {
+/**
+ * The read model: one call of identity.admin_session_snapshot under admin_rw,
+ * through the request's SqlClient, between two reads of `clock`. In a Worker
+ * Date.now() advances only at I/O, so the two reads bracket the query, and a
+ * slow connect is not mistaken for a cached answer.
+ */
+export function readModelSessionSource(sql: SqlClient, clock: WallClock = Date.now): AdminSessionSource {
   return {
     async load(adminIdHex) {
+      const sentAtMs = clock();
       const { rows } = await sql.query<{ snapshot: AdminSessionSnapshotJson }>(ADMIN_SESSION_SNAPSHOT_QUERY, [adminIdHex]);
+      const receivedAtMs = clock();
       const snapshot = rows[0]?.snapshot;
       if (snapshot === undefined) throw new StoredValueError("admin session snapshot");
-      return decodeSessionSnapshot(snapshot);
+      return decodeSessionSnapshot(snapshot, sentAtMs, receivedAtMs);
     },
   };
 }

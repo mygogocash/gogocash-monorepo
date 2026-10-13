@@ -59,7 +59,8 @@ DECLARE
   admin_id ALIAS FOR $1;
   admin_row json;
   bridge_state text;
-  applied_through bigint;
+  heartbeat_at timestamptz;
+  withheld text[] := ARRAY[]::text[];
   region_rows json;
   role_rows json;
 BEGIN
@@ -92,14 +93,28 @@ BEGIN
     FROM "identity"."useradmins" AS u
    WHERE u.id = admin_id;
 
-  SELECT c.state INTO bridge_state
+  -- The bridge's caught-up heartbeat, stamped on this database's clock.
+  SELECT c.state, c.caught_up_at INTO bridge_state, heartbeat_at
     FROM "sync"."checkpoint" AS c
    WHERE c.id = 1;
 
-  SELECT h.group_max_cluster_time INTO applied_through
-    FROM "sync"."checkpoint_history" AS h
-   ORDER BY h.seq DESC
-   LIMIT 1;
+  -- The auth collections the mirror may not follow: a forward pause, a flip
+  -- or a flip-back still catching up, matched on the collection part of
+  -- <db>.<collection> in any database. The bridge creates each table apart
+  -- from the checkpoint, and PL/pgSQL plans a statement only when it runs,
+  -- so a table that does not exist is never read.
+  IF to_regclass('sync.forward_pause') IS NOT NULL THEN
+    withheld := withheld || ARRAY(
+      SELECT substr(p.ns, strpos(p.ns, '.') + 1)
+        FROM "sync"."forward_pause" AS p
+       WHERE substr(p.ns, strpos(p.ns, '.') + 1) = ANY (ARRAY['useradmins', 'admin_roles', 'admin_regions']));
+  END IF;
+  IF to_regclass('sync.ownership') IS NOT NULL THEN
+    withheld := withheld || ARRAY(
+      SELECT substr(o.ns, strpos(o.ns, '.') + 1)
+        FROM "sync"."ownership" AS o
+       WHERE substr(o.ns, strpos(o.ns, '.') + 1) = ANY (ARRAY['useradmins', 'admin_roles', 'admin_regions']));
+  END IF;
 
   SELECT coalesce(json_agg(json_build_object(
            'id', r.id,
@@ -143,14 +158,16 @@ BEGIN
    WHERE r."system" IS NOT TRUE;
 
   RETURN json_build_object(
-    'v', 1,
+    'v', 2,
     'admin', admin_row,
     'bridge', json_build_object(
       'state', bridge_state,
-      'lag_ms', CASE
-                  WHEN applied_through IS NULL THEN NULL
-                  ELSE (extract(epoch FROM statement_timestamp()) * 1000)::bigint - (applied_through >> 32) * 1000
-                END),
+      'heartbeat_age_ms', CASE
+                            WHEN heartbeat_at IS NULL THEN NULL
+                            ELSE floor(extract(epoch FROM statement_timestamp() - heartbeat_at) * 1000)::bigint
+                          END,
+      'withheld', ARRAY(SELECT w FROM unnest(withheld) AS w GROUP BY w ORDER BY w COLLATE "C")),
+    'db_now_ms', floor(extract(epoch FROM statement_timestamp()) * 1000)::bigint,
     'regions', region_rows,
     'custom_roles', role_rows);
 END;
