@@ -1,9 +1,11 @@
 // The admin read model's freshness gate (W1 Gate-1 Q5, recommended answer).
 // Nest re-reads the admin row on every request; the Worker reads the bridge's
 // mirror of it, so it trusts the mirror only while the forward bridge has
-// applied Mongo's writes up to at most ADMIN_FRESHNESS_MS ago. Anything else
-// is the guard's own 503, so a revoked or demoted admin is refused within
-// that bound, never served from stale data.
+// applied Mongo's writes up to at most ADMIN_FRESHNESS_MS ago, with up to
+// ADMIN_CLOCK_SKEW_MS of clock skew. Anything else is the guard's own 503, so
+// a revoked or demoted admin is refused within that bound. A stopped bridge
+// whose last group runs further ahead can pass for a while (README, remaining
+// gaps, item 10).
 import { ADMIN_SESSION_UNAVAILABLE, serviceUnavailableException } from "../../../../packages/workers-kernel/src/index.ts";
 
 /** N in the founder's Gate-1 Q5. A constant, not a variable: a misconfigured value must not widen the revocation window. */
@@ -11,9 +13,11 @@ export const ADMIN_FRESHNESS_MS = 5_000;
 
 /**
  * How far the last applied group's cluster time may sit ahead of the database
- * clock (a negative lag): clock skew between the Mongo primary and Postgres.
- * A group stamped further ahead would keep the gate open after the bridge
- * stops, for as long as it stays ahead. A constant, like ADMIN_FRESHNESS_MS.
+ * clock (a negative lag): the clock skew allowed between the Mongo primary and
+ * Postgres. A group stamped further ahead is refused until the database clock
+ * comes within this skew of it; a stopped bridge on such a group then passes
+ * until 5 s past its stamp (README, remaining gaps, item 10). A constant, like
+ * ADMIN_FRESHNESS_MS.
  */
 const ADMIN_CLOCK_SKEW_MS = 1_000;
 
