@@ -10,6 +10,14 @@ describe("assertBridgeFresh", () => {
     for (const lagMs of [-1_000, 0, 4_999, 5_000]) expect(() => assertBridgeFresh({ state: "STREAMING", lagMs }), String(lagMs)).not.toThrow();
   });
 
+  it("refuses a lag more than 1 s below zero: a group stamped ahead of the database clock must not hold the gate open", () => {
+    for (const lagMs of [-1_001, -5_000, -3_600_000, Number.MIN_SAFE_INTEGER, Number.NEGATIVE_INFINITY]) {
+      expect(() => assertBridgeFresh({ state: "STREAMING", lagMs }), String(lagMs)).toThrow(ADMIN_SESSION_UNAVAILABLE);
+    }
+    // Clock skew of up to 1 s between the Mongo primary and Postgres still passes.
+    for (const lagMs of [-1_000, -1]) expect(() => assertBridgeFresh({ state: "STREAMING", lagMs }), String(lagMs)).not.toThrow();
+  });
+
   it("refuses with AuthAdminGuard's 503 past the bound, without a group, for any other state, and for a lag that is not a number", () => {
     const refusals = [
       { state: "STREAMING", lagMs: 5_001 },

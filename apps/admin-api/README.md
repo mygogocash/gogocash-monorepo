@@ -43,7 +43,7 @@ Every op is an `adminRoute` (`src/admin/pipeline.ts`). It runs these steps in Ne
 4. **AuthAdminGuard's post-read checks**: a missing row, the session version, the session channel.
 5. **The freshness gate** (`src/admin/freshness.ts`). The read is trusted only when two things hold:
    - the bridge is `STREAMING`;
-   - its last applied group is at most `ADMIN_FRESHNESS_MS` (5 s) behind the database clock.
+   - its last applied group is at most `ADMIN_FRESHNESS_MS` (5 s) behind the database clock, and at most `ADMIN_CLOCK_SKEW_MS` (1 s) ahead of it. A group stamped further ahead would otherwise keep the gate open after the bridge stops.
 
    Anything else gets AuthAdminGuard's own 503. A revoked or demoted admin is therefore refused within 5 s and is never served from stale data. The gate runs in the kernel's `afterSession` hook.
 6. **`assertOperationAllowed`, then RolesGuard.** RolesGuard reads custom roles from the same snapshot.

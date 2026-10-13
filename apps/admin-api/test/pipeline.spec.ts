@@ -95,6 +95,13 @@ describe("the freshness gate (W1 Gate-1 Q5, N = 5 s)", () => {
     expect(await call(bearer())).toEqual({ status: 503, body: UNAVAILABLE });
   });
 
+  it("answers 503 when the last applied group is stamped more than 1 s ahead of the database clock", async () => {
+    await loadAdmin();
+    // An hour ahead, as a Mongo primary whose clock runs fast would stamp it.
+    await database.bridgeGroup(-3_600);
+    expect(await call(bearer())).toEqual({ status: 503, body: UNAVAILABLE });
+  });
+
   it("runs after the row checks: a missing row or another session_version is still the guard's 401", async () => {
     await loadAdmin({ session_version: new Int32(3) });
     await database.bridgeGroup(60);
