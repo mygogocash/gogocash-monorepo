@@ -9111,6 +9111,14 @@ test('devsecops gitleaks uses a pinned, redacted, deterministic HEAD baseline', 
  * by scripts/braces-reachability.test.mjs. The sibling http-cache-semantics
  * finding (CVE-2026-93748) is not waived: the API build stage deletes its
  * dev-only chain, pinned by scripts/http-cache-semantics-reachability.test.mjs.
+ *
+ * 2026-10-13: both re-reviewed and extended to 2026-10-27. Neither advisory
+ * lists a patched version, and node-forge 1.4.0 and braces 3.0.3 are still the
+ * latest. Reachability was re-derived across every workspace and every image a
+ * Trivy step scans with .trivyignore.yaml (gogocash-api, gogocash-app-web,
+ * sync-bridge, ops-run, migration-loader, migration-compare): node-forge is in
+ * none of them, and braces only in gogocash-api through repomix. Both suites
+ * now fail if a new scan target, workspace path or server import appears.
  */
 const ACCEPTED_TRIVY_EXCEPTIONS = [
   { id: 'CVE-2026-85393', purls: ['pkg:npm/node-forge@1.4.0'] },
