@@ -111,13 +111,18 @@ async function hmacKey(secret: string, hash: string): Promise<CryptoKey> {
   return key;
 }
 
+/** Epoch milliseconds for any clock this verifier can be given: 2001-09-09 or later. */
+export const MIN_EPOCH_MS = 1e12;
+
 /**
  * @param token the bearer token as received
  * @param secret the API's signing secret (JWT_SECRET or JWT_ADMIN_SECRET), as
  *   the raw env string; must be an HMAC secret, not PEM key material
- * @param nowMs the current time in milliseconds
+ * @param nowMs the current time in milliseconds; any other value rejects, since
+ *   `exp` and `nbf` would otherwise be compared with a clock that never expires
  */
 export async function verifyNestHs(token: unknown, secret: string, nowMs: number = Date.now()): Promise<HsVerifyResult> {
+  if (!Number.isFinite(nowMs) || nowMs <= MIN_EPOCH_MS) throw new Error("verifyNestHs: nowMs must be epoch milliseconds");
   const fail = (reason: HsVerifyFailure): HsVerifyResult => ({ ok: false, reason });
   if (typeof token !== "string" || token === "") return fail("malformed");
   const parts = token.split(".");

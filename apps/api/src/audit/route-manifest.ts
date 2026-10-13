@@ -13,7 +13,10 @@ import type {
  * packages/api-contract validates it (parseRouteManifest) and owns the
  * matcher; this side only projects the booted inventory.
  */
-export const ROUTE_MANIFEST_SCHEMA = 'gogocash.api-route-manifest.v1' as const;
+// v2 (migration W1 admin API): every row also carries default_status, its
+// body and query inputs, and the admin metadata the guards read. A v1 row is
+// a v2 row with those fields left out.
+export const ROUTE_MANIFEST_SCHEMA = 'gogocash.api-route-manifest.v2' as const;
 
 export type RouteManifestRow = Pick<
   ApiRouteInventoryRow,
@@ -28,6 +31,10 @@ export type RouteManifestRow = Pick<
   | 'rate_limit'
   | 'raw_body'
   | 'maintenance'
+  | 'default_status'
+  | 'body'
+  | 'query'
+  | 'admin'
 > & { op: string };
 
 export interface RouteManifest {
@@ -53,6 +60,10 @@ export function buildRouteManifest(
       rate_limit: route.rate_limit === null ? null : { ...route.rate_limit },
       raw_body: route.raw_body,
       maintenance: route.maintenance,
+      default_status: route.default_status,
+      body: structuredClone(route.body),
+      query: structuredClone(route.query),
+      admin: structuredClone(route.admin),
     }));
   return { schema: ROUTE_MANIFEST_SCHEMA, routes };
 }

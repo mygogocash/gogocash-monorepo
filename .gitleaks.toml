@@ -128,6 +128,14 @@ paths = [
   '''.*\.spec\.mjs$''',
   '''.*\.test\.mjs$''',
   '''(^|/)__tests__/''',
+  # Admin authorization golden matrix (migration S1, W1). Every Authorization
+  # header in it is a JWT minted by apps/api/src/admin/admin-authz-matrix.plan.ts
+  # with the fixed, public test secret committed in that file
+  # ("test-admin-secret-do-not-use") for the fixed clock 1790000000; one case
+  # deliberately carries no exp. Nothing outside the matrix accepts that
+  # secret, so they are inputs a test replays, not credentials. Exact file
+  # only: anything else under fixtures/ is scanned.
+  '''(^|/)packages/workers-kernel/test/fixtures/admin-authz-matrix\.json$''',
   # Example env files are intentionally committed with placeholders.
   '''.*\.example$''',
   # Firebase Android client config: the API key here is a CLIENT identifier that

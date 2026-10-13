@@ -1,26 +1,54 @@
 import {
+  DefaultValuePipe,
   RequestMethod,
+  ValidationPipe,
   type INestApplication,
   type Type,
 } from '@nestjs/common';
 import {
+  CUSTOM_ROUTE_ARGS_METADATA,
   GUARDS_METADATA,
+  HTTP_CODE_METADATA,
   METHOD_METADATA,
   MODULE_PATH,
+  PARAMTYPES_METADATA,
   PATH_METADATA,
+  PIPES_METADATA,
+  REDIRECT_METADATA,
+  RENDER_METADATA,
+  ROUTE_ARGS_METADATA,
+  SSE_METADATA,
   VERSION_METADATA,
 } from '@nestjs/common/constants';
-import { MetadataScanner, ModulesContainer, NestFactory } from '@nestjs/core';
+import { RouteParamtypes } from '@nestjs/common/enums/route-paramtypes.enum';
+import {
+  MetadataScanner,
+  ModulesContainer,
+  NestFactory,
+  Reflector,
+} from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 
 import { AccesstradePostbackTokenGuard } from '../accesstrade/accesstrade-postback-token.guard';
 import {
+  ADMIN_MCP_READ_KEY,
+  ADMIN_MCP_WRITE_KEY,
+} from '../admin/admin-mcp-write';
+import { ADMIN_NATIVE_WRITE_CAPABILITY_KEY } from '../admin/admin-native-write-capability';
+import {
+  ADMIN_READ_OPERATION_KEY,
   ADMIN_WRITE_OPERATION_KEY,
   AuthAdminGuard,
 } from '../admin/jwt-auth-admin.guard';
+import {
+  MONEY_APPROVAL_KEY,
+  type MoneyApprovalScope,
+} from '../admin/money-approval';
+import { PERMISSIONS_KEY } from '../admin/permissions.decorator';
 import { IS_PUBLIC_KEY } from '../admin/public.decorator';
 import { ROLES_KEY } from '../admin/roles.decorator';
 import { RolesGuard } from '../admin/roles.guard';
+import { AdminRoleService } from '../admin/roles/admin-role.service';
 import { ApiKeyGuard } from '../common/api-key.guard';
 import { FirebaseAuthGuard } from '../auth/firebase-auth.guard';
 import { CrossmintAuthGuard } from '../auth/jwt-auth.guard';
@@ -57,8 +85,11 @@ import {
 // v3 (migration P2/W0 route manifest): every row carries rate_limit (the
 // budget RateLimitGuard applies) and registration_index (its position in
 // Express's router stack, which is the order overlapping paths match in).
+// v4 (migration W1 admin API, route manifest v2): every row carries
+// default_status, its body and query inputs with their explicit pipes, and
+// the admin metadata AuthAdminGuard and RolesGuard read.
 export const API_ROUTE_INVENTORY_SCHEMA =
-  'gogocash.api-route-inventory.v3' as const;
+  'gogocash.api-route-inventory.v4' as const;
 export const PREVIEW_API_ORIGIN = 'https://api-preview.gogocash.co' as const;
 export const PREVIEW_REQUEST_TIMEOUT_MS = 15_000;
 export const MAX_PREVIEW_BODY_BYTES = 2 * 1024 * 1024;
@@ -183,6 +214,73 @@ export interface ApiRouteInventoryRow {
   rate_limit: ApiRouteRateLimit | null;
   /** Position in Express's router stack: the first matching route handles a request. */
   registration_index: number;
+  /** The status Nest sets before the handler runs: `@HttpCode`, else 201 for POST and 200 otherwise. */
+  default_status: number;
+  /** Each `@Body()` parameter, in parameter order. */
+  body: ApiRouteInput[];
+  /** Each `@Query()` parameter, in parameter order. */
+  query: ApiRouteInput[];
+  /** What AuthAdminGuard and RolesGuard read, or null when AuthAdminGuard does not guard the route. */
+  admin: ApiRouteAdmin | null;
+}
+
+/** One `@Body()` or `@Query()` handler parameter. */
+export interface ApiRouteInput {
+  /** `@Body('key')` / `@Query('key')`, or null when the parameter takes the whole object. */
+  key: string | null;
+  /**
+   * The parameter's design type: the DTO class name, or a built-in such as
+   * String or Object (which the global ValidationPipe does not validate).
+   * Null when TypeScript emitted no type.
+   */
+  type: string | null;
+  /** Pipes declared on the parameter. Nest runs them after the global pipes. */
+  pipes: ApiRoutePipe[];
+}
+
+export interface ApiRoutePipe {
+  name: string;
+  /** The effective options of a pipe instance, or null for a pipe class Nest instantiates with defaults. */
+  options: Record<string, ApiRouteJsonValue> | null;
+}
+
+export type ApiRouteJsonValue =
+  | null
+  | boolean
+  | number
+  | string
+  | ApiRouteJsonValue[]
+  | { [key: string]: ApiRouteJsonValue };
+
+/**
+ * Admin route metadata, read the way the guards read it (handler over class,
+ * `Reflector.getAllAndOverride`). The decorators only take effect through
+ * AuthAdminGuard (jwt-auth-admin.guard.ts assertOperationAllowed) and
+ * RolesGuard (roles.guard.ts), so routes without AuthAdminGuard carry none.
+ */
+export interface ApiRouteAdmin {
+  /** `@RequirePermission`: what a custom role needs when it fails `@Roles` rank. */
+  permissions: string[];
+  /** `@AdminMcpRead`: an MCP session may call this read. */
+  mcp_read: boolean;
+  /** `@AdminMcpWrite`: an MCP session may call this write when MCP writes are on. */
+  mcp_write: boolean;
+  /** `@AdminReadOperation`: a non-GET route that only reads. */
+  read_operation: boolean;
+  /** `@AdminWriteOperation`: a GET route that writes. Wins over read_operation. */
+  write_operation: boolean;
+  /** `@AdminNativeWriteCapability`: the capability a native session's write needs approved. */
+  native_write_capability: string | null;
+  /** `@MoneyApproval`: RolesGuard checks `withdraw:approve` before rank. */
+  money_approval: MoneyApprovalScope | null;
+  /**
+   * Whether Nest injected AdminRoleService into the RolesGuard instance this
+   * route runs (roles.guard.ts, `@Optional() adminRoles`). With it, a custom
+   * role's permissions are read from `admin_roles`; without it, only the
+   * built-in catalog applies, so a custom role can never pass on permission.
+   * Null when RolesGuard does not guard the route.
+   */
+  role_service: boolean | null;
 }
 
 export interface ApiRouteRateLimit {
@@ -492,6 +590,307 @@ function routeMaintenance(
   return marked(MAINTENANCE_CLICKOUT_KEY) ? 'clickout' : 'refuse';
 }
 
+/** Mirrors RouterExecutionContext: `@HttpCode`, else POST 201 and 200 otherwise. */
+function routeDefaultStatus(method: string, methodTarget: object): number {
+  // Each of these replaces Nest's JSON response; the manifest does not model them.
+  for (const key of [REDIRECT_METADATA, RENDER_METADATA, SSE_METADATA]) {
+    if (Reflect.getMetadata(key, methodTarget) !== undefined) {
+      fail('UNSUPPORTED_ROUTE_METADATA');
+    }
+  }
+  const httpCode: unknown = Reflect.getMetadata(
+    HTTP_CODE_METADATA,
+    methodTarget,
+  );
+  if (httpCode === undefined) return method === 'POST' ? 201 : 200;
+  if (
+    typeof httpCode !== 'number' ||
+    !Number.isInteger(httpCode) ||
+    httpCode < 100 ||
+    httpCode > 599
+  ) {
+    return fail('UNSUPPORTED_ROUTE_METADATA');
+  }
+  return httpCode;
+}
+
+function jsonValue(value: unknown): ApiRouteJsonValue {
+  if (value === null) return null;
+  if (typeof value === 'boolean' || typeof value === 'string') return value;
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (Array.isArray(value)) return value.map(jsonValue);
+  if (
+    typeof value === 'object' &&
+    [Object.prototype, null].includes(Object.getPrototypeOf(value))
+  ) {
+    return jsonObject(value as Record<string, unknown>);
+  }
+  return fail('UNSUPPORTED_ROUTE_METADATA');
+}
+
+/** Sorted keys, and undefined entries dropped the way JSON drops them. */
+function jsonObject(
+  record: Record<string, unknown>,
+): Record<string, ApiRouteJsonValue> {
+  return Object.fromEntries(
+    Object.keys(record)
+      .filter((key) => record[key] !== undefined)
+      .sort()
+      .map((key) => [key, jsonValue(record[key])]),
+  );
+}
+
+type ValidationPipeFields = {
+  isTransformEnabled: unknown;
+  isDetailedOutputDisabled: unknown;
+  validatorOptions: unknown;
+  transformOptions: unknown;
+  errorHttpStatusCode: unknown;
+  expectedType: unknown;
+  exceptionFactory: unknown;
+  validateCustomDecorators: unknown;
+  errorFormat: unknown;
+};
+
+/**
+ * The options a ValidationPipe instance runs with, as its constructor would
+ * take them. Nest keeps them in fields (validation.pipe.js). `transform` is
+ * always present; other defaults the constructor fills in are left out,
+ * except `forbidUnknownValues: false`, which Nest merges into the validator
+ * options itself.
+ */
+function validationPipeOptions(
+  pipe: ValidationPipe,
+): Record<string, ApiRouteJsonValue> {
+  const fields = pipe as unknown as ValidationPipeFields;
+  const defaults = new ValidationPipe() as unknown as ValidationPipeFields;
+  if (
+    fields.validatorOptions === null ||
+    typeof fields.validatorOptions !== 'object' ||
+    typeof fields.isTransformEnabled !== 'boolean' ||
+    // A custom exceptionFactory or expectedType changes what the pipe
+    // answers; neither is data the manifest can carry.
+    String(fields.exceptionFactory) !== String(defaults.exceptionFactory) ||
+    fields.expectedType !== undefined
+  ) {
+    return fail('UNSUPPORTED_ROUTE_METADATA');
+  }
+  return jsonObject({
+    ...(fields.validatorOptions as Record<string, unknown>),
+    transform: fields.isTransformEnabled,
+    transformOptions: fields.transformOptions,
+    disableErrorMessages: fields.isDetailedOutputDisabled,
+    errorHttpStatusCode:
+      fields.errorHttpStatusCode === defaults.errorHttpStatusCode
+        ? undefined
+        : fields.errorHttpStatusCode,
+    validateCustomDecorators:
+      fields.validateCustomDecorators === true ? true : undefined,
+    errorFormat:
+      fields.errorFormat === defaults.errorFormat
+        ? undefined
+        : fields.errorFormat,
+  });
+}
+
+/**
+ * One pipe declared on a handler parameter. A pipe class is resolved from the
+ * module and runs with its defaults; an instance carries its options. Only
+ * the pipe instances the API uses are described, and anything else fails
+ * closed rather than reach the manifest as a bare name.
+ */
+export function describeRoutePipe(pipe: unknown): ApiRoutePipe {
+  if (typeof pipe === 'function') {
+    if (!pipe.name) return fail('UNSUPPORTED_ROUTE_METADATA');
+    return { name: pipe.name, options: null };
+  }
+  if (pipe instanceof ValidationPipe && pipe.constructor === ValidationPipe) {
+    return { name: 'ValidationPipe', options: validationPipeOptions(pipe) };
+  }
+  if (
+    pipe instanceof DefaultValuePipe &&
+    pipe.constructor === DefaultValuePipe
+  ) {
+    return {
+      name: 'DefaultValuePipe',
+      options: {
+        defaultValue: jsonValue(
+          (pipe as unknown as { defaultValue: unknown }).defaultValue,
+        ),
+      },
+    };
+  }
+  return fail('UNSUPPORTED_ROUTE_METADATA');
+}
+
+type RouteArgumentMetadata = {
+  index?: unknown;
+  data?: unknown;
+  pipes?: unknown;
+  schema?: unknown;
+};
+
+/**
+ * The handler's `@Body()` and `@Query()` parameters, read from the metadata
+ * RouterExecutionContext reads (ROUTE_ARGS_METADATA plus design:paramtypes).
+ * Explicit pipes anywhere else, `@UsePipes` and parameter schemas fail
+ * closed: the API declares none, and the manifest would otherwise drop them.
+ */
+function routeInputs(
+  controller: { readonly prototype: object },
+  handler: string,
+  methodTarget: object,
+): { body: ApiRouteInput[]; query: ApiRouteInput[] } {
+  if (
+    Reflect.getMetadata(PIPES_METADATA, methodTarget) !== undefined ||
+    Reflect.getMetadata(PIPES_METADATA, controller) !== undefined
+  ) {
+    fail('UNSUPPORTED_ROUTE_METADATA');
+  }
+  const argumentsMetadata: unknown = Reflect.getMetadata(
+    ROUTE_ARGS_METADATA,
+    controller,
+    handler,
+  );
+  const paramtypes: unknown = Reflect.getMetadata(
+    PARAMTYPES_METADATA,
+    controller.prototype,
+    handler,
+  );
+  const inputs = { body: [] as ApiRouteInput[], query: [] as ApiRouteInput[] };
+  if (argumentsMetadata === undefined) return inputs;
+  const isObject = (value: unknown): value is object =>
+    value !== null && typeof value === 'object' && !Array.isArray(value);
+  if (!isObject(argumentsMetadata)) return fail('UNSUPPORTED_ROUTE_METADATA');
+  const entries = Object.entries(argumentsMetadata).map(([key, value]) =>
+    isObject(value)
+      ? ([key, value as RouteArgumentMetadata] as const)
+      : fail('UNSUPPORTED_ROUTE_METADATA'),
+  );
+  entries.sort(([, a], [, b]) => Number(a.index) - Number(b.index));
+  for (const [key, argument] of entries) {
+    const { index, data, pipes, schema } = argument;
+    if (
+      schema !== undefined ||
+      !Array.isArray(pipes) ||
+      typeof index !== 'number' ||
+      !Number.isInteger(index)
+    ) {
+      return fail('UNSUPPORTED_ROUTE_METADATA');
+    }
+    const paramtype = key.includes(CUSTOM_ROUTE_ARGS_METADATA)
+      ? null
+      : Number(key.split(':', 1)[0]);
+    const source =
+      paramtype === RouteParamtypes.BODY
+        ? inputs.body
+        : paramtype === RouteParamtypes.QUERY
+          ? inputs.query
+          : null;
+    if (source === null) {
+      if (pipes.length > 0) fail('UNSUPPORTED_ROUTE_METADATA');
+      continue;
+    }
+    if (data !== undefined && data !== null && typeof data !== 'string') {
+      return fail('UNSUPPORTED_ROUTE_METADATA');
+    }
+    const metatype = Array.isArray(paramtypes) ? paramtypes[index] : undefined;
+    if (
+      metatype !== undefined &&
+      (typeof metatype !== 'function' || !metatype.name)
+    ) {
+      return fail('UNSUPPORTED_ROUTE_METADATA');
+    }
+    source.push({
+      key: (data as string | null | undefined) ?? null,
+      type: metatype === undefined ? null : metatype.name,
+      pipes: pipes.map(describeRoutePipe),
+    });
+  }
+  return inputs;
+}
+
+const reflector = new Reflector();
+
+type GuardTargets = Parameters<Reflector['getAllAndOverride']>[1];
+
+/**
+ * Whether the RolesGuard instance a module's routes run was given
+ * AdminRoleService. Guards named in `@UseGuards` are injectables of the
+ * controller's host module (GuardsContextCreator), so the answer depends on
+ * that module's imports. Preview mode resolves every injectable's
+ * constructor and only skips calling it, so the resolved dependencies are on
+ * the wrapper; the Reflector, which every module can see, proves they were
+ * recorded.
+ */
+export function rolesGuardInjectsRoleService(
+  injectables: ReadonlyMap<
+    unknown,
+    { getCtorMetadata(): ReadonlyArray<{ token?: unknown } | undefined> }
+  >,
+): boolean {
+  const paramtypes: unknown = Reflect.getMetadata(
+    PARAMTYPES_METADATA,
+    RolesGuard,
+  );
+  const dependencies = injectables.get(RolesGuard)?.getCtorMetadata();
+  if (
+    !Array.isArray(paramtypes) ||
+    !paramtypes.includes(AdminRoleService) ||
+    dependencies?.[paramtypes.indexOf(Reflector)]?.token !== Reflector
+  ) {
+    return fail('UNSUPPORTED_ROUTE_METADATA');
+  }
+  return (
+    dependencies[paramtypes.indexOf(AdminRoleService)]?.token ===
+    AdminRoleService
+  );
+}
+
+function routeAdmin(
+  guards: readonly string[],
+  targets: GuardTargets,
+  roleService: () => boolean,
+): ApiRouteAdmin | null {
+  if (!guards.includes('AuthAdminGuard')) return null;
+  const read = (key: string): unknown =>
+    reflector.getAllAndOverride<unknown>(key, targets);
+  const flag = (key: string): boolean => {
+    const value = read(key);
+    if (value !== undefined && typeof value !== 'boolean') {
+      return fail('UNSUPPORTED_ROUTE_METADATA');
+    }
+    return value === true;
+  };
+  const permissions = read(PERMISSIONS_KEY) ?? [];
+  if (
+    !Array.isArray(permissions) ||
+    permissions.some(
+      (permission) => typeof permission !== 'string' || !permission.trim(),
+    )
+  ) {
+    return fail('BROKEN_ROLE_CONTRACT');
+  }
+  const capability = read(ADMIN_NATIVE_WRITE_CAPABILITY_KEY) ?? null;
+  if (capability !== null && (typeof capability !== 'string' || !capability)) {
+    return fail('UNSUPPORTED_ROUTE_METADATA');
+  }
+  const money = read(MONEY_APPROVAL_KEY) ?? null;
+  if (money !== null && money !== 'route' && money !== 'handler') {
+    return fail('UNSUPPORTED_ROUTE_METADATA');
+  }
+  return {
+    permissions: [...new Set(permissions as string[])].sort(),
+    mcp_read: flag(ADMIN_MCP_READ_KEY),
+    mcp_write: flag(ADMIN_MCP_WRITE_KEY),
+    read_operation: flag(ADMIN_READ_OPERATION_KEY),
+    write_operation: flag(ADMIN_WRITE_OPERATION_KEY),
+    native_write_capability: capability as string | null,
+    money_approval: money as MoneyApprovalScope | null,
+    role_service: guards.includes('RolesGuard') ? roleService() : null,
+  };
+}
+
 type MetadataRow = Omit<ApiRouteInventoryRow, 'registration_index'>;
 
 function extractMetadataRows(app: INestApplication): Map<string, MetadataRow> {
@@ -522,6 +921,8 @@ function extractMetadataRows(app: INestApplication): Map<string, MetadataRow> {
         Reflect.getMetadata(PATH_METADATA, controller),
       );
       const classGuards = metadataArray(controller, GUARDS_METADATA);
+      const roleService = () =>
+        rolesGuardInjectsRoleService(moduleRef.injectables);
 
       for (const handler of scanner.getAllMethodNames(controller.prototype)) {
         const methodTarget = controller.prototype[handler] as object;
@@ -558,6 +959,12 @@ function extractMetadataRows(app: INestApplication): Map<string, MetadataRow> {
           ),
           isPublic: publicMetadata === true,
         });
+        const inputs = routeInputs(controller, handler, methodTarget);
+        const admin = routeAdmin(
+          security.guards,
+          [methodTarget, controller] as GuardTargets,
+          roleService,
+        );
 
         for (const controllerPath of controllerPaths) {
           for (const methodPath of methodPaths) {
@@ -578,6 +985,10 @@ function extractMetadataRows(app: INestApplication): Map<string, MetadataRow> {
                   true,
                 maintenance: routeMaintenance(method, methodTarget, controller),
                 rate_limit: routeRateLimit(security.guards, methodTarget),
+                default_status: routeDefaultStatus(method, methodTarget),
+                body: structuredClone(inputs.body),
+                query: structuredClone(inputs.query),
+                admin: structuredClone(admin),
               });
             }
           }

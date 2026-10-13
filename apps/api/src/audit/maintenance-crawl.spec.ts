@@ -21,11 +21,15 @@ function route(
     maintenance: 'allow',
     rate_limit: null,
     registration_index: 0,
+    default_status: method === 'POST' ? 201 : 200,
+    body: [],
+    query: [],
+    admin: null,
   };
 }
 
 const inventory = {
-  schema: 'gogocash.api-route-inventory.v3',
+  schema: 'gogocash.api-route-inventory.v4',
   source_revision: '0'.repeat(40),
   counts: {} as ApiRouteInventory['counts'],
   routes: [
