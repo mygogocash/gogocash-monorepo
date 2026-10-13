@@ -37,3 +37,15 @@ ALTER TABLE sync.checkpoint ADD COLUMN IF NOT EXISTS cleared_by text;
 -- UPDATE requires the epoch its process claimed, so a process whose lock was
 -- taken over cannot commit. A row written before this column existed reads 0.
 ALTER TABLE sync.checkpoint ADD COLUMN IF NOT EXISTS writer_epoch bigint NOT NULL DEFAULT 0 CHECK (writer_epoch >= 0);
+
+-- The caught-up heartbeat (W1 S4a): when, on the database clock
+-- (statement_timestamp() of the writing statement), the running writer last
+-- saw itself caught up with Mongo, and the cluster time, (t << 32) | i, it
+-- had applied through then. Only the writer that holds the epoch writes it,
+-- and only while STREAMING; both columns are null until the first heartbeat
+-- and after any change of state. The admin session snapshot ages it on the
+-- database clock alone (packages/db src/ddl/admin-session.ts), so a quiet
+-- database reads as fresh and a stopped bridge closes the admin gate.
+ALTER TABLE sync.checkpoint ADD COLUMN IF NOT EXISTS caught_up_at timestamptz;
+
+ALTER TABLE sync.checkpoint ADD COLUMN IF NOT EXISTS caught_up_through bigint CHECK (caught_up_through >= 0);

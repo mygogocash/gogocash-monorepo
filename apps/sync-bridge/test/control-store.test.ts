@@ -261,6 +261,8 @@ test("applySyncSchema stays idempotent with the control columns, and upgrades a 
     "cleared_reason",
     "cleared_by",
     "writer_epoch",
+    "caught_up_at",
+    "caught_up_through",
   ]);
   assert.deepEqual(await tables(), baseTables, "the control columns add no table");
   const epoch = await sql.query<{ writer_epoch: bigint }>("SELECT writer_epoch FROM sync.checkpoint WHERE id = 1");

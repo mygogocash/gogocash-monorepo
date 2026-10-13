@@ -24,8 +24,52 @@
 // pg_get_function_identity_arguments to the bare type, as the role diff
 // spells it.
 
+import type { DefinerFunction } from "../roles/definers.ts";
+
 /** The statement the admin-api Worker runs once per authenticated request. */
 export const ADMIN_SESSION_SNAPSHOT_QUERY = 'SELECT "identity"."admin_session_snapshot"($1::text) AS snapshot';
+
+/** The codec cells every projected row carries (codecCells below). */
+const CODEC_COLUMNS = ["_null_present", "_extra_ejson", "_extra_bson"] as const;
+
+/**
+ * The snapshot and its envelope helper as the admin read model's owner role
+ * owns them (src/roles/definers.ts): exactly the columns each reads. Keep it
+ * in step with adminSessionSql(); test/definer-reads.pglite.spec.ts fails on
+ * a column read but not listed, and on one listed but not read.
+ */
+export const ADMIN_SESSION_DEFINERS: readonly DefinerFunction[] = [
+  {
+    signature: "identity.admin_session_snapshot(text)",
+    definer: true,
+    callers: ["admin_rw"],
+    probe: ["64f0c0ffee0000000000a001"],
+    reads: {
+      "identity.useradmins": [
+        "id",
+        "email",
+        "username",
+        "role",
+        "session_version",
+        "session_version__t",
+        "session_version_neg_zero",
+        "scope_state",
+        "scope_ejson",
+        ...CODEC_COLUMNS,
+      ],
+      "sync.checkpoint": ["id", "state"],
+      "sync.checkpoint_history": ["seq", "group_max_cluster_time"],
+      "app_config.admin_regions": ["id", "slug", "label", "countryCodes_state", "countryCodes_ejson", ...CODEC_COLUMNS],
+      "identity.admin_roles": ["id", "roleId", "system", "permissions_state", "permissions_ejson", ...CODEC_COLUMNS],
+    },
+  },
+  {
+    signature: "identity.admin_session__envelope_has_extras(bytea)",
+    definer: false,
+    callers: [],
+    reads: {},
+  },
+];
 
 /** The fields AuthAdminGuard projects (apps/api/src/admin/jwt-auth-admin.guard.ts:191-203). */
 const ADMIN_SESSION_FIELDS = ["email", "username", "role", "session_version", "scope"] as const;
