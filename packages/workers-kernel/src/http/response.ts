@@ -89,6 +89,25 @@ export async function expressJson(
 }
 
 /**
+ * What Nest sends for a null or undefined handler result: ExpressAdapter.reply
+ * calls res.send() with no body (@nestjs/platform-express
+ * adapters/express-adapter.js), so Express 5 sets no Content-Type and no ETag,
+ * and Node writes Content-Length 0, none on a HEAD. With no ETag, fresh@2
+ * finds only If-None-Match: * fresh: a 304 with no length.
+ */
+export function expressEmpty(request: Request, status = 200, headers?: Readonly<Record<string, string>>): Response {
+  const conditional =
+    (request.method === "GET" || request.method === "HEAD") &&
+    status >= 200 &&
+    status < 300 &&
+    request.headers.get("if-none-match") === "*" &&
+    !NO_CACHE.test(request.headers.get("cache-control") ?? "");
+  if (conditional) return new Response(null, { status: 304, headers: { ...headers } });
+  if (request.method === "HEAD") return new Response(null, { status, headers: { ...headers } });
+  return new Response(null, { status, headers: { ...headers, "Content-Length": "0" } });
+}
+
+/**
  * SanitisedExceptionFilter for anything a route throws. An HttpError keeps
  * its status and message. A Nest HttpException (packages/workers-kernel
  * admin/nest-exception.ts) or a body-parser refusal gets the filter's whole

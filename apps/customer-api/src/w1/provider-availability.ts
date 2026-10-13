@@ -105,7 +105,8 @@ function mergeAvailability(
 }
 
 /** The base matrix, with ?market's overlay merged on top when it names a market. */
-async function getProviderAvailability(sql: SqlClient, market: string | undefined): Promise<AuthProviderAvailability> {
+// Also serves GET /admin/auth-provider-availability (apps/admin-api): both controllers call getMatrix.
+export async function getProviderAvailability(sql: SqlClient, market: string | undefined): Promise<AuthProviderAvailability> {
   const rows = (await sql.query<AvailabilityRow>(ROWS_SQL)).rows.map(leanRow);
   const marketCode = parseIso2(market);
   const base = buildMatrix(rows, undefined);

@@ -22,7 +22,7 @@ import { isBodyParserRefusal } from "../admin/envelope.ts";
 import { corsAllowSet, preflightResponse, withAppHeaders } from "./app-headers.ts";
 import { HttpError } from "./errors.ts";
 import { parseExpressQuery, type ExpressQuery } from "./query.ts";
-import { exceptionResponse, expressJson, notFoundResponse } from "./response.ts";
+import { exceptionResponse, expressEmpty, expressJson, notFoundResponse } from "./response.ts";
 import { requestTarget, targetPathname, targetQuery } from "./url.ts";
 
 const MANIFEST = parseRouteManifest(manifestJson);
@@ -149,10 +149,13 @@ export function createExpressApp<B extends HttpBindings>(
             params: match.params,
             now: clock(),
           });
+          // A null or undefined result is Nest's res.send() with no body; anything else is res.json.
           answer =
             result instanceof RouteAnswer
               ? await expressJson(request, result.body, result.status, { ...route.headers, ...result.headers })
-              : await expressJson(request, result, match.route.default_status ?? 200, route.headers);
+              : result === null || result === undefined
+                ? expressEmpty(request, match.route.default_status ?? 200, route.headers)
+                : await expressJson(request, result, match.route.default_status ?? 200, route.headers);
         } catch (error) {
           answer = await exceptionResponse(request, error, clock(), route.headers);
           // body-parser refuses before Nest's cors middleware runs (main.ts registers the parsers first).
