@@ -39,6 +39,69 @@ import { validateDeploymentIdentity } from "./railway-deployment-identity.mjs";
 const PREVIEW = LANES.preview;
 export const APP_SERVICE_NAME = "gogocash-app-preview";
 
+/**
+ * Where the runtime release marker is read (changed 2026-10-13).
+ *
+ * Since the 2026-10-10 Cloudflare cutover, preview.gogocash.co is served by the
+ * Worker gogocash-app-web-preview, which is uploaded separately from this
+ * repin. Reading the marker there failed every repin while the Worker lagged
+ * Railway ("served bundle identifies commit 60e54903a143, expected
+ * b36c33015396" on b36c33015), even though Railway itself served the right
+ * bundle. This script proves what THIS service serves, so it reads the app
+ * service's own Railway domain, which no Cloudflare route fronts. Pinned like
+ * the project and environment ids; confirmed with Railway's domains query
+ * (serviceDomains of gogocash-app-preview in the preview environment, target
+ * port 8080).
+ */
+export const RAILWAY_APP_DOMAIN = "gogocash-app-preview-preview.up.railway.app";
+const PUBLIC_APP_URL = "https://preview.gogocash.co";
+const PUBLIC_WORKER_NAME = "gogocash-app-web-preview";
+
+/**
+ * The origin the release marker is read from: the pinned Railway domain, or an
+ * APP_WEB_URL override that must itself be a bare https Railway service origin.
+ */
+export function resolveRuntimeUrl(environment = process.env) {
+  const raw = environment.APP_WEB_URL ?? `https://${RAILWAY_APP_DOMAIN}`;
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    url = null;
+  }
+  const bareRailwayOrigin =
+    url !== null &&
+    url.protocol === "https:" &&
+    /^[a-z0-9-]+\.up\.railway\.app$/.test(url.hostname) &&
+    url.port === "" &&
+    url.username === "" &&
+    url.password === "" &&
+    url.pathname === "/" &&
+    url.search === "" &&
+    url.hash === "" &&
+    raw.replace(/\/$/, "") === url.origin;
+  if (!bareRailwayOrigin) {
+    throw new Error(
+      "APP_WEB_URL must be a bare https Railway service domain (*.up.railway.app): the release marker must come from Railway itself, not a Cloudflare-fronted host",
+    );
+  }
+  return url.origin;
+}
+
+/**
+ * Informational only: whether the public host (the Cloudflare Worker) serves
+ * the release Railway now serves. Returns null when it does, else a notice.
+ */
+export function publicLagNotice(publicManifest, expectedSha) {
+  const commit = publicManifest?.commit;
+  const expected = expectedSha.slice(0, 12);
+  if (typeof commit !== "string" || commit.length < 12) {
+    return `${PUBLIC_APP_URL}/env-manifest.json could not be read; Railway serves ${expected}. Check the ${PUBLIC_WORKER_NAME} Worker.`;
+  }
+  if (expectedSha.startsWith(commit)) return null;
+  return `${PUBLIC_APP_URL} (Cloudflare Worker ${PUBLIC_WORKER_NAME}) serves ${commit}; Railway serves ${expected}. Upload the scanned bytes to the Worker (owner go).`;
+}
+
 // Same shape ServiceSourceInput exposes: {source: {image}} — repo is left
 // untouched so an accidental repo+image dual source cannot be introduced here.
 export const REPIN_MUTATION = `
@@ -255,7 +318,7 @@ async function fetchRuntimeManifest(appWebUrl) {
 async function main(environment = process.env) {
   const imageRef = resolveAuthorizedImage(environment);
   const expectedSha = resolveExpectedSha(environment);
-  const appWebUrl = environment.APP_WEB_URL ?? "https://preview.gogocash.co";
+  const appWebUrl = resolveRuntimeUrl(environment);
   const timeoutMs = Number(environment.REPIN_TIMEOUT_MS ?? 600_000);
   const pollMs = Number(environment.REPIN_POLL_MS ?? 15_000);
 
@@ -311,7 +374,8 @@ async function main(environment = process.env) {
     }),
   });
 
-  // 7. Runtime release marker: retry briefly — the edge can lag the deploy.
+  // 7. Runtime release marker, read from Railway's own domain: retry briefly,
+  //    since a new deployment can take a moment to answer.
   let lastError;
   for (let attempt = 0; attempt < 10; attempt += 1) {
     try {
@@ -327,6 +391,18 @@ async function main(environment = process.env) {
     }
   }
   if (lastError) throw lastError;
+  process.stdout.write(`[repin] runtime marker verified at ${appWebUrl}\n`);
+
+  // 8. Informational: the public host is a separately uploaded Worker. A lag
+  //    there is surfaced as a warning, never a repin failure.
+  let publicManifest;
+  try {
+    publicManifest = await fetchRuntimeManifest(PUBLIC_APP_URL);
+  } catch {
+    publicManifest = undefined;
+  }
+  const notice = publicLagNotice(publicManifest, expectedSha);
+  if (notice) process.stdout.write(`::warning::${notice}\n`);
 
   process.stdout.write(
     `[repin] ${APP_SERVICE_NAME} serves ${imageRef} for ${expectedSha} (rollback: ${rollbackRef})\n`,

@@ -10225,6 +10225,23 @@ test('preview repin is the only Railway write and fails closed', () => {
     /"service",\s*"source",\s*"connect"/,
     'the CLI source-connect path echoed pins without persisting them (2026-08-12)',
   );
+  // 2026-10-13: preview.gogocash.co is a separately uploaded Cloudflare Worker,
+  // so the release marker must come from the app service's own Railway domain.
+  assert.match(
+    script,
+    /RAILWAY_APP_DOMAIN = "[a-z0-9-]+\.up\.railway\.app"/,
+    'repin must pin the app service\'s own Railway domain for the release marker',
+  );
+  assert.match(
+    script,
+    /appWebUrl = resolveRuntimeUrl\(environment\)/,
+    'repin must read the release marker from resolveRuntimeUrl, which only accepts a Railway domain',
+  );
+  assert.doesNotMatch(
+    script,
+    /APP_WEB_URL \?\? "https:\/\/preview\.gogocash\.co"/,
+    'the public host is the Cloudflare Worker; it must never be the release-marker default again',
+  );
 });
 
 test('Railway drift lane is read-only and never exports raw status', () => {
