@@ -81,6 +81,8 @@ Deliberate mutations each fail them: an off-by-one rank, an unknown role read as
 | `exceptionResponse` renders a `NestHttpException` and a body-parser refusal | The filter's whole body (allowlisted code and extras) and the throwing guard's headers. A refusal's message can quote the body, so only its type is logged. |
 | No cors headers on a body-parser refusal | `apps/api/src/main.ts` registers the body parsers before `enableCors`, so Nest's 400, 413 and 415 carry helmet's headers only. |
 
+`authorizeAdminRequest` also takes an optional `afterSession` check, run between AuthAdminGuard's post-read checks and `assertOperationAllowed`: the admin-api Worker's read-model freshness gate (`apps/admin-api/src/admin/freshness.ts`). Nest has no such step, so the golden matrix never sets it.
+
 ## Not yet
 
 - Firebase ID tokens (Google x509 certificates).

@@ -1,6 +1,6 @@
 import { MIN_EPOCH_MS } from "../hs-jwt.ts";
 import { verifyAdminAccess, type AdminSessionEnv } from "../nest-claims.ts";
-import { adminRequestUser, type AdminRow, type AdminRowRead } from "./admin-session.ts";
+import { adminRequestUser, type AdminRequestUser, type AdminRow, type AdminRowRead } from "./admin-session.ts";
 import { sanitisedErrorBody } from "./envelope.ts";
 import { maintenanceGuard, type MaintenanceEnv, type RouteMaintenance } from "./maintenance.ts";
 import { NestHttpException, unauthorizedException } from "./nest-exception.ts";
@@ -12,7 +12,8 @@ import { rolesGuard, type CustomAdminRoleLookup, type RolesGuardRoute } from "./
  * MaintenanceGuard (global), AuthAdminGuard (token checks, the admin row,
  * assertOperationAllowed), then RolesGuard; a refusal is rendered by the
  * SanitisedExceptionFilter. No I/O of its own: the admin row and custom roles
- * are read through the injected functions.
+ * are read through the injected functions. A Worker's optional afterSession
+ * check runs between the row checks and assertOperationAllowed.
  *
  * Some controllers repeat AuthAdminGuard after RolesGuard (top-brands,
  * landing-rails, banners). The repeat reads the same row and decides the
@@ -79,6 +80,13 @@ export interface AuthorizeAdminRequestInput {
   readonly readAdmin: (adminId: string) => Promise<AdminRow | null>;
   /** admin_roles.findOne({roleId, system: false}); a rejection is a 500, as in the API. */
   readonly readCustomRole: CustomAdminRoleLookup;
+  /**
+   * The Worker's own check after AuthAdminGuard's post-read checks and before
+   * assertOperationAllowed: the admin read-model's freshness gate (W1 Gate-1
+   * Q5). It throws a NestHttpException (503) to refuse. Nest has no such
+   * step, so the golden matrix never sets it.
+   */
+  readonly afterSession?: (user: AdminRequestUser) => void;
 }
 
 export type AdminAuthzResult =
@@ -116,6 +124,7 @@ export async function authorizeAdminRequest(input: AuthorizeAdminRequestInput): 
       read = { ok: false };
     }
     const user = adminRequestUser(access, read);
+    input.afterSession?.(user);
     assertOperationAllowed(input.method, access.channel, input.op, input.env);
 
     await rolesGuard(user, input.op, input.readCustomRole);

@@ -10,6 +10,7 @@ import {
   type AuthorizeAdminRequestInput,
 } from "../../src/admin/authorize.ts";
 import { MAINTENANCE_MESSAGE } from "../../src/admin/maintenance.ts";
+import { serviceUnavailableException } from "../../src/admin/nest-exception.ts";
 import {
   ADMIN_MCP_READ_NOT_ALLOWLISTED,
   ADMIN_MCP_WRITES_DISABLED,
@@ -283,5 +284,41 @@ describe("isModelledAdminOp", () => {
     for (const guards of shapes) {
       expect(isModelledAdminOp({ ...OPS.getHomeLayout, guards }), guards.join(">")).toBe(false);
     }
+  });
+});
+
+describe("authorizeAdminRequest: a Worker's afterSession check", () => {
+  const stale = () => {
+    throw serviceUnavailableException(ADMIN_SESSION_UNAVAILABLE);
+  };
+
+  it("given the row checks pass > then afterSession runs once with request.user, before assertOperationAllowed and RolesGuard", async () => {
+    const seen: unknown[] = [];
+    expect((await request({ afterSession: (user) => void seen.push(user.sub) }).run()).outcome).toBe("allow");
+    expect(seen).toEqual([ADMIN]);
+    // Each would be a 403 without the check: an MCP read the allowlist refuses, and a role RolesGuard refuses.
+    const mcp = bearer({ session_channel: "mcp", session_generation: "mcp-1" });
+    expect(await request({ authorization: mcp, env: SESSIONS_ON }).run()).toMatchObject({ outcome: "deny", status: 403 });
+    expect(await request({ authorization: mcp, env: SESSIONS_ON, afterSession: stale }).run()).toEqual(deny(503, ADMIN_SESSION_UNAVAILABLE));
+    expect(await request({ row: { _id: ADMIN, role: "ghost-role" } }).run()).toMatchObject({ outcome: "deny", status: 403 });
+    expect(await request({ row: { _id: ADMIN, role: "ghost-role" }, afterSession: stale }).run()).toEqual(deny(503, ADMIN_SESSION_UNAVAILABLE));
+  });
+
+  it("given maintenance, a refused token, a failed read, a missing row or another session_version > then afterSession never runs", async () => {
+    let calls = 0;
+    const count = () => {
+      calls += 1;
+    };
+    const refusals: Partial<AuthorizeAdminRequestInput & { row: AdminRow | null | "error" }>[] = [
+      { method: "PUT", op: OPS.putHomeLayout, env: { MAINTENANCE_MODE_ENABLED: "1" } },
+      { authorization: null },
+      { row: "error" },
+      { row: null },
+      { authorization: bearer({ session_version: 2 }) },
+    ];
+    for (const overrides of refusals) {
+      expect((await request({ ...overrides, afterSession: count }).run()).outcome).toBe("deny");
+    }
+    expect(calls).toBe(0);
   });
 });
