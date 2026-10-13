@@ -2,9 +2,11 @@ import type { RouteManifest } from "./manifest.ts";
 
 /**
  * waves.json (migration program §6, "Wave phases P3–P9"): which ops move
- * from Nest to Workers together. A wave is a transaction cluster, decided by
- * the Postgres domain of the tables it writes (packages/db/ddl/domains.json),
- * never by module alone. owners.json flips a wave's ops; this file says
+ * from Nest to Workers together. A wave is a transaction cluster. The drift
+ * test (test/waves.spec.ts) places each route by its module (domains.json)
+ * and by handler rules that name the service calls which write or read a
+ * later wave's tables, and it pins the table placements (domains.json
+ * collections and splits). owners.json flips a wave's ops; this file says
  * which ops those are. Every route sits in exactly one wave or one bucket.
  */
 export const WAVES_SCHEMA = "gogocash.api-waves.v1";

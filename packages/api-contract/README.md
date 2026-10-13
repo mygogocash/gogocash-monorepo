@@ -50,7 +50,7 @@ The file grew without breaking W1 readers: `domain` and `ops` keep their meaning
 - **Pending mappings.** `PROPOSED_MODULES` holds the module mappings the wave plans propose and the founder has not decided yet. They place routes only. The test fails once `domains.json` adopts one, so the entry is deleted in that PR.
 - **Coverage.** Bucketed ops are subtracted, every route must sit in exactly one wave or bucket, no rule may derive an op into two waves, and every rule must still match a route.
 
-A new route in a mapped module, or a refactor that moves a service call, fails the test until `waves.json` is regenerated.
+There is no generator: `waves.json` is kept by hand. A new route in a mapped module, a route moved, a module or table re-mapped, or a rule that matches nothing fails the test until `waves.json` and the spec agree. A new money-service call inside a handler is not seen until a handler rule names it (`docs/migration/waves/README.md`, "Known limits of the drift test").
 
 ## Regenerating the manifest
 

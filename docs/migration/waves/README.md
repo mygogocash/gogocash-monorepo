@@ -7,15 +7,18 @@ The route lists live in [`packages/api-contract/waves.json`](../../../packages/a
 ## Summary
 
 - **Every route has exactly one place.**
-  - The 629 manifest routes split into W1 37, W2 27, W3 54, W4 116, W5 192, W6 60 and W7 119.
+  - The 629 manifest routes split into W1 37, W2 27, W3 54, W4 112, W5 190, W6 57 and W7 128.
   - Three buckets hold 24 ops that no wave ports: `retire` 12, `stays-nest-until-W1` 4 and `stays-nest-until-P10` 8.
-- **The order is the program's,** W1 → W7 ([approved program §6](../approved-program.md#waves)). Every wave first builds and proves its ops in code-only slices, then flips sub-scopes on preview, each one a Gate-2 step with a 14-day soak.
+- **The order is the program's,** W1 → W7 ([approved program §6](../approved-program.md#waves)). Every wave first builds and proves its ops in code-only slices, then flips sub-scopes on preview, each one a Gate-2 step followed by a soak: 14 days for most flips, 7 days for W4's Telegram switch (`W4.md:105`) and the W5 public-read flip (S6b, `W5.md:137`), and 30 days for W7's switch. W6 routes nothing.
 - **Main changes from the program's wave table:**
   - The policy and category cluster moves from W2 to W5.
   - Commerce/Stripe moves from W7 to W5.
+  - Play Integrity (op 35 and the `play-integrity` module) moves from W4 to W7: the withdraw guards consume its challenge.
+  - Read-only views of money, and the writers of `conversions`, move from W4–W6 to W7 by the placement rule: 384, 487, 488, 496, 358, 360, 166, 165 and 596 (decision 11).
+  - Top brands (305–306) stay in W1 as proposed, but the offer-delete transaction writes them and `searchboostrules`, so W1 and W5 cannot both own it (decision 12).
   - The users-row ops of W4 (W4u, 61 ops) flip in W7's switch, if the founder chooses W4 Option B.
   - W6 is built and shadowed in W6 and flips with W7, as the program says.
-  - W7's switch therefore routes 240 ops: W7 119, W6 60 and W4u 61.
+  - W7's switch therefore routes 246 ops: W7 128, W6 57 and W4u 61.
 - **Preview leaves Railway at P10.** No wave retires a preview Railway service by itself. `gogocash-api-preview` and `mongo-preview` leave at P10, after W7's soak ([approved program §6](../approved-program.md#s6); [A1.18](../approved-program.md#amendment-a118)).
 - **Decisions needed:** the ranked list under "Founder decisions (Gate 1)" below.
 
@@ -26,10 +29,10 @@ The route lists live in [`packages/api-contract/waves.json`](../../../packages/a
 | W1 | `app_config` | 37 | 7 | 30 | 0 | W1 | [W1.md](./W1.md) |
 | W2 | `content` | 27 | 5 | 22 | 0 | W2 | [W2.md](./W2.md) |
 | W3 | `engagement`, `spend` | 54 | 27 | 23 | 4 | W3 | [W3.md](./W3.md) |
-| W4 | `identity` | 116 | 52 | 63 | 1 | W4. W4u flips in W7 under Option B. | [W4.md](./W4.md) |
-| W5 | `catalog` | 192 | 56 | 134 | 2 | W5 | [W5.md](./W5.md) |
-| W6 | `rewards` | 60 | 23 | 34 | 3 | W7 (`flips_with`) | [W6.md](./W6.md) |
-| W7 | `money_core` | 119 | 34 | 80 | 5 | W7 | [W7.md](./W7.md) |
+| W4 | `identity` | 112 | 52 | 59 | 1 | W4. W4u flips in W7 under Option B. | [W4.md](./W4.md) |
+| W5 | `catalog` | 190 | 56 | 132 | 2 | W5 | [W5.md](./W5.md) |
+| W6 | `rewards` | 57 | 23 | 31 | 3 | W7 (`flips_with`) | [W6.md](./W6.md) |
+| W7 | `money_core` | 128 | 34 | 89 | 5 | W7 | [W7.md](./W7.md) |
 
 Worker targets follow one rule:
 - signed inbound webhooks, callbacks and postbacks go to `gogocash-ingress`;
@@ -54,7 +57,7 @@ The gateway will route by `owners.json`. The target Worker is derived from this 
    - No rule derives an op into two waves.
    - Each wave owns exactly the schemas `domains.json` assigns it.
 
-**A read-only op that spans waves** moves with the last wave among the tables or flags it reads, unless the program names its wave. The dashboard is named in W3 ([approved program, wave table](../approved-program.md#waves)); universal search and feature status move in W7.
+**A read-only op that spans waves** moves with the last wave among the tables or flags it reads, unless the program names its wave. The dashboard is named in W3 ([approved program, wave table](../approved-program.md#waves)); universal search and feature status move in W7. The same rule moved the admin bell list and unread count, the credit-score detail, the GoGoPass redemptions list, the missing-order stats and detail, and the catch-up dry run to W7.
 
 ## Pending map changes
 
@@ -64,13 +67,13 @@ These mappings are proposed, not approved. The test holds the module entries in 
 |---|---|---|---|
 | module `policy` (its `policies` and `policy_*` collections); collections `categories` and `searchboostrules` | `catalog` | W5 | The policy fence and category revisions are written inside every catalog writer's transaction ([tx-sites](../tx-sites.md), "Cross-wave couplings") |
 | module `play-integrity` | `money_core` | W7 | The challenge nonce is consumed by the withdraw guards |
-| module `admin/gogopass` | `identity` | W4 | GoGoPass admin reads, today caught by the root `admin` entry |
+| module `admin/gogopass` | `identity` | W4 | GoGoPass admin reads, today caught by the root `admin` entry, except the redemptions list (496), which reads `gogopass_benefit_redemptions` (a `withdraw` table, money core) and is W7 |
 | modules `admin/affiliate-catalog`, `admin/brand-pages`, `admin/commission-management`, `admin/involve-quota`, `admin/missing-orders`, `admin/stuck-reservations`, `admin/tracking-links`, `admin/tracking-liveness`, `affiliate`, `compare`, `golink` | `catalog` | W5 | Directories without a schema whose routes write or read catalog tables |
 | modules `accesstrade`, `optimise`, `admin/rejection-reasons`, `admin/transactions`, `admin/withdraw-fee-coupons` | `money_core` | W7 | Directories without a schema whose routes write money tables |
-| collections `commerce_carts`, `commerce_inventory_reservations`, `commerce_orders`, `commerce_payment_attempts` | `catalog` | W5 | Commerce writes `catalog_products` inventory, and touches no money table |
+| collections `commerce_carts`, `commerce_inventory_reservations`, `commerce_orders`, `commerce_payment_attempts` | `catalog` | W5 | Commerce updates catalog inventory (`catalog/commerce.service.ts:606-616`). `domains.json` maps these four collections to `money_core`; the proposal follows the inventory they change (decision 13) |
 | collection `mycashbackclaimotps` | `money_core` | W7 | Its only writers are the MyCashback claims, in tx site 2 |
 | collection `topbrandconfigs` | `catalog` | W5 | Only with the W1 re-scope: offer writers write it |
-| `flip_overrides` (new key) for `analytics_outbox`, `partner_order_notices`, `scheduled_flow_health`, `scheduler_heartbeats`, `opsalertdeliveries` | flip with W7 | W3 → W7 | Their run-time writers are money paths or every Nest process |
+| `flip_overrides` (new key) for `analytics_outbox`, `partner_order_notices`, `scheduled_flow_health`, `scheduler_heartbeats`, `opsalertdeliveries` | flip with W7 | W3 → W7 | Their run-time writers are money paths or every Nest process. The key does not exist yet: the parser rejects unknown keys (`packages/db/src/ddl/domains.ts:57-63`), so S0 adds it. |
 
 ## Placement decisions
 
@@ -86,16 +89,17 @@ Where the wave designs disagreed, or no design claimed an op, the clearest rule 
 | Discover 405–409 | W2 | Retire candidate; the admin-screen usage check decides |
 | `GET /admin/universal-search` 446; `GET /admin/feature-status` 396; `GET /admin/untagged-orders/weekly` 445 | W7 | Read-only and cross-wave: the last wave they read. 445 shares its service with the untagged-orders job, which moves in W7. |
 | Dashboard 344–346 | W3 | Named in W3 by the program |
-| Admin bell 487–490 | W4 | It writes only `admin_notification_reads` |
+| Admin bell mark-read 489–490 | W4 | They write only `admin_notification_reads` |
+| Admin bell list and unread count 487–488; `GET /admin/credit-scores/{userId}` 384; `GET /admin/gogopass/redemptions` 496; missing-order stats and detail 358, 360; catch-up dry run 166 | W7 | Read-only, and their data is money (`withdraws`, `conversions`, `gogopass_benefit_redemptions`). The rule moves a read to the last wave it reads. The bell's list moves while its mark-read stays (decision 11). |
 | `GET /admin/regions` 302; public banner reads 505–507 | stays-nest-until-W1 | They read W1 tables. Proposed W1 additions; W1 waits for its re-scope. |
 | Top brands 305–306; market availability 76–77; banner admin 332–337 | W1 (unchanged) | Proposals recorded: top brands to W5, market availability to W7, banners to sub-scope W1b |
-| `POST /play-integrity/challenge` 35 | W7 | Its nonce is consumed by the withdraw guards |
+| `POST /play-integrity/challenge` 35 | W7 | Its nonce is consumed by the seven withdraw guards (`withdraw/withdraw.controller.ts:169,288,317,428,493,552,575`). It departs from `domains.json:60` and the program's W4 (`approved-program.md:321`); decision 13 |
 | `GET /user/referrer/{code}` 237 | W4 | It reads `users` only; W4 drops only handlers that call money services |
 | User-contact OTP 550–552 | W7 | Under W4 Option B the `users` row flips once, in W7 |
 | Commerce/Stripe 107–115; storefront 91–106 and 545–547 | W5 | One writer per table: `catalog_products` cannot be split |
 | `POST /involve/conversion-all` 74; Involve postback 66 | W7 | Payout arithmetic and conversion ingest are money core |
-| Scaffold stubs 67, 68, 156, 310; `GET /tasks/update-offers/{id}` 595 | retire | Stubs return fixed strings. 595 duplicates `POST /admin/affiliate/sync-offers`. |
-| `/tasks/*` conversion routes 597–600 and 602; referral programme 195–197 | W7 | They write `conversions` and `referralprogrammes` (money core) |
+| Scaffold stubs 67, 68, 156, 310; `GET /tasks/update-offers/{id}` 595 | retire | Stubs return fixed strings. 595 duplicates `POST /admin/affiliate/sync-offers` (`affiliate-catalog-admin.service.ts:107`); `docs/railway-execution-runbook.md:152` still lists `/tasks/update-offers/:id` as the break-glass route, which changes before the retire. |
+| `/tasks/*` conversion routes 596–600 and 602; `GET /point/save-points` 165; catch-up dry run 166; referral programme 195–197 | W7 | They write `conversions`, `referralpayouts` or `referralprogrammes` (money core), or read `conversions` (166). 596 and 165 move from W6 for that reason (`tasks.service.ts:289-330`, `point/tasksService.ts:167,207`). |
 | Deployment proof 502–503; `GET /`, `/robots.txt`, `/health`, `/health/ready` 0–3 | stays-nest-until-P10 | Nest's own attestation and probes |
 
 ## Buckets
@@ -125,6 +129,19 @@ Where the wave designs disagreed, or no design claimed an op, the clearest rule 
 
 The 50 sites are listed in [`freeze-manifest.json`](../freeze-manifest.json). The program's count of 41 sites is stale.
 
+## Boot hooks by wave
+
+`freeze-manifest.json` `lifecycle_hooks` lists 26 `onModuleInit` and `onApplicationBootstrap` hooks. Each one runs at Nest's boot, so the wave that owns its table or DDL gates it before that wave's fence. The wave is the module's (the module rule). The number is the hook's index in `lifecycle_hooks`.
+
+| Wave | Hooks | Hooks (index) |
+|---|---|---|
+| W1 | 4 | `AdminScopeService` (2), `AppChromeService` (3), `AuthProviderAvailabilityService` (4), `CountriesService` (6) |
+| W3 | 2 | `SpendImportService` (21; `createIndexes()` with no catch, `spend/spend-import.service.ts:66-68`), `SchedulerHeartbeatWriter` (15) |
+| W4 | 4 | `AdminNotificationService` (0), `AdminRoleService` (1), `RateLimitSharedModule` (5), `ProductAccessService` (19) |
+| W5 | 7 | `InvolveService` (10, 11; the partner API token warm-up at `involve/involve.service.ts:660-662` runs on every stack), `InvolveTrackingLivenessService` (9), `OfferService` (13), `LandingRailMarketIndexReporter` (12; writes `landingrailconfigs`), `SpecificPageBannerMarketIndexReporter` (14), `TrackingTapService` (22) |
+| W6 | 4 | `DailyCheckinService` (7), `QuestMediaCleanupService` (16), `QuestMediaWriteService` (17), `QuestProvisionalScoreStartupGuard` (20) |
+| W7 | 5 | `FxRateStoreService` (8), `ReferralProgrammeService` (18; writes `referralprogrammes`, `point/referral-programme.service.ts:369-373`), `PayoutShadowHistogramModule` (23), `SolanaRailStatusService` (24; writes data, makes an on-chain call and starts a `setInterval` timer, `withdraw/solana/solana-rail-status.service.ts:119-127`), `StablecoinWithdrawFeeSeed` (25; writes `feerates`, `withdraw/stablecoin-withdraw-fee.seed.ts:31-33`) |
+
 ## Shared pieces
 
 Each shared piece is built once, by the first wave that flips with it:
@@ -133,9 +150,11 @@ Each shared piece is built once, by the first wave that flips with it:
 |---|---|---|
 | Admin auth pipeline; golden harness and authorization matrix | W1 | all |
 | Flip enablers: driver fence, G6 fence, reverse specs, Route A DML grant, flip-time constraints; gateway owner routing and brakes | W1 | all |
-| One audit outbox, relayed into Mongo `admin_activity_events` until W7 | W1 | W2, W4, W5, W7 |
-| Media library (Images and R2) | W2 | W1b, W4, W5, W6/W7, W7 |
-| Member auth (Firebase ID tokens, session read-model, terms guard), RateLimiterDO, multipart parity | W3 | W4–W7 |
+| One audit outbox, relayed into Mongo `admin_activity_events` until W7 | W1 | W2, W3, W4, W5, W7 (W3 admin controllers append audit rows, `support-inbox/admin-support-inbox.controller.ts:166,195,230,291`) |
+| Media library (Images and R2) | W2 | W1b, W3 (spend uploads, support images), W4, W5, W6/W7, W7 |
+| Member auth (Firebase ID tokens, session read-model, terms guard) | W3 | W4–W7 |
+| RateLimiterDO (kernel, `approved-program.md:298`, not W3) | P2 kernel | W1 (582 and 587 carry `RateLimitGuard`), W3–W7 |
+| Multipart parity (`app-open-popup-admin.controller.ts:99`, `floating-widget-admin.controller.ts:65`, `admin/admin.controller.ts:1317,1364,1412`) | W2 | W2 S9 (281, 588, 332, 334, 336) and W3 (slip upload, `POST /spend/slips/read` 129, `spend/spend.controller.ts:301-308`) |
 | `gogocash-jobs` (scheduler Durable Object, `ops.job_runs`, Queues, Workflows), email and push, `gogocash-ingress` with hold, erasure orchestrator | W3 | W4–W7 |
 | bcrypt parity, Access JWT for MCP, Google service-account token | W4 | W4 |
 | Involve token Durable Object, conversion observer, stray-write detector | W5 | W5, W7 |
@@ -144,7 +163,7 @@ Each shared piece is built once, by the first wave that flips with it:
 
 Nest preparation, inert by default, comes first:
 - the per-job cron gate and the platform-neutral heartbeat (P1 steps 2 and 4);
-- ownership gates on the boot seeders (`AdminScopeService` and `AdminRoleService` fail Nest's boot under a fence today);
+- ownership gates on the boot seeders (`AdminScopeService` and `AdminRoleService` fail Nest's boot under a fence today; `SpendImportService.onModuleInit` must be gated before the first fence, `W3.md:97`);
 - the notification and erasure delegation flags (W3);
 - the admin reverse-freshness gate (W4).
 
@@ -157,6 +176,8 @@ Nest preparation, inert by default, comes first:
 | `gogocash-api-preview` (HTTP and every preview job: preview has no worker) | P10 |
 | `mongo-preview` | P10, after the reverse-mirror window. A final archive is kept for 90 days. |
 | Sync bridge, ops-run, `mongo-backup-preview` (not created yet) | With MongoDB at P10. Creating them needs an A1.18 exception, decision 2 below. |
+| `compare-preview` (#3017) and `migration-loader-preview` (#3022) | When they run without Railway's private network (A1.18 row, `approved-program.md:885`) |
+| Config files no wave doc names: `apps/migration-compare/railway.json:6` (cron `30 18 * * *`), `scripts/pg-backup/railway.json:12` (cron `0 18 * * *`), `apps/migration-loader/railway.json` (restart never, no cron) | A1.18 rows: `pg-backup` is never created on Railway; compare and loader leave as above |
 
 **Critical path.** These steps must happen in order:
 1. The Gate-1 decisions.
@@ -168,6 +189,8 @@ Nest preparation, inert by default, comes first:
 7. P10.
 
 The program's cumulative P50 for P10 is month 31 ([approved program §6](../approved-program.md#s6)). The code-only slices of every wave can run in parallel once W1's admin pipeline and golden harness exist. That shortens the build, not the serial flips and soaks.
+
+**W-3 credential.** The waves need the preview credential (A1.19) from W1 S5 to W7 S9, about two years. A1.19 revokes it after 30 days (`approved-program.md:924`; ledger `2026-10-10-w-3-agent-preview-database-credential.md`). Decision 14 decides the renewal rule.
 
 ## Founder decisions (Gate 1)
 
@@ -187,11 +210,21 @@ Ranked by what they unblock. Each wave document lists its own questions in full.
 8. **One shared audit outbox,** relayed idempotently into Mongo until W7. *Recommended: yes.*
 9. **Fail-closed freshness gates** on the mirrored admin and member auth data (N = 5 s), and a Nest reverse-freshness gate after W4a. *Recommended: yes.*
 10. **The flip planner grants Route A DML** in the ownership transaction. App roles reach codec columns only through SECURITY DEFINER functions. *Recommended: yes.*
+11. **Read-only and writer moves to W7.** Apply the read rule as written: 384, 487–488, 496, 358, 360 and 166 (reads) and 165 and 596 (writers) move to W7, and the bell's mark-read stays in W4. *Recommended: yes.* The alternative exempts admin views from the rule, which weakens it for every later wave.
+12. **Top brands (305–306) and the offer-delete transaction.** The delete writes `topbrandconfigs` (W1) and `searchboostrules` (W5) in one transaction (`offer/offer.service.ts:1377, 1388`), so W1 and W5 cannot both own it. *Recommended: move 305–306 to W5; W1 keeps the banners and landing rails.*
+13. **Commerce/Stripe (107–115) and Play Integrity (35).** Both depart from the program's wave table and from `domains.json`. Commerce follows the catalog module into W5; if the founder rejects it, the `CommerceController` handlers move to W7 with a W5 drop and a W7 adopt. Play Integrity follows its module into W7. *Recommended: adopt both, as proposed.*
+14. **W-3 credential renewal.** A1.19 revokes the preview credential after 30 days, but the waves need it for about two years. *Recommended: a renewal decision at each wave gate, recorded in a ledger entry.*
+
+## Known limits of the drift test
+
+- **Handler rules are hand-kept.** A handler that starts calling a money service is not caught until a rule in `waves.spec.ts` names the call. The test does catch a route added, moved or re-mapped, a module re-mapped, a rule that matches nothing, and a changed collection or split (`PINNED_TABLES`). It does not check which tables a handler writes.
+- **The read rule is applied to the review's sample.** The moves above cover the read-only ops the review named. Other read-only ops in W4–W6 that read a W7 table are not swept yet.
+- **Sources outside this repository.** The wave plans (`wave-W<n>-plan.md`), the master plan (its P, C and J items), `w1-admin-api-plan.md` and `railway-workloads-plan.md` are not committed. Their line citations are the authors' references and cannot be checked here.
 
 ## Corrections to the source documents
 
 Each correction is made in the owning wave's S0 documentation PR:
-- **A1.18's worker row** ([A1.18](../approved-program.md#amendment-a118)): the worker leaves after W7, because 27 scheduled sites still run on Nest after W5.
+- **A1.18's worker row** ([A1.18](../approved-program.md#amendment-a118)): the worker leaves after W7, because 30 scheduled sites still run on Nest after W5 (27 in W7 and 3 until P10).
 - **The wave table** ([approved program §6](../approved-program.md#waves)):
   - W1 "no foreign writers" is false for `topbrandconfigs`.
   - W2's cluster, transaction count and collections need updating.
@@ -199,6 +232,6 @@ Each correction is made in the owning wave's S0 documentation PR:
   - W6 omits `daily-checkin`.
   - The program counts 553 ops; the manifest has 629.
 - **Schedulers:** 50 sites, 3 timers and 14 Bangkok-pinned crons, not 41 and 5.
-- **[tx-sites](../tx-sites.md):** the summary says 47 sites, but there are 52 rows. Site labels 7, 21 and 51 and `feerates` are mislabelled, and line numbers have drifted.
+- **[tx-sites](../tx-sites.md):** the summary says 47 sites, but there are 52 rows (`:33-84`). Labels to correct: site 21 (`identity-legal-admin / W4`, but W1a-2 owns it, `W1.md:44`); sites 48–49 (`referral / W6`, `tx-sites.md:80-81`, but the program and `W7.md:92` place them in W7); site 51 (`money-core / W7`, but `sponsor` maps to `catalog`, `domains.json:67`, and W5 owns it, `W7.md:92`); and the `feerates` collection. Site 7 is not on the list: sites 1–17 all carry `money-core / W7`, which `W6.md:61` follows.
 - **`freeze-manifest.json` `get_writers`:** add `GET /customer-billing/gogopass`, `GET /user/rating` and `GET /go/{code}`.
-- **Preview topology:** preview has no worker service. Preview jobs and the Telegram poller run in `gogocash-api-preview` (`scripts/railway-apply-secrets.sh:229-231`).
+- **Preview topology:** preview has no worker service. Preview jobs run in `gogocash-api-preview`, the cron owner at `scripts/railway-apply-secrets.sh:229-231`. The Telegram poller's location is UNVERIFIED: it starts only with a real `TELEGRAM_BOT_TOKEN` (`common/telegram-poller-gate.ts:22-31`), and the repo does not show whether preview sets one.

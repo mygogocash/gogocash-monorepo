@@ -15,6 +15,8 @@ const committed = parseWaves(readJson("packages/api-contract/waves.json"), manif
 const domains = readJson("packages/db/ddl/domains.json") as {
   schemas: Record<string, string>;
   modules: Record<string, string>;
+  collections: Record<string, string>;
+  splits: Record<string, Record<string, readonly string[]>>;
 };
 
 /** Every exported controller class under apps/api/src, with its file relative to src. */
@@ -77,7 +79,7 @@ const PROPOSED_MODULES: Readonly<Record<string, string>> = {
   policy: "catalog",
   // W4: Play Integrity challenges are consumed by the W7 withdraw guards.
   "play-integrity": "money_core",
-  // W4: GoGoPass admin reads, today caught by the root admin entry.
+  // W4: GoGoPass admin reads, today caught by the root admin entry. The redemptions list is W7 (GOGOPASS_REDEMPTIONS).
   "admin/gogopass": "identity",
   // W5: directories without a schema whose routes write or read catalog tables.
   "admin/affiliate-catalog": "catalog",
@@ -98,6 +100,75 @@ const PROPOSED_MODULES: Readonly<Record<string, string>> = {
   "admin/withdraw-fee-coupons": "money_core",
   optimise: "money_core",
 };
+
+/**
+ * The table placements the wave designs were written against: domains.json `collections` and `splits`.
+ * The derivation places a route by its module and its handler rules, never by the table it writes, so a
+ * re-map would otherwise pass unseen. A re-map is a wave change: it moves this pin and the waves it
+ * changes in the same PR (docs/migration/waves/README.md, "Pending map changes").
+ */
+const PINNED_TABLES = {
+  collections: {
+    "all_brand_banners": "app_config",
+    "banners": "app_config",
+    "categories": "content",
+    "commerce_carts": "money_core",
+    "commerce_inventory_reservations": "money_core",
+    "commerce_orders": "money_core",
+    "commerce_payment_attempts": "money_core",
+    "coupon_activities": "catalog",
+    "coupons": "catalog",
+    "environment_sentinels": "catalog",
+    "landingrailconfigs": "app_config",
+    "missingorders": "catalog",
+    "missionorders": "catalog",
+    "quest_conversion_score_operations": "rewards",
+    "quest_conversion_score_operator_cursors": "rewards",
+    "quest_conversion_score_operator_preimages": "rewards",
+    "quest_conversion_score_operator_rollbacks": "rewards",
+    "referralclaims": "money_core",
+    "referralcodeentries": "money_core",
+    "referralfunneldays": "money_core",
+    "referrallinkopens": "money_core",
+    "referralpayouts": "money_core",
+    "referralprogrammes": "money_core",
+    "referralshares": "money_core",
+    "referralvisits": "money_core",
+    "specific_page_banners": "app_config",
+    "terms_acceptances": "identity",
+    "terms_decisions": "identity",
+    "topbrandconfigs": "app_config",
+    "usermycashbacks": "money_core",
+    "withdraw_payout_identifier_rejections": "money_core",
+    "unmapped_rejection_notes": "money_core",
+    "rejection_reason_note_maps": "money_core",
+  },
+  splits: {
+    offers: {
+      money_core: [
+        "extra_point",
+      ],
+    },
+    users: {
+      money_core: [
+        "address",
+        "email_mcb",
+        "mycashback_link_released_at",
+        "mycashback_linked_at",
+        "mycashback_linked_by",
+        "mycashback_linked_ids",
+        "quest_task_award_lock_seq",
+        "referral_window_days",
+        "referred_by",
+        "verified_phone_e164",
+        "wallet_frozen",
+        "wallet_frozen_at",
+        "wallet_frozen_by",
+        "withdraw_lock_seq",
+      ],
+    },
+  },
+} as const;
 
 interface HandlerRule {
   readonly controller: string;
@@ -121,10 +192,20 @@ const FEATURED_TERMS = /this\.offerService\.getFeaturedSearchTerms\(/;
 const INVOLVE_MONEY = /this\.conversionIngestService\.|this\.involveReporting\.getConversationAllPage\(/;
 const USER_MONEY =
   /this\.myCashbackClaimService\.|this\.userService\.(recordReferralLinkOpen|recordReferralStep|recordReferralShare|fileReferralClaim|nameMyInviter|listReferralReports|summariseReferralView|forgetReferralView|getBalanceMyCashback)\(/;
-const TASKS_MONEY = /this\.jobService\.|this\.withdrawService\.|this\.tasksService\.(changeConversionPaid|updateStatusConversionIsPending)\(/;
+const TASKS_MONEY =
+  /this\.jobService\.|this\.withdrawService\.|this\.tasksService\.(awardApprovedConversionPoints|changeConversionPaid|updateStatusConversionIsPending)\(/;
 const REFERRAL_PROGRAMME = /this\.referralProgramme\./;
+/** Read-only admin views whose data is money: the last wave they read is W7 (waves/README.md, "A read-only op that spans waves"). */
+const NOTIFICATION_READS = /this\.service\.(list|unreadCount)\(/;
+const CREDIT_SCORE_DETAIL = /this\.creditScoresService\.getUserDetail\(/;
+const MISSING_ORDER_READS = /this\.missingOrdersService\.(getStats|findOne)\(/;
+const GOGOPASS_REDEMPTIONS = /this\.gogopass\.listRedemptions\(/;
+/** Point handlers that run the conversion writers (the cron) or their dry run. The leading newline and `return` skip commented-out code. */
+const POINT_CONVERSIONS = /\n\s+return this\.tasksService\.(handleCron|catchupPurchaseGgqPoints)\(/;
 
 /** Each wave's rule (docs/migration/waves/W<n>.md, "Derivation rule"). */
+// Hand-kept: a handler that starts calling a money service is not caught until one of these lists names the call
+// (docs/migration/waves/README.md, "Known limits of the drift test").
 const RULES: Readonly<Record<WaveId, WaveRule>> = {
   W1: { adopt: [{ controller: "AdminController", calls: /this\.adminBanners\.|this\.adminMerchandising\./ }] },
   W2: {
@@ -147,7 +228,12 @@ const RULES: Readonly<Record<WaveId, WaveRule>> = {
       },
       { controller: "LegalDocumentController", calls: TERMS },
     ],
-    drop: [{ controller: "UserController", calls: USER_MONEY }],
+    drop: [
+      { controller: "UserController", calls: USER_MONEY },
+      { controller: "AdminNotificationController", calls: NOTIFICATION_READS },
+      { controller: "CreditScoresController", calls: CREDIT_SCORE_DETAIL },
+      { controller: "AdminGoGoPassController", calls: GOGOPASS_REDEMPTIONS },
+    ],
   },
   W5: {
     adopt: [
@@ -161,12 +247,14 @@ const RULES: Readonly<Record<WaveId, WaveRule>> = {
     drop: [
       { controller: "InvolveController", calls: INVOLVE_MONEY },
       { controller: "OfferController", calls: FEATURED_TERMS },
+      { controller: "MissingOrdersController", calls: MISSING_ORDER_READS },
     ],
   },
   W6: {
     drop: [
       { controller: "TasksController", calls: TASKS_MONEY },
       { controller: "PointController", calls: REFERRAL_PROGRAMME },
+      { controller: "PointController", calls: POINT_CONVERSIONS },
     ],
   },
   W7: {
@@ -181,6 +269,11 @@ const RULES: Readonly<Record<WaveId, WaveRule>> = {
       { controller: "UserController", calls: USER_MONEY },
       { controller: "TasksController", calls: TASKS_MONEY },
       { controller: "PointController", calls: REFERRAL_PROGRAMME },
+      { controller: "PointController", calls: POINT_CONVERSIONS },
+      { controller: "AdminNotificationController", calls: NOTIFICATION_READS },
+      { controller: "CreditScoresController", calls: CREDIT_SCORE_DETAIL },
+      { controller: "MissingOrdersController", calls: MISSING_ORDER_READS },
+      { controller: "AdminGoGoPassController", calls: GOGOPASS_REDEMPTIONS },
     ],
   },
 };
@@ -286,6 +379,11 @@ describe("waves", () => {
     }
   });
 
+  it("pins every table placement: a collection or split re-map is a wave change and moves this pin too", () => {
+    expect(domains.collections).toEqual(PINNED_TABLES.collections);
+    expect(domains.splits).toEqual(PINNED_TABLES.splits);
+  });
+
   it("keeps proposed module mappings pending: a real directory, a known schema, not yet in domains.json", () => {
     for (const [module, schema] of Object.entries(PROPOSED_MODULES)) {
       expect(existsSync(join(repo, "apps/api/src", module)), module).toBe(true);
@@ -304,6 +402,23 @@ describe("waves", () => {
     expect(flipWaveOf(committed, "GET /health")).toBeNull();
     expect(bucketOf(committed, "GET /health")).toBe("stays-nest-until-P10");
     expect(bucketOf(committed, "POST /withdraw")).toBeNull();
+  });
+
+  it("moves the read-only money views and the conversion writers in W4–W6 to W7", () => {
+    for (const op of [
+      "GET /admin/gogopass/redemptions",
+      "GET /admin/notifications",
+      "GET /admin/notifications/unread-count",
+      "GET /admin/credit-scores/{userId}",
+      "GET /admin/missing-orders/stats",
+      "GET /admin/missing-orders/{id}",
+      "GET /point/catchup-purchase-ggq",
+      "GET /point/save-points",
+      "GET /tasks/update-points/{id}",
+    ]) {
+      expect(waveOf(committed, op), op).toBe("W7");
+    }
+    expect(waveOf(committed, "POST /admin/notifications/read")).toBe("W4");
   });
 
   it("refuses unknown ops, an op in two places, unsorted lists, unknown waves, buckets and keys", () => {
