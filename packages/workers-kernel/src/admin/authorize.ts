@@ -83,10 +83,12 @@ export interface AuthorizeAdminRequestInput {
   /**
    * The Worker's own check after AuthAdminGuard's post-read checks and before
    * assertOperationAllowed: the admin read-model's freshness gate (W1 Gate-1
-   * Q5). It throws a NestHttpException (503) to refuse. Nest has no such
-   * step, so the golden matrix never sets it.
+   * Q5). It throws a NestHttpException (503) to refuse. It may be async: it
+   * is awaited, so a rejection refuses exactly as the same throw does (any
+   * other error is a 500), never an allow. Nest has no such step, so the
+   * golden matrix never sets it.
    */
-  readonly afterSession?: (user: AdminRequestUser) => void;
+  readonly afterSession?: (user: AdminRequestUser) => void | Promise<void>;
 }
 
 export type AdminAuthzResult =
@@ -124,7 +126,7 @@ export async function authorizeAdminRequest(input: AuthorizeAdminRequestInput): 
       read = { ok: false };
     }
     const user = adminRequestUser(access, read);
-    input.afterSession?.(user);
+    await input.afterSession?.(user);
     assertOperationAllowed(input.method, access.channel, input.op, input.env);
 
     await rolesGuard(user, input.op, input.readCustomRole);

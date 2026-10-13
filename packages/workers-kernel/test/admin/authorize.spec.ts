@@ -304,6 +304,30 @@ describe("authorizeAdminRequest: a Worker's afterSession check", () => {
     expect(await request({ row: { _id: ADMIN, role: "ghost-role" }, afterSession: stale }).run()).toEqual(deny(503, ADMIN_SESSION_UNAVAILABLE));
   });
 
+  it("given an async afterSession > then it is awaited: a rejection refuses as the same throw does, never an allow", async () => {
+    const staleLater = async () => {
+      throw serviceUnavailableException(ADMIN_SESSION_UNAVAILABLE);
+    };
+    const failsLater = async () => {
+      throw new Error("freshness check failed");
+    };
+    const fails = () => {
+      throw new Error("freshness check failed");
+    };
+    expect(await request({ afterSession: staleLater }).run()).toEqual(deny(503, ADMIN_SESSION_UNAVAILABLE));
+    expect(await request({ afterSession: failsLater }).run()).toEqual(deny(500, "Internal server error"));
+    expect(await request({ afterSession: stale }).run()).toEqual(deny(503, ADMIN_SESSION_UNAVAILABLE));
+    expect(await request({ afterSession: fails }).run()).toEqual(deny(500, "Internal server error"));
+    // A hook that resolves has finished before the answer.
+    let finished = false;
+    const slow = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      finished = true;
+    };
+    expect((await request({ afterSession: slow }).run()).outcome).toBe("allow");
+    expect(finished).toBe(true);
+  });
+
   it("given maintenance, a refused token, a failed read, a missing row or another session_version > then afterSession never runs", async () => {
     let calls = 0;
     const count = () => {
