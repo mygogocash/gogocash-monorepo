@@ -33,10 +33,10 @@
     "test:roundtrip": "node bin/roundtrip.ts"
   },
   "dependencies": {
-    "bson": "7.3.3"
+    "bson": "7.3.1"
   },
   "devDependencies": {
-    "mongodb": "7.7.0",
+    "mongodb": "7.5.0",
     "typescript": "^7.0.2",
     "vite": "^8.3.3",
     "vitest": "^5.0.3"
