@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { ExecutionContext, HttpException, Logger } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 
+import { RateLimit } from './rate-limit.decorator';
 import {
   RATE_LIMIT_KEY,
   RateLimitGuard,
@@ -38,7 +39,7 @@ describe('RateLimitGuard edge-trust bucketing', () => {
 
   const makeGuard = (opts: RateLimitOptions) => {
     const reflector = {
-      get: jest.fn().mockReturnValue(opts),
+      getAllAndOverride: jest.fn().mockReturnValue(opts),
     } as unknown as Reflector;
     return new RateLimitGuard(reflector);
   };
@@ -53,6 +54,7 @@ describe('RateLimitGuard edge-trust bucketing', () => {
         }),
       }),
       getHandler: () => function adminLogin() {},
+      getClass: () => class {},
     }) as unknown as ExecutionContext;
 
   it('secret unset > preserves header-derived bucketing (backward compatible)', () => {
@@ -232,13 +234,14 @@ describe('RateLimitGuard authenticated-principal bucketing', () => {
         }),
       }),
       getHandler: () => function createAffiliate() {},
+      getClass: () => class {},
     }) as unknown as ExecutionContext;
 
   it('separates authenticated members behind the same unverified edge client', () => {
     process.env.CF_EDGE_SECRET = 'edge-secret';
     const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
     const guard = new RateLimitGuard({
-      get: jest.fn().mockReturnValue({
+      getAllAndOverride: jest.fn().mockReturnValue({
         windowMs: 60_000,
         max: 1,
         authenticatedPrincipal: { maxPerClient: 3 },
@@ -256,7 +259,7 @@ describe('RateLimitGuard authenticated-principal bucketing', () => {
   it('retains a bounded client ceiling across authenticated principals', () => {
     process.env.CF_EDGE_SECRET = 'edge-secret';
     const guard = new RateLimitGuard({
-      get: jest.fn().mockReturnValue({
+      getAllAndOverride: jest.fn().mockReturnValue({
         windowMs: 60_000,
         max: 2,
         authenticatedPrincipal: { maxPerClient: 2 },
@@ -273,7 +276,7 @@ describe('RateLimitGuard authenticated-principal bucketing', () => {
   it('fails safe to the client bucket when the authenticated principal is absent', () => {
     process.env.CF_EDGE_SECRET = 'edge-secret';
     const guard = new RateLimitGuard({
-      get: jest.fn().mockReturnValue({
+      getAllAndOverride: jest.fn().mockReturnValue({
         windowMs: 60_000,
         max: 1,
         authenticatedPrincipal: { maxPerClient: 10 },
@@ -287,7 +290,9 @@ describe('RateLimitGuard authenticated-principal bucketing', () => {
   it('returns a stable code and bounded retry metadata on 429', () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-07-28T00:00:00Z'));
     const guard = new RateLimitGuard({
-      get: jest.fn().mockReturnValue({ windowMs: 60_000, max: 1 }),
+      getAllAndOverride: jest
+        .fn()
+        .mockReturnValue({ windowMs: 60_000, max: 1 }),
     } as unknown as Reflector);
 
     expect(guard.canActivate(makeContext())).toBe(true);
@@ -324,6 +329,7 @@ describe('RateLimitGuard authenticated-principal bucketing', () => {
             getResponse: () => ({ setHeader }),
           }),
           getHandler: () => function createAffiliate() {},
+          getClass: () => class {},
         }) as unknown as ExecutionContext,
     };
   };
@@ -331,7 +337,7 @@ describe('RateLimitGuard authenticated-principal bucketing', () => {
   it('names the principal bucket when a member trips their own per-member cap', () => {
     const { spy, ctx } = responseSpy();
     const guard = new RateLimitGuard({
-      get: jest.fn().mockReturnValue({
+      getAllAndOverride: jest.fn().mockReturnValue({
         windowMs: 60_000,
         max: 1,
         authenticatedPrincipal: { maxPerClient: 100 },
@@ -354,7 +360,7 @@ describe('RateLimitGuard authenticated-principal bucketing', () => {
   it('does not consume the client ceiling when the principal budget rejects', () => {
     process.env.CF_EDGE_SECRET = 'edge-secret';
     const guard = new RateLimitGuard({
-      get: jest.fn().mockReturnValue({
+      getAllAndOverride: jest.fn().mockReturnValue({
         windowMs: 60_000,
         max: 1,
         authenticatedPrincipal: { maxPerClient: 2 },
@@ -374,7 +380,7 @@ describe('RateLimitGuard authenticated-principal bucketing', () => {
     process.env.CF_EDGE_SECRET = 'edge-secret';
     const { ctx } = responseSpy();
     const guard = new RateLimitGuard({
-      get: jest.fn().mockReturnValue({
+      getAllAndOverride: jest.fn().mockReturnValue({
         windowMs: 60_000,
         max: 1,
         authenticatedPrincipal: { maxPerClient: 100 },
@@ -393,5 +399,158 @@ describe('RateLimitGuard authenticated-principal bucketing', () => {
         bucket: 'client-fallback:edge-unverified',
       });
     }
+  });
+});
+
+/**
+ * `@RateLimit` is plain `SetMetadata`, so it can sit on a controller class as
+ * well as on a handler. The guard used to read the handler only, which made a
+ * class-level budget silently fall back to the 20/min default.
+ */
+describe('RateLimitGuard decorator scope', () => {
+  type Handler = (...args: unknown[]) => unknown;
+
+  const contextFor = (
+    controller: abstract new (...args: never[]) => unknown,
+    handlerName: string,
+    routePath = `/${controller.name}/${handlerName}`,
+  ): ExecutionContext =>
+    ({
+      switchToHttp: () => ({
+        getRequest: () => ({
+          ip: '203.0.113.7',
+          route: { path: routePath },
+          headers: {},
+        }),
+      }),
+      getHandler: () =>
+        (controller.prototype as Record<string, Handler>)[handlerName],
+      getClass: () => controller,
+    }) as unknown as ExecutionContext;
+
+  const allowedBeforeReject = (
+    guard: RateLimitGuard,
+    context: () => ExecutionContext,
+    ceiling = 100,
+  ): number => {
+    for (let hit = 0; hit < ceiling; hit += 1) {
+      try {
+        guard.canActivate(context());
+      } catch (error) {
+        expect(error).toBeInstanceOf(HttpException);
+        expect((error as HttpException).getStatus()).toBe(429);
+        return hit;
+      }
+    }
+    throw new Error(`limiter never rejected within ${ceiling} hits`);
+  };
+
+  it('applies a class-level budget tighter than the default when the handler has none', () => {
+    @RateLimit({ windowMs: 60_000, max: 2 })
+    class TightController {
+      run() {}
+    }
+
+    const guard = new RateLimitGuard(new Reflector());
+
+    expect(
+      allowedBeforeReject(guard, () => contextFor(TightController, 'run')),
+    ).toBe(2);
+  });
+
+  it('applies a class-level budget looser than the default when the handler has none', () => {
+    @RateLimit({ windowMs: 60_000, max: 25 })
+    class LooseController {
+      run() {}
+    }
+
+    const guard = new RateLimitGuard(new Reflector());
+
+    expect(
+      allowedBeforeReject(guard, () => contextFor(LooseController, 'run')),
+    ).toBe(25);
+  });
+
+  it('lets a handler-level budget override the class-level one', () => {
+    @RateLimit({ windowMs: 60_000, max: 1 })
+    class MixedController {
+      @RateLimit({ windowMs: 60_000, max: 3 })
+      overridden() {}
+
+      inherited() {}
+    }
+
+    const guard = new RateLimitGuard(new Reflector());
+
+    // Override, not min(): the looser handler budget beats the class budget.
+    expect(
+      allowedBeforeReject(guard, () =>
+        contextFor(MixedController, 'overridden'),
+      ),
+    ).toBe(3);
+    // The undecorated sibling still inherits the class budget.
+    expect(
+      allowedBeforeReject(guard, () =>
+        contextFor(MixedController, 'inherited'),
+      ),
+    ).toBe(1);
+  });
+
+  it('keeps a class-level budget per route instead of one controller-wide bucket', () => {
+    @RateLimit({ windowMs: 60_000, max: 2 })
+    class PerRouteController {
+      first() {}
+      second() {}
+    }
+
+    const guard = new RateLimitGuard(new Reflector());
+
+    expect(
+      allowedBeforeReject(guard, () => contextFor(PerRouteController, 'first')),
+    ).toBe(2);
+    // `first` is exhausted; `second` still has its own full budget.
+    expect(
+      allowedBeforeReject(guard, () =>
+        contextFor(PerRouteController, 'second'),
+      ),
+    ).toBe(2);
+  });
+
+  it('shares one bucket across the routes of a class-level budget only when it sets an explicit key', () => {
+    @RateLimit({
+      windowMs: 60_000,
+      max: 2,
+      key: 'class-scope:shared-under-test',
+    })
+    class SharedKeyController {
+      first() {}
+      second() {}
+    }
+
+    const guard = new RateLimitGuard(new Reflector());
+
+    expect(guard.canActivate(contextFor(SharedKeyController, 'first'))).toBe(
+      true,
+    );
+    expect(guard.canActivate(contextFor(SharedKeyController, 'second'))).toBe(
+      true,
+    );
+    expect(() =>
+      guard.canActivate(contextFor(SharedKeyController, 'first')),
+    ).toThrow(HttpException);
+  });
+
+  it('falls back to the 20/min default when neither the handler nor the class is decorated', () => {
+    class UndecoratedController {
+      run() {}
+    }
+
+    const guard = new RateLimitGuard(new Reflector());
+
+    expect(
+      allowedBeforeReject(guard, () =>
+        contextFor(UndecoratedController, 'run'),
+      ),
+    ).toBe(20);
   });
 });
