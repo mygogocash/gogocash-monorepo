@@ -41,11 +41,11 @@ import {
 } from "@gogocash/contracts";
 
 import type { AppBindings } from "../app.ts";
-import { fromCanonicalEjson } from "../bson/decode.ts";
-import { bsonEqualsText, elementsNamed, envelopeExtras, leanExtras, readExtras } from "../bson/extras.ts";
-import { queryString } from "../http/query.ts";
-import type { Route } from "../http/router.ts";
-import type { SqlClient } from "../sql.ts";
+import { fromCanonicalEjson } from "../../../../packages/workers-kernel/src/bson/decode.ts";
+import { bsonEqualsText, elementsNamed, envelopeExtras, leanExtras, readExtras } from "../../../../packages/workers-kernel/src/bson/extras.ts";
+import { queryString } from "../../../../packages/workers-kernel/src/http/query.ts";
+import type { Route } from "../../../../packages/workers-kernel/src/http/router.ts";
+import type { SqlClient } from "../../../../packages/workers-kernel/src/sql.ts";
 import { parsePublicCountryQuery, type StrictCmsRead } from "./strict-cms-market.ts";
 
 /** APP_OPEN_POPUP_SET_KEY in apps/api/src/app-open-popup/schemas/app-open-popup.schema.ts. */

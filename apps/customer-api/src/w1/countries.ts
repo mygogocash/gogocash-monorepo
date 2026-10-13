@@ -21,8 +21,8 @@ import {
 } from "@gogocash/contracts";
 
 import type { AppBindings } from "../app.ts";
-import type { Route } from "../http/router.ts";
-import type { SqlClient } from "../sql.ts";
+import type { Route } from "../../../../packages/workers-kernel/src/http/router.ts";
+import type { SqlClient } from "../../../../packages/workers-kernel/src/sql.ts";
 
 export type CountryView = CountryRecord & { updated_at?: Date; updated_by?: string };
 

@@ -14,8 +14,8 @@ import { applyD1Draft } from "../../../packages/db/src/route-b/apply-draft.ts";
 import { createBinder } from "../../sync-bridge/src/apply/bind.ts";
 import type { SqlQueryable } from "../../sync-bridge/src/sql/client.ts";
 import { createApp, type AppEnv } from "../src/app.ts";
-import { fromCanonicalEjson } from "../src/bson/decode.ts";
-import type { SqlClient } from "../src/sql.ts";
+import { fromCanonicalEjson } from "../../../packages/workers-kernel/src/bson/decode.ts";
+import type { SqlClient } from "../../../packages/workers-kernel/src/sql.ts";
 import type { FlashSaleCatalog } from "../src/w1/flash-sale.ts";
 
 // Every expected body below was recorded from the real Nest stack

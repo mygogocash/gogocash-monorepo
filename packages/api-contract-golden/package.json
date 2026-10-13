@@ -1,0 +1,31 @@
+{
+  "name": "@gogocash/api-contract-golden",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Golden HTTP harness (migration W1 S2): records what the real Nest API answers, booted locally against a mongod 8.0.28 replica set with a frozen clock, and replays it against a Workers app whose PGlite holds the same documents, written the sync bridge's way. Fixtures hold synthetic data and no credential.",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "record": "node bin/record.ts"
+  },
+  "dependencies": {
+    "mongodb": "7.5.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.5.8",
+    "@types/jsonwebtoken": "^9.0.10",
+    "jsonwebtoken": "9.0.3",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.2",
+    "vitest": "^5.0.3"
+  }
+}

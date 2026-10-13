@@ -9,8 +9,8 @@
 // wrong zod. zod returns with the first route that validates input.
 import type { Hono } from "hono";
 
-import { createExpressApp, type HttpBindings } from "./http/router.ts";
-import type { SqlClient } from "./sql.ts";
+import { createExpressApp, type HttpBindings } from "../../../packages/workers-kernel/src/http/router.ts";
+import type { SqlClient } from "../../../packages/workers-kernel/src/sql.ts";
 import { appChromeRoute } from "./w1/app-chrome.ts";
 import { appOpenPopupsRoute } from "./w1/app-open-popups.ts";
 import { countriesRoute } from "./w1/countries.ts";

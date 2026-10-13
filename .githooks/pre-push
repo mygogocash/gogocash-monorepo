@@ -125,6 +125,19 @@ touched '^apps/api/src/app-open-popup/app-open-popup\.service\.ts$' && PACKAGES=
 touched '^apps/api/src/utils/strict-cms-market\.ts$' && PACKAGES=1
 touched '^apps/api/src/utils/market\.ts$' && PACKAGES=1
 touched '^apps/api/src/utils/country\.ts$' && PACKAGES=1
+# The Workers admin API, and every file outside it that its specs import or
+# read (ci-workflows.test.mjs checks this list against them): the bridge's SQL
+# port and checkpoint store (packages/db's admin session spec and the golden
+# harness load rows through them too), the gateway's client-IP rule, and the
+# Nest sources its parity specs pin.
+touched '^apps/admin-api/' && PACKAGES=1
+touched '^apps/sync-bridge/src/\(sql\|state\)/' && PACKAGES=1
+touched '^infra/cloudflare/gateway/gateway\.mjs$' && PACKAGES=1
+touched '^apps/api/src/admin/jwt-auth-admin\.guard\.ts$' && PACKAGES=1
+touched '^apps/api/src/admin/session/' && PACKAGES=1
+touched '^apps/api/src/admin/admin-native-write-capability\.ts$' && PACKAGES=1
+touched '^apps/api/src/admin/admin-mcp-write\.ts$' && PACKAGES=1
+touched '^apps/api/src/common/maintenance-mode\.ts$' && PACKAGES=1
 
 # ops-run (#3042) is the only path for Gate-2 database writes. Its unit tests
 # use a recording fake database, so they are cheap; the rs0 suites need a
@@ -354,6 +367,9 @@ touched '^apps/api/src/utils/market\.ts$' && CI_WORKFLOWS=1
 touched '^apps/api/src/utils/country\.ts$' && CI_WORKFLOWS=1
 touched '^apps/sync-bridge/src/apply/bind\.ts$' && CI_WORKFLOWS=1
 touched '^apps/sync-bridge/src/sql/client\.ts$' && CI_WORKFLOWS=1
+# The same walk over admin-api, which follows the bridge's checkpoint store.
+touched '^apps/admin-api/' && CI_WORKFLOWS=1
+touched '^apps/sync-bridge/src/state/store\.ts$' && CI_WORKFLOWS=1
 
 if touched "$ROOT_CONFIG" || touched '^cloudbuild/'; then
   say 'root/build config changed — gating every workspace'
@@ -437,6 +453,10 @@ if [ "$PACKAGES" = 1 ]; then
   run 'pkg  · edge-kit tests'             npm run test -w @gogocash/edge-kit
   run 'pkg  · customer-api typecheck'     npm run typecheck -w @gogocash/customer-api
   run 'pkg  · customer-api tests'         npm run test -w @gogocash/customer-api
+  run 'pkg  · api-contract-golden typecheck' npm run typecheck -w @gogocash/api-contract-golden
+  run 'pkg  · api-contract-golden tests'  npm run test -w @gogocash/api-contract-golden
+  run 'pkg  · admin-api typecheck'        npm run typecheck -w @gogocash/admin-api
+  run 'pkg  · admin-api tests'            npm run test -w @gogocash/admin-api
 fi
 
 if [ "$OPS_RUN" = 1 ]; then

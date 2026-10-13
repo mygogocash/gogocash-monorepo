@@ -48,12 +48,12 @@ import {
 
 import { BSON_TYPE, walkDocument, type BsonElement } from "../../../../packages/data-model/src/bson-walk.ts";
 import type { AppBindings } from "../app.ts";
-import { BsonOpaque, DriverRefusal, elementName, fromCanonicalEjson, strictUtf8, stringContent } from "../bson/decode.ts";
-import { envelopeExtras, readExtras } from "../bson/extras.ts";
-import { HttpError } from "../http/errors.ts";
-import { validateQueryDto } from "../http/query.ts";
-import type { Route } from "../http/router.ts";
-import type { SqlClient } from "../sql.ts";
+import { BsonOpaque, DriverRefusal, elementName, fromCanonicalEjson, strictUtf8, stringContent } from "../../../../packages/workers-kernel/src/bson/decode.ts";
+import { envelopeExtras, readExtras } from "../../../../packages/workers-kernel/src/bson/extras.ts";
+import { HttpError } from "../../../../packages/workers-kernel/src/http/errors.ts";
+import { validateQueryDto } from "../../../../packages/workers-kernel/src/http/query.ts";
+import type { Route } from "../../../../packages/workers-kernel/src/http/router.ts";
+import type { SqlClient } from "../../../../packages/workers-kernel/src/sql.ts";
 
 const UPCOMING_LEAD_MS = FLASH_SALE_UPCOMING_LEAD_HOURS * 3_600_000;
 /** Old clients and a blank query read the home market, like the CMS reads. */

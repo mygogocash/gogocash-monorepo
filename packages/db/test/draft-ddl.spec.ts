@@ -60,8 +60,8 @@ describe("committed D1 draft", () => {
     expect(result.code).toBe(0);
   });
 
-  it("applies in full to PostgreSQL 18: the schema files, then sync.sql, then write-rules.sql", async () => {
-    const after = ["sync.sql", "write-rules.sql"];
+  it("applies in full to PostgreSQL 18: the schema files, then sync.sql, write-rules.sql and admin-session.sql", async () => {
+    const after = ["sync.sql", "write-rules.sql", "admin-session.sql"];
     const files = readdirSync(DRAFT)
       .filter((name) => name.endsWith(".sql") && !after.includes(name))
       .sort();
@@ -72,7 +72,7 @@ describe("committed D1 draft", () => {
         .filter((name) => name.endsWith(".sql"))
         .sort(),
     ).toEqual([...ordered].sort());
-    expect(ordered).toHaveLength(10);
+    expect(ordered).toHaveLength(11);
     for (const file of ordered) {
       await db.exec(readFileSync(join(DRAFT, file), "utf8"));
     }
@@ -184,6 +184,7 @@ describe("generate:ddl CLI", () => {
       );
       expect(run(ws.args()).code).toBe(0);
       expect(readdirSync(join(ws.dir, "draft")).sort()).toEqual([
+        "admin-session.sql",
         "deferral-list.json",
         "deferred-constraints.md",
         "identity.sql",

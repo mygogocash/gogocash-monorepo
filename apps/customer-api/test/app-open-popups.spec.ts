@@ -36,7 +36,7 @@ import {
 } from "../../api/src/app-open-popup/app-open-popup.contract.ts";
 import { parsePublicCountryQuery as nestParsePublicCountryQuery } from "../../api/src/utils/strict-cms-market.ts";
 import { createApp } from "../src/app.ts";
-import type { SqlClient } from "../src/sql.ts";
+import type { SqlClient } from "../../../packages/workers-kernel/src/sql.ts";
 import { parsePublicCountryQuery } from "../src/w1/strict-cms-market.ts";
 
 function targetFor(file: string) {

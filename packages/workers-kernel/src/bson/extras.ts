@@ -8,7 +8,7 @@ import {
   validateDocument,
   walkDocument,
   type BsonElement,
-} from "../../../../packages/data-model/src/bson-walk.ts";
+} from "../../../data-model/src/bson-walk.ts";
 import { decodeValue, elementName, fromCanonicalEjson, isDbRefShaped, stringContent } from "./decode.ts";
 
 /** A cell the bridge could not have written. Answering from it would be a guess, so the route answers 500. */

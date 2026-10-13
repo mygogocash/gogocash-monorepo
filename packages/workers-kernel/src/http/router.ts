@@ -15,9 +15,10 @@
 //   cors's headers on every answer, preflights included.
 import { Hono } from "hono";
 
-import manifestJson from "../../../../packages/api-contract/route-manifest.json" with { type: "json" };
-import { parseRouteManifest } from "../../../../packages/api-contract/src/manifest.ts";
-import { createRouteMatcher } from "../../../../packages/api-contract/src/matcher.ts";
+import manifestJson from "../../../api-contract/route-manifest.json" with { type: "json" };
+import { parseRouteManifest } from "../../../api-contract/src/manifest.ts";
+import { createRouteMatcher } from "../../../api-contract/src/matcher.ts";
+import { isBodyParserRefusal } from "../admin/envelope.ts";
 import { corsAllowSet, preflightResponse, withAppHeaders } from "./app-headers.ts";
 import { HttpError } from "./errors.ts";
 import { parseExpressQuery, type ExpressQuery } from "./query.ts";
@@ -40,9 +41,28 @@ export type RouteContext<B> = {
   readonly env: B;
   /** Express 5's req.query. */
   readonly query: ExpressQuery;
+  /** Express's req.params: each `{param}` of the op's path, percent-decoded as createRouteMatcher decodes it. */
+  readonly params: Readonly<Record<string, string>>;
   /** The app clock, read once as the route starts (the service's new Date()). */
   readonly now: Date;
 };
+
+/**
+ * A handler's answer with its own status and headers, where res.json with
+ * the op's default status will not do: a guard refusal the filter rendered,
+ * or a handler that sets its own status. `headers` go after the route's.
+ */
+export class RouteAnswer {
+  readonly status: number;
+  readonly body: unknown;
+  readonly headers: Readonly<Record<string, string>>;
+
+  constructor(status: number, body: unknown, headers: Readonly<Record<string, string>> = {}) {
+    this.status = status;
+    this.body = body;
+    this.headers = headers;
+  }
+}
 
 /** A ported route: its manifest op and the handler that returns the JSON body. */
 export type Route<B> = {
@@ -50,7 +70,11 @@ export type Route<B> = {
   readonly op: string;
   /** Headers the controller sets before its pipes run (Nest's @Header), so on every answer of the route. */
   readonly headers?: Readonly<Record<string, string>>;
-  /** The JSON body to answer with; a throw becomes the filter's envelope. */
+  /**
+   * The JSON body to answer with, at the op's default status (the manifest's
+   * default_status: @HttpCode, else 201 for POST and 200 otherwise), or a
+   * RouteAnswer. A throw becomes the filter's envelope.
+   */
   handle(context: RouteContext<B>): Promise<unknown>;
 };
 
@@ -106,25 +130,37 @@ export function createExpressApp<B extends HttpBindings>(
     }
     const match = matchRoute(request.method, pathname);
     let answer: Response;
+    let cors = true;
     if (match.kind === "bad-request") {
       const message = `Failed to decode param '${undecodableSegment(pathname)}'`;
       answer = await exceptionResponse(request, new HttpError(400, message), clock());
     } else {
       const route = match.kind === "op" ? served.get(match.route.op) : undefined;
-      if (route === undefined) {
+      if (match.kind !== "op" || route === undefined) {
         // Not ours: Hono's next handler answers, which here is notFound.
         await next();
         answer = c.res;
       } else {
         try {
-          const body = await route.handle({ request, env, query: parseExpressQuery(targetQuery(target)), now: clock() });
-          answer = await expressJson(request, body, 200, route.headers);
+          const result = await route.handle({
+            request,
+            env,
+            query: parseExpressQuery(targetQuery(target)),
+            params: match.params,
+            now: clock(),
+          });
+          answer =
+            result instanceof RouteAnswer
+              ? await expressJson(request, result.body, result.status, { ...route.headers, ...result.headers })
+              : await expressJson(request, result, match.route.default_status ?? 200, route.headers);
         } catch (error) {
           answer = await exceptionResponse(request, error, clock(), route.headers);
+          // body-parser refuses before Nest's cors middleware runs (main.ts registers the parsers first).
+          cors = !isBodyParserRefusal(error);
         }
       }
     }
-    return withAppHeaders(answer, request, pathname, allow);
+    return withAppHeaders(answer, request, pathname, allow, cors);
   });
   return app;
 }

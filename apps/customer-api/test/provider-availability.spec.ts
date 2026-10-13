@@ -29,7 +29,7 @@ import { applyD1Draft } from "../../../packages/db/src/route-b/apply-draft.ts";
 import { createBinder } from "../../sync-bridge/src/apply/bind.ts";
 import type { SqlQueryable } from "../../sync-bridge/src/sql/client.ts";
 import { createApp } from "../src/app.ts";
-import { lazySqlClient, type PgConnection, type SqlClient } from "../src/sql.ts";
+import { lazySqlClient, type PgConnection, type SqlClient } from "../../../packages/workers-kernel/src/sql.ts";
 import worker from "../src/worker.ts";
 
 const contract = (() => {

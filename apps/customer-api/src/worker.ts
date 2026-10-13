@@ -9,11 +9,11 @@ import type { ExecutionContext } from "hono";
 import { Client } from "pg";
 
 import { createApp, type AppBindings } from "./app.ts";
-import { corsAllowSet, withAppHeaders } from "./http/app-headers.ts";
-import { HttpError } from "./http/errors.ts";
-import { exceptionResponse } from "./http/response.ts";
-import { requestTarget, targetPathname } from "./http/url.ts";
-import { lazySqlClient } from "./sql.ts";
+import { corsAllowSet, withAppHeaders } from "../../../packages/workers-kernel/src/http/app-headers.ts";
+import { HttpError } from "../../../packages/workers-kernel/src/http/errors.ts";
+import { exceptionResponse } from "../../../packages/workers-kernel/src/http/response.ts";
+import { requestTarget, targetPathname } from "../../../packages/workers-kernel/src/http/url.ts";
+import { lazySqlClient } from "../../../packages/workers-kernel/src/sql.ts";
 
 export interface Env extends Omit<AppBindings, "sql"> {
   HYPERDRIVE?: { connectionString: string };

@@ -1,0 +1,350 @@
+{
+  "schema": "gogocash.golden-http.v1",
+  "op": "GET /home-layout",
+  "env": {},
+  "scenarios": [
+    {
+      "name": "the compiled layout without a market, for one with no document, and for values parseIso2 refuses",
+      "now": "2026-09-21T13:33:20.000Z",
+      "collections": {
+        "market_home_layout": []
+      },
+      "exchanges": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/home-layout",
+            "headers": {}
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "content-length": "228",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"e4-yb7lagqLIzGHEdUFLlLWOHqwrnA\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"market\":null,\"modules\":[{\"id\":\"hero_banners\",\"state\":\"live\"},{\"id\":\"top_brands\",\"state\":\"live\"},{\"id\":\"categories\",\"state\":\"live\"},{\"id\":\"landing_rails\",\"state\":\"live\"},{\"id\":\"quest_promo\",\"state\":\"live\"}],\"source\":\"compiled\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/home-layout?market=th",
+            "headers": {}
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "content-length": "228",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"e4-XdjMYQR5P2zzUhTHgOFwQBVO+TE\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"market\":\"TH\",\"modules\":[{\"id\":\"hero_banners\",\"state\":\"live\"},{\"id\":\"top_brands\",\"state\":\"live\"},{\"id\":\"categories\",\"state\":\"live\"},{\"id\":\"landing_rails\",\"state\":\"live\"},{\"id\":\"quest_promo\",\"state\":\"live\"}],\"source\":\"compiled\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/home-layout?market=th&market=sg",
+            "headers": {}
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "content-length": "228",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"e4-yb7lagqLIzGHEdUFLlLWOHqwrnA\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"market\":null,\"modules\":[{\"id\":\"hero_banners\",\"state\":\"live\"},{\"id\":\"top_brands\",\"state\":\"live\"},{\"id\":\"categories\",\"state\":\"live\"},{\"id\":\"landing_rails\",\"state\":\"live\"},{\"id\":\"quest_promo\",\"state\":\"live\"}],\"source\":\"compiled\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/home-layout?market=thailand",
+            "headers": {}
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "content-length": "228",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"e4-yb7lagqLIzGHEdUFLlLWOHqwrnA\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"market\":null,\"modules\":[{\"id\":\"hero_banners\",\"state\":\"live\"},{\"id\":\"top_brands\",\"state\":\"live\"},{\"id\":\"categories\",\"state\":\"live\"},{\"id\":\"landing_rails\",\"state\":\"live\"},{\"id\":\"quest_promo\",\"state\":\"live\"}],\"source\":\"compiled\"}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "a recorded layout read through Mongo's equality, unknown modules dropped, with Express's HEAD and conditional GET",
+      "now": "2026-09-21T13:33:20.000Z",
+      "collections": {
+        "market_home_layout": [
+          {
+            "_id": {
+              "$oid": "66f0000000000000000000e1"
+            },
+            "market": "TH",
+            "modules": [
+              {
+                "id": "top_brands",
+                "state": "live"
+              },
+              {
+                "id": "hero_banners",
+                "state": "hidden"
+              },
+              {
+                "id": "not_a_module",
+                "state": "live"
+              }
+            ],
+            "updated_at": {
+              "$date": {
+                "$numberLong": "1790000000000"
+              }
+            },
+            "updated_by": "admin-1"
+          },
+          {
+            "_id": {
+              "$oid": "66f0000000000000000000e2"
+            },
+            "market": "SG",
+            "modules": [],
+            "updated_by": {
+              "$numberInt": "7"
+            }
+          }
+        ]
+      },
+      "exchanges": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/home-layout?market=TH",
+            "headers": {}
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "content-length": "293",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"125-QwCA3L/6KepWDYr3UXGQ4kApWNI\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"market\":\"TH\",\"modules\":[{\"id\":\"top_brands\",\"state\":\"live\"},{\"id\":\"hero_banners\",\"state\":\"hidden\"},{\"id\":\"categories\",\"state\":\"live\"},{\"id\":\"landing_rails\",\"state\":\"live\"},{\"id\":\"quest_promo\",\"state\":\"live\"}],\"source\":\"recorded\",\"updated_at\":\"2026-09-21T14:13:20.000Z\",\"updated_by\":\"admin-1\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/home-layout?market=%20th%20",
+            "headers": {}
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "content-length": "293",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"125-QwCA3L/6KepWDYr3UXGQ4kApWNI\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"market\":\"TH\",\"modules\":[{\"id\":\"top_brands\",\"state\":\"live\"},{\"id\":\"hero_banners\",\"state\":\"hidden\"},{\"id\":\"categories\",\"state\":\"live\"},{\"id\":\"landing_rails\",\"state\":\"live\"},{\"id\":\"quest_promo\",\"state\":\"live\"}],\"source\":\"recorded\",\"updated_at\":\"2026-09-21T14:13:20.000Z\",\"updated_by\":\"admin-1\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "HEAD",
+            "path": "/home-layout?market=TH",
+            "headers": {}
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "content-length": "293",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"125-QwCA3L/6KepWDYr3UXGQ4kApWNI\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": ""
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/home-layout?market=TH",
+            "headers": {
+              "if-none-match": "W/\"125-QwCA3L/6KepWDYr3UXGQ4kApWNI\""
+            }
+          },
+          "response": {
+            "status": 304,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"125-QwCA3L/6KepWDYr3UXGQ4kApWNI\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": ""
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/home-layout?market=sg",
+            "headers": {}
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "content-length": "228",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"e4-spMgrf7PvnGAdsWLS9KwgzhIm3E\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"market\":\"SG\",\"modules\":[{\"id\":\"hero_banners\",\"state\":\"live\"},{\"id\":\"top_brands\",\"state\":\"live\"},{\"id\":\"categories\",\"state\":\"live\"},{\"id\":\"landing_rails\",\"state\":\"live\"},{\"id\":\"quest_promo\",\"state\":\"live\"}],\"source\":\"compiled\"}"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

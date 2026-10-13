@@ -1,0 +1,25 @@
+{
+  "name": "@gogocash/admin-api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "gogocash-admin-api Worker (migration Route A, W1 onward): the role-gated admin API ops moved off Nest, one wave at a time. Hono, Postgres through Hyperdrive as admin_rw, reached only through the gateway's AdminUpstream service binding. Not deployed until the W1 tables exist on PlanetScale preview.",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "hono": "4.13.12",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.5.8",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/pg": "8.23.1",
+    "jsonwebtoken": "9.0.3",
+    "mongodb": "7.5.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.2",
+    "vitest": "^5.0.3"
+  }
+}

@@ -132,15 +132,20 @@ export function preflightResponse(request: Request, pathname: string, allow: Rea
   return new Response(null, { status: 204, headers });
 }
 
-/** The response with helmet's and cors's headers set first, as the middleware sets them before any route. */
+/**
+ * The response with helmet's and cors's headers set first, as the middleware
+ * sets them before any route. `cors` false leaves cors's out: a refusal raised
+ * before Nest's cors middleware ran (body-parser's) never got them.
+ */
 export function withAppHeaders(
   response: Response,
   request: Request,
   pathname: string,
   allow: ReadonlySet<string>,
+  cors = true,
 ): Response {
   const headers = helmetHeaders(pathname);
-  for (const [name, value] of corsHeaders(request, allow) ?? []) headers.set(name, value);
+  if (cors) for (const [name, value] of corsHeaders(request, allow) ?? []) headers.set(name, value);
   for (const [name, value] of response.headers) headers.set(name, value);
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }

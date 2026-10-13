@@ -1,0 +1,428 @@
+{
+  "schema": "gogocash.golden-http.v1",
+  "op": "GET /admin/home-layout",
+  "env": {},
+  "scenarios": [
+    {
+      "name": "AuthAdminGuard's and RolesGuard's refusals before the handler, with cors on each",
+      "now": "2026-09-21T13:33:20.000Z",
+      "collections": {
+        "useradmins": [
+          {
+            "_id": {
+              "$oid": "64f0c0ffee0000000000a001"
+            },
+            "email": "viewer@example.test",
+            "password": "synthetic-not-a-hash",
+            "role": "viewer",
+            "username": "viewer",
+            "session_version": {
+              "$numberInt": "3"
+            },
+            "scope": {
+              "kind": "country",
+              "countryCodes": [
+                "TH"
+              ]
+            },
+            "createdAt": {
+              "$date": {
+                "$numberLong": "1790000000000"
+              }
+            },
+            "updatedAt": {
+              "$date": {
+                "$numberLong": "1790000000000"
+              }
+            },
+            "__v": {
+              "$numberInt": "0"
+            }
+          },
+          {
+            "_id": {
+              "$oid": "64f0c0ffee0000000000a003"
+            },
+            "email": "ghost@example.test",
+            "password": "synthetic-not-a-hash",
+            "role": "ghost-role",
+            "username": "ghost",
+            "session_version": {
+              "$numberInt": "0"
+            }
+          }
+        ]
+      },
+      "exchanges": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/admin/home-layout?market=TH",
+            "headers": {
+              "origin": "https://admin-preview.gogocash.co"
+            }
+          },
+          "response": {
+            "status": 401,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "access-control-allow-origin": "https://admin-preview.gogocash.co",
+              "content-length": "131",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"83-5ru825dFT5vpN+ZtJs197kvcyPU\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"statusCode\":401,\"message\":\"token not found\",\"timestamp\":\"2026-09-21T13:33:20.000Z\",\"path\":\"/admin/home-layout?market=[redacted]\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/admin/home-layout",
+            "headers": {
+              "authorization": "Basic YTpi"
+            }
+          },
+          "response": {
+            "status": 401,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "content-length": "113",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"71-1q853EiTvCPHzZ9ORd+sDFar+UM\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"statusCode\":401,\"message\":\"token not found\",\"timestamp\":\"2026-09-21T13:33:20.000Z\",\"path\":\"/admin/home-layout\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/admin/home-layout",
+            "headers": {},
+            "auth": {
+              "admin": {
+                "sub": "64f0c0ffee0000000000a001",
+                "role": "viewer",
+                "session_version": 3,
+                "secret": "other"
+              }
+            }
+          },
+          "response": {
+            "status": 401,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "content-length": "151",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"97-mMwDmTuGU+c5kL9B0kXWi5d6+uM\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"statusCode\":401,\"message\":\"Your admin session has expired. Please sign in again.\",\"timestamp\":\"2026-09-21T13:33:20.000Z\",\"path\":\"/admin/home-layout\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/admin/home-layout",
+            "headers": {},
+            "auth": {
+              "admin": {
+                "sub": "64f0c0ffee0000000000a002",
+                "role": "viewer"
+              }
+            }
+          },
+          "response": {
+            "status": 401,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "content-length": "158",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"9e-inp+D/Q1Mdt67VgHJ0LC7Tw2eZQ\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"statusCode\":401,\"message\":\"Your admin session is no longer valid. Please sign in again.\",\"timestamp\":\"2026-09-21T13:33:20.000Z\",\"path\":\"/admin/home-layout\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/admin/home-layout",
+            "headers": {},
+            "auth": {
+              "admin": {
+                "sub": "64f0c0ffee0000000000a001",
+                "role": "viewer",
+                "session_version": 2
+              }
+            }
+          },
+          "response": {
+            "status": 401,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "content-length": "158",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"9e-inp+D/Q1Mdt67VgHJ0LC7Tw2eZQ\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"statusCode\":401,\"message\":\"Your admin session is no longer valid. Please sign in again.\",\"timestamp\":\"2026-09-21T13:33:20.000Z\",\"path\":\"/admin/home-layout\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/admin/home-layout",
+            "headers": {
+              "origin": "https://admin-preview.gogocash.co"
+            },
+            "auth": {
+              "admin": {
+                "sub": "64f0c0ffee0000000000a003",
+                "role": "viewer"
+              }
+            }
+          },
+          "response": {
+            "status": 403,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "access-control-allow-origin": "https://admin-preview.gogocash.co",
+              "content-length": "181",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"b5-EeOdMQ5kgPbwU4JQ5b4xQd+yBPY\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"statusCode\":403,\"message\":\"You don't have permission for this action. Ask an administrator if you need access.\",\"timestamp\":\"2026-09-21T13:33:20.000Z\",\"path\":\"/admin/home-layout\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/admin/home-layout",
+            "headers": {},
+            "auth": {
+              "admin": {
+                "sub": "64f0c0ffee0000000000a001",
+                "role": "viewer",
+                "session_version": 3,
+                "issuedSecondsAgo": 1000
+              }
+            }
+          },
+          "response": {
+            "status": 401,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "content-length": "151",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"97-mMwDmTuGU+c5kL9B0kXWi5d6+uM\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"statusCode\":401,\"message\":\"Your admin session has expired. Please sign in again.\",\"timestamp\":\"2026-09-21T13:33:20.000Z\",\"path\":\"/admin/home-layout\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "HEAD",
+            "path": "/admin/home-layout",
+            "headers": {}
+          },
+          "response": {
+            "status": 401,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "content-length": "113",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"71-1q853EiTvCPHzZ9ORd+sDFar+UM\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": ""
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "OPTIONS",
+            "path": "/admin/home-layout",
+            "headers": {
+              "origin": "https://admin-preview.gogocash.co",
+              "access-control-request-method": "GET",
+              "access-control-request-headers": "authorization"
+            }
+          },
+          "response": {
+            "status": 204,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "access-control-allow-headers": "Authorization,Content-Type,Idempotency-Key,X-PostHog-Distinct-Id,X-PostHog-Anonymous-Id,X-App-Locale,X-PDPA-Consent-ID,X-GoGoCash-Client",
+              "access-control-allow-methods": "GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS",
+              "access-control-allow-origin": "https://admin-preview.gogocash.co",
+              "content-length": "0",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": ""
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/admin/home-layout",
+            "headers": {
+              "origin": "https://not-allowed.example"
+            }
+          },
+          "response": {
+            "status": 401,
+            "headers": {
+              "content-length": "113",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"71-1q853EiTvCPHzZ9ORd+sDFar+UM\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"statusCode\":401,\"message\":\"token not found\",\"timestamp\":\"2026-09-21T13:33:20.000Z\",\"path\":\"/admin/home-layout\"}"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

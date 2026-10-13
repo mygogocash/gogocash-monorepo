@@ -7050,7 +7050,7 @@ test('ci.yml runs the standalone packages suites', () => {
   // Scoped to the packages job: a step moved into a job that never runs on a
   // packages/** change must not satisfy this pin.
   const job = jobBlock(ci, 'packages');
-  for (const workspace of ['@gogocash/analytics-schema', '@gogocash/brand-shell', '@gogocash/data-model', '@gogocash/money', '@gogocash/db', '@gogocash/api-contract', '@gogocash/workers-kernel', '@gogocash/edge-kit', '@gogocash/customer-api']) {
+  for (const workspace of ['@gogocash/analytics-schema', '@gogocash/brand-shell', '@gogocash/data-model', '@gogocash/money', '@gogocash/db', '@gogocash/api-contract', '@gogocash/workers-kernel', '@gogocash/edge-kit', '@gogocash/customer-api', '@gogocash/api-contract-golden', '@gogocash/admin-api']) {
     assert.match(
       job,
       new RegExp(`npm run test -w ${escapeRegExp(workspace)}`),
@@ -7148,7 +7148,7 @@ test('pre-push runs the standalone packages suites', () => {
   // same hole has to stay closed locally or a --no-verify-free push is the
   // only thing that ever exercises these packages.
   const hook = read(PRE_PUSH);
-  for (const workspace of ['@gogocash/analytics-schema', '@gogocash/brand-shell', '@gogocash/data-model', '@gogocash/money', '@gogocash/db', '@gogocash/api-contract', '@gogocash/workers-kernel', '@gogocash/edge-kit', '@gogocash/customer-api']) {
+  for (const workspace of ['@gogocash/analytics-schema', '@gogocash/brand-shell', '@gogocash/data-model', '@gogocash/money', '@gogocash/db', '@gogocash/api-contract', '@gogocash/workers-kernel', '@gogocash/edge-kit', '@gogocash/customer-api', '@gogocash/api-contract-golden', '@gogocash/admin-api']) {
     assert.match(
       hook,
       new RegExp(`npm run test -w ${escapeRegExp(workspace)}`),
@@ -7162,8 +7162,9 @@ test('pre-push runs the standalone packages suites', () => {
   }
 });
 
-// Every file outside apps/customer-api that its sources and specs import
-// (types included: its tsc checks src and test and every file they import)
+// Every file outside a Workers API app (apps/customer-api, apps/admin-api)
+// that its sources and specs import (types included: its tsc checks src and
+// test and every file they import)
 // or read as text through `new URL(…, import.meta.url)`, with the relative
 // imports of each imported file outside packages/ followed in turn. A file
 // read as text is not followed, since its imports never run. packages/**
@@ -7174,8 +7175,8 @@ test('pre-push runs the standalone packages suites', () => {
 const CUSTOMER_API_SOURCE = /\.(?:[cm]?[jt]s|tsx)$/;
 const RELATIVE_LITERAL = /['"`](\.\.?\/[^'"`\n]*)['"`]/g;
 const RELATIVE_IMPORT = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)['"](\.\.?\/[^'"\n]+)['"]/g;
-const customerApiInputs = () => {
-  const workspace = resolve(repoRoot, 'apps/customer-api');
+const workspaceInputs = (dir) => {
+  const workspace = resolve(repoRoot, dir);
   const packagesRoot = resolve(repoRoot, 'packages');
   const inputs = new Set();
   const followed = new Set();
@@ -7265,7 +7266,7 @@ test('ci.yml and pre-push re-run customer-api when a file its specs import or re
   // allowlist) and the app-open-popup service as text. A change to one of
   // them alone must run the packages job and the PACKAGES lane, or the drift
   // the specs exist to catch merges green.
-  const { inputs, followed } = customerApiInputs();
+  const { inputs, followed } = workspaceInputs('apps/customer-api');
   // The walk reaches a file read as text, an extensionless import two levels
   // down and a type-only import, and does not follow a file read as text.
   for (const reached of ['apps/api/src/main.ts', 'apps/api/src/utils/country.ts', 'apps/sync-bridge/src/sql/client.ts']) {
@@ -7315,6 +7316,33 @@ test('ci.yml and pre-push re-run customer-api when a file its specs import or re
     [],
     `every file the walk follows must re-run this contract:\n${followedMissing.join('\n')}`,
   );
+});
+
+test('ci.yml and pre-push re-run admin-api when a file its specs import or read changes', () => {
+  // admin-api's specs load rows through the bridge's binder and checkpoint
+  // store, pin the gateway's client-IP rule, and read the Nest sources that
+  // name the settings it reads (env-parity.spec.ts). A change to one of them
+  // alone must run the packages job and the PACKAGES lane.
+  const { inputs, followed } = workspaceInputs('apps/admin-api');
+  for (const reached of ['apps/sync-bridge/src/state/store.ts', 'infra/cloudflare/gateway/gateway.mjs', 'apps/api/src/common/maintenance-mode.ts']) {
+    assert.ok(inputs.includes(reached), `the walk must reach ${reached}`);
+  }
+  const packagesFilter = pathsFilterEntries('packages');
+  const packagesTriggers = prePushFlagTriggers('PACKAGES');
+  const missing = [];
+  for (const path of inputs) {
+    if (!packagesFilter.some((glob) => pathFilterMatches(glob, path))) missing.push(`ci.yml packages filter: ${path}`);
+    if (!packagesTriggers.some((trigger) => trigger.test(path))) missing.push(`pre-push PACKAGES: ${path}`);
+  }
+  assert.deepEqual(missing, [], `every file admin-api's specs import or read must re-run them:\n${missing.join('\n')}`);
+  const workflowsFilter = pathsFilterEntries('workflows');
+  const workflowsTriggers = prePushFlagTriggers('CI_WORKFLOWS');
+  const followedMissing = [];
+  for (const path of [...followed, 'apps/admin-api/src/app.ts', 'apps/admin-api/test/pipeline.spec.ts']) {
+    if (!workflowsFilter.some((glob) => pathFilterMatches(glob, path))) followedMissing.push(`ci.yml workflows filter: ${path}`);
+    if (!workflowsTriggers.some((trigger) => trigger.test(path))) followedMissing.push(`pre-push CI_WORKFLOWS: ${path}`);
+  }
+  assert.deepEqual(followedMissing, [], `every file the walk follows must re-run this contract:\n${followedMissing.join('\n')}`);
 });
 
 test('ci.yml, pre-push and knip gate the ops-run workspace (#3042)', () => {
@@ -7503,6 +7531,9 @@ test('pg is allowed only in migration workspaces (decision 17)', () => {
   // never carries two.
   const customerApi = JSON.parse(read('apps/customer-api/package.json'));
   assert.equal(customerApi.dependencies.pg, bridge.dependencies.pg);
+  // The admin API Worker (W1 S2) takes the same driver at the same version.
+  const adminApi = JSON.parse(read('apps/admin-api/package.json'));
+  assert.equal(adminApi.dependencies.pg, bridge.dependencies.pg);
 });
 
 test('ci.yml, pre-push and knip gate the migration-compare workspace (#3017)', () => {

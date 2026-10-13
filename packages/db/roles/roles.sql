@@ -16,6 +16,9 @@
 --   (_extra_bson, <c>_neg_zero, <c>__subtype). _migrated_at and _row_hash stay
 --   off the list. Table GRANTs are existence-guarded (to_regclass /
 --   to_regprocedure) so this file still applies to an empty database.
+-- - admin_rw's only privilege beyond USAGE is EXECUTE on the admin session
+--   snapshot (ADMIN_RW GRANTS below; ddl/draft/admin-session.sql), granted
+--   once the function exists.
 -- - No passwords. Login roles are created with LOGIN and no PASSWORD.
 --   Credentials are issued later through the secure credential workflow
 --   (CLAUDE.md §8, docs/migration/g3-checklist.md), never in this file.
@@ -332,5 +335,22 @@ BEGIN
 END
 $$;
 -- END ERASURE_ORCHESTRATOR GRANTS
+
+-- BEGIN ADMIN_RW GRANTS
+-- The admin-api Worker's only privilege beyond USAGE (W1 S2; W1 Gate-1 Q5 and
+-- Q8): EXECUTE on the admin session snapshot, a SECURITY DEFINER function in
+-- the D1 draft (ddl/draft/admin-session.sql) that returns the useradmins row
+-- as AuthAdminGuard projects it, the bridge's freshness, admin_regions and
+-- the custom admin_roles. admin_rw therefore needs no grant on those tables,
+-- on the sync schema, or on any codec or fidelity column. The draft revokes
+-- PUBLIC's EXECUTE when it creates the function.
+DO $$
+BEGIN
+  IF to_regprocedure('identity.admin_session_snapshot(text)') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION identity.admin_session_snapshot(text) TO admin_rw;
+  END IF;
+END
+$$;
+-- END ADMIN_RW GRANTS
 
 COMMIT;

@@ -28,9 +28,9 @@ import { applyD1Draft } from "../../../packages/db/src/route-b/apply-draft.ts";
 import { createBinder } from "../../sync-bridge/src/apply/bind.ts";
 import type { SqlQueryable } from "../../sync-bridge/src/sql/client.ts";
 import { createApp } from "../src/app.ts";
-import { BsonOpaque, fromCanonicalEjson } from "../src/bson/decode.ts";
-import { parseExpressQuery } from "../src/http/query.ts";
-import { lazySqlClient, type SqlClient, type SqlParam } from "../src/sql.ts";
+import { BsonOpaque, fromCanonicalEjson } from "../../../packages/workers-kernel/src/bson/decode.ts";
+import { parseExpressQuery } from "../../../packages/workers-kernel/src/http/query.ts";
+import { lazySqlClient, type SqlClient, type SqlParam } from "../../../packages/workers-kernel/src/sql.ts";
 import { findFloatingWidgetSet, listRegisteredCodes } from "../src/w1/floating-widget.ts";
 
 function targetFor(file: string) {

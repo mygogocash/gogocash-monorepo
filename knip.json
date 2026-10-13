@@ -207,6 +207,25 @@
         "test/**/*.ts"
       ]
     },
+    "apps/admin-api": {
+      "entry": [
+        "src/worker.ts"
+      ],
+      "project": [
+        "src/**/*.ts",
+        "test/**/*.ts"
+      ],
+      "ignoreDependencies": [
+        "cloudflare"
+      ]
+    },
+    "packages/api-contract-golden": {
+      "project": [
+        "src/**/*.ts",
+        "bin/**/*.ts",
+        "test/**/*.ts"
+      ]
+    },
     "apps/migration-compare": {
       "entry": [
         "bin/migration-compare.ts",

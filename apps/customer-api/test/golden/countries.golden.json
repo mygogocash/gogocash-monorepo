@@ -1,0 +1,412 @@
+{
+  "schema": "gogocash.golden-http.v1",
+  "op": "GET /countries",
+  "env": {},
+  "scenarios": [
+    {
+      "name": "an empty registry answers the compiled seed list",
+      "now": "2026-09-21T13:33:20.000Z",
+      "collections": {
+        "countries": []
+      },
+      "exchanges": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/countries",
+            "headers": {}
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "content-length": "1043",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"413-s2CQmNpo+IPwWxyKI2pOPptTUuQ\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"countries\":[{\"iso2\":\"TH\",\"name\":\"Thailand\",\"timezone\":\"Asia/Bangkok\",\"locale_ids\":[\"en\",\"th\"],\"payout_rails\":[\"bank\",\"promptpay\",\"crypto\"],\"fee_lane\":\"THB\"},{\"iso2\":\"VN\",\"name\":\"Vietnam\",\"timezone\":\"Asia/Ho_Chi_Minh\",\"locale_ids\":[\"en\",\"vi\"],\"payout_rails\":[\"crypto\"],\"fee_lane\":\"USD\"},{\"iso2\":\"PH\",\"name\":\"Philippines\",\"timezone\":\"Asia/Manila\",\"locale_ids\":[\"en\",\"fil\"],\"payout_rails\":[\"crypto\"],\"fee_lane\":\"USD\"},{\"iso2\":\"LA\",\"name\":\"Laos\",\"timezone\":\"Asia/Vientiane\",\"locale_ids\":[\"en\",\"lo\"],\"payout_rails\":[\"crypto\"],\"fee_lane\":\"USD\"},{\"iso2\":\"ID\",\"name\":\"Indonesia\",\"timezone\":\"Asia/Jakarta\",\"locale_ids\":[\"en\",\"id\"],\"payout_rails\":[\"crypto\"],\"fee_lane\":\"USD\"},{\"iso2\":\"SG\",\"name\":\"Singapore\",\"timezone\":\"Asia/Singapore\",\"locale_ids\":[\"en\"],\"payout_rails\":[\"crypto\"],\"fee_lane\":\"USD\"},{\"iso2\":\"MY\",\"name\":\"Malaysia\",\"timezone\":\"Asia/Kuala_Lumpur\",\"locale_ids\":[\"en\",\"ms\"],\"payout_rails\":[\"crypto\"],\"fee_lane\":\"USD\"},{\"iso2\":\"MM\",\"name\":\"Myanmar\",\"timezone\":\"Asia/Yangon\",\"locale_ids\":[\"en\"],\"payout_rails\":[\"crypto\"],\"fee_lane\":\"USD\"}]}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "byte order with null first, missing versus null, the registry filters, and Express's HEAD, conditional GET, matching and CORS",
+      "now": "2026-09-21T13:33:20.000Z",
+      "collections": {
+        "countries": [
+          {
+            "_id": {
+              "$oid": "66f0000000000000000000a1"
+            },
+            "iso2": "TH",
+            "name": "Thailand",
+            "timezone": "Asia/Bangkok",
+            "locale_ids": [
+              "en",
+              "th"
+            ],
+            "payout_rails": [
+              "promptpay"
+            ],
+            "fee_lane": "THB",
+            "updated_at": {
+              "$date": {
+                "$numberLong": "1790000000000"
+              }
+            },
+            "updated_by": "admin-1"
+          },
+          {
+            "_id": {
+              "$oid": "66f0000000000000000000b1"
+            },
+            "iso2": "vn",
+            "name": "Thailand",
+            "timezone": "Asia/Bangkok",
+            "locale_ids": [
+              "en",
+              "th"
+            ],
+            "payout_rails": [
+              "promptpay"
+            ],
+            "fee_lane": "THB",
+            "updated_at": {
+              "$date": {
+                "$numberLong": "1790000000000"
+              }
+            },
+            "updated_by": "admin-1"
+          },
+          {
+            "_id": {
+              "$oid": "66f0000000000000000000b2"
+            },
+            "iso2": "SG",
+            "name": "Thailand",
+            "timezone": "Asia/Bangkok",
+            "locale_ids": [
+              "en",
+              "th"
+            ],
+            "payout_rails": [
+              "promptpay"
+            ],
+            "fee_lane": "THB",
+            "updated_at": {
+              "$date": {
+                "$numberLong": "1790000000000"
+              }
+            },
+            "updated_by": "admin-1"
+          },
+          {
+            "_id": {
+              "$oid": "66f0000000000000000000c1"
+            },
+            "iso2": "MY",
+            "name": null,
+            "locale_ids": [
+              "en",
+              "xx-unknown",
+              {
+                "$numberInt": "7"
+              }
+            ],
+            "fee_lane": "GBP",
+            "updated_by": {
+              "$numberInt": "42"
+            }
+          },
+          {
+            "_id": {
+              "$oid": "66f0000000000000000000d2"
+            },
+            "iso2": null,
+            "name": "No code"
+          }
+        ]
+      },
+      "exchanges": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/countries",
+            "headers": {}
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "content-length": "804",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"324-37JWpWYBswcFtKSYOsulwdPx8tM\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"countries\":[{\"iso2\":\"null\",\"name\":\"No code\",\"timezone\":\"undefined\",\"locale_ids\":[],\"payout_rails\":[],\"fee_lane\":\"USD\"},{\"iso2\":\"MY\",\"name\":\"null\",\"timezone\":\"undefined\",\"locale_ids\":[\"en\"],\"payout_rails\":[],\"fee_lane\":\"USD\"},{\"iso2\":\"SG\",\"name\":\"Thailand\",\"timezone\":\"Asia/Bangkok\",\"locale_ids\":[\"en\",\"th\"],\"payout_rails\":[\"promptpay\"],\"fee_lane\":\"THB\",\"updated_at\":\"2026-09-21T14:13:20.000Z\",\"updated_by\":\"admin-1\"},{\"iso2\":\"TH\",\"name\":\"Thailand\",\"timezone\":\"Asia/Bangkok\",\"locale_ids\":[\"en\",\"th\"],\"payout_rails\":[\"promptpay\"],\"fee_lane\":\"THB\",\"updated_at\":\"2026-09-21T14:13:20.000Z\",\"updated_by\":\"admin-1\"},{\"iso2\":\"vn\",\"name\":\"Thailand\",\"timezone\":\"Asia/Bangkok\",\"locale_ids\":[\"en\",\"th\"],\"payout_rails\":[\"promptpay\"],\"fee_lane\":\"THB\",\"updated_at\":\"2026-09-21T14:13:20.000Z\",\"updated_by\":\"admin-1\"}]}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "HEAD",
+            "path": "/countries",
+            "headers": {}
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "content-length": "804",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"324-37JWpWYBswcFtKSYOsulwdPx8tM\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": ""
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/countries",
+            "headers": {
+              "if-none-match": "W/\"324-37JWpWYBswcFtKSYOsulwdPx8tM\""
+            }
+          },
+          "response": {
+            "status": 304,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"324-37JWpWYBswcFtKSYOsulwdPx8tM\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": ""
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/COUNTRIES/",
+            "headers": {}
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "content-length": "804",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"324-37JWpWYBswcFtKSYOsulwdPx8tM\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"countries\":[{\"iso2\":\"null\",\"name\":\"No code\",\"timezone\":\"undefined\",\"locale_ids\":[],\"payout_rails\":[],\"fee_lane\":\"USD\"},{\"iso2\":\"MY\",\"name\":\"null\",\"timezone\":\"undefined\",\"locale_ids\":[\"en\"],\"payout_rails\":[],\"fee_lane\":\"USD\"},{\"iso2\":\"SG\",\"name\":\"Thailand\",\"timezone\":\"Asia/Bangkok\",\"locale_ids\":[\"en\",\"th\"],\"payout_rails\":[\"promptpay\"],\"fee_lane\":\"THB\",\"updated_at\":\"2026-09-21T14:13:20.000Z\",\"updated_by\":\"admin-1\"},{\"iso2\":\"TH\",\"name\":\"Thailand\",\"timezone\":\"Asia/Bangkok\",\"locale_ids\":[\"en\",\"th\"],\"payout_rails\":[\"promptpay\"],\"fee_lane\":\"THB\",\"updated_at\":\"2026-09-21T14:13:20.000Z\",\"updated_by\":\"admin-1\"},{\"iso2\":\"vn\",\"name\":\"Thailand\",\"timezone\":\"Asia/Bangkok\",\"locale_ids\":[\"en\",\"th\"],\"payout_rails\":[\"promptpay\"],\"fee_lane\":\"THB\",\"updated_at\":\"2026-09-21T14:13:20.000Z\",\"updated_by\":\"admin-1\"}]}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/countrie%73?x=1",
+            "headers": {}
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "content-length": "132",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"84-vHlhVUxnud/Ma5Q94+tFa3GrxQU\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"statusCode\":404,\"message\":\"Cannot GET /countrie%73?x=1\",\"timestamp\":\"2026-09-21T13:33:20.000Z\",\"path\":\"/countrie%73?x=[redacted]\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "OPTIONS",
+            "path": "/countries",
+            "headers": {
+              "origin": "https://admin.gogocash.co",
+              "access-control-request-method": "GET"
+            }
+          },
+          "response": {
+            "status": 204,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "access-control-allow-headers": "Authorization,Content-Type,Idempotency-Key,X-PostHog-Distinct-Id,X-PostHog-Anonymous-Id,X-App-Locale,X-PDPA-Consent-ID,X-GoGoCash-Client",
+              "access-control-allow-methods": "GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS",
+              "access-control-allow-origin": "https://admin.gogocash.co",
+              "content-length": "0",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": ""
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/countries",
+            "headers": {
+              "origin": "https://evil.example"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-length": "804",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"324-37JWpWYBswcFtKSYOsulwdPx8tM\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"countries\":[{\"iso2\":\"null\",\"name\":\"No code\",\"timezone\":\"undefined\",\"locale_ids\":[],\"payout_rails\":[],\"fee_lane\":\"USD\"},{\"iso2\":\"MY\",\"name\":\"null\",\"timezone\":\"undefined\",\"locale_ids\":[\"en\"],\"payout_rails\":[],\"fee_lane\":\"USD\"},{\"iso2\":\"SG\",\"name\":\"Thailand\",\"timezone\":\"Asia/Bangkok\",\"locale_ids\":[\"en\",\"th\"],\"payout_rails\":[\"promptpay\"],\"fee_lane\":\"THB\",\"updated_at\":\"2026-09-21T14:13:20.000Z\",\"updated_by\":\"admin-1\"},{\"iso2\":\"TH\",\"name\":\"Thailand\",\"timezone\":\"Asia/Bangkok\",\"locale_ids\":[\"en\",\"th\"],\"payout_rails\":[\"promptpay\"],\"fee_lane\":\"THB\",\"updated_at\":\"2026-09-21T14:13:20.000Z\",\"updated_by\":\"admin-1\"},{\"iso2\":\"vn\",\"name\":\"Thailand\",\"timezone\":\"Asia/Bangkok\",\"locale_ids\":[\"en\",\"th\"],\"payout_rails\":[\"promptpay\"],\"fee_lane\":\"THB\",\"updated_at\":\"2026-09-21T14:13:20.000Z\",\"updated_by\":\"admin-1\"}]}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/countries",
+            "headers": {
+              "origin": "https://admin.gogocash.co"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "access-control-allow-origin": "https://admin.gogocash.co",
+              "content-length": "804",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"324-37JWpWYBswcFtKSYOsulwdPx8tM\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"countries\":[{\"iso2\":\"null\",\"name\":\"No code\",\"timezone\":\"undefined\",\"locale_ids\":[],\"payout_rails\":[],\"fee_lane\":\"USD\"},{\"iso2\":\"MY\",\"name\":\"null\",\"timezone\":\"undefined\",\"locale_ids\":[\"en\"],\"payout_rails\":[],\"fee_lane\":\"USD\"},{\"iso2\":\"SG\",\"name\":\"Thailand\",\"timezone\":\"Asia/Bangkok\",\"locale_ids\":[\"en\",\"th\"],\"payout_rails\":[\"promptpay\"],\"fee_lane\":\"THB\",\"updated_at\":\"2026-09-21T14:13:20.000Z\",\"updated_by\":\"admin-1\"},{\"iso2\":\"TH\",\"name\":\"Thailand\",\"timezone\":\"Asia/Bangkok\",\"locale_ids\":[\"en\",\"th\"],\"payout_rails\":[\"promptpay\"],\"fee_lane\":\"THB\",\"updated_at\":\"2026-09-21T14:13:20.000Z\",\"updated_by\":\"admin-1\"},{\"iso2\":\"vn\",\"name\":\"Thailand\",\"timezone\":\"Asia/Bangkok\",\"locale_ids\":[\"en\",\"th\"],\"payout_rails\":[\"promptpay\"],\"fee_lane\":\"THB\",\"updated_at\":\"2026-09-21T14:13:20.000Z\",\"updated_by\":\"admin-1\"}]}"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 # @gogocash/workers-kernel
 
-The Workers side of the API's authentication ([approved program P2/W0](../../docs/migration/approved-program.md#p2), "Kernel and data"). A Worker that serves an op must accept and reject exactly the tokens Nest does. The P2 exit calls this **JWT cross-verification green**.
+The Workers side of the API: its authentication, its admin guard pipeline and, since W1 S2, the Express and Nest HTTP layer and bridge-row decoders both API Workers share ([approved program P2/W0](../../docs/migration/approved-program.md#p2), "Kernel and data"). A Worker that serves an op must accept and reject exactly the tokens Nest does. The P2 exit calls this **JWT cross-verification green**.
 
 ## What is here (slice 1)
 
@@ -68,6 +68,20 @@ The guard ports throw `NestHttpException` where Nest throws, and `sanitisedError
 Deliberate mutations each fail them: an off-by-one rank, an unknown role read as viewer, attached permissions narrowing instead of replacing, a native write allowed, a missing scope not treated as HQ, a read error treated as a missing row, the role taken from the token, catalog or allowlist drift.
 
 **Known limits.** `@MoneyApproval` is not ported: an op that carries it answers 500 (no W1 op does). The Solana rail's per-code envelope extras are not ported either, and no op answers 500 for them: the kernel has no Solana check, so a Solana rail error passes with its code and status and without its extras (`envelope.ts`). A Worker must not serve a Solana rail op until those extras are ported. Repeated `AuthAdminGuard`s after `RolesGuard` (top-brands, landing-rails, banners) are not re-run: they read the same row. A role named `__proto__` cannot be cast to an `admin_roles` id, so a `@RequirePermission` route that reads `admin_roles` answers 500, as Nest does; it never passes. A stored role that is an object or an array is refused the same way, before any lookup. The custom role lookup must filter `system: false`; a built-in row it returns throws.
+
+## HTTP parity layer and bridge-row decoders (W1 S2)
+
+`src/http/`, `src/bson/` and `src/sql.ts` moved here from `apps/customer-api` unchanged, so both API Workers answer with the same Express and Nest behaviour: route matching with `createRouteMatcher`, `res.json` (ETag, 304, HEAD), the SanitisedExceptionFilter envelope, helmet and CORS, the query parser, the bridge's EJSON and BSON extras decoded as the Node driver decodes them, and the lazy SQL client. `apps/customer-api`'s specs prove them and run on every change to `packages/**`. `test/http/router.spec.ts` proves what the admin API added:
+
+| Addition | Why |
+| --- | --- |
+| `RouteContext.params` | Express's `req.params`, decoded as the matcher decodes them (`GET /admin/floating-widget/{market}`). |
+| The manifest's `default_status` | Nest answers a POST with 201 unless `@HttpCode` says otherwise. |
+| `RouteAnswer` | A refusal `authorizeAdminRequest` rendered, or a handler that sets its own status and headers. |
+| `exceptionResponse` renders a `NestHttpException` and a body-parser refusal | The filter's whole body (allowlisted code and extras) and the throwing guard's headers. A refusal's message can quote the body, so only its type is logged. |
+| No cors headers on a body-parser refusal | `apps/api/src/main.ts` registers the body parsers before `enableCors`, so Nest's 400, 413 and 415 carry helmet's headers only. |
+
+`authorizeAdminRequest` also takes an optional `afterSession` check, run between AuthAdminGuard's post-read checks and `assertOperationAllowed`: the admin-api Worker's read-model freshness gate (`apps/admin-api/src/admin/freshness.ts`). The check may be async. It is awaited, so a rejection refuses the request exactly as the same throw does, never an allow. Nest has no such step, so the golden matrix never sets it.
 
 ## Not yet
 

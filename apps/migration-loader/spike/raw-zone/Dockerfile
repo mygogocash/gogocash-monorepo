@@ -41,6 +41,7 @@ COPY package.json package-lock.json .npmrc ./
 # Every workspace manifest (see the header); the spike test fails when a
 # workspace in package-lock.json has no line here.
 COPY apps/admin/package.json ./apps/admin/package.json
+COPY apps/admin-api/package.json ./apps/admin-api/package.json
 COPY apps/api/package.json ./apps/api/package.json
 COPY apps/app/package.json ./apps/app/package.json
 COPY apps/customer-api/package.json ./apps/customer-api/package.json
@@ -51,6 +52,7 @@ COPY apps/sync-bridge/package.json ./apps/sync-bridge/package.json
 COPY packages/admin-mcp/package.json ./packages/admin-mcp/package.json
 COPY packages/analytics-schema/package.json ./packages/analytics-schema/package.json
 COPY packages/api-contract/package.json ./packages/api-contract/package.json
+COPY packages/api-contract-golden/package.json ./packages/api-contract-golden/package.json
 COPY packages/brand-shell/package.json ./packages/brand-shell/package.json
 COPY packages/contracts/package.json ./packages/contracts/package.json
 COPY packages/data-model/package.json ./packages/data-model/package.json

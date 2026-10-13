@@ -21,7 +21,7 @@ const { EJSON } = BSON;
 
 // The bridge's own envelope writer (packages/data-model codec.ts).
 import { envelopeBytes } from "../../../packages/data-model/src/transform/codec.ts";
-import { BsonOpaque, DriverRefusal, decodeDocument, fromCanonicalEjson } from "../src/bson/decode.ts";
+import { BsonOpaque, DriverRefusal, decodeDocument, fromCanonicalEjson } from "../../../packages/workers-kernel/src/bson/decode.ts";
 import {
   StoredValueError,
   bsonEqualsText,
@@ -30,7 +30,7 @@ import {
   isRootDbRef,
   leanExtras,
   readExtras,
-} from "../src/bson/extras.ts";
+} from "../../../packages/workers-kernel/src/bson/extras.ts";
 
 /** A value as order-sensitive JSON: the driver's classes by kind and the String() they print. */
 function shape(value: unknown, decimalText = false): unknown {

@@ -7,8 +7,8 @@
 // driver's deserialize throws, so a port answers Nest's 500 there.
 //
 // bson-walk.ts is the bridge's own dependency-free walker, imported by path
-// because this Worker does not depend on @gogocash/data-model.
-import { BSON_TYPE, walkDocument, type BsonElement } from "../../../../packages/data-model/src/bson-walk.ts";
+// because the kernel takes no package dependency on @gogocash/data-model.
+import { BSON_TYPE, walkDocument, type BsonElement } from "../../../data-model/src/bson-walk.ts";
 
 /** A value the driver refuses (Nest's read then fails); the message is a code, never a value or a name. */
 export class DriverRefusal extends Error {

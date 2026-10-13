@@ -1,0 +1,34 @@
+{
+  "schema": "gogocash.worker-env-parity.v1",
+  "worker": "gogocash-admin-api",
+  "note": "Every setting the admin-api Worker reads, with the Nest source that reads the same name. Set each var to Nest's value for the environment before an op flips; test/env-parity.spec.ts pins this file to the code and to the Nest sources.",
+  "bindings": [
+    {
+      "name": "HYPERDRIVE",
+      "kind": "hyperdrive",
+      "required": true,
+      "why": "The admin_rw Hyperdrive config, caching disabled (the auth read must reflect an admin's save at once). Without it every call is a 503 (src/serve.ts)."
+    }
+  ],
+  "secrets": [
+    {
+      "name": "JWT_ADMIN_SECRET",
+      "nest": "JWT_ADMIN_SECRET",
+      "source": "apps/api/src/admin/jwt-auth-admin.guard.ts",
+      "required": true,
+      "why": "Verifies admin access tokens. A Worker secret applied over stdin (W1 S5), never a var. Without it every call is a 503."
+    }
+  ],
+  "vars": [
+    { "name": "MAINTENANCE_MODE_ENABLED", "nest": "MAINTENANCE_MODE_ENABLED", "source": "apps/api/src/common/maintenance-mode.ts" },
+    { "name": "MAINTENANCE_RETRY_AFTER_SECONDS", "nest": "MAINTENANCE_RETRY_AFTER_SECONDS", "source": "apps/api/src/common/maintenance-mode.ts" },
+    { "name": "ADMIN_NATIVE_SESSION_ENABLED", "nest": "ADMIN_NATIVE_SESSION_ENABLED", "source": "apps/api/src/admin/session/admin-native-session.ts" },
+    { "name": "ADMIN_NATIVE_SESSION_GENERATION", "nest": "ADMIN_NATIVE_SESSION_GENERATION", "source": "apps/api/src/admin/session/admin-native-session.ts" },
+    { "name": "ADMIN_NATIVE_WRITES_ENABLED", "nest": "ADMIN_NATIVE_WRITES_ENABLED", "source": "apps/api/src/admin/session/admin-native-session.ts" },
+    { "name": "ADMIN_NATIVE_WRITE_CAPABILITIES", "nest": "ADMIN_NATIVE_WRITE_CAPABILITIES", "source": "apps/api/src/admin/admin-native-write-capability.ts" },
+    { "name": "ADMIN_MCP_SESSION_ENABLED", "nest": "ADMIN_MCP_SESSION_ENABLED", "source": "apps/api/src/admin/session/admin-mcp-session.ts" },
+    { "name": "ADMIN_MCP_SESSION_GENERATION", "nest": "ADMIN_MCP_SESSION_GENERATION", "source": "apps/api/src/admin/session/admin-mcp-session.ts" },
+    { "name": "ADMIN_MCP_WRITES_ENABLED", "nest": "ADMIN_MCP_WRITES_ENABLED", "source": "apps/api/src/admin/admin-mcp-write.ts" },
+    { "name": "CORS_EXTRA_ORIGINS", "nest": "CORS_EXTRA_ORIGINS", "source": "apps/api/src/main.ts" }
+  ]
+}
