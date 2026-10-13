@@ -22,9 +22,10 @@
 // - every identity.admin_roles row whose system is not true
 //   (AdminRoleService.permissionsForRole filters system: false).
 //
-// admin_rw gets EXECUTE on the snapshot and nothing else (roles/roles.sql,
-// ADMIN_RW GRANTS), so it needs no grant on these tables, on the sync schema
-// or on any codec or fidelity column. The functions are PL/pgSQL so the draft
+// admin_rw gets EXECUTE on the snapshot (and on the W1 read functions) and
+// nothing else (roles/roles.sql, ADMIN DEFINER GRANTS), so it needs no grant
+// on these tables, on the sync schema or on any codec or fidelity column;
+// admin_fn_owner owns the functions (roles/admin-definer-owner.sql). The functions are PL/pgSQL so the draft
 // applies before the bridge creates sync.checkpoint; a call before then fails
 // (42P01, or 42703 before the bridge adds the heartbeat column), which the
 // Worker answers with 503. Positional parameters keep

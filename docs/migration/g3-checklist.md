@@ -254,6 +254,12 @@ S7 (fence canary, `pg_terminate_backend` from the admin role, `pg_current_wal_in
   because every write to a mirrored table then runs them as that role. Until
   the V4 and V5 sync tables exist, the install runs only the owner's part. It
   runs again at each flip and at rollback step 5;
+- `admin_fn_owner` (W1 S4a), the NOLOGIN owner of the admin read model's
+  SECURITY DEFINER functions: the session snapshot and the fifteen W1 reads.
+  It holds `SELECT` on exactly the columns they read, generated from their
+  declarations; `admin_rw` holds only `EXECUTE` on the entry points. The
+  hand-off of ownership is a separate file,
+  [`admin-definer-owner.sql`](../../packages/db/roles/admin-definer-owner.sql);
 - the NOLOGIN group `domain_usage`, which every other manifest role joins.
   It holds USAGE on the eight D1 draft schemas and nothing else;
 - the eight D1 draft schemas themselves (`app_config`, `content`,

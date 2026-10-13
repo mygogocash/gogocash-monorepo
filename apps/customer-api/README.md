@@ -73,12 +73,13 @@ npx tsc
 5. **Documents the bridge refuses** (malformed BSON, an `_id` the key cells cannot hold) never reach Postgres, while Nest would read or fail on them.
 6. **Values kept only as BSON bytes that some ops still refuse.** `packages/workers-kernel/src/bson/` can now decode them, but each refusal is pinned by its spec, so lifting one is its own change: app-open popups held as bytes, a registry iso2, name or timezone held as bytes that is not a string, a repeated market or key where only some occurrences match (500); Flash Sale's appearance or items held as bytes, and a repeated filter field, title or subtitle (503). Home layout matches a repeated market on its first occurrence, as Mongo's matcher reads it.
 7. **A document shaped like a DBRef at its root** is read as a DBRef by app chrome, home layout and provider availability (its row counts as having no platform, so it is dropped). The other ops read its fields. Mongoose cannot write such a document.
-8. **`GET /countries` reads iso2, name and timezone from the typed columns only.** A value kept in the extras prints `"undefined"`, and a document the driver would refuse is not detected. The app-open popup and floating widget registry reads do both.
+8. **`GET /countries` fails closed where it cannot print what Nest prints** (since W1 S4a). It reads a value held in the extras as the driver does, symbols promoted, and answers 503 `countries_unportable` for a non-string `iso2` (`iso2-held`), a root DBRef (`root-dbref`), or a `name` or `timezone` whose `String()` it cannot reproduce (`name-not-printable`, `timezone-not-printable`). It decodes every row before mapping any, so a value the driver refuses in any extras or structured cell is a 500, as Nest's read fails. The 503 logs the reason code only.
 9. **A Decimal128 read from bytes has no text.** Its `String()` prints `[object Object]`, where the driver prints the number. No W1 answer depends on it.
 10. **Request bodies are not read.** Nest's body parsers answer 400, 413 or 415 to a GET whose body is malformed; the gateway forwards a GET without its body.
 11. **`express.static` over `apps/api/uploads`** (main.ts) is not ported. A file there named like a W1 path would be served by Nest.
 12. **RegExp syntax follows the runtime's V8.** A pattern one V8 accepts and the other refuses answers 200 on one stack and 500 on the other.
 13. **Logging** is one `console.error` line per error, without Nest Logger's stack or format.
+14. **The W1 reads still run inline SQL** (W1 S4a decision D4). admin-api now sends every W1 read as a SECURITY DEFINER call, while this Worker keeps the same statements inline behind statement seams; `packages/db/test/w1-reads.pglite.spec.ts` fails if the two drift. `customer_rw` has no grant on the codec and fidelity columns those statements read, so a slice W1 S4b (a function and an `EXECUTE` grant for every public read) must land before any customer-api op is deployed to preview. S4b blocks the W1 S6 pilot, which flips `GET /home-layout`.
 
 ## Follow-ups
 
@@ -86,4 +87,4 @@ Each is a change of its own.
 
 1. **Rate limiting before a flip** (gap 1). The gateway enforces Nest's limit for `GET /flash-sale/current` and `GET /floating-widget`, and the owner chooses between the Worker making the guard's Mongo write and accepting the outage difference, before either op flips.
 2. **Lift the bytes-held refusals** (gap 6), one per change. `packages/workers-kernel/src/bson/` already decodes those values, so each lift replaces a pinned 500 or 503 with Nest's answer.
-3. **Root DBRefs and `/countries` extras** (gaps 7 and 8). App-open popups, Flash Sale, the floating widget and `/countries` can read a root DBRef with `isRootDbRef`, and `/countries` can select its extras columns and read iso2, name and timezone from them with `readExtras`. Do it only if a census of the W1 collections finds such a document.
+3. **Root DBRefs** (gap 7). App-open popups, Flash Sale and the floating widget can read a root DBRef with `isRootDbRef`; `/countries` already refuses one with a 503 (gap 8). Do it only if a census of the W1 collections finds such a document.
