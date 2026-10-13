@@ -36,6 +36,32 @@ value-free classification register is `.gitleaks-baseline-metadata.json`; raw
 Gitleaks JSON reports must never be committed because they contain contributor
 identity and full historical commit messages.
 
+**Re-attesting the register.** The register must equal a scan of the commits
+reachable from `HEAD` with the ignore file set aside. Run it in a throwaway
+worktree and write the report outside the repository:
+
+```bash
+mv .gitleaksignore "$TMPDIR/gitleaksignore.aside"
+gitleaks git . --config .gitleaks.toml --redact --log-opts=HEAD \
+  --report-format json --report-path "$TMPDIR/gitleaks-history.json"
+mv "$TMPDIR/gitleaksignore.aside" .gitleaksignore
+```
+
+Compare the report's distinct `Fingerprint` values with `.gitleaksignore` and
+its finding count with `finding_count`, then delete the report: `--redact`
+masks the secret, not the author's name and email. Two traps give false
+mismatches:
+
+- Without `--log-opts=HEAD`, `gitleaks git` scans every ref (`--all`),
+  including local-only and worktree branches, so it reports commits that were
+  never pushed.
+- `--gitleaks-ignore-path` does not replace the ignore file in the scanned
+  folder: gitleaks still loads `./.gitleaksignore`. Pointing it at an empty
+  file therefore hides the baseline instead of setting it aside. Move the file.
+
+Last reproduced on 2026-10-13 at `main` 52cc58e08: 37 findings and 35
+fingerprints, identical to the register.
+
 The baseline is containment, not remediation. Credential rotation stays open
 until provider-side restriction or revocation receipts exist. Before rotating
 either JWT trust domain, preseed independent
