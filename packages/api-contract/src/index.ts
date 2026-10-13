@@ -32,4 +32,16 @@ export {
   type Owner,
   type OwnersFile,
 } from "./owners.ts";
-export { parseWaves, WAVE_IDS, waveOf, WAVES_SCHEMA, WavesError, type Wave, type WaveId, type WavesFile } from "./waves.ts";
+export {
+  BUCKET_PATTERN,
+  bucketOf,
+  flipWaveOf,
+  parseWaves,
+  WAVE_IDS,
+  waveOf,
+  WAVES_SCHEMA,
+  WavesError,
+  type Wave,
+  type WaveId,
+  type WavesFile,
+} from "./waves.ts";

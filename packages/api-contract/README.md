@@ -9,19 +9,48 @@ The route contract for the Cloudflare gateway ([approved program §5, "Routing f
 | --- | --- |
 | `route-manifest.json` | **Generated.** Every API route in Express registration order (the order overlapping paths match in), with its guards, roles, `RateLimitGuard` budget, raw-body flag and maintenance behaviour, plus (v2) its default status, body and query inputs and admin metadata. One route per line. |
 | `owners.json` | **Hand-kept.** Which stack (`nest` or `workers`) serves each op, per environment. Today every op is on Nest everywhere. |
+| `waves.json` | **Hand-kept, checked against the code.** Which wave (W1–W7) ports each op, or which bucket holds an op no wave ports. |
 | `src/manifest.ts` | `parseRouteManifest`: validates an untrusted manifest, v1 or v2. `parseRouteManifestV2` also refuses v1. |
 | `src/matcher.ts` | `createRouteMatcher`: Express-equivalent matching. |
 | `src/owners.ts` | `parseOwners` and `resolveOwner`. |
+| `src/waves.ts` | `parseWaves`, `waveOf`, `flipWaveOf` and `bucketOf`. |
 
 ## waves.json: which ops move together
 
-A wave is a transaction cluster, decided by the Postgres domain of the tables it writes (`packages/db/ddl/domains.json`), never by module alone ([approved program §6](../../docs/migration/approved-program.md#waves)). `waves.json` lists each wave's ops, and `owners.json` flips them.
+A wave is a transaction cluster, decided by the Postgres domain of the tables it writes (`packages/db/ddl/domains.json`), never by module alone ([approved program §6](../../docs/migration/approved-program.md#waves)). `waves.json` places every route of the manifest in exactly one wave or one bucket, and `owners.json` flips them. W1 is the committed scope. W2–W7 are the proposed scope and wait for each wave's Gate-1 decisions. The rules, the decisions behind each placement and the wave designs are in [docs/migration/waves](../../docs/migration/waves/README.md).
 
-**W1 (`app_config`): 37 ops.**
-- The routes of the nine modules `domains.json` maps to `app_config`: market availability, countries, app-open popup, auth-provider availability, app chrome, home layout, flash sale, floating widget, admin scope.
-- The ten `AdminController` routes that write the W1 banner and merchandising tables: top brands, landing rails, home, page and all-brand banners.
+| Wave | Schemas | Ops | What it holds |
+| --- | --- | --- | --- |
+| W1 | `app_config` | 37 | Market configuration, banners and merchandising. A founder re-scope is pending: market availability to W7, top brands to W5, banners to sub-scope W1b. |
+| W2 | `content` | 27 | Legal content, search configuration and Discover, and the stored-media stream. |
+| W3 | `engagement`, `spend` | 54 | Support inbox, notifications, campaigns, spend, channel usage and the admin dashboard. |
+| W4 | `identity` | 116 | Admin identity, access, consent, OTP, sign-in and the users-row ops. |
+| W5 | `catalog` | 192 | Offers, brands, affiliate tracking, the policy and category cluster, storefront and commerce, sponsor. |
+| W6 | `rewards` | 60 | Built and proven in shadow in W6; `flips_with: "W7"` routes them in W7's switch. |
+| W7 | `money_core` | 119 | Withdraw, wallets, conversion admin, referrals, MyCashback, postbacks and fees. |
 
-`test/waves.spec.ts` re-derives W1 from that source on every run. A new route in a W1 module, or a banner handler, fails the test until `waves.json` is updated. Later waves are added as each one is scoped.
+The buckets hold the 24 ops that no wave ports, each with its reason:
+- `retire` (12): deleted instead of ported, in the owning wave's S0.
+- `stays-nest-until-W1` (4): proposed for W1, waiting for its re-scope.
+- `stays-nest-until-P10` (8): Nest's own probes and Railway-bound hooks, served by Nest until P10 retires it.
+
+### Schema (still `gogocash.api-waves.v1`)
+
+The file grew without breaking W1 readers: `domain` and `ops` keep their meaning, and a file with only W1 still parses.
+- `waves.<id>.domains` (optional): every schema the wave owns, `domain` first. Absent means `[domain]`.
+- `waves.<id>.flips_with` (optional): a later wave whose switch routes these ops (W6 flips with W7). `flipWaveOf` resolves it; `waveOf` still names the wave that ports the op.
+- `buckets` (optional): `retire` or `stays-nest-until-<W1..W7|P10>`, each mapping an op to its reason, sorted by op. `bucketOf` reads it.
+- Unknown keys are refused, so a misspelt key cannot pass silently.
+
+### The drift test
+
+`test/waves.spec.ts` re-derives every wave from the code on each run:
+- **Module rule.** A route belongs to the wave of its controller's module: the longest `domains.json` module prefix of the controller file, mapped through `schemas`. The root `admin` entry places no route.
+- **Handler rules.** Named controllers, plus handlers that a wave adopts or drops by the service calls in their bodies. For example, the `AdminController` handlers that call money services are W7.
+- **Pending mappings.** `PROPOSED_MODULES` holds the module mappings the wave plans propose and the founder has not decided yet. They place routes only. The test fails once `domains.json` adopts one, so the entry is deleted in that PR.
+- **Coverage.** Bucketed ops are subtracted, every route must sit in exactly one wave or bucket, no rule may derive an op into two waves, and every rule must still match a route.
+
+A new route in a mapped module, or a refactor that moves a service call, fails the test until `waves.json` is regenerated.
 
 ## Regenerating the manifest
 
