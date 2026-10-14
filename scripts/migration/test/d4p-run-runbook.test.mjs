@@ -113,6 +113,16 @@ test("the D4-P checklist seed omits purge-before-migrate paths", () => {
   assert.match(read(CHECKLIST), /purged-path-present/);
 });
 
+test("section 5 re-applies the ownership hand-off after every roles.sql apply", () => {
+  const section = read(RUNBOOK).slice(read(RUNBOOK).indexOf("## 5. "), read(RUNBOOK).indexOf("## 6. "));
+  const reapply = section.indexOf("-f packages/db/roles/roles.sql");
+  const handOff = section.indexOf("-f packages/db/roles/admin-definer-owner.sql");
+  assert.ok(reapply >= 0, "section 5 re-applies roles.sql");
+  assert.ok(handOff > reapply, "the hand-off follows the roles.sql re-apply, as the same psql form");
+  assert.match(section, /-d "\$PGDATABASE" -f packages\/db\/roles\/admin-definer-owner\.sql/);
+  assert.match(section, /`roles\.sql` grants each caller EXECUTE before ownership moves/);
+});
+
 test("the D4-P checklist counts the manifest's roles and compares privileges", () => {
   const text = read(CHECKLIST);
   // The count follows packages/db/roles/roles.sql: 16 after #3398, 17 since

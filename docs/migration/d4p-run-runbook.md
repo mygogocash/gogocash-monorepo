@@ -329,12 +329,15 @@ creator-admin snapshot churn).
    `migration-loader apply-uniques` with the same archive flags, the load
    report, and a new `--out`, only after the founder chooses the DDL execution
    context in section 5.1. It is not a `verify_ro` command.
-5. **Close the load window**, then **re-apply `roles.sql`**, as `postgres`:
+5. **Close the load window**, then **re-apply `roles.sql`** and the ownership hand-off, as `postgres`:
 
    ```sh
    psql -X -v ON_ERROR_STOP=1 -d "$PGDATABASE" -f packages/db/roles/etl-load-close.sql
    psql -X -v ON_ERROR_STOP=1 -d "$PGDATABASE" -f packages/db/roles/roles.sql
+   psql -X -v ON_ERROR_STOP=1 -d "$PGDATABASE" -f packages/db/roles/admin-definer-owner.sql
    ```
+
+   `roles.sql` grants each caller EXECUTE before ownership moves, so the hand-off must follow every apply of `roles.sql`, not only the first.
 
    Close `REASSIGN OWNED` the loaded objects to `postgres` (so the
    existence-guarded column GRANTs can run; object owner only), REVOKEs
