@@ -19,6 +19,7 @@ import {
   assertDeployIdentityConsistent,
   describePlatformIdentity,
 } from './platform-identity';
+import { assertNestProcessRole, type NestEntryPoint } from './process-role';
 
 /**
  * Shared safety prologue for BOTH entry points: src/main.ts (HTTP) and
@@ -26,10 +27,12 @@ import {
  *
  * Every boot-time invariant must live here, not in one entry file — a guard
  * added only to main.ts would protect the HTTP service while the worker runs
- * the very jobs the guard exists for. Returns the NestFactory options carrying
- * the PostHog dual-write logger when POSTHOG_LOGS_ENABLED.
+ * the very jobs the guard exists for. Each entry point names itself
+ * (`'api'` or `'worker'`) so the cron-ownership check (process-role.ts) knows
+ * which process it guards. Returns the NestFactory options carrying the
+ * PostHog dual-write logger when POSTHOG_LOGS_ENABLED.
  */
-export function runBootstrapPreflight(): {
+export function runBootstrapPreflight(entryPoint: NestEntryPoint): {
   logger?: NonNullable<ReturnType<typeof resolveNestLoggerForPostHog>>;
 } {
   assertProductionClosedWithdrawalContainment();
@@ -40,6 +43,10 @@ export function runBootstrapPreflight(): {
   // Migration P1 step 4: a LEGACY_CRON_DISABLED_JOBS entry that names no job
   // would leave the job it meant running beside its new owner. Inert unset.
   assertLegacyCronDisabledJobs();
+  // Cron-ownership boot check: with NEST_PROCESS_ROLE declared, an API
+  // process must have the legacy crons and the Telegram poller off, and a
+  // worker that owns the crons must have an owner name. Inert while unset.
+  assertNestProcessRole(entryPoint);
   // Single-owner audit line: which of the shared-DB singleton resources this
   // instance holds (see scheduler-ownership.ts). Must stay one greppable line.
   Logger.log(describeSchedulerOwnership(), 'Bootstrap');

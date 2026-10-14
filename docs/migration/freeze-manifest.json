@@ -554,6 +554,9 @@
       "key": "common/legacy-cron-gate.ts#isLegacyCronJobEnabled"
     },
     {
+      "key": "common/process-role.ts#assertNestProcessRole"
+    },
+    {
       "key": "common/scheduler-ownership.ts#describeSchedulerOwnership"
     },
     {

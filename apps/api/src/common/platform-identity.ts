@@ -143,12 +143,30 @@ export function resolveExpectedSchedulerOwner(
     : undefined;
 }
 
+/**
+ * NEST_PROCESS_ROLE, the role a deployment declares for this process (the
+ * cron-ownership boot check, common/process-role.ts): the literal `api` (the
+ * HTTP entry point, dist/main) or `worker` (dist/worker). Blank counts as
+ * unset; anything else, a padded or upper-case spelling included, is
+ * invalid and refused at boot.
+ */
+export type NestProcessRole = 'api' | 'worker' | 'invalid' | 'unset';
+
+export function resolveNestProcessRole(
+  env: Env = process.env,
+): NestProcessRole {
+  const raw = env.NEST_PROCESS_ROLE;
+  if (!isSet(raw)) return 'unset';
+  return raw === 'api' || raw === 'worker' ? raw : 'invalid';
+}
+
 /** The platform-neutral names whose presence turns the boot line on. */
 const PLATFORM_IDENTITY_NAMES = [
   'DEPLOY_ENV',
   'DEPLOY_REVISION',
   'SCHEDULER_OWNER_NAME',
   'SCHEDULER_EXPECTED_OWNER_NAME',
+  'NEST_PROCESS_ROLE',
 ] as const;
 
 /**
@@ -165,6 +183,7 @@ export function describePlatformIdentity(
     `platform-identity env_source=${resolveDeployEnvironment(env).source} ` +
     `revision_source=${resolveDeployRevision(env).source} ` +
     `scheduler_owner_source=${resolveSchedulerOwnerName(env).source} ` +
-    `expected_scheduler_owner=${expectedOwner}`
+    `expected_scheduler_owner=${expectedOwner} ` +
+    `process_role=${resolveNestProcessRole(env)}`
   );
 }

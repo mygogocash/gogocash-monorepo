@@ -20,8 +20,10 @@ import { runBootstrapPreflight } from './common/bootstrap-preflight';
  *
  * Which single-owner resources this service holds is decided entirely by env
  * (CRON_ENABLED, TELEGRAM_BOT_TOKEN + TELEGRAM_POLLER_ENABLED, QUEST_*,
- * WITHDRAWAL_*) — the entry point itself takes no position. Both entry points
- * log the same greppable scheduler-ownership line so a mis-split is a
+ * WITHDRAWAL_*) — the entry point itself takes no position. It only names
+ * itself to the shared preflight, so a deployment that declares
+ * NEST_PROCESS_ROLE has it checked (common/process-role.ts). Both entry
+ * points log the same greppable scheduler-ownership line so a mis-split is a
  * one-line audit.
  *
  * The process stays alive on scheduler timers and driver sockets; on
@@ -30,7 +32,7 @@ import { runBootstrapPreflight } from './common/bootstrap-preflight';
  */
 async function bootstrap() {
   // Safety prologue shared with src/main.ts — see common/bootstrap-preflight.
-  const bootstrapOptions = runBootstrapPreflight();
+  const bootstrapOptions = runBootstrapPreflight('worker');
   const app = await NestFactory.createApplicationContext(
     AppModule,
     bootstrapOptions,

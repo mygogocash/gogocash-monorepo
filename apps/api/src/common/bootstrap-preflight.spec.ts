@@ -35,14 +35,14 @@ describe('runBootstrapPreflight', () => {
   }
 
   it('given a boot > then logs the scheduler ownership audit line', () => {
-    runBootstrapPreflight();
+    runBootstrapPreflight('api');
     expect(loggedLines()).toEqual(
       expect.arrayContaining([expect.stringContaining('scheduler-ownership')]),
     );
   });
 
   it('given a boot > then logs the payout validation mode', () => {
-    runBootstrapPreflight();
+    runBootstrapPreflight('api');
     expect(loggedLines()).toEqual(
       expect.arrayContaining([
         expect.stringMatching(
@@ -53,7 +53,7 @@ describe('runBootstrapPreflight', () => {
   });
 
   it('given a boot > then logs the Mongo appName the process announces (#3015)', () => {
-    runBootstrapPreflight();
+    runBootstrapPreflight('api');
     expect(loggedLines()).toEqual(
       expect.arrayContaining([
         expect.stringMatching(
@@ -63,13 +63,86 @@ describe('runBootstrapPreflight', () => {
     );
   });
 
+  it('each entry point names itself, so the role check knows which process it guards', () => {
+    const read = (file: string) =>
+      readFileSync(join(__dirname, '..', file), 'utf8');
+    expect(read('main.ts')).toMatch(/runBootstrapPreflight\('api'\);/);
+    expect(read('worker.ts')).toMatch(/runBootstrapPreflight\('worker'\);/);
+  });
+
   it('given a boot > then every audit line is a single greppable line', () => {
-    runBootstrapPreflight();
+    runBootstrapPreflight('api');
     const lines = loggedLines();
     expect(lines.length).toBeGreaterThanOrEqual(2);
     for (const line of lines) {
       expect(line).not.toContain('\n');
     }
+  });
+
+  /**
+   * The cron-ownership boot check (common/process-role.ts): with
+   * NEST_PROCESS_ROLE set, a process whose settings contradict its role does
+   * not start. Unset, both entry points boot exactly as before.
+   */
+  describe('NEST_PROCESS_ROLE', () => {
+    const NAMES = [
+      'NEST_PROCESS_ROLE',
+      'CRON_ENABLED',
+      'TELEGRAM_POLLER_ENABLED',
+      'DEPLOY_ENV',
+      'SCHEDULER_OWNER_NAME',
+    ] as const;
+    const saved: Record<string, string | undefined> = {};
+
+    beforeEach(() => {
+      for (const name of NAMES) {
+        saved[name] = process.env[name];
+        delete process.env[name];
+      }
+    });
+
+    afterEach(() => {
+      for (const name of NAMES) {
+        if (saved[name] === undefined) delete process.env[name];
+        else process.env[name] = saved[name];
+      }
+    });
+
+    it('given no role > then both entry points boot with crons and poller defaults untouched', () => {
+      expect(() => runBootstrapPreflight('api')).not.toThrow();
+      expect(() => runBootstrapPreflight('worker')).not.toThrow();
+    });
+
+    it('given NEST_PROCESS_ROLE=api with the legacy crons on > then refuses before any audit line', () => {
+      process.env.NEST_PROCESS_ROLE = 'api';
+      process.env.DEPLOY_ENV = 'preview';
+      process.env.TELEGRAM_POLLER_ENABLED = 'false';
+      expect(() => runBootstrapPreflight('api')).toThrow(
+        'NEST_PROCESS_ROLE=api requires CRON_ENABLED=false',
+      );
+      expect(loggedLines()).toEqual([]);
+    });
+
+    it('given NEST_PROCESS_ROLE=api on the worker entry point > then refuses', () => {
+      process.env.NEST_PROCESS_ROLE = 'api';
+      expect(() => runBootstrapPreflight('worker')).toThrow(
+        'does not match the worker entry point',
+      );
+    });
+
+    it('given a satisfied api role > then boots and the identity line names the role', () => {
+      process.env.NEST_PROCESS_ROLE = 'api';
+      process.env.DEPLOY_ENV = 'preview';
+      process.env.CRON_ENABLED = 'false';
+      process.env.TELEGRAM_POLLER_ENABLED = 'false';
+      runBootstrapPreflight('api');
+      expect(loggedLines()).toEqual(
+        expect.arrayContaining([
+          expect.stringMatching(/^platform-identity .* process_role=api$/),
+          expect.stringMatching(/^scheduler-ownership legacy_crons=off /),
+        ]),
+      );
+    });
   });
 
   /**
@@ -86,7 +159,7 @@ describe('runBootstrapPreflight', () => {
 
     it('given an unknown id > then refuses to start before any audit line', () => {
       process.env.LEGACY_CRON_DISABLED_JOBS = 'daily_point';
-      expect(() => runBootstrapPreflight()).toThrow(
+      expect(() => runBootstrapPreflight('api')).toThrow(
         /LEGACY_CRON_DISABLED_JOBS.*daily_point/,
       );
       expect(loggedLines()).toEqual([]);
@@ -94,7 +167,7 @@ describe('runBootstrapPreflight', () => {
 
     it('given known ids > then boots and the ownership line lists them', () => {
       process.env.LEGACY_CRON_DISABLED_JOBS = 'daily_points';
-      runBootstrapPreflight();
+      runBootstrapPreflight('api');
       expect(loggedLines()).toEqual(
         expect.arrayContaining([
           expect.stringMatching(/ legacy_cron_disabled=daily_points$/),
@@ -134,7 +207,7 @@ describe('runBootstrapPreflight', () => {
     it('given Railway names only > then no platform-identity line (Railway logs unchanged)', () => {
       process.env.RAILWAY_ENVIRONMENT_NAME = 'production';
       process.env.RAILWAY_GIT_COMMIT_SHA = 'a'.repeat(40);
-      runBootstrapPreflight();
+      runBootstrapPreflight('api');
       expect(
         loggedLines().filter((line) => line.startsWith('platform-identity')),
       ).toEqual([]);
@@ -143,10 +216,10 @@ describe('runBootstrapPreflight', () => {
     it('given DEPLOY_ENV and DEPLOY_REVISION > then states which name decided', () => {
       process.env.DEPLOY_ENV = 'preview';
       process.env.DEPLOY_REVISION = 'a'.repeat(40);
-      runBootstrapPreflight();
+      runBootstrapPreflight('api');
       expect(loggedLines()).toEqual(
         expect.arrayContaining([
-          'platform-identity env_source=deploy revision_source=deploy scheduler_owner_source=unset expected_scheduler_owner=unset',
+          'platform-identity env_source=deploy revision_source=deploy scheduler_owner_source=unset expected_scheduler_owner=unset process_role=unset',
         ]),
       );
     });
@@ -154,7 +227,7 @@ describe('runBootstrapPreflight', () => {
     it('given a DEPLOY_ENV that disagrees with Railway > then refuses to start before any audit line', () => {
       process.env.DEPLOY_ENV = 'preview';
       process.env.RAILWAY_ENVIRONMENT_NAME = 'production';
-      expect(() => runBootstrapPreflight()).toThrow(
+      expect(() => runBootstrapPreflight('api')).toThrow(
         'DEPLOY_ENV disagrees with RAILWAY_ENVIRONMENT_NAME',
       );
       expect(loggedLines()).toEqual([]);
@@ -294,7 +367,7 @@ describe('runHttpBootstrapPreflight', () => {
   });
 
   it('is not part of the shared preflight the worker runs', () => {
-    runBootstrapPreflight();
+    runBootstrapPreflight('worker');
     expect(
       lines(logSpy).filter(
         (line) =>

@@ -31,7 +31,7 @@ import { registerApiBodyParsers } from './common/register-api-body-parsers';
 async function bootstrap() {
   // Safety prologue shared with src/worker.ts (withdrawal containment assert,
   // scheduler-ownership audit line, PostHog dual-write logger resolution).
-  const bootstrapOptions = runBootstrapPreflight();
+  const bootstrapOptions = runBootstrapPreflight('api');
   // HTTP-only audit lines (Play Integrity mode, default off) — see
   // runHttpBootstrapPreflight for why the worker does not log them.
   runHttpBootstrapPreflight();

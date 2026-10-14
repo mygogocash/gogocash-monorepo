@@ -442,6 +442,45 @@ unknown id, or `scheduler_heartbeat`, makes both entry points refuse to start. T
 `scheduler-ownership` boot line appends `legacy_cron_disabled=<sorted ids>` only while it is
 set. See also `knowledge/delivery/kill-switches.md`.
 
+**Process role and the cron-ownership boot check (`NEST_PROCESS_ROLE`).** Today the API and
+the worker are the same image started two ways: `gogocash-api` and `gogocash-api-preview` run
+`dist/main` (`apps/api/railway.json`, `railway.preview.json`, the Dockerfile `CMD`), and
+`gogocash-worker` runs `dist/worker` (`apps/api/railway.worker.json`). Which of them owns the
+legacy crons and the Telegram poller is decided only by `CRON_ENABLED` and
+`TELEGRAM_POLLER_ENABLED`, and both run when unset. `NEST_PROCESS_ROLE` declares what a process
+is, and the shared boot preflight (`apps/api/src/common/process-role.ts`) refuses to start one
+whose settings contradict it:
+
+- `api` (only on `dist/main`): `CRON_ENABLED` and `TELEGRAM_POLLER_ENABLED` must both be the
+  literal `false`.
+- `worker` (only on `dist/worker`): not held to that rule; while it owns the legacy crons it
+  needs an owner name (`SCHEDULER_OWNER_NAME`, else `RAILWAY_SERVICE_NAME`) so it beats.
+- Either role: a deployment environment (`DEPLOY_ENV`, else `RAILWAY_ENVIRONMENT_NAME`).
+
+Any other value (`web`, `API`, a padded spelling) refuses to start; unset or blank checks
+nothing, so every Railway service boots exactly as today. The `platform-identity` boot line
+ends with `process_role=<api|worker|unset>`.
+
+A host that is not Railway sets, for example (preview container Workers, A1.20):
+
+```bash
+# API container (dist/main)
+NEST_PROCESS_ROLE=api
+CRON_ENABLED=false
+TELEGRAM_POLLER_ENABLED=false
+DEPLOY_ENV=preview
+DEPLOY_REVISION=<40-character SHA of the image's commit>
+SCHEDULER_EXPECTED_OWNER_NAME=gogocash-nest-worker-preview
+
+# Worker container (dist/worker)
+NEST_PROCESS_ROLE=worker
+CRON_ENABLED=true
+TELEGRAM_POLLER_ENABLED=true
+DEPLOY_ENV=preview
+DEPLOY_REVISION=<the same SHA>
+SCHEDULER_OWNER_NAME=gogocash-nest-worker-preview
+```
+
 ### Quest auto-close gate (RUNTIME-LAZY)
 
 ```bash

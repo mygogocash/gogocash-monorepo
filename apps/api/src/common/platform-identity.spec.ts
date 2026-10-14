@@ -4,6 +4,7 @@ import {
   resolveDeployEnvironment,
   resolveDeployRevision,
   resolveExpectedSchedulerOwner,
+  resolveNestProcessRole,
   resolveSchedulerOwnerName,
 } from './platform-identity';
 
@@ -192,7 +193,7 @@ describe('describePlatformIdentity', () => {
       DEPLOY_REVISION: SHA,
     });
     expect(line).toBe(
-      'platform-identity env_source=deploy revision_source=deploy scheduler_owner_source=unset expected_scheduler_owner=unset',
+      'platform-identity env_source=deploy revision_source=deploy scheduler_owner_source=unset expected_scheduler_owner=unset process_role=unset',
     );
     expect(line).not.toContain(SHA);
   });
@@ -204,7 +205,7 @@ describe('describePlatformIdentity', () => {
         RAILWAY_ENVIRONMENT_NAME: 'production',
       }),
     ).toBe(
-      'platform-identity env_source=conflict revision_source=unset scheduler_owner_source=unset expected_scheduler_owner=unset',
+      'platform-identity env_source=conflict revision_source=unset scheduler_owner_source=unset expected_scheduler_owner=unset process_role=unset',
     );
   });
 
@@ -215,7 +216,7 @@ describe('describePlatformIdentity', () => {
       RAILWAY_ENVIRONMENT_NAME: 'preview',
     });
     expect(line).toBe(
-      'platform-identity env_source=railway revision_source=unset scheduler_owner_source=owner_name expected_scheduler_owner=set',
+      'platform-identity env_source=railway revision_source=unset scheduler_owner_source=owner_name expected_scheduler_owner=set process_role=unset',
     );
     expect(line).not.toContain('gogocash-nest-worker-preview');
   });
@@ -287,5 +288,34 @@ describe('resolveExpectedSchedulerOwner', () => {
     ],
   ])('given %j > then %j', (env, expected) => {
     expect(resolveExpectedSchedulerOwner(env)).toBe(expected);
+  });
+});
+
+/**
+ * The cron-ownership boot check's role (common/process-role.ts): the literal
+ * `api` or `worker`; blank counts as unset, and anything else is invalid,
+ * which the boot check refuses.
+ */
+describe('resolveNestProcessRole', () => {
+  it.each([
+    [{}, 'unset'],
+    [{ NEST_PROCESS_ROLE: '  ' }, 'unset'],
+    [{ NEST_PROCESS_ROLE: 'api' }, 'api'],
+    [{ NEST_PROCESS_ROLE: 'worker' }, 'worker'],
+    [{ NEST_PROCESS_ROLE: 'web' }, 'invalid'],
+    [{ NEST_PROCESS_ROLE: ' api' }, 'invalid'],
+  ])('given %j > then %s', (env, expected) => {
+    expect(resolveNestProcessRole(env)).toBe(expected);
+  });
+
+  it('given a role > then the boot line reports it', () => {
+    expect(
+      describePlatformIdentity({
+        NEST_PROCESS_ROLE: 'api',
+        RAILWAY_ENVIRONMENT_NAME: 'preview',
+      }),
+    ).toBe(
+      'platform-identity env_source=railway revision_source=unset scheduler_owner_source=unset expected_scheduler_owner=unset process_role=api',
+    );
   });
 });
