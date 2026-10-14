@@ -537,6 +537,34 @@ describe("the generated artefacts (src/roles/admin-definer-grants.ts)", () => {
       new RegExp(`${escape(shared.signature)} is declared in two read models`),
     );
   });
+
+  it("refuse a name that is not a plain identifier, a reserved or pg_ role, an owner that is a caller, and a marker that is not upper-case letters", () => {
+    const withReads = (reads: DefinerFunction["reads"]): DefinerFunction => ({
+      signature: "identity.h(bytea)",
+      definer: false,
+      callers: [],
+      language: "plpgsql",
+      body: "\nBEGIN\n  RETURN true;\nEND;\n",
+      reads,
+    });
+    // A camelCase column stays allowed (createdAt is declared by the flash-sale read).
+    expect(() => functionOwnerGrantManifest([withReads({ "app_config.flash_sale_campaigns": ["createdAt", "_extra_bson"] })])).not.toThrow();
+    expect(() => functionOwnerGrantManifest([withReads({ "identity.user-admins": ["id"] })])).toThrow(/is not schema\.table/);
+    expect(() => functionOwnerGrantManifest([withReads({ "identity.useradmins": ["bad column"] })])).toThrow(/is not a plain identifier/);
+    expect(() => functionOwnerGrantManifest([withReads({ "identity.useradmins": ["email;DROP"] })])).toThrow(/is not a plain identifier/);
+    for (const role of ["public", "current_user", "session_user", "current_role", "pg_monitor"]) {
+      expect(() => generateDefinerGrantSql({ ...PUBLIC_READ_MODEL, owner: role }), `owner ${role}`).toThrow(/is not a role name/);
+      expect(() => generateDefinerGrantSql({ ...PUBLIC_READ_MODEL, caller: role as never }), `caller ${role}`).toThrow(/is not a role name/);
+    }
+    // An owner is never any model's caller, and a model is not its own owner and caller.
+    expect(() => generateDefinerOwnerSql([ADMIN_READ_MODEL, { ...PUBLIC_READ_MODEL, owner: "admin_rw" }])).toThrow(/admin_rw is a read model's caller/);
+    expect(() => generateDefinerOwnerSql([{ ...ADMIN_READ_MODEL, owner: "customer_rw" }, PUBLIC_READ_MODEL])).toThrow(/customer_rw is a read model's caller/);
+    expect(() => generateDefinerGrantSql({ ...PUBLIC_READ_MODEL, owner: "customer_rw" })).toThrow(/customer_rw is both owner and caller/);
+    // The marker is upper-case letters, as roles.sql's markers are.
+    for (const marker of ["admin", "ADMIN 1", "PUBLIC_X", ""]) {
+      expect(() => generateDefinerGrantSql({ ...ADMIN_READ_MODEL, marker } as DefinerReadModel), JSON.stringify(marker)).toThrow(/is not a marker/);
+    }
+  });
 });
 
 describe.each<Applier>(["superuser", "creator"])("roles.sql and the hand-off applied twice by the %s", (applier) => {

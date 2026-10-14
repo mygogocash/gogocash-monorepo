@@ -126,6 +126,15 @@ export class AdminDefinerError extends Error {
 // spells it.
 const SIGNATURE = /^([a-z_][a-z0-9_]*)\.([a-z_][a-z0-9_]*)\(((?:[a-z][a-z0-9_]*(?:\[\])?)(?:, [a-z][a-z0-9_]*(?:\[\])?)*)?\)$/;
 const SIMPLE = /^[a-z_][a-z0-9_]*$/;
+/** A relation's schema or table, or a column, as the declarations spell it: a plain identifier, camelCase kept. */
+const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
+/** The pseudo-roles a grant cannot name. pg_ roles are PostgreSQL's own and never ours. */
+const RESERVED_ROLES: ReadonlySet<string> = new Set(["public", "current_user", "session_user", "current_role"]);
+
+/** A role the grants can name: lower-case, not a pseudo-role and not a pg_ system role. */
+function isRoleName(role: string): boolean {
+  return SIMPLE.test(role) && !RESERVED_ROLES.has(role) && !role.startsWith("pg_");
+}
 
 /** The schema a "schema.name(args)" signature lives in. */
 function signatureSchema(signature: string): string {
@@ -142,6 +151,9 @@ function relationParts(relation: string): [schema: string, table: string] {
   if (dot <= 0 || table === "" || table.includes(".") || /['"\0]/.test(relation)) {
     throw new AdminDefinerError(`${JSON.stringify(relation)} is not schema.table`);
   }
+  if (!IDENTIFIER.test(schema) || !IDENTIFIER.test(table)) {
+    throw new AdminDefinerError(`${JSON.stringify(relation)} is not schema.table of plain identifiers`);
+  }
   return [schema, table];
 }
 
@@ -151,9 +163,11 @@ const emitRelation = (relation: string) => relationParts(relation).map(emitIdent
 
 /** Refuses a read model the grants could not express exactly. */
 function checked(model: DefinerReadModel): DefinerReadModel {
+  if (!/^[A-Z]+$/.test(model.marker)) throw new AdminDefinerError(`${JSON.stringify(model.marker)} is not a marker of upper-case letters`);
   for (const role of [model.owner, model.caller]) {
-    if (!SIMPLE.test(role)) throw new AdminDefinerError(`${JSON.stringify(role)} is not a role name`);
+    if (!isRoleName(role)) throw new AdminDefinerError(`${JSON.stringify(role)} is not a role name`);
   }
+  if (model.owner === model.caller) throw new AdminDefinerError(`${model.owner} is both owner and caller`);
   const owned = model.functions;
   if (owned.length === 0) throw new AdminDefinerError("no owned function is declared");
   const seen = new Set<string>();
@@ -171,7 +185,7 @@ function checked(model: DefinerReadModel): DefinerReadModel {
       relationParts(relation);
       if (columns.length === 0) throw new AdminDefinerError(`${fn.signature} declares no column of ${relation}`);
       for (const column of columns) {
-        if (column === "" || column.includes("\0")) throw new AdminDefinerError(`${fn.signature} declares an empty column of ${relation}`);
+        if (!IDENTIFIER.test(column)) throw new AdminDefinerError(`${fn.signature} declares a column that is not a plain identifier: ${JSON.stringify(column)}`);
       }
     }
   }
@@ -358,11 +372,13 @@ function closingCheck(models: readonly DefinerReadModel[]): string[] {
 /** Refuses a set of read models the hand-off could not keep apart: each owner, marker and function belongs to one model. */
 function checkedModels(models: readonly DefinerReadModel[]): readonly DefinerReadModel[] {
   if (models.length === 0) throw new AdminDefinerError("no read model is declared");
+  const callers = new Set<string>(models.map((model) => model.caller));
   const owners = new Set<string>();
   const marks = new Set<string>();
   const signatures = new Set<string>();
   for (const model of models) {
     checked(model);
+    if (callers.has(model.owner)) throw new AdminDefinerError(`${model.owner} is a read model's caller, so it cannot own one`);
     if (owners.has(model.owner)) throw new AdminDefinerError(`${model.owner} owns two read models`);
     owners.add(model.owner);
     if (marks.has(model.marker)) throw new AdminDefinerError(`${model.marker} marks two read models`);
