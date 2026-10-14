@@ -1,16 +1,26 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 
 import {
+  REGISTRY_PATH,
   REPO_ROOT,
+  TRACKED_CONFIG_PATTERN,
   WRANGLER_PIN_PATH,
+  checkWorkerConfig,
+  parseWranglerJsonc,
   readWranglerPin,
+  validateWorkerRegistry,
 } from "./cloudflare-workers.mjs";
 
 function readJson(path) {
   return JSON.parse(readFileSync(join(REPO_ROOT, path), "utf8"));
+}
+
+function readRegistry() {
+  return readJson(REGISTRY_PATH);
 }
 
 test("pin > infra/cloudflare/package.json is a pin record that installs nothing", () => {
@@ -45,4 +55,264 @@ test("pin > equals apps/admin's devDependency, the lockfile's installed wrangler
   for (const key of wranglerOverrides) {
     assert.equal(key, `wrangler@${pin}`);
   }
+});
+
+test("parser > strips full-line comments and trailing commas, keeps // inside strings, fails closed on other comments", () => {
+  assert.deepEqual(
+    parseWranglerJsonc('// c\n{"a": "https://x.example.test/p",}'),
+    { a: "https://x.example.test/p" },
+  );
+  assert.throws(() => parseWranglerJsonc('{"a": 1 /* b */}'));
+  assert.throws(() => parseWranglerJsonc('{"a": 1, // c\n"b": 2}'));
+});
+
+test("registry > infra/cloudflare/workers.json is valid", () => {
+  assert.deepEqual(validateWorkerRegistry(readRegistry()), []);
+});
+
+const GOOD_ID = "11111111-1111-4111-8111-111111111111";
+const KNOWN_GOOD = {
+  versionId: GOOD_ID,
+  sha: "a".repeat(40),
+  recordedBy: "founder",
+  recordedOn: "2026-10-14",
+  evidence: "docs/migration/ledger/entries/2026-10-14-example.md",
+};
+const BASE_WORKER = {
+  name: "gogocash-test-worker",
+  config: "apps/x/wrangler.jsonc",
+  lane: "preview",
+  secrets: [],
+  uploadVars: [],
+  routes: [],
+  knownGood: [],
+};
+
+function oneWorker(fields = {}, { omit = [] } = {}) {
+  const worker = { ...BASE_WORKER, ...fields };
+  for (const key of omit) delete worker[key];
+  return { schema: 1, workers: [worker] };
+}
+
+test("registry > the validator refuses malformed registries", () => {
+  const rows = [
+    ["an extra top-level key", { ...oneWorker(), extra: 1 }, ["unknown top-level key extra"]],
+    ["schema 2", { ...oneWorker(), schema: 2 }, ["schema must be 1"]],
+    ["an empty workers list", { schema: 1, workers: [] }, ["workers must be a non-empty array"]],
+    [
+      "the same worker twice",
+      { schema: 1, workers: [BASE_WORKER, BASE_WORKER] },
+      ["duplicate Worker name gogocash-test-worker", "duplicate config apps/x/wrangler.jsonc"],
+    ],
+    ["a name with uppercase", oneWorker({ name: "Gogocash" }), ["workers[0].name is not a Worker name"]],
+    [
+      "a config that is not a wrangler*.jsonc path",
+      oneWorker({ config: "apps/x/config.jsonc" }),
+      ["workers[0].config must be a wrangler*.jsonc path"],
+    ],
+    ["a production lane", oneWorker({ lane: "production" }), ["workers[0].lane must be preview"]],
+    [
+      "a lowercase secret name",
+      oneWorker({ secrets: ["b"] }),
+      ["workers[0].secrets must be sorted, unique UPPER_SNAKE names"],
+    ],
+    [
+      "unsorted secrets",
+      oneWorker({ secrets: ["B", "A"] }),
+      ["workers[0].secrets must be sorted, unique UPPER_SNAKE names"],
+    ],
+    ["an unknown worker key", oneWorker({ notes: "x" }), ["workers[0] has unknown key notes"]],
+    [
+      "a missing knownGood",
+      oneWorker({}, { omit: ["knownGood"] }),
+      ["workers[0] is missing knownGood"],
+    ],
+    [
+      "an uppercase versionId",
+      oneWorker({ knownGood: [{ ...KNOWN_GOOD, versionId: GOOD_ID.replaceAll("1", "A") }] }),
+      ["workers[0].knownGood[0].versionId must be a lowercase UUID"],
+    ],
+    [
+      "a 39-character sha",
+      oneWorker({ knownGood: [{ ...KNOWN_GOOD, sha: "a".repeat(39) }] }),
+      ["workers[0].knownGood[0].sha must be a 40-hex lowercase SHA"],
+    ],
+    [
+      "an impossible recordedOn",
+      oneWorker({ knownGood: [{ ...KNOWN_GOOD, recordedOn: "2026-13-01" }] }),
+      ["workers[0].knownGood[0].recordedOn must be a YYYY-MM-DD date"],
+    ],
+    [
+      "evidence outside the ledger",
+      oneWorker({ knownGood: [{ ...KNOWN_GOOD, evidence: "notes.md" }] }),
+      ["workers[0].knownGood[0].evidence must be a docs/migration/ledger/entries/*.md path"],
+    ],
+    [
+      "one versionId in two workers",
+      {
+        schema: 1,
+        workers: [
+          { ...BASE_WORKER, knownGood: [KNOWN_GOOD] },
+          {
+            ...BASE_WORKER,
+            name: "gogocash-other-worker",
+            config: "apps/y/wrangler.jsonc",
+            knownGood: [KNOWN_GOOD],
+          },
+        ],
+      },
+      [`duplicate known-good version ${GOOD_ID}`],
+    ],
+  ];
+  for (const [label, registry, problems] of rows) {
+    assert.deepEqual(validateWorkerRegistry(registry), problems, label);
+  }
+});
+
+test("registry > every tracked Wrangler config is registered and is JSONC", () => {
+  const tracked = execFileSync(
+    "git",
+    ["ls-files", "--", "*wrangler*.json", "*wrangler*.jsonc", "*wrangler*.toml"],
+    { cwd: REPO_ROOT, encoding: "utf8" },
+  )
+    .split("\n")
+    .filter((path) => TRACKED_CONFIG_PATTERN.test(path))
+    .sort();
+  for (const path of tracked) {
+    assert.ok(path.endsWith(".jsonc"), `${path} must be JSONC`);
+  }
+  assert.deepEqual(
+    tracked,
+    readRegistry()
+      .workers.map((worker) => worker.config)
+      .sort(),
+  );
+});
+
+test("registry > known-good evidence files exist", () => {
+  for (const worker of readRegistry().workers) {
+    for (const known of worker.knownGood) {
+      assert.ok(existsSync(join(REPO_ROOT, known.evidence)), known.evidence);
+    }
+  }
+});
+
+test("registry > secrets equal cloudflare-apply-secrets.sh for every target it manages", () => {
+  const script = readFileSync(
+    join(REPO_ROOT, "scripts/cloudflare-apply-secrets.sh"),
+    "utf8",
+  );
+  const targets = [
+    ...script.matchAll(
+      /^  ([a-z][a-z-]*)\)\n    CONFIG="([^"\n]+)"\n    ALLOWED_KEYS=\(([A-Z0-9_ ]*)\)$/gm,
+    ),
+  ];
+  assert.ok(targets.length >= 3, "expected the managed apply-secrets targets");
+  for (const [, , config, keys] of targets) {
+    const worker = readRegistry().workers.find((entry) => entry.config === config);
+    assert.ok(worker, `${config} must be registered`);
+    assert.deepEqual(
+      worker.secrets,
+      keys.split(" ").filter(Boolean).sort(),
+      config,
+    );
+  }
+});
+
+test("configs > every registered Worker passes every check", () => {
+  for (const worker of readRegistry().workers) {
+    const config = parseWranglerJsonc(
+      readFileSync(join(REPO_ROOT, worker.config), "utf8"),
+    );
+    assert.deepEqual(checkWorkerConfig(config, worker), [], worker.config);
+  }
+});
+
+test("checks > each rule fires on its own", () => {
+  const base = {
+    name: "gogocash-rule-test",
+    workers_dev: false,
+    preview_urls: false,
+    vars: { A: "1" },
+  };
+  const entry = {
+    name: "gogocash-rule-test",
+    config: "apps/x/wrangler.jsonc",
+    lane: "preview",
+    secrets: ["B"],
+    uploadVars: [],
+    routes: [],
+    knownGood: [],
+  };
+  const check = (patch, remove = []) => {
+    const config = { ...base, ...patch };
+    for (const key of remove) delete config[key];
+    return checkWorkerConfig(config, entry);
+  };
+  const names = (count) =>
+    Object.fromEntries(
+      Array.from({ length: count }, (_, i) => [`V${String(i).padStart(3, "0")}`, "x"]),
+    );
+
+  assert.deepEqual(check({}), []);
+  assert.deepEqual(check({ name: "other" }), [
+    "name is other, but the registry says gogocash-rule-test",
+  ]);
+  assert.deepEqual(check({ workers_dev: true }), ["workers_dev must be false"]);
+  assert.deepEqual(check({}, ["workers_dev"]), ["workers_dev must be false"]);
+  assert.deepEqual(check({ preview_urls: true }), ["preview_urls must be false"]);
+  assert.deepEqual(check({}, ["preview_urls"]), ["preview_urls must be false"]);
+  assert.deepEqual(check({ env: {} }), ["named environments (env) are not allowed"]);
+  assert.deepEqual(check({ route: "x.example.test/*" }), [
+    "route (singular) is not allowed",
+  ]);
+  assert.deepEqual(
+    check({ routes: [{ pattern: "x.example.test", custom_domain: true }] }),
+    ["no route may be declared"],
+  );
+  assert.deepEqual(
+    checkWorkerConfig(
+      { ...base, routes: [{ custom_domain: true, pattern: "a.example.test" }] },
+      { ...entry, routes: [{ pattern: "a.example.test", custom_domain: true }] },
+    ),
+    [],
+  );
+  assert.deepEqual(
+    checkWorkerConfig(
+      { ...base, routes: [{ custom_domain: true, pattern: "b.example.test" }] },
+      { ...entry, routes: [{ pattern: "a.example.test", custom_domain: true }] },
+    ),
+    ["routes must equal the registry allowance"],
+  );
+  assert.deepEqual(check({ vars: { A: "1", B: "2" } }), [
+    "B is declared more than once",
+  ]);
+  assert.deepEqual(checkWorkerConfig({ ...base, vars: names(99) }, entry), []);
+  assert.deepEqual(checkWorkerConfig({ ...base, vars: names(100) }, entry), [
+    "101 names; the limit is 100 per Worker",
+  ]);
+});
+
+test("negative fixture > fails every check (approved program P1 exit)", () => {
+  const path = "scripts/fixtures/cloudflare-config/negative-worker.jsonc";
+  const fixture = parseWranglerJsonc(readFileSync(join(REPO_ROOT, path), "utf8"));
+  assert.equal(Object.keys(fixture.vars).length, 100);
+  assert.deepEqual(
+    checkWorkerConfig(fixture, {
+      name: "gogocash-negative-fixture",
+      config: path,
+      lane: "preview",
+      secrets: ["FIXTURE_SECRET"],
+      uploadVars: [],
+      routes: [],
+      knownGood: [],
+    }),
+    [
+      "workers_dev must be false",
+      "preview_urls must be false",
+      "named environments (env) are not allowed",
+      "no route may be declared",
+      "101 names; the limit is 100 per Worker",
+    ],
+  );
 });
