@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { resolve } from 'node:path';
+import type { Connection } from 'mongoose';
 
 /**
  * Migration program P1 (docs/migration/approved-program.md, section 4): the
@@ -637,4 +638,151 @@ export function uninstallLegacyWriteFences(): void {
   for (const installation of installations.values()) {
     installation.handle.uninstall();
   }
+}
+
+// ---- Environment contract: LEGACY_WRITE_FENCE and LEGACY_WRITE_FENCE_MODE ----
+
+type Env = Readonly<Record<string, string | undefined>>;
+
+type FenceMode = 'off' | 'report' | 'enforce';
+
+const FENCE_MODES: ReadonlySet<string> = new Set<string>([
+  'off',
+  'report',
+  'enforce',
+]);
+/** The collection-name shape. A name outside it is counted, never echoed. */
+const COLLECTION_SHAPE = /^[a-z][a-z_]{0,39}$/;
+const FENCEABLE_SCOPE =
+  '(only the W1 app_config collections in src/common/migration-write-fence.ts can be fenced)';
+
+export interface LegacyWriteFenceSettings {
+  /** True when either variable has a non-blank value. */
+  readonly configured: boolean;
+  /**
+   * The mode as the boot line shows it. `unset` and `invalid` occur only with
+   * problems: a list without a mode, or a mode that is not a literal.
+   */
+  readonly mode: FenceMode | 'unset' | 'invalid';
+  /** The fenceable collections named, sorted and distinct. */
+  readonly collections: readonly string[];
+  /** Refusal reasons. Empty for a valid configuration. */
+  readonly problems: readonly string[];
+}
+
+/**
+ * Parses LEGACY_WRITE_FENCE (a comma-separated list of W1 collection names) and
+ * LEGACY_WRITE_FENCE_MODE (report, enforce or off) from the injected env only.
+ * A list needs an explicit mode, so a misspelt mode variable refuses instead of
+ * reporting silently. Entries are trimmed and de-duplicated, and names match
+ * exactly. An entry outside the W1 list refuses; it is echoed only when it has
+ * the collection-name shape, so a URI or a token is never logged.
+ */
+export function parseLegacyWriteFence(
+  env: Env = process.env,
+): LegacyWriteFenceSettings {
+  const entries = [
+    ...new Set(
+      (env.LEGACY_WRITE_FENCE ?? '')
+        .split(',')
+        .map((entry) => entry.trim())
+        .filter((entry) => entry !== ''),
+    ),
+  ];
+  const modeRaw = (env.LEGACY_WRITE_FENCE_MODE ?? '').trim();
+  if (entries.length === 0 && modeRaw === '') {
+    return { configured: false, mode: 'off', collections: [], problems: [] };
+  }
+
+  const fenceable = new Set<string>(FENCEABLE_COLLECTIONS);
+  const collections = entries.filter((entry) => fenceable.has(entry)).sort();
+  const unknown = entries.filter((entry) => !fenceable.has(entry));
+  const shaped = unknown.filter((entry) => COLLECTION_SHAPE.test(entry));
+  const uncounted = unknown.length - shaped.length;
+
+  const problems: string[] = [];
+  let mode: LegacyWriteFenceSettings['mode'];
+  if (modeRaw === '') {
+    mode = 'unset';
+    problems.push(
+      'LEGACY_WRITE_FENCE is set, so LEGACY_WRITE_FENCE_MODE must be set to report, enforce or off',
+    );
+  } else if (FENCE_MODES.has(modeRaw)) {
+    mode = modeRaw as FenceMode;
+  } else {
+    mode = 'invalid';
+    problems.push(
+      'LEGACY_WRITE_FENCE_MODE must be the literal report, enforce or off (or unset)',
+    );
+  }
+  if ((mode === 'report' || mode === 'enforce') && entries.length === 0) {
+    problems.push(
+      `LEGACY_WRITE_FENCE_MODE=${mode} requires LEGACY_WRITE_FENCE to name at least one collection`,
+    );
+  }
+  const unknownParts: string[] = [];
+  if (shaped.length > 0) {
+    unknownParts.push(`unknown collection(s) ${shaped.join(', ')}`);
+  }
+  if (uncounted > 0) {
+    unknownParts.push(
+      uncounted === 1
+        ? '1 entry that is not a collection name'
+        : `${uncounted} entries that are not collection names`,
+    );
+  }
+  if (unknownParts.length > 0) {
+    problems.push(
+      `LEGACY_WRITE_FENCE has ${unknownParts.join(' and ')} ${FENCEABLE_SCOPE}`,
+    );
+  }
+  return { configured: true, mode, collections, problems };
+}
+
+/**
+ * Refuses to start on a malformed fence. One error names every problem and
+ * never echoes a raw value. Inert while both variables are unset.
+ */
+export function assertLegacyWriteFence(env: Env = process.env): void {
+  const { problems } = parseLegacyWriteFence(env);
+  if (problems.length > 0) {
+    throw new Error(`Refusing to start: ${problems.join('; ')}.`);
+  }
+}
+
+/**
+ * The boot line. Undefined when unset; otherwise `write-fence mode=<m>
+ * collections=<csv or none>`, with ` (invalid)` when a problem exists. It never
+ * shows a raw mode value.
+ */
+export function describeLegacyWriteFence(
+  env: Env = process.env,
+): string | undefined {
+  const settings = parseLegacyWriteFence(env);
+  if (!settings.configured) return undefined;
+  const collections =
+    settings.collections.length > 0 ? settings.collections.join(',') : 'none';
+  const invalid = settings.problems.length > 0 ? ' (invalid)' : '';
+  return `write-fence mode=${settings.mode} collections=${collections}${invalid}`;
+}
+
+/**
+ * The connection factory for MongooseModule.forRoot's connectionFactory. It
+ * runs under lazyConnection, once per connection, before any model is built.
+ * It refuses a malformed fence (main and worker refuse earlier, in the
+ * preflight), and installs the fence on the driver the connection uses when
+ * report or enforce is set. Otherwise the connection comes back untouched.
+ */
+export function legacyWriteFenceConnectionFactory(
+  connection: Connection,
+): Connection {
+  assertLegacyWriteFence(process.env);
+  const settings = parseLegacyWriteFence(process.env);
+  if (settings.mode === 'report' || settings.mode === 'enforce') {
+    installLegacyWriteFence(connection.base.mongo, {
+      mode: settings.mode,
+      collections: settings.collections,
+    });
+  }
+  return connection;
 }

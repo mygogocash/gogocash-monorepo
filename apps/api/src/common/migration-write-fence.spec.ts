@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import mongoose from 'mongoose';
+import { Logger } from '@nestjs/common';
+import { MongooseModule } from '@nestjs/mongoose';
+import { Test } from '@nestjs/testing';
+import mongoose, { type Connection } from 'mongoose';
 import {
   DDL_COLLECTION_METHODS,
   FENCEABLE_COLLECTIONS,
@@ -9,7 +12,11 @@ import {
   MigrationWriteFenceError,
   READ_COLLECTION_METHODS,
   WriteFenceDedupe,
+  assertLegacyWriteFence,
+  describeLegacyWriteFence,
   installLegacyWriteFence,
+  legacyWriteFenceConnectionFactory,
+  parseLegacyWriteFence,
   resolveWriteCallSite,
   uninstallLegacyWriteFences,
   type WriteFenceDriver,
@@ -1064,5 +1071,258 @@ describe('migration-write-fence: real driver and Mongoose, with no server', () =
     await expect(pending).rejects.not.toBeInstanceOf(MigrationWriteFenceError);
     handle.uninstall();
     await fresh.close();
+  });
+});
+
+describe('migration-write-fence: environment contract', () => {
+  it('given both variables unset > then off, not configured, no problems', () => {
+    expect(parseLegacyWriteFence({})).toEqual({
+      configured: false,
+      mode: 'off',
+      collections: [],
+      problems: [],
+    });
+  });
+
+  it.each([
+    [
+      'blank values',
+      { LEGACY_WRITE_FENCE: '  ', LEGACY_WRITE_FENCE_MODE: ' ' },
+    ],
+    ['commas only', { LEGACY_WRITE_FENCE: ',,' }],
+  ])('given %s > then the same as unset', (_label, env) => {
+    expect(parseLegacyWriteFence(env)).toEqual({
+      configured: false,
+      mode: 'off',
+      collections: [],
+      problems: [],
+    });
+    expect(describeLegacyWriteFence(env)).toBeUndefined();
+  });
+
+  it('given a list and no mode > then refuses, so a misspelt mode variable fails closed', () => {
+    const env = { LEGACY_WRITE_FENCE: 'market_home_layout' };
+    expect(parseLegacyWriteFence(env).problems).toEqual([
+      'LEGACY_WRITE_FENCE is set, so LEGACY_WRITE_FENCE_MODE must be set to report, enforce or off',
+    ]);
+    expect(() => assertLegacyWriteFence(env)).toThrow(
+      'LEGACY_WRITE_FENCE_MODE must be set',
+    );
+  });
+
+  it('given a padded, repeated list and a padded mode > then enforce on the sorted distinct collections', () => {
+    expect(
+      parseLegacyWriteFence({
+        LEGACY_WRITE_FENCE: ' countries , countries,admin_regions,',
+        LEGACY_WRITE_FENCE_MODE: ' enforce ',
+      }),
+    ).toEqual({
+      configured: true,
+      mode: 'enforce',
+      collections: ['admin_regions', 'countries'],
+      problems: [],
+    });
+  });
+
+  it('given MODE=off with a list > then off, configured, with that list; given MODE=off alone > then off, configured, no collections', () => {
+    expect(
+      parseLegacyWriteFence({
+        LEGACY_WRITE_FENCE: 'countries',
+        LEGACY_WRITE_FENCE_MODE: 'off',
+      }),
+    ).toEqual({
+      configured: true,
+      mode: 'off',
+      collections: ['countries'],
+      problems: [],
+    });
+    expect(parseLegacyWriteFence({ LEGACY_WRITE_FENCE_MODE: 'off' })).toEqual({
+      configured: true,
+      mode: 'off',
+      collections: [],
+      problems: [],
+    });
+  });
+
+  it.each(['ENFORCE', 'Report', 'true', '1', 'on', 'reports'])(
+    'given MODE=%s > then refuses the value as not a literal, and the message never echoes it',
+    (value) => {
+      const env = {
+        LEGACY_WRITE_FENCE: 'countries',
+        LEGACY_WRITE_FENCE_MODE: value,
+      };
+      let message = '';
+      try {
+        assertLegacyWriteFence(env);
+      } catch (error) {
+        message = error instanceof Error ? error.message : String(error);
+      }
+      expect(message).toContain('must be the literal report, enforce or off');
+      expect(message).not.toContain(value);
+      expect(describeLegacyWriteFence(env)).not.toContain(`mode=${value}`);
+    },
+  );
+
+  it.each(['report', 'enforce'])(
+    'given MODE=%s with no list > then refuses, because a mode needs at least one collection',
+    (mode) => {
+      expect(
+        parseLegacyWriteFence({ LEGACY_WRITE_FENCE_MODE: mode }).problems,
+      ).toEqual([
+        `LEGACY_WRITE_FENCE_MODE=${mode} requires LEGACY_WRITE_FENCE to name at least one collection`,
+      ]);
+    },
+  );
+
+  it('given MODE=report and LEGACY_WRITE_FENCE=users > then refuses, naming users', () => {
+    expect(() =>
+      assertLegacyWriteFence({
+        LEGACY_WRITE_FENCE: 'users',
+        LEGACY_WRITE_FENCE_MODE: 'report',
+      }),
+    ).toThrow('unknown collection(s) users');
+  });
+
+  it('given MODE=report and a URI plus a 64-character hex token > then refuses with 2 entries that are not collection names, and echoes neither', () => {
+    const uri = 'mongodb://u:p@h/db';
+    const token = '0123456789abcdef'.repeat(4);
+    const { problems } = parseLegacyWriteFence({
+      LEGACY_WRITE_FENCE: `${uri},${token}`,
+      LEGACY_WRITE_FENCE_MODE: 'report',
+    });
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('2 entries that are not collection names');
+    expect(problems[0]).not.toContain('mongodb');
+    expect(problems[0]).not.toContain(token);
+  });
+
+  it('given a capitalised name > then it is counted, never echoed', () => {
+    const { problems } = parseLegacyWriteFence({
+      LEGACY_WRITE_FENCE: 'Countries',
+      LEGACY_WRITE_FENCE_MODE: 'report',
+    });
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('1 entry that is not a collection name');
+    expect(problems[0]).not.toContain('Countries');
+  });
+
+  it('describes the boot line: nothing when unset, the mode and sorted collections when set, never the raw mode', () => {
+    expect(describeLegacyWriteFence({})).toBeUndefined();
+    expect(
+      describeLegacyWriteFence({
+        LEGACY_WRITE_FENCE: 'market_home_layout,countries',
+        LEGACY_WRITE_FENCE_MODE: 'report',
+      }),
+    ).toBe('write-fence mode=report collections=countries,market_home_layout');
+    expect(describeLegacyWriteFence({ LEGACY_WRITE_FENCE_MODE: 'off' })).toBe(
+      'write-fence mode=off collections=none',
+    );
+    const invalid = describeLegacyWriteFence({
+      LEGACY_WRITE_FENCE: 'countries',
+      LEGACY_WRITE_FENCE_MODE: 'ENFORCE',
+    });
+    expect(invalid).toBe(
+      'write-fence mode=invalid collections=countries (invalid)',
+    );
+    expect(invalid).not.toContain('ENFORCE');
+  });
+});
+
+describe('migration-write-fence: the connection factory', () => {
+  const ENV_KEYS = ['LEGACY_WRITE_FENCE', 'LEGACY_WRITE_FENCE_MODE'] as const;
+  let savedEnv: Array<[string, string | undefined]> = [];
+
+  beforeEach(() => {
+    savedEnv = ENV_KEYS.map((key) => [key, process.env[key]]);
+    for (const key of ENV_KEYS) delete process.env[key];
+  });
+
+  afterEach(() => {
+    for (const [key, value] of savedEnv) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    uninstallLegacyWriteFences();
+    jest.restoreAllMocks();
+  });
+
+  function connectionOn(driver: WriteFenceDriver): Connection {
+    return { base: { mongo: driver } } as unknown as Connection;
+  }
+
+  it('given both unset > then returns the same connection and patches no prototype', () => {
+    const { driver } = makeFakeDriver();
+    const before = wrapPoints(driver).map((point) => point.proto[point.name]);
+    const connection = connectionOn(driver);
+    expect(legacyWriteFenceConnectionFactory(connection)).toBe(connection);
+    wrapPoints(driver).forEach((point, index) => {
+      expect(point.proto[point.name]).toBe(before[index]);
+    });
+  });
+
+  it('given enforce on countries > then installs on the connection driver and logs the installed line', () => {
+    process.env.LEGACY_WRITE_FENCE = 'countries';
+    process.env.LEGACY_WRITE_FENCE_MODE = 'enforce';
+    const logSpy = jest
+      .spyOn(Logger.prototype, 'log')
+      .mockImplementation(() => undefined);
+    const { driver } = makeFakeDriver();
+    const before = driver.Collection.prototype.insertOne;
+    const connection = connectionOn(driver);
+    expect(legacyWriteFenceConnectionFactory(connection)).toBe(connection);
+    expect(driver.Collection.prototype.insertOne).not.toBe(before);
+    expect(logSpy.mock.calls.map(([message]) => String(message))).toContain(
+      'write-fence installed mode=enforce collections=countries',
+    );
+  });
+
+  it('given an invalid mode > then throws the refusal and installs nothing', () => {
+    process.env.LEGACY_WRITE_FENCE = 'countries';
+    process.env.LEGACY_WRITE_FENCE_MODE = 'ENFORCE';
+    const { driver } = makeFakeDriver();
+    const before = driver.Collection.prototype.insertOne;
+    expect(() =>
+      legacyWriteFenceConnectionFactory(connectionOn(driver)),
+    ).toThrow('Refusing to start:');
+    expect(driver.Collection.prototype.insertOne).toBe(before);
+  });
+});
+
+describe('migration-write-fence: MongooseModule.forRoot under lazyConnection', () => {
+  afterEach(() => {
+    uninstallLegacyWriteFences();
+    jest.restoreAllMocks();
+    delete process.env.LEGACY_WRITE_FENCE;
+    delete process.env.LEGACY_WRITE_FENCE_MODE;
+  });
+
+  it('given countries enforced > then the factory runs under lazyConnection and installs the fence before the module is ready', async () => {
+    process.env.LEGACY_WRITE_FENCE = 'countries';
+    process.env.LEGACY_WRITE_FENCE_MODE = 'enforce';
+    const logSpy = jest
+      .spyOn(Logger.prototype, 'log')
+      .mockImplementation(() => undefined);
+    const before = mongoose.mongo.Collection.prototype.insertOne;
+    const moduleRef = await Test.createTestingModule({
+      imports: [
+        MongooseModule.forRoot('mongodb://127.0.0.1:9/t', {
+          lazyConnection: true,
+          serverSelectionTimeoutMS: 100,
+          connectionFactory: (connection: Connection) => {
+            // A background connect failure stays handled, as in a real boot.
+            void connection.asPromise().catch(() => undefined);
+            return legacyWriteFenceConnectionFactory(connection);
+          },
+        }),
+      ],
+    }).compile();
+    try {
+      expect(mongoose.mongo.Collection.prototype.insertOne).not.toBe(before);
+      expect(logSpy.mock.calls.map(([message]) => String(message))).toContain(
+        'write-fence installed mode=enforce collections=countries',
+      );
+    } finally {
+      await moduleRef.close();
+    }
   });
 });

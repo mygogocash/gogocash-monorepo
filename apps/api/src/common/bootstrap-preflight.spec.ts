@@ -394,3 +394,79 @@ describe('runHttpBootstrapPreflight', () => {
     ).toEqual([]);
   });
 });
+
+/**
+ * Migration P1 driver write fence (LEGACY_WRITE_FENCE[_MODE]). The boot check
+ * refuses a malformed fence before any audit line, and the describe line
+ * appears only when the fence is configured. Saves and restores its own keys.
+ */
+describe('runBootstrapPreflight LEGACY_WRITE_FENCE', () => {
+  const FENCE_KEYS = ['LEGACY_WRITE_FENCE', 'LEGACY_WRITE_FENCE_MODE'] as const;
+  let savedFence: Array<[string, string | undefined]> = [];
+  let bootLog: jest.SpyInstance;
+
+  beforeEach(() => {
+    savedFence = FENCE_KEYS.map((key) => [key, process.env[key]]);
+    for (const key of FENCE_KEYS) delete process.env[key];
+    bootLog = jest.spyOn(Logger, 'log').mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    bootLog.mockRestore();
+    for (const [key, value] of savedFence) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+
+  function bootLines(): string[] {
+    return bootLog.mock.calls
+      .filter(([, context]) => context === 'Bootstrap')
+      .map(([message]) => String(message));
+  }
+
+  it('given both unset > then logs no write-fence line and keeps the audit lines', () => {
+    runBootstrapPreflight('api');
+    expect(
+      bootLines().filter((line) => line.startsWith('write-fence ')),
+    ).toEqual([]);
+    expect(bootLines()).toEqual(
+      expect.arrayContaining([expect.stringContaining('scheduler-ownership')]),
+    );
+  });
+
+  it('given MODE=ENFORCE > then throws before any audit line', () => {
+    process.env.LEGACY_WRITE_FENCE = 'countries';
+    process.env.LEGACY_WRITE_FENCE_MODE = 'ENFORCE';
+    expect(() => runBootstrapPreflight('api')).toThrow('Refusing to start');
+    expect(bootLines()).toEqual([]);
+  });
+
+  it('given a non-W1 collection with MODE=report > then throws', () => {
+    process.env.LEGACY_WRITE_FENCE = 'users';
+    process.env.LEGACY_WRITE_FENCE_MODE = 'report';
+    expect(() => runBootstrapPreflight('api')).toThrow(
+      'unknown collection(s) users',
+    );
+  });
+
+  it('given a list without a mode > then throws', () => {
+    process.env.LEGACY_WRITE_FENCE = 'countries';
+    expect(() => runBootstrapPreflight('worker')).toThrow(
+      'LEGACY_WRITE_FENCE_MODE must be set',
+    );
+  });
+
+  it('given report on market_home_layout > then logs the describe line on both entry points', () => {
+    process.env.LEGACY_WRITE_FENCE = 'market_home_layout';
+    process.env.LEGACY_WRITE_FENCE_MODE = 'report';
+    runBootstrapPreflight('api');
+    runBootstrapPreflight('worker');
+    expect(
+      bootLines().filter(
+        (line) =>
+          line === 'write-fence mode=report collections=market_home_layout',
+      ),
+    ).toHaveLength(2);
+  });
+});
