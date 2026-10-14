@@ -115,7 +115,7 @@ describe('runBootstrapPreflight', () => {
       runBootstrapPreflight();
       expect(loggedLines()).toEqual(
         expect.arrayContaining([
-          'platform-identity env_source=deploy revision_source=deploy',
+          'platform-identity env_source=deploy revision_source=deploy scheduler_owner_source=unset expected_scheduler_owner=unset',
         ]),
       );
     });

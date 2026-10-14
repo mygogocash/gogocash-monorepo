@@ -3,6 +3,8 @@ import {
   describePlatformIdentity,
   resolveDeployEnvironment,
   resolveDeployRevision,
+  resolveExpectedSchedulerOwner,
+  resolveSchedulerOwnerName,
 } from './platform-identity';
 
 const SHA = 'a'.repeat(40);
@@ -190,7 +192,7 @@ describe('describePlatformIdentity', () => {
       DEPLOY_REVISION: SHA,
     });
     expect(line).toBe(
-      'platform-identity env_source=deploy revision_source=deploy',
+      'platform-identity env_source=deploy revision_source=deploy scheduler_owner_source=unset expected_scheduler_owner=unset',
     );
     expect(line).not.toContain(SHA);
   });
@@ -201,6 +203,89 @@ describe('describePlatformIdentity', () => {
         DEPLOY_ENV: 'preview',
         RAILWAY_ENVIRONMENT_NAME: 'production',
       }),
-    ).toBe('platform-identity env_source=conflict revision_source=unset');
+    ).toBe(
+      'platform-identity env_source=conflict revision_source=unset scheduler_owner_source=unset expected_scheduler_owner=unset',
+    );
+  });
+
+  it('given only the scheduler owner names > then the line reports them, never the names', () => {
+    const line = describePlatformIdentity({
+      SCHEDULER_OWNER_NAME: 'gogocash-nest-worker-preview',
+      SCHEDULER_EXPECTED_OWNER_NAME: 'gogocash-nest-worker-preview',
+      RAILWAY_ENVIRONMENT_NAME: 'preview',
+    });
+    expect(line).toBe(
+      'platform-identity env_source=railway revision_source=unset scheduler_owner_source=owner_name expected_scheduler_owner=set',
+    );
+    expect(line).not.toContain('gogocash-nest-worker-preview');
+  });
+});
+
+/**
+ * Migration program P1 step 2: the legacy-cron heartbeat is keyed by an owner
+ * name. SCHEDULER_OWNER_NAME is the name any host sets; RAILWAY_SERVICE_NAME
+ * stays the fallback, read exactly as before, so a Railway service that sets
+ * nothing beats under the same document it always did.
+ */
+describe('resolveSchedulerOwnerName', () => {
+  it.each([
+    ['nothing set', {}, { name: '', source: 'unset' }],
+    [
+      'only RAILWAY_SERVICE_NAME (unchanged, trimmed, unvalidated)',
+      { RAILWAY_SERVICE_NAME: ' gogocash worker ' },
+      { name: 'gogocash worker', source: 'railway' },
+    ],
+    [
+      'only SCHEDULER_OWNER_NAME',
+      { SCHEDULER_OWNER_NAME: ' gogocash-nest-worker-preview ' },
+      { name: 'gogocash-nest-worker-preview', source: 'owner_name' },
+    ],
+    [
+      'both (SCHEDULER_OWNER_NAME wins)',
+      {
+        SCHEDULER_OWNER_NAME: 'gogocash-nest-worker',
+        RAILWAY_SERVICE_NAME: 'gogocash-worker',
+      },
+      { name: 'gogocash-nest-worker', source: 'owner_name' },
+    ],
+    [
+      'a blank SCHEDULER_OWNER_NAME (unset, so Railway decides)',
+      { SCHEDULER_OWNER_NAME: '  ', RAILWAY_SERVICE_NAME: 'gogocash-worker' },
+      { name: 'gogocash-worker', source: 'railway' },
+    ],
+  ])('given %s > then %j', (_label, env, expected) => {
+    expect(resolveSchedulerOwnerName(env)).toEqual(expected);
+  });
+
+  it.each([
+    'gogocash worker',
+    'worker/1',
+    'x'.repeat(129),
+    'name\nwith-newline',
+  ])(
+    'given an invalid SCHEDULER_OWNER_NAME %j > then no name at all, never the Railway fallback',
+    (raw) => {
+      expect(
+        resolveSchedulerOwnerName({
+          SCHEDULER_OWNER_NAME: raw,
+          RAILWAY_SERVICE_NAME: 'gogocash-worker',
+        }),
+      ).toEqual({ name: '', source: 'invalid' });
+    },
+  );
+});
+
+describe('resolveExpectedSchedulerOwner', () => {
+  it.each([
+    [{}, undefined],
+    [{ SCHEDULER_EXPECTED_OWNER_NAME: '   ' }, undefined],
+    [{ SCHEDULER_EXPECTED_OWNER_NAME: ' gogocash-worker ' }, 'gogocash-worker'],
+    // Never derived from this service's own names: the watcher is not the owner.
+    [
+      { RAILWAY_SERVICE_NAME: 'gogocash-api', SCHEDULER_OWNER_NAME: 'x' },
+      undefined,
+    ],
+  ])('given %j > then %j', (env, expected) => {
+    expect(resolveExpectedSchedulerOwner(env)).toBe(expected);
   });
 });

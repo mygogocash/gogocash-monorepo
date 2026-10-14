@@ -21,6 +21,7 @@ describe('audienceForOpsAlert', () => {
     for (const key of [
       'ops.scheduler.heartbeat_stale',
       'ops.scheduler.heartbeat_conflict',
+      'ops.scheduler.heartbeat_owner_missing',
     ] as const) {
       expect(audienceForOpsAlert(key)).toEqual(['superadmin']);
     }

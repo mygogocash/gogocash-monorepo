@@ -43,6 +43,8 @@ const AUDIENCE_BY_EVENT: Record<
   'ops.withdrawal.sla_due': ['superadmin', 'approver'],
   'ops.scheduler.heartbeat_stale': ['superadmin'],
   'ops.scheduler.heartbeat_conflict': ['superadmin'],
+  // Migration P1 step 2: the third scheduler fault, same audience.
+  'ops.scheduler.heartbeat_owner_missing': ['superadmin'],
   'ops.offers.pending_review_batch': ['superadmin', 'approver'],
   'ops.affiliate.stuck_mint_reservations': ['superadmin', 'approver'],
   'ops.affiliate.tracking_hop_hidden_batch': ['superadmin', 'approver'],

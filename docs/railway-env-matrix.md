@@ -375,7 +375,9 @@ silently stopped) or if two live owners are detected (`CRON_ENABLED` on twice). 
 alert per UTC day per episode; dedup is the ops-alert delivery ledger. ONE case is
 deliberately never alerted: an owner that has NEVER beaten (empty heartbeat
 collection — indistinguishable from a pre-split environment), so the log-grep
-verification above is mandatory at provisioning time, not optional. Kill switch:
+verification above is mandatory at provisioning time, not optional, unless
+`SCHEDULER_EXPECTED_OWNER_NAME` names the owner (see the off-Railway section
+below), which turns that case into an alert. Kill switch:
 `SCHEDULER_WATCHDOG_ENABLED=false` (literal string; per-service) silences the
 watchdog during planned long worker downtime — see knowledge/delivery/kill-switches.md.
 
@@ -415,6 +417,21 @@ revision_source=<...>` appears only when a `DEPLOY_*` name is set. The admin BFF
 it disagrees with `RAILWAY_GIT_COMMIT_SHA`). Metadata readers (log, trace and analytics-event
 labels, the Mongo driver `appName`) still read the Railway names; `MONGO_APP_NAME` already
 overrides the last.
+
+**Heartbeat owner (`SCHEDULER_OWNER_NAME`, `SCHEDULER_EXPECTED_OWNER_NAME`).** The cron owner
+beats under `SCHEDULER_OWNER_NAME`, else `RAILWAY_SERVICE_NAME` (read exactly as before). Off
+Railway, without it, the owner runs the money crons and never beats, so the watchdog cannot see
+it, including beside a second owner. Set a distinct 1-128 character `[A-Za-z0-9._-]` name per
+cron-owner service; an invalid value stops the beat instead of falling back to the Railway
+name. `SCHEDULER_EXPECTED_OWNER_NAME` goes on the services that watch (the API) and names the
+one owner they expect. Unset, the watchdog and the healthy note behave as described above.
+Set, an owner that never beat (the case above that is otherwise never alerted), or a single
+live owner that is not the expected one, emails `ops.scheduler.heartbeat_owner_missing`
+(super admins) once the expected owner has been missing for one 10-minute window, counted per
+episode from the first watchdog check that found it missing; zero live owners and two or more
+still send the stale and conflict alerts. The healthy note, and so the outside
+`OPS_HEARTBEAT_PING_URL` ping that follows only a real note, is then withheld unless the
+expected owner is the one live owner, so the outside monitor raises the alarm too.
 
 ### Quest auto-close gate (RUNTIME-LAZY)
 

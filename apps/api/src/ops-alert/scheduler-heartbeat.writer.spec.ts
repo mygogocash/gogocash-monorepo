@@ -4,17 +4,30 @@ describe('SchedulerHeartbeatWriter', () => {
   // serviceName is captured at construction, so the env must be set first.
   // null = explicitly unset (undefined would trigger the default parameter —
   // the same JS footgun the telegram-poller-gate purity fix was about).
-  function build(railwayServiceName: string | null = 'gogocash-worker') {
-    const prior = process.env.RAILWAY_SERVICE_NAME;
-    if (railwayServiceName === null) delete process.env.RAILWAY_SERVICE_NAME;
-    else process.env.RAILWAY_SERVICE_NAME = railwayServiceName;
+  function build(
+    railwayServiceName: string | null = 'gogocash-worker',
+    schedulerOwnerName: string | null = null,
+  ) {
+    const prior = {
+      RAILWAY_SERVICE_NAME: process.env.RAILWAY_SERVICE_NAME,
+      SCHEDULER_OWNER_NAME: process.env.SCHEDULER_OWNER_NAME,
+    };
+    const set = (
+      name: keyof typeof prior,
+      value: string | null | undefined,
+    ) => {
+      if (value === null || value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    };
+    set('RAILWAY_SERVICE_NAME', railwayServiceName);
+    set('SCHEDULER_OWNER_NAME', schedulerOwnerName);
     try {
       const updateOne = jest.fn().mockResolvedValue({ modifiedCount: 1 });
       const writer = new SchedulerHeartbeatWriter({ updateOne } as never);
       return { writer, updateOne };
     } finally {
-      if (prior === undefined) delete process.env.RAILWAY_SERVICE_NAME;
-      else process.env.RAILWAY_SERVICE_NAME = prior;
+      set('RAILWAY_SERVICE_NAME', prior.RAILWAY_SERVICE_NAME);
+      set('SCHEDULER_OWNER_NAME', prior.SCHEDULER_OWNER_NAME);
     }
   }
 
@@ -82,5 +95,40 @@ describe('SchedulerHeartbeatWriter', () => {
     const { writer, updateOne } = build();
     await withCronEnabled('true', () => writer.scheduledBeat());
     expect(updateOne).toHaveBeenCalledTimes(1);
+  });
+
+  /**
+   * Migration program P1 step 2: SCHEDULER_OWNER_NAME is the owner name any
+   * host sets (Railway's RAILWAY_SERVICE_NAME stays the fallback), so a worker
+   * off Railway beats under its own document and the watchdog can see a
+   * second owner instead of going silent.
+   */
+  describe('SCHEDULER_OWNER_NAME', () => {
+    it('given only SCHEDULER_OWNER_NAME > then the beat upserts that document', async () => {
+      const { writer, updateOne } = build(null, 'gogocash-nest-worker-preview');
+      expect(writer.serviceName).toBe('gogocash-nest-worker-preview');
+      await withCronEnabled('true', () => writer.scheduledBeat());
+      expect(updateOne).toHaveBeenCalledWith(
+        { _id: 'gogocash-nest-worker-preview' },
+        expect.anything(),
+        { upsert: true },
+      );
+    });
+
+    it('given both names > then SCHEDULER_OWNER_NAME wins', () => {
+      const { writer } = build('gogocash-worker', 'gogocash-nest-worker');
+      expect(writer.serviceName).toBe('gogocash-nest-worker');
+    });
+
+    it('given only RAILWAY_SERVICE_NAME > then the same document as before', () => {
+      const { writer } = build('gogocash-worker');
+      expect(writer.serviceName).toBe('gogocash-worker');
+    });
+
+    it('given an invalid SCHEDULER_OWNER_NAME > then it never writes, even with a Railway name to fall back on', async () => {
+      const { writer, updateOne } = build('gogocash-worker', 'not a token');
+      await withCronEnabled('true', () => writer.scheduledBeat());
+      expect(updateOne).not.toHaveBeenCalled();
+    });
   });
 });

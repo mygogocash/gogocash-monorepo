@@ -94,8 +94,62 @@ export function assertDeployIdentityConsistent(env: Env = process.env): void {
   }
 }
 
+/**
+ * The legacy-cron owner name (migration program P1 step 2). The scheduler
+ * heartbeat is one document per owner name, which is how the watchdog tells a
+ * second live owner from a restart. SCHEDULER_OWNER_NAME is the name any host
+ * sets; RAILWAY_SERVICE_NAME, which Railway injects per service, stays the
+ * fallback and is read exactly as before (trimmed, never validated).
+ *
+ * SCHEDULER_OWNER_NAME must be a 1-128 character [A-Za-z0-9._-] token: it
+ * becomes a document id and is printed in ops alert emails. An invalid value
+ * resolves to no name at all, never to the Railway fallback, so the owner
+ * stops beating and the watchdog reports it instead of quietly merging two
+ * owners into one document.
+ */
+export type SchedulerOwnerSource =
+  'owner_name' | 'railway' | 'invalid' | 'unset';
+
+const SCHEDULER_OWNER_NAME_TOKEN = /^[A-Za-z0-9._-]{1,128}$/;
+
+export function resolveSchedulerOwnerName(env: Env = process.env): {
+  readonly name: string;
+  readonly source: SchedulerOwnerSource;
+} {
+  if (isSet(env.SCHEDULER_OWNER_NAME)) {
+    const name = env.SCHEDULER_OWNER_NAME.trim();
+    return SCHEDULER_OWNER_NAME_TOKEN.test(name)
+      ? { name, source: 'owner_name' }
+      : { name: '', source: 'invalid' };
+  }
+  const railway = env.RAILWAY_SERVICE_NAME?.trim() || '';
+  return railway
+    ? { name: railway, source: 'railway' }
+    : { name: '', source: 'unset' };
+}
+
+/**
+ * The owner name the scheduler watchdog expects to find beating
+ * (SCHEDULER_EXPECTED_OWNER_NAME, trimmed), or undefined when unset or blank.
+ * Set on the services that watch, never derived from their own names: the
+ * watcher is not the owner. Deliberately not validated: a name no owner can
+ * beat under never matches, and the watchdog then reports the owner missing.
+ */
+export function resolveExpectedSchedulerOwner(
+  env: Env = process.env,
+): string | undefined {
+  return isSet(env.SCHEDULER_EXPECTED_OWNER_NAME)
+    ? env.SCHEDULER_EXPECTED_OWNER_NAME.trim()
+    : undefined;
+}
+
 /** The platform-neutral names whose presence turns the boot line on. */
-const PLATFORM_IDENTITY_NAMES = ['DEPLOY_ENV', 'DEPLOY_REVISION'] as const;
+const PLATFORM_IDENTITY_NAMES = [
+  'DEPLOY_ENV',
+  'DEPLOY_REVISION',
+  'SCHEDULER_OWNER_NAME',
+  'SCHEDULER_EXPECTED_OWNER_NAME',
+] as const;
 
 /**
  * One greppable boot line stating which name decided each identity, or null
@@ -106,8 +160,11 @@ export function describePlatformIdentity(
   env: Env = process.env,
 ): string | null {
   if (!PLATFORM_IDENTITY_NAMES.some((name) => isSet(env[name]))) return null;
+  const expectedOwner = resolveExpectedSchedulerOwner(env) ? 'set' : 'unset';
   return (
     `platform-identity env_source=${resolveDeployEnvironment(env).source} ` +
-    `revision_source=${resolveDeployRevision(env).source}`
+    `revision_source=${resolveDeployRevision(env).source} ` +
+    `scheduler_owner_source=${resolveSchedulerOwnerName(env).source} ` +
+    `expected_scheduler_owner=${expectedOwner}`
   );
 }

@@ -86,6 +86,34 @@ describe('SchedulerHealthyDigestService', () => {
     expect(dispatch).not.toHaveBeenCalled();
   });
 
+  /**
+   * Migration program P1 step 2. With SCHEDULER_EXPECTED_OWNER_NAME set, the
+   * only healthy shape is that owner alone. Anything else withholds the note,
+   * and with it the outside OPS_HEARTBEAT_PING_URL ping the cron sends only
+   * after a real note, so the outside monitor raises the alarm too.
+   */
+  describe('SCHEDULER_EXPECTED_OWNER_NAME', () => {
+    const EXPECTED = { SCHEDULER_EXPECTED_OWNER_NAME: 'gogocash-nest-worker' };
+
+    it('given the expected owner alive alone > then the note goes out', async () => {
+      const { service } = harness([beat({ _id: 'gogocash-nest-worker' })]);
+      await expect(service.sendIfHealthy(now, EXPECTED)).resolves.toBe('sent');
+    });
+
+    it('given a single live owner that is not the expected one > then says nothing', async () => {
+      const { service, dispatch } = harness([beat()]);
+      await expect(service.sendIfHealthy(now, EXPECTED)).resolves.toBe(
+        'not_healthy',
+      );
+      expect(dispatch).not.toHaveBeenCalled();
+    });
+
+    it('given no expectation > then any single live owner is healthy, as before', async () => {
+      const { service } = harness([beat()]);
+      await expect(service.sendIfHealthy(now, {})).resolves.toBe('sent');
+    });
+  });
+
   /** One note per Bangkok day, so replicas cannot each send a copy. */
   it('is one occurrence per Bangkok day', async () => {
     const { service, dispatch } = harness([beat()]);

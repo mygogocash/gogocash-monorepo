@@ -554,6 +554,53 @@ describe('ops alert catalog', () => {
   });
 
   /**
+   * Migration program P1 step 2: the machine named to run the scheduled work
+   * (SCHEDULER_EXPECTED_OWNER_NAME) is not checking in, either never or while
+   * another machine is. It says which, so nobody starts a second owner.
+   */
+  it('renders the owner-missing alert in plain words', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.scheduler.heartbeat_owner_missing',
+      {
+        machine: 'gogocash-nest-worker',
+        occurredAt: '2026-09-03T03:15:00.000Z',
+        items: 'gogocash-worker',
+        count: '1',
+      },
+    );
+
+    expect(rendered.subject).toBe(
+      'Operation update — the machine meant to run the scheduled work is not checking in.',
+    );
+    expect(rendered.text).toContain(
+      'Another machine is checking in instead, so the scheduled work may be running where nobody expects it.',
+    );
+    expect(rendered.rows).toEqual([
+      { label: 'Expected machine', value: 'gogocash-nest-worker' },
+      { label: 'Last check-in', value: '03-09-2026 (10:15)' },
+      { label: 'Checking in instead', value: 'gogocash-worker' },
+    ]);
+    expect(rendered.closingLines).toEqual([
+      'This is a settings problem, not a code problem. Send this email to a developer — the scheduled work must run on the machine named here, and on no other.',
+    ]);
+  });
+
+  it('given an owner that never checked in and nobody else > then says so', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.scheduler.heartbeat_owner_missing',
+      { machine: 'gogocash-nest-worker', count: '0' },
+    );
+
+    expect(rendered.text).toContain(
+      'No other machine is checking in, so nothing on a timer is running.',
+    );
+    expect(rendered.rows).toEqual([
+      { label: 'Expected machine', value: 'gogocash-nest-worker' },
+      { label: 'Last check-in', value: 'Never' },
+    ]);
+  });
+
+  /**
    * `owner_token` is the credential a service presents to CLAIM cron ownership.
    * It identifies nothing the reader can act on and belongs in no inbox — the
    * old copy printed both of them side by side.

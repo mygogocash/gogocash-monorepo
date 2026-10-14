@@ -10,6 +10,10 @@ import { randomUUID } from 'crypto';
 import { hostname } from 'os';
 
 import { isLegacyCronEnabled } from '../common/legacy-cron-gate';
+import {
+  resolveSchedulerOwnerName,
+  type SchedulerOwnerSource,
+} from '../common/platform-identity';
 import { isDuplicateKeyError } from './ops-alert.service';
 import { SchedulerHeartbeat } from './schemas/scheduler-heartbeat.schema';
 
@@ -39,14 +43,19 @@ export class SchedulerHeartbeatWriter implements OnApplicationBootstrap {
   readonly ownerToken = randomUUID();
   private readonly bootAt = new Date();
   /**
-   * Document key. ONLY a Railway-injected service name qualifies: a hostname
-   * fallback would mint one document per laptop/container, so a dev running
-   * with CRON_ENABLED=true against a shared Mongo (or a platform without the
-   * env var, where container hostnames churn per deploy) would read as a
-   * second live owner and false-page ops. No name → no beat (hostname() is
-   * logged for the warning only).
+   * Document key: the owner name (common/platform-identity.ts), which is
+   * SCHEDULER_OWNER_NAME on any host, else the Railway-injected
+   * RAILWAY_SERVICE_NAME (migration program P1 step 2). Only a deliberate
+   * name qualifies: a hostname fallback would mint one document per
+   * laptop/container, so a dev running with CRON_ENABLED=true against a shared
+   * Mongo (or a platform where container hostnames churn per deploy) would
+   * read as a second live owner and false-page ops. No name, or an invalid
+   * SCHEDULER_OWNER_NAME, means no beat (hostname() is logged for the warning
+   * only), and the watchdog reports the silence.
    */
-  readonly serviceName = process.env.RAILWAY_SERVICE_NAME?.trim() || '';
+  private readonly owner = resolveSchedulerOwnerName();
+  readonly serviceName = this.owner.name;
+  private readonly ownerSource: SchedulerOwnerSource = this.owner.source;
 
   constructor(
     @InjectModel(SchedulerHeartbeat.name)
@@ -65,8 +74,11 @@ export class SchedulerHeartbeatWriter implements OnApplicationBootstrap {
       if (!this.warnedNoServiceName) {
         this.warnedNoServiceName = true;
         this.logger.warn(
-          `RAILWAY_SERVICE_NAME is unset (host ${hostname()}); not writing ` +
-            'the scheduler heartbeat. Liveness attestation is Railway-only.',
+          this.ownerSource === 'invalid'
+            ? `SCHEDULER_OWNER_NAME is not a 1-128 character [A-Za-z0-9._-] token (host ${hostname()}); ` +
+                'not writing the scheduler heartbeat.'
+            : `SCHEDULER_OWNER_NAME and RAILWAY_SERVICE_NAME are unset (host ${hostname()}); ` +
+                'not writing the scheduler heartbeat.',
         );
       }
       return;
