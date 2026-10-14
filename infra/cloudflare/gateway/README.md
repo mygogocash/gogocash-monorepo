@@ -82,10 +82,11 @@ Under local `wrangler dev` (2026-10-09), the gateway's subrequest reached the or
 ## Run it locally
 
 ```bash
-cd infra/cloudflare/gateway
-npx wrangler dev --config wrangler.preview.jsonc --ip 127.0.0.1 --port 8795 \
+node_modules/.bin/wrangler dev --config infra/cloudflare/gateway/wrangler.preview.jsonc --ip 127.0.0.1 --port 8795 \
   --var ORIGIN_BASE:http://127.0.0.1:18991 --var DEPLOY_REVISION:local
 ```
+
+Run it from the repository root: `infra/cloudflare` has its own package.json and no node_modules, so `npx wrangler` there would fetch an unpinned wrangler.
 
 `ORIGIN_BASE` points the gateway at a test origin; on a real route the origin is the same hostname.
 

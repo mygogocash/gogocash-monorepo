@@ -3,7 +3,7 @@ type: Policy
 title: Admin MCP
 description: Cloudflare-hosted operator MCP — Access OAuth, Railway session exchange, no money-path tools by default.
 tags: [audience:internal, admin]
-timestamp: 2026-09-09T00:00:00Z
+timestamp: 2026-10-14T00:00:00Z
 ---
 
 # Admin MCP
@@ -27,7 +27,7 @@ Local stdio is not the hosted server. It requires `GOGOCASH_ACCESS_JWT` (Cloudfl
 
 Kill switches: `ADMIN_MCP_SESSION_ENABLED` + `ADMIN_MCP_SESSION_GENERATION` (404 when off). Writes also need `ADMIN_MCP_WRITES_ENABLED` and `@AdminMcpWrite()` on the handler.
 
-Cloudflare Access secrets, DNS, and `wrangler deploy` stay founder-owned. Do not put Access secrets or `JWT_ADMIN_SECRET` in git or chat.
+Cloudflare Access secrets, DNS, the custom domain, and Worker uploads and deploys (`wrangler versions upload`, then `versions deploy`; never `wrangler deploy`) stay founder-owned. Do not put Access secrets or `JWT_ADMIN_SECRET` in git or chat.
 
 ## Tools
 

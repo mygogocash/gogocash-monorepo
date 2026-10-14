@@ -320,6 +320,19 @@ touched '^scripts/ops/tiktok-shop-1525' && DELIVERY_SCRIPTS=1
 touched '^apps/app/scripts/check-dappstore-apk' && DELIVERY_SCRIPTS=1
 touched '^apps/app/well-known/' && DELIVERY_SCRIPTS=1
 touched '^infra/cloudflare/' && DELIVERY_SCRIPTS=1
+# scripts/cloudflare-config.test.mjs reads every Wrangler config, every workspace
+# manifest's scripts, the lockfile and the known-good evidence in the ledger
+# (migration P1 delivery).
+touched '^wrangler[^/]*\.json$' && DELIVERY_SCRIPTS=1
+touched '/wrangler[^/]*\.json$' && DELIVERY_SCRIPTS=1
+touched '^wrangler[^/]*\.jsonc$' && DELIVERY_SCRIPTS=1
+touched '/wrangler[^/]*\.jsonc$' && DELIVERY_SCRIPTS=1
+touched '^wrangler[^/]*\.toml$' && DELIVERY_SCRIPTS=1
+touched '/wrangler[^/]*\.toml$' && DELIVERY_SCRIPTS=1
+touched '^apps/[^/]*/package\.json$' && DELIVERY_SCRIPTS=1
+touched '^packages/[^/]*/package\.json$' && DELIVERY_SCRIPTS=1
+touched '^package-lock\.json$' && DELIVERY_SCRIPTS=1
+touched '^docs/migration/ledger/' && DELIVERY_SCRIPTS=1
 # The gateway bundles packages/api-contract, and its brake tests read the Nest
 # brake messages and URL sanitiser that the brakes mirror.
 touched '^packages/api-contract/' && DELIVERY_SCRIPTS=1

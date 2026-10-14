@@ -64,20 +64,31 @@ The preview API host runs the gateway Worker (`infra/cloudflare/gateway`). A Wor
 1. Zero Trust → Access → Applications → **SaaS** → **OIDC**.
    - Redirect URL: `https://mcp-admin-preview.gogocash.co/callback`
    - Policy: allowlisted operator emails only.
-2. From `packages/admin-mcp`:
+2. Upload and deploy (founder, Gate 2). **Blocked until the custom domain moves out of `wrangler.jsonc`**: [preview runbook §2](../../docs/cloudflare-migration/preview-runbook.md#2-how-preview-versions-are-uploaded) rule 3 allows no route in an uploaded config. Run from the repository root, on a `main` commit that passed the runbook's local verify checks, with the wrangler pinned in `infra/cloudflare/package.json` (never `npx wrangler@…`):
 
 ```bash
-npx wrangler@4 login
-npm run worker:deploy -w @gogocash/admin-mcp
-npx wrangler@4 secret put ACCESS_CLIENT_ID --config packages/admin-mcp/wrangler.jsonc
-npx wrangler@4 secret put ACCESS_CLIENT_SECRET --config packages/admin-mcp/wrangler.jsonc
-npx wrangler@4 secret put ACCESS_TOKEN_URL --config packages/admin-mcp/wrangler.jsonc
-npx wrangler@4 secret put ACCESS_AUTHORIZATION_URL --config packages/admin-mcp/wrangler.jsonc
-npx wrangler@4 secret put ACCESS_JWKS_URL --config packages/admin-mcp/wrangler.jsonc
+# The same login reaches another account, so pin the GoGoCash account id.
+export CLOUDFLARE_ACCOUNT_ID=<GoGoCash account id>
+SHA="$(git rev-parse HEAD)"
+# Rotation only, and only on a Worker that already has a version: wrangler refuses
+# otherwise, so a new Worker gets one upload first. Each prompt is hidden, and each
+# call makes an undeployed version that the next upload carries.
+node_modules/.bin/wrangler versions secret put ACCESS_CLIENT_ID --config packages/admin-mcp/wrangler.jsonc
+node_modules/.bin/wrangler versions secret put ACCESS_CLIENT_SECRET --config packages/admin-mcp/wrangler.jsonc
+node_modules/.bin/wrangler versions secret put ACCESS_TOKEN_URL --config packages/admin-mcp/wrangler.jsonc
+node_modules/.bin/wrangler versions secret put ACCESS_AUTHORIZATION_URL --config packages/admin-mcp/wrangler.jsonc
+node_modules/.bin/wrangler versions secret put ACCESS_JWKS_URL --config packages/admin-mcp/wrangler.jsonc
+node_modules/.bin/wrangler versions upload --config packages/admin-mcp/wrangler.jsonc --tag "$SHA" --message "admin-mcp $SHA"
+# Rollback reference: record what serves now.
+node_modules/.bin/wrangler deployments status --name gogocash-admin-mcp
+# Gate 2: this moves traffic.
+node_modules/.bin/wrangler versions deploy <version-id>@100% --name gogocash-admin-mcp --yes
+CLOUDFLARE_WORKER_NAME=gogocash-admin-mcp CLOUDFLARE_EXPECTED_SHA="$SHA" node scripts/cloudflare-deployment-identity.mjs
 ```
 
-3. Custom hostname is `mcp-admin-preview.gogocash.co` (`workers_dev = false`, no `*.workers.dev`).
+3. Custom hostname is `mcp-admin-preview.gogocash.co` (`workers_dev = false`, no `*.workers.dev`). Uploads never apply it: Wrangler applies routes and custom domains only with `wrangler triggers deploy` or `wrangler deploy`, which this package no longer runs. Attach or re-attach the custom domain in the Cloudflare dashboard (founder, Gate 2).
 4. Railway **preview** only: `ADMIN_MCP_SESSION_ENABLED=true` and a fresh `ADMIN_MCP_SESSION_GENERATION`. Leave `ADMIN_MCP_WRITES_ENABLED` unset until catalog writes are wanted.
+5. Roll back only to a known-good version: `node scripts/cloudflare-rollback.mjs --worker gogocash-admin-mcp --version <id> --dry-run`, then without `--dry-run` from a checkout of `origin/main` (Gate 2).
 
 Do not put Access secrets or `JWT_ADMIN_SECRET` in `wrangler.jsonc`.
 

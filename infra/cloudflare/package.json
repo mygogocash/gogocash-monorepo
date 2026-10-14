@@ -1,0 +1,6 @@
+{
+  "name": "gogocash-cloudflare-pin",
+  "private": true,
+  "description": "The wrangler version the Cloudflare delivery tooling requires (migration program P1). Not an npm workspace and never installed: run node_modules/.bin/wrangler from the repository root. scripts/cloudflare-config.test.mjs keeps it equal to apps/admin's devDependency, the root lockfile and the root override key. A wrangler bump changes, in one pull request: apps/admin/package.json with package-lock.json, this file, the root overrides key wrangler@<version>, and every npx wrangler@<version> in a workspace script.",
+  "devDependencies": { "wrangler": "4.146.0" }
+}

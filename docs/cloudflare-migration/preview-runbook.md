@@ -46,6 +46,19 @@ After step 1, create **one Cloudflare API token** with the account permission Wo
 
   The admin takes no API URL: on Workers its only upstream is the synthetic API Worker's binding.
 
+### Identity, known-good versions and rollback (P1 delivery)
+
+- **Identity.** Run `CLOUDFLARE_WORKER_NAME=<registered Worker> CLOUDFLARE_EXPECTED_SHA=<40-hex commit SHA> CLOUDFLARE_ACCOUNT_ID=<32-hex account id> node scripts/cloudflare-deployment-identity.mjs`. It passes only when one tagged version serves 100%.
+  - Identity proves which tagged version serves 100%, not that it works. Smoke-test a version before it is recorded as known-good. For example, a CI upload of the gateway carries no `ORIGIN_BASE`, so it would answer 503.
+  - `wrangler secret put` deploys a new untagged version at once, so identity then FAILs. After any secret change, make a tagged upload and deploy it before identity. Prefer `wrangler versions secret put`, which deploys nothing.
+- **Known-good.** A version joins `knownGood` in `infra/cloudflare/workers.json` only through a reviewed pull request, with an evidence ledger entry in `docs/migration/ledger/entries/` that records identity PASS and smoke results.
+  - A live rollback refuses a registry that differs from `origin/main`.
+  - The pruning rule: no version older than the Worker's newest Durable Object migration or its last secret rotation.
+- **Rollback.** Dry run first: `node scripts/cloudflare-rollback.mjs --worker <name> --version <id> --dry-run`.
+  - A live run is Gate 2 and runs only from a checkout of `origin/main`.
+  - The registry accepts only preview Workers; registering a production Worker is a Gate 1 change.
+- **admin-mcp.** Its config still declares its custom domain, so under §2 rule 3 its first upload waits for the founder's decision to move the domain out of `packages/admin-mcp/wrangler.jsonc`. Rule 3 itself is unchanged.
+
 ## 3. Decisions (approved 2026-10-10)
 
 The founder approved D1–D4 as recommended on 2026-10-10.
