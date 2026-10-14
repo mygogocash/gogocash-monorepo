@@ -2,7 +2,18 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { HYPERDRIVE_SQL_RULES, hyperdriveSqlProblems, lintSource } from "./support/hyperdrive-sql.ts";
+import { OFFERS_BY_IDS_SQL } from "../../db/src/ddl/offers-by-ids.ts";
+import { ADMIN_SESSION_DEFINERS, ADMIN_SESSION_SNAPSHOT_QUERY, adminSessionSql } from "../../db/src/ddl/admin-session.ts";
+import { W1_PUBLIC_READS, w1PublicReadsSql } from "../../db/src/ddl/w1-public-reads.ts";
+import { W1_READS, w1ReadsSql } from "../../db/src/ddl/w1-reads.ts";
+import {
+  HYPERDRIVE_SQL_RULES,
+  hyperdriveSqlProblems,
+  lintSource,
+  lintWorkerSql,
+  sqlLiterals,
+  workerSqlFiles,
+} from "./support/hyperdrive-sql.ts";
 
 // The negative fixture is TS text that is never imported, so tsc, knip and vitest ignore it.
 const FIXTURE = "packages/workers-kernel/test/fixtures/hyperdrive-sql-negative.ts.txt";
@@ -78,5 +89,67 @@ describe("the negative fixture", () => {
   it("exercises every rule", () => {
     const rules = new Set(marked(/\/\/ expect: ([a-z-]+)\s*$/).map(({ rule }) => rule));
     expect([...rules].sort()).toEqual(Object.keys(HYPERDRIVE_SQL_RULES).sort());
+  });
+});
+
+describe("today's Worker SQL", () => {
+  const files = workerSqlFiles();
+  const sourceOf = (path: string) => readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8");
+  const reasons = () => Object.entries(HYPERDRIVE_SQL_RULES).map(([rule, why]) => `${rule}: ${why}`).join("\n");
+
+  it("walks every module a Hyperdrive Worker bundles", () => {
+    for (const path of [
+      "packages/db/src/ddl/w1-reads.ts",
+      "packages/db/src/ddl/w1-public-reads.ts",
+      "packages/db/src/ddl/offers-by-ids.ts",
+      "packages/db/src/ddl/admin-session.ts",
+      "apps/customer-api/src/w1/countries.ts",
+      "apps/admin-api/src/admin/session-snapshot.ts",
+      "packages/workers-kernel/src/sql.ts",
+    ]) {
+      expect(files, path).toContain(path);
+    }
+    expect(files.filter((path) => /\.spec\.[cm]?[jt]s$/.test(path))).toEqual([]);
+    expect(files.filter((path) => path.includes("node_modules"))).toEqual([]);
+    for (const path of ["packages/db/src/ddl/emit.ts", "packages/db/src/ddl/triggers.ts", "packages/db/src/ddl/mongo-key.ts"]) {
+      expect(files, path).not.toContain(path);
+    }
+    for (const path of files) {
+      expect(
+        /^(?:packages\/|apps\/customer-api\/|apps\/admin-api\/)/.test(path),
+        `a Hyperdrive Worker now bundles ${path}, which does not start the packages job: add it to ci.yml's packages filter, the pre-push PACKAGES triggers and this list in one change`,
+      ).toBe(true);
+    }
+  });
+
+  it("sees the statements it must lint", () => {
+    const literalsOf = (path: string) => sqlLiterals(sourceOf(path)).map(({ text }) => text);
+    expect(literalsOf("packages/db/src/ddl/w1-reads.ts")).toContain(W1_READS.countriesList.body);
+    expect(literalsOf("apps/customer-api/src/w1/countries.ts")).toContain(W1_PUBLIC_READS.countriesList.body);
+    expect(literalsOf("packages/db/src/ddl/admin-session.ts")).toContain(ADMIN_SESSION_SNAPSHOT_QUERY);
+  });
+
+  it("finds no banned construct and no exemption in any Worker string", () => {
+    expect(lintWorkerSql(), reasons()).toEqual({ problems: [], exempt: [] });
+  });
+
+  it("finds none in what the Workers send or call at run time", () => {
+    expect(Object.keys(W1_READS)).toHaveLength(15);
+    expect(Object.keys(W1_PUBLIC_READS)).toHaveLength(10);
+    expect(ADMIN_SESSION_DEFINERS).toHaveLength(2);
+    const sent: string[] = [
+      ...Object.values(W1_READS).flatMap((read) => [read.body, read.call]),
+      ...Object.values(W1_PUBLIC_READS).flatMap((read) => [read.body, read.call]),
+      ...ADMIN_SESSION_DEFINERS.map((definer) => definer.body),
+      ADMIN_SESSION_SNAPSHOT_QUERY,
+      OFFERS_BY_IDS_SQL,
+      w1ReadsSql(),
+      w1PublicReadsSql(),
+      adminSessionSql(),
+    ];
+    expect(sent).toHaveLength(57);
+    for (const statement of sent) {
+      expect(hyperdriveSqlProblems(statement), statement).toEqual([]);
+    }
   });
 });

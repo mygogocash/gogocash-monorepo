@@ -1,0 +1,4 @@
+{
+  "$comment": "Seed directories of the Hyperdrive-safe SQL lint (test/hyperdrive-sql.spec.ts). The lint walks the imports of every source file under these roots, so its scope is every module a Hyperdrive-bound Worker bundles. A Worker that binds Hyperdrive must keep its main under one of these roots (scripts/cloudflare-config.test.mjs). Add a root only together with its ci.yml packages-filter entry and its pre-push PACKAGES trigger.",
+  "roots": ["apps/admin-api/src", "apps/customer-api/src", "packages/workers-kernel/src"]
+}

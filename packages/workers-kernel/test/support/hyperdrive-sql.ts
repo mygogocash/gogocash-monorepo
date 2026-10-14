@@ -2,6 +2,11 @@
 // Worker bundle. The kernel README, "Hyperdrive-safe SQL", covers the rules and how
 // the scope is walked.
 
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { join, posix } from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { parseAst } from "vite";
 
 /** A construct that a Hyperdrive-pooled Worker may not send. */
@@ -384,12 +389,106 @@ export function lintSource(path: string, source: string): { problems: string[]; 
   return { problems, exempt };
 }
 
-/** The Worker source files a Hyperdrive Worker bundles, repository-relative and sorted. */
-export function workerSqlFiles(): string[] {
-  return [];
+const REPO_ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
+const ROOTS: readonly string[] = (
+  JSON.parse(readFileSync(new URL("../hyperdrive-sql-roots.json", import.meta.url), "utf8")) as { roots: string[] }
+).roots;
+
+const SOURCE_FILE = /\.(?:ts|mts|js|mjs)$/;
+const TEST_FILE = /\.(?:spec|test)\.[cm]?[jt]s$/;
+const isSource = (path: string): boolean => SOURCE_FILE.test(path) && !TEST_FILE.test(path);
+
+// The specifiers of one module's import, export-from and literal dynamic import statements.
+function importSpecifiers(source: string): string[] {
+  const specifiers: string[] = [];
+  walk(parseAst(source, { lang: "ts" }), (node) => {
+    if (!["ImportDeclaration", "ExportNamedDeclaration", "ExportAllDeclaration", "ImportExpression"].includes(node.type)) {
+      return;
+    }
+    const value = (node as { source?: { value?: unknown } | null }).source?.value;
+    if (typeof value === "string") specifiers.push(value);
+  });
+  return specifiers;
 }
 
-/** Lints every file in workerSqlFiles(). */
+function isFile(repoPath: string): boolean {
+  try {
+    return statSync(join(REPO_ROOT, repoPath)).isFile();
+  } catch {
+    return false;
+  }
+}
+
+// The file a module path names, tried with the extensions and index files a bundler tries.
+function firstFile(base: string): string | undefined {
+  return ["", ".ts", ".mts", ".js", ".mjs", "/index.ts", "/index.js"].map((suffix) => `${base}${suffix}`).find(isFile);
+}
+
+// One package.json export: a string, or the default condition of an object.
+function exportTarget(value: unknown): string | undefined {
+  if (typeof value === "string") return value;
+  const target = typeof value === "object" && value !== null ? (value as { default?: unknown }).default : undefined;
+  return typeof target === "string" ? target : undefined;
+}
+
+// The repository-relative source file a specifier imports, or undefined for an
+// external package. A relative or workspace specifier that resolves to nothing throws.
+function resolveImport(from: string, specifier: string): string | undefined {
+  if (specifier.startsWith("./") || specifier.startsWith("../")) {
+    const found = firstFile(posix.normalize(posix.join(posix.dirname(from), specifier)));
+    if (found === undefined) throw new Error(`${from}: cannot resolve ${specifier}`);
+    return found;
+  }
+  if (specifier.startsWith("@gogocash/")) {
+    const [name, ...subpath] = specifier.slice("@gogocash/".length).split("/");
+    const dir = `packages/${name}`;
+    const manifestPath = join(REPO_ROOT, dir, "package.json");
+    if (!existsSync(manifestPath)) throw new Error(`${from}: cannot resolve ${specifier}: no workspace at ${dir}`);
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as { main?: string; exports?: Record<string, unknown> };
+    const key = subpath.length === 0 ? "." : `./${subpath.join("/")}`;
+    const target = exportTarget(manifest.exports?.[key]) ?? (subpath.length === 0 ? manifest.main : subpath.join("/"));
+    const found = target === undefined ? undefined : firstFile(posix.normalize(posix.join(dir, target)));
+    if (found === undefined) throw new Error(`${from}: cannot resolve ${specifier}`);
+    return found;
+  }
+  return undefined;
+}
+
+let cachedClosure: string[] | undefined;
+
+/**
+ * The Workers' module closure: every tracked source file under the roots, and
+ * every source file they import, transitively. Repository-relative and sorted.
+ * JSON is not walked. External packages (hono, pg, node:*, cloudflare:workers)
+ * are not walked either.
+ */
+export function workerSqlFiles(): string[] {
+  if (cachedClosure !== undefined) return cachedClosure;
+  const pending = execFileSync("git", ["ls-files", "--", ...ROOTS], { cwd: REPO_ROOT, encoding: "utf8" })
+    .split("\n")
+    .filter(isSource);
+  const found = new Set<string>();
+  while (pending.length > 0) {
+    const file = pending.pop() as string;
+    if (found.has(file)) continue;
+    found.add(file);
+    for (const specifier of importSpecifiers(readFileSync(join(REPO_ROOT, file), "utf8"))) {
+      const target = resolveImport(file, specifier);
+      if (target !== undefined && isSource(target)) pending.push(target);
+    }
+  }
+  cachedClosure = [...found].sort();
+  return cachedClosure;
+}
+
+/** Lints every file in workerSqlFiles(): the rules over each literal, with the exemptions. */
 export function lintWorkerSql(): { problems: string[]; exempt: string[] } {
-  return { problems: [], exempt: [] };
+  const problems: string[] = [];
+  const exempt: string[] = [];
+  for (const file of workerSqlFiles()) {
+    const result = lintSource(file, readFileSync(join(REPO_ROOT, file), "utf8"));
+    problems.push(...result.problems);
+    exempt.push(...result.exempt);
+  }
+  return { problems, exempt };
 }
