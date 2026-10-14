@@ -25,7 +25,7 @@ import {
   type GoldenSuite,
 } from "../fixture.ts";
 import { goldenHeaders } from "../headers.ts";
-import { documentBytes } from "../load.ts";
+import { documentBytes } from "../document-bytes.ts";
 import { goldenBody } from "../replay.ts";
 import { mintAdminToken } from "../tokens.ts";
 import { startLocalMongod } from "./mongod.ts";
