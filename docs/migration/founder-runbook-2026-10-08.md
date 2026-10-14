@@ -119,7 +119,7 @@ shasum -a 256 "$EVID/d4p-role-snapshot.json" "$EVID/d4p-role-diff.json"
 
 - **PASS:** exit 0. Capture the text output (role, membership and privilege
   names and counts only; deferred privileges for absent objects are
-  accepted) and the two SHA-256 lines. Expect 16 manifest roles, including
+  accepted) and the two SHA-256 lines. Expect 18 manifest roles, including
   `erasure_orchestrator`.
 - **FAIL:** stop. Do not drop a provider role. Send the agent only the
   value-free names under `extra_roles`, `extra_memberships`,
