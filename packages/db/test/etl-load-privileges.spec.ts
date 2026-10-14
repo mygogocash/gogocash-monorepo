@@ -89,14 +89,17 @@ describe("etl-load companion SQL static contract", () => {
     expect(DEFAULTS_SQL).toMatch(/Apply as the provider default role/);
   });
 
-  it("closes by REASSIGN OWNED, restoring SET FALSE, then REVOKEing CREATE", () => {
-    expect(CLOSE_SQL).toMatch(/REASSIGN OWNED BY etl_loader TO CURRENT_USER/);
-    expect(CLOSE_SQL).toMatch(
-      /GRANT etl_loader TO CURRENT_USER WITH INHERIT FALSE, SET TRUE, ADMIN TRUE/,
+  it("closes by REASSIGN OWNED under a temporary INHERIT and SET grant it revokes, never ADMIN, then REVOKEing CREATE", () => {
+    const body = stripComments(CLOSE_SQL);
+    expect(body).toMatch(
+      /GRANT etl_loader TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;\s*REASSIGN OWNED BY etl_loader TO CURRENT_USER;\s*REVOKE etl_loader FROM CURRENT_USER;/,
     );
-    expect(CLOSE_SQL).toMatch(
-      /GRANT etl_loader TO CURRENT_USER WITH INHERIT FALSE, SET FALSE, ADMIN TRUE/,
+    // A non-superuser CREATEROLE applier cannot grant ADMIN back to itself (0LP01).
+    expect(body).not.toMatch(/ADMIN TRUE|WITH ADMIN|ADMIN OPTION/i);
+    expect(stripComments(DEFAULTS_SQL)).toMatch(
+      /GRANT etl_loader TO CURRENT_USER WITH INHERIT TRUE, SET FALSE;[\s\S]*ALTER DEFAULT PRIVILEGES FOR ROLE etl_loader[\s\S]*REVOKE etl_loader FROM CURRENT_USER;/,
     );
+    expect(stripComments(DEFAULTS_SQL)).not.toMatch(/ADMIN/i);
     expect(stripComments(CLOSE_SQL).replace(/\s+/g, " ")).toMatch(
       new RegExp(
         `REVOKE CREATE ON SCHEMA ${LOAD_SCHEMAS.join(", ")} FROM etl_loader`,
@@ -216,5 +219,71 @@ describe("etl-load window on PGlite after roles.sql", () => {
               has_table_privilege('bridge_rw', 'sync.checkpoint', 'INSERT') AS ins`,
     );
     expect(rows[0]).toEqual({ sel: true, ins: true });
+  });
+});
+
+// PlanetScale's provider default role is a non-superuser CREATEROLE role:
+// it holds ADMIN, not SET or INHERIT, on the roles it created, and it cannot
+// grant ADMIN back to itself (0LP01). The window above runs as PGlite's
+// superuser, which bypasses both rules, so this block runs the same window as
+// such a creator: roles.sql, open, defaults, a table etl_loader owns, close,
+// roles.sql again (W1 S4a security review I3).
+describe("etl-load window applied by a non-superuser CREATEROLE creator", () => {
+  const CREATOR = "provider_admin";
+  const db = new PGlite();
+
+  const etlMembership = () =>
+    db.query<{ member: string; grantor: string; admin: boolean; inherit: boolean; set: boolean }>(
+      `SELECT m.rolname AS member, g.rolname AS grantor,
+              a.admin_option AS admin, a.inherit_option AS inherit, a.set_option AS set
+         FROM pg_catalog.pg_auth_members AS a
+         JOIN pg_catalog.pg_roles AS r ON r.oid = a.roleid
+         JOIN pg_catalog.pg_roles AS m ON m.oid = a.member
+         JOIN pg_catalog.pg_roles AS g ON g.oid = a.grantor
+        WHERE r.rolname = 'etl_loader'
+        ORDER BY m.rolname, g.rolname`,
+    );
+
+  beforeAll(async () => {
+    await db.exec(`
+      CREATE ROLE ${CREATOR} LOGIN CREATEROLE;
+      DO $$ BEGIN
+        EXECUTE format('ALTER DATABASE %I OWNER TO ${CREATOR}', current_database());
+      END $$;
+    `);
+    await db.exec(`SET ROLE ${CREATOR}`);
+    await execSql(db, ROLES_SQL);
+    await execSql(db, OPEN_SQL);
+    await execSql(db, DEFAULTS_SQL);
+    // The creator holds no SET on etl_loader, so the loader's own table is
+    // created through the superuser, as the loader's login would create it.
+    await db.exec(`RESET ROLE; SET ROLE etl_loader; CREATE TABLE identity.creator_probe (id integer); INSERT INTO identity.creator_probe VALUES (1); RESET ROLE; SET ROLE ${CREATOR};`);
+  });
+  afterAll(async () => {
+    await db.close();
+  });
+
+  it("closes the window: ownership returns to the creator, CREATE is revoked, verify_ro still reads, and the creator's membership ends as it began", async () => {
+    const before = (await etlMembership()).rows;
+    expect(before).toContainEqual({ member: CREATOR, grantor: "postgres", admin: true, inherit: false, set: false });
+
+    await execSql(db, CLOSE_SQL);
+    await execSql(db, ROLES_SQL);
+
+    const { rows: owner } = await db.query<{ tableowner: string }>(
+      `SELECT tableowner FROM pg_catalog.pg_tables WHERE schemaname = 'identity' AND tablename = 'creator_probe'`,
+    );
+    expect(owner[0]!.tableowner).toBe(CREATOR);
+    const { rows: acl } = await db.query<{ schema: boolean; database: boolean }>(
+      `SELECT has_schema_privilege('etl_loader', 'identity', 'CREATE') AS schema,
+              has_database_privilege('etl_loader', current_database(), 'CREATE') AS database`,
+    );
+    expect(acl[0]).toEqual({ schema: false, database: false });
+    expect((await etlMembership()).rows).toEqual(before);
+
+    await db.exec("RESET ROLE; SET ROLE verify_ro");
+    const { rows } = await db.query<{ id: number }>("SELECT id FROM identity.creator_probe");
+    expect(rows).toEqual([{ id: 1 }]);
+    await db.exec(`RESET ROLE; SET ROLE ${CREATOR}`);
   });
 });

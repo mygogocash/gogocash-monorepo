@@ -7,9 +7,12 @@
 -- (object owner only). REVOKE CREATE ends the window.
 --
 -- The provider default role is NOSUPERUSER. REASSIGN OWNED requires the
--- session to be allowed to become both roles. The creator membership is
--- ADMIN TRUE, SET FALSE, so this file briefly sets SET TRUE, reassigns,
--- then restores SET FALSE before roles.sql's drift check runs.
+-- privileges of both roles, and the creator membership is ADMIN TRUE,
+-- INHERIT FALSE, SET FALSE. So this file grants the applier INHERIT and SET
+-- on etl_loader for the reassignment (never ADMIN, which a non-superuser
+-- CREATEROLE role cannot grant back to itself: 0LP01), then revokes that
+-- grant inside the same transaction, so the applier's membership ends as it
+-- began before roles.sql's drift check runs (W1 S4a security review I3).
 --
 -- GRANT SELECT ON ALL TABLES (and USAGE on those schemas, including
 -- raw__*) re-asserts verify_ro read after ownership moves.
@@ -19,9 +22,9 @@
 
 BEGIN;
 
-GRANT etl_loader TO CURRENT_USER WITH INHERIT FALSE, SET TRUE, ADMIN TRUE;
+GRANT etl_loader TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 REASSIGN OWNED BY etl_loader TO CURRENT_USER;
-GRANT etl_loader TO CURRENT_USER WITH INHERIT FALSE, SET FALSE, ADMIN TRUE;
+REVOKE etl_loader FROM CURRENT_USER;
 
 REVOKE CREATE ON SCHEMA app_config, content, engagement, spend, identity, catalog, rewards, money_core, raw, sync FROM etl_loader;
 REVOKE USAGE ON SCHEMA raw, sync FROM etl_loader;
