@@ -83,6 +83,10 @@ Deliberate mutations each fail them: an off-by-one rank, an unknown role read as
 
 `authorizeAdminRequest` also takes an optional `afterSession` check, run between AuthAdminGuard's post-read checks and `assertOperationAllowed`: the admin-api Worker's read-model freshness gate (`apps/admin-api/src/admin/freshness.ts`). The check may be async. It is awaited, so a rejection refuses the request exactly as the same throw does, never an allow. Nest has no such step, so the golden matrix never sets it.
 
+## URL sanitiser and log lines (P1 item 7)
+
+`src/http/url.ts` re-exports `sanitiseLogUrl` and `redactUrl` from `@gogocash/edge-kit`, the one Workers implementation. The kernel keeps no copy, and `test/http/log-line.spec.ts` pins the identity. The 500 and filter log lines use `redactUrl`, which also redacts a `/bot<id>:<secret>` path segment. The envelope `path` keeps `sanitiseLogUrl`, for Nest's bytes. The admin-api deny line uses `redactUrl`. The edge-kit README has the parity proof.
+
 ## Not yet
 
 - Firebase ID tokens (Google x509 certificates).

@@ -7,7 +7,7 @@
 // authorizeAdminRequest (packages/workers-kernel) runs everything from
 // maintenance to RolesGuard; this module gives it the snapshot and the gate.
 import { RouteAnswer, type Route, type RouteContext } from "../../../../packages/workers-kernel/src/http/router.ts";
-import { requestTarget, sanitiseLogUrl } from "../../../../packages/workers-kernel/src/http/url.ts";
+import { redactUrl, requestTarget } from "../../../../packages/workers-kernel/src/http/url.ts";
 import {
   authorizeAdminRequest,
   resolveAccessFromUser,
@@ -95,7 +95,7 @@ export function adminRoute(op: string, handler: AdminHandler, options: AdminRout
         },
       });
       if (result.outcome === "deny") {
-        console.error(`${request.method} ${sanitiseLogUrl(target)} → ${result.status}: ${String(result.body.message)}`);
+        console.error(`${request.method} ${redactUrl(target)} → ${result.status}: ${String(result.body.message)}`);
         return new RouteAnswer(result.status, result.body, result.headers);
       }
       const loaded = session;

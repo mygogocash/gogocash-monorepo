@@ -1,6 +1,8 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
@@ -155,3 +157,36 @@ describe("sanitiseLogUrl: seeded fuzz parity with apps/api", () => {
     }
   });
 });
+
+// No-fork guard (S2b). Each Worker in the packages job's scope takes its
+// sanitiser from edge-kit, so a copy of the logic anywhere in that scope fails
+// here. The listing runs from the repository root, so a wrong working directory
+// fails instead of passing.
+describe("one URL sanitiser in the packages job's Workers", () => {
+  const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
+  const SCOPE = [
+    "apps/admin-api/src",
+    "apps/customer-api/src",
+    "packages/admin-mcp/src",
+    "packages/workers-kernel/src",
+  ];
+  // Two shapes of a re-implemented sanitiser: a split on "=" with a limit of
+  // one, or a literal "=[redacted]" in a template.
+  const COPY = /\.split\(\s*["'`]=["'`]\s*,\s*1\s*\)|=\[redacted\]/;
+
+  it("no Worker source in scope re-implements the sanitiser", () => {
+    const sources = execFileSync("git", ["ls-files", "--", ...SCOPE], { cwd: ROOT, encoding: "utf8" })
+      .split("\n")
+      .filter((path) => /\.(?:ts|mts|js|mjs)$/.test(path) && !/\.(?:spec|test)\.[cm]?[jt]s$/.test(path));
+    expect(sources).toEqual(
+      expect.arrayContaining(["packages/workers-kernel/src/http/url.ts", "apps/admin-api/src/admin/pipeline.ts"]),
+    );
+    const copies = sources.filter((path) => COPY.test(withoutComments(readFileSync(join(ROOT, path), "utf8"))));
+    expect(copies).toEqual([]);
+  });
+});
+
+/** Removes block comments, then line comments that start a line or follow whitespace (so https:// survives). */
+function withoutComments(source: string): string {
+  return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
+}
