@@ -260,6 +260,13 @@ S7 (fence canary, `pg_terminate_backend` from the admin role, `pg_current_wal_in
   declarations; `admin_rw` holds only `EXECUTE` on the entry points. The
   hand-off of ownership is a separate file,
   [`admin-definer-owner.sql`](../../packages/db/roles/admin-definer-owner.sql);
+- `public_fn_owner` (W1 S4b), the NOLOGIN owner of the W1 public reads: the
+  ten SECURITY DEFINER functions the customer-api Worker's seven W1 public
+  routes call. It holds `SELECT` on exactly the 65 `app_config` columns they
+  read, generated from their declarations, and nothing in `sync` or
+  `identity`; `customer_rw` holds only `EXECUTE` on those ten. It is a
+  separate owner so that no admin function's reach becomes `customer_rw`'s.
+  The same hand-off file gives it its functions;
 - the NOLOGIN group `domain_usage`, which every other manifest role joins.
   It holds USAGE on the eight D1 draft schemas and nothing else;
 - the eight D1 draft schemas themselves (`app_config`, `content`,
