@@ -222,7 +222,7 @@ describe("W1_READS (src/ddl/w1-reads.ts)", () => {
       "flashSaleCampaignsMarkets",
       "landingRailsAll",
       "landingRailsByMarket",
-      "offersAnyId",
+      "offersByIds",
     ]);
     expect(new Set(READS.map((read) => read.signature)).size).toBe(15);
     expect(new Set(READS.map((read) => read.body)).size).toBe(15);
@@ -331,11 +331,12 @@ describe("the functions of ddl/draft/w1-reads.sql", () => {
     expect(await sameAnswer(W1_READS.landingRailsByMarket, ["a"])).toBe(2);
   });
 
-  it("offers: one found id, none, and two found ids (LIMIT 1 with no order: both runs find the first written, lowest id)", async () => {
+  it("offers: every found id in id order, none, and the lower-cased ids the Worker sends (W1 S2b)", async () => {
     const [first, second] = [oid("71").toHexString(), oid("72").toHexString()];
-    expect(await sameAnswer(W1_READS.offersAnyId, [[first]])).toBe(1);
-    expect(await sameAnswer(W1_READS.offersAnyId, [["0".repeat(24)]])).toBe(0);
-    expect(await sameAnswer(W1_READS.offersAnyId, [[second, first]])).toBe(1);
+    expect(await sameAnswer(W1_READS.offersByIds, [[first]])).toBe(1);
+    expect(await sameAnswer(W1_READS.offersByIds, [["0".repeat(24)]])).toBe(0);
+    expect(await sameAnswer(W1_READS.offersByIds, [[second, first]])).toBe(2);
+    expect(await sameAnswer(W1_READS.offersByIds, [[]])).toBe(0);
   });
 
   it("refuse what the statement refuses, with its SQLSTATE: a NUL in a text argument (22021) and a text[] argument that is no array (22P02)", async () => {

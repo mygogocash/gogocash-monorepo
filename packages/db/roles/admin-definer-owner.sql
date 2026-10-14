@@ -215,14 +215,14 @@ BEGIN
       REVOKE CREATE ON SCHEMA app_config FROM admin_fn_owner;
     END IF;
   END IF;
-  IF to_regprocedure('catalog.offers__any_id(text[])') IS NOT NULL THEN
-    REVOKE ALL ON FUNCTION catalog.offers__any_id(text[]) FROM PUBLIC;
+  IF to_regprocedure('catalog.offers__by_ids(text[])') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION catalog.offers__by_ids(text[]) FROM PUBLIC;
     IF (SELECT p.proowner FROM pg_catalog.pg_proc AS p
-         WHERE p.oid = to_regprocedure('catalog.offers__any_id(text[])'))
+         WHERE p.oid = to_regprocedure('catalog.offers__by_ids(text[])'))
        <> (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = 'admin_fn_owner') THEN
-      GRANT EXECUTE ON FUNCTION catalog.offers__any_id(text[]) TO admin_rw;
+      GRANT EXECUTE ON FUNCTION catalog.offers__by_ids(text[]) TO admin_rw;
       GRANT CREATE ON SCHEMA catalog TO admin_fn_owner;
-      ALTER FUNCTION catalog.offers__any_id(text[]) OWNER TO admin_fn_owner;
+      ALTER FUNCTION catalog.offers__by_ids(text[]) OWNER TO admin_fn_owner;
       REVOKE CREATE ON SCHEMA catalog FROM admin_fn_owner;
     END IF;
   END IF;
@@ -256,7 +256,7 @@ BEGIN
             ('app_config.flash_sale_campaigns__admin_list_markets(text[])', true),
             ('app_config.landingrailconfigs__find_all()', true),
             ('app_config.landingrailconfigs__find_by_market(text)', true),
-            ('catalog.offers__any_id(text[])', true)
+            ('catalog.offers__by_ids(text[])', true)
          ) AS d (signature, definer)
     LEFT JOIN pg_catalog.pg_proc AS p ON p.oid = to_regprocedure(d.signature)
     LEFT JOIN LATERAL (

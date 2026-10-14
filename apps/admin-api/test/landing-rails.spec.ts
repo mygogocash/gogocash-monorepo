@@ -5,9 +5,10 @@ import { BSON, BSONSymbol, Decimal128, Int32, ObjectId } from "mongodb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // GET /admin/landing-rails over HTTP, through the admin pipeline and the app,
-// on PGlite (W1 S2 op 17, lane 17a). Nest's answers for the 200s come from its
-// own getLandingRails, evaluated from source (see landing-rails-parity.spec.ts),
-// never from the port.
+// on PGlite (W1 S2 op 17, lanes 17a and 17b). Nest's answers for the 200s come
+// from its own getLandingRails, evaluated from source (see
+// landing-rails-parity.spec.ts), never from the port; a found offer's JSON is
+// what real Mongoose 9.9.5 printed for the same document (W1 S2b probe).
 
 import type { GoldenAdminAuth } from "../../../packages/api-contract-golden/src/index.ts";
 import { W1_READS } from "../../../packages/db/src/ddl/w1-reads.ts";
@@ -15,7 +16,7 @@ import { HQ_ACCESS, isHqCountrySet, clampRequestedMarket, type AdminGeoAccess } 
 import type { SqlClient, SqlParam } from "../../../packages/workers-kernel/src/sql.ts";
 import * as nestRail from "../../api/src/offer/landing-rail.contract.ts";
 import * as nestTop from "../../api/src/offer/top-brand.contract.ts";
-import { LANDING_RAILS_OP, landingRailsRoute, LEGACY_RAILS_SQL, MARKET_RAILS_SQL, OFFERS_NOT_PORTED } from "../src/w1/landing-rails.ts";
+import { LANDING_RAILS_OP, landingRailsRoute, LEGACY_RAILS_SQL, MARKET_RAILS_SQL, OFFER_JSON } from "../src/w1/landing-rails.ts";
 import { bearer, callAdmin, SESSION_AND_MAINTENANCE_ENV } from "./support/admin-kit.ts";
 import { adminDatabase, type AdminDatabase } from "./support/database.ts";
 
@@ -24,7 +25,7 @@ const etag = requireFromHere("etag") as (body: Buffer, options: { weak: boolean 
 
 const NOW_MS = Date.parse("2026-10-01T03:04:05.678Z");
 const NOW_ISO = new Date(NOW_MS).toISOString();
-const ROUTES = [landingRailsRoute(OFFERS_NOT_PORTED)];
+const ROUTES = [landingRailsRoute(OFFER_JSON)];
 const LR = "/admin/landing-rails";
 const EMPTY_BODY = '{"rails":[],"items":[],"maxRails":12,"maxBrands":16}';
 
@@ -171,8 +172,19 @@ const nest = new Function(
   getLandingRails: (this: unknown, market?: string, access?: AdminGeoAccess) => Promise<unknown>;
 };
 
+/**
+ * A found offer as Nest holds it: what real Mongoose 9.9.5 printed for the
+ * stored document (its toJSON), and the cast values the label reads.
+ */
+type HydratedOffer = { readonly id: string; readonly json: string; readonly commission_store?: unknown; readonly commissions?: unknown };
+
 /** Nest's answer to GET /admin/landing-rails for `docs`, as the body text Express sends. */
-async function nestBody(docs: readonly Record<string, unknown>[], market: string | undefined, access: AdminGeoAccess): Promise<string> {
+async function nestBody(
+  docs: readonly Record<string, unknown>[],
+  market: string | undefined,
+  access: AdminGeoAccess,
+  offers: readonly HydratedOffer[] = [],
+): Promise<string> {
   const stored = docs.map((document) => BSON.deserialize(BSON.serialize(document)) as Record<string, unknown>);
   const self = {
     resolveMerchandisingMarket: nest.resolveMerchandisingMarket,
@@ -182,8 +194,15 @@ async function nestBody(docs: readonly Record<string, unknown>[], market: string
         return { lean: () => ({ exec: async () => rows }) };
       },
     },
-    // No offer is stored in these specs: every id finds nothing, as the 200s here expect.
-    offerModel: { find: () => ({ exec: async () => [] }) },
+    // find({ _id: { $in } }) with an ObjectId cast: any case of the hex finds the offer.
+    offerModel: {
+      find: (filter: { _id: { $in: string[] } }) => ({
+        exec: async () =>
+          offers
+            .filter((offer) => filter._id.$in.some((id) => id.toLowerCase() === offer.id))
+            .map((offer) => ({ _id: { toString: () => offer.id }, commission_store: offer.commission_store, commissions: offer.commissions, toJSON: () => JSON.parse(offer.json) as unknown })),
+      }),
+    },
   };
   return JSON.stringify(await nest.getLandingRails.call(self, market, access));
 }
@@ -209,6 +228,15 @@ const REALISTIC: Record<string, unknown>[] = [
   rail(5, { railId: "legacy", position: new Int32(4), brands: [{ offerId: H(8) }] }),
   rail(6, { railId: "nullmarket", market: null, position: new Int32(5) }),
 ];
+
+/** H9's offer, and what real Mongoose 9.9.5 printed for it (plans/s2b/probe/oracle.cjs, TZ=UTC). */
+const H9_OFFER = { _id: new ObjectId(E(1)), offer_name: "Synthetic offer", commission_store: 5, createdAt: new Date(NOW_MS), __v: 0 };
+const H9_HYDRATED: HydratedOffer = {
+  id: E(1),
+  commission_store: 5,
+  commissions: [],
+  json: '{"merchant_domains":[],"is_require_approval":0,"tracking_period_mode":"auto","flow_type":"three_step","marketplace_store_offer":false,"countries_iso":[],"commissions":[],"special_commissions":[],"extra_point":1,"product_type":[],"upsize_start_date":null,"upsize_end_date":null,"upsize_start_time":null,"upsize_end_time":null,"upsize_special_commission":null,"upsize_max_cap":null,"source":"involve","partner_availability":"unknown","partner_last_sync_state":"never","affiliate_network_id":null,"deeplink_store_id":null,"status":"approved","is_global":false,"is_platform":false,"_id":"650100000000000000000001","offer_name":"Synthetic offer","commission_store":5,"createdAt":"2026-10-01T03:04:05.678Z","__v":0,"competitor_rates":[]}',
+};
 
 // ------------------------------------------------------------------ H1–H4: empty, scope, legacy
 
@@ -308,25 +336,29 @@ describe("the offers a rail names", () => {
     expect(database.sql.statements.some((text) => text.includes("catalog.offers"))).toBe(false);
   });
 
-  it("H9: a rail naming an offer stored in catalog.offers: 503 Service Unavailable, and the unportable line", async () => {
+  it("H9: a rail naming an offer stored in catalog.offers: 200, the item printed as Nest's Mongoose prints it, and its live cashback", async () => {
     await admin(HQ_VIEWER, { role: "viewer", scope: { kind: "hq" } });
-    await database.load("offers", { _id: new ObjectId(E(1)), offer_name: "Synthetic offer", commission_store: 5, createdAt: new Date(NOW_MS), __v: 0 });
-    await database.load("landingrailconfigs", rail(31, { railId: "held", market: "TH", position: 0, brands: [{ offerId: E(1) }] }));
+    await database.load("offers", H9_OFFER);
+    const rails = [rail(31, { railId: "held", market: "TH", position: 0, brands: [{ offerId: E(1), cashback: "1%" }] })];
+    for (const document of rails) await database.load("landingrailconfigs", document);
     await database.bridgeGroup();
     const response = await call(`${LR}?market=TH`, as(HQ_VIEWER));
-    expect(response.status).toBe(503);
-    expect(JSON.parse(response.text)).toMatchObject({ statusCode: 503, message: "Service Unavailable" });
-    expect(logged()).toContain("landing_rails_unportable offer-json-not-ported");
+    expect(response.status).toBe(200);
+    expect(response.text).toBe(await nestBody(rails, "TH", HQ_ACCESS, [H9_HYDRATED]));
+    expect(JSON.parse(response.text)).toMatchObject({ rails: [{ brandsDesktop: [{ offerId: E(1), cashback: "5%" }] }] });
   });
 
-  it("H10: the same offer named in upper-case hex: 503, since a row was found", async () => {
+  it("H10: an offer named only in upper-case hex: 200, found but never printed (Nest keys its map by String(_id))", async () => {
     await admin(HQ_VIEWER, { role: "viewer", scope: { kind: "hq" } });
-    await database.load("offers", { _id: new ObjectId(E(1)), offer_name: "Synthetic offer", commission_store: 5, createdAt: new Date(NOW_MS), __v: 0 });
-    await database.load("landingrailconfigs", rail(32, { railId: "held-upper", market: "TH", position: 0, brands: [{ offerId: E(1).toUpperCase() }] }));
+    const lettered = E(0xabcd);
+    await database.load("offers", { ...H9_OFFER, _id: new ObjectId(lettered) });
+    const rails = [rail(32, { railId: "held-upper", market: "TH", position: 0, brands: [{ offerId: lettered.toUpperCase() }] })];
+    for (const document of rails) await database.load("landingrailconfigs", document);
     await database.bridgeGroup();
     const response = await call(`${LR}?market=TH`, as(HQ_VIEWER));
-    expect(response.status).toBe(503);
-    expect(JSON.parse(response.text)).toMatchObject({ statusCode: 503, message: "Service Unavailable" });
+    expect(response.status).toBe(200);
+    expect(response.text).toBe(await nestBody(rails, "TH", HQ_ACCESS, [{ ...H9_HYDRATED, id: lettered }]));
+    expect(JSON.parse(response.text)).toMatchObject({ items: [], rails: [{ brandsDesktop: [{ offerId: lettered.toUpperCase(), cashback: "" }] }] });
   });
 
   it("H11: ids that find nothing: 200, every cashback empty, and no items", async () => {
@@ -338,6 +370,52 @@ describe("the offers a rail names", () => {
     const body = JSON.parse(response.text) as { rails: { brandsDesktop: { cashback: string }[] }[]; items: unknown[] };
     expect(body.rails[0]!.brandsDesktop.map((entry) => entry.cashback)).toEqual(["", ""]);
     expect(body.items).toEqual([]);
+  });
+
+  it("H21: a found offer holding a value the serializer cannot print exactly (a Date in a String path): 503 and the reason, never a guess", async () => {
+    await admin(HQ_VIEWER, { role: "viewer", scope: { kind: "hq" } });
+    await database.load("offers", { _id: new ObjectId(E(21)), offer_name: new Date(NOW_MS), offer_id: new Int32(21) });
+    await database.load("landingrailconfigs", rail(40, { railId: "tz", market: "TH", position: 0, brands: [{ offerId: E(21) }] }));
+    await database.bridgeGroup();
+    const response = await call(`${LR}?market=TH`, as(HQ_VIEWER));
+    expect(response.status).toBe(503);
+    expect(JSON.parse(response.text)).toEqual({ statusCode: 503, message: "Service Unavailable", timestamp: NOW_ISO, path: "/admin/landing-rails?market=[redacted]" });
+    expect(logged()).toContain("landing_rails_unportable date-in-string-path");
+  });
+
+  it("H22: a found offer the driver refuses (invalid UTF-8) answers 500 even beside an unportable one: the driver reads every document first", async () => {
+    await admin(HQ_VIEWER, { role: "viewer", scope: { kind: "hq" } });
+    await database.load("offers", { _id: new ObjectId(E(22)), offer_name: new Date(NOW_MS) });
+    await database.load(
+      "offers",
+      doc(el("_id", new ObjectId(E(23))), el("offer_name", "refused"), concat(Uint8Array.of(0x02), utf8.encode("notes"), Uint8Array.of(0), str(INVALID_UTF8))),
+    );
+    await database.load("landingrailconfigs", rail(41, { railId: "both", market: "TH", position: 0, brands: [{ offerId: E(22) }, { offerId: E(23) }] }));
+    await database.bridgeGroup();
+    const response = await call(`${LR}?market=TH`, as(HQ_VIEWER));
+    expect(response.status).toBe(500);
+    expect(JSON.parse(response.text)).toMatchObject({ statusCode: 500, message: "Internal server error" });
+  });
+
+  it("H23: an unportable offer named only in upper case is never serialized: 200, as in Nest, where it is found and never read", async () => {
+    await admin(HQ_VIEWER, { role: "viewer", scope: { kind: "hq" } });
+    await database.load("offers", { _id: new ObjectId(E(0xabce)), offer_name: new Date(NOW_MS) });
+    const rails = [rail(42, { railId: "upper-only", market: "TH", position: 0, brands: [{ offerId: E(0xabce).toUpperCase() }] })];
+    for (const document of rails) await database.load("landingrailconfigs", document);
+    await database.bridgeGroup();
+    const response = await call(`${LR}?market=TH`, as(HQ_VIEWER));
+    expect(response.status).toBe(200);
+    expect(response.text).toBe(await nestBody(rails, "TH", HQ_ACCESS));
+  });
+
+  it("H24: a found offer stored as a DBRef-shaped document: 503, since the driver hands Mongoose a DBRef, not the offer", async () => {
+    await admin(HQ_VIEWER, { role: "viewer", scope: { kind: "hq" } });
+    await database.load("offers", doc(el("_id", new ObjectId(E(25))), el("$ref", "offers"), el("$id", new ObjectId(E(26)))));
+    await database.load("landingrailconfigs", rail(43, { railId: "dbref", market: "TH", position: 0, brands: [{ offerId: E(25) }] }));
+    await database.bridgeGroup();
+    const response = await call(`${LR}?market=TH`, as(HQ_VIEWER));
+    expect(response.status).toBe(503);
+    expect(logged()).toContain("landing_rails_unportable root-dbref");
   });
 });
 

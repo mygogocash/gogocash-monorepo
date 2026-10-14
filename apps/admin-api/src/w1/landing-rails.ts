@@ -17,13 +17,15 @@
 //   sortLandingRails sorts stably. The driver deserializes each returned
 //   document whole, so its refusals answer 500.
 // - Offers: find({ _id: { $in } }).exec() returns HYDRATED Offer documents.
-//   items holds their toJSON(), and cashback their cast values. The Offer
-//   serializer is lane 17b. Until it is injected, a found offer answers 503
-//   (LandingRailOffers seam). Ids that find nothing answer exactly.
+//   items holds their toJSON(), and cashback their cast values: OFFER_JSON
+//   reads the rows (./offer-row.ts) and serializes each as Nest prints it
+//   (./offer-json.ts, W1 S2b). A value it cannot reproduce exactly answers
+//   503; Mongoose-written offers hold none (apps/admin-api/README.md gap 13).
 // - An offer id Mongoose cannot cast to an ObjectId is its CastError: 500,
 //   before any offer read.
 // - Statements: the rail reads and the offer lookup are the SECURITY DEFINER
-//   functions W1_READS.landingRailsAll, .landingRailsByMarket and .offersAnyId
+//   functions W1_READS.landingRailsAll and .landingRailsByMarket, and
+//   W1_READS.offersByIds through ./offer-row.ts
 //   (packages/db src/ddl/w1-reads.ts, which holds their text): admin_rw holds
 //   EXECUTE on them and no grant on the tables (W1 Gate-1 Q8).
 import { W1_READS } from "../../../../packages/db/src/ddl/w1-reads.ts";
@@ -54,6 +56,8 @@ import {
   sortLandingRails,
   type LandingRailConfigLike,
 } from "./landing-rails-contract.ts";
+import { OfferNotPortable, serializeHydratedOffer } from "./offer-json.ts";
+import { decodeOfferRow, OFFERS_BY_IDS_SQL, type OfferRow } from "./offer-row.ts";
 
 /**
  * Mongoose's CastError on an offer id in the $in list (500). Its message names
@@ -100,15 +104,30 @@ export interface LandingRailOffers {
   find(sql: SqlClient, ids: readonly string[]): Promise<ReadonlyMap<string, LandingRailOffer>>;
 }
 
-/** Whether any of the ids is a stored offer: at most one row (catalog.offers__any_id). */
-const OFFER_EXISTS_SQL = W1_READS.offersAnyId.call;
-
-/** W1 S2 default: no hydrated-Offer serializer yet (lane 17b). Any offer row for the ids answers 503; none answers exactly. */
-export const OFFERS_NOT_PORTED: LandingRailOffers = {
+/**
+ * The hydrated Offers, as Nest prints them. The driver deserializes every
+ * found document before Mongoose hydrates any, so a row it would refuse
+ * answers 500 before anything answers 503. Only a row some id names in lower
+ * case is serialized: Nest keys its map by String(_id), so an offer named
+ * only in upper case is found, hydrated and never printed.
+ */
+export const OFFER_JSON: LandingRailOffers = {
   async find(sql, ids) {
-    const { rows } = await sql.query<{ id: string }>(OFFER_EXISTS_SQL, [ids.map((id) => id.toLowerCase())]);
-    if (rows.length > 0) unportable("offer-json-not-ported");
-    return new Map();
+    const { rows } = await sql.query<OfferRow>(OFFERS_BY_IDS_SQL, [ids.map((id) => id.toLowerCase())]);
+    const decoded = rows.map(decodeOfferRow);
+    const named = new Set(ids);
+    const found = new Map<string, LandingRailOffer>();
+    for (const offer of decoded) {
+      if (!named.has(offer.id)) continue;
+      if (offer.notPortable !== undefined) unportable(offer.notPortable);
+      try {
+        found.set(offer.id, serializeHydratedOffer(offer.lean));
+      } catch (error) {
+        if (error instanceof OfferNotPortable) unportable(error.reason);
+        throw error;
+      }
+    }
+    return found;
   },
 };
 
@@ -335,7 +354,7 @@ export async function getLandingRails(
   };
 }
 
-/** GET /admin/landing-rails. `offers` is OFFERS_NOT_PORTED until lane 17b's OFFER_JSON is injected. */
+/** GET /admin/landing-rails. `offers` is OFFER_JSON; specs may inject another reader. */
 export function landingRailsRoute(offers: LandingRailOffers) {
   return adminRoute(LANDING_RAILS_OP, async ({ env, query, access }) => {
     // Controller order: scope first (admin.controller.ts:625-627), then the service.
