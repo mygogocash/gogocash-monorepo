@@ -19,7 +19,7 @@ import {
   Timestamp,
   UUID,
 } from "mongodb";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // The bridge's own path: Mongo document → data-model toPg → the binder that
 // writes D1 rows (apps/sync-bridge), into the approved draft DDL.
@@ -485,6 +485,31 @@ describe("?country, as Express parses it and the ValidationPipe passes it on", (
     const { response, text } = await get("/app-open-popups?country=VN", { client: failing("app_config.countries") });
     expect(response.status).toBe(200);
     expect(JSON.parse(text).popups.map((p: { id: string }) => p.id)).toEqual(["vn"]);
+  });
+
+  it("logs the SQLSTATE of a failed registry read and nothing else, then answers from the compiled seed", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    // A driver error's message can carry a relation, a row or a host: none of it may reach the log.
+    const refused = Object.assign(new Error("permission denied for function app_config.countries__public_registry (row TH, host db.internal)"), {
+      code: "42501",
+    });
+    const client: SqlClient = {
+      query: (text, params) => (text.includes("app_config.countries") ? Promise.reject(refused) : sql.query(text, params)),
+    };
+    const { response, text } = await get("/app-open-popups?country=VN", { client });
+    expect(response.status).toBe(200);
+    expect(JSON.parse(text).popups.map((p: { id: string }) => p.id)).toEqual(["vn"]);
+    expect(warn.mock.calls).toEqual([["app_open_popups_registry_fallback sqlstate=42501"]]);
+    warn.mockRestore();
+  });
+
+  it("logs sqlstate=none for a failure that carries no SQLSTATE", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { response, text } = await get("/app-open-popups?country=VN", { client: failing("app_config.countries") });
+    expect(response.status).toBe(200);
+    expect(JSON.parse(text).popups.map((p: { id: string }) => p.id)).toEqual(["vn"]);
+    expect(warn.mock.calls).toEqual([["app_open_popups_registry_fallback sqlstate=none"]]);
+    warn.mockRestore();
   });
 });
 

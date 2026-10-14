@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -10,8 +11,10 @@ import { applyForwardPauseSchema } from "../../../apps/sync-bridge/src/apply/own
 import { applyReverseSchema } from "../../../apps/sync-bridge/src/reverse/schema.ts";
 import type { SqlClient, SqlParam, SqlQueryable } from "../../../apps/sync-bridge/src/sql/client.ts";
 import { applySyncSchema } from "../../../apps/sync-bridge/src/state/store.ts";
+import { adminSessionSql } from "../src/ddl/admin-session.ts";
 import { main } from "../src/cli/generate-admin-definers.ts";
-import { W1_PUBLIC_READS } from "../src/ddl/w1-public-reads.ts";
+import { W1_PUBLIC_READS, w1PublicReadsSql } from "../src/ddl/w1-public-reads.ts";
+import { w1ReadSql, w1ReadsSql } from "../src/ddl/w1-reads.ts";
 import {
   ADMIN_FUNCTION_OWNER,
   ADMIN_READ_MODEL,
@@ -445,7 +448,93 @@ describe("the generated artefacts (src/roles/admin-definer-grants.ts)", () => {
     }
     expect(Object.keys(PUBLIC_OWNER_GRANTS.columns).filter((relation) => !relation.startsWith("app_config."))).toEqual([]);
     expect(PUBLIC_OWNER_GRANTS.columns["app_config.market_app_chrome"]).toEqual(expect.not.arrayContaining(["updated_at", "updated_by"]));
-    expect(PUBLIC_OWNER_GRANTS.columns["app_config.flash_sale_campaigns"]).toEqual(expect.not.arrayContaining(["createdAt", "updatedAt"]));
+    expect(PUBLIC_OWNER_GRANTS.columns["app_config.flash_sale_campaigns"]).toEqual(expect.not.arrayContaining(["createdAt", "updatedAt", "created_by", "updated_by"]));
+    expect(PUBLIC_OWNER_GRANTS.columns["app_config.auth_provider_availability"]).toEqual(expect.not.arrayContaining(["updated_at", "updated_by"]));
+  });
+
+  // The reviewed set, copied once: a column added to or dropped from the public read model fails here, before review.
+  it("pin public_fn_owner's columns to the reviewed set, relation by relation and column by column", () => {
+    expect(ownerGrantManifest(PUBLIC_READ_MODEL).columns).toEqual({
+      "app_config.countries": [
+        "id",
+        "iso2",
+        "name",
+        "timezone",
+        "locale_ids_ejson",
+        "payout_rails_ejson",
+        "fee_lane",
+        "updated_at",
+        "updated_by",
+        "_null_present",
+        "_extra_ejson",
+        "_extra_bson",
+      ],
+      "app_config.market_home_layout": [
+        "id",
+        "market",
+        "_extra",
+        "_extra_bson",
+        "modules",
+        "modules_state",
+        "updated_at",
+        "updated_by",
+        "_extra_ejson",
+      ],
+      "app_config.auth_provider_availability": [
+        "id",
+        "platform",
+        "provider",
+        "market",
+        "enabled",
+        "_extra",
+        "_extra_ejson",
+        "_extra_bson",
+      ],
+      "app_config.app_open_popup_sets": [
+        "id",
+        "market",
+        "popups_ejson",
+        "popups_state",
+        "_extra",
+        "_extra_ejson",
+        "_extra_bson",
+        "key",
+      ],
+      "app_config.floating_widget_sets": [
+        "id",
+        "key",
+        "widgets_state",
+        "widgets_ejson",
+        "_extra_ejson",
+        "_extra_bson",
+      ],
+      "app_config.market_app_chrome": [
+        "id",
+        "market",
+        "slot",
+        "destination",
+        "badge",
+        "_null_present",
+        "_extra_ejson",
+        "_extra_bson",
+      ],
+      "app_config.flash_sale_campaigns": [
+        "id",
+        "market",
+        "enabled",
+        "title",
+        "subtitle",
+        "starts_at",
+        "ends_at",
+        "appearance_ejson",
+        "appearance_state",
+        "items_ejson",
+        "items_state",
+        "_extra",
+        "_extra_ejson",
+        "_extra_bson",
+      ],
+    });
   });
 
   it("hand off each owned function once, to its own read model's owner, in one transaction, with no dynamic SQL, no ADMIN and every temporary grant revoked", () => {
@@ -463,9 +552,11 @@ describe("the generated artefacts (src/roles/admin-definer-grants.ts)", () => {
     ]);
     const body = statements[3]!;
     // The closing check names the privilege it tests; no statement is built from text.
+    // The privilege names the closing check tests are literals ('EXECUTE' and its message); nothing else may name one.
     const withoutPrivilegeNames = code
       .replace(/\bGRANT EXECUTE ON FUNCTION\b/g, "")
-      .replace(/\bhas_function_privilege\('public', p\.oid, 'EXECUTE'\)/g, "");
+      .replace(/\bhas_function_privilege\('public', p\.oid, 'EXECUTE'\)/g, "")
+      .replace(/'EXECUTE[^']*'/g, "");
     for (const forbidden of [/\bEXECUTE\b/i, /\bformat\s*\(/i, /\bADMIN\b/i, /\bSET\s+ROLE\b/i, /\bSECURITY\b/i, /\bPASSWORD\b/i, /\bDROP\b/i]) {
       expect(withoutPrivilegeNames, String(forbidden)).not.toMatch(forbidden);
     }
@@ -500,19 +591,28 @@ describe("the generated artefacts (src/roles/admin-definer-grants.ts)", () => {
     expect(body.match(/GRANT EXECUTE ON FUNCTION [^;]+ TO customer_rw;/g)).toHaveLength(PUBLIC_ENTRY_POINTS.length);
   });
 
-  it("close with one check that lists every owned function once, with its declared prosecdef and its own read model's owner", () => {
+  it("close with one check that lists every owned function once, with its declared definer flag, owner, callers, language and body md5", () => {
     expect(CHECK).toMatch(/RAISE EXCEPTION 'definer hand-off: not as declared: %'/);
     for (const { model, fn } of ALL_OWNED) {
-      expect(CHECK.split(`('${fn.signature}', ${fn.definer}, '${model.owner}')`).length - 1, fn.signature).toBe(1);
+      const callers = `ARRAY[${fn.callers.map((caller) => `'${caller}'`).join(", ")}]::text[]`;
+      const md5 = createHash("md5").update(fn.body).digest("hex");
+      expect(CHECK.split(`('${fn.signature}', ${fn.definer}, '${model.owner}', ${callers}, '${fn.language}', '${md5}')`).length - 1, fn.signature).toBe(1);
     }
-    expect(CHECK.match(/\('[^']*', (?:true|false), '[^']*'\)/g)).toHaveLength(27);
+    expect(CHECK.match(/\('[^']*', (?:true|false), '[^']*', ARRAY\[[^\]]*\]::text\[\], '(?:sql|plpgsql)', '[0-9a-f]{32}'\)/g)).toHaveLength(27);
     expect(CHECK).toContain(`ARRAY['search_path=${DEFINER_SEARCH_PATH}']`);
     expect(CHECK).toContain(`owned by its read model owner (${OWNER}, ${PUBLIC_OWNER})`);
   });
 
+  it("declare each owned function's body exactly as the draft creates it, so the closing check's md5 is the draft's", () => {
+    const draft = `${adminSessionSql()}\n${w1ReadsSql()}\n${w1PublicReadsSql()}`;
+    for (const { fn } of ALL_OWNED) {
+      expect(draft, fn.signature).toContain(`AS $fn$${fn.body}$fn$;`);
+    }
+  });
+
   it("refuse declarations and read models the grants cannot express exactly", () => {
     const snapshot = ENTRY_POINTS[0]!;
-    const helper: DefinerFunction = { signature: "identity.h(bytea)", definer: false, callers: [], reads: {} };
+    const helper: DefinerFunction = { signature: "identity.h(bytea)", definer: false, callers: [], language: "plpgsql", body: "\nBEGIN\n  RETURN true;\nEND;\n", reads: {} };
     const adminWith = (functions: readonly DefinerFunction[]): DefinerReadModel => ({ ...ADMIN_READ_MODEL, functions });
     expect(() => generateAdminDefinerGrantSql([])).toThrow(/no owned function/);
     expect(() => generateAdminDefinerGrantSql([snapshot, snapshot])).toThrow(/declared twice/);
@@ -536,6 +636,34 @@ describe("the generated artefacts (src/roles/admin-definer-grants.ts)", () => {
     expect(() => generateDefinerOwnerSql([ADMIN_READ_MODEL, { ...PUBLIC_READ_MODEL, functions: [...PUBLIC_OWNED, shared] }])).toThrow(
       new RegExp(`${escape(shared.signature)} is declared in two read models`),
     );
+  });
+
+  it("refuse a name that is not a plain identifier, a reserved or pg_ role, an owner that is a caller, and a marker that is not upper-case letters", () => {
+    const withReads = (reads: DefinerFunction["reads"]): DefinerFunction => ({
+      signature: "identity.h(bytea)",
+      definer: false,
+      callers: [],
+      language: "plpgsql",
+      body: "\nBEGIN\n  RETURN true;\nEND;\n",
+      reads,
+    });
+    // A camelCase column stays allowed (createdAt is declared by the flash-sale read).
+    expect(() => functionOwnerGrantManifest([withReads({ "app_config.flash_sale_campaigns": ["createdAt", "_extra_bson"] })])).not.toThrow();
+    expect(() => functionOwnerGrantManifest([withReads({ "identity.user-admins": ["id"] })])).toThrow(/is not schema\.table/);
+    expect(() => functionOwnerGrantManifest([withReads({ "identity.useradmins": ["bad column"] })])).toThrow(/is not a plain identifier/);
+    expect(() => functionOwnerGrantManifest([withReads({ "identity.useradmins": ["email;DROP"] })])).toThrow(/is not a plain identifier/);
+    for (const role of ["public", "current_user", "session_user", "current_role", "pg_monitor"]) {
+      expect(() => generateDefinerGrantSql({ ...PUBLIC_READ_MODEL, owner: role }), `owner ${role}`).toThrow(/is not a role name/);
+      expect(() => generateDefinerGrantSql({ ...PUBLIC_READ_MODEL, caller: role as never }), `caller ${role}`).toThrow(/is not a role name/);
+    }
+    // An owner is never any model's caller, and a model is not its own owner and caller.
+    expect(() => generateDefinerOwnerSql([ADMIN_READ_MODEL, { ...PUBLIC_READ_MODEL, owner: "admin_rw" }])).toThrow(/admin_rw is a read model's caller/);
+    expect(() => generateDefinerOwnerSql([{ ...ADMIN_READ_MODEL, owner: "customer_rw" }, PUBLIC_READ_MODEL])).toThrow(/customer_rw is a read model's caller/);
+    expect(() => generateDefinerGrantSql({ ...PUBLIC_READ_MODEL, owner: "customer_rw" })).toThrow(/customer_rw is both owner and caller/);
+    // The marker is upper-case letters, as roles.sql's markers are.
+    for (const marker of ["admin", "ADMIN 1", "PUBLIC_X", ""]) {
+      expect(() => generateDefinerGrantSql({ ...ADMIN_READ_MODEL, marker } as DefinerReadModel), JSON.stringify(marker)).toThrow(/is not a marker/);
+    }
   });
 });
 
@@ -812,7 +940,15 @@ describe("the hand-off's closing check, with the non-superuser creator applying 
   });
 
   it("names a declared function that does not exist yet in a WARNING, its only notice, and commits the rest", async () => {
-    const absent: DefinerFunction = { signature: "app_config.countries__not_created_yet(text)", definer: true, callers: ["admin_rw"], probe: ["TH"], reads: {} };
+    const absent: DefinerFunction = {
+      signature: "app_config.countries__not_created_yet(text)",
+      definer: true,
+      callers: ["admin_rw"],
+      language: "sql",
+      body: "\nSELECT 1\n",
+      probe: ["TH"],
+      reads: {},
+    };
     const notices: string[] = [];
     await as(built.db, CREATOR, () =>
       built.db.exec(generateDefinerOwnerSql([{ ...ADMIN_READ_MODEL, functions: [...ADMIN_READ_MODEL.functions, absent] }, PUBLIC_READ_MODEL]), {
@@ -856,6 +992,43 @@ describe("the hand-off's closing check, with the non-superuser creator applying 
     await expect(runCheck()).resolves.toBeUndefined();
     expect(await catalog(built.db)).toEqual(built.second);
   });
+
+  // A role other than the owner and the declared callers may not EXECUTE a function either: the reviewer's
+  // reproduction (admin_rw granted EXECUTE on a public read) committed silently before this check.
+  it.each([
+    // The reviewer's reproduction: admin_rw, another model's caller, granted EXECUTE on a public read.
+    { what: "another read model's caller", signature: "app_config.flash_sale_campaigns__public_current(text, text, text)", grantee: "admin_rw" },
+    { what: "a role that is neither owner nor caller", signature: ENTRY, grantee: "shadow_ro" },
+  ])("raises when $what holds EXECUTE on a function, and psql rolls the hand-off back", async ({ signature, grantee }) => {
+    await built.db.exec(`GRANT EXECUTE ON FUNCTION ${signature} TO ${grantee}`);
+    const before = await catalog(built.db);
+    await expect(handOff()).rejects.toMatchObject(raised(`${signature} (EXECUTE granted to ${grantee})`));
+    expect(await catalog(built.db)).toEqual(before);
+    await built.db.exec(`REVOKE EXECUTE ON FUNCTION ${signature} FROM ${grantee}`);
+    await expect(runCheck()).resolves.toBeUndefined();
+    expect(await catalog(built.db)).toEqual(built.second);
+  });
+
+  // The body is md5-checked: CREATE OR REPLACE keeps the owner and the ACL, so only the body check can see the change.
+  it("raises when a body is replaced under the same signature and flags, and the hand-off does not restore it", async () => {
+    const read = W1_PUBLIC_READS.countriesList;
+    const replace = (body: string) => w1ReadSql({ ...read, body }).replace("CREATE FUNCTION", "CREATE OR REPLACE FUNCTION");
+    // One byte more in the body: the same statement, a different prosrc.
+    await built.db.exec(replace(`${read.body} `));
+    await expect(runCheck()).rejects.toMatchObject(raised(`${read.signature} (body is not as declared)`));
+    await expect(handOff()).rejects.toMatchObject(raised(`${read.signature} (body is not as declared)`));
+    await built.db.exec(replace(read.body));
+    await expect(runCheck()).resolves.toBeUndefined();
+    expect(await catalog(built.db)).toEqual(built.second);
+  });
+
+  // A declared language is checked against pg_proc.prolang: the helper is PL/pgSQL, so a declaration that says sql must raise.
+  it("raises when a declared language is not the one the function is written in, and the hand-off raises the same way", async () => {
+    const declared = ADMIN_READ_MODEL.functions.map((fn) => (fn.signature === HELPER ? { ...fn, language: "sql" as const } : fn));
+    const ownerSql = generateDefinerOwnerSql([{ ...ADMIN_READ_MODEL, functions: declared }, PUBLIC_READ_MODEL]);
+    await expect(as(built.db, CREATOR, () => applyAsPsql(built.db, ownerSql))).rejects.toMatchObject(raised(`${HELPER} (language plpgsql is not sql)`));
+    expect(await catalog(built.db)).toEqual(built.second);
+  });
 });
 
 // Until W1 S4a's lane B adds the W1 reads, every owned function lives in
@@ -863,10 +1036,18 @@ describe("the hand-off's closing check, with the non-superuser creator applying 
 // owner reaches only through domain_usage) through the same generated
 // artefacts, as the non-superuser creator: the shape the W1 reads take.
 describe("a W1-shaped read in app_config, handed off by the non-superuser creator", () => {
+  // The body is one constant: the declaration and the CREATE FUNCTION below carry the same text.
+  const SAMPLE_BODY = `
+      SELECT c.iso2 FROM app_config.countries AS c
+       WHERE c.iso2 IS DISTINCT FROM $1
+       ORDER BY c.iso2 COLLATE "C", c.id COLLATE "C"
+    `;
   const SAMPLE: DefinerFunction = {
     signature: "app_config.countries__owner_handoff_sample(text)",
     definer: true,
     callers: ["admin_rw"],
+    language: "sql",
+    body: SAMPLE_BODY,
     probe: ["ZZ"],
     reads: { "app_config.countries": ["id", "iso2"] },
   };
@@ -875,11 +1056,7 @@ describe("a W1-shaped read in app_config, handed off by the non-superuser creato
     CREATE FUNCTION app_config.countries__owner_handoff_sample(text) RETURNS TABLE (iso2 text)
       LANGUAGE sql STABLE SECURITY DEFINER
       SET search_path = pg_catalog, pg_temp
-    AS $fn$
-      SELECT c.iso2 FROM app_config.countries AS c
-       WHERE c.iso2 IS DISTINCT FROM $1
-       ORDER BY c.iso2 COLLATE "C", c.id COLLATE "C"
-    $fn$;
+    AS $fn$${SAMPLE_BODY}$fn$;
     REVOKE ALL ON FUNCTION app_config.countries__owner_handoff_sample(text) FROM PUBLIC;
     INSERT INTO app_config.countries (id, iso2) VALUES ('64f0c0ffee0000000000b002', 'VN'), ('64f0c0ffee0000000000b001', 'TH');
   `;

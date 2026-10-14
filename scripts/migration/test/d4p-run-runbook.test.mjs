@@ -12,6 +12,7 @@ const RUNBOOK = fileURLToPath(new URL("../../../docs/migration/d4p-run-runbook.m
 const CHECKLIST = fileURLToPath(new URL("../../../docs/migration/d4p-preview-checklist.md", import.meta.url));
 const INDEX = fileURLToPath(new URL("../../../docs/migration/README.md", import.meta.url));
 const G3 = fileURLToPath(new URL("../../../docs/migration/g3-checklist.md", import.meta.url));
+const FOUNDER = fileURLToPath(new URL("../../../docs/migration/founder-runbook-2026-10-08.md", import.meta.url));
 
 const read = (path) => readFileSync(path, "utf8");
 
@@ -113,6 +114,16 @@ test("the D4-P checklist seed omits purge-before-migrate paths", () => {
   assert.match(read(CHECKLIST), /purged-path-present/);
 });
 
+test("section 5 re-applies the ownership hand-off after every roles.sql apply", () => {
+  const section = read(RUNBOOK).slice(read(RUNBOOK).indexOf("## 5. "), read(RUNBOOK).indexOf("## 6. "));
+  const reapply = section.indexOf("-f packages/db/roles/roles.sql");
+  const handOff = section.indexOf("-f packages/db/roles/admin-definer-owner.sql");
+  assert.ok(reapply >= 0, "section 5 re-applies roles.sql");
+  assert.ok(handOff > reapply, "the hand-off follows the roles.sql re-apply, as the same psql form");
+  assert.match(section, /-d "\$PGDATABASE" -f packages\/db\/roles\/admin-definer-owner\.sql/);
+  assert.match(section, /`roles\.sql` grants each caller EXECUTE before ownership moves/);
+});
+
 test("the D4-P checklist counts the manifest's roles and compares privileges", () => {
   const text = read(CHECKLIST);
   // The count follows packages/db/roles/roles.sql: 16 after #3398, 17 since
@@ -135,6 +146,12 @@ test("the D4-P checklist counts the manifest's roles and compares privileges", (
   assert.doesNotMatch(text, /privileges are not compared/);
   assert.match(text, /35621f87297e1dd4/);
   assert.match(text, /Mongo G6 role-plan digest/);
+});
+
+test("the founder runbook's roles:diff PASS names the manifest's role count", () => {
+  const manifest = read(fileURLToPath(new URL("../../../packages/db/roles/roles.sql", import.meta.url)));
+  const roles = manifest.match(/^\s*CREATE ROLE \w+/gm) ?? [];
+  assert.match(read(FOUNDER), new RegExp(`Expect ${roles.length} manifest roles, including`));
 });
 
 
