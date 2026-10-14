@@ -90,7 +90,9 @@ not a blanket per-project cap that would also silence money events.
 Every dashboard/insight/experiment used for a real product or business decision
 must filter on the production environment marker (the `env` property the API
 already stamps on every server-captured event — see `AnalyticsService.capture`,
-which sets `env: RAILWAY_ENVIRONMENT_NAME || NODE_ENV || 'unknown'`) — i.e.
+which sets `env` from `RAILWAY_ENVIRONMENT_NAME`, else `DEPLOY_ENV` on a host that
+is not Railway, else `NODE_ENV`, else `'unknown'`; see
+`apps/api/src/common/platform-identity.ts`) — i.e.
 `env = production` (or the literal Railway environment name used in prod, confirm
 against `RAILWAY_ENVIRONMENT_NAME` at deploy time).
 

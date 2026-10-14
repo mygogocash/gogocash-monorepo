@@ -31,6 +31,10 @@
  * - A conflict never stops a process from booting: the shared boot preflight
  *   logs one warning naming the variables (describeDeployIdentityConflicts),
  *   so a stray DEPLOY_* name cannot take a Railway service down.
+ * - Metadata labels (deployEnvironmentLabel, deployRevisionLabel) are the one
+ *   exception: they gate nothing, so they never fail closed. The Railway name
+ *   when set, else the DEPLOY_* name, else the raw Railway value. A conflict
+ *   keeps Railway's value.
  *
  * Generic metadata (APP_ENV, NODE_ENV, COMMIT_SHA, GIT_COMMIT_SHA,
  * GITHUB_SHA, RAILWAY_ENVIRONMENT) is never read here: those names are
@@ -76,6 +80,41 @@ export function resolveDeployRevision(
   env: Env = process.env,
 ): ResolvedIdentity {
   return dualRead(env.DEPLOY_REVISION, env.RAILWAY_GIT_COMMIT_SHA);
+}
+
+/**
+ * Metadata labels (log, trace and analytics-event labels) read the same pair of
+ * names as the resolvers above under a different rule, because a label gates
+ * nothing. The Railway name wins when set, so a Railway service keeps its
+ * labels byte for byte even with a stray DEPLOY_* name copied onto it. Only
+ * when the Railway name is absent or blank does the DEPLOY_* name label the
+ * telemetry, which is what stops a non-Railway host being labelled from
+ * NODE_ENV. A conflict keeps Railway's value and never blanks a label; the
+ * shared boot preflight already warns about it. With neither name set, the raw
+ * Railway value passes through (blank included), so each caller's own fallback
+ * chain (NODE_ENV, npm_package_version) runs exactly as before.
+ */
+function labelRead(
+  railway: string | undefined,
+  platformNeutral: string | undefined,
+): string | undefined {
+  if (isSet(railway)) return railway;
+  if (isSet(platformNeutral)) return platformNeutral;
+  return railway;
+}
+
+/** RAILWAY_ENVIRONMENT_NAME, else DEPLOY_ENV, for telemetry labels only. */
+export function deployEnvironmentLabel(
+  env: Env = process.env,
+): string | undefined {
+  return labelRead(env.RAILWAY_ENVIRONMENT_NAME, env.DEPLOY_ENV);
+}
+
+/** RAILWAY_GIT_COMMIT_SHA, else DEPLOY_REVISION, for telemetry labels only. */
+export function deployRevisionLabel(
+  env: Env = process.env,
+): string | undefined {
+  return labelRead(env.RAILWAY_GIT_COMMIT_SHA, env.DEPLOY_REVISION);
 }
 
 /**

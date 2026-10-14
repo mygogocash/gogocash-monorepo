@@ -16,6 +16,7 @@ describe('logging.config', () => {
     delete process.env.POSTHOG_LOGS_INCLUDE_DEBUG;
     delete process.env.OTEL_SERVICE_NAME;
     delete process.env.RAILWAY_ENVIRONMENT_NAME;
+    delete process.env.DEPLOY_ENV;
   });
 
   afterAll(() => {
@@ -72,6 +73,41 @@ describe('logging.config', () => {
       if (config.enabled) {
         expect(config.includeDebug).toBe(true);
       }
+    });
+  });
+
+  describe('resolveLoggingConfig > environment label (DEPLOY_ENV, else RAILWAY_ENVIRONMENT_NAME, else NODE_ENV)', () => {
+    beforeEach(() => {
+      process.env.POSTHOG_LOGS_ENABLED = 'true';
+      process.env.POSTHOG_KEY = 'phc_live_token';
+    });
+
+    it('given only DEPLOY_ENV > then environment comes from it', () => {
+      process.env.DEPLOY_ENV = 'preview';
+
+      expect(resolveLoggingConfig()).toMatchObject({
+        enabled: true,
+        environment: 'preview',
+      });
+    });
+
+    it('given DEPLOY_ENV and RAILWAY_ENVIRONMENT_NAME that differ > then environment keeps the Railway value', () => {
+      process.env.DEPLOY_ENV = 'preview';
+      process.env.RAILWAY_ENVIRONMENT_NAME = 'production';
+
+      expect(resolveLoggingConfig()).toMatchObject({
+        enabled: true,
+        environment: 'production',
+      });
+    });
+
+    it('given neither name > then environment falls back to NODE_ENV', () => {
+      process.env.NODE_ENV = 'production';
+
+      expect(resolveLoggingConfig()).toMatchObject({
+        enabled: true,
+        environment: 'production',
+      });
     });
   });
 

@@ -5,6 +5,8 @@
  * enables export. Uses the project token (phc_*), never a personal API key.
  */
 
+import { deployEnvironmentLabel } from '../common/platform-identity';
+
 export type LoggingConfig =
   | { enabled: false }
   | {
@@ -56,7 +58,7 @@ export function resolveLoggingConfig(
     enabled: true,
     serviceName: env.OTEL_SERVICE_NAME?.trim() || 'gogocash-api',
     environment:
-      env.RAILWAY_ENVIRONMENT_NAME?.trim() || env.NODE_ENV?.trim() || 'unknown',
+      deployEnvironmentLabel(env)?.trim() || env.NODE_ENV?.trim() || 'unknown',
     includeDebug: env.POSTHOG_LOGS_INCLUDE_DEBUG === 'true',
     logsEndpoint: resolvePostHogLogsEndpoint(host),
     authorizationHeader: `Bearer ${apiKey}`,

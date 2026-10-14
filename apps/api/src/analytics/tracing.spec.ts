@@ -1,3 +1,4 @@
+import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
 import {
   _resetPostHogTracingForTests,
   startPostHogTracing,
@@ -42,6 +43,8 @@ describe('startPostHogTracing', () => {
     process.env = { ...ORIGINAL };
     delete process.env.POSTHOG_TRACING_ENABLED;
     delete process.env.POSTHOG_KEY;
+    delete process.env.DEPLOY_REVISION;
+    delete process.env.RAILWAY_GIT_COMMIT_SHA;
   });
 
   afterAll(() => {
@@ -81,5 +84,37 @@ describe('startPostHogTracing', () => {
     await shutdownPostHogTracing();
 
     expect(mockShutdown).toHaveBeenCalledTimes(1);
+  });
+
+  describe('service.version (DEPLOY_REVISION, else RAILWAY_GIT_COMMIT_SHA)', () => {
+    const SHA = '0123456789abcdef0123456789abcdef01234567';
+    const OTHER_SHA = 'fedcba9876543210fedcba9876543210fedcba98';
+
+    // resourceFromAttributes is mocked to return its input, so the resource is
+    // the attribute map itself.
+    const serviceVersion = (): unknown => {
+      const options = (NodeTracerProvider as unknown as jest.Mock).mock
+        .calls[0][0] as { resource: Record<string, unknown> };
+      return options.resource['service.version'];
+    };
+
+    it('given only DEPLOY_REVISION > then service.version is that revision', () => {
+      process.env.POSTHOG_TRACING_ENABLED = 'true';
+      process.env.POSTHOG_KEY = 'phc_test';
+      process.env.DEPLOY_REVISION = SHA;
+
+      expect(startPostHogTracing()).toBe(true);
+      expect(serviceVersion()).toBe(SHA);
+    });
+
+    it('given DEPLOY_REVISION and RAILWAY_GIT_COMMIT_SHA that differ > then service.version keeps the Railway value', () => {
+      process.env.POSTHOG_TRACING_ENABLED = 'true';
+      process.env.POSTHOG_KEY = 'phc_test';
+      process.env.DEPLOY_REVISION = SHA;
+      process.env.RAILWAY_GIT_COMMIT_SHA = OTHER_SHA;
+
+      expect(startPostHogTracing()).toBe(true);
+      expect(serviceVersion()).toBe(OTHER_SHA);
+    });
   });
 });

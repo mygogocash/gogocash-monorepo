@@ -25,6 +25,7 @@ import {
   scrubSpanAttributeKey,
   type TracingConfig,
 } from './tracing.config';
+import { deployRevisionLabel } from '../common/platform-identity';
 
 type StartedTracing = {
   provider: NodeTracerProvider;
@@ -69,9 +70,7 @@ export function startPostHogTracing(
     resource: resourceFromAttributes({
       [ATTR_SERVICE_NAME]: config.serviceName,
       [ATTR_SERVICE_VERSION]:
-        env.RAILWAY_GIT_COMMIT_SHA?.trim() ||
-        env.npm_package_version ||
-        '0.0.0',
+        deployRevisionLabel(env)?.trim() || env.npm_package_version || '0.0.0',
       'deployment.environment': config.environment,
     }),
     sampler: new ParentBasedSampler({
