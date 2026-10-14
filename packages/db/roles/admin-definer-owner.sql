@@ -33,10 +33,12 @@
 -- whole file (42501).
 --
 -- Last, before COMMIT, one check reads back every declared function that
--- exists: owned by its read model's owner, no EXECUTE for PUBLIC, SECURITY
--- DEFINER exactly as declared, and an entry point's proconfig exactly
--- search_path=pg_catalog, pg_temp. Any other state raises, and the whole file
--- rolls back. No dynamic SQL: every name is a literal from the declarations.
+-- exists: owned by its read model's owner; no EXECUTE for PUBLIC, nor for any
+-- role but the owner and the declared callers; SECURITY DEFINER exactly as
+-- declared; an entry point's proconfig exactly
+-- search_path=pg_catalog, pg_temp; its language as declared; and the md5 of
+-- its body as declared. Any other state raises, and the whole file rolls back.
+-- No dynamic SQL: every name and every md5 is a literal from the declarations.
 
 BEGIN;
 
@@ -356,43 +358,50 @@ BEGIN
          string_agg(d.signature || ' (' || f.faults || ')', ', ' ORDER BY d.signature) FILTER (WHERE f.faults <> '')
     INTO missing, wrong
     FROM (VALUES
-            ('identity.admin_session_snapshot(text)', true, 'admin_fn_owner'),
-            ('identity.admin_session__envelope_has_extras(bytea)', false, 'admin_fn_owner'),
-            ('app_config.countries__list()', true, 'admin_fn_owner'),
-            ('app_config.countries__registry()', true, 'admin_fn_owner'),
-            ('app_config.countries__registered_codes()', true, 'admin_fn_owner'),
-            ('app_config.market_home_layout__read_market(text)', true, 'admin_fn_owner'),
-            ('app_config.auth_provider_availability__rows()', true, 'admin_fn_owner'),
-            ('app_config.app_open_popup_sets__find_by_market(text)', true, 'admin_fn_owner'),
-            ('app_config.app_open_popup_sets__find_by_key(text)', true, 'admin_fn_owner'),
-            ('app_config.floating_widget_sets__find_by_key(text)', true, 'admin_fn_owner'),
-            ('app_config.market_app_chrome__admin_rows()', true, 'admin_fn_owner'),
-            ('app_config.flash_sale_campaigns__admin_list_all()', true, 'admin_fn_owner'),
-            ('app_config.flash_sale_campaigns__admin_list_market(text)', true, 'admin_fn_owner'),
-            ('app_config.flash_sale_campaigns__admin_list_markets(text[])', true, 'admin_fn_owner'),
-            ('app_config.landingrailconfigs__find_all()', true, 'admin_fn_owner'),
-            ('app_config.landingrailconfigs__find_by_market(text)', true, 'admin_fn_owner'),
-            ('catalog.offers__by_ids(text[])', true, 'admin_fn_owner'),
-            ('app_config.countries__public_list()', true, 'public_fn_owner'),
-            ('app_config.countries__public_registry()', true, 'public_fn_owner'),
-            ('app_config.countries__public_registered_codes()', true, 'public_fn_owner'),
-            ('app_config.market_home_layout__public_read_market(text)', true, 'public_fn_owner'),
-            ('app_config.auth_provider_availability__public_rows()', true, 'public_fn_owner'),
-            ('app_config.app_open_popup_sets__public_find_by_market(text)', true, 'public_fn_owner'),
-            ('app_config.app_open_popup_sets__public_find_by_key(text)', true, 'public_fn_owner'),
-            ('app_config.floating_widget_sets__public_find_by_key(text)', true, 'public_fn_owner'),
-            ('app_config.market_app_chrome__public_rows()', true, 'public_fn_owner'),
-            ('app_config.flash_sale_campaigns__public_current(text, text, text)', true, 'public_fn_owner')
-         ) AS d (signature, definer, owner)
+            ('identity.admin_session_snapshot(text)', true, 'admin_fn_owner', ARRAY['admin_rw']::text[], 'plpgsql', 'a1b3ee9ac8ba39023438cad4fb8ae4e3'),
+            ('identity.admin_session__envelope_has_extras(bytea)', false, 'admin_fn_owner', ARRAY[]::text[], 'plpgsql', '43b1456b089b61010001b652fa880deb'),
+            ('app_config.countries__list()', true, 'admin_fn_owner', ARRAY['admin_rw']::text[], 'sql', '99e9e192c5f567a599726c8bd3c81a0e'),
+            ('app_config.countries__registry()', true, 'admin_fn_owner', ARRAY['admin_rw']::text[], 'sql', '3455c4ebe89121743889267fd7081b63'),
+            ('app_config.countries__registered_codes()', true, 'admin_fn_owner', ARRAY['admin_rw']::text[], 'sql', '3d811020c781309cc852ce862ac89e9e'),
+            ('app_config.market_home_layout__read_market(text)', true, 'admin_fn_owner', ARRAY['admin_rw']::text[], 'sql', 'c540a29bda6ffb51bc842727f96d5172'),
+            ('app_config.auth_provider_availability__rows()', true, 'admin_fn_owner', ARRAY['admin_rw']::text[], 'sql', 'f21d5616fd9a63d3457fc02c2052ca08'),
+            ('app_config.app_open_popup_sets__find_by_market(text)', true, 'admin_fn_owner', ARRAY['admin_rw']::text[], 'sql', '03e6abd946f4495419d2a4f63ec1b038'),
+            ('app_config.app_open_popup_sets__find_by_key(text)', true, 'admin_fn_owner', ARRAY['admin_rw']::text[], 'sql', 'e8607be33523c677f0c1e0e3ec1d072c'),
+            ('app_config.floating_widget_sets__find_by_key(text)', true, 'admin_fn_owner', ARRAY['admin_rw']::text[], 'sql', 'f3daac31038c14ddb5bdfae8a62bf2d8'),
+            ('app_config.market_app_chrome__admin_rows()', true, 'admin_fn_owner', ARRAY['admin_rw']::text[], 'sql', '883bdd6caafb22a7953a4874612c34c4'),
+            ('app_config.flash_sale_campaigns__admin_list_all()', true, 'admin_fn_owner', ARRAY['admin_rw']::text[], 'sql', '0cb55306d1ac28e879ec71d5f778c113'),
+            ('app_config.flash_sale_campaigns__admin_list_market(text)', true, 'admin_fn_owner', ARRAY['admin_rw']::text[], 'sql', '8cbb9848d1d5e9788e88387f9de8af43'),
+            ('app_config.flash_sale_campaigns__admin_list_markets(text[])', true, 'admin_fn_owner', ARRAY['admin_rw']::text[], 'sql', '867b61a6c6f86a7f3f80c1cc79dae1d9'),
+            ('app_config.landingrailconfigs__find_all()', true, 'admin_fn_owner', ARRAY['admin_rw']::text[], 'sql', '621b00bd4677f48b93c06497062b1ae7'),
+            ('app_config.landingrailconfigs__find_by_market(text)', true, 'admin_fn_owner', ARRAY['admin_rw']::text[], 'sql', 'afb129802de5d4684fc6aece8f5162df'),
+            ('catalog.offers__by_ids(text[])', true, 'admin_fn_owner', ARRAY['admin_rw']::text[], 'sql', 'dd8feebb67353ba8313bb0dee0c0c034'),
+            ('app_config.countries__public_list()', true, 'public_fn_owner', ARRAY['customer_rw']::text[], 'sql', '99e9e192c5f567a599726c8bd3c81a0e'),
+            ('app_config.countries__public_registry()', true, 'public_fn_owner', ARRAY['customer_rw']::text[], 'sql', '3455c4ebe89121743889267fd7081b63'),
+            ('app_config.countries__public_registered_codes()', true, 'public_fn_owner', ARRAY['customer_rw']::text[], 'sql', '3d811020c781309cc852ce862ac89e9e'),
+            ('app_config.market_home_layout__public_read_market(text)', true, 'public_fn_owner', ARRAY['customer_rw']::text[], 'sql', 'c540a29bda6ffb51bc842727f96d5172'),
+            ('app_config.auth_provider_availability__public_rows()', true, 'public_fn_owner', ARRAY['customer_rw']::text[], 'sql', 'f21d5616fd9a63d3457fc02c2052ca08'),
+            ('app_config.app_open_popup_sets__public_find_by_market(text)', true, 'public_fn_owner', ARRAY['customer_rw']::text[], 'sql', '03e6abd946f4495419d2a4f63ec1b038'),
+            ('app_config.app_open_popup_sets__public_find_by_key(text)', true, 'public_fn_owner', ARRAY['customer_rw']::text[], 'sql', 'e8607be33523c677f0c1e0e3ec1d072c'),
+            ('app_config.floating_widget_sets__public_find_by_key(text)', true, 'public_fn_owner', ARRAY['customer_rw']::text[], 'sql', 'f3daac31038c14ddb5bdfae8a62bf2d8'),
+            ('app_config.market_app_chrome__public_rows()', true, 'public_fn_owner', ARRAY['customer_rw']::text[], 'sql', '8f9e019b7e08c797608cbd56b22c9b77'),
+            ('app_config.flash_sale_campaigns__public_current(text, text, text)', true, 'public_fn_owner', ARRAY['customer_rw']::text[], 'sql', '9e9a37a8873de8d254d9b42886db45c5')
+         ) AS d (signature, definer, owner, callers, lang, body_md5)
     LEFT JOIN pg_catalog.pg_proc AS p ON p.oid = to_regprocedure(d.signature)
     LEFT JOIN LATERAL (
       SELECT concat_ws('; ',
                CASE WHEN p.proowner IS DISTINCT FROM (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = d.owner)
                     THEN 'owned by ' || pg_catalog.pg_get_userbyid(p.proowner) END,
                CASE WHEN pg_catalog.has_function_privilege('public', p.oid, 'EXECUTE') THEN 'PUBLIC may call it' END,
+               (SELECT 'EXECUTE granted to ' || string_agg(DISTINCT pg_catalog.pg_get_userbyid(a.grantee)::text, ', ' ORDER BY pg_catalog.pg_get_userbyid(a.grantee)::text)
+                  FROM pg_catalog.aclexplode(p.proacl) AS a
+                 WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> 0 AND a.grantee <> p.proowner
+                   AND pg_catalog.pg_get_userbyid(a.grantee)::text <> ALL (d.callers)),
                CASE WHEN p.prosecdef IS DISTINCT FROM d.definer THEN 'prosecdef ' || p.prosecdef END,
                CASE WHEN d.definer AND p.proconfig IS DISTINCT FROM ARRAY['search_path=pg_catalog, pg_temp']
-                    THEN 'proconfig ' || COALESCE(p.proconfig::text, 'unset') END) AS faults
+                    THEN 'proconfig ' || COALESCE(p.proconfig::text, 'unset') END,
+               CASE WHEN p.prolang IS DISTINCT FROM (SELECT l.oid FROM pg_catalog.pg_language AS l WHERE l.lanname = d.lang)
+                    THEN 'language ' || (SELECT l.lanname FROM pg_catalog.pg_language AS l WHERE l.oid = p.prolang) || ' is not ' || d.lang END,
+               CASE WHEN md5(p.prosrc) IS DISTINCT FROM d.body_md5 THEN 'body is not as declared' END) AS faults
        WHERE p.oid IS NOT NULL
     ) AS f ON true;
   IF missing IS NOT NULL THEN
@@ -400,7 +409,7 @@ BEGIN
   END IF;
   IF wrong IS NOT NULL THEN
     RAISE EXCEPTION 'definer hand-off: not as declared: %', wrong
-      USING HINT = 'Each must be owned by its read model owner (admin_fn_owner, public_fn_owner), closed to PUBLIC, prosecdef as declared, and an entry point pinned to search_path=pg_catalog, pg_temp.';
+      USING HINT = 'Each must be owned by its read model owner (admin_fn_owner, public_fn_owner), executable only by its owner and its callers, closed to PUBLIC, prosecdef and language as declared, its body as declared, and an entry point pinned to search_path=pg_catalog, pg_temp.';
   END IF;
 END
 $$;

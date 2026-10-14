@@ -31,10 +31,12 @@
 //   provider default role after roles.sql. It revokes PUBLIC's EXECUTE on
 //   every declared function on each run, and ends with one check over every
 //   model that raises, rolling the file back, unless each function that
-//   exists is owned by its own model's owner, closed to PUBLIC, SECURITY
-//   DEFINER exactly as declared and, for an entry point, pinned to
-//   DEFINER_SEARCH_PATH. The role diff reads neither owners nor PUBLIC's
-//   grants, so this check is what proves the hand-off's result.
+//   exists is owned by its own model's owner, executable by no role but that
+//   owner and its declared callers (PUBLIC included), SECURITY DEFINER exactly
+//   as declared, for an entry point pinned to DEFINER_SEARCH_PATH, written in
+//   its declared language and carrying its declared body (by md5). The role
+//   diff reads neither owners nor PUBLIC's grants, so this check is what
+//   proves the hand-off's result.
 //
 // After the hand-off the applier no longer owns the functions. A non-superuser
 // applier's re-applied GRANT EXECUTE is then refused (42501) and swallowed:
@@ -46,6 +48,8 @@
 // node src/cli/generate-admin-definers.ts writes every artefact; --check
 // fails when one is stale. The CLI and the hand-off file keep their W1 S4a
 // names, which the runbooks cite, though they now cover both read models.
+
+import { createHash } from "node:crypto";
 
 import { ADMIN_SESSION_DEFINERS } from "../ddl/admin-session.ts";
 import { quoteIdent } from "../ddl/identifiers.ts";
@@ -322,18 +326,31 @@ function handOff(fn: DefinerFunction, owner: string): string {
   ].join("\n");
 }
 
+/** The md5 of a function body as md5(pg_proc.prosrc) computes it: the closing check's expected value, emitted as a literal. */
+function bodyMd5(body: string): string {
+  return createHash("md5").update(body, "utf8").digest("hex");
+}
+
 /**
  * The hand-off's closing check: one static query over every model's
- * declarations (each signature, its `definer` flag and its model's owner a
- * literal from the generator, nothing built from catalog text). Every
- * declared function that exists must be owned by its own model's owner,
- * closed to PUBLIC, SECURITY DEFINER exactly when declared so, and, for an
- * entry point, pinned to exactly DEFINER_SEARCH_PATH. Anything else raises,
- * so the whole transaction rolls back; a function not created yet is named
- * in a WARNING.
+ * declarations. Each row is a literal from the generator (the signature, the
+ * `definer` flag, the model's owner, the callers, the language and the md5 of
+ * the body); nothing is built from catalog text. Every declared function that
+ * exists must be owned by its own model's owner, executable by no role but
+ * that owner and its declared callers (PUBLIC included), closed to PUBLIC,
+ * SECURITY DEFINER exactly when declared so, written in its declared language,
+ * carrying its declared body and, for an entry point, pinned to exactly
+ * DEFINER_SEARCH_PATH. Anything else raises, so the whole transaction rolls
+ * back; a function not created yet is named in a WARNING.
  */
 function closingCheck(models: readonly DefinerReadModel[]): string[] {
   const owners = models.map((model) => model.owner).join(", ");
+  const rows = models.flatMap((model) =>
+    model.functions.map(
+      (fn) =>
+        `            ('${fn.signature}', ${fn.definer}, '${model.owner}', ARRAY[${fn.callers.map((caller) => `'${caller}'`).join(", ")}]::text[], '${fn.language}', '${bodyMd5(fn.body)}')`,
+    ),
+  );
   return [
     "DO $$",
     "DECLARE",
@@ -344,17 +361,24 @@ function closingCheck(models: readonly DefinerReadModel[]): string[] {
     "         string_agg(d.signature || ' (' || f.faults || ')', ', ' ORDER BY d.signature) FILTER (WHERE f.faults <> '')",
     "    INTO missing, wrong",
     "    FROM (VALUES",
-    models.flatMap((model) => model.functions.map((fn) => `            ('${fn.signature}', ${fn.definer}, '${model.owner}')`)).join(",\n"),
-    "         ) AS d (signature, definer, owner)",
+    rows.join(",\n"),
+    "         ) AS d (signature, definer, owner, callers, lang, body_md5)",
     "    LEFT JOIN pg_catalog.pg_proc AS p ON p.oid = to_regprocedure(d.signature)",
     "    LEFT JOIN LATERAL (",
     "      SELECT concat_ws('; ',",
     "               CASE WHEN p.proowner IS DISTINCT FROM (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = d.owner)",
     "                    THEN 'owned by ' || pg_catalog.pg_get_userbyid(p.proowner) END,",
     "               CASE WHEN pg_catalog.has_function_privilege('public', p.oid, 'EXECUTE') THEN 'PUBLIC may call it' END,",
+    "               (SELECT 'EXECUTE granted to ' || string_agg(DISTINCT pg_catalog.pg_get_userbyid(a.grantee)::text, ', ' ORDER BY pg_catalog.pg_get_userbyid(a.grantee)::text)",
+    "                  FROM pg_catalog.aclexplode(p.proacl) AS a",
+    "                 WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> 0 AND a.grantee <> p.proowner",
+    "                   AND pg_catalog.pg_get_userbyid(a.grantee)::text <> ALL (d.callers)),",
     "               CASE WHEN p.prosecdef IS DISTINCT FROM d.definer THEN 'prosecdef ' || p.prosecdef END,",
     `               CASE WHEN d.definer AND p.proconfig IS DISTINCT FROM ARRAY['search_path=${DEFINER_SEARCH_PATH}']`,
-    "                    THEN 'proconfig ' || COALESCE(p.proconfig::text, 'unset') END) AS faults",
+    "                    THEN 'proconfig ' || COALESCE(p.proconfig::text, 'unset') END,",
+    "               CASE WHEN p.prolang IS DISTINCT FROM (SELECT l.oid FROM pg_catalog.pg_language AS l WHERE l.lanname = d.lang)",
+    "                    THEN 'language ' || (SELECT l.lanname FROM pg_catalog.pg_language AS l WHERE l.oid = p.prolang) || ' is not ' || d.lang END,",
+    "               CASE WHEN md5(p.prosrc) IS DISTINCT FROM d.body_md5 THEN 'body is not as declared' END) AS faults",
     "       WHERE p.oid IS NOT NULL",
     "    ) AS f ON true;",
     "  IF missing IS NOT NULL THEN",
@@ -362,7 +386,7 @@ function closingCheck(models: readonly DefinerReadModel[]): string[] {
     "  END IF;",
     "  IF wrong IS NOT NULL THEN",
     "    RAISE EXCEPTION 'definer hand-off: not as declared: %', wrong",
-    `      USING HINT = 'Each must be owned by its read model owner (${owners}), closed to PUBLIC, prosecdef as declared, and an entry point pinned to search_path=${DEFINER_SEARCH_PATH}.';`,
+    `      USING HINT = 'Each must be owned by its read model owner (${owners}), executable only by its owner and its callers, closed to PUBLIC, prosecdef and language as declared, its body as declared, and an entry point pinned to search_path=${DEFINER_SEARCH_PATH}.';`,
     "  END IF;",
     "END",
     "$$;",
@@ -429,10 +453,12 @@ export function generateDefinerOwnerSql(models: readonly DefinerReadModel[] = RE
     "-- whole file (42501).",
     "--",
     "-- Last, before COMMIT, one check reads back every declared function that",
-    "-- exists: owned by its read model's owner, no EXECUTE for PUBLIC, SECURITY",
-    "-- DEFINER exactly as declared, and an entry point's proconfig exactly",
-    `-- search_path=${DEFINER_SEARCH_PATH}. Any other state raises, and the whole file`,
-    "-- rolls back. No dynamic SQL: every name is a literal from the declarations.",
+    "-- exists: owned by its read model's owner; no EXECUTE for PUBLIC, nor for any",
+    "-- role but the owner and the declared callers; SECURITY DEFINER exactly as",
+    "-- declared; an entry point's proconfig exactly",
+    `-- search_path=${DEFINER_SEARCH_PATH}; its language as declared; and the md5 of`,
+    "-- its body as declared. Any other state raises, and the whole file rolls back.",
+    "-- No dynamic SQL: every name and every md5 is a literal from the declarations.",
     "",
     "BEGIN;",
     "",

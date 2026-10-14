@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -10,8 +11,10 @@ import { applyForwardPauseSchema } from "../../../apps/sync-bridge/src/apply/own
 import { applyReverseSchema } from "../../../apps/sync-bridge/src/reverse/schema.ts";
 import type { SqlClient, SqlParam, SqlQueryable } from "../../../apps/sync-bridge/src/sql/client.ts";
 import { applySyncSchema } from "../../../apps/sync-bridge/src/state/store.ts";
+import { adminSessionSql } from "../src/ddl/admin-session.ts";
 import { main } from "../src/cli/generate-admin-definers.ts";
-import { W1_PUBLIC_READS } from "../src/ddl/w1-public-reads.ts";
+import { W1_PUBLIC_READS, w1PublicReadsSql } from "../src/ddl/w1-public-reads.ts";
+import { w1ReadSql, w1ReadsSql } from "../src/ddl/w1-reads.ts";
 import {
   ADMIN_FUNCTION_OWNER,
   ADMIN_READ_MODEL,
@@ -463,9 +466,11 @@ describe("the generated artefacts (src/roles/admin-definer-grants.ts)", () => {
     ]);
     const body = statements[3]!;
     // The closing check names the privilege it tests; no statement is built from text.
+    // The privilege names the closing check tests are literals ('EXECUTE' and its message); nothing else may name one.
     const withoutPrivilegeNames = code
       .replace(/\bGRANT EXECUTE ON FUNCTION\b/g, "")
-      .replace(/\bhas_function_privilege\('public', p\.oid, 'EXECUTE'\)/g, "");
+      .replace(/\bhas_function_privilege\('public', p\.oid, 'EXECUTE'\)/g, "")
+      .replace(/'EXECUTE[^']*'/g, "");
     for (const forbidden of [/\bEXECUTE\b/i, /\bformat\s*\(/i, /\bADMIN\b/i, /\bSET\s+ROLE\b/i, /\bSECURITY\b/i, /\bPASSWORD\b/i, /\bDROP\b/i]) {
       expect(withoutPrivilegeNames, String(forbidden)).not.toMatch(forbidden);
     }
@@ -500,14 +505,23 @@ describe("the generated artefacts (src/roles/admin-definer-grants.ts)", () => {
     expect(body.match(/GRANT EXECUTE ON FUNCTION [^;]+ TO customer_rw;/g)).toHaveLength(PUBLIC_ENTRY_POINTS.length);
   });
 
-  it("close with one check that lists every owned function once, with its declared prosecdef and its own read model's owner", () => {
+  it("close with one check that lists every owned function once, with its declared definer flag, owner, callers, language and body md5", () => {
     expect(CHECK).toMatch(/RAISE EXCEPTION 'definer hand-off: not as declared: %'/);
     for (const { model, fn } of ALL_OWNED) {
-      expect(CHECK.split(`('${fn.signature}', ${fn.definer}, '${model.owner}')`).length - 1, fn.signature).toBe(1);
+      const callers = `ARRAY[${fn.callers.map((caller) => `'${caller}'`).join(", ")}]::text[]`;
+      const md5 = createHash("md5").update(fn.body).digest("hex");
+      expect(CHECK.split(`('${fn.signature}', ${fn.definer}, '${model.owner}', ${callers}, '${fn.language}', '${md5}')`).length - 1, fn.signature).toBe(1);
     }
-    expect(CHECK.match(/\('[^']*', (?:true|false), '[^']*'\)/g)).toHaveLength(27);
+    expect(CHECK.match(/\('[^']*', (?:true|false), '[^']*', ARRAY\[[^\]]*\]::text\[\], '(?:sql|plpgsql)', '[0-9a-f]{32}'\)/g)).toHaveLength(27);
     expect(CHECK).toContain(`ARRAY['search_path=${DEFINER_SEARCH_PATH}']`);
     expect(CHECK).toContain(`owned by its read model owner (${OWNER}, ${PUBLIC_OWNER})`);
+  });
+
+  it("declare each owned function's body exactly as the draft creates it, so the closing check's md5 is the draft's", () => {
+    const draft = `${adminSessionSql()}\n${w1ReadsSql()}\n${w1PublicReadsSql()}`;
+    for (const { fn } of ALL_OWNED) {
+      expect(draft, fn.signature).toContain(`AS $fn$${fn.body}$fn$;`);
+    }
   });
 
   it("refuse declarations and read models the grants cannot express exactly", () => {
@@ -890,6 +904,42 @@ describe("the hand-off's closing check, with the non-superuser creator applying 
     await handOff();
     expect(await publicExecutes(other)).toBe(false);
     await expect(runCheck()).resolves.toBeUndefined();
+    expect(await catalog(built.db)).toEqual(built.second);
+  });
+
+  // A role other than the owner and the declared callers may not EXECUTE a function either: the reviewer's
+  // reproduction (admin_rw granted EXECUTE on a public read) committed silently before this check.
+  it.each([
+    { what: "another read model's caller", signature: PUBLIC_ENTRY, grantee: "admin_rw" },
+    { what: "a role that is neither owner nor caller", signature: ENTRY, grantee: "shadow_ro" },
+  ])("raises when $what holds EXECUTE on a function, and psql rolls the hand-off back", async ({ signature, grantee }) => {
+    await built.db.exec(`GRANT EXECUTE ON FUNCTION ${signature} TO ${grantee}`);
+    const before = await catalog(built.db);
+    await expect(handOff()).rejects.toMatchObject(raised(`${signature} (EXECUTE granted to ${grantee})`));
+    expect(await catalog(built.db)).toEqual(before);
+    await built.db.exec(`REVOKE EXECUTE ON FUNCTION ${signature} FROM ${grantee}`);
+    await expect(runCheck()).resolves.toBeUndefined();
+    expect(await catalog(built.db)).toEqual(built.second);
+  });
+
+  // The body is md5-checked: CREATE OR REPLACE keeps the owner and the ACL, so only the body check can see the change.
+  it("raises when a body is replaced under the same signature and flags, and the hand-off does not restore it", async () => {
+    const read = W1_PUBLIC_READS.countriesList;
+    const replace = (body: string) => w1ReadSql({ ...read, body }).replace("CREATE FUNCTION", "CREATE OR REPLACE FUNCTION");
+    // One byte more in the body: the same statement, a different prosrc.
+    await built.db.exec(replace(`${read.body} `));
+    await expect(runCheck()).rejects.toMatchObject(raised(`${read.signature} (body is not as declared)`));
+    await expect(handOff()).rejects.toMatchObject(raised(`${read.signature} (body is not as declared)`));
+    await built.db.exec(replace(read.body));
+    await expect(runCheck()).resolves.toBeUndefined();
+    expect(await catalog(built.db)).toEqual(built.second);
+  });
+
+  // A declared language is checked against pg_proc.prolang: the helper is PL/pgSQL, so a declaration that says sql must raise.
+  it("raises when a declared language is not the one the function is written in, and the hand-off raises the same way", async () => {
+    const declared = ADMIN_READ_MODEL.functions.map((fn) => (fn.signature === HELPER ? { ...fn, language: "sql" as const } : fn));
+    const ownerSql = generateDefinerOwnerSql([{ ...ADMIN_READ_MODEL, functions: declared }, PUBLIC_READ_MODEL]);
+    await expect(as(built.db, CREATOR, () => applyAsPsql(built.db, ownerSql))).rejects.toMatchObject(raised(`${HELPER} (language plpgsql is not sql)`));
     expect(await catalog(built.db)).toEqual(built.second);
   });
 });
