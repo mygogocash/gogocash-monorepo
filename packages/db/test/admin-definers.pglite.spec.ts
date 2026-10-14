@@ -512,7 +512,7 @@ describe("the generated artefacts (src/roles/admin-definer-grants.ts)", () => {
 
   it("refuse declarations and read models the grants cannot express exactly", () => {
     const snapshot = ENTRY_POINTS[0]!;
-    const helper: DefinerFunction = { signature: "identity.h(bytea)", definer: false, callers: [], reads: {} };
+    const helper: DefinerFunction = { signature: "identity.h(bytea)", definer: false, callers: [], language: "plpgsql", body: "\nBEGIN\n  RETURN true;\nEND;\n", reads: {} };
     const adminWith = (functions: readonly DefinerFunction[]): DefinerReadModel => ({ ...ADMIN_READ_MODEL, functions });
     expect(() => generateAdminDefinerGrantSql([])).toThrow(/no owned function/);
     expect(() => generateAdminDefinerGrantSql([snapshot, snapshot])).toThrow(/declared twice/);
@@ -812,7 +812,15 @@ describe("the hand-off's closing check, with the non-superuser creator applying 
   });
 
   it("names a declared function that does not exist yet in a WARNING, its only notice, and commits the rest", async () => {
-    const absent: DefinerFunction = { signature: "app_config.countries__not_created_yet(text)", definer: true, callers: ["admin_rw"], probe: ["TH"], reads: {} };
+    const absent: DefinerFunction = {
+      signature: "app_config.countries__not_created_yet(text)",
+      definer: true,
+      callers: ["admin_rw"],
+      language: "sql",
+      body: "\nSELECT 1\n",
+      probe: ["TH"],
+      reads: {},
+    };
     const notices: string[] = [];
     await as(built.db, CREATOR, () =>
       built.db.exec(generateDefinerOwnerSql([{ ...ADMIN_READ_MODEL, functions: [...ADMIN_READ_MODEL.functions, absent] }, PUBLIC_READ_MODEL]), {
@@ -863,10 +871,18 @@ describe("the hand-off's closing check, with the non-superuser creator applying 
 // owner reaches only through domain_usage) through the same generated
 // artefacts, as the non-superuser creator: the shape the W1 reads take.
 describe("a W1-shaped read in app_config, handed off by the non-superuser creator", () => {
+  // The body is one constant: the declaration and the CREATE FUNCTION below carry the same text.
+  const SAMPLE_BODY = `
+      SELECT c.iso2 FROM app_config.countries AS c
+       WHERE c.iso2 IS DISTINCT FROM $1
+       ORDER BY c.iso2 COLLATE "C", c.id COLLATE "C"
+    `;
   const SAMPLE: DefinerFunction = {
     signature: "app_config.countries__owner_handoff_sample(text)",
     definer: true,
     callers: ["admin_rw"],
+    language: "sql",
+    body: SAMPLE_BODY,
     probe: ["ZZ"],
     reads: { "app_config.countries": ["id", "iso2"] },
   };
@@ -875,11 +891,7 @@ describe("a W1-shaped read in app_config, handed off by the non-superuser creato
     CREATE FUNCTION app_config.countries__owner_handoff_sample(text) RETURNS TABLE (iso2 text)
       LANGUAGE sql STABLE SECURITY DEFINER
       SET search_path = pg_catalog, pg_temp
-    AS $fn$
-      SELECT c.iso2 FROM app_config.countries AS c
-       WHERE c.iso2 IS DISTINCT FROM $1
-       ORDER BY c.iso2 COLLATE "C", c.id COLLATE "C"
-    $fn$;
+    AS $fn$${SAMPLE_BODY}$fn$;
     REVOKE ALL ON FUNCTION app_config.countries__owner_handoff_sample(text) FROM PUBLIC;
     INSERT INTO app_config.countries (id, iso2) VALUES ('64f0c0ffee0000000000b002', 'VN'), ('64f0c0ffee0000000000b001', 'TH');
   `;

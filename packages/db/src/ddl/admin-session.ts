@@ -45,46 +45,6 @@ export const ADMIN_SESSION_SNAPSHOT_QUERY = 'SELECT "identity"."admin_session_sn
 /** The codec cells every projected row carries (codecCells below). */
 const CODEC_COLUMNS = ["_null_present", "_extra_ejson", "_extra_bson"] as const;
 
-/**
- * The snapshot and its envelope helper as the admin read model's owner role
- * owns them (src/roles/definers.ts): exactly the columns each reads. Keep it
- * in step with adminSessionSql(); test/definer-reads.pglite.spec.ts fails on
- * a column read but not listed, and on one listed but not read.
- */
-export const ADMIN_SESSION_DEFINERS: readonly DefinerFunction[] = [
-  {
-    signature: "identity.admin_session_snapshot(text)",
-    definer: true,
-    callers: ["admin_rw"],
-    probe: ["64f0c0ffee0000000000a001"],
-    reads: {
-      "identity.useradmins": [
-        "id",
-        "email",
-        "username",
-        "role",
-        "session_version",
-        "session_version__t",
-        "session_version_neg_zero",
-        "scope_state",
-        "scope_ejson",
-        ...CODEC_COLUMNS,
-      ],
-      "sync.checkpoint": ["id", "state", "caught_up_at"],
-      "sync.forward_pause": ["ns"],
-      "sync.ownership": ["ns"],
-      "app_config.admin_regions": ["id", "slug", "label", "countryCodes_state", "countryCodes_ejson", ...CODEC_COLUMNS],
-      "identity.admin_roles": ["id", "roleId", "system", "permissions_state", "permissions_ejson", ...CODEC_COLUMNS],
-    },
-  },
-  {
-    signature: "identity.admin_session__envelope_has_extras(bytea)",
-    definer: false,
-    callers: [],
-    reads: {},
-  },
-];
-
 /** The fields AuthAdminGuard projects (apps/api/src/admin/jwt-auth-admin.guard.ts:191-203). */
 const ADMIN_SESSION_FIELDS = ["email", "username", "role", "session_version", "scope"] as const;
 /** The fields AdminScopeService.listRegions maps (apps/api/src/admin/scope/admin-scope.service.ts:82-90). */
@@ -184,19 +144,8 @@ function codecCells(alias: string, names: readonly string[]): string {
   ].join("\n");
 }
 
-/** The body of ddl/draft/admin-session.sql (generate-ddl.ts adds the header). */
-export function adminSessionSql(): string {
-  return `CREATE SCHEMA IF NOT EXISTS "identity";
-
--- Whether a row's _extra_bson envelope (data-model codec.ts: one BSON document
--- of binaries named o, x, i or v) carries extras (x). An order-only envelope
--- (o) is the common case for Mongoose-written rows and carries no value.
--- Anything not shaped like the envelope counts as carrying extras, so the
--- caller fails closed.
-CREATE FUNCTION "identity"."admin_session__envelope_has_extras"(bytea) RETURNS boolean
-  LANGUAGE plpgsql IMMUTABLE STRICT
-  SET search_path = pg_catalog, pg_temp
-AS $fn$
+/** The envelope helper's body: the text between its dollar quotes, as the draft creates it (PL/pgSQL). */
+const ENVELOPE_HAS_EXTRAS_BODY = `
 DECLARE
   doc ALIAS FOR $1;
   total integer := length(doc);
@@ -227,13 +176,10 @@ BEGIN
   END LOOP;
   RETURN false;
 END;
-$fn$;
-REVOKE ALL ON FUNCTION "identity"."admin_session__envelope_has_extras"(bytea) FROM PUBLIC;
+`;
 
-CREATE FUNCTION "identity"."admin_session_snapshot"(text) RETURNS json
-  LANGUAGE plpgsql STABLE SECURITY DEFINER
-  SET search_path = pg_catalog, pg_temp
-AS $fn$
+/** The snapshot's body: the text between its dollar quotes, as the draft creates it (PL/pgSQL). */
+const ADMIN_SESSION_SNAPSHOT_BODY = `
 DECLARE
   admin_id ALIAS FOR $1;
   admin_row json;
@@ -323,7 +269,71 @@ BEGIN
     'regions', region_rows,
     'custom_roles', role_rows);
 END;
-$fn$;
+`;
+
+/**
+ * The snapshot and its envelope helper as the admin read model's owner role
+ * owns them (src/roles/definers.ts): exactly the columns each reads. Keep it
+ * in step with adminSessionSql(); test/definer-reads.pglite.spec.ts fails on
+ * a column read but not listed, and on one listed but not read.
+ */
+export const ADMIN_SESSION_DEFINERS: readonly DefinerFunction[] = [
+  {
+    signature: "identity.admin_session_snapshot(text)",
+    definer: true,
+    callers: ["admin_rw"],
+    language: "plpgsql",
+    body: ADMIN_SESSION_SNAPSHOT_BODY,
+    probe: ["64f0c0ffee0000000000a001"],
+    reads: {
+      "identity.useradmins": [
+        "id",
+        "email",
+        "username",
+        "role",
+        "session_version",
+        "session_version__t",
+        "session_version_neg_zero",
+        "scope_state",
+        "scope_ejson",
+        ...CODEC_COLUMNS,
+      ],
+      "sync.checkpoint": ["id", "state", "caught_up_at"],
+      "sync.forward_pause": ["ns"],
+      "sync.ownership": ["ns"],
+      "app_config.admin_regions": ["id", "slug", "label", "countryCodes_state", "countryCodes_ejson", ...CODEC_COLUMNS],
+      "identity.admin_roles": ["id", "roleId", "system", "permissions_state", "permissions_ejson", ...CODEC_COLUMNS],
+    },
+  },
+  {
+    signature: "identity.admin_session__envelope_has_extras(bytea)",
+    definer: false,
+    callers: [],
+    language: "plpgsql",
+    body: ENVELOPE_HAS_EXTRAS_BODY,
+    reads: {},
+  },
+];
+
+/** The body of ddl/draft/admin-session.sql (generate-ddl.ts adds the header). */
+export function adminSessionSql(): string {
+  return `CREATE SCHEMA IF NOT EXISTS "identity";
+
+-- Whether a row's _extra_bson envelope (data-model codec.ts: one BSON document
+-- of binaries named o, x, i or v) carries extras (x). An order-only envelope
+-- (o) is the common case for Mongoose-written rows and carries no value.
+-- Anything not shaped like the envelope counts as carrying extras, so the
+-- caller fails closed.
+CREATE FUNCTION "identity"."admin_session__envelope_has_extras"(bytea) RETURNS boolean
+  LANGUAGE plpgsql IMMUTABLE STRICT
+  SET search_path = pg_catalog, pg_temp
+AS $fn$${ENVELOPE_HAS_EXTRAS_BODY}$fn$;
+REVOKE ALL ON FUNCTION "identity"."admin_session__envelope_has_extras"(bytea) FROM PUBLIC;
+
+CREATE FUNCTION "identity"."admin_session_snapshot"(text) RETURNS json
+  LANGUAGE plpgsql STABLE SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+AS $fn$${ADMIN_SESSION_SNAPSHOT_BODY}$fn$;
 REVOKE ALL ON FUNCTION "identity"."admin_session_snapshot"(text) FROM PUBLIC;
 `;
 }

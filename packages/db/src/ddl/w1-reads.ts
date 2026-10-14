@@ -69,7 +69,8 @@ export function w1Read(spec: {
     signature: `${spec.name}(${spec.args.join(", ")})`,
     definer: true,
     callers: ["admin_rw"],
-    call: `SELECT ${columns} FROM ${spec.name}(${args}) WITH ORDINALITY AS r ORDER BY r.ordinality`,
+    language: "sql",
+    call:`SELECT ${columns} FROM ${spec.name}(${args}) WITH ORDINALITY AS r ORDER BY r.ordinality`,
   };
 }
 

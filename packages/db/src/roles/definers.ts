@@ -26,6 +26,9 @@ export type DefinerCaller = "admin_rw" | "customer_rw";
  */
 export const DEFINER_SEARCH_PATH = "pg_catalog, pg_temp";
 
+/** The procedural language an owned function is written in, as pg_language.lanname spells it. */
+export type DefinerLanguage = "sql" | "plpgsql";
+
 /** One function a read model's owner role owns. */
 export interface DefinerFunction {
   /**
@@ -38,6 +41,19 @@ export interface DefinerFunction {
   readonly definer: boolean;
   /** The roles granted EXECUTE; empty for a helper. */
   readonly callers: readonly DefinerCaller[];
+  /**
+   * The language the function is written in: sql for the W1 reads, plpgsql for
+   * the admin session snapshot and its helper (src/ddl/admin-session.ts). The
+   * hand-off's closing check fails on any other.
+   */
+  readonly language: DefinerLanguage;
+  /**
+   * The body exactly as CREATE FUNCTION stores it in pg_proc.prosrc: the text
+   * between the function's dollar quotes, its leading and trailing newlines
+   * included. The hand-off's closing check compares the md5 of this text with
+   * the live body, so a body replaced in place fails it.
+   */
+  readonly body: string;
   /**
    * Every column the function reads, keyed by "schema.table", each column
    * spelled as pg_attribute spells it (case kept, unquoted). The owner role
