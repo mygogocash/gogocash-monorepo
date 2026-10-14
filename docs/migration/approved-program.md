@@ -33,6 +33,8 @@
 > **Draft amendment A1.19 (2026-10-10):** the agent may hold one credential for `gogocash-preview` only, and run the preview database steps under W-1 (ledger W-3, `PENDING-FOUNDER`). Every other K-D4 rule stands. See [Amendment A1.19](#amendment-a119).
 >
 > **Code inventory 2026-10-07:** `fx_rate_snapshots` (contract v2, optional `period` from #3368) and `conversions.ingest_fx_pending` are in the #3029 census inventory ([census.md](./census.md#code-inventory-after-3332-2026-10-07)). Collection counts in §1 remain the 2026-09-27 snapshot.
+>
+> **Draft amendment A1.20 (2026-10-14):** the existing Nest API and worker may run on Cloudflare Containers as an interim host, so that Railway's compute retires within weeks while Route A continues. MongoDB stays on Railway and is reached through an Access-protected Cloudflare Tunnel. Production waits on a preview spike, and every production step is a founder Gate-2 step. See [Amendment A1.20](#amendment-a120).
 
 **Evidence:** discovery workflow `wf_66528639-d52` (7 readers) and design workflow `wf_00edafe3-355` (3 research agents, 3 competing plans, 2 judges, a synthesis step and 3 adversarial reviewers). Raw outputs stay in the private session scratchpad and are not committed. The reviewers found 5 critical and 28 high issues; every one is folded in below and tagged **[R]**.
 
@@ -927,3 +929,161 @@ change production.
 
 **No live mutation by agents:** this amendment creates no role, credential or database change.
 
+<a id="amendment-a120"></a>
+
+### A1.20 (2026-10-14, draft): interim Nest hosting on Cloudflare Containers (Option B)
+
+**Status:** draft. Founder approval of this text: **PENDING-FOUNDER**. The founder's merge of this pull request is the approval record (D5 waived). Merging adopts the plan, the exceptions and the stop conditions below. It runs no production step: each one stays a separate founder Gate-2 step with its own ledger entry.
+
+**Why:** [A1.18](#amendment-a118) left one strategic question open. Under Route A, the API, the worker and MongoDB leave Railway only after W7, around month 29 of [§6](#s6). Route B, Nest on Postgres, measured P50 83 and P90 125 engineer-weeks ([route-b-calibration](./route-b-calibration.md)). On 2026-10-14 the founder answered "ok go with B": host the existing Nest API and worker on Cloudflare Containers for a while, so that Railway's compute retires within weeks while Route A's waves continue underneath. The same day the founder ruled on the database: "mongodb on railway for now".
+
+**TL;DR**
+
+- **One fixed decision amended.** The [fixed decisions](#fixed-decisions) say "no long-term Containers". From this merge they read "no Containers except the interim Nest". The existing Nest image runs the API (`dist/main`) and the worker (`dist/worker`) on Cloudflare Containers with no functional change. Nothing else goes on Containers, no feature is built for them, and the [Nest change policy](#s5) stands. Route A's waves still retire this Nest one wave at a time. Its containers go at each environment's W7 exit: [P10](#p10-preview-decommission) on preview, [P11 PC-E](#p11) in production.
+- **Sunset review:** 2027-04-14, then at every quarterly go/no-go ([§6](#s6)). With the invoices, the MongoDB path's incident record and Route A's progress in hand, the founder decides whether the interim continues.
+- **MongoDB stays on Railway** until D4 and W7 move it to PlanetScale, as A1.18 orders. No new database vendor and no data copy. MongoDB's own settings change only for a security patch and the optional TLS hardening below, each a Gate-2 step.
+- **How MongoDB is reached:** a Cloudflare Tunnel connector inside Railway's private network, an Access application that admits only service tokens, and `cloudflared access tcp` inside each container. Railway's TCP proxy stays ruled out.
+- **Production waits on a preview spike (P-B0)** that must prove the path's stability, placement near Singapore and latency. If the spike fails, Option B stops: production does not change, and Nest stays on Railway under Route A.
+- **What leaves Railway:** the API, the worker, the admin and the customer web, in both environments. **What stays:** MongoDB and the services bound to it: `mongo-backup`, the new connector, and the migration services A1.18 keeps with MongoDB.
+- **Cost:** about $80–160 a month, against about $25 today. Option B buys an earlier exit from Railway's compute, not a saving.
+- **Timeline:** about 9–10 weeks from this merge to retiring Railway's production compute, if every gate passes the first time. This is an estimate (UNVERIFIED).
+
+**Shape.** Each environment gets two container Workers, one for the API and one for the worker, with no route, no `workers_dev` address and no preview URLs. The gateway reaches the API's Worker over a service binding, so hostnames do not change. The API runs as two named instances: a request moves to the other instance only if it was never forwarded, and a write is never sent twice. Production containers never sleep. Placement is constrained to the APAC region, and each instance's Durable Object is hinted to South-East Asia, which is best effort only (Containers docs: Placement, updated 2026-10-01; Durable Objects docs: Data location, updated 2026-06-26).
+
+**How the containers reach MongoDB.**
+
+| Hop | What runs | Control |
+| --- | --- | --- |
+| Container | Nest connects to a loopback listener opened by `cloudflared access tcp`, a pinned and checksum-verified binary in the image | The service token comes from environment variables, never from arguments |
+| Cloudflare edge | One Access application on a dedicated Tunnel hostname | A single Service Auth policy that admits the API's and the worker's tokens for that environment and nothing else |
+| Tunnel | One Tunnel per environment | Its only route is MongoDB's port 27017 on Railway's private network; anything else returns 404 |
+| Railway | A new connector service: `cloudflared` pinned by digest, auto-update off, 2 replicas, no public domain, no volume | Outbound connections only, so no inbound port opens on Railway. The connector token is a sealed variable |
+| MongoDB | The same single-member `rs0` | Each container signs in as its own [G6](./g6-identities.md) user, `gogocash_api_rw` or `gogocash_worker_rw`, never the shared credential |
+
+The containers' connection string sets `replicaSet=rs0` and `directConnection=true`, because the member's advertised private name does not resolve inside a container. It also sets `MONGO_APP_NAME`, and pool idle limits below the idle cut the spike measures.
+
+**Why this path.** Containers pass only HTTP and HTTPS on ports 80 and 443 through Worker handlers and bindings (Containers docs: Outbound traffic, updated 2026-10-12), so a Workers VPC binding cannot carry MongoDB's protocol from a container. Client-to-Tunnel, which Cloudflare recommends for long-lived connections, needs Cloudflare's client software inside the container, and Cloudflare's container guide for it requires a TUN device and NET_ADMIN (Cloudflare Mesh docs: Run Mesh in containers, updated 2026-09-16); Containers do not support iptables changes (Containers FAQ, updated 2026-10-05). The documented path left is TCP streamed over a WebSocket to an Access-protected Tunnel hostname. Cloudflare's Tunnel docs point long-lived connections to Client-to-Tunnel instead (Tunnel docs: Routing, updated 2026-09-11), and Cloudflare may restart servers when it releases code, which ends WebSocket connections (Cloudflare docs: WebSockets, updated 2026-08-14). That is why production waits on the spike.
+
+**Security posture.** This amendment gives MongoDB no internet-facing port; its current network access is in the private risk register, and P-B2 confirms it. The new internet-facing surface is one Access application per environment that admits two service tokens. [A1.18](#amendment-a118) calls reaching MongoDB from outside Railway a security regression. This is a bounded form of it, accepted because Containers offer no fully private path: weaker than today's Railway-only path, and stronger than Railway's TCP proxy, which stays ruled out. Controls:
+
+1. **Order.** The Access application exists before the Tunnel route. The spike, and again P-B2, prove that a client with no token or a revoked token gets no MongoDB handshake.
+2. **Tokens.** One per consumer per environment. Each expires in 180 days or less, with Cloudflare's expiring-token alert on and overlapping rotation of one hour to 30 days (Access docs: Service tokens, updated 2026-10-02). Service tokens consume no seats (Access docs: Seat management, updated 2026-05-01).
+3. **Least privilege behind the edge.** G6 users only. The shared credential never leaves Railway.
+4. **A patched server first.** Production `mongod` runs a release with the fix for CVE-2025-14847 (8.0.17 or later on the 8.0 line) before any production route exists. The repository does not record production's version ([G5 runbook](./g5-runbook.md) item 3).
+5. **No other way in.** Only the gateway reaches the container Workers. Containers SSH is on by default (Containers docs: SSH, updated 2026-10-12), so it is turned off, or holds only the founder's key.
+6. **Cloudflare sees MongoDB's bytes.** The repository's MongoDB setup uses no TLS ([replica-set runbook](../railway-mongo-replica-set.md)), so the edge would handle the wire protocol unencrypted in memory; P-B2 confirms production's setting. Optional hardening, decided in P-B2: `preferTLS` on `mongod` with a private CA, so that the containers' traffic is encrypted end to end. It costs one Gate-2 restart.
+
+**Residual risk the founder accepts by merging:**
+
+- The database path now depends on Cloudflare's Tunnel, Access and WebSocket transport as well as on Railway. If any of them fails, the API fails closed until it recovers: no MongoDB, so no writes. Until P-B4 the fallback is Railway; after it, the only fallback is repair.
+- A stolen service token together with a stolen G6 password reaches MongoDB from the internet. Neither does alone.
+- MongoDB round trips pay the distance between the container and Singapore. Containers can be constrained to a region such as APAC but not to a city, a Durable Object and its container may run in different places, and a restart can move a container (Containers docs: Placement, updated 2026-10-01; Architecture, updated 2026-09-30). The spike measures this; production waits on it.
+
+**Exceptions this amendment grants:**
+
+| Rule | Exception | Ends |
+| --- | --- | --- |
+| A1.18: no new service goes on Railway | One connector service per environment, as above | When MongoDB leaves that environment |
+| [Replica-set runbook](../railway-mongo-replica-set.md): the API connection string must not include `directConnection=true` | The Containers-hosted Nest only, always with `replicaSet=rs0`, so that the driver still checks the set name | While `rs0` has one member, and at the latest when MongoDB leaves |
+| [P0 hard gate](#p0-hard-gate): no new Cloudflare credential before [H0 step 3](#h0-step-3) | Option B's runtime credentials only: one Tunnel token per environment, held by Railway, and two Access service tokens per environment, held as secrets of the container Workers. The founder creates them; no agent and no CI system holds them | When MongoDB leaves. For everything else, H0 step 3 is unchanged |
+| [§15](#s15) decision 4: hold PC-A until P10 | The gateway on the production and beta API hosts, and the production admin and customer web on Workers, as Option B's production steps | Not time-boxed: they are Route A's end state anyway |
+
+**The worker and its jobs.** The worker runs as one always-on container, never more than one. Its scheduled jobs (41 at approval, 9 of them sub-minute; [§1](#today)) stay inside it, so no job moves to Cron Triggers. A Cron Trigger that fires once a minute only restarts the worker if it has stopped. The [§7](#7-schedulers-and-outboxes) handover rule applies: stop the Railway worker and confirm that its heartbeat has stopped, then start the container worker. Two owners never run at once. Two code changes land first, inert on Railway:
+
+- [P1](#p1-control-plane-and-hardening-nest-changes-inert-by-default) step 2's `SCHEDULER_OWNER_NAME`. The container worker reports its own owner name, so the existing watchdog sees a second owner if one ever appears.
+- A boot check. A container started as the API refuses to start unless `CRON_ENABLED` and `TELEGRAM_POLLER_ENABLED` are both the literal `false`. Any other value, unset included, runs the legacy money crons, which have no lock.
+
+**Railway-only variables and configuration.** 21 API source files read variables that only Railway injects. Without them the heartbeat stops writing, the deployment proof refuses, and environment checks misread preview as production, or as local. P1 step 3's `DEPLOY_ENV` and `DEPLOY_REVISION`, dual-read and inert on Railway, land before any container takes traffic. A Worker holds at most 128 variables and secrets, 5 KB each (Workers docs: Limits, updated 2026-10-12). The API reads at least 154 names, so the API and the worker each get their own container Worker, and plain configuration is packed into a few JSON values that the container unpacks at start.
+
+**Credentials and deploys.**
+
+- The founder uploads and deploys the container Workers from the founder's machine with the existing wrangler login, as for the preview Workers today ([ledger](./ledger/entries/2026-10-10-cf-preview-upload-founder-mac.md)). No CI token is created for Containers.
+- Wrangler needs Docker or a Docker-compatible tool to push an image (Containers docs: Image management, updated 2026-09-30). The founder's machine has none today. The founder either installs one before P-B0, or a later amendment adds a Containers credential to CI.
+- The image is the Trivy-scanned API image plus a pinned `cloudflared`, built and scanned by the Images workflow. The digest that runs is the digest that was scanned. GitHub's registry is not among Containers' supported sources, so the founder copies that digest into Cloudflare's registry.
+- [W-2](#amendment-a117)'s token is not created while production runs on Containers in this account. Workers Scripts:Edit cannot be scoped below the account, so it would reach the production container Workers and the secrets they hold. A CI token waits for the preview-only Cloudflare account the [preview runbook](../cloudflare-migration/preview-runbook.md) names.
+
+**Partners that allowlist an egress IP.** Containers have no documented static egress IP (Containers docs: Outbound traffic, updated 2026-10-12). Cloudflare's dedicated egress IPs are an Enterprise feature for Gateway traffic (Cloudflare One docs: Egress policies, updated 2026-10-12). P-B2 records whether Railway's static outbound IPs are on for the API and the worker, and which partners, if any, allowlist them; this is the P0 partner inventory. If none do, nothing changes. If one does, that partner moves to credential-only access or to Cloudflare's ranges before P-B3, or its integration blocks P-B3.
+
+**PDPA and processors.** No new vendor. Cloudflare, already a processor for R2, becomes the application host and carries MongoDB traffic in transit, and containers may run anywhere in the APAC region rather than only in Singapore. Before the first production request runs on a container:
+
+- the founder confirms that Cloudflare's customer DPA covers Workers, Containers, Durable Objects, Logs, Tunnel and Access (UNVERIFIED);
+- the privacy notice's §10.1 and §11 list Cloudflare as the application host, with its locations. Adding these rows to draft [3.3](../legal/thai-alignment/drafts/privacy-notice-v3.3-processor-transfer.bilingual.md) before it is published avoids a second notice cycle. That changes the [G1 production entry](./ledger/entries/2026-10-06-g1-processor-transfer-update-production.md)'s content digest, and may move its effective date.
+
+Container output goes to Workers Logs, kept seven days, with container logs included (Cloudflare observability pricing, updated 2026-10-05). It is a new store for the [data inventory](./data-inventory.md). Preview stays synthetic-only under [W-1](#amendment-a113), as A1.17 already requires.
+
+**Cost (monthly; list prices read 2026-10-14; replaced by P-B0's measurements):**
+
+| Line | Today | During Option B |
+| --- | --- | --- |
+| Railway | About $20: the Pro plan fee, which includes $20 of usage. The usage estimate for the cycle ending 2026-10-28 is $15.60 ([G7 worksheet](./g7-cost-worksheet.md); no invoices recorded) | About $20 while MongoDB stays, plus MongoDB's egress at $0.05/GB, unmeasured |
+| Workers Paid | $5 | $5 |
+| Containers and Durable Objects, production | — | About $42 with two `basic` API instances and a `basic` worker, if P-B0 shows they fit; about $114 with two 1 vCPU / 4 GiB API instances and a `standard-1` worker |
+| Containers and Durable Objects, preview | — | About $13–18: the API sleeps when idle, the worker does not |
+| **Total** | **About $25** | **About $80–160** |
+
+Arithmetic: memory costs $6.57 per GiB-month and disk $0.18 per GB-month while a container runs; CPU costs $52.56 per fully busy vCPU-month and is billed on active use; Workers Paid includes about $0.73 of container use (Containers docs: Pricing, updated 2026-10-05). API instances are assumed at 0.1–0.2 vCPU and the worker at 0.05 vCPU. Each always-on container is assumed to keep its Durable Object active, at $12.50 per million GB-s beyond 400,000, billed at 128 MB per object (Durable Objects docs: Pricing, updated 2026-09-30). The double-hosting window adds little to Railway's bill, because its usage sits inside the plan's included $20; the window's cost is the Containers bill from P-B0 on.
+
+**Order and gates:**
+
+| Phase | Scope | Exit | Who acts |
+| --- | --- | --- | --- |
+| P-B0 spike | Preview, synthetic data, a test host behind Access | All 18 spike criteria below pass | The agent builds. The founder creates the connector, the Access application, the tokens and the preview G6 users, and uploads |
+| P-B1 preview cutover | Preview | The gateway sends all preview traffic to the containers and the container worker owns the jobs, for 14 days with no Sev-1 and P-B0's latency held; one rollback drill under 5 minutes | The founder uploads and switches; the agent verifies |
+| P-B2 production readiness | Production, no traffic change | G6 users; a patched `mongod`; the production MongoDB path; the production gateway in pass-through for 7 days; the production admin and customer web on Workers; the notice and the DPA in force; the partner inventory; release tooling; a security review | The founder, Gate 2 for each production change; the agent builds |
+| P-B3 production cutover | Production | The API moves 10% → 50% → 100% over at least 48 hours; the worker hands over in a quiet window; a 14-day soak | The founder, Gate 2 for each step |
+| P-B4 Railway retirement | Both environments | The hostnames move off Railway origins first; then Railway's compute is deleted | The founder, Gate 2 |
+
+Ledger step ids for the production steps: `b-production-mongo-path`, `b-production-gateway`, `b-production-admin-cutover`, `b-production-web-cutover`, `b-production-api-cutover`, `b-production-worker-handover` and `b-railway-compute-retire`.
+
+**P-B0's criteria.** Each is recorded as PASS or FAIL, with its measurement, in a committed evidence file that holds no hostname, token or value:
+
+1. The path works: readiness reports MongoDB up, and a synthetic write and a `withTransaction` round trip succeed through the container.
+2. A client with no token, or a revoked one, gets no MongoDB handshake, and the Access application was created before the route.
+3. A wrong `replicaSet` name fails server selection.
+4. A 72-hour soak under mixed synthetic load, with connector restarts, killed `cloudflared` processes, container restarts and long idle periods injected, ends with no unrecovered error and a reconcile of acknowledged writes with 0 differences.
+5. MongoDB round trip p95 is 5 ms or less, and the five busiest endpoint groups' p95, measured from Bangkok, is within 10 ms of Railway's at the same time.
+6. Placement holds across at least 20 starts, or a boot check moves a badly placed instance within two attempts.
+7. The API is ready within 60 s at p95, and the worker exits within 30 s of SIGTERM.
+8. An instance size exists with peak memory at 75% or less and CPU p95 at 70% or less, inside the cost range above.
+9. An API-role container with `CRON_ENABLED` unset refuses to boot, and the watchdog sees exactly one owner.
+10. Two client IPs get two rate-limit buckets.
+11. Signed webhooks, a 10 MB upload and the 25-second mint call behave as on Railway.
+12. Each container Worker stays within 128 names of 5 KB or less.
+13. The image that runs is the image that was scanned, and it runs as a non-root user.
+14. The measured usage projects to $200 a month or less in production.
+15. SSH, routes and secrets are locked down as above, and no token appears in a process list.
+16. An independent security review leaves no open Critical or High finding.
+17. Preview journeys pass on the G6 users, with no authorization errors.
+18. The four transaction sites that call out to other services ([tx-sites](./tx-sites.md)) each have a written decision on what a retry repeats.
+
+**Rollback.** Until P-B4, Railway's API, worker, admin and customer web stay deployable at the same commit.
+
+- **API:** the gateway sends traffic back to Railway in seconds, either by setting the container share to 0 or by redeploying its previous version. Deleting the gateway route sends traffic straight to Railway, as on preview.
+- **Worker:** stop the container worker, confirm that its heartbeat has stopped, then start the Railway worker.
+- **Admin and customer web:** delete the Worker route.
+- **After P-B4:** rollback means the previous container version, or recreating the Railway services from their config files, which takes hours. P-B4 is the one step that is not quickly reversible.
+
+The production soak is 14 days, shorter than the 30 days in [§14](#s14-rollback-windows), because no data moves and the rollback is a routing change. The founder may lengthen it at the gate.
+
+**A1.18's retirement table, read with these rows:**
+
+| Railway service | Leaves when | Replacement |
+| --- | --- | --- |
+| Preview API and its jobs | After P-B1's 14-day soak | Containers-hosted Nest (interim), behind the preview gateway |
+| Production admin | After its Worker cutover has soaked 7 days, and before the production API moves | OpenNext admin Worker with the AdminUpstream binding |
+| Production customer web | After a 14-day Worker soak with 0 probe failures | `gogocash-app-web` Worker |
+| Production API and worker | At P-B4, after P-B3's 14-day soak | Containers-hosted Nest (interim). The Workers waves (Route A) remain the end state |
+| MongoDB connector (new) | With MongoDB | None: its work ends with MongoDB |
+
+Every other row stands: MongoDB leaves after D4 and W7, and `mongo-backup`, the sync bridge and the ops-run MongoDB steps leave with it. This amendment answers A1.18's open strategic question. It does not move the MongoDB-bound migration services onto the Tunnel: change streams are the longest-lived connections of all, and that would need its own decision.
+
+**Option B stops, and production stays on Railway or returns to it, if:**
+
+- a P-B0 criterion fails and the founder does not approve a changed criterion;
+- containers cannot be held near Singapore within the latency bar;
+- the notice and the DPA are not in force;
+- a partner allowlist cannot be resolved;
+- the Containers bill passes $200 a month without the founder's re-approval;
+- a data inconsistency is traced to the MongoDB path.
+
+**No live mutation by agents:** this amendment records the decision and the plan. It creates no container, Worker, Tunnel, Access application, token, route, DNS record or Railway service, deletes nothing on Railway, and changes no production setting. Every live step above is the founder's.
