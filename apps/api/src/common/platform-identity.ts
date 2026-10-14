@@ -1,5 +1,6 @@
 /**
- * Platform-neutral process identity (migration program P1 step 3).
+ * Platform-neutral process identity (migration program P1 step 3; step 2's
+ * scheduler owner names and the boot check's process role live here too).
  *
  * Railway injects RAILWAY_ENVIRONMENT_NAME and RAILWAY_GIT_COMMIT_SHA into
  * every deployment, and a dozen readers decide behaviour on them: the
@@ -8,8 +9,8 @@
  * attestation. Off Railway those names are absent, so each reader would take
  * a non-Railway host for a laptop (or, through NODE_ENV, for production).
  * DEPLOY_ENV and DEPLOY_REVISION are the names any host sets instead. This
- * module is the one place that resolves the pair; readers never read either
- * name directly.
+ * module is the one place that resolves each pair; readers never decide on
+ * either name directly.
  *
  * The contract, for both pairs:
  * - A name counts as set when its trimmed value is non-empty.
