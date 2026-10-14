@@ -1,6 +1,8 @@
 import {
   describeDeployIdentityConflicts,
   describePlatformIdentity,
+  deployEnvironmentLabel,
+  deployRevisionLabel,
   resolveDeployEnvironment,
   resolveDeployRevision,
   resolveExpectedSchedulerOwner,
@@ -120,6 +122,158 @@ describe('resolveDeployRevision', () => {
         GITHUB_SHA: SHA,
       }),
     ).toEqual({ value: undefined, source: 'unset' });
+  });
+});
+
+/**
+ * Metadata labels (log, trace and analytics-event labels) never gate behaviour,
+ * so they never fail closed. The Railway name wins when set, then the DEPLOY_*
+ * name, then the raw Railway value exactly as it is: a host with no DEPLOY_*
+ * name reads what it read before, and a conflict keeps Railway's value.
+ */
+describe('deployEnvironmentLabel', () => {
+  it.each([
+    ['padded', ' Production ', ' Production '],
+    ['mixed case', 'Staging', 'Staging'],
+  ])(
+    'given only RAILWAY_ENVIRONMENT_NAME (%s) > then returns the raw Railway value',
+    (_label, railway, expected) => {
+      expect(
+        deployEnvironmentLabel({ RAILWAY_ENVIRONMENT_NAME: railway }),
+      ).toBe(expected);
+    },
+  );
+
+  it('given only DEPLOY_ENV > then returns it raw', () => {
+    expect(deployEnvironmentLabel({ DEPLOY_ENV: ' preview ' })).toBe(
+      ' preview ',
+    );
+  });
+
+  it('given both names equal once trimmed > then returns the Railway value raw', () => {
+    expect(
+      deployEnvironmentLabel({
+        DEPLOY_ENV: 'preview',
+        RAILWAY_ENVIRONMENT_NAME: ' preview',
+      }),
+    ).toBe(' preview');
+  });
+
+  it.each([
+    ['different names', 'preview', 'production'],
+    ['a case-only difference', 'Production', 'production'],
+  ])(
+    'given %s > then keeps the Railway value, never a blank label',
+    (_label, deploy, railway) => {
+      expect(
+        deployEnvironmentLabel({
+          DEPLOY_ENV: deploy,
+          RAILWAY_ENVIRONMENT_NAME: railway,
+        }),
+      ).toBe(railway);
+    },
+  );
+
+  it.each([
+    ['an empty', ''],
+    ['a whitespace', '  '],
+  ])(
+    'given %s Railway name and DEPLOY_ENV > then DEPLOY_ENV decides',
+    (_label, railway) => {
+      expect(
+        deployEnvironmentLabel({
+          DEPLOY_ENV: 'preview',
+          RAILWAY_ENVIRONMENT_NAME: railway,
+        }),
+      ).toBe('preview');
+    },
+  );
+
+  it('given a blank DEPLOY_ENV and no Railway name > then nothing is set', () => {
+    expect(deployEnvironmentLabel({ DEPLOY_ENV: '   ' })).toBeUndefined();
+  });
+
+  it('given neither name > then undefined', () => {
+    expect(deployEnvironmentLabel({})).toBeUndefined();
+  });
+
+  it.each([
+    ['an empty', ''],
+    ['a whitespace', '  '],
+  ])(
+    'given %s Railway name and no DEPLOY_ENV > then the blank Railway value, raw, as before',
+    (_label, railway) => {
+      expect(
+        deployEnvironmentLabel({ RAILWAY_ENVIRONMENT_NAME: railway }),
+      ).toBe(railway);
+    },
+  );
+
+  it('never reads generic fallbacks (APP_ENV, NODE_ENV, RAILWAY_ENVIRONMENT)', () => {
+    expect(
+      deployEnvironmentLabel({
+        APP_ENV: 'staging',
+        NODE_ENV: 'production',
+        RAILWAY_ENVIRONMENT: 'preview',
+      }),
+    ).toBeUndefined();
+  });
+});
+
+describe('deployRevisionLabel', () => {
+  it('given only RAILWAY_GIT_COMMIT_SHA (padded, mixed case) > then returns it raw', () => {
+    expect(
+      deployRevisionLabel({ RAILWAY_GIT_COMMIT_SHA: ` ${SHA.toUpperCase()}` }),
+    ).toBe(` ${SHA.toUpperCase()}`);
+  });
+
+  it('given only DEPLOY_REVISION > then returns it', () => {
+    expect(deployRevisionLabel({ DEPLOY_REVISION: SHA })).toBe(SHA);
+  });
+
+  it('given both equal once trimmed > then returns the Railway value raw', () => {
+    expect(
+      deployRevisionLabel({
+        DEPLOY_REVISION: SHA,
+        RAILWAY_GIT_COMMIT_SHA: ` ${SHA}`,
+      }),
+    ).toBe(` ${SHA}`);
+  });
+
+  it('given both different > then keeps the Railway value, never a blank label', () => {
+    expect(
+      deployRevisionLabel({
+        DEPLOY_REVISION: SHA,
+        RAILWAY_GIT_COMMIT_SHA: OTHER_SHA,
+      }),
+    ).toBe(OTHER_SHA);
+  });
+
+  it('given a blank Railway SHA and DEPLOY_REVISION > then DEPLOY_REVISION decides', () => {
+    expect(
+      deployRevisionLabel({
+        DEPLOY_REVISION: SHA,
+        RAILWAY_GIT_COMMIT_SHA: '',
+      }),
+    ).toBe(SHA);
+  });
+
+  it('given neither name > then undefined', () => {
+    expect(deployRevisionLabel({})).toBeUndefined();
+  });
+
+  it('given a blank Railway SHA and no DEPLOY_REVISION > then the blank value, raw, as before', () => {
+    expect(deployRevisionLabel({ RAILWAY_GIT_COMMIT_SHA: ' ' })).toBe(' ');
+  });
+
+  it('never reads COMMIT_SHA, GIT_COMMIT_SHA or GITHUB_SHA', () => {
+    expect(
+      deployRevisionLabel({
+        COMMIT_SHA: SHA,
+        GIT_COMMIT_SHA: SHA,
+        GITHUB_SHA: SHA,
+      }),
+    ).toBeUndefined();
   });
 });
 
