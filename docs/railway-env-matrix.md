@@ -415,11 +415,15 @@ strict reading still applies where it already refuses: a `shadow` or `off` analy
 gate then refuses to boot, as it would in production. The boot line `platform-identity env_source=<deploy|railway|both|unset|conflict>
 revision_source=<...>` appears only when a `DEPLOY_*` name is set. The admin BFF
 (`apps/admin/src/lib/adminUpstreamSafety.ts`) treats `DEPLOY_ENV` as a deployed host
-(`API_URL` required, no public fallback), and the web export's `env-manifest.json`
-(`apps/app/scripts/webEnvManifest.mjs`) records `DEPLOY_REVISION` as its commit (no commit when
-it disagrees with `RAILWAY_GIT_COMMIT_SHA`). Metadata readers (log, trace and analytics-event
-labels, the Mongo driver `appName`) still read the Railway names; `MONGO_APP_NAME` already
-overrides the last.
+(`API_URL` required, no public fallback), and both build manifests (`env-manifest.json`, written by
+`apps/app/scripts/webEnvManifest.mjs` for the web export and `apps/admin/scripts/envManifest.mjs`
+for the admin build) record `DEPLOY_REVISION` as their commit (no commit when it disagrees with
+`RAILWAY_GIT_COMMIT_SHA`). Metadata labels are the one exception to fail closed. Log, trace and
+analytics-event labels read `deployEnvironmentLabel` and `deployRevisionLabel` from the same
+module: the Railway name when set, else the `DEPLOY_*` name, else the raw Railway value. A
+conflict keeps Railway's value, and a host that sets only the `DEPLOY_*` names is labelled from
+them instead of falling back to `NODE_ENV` or the package version. The Mongo driver `appName`
+still reads `RAILWAY_SERVICE_NAME`; `MONGO_APP_NAME` already overrides it.
 
 **Heartbeat owner (`SCHEDULER_OWNER_NAME`, `SCHEDULER_EXPECTED_OWNER_NAME`).** The cron owner
 beats under `SCHEDULER_OWNER_NAME`, else `RAILWAY_SERVICE_NAME` (read exactly as before). Off
