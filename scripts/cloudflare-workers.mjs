@@ -19,6 +19,11 @@ export const VERSION_ID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const ACCOUNT_ID_PATTERN = /^[0-9a-f]{32}$/;
 const WORKER_NAME_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+// Preview only (P1): a Worker on the preview lane is named -preview, so the lane
+// label alone cannot register a production Worker. admin-mcp is the one
+// exception; its host is mcp-admin-preview.gogocash.co. Add a name here only in a
+// reviewed change.
+const PREVIEW_NAME_EXCEPTIONS = new Set(["gogocash-admin-mcp"]);
 const CONFIG_PATH_PATTERN = /^(?:[a-z0-9._-]+\/)*wrangler[^/]*\.jsonc$/;
 const NAME_LIST_ITEM_PATTERN = /^[A-Z][A-Z0-9_]*$/;
 const EVIDENCE_PATH_PATTERN =
@@ -162,6 +167,15 @@ function checkWorker(worker, index, seen, problems) {
   }
   if (has("lane") && worker.lane !== "preview") {
     problems.push(`${at}.lane must be preview`);
+  }
+  if (
+    worker.lane === "preview" &&
+    isString(worker.name) &&
+    WORKER_NAME_PATTERN.test(worker.name) &&
+    !worker.name.endsWith("-preview") &&
+    !PREVIEW_NAME_EXCEPTIONS.has(worker.name)
+  ) {
+    problems.push(`${at}.name must end in -preview`);
   }
   if (has("secrets") && !isNameList(worker.secrets)) {
     problems.push(`${at}.secrets must be sorted, unique UPPER_SNAKE names`);

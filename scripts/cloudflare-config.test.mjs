@@ -79,7 +79,7 @@ const KNOWN_GOOD = {
   evidence: "docs/migration/ledger/entries/2026-10-14-example.md",
 };
 const BASE_WORKER = {
-  name: "gogocash-test-worker",
+  name: "gogocash-test-preview",
   config: "apps/x/wrangler.jsonc",
   lane: "preview",
   secrets: [],
@@ -102,7 +102,7 @@ test("registry > the validator refuses malformed registries", () => {
     [
       "the same worker twice",
       { schema: 1, workers: [BASE_WORKER, BASE_WORKER] },
-      ["duplicate Worker name gogocash-test-worker", "duplicate config apps/x/wrangler.jsonc"],
+      ["duplicate Worker name gogocash-test-preview", "duplicate config apps/x/wrangler.jsonc"],
     ],
     ["a name with uppercase", oneWorker({ name: "Gogocash" }), ["workers[0].name is not a Worker name"]],
     [
@@ -111,6 +111,19 @@ test("registry > the validator refuses malformed registries", () => {
       ["workers[0].config must be a wrangler*.jsonc path"],
     ],
     ["a production lane", oneWorker({ lane: "production" }), ["workers[0].lane must be preview"]],
+    [
+      "a production Worker registered as preview",
+      oneWorker({
+        name: "gogocash-gateway",
+        config: "infra/cloudflare/gateway/wrangler.production.jsonc",
+      }),
+      ["workers[0].name must end in -preview"],
+    ],
+    [
+      "a preview marker that is not a suffix",
+      oneWorker({ name: "gogocash-preview-gateway" }),
+      ["workers[0].name must end in -preview"],
+    ],
     [
       "a lowercase secret name",
       oneWorker({ secrets: ["b"] }),
@@ -155,7 +168,7 @@ test("registry > the validator refuses malformed registries", () => {
           { ...BASE_WORKER, knownGood: [KNOWN_GOOD] },
           {
             ...BASE_WORKER,
-            name: "gogocash-other-worker",
+            name: "gogocash-other-preview",
             config: "apps/y/wrangler.jsonc",
             knownGood: [KNOWN_GOOD],
           },
@@ -167,6 +180,15 @@ test("registry > the validator refuses malformed registries", () => {
   for (const [label, registry, problems] of rows) {
     assert.deepEqual(validateWorkerRegistry(registry), problems, label);
   }
+});
+
+test("registry > admin-mcp is the one preview Worker allowed without a -preview name", () => {
+  assert.deepEqual(
+    validateWorkerRegistry(
+      oneWorker({ name: "gogocash-admin-mcp", config: "packages/admin-mcp/wrangler.jsonc" }),
+    ),
+    [],
+  );
 });
 
 test("registry > every tracked Wrangler config is registered and is JSONC", () => {
