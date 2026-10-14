@@ -37,9 +37,47 @@ const WORKER_KEYS = [
   "secrets",
   "uploadVars",
   "routes",
+  "telemetry",
   "knownGood",
 ];
 const KNOWN_GOOD_KEYS = ["versionId", "sha", "recordedBy", "recordedOn", "evidence"];
+// A Worker's telemetry policy (approved program P1 item 7, §3, §10). Each key is
+// required: see checkTelemetry below.
+const TELEMETRY_KEYS = ["secretUrls", "observability", "logpush", "tailConsumers"];
+// The policy for a Worker that sees secret URLs and keeps every log and trace in
+// Cloudflare: nothing on, no Logpush, no tail consumer.
+const TELEMETRY_OFF = {
+  secretUrls: true,
+  observability: { enabled: false },
+  logpush: false,
+  tailConsumers: [],
+};
+// The fields that wrangler 4.146.0 accepts under observability (its
+// config-schema.json). "bool", "rate" (0 to 1) and "names" (a list of strings)
+// are leaves; a nested object is a group. A field that a later wrangler adds is
+// refused until this map is reviewed.
+const OBSERVABILITY_FIELDS = {
+  enabled: "bool",
+  head_sampling_rate: "rate",
+  redact_query_string: "bool",
+  issues: { enabled: "bool" },
+  logs: {
+    enabled: "bool",
+    head_sampling_rate: "rate",
+    invocation_logs: "bool",
+    persist: "bool",
+    destinations: "names",
+  },
+  traces: {
+    enabled: "bool",
+    head_sampling_rate: "rate",
+    persist: "bool",
+    destinations: "names",
+  },
+};
+// approved program §3: gogocash-ingress keeps logs and traces off, with no
+// Logpush and no tail consumer.
+const INGRESS_NAME_PATTERN = /^gogocash-ingress(?:-|$)/;
 
 export function readWranglerPin({ repoRoot = REPO_ROOT } = {}) {
   const pin = JSON.parse(
@@ -140,6 +178,132 @@ function checkKnownGood(entry, at, seen, problems) {
   }
 }
 
+// Tail consumers are sorted, unique Worker names, and never the Worker itself.
+function tailConsumersOk(names, ownName) {
+  return (
+    Array.isArray(names) &&
+    names.every(
+      (name) => isString(name) && WORKER_NAME_PATTERN.test(name) && name !== ownName,
+    ) &&
+    isDeepStrictEqual(names, [...names].sort()) &&
+    new Set(names).size === names.length
+  );
+}
+
+// Walks a value against a field map. A problem names its path. Missing fields
+// are not reported here; the caller decides which ones are required.
+function checkFieldMap(value, fields, at, problems) {
+  if (!isPlainObject(value)) {
+    problems.push(`${at} must be an object`);
+    return;
+  }
+  for (const key of Object.keys(value)) {
+    if (!Object.hasOwn(fields, key)) problems.push(`${at} has unknown key ${key}`);
+  }
+  for (const [key, kind] of Object.entries(fields)) {
+    if (!Object.hasOwn(value, key)) continue;
+    const field = value[key];
+    const where = `${at}.${key}`;
+    if (isPlainObject(kind)) {
+      checkFieldMap(field, kind, where, problems);
+    } else if (kind === "bool" && typeof field !== "boolean") {
+      problems.push(`${where} must be a boolean`);
+    } else if (
+      kind === "rate" &&
+      !(typeof field === "number" && field >= 0 && field <= 1)
+    ) {
+      problems.push(`${where} must be a number from 0 to 1`);
+    } else if (
+      kind === "names" &&
+      !(Array.isArray(field) && field.every(isString))
+    ) {
+      problems.push(`${where} must be a list of names`);
+    }
+  }
+}
+
+function checkObservability(value, t, problems) {
+  const at = `${t}.observability`;
+  checkFieldMap(value, OBSERVABILITY_FIELDS, at, problems);
+  if (isPlainObject(value) && !Object.hasOwn(value, "enabled")) {
+    problems.push(`${at}.enabled must be a boolean`);
+  }
+}
+
+// Checks one Worker's telemetry policy. The shape is checked first. The hard
+// rules (H1-H4) run only when the shape is clean, so each problem is reported
+// once. Messages name the policy path, `workers[i].telemetry`.
+function checkTelemetry(worker, at, problems) {
+  const t = `${at}.telemetry`;
+  const policy = worker.telemetry;
+  if (!isPlainObject(policy)) {
+    problems.push(`${t} must be an object`);
+    return;
+  }
+  const shapeStart = problems.length;
+  for (const key of Object.keys(policy)) {
+    if (!TELEMETRY_KEYS.includes(key)) problems.push(`${t} has unknown key ${key}`);
+  }
+  for (const key of TELEMETRY_KEYS) {
+    if (!Object.hasOwn(policy, key)) problems.push(`${t} is missing ${key}`);
+  }
+  if (Object.hasOwn(policy, "secretUrls") && typeof policy.secretUrls !== "boolean") {
+    problems.push(`${t}.secretUrls must be a boolean`);
+  }
+  if (Object.hasOwn(policy, "logpush") && typeof policy.logpush !== "boolean") {
+    problems.push(`${t}.logpush must be a boolean`);
+  }
+  if (
+    Object.hasOwn(policy, "tailConsumers") &&
+    !tailConsumersOk(policy.tailConsumers, worker.name)
+  ) {
+    problems.push(
+      `${t}.tailConsumers must be sorted, unique Worker names other than its own`,
+    );
+  }
+  if (Object.hasOwn(policy, "observability")) {
+    checkObservability(policy.observability, t, problems);
+  }
+  if (problems.length > shapeStart) return;
+
+  const observability = policy.observability;
+  const logs = observability.logs;
+  const traces = observability.traces;
+  // H1: logs and traces stay in Cloudflare (approved program P1 item 7, PDPA).
+  if (
+    (logs?.destinations ?? []).length > 0 ||
+    (traces?.destinations ?? []).length > 0
+  ) {
+    problems.push(`${t}: logs and traces stay in Cloudflare (destinations must be empty)`);
+  }
+  // H2: traces are off for a Worker that sees secret URLs. An explicit
+  // traces.enabled false is required, because top-level enabled does not
+  // decide traces on its own.
+  if (
+    policy.secretUrls &&
+    (traces?.enabled === true ||
+      (observability.enabled === true && traces?.enabled !== false))
+  ) {
+    problems.push(`${t}: traces must be off on a Worker that sees secret URLs`);
+  }
+  // H3: invocation logs are off for a Worker that sees secret URLs.
+  if (
+    policy.secretUrls &&
+    (observability.enabled === true || logs?.enabled === true) &&
+    logs?.invocation_logs !== false
+  ) {
+    problems.push(`${t}: invocation logs must be off on a Worker that sees secret URLs`);
+  }
+  // H4: gogocash-ingress keeps logs and traces off, with nothing else declared.
+  if (
+    isString(worker.name) &&
+    INGRESS_NAME_PATTERN.test(worker.name) &&
+    !isDeepStrictEqual(policy, TELEMETRY_OFF)
+  ) {
+    problems.push(`${t}: gogocash-ingress keeps logs and traces off (approved program §3)`);
+  }
+}
+
 function checkWorker(worker, index, seen, problems) {
   const at = `workers[${index}]`;
   if (!isPlainObject(worker)) {
@@ -206,6 +370,7 @@ function checkWorker(worker, index, seen, problems) {
       checkKnownGood(entry, `${at}.knownGood[${j}]`, seen, problems),
     );
   }
+  if (has("telemetry")) checkTelemetry(worker, at, problems);
 }
 
 // Returns every problem in traversal order; an empty array means the
@@ -232,8 +397,45 @@ export function validateWorkerRegistry(registry) {
     registry.workers.forEach((worker, index) =>
       checkWorker(worker, index, seen, problems),
     );
+    // A tail Worker receives every request's URL and headers, so each named tail
+    // consumer must be a registered Worker with its own policy.
+    const registered = new Set(
+      registry.workers
+        .map((worker) => (isPlainObject(worker) ? worker.name : undefined))
+        .filter(isString),
+    );
+    registry.workers.forEach((worker, index) => {
+      if (!isPlainObject(worker) || !isPlainObject(worker.telemetry)) return;
+      const names = worker.telemetry.tailConsumers;
+      if (!tailConsumersOk(names, worker.name)) return;
+      for (const name of names) {
+        if (!registered.has(name)) {
+          problems.push(
+            `workers[${index}].telemetry.tailConsumers names ${name}, which is not a registered Worker`,
+          );
+        }
+      }
+    });
   }
   return problems;
+}
+
+// A config's tail_consumers match the registry when every entry is exactly
+// {service: string} and the services, sorted, equal the registry's names.
+function tailConsumersMatch(value, names) {
+  if (!Array.isArray(value) || !Array.isArray(names)) return false;
+  if (
+    !value.every(
+      (item) =>
+        isPlainObject(item) && Object.keys(item).length === 1 && isString(item.service),
+    )
+  ) {
+    return false;
+  }
+  return isDeepStrictEqual(
+    value.map((item) => item.service).sort(),
+    [...names].sort(),
+  );
 }
 
 // Checks one Wrangler config against its registry entry. The rules run in a
@@ -279,6 +481,47 @@ export function checkWorkerConfig(config, entry) {
   }
   if (counts.size > NAME_LIMIT) {
     problems.push(`${counts.size} names; the limit is ${NAME_LIMIT} per Worker`);
+  }
+  // Telemetry (approved program P1 item 7, §10): each setting must be declared
+  // in the config and equal the registry's policy. Declaring it is what makes a
+  // deploy that loads the config apply it (preview runbook §2).
+  if (!isPlainObject(entry.telemetry)) {
+    problems.push("the registry entry has no telemetry policy");
+    return problems;
+  }
+  const policy = entry.telemetry;
+  if (config.observability === undefined) {
+    problems.push("observability must be set explicitly");
+  } else if (!isDeepStrictEqual(config.observability, policy.observability)) {
+    problems.push("observability must equal the registry's telemetry.observability");
+  }
+  if (config.logpush === undefined) {
+    problems.push("logpush must be set explicitly");
+  } else if (config.logpush !== policy.logpush) {
+    problems.push("logpush must equal the registry's telemetry.logpush");
+  }
+  if (config.tail_consumers === undefined) {
+    problems.push("tail_consumers must be set explicitly");
+  } else if (!tailConsumersMatch(config.tail_consumers, policy.tailConsumers)) {
+    problems.push("tail_consumers must equal the registry's telemetry.tailConsumers");
+  }
+  // Streaming tail consumers are not declarable: wrangler never sends them with
+  // an upload, so they would bypass the reviewed path (design F5).
+  if (config.streaming_tail_consumers === undefined) {
+    problems.push("streaming_tail_consumers must be set explicitly");
+  } else if (!isDeepStrictEqual(config.streaming_tail_consumers, [])) {
+    problems.push("streaming_tail_consumers are not allowed");
+  }
+  if (config.logfwdr !== undefined && !isDeepStrictEqual(config.logfwdr, { bindings: [] })) {
+    problems.push("logfwdr bindings are not allowed");
+  }
+  if (config.previews !== undefined) {
+    problems.push("previews (Worker Previews) are not allowed");
+  }
+  // unsafe.metadata is copied over the upload metadata, so it could set
+  // telemetry past every setting above.
+  if (config.unsafe?.metadata !== undefined) {
+    problems.push("unsafe.metadata is not allowed");
   }
   return problems;
 }

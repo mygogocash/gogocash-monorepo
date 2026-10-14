@@ -86,6 +86,8 @@ node_modules/.bin/wrangler versions deploy <version-id>@100% --name gogocash-adm
 CLOUDFLARE_WORKER_NAME=gogocash-admin-mcp CLOUDFLARE_EXPECTED_SHA="$SHA" node scripts/cloudflare-deployment-identity.mjs
 ```
 
+Telemetry: `observability`, `logpush` and streaming tail consumers apply only when `versions deploy` loads `--config` or through the dashboard, and `tail_consumers` also travel with the uploaded version (preview runbook §2).
+
 3. Custom hostname is `mcp-admin-preview.gogocash.co` (`workers_dev = false`, no `*.workers.dev`). Uploads never apply it: Wrangler applies routes and custom domains only with `wrangler triggers deploy` or `wrangler deploy`, which this package no longer runs. Attach or re-attach the custom domain in the Cloudflare dashboard (founder, Gate 2).
 4. Railway **preview** only: `ADMIN_MCP_SESSION_ENABLED=true` and a fresh `ADMIN_MCP_SESSION_GENERATION`. Leave `ADMIN_MCP_WRITES_ENABLED` unset until catalog writes are wanted.
 5. Roll back only to a known-good version: `node scripts/cloudflare-rollback.mjs --worker gogocash-admin-mcp --version <id> --dry-run`, then without `--dry-run` from a checkout of `origin/main` (Gate 2).

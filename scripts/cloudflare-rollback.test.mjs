@@ -36,6 +36,7 @@ const REGISTRY = {
       secrets: [],
       uploadVars: [],
       routes: [],
+      telemetry: { secretUrls: true, observability: { enabled: false }, logpush: false, tailConsumers: [] },
       knownGood: [
         { versionId: GOOD, sha: SHA, recordedBy: "founder", recordedOn: "2026-10-14", evidence: EVIDENCE },
       ],
@@ -47,6 +48,7 @@ const REGISTRY = {
       secrets: [],
       uploadVars: [],
       routes: [],
+      telemetry: { secretUrls: true, observability: { enabled: false }, logpush: false, tailConsumers: [] },
       knownGood: [
         { versionId: OTHER, sha: OTHER_SHA, recordedBy: "founder", recordedOn: "2026-10-14", evidence: EVIDENCE },
       ],

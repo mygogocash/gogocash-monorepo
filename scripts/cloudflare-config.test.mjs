@@ -78,6 +78,14 @@ const KNOWN_GOOD = {
   recordedOn: "2026-10-14",
   evidence: "docs/migration/ledger/entries/2026-10-14-example.md",
 };
+// The telemetry policy the synthetic Workers here declare: logs and traces off,
+// no logpush, no tail consumers. secretUrls marks a Worker that sees URL secrets.
+const OFF = {
+  secretUrls: true,
+  observability: { enabled: false },
+  logpush: false,
+  tailConsumers: [],
+};
 const BASE_WORKER = {
   name: "gogocash-test-preview",
   config: "apps/x/wrangler.jsonc",
@@ -85,6 +93,7 @@ const BASE_WORKER = {
   secrets: [],
   uploadVars: [],
   routes: [],
+  telemetry: OFF,
   knownGood: [],
 };
 
@@ -176,6 +185,70 @@ test("registry > the validator refuses malformed registries", () => {
       },
       [`duplicate known-good version ${GOOD_ID}`],
     ],
+    ["telemetry is missing", oneWorker({}, { omit: ["telemetry"] }), ["workers[0] is missing telemetry"]],
+    [
+      "traces on for a Worker that sees secret URLs",
+      oneWorker({ telemetry: { ...OFF, observability: { enabled: false, traces: { enabled: true } } } }),
+      ["workers[0].telemetry: traces must be off on a Worker that sees secret URLs"],
+    ],
+    [
+      "logs on with no explicit traces off",
+      oneWorker({ telemetry: { ...OFF, observability: { enabled: true, logs: { invocation_logs: false } } } }),
+      ["workers[0].telemetry: traces must be off on a Worker that sees secret URLs"],
+    ],
+    [
+      "invocation logs on with traces off",
+      oneWorker({ telemetry: { ...OFF, observability: { enabled: true, traces: { enabled: false } } } }),
+      ["workers[0].telemetry: invocation logs must be off on a Worker that sees secret URLs"],
+    ],
+    [
+      "a trace destination outside Cloudflare",
+      oneWorker({
+        telemetry: { ...OFF, observability: { enabled: false, traces: { enabled: false, destinations: ["posthog"] } } },
+      }),
+      ["workers[0].telemetry: logs and traces stay in Cloudflare (destinations must be empty)"],
+    ],
+    [
+      "an unknown observability key",
+      oneWorker({ telemetry: { ...OFF, observability: { enabled: false, export: true } } }),
+      ["workers[0].telemetry.observability has unknown key export"],
+    ],
+    [
+      "a non-boolean observability.enabled",
+      oneWorker({ telemetry: { ...OFF, observability: { enabled: "no" } } }),
+      ["workers[0].telemetry.observability.enabled must be a boolean"],
+    ],
+    [
+      "a tail consumer that is the Worker itself",
+      oneWorker({ telemetry: { ...OFF, tailConsumers: ["gogocash-test-preview"] } }),
+      ["workers[0].telemetry.tailConsumers must be sorted, unique Worker names other than its own"],
+    ],
+    [
+      "a tail consumer that is not registered",
+      oneWorker({ telemetry: { ...OFF, tailConsumers: ["gogocash-unregistered-preview"] } }),
+      ["workers[0].telemetry.tailConsumers names gogocash-unregistered-preview, which is not a registered Worker"],
+    ],
+    [
+      "a Worker that does not see secret URLs may trace inside Cloudflare",
+      oneWorker({
+        telemetry: {
+          ...OFF,
+          secretUrls: false,
+          observability: { enabled: true, traces: { enabled: true }, logs: { invocation_logs: true } },
+        },
+      }),
+      [],
+    ],
+    ["an ingress Worker with telemetry off", oneWorker({ name: "gogocash-ingress-preview", config: "apps/ingress/wrangler.preview.jsonc" }), []],
+    [
+      "an ingress Worker with Workers Logs on",
+      oneWorker({
+        name: "gogocash-ingress-preview",
+        config: "apps/ingress/wrangler.preview.jsonc",
+        telemetry: { ...OFF, observability: { enabled: true, logs: { invocation_logs: false }, traces: { enabled: false } } },
+      }),
+      ["workers[0].telemetry: gogocash-ingress keeps logs and traces off (approved program §3)"],
+    ],
   ];
   for (const [label, registry, problems] of rows) {
     assert.deepEqual(validateWorkerRegistry(registry), problems, label);
@@ -256,6 +329,10 @@ test("checks > each rule fires on its own", () => {
     workers_dev: false,
     preview_urls: false,
     vars: { A: "1" },
+    observability: { enabled: false },
+    logpush: false,
+    tail_consumers: [],
+    streaming_tail_consumers: [],
   };
   const entry = {
     name: "gogocash-rule-test",
@@ -264,6 +341,7 @@ test("checks > each rule fires on its own", () => {
     secrets: ["B"],
     uploadVars: [],
     routes: [],
+    telemetry: OFF,
     knownGood: [],
   };
   const check = (patch, remove = []) => {
@@ -322,6 +400,91 @@ test("checks > each rule fires on its own", () => {
   assert.deepEqual(checkWorkerConfig(base, { ...entry, uploadVars: ["A"] }), [
     "A is declared more than once",
   ]);
+  // Telemetry (P1 item 7): every setting is declared and equals the registry.
+  assert.deepEqual(check({}, ["observability"]), ["observability must be set explicitly"]);
+  assert.deepEqual(check({ observability: { enabled: true } }), [
+    "observability must equal the registry's telemetry.observability",
+  ]);
+  assert.deepEqual(check({ observability: { enabled: false, traces: { enabled: true } } }), [
+    "observability must equal the registry's telemetry.observability",
+  ]);
+  assert.deepEqual(check({}, ["logpush"]), ["logpush must be set explicitly"]);
+  assert.deepEqual(check({ logpush: true }), ["logpush must equal the registry's telemetry.logpush"]);
+  assert.deepEqual(check({}, ["tail_consumers"]), ["tail_consumers must be set explicitly"]);
+  assert.deepEqual(check({ tail_consumers: [{ service: "gogocash-tail-preview" }] }), [
+    "tail_consumers must equal the registry's telemetry.tailConsumers",
+  ]);
+  const tailEntry = { ...entry, telemetry: { ...OFF, tailConsumers: ["gogocash-tail-preview"] } };
+  assert.deepEqual(
+    checkWorkerConfig({ ...base, tail_consumers: [{ service: "gogocash-tail-preview" }] }, tailEntry),
+    [],
+  );
+  assert.deepEqual(
+    checkWorkerConfig(
+      { ...base, tail_consumers: [{ service: "gogocash-tail-preview", environment: "staging" }] },
+      tailEntry,
+    ),
+    ["tail_consumers must equal the registry's telemetry.tailConsumers"],
+  );
+  assert.deepEqual(check({}, ["streaming_tail_consumers"]), [
+    "streaming_tail_consumers must be set explicitly",
+  ]);
+  assert.deepEqual(check({ streaming_tail_consumers: [{ service: "x" }] }), [
+    "streaming_tail_consumers are not allowed",
+  ]);
+  assert.deepEqual(check({ logfwdr: { bindings: [{ name: "L", destination: "d" }] } }), [
+    "logfwdr bindings are not allowed",
+  ]);
+  assert.deepEqual(check({ logfwdr: { bindings: [] } }), []);
+  assert.deepEqual(check({ previews: {} }), ["previews (Worker Previews) are not allowed"]);
+  assert.deepEqual(check({ unsafe: { metadata: { observability: { enabled: true } } } }), [
+    "unsafe.metadata is not allowed",
+  ]);
+  assert.deepEqual(check({ unsafe: { bindings: [] } }), []);
+  assert.deepEqual(checkWorkerConfig(base, { ...entry, telemetry: undefined }), [
+    "the registry entry has no telemetry policy",
+  ]);
+});
+
+test("checks > an approved §10 configuration passes when the registry declares it", () => {
+  const PLANNED = {
+    enabled: true,
+    head_sampling_rate: 1,
+    logs: { invocation_logs: false },
+    traces: { enabled: false },
+  };
+  const registry = {
+    schema: 1,
+    workers: [
+      {
+        ...BASE_WORKER,
+        telemetry: {
+          ...OFF,
+          observability: PLANNED,
+          logpush: true,
+          tailConsumers: ["gogocash-tail-preview"],
+        },
+      },
+      { ...BASE_WORKER, name: "gogocash-tail-preview", config: "apps/tail/wrangler.jsonc" },
+    ],
+  };
+  assert.deepEqual(validateWorkerRegistry(registry), []);
+  const entry = registry.workers[0];
+  assert.deepEqual(
+    checkWorkerConfig(
+      {
+        name: entry.name,
+        workers_dev: false,
+        preview_urls: false,
+        observability: PLANNED,
+        logpush: true,
+        tail_consumers: [{ service: "gogocash-tail-preview" }],
+        streaming_tail_consumers: [],
+      },
+      entry,
+    ),
+    [],
+  );
 });
 
 test("negative fixture > fails every check (approved program P1 exit)", () => {
@@ -336,6 +499,7 @@ test("negative fixture > fails every check (approved program P1 exit)", () => {
       secrets: ["FIXTURE_SECRET"],
       uploadVars: [],
       routes: [],
+      telemetry: OFF,
       knownGood: [],
     }),
     [
@@ -344,6 +508,13 @@ test("negative fixture > fails every check (approved program P1 exit)", () => {
       "named environments (env) are not allowed",
       "no route may be declared",
       "101 names; the limit is 100 per Worker",
+      "observability must equal the registry's telemetry.observability",
+      "logpush must equal the registry's telemetry.logpush",
+      "tail_consumers must equal the registry's telemetry.tailConsumers",
+      "streaming_tail_consumers are not allowed",
+      "logfwdr bindings are not allowed",
+      "previews (Worker Previews) are not allowed",
+      "unsafe.metadata is not allowed",
     ],
   );
 });

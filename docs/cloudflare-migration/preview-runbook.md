@@ -33,6 +33,12 @@ Status on 2026-10-10: steps 1–3 are done (#3425, #3428). Step 4 found 27 Worke
 2. Pins `CLOUDFLARE_ACCOUNT_ID` to the GoGoCash account, because the same login reaches another account.
 3. Keeps `workers_dev` off and declares no route in the config.
 
+**Telemetry (P1 item 7).** A Worker's Workers Logs, Traces, Logpush and Tail Worker policy is its `telemetry` entry in `infra/cloudflare/workers.json`. Each config must declare `observability`, `logpush`, `tail_consumers` and `streaming_tail_consumers` explicitly, equal to that entry (`scripts/cloudflare-config.test.mjs`). Checked against wrangler 4.146.0:
+- `observability` and `logpush` never travel with an upload. Only a `versions deploy` that loads the config (`--config`), or the dashboard, sets them.
+- `tail_consumers` travel with each uploaded version and apply when that version is deployed.
+- Streaming tail consumers change only through a config-loading deploy or the dashboard.
+- A `versions deploy` without `--config` changes none of the four settings.
+
 **Later, a CI token, once a preview-only Cloudflare account exists:**
 
 After step 1, create **one Cloudflare API token** with the account permission Workers Scripts:Edit and nothing else. It gets no DNS, route, Access or other zone permission, so routes stay human-held. Set an expiry of 90 days or less.

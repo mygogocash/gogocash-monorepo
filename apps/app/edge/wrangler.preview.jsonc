@@ -31,5 +31,8 @@
       "simple": { "limit": 140, "period": 10 }
     }
   ],
-  "observability": { "enabled": false }
+  "observability": { "enabled": false },
+  "logpush": false,
+  "tail_consumers": [],
+  "streaming_tail_consumers": []
 }
