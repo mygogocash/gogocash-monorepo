@@ -20,7 +20,9 @@ import {
  * admin-api landing-rails offers golden (apps/admin-api/README.md).
  */
 describe('Offer JSON schema descriptor (migration W1 S2b)', () => {
-  const schema = buildOfferJsonSchema();
+  const schema = buildOfferJsonSchema(
+    (schema) => mongoose.model('OfferJsonSchemaProbe', schema).schema,
+  );
   const path = (name: string): OfferJsonPath => {
     const found = schema.paths.find((entry) => entry.path === name);
     if (!found) throw new Error(`no path ${name}`);

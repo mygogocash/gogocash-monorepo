@@ -1,5 +1,7 @@
 import { writeFileSync } from 'node:fs';
 
+import mongoose from 'mongoose';
+
 import {
   OFFER_JSON_SCHEMA_FIXTURE,
   buildOfferJsonSchema,
@@ -14,7 +16,9 @@ import {
  * regenerating, re-record apps/admin-api's landing-rails offers golden.
  */
 function main(): void {
-  const schema = buildOfferJsonSchema();
+  const schema = buildOfferJsonSchema(
+    (schema) => mongoose.model('OfferJsonSchemaProbe', schema).schema,
+  );
   writeFileSync(OFFER_JSON_SCHEMA_FIXTURE, formatOfferJsonSchema(schema));
   process.stdout.write(
     `offer-json-schema: written (${schema.paths.length} paths, mongoose ${schema.mongoose})\n`,

@@ -204,12 +204,23 @@ export function describeSchema(
 let built: OfferJsonSchema | undefined;
 
 /**
+ * Compiles OfferSchema as Nest's MongooseModule.forFeature does and returns
+ * the compiled schema. Callers (the generator script and the golden spec)
+ * pass it in, so this src module registers no Mongoose model: a model
+ * registration in a non-spec src file is a data-contract source (#3044), and
+ * the probe is not a collection.
+ */
+export type CompileOfferSchema = (schema: typeof OfferSchema) => Schema;
+
+/**
  * The descriptor of OfferSchema as Nest's MongooseModule.forFeature
  * compiles it (the version key is added at compile time). Compiling adds
  * Mongoose's own plugins and hooks to the schema, so the check for ones
  * offer.schema.ts added runs once, before that.
  */
-export function buildOfferJsonSchema(): OfferJsonSchema {
+export function buildOfferJsonSchema(
+  compile: CompileOfferSchema,
+): OfferJsonSchema {
   if (built !== undefined) return built;
   const raw = internals(OfferSchema as unknown as Schema);
   // Before compiling, the schema holds only what offer.schema.ts added.
@@ -226,11 +237,10 @@ export function buildOfferJsonSchema(): OfferJsonSchema {
   ) {
     unsupported('mongoose: global toJSON/toObject options');
   }
-  const compiled = mongoose.model('OfferJsonSchemaProbe', OfferSchema);
   built = {
     schema: OFFER_JSON_SCHEMA_ID,
     mongoose: mongoose.version,
-    paths: describeSchema(compiled.schema, 'Offer'),
+    paths: describeSchema(compile(OfferSchema), 'Offer'),
   };
   return built;
 }
