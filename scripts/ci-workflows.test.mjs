@@ -3952,6 +3952,14 @@ test('every Wrangler config and workspace manifest triggers the Cloudflare confi
   assert.deepEqual(missing, []);
 });
 
+test('the Cloudflare delivery tests stay registered in the delivery suite (migration P1)', () => {
+  // approved-program P1 exit: `node --test scripts/cloudflare-config.test.mjs`. CI runs these only from this list.
+  const suite = JSON.parse(read('package.json')).scripts['test:delivery-scripts'].split(/\s+/);
+  for (const file of ['scripts/cloudflare-config.test.mjs', 'scripts/cloudflare-deployment-identity.test.mjs', 'scripts/cloudflare-rollback.test.mjs']) {
+    assert.ok(suite.includes(file), `${file} must stay in test:delivery-scripts`);
+  }
+});
+
 test('delivery source-map contract stays registered in the delivery suite', () => {
   const manifest = JSON.parse(read('package.json'));
   const ci = stripComments(read(CI));
