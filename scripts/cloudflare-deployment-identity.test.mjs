@@ -443,6 +443,26 @@ test("cli > still runs through a symlinked path", () => {
   }
 });
 
+test("cli > still runs through a symlinked path with --preserve-symlinks-main", () => {
+  const dir = mkdtempSync(join(tmpdir(), "gogocash-cf-identity-"));
+  try {
+    symlinkSync(REPO_ROOT, join(dir, "repo"), "dir");
+    const result = spawnSync(
+      process.execPath,
+      [
+        "--preserve-symlinks-main",
+        join(dir, "repo", "scripts", "cloudflare-deployment-identity.mjs"),
+      ],
+      { cwd: dir, env: { PATH: process.env.PATH }, encoding: "utf8" },
+    );
+    assert.equal(result.status, 2);
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, /CLOUDFLARE_WORKER_NAME is required/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("cli > refuses without CLOUDFLARE_WORKER_NAME", () => {
   const result = spawnSync(process.execPath, ["scripts/cloudflare-deployment-identity.mjs"], {
     cwd: REPO_ROOT,

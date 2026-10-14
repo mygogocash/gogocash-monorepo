@@ -305,12 +305,13 @@ export function installedWranglerVersion({ repoRoot = REPO_ROOT } = {}) {
 }
 
 // True when the module at moduleUrl is the script that Node was started with.
-// Node resolves symlinks in import.meta.url, so argv[1] is compared by realpath;
-// a raw path comparison would skip the CLI block for a symlinked path.
+// Both paths are compared by realpath: Node resolves symlinks in
+// import.meta.url by default but keeps them under --preserve-symlinks-main, so
+// a raw comparison would skip the CLI block for a symlinked path.
 export function isEntryPoint(moduleUrl, argvPath) {
   if (typeof argvPath !== "string" || argvPath === "") return false;
   try {
-    return realpathSync(argvPath) === fileURLToPath(moduleUrl);
+    return realpathSync(argvPath) === realpathSync(fileURLToPath(moduleUrl));
   } catch {
     return false;
   }
