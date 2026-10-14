@@ -175,6 +175,39 @@ describe('missing conversions QA seed contract', () => {
     ).not.toThrow();
   });
 
+  /**
+   * P1 step 3: the deployment proof comes from common/platform-identity.ts.
+   * DEPLOY_ENV already counted here when Railway's name was absent; now a
+   * DEPLOY_ENV that disagrees with Railway's refuses instead of losing.
+   */
+  it('reads DEPLOY_ENV through platform-identity and refuses a pair that disagrees', () => {
+    const staging = command({
+      mode: 'apply',
+      target: 'staging',
+      marker: 'issue-351-staging-0123456789abcdef',
+      confirmation: MISSING_ORDERS_SEED_APPLY_CONFIRMATION,
+    });
+    expect(() =>
+      assertMissingOrdersSeedCommandAllowed(staging, {
+        NODE_ENV: 'production',
+        DEPLOY_ENV: 'staging',
+      }),
+    ).not.toThrow();
+    expect(() =>
+      assertMissingOrdersSeedCommandAllowed(staging, {
+        NODE_ENV: 'production',
+        DEPLOY_ENV: 'production',
+      }),
+    ).toThrow('production');
+    expect(() =>
+      assertMissingOrdersSeedCommandAllowed(staging, {
+        NODE_ENV: 'production',
+        RAILWAY_ENVIRONMENT_NAME: 'staging',
+        DEPLOY_ENV: 'production',
+      }),
+    ).toThrow('DEPLOY_ENV disagrees with RAILWAY_ENVIRONMENT_NAME');
+  });
+
   it('builds exactly four canonical marker-owned records without money writes or evidence', () => {
     const records = buildMissingOrdersSeedRecords({
       marker: MARKER,

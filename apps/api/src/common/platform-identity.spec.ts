@@ -1,0 +1,206 @@
+import {
+  assertDeployIdentityConsistent,
+  describePlatformIdentity,
+  resolveDeployEnvironment,
+  resolveDeployRevision,
+} from './platform-identity';
+
+const SHA = 'a'.repeat(40);
+const OTHER_SHA = 'b'.repeat(40);
+
+/**
+ * P1 step 3: DEPLOY_ENV and DEPLOY_REVISION are the platform-neutral names for
+ * what Railway injects as RAILWAY_ENVIRONMENT_NAME and RAILWAY_GIT_COMMIT_SHA.
+ * Every reader keeps its own normalization, so the helper hands back the raw
+ * value of the variable that decided, and a host with only the Railway names
+ * must read exactly what it read before this module existed.
+ */
+describe('resolveDeployEnvironment', () => {
+  it.each([
+    ['unset', {}, undefined],
+    ['blank', { RAILWAY_ENVIRONMENT_NAME: '' }, ''],
+    ['whitespace', { RAILWAY_ENVIRONMENT_NAME: '  ' }, '  '],
+    ['padded', { RAILWAY_ENVIRONMENT_NAME: ' preview ' }, ' preview '],
+    ['mixed case', { RAILWAY_ENVIRONMENT_NAME: 'Production' }, 'Production'],
+  ])(
+    'given only RAILWAY_ENVIRONMENT_NAME %s > then returns the raw Railway value untouched',
+    (_label, env, expected) => {
+      expect(resolveDeployEnvironment(env).value).toBe(expected);
+    },
+  );
+
+  it('given only DEPLOY_ENV > then DEPLOY_ENV decides, raw', () => {
+    expect(resolveDeployEnvironment({ DEPLOY_ENV: ' preview ' })).toEqual({
+      value: ' preview ',
+      source: 'deploy',
+    });
+  });
+
+  it('given a blank DEPLOY_ENV > then it counts as unset and the Railway value decides', () => {
+    expect(
+      resolveDeployEnvironment({
+        DEPLOY_ENV: '   ',
+        RAILWAY_ENVIRONMENT_NAME: 'production',
+      }),
+    ).toEqual({ value: 'production', source: 'railway' });
+    expect(resolveDeployEnvironment({ DEPLOY_ENV: '' })).toEqual({
+      value: undefined,
+      source: 'unset',
+    });
+  });
+
+  it('given both names agreeing > then the Railway value is returned as before', () => {
+    expect(
+      resolveDeployEnvironment({
+        DEPLOY_ENV: 'preview',
+        RAILWAY_ENVIRONMENT_NAME: ' preview',
+      }),
+    ).toEqual({ value: ' preview', source: 'both' });
+  });
+
+  it.each([
+    ['different names', 'preview', 'production'],
+    ['a case-only difference', 'Production', 'production'],
+  ])(
+    'given %s > then a conflict with no value, so every reader fails closed',
+    (_label, deploy, railway) => {
+      expect(
+        resolveDeployEnvironment({
+          DEPLOY_ENV: deploy,
+          RAILWAY_ENVIRONMENT_NAME: railway,
+        }),
+      ).toEqual({ value: undefined, source: 'conflict' });
+    },
+  );
+
+  it('never reads generic fallbacks (APP_ENV, NODE_ENV, RAILWAY_ENVIRONMENT)', () => {
+    expect(
+      resolveDeployEnvironment({
+        APP_ENV: 'staging',
+        NODE_ENV: 'production',
+        RAILWAY_ENVIRONMENT: 'preview',
+      }),
+    ).toEqual({ value: undefined, source: 'unset' });
+  });
+});
+
+describe('resolveDeployRevision', () => {
+  it('given only RAILWAY_GIT_COMMIT_SHA > then returns it raw', () => {
+    expect(
+      resolveDeployRevision({
+        RAILWAY_GIT_COMMIT_SHA: ` ${SHA.toUpperCase()}`,
+      }),
+    ).toEqual({ value: ` ${SHA.toUpperCase()}`, source: 'railway' });
+  });
+
+  it('given only DEPLOY_REVISION > then DEPLOY_REVISION decides', () => {
+    expect(resolveDeployRevision({ DEPLOY_REVISION: SHA })).toEqual({
+      value: SHA,
+      source: 'deploy',
+    });
+  });
+
+  it('given the two disagreeing > then a conflict with no value', () => {
+    expect(
+      resolveDeployRevision({
+        DEPLOY_REVISION: SHA,
+        RAILWAY_GIT_COMMIT_SHA: OTHER_SHA,
+      }),
+    ).toEqual({ value: undefined, source: 'conflict' });
+  });
+
+  it('never reads COMMIT_SHA, GIT_COMMIT_SHA or GITHUB_SHA', () => {
+    expect(
+      resolveDeployRevision({
+        COMMIT_SHA: SHA,
+        GIT_COMMIT_SHA: SHA,
+        GITHUB_SHA: SHA,
+      }),
+    ).toEqual({ value: undefined, source: 'unset' });
+  });
+});
+
+describe('assertDeployIdentityConsistent', () => {
+  it('given today’s Railway env (no DEPLOY_* names) > then never throws', () => {
+    expect(() =>
+      assertDeployIdentityConsistent({
+        RAILWAY_ENVIRONMENT_NAME: 'production',
+        RAILWAY_GIT_COMMIT_SHA: SHA,
+      }),
+    ).not.toThrow();
+    expect(() => assertDeployIdentityConsistent({})).not.toThrow();
+  });
+
+  it('given agreeing or Railway-free names > then never throws', () => {
+    expect(() =>
+      assertDeployIdentityConsistent({
+        DEPLOY_ENV: 'preview',
+        DEPLOY_REVISION: SHA,
+        RAILWAY_ENVIRONMENT_NAME: 'preview',
+        RAILWAY_GIT_COMMIT_SHA: SHA,
+      }),
+    ).not.toThrow();
+    expect(() =>
+      assertDeployIdentityConsistent({
+        DEPLOY_ENV: 'preview',
+        DEPLOY_REVISION: SHA,
+      }),
+    ).not.toThrow();
+  });
+
+  it('given a disagreement > then refuses to start, naming the variables and never their values', () => {
+    let thrown: unknown;
+    try {
+      assertDeployIdentityConsistent({
+        DEPLOY_ENV: 'preview-secret-looking-value',
+        RAILWAY_ENVIRONMENT_NAME: 'production',
+        DEPLOY_REVISION: SHA,
+        RAILWAY_GIT_COMMIT_SHA: OTHER_SHA,
+      });
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(Error);
+    const message = (thrown as Error).message;
+    expect(message).toContain('DEPLOY_ENV');
+    expect(message).toContain('RAILWAY_ENVIRONMENT_NAME');
+    expect(message).toContain('DEPLOY_REVISION');
+    expect(message).toContain('RAILWAY_GIT_COMMIT_SHA');
+    expect(message).not.toContain('preview-secret-looking-value');
+    expect(message).not.toContain(SHA);
+    expect(message).not.toContain(OTHER_SHA);
+  });
+});
+
+describe('describePlatformIdentity', () => {
+  it('given none of the new names > then no boot line at all (Railway logs stay byte-identical)', () => {
+    expect(
+      describePlatformIdentity({
+        RAILWAY_ENVIRONMENT_NAME: 'production',
+        RAILWAY_GIT_COMMIT_SHA: SHA,
+        RAILWAY_SERVICE_NAME: 'gogocash-api',
+        CRON_ENABLED: 'false',
+      }),
+    ).toBeNull();
+  });
+
+  it('given a new name > then one greppable line of sources, never a value', () => {
+    const line = describePlatformIdentity({
+      DEPLOY_ENV: 'preview',
+      DEPLOY_REVISION: SHA,
+    });
+    expect(line).toBe(
+      'platform-identity env_source=deploy revision_source=deploy',
+    );
+    expect(line).not.toContain(SHA);
+  });
+
+  it('given a disagreement > then the line names the conflict', () => {
+    expect(
+      describePlatformIdentity({
+        DEPLOY_ENV: 'preview',
+        RAILWAY_ENVIRONMENT_NAME: 'production',
+      }),
+    ).toBe('platform-identity env_source=conflict revision_source=unset');
+  });
+});

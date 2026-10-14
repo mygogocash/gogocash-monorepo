@@ -1,5 +1,10 @@
 import { ServiceUnavailableException } from '@nestjs/common';
 
+import {
+  resolveDeployEnvironment,
+  resolveDeployRevision,
+} from '../common/platform-identity';
+
 export const PREVIEW_ISOLATION_ATTESTATION_SCHEMA =
   'gogocash.preview-isolation-attestation.v1' as const;
 
@@ -242,16 +247,18 @@ function buildAttestation(
 /**
  * Resolve the preview isolation attestation for the current deployment.
  *
- * Only available when Railway has injected a `preview` environment name and a
- * full 40-character commit SHA. All other environments (including production,
- * staging, and dev) throw a 503 so the route cannot be scraped for
+ * Only available when the platform states a `preview` environment name and a
+ * full 40-character commit SHA: Railway's injected pair, or DEPLOY_ENV and
+ * DEPLOY_REVISION off Railway (common/platform-identity.ts; a pair that
+ * disagrees with Railway's states nothing). All other environments (including
+ * production, staging, and dev) throw a 503 so the route cannot be scraped for
  * environment configuration outside of preview builds.
  */
 export function resolveIsolationAttestation(
   env: NodeJS.ProcessEnv = process.env,
 ): PreviewIsolationAttestation {
-  const envName = env.RAILWAY_ENVIRONMENT_NAME?.trim();
-  const revision = env.RAILWAY_GIT_COMMIT_SHA?.trim().toLowerCase();
+  const envName = resolveDeployEnvironment(env).value?.trim();
+  const revision = resolveDeployRevision(env).value?.trim().toLowerCase();
   if (envName !== 'preview' || !revision || !FULL_GIT_REVISION.test(revision)) {
     throw new ServiceUnavailableException(
       'Preview isolation attestation is unavailable',

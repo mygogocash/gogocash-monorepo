@@ -72,4 +72,41 @@ describe('quest media QA mutation guard', () => {
       }),
     ).toBe(false);
   });
+
+  /** P1 step 3: DEPLOY_ENV is one more identity in the same agreement rule. */
+  describe('platform-neutral DEPLOY_ENV', () => {
+    it('allows a non-Railway staging host that states DEPLOY_ENV=staging', () => {
+      expect(
+        questMediaQaMutationEnabled({
+          NODE_ENV: 'production',
+          DEPLOY_ENV: 'staging',
+          QUEST_MEDIA_QA_ENABLED: 'true',
+        }),
+      ).toBe(true);
+    });
+
+    it.each([
+      ['DEPLOY_ENV=production', { DEPLOY_ENV: 'production', NODE_ENV: 'test' }],
+      [
+        'DEPLOY_ENV disagreeing with RAILWAY_ENVIRONMENT_NAME',
+        {
+          DEPLOY_ENV: 'staging',
+          RAILWAY_ENVIRONMENT_NAME: 'preview',
+          NODE_ENV: 'test',
+        },
+      ],
+      [
+        'DEPLOY_ENV disagreeing with RAILWAY_ENVIRONMENT',
+        {
+          DEPLOY_ENV: 'staging',
+          RAILWAY_ENVIRONMENT: 'production',
+          NODE_ENV: 'production',
+        },
+      ],
+    ])('stays disabled for %s', (_label, env) => {
+      expect(
+        questMediaQaMutationEnabled({ ...env, QUEST_MEDIA_QA_ENABLED: 'true' }),
+      ).toBe(false);
+    });
+  });
 });

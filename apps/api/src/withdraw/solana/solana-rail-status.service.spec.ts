@@ -305,6 +305,41 @@ describe('SolanaRailStatusService', () => {
       expect(h.rpcFactory).not.toHaveBeenCalled();
     });
 
+    /**
+     * P1 step 3. Off Railway the name is absent, and with a loopback MONGO_URI
+     * (a tunnel inside a container) the old read took the host for a laptop:
+     * the `local` row. DEPLOY_ENV restores the real row; a DEPLOY_ENV that
+     * disagrees with Railway's attests nothing.
+     */
+    it('given DEPLOY_ENV=preview and no Railway name > then attested as preview, not local', async () => {
+      const h = harness(
+        railEnv({
+          RAILWAY_ENVIRONMENT_NAME: undefined,
+          DEPLOY_ENV: 'preview',
+          MONGO_URI: 'mongodb://127.0.0.1:27017/test',
+        }),
+      );
+
+      await expect(h.service.bootAudit()).resolves.toBe(
+        'solana-withdraw rail=on cluster=devnet env_guard=ok config=complete signer=absent sender=off',
+      );
+    });
+
+    it('given DEPLOY_ENV disagreeing with Railway > then env_guard=blocked, no marker read and no RPC call', async () => {
+      const h = harness(
+        railEnv({
+          RAILWAY_ENVIRONMENT_NAME: 'preview',
+          DEPLOY_ENV: 'production',
+        }),
+      );
+
+      await expect(h.service.bootAudit()).resolves.toBe(
+        'solana-withdraw rail=on cluster=devnet env_guard=blocked config=incomplete(1) signer=absent sender=off',
+      );
+      expect(h.model.findOne).not.toHaveBeenCalled();
+      expect(h.rpcFactory).not.toHaveBeenCalled();
+    });
+
     it('given production > then the deployment marker is read and, with no mainnet id in v0, blocks', async () => {
       const h = harness(
         railEnv({

@@ -389,6 +389,33 @@ These limits are the contract's gate limits, much shorter than the 10-minute win
 a worker redeploy that leaves the sender or reconciler without a success for more than 60 s
 can send one such email per redeploy once those loops ship.
 
+### Off-Railway hosts: identity and cron ownership (migration P1, inert until set)
+
+Every variable in this section is new with migration program P1 steps 2 to 4 and is unset
+everywhere today. Unset, the API behaves exactly as before; the specs prove it. They exist so
+that a host that is not Railway (Cloudflare Containers under amendment A1.20) can state what
+Railway injects, and so that cron ownership is checked at boot instead of trusted. Set them
+on Railway only when a step below says so.
+
+**Deployment identity (`DEPLOY_ENV`, `DEPLOY_REVISION`).** Platform-neutral names for
+`RAILWAY_ENVIRONMENT_NAME` and `RAILWAY_GIT_COMMIT_SHA`, resolved in one place
+(`apps/api/src/common/platform-identity.ts`) and read exactly as the Railway names are by the
+deployment proof, the preview isolation attestation, the QA guards (QA seed, quest-media QA,
+policy failure injection, the missing-orders CLI and seed), RevenueCat's and the analytics
+consent gate's production checks, and the Solana environment attestation. A host that is not
+Railway sets both, for example `DEPLOY_ENV=preview` and `DEPLOY_REVISION=<40-character SHA>`.
+Leave both unset on Railway: Railway's own values keep deciding. If a `DEPLOY_*` name and its
+Railway name are both set and differ, every reader fails closed (no proof, production for the
+billing and consent checks, no QA, Solana blocked) and both entry points refuse to start. The
+boot line `platform-identity env_source=<deploy|railway|both|unset|conflict>
+revision_source=<...>` appears only when a `DEPLOY_*` name is set. The admin BFF
+(`apps/admin/src/lib/adminUpstreamSafety.ts`) treats `DEPLOY_ENV` as a deployed host
+(`API_URL` required, no public fallback), and the web export's `env-manifest.json`
+(`apps/app/scripts/webEnvManifest.mjs`) records `DEPLOY_REVISION` as its commit (no commit when
+it disagrees with `RAILWAY_GIT_COMMIT_SHA`). Metadata readers (log, trace and analytics-event
+labels, the Mongo driver `appName`) still read the Railway names; `MONGO_APP_NAME` already
+overrides the last.
+
 ### Quest auto-close gate (RUNTIME-LAZY)
 
 ```bash

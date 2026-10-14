@@ -71,6 +71,64 @@ describe('runBootstrapPreflight', () => {
       expect(line).not.toContain('\n');
     }
   });
+
+  /**
+   * Migration program P1 step 3 (common/platform-identity.ts). Both entry
+   * points share the check, because the worker runs the jobs whose QA and
+   * production guards read the identity.
+   */
+  describe('platform-neutral deployment identity', () => {
+    const NAMES = [
+      'DEPLOY_ENV',
+      'DEPLOY_REVISION',
+      'RAILWAY_ENVIRONMENT_NAME',
+      'RAILWAY_GIT_COMMIT_SHA',
+    ] as const;
+    const saved: Record<string, string | undefined> = {};
+
+    beforeEach(() => {
+      for (const name of NAMES) {
+        saved[name] = process.env[name];
+        delete process.env[name];
+      }
+    });
+
+    afterEach(() => {
+      for (const name of NAMES) {
+        if (saved[name] === undefined) delete process.env[name];
+        else process.env[name] = saved[name];
+      }
+    });
+
+    it('given Railway names only > then no platform-identity line (Railway logs unchanged)', () => {
+      process.env.RAILWAY_ENVIRONMENT_NAME = 'production';
+      process.env.RAILWAY_GIT_COMMIT_SHA = 'a'.repeat(40);
+      runBootstrapPreflight();
+      expect(
+        loggedLines().filter((line) => line.startsWith('platform-identity')),
+      ).toEqual([]);
+    });
+
+    it('given DEPLOY_ENV and DEPLOY_REVISION > then states which name decided', () => {
+      process.env.DEPLOY_ENV = 'preview';
+      process.env.DEPLOY_REVISION = 'a'.repeat(40);
+      runBootstrapPreflight();
+      expect(loggedLines()).toEqual(
+        expect.arrayContaining([
+          'platform-identity env_source=deploy revision_source=deploy',
+        ]),
+      );
+    });
+
+    it('given a DEPLOY_ENV that disagrees with Railway > then refuses to start before any audit line', () => {
+      process.env.DEPLOY_ENV = 'preview';
+      process.env.RAILWAY_ENVIRONMENT_NAME = 'production';
+      expect(() => runBootstrapPreflight()).toThrow(
+        'DEPLOY_ENV disagrees with RAILWAY_ENVIRONMENT_NAME',
+      );
+      expect(loggedLines()).toEqual([]);
+    });
+  });
 });
 
 /**

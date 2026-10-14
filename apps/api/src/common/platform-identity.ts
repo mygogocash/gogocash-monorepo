@@ -1,0 +1,113 @@
+/**
+ * Platform-neutral process identity (migration program P1 step 3).
+ *
+ * Railway injects RAILWAY_ENVIRONMENT_NAME and RAILWAY_GIT_COMMIT_SHA into
+ * every deployment, and a dozen readers decide behaviour on them: the
+ * deployment proof, the isolation attestation, the QA guards, RevenueCat's
+ * production check, the analytics consent gate and the Solana environment
+ * attestation. Off Railway those names are absent, so each reader would take
+ * a non-Railway host for a laptop (or, through NODE_ENV, for production).
+ * DEPLOY_ENV and DEPLOY_REVISION are the names any host sets instead. This
+ * module is the one place that resolves the pair; readers never read either
+ * name directly.
+ *
+ * The contract, for both pairs:
+ * - A name counts as set when its trimmed value is non-empty.
+ * - Only the Railway name set, or neither: the raw Railway value, untouched.
+ *   Every reader keeps its own normalization (trim, lowercase or exact
+ *   match), so a host that sets no DEPLOY_* name reads byte for byte what it
+ *   read before this module existed.
+ * - Only the DEPLOY_* name set: its raw value, read exactly as the Railway
+ *   name would have been.
+ * - Both set, equal once trimmed: the raw Railway value (source `both`).
+ * - Both set and different (a case-only difference included): a conflict.
+ *   The value is undefined so every reader that needs a value fails closed,
+ *   readers that ask "is this production?" treat a conflict as production,
+ *   and the shared boot preflight refuses to start (assertDeployIdentityConsistent).
+ *   Neither name wins: a copied DEPLOY_ENV must not relabel a Railway
+ *   production service, and a copied RAILWAY_* name must not relabel a host
+ *   that states its own identity.
+ *
+ * Generic metadata (APP_ENV, NODE_ENV, COMMIT_SHA, GIT_COMMIT_SHA,
+ * GITHUB_SHA, RAILWAY_ENVIRONMENT) is never read here: those names are
+ * copied between runtimes too easily to attest anything.
+ */
+type Env = Readonly<Record<string, string | undefined>>;
+
+export type IdentitySource =
+  'deploy' | 'railway' | 'both' | 'unset' | 'conflict';
+
+export interface ResolvedIdentity {
+  /** The raw value of the deciding name; undefined when unset or conflicting. */
+  readonly value: string | undefined;
+  readonly source: IdentitySource;
+}
+
+function isSet(raw: string | undefined): raw is string {
+  return raw !== undefined && raw.trim() !== '';
+}
+
+function dualRead(
+  platformNeutral: string | undefined,
+  railway: string | undefined,
+): ResolvedIdentity {
+  if (!isSet(platformNeutral)) {
+    return { value: railway, source: isSet(railway) ? 'railway' : 'unset' };
+  }
+  if (!isSet(railway)) return { value: platformNeutral, source: 'deploy' };
+  return platformNeutral.trim() === railway.trim()
+    ? { value: railway, source: 'both' }
+    : { value: undefined, source: 'conflict' };
+}
+
+/** DEPLOY_ENV, else RAILWAY_ENVIRONMENT_NAME (see the module contract). */
+export function resolveDeployEnvironment(
+  env: Env = process.env,
+): ResolvedIdentity {
+  return dualRead(env.DEPLOY_ENV, env.RAILWAY_ENVIRONMENT_NAME);
+}
+
+/** DEPLOY_REVISION, else RAILWAY_GIT_COMMIT_SHA (see the module contract). */
+export function resolveDeployRevision(
+  env: Env = process.env,
+): ResolvedIdentity {
+  return dualRead(env.DEPLOY_REVISION, env.RAILWAY_GIT_COMMIT_SHA);
+}
+
+/**
+ * Boot invariant for both entry points: refuse to start when a DEPLOY_* name
+ * disagrees with the Railway name it stands in for. Inert while no DEPLOY_*
+ * name is set. Names the variables, never their values.
+ */
+export function assertDeployIdentityConsistent(env: Env = process.env): void {
+  const conflicts: string[] = [];
+  if (resolveDeployEnvironment(env).source === 'conflict') {
+    conflicts.push('DEPLOY_ENV disagrees with RAILWAY_ENVIRONMENT_NAME');
+  }
+  if (resolveDeployRevision(env).source === 'conflict') {
+    conflicts.push('DEPLOY_REVISION disagrees with RAILWAY_GIT_COMMIT_SHA');
+  }
+  if (conflicts.length > 0) {
+    throw new Error(
+      `Refusing to start: ${conflicts.join('; ')}. Set one name, or both to the same value.`,
+    );
+  }
+}
+
+/** The platform-neutral names whose presence turns the boot line on. */
+const PLATFORM_IDENTITY_NAMES = ['DEPLOY_ENV', 'DEPLOY_REVISION'] as const;
+
+/**
+ * One greppable boot line stating which name decided each identity, or null
+ * when no platform-neutral name is set, so a Railway deployment that sets
+ * none logs exactly what it logged before. Sources only, never values.
+ */
+export function describePlatformIdentity(
+  env: Env = process.env,
+): string | null {
+  if (!PLATFORM_IDENTITY_NAMES.some((name) => isSet(env[name]))) return null;
+  return (
+    `platform-identity env_source=${resolveDeployEnvironment(env).source} ` +
+    `revision_source=${resolveDeployRevision(env).source}`
+  );
+}

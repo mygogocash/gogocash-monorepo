@@ -1,3 +1,5 @@
+import { resolveDeployEnvironment } from '../../common/platform-identity';
+
 export const QA_STAGING_CONFIRMATION = 'SEED-QA-MATRIX-STAGING';
 
 export type QaSeedEnvironment = 'local' | 'staging';
@@ -36,6 +38,18 @@ function inspectMongoTarget(mongoUri: string): MongoTarget {
   }
 
   return { databaseName, hosts };
+}
+
+/**
+ * The platform environment the staging check compares, trimmed: DEPLOY_ENV,
+ * else Railway's RAILWAY_ENVIRONMENT_NAME (common/platform-identity.ts).
+ * Undefined when neither is set or the two disagree, so a staging seed is
+ * then refused. Generic APP_ENV never counts.
+ */
+export function resolveQaSeedPlatformEnvironment(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string | undefined {
+  return resolveDeployEnvironment(env).value?.trim();
 }
 
 const isLoopbackHost = (host: string): boolean =>
@@ -78,7 +92,7 @@ export function assertQaSeedTarget(
   }
   if (options.platformEnvironment?.trim().toLowerCase() !== 'staging') {
     throw new Error(
-      `Refusing staging seed: platform environment RAILWAY_ENVIRONMENT_NAME must be staging (received ${options.platformEnvironment ?? 'unset'})`,
+      `Refusing staging seed: platform environment (DEPLOY_ENV, else RAILWAY_ENVIRONMENT_NAME) must be staging (received ${options.platformEnvironment ?? 'unset'})`,
     );
   }
   if (!target.hosts.some((host) => host.includes('staging'))) {

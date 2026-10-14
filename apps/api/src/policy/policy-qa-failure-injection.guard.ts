@@ -9,6 +9,11 @@ import {
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 import {
+  resolveDeployEnvironment,
+  resolveDeployRevision,
+} from '../common/platform-identity';
+
+import {
   POLICY_QA_FAILURE_INJECTION_ENVIRONMENT,
   POLICY_QA_FAILURE_POINT,
 } from './dto/policy-qa-failure-injection.dto';
@@ -93,8 +98,12 @@ export class PolicyQaFailureInjectionGuard implements CanActivate {
         : ['environment', 'candidate_sha', 'marker', 'request_key'];
     if (!exactKeys(body, expectedKeys)) deny();
 
-    const deployedEnvironment = this.environment.RAILWAY_ENVIRONMENT_NAME;
-    const deployedRevision = this.environment.RAILWAY_GIT_COMMIT_SHA;
+    // DEPLOY_ENV/DEPLOY_REVISION, else Railway's pair, raw; a pair that
+    // disagrees with Railway's resolves to undefined and is denied below.
+    const deployedEnvironment = resolveDeployEnvironment(
+      this.environment,
+    ).value;
+    const deployedRevision = resolveDeployRevision(this.environment).value;
     const enabled = this.environment.POLICY_QA_FAILURE_INJECTION_ENABLED;
     const secret = this.environment.POLICY_QA_FAILURE_INJECTION_SECRET;
     if (

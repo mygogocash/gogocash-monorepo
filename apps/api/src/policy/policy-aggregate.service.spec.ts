@@ -850,6 +850,38 @@ describe('PolicyAggregateService', () => {
     }
   });
 
+  it('asks the failpoint with the identity a non-Railway host states (DEPLOY_ENV / DEPLOY_REVISION), the same the guard checked', async () => {
+    const h = makeHarness();
+    const names = [
+      'RAILWAY_ENVIRONMENT_NAME',
+      'RAILWAY_GIT_COMMIT_SHA',
+      'DEPLOY_ENV',
+      'DEPLOY_REVISION',
+    ] as const;
+    const prior = Object.fromEntries(
+      names.map((name) => [name, process.env[name]]),
+    );
+    delete process.env.RAILWAY_ENVIRONMENT_NAME;
+    delete process.env.RAILWAY_GIT_COMMIT_SHA;
+    process.env.DEPLOY_ENV = 'preview';
+    process.env.DEPLOY_REVISION = 'e'.repeat(40);
+
+    try {
+      await h.service.execute(request, defaultBanner);
+      expect(h.qaFailureInjection.consumeOnce).toHaveBeenCalledWith({
+        environment: 'preview',
+        candidate_sha: 'e'.repeat(40),
+        request_key: request.request_key,
+        failure_point: 'after-media-put-before-db-commit',
+      });
+    } finally {
+      for (const name of names) {
+        if (prior[name] === undefined) delete process.env[name];
+        else process.env[name] = prior[name];
+      }
+    }
+  });
+
   it.each(['planned', 'confirmed'] as const)(
     'scheduled recovery cleans a no-retry crash with %s media state',
     async (uploadState) => {

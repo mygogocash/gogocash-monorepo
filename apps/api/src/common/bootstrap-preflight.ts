@@ -14,6 +14,10 @@ import { describeInboundHoldMode } from '../migration/inbound-hold';
 import { describeShadowReadMode } from '../migration/shadow-read';
 import { describeMaintenanceMode } from './maintenance-mode';
 import { describeMongoAppName } from './mongo-app-name';
+import {
+  assertDeployIdentityConsistent,
+  describePlatformIdentity,
+} from './platform-identity';
 
 /**
  * Shared safety prologue for BOTH entry points: src/main.ts (HTTP) and
@@ -28,6 +32,10 @@ export function runBootstrapPreflight(): {
   logger?: NonNullable<ReturnType<typeof resolveNestLoggerForPostHog>>;
 } {
   assertProductionClosedWithdrawalContainment();
+  // Migration P1 step 3: a DEPLOY_* name that disagrees with the Railway name
+  // it stands in for refuses to start (every identity reader would otherwise
+  // fail closed one by one). Inert while no DEPLOY_* name is set.
+  assertDeployIdentityConsistent();
   // Single-owner audit line: which of the shared-DB singleton resources this
   // instance holds (see scheduler-ownership.ts). Must stay one greppable line.
   Logger.log(describeSchedulerOwnership(), 'Bootstrap');
@@ -38,6 +46,10 @@ export function runBootstrapPreflight(): {
   // The driver appName both entry points announce to Mongo (#3015), so the
   // G0-b census can be checked against the deploy that produced it.
   Logger.log(describeMongoAppName(), 'Bootstrap');
+  // Which name decided the deployment identity; logged only when a
+  // platform-neutral name is set, so Railway's boot logs stay as they were.
+  const platformIdentity = describePlatformIdentity();
+  if (platformIdentity) Logger.log(platformIdentity, 'Bootstrap');
   const posthogLogger = resolveNestLoggerForPostHog();
   return posthogLogger ? { logger: posthogLogger } : {};
 }

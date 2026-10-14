@@ -73,4 +73,49 @@ describe("web export env manifest", () => {
     expect(text.endsWith("\n")).toBe(true);
     expect(JSON.parse(text).apiUrl).toBe("https://api-beta.gogocash.co");
   });
+
+  /**
+   * Migration program P1 step 3: DEPLOY_REVISION is the platform-neutral name
+   * for the build's commit. It decides when set; with it unset the original
+   * lookup runs unchanged, and a DEPLOY_REVISION that disagrees with
+   * RAILWAY_GIT_COMMIT_SHA records no commit rather than a wrong one.
+   */
+  describe("commit (DEPLOY_REVISION dual-read)", () => {
+    const SHA = "0123456789abcdef0123456789abcdef01234567";
+    const OTHER = "fedcba9876543210fedcba9876543210fedcba98";
+
+    it.each([
+      ["only RAILWAY_GIT_COMMIT_SHA", { RAILWAY_GIT_COMMIT_SHA: SHA }, "0123456789ab"],
+      ["only DEPLOY_REVISION", { DEPLOY_REVISION: SHA }, "0123456789ab"],
+      [
+        "both, agreeing",
+        { DEPLOY_REVISION: SHA, RAILWAY_GIT_COMMIT_SHA: SHA },
+        "0123456789ab",
+      ],
+      [
+        "DEPLOY_REVISION over GITHUB_SHA",
+        { DEPLOY_REVISION: SHA, GITHUB_SHA: OTHER },
+        "0123456789ab",
+      ],
+      [
+        "an empty Docker ARG for Railway's name, as before",
+        { RAILWAY_GIT_COMMIT_SHA: "", GITHUB_SHA: OTHER },
+        null,
+      ],
+      [
+        "a blank DEPLOY_REVISION (unset), as before",
+        { DEPLOY_REVISION: "  ", GITHUB_SHA: OTHER },
+        "fedcba987654",
+      ],
+      [
+        "a DEPLOY_REVISION that disagrees with RAILWAY_GIT_COMMIT_SHA",
+        { DEPLOY_REVISION: SHA, RAILWAY_GIT_COMMIT_SHA: OTHER },
+        null,
+      ],
+    ])("given %s > then commit is %j", (_label, env, expected) => {
+      expect(buildWebEnvManifest({ ...BETA_BUILD, ...env }, BUILT_AT).commit).toBe(
+        expected,
+      );
+    });
+  });
 });

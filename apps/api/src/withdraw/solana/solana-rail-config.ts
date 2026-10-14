@@ -5,7 +5,10 @@ import {
   SOLANA_CLUSTERS,
   type SolanaCluster,
 } from './solana-cluster-pins';
-import { expectedSiwsPins } from './solana-env-attestation';
+import {
+  expectedSiwsPins,
+  solanaAttestedEnvironmentName,
+} from './solana-env-attestation';
 import { deriveVaultAddress, ed25519PublicKeyFromSeed } from './solana-keys';
 
 /**
@@ -235,7 +238,7 @@ export function loadSolanaRailConfig(
   const feePayer = required('SOLANA_FEE_PAYER_PUBKEY', pubkey);
 
   // §7.7: SIWS values string-equal the §4.4 row of the environment.
-  const siws = expectedSiwsPins(env.RAILWAY_ENVIRONMENT_NAME);
+  const siws = expectedSiwsPins(solanaAttestedEnvironmentName(env));
   const siwsDomain = required('SOLANA_SIWS_DOMAIN', (value) =>
     value === siws.domain ? value : null,
   );
