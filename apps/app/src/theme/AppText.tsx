@@ -64,12 +64,17 @@ export const Text = forwardRef<ComponentRef<typeof RNText>, AppTextProps>(
 );
 Text.displayName = "Text";
 
+export type AppTextInputProps = TextInputProps & {
+  /** Local design mix: "guide" keeps a design-guide box at its own size (the Withdraw amount, 44). */
+  readonly textRole?: Extract<DesignMixTextRole, "input" | "guide">;
+};
+
 export const TextInput = forwardRef<
   ComponentRef<typeof RNTextInput>,
-  TextInputProps
->(function TextInput({ style, ...rest }, ref) {
+  AppTextInputProps
+>(function TextInput({ style, textRole, ...rest }, ref) {
   const mixed = isDesignMixTextRulesOn()
-    ? designMixStyle(style, "input", rest.keyboardType && NUMBER_KEYBOARDS.has(rest.keyboardType) ? "number" : "words")
+    ? designMixStyle(style, textRole ?? "input", rest.keyboardType && NUMBER_KEYBOARDS.has(rest.keyboardType) ? "number" : "words")
     : style;
   return <RNTextInput ref={ref} {...rest} style={remapStyle(mixed)} />;
 });
