@@ -216,9 +216,10 @@ psql "$PGCONN" -X -c 'SHOW server_version;'
 Preview applies [`packages/db/roles/roles.sql`](../../packages/db/roles/roles.sql)
 (#3151), the same manifest as production, so preview runs the production role
 set. The file names no database, so it applies to preview unchanged. It
-creates **16 roles** (the five per-Worker roles, `bridge_rw`, the
+creates **17 roles** (the five per-Worker roles, `bridge_rw`, the
 reverse-mirror consumer `bridge_reverse`, the NOLOGIN function owner
-`mirror_fn_owner`, `shadow_ro`, `ops_ro`, the NOLOGIN break-glass role
+`mirror_fn_owner`, the NOLOGIN admin read-model function owner
+`admin_fn_owner` from W1 S4a, `shadow_ro`, `ops_ro`, the NOLOGIN break-glass role
 `ops_break_glass`, `etl_loader`, `verify_ro`, `backup_ro`, the erasure /
 I9 role `erasure_orchestrator` from #3398, and the NOLOGIN group
 `domain_usage`) and the eight D1 draft schemas plus `raw` and `sync`; it
@@ -231,6 +232,14 @@ closes it with [`etl-load-close.sql`](../../packages/db/roles/etl-load-close.sql
 then re-applies `roles.sql` ([run runbook §5](./d4p-run-runbook.md#5-the-load-gate-2)).
 [G3 step 5](./g3-checklist.md#5-apply-the-role-manifest) lists what each
 role is for.
+
+**Admin read-model owner (W1 S4a, applied in W1 S5).** After `roles.sql`,
+apply [`admin-definer-owner.sql`](../../packages/db/roles/admin-definer-owner.sql),
+which hands the admin read model's SECURITY DEFINER functions to
+`admin_fn_owner`. It skips a function that does not exist yet, so run it
+after the draft DDL, then check every function's `proowner`. Upgrade the
+bridge's schema first: the owner's grant names `sync.checkpoint.caught_up_at`,
+and `roles.sql` stops with 42703 on a checkpoint table without it.
 
 **Re-sync before step 8 (after #3398).** If preview was created before the
 16th role landed, re-apply

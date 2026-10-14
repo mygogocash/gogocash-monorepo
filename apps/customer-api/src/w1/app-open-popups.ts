@@ -76,7 +76,14 @@ function findStatement(field: MatchField): string {
    ORDER BY id COLLATE "C" ASC`;
 }
 
-const FIND_SQL: Readonly<Record<MatchField, string>> = {
+/**
+ * The statements findSet runs, one per field: FIND_SQL itself (GET /app-open-popups), or the admin
+ * read model's calls of the SECURITY DEFINER functions that run them (packages/db src/ddl/w1-reads.ts),
+ * whose rows are the same, in the same order.
+ */
+export type FindSetStatements = Readonly<Record<MatchField, string>>;
+
+const FIND_SQL: FindSetStatements = {
   market: findStatement("market"),
   key: findStatement("key"),
 };
@@ -206,15 +213,20 @@ function bytesMatch(envelope: Uint8Array | null, name: MatchField, value: string
 }
 
 /** findOne({ [name]: value }): the first matching row in id order. GET /admin/app-open-popups (apps/admin-api) shares it. */
-export async function findSet(sql: SqlClient, name: MatchField, value: string): Promise<SetRow | null> {
-  const { rows } = await sql.query<SetRow>(FIND_SQL[name], [value]);
+export async function findSet(
+  sql: SqlClient,
+  name: MatchField,
+  value: string,
+  statements: FindSetStatements = FIND_SQL,
+): Promise<SetRow | null> {
+  const { rows } = await sql.query<SetRow>(statements[name], [value]);
   return rows.find((row) => row.matched || bytesMatch(row.extra_bson, name, value)) ?? null;
 }
 
-export async function readThSet(sql: SqlClient): Promise<AppOpenPopup[]> {
-  const namedTh = await findSet(sql, "market", "TH");
+export async function readThSet(sql: SqlClient, statements: FindSetStatements = FIND_SQL): Promise<AppOpenPopup[]> {
+  const namedTh = await findSet(sql, "market", "TH", statements);
   if (namedTh) return rowsFromDoc(namedTh);
-  return rowsFromDoc(await findSet(sql, "key", APP_OPEN_POPUP_SET_KEY));
+  return rowsFromDoc(await findSet(sql, "key", APP_OPEN_POPUP_SET_KEY, statements));
 }
 
 async function readSetForPublic(sql: SqlClient, parsed: StrictCmsRead): Promise<AppOpenPopup[]> {
@@ -244,9 +256,13 @@ function registryText(row: RegistryRow, extras: ReadonlyMap<string, unknown>, na
   return typeof value === "string" ? value : UNDECODED;
 }
 
-/** list(): the rows' iso2 and timezone, or the compiled seed when there is no row. The admin read (apps/admin-api) calls it with no fallback. */
-export async function listRegistry(sql: SqlClient): Promise<readonly RegistryEntry[]> {
-  const { rows } = await sql.query<RegistryRow>(REGISTRY_SQL);
+/**
+ * list(): the rows' iso2 and timezone, or the compiled seed when there is no row. The admin read
+ * (apps/admin-api) calls it with no fallback, passing as `statement` the admin read model's call of
+ * the SECURITY DEFINER function that runs REGISTRY_SQL (packages/db src/ddl/w1-reads.ts).
+ */
+export async function listRegistry(sql: SqlClient, statement: string = REGISTRY_SQL): Promise<readonly RegistryEntry[]> {
+  const { rows } = await sql.query<RegistryRow>(statement);
   if (rows.length === 0) return SEEDED_COUNTRIES;
   // find() deserializes every document, then list() calls String() on iso2,
   // name and timezone of each row; a throw anywhere fails the read.

@@ -13,7 +13,11 @@
  *
  * While it applies, `run` pings the dead-man only when caught up to Mongo's
  * operationTime, pages `lag-high` on the apply-lag p99 and prints a lag line
- * every 5 minutes (plan §7.5; src/ops/lag.ts). Every 5 minutes it also checks
+ * every 5 minutes (plan §7.5; src/ops/lag.ts). While it is caught up within a
+ * cluster second, on evidence at most a second old, it also writes the
+ * caught-up heartbeat at most once a second (W1 S4a): sync.checkpoint
+ * attests, on the database clock, that this writer is caught up, which the
+ * admin API's freshness gate ages. Every 5 minutes it also checks
  * every namespace's image option and the oplog and image windows at the
  * stored resume point, off the apply path, paging `images-missing` and
  * `margin-low` (plan §7; src/ops/checks.ts). A resume from a stored token
@@ -49,7 +53,7 @@ import {
 import { clearHaltDraftProblems, formatAppliedAt, renderClearHaltDraft, type ClearHaltDraftInput } from "./ledger-draft.ts";
 import { OwnershipConfigError, OwnershipNotReady } from "./reverse/stray/forward-sink.ts";
 import { SourceChecks, type CheckReads, type WindowResult } from "./ops/checks.ts";
-import { LagMonitor, lagHighNote, lagReportLine } from "./ops/lag.ts";
+import { CAUGHT_UP_LIMITS, LagMonitor, lagHighNote, lagReportLine } from "./ops/lag.ts";
 import type { HaltKind, WriterFence } from "./state/store.ts";
 import {
   EPOCH_FENCED,
@@ -163,6 +167,20 @@ export interface CheckpointStore {
   markHalted(code: string, kind?: HaltKind, fence?: WriterFence): Promise<void>;
   /** Compare-and-set from HALTED with `reason`; throws a StoreError coded halt-changed otherwise. */
   clearHalt(clear: { reason: string; operator: string }): Promise<void>;
+  /**
+   * The caught-up heartbeat (W1 S4a; src/state/store.ts): stamps the database
+   * clock and `through` on the checkpoint. True when it wrote; false when the
+   * row is not STREAMING, another epoch holds the lock or the mark would
+   * move back. `run` only, under its fence. Optional, so a port without it
+   * writes none (the admin gate then stays closed).
+   */
+  markCaughtUp?(through: OplogTs, fence: WriterFence): Promise<boolean>;
+  /**
+   * Clears the heartbeat this writer just stamped at `through` (security
+   * review L1): used when its write finished after its evidence went stale.
+   * True when it cleared. Optional, like markCaughtUp.
+   */
+  clearCaughtUp?(through: OplogTs, fence: WriterFence): Promise<boolean>;
 }
 
 /**
@@ -661,6 +679,68 @@ function stopHeartbeat<Batch, Group>({ deps, err }: Context<Batch, Group>): void
   }
 }
 
+/** When this process last tried the caught-up heartbeat, on the bridge clock; kept across passes. */
+interface CaughtUpCadence {
+  triedAt: number | null;
+}
+
+/**
+ * The caught-up heartbeat (W1 S4a; apps/admin-api README gaps 1 and 10). At
+ * the end of every batch, once its closed groups have committed and, idle,
+ * its token has moved the high-water mark, attests on sync.checkpoint that
+ * this writer is caught up through the high-water mark, stamped on the
+ * database clock (src/state/store.ts markCaughtUp), which the admin session
+ * snapshot ages. Only while the lag monitor allows it (CAUGHT_UP_LIMITS:
+ * within a cluster second, on evidence at most a second old), at most one
+ * try per minIntervalMs of bridge clock, a refused or failed try included,
+ * under this pass's fence, and only by a process that still holds the lock.
+ * The store refuses a row that is not STREAMING, another epoch and a mark
+ * that would move back, silently. A failure is one value-free line and the
+ * run goes on: without a heartbeat the admin gate closes, so nothing here
+ * can open it. A halted, ended or crashed run writes none, so the stamp ages
+ * and the gate closes on its own.
+ *
+ * Two rules from the W1 S4a security review keep the stamp honest:
+ * - M1: while the grouper holds a group open for longer than the evidence
+ *   limit (maxEvidenceAgeMs of bridge clock), nothing is attested. On an idle
+ *   primary the last write's group stays open until a later oplog entry
+ *   passes it, and operationTime stalls at that write, so the lag and its
+ *   evidence look fresh while the write is not applied. A group that stays
+ *   open therefore closes the admin gate until it commits; that fails closed.
+ * - L1: the stamp is the database's receipt of the write, after any wait for
+ *   a pool connection. When the write finishes after the evidence went stale,
+ *   the stamp is cleared at once, so it never rests on stale evidence.
+ */
+async function attestCaughtUp<Batch, Group>(
+  context: Context<Batch, Group>,
+  lag: LagMonitor,
+  cadence: CaughtUpCadence,
+  fence: WriterFence | undefined,
+  batchAt: number,
+  openSince: number | null,
+): Promise<void> {
+  const { deps, ports, err } = context;
+  if (ports.store.markCaughtUp === undefined || fence === undefined) return;
+  const at = deps.now().getTime();
+  if (openSince !== null && !(at - openSince <= CAUGHT_UP_LIMITS.maxEvidenceAgeMs)) return;
+  const through = lag.caughtUpThrough(at, batchAt);
+  if (through === null) return;
+  if (cadence.triedAt !== null && !(at - cadence.triedAt >= CAUGHT_UP_LIMITS.minIntervalMs)) return;
+  // A lost lock stops the pass here, as before an apply: the next holder attests for itself.
+  ensureWriter(ports);
+  cadence.triedAt = at;
+  try {
+    const wrote = await ports.store.markCaughtUp(through, fence);
+    // The evidence rule again, on the clock after the write returned.
+    if (wrote && lag.caughtUpThrough(deps.now().getTime(), batchAt) === null) {
+      await ports.store.clearCaughtUp?.(through, fence);
+      err("the caught-up heartbeat outlived its evidence and was cleared");
+    }
+  } catch (error) {
+    err(`the caught-up heartbeat failed (${errorName(error)})`);
+  }
+}
+
 /** Returned by a `run` pass that lost the writer lock or was fenced: main() takes the lock again in the same process. */
 const RETAKE = Symbol("retake");
 type Pass = number | typeof RETAKE;
@@ -686,9 +766,11 @@ async function initOrRun<Batch, Group>(
   const lag = new LagMonitor(context.deps.now().getTime());
   // Kept across passes too: the check interval and the last pages.
   const checks = new SourceChecks(context.deps.now().getTime());
+  // And the caught-up heartbeat's last try, so a re-taken lock keeps its pace.
+  const caughtUp: CaughtUpCadence = { triedAt: null };
   try {
     if (config.command === "init") {
-      const pass = await onePass(context, config, bounds, null, progress, lag, checks);
+      const pass = await onePass(context, config, bounds, null, progress, lag, checks, caughtUp);
       // Only a pass with a writer term retakes.
       return pass === RETAKE ? EXIT.NOT_WRITER : pass;
     }
@@ -700,7 +782,7 @@ async function initOrRun<Batch, Group>(
     for (let again = false; ; again = true) {
       const term = await takeWriterLock(context, again);
       if (typeof term === "number") return term;
-      const pass = await onePass(context, config, null, term, progress, lag, checks);
+      const pass = await onePass(context, config, null, term, progress, lag, checks, caughtUp);
       if (pass !== RETAKE) return pass;
     }
   } finally {
@@ -724,6 +806,7 @@ async function onePass<Batch, Group>(
   progress: Progress,
   lag: LagMonitor,
   checks: SourceChecks,
+  caughtUp: CaughtUpCadence,
 ): Promise<Pass> {
   const { deps, ports, out, err } = context;
   let fence: WriterFence | undefined;
@@ -805,6 +888,10 @@ async function onePass<Batch, Group>(
     const grouper = ports.grouper(state.t0);
     // A new stream: its position is learnt again from its own replies.
     lag.restart();
+    // When the group the grouper holds open was first seen open, on the
+    // bridge clock (security review M1). The grouper holds at most one: a
+    // batch that closed any group closed the one held before it.
+    let openSince: number | null = null;
     // An idle stream still yields a batch per getMore (about a second), so a
     // lost lock is acted on within one batch even when nothing is written.
     for await (const batch of ports.stream(start)) {
@@ -837,6 +924,11 @@ async function onePass<Batch, Group>(
         lag.consumedTo(tsField(batch, "resumeClusterTime"));
         if (lag.caughtUp(deps.now().getTime(), batchAt)) beat(context);
       }
+      // Everything this batch let the high-water mark reach is committed:
+      // attest it on the database clock when caught up (W1 S4a).
+      if (!grouper.open) openSince = null;
+      else if (closed.length > 0 || openSince === null) openSince = batchAt;
+      await attestCaughtUp(context, lag, caughtUp, fence, batchAt, openSince);
       const report = lag.reportDue(deps.now().getTime());
       if (report !== null) out(lagReportLine(lag, report));
       startChecks(context, checks, start, deps.now().getTime());

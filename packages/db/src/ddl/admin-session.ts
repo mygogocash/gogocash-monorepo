@@ -9,23 +9,81 @@
 //   the Node driver hands Nest. password and every other field never leave:
 //   _extra_ejson is filtered by name, and the _extra_bson envelope is
 //   reported only as a flag (extra_bytes) on which the Worker fails closed;
-// - the forward bridge's freshness: sync.checkpoint's state and how far the
-//   last committed group's cluster time is behind the database clock
-//   (sync.checkpoint_history, written only by the applier);
+// - the forward bridge's freshness (snapshot v2, W1 S4a): sync.checkpoint's
+//   state; the age of its caught-up heartbeat (caught_up_at, which the
+//   running bridge stamps on this database's clock while it is caught up
+//   with Mongo), aged on the same clock, so neither Mongo's clock nor the
+//   bridge's enters it; the auth collections the mirror may not follow
+//   (any sync.forward_pause or sync.ownership row for useradmins,
+//   admin_roles or admin_regions, each table read only when it exists); and
+//   the database clock itself, so the Worker can tell a cached or replayed
+//   snapshot from one read now;
 // - every app_config.admin_regions row (AdminScopeService.listRegions);
 // - every identity.admin_roles row whose system is not true
 //   (AdminRoleService.permissionsForRole filters system: false).
 //
-// admin_rw gets EXECUTE on the snapshot and nothing else (roles/roles.sql,
-// ADMIN_RW GRANTS), so it needs no grant on these tables, on the sync schema
-// or on any codec or fidelity column. The functions are PL/pgSQL so the draft
+// admin_rw gets EXECUTE on the snapshot (and on the W1 read functions) and
+// nothing else (roles/roles.sql, ADMIN DEFINER GRANTS), so it needs no grant
+// on these tables, on the sync schema or on any codec or fidelity column;
+// admin_fn_owner owns the functions (roles/admin-definer-owner.sql). The functions are PL/pgSQL so the draft
 // applies before the bridge creates sync.checkpoint; a call before then fails
-// (42P01), which the Worker answers with 503. Positional parameters keep
+// (42P01, or 42703 before the bridge adds the heartbeat column), which the
+// Worker answers with 503. Positional parameters keep
 // pg_get_function_identity_arguments to the bare type, as the role diff
 // spells it.
 
-/** The statement the admin-api Worker runs once per authenticated request. */
-export const ADMIN_SESSION_SNAPSHOT_QUERY = 'SELECT "identity"."admin_session_snapshot"($1::text) AS snapshot';
+import type { DefinerFunction } from "../roles/definers.ts";
+
+/**
+ * The statement the admin-api Worker runs once per authenticated request. Its
+ * text names now() because Hyperdrive decides whether a query may be cached
+ * from the function names in its text (admin-api README, gap 6); the Worker
+ * reads only `snapshot`, whose clock is the function's own.
+ */
+export const ADMIN_SESSION_SNAPSHOT_QUERY = 'SELECT "identity"."admin_session_snapshot"($1::text) AS snapshot, now() AS uncached';
+
+/** The codec cells every projected row carries (codecCells below). */
+const CODEC_COLUMNS = ["_null_present", "_extra_ejson", "_extra_bson"] as const;
+
+/**
+ * The snapshot and its envelope helper as the admin read model's owner role
+ * owns them (src/roles/definers.ts): exactly the columns each reads. Keep it
+ * in step with adminSessionSql(); test/definer-reads.pglite.spec.ts fails on
+ * a column read but not listed, and on one listed but not read.
+ */
+export const ADMIN_SESSION_DEFINERS: readonly DefinerFunction[] = [
+  {
+    signature: "identity.admin_session_snapshot(text)",
+    definer: true,
+    callers: ["admin_rw"],
+    probe: ["64f0c0ffee0000000000a001"],
+    reads: {
+      "identity.useradmins": [
+        "id",
+        "email",
+        "username",
+        "role",
+        "session_version",
+        "session_version__t",
+        "session_version_neg_zero",
+        "scope_state",
+        "scope_ejson",
+        ...CODEC_COLUMNS,
+      ],
+      "sync.checkpoint": ["id", "state", "caught_up_at"],
+      "sync.forward_pause": ["ns"],
+      "sync.ownership": ["ns"],
+      "app_config.admin_regions": ["id", "slug", "label", "countryCodes_state", "countryCodes_ejson", ...CODEC_COLUMNS],
+      "identity.admin_roles": ["id", "roleId", "system", "permissions_state", "permissions_ejson", ...CODEC_COLUMNS],
+    },
+  },
+  {
+    signature: "identity.admin_session__envelope_has_extras(bytea)",
+    definer: false,
+    callers: [],
+    reads: {},
+  },
+];
 
 /** The fields AuthAdminGuard projects (apps/api/src/admin/jwt-auth-admin.guard.ts:191-203). */
 const ADMIN_SESSION_FIELDS = ["email", "username", "role", "session_version", "scope"] as const;
@@ -33,6 +91,12 @@ const ADMIN_SESSION_FIELDS = ["email", "username", "role", "session_version", "s
 const ADMIN_REGION_FIELDS = ["slug", "label", "countryCodes"] as const;
 /** The fields AdminRoleService.permissionsForRole filters and reads (apps/api/src/admin/roles/admin-role.service.ts:60-68). */
 const ADMIN_ROLE_FIELDS = ["roleId", "system", "permissions"] as const;
+/**
+ * The collections the snapshot reads the mirror of. A forward pause or an
+ * ownership row for any of them, in any database, means the mirror may not
+ * follow Mongo, so the Worker refuses the read (admin-api README, gap 7).
+ */
+const AUTH_COLLECTIONS = ["useradmins", "admin_roles", "admin_regions"] as const;
 
 /** A structured slot's presence cell (packages/data-model/src/transform/model.ts). */
 export type StructuredState = "missing" | "null" | "empty" | "value";
@@ -78,16 +142,24 @@ export interface CustomRoleSnapshotRow extends SnapshotCodecCells {
   readonly permissions_ejson: unknown;
 }
 
-/** What identity.admin_session_snapshot(text) returns (json), version 1. */
+/** What identity.admin_session_snapshot(text) returns (json), version 2 (W1 S4a). */
 export interface AdminSessionSnapshotJson {
-  readonly v: 1;
+  readonly v: 2;
   readonly admin: AdminSnapshotRow | null;
   readonly bridge: {
     /** sync.checkpoint.state, or null when the bridge was never initialised. */
     readonly state: string | null;
-    /** Database clock minus the last committed group's cluster time (whole seconds), in ms; null before the first group. */
-    readonly lag_ms: number | null;
+    /**
+     * The database clock less the bridge's caught-up heartbeat
+     * (sync.checkpoint.caught_up_at), in ms; negative for a stamp ahead of
+     * the clock; null before the first heartbeat and after any change of state.
+     */
+    readonly heartbeat_age_ms: number | null;
+    /** The auth collections with a sync.forward_pause or sync.ownership row, in any database: distinct, in byte order. */
+    readonly withheld: readonly string[];
   };
+  /** The database clock (statement_timestamp()) the snapshot was read at, in ms since the epoch. */
+  readonly db_now_ms: number;
   /** Ordered as Mongo's find().sort({ slug: 1 }): bytes, null first, then _id. */
   readonly regions: readonly RegionSnapshotRow[];
   /** system is not true, in _id order. */
@@ -166,7 +238,8 @@ DECLARE
   admin_id ALIAS FOR $1;
   admin_row json;
   bridge_state text;
-  applied_through bigint;
+  heartbeat_at timestamptz;
+  withheld text[] := ARRAY[]::text[];
   region_rows json;
   role_rows json;
 BEGIN
@@ -190,14 +263,28 @@ BEGIN
     FROM "identity"."useradmins" AS u
    WHERE u.id = admin_id;
 
-  SELECT c.state INTO bridge_state
+  -- The bridge's caught-up heartbeat, stamped on this database's clock.
+  SELECT c.state, c.caught_up_at INTO bridge_state, heartbeat_at
     FROM "sync"."checkpoint" AS c
    WHERE c.id = 1;
 
-  SELECT h.group_max_cluster_time INTO applied_through
-    FROM "sync"."checkpoint_history" AS h
-   ORDER BY h.seq DESC
-   LIMIT 1;
+  -- The auth collections the mirror may not follow: a forward pause, a flip
+  -- or a flip-back still catching up, matched on the collection part of
+  -- <db>.<collection> in any database. The bridge creates each table apart
+  -- from the checkpoint, and PL/pgSQL plans a statement only when it runs,
+  -- so a table that does not exist is never read.
+  IF to_regclass('sync.forward_pause') IS NOT NULL THEN
+    withheld := withheld || ARRAY(
+      SELECT substr(p.ns, strpos(p.ns, '.') + 1)
+        FROM "sync"."forward_pause" AS p
+       WHERE substr(p.ns, strpos(p.ns, '.') + 1) = ANY (${sqlList(AUTH_COLLECTIONS)}));
+  END IF;
+  IF to_regclass('sync.ownership') IS NOT NULL THEN
+    withheld := withheld || ARRAY(
+      SELECT substr(o.ns, strpos(o.ns, '.') + 1)
+        FROM "sync"."ownership" AS o
+       WHERE substr(o.ns, strpos(o.ns, '.') + 1) = ANY (${sqlList(AUTH_COLLECTIONS)}));
+  END IF;
 
   SELECT coalesce(json_agg(json_build_object(
            'id', r.id,
@@ -223,14 +310,16 @@ BEGIN
    WHERE r."system" IS NOT TRUE;
 
   RETURN json_build_object(
-    'v', 1,
+    'v', 2,
     'admin', admin_row,
     'bridge', json_build_object(
       'state', bridge_state,
-      'lag_ms', CASE
-                  WHEN applied_through IS NULL THEN NULL
-                  ELSE (extract(epoch FROM statement_timestamp()) * 1000)::bigint - (applied_through >> 32) * 1000
-                END),
+      'heartbeat_age_ms', CASE
+                            WHEN heartbeat_at IS NULL THEN NULL
+                            ELSE floor(extract(epoch FROM statement_timestamp() - heartbeat_at) * 1000)::bigint
+                          END,
+      'withheld', ARRAY(SELECT w FROM unnest(withheld) AS w GROUP BY w ORDER BY w COLLATE "C")),
+    'db_now_ms', floor(extract(epoch FROM statement_timestamp()) * 1000)::bigint,
     'regions', region_rows,
     'custom_roles', role_rows);
 END;

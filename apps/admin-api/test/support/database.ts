@@ -14,6 +14,8 @@ import { applyD1Draft } from "../../../../packages/db/src/route-b/apply-draft.ts
 import { validateContract } from "../../../../packages/db/src/validate-contract.ts";
 import type { SqlClient } from "../../../../packages/workers-kernel/src/sql.ts";
 import { createBinder } from "../../../sync-bridge/src/apply/bind.ts";
+import { applyForwardPauseSchema, pauseForward } from "../../../sync-bridge/src/apply/ownership.ts";
+import { applyReverseSchema } from "../../../sync-bridge/src/reverse/schema.ts";
 import type { SqlClient as BridgeSqlClient, SqlParam, SqlQueryable } from "../../../sync-bridge/src/sql/client.ts";
 import { applySyncSchema, createCheckpointStore } from "../../../sync-bridge/src/state/store.ts";
 
@@ -38,6 +40,14 @@ function bridgeClient(db: PGlite): BridgeSqlClient {
   };
 }
 
+/**
+ * The caught-up heartbeat as the running bridge writes it (sync.checkpoint
+ * caught_up_at on the database clock, and the cluster time it attests,
+ * (t << 32) | i), moved $1 seconds into the past.
+ */
+const HEARTBEAT_SET = `caught_up_at = statement_timestamp() - make_interval(secs => $1::double precision)`;
+const CLUSTER_TIME = `(floor(extract(epoch FROM statement_timestamp()) - $1::double precision)::bigint << 32) | 1`;
+
 export interface AdminDatabase {
   readonly db: PGlite;
   /** The Worker's SqlClient over the database; `statements` records every statement it ran. */
@@ -46,12 +56,26 @@ export interface AdminDatabase {
   load(collection: string, ...documents: (Record<string, unknown> | Uint8Array)[]): Promise<void>;
   /** Deletes every row of an identity or app_config table. */
   clear(table: "identity.useradmins" | "identity.admin_roles" | "app_config.admin_regions"): Promise<void>;
-  /** Commits one bridge group whose cluster time is `secondsAgo` behind the database clock. */
+  /**
+   * Commits one bridge group whose cluster time is `secondsAgo` behind the
+   * database clock, and writes the caught-up heartbeat the bridge writes
+   * after it, `secondsAgo` behind the database clock: bridgeGroup() is
+   * fresh, bridgeGroup(60) stale, bridgeGroup(-3600) an hour ahead.
+   */
   bridgeGroup(secondsAgo?: number): Promise<void>;
+  /** Writes only the caught-up heartbeat, `secondsAgo` behind the database clock: an idle bridge on a quiet database. */
+  heartbeat(secondsAgo?: number): Promise<void>;
+  /**
+   * Withholds a namespace (`<db>.<collection>`) from the forward mirror as
+   * the bridge records it, creating the table as the bridge does: a forward
+   * pause, or an ownership row ('pg' after a flip, 'mongo' with its
+   * since_token while a flip-back catches up).
+   */
+  withhold(ns: string, how: "pause" | "pg" | "mongo"): Promise<void>;
   close(): Promise<void>;
 }
 
-/** A database whose bridge is initialised (STREAMING) but has applied no group yet: stale until bridgeGroup(). */
+/** A database whose bridge is initialised (STREAMING) but has written no caught-up heartbeat yet: stale until bridgeGroup() or heartbeat(). */
 export async function adminDatabase(): Promise<AdminDatabase> {
   const db = new PGlite({ extensions: { pg_trgm } });
   await applyD1Draft(db);
@@ -83,13 +107,33 @@ export async function adminDatabase(): Promise<AdminDatabase> {
       await db.exec(`DELETE FROM ${table}`);
     },
     async bridgeGroup(secondsAgo = 0) {
+      // One statement, so the group and the heartbeat share the database clock's reading.
       await db.query(
-        `INSERT INTO sync.checkpoint_history (seq, group_max_cluster_time, resume_token, lsn_before)
-         VALUES (nextval(pg_get_serial_sequence('sync.checkpoint_history', 'seq')),
-                 ((floor(extract(epoch FROM now()))::bigint - $1::bigint) << 32) | 1,
-                 '\\x00'::bytea, '0/0'::pg_lsn)`,
+        `WITH grp AS (
+           INSERT INTO sync.checkpoint_history (seq, group_max_cluster_time, resume_token, lsn_before)
+           VALUES (nextval(pg_get_serial_sequence('sync.checkpoint_history', 'seq')), ${CLUSTER_TIME}, '\\x00'::bytea, '0/0'::pg_lsn)
+           RETURNING group_max_cluster_time
+         )
+         UPDATE sync.checkpoint SET ${HEARTBEAT_SET}, caught_up_through = (SELECT group_max_cluster_time FROM grp) WHERE id = 1`,
         [secondsAgo],
       );
+    },
+    async heartbeat(secondsAgo = 0) {
+      await db.query(`UPDATE sync.checkpoint SET ${HEARTBEAT_SET}, caught_up_through = ${CLUSTER_TIME} WHERE id = 1`, [secondsAgo]);
+    },
+    async withhold(ns, how) {
+      if (how === "pause") {
+        await applyForwardPauseSchema(bridge);
+        await pauseForward(bridge, ns, ["session"]);
+        return;
+      }
+      await applyReverseSchema(bridge);
+      await db.query(`INSERT INTO sync.ownership (ns, field_group, owner, since_token, since_lsn) VALUES ($1, 'session', $2, $3, $4::pg_lsn)`, [
+        ns,
+        how,
+        how === "mongo" ? Uint8Array.from([0x01]) : null,
+        how === "mongo" ? "0/1" : null,
+      ]);
     },
     close: () => db.close(),
   };

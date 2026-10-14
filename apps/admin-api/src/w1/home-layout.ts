@@ -14,11 +14,13 @@
 //   so a country or region admin reads any market, as in Nest. GET /home-layout
 //   serves the same document to anyone.
 // - Read: the very readMarket the public port runs (customer-api
-//   src/w1/home-layout.ts). Its SQL reads the codec and fidelity columns; W1
-//   S4 moves it behind a SECURITY DEFINER function (Gate-1 Q8).
+//   src/w1/home-layout.ts), over the SECURITY DEFINER function that runs its
+//   statement (W1_READS.homeLayoutReadMarket, packages/db src/ddl/w1-reads.ts),
+//   so admin_rw needs no grant on the codec and fidelity columns (Gate-1 Q8).
 // - No Cache-Control, cache, transaction or audit: Nest has none.
 import { parseIso2 } from "@gogocash/contracts";
 
+import { W1_READS } from "../../../../packages/db/src/ddl/w1-reads.ts";
 import { builtInException } from "../../../../packages/workers-kernel/src/index.ts";
 import { queryString } from "../../../../packages/workers-kernel/src/http/query.ts";
 import { readMarket } from "../../../customer-api/src/w1/home-layout.ts";
@@ -31,5 +33,5 @@ export const NAME_A_MARKET = "Name a market. An unscoped read would hide which c
 export const adminHomeLayoutReadRoute = adminRoute("GET /admin/home-layout", async ({ env, query }) => {
   const code = parseIso2(queryString(query, "market"));
   if (!code) throw builtInException(400, NAME_A_MARKET);
-  return readMarket(env.sql, code);
+  return readMarket(env.sql, code, W1_READS.homeLayoutReadMarket.call);
 });

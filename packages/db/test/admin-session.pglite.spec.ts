@@ -6,9 +6,12 @@ import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { Binary, BSON, Decimal128, Double, Int32, Long, ObjectId } from "bson";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-// The bridge's own write path (data-model toPg, then the sync-bridge binder)
-// and its own checkpoint store, as apps/customer-api's specs load fixtures.
+// The bridge's own write path (data-model toPg, then the sync-bridge binder),
+// as apps/customer-api's specs load fixtures, and the bridge's own checkpoint
+// store and forward-pause and ownership schemas.
 import { createBinder } from "../../../apps/sync-bridge/src/apply/bind.ts";
+import { applyForwardPauseSchema, pauseForward } from "../../../apps/sync-bridge/src/apply/ownership.ts";
+import { applyReverseSchema } from "../../../apps/sync-bridge/src/reverse/schema.ts";
 import type { SqlClient, SqlParam, SqlQueryable } from "../../../apps/sync-bridge/src/sql/client.ts";
 import { applySyncSchema, createCheckpointStore } from "../../../apps/sync-bridge/src/state/store.ts";
 import { modelFor, toPg } from "../../data-model/src/index.ts";
@@ -17,9 +20,10 @@ import { parseDomains, resolveDomain } from "../src/ddl/domains.ts";
 import { applyD1Draft } from "../src/route-b/apply-draft.ts";
 import { validateContract } from "../src/validate-contract.ts";
 
-// identity.admin_session_snapshot (ddl/draft/admin-session.sql, W1 S2): what
-// the admin-api Worker reads once per request. Every row is a Mongo document
-// written the bridge's way; every value is synthetic.
+// identity.admin_session_snapshot (ddl/draft/admin-session.sql; W1 S2,
+// snapshot v2 since W1 S4a): what the admin-api Worker reads once per
+// request. Every row is a Mongo document written the bridge's way; every
+// value is synthetic.
 
 const ROOT = resolve(import.meta.dirname, "..");
 const ROLES = readFileSync(join(ROOT, "roles/roles.sql"), "utf8");
@@ -73,6 +77,39 @@ async function committedGroup(secondsAgo: number) {
   );
 }
 
+/**
+ * The bridge's caught-up heartbeat, stamped as the running bridge stamps it
+ * (statement_timestamp(), apps/sync-bridge control-schema.sql) and moved
+ * `secondsAgo` into the past. Truncated to the millisecond, so the snapshot's
+ * arithmetic on it is exact.
+ */
+async function heartbeat(secondsAgo: number) {
+  await db.query(
+    `UPDATE sync.checkpoint
+        SET caught_up_at = date_trunc('milliseconds', statement_timestamp()) - $1::integer * interval '1 second',
+            caught_up_through = ((floor(extract(epoch FROM statement_timestamp()))::bigint - $1::integer) << 32) | 1
+      WHERE id = 1`,
+    [secondsAgo],
+  );
+}
+
+/** caught_up_at in ms since the epoch. */
+async function heartbeatMs(): Promise<number> {
+  const { rows } = await db.query<{ ms: number }>(`SELECT floor(extract(epoch FROM caught_up_at) * 1000)::bigint AS ms FROM sync.checkpoint WHERE id = 1`);
+  return Number(rows[0]!.ms);
+}
+
+async function initialisedBridge() {
+  await createCheckpointStore(sql).init({ startAt: { t: 1_790_000_000, i: 1 }, t0: { t: 1_790_000_000, i: 1 } });
+}
+
+async function ownershipRow(ns: string, owner: "pg" | "mongo") {
+  await db.query(
+    `INSERT INTO sync.ownership (ns, field_group, owner, since_token, since_lsn) VALUES ($1, 'session', $2, $3, $4)`,
+    [ns, owner, owner === "mongo" ? Uint8Array.from([1]) : null, owner === "mongo" ? "0/0" : null],
+  );
+}
+
 // A raw BSON document from whole elements, so a name can repeat.
 function element(name: string, value: unknown): Uint8Array {
   const doc = BSON.serialize({ [name]: value });
@@ -118,7 +155,8 @@ describe("identity.admin_session_snapshot: the admin row", () => {
     const { rows } = await db.query<{ enveloped: boolean }>(`SELECT _extra_bson IS NOT NULL AS enveloped FROM identity.useradmins`);
     expect(rows[0]!.enveloped).toBe(true);
     const result = await snapshot(A1);
-    expect(result.v).toBe(1);
+    expect(result.v).toBe(2);
+    expect(Object.keys(result)).toEqual(["v", "admin", "bridge", "db_now_ms", "regions", "custom_roles"]);
     expect(result.admin).toEqual({
       id: A1,
       email: "a1@example.test",
@@ -201,22 +239,111 @@ describe("identity.admin_session_snapshot: the admin row", () => {
   });
 });
 
-describe("identity.admin_session_snapshot: the bridge's freshness", () => {
-  it("reads state null before init, lag null before the first group, then the last group's cluster time against the database clock", async () => {
-    expect((await snapshot(A1)).bridge).toEqual({ state: null, lag_ms: null });
-    const store = createCheckpointStore(sql);
-    await store.init({ startAt: { t: 1_790_000_000, i: 1 }, t0: { t: 1_790_000_000, i: 1 } });
-    expect((await snapshot(A1)).bridge).toEqual({ state: "STREAMING", lag_ms: null });
-    await committedGroup(2);
-    const fresh = (await snapshot(A1)).bridge;
-    expect(fresh.state).toBe("STREAMING");
-    expect(fresh.lag_ms).toBeGreaterThanOrEqual(2_000);
-    expect(fresh.lag_ms).toBeLessThan(4_000);
-    // The latest group by seq decides, even when its cluster time is older.
+describe("identity.admin_session_snapshot: the bridge's freshness (snapshot v2)", () => {
+  it("reads state null before init, then STREAMING with no heartbeat age until the bridge writes its first heartbeat", async () => {
+    expect((await snapshot(A1)).bridge).toEqual({ state: null, heartbeat_age_ms: null, withheld: [] });
+    await initialisedBridge();
+    const { bridge } = await snapshot(A1);
+    expect(bridge).toEqual({ state: "STREAMING", heartbeat_age_ms: null, withheld: [] });
+    expect(Object.keys(bridge)).toEqual(["state", "heartbeat_age_ms", "withheld"]);
+  });
+
+  it("ages the caught-up heartbeat on the database clock: db_now_ms less the age is the stamp, to the millisecond", async () => {
+    await initialisedBridge();
+    await heartbeat(2);
+    const fresh = await snapshot(A1);
+    expect(fresh.bridge.state).toBe("STREAMING");
+    expect(fresh.bridge.heartbeat_age_ms).toBeGreaterThanOrEqual(2_000);
+    expect(fresh.db_now_ms - fresh.bridge.heartbeat_age_ms!).toBe(await heartbeatMs());
+    // A stamp ahead of the database clock (a clock stepped back, or a replica's) reads as a negative age.
+    await heartbeat(-3_600);
+    const ahead = await snapshot(A1);
+    expect(ahead.bridge.heartbeat_age_ms).toBeLessThanOrEqual(-3_590_000);
+    expect(ahead.db_now_ms - ahead.bridge.heartbeat_age_ms!).toBe(await heartbeatMs());
+  });
+
+  it("never reads sync.checkpoint_history: a group just committed is no heartbeat, an old group does not age a fresh one, and the table may be gone", async () => {
+    await initialisedBridge();
+    await committedGroup(0);
+    expect((await snapshot(A1)).bridge.heartbeat_age_ms).toBeNull();
+    // A quiet database: the last group a minute old, the heartbeat just now.
     await committedGroup(60);
-    expect((await snapshot(A1)).bridge.lag_ms).toBeGreaterThanOrEqual(60_000);
-    await store.markHalted("test-halt");
+    await heartbeat(0);
+    const quiet = (await snapshot(A1)).bridge.heartbeat_age_ms;
+    expect(quiet).toBeGreaterThanOrEqual(0);
+    expect(quiet).toBeLessThan(5_000);
+    await db.exec("DROP TABLE sync.checkpoint_history");
+    expect((await snapshot(A1)).bridge).toMatchObject({ state: "STREAMING", withheld: [] });
+  });
+
+  it("reports the checkpoint's state as it stands: HALTED after a halt", async () => {
+    await initialisedBridge();
+    await heartbeat(0);
+    await createCheckpointStore(sql).markHalted("test-halt");
     expect((await snapshot(A1)).bridge.state).toBe("HALTED");
+  });
+
+  it("fails as an SQL error, which the Worker answers with 503, when the checkpoint lacks the heartbeat column", async () => {
+    await initialisedBridge();
+    await db.exec("ALTER TABLE sync.checkpoint DROP COLUMN caught_up_at");
+    await expect(db.query(ADMIN_SESSION_SNAPSHOT_QUERY, [A1])).rejects.toMatchObject({ code: "42703" });
+  });
+
+  it("returns db_now_ms from the database clock, inside the JS clock's bracket around the call, from a statement whose text names now()", async () => {
+    expect(ADMIN_SESSION_SNAPSHOT_QUERY).toMatch(/\bnow\(\)/);
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const before = Date.now();
+      const { rows } = await db.query<{ snapshot: AdminSessionSnapshotJson; uncached: unknown }>(ADMIN_SESSION_SNAPSHOT_QUERY, [A1]);
+      const after = Date.now();
+      expect(Number.isInteger(rows[0]!.snapshot.db_now_ms)).toBe(true);
+      expect(rows[0]!.snapshot.db_now_ms).toBeGreaterThanOrEqual(before);
+      expect(rows[0]!.snapshot.db_now_ms).toBeLessThanOrEqual(after);
+      expect(rows[0]!.uncached).toBeInstanceOf(Date);
+    }
+  });
+});
+
+describe("identity.admin_session_snapshot: the auth collections the mirror may not follow (gap 7)", () => {
+  const withheld = async () => (await snapshot(A1)).bridge.withheld;
+
+  it("looks each table up only when it exists: neither, sync.ownership alone, both, then sync.forward_pause alone", async () => {
+    await initialisedBridge();
+    expect(await withheld()).toEqual([]);
+    await applyReverseSchema(sql);
+    await ownershipRow("gogocash.admin_roles", "pg");
+    expect(await withheld()).toEqual(["admin_roles"]);
+    await applyForwardPauseSchema(sql);
+    await pauseForward(sql, "gogocash.useradmins", ["session"]);
+    expect(await withheld()).toEqual(["admin_roles", "useradmins"]);
+    await db.exec("DROP TABLE sync.ownership");
+    expect(await withheld()).toEqual(["useradmins"]);
+  });
+
+  it("names each auth collection with a forward pause, in any database, once, in byte order, and no other collection", async () => {
+    await initialisedBridge();
+    await applyForwardPauseSchema(sql);
+    for (const ns of ["gogocash.users", "gogocash.useradmins_archive", "gogocash.useradmins.archive", "gogocash.admin_regions2", "gogocash.offers"]) {
+      await pauseForward(sql, ns, ["session"]);
+    }
+    expect(await withheld()).toEqual([]);
+    await pauseForward(sql, "gogocash.useradmins", ["session", "profile"]);
+    await pauseForward(sql, "staging.admin_regions", ["session"]);
+    await pauseForward(sql, "gogocash.admin_roles", ["session"]);
+    expect(await withheld()).toEqual(["admin_regions", "admin_roles", "useradmins"]);
+  });
+
+  it("names each auth collection with an ownership row whatever its owner: a flip (pg) and a flip-back still catching up (mongo)", async () => {
+    await initialisedBridge();
+    await applyReverseSchema(sql);
+    await ownershipRow("gogocash.offers", "pg");
+    expect(await withheld()).toEqual([]);
+    await ownershipRow("gogocash.useradmins", "mongo");
+    await ownershipRow("gogocash.admin_regions", "pg");
+    expect(await withheld()).toEqual(["admin_regions", "useradmins"]);
+    // Both tables naming the same collection still name it once.
+    await applyForwardPauseSchema(sql);
+    await pauseForward(sql, "gogocash.useradmins", ["session"]);
+    expect(await withheld()).toEqual(["admin_regions", "useradmins"]);
   });
 });
 
@@ -274,7 +401,13 @@ describe("identity.admin_session__envelope_has_extras", () => {
 
 describe("identity.admin_session_snapshot: grants (roles/roles.sql)", () => {
   it("lets admin_rw execute the snapshot and read nothing else: no table, no sync schema, no codec column, no helper", async () => {
+    // Every table the snapshot reads exists, so both guarded lookups run under admin_rw's call.
+    await applyForwardPauseSchema(sql);
+    await applyReverseSchema(sql);
     await db.exec(ROLES);
+    await initialisedBridge();
+    await heartbeat(0);
+    await ownershipRow("gogocash.offers", "pg");
     await load("useradmins", MONGOOSE_ADMIN);
     await load("admin_regions", { _id: new ObjectId("64f0c0ffee0000000000c001"), slug: "anz", label: "ANZ", countryCodes: ["AU"] });
     const { rows } = await db.query<Record<string, boolean>>(
@@ -292,12 +425,17 @@ describe("identity.admin_session_snapshot: grants (roles/roles.sql)", () => {
     try {
       const { rows: called } = await db.query<{ snapshot: AdminSessionSnapshotJson }>(ADMIN_SESSION_SNAPSHOT_QUERY, [A1]);
       expect(called[0]!.snapshot.admin!.email).toBe("a1@example.test");
+      expect(called[0]!.snapshot.bridge).toMatchObject({ state: "STREAMING", withheld: [] });
+      expect(called[0]!.snapshot.bridge.heartbeat_age_ms).toBeGreaterThanOrEqual(0);
       for (const probe of [
         `SELECT email FROM identity.useradmins`,
         `SELECT password FROM identity.useradmins`,
         `SELECT "roleId" FROM identity.admin_roles`,
         `SELECT _extra_ejson FROM app_config.admin_regions`,
         `SELECT state FROM sync.checkpoint`,
+        `SELECT caught_up_at FROM sync.checkpoint`,
+        `SELECT ns FROM sync.forward_pause`,
+        `SELECT ns FROM sync.ownership`,
         `SELECT "identity"."admin_session__envelope_has_extras"('\\x0500000000'::bytea)`,
       ]) {
         await expect(db.query(probe), probe).rejects.toMatchObject({ code: "42501" });

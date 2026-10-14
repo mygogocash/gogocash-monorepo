@@ -717,6 +717,98 @@ the last 5 min, apply lag p50 at most 250 ms and p99 at most 2 s; the stream
 is 0 s behind operationTime`. The histogram and the last page outlive a
 re-taken lock; the stream position does not. Durations and counts only.
 
+## The caught-up heartbeat
+
+The admin API Worker answers a staff request from the Postgres mirror only
+while the mirror demonstrably follows Mongo (W1 S4a; `apps/admin-api`
+README, gaps 1 and 10). Its evidence is the caught-up heartbeat: two
+columns on the bridge's own state row, `sync.checkpoint.caught_up_at`
+(`timestamptz`) and `sync.checkpoint.caught_up_through` (`bigint`, a
+cluster time as `(t << 32) | i`), added by `src/state/control-schema.sql`.
+The admin session snapshot (`packages/db/src/ddl/admin-session.ts`) ages
+`caught_up_at` on the database clock alone, and the Worker refuses the
+request once that age passes 5 s. The bridge never reads either column.
+
+- **What it attests.** "This writer was caught up with Mongo through
+  `caught_up_through`, as of `caught_up_at`." It is not a liveness ping: a
+  bridge that is alive but behind writes none, and the gate closes, as it
+  did on S2's lag.
+- **When.** In `run`, at the end of every batch: once its closed groups have
+  committed and, on an idle batch, once its postBatchResumeToken has moved
+  the high-water mark (`src/main.ts`, `attestCaughtUp`). Only while
+  `src/ops/lag.ts` allows it (`CAUGHT_UP_LIMITS`, constants, not
+  configuration): the high-water mark (the last committed group's
+  maxClusterTime, or an idle batch's postBatchResumeToken clusterTime) is
+  within 1 cluster second of operationTime, and both the batch and the last
+  reply that carried an operationTime arrived at most 1 s ago on the bridge
+  clock. A group the grouper still holds open is after the high-water mark,
+  so it is not attested. One that stays open longer than 1 s of bridge
+  clock stops the heartbeat until it commits: `run` records when it first
+  saw the group open (a batch that closed any group closed the one held
+  before it) and attests nothing past that. On an idle primary the last
+  write's group stays open until a later oplog entry passes it, while
+  operationTime stalls at that write, so the lag alone would look caught up
+  (W1 S4a security review M1). A group held open therefore closes the admin
+  gate until it commits; that fails closed. These limits are far tighter than
+  the dead-man's 60 s; the two signals are independent, and the dead-man
+  keeps its own rules.
+- **Rate.** At most one try per second of bridge clock. A try the store
+  refuses, or one that fails, waits its second like any other, so neither
+  the database nor stderr hears more than one a second. The pace survives a
+  re-taken lock.
+- **The write** (`src/state/store.ts`, `markCaughtUp`). One `UPDATE` on its
+  own, outside any group's transaction, that sets `caught_up_at =
+  statement_timestamp()` and `caught_up_through` only where the row is
+  `STREAMING`, the writer epoch is this process's, and the stored mark is
+  not newer, so it never moves back. Only the mark and the epoch are sent,
+  never a time: the gate compares the database clock with itself, and
+  neither Mongo's nor the bridge's clock reaches it. It leaves `updated_at`
+  alone. Before it, `run` checks that it still holds the writer lock, as
+  before an apply. The database stamps the statement when it arrives, after
+  any wait for a pool connection, so after the write returns `run` applies
+  the evidence rule again on its own clock. If the evidence went stale
+  meanwhile, `clearCaughtUp` sets `caught_up_at` back to NULL for exactly
+  this mark and epoch, and one value-free line says so (W1 S4a security
+  review L1). A stamp therefore never rests on evidence older than 1 s.
+- **Refused and failed.** A refusal (not `STREAMING`, another epoch, an
+  older mark) is silent. A failure prints one value-free line, `the
+  caught-up heartbeat failed (<ErrorName>)`, and the run goes on: without a
+  heartbeat the gate closes, so a failure can only close it, never open it.
+  Nothing is paged; a lasting failure shows as 503s from the admin API and
+  as this line once a second.
+- **Cleared on every change of state.** `markHalted`, `markReseedRequired`,
+  `clearHalt` and `completeReseed` set both columns to NULL in the same
+  `UPDATE` that changes the state, so a halted or re-seeding bridge attests
+  nothing, and a cleared halt or a finished re-seed must be caught up again
+  before the gate opens. A mark that the writer epoch refuses changes
+  nothing, the holder's heartbeat included. `init`, `clear-halt` and its
+  probe never write it.
+- **A stopped bridge closes the gate.** A halt clears the heartbeat; an
+  ended stream, a lost lock, a crash or a kill (state still `STREAMING`)
+  stops renewing it, and the gate closes 5 s after the last one. It cannot
+  reopen: the age only grows, and the Worker also refuses a database clock
+  that is more than 2 s from its own.
+- **The revocation bound.** A heartbeat stamped at database time H attests
+  that every Mongo write committed before about H - 3 s is applied: under 2 s
+  for comparing whole cluster seconds, under 1 s of evidence age, and the
+  write's latency. With the gate's 5 s age, a revoked admin is refused
+  within about 8 s, on any database load and even when the revocation is
+  the last write (its group held open stops the heartbeat within 1 s).
+- **Deploy order.** The schema owner applies `control-schema.sql` (it adds
+  both columns) before this version runs, as for every control column
+  ([Least privilege](#least-privilege)). On a store without them, every
+  heartbeat fails with SQLSTATE 42703 and so does every state change, which
+  now names them: a halt is still paged, but cannot be marked.
+- **Value-free.** No token, no cluster time and no stamp is printed; the only
+  line is the failure's error name.
+
+`test/caught-up.test.ts` pins the store's side on PGlite (the stamp is the
+statement's own database time, every refusal, every clearing, the age as the
+snapshot computes it, and `run` through `main()` with the real store and
+writer lock), `test/ops-lag.test.ts` the limits, and `test/main.test.ts` the
+cadence, the evidence rules, refusals and failures, halts, `init`,
+`clear-halt` and a re-taken lock.
+
 ## Reverse mirror service
 
 The reverse mirror (#3016, plan §8.1, ADR-0002) copies the field groups
@@ -1258,7 +1350,8 @@ in `ci.yml` and pre-push.
 # Unit: config guards, exit codes and fakes; the applier on in-process PGlite;
 # the single-writer suite through main() on PGlite with an in-memory lock table;
 # the least-privilege suite as a role holding only the grants fixture; the
-# reverse service on PGlite with the Mongo double, a real SIGTERM included.
+# reverse service on PGlite with the Mongo double, a real SIGTERM included;
+# the caught-up heartbeat's store and run on PGlite (test/caught-up.test.ts).
 npm run test -w @gogocash/sync-bridge
 npm run typecheck -w @gogocash/sync-bridge
 

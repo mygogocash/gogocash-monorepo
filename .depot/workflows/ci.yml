@@ -233,6 +233,10 @@ jobs:
               - 'apps/admin-api/**'
               - 'apps/sync-bridge/src/sql/**'
               - 'apps/sync-bridge/src/state/**'
+              # W1 S4a: packages/db's definer specs and admin-api's test kit build the
+              # bridge's reverse and forward-pause schemas from these sources.
+              - 'apps/sync-bridge/src/reverse/schema.ts'
+              - 'apps/sync-bridge/src/reverse/enqueue-trigger.ts'
               - 'infra/cloudflare/gateway/gateway.mjs'
               - 'apps/api/src/admin/jwt-auth-admin.guard.ts'
               - 'apps/api/src/admin/session/**'
@@ -417,6 +421,12 @@ jobs:
               # pin; it follows the bridge's checkpoint store outside admin-api.
               - 'apps/admin-api/**'
               - 'apps/sync-bridge/src/state/store.ts'
+              # W1 S4a: the admin-api test kit imports the bridge's ownership and
+              # reverse schemas (snapshot v2's withheld-collection cases).
+              - 'apps/sync-bridge/src/apply/ownership.ts'
+              - 'apps/sync-bridge/src/apply/transform-registry.ts'
+              - 'apps/sync-bridge/src/reverse/enqueue-trigger.ts'
+              - 'apps/sync-bridge/src/reverse/schema.ts'
               # Nest sources the W1 S2 read lanes' specs import: the walk follows them.
               - 'apps/api/src/offer/landing-rail.contract.ts'
               - 'apps/api/src/offer/top-brand.contract.ts'

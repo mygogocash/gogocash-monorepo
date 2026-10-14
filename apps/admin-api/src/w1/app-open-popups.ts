@@ -21,13 +21,20 @@
 // - Popups: every stored entry, unfiltered and uncapped, sorted by order
 //   (stable), through Nest's toContract, shared with GET /app-open-popups
 //   (customer-api src/w1/app-open-popups.ts).
+// - Statements: the registry and both set reads run as the SECURITY DEFINER
+//   functions that run customer-api's statements (W1_READS, packages/db
+//   src/ddl/w1-reads.ts): admin_rw holds EXECUTE on them, no table grant.
 import { parseIso2, SEEDED_COUNTRY_CODES, type AppOpenPopupSetResponse } from "@gogocash/contracts";
 
+import { W1_READS } from "../../../../packages/db/src/ddl/w1-reads.ts";
 import { builtInException } from "../../../../packages/workers-kernel/src/index.ts";
 import { queryString } from "../../../../packages/workers-kernel/src/http/query.ts";
 import type { SqlClient } from "../../../../packages/workers-kernel/src/sql.ts";
-import { findSet, listRegistry, readThSet, rowsFromDoc } from "../../../customer-api/src/w1/app-open-popups.ts";
+import { findSet, listRegistry, readThSet, rowsFromDoc, type FindSetStatements } from "../../../customer-api/src/w1/app-open-popups.ts";
 import { adminRoute } from "../admin/pipeline.ts";
+
+/** The set reads as the admin read model's calls. */
+const SET_CALLS: FindSetStatements = { market: W1_READS.popupSetByMarket.call, key: W1_READS.popupSetByKey.call };
 
 /** ADMIN_CMS_MARKET_REQUIRED_MESSAGE in apps/api/src/utils/strict-cms-market.ts:27-28. */
 export const ADMIN_CMS_MARKET_REQUIRED_MESSAGE = "market must be TH or a registered country";
@@ -48,10 +55,10 @@ export function requireAdminCmsMarket(
 
 /** AppOpenPopupService.getAll(market) → readSetForAdmin(market). */
 export async function listAdminAppOpenPopups(sql: SqlClient, market: string | undefined): Promise<AppOpenPopupSetResponse> {
-  const registered = (await listRegistry(sql)).map((entry) => entry.iso2);
+  const registered = (await listRegistry(sql, W1_READS.countriesRegistry.call)).map((entry) => entry.iso2);
   const parsed = requireAdminCmsMarket(market, registered);
-  if (parsed.kind === "market") return { popups: rowsFromDoc(await findSet(sql, "market", parsed.code)) };
-  return { popups: await readThSet(sql) };
+  if (parsed.kind === "market") return { popups: rowsFromDoc(await findSet(sql, "market", parsed.code, SET_CALLS)) };
+  return { popups: await readThSet(sql, SET_CALLS) };
 }
 
 export const adminAppOpenPopupsRoute = adminRoute("GET /admin/app-open-popups", async ({ env, query }) =>

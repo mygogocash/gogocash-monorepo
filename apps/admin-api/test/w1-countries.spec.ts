@@ -324,23 +324,36 @@ describe("through the admin pipeline", () => {
   });
 });
 
-describe("pinned gaps of the shared listCountries (customer-api README gap 8)", () => {
-  it("W4: an Int32 iso2 sorts first as 'undefined' (Nest prints \"5\" first)", async () => {
+describe("values the bridge keeps in the extras (customer-api README gap 8; admin-api README gap 14, closed in W1 S4a)", () => {
+  it("W4: an Int32 iso2 answers 503: Nest prints \"5\" first, a place the port cannot compute from the text column", async () => {
     await database.load("countries", full(hex(0xa4), "TH"), full(hex(0xe5), new Int32(5)));
-    const { countries } = await listCountries(database.sql);
-    expect(countries.map((country) => country.iso2)).toEqual(["undefined", "TH"]);
-    expect(countries[0]!.name).toBe("N-5");
+    await expect(listCountries(database.sql)).rejects.toMatchObject({
+      status: 503,
+      message: "Service Unavailable",
+      logDetail: "countries_unportable iso2-held",
+    });
   });
 
-  it("W5: a BSON symbol name prints 'undefined' (Nest prints \"Thai\")", async () => {
+  it("W5: a BSON symbol name prints \"Thai\", as Nest prints it", async () => {
     await database.load("countries", full(hex(0xa4), "TH", { name: new BSONSymbol("Thai") }));
     const { countries } = await listCountries(database.sql);
-    expect(countries[0]!.name).toBe("undefined");
+    expect(countries[0]!.name).toBe("Thai");
   });
 
-  it("W6: a BSON symbol locale is dropped (Nest keeps it as \"en\")", async () => {
+  it("W6: a BSON symbol locale is kept as \"en\", as Nest keeps it", async () => {
     await database.load("countries", full(hex(0xa4), "TH", { locale_ids: [new BSONSymbol("en"), "th"] }));
     const { countries } = await listCountries(database.sql);
-    expect(countries[0]!.locale_ids).toEqual(["th"]);
+    expect(countries[0]!.locale_ids).toEqual(["en", "th"]);
+  });
+
+  it("answers W4's 503 through the admin pipeline in the filter's envelope, and logs the reason code only", async () => {
+    await loadViewer();
+    await database.load("countries", full(hex(0xa4), "TH"), full(hex(0xe5), new Int32(5)));
+    await database.bridgeGroup();
+    const res = await call({ init: asAdmin() });
+    expect(res.status).toBe(503);
+    expect(JSON.parse(res.text)).toEqual(envelope(503, "Service Unavailable"));
+    expect(Object.keys(JSON.parse(res.text))).toEqual(ENVELOPE_KEYS);
+    expect(vi.mocked(console.error).mock.calls.map((line) => line.join(" "))).toEqual([`GET ${ADMIN_PATH} → 503: countries_unportable iso2-held`]);
   });
 });

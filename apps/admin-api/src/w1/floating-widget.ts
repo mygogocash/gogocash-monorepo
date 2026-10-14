@@ -15,6 +15,9 @@
 //   becomes an fw-<n> placeholder, and a null element throws (500).
 // - No query DTO, so the query string is ignored. FLOATING_WIDGET_ENABLED does
 //   not gate this route.
+// - Statements: the registry and the set read run as the SECURITY DEFINER
+//   functions that run customer-api's statements (W1_READS, packages/db
+//   src/ddl/w1-reads.ts): admin_rw holds EXECUTE on them, no table grant.
 import {
   FLOATING_WIDGET_PRIORITY_MAX,
   isFloatingWidgetMotion,
@@ -26,6 +29,7 @@ import {
   type FloatingWidgetSetResponse,
 } from "@gogocash/contracts";
 
+import { W1_READS } from "../../../../packages/db/src/ddl/w1-reads.ts";
 import { assertInScope, builtInException, type AdminGeoAccess } from "../../../../packages/workers-kernel/src/index.ts";
 import type { SqlClient } from "../../../../packages/workers-kernel/src/sql.ts";
 import { findFloatingWidgetSet, listRegisteredCodes } from "../../../customer-api/src/w1/floating-widget.ts";
@@ -136,8 +140,8 @@ export async function getAdminFloatingWidgetSet(
   market: string,
   access: AdminGeoAccess,
 ): Promise<FloatingWidgetSetResponse> {
-  const code = await requireAdminMarket(market, access, () => listRegisteredCodes(sql));
-  const doc = await findFloatingWidgetSet(sql, code);
+  const code = await requireAdminMarket(market, access, () => listRegisteredCodes(sql, W1_READS.countriesRegisteredCodes.call));
+  const doc = await findFloatingWidgetSet(sql, code, W1_READS.floatingWidgetSetByKey.call);
   return { market: code, widgets: rowsOf(doc).map(toAdminFloatingWidget) };
 }
 

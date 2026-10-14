@@ -123,6 +123,13 @@ interface Options {
     /** The epoch each acquisition claims, in order; 1n, 2n, ... by default. */
     epochs?: readonly (bigint | null)[];
   };
+  /**
+   * The caught-up heartbeat (W1 S4a). Set, the store has markCaughtUp: it logs
+   * `caught-up`, records its arguments, and answers `returns` (true by
+   * default) or throws `throws`. Unset, the store has none, as every fake of
+   * the port had before, and the run writes none.
+   */
+  caughtUp?: { readonly returns?: boolean; readonly throws?: unknown; readonly onMark?: () => void };
 }
 
 class Fake {
@@ -151,6 +158,10 @@ class Fake {
   readonly resumedFrom: Array<[Uint8Array | null, bigint]> = [];
   /** The fence each mark carried (markHalted, then markReseedRequired, in call order). */
   readonly markFences: Array<WriterFence | undefined> = [];
+  /** Each markCaughtUp(through, fence), in order. */
+  readonly caughtUps: Array<{ through: OplogTs; fence: WriterFence }> = [];
+  /** Each clearCaughtUp(through, fence), in order. */
+  readonly caughtUpClears: Array<{ through: OplogTs; fence: WriterFence }> = [];
   acquisitions = 0;
   heldReads = 0;
   confirms = 0;
@@ -294,6 +305,22 @@ class Fake {
           this.clears.push(clear);
           if (options.clearHaltThrows !== undefined) throw options.clearHaltThrows;
         },
+        ...(options.caughtUp === undefined
+          ? {}
+          : {
+              markCaughtUp: async (through: OplogTs, fence: WriterFence) => {
+                this.log.push("caught-up");
+                this.caughtUps.push({ through, fence });
+                options.caughtUp!.onMark?.();
+                if (options.caughtUp!.throws !== undefined) throw options.caughtUp!.throws;
+                return options.caughtUp!.returns ?? true;
+              },
+              clearCaughtUp: async (through: OplogTs, fence: WriterFence) => {
+                this.log.push("caught-up-cleared");
+                this.caughtUpClears.push({ through, fence });
+                return true;
+              },
+            }),
       },
       preOpen: async (start, preOpenOptions) => {
         this.calls.push("preOpen");
@@ -1756,4 +1783,274 @@ test("clear-halt's re-seed mark carries no writer fence", async () => {
     EXIT.RESEED_REQUIRED,
   );
   assert.deepEqual(fake.markFences, [undefined]);
+});
+
+// ------------------------------------------------------------------ W1 S4a: the caught-up heartbeat
+
+test("an idle caught-up stream writes the caught-up heartbeat at most once per second of bridge clock, at the high-water mark and under the claimed epoch", async () => {
+  let clock = RUN_AT;
+  const fake = new Fake({
+    state: streaming(TOKEN),
+    // Nine idle batches 250 ms apart: 0 s, 0.25 s, ..., 2 s.
+    batches: Array.from({ length: 9 }, () => []),
+    open: Array.from({ length: 9 }, () => false),
+    beforeBatch: (batch) => {
+      if (batch > 0) clock += 250;
+    },
+    caughtUp: {},
+  });
+  assert.equal(await main(["run"], fake.deps({ now: () => new Date(clock) })), EXIT.OK);
+  assert.deepEqual(fake.caughtUps, [
+    { through: tsAt(RUN_AT), fence: { epoch: 1n } },
+    { through: tsAt(RUN_AT + 1_000), fence: { epoch: 1n } },
+    { through: tsAt(RUN_AT + 2_000), fence: { epoch: 1n } },
+  ]);
+  // The dead-man still beats on every idle batch; a heartbeat follows the beat of the batch it attests.
+  assert.deepEqual(fake.log, [
+    "beat",
+    "caught-up",
+    "beat",
+    "beat",
+    "beat",
+    "beat",
+    "caught-up",
+    "beat",
+    "beat",
+    "beat",
+    "beat",
+    "caught-up",
+    "stop",
+    "stop",
+  ]);
+  assert.doesNotMatch(fake.stderr, /caught-up heartbeat/);
+  assertValueFree(fake);
+});
+
+test("after a batch's groups commit, one heartbeat attests the last group's clusterTime, even while the grouper holds a group this batch opened", async () => {
+  for (const open of [false, true]) {
+    const fake = new Fake({
+      state: streaming(TOKEN),
+      batches: [["g1", "g2"]],
+      open: [open],
+      lag: { operationTime: () => behind(0), clusterTime: (group) => behind(group === "g1" ? 10 : 1) },
+      caughtUp: {},
+    });
+    assert.equal(await main(["run"], fake.deps()), EXIT.OK);
+    assert.deepEqual(fake.log, ["apply:g1", "beat", "apply:g2", "beat", "caught-up", "stop", "stop"], `open ${open}`);
+    assert.deepEqual(fake.caughtUps, [{ through: behind(1), fence: { epoch: 1n } }], `open ${open}`);
+  }
+});
+
+// Security review M1 (W1 S4a): on an idle primary the last write's group
+// stays open (the grouper closes a group only when a later token passes it)
+// while operationTime stalls at that write, so the lag stays under 1 s and
+// the evidence stays fresh. The heartbeat must not keep attesting across it,
+// or a revocation that is the last write would be served until the next
+// oplog entry arrives.
+test("a group the grouper keeps open longer than the evidence limit stops the heartbeat until it commits", async () => {
+  let clock = RUN_AT;
+  const fake = new Fake({
+    state: streaming(TOKEN),
+    // g1 commits and a new group opens at 0 s; it stays open through four
+    // idle batches 600 ms apart while operationTime stalls; g2 closes it at 3 s.
+    batches: [["g1"], [], [], [], [], ["g2"]],
+    open: [true, true, true, true, true, false],
+    lag: { operationTime: () => behind(0), clusterTime: () => behind(1) },
+    beforeBatch: (batch) => {
+      if (batch > 0) clock += 600;
+    },
+    caughtUp: {},
+  });
+  assert.equal(await main(["run"], fake.deps({ now: () => new Date(clock) })), EXIT.OK);
+  // 0 s: the group opened in this batch, so the commit is attested. 1.2 s and
+  // 2.4 s: open for longer than 1 s, so nothing. 3 s: g2 committed it.
+  assert.equal(fake.caughtUps.length, 2, fake.log.join(","));
+  assert.deepEqual(fake.log.slice(-5), ["apply:g2", "beat", "caught-up", "stop", "stop"], "heartbeats resume once the group commits");
+  assertValueFree(fake);
+});
+
+test("groups that keep closing still attest every second while each new group is held open only briefly", async () => {
+  let clock = RUN_AT;
+  const fake = new Fake({
+    state: streaming(TOKEN),
+    batches: [["g1"], ["g2"], ["g3"], ["g4"], ["g5"]],
+    open: [true, true, true, true, true],
+    lag: { operationTime: () => behind(0), clusterTime: () => behind(1) },
+    beforeBatch: (batch) => {
+      if (batch > 0) clock += 600;
+    },
+    caughtUp: {},
+  });
+  assert.equal(await main(["run"], fake.deps({ now: () => new Date(clock) })), EXIT.OK);
+  // Tries at 0 s, 1.2 s and 2.4 s: once per second of bridge clock, as when idle.
+  assert.equal(fake.caughtUps.length, 3, fake.log.join(","));
+});
+
+// Security review L1 (W1 S4a): the evidence is judged before the write, but
+// the database stamps the statement when it arrives, after any wait for a
+// pool connection. A heartbeat whose write finished after its evidence went
+// stale is cleared, so a stamp never rests on evidence older than the limit.
+test("a heartbeat whose write finishes after its evidence is older than 1 s is cleared at once, value-free", async () => {
+  for (const [takes, cleared] of [
+    [1_001, true],
+    [999, false],
+  ] as const) {
+    let clock = RUN_AT;
+    const fake = new Fake({
+      state: streaming(TOKEN),
+      batches: [[]],
+      open: [false],
+      caughtUp: {
+        onMark: () => {
+          clock += takes;
+        },
+      },
+    });
+    assert.equal(await main(["run"], fake.deps({ now: () => new Date(clock) })), EXIT.OK);
+    assert.equal(fake.caughtUps.length, 1, `takes ${takes} ms`);
+    assert.deepEqual(fake.caughtUpClears, cleared ? [{ through: tsAt(RUN_AT), fence: { epoch: 1n } }] : [], `takes ${takes} ms`);
+    assert.deepEqual(fake.log, cleared ? ["beat", "caught-up", "caught-up-cleared", "stop", "stop"] : ["beat", "caught-up", "stop", "stop"]);
+    assertValueFree(fake);
+  }
+});
+
+test("nothing is attested while the high-water mark is 2 cluster seconds behind operationTime; 1 s behind is attested", async () => {
+  for (const [seconds, attests] of [
+    [2, false],
+    [1, true],
+  ] as const) {
+    const fake = new Fake({
+      state: streaming(TOKEN),
+      batches: [[]],
+      open: [false],
+      lag: { operationTime: () => behind(0), resumeClusterTime: () => behind(seconds) },
+      caughtUp: {},
+    });
+    assert.equal(await main(["run"], fake.deps()), EXIT.OK);
+    // The dead-man's 60 s still hold either way.
+    assert.deepEqual(fake.log, attests ? ["beat", "caught-up", "stop", "stop"] : ["beat", "stop", "stop"], `${seconds} s behind`);
+    assert.deepEqual(fake.caughtUps, attests ? [{ through: behind(seconds), fence: { epoch: 1n } }] : [], `${seconds} s behind`);
+  }
+});
+
+test("nothing is attested on evidence more than 1 s old: groups that took longer to commit, or an operationTime the replies stopped carrying", async () => {
+  for (const [took, attests] of [
+    [1_001, false],
+    [1_000, true],
+  ] as const) {
+    let clock = RUN_AT;
+    const fake = new Fake({
+      state: streaming(TOKEN),
+      batches: [["g1"]],
+      open: [false],
+      outcome: () => {
+        clock += took;
+        return { rows: 1 };
+      },
+      caughtUp: {},
+    });
+    assert.equal(await main(["run"], fake.deps({ now: () => new Date(clock) })), EXIT.OK);
+    assert.deepEqual(fake.log, attests ? ["apply:g1", "beat", "caught-up", "stop", "stop"] : ["apply:g1", "beat", "stop", "stop"], `took ${took} ms`);
+  }
+
+  for (const [gap, attests] of [
+    [1_001, false],
+    [1_000, true],
+  ] as const) {
+    let clock = RUN_AT;
+    const fake = new Fake({
+      state: streaming(TOKEN),
+      batches: [[], []],
+      open: [false, false],
+      // Only the first reply carries an operationTime; each token keeps up with the clock.
+      lag: { operationTime: (batch) => (batch === 0 ? tsAt(clock) : null) },
+      beforeBatch: (batch) => {
+        if (batch === 1) clock += gap;
+      },
+      caughtUp: {},
+    });
+    assert.equal(await main(["run"], fake.deps({ now: () => new Date(clock) })), EXIT.OK);
+    const expected = attests ? [tsAt(RUN_AT), tsAt(RUN_AT + gap)] : [tsAt(RUN_AT)];
+    assert.deepEqual(fake.caughtUps.map((call) => call.through), expected, `${gap} ms after the last operationTime`);
+    assert.deepEqual(fake.log, attests ? ["beat", "caught-up", "beat", "caught-up", "stop", "stop"] : ["beat", "caught-up", "beat", "stop", "stop"]);
+  }
+});
+
+test("a refused heartbeat is silent and a failing one is one value-free line per try; neither halts nor stops the run, and each still waits its second", async () => {
+  for (const [label, caughtUp, line] of [
+    ["refused", { returns: false }, null],
+    ["Error", { throws: new Error(SENTINEL) }, "sync-bridge: the caught-up heartbeat failed (Error)"],
+    ["SqlError", { throws: Object.assign(new Error(SENTINEL), { name: "SqlError", sqlState: "08006" }) }, "sync-bridge: the caught-up heartbeat failed (SqlError)"],
+    ["not an Error", { throws: SENTINEL }, "sync-bridge: the caught-up heartbeat failed (a non-Error value)"],
+  ] as const) {
+    let clock = RUN_AT;
+    const fake = new Fake({
+      state: streaming(TOKEN),
+      // Five batches 500 ms apart: tried at 0 s, 1 s and 2 s only.
+      batches: [[], [], ["g1"], [], []],
+      open: [false, false, false, false, false],
+      beforeBatch: (batch) => {
+        clock = RUN_AT + batch * 500;
+      },
+      caughtUp,
+    });
+    assert.equal(await main(["run"], fake.deps({ now: () => new Date(clock) })), EXIT.OK, label);
+    assert.deepEqual(fake.applied, ["g1"], label);
+    assert.deepEqual(
+      fake.caughtUps.map((call) => call.through),
+      [tsAt(RUN_AT), tsAt(RUN_AT + 1_000), tsAt(RUN_AT + 2_000)],
+      `${label}: a refused or failed try waits a second like any other`,
+    );
+    assert.deepEqual(fake.halts, [], label);
+    assert.deepEqual(fake.alerts, [], label);
+    const lines = fake.stderr.split("\n").filter((text) => text.includes("caught-up heartbeat"));
+    assert.deepEqual(lines, line === null ? [] : [line, line, line], label);
+    assertValueFree(fake);
+  }
+});
+
+test("a halt writes no heartbeat after it, and init and clear-halt never write one", async () => {
+  const error = Object.assign(new Error(SENTINEL), { name: "HaltError", code: "image-missing", ns: "db.c" });
+  let clock = RUN_AT;
+  const fake = new Fake({
+    state: streaming(TOKEN),
+    batches: [[], ["g1"], []],
+    open: [false, false, false],
+    beforeBatch: (batch) => {
+      clock = RUN_AT + batch * 1_000;
+    },
+    applyThrows: { group: "g1", error },
+    caughtUp: {},
+  });
+  assert.equal(await main(["run"], fake.deps({ now: () => new Date(clock) })), EXIT.HALTED);
+  assert.deepEqual(fake.log, ["beat", "caught-up", "stop", "markHalted", "alert:halt", "stop"]);
+  assert.equal(fake.caughtUps.length, 1);
+
+  const init = new Fake({ state: null, caughtUp: {} });
+  assert.equal(await main(["init", "--archive-meta", "/a.json"], init.deps()), EXIT.OK);
+  assert.deepEqual(init.caughtUps, []);
+
+  const clear = new Fake({ state: halted(), caughtUp: {} });
+  assert.equal(await main(CLEAR, clear.deps()), EXIT.OK);
+  assert.deepEqual(clear.clears, [{ reason: "transform-failed", operator: "kunanon" }]);
+  assert.deepEqual(clear.caughtUps, []);
+});
+
+test("a lock lost just before the heartbeat writes nothing: the pass stops, and the re-taken lock's heartbeat carries the new epoch", async () => {
+  // held is read at the batch, then before the heartbeat, which finds the lock gone.
+  const fake = new Fake({
+    state: streaming(TOKEN),
+    batches: [[]],
+    open: [false],
+    lock: { heldReads: 1 },
+    restreams: [[[]]],
+    caughtUp: {},
+  });
+  assert.equal(await main(["run"], fake.deps()), EXIT.OK);
+  assert.deepEqual(fake.lockCalls, ["acquire", "acquire"]);
+  assert.deepEqual(fake.caughtUps, [{ through: tsAt(RUN_AT), fence: { epoch: 2n } }]);
+  assert.deepEqual(fake.log, ["beat", "beat", "caught-up", "stop", "stop"]);
+  assert.match(fake.stderr, /stopped applying \(writer-lock-lost\) after 1 batches; 0 groups applied/);
+  assert.deepEqual(fake.halts, []);
+  assertValueFree(fake);
 });

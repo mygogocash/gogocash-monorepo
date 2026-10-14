@@ -1,8 +1,10 @@
 import { BSON, BSONRegExp, Decimal128, Double, Int32, Long, ObjectId } from "mongodb";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { ADMIN_SESSION_SNAPSHOT_QUERY } from "../../../packages/db/src/ddl/admin-session.ts";
 import { SEA_ADMIN_REGION } from "../../../packages/workers-kernel/src/index.ts";
 import { BsonOpaque } from "../../../packages/workers-kernel/src/bson/decode.ts";
+import type { SqlClient, SqlParam } from "../../../packages/workers-kernel/src/sql.ts";
 import { readModelSessionSource } from "../src/admin/session-snapshot.ts";
 import { adminDatabase, type AdminDatabase } from "./support/database.ts";
 
@@ -102,6 +104,55 @@ describe("custom roles (admin_roles.findOne({ roleId, system: false }))", () => 
     await database.load("admin_roles", rawDocument(element("_id", new ObjectId("64f0c0ffee0000000000d001")), element("roleId", "a"), element("roleId", "b")));
     const session = await load();
     expect(() => session.customRole("b")).toThrow();
+  });
+});
+
+describe("the bridge's freshness and the Worker clock around the read (snapshot v2)", () => {
+  it("reads the heartbeat's age, the withheld auth collections and the database clock, between two clock reads around the one query", async () => {
+    await database.bridgeGroup(2);
+    await database.withhold("gogocash.useradmins", "pause");
+    const events: string[] = [];
+    const sql: SqlClient = {
+      query<Row extends Record<string, unknown>>(text: string, params?: readonly SqlParam[]) {
+        events.push(text === ADMIN_SESSION_SNAPSHOT_QUERY ? "snapshot" : text);
+        return database.sql.query<Row>(text, params);
+      },
+    };
+    const readings = [1_000, 2_000];
+    const clock = () => {
+      events.push("clock");
+      return readings.shift()!;
+    };
+    const { bridge } = await readModelSessionSource(sql, clock).load(A1);
+    expect(events).toEqual(["clock", "snapshot", "clock"]);
+    expect(bridge).toMatchObject({ state: "STREAMING", withheld: ["useradmins"], sentAtMs: 1_000, receivedAtMs: 2_000 });
+    expect(bridge!.heartbeatAgeMs).toBeGreaterThanOrEqual(2_000);
+    expect(bridge!.heartbeatAgeMs).toBeLessThan(60_000);
+    expect(Number.isInteger(bridge!.dbNowMs)).toBe(true);
+  });
+
+  it("reads the Worker clock with Date.now by default, so the database clock falls between its two reads", async () => {
+    const before = Date.now();
+    const { bridge } = await load();
+    const after = Date.now();
+    expect(bridge).toMatchObject({ state: "STREAMING", heartbeatAgeMs: null, withheld: [] });
+    expect([before <= bridge!.sentAtMs, bridge!.sentAtMs <= bridge!.dbNowMs, bridge!.dbNowMs <= bridge!.receivedAtMs, bridge!.receivedAtMs <= after]).toEqual([
+      true,
+      true,
+      true,
+      true,
+    ]);
+  });
+
+  it("refuses a snapshot of any other version, v1's lag included, and an answer without a row: both are the guard's 503", async () => {
+    const answering = (rows: readonly Record<string, unknown>[]): SqlClient => ({
+      query: <Row extends Record<string, unknown>>() => Promise.resolve({ rows: rows as Row[] }),
+    });
+    const v1 = { v: 1, admin: null, bridge: { state: "STREAMING", lag_ms: 0 }, regions: [], custom_roles: [] };
+    for (const v of [1, 3, "2", null]) {
+      await expect(readModelSessionSource(answering([{ snapshot: { ...v1, v } }])).load(A1), String(v)).rejects.toThrow("admin session snapshot");
+    }
+    await expect(readModelSessionSource(answering([])).load(A1)).rejects.toThrow("admin session snapshot");
   });
 });
 

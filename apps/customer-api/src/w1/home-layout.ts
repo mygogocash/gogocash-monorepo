@@ -129,8 +129,10 @@ function storedLayout(market: string, row: LayoutRow): HomeLayoutView {
 }
 
 // Also serves GET /admin/home-layout (apps/admin-api): getAdminLayout calls the same readMarket.
-export async function readMarket(sql: SqlClient, market: string): Promise<HomeLayoutView> {
-  const { rows } = await sql.query<LayoutRow>(READ_SQL, [market]);
+// `statement` returns READ_SQL's rows for [market]: READ_SQL itself (GET /home-layout), or the
+// admin read model's call of the SECURITY DEFINER function that runs it (packages/db src/ddl/w1-reads.ts).
+export async function readMarket(sql: SqlClient, market: string, statement: string = READ_SQL): Promise<HomeLayoutView> {
+  const { rows } = await sql.query<LayoutRow>(statement, [market]);
   for (const row of rows) {
     // Every candidate's envelope is checked, so a row the bridge did not write fails closed.
     const bytes = envelopeExtras(row.extra_bson);
