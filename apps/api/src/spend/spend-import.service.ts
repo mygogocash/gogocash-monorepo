@@ -8,7 +8,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { Cron } from '@nestjs/schedule';
 
-import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
+import { isLegacyCronJobEnabled } from 'src/common/legacy-cron-gate';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { Optional } from '@nestjs/common';
 
@@ -169,7 +169,7 @@ export class SpendImportService implements OnModuleInit {
 
   @Cron('*/15 * * * * *')
   async drainTick(): Promise<void> {
-    if (!isLegacyCronEnabled()) return;
+    if (!isLegacyCronJobEnabled('spend_import_drain')) return;
     if (this.draining) return;
     this.draining = true;
     try {

@@ -300,6 +300,25 @@ describe('freeze manifest sweep (#3011)', () => {
       return { rel, src: lines.join('\n') };
     }
 
+    it('given the per-job gate (migration P1 step 4) > then the site is a legacy row like the bare gate', () => {
+      const perJob = file('jobs/nightly.cron.ts', [
+        "import { isLegacyCronJobEnabled } from '../common/legacy-cron-gate';",
+        '@Injectable()',
+        'export class NightlyCron {',
+        "  @Cron('0 0 3 * * *', { timeZone: 'Asia/Bangkok' })",
+        '  async run(): Promise<void> {',
+        "    if (!isLegacyCronJobEnabled('nightly_job')) return;",
+        '    await this.work();',
+        '  }',
+        '}',
+      ]);
+      const committed = manifestOf([APP_MODULE, perJob]);
+      expect(committed.scheduler_sites).toEqual(
+        manifestOf(BASE).scheduler_sites,
+      );
+      expect(committed.legacy_gate_calls).toEqual([]);
+    });
+
     it('given the base fixture > then the sweep is clean', () => {
       const committed = manifestOf(BASE);
       expect(committed.scheduler_sites).toEqual([

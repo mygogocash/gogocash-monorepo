@@ -1,6 +1,6 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
+import { isLegacyCronJobEnabled } from 'src/common/legacy-cron-gate';
 import { ScheduledFlowHealthService } from 'src/ops-alert/scheduled-flow-health.service';
 import { JobService } from './cronjob/job.service';
 import { WithdrawService } from './withdraw.service';
@@ -33,7 +33,7 @@ export class TasksService {
   // @Cron(CronExpression.EVERY_MINUTE)
   @Cron(CronExpression.EVERY_12_HOURS)
   async handleCron() {
-    if (!isLegacyCronEnabled()) return;
+    if (!isLegacyCronJobEnabled('purchase_pull')) return;
     this.logger.debug('Called when the current time is every 12 hours');
     await this.tracked('purchase_pull', () => this.jobService.syncConversion());
   }
@@ -50,7 +50,7 @@ export class TasksService {
    */
   @Cron('0 30 3 * * *', { timeZone: 'Asia/Bangkok' })
   async handleHistoricalReconciliation() {
-    if (!isLegacyCronEnabled()) return;
+    if (!isLegacyCronJobEnabled('purchase_reconciliation')) return;
     if (process.env.INVOLVE_RECONCILIATION_ENABLED === 'false') return;
     this.logger.debug('Running daily Involve conversion reconciliation sweep');
     await this.tracked('purchase_pull', () =>
@@ -78,7 +78,7 @@ export class TasksService {
   */
   @Cron('0 1 0 * * *')
   async addConversionReward() {
-    if (!isLegacyCronEnabled()) return;
+    if (!isLegacyCronJobEnabled('monthly_ranking_payout')) return;
     this.logger.debug('Called when the current time is 1:00 AM, daily');
     if (!this.rankPayoutRun) {
       const work = Promise.resolve().then(async () => {

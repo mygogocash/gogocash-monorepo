@@ -28,7 +28,8 @@ export type SchedulerKind = 'cron' | 'interval' | 'timeout';
 
 /**
  * How a scheduled site is switched off, derived from its code:
- * - `legacy`: opens with `if (!isLegacyCronEnabled()) return;` (CRON_ENABLED);
+ * - `legacy`: opens with `if (!isLegacyCronJobEnabled('<id>')) return;` (or
+ *   the bare `isLegacyCronEnabled()`), so CRON_ENABLED=false stops it;
  * - `quest_v2`: QuestTaskTransactionService.enabled (QUEST_TASK_V2_ENABLED);
  * - `provisional`: provisionalScoreMode() and the consumer switch;
  * - `watchdog`: SCHEDULER_WATCHDOG_ENABLED;
@@ -904,8 +905,15 @@ function closeParen(code: string, open: number): number {
   return code.length;
 }
 
+/**
+ * The opening legacy gate: the per-job `isLegacyCronJobEnabled('<id>')` every
+ * handler uses since migration P1 step 4, or the bare `isLegacyCronEnabled()`
+ * it replaced. Both stop on CRON_ENABLED=false, so both are `legacy` rows.
+ * Matched against masked code, where the id's characters are blanked; the
+ * legacy-cron-gate sweep pins the ids themselves.
+ */
 const LEGACY_OPENING_GATE =
-  /^\s*if\s*\(\s*!\s*isLegacyCronEnabled\s*\(\s*\)\s*\)\s*return\s*;/;
+  /^\s*if\s*\(\s*!\s*(?:isLegacyCronEnabled\s*\(\s*\)|isLegacyCronJobEnabled\s*\(\s*'[^'\n]*'\s*\))\s*\)\s*return\s*;/;
 const OPENING_ENV_GATE = /^\s*if\s*\(([^;{]*)\)\s*\{?\s*return\b/;
 const SAME_CLASS_CALL = /\bthis\.([A-Za-z_$][\w$]*)\s*\(/g;
 /** How far the gate search follows same-class calls from the scheduled method. */

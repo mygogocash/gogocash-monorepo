@@ -551,6 +551,9 @@
       "key": "analytics/posthog-person-deletion.service.ts#PosthogPersonDeletionService.processDue"
     },
     {
+      "key": "common/legacy-cron-gate.ts#isLegacyCronJobEnabled"
+    },
+    {
       "key": "common/scheduler-ownership.ts#describeSchedulerOwnership"
     },
     {

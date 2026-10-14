@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 
-import { isLegacyCronEnabled } from '../common/legacy-cron-gate';
+import { isLegacyCronJobEnabled } from '../common/legacy-cron-gate';
 import { PdpaExportRetentionService } from './pdpa-export-retention.service';
 
 /**
@@ -23,7 +23,7 @@ export class PdpaExportRetentionCron {
 
   @Cron('50 10 3 * * *')
   async run(): Promise<void> {
-    if (!isLegacyCronEnabled()) return;
+    if (!isLegacyCronJobEnabled('pdpa_export_retention')) return;
     try {
       const result = await this.retention.sweepExpiredExports(new Date());
       this.logger.log(

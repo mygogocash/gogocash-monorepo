@@ -12,6 +12,7 @@ import {
 import { describeRewardedAdsPermitIssuance } from '../ads/rewarded-ads-enabled';
 import { describeInboundHoldMode } from '../migration/inbound-hold';
 import { describeShadowReadMode } from '../migration/shadow-read';
+import { assertLegacyCronDisabledJobs } from './legacy-cron-gate';
 import { describeMaintenanceMode } from './maintenance-mode';
 import { describeMongoAppName } from './mongo-app-name';
 import {
@@ -36,6 +37,9 @@ export function runBootstrapPreflight(): {
   // it stands in for refuses to start (every identity reader would otherwise
   // fail closed one by one). Inert while no DEPLOY_* name is set.
   assertDeployIdentityConsistent();
+  // Migration P1 step 4: a LEGACY_CRON_DISABLED_JOBS entry that names no job
+  // would leave the job it meant running beside its new owner. Inert unset.
+  assertLegacyCronDisabledJobs();
   // Single-owner audit line: which of the shared-DB singleton resources this
   // instance holds (see scheduler-ownership.ts). Must stay one greppable line.
   Logger.log(describeSchedulerOwnership(), 'Bootstrap');

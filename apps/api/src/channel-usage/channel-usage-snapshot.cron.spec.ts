@@ -62,7 +62,9 @@ describe('ChannelUsageSnapshotCron', () => {
     expect(source).toContain(
       "@Cron('0 0 2 * * *', { timeZone: 'Asia/Bangkok' })",
     );
-    expect(source).toContain('if (!isLegacyCronEnabled()) return;');
+    expect(source).toContain(
+      "if (!isLegacyCronJobEnabled('channel_usage_snapshot')) return;",
+    );
   });
 
   it('does nothing while the flag is off (default)', async () => {

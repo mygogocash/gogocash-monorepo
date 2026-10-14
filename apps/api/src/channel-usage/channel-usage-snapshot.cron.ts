@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 
-import { isLegacyCronEnabled } from '../common/legacy-cron-gate';
+import { isLegacyCronJobEnabled } from '../common/legacy-cron-gate';
 import { isChannelUsageSnapshotEnabled } from './channel-usage-enabled';
 import { ChannelUsageSnapshotService } from './channel-usage-snapshot.service';
 
@@ -25,7 +25,7 @@ export class ChannelUsageSnapshotCron {
 
   @Cron('0 0 2 * * *', { timeZone: 'Asia/Bangkok' })
   async run(): Promise<void> {
-    if (!isLegacyCronEnabled()) return;
+    if (!isLegacyCronJobEnabled('channel_usage_snapshot')) return;
     if (!isChannelUsageSnapshotEnabled()) return;
     try {
       await this.snapshots.snapshotLine();

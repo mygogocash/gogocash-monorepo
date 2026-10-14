@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 
-import { isLegacyCronEnabled } from '../common/legacy-cron-gate';
+import { isLegacyCronJobEnabled } from '../common/legacy-cron-gate';
 import { isOverdueConfirmationAlertEnabled } from './partner-order-notice';
 import { OverdueConfirmationService } from './overdue-confirmation.service';
 
@@ -17,7 +17,7 @@ export class OverdueConfirmationCron {
 
   @Cron('0 0 7 * * *', { timeZone: 'Asia/Bangkok' })
   async run(): Promise<void> {
-    if (!isLegacyCronEnabled()) return;
+    if (!isLegacyCronJobEnabled('overdue_confirmation')) return;
     if (!isOverdueConfirmationAlertEnabled()) return;
     try {
       const result = await this.overdue.sweepAndAlert();

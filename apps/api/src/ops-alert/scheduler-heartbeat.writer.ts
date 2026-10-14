@@ -9,7 +9,7 @@ import { Model } from 'mongoose';
 import { randomUUID } from 'crypto';
 import { hostname } from 'os';
 
-import { isLegacyCronEnabled } from '../common/legacy-cron-gate';
+import { isLegacyCronJobEnabled } from '../common/legacy-cron-gate';
 import {
   resolveSchedulerOwnerName,
   type SchedulerOwnerSource,
@@ -29,8 +29,9 @@ export const SCHEDULER_HEARTBEAT_INTERVAL_MS = 30_000;
  * restart (same service name, new owner_token) can never masquerade as a
  * second owner.
  *
- * Gated by isLegacyCronEnabled() — the heartbeat MEANS "a legacy-cron owner
- * is alive here", so it must beat exactly where the crons run. The
+ * Gated by the legacy-cron gate (job id `scheduler_heartbeat`, which
+ * LEGACY_CRON_DISABLED_JOBS may not name) — the heartbeat MEANS "a legacy-cron
+ * owner is alive here", so it must beat exactly where the crons run. The
  * CRON_ENABLED=false web service never writes; it only watches.
  *
  * Never throws: a Mongo hiccup must not surface as an unhandled rejection
@@ -69,7 +70,7 @@ export class SchedulerHeartbeatWriter implements OnApplicationBootstrap {
 
   @Interval('scheduler-heartbeat', SCHEDULER_HEARTBEAT_INTERVAL_MS)
   async scheduledBeat(): Promise<void> {
-    if (!isLegacyCronEnabled()) return;
+    if (!isLegacyCronJobEnabled('scheduler_heartbeat')) return;
     if (!this.serviceName) {
       if (!this.warnedNoServiceName) {
         this.warnedNoServiceName = true;

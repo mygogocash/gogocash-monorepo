@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 
-import { isLegacyCronEnabled } from '../common/legacy-cron-gate';
+import { isLegacyCronJobEnabled } from '../common/legacy-cron-gate';
 import {
   formatSupportRetentionReport,
   isSupportRetentionSweepEnabled,
@@ -25,7 +25,7 @@ export class SupportRetentionCron {
 
   @Cron('0 30 3 * * *', { timeZone: 'Asia/Bangkok' })
   async run(): Promise<void> {
-    if (!isLegacyCronEnabled()) return;
+    if (!isLegacyCronJobEnabled('support_retention')) return;
     if (!isSupportRetentionSweepEnabled()) return;
     try {
       const report = await this.retention.sweep({ dryRun: false });

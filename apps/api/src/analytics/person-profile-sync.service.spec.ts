@@ -30,10 +30,10 @@ jest.mock('./create-posthog-client', () => ({
 }));
 
 jest.mock('src/common/legacy-cron-gate', () => ({
-  isLegacyCronEnabled: jest.fn(() => true),
+  isLegacyCronJobEnabled: jest.fn(() => true),
 }));
 
-import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
+import { isLegacyCronJobEnabled } from 'src/common/legacy-cron-gate';
 
 describe('person-profile RFM helpers', () => {
   it('rfmRecencyScore > bands days-since-last into 1–5', () => {
@@ -157,7 +157,7 @@ describe('PersonProfileSyncService', () => {
     jest.clearAllMocks();
     process.env = { ...ORIGINAL_ENV };
     process.env.PERSON_PROFILE_SYNC_ENABLED = 'true';
-    (isLegacyCronEnabled as jest.Mock).mockReturnValue(true);
+    (isLegacyCronJobEnabled as jest.Mock).mockReturnValue(true);
 
     aggregateExec = jest.fn().mockResolvedValue([]);
     allowDiskUse = jest.fn().mockReturnValue({ exec: aggregateExec });
@@ -177,7 +177,7 @@ describe('PersonProfileSyncService', () => {
   });
 
   it('nightlyPersonProfileSync > given legacy cron off > then no-ops', async () => {
-    (isLegacyCronEnabled as jest.Mock).mockReturnValue(false);
+    (isLegacyCronJobEnabled as jest.Mock).mockReturnValue(false);
     const service = new PersonProfileSyncService(conversionModel as never);
     const runSync = jest.spyOn(service, 'runSync');
 

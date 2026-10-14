@@ -433,6 +433,15 @@ still send the stale and conflict alerts. The healthy note, and so the outside
 `OPS_HEARTBEAT_PING_URL` ping that follows only a real note, is then withheld unless the
 expected owner is the one live owner, so the outside monitor raises the alarm too.
 
+**Per-job legacy crons (`LEGACY_CRON_DISABLED_JOBS`).** Comma-separated stable job ids that
+stay off on this service while `CRON_ENABLED` keeps the other legacy jobs running, so jobs can
+move to a new owner one at a time. There are 41 ids, one per legacy handler
+(`LEGACY_CRON_JOB_IDS` in `apps/api/src/common/legacy-cron-gate.ts`; the sweep spec pins
+which handler carries which id). Unset, every job follows `CRON_ENABLED` exactly as before. An
+unknown id, or `scheduler_heartbeat`, makes both entry points refuse to start. The
+`scheduler-ownership` boot line appends `legacy_cron_disabled=<sorted ids>` only while it is
+set. See also `knowledge/delivery/kill-switches.md`.
+
 ### Quest auto-close gate (RUNTIME-LAZY)
 
 ```bash

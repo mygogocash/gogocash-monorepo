@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Cron } from '@nestjs/schedule';
-import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
+import { isLegacyCronJobEnabled } from 'src/common/legacy-cron-gate';
 import {
   resolveDeployEnvironment,
   resolveDeployRevision,
@@ -468,7 +468,7 @@ export class PolicyAggregateService {
 
   @Cron('0 */10 * * * *')
   async retryPendingCleanupOnSchedule() {
-    if (!isLegacyCronEnabled()) return;
+    if (!isLegacyCronJobEnabled('policy_aggregate_cleanup_retry')) return;
     try {
       const recovered = await this.recoverExpiredCommands();
       const deleted = await this.retryPendingCleanup();

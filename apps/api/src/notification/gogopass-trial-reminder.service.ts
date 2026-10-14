@@ -5,7 +5,7 @@ import { Cron } from '@nestjs/schedule';
 import { Model } from 'mongoose';
 
 import { Membership } from 'src/admin/membership/schemas/membership.schema';
-import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
+import { isLegacyCronJobEnabled } from 'src/common/legacy-cron-gate';
 import {
   REVENUECAT_OPTIONS,
   type RevenueCatOptions,
@@ -106,7 +106,7 @@ export class GoGoPassTrialReminderService {
 
   @Cron('0 15 * * * *', { timeZone: 'Asia/Bangkok' })
   async remindOnSchedule(): Promise<GoGoPassTrialReminderReceipt | void> {
-    if (!isLegacyCronEnabled()) return;
+    if (!isLegacyCronJobEnabled('gogopass_trial_reminder')) return;
     try {
       return await this.runReminders(new Date());
     } catch (error) {

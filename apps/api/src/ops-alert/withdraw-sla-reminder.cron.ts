@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 
-import { isLegacyCronEnabled } from '../common/legacy-cron-gate';
+import { isLegacyCronJobEnabled } from '../common/legacy-cron-gate';
 import { WithdrawSlaReminderService } from './withdraw-sla-reminder.service';
 
 /**
@@ -22,7 +22,7 @@ export class WithdrawSlaReminderCron {
 
   @Cron('0 15 6 * * *', { timeZone: 'Asia/Bangkok' })
   async run(): Promise<void> {
-    if (!isLegacyCronEnabled()) return;
+    if (!isLegacyCronJobEnabled('withdraw_sla_reminder')) return;
     try {
       const result = await this.reminder.sweepAndAlert();
       this.logger.log(

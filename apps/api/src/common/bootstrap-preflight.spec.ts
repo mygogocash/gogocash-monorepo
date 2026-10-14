@@ -73,6 +73,37 @@ describe('runBootstrapPreflight', () => {
   });
 
   /**
+   * Migration program P1 step 4: a LEGACY_CRON_DISABLED_JOBS entry that names
+   * no job would leave the job it meant running beside its new owner, so the
+   * shared preflight refuses to start instead.
+   */
+  describe('LEGACY_CRON_DISABLED_JOBS', () => {
+    const saved = process.env.LEGACY_CRON_DISABLED_JOBS;
+    afterEach(() => {
+      if (saved === undefined) delete process.env.LEGACY_CRON_DISABLED_JOBS;
+      else process.env.LEGACY_CRON_DISABLED_JOBS = saved;
+    });
+
+    it('given an unknown id > then refuses to start before any audit line', () => {
+      process.env.LEGACY_CRON_DISABLED_JOBS = 'daily_point';
+      expect(() => runBootstrapPreflight()).toThrow(
+        /LEGACY_CRON_DISABLED_JOBS.*daily_point/,
+      );
+      expect(loggedLines()).toEqual([]);
+    });
+
+    it('given known ids > then boots and the ownership line lists them', () => {
+      process.env.LEGACY_CRON_DISABLED_JOBS = 'daily_points';
+      runBootstrapPreflight();
+      expect(loggedLines()).toEqual(
+        expect.arrayContaining([
+          expect.stringMatching(/ legacy_cron_disabled=daily_points$/),
+        ]),
+      );
+    });
+  });
+
+  /**
    * Migration program P1 step 3 (common/platform-identity.ts). Both entry
    * points share the check, because the worker runs the jobs whose QA and
    * production guards read the identity.
