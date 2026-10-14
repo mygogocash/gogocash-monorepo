@@ -12,8 +12,14 @@ import {
 import { describeRewardedAdsPermitIssuance } from '../ads/rewarded-ads-enabled';
 import { describeInboundHoldMode } from '../migration/inbound-hold';
 import { describeShadowReadMode } from '../migration/shadow-read';
+import { assertLegacyCronDisabledJobs } from './legacy-cron-gate';
 import { describeMaintenanceMode } from './maintenance-mode';
 import { describeMongoAppName } from './mongo-app-name';
+import {
+  describeDeployIdentityConflicts,
+  describePlatformIdentity,
+} from './platform-identity';
+import { assertNestProcessRole, type NestEntryPoint } from './process-role';
 
 /**
  * Shared safety prologue for BOTH entry points: src/main.ts (HTTP) and
@@ -21,13 +27,27 @@ import { describeMongoAppName } from './mongo-app-name';
  *
  * Every boot-time invariant must live here, not in one entry file — a guard
  * added only to main.ts would protect the HTTP service while the worker runs
- * the very jobs the guard exists for. Returns the NestFactory options carrying
- * the PostHog dual-write logger when POSTHOG_LOGS_ENABLED.
+ * the very jobs the guard exists for. Each entry point names itself
+ * (`'api'` or `'worker'`) so the cron-ownership check (process-role.ts) knows
+ * which process it guards. Returns the NestFactory options carrying the
+ * PostHog dual-write logger when POSTHOG_LOGS_ENABLED.
  */
-export function runBootstrapPreflight(): {
+export function runBootstrapPreflight(entryPoint: NestEntryPoint): {
   logger?: NonNullable<ReturnType<typeof resolveNestLoggerForPostHog>>;
 } {
   assertProductionClosedWithdrawalContainment();
+  // Migration P1 step 3: a DEPLOY_* name that disagrees with the Railway name
+  // it stands in for is a warning, never a refusal; the Railway name decides.
+  // Inert while no DEPLOY_* name is set.
+  const identityConflicts = describeDeployIdentityConflicts();
+  if (identityConflicts) Logger.warn(identityConflicts, 'Bootstrap');
+  // Migration P1 step 4: a LEGACY_CRON_DISABLED_JOBS entry that names no job
+  // would leave the job it meant running beside its new owner. Inert unset.
+  assertLegacyCronDisabledJobs();
+  // Cron-ownership boot check: with NEST_PROCESS_ROLE declared, an API
+  // process must have the legacy crons and the Telegram poller off, and a
+  // worker that owns the crons must have an owner name. Inert while unset.
+  assertNestProcessRole(entryPoint);
   // Single-owner audit line: which of the shared-DB singleton resources this
   // instance holds (see scheduler-ownership.ts). Must stay one greppable line.
   Logger.log(describeSchedulerOwnership(), 'Bootstrap');
@@ -38,6 +58,10 @@ export function runBootstrapPreflight(): {
   // The driver appName both entry points announce to Mongo (#3015), so the
   // G0-b census can be checked against the deploy that produced it.
   Logger.log(describeMongoAppName(), 'Bootstrap');
+  // Which name decided the deployment identity; logged only when a
+  // platform-neutral name is set, so Railway's boot logs stay as they were.
+  const platformIdentity = describePlatformIdentity();
+  if (platformIdentity) Logger.log(platformIdentity, 'Bootstrap');
   const posthogLogger = resolveNestLoggerForPostHog();
   return posthogLogger ? { logger: posthogLogger } : {};
 }

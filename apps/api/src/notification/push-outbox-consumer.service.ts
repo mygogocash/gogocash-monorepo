@@ -9,7 +9,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Interval } from '@nestjs/schedule';
 import { Model, Types } from 'mongoose';
 
-import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
+import { isLegacyCronJobEnabled } from 'src/common/legacy-cron-gate';
 import { PushDispatcherService } from './push-dispatcher.service';
 import { isPushEnabled } from './push-enabled';
 import type { PushTarget } from './push-transport';
@@ -120,7 +120,7 @@ export class PushOutboxConsumerService {
 
   @Interval('push-outbox', 15_000)
   async scheduledDrain(): Promise<void> {
-    if (!isLegacyCronEnabled()) return;
+    if (!isLegacyCronJobEnabled('push_outbox_drain')) return;
     // The kill switch stops the retry drain as well: an operator pulling
     // PUSH_ENABLED mid-incident expects no further pushes, including replays.
     if (!isPushEnabled()) return;

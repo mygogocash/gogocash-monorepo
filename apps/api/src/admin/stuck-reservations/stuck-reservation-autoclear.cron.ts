@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 
-import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
+import { isLegacyCronJobEnabled } from 'src/common/legacy-cron-gate';
 
 import { StuckReservationAdminService } from './stuck-reservation-admin.service';
 
@@ -42,7 +42,7 @@ export class StuckReservationAutoClearCron {
 
   @Cron('0 */10 * * * *')
   async run(): Promise<void> {
-    if (!isLegacyCronEnabled()) return;
+    if (!isLegacyCronJobEnabled('stuck_reservation_autoclear')) return;
     if (!isStuckReservationAutoClearEnabled()) return;
 
     try {

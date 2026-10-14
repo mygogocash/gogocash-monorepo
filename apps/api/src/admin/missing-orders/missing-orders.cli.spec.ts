@@ -300,6 +300,40 @@ describe('compiled missing-orders operational CLI', () => {
     expect(runtime.seedRecords.size).toBe(0);
   });
 
+  /**
+   * P1 step 3: the migration's deployment proof comes from
+   * common/platform-identity.ts. A DEPLOY_ENV that disagrees with Railway's
+   * refuses before connecting instead of silently losing to it.
+   */
+  it('reads DEPLOY_ENV through platform-identity and refuses a disagreement before connecting', async () => {
+    const runtime = makeRuntime();
+    const args = ['migrate', '--target=staging', '--dry-run', '--run-id=dry'];
+    const base = {
+      MONGO_URI: 'mongodb://example.invalid/gogocash',
+      NODE_ENV: 'production',
+    };
+
+    await expect(
+      cli.executeMissingOrdersCli(
+        args,
+        { ...base, DEPLOY_ENV: 'staging' },
+        runtime as never,
+      ),
+    ).resolves.toMatchObject({ command: 'migrate', target: 'staging' });
+    await expect(
+      cli.executeMissingOrdersCli(
+        args,
+        {
+          ...base,
+          RAILWAY_ENVIRONMENT_NAME: 'staging',
+          DEPLOY_ENV: 'production',
+        },
+        runtime as never,
+      ),
+    ).rejects.toThrow('DEPLOY_ENV disagrees with RAILWAY_ENVIRONMENT_NAME');
+    expect(runtime.connect).toHaveBeenCalledTimes(1);
+  });
+
   it('rejects write modes before connecting when confirmation is absent', async () => {
     const runtime = makeRuntime();
     const env = { MONGO_URI: 'mongodb://example.invalid/gogocash' };

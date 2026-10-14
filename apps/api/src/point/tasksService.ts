@@ -2,7 +2,10 @@ import { conversionApprovedAt } from './referral-bonus-launch';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
-import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
+import {
+  isLegacyCronEnabled,
+  isLegacyCronJobEnabled,
+} from 'src/common/legacy-cron-gate';
 import { ScheduledFlowHealthService } from 'src/ops-alert/scheduled-flow-health.service';
 import { PointService } from './point.service';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
@@ -105,7 +108,7 @@ export class TasksService {
   // @Cron('0 31 0 7 * *')
   @Cron(CronExpression.EVERY_DAY_AT_MIDNIGHT)
   async scheduledHandleCron() {
-    if (!isLegacyCronEnabled()) return;
+    if (!isLegacyCronJobEnabled('daily_points')) return;
     // Only the SCHEDULED entry point is recorded. `handleCron` is also invoked
     // by hand via GET /point/save-points, and a manual re-run must not be able
     // to paint the nightly flow green.

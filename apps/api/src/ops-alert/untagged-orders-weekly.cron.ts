@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 
-import { isLegacyCronEnabled } from '../common/legacy-cron-gate';
+import { isLegacyCronJobEnabled } from '../common/legacy-cron-gate';
 import { isUntaggedOrderAlertEnabled } from './untagged-orders';
 import { UntaggedOrdersWeeklyService } from './untagged-orders-weekly.service';
 
@@ -30,7 +30,7 @@ export class UntaggedOrdersWeeklyCron {
 
   @Cron('0 30 6 * * *', { timeZone: 'Asia/Bangkok' })
   async run(): Promise<void> {
-    if (!isLegacyCronEnabled()) return;
+    if (!isLegacyCronJobEnabled('untagged_orders_weekly')) return;
     if (!isUntaggedOrderAlertEnabled()) return;
     try {
       const result = await this.untagged.sweepAndAlert();

@@ -242,6 +242,44 @@ describe('loadSolanaRailConfig', () => {
     expect(config.incomplete).toEqual(['SOLANA_PROGRAM_ID']);
   });
 
+  /**
+   * P1 step 3: the SIWS row follows the environment platform-identity
+   * resolves, so a non-Railway production host pins the production row, and a
+   * DEPLOY_ENV that disagrees with Railway's never selects the production row.
+   */
+  describe('SIWS pins through platform-identity', () => {
+    const MAINNET_PRODUCTION_ROW = {
+      SOLANA_CLUSTER: 'mainnet',
+      SOLANA_USDC_MINT: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+      SOLANA_SIWS_DOMAIN: 'app.gogocash.co',
+      SOLANA_SIWS_URI: 'https://app.gogocash.co',
+    };
+
+    it('given DEPLOY_ENV=production and no Railway name > then the production SIWS row is the expected one', () => {
+      const config = loadSolanaRailConfig(
+        completeEnv({
+          ...MAINNET_PRODUCTION_ROW,
+          RAILWAY_ENVIRONMENT_NAME: undefined,
+          DEPLOY_ENV: 'production',
+        }),
+      );
+      expect(config.incomplete).toEqual(['SOLANA_PROGRAM_ID']);
+    });
+
+    it('given DEPLOY_ENV disagreeing with a production Railway name > then the production row is not selected', () => {
+      const config = loadSolanaRailConfig(
+        completeEnv({
+          ...MAINNET_PRODUCTION_ROW,
+          RAILWAY_ENVIRONMENT_NAME: 'production',
+          DEPLOY_ENV: 'preview',
+        }),
+      );
+      expect(config.incomplete).toEqual(
+        expect.arrayContaining(['SOLANA_SIWS_DOMAIN', 'SOLANA_SIWS_URI']),
+      );
+    });
+  });
+
   it('names reasons only, never a configured value', () => {
     const env = completeEnv({
       SOLANA_CLAIM_AUTHORITY_PUBKEY: CLAIM.pubkey.toLowerCase(),

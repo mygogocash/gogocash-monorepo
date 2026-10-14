@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 
-import { isLegacyCronEnabled } from '../common/legacy-cron-gate';
+import { isLegacyCronJobEnabled } from '../common/legacy-cron-gate';
 import { MultiLinkRateRefreshService } from './multi-link-rate-refresh.service';
 
 /**
@@ -30,7 +30,7 @@ export class MultiLinkRateRefreshCron {
 
   @Cron('0 0 5 * * *', { timeZone: 'Asia/Bangkok' })
   async run(): Promise<void> {
-    if (!isLegacyCronEnabled()) return;
+    if (!isLegacyCronJobEnabled('multi_link_rate_refresh')) return;
     if (!isMultiLinkRateRefreshEnabled()) {
       this.logger.log(
         'Multi-link rate refresh skipped: MULTI_LINK_RATE_REFRESH_ENABLED=false',

@@ -1,3 +1,4 @@
+import { resolveDeployEnvironment } from '../../common/platform-identity';
 import { SOLANA_SIWS_PINS, type SolanaCluster } from './solana-cluster-pins';
 
 /**
@@ -31,7 +32,10 @@ export interface SolanaDeploymentIdentity {
 }
 
 export interface SolanaEnvAttestationInput {
-  /** `RAILWAY_ENVIRONMENT_NAME`; undefined or blank means local. */
+  /**
+   * `solanaAttestedEnvironmentName(env)`: DEPLOY_ENV, else
+   * `RAILWAY_ENVIRONMENT_NAME`; undefined or blank means local.
+   */
   readonly railwayEnvironmentName: string | undefined;
   /** Validated `SOLANA_CLUSTER`, null when missing or malformed. */
   readonly cluster: SolanaCluster | null;
@@ -52,6 +56,28 @@ export interface SolanaEnvAttestation {
   readonly ok: boolean;
   readonly environment: SolanaAttestedEnvironment | 'other';
   readonly reason: SolanaEnvGuardBlock | null;
+}
+
+/**
+ * Stands in for the environment name when DEPLOY_ENV and Railway's name
+ * disagree: not `preview`, `production` or blank, so `classify` reads it as
+ * `other` (every row blocks), and not `production`, so the SIWS row and the
+ * production marker read never select production.
+ */
+const CONFLICTING_ENVIRONMENT_NAME = 'conflicting-deploy-env';
+
+/**
+ * The environment name the rail attests and pins SIWS by (§7.7): DEPLOY_ENV,
+ * else Railway's RAILWAY_ENVIRONMENT_NAME, raw (common/platform-identity.ts),
+ * so the exact comparisons here see what they always saw on Railway.
+ */
+export function solanaAttestedEnvironmentName(
+  env: Readonly<Record<string, string | undefined>>,
+): string | undefined {
+  const deployment = resolveDeployEnvironment(env);
+  return deployment.source === 'conflict'
+    ? CONFLICTING_ENVIRONMENT_NAME
+    : deployment.value;
 }
 
 function classify(

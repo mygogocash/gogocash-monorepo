@@ -12,7 +12,7 @@ import { Model, Types, type PipelineStage } from 'mongoose';
 import { PostHog } from 'posthog-node';
 
 import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
-import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
+import { isLegacyCronJobEnabled } from 'src/common/legacy-cron-gate';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { createPostHogClient } from './create-posthog-client';
 
@@ -133,7 +133,7 @@ export class PersonProfileSyncService {
 
   @Cron(CronExpression.EVERY_DAY_AT_5AM)
   async nightlyPersonProfileSync(): Promise<void> {
-    if (!isLegacyCronEnabled()) return;
+    if (!isLegacyCronJobEnabled('person_profile_sync')) return;
     if (!isPersonProfileSyncEnabled()) return;
 
     try {

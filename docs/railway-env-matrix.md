@@ -375,7 +375,9 @@ silently stopped) or if two live owners are detected (`CRON_ENABLED` on twice). 
 alert per UTC day per episode; dedup is the ops-alert delivery ledger. ONE case is
 deliberately never alerted: an owner that has NEVER beaten (empty heartbeat
 collection — indistinguishable from a pre-split environment), so the log-grep
-verification above is mandatory at provisioning time, not optional. Kill switch:
+verification above is mandatory at provisioning time, not optional, unless
+`SCHEDULER_EXPECTED_OWNER_NAME` names the owner (see the off-Railway section
+below), which turns that case into an alert. Kill switch:
 `SCHEDULER_WATCHDOG_ENABLED=false` (literal string; per-service) silences the
 watchdog during planned long worker downtime — see knowledge/delivery/kill-switches.md.
 
@@ -388,6 +390,99 @@ registers its key. A loop braked by a switch stops writing and reads as stale by
 These limits are the contract's gate limits, much shorter than the 10-minute window above, so
 a worker redeploy that leaves the sender or reconciler without a success for more than 60 s
 can send one such email per redeploy once those loops ship.
+
+### Off-Railway hosts: identity and cron ownership (migration P1, inert until set)
+
+Every variable in this section is new with migration program P1 steps 2 to 4 and is unset
+everywhere today. Unset, the API behaves exactly as before; the specs prove it. They exist so
+that a host that is not Railway (Cloudflare Containers under amendment A1.20) can state what
+Railway injects, and so that cron ownership is checked at boot instead of trusted. Set them
+on Railway only when a step below says so.
+
+**Deployment identity (`DEPLOY_ENV`, `DEPLOY_REVISION`).** Platform-neutral names for
+`RAILWAY_ENVIRONMENT_NAME` and `RAILWAY_GIT_COMMIT_SHA`, resolved in one place
+(`apps/api/src/common/platform-identity.ts`) and read exactly as the Railway names are by the
+deployment proof, the preview isolation attestation, the QA guards (QA seed, quest-media QA,
+policy failure injection, the missing-orders CLI and seed), RevenueCat's and the analytics
+consent gate's production checks, and the Solana environment attestation. A host that is not
+Railway sets both, for example `DEPLOY_ENV=preview` and `DEPLOY_REVISION=<40-character SHA>`.
+Leave both unset on Railway: Railway's own values keep deciding. If a `DEPLOY_*` name and its
+Railway name are both set and differ, every reader fails closed (no proof, production for the
+billing and consent checks, no QA, Solana blocked). The mismatch itself never stops a process:
+both entry points boot and log one `platform-identity conflict:` warning naming the variables,
+so a stray `DEPLOY_*` name cannot take a Railway production service down. Off production, the
+strict reading still applies where it already refuses: a `shadow` or `off` analytics consent
+gate then refuses to boot, as it would in production. The boot line `platform-identity env_source=<deploy|railway|both|unset|conflict>
+revision_source=<...>` appears only when a `DEPLOY_*` name is set. The admin BFF
+(`apps/admin/src/lib/adminUpstreamSafety.ts`) treats `DEPLOY_ENV` as a deployed host
+(`API_URL` required, no public fallback), and the web export's `env-manifest.json`
+(`apps/app/scripts/webEnvManifest.mjs`) records `DEPLOY_REVISION` as its commit (no commit when
+it disagrees with `RAILWAY_GIT_COMMIT_SHA`). Metadata readers (log, trace and analytics-event
+labels, the Mongo driver `appName`) still read the Railway names; `MONGO_APP_NAME` already
+overrides the last.
+
+**Heartbeat owner (`SCHEDULER_OWNER_NAME`, `SCHEDULER_EXPECTED_OWNER_NAME`).** The cron owner
+beats under `SCHEDULER_OWNER_NAME`, else `RAILWAY_SERVICE_NAME` (read exactly as before). Off
+Railway, without it, the owner runs the money crons and never beats, so the watchdog cannot see
+it, including beside a second owner. Set a distinct 1-128 character `[A-Za-z0-9._-]` name per
+cron-owner service; an invalid value stops the beat instead of falling back to the Railway
+name. `SCHEDULER_EXPECTED_OWNER_NAME` goes on the services that watch (the API) and names the
+one owner they expect. Unset, the watchdog and the healthy note behave as described above.
+Set, an owner that never beat (the case above that is otherwise never alerted), or a single
+live owner that is not the expected one, emails `ops.scheduler.heartbeat_owner_missing`
+(super admins) once the expected owner has been missing for one 10-minute window, counted per
+episode from the first watchdog check that found it missing; zero live owners and two or more
+still send the stale and conflict alerts. The healthy note, and so the outside
+`OPS_HEARTBEAT_PING_URL` ping that follows only a real note, is then withheld unless the
+expected owner is the one live owner, so the outside monitor raises the alarm too.
+
+**Per-job legacy crons (`LEGACY_CRON_DISABLED_JOBS`).** Comma-separated stable job ids that
+stay off on this service while `CRON_ENABLED` keeps the other legacy jobs running, so jobs can
+move to a new owner one at a time. There are 41 ids, one per legacy handler
+(`LEGACY_CRON_JOB_IDS` in `apps/api/src/common/legacy-cron-gate.ts`; the sweep spec pins
+which handler carries which id). Unset, every job follows `CRON_ENABLED` exactly as before. An
+unknown id, or `scheduler_heartbeat`, makes both entry points refuse to start. The
+`scheduler-ownership` boot line appends `legacy_cron_disabled=<sorted ids>` only while it is
+set. See also `knowledge/delivery/kill-switches.md`.
+
+**Process role and the cron-ownership boot check (`NEST_PROCESS_ROLE`).** Today the API and
+the worker are the same image started two ways: `gogocash-api` and `gogocash-api-preview` run
+`dist/main` (`apps/api/railway.json`, `railway.preview.json`, the Dockerfile `CMD`), and
+`gogocash-worker` runs `dist/worker` (`apps/api/railway.worker.json`). Which of them owns the
+legacy crons and the Telegram poller is decided only by `CRON_ENABLED` and
+`TELEGRAM_POLLER_ENABLED`, and both run when unset. `NEST_PROCESS_ROLE` declares what a process
+is, and the shared boot preflight (`apps/api/src/common/process-role.ts`) refuses to start one
+whose settings contradict it:
+
+- `api` (only on `dist/main`): `CRON_ENABLED` and `TELEGRAM_POLLER_ENABLED` must both be the
+  literal `false`.
+- `worker` (only on `dist/worker`): not held to that rule; while it owns the legacy crons it
+  needs an owner name (`SCHEDULER_OWNER_NAME`, else `RAILWAY_SERVICE_NAME`) so it beats.
+- Either role: a deployment environment (`DEPLOY_ENV`, else `RAILWAY_ENVIRONMENT_NAME`).
+
+Any other value (`web`, `API`, a padded spelling) refuses to start; unset or blank checks
+nothing, so every Railway service boots exactly as today. The `platform-identity` boot line
+ends with `process_role=<api|worker|unset>`.
+
+A host that is not Railway sets, for example (preview container Workers, A1.20):
+
+```bash
+# API container (dist/main)
+NEST_PROCESS_ROLE=api
+CRON_ENABLED=false
+TELEGRAM_POLLER_ENABLED=false
+DEPLOY_ENV=preview
+DEPLOY_REVISION=<40-character SHA of the image's commit>
+SCHEDULER_EXPECTED_OWNER_NAME=gogocash-nest-worker-preview
+
+# Worker container (dist/worker)
+NEST_PROCESS_ROLE=worker
+CRON_ENABLED=true
+TELEGRAM_POLLER_ENABLED=true
+DEPLOY_ENV=preview
+DEPLOY_REVISION=<the same SHA>
+SCHEDULER_OWNER_NAME=gogocash-nest-worker-preview
+```
 
 ### Quest auto-close gate (RUNTIME-LAZY)
 

@@ -84,6 +84,72 @@ describe('resolveDeploymentProof', () => {
     ).toMatchObject({ environment: 'dev', revision: 'a'.repeat(40) });
   });
 
+  /**
+   * P1 step 3: a host that is not Railway states the same pair under the
+   * platform-neutral names (common/platform-identity.ts). Generic metadata
+   * still never counts, and a pair that disagrees with Railway's refuses.
+   */
+  describe('platform-neutral names (DEPLOY_ENV / DEPLOY_REVISION)', () => {
+    it.each(['dev', 'staging', 'preview'])(
+      'returns the %s environment and revision a non-Railway host states',
+      (environment) => {
+        expect(
+          resolveDeploymentProof({
+            DEPLOY_ENV: environment,
+            DEPLOY_REVISION: 'A'.repeat(40),
+          }),
+        ).toEqual({
+          schema: DEPLOYMENT_REVISION_SCHEMA,
+          environment,
+          revision: 'a'.repeat(40),
+        });
+      },
+    );
+
+    it('accepts both pairs when they agree', () => {
+      expect(
+        resolveDeploymentProof({
+          DEPLOY_ENV: 'preview',
+          DEPLOY_REVISION: 'a'.repeat(40),
+          RAILWAY_ENVIRONMENT_NAME: 'preview',
+          RAILWAY_GIT_COMMIT_SHA: 'a'.repeat(40),
+        }),
+      ).toMatchObject({ environment: 'preview', revision: 'a'.repeat(40) });
+    });
+
+    it.each([
+      [
+        'a production DEPLOY_ENV',
+        { DEPLOY_ENV: 'production', DEPLOY_REVISION: 'a'.repeat(40) },
+      ],
+      [
+        'a DEPLOY_ENV that disagrees with Railway',
+        {
+          DEPLOY_ENV: 'preview',
+          RAILWAY_ENVIRONMENT_NAME: 'production',
+          RAILWAY_GIT_COMMIT_SHA: 'a'.repeat(40),
+        },
+      ],
+      [
+        'a DEPLOY_REVISION that disagrees with Railway',
+        {
+          RAILWAY_ENVIRONMENT_NAME: 'preview',
+          RAILWAY_GIT_COMMIT_SHA: 'a'.repeat(40),
+          DEPLOY_REVISION: 'b'.repeat(40),
+        },
+      ],
+      [
+        'a short DEPLOY_REVISION',
+        { DEPLOY_ENV: 'preview', DEPLOY_REVISION: 'abc123' },
+      ],
+    ])('fails closed for %s', (_label, environment) => {
+      expect(getDeploymentProofIfAvailable(environment)).toBeNull();
+      expect(() => resolveDeploymentProof(environment)).toThrow(
+        'Deployment proof is unavailable',
+      );
+    });
+  });
+
   it('returns no response-header proof for production or invalid Railway metadata', () => {
     expect(
       getDeploymentProofIfAvailable({

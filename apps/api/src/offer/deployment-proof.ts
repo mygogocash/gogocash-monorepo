@@ -1,5 +1,10 @@
 import { ServiceUnavailableException } from '@nestjs/common';
 
+import {
+  resolveDeployEnvironment,
+  resolveDeployRevision,
+} from '../common/platform-identity';
+
 export const DEPLOYMENT_REVISION_SCHEMA =
   'gogocash.deployment-revision.v1' as const;
 export const DEPLOYMENT_REVISION_HEADER =
@@ -9,11 +14,16 @@ const ALLOWED_ENVIRONMENTS = new Set(['dev', 'staging', 'preview']);
 const FULL_GIT_REVISION = /^[0-9a-f]{40}$/;
 
 function readDeploymentProof(environment: NodeJS.ProcessEnv = process.env) {
-  // This endpoint is a Railway deployment attestation, not a generic build
-  // metadata echo. Accept only Railway's runtime-injected pair so a copied
-  // COMMIT_SHA/APP_ENV cannot fabricate deploy proof in another runtime.
-  const deploymentEnvironment = environment.RAILWAY_ENVIRONMENT_NAME?.trim();
-  const revision = environment.RAILWAY_GIT_COMMIT_SHA?.trim().toLowerCase();
+  // This endpoint is a deployment attestation, not a generic build metadata
+  // echo. Accept only the platform's own pair: Railway's runtime-injected
+  // names, or DEPLOY_ENV and DEPLOY_REVISION on a host that is not Railway
+  // (common/platform-identity.ts). A copied COMMIT_SHA/APP_ENV never counts,
+  // and a pair that disagrees with Railway's resolves to nothing.
+  const deploymentEnvironment =
+    resolveDeployEnvironment(environment).value?.trim();
+  const revision = resolveDeployRevision(environment)
+    .value?.trim()
+    .toLowerCase();
   if (
     !deploymentEnvironment ||
     !ALLOWED_ENVIRONMENTS.has(deploymentEnvironment) ||

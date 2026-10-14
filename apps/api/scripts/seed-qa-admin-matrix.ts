@@ -8,7 +8,8 @@
  * Usage (staging — requires explicit environment, database, and confirmation):
  *   Staging MONGO_URI is internal-only. Either:
  *   SSH into the staging gogocash-api service so Railway supplies the verified
- *   staging environment marker and the mongo-staging internal hostname. Then:
+ *   staging environment marker (or, off Railway, DEPLOY_ENV=staging) and the
+ *   mongo-staging internal hostname. Then:
  *     QA_USER_ID=6a5b5a2b3ed0b51d9e113ccf QA_USERNAME=fronk98 \
  *       npm run seed:qa-admin-matrix -w gogocash-api -- \
  *         --environment=staging --expected-db=test \
@@ -81,6 +82,7 @@ import {
   QaSeedEnvironment,
   assertConnectedQaDatabase,
   assertQaSeedTarget,
+  resolveQaSeedPlatformEnvironment,
 } from '../src/admin/qa-seed/qa-seed-safety';
 import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
@@ -154,7 +156,7 @@ export function parseArgs(argv: string[]): SeedQaAdminMatrixOptions {
     environment: rawEnvironment,
     expectedDatabase,
     confirmation,
-    platformEnvironment: process.env.RAILWAY_ENVIRONMENT_NAME?.trim(),
+    platformEnvironment: resolveQaSeedPlatformEnvironment(),
     dryRun: argv.includes('--dry-run'),
   };
 }

@@ -32,6 +32,40 @@ describe('describeSchedulerOwnership', () => {
     );
   });
 
+  /**
+   * Migration program P1 step 4: LEGACY_CRON_DISABLED_JOBS is reported as an
+   * appended key, and only when it is set, so the line above stays
+   * byte-identical for every service that does not set it.
+   */
+  describe('LEGACY_CRON_DISABLED_JOBS', () => {
+    it('given the variable unset or blank > then no key at all', () => {
+      expect(describeSchedulerOwnership({})).not.toContain(
+        'legacy_cron_disabled=',
+      );
+      expect(
+        describeSchedulerOwnership({ LEGACY_CRON_DISABLED_JOBS: '  ' }),
+      ).not.toContain('legacy_cron_disabled=');
+    });
+
+    it('given disabled jobs > then appends the sorted ids after the existing keys', () => {
+      const line = describeSchedulerOwnership({
+        LEGACY_CRON_DISABLED_JOBS: 'purchase_pull,daily_points',
+      });
+      expect(line).toMatch(
+        / db_backend=mongo legacy_cron_disabled=daily_points,purchase_pull$/,
+      );
+    });
+
+    it('given an unknown id > then marks the value invalid, never echoing it', () => {
+      expect(
+        field(
+          { LEGACY_CRON_DISABLED_JOBS: 'daily_points,made_up' },
+          'legacy_cron_disabled',
+        ),
+      ).toBe('daily_points(invalid)');
+    });
+  });
+
   // REFERRAL_BONUS_ENABLED is retired for money (#3101) but still reported
   // from the env for ops visibility — opt-in literal `true` only.
   describe('REFERRAL_BONUS_ENABLED (legacy env report)', () => {

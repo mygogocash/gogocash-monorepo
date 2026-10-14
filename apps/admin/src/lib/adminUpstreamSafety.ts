@@ -28,6 +28,18 @@ export function isRailwayRuntime(
 }
 
 /**
+ * True on any deployed host: Railway's injected markers, or the
+ * platform-neutral DEPLOY_ENV a non-Railway host sets instead (migration
+ * program P1 step 3, the API's common/platform-identity.ts). A deployed host
+ * gets Railway's rule: API_URL required, never the public fallback.
+ */
+export function isDeployedRuntime(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  return isRailwayRuntime(env) || Boolean(env.DEPLOY_ENV?.trim());
+}
+
+/**
  * Hostnames that must never be used as the server-side BFF upstream (`API_URL`).
  * Localhost and `*.railway.internal` are always allowed.
  */
@@ -67,7 +79,8 @@ export function isUnsafePublicAdminUpstream(url: string): boolean {
 /**
  * Resolve the Nest upstream for `/api/backend/*`.
  *
- * - Railway: `API_URL` is required and must be private-safe.
+ * - Railway, or any host with DEPLOY_ENV: `API_URL` is required and must be
+ *   private-safe.
  * - Local/dev: `API_URL` preferred, else `NEXT_PUBLIC_API_URL` (public OK).
  * - Explicitly unsafe `API_URL` is always rejected (even locally).
  */
@@ -77,6 +90,7 @@ export function resolveAdminUpstream(
   const privateUrl = normalizeAdminApiUrl(env.API_URL);
   const publicUrl = normalizeAdminApiUrl(env.NEXT_PUBLIC_API_URL);
   const railway = isRailwayRuntime(env);
+  const deployed = isDeployedRuntime(env);
 
   if (privateUrl) {
     if (isUnsafePublicAdminUpstream(privateUrl)) {
@@ -96,6 +110,15 @@ export function resolveAdminUpstream(
       code: "ADMIN_UPSTREAM_MISSING",
       reason:
         "API_URL is required on Railway for the admin BFF. Set API_URL=http://gogocash-api.railway.internal:8080 (do not fall back to NEXT_PUBLIC_API_URL).",
+    };
+  }
+
+  if (deployed) {
+    return {
+      ok: false,
+      code: "ADMIN_UPSTREAM_MISSING",
+      reason:
+        "API_URL is required on a deployed host (DEPLOY_ENV is set) for the admin BFF. Point it at the API's private address (do not fall back to NEXT_PUBLIC_API_URL).",
     };
   }
 

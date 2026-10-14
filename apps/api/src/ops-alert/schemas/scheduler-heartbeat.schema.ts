@@ -33,7 +33,10 @@ export type SchedulerHeartbeatDocument = HydratedDocument<SchedulerHeartbeat>;
  */
 @Schema({ timestamps: true, collection: 'scheduler_heartbeats' })
 export class SchedulerHeartbeat {
-  /** RAILWAY_SERVICE_NAME (or hostname) of the writing service — not PII. */
+  /**
+   * Owner name of the writing service: SCHEDULER_OWNER_NAME, else
+   * RAILWAY_SERVICE_NAME (common/platform-identity.ts) — not PII.
+   */
   @Prop({ type: String, required: true })
   _id: string;
 

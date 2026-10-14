@@ -6,9 +6,13 @@ import {
 
 jest.mock('src/common/legacy-cron-gate', () => ({
   isLegacyCronEnabled: jest.fn(() => true),
+  isLegacyCronJobEnabled: jest.fn(() => true),
 }));
 
-import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
+import {
+  isLegacyCronEnabled,
+  isLegacyCronJobEnabled,
+} from 'src/common/legacy-cron-gate';
 
 function buildModel() {
   const findOneAndUpdate = jest.fn();
@@ -60,6 +64,7 @@ describe('PosthogPersonDeletionService', () => {
     process.env.POSTHOG_PROJECT_ID = '214303';
     process.env.POSTHOG_HOST = 'https://us.i.posthog.com';
     (isLegacyCronEnabled as jest.Mock).mockReturnValue(true);
+    (isLegacyCronJobEnabled as jest.Mock).mockReturnValue(true);
     model = buildModel();
     service = new PosthogPersonDeletionService(model as never);
     fetchMock = jest.fn();

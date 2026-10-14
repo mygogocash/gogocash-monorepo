@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 
-import { isLegacyCronEnabled } from '../common/legacy-cron-gate';
+import { isLegacyCronJobEnabled } from '../common/legacy-cron-gate';
 import { OnHoldConversionDigestService } from './on-hold-conversion-digest.service';
 
 /**
@@ -24,7 +24,7 @@ export class OnHoldConversionDigestCron {
 
   @Cron('0 0 6 * * *', { timeZone: 'Asia/Bangkok' })
   async run(): Promise<void> {
-    if (!isLegacyCronEnabled()) return;
+    if (!isLegacyCronJobEnabled('on_hold_conversion_digest')) return;
     try {
       const result = await this.digest.sweepAndAlert();
       this.logger.log(

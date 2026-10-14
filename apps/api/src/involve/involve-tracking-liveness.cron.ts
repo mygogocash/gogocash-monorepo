@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 
-import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
+import { isLegacyCronJobEnabled } from 'src/common/legacy-cron-gate';
 
 import { InvolveTrackingLivenessService } from './involve-tracking-liveness.service';
 
@@ -14,7 +14,7 @@ export class InvolveTrackingLivenessCron {
 
   @Cron('*/15 * * * * *')
   async drainTrackingLivenessRuns(): Promise<void> {
-    if (!isLegacyCronEnabled()) return;
+    if (!isLegacyCronJobEnabled('tracking_liveness_drain')) return;
     if (this.drainInFlight) return;
     this.drainInFlight = this.liveness.drainNextRun().finally(() => {
       this.drainInFlight = undefined;

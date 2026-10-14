@@ -2,6 +2,7 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 
+import { resolveExpectedSchedulerOwner } from '../common/platform-identity';
 import { OpsAlertService } from './ops-alert.service';
 import { ReferralDebtReportService } from './referral-debt-report.service';
 import { SCHEDULER_HEARTBEAT_STALE_AFTER_MS } from './scheduler-heartbeat-watchdog.service';
@@ -223,6 +224,7 @@ export class SchedulerHealthyDigestService {
 
   async sendIfHealthy(
     now: Date = new Date(),
+    env: Readonly<Record<string, string | undefined>> = process.env,
   ): Promise<SchedulerHealthyDigestResult> {
     try {
       const docs = await this.heartbeatModel.find().lean();
@@ -234,8 +236,16 @@ export class SchedulerHealthyDigestService {
 
       // Exactly one live owner is the only healthy shape. Zero is the stale
       // alarm's case; two or more is the conflict alarm's. Both already report
-      // themselves, and neither is "fine".
+      // themselves, and neither is "fine". Where SCHEDULER_EXPECTED_OWNER_NAME
+      // names the owner (migration P1 step 2), that owner must be the one:
+      // another machine doing the work is the owner-missing alarm's case. No
+      // note also means no outside OPS_HEARTBEAT_PING_URL ping (the cron pings
+      // only after a real note), so the outside monitor raises it as well.
       if (fresh.length !== 1) return 'not_healthy';
+      const expected = resolveExpectedSchedulerOwner(env);
+      if (expected !== undefined && fresh[0]._id !== expected) {
+        return 'not_healthy';
+      }
 
       const owner = fresh[0];
       const flowRows = (await this.flowHealthModel

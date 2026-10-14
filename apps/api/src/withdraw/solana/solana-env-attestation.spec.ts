@@ -2,6 +2,7 @@ import {
   attestSolanaEnvironment,
   expectedSiwsPins,
   isLoopbackMongoUri,
+  solanaAttestedEnvironmentName,
   type SolanaDeploymentIdentity,
   type SolanaEnvAttestationInput,
 } from './solana-env-attestation';
@@ -307,4 +308,52 @@ describe('expectedSiwsPins (contract §7.7, §4.4)', () => {
       });
     },
   );
+});
+
+/**
+ * P1 step 3: the name the rail attests comes from common/platform-identity.ts.
+ * With only Railway's name it is that name, raw, so every exact comparison
+ * above still sees what it saw. A DEPLOY_ENV that disagrees with Railway's is
+ * a name no row allows.
+ */
+describe('solanaAttestedEnvironmentName', () => {
+  it.each([
+    ['nothing set', {}, undefined],
+    ['Railway only', { RAILWAY_ENVIRONMENT_NAME: 'preview' }, 'preview'],
+    [
+      'Railway only, padded',
+      { RAILWAY_ENVIRONMENT_NAME: ' preview' },
+      ' preview',
+    ],
+    ['DEPLOY_ENV only', { DEPLOY_ENV: 'production' }, 'production'],
+  ])('given %s > then %j', (_label, env, expected) => {
+    expect(solanaAttestedEnvironmentName(env)).toBe(expected);
+  });
+
+  it('given a disagreement > then no row attests it, and the staging SIWS row is expected', () => {
+    const name = solanaAttestedEnvironmentName({
+      DEPLOY_ENV: 'production',
+      RAILWAY_ENVIRONMENT_NAME: 'preview',
+    });
+    for (const cluster of ['devnet', 'mainnet'] as const) {
+      expect(
+        attestSolanaEnvironment(
+          input({
+            railwayEnvironmentName: name,
+            cluster,
+            localDevnet: 'true',
+            mongoUri: LOOPBACK,
+            pilotApproved: 'true',
+            deploymentIdentity: MAINNET_IDENTITY,
+            runningIdentity: MAINNET_IDENTITY,
+          }),
+        ),
+      ).toEqual({
+        ok: false,
+        environment: 'other',
+        reason: 'environment_not_allowed',
+      });
+    }
+    expect(expectedSiwsPins(name).domain).toBe('app-staging.gogocash.co');
+  });
 });

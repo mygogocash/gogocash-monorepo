@@ -66,6 +66,26 @@ describe('resolveIsolationAttestation — 503 fail-closed', () => {
       'generic fallbacks only (not Railway)',
       { APP_ENV: 'preview', COMMIT_SHA: FULL_SHA },
     ],
+    [
+      'a production DEPLOY_ENV',
+      { DEPLOY_ENV: 'production', DEPLOY_REVISION: FULL_SHA },
+    ],
+    [
+      'a DEPLOY_ENV that disagrees with Railway',
+      {
+        DEPLOY_ENV: 'preview',
+        RAILWAY_ENVIRONMENT_NAME: 'production',
+        RAILWAY_GIT_COMMIT_SHA: FULL_SHA,
+      },
+    ],
+    [
+      'a DEPLOY_REVISION that disagrees with Railway',
+      {
+        RAILWAY_ENVIRONMENT_NAME: 'preview',
+        RAILWAY_GIT_COMMIT_SHA: FULL_SHA,
+        DEPLOY_REVISION: 'b'.repeat(40),
+      },
+    ],
   ])('throws 503 for %s', (_label, env) => {
     let thrown: unknown;
     try {
@@ -77,6 +97,21 @@ describe('resolveIsolationAttestation — 503 fail-closed', () => {
       message: 'Preview isolation attestation is unavailable',
     });
     expect((thrown as { getStatus: () => number }).getStatus()).toBe(503);
+  });
+
+  it('given a non-Railway preview host stating DEPLOY_ENV and DEPLOY_REVISION > then attests the same as Railway preview', () => {
+    const {
+      RAILWAY_ENVIRONMENT_NAME: _name,
+      RAILWAY_GIT_COMMIT_SHA: _sha,
+      ...rest
+    } = PREVIEW_ISOLATED_ENV;
+    expect(
+      resolveIsolationAttestation({
+        ...rest,
+        DEPLOY_ENV: 'preview',
+        DEPLOY_REVISION: FULL_SHA,
+      }),
+    ).toEqual(resolveIsolationAttestation(PREVIEW_ISOLATED_ENV));
   });
 });
 

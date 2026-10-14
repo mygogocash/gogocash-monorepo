@@ -3,7 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { Model } from 'mongoose';
 import { Membership } from 'src/admin/membership/schemas/membership.schema';
-import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
+import { isLegacyCronJobEnabled } from 'src/common/legacy-cron-gate';
 import { CustomerEntitlementService } from './customer-entitlement.service';
 import { REVENUECAT_OPTIONS, type RevenueCatOptions } from './revenuecat.types';
 import { GoGoPassEnrollmentPermit } from './schemas/gogopass-enrollment-permit.schema';
@@ -38,7 +38,7 @@ export class RevenueCatEntitlementRefreshService {
 
   @Cron(CronExpression.EVERY_HOUR)
   async refreshOnSchedule(): Promise<RefreshReceipt | undefined> {
-    if (!isLegacyCronEnabled()) return;
+    if (!isLegacyCronJobEnabled('revenuecat_entitlement_refresh')) return;
     try {
       return await this.runRefresh(new Date());
     } catch (error) {

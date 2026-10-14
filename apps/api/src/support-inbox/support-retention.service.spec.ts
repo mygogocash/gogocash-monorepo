@@ -494,7 +494,7 @@ describe('SupportRetentionCron', () => {
       "@Cron('0 30 3 * * *', { timeZone: 'Asia/Bangkok' })",
     );
     expect(source).toMatch(
-      /async run\(\): Promise<void> \{\s*if \(!isLegacyCronEnabled\(\)\) return;/,
+      /async run\(\): Promise<void> \{\s*if \(!isLegacyCronJobEnabled\('support_retention'\)\) return;/,
     );
   });
 

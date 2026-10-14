@@ -10,7 +10,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Interval } from '@nestjs/schedule';
 import { Model, Types } from 'mongoose';
 
-import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
+import { isLegacyCronJobEnabled } from 'src/common/legacy-cron-gate';
 import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
 import { EmailService } from 'src/email/email.service';
 import { PushDispatcherService } from 'src/notification/push-dispatcher.service';
@@ -143,7 +143,7 @@ export class CampaignOutboxConsumerService {
 
   @Interval('campaign-outbox', 15_000)
   async scheduledDrain(): Promise<void> {
-    if (!isLegacyCronEnabled()) return;
+    if (!isLegacyCronJobEnabled('campaign_outbox_drain')) return;
     if (!areNotificationCampaignsEnabled()) return;
     if (this.draining) return;
 

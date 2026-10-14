@@ -2,6 +2,7 @@ import {
   QA_STAGING_CONFIRMATION,
   assertConnectedQaDatabase,
   assertQaSeedTarget,
+  resolveQaSeedPlatformEnvironment,
 } from './qa-seed-safety';
 
 describe('QA admin matrix seed safety', () => {
@@ -90,5 +91,52 @@ describe('QA admin matrix seed safety', () => {
       /connected database/i,
     );
     expect(() => assertConnectedQaDatabase('test', 'test')).not.toThrow();
+  });
+
+  /**
+   * P1 step 3: the staging check reads the platform environment through
+   * common/platform-identity.ts, so a non-Railway staging host can state it
+   * with DEPLOY_ENV, and a pair that disagrees proves nothing.
+   */
+  describe('resolveQaSeedPlatformEnvironment', () => {
+    it.each([
+      [
+        'Railway only (unchanged)',
+        { RAILWAY_ENVIRONMENT_NAME: ' staging ' },
+        'staging',
+      ],
+      ['nothing set', {}, undefined],
+      ['DEPLOY_ENV only', { DEPLOY_ENV: 'staging' }, 'staging'],
+      [
+        'both agreeing',
+        { DEPLOY_ENV: 'staging', RAILWAY_ENVIRONMENT_NAME: 'staging' },
+        'staging',
+      ],
+      [
+        'a disagreement',
+        { DEPLOY_ENV: 'staging', RAILWAY_ENVIRONMENT_NAME: 'production' },
+        undefined,
+      ],
+      ['generic APP_ENV only', { APP_ENV: 'staging' }, undefined],
+    ])('given %s > then %j', (_label, env, expected) => {
+      expect(resolveQaSeedPlatformEnvironment(env)).toBe(expected);
+    });
+
+    it('given a disagreement > then the staging seed is refused', () => {
+      expect(() =>
+        assertQaSeedTarget(
+          'mongodb://mongo-staging.railway.internal:27017/test',
+          {
+            environment: 'staging',
+            expectedDatabase: 'test',
+            confirmation: QA_STAGING_CONFIRMATION,
+            platformEnvironment: resolveQaSeedPlatformEnvironment({
+              DEPLOY_ENV: 'staging',
+              RAILWAY_ENVIRONMENT_NAME: 'production',
+            }),
+          },
+        ),
+      ).toThrow(/platform environment/i);
+    });
   });
 });

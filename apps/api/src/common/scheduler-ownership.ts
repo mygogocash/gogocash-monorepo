@@ -30,13 +30,21 @@
  *   flip wires it.
  * The freeze's PASS reads the all-off line (§9.3); the flip reads
  * `maintenance=` and `db_backend=` (§9.4 T+50).
+ *
+ * `legacy_cron_disabled` (migration program P1 step 4) is appended only when
+ * LEGACY_CRON_DISABLED_JOBS is set: the sorted job ids it switches off, or
+ * `none`, with `(invalid)` when an entry is not a disableable id. A service
+ * that does not set it logs exactly the line it logged before.
  */
 import { isTrackingLivenessProbesEnabled } from '../involve/involve-tracking-liveness-gate';
 import { purchasePayoutRepairMode } from '../point/purchase-payout-repair';
 import { isReferralBonusEnvEnabledLegacy } from '../point/referral-bonus';
 import { referralReconcileMode } from '../user/referral-reconcile-gate';
 import { isReferralViewTrackingEnabled } from '../user/referral-view-id';
-import { isLegacyCronEnabled } from './legacy-cron-gate';
+import {
+  describeLegacyCronDisabledJobs,
+  isLegacyCronEnabled,
+} from './legacy-cron-gate';
 import { readMaintenanceMode } from './maintenance-mode';
 import { isTelegramPollerEnabled } from './telegram-poller-gate';
 import {
@@ -201,6 +209,7 @@ export function describeSchedulerOwnership(
   const dbBackend = isDbBackendSpelling(env.DB_BACKEND)
     ? 'mongo'
     : 'mongo(invalid)';
+  const legacyCronDisabled = describeLegacyCronDisabledJobs(env);
   return (
     `scheduler-ownership legacy_crons=${onOff(legacyCrons)} ` +
     `quest_v2=${onOff(questV2)} ` +
@@ -220,6 +229,9 @@ export function describeSchedulerOwnership(
     `solana_sender=${solanaSender} ` +
     `watchdog=${watchdog} ` +
     `maintenance=${maintenance} ` +
-    `db_backend=${dbBackend}`
+    `db_backend=${dbBackend}` +
+    (legacyCronDisabled === undefined
+      ? ''
+      : ` legacy_cron_disabled=${legacyCronDisabled}`)
   );
 }

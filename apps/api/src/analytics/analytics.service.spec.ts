@@ -156,6 +156,42 @@ describe('AnalyticsService', () => {
       );
     });
 
+    // P1 step 3: the production check reads common/platform-identity.ts.
+    it('production via DEPLOY_ENV (no Railway name) > given shadow gate > then throws and cannot boot', () => {
+      delete process.env.RAILWAY_ENVIRONMENT_NAME;
+      process.env.NODE_ENV = 'test';
+      process.env.DEPLOY_ENV = 'production';
+      process.env.SERVER_ANALYTICS_CONSENT_GATE = 'shadow';
+
+      expect(() => createService()).toThrow(
+        /SERVER_ANALYTICS_CONSENT_GATE.*enforce/,
+      );
+    });
+
+    it('non-production via DEPLOY_ENV with the image NODE_ENV=production > given shadow > then boots', () => {
+      delete process.env.RAILWAY_ENVIRONMENT_NAME;
+      process.env.NODE_ENV = 'production';
+      process.env.DEPLOY_ENV = 'preview';
+      process.env.SERVER_ANALYTICS_CONSENT_GATE = 'shadow';
+      const log = jest.spyOn(Logger.prototype, 'log');
+
+      createService();
+
+      expect(log).toHaveBeenCalledWith(
+        'PostHog analytics consent-gate mode=shadow',
+      );
+    });
+
+    it('DEPLOY_ENV disagreeing with Railway > given shadow gate > then the strict production reading refuses to boot', () => {
+      process.env.RAILWAY_ENVIRONMENT_NAME = 'staging';
+      process.env.DEPLOY_ENV = 'preview';
+      process.env.SERVER_ANALYTICS_CONSENT_GATE = 'shadow';
+
+      expect(() => createService()).toThrow(
+        /SERVER_ANALYTICS_CONSENT_GATE.*enforce/,
+      );
+    });
+
     it('given a configured key > then wires the SDK error handler', () => {
       createService();
 

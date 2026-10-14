@@ -19,6 +19,7 @@ import { createPostHogClient } from './create-posthog-client';
 import { GA4MeasurementProtocolDestination } from './destinations/ga4-measurement-protocol';
 import { AnalyticsOutboxService } from './analytics-outbox.service';
 import { ANALYTICS_SYSTEM_DISTINCT_ID } from 'src/withdraw/withdraw-analytics';
+import { resolveDeployEnvironment } from 'src/common/platform-identity';
 
 type AnalyticsProperties = Record<string, unknown>;
 
@@ -58,13 +59,18 @@ export type ConsentGateMode = 'off' | 'shadow' | 'enforce';
 type DestinationDenyReason = ConsentDenyReason | 'purpose_denied';
 
 /**
- * Production is Railway environment name `production` (canonical) or
- * NODE_ENV=production when Railway name is unset. Staging/dev keep soak modes.
+ * Production is the deployment environment `production` (DEPLOY_ENV, else
+ * Railway's RAILWAY_ENVIRONMENT_NAME, via common/platform-identity.ts) or
+ * NODE_ENV=production when neither is set. A DEPLOY_ENV that disagrees with
+ * Railway's name reads as production, the strict consent gate. Staging/dev
+ * keep soak modes.
  */
 function isProductionAnalyticsRuntime(): boolean {
-  const railway = process.env.RAILWAY_ENVIRONMENT_NAME?.trim().toLowerCase();
-  if (railway) {
-    return railway === 'production';
+  const deployment = resolveDeployEnvironment();
+  if (deployment.source === 'conflict') return true;
+  const environment = deployment.value?.trim().toLowerCase();
+  if (environment) {
+    return environment === 'production';
   }
   return process.env.NODE_ENV === 'production';
 }

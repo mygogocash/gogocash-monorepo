@@ -3,7 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Cron } from '@nestjs/schedule';
 import { isValidObjectId, Model } from 'mongoose';
 import { Membership } from 'src/admin/membership/schemas/membership.schema';
-import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
+import { isLegacyCronJobEnabled } from 'src/common/legacy-cron-gate';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { User } from 'src/user/schemas/user.schema';
 import { CustomerEntitlementService } from './customer-entitlement.service';
@@ -166,7 +166,7 @@ export class GoGoPassReconciliationService {
 
   @Cron('0 20 4 * * *', { timeZone: 'Asia/Bangkok' })
   async reconcileOnSchedule(): Promise<GoGoPassReconciliationReceipt | void> {
-    if (!isLegacyCronEnabled()) return;
+    if (!isLegacyCronJobEnabled('gogopass_reconciliation')) return;
     try {
       return await this.runReconciliation(new Date());
     } catch (error) {

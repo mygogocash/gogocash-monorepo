@@ -10,7 +10,11 @@ import {
 } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Cron } from '@nestjs/schedule';
-import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
+import { isLegacyCronJobEnabled } from 'src/common/legacy-cron-gate';
+import {
+  resolveDeployEnvironment,
+  resolveDeployRevision,
+} from 'src/common/platform-identity';
 import { createHash, randomUUID } from 'node:crypto';
 import { ClientSession, Connection, Model, QueryFilter, Types } from 'mongoose';
 
@@ -327,8 +331,9 @@ export class PolicyAggregateService {
       if (
         uploadedAsset &&
         this.qaFailureInjection.consumeOnce({
-          environment: process.env.RAILWAY_ENVIRONMENT_NAME as 'preview',
-          candidate_sha: process.env.RAILWAY_GIT_COMMIT_SHA ?? '',
+          // The identity the guard checked (common/platform-identity.ts).
+          environment: resolveDeployEnvironment().value as 'preview',
+          candidate_sha: resolveDeployRevision().value ?? '',
           request_key: commandDto.request_key,
           failure_point: 'after-media-put-before-db-commit',
         })
@@ -463,7 +468,7 @@ export class PolicyAggregateService {
 
   @Cron('0 */10 * * * *')
   async retryPendingCleanupOnSchedule() {
-    if (!isLegacyCronEnabled()) return;
+    if (!isLegacyCronJobEnabled('policy_aggregate_cleanup_retry')) return;
     try {
       const recovered = await this.recoverExpiredCommands();
       const deleted = await this.retryPendingCleanup();

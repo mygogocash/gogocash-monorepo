@@ -5,7 +5,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Interval } from '@nestjs/schedule';
 import { Model, Types } from 'mongoose';
 
-import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
+import { isLegacyCronJobEnabled } from 'src/common/legacy-cron-gate';
 import { ExpoPushAdapter } from './expo-push.adapter';
 import { isPushEnabled } from './push-enabled';
 import type {
@@ -140,7 +140,7 @@ export class ExpoReceiptReconcilerService {
 
   @Interval('expo-push-receipts', 60_000)
   async scheduledReconcile(now = new Date()): Promise<void> {
-    if (!isLegacyCronEnabled()) return;
+    if (!isLegacyCronJobEnabled('expo_receipt_reconcile')) return;
     if (!isPushEnabled()) return;
     if (this.draining) return;
     if (!(await this.prepareForSend())) return;

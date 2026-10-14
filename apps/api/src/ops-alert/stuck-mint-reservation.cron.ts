@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 
-import { isLegacyCronEnabled } from '../common/legacy-cron-gate';
+import { isLegacyCronJobEnabled } from '../common/legacy-cron-gate';
 import { StuckMintReservationAlertService } from './stuck-mint-reservation-alert.service';
 
 /**
@@ -22,7 +22,7 @@ export class StuckMintReservationCron {
 
   @Cron('30 */10 * * * *')
   async run(): Promise<void> {
-    if (!isLegacyCronEnabled()) return;
+    if (!isLegacyCronJobEnabled('stuck_mint_reservation')) return;
     try {
       const result = await this.alerts.sweepAndAlert();
       this.logger.log(

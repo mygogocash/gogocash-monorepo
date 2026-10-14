@@ -1,21 +1,28 @@
 import { readdirSync, readFileSync, statSync } from 'fs';
 import { join, relative, resolve } from 'path';
 
+import { LEGACY_CRON_JOB_IDS, type LegacyCronJobId } from './legacy-cron-gate';
+
 /**
  * Source-pin sweep for the CRON_ENABLED legacy-cron gate.
  *
  * During the Railway beta/cutover, two API instances share one database.
  * In-process scheduled jobs have no distributed lock, so every LEGACY
- * @Cron/@Interval/@Timeout handler must start with the isLegacyCronEnabled()
- * gate — the stack with CRON_ENABLED=false skips them, keeping each job
- * single-owned. Quest task-v2 jobs are a deliberate exception: they are
+ * @Cron/@Interval/@Timeout handler must start with the per-job gate
+ * `if (!isLegacyCronJobEnabled('<stable id>')) return;` — the stack with
+ * CRON_ENABLED=false skips them all, keeping each job single-owned, and
+ * LEGACY_CRON_DISABLED_JOBS (migration program P1 step 4) switches single
+ * jobs off by id. Quest task-v2 jobs are a deliberate exception: they are
  * governed solely by QUEST_TASK_V2_ENABLED (owned by the v2-enabled stack).
  * The exact provisional-score schedules below are also deliberate exceptions:
  * they are independently gated by provisional mode/consumer controls and use
  * Mongo leases or atomic job claims for cross-replica ownership.
  *
  * Adding a scheduled job without a gate call fails this sweep — decide
- * explicitly which stack owns it.
+ * explicitly which stack owns it, and give it a stable id below and in
+ * LEGACY_CRON_JOB_IDS. An id is a contract with operators (it is what they
+ * type into LEGACY_CRON_DISABLED_JOBS): renaming a handler moves its row
+ * here, never its id.
  */
 const SRC = resolve(__dirname, '..');
 const V2_EXEMPT_PREFIX = 'quest-task-engine/';
@@ -49,6 +56,78 @@ const LIVENESS_WATCHDOG_SCHEDULE_FILES = new Set([
 ]);
 const ACTIVE_SCHEDULE_DECORATOR = /^\s*@(Cron|Interval|Timeout)\(/;
 
+/**
+ * Every legacy scheduled handler (`file#method`, relative to apps/api/src)
+ * and its stable job id. Pinned whole: a new, moved or renamed handler fails
+ * the sweep until this map says which id it carries.
+ */
+const LEGACY_CRON_JOB_SITES: Readonly<Record<string, LegacyCronJobId>> = {
+  'admin/stuck-reservations/stuck-reservation-autoclear.cron.ts#run':
+    'stuck_reservation_autoclear',
+  'affiliate/multi-link-rate-refresh.cron.ts#run': 'multi_link_rate_refresh',
+  'analytics/analytics-outbox-consumer.service.ts#scheduledDrain':
+    'analytics_outbox_drain',
+  'analytics/person-profile-sync.service.ts#nightlyPersonProfileSync':
+    'person_profile_sync',
+  'analytics/posthog-person-deletion.service.ts#scheduledProcessDue':
+    'posthog_person_deletion',
+  'channel-usage/channel-usage-snapshot.cron.ts#run': 'channel_usage_snapshot',
+  'customer-billing/gogopass-reconciliation.service.ts#reconcileOnSchedule':
+    'gogopass_reconciliation',
+  'customer-billing/revenuecat-entitlement-refresh.service.ts#refreshOnSchedule':
+    'revenuecat_entitlement_refresh',
+  'involve-xtra/commissions-xtra.scheduler.ts#nightlyShopeeXtra':
+    'xtra_nightly_shopee',
+  'involve-xtra/commissions-xtra.scheduler.ts#dailyCampaigns':
+    'xtra_daily_campaigns',
+  'involve/involve-tracking-liveness.cron.ts#drainTrackingLivenessRuns':
+    'tracking_liveness_drain',
+  'notification-campaign/campaign-outbox-consumer.service.ts#scheduledDrain':
+    'campaign_outbox_drain',
+  'notification/expo-receipt-reconciler.service.ts#scheduledReconcile':
+    'expo_receipt_reconcile',
+  'notification/gogopass-trial-reminder.service.ts#remindOnSchedule':
+    'gogopass_trial_reminder',
+  'notification/push-outbox-consumer.service.ts#scheduledDrain':
+    'push_outbox_drain',
+  'offer/tasksService.ts#handleCron': 'affiliate_offer_sync_monthly',
+  'ops-alert/involve-notice-silence.cron.ts#run': 'involve_notice_silence',
+  'ops-alert/on-hold-conversion-digest.cron.ts#run':
+    'on_hold_conversion_digest',
+  'ops-alert/ops-daily-report.cron.ts#run': 'ops_daily_report',
+  'ops-alert/overdue-confirmation.cron.ts#run': 'overdue_confirmation',
+  'ops-alert/scheduler-heartbeat.writer.ts#scheduledBeat':
+    'scheduler_heartbeat',
+  'ops-alert/stuck-mint-reservation.cron.ts#run': 'stuck_mint_reservation',
+  'ops-alert/taps-vs-conversions-weekly.cron.ts#run':
+    'taps_vs_conversions_weekly',
+  'ops-alert/untagged-orders-weekly.cron.ts#run': 'untagged_orders_weekly',
+  'ops-alert/withdraw-sla-reminder.cron.ts#run': 'withdraw_sla_reminder',
+  'pdpa/pdpa-export-retention.cron.ts#run': 'pdpa_export_retention',
+  'point/quest-auto-close.cron.ts#run': 'quest_auto_close',
+  'point/quest-media-cleanup.service.ts#retryPending':
+    'quest_media_cleanup_retry',
+  'point/quest-media-write.service.ts#recoverExpiredCommands':
+    'quest_media_expired_commands',
+  'point/quest-media-write.service.ts#recoverCommittedReplacementCleanup':
+    'quest_media_replacement_cleanup',
+  'point/tasksService.ts#scheduledHandleCron': 'daily_points',
+  'policy/policy-aggregate.service.ts#retryPendingCleanupOnSchedule':
+    'policy_aggregate_cleanup_retry',
+  'policy/policy-media-cleanup.service.ts#retryPendingLegacyReplacementsOnSchedule':
+    'policy_media_replacement_cleanup',
+  'policy/policy-media-write.service.ts#recoverExpiredCommandsOnSchedule':
+    'policy_media_expired_commands',
+  'spend/spend-import.service.ts#drainTick': 'spend_import_drain',
+  'support-inbox/support-retention.cron.ts#run': 'support_retention',
+  'user/referral-reconcile.cron.ts#run': 'referral_reconcile',
+  'user/user.service.ts#purgeDueAccountDeletionsCron': 'account_deletion_purge',
+  'withdraw/tasksService.ts#handleCron': 'purchase_pull',
+  'withdraw/tasksService.ts#handleHistoricalReconciliation':
+    'purchase_reconciliation',
+  'withdraw/tasksService.ts#addConversionReward': 'monthly_ranking_payout',
+};
+
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((entry) => {
     const full = join(dir, entry);
@@ -65,7 +144,9 @@ function activeScheduleSites(src: string): number {
 const COMMENT_LINE = /^\s*(\/\/|\/\*|\*)/;
 const ANY_DECORATOR = /^\s*@[A-Za-z_$]/;
 const METHOD_SIGNATURE_START = /^\s*(?:async\s+)?([A-Za-z_$][\w$]*)\s*\(/;
-const GATE_STATEMENT = 'if (!isLegacyCronEnabled()) return;';
+/** The one accepted opening statement; the id must be a string literal. */
+const PER_JOB_GATE_STATEMENT =
+  /^if \(!isLegacyCronJobEnabled\('([a-z][a-z0-9_]*)'\)\) return;$/;
 
 function isSkippableLine(line: string): boolean {
   return line.trim() === '' || COMMENT_LINE.test(line);
@@ -78,15 +159,24 @@ function skipDecorator(lines: string[], start: number): number {
   return i + 1;
 }
 
+interface ScheduleSite {
+  readonly method: string;
+  /** 1-based line of the decorator. */
+  readonly line: number;
+  /** The literal id of the opening per-job gate, or null when there is none. */
+  readonly jobId: string | null;
+}
+
 /**
- * Structural check: returns `methodName@line` (1-based line of the decorator)
- * for every ACTIVE @Cron/@Interval/@Timeout site whose decorated method does
- * NOT start with the exact gate statement `if (!isLegacyCronEnabled()) return;`.
- * A gate mentioned only in a comment, or an inverted gate, is an offender.
+ * Structural scan of every ACTIVE @Cron/@Interval/@Timeout site: the
+ * decorated method, and the job id when its first statement is exactly
+ * `if (!isLegacyCronJobEnabled('<id>')) return;`. A gate mentioned only in a
+ * comment, an inverted gate, a non-literal id or the bare global
+ * `isLegacyCronEnabled()` gate has no id.
  */
-export function findUngatedScheduleSites(src: string): string[] {
+function scanScheduleSites(src: string): ScheduleSite[] {
   const lines = src.split('\n');
-  const offenders: string[] = [];
+  const sites: ScheduleSite[] = [];
   let i = 0;
   while (i < lines.length) {
     if (!ACTIVE_SCHEDULE_DECORATOR.test(lines[i])) {
@@ -111,7 +201,7 @@ export function findUngatedScheduleSites(src: string): string[] {
       break;
     }
     if (methodName === undefined) {
-      offenders.push(`unknown@${siteLine}`);
+      sites.push({ method: 'unknown', line: siteLine, jobId: null });
       continue;
     }
     // Tolerate multi-line signatures: scan to the line opening the body.
@@ -119,11 +209,24 @@ export function findUngatedScheduleSites(src: string): string[] {
     i += 1;
     // The first statement of the decorated method must be exactly the gate.
     while (i < lines.length && isSkippableLine(lines[i])) i += 1;
-    if (lines[i]?.trim() !== GATE_STATEMENT) {
-      offenders.push(`${methodName}@${siteLine}`);
-    }
+    const gate = PER_JOB_GATE_STATEMENT.exec(lines[i]?.trim() ?? '');
+    sites.push({
+      method: methodName,
+      line: siteLine,
+      jobId: gate?.[1] ?? null,
+    });
   }
-  return offenders;
+  return sites;
+}
+
+/**
+ * Returns `methodName@line` for every active schedule site whose decorated
+ * method does NOT open with the per-job gate.
+ */
+export function findUngatedScheduleSites(src: string): string[] {
+  return scanScheduleSites(src)
+    .filter((site) => site.jobId === null)
+    .map((site) => `${site.method}@${site.line}`);
 }
 
 const scheduledFiles = walk(SRC)
@@ -159,19 +262,43 @@ describe('legacy-cron gate sweep (dual-stack scheduled-job ownership)', () => {
     }
   });
 
-  it('every legacy scheduled handler opens with the isLegacyCronEnabled() gate', () => {
-    const offenders = scheduledFiles
-      .filter(
-        ({ rel }) =>
-          !rel.startsWith(V2_EXEMPT_PREFIX) &&
-          !PROVISIONAL_SCORE_OWNED_SCHEDULE_FILES.has(rel) &&
-          !PER_REPLICA_CACHE_SCHEDULE_FILES.has(rel) &&
-          !LIVENESS_WATCHDOG_SCHEDULE_FILES.has(rel),
-      )
-      .flatMap(({ rel, src }) =>
-        findUngatedScheduleSites(src).map((site) => `${rel}#${site}`),
-      );
+  const legacyFiles = () =>
+    scheduledFiles.filter(
+      ({ rel }) =>
+        !rel.startsWith(V2_EXEMPT_PREFIX) &&
+        !PROVISIONAL_SCORE_OWNED_SCHEDULE_FILES.has(rel) &&
+        !PER_REPLICA_CACHE_SCHEDULE_FILES.has(rel) &&
+        !LIVENESS_WATCHDOG_SCHEDULE_FILES.has(rel),
+    );
+
+  it('every legacy scheduled handler opens with the per-job isLegacyCronJobEnabled(<id>) gate', () => {
+    const offenders = legacyFiles().flatMap(({ rel, src }) =>
+      findUngatedScheduleSites(src).map((site) => `${rel}#${site}`),
+    );
     expect(offenders).toEqual([]);
+  });
+
+  /**
+   * Migration program P1 step 4: the stable ids. Every legacy handler carries
+   * exactly the id pinned for it, the ids are unique, and together they are
+   * LEGACY_CRON_JOB_IDS, the set LEGACY_CRON_DISABLED_JOBS is checked against
+   * at boot.
+   */
+  it('covers all 41 stable job ids, one per legacy handler, exactly as pinned', () => {
+    const found = Object.fromEntries(
+      legacyFiles().flatMap(({ rel, src }) =>
+        scanScheduleSites(src).map((site) => [
+          `${rel}#${site.method}`,
+          site.jobId,
+        ]),
+      ),
+    );
+    expect(found).toEqual(LEGACY_CRON_JOB_SITES);
+
+    const ids = Object.values(LEGACY_CRON_JOB_SITES);
+    expect(ids).toHaveLength(41);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect([...ids].sort()).toEqual([...LEGACY_CRON_JOB_IDS].sort());
   });
 
   describe('findUngatedScheduleSites parser', () => {
@@ -180,7 +307,7 @@ describe('legacy-cron gate sweep (dual-stack scheduled-job ownership)', () => {
         'class Svc {',
         "  @Cron('0 0 * * *')",
         '  async nightly() {',
-        '    if (!isLegacyCronEnabled()) return;',
+        "    if (!isLegacyCronJobEnabled('nightly_job')) return;",
         '    await this.run();',
         '  }',
         '}',
@@ -193,7 +320,7 @@ describe('legacy-cron gate sweep (dual-stack scheduled-job ownership)', () => {
         'class Svc {',
         "  @Cron('0 0 * * *')",
         '  async nightly() {',
-        '    // TODO: wire isLegacyCronEnabled() here',
+        "    // TODO: wire isLegacyCronJobEnabled('nightly_job') here",
         '    await this.run();',
         '  }',
         '}',
@@ -206,7 +333,27 @@ describe('legacy-cron gate sweep (dual-stack scheduled-job ownership)', () => {
         'class Svc {',
         "  @Cron('0 0 * * *')",
         '  async nightly() {',
-        '    if (isLegacyCronEnabled()) return;',
+        "    if (isLegacyCronJobEnabled('nightly_job')) return;",
+        '    await this.run();',
+        '  }',
+        '}',
+      ].join('\n');
+      expect(findUngatedScheduleSites(src)).toEqual(['nightly@2']);
+    });
+
+    it.each([
+      ['the bare global gate', '    if (!isLegacyCronEnabled()) return;'],
+      ['a non-literal id', '    if (!isLegacyCronJobEnabled(JOB_ID)) return;'],
+      [
+        'a double-quoted id',
+        '    if (!isLegacyCronJobEnabled("nightly_job")) return;',
+      ],
+    ])('given %s > then flags the site (no stable id)', (_label, gate) => {
+      const src = [
+        'class Svc {',
+        "  @Cron('0 0 * * *')",
+        '  async nightly() {',
+        gate,
         '    await this.run();',
         '  }',
         '}',
@@ -231,7 +378,7 @@ describe('legacy-cron gate sweep (dual-stack scheduled-job ownership)', () => {
         'class Svc {',
         "  @Cron('0 0 * * *')",
         '  async gatedJob() {',
-        '    if (!isLegacyCronEnabled()) return;',
+        "    if (!isLegacyCronJobEnabled('gated_job')) return;",
         '    await this.a();',
         '  }',
         '',
@@ -253,7 +400,7 @@ describe('legacy-cron gate sweep (dual-stack scheduled-job ownership)', () => {
         '  async gatedJob(',
         '    context: JobContext,',
         '  ): Promise<void> {',
-        '    if (!isLegacyCronEnabled()) return;',
+        "    if (!isLegacyCronJobEnabled('gated_job')) return;",
         '    await this.a(context);',
         '  }',
         '',

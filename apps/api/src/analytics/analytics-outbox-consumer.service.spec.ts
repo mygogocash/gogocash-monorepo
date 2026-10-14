@@ -1,10 +1,10 @@
 import { AnalyticsOutboxConsumerService } from './analytics-outbox-consumer.service';
 
 jest.mock('src/common/legacy-cron-gate', () => ({
-  isLegacyCronEnabled: jest.fn(() => true),
+  isLegacyCronJobEnabled: jest.fn(() => true),
 }));
 
-import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
+import { isLegacyCronJobEnabled } from 'src/common/legacy-cron-gate';
 
 function buildModel() {
   return {
@@ -29,7 +29,7 @@ describe('AnalyticsOutboxConsumerService', () => {
     process.env = { ...ORIGINAL_ENV };
     process.env.POSTHOG_KEY = 'phc_test_key';
     process.env.POSTHOG_HOST = 'https://us.i.posthog.com';
-    (isLegacyCronEnabled as jest.Mock).mockReturnValue(true);
+    (isLegacyCronJobEnabled as jest.Mock).mockReturnValue(true);
     model = buildModel();
     outbox = buildOutboxService();
     service = new AnalyticsOutboxConsumerService(
@@ -183,9 +183,13 @@ describe('AnalyticsOutboxConsumerService', () => {
 
   describe('scheduledDrain', () => {
     it('given legacy cron disabled > then never touches the model', async () => {
-      (isLegacyCronEnabled as jest.Mock).mockReturnValue(false);
+      (isLegacyCronJobEnabled as jest.Mock).mockReturnValue(false);
 
       await service.scheduledDrain();
+
+      expect(isLegacyCronJobEnabled).toHaveBeenCalledWith(
+        'analytics_outbox_drain',
+      );
 
       expect(model.findOneAndUpdate).not.toHaveBeenCalled();
       expect(outbox.pruneDelivered).not.toHaveBeenCalled();

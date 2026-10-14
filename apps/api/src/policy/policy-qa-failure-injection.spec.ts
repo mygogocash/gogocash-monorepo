@@ -309,6 +309,40 @@ describe('Policy QA failure injection contract', () => {
     ).toBe(false);
   });
 
+  /**
+   * P1 step 3: the runtime identity comes from common/platform-identity.ts, so
+   * a non-Railway preview host states it with DEPLOY_ENV and DEPLOY_REVISION,
+   * and a pair that disagrees with Railway's is refused like an unknown one.
+   */
+  it('accepts a non-Railway preview runtime that states DEPLOY_ENV and DEPLOY_REVISION', () => {
+    const {
+      RAILWAY_ENVIRONMENT_NAME: _name,
+      RAILWAY_GIT_COMMIT_SHA: _sha,
+      ...rest
+    } = runtime('preview');
+    const guard = new PolicyQaFailureInjectionGuard({
+      ...rest,
+      DEPLOY_ENV: 'preview',
+      DEPLOY_REVISION: revision,
+    });
+    expect(guard.canActivate(context(armBody))).toBe(true);
+  });
+
+  it.each([
+    ['DEPLOY_ENV disagreeing with Railway', { DEPLOY_ENV: 'staging' }],
+    [
+      'DEPLOY_REVISION disagreeing with Railway',
+      { DEPLOY_REVISION: 'b'.repeat(40) },
+    ],
+  ])('fails closed for %s', (_label, override) => {
+    expect(() =>
+      new PolicyQaFailureInjectionGuard({
+        ...runtime('preview'),
+        ...override,
+      }).canActivate(context(armBody)),
+    ).toThrow(ForbiddenException);
+  });
+
   it('never consumes a preview arm from a runtime reporting another environment or revision', () => {
     const hook = new PolicyQaFailureInjectionHook(() => 1_000);
     hook.armOneShot(armBody);

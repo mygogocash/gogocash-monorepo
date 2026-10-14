@@ -3,7 +3,7 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 
-import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
+import { isLegacyCronJobEnabled } from 'src/common/legacy-cron-gate';
 
 import { QuestAdminService } from './quest-admin.service';
 import { Quest } from './schemas/quest.schema';
@@ -42,7 +42,7 @@ export class QuestAutoCloseCron {
 
   @Cron(CronExpression.EVERY_MINUTE)
   async run(): Promise<void> {
-    if (!isLegacyCronEnabled()) return;
+    if (!isLegacyCronJobEnabled('quest_auto_close')) return;
     if (!isQuestAutoCloseEnabled()) return;
 
     try {

@@ -39,6 +39,7 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.conversion.overdue_confirmation',
   'ops.scheduler.heartbeat_stale',
   'ops.scheduler.heartbeat_conflict',
+  'ops.scheduler.heartbeat_owner_missing',
   'ops.affiliate.tracking_hop_hidden_batch',
   'ops.affiliate.involve_mint_quota_warn',
   'ops.scheduler.heartbeat_healthy',
@@ -1402,6 +1403,39 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     // act on, and the old copy printed both of them side by side.
     closingLines: () => [
       'This is a settings problem, not a code problem. Send this email to a developer — only one machine should be doing this work.',
+    ],
+  },
+  /**
+   * Migration program P1 step 2. SCHEDULER_EXPECTED_OWNER_NAME names the one
+   * machine that should run the scheduled work, and it is not checking in:
+   * it never has, or another machine checks in in its place. The third twin of
+   * heartbeat_stale (nobody) and heartbeat_conflict (two at once). It says
+   * whether another machine is doing the work, so the reader does not start a
+   * second owner beside it.
+   */
+  'ops.scheduler.heartbeat_owner_missing': {
+    key: 'ops.scheduler.heartbeat_owner_missing',
+    label: 'Scheduled work is not on the expected machine (ops)',
+    tag: 'Scheduler',
+    subject: () =>
+      'Operation update — the machine meant to run the scheduled work is not checking in.',
+    lines: (vars) => [
+      'It is the one machine named to run everything on a timer, and it has not checked in recently, or ever.',
+      vars.items?.trim()
+        ? 'Another machine is checking in instead, so the scheduled work may be running where nobody expects it.'
+        : 'No other machine is checking in, so nothing on a timer is running.',
+    ],
+    rows: (vars) => [
+      ...optionalRow('Expected machine', vars.machine),
+      ...optionalRow(
+        'Last check-in',
+        vars.occurredAt?.trim() ? bangkokDateTime(vars.occurredAt) : 'Never',
+      ),
+      ...optionalRow('Checking in instead', vars.items),
+    ],
+    // Boot tokens are deliberately absent, as in heartbeat_conflict.
+    closingLines: () => [
+      'This is a settings problem, not a code problem. Send this email to a developer — the scheduled work must run on the machine named here, and on no other.',
     ],
   },
   'ops.account.erasure_incomplete': {

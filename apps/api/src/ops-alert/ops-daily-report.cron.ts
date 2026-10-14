@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 
-import { isLegacyCronEnabled } from '../common/legacy-cron-gate';
+import { isLegacyCronJobEnabled } from '../common/legacy-cron-gate';
 import { isOpsDailyReportEnabled } from './ops-daily-report-enabled';
 import { OpsDailyReportService } from './ops-daily-report.service';
 
@@ -25,7 +25,7 @@ export class OpsDailyReportCron {
 
   @Cron('0 0 6 * * *', { timeZone: 'Asia/Bangkok' })
   async run(): Promise<void> {
-    if (!isLegacyCronEnabled()) return;
+    if (!isLegacyCronJobEnabled('ops_daily_report')) return;
     if (!isOpsDailyReportEnabled()) return;
     try {
       const result = await this.report.sendDailyReport();

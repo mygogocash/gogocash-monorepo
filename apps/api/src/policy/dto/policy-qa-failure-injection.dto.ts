@@ -13,9 +13,9 @@ export const POLICY_QA_FAILURE_POINT =
   'after-media-put-before-db-commit' as const;
 
 /**
- * The only Railway environment (RAILWAY_ENVIRONMENT_NAME, as reported by
- * /offer/deployment-proof) where the failpoint may be armed. The dev and
- * staging lanes are retired; production is never accepted.
+ * The only deployment environment (DEPLOY_ENV, else RAILWAY_ENVIRONMENT_NAME,
+ * as reported by /offer/deployment-proof) where the failpoint may be armed.
+ * The dev and staging lanes are retired; production is never accepted.
  */
 export const POLICY_QA_FAILURE_INJECTION_ENVIRONMENT = 'preview' as const;
 

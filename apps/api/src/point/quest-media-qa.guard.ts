@@ -1,5 +1,7 @@
 import { ForbiddenException } from '@nestjs/common';
 
+import { resolveDeployEnvironment } from '../common/platform-identity';
+
 type QuestMediaQaEnv = Record<string, string | undefined>;
 
 export function questMediaQaMutationEnabled(
@@ -13,10 +15,13 @@ export function questMediaQaMutationEnabled(
     return false;
   }
 
-  const railwayIdentities = [
-    env.RAILWAY_ENVIRONMENT_NAME,
-    env.RAILWAY_ENVIRONMENT,
-  ]
+  // The deployment environment (DEPLOY_ENV, else RAILWAY_ENVIRONMENT_NAME,
+  // via common/platform-identity.ts) and Railway's legacy alias must agree;
+  // a DEPLOY_ENV that disagrees with Railway's name already resolves to a
+  // conflict, which enables nothing.
+  const deployment = resolveDeployEnvironment(env);
+  if (deployment.source === 'conflict') return false;
+  const railwayIdentities = [deployment.value, env.RAILWAY_ENVIRONMENT]
     .map((value) => value?.trim().toLowerCase())
     .filter((value): value is string => Boolean(value));
   const distinctRailwayIdentities = new Set(railwayIdentities);

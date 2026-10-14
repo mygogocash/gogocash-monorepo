@@ -35,6 +35,24 @@ function orNull(value) {
 }
 
 /**
+ * The build's commit (migration program P1 step 3). DEPLOY_REVISION is the
+ * platform-neutral name for it and decides when set. Unset or blank, the
+ * original lookup runs unchanged: RAILWAY_GIT_COMMIT_SHA (an empty Docker ARG
+ * still stops the chain), then GITHUB_SHA, then GIT_COMMIT_SHA. A
+ * DEPLOY_REVISION that disagrees with RAILWAY_GIT_COMMIT_SHA records no
+ * commit at all: an operator comparing two environments must never be shown
+ * a wrong SHA. Mirrors apps/api/src/common/platform-identity.ts.
+ */
+function resolveCommit(env) {
+  const deployRevision = orNull(env.DEPLOY_REVISION);
+  if (deployRevision === null) {
+    return orNull(env.RAILWAY_GIT_COMMIT_SHA ?? env.GITHUB_SHA ?? env.GIT_COMMIT_SHA);
+  }
+  const railwayRevision = orNull(env.RAILWAY_GIT_COMMIT_SHA);
+  return railwayRevision === null || railwayRevision === deployRevision ? deployRevision : null;
+}
+
+/**
  * The manifest for a web export produced with `env`.
  *
  * Values come straight from the environment rather than from `envDefaults`: a
@@ -43,7 +61,7 @@ function orNull(value) {
  * than one that claims the staging fallback it silently inherited.
  */
 export function buildWebEnvManifest(env, builtAt = new Date()) {
-  const commit = orNull(env.RAILWAY_GIT_COMMIT_SHA ?? env.GITHUB_SHA ?? env.GIT_COMMIT_SHA);
+  const commit = resolveCommit(env);
 
   return {
     schema: ENV_MANIFEST_SCHEMA,

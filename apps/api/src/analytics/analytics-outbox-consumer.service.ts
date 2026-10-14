@@ -3,7 +3,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Interval } from '@nestjs/schedule';
 import { Model } from 'mongoose';
-import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
+import { isLegacyCronJobEnabled } from 'src/common/legacy-cron-gate';
 import { AnalyticsOutboxService } from './analytics-outbox.service';
 import {
   AnalyticsOutbox,
@@ -53,7 +53,7 @@ export class AnalyticsOutboxConsumerService {
 
   @Interval('analytics-outbox', 2_000)
   async scheduledDrain(): Promise<void> {
-    if (!isLegacyCronEnabled()) return;
+    if (!isLegacyCronJobEnabled('analytics_outbox_drain')) return;
     if (this.draining) return;
     this.draining = true;
     try {

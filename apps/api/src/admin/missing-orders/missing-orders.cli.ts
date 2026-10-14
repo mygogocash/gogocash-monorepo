@@ -6,6 +6,7 @@ import { open, readFile, stat } from 'node:fs/promises';
 import mongoose, { Types } from 'mongoose';
 
 import { scriptMongoAppNameOption } from '../../common/mongo-app-name';
+import { resolveDeployEnvironment } from '../../common/platform-identity';
 import {
   assertMissingOrdersRollbackReport,
   buildMissingOrdersRollbackManifestChecksum,
@@ -269,15 +270,27 @@ function assertMissingOrdersMigrationAllowed(
   if (command.target !== 'development' && command.target !== 'staging') {
     throw new Error('--target must be development or staging');
   }
+  // DEPLOY_ENV, else RAILWAY_ENVIRONMENT_NAME (common/platform-identity.ts),
+  // else the generic APP_ENV. With neither platform name set the original
+  // lookup runs unchanged. A DEPLOY_ENV that disagrees with Railway's name
+  // proves nothing, so refuse rather than pick one.
+  const resolved = resolveDeployEnvironment(env);
+  if (resolved.source === 'conflict') {
+    throw new Error(
+      'Refusing to migrate: DEPLOY_ENV disagrees with RAILWAY_ENVIRONMENT_NAME',
+    );
+  }
   const deployment = normalizedEnvironment(
-    env.RAILWAY_ENVIRONMENT_NAME ?? env.DEPLOY_ENV ?? env.APP_ENV,
+    resolved.source === 'unset'
+      ? (env.RAILWAY_ENVIRONMENT_NAME ?? env.DEPLOY_ENV ?? env.APP_ENV)
+      : resolved.value,
   );
   if (deployment === 'production') {
     throw new Error('Refusing to migrate a production deployment');
   }
   if (env.NODE_ENV === 'production' && !deployment) {
     throw new Error(
-      'NODE_ENV=production cannot prove a non-production target; set RAILWAY_ENVIRONMENT_NAME=staging',
+      'NODE_ENV=production cannot prove a non-production target; set DEPLOY_ENV=staging (RAILWAY_ENVIRONMENT_NAME on Railway)',
     );
   }
   if (

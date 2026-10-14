@@ -81,7 +81,7 @@ import {
   type FirebaseLoginField,
   isSyntheticFirebaseId,
 } from 'src/auth/social-link-policy';
-import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
+import { isLegacyCronJobEnabled } from 'src/common/legacy-cron-gate';
 import { actorKeyForUserId } from 'src/analytics/actor-key';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { PosthogPersonDeletionService } from 'src/analytics/posthog-person-deletion.service';
@@ -1778,7 +1778,7 @@ export class UserService {
    */
   @Cron(CronExpression.EVERY_DAY_AT_3AM)
   async purgeDueAccountDeletionsCron() {
-    if (!isLegacyCronEnabled()) return;
+    if (!isLegacyCronJobEnabled('account_deletion_purge')) return;
     const purged = await this.purgeDueAccountDeletions(new Date());
     if (purged > 0) {
       this.deletionLogger.log(

@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 
-import { isLegacyCronEnabled } from '../common/legacy-cron-gate';
+import { isLegacyCronJobEnabled } from '../common/legacy-cron-gate';
 import { CommissionsXtraSyncService } from './commissions-xtra-sync.service';
 
 // #586 REQ-SYNC-5 — in-process cron for the Xtra syncs, gated by the shared
@@ -14,7 +14,7 @@ export class CommissionsXtraScheduler {
 
   @Cron(CronExpression.EVERY_DAY_AT_3AM)
   async nightlyShopeeXtra(): Promise<void> {
-    if (!isLegacyCronEnabled()) return;
+    if (!isLegacyCronJobEnabled('xtra_nightly_shopee')) return;
     try {
       await this.sync.syncShopeeXtra();
     } catch (error) {
@@ -28,7 +28,7 @@ export class CommissionsXtraScheduler {
 
   @Cron(CronExpression.EVERY_DAY_AT_4AM)
   async dailyCampaigns(): Promise<void> {
-    if (!isLegacyCronEnabled()) return;
+    if (!isLegacyCronJobEnabled('xtra_daily_campaigns')) return;
     try {
       await this.sync.syncCampaigns();
     } catch (error) {

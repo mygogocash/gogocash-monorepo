@@ -5,7 +5,10 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Interval } from '@nestjs/schedule';
 import { Model } from 'mongoose';
 
-import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
+import {
+  isLegacyCronEnabled,
+  isLegacyCronJobEnabled,
+} from 'src/common/legacy-cron-gate';
 import { actorKeyForUserId } from './actor-key';
 import {
   PosthogPersonDeletion,
@@ -175,7 +178,7 @@ export class PosthogPersonDeletionService {
 
   @Interval('posthog-person-deletion', 60_000)
   async scheduledProcessDue(): Promise<void> {
-    if (!isLegacyCronEnabled()) return;
+    if (!isLegacyCronJobEnabled('posthog_person_deletion')) return;
     if (this.draining) return;
     this.draining = true;
     try {

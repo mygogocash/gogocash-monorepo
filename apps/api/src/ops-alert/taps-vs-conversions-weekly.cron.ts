@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 
-import { isLegacyCronEnabled } from '../common/legacy-cron-gate';
+import { isLegacyCronJobEnabled } from '../common/legacy-cron-gate';
 import { isTapsVsConversionsWeeklyEnabled } from './taps-vs-conversions-weekly';
 import { TapsVsConversionsWeeklyService } from './taps-vs-conversions-weekly.service';
 
@@ -24,7 +24,7 @@ export class TapsVsConversionsWeeklyCron {
 
   @Cron('0 45 6 * * 1', { timeZone: 'Asia/Bangkok' })
   async run(): Promise<void> {
-    if (!isLegacyCronEnabled()) return;
+    if (!isLegacyCronJobEnabled('taps_vs_conversions_weekly')) return;
     if (!isTapsVsConversionsWeeklyEnabled()) return;
     try {
       const result = await this.report.sendWeeklyReport();

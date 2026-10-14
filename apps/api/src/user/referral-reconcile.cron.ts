@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 
-import { isLegacyCronEnabled } from '../common/legacy-cron-gate';
+import { isLegacyCronJobEnabled } from '../common/legacy-cron-gate';
 import { ReferralReconcileService } from './referral-reconcile.service';
 
 /**
@@ -29,7 +29,7 @@ export class ReferralReconcileCron {
     // scheduled handler opens with its ownership gate, so that which stack owns
     // a job is readable at the schedule rather than one call away — and this
     // one can move money.
-    if (!isLegacyCronEnabled()) return;
+    if (!isLegacyCronJobEnabled('referral_reconcile')) return;
     await this.reconcile.run();
   }
 }

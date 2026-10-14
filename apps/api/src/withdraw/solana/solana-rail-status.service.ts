@@ -17,6 +17,7 @@ import {
 import { SOLANA_CLUSTER_PINS } from './solana-cluster-pins';
 import {
   attestSolanaEnvironment,
+  solanaAttestedEnvironmentName,
   type SolanaDeploymentIdentity,
   type SolanaEnvAttestation,
 } from './solana-env-attestation';
@@ -169,7 +170,7 @@ export class SolanaRailStatusService
     const config = this.config;
     try {
       const marker =
-        this.env.RAILWAY_ENVIRONMENT_NAME === 'production'
+        solanaAttestedEnvironmentName(this.env) === 'production'
           ? await this.readDeploymentIdentity()
           : null;
       const attestation = this.attest(marker);
@@ -234,7 +235,7 @@ export class SolanaRailStatusService
   ): SolanaEnvAttestation {
     const { cluster, programId, vault } = this.config;
     return attestSolanaEnvironment({
-      railwayEnvironmentName: this.env.RAILWAY_ENVIRONMENT_NAME,
+      railwayEnvironmentName: solanaAttestedEnvironmentName(this.env),
       cluster,
       localDevnet: this.env.SOLANA_WITHDRAW_LOCAL_DEVNET,
       mongoUri: this.env.MONGO_URI,
