@@ -291,6 +291,15 @@ test("checks > each rule fires on its own", () => {
   assert.deepEqual(checkWorkerConfig({ ...base, vars: names(100) }, entry), [
     "101 names; the limit is 100 per Worker",
   ]);
+  // uploadVars count toward the same name limit and the same duplicate rule.
+  const withUploads = { ...entry, uploadVars: ["C"] };
+  assert.deepEqual(checkWorkerConfig({ ...base, vars: names(98) }, withUploads), []);
+  assert.deepEqual(checkWorkerConfig({ ...base, vars: names(99) }, withUploads), [
+    "101 names; the limit is 100 per Worker",
+  ]);
+  assert.deepEqual(checkWorkerConfig(base, { ...entry, uploadVars: ["A"] }), [
+    "A is declared more than once",
+  ]);
 });
 
 test("negative fixture > fails every check (approved program P1 exit)", () => {
