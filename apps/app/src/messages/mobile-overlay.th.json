@@ -2225,5 +2225,9 @@
   "guideWithdrawBackToWallet": "กลับไปที่กระเป๋าเงิน",
   "guideWithdrawHistory": "ดูประวัติการถอน",
   "guideWithdrawTotal": "ยอดถอน",
-  "guideWithdrawFromMcb": "ยอด MyCashback"
+  "guideWithdrawFromMcb": "ยอด MyCashback",
+  "guideMethodNameTh": "ชื่อบัญชี (ภาษาไทย)",
+  "guideMethodNameEn": "ชื่อบัญชี (ภาษาอังกฤษ)",
+  "guideMethodNameThRequired": "จำเป็นต้องระบุชื่อบัญชี (ภาษาไทย)",
+  "guideMethodNameEnRequired": "จำเป็นต้องระบุชื่อบัญชี (ภาษาอังกฤษ)"
 }

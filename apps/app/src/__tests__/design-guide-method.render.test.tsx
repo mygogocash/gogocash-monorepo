@@ -105,8 +105,10 @@ describe("Add payout method · design B", () => {
     expect(value.onChooseKind).toHaveBeenCalledWith("bank");
     expect(screen.getByRole("heading", { name: "Bank account" })).toBeTruthy();
     expect(screen.getByLabelText("Account Number")).toBeTruthy();
-    expect(screen.getByLabelText("Account Owner Name")).toBeTruthy();
-    expect(screen.getByLabelText("Owner English Name")).toBeTruthy();
+    // Owner, 2026-10-14: "ชื่อบัญชี (ภาษาไทย)" and "ชื่อบัญชี (ภาษาอังกฤษ)".
+    expect(screen.getByLabelText("Account name (Thai)")).toBeTruthy();
+    expect(screen.getByLabelText("Account name (English)")).toBeTruthy();
+    expect(screen.queryByLabelText("Account Owner Name")).toBeNull();
     expect(screen.queryByLabelText("PromptPay Code")).toBeNull();
   });
 
@@ -135,6 +137,14 @@ describe("Add payout method · design B", () => {
     expect(screen.getByLabelText("PromptPay Code")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(value.onLeave).toHaveBeenCalledTimes(1);
+  });
+
+  it("form > given PromptPay > names its boxes as the bank's: account name in Thai and in English", () => {
+    renderGuide({ editing: true, kind: "promptpay" });
+
+    expect(screen.getByLabelText("Account name (Thai)")).toBeTruthy();
+    expect(screen.getByLabelText("Account name (English)")).toBeTruthy();
+    expect(screen.queryByLabelText("Owner Thai Name")).toBeNull();
   });
 
   it("form > given only one kind in the market > opens straight on its form", () => {

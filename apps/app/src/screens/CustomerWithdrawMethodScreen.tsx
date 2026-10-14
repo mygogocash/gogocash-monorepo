@@ -1,4 +1,4 @@
-import { Link } from "expo-router";
+import { Link, useRouter } from "expo-router";
 import { SquarePlus as AddIcon } from "@mobile/theme/icons";
 import { Text } from "@mobile/theme/AppText";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
@@ -10,7 +10,11 @@ import { WithdrawMethodEmptyIllustration } from "@mobile/components/WithdrawMeth
 import { PayoutMethodCard } from "@mobile/components/PayoutMethodCard";
 import { haptics } from "@mobile/lib/haptics";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { isDesignMixOn } from "@mobile/design/designMix";
 import { mobileShellLayout, webWithdrawMethodPage } from "@mobile/design/webDesignParity";
+import { useSuppressHostedBottomNav } from "@mobile/navigation/bottomNavHost";
+import { useScreenFocused } from "@mobile/navigation/useScreenFocused";
+import { MethodListGuide } from "@mobile/screens/guide/method/MethodListGuide";
 import { maskAccountNumber, type PayoutMethod } from "@mobile/withdraw/payoutMethodModel";
 import { usePayoutMethods } from "@mobile/withdraw/usePayoutMethods";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
@@ -30,6 +34,17 @@ type WithdrawMethodListItem = {
 export function CustomerWithdrawMethodScreen() {
   const tc = useCopy();
   const { methods, status } = usePayoutMethods();
+  const { width } = useWindowDimensions();
+
+  // Local design mix: Payout methods design C on a phone (owner picked
+  // 2026-10-14). A saved crypto wallet is not drawn, so it keeps today's page.
+  if (
+    width < mobileShellLayout.desktopBreakpoint &&
+    isDesignMixOn("guideMethodList") &&
+    !methods.some((method) => method.type === "crypto")
+  ) {
+    return <MethodListGuideScreen methods={methods} status={status} />;
+  }
 
   return (
     <ProfileSubPageFrame title={tc(webWithdrawMethodPage.title)}>
@@ -47,6 +62,24 @@ export function CustomerWithdrawMethodScreen() {
       {status === "empty" ? <WithdrawMethodEmptyState /> : <WithdrawMethodGrid methods={methods} />}
       <WithdrawMethodAddAction />
     </ProfileSubPageFrame>
+  );
+}
+
+function MethodListGuideScreen({ methods, status }: Pick<ReturnType<typeof usePayoutMethods>, "methods" | "status">) {
+  const router = useRouter();
+  // Opened with a back arrow, so the hosted bottom bar stands down while it is in front.
+  useSuppressHostedBottomNav(useScreenFocused());
+  return (
+    <MethodListGuide
+      methods={methods}
+      onAdd={() => router.push("/method/create")}
+      onBack={() => (router.canGoBack() ? router.back() : router.navigate("/profile"))}
+      onOpen={(methodId) => {
+        void haptics.impact();
+        router.push(`/method/create?id=${methodId}` as never);
+      }}
+      status={status}
+    />
   );
 }
 

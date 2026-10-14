@@ -2225,5 +2225,9 @@
   "guideWithdrawBackToWallet": "Back to my wallet",
   "guideWithdrawHistory": "View withdrawal history",
   "guideWithdrawTotal": "Withdrawal total",
-  "guideWithdrawFromMcb": "From MyCashback"
+  "guideWithdrawFromMcb": "From MyCashback",
+  "guideMethodNameTh": "Account name (Thai)",
+  "guideMethodNameEn": "Account name (English)",
+  "guideMethodNameThRequired": "Thai account name is required.",
+  "guideMethodNameEnRequired": "English account name is required."
 }

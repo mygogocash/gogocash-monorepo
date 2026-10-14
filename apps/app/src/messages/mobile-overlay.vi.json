@@ -2157,5 +2157,9 @@
   "guideWithdrawBackToWallet": "Quay lại ví của tôi",
   "guideWithdrawHistory": "Xem lịch sử rút tiền",
   "guideWithdrawTotal": "Số tiền rút",
-  "guideWithdrawFromMcb": "Từ MyCashback"
+  "guideWithdrawFromMcb": "Từ MyCashback",
+  "guideMethodNameTh": "Tên tài khoản (tiếng Thái)",
+  "guideMethodNameEn": "Tên tài khoản (tiếng Anh)",
+  "guideMethodNameThRequired": "Vui lòng nhập tên tài khoản bằng tiếng Thái.",
+  "guideMethodNameEnRequired": "Vui lòng nhập tên tài khoản bằng tiếng Anh."
 }

@@ -846,6 +846,10 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
 
   const handleSaveMethod = () => {
     const errs: string[] = [];
+    // Design B names its boxes "Account name (Thai/English)" (owner,
+    // 2026-10-14), so its messages say the same; today's page (and today's
+    // desktop form, which the mix never replaces) keeps its words.
+    const guideForm = !isDesktop && isDesignMixOn("guideMethod");
     let accountErrorType: string | null = null;
     methodSaveAttemptRef.current += 1;
     setSuccessMsg("");
@@ -861,9 +865,18 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
         errs.push(tc("Account number must contain digits only."));
         accountErrorType = "invalid_format";
       }
-      if (!ppThaiName.trim()) errs.push(tc("Thai owner name is required."));
+      if (!ppThaiName.trim())
+        errs.push(
+          guideForm
+            ? tc("Thai account name is required.")
+            : tc("Thai owner name is required."),
+        );
       if (!ppEnglishName.trim())
-        errs.push(tc("English owner name is required."));
+        errs.push(
+          guideForm
+            ? tc("English account name is required.")
+            : tc("English owner name is required."),
+        );
 
       // Shape rules come from @gogocash/contracts so the client cannot accept
       // what the API rejects. The previous `length < 9` phone rule accepted a
@@ -915,9 +928,18 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
         errs.push(tc("Account number must be 4-20 digits."));
         accountErrorType = "invalid_length";
       }
-      if (!bankAccountName.trim()) errs.push(tc("Account name is required."));
+      if (!bankAccountName.trim())
+        errs.push(
+          guideForm
+            ? tc("Thai account name is required.")
+            : tc("Account name is required."),
+        );
       if (!bankEnglishName.trim())
-        errs.push(tc("English owner name is required."));
+        errs.push(
+          guideForm
+            ? tc("English account name is required.")
+            : tc("English owner name is required."),
+        );
 
       if (errs.length === 0) {
         draft = {
