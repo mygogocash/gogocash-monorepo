@@ -316,3 +316,72 @@ test("negative fixture > fails every check (approved program P1 exit)", () => {
     ],
   );
 });
+
+// The guard for direct deploys and unpinned wrangler (migration P1). A direct
+// deploy moves traffic or secrets without a tagged upload, and an unpinned
+// wrangler@<spec> runs whatever version the registry serves that day.
+const DIRECT_DEPLOY =
+  /\bwrangler(?:@[^\s"'`;&|)]+)?(?:\s+--?[A-Za-z][\w-]*(?:=\S+|\s+(?!-)[^\s"'`;&|)]+)?)*\s+(?:deploy|rollback|(?:versions|triggers|pages)\s+deploy|secret\s+(?:put|bulk|delete))(?=$|[\s"'`;&|)])|\bopennextjs-cloudflare\s+deploy(?=$|[\s"'`;&|)])/;
+const WRANGLER_SPEC = /\bwrangler@([^\s"'`;&|)]+)/g;
+
+function scriptProblems(command, pin) {
+  const problems = [];
+  if (DIRECT_DEPLOY.test(command)) problems.push(`direct deploy: ${command}`);
+  for (const [, spec] of command.matchAll(WRANGLER_SPEC)) {
+    if (spec !== pin) problems.push(`unpinned wrangler@${spec}: ${command}`);
+  }
+  return problems;
+}
+
+test("scripts > the guard flags direct deploys and unpinned wrangler", () => {
+  const pin = "4.146.0";
+  const flagged = [
+    "npx wrangler@4 deploy --config x",
+    "wrangler versions deploy x@100%",
+    "wrangler rollback",
+    "wrangler triggers deploy --config x",
+    "wrangler secret put KEY",
+    "wrangler secret bulk s.json",
+    "wrangler secret delete KEY",
+    "wrangler pages deploy dist",
+    "wrangler --config x deploy",
+    "wrangler -c x deploy",
+    "node_modules/.bin/wrangler deploy",
+    "opennextjs-cloudflare deploy",
+    "npx wrangler@4 dev",
+  ];
+  const allowed = [
+    "wrangler versions upload --tag x",
+    "wrangler versions secret put KEY --config x",
+    "wrangler deployments status --name x",
+    "wrangler --config deploy.json versions upload",
+    "npx wrangler@4.146.0 dev --config wrangler.jsonc",
+    "opennextjs-cloudflare build --config wrangler.preview.jsonc",
+  ];
+  for (const command of flagged) {
+    assert.notDeepEqual(scriptProblems(command, pin), [], command);
+  }
+  for (const command of allowed) {
+    assert.deepEqual(scriptProblems(command, pin), [], command);
+  }
+});
+
+test("scripts > no workspace manifest deploys a Worker directly or runs an unpinned wrangler", () => {
+  const pin = readWranglerPin();
+  const workspaces = execFileSync(
+    "git",
+    ["ls-files", "--", "apps/*/package.json", "packages/*/package.json"],
+    { cwd: REPO_ROOT, encoding: "utf8" },
+  )
+    .split("\n")
+    .filter((path) => /^(apps|packages)\/[^/]+\/package\.json$/.test(path));
+  const problems = [];
+  for (const path of ["package.json", WRANGLER_PIN_PATH, ...workspaces]) {
+    for (const [name, command] of Object.entries(readJson(path).scripts ?? {})) {
+      for (const problem of scriptProblems(command, pin)) {
+        problems.push(`${path} ${name}: ${problem}`);
+      }
+    }
+  }
+  assert.deepEqual(problems, []);
+});

@@ -12,8 +12,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "start": "node dist/stdio.js",
-    "worker:dev": "npx wrangler@4 dev --config wrangler.jsonc",
-    "worker:deploy": "npx wrangler@4 deploy --config wrangler.jsonc",
+    "worker:dev": "npx wrangler@4.146.0 dev --config wrangler.jsonc",
     "test": "npm run build && node --test dist/*.test.js",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
