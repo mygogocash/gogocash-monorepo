@@ -47,6 +47,7 @@ import {
 } from "@gogocash/contracts";
 
 import { BSON_TYPE, walkDocument, type BsonElement } from "../../../../packages/data-model/src/bson-walk.ts";
+import { W1_PUBLIC_READS } from "../../../../packages/db/src/ddl/w1-public-reads.ts";
 import type { AppBindings } from "../app.ts";
 import { BsonOpaque, DriverRefusal, elementName, fromCanonicalEjson, strictUtf8, stringContent } from "../../../../packages/workers-kernel/src/bson/decode.ts";
 import { envelopeExtras, readExtras } from "../../../../packages/workers-kernel/src/bson/extras.ts";
@@ -335,13 +336,19 @@ function validDate(value: unknown): Date | null {
 /**
  * FlashSaleService.getCurrent without its 30 s per-market cache: a Worker
  * isolate cannot see the admin writes that invalidate it, so every read is fresh.
+ * `statement` returns CAMPAIGN_SQL's rows for [market, now, now + 12 h], the
+ * instants as ISO text: CAMPAIGN_SQL itself, or the call of
+ * app_config.flash_sale_campaigns__public_current(text, text, text), the
+ * SECURITY DEFINER function that runs it (packages/db
+ * src/ddl/w1-public-reads.ts).
  */
-async function getFlashSaleCurrent(
+export async function getFlashSaleCurrent(
   sql: SqlClient,
   country: string | undefined,
   now: Date,
   enabled: string | undefined,
   catalog: FlashSaleCatalog,
+  statement: string = CAMPAIGN_SQL,
 ): Promise<FlashSaleCurrentResponse> {
   const serverNow = now.toISOString();
   const none: FlashSaleCurrentResponse = { status: "none", serverNow, campaign: null };
@@ -351,7 +358,7 @@ async function getFlashSaleCurrent(
   if (!market) return none;
 
   const nowMs = now.getTime();
-  const { rows } = await sql.query<CampaignRow>(CAMPAIGN_SQL, [
+  const { rows } = await sql.query<CampaignRow>(statement, [
     market,
     serverNow,
     new Date(nowMs + UPCOMING_LEAD_MS).toISOString(),
@@ -420,7 +427,9 @@ const QUERY_DTO = { country: 60 } as const;
 /**
  * GET /flash-sale/current. @Header('Cache-Control', 'no-store') is set before
  * the pipe, so its 400s, 500s and 503s carry it too. RateLimitGuard (60 a
- * minute per client) is not ported: README.md, "Remaining gaps".
+ * minute per client) is not ported: README.md, "Remaining gaps". It sends only
+ * app_config.flash_sale_campaigns__public_current(text, text, text)'s call:
+ * customer_rw holds EXECUTE on that function and no table privilege.
  */
 export function flashSaleRoute(catalog: FlashSaleCatalog): Route<AppBindings> {
   return {
@@ -428,7 +437,7 @@ export function flashSaleRoute(catalog: FlashSaleCatalog): Route<AppBindings> {
     headers: { "Cache-Control": "no-store" },
     handle: ({ env, query, now }) => {
       const { country } = validateQueryDto(query, QUERY_DTO);
-      return getFlashSaleCurrent(env.sql, country, now, env.FLASH_SALE_ENABLED, catalog);
+      return getFlashSaleCurrent(env.sql, country, now, env.FLASH_SALE_ENABLED, catalog, W1_PUBLIC_READS.flashSaleCurrent.call);
     },
   };
 }

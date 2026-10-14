@@ -1,15 +1,16 @@
-// Writes the admin read model's grant artefacts (W1 S4a, gap 4) from the
-// owned-function declarations (src/roles/definers.ts): the ADMIN DEFINER
-// GRANTS block of roles/roles.sql and the ownership hand-off
-// roles/admin-definer-owner.sql (src/roles/admin-definer-grants.ts).
+// Writes the read models' grant artefacts (W1 S4a, gap 4; W1 S4b) from the
+// owned-function declarations (src/roles/definers.ts): each read model's
+// DEFINER GRANTS block of roles/roles.sql (ADMIN, then PUBLIC) and the one
+// ownership hand-off of both, roles/admin-definer-owner.sql
+// (src/roles/admin-definer-grants.ts).
 //
-//   node src/cli/generate-admin-definers.ts            rewrite both
-//   node src/cli/generate-admin-definers.ts --check    exit 1 if either is stale
+//   node src/cli/generate-admin-definers.ts            rewrite every artefact
+//   node src/cli/generate-admin-definers.ts --check    exit 1 if one is stale
 //
 // Run from packages/db. --roles and --owner point at other files (for
 // tests). Output is deterministic and value-free: it changes only when a
-// declaration or the generator changes. Only the lines between the markers
-// of roles.sql are rewritten; the rest of the file is left as it is.
+// declaration or the generator changes. Only the lines between each pair of
+// markers of roles.sql are rewritten; the rest of the file is left as it is.
 
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
@@ -17,12 +18,12 @@ import { fileURLToPath } from "node:url";
 
 import {
   AdminDefinerError,
-  adminOwnedFunctions,
-  adminRwGrantManifest,
-  extractAdminDefinerGrantSql,
-  generateAdminDefinerGrantSql,
-  generateAdminDefinerOwnerSql,
-  spliceAdminDefinerGrantSql,
+  callerGrantManifest,
+  extractDefinerGrantSql,
+  generateDefinerGrantSql,
+  generateDefinerOwnerSql,
+  READ_MODELS,
+  spliceDefinerGrantSql,
 } from "../roles/admin-definer-grants.ts";
 
 const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -70,16 +71,24 @@ export function main(argv: readonly string[], io: { out: (line: string) => void;
     const options = parseArgs(argv);
     if (!existsSync(options.roles)) throw new InputError(`${show(options.roles)} is missing`);
     const rolesSql = readFileSync(options.roles, "utf8");
-    if (extractAdminDefinerGrantSql(rolesSql) === null) {
-      throw new InputError(`${show(options.roles)} has no single pair of ADMIN DEFINER GRANTS markers`);
+    for (const model of READ_MODELS) {
+      if (extractDefinerGrantSql(rolesSql, model.marker) === null) {
+        throw new InputError(`${show(options.roles)} has no single pair of ${model.marker} DEFINER GRANTS markers`);
+      }
     }
-    const owned = adminOwnedFunctions();
-    const block = generateAdminDefinerGrantSql(owned);
-    const ownerSql = generateAdminDefinerOwnerSql(owned);
-    const summary = `owned functions ${owned.length}, entry points ${adminRwGrantManifest(owned).execute.length}`;
+    const ownerSql = generateDefinerOwnerSql(READ_MODELS);
+    const blocks = READ_MODELS.map((model) => ({ model, block: generateDefinerGrantSql(model) }));
+    const summary = READ_MODELS.map(
+      (model) =>
+        `${model.marker.toLowerCase()}: owned functions ${model.functions.length}, entry points ${callerGrantManifest(model).execute.length}`,
+    ).join("; ");
     if (options.check) {
       const problems: string[] = [];
-      if (extractAdminDefinerGrantSql(rolesSql) !== block) problems.push(`admin-definers: stale ${show(options.roles)} (ADMIN DEFINER GRANTS block)`);
+      for (const { model, block } of blocks) {
+        if (extractDefinerGrantSql(rolesSql, model.marker) !== block) {
+          problems.push(`admin-definers: stale ${show(options.roles)} (${model.marker} DEFINER GRANTS block)`);
+        }
+      }
       if (!existsSync(options.owner) || readFileSync(options.owner, "utf8") !== ownerSql) problems.push(`admin-definers: stale ${show(options.owner)}`);
       if (problems.length > 0) {
         for (const problem of problems) io.err(problem);
@@ -89,7 +98,8 @@ export function main(argv: readonly string[], io: { out: (line: string) => void;
       io.out(`admin-definers: up to date (${summary})`);
       return 0;
     }
-    writeAtomically(options.roles, spliceAdminDefinerGrantSql(rolesSql, block));
+    const written = blocks.reduce((sql, { model, block }) => spliceDefinerGrantSql(sql, model.marker, block), rolesSql);
+    writeAtomically(options.roles, written);
     writeAtomically(options.owner, ownerSql);
     io.out(`admin-definers: wrote ${show(options.roles)} and ${show(options.owner)} (${summary})`);
     return 0;

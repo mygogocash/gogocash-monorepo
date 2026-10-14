@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 const RUNBOOK = fileURLToPath(new URL("../../../docs/migration/d4p-run-runbook.md", import.meta.url));
 const CHECKLIST = fileURLToPath(new URL("../../../docs/migration/d4p-preview-checklist.md", import.meta.url));
 const INDEX = fileURLToPath(new URL("../../../docs/migration/README.md", import.meta.url));
+const G3 = fileURLToPath(new URL("../../../docs/migration/g3-checklist.md", import.meta.url));
 
 const read = (path) => readFileSync(path, "utf8");
 
@@ -115,12 +116,17 @@ test("the D4-P checklist seed omits purge-before-migrate paths", () => {
 test("the D4-P checklist counts the manifest's roles and compares privileges", () => {
   const text = read(CHECKLIST);
   // The count follows packages/db/roles/roles.sql: 16 after #3398, 17 since
-  // W1 S4a added admin_fn_owner.
+  // W1 S4a added admin_fn_owner, 18 since W1 S4b added public_fn_owner.
   const manifest = read(fileURLToPath(new URL("../../../packages/db/roles/roles.sql", import.meta.url)));
   const roles = manifest.match(/^\s*CREATE ROLE \w+/gm) ?? [];
-  assert.equal(roles.length, 17, "roles.sql changed its role count: update the D4-P checklist and this pin together");
+  assert.equal(roles.length, 18, "roles.sql changed its role count: update the D4-P checklist and this pin together");
   assert.match(text, new RegExp(`\\*\\*${roles.length} roles\\*\\*`));
   assert.match(text, /admin_fn_owner/);
+  // The redaction guard (scripts/check-migration-docs.mjs) keeps the word
+  // "public" out of this checklist, so it names the W1 S4b owner by its
+  // slice, and G3 step 5, which it links, names the role.
+  assert.match(text, /owner of the customer-api read\s+functions from W1 S4b/);
+  assert.match(read(G3), /`public_fn_owner` \(W1 S4b\)/);
   assert.match(text, /admin-definer-owner\.sql/);
   assert.match(text, /erasure_orchestrator/);
   assert.match(text, /before any load/);

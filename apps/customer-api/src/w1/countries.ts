@@ -25,11 +25,16 @@
 //   as "USD"; updated_at and updated_by appear only when they are a date and
 //   a string, as JSON.stringify drops an undefined key.
 // - With no row at all, the compiled seed list answers, as in Nest.
-// - The statement is a seam (W1 S4a): GET /countries runs LIST_SQL inline;
-//   the admin-api Worker passes the call of the SECURITY DEFINER function
-//   that runs the same statement (packages/db src/ddl/w1-reads.ts), whose
-//   rows are the same, in the same order. The extras and the structured
-//   cells' canonical EJSON text are selected for that one statement shape.
+// - The statement is a seam (W1 S4a, S4b): GET /countries passes the call
+//   of app_config.countries__public_list(), the SECURITY DEFINER function
+//   that runs LIST_SQL (packages/db src/ddl/w1-public-reads.ts), and the
+//   admin-api Worker passes the call of its admin twin,
+//   app_config.countries__list() (src/ddl/w1-reads.ts). Both answer
+//   LIST_SQL's rows, in its order. customer_rw holds EXECUTE on
+//   the public function and no table privilege. LIST_SQL stays the seam's
+//   default, and packages/db test/w1-public-reads.pglite.spec.ts fails if it
+//   and the function's body drift. The extras and the structured cells'
+//   canonical EJSON text are selected for that one statement shape.
 import {
   SEEDED_COUNTRIES,
   isCountryFeeLane,
@@ -39,6 +44,7 @@ import {
 } from "@gogocash/contracts";
 
 import type { AppBindings } from "../app.ts";
+import { W1_PUBLIC_READS } from "../../../../packages/db/src/ddl/w1-public-reads.ts";
 import { fromCanonicalEjson } from "../../../../packages/workers-kernel/src/bson/decode.ts";
 import { isRootDbRef, leanExtras, readExtras } from "../../../../packages/workers-kernel/src/bson/extras.ts";
 import { HttpError } from "../../../../packages/workers-kernel/src/http/errors.ts";
@@ -143,7 +149,8 @@ function countryView(stored: StoredCountry): CountryView {
 }
 
 // Also serves GET /admin/countries and GET /admin/app-chrome (apps/admin-api): both call CountriesService.list().
-// `statement` returns LIST_SQL's rows: LIST_SQL itself, or the admin read model's call of it.
+// `statement` returns LIST_SQL's rows: LIST_SQL itself, or a read model's call of it (the public
+// read model's for GET /countries, the admin read model's for apps/admin-api).
 export async function listCountries(sql: SqlClient, statement: string = LIST_SQL): Promise<{ countries: CountryView[] }> {
   const { rows } = await sql.query<CountryRow>(statement);
   if (rows.length === 0) {
@@ -154,8 +161,12 @@ export async function listCountries(sql: SqlClient, statement: string = LIST_SQL
   return { countries: documents.map(countryView) };
 }
 
-/** GET /countries (W1): the registered markets, or the compiled seed list. */
+/**
+ * GET /countries (W1): the registered markets, or the compiled seed list. It
+ * sends only app_config.countries__public_list()'s call: customer_rw holds
+ * EXECUTE on that function and no table privilege.
+ */
 export const countriesRoute: Route<AppBindings> = {
   op: "GET /countries",
-  handle: ({ env }) => listCountries(env.sql),
+  handle: ({ env }) => listCountries(env.sql, W1_PUBLIC_READS.countriesList.call),
 };

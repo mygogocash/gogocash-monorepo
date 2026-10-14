@@ -41,6 +41,7 @@ import {
 } from "@gogocash/contracts";
 
 import type { AppBindings } from "../app.ts";
+import { W1_PUBLIC_READS } from "../../../../packages/db/src/ddl/w1-public-reads.ts";
 import { fromCanonicalEjson } from "../../../../packages/workers-kernel/src/bson/decode.ts";
 import { bsonEqualsText, elementsNamed, envelopeExtras, leanExtras, readExtras } from "../../../../packages/workers-kernel/src/bson/extras.ts";
 import { queryString } from "../../../../packages/workers-kernel/src/http/query.ts";
@@ -77,15 +78,25 @@ function findStatement(field: MatchField): string {
 }
 
 /**
- * The statements findSet runs, one per field: FIND_SQL itself (GET /app-open-popups), or the admin
- * read model's calls of the SECURITY DEFINER functions that run them (packages/db src/ddl/w1-reads.ts),
- * whose rows are the same, in the same order.
+ * The statements findSet runs, one per field: FIND_SQL itself, or a read model's calls of the SECURITY
+ * DEFINER functions that run them, whose rows are the same, in the same order: the public read model's
+ * (PUBLIC_FIND, for GET /app-open-popups; packages/db src/ddl/w1-public-reads.ts) or the admin read
+ * model's (apps/admin-api; packages/db src/ddl/w1-reads.ts).
  */
 export type FindSetStatements = Readonly<Record<MatchField, string>>;
 
 const FIND_SQL: FindSetStatements = {
   market: findStatement("market"),
   key: findStatement("key"),
+};
+
+/**
+ * The calls GET /app-open-popups sends instead of FIND_SQL: those of
+ * app_config.app_open_popup_sets__public_find_by_market(text) and __public_find_by_key(text).
+ */
+const PUBLIC_FIND: FindSetStatements = {
+  market: W1_PUBLIC_READS.popupSetByMarket.call,
+  key: W1_PUBLIC_READS.popupSetByKey.call,
 };
 
 type SetRow = {
@@ -232,12 +243,12 @@ export async function readThSet(sql: SqlClient, statements: FindSetStatements = 
 async function readSetForPublic(sql: SqlClient, parsed: StrictCmsRead): Promise<AppOpenPopup[]> {
   if (parsed.kind === "empty") return [];
   if (parsed.kind === "market") {
-    const doc = await findSet(sql, "market", parsed.code);
+    const doc = await findSet(sql, "market", parsed.code, PUBLIC_FIND);
     if (doc) return rowsFromDoc(doc);
     // CMS tenants stay empty; ISO-seed picker chrome keeps the Thai read.
     if (shouldAppendPublicCmsCountryQuery(parsed.code)) return [];
   }
-  return readThSet(sql);
+  return readThSet(sql, PUBLIC_FIND);
 }
 
 // --- The registry (CountriesService.list), as far as this op reads it ---
@@ -257,9 +268,11 @@ function registryText(row: RegistryRow, extras: ReadonlyMap<string, unknown>, na
 }
 
 /**
- * list(): the rows' iso2 and timezone, or the compiled seed when there is no row. The admin read
- * (apps/admin-api) calls it with no fallback, passing as `statement` the admin read model's call of
- * the SECURITY DEFINER function that runs REGISTRY_SQL (packages/db src/ddl/w1-reads.ts).
+ * list(): the rows' iso2 and timezone, or the compiled seed when there is no row. `statement` returns
+ * REGISTRY_SQL's rows: GET /app-open-popups passes the call of app_config.countries__public_registry()
+ * (packages/db src/ddl/w1-public-reads.ts), and the admin read (apps/admin-api) calls it with no
+ * fallback, passing the admin read model's call of the SECURITY DEFINER function that runs
+ * REGISTRY_SQL (packages/db src/ddl/w1-reads.ts).
  */
 export async function listRegistry(sql: SqlClient, statement: string = REGISTRY_SQL): Promise<readonly RegistryEntry[]> {
   const { rows } = await sql.query<RegistryRow>(statement);
@@ -282,10 +295,14 @@ export async function listRegistry(sql: SqlClient, statement: string = REGISTRY_
   return entries as RegistryEntry[];
 }
 
-/** The registry, or null when Nest's list() would fail (Nest swallows that). */
+/**
+ * The registry, or null when Nest's list() would fail (Nest swallows that). customer_rw may only
+ * EXECUTE the public function, so an inline REGISTRY_SQL would be refused and swallowed here as a
+ * failed read: test/definer-calls.spec.ts pins the call.
+ */
 async function readRegistry(sql: SqlClient): Promise<readonly RegistryEntry[] | null> {
   try {
-    return await listRegistry(sql);
+    return await listRegistry(sql, W1_PUBLIC_READS.countriesRegistry.call);
   } catch (error) {
     // A value the port does not answer from is not a failed read: say so.
     if (error instanceof AppOpenPopupsGapError) throw error;
@@ -314,7 +331,13 @@ async function listActiveAppOpenPopups(
   return { popups: selectActiveAppOpenPopups(popups, now, timezoneFor(parsed, countries)) };
 }
 
-/** GET /app-open-popups: the request clock is Nest's getActive(new Date()). */
+/**
+ * GET /app-open-popups: the request clock is Nest's getActive(new Date()). It
+ * sends only calls: app_config.countries__public_registry()'s, then
+ * app_config.app_open_popup_sets__public_find_by_market(text)'s and, for TH's
+ * legacy set, __public_find_by_key(text)'s. customer_rw holds EXECUTE on those
+ * functions and no table privilege.
+ */
 export const appOpenPopupsRoute: Route<AppBindings> = {
   op: "GET /app-open-popups",
   handle: ({ env, query, now }) => listActiveAppOpenPopups(env.sql, queryString(query, "country"), now),

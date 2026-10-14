@@ -15,7 +15,7 @@ import { keyFunctions } from "../ddl/mongo-key.ts";
 const ROOT = resolve(import.meta.dirname, "../..");
 const DRAFT = join(ROOT, "ddl/draft");
 const CONTRACTS = join(ROOT, "contracts/code");
-const AFTER = ["sync.sql", "write-rules.sql", "admin-session.sql", "w1-reads.sql"];
+const AFTER = ["sync.sql", "write-rules.sql", "admin-session.sql", "w1-reads.sql", "w1-public-reads.sql"];
 
 const SPIKE_COLLECTIONS = [
   "legal_documents",

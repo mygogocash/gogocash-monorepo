@@ -4,7 +4,10 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { main } from "../src/cli/role-diff.ts";
-import { ADMIN_FUNCTION_OWNER } from "../src/roles/admin-definer-grants.ts";
+import {
+  ADMIN_FUNCTION_OWNER,
+  PUBLIC_FUNCTION_OWNER,
+} from "../src/roles/admin-definer-grants.ts";
 import {
   diffRoles,
   formatRoleDiff,
@@ -29,11 +32,12 @@ import {
 // separately (see the ledger entry). It holds role names and flags only, no
 // hostname, branch, user string or credential.
 //
-// The snapshot predates admin_fn_owner, the admin read model's function owner
-// (W1 S4a, gap 4), which preview gets when S5 applies roles.sql. Until then
-// the diff reports exactly that role and its one membership, in domain_usage,
-// missing: nothing else may appear, and the manifest without the owner still
-// diffs clean.
+// The snapshot predates the read models' function owners, admin_fn_owner
+// (the admin read model, W1 S4a, gap 4) and public_fn_owner (the W1 public
+// reads, W1 S4b), which preview gets when S5 applies roles.sql. Until then
+// the diff reports exactly those two roles and their one membership each, in
+// domain_usage, missing: nothing else may appear, and the manifest without
+// the owners still diffs clean.
 
 const ROOT = resolve(import.meta.dirname, "..");
 const FIXTURE = join(
@@ -50,25 +54,29 @@ const manifest = () => parseRoleManifest(readFileSync(MANIFEST, "utf8"));
 const snapshot = () => parseRoleSnapshot(readJson(FIXTURE));
 const providers = () => parseProviderRoles(readJson(PROVIDERS));
 
-/** The role and membership roles.sql gained after the snapshot was taken. */
+/** The roles and memberships roles.sql gained after the snapshot was taken: both function owners, in manifest order. */
 const PREDATED = {
-  role: ADMIN_FUNCTION_OWNER,
-  membership: { role: "domain_usage", member: ADMIN_FUNCTION_OWNER },
+  roles: [ADMIN_FUNCTION_OWNER, PUBLIC_FUNCTION_OWNER],
+  memberships: [
+    { role: "domain_usage", member: ADMIN_FUNCTION_OWNER },
+    { role: "domain_usage", member: PUBLIC_FUNCTION_OWNER },
+  ],
 };
+const predated = (name: string) => PREDATED.roles.includes(name);
 
-/** The manifest as it stood when the snapshot was taken: without the admin function owner. */
-const withoutOwner = (full: RoleManifest): RoleManifest => ({
-  roles: full.roles.filter((role) => role.name !== PREDATED.role),
+/** The manifest as it stood when the snapshot was taken: without the function owners. */
+const withoutOwners = (full: RoleManifest): RoleManifest => ({
+  roles: full.roles.filter((role) => !predated(role.name)),
   memberships: full.memberships.filter(
-    (row) => row.role !== PREDATED.role && row.member !== PREDATED.role,
+    (row) => !predated(row.role) && !predated(row.member),
   ),
-  privileges: full.privileges.filter((row) => row.grantee !== PREDATED.role),
+  privileges: full.privileges.filter((row) => !predated(row.grantee)),
 });
 
-/** Exactly the admin function owner and its membership are missing; nothing else differs. */
-function expectOnlyTheOwnerMissing(diff: RoleDiff): void {
-  expect(diff.missingRoles).toEqual([PREDATED.role]);
-  expect(diff.missingMemberships).toEqual([PREDATED.membership]);
+/** Exactly the two function owners and their memberships are missing; nothing else differs. */
+function expectOnlyTheOwnersMissing(diff: RoleDiff): void {
+  expect(diff.missingRoles).toEqual(PREDATED.roles);
+  expect(diff.missingMemberships).toEqual(PREDATED.memberships);
   expect(diff.extraRoles).toEqual([]);
   expect(diff.attributeDrift).toEqual([]);
   expect(diff.extraMemberships).toEqual([]);
@@ -90,11 +98,11 @@ const PSCALE_ROLES = [
 ];
 
 describe("2026-10-07 gogocash-preview role snapshot", () => {
-  it("diffs against roles.sql and the committed allowlist with only the admin function owner missing, which it predates", () => {
+  it("diffs against roles.sql and the committed allowlist with only the two function owners missing, which it predates", () => {
     const diff = diffRoles(manifest(), snapshot(), providers());
-    expectOnlyTheOwnerMissing(diff);
+    expectOnlyTheOwnersMissing(diff);
     expect(diff.counts).toMatchObject({
-      manifestRoles: 17,
+      manifestRoles: 18,
       observedRoles: 40,
       allowlistedRoles: 24,
       observedMemberships: 49,
@@ -114,23 +122,25 @@ describe("2026-10-07 gogocash-preview role snapshot", () => {
         ),
       ),
     ).toEqual([
-      `role-diff: missing role ${PREDATED.role}`,
-      `role-diff: missing membership ${PREDATED.role} in domain_usage`,
+      ...PREDATED.roles.map((role) => `role-diff: missing role ${role}`),
+      ...PREDATED.roles.map(
+        (role) => `role-diff: missing membership ${role} in domain_usage`,
+      ),
     ]);
-    const before = diffRoles(withoutOwner(manifest()), snapshot(), providers());
+    const before = diffRoles(withoutOwners(manifest()), snapshot(), providers());
     expect(before.ok).toBe(true);
     expect(formatRoleDiff(before)[0]).toBe("role-diff: PASS");
   });
 
-  it("observes 16 manifest roles (all but the admin function owner), 7 pscale_* roles and 16 pg_* roles", () => {
+  it("observes 16 manifest roles (all but the two function owners), 7 pscale_* roles and 16 pg_* roles", () => {
     const names = snapshot().roles.map((role) => role.name);
     const manifestNames = manifest().roles.map((role) => role.name);
     expect(names.filter((name) => manifestNames.includes(name))).toHaveLength(
       16,
     );
-    expect(manifestNames.filter((name) => !names.includes(name))).toEqual([
-      PREDATED.role,
-    ]);
+    expect(manifestNames.filter((name) => !names.includes(name))).toEqual(
+      PREDATED.roles,
+    );
     expect(names.filter((name) => name.startsWith("pscale_"))).toEqual(
       PSCALE_ROLES,
     );
@@ -152,9 +162,11 @@ describe("2026-10-07 gogocash-preview role snapshot", () => {
     }
     // provider_only_roles is a safety margin, not what makes this PASS.
     const strictProviders = { ...providers(), providerOnlyRoles: [] };
-    expectOnlyTheOwnerMissing(diffRoles(manifest(), snapshot(), strictProviders));
+    expectOnlyTheOwnersMissing(
+      diffRoles(manifest(), snapshot(), strictProviders),
+    );
     expect(
-      diffRoles(withoutOwner(manifest()), snapshot(), strictProviders).ok,
+      diffRoles(withoutOwners(manifest()), snapshot(), strictProviders).ok,
     ).toBe(true);
   });
 
@@ -189,7 +201,7 @@ describe("2026-10-07 gogocash-preview role snapshot", () => {
     expect(creator.map((row) => row.role).sort()).toEqual(
       manifest()
         .roles.map((role) => role.name)
-        .filter((name) => name !== PREDATED.role)
+        .filter((name) => !predated(name))
         .sort(),
     );
     for (const row of creator) {
@@ -217,7 +229,7 @@ describe("2026-10-07 gogocash-preview role snapshot", () => {
     expect(diff.extraRoles).toEqual(PSCALE_ROLES);
   });
 
-  it("reports exactly the admin function owner and its membership missing through the roles:diff CLI", () => {
+  it("reports exactly the two function owners and their memberships missing through the roles:diff CLI", () => {
     const out: string[] = [];
     const err: string[] = [];
     const code = main(["--snapshot", FIXTURE], {
@@ -227,9 +239,11 @@ describe("2026-10-07 gogocash-preview role snapshot", () => {
     expect(err).toEqual([]);
     expect(code).toBe(1);
     expect(out[0]).toBe("role-diff: FAIL");
-    expect(out).toContain(`role-diff: missing role ${PREDATED.role}`);
-    expect(out).toContain(
-      `role-diff: missing membership ${PREDATED.role} in domain_usage`,
-    );
+    expect(out.filter((line) => line.startsWith("role-diff: missing "))).toEqual([
+      ...PREDATED.roles.map((role) => `role-diff: missing role ${role}`),
+      ...PREDATED.roles.map(
+        (role) => `role-diff: missing membership ${role} in domain_usage`,
+      ),
+    ]);
   });
 });

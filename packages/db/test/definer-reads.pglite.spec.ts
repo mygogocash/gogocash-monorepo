@@ -8,22 +8,57 @@ import type { SqlClient, SqlParam, SqlQueryable } from "../../../apps/sync-bridg
 import { applySyncSchema } from "../../../apps/sync-bridge/src/state/store.ts";
 import { ADMIN_SESSION_DEFINERS } from "../src/ddl/admin-session.ts";
 import { quoteIdent } from "../src/ddl/identifiers.ts";
+import { W1_PUBLIC_READ_DEFINERS } from "../src/ddl/w1-public-reads.ts";
 import { W1_READ_DEFINERS, w1Read, w1ReadSql } from "../src/ddl/w1-reads.ts";
 import type { DefinerFunction } from "../src/roles/definers.ts";
 import { applyD1Draft } from "../src/route-b/apply-draft.ts";
 
-// Every function the admin read model's owner role owns is declared next to
-// its SQL (src/roles/definers.ts). This spec proves each declaration exact on
-// the D1 draft, with a throwaway owner role standing in for admin_fn_owner:
-// the draft creates no SECURITY DEFINER function that is not declared; each
-// entry point runs with only its declared columns granted to its owner; and
-// each declared column is one the function needs. W1 S4a's lanes add
-// declarations; this spec covers them as they land.
+// Every function a read model's owner role owns is declared next to its SQL
+// (src/roles/definers.ts). This spec proves each declaration exact on the D1
+// draft, each read model under its own throwaway owner role, standing in for
+// admin_fn_owner (the admin read model, W1 S4a) and public_fn_owner (the W1
+// public reads, W1 S4b): the draft creates no SECURITY DEFINER function that
+// is not declared, and each is declared once; each entry point runs with only
+// its own read model's declared columns granted to that model's owner, so a
+// public read cannot lean on a column only an admin read declares; and each
+// declared column is one the function needs. Lanes that add declarations are
+// covered as they land.
 
-const OWNER = "definer_exactness_owner";
-const CALLER = "definer_exactness_caller";
-const OWNED: readonly DefinerFunction[] = [...ADMIN_SESSION_DEFINERS, ...W1_READ_DEFINERS];
-const ENTRY_POINTS = OWNED.filter((owned) => owned.callers.length > 0);
+/** A read model: its functions, the throwaway owner and caller standing in for its roles, and what its owner must not read. */
+interface ReadModel {
+  readonly name: "admin" | "public";
+  readonly owned: readonly DefinerFunction[];
+  readonly owner: string;
+  readonly caller: string;
+  /** Statements its owner must be refused (42501): a column or schema outside every declaration of this model. */
+  readonly unreadable: readonly string[];
+}
+
+const MODELS: readonly ReadModel[] = [
+  {
+    name: "admin",
+    owned: [...ADMIN_SESSION_DEFINERS, ...W1_READ_DEFINERS],
+    owner: "definer_exactness_owner_admin",
+    caller: "definer_exactness_caller_admin",
+    unreadable: [`SELECT password FROM identity.useradmins`, `SELECT _migrated_at FROM app_config.admin_regions`],
+  },
+  {
+    name: "public",
+    owned: W1_PUBLIC_READ_DEFINERS,
+    owner: "definer_exactness_owner_public",
+    caller: "definer_exactness_caller_public",
+    unreadable: [
+      `SELECT updated_by FROM app_config.market_app_chrome`,
+      `SELECT "createdAt" FROM app_config.flash_sale_campaigns`,
+      `SELECT _migrated_at FROM app_config.countries`,
+      `SELECT email FROM identity.useradmins`,
+      `SELECT state FROM sync.checkpoint`,
+    ],
+  },
+];
+const OWNED: readonly DefinerFunction[] = MODELS.flatMap((model) => model.owned);
+const entryPoints = (model: ReadModel) => model.owned.filter((owned) => owned.callers.length > 0);
+const modelNamed = (name: string) => MODELS.find((model) => model.name === name)!;
 
 /** The bridge's SqlClient contract over PGlite (apps/sync-bridge/test/support/pglite.ts, without the writer lock). */
 function bridgeClient(db: PGlite): SqlClient {
@@ -58,8 +93,8 @@ let db: PGlite;
 /** The SECURITY DEFINER functions the D1 draft alone creates, as their signatures. */
 let draftDefiners: string[];
 
-async function asCaller<T>(run: () => Promise<T>): Promise<T> {
-  await db.exec(`SET ROLE ${CALLER}`);
+async function as<T>(role: string, run: () => Promise<T>): Promise<T> {
+  await db.exec(`SET ROLE ${role}`);
   try {
     return await run();
   } finally {
@@ -84,22 +119,26 @@ beforeAll(async () => {
   await applyForwardPauseSchema(sql);
   await applyReverseSchema(sql);
 
-  await db.exec(`CREATE ROLE ${OWNER} NOLOGIN NOINHERIT; CREATE ROLE ${CALLER} NOLOGIN NOINHERIT;`);
-  const readSchemas = new Set(OWNED.flatMap((owned) => Object.keys(owned.reads).map((name) => name.split(".")[0]!)));
-  const functionSchemas = new Set(OWNED.map((owned) => parts(owned.signature).schema));
-  await db.exec(`GRANT USAGE ON SCHEMA ${[...new Set([...readSchemas, ...functionSchemas])].map(quoteIdent).join(", ")} TO ${OWNER}`);
-  await db.exec(`GRANT USAGE ON SCHEMA ${[...functionSchemas].map(quoteIdent).join(", ")} TO ${CALLER}`);
-  for (const owned of OWNED) await db.exec(`ALTER FUNCTION ${owned.signature} OWNER TO ${OWNER}`);
-  for (const entry of ENTRY_POINTS) await db.exec(`GRANT EXECUTE ON FUNCTION ${entry.signature} TO ${CALLER}`);
-  const granted = new Map<string, Set<string>>();
-  for (const owned of OWNED) {
-    for (const [name, columns] of Object.entries(owned.reads)) {
-      const set = granted.get(name) ?? new Set<string>();
-      for (const column of columns) set.add(column);
-      granted.set(name, set);
+  // Each read model gets its own owner, holding only that model's declared columns.
+  for (const model of MODELS) {
+    const { owner, caller, owned } = model;
+    await db.exec(`CREATE ROLE ${owner} NOLOGIN NOINHERIT; CREATE ROLE ${caller} NOLOGIN NOINHERIT;`);
+    const readSchemas = new Set(owned.flatMap((fn) => Object.keys(fn.reads).map((name) => name.split(".")[0]!)));
+    const functionSchemas = new Set(owned.map((fn) => parts(fn.signature).schema));
+    await db.exec(`GRANT USAGE ON SCHEMA ${[...new Set([...readSchemas, ...functionSchemas])].map(quoteIdent).join(", ")} TO ${owner}`);
+    await db.exec(`GRANT USAGE ON SCHEMA ${[...functionSchemas].map(quoteIdent).join(", ")} TO ${caller}`);
+    for (const fn of owned) await db.exec(`ALTER FUNCTION ${fn.signature} OWNER TO ${owner}`);
+    for (const entry of entryPoints(model)) await db.exec(`GRANT EXECUTE ON FUNCTION ${entry.signature} TO ${caller}`);
+    const granted = new Map<string, Set<string>>();
+    for (const fn of owned) {
+      for (const [name, columns] of Object.entries(fn.reads)) {
+        const set = granted.get(name) ?? new Set<string>();
+        for (const column of columns) set.add(column);
+        granted.set(name, set);
+      }
     }
+    for (const [name, columns] of granted) await db.exec(`GRANT SELECT (${columnList([...columns])}) ON ${relation(name)} TO ${owner}`);
   }
-  for (const [name, columns] of granted) await db.exec(`GRANT SELECT (${columnList([...columns])}) ON ${relation(name)} TO ${OWNER}`);
 }, 120_000);
 
 afterAll(async () => {
@@ -107,7 +146,7 @@ afterAll(async () => {
 });
 
 describe("the owned-function declarations (src/roles/definers.ts)", () => {
-  it("declare every SECURITY DEFINER function the D1 draft creates, and no other entry point", () => {
+  it("declare every SECURITY DEFINER function the D1 draft creates, each in one read model with its one caller, and no other entry point", () => {
     expect(draftDefiners).toEqual(
       OWNED.filter((owned) => owned.definer)
         .map((owned) => owned.signature)
@@ -120,6 +159,8 @@ describe("the owned-function declarations (src/roles/definers.ts)", () => {
       expect(owned.probe === undefined, owned.signature).toBe(!owned.definer);
       if (owned.probe !== undefined) expect(owned.probe.length, owned.signature).toBe(parts(owned.signature).args.length);
     }
+    for (const fn of modelNamed("admin").owned) expect(fn.callers.every((caller) => caller === "admin_rw"), fn.signature).toBe(true);
+    for (const fn of modelNamed("public").owned) expect(fn.callers, fn.signature).toEqual(["customer_rw"]);
   });
 
   it("pin each function: SECURITY DEFINER with search_path pg_catalog, pg_temp for an entry point, and no PUBLIC EXECUTE", async () => {
@@ -139,24 +180,26 @@ describe("the owned-function declarations (src/roles/definers.ts)", () => {
       });
     }
   });
+});
 
-  it("run every entry point with only its declared columns granted to the owner", async () => {
-    expect(ENTRY_POINTS.length).toBeGreaterThan(0);
-    for (const entry of ENTRY_POINTS) {
-      await asCaller(() => db.query(probeCall(entry), [...entry.probe!]));
+describe.each(MODELS.map((model) => [model.name, model] as const))("the %s read model's declarations, under its own owner", (_name, model) => {
+  it("run every entry point with only its read model's declared columns granted to its owner", async () => {
+    expect(entryPoints(model).length).toBeGreaterThan(0);
+    for (const entry of entryPoints(model)) {
+      await as(model.caller, () => db.query(probeCall(entry), [...entry.probe!]));
     }
   });
 
   it("need every declared column: revoking any one of them refuses its function with 42501, and granting it back runs it again", async () => {
-    for (const entry of ENTRY_POINTS) {
-      const call = () => asCaller(() => db.query(probeCall(entry), [...entry.probe!]));
+    for (const entry of entryPoints(model)) {
+      const call = () => as(model.caller, () => db.query(probeCall(entry), [...entry.probe!]));
       for (const [name, columns] of Object.entries(entry.reads)) {
         for (const column of columns) {
-          await db.exec(`REVOKE SELECT (${quoteIdent(column)}) ON ${relation(name)} FROM ${OWNER}`);
+          await db.exec(`REVOKE SELECT (${quoteIdent(column)}) ON ${relation(name)} FROM ${model.owner}`);
           try {
             await expect(call(), `${entry.signature} without ${name}.${column}`).rejects.toMatchObject({ code: "42501" });
           } finally {
-            await db.exec(`GRANT SELECT (${quoteIdent(column)}) ON ${relation(name)} TO ${OWNER}`);
+            await db.exec(`GRANT SELECT (${quoteIdent(column)}) ON ${relation(name)} TO ${model.owner}`);
           }
           await call();
         }
@@ -164,14 +207,18 @@ describe("the owned-function declarations (src/roles/definers.ts)", () => {
     }
   });
 
-  it("leave every other column unreadable to the owner", async () => {
-    await db.exec(`SET ROLE ${OWNER}`);
-    try {
-      for (const probe of [`SELECT password FROM identity.useradmins`, `SELECT _migrated_at FROM app_config.admin_regions`]) {
+  it("leave every other column unreadable to its owner", async () => {
+    await as(model.owner, async () => {
+      for (const probe of model.unreadable) {
         await expect(db.query(probe), probe).rejects.toMatchObject({ code: "42501" });
       }
-    } finally {
-      await db.exec("RESET ROLE");
+    });
+  });
+
+  it("leave its caller unable to run the other read model's entry points", async () => {
+    const other = MODELS.find((each) => each !== model)!;
+    for (const entry of entryPoints(other)) {
+      await expect(as(model.caller, () => db.query(probeCall(entry), [...entry.probe!])), entry.signature).rejects.toMatchObject({ code: "42501" });
     }
   });
 });

@@ -41,6 +41,7 @@ import {
 } from "@gogocash/contracts";
 
 import type { AppBindings } from "../app.ts";
+import { W1_PUBLIC_READS } from "../../../../packages/db/src/ddl/w1-public-reads.ts";
 import { isRootDbRef, leanExtras, readExtras } from "../../../../packages/workers-kernel/src/bson/extras.ts";
 import { queryString } from "../../../../packages/workers-kernel/src/http/query.ts";
 import type { Route } from "../../../../packages/workers-kernel/src/http/router.ts";
@@ -106,8 +107,9 @@ function mergeAvailability(
 
 /** The base matrix, with ?market's overlay merged on top when it names a market. */
 // Also serves GET /admin/auth-provider-availability (apps/admin-api): both controllers call getMatrix.
-// `statement` returns ROWS_SQL's rows: ROWS_SQL itself (GET /auth/provider-availability), or the admin
-// read model's call of the SECURITY DEFINER function that runs it (packages/db src/ddl/w1-reads.ts).
+// `statement` returns ROWS_SQL's rows: ROWS_SQL itself, or a read model's call of the SECURITY DEFINER
+// function that runs it: the public one for GET /auth/provider-availability (packages/db
+// src/ddl/w1-public-reads.ts), the admin one for apps/admin-api (packages/db src/ddl/w1-reads.ts).
 export async function getProviderAvailability(
   sql: SqlClient,
   market: string | undefined,
@@ -122,9 +124,11 @@ export async function getProviderAvailability(
 
 /**
  * GET /auth/provider-availability (W1): which login buttons to draw, read
- * before anyone signs in. Deliberately unauthenticated, as in Nest.
+ * before anyone signs in. Deliberately unauthenticated, as in Nest. It sends
+ * only app_config.auth_provider_availability__public_rows()'s call:
+ * customer_rw holds EXECUTE on that function and no table privilege.
  */
 export const providerAvailabilityRoute: Route<AppBindings> = {
   op: "GET /auth/provider-availability",
-  handle: ({ env, query }) => getProviderAvailability(env.sql, queryString(query, "market")),
+  handle: ({ env, query }) => getProviderAvailability(env.sql, queryString(query, "market"), W1_PUBLIC_READS.providerAvailabilityRows.call),
 };

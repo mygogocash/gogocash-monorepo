@@ -13,6 +13,9 @@ import { applySyncSchema } from "../../../apps/sync-bridge/src/state/store.ts";
 import {
   ADMIN_FUNCTION_OWNER,
   functionOwnerGrantManifest,
+  ownerGrantManifest,
+  PUBLIC_FUNCTION_OWNER,
+  PUBLIC_READ_MODEL,
 } from "../src/roles/admin-definer-grants.ts";
 import {
   BRIDGE_SCHEMAS,
@@ -92,6 +95,12 @@ const REVERSE_ROLES = ["bridge_reverse", "mirror_fn_owner"];
 const ADMIN_DEFINER_ROLES = [ADMIN_FUNCTION_OWNER];
 // The schemas outside domain_usage's eight that the owner reads: sync.
 const OWNER_USAGE_SCHEMAS = [...functionOwnerGrantManifest().usage];
+// The public read model (W1 S4b): the NOLOGIN owner of the W1 public read
+// functions customer_rw calls, with SELECT on exactly the columns they
+// declare and no schema USAGE beyond domain_usage's. Its grants are the
+// generated PUBLIC DEFINER GRANTS block; the same hand-off gives it its
+// functions. Any GRANT USAGE to it fails the guard below: it is no group.
+const PUBLIC_DEFINER_ROLES = [PUBLIC_FUNCTION_OWNER];
 
 function approvedRoles(): string[] {
   const doc = readFileSync(PROGRAM_PATH, "utf8");
@@ -530,7 +539,7 @@ describe("roles.sql static guards", () => {
     );
   });
 
-  it("lists exactly the approved, plan, reverse-mirror, admin read model and group roles", () => {
+  it("lists exactly the approved, plan, reverse-mirror, read model and group roles", () => {
     const approved = approvedRoles();
     expect(approved).toHaveLength(9);
     expect([...LISTED_NAMES].sort()).toEqual(
@@ -539,6 +548,7 @@ describe("roles.sql static guards", () => {
         ...PLAN_ROLES,
         ...REVERSE_ROLES,
         ...ADMIN_DEFINER_ROLES,
+        ...PUBLIC_DEFINER_ROLES,
         ...GROUP_ROLES,
       ].sort(),
     );
@@ -556,6 +566,20 @@ describe("roles.sql static guards", () => {
         new RegExp(`\\bGRANT USAGE ON SCHEMA [a-z_, ]+ TO ${ADMIN_FUNCTION_OWNER};`, "g"),
       ),
     ).toEqual([`GRANT USAGE ON SCHEMA sync TO ${ADMIN_FUNCTION_OWNER};`]);
+  });
+
+  it("lists the public read model's function owner as a NOLOGIN owner, only in domain_usage, with no schema USAGE beyond it", () => {
+    expect(LISTED.find((r) => r.name === PUBLIC_FUNCTION_OWNER)).toMatchObject({
+      kind: "owner",
+      login: false,
+      memberOf: ["domain_usage"],
+    });
+    expect(ownerGrantManifest(PUBLIC_READ_MODEL).usage).toEqual([]);
+    expect(
+      stripComments(MANIFEST).match(
+        new RegExp(`\\bGRANT USAGE ON SCHEMA [a-z_, ]+ TO ${PUBLIC_FUNCTION_OWNER};`, "g"),
+      ),
+    ).toBeNull();
   });
 
   it("lists the reverse-mirror consumer as a service and the function owner as a NOLOGIN owner, both only in domain_usage", () => {
@@ -773,6 +797,26 @@ describe("roles.sql static guards", () => {
       "a drift check that omits the admin function owner",
       (s) => dropLine(s, `('${ADMIN_FUNCTION_OWNER}', false)`),
       /drift check list differs from the documented role list: missing admin_fn_owner:NOLOGIN/,
+    ],
+    [
+      "a public function owner that can log in",
+      (s) =>
+        replaceOnce(
+          s,
+          `CREATE ROLE ${PUBLIC_FUNCTION_OWNER} NOLOGIN NOINHERIT;`,
+          `CREATE ROLE ${PUBLIC_FUNCTION_OWNER} LOGIN NOINHERIT;`,
+        ),
+      /public_fn_owner: LOGIN differs from the documented list/,
+    ],
+    [
+      "a drift check that omits the public function owner",
+      (s) => dropLine(s, `('${PUBLIC_FUNCTION_OWNER}', false)`),
+      /drift check list differs from the documented role list: missing public_fn_owner:NOLOGIN/,
+    ],
+    [
+      "USAGE on sync for the public function owner",
+      (s) => beforeCommit(s, `GRANT USAGE ON SCHEMA sync TO ${PUBLIC_FUNCTION_OWNER};`),
+      /USAGE grantee public_fn_owner is not a group role/,
     ],
     [
       "a drift check that omits a reverse-mirror role",
@@ -1252,6 +1296,11 @@ describe("roles.sql over pre-existing roles", () => {
       "an admin function owner that can log in",
       "CREATE ROLE admin_fn_owner LOGIN NOINHERIT",
       "admin_fn_owner",
+    ],
+    [
+      "a public function owner that can log in",
+      "CREATE ROLE public_fn_owner LOGIN NOINHERIT",
+      "public_fn_owner",
     ],
     [
       "a consumer that is a member of pg_read_all_data",

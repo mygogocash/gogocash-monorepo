@@ -1,18 +1,22 @@
-// The functions the admin read model runs with its owner's privileges (W1
-// S4a; W1 Gate-1 Q8, recommended answer: every admin_rw read goes through a
-// SECURITY DEFINER function). Each module that creates such a function
-// declares it next to its SQL: src/ddl/admin-session.ts (the session
-// snapshot and its helper) and src/ddl/w1-reads.ts (the W1 admin reads).
+// The functions a read model runs with its owner's privileges (W1 Gate-1 Q8,
+// recommended answer: every read an app role makes goes through a SECURITY
+// DEFINER function). Each module that creates such a function declares it
+// next to its SQL: src/ddl/admin-session.ts (the session snapshot and its
+// helper) and src/ddl/w1-reads.ts (the W1 admin reads) for the admin read
+// model (W1 S4a), and src/ddl/w1-public-reads.ts (the W1 public reads) for
+// the public one (W1 S4b).
 //
-// A declaration is the function's grant contract. Its owner role gets SELECT
-// on exactly the columns listed in `reads`, and the roles in `callers` get
-// EXECUTE on it, and nothing else does. test/definer-reads.pglite.spec.ts
-// proves every declaration exact on the D1 draft: each entry point runs with
-// only the declared columns granted, each declared column is needed, and the
-// draft creates no SECURITY DEFINER function that is not declared.
+// A declaration is the function's grant contract. Its read model's owner
+// role gets SELECT on exactly the columns listed in `reads`, and the roles in
+// `callers` get EXECUTE on it, and nothing else does. A read model has one
+// caller: admin_rw for the admin read model, customer_rw for the public one.
+// test/definer-reads.pglite.spec.ts proves every declaration exact on the D1
+// draft, each read model under its own owner: each entry point runs with only
+// its read model's declared columns granted, each declared column is needed,
+// and the draft creates no SECURITY DEFINER function that is not declared.
 
-/** A role that may EXECUTE an owned function. */
-export type DefinerCaller = "admin_rw";
+/** A role that may EXECUTE an owned function: admin_rw (admin read model) or customer_rw (W1 public reads). */
+export type DefinerCaller = "admin_rw" | "customer_rw";
 
 /**
  * The search_path every entry point pins (`SET search_path = pg_catalog,
@@ -22,7 +26,7 @@ export type DefinerCaller = "admin_rw";
  */
 export const DEFINER_SEARCH_PATH = "pg_catalog, pg_temp";
 
-/** One function the admin read model's owner role owns. */
+/** One function a read model's owner role owns. */
 export interface DefinerFunction {
   /**
    * The function as to_regprocedure and pg_get_function_identity_arguments
