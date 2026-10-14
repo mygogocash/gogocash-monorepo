@@ -4,7 +4,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
@@ -12,6 +12,7 @@ export const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
 export const WRANGLER_PIN_PATH = "infra/cloudflare/package.json";
 export const REGISTRY_PATH = "infra/cloudflare/workers.json";
 export const TRACKED_CONFIG_PATTERN = /(^|\/)wrangler[^/]*\.(json|jsonc|toml)$/;
+export const HYPERDRIVE_SQL_ROOTS_PATH = "packages/workers-kernel/test/hyperdrive-sql-roots.json";
 
 const NAME_LIMIT = 100;
 export const SHA_PATTERN = /^[0-9a-f]{40}$/;
@@ -524,6 +525,17 @@ export function checkWorkerConfig(config, entry) {
     problems.push("unsafe.metadata is not allowed");
   }
   return problems;
+}
+
+// A Worker that binds Hyperdrive sends its SQL through the Hyperdrive lint (program §4, A1.9),
+// which reads only the modules under the lint roots. Its main must sit under one of them.
+export function hyperdriveRootProblems(config, configPath, roots) {
+  if (!Array.isArray(config.hyperdrive) || config.hyperdrive.length === 0) return [];
+  const main = posix.normalize(posix.join(posix.dirname(configPath), config.main ?? ""));
+  if (roots.some((root) => main.startsWith(`${root}/`))) return [];
+  return [
+    `${configPath} binds Hyperdrive, but its main ${main} is outside the SQL lint roots in ${HYPERDRIVE_SQL_ROOTS_PATH}`,
+  ];
 }
 
 // Reads and parses the registry without validating it. A read or parse error

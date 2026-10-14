@@ -5,11 +5,13 @@ import { join } from "node:path";
 import test from "node:test";
 
 import {
+  HYPERDRIVE_SQL_ROOTS_PATH,
   REGISTRY_PATH,
   REPO_ROOT,
   TRACKED_CONFIG_PATTERN,
   WRANGLER_PIN_PATH,
   checkWorkerConfig,
+  hyperdriveRootProblems,
   parseWranglerJsonc,
   readWranglerPin,
   validateWorkerRegistry,
@@ -320,6 +322,19 @@ test("configs > every registered Worker passes every check", () => {
       readFileSync(join(REPO_ROOT, worker.config), "utf8"),
     );
     assert.deepEqual(checkWorkerConfig(config, worker), [], worker.config);
+  }
+});
+
+test("configs > a Worker that binds Hyperdrive has its main inside the SQL lint roots (program §4, A1.9)", () => {
+  const roots = readJson(HYPERDRIVE_SQL_ROOTS_PATH).roots;
+  const bound = { main: "./src/worker.ts", hyperdrive: [{ binding: "DB", id: "x" }] };
+  assert.deepEqual(hyperdriveRootProblems(bound, "apps/jobs/wrangler.preview.jsonc", roots), [
+    "apps/jobs/wrangler.preview.jsonc binds Hyperdrive, but its main apps/jobs/src/worker.ts is outside the SQL lint roots in packages/workers-kernel/test/hyperdrive-sql-roots.json",
+  ]);
+  assert.deepEqual(hyperdriveRootProblems(bound, "apps/customer-api/wrangler.preview.jsonc", roots), []);
+  for (const worker of readRegistry().workers) {
+    const config = parseWranglerJsonc(readFileSync(join(REPO_ROOT, worker.config), "utf8"));
+    assert.deepEqual(hyperdriveRootProblems(config, worker.config, roots), [], worker.config);
   }
 });
 
