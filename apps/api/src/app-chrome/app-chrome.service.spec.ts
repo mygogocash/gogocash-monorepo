@@ -5,7 +5,7 @@ import {
   COMPILED_DEFAULT_APP_CHROME,
   QUEST_TAB_REQUIRES_QUEST_FEATURE_MESSAGE,
 } from '@gogocash/contracts';
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, Logger } from '@nestjs/common';
 
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
 import { CountriesService } from '../countries/countries.service';
@@ -522,5 +522,52 @@ describe('AppChromeService', () => {
     expect(view.chrome.ID.bottom_nav_4).toBe('quest');
     expect(view.chrome.ID.features.quest).toBe('live');
     expect(view.chrome.VN.bottom_nav_4).toBe('favorites');
+  });
+
+  describe('write fence boot gate (migration P1)', () => {
+    const FENCE_KEYS = ['LEGACY_WRITE_FENCE', 'LEGACY_WRITE_FENCE_MODE'];
+    const APP_CHROME_KEY =
+      'app-chrome/app-chrome.service.ts#AppChromeService.onApplicationBootstrap';
+    let savedFence: Array<[string, string | undefined]> = [];
+
+    beforeEach(() => {
+      savedFence = FENCE_KEYS.map((key) => [key, process.env[key]]);
+      for (const key of FENCE_KEYS) delete process.env[key];
+    });
+
+    afterEach(() => {
+      for (const [key, value] of savedFence) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+      jest.restoreAllMocks();
+    });
+
+    function fence(collections: string, mode: string): void {
+      process.env.LEGACY_WRITE_FENCE = collections;
+      process.env.LEGACY_WRITE_FENCE_MODE = mode;
+    }
+
+    it('seedLaunchFavorites > given enforce on market_app_chrome > then writes nothing and logs the skipped line', async () => {
+      fence('market_app_chrome', 'enforce');
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+
+      await service.seedLaunchFavorites();
+
+      expect(entryModel.updateOne).not.toHaveBeenCalled();
+      expect(warn.mock.calls.map(([message]) => String(message))).toContain(
+        `write-fence boot-writer skipped writer=${APP_CHROME_KEY} collection=market_app_chrome reason=enforce`,
+      );
+    });
+
+    it('seedLaunchFavorites > given enforce on countries only > then seeds as today', async () => {
+      fence('countries', 'enforce');
+
+      await service.seedLaunchFavorites();
+
+      expect(entryModel.updateOne).toHaveBeenCalledTimes(2);
+    });
   });
 });

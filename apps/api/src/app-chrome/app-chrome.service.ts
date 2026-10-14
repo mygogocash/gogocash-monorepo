@@ -32,6 +32,7 @@ import {
   AppChromeEntry,
   type AppChromeEntryDocument,
 } from './schemas/app-chrome.schema';
+import { skipFencedBootWrite } from '../common/migration-write-fence.boot-writers';
 
 export const APP_CHROME_SEED_ACTOR = 'seed:app-chrome';
 
@@ -91,6 +92,13 @@ export class AppChromeService implements OnApplicationBootstrap {
    * cannot overwrite a recorded opinion.
    */
   async seedLaunchFavorites(): Promise<void> {
+    if (
+      skipFencedBootWrite(
+        'app-chrome/app-chrome.service.ts#AppChromeService.onApplicationBootstrap',
+      )
+    ) {
+      return;
+    }
     try {
       const updatedAt = new Date();
       for (const [market, destination] of Object.entries(

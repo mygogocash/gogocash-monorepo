@@ -230,4 +230,30 @@ describe('CountriesService', () => {
       }),
     );
   });
+
+  describe('write fence boot gate (migration P1)', () => {
+    const FENCE_KEYS = ['LEGACY_WRITE_FENCE', 'LEGACY_WRITE_FENCE_MODE'];
+    let savedFence: Array<[string, string | undefined]> = [];
+
+    beforeEach(() => {
+      savedFence = FENCE_KEYS.map((key) => [key, process.env[key]]);
+      for (const key of FENCE_KEYS) delete process.env[key];
+    });
+
+    afterEach(() => {
+      for (const [key, value] of savedFence) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    });
+
+    it('seedCompiledCountries > given enforce on countries > then no bulkWrite', async () => {
+      process.env.LEGACY_WRITE_FENCE = 'countries';
+      process.env.LEGACY_WRITE_FENCE_MODE = 'enforce';
+
+      await service.seedCompiledCountries();
+
+      expect(entryModel.bulkWrite).not.toHaveBeenCalled();
+    });
+  });
 });
