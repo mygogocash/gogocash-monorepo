@@ -338,6 +338,9 @@ jobs:
               # (packages/api-contract), and its brake tests read the Nest
               # brake messages and URL sanitiser that the brakes mirror.
               - 'packages/api-contract/**'
+              # The gateway bundles packages/edge-kit's URL sanitiser (brakes.mjs
+              # imports it), so an edit there must run its brake tests.
+              - 'packages/edge-kit/**'
               - 'apps/api/src/withdraw/withdraw-gate.ts'
               - 'apps/api/src/common/minipay-gate.ts'
               - 'apps/api/src/common/sanitise-log-url.ts'

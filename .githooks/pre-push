@@ -336,6 +336,8 @@ touched '^docs/migration/ledger/' && DELIVERY_SCRIPTS=1
 # The gateway bundles packages/api-contract, and its brake tests read the Nest
 # brake messages and URL sanitiser that the brakes mirror.
 touched '^packages/api-contract/' && DELIVERY_SCRIPTS=1
+# The gateway bundles packages/edge-kit's URL sanitiser (brakes.mjs imports it).
+touched '^packages/edge-kit/' && DELIVERY_SCRIPTS=1
 touched '^apps/api/src/\(withdraw/withdraw-gate\|common/minipay-gate\|common/sanitise-log-url\)\.ts$' && DELIVERY_SCRIPTS=1
 # #3027: the register lint's parity tests import the data-model port and read
 # the register and its export.

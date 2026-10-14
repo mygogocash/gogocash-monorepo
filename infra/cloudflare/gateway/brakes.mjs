@@ -15,6 +15,8 @@
 // A caller with no token or a bad body therefore gets the 503 here where Nest
 // would answer 401, 428 or 400. That is the cost of braking at the edge; the
 // status, message and envelope are Nest's.
+import { sanitiseLogUrl } from "../../../packages/edge-kit/src/redact.ts";
+
 export const BRAKE_NAMES = Object.freeze(["withdrawals", "withdrawal_requests", "withdrawal_settlements", "minipay"]);
 
 /** All brakes released: the state when ControlPlaneDO has never been written. */
@@ -83,21 +85,10 @@ export function brakeMessageFor(op, state) {
   return gate ? BRAKE_MESSAGES[gate] : null;
 }
 
-/**
- * apps/api/src/common/sanitise-log-url.ts, copied so the Worker does not
- * bundle API source; brakes.test.mjs checks the two agree on a corpus.
- */
-export function sanitiseUrl(url) {
-  const separator = url.indexOf("?");
-  if (separator === -1) return url;
-  const path = url.slice(0, separator);
-  const query = url.slice(separator + 1);
-  if (!query) return path;
-  return `${path}?${query
-    .split("&")
-    .map((pair) => `${pair.split("=", 1)[0]}=[redacted]`)
-    .join("&")}`;
-}
+// The gateway's URL sanitiser is edge-kit's (apps/api's, byte for byte), the one
+// Workers implementation, so the Worker never bundles API source. The tests
+// import this name, and brakes.test.mjs checks it agrees with the API's on a corpus.
+export { sanitiseLogUrl as sanitiseUrl };
 
 function allowedCorsOrigin(request, env) {
   const origin = request.headers.get("origin");
@@ -120,7 +111,7 @@ export function brakeResponse(request, url, message, env, now = new Date()) {
     statusCode: 503,
     message,
     timestamp: now.toISOString(),
-    path: sanitiseUrl(`${url.pathname}${url.search}`),
+    path: sanitiseLogUrl(`${url.pathname}${url.search}`),
   });
   const headers = new Headers({ "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
   const origin = allowedCorsOrigin(request, env);

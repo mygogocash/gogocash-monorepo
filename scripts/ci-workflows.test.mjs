@@ -3952,6 +3952,19 @@ test('every Wrangler config and workspace manifest triggers the Cloudflare confi
   assert.deepEqual(missing, []);
 });
 
+test('the gateway re-runs when edge-kit changes, since its brakes import the sanitiser (migration P1 item 7)', () => {
+  // infra/cloudflare/gateway/brakes.mjs imports packages/edge-kit's sanitiser, so an edit there
+  // must run the delivery job and the DELIVERY_SCRIPTS lane, which run the gateway's tests.
+  const filter = pathsFilterEntries('delivery');
+  const triggers = prePushFlagTriggers('DELIVERY_SCRIPTS');
+  const missing = [];
+  for (const path of ['packages/edge-kit/src/redact.ts', 'packages/edge-kit/src/index.ts']) {
+    if (!filter.some((glob) => pathFilterMatches(glob, path))) missing.push(`ci.yml delivery filter: ${path}`);
+    if (!triggers.some((re) => re.test(path))) missing.push(`pre-push DELIVERY_SCRIPTS: ${path}`);
+  }
+  assert.deepEqual(missing, []);
+});
+
 test('the Cloudflare delivery tests stay registered in the delivery suite (migration P1)', () => {
   // approved-program P1 exit: `node --test scripts/cloudflare-config.test.mjs`. CI runs these only from this list.
   const suite = JSON.parse(read('package.json')).scripts['test:delivery-scripts'].split(/\s+/);

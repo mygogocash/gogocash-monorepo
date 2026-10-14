@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
+import { join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { sanitiseLogUrl } from "../../../apps/api/src/common/sanitise-log-url.ts";
+import { sanitiseLogUrl as edgeKitSanitiseLogUrl } from "../../../packages/edge-kit/src/redact.ts";
 import manifestJson from "../../../packages/api-contract/route-manifest.json" with { type: "json" };
 
 import { AccessJwtError, clearAccessKeyCache, verifyAccessJwt } from "./access-jwt.mjs";
@@ -317,6 +321,28 @@ test("sanitiseUrl > given a corpus of URLs > then it agrees with the API's sanit
   for (const url of ["/x", "/x?", "/x?a=1&b", "/x?token=a=b", "/x?=v", "/x?a&&b=", "/x?a=1#f", "/p%20q?x=%2F", "?only", "/x?a=1?b=2", ""]) {
     assert.equal(sanitiseUrl(url), sanitiseLogUrl(url), url);
   }
+});
+
+test("sanitiseUrl > is edge-kit's sanitiseLogUrl, the one Workers implementation", () => {
+  assert.equal(sanitiseUrl, edgeKitSanitiseLogUrl);
+});
+
+// No-fork guard (P1 item 7): the gateway takes its sanitiser from edge-kit, and
+// no other source under infra/cloudflare may split a query or write "=[redacted]"
+// itself. The listing runs from the repository root, so a wrong working
+// directory fails instead of passing.
+test("sanitiseUrl > no source under infra/cloudflare re-implements the sanitiser", () => {
+  const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
+  const sources = execFileSync("git", ["ls-files", "--", "infra/cloudflare"], { cwd: ROOT, encoding: "utf8" })
+    .split("\n")
+    .filter((path) => /\.(?:ts|mts|js|mjs)$/.test(path) && !/\.(?:spec|test)\.[cm]?[jt]s$/.test(path));
+  assert.ok(sources.includes("infra/cloudflare/gateway/brakes.mjs"), "the listing must include brakes.mjs");
+  const COPY = /\.split\(\s*["'`]=["'`]\s*,\s*1\s*\)|=\[redacted\]/;
+  const copies = sources.filter((path) => {
+    const code = readFileSync(join(ROOT, path), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
+    return COPY.test(code);
+  });
+  assert.deepEqual(copies, []);
 });
 
 // Access tokens signed by a throwaway key pair.
