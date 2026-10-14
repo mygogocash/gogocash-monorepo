@@ -1,7 +1,9 @@
 // Shared constants, readers and checks for the Cloudflare Workers delivery
 // tooling (migration program P1). Node built-ins only: no network, no wrangler.
 
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
@@ -12,9 +14,10 @@ export const REGISTRY_PATH = "infra/cloudflare/workers.json";
 export const TRACKED_CONFIG_PATTERN = /(^|\/)wrangler[^/]*\.(json|jsonc|toml)$/;
 
 const NAME_LIMIT = 100;
-const SHA_PATTERN = /^[0-9a-f]{40}$/;
-const VERSION_ID_PATTERN =
+export const SHA_PATTERN = /^[0-9a-f]{40}$/;
+export const VERSION_ID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export const ACCOUNT_ID_PATTERN = /^[0-9a-f]{32}$/;
 const WORKER_NAME_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const CONFIG_PATH_PATTERN = /^(?:[a-z0-9._-]+\/)*wrangler[^/]*\.jsonc$/;
 const NAME_LIST_ITEM_PATTERN = /^[A-Z][A-Z0-9_]*$/;
@@ -49,7 +52,7 @@ export function parseWranglerJsonc(raw) {
   );
 }
 
-function sanitize(value) {
+export function sanitize(value) {
   return String(value).replace(/[^\w.:@%-]/g, "").slice(0, 64);
 }
 
@@ -264,4 +267,89 @@ export function checkWorkerConfig(config, entry) {
     problems.push(`${counts.size} names; the limit is ${NAME_LIMIT} per Worker`);
   }
   return problems;
+}
+
+// Reads and parses the registry without validating it. A read or parse error
+// is rethrown with the registry path, so callers can refuse with it.
+export function loadWorkerRegistry({ repoRoot = REPO_ROOT } = {}) {
+  try {
+    return JSON.parse(readFileSync(join(repoRoot, REGISTRY_PATH), "utf8"));
+  } catch (error) {
+    throw new Error(`${REGISTRY_PATH} is invalid: ${error.message}`);
+  }
+}
+
+// The wrangler version installed under node_modules, or undefined.
+export function installedWranglerVersion({ repoRoot = REPO_ROOT } = {}) {
+  try {
+    return JSON.parse(
+      readFileSync(join(repoRoot, "node_modules/wrangler/package.json"), "utf8"),
+    ).version;
+  } catch {
+    return undefined;
+  }
+}
+
+// A failed wrangler call keeps its subcommand, its exit status or timeout, and
+// one redacted stderr line. Account ids in API paths become <account>. Stdout
+// and the rest of stderr are never echoed.
+function redactedFailure(args, error) {
+  const failure = error ?? {};
+  const exit = Number.isInteger(failure.status)
+    ? ` (exit ${failure.status})`
+    : failure.code === "ETIMEDOUT"
+      ? " (timed out)"
+      : "";
+  const firstLine =
+    String(failure.stderr ?? "")
+      .split("\n")
+      .find((line) => line.trim() !== "") ?? "";
+  const detail = firstLine
+    .replace(/[0-9a-f]{32}/gi, "<account>")
+    .replace(/[^\x20-\x7e]/g, "")
+    .trim()
+    .slice(0, 160);
+  const suffix = detail ? `: ${detail}` : "";
+  return Object.assign(
+    new Error(`wrangler ${args[0]} ${args[1]} failed${exit}${suffix}`),
+    { status: failure.status },
+  );
+}
+
+// Runs the pinned wrangler binary from an empty temporary directory, so no
+// wrangler config or .env file is found there. Under node --test the real exec
+// is refused unless a test injects execFile.
+export function createWranglerRunner({
+  accountId,
+  repoRoot = REPO_ROOT,
+  execFile,
+  baseEnv = process.env,
+}) {
+  if (execFile === undefined && process.env.NODE_TEST_CONTEXT) {
+    throw new Error(
+      "refusing to run the real wrangler under node --test; inject execFile",
+    );
+  }
+  const exec = execFile ?? execFileSync;
+  return (args) => {
+    const cwd = mkdtempSync(join(tmpdir(), "gogocash-wrangler-"));
+    try {
+      return exec(join(repoRoot, "node_modules/.bin/wrangler"), args, {
+        cwd,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+        timeout: 120_000,
+        maxBuffer: 16 * 1024 * 1024,
+        env: {
+          ...baseEnv,
+          CLOUDFLARE_ACCOUNT_ID: accountId,
+          WRANGLER_SEND_METRICS: "false",
+        },
+      });
+    } catch (error) {
+      throw redactedFailure(args, error);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  };
 }
