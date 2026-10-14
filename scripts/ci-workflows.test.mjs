@@ -3926,6 +3926,32 @@ test('every delivery-suite script triggers the delivery job in CI and pre-push',
   }
 });
 
+test('every Wrangler config and workspace manifest triggers the Cloudflare config test in CI and pre-push (migration P1)', () => {
+  // scripts/cloudflare-config.test.mjs reads these; an edit to one of them alone must run it,
+  // or an exposing config or a direct-deploy script merges green.
+  const filter = pathsFilterEntries('delivery');
+  const triggers = prePushFlagTriggers('DELIVERY_SCRIPTS');
+  const listed = spawnSync('git', ['ls-files', '--', '*wrangler*.json', '*wrangler*.jsonc', '*wrangler*.toml', 'apps/*/package.json', 'packages/*/package.json'], { cwd: repoRoot, encoding: 'utf8' }).stdout.split('\n');
+  const inputs = listed.filter((p) => /(^|\/)wrangler[^/]*\.(json|jsonc|toml)$/.test(p) || /^(apps|packages)\/[^/]+\/package\.json$/.test(p));
+  assert.ok(inputs.filter((p) => p.includes('wrangler')).length >= 7, 'expected the tracked Wrangler configs');
+  const probes = [
+    'wrangler.jsonc',
+    'wrangler.toml',
+    'apps/new-worker/wrangler.json',
+    'package-lock.json',
+    'infra/cloudflare/package.json',
+    'infra/cloudflare/workers.json',
+    'scripts/fixtures/cloudflare-config/negative-worker.jsonc',
+    'docs/migration/ledger/entries/2026-10-14-example.md',
+  ];
+  const missing = [];
+  for (const path of [...inputs, ...probes]) {
+    if (!filter.some((glob) => pathFilterMatches(glob, path))) missing.push(`ci.yml delivery filter: ${path}`);
+    if (!triggers.some((re) => re.test(path))) missing.push(`pre-push DELIVERY_SCRIPTS: ${path}`);
+  }
+  assert.deepEqual(missing, []);
+});
+
 test('delivery source-map contract stays registered in the delivery suite', () => {
   const manifest = JSON.parse(read('package.json'));
   const ci = stripComments(read(CI));

@@ -326,6 +326,14 @@ jobs:
               # migration P2) are outside every workspace; their node tests run
               # in this suite, so any change there must trigger it.
               - 'infra/cloudflare/**'
+              # scripts/cloudflare-config.test.mjs (migration P1 delivery)
+              # reads every tracked Wrangler config and every workspace
+              # manifest's scripts, so an edit to one of them alone must run it.
+              - '**/wrangler*.json'
+              - '**/wrangler*.jsonc'
+              - '**/wrangler*.toml'
+              - 'apps/*/package.json'
+              - 'packages/*/package.json'
               # The gateway bundles the route manifest and matcher
               # (packages/api-contract), and its brake tests read the Nest
               # brake messages and URL sanitiser that the brakes mirror.
