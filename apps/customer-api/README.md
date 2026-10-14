@@ -37,13 +37,13 @@ The seven W1 public reads, in Nest's registration order. Each answers with the s
 
 | Binding | Read by | Default |
 | --- | --- | --- |
-| `HYPERDRIVE` | `src/worker.ts` | None: every request is 503 until it exists. |
+| `HYPERDRIVE` | `src/worker.ts` | None: every request is 503 until it exists. Its config connects as `customer_rw`, with caching disabled. |
 | `FLASH_SALE_ENABLED` | `GET /flash-sale/current` | `"0"` in `wrangler.preview.jsonc`. Only `"1"` serves a campaign. |
 | `FLOATING_WIDGET_ENABLED` | `GET /floating-widget` | `"0"` in `wrangler.preview.jsonc`. Only `"1"` serves a widget. |
 | `R2_PUBLIC_BASE_URL`, `GCS_MEDIA_PREFIX_FLOATING_WIDGET` | `GET /floating-widget` | Unset: Nest's defaults (`https://media.gogocash.co`, `floating-widget`). |
 | `CORS_EXTRA_ORIGINS` | every response | Unset. Set it to Nest's value for the environment before an op flips. |
 
-Set each flag to Nest's value for the environment before its op flips. The Hyperdrive config for these reads must have caching disabled: Nest reads Mongo live, and the auth read must reflect an admin's save at once.
+Set each flag to Nest's value for the environment before its op flips. The Hyperdrive config for these reads must have caching disabled: Nest reads Mongo live, and the auth read must reflect an admin's save at once. It connects as `customer_rw`, which may only call the definer functions (W1 S4b).
 
 ## How the tests prove parity
 
@@ -53,6 +53,7 @@ Each spec loads Mongo documents through the sync bridge's own write path (`packa
 - bson's `BSON.deserialize`, for what `lean()` hands Nest, including the documents the driver refuses.
 - `node:querystring`, Express's `etag` and `fresh`, and helmet and cors run against a stand-in response.
 - The route manifest, for which paths Express routes where.
+- Every statement a route sends is a SECURITY DEFINER call (`test/definer-calls.spec.ts`), and `test/customer-rw.spec.ts` serves every route as `customer_rw` with the bytes a superuser gets (W1 S4b).
 
 CI's `packages` job and the pre-push `PACKAGES` lane run the specs and the typecheck when this workspace changes, and when a file outside it that the workspace imports or reads changes: the `apps/api` sources above, `market.ts` and, through it, `country.ts`, the sync bridge's binder and SQL port, and `packages/**`. `scripts/ci-workflows.test.mjs` walks those imports and reads, and fails when either trigger list misses one.
 
@@ -79,7 +80,7 @@ npx tsc
 11. **`express.static` over `apps/api/uploads`** (main.ts) is not ported. A file there named like a W1 path would be served by Nest.
 12. **RegExp syntax follows the runtime's V8.** A pattern one V8 accepts and the other refuses answers 200 on one stack and 500 on the other.
 13. **Logging** is one `console.error` line per error, without Nest Logger's stack or format.
-14. **The W1 reads still run inline SQL** (W1 S4a decision D4). admin-api now sends every W1 read as a SECURITY DEFINER call, while this Worker keeps the same statements inline behind statement seams; `packages/db/test/w1-reads.pglite.spec.ts` fails if the two drift. `customer_rw` has no grant on the codec and fidelity columns those statements read, so a slice W1 S4b (a function and an `EXECUTE` grant for every public read) must land before any customer-api op is deployed to preview. S4b blocks the W1 S6 pilot, which flips `GET /home-layout`.
+14. **The W1 reads run as SECURITY DEFINER calls** (closed in W1 S4b). Each route sends only calls of the ten functions in `packages/db/src/ddl/w1-public-reads.ts` (`ddl/draft/w1-public-reads.sql`), one per statement, passed through the readers' statement seams. The readers keep each statement as the seam's default, and `packages/db/test/w1-public-reads.pglite.spec.ts` fails if a default and its function body drift. `customer_rw` holds `EXECUTE` on those ten functions and no table, column or `sync` privilege. `public_fn_owner` (NOLOGIN, `domain_usage` only) owns them, with `SELECT` on exactly the columns they read. Eight are twins of admin-api's functions (the same statements): neither Worker's role may call the other's functions, and no admin function's body can widen what `customer_rw` reads. `test/definer-calls.spec.ts` pins each route's calls; `test/customer-rw.spec.ts` serves the seven routes as `customer_rw` over `roles.sql` and the ownership hand-off. W1 S5 applies the grants on preview after the W1 risk-4 review.
 
 ## Follow-ups
 
