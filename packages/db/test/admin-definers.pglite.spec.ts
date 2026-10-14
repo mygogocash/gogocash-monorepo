@@ -996,7 +996,8 @@ describe("the hand-off's closing check, with the non-superuser creator applying 
   // A role other than the owner and the declared callers may not EXECUTE a function either: the reviewer's
   // reproduction (admin_rw granted EXECUTE on a public read) committed silently before this check.
   it.each([
-    { what: "another read model's caller", signature: PUBLIC_ENTRY, grantee: "admin_rw" },
+    // The reviewer's reproduction: admin_rw, another model's caller, granted EXECUTE on a public read.
+    { what: "another read model's caller", signature: "app_config.flash_sale_campaigns__public_current(text, text, text)", grantee: "admin_rw" },
     { what: "a role that is neither owner nor caller", signature: ENTRY, grantee: "shadow_ro" },
   ])("raises when $what holds EXECUTE on a function, and psql rolls the hand-off back", async ({ signature, grantee }) => {
     await built.db.exec(`GRANT EXECUTE ON FUNCTION ${signature} TO ${grantee}`);
