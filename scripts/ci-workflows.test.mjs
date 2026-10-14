@@ -11373,3 +11373,39 @@ test('workers-deploy uploads a Worker version only from a verified main SHA, nev
 
   assert.match(read(DEPOT_WORKFLOWS_README), /\| `workers-deploy\.yml` \| manual \(main only\)/);
 });
+
+test('the admin Cloudflare preview safety tests run in the admin job and pre-push (P1 delivery)', () => {
+  // Twelve safety tests guard the preview Worker that fronts the real preview
+  // API: exposure off, no dev-secret fallback, client-IP pinning, BFF
+  // isolation, the 32 MiB upload cap. vitest includes only src/**, and the
+  // admin job and pre-push ran typecheck, lint and coverage alone, so until
+  // this pin the file ran in no job.
+  const scripts = JSON.parse(read('apps/admin/package.json')).scripts;
+  assert.equal(scripts['test:cloudflare-preview'], 'node --test scripts/cloudflare-preview.test.mjs');
+
+  const coverage = 'npm run test:coverage -w gogocash-admin';
+  const preview = 'npm run test:cloudflare-preview -w gogocash-admin';
+  const admin = jobBlock(read(CI), 'admin');
+  assert.ok(admin.includes(preview), 'the ci.yml admin job must run test:cloudflare-preview');
+  assert.ok(admin.indexOf(preview) > admin.indexOf(coverage), 'the preview tests run after the admin coverage step');
+
+  const prePush = stripComments(read(PRE_PUSH));
+  const adminStart = prePush.indexOf('if [ "$ADMIN" = 1 ]; then');
+  assert.notEqual(adminStart, -1, 'pre-push must have an ADMIN block');
+  const adminBlock = prePush.slice(adminStart, prePush.indexOf('\nfi\n', adminStart));
+  const testsAt = adminBlock.indexOf("run 'admin · tests'");
+  const previewAt = adminBlock.indexOf("run 'admin · cloudflare preview' npm run test:cloudflare-preview -w gogocash-admin");
+  assert.notEqual(previewAt, -1, 'the pre-push ADMIN block must run the Cloudflare preview tests');
+  assert.ok(previewAt > testsAt, 'the pre-push preview tests run after the admin tests');
+
+  // Every admin file, the test file included, reaches the admin job and the
+  // ADMIN block: both are scoped to apps/admin/ and nothing narrower.
+  assert.ok(
+    pathsFilterEntries('admin').some((glob) => pathFilterMatches(glob, 'apps/admin/scripts/cloudflare-preview.test.mjs')),
+    "ci.yml's admin filter must match the preview test file",
+  );
+  assert.ok(
+    prePush.includes("touched '^apps/admin/' && ADMIN=1"),
+    'pre-push must set ADMIN=1 when apps/admin changes',
+  );
+});

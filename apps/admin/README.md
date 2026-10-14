@@ -687,6 +687,9 @@ npm run test:cloudflare-preview -w gogocash-admin
 npm run cloudflare:preview:check -w gogocash-admin
 ```
 
+The first command also runs in the ci.yml admin job and in pre-push. The second
+exits **2** by design while the node-proxy check is pending, so it stays manual.
+
 The source preflight prints a structured report and deliberately exits **2**
 when blocked or unverified (**1** on inspection failure). It reads specified
 source files only, never environment files or credentials. The synthetic tests
