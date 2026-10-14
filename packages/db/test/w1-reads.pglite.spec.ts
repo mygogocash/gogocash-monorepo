@@ -25,7 +25,10 @@ import { validateContract } from "../src/validate-contract.ts";
 // SECURITY DEFINER functions ddl/draft/w1-reads.sql creates. A function runs
 // its statement verbatim, so its call answers what the statement answered:
 // - each function's stored source is its body, and each shared reader's
-//   default statement (customer-api still runs it inline) is that body;
+//   default statement is that body (since W1 S4b customer-api's public
+//   routes pass the calls of the public twins, src/ddl/w1-public-reads.ts,
+//   proved by test/w1-public-reads.pglite.spec.ts; the readers keep the
+//   statement as their seam's default);
 // - on Mongo documents written the bridge's way (typed cells, explicit nulls,
 //   missing fields, extras as canonical EJSON and as BSON bytes, symbols and
 //   arrays where a string is expected), the call returns the body's rows,

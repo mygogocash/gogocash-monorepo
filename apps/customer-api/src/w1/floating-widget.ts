@@ -41,6 +41,7 @@ import {
 } from "@gogocash/contracts";
 
 import type { AppBindings } from "../app.ts";
+import { W1_PUBLIC_READS } from "../../../../packages/db/src/ddl/w1-public-reads.ts";
 import { fromCanonicalEjson } from "../../../../packages/workers-kernel/src/bson/decode.ts";
 import { leanExtras, readExtras } from "../../../../packages/workers-kernel/src/bson/extras.ts";
 import { validateQueryDto } from "../../../../packages/workers-kernel/src/http/query.ts";
@@ -299,8 +300,9 @@ function storedWidgets(row: SetRow): unknown {
 
 /**
  * FloatingWidgetService.findSet: findOne({ key }).lean(). `statement` returns FIND_SET_SQL's rows for
- * [code]: FIND_SET_SQL itself (GET /floating-widget), or the admin read model's call of the SECURITY
- * DEFINER function that runs it (packages/db src/ddl/w1-reads.ts).
+ * [code]: FIND_SET_SQL itself, or a read model's call of the SECURITY DEFINER function that runs it: the
+ * public one for GET /floating-widget (packages/db src/ddl/w1-public-reads.ts), the admin one for
+ * apps/admin-api (packages/db src/ddl/w1-reads.ts).
  */
 export async function findFloatingWidgetSet(sql: SqlClient, code: string, statement: string = FIND_SET_SQL): Promise<StoredSet | null> {
   const { rows } = await sql.query<SetRow>(statement, [code]);
@@ -338,9 +340,10 @@ const REGISTRY_SQL = `
  * Symbol, a Binary: String(["KH"]) is "KH") from the extras, and decodes each
  * row as the driver would, so a document the driver refuses, or a String()
  * that throws (name: { toString: 1 }), fails the read as find() does.
- * `statement` returns REGISTRY_SQL's rows: REGISTRY_SQL itself, or the admin
- * read model's call of the SECURITY DEFINER function that runs it
- * (packages/db src/ddl/w1-reads.ts).
+ * `statement` returns REGISTRY_SQL's rows: REGISTRY_SQL itself, or a read
+ * model's call of the SECURITY DEFINER function that runs it: the public one
+ * for GET /floating-widget (packages/db src/ddl/w1-public-reads.ts), the admin
+ * one for apps/admin-api (packages/db src/ddl/w1-reads.ts).
  */
 export async function listRegisteredCodes(sql: SqlClient, statement: string = REGISTRY_SQL): Promise<readonly string[]> {
   const { rows } = await sql.query<RegistryRow>(statement);
@@ -362,10 +365,15 @@ export async function listRegisteredCodes(sql: SqlClient, statement: string = RE
   });
 }
 
-/** publicRegisteredCodes: the registry, or the compiled seed on a read failure. */
+/**
+ * publicRegisteredCodes: the registry, or the compiled seed on a read failure.
+ * customer_rw may only EXECUTE app_config.countries__public_registered_codes(),
+ * so an inline REGISTRY_SQL would be refused and turned into the seed here:
+ * test/definer-calls.spec.ts pins the call.
+ */
 async function publicRegisteredCodes(sql: SqlClient): Promise<readonly string[]> {
   try {
-    return await listRegisteredCodes(sql);
+    return await listRegisteredCodes(sql, W1_PUBLIC_READS.countriesRegisteredCodes.call);
   } catch {
     return SEEDED_COUNTRY_CODES;
   }
@@ -376,11 +384,11 @@ async function readRowsForPublic(sql: SqlClient, country: string | undefined): P
   const parsed = parsePublicCountryQuery(country, registered);
   if (parsed.kind === "empty") return [];
   if (parsed.kind === "market") {
-    const doc = await findFloatingWidgetSet(sql, parsed.code);
+    const doc = await findFloatingWidgetSet(sql, parsed.code, W1_PUBLIC_READS.floatingWidgetSetByKey.call);
     if (doc) return rowsOf(doc);
     if (shouldAppendPublicCmsCountryQuery(parsed.code)) return [];
   }
-  return rowsOf(await findFloatingWidgetSet(sql, TH));
+  return rowsOf(await findFloatingWidgetSet(sql, TH, W1_PUBLIC_READS.floatingWidgetSetByKey.call));
 }
 
 /** FloatingWidgetService.getActive. */
@@ -398,7 +406,13 @@ async function getActiveFloatingWidget(
 /** FloatingWidgetQueryDto: @IsOptional() @IsString() @MaxLength(60) country. */
 const QUERY_DTO = { country: 60 } as const;
 
-/** GET /floating-widget: the service clock is read when the handler starts, as Nest's new Date(). */
+/**
+ * GET /floating-widget: the service clock is read when the handler starts, as
+ * Nest's new Date(). It sends only calls:
+ * app_config.countries__public_registered_codes(), then
+ * app_config.floating_widget_sets__public_find_by_key(text). customer_rw holds
+ * EXECUTE on those functions and no table privilege.
+ */
 export const floatingWidgetRoute: Route<AppBindings> = {
   op: "GET /floating-widget",
   handle: ({ env, query, now }) => {

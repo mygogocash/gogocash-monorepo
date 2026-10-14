@@ -37,6 +37,7 @@
 import { parseIso2, resolveHomeLayout, type HomeLayoutModule, type HomeLayoutModuleLike } from "@gogocash/contracts";
 
 import type { AppBindings } from "../app.ts";
+import { W1_PUBLIC_READS } from "../../../../packages/db/src/ddl/w1-public-reads.ts";
 import { fromCanonicalEjson } from "../../../../packages/workers-kernel/src/bson/decode.ts";
 import {
   StoredValueError,
@@ -129,8 +130,9 @@ function storedLayout(market: string, row: LayoutRow): HomeLayoutView {
 }
 
 // Also serves GET /admin/home-layout (apps/admin-api): getAdminLayout calls the same readMarket.
-// `statement` returns READ_SQL's rows for [market]: READ_SQL itself (GET /home-layout), or the
-// admin read model's call of the SECURITY DEFINER function that runs it (packages/db src/ddl/w1-reads.ts).
+// `statement` returns READ_SQL's rows for [market]: READ_SQL itself, or a read model's call of the
+// SECURITY DEFINER function that runs it: the public one for GET /home-layout (packages/db
+// src/ddl/w1-public-reads.ts), the admin one for apps/admin-api (packages/db src/ddl/w1-reads.ts).
 export async function readMarket(sql: SqlClient, market: string, statement: string = READ_SQL): Promise<HomeLayoutView> {
   const { rows } = await sql.query<LayoutRow>(statement, [market]);
   for (const row of rows) {
@@ -148,10 +150,15 @@ export async function readMarket(sql: SqlClient, market: string, statement: stri
 async function getPublicLayout(sql: SqlClient, market: string | undefined): Promise<HomeLayoutView> {
   const code = parseIso2(market);
   if (!code) return { market: null, modules: resolveHomeLayout([]), source: "compiled" };
-  return readMarket(sql, code);
+  return readMarket(sql, code, W1_PUBLIC_READS.homeLayoutReadMarket.call);
 }
 
-/** GET /home-layout: unauthenticated, as in Nest. */
+/**
+ * GET /home-layout: unauthenticated, as in Nest. It sends only
+ * app_config.market_home_layout__public_read_market(text)'s call, and none for
+ * a query that names no market: customer_rw holds EXECUTE on that function
+ * and no table privilege.
+ */
 export const homeLayoutRoute: Route<AppBindings> = {
   op: "GET /home-layout",
   handle: ({ env, query }) => getPublicLayout(env.sql, queryString(query, "market")),

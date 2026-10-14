@@ -20,6 +20,7 @@
 import { parseIso2, resolveAppChrome, type AppChromeRowLike, type ResolvedAppChrome } from "@gogocash/contracts";
 
 import type { AppBindings } from "../app.ts";
+import { W1_PUBLIC_READS } from "../../../../packages/db/src/ddl/w1-public-reads.ts";
 import { isRootDbRef, leanExtras, readExtras } from "../../../../packages/workers-kernel/src/bson/extras.ts";
 import { queryString } from "../../../../packages/workers-kernel/src/http/query.ts";
 import type { Route } from "../../../../packages/workers-kernel/src/http/router.ts";
@@ -60,8 +61,14 @@ type ChromeRow = {
 const FIELDS = ["market", "slot", "destination", "badge"] as const;
 type Field = (typeof FIELDS)[number];
 
-async function readPublicAppChrome(sql: SqlClient, market: string | undefined): Promise<PublicAppChrome> {
-  const { rows } = await sql.query<ChromeRow>(ROWS_SQL);
+/**
+ * AppChromeService.getPublicChrome. `statement` returns ROWS_SQL's rows:
+ * ROWS_SQL itself, or the call of app_config.market_app_chrome__public_rows(),
+ * the SECURITY DEFINER function that runs it (packages/db
+ * src/ddl/w1-public-reads.ts).
+ */
+export async function readPublicAppChrome(sql: SqlClient, market: string | undefined, statement: string = ROWS_SQL): Promise<PublicAppChrome> {
+  const { rows } = await sql.query<ChromeRow>(statement);
   const lean = rows.map(leanRow);
   // AppChromeService's knownQueryMarket is parseIso2 (trim, upper-case, two letters).
   const code = parseIso2(market) ?? null;
@@ -83,8 +90,12 @@ function leanRow(row: ChromeRow): AppChromeRowLike {
   return lean;
 }
 
-/** GET /app-chrome (W1): the chrome a signed-out device reads at startup. */
+/**
+ * GET /app-chrome (W1): the chrome a signed-out device reads at startup. It
+ * sends only app_config.market_app_chrome__public_rows()'s call: customer_rw
+ * holds EXECUTE on that function and no table privilege.
+ */
 export const appChromeRoute: Route<AppBindings> = {
   op: "GET /app-chrome",
-  handle: ({ env, query }) => readPublicAppChrome(env.sql, queryString(query, "market")),
+  handle: ({ env, query }) => readPublicAppChrome(env.sql, queryString(query, "market"), W1_PUBLIC_READS.appChromePublicRows.call),
 };
