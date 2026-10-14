@@ -5,6 +5,8 @@
  * enables export. Uses the project token (phc_*), never a personal API key.
  */
 
+import { deployEnvironmentLabel } from '../common/platform-identity';
+
 export type TracingConfig =
   | { enabled: false }
   | {
@@ -73,7 +75,7 @@ export function resolveTracingConfig(
     enabled: true,
     serviceName: env.OTEL_SERVICE_NAME?.trim() || 'gogocash-api',
     environment:
-      env.RAILWAY_ENVIRONMENT_NAME?.trim() || env.NODE_ENV?.trim() || 'unknown',
+      deployEnvironmentLabel(env)?.trim() || env.NODE_ENV?.trim() || 'unknown',
     sampleRate,
     tracesEndpoint: resolvePostHogTracesEndpoint(host),
     authorizationHeader: `Bearer ${apiKey}`,

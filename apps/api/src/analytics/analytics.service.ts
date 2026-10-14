@@ -19,7 +19,11 @@ import { createPostHogClient } from './create-posthog-client';
 import { GA4MeasurementProtocolDestination } from './destinations/ga4-measurement-protocol';
 import { AnalyticsOutboxService } from './analytics-outbox.service';
 import { ANALYTICS_SYSTEM_DISTINCT_ID } from 'src/withdraw/withdraw-analytics';
-import { resolveDeployEnvironment } from 'src/common/platform-identity';
+import {
+  deployEnvironmentLabel,
+  deployRevisionLabel,
+  resolveDeployEnvironment,
+} from 'src/common/platform-identity';
 
 type AnalyticsProperties = Record<string, unknown>;
 
@@ -188,14 +192,14 @@ export class AnalyticsService implements OnModuleDestroy {
     // Kept alongside `env` (rather than replacing it) since existing
     // dashboards/destinations already key off `env`.
     const environmentValue =
-      process.env.RAILWAY_ENVIRONMENT_NAME || process.env.NODE_ENV || 'unknown';
+      deployEnvironmentLabel(process.env) || process.env.NODE_ENV || 'unknown';
 
     const rawPayload = compactValue({
       ...eventProperties,
       env: environmentValue,
       environment: environmentValue,
       surface: context.surface,
-      release: process.env.RAILWAY_GIT_COMMIT_SHA,
+      release: deployRevisionLabel(process.env),
       locale: context.locale,
       region: context.region,
       platform: context.platform,

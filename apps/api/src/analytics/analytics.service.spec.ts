@@ -59,6 +59,8 @@ describe('AnalyticsService', () => {
     process.env.POSTHOG_KEY = 'test-key';
     delete process.env.POSTHOG_ENABLED;
     delete process.env.SERVER_ANALYTICS_CONSENT_GATE;
+    delete process.env.DEPLOY_ENV;
+    delete process.env.DEPLOY_REVISION;
     mockGetGrantedPurposes.mockResolvedValue({
       ok: true,
       purposes: allPurposes(),
@@ -269,6 +271,60 @@ describe('AnalyticsService', () => {
       expect(mockCapture).toHaveBeenCalledWith(
         expect.objectContaining({
           properties: expect.objectContaining({ env: 'unknown' }),
+        }),
+      );
+    });
+  });
+
+  describe('capture > platform-neutral labels (DEPLOY_ENV, DEPLOY_REVISION)', () => {
+    beforeEach(() => {
+      delete process.env.RAILWAY_ENVIRONMENT_NAME;
+      delete process.env.RAILWAY_GIT_COMMIT_SHA;
+    });
+
+    it('given only DEPLOY_ENV and DEPLOY_REVISION > then env, environment and release come from them', async () => {
+      process.env.DEPLOY_ENV = 'preview';
+      process.env.DEPLOY_REVISION = 'abc123';
+      const service = createService();
+
+      await service.capture('page_view', baseContext, {
+        page_type: 'home',
+        page_path: '/',
+      });
+
+      expect(mockCapture).toHaveBeenCalledWith(
+        expect.objectContaining({
+          properties: expect.objectContaining({
+            env: 'preview',
+            environment: 'preview',
+            release: 'abc123',
+          }),
+        }),
+      );
+    });
+
+    it('given DEPLOY_ENV and RAILWAY_ENVIRONMENT_NAME that differ > then env and release keep the Railway values', async () => {
+      process.env.DEPLOY_ENV = 'preview';
+      process.env.RAILWAY_ENVIRONMENT_NAME = 'staging';
+      process.env.DEPLOY_REVISION = 'def456';
+      process.env.RAILWAY_GIT_COMMIT_SHA = 'abc123';
+      // A conflict reads as production for the consent gate, so the gate must
+      // be stated (enforce), as it is for any production boot.
+      process.env.SERVER_ANALYTICS_CONSENT_GATE = 'enforce';
+      const service = createService();
+
+      await service.capture('page_view', baseContext, {
+        page_type: 'home',
+        page_path: '/',
+      });
+
+      expect(mockCapture).toHaveBeenCalledWith(
+        expect.objectContaining({
+          properties: expect.objectContaining({
+            env: 'staging',
+            environment: 'staging',
+            release: 'abc123',
+          }),
         }),
       );
     });

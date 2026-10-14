@@ -48,6 +48,9 @@ describe('logging', () => {
     delete process.env.POSTHOG_LOGS_INCLUDE_DEBUG;
     delete process.env.OTEL_SERVICE_NAME;
     delete process.env.RAILWAY_ENVIRONMENT_NAME;
+    delete process.env.DEPLOY_ENV;
+    delete process.env.DEPLOY_REVISION;
+    delete process.env.RAILWAY_GIT_COMMIT_SHA;
     jest.clearAllMocks();
     (logs.getLogger as jest.Mock).mockReturnValue({ emit: jest.fn() });
     _resetPostHogLoggingForTests();
@@ -140,5 +143,35 @@ describe('logging', () => {
     await shutdownPostHogLogging();
     expect(provider.shutdown).toHaveBeenCalledTimes(1);
     expect(isPostHogLoggingEnabled()).toBe(false);
+  });
+
+  describe('service.version (DEPLOY_REVISION, else RAILWAY_GIT_COMMIT_SHA)', () => {
+    const SHA = '0123456789abcdef0123456789abcdef01234567';
+    const OTHER_SHA = 'fedcba9876543210fedcba9876543210fedcba98';
+
+    const serviceVersion = (): unknown => {
+      const options = (LoggerProvider as unknown as jest.Mock).mock
+        .calls[0][0] as { resource: { attributes: Record<string, unknown> } };
+      return options.resource.attributes['service.version'];
+    };
+
+    it('given only DEPLOY_REVISION > then service.version is that revision', () => {
+      process.env.POSTHOG_LOGS_ENABLED = 'true';
+      process.env.POSTHOG_KEY = 'phc_live';
+      process.env.DEPLOY_REVISION = SHA;
+
+      expect(startPostHogLogging()).toBe(true);
+      expect(serviceVersion()).toBe(SHA);
+    });
+
+    it('given DEPLOY_REVISION and RAILWAY_GIT_COMMIT_SHA that differ > then service.version keeps the Railway value', () => {
+      process.env.POSTHOG_LOGS_ENABLED = 'true';
+      process.env.POSTHOG_KEY = 'phc_live';
+      process.env.DEPLOY_REVISION = SHA;
+      process.env.RAILWAY_GIT_COMMIT_SHA = OTHER_SHA;
+
+      expect(startPostHogLogging()).toBe(true);
+      expect(serviceVersion()).toBe(OTHER_SHA);
+    });
   });
 });

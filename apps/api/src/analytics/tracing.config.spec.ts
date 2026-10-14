@@ -15,6 +15,7 @@ describe('tracing.config', () => {
     delete process.env.POSTHOG_TRACING_SAMPLE_RATE;
     delete process.env.OTEL_SERVICE_NAME;
     delete process.env.RAILWAY_ENVIRONMENT_NAME;
+    delete process.env.DEPLOY_ENV;
   });
 
   afterAll(() => {
@@ -79,6 +80,41 @@ describe('tracing.config', () => {
       process.env.POSTHOG_TRACING_SAMPLE_RATE = '0';
 
       expect(resolveTracingConfig()).toEqual({ enabled: false });
+    });
+  });
+
+  describe('resolveTracingConfig > environment label (DEPLOY_ENV, else RAILWAY_ENVIRONMENT_NAME, else NODE_ENV)', () => {
+    beforeEach(() => {
+      process.env.POSTHOG_TRACING_ENABLED = 'true';
+      process.env.POSTHOG_KEY = 'phc_live_token';
+    });
+
+    it('given only DEPLOY_ENV > then environment comes from it', () => {
+      process.env.DEPLOY_ENV = 'preview';
+
+      expect(resolveTracingConfig()).toMatchObject({
+        enabled: true,
+        environment: 'preview',
+      });
+    });
+
+    it('given DEPLOY_ENV and RAILWAY_ENVIRONMENT_NAME that differ > then environment keeps the Railway value', () => {
+      process.env.DEPLOY_ENV = 'preview';
+      process.env.RAILWAY_ENVIRONMENT_NAME = 'production';
+
+      expect(resolveTracingConfig()).toMatchObject({
+        enabled: true,
+        environment: 'production',
+      });
+    });
+
+    it('given neither name > then environment falls back to NODE_ENV', () => {
+      process.env.NODE_ENV = 'production';
+
+      expect(resolveTracingConfig()).toMatchObject({
+        enabled: true,
+        environment: 'production',
+      });
     });
   });
 
