@@ -47,6 +47,7 @@ import { bsonEqualsText, elementsNamed, envelopeExtras, leanExtras, readExtras }
 import { queryString } from "../../../../packages/workers-kernel/src/http/query.ts";
 import type { Route } from "../../../../packages/workers-kernel/src/http/router.ts";
 import type { SqlClient } from "../../../../packages/workers-kernel/src/sql.ts";
+import { sqlstateOf } from "./sqlstate.ts";
 import { parsePublicCountryQuery, type StrictCmsRead } from "./strict-cms-market.ts";
 
 /** APP_OPEN_POPUP_SET_KEY in apps/api/src/app-open-popup/schemas/app-open-popup.schema.ts. */
@@ -306,6 +307,7 @@ async function readRegistry(sql: SqlClient): Promise<readonly RegistryEntry[] | 
   } catch (error) {
     // A value the port does not answer from is not a failed read: say so.
     if (error instanceof AppOpenPopupsGapError) throw error;
+    console.warn(`app_open_popups_registry_fallback sqlstate=${sqlstateOf(error)}`);
     return null;
   }
 }

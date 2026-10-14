@@ -47,6 +47,7 @@ import { leanExtras, readExtras } from "../../../../packages/workers-kernel/src/
 import { validateQueryDto } from "../../../../packages/workers-kernel/src/http/query.ts";
 import type { Route } from "../../../../packages/workers-kernel/src/http/router.ts";
 import type { SqlClient } from "../../../../packages/workers-kernel/src/sql.ts";
+import { sqlstateOf } from "./sqlstate.ts";
 import { parsePublicCountryQuery } from "./strict-cms-market.ts";
 
 const TH = "TH";
@@ -374,7 +375,8 @@ export async function listRegisteredCodes(sql: SqlClient, statement: string = RE
 async function publicRegisteredCodes(sql: SqlClient): Promise<readonly string[]> {
   try {
     return await listRegisteredCodes(sql, W1_PUBLIC_READS.countriesRegisteredCodes.call);
-  } catch {
+  } catch (error) {
+    console.warn(`floating_widget_registered_codes_fallback sqlstate=${sqlstateOf(error)}`);
     return SEEDED_COUNTRY_CODES;
   }
 }

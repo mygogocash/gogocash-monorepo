@@ -18,7 +18,7 @@ import {
   ObjectId,
   Timestamp,
 } from "mongodb";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The bridge's own path: Mongo document → data-model toPg → the binder that
 // writes D1 rows (apps/sync-bridge), into the approved draft DDL.
@@ -816,6 +816,24 @@ describe("market resolution (parsePublicCountryQuery over the countries registry
     };
     const response = await appAt(NOW).request("/floating-widget?country=VN", {}, { sql: registryDown, ...ON });
     expect(JSON.parse(await response.text()).widget.id).toBe("vn");
+  });
+
+  it("logs the SQLSTATE of a failed registry read and nothing else, then falls back to the compiled seed", async () => {
+    await loadCountries("TH");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    // The message names a relation and a row; only the SQLSTATE may reach the log.
+    const registryDown: SqlClient = {
+      query: (text, params) => {
+        if (text.includes("app_config.countries")) {
+          throw Object.assign(new Error("relation app_config.countries, row TH, host db.internal"), { code: "42P01" });
+        }
+        return sql.query(text, params);
+      },
+    };
+    const response = await appAt(NOW).request("/floating-widget?country=VN", {}, { sql: registryDown, ...ON });
+    expect(JSON.parse(await response.text()).widget.id).toBe("vn");
+    expect(warn.mock.calls).toEqual([["floating_widget_registered_codes_fallback sqlstate=42P01"]]);
+    warn.mockRestore();
   });
 
   it("answers 500 with the sanitised envelope when the set read fails", async () => {
