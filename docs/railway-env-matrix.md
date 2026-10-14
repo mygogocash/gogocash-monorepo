@@ -408,8 +408,11 @@ consent gate's production checks, and the Solana environment attestation. A host
 Railway sets both, for example `DEPLOY_ENV=preview` and `DEPLOY_REVISION=<40-character SHA>`.
 Leave both unset on Railway: Railway's own values keep deciding. If a `DEPLOY_*` name and its
 Railway name are both set and differ, every reader fails closed (no proof, production for the
-billing and consent checks, no QA, Solana blocked) and both entry points refuse to start. The
-boot line `platform-identity env_source=<deploy|railway|both|unset|conflict>
+billing and consent checks, no QA, Solana blocked). The mismatch itself never stops a process:
+both entry points boot and log one `platform-identity conflict:` warning naming the variables,
+so a stray `DEPLOY_*` name cannot take a Railway production service down. Off production, the
+strict reading still applies where it already refuses: a `shadow` or `off` analytics consent
+gate then refuses to boot, as it would in production. The boot line `platform-identity env_source=<deploy|railway|both|unset|conflict>
 revision_source=<...>` appears only when a `DEPLOY_*` name is set. The admin BFF
 (`apps/admin/src/lib/adminUpstreamSafety.ts`) treats `DEPLOY_ENV` as a deployed host
 (`API_URL` required, no public fallback), and the web export's `env-manifest.json`

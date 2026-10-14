@@ -22,12 +22,15 @@
  *   name would have been.
  * - Both set, equal once trimmed: the raw Railway value (source `both`).
  * - Both set and different (a case-only difference included): a conflict.
- *   The value is undefined so every reader that needs a value fails closed,
- *   readers that ask "is this production?" treat a conflict as production,
- *   and the shared boot preflight refuses to start (assertDeployIdentityConsistent).
+ *   The value is undefined so every reader that needs a value fails closed
+ *   (the attestations and QA guards it feeds open only off production), and
+ *   readers that ask "is this production?" treat a conflict as production.
  *   Neither name wins: a copied DEPLOY_ENV must not relabel a Railway
  *   production service, and a copied RAILWAY_* name must not relabel a host
  *   that states its own identity.
+ * - A conflict never stops a process from booting: the shared boot preflight
+ *   logs one warning naming the variables (describeDeployIdentityConflicts),
+ *   so a stray DEPLOY_* name cannot take a Railway service down.
  *
  * Generic metadata (APP_ENV, NODE_ENV, COMMIT_SHA, GIT_COMMIT_SHA,
  * GITHUB_SHA, RAILWAY_ENVIRONMENT) is never read here: those names are
@@ -76,11 +79,16 @@ export function resolveDeployRevision(
 }
 
 /**
- * Boot invariant for both entry points: refuse to start when a DEPLOY_* name
- * disagrees with the Railway name it stands in for. Inert while no DEPLOY_*
- * name is set. Names the variables, never their values.
+ * The boot warning for both entry points when a DEPLOY_* name disagrees with
+ * the Railway name it stands in for, or null when nothing disagrees (always,
+ * while no DEPLOY_* name is set). A warning, never a refusal: the identity
+ * readers already fail closed one by one, and a mismatch must not take a
+ * Railway service down. One line that names the variables, never their
+ * values.
  */
-export function assertDeployIdentityConsistent(env: Env = process.env): void {
+export function describeDeployIdentityConflicts(
+  env: Env = process.env,
+): string | null {
   const conflicts: string[] = [];
   if (resolveDeployEnvironment(env).source === 'conflict') {
     conflicts.push('DEPLOY_ENV disagrees with RAILWAY_ENVIRONMENT_NAME');
@@ -88,11 +96,9 @@ export function assertDeployIdentityConsistent(env: Env = process.env): void {
   if (resolveDeployRevision(env).source === 'conflict') {
     conflicts.push('DEPLOY_REVISION disagrees with RAILWAY_GIT_COMMIT_SHA');
   }
-  if (conflicts.length > 0) {
-    throw new Error(
-      `Refusing to start: ${conflicts.join('; ')}. Set one name, or both to the same value.`,
-    );
-  }
+  return conflicts.length > 0
+    ? `platform-identity conflict: ${conflicts.join('; ')}; identity readers fail closed. Set one name, or both to the same value.`
+    : null;
 }
 
 /**

@@ -1,5 +1,5 @@
 import {
-  assertDeployIdentityConsistent,
+  describeDeployIdentityConflicts,
   describePlatformIdentity,
   resolveDeployEnvironment,
   resolveDeployRevision,
@@ -123,55 +123,53 @@ describe('resolveDeployRevision', () => {
   });
 });
 
-describe('assertDeployIdentityConsistent', () => {
-  it('given today’s Railway env (no DEPLOY_* names) > then never throws', () => {
-    expect(() =>
-      assertDeployIdentityConsistent({
+describe('describeDeployIdentityConflicts', () => {
+  it('given today’s Railway env (no DEPLOY_* names) > then nothing to report', () => {
+    expect(
+      describeDeployIdentityConflicts({
         RAILWAY_ENVIRONMENT_NAME: 'production',
         RAILWAY_GIT_COMMIT_SHA: SHA,
       }),
-    ).not.toThrow();
-    expect(() => assertDeployIdentityConsistent({})).not.toThrow();
+    ).toBeNull();
+    expect(describeDeployIdentityConflicts({})).toBeNull();
   });
 
-  it('given agreeing or Railway-free names > then never throws', () => {
-    expect(() =>
-      assertDeployIdentityConsistent({
+  it('given agreeing or Railway-free names > then nothing to report', () => {
+    expect(
+      describeDeployIdentityConflicts({
         DEPLOY_ENV: 'preview',
         DEPLOY_REVISION: SHA,
         RAILWAY_ENVIRONMENT_NAME: 'preview',
         RAILWAY_GIT_COMMIT_SHA: SHA,
       }),
-    ).not.toThrow();
-    expect(() =>
-      assertDeployIdentityConsistent({
+    ).toBeNull();
+    expect(
+      describeDeployIdentityConflicts({
         DEPLOY_ENV: 'preview',
         DEPLOY_REVISION: SHA,
       }),
-    ).not.toThrow();
+    ).toBeNull();
   });
 
-  it('given a disagreement > then refuses to start, naming the variables and never their values', () => {
-    let thrown: unknown;
-    try {
-      assertDeployIdentityConsistent({
-        DEPLOY_ENV: 'preview-secret-looking-value',
-        RAILWAY_ENVIRONMENT_NAME: 'production',
-        DEPLOY_REVISION: SHA,
-        RAILWAY_GIT_COMMIT_SHA: OTHER_SHA,
-      });
-    } catch (error) {
-      thrown = error;
-    }
-    expect(thrown).toBeInstanceOf(Error);
-    const message = (thrown as Error).message;
-    expect(message).toContain('DEPLOY_ENV');
-    expect(message).toContain('RAILWAY_ENVIRONMENT_NAME');
-    expect(message).toContain('DEPLOY_REVISION');
-    expect(message).toContain('RAILWAY_GIT_COMMIT_SHA');
-    expect(message).not.toContain('preview-secret-looking-value');
-    expect(message).not.toContain(SHA);
-    expect(message).not.toContain(OTHER_SHA);
+  it('given a disagreement > then one warning line, naming the variables and never their values', () => {
+    const line = describeDeployIdentityConflicts({
+      DEPLOY_ENV: 'preview-secret-looking-value',
+      RAILWAY_ENVIRONMENT_NAME: 'production',
+      DEPLOY_REVISION: SHA,
+      RAILWAY_GIT_COMMIT_SHA: OTHER_SHA,
+    });
+    expect(line).toContain(
+      'DEPLOY_ENV disagrees with RAILWAY_ENVIRONMENT_NAME',
+    );
+    expect(line).toContain(
+      'DEPLOY_REVISION disagrees with RAILWAY_GIT_COMMIT_SHA',
+    );
+    expect(line).toContain('identity readers fail closed');
+    expect(line).not.toContain('\n');
+    expect(line).not.toContain('preview-secret-looking-value');
+    expect(line).not.toContain('production');
+    expect(line).not.toContain(SHA);
+    expect(line).not.toContain(OTHER_SHA);
   });
 });
 

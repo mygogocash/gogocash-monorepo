@@ -16,7 +16,7 @@ import { assertLegacyCronDisabledJobs } from './legacy-cron-gate';
 import { describeMaintenanceMode } from './maintenance-mode';
 import { describeMongoAppName } from './mongo-app-name';
 import {
-  assertDeployIdentityConsistent,
+  describeDeployIdentityConflicts,
   describePlatformIdentity,
 } from './platform-identity';
 import { assertNestProcessRole, type NestEntryPoint } from './process-role';
@@ -37,9 +37,10 @@ export function runBootstrapPreflight(entryPoint: NestEntryPoint): {
 } {
   assertProductionClosedWithdrawalContainment();
   // Migration P1 step 3: a DEPLOY_* name that disagrees with the Railway name
-  // it stands in for refuses to start (every identity reader would otherwise
-  // fail closed one by one). Inert while no DEPLOY_* name is set.
-  assertDeployIdentityConsistent();
+  // it stands in for is a warning, never a refusal; the Railway name decides.
+  // Inert while no DEPLOY_* name is set.
+  const identityConflicts = describeDeployIdentityConflicts();
+  if (identityConflicts) Logger.warn(identityConflicts, 'Bootstrap');
   // Migration P1 step 4: a LEGACY_CRON_DISABLED_JOBS entry that names no job
   // would leave the job it meant running beside its new owner. Inert unset.
   assertLegacyCronDisabledJobs();

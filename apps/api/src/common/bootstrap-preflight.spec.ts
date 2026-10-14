@@ -224,13 +224,31 @@ describe('runBootstrapPreflight', () => {
       );
     });
 
-    it('given a DEPLOY_ENV that disagrees with Railway > then refuses to start before any audit line', () => {
-      process.env.DEPLOY_ENV = 'preview';
-      process.env.RAILWAY_ENVIRONMENT_NAME = 'production';
-      expect(() => runBootstrapPreflight('api')).toThrow(
-        'DEPLOY_ENV disagrees with RAILWAY_ENVIRONMENT_NAME',
-      );
-      expect(loggedLines()).toEqual([]);
+    it('given a DEPLOY_ENV that disagrees with Railway > then boots and warns once, naming variables only', () => {
+      const warnSpy = jest
+        .spyOn(Logger, 'warn')
+        .mockImplementation(() => undefined);
+      try {
+        process.env.DEPLOY_ENV = 'preview-secret-looking-value';
+        process.env.RAILWAY_ENVIRONMENT_NAME = 'production';
+        expect(() => runBootstrapPreflight('api')).not.toThrow();
+        const warnings = warnSpy.mock.calls
+          .filter(([, context]) => context === 'Bootstrap')
+          .map(([message]) => String(message));
+        expect(warnings).toEqual([
+          expect.stringContaining(
+            'DEPLOY_ENV disagrees with RAILWAY_ENVIRONMENT_NAME',
+          ),
+        ]);
+        expect(warnings[0]).not.toContain('preview-secret-looking-value');
+        expect(loggedLines()).toEqual(
+          expect.arrayContaining([
+            expect.stringContaining('scheduler-ownership'),
+          ]),
+        );
+      } finally {
+        warnSpy.mockRestore();
+      }
     });
   });
 });
