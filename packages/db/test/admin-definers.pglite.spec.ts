@@ -448,7 +448,93 @@ describe("the generated artefacts (src/roles/admin-definer-grants.ts)", () => {
     }
     expect(Object.keys(PUBLIC_OWNER_GRANTS.columns).filter((relation) => !relation.startsWith("app_config."))).toEqual([]);
     expect(PUBLIC_OWNER_GRANTS.columns["app_config.market_app_chrome"]).toEqual(expect.not.arrayContaining(["updated_at", "updated_by"]));
-    expect(PUBLIC_OWNER_GRANTS.columns["app_config.flash_sale_campaigns"]).toEqual(expect.not.arrayContaining(["createdAt", "updatedAt"]));
+    expect(PUBLIC_OWNER_GRANTS.columns["app_config.flash_sale_campaigns"]).toEqual(expect.not.arrayContaining(["createdAt", "updatedAt", "created_by", "updated_by"]));
+    expect(PUBLIC_OWNER_GRANTS.columns["app_config.auth_provider_availability"]).toEqual(expect.not.arrayContaining(["updated_at", "updated_by"]));
+  });
+
+  // The reviewed set, copied once: a column added to or dropped from the public read model fails here, before review.
+  it("pin public_fn_owner's columns to the reviewed set, relation by relation and column by column", () => {
+    expect(ownerGrantManifest(PUBLIC_READ_MODEL).columns).toEqual({
+      "app_config.countries": [
+        "id",
+        "iso2",
+        "name",
+        "timezone",
+        "locale_ids_ejson",
+        "payout_rails_ejson",
+        "fee_lane",
+        "updated_at",
+        "updated_by",
+        "_null_present",
+        "_extra_ejson",
+        "_extra_bson",
+      ],
+      "app_config.market_home_layout": [
+        "id",
+        "market",
+        "_extra",
+        "_extra_bson",
+        "modules",
+        "modules_state",
+        "updated_at",
+        "updated_by",
+        "_extra_ejson",
+      ],
+      "app_config.auth_provider_availability": [
+        "id",
+        "platform",
+        "provider",
+        "market",
+        "enabled",
+        "_extra",
+        "_extra_ejson",
+        "_extra_bson",
+      ],
+      "app_config.app_open_popup_sets": [
+        "id",
+        "market",
+        "popups_ejson",
+        "popups_state",
+        "_extra",
+        "_extra_ejson",
+        "_extra_bson",
+        "key",
+      ],
+      "app_config.floating_widget_sets": [
+        "id",
+        "key",
+        "widgets_state",
+        "widgets_ejson",
+        "_extra_ejson",
+        "_extra_bson",
+      ],
+      "app_config.market_app_chrome": [
+        "id",
+        "market",
+        "slot",
+        "destination",
+        "badge",
+        "_null_present",
+        "_extra_ejson",
+        "_extra_bson",
+      ],
+      "app_config.flash_sale_campaigns": [
+        "id",
+        "market",
+        "enabled",
+        "title",
+        "subtitle",
+        "starts_at",
+        "ends_at",
+        "appearance_ejson",
+        "appearance_state",
+        "items_ejson",
+        "items_state",
+        "_extra",
+        "_extra_ejson",
+        "_extra_bson",
+      ],
+    });
   });
 
   it("hand off each owned function once, to its own read model's owner, in one transaction, with no dynamic SQL, no ADMIN and every temporary grant revoked", () => {
