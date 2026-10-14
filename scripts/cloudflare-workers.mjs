@@ -2,7 +2,7 @@
 // tooling (migration program P1). Node built-ins only: no network, no wrangler.
 
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -301,6 +301,18 @@ export function installedWranglerVersion({ repoRoot = REPO_ROOT } = {}) {
     ).version;
   } catch {
     return undefined;
+  }
+}
+
+// True when the module at moduleUrl is the script that Node was started with.
+// Node resolves symlinks in import.meta.url, so argv[1] is compared by realpath;
+// a raw path comparison would skip the CLI block for a symlinked path.
+export function isEntryPoint(moduleUrl, argvPath) {
+  if (typeof argvPath !== "string" || argvPath === "") return false;
+  try {
+    return realpathSync(argvPath) === fileURLToPath(moduleUrl);
+  } catch {
+    return false;
   }
 }
 

@@ -10,14 +10,13 @@
  * before it is recorded as known-good.
  */
 
-import { pathToFileURL } from "node:url";
-
 import {
   ACCOUNT_ID_PATTERN,
   SHA_PATTERN,
   VERSION_ID_PATTERN,
   createWranglerRunner,
   installedWranglerVersion,
+  isEntryPoint,
   loadWorkerRegistry,
   readWranglerPin,
   sanitize,
@@ -203,10 +202,7 @@ export function main({
   }
 }
 
-if (
-  process.argv[1] &&
-  pathToFileURL(process.argv[1]).href === import.meta.url
-) {
+if (isEntryPoint(import.meta.url, process.argv[1])) {
   try {
     process.exitCode = main({
       env: process.env,

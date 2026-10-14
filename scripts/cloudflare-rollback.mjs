@@ -12,7 +12,6 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { pathToFileURL } from "node:url";
 import { isDeepStrictEqual, parseArgs } from "node:util";
 
 import {
@@ -27,6 +26,7 @@ import {
   VERSION_ID_PATTERN,
   createWranglerRunner,
   installedWranglerVersion,
+  isEntryPoint,
   loadWorkerRegistry,
   readWranglerPin,
   sanitize,
@@ -288,10 +288,7 @@ export function main({
   return 0;
 }
 
-if (
-  process.argv[1] &&
-  pathToFileURL(process.argv[1]).href === import.meta.url
-) {
+if (isEntryPoint(import.meta.url, process.argv[1])) {
   try {
     process.exitCode = main({
       argv: process.argv.slice(2),

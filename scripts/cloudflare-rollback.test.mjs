@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 
 import {
@@ -449,6 +452,23 @@ test("main > refuses a live run before any Cloudflare call", () => {
     assert.deepEqual(result.err, [`[cloudflare-rollback] ${reason}\n`], label);
     assert.deepEqual(result.makeCalls, [], label);
     assert.deepEqual(result.calls, [], label);
+  }
+});
+
+test("cli > still runs through a symlinked path", () => {
+  const dir = mkdtempSync(join(tmpdir(), "gogocash-cf-rollback-"));
+  try {
+    symlinkSync(REPO_ROOT, join(dir, "repo"), "dir");
+    const result = spawnSync(
+      process.execPath,
+      [join(dir, "repo", "scripts", "cloudflare-rollback.mjs")],
+      { cwd: dir, env: { PATH: process.env.PATH }, encoding: "utf8" },
+    );
+    assert.equal(result.status, 2);
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, /--worker and --version are each required exactly once/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

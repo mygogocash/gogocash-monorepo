@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -424,6 +424,23 @@ test("runner > refuses the real wrangler under node --test", {
   skip: process.env.NODE_TEST_CONTEXT ? false : "runs only under node --test",
 }, () => {
   assert.throws(() => createWranglerRunner({ accountId: ACCOUNT }), /inject execFile/);
+});
+
+test("cli > still runs through a symlinked path", () => {
+  const dir = mkdtempSync(join(tmpdir(), "gogocash-cf-identity-"));
+  try {
+    symlinkSync(REPO_ROOT, join(dir, "repo"), "dir");
+    const result = spawnSync(
+      process.execPath,
+      [join(dir, "repo", "scripts", "cloudflare-deployment-identity.mjs")],
+      { cwd: dir, env: { PATH: process.env.PATH }, encoding: "utf8" },
+    );
+    assert.equal(result.status, 2);
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, /CLOUDFLARE_WORKER_NAME is required/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("cli > refuses without CLOUDFLARE_WORKER_NAME", () => {
