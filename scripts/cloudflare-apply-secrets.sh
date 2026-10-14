@@ -19,8 +19,10 @@
 #   admin-synthetic-api-preview  SYNTHETIC_ADMIN_PASSWORD
 #                    -> apps/admin/synthetic-api/wrangler.preview.jsonc
 #   app-web-preview has no secrets (FIREBASE_HELPER_HOST is a plain var).
-#   API_URL is refused: on Workers the admin's only upstream is the synthetic
-#   API binding (preview runbook D2), and the admin fails closed if it is set.
+#   API_URL is refused: on Workers the admin's only upstream is its service
+#   binding, ADMIN_API_UPSTREAM to the gateway's AdminUpstream entrypoint
+#   (preview runbook D2 phase 2; ADMIN_SYNTHETIC_API is the fallback), and the
+#   admin fails closed if API_URL is set.
 #
 # USAGE
 #   cp .env.cloudflare.preview.example .env.cloudflare.preview   # then fill it
@@ -127,7 +129,7 @@ while IFS= read -r line || [[ -n "$line" ]]; do
   case "$key" in
     CF_EDGE_SECRET|NEXTAUTH_URL|NEXTAUTH_SECRET|SYNTHETIC_ADMIN_PASSWORD) ;;
     API_URL)
-      echo "ERROR: $ENV_FILE sets API_URL. On Workers the admin's only upstream is the synthetic API binding (preview D2); remove it." >&2
+      echo "ERROR: $ENV_FILE sets API_URL. On Workers the admin's only upstream is its service binding (ADMIN_API_UPSTREAM, preview D2 phase 2); remove it." >&2
       exit 1
       ;;
     *)
