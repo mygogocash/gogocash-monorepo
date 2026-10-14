@@ -49,6 +49,16 @@ describe("app text in the local design mix: bank sizes and iPhone weights everyw
     expect(getComputedStyle(screen.getByTestId("outer")).fontSize).toBe("28px");
   });
 
+  it("TextInput > given a guide box (the Withdraw amount, 44) > then it keeps its guide size", () => {
+    render(createElement(TextInput, { keyboardType: "decimal-pad", style: { fontSize: 44 }, testID: "amount", textRole: "guide" }));
+    expect(getComputedStyle(screen.getByTestId("amount")).fontSize).toBe("44px");
+  });
+
+  it("TextInput > given a number box without a role > then it keeps the number ladder (44 → 34)", () => {
+    render(createElement(TextInput, { keyboardType: "decimal-pad", style: { fontSize: 44 }, testID: "plain" }));
+    expect(getComputedStyle(screen.getByTestId("plain")).fontSize).toBe("34px");
+  });
+
   it("Text > given the Home greeting role at 22 > then it keeps 22", () => {
     render(createElement(Text, { style: { fontSize: 22 }, testID: "g", textRole: "greeting" }, "สวัสดี!"));
     expect(getComputedStyle(screen.getByTestId("g")).fontSize).toBe("22px");
