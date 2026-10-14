@@ -71,3 +71,87 @@ describe("sanitiseLogUrl", () => {
     expect(redactUrl("/x?bare-secret")).toBe("/x?bare-secret=[redacted]");
   });
 });
+
+// Seeded fuzz parity with the API's sanitiser. The corpus is fixed by seed, so a
+// failure names the seed and index that reproduce it.
+const SEEDS = [1, 7, 42, 0xc0ffee];
+const URLS_PER_SEED = 5_000;
+const PREFIXES = ["", "/", "/x", "https://h.example.test", "?"];
+const PIECES = [
+  "?", "?", "&", "&", "=", "=", "#", "/", "%", "%3A", "%3a", ":", "a", "token",
+  "b", "Z", "0", "9", "-", "_", ".", "~", "+", " ", "é", "😀", "/bot", "/BOT",
+  "123", "[", "]", ";", ",",
+];
+
+// mulberry32: a small seeded PRNG, so the corpus is the same on every run.
+function mulberry32(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** A prefix and 0 to 24 pieces: URLs that mix every delimiter the sanitiser reads. */
+function seededUrls(seed: number): string[] {
+  const next = mulberry32(seed);
+  const pick = (items: readonly string[]): string => items[Math.floor(next() * items.length)] ?? "";
+  return Array.from({ length: URLS_PER_SEED }, () => {
+    let url = pick(PREFIXES);
+    for (let count = Math.floor(next() * 25); count > 0; count--) url += pick(PIECES);
+    return url;
+  });
+}
+
+/** The first URL, in seed order, where f and g disagree, or null. */
+function firstDifference(
+  f: (url: string) => string,
+  g: (url: string) => string,
+): { seed: number; i: number; url: string } | null {
+  for (const seed of SEEDS) {
+    const urls = seededUrls(seed);
+    for (let i = 0; i < urls.length; i++) {
+      const url = urls[i] ?? "";
+      if (f(url) !== g(url)) return { seed, i, url };
+    }
+  }
+  return null;
+}
+
+/** The reference with one slip each: the kind of edit a later change could make. */
+function slipped(url: string, slip: "last-question-mark" | "empty-query-bare" | "semicolon-pairs"): string {
+  const separator = slip === "last-question-mark" ? url.lastIndexOf("?") : url.indexOf("?");
+  if (separator === -1) return url;
+  const path = url.slice(0, separator);
+  const query = url.slice(separator + 1);
+  if (!query) return slip === "empty-query-bare" ? `${path}?` : path;
+  const pairs = slip === "semicolon-pairs" ? query.split(/[&;]/) : query.split("&");
+  return `${path}?${pairs.map((pair) => `${pair.split("=", 1)[0]}=[redacted]`).join("&")}`;
+}
+
+describe("sanitiseLogUrl: seeded fuzz parity with apps/api", () => {
+  it("agrees with the API's sanitiseLogUrl on 20,000 seeded URLs", () => {
+    expect(firstDifference(sanitiseLogUrl, apiSanitiseLogUrl)).toBeNull();
+  });
+
+  it("finds each of three deliberate bugs", () => {
+    for (const slip of ["last-question-mark", "empty-query-bare", "semicolon-pairs"] as const) {
+      expect(firstDifference((url) => slipped(url, slip), apiSanitiseLogUrl), slip).not.toBeNull();
+    }
+  });
+
+  it("redactUrl is sanitiseLogUrl off bot paths, and is idempotent", () => {
+    const botPath = /\/bot\d+(?::|%3a)/i;
+    for (const seed of SEEDS) {
+      for (const url of seededUrls(seed)) {
+        if (!botPath.test(url.split("?", 1)[0] ?? "")) {
+          expect(redactUrl(url), url).toBe(sanitiseLogUrl(url));
+        }
+        expect(redactUrl(redactUrl(url)), url).toBe(redactUrl(url));
+      }
+    }
+  });
+});
