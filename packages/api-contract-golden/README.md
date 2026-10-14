@@ -24,7 +24,7 @@ Never edit a fixture by hand. Re-record it. `assertRecordedFrom` fails a replay 
 
 ## Recording
 
-You need a mongod 8.0.28 binary. That is the E2E compose pin. Point `GOLDEN_MONGOD_BINARY` at the binary, or keep the one mongodb-memory-server caches in `~/.cache/mongodb-binaries`. Nothing is downloaded. Recording also needs `apps/api`'s own dependencies, which the shared `node_modules` already provide.
+You need a mongod 8.0.28 binary. That is the E2E compose pin. Point `GOLDEN_MONGOD_BINARY` at the binary, or keep the one mongodb-memory-server caches in `~/.cache/mongodb-binaries`. Nothing is downloaded. Recording also needs `apps/api`'s own dependencies, which the shared `node_modules` already provide. CI copies the binary out of the digest-pinned E2E image (`.depot/workflows/api-golden.yml`).
 
 ```bash
 node packages/api-contract-golden/bin/record.ts --suite apps/customer-api/test/golden/countries.suite.ts --out apps/customer-api/test/golden/countries.golden.json
@@ -46,7 +46,7 @@ A recording takes 10–15 s per suite on the founder's Mac (all 19 in about 4 mi
 
 Review the diff of every re-recorded fixture: the diff is Nest's behaviour changing.
 
-CI does not record anything, because it has no mongod. It runs the replay specs. Re-record a fixture when a change to `apps/api` changes an answer the fixture holds.
+`api-golden.yml` runs `record.ts --all --check` on W1-direct changes; ci.yml runs the replays. On DRIFT, re-record, review the diff and port the change to the Worker in the same PR (§5).
 
 ### Checking every suite
 

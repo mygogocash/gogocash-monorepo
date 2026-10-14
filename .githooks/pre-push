@@ -411,6 +411,9 @@ touched '^apps/sync-bridge/src/reverse/\(enqueue-trigger\|schema\)\.ts$' && CI_W
 # Nest sources the W1 S2 read lanes' specs import (as ci.yml's workflows filter).
 touched '^apps/api/src/offer/landing-rail\.contract\.ts$' && CI_WORKFLOWS=1
 touched '^apps/api/src/offer/top-brand\.contract\.ts$' && CI_WORKFLOWS=1
+# ci-workflows.test.mjs derives api-golden.yml's W1-direct triggers from the committed fixtures, the route manifest and the controller files.
+touched '^packages/api-contract/route-manifest\.json$' && CI_WORKFLOWS=1
+touched '^apps/api/src/.*\.controller\.ts$' && CI_WORKFLOWS=1
 
 if touched "$ROOT_CONFIG" || touched '^cloudbuild/'; then
   say 'root/build config changed — gating every workspace'

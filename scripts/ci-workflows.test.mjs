@@ -170,6 +170,7 @@ const PG18_PROOF = '.depot/workflows/pg18-proof.yml';
 // PR body lint: no closing keywords / do-not-merge prose (#3009, #3103).
 const PR_BODY = '.depot/workflows/pr-body.yml';
 const ARCHIVE_READER_RS0 = '.depot/workflows/archive-reader-rs0.yml';
+const API_GOLDEN = '.depot/workflows/api-golden.yml';
 // ops-run's rs0 tier and image smoke (#3042 S9).
 const OPS_RUN_RS0 = '.depot/workflows/ops-run-rs0.yml';
 // The sync-bridge image build and smoke (#3020 packaging).
@@ -253,6 +254,7 @@ const ACTIVE_DEPOT = [
   PRODUCTION_SMOKE,
   STAGING_SMOKE,
   PREVIEW_PLAYWRIGHT,
+  API_GOLDEN,
 ];
 
 test('all native Depot workflow files exist', () => {
@@ -7906,6 +7908,7 @@ test('Depot workflows run on depot-ubuntu-24.04* runners', () => {
     DRILL,
     CAPTURE_PROBES,
     PG18_PROOF,
+    API_GOLDEN,
     PG_BACKUP_ROUNDTRIP,
     PG_RESTORE_DRILL,
     PG_RESTORE_DRILL_PREVIEW,
@@ -11451,4 +11454,209 @@ test('the admin Cloudflare preview safety tests run in the admin job and pre-pus
     prePush.includes("touched '^apps/admin/' && ADMIN=1"),
     'pre-push must set ADMIN=1 when apps/admin changes',
   );
+});
+
+// The W1-direct Nest sources, derived from the committed golden fixtures. Each
+// fixture's op maps (route manifest) to one controller class, declared in
+// exactly one controller file. The files are those controllers, their
+// directories (apps/api/src/admin is skipped: its 349 files are not all W1,
+// and admin.controller.ts is listed on its own), the packages filter's apps/api
+// entries except the generic controller glob, and the booted entry points.
+const goldenW1Inputs = () => {
+  const git = (spec) => {
+    const listed = spawnSync('git', ['ls-files', '-z', '--', spec], { cwd: repoRoot, encoding: 'utf8' });
+    assert.equal(listed.status, 0, `git ls-files ${spec}: ${listed.stderr}`);
+    return listed.stdout.split('\0').filter(Boolean);
+  };
+  const manifest = JSON.parse(read('packages/api-contract/route-manifest.json'));
+  const sources = new Map(git('apps/api/src/*.controller.ts').map((file) => [file, read(file)]));
+  const classes = new Set();
+  for (const fixture of git('apps/*/test/golden/*.golden.json')) {
+    const { op } = JSON.parse(read(fixture));
+    const routes = manifest.routes.filter((route) => route.op === op);
+    assert.ok(routes.length > 0, `${fixture}: op ${op} is not in the route manifest`);
+    for (const route of routes) classes.add(route.controller);
+  }
+  const controllerFiles = new Set();
+  for (const name of classes) {
+    const declaring = [...sources]
+      .filter(([, text]) => new RegExp(`\\bclass ${name}\\b`).test(text))
+      .map(([file]) => file);
+    assert.equal(declaring.length, 1, `class ${name} must be declared in exactly one controller file, found ${declaring.length}`);
+    controllerFiles.add(declaring[0]);
+  }
+  const files = new Set(controllerFiles);
+  for (const controller of controllerFiles) {
+    const directory = controller.slice(0, controller.lastIndexOf('/') + 1);
+    if (directory === 'apps/api/src/admin/') continue;
+    for (const file of git(`${directory}*`)) files.add(file);
+  }
+  const packagesApi = pathsFilterEntries('packages').filter((glob) => glob.startsWith('apps/api/'));
+  for (const file of git('apps/api/*')) {
+    if (pathFilterMatches('apps/api/src/**/*.controller.ts', file)) continue;
+    if (packagesApi.some((glob) => pathFilterMatches(glob, file))) files.add(file);
+  }
+  for (const file of ['apps/api/src/main.ts', 'apps/api/src/app.module.ts', 'apps/api/scripts/register-swc-runtime.cjs']) {
+    files.add(file);
+  }
+  return { controllerFiles: [...controllerFiles].sort(), files: [...files].sort() };
+};
+
+test('api-golden re-records every committed golden suite against Nest on W1-direct changes, from a loopback mongod 8.0.28 in the pinned image (approved program §5)', () => {
+  const raw = read(API_GOLDEN);
+  const w = stripComments(raw);
+
+  // Triggers: a pull request and a manual run only, never push or a schedule.
+  const lines = w.split('\n');
+  const onAt = lines.indexOf('on:');
+  assert.notEqual(onAt, -1, 'api-golden.yml must declare on:');
+  const onKeys = [];
+  for (const line of lines.slice(onAt + 1)) {
+    if (/^\S/.test(line)) break;
+    const key = /^ {2}([a-z_]+):\s*$/.exec(line);
+    if (key) onKeys.push(key[1]);
+  }
+  assert.deepEqual(onKeys, ['pull_request', 'workflow_dispatch'], 'api-golden.yml runs on pull_request and manual dispatch only');
+  const prPaths = workflowTriggerPaths(raw, 'pull_request');
+  for (const base of ['.depot/workflows/api-golden.yml', 'packages/api-contract-golden/**', 'apps/*/test/golden/**', 'docker-compose.e2e.yml']) {
+    assert.ok(prPaths.includes(base), `pull_request paths must include ${base}`);
+  }
+  const goldenFiles = spawnSync('git', ['ls-files', '-z', '--', '*.suite.ts', '*.golden.json'], { cwd: repoRoot, encoding: 'utf8' })
+    .stdout.split('\0')
+    .filter(Boolean);
+  assert.ok(goldenFiles.length > 0, 'the repository has committed golden suites');
+  assert.deepEqual(
+    goldenFiles.filter((file) => !prPaths.some((glob) => pathFilterMatches(glob, file))),
+    [],
+    'every committed suite and fixture must trigger api-golden.yml',
+  );
+
+  // Derived W1-direct coverage: every file a W1 op's Nest code reads must trigger the workflow.
+  const { controllerFiles, files } = goldenW1Inputs();
+  const gaps = (paths) => files.filter((file) => !paths.some((glob) => pathFilterMatches(glob, file)));
+  assert.deepEqual(gaps(prPaths), [], 'every W1-direct Nest source must trigger api-golden.yml');
+  assert.ok(
+    gaps(prPaths.filter((glob) => glob !== 'apps/api/src/countries/**')).includes('apps/api/src/countries/countries.controller.ts'),
+    'dropping a trigger must show a gap, or the derived check is vacuous',
+  );
+  assert.deepEqual(
+    gaps(prPaths.filter((glob) => glob !== 'apps/api/src/admin/admin.controller.ts')),
+    ['apps/api/src/admin/admin.controller.ts'],
+    'dropping the admin controller trigger must show exactly that gap',
+  );
+  assert.ok(controllerFiles.length >= 10, `the golden fixtures cover 10 W1 controllers, found ${controllerFiles.length}`);
+  // Pending F1 (the recurring-minutes decision): none of the broad surfaces yet.
+  for (const broad of ['apps/api/src/**', 'apps/api/src/admin/**', 'apps/api/src/**/*.controller.ts', 'apps/api/package.json', 'package-lock.json']) {
+    assert.ok(!prPaths.includes(broad), `${broad} waits on founder decision F1`);
+  }
+  // The pin's own inputs re-run the workflow, as the walk tests at :7384-7400 require.
+  const workflowsFilter = pathsFilterEntries('workflows');
+  const workflowsTriggers = prePushFlagTriggers('CI_WORKFLOWS');
+  for (const path of ['packages/api-contract/route-manifest.json', ...controllerFiles]) {
+    assert.ok(workflowsFilter.some((glob) => pathFilterMatches(glob, path)), `ci.yml's workflows filter must match ${path}`);
+    assert.ok(workflowsTriggers.some((trigger) => trigger.test(path)), `pre-push must set CI_WORKFLOWS=1 when ${path} changes`);
+  }
+
+  // The step helpers take the raw workflow: they end a script at the next comment line, which stripComments would blank to whitespace.
+  // Read-only: one permissions block, exactly contents: read, and no secret.
+  const blocks = permissionBlocksOf(w);
+  assert.equal(blocks.length, 1, 'one permissions block');
+  assert.equal(blocks[0].inline, '', 'permissions are a block, not inline');
+  assert.deepEqual(blocks[0].body, ['contents: read'], 'permissions are exactly contents: read');
+  assert.doesNotMatch(w, /secrets\./, 'the workflow names no secret');
+  assert.equal(w.split('github.token').length - 1, 1, 'github.token appears once, in the provenance step');
+  assert.match(workflowStepBlock(raw, 'Verify lane commit provenance'), /GH_TOKEN: \$\{\{ github\.token \}\}/);
+
+  // One job, on the 2-vCPU-per-minute-doubled Docker runner, with a timeout.
+  const jobNames = [...w.slice(w.indexOf('\njobs:')).matchAll(/^ {2}([a-zA-Z0-9_-]+):\s*$/gm)].map((match) => match[1]);
+  assert.deepEqual(jobNames, ['drift'], 'one job');
+  const job = jobBlock(w, 'drift');
+  assert.match(job, /^ {4}runs-on: depot-ubuntu-24\.04-4$/m);
+  assert.match(job, /^ {4}timeout-minutes: 40$/m);
+
+  // Actions: checkout and setup-node only, each pinned to a full commit SHA.
+  const uses = [...w.matchAll(/^\s*(?:-\s+)?uses:\s*(\S+)/gm)].map((match) => match[1]);
+  assert.deepEqual(uses.map((use) => use.split('@')[0]).sort(), ['actions/checkout', 'actions/setup-node']);
+  for (const use of uses) assert.match(use, /@[0-9a-f]{40}$/, `${use} must be pinned to a full commit SHA`);
+  assert.equal(w.match(/persist-credentials:\s*false/g)?.length, 1, 'checkout keeps no credentials');
+  assert.match(w, /node-version: "26\.5\.1"/);
+  assert.match(w, /package-manager-cache: false/, 'setup-node does not cache');
+  assert.doesNotMatch(w, /^\s*(?:-\s+)?cache:/m);
+  assert.doesNotMatch(w, /upload-artifact|actions\/cache|continue-on-error|uses:\s*["']|^\s*-\s*\{/m);
+  assert.doesNotMatch(w, /^\s*(?:services|container):/m, 'no service container');
+
+  // The image is the docker-compose.e2e.yml pin, by digest, and nothing is published or run.
+  const MONGO_IMAGE = 'mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd';
+  assert.equal(/image:\s*(mongo:\S+)/.exec(read(E2E_COMPOSE))[1], MONGO_IMAGE, 'the mongod is the docker-compose.e2e.yml pin');
+  for (const [image] of w.matchAll(/\bmongo:[^\s"']+/g)) assert.equal(image, MONGO_IMAGE);
+  assert.doesNotMatch(w, /docker run\b/, 'the mongod is never started in a container');
+  for (const line of w.split('\n')) {
+    if (/\bdocker\b/.test(line)) assert.doesNotMatch(line, / -p |--publish/, `no published port: ${line.trim()}`);
+  }
+
+  // Order: hidden code, provenance, npm 12, the install with no lifecycle scripts, the image, the extract, then the check.
+  const order = [
+    'node scripts/check-hidden-code.mjs',
+    'node scripts/check-commit-provenance.mjs',
+    'npm install --global npm@12.0.1',
+    'npm ci --ignore-scripts --include=dev',
+    'docker pull --quiet mongo:',
+    'docker create --name golden-mongod-source',
+    'bin/record.ts --all --check',
+  ];
+  const positions = order.map((needle) => {
+    const at = w.indexOf(needle);
+    assert.notEqual(at, -1, `missing: ${needle}`);
+    return at;
+  });
+  assert.deepEqual([...positions].sort((a, b) => a - b), positions, 'the steps run in the stated order');
+  assert.doesNotMatch(w, /npm ci(?! --ignore-scripts)/, 'every npm ci ignores lifecycle scripts');
+
+  // The extracted binary is the pinned mongod 8.0.28, with the SERVER-121912 tunable.
+  const extract = workflowStepScript(raw, 'Extract mongod 8.0.28 from the pinned image');
+  for (const needle of [
+    'docker cp golden-mongod-source:/usr/bin/mongod "$dir/mongod"',
+    'ldd',
+    'GLIBC_TUNABLES=glibc.pthread.rseq=1',
+    'db version v8.0.28',
+    '::error::',
+    'exit 1',
+    '>> "$GITHUB_STEP_SUMMARY"',
+  ]) {
+    assert.ok(extract.includes(needle), `the extract step must include ${needle}`);
+  }
+  assert.ok(!w.includes('rseq=0'), 'never the rseq=0 tunable');
+
+  // The check: no condition, the recorder's own mode, and the summary; the recorder runs exactly once.
+  const checkStep = 'Re-record every committed golden suite against Nest';
+  assert.doesNotMatch(workflowStepBlock(raw, checkStep), /^ {8}if:/m, 'the check runs on every matching pull request');
+  const checkScript = workflowStepScript(raw, checkStep);
+  assert.ok(checkScript.includes('export GOLDEN_MONGOD_BINARY="$RUNNER_TEMP/golden-mongod/mongod"'));
+  assert.equal(
+    checkScript.split('\n').filter((line) => line.trim() !== '').at(-1),
+    'node packages/api-contract-golden/bin/record.ts --all --check --summary "$GITHUB_STEP_SUMMARY"',
+  );
+  assert.equal(w.match(/bin\/record\.ts/g)?.length, 1, 'the recorder runs exactly once');
+
+  // Cleanup runs last, always, and removes the extracted binary.
+  const cleanup = 'Remove the extracted mongod';
+  assert.equal([...w.matchAll(/^ {6}- name: (.*)$/gm)].map((match) => match[1]).at(-1), cleanup, 'cleanup is the last step');
+  assert.match(workflowStepBlock(raw, cleanup), /^ {8}if: always\(\)$/m);
+  const cleanupScript = workflowStepScript(raw, cleanup);
+  assert.ok(cleanupScript.includes('--filter "name=^golden-mongod-"'));
+  assert.ok(cleanupScript.includes('rm -rf "$RUNNER_TEMP/golden-mongod"'));
+
+  // Expressions only in env, name and group lines.
+  for (const line of w.split('\n')) {
+    if (line.includes('${{')) {
+      assert.match(line, /^\s*(?:-\s+)?(?:[A-Z][A-Z0-9_]*|name|group):\s/, `an expression belongs in an env, name or group line: ${line.trim()}`);
+    }
+  }
+
+  // ci.yml stays lean, and pre-push never records.
+  assert.ok(!stripComments(read(CI)).includes('bin/record.ts'), 'ci.yml never records: it has no mongod');
+  assert.ok(!stripComments(read(PRE_PUSH)).includes('bin/record.ts'), 'pre-push never records');
+
+  // The workflow is listed in the Depot workflows table, with no secret.
+  assert.match(read(DEPOT_WORKFLOWS_README), /^\| `api-golden\.yml` \| [^|\n]+\| [^|\n]+\| none \|$/m);
 });
