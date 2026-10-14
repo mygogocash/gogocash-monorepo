@@ -742,8 +742,14 @@ request once that age passes 5 s. The bridge never reads either column.
   within 1 cluster second of operationTime, and both the batch and the last
   reply that carried an operationTime arrived at most 1 s ago on the bridge
   clock. A group the grouper still holds open is after the high-water mark,
-  so it is not attested; one that stays open longer than about a second
-  stops the heartbeat until it commits. These limits are far tighter than
+  so it is not attested. One that stays open longer than 1 s of bridge
+  clock stops the heartbeat until it commits: `run` records when it first
+  saw the group open (a batch that closed any group closed the one held
+  before it) and attests nothing past that. On an idle primary the last
+  write's group stays open until a later oplog entry passes it, while
+  operationTime stalls at that write, so the lag alone would look caught up
+  (W1 S4a security review M1). A group held open therefore closes the admin
+  gate until it commits; that fails closed. These limits are far tighter than
   the dead-man's 60 s; the two signals are independent, and the dead-man
   keeps its own rules.
 - **Rate.** At most one try per second of bridge clock. A try the store
@@ -758,7 +764,12 @@ request once that age passes 5 s. The bridge never reads either column.
   never a time: the gate compares the database clock with itself, and
   neither Mongo's nor the bridge's clock reaches it. It leaves `updated_at`
   alone. Before it, `run` checks that it still holds the writer lock, as
-  before an apply.
+  before an apply. The database stamps the statement when it arrives, after
+  any wait for a pool connection, so after the write returns `run` applies
+  the evidence rule again on its own clock. If the evidence went stale
+  meanwhile, `clearCaughtUp` sets `caught_up_at` back to NULL for exactly
+  this mark and epoch, and one value-free line says so (W1 S4a security
+  review L1). A stamp therefore never rests on evidence older than 1 s.
 - **Refused and failed.** A refusal (not `STREAMING`, another epoch, an
   older mark) is silent. A failure prints one value-free line, `the
   caught-up heartbeat failed (<ErrorName>)`, and the run goes on: without a
@@ -781,7 +792,8 @@ request once that age passes 5 s. The bridge never reads either column.
   that every Mongo write committed before about H - 3 s is applied: under 2 s
   for comparing whole cluster seconds, under 1 s of evidence age, and the
   write's latency. With the gate's 5 s age, a revoked admin is refused
-  within about 8 s, on any database load.
+  within about 8 s, on any database load and even when the revocation is
+  the last write (its group held open stops the heartbeat within 1 s).
 - **Deploy order.** The schema owner applies `control-schema.sql` (it adds
   both columns) before this version runs, as for every control column
   ([Least privilege](#least-privilege)). On a store without them, every

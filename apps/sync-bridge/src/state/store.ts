@@ -115,6 +115,14 @@ export interface CheckpointStore {
    * updated_at alone, which keeps meaning that the state or the token changed.
    */
   markCaughtUp(through: OplogTs, fence: WriterFence): Promise<boolean>;
+  /**
+   * Clears the heartbeat stamp (caught_up_at) this writer wrote at exactly
+   * `through`, keeping the mark (W1 S4a security review L1). The bridge uses
+   * it when a markCaughtUp finished after its evidence went stale, so a stamp
+   * never rests on stale evidence. True when it cleared; false, writing
+   * nothing, for another writer epoch or another mark (a newer stamp stands).
+   */
+  clearCaughtUp(through: OplogTs, fence: WriterFence): Promise<boolean>;
 }
 
 /**
@@ -498,6 +506,19 @@ export function createCheckpointStore(sql: SqlClient): CheckpointStore {
             AND (caught_up_through IS NULL OR caught_up_through <= $1::bigint)
           RETURNING id`,
         [attested, fence.epoch],
+      );
+      return rows.length === 1;
+    },
+
+    // Only the stamp: the mark stays, so it still never moves back, and the
+    // snapshot reads no heartbeat until the next markCaughtUp stamps again.
+    async clearCaughtUp(through, fence) {
+      const { rows } = await sql.query(
+        `UPDATE sync.checkpoint
+            SET caught_up_at = NULL
+          WHERE id = 1 AND writer_epoch = $2::bigint AND caught_up_through = $1::bigint
+          RETURNING id`,
+        [tsToInt64(through), fence.epoch],
       );
       return rows.length === 1;
     },

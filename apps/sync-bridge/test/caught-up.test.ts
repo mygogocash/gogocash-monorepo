@@ -319,3 +319,25 @@ test("run attests an idle caught-up stream on the database clock under the epoch
   assert.doesNotMatch(first.output + second.output, /SENTINEL/);
   await db.close();
 });
+
+// Security review L1 (W1 S4a): the bridge clears a stamp whose write finished
+// after its evidence went stale. Only this writer's stamp at exactly that mark.
+test("clearCaughtUp nulls only this writer's stamp at exactly that mark, and keeps the mark", async () => {
+  const { db, sql, store } = await fresh();
+  await store.init({ startAt: START, t0: T0 });
+  const epoch = await claim(sql);
+  assert.equal(await store.markCaughtUp(AT, { epoch }), true);
+
+  assert.equal(await store.clearCaughtUp(LATER, { epoch }), false, "another mark: a newer stamp stands");
+  assert.notEqual((await rowOf(sql)).at_us, null);
+  assert.equal(await store.clearCaughtUp(AT, { epoch: epoch + 1n }), false, "another writer epoch");
+  assert.notEqual((await rowOf(sql)).at_us, null);
+
+  assert.equal(await store.clearCaughtUp(AT, { epoch }), true);
+  const row = await rowOf(sql);
+  assert.equal(row.at_us, null, "the snapshot then reads no heartbeat, so the gate refuses");
+  assert.equal(row.through, tsToInt64(AT), "the mark stays, so it still never moves back");
+  assert.equal(await store.markCaughtUp(AT, { epoch }), true, "the next heartbeat stamps again");
+  assert.notEqual((await rowOf(sql)).at_us, null);
+  await db.close();
+});

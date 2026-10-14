@@ -175,6 +175,12 @@ export interface CheckpointStore {
    * writes none (the admin gate then stays closed).
    */
   markCaughtUp?(through: OplogTs, fence: WriterFence): Promise<boolean>;
+  /**
+   * Clears the heartbeat this writer just stamped at `through` (security
+   * review L1): used when its write finished after its evidence went stale.
+   * True when it cleared. Optional, like markCaughtUp.
+   */
+  clearCaughtUp?(through: OplogTs, fence: WriterFence): Promise<boolean>;
 }
 
 /**
@@ -693,6 +699,17 @@ interface CaughtUpCadence {
  * run goes on: without a heartbeat the admin gate closes, so nothing here
  * can open it. A halted, ended or crashed run writes none, so the stamp ages
  * and the gate closes on its own.
+ *
+ * Two rules from the W1 S4a security review keep the stamp honest:
+ * - M1: while the grouper holds a group open for longer than the evidence
+ *   limit (maxEvidenceAgeMs of bridge clock), nothing is attested. On an idle
+ *   primary the last write's group stays open until a later oplog entry
+ *   passes it, and operationTime stalls at that write, so the lag and its
+ *   evidence look fresh while the write is not applied. A group that stays
+ *   open therefore closes the admin gate until it commits; that fails closed.
+ * - L1: the stamp is the database's receipt of the write, after any wait for
+ *   a pool connection. When the write finishes after the evidence went stale,
+ *   the stamp is cleared at once, so it never rests on stale evidence.
  */
 async function attestCaughtUp<Batch, Group>(
   context: Context<Batch, Group>,
@@ -700,10 +717,12 @@ async function attestCaughtUp<Batch, Group>(
   cadence: CaughtUpCadence,
   fence: WriterFence | undefined,
   batchAt: number,
+  openSince: number | null,
 ): Promise<void> {
   const { deps, ports, err } = context;
   if (ports.store.markCaughtUp === undefined || fence === undefined) return;
   const at = deps.now().getTime();
+  if (openSince !== null && !(at - openSince <= CAUGHT_UP_LIMITS.maxEvidenceAgeMs)) return;
   const through = lag.caughtUpThrough(at, batchAt);
   if (through === null) return;
   if (cadence.triedAt !== null && !(at - cadence.triedAt >= CAUGHT_UP_LIMITS.minIntervalMs)) return;
@@ -711,7 +730,12 @@ async function attestCaughtUp<Batch, Group>(
   ensureWriter(ports);
   cadence.triedAt = at;
   try {
-    await ports.store.markCaughtUp(through, fence);
+    const wrote = await ports.store.markCaughtUp(through, fence);
+    // The evidence rule again, on the clock after the write returned.
+    if (wrote && lag.caughtUpThrough(deps.now().getTime(), batchAt) === null) {
+      await ports.store.clearCaughtUp?.(through, fence);
+      err("the caught-up heartbeat outlived its evidence and was cleared");
+    }
   } catch (error) {
     err(`the caught-up heartbeat failed (${errorName(error)})`);
   }
@@ -864,6 +888,10 @@ async function onePass<Batch, Group>(
     const grouper = ports.grouper(state.t0);
     // A new stream: its position is learnt again from its own replies.
     lag.restart();
+    // When the group the grouper holds open was first seen open, on the
+    // bridge clock (security review M1). The grouper holds at most one: a
+    // batch that closed any group closed the one held before it.
+    let openSince: number | null = null;
     // An idle stream still yields a batch per getMore (about a second), so a
     // lost lock is acted on within one batch even when nothing is written.
     for await (const batch of ports.stream(start)) {
@@ -898,7 +926,9 @@ async function onePass<Batch, Group>(
       }
       // Everything this batch let the high-water mark reach is committed:
       // attest it on the database clock when caught up (W1 S4a).
-      await attestCaughtUp(context, lag, caughtUp, fence, batchAt);
+      if (!grouper.open) openSince = null;
+      else if (closed.length > 0 || openSince === null) openSince = batchAt;
+      await attestCaughtUp(context, lag, caughtUp, fence, batchAt, openSince);
       const report = lag.reportDue(deps.now().getTime());
       if (report !== null) out(lagReportLine(lag, report));
       startChecks(context, checks, start, deps.now().getTime());
