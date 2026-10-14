@@ -31,15 +31,30 @@ node packages/api-contract-golden/bin/record.ts --suite apps/customer-api/test/g
 node packages/api-contract-golden/bin/record.ts --suite apps/customer-api/test/golden/countries.suite.ts --out apps/customer-api/test/golden/countries.golden.json --check
 ```
 
-A recording takes about a minute, so run it in the background and read its output file:
+A recording takes 10–15 s per suite on the founder's Mac (all 19 in about 4 min, 2026-10-14); allow more on a CI runner. Run a long one in the background and read its output file:
 
 1. Start the replica set, then start the API on it (`src/record/mongod.ts`, `src/record/nest.ts`).
 2. Wait for `/health/ready`. Then wait until the boot seeders stop writing: the database's `dbHash` must stay unchanged for one second.
 3. Record each scenario twice (`src/record/recorder.ts`).
 
-`--check` records the suite again and exits 1 when the committed fixture differs. Review the diff of every re-recorded fixture: the diff is Nest's behaviour changing.
+`--check` records the suite again and compares the result with the committed fixture. Exit codes:
+
+- **0**: the fixture matches a fresh recording.
+- **1**: DRIFT. Each difference prints as a `golden: drift:` line, naming the scenario, the exchange and what differs, followed by the fixture's path.
+- **2**: a usage error, or a committed fixture that is missing or is not a golden fixture. Nothing is recorded.
+- **3**: the recording itself failed, for example because no mongod 8.0.28 was found.
+
+Review the diff of every re-recorded fixture: the diff is Nest's behaviour changing.
 
 CI does not record anything, because it has no mongod. It runs the replay specs. Re-record a fixture when a change to `apps/api` changes an answer the fixture holds.
+
+### Checking every suite
+
+`record.ts --all --check` re-records every committed suite (`apps/*/test/golden/*.suite.ts`) in check mode, one after another. It prints one `golden-check: PASS|DRIFT|ERROR` line per fixture. `--summary <file>` appends a Markdown table to that file, which is how CI fills its step summary. `--all --list` prints each suite and its fixture, tab-separated, and records nothing.
+
+Exit codes: **0** when every fixture matches; **1** when any fixture drifts, even if another check could not run; **2** when the suites and fixtures cannot be listed or do not pair up; **3** when the mongod preflight fails, or when a check errors and no fixture drifts.
+
+Each suite has 5 minutes. A suite that runs longer is killed and reported as `ERROR (signal SIGKILL)`. A killed suite may leave its loopback mongod and API process running, holding only a loopback port and a temporary dbpath, until the machine or runner ends. Stop them by hand when that happens.
 
 ## Determinism
 
