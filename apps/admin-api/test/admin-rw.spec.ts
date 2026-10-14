@@ -221,7 +221,7 @@ describe("the eight W1 S2 reads, served as admin_rw over the owner hand-off (W1 
     }, 60_000);
   }
 
-  it("/admin/landing-rails?market=TH, once the rail's offer is stored: the offer lookup finds it as admin_rw, so the route answers its pinned 503", async () => {
+  it("/admin/landing-rails?market=TH, once the rail's offer is stored: the offer lookup finds it as admin_rw, and the hydrated Offer is served (W1 S2b)", async () => {
     await database.load("offers", { _id: new ObjectId(OFFER), offer_name: "Synthetic offer", commission_store: 5, createdAt: AT, __v: new Int32(0) });
     await database.bridgeGroup();
     const before = worker.statements.length;
@@ -230,14 +230,15 @@ describe("the eight W1 S2 reads, served as admin_rw over the owner hand-off (W1 
       const nowMs = Date.now();
       const path = "/admin/landing-rails?market=TH";
       const response = await callAdmin({ routes: ROUTES, sql: worker, nowMs, path, init: { headers: bearer({ sub: HQ_VIEWER }, nowMs) } });
-      // A found Offer answers 503 until the Offer serializer lands (src/w1/landing-rails.ts, OFFERS_NOT_PORTED).
-      expect(response.status, response.text).toBe(503);
-      expect(JSON.parse(response.text)).toMatchObject({ statusCode: 503, message: "Service Unavailable" });
-      expect(logged.mock.calls.map((args) => args.map(String).join(" "))).toContain("landing_rails_unportable offer-json-not-ported");
+      // Since W1 S2b the serializer prints a found Offer as Nest does (src/w1/offer-json.ts).
+      expect(response.status, response.text).toBe(200);
+      expect(response.text).toContain(OFFER);
+      expect(response.text).toContain("Synthetic offer");
+      expect(logged.mock.calls.map((args) => args.map(String).join(" ")).filter((line) => line.includes("landing_rails_unportable"))).toEqual([]);
     } finally {
       logged.mockRestore();
     }
-    expect(worker.statements.slice(before)).toEqual([ADMIN_SESSION_SNAPSHOT_QUERY, W1_READS.landingRailsByMarket.call, W1_READS.offersAnyId.call]);
+    expect(worker.statements.slice(before)).toEqual([ADMIN_SESSION_SNAPSHOT_QUERY, W1_READS.landingRailsByMarket.call, W1_READS.offersByIds.call]);
   }, 60_000);
 
   it("sent every W1 read's call as admin_rw, and the database refused none of them", () => {
