@@ -21,7 +21,7 @@ import {
   generateAdminDefinerOwnerSql,
   spliceAdminDefinerGrantSql,
 } from "../src/roles/admin-definer-grants.ts";
-import type { DefinerFunction } from "../src/roles/definers.ts";
+import { DEFINER_SEARCH_PATH, type DefinerFunction } from "../src/roles/definers.ts";
 import {
   diffRoles,
   parseProviderRoles,
@@ -59,6 +59,8 @@ const OWNER_GRANTS = functionOwnerGrantManifest();
 const RELATIONS = Object.keys(OWNER_GRANTS.columns);
 const ours = (row: { readonly grantee: string }) => row.grantee === "admin_rw" || row.grantee === OWNER;
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const ENTRY = ENTRY_POINTS[0]!.signature;
+const HELPER = OWNED.find((fn) => !fn.definer)!.signature;
 
 /** The bridge's SqlClient contract over PGlite (as test/definer-reads.pglite.spec.ts). */
 function bridgeClient(db: PGlite): SqlClient {
@@ -98,6 +100,9 @@ function statementsOf(code: string): string[] {
   out.push(current);
   return out.map((statement) => statement.replace(/\s+/g, " ").trim()).filter(Boolean);
 }
+
+/** The hand-off's closing check, on its own: the DO block that raises (empty when the file has none). */
+const CHECK = statementsOf(OWNER_SQL.replace(/--[^\n]*/g, "")).find((statement) => statement.startsWith("DO $$") && statement.includes("RAISE EXCEPTION")) ?? "";
 
 // psql turns the COMMIT after a failed statement into a rollback; PGlite stops
 // at the error and leaves the transaction open, so close it here.
@@ -312,27 +317,34 @@ describe("the generated artefacts (src/roles/admin-definer-grants.ts)", () => {
     const statements = statementsOf(code);
     expect(statements).toEqual([
       "BEGIN",
-      `GRANT ${OWNER} TO CURRENT_USER WITH INHERIT FALSE, SET TRUE`,
+      `GRANT ${OWNER} TO CURRENT_USER WITH INHERIT TRUE, SET TRUE`,
       expect.stringMatching(/^DO \$\$ BEGIN .* END \$\$$/),
       `REVOKE ${OWNER} FROM CURRENT_USER`,
+      expect.stringMatching(/^DO \$\$ DECLARE .* END \$\$$/),
       "COMMIT",
     ]);
     const body = statements[2]!;
-    const withoutGrantExecute = code.replace(/\bGRANT EXECUTE ON FUNCTION\b/g, "");
+    // The closing check names the privilege it tests; no statement is built from text.
+    const withoutPrivilegeNames = code
+      .replace(/\bGRANT EXECUTE ON FUNCTION\b/g, "")
+      .replace(/\bhas_function_privilege\('public', p\.oid, 'EXECUTE'\)/g, "");
     for (const forbidden of [/\bEXECUTE\b/i, /\bformat\s*\(/i, /\bADMIN\b/i, /\bSET\s+ROLE\b/i, /\bSECURITY\b/i, /\bPASSWORD\b/i, /\bDROP\b/i]) {
-      expect(withoutGrantExecute, String(forbidden)).not.toMatch(forbidden);
+      expect(withoutPrivilegeNames, String(forbidden)).not.toMatch(forbidden);
     }
     for (const fn of OWNED) {
       const schema = fn.signature.split(".")[0]!;
       const sig = escape(fn.signature);
       const unit = new RegExp(
         [
-          `IF to_regprocedure\\('${sig}'\\) IS NOT NULL AND \\(SELECT p\\.proowner .*? <> \\(SELECT r\\.oid FROM pg_catalog\\.pg_roles AS r WHERE r\\.rolname = '${OWNER}'\\) THEN`,
+          `IF to_regprocedure\\('${sig}'\\) IS NOT NULL THEN`,
           `REVOKE ALL ON FUNCTION ${sig} FROM PUBLIC;`,
+          `IF \\(SELECT p\\.proowner FROM pg_catalog\\.pg_proc AS p WHERE p\\.oid = to_regprocedure\\('${sig}'\\)\\)`,
+          `<> \\(SELECT r\\.oid FROM pg_catalog\\.pg_roles AS r WHERE r\\.rolname = '${OWNER}'\\) THEN`,
           ...fn.callers.map((caller) => `GRANT EXECUTE ON FUNCTION ${sig} TO ${caller};`),
           `GRANT CREATE ON SCHEMA ${schema} TO ${OWNER};`,
           `ALTER FUNCTION ${sig} OWNER TO ${OWNER};`,
           `REVOKE CREATE ON SCHEMA ${schema} FROM ${OWNER};`,
+          "END IF;",
           "END IF;",
         ].join(" "),
         "g",
@@ -340,9 +352,17 @@ describe("the generated artefacts (src/roles/admin-definer-grants.ts)", () => {
       expect(body.match(unit), fn.signature).toHaveLength(1);
       expect(body.split(`ALTER FUNCTION ${fn.signature} OWNER TO`).length - 1, fn.signature).toBe(1);
     }
+    expect(body.match(/REVOKE ALL ON FUNCTION /g)).toHaveLength(OWNED.length);
     expect(body.match(/ALTER FUNCTION /g)).toHaveLength(OWNED.length);
     expect(body.match(/GRANT CREATE ON SCHEMA /g)).toHaveLength(OWNED.length);
     expect(body.match(/REVOKE CREATE ON SCHEMA /g)).toHaveLength(OWNED.length);
+  });
+
+  it("close with a check that lists every owned function once, with its declared prosecdef", () => {
+    expect(CHECK).toMatch(/RAISE EXCEPTION/);
+    for (const fn of OWNED) expect(CHECK.split(`('${fn.signature}', ${fn.definer})`).length - 1, fn.signature).toBe(1);
+    expect(CHECK.match(/\('[^']*', (?:true|false)\)/g)).toHaveLength(OWNED.length);
+    expect(CHECK).toContain(`ARRAY['search_path=${DEFINER_SEARCH_PATH}']`);
   });
 
   it("refuse declarations the grants cannot express exactly", () => {
@@ -535,6 +555,94 @@ describe("the hand-off of a function the non-superuser creator cannot act for", 
     });
     expect(await catalog(db)).toEqual(before);
     expect(ownerOf(before, ENTRY_POINTS[0]!.signature)).toBe("etl_loader");
+  });
+});
+
+// The hand-off ends with a check of what it promises, over every declared
+// function that exists: admin_fn_owner owns it, PUBLIC cannot EXECUTE it, its
+// prosecdef is as declared, and an entry point pins exactly the declared
+// search_path. Any other state raises, so the whole file rolls back. Each
+// test drifts one function as the bootstrap superuser, applies the file as
+// the non-superuser creator the way psql does, and leaves the state it found.
+describe("the hand-off's closing check, with the non-superuser creator applying the file", () => {
+  let built: Built;
+
+  beforeAll(async () => {
+    built = await build("creator", ROLES_SQL, OWNER_SQL);
+  }, 120_000);
+
+  afterAll(async () => {
+    await built?.db.close();
+  });
+
+  const runCheck = () => as(built.db, CREATOR, () => apply(built.db, `${CHECK};`));
+  const handOff = () => as(built.db, CREATOR, () => applyAsPsql(built.db, OWNER_SQL));
+  const publicExecutes = async (signature: string) =>
+    (await built.db.query<{ execute: boolean }>(`SELECT has_function_privilege('public', $1, 'EXECUTE') AS execute`, [signature])).rows[0]!.execute;
+  const raised = (fault: string) => ({ code: "P0001", message: expect.stringContaining(fault) });
+
+  it("passes on the normal apply", async () => {
+    expect(CHECK).toMatch(/RAISE EXCEPTION/);
+    await expect(runCheck()).resolves.toBeUndefined();
+    expect(await catalog(built.db)).toEqual(built.second);
+  });
+
+  it("raises when admin_fn_owner does not own a function, and the hand-off gives it back", async () => {
+    await built.db.exec(`ALTER FUNCTION ${ENTRY} OWNER TO ${CREATOR}`);
+    await expect(runCheck()).rejects.toMatchObject(raised(`${ENTRY} (owned by ${CREATOR})`));
+    await handOff();
+    await expect(runCheck()).resolves.toBeUndefined();
+    expect(await catalog(built.db)).toEqual(built.second);
+  });
+
+  it("revokes PUBLIC's EXECUTE from every owned function when applied again, and raises while PUBLIC holds it", async () => {
+    const grantPublic = (signature: string) => built.db.exec(`GRANT EXECUTE ON FUNCTION ${signature} TO PUBLIC`);
+    for (const fn of OWNED) await grantPublic(fn.signature);
+    for (const fn of OWNED) expect(await publicExecutes(fn.signature), fn.signature).toBe(true);
+    await handOff();
+    for (const fn of OWNED) expect(await publicExecutes(fn.signature), fn.signature).toBe(false);
+    expect(await catalog(built.db)).toEqual(built.second);
+    await grantPublic(ENTRY);
+    await expect(runCheck()).rejects.toMatchObject(raised(`${ENTRY} (PUBLIC may call it)`));
+    await handOff();
+    await expect(runCheck()).resolves.toBeUndefined();
+    expect(await catalog(built.db)).toEqual(built.second);
+  });
+
+  it("names a declared function that does not exist yet in a WARNING, its only notice, and commits the rest", async () => {
+    const absent: DefinerFunction = { signature: "app_config.countries__not_created_yet(text)", definer: true, callers: ["admin_rw"], probe: ["TH"], reads: {} };
+    const notices: string[] = [];
+    await as(built.db, CREATOR, () =>
+      built.db.exec(generateAdminDefinerOwnerSql([...OWNED, absent]), { onNotice: (notice) => notices.push(`${notice.severity}: ${notice.message}`) }),
+    );
+    expect(notices).toEqual([`WARNING: ${OWNER} hand-off: not created yet, so not handed off: ${absent.signature}`]);
+    expect(await catalog(built.db)).toEqual(built.second);
+  });
+
+  it.each([
+    { what: "an entry point is not SECURITY DEFINER", signature: ENTRY, drift: "SECURITY INVOKER", fault: "prosecdef false", restore: "SECURITY DEFINER" },
+    { what: "the helper is SECURITY DEFINER", signature: HELPER, drift: "SECURITY DEFINER", fault: "prosecdef true", restore: "SECURITY INVOKER" },
+    {
+      what: "an entry point pins another search_path",
+      signature: ENTRY,
+      drift: "SET search_path = public, pg_catalog",
+      fault: `proconfig {"search_path=public, pg_catalog"}`,
+      restore: `SET search_path = ${DEFINER_SEARCH_PATH}`,
+    },
+    { what: "an entry point pins no search_path", signature: ENTRY, drift: "RESET search_path", fault: "proconfig unset", restore: `SET search_path = ${DEFINER_SEARCH_PATH}` },
+  ])("raises when $what, and psql rolls the whole file back", async ({ signature, drift, fault, restore }) => {
+    // A PUBLIC grant on another function, which the file revokes before its check: the rollback keeps it.
+    const other = ENTRY_POINTS[1]!.signature;
+    await built.db.exec(`GRANT EXECUTE ON FUNCTION ${other} TO PUBLIC; ALTER FUNCTION ${signature} ${drift}`);
+    const before = await catalog(built.db);
+    await expect(handOff()).rejects.toMatchObject(raised(`${signature} (${fault})`));
+    expect(await catalog(built.db)).toEqual(before);
+    expect(await publicExecutes(other)).toBe(true);
+    await built.db.exec(`ALTER FUNCTION ${signature} ${restore}`);
+    await handOff();
+    expect(await publicExecutes(other)).toBe(false);
+    await expect(runCheck()).resolves.toBeUndefined();
+    expect(await catalog(built.db)).toEqual(built.second);
   });
 });
 

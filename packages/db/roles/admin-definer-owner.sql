@@ -11,199 +11,272 @@
 -- Apply as the provider default role, in one transaction, after the D1
 -- draft, etl-load-close.sql and roles.sql, for example
 -- `psql -v ON_ERROR_STOP=1 -f admin-definer-owner.sql`, then run the role
--- diff. It is safe to apply again: a function admin_fn_owner already owns is
--- left alone, and a missing one is skipped.
+-- diff. It is safe to apply again: PUBLIC loses EXECUTE on every function
+-- each time, a function admin_fn_owner already owns keeps its owner, and a
+-- missing one is skipped with a WARNING.
 --
--- For each function the owner does not own yet: PUBLIC loses EXECUTE, its
--- callers get EXECUTE, and ALTER FUNCTION ... OWNER TO moves the function
--- and its ACL to the owner. A non-superuser may do that only if it can SET
--- ROLE to the new owner and the owner has CREATE on the function's schema,
--- and the provider default role holds ADMIN, not SET, on the roles it
--- created. So this file grants the applier SET (never ADMIN, which it
--- cannot grant back to itself: 0LP01) and the owner CREATE on the schema
--- only around each ALTER, and revokes both before COMMIT: the applier's
--- membership and every schema ACL end as they began. A function owned by a
--- role the applier cannot act for fails the whole file (42501). No dynamic
--- SQL.
+-- For each function the owner does not own yet: its callers get EXECUTE,
+-- and ALTER FUNCTION ... OWNER TO moves the function and its ACL to the
+-- owner. A non-superuser may do that only if it can SET ROLE to the new
+-- owner and the owner has CREATE on the function's schema, and the provider
+-- default role holds ADMIN, not SET, on the roles it created. So this file
+-- grants the applier SET and INHERIT (never ADMIN, which it cannot grant
+-- back to itself: 0LP01) and the owner CREATE on the schema only around
+-- each ALTER, and revokes both before COMMIT: the applier's membership and
+-- every schema ACL end as they began. INHERIT lets the applier revoke, as
+-- the owner, PUBLIC's EXECUTE on a function the owner already holds. A
+-- function owned by a role the applier cannot act for fails the whole file
+-- (42501).
+--
+-- Last, before COMMIT, a check reads back every declared function that
+-- exists: owned by admin_fn_owner, no EXECUTE for PUBLIC, SECURITY DEFINER
+-- exactly as declared, and an entry point's proconfig exactly
+-- search_path=pg_catalog, pg_temp. Any other state raises, and the whole file
+-- rolls back. No dynamic SQL: every name is a literal from the declarations.
 
 BEGIN;
 
-GRANT admin_fn_owner TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;
+GRANT admin_fn_owner TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 
 DO $$
 BEGIN
-  IF to_regprocedure('identity.admin_session_snapshot(text)') IS NOT NULL
-     AND (SELECT p.proowner FROM pg_catalog.pg_proc AS p
-           WHERE p.oid = to_regprocedure('identity.admin_session_snapshot(text)'))
-         <> (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = 'admin_fn_owner') THEN
+  IF to_regprocedure('identity.admin_session_snapshot(text)') IS NOT NULL THEN
     REVOKE ALL ON FUNCTION identity.admin_session_snapshot(text) FROM PUBLIC;
-    GRANT EXECUTE ON FUNCTION identity.admin_session_snapshot(text) TO admin_rw;
-    GRANT CREATE ON SCHEMA identity TO admin_fn_owner;
-    ALTER FUNCTION identity.admin_session_snapshot(text) OWNER TO admin_fn_owner;
-    REVOKE CREATE ON SCHEMA identity FROM admin_fn_owner;
+    IF (SELECT p.proowner FROM pg_catalog.pg_proc AS p
+         WHERE p.oid = to_regprocedure('identity.admin_session_snapshot(text)'))
+       <> (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = 'admin_fn_owner') THEN
+      GRANT EXECUTE ON FUNCTION identity.admin_session_snapshot(text) TO admin_rw;
+      GRANT CREATE ON SCHEMA identity TO admin_fn_owner;
+      ALTER FUNCTION identity.admin_session_snapshot(text) OWNER TO admin_fn_owner;
+      REVOKE CREATE ON SCHEMA identity FROM admin_fn_owner;
+    END IF;
   END IF;
-  IF to_regprocedure('identity.admin_session__envelope_has_extras(bytea)') IS NOT NULL
-     AND (SELECT p.proowner FROM pg_catalog.pg_proc AS p
-           WHERE p.oid = to_regprocedure('identity.admin_session__envelope_has_extras(bytea)'))
-         <> (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = 'admin_fn_owner') THEN
+  IF to_regprocedure('identity.admin_session__envelope_has_extras(bytea)') IS NOT NULL THEN
     REVOKE ALL ON FUNCTION identity.admin_session__envelope_has_extras(bytea) FROM PUBLIC;
-    GRANT CREATE ON SCHEMA identity TO admin_fn_owner;
-    ALTER FUNCTION identity.admin_session__envelope_has_extras(bytea) OWNER TO admin_fn_owner;
-    REVOKE CREATE ON SCHEMA identity FROM admin_fn_owner;
+    IF (SELECT p.proowner FROM pg_catalog.pg_proc AS p
+         WHERE p.oid = to_regprocedure('identity.admin_session__envelope_has_extras(bytea)'))
+       <> (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = 'admin_fn_owner') THEN
+      GRANT CREATE ON SCHEMA identity TO admin_fn_owner;
+      ALTER FUNCTION identity.admin_session__envelope_has_extras(bytea) OWNER TO admin_fn_owner;
+      REVOKE CREATE ON SCHEMA identity FROM admin_fn_owner;
+    END IF;
   END IF;
-  IF to_regprocedure('app_config.countries__list()') IS NOT NULL
-     AND (SELECT p.proowner FROM pg_catalog.pg_proc AS p
-           WHERE p.oid = to_regprocedure('app_config.countries__list()'))
-         <> (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = 'admin_fn_owner') THEN
+  IF to_regprocedure('app_config.countries__list()') IS NOT NULL THEN
     REVOKE ALL ON FUNCTION app_config.countries__list() FROM PUBLIC;
-    GRANT EXECUTE ON FUNCTION app_config.countries__list() TO admin_rw;
-    GRANT CREATE ON SCHEMA app_config TO admin_fn_owner;
-    ALTER FUNCTION app_config.countries__list() OWNER TO admin_fn_owner;
-    REVOKE CREATE ON SCHEMA app_config FROM admin_fn_owner;
+    IF (SELECT p.proowner FROM pg_catalog.pg_proc AS p
+         WHERE p.oid = to_regprocedure('app_config.countries__list()'))
+       <> (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = 'admin_fn_owner') THEN
+      GRANT EXECUTE ON FUNCTION app_config.countries__list() TO admin_rw;
+      GRANT CREATE ON SCHEMA app_config TO admin_fn_owner;
+      ALTER FUNCTION app_config.countries__list() OWNER TO admin_fn_owner;
+      REVOKE CREATE ON SCHEMA app_config FROM admin_fn_owner;
+    END IF;
   END IF;
-  IF to_regprocedure('app_config.countries__registry()') IS NOT NULL
-     AND (SELECT p.proowner FROM pg_catalog.pg_proc AS p
-           WHERE p.oid = to_regprocedure('app_config.countries__registry()'))
-         <> (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = 'admin_fn_owner') THEN
+  IF to_regprocedure('app_config.countries__registry()') IS NOT NULL THEN
     REVOKE ALL ON FUNCTION app_config.countries__registry() FROM PUBLIC;
-    GRANT EXECUTE ON FUNCTION app_config.countries__registry() TO admin_rw;
-    GRANT CREATE ON SCHEMA app_config TO admin_fn_owner;
-    ALTER FUNCTION app_config.countries__registry() OWNER TO admin_fn_owner;
-    REVOKE CREATE ON SCHEMA app_config FROM admin_fn_owner;
+    IF (SELECT p.proowner FROM pg_catalog.pg_proc AS p
+         WHERE p.oid = to_regprocedure('app_config.countries__registry()'))
+       <> (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = 'admin_fn_owner') THEN
+      GRANT EXECUTE ON FUNCTION app_config.countries__registry() TO admin_rw;
+      GRANT CREATE ON SCHEMA app_config TO admin_fn_owner;
+      ALTER FUNCTION app_config.countries__registry() OWNER TO admin_fn_owner;
+      REVOKE CREATE ON SCHEMA app_config FROM admin_fn_owner;
+    END IF;
   END IF;
-  IF to_regprocedure('app_config.countries__registered_codes()') IS NOT NULL
-     AND (SELECT p.proowner FROM pg_catalog.pg_proc AS p
-           WHERE p.oid = to_regprocedure('app_config.countries__registered_codes()'))
-         <> (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = 'admin_fn_owner') THEN
+  IF to_regprocedure('app_config.countries__registered_codes()') IS NOT NULL THEN
     REVOKE ALL ON FUNCTION app_config.countries__registered_codes() FROM PUBLIC;
-    GRANT EXECUTE ON FUNCTION app_config.countries__registered_codes() TO admin_rw;
-    GRANT CREATE ON SCHEMA app_config TO admin_fn_owner;
-    ALTER FUNCTION app_config.countries__registered_codes() OWNER TO admin_fn_owner;
-    REVOKE CREATE ON SCHEMA app_config FROM admin_fn_owner;
+    IF (SELECT p.proowner FROM pg_catalog.pg_proc AS p
+         WHERE p.oid = to_regprocedure('app_config.countries__registered_codes()'))
+       <> (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = 'admin_fn_owner') THEN
+      GRANT EXECUTE ON FUNCTION app_config.countries__registered_codes() TO admin_rw;
+      GRANT CREATE ON SCHEMA app_config TO admin_fn_owner;
+      ALTER FUNCTION app_config.countries__registered_codes() OWNER TO admin_fn_owner;
+      REVOKE CREATE ON SCHEMA app_config FROM admin_fn_owner;
+    END IF;
   END IF;
-  IF to_regprocedure('app_config.market_home_layout__read_market(text)') IS NOT NULL
-     AND (SELECT p.proowner FROM pg_catalog.pg_proc AS p
-           WHERE p.oid = to_regprocedure('app_config.market_home_layout__read_market(text)'))
-         <> (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = 'admin_fn_owner') THEN
+  IF to_regprocedure('app_config.market_home_layout__read_market(text)') IS NOT NULL THEN
     REVOKE ALL ON FUNCTION app_config.market_home_layout__read_market(text) FROM PUBLIC;
-    GRANT EXECUTE ON FUNCTION app_config.market_home_layout__read_market(text) TO admin_rw;
-    GRANT CREATE ON SCHEMA app_config TO admin_fn_owner;
-    ALTER FUNCTION app_config.market_home_layout__read_market(text) OWNER TO admin_fn_owner;
-    REVOKE CREATE ON SCHEMA app_config FROM admin_fn_owner;
+    IF (SELECT p.proowner FROM pg_catalog.pg_proc AS p
+         WHERE p.oid = to_regprocedure('app_config.market_home_layout__read_market(text)'))
+       <> (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = 'admin_fn_owner') THEN
+      GRANT EXECUTE ON FUNCTION app_config.market_home_layout__read_market(text) TO admin_rw;
+      GRANT CREATE ON SCHEMA app_config TO admin_fn_owner;
+      ALTER FUNCTION app_config.market_home_layout__read_market(text) OWNER TO admin_fn_owner;
+      REVOKE CREATE ON SCHEMA app_config FROM admin_fn_owner;
+    END IF;
   END IF;
-  IF to_regprocedure('app_config.auth_provider_availability__rows()') IS NOT NULL
-     AND (SELECT p.proowner FROM pg_catalog.pg_proc AS p
-           WHERE p.oid = to_regprocedure('app_config.auth_provider_availability__rows()'))
-         <> (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = 'admin_fn_owner') THEN
+  IF to_regprocedure('app_config.auth_provider_availability__rows()') IS NOT NULL THEN
     REVOKE ALL ON FUNCTION app_config.auth_provider_availability__rows() FROM PUBLIC;
-    GRANT EXECUTE ON FUNCTION app_config.auth_provider_availability__rows() TO admin_rw;
-    GRANT CREATE ON SCHEMA app_config TO admin_fn_owner;
-    ALTER FUNCTION app_config.auth_provider_availability__rows() OWNER TO admin_fn_owner;
-    REVOKE CREATE ON SCHEMA app_config FROM admin_fn_owner;
+    IF (SELECT p.proowner FROM pg_catalog.pg_proc AS p
+         WHERE p.oid = to_regprocedure('app_config.auth_provider_availability__rows()'))
+       <> (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = 'admin_fn_owner') THEN
+      GRANT EXECUTE ON FUNCTION app_config.auth_provider_availability__rows() TO admin_rw;
+      GRANT CREATE ON SCHEMA app_config TO admin_fn_owner;
+      ALTER FUNCTION app_config.auth_provider_availability__rows() OWNER TO admin_fn_owner;
+      REVOKE CREATE ON SCHEMA app_config FROM admin_fn_owner;
+    END IF;
   END IF;
-  IF to_regprocedure('app_config.app_open_popup_sets__find_by_market(text)') IS NOT NULL
-     AND (SELECT p.proowner FROM pg_catalog.pg_proc AS p
-           WHERE p.oid = to_regprocedure('app_config.app_open_popup_sets__find_by_market(text)'))
-         <> (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = 'admin_fn_owner') THEN
+  IF to_regprocedure('app_config.app_open_popup_sets__find_by_market(text)') IS NOT NULL THEN
     REVOKE ALL ON FUNCTION app_config.app_open_popup_sets__find_by_market(text) FROM PUBLIC;
-    GRANT EXECUTE ON FUNCTION app_config.app_open_popup_sets__find_by_market(text) TO admin_rw;
-    GRANT CREATE ON SCHEMA app_config TO admin_fn_owner;
-    ALTER FUNCTION app_config.app_open_popup_sets__find_by_market(text) OWNER TO admin_fn_owner;
-    REVOKE CREATE ON SCHEMA app_config FROM admin_fn_owner;
+    IF (SELECT p.proowner FROM pg_catalog.pg_proc AS p
+         WHERE p.oid = to_regprocedure('app_config.app_open_popup_sets__find_by_market(text)'))
+       <> (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = 'admin_fn_owner') THEN
+      GRANT EXECUTE ON FUNCTION app_config.app_open_popup_sets__find_by_market(text) TO admin_rw;
+      GRANT CREATE ON SCHEMA app_config TO admin_fn_owner;
+      ALTER FUNCTION app_config.app_open_popup_sets__find_by_market(text) OWNER TO admin_fn_owner;
+      REVOKE CREATE ON SCHEMA app_config FROM admin_fn_owner;
+    END IF;
   END IF;
-  IF to_regprocedure('app_config.app_open_popup_sets__find_by_key(text)') IS NOT NULL
-     AND (SELECT p.proowner FROM pg_catalog.pg_proc AS p
-           WHERE p.oid = to_regprocedure('app_config.app_open_popup_sets__find_by_key(text)'))
-         <> (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = 'admin_fn_owner') THEN
+  IF to_regprocedure('app_config.app_open_popup_sets__find_by_key(text)') IS NOT NULL THEN
     REVOKE ALL ON FUNCTION app_config.app_open_popup_sets__find_by_key(text) FROM PUBLIC;
-    GRANT EXECUTE ON FUNCTION app_config.app_open_popup_sets__find_by_key(text) TO admin_rw;
-    GRANT CREATE ON SCHEMA app_config TO admin_fn_owner;
-    ALTER FUNCTION app_config.app_open_popup_sets__find_by_key(text) OWNER TO admin_fn_owner;
-    REVOKE CREATE ON SCHEMA app_config FROM admin_fn_owner;
+    IF (SELECT p.proowner FROM pg_catalog.pg_proc AS p
+         WHERE p.oid = to_regprocedure('app_config.app_open_popup_sets__find_by_key(text)'))
+       <> (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = 'admin_fn_owner') THEN
+      GRANT EXECUTE ON FUNCTION app_config.app_open_popup_sets__find_by_key(text) TO admin_rw;
+      GRANT CREATE ON SCHEMA app_config TO admin_fn_owner;
+      ALTER FUNCTION app_config.app_open_popup_sets__find_by_key(text) OWNER TO admin_fn_owner;
+      REVOKE CREATE ON SCHEMA app_config FROM admin_fn_owner;
+    END IF;
   END IF;
-  IF to_regprocedure('app_config.floating_widget_sets__find_by_key(text)') IS NOT NULL
-     AND (SELECT p.proowner FROM pg_catalog.pg_proc AS p
-           WHERE p.oid = to_regprocedure('app_config.floating_widget_sets__find_by_key(text)'))
-         <> (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = 'admin_fn_owner') THEN
+  IF to_regprocedure('app_config.floating_widget_sets__find_by_key(text)') IS NOT NULL THEN
     REVOKE ALL ON FUNCTION app_config.floating_widget_sets__find_by_key(text) FROM PUBLIC;
-    GRANT EXECUTE ON FUNCTION app_config.floating_widget_sets__find_by_key(text) TO admin_rw;
-    GRANT CREATE ON SCHEMA app_config TO admin_fn_owner;
-    ALTER FUNCTION app_config.floating_widget_sets__find_by_key(text) OWNER TO admin_fn_owner;
-    REVOKE CREATE ON SCHEMA app_config FROM admin_fn_owner;
+    IF (SELECT p.proowner FROM pg_catalog.pg_proc AS p
+         WHERE p.oid = to_regprocedure('app_config.floating_widget_sets__find_by_key(text)'))
+       <> (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = 'admin_fn_owner') THEN
+      GRANT EXECUTE ON FUNCTION app_config.floating_widget_sets__find_by_key(text) TO admin_rw;
+      GRANT CREATE ON SCHEMA app_config TO admin_fn_owner;
+      ALTER FUNCTION app_config.floating_widget_sets__find_by_key(text) OWNER TO admin_fn_owner;
+      REVOKE CREATE ON SCHEMA app_config FROM admin_fn_owner;
+    END IF;
   END IF;
-  IF to_regprocedure('app_config.market_app_chrome__admin_rows()') IS NOT NULL
-     AND (SELECT p.proowner FROM pg_catalog.pg_proc AS p
-           WHERE p.oid = to_regprocedure('app_config.market_app_chrome__admin_rows()'))
-         <> (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = 'admin_fn_owner') THEN
+  IF to_regprocedure('app_config.market_app_chrome__admin_rows()') IS NOT NULL THEN
     REVOKE ALL ON FUNCTION app_config.market_app_chrome__admin_rows() FROM PUBLIC;
-    GRANT EXECUTE ON FUNCTION app_config.market_app_chrome__admin_rows() TO admin_rw;
-    GRANT CREATE ON SCHEMA app_config TO admin_fn_owner;
-    ALTER FUNCTION app_config.market_app_chrome__admin_rows() OWNER TO admin_fn_owner;
-    REVOKE CREATE ON SCHEMA app_config FROM admin_fn_owner;
+    IF (SELECT p.proowner FROM pg_catalog.pg_proc AS p
+         WHERE p.oid = to_regprocedure('app_config.market_app_chrome__admin_rows()'))
+       <> (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = 'admin_fn_owner') THEN
+      GRANT EXECUTE ON FUNCTION app_config.market_app_chrome__admin_rows() TO admin_rw;
+      GRANT CREATE ON SCHEMA app_config TO admin_fn_owner;
+      ALTER FUNCTION app_config.market_app_chrome__admin_rows() OWNER TO admin_fn_owner;
+      REVOKE CREATE ON SCHEMA app_config FROM admin_fn_owner;
+    END IF;
   END IF;
-  IF to_regprocedure('app_config.flash_sale_campaigns__admin_list_all()') IS NOT NULL
-     AND (SELECT p.proowner FROM pg_catalog.pg_proc AS p
-           WHERE p.oid = to_regprocedure('app_config.flash_sale_campaigns__admin_list_all()'))
-         <> (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = 'admin_fn_owner') THEN
+  IF to_regprocedure('app_config.flash_sale_campaigns__admin_list_all()') IS NOT NULL THEN
     REVOKE ALL ON FUNCTION app_config.flash_sale_campaigns__admin_list_all() FROM PUBLIC;
-    GRANT EXECUTE ON FUNCTION app_config.flash_sale_campaigns__admin_list_all() TO admin_rw;
-    GRANT CREATE ON SCHEMA app_config TO admin_fn_owner;
-    ALTER FUNCTION app_config.flash_sale_campaigns__admin_list_all() OWNER TO admin_fn_owner;
-    REVOKE CREATE ON SCHEMA app_config FROM admin_fn_owner;
+    IF (SELECT p.proowner FROM pg_catalog.pg_proc AS p
+         WHERE p.oid = to_regprocedure('app_config.flash_sale_campaigns__admin_list_all()'))
+       <> (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = 'admin_fn_owner') THEN
+      GRANT EXECUTE ON FUNCTION app_config.flash_sale_campaigns__admin_list_all() TO admin_rw;
+      GRANT CREATE ON SCHEMA app_config TO admin_fn_owner;
+      ALTER FUNCTION app_config.flash_sale_campaigns__admin_list_all() OWNER TO admin_fn_owner;
+      REVOKE CREATE ON SCHEMA app_config FROM admin_fn_owner;
+    END IF;
   END IF;
-  IF to_regprocedure('app_config.flash_sale_campaigns__admin_list_market(text)') IS NOT NULL
-     AND (SELECT p.proowner FROM pg_catalog.pg_proc AS p
-           WHERE p.oid = to_regprocedure('app_config.flash_sale_campaigns__admin_list_market(text)'))
-         <> (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = 'admin_fn_owner') THEN
+  IF to_regprocedure('app_config.flash_sale_campaigns__admin_list_market(text)') IS NOT NULL THEN
     REVOKE ALL ON FUNCTION app_config.flash_sale_campaigns__admin_list_market(text) FROM PUBLIC;
-    GRANT EXECUTE ON FUNCTION app_config.flash_sale_campaigns__admin_list_market(text) TO admin_rw;
-    GRANT CREATE ON SCHEMA app_config TO admin_fn_owner;
-    ALTER FUNCTION app_config.flash_sale_campaigns__admin_list_market(text) OWNER TO admin_fn_owner;
-    REVOKE CREATE ON SCHEMA app_config FROM admin_fn_owner;
+    IF (SELECT p.proowner FROM pg_catalog.pg_proc AS p
+         WHERE p.oid = to_regprocedure('app_config.flash_sale_campaigns__admin_list_market(text)'))
+       <> (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = 'admin_fn_owner') THEN
+      GRANT EXECUTE ON FUNCTION app_config.flash_sale_campaigns__admin_list_market(text) TO admin_rw;
+      GRANT CREATE ON SCHEMA app_config TO admin_fn_owner;
+      ALTER FUNCTION app_config.flash_sale_campaigns__admin_list_market(text) OWNER TO admin_fn_owner;
+      REVOKE CREATE ON SCHEMA app_config FROM admin_fn_owner;
+    END IF;
   END IF;
-  IF to_regprocedure('app_config.flash_sale_campaigns__admin_list_markets(text[])') IS NOT NULL
-     AND (SELECT p.proowner FROM pg_catalog.pg_proc AS p
-           WHERE p.oid = to_regprocedure('app_config.flash_sale_campaigns__admin_list_markets(text[])'))
-         <> (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = 'admin_fn_owner') THEN
+  IF to_regprocedure('app_config.flash_sale_campaigns__admin_list_markets(text[])') IS NOT NULL THEN
     REVOKE ALL ON FUNCTION app_config.flash_sale_campaigns__admin_list_markets(text[]) FROM PUBLIC;
-    GRANT EXECUTE ON FUNCTION app_config.flash_sale_campaigns__admin_list_markets(text[]) TO admin_rw;
-    GRANT CREATE ON SCHEMA app_config TO admin_fn_owner;
-    ALTER FUNCTION app_config.flash_sale_campaigns__admin_list_markets(text[]) OWNER TO admin_fn_owner;
-    REVOKE CREATE ON SCHEMA app_config FROM admin_fn_owner;
+    IF (SELECT p.proowner FROM pg_catalog.pg_proc AS p
+         WHERE p.oid = to_regprocedure('app_config.flash_sale_campaigns__admin_list_markets(text[])'))
+       <> (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = 'admin_fn_owner') THEN
+      GRANT EXECUTE ON FUNCTION app_config.flash_sale_campaigns__admin_list_markets(text[]) TO admin_rw;
+      GRANT CREATE ON SCHEMA app_config TO admin_fn_owner;
+      ALTER FUNCTION app_config.flash_sale_campaigns__admin_list_markets(text[]) OWNER TO admin_fn_owner;
+      REVOKE CREATE ON SCHEMA app_config FROM admin_fn_owner;
+    END IF;
   END IF;
-  IF to_regprocedure('app_config.landingrailconfigs__find_all()') IS NOT NULL
-     AND (SELECT p.proowner FROM pg_catalog.pg_proc AS p
-           WHERE p.oid = to_regprocedure('app_config.landingrailconfigs__find_all()'))
-         <> (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = 'admin_fn_owner') THEN
+  IF to_regprocedure('app_config.landingrailconfigs__find_all()') IS NOT NULL THEN
     REVOKE ALL ON FUNCTION app_config.landingrailconfigs__find_all() FROM PUBLIC;
-    GRANT EXECUTE ON FUNCTION app_config.landingrailconfigs__find_all() TO admin_rw;
-    GRANT CREATE ON SCHEMA app_config TO admin_fn_owner;
-    ALTER FUNCTION app_config.landingrailconfigs__find_all() OWNER TO admin_fn_owner;
-    REVOKE CREATE ON SCHEMA app_config FROM admin_fn_owner;
+    IF (SELECT p.proowner FROM pg_catalog.pg_proc AS p
+         WHERE p.oid = to_regprocedure('app_config.landingrailconfigs__find_all()'))
+       <> (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = 'admin_fn_owner') THEN
+      GRANT EXECUTE ON FUNCTION app_config.landingrailconfigs__find_all() TO admin_rw;
+      GRANT CREATE ON SCHEMA app_config TO admin_fn_owner;
+      ALTER FUNCTION app_config.landingrailconfigs__find_all() OWNER TO admin_fn_owner;
+      REVOKE CREATE ON SCHEMA app_config FROM admin_fn_owner;
+    END IF;
   END IF;
-  IF to_regprocedure('app_config.landingrailconfigs__find_by_market(text)') IS NOT NULL
-     AND (SELECT p.proowner FROM pg_catalog.pg_proc AS p
-           WHERE p.oid = to_regprocedure('app_config.landingrailconfigs__find_by_market(text)'))
-         <> (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = 'admin_fn_owner') THEN
+  IF to_regprocedure('app_config.landingrailconfigs__find_by_market(text)') IS NOT NULL THEN
     REVOKE ALL ON FUNCTION app_config.landingrailconfigs__find_by_market(text) FROM PUBLIC;
-    GRANT EXECUTE ON FUNCTION app_config.landingrailconfigs__find_by_market(text) TO admin_rw;
-    GRANT CREATE ON SCHEMA app_config TO admin_fn_owner;
-    ALTER FUNCTION app_config.landingrailconfigs__find_by_market(text) OWNER TO admin_fn_owner;
-    REVOKE CREATE ON SCHEMA app_config FROM admin_fn_owner;
+    IF (SELECT p.proowner FROM pg_catalog.pg_proc AS p
+         WHERE p.oid = to_regprocedure('app_config.landingrailconfigs__find_by_market(text)'))
+       <> (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = 'admin_fn_owner') THEN
+      GRANT EXECUTE ON FUNCTION app_config.landingrailconfigs__find_by_market(text) TO admin_rw;
+      GRANT CREATE ON SCHEMA app_config TO admin_fn_owner;
+      ALTER FUNCTION app_config.landingrailconfigs__find_by_market(text) OWNER TO admin_fn_owner;
+      REVOKE CREATE ON SCHEMA app_config FROM admin_fn_owner;
+    END IF;
   END IF;
-  IF to_regprocedure('catalog.offers__any_id(text[])') IS NOT NULL
-     AND (SELECT p.proowner FROM pg_catalog.pg_proc AS p
-           WHERE p.oid = to_regprocedure('catalog.offers__any_id(text[])'))
-         <> (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = 'admin_fn_owner') THEN
+  IF to_regprocedure('catalog.offers__any_id(text[])') IS NOT NULL THEN
     REVOKE ALL ON FUNCTION catalog.offers__any_id(text[]) FROM PUBLIC;
-    GRANT EXECUTE ON FUNCTION catalog.offers__any_id(text[]) TO admin_rw;
-    GRANT CREATE ON SCHEMA catalog TO admin_fn_owner;
-    ALTER FUNCTION catalog.offers__any_id(text[]) OWNER TO admin_fn_owner;
-    REVOKE CREATE ON SCHEMA catalog FROM admin_fn_owner;
+    IF (SELECT p.proowner FROM pg_catalog.pg_proc AS p
+         WHERE p.oid = to_regprocedure('catalog.offers__any_id(text[])'))
+       <> (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = 'admin_fn_owner') THEN
+      GRANT EXECUTE ON FUNCTION catalog.offers__any_id(text[]) TO admin_rw;
+      GRANT CREATE ON SCHEMA catalog TO admin_fn_owner;
+      ALTER FUNCTION catalog.offers__any_id(text[]) OWNER TO admin_fn_owner;
+      REVOKE CREATE ON SCHEMA catalog FROM admin_fn_owner;
+    END IF;
   END IF;
 END
 $$;
 
 REVOKE admin_fn_owner FROM CURRENT_USER;
+
+DO $$
+DECLARE
+  missing text;
+  wrong text;
+BEGIN
+  SELECT string_agg(d.signature, ', ' ORDER BY d.signature) FILTER (WHERE p.oid IS NULL),
+         string_agg(d.signature || ' (' || f.faults || ')', ', ' ORDER BY d.signature) FILTER (WHERE f.faults <> '')
+    INTO missing, wrong
+    FROM (VALUES
+            ('identity.admin_session_snapshot(text)', true),
+            ('identity.admin_session__envelope_has_extras(bytea)', false),
+            ('app_config.countries__list()', true),
+            ('app_config.countries__registry()', true),
+            ('app_config.countries__registered_codes()', true),
+            ('app_config.market_home_layout__read_market(text)', true),
+            ('app_config.auth_provider_availability__rows()', true),
+            ('app_config.app_open_popup_sets__find_by_market(text)', true),
+            ('app_config.app_open_popup_sets__find_by_key(text)', true),
+            ('app_config.floating_widget_sets__find_by_key(text)', true),
+            ('app_config.market_app_chrome__admin_rows()', true),
+            ('app_config.flash_sale_campaigns__admin_list_all()', true),
+            ('app_config.flash_sale_campaigns__admin_list_market(text)', true),
+            ('app_config.flash_sale_campaigns__admin_list_markets(text[])', true),
+            ('app_config.landingrailconfigs__find_all()', true),
+            ('app_config.landingrailconfigs__find_by_market(text)', true),
+            ('catalog.offers__any_id(text[])', true)
+         ) AS d (signature, definer)
+    LEFT JOIN pg_catalog.pg_proc AS p ON p.oid = to_regprocedure(d.signature)
+    LEFT JOIN LATERAL (
+      SELECT concat_ws('; ',
+               CASE WHEN p.proowner IS DISTINCT FROM (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = 'admin_fn_owner')
+                    THEN 'owned by ' || pg_catalog.pg_get_userbyid(p.proowner) END,
+               CASE WHEN pg_catalog.has_function_privilege('public', p.oid, 'EXECUTE') THEN 'PUBLIC may call it' END,
+               CASE WHEN p.prosecdef IS DISTINCT FROM d.definer THEN 'prosecdef ' || p.prosecdef END,
+               CASE WHEN d.definer AND p.proconfig IS DISTINCT FROM ARRAY['search_path=pg_catalog, pg_temp']
+                    THEN 'proconfig ' || COALESCE(p.proconfig::text, 'unset') END) AS faults
+       WHERE p.oid IS NOT NULL
+    ) AS f ON true;
+  IF missing IS NOT NULL THEN
+    RAISE WARNING 'admin_fn_owner hand-off: not created yet, so not handed off: %', missing;
+  END IF;
+  IF wrong IS NOT NULL THEN
+    RAISE EXCEPTION 'admin_fn_owner hand-off: not as declared: %', wrong
+      USING HINT = 'Each must be owned by admin_fn_owner, closed to PUBLIC, prosecdef as declared, and an entry point pinned to search_path=pg_catalog, pg_temp.';
+  END IF;
+END
+$$;
 
 COMMIT;

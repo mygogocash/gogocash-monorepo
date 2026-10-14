@@ -14,6 +14,14 @@
 /** A role that may EXECUTE an owned function. */
 export type DefinerCaller = "admin_rw";
 
+/**
+ * The search_path every entry point pins (`SET search_path = pg_catalog,
+ * pg_temp` in its CREATE FUNCTION), as pg_proc.proconfig spells it after
+ * "search_path=". The ownership hand-off fails unless each entry point's
+ * proconfig is exactly that one setting.
+ */
+export const DEFINER_SEARCH_PATH = "pg_catalog, pg_temp";
+
 /** One function the admin read model's owner role owns. */
 export interface DefinerFunction {
   /**
@@ -22,7 +30,7 @@ export interface DefinerFunction {
    * "identity.admin_session_snapshot(text)". Unquoted: every name is lower case.
    */
   readonly signature: string;
-  /** SECURITY DEFINER with a pinned search_path (an entry point); false for a helper only entry points call. */
+  /** SECURITY DEFINER with search_path pinned to DEFINER_SEARCH_PATH (an entry point); false for a helper only entry points call. */
   readonly definer: boolean;
   /** The roles granted EXECUTE; empty for a helper. */
   readonly callers: readonly DefinerCaller[];
