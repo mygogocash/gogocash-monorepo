@@ -16,7 +16,7 @@ import { adminCountriesRoute } from "./w1/countries.ts";
 import { adminFlashSalesListRoute } from "./w1/flash-sales.ts";
 import { adminFloatingWidgetRoute } from "./w1/floating-widget.ts";
 import { adminHomeLayoutReadRoute } from "./w1/home-layout.ts";
-import { landingRailsRoute, OFFERS_NOT_PORTED } from "./w1/landing-rails.ts";
+import { landingRailsRoute, OFFER_JSON } from "./w1/landing-rails.ts";
 
 /** The ops this Worker serves, in Nest's registration order: the eight W1a reads (W1 S2). test/routes.spec.ts pins the list. */
 export const ROUTES: readonly Route<AdminBindings>[] = [
@@ -25,8 +25,8 @@ export const ROUTES: readonly Route<AdminBindings>[] = [
   adminAuthProviderAvailabilityReadRoute, // 282
   adminAppChromeReadRoute, // 285
   adminHomeLayoutReadRoute, // 288
-  // A found Offer answers 503 until the hydrated-Offer serializer (lane 17b) replaces OFFERS_NOT_PORTED.
-  landingRailsRoute(OFFERS_NOT_PORTED), // 307
+  // Found Offers print through the hydrated-Offer serializer (W1 S2b); a value it cannot reproduce answers 503.
+  landingRailsRoute(OFFER_JSON), // 307
   adminFlashSalesListRoute, // 583
   adminFloatingWidgetRoute, // 589
 ];

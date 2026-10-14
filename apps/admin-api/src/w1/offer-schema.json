@@ -1,0 +1,671 @@
+{
+  "schema": "gogocash.offer-json-schema.v1",
+  "mongoose": "9.9.5",
+  "paths": [
+    {
+      "path": "offer_id",
+      "type": "Number"
+    },
+    {
+      "path": "merchant_id",
+      "type": "Number"
+    },
+    {
+      "path": "offer_name",
+      "type": "String"
+    },
+    {
+      "path": "description",
+      "type": "String"
+    },
+    {
+      "path": "preview_url",
+      "type": "String"
+    },
+    {
+      "path": "merchant_domains",
+      "type": "StringArray",
+      "default": {
+        "when": "before",
+        "value": []
+      }
+    },
+    {
+      "path": "shop_now_url",
+      "type": "String"
+    },
+    {
+      "path": "allows_deep_linking",
+      "type": "Boolean"
+    },
+    {
+      "path": "is_require_approval",
+      "type": "Number",
+      "default": {
+        "when": "before",
+        "value": 0
+      }
+    },
+    {
+      "path": "currency",
+      "type": "String"
+    },
+    {
+      "path": "logo",
+      "type": "String"
+    },
+    {
+      "path": "logo_asset",
+      "type": "Subdocument",
+      "paths": [
+        {
+          "path": "provider",
+          "type": "String"
+        },
+        {
+          "path": "ownership",
+          "type": "String"
+        },
+        {
+          "path": "owner_key",
+          "type": "String"
+        },
+        {
+          "path": "owner_attempt_token",
+          "type": "String"
+        },
+        {
+          "path": "url",
+          "type": "String"
+        },
+        {
+          "path": "bucket",
+          "type": "String"
+        },
+        {
+          "path": "object_key",
+          "type": "String"
+        },
+        {
+          "path": "sha256",
+          "type": "String"
+        },
+        {
+          "path": "original_name",
+          "type": "String"
+        },
+        {
+          "path": "content_type",
+          "type": "String"
+        },
+        {
+          "path": "uploaded_at",
+          "type": "Date"
+        }
+      ]
+    },
+    {
+      "path": "lookup_value",
+      "type": "String"
+    },
+    {
+      "path": "validation_terms",
+      "type": "Number"
+    },
+    {
+      "path": "payment_terms",
+      "type": "Number"
+    },
+    {
+      "path": "tracking_period_mode",
+      "type": "String",
+      "default": {
+        "when": "before",
+        "value": "auto"
+      }
+    },
+    {
+      "path": "tracking_mode",
+      "type": "String"
+    },
+    {
+      "path": "confirm_mode",
+      "type": "String"
+    },
+    {
+      "path": "tracking_days",
+      "type": "Number"
+    },
+    {
+      "path": "confirm_days",
+      "type": "Number"
+    },
+    {
+      "path": "flow_type",
+      "type": "String",
+      "default": {
+        "when": "before",
+        "value": "three_step"
+      }
+    },
+    {
+      "path": "tracking_subtitle",
+      "type": "String"
+    },
+    {
+      "path": "confirm_subtitle",
+      "type": "String"
+    },
+    {
+      "path": "datetime_updated",
+      "type": "Date"
+    },
+    {
+      "path": "datetime_created",
+      "type": "Date"
+    },
+    {
+      "path": "marketplace_store_offer",
+      "type": "Boolean",
+      "default": {
+        "when": "before",
+        "value": false
+      }
+    },
+    {
+      "path": "categories",
+      "type": "String"
+    },
+    {
+      "path": "categories_normalized",
+      "type": "String"
+    },
+    {
+      "path": "countries",
+      "type": "String"
+    },
+    {
+      "path": "countries_iso",
+      "type": "StringArray",
+      "default": {
+        "when": "before",
+        "value": []
+      }
+    },
+    {
+      "path": "commissions",
+      "type": "MixedArray",
+      "default": {
+        "when": "before",
+        "value": []
+      }
+    },
+    {
+      "path": "special_commissions",
+      "type": "MixedArray",
+      "default": {
+        "when": "before",
+        "value": []
+      }
+    },
+    {
+      "path": "tracking_link",
+      "type": "String"
+    },
+    {
+      "path": "provider_offer_id",
+      "type": "Number"
+    },
+    {
+      "path": "provider_merchant_id",
+      "type": "Number"
+    },
+    {
+      "path": "manual_policy_reserved_by_offer_id",
+      "type": "Number"
+    },
+    {
+      "path": "commission_tracking",
+      "type": "String"
+    },
+    {
+      "path": "tracking_type",
+      "type": "String"
+    },
+    {
+      "path": "directory_page",
+      "type": "String"
+    },
+    {
+      "path": "logo_desktop",
+      "type": "String"
+    },
+    {
+      "path": "logo_mobile",
+      "type": "String"
+    },
+    {
+      "path": "offer_name_display",
+      "type": "String"
+    },
+    {
+      "path": "banner",
+      "type": "String"
+    },
+    {
+      "path": "banner_asset",
+      "type": "Subdocument",
+      "paths": [
+        {
+          "path": "provider",
+          "type": "String"
+        },
+        {
+          "path": "ownership",
+          "type": "String"
+        },
+        {
+          "path": "owner_key",
+          "type": "String"
+        },
+        {
+          "path": "owner_attempt_token",
+          "type": "String"
+        },
+        {
+          "path": "url",
+          "type": "String"
+        },
+        {
+          "path": "bucket",
+          "type": "String"
+        },
+        {
+          "path": "object_key",
+          "type": "String"
+        },
+        {
+          "path": "sha256",
+          "type": "String"
+        },
+        {
+          "path": "original_name",
+          "type": "String"
+        },
+        {
+          "path": "content_type",
+          "type": "String"
+        },
+        {
+          "path": "uploaded_at",
+          "type": "Date"
+        }
+      ]
+    },
+    {
+      "path": "logo_circle",
+      "type": "String"
+    },
+    {
+      "path": "disabled",
+      "type": "Boolean"
+    },
+    {
+      "path": "commission_store",
+      "type": "Number"
+    },
+    {
+      "path": "competitor_rates",
+      "type": "DocumentArray",
+      "paths": [
+        {
+          "path": "platform",
+          "type": "String"
+        },
+        {
+          "path": "net_rate_percent",
+          "type": "Number"
+        },
+        {
+          "path": "as_of",
+          "type": "String"
+        },
+        {
+          "path": "caveat",
+          "type": "String"
+        }
+      ],
+      "default": {
+        "when": "after",
+        "value": []
+      }
+    },
+    {
+      "path": "max_cap",
+      "type": "Number"
+    },
+    {
+      "path": "banner_mobile",
+      "type": "String"
+    },
+    {
+      "path": "type",
+      "type": "String"
+    },
+    {
+      "path": "extra_store",
+      "type": "Boolean"
+    },
+    {
+      "path": "extra_store_sort",
+      "type": "Number"
+    },
+    {
+      "path": "extra_point",
+      "type": "Number",
+      "default": {
+        "when": "before",
+        "value": 1
+      }
+    },
+    {
+      "path": "product_type",
+      "type": "MixedArray",
+      "default": {
+        "when": "before",
+        "value": []
+      }
+    },
+    {
+      "path": "all_product_types",
+      "type": "Boolean"
+    },
+    {
+      "path": "upsize_start_date",
+      "type": "String",
+      "default": {
+        "when": "before",
+        "value": null
+      }
+    },
+    {
+      "path": "upsize_end_date",
+      "type": "String",
+      "default": {
+        "when": "before",
+        "value": null
+      }
+    },
+    {
+      "path": "upsize_start_time",
+      "type": "String",
+      "default": {
+        "when": "before",
+        "value": null
+      }
+    },
+    {
+      "path": "upsize_end_time",
+      "type": "String",
+      "default": {
+        "when": "before",
+        "value": null
+      }
+    },
+    {
+      "path": "upsize_special_commission",
+      "type": "Number",
+      "default": {
+        "when": "before",
+        "value": null
+      }
+    },
+    {
+      "path": "upsize_max_cap",
+      "type": "Number",
+      "default": {
+        "when": "before",
+        "value": null
+      }
+    },
+    {
+      "path": "upsize_all_product_types",
+      "type": "Boolean"
+    },
+    {
+      "path": "upsize_product_types",
+      "type": "Mixed"
+    },
+    {
+      "path": "source",
+      "type": "String",
+      "default": {
+        "when": "before",
+        "value": "involve"
+      }
+    },
+    {
+      "path": "sync_mode",
+      "type": "String"
+    },
+    {
+      "path": "provider_external_id",
+      "type": "String"
+    },
+    {
+      "path": "partner_display_name",
+      "type": "String"
+    },
+    {
+      "path": "partner_description",
+      "type": "String"
+    },
+    {
+      "path": "partner_availability",
+      "type": "String",
+      "default": {
+        "when": "before",
+        "value": "unknown"
+      }
+    },
+    {
+      "path": "partner_last_synced_at",
+      "type": "Date"
+    },
+    {
+      "path": "partner_last_sync_state",
+      "type": "String",
+      "default": {
+        "when": "before",
+        "value": "never"
+      }
+    },
+    {
+      "path": "partner_last_sync_error",
+      "type": "String"
+    },
+    {
+      "path": "tracking_hop_class",
+      "type": "String"
+    },
+    {
+      "path": "tracking_hop_probed_at",
+      "type": "Date"
+    },
+    {
+      "path": "tracking_hop_status",
+      "type": "Number"
+    },
+    {
+      "path": "tracking_hop_host",
+      "type": "String"
+    },
+    {
+      "path": "tracking_hop_error",
+      "type": "String"
+    },
+    {
+      "path": "tracking_hop_remap_previous_offer_id",
+      "type": "Number"
+    },
+    {
+      "path": "tracking_hop_remap_next_offer_id",
+      "type": "Number"
+    },
+    {
+      "path": "tracking_relinked_at",
+      "type": "Date"
+    },
+    {
+      "path": "tracking_relink_from_offer_id",
+      "type": "Number"
+    },
+    {
+      "path": "tracking_relink_to_offer_id",
+      "type": "Number"
+    },
+    {
+      "path": "tracking_liveness_applied_by_type",
+      "type": "String"
+    },
+    {
+      "path": "tracking_liveness_applied_by_id",
+      "type": "String"
+    },
+    {
+      "path": "tracking_liveness_applied_by_label",
+      "type": "String"
+    },
+    {
+      "path": "tracking_liveness_applied_at",
+      "type": "Date"
+    },
+    {
+      "path": "tracking_liveness_unhide_override_reason",
+      "type": "String"
+    },
+    {
+      "path": "tracking_liveness_skip_auto_hide",
+      "type": "Boolean"
+    },
+    {
+      "path": "cashback_allowed",
+      "type": "Boolean"
+    },
+    {
+      "path": "consecutive_mint_failures",
+      "type": "Number"
+    },
+    {
+      "path": "mint_circuit_last_failure_at",
+      "type": "Date"
+    },
+    {
+      "path": "mint_circuit_updated_at",
+      "type": "Date"
+    },
+    {
+      "path": "affiliate_network_id",
+      "type": "String",
+      "default": {
+        "when": "before",
+        "value": null
+      }
+    },
+    {
+      "path": "deeplink_store_id",
+      "type": "String",
+      "default": {
+        "when": "before",
+        "value": null
+      }
+    },
+    {
+      "path": "status",
+      "type": "String",
+      "default": {
+        "when": "before",
+        "value": "approved"
+      }
+    },
+    {
+      "path": "reviewed_by",
+      "type": "String"
+    },
+    {
+      "path": "reviewed_at",
+      "type": "Date"
+    },
+    {
+      "path": "rejection_reason",
+      "type": "String"
+    },
+    {
+      "path": "ops_alerted_at",
+      "type": "Date"
+    },
+    {
+      "path": "brand_id",
+      "type": "ObjectIdRef"
+    },
+    {
+      "path": "is_global",
+      "type": "Boolean",
+      "default": {
+        "when": "before",
+        "value": false
+      }
+    },
+    {
+      "path": "is_platform",
+      "type": "Boolean",
+      "default": {
+        "when": "before",
+        "value": false
+      }
+    },
+    {
+      "path": "default_country",
+      "type": "String"
+    },
+    {
+      "path": "policy_category_id",
+      "type": "String"
+    },
+    {
+      "path": "custom_terms",
+      "type": "String"
+    },
+    {
+      "path": "note_to_user",
+      "type": "String"
+    },
+    {
+      "path": "app_deeplink",
+      "type": "String"
+    },
+    {
+      "path": "offer_display_tags",
+      "type": "Mixed"
+    },
+    {
+      "path": "_id",
+      "type": "ObjectId",
+      "default": {
+        "when": "skip"
+      }
+    },
+    {
+      "path": "createdAt",
+      "type": "Date"
+    },
+    {
+      "path": "updatedAt",
+      "type": "Date"
+    },
+    {
+      "path": "__v",
+      "type": "Number"
+    }
+  ]
+}

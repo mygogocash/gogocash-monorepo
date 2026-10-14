@@ -1,8 +1,8 @@
 // Verbatim ports of the pure Nest functions GET /admin/landing-rails runs:
-// apps/api/src/offer/top-brand.contract.ts:1-56 and
+// apps/api/src/offer/top-brand.contract.ts:1-112 and
 // apps/api/src/offer/landing-rail.contract.ts:10-16,97-160. Behaviour must stay
 // identical: test/landing-rails-parity.spec.ts compares every export with
-// Nest's own module. Lane 17b appends top-brand.contract.ts:58-112 (the label).
+// Nest's own module.
 // Not exported: Nest exports MAX_LANDING_RAIL_BRANDS as an alias of it, which knip reports as a duplicate export.
 const MAX_TOP_BRANDS = 16;
 export const MAX_LANDING_RAIL_BRANDS = MAX_TOP_BRANDS;
@@ -61,6 +61,55 @@ export function resolveDeviceBrandEntries(
     return normalizeTopBrandEntries(deviceEntries);
   }
   return normalizeTopBrandEntries(config.brands);
+}
+
+type OfferCashbackSource = {
+  commission_store?: unknown;
+  commissions?: unknown;
+};
+
+function parsePercent(value: unknown): number | null {
+  if (value == null) return null;
+  const match = String(value)
+    .trim()
+    .match(/([\d.]+)\s*%/);
+  if (!match) return null;
+  const parsed = Number(match[1]);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
+function bestPartnerPercent(commissions: unknown): number {
+  if (!Array.isArray(commissions)) return 0;
+
+  let best = 0;
+  for (const row of commissions) {
+    const values =
+      row != null && typeof row === "object" && !Array.isArray(row) ? Object.values(row as Record<string, unknown>) : [row];
+    for (const value of values) {
+      const percent = parsePercent(value);
+      if (percent != null) best = Math.max(best, percent);
+    }
+  }
+  return best;
+}
+
+function formatPercent(value: number): string {
+  // #3106: cut to 2 decimals, never round (partner × 0.7 display).
+  const cut = Math.trunc(Number((value * 100).toFixed(6))) / 100;
+  return `${cut}%`;
+}
+
+/** The customer-facing rate from the offer's cast commission_store and commissions (top-brand.contract.ts:98-112). */
+export function resolveOfferCashbackLabel(offer: OfferCashbackSource | null | undefined): string {
+  if (!offer) return "";
+
+  const storeRate = Number(String(offer.commission_store ?? "").replace(/%/g, ""));
+  if (Number.isFinite(storeRate) && storeRate > 0) {
+    return formatPercent(storeRate);
+  }
+
+  const partnerRate = bestPartnerPercent(offer.commissions);
+  return partnerRate > 0 ? formatPercent(partnerRate * 0.7) : "";
 }
 
 export function normalizeLandingRailId(value: unknown): string {

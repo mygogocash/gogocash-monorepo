@@ -406,7 +406,7 @@ BEGIN
     GRANT SELECT ("id", "railId", "title", "emoji", "link", "cardVariant", "position", "position__t", "enabled", "brands_ejson", "brands_state", "brandsDesktop_ejson", "brandsDesktop_state", "brandsMobile_ejson", "brandsMobile_state", "_null_present", "_extra_ejson", "_extra_bson", "market", "_extra") ON app_config.landingrailconfigs TO admin_fn_owner;
   END IF;
   IF to_regclass('catalog.offers') IS NOT NULL THEN
-    GRANT SELECT ("id") ON catalog.offers TO admin_fn_owner;
+    GRANT SELECT ("id", "__v", "affiliate_network_id", "all_product_types", "allows_deep_linking", "app_deeplink", "banner", "banner_asset_ejson", "banner_asset_state", "banner_mobile", "brand_id", "cashback_allowed", "categories", "categories_normalized", "commission_store", "commission_store__t", "commission_store_neg_zero", "commission_tracking", "commissions_ejson", "commissions_state", "competitor_rates_ejson", "competitor_rates_state", "confirm_days", "confirm_days__t", "confirm_days_neg_zero", "confirm_mode", "confirm_subtitle", "consecutive_mint_failures", "consecutive_mint_failures__t", "consecutive_mint_failures_neg_zero", "countries", "countries_iso_ejson", "countries_iso_state", "createdAt", "currency", "custom_terms", "datetime_created", "datetime_updated", "deeplink_store_id", "default_country", "description", "directory_page", "disabled", "extra_point", "extra_point__t", "extra_point_neg_zero", "extra_store", "extra_store_sort", "extra_store_sort__t", "extra_store_sort_neg_zero", "flow_type", "is_global", "is_platform", "is_require_approval", "is_require_approval__t", "is_require_approval_neg_zero", "logo", "logo_asset_ejson", "logo_asset_state", "logo_circle", "logo_desktop", "logo_mobile", "lookup_value", "manual_policy_reserved_by_offer_id", "manual_policy_reserved_by_offer_id__t", "manual_policy_reserved_by_offer_id_neg_zero", "marketplace_store_offer", "max_cap", "max_cap__t", "max_cap_neg_zero", "merchant_domains_ejson", "merchant_domains_state", "merchant_id", "merchant_id__t", "merchant_id_neg_zero", "mint_circuit_last_failure_at", "mint_circuit_updated_at", "note_to_user", "offer_display_tags_ejson", "offer_display_tags_state", "offer_id", "offer_id__t", "offer_id_neg_zero", "offer_name", "offer_name_display", "ops_alerted_at", "partner_availability", "partner_description", "partner_display_name", "partner_last_sync_error", "partner_last_sync_state", "partner_last_synced_at", "payment_terms", "payment_terms__t", "payment_terms_neg_zero", "policy_category_id", "preview_url", "product_type_ejson", "product_type_state", "provider_external_id", "provider_merchant_id", "provider_merchant_id__t", "provider_merchant_id_neg_zero", "provider_offer_id", "provider_offer_id__t", "provider_offer_id_neg_zero", "rejection_reason", "reviewed_at", "reviewed_by", "shop_now_url", "source", "special_commissions_ejson", "special_commissions_state", "status", "sync_mode", "tracking_days", "tracking_days__t", "tracking_days_neg_zero", "tracking_hop_class", "tracking_hop_error", "tracking_hop_host", "tracking_hop_probed_at", "tracking_hop_remap_next_offer_id", "tracking_hop_remap_next_offer_id__t", "tracking_hop_remap_next_offer_id_neg_zero", "tracking_hop_remap_previous_offer_id", "tracking_hop_remap_previous_offer_id__t", "tracking_hop_remap_previous_offer_id_neg_zero", "tracking_hop_status", "tracking_hop_status__t", "tracking_hop_status_neg_zero", "tracking_link", "tracking_liveness_applied_at", "tracking_liveness_applied_by_id", "tracking_liveness_applied_by_label", "tracking_liveness_applied_by_type", "tracking_liveness_skip_auto_hide", "tracking_liveness_unhide_override_reason", "tracking_mode", "tracking_period_mode", "tracking_relink_from_offer_id", "tracking_relink_from_offer_id__t", "tracking_relink_from_offer_id_neg_zero", "tracking_relink_to_offer_id", "tracking_relink_to_offer_id__t", "tracking_relink_to_offer_id_neg_zero", "tracking_relinked_at", "tracking_subtitle", "tracking_type", "type", "updatedAt", "upsize_all_product_types", "upsize_end_date", "upsize_end_time", "upsize_max_cap", "upsize_max_cap__t", "upsize_max_cap_neg_zero", "upsize_product_types_ejson", "upsize_product_types_state", "upsize_special_commission", "upsize_special_commission__t", "upsize_special_commission_neg_zero", "upsize_start_date", "upsize_start_time", "validation_terms", "validation_terms__t", "validation_terms_neg_zero", "_null_present", "_extra_ejson", "_extra_bson") ON catalog.offers TO admin_fn_owner;
   END IF;
   IF to_regprocedure('identity.admin_session_snapshot(text)') IS NOT NULL THEN
     BEGIN
@@ -528,9 +528,9 @@ BEGIN
         NULL;
     END;
   END IF;
-  IF to_regprocedure('catalog.offers__any_id(text[])') IS NOT NULL THEN
+  IF to_regprocedure('catalog.offers__by_ids(text[])') IS NOT NULL THEN
     BEGIN
-      GRANT EXECUTE ON FUNCTION catalog.offers__any_id(text[]) TO admin_rw;
+      GRANT EXECUTE ON FUNCTION catalog.offers__by_ids(text[]) TO admin_rw;
     EXCEPTION
       WHEN insufficient_privilege THEN
         NULL;
@@ -664,9 +664,9 @@ BEGIN
         NULL;
     END;
   END IF;
-  IF to_regprocedure('catalog.offers__any_id(text[])') IS NOT NULL THEN
+  IF to_regprocedure('catalog.offers__by_ids(text[])') IS NOT NULL THEN
     BEGIN
-      GRANT EXECUTE ON FUNCTION catalog.offers__any_id(text[]) TO admin_fn_owner;
+      GRANT EXECUTE ON FUNCTION catalog.offers__by_ids(text[]) TO admin_fn_owner;
     EXCEPTION
       WHEN insufficient_privilege THEN
         NULL;

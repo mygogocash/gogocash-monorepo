@@ -1,0 +1,635 @@
+[
+  {
+    "_id": {
+      "$oid": "65010000000000000000f001"
+    },
+    "offer_id": {
+      "$numberInt": "990001"
+    },
+    "merchant_id": {
+      "$numberInt": "880001"
+    },
+    "offer_name": "Synthetic Brand TH",
+    "description": "A synthetic brand for the golden.",
+    "preview_url": "https://brand.example.test",
+    "merchant_domains": [
+      "brand.example.test",
+      "shop.example.test"
+    ],
+    "is_require_approval": {
+      "$numberInt": "0"
+    },
+    "currency": "THB",
+    "logo": "https://cdn.example.test/logo.png",
+    "logo_asset": {
+      "provider": "r2",
+      "ownership": "command-owned",
+      "owner_key": "offers/65010000000000000000f001/logo",
+      "url": "https://cdn.example.test/logo.png",
+      "bucket": "media",
+      "object_key": "offers/65010000000000000000f001/logo.png",
+      "sha256": "abababababababababababababababababababababababababababababababab",
+      "original_name": "logo.png",
+      "content_type": "image/png",
+      "uploaded_at": {
+        "$date": {
+          "$numberLong": "1788220800000"
+        }
+      }
+    },
+    "tracking_period_mode": "manual",
+    "tracking_mode": "manual",
+    "tracking_days": {
+      "$numberInt": "7"
+    },
+    "confirm_days": {
+      "$numberInt": "45"
+    },
+    "flow_type": "two_step",
+    "marketplace_store_offer": false,
+    "categories": "Fashion",
+    "countries": "Thailand",
+    "countries_iso": [
+      "TH"
+    ],
+    "commissions": [
+      {
+        "Fashion": "8%"
+      },
+      {
+        "Beauty": "5.5%"
+      }
+    ],
+    "special_commissions": [],
+    "tracking_link": "https://track.example.test/r?offer=990001",
+    "offer_name_display": "Synthetic Brand",
+    "commission_store": {
+      "$numberDouble": "5.6"
+    },
+    "competitor_rates": [
+      {
+        "platform": "shopback",
+        "net_rate_percent": {
+          "$numberDouble": "4.5"
+        },
+        "as_of": "2026-09-30",
+        "caveat": "none"
+      }
+    ],
+    "max_cap": {
+      "$numberInt": "300"
+    },
+    "extra_store": true,
+    "extra_point": {
+      "$numberInt": "2"
+    },
+    "product_type": [
+      {
+        "name": "Shoes",
+        "commission": "6%"
+      }
+    ],
+    "upsize_start_date": "2026-10-01",
+    "upsize_end_date": "2026-10-31",
+    "upsize_start_time": null,
+    "upsize_end_time": null,
+    "upsize_special_commission": {
+      "$numberInt": "9"
+    },
+    "upsize_max_cap": null,
+    "upsize_all_product_types": true,
+    "source": "manual",
+    "sync_mode": "manual",
+    "provider_external_id": "ext-990001",
+    "partner_display_name": "Synthetic Partner",
+    "partner_availability": "unknown",
+    "partner_last_sync_state": "never",
+    "cashback_allowed": true,
+    "affiliate_network_id": null,
+    "deeplink_store_id": null,
+    "status": "approved",
+    "brand_id": {
+      "$oid": "65020000000000000000b001"
+    },
+    "is_global": false,
+    "is_platform": false,
+    "offer_display_tags": {
+      "brand_category_enabled": true,
+      "brand_category_label": "Fashion",
+      "extra_cashback_tag": false,
+      "grab_coupon_tag": false,
+      "expire_in_days_enabled": false,
+      "expire_in_days": null
+    },
+    "createdAt": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updatedAt": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "__v": {
+      "$numberInt": "0"
+    }
+  },
+  {
+    "_id": {
+      "$oid": "65010000000000000000f002"
+    },
+    "source": "involve",
+    "offer_id": {
+      "$numberInt": "990002"
+    },
+    "__v": {
+      "$numberInt": "0"
+    },
+    "affiliate_network_id": null,
+    "commissions": [
+      {
+        "All products": "Up to 12%"
+      }
+    ],
+    "competitor_rates": [],
+    "countries": "Thailand, Vietnam",
+    "countries_iso": [
+      "TH",
+      "VN"
+    ],
+    "createdAt": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "datetime_created": {
+      "$date": {
+        "$numberLong": "1768435200000"
+      }
+    },
+    "datetime_updated": {
+      "$date": {
+        "$numberLong": "1790640000000"
+      }
+    },
+    "deeplink_store_id": null,
+    "extra_point": {
+      "$numberInt": "1"
+    },
+    "flow_type": "three_step",
+    "is_global": false,
+    "is_platform": false,
+    "is_require_approval": {
+      "$numberInt": "0"
+    },
+    "marketplace_store_offer": false,
+    "merchant_domains": [],
+    "merchant_id": {
+      "$numberInt": "880002"
+    },
+    "offer_name": "Synthetic Involve Offer",
+    "partner_availability": "available",
+    "partner_last_sync_state": "succeeded",
+    "partner_last_synced_at": {
+      "$date": {
+        "$numberLong": "1790769600000"
+      }
+    },
+    "payment_terms": {
+      "$numberInt": "60"
+    },
+    "product_type": [],
+    "special_commissions": [],
+    "status": "approved",
+    "tracking_link": "https://involve.example.test/t/990002",
+    "tracking_period_mode": "auto",
+    "updatedAt": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "upsize_end_date": null,
+    "upsize_end_time": null,
+    "upsize_max_cap": null,
+    "upsize_special_commission": null,
+    "upsize_start_date": null,
+    "upsize_start_time": null,
+    "validation_terms": {
+      "$numberInt": "30"
+    }
+  },
+  {
+    "_id": {
+      "$oid": "65010000000000000000f003"
+    },
+    "offer_id": {
+      "$numberInt": "990003"
+    },
+    "merchant_id": {
+      "$numberInt": "880003"
+    },
+    "offer_name": "Synthetic Updated",
+    "merchant_domains": [],
+    "is_require_approval": {
+      "$numberInt": "0"
+    },
+    "tracking_period_mode": "auto",
+    "flow_type": "three_step",
+    "marketplace_store_offer": false,
+    "countries_iso": [],
+    "commissions": [],
+    "special_commissions": [],
+    "commission_store": {
+      "$numberDouble": "7.25"
+    },
+    "extra_point": {
+      "$numberInt": "1"
+    },
+    "product_type": [],
+    "upsize_start_date": null,
+    "upsize_end_date": null,
+    "upsize_start_time": null,
+    "upsize_end_time": null,
+    "upsize_special_commission": null,
+    "upsize_max_cap": null,
+    "source": "involve",
+    "partner_availability": "unknown",
+    "partner_last_sync_state": "never",
+    "affiliate_network_id": null,
+    "deeplink_store_id": null,
+    "status": "approved",
+    "is_global": false,
+    "is_platform": false,
+    "competitor_rates": [],
+    "createdAt": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updatedAt": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "__v": {
+      "$numberInt": "0"
+    },
+    "tracking_hop_class": "merchant",
+    "tracking_hop_probed_at": {
+      "$date": {
+        "$numberLong": "1790582400000"
+      }
+    },
+    "tracking_hop_status": {
+      "$numberInt": "200"
+    }
+  },
+  {
+    "_id": {
+      "$oid": "65010000000000000000f004"
+    },
+    "offer_id": {
+      "$numberInt": "12"
+    },
+    "merchant_id": {
+      "$numberInt": "34"
+    },
+    "offer_name": "Legacy Offer",
+    "commissions": [
+      {
+        "a": "3%"
+      },
+      {
+        "b": "4.5 %"
+      }
+    ],
+    "countries": "Thailand",
+    "commission_rate": "3%",
+    "disabled": false,
+    "datetime_created": {
+      "$date": {
+        "$numberLong": "1614556800000"
+      }
+    },
+    "datetime_updated": {
+      "$date": {
+        "$numberLong": "1646092800000"
+      }
+    },
+    "type": "old"
+  },
+  {
+    "_id": {
+      "$oid": "65010000000000000000f005"
+    },
+    "offer_id": {
+      "$numberInt": "990005"
+    },
+    "merchant_id": {
+      "$numberInt": "880005"
+    },
+    "offer_name": "Synthetic Pending",
+    "merchant_domains": [],
+    "shop_now_url": null,
+    "is_require_approval": {
+      "$numberInt": "0"
+    },
+    "tracking_period_mode": "auto",
+    "flow_type": "three_step",
+    "marketplace_store_offer": false,
+    "countries_iso": [],
+    "commissions": [],
+    "special_commissions": [],
+    "disabled": true,
+    "extra_point": {
+      "$numberInt": "1"
+    },
+    "product_type": [],
+    "upsize_start_date": null,
+    "upsize_end_date": null,
+    "upsize_start_time": null,
+    "upsize_end_time": null,
+    "upsize_special_commission": null,
+    "upsize_max_cap": null,
+    "source": "optimise",
+    "partner_description": "Pending partner copy",
+    "partner_availability": "unknown",
+    "partner_last_sync_state": "failed",
+    "partner_last_sync_error": "timeout",
+    "cashback_allowed": null,
+    "affiliate_network_id": "optimise",
+    "deeplink_store_id": null,
+    "status": "pending_review",
+    "ops_alerted_at": {
+      "$date": {
+        "$numberLong": "1790726400000"
+      }
+    },
+    "is_global": false,
+    "is_platform": false,
+    "competitor_rates": [],
+    "createdAt": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updatedAt": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "__v": {
+      "$numberInt": "0"
+    }
+  },
+  {
+    "_id": {
+      "$oid": "65010000000000000000f006"
+    },
+    "offer_id": {
+      "$numberInt": "990006"
+    },
+    "merchant_id": {
+      "$numberInt": "880006"
+    },
+    "offer_name": "Synthetic Liveness",
+    "merchant_domains": [],
+    "is_require_approval": {
+      "$numberInt": "0"
+    },
+    "tracking_period_mode": "auto",
+    "flow_type": "three_step",
+    "marketplace_store_offer": false,
+    "countries_iso": [],
+    "commissions": [],
+    "special_commissions": [],
+    "competitor_rates": [
+      {
+        "platform": "magpie",
+        "net_rate_percent": {
+          "$numberInt": "3"
+        },
+        "as_of": "2026-09-01",
+        "caveat": "in_app_only"
+      },
+      {
+        "platform": "shopback",
+        "net_rate_percent": {
+          "$numberDouble": "2.75"
+        },
+        "as_of": "2026-09-02",
+        "caveat": "web_excluded"
+      }
+    ],
+    "extra_point": {
+      "$numberInt": "1"
+    },
+    "product_type": [],
+    "upsize_start_date": null,
+    "upsize_end_date": null,
+    "upsize_start_time": null,
+    "upsize_end_time": null,
+    "upsize_special_commission": null,
+    "upsize_max_cap": null,
+    "source": "involve",
+    "partner_availability": "unknown",
+    "partner_last_sync_state": "never",
+    "tracking_relinked_at": {
+      "$date": {
+        "$numberLong": "1789862400000"
+      }
+    },
+    "tracking_relink_from_offer_id": {
+      "$numberInt": "111"
+    },
+    "tracking_relink_to_offer_id": {
+      "$numberInt": "222"
+    },
+    "tracking_liveness_applied_by_type": "system",
+    "tracking_liveness_applied_by_id": "sweeper",
+    "tracking_liveness_applied_by_label": "Liveness sweep",
+    "tracking_liveness_applied_at": {
+      "$date": {
+        "$numberLong": "1790467200000"
+      }
+    },
+    "tracking_liveness_skip_auto_hide": false,
+    "consecutive_mint_failures": {
+      "$numberInt": "3"
+    },
+    "mint_circuit_last_failure_at": {
+      "$date": {
+        "$numberLong": "1790416800000"
+      }
+    },
+    "mint_circuit_updated_at": {
+      "$date": {
+        "$numberLong": "1790416801000"
+      }
+    },
+    "affiliate_network_id": null,
+    "deeplink_store_id": null,
+    "status": "approved",
+    "is_global": false,
+    "is_platform": false,
+    "createdAt": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updatedAt": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "__v": {
+      "$numberInt": "0"
+    }
+  },
+  {
+    "_id": {
+      "$oid": "65010000000000000000f007"
+    },
+    "offer_id": {
+      "$numberInt": "990007"
+    },
+    "merchant_id": {
+      "$numberInt": "880007"
+    },
+    "offer_name": "Synthetic Partner Rate",
+    "merchant_domains": [],
+    "is_require_approval": {
+      "$numberInt": "0"
+    },
+    "tracking_period_mode": "auto",
+    "flow_type": "three_step",
+    "marketplace_store_offer": false,
+    "countries_iso": [],
+    "commissions": [
+      {
+        "x": "20%"
+      },
+      {
+        "y": "up to 7.5 %"
+      }
+    ],
+    "special_commissions": [],
+    "extra_point": {
+      "$numberInt": "1"
+    },
+    "product_type": [],
+    "upsize_start_date": null,
+    "upsize_end_date": null,
+    "upsize_start_time": null,
+    "upsize_end_time": null,
+    "upsize_special_commission": null,
+    "upsize_max_cap": null,
+    "source": "involve",
+    "partner_availability": "unknown",
+    "partner_last_sync_state": "never",
+    "affiliate_network_id": null,
+    "deeplink_store_id": null,
+    "status": "approved",
+    "is_global": false,
+    "is_platform": true,
+    "default_country": "TH",
+    "competitor_rates": [],
+    "createdAt": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updatedAt": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "__v": {
+      "$numberInt": "0"
+    }
+  },
+  {
+    "_id": {
+      "$oid": "65010000000000000000f008"
+    },
+    "offer_id": {
+      "$numberInt": "990008"
+    },
+    "merchant_id": {
+      "$numberInt": "880008"
+    },
+    "offer_name": "Synthetic Upsize",
+    "merchant_domains": [],
+    "is_require_approval": {
+      "$numberInt": "0"
+    },
+    "tracking_period_mode": "auto",
+    "flow_type": "three_step",
+    "marketplace_store_offer": true,
+    "countries_iso": [],
+    "commissions": [],
+    "special_commissions": [],
+    "banner": "https://cdn.example.test/banner.png",
+    "banner_asset": {
+      "provider": "legacy-unverified",
+      "ownership": "legacy-unverified",
+      "url": "https://cdn.example.test/banner.png"
+    },
+    "extra_store_sort": {
+      "$numberInt": "3"
+    },
+    "extra_point": {
+      "$numberInt": "1"
+    },
+    "product_type": [],
+    "all_product_types": false,
+    "upsize_start_date": null,
+    "upsize_end_date": null,
+    "upsize_start_time": "09:00",
+    "upsize_end_time": "21:00",
+    "upsize_special_commission": null,
+    "upsize_max_cap": {
+      "$numberInt": "500"
+    },
+    "upsize_all_product_types": false,
+    "upsize_product_types": [
+      {
+        "name": "Phones",
+        "commission": "4%"
+      }
+    ],
+    "source": "involve",
+    "partner_availability": "unknown",
+    "partner_last_sync_state": "never",
+    "affiliate_network_id": null,
+    "deeplink_store_id": null,
+    "status": "approved",
+    "reviewed_by": "66a0000000000000000017aa",
+    "reviewed_at": {
+      "$date": {
+        "$numberLong": "1789430400000"
+      }
+    },
+    "is_global": false,
+    "is_platform": false,
+    "policy_category_id": "cat-1",
+    "custom_terms": "Synthetic terms.",
+    "note_to_user": "Synthetic note.",
+    "app_deeplink": "gogocash://brand/990008",
+    "competitor_rates": [],
+    "createdAt": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "updatedAt": {
+      "$date": {
+        "$numberLong": "1790823845678"
+      }
+    },
+    "__v": {
+      "$numberInt": "0"
+    }
+  }
+]

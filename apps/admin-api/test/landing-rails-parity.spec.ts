@@ -27,10 +27,11 @@ import {
   normalizeLandingRailMeta,
   normalizeTopBrandEntries,
   resolveDeviceBrandEntries,
+  resolveOfferCashbackLabel,
   sortLandingRails,
   type LandingRailConfigLike,
 } from "../src/w1/landing-rails-contract.ts";
-import { getLandingRails, OFFERS_NOT_PORTED, resolveMerchandisingMarket } from "../src/w1/landing-rails.ts";
+import { getLandingRails, OFFER_JSON, resolveMerchandisingMarket } from "../src/w1/landing-rails.ts";
 import { adminDatabase, type AdminDatabase } from "./support/database.ts";
 
 type Doc = Record<string, unknown>;
@@ -274,7 +275,7 @@ type Outcome = { readonly ok: true; readonly text: string } | { readonly ok: fal
 
 async function portOutcome(database: AdminDatabase, market: string | undefined, access: AdminGeoAccess): Promise<Outcome> {
   try {
-    return { ok: true, text: JSON.stringify(await getLandingRails(database.sql, OFFERS_NOT_PORTED, market, access)) };
+    return { ok: true, text: JSON.stringify(await getLandingRails(database.sql, OFFER_JSON, market, access)) };
   } catch {
     return { ok: false };
   }
@@ -434,6 +435,23 @@ describe("P-contract, P-constants, P-collation and P-quirk", () => {
       expect(attempt(() => order(sortLandingRails(chunk))), `sortLandingRails from ${from}`).toEqual(
         attempt(() => order(nestRail.sortLandingRails(chunk))),
       );
+    }
+  });
+
+  it("P-label: resolveOfferCashbackLabel equals Nest's over 5,000 seeded offers (W1 S2b)", () => {
+    const rng = mulberry32(3017);
+    const pick = <T,>(items: readonly T[]): T => items[Math.floor(rng() * items.length)]!;
+    const stores: unknown[] = [undefined, null, 0, -0, 5, 3.5, 2.555, 70.12345, -1, 1e21, NaN, Infinity, "", "3.5", "5%", " 12 % ", "abc", true, [], [5], {}];
+    const cells: unknown[] = ["12%", "7.5 %", "9 %off", "%5", "5%%", "1.2.3%", "0%", "-3%", "x", "", 3, null, undefined, ["9%"], [["4%"]], { a: "6%" }, new Date(0)];
+    const row = (): unknown => {
+      const kind = rng();
+      if (kind < 0.45) return Object.fromEntries(Array.from({ length: Math.floor(rng() * 4) }, (_, k) => [`k${k}`, pick(cells)]));
+      return pick(cells);
+    };
+    const commissions = (): unknown => (rng() < 0.15 ? pick([null, undefined, "12%", { a: "8%" }]) : Array.from({ length: Math.floor(rng() * 5) }, row));
+    for (let k = 0; k < 5_000; k += 1) {
+      const offer = rng() < 0.03 ? pick([null, undefined]) : { commission_store: rng() < 0.4 ? undefined : pick(stores), commissions: commissions() };
+      expect(resolveOfferCashbackLabel(offer as never), `offer ${k}`).toBe(nestTop.resolveOfferCashbackLabel(offer as never));
     }
   });
 

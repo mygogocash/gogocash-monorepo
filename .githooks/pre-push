@@ -406,6 +406,8 @@ else
   touched '^scripts/\(solana-preview-env\|solana-keypair-to-env\)\.mjs$' && API=1
   # An api spec pins the freeze manifest to the scheduler sites and boot hooks (#3011).
   touched '^docs/migration/freeze-manifest\.json$' && API=1
+  # An api spec pins the Offer schema descriptor the Workers admin API reads (W1 S2b).
+  touched '^apps/admin-api/src/w1/offer-schema\.json$' && API=1
   touched '^apps/app/' && APP=1
   # An app test pins the disposition register's notice rows to the live notice (#3027).
   touched '^docs/migration/notice-section6\.json$' && APP=1

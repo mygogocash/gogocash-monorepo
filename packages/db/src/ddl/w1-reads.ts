@@ -22,6 +22,7 @@
 
 import type { DefinerFunction } from "../roles/definers.ts";
 import { quoteIdent } from "./identifiers.ts";
+import { OFFER_ROW_COLUMNS, OFFERS_BY_IDS_READS, OFFERS_BY_IDS_SQL } from "./offers-by-ids.ts";
 
 /** A W1 read's argument: a value bound by position. */
 export type W1ReadArg = "text" | "text[]";
@@ -347,8 +348,6 @@ const RAIL_READS = [
   "_extra_bson",
 ] as const;
 
-/** getLandingRails' offerModel.find({ _id: { $in } }) as far as W1 S2 answers it: whether any of the ids is an offer. */
-const OFFERS_ANY_ID_BODY = `SELECT id FROM catalog.offers WHERE id = ANY($1::text[]) LIMIT 1`;
 
 /** The registry's cells, as both registry readers select them. */
 const REGISTRY_COLUMN_TYPES: readonly (readonly [string, string])[] = [
@@ -626,13 +625,13 @@ export const W1_READS = {
     reads: { "app_config.landingrailconfigs": [...RAIL_READS, "market", "_extra"] },
     probe: ["TH"],
   }),
-  offersAnyId: w1Read({
-    name: "catalog.offers__any_id",
+  offersByIds: w1Read({
+    name: "catalog.offers__by_ids",
     args: ["text[]"],
-    columns: [["id", "text"]],
-    body: OFFERS_ANY_ID_BODY,
-    source: "admin-api src/w1/landing-rails.ts OFFERS_NOT_PORTED, for GET /admin/landing-rails",
-    reads: { "catalog.offers": ["id"] },
+    columns: OFFER_ROW_COLUMNS,
+    body: OFFERS_BY_IDS_SQL,
+    source: "admin-api src/w1/landing-rails.ts OFFER_JSON, offerModel.find({ _id: { $in } }), for GET /admin/landing-rails",
+    reads: { "catalog.offers": OFFERS_BY_IDS_READS },
     probe: [["TH"]],
   }),
 } as const;

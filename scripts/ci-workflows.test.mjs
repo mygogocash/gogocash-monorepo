@@ -7056,6 +7056,13 @@ test('ci.yml runs the api specs when a pinned migration artifact changes (#3039)
     /^\s+touched '\^docs\/migration\/freeze-manifest\\\.json\$' && API=1$/m,
     'pre-push must run the api tests for docs/migration/freeze-manifest.json',
   );
+  // The offer-json-schema golden spec pins the descriptor the Workers admin API reads (W1 S2b).
+  assert.match(api[1], /- 'apps\/admin-api\/src\/w1\/offer-schema\.json'/);
+  assert.match(
+    stripComments(read(PRE_PUSH)),
+    /^\s+touched '\^apps\/admin-api\/src\/w1\/offer-schema\\\.json\$' && API=1$/m,
+    'pre-push must run the api tests for apps/admin-api/src/w1/offer-schema.json',
+  );
 });
 
 test('ci.yml runs the api specs when a root script that names a collection changes (#3044)', () => {

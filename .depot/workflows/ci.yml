@@ -108,6 +108,9 @@ jobs:
               # The gateway's route manifest (migration P2/W0) is pinned by the
               # api-route-inventory spec.
               - 'packages/api-contract/route-manifest.json'
+              # The Offer schema descriptor the Workers admin API prints hydrated
+              # Offers from (W1 S2b) is pinned by the offer-json-schema golden spec.
+              - 'apps/admin-api/src/w1/offer-schema.json'
               # The data-contract drift sweep reads raw .collection() names
               # from repo-root scripts too (#3044).
               - 'scripts/**/*.mjs'
