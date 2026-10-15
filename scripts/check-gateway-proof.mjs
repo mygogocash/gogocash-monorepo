@@ -10,8 +10,11 @@
 //   node scripts/check-gateway-proof.mjs <api-url>
 //
 // Exit 0: the gateway answered (PASS). Exit 1: expected but absent or wrong
-// (FAIL). Exit 2: not expected and absent (INFO). One line on stdout, built
-// only from the proof's own fields; nothing secret is involved.
+// (FAIL), or a proof that fails whether or not a gateway is expected: degraded
+// brakes, misconfigured owner routing, or Worker routing without a working kill
+// switch (brakes available and control configured). Exit 2: not expected and
+// absent (INFO). One line on stdout, built only from the proof's own fields;
+// nothing secret is involved.
 
 const PROOF_PATH = "/__gateway/proof";
 const GATEWAY_SERVICE = "gogocash-gateway";
@@ -48,12 +51,19 @@ export async function checkGatewayProof(apiUrl, { expect, fetchImpl = fetch, tim
   }
   if (proof?.service !== GATEWAY_SERVICE) return absent("another service answered");
 
-  const fields = ["stage", "revision", "brakes", "edgeSecretConfigured"]
+  const fields = ["stage", "revision", "brakes", "edgeSecretConfigured", "routing", "workerOps", "lane", "control"]
     .filter((name) => proof[name] !== undefined)
     .map((name) => `${name}=${String(proof[name]).replace(/[^\w.:-]/g, "")}`)
     .join(" ");
   if (proof.brakes === "degraded") {
     return { code: 1, line: `gateway proof reports degraded brakes (${fields})` };
+  }
+  if (proof.routing === "misconfigured") {
+    return { code: 1, line: `gateway proof reports misconfigured routing (${fields})` };
+  }
+  // Worker routing needs both kill switches: the brakes to refuse, and the control surface to flip them.
+  if (proof.routing === "workers" && (proof.brakes !== "available" || proof.control !== "configured")) {
+    return { code: 1, line: `gateway proof reports Worker routing without a working kill switch (${fields})` };
   }
   return { code: 0, line: `gateway proof answered (${fields})` };
 }

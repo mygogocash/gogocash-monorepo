@@ -341,6 +341,13 @@ touched '^packages/edge-kit/' && DELIVERY_SCRIPTS=1
 # scripts/cloudflare-config.test.mjs reads the Hyperdrive SQL lint's roots (program §4, A1.9).
 touched '^packages/workers-kernel/test/hyperdrive-sql-roots\.json$' && DELIVERY_SCRIPTS=1
 touched '^apps/api/src/\(withdraw/withdraw-gate\|common/minipay-gate\|common/sanitise-log-url\)\.ts$' && DELIVERY_SCRIPTS=1
+# The gateway's W1 freeze brake reads Nest's maintenance guard and mode, and the kernel's
+# copy of the refusal, as text, and imports the contract.
+touched '^apps/api/src/common/maintenance\(\.guard\|-mode\)\.ts$' && DELIVERY_SCRIPTS=1
+touched '^packages/\(contracts/src\|workers-kernel/src/admin\)/maintenance\.ts$' && DELIVERY_SCRIPTS=1
+# The two-IP fixture is generated from admin-mcp's transport, and RateLimitGuard replays it.
+touched '^packages/admin-mcp/src/' && DELIVERY_SCRIPTS=1
+touched '^apps/api/src/auth/\(rate-limit\.guard\.ts\|__fixtures__/edge-client-ip\.json\)$' && DELIVERY_SCRIPTS=1
 # #3027: the register lint's parity tests import the data-model port and read
 # the register and its export.
 touched '^packages/data-model/' && DELIVERY_SCRIPTS=1
