@@ -1,0 +1,168 @@
+name: Preview Bootstrap
+
+# Local implementation only until a founder approves/publishes this workflow,
+# pins manifest.json and merges the matching authority ledger. Environment
+# secret scoping is not an approval gate. No application deployment or cutover.
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Plan is inert; apply requires the complete reviewed charter
+        type: choice
+        options: [plan, apply]
+        default: plan
+        required: true
+      sha:
+        description: Full lowercase main commit SHA
+        type: string
+        required: true
+      manifest:
+        description: Committed charter; TEMPLATE is deliberately incomplete
+        type: choice
+        options: [TEMPLATE.json, manifest.json]
+        default: TEMPLATE.json
+        required: true
+      confirm_plan_digest:
+        description: Exact reviewed SHA-256 plan digest; required for apply
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: preview-bootstrap-gogocash-preview-main
+  cancel-in-progress: false
+
+jobs:
+  bootstrap:
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      BOOTSTRAP_OPERATION: ${{ inputs.operation }}
+      BOOTSTRAP_SHA: ${{ inputs.sha }}
+      BOOTSTRAP_MANIFEST: ${{ inputs.manifest }}
+      BOOTSTRAP_CONFIRM: ${{ inputs.confirm_plan_digest }}
+    steps:
+      - name: Guard dispatch
+        run: |
+          set -euo pipefail
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo '::error::Dispatch from main'; exit 1; }
+          [[ "$BOOTSTRAP_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo '::error::Invalid source SHA'; exit 1; }
+          case "$BOOTSTRAP_MANIFEST" in TEMPLATE.json|manifest.json) ;; *) exit 1 ;; esac
+          case "$BOOTSTRAP_OPERATION" in
+            plan) ;;
+            apply)
+              [ "$GITHUB_ACTOR" = KunanonJ ] || { echo '::error::Founder dispatch required'; exit 1; }
+              [[ "$BOOTSTRAP_CONFIRM" =~ ^[0-9a-f]{64}$ ]] || { echo '::error::Exact reviewed plan digest required'; exit 1; }
+              ;;
+            *) exit 1 ;;
+          esac
+
+      - name: Check out main history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+          package-manager-cache: false
+
+      - name: Prove source and ledger on main
+        run: |
+          set -euo pipefail
+          git rev-list --first-parent refs/remotes/origin/main > "$RUNNER_TEMP/bootstrap-main"
+          grep -qxF "$BOOTSTRAP_SHA" "$RUNNER_TEMP/bootstrap-main"
+          git diff --quiet "$BOOTSTRAP_SHA" refs/remotes/origin/main -- docs/migration/ledger
+          node scripts/check-hidden-code.mjs
+          node scripts/check-hidden-code.mjs --ref "$BOOTSTRAP_SHA"
+
+      - name: Require verified commit and strict exact-SHA CI
+        if: inputs.operation == 'apply'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROVENANCE_EVENT: workflow_dispatch
+        run: |
+          set -euo pipefail
+          node scripts/check-commit-provenance.mjs
+          node --input-type=module -e '
+            import { githubApi } from "./scripts/check-commit-provenance.mjs";
+            try {
+              const commit = await githubApi({repository: process.env.GITHUB_REPOSITORY, token: process.env.GH_TOKEN}).commit(process.env.BOOTSTRAP_SHA);
+              if (commit.sha !== process.env.BOOTSTRAP_SHA || !commit.verified) process.exit(1);
+            } catch { console.error("Source verification unavailable"); process.exit(1); }
+          '
+          node scripts/release-readiness.mjs --strict --commit "$BOOTSTRAP_SHA"
+
+      - name: Check out the verified source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Print inert plan
+        run: |
+          set -euo pipefail
+          [ "$(git rev-parse HEAD)" = "$BOOTSTRAP_SHA" ]
+          node scripts/migration/preview-bootstrap.mjs --operation plan --source-sha "$BOOTSTRAP_SHA" --manifest "docs/migration/preview-bootstrap/$BOOTSTRAP_MANIFEST"
+
+      - name: Authorize reviewed plan
+        if: inputs.operation == 'apply'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          node scripts/migration/preview-bootstrap.mjs --operation authorize --source-sha "$BOOTSTRAP_SHA" --manifest "docs/migration/preview-bootstrap/$BOOTSTRAP_MANIFEST" --confirm-plan-digest "$BOOTSTRAP_CONFIRM"
+
+      - name: Fetch exact preview archive
+        if: inputs.operation == 'apply'
+        env:
+          PREVIEW_BOOTSTRAP_R2_ACCOUNT_ID: ${{ secrets.PREVIEW_BOOTSTRAP_R2_ACCOUNT_ID }}
+          PREVIEW_BOOTSTRAP_R2_BUCKET: ${{ secrets.PREVIEW_BOOTSTRAP_R2_BUCKET }}
+          PREVIEW_BOOTSTRAP_R2_ACCESS_KEY_ID: ${{ secrets.PREVIEW_BOOTSTRAP_R2_ACCESS_KEY_ID }}
+          PREVIEW_BOOTSTRAP_R2_SECRET_ACCESS_KEY: ${{ secrets.PREVIEW_BOOTSTRAP_R2_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          node scripts/migration/preview-bootstrap.mjs --operation fetch --source-sha "$BOOTSTRAP_SHA" --manifest "docs/migration/preview-bootstrap/$BOOTSTRAP_MANIFEST" --confirm-plan-digest "$BOOTSTRAP_CONFIRM"
+
+      - name: Build runner-local canonical loader and wrapper
+        if: inputs.operation == 'apply'
+        run: |
+          set -euo pipefail
+          docker build -f apps/migration-loader/Dockerfile -t "local/preview-bootstrap-loader:$BOOTSTRAP_SHA" .
+          docker build -f scripts/migration/preview-bootstrap.Dockerfile --build-arg "LOADER_IMAGE=local/preview-bootstrap-loader:$BOOTSTRAP_SHA" -t "local/preview-bootstrap:$BOOTSTRAP_SHA" .
+
+      - name: Execute canonical preview bootstrap
+        if: inputs.operation == 'apply'
+        env:
+          PREVIEW_BOOTSTRAP_OWNER_PASSWORD: ${{ secrets.PREVIEW_BOOTSTRAP_OWNER_PASSWORD }}
+          PREVIEW_BOOTSTRAP_LOADER_PASSWORD: ${{ secrets.PREVIEW_BOOTSTRAP_LOADER_PASSWORD }}
+          PREVIEW_BOOTSTRAP_VERIFIER_PASSWORD: ${{ secrets.PREVIEW_BOOTSTRAP_VERIFIER_PASSWORD }}
+          PREVIEW_BOOTSTRAP_HMAC_KEY: ${{ secrets.PREVIEW_BOOTSTRAP_HMAC_KEY }}
+        run: |
+          set -euo pipefail
+          # Values travel only through inherited named environment variables.
+          # No published port, raw output artifact, retry, drop, or reset path.
+          docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --pids-limit 256 --memory 8g --cpus 4 \
+            --tmpfs "/data/db:rw,mode=0700,uid=$(id -u),gid=$(id -g)" --tmpfs /tmp:rw,mode=1777 \
+            --mount "type=bind,source=$RUNNER_TEMP/preview-bootstrap-inputs,target=/inputs,readonly" \
+            --env GITHUB_REF --env GITHUB_ACTOR --env BOOTSTRAP_CONTAINER=1 \
+            --env PREVIEW_BOOTSTRAP_OWNER_PASSWORD --env PREVIEW_BOOTSTRAP_LOADER_PASSWORD \
+            --env PREVIEW_BOOTSTRAP_VERIFIER_PASSWORD --env PREVIEW_BOOTSTRAP_HMAC_KEY \
+            "local/preview-bootstrap:$BOOTSTRAP_SHA" \
+            --operation execute --source-sha "$BOOTSTRAP_SHA" --manifest "docs/migration/preview-bootstrap/$BOOTSTRAP_MANIFEST" --confirm-plan-digest "$BOOTSTRAP_CONFIRM"
+
+      - name: Remove private job inputs
+        if: always() && inputs.operation == 'apply'
+        run: |
+          set -euo pipefail
+          [ -n "${RUNNER_TEMP:-}" ] && [ "$RUNNER_TEMP" != / ]
+          rm -rf -- "$RUNNER_TEMP/preview-bootstrap-inputs"
