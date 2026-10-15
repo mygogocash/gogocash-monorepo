@@ -3,6 +3,11 @@
 // against a Worker by src/replay.ts. Values only: no token, no secret and no
 // clock-dependent text a frozen clock cannot fix (README.md, "Determinism").
 
+import { GoldenFixtureError } from "./errors.ts";
+import { goldenRequestBodyBytes, normaliseGoldenRequestBody, type GoldenRequestBody } from "./request-body.ts";
+
+export { GoldenFixtureError };
+
 export const GOLDEN_FIXTURE_SCHEMA = "gogocash.golden-http.v1";
 
 export type GoldenHeaders = Readonly<Record<string, string>>;
@@ -35,9 +40,11 @@ export interface GoldenRequest {
   readonly method: string;
   /** The request target as sent: path and query, still percent-encoded. */
   readonly path: string;
-  /** Request headers as sent, an `{{etag:N}}` placeholder already resolved; never Authorization for `auth`. */
+  /** Request headers as sent, an `{{etag:N}}` placeholder already resolved, and the framing header the body needs; never Authorization for `auth`. */
   readonly headers: GoldenHeaders;
   readonly auth?: { readonly admin: GoldenAdminAuth };
+  /** The body as sent, in canonical form (src/request-body.ts). The key is absent when there is no body. */
+  readonly body?: GoldenRequestBody;
 }
 
 export interface GoldenResponse {
@@ -76,6 +83,8 @@ export interface GoldenSuiteRequest {
   readonly path: string;
   readonly headers?: Readonly<Record<string, string>>;
   readonly auth?: { readonly admin: GoldenAdminAuth };
+  /** The request body, in any key order; the recorder normalises it (src/request-body.ts). */
+  readonly body?: GoldenRequestBody;
 }
 
 /** What bin/record.ts records: a module whose default export is a GoldenSuite. */
@@ -88,10 +97,6 @@ export interface GoldenSuite {
     readonly collections: Readonly<Record<string, readonly unknown[]>>;
     readonly requests: readonly GoldenSuiteRequest[];
   }[];
-}
-
-export class GoldenFixtureError extends Error {
-  override readonly name = "GoldenFixtureError";
 }
 
 const fail = (message: string): never => {
@@ -111,6 +116,37 @@ function body(value: unknown, where: string): GoldenBody {
   if (isRecord(value) && Object.keys(value).length === 1 && typeof value.text === "string") return { text: value.text };
   if (isRecord(value) && Object.keys(value).length === 1 && typeof value.base64 === "string") return { base64: value.base64 };
   return fail(`${where}: expected { text } or { base64 }`);
+}
+
+const FRAMING_HEADERS: ReadonlySet<string> = new Set(["content-length", "transfer-encoding"]);
+
+/**
+ * A request's framing must say what its body is (design D7). A body has exactly one
+ * of content-length (its byte length) or transfer-encoding: chunked. A bodiless request
+ * has neither, or content-length 0. No body goes with GET or HEAD. A body must not carry
+ * a Bearer token or a JWT shape: a token is minted at replay, never stored. Messages
+ * never name the body's bytes.
+ */
+function checkFraming(method: string, headers: Readonly<Record<string, string>>, body: GoldenRequestBody | undefined, where: string): void {
+  for (const name of Object.keys(headers)) {
+    if (FRAMING_HEADERS.has(name.toLowerCase()) && name !== name.toLowerCase()) fail(`${where}.headers: framing header names are lowercase`);
+  }
+  const length = headers["content-length"];
+  const chunked = headers["transfer-encoding"];
+  if (body === undefined) {
+    if (chunked !== undefined) fail(`${where}: a bodiless request has no transfer-encoding`);
+    if (length !== undefined && length !== "0") fail(`${where}: a bodiless request has content-length 0 or none`);
+    return;
+  }
+  if (method === "GET" || method === "HEAD") fail(`${where}: ${method} has no body`);
+  const bytes = goldenRequestBodyBytes(body);
+  if (chunked !== undefined) {
+    if (chunked !== "chunked" || length !== undefined) fail(`${where}: a body needs exactly one of content-length or transfer-encoding: chunked`);
+  } else if (length !== String(bytes.length)) {
+    fail(`${where}: a body needs content-length equal to its byte length, or transfer-encoding: chunked`);
+  }
+  const text = new TextDecoder().decode(bytes);
+  if (/bearer /i.test(text) || /eyJ[\w-]+\.[\w-]+\./.test(text)) fail(`${where}.body: a body must not hold a Bearer or JWT token`);
 }
 
 /** Validates an untrusted fixture (the committed JSON) and refuses one that could carry a credential. */
@@ -136,6 +172,8 @@ export function parseGoldenFixture(value: unknown): GoldenFixture {
       if (Object.keys(headers).some((name) => name.toLowerCase() === "authorization" && /^bearer\s/i.test(headers[name]!))) {
         fail(`${where}.request.headers: a Bearer token must be an auth spec, never stored`);
       }
+      const requestBody = request.body === undefined ? undefined : normaliseGoldenRequestBody(request.body, `${where}.request.body`);
+      checkFraming(request.method, headers, requestBody, `${where}.request`);
       if (typeof response.status !== "number" || !Number.isInteger(response.status)) return fail(`${where}.response.status: expected an integer`);
       return {
         request: {
@@ -143,6 +181,7 @@ export function parseGoldenFixture(value: unknown): GoldenFixture {
           path: request.path,
           headers,
           ...(request.auth === undefined ? {} : { auth: request.auth as { admin: GoldenAdminAuth } }),
+          ...(requestBody === undefined ? {} : { body: requestBody }),
         },
         response: { status: response.status, headers: stringMap(response.headers, `${where}.response.headers`), body: body(response.body, `${where}.response.body`) },
       };
@@ -175,6 +214,7 @@ export function assertRecordedFrom(fixture: GoldenFixture, suite: GoldenSuite): 
         sent.method === request.method &&
         sent.path === request.path &&
         JSON.stringify(sent.auth ?? null) === JSON.stringify(request.auth ?? null) &&
+        JSON.stringify(sent.body ?? null) === JSON.stringify(request.body === undefined ? null : normaliseGoldenRequestBody(request.body, `${scenario.name} request ${r}`)) &&
         Object.keys(request.headers ?? {}).every((name) => (request.headers![name]!.includes("{{etag:") ? name in sent.headers : sent.headers[name] === request.headers![name]));
       if (!same) problems.push(`scenario ${s} request ${r}: differs from the suite`);
     });

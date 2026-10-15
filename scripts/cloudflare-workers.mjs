@@ -538,6 +538,94 @@ export function hyperdriveRootProblems(config, configPath, roots) {
   ];
 }
 
+// Service bindings (owner routing, migration P2): a Worker may call another Worker only through
+// a registered Worker on its own lane, under a unique SCREAMING_SNAKE binding name, and an
+// entrypoint, when one is named, is PascalCase. Each binding reports at most one problem.
+const SERVICE_BINDING_NAME = /^[A-Z][A-Z0-9_]*$/;
+const ENTRYPOINT_NAME = /^[A-Z][A-Za-z0-9]*$/;
+const SERVICE_BINDING_KEYS = ["binding", "service", "entrypoint"];
+
+// The owner Workers and the gateway's AdminUpstream (owner routing, design §2.5; the gateway README,
+// "Owner routing"). Each owner is reached only through its lane's gateway, on the entrypoint the gateway
+// calls (OWNER_BINDINGS in infra/cloudflare/gateway/routing.mjs). AdminUpstream forwards with an IP its caller
+// chooses, so only the lane's admin Worker may bind it: any other caller would skip the gateway's brakes and
+// force_nest. Names are lane-less, and the lane is appended. The gateway's default fetch is the public route
+// that admin-mcp calls (G10), so it has no caller rule here.
+const ADMIN_UPSTREAM = "AdminUpstream";
+export const OWNER_ENTRYPOINTS = Object.freeze({
+  "gogocash-customer-api": null,
+  "gogocash-admin-api": ADMIN_UPSTREAM,
+});
+const GATEWAY_NAME = "gogocash-gateway";
+const ADMIN_NAME = "gogocash-admin";
+
+/**
+ * The problem with a binding that reaches an owner or the gateway's AdminUpstream, or null. An owner is bound
+ * only on its reviewed entrypoint and only by its lane's gateway; the gateway's AdminUpstream only by the
+ * lane's admin Worker.
+ */
+function reviewedBindingProblem(binding, entry) {
+  const entrypoint = binding.entrypoint ?? null;
+  for (const [owner, reviewed] of Object.entries(OWNER_ENTRYPOINTS)) {
+    if (binding.service !== `${owner}-${entry.lane}`) continue;
+    if (entrypoint !== reviewed) {
+      return `${binding.binding} must bind ${binding.service} through ${reviewed ?? "its default entrypoint"}`;
+    }
+    const gateway = `${GATEWAY_NAME}-${entry.lane}`;
+    return entry.name === gateway ? null : `${binding.binding} binds ${binding.service}, which only ${gateway} may bind`;
+  }
+  if (binding.service === `${GATEWAY_NAME}-${entry.lane}` && entrypoint === ADMIN_UPSTREAM) {
+    const admin = `${ADMIN_NAME}-${entry.lane}`;
+    return entry.name === admin
+      ? null
+      : `${binding.binding} binds ${binding.service} through AdminUpstream, which only ${admin} may bind`;
+  }
+  return null;
+}
+
+export function serviceBindingProblems(config, entry, registry) {
+  if (config.services === undefined) return [];
+  if (!Array.isArray(config.services)) return ["services must be an array"];
+  const lanes = new Map(
+    (Array.isArray(registry.workers) ? registry.workers : [])
+      .filter(isPlainObject)
+      .map((worker) => [worker.name, worker.lane]),
+  );
+  const problems = [];
+  const bound = new Set();
+  config.services.forEach((binding, index) => {
+    const at = `services[${index}]`;
+    const shaped =
+      isPlainObject(binding) &&
+      Object.keys(binding).every((key) => SERVICE_BINDING_KEYS.includes(key)) &&
+      isString(binding.binding) &&
+      isString(binding.service) &&
+      (binding.entrypoint === undefined || isString(binding.entrypoint));
+    if (!shaped) {
+      problems.push(`${at} must be {binding, service, entrypoint?}`);
+      return;
+    }
+    if (!SERVICE_BINDING_NAME.test(binding.binding)) {
+      problems.push(`${at}: ${sanitize(binding.binding)} is not a SCREAMING_SNAKE binding name`);
+    } else if (bound.has(binding.binding)) {
+      problems.push(`${at}: ${binding.binding} is bound twice`);
+    } else if (binding.service === entry.name) {
+      problems.push(`${at}: ${binding.binding} binds the Worker itself`);
+    } else if (!lanes.has(binding.service)) {
+      problems.push(`${at}: ${binding.binding} binds ${sanitize(binding.service)}, which is not a registered Worker`);
+    } else if (lanes.get(binding.service) !== entry.lane) {
+      problems.push(`${at}: ${binding.binding} binds ${sanitize(binding.service)}, which is on another lane`);
+    } else if (binding.entrypoint !== undefined && !ENTRYPOINT_NAME.test(binding.entrypoint)) {
+      problems.push(`${at}: entrypoint ${sanitize(binding.entrypoint)} is not PascalCase`);
+    } else {
+      const reviewed = reviewedBindingProblem(binding, entry);
+      if (reviewed !== null) problems.push(`${at}: ${reviewed}`);
+    }
+    bound.add(binding.binding);
+  });
+  return problems;
+}
+
 // Reads and parses the registry without validating it. A read or parse error
 // is rethrown with the registry path, so callers can refuse with it.
 export function loadWorkerRegistry({ repoRoot = REPO_ROOT } = {}) {

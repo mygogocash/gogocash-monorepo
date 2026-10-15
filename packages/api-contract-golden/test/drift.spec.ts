@@ -112,6 +112,17 @@ describe("locateDrift (src/record/drift.ts)", () => {
     expect(locateDrift(committed, now)).toEqual(['scenario "s1" exchange 0 GET /x: the request differs (the suite changed; re-record it)']);
   });
 
+  it("reports a changed request body as a different request, with no answer lines for it", () => {
+    const put = (text: string): GoldenExchange => ({
+      request: { method: "PUT", path: "/x", headers: { "content-length": String(text.length) }, body: { text } },
+      response: response(200),
+    });
+    expect(locateDrift(fixture([scenario([put("{}")])]), fixture([scenario([put("[]")])]))).toEqual([
+      'scenario "s1" exchange 0 PUT /x: the request differs (the suite changed; re-record it)',
+    ]);
+    expect(locateDrift(fixture([scenario([put("{}")])]), fixture([scenario([put("{}")])]))).toEqual([SAME]);
+  });
+
   it("keeps the first limit lines and counts the rest", () => {
     const committed = fixture([scenario(Array.from({ length: 25 }, () => exchange("GET", "/x")))]);
     const now = fixture([scenario(Array.from({ length: 25 }, () => exchange("GET", "/x", 404)))]);
