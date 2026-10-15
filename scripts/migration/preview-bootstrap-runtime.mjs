@@ -7,7 +7,7 @@ import { parseRoleManifest } from "../../packages/db/src/roles/role-diff.ts";
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const APP_SCHEMAS = "'app_config','content','engagement','spend','identity','catalog','rewards','money_core'";
 const ALL_SCHEMAS = `${APP_SCHEMAS},'raw','sync'`;
-export const BOOTSTRAP_SQL_FILES = Object.freeze({
+const BOOTSTRAP_SQL_FILES = Object.freeze({
   open: "packages/db/roles/etl-load-open.sql",
   defaults: "packages/db/roles/etl-load-defaults.sql",
   close: "packages/db/roles/etl-load-close.sql",
@@ -143,7 +143,7 @@ function databaseEnv(plan, phase, password) {
   };
 }
 
-export function loaderRequest(plan, prepared, phase, env, repoRoot = REPO_ROOT) {
+function loaderRequest(plan, prepared, phase, env, repoRoot = REPO_ROOT) {
   const args = [join(repoRoot, "apps/migration-loader/bin/migration-loader.ts"), phase,
     "--archive", prepared.archivePath, "--archive-key", plan.archive.key, "--expect-db", "test", "--target", "psql",
     "--register", join(repoRoot, plan.register.path), "--register-status", "any",

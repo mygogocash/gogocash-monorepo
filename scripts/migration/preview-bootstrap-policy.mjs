@@ -7,21 +7,20 @@ import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, rea
 import { isAbsolute, join } from 'node:path';
 import { archiveStampFromKey } from './lib/archive-age.mjs';
 
-export const TARGET = Object.freeze({ logicalDatabase:'gogocash-preview', branch:'main', physicalDatabase:'postgres', host:'aws-ap-southeast-1-2.pg.psdb.cloud', port:5432, branchSuffix:'k660wozwfvzq' });
-export const TARGET_FINGERPRINT = '9449821c14a17f7a';
-export const MONGO_DATABASE = 'test';
-export const PRINCIPAL_ROLES = Object.freeze({owner:'PENDING',loader:'etl_loader',verifier:'verify_ro'});
-export const CREDENTIAL_ENV = Object.freeze({owner:'PREVIEW_BOOTSTRAP_OWNER_PASSWORD',loader:'PREVIEW_BOOTSTRAP_LOADER_PASSWORD',verifier:'PREVIEW_BOOTSTRAP_VERIFIER_PASSWORD'});
-export const SQL_FILES = Object.freeze({open:'packages/db/roles/etl-load-open.sql',defaults:'packages/db/roles/etl-load-defaults.sql',close:'packages/db/roles/etl-load-close.sql',roles:'packages/db/roles/roles.sql',handoff:'packages/db/roles/admin-definer-owner.sql'});
-export const FILES = Object.freeze([
+const TARGET = Object.freeze({ logicalDatabase:'gogocash-preview', branch:'main', physicalDatabase:'postgres', host:'aws-ap-southeast-1-2.pg.psdb.cloud', port:5432, branchSuffix:'k660wozwfvzq' });
+const TARGET_FINGERPRINT = '9449821c14a17f7a';
+const MONGO_DATABASE = 'test';
+const PRINCIPAL_ROLES = Object.freeze({owner:'PENDING',loader:'etl_loader',verifier:'verify_ro'});
+const SQL_FILES = Object.freeze({open:'packages/db/roles/etl-load-open.sql',defaults:'packages/db/roles/etl-load-defaults.sql',close:'packages/db/roles/etl-load-close.sql',roles:'packages/db/roles/roles.sql',handoff:'packages/db/roles/admin-definer-owner.sql'});
+const FILES = Object.freeze([
   'scripts/migration/preview-bootstrap-policy.mjs','scripts/migration/preview-bootstrap-runtime.mjs','scripts/migration/preview-bootstrap-io.mjs','scripts/migration/preview-bootstrap.mjs','scripts/migration/preview-bootstrap.Dockerfile',
   '.depot/workflows/preview-bootstrap.yml','scripts/check-migration-ledger.mjs','scripts/check-hidden-code.mjs','scripts/check-commit-provenance.mjs','scripts/release-readiness.mjs','scripts/migration/install-closure.mjs',
   ...Object.values(SQL_FILES),'package.json','package-lock.json','.npmrc','apps/migration-loader/package.json','apps/migration-loader/Dockerfile','apps/api/scripts/money-field-inventory.ts','packages/data-model/package.json','packages/db/package.json','packages/money/package.json','docs/migration/disposition-register.json',
 ]);
-export const SOURCE_ROOTS = Object.freeze(['apps/migration-loader/docker','apps/migration-loader/bin','apps/migration-loader/src','packages/data-model/bin','packages/data-model/src','packages/db/src','packages/db/roles','packages/db/ddl','packages/db/contracts','packages/money/src','scripts/migration/lib']);
-export const REQUIRED_LEDGER_STEPS = Object.freeze(['w-1-synthetic-only-preview-waiver','w-3-agent-preview-database-credential','d4-seed-archive','preview-bootstrap-authorization']);
+const SOURCE_ROOTS = Object.freeze(['apps/migration-loader/docker','apps/migration-loader/bin','apps/migration-loader/src','packages/data-model/bin','packages/data-model/src','packages/db/src','packages/db/roles','packages/db/ddl','packages/db/contracts','packages/money/src','scripts/migration/lib']);
+const REQUIRED_LEDGER_STEPS = Object.freeze(['w-1-synthetic-only-preview-waiver','w-3-agent-preview-database-credential','d4-seed-archive','preview-bootstrap-authorization']);
 export const isAuthorityLedgerStep = stepId => typeof stepId==='string' && (REQUIRED_LEDGER_STEPS.includes(stepId) || /^w-[13](?:-|$)/.test(stepId));
-export class BootstrapPolicyError extends Error { constructor(code) { super(code); this.name='Error'; this.code=code; } }
+class BootstrapPolicyError extends Error { constructor(code) { super(code); this.name='Error'; this.code=code; } }
 const stop = code => { throw new BootstrapPolicyError(code); };
 const HASH=/^[0-9a-f]{64}$/, SHA=/^[0-9a-f]{40}$/, SQL_NAME=/^[a-z_][a-z0-9_]{0,62}$/;
 const PENDING='PENDING', METADATA_ROLE='pscale_api_ndgheepqqv97';

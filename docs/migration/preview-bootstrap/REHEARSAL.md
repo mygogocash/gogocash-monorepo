@@ -7,6 +7,11 @@ Failure injection after open and after load also passed closure checks.
 The applying fixture owner was a non-superuser with CREATEROLE, not the
 server's superuser. Only disposable local databases were modified.
 
+The [publication recheck](rehearsal-publication-2026-10-15.json) also passed
+after dependency resolution was anchored to the loader workspace. It records
+the rebuilt wrapper image and the exact runtime/proof source hashes. The
+earlier receipt is retained unchanged.
+
 The opt-in proof driver is
 `scripts/migration/test/fixtures/preview-bootstrap-pg18-proof.mjs`. It uses
 the established `gogocash`/`scratch` synthetic loader fixture with empty

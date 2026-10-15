@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
-import pg from 'pg';
+import { createRequire } from 'node:module';
 import { captured, verifyReport, validateMetadata } from '../../preview-bootstrap-io.mjs';
 import { OWNER_CAPABILITIES_SQL, PRECHECK_SQL, POSTCHECK_SQL, FACTS_SQL } from '../../preview-bootstrap-runtime.mjs';
 import { parseRoleManifest } from '../../../../packages/db/src/roles/role-diff.ts';
@@ -13,6 +13,8 @@ import { archiveMeta } from '../../../../packages/data-model/bin/archive-meta.ts
 import { createReadStream } from 'node:fs';
 
 process.umask(0o077);
+const loaderRequire=createRequire(new URL('../../../../apps/migration-loader/package.json',import.meta.url));
+const pg=loaderRequire('pg');
 if(process.env.PREVIEW_BOOTSTRAP_REHEARSAL!=='synthetic-networkless')throw new Error('REHEARSAL_CONTEXT_REQUIRED');
 const root='/app',socket='/run/pgsock',ownerName='bootstrap_fixture_owner';
 const files={open:'etl-load-open',defaults:'etl-load-defaults',close:'etl-load-close',roles:'roles',handoff:'admin-definer-owner'};

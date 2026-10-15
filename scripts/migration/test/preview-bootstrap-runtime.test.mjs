@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
 import { runPreviewBootstrap, PRECHECK_SQL, POSTCHECK_SQL } from "../preview-bootstrap-runtime.mjs";
 
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
+const loaderRequire=createRequire(new URL('../../../apps/migration-loader/package.json',import.meta.url));
 const secret = "synthetic-password-never-in-receipt";
 function fixturePlan(changes = {}) {
   const principals = Object.fromEntries(["owner", "loader", "verifier"].map(phase => {
@@ -171,7 +173,7 @@ test("preexisting etl_loader ownership of an unrelated public object blocks reas
 });
 
 test("catalog ownership scope includes unrelated types but permits retained canonical default ACLs", async () => {
-  const { PGlite } = await import("@electric-sql/pglite");
+  const { PGlite } = loaderRequire("@electric-sql/pglite");
   const db = new PGlite();
   try {
     await db.exec(`CREATE ROLE etl_loader LOGIN NOINHERIT; CREATE ROLE verify_ro LOGIN NOINHERIT;

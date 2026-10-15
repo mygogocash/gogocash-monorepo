@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream, readFileSync, readdirSync, lstatSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkServerIdentity } from 'node:tls';
+import { createRequire } from 'node:module';
 import { frontMatterFields, verifyLedgerTree } from '../check-migration-ledger.mjs';
 import { isAuthorityLedgerStep } from './preview-bootstrap-policy.mjs';
 
@@ -11,6 +12,7 @@ const fail = code => { throw new Error(code); };
 const SHA = /^[0-9a-f]{40}$/;
 const DIGEST = /^[0-9a-f]{64}$/;
 const REPOSITORY = 'mygogocash/gogocash-monorepo';
+const loaderRequire = createRequire(new URL('../../apps/migration-loader/package.json', import.meta.url));
 const MANIFESTS = ['docs/migration/preview-bootstrap/TEMPLATE.json','docs/migration/preview-bootstrap/manifest.json'];
 const GATES = ['I1','I2','I3','I6','I7','orphans','anomalies','frozen-counts'];
 export function parseCli(argv) {
@@ -116,7 +118,7 @@ export async function collectLedgerAuthority({repoRoot,sourceSha,token,request=f
   }
   return entries;
 }
-export async function hashFile(path) {
+async function hashFile(path) {
   const hash=createHash('sha256');for await(const chunk of createReadStream(path))hash.update(chunk);return hash.digest('hex');
 }
 function privateFile(path) {
@@ -155,7 +157,7 @@ export function createRuntimeIo({repoRoot,inputDir='/inputs',workDir='/tmp/previ
     },
     async readCredentials(){return credentialPasswords(env);},
     async connect({env:pgEnv,target}) {
-      const {default:pg}=await import('pg');
+      const pg=loaderRequire('pg');
       let hostnameVerified=false;
       const client=new pg.Client({host:target.host,port:target.port,database:target.physicalDatabase,user:pgEnv.PGUSER,password:pgEnv.PGPASSWORD,connectionTimeoutMillis:15000,query_timeout:120000,
         ssl:{rejectUnauthorized:true,servername:target.host,checkServerIdentity(host,cert){const error=checkServerIdentity(target.host,cert);hostnameVerified=!error&&host===target.host;return error;}}});

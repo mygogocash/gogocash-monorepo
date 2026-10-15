@@ -3,10 +3,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { PGlite } from '@electric-sql/pglite';
+import { createRequire } from 'node:module';
 import { OWNER_CAPABILITIES_SQL, PRECHECK_SQL, POSTCHECK_SQL } from '../preview-bootstrap-runtime.mjs';
 import { parseRoleManifest } from '../../../packages/db/src/roles/role-diff.ts';
 const sql=name=>readFileSync(new URL(`../../../packages/db/roles/${name}.sql`,import.meta.url),'utf8');
+const loaderRequire=createRequire(new URL('../../../apps/migration-loader/package.json',import.meta.url));
+const {PGlite}=loaderRequire('@electric-sql/pglite');
 const roles=parseRoleManifest(sql('roles')).roles.map(r=>({name:r.name,can_login:r.attributes.LOGIN,can_inherit:r.attributes.INHERIT,can_superuser:r.attributes.SUPERUSER,can_createdb:r.attributes.CREATEDB,can_createrole:r.attributes.CREATEROLE,can_replication:r.attributes.REPLICATION,can_bypassrls:r.attributes.BYPASSRLS}));
 
 test('real catalog probes accept the canonical empty ownership baseline and detect unrelated ownership',async()=>{
