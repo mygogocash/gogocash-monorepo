@@ -15,6 +15,7 @@ import { GUIDE, GUIDE_ROUND } from "./guideTokens";
  * title row; without one it sits alone on the right.
  */
 export function GuideSheet({
+  centerTitle = false,
   children,
   fromTop,
   gap = 16,
@@ -25,6 +26,8 @@ export function GuideSheet({
   title,
   visible,
 }: {
+  /** The title in the middle of its row, as the Missing orders pop-ups draw it. */
+  centerTitle?: boolean;
   children: ReactNode;
   /** A tall sheet: its top edge sits this far from the top of the screen and the body scrolls. */
   fromTop?: number;
@@ -70,8 +73,10 @@ export function GuideSheet({
             testID="guide-sheet-handle"
           />
           <View style={{ alignItems: "center", flexDirection: "row", justifyContent: title ? "space-between" : "flex-end" }}>
+            {/* A centred title keeps a close-sized space on its left so it sits in the middle. */}
+            {title && centerTitle ? <View style={{ width: 44 }} /> : null}
             {title ? (
-              <GText accessibilityRole="header" bold size={16}>
+              <GText accessibilityRole="header" bold size={16} style={centerTitle ? { flex: 1, textAlign: "center" } : undefined}>
                 {title}
               </GText>
             ) : null}

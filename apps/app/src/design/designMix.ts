@@ -73,6 +73,10 @@ export const DESIGN_MIX_PIECES = [
   // Withdraw, design B: fill → check sheet → request sent; the account a normal dropdown above
   // the coupon code; MyCashback added automatically, no switch (owner, 2026-10-14).
   "guideWithdraw",
+  // Missing orders, the whole page: one rules frame, tabs without a count, photos 3 to a row,
+  // the check pop-up, claim sent with C-dot steps, Wallet-style claim rows and their details
+  // pop-up (owner, 2026-10-14/15).
+  "guideMissing",
 ] as const;
 
 /**

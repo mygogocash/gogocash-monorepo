@@ -82,6 +82,11 @@ import { supportChatHref, supportContextFor } from "@mobile/chat/supportChatLink
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { CustomerFaqAccordion } from "@mobile/components/CustomerFaqAccordion";
 import { MISSING_ORDER_EVIDENCE_MAX_FILES } from "@gogocash/contracts";
+import { isDesignMixOn } from "@mobile/design/designMix";
+import { MissingClaimsWithChat } from "@mobile/screens/guide/missing/MissingClaimsWithChat";
+import { MissingFillGuide } from "@mobile/screens/guide/missing/MissingFillGuide";
+import type { MissingSection } from "@mobile/screens/guide/missing/MissingGuideParts";
+import { MissingSentGuide, type MissingSentReceipt } from "@mobile/screens/guide/missing/MissingSentGuide";
 
 import { useCopy } from "@mobile/i18n/useCopy";
 import {
@@ -115,6 +120,9 @@ const attachmentField = webMissingOrdersPage.sections
 const attachmentRequiredMessage = attachmentField?.helper ?? "";
 const MISSING_ORDER_REQUIRED_FIELDS_MESSAGE =
   "User ID, Brand, Order ID, Amount, and Purchase date are required.";
+// The picked page says it in words a member can act on, in Thai too (owner, 2026-10-15).
+const MISSING_GUIDE_REQUIRED_MESSAGE =
+  "Fill in the store, order ID, amount and purchase date";
 
 // #1434 — the middle entry is the retired "Your GoGoCash account" section. The
 // descriptor stays in webDesignParity (shared, parallel-owned, and removing an
@@ -262,6 +270,44 @@ export function CustomerMissingOrdersScreen() {
    * someone fill it in.
    */
   const [section, setSection] = useState<MissingOrdersSectionId>("create");
+  const router = useRouter();
+  const { width } = useWindowDimensions();
+  // Local design mix: the whole picked page on a phone (owner, "3 > apply", 2026-10-15).
+  const guide =
+    width < mobileShellLayout.desktopBreakpoint && isDesignMixOn("guideMissing");
+  const [guideReceipt, setGuideReceipt] = useState<MissingSentReceipt | null>(
+    null,
+  );
+
+  if (guide) {
+    if (guideReceipt) {
+      return (
+        <MissingSentGuide
+          onShop={() => router.push("/brand" as never)}
+          onViewStatus={() => {
+            setGuideReceipt(null);
+            setSection("review");
+          }}
+          receipt={guideReceipt}
+        />
+      );
+    }
+    const shell = {
+      // Today's page's back goes to Profile; so does the picked one.
+      onBack: () => router.navigate("/profile" as never),
+      onSection: setSection,
+    };
+    return section === "create" ? (
+      <MissingOrdersFormPanel
+        guide={shell}
+        onSent={setGuideReceipt}
+        // The picked page stays put: its "claim sent" page leads to the list.
+        onSubmitted={() => undefined}
+      />
+    ) : (
+      <MissingOrdersClaimHistory guide={shell} />
+    );
+  }
 
   return (
     /*
@@ -381,7 +427,22 @@ function MissingOrdersSubmitNotice() {
   );
 }
 
-function MissingOrdersFormPanel({ onSubmitted }: { onSubmitted: () => void }) {
+/** The picked page's frame (top bar and tabs), when the design mix shows it. */
+type MissingGuideShell = {
+  onBack(): void;
+  onSection(section: MissingSection): void;
+};
+
+function MissingOrdersFormPanel({
+  guide,
+  onSent,
+  onSubmitted,
+}: {
+  guide?: MissingGuideShell;
+  /** The picked page shows "claim sent" from this receipt. */
+  onSent?: (receipt: MissingSentReceipt) => void;
+  onSubmitted: () => void;
+}) {
   const styles = useThemedStyles(createMissingOrdersScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
@@ -590,6 +651,16 @@ function MissingOrdersFormPanel({ onSubmitted }: { onSubmitted: () => void }) {
     setShopQuery("");
   };
 
+  // What the picked page's "claim sent" shows: this claim as it was sent.
+  const receiptFor = (claimId: string | null): MissingSentReceipt => ({
+    amount: amount.trim(),
+    at: Date.now(),
+    claimId,
+    orderId: orderId.trim(),
+    purchaseDate: purchaseDate.trim(),
+    shop,
+  });
+
   const handleSubmit = () => {
     /*
      * A claim is a money-RECOVERY request: a second one opens a duplicate case
@@ -655,6 +726,7 @@ function MissingOrdersFormPanel({ onSubmitted }: { onSubmitted: () => void }) {
             purchaseDate: purchaseDate.trim(),
             requestIdentity: formOwner,
           };
+          let response: unknown;
           if (evidenceUploadEnabled) {
             // #1861 slice 2 — the same atomic claim, now carrying the picked
             // receipts. Progress + abort come from the resource handle; the
@@ -676,14 +748,11 @@ function MissingOrdersFormPanel({ onSubmitted }: { onSubmitted: () => void }) {
               },
             );
             uploadAbortRef.current = handle.abort;
-            setSubmittedClaimId(readMissingOrderClaimId(await handle.promise));
+            response = await handle.promise;
           } else {
-            setSubmittedClaimId(
-              readMissingOrderClaimId(
-                await submitMissingOrder({ ...claim, files: [] }),
-              ),
-            );
+            response = await submitMissingOrder({ ...claim, files: [] });
           }
+          setSubmittedClaimId(readMissingOrderClaimId(response));
           if (
             !sessionStore ||
             !mobileSessionMatchesIdentity(
@@ -700,6 +769,7 @@ function MissingOrdersFormPanel({ onSubmitted }: { onSubmitted: () => void }) {
           setSubmitError(null);
           haptics.success();
           setSubmittedOpen(true);
+          onSent?.(receiptFor(readMissingOrderClaimId(response)));
           onSubmitted();
           await queryClient.invalidateQueries({
             queryKey: resolveMissingOrderHistoryQueryKey(env.apiUrl, formOwner),
@@ -740,8 +810,96 @@ function MissingOrdersFormPanel({ onSubmitted }: { onSubmitted: () => void }) {
     setSubmitError(null);
     haptics.success();
     setSubmittedOpen(true);
+    onSent?.(receiptFor(null));
     onSubmitted();
   };
+
+  /*
+   * The picked page's Next: the same fields today's submit needs, checked up
+   * front so the check pop-up only opens on a claim that can be sent. The
+   * submit keeps its own checks as the backstop.
+   */
+  const handleGuideNext = (): boolean => {
+    const missingField =
+      !shop.trim() ||
+      !orderId.trim() ||
+      !amount.trim() ||
+      !purchaseDate.trim() ||
+      (env.accountDataSource === "backend" && !selectedOfferId);
+    if (missingField) {
+      setSubmitError(MISSING_GUIDE_REQUIRED_MESSAGE);
+      setSubmitRetryAvailable(false);
+      haptics.error();
+      return false;
+    }
+    if (env.accountDataSource !== "backend" && !hasAttachment) {
+      setSubmitError(attachmentRequiredMessage);
+      haptics.error();
+      return false;
+    }
+    setSubmitError(null);
+    return true;
+  };
+
+  if (guide) {
+    return (
+      <MissingFillGuide
+        amount={amount}
+        errors={
+          submitError
+            ? [
+                tc(
+                  submitError === MISSING_ORDER_REQUIRED_FIELDS_MESSAGE
+                    ? MISSING_GUIDE_REQUIRED_MESSAGE
+                    : submitError,
+                ),
+              ]
+            : []
+        }
+        note={note}
+        onBack={guide.onBack}
+        onCancelUpload={() => uploadAbortRef.current?.()}
+        onChangeAmount={setAmount}
+        onChangeNote={setNote}
+        onChangeOrderId={setOrderId}
+        onChangePurchaseDate={setPurchaseDate}
+        onNext={handleGuideNext}
+        onPickShop={(option) => {
+          setShop(option.label);
+          setSelectedOfferId(option.offerId);
+        }}
+        onRetryShops={() => browseResource.retry?.()}
+        onSection={guide.onSection}
+        onSubmit={handleSubmit}
+        orderId={orderId}
+        photos={{
+          // Where today's page shows "Receipt upload unavailable", so does this one.
+          enabled: env.accountDataSource !== "backend" || evidenceUploadEnabled,
+          failed: evidenceRejection
+            ? {
+                file: evidenceRejection.file,
+                reason: tc(
+                  formatMissingOrderEvidenceRejectionReason(
+                    evidenceRejection.reason,
+                  ),
+                ),
+              }
+            : null,
+          items: attachments,
+          max: MAX_MISSING_ORDER_IMAGES,
+          onAdd: () => pickMissingOrderImages(addImages),
+          onRemove: removeImage,
+        }}
+        purchaseDate={purchaseDate}
+        ready={formReady}
+        shop={shop}
+        shopOptions={shopOptions}
+        shopsStatus={catalogStateResource.status}
+        submitting={submitting}
+        uploading={submitting && evidenceUploadEnabled}
+      />
+    );
+  }
 
   return (
     <View
@@ -1450,7 +1608,7 @@ const MISSING_ORDER_CLAIMS_PER_PAGE = 10;
 const MISSING_ORDER_PAGE_SUMMARY_TEMPLATE =
   "Page {page} of {pageCount} · {total} claims";
 
-function MissingOrdersClaimHistory() {
+function MissingOrdersClaimHistory({ guide }: { guide?: MissingGuideShell }) {
   const styles = useThemedStyles(createMissingOrdersScreenStyles);
   const tc = useCopy();
   const env = getMobileEnv();
@@ -1533,6 +1691,31 @@ function MissingOrdersClaimHistory() {
       : ["missing-orders", env.apiUrl, "anon"],
     retry: false,
   });
+
+  if (guide) {
+    const guideFiltered =
+      search.trim() !== "" || statusFilter !== MISSING_ORDER_STATUS_ANY;
+    return (
+      <MissingClaimsWithChat
+        claims={enabled ? (query.data?.data ?? []) : []}
+        errorMessage={query.isError ? tc(formatMissingOrderApiError(query.error)) : ""}
+        filter={statusFilter}
+        filtered={guideFiltered}
+        onBack={guide.onBack}
+        onClearFilters={clearFilters}
+        onFilter={(value) => applyFilter(() => setStatusFilter(value))}
+        onPage={(next) => setPage(Math.min(Math.max(next, 1), query.data?.totalPages ?? 1))}
+        onRetry={() => void query.refetch()}
+        onSearch={(next) => applyFilter(() => setSearch(next))}
+        onSection={guide.onSection}
+        page={page}
+        pageCount={query.data?.totalPages ?? 1}
+        search={search}
+        status={!enabled ? "ready" : query.isPending ? "loading" : query.isError ? "error" : "ready"}
+        total={query.data?.total ?? 0}
+      />
+    );
+  }
 
   if (!enabled) return null;
 
