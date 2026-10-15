@@ -16,6 +16,7 @@ import { SqlTextError } from "./w1-s5/sqltext.mjs";
 import { CredentialError, parseConnectionString, readCredential } from "./w1-s5/credential.mjs";
 import * as defaultRunners from "./w1-s5/runners.mjs";
 import { runDb, runRolesDiff } from "./w1-s5/db.mjs";
+import { HYPERDRIVE_SPECS, HyperdriveError, verifyHyperdriveConfig } from "./w1-s5/hyperdrive.mjs";
 import { insideAny, realPathOf, repositoryRootIdentities } from "./lib/out-path.mjs";
 import { readFileSync } from "node:fs";
 
@@ -259,6 +260,41 @@ async function runRolesDiffCommand(parsed, io, runners) {
   }
 }
 
+/**
+ * `hyperdrive-verify`: one Worker's config, read from stdin (the output of
+ * `wrangler hyperdrive get`). Offline: no connection and no network call.
+ */
+function runHyperdriveVerify(parsed, io) {
+  const spec = HYPERDRIVE_SPECS.find((candidate) => candidate.name === parsed.values.get("--worker"));
+  if (spec === undefined) {
+    io.err("w1-s5: refused: --worker must be one of the two preview API Workers");
+    return 2;
+  }
+  const expectTarget = parsed.values.get("--expect-target");
+  let result;
+  try {
+    result = verifyHyperdriveConfig(io.stdin(), spec, expectTarget);
+  } catch (error) {
+    if (error instanceof HyperdriveError) {
+      io.err("w1-s5: refused: the input holds no Hyperdrive config JSON");
+      return 2;
+    }
+    throw error;
+  }
+  if (typeof result.config.origin_connection_limit === "number") {
+    io.out(`w1-s5: info origin_connection_limit=${result.config.origin_connection_limit} (reported, not gated)`);
+  }
+  if (!result.ok) {
+    for (const finding of result.findings) io.err(`w1-s5: FAIL hyperdrive ${spec.name}: ${finding}`);
+    return 1;
+  }
+  io.out(
+    `w1-s5: hyperdrive ${spec.name} id=${result.config.id} role=${spec.role} port=${spec.port} caching=${spec.caching} sslmode=${spec.sslmode} target=${expectTarget} PASS`,
+  );
+  io.out(`w1-s5: binding: "hyperdrive": [{"binding":"${spec.binding}","id":"${result.config.id}"}]`);
+  return 0;
+}
+
 const processIo = () => ({
   out: (line) => console.log(line),
   err: (line) => console.error(line),
@@ -284,6 +320,7 @@ export async function main(argv, io = processIo(), runners = {}) {
   if (parsed.subcommand === "fingerprint") return runFingerprint(parsed, io, resolved);
   if (parsed.subcommand === "db") return runDbCommand(parsed, io, resolved);
   if (parsed.subcommand === "roles-diff") return runRolesDiffCommand(parsed, io, resolved);
+  if (parsed.subcommand === "hyperdrive-verify") return runHyperdriveVerify(parsed, io);
   io.err(`w1-s5: ${parsed.subcommand} is not available in this build`);
   return 2;
 }
