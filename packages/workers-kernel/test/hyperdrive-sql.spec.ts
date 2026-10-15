@@ -28,6 +28,10 @@ describe("hyperdriveSqlProblems (program §4, A1.9)", () => {
     ["SELECT 1; SET lock_timeout = '2s'", ["session-set"]],
     ["SET search_path TO DEFAULT", ["session-set"]],
     ['SET "search_path" = x', ["session-set"]],
+    ["SET search_path FROM CURRENT", ["session-set"]],
+    ['SET "search_path" FROM CURRENT', ["session-set"]],
+    ["SET app.user_id FROM CURRENT", ["session-set"]],
+    ["DO $$ BEGIN SET statement_timeout FROM CURRENT; END $$", ["session-set"]],
     ["RESET search_path", ["reset"]],
     ["RESET SESSION AUTHORIZATION", ["reset"]],
     ["PREPARE TRANSACTION 'x'", ["prepare"]],
@@ -78,12 +82,17 @@ describe("hyperdriveSqlProblems (program §4, A1.9)", () => {
     "GRANT EXECUTE ON FUNCTION s.f(text) TO admin_rw",
     "DO $$ BEGIN GRANT EXECUTE ON FUNCTION s.f(text) TO admin_rw; REVOKE EXECUTE ON FUNCTION s.g() FROM PUBLIC; END $$",
     "DO $$ BEGIN GRANT SELECT, EXECUTE ON FUNCTION s.f(text) TO admin_rw; END $$",
+    "CREATE FUNCTION f() RETURNS int LANGUAGE sql SET search_path FROM CURRENT AS $$ SELECT 1 $$",
+    "ALTER FUNCTION f() SET search_path FROM CURRENT",
+    "BEGIN; SET LOCAL search_path FROM CURRENT; COMMIT",
+    "Set location from current position",
   ])("allows %s", (sql) => {
     expect(hyperdriveSqlProblems(sql)).toEqual([]);
   });
 
   it("keeps the known limits visible: prose that matches a rule's grammar", () => {
     expect(hyperdriveSqlProblems("Set it to zero")).toEqual(["session-set"]);
+    expect(hyperdriveSqlProblems("Set it from current")).toEqual(["session-set"]);
     expect(hyperdriveSqlProblems("Reset password")).toEqual(["reset"]);
   });
 });

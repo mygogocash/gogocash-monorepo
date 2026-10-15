@@ -261,8 +261,14 @@ function statementRule(tokens: Token[], i: number): HyperdriveSqlRule | undefine
       }
       if (isWord(next, "xml") && isWord(tokens[i + 2], "option")) return "session-set";
       if (isName(next)) {
-        const after = tokens[nameEnd(tokens, i + 1)];
+        const end = nameEnd(tokens, i + 1);
+        const after = tokens[end];
         if (isPunct(after, "=") || isWord(after, "to")) return "session-set";
+        // SET name FROM CURRENT copies a transaction-local value to session scope, where it outlives COMMIT.
+        // The statement must end after CURRENT, so prose such as "Set location from current position" passes.
+        if (isWord(after, "from") && isWord(tokens[end + 1], "current") && endsStatement(tokens, end + 2)) {
+          return "session-set";
+        }
       }
       return undefined;
     }
