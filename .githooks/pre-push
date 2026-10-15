@@ -464,6 +464,7 @@ if [ "$ADMIN" = 1 ]; then
   run 'admin · typecheck' npm exec -- turbo run typecheck --filter=gogocash-admin
   run 'admin · lint'      npm run lint:ci -w gogocash-admin
   run 'admin · tests'     npm run test:coverage -w gogocash-admin
+  run 'admin · cloudflare preview' npm run test:cloudflare-preview -w gogocash-admin
 fi
 
 if [ "$MCP" = 1 ]; then

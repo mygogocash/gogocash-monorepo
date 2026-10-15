@@ -1,11 +1,12 @@
 /**
  * The admin preview's synthetic API (preview runbook D2, approved 2026-10-10).
  *
- * A Worker reached only through the admin Worker's ADMIN_SYNTHETIC_API
- * service binding: no route, no `workers_dev`, and no outbound call to any
- * real system. It answers the NestJS paths the admin uses from the same
- * fixtures as `/api/mock` (`handleMockApiRequest`), so the Cloudflare preview
- * can be tested end to end with synthetic data only.
+ * A Worker reachable only through a service binding named ADMIN_SYNTHETIC_API,
+ * which the admin's committed config no longer declares (D2 phase 2, #3444):
+ * the fallback upstream. It has no route, no `workers_dev`, and no outbound
+ * call to any real system. It answers the NestJS paths the admin uses from the
+ * same fixtures as `/api/mock` (`handleMockApiRequest`), so the Cloudflare
+ * preview can be tested end to end with synthetic data only.
  *
  * - Sign-in: `POST /admin/login` checks the `SYNTHETIC_ADMIN_PASSWORD` secret
  *   (at least 16 characters; unset refuses every sign-in) for a fixture
