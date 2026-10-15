@@ -134,8 +134,10 @@ export function psqlLine(step) {
  */
 export function buildPlan({ draft = "definers", expectTarget = null, readFile = readRepoFile } = {}) {
   if (draft !== "definers") throw new PlanError("DRAFT");
+  const texts = new Map();
   const steps = SQL_STEPS.map((step) => {
     const text = readFile(step.file);
+    texts.set(step.file, text);
     const tx = classifyTransaction(text);
     if (tx !== step.tx) throw new PlanError("TX_MISMATCH");
     return {
@@ -146,6 +148,7 @@ export function buildPlan({ draft = "definers", expectTarget = null, readFile = 
     };
   });
   const bridgeTexts = BRIDGE_SCHEMA_FILES.map((path) => readFile(path));
+  BRIDGE_SCHEMA_FILES.forEach((path, index) => texts.set(path, bridgeTexts[index]));
   const bridge = bridgeObjects(bridgeTexts);
   const prechecks = [
     { id: "load-window-closed", files: [] },
@@ -170,6 +173,8 @@ export function buildPlan({ draft = "definers", expectTarget = null, readFile = 
     steps,
     prechecks,
     bridge,
+    // The exact text each path was hashed from. The apply sends these, never a re-read.
+    texts,
     planDigest: expectTarget === null ? null : sha256(canonical).slice(0, 16),
   };
 }

@@ -1,0 +1,362 @@
+// W1 S5 kit: the database phases (design D1-D14). The session is a fake that
+// answers each read by its trailing marker (/* q:name */). Writes are recorded,
+// not executed. The real pg runner refuses under node --test, and this file
+// never spawns the CLI.
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { READ_MODELS } from "../../../packages/db/src/roles/admin-definer-grants.ts";
+import { buildPlan } from "../w1-s5/plan.mjs";
+import { runDb } from "../w1-s5/db.mjs";
+import { main } from "../w1-s5-preview.mjs";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const ROOT = join(HERE, "..", "..", "..");
+const TARGET = "048d94ccd9d6f729";
+const SENTINEL = ["sentinel", "fixture", "pw"].join("-");
+const readRepo = (relative) => readFileSync(join(ROOT, relative), "utf8");
+const md5 = (text) => createHash("md5").update(text, "utf8").digest("hex");
+
+const DRAFT_TEXTS = {
+  "packages/db/ddl/draft/admin-session.sql": "SELECT 'draft:admin-session';\n",
+  "packages/db/ddl/draft/w1-reads.sql": "SELECT 'draft:w1-reads';\n",
+  "packages/db/ddl/draft/w1-public-reads.sql": "SELECT 'draft:w1-public-reads';\n",
+};
+const ROLES_TEXT = readRepo("packages/db/roles/roles.sql");
+const HANDOFF_TEXT = readRepo("packages/db/roles/admin-definer-owner.sql");
+const readFile = (relative) => DRAFT_TEXTS[relative] ?? readRepo(relative);
+const planFor = () => buildPlan({ draft: "definers", expectTarget: TARGET, readFile });
+
+const OWNER_OF = new Map();
+const MD5_OF = new Map();
+for (const model of READ_MODELS) {
+  for (const def of model.functions) {
+    OWNER_OF.set(def.signature, model.owner);
+    MD5_OF.set(def.signature, md5(def.body));
+  }
+}
+const ownerOf = (sig) => OWNER_OF.get(sig);
+
+/** The default answers of a healthy preview: every precondition holds and every object exists. */
+function happy(overrides = {}) {
+  return {
+    facts: () => [
+      {
+        version: 180006,
+        in_recovery: false,
+        can_createrole: true,
+        applier: "fixture_applier",
+        database: "gogocash-preview",
+        createrole_self_grant: null,
+        ssl: true,
+      },
+    ],
+    lock: () => [{ locked: true }],
+    admin: ([names]) => names.map((role) => ({ role, admin: true })),
+    owners: () => [{ missing: 0 }],
+    "load-window": () => [{ role_exists: false, owned: 0, can_create: false }],
+    bridge: ([schemas]) => schemas.map(() => ({ present: true })),
+    tables: ([names]) => names.map(() => ({ present: true })),
+    "step-functions": ([sigs]) => sigs.map(() => ({ present: false, body_md5: null })),
+    "post-functions": ([sigs]) => sigs.map((sig) => ({ present: true, owner: ownerOf(sig) })),
+    privileges: ([owners]) => owners.map(() => ({ table_present: true, column_present: true, granted: true })),
+    ...overrides,
+  };
+}
+
+/** A recording session. Reads are answered from `responders` by marker; writes are logged only. */
+function fakeSession({ responders = happy(), failOn = () => null, notices = [] } = {}) {
+  const log = [];
+  let queued = [...notices];
+  let ended = 0;
+  return {
+    log,
+    endCalls: () => ended,
+    async query(text, params = undefined, options = {}) {
+      log.push({ text, params, raw: options.raw === true });
+      if (/^\s*SET\b/.test(text)) return { rows: [] };
+      const marker = /\/\* q:([a-z-]+) \*\/\s*$/.exec(text);
+      if (marker !== null) {
+        const respond = responders[marker[1]];
+        if (respond === undefined) throw new Error(`no responder for ${marker[1]}`);
+        return { rows: respond(params ?? []) };
+      }
+      const failure = failOn(text);
+      if (failure !== null) throw Object.assign(new Error(failure.message), { code: failure.code });
+      return { rows: [] };
+    },
+    notices: () => queued.splice(0),
+    async end() {
+      ended += 1;
+    },
+  };
+}
+
+function harness(overrides = {}) {
+  const out = [];
+  const err = [];
+  return {
+    io: { out: (line) => out.push(line), err: (line) => err.push(line), env: {}, ...overrides },
+    stdout: () => out.join("\n"),
+    stderr: () => err.join("\n"),
+  };
+}
+
+const writes = (session) => session.log.map((entry) => entry.text).filter((text) => !/\/\* q:[a-z-]+ \*\/\s*$/.test(text) && !/^\s*SET\b/.test(text));
+const sentDraft = (session, label) => session.log.some((entry) => entry.text.includes(`'${label}'`));
+
+test("D1: the happy path reads, then wraps each draft, sends the roles file and the hand-off, then post-checks", async () => {
+  const session = fakeSession();
+  const h = harness();
+  assert.equal(await runDb({ mode: "apply", session, plan: planFor(), io: h.io }), 0);
+  assert.match(session.log[0].text, /^SET application_name='w1-s5-preview'/);
+  const labels = writes(session).map((text) => {
+    if (text === "BEGIN" || text === "COMMIT") return text;
+    if (text === ROLES_TEXT) return "roles";
+    if (text === HANDOFF_TEXT) return "hand-off";
+    return text.match(/'(draft:[a-z0-9-]+)'/)[1];
+  });
+  assert.deepEqual(labels, [
+    "BEGIN",
+    "draft:admin-session",
+    "COMMIT",
+    "BEGIN",
+    "draft:w1-reads",
+    "COMMIT",
+    "BEGIN",
+    "draft:w1-public-reads",
+    "COMMIT",
+    "roles",
+    "hand-off",
+  ]);
+  const markers = session.log.map((entry) => entry.text.match(/\/\* q:([a-z-]+) \*\//)?.[1]).filter(Boolean);
+  assert.deepEqual(markers.slice(-2), ["post-functions", "privileges"]);
+  assert.match(h.stdout(), /^w1-s5: committed draft:admin-session$/m);
+  assert.match(h.stdout(), /^w1-s5: next: node scripts\/migration\/w1-s5-preview\.mjs roles-diff --expect-target 048d94ccd9d6f729$/m);
+});
+
+test("D2: a missing or wrong confirmation, or a fingerprint that is not the target, exits 2 before the pg runner", async () => {
+  const url = "postgresql://fixture_user:" + SENTINEL + "@db.example.test:5432/gogocash-preview?sslmode=verify-full";
+  const spy = () => {
+    spy.calls += 1;
+    throw new Error("pg must not run");
+  };
+  spy.calls = 0;
+  const wrongDigest = harness({ isTTY: false, stdin: () => `${url}\n` });
+  assert.equal(
+    await main(["db", "--apply", "--expect-target", TARGET, "--confirm-plan-digest", "0000000000000000", "--conn-stdin"], wrongDigest.io, { pg: spy }),
+    2,
+  );
+  const noDigest = harness({ isTTY: false, stdin: () => `${url}\n` });
+  assert.equal(await main(["db", "--apply", "--expect-target", TARGET, "--conn-stdin"], noDigest.io, { pg: spy }), 2);
+  const wrongTarget = harness({ isTTY: false, stdin: () => `${url}\n` });
+  assert.equal(await main(["db", "--preflight", "--expect-target", "1234567890abcdef", "--conn-stdin"], wrongTarget.io, { pg: spy }), 2);
+  assert.match(wrongDigest.stderr(), /confirm-plan-digest does not match this plan/);
+  assert.match(noDigest.stderr(), /confirm-plan-digest is required with --apply/);
+  assert.match(wrongTarget.stderr(), /not the expected target/);
+  assert.equal(spy.calls, 0);
+  for (const h of [wrongDigest, noDigest, wrongTarget]) assert.ok(!h.stderr().includes(SENTINEL));
+  const noTarget = harness();
+  assert.equal(await main(["db", "--preflight", "--conn-stdin"], noTarget.io, { pg: spy }), 2);
+  assert.match(noTarget.stderr(), /--expect-target is required/);
+});
+
+const PRECONDITIONS = [
+  ["version 170006", happy({ facts: () => [{ ...happy().facts()[0], version: 170006 }] })],
+  ["a replica", happy({ facts: () => [{ ...happy().facts()[0], in_recovery: true }] })],
+  ["no CREATEROLE", happy({ facts: () => [{ ...happy().facts()[0], can_createrole: false }] })],
+  ["the lock is not held", happy({ lock: () => [{ locked: false }] })],
+  ["no ADMIN on a manifest role", happy({ admin: ([names]) => names.map((role, i) => ({ role, admin: i !== 0 })) })],
+  ["blocked owners", happy({ owners: () => [{ missing: 2 }] })],
+  ["etl_loader owns an object", happy({ "load-window": () => [{ role_exists: true, owned: 1, can_create: false }] })],
+  ["etl_loader has CREATE", happy({ "load-window": () => [{ role_exists: true, owned: 0, can_create: true }] })],
+  ["caught_up_at missing", happy({ bridge: ([schemas, , columns]) => columns.map((c) => ({ present: c !== "caught_up_at" })) })],
+  ["a missing w1-reads table", happy({ tables: ([names]) => names.map(() => ({ present: false })) })],
+  ["a mixed definer set", happy({ "step-functions": ([sigs]) => sigs.map((sig, i) => ({ present: i === 0, body_md5: MD5_OF.get(sig) })) })],
+  ["a stale definer body", happy({ "step-functions": ([sigs]) => sigs.map(() => ({ present: true, body_md5: "0".repeat(32) })) })],
+];
+
+test("D3: each precondition exits 4 and sends no DDL", async () => {
+  for (const [label, responders] of PRECONDITIONS) {
+    const session = fakeSession({ responders });
+    const h = harness();
+    assert.equal(await runDb({ mode: "apply", session, plan: planFor(), io: h.io }), 4, label);
+    assert.equal(writes(session).length, 0, `${label}: no write sent`);
+    assert.ok(!sentDraft(session, "draft:w1-reads"), label);
+  }
+  const bridge = fakeSession({ responders: PRECONDITIONS[8][1] });
+  const bridgeOut = harness();
+  await runDb({ mode: "apply", session: bridge, plan: planFor(), io: bridgeOut.io });
+  assert.match(bridgeOut.stderr(), /sync\.checkpoint\.caught_up_at/);
+  assert.match(bridgeOut.stderr(), /d4p-run-runbook §6 step 1/);
+  const reads = fakeSession({ responders: PRECONDITIONS[9][1] });
+  const readsOut = harness();
+  await runDb({ mode: "apply", session: reads, plan: planFor(), io: readsOut.io });
+  assert.match(readsOut.stderr(), /the D4-P load/);
+});
+
+test("D4: an absent forward_pause or ownership table applies, prints as optional, and a plain pg_stat_ssl value is info only", async () => {
+  const responders = happy({
+    facts: () => [{ ...happy().facts()[0], ssl: false }],
+    tables: ([names]) => names.map((name) => ({ present: !/forward_pause|ownership/.test(name) })),
+    privileges: ([owners, tables]) =>
+      owners.map((_, i) => ({ table_present: !/forward_pause|ownership/.test(tables[i]), column_present: true, granted: true })),
+  });
+  const session = fakeSession({ responders });
+  const h = harness();
+  assert.equal(await runDb({ mode: "apply", session, plan: planFor(), io: h.io }), 0);
+  assert.match(h.stdout(), /^w1-s5: optional sync\.forward_pause: absent \(/m);
+  assert.match(h.stdout(), /^w1-s5: info ssl=false$/m);
+});
+
+test("D5: an all-current draft step is skipped and its file is never sent", async () => {
+  const current = happy({
+    "step-functions": ([sigs]) => sigs.map((sig) => ({ present: true, body_md5: MD5_OF.get(sig) })),
+  });
+  const session = fakeSession({ responders: current });
+  const h = harness();
+  assert.equal(await runDb({ mode: "apply", session, plan: planFor(), io: h.io }), 0);
+  assert.match(h.stdout(), /^w1-s5: skip draft:admin-session \(already applied, bodies current\)$/m);
+  assert.ok(!sentDraft(session, "draft:admin-session"));
+});
+
+test("D6: a wrap step that fails with 42723 is rolled back, prints the code, sends no later step, and prints no file text", async () => {
+  const session = fakeSession({
+    failOn: (text) => (text.includes("'draft:w1-reads'") ? { code: "42723", message: "function already exists" } : null),
+  });
+  const h = harness();
+  assert.equal(await runDb({ mode: "apply", session, plan: planFor(), io: h.io }), 1);
+  const texts = writes(session);
+  assert.ok(texts.includes("ROLLBACK"), "ROLLBACK sent");
+  assert.ok(!sentDraft(session, "draft:w1-public-reads"), "later steps not sent");
+  assert.ok(!texts.includes(HANDOFF_TEXT), "hand-off not sent");
+  assert.match(h.stderr(), /FAIL draft:w1-reads sqlstate=42723/);
+  assert.ok(!h.stdout().includes("'draft:w1-reads'") && !h.stderr().includes("'draft:w1-reads'"));
+});
+
+test("D7: a self step that fails with 42501 stops before the hand-off", async () => {
+  const session = fakeSession({
+    failOn: (text) => (text === ROLES_TEXT ? { code: "42501", message: "permission denied to create role" } : null),
+  });
+  const h = harness();
+  assert.equal(await runDb({ mode: "apply", session, plan: planFor(), io: h.io }), 1);
+  assert.ok(!writes(session).includes(HANDOFF_TEXT));
+  assert.match(h.stderr(), /FAIL roles sqlstate=42501/);
+});
+
+test("D8: each post-check fault exits 1 and names the item", async () => {
+  const cases = [
+    [
+      "a function owned by postgres",
+      happy({ "post-functions": ([sigs]) => sigs.map((sig, i) => ({ present: true, owner: i === 0 ? "postgres" : ownerOf(sig) })) }),
+      /owned by postgres/,
+    ],
+    [
+      "admin_fn_owner without SELECT on caught_up_at",
+      happy({
+        privileges: ([owners, tables, cols]) =>
+          owners.map((_, i) => ({
+            table_present: true,
+            column_present: true,
+            granted: !(tables[i] === '"sync"."checkpoint"' && cols[i] === "caught_up_at"),
+          })),
+      }),
+      /admin_fn_owner lacks SELECT on sync\.checkpoint\.caught_up_at/,
+    ],
+    [
+      "forward_pause present without the grant",
+      happy({
+        privileges: ([owners, tables]) =>
+          owners.map((_, i) => ({ table_present: true, column_present: true, granted: tables[i] !== '"sync"."forward_pause"' })),
+      }),
+      /re-run db --apply/,
+    ],
+    [
+      "a declared column missing from a present table",
+      happy({ privileges: ([owners]) => owners.map((_, i) => ({ table_present: true, column_present: i !== 0, granted: true })) }),
+      /declared column missing/,
+    ],
+  ];
+  for (const [label, responders, expected] of cases) {
+    const session = fakeSession({ responders });
+    const h = harness();
+    assert.equal(await runDb({ mode: "apply", session, plan: planFor(), io: h.io }), 1, label);
+    assert.match(h.stderr(), expected, label);
+  }
+});
+
+test("D9: a notice is printed after its step, with its message redacted", async () => {
+  const session = fakeSession({
+    notices: [{ severity: "WARNING", message: "grant to postgresql://u:pw@db.example.test:5432/x" }],
+  });
+  const h = harness();
+  assert.equal(await runDb({ mode: "apply", session, plan: planFor(), io: h.io }), 0);
+  assert.match(h.stdout(), /^w1-s5: notice: WARNING /m);
+  assert.ok(!h.stdout().includes("db.example.test") && !h.stdout().includes("pw@"));
+});
+
+test("D10: a connect failure exits 1 and prints only the error code", async () => {
+  const url = "postgresql://fixture_user:" + SENTINEL + "@db.example.test:5432/gogocash-preview?sslmode=verify-full";
+  const h = harness({ isTTY: false, stdin: () => `${url}\n` });
+  const code = await main(["db", "--preflight", "--expect-target", TARGET, "--conn-stdin"], h.io, {
+    pg: async () => {
+      throw Object.assign(new Error("getaddrinfo ENOTFOUND db.example.test"), { code: "ENOTFOUND" });
+    },
+  });
+  assert.equal(code, 1);
+  assert.match(h.stderr(), /ENOTFOUND/);
+  assert.ok(!h.stderr().includes("db.example.test"));
+});
+
+test("D11: in a preflight every query starts with SELECT or SET", async () => {
+  const session = fakeSession();
+  assert.equal(await runDb({ mode: "preflight", session, plan: planFor(), io: harness().io }), 0);
+  assert.ok(session.log.length > 5);
+  for (const entry of session.log) assert.match(entry.text.trimStart(), /^(SELECT|SET)\b/);
+});
+
+test("D12: the session is ended on the success, refusal and failure paths", async () => {
+  const url = "postgresql://fixture_user:" + SENTINEL + "@db.example.test:5432/gogocash-preview?sslmode=verify-full";
+  for (const responders of [happy(), happy({ facts: () => [{ ...happy().facts()[0], version: 170006 }] })]) {
+    const session = fakeSession({ responders });
+    const h = harness({ isTTY: false, stdin: () => `${url}\n` });
+    await main(["db", "--preflight", "--expect-target", TARGET, "--conn-stdin"], h.io, { pg: async () => session });
+    assert.equal(session.endCalls(), 1);
+  }
+});
+
+test("D13: every declared body's md5 equals the body_md5 literal in the hand-off file", () => {
+  const literals = new Map(
+    [...HANDOFF_TEXT.matchAll(/\('([^']+)', (?:true|false), '[a-z_]+', ARRAY(?:\[[^\]]*\])::text\[\], '(?:sql|plpgsql)', '([0-9a-f]{32})'\)/g)].map(
+      (m) => [m[1], m[2]],
+    ),
+  );
+  let checked = 0;
+  for (const model of READ_MODELS) {
+    for (const def of model.functions) {
+      assert.equal(literals.get(def.signature), md5(def.body), def.signature);
+      checked += 1;
+    }
+  }
+  assert.equal(checked, 27);
+});
+
+test("D14: the privileges query's (owner, table, column) set equals the READ_MODELS declarations", async () => {
+  const session = fakeSession();
+  await runDb({ mode: "apply", session, plan: planFor(), io: harness().io });
+  const query = session.log.find((entry) => /\/\* q:privileges \*\/\s*$/.test(entry.text));
+  const sent = new Set(query.params[0].map((owner, i) => `${owner}|${query.params[1][i].replaceAll('"', "")}|${query.params[2][i]}`));
+  const declared = new Set();
+  for (const model of READ_MODELS) {
+    for (const def of model.functions) {
+      for (const [table, columns] of Object.entries(def.reads)) {
+        for (const column of columns) declared.add(`${model.owner}|${table}|${column}`);
+      }
+    }
+  }
+  assert.deepEqual([...sent].sort(), [...declared].sort());
+});

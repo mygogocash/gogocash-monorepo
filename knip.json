@@ -101,6 +101,9 @@
     ],
     "scripts/migration/pg18-etl-ddl-smoke.mjs": [
       "unlisted"
+    ],
+    "scripts/migration/w1-s5/runners.mjs": [
+      "unlisted"
     ]
   },
   "workspaces": {

@@ -3,6 +3,7 @@
 // reaching a real Keychain, database or Cloudflare account. Callers never print
 // a child process's stdout or stderr. They report a code or an exit status.
 import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
 
 const underTest = () => process.env.NODE_TEST_CONTEXT !== undefined;
 
@@ -25,4 +26,38 @@ export function keychain({ service, account }) {
     const status = error !== null && typeof error === "object" && error.status !== undefined ? error.status : "unknown";
     throw Object.assign(new Error(`keychain read failed (exit ${status})`), { code: "KEYCHAIN_FAILED" });
   }
+}
+
+/**
+ * A connected pg session for the kit, with the driver pinned to 8.23.1
+ * (decision 17). The servername is set here from the credential's host, so
+ * certificate verification never depends on a copy of the config. Notices
+ * queue for the caller. The statement timeout and the rest are set by db.mjs.
+ */
+export async function pg(clientConfig) {
+  if (underTest()) throw new Error("refusing the real pg client under node --test; inject it");
+  const require = createRequire(new URL("../../../apps/migration-loader/package.json", import.meta.url));
+  const { version } = require("pg/package.json");
+  if (version !== "8.23.1") throw Object.assign(new Error(`pg is ${version}`), { code: "PG_VERSION" });
+  const { Client } = require("pg");
+  const client = new Client({
+    host: clientConfig.host,
+    port: clientConfig.port,
+    user: clientConfig.user,
+    password: clientConfig.password,
+    database: clientConfig.database,
+    ssl: { rejectUnauthorized: true, servername: clientConfig.host },
+    connectionTimeoutMillis: clientConfig.connectionTimeoutMillis,
+  });
+  const notices = [];
+  client.on("notice", (notice) => {
+    notices.push({ severity: String(notice.severity ?? "NOTICE"), message: String(notice.message ?? "") });
+  });
+  await client.connect();
+  return {
+    query: (text, params, options = {}) =>
+      client.query(options.raw === true ? { text, values: params, rowMode: "array" } : { text, values: params }),
+    notices: () => notices.splice(0),
+    end: () => client.end(),
+  };
 }
