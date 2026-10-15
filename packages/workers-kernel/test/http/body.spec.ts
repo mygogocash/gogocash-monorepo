@@ -13,8 +13,11 @@ import {
 import { BodyTypeError } from "../../src/http/content-type.ts";
 import {
   canonical,
+  NEST_VERSIONS,
   nestIconv,
   nestIconvEncodings,
+  nestSourcePins,
+  nestVersions,
   startNestOracle,
   type NestOracle,
   type Outcome,
@@ -392,6 +395,16 @@ describe("readNestBody: no body bytes in a refusal", () => {
       expect(String((error as Error).message)).not.toContain(marker);
       expect(String((error as { logDetail?: unknown }).logDetail ?? "")).not.toContain(marker);
     }
+  });
+});
+
+describe("the Nest copies and source texts the oracle runs on (design D6, §1.1, §1.2)", () => {
+  it("are the versions the port is pinned to, so a bump fails here", () => {
+    expect(nestVersions()).toEqual({ ...NEST_VERSIONS });
+  });
+
+  it("carry the source texts the port relies on: rawBody's verify, rawBody on, helmet, then the parsers, then cors", () => {
+    expect(nestSourcePins()).toEqual({ rawBodyVerify: true, mainRawBody: true, helmetBeforeParsers: true, parsersBeforeCors: true });
   });
 });
 
