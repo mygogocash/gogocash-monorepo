@@ -10,7 +10,11 @@ import {
   classifyExit,
   exitCodeFor,
   type GoldenCheckResult,
+  type GoldenPair,
+  fixtureBytesChanged,
   planGoldenChecks,
+  recheckCommand,
+  runAllChecks,
   runGoldenChecks,
   summaryFooter,
   summaryHeader,
@@ -24,6 +28,7 @@ const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const pass = (fixture: string, seconds = 12): GoldenCheckResult => ({ fixture, result: "PASS", seconds, detail: "" });
 const drift = (fixture: string, seconds = 13): GoldenCheckResult => ({ fixture, result: "DRIFT", seconds, detail: "" });
 const failed = (fixture: string, detail: string, seconds = 12): GoldenCheckResult => ({ fixture, result: "ERROR", seconds, detail });
+const pairOf = (name: string): GoldenPair => ({ suite: `apps/${name}/test/golden/${name}.suite.ts`, fixture: `apps/${name}/test/golden/${name}.golden.json` });
 
 describe("planGoldenChecks", () => {
   it("pairs every committed suite with its fixture, sorted by suite, and ignores helpers", () => {
@@ -86,13 +91,21 @@ describe("exitCodeFor", () => {
 });
 
 describe("runGoldenChecks", () => {
+  it("classifies a run that changed its fixture as ERROR, whatever its exit status, and says why", () => {
+    const logged: string[] = [];
+    const results = runGoldenChecks([pairOf("a")], () => ({ status: 1, signal: null, seconds: 12, fixtureChanged: true }), (line) => logged.push(line));
+    expect(results).toEqual([{ fixture: pairOf("a").fixture, result: "ERROR", seconds: 12, detail: "the check wrote the fixture" }]);
+    expect(logged).toEqual(["golden-check: ERROR apps/a/test/golden/a.golden.json (the check wrote the fixture, 12s)"]);
+    expect(exitCodeFor(results)).toBe(3);
+  });
+
   it("keeps going after a DRIFT and reports every run, in order", () => {
     const pairs = ["a", "b", "c", "d"].map((name) => ({ suite: `apps/${name}/test/golden/${name}.suite.ts`, fixture: `apps/${name}/test/golden/${name}.golden.json` }));
     const runs = [
-      { status: 0, signal: null, seconds: 12.4 },
-      { status: 1, signal: null, seconds: 13 },
-      { status: 3, signal: null, seconds: 1 },
-      { status: null, signal: "SIGKILL", seconds: 300 },
+      { status: 0, signal: null, seconds: 12.4, fixtureChanged: false },
+      { status: 1, signal: null, seconds: 13, fixtureChanged: false },
+      { status: 3, signal: null, seconds: 1, fixtureChanged: false },
+      { status: null, signal: "SIGKILL", seconds: 300, fixtureChanged: false },
     ];
     let calls = 0;
     const seen: string[] = [];
@@ -134,6 +147,93 @@ describe("the step summary", () => {
 
   it("says the check did not run, with its message", () => {
     expect(summaryNotRun("m")).toBe("### API golden: Nest re-record check\n\nNot run: m\n");
+  });
+});
+
+describe("fixtureBytesChanged (the --all write check)", () => {
+  const bytes = (text: string) => new TextEncoder().encode(text);
+  it("is true when the bytes differ, or the fixture appeared or disappeared, and false when they match", () => {
+    expect(fixtureBytesChanged(bytes("a"), bytes("a"))).toBe(false);
+    expect(fixtureBytesChanged(bytes("a"), bytes("b"))).toBe(true);
+    expect(fixtureBytesChanged(bytes("a"), bytes("ab"))).toBe(true);
+    expect(fixtureBytesChanged(null, null)).toBe(false);
+    expect(fixtureBytesChanged(bytes("a"), null)).toBe(true);
+    expect(fixtureBytesChanged(null, bytes("a"))).toBe(true);
+  });
+});
+
+describe("recheckCommand (the --all child run)", () => {
+  const pair = pairOf("x");
+  const host = {
+    execPath: "/usr/bin/node",
+    script: "/repo/packages/api-contract-golden/bin/record.ts",
+    root: "/repo",
+    env: { PATH: "/bin:/usr/bin", HOME: "/home/ci", GOLDEN_MONGOD_BINARY: "/opt/mongod", TZ: "Asia/Bangkok", GOLDEN_NOW_MS: "1", API_KEY: "live-secret" },
+  };
+
+  it("runs this script on the pair in check mode, with --check last", () => {
+    const command = recheckCommand(pair, host);
+    expect(command.file).toBe("/usr/bin/node");
+    expect(command.args).toEqual(["/repo/packages/api-contract-golden/bin/record.ts", "--suite", pair.suite, "--out", pair.fixture, "--check"]);
+    expect(command.args.at(-1)).toBe("--check");
+  });
+
+  it("passes only PATH, HOME and GOLDEN_MONGOD_BINARY, and only those that are set", () => {
+    expect(recheckCommand(pair, host).options.env).toEqual({ PATH: "/bin:/usr/bin", HOME: "/home/ci", GOLDEN_MONGOD_BINARY: "/opt/mongod" });
+    expect(Object.keys(recheckCommand(pair, { ...host, env: { PATH: "/bin" } }).options.env)).toEqual(["PATH"]);
+  });
+
+  it("runs from the repo root with inherited stdio, and kills a run after 5 minutes with SIGKILL", () => {
+    expect(recheckCommand(pair, host).options).toMatchObject({ cwd: "/repo", stdio: "inherit", timeout: 300_000, killSignal: "SIGKILL" });
+  });
+});
+
+describe("runAllChecks (the --all flow after its preflight)", () => {
+  it("writes the header before the first suite, a row as each suite ends, and the footer last", () => {
+    const appended: string[] = [];
+    const appendedBeforeRun: number[] = [];
+    const a = pairOf("a");
+    const b = pairOf("b");
+    const exit = runAllChecks([a, b], {
+      recheck: () => {
+        appendedBeforeRun.push(appended.length);
+        return { status: 0, signal: null, seconds: 12, fixtureChanged: false };
+      },
+      log: () => undefined,
+      append: (text) => appended.push(text),
+    });
+    expect(appendedBeforeRun).toEqual([1, 2]);
+    expect(appended.join("")).toBe(
+      summaryHeader() +
+        summaryRow(pass(a.fixture)) +
+        summaryRow(pass(b.fixture)) +
+        summaryFooter([pass(a.fixture), pass(b.fixture)]),
+    );
+    expect(exit).toBe(0);
+  });
+
+  it("counts the matches, names the re-record step, and exits 1 when a fixture drifted", () => {
+    const logged: string[] = [];
+    const runs = [
+      { status: 0, signal: null, seconds: 12, fixtureChanged: false },
+      { status: 1, signal: null, seconds: 13, fixtureChanged: false },
+    ];
+    let at = 0;
+    const exit = runAllChecks([pairOf("a"), pairOf("b")], {
+      recheck: () => runs[at++]!,
+      log: (line) => logged.push(line),
+      append: () => undefined,
+    });
+    expect(logged).toContain("golden-check: 1/2 fixtures match a fresh recording of Nest");
+    expect(logged.some((line) => line.startsWith("golden-check: re-record each DRIFT fixture with packages/api-contract-golden/bin/record.ts"))).toBe(true);
+    expect(exit).toBe(1);
+  });
+
+  it("names no re-record step when nothing drifted", () => {
+    const logged: string[] = [];
+    const exit = runAllChecks([pairOf("a")], { recheck: () => ({ status: 0, signal: null, seconds: 12, fixtureChanged: false }), log: (line) => logged.push(line), append: () => undefined });
+    expect(logged.some((line) => line.includes("re-record each DRIFT"))).toBe(false);
+    expect(exit).toBe(0);
   });
 });
 

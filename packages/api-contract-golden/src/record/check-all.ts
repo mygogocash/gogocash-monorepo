@@ -26,6 +26,8 @@ export interface GoldenRun {
   readonly status: number | null;
   readonly signal: string | null;
   readonly seconds: number;
+  /** Whether the run changed the committed fixture. A check must not write one, so a change is an ERROR whatever the exit status. */
+  readonly fixtureChanged: boolean;
 }
 
 /**
@@ -75,6 +77,23 @@ export function exitCodeFor(results: readonly GoldenCheckResult[]): number {
   return 0;
 }
 
+/**
+ * Whether a run changed the committed fixture, from its bytes before and after
+ * (null when the file is absent). A check must not write, so any change counts.
+ */
+export function fixtureBytesChanged(before: Uint8Array | null, after: Uint8Array | null): boolean {
+  if (before === null || after === null) return before !== after;
+  return before.length !== after.length || before.some((byte, index) => byte !== after[index]);
+}
+
+const CHECK_WROTE = "the check wrote the fixture";
+
+/** Why a run is an ERROR. A changed fixture comes first: it is wrong whatever the exit status. */
+function errorDetail(run: GoldenRun): string {
+  if (run.fixtureChanged) return CHECK_WROTE;
+  return run.signal !== null ? `signal ${run.signal}` : `exit ${run.status}`;
+}
+
 /** Runs every pair in order, even after a DRIFT, logging each verdict and reporting it at once. */
 export function runGoldenChecks(
   pairs: readonly GoldenPair[],
@@ -85,15 +104,83 @@ export function runGoldenChecks(
   const results: GoldenCheckResult[] = [];
   for (const pair of pairs) {
     const run = runOne(pair);
-    const result = classifyExit(run.status, run.signal);
+    const result: GoldenVerdict = run.fixtureChanged ? "ERROR" : classifyExit(run.status, run.signal);
     const seconds = Math.round(run.seconds);
-    const detail = result !== "ERROR" ? "" : run.signal !== null ? `signal ${run.signal}` : `exit ${run.status}`;
+    const detail = result === "ERROR" ? errorDetail(run) : "";
     log(result === "ERROR" ? `golden-check: ERROR ${pair.fixture} (${detail}, ${seconds}s)` : `golden-check: ${result} ${pair.fixture} (${seconds}s)`);
     const entry: GoldenCheckResult = { fixture: pair.fixture, result, seconds, detail };
     results.push(entry);
     onResult(entry);
   }
   return results;
+}
+
+/** The only variables a re-check's child is given. The recorder builds the API's own environment from scratch. */
+const RECHECK_ENV = ["PATH", "HOME", "GOLDEN_MONGOD_BINARY"] as const;
+
+/** Where a re-check runs: the node binary, this script, the repo root, and the parent's environment. */
+interface RecheckHost {
+  readonly execPath: string;
+  readonly script: string;
+  readonly root: string;
+  readonly env: Readonly<Record<string, string | undefined>>;
+}
+
+/** A re-check as spawnSync arguments. */
+interface RecheckCommand {
+  readonly file: string;
+  readonly args: string[];
+  readonly options: {
+    readonly cwd: string;
+    readonly stdio: "inherit";
+    readonly env: Record<string, string>;
+    readonly timeout: number;
+    readonly killSignal: "SIGKILL";
+  };
+}
+
+/**
+ * One re-check: this script, in check mode (`--check` last), on one pair, from
+ * the repo root. The child is killed after five minutes, with SIGKILL.
+ */
+export function recheckCommand(pair: GoldenPair, host: RecheckHost): RecheckCommand {
+  const env: Record<string, string> = {};
+  for (const name of RECHECK_ENV) {
+    const value = host.env[name];
+    if (value !== undefined) env[name] = value;
+  }
+  return {
+    file: host.execPath,
+    args: [host.script, "--suite", pair.suite, "--out", pair.fixture, "--check"],
+    options: { cwd: host.root, stdio: "inherit", env, timeout: 300_000, killSignal: "SIGKILL" },
+  };
+}
+
+/** The I/O of --all, passed in so the flow itself stays pure. */
+interface AllChecksIo {
+  readonly recheck: (pair: GoldenPair) => GoldenRun;
+  readonly log: (line: string) => void;
+  /** Appends to the step summary. */
+  readonly append: (text: string) => void;
+}
+
+const REDRECORD_HINT =
+  "golden-check: re-record each DRIFT fixture with packages/api-contract-golden/bin/record.ts, review its diff, and port the change to the Worker in the same PR (approved program §5)";
+
+/**
+ * The --all check once the plan and the preflight pass: the summary header,
+ * then each suite in order with its row written as it ends (so the rows
+ * survive a job-level timeout), the closing lines and the footer. Returns the
+ * exit code.
+ */
+export function runAllChecks(pairs: readonly GoldenPair[], io: AllChecksIo): number {
+  io.append(summaryHeader());
+  const results = runGoldenChecks(pairs, io.recheck, io.log, (result) => io.append(summaryRow(result)));
+  const matched = results.filter((result) => result.result === "PASS").length;
+  io.log(`golden-check: ${matched}/${results.length} fixtures match a fresh recording of Nest`);
+  if (results.some((result) => result.result === "DRIFT")) io.log(REDRECORD_HINT);
+  io.append(summaryFooter(results));
+  return exitCodeFor(results);
 }
 
 export function summaryHeader(): string {

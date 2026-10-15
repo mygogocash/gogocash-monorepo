@@ -52,6 +52,8 @@ CI does not record anything, because it has no mongod. It runs the replay specs.
 
 `record.ts --all --check` re-records every committed suite (`apps/*/test/golden/*.suite.ts`) in check mode, one after another. It prints one `golden-check: PASS|DRIFT|ERROR` line per fixture. `--summary <file>` appends a Markdown table to that file, which is how CI fills its step summary. `--all --list` prints each suite and its fixture, tab-separated, and records nothing.
 
+Each check runs this script with `--check` as its last argument, and only `PATH`, `HOME` and `GOLDEN_MONGOD_BINARY` are passed on. A check never writes a fixture. If the fixture's bytes change during a check, the result is `ERROR (the check wrote the fixture)`, whatever its exit status.
+
 Exit codes: **0** when every fixture matches; **1** when any fixture drifts, even if another check could not run; **2** when the suites and fixtures cannot be listed or do not pair up; **3** when the mongod preflight fails, or when a check errors and no fixture drifts.
 
 Each suite has 5 minutes. A suite that runs longer is killed and reported as `ERROR (signal SIGKILL)`. A killed suite may leave its loopback mongod and API process running, holding only a loopback port and a temporary dbpath, until the machine or runner ends. Stop them by hand when that happens.

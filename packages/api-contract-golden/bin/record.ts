@@ -25,13 +25,11 @@ import { type GoldenFixture, type GoldenSuite, parseGoldenFixture } from "../src
 import {
   type GoldenPair,
   type GoldenRun,
-  exitCodeFor,
+  fixtureBytesChanged,
   planGoldenChecks,
-  runGoldenChecks,
-  summaryFooter,
-  summaryHeader,
+  recheckCommand,
+  runAllChecks,
   summaryNotRun,
-  summaryRow,
 } from "../src/record/check-all.ts";
 import { locateDrift } from "../src/record/drift.ts";
 import { checkMongodBinary } from "../src/record/mongod.ts";
@@ -105,22 +103,28 @@ function committedPlan(): { pairs: GoldenPair[]; problems: string[] } {
   return planGoldenChecks(listed.stdout.split("\0").filter((path) => path !== ""));
 }
 
-/** One suite, re-checked by this script in check mode from the repo root. Only PATH, HOME and GOLDEN_MONGOD_BINARY are passed on. */
-function recheck(pair: GoldenPair): GoldenRun {
-  const env: NodeJS.ProcessEnv = {};
-  for (const name of ["PATH", "HOME", "GOLDEN_MONGOD_BINARY"]) {
-    const value = process.env[name];
-    if (value !== undefined) env[name] = value;
+/** The fixture's bytes, or null when there is no such file. */
+function fixtureBytes(path: string): Uint8Array | null {
+  try {
+    return readFileSync(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
   }
+}
+
+/**
+ * One suite, re-checked by this script in check mode (recheckCommand, check-all.ts). The
+ * fixture's bytes are read before and after, so a child that wrote it is an ERROR.
+ */
+function recheck(pair: GoldenPair): GoldenRun {
+  const fixture = resolve(root, pair.fixture);
+  const before = fixtureBytes(fixture);
+  const command = recheckCommand(pair, { execPath: process.execPath, script: self, root, env: process.env });
   const started = performance.now();
-  const run = spawnSync(process.execPath, [self, "--suite", pair.suite, "--out", pair.fixture, "--check"], {
-    cwd: root,
-    stdio: "inherit",
-    env,
-    timeout: 300_000,
-    killSignal: "SIGKILL",
-  });
-  return { status: run.status, signal: run.signal, seconds: (performance.now() - started) / 1000 };
+  const run = spawnSync(command.file, command.args, command.options);
+  const seconds = (performance.now() - started) / 1000;
+  return { status: run.status, signal: run.signal, seconds, fixtureChanged: fixtureBytesChanged(before, fixtureBytes(fixture)) };
 }
 
 /** --all --list, or --all --check: every committed suite. Returns the exit code. */
@@ -142,17 +146,11 @@ function allSuites(list: boolean, summary: string | undefined): number {
     appendSummary(summary, summaryNotRun(reason(error)));
     return 3;
   }
-  appendSummary(summary, summaryHeader());
-  const results = runGoldenChecks(plan.pairs, recheck, (line) => console.log(line), (result) => appendSummary(summary, summaryRow(result)));
-  const matched = results.filter((result) => result.result === "PASS").length;
-  console.log(`golden-check: ${matched}/${results.length} fixtures match a fresh recording of Nest`);
-  if (results.some((result) => result.result === "DRIFT")) {
-    console.log(
-      "golden-check: re-record each DRIFT fixture with packages/api-contract-golden/bin/record.ts, review its diff, and port the change to the Worker in the same PR (approved program §5)",
-    );
-  }
-  appendSummary(summary, summaryFooter(results));
-  return exitCodeFor(results);
+  return runAllChecks(plan.pairs, {
+    recheck,
+    log: (line) => console.log(line),
+    append: (text) => appendSummary(summary, text),
+  });
 }
 
 const values = parseOptions();
