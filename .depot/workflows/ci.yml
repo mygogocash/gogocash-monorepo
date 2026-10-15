@@ -353,6 +353,11 @@ jobs:
               - 'apps/api/src/common/maintenance-mode.ts'
               - 'packages/contracts/src/maintenance.ts'
               - 'packages/workers-kernel/src/admin/maintenance.ts'
+              # The two-IP fixture (GR5) is generated from the real gateway and admin-mcp transport, and
+              # RateLimitGuard replays it (GR6), so each of them must run this suite and the API's replay.
+              - 'packages/admin-mcp/src/**'
+              - 'apps/api/src/auth/rate-limit.guard.ts'
+              - 'apps/api/src/auth/__fixtures__/edge-client-ip.json'
               # The census engine tests (#3029) import, by relative path, the
               # raw-BSON walker and archive reader (packages/data-model), the
               # float classifier (packages/money), validateContract and the
