@@ -251,6 +251,35 @@ test("registry > the validator refuses malformed registries", () => {
       }),
       ["workers[0].telemetry: gogocash-ingress keeps logs and traces off (approved program §3)"],
     ],
+    [
+      "a log destination outside Cloudflare (H1 covers logs as well as traces)",
+      oneWorker({
+        telemetry: { ...OFF, observability: { enabled: false, logs: { destinations: ["posthog"] }, traces: { enabled: false } } },
+      }),
+      ["workers[0].telemetry: logs and traces stay in Cloudflare (destinations must be empty)"],
+    ],
+    [
+      "invocation logs on through logs.enabled, with traces off (H3's nested clause)",
+      oneWorker({ telemetry: { ...OFF, observability: { enabled: false, logs: { enabled: true }, traces: { enabled: false } } } }),
+      ["workers[0].telemetry: invocation logs must be off on a Worker that sees secret URLs"],
+    ],
+    [
+      "observability with no explicit enabled",
+      oneWorker({ telemetry: { ...OFF, observability: { logs: { invocation_logs: false } } } }),
+      ["workers[0].telemetry.observability.enabled must be a boolean"],
+    ],
+    [
+      "a head sampling rate above 1",
+      oneWorker({ telemetry: { ...OFF, observability: { enabled: false, head_sampling_rate: 2 } } }),
+      ["workers[0].telemetry.observability.head_sampling_rate must be a number from 0 to 1"],
+    ],
+    [
+      "a trace destination that is not a list of names",
+      oneWorker({
+        telemetry: { ...OFF, observability: { enabled: false, traces: { enabled: false, destinations: "posthog" } } },
+      }),
+      ["workers[0].telemetry.observability.traces.destinations must be a list of names"],
+    ],
   ];
   for (const [label, registry, problems] of rows) {
     assert.deepEqual(validateWorkerRegistry(registry), problems, label);
