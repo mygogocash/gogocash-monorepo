@@ -15,6 +15,9 @@
   "preview_urls": false,
   "placement": { "region": "aws:ap-southeast-1" },
   "observability": { "enabled": false },
+  "logpush": false,
+  "tail_consumers": [],
+  "streaming_tail_consumers": [],
   // Nest's kill switches for GET /flash-sale/current and GET /floating-widget:
   // only "1" serves a campaign or a widget. "0" answers the flag-off body.
   // Set each to Nest's value for this environment before its op flips

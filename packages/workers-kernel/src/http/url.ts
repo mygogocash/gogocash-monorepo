@@ -28,20 +28,8 @@ export function targetQuery(target: string): string {
   return separator === -1 ? "" : target.slice(separator + 1);
 }
 
-/**
- * sanitiseLogUrl (apps/api/src/common/sanitise-log-url.ts), verbatim: every
- * query value becomes [redacted] and the names stay. The filter puts it in
- * the envelope's path and in its log line.
- */
-export function sanitiseLogUrl(url: string): string {
-  const separator = url.indexOf("?");
-  if (separator === -1) return url;
-  const path = url.slice(0, separator);
-  const query = url.slice(separator + 1);
-  if (!query) return path;
-  const redacted = query
-    .split("&")
-    .map((pair) => `${pair.split("=", 1)[0]}=[redacted]`)
-    .join("&");
-  return `${path}?${redacted}`;
-}
+// The one Workers implementation of the URL sanitiser. sanitiseLogUrl is
+// apps/api's, byte for byte (edge-kit's seeded fuzz parity test). redactUrl also
+// redacts a Telegram bot token in the path, so a Worker's log line uses it. The
+// envelope's path keeps sanitiseLogUrl, for parity with Nest's body.
+export { redactUrl, sanitiseLogUrl } from "@gogocash/edge-kit";

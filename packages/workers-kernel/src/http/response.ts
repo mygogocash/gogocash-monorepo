@@ -4,7 +4,7 @@
 import { isFilterAnswered, sanitisedErrorBody } from "../admin/envelope.ts";
 import { NestHttpException } from "../admin/nest-exception.ts";
 import { HttpError } from "./errors.ts";
-import { requestTarget, sanitiseLogUrl } from "./url.ts";
+import { redactUrl, requestTarget, sanitiseLogUrl } from "./url.ts";
 
 /** Express's res.json content type, byte for byte. */
 const JSON_CONTENT_TYPE = "application/json; charset=utf-8";
@@ -113,7 +113,8 @@ export function expressEmpty(request: Request, status = 200, headers?: Readonly<
  * admin/nest-exception.ts) or a body-parser refusal gets the filter's whole
  * body (admin/envelope.ts), allowlisted code and extras included, and the
  * headers the throwing guard set. Anything else is a 500 whose own text never
- * reaches the client. One console.error line, query values redacted: the
+ * reaches the client. One console.error line, with query values and
+ * /bot<id>:<secret> path segments redacted: the
  * status, then the HttpError's logDetail, the exception's message, a
  * body-parser refusal's type only (its message can quote the body), or the
  * 500's error message.
@@ -125,19 +126,22 @@ export function exceptionResponse(
   headers?: Readonly<Record<string, string>>,
 ): Promise<Response> {
   const target = requestTarget(request.url);
+  // The body keeps sanitiseLogUrl (Nest's bytes). The log line also redacts a
+  // bot token in the path.
   const path = sanitiseLogUrl(target);
+  const logged = redactUrl(target);
   if (isFilterAnswered(error)) {
     const body = sanitisedErrorBody(error, target, timestamp.toISOString());
     const status = body.statusCode as number;
     const nest = error instanceof NestHttpException ? error : null;
     const detail = nest ? nest.message : `type ${String((error as { type?: unknown }).type)}`;
-    console.error(`${request.method} ${path} → ${status}: ${detail}`);
+    console.error(`${request.method} ${logged} → ${status}: ${detail}`);
     return expressJson(request, body, status, { ...headers, ...nest?.headers });
   }
   const status = error instanceof HttpError ? error.status : 500;
   const message = error instanceof HttpError ? error.message : "Internal server error";
   const detail = error instanceof HttpError ? error.logDetail : logSummary(error);
-  console.error(`${request.method} ${path} → ${status}${detail === undefined ? "" : `: ${detail}`}`);
+  console.error(`${request.method} ${logged} → ${status}${detail === undefined ? "" : `: ${detail}`}`);
   return expressJson(request, { statusCode: status, message, timestamp: timestamp.toISOString(), path }, status, headers);
 }
 

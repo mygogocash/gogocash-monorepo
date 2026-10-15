@@ -1,0 +1,6 @@
+/* Test data for test/hyperdrive-sql.spec.ts (program §4, A1.9). TS text that is never imported,
+   so tsc, knip and vitest ignore it. A Worker imports SQL from a .sql file: wrangler bundles
+   that file as a Text module, so the lint must read it. */
+import STATEMENTS from "./reads.sql";
+
+export default STATEMENTS;

@@ -64,7 +64,7 @@ The preview API host runs the gateway Worker (`infra/cloudflare/gateway`). A Wor
 1. Zero Trust → Access → Applications → **SaaS** → **OIDC**.
    - Redirect URL: `https://mcp-admin-preview.gogocash.co/callback`
    - Policy: allowlisted operator emails only.
-2. Upload and deploy (founder, Gate 2). **Blocked until the custom domain moves out of `wrangler.jsonc`**: [preview runbook §2](../../docs/cloudflare-migration/preview-runbook.md#2-how-preview-versions-are-uploaded) rule 3 allows no route in an uploaded config. Run from the repository root, on a `main` commit that passed the runbook's local verify checks, with the wrangler pinned in `infra/cloudflare/package.json` (never `npx wrangler@…`):
+2. Upload and deploy (founder, Gate 2). **Blocked until the custom domain moves out of `wrangler.jsonc`**: [preview runbook §2](../../docs/cloudflare-migration/preview-runbook.md#2-how-preview-versions-are-uploaded) rule 3 allows no route in an uploaded config. Before the deploy below, record this Worker's dashboard telemetry (Workers Logs, Traces, Issues, Logpush and Tail Workers) in a ledger entry, as the runbook's telemetry step requires (Gate 2). Run from the repository root, on a `main` commit that passed the runbook's local verify checks, with the wrangler pinned in `infra/cloudflare/package.json` (never `npx wrangler@…`):
 
 ```bash
 # The same login reaches another account, so pin the GoGoCash account id.
@@ -85,6 +85,8 @@ node_modules/.bin/wrangler deployments status --name gogocash-admin-mcp
 node_modules/.bin/wrangler versions deploy <version-id>@100% --name gogocash-admin-mcp --yes
 CLOUDFLARE_WORKER_NAME=gogocash-admin-mcp CLOUDFLARE_EXPECTED_SHA="$SHA" node scripts/cloudflare-deployment-identity.mjs
 ```
+
+Telemetry: `observability`, `logpush` and streaming tail consumers apply only when `versions deploy` loads `--config` or through the dashboard, and `tail_consumers` also travel with the uploaded version (preview runbook §2).
 
 3. Custom hostname is `mcp-admin-preview.gogocash.co` (`workers_dev = false`, no `*.workers.dev`). Uploads never apply it: Wrangler applies routes and custom domains only with `wrangler triggers deploy` or `wrangler deploy`, which this package no longer runs. Attach or re-attach the custom domain in the Cloudflare dashboard (founder, Gate 2).
 4. Railway **preview** only: `ADMIN_MCP_SESSION_ENABLED=true` and a fresh `ADMIN_MCP_SESSION_GENERATION`. Leave `ADMIN_MCP_WRITES_ENABLED` unset until catalog writes are wanted.

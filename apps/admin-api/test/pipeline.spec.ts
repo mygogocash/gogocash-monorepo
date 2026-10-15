@@ -256,3 +256,17 @@ describe("what a handler gets", () => {
     expect(database.sql.statements).toEqual([]);
   });
 });
+
+describe("the deny log line (P1 item 7)", () => {
+  it("drops a bot token from the log line; the 401 body keeps Nest's path", async () => {
+    const { status, body } = await call(
+      {},
+      { op: "GET /admin/floating-widget/{market}", path: "/admin/floating-widget/bot123456:SECRET-T0KEN?token=abc" },
+    );
+    expect(status).toBe(401);
+    expect(body?.path).toBe("/admin/floating-widget/bot123456:SECRET-T0KEN?token=[redacted]");
+    const lines = vi.mocked(console.error).mock.calls.map((args) => String(args[0]));
+    expect(lines.some((line) => /^GET \/admin\/floating-widget\/bot\[redacted\]\?token=\[redacted\] → 401: /.test(line))).toBe(true);
+    expect(lines.join("\n")).not.toContain("SECRET-T0KEN");
+  });
+});

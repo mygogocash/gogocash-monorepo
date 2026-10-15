@@ -336,6 +336,10 @@ touched '^docs/migration/ledger/' && DELIVERY_SCRIPTS=1
 # The gateway bundles packages/api-contract, and its brake tests read the Nest
 # brake messages and URL sanitiser that the brakes mirror.
 touched '^packages/api-contract/' && DELIVERY_SCRIPTS=1
+# The gateway bundles packages/edge-kit's URL sanitiser (brakes.mjs imports it).
+touched '^packages/edge-kit/' && DELIVERY_SCRIPTS=1
+# scripts/cloudflare-config.test.mjs reads the Hyperdrive SQL lint's roots (program §4, A1.9).
+touched '^packages/workers-kernel/test/hyperdrive-sql-roots\.json$' && DELIVERY_SCRIPTS=1
 touched '^apps/api/src/\(withdraw/withdraw-gate\|common/minipay-gate\|common/sanitise-log-url\)\.ts$' && DELIVERY_SCRIPTS=1
 # #3027: the register lint's parity tests import the data-model port and read
 # the register and its export.
@@ -375,6 +379,8 @@ touched '^\.github/' && CI_WORKFLOWS=1
 touched '^docker-bake\.hcl$' && CI_WORKFLOWS=1
 touched '^depot\.json$' && CI_WORKFLOWS=1
 touched '^scripts/ci-workflows' && CI_WORKFLOWS=1
+# ci-workflows.test.mjs reads the Hyperdrive SQL lint's spec and roots (program §4, A1.9).
+touched '^packages/workers-kernel/test/hyperdrive-sql\(\.spec\.ts\|-roots\.json\)$' && CI_WORKFLOWS=1
 touched '^\.trivyignore\.yaml$' && CI_WORKFLOWS=1
 # #3192: the docker-cache PR package list is derived from these manifests.
 touched '^apps/\(api\|admin\|app\)/package\.json$' && CI_WORKFLOWS=1

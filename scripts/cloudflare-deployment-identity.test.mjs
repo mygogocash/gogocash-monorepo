@@ -37,6 +37,7 @@ const REGISTRY = {
       secrets: [],
       uploadVars: [],
       routes: [],
+      telemetry: { secretUrls: true, observability: { enabled: false }, logpush: false, tailConsumers: [] },
       knownGood: [],
     },
   ],

@@ -3942,12 +3942,55 @@ test('every Wrangler config and workspace manifest triggers the Cloudflare confi
     'infra/cloudflare/package.json',
     'infra/cloudflare/workers.json',
     'scripts/fixtures/cloudflare-config/negative-worker.jsonc',
+    'packages/workers-kernel/test/hyperdrive-sql-roots.json',
     'docs/migration/ledger/entries/2026-10-14-example.md',
   ];
   const missing = [];
   for (const path of [...inputs, ...probes]) {
     if (!filter.some((glob) => pathFilterMatches(glob, path))) missing.push(`ci.yml delivery filter: ${path}`);
     if (!triggers.some((re) => re.test(path))) missing.push(`pre-push DELIVERY_SCRIPTS: ${path}`);
+  }
+  assert.deepEqual(missing, []);
+});
+
+test('the gateway re-runs when edge-kit changes, since its brakes import the sanitiser (migration P1 item 7)', () => {
+  // infra/cloudflare/gateway/brakes.mjs imports packages/edge-kit's sanitiser, so an edit there
+  // must run the delivery job and the DELIVERY_SCRIPTS lane, which run the gateway's tests.
+  const filter = pathsFilterEntries('delivery');
+  const triggers = prePushFlagTriggers('DELIVERY_SCRIPTS');
+  const missing = [];
+  for (const path of ['packages/edge-kit/src/redact.ts', 'packages/edge-kit/src/index.ts']) {
+    if (!filter.some((glob) => pathFilterMatches(glob, path))) missing.push(`ci.yml delivery filter: ${path}`);
+    if (!triggers.some((re) => re.test(path))) missing.push(`pre-push DELIVERY_SCRIPTS: ${path}`);
+  }
+  assert.deepEqual(missing, []);
+});
+
+test('the Hyperdrive SQL lint runs whenever a module it walks can change, in CI and pre-push (program §4, A1.9)', () => {
+  // The lint's spec and roots file are read by this suite. Its seeds are the roots' sources, and
+  // every module they import is walked, so a change to any of those must run the packages job.
+  const lint = 'packages/workers-kernel/test';
+  for (const path of [`${lint}/hyperdrive-sql.spec.ts`, `${lint}/support/hyperdrive-sql.ts`, `${lint}/hyperdrive-sql-roots.json`, `${lint}/fixtures/hyperdrive-sql-negative.ts.txt`]) {
+    assert.ok(existsSync(join(repoRoot, path)), `${path} must exist`);
+  }
+  const roots = JSON.parse(read(`${lint}/hyperdrive-sql-roots.json`)).roots;
+  assert.deepEqual(roots, [...roots].sort(), 'the lint roots must be sorted');
+  for (const seed of ['apps/admin-api/src', 'apps/customer-api/src', 'packages/workers-kernel/src']) {
+    assert.ok(roots.includes(seed), `${seed} must be a lint root`);
+  }
+  const missing = [];
+  const packagesFilter = pathsFilterEntries('packages');
+  const packagesTriggers = prePushFlagTriggers('PACKAGES');
+  for (const path of [...roots.map((root) => `${root}/probe.ts`), 'packages/db/src/ddl/probe.ts']) {
+    if (!packagesFilter.some((glob) => pathFilterMatches(glob, path))) missing.push(`ci.yml packages filter: ${path}`);
+    if (!packagesTriggers.some((trigger) => trigger.test(path))) missing.push(`pre-push PACKAGES: ${path}`);
+  }
+  assert.ok(read(CI).includes('npm run test -w @gogocash/workers-kernel'), 'the packages job must run the kernel suite');
+  const workflowsFilter = pathsFilterEntries('workflows');
+  const workflowsTriggers = prePushFlagTriggers('CI_WORKFLOWS');
+  for (const path of [`${lint}/hyperdrive-sql.spec.ts`, `${lint}/hyperdrive-sql-roots.json`]) {
+    if (!workflowsFilter.some((glob) => pathFilterMatches(glob, path))) missing.push(`ci.yml workflows filter: ${path}`);
+    if (!workflowsTriggers.some((trigger) => trigger.test(path))) missing.push(`pre-push CI_WORKFLOWS: ${path}`);
   }
   assert.deepEqual(missing, []);
 });

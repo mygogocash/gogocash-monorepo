@@ -42,7 +42,7 @@ Brake-only kill switches for the money and MiniPay routes. An engaged brake refu
 - **State:** `ControlPlaneDO` (SQLite-backed). Each isolate caches it for 5 s, so a change shows everywhere within 5 s.
   - A read gives up after 1 s. If the Durable Object cannot be read, the last state the isolate saw is kept for another 5 s. With none, the gateway forwards and Nest's switches remain the brake.
   - Only a literal `true` engages a brake. A missing or unreadable key releases that brake alone, so a brake added later never releases the engaged ones.
-- **Drift:** the proof reports `brakes: "degraded"` if a braked op disappears from the route manifest. The tests read Nest's messages from `withdraw-gate.ts` and `minipay-gate.ts`, and compare the URL sanitiser with the API's on a corpus. CI runs them when those files or the manifest change.
+- **Drift:** the proof reports `brakes: "degraded"` if a braked op disappears from the route manifest. The tests read Nest's messages from `withdraw-gate.ts` and `minipay-gate.ts`, and compare the URL sanitiser with the API's on a corpus. The sanitiser is edge-kit's (`packages/edge-kit/src/redact.ts`), imported by `brakes.mjs`, and CI runs the tests when those files, edge-kit or the manifest change.
 - **Path rewriting (checked live, 2026-10-10):** nothing between the gateway and Express rewrites the path. `POST //withdraw`, `/withdraw%2Fbank-transfer` and `/withdraw//` reach Nest as sent and get its 404. `/Withdraw/` is routed to the handler, exactly as the matcher predicts.
   - Stored data: the four booleans, plus the last change (time, the staff email from the Access token, the change). Each change overwrites the previous one.
 

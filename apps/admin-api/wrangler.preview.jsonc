@@ -18,5 +18,8 @@
   "preview_urls": false,
   "placement": { "region": "aws:ap-southeast-1" },
   "observability": { "enabled": false },
+  "logpush": false,
+  "tail_consumers": [],
+  "streaming_tail_consumers": [],
   "vars": {}
 }
