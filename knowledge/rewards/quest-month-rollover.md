@@ -60,6 +60,60 @@ constant stopped Sep.
 6. If conversions already landed before the pin: operate backfill and/or
    `updatedAt` bump + gap-scan rewind. Do **not** wait on reconcile
    (pending-only) or recent-only gap-scan — that left Sep at 0.
+   When the quest is live but the operator refuses it (scope pin not moved,
+   or quest dates off the +1/−1 minute inset, as in Oct 2026, #3490), use
+   `apps/api/scripts/requeue-quest-score-conversions.ts`. It bumps only
+   in-window purchases that have no score job yet and that the scorer can
+   count, in paced batches, and refuses until the services are already
+   scoring the quest. Prefer it to a hand-rewound gap-scan lease, which
+   re-reads every month and can touch a quest whose prize is not yet paid.
+   Production Mongo is reachable only from inside the service, and the image
+   has no npm and read-only code, so run it there as one copied file:
+   1. `railway ssh` into `gogocash-api`. Write the file to
+      `/app/apps/api/.e2e/requeue-quest-score-conversions.ts` (the one
+      writable folder under `apps/api`), and check it arrived whole with
+      `wc -l` against the repo copy.
+   2. Dry run: `cd /app/apps/api && node -r ./scripts/register-swc-runtime.cjs .e2e/requeue-quest-score-conversions.ts --quest=<id>`
+   3. Read the report. `targets` is what will move. `skipped_unscorable`
+      (prize payouts, zero sales, no member) is never touched.
+      `targets_non_thb` need a live FX quote, and a failed quote loses the
+      purchase. `targets_referral_watch` drop out of the 06:00 digest and the
+      admin owed list for three days. `targets_referral_marked` make the next
+      morning's referral heartbeat say healthy whatever happens, so check the
+      payout job directly that day.
+   4. Apply: the same line plus `--apply --confirm-target=<hosts>/<db>`. An
+      `--apply` without it refuses and prints the exact value. Finish more
+      than an hour before the quest's `arrival_grace_end_at` (Oct 2026:
+      `2026-11-06T17:00:00.000Z`).
+   5. Repeat the dry run: `targets` falls to 0 and `members_on_board` rises
+      as the services catch up.
+
+   Refusals, one line each:
+   - `quest_not_found`, `quest_not_on_tracked_pending_scoring`,
+     `invalid_scoring_window`: the quest is missing or its
+     `provisional_scoring` would fail the worker's own config check. Fix
+     checklist step 4 first.
+   - `quest_scoring_not_live`: the state is `shadow` or `frozen`.
+   - `arrival_grace_closing`: less than an hour of arrival grace is left.
+   - `no_completed_score_jobs_yet`: the services have not scored a single
+     purchase for this quest yet. Finish checklist step 5 and wait for live
+     traffic.
+   - `quest_quarantines_present`: jobs were quarantined for a quest-wide
+     reason (`quest_not_policy_allowlisted`, `invalid_quest_score_window`,
+     `quest_not_found`, `score_mode_off`). A bump cannot revive them. Decide
+     the recovery first.
+   - `gap_scan_not_running`: the 60-second gap scan has not completed for
+     ten minutes.
+   - `stopped_early: new_quarantines` (apply only): a new kind of
+     quarantine appeared between batches. Read `quarantined_by_code` in a
+     fresh dry run before running again.
+   - `stopped_early: arrival_grace_closing` (apply only): the run reached
+     the last hour of grace and stopped.
+
+   On a machine that has npm and can reach the database (local, staging),
+   `npm run requeue:quest-score:dry -- --quest=<id>` and
+   `npm run requeue:quest-score -- --quest=<id> --apply --confirm-target=<hosts>/<db>`
+   do the same. Never add `--apply` to the `:dry` command: `--dry-run` wins.
 7. Verify: jobs completed or ingest path proven, projections >0,
    `GET /point/quest-leaderboard/<quest_id>` rows >0.
 
