@@ -55,6 +55,16 @@ describe("hyperdriveSqlProblems (program §4, A1.9)", () => {
     ["DO $$ DECLARE a text; BEGIN EXECUTE a || ' x'; END $$", ["execute"]],
     ["CREATE FUNCTION f() RETURNS SETOF int LANGUAGE plpgsql AS $$ BEGIN RETURN QUERY EXECUTE 'SELECT 1'; END $$", ["execute"]],
     ["DO $$ DECLARE q text; r int; BEGIN FOR r IN EXECUTE q LOOP END LOOP; END $$", ["execute"]],
+    // pg_settings' update rule calls set_config(name, setting, false): a session SET.
+    ["UPDATE pg_settings SET setting = 'x' WHERE name = 'search_path'", ["session-set"]],
+    ["update pg_catalog.pg_settings set setting = '5s' where name = 'statement_timeout'", ["session-set"]],
+    ['UPDATE "pg_settings" SET setting = 1', ["session-set"]],
+    ["UPDATE ONLY pg_settings AS s SET setting = '1' WHERE s.name = 'x'", ["session-set"]],
+    ["DO $$ BEGIN UPDATE pg_settings SET setting = 'x' WHERE name = 'y'; END $$", ["session-set"]],
+    // A custom GUC whose first part is local, transaction or constraints is a session SET, not SET LOCAL.
+    ["SET local.user_id = '1'", ["session-set"]],
+    ["SET transaction.tag TO 'x'", ["session-set"]],
+    ["SET constraints.mode = 'x'", ["session-set"]],
   ])("bans %s", (sql, problems) => {
     expect(hyperdriveSqlProblems(sql)).toEqual(problems);
   });
@@ -86,6 +96,11 @@ describe("hyperdriveSqlProblems (program §4, A1.9)", () => {
     "ALTER FUNCTION f() SET search_path FROM CURRENT",
     "BEGIN; SET LOCAL search_path FROM CURRENT; COMMIT",
     "Set location from current position",
+    "UPDATE app_config.settings SET value = $1 WHERE id = $2",
+    "UPDATE pg_settings_audit SET seen = true",
+    "UPDATE other.pg_settings SET setting = 'x'",
+    "SET CONSTRAINTS ALL DEFERRED",
+    "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE",
   ])("allows %s", (sql) => {
     expect(hyperdriveSqlProblems(sql)).toEqual([]);
   });

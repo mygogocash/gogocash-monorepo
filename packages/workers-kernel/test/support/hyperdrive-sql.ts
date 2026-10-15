@@ -42,7 +42,7 @@ export const HYPERDRIVE_SQL_RULES: Record<HyperdriveSqlRule, string> = {
 
 type Token =
   | { kind: "word"; value: string; start: number; depth: number }
-  | { kind: "quoted"; start: number }
+  | { kind: "quoted"; value: string; start: number }
   | { kind: "string"; start: number }
   | { kind: "param"; start: number }
   | { kind: "number"; start: number }
@@ -124,8 +124,10 @@ function tokenize(sql: string): Token[] {
       continue;
     }
     if (c === '"') {
-      tokens.push({ kind: "quoted", start: i });
-      i = endOfQuoted(sql, i, '"');
+      const end = endOfQuoted(sql, i, '"');
+      // The identifier as written, with doubled quotes undone; case is kept, as PostgreSQL keeps it.
+      tokens.push({ kind: "quoted", value: sql.slice(i + 1, end - 1).replaceAll('""', '"'), start: i });
+      i = end;
       continue;
     }
     if (c === "$") {
@@ -169,6 +171,9 @@ const isPunct = (token: Token | undefined, value?: string): boolean =>
 const isWord = (token: Token | undefined, value?: string): boolean =>
   token?.kind === "word" && (value === undefined || token.value === value);
 const isName = (token: Token | undefined): boolean => token?.kind === "word" || token?.kind === "quoted";
+// A word or a quoted identifier spelling exactly `value` (words are already lower-cased).
+const isNamed = (token: Token | undefined, value: string): boolean =>
+  (token?.kind === "word" || token?.kind === "quoted") && token.value === value;
 
 // Words after which a new statement begins, as in a PL/pgSQL block.
 const STATEMENT_WORDS = new Set(["begin", "then", "else", "loop"]);
@@ -252,7 +257,10 @@ function statementRule(tokens: Token[], i: number): HyperdriveSqlRule | undefine
   const nameAt = (j: number) => isName(tokens[j]) && endsStatement(tokens, nameEnd(tokens, j));
   switch (word) {
     case "set": {
-      if (isWord(next, "local") || isWord(next, "transaction") || isWord(next, "constraints")) return undefined;
+      // SET LOCAL, SET TRANSACTION and SET CONSTRAINTS are keywords only when no ".part" follows:
+      // SET local.user_id = 1 sets a custom GUC for the session.
+      const keyword = isWord(next, "local") || isWord(next, "transaction") || isWord(next, "constraints");
+      if (keyword && !isPunct(tokens[i + 2], ".")) return undefined;
       if (isWord(next, "session") || isWord(next, "role")) return "session-set";
       if (isWord(next, "time") && isWord(tokens[i + 2], "zone")) return "session-set";
       // SET SCHEMA is SET search_path, SET NAMES is SET client_encoding, and SET XML OPTION sets xmloption.
@@ -278,6 +286,20 @@ function statementRule(tokens: Token[], i: number): HyperdriveSqlRule | undefine
       return isWord(next, "all") || isWord(next, "role") || isWord(next, "session") || nameAt(i + 1)
         ? "reset"
         : undefined;
+    }
+    case "update": {
+      // pg_settings' update rule calls set_config(name, setting, false), a session SET.
+      let j = i + 1;
+      if (isWord(tokens[j], "only")) j++;
+      if (!isName(tokens[j])) return undefined;
+      const end = nameEnd(tokens, j);
+      const parts = end - j;
+      const target = isNamed(tokens[end - 1], "pg_settings") && (parts === 1 || (parts === 3 && isNamed(tokens[j], "pg_catalog")));
+      if (!target) return undefined;
+      let k = end;
+      if (isWord(tokens[k], "as")) k += 2;
+      else if (isName(tokens[k]) && !isWord(tokens[k], "set")) k += 1;
+      return isWord(tokens[k], "set") ? "session-set" : undefined;
     }
     case "listen":
       return nameAt(i + 1) ? "listen" : undefined;
