@@ -5,8 +5,13 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { once } from "node:events";
 
+import { createServer as createHttpServer } from "node:http";
+import { createServer as createNetServer, type AddressInfo } from "node:net";
+
 import { describe, expect, it } from "vitest";
 
+import { goldenRequestBodyBytes } from "../src/index.ts";
+import { recordedRequest, sendGoldenRequest } from "../src/record/recorder.ts";
 import { checkMongodBinary, mongodBinary } from "../src/record/mongod.ts";
 import { setNestClock, startLocalNest, suiteEnv } from "../src/record/nest.ts";
 
@@ -240,5 +245,173 @@ describe("the recorder's import closure", () => {
     }
     expect([...reached].filter((file) => !file.startsWith(PACKAGE))).toEqual([]);
     expect([...reached]).not.toContain(resolve(PACKAGE, "src/load.ts"));
+  });
+});
+
+type SeenRequest = { readonly method: string; readonly rawHeaders: readonly string[]; readonly body: Buffer };
+
+/** A loopback server that records each request's raw header pairs and body bytes, then answers 200 "ok". */
+async function recordingServer(): Promise<{ port: number; seen: SeenRequest[]; close(): Promise<void> }> {
+  const seen: SeenRequest[] = [];
+  const server = createHttpServer((request, response) => {
+    const chunks: Buffer[] = [];
+    request.on("data", (chunk: Buffer) => chunks.push(chunk));
+    request.on("end", () => {
+      seen.push({ method: request.method ?? "", rawHeaders: request.rawHeaders, body: Buffer.concat(chunks) });
+      response.end("ok");
+    });
+  });
+  await new Promise<void>((listening) => server.listen(0, "127.0.0.1", () => listening()));
+  return {
+    port: (server.address() as AddressInfo).port,
+    seen,
+    close: () =>
+      new Promise<void>((closed) => {
+        server.closeAllConnections();
+        server.close(() => closed());
+      }),
+  };
+}
+
+/** The lowercase names of a server's raw header pairs, in the order they arrived. */
+const names = (rawHeaders: readonly string[]): string[] => rawHeaders.filter((_, index) => index % 2 === 0).map((name) => name.toLowerCase());
+
+/** The value of one header in a server's raw header pairs, or undefined. */
+const valueOf = (rawHeaders: readonly string[], name: string): string | undefined => {
+  const at = names(rawHeaders).indexOf(name);
+  return at === -1 ? undefined : rawHeaders[at * 2 + 1];
+};
+
+describe("request bodies on the wire (src/record/recorder.ts)", () => {
+  it("sends no framing header for GET, HEAD, OPTIONS or DELETE without a body, and records exactly the suite's headers", async () => {
+    const headers = { origin: "https://admin-preview.gogocash.co" };
+    const server = await recordingServer();
+    try {
+      for (const method of ["GET", "HEAD", "OPTIONS", "DELETE"]) {
+        const sent = recordedRequest({ method, path: "/admin/countries", headers }, headers);
+        expect(sent.headers, method).toEqual(headers);
+        expect(sent, method).not.toHaveProperty("body");
+        await sendGoldenRequest(server.port, sent, null, `row ${method}`);
+      }
+      expect(server.seen.map((request) => request.method)).toEqual(["GET", "HEAD", "OPTIONS", "DELETE"]);
+      for (const request of server.seen) {
+        expect(names(request.rawHeaders), request.method).not.toContain("content-length");
+        expect(names(request.rawHeaders), request.method).not.toContain("transfer-encoding");
+        expect(request.body.length, request.method).toBe(0);
+      }
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("sends and records content-length 0 for a bodiless POST", async () => {
+    const server = await recordingServer();
+    try {
+      const sent = recordedRequest({ method: "POST", path: "/admin/countries", headers: {} }, {});
+      expect(sent.headers).toEqual({ "content-length": "0" });
+      await sendGoldenRequest(server.port, sent, null, "row POST");
+      expect(valueOf(server.seen[0]!.rawHeaders, "content-length")).toBe("0");
+      expect(server.seen[0]!.body.length).toBe(0);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("sends a text body's exact bytes, and records content-length after the suite's own headers", async () => {
+    const headers = { "content-type": "application/json", origin: "https://admin-preview.gogocash.co" };
+    const server = await recordingServer();
+    try {
+      const sent = recordedRequest({ method: "PUT", path: "/admin/home-layout", headers, body: { text: '{"a":"é"}' } }, headers);
+      expect(Object.keys(sent.headers)).toEqual(["content-type", "origin", "content-length"]);
+      expect(sent.headers["content-length"]).toBe(String(Buffer.byteLength('{"a":"é"}')));
+      await sendGoldenRequest(server.port, sent, null, "row PUT");
+      expect(server.seen[0]!.body.equals(Buffer.from('{"a":"é"}', "utf8"))).toBe(true);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("sends a 262145-byte parts body exactly, on OPTIONS", async () => {
+    const body = { parts: [{ text: '{"a":"' }, { repeat: "x", count: 262_137 }, { text: '"}' }] };
+    const server = await recordingServer();
+    try {
+      const sent = recordedRequest({ method: "OPTIONS", path: "/admin/home-layout", headers: {}, body }, {});
+      expect(sent.headers["content-length"]).toBe("262145");
+      await sendGoldenRequest(server.port, sent, null, "row OPTIONS");
+      expect(server.seen[0]!.body.equals(Buffer.from(goldenRequestBodyBytes(body)))).toBe(true);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("sends a body with transfer-encoding chunked as chunks: no content-length, and the exact bytes", async () => {
+    const body = { parts: [{ text: '{"a":"' }, { repeat: "x", count: 200_000 }, { text: '"}' }] };
+    const headers = { "transfer-encoding": "chunked" };
+    const server = await recordingServer();
+    try {
+      const sent = recordedRequest({ method: "PUT", path: "/admin/app-open-popups", headers, body }, headers);
+      expect(sent.headers).toEqual({ "transfer-encoding": "chunked" });
+      await sendGoldenRequest(server.port, sent, null, "row chunked");
+      expect(names(server.seen[0]!.rawHeaders)).toContain("transfer-encoding");
+      expect(names(server.seen[0]!.rawHeaders)).not.toContain("content-length");
+      expect(server.seen[0]!.body.equals(Buffer.from(goldenRequestBodyBytes(body)))).toBe(true);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("refuses, before sending, a suite whose content-length is not the body's length or whose framing name is not lowercase", () => {
+    expect(() => recordedRequest({ method: "PUT", path: "/x", headers: { "content-length": "3" }, body: { text: "{}" } }, { "content-length": "3" })).toThrow(
+      /content-length/,
+    );
+    expect(() => recordedRequest({ method: "PUT", path: "/x", headers: { "Content-Length": "2" }, body: { text: "{}" } }, { "Content-Length": "2" })).toThrow(
+      /lowercase/,
+    );
+    expect(() => recordedRequest({ method: "POST", path: "/x", headers: { "content-length": "5" } }, { "content-length": "5" })).toThrow(/content-length/);
+  });
+
+  it("records the answer when the server replies and then resets the connection during a chunked body, and ignores the later socket error", async () => {
+    // The server answers at once and stops reading, so the client is still writing when the reset arrives.
+    const server = createNetServer((socket) => {
+      let head = "";
+      let answered = false;
+      socket.on("data", (chunk: Buffer) => {
+        if (answered) return;
+        head += chunk.toString("latin1");
+        if (!head.includes("\r\n\r\n")) return;
+        answered = true;
+        socket.write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok", () => {
+          socket.pause();
+          setTimeout(() => socket.resetAndDestroy(), 50);
+        });
+      });
+      socket.on("error", () => undefined);
+    });
+    await new Promise<void>((listening) => server.listen(0, "127.0.0.1", () => listening()));
+    try {
+      const port = (server.address() as AddressInfo).port;
+      const body = { parts: [{ repeat: "x", count: 1_048_576 }] };
+      const sent = recordedRequest({ method: "PUT", path: "/x", headers: { "transfer-encoding": "chunked" }, body }, { "transfer-encoding": "chunked" });
+      const answer = await sendGoldenRequest(port, sent, null, "row reset");
+      expect(answer.status).toBe(200);
+      expect(answer.body).toEqual({ text: "ok" });
+    } finally {
+      server.close();
+    }
+  });
+
+  it("fails the recording, naming the row, when the connection dies before any answer", async () => {
+    const server = createNetServer((socket) => {
+      socket.on("data", () => socket.resetAndDestroy());
+      socket.on("error", () => undefined);
+    });
+    await new Promise<void>((listening) => server.listen(0, "127.0.0.1", () => listening()));
+    try {
+      const port = (server.address() as AddressInfo).port;
+      const sent = recordedRequest({ method: "GET", path: "/x", headers: {} }, {});
+      await expect(sendGoldenRequest(port, sent, null, "scenario one request 3")).rejects.toThrow(/scenario one request 3/);
+    } finally {
+      server.close();
+    }
   });
 });

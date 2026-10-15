@@ -230,6 +230,14 @@ touched '^docs/migration/d4-production-runbook\.md$' && MIGRATION_SCRIPTS=1
 touched '^docs/migration/README\.md$' && MIGRATION_SCRIPTS=1
 touched '^docs/migration/d4p-run-runbook\.md$' && MIGRATION_SCRIPTS=1
 touched '^docs/migration/d4p-preview-checklist\.md$' && MIGRATION_SCRIPTS=1
+# W1 S5 kit and P1 step 6 edge rules: inputs their tests read.
+touched '^docs/migration/inbound-manifest\.json$' && MIGRATION_SCRIPTS=1
+touched '^docs/migration/webhook-edge-rules\.md$' && MIGRATION_SCRIPTS=1
+touched '^docs/migration/w1-s5-runbook\.md$' && MIGRATION_SCRIPTS=1
+touched '^apps/admin-api/env-parity\.json$' && MIGRATION_SCRIPTS=1
+touched '^apps/sync-bridge/src/state/\(sync\|control\)-schema\.sql$' && MIGRATION_SCRIPTS=1
+touched '^infra/cloudflare/workers\.json$' && MIGRATION_SCRIPTS=1
+touched '^scripts/railway-apply-secrets\.sh$' && MIGRATION_SCRIPTS=1
 # #3011: the cutover runbook's pin test reads the runbook.
 touched '^docs/migration/cutover-runbook\.md$' && MIGRATION_SCRIPTS=1
 # #3024: G3 post-create helper and runbook pins.
@@ -341,6 +349,13 @@ touched '^packages/edge-kit/' && DELIVERY_SCRIPTS=1
 # scripts/cloudflare-config.test.mjs reads the Hyperdrive SQL lint's roots (program §4, A1.9).
 touched '^packages/workers-kernel/test/hyperdrive-sql-roots\.json$' && DELIVERY_SCRIPTS=1
 touched '^apps/api/src/\(withdraw/withdraw-gate\|common/minipay-gate\|common/sanitise-log-url\)\.ts$' && DELIVERY_SCRIPTS=1
+# The gateway's W1 freeze brake reads Nest's maintenance guard and mode, and the kernel's
+# copy of the refusal, as text, and imports the contract.
+touched '^apps/api/src/common/maintenance\(\.guard\|-mode\)\.ts$' && DELIVERY_SCRIPTS=1
+touched '^packages/\(contracts/src\|workers-kernel/src/admin\)/maintenance\.ts$' && DELIVERY_SCRIPTS=1
+# The two-IP fixture is generated from admin-mcp's transport, and RateLimitGuard replays it.
+touched '^packages/admin-mcp/src/' && DELIVERY_SCRIPTS=1
+touched '^apps/api/src/auth/\(rate-limit\.guard\.ts\|__fixtures__/edge-client-ip\.json\)$' && DELIVERY_SCRIPTS=1
 # #3027: the register lint's parity tests import the data-model port and read
 # the register and its export.
 touched '^packages/data-model/' && DELIVERY_SCRIPTS=1

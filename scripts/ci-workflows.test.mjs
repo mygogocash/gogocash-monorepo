@@ -3968,6 +3968,36 @@ test('the gateway re-runs when edge-kit changes, since its brakes import the san
   assert.deepEqual(missing, []);
 });
 
+test('the gateway maintenance, routing and edge client-IP tests re-run when what they read changes (P2 owner routing, P1 step 5)', () => {
+  // Each gateway test reads these files, as text or as modules, so an edit to any of them must run
+  // the delivery job and the DELIVERY_SCRIPTS lane. The three tests must stay in the delivery suite.
+  const manifest = JSON.parse(read('package.json'));
+  const suite = manifest.scripts['test:delivery-scripts'].split(/\s+/);
+  const filter = pathsFilterEntries('delivery');
+  const triggers = prePushFlagTriggers('DELIVERY_SCRIPTS');
+  const reads = [
+    'apps/api/src/common/maintenance.guard.ts',
+    'apps/api/src/common/maintenance-mode.ts',
+    'packages/contracts/src/maintenance.ts',
+    'packages/workers-kernel/src/admin/maintenance.ts',
+    'packages/admin-mcp/src/http.ts',
+    'packages/api-contract/owners.json',
+    'packages/api-contract/waves.json',
+    'packages/api-contract/src/owner-workers.ts',
+    'apps/api/src/auth/rate-limit.guard.ts',
+    'apps/api/src/auth/__fixtures__/edge-client-ip.json',
+  ];
+  const missing = [];
+  for (const path of reads) {
+    if (!filter.some((glob) => pathFilterMatches(glob, path))) missing.push(`ci.yml delivery filter: ${path}`);
+    if (!triggers.some((re) => re.test(path))) missing.push(`pre-push DELIVERY_SCRIPTS: ${path}`);
+  }
+  assert.deepEqual(missing, []);
+  for (const file of ['maintenance', 'routing', 'edge-client-ip']) {
+    assert.ok(suite.includes(`infra/cloudflare/gateway/${file}.test.mjs`), `${file}.test.mjs must stay in test:delivery-scripts`);
+  }
+});
+
 test('the Hyperdrive SQL lint runs whenever a module it walks can change, in CI and pre-push (program §4, A1.9)', () => {
   // The lint's spec and roots file are read by this suite. Its seeds are the roots' sources, and
   // every module they import is walked, so a change to any of those must run the packages job.
@@ -4277,6 +4307,31 @@ test('the writer-map pins run on an API-only or freeze-manifest-only change (#30
     /^\s+- 'docs\/migration\/freeze-manifest\.json'\s*$/m,
     'docs/migration/freeze-manifest.json must trigger the delivery job that runs the writer-map pins',
   );
+});
+
+test('the W1 S5 kit and edge-rule tests re-run when an input they read changes (P1 step 6, W1 S5)', () => {
+  // The edge-rule generator, the S5 plan module and the runbook test read these
+  // files. A change to any of them must reach the delivery job and the pre-push
+  // migration-script trigger, or the drift checks run only by luck.
+  const inputs = [
+    'docs/migration/inbound-manifest.json',
+    'docs/migration/webhook-edge-rules.md',
+    'docs/migration/w1-s5-runbook.md',
+    'apps/admin-api/env-parity.json',
+    'apps/sync-bridge/src/state/sync-schema.sql',
+    'apps/sync-bridge/src/state/control-schema.sql',
+    'infra/cloudflare/workers.json',
+    'scripts/railway-apply-secrets.sh',
+    'scripts/migration/webhook-edge-rules.mjs',
+    'scripts/migration/w1-s5/plan.mjs',
+    'scripts/migration/test/w1-s5-runbook.test.mjs',
+  ];
+  const delivery = pathsFilterEntries('delivery');
+  const triggers = prePushFlagTriggers('MIGRATION_SCRIPTS');
+  for (const input of inputs) {
+    assert.ok(delivery.some((glob) => pathFilterMatches(glob, input)), `the delivery filter reaches ${input}`);
+    assert.ok(triggers.some((pattern) => pattern.test(input)), `pre-push reaches ${input}`);
+  }
 });
 
 test('the G6 auth-enabled rs0 suite has its own script and never runs in CI (#3015)', () => {
