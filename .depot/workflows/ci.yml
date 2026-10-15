@@ -202,6 +202,9 @@ jobs:
               # URL sanitiser and runs the W0 canary scan.
               - 'apps/api/src/common/sanitise-log-url.ts'
               - 'scripts/migration/lib/canary-scan.mjs'
+              # packages/workers-kernel's body-parser oracle imports the API's parser
+              # registration, so Nest's body parsers are what the port is checked against.
+              - 'apps/api/src/common/register-api-body-parsers.ts'
               # packages/api-contract's waves drift test reads every API
               # controller to re-derive W1 from packages/db's domains.
               - 'apps/api/src/**/*.controller.ts'
