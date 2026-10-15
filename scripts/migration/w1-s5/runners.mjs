@@ -8,6 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRequire } from "node:module";
 
+import { withoutNodeControl } from "./env.mjs";
+
 // The role diff is pure: it reads only the snapshot it is given (stdin) and the repo files it is pointed at.
 export { main as roleDiff } from "../../../packages/db/src/cli/role-diff.ts";
 
@@ -16,6 +18,7 @@ const underTest = () => process.env.NODE_TEST_CONTEXT !== undefined;
 /**
  * The value of one generic-password Keychain item, with its trailing newline.
  * Exit 44 is "item not found". Any other failure reports its exit status only.
+ * The child gets the parent's environment without the Node control variables.
  */
 export function keychain({ service, account }) {
   if (underTest()) throw new Error("refusing the real keychain under node --test; inject it");
@@ -24,6 +27,7 @@ export function keychain({ service, account }) {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
       timeout: 30000,
+      env: withoutNodeControl(process.env),
     });
   } catch (error) {
     if (error !== null && typeof error === "object" && error.status === 44) {

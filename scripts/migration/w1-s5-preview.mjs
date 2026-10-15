@@ -17,6 +17,7 @@ import * as defaultRunners from "./w1-s5/runners.mjs";
 import { runDb, runRolesDiff } from "./w1-s5/db.mjs";
 import { HYPERDRIVE_SPECS, HyperdriveError, verifyHyperdriveConfig } from "./w1-s5/hyperdrive.mjs";
 import { RotateError, loadContract, runRotate, wranglerEnv } from "./w1-s5/rotate.mjs";
+import { nodeControlRefusal } from "./w1-s5/env.mjs";
 import { createWranglerRunner, isEntryPoint } from "../cloudflare-workers.mjs";
 import { randomBytes } from "node:crypto";
 import { createInterface } from "node:readline";
@@ -55,6 +56,10 @@ function unknownFlag(token) {
 /** Parses argv after the refusals that need no parse. Throws Refusal on any violation. */
 function parseArgv(argv, env = {}) {
   if (env.NODE_TLS_REJECT_UNAUTHORIZED === "0") throw new Refusal("NODE_TLS_REJECT_UNAUTHORIZED=0 is refused");
+  // Every subcommand, plan included, refuses these before anything runs: NODE_DEBUG prints each child's stdin and
+  // env, and NODE_OPTIONS loads code into every child.
+  const control = nodeControlRefusal(env);
+  if (control !== null) throw new Refusal(control);
   for (const token of argv) {
     if (PRODUCTION.test(token)) throw new Refusal("production names are refused");
     if (token.includes("://") || USERINFO.test(token)) {

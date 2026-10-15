@@ -15,6 +15,7 @@ import {
   REPO_ROOT,
 } from "../../../scripts/cloudflare-workers.mjs";
 import { readDeploymentState, validateDeploymentIdentity } from "../../../scripts/cloudflare-deployment-identity.mjs";
+import { withoutNodeControl } from "./env.mjs";
 
 const WORKER = "gogocash-admin-api-preview";
 const SECRET = "JWT_ADMIN_SECRET";
@@ -177,10 +178,13 @@ export function loadContract() {
   return checkSecretContract(parity, registry.find((entry) => entry.name === WORKER));
 }
 
-/** Wrangler's env: the parent's minus every WRANGLER_* and RAILWAY_* key, with the logging fixed. */
+/**
+ * Wrangler's env: the parent's minus every WRANGLER_* and RAILWAY_* key and the Node control variables, with the
+ * logging fixed.
+ */
 export function wranglerEnv(parent, accountId) {
   const env = {};
-  for (const [key, value] of Object.entries(parent)) {
+  for (const [key, value] of Object.entries(withoutNodeControl(parent))) {
     if (!key.startsWith("WRANGLER_") && !key.startsWith("RAILWAY_")) env[key] = value;
   }
   return {
@@ -193,10 +197,13 @@ export function wranglerEnv(parent, accountId) {
   };
 }
 
-/** Railway's env: the parent's minus RAILWAY_*, WRANGLER_* and CLOUDFLARE_*. A token is added only for the keychain path. */
+/**
+ * Railway's env: the parent's minus RAILWAY_*, WRANGLER_*, CLOUDFLARE_* and the Node control variables. A token is
+ * added only for the keychain path.
+ */
 export function railwayEnv(parent, token) {
   const env = {};
-  for (const [key, value] of Object.entries(parent)) {
+  for (const [key, value] of Object.entries(withoutNodeControl(parent))) {
     if (!key.startsWith("RAILWAY_") && !key.startsWith("WRANGLER_") && !key.startsWith("CLOUDFLARE_")) env[key] = value;
   }
   if (token !== undefined) env.RAILWAY_TOKEN = token;

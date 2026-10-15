@@ -494,3 +494,16 @@ test("the wrangler env and the railway env carry exactly the scoping the kit pro
   assert.equal(env.CLOUDFLARE_ACCOUNT_ID, ACCOUNT);
   assert.equal(env.PATH, "/bin");
 });
+
+test("A20: no child of the kit inherits NODE_DEBUG or NODE_OPTIONS: the wrangler and railway envs drop both, and the Keychain read passes a scrubbed env", () => {
+  const parent = { PATH: "/bin", NODE_DEBUG: "child_process", NODE_OPTIONS: "--require=/x.cjs", NODE_USE_SYSTEM_CA: "1" };
+  assert.deepEqual(railwayEnv(parent), { PATH: "/bin", NODE_USE_SYSTEM_CA: "1" });
+  assert.deepEqual(railwayEnv(parent, "tok"), { PATH: "/bin", NODE_USE_SYSTEM_CA: "1", RAILWAY_TOKEN: "tok" });
+  const wrangler = wranglerEnv(parent, ACCOUNT);
+  assert.equal(wrangler.NODE_DEBUG, undefined);
+  assert.equal(wrangler.NODE_OPTIONS, undefined);
+  assert.equal(wrangler.PATH, "/bin");
+  // The Keychain child is run by runners.mjs, which refuses under node --test; its env is pinned by source here.
+  const runners = readFileSync(join(ROOT, "scripts", "migration", "w1-s5", "runners.mjs"), "utf8");
+  assert.match(runners, /execFileSync\("\/usr\/bin\/security",[\s\S]*?env: withoutNodeControl\(process\.env\)/);
+});

@@ -180,6 +180,47 @@ test("P9: each refusal exits 2 before any runner, and never echoes a URL or a pr
   assert.equal(await main([], tls.io, runnerSpies()), 2);
 });
 
+// Under NODE_DEBUG, Node prints each child's spawn options: the child's stdin (the rotated secret) and its env
+// (a Railway token, or any token the operator exported). NODE_OPTIONS loads code into this process and into every child.
+const NODE_CONTROLLED = [
+  ["NODE_DEBUG", "child_process"],
+  ["NODE_DEBUG", "*"],
+  ["NODE_DEBUG", "child*"],
+  ["NODE_OPTIONS", "--require=/nonexistent/preload.cjs"],
+  ["NODE_OPTIONS", "--max-old-space-size=4096"],
+];
+
+test("P13: NODE_DEBUG and NODE_OPTIONS, set to any non-empty value, refuse every subcommand before any runner runs, and the value is never echoed", async () => {
+  const argvs = [
+    [],
+    ["plan"],
+    ["fingerprint"],
+    ["db", "--preflight", "--expect-target", TARGET],
+    ["roles-diff", "--expect-target", TARGET],
+    ["hyperdrive-verify", "--worker", "gogocash-admin-api-preview", "--expect-target", TARGET],
+    ["rotate"],
+    ["rotate", "--apply", "--railway-auth", "keychain"],
+  ];
+  for (const [name, value] of NODE_CONTROLLED) {
+    for (const argv of argvs) {
+      const label = `${name}=<set> ${argv.join(" ")}`;
+      const runners = runnerSpies();
+      const h = harness({ env: { [name]: value }, isTTY: true });
+      assert.equal(await main(argv, h.io, runners), 2, label);
+      assert.match(h.stderr(), new RegExp(`^w1-s5: refused: ${name} is set: unset it`, "m"), label);
+      assert.ok(!h.stdout().includes(value) && !h.stderr().includes(value), `${label}: the value is not echoed`);
+      for (const runner of Object.keys(runners)) assert.equal(runners[runner].calls, 0, `${label}: ${runner}`);
+    }
+  }
+});
+
+test("P13b: an empty NODE_DEBUG or NODE_OPTIONS is not a refusal", async () => {
+  for (const env of [{ NODE_DEBUG: "" }, { NODE_OPTIONS: "" }]) {
+    const h = harness({ env });
+    assert.equal(await main(["plan"], h.io, runnerSpies()), 0, Object.keys(env)[0]);
+  }
+});
+
 test("P10: WORKERS are the two preview api registry entries, and D1_SCHEMAS match both load-close lists", () => {
   const registry = JSON.parse(readRepo("infra/cloudflare/workers.json")).workers;
   const previewApi = registry

@@ -27,6 +27,8 @@ Not in this kit (the S5 non-goals). Each has its own owner:
 | `db --apply` | the founder (Gate 2) | DDL and role changes |
 | `rotate --apply` | the founder only (Gate 2); agents never run it | writes to Railway and Cloudflare; interactive |
 
+Before any subcommand runs, the kit refuses `NODE_TLS_REJECT_UNAUTHORIZED=0`, and it refuses `NODE_DEBUG` and `NODE_OPTIONS` when either is set to any non-empty value. Unset them in the shell first. Under `NODE_DEBUG`, Node prints each child's stdin and environment to stderr: the stdin can hold the rotated secret, and the environment can hold a Railway token. `NODE_OPTIONS` loads code into the kit and into every child, wrangler included. The kit drops both variables from every child's environment.
+
 ## 2. Preconditions and founder decisions
 
 Preconditions, in order:
