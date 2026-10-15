@@ -1,0 +1,155 @@
+#!/usr/bin/env node
+// W1 S5 preview kit (design 2.2): the founder's and the agents' entry point for
+// the preview data plane. A default run prints a plan. It makes no connection,
+// reads no Keychain item and starts no child process.
+//
+//   node scripts/migration/w1-s5-preview.mjs [plan] [--draft definers] [--expect-target <fp>]
+//
+// Every refusal is checked before anything else and exits 2. Output lines have
+// the form `w1-s5: <key>: <value>`. Nothing echoes an argument except a flag
+// that matches ^--[a-z-]+$.
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { PlanError, SUBCOMMANDS, buildPlan, readRepoFile, renderPlan } from "./w1-s5/plan.mjs";
+import { SqlTextError } from "./w1-s5/sqltext.mjs";
+
+const HEX16 = /^[0-9a-f]{16}$/;
+const PRODUCTION = /prod/i;
+const USERINFO = /^[^=\s]+:[^@\s]*@/;
+const SAFE_FLAG = /^--[a-z-]+$/;
+
+/** Flags each subcommand accepts. Value flags take the next argument. */
+const FLAGS = Object.freeze({
+  plan: { value: ["--draft", "--expect-target"], bool: [] },
+  fingerprint: { value: [], bool: ["--conn-stdin"] },
+  db: {
+    value: ["--expect-target", "--confirm-plan-digest", "--draft"],
+    bool: ["--preflight", "--apply", "--conn-stdin"],
+  },
+  "roles-diff": { value: ["--expect-target", "--providers", "--out"], bool: ["--conn-stdin"] },
+  "hyperdrive-verify": { value: ["--worker", "--expect-target"], bool: [] },
+  rotate: { value: ["--railway-auth"], bool: ["--dry-run", "--apply"] },
+});
+
+export class Refusal extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "Refusal";
+  }
+}
+
+function unknownFlag(token) {
+  return SAFE_FLAG.test(token) ? `unknown flag ${token}` : "an unknown flag";
+}
+
+/** Parses argv after the refusals that need no parse. Throws Refusal on any violation. */
+export function parseArgv(argv, env = {}) {
+  if (env.NODE_TLS_REJECT_UNAUTHORIZED === "0") throw new Refusal("NODE_TLS_REJECT_UNAUTHORIZED=0 is refused");
+  for (const token of argv) {
+    if (PRODUCTION.test(token)) throw new Refusal("production names are refused");
+    if (token.includes("://") || USERINFO.test(token)) {
+      throw new Refusal("connection strings are never read from argv");
+    }
+  }
+  let subcommand = "plan";
+  let rest = argv;
+  if (argv.length > 0 && !argv[0].startsWith("--")) {
+    subcommand = argv[0];
+    rest = argv.slice(1);
+    if (!SUBCOMMANDS.includes(subcommand)) throw new Refusal("unknown subcommand");
+  }
+  const spec = FLAGS[subcommand];
+  const values = new Map();
+  const bools = new Set();
+  for (let index = 0; index < rest.length; index += 1) {
+    const token = rest[index];
+    if (!token.startsWith("--")) throw new Refusal("unexpected argument");
+    if (values.has(token) || bools.has(token)) throw new Refusal(`repeated flag ${SAFE_FLAG.test(token) ? token : ""}`.trim());
+    if (spec.value.includes(token)) {
+      const next = rest[index + 1];
+      if (next === undefined || next.startsWith("--")) throw new Refusal(`${token} needs a value`);
+      values.set(token, next);
+      index += 1;
+    } else if (spec.bool.includes(token)) {
+      bools.add(token);
+    } else {
+      throw new Refusal(unknownFlag(token));
+    }
+  }
+  for (const flag of ["--expect-target", "--confirm-plan-digest"]) {
+    if (values.has(flag) && !HEX16.test(values.get(flag))) {
+      throw new Refusal(`${flag} must be 16 lowercase hex characters`);
+    }
+  }
+  if (values.has("--draft") && values.get("--draft") !== "definers") {
+    throw new Refusal(values.get("--draft") === "full" ? "--draft full is pending F-S5-2 (slice s5-9)" : "--draft must be definers");
+  }
+  if (bools.has("--apply") && bools.has("--dry-run")) throw new Refusal("--apply and --dry-run cannot both be passed");
+  if (values.has("--railway-auth") && !["login", "keychain"].includes(values.get("--railway-auth"))) {
+    throw new Refusal("--railway-auth must be login or keychain");
+  }
+  if (subcommand === "db") {
+    if (bools.has("--preflight") === bools.has("--apply")) {
+      throw new Refusal("db needs exactly one of --preflight or --apply");
+    }
+    if (!values.has("--expect-target")) throw new Refusal("--expect-target is required");
+    if (bools.has("--apply") && !values.has("--confirm-plan-digest")) {
+      throw new Refusal("--confirm-plan-digest is required with --apply");
+    }
+  }
+  if ((subcommand === "roles-diff" || subcommand === "hyperdrive-verify") && !values.has("--expect-target")) {
+    throw new Refusal("--expect-target is required");
+  }
+  if (subcommand === "rotate" && bools.has("--apply") && !values.has("--railway-auth")) {
+    throw new Refusal("rotate --apply needs --railway-auth login or keychain");
+  }
+  return { subcommand, values, bools };
+}
+
+function runPlan(parsed, io) {
+  let plan;
+  try {
+    plan = buildPlan({
+      draft: "definers",
+      expectTarget: parsed.values.get("--expect-target") ?? null,
+      readFile: io.readFile ?? readRepoFile,
+    });
+  } catch (error) {
+    if (error instanceof PlanError || error instanceof SqlTextError) {
+      io.err(`w1-s5: plan refused (${error.code})`);
+      return 2;
+    }
+    throw error;
+  }
+  for (const line of renderPlan(plan)) io.out(line);
+  return 0;
+}
+
+const processIo = () => ({
+  out: (line) => console.log(line),
+  err: (line) => console.error(line),
+  env: process.env,
+});
+
+/** The CLI's entry. Resolves to the exit code; the caller sets it. */
+export async function main(argv, io = processIo(), runners = {}) {
+  let parsed;
+  try {
+    parsed = parseArgv(argv, io.env ?? {});
+  } catch (error) {
+    if (error instanceof Refusal) {
+      io.err(`w1-s5: refused: ${error.message}`);
+      return 2;
+    }
+    throw error;
+  }
+  void runners;
+  if (parsed.subcommand === "plan") return runPlan(parsed, io);
+  io.err(`w1-s5: ${parsed.subcommand} is not available in this build`);
+  return 2;
+}
+
+if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  process.exitCode = await main(process.argv.slice(2));
+}
