@@ -84,6 +84,7 @@ import { Phone as PhPhone } from "phosphor-react-native/src/icons/Phone";
 import { Minus as PhMinus } from "phosphor-react-native/src/icons/Minus";
 import { Plus as PhPlus } from "phosphor-react-native/src/icons/Plus";
 import { PlusSquare as PhPlusSquare } from "phosphor-react-native/src/icons/PlusSquare";
+import { Package as PhPackage } from "phosphor-react-native/src/icons/Package";
 import { Pulse as PhPulse } from "phosphor-react-native/src/icons/Pulse";
 import { Question as PhQuestion } from "phosphor-react-native/src/icons/Question";
 import { Receipt as PhReceipt } from "phosphor-react-native/src/icons/Receipt";
@@ -288,6 +289,8 @@ export const UserPlus: IconComponent = adapt(PhUserPlus, "UserPlus");
 export const UserRound: IconComponent = adapt(PhUser, "UserRound");
 export const Utensils: IconComponent = adapt(PhForkKnife, "Utensils");
 export const Wallet: IconComponent = adapt(PhWallet, "Wallet");
+// FAQs (design A, 2026-10-15): the parcel beside "Report a missing order".
+export const Package: IconComponent = adapt(PhPackage, "Package");
 export const WalletCards: IconComponent = adapt(PhWallet, "WalletCards");
 export const WifiOff: IconComponent = adapt(PhWifiSlash, "WifiOff");
 export const X: IconComponent = adapt(PhX, "X");

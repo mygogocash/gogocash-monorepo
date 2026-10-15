@@ -70,6 +70,9 @@ export const DESIGN_MIX_PIECES = [
   "guideSaved",
   // All services, layout A: Home's own tiles grouped, Edit picks and orders Home's seven (owner, 2026-10-12).
   "guideServices",
+  // FAQs, design A: a search box and topic buttons over plain question rows whose answers
+  // open underneath; the chat card and four rows to other pages below (owner, 2026-10-15).
+  "guideFaqs",
   // Withdraw, design B: fill → check sheet → request sent; the account a normal dropdown above
   // the coupon code; MyCashback added automatically, no switch (owner, 2026-10-14).
   "guideWithdraw",
