@@ -412,6 +412,42 @@ test("service bindings > the rule refuses each unregistered, misdirected or malf
   }
 });
 
+test("service bindings > the owner Workers are bound only by their lane's gateway, and AdminUpstream only by the lane's admin Worker (owner routing, design §2.5)", () => {
+  const registry = readRegistry();
+  const boundBy = (caller, ...services) => {
+    const entry = registry.workers.find((worker) => worker.name === caller);
+    const config = parseWranglerJsonc(readFileSync(join(REPO_ROOT, entry.config), "utf8"));
+    return serviceBindingProblems({ ...config, services }, entry, registry);
+  };
+  // The gateway binds each owner on its reviewed entrypoint, and the admin Worker binds the gateway's AdminUpstream.
+  assert.deepEqual(
+    boundBy(
+      "gogocash-gateway-preview",
+      { binding: "CUSTOMER_API", service: "gogocash-customer-api-preview" },
+      { binding: "ADMIN_API", service: "gogocash-admin-api-preview", entrypoint: "AdminUpstream" },
+    ),
+    [],
+  );
+  assert.deepEqual(boundBy("gogocash-admin-preview", { binding: "ADMIN_API_UPSTREAM", service: "gogocash-gateway-preview", entrypoint: "AdminUpstream" }), []);
+  // admin-mcp calls the gateway's default fetch (G10), which has no caller rule.
+  assert.deepEqual(boundBy("gogocash-admin-mcp", { binding: "API_GATEWAY", service: "gogocash-gateway-preview" }), []);
+  assert.deepEqual(
+    boundBy("gogocash-app-web-preview", { binding: "DIRECT_CUSTOMER_API", service: "gogocash-customer-api-preview" }),
+    ["services[0]: DIRECT_CUSTOMER_API binds gogocash-customer-api-preview, which only gogocash-gateway-preview may bind"],
+  );
+  const refused = [
+    ["gogocash-admin-mcp", { binding: "DIRECT_ADMIN_API", service: "gogocash-admin-api-preview", entrypoint: "AdminUpstream" }, "admin-mcp binds admin-api's AdminUpstream"],
+    ["gogocash-admin-preview", { binding: "DIRECT_CUSTOMER_API", service: "gogocash-customer-api-preview" }, "the admin Worker binds customer-api"],
+    ["gogocash-app-web-preview", { binding: "DIRECT_ADMIN_API", service: "gogocash-admin-api-preview", entrypoint: "AdminUpstream" }, "app-web binds admin-api's AdminUpstream"],
+    ["gogocash-admin-mcp", { binding: "DIRECT_GATEWAY_ADMIN", service: "gogocash-gateway-preview", entrypoint: "AdminUpstream" }, "admin-mcp binds the gateway's AdminUpstream"],
+    ["gogocash-gateway-preview", { binding: "ADMIN_API", service: "gogocash-admin-api-preview" }, "the gateway binds admin-api's default entrypoint"],
+    ["gogocash-gateway-preview", { binding: "CUSTOMER_API", service: "gogocash-customer-api-preview", entrypoint: "AdminUpstream" }, "the gateway binds customer-api through AdminUpstream"],
+  ];
+  for (const [caller, binding, why] of refused) {
+    assert.equal(boundBy(caller, binding).length, 1, why);
+  }
+});
+
 test("checks > each rule fires on its own", () => {
   const base = {
     name: "gogocash-rule-test",

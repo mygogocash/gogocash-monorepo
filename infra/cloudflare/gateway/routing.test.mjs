@@ -11,6 +11,7 @@ import { ENVIRONMENTS, OWNERS_SCHEMA, parseOwners } from "../../../packages/api-
 import { parseWaves } from "../../../packages/api-contract/src/waves.ts";
 import {
   loadWorkerRegistry,
+  OWNER_ENTRYPOINTS,
   parseWranglerJsonc,
   REPO_ROOT,
   serviceBindingProblems,
@@ -676,4 +677,9 @@ test("gateway routing rule > given the committed config and owners.json > then i
   assert.equal(gatewayRoutingProblems({ ...consistent, services: [{ binding: "ADMIN_API", service: "gogocash-admin-api-preview" }, { binding: "CUSTOMER_API", service: "gogocash-customer-api-preview" }] }, entry, registry, TABLES_R3).some((problem) => problem.includes("entrypoint")), true, "an admin binding without AdminUpstream");
   assert.equal(gatewayRoutingProblems({ ...consistent, vars: { OWNERS_ENV: "production" } }, entry, registry, TABLES_R3).some((problem) => problem.includes("OWNERS_ENV")), true, "OWNERS_ENV for another lane");
   assert.equal(gatewayRoutingProblems(consistent, { ...entry, uploadVars: [...entry.uploadVars, "OWNERS_ENV"] }, registry, TABLES_R3).some((problem) => problem.includes("OWNERS_ENV")), true, "OWNERS_ENV uploaded");
+});
+
+test("gateway routing rule > given OWNER_BINDINGS > then the CI caller rule reviews the same owner entrypoints", () => {
+  const owners = Object.entries(OWNER_BINDINGS).map(([kind, { entrypoint }]) => [`gogocash-${kind}`, entrypoint]);
+  assert.deepEqual(Object.entries(OWNER_ENTRYPOINTS).sort(), owners.sort());
 });
