@@ -14,6 +14,14 @@ export const KEYCHAIN_DB = Object.freeze({
   account: "agent_preview",
 });
 
+/** Approved preview routing; the shared host/physical database alone are not branch identity. */
+export const PREVIEW_TARGET = Object.freeze({
+  host: "aws-ap-southeast-1-2.pg.psdb.cloud",
+  port: 5432,
+  database: "postgres",
+  branchSuffix: "k660wozwfvzq",
+});
+
 const TARGET_PORT = 5432;
 const SCHEME = /^postgres(?:ql)?:\/\//i;
 const WHITESPACE_OR_CONTROL = /[\s\u0000-\u001f\u007f]/;

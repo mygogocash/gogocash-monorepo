@@ -3,7 +3,7 @@
 // 5432, caching disabled and verify-full. The verifier parses the JSON that
 // `wrangler hyperdrive get` prints after its banner, and it makes no network call.
 // Its findings name a field or a rule and never a value.
-import { fingerprintOf } from "./credential.mjs";
+import { fingerprintOf, PREVIEW_TARGET } from "./credential.mjs";
 
 /** Exactly two configs. W1 has no cached config: both reads are read-after-write. */
 export const HYPERDRIVE_SPECS = Object.freeze([
@@ -11,6 +11,8 @@ export const HYPERDRIVE_SPECS = Object.freeze([
     name: "gogocash-customer-api-preview",
     binding: "HYPERDRIVE",
     role: "customer_rw",
+    connectionUser: `customer_rw.${PREVIEW_TARGET.branchSuffix}`,
+    target: PREVIEW_TARGET,
     port: 5432,
     caching: "disabled",
     sslmode: "verify-full",
@@ -20,6 +22,8 @@ export const HYPERDRIVE_SPECS = Object.freeze([
     name: "gogocash-admin-api-preview",
     binding: "HYPERDRIVE",
     role: "admin_rw",
+    connectionUser: `admin_rw.${PREVIEW_TARGET.branchSuffix}`,
+    target: PREVIEW_TARGET,
     port: 5432,
     caching: "disabled",
     sslmode: "verify-full",
@@ -59,8 +63,9 @@ function holdsSecretKey(value) {
 }
 
 /**
- * Checks one config against its spec and the S5 target. Returns the config, the
- * findings (empty when it passes) and ok. Throws HyperdriveError for non-JSON.
+ * Checks one config against its spec and the S5 target. PlanetScale's shared
+ * host and physical database do not identify a branch: its connection user
+ * must also match the suffix pinned in trusted source. Throws for non-JSON.
  */
 export function verifyHyperdriveConfig(text, spec, expectTarget) {
   const config = configJson(text);
@@ -72,9 +77,10 @@ export function verifyHyperdriveConfig(text, spec, expectTarget) {
   if (typeof config.id !== "string" || !/^[0-9a-f]{32}$/.test(config.id)) {
     findings.push("id is not 32 hex characters");
   }
-  if (origin.user !== spec.role) {
+  const expectedUser = spec.connectionUser ?? spec.role;
+  if (origin.user !== expectedUser) {
     findings.push(
-      origin.user === "postgres"
+      typeof origin.user === "string" && (origin.user === "postgres" || origin.user.startsWith("postgres."))
         ? "user is postgres: an integration-created config; never bind it (runbook §6)"
         : `user is not ${spec.role}`,
     );
@@ -84,6 +90,9 @@ export function verifyHyperdriveConfig(text, spec, expectTarget) {
     findings.push("scheme is not postgres or postgresql");
   }
   const host = typeof origin.host === "string" ? origin.host.toLowerCase() : "";
+  if (spec.target && (host !== spec.target.host || origin.port !== spec.target.port || origin.database !== spec.target.database)) {
+    findings.push("origin is not the approved preview origin");
+  }
   if (host === "") {
     findings.push("origin host is absent");
   } else if (host.endsWith(".hyperdrive.local") || host.includes("pooler")) {

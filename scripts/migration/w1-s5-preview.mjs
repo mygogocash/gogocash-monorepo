@@ -12,7 +12,7 @@ import { join, resolve, sep } from "node:path";
 
 import { PlanError, REPO_ROOT, SUBCOMMANDS, buildPlan, readRepoFile, renderPlan } from "./w1-s5/plan.mjs";
 import { SqlTextError } from "./w1-s5/sqltext.mjs";
-import { CredentialError, parseConnectionString, readCredential } from "./w1-s5/credential.mjs";
+import { CredentialError, PREVIEW_TARGET, parseConnectionString, readCredential } from "./w1-s5/credential.mjs";
 import * as defaultRunners from "./w1-s5/runners.mjs";
 import { runDb, runRolesDiff } from "./w1-s5/db.mjs";
 import { HYPERDRIVE_SPECS, HyperdriveError, verifyHyperdriveConfig } from "./w1-s5/hyperdrive.mjs";
@@ -182,7 +182,11 @@ async function openTarget(parsed, io, runners, expectTarget) {
     if (error instanceof CredentialError) return { code: reportCredentialError(error, io) };
     throw error;
   }
-  if (credential.fingerprint !== expectTarget) {
+  const [role, suffix, extra] = credential.user.split(".");
+  if (credential.fingerprint !== expectTarget ||
+      credential.clientConfig.host !== PREVIEW_TARGET.host || credential.port !== PREVIEW_TARGET.port ||
+      credential.database !== PREVIEW_TARGET.database || !/^[a-z_][a-z0-9_]{0,62}$/.test(role) ||
+      suffix !== PREVIEW_TARGET.branchSuffix || extra !== undefined) {
     io.err("w1-s5: refused: the origin is not the expected target; nothing ran");
     return { code: 2 };
   }

@@ -1,9 +1,11 @@
 # Gated synthetic preview bootstrap
 
-This is a local implementation for a founder-dispatched **native Depot CI**
-job. It has not been published, dispatched, or used to modify preview. The
-committed `TEMPLATE.json` is deliberately incomplete. Choosing this design
-authorized local implementation and review only.
+This implementation for a founder-dispatched **native Depot CI** job merged
+in [PR #3505](https://github.com/mygogocash/gogocash-monorepo/pull/3505).
+Publication does not authorize dispatch or database writes. The committed
+`TEMPLATE.json` and `manifest.json` remain deliberately incomplete; see the
+[activation packet](ACTIVATION.md), [testing readiness](TEST-READINESS.md) and
+the [next provisioning step](PROVISIONING.md).
 
 The target is logical database `gogocash-preview`, branch `main`, physical
 PostgreSQL database `postgres`, direct host
