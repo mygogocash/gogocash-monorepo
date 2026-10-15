@@ -1,10 +1,24 @@
 // The drift locator for bin/record.ts --check: the lines that say how a fresh
 // recording differs from the committed fixture. Pure, with no I/O. As in
 // diffResponse, "now" is the fresh recording and "recorded" the committed one.
-import type { GoldenExchange, GoldenFixture } from "../fixture.ts";
+import type { GoldenExchange, GoldenFixture, GoldenRequest } from "../fixture.ts";
 import { diffResponse } from "../replay.ts";
 
 const SAME = "the content is the same; only the fixture's formatting differs (re-record it)";
+
+/**
+ * Whether two requests are the same request, as the suite states it: method,
+ * path, auth and header names. A header's value is not part of that, since a
+ * suite may take an earlier response's ETag (`{{etag:N}}`).
+ */
+function sameRequestShape(fresh: GoldenRequest, committed: GoldenRequest): boolean {
+  return (
+    fresh.method === committed.method &&
+    fresh.path === committed.path &&
+    JSON.stringify(fresh.auth ?? null) === JSON.stringify(committed.auth ?? null) &&
+    JSON.stringify(Object.keys(fresh.headers).sort()) === JSON.stringify(Object.keys(committed.headers).sort())
+  );
+}
 
 /**
  * Every difference between the committed fixture and a fresh recording of the
@@ -41,11 +55,20 @@ export function locateDrift(committed: GoldenFixture, fresh: GoldenFixture, limi
       const freshExchange: GoldenExchange = freshScenario.exchanges[at]!;
       const committedExchange: GoldenExchange = committedScenario.exchanges[at]!;
       const prefix = `${label} exchange ${at} ${freshExchange.request.method} ${freshExchange.request.path}: `;
-      if (JSON.stringify(freshExchange.request) !== JSON.stringify(committedExchange.request)) {
+      if (!sameRequestShape(freshExchange.request, committedExchange.request)) {
         lines.push(`${prefix}the request differs (the suite changed; re-record it)`);
-      } else {
-        for (const line of diffResponse(committedExchange.response, freshExchange.response)) lines.push(prefix + line);
+        continue;
       }
+      for (const name of Object.keys(committedExchange.request.headers).sort()) {
+        const freshValue = freshExchange.request.headers[name];
+        const committedValue = committedExchange.request.headers[name];
+        if (freshValue !== committedValue) {
+          lines.push(
+            `${prefix}request header ${name}: now ${JSON.stringify(freshValue)}, recorded ${JSON.stringify(committedValue)} (an earlier response's ETag changed, or the suite did)`,
+          );
+        }
+      }
+      for (const line of diffResponse(committedExchange.response, freshExchange.response)) lines.push(prefix + line);
     }
   }
   if (lines.length === 0) return [SAME];
