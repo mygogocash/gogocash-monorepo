@@ -545,6 +545,31 @@ test("force_nest > given the override released > then requests reach the Worker 
   assert.equal(bindings.calls.length, 1);
 });
 
+test("force_nest > given a Worker-owned op whose binding is missing or not callable > then both paths reach the origin, with no log line and no call", async () => {
+  const bindings = fakeWorkers();
+  const control = plane({ force_nest: true });
+  const broken = {
+    "no binding": env({ CONTROL_PLANE: control.namespace }),
+    "ADMIN_API not callable": env({ CONTROL_PLANE: control.namespace, CUSTOMER_API: bindings.customer, ADMIN_API: { forward: "not callable" } }),
+    "CUSTOMER_API not callable": env({ CONTROL_PLANE: control.namespace, CUSTOMER_API: { fetch: 1 }, ADMIN_API: bindings.admin }),
+  };
+  for (const [label, environment] of Object.entries(broken)) {
+    const home = await logged(() => publicRequest("GET", "/home-layout", environment, TABLES_R3));
+    assert.equal(home.result.origin.length, 1, `${label}: GET /home-layout reaches the origin`);
+    assert.deepEqual(home.lines, [], `${label}: no log line`);
+    const put = await logged(() => publicRequest("PUT", "/admin/home-layout", environment, TABLES_R3, JSON_WRITE));
+    assert.equal(put.result.origin.length, 1, `${label}: PUT /admin/home-layout reaches the origin`);
+    assert.deepEqual(put.lines, [], `${label}: no log line`);
+    const adminGet = await logged(() => publicRequest("GET", "/admin/home-layout", environment, TABLES_R3));
+    assert.equal(adminGet.result.origin.length, 1, `${label}: GET /admin/home-layout reaches the origin`);
+    assert.deepEqual(adminGet.lines, [], `${label}: no log line`);
+    const adminPut = await logged(() => adminRequest("PUT", "/admin/home-layout", environment, TABLES_R3, JSON_WRITE));
+    assert.equal(adminPut.result.origin.length, 1, `${label}: AdminUpstream PUT reaches the origin`);
+    assert.deepEqual(adminPut.lines, [], `${label}: no log line`);
+  }
+  assert.equal(bindings.calls.length, 0, "no binding is called");
+});
+
 test("control plane > given no plane or a failing one with nothing cached > then requests go to the Worker", async () => {
   const bindings = fakeWorkers();
   const absent = env({ CUSTOMER_API: bindings.customer, ADMIN_API: bindings.admin });
