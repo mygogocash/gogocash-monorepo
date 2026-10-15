@@ -449,6 +449,9 @@ jobs:
               # Nest sources the W1 S2 read lanes' specs import: the walk follows them.
               - 'apps/api/src/offer/landing-rail.contract.ts'
               - 'apps/api/src/offer/top-brand.contract.ts'
+              # ci-workflows.test.mjs derives api-golden.yml's W1-direct triggers from the committed fixtures, the route manifest and the controller files.
+              - 'packages/api-contract/route-manifest.json'
+              - 'apps/api/src/**/*.controller.ts'
 
   # The api gates run as three parallel jobs: serialized they were the
   # longest job in CI (~118s); split, wall clock tracks the slowest leg.

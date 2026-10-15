@@ -1,0 +1,164 @@
+name: API Golden
+
+# The Nest side of the golden HTTP harness (approved program §5 "Nest change
+# policy" and §13 `api-golden.yml`). ci.yml replays the committed fixtures
+# against the Workers but never records them. This workflow re-records every
+# committed suite (apps/*/test/golden/*.suite.ts) from this checkout's
+# apps/api in check mode and fails when a fixture differs from Nest's fresh
+# answer (DRIFT) or a recording fails (ERROR). On DRIFT: re-record the
+# fixture with packages/api-contract-golden/bin/record.ts, review its diff,
+# and port the change to the Worker in the same PR.
+#
+# mongod is the docker-compose.e2e.yml pin, copied out of the image by digest
+# (the container is created, never started). The recorder starts it on
+# 127.0.0.1 with a throwaway dbpath, so no container serves and no port is
+# published. Synthetic data, no secret, no artifact; the step summary lists
+# fixture paths and results only. The lane provenance audit receives the
+# automatic read-only workflow token (contents: read) through env: it exits 0
+# on a PR and audits the lanes on dispatch.
+#
+# Triggers: a PR that touches the harness, a suite or fixture, the image pin,
+# this workflow, or a W1-direct Nest source (scripts/ci-workflows.test.mjs
+# derives that list from the committed fixtures and the route manifest); and
+# manual dispatch. Running it on every change to the booted API (the full
+# boot closure, apps/api/package.json, package-lock.json), on push or nightly
+# waits on a founder decision (recurring CI minutes).
+
+on:
+  pull_request:
+    paths:
+      - ".depot/workflows/api-golden.yml"
+      - "packages/api-contract-golden/**"
+      - "apps/*/test/golden/**"
+      - "docker-compose.e2e.yml"
+      # W1-direct Nest sources: the booted API's entry, module and swc hook,
+      # and each W1 op's controller with its module directory
+      # (apps/api/src/admin/ is the whole admin surface, so only its
+      # controller file is listed).
+      - "apps/api/src/main.ts"
+      - "apps/api/src/app.module.ts"
+      - "apps/api/scripts/register-swc-runtime.cjs"
+      - "apps/api/src/admin/admin.controller.ts"
+      - "apps/api/src/app-chrome/**"
+      - "apps/api/src/app-open-popup/**"
+      - "apps/api/src/auth-provider-availability/**"
+      - "apps/api/src/countries/**"
+      - "apps/api/src/flash-sale/**"
+      - "apps/api/src/floating-widget/**"
+      - "apps/api/src/home-layout/**"
+      # The other apps/api entries of ci.yml's packages filter: the Nest
+      # sources the W1 Workers' parity specs pin.
+      - "apps/api/src/admin/admin-merchandising.service.ts"
+      - "apps/api/src/admin/admin-mcp-write.ts"
+      - "apps/api/src/admin/admin-native-write-capability.ts"
+      - "apps/api/src/admin/jwt-auth-admin.guard.ts"
+      - "apps/api/src/admin/scope/admin-scope.service.ts"
+      - "apps/api/src/admin/session/**"
+      - "apps/api/src/common/api-csp.ts"
+      - "apps/api/src/common/cors-origins.ts"
+      - "apps/api/src/common/maintenance-mode.ts"
+      - "apps/api/src/common/sanitise-log-url.ts"
+      - "apps/api/src/offer/landing-rail.contract.ts"
+      - "apps/api/src/offer/top-brand.contract.ts"
+      - "apps/api/src/utils/country.ts"
+      - "apps/api/src/utils/market.ts"
+      - "apps/api/src/utils/strict-cms-market.ts"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: api-golden-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  drift:
+    name: api golden · Nest re-record check
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+          # The pinned action caches by default when package.json names a
+          # packageManager, which the root package.json does.
+          package-manager-cache: false
+
+      # Hidden code FIRST (#2785): the scan reads files with node and git only,
+      # before npm or any repository tooling runs.
+      - name: Hidden code (before anything executes)
+        run: node scripts/check-hidden-code.mjs
+
+      # Node alone, before any repository tooling. On a pull_request event the
+      # script has nothing to check and exits 0; on dispatch it audits the
+      # lane tips with the read-only workflow token.
+      - name: Verify lane commit provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROVENANCE_EVENT: ${{ github.event_name }}
+        run: node scripts/check-commit-provenance.mjs
+
+      - name: Use repository npm version
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          npm install --global npm@12.0.1
+          actual="$(npm --version)"
+          if [ "$actual" != "12.0.1" ]; then
+            echo "::error::Expected npm 12.0.1, got $actual"
+            exit 1
+          fi
+
+      # The recorder boots apps/api (Nest and its swc runtime hook) and uses
+      # the mongodb driver. No lifecycle script runs.
+      - name: Install dependencies (no lifecycle scripts)
+        run: npm ci --ignore-scripts --include=dev
+
+      # The docker-compose.e2e.yml pin.
+      - name: Pull the pinned image
+        run: docker pull --quiet mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd
+
+      # The binary only: the container is created and removed, never started.
+      # GLIBC_TUNABLES=glibc.pthread.rseq=1 is the SERVER-121912 workaround the
+      # other mongod workflows use (the recorder sets it too); never rseq=0.
+      - name: Extract mongod 8.0.28 from the pinned image
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/golden-mongod"
+          mkdir -p "$dir"
+          docker create --name golden-mongod-source mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd >/dev/null
+          docker cp golden-mongod-source:/usr/bin/mongod "$dir/mongod"
+          docker rm -f -v golden-mongod-source >/dev/null
+          if missing="$(ldd "$dir/mongod" | grep 'not found')"; then
+            echo "::error::the pinned image's mongod needs libraries this runner lacks: $(printf '%s\n' "$missing" | awk '{print $1}' | tr '\n' ' ')"
+            exit 1
+          fi
+          if ! output="$(GLIBC_TUNABLES=glibc.pthread.rseq=1 "$dir/mongod" --version 2>&1)"; then
+            echo "::error::the pinned image's mongod does not run on this runner: $(printf '%s\n' "$output" | sed -n '1p')"
+            exit 1
+          fi
+          version="$(printf '%s\n' "$output" | sed -n '1p')"
+          if [ "$version" != "db version v8.0.28" ]; then
+            echo "::error::the pinned image's mongod reports '$version', not db version v8.0.28"
+            exit 1
+          fi
+          echo "Recorder mongod: \`$version\`, copied from the docker-compose.e2e.yml image pin" >> "$GITHUB_STEP_SUMMARY"
+
+      # The command ends its step, so nothing after it can swallow its exit
+      # code: 0 all match, 1 DRIFT, 2 the plan is wrong, 3 ERROR.
+      - name: Re-record every committed golden suite against Nest
+        run: |
+          set -euo pipefail
+          export GOLDEN_MONGOD_BINARY="$RUNNER_TEMP/golden-mongod/mongod"
+          node packages/api-contract-golden/bin/record.ts --all --check --summary "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the extracted mongod
+        if: always()
+        run: |
+          set -euo pipefail
+          docker ps --all --quiet --filter "name=^golden-mongod-" | xargs --no-run-if-empty docker rm -f -v
+          rm -rf "$RUNNER_TEMP/golden-mongod"
