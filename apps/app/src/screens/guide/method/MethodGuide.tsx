@@ -169,7 +169,7 @@ function KindCard({ kind, onPress }: { kind: MethodKind; onPress(): void }) {
       testID={`method-kind-${kind}`}
     >
       <View style={styles.disc}>
-        <Icon color={GUIDE.greenText} size={20} />
+        <Icon color={GUIDE.green} size={20} />
       </View>
       <View style={styles.cardWords}>
         <View style={styles.cardHead}>
@@ -179,7 +179,7 @@ function KindCard({ kind, onPress }: { kind: MethodKind; onPress(): void }) {
           </GText>
           {card.tag ? (
             <View style={styles.tag}>
-              <GText bold color={GUIDE.greenText} size={12}>
+              <GText bold color={GUIDE.green} size={12}>
                 {tc(card.tag)}
               </GText>
             </View>
@@ -438,5 +438,5 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     width: 51,
   },
-  trackOn: { backgroundColor: GUIDE.greenText },
+  trackOn: { backgroundColor: GUIDE.green },
 });

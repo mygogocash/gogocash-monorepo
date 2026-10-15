@@ -60,6 +60,13 @@ vi.mock("@mobile/navigation/useCustomerServices", () => {
   // A gated service (GoGoPass) comes before Invite friends, as in the registry.
   return { useCustomerServices: () => [...services.slice(0, -1), ...extra.services, ...services.slice(-1)] };
 });
+// The icon stub drops colour; this probe writes the Edit pill's pencil colour onto the element.
+vi.mock("@mobile/theme/icons", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@mobile/theme/icons")>();
+  const { View } = await vi.importActual<typeof import("react-native")>("react-native");
+  const PencilLine = (props: { color?: string }) => createElement(View as never, { dataSet: { color: props.color }, testID: "icon-pencil" });
+  return { ...actual, PencilLine };
+});
 vi.mock("@mobile/design/guide/GuideServiceTile", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@mobile/design/guide/GuideServiceTile")>();
   return { ...actual, useGuideServiceRates: () => ({ all: "12.81%", travel: "4.9%" }) };
@@ -68,6 +75,15 @@ vi.mock("@mobile/design/guide/GuideServiceTile", async (importOriginal) => {
 import { CustomerServicesScreen } from "@mobile/screens/CustomerServicesScreen";
 
 const HOME_SEVEN = ["shop", "travel", "deals", "quest", "favorite", "golink", "gototrack"];
+
+/** Words and icons on a pale mint pill take the Home menu icon green (owner, 2026-10-15). */
+const HOME_ICON_GREEN = "#00AA80";
+/** Hex → the channel list a computed colour reports (react-native-web writes rgb() or rgba(…, 1.00)). */
+const rgb = (hex: string) => {
+  const n = parseInt(hex.slice(1), 16);
+  return `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`;
+};
+const channels = (css: string) => (css.match(/[\d.]+/g) ?? []).slice(0, 3).map((v) => String(Math.round(Number(v)))).join(",");
 
 function tileLabels(groupId: string) {
   return within(screen.getByTestId(`guide-services-group-${groupId}`))
@@ -153,6 +169,17 @@ describe("All services · the page", () => {
     expect(tileLabels("rewards")).toEqual(["Quests", "GoGoPass", "Invite friends"]);
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     expect(screen.queryByLabelText("Add GoGoPass to your services")).toBeNull();
+  });
+
+  it("edit pill > given Edit and Done on the mint pill > the pencil and the words are the Home menu icon green #00AA80 (owner, 2026-10-15)", () => {
+    render(createElement(CustomerServicesScreen));
+
+    const edit = screen.getByRole("button", { name: "Edit" });
+    expect(within(edit).getByTestId("icon-pencil").getAttribute("data-color")).toBe(HOME_ICON_GREEN);
+    expect(channels(getComputedStyle(within(edit).getByText("Edit")).color)).toBe(rgb(HOME_ICON_GREEN));
+    fireEvent.click(edit);
+    const done = screen.getByRole("button", { name: "Done" });
+    expect(channels(getComputedStyle(within(done).getByText("Done")).color)).toBe(rgb(HOME_ICON_GREEN));
   });
 
   it("mix off > given a phone > today's page", () => {

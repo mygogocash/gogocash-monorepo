@@ -20,6 +20,12 @@ vi.mock("@mobile/theme/categoryIcons", async (importOriginal) => {
   const Glyph = (props: { color?: string }) => createElement(View as never, { dataSet: { color: props.color }, testID: "category-glyph" });
   return { ...actual, getCategoryIcon: () => Glyph };
 });
+vi.mock("@mobile/theme/icons", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@mobile/theme/icons")>();
+  const Search = (props: { color?: string; size?: number }) =>
+    createElement(View as never, { dataSet: { color: props.color, size: String(props.size) }, testID: "icon-search" });
+  return { ...actual, Search };
+});
 
 import { GUIDE } from "@mobile/design/guide/guideTokens";
 import { CategoriesGuide, type CategoriesGuideProps } from "@mobile/screens/guide/categories/CategoriesGuide";
@@ -119,6 +125,13 @@ describe("Categories · design B", () => {
 
     expect(screen.getByText("No categories match that search.")).toBeTruthy();
     expect(screen.getByText("Try another category name.")).toBeTruthy();
+  });
+
+  it("nothing found > given the mint disc > its search icon is the Home menu icon green #00AA80 (owner, 2026-10-15)", () => {
+    renderGuide({ query: "zzz", rows: [] });
+
+    const disc = screen.getAllByTestId("icon-search").find((icon) => icon.getAttribute("data-size") === "28");
+    expect(disc?.getAttribute("data-color")).toBe("#00AA80");
   });
 
   it("back > given a tap > leaves the page", () => {

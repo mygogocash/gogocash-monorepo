@@ -67,7 +67,7 @@ export function AgeGuide(props: AgeGuideProps) {
           <View style={styles.spacer} />
         </View>
         <View style={styles.disc}>
-          {done ? <CheckCircle color={GUIDE.greenText} size={28} /> : <ShieldCheck color={GUIDE.greenText} size={28} />}
+          {done ? <CheckCircle color={GUIDE.green} size={28} /> : <ShieldCheck color={GUIDE.green} size={28} />}
         </View>
         <GText accessibilityRole="header" bold size={22} style={styles.centre}>
           {tc("Age Verification")}
@@ -87,8 +87,8 @@ export function AgeGuide(props: AgeGuideProps) {
           </GText>
         )}
         <View style={styles.pdpa}>
-          <ShieldCheck color={GUIDE.greenText} size={16} />
-          <GText bold color={GUIDE.greenText} size={12}>
+          <ShieldCheck color={GUIDE.green} size={16} />
+          <GText bold color={GUIDE.green} size={12}>
             {tc("PDPA protected")}
           </GText>
         </View>

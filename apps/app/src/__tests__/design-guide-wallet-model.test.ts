@@ -80,7 +80,7 @@ describe("wallet guide model (owner, Wallet flow 1, 2026-10-08)", () => {
   });
 
   it("amount colour > given each status > then paid-in is Green text, waiting is Ink 3, failed is Ink 3 crossed out, a paid withdrawal is Ink", () => {
-    expect(walletAmountTone(row({}))).toEqual({ color: "#00805F", struck: false });
+    expect(walletAmountTone(row({}))).toEqual({ color: "#005D46", struck: false });
     expect(walletAmountTone(row({ status: "pending" }))).toEqual({ color: "#6B7570", struck: false });
     expect(walletAmountTone(row({ status: "failed" }))).toEqual({ color: "#6B7570", struck: true });
     expect(walletAmountTone(row({ amount: "-1,000.00", kind: "withdraw" }))).toEqual({ color: "#1F2421", struck: false });

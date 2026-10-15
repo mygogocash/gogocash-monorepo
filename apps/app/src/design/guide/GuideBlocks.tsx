@@ -44,7 +44,7 @@ export function GuideMoneyCard({
   subValue: string;
 }) {
   return (
-    <View style={{ backgroundColor: "#009D78", borderRadius: 20, gap: 32, overflow: "hidden", padding: 20 }} testID="guide-money-card">
+    <View style={{ backgroundColor: GUIDE_BAND_STOPS[1][1], borderRadius: 20, gap: 32, overflow: "hidden", padding: 20 }} testID="guide-money-card">
       <GuideGradientFill stops={GUIDE_BAND_STOPS} />
       <View style={{ borderColor: "rgba(255, 255, 255, 0.18)", borderRadius: GUIDE_ROUND, borderWidth: 2, height: 180, position: "absolute", right: -40, top: -30, width: 180 }} />
       <View style={{ borderColor: "rgba(255, 255, 255, 0.12)", borderRadius: GUIDE_ROUND, borderWidth: 2, height: 220, position: "absolute", right: 30, top: 40, width: 220 }} />
@@ -170,7 +170,7 @@ export function GuidePill({ icon: Icon, label, onPress }: { icon: IconComponent;
           paddingHorizontal: 12,
         })}
       >
-        <Icon color={GUIDE.ink2} size={16} />
+        <Icon color={GUIDE.ink} size={16} />
         <GText bold size={14}>
           {label}
         </GText>
@@ -214,8 +214,8 @@ export function GuideCopyPill({ value }: { value: string }) {
       }}
       style={{ alignItems: "center", backgroundColor: GUIDE.tint, borderRadius: GUIDE_ROUND, flexDirection: "row", gap: 4, height: 28, paddingHorizontal: 12 }}
     >
-      <Icon color={GUIDE.greenText} size={16} />
-      <GText bold color={GUIDE.greenText} size={12}>
+      <Icon color={GUIDE.green} size={16} />
+      <GText bold color={GUIDE.green} size={12}>
         {copied ? tc("Copied") : tc("Copy")}
       </GText>
     </Pressable>

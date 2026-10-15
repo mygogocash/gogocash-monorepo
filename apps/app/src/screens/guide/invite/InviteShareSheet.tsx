@@ -43,12 +43,12 @@ function CopyField({ code = false, copyLabel, label, onCopy, value }: { code?: b
   );
 }
 
-/** 56 Tint circle with a 24 Green text icon, 14 words under it. */
+/** 56 Tint circle with a 24 Green icon (the Home menu's icon green), 14 words under it. */
 function RoundAction({ icon: Icon, label, onPress }: { icon: IconComponent; label: string; onPress(): void }) {
   return (
     <Pressable accessibilityLabel={label} accessibilityRole="button" onPress={onPress} style={{ alignItems: "center", gap: 8 }}>
       <View style={{ alignItems: "center", backgroundColor: GUIDE.tint, borderRadius: GUIDE_ROUND, height: 56, justifyContent: "center", width: 56 }}>
-        <Icon color={GUIDE.greenText} size={24} />
+        <Icon color={GUIDE.green} size={24} />
       </View>
       <GText size={14} style={{ textAlign: "center" }}>
         {label}

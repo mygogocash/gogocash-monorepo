@@ -201,7 +201,7 @@ export function InviteGuide(props: InviteGuideProps) {
               {percent !== null ? (
                 <View style={{ alignItems: "center", flexDirection: "row", gap: 12 }}>
                   <View style={{ alignItems: "center", backgroundColor: GUIDE.tint, borderRadius: GUIDE_ROUND, flexShrink: 0, height: 48, justifyContent: "center", width: 48 }}>
-                    <Gift color={GUIDE.greenText} size={24} />
+                    <Gift color={GUIDE.green} size={24} />
                   </View>
                   <View style={{ flex: 1, gap: 2 }}>
                     <GText bold size={20}>

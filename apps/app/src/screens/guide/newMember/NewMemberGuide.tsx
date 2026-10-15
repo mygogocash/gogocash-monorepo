@@ -153,7 +153,7 @@ export function NewMemberGuide({
             />
           ) : (
             <View style={styles.photoEmpty}>
-              <User color={GUIDE.greenText} size={PHOTO / 2} />
+              <User color={GUIDE.green} size={PHOTO / 2} />
             </View>
           )}
           {photoBusy ? (
@@ -236,7 +236,7 @@ export function NewMemberGuide({
           testID="new-member-payout"
         >
           <View style={styles.payoutIcon}>
-            <Wallet color={GUIDE.greenText} size={24} />
+            <Wallet color={GUIDE.green} size={24} />
           </View>
           <View style={styles.payoutWords}>
             <GText bold size={16}>
@@ -266,7 +266,7 @@ export function NewMemberGuide({
 const styles = StyleSheet.create({
   badge: {
     alignItems: "center",
-    backgroundColor: GUIDE.greenText,
+    backgroundColor: GUIDE.button,
     borderColor: GUIDE.white,
     borderRadius: GUIDE_ROUND,
     borderWidth: 2,

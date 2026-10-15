@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 /*
@@ -12,6 +12,19 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
 }));
+
+// The icon stub drops colour; these probes write each icon's name, colour and size onto the element.
+vi.mock("@mobile/theme/icons", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@mobile/theme/icons")>();
+  const { View } = await import("react-native");
+  const probe = (icon: string) =>
+    function IconProbe({ color, size }: { color?: string; size?: number }) {
+      return createElement(View as never, {
+        dataSet: { color, icon, size: String(size) },
+      });
+    };
+  return { ...actual, CheckCircle: probe("CheckCircle"), Lock: probe("Lock") };
+});
 
 import {
   ResetLinkGuide,
@@ -47,6 +60,15 @@ function isDisabled(element: HTMLElement): boolean {
 
 function rule(): HTMLElement {
   return screen.getByTestId("reset-link-rule");
+}
+
+/** Icons on a soft disc match the Home menu icons (owner, 2026-10-15). */
+const HOME_MENU_ICON_GREEN = "#00AA80";
+
+function discIconColor(icon: string): string | null | undefined {
+  return document
+    .querySelector(`[data-icon="${icon}"][data-size="28"]`)
+    ?.getAttribute("data-color");
 }
 
 describe("Reset link page · design A", () => {
@@ -168,5 +190,23 @@ describe("Reset link page · design A", () => {
 
     expect(screen.getByTestId("reset-link-checking")).toBeTruthy();
     expect(screen.queryByRole("heading")).toBeNull();
+  });
+
+  it("disc icon > given the form, done and dead pages > the lock and the check on the disc are the Home menu icon green", () => {
+    formView();
+    expect(discIconColor("Lock")).toBe(HOME_MENU_ICON_GREEN);
+    cleanup();
+
+    renderView({ state: "done", onSignIn: vi.fn() });
+    expect(discIconColor("CheckCircle")).toBe(HOME_MENU_ICON_GREEN);
+    cleanup();
+
+    renderView({
+      state: "dead",
+      email: "malee@example.com",
+      onEmailChange: vi.fn(),
+      onAskAgain: vi.fn(),
+    });
+    expect(discIconColor("Lock")).toBe(HOME_MENU_ICON_GREEN);
   });
 });

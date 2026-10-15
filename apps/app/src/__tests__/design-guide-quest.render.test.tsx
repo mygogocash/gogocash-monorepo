@@ -37,6 +37,13 @@ async function openTab(label: string) {
   fireEvent.click(await screen.findByRole("tab", { name: label }));
 }
 
+/** Hex → the channel list a computed colour reports (react-native-web writes rgb() or rgba(…, 1.00)). */
+const rgb = (hex: string) => {
+  const n = parseInt(hex.slice(1), 16);
+  return `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`;
+};
+const channels = (css: string) => (css.match(/[\d.]+/g) ?? []).slice(0, 3).map((v) => String(Math.round(Number(v)))).join(",");
+
 describe("Quest from the design guide (owner approved, 2026-10-08)", () => {
   it("band > given the quest page > then the round title is 22 Bold on the green band with the days left above it", async () => {
     renderQuest();
@@ -86,6 +93,13 @@ describe("Quest from the design guide (owner approved, 2026-10-08)", () => {
     for (const way of ["Shop through GoGoCash", "Shop a listed brand for the first time", "Watch ads", "Finish in the top 10 to win cash"]) {
       expect(screen.getByText(way)).toBeTruthy();
     }
+  });
+
+  it("how to earn > given the green 'No limit' tags on their mint fill > their words are the Home menu icon green #00AA80 (owner, 2026-10-15)", async () => {
+    renderQuest();
+    await openTab("How to earn points");
+    const tags = await screen.findAllByText("No limit");
+    expect(tags.map((tag) => channels(getComputedStyle(tag).color))).toEqual([rgb("#00AA80"), rgb("#00AA80")]);
   });
 
   it("history > given the history page > then this round and the past months are chips, and four months of bars show", async () => {

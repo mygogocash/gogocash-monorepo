@@ -21,7 +21,7 @@ const SELECTED_BG = "rgba(16, 34, 23, 0.06)";
 /** As drawn: 62 high, 16 from the sides, 24 above the bottom (or the phone's own safe area). */
 export const GUIDE_DOCK_HEIGHT = 62;
 
-/** Bottom bar (guide 6, drawn on every page): four tabs on glass; the selected one Green and filled. */
+/** Bottom bar (guide 6, drawn on every page): four tabs on glass; the selected one's icon (filled) and word both Green. */
 export function GuideDock({
   activeRouteId,
   bottomInset,
@@ -61,7 +61,7 @@ export function GuideDock({
             style={{ alignItems: "center", backgroundColor: on ? SELECTED_BG : "transparent", borderRadius: 27, flex: 1, gap: 2, height: 54, justifyContent: "center" }}
           >
             <Icon color={on ? GUIDE.green : GUIDE.ink2} size={24} weight={on ? "fill" : "regular"} />
-            <GText bold={on} color={on ? GUIDE.greenText : GUIDE.ink2} numberOfLines={1} size={12}>
+            <GText bold={on} color={on ? GUIDE.green : GUIDE.ink2} numberOfLines={1} size={12}>
               {label}
             </GText>
           </Pressable>

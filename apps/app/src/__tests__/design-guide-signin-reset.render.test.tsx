@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 /*
@@ -12,6 +12,17 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
 }));
+
+// The icon stub drops colour; these probes write each icon's name and colour onto the element.
+vi.mock("@mobile/theme/icons", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@mobile/theme/icons")>();
+  const { View } = await import("react-native");
+  const probe = (icon: string) =>
+    function IconProbe({ color }: { color?: string }) {
+      return createElement(View as never, { dataSet: { color, icon } });
+    };
+  return { ...actual, Lock: probe("Lock"), Mail: probe("Mail") };
+});
 
 import { authEmailNoticeMessages } from "@mobile/i18n/toastMessages";
 import {
@@ -36,6 +47,9 @@ function renderStep(overrides: Partial<SignInResetProps> = {}) {
   render(createElement(SignInResetStep, { reset, title: "Sign in" }));
   return reset;
 }
+
+/** Icons on a soft disc match the Home menu icons (owner, 2026-10-15). */
+const HOME_MENU_ICON_GREEN = "#00AA80";
 
 function isDisabled(element: HTMLElement): boolean {
   return element.getAttribute("aria-disabled") === "true";
@@ -147,5 +161,14 @@ describe("Forgot password · design A", () => {
     fireEvent.click(screen.getByRole("link", { name: "Send reset link" }));
 
     expect(reset.onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it("disc icon > given the ask and the sent step > the lock and the envelope are the Home menu icon green", () => {
+    renderStep();
+    expect(document.querySelector('[data-icon="Lock"]')?.getAttribute("data-color")).toBe(HOME_MENU_ICON_GREEN);
+    cleanup();
+
+    renderStep({ sentTo: "m***@example.com" });
+    expect(document.querySelector('[data-icon="Mail"]')?.getAttribute("data-color")).toBe(HOME_MENU_ICON_GREEN);
   });
 });

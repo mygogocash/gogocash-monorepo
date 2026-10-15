@@ -97,8 +97,8 @@ function PillButton({ icon: Icon, label, onPress }: { icon?: IconComponent; labe
   return (
     <Pressable accessibilityLabel={label} accessibilityRole="button" onPress={onPress} style={styles.pillHit}>
       <View style={styles.pill}>
-        {Icon ? <Icon color={GUIDE.greenText} size={16} /> : null}
-        <GText bold color={GUIDE.greenText} size={14}>
+        {Icon ? <Icon color={GUIDE.green} size={16} /> : null}
+        <GText bold color={GUIDE.green} size={14}>
           {label}
         </GText>
       </View>

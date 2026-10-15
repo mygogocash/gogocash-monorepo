@@ -13,6 +13,17 @@ vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
 }));
 
+// The icon stub drops colour; these probes write each icon's colour onto the element.
+vi.mock("@mobile/theme/icons", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@mobile/theme/icons")>();
+  const { View } = await import("react-native");
+  const probe = (icon: string) =>
+    function IconProbe({ color }: { color?: string }) {
+      return createElement(View as never, { dataSet: { color, icon } });
+    };
+  return { ...actual, DeviceMobile: probe("DeviceMobile"), Landmark: probe("Landmark"), Wallet: probe("Wallet") };
+});
+
 import {
   MethodGuide,
   type MethodGuideProps,
@@ -66,6 +77,13 @@ function isDisabled(element: HTMLElement): boolean {
   return element.getAttribute("aria-disabled") === "true";
 }
 
+/** Hex → the channel list a computed colour reports (react-native-web writes rgb() or rgba(…, 1.00)). */
+const rgb = (hex: string) => {
+  const n = parseInt(hex.slice(1), 16);
+  return `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`;
+};
+const channels = (css: string) => (css.match(/[\d.]+/g) ?? []).slice(0, 3).map((v) => String(Math.round(Number(v)))).join(",");
+
 describe("Add payout method · design B", () => {
   it("choose > given a new method > asks where to send the money: PromptPay (recommended), bank, crypto", () => {
     renderGuide();
@@ -95,6 +113,22 @@ describe("Add payout method · design B", () => {
     expect(screen.queryByTestId("method-kind-promptpay")).toBeNull();
     expect(screen.getByTestId("method-kind-bank")).toBeTruthy();
     expect(screen.getByTestId("method-kind-crypto")).toBeTruthy();
+  });
+
+  it("choose > given the three cards > each icon on its soft disc is the Home menu icon green #00AA80", () => {
+    renderGuide();
+
+    const colors = screen
+      .getAllByTestId(/^method-kind-/)
+      .map((card) => card.querySelector("[data-icon]")?.getAttribute("data-color"));
+    expect(colors).toEqual(["#00AA80", "#00AA80", "#00AA80"]);
+  });
+
+  it("choose > given the Recommended tag on its mint fill > its words are the Home menu icon green #00AA80 (owner, 2026-10-15)", () => {
+    renderGuide();
+
+    const tag = within(screen.getByTestId("method-kind-promptpay")).getByText("Recommended");
+    expect(channels(getComputedStyle(tag).color)).toBe(rgb("#00AA80"));
   });
 
   it("choose > given Bank > picks it and opens only the bank boxes", () => {

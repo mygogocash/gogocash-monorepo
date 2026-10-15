@@ -126,7 +126,7 @@ export function DiscoverGuideCard({ product, side }: { product: DiscoverProduct;
               {name}
             </GText>
             <View style={styles.pill}>
-              <GText bold color={GUIDE.greenText} numberOfLines={1} size={10} testID="discover-card-rate">
+              <GText bold color={GUIDE.green} numberOfLines={1} size={10} testID="discover-card-rate">
                 {rate}
               </GText>
             </View>

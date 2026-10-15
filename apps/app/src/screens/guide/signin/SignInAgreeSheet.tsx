@@ -181,7 +181,7 @@ const styles = StyleSheet.create({
     width: 24,
   },
   boxOff: { backgroundColor: GUIDE.white, borderColor: GUIDE.lineStrong },
-  boxOn: { backgroundColor: GUIDE.greenText, borderColor: GUIDE.greenText },
+  boxOn: { backgroundColor: GUIDE.button, borderColor: GUIDE.button },
   card: {
     borderColor: GUIDE.line,
     borderRadius: 16,

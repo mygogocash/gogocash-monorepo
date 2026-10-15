@@ -29,7 +29,7 @@ function Chip({ label, on, onPress }: { label: string; on: boolean; onPress(): v
           paddingHorizontal: 14,
         }}
       >
-        <GText bold={on} color={on ? GUIDE.greenText : GUIDE.ink} size={14}>
+        <GText bold={on} color={on ? GUIDE.green : GUIDE.ink} size={14}>
           {label}
         </GText>
       </View>

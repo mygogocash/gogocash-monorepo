@@ -5,7 +5,7 @@ import { ChevronRight, ShoppingCartSimple, type IconComponent } from "@mobile/th
 
 import { GuideGradientFill } from "./GuideGradient";
 import { GText } from "./GuideText";
-import { GUIDE, GUIDE_ROUND, GUIDE_SHADOW, GUIDE_SHOP_BUTTON_STOPS } from "./guideTokens";
+import { GUIDE, guideButtonIcon, guideButtonWords, GUIDE_ROUND, GUIDE_SHADOW, GUIDE_SHOP_BUTTON_STOPS } from "./guideTokens";
 
 /** Smaller visible controls keep a 44 touch area (pick 1): the slop makes up the difference. */
 function touchSlop(height: number) {
@@ -46,6 +46,9 @@ export function GuideButton({
 }) {
   const blocked = disabled || loading;
   const height = kind === "bandSmall" ? 40 : 52;
+  // Band buttons: words beside an icon take its green (owner, 2026-10-15); with no icon they stay
+  // the link green, readable on white (the Withdraw coupon Apply sits on a white card).
+  const bandWords = Icon ? GUIDE.green : GUIDE.greenText;
   return (
     <Pressable
       accessibilityLabel={accessibilityLabel ?? label}
@@ -63,7 +66,7 @@ export function GuideButton({
           height,
           justifyContent: "center",
         },
-        kind === "main" && { backgroundColor: disabled ? GUIDE.surface : pressed ? GUIDE.greenPressed : GUIDE.greenText },
+        kind === "main" && { backgroundColor: disabled ? GUIDE.surface : pressed ? GUIDE.greenPressed : GUIDE.button },
         kind === "outline" && {
           backgroundColor: pressed ? GUIDE.surface : GUIDE.white,
           borderColor: GUIDE.line,
@@ -77,14 +80,22 @@ export function GuideButton({
       testID={testID}
     >
       {loading ? (
-        <ActivityIndicator color={kind === "main" ? GUIDE.white : GUIDE.greenText} size="small" testID={testID ? `${testID}-spinner` : undefined} />
+        <ActivityIndicator color={kind === "main" ? GUIDE.white : kind === "outline" ? GUIDE.ink : bandWords} size="small" testID={testID ? `${testID}-spinner` : undefined} />
       ) : (
         <>
-          {Icon ? <Icon color={kind === "main" ? GUIDE.white : kind === "outline" ? GUIDE.greenText : GUIDE.green} size={20} /> : null}
+          {Icon && kind === "main" ? (
+            <View style={disabled ? undefined : guideButtonIcon()} testID={testID ? `${testID}-icon` : undefined}>
+              <Icon color={GUIDE.white} size={20} />
+            </View>
+          ) : Icon ? (
+            // An icon and its words are always one colour (owner, 2026-10-15).
+            <Icon color={kind === "outline" ? GUIDE.ink : GUIDE.green} size={20} />
+          ) : null}
           <GText
             bold
-            color={kind === "main" ? (disabled ? GUIDE.ink3 : GUIDE.white) : kind === "outline" ? GUIDE.ink : GUIDE.greenText}
+            color={kind === "main" ? (disabled ? GUIDE.ink3 : GUIDE.white) : kind === "outline" ? GUIDE.ink : bandWords}
             size={kind === "outline" || kind === "bandSmall" ? 14 : 16}
+            style={kind === "main" && !disabled ? guideButtonWords() : undefined}
           >
             {label}
           </GText>
@@ -253,7 +264,7 @@ export function GuideMenuRow({
         <View style={{ alignItems: "center", flexDirection: "row", flexShrink: 0, gap: 8 }}>
           {badge ? (
             <View style={{ alignItems: "center", backgroundColor: GUIDE.tint, borderRadius: GUIDE_ROUND, height: 22, justifyContent: "center", paddingHorizontal: 8 }}>
-              <GText bold color={GUIDE.greenText} size={12}>
+              <GText bold color={GUIDE.green} size={12}>
                 {badge}
               </GText>
             </View>

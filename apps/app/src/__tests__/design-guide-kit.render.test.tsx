@@ -9,7 +9,8 @@ vi.hoisted(() => {
 });
 
 import { GText } from "@mobile/design/guide/GuideText";
-import { GuideButton, GuideRoundButton } from "@mobile/design/guide/GuideControls";
+import { GuideButton, GuideMenuRow, GuideRoundButton } from "@mobile/design/guide/GuideControls";
+import { GuideDock } from "@mobile/design/guide/GuideDock";
 import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GUIDE } from "@mobile/design/guide/guideTokens";
 import { X } from "@mobile/theme/icons";
@@ -42,12 +43,49 @@ describe("design guide kit (owner approved the guide + 7 picks, 2026-10-08)", ()
     expect(channels(getComputedStyle(el).color)).toBe(rgb(GUIDE.ink2));
   });
 
-  it("main button > given it is ready > then white words sit on Green text #00805F, 52 high, full round", () => {
+  it("main button > given it is ready > then white words with a soft edge sit on the main green #00CC98, 52 high, full round", () => {
     render(createElement(GuideButton, { label: "ตกลง", onPress: () => {}, testID: "b" }));
     const el = screen.getByTestId("b");
-    expect(channels(getComputedStyle(el).backgroundColor)).toBe(rgb(GUIDE.greenText));
+    expect(channels(getComputedStyle(el).backgroundColor)).toBe(rgb("#00CC98"));
+    const words = getComputedStyle(screen.getByText("ตกลง"));
+    expect(channels(words.color)).toBe(rgb("#FFFFFF"));
+    expect(words.textShadow).toContain("0.48");
     expect(getComputedStyle(el).height).toBe("52px");
     expect(getComputedStyle(el).borderTopLeftRadius).toBe("999px");
+  });
+
+  it("main button > given an icon beside the words > then the white icon gets the same soft deep-green edge (owner, 2026-10-15)", () => {
+    render(createElement(GuideButton, { icon: X, label: "เพิ่มวิธีการ", onPress: () => {}, testID: "bi" }));
+    const edge = getComputedStyle(screen.getByTestId("bi-icon")).filter;
+    expect(edge).toContain("drop-shadow");
+    expect(edge).toContain("0.48");
+  });
+
+  it("band button > given words beside its icon > then the words take the icon's green #00AA80 (owner, 2026-10-15)", () => {
+    render(createElement(GuideButton, { icon: X, kind: "bandSmall", label: "ถอนเงิน", onPress: () => {}, testID: "band" }));
+    expect(channels(getComputedStyle(screen.getByText("ถอนเงิน")).color)).toBe(rgb("#00AA80"));
+  });
+
+  it("band button > given no icon and a white card (Withdraw coupon Apply) > then the words stay the deep link green #005D46", () => {
+    render(createElement(GuideButton, { kind: "bandSmall", label: "ใช้", onPress: () => {}, testID: "apply" }));
+    expect(channels(getComputedStyle(screen.getByText("ใช้")).color)).toBe(rgb("#005D46"));
+  });
+
+  it("menu row badge > given the pale mint tag > then its words are the icon green #00AA80, as the Home disc (owner, 2026-10-15)", () => {
+    render(createElement(GuideMenuRow, { badge: "เบต้า", icon: X, label: "แชทกับเรา", onPress: () => {} }));
+    expect(channels(getComputedStyle(screen.getByText("เบต้า")).color)).toBe(rgb("#00AA80"));
+  });
+
+  it("bottom nav > given the selected tab > then its word takes the icon's green #00AA80 (owner, 2026-10-15)", () => {
+    const items = [
+      { href: "/", label: "Home" },
+      { href: "/profile", label: "Profile" },
+    ] as never;
+    render(createElement(GuideDock, { activeRouteId: "profile", bottomInset: 0, items, onPress: () => {} }));
+    const selected = screen.getByRole("tab", { selected: true });
+    const word = selected.querySelector("[dir]") ?? selected.lastElementChild;
+    expect(word).not.toBeNull();
+    expect(channels(getComputedStyle(word as Element).color)).toBe(rgb("#00AA80"));
   });
 
   it("main button > given it is not ready > then it is Surface with Ink 3 words and cannot be pressed", () => {

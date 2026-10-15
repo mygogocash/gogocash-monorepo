@@ -27,7 +27,7 @@ export function NewMemberPayoutSaved({
       visible={visible}
     >
       <View style={styles.disc}>
-        <Check color={GUIDE.greenText} size={32} weight="bold" />
+        <Check color={GUIDE.green} size={32} weight="bold" />
       </View>
       <GText bold size={20} style={styles.centre}>
         {tc("Payout method saved successfully!")}

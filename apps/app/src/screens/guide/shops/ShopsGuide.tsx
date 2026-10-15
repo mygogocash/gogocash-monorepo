@@ -17,7 +17,7 @@ import { GuideRoundButton } from "@mobile/design/guide/GuideControls";
 import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GuideHeart, GuideSavedHeart } from "@mobile/design/guide/GuideShops";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE, GUIDE_EDGE } from "@mobile/design/guide/guideTokens";
+import { GUIDE, guideButtonWords, GUIDE_EDGE } from "@mobile/design/guide/guideTokens";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { TextInput } from "@mobile/theme/AppText";
 import {
@@ -222,7 +222,7 @@ export function GuideDirectoryFrame(props: GuideDirectoryFrameProps) {
                   style={[styles.chip, on ? styles.chipOn : null]}
                   testID={`shops-category-${category}`}
                 >
-                  <GText bold={on} color={on ? GUIDE.white : GUIDE.ink} numberOfLines={1} size={14}>
+                  <GText bold={on} color={on ? GUIDE.white : GUIDE.ink} numberOfLines={1} size={14} style={on ? guideButtonWords() : undefined}>
                     {tc(category)}
                   </GText>
                 </Pressable>
@@ -300,7 +300,7 @@ export function GuideDirectoryEmpty({ body, title }: { body?: string; title: str
   return (
     <View style={styles.empty}>
       <View style={styles.emptyDisc}>
-        <Storefront color={GUIDE.greenText} size={28} />
+        <Storefront color={GUIDE.green} size={28} />
       </View>
       <GText bold size={16} style={styles.centre}>
         {tc(title)}
@@ -322,7 +322,7 @@ function FilterButton({ icon: Icon, label, onPress, testID }: { icon: IconCompon
       style={({ pressed }) => [styles.filter, pressed ? styles.pressed : null]}
       testID={testID}
     >
-      <Icon color={GUIDE.ink2} size={16} />
+      <Icon color={GUIDE.ink} size={16} />
       <GText numberOfLines={1} size={14}>
         {label}
       </GText>
@@ -367,7 +367,7 @@ export function ShopsGuideTile({ side, store }: { side: number; store: ShopsGuid
             {/* #586 — today's "Xtra" badge on boosted shops (flag-gated), top-left where the other tags sit (owner, 2026-10-11). */}
             {store.isXtra ? (
               <View style={styles.xtra} testID="shops-tile-xtra">
-                <GText bold color={GUIDE.white} size={12}>
+                <GText bold color={GUIDE.white} size={12} style={guideButtonWords()}>
                   Xtra
                 </GText>
               </View>
@@ -467,7 +467,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     paddingHorizontal: 16,
   },
-  chipOn: { backgroundColor: GUIDE.greenText },
+  chipOn: { backgroundColor: GUIDE.button },
   chipRow: { marginRight: -GUIDE_EDGE, marginTop: 12 },
   chips: { gap: 8, paddingRight: GUIDE_EDGE },
   empty: { alignItems: "center", gap: 8, marginTop: 32 },
@@ -535,7 +535,7 @@ const styles = StyleSheet.create({
   toolbar: { marginTop: 12 },
   topBar: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
   xtra: {
-    backgroundColor: GUIDE.greenText,
+    backgroundColor: GUIDE.button,
     borderRadius: 999,
     paddingHorizontal: 8,
     paddingVertical: 2,
