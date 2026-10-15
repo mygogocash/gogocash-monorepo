@@ -488,17 +488,19 @@ function resolveImport(from: string, specifier: string): string | undefined {
 
 let cachedClosure: string[] | undefined;
 
+// Wrangler bundles these imports as Text modules (its DEFAULT_MODULE_RULES), so a
+// Worker can send SQL from one. Each is linted whole, as one literal.
+const TEXT_MODULE = /\.(?:sql|txt|html)$/;
+
 /**
- * The Workers' module closure: every tracked source file under the roots, and
- * every source file they import, transitively. Repository-relative and sorted.
- * JSON is not walked. External packages (hono, pg, node:*, cloudflare:workers)
- * are not walked either.
+ * The closure of the given seed files: each seed, every source file it imports,
+ * transitively, and the Text modules among those imports. Repository-relative and
+ * sorted. JSON is not walked. External packages (hono, pg, node:*, cloudflare:workers)
+ * are not walked either. Any other import throws: wrangler would bundle a module
+ * that this lint cannot read.
  */
-export function workerSqlFiles(): string[] {
-  if (cachedClosure !== undefined) return cachedClosure;
-  const pending = execFileSync("git", ["ls-files", "--", ...ROOTS], { cwd: REPO_ROOT, encoding: "utf8" })
-    .split("\n")
-    .filter(isSource);
+export function closureOf(seeds: readonly string[]): string[] {
+  const pending = [...seeds];
   const found = new Set<string>();
   while (pending.length > 0) {
     const file = pending.pop() as string;
@@ -506,21 +508,48 @@ export function workerSqlFiles(): string[] {
     found.add(file);
     for (const specifier of importSpecifiers(readFileSync(join(REPO_ROOT, file), "utf8"))) {
       const target = resolveImport(file, specifier);
-      if (target !== undefined && isSource(target)) pending.push(target);
+      if (target === undefined || target.endsWith(".json")) continue;
+      if (isSource(target)) pending.push(target);
+      else if (TEXT_MODULE.test(target)) found.add(target);
+      else throw new Error(`${file}: cannot lint ${specifier}`);
     }
   }
-  cachedClosure = [...found].sort();
+  return [...found].sort();
+}
+
+/** The Workers' module closure: closureOf() over every tracked source file under the roots. */
+export function workerSqlFiles(): string[] {
+  if (cachedClosure === undefined) {
+    cachedClosure = closureOf(
+      execFileSync("git", ["ls-files", "--", ...ROOTS], { cwd: REPO_ROOT, encoding: "utf8" })
+        .split("\n")
+        .filter(isSource),
+    );
+  }
   return cachedClosure;
 }
 
-/** Lints every file in workerSqlFiles(): the rules over each literal, with the exemptions. */
-export function lintWorkerSql(): { problems: string[]; exempt: string[] } {
+/**
+ * Lints each file. A source file is linted literal by literal, with the exemptions.
+ * Any other file is a Text module, linted as one literal: a problem reads `path:1: rule`.
+ */
+export function lintFiles(files: readonly string[]): { problems: string[]; exempt: string[] } {
   const problems: string[] = [];
   const exempt: string[] = [];
-  for (const file of workerSqlFiles()) {
-    const result = lintSource(file, readFileSync(join(REPO_ROOT, file), "utf8"));
-    problems.push(...result.problems);
-    exempt.push(...result.exempt);
+  for (const file of files) {
+    const text = readFileSync(join(REPO_ROOT, file), "utf8");
+    if (isSource(file)) {
+      const result = lintSource(file, text);
+      problems.push(...result.problems);
+      exempt.push(...result.exempt);
+    } else {
+      for (const rule of hyperdriveSqlProblems(text)) problems.push(`${file}:1: ${rule}`);
+    }
   }
   return { problems, exempt };
+}
+
+/** Lints every file in workerSqlFiles(). */
+export function lintWorkerSql(): { problems: string[]; exempt: string[] } {
+  return lintFiles(workerSqlFiles());
 }

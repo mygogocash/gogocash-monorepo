@@ -1,0 +1,5 @@
+/* Test data for test/hyperdrive-sql.spec.ts (program §4, A1.9). Wrangler bundles a .bin import as
+   Data, which the lint cannot read, so the walk refuses it instead of dropping it. */
+import PAYLOAD from "./payload.bin";
+
+export default PAYLOAD;

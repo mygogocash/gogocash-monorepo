@@ -8,7 +8,9 @@ import { W1_PUBLIC_READS, w1PublicReadsSql } from "../../db/src/ddl/w1-public-re
 import { W1_READS, w1ReadsSql } from "../../db/src/ddl/w1-reads.ts";
 import {
   HYPERDRIVE_SQL_RULES,
+  closureOf,
   hyperdriveSqlProblems,
+  lintFiles,
   lintSource,
   lintWorkerSql,
   sqlLiterals,
@@ -174,5 +176,26 @@ describe("today's Worker SQL", () => {
     for (const statement of sent) {
       expect(hyperdriveSqlProblems(statement), statement).toEqual([]);
     }
+  });
+});
+
+// Wrangler 4.146.0 bundles .sql, .txt and .html imports as Text modules (its DEFAULT_MODULE_RULES),
+// so a Worker can send SQL from one. The importers are .txt, so tsc, knip and vitest ignore them.
+describe("a Text module a Worker imports", () => {
+  const FIXTURE_DIR = "packages/workers-kernel/test/fixtures/hyperdrive-sql-import";
+  const IMPORTER = `${FIXTURE_DIR}/importer.ts.txt`;
+  const IMPORTED_SQL = `${FIXTURE_DIR}/reads.sql`;
+  const BINARY_IMPORTER = `${FIXTURE_DIR}/binary-importer.ts.txt`;
+
+  it("is walked into, and its banned statements are reported at line 1", () => {
+    expect(closureOf([IMPORTER])).toEqual([IMPORTED_SQL, IMPORTER].sort());
+    expect(lintFiles(closureOf([IMPORTER]))).toEqual({
+      problems: [`${IMPORTED_SQL}:1: session-set`, `${IMPORTED_SQL}:1: advisory-lock`],
+      exempt: [],
+    });
+  });
+
+  it("refuses an import the lint cannot read, instead of dropping it", () => {
+    expect(() => closureOf([BINARY_IMPORTER])).toThrow(`${BINARY_IMPORTER}: cannot lint ./payload.bin`);
   });
 });
