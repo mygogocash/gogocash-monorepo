@@ -6,9 +6,12 @@
 // those options, so each branch is the one qs takes. test/http/qs-parse.spec.ts
 // compares it with the real qs over the design's corpus and seeded strings.
 //
-// Two deliberate differences from the library, neither visible in a result: the
+// Three deliberate differences from the library, none visible in a result: the
 // overflow mark qs keeps in a module-level side channel is a WeakMap per call,
-// and a `__proto__` key is only ever written with defineProperty, never [[Set]].
+// a `__proto__` key is only ever written with defineProperty, never [[Set]], and
+// intermediate arrays store only populated indices. Allocating their holes
+// before compacting lets a sub-256 KiB form occupy hundreds of MiB. The final
+// compaction returns ordinary dense arrays, in qs's numeric-index order.
 
 /** Depth of the bracket groups in one key (body-parser's depth option). */
 const DEPTH = 32;
@@ -27,6 +30,37 @@ type Options = {
 const hasOwn = (target: object, key: PropertyKey): boolean => Object.prototype.hasOwnProperty.call(target, key);
 
 const isObjectLike = (value: unknown): value is object => typeof value === "object" && value !== null;
+
+/** A qs array before compact(): its logical length and populated indices, without allocating holes. */
+class SparseArray {
+  readonly values = new Map<number, unknown>();
+  length = 0;
+
+  set(index: number, value: unknown): void {
+    this.values.set(index, value);
+    this.length = Math.max(this.length, index + 1);
+  }
+
+  /** Array iteration and Object.keys visit numeric indices in ascending order, regardless of insertion order. */
+  entries(): Array<[number, unknown]> {
+    return [...this.values].sort((a, b) => a[0] - b[0]);
+  }
+}
+
+/** Array.concat's one-level spread, including logical holes and trailing length. */
+function concat(a: unknown, b: unknown): SparseArray {
+  const result = new SparseArray();
+  for (const value of [a, b]) {
+    if (value instanceof SparseArray) {
+      const offset = result.length;
+      for (const [index, item] of value.values) result.set(offset + index, item);
+      result.length = offset + value.length;
+    } else {
+      result.set(result.length, value);
+    }
+  }
+  return result;
+}
 
 function markOverflow<T extends object>(obj: T, maxIndex: number, options: Options): T {
   options.overflow.set(obj, maxIndex);
@@ -68,10 +102,10 @@ function decode(text: string, charset: Charset): string {
 }
 
 /** utils.arrayToObject: the defined items by index, in a plain object. */
-function arrayToObject(source: readonly unknown[]): Record<string, unknown> {
+function arrayToObject(source: SparseArray): Record<string, unknown> {
   const obj: Record<string, unknown> = {};
-  for (let index = 0; index < source.length; index++) {
-    if (source[index] !== undefined) obj[index] = source[index];
+  for (const [index, value] of source.entries()) {
+    if (value !== undefined) obj[index] = value;
   }
   return obj;
 }
@@ -79,17 +113,18 @@ function arrayToObject(source: readonly unknown[]): Record<string, unknown> {
 /** utils.combine: a's items with b's added; past arrayLimit, an overflow object that holds them by index. */
 function combine(a: unknown, b: unknown, options: Options): unknown {
   if (isOverflow(a, options)) {
-    const values: unknown[] = Array.isArray(b) ? b : [b];
     const target = a as Record<number, unknown>;
     let newIndex = getMaxIndex(a, options);
-    for (const value of values) {
+    // Array's value iterator includes holes as undefined, unlike forEach and concat.
+    const length = b instanceof SparseArray ? b.length : 1;
+    for (let index = 0; index < length; index++) {
       newIndex += 1;
-      target[newIndex] = value;
+      target[newIndex] = b instanceof SparseArray ? b.values.get(index) : b;
     }
     setMaxIndex(a, newIndex, options);
     return a;
   }
-  const result = ([] as unknown[]).concat(a, b);
+  const result = concat(a, b);
   if (result.length > options.arrayLimit) {
     return markOverflow(arrayToObject(result), result.length - 1, options);
   }
@@ -100,22 +135,22 @@ function combine(a: unknown, b: unknown, options: Options): unknown {
 function merge(target: unknown, source: unknown, options: Options): unknown {
   if (!source) return target;
   if (typeof source !== "object" && typeof source !== "function") {
-    if (Array.isArray(target)) {
+    if (target instanceof SparseArray) {
       const nextIndex = target.length;
       if (nextIndex >= options.arrayLimit) {
-        return markOverflow(arrayToObject(target.concat([source])), nextIndex, options);
+        return markOverflow(arrayToObject(concat(target, source)), nextIndex, options);
       }
-      target[nextIndex] = source;
+      target.set(nextIndex, source);
     } else if (target && typeof target === "object") {
       if (isOverflow(target, options)) {
         const newIndex = getMaxIndex(target, options) + 1;
         (target as Record<number, unknown>)[newIndex] = source;
         setMaxIndex(target, newIndex, options);
       } else {
-        return [target, source];
+        return concat(target, source);
       }
     } else {
-      return [target, source];
+      return concat(target, source);
     }
     return target;
   }
@@ -129,7 +164,7 @@ function merge(target: unknown, source: unknown, options: Options): unknown {
       }
       return markOverflow(result, getMaxIndex(source, options) + 1, options);
     }
-    const combined = [target].concat(source as unknown[]);
+    const combined = concat(target, source);
     if (combined.length > options.arrayLimit) {
       return markOverflow(arrayToObject(combined), combined.length - 1, options);
     }
@@ -137,30 +172,31 @@ function merge(target: unknown, source: unknown, options: Options): unknown {
   }
 
   let mergeTarget: unknown = target;
-  if (Array.isArray(target) && !Array.isArray(source)) mergeTarget = arrayToObject(target);
-  if (Array.isArray(target) && Array.isArray(source)) {
-    source.forEach((item: unknown, index: number) => {
-      if (hasOwn(target, index)) {
-        const targetItem = target[index];
+  if (target instanceof SparseArray && !(source instanceof SparseArray)) mergeTarget = arrayToObject(target);
+  if (target instanceof SparseArray && source instanceof SparseArray) {
+    for (const [index, item] of source.entries()) {
+      if (target.values.has(index)) {
+        const targetItem = target.values.get(index);
         if (targetItem && typeof targetItem === "object" && item && typeof item === "object") {
-          target[index] = merge(targetItem, item, options);
+          target.set(index, merge(targetItem, item, options));
         } else {
-          target[target.length] = item;
+          target.set(target.length, item);
         }
       } else {
-        target[index] = item;
+        target.set(index, item);
       }
-    });
+    }
     if (target.length > options.arrayLimit) {
       return markOverflow(arrayToObject(target), target.length - 1, options);
     }
     return target;
   }
 
-  const sourceRecord = source as Record<string, unknown>;
-  return Object.keys(sourceRecord).reduce<unknown>((acc, key) => {
+  const sourceEntries: Array<[string, unknown]> = source instanceof SparseArray
+    ? source.entries().map(([index, value]) => [String(index), value])
+    : Object.entries(source);
+  return sourceEntries.reduce<unknown>((acc, [key, value]) => {
     const accRecord = acc as Record<string, unknown>;
-    const value = sourceRecord[key];
     if (hasOwn(accRecord, key)) {
       setProperty(accRecord, key, merge(accRecord[key], value, options));
     } else {
@@ -181,10 +217,10 @@ function merge(target: unknown, source: unknown, options: Options): unknown {
 
 /** utils.compact: every array with its undefined items removed, at any depth. Objects are kept, and their values compacted in place. */
 function compact(value: unknown): unknown {
-  if (Array.isArray(value)) {
+  if (value instanceof SparseArray) {
     const compacted: unknown[] = [];
-    for (let index = 0; index < value.length; index++) {
-      if (value[index] !== undefined) compacted[compacted.length] = compact(value[index]);
+    for (const [, item] of value.entries()) {
+      if (item !== undefined) compacted[compacted.length] = compact(item);
     }
     return compacted;
   }
@@ -272,15 +308,15 @@ function parseObject(chain: readonly string[], value: unknown, options: Options)
     const root = chain[i] ?? "";
     let obj: unknown;
     if (root === "[]") {
-      obj = isOverflow(leaf, options) ? leaf : combine([], leaf, options);
+      obj = isOverflow(leaf, options) ? leaf : combine(new SparseArray(), leaf, options);
     } else {
       obj = {};
       const cleanRoot = root.charAt(0) === "[" && root.charAt(root.length - 1) === "]" ? root.slice(1, -1) : root;
       const index = Number.parseInt(cleanRoot, 10);
       const isValidArrayIndex = !Number.isNaN(index) && root !== cleanRoot && String(index) === cleanRoot && index >= 0;
       if (isValidArrayIndex && index < options.arrayLimit) {
-        const array: unknown[] = [];
-        array[index] = leaf;
+        const array = new SparseArray();
+        array.set(index, leaf);
         obj = array;
       } else if (isValidArrayIndex) {
         const overflowObj: Record<string, unknown> = {};
