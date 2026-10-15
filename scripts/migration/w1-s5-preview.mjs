@@ -13,6 +13,9 @@ import { fileURLToPath } from "node:url";
 
 import { PlanError, SUBCOMMANDS, buildPlan, readRepoFile, renderPlan } from "./w1-s5/plan.mjs";
 import { SqlTextError } from "./w1-s5/sqltext.mjs";
+import { CredentialError, parseConnectionString, readCredential } from "./w1-s5/credential.mjs";
+import * as defaultRunners from "./w1-s5/runners.mjs";
+import { readFileSync } from "node:fs";
 
 const HEX16 = /^[0-9a-f]{16}$/;
 const PRODUCTION = /prod/i;
@@ -126,10 +129,39 @@ function runPlan(parsed, io) {
   return 0;
 }
 
+/** A credential refusal exits 2; a missing precondition (the Keychain item) exits 4. Never prints input. */
+function reportCredentialError(error, io) {
+  if (error.exitCode === 4) {
+    io.err(`w1-s5: precondition: ${error.detail}`);
+    return 4;
+  }
+  const detail = [error.detail, error.hint].filter((part) => part !== "").join(": ");
+  io.err(`w1-s5: refused: ${error.code}${detail === "" ? "" : `: ${detail}`}`);
+  return 2;
+}
+
+function runFingerprint(parsed, io, runners) {
+  let credential;
+  try {
+    const text = readCredential({ connStdin: parsed.bools.has("--conn-stdin"), io, runners });
+    credential = parseConnectionString(text);
+  } catch (error) {
+    if (error instanceof CredentialError) return reportCredentialError(error, io);
+    throw error;
+  }
+  io.out(`w1-s5: target_fingerprint: ${credential.fingerprint}`);
+  io.out(`w1-s5: user: ${credential.user}`);
+  io.out(`w1-s5: port: ${credential.port}`);
+  io.out(`w1-s5: database: ${credential.database}`);
+  return 0;
+}
+
 const processIo = () => ({
   out: (line) => console.log(line),
   err: (line) => console.error(line),
   env: process.env,
+  isTTY: process.stdin.isTTY === true,
+  stdin: () => readFileSync(0, "utf8"),
 });
 
 /** The CLI's entry. Resolves to the exit code; the caller sets it. */
@@ -144,8 +176,9 @@ export async function main(argv, io = processIo(), runners = {}) {
     }
     throw error;
   }
-  void runners;
+  const resolved = { ...defaultRunners, ...runners };
   if (parsed.subcommand === "plan") return runPlan(parsed, io);
+  if (parsed.subcommand === "fingerprint") return runFingerprint(parsed, io, resolved);
   io.err(`w1-s5: ${parsed.subcommand} is not available in this build`);
   return 2;
 }
