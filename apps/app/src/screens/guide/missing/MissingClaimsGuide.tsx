@@ -98,7 +98,7 @@ export function MissingClaimsGuide(props: MissingClaimsGuideProps) {
                   onPress={() => props.onFilter(option.value)}
                   style={[styles.chip, on ? styles.chipOn : null]}
                 >
-                  <GText bold={on} color={on ? GUIDE.greenText : GUIDE.ink} size={14}>
+                  <GText bold={on} color={on ? GUIDE.green : GUIDE.ink} size={14}>
                     {tc(option.label)}
                   </GText>
                 </Pressable>
@@ -243,7 +243,7 @@ function DetailsSheet({
         style={({ pressed }) => [styles.chat, pressed ? styles.pressed : null]}
         testID="missing-guide-chat"
       >
-        <MessageCircle color={GUIDE.greenText} size={20} weight="fill" />
+        <MessageCircle color={GUIDE.ink} size={20} weight="fill" />
         <GText bold size={14}>
           {tc("Chat with us about this claim")}
         </GText>

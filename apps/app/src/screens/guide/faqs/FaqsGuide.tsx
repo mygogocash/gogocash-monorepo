@@ -125,7 +125,7 @@ export function FaqsGuide(props: FaqsGuideProps) {
                     onPress={() => setFilter(id)}
                     style={[styles.chip, on ? styles.chipOn : null]}
                   >
-                    <GText bold={on} color={on ? GUIDE.greenText : GUIDE.ink} size={14}>
+                    <GText bold={on} color={on ? GUIDE.green : GUIDE.ink} size={14}>
                       {label}
                     </GText>
                   </Pressable>

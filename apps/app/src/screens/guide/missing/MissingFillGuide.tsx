@@ -86,7 +86,7 @@ export type MissingFillGuideProps = {
 };
 
 /** The rules frame's edge (owner asked for the frame to stand out, 2026-10-14). */
-const RULES_EDGE = "#BFE6D6";
+const RULES_EDGE = "#B8F2E5"; // brand mint (owner: only brand greens on the designed pages, 2026-10-15)
 
 /**
  * Missing orders, page 1 as picked (owner, 2026-10-14; photos 3 to a row,
@@ -305,7 +305,7 @@ function RulesFrame({ onPress }: { onPress(): void }) {
       style={styles.rules}
       testID="missing-guide-rules-frame"
     >
-      <MissingDisc background={GUIDE.white} color={GUIDE.greenText} icon={Info} />
+      <MissingDisc background={GUIDE.white} color={GUIDE.green} icon={Info} />
       <View style={missingStyles.words}>
         <GText bold size={16}>
           {tc("Before you submit")}

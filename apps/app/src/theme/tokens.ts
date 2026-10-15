@@ -114,4 +114,12 @@ export const shadows = {
     shadowOpacity: 0.05,
     shadowRadius: 16,
   },
+  // Phones only: the soft deep-green edge round a white icon on the design guide's
+  // main button. Web draws the same edge as a CSS drop-shadow filter instead.
+  buttonIconEdge: {
+    shadowColor: "rgba(0, 93, 70, 0.48)",
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 1,
+    shadowRadius: 1.5,
+  },
 } as const;

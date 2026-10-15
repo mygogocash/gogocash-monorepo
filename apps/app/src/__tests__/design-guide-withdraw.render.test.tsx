@@ -70,6 +70,13 @@ function renderGuide(overrides: Partial<WithdrawGuideProps> = {}) {
   return { value, view };
 }
 
+/** Hex → the channel list a computed colour reports (react-native-web writes rgb() or rgba(…, 1.00)). */
+const rgb = (hex: string) => {
+  const n = parseInt(hex.slice(1), 16);
+  return `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`;
+};
+const channels = (css: string) => (css.match(/[\d.]+/g) ?? []).slice(0, 3).map((v) => String(Math.round(Number(v)))).join(",");
+
 describe("Withdraw · design B · fill", () => {
   it("fill > given the page > shows back, the title, the rules button and no bottom bar", () => {
     const { value } = renderGuide();
@@ -101,6 +108,12 @@ describe("Withdraw · design B · fill", () => {
     renderGuide();
     expect(screen.getByRole("button", { name: "฿500" }).getAttribute("aria-selected")).toBe("true");
     expect(screen.getByRole("button", { name: "฿100" }).getAttribute("aria-selected")).toBe("false");
+  });
+
+  it("fill > given the picked quick amount on its mint fill > its words are the Home menu icon green #00AA80 (owner, 2026-10-15)", () => {
+    renderGuide();
+    const picked = within(screen.getByRole("button", { name: "฿500" })).getByText("฿500");
+    expect(channels(getComputedStyle(picked).color)).toBe(rgb("#00AA80"));
   });
 
   it("fill > given an amount above the balance > says so under the box", () => {

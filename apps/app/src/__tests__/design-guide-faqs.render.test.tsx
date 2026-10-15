@@ -45,6 +45,15 @@ const show = (overrides: Partial<FaqsGuideProps> = {}) => {
 
 const question = (text: string) => screen.getByRole("button", { name: text });
 
+/** Words on a pale mint chip take the Home menu icon green (owner, 2026-10-15). */
+const HOME_ICON_GREEN = "#00AA80";
+/** Hex → the channel list a computed colour reports (react-native-web writes rgb() or rgba(…, 1.00)). */
+const rgb = (hex: string) => {
+  const n = parseInt(hex.slice(1), 16);
+  return `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`;
+};
+const channels = (css: string) => (css.match(/[\d.]+/g) ?? []).slice(0, 3).map((v) => String(Math.round(Number(v)))).join(",");
+
 describe("FAQs guide · page", () => {
   it("page > the title, a search box and a button per topic", () => {
     show();
@@ -84,6 +93,11 @@ describe("FAQs guide · page", () => {
     expect(screen.getAllByTestId(/^faqs-guide-question-/)).toHaveLength(3);
     fireEvent.click(within(chips).getByRole("button", { name: "All" }));
     expect(screen.getAllByTestId(/^faqs-guide-question-/)).toHaveLength(10);
+  });
+
+  it("topics > given the picked topic on its mint fill > its words are the Home menu icon green #00AA80 (owner, 2026-10-15)", () => {
+    show();
+    expect(channels(getComputedStyle(within(screen.getByTestId("faqs-guide-chips")).getByText("All")).color)).toBe(rgb(HOME_ICON_GREEN));
   });
 
   it("topics > given the page was opened on one topic > that topic is selected", () => {

@@ -225,7 +225,7 @@ export function BrandGuideBody({ cover, coupons, dock, isAuthed, onShare, onShop
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
             {topRate ? (
               <Chip tone="rate">
-                <GText bold color={GUIDE.greenText} size={14}>
+                <GText bold color={GUIDE.green} size={14}>
                   {tc("Up to {rate} cashback", { rate: topRate })}
                 </GText>
               </Chip>

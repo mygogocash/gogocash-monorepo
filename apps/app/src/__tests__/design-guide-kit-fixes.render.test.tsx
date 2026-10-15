@@ -1,5 +1,5 @@
 import { createElement, forwardRef } from "react";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 // designMix.ts reads EXPO_PUBLIC_DESIGN_MIX on use, and only in a dev build.
@@ -34,8 +34,24 @@ vi.mock("react-native", async () => {
   return { ...actual, Pressable };
 });
 
+// The icon stub drops colour; this probe writes the copy icon's colour onto the element.
+vi.mock("@mobile/theme/icons", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@mobile/theme/icons")>();
+  const { View } = await vi.importActual<typeof import("react-native")>("react-native");
+  const Copy = (props: { color?: string }) => createElement(View as never, { dataSet: { color: props.color }, testID: "icon-copy" });
+  return { ...actual, Copy };
+});
+
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
-import { GuideSegmented } from "@mobile/design/guide/GuideBlocks";
+import { GuideCopyPill, GuidePill, GuideSegmented } from "@mobile/design/guide/GuideBlocks";
+import { View } from "react-native";
+
+/** Hex → the channel list a computed colour reports (react-native-web writes rgb() or rgba(…, 1.00)). */
+const rgb = (hex: string) => {
+  const n = parseInt(hex.slice(1), 16);
+  return `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`;
+};
+const channels = (css: string) => (css.match(/[\d.]+/g) ?? []).slice(0, 3).map((v) => String(Math.round(Number(v)))).join(",");
 
 /** The touch area each side gets beyond the drawn box (a number means every side). */
 const slopOf = (el: HTMLElement) => {
@@ -68,5 +84,20 @@ describe("design guide kit fixes (preview bug sweep, 2026-10-09)", () => {
       expect(36 + slop.top + slop.bottom).toBeGreaterThanOrEqual(44);
       expect(slop.left + slop.right).toBe(0);
     }
+  });
+
+  it("copy pill > given its mint fill > the copy icon and the words are the Home menu icon green #00AA80 (owner, 2026-10-15)", () => {
+    render(createElement(GuideCopyPill, { value: "WD-1234" }));
+    const pill = screen.getByRole("button", { name: "Copy WD-1234" });
+    expect(within(pill).getByTestId("icon-copy").getAttribute("data-color")).toBe("#00AA80");
+    expect(channels(getComputedStyle(within(pill).getByText("Copy")).color)).toBe(rgb("#00AA80"));
+  });
+
+  it("month pill > given its leading icon beside the Ink words > the icon is Ink too (owner, 2026-10-15: one colour per button)", () => {
+    const Calendar = (props: { color?: string }) => createElement(View as never, { dataSet: { color: props.color }, testID: "icon-month" });
+    render(createElement(GuidePill, { icon: Calendar as never, label: "October 2026", onPress: () => {} }));
+    const words = channels(getComputedStyle(screen.getByText("October 2026")).color);
+    expect(words).toBe(rgb("#1F2421"));
+    expect(rgb(screen.getByTestId("icon-month").getAttribute("data-color") ?? "#000000")).toBe(words);
   });
 });

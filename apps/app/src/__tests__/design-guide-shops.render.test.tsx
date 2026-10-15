@@ -23,6 +23,22 @@ vi.mock("@mobile/account/useSavedItems", () => ({
   },
 }));
 
+// The icon stub drops colour; this one writes it onto the element.
+vi.mock("@mobile/theme/icons", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@mobile/theme/icons")>();
+  const { View } = await vi.importActual<typeof import("react-native")>("react-native");
+  const Storefront = (props: { color?: string }) => createElement(View as never, { dataSet: { color: props.color }, testID: "icon-storefront" });
+  const ArrowsDownUp = (props: { color?: string }) => createElement(View as never, { dataSet: { color: props.color }, testID: "icon-sort" });
+  return { ...actual, ArrowsDownUp, Storefront };
+});
+
+/** Hex → the channel list a computed colour reports (react-native-web writes rgb() or rgba(…, 1.00)). */
+const rgb = (hex: string) => {
+  const n = parseInt(hex.slice(1), 16);
+  return `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`;
+};
+const channels = (css: string) => (css.match(/[\d.]+/g) ?? []).slice(0, 3).map((v) => String(Math.round(Number(v)))).join(",");
+
 import { ShopsGuide, type ShopsGuideProps } from "@mobile/screens/guide/shops/ShopsGuide";
 import type { ShopDirectoryStore } from "@mobile/screens/discovery/discoveryTypes";
 import { webShopDirectory } from "@mobile/design/webDesignParity";
@@ -84,6 +100,15 @@ describe("All shops · design C", () => {
     expect(screen.getByTestId("shops-category-All").getAttribute("aria-selected")).toBe("true");
     expect(screen.getByTestId("shops-sort-button").textContent).toContain("Highest Cashback");
     expect(screen.getByText("4 shops")).toBeTruthy();
+  });
+
+  it("sort button > given its leading icon beside the Ink words > the icon is Ink too (owner, 2026-10-15: one colour per button)", () => {
+    renderGuide();
+
+    const sort = screen.getByTestId("shops-sort-button");
+    const words = channels(getComputedStyle(within(sort).getByText("Highest Cashback")).color);
+    expect(words).toBe(rgb("#1F2421"));
+    expect(rgb(within(sort).getByTestId("icon-sort").getAttribute("data-color") ?? "#000000")).toBe(words);
   });
 
   it("tiles > given shops > three a row: logo, heart, name and 'Cashback up to' with the rate, opening the shop", () => {
@@ -189,6 +214,12 @@ describe("All shops · design C", () => {
 
     expect(screen.getByText("No shops match those filters.")).toBeTruthy();
     expect(screen.getByText("Try another search, category, or shop type.")).toBeTruthy();
+  });
+
+  it("nothing found > given the mint disc > its shop icon is the Home menu icon green #00AA80 (owner, 2026-10-15)", () => {
+    renderGuide({ count: "0 shops", stores: [] });
+
+    expect(screen.getByTestId("icon-storefront").getAttribute("data-color")).toBe("#00AA80");
   });
 
   it("loading > given the shops on their way > loading, not nothing-found", () => {

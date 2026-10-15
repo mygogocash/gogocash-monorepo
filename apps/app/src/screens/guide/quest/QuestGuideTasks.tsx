@@ -11,7 +11,7 @@ import { useGuideCopiedFlag } from "@mobile/design/guide/GuideBlocks";
 import { GuideSection } from "@mobile/design/guide/GuideControls";
 import { GuideGradientFill } from "@mobile/design/guide/GuideGradient";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE, GUIDE_DARK_CARD_STOPS, GUIDE_ROUND, GUIDE_SOFT_CARD_STOPS } from "@mobile/design/guide/guideTokens";
+import { GUIDE, guideButtonIcon, guideButtonWords, GUIDE_DARK_CARD_STOPS, GUIDE_ROUND, GUIDE_SOFT_CARD_STOPS } from "@mobile/design/guide/guideTokens";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { copyToClipboard } from "@mobile/lib/clipboard";
 import { Check, CheckCircle, CoinVertical, Copy, Export, Info, PlayCircle } from "@mobile/theme/icons";
@@ -133,7 +133,7 @@ function TaskRow({ last, onGo, task }: { last: boolean; onGo: (task: QuestGuideT
           onPress={() => onGo(task)}
           style={({ pressed }) => ({
             alignItems: "center",
-            backgroundColor: pressed ? GUIDE.greenPressed : GUIDE.greenText,
+            backgroundColor: pressed ? GUIDE.greenPressed : GUIDE.button,
             borderRadius: GUIDE_ROUND,
             flexShrink: 0,
             height: 32,
@@ -141,7 +141,7 @@ function TaskRow({ last, onGo, task }: { last: boolean; onGo: (task: QuestGuideT
             paddingHorizontal: 16,
           })}
         >
-          <GText bold color={GUIDE.white} size={14}>
+          <GText bold color={GUIDE.white} size={14} style={guideButtonWords()}>
             {goLabel}
           </GText>
         </Pressable>
@@ -266,7 +266,7 @@ function InviteCard({ sampleFaces }: { sampleFaces: boolean }) {
           }}
           style={({ pressed }) => ({
             alignItems: "center",
-            backgroundColor: pressed ? GUIDE.greenPressed : GUIDE.greenText,
+            backgroundColor: pressed ? GUIDE.greenPressed : GUIDE.button,
             borderRadius: GUIDE_ROUND,
             flex: 1,
             flexDirection: "row",
@@ -275,8 +275,10 @@ function InviteCard({ sampleFaces }: { sampleFaces: boolean }) {
             justifyContent: "center",
           })}
         >
-          <Export color={GUIDE.white} size={20} />
-          <GText bold color={GUIDE.white} size={14}>
+          <View style={guideButtonIcon()}>
+            <Export color={GUIDE.white} size={20} />
+          </View>
+          <GText bold color={GUIDE.white} size={14} style={guideButtonWords()}>
             {tc("Share link")}
           </GText>
         </Pressable>

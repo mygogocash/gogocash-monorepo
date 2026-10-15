@@ -56,7 +56,7 @@ export function QuestHowBand({ endLabel, progress, startLabel }: { endLabel: str
 type WayTag = { label: string; tone: "amber" | "grey" | "green" };
 const TAG_COLORS = {
   amber: { bg: GUIDE.amberBg, words: GUIDE.amber },
-  green: { bg: GUIDE.tint, words: GUIDE.greenText },
+  green: { bg: GUIDE.tint, words: GUIDE.green },
   grey: { bg: GUIDE.surface, words: GUIDE.ink2 },
 } as const;
 

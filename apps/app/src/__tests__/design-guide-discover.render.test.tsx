@@ -55,6 +55,13 @@ function renderGuide(overrides: Partial<DiscoverGuideProps> = {}) {
   return value;
 }
 
+/** Hex → the channel list a computed colour reports (react-native-web writes rgb() or rgba(…, 1.00)). */
+const rgb = (hex: string) => {
+  const n = parseInt(hex.slice(1), 16);
+  return `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`;
+};
+const channels = (css: string) => (css.match(/[\d.]+/g) ?? []).slice(0, 3).map((v) => String(Math.round(Number(v)))).join(",");
+
 describe("DiscoverGuide · layout 1", () => {
   it("frame > given the page > shows the title, search, category chips, sort and count", () => {
     renderGuide();
@@ -103,6 +110,13 @@ describe("DiscoverGuide · layout 1", () => {
     for (const rate of screen.getAllByTestId("discover-card-rate")) {
       expect(rate.textContent).toMatch(/^Cashback up to [\d.]+%$/);
     }
+  });
+
+  it("card > given the rate pill's mint fill > its words are the Home menu icon green #00AA80 (owner, 2026-10-15)", () => {
+    renderGuide();
+
+    const rate = within(screen.getByTestId("discover-card-earbuds")).getByTestId("discover-card-rate");
+    expect(channels(getComputedStyle(rate).color)).toBe(rgb("#00AA80"));
   });
 
   it("card > given a product > opens its shop's page", () => {

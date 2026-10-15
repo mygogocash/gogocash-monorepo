@@ -34,7 +34,7 @@ import {
 } from "@mobile/design/guide/GuideControls";
 import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
+import { GUIDE, guideButtonWords, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
 import { webLineOfficialFab } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useSessionAppChrome } from "@mobile/navigation/appChrome";
@@ -238,7 +238,7 @@ function WalletMonthSheet({
               onPress={() => setMonth(m)}
               style={{
                 alignItems: "center",
-                backgroundColor: on ? GUIDE.greenText : GUIDE.surface,
+                backgroundColor: on ? GUIDE.button : GUIDE.surface,
                 borderRadius: 12,
                 height: 44,
                 justifyContent: "center",
@@ -251,6 +251,7 @@ function WalletMonthSheet({
                 bold={on}
                 color={on ? GUIDE.white : future ? GUIDE.ink3 : GUIDE.ink}
                 size={14}
+                style={on ? guideButtonWords() : undefined}
               >
                 {walletMonthShort(m, locale)}
               </GText>

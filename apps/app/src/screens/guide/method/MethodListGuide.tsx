@@ -116,7 +116,7 @@ function MethodRow({ last, method, onOpen }: { last: boolean; method: PayoutMeth
           </GText>
           {method.isDefault ? (
             <View style={styles.tag}>
-              <GText bold color={GUIDE.greenText} size={12}>
+              <GText bold color={GUIDE.green} size={12}>
                 {tc("Default")}
               </GText>
             </View>
@@ -136,7 +136,7 @@ function EmptyMethods() {
   return (
     <View style={styles.empty} testID="method-list-empty">
       <View style={styles.emptyDisc}>
-        <Landmark color={GUIDE.greenText} size={36} />
+        <Landmark color={GUIDE.green} size={36} />
       </View>
       <GText bold size={20} style={styles.center}>
         {tc(webWithdrawMethodPage.emptyLine1)}

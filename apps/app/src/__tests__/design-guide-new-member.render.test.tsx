@@ -13,7 +13,21 @@ vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
 }));
 
+// The icon stub drops colour; these probes write each icon's name and colour onto the element.
+vi.mock("@mobile/theme/icons", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@mobile/theme/icons")>();
+  const { View } = await import("react-native");
+  const probe = (icon: string) =>
+    function IconProbe({ color }: { color?: string }) {
+      return createElement(View as never, { dataSet: { color, icon } });
+    };
+  return { ...actual, User: probe("User"), Wallet: probe("Wallet") };
+});
+
 import { NewMemberGuide } from "@mobile/screens/guide/newMember/NewMemberGuide";
+
+/** Icons on a soft disc match the Home menu icons (owner, 2026-10-15). */
+const HOME_MENU_ICON_GREEN = "#00AA80";
 
 type Props = Parameters<typeof NewMemberGuide>[0];
 
@@ -55,6 +69,17 @@ describe("New member · design A", () => {
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Start shopping" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Skip" })).toBeTruthy();
+  });
+
+  it("disc icon > given no photo yet > the person and the payout wallet on their soft tiles are the Home menu icon green", () => {
+    renderPage();
+
+    const color = (icon: string) =>
+      document
+        .querySelector(`[data-icon="${icon}"]`)
+        ?.getAttribute("data-color");
+    expect(color("User")).toBe(HOME_MENU_ICON_GREEN);
+    expect(color("Wallet")).toBe(HOME_MENU_ICON_GREEN);
   });
 
   it("photo > given a saved photo > the badge is a pencil", () => {

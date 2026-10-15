@@ -89,7 +89,7 @@ function FormStep({ view }: { view: Extract<ResetLinkView, { state: "form" }> })
   return (
     <>
       <Disc>
-        <Lock color={GUIDE.greenText} size={28} />
+        <Lock color={GUIDE.green} size={28} />
       </Disc>
       <GText accessibilityRole="header" bold size={22} style={styles.centre}>
         {tc("Reset your password")}
@@ -152,7 +152,7 @@ function DoneStep({ onSignIn }: { onSignIn(): void }) {
   return (
     <>
       <Disc>
-        <CheckCircle color={GUIDE.greenText} size={28} />
+        <CheckCircle color={GUIDE.green} size={28} />
       </Disc>
       <GText accessibilityRole="header" bold size={22} style={styles.centre}>
         {tc("Password updated")}
@@ -179,7 +179,7 @@ function DeadStep({ view }: { view: Extract<ResetLinkView, { state: "dead" }> })
   return (
     <>
       <Disc top={32}>
-        <Lock color={GUIDE.greenText} size={28} />
+        <Lock color={GUIDE.green} size={28} />
       </Disc>
       <GText accessibilityRole="header" bold size={20} style={styles.centre}>
         {tc("This link has expired or was already used")}

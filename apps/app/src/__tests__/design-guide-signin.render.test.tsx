@@ -76,6 +76,18 @@ vi.mock("@mobile/navigation/CustomerMenuScreen", () => ({
     createElement("div", { "data-testid": "menu-wrapper" }, children),
 }));
 
+// The icon stub drops colour; this probe writes the code step's chat icon colour onto the element.
+vi.mock("@mobile/theme/icons", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@mobile/theme/icons")>();
+  const { View } = await import("react-native");
+  function ChatCircleDots({ color }: { color?: string }) {
+    return createElement(View as never, {
+      dataSet: { color, icon: "ChatCircleDots" },
+    });
+  }
+  return { ...actual, ChatCircleDots };
+});
+
 import { resetPendingAgeAttestationForTests } from "@mobile/auth/pendingAgeAttestation";
 import { webAuthPage } from "@mobile/design/webDesignParity";
 import { ToastContext } from "@mobile/hooks/useToast";
@@ -340,6 +352,15 @@ describe("Sign in · design B (2 ticks on a sheet)", () => {
     );
     expect(screen.queryByText("Other ways to sign in")).toBeNull();
     expect(screen.queryByTestId("mock-bottom-nav")).toBeNull();
+  });
+
+  it("code > given the code page > the chat icon on its disc is the Home menu icon green #00AA80", () => {
+    reachCodeStep();
+
+    const icon = screen
+      .getByTestId("guide-signin-code-screen")
+      .querySelector('[data-icon="ChatCircleDots"]');
+    expect(icon?.getAttribute("data-color")).toBe("#00AA80");
   });
 
   it("code > given a wrong full code > shows the wrong-code message", () => {

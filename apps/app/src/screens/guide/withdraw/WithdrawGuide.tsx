@@ -435,7 +435,7 @@ function Chip({ label, onPress, selected }: { label: string; onPress: () => void
   return (
     <Pressable accessibilityLabel={label} accessibilityRole="button" aria-selected={selected} onPress={onPress} style={styles.chipHit}>
       <View style={[styles.chip, selected ? styles.chipOn : null]}>
-        <GText bold={selected} color={selected ? GUIDE.greenText : GUIDE.ink} size={14}>
+        <GText bold={selected} color={selected ? GUIDE.green : GUIDE.ink} size={14}>
           {label}
         </GText>
       </View>

@@ -60,9 +60,9 @@ export function SignInResetStep({
       </View>
       <View style={styles.disc}>
         {sent ? (
-          <Mail color={GUIDE.greenText} size={28} />
+          <Mail color={GUIDE.green} size={28} />
         ) : (
-          <Lock color={GUIDE.greenText} size={28} />
+          <Lock color={GUIDE.green} size={28} />
         )}
       </View>
       {sent ? (

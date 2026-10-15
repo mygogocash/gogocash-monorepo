@@ -13,6 +13,16 @@ vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
 }));
 
+// The icon stub drops colour; this probe writes the bank icon's colour onto the element.
+vi.mock("@mobile/theme/icons", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@mobile/theme/icons")>();
+  const { View } = await import("react-native");
+  function Landmark({ color }: { color?: string }) {
+    return createElement(View as never, { dataSet: { color, icon: "Landmark" } });
+  }
+  return { ...actual, Landmark };
+});
+
 import { MethodListGuide, type MethodListGuideProps } from "@mobile/screens/guide/method/MethodListGuide";
 import type { PayoutMethod } from "@mobile/withdraw/payoutMethodModel";
 
@@ -47,6 +57,13 @@ function renderList(overrides: Partial<MethodListGuideProps> = {}) {
   return value;
 }
 
+/** Hex → the channel list a computed colour reports (react-native-web writes rgb() or rgba(…, 1.00)). */
+const rgb = (hex: string) => {
+  const n = parseInt(hex.slice(1), 16);
+  return `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`;
+};
+const channels = (css: string) => (css.match(/[\d.]+/g) ?? []).slice(0, 3).map((v) => String(Math.round(Number(v)))).join(",");
+
 describe("Payout methods · design C", () => {
   it("page > given the page > the back bar names the section and the heading sits beneath", () => {
     const value = renderList();
@@ -80,6 +97,11 @@ describe("Payout methods · design C", () => {
     const kbank = screen.getByRole("button", { name: /Kasikorn Bank, 7890/ });
     expect(within(kbank).getByText("Default")).toBeTruthy();
     expect(screen.getAllByText("Default")).toHaveLength(1);
+  });
+
+  it("list > given the Default tag on its mint fill > its words are the Home menu icon green #00AA80 (owner, 2026-10-15)", () => {
+    renderList();
+    expect(channels(getComputedStyle(screen.getByText("Default")).color)).toBe(rgb("#00AA80"));
   });
 
   it("list > given a tap on a method > opens that method", () => {
@@ -131,6 +153,12 @@ describe("Payout methods · design C", () => {
     expect(screen.queryByTestId("method-list-bank")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Add Methods" }));
     expect(value.onAdd).toHaveBeenCalledTimes(1);
+  });
+
+  it("empty > given nothing saved > the bank icon on the soft disc is the Home menu icon green #00AA80", () => {
+    renderList({ methods: [], status: "empty" });
+    const icon = screen.getByTestId("method-list-empty").querySelector('[data-icon="Landmark"]');
+    expect(icon?.getAttribute("data-color")).toBe("#00AA80");
   });
 
   it("loading > given the methods still loading > shows no groups and no empty page yet", () => {

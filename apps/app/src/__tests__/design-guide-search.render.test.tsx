@@ -18,6 +18,15 @@ vi.mock("expo-router", async () => {
   return { ...actual, useRouter: () => ({ back: vi.fn(), canGoBack: () => true, navigate: vi.fn(), push: vi.fn() }) };
 });
 
+// The icon stub drops colour and size; this one writes them onto the element.
+vi.mock("@mobile/theme/icons", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@mobile/theme/icons")>();
+  const { View } = await vi.importActual<typeof import("react-native")>("react-native");
+  const Search = (props: { color?: string; size?: number }) =>
+    createElement(View as never, { dataSet: { color: props.color, size: String(props.size) }, testID: "icon-search" });
+  return { ...actual, Search };
+});
+
 import { SearchGuide, type SearchGuideProps } from "@mobile/screens/guide/search/SearchGuide";
 
 const item = (brand: string, cashback: string, category?: string) => ({
@@ -174,6 +183,13 @@ describe("Search · after typing (design A)", () => {
     expect(screen.getByText("No matches found")).toBeTruthy();
     expect(screen.getByText("Popular brands")).toBeTruthy();
     expect(screen.getAllByTestId(/^shops-tile-link-/)).toHaveLength(2);
+  });
+
+  it("nothing found > given the empty card's mint disc > its search icon is the Home menu icon green #00AA80 (owner, 2026-10-15)", () => {
+    renderGuide({ query: "slippers" });
+
+    const disc = screen.getAllByTestId("icon-search").find((icon) => icon.getAttribute("data-size") === "28");
+    expect(disc?.getAttribute("data-color")).toBe("#00AA80");
   });
 
   it("loading > given a search in flight > shows today's searching words", () => {

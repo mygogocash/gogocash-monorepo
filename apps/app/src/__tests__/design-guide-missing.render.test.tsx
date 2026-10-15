@@ -24,6 +24,15 @@ vi.mock("react-native", async () => {
 
 vi.mock("@mobile/lib/clipboard", () => ({ copyToClipboard: vi.fn(async () => true) }));
 
+// The icon stub drops colour; this one writes it onto the element.
+vi.mock("@mobile/theme/icons", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@mobile/theme/icons")>();
+  const { View } = await vi.importActual<typeof import("react-native")>("react-native");
+  const Info = (props: { color?: string }) => createElement(View as never, { dataSet: { color: props.color }, testID: "icon-info" });
+  const MessageCircle = (props: { color?: string }) => createElement(View as never, { dataSet: { color: props.color }, testID: "icon-message" });
+  return { ...actual, Info, MessageCircle };
+});
+
 import { ToastProvider } from "@mobile/components/Toast";
 import type { CustomerMissingOrderClaim } from "@mobile/account/missingOrderResource";
 import { copyToClipboard } from "@mobile/lib/clipboard";
@@ -34,6 +43,13 @@ import { MissingSentGuide, type MissingSentGuideProps } from "@mobile/screens/gu
 function withToast(element: ReactElement) {
   return render(createElement(ToastProvider, null, element));
 }
+
+/** Hex → the channel list a computed colour reports (react-native-web writes rgb() or rgba(…, 1.00)). */
+const rgb = (hex: string) => {
+  const n = parseInt(hex.slice(1), 16);
+  return `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`;
+};
+const channels = (css: string) => (css.match(/[\d.]+/g) ?? []).slice(0, 3).map((v) => String(Math.round(Number(v)))).join(",");
 
 function fillProps(overrides: Partial<MissingFillGuideProps> = {}): MissingFillGuideProps {
   return {
@@ -150,6 +166,12 @@ describe("Missing orders guide · fill", () => {
     }
     fireEvent.click(within(sheet).getByRole("button", { name: "Understood" }));
     expect(screen.queryByTestId("missing-guide-rules")).toBeNull();
+  });
+
+  it("rules > given the rules frame's disc > its info icon is the Home menu icon green #00AA80 (owner, 2026-10-15)", () => {
+    withToast(createElement(MissingFillGuide, fillProps()));
+    const frame = screen.getByTestId("missing-guide-rules-frame");
+    expect(within(frame).getByTestId("icon-info").getAttribute("data-color")).toBe("#00AA80");
   });
 
   it("fields > given a filled form > shows each value in its box", () => {
@@ -303,6 +325,12 @@ describe("Missing orders guide · under review", () => {
     expect(value.onFilter).toHaveBeenCalledWith("rejected");
   });
 
+  it("filters > given the picked status chip on its mint fill > its words are the Home menu icon green #00AA80 (owner, 2026-10-15)", () => {
+    withToast(createElement(MissingClaimsGuide, claimsProps()));
+    const picked = within(screen.getByRole("button", { name: "All" })).getByText("All");
+    expect(channels(getComputedStyle(picked).color)).toBe(rgb("#00AA80"));
+  });
+
   it("empty > given no claims at all > only the empty state, no search", () => {
     withToast(createElement(MissingClaimsGuide, claimsProps({ claims: [], total: 0 })));
     expect(screen.getByText("No missing conversions yet")).toBeTruthy();
@@ -332,6 +360,13 @@ describe("Missing orders guide · under review", () => {
     expect(within(sheet).getByRole("button", { name: "Copy claim-1042" })).toBeTruthy();
     fireEvent.click(within(sheet).getByRole("button", { name: "Chat with us about this claim" }));
     expect(value.onChat).toHaveBeenCalledWith("claim-1042");
+  });
+
+  it("details > given the chat button > then its icon is ink like its words (owner: icon and label one colour, 2026-10-15)", () => {
+    withToast(createElement(MissingClaimsGuide, claimsProps()));
+    fireEvent.click(screen.getByRole("button", { name: /Shopee/ }));
+    const chat = within(screen.getByTestId("missing-guide-details")).getByRole("button", { name: "Chat with us about this claim" });
+    expect(within(chat).getByTestId("icon-message").getAttribute("data-color")).toBe("#1F2421");
   });
 
   it("details > given an approved claim > the last step names the result and its day", () => {

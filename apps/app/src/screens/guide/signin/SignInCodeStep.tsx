@@ -78,7 +78,7 @@ export function SignInCodeStep({
         <View style={styles.spacer} />
       </View>
       <View style={styles.disc}>
-        <ChatCircleDots color={GUIDE.greenText} size={28} />
+        <ChatCircleDots color={GUIDE.green} size={28} />
       </View>
       <GText accessibilityRole="header" bold size={22} style={styles.centre}>
         {tc("Enter the verification code")}
@@ -226,7 +226,7 @@ const styles = StyleSheet.create({
   boxError: { borderColor: GUIDE.red, borderWidth: 2 },
   boxRow: { flexDirection: "row", gap: 8 },
   boxes: { marginTop: 8 },
-  caret: { backgroundColor: GUIDE.greenText, height: 28, width: 2 },
+  caret: { backgroundColor: GUIDE.green, height: 28, width: 2 },
   centre: { alignSelf: "center", textAlign: "center" },
   disc: {
     alignItems: "center",

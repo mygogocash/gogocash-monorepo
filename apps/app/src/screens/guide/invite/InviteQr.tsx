@@ -34,7 +34,7 @@ export function InviteQr({ label, url }: { label: string; url: string }) {
       <View
         style={{
           alignItems: "center",
-          backgroundColor: GUIDE.greenText,
+          backgroundColor: GUIDE.button,
           borderColor: GUIDE.white,
           borderRadius: 10,
           borderWidth: 4,

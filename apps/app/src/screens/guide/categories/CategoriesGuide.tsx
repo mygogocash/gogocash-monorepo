@@ -83,7 +83,7 @@ export function CategoriesGuide(props: CategoriesGuideProps) {
         ) : (
           <View style={styles.empty}>
             <View style={styles.emptyDisc}>
-              <Search color={GUIDE.greenText} size={28} />
+              <Search color={GUIDE.green} size={28} />
             </View>
             <GText bold size={16} style={styles.centre}>
               {tc(webCategoryDirectory.emptyTitle)}

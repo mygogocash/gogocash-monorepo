@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 /*
@@ -12,6 +12,17 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
 }));
+
+// The icon stub drops colour; these probes write each icon's name, colour and size onto the element.
+vi.mock("@mobile/theme/icons", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@mobile/theme/icons")>();
+  const { View } = await import("react-native");
+  const probe = (icon: string) =>
+    function IconProbe({ color, size }: { color?: string; size?: number }) {
+      return createElement(View as never, { dataSet: { color, icon, size: String(size) } });
+    };
+  return { ...actual, CheckCircle: probe("CheckCircle"), ShieldCheck: probe("ShieldCheck") };
+});
 
 import {
   AgeGuide,
@@ -42,6 +53,21 @@ function isDisabled(element: HTMLElement): boolean {
   return element.getAttribute("aria-disabled") === "true";
 }
 
+/** Icons on a soft disc match the Home menu icons (owner, 2026-10-15). */
+const HOME_MENU_ICON_GREEN = "#00AA80";
+
+/** The page's top disc holds a 28 icon; the PDPA pill and the done line use 16. */
+function discIconColor(icon: string): string | null | undefined {
+  return document.querySelector(`[data-icon="${icon}"][data-size="28"]`)?.getAttribute("data-color");
+}
+
+/** Hex → the channel list a computed colour reports (react-native-web writes rgb() or rgba(…, 1.00)). */
+const rgb = (hex: string) => {
+  const n = parseInt(hex.slice(1), 16);
+  return `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`;
+};
+const channels = (css: string) => (css.match(/[\d.]+/g) ?? []).slice(0, 3).map((v) => String(Math.round(Number(v)))).join(",");
+
 describe("Age check · design B", () => {
   it("page > given nothing picked > shows the section, the page name, today's words and a grey Verify", () => {
     renderGuide();
@@ -53,6 +79,22 @@ describe("Age check · design B", () => {
     expect(screen.getByTestId("age-date-box").textContent).toContain("Day / Month / Year");
     expect(screen.getByText(HINT)).toBeTruthy();
     expect(isDisabled(screen.getByTestId("age-verify"))).toBe(true);
+  });
+
+  it("disc icon > given the ask and the done page > the shield and the check on the disc are the Home menu icon green", () => {
+    renderGuide();
+    expect(discIconColor("ShieldCheck")).toBe(HOME_MENU_ICON_GREEN);
+    cleanup();
+
+    renderGuide({ message: "Your age is already verified. You will not be asked again.", verifiedDate: "18-02-1995" });
+    expect(discIconColor("CheckCircle")).toBe(HOME_MENU_ICON_GREEN);
+  });
+
+  it("PDPA pill > given its mint fill > the shield and the words are the Home menu icon green (owner, 2026-10-15)", () => {
+    renderGuide();
+    const shield = document.querySelector('[data-icon="ShieldCheck"][data-size="16"]');
+    expect(shield?.getAttribute("data-color")).toBe(HOME_MENU_ICON_GREEN);
+    expect(channels(getComputedStyle(screen.getByText("PDPA protected")).color)).toBe(rgb(HOME_MENU_ICON_GREEN));
   });
 
   it("date box > given a tap > opens the wheel on 1 January 2000 with OK", () => {

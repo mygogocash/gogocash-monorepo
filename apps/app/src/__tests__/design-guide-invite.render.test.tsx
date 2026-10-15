@@ -14,8 +14,26 @@ vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
 }));
 
+// The icon stub drops colour and size; these write them onto the element.
+vi.mock("@mobile/theme/icons", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@mobile/theme/icons")>();
+  const { View } = await import("react-native");
+  const probe = (name: string) => (props: { color?: string; size?: number }) =>
+    createElement(View as never, { dataSet: { color: props.color, size: String(props.size) }, testID: `icon-${name}` });
+  return { ...actual, DotsThree: probe("dots"), DownloadSimple: probe("download"), Gift: probe("gift") };
+});
+
 import type { ReferralInviteRow } from "@mobile/api/referralMapper";
 import { InviteGuide, type InviteCodeEntry, type InviteGuideProps } from "@mobile/screens/guide/invite/InviteGuide";
+
+/** Icons on a mint disc take the Home menu icons' green (owner, 2026-10-15). */
+const HOME_ICON_GREEN = "#00AA80";
+/** Hex → the channel list a computed colour reports (react-native-web writes rgb() or rgba(…, 1.00)). */
+const rgb = (hex: string) => {
+  const n = parseInt(hex.slice(1), 16);
+  return `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`;
+};
+const channels = (css: string) => (css.match(/[\d.]+/g) ?? []).slice(0, 3).map((v) => String(Math.round(Number(v)))).join(",");
 
 function friend(user: string, category: "account" | "shop", bonusConversionCount = 0, bonusEarned = 0): ReferralInviteRow {
   return { bonusConversionCount, bonusCurrency: "", bonusEarned, category, date: "7/12/2026", point: "", status: "Success", user };
@@ -127,6 +145,12 @@ describe("Invite friends · your draft · invite tab", () => {
     renderInvite({ inviteCode: null });
     expect(screen.queryByRole("button", { name: /Have an invite code\?/ })).toBeNull();
   });
+
+  it("gift disc > given the bonus card > its gift on the mint disc is the Home menu icon green (owner, 2026-10-15)", () => {
+    renderInvite();
+    const gift = screen.getAllByTestId("icon-gift").find((icon) => icon.getAttribute("data-size") === "24");
+    expect(gift?.getAttribute("data-color")).toBe(HOME_ICON_GREEN);
+  });
 });
 
 describe("Invite friends · your draft · QR pop-up", () => {
@@ -142,6 +166,14 @@ describe("Invite friends · your draft · QR pop-up", () => {
     expect(sheet.getByText("app.gogocash.co/?ref=K7M2QX")).toBeTruthy();
     expect(sheet.getByRole("button", { name: "Save QR" })).toBeTruthy();
     expect(sheet.getByRole("button", { name: "Share to" })).toBeTruthy();
+  });
+
+  it("round actions > given the pop-up > Save QR and Share to sit on mint discs in the Home menu icon green (owner, 2026-10-15)", () => {
+    renderInvite();
+    fireEvent.click(screen.getByRole("button", { name: "Invite friends" }));
+    const sheet = within(screen.getByTestId("invite-guide-share"));
+    expect(within(sheet.getByRole("button", { name: "Save QR" })).getByTestId("icon-download").getAttribute("data-color")).toBe(HOME_ICON_GREEN);
+    expect(within(sheet.getByRole("button", { name: "Share to" })).getByTestId("icon-dots").getAttribute("data-color")).toBe(HOME_ICON_GREEN);
   });
 
   it("copy > given a tap on either copy button > copies it and says Copied", async () => {
@@ -261,6 +293,13 @@ describe("Invite friends · your draft · friends tab", () => {
     expect(screen.queryByText("Ann")).toBeNull();
     expect(screen.getByText("Bo")).toBeTruthy();
     expect(screen.getByText("Cy")).toBeTruthy();
+  });
+
+  it("chips > given the picked chip on its mint fill > its words are the Home menu icon green #00AA80 (owner, 2026-10-15)", () => {
+    renderInvite({ friends });
+    fireEvent.click(screen.getByRole("tab", { name: "My friends" }));
+    const picked = within(screen.getByRole("button", { name: "All Invitations", pressed: true })).getByText("All Invitations");
+    expect(channels(getComputedStyle(picked).color)).toBe(rgb(HOME_ICON_GREEN));
   });
 
   it("friends > given the list cannot load > shows its own card in place of the rows", () => {

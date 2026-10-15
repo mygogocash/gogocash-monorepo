@@ -79,7 +79,18 @@ vi.mock("@mobile/account/invalidateCustomerWalletQueries", () => ({
   invalidateCustomerWalletQueries: vi.fn().mockResolvedValue(undefined),
 }));
 
+// The icon stub drops colour; this probe writes the check's colour onto the element.
+vi.mock("@mobile/theme/icons", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@mobile/theme/icons")>();
+  const { View } = await import("react-native");
+  function Check({ color }: { color?: string }) {
+    return createElement(View as never, { dataSet: { color, icon: "Check" } });
+  }
+  return { ...actual, Check };
+});
+
 import { CustomerMoneyActionScreen } from "@mobile/screens/CustomerMoneyActionScreen";
+import { NewMemberPayoutSaved } from "@mobile/screens/guide/newMember/NewMemberPayoutSaved";
 
 function renderAddPayout() {
   const queryClient = new QueryClient({
@@ -176,5 +187,16 @@ describe("New member · the real add-payout page", () => {
 
     expect(nav.push).toHaveBeenCalledWith("/method");
     expect(screen.queryByRole("button", { name: "Go to Home" })).toBeNull();
+  });
+
+  it("saved sheet > given it opens > the check on its soft disc is the Home menu icon green #00AA80", () => {
+    render(
+      createElement(NewMemberPayoutSaved, { onHome: vi.fn(), visible: true }),
+    );
+
+    const check = screen
+      .getByTestId("new-member-payout-saved")
+      .querySelector('[data-icon="Check"]');
+    expect(check?.getAttribute("data-color")).toBe("#00AA80");
   });
 });
