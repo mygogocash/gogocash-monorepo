@@ -239,6 +239,10 @@ const NOT_YET_ADOPTED: ReadonlyArray<{ file: string; why: string }> = [
     file: "src/screens/guide/withdraw/WithdrawGuide.tsx",
     why: "Guide withdraw page (design mix only): 44 borderless amount box and a 42 coupon field, radius 12 at 1px, as drawn.",
   },
+  {
+    file: "src/screens/guide/missing/MissingFillGuide.tsx",
+    why: "Guide missing-orders page (design mix only): the Payout form's 52 boxes and an 88 note box, radius 12 at 1px, green edge once filled, as drawn.",
+  },
 ];
 
 /**

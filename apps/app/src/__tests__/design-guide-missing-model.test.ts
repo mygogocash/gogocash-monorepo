@@ -1,0 +1,89 @@
+import { describe, expect, it } from "vitest";
+
+import { GUIDE } from "@mobile/design/guide/guideTokens";
+import {
+  MISSING_GUIDE_STATUS_FILTERS,
+  missingClaimSteps,
+  missingDateFromDmy,
+  missingDateFromIso,
+  missingPhotoTile,
+  missingRowLine,
+  missingStatus,
+} from "@mobile/screens/guide/missing/missingGuideModel";
+
+/*
+ * Missing orders, the whole page the owner picked (2026-10-14/15, canvas
+ * "คำสั่งซื้อที่หายไป"): claim rows with "order · date · amount", a coloured
+ * status word, C-dot steps in the details pop-up, and photos 3 to a row.
+ */
+describe("Missing orders guide · model", () => {
+  it("status > given each claim status > the word and colour the Wallet rows use", () => {
+    expect(missingStatus("pending")).toEqual({ color: GUIDE.amber, word: "Pending" });
+    // Sent on to the partner: still "Pending" to the member (owner, 2026-09-26).
+    expect(missingStatus("under_review")).toEqual({ color: GUIDE.amber, word: "Pending" });
+    expect(missingStatus("approved")).toEqual({ color: GUIDE.greenText, word: "Approved" });
+    expect(missingStatus("rejected")).toEqual({ color: GUIDE.red, word: "Rejected" });
+  });
+
+  it("filters > given the status chips > All first, then the three words, never under_review", () => {
+    expect(MISSING_GUIDE_STATUS_FILTERS.map((filter) => filter.value)).toEqual(["all", "pending", "approved", "rejected"]);
+    expect(MISSING_GUIDE_STATUS_FILTERS.map((filter) => filter.label)).toEqual(["All", "Pending", "Approved", "Rejected"]);
+  });
+
+  it("dates > given a purchase date > reads as the guide's sheet date in the member's language", () => {
+    expect(missingDateFromIso("2026-09-15", "th")).toBe("15 ก.ย. 2026");
+    expect(missingDateFromIso("2026-09-15T00:00:00.000Z", "en")).toBe("Sep 15, 2026");
+    expect(missingDateFromDmy("15-09-2026", "th")).toBe("15 ก.ย. 2026");
+  });
+
+  it("dates > given nothing usable > an empty string, never 'Invalid Date'", () => {
+    expect(missingDateFromIso("", "th")).toBe("");
+    expect(missingDateFromIso("not a date", "th")).toBe("");
+    expect(missingDateFromDmy("", "th")).toBe("");
+  });
+
+  it("row > given a claim > line 2 is order ID · purchase date · amount, cut to 2 decimals", () => {
+    expect(
+      missingRowLine({ currency: "THB", orderAmount: 1250.999, orderId: "240915ABCD1234", purchaseDate: "2026-09-15" }, "th"),
+    ).toBe("240915ABCD1234 · 15 ก.ย. 2026 · 1,250.99 THB");
+  });
+
+  it("steps > given a claim still being checked > sent done, the partner check is now, the result waits", () => {
+    const steps = missingClaimSteps({ resolvedAt: null, status: "pending", submittedDate: "2026-09-20T09:40:00.000Z" }, "th");
+    expect(steps.map((step) => [step.state, step.title])).toEqual([
+      ["done", "Claim sent"],
+      ["now", "Partner is checking"],
+      ["todo", "Result"],
+    ]);
+    expect(steps[0].meta).toBe("20 ก.ย. 2026");
+    expect(steps[1]).toMatchObject({ explain: true, meta: "You are here", metaColor: GUIDE.amber });
+    expect(steps[2].meta).toBe("Approved or rejected");
+  });
+
+  it("steps > given an approved claim > every step done and the result names the day, in Green text", () => {
+    const steps = missingClaimSteps(
+      { resolvedAt: "2026-09-28T03:00:00.000Z", status: "approved", submittedDate: "2026-09-20T09:40:00.000Z" },
+      "th",
+    );
+    expect(steps.map((step) => [step.state, step.title])).toEqual([
+      ["done", "Claim sent"],
+      ["done", "Partner has checked"],
+      ["now", "Approved"],
+    ]);
+    expect(steps[2]).toMatchObject({ dotColor: GUIDE.green, explain: false, meta: "28 ก.ย. 2026", metaColor: GUIDE.greenText });
+  });
+
+  it("steps > given a rejected claim > the result step is red", () => {
+    const steps = missingClaimSteps(
+      { resolvedAt: "2026-09-28T03:00:00.000Z", status: "rejected", submittedDate: "2026-09-20T09:40:00.000Z" },
+      "en",
+    );
+    expect(steps[2]).toMatchObject({ dotColor: GUIDE.red, meta: "Sep 28, 2026", metaColor: GUIDE.red, state: "now", title: "Rejected" });
+  });
+
+  it("photos > given a phone width > 3 tiles to a row with 12 between, filling the 16 page edges", () => {
+    // 393 wide: (393 − 32 − 24) / 3 = 112.33, floored to whole pixels.
+    expect(missingPhotoTile(393)).toBe(112);
+    expect(missingPhotoTile(375)).toBe(106);
+  });
+});
