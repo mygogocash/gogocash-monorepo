@@ -8,7 +8,7 @@ const SAME = "the content is the same; only the fixture's formatting differs (re
 
 /**
  * Whether two requests are the same request, as the suite states it: method,
- * path, auth and header names. A header's value is not part of that, since a
+ * path, auth, body and header names. A header's value is not part of that, since a
  * suite may take an earlier response's ETag (`{{etag:N}}`).
  */
 function sameRequestShape(fresh: GoldenRequest, committed: GoldenRequest): boolean {
@@ -16,6 +16,7 @@ function sameRequestShape(fresh: GoldenRequest, committed: GoldenRequest): boole
     fresh.method === committed.method &&
     fresh.path === committed.path &&
     JSON.stringify(fresh.auth ?? null) === JSON.stringify(committed.auth ?? null) &&
+    JSON.stringify(fresh.body ?? null) === JSON.stringify(committed.body ?? null) &&
     JSON.stringify(Object.keys(fresh.headers).sort()) === JSON.stringify(Object.keys(committed.headers).sort())
   );
 }
