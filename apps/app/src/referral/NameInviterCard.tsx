@@ -31,7 +31,8 @@ import {
   type UseNameInviterOptions,
 } from "./useNameInviter";
 
-function feedbackCopy(feedback: NameInviterFeedback): string {
+/** The sentence for each answer; the Invite friends design's code sheet says the same. */
+export function feedbackCopy(feedback: NameInviterFeedback): string {
   switch (feedback.kind) {
     case "success":
       return feedback.inviterName ? COPY.successNamed : COPY.success;

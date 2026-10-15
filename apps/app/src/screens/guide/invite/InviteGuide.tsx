@@ -1,0 +1,243 @@
+import { useState, type ReactNode } from "react";
+import { Pressable, View } from "react-native";
+
+import type { ReferralInviteRow } from "@mobile/api/referralMapper";
+import { GuideButton, GuideRoundButton } from "@mobile/design/guide/GuideControls";
+import { GuideGradientFill } from "@mobile/design/guide/GuideGradient";
+import { GText } from "@mobile/design/guide/GuideText";
+import { GUIDE, GUIDE_BAND_STOPS, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
+import { webReferralPage } from "@mobile/design/webDesignParity";
+import { useCopy } from "@mobile/i18n/useCopy";
+import { REFERRAL_BONUS_FRIEND_PURCHASE_LIMIT } from "@mobile/referral/referralRewardCards";
+import type { useNameInviter } from "@mobile/referral/useNameInviter";
+import { ArrowLeft, BadgePercent, ChevronRight, Gift, HelpCircle, Info, ShareNetwork, Ticket, UserPlus, type IconComponent } from "@mobile/theme/icons";
+
+import { GUIDE_NAV_CLEARANCE } from "../wallet/WalletGuide";
+import { InviteFriendsTab } from "./InviteFriendsTab";
+import { INVITE_GUIDE_COPY as COPY } from "./inviteGuideCopy";
+import type { InviteShareOutcome } from "./inviteGuideModel";
+import { InviteCodeSheet, InviteFaqSheet, InviteStepsSheet } from "./InviteInfoSheets";
+import { InviteShareSheet } from "./InviteShareSheet";
+
+export type InviteCodeEntry = ReturnType<typeof useNameInviter>;
+
+export type InviteGuideProps = {
+  onBack(): void;
+  code: string;
+  inviteUrl: string;
+  /** The live percent while it is payable; null drops the bonus row and the gift row (none payable, or the market's rewards are off). */
+  percent: number | null;
+  /** The admin's own line under the bonus title, already in the reader's language; null keeps the drawn words. */
+  adminLine: string | null;
+  /** The whole list, or null while it cannot show (loading, failed). */
+  friends: readonly ReferralInviteRow[] | null;
+  /** The list's own loading or error card, shown in its place. */
+  friendsState: ReactNode | null;
+  faqItems: ReadonlyArray<{ question: string; answer: string }>;
+  onCopyCode(): Promise<boolean>;
+  onCopyLink(): Promise<boolean>;
+  onShare(): Promise<InviteShareOutcome>;
+  /** Left out where the picture cannot be saved yet (phones), which hides Save QR. */
+  onSaveQr?: () => void;
+  onMissingFriend(): void;
+  /** "Have an invite code?"; null hides the row (signed out, answered, past the 30 days). */
+  inviteCode: InviteCodeEntry | null;
+};
+
+type Tab = "invite" | "friends";
+type Sheet = "share" | "steps" | "faq" | "code" | null;
+
+/** Green band: back, the page name, the gift and the three lines (drawn 16 16 48). */
+function Band({ onBack }: { onBack(): void }) {
+  const tc = useCopy();
+  return (
+    <View style={{ overflow: "hidden", paddingBottom: 48, paddingHorizontal: 16, paddingTop: 16 }}>
+      <GuideGradientFill stops={GUIDE_BAND_STOPS} />
+      <View style={{ alignItems: "center", flexDirection: "row", justifyContent: "space-between" }}>
+        <View style={{ flexDirection: "row", width: 64 }}>
+          <GuideRoundButton accessibilityLabel={tc("Back")} icon={ArrowLeft} onPress={onBack} tone="onBand" />
+        </View>
+        {/* The Profile menu's own words for this page (profile-menu-headline-parity). */}
+        <GText accessibilityRole="header" bold color={GUIDE.white} size={16} style={{ flex: 1, textAlign: "center" }}>
+          {tc(webReferralPage.title)}
+        </GText>
+        <View style={{ width: 64 }} />
+      </View>
+      <View style={{ alignItems: "center", marginTop: 16 }}>
+        <View style={{ alignItems: "center", backgroundColor: GUIDE.white, borderRadius: GUIDE_ROUND, height: 64, justifyContent: "center", width: 64 }}>
+          <Gift color={GUIDE.greenText} size={32} />
+        </View>
+        <GText bold color={GUIDE.white} size={22} style={{ marginTop: 16, textAlign: "center" }}>
+          {tc(COPY.heroTitle)}
+        </GText>
+        <GText color={GUIDE.onBandWords} size={14} style={{ marginTop: 4, textAlign: "center" }}>
+          {tc(COPY.heroLine)}
+        </GText>
+        <GText color={GUIDE.onBandWordsSoft} size={12} style={{ textAlign: "center" }}>
+          {tc(COPY.heroFine)}
+        </GText>
+      </View>
+    </View>
+  );
+}
+
+/** Two tabs, drawn 40 high in a 4-padded Surface track; the picked one white with a soft shadow. */
+function Tabs({ onChange, value }: { onChange(tab: Tab): void; value: Tab }) {
+  const tc = useCopy();
+  // No count on a tab (owner, 2026-10-15): "My friends" whatever the list holds.
+  const tabs: ReadonlyArray<{ id: Tab; label: string }> = [
+    { id: "invite", label: tc(COPY.tabInvite) },
+    { id: "friends", label: tc(COPY.tabFriends) },
+  ];
+  return (
+    <View accessibilityRole="tablist" style={{ backgroundColor: GUIDE.surface, borderRadius: GUIDE_ROUND, flexDirection: "row", gap: 4, padding: 4 }}>
+      {tabs.map((tab) => {
+        const on = tab.id === value;
+        return (
+          <Pressable
+            accessibilityRole="tab"
+            accessibilityState={{ selected: on }}
+            aria-selected={on}
+            key={tab.id}
+            onPress={() => onChange(tab.id)}
+            style={[
+              { alignItems: "center", borderRadius: GUIDE_ROUND, flex: 1, height: 40, justifyContent: "center" },
+              on ? { backgroundColor: GUIDE.white, boxShadow: "0px 1px 3px rgba(16, 24, 20, 0.12)" } : null,
+            ]}
+          >
+            <GText bold={on} color={on ? GUIDE.ink : GUIDE.ink2} size={14}>
+              {tab.label}
+            </GText>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/**
+ * The bonus row (owner, 2026-10-15): the % badge, 48 Ink, sized and spaced like
+ * the invite card's gift row below it (12 to the words, so both rows' words
+ * start together); the percent and what it is a share of. The admin's own line
+ * (already in the reader's language) replaces the drawn one.
+ */
+function BonusRow({ line, percent }: { line: string | null; percent: number }) {
+  const tc = useCopy();
+  return (
+    <View style={{ alignItems: "center", flexDirection: "row", gap: 12, marginTop: 32 }}>
+      <BadgePercent color={GUIDE.ink} size={48} weight="fill" />
+      <View style={{ flex: 1, gap: 2 }}>
+        <GText bold size={16}>
+          {tc(COPY.bonusTitle, { percent })}
+        </GText>
+        <GText color={GUIDE.ink2} size={14}>
+          {line ?? tc(COPY.bonusLine, { limit: REFERRAL_BONUS_FRIEND_PURCHASE_LIMIT })}
+        </GText>
+      </View>
+    </View>
+  );
+}
+
+/** One row of the Line-edged list: 20 Ink 2 icon, 16 words with an optional 12 Ink 3 line, an arrow. */
+function ListRow({ icon: Icon, last = false, line, onPress, title }: { icon: IconComponent; last?: boolean; line?: string; onPress(): void; title: string }) {
+  return (
+    <Pressable
+      accessibilityLabel={line ? `${title}, ${line}` : title}
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => ({
+        alignItems: "center",
+        backgroundColor: pressed ? GUIDE.surface : GUIDE.white,
+        borderBottomColor: GUIDE.line,
+        borderBottomWidth: last ? 0 : 1,
+        flexDirection: "row",
+        gap: 12,
+        minHeight: 56,
+        paddingHorizontal: 16,
+        paddingVertical: 8,
+      })}
+    >
+      <Icon color={GUIDE.ink2} size={20} />
+      <View style={{ flex: 1, gap: 2 }}>
+        <GText size={16}>{title}</GText>
+        {line ? (
+          <GText color={GUIDE.ink3} size={12}>
+            {line}
+          </GText>
+        ) : null}
+      </View>
+      <ChevronRight color={GUIDE.ink3} size={16} />
+    </Pressable>
+  );
+}
+
+/**
+ * Invite friends, from the owner's own draft (canvas "GGC ชวนเพื่อน", boards
+ * InvMy1–5, approved 2026-10-14): the green band runs into a white sheet with
+ * the homepage's 24 round top; two tabs; the invite card's button opens the QR
+ * pop-up; four rows open the how-to and FAQ pop-ups, the missing-friend claim
+ * and the invite-code entry. The friends tab keeps today's list.
+ */
+export function InviteGuide(props: InviteGuideProps) {
+  const { adminLine, friends, inviteCode, onBack, onMissingFriend, percent } = props;
+  const tc = useCopy();
+  const [tab, setTab] = useState<Tab>("invite");
+  const [sheet, setSheet] = useState<Sheet>(null);
+  // Answered and closed: the question is done, so its row goes.
+  const showCodeRow = inviteCode !== null && inviteCode.hydrated && !inviteCode.hidden && !(inviteCode.done && sheet !== "code");
+  const close = () => setSheet(null);
+  return (
+    <View style={{ backgroundColor: GUIDE.white, paddingBottom: GUIDE_NAV_CLEARANCE }} testID="invite-guide-screen">
+      <Band onBack={onBack} />
+      <View style={{ backgroundColor: GUIDE.white, borderTopLeftRadius: 24, borderTopRightRadius: 24, marginTop: -24, paddingBottom: 32, paddingHorizontal: 16, paddingTop: 24 }}>
+        <Tabs onChange={setTab} value={tab} />
+        {tab === "friends" ? (
+          <InviteFriendsTab friends={friends} friendsState={props.friendsState} />
+        ) : (
+          <>
+            {percent !== null ? <BonusRow line={adminLine} percent={percent} /> : null}
+            {/* No outline, and the button 32 under the words (owner, 2026-10-15). */}
+            <View style={{ gap: 32, marginTop: 32, paddingVertical: 16 }}>
+              {percent !== null ? (
+                <View style={{ alignItems: "center", flexDirection: "row", gap: 12 }}>
+                  <View style={{ alignItems: "center", backgroundColor: GUIDE.tint, borderRadius: GUIDE_ROUND, flexShrink: 0, height: 48, justifyContent: "center", width: 48 }}>
+                    <Gift color={GUIDE.greenText} size={24} />
+                  </View>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <GText bold size={20}>
+                      {tc(COPY.giftTitle)}
+                    </GText>
+                    <GText color={GUIDE.ink2} size={12}>
+                      {tc(COPY.giftLine)}
+                    </GText>
+                  </View>
+                </View>
+              ) : null}
+              <GuideButton icon={ShareNetwork} label={tc(COPY.inviteButton)} onPress={() => setSheet("share")} />
+            </View>
+            <View style={{ borderColor: GUIDE.line, borderRadius: 16, borderWidth: 1, marginTop: 32, overflow: "hidden" }}>
+              <ListRow icon={Info} onPress={() => setSheet("steps")} title={tc(COPY.stepsRow)} />
+              <ListRow icon={HelpCircle} onPress={() => setSheet("faq")} title={tc(COPY.faqRow)} />
+              <ListRow icon={UserPlus} last={!showCodeRow} line={tc(COPY.missingLine)} onPress={onMissingFriend} title={tc(COPY.missingRow)} />
+              {showCodeRow ? <ListRow icon={Ticket} last line={tc(COPY.codeLine)} onPress={() => setSheet("code")} title={tc(COPY.codeRow)} /> : null}
+            </View>
+          </>
+        )}
+      </View>
+      {sheet === "share" ? (
+        <InviteShareSheet
+          code={props.code}
+          inviteUrl={props.inviteUrl}
+          onClose={close}
+          onCopyCode={props.onCopyCode}
+          onCopyLink={props.onCopyLink}
+          onSaveQr={props.onSaveQr}
+          onShare={props.onShare}
+        />
+      ) : null}
+      {sheet === "steps" ? <InviteStepsSheet onClose={close} percent={percent} /> : null}
+      {sheet === "faq" ? <InviteFaqSheet items={props.faqItems} onClose={close} /> : null}
+      {sheet === "code" && inviteCode ? <InviteCodeSheet entry={inviteCode} onClose={close} /> : null}
+    </View>
+  );
+}

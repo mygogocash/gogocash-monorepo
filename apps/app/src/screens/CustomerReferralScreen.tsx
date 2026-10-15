@@ -60,7 +60,9 @@ import {
   webReferralPage,
 } from "@mobile/design/webDesignParity";
 import { getMobileEnv } from "@mobile/config/env";
+import { isDesignMixOn } from "@mobile/design/designMix";
 import { referralFaqItems } from "@mobile/design/referralFaqVisibility";
+import { InviteGuideScreen } from "@mobile/screens/guide/invite/InviteGuideScreen";
 import {
   resolveMarketLiveFeature,
   useSessionAppChrome,
@@ -134,6 +136,25 @@ export function CustomerReferralScreen() {
       : referralResource.status === "ready" && isReferralPointList(referralResource.data)
         ? mapReferralPointsToInviteRows(referralResource.data)
         : null;
+
+  // Design mix (owner's own draft, approved 2026-10-14): on a phone, Invite friends is the drawn page.
+  if (!isDesktop && isDesignMixOn("guideInvite")) {
+    const blocking = isReferralResourceBlocking(referralResource.status);
+    return (
+      <InviteGuideScreen
+        code={inviteLink.referralCode}
+        friends={blocking ? null : resolveInviteRows(liveInviteRows)}
+        friendsState={
+          blocking ? (
+            <CustomerAccountResourceState embedded loadingSkeleton={<WalletSkeleton />} resource={referralResource} resourceLabel="referral activity" />
+          ) : null
+        }
+        inviteUrl={inviteLink.inviteUrl}
+        inviterQuestionOpen={authGuard.ready && authGuard.isAuthed && inviterQuestionOpen}
+        onRefresh={referralResource.retry}
+      />
+    );
+  }
 
   /*
    * GGC-388 — the blocking states are scoped to the invitation panel, not to the
