@@ -1,14 +1,20 @@
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import {
   GAP_SCAN_LEASE_KEY,
   assertApplyTarget,
+  assertConnectedDatabase,
   assessRequeueReadiness,
   bumpFilter,
   conversionWindowFilter,
+  exitCodeFor,
   parseRequeueArgs,
+  prepareRun,
+  redactMongoUri,
   runRequeue,
+  type RequeueReport,
   type JobStatusCount,
   type ReadinessInput,
   type RequeueDeps,
@@ -39,7 +45,10 @@ function readyInput(overrides: Partial<ReadinessInput> = {}): ReadinessInput {
     },
     completedJobs: 410,
     questLevelQuarantines: 0,
-    gapScanLastCompletedAt: new Date(STAGE_THREE_NOW.getTime() - 60_000),
+    gapScan: {
+      lastTickAt: new Date(STAGE_THREE_NOW.getTime() - 60_000),
+      lastErrorCode: null,
+    },
     now: STAGE_THREE_NOW,
     ...overrides,
   };
@@ -142,8 +151,9 @@ describe('assessRequeueReadiness', () => {
   it('given less than an hour before the arrival grace ends > refuses with arrival_grace_closing', () => {
     const now = new Date(OCTOBER_GRACE_END.getTime() - 30 * 60_000);
     expect(
-      assessRequeueReadiness(readyInput({ now, gapScanLastCompletedAt: now }))
-        .reasons,
+      assessRequeueReadiness(
+        readyInput({ now, gapScan: { lastTickAt: now, lastErrorCode: null } }),
+      ).reasons,
     ).toEqual(['arrival_grace_closing']);
   });
 
@@ -162,22 +172,39 @@ describe('assessRequeueReadiness', () => {
   it.each([
     ['no gap-scan lease at all', null],
     [
-      'a gap scan last completed 11 minutes ago',
-      new Date(STAGE_THREE_NOW.getTime() - 11 * 60_000),
+      'a gap-scan tick that last ran 11 minutes ago',
+      {
+        lastTickAt: new Date(STAGE_THREE_NOW.getTime() - 11 * 60_000),
+        lastErrorCode: null,
+      },
     ],
-  ])(
-    'given %s > refuses with gap_scan_not_running',
-    (_label, lastCompletedAt) => {
-      expect(
-        assessRequeueReadiness(
-          readyInput({ gapScanLastCompletedAt: lastCompletedAt }),
-        ).reasons,
-      ).toEqual(['gap_scan_not_running']);
-    },
-  );
+  ])('given %s > refuses with gap_scan_not_running', (_label, gapScan) => {
+    expect(assessRequeueReadiness(readyInput({ gapScan })).reasons).toEqual([
+      'gap_scan_not_running',
+    ]);
+  });
+});
+
+describe('assessRequeueReadiness gap-scan health', () => {
+  it('given the last gap-scan tick failed > refuses with gap_scan_failing', () => {
+    expect(
+      assessRequeueReadiness(
+        readyInput({
+          gapScan: {
+            lastTickAt: new Date(STAGE_THREE_NOW.getTime() - 60_000),
+            lastErrorCode: 'conversion_gap_scan_failed',
+          },
+        }),
+      ).reasons,
+    ).toEqual(['gap_scan_failing']);
+  });
 });
 
 describe('parseRequeueArgs', () => {
+  it('given only --quest > is a dry run', () => {
+    expect(parseRequeueArgs([`--quest=${OCTOBER_QUEST}`]).apply).toBe(false);
+  });
+
   it('given no --quest > refuses, naming the missing flag', () => {
     expect(() => parseRequeueArgs([])).toThrow(/--quest=<24-hex quest id>/);
   });
@@ -211,23 +238,29 @@ describe('parseRequeueArgs', () => {
     ).toBe(350);
   });
 
-  it.each(['59', '-1', 'soon'])(
-    'given --pause-seconds=%s > refuses (one gap-scan tick is 60s)',
+  it.each(['119', '-1', 'soon', '3601', '2147484'])(
+    'given --pause-seconds=%s > refuses (two gap-scan ticks at least; an hour at most, and timers overflow past ~24 days)',
     (value) => {
       expect(() =>
         parseRequeueArgs([
           `--quest=${OCTOBER_QUEST}`,
           `--pause-seconds=${value}`,
         ]),
-      ).toThrow(/--pause-seconds must be a whole number of at least 60/);
+      ).toThrow(/--pause-seconds must be a whole number from 120 to 3600/);
     },
   );
 
-  it('given --pause-seconds=120 > uses it', () => {
+  it('given --pause-seconds=300 > uses it', () => {
     expect(
-      parseRequeueArgs([`--quest=${OCTOBER_QUEST}`, '--pause-seconds=120'])
+      parseRequeueArgs([`--quest=${OCTOBER_QUEST}`, '--pause-seconds=300'])
         .pauseSeconds,
-    ).toBe(120);
+    ).toBe(300);
+  });
+
+  it('given no --pause-seconds > waits 150s, long enough for two gap-scan ticks and the worker', () => {
+    expect(parseRequeueArgs([`--quest=${OCTOBER_QUEST}`]).pauseSeconds).toBe(
+      150,
+    );
   });
 
   it('given "--batch-size 300" with a space > refuses instead of silently using the default', () => {
@@ -337,6 +370,8 @@ const HEALTHY_JOBS: JobStatusCount[] = [
   { status: 'completed', last_error_code: null, count: 410 },
 ];
 
+type Ids = readonly unknown[];
+
 function fakeWorld(
   overrides: {
     readiness?: Partial<ReadinessInput>;
@@ -345,10 +380,15 @@ function fakeWorld(
     conversions?: WindowConversion[];
     jobbed?: string[];
     clock?: () => Date;
+    lastCompletedAt?: Date;
+    /** Jobs the services created for these ids; default: all of them. */
+    jobsFor?: (ids: Ids) => number;
+    bumpResult?: (ids: Ids) => { matched: number; modified: number };
   } = {},
 ): FakeWorld {
   const readiness = readyInput(overrides.readiness);
   const jobReads = [...(overrides.jobCounts ?? [HEALTHY_JOBS])];
+  const lastTickAt = readiness.gapScan?.lastTickAt ?? null;
   const bumps: BumpCall[] = [];
   const sleeps: number[] = [];
   const windowFilters: Record<string, unknown>[] = [];
@@ -357,7 +397,16 @@ function fakeWorld(
     jobStatusCounts: async () =>
       jobReads.length > 1 ? jobReads.shift()! : jobReads[0],
     jobbedConversionIds: async () => overrides.jobbed ?? [],
-    gapScanLastCompletedAt: async () => readiness.gapScanLastCompletedAt,
+    gapScanLease: async () =>
+      readiness.gapScan && {
+        expires_at: lastTickAt,
+        last_completed_at:
+          overrides.lastCompletedAt ??
+          (lastTickAt && new Date(lastTickAt.getTime() - 2 * 60_000)),
+        last_error_code: readiness.gapScan.lastErrorCode,
+      },
+    jobsForConversions: async (ids) =>
+      overrides.jobsFor ? overrides.jobsFor(ids) : ids.length,
     windowConversions: async (filter) => {
       windowFilters.push(filter);
       return overrides.conversions ?? [];
@@ -366,7 +415,9 @@ function fakeWorld(
     bump: async (filter, update) => {
       bumps.push({ filter, update });
       const ids = (filter._id as { $in: unknown[] }).$in;
-      return { matched: ids.length, modified: ids.length };
+      return overrides.bumpResult
+        ? overrides.bumpResult(ids)
+        : { matched: ids.length, modified: ids.length };
     },
     sleep: async (ms) => {
       sleeps.push(ms);
@@ -382,7 +433,7 @@ function options(overrides: Partial<RequeueOptions> = {}): RequeueOptions {
     questId: OCTOBER_QUEST,
     apply: false,
     batchSize: 200,
-    pauseSeconds: 90,
+    pauseSeconds: 150,
     ...overrides,
   };
 }
@@ -559,6 +610,20 @@ describe('runRequeue', () => {
     expect(report.ready).toBe(true);
   });
 
+  it('given a gap scan working through a backlog > is ready, and reports how far its checkpoint trails', async () => {
+    // A full 500-row tick checkpoints at the 500th row's updatedAt, so the
+    // watermark trails while the scanner is busy; liveness comes from the
+    // tick itself.
+    const world = fakeWorld({
+      lastCompletedAt: new Date(STAGE_THREE_NOW.getTime() - 30 * 60_000),
+    });
+
+    const report = await runRequeue(world.deps, options());
+
+    expect(report.ready).toBe(true);
+    expect(report.gap_scan_lag_seconds).toBe(1800);
+  });
+
   it('given an apply run that is ready > nudges targets in batches, pausing one tick between batches', async () => {
     const world = fakeWorld({
       conversions: ['c1', 'c2', 'c3', 'c4', 'c5'].map((id) => conversion(id)),
@@ -576,8 +641,14 @@ describe('runRequeue', () => {
         update: { $currentDate: { updatedAt: true } },
       })),
     );
-    expect(world.sleeps).toEqual([90_000, 90_000]);
+    // Two pauses between the three batches, and one before the final check.
+    expect(world.sleeps).toEqual([90_000, 90_000, 90_000]);
     expect(report.bumped).toEqual({ batches: 3, matched: 5, modified: 5 });
+    expect(report).toMatchObject({
+      stopped_early: null,
+      after_run_check: 'clean',
+      quarantines_added_during_run: {},
+    });
   });
 
   it('given an apply run that is not ready > refuses and writes nothing', async () => {
@@ -613,9 +684,10 @@ describe('runRequeue', () => {
     expect(world.bumps).toHaveLength(1);
     expect(report.bumped).toEqual({ batches: 1, matched: 2, modified: 2 });
     expect(report.stopped_early).toBe('arrival_grace_closing');
+    expect(report.after_run_check).toBeNull();
   });
 
-  it('given a new kind of quarantine appears between batches > stops before the next batch, because each one is a lost purchase', async () => {
+  it('given a new quarantine code appears between batches > stops before the next batch, because each one is a lost purchase', async () => {
     const missingMember = (count: number): JobStatusCount => ({
       status: 'quarantined',
       last_error_code: 'missing_user_attribution',
@@ -650,6 +722,250 @@ describe('runRequeue', () => {
     expect(world.bumps).toHaveLength(2);
     expect(report.bumped).toEqual({ batches: 2, matched: 4, modified: 4 });
     expect(report.stopped_early).toBe('new_quarantines');
+    // Routine growth is reported but never stops a run.
+    expect(report.quarantines_added_during_run).toEqual({
+      missing_user_attribution: 1,
+      unsupported_or_unavailable_fx: 1,
+    });
+  });
+
+  it('given an existing non-routine quarantine code grows between batches > stops too, whatever caused it', async () => {
+    const fx = (count: number): JobStatusCount => ({
+      status: 'quarantined',
+      last_error_code: 'unsupported_or_unavailable_fx',
+      count,
+    });
+    const world = fakeWorld({
+      jobCounts: [
+        [...HEALTHY_JOBS, fx(2)],
+        [...HEALTHY_JOBS, fx(3)],
+      ],
+      conversions: ['c1', 'c2', 'c3'].map((id) => conversion(id)),
+    });
+
+    const report = await runRequeue(
+      world.deps,
+      options({ apply: true, batchSize: 1 }),
+    );
+
+    expect(world.bumps).toHaveLength(1);
+    expect(report.stopped_early).toBe('new_quarantines');
+    expect(report.quarantines_added_during_run).toEqual({
+      unsupported_or_unavailable_fx: 1,
+    });
+  });
+
+  it('given the last (or only) batch loses purchases > reports it after one more pause, so a clean-looking run is not mistaken for success', async () => {
+    const world = fakeWorld({
+      jobCounts: [
+        HEALTHY_JOBS,
+        [
+          ...HEALTHY_JOBS,
+          {
+            status: 'quarantined',
+            last_error_code: 'unsupported_or_unavailable_fx',
+            count: 2,
+          },
+        ],
+      ],
+      conversions: [conversion('c1'), conversion('c2', { currency: 'USD' })],
+    });
+
+    const report = await runRequeue(world.deps, options({ apply: true }));
+
+    expect(world.sleeps).toEqual([150_000]);
+    expect(report).toMatchObject({
+      stopped_early: null,
+      after_run_check: 'new_quarantines',
+      quarantines_added_during_run: { unsupported_or_unavailable_fx: 2 },
+    });
+  });
+
+  it('given a bumped batch that never became score jobs > stops before the next batch (the services are not admitting the quest)', async () => {
+    const world = fakeWorld({
+      conversions: ['c1', 'c2', 'c3'].map((id) => conversion(id)),
+      jobsFor: () => 0,
+    });
+
+    const report = await runRequeue(
+      world.deps,
+      options({ apply: true, batchSize: 1 }),
+    );
+
+    expect(world.bumps).toHaveLength(1);
+    expect(report.stopped_early).toBe('bumped_rows_not_enqueued');
+  });
+
+  it('given the last batch never became score jobs > says so in the final check', async () => {
+    const world = fakeWorld({
+      conversions: [conversion('c1')],
+      jobsFor: () => 0,
+    });
+
+    const report = await runRequeue(world.deps, options({ apply: true }));
+
+    expect(report).toMatchObject({
+      stopped_early: null,
+      after_run_check: 'last_batch_not_enqueued',
+    });
+  });
+
+  it('given a batch whose rows ingest had already touched (nothing modified) > does not expect jobs from it', async () => {
+    const world = fakeWorld({
+      conversions: ['c1', 'c2'].map((id) => conversion(id)),
+      jobsFor: () => 0,
+      bumpResult: () => ({ matched: 0, modified: 0 }),
+    });
+
+    const report = await runRequeue(
+      world.deps,
+      options({ apply: true, batchSize: 1 }),
+    );
+
+    expect(world.bumps).toHaveLength(2);
+    expect(report).toMatchObject({
+      stopped_early: null,
+      after_run_check: 'clean',
+    });
+  });
+
+  it('given a dry run > never pauses, never re-reads and has no final check', async () => {
+    const world = fakeWorld({ conversions: [conversion('c1')] });
+
+    const report = await runRequeue(world.deps, options());
+
+    expect(world.sleeps).toEqual([]);
+    expect(report).toMatchObject({
+      after_run_check: null,
+      quarantines_added_during_run: null,
+    });
+  });
+});
+
+describe('run gate (what main() does before it connects, and how it exits)', () => {
+  const uri =
+    'mongodb://ops:s3cret@db-1.internal:27017/gogocash?replicaSet=rs0';
+  const quest = `--quest=${OCTOBER_QUEST}`;
+
+  it('given no MONGO_URI > refuses', () => {
+    expect(() => prepareRun([quest], {})).toThrow('MONGO_URI is required.');
+  });
+
+  it('given only --quest > plans a dry run and names the target it will read, without the password', () => {
+    const plan = prepareRun([quest], { MONGO_URI: uri });
+
+    expect(plan.options.apply).toBe(false);
+    expect(plan.applyTarget).toBeNull();
+    expect(plan.target).toBe('db-1.internal:27017/gogocash');
+    expect(plan.confirmTarget).toBe('db-1.internal:27017/gogocash');
+    expect(`${plan.target} ${plan.confirmTarget}`).not.toContain('s3cret');
+  });
+
+  it('given a URI with no database > the dry run says up front that --apply will refuse', () => {
+    expect(
+      prepareRun([quest], { MONGO_URI: 'mongodb://db-1.internal:27017' })
+        .target,
+    ).toBe('db-1.internal:27017/<no database: --apply will refuse>');
+  });
+
+  it.each([
+    ['no --confirm-target', [quest, '--apply']],
+    [
+      'a confirmation for another cluster',
+      [quest, '--apply', '--confirm-target=staging:27017/gogocash'],
+    ],
+  ])('given --apply with %s > refuses before connecting', (_label, argv) => {
+    expect(() => prepareRun(argv, { MONGO_URI: uri })).toThrow(
+      'Apply requires --confirm-target=db-1.internal:27017/gogocash.',
+    );
+  });
+
+  it('given --apply with the right confirmation > returns the target to check after connecting', () => {
+    expect(
+      prepareRun(
+        [quest, '--apply', '--confirm-target=db-1.internal:27017/gogocash'],
+        { MONGO_URI: uri },
+      ).applyTarget,
+    ).toEqual({ hosts: 'db-1.internal:27017', database: 'gogocash' });
+  });
+
+  it('given a malformed URI in a dry run > refuses without echoing it', () => {
+    let message = '';
+    try {
+      prepareRun([quest], { MONGO_URI: 'mongodb://ops:s3cret@' });
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toBe('MONGO_URI is not a valid MongoDB URI.');
+  });
+
+  it('given the connection landed on another database > refuses to write', () => {
+    expect(() =>
+      assertConnectedDatabase('test', {
+        hosts: 'db-1.internal:27017',
+        database: 'gogocash',
+      }),
+    ).toThrow(
+      'Connected database does not match the explicit MONGO_URI database.',
+    );
+    expect(() =>
+      assertConnectedDatabase('gogocash', {
+        hosts: 'db-1.internal:27017',
+        database: 'gogocash',
+      }),
+    ).not.toThrow();
+  });
+
+  it('strips the URI and any credentials from an error before it is printed', () => {
+    expect(
+      redactMongoUri(
+        `Protocol and host list are required in "${uri}"; also mongodb+srv://u:p@x.example.net/db`,
+        uri,
+      ),
+    ).toBe(
+      'Protocol and host list are required in "<MONGO_URI>"; also mongodb+srv://<redacted>@x.example.net/db',
+    );
+  });
+
+  function reportOf(overrides: Partial<RequeueReport>): RequeueReport {
+    return {
+      mode: 'apply',
+      ready: true,
+      stopped_early: null,
+      after_run_check: 'clean',
+      ...overrides,
+    } as RequeueReport;
+  }
+
+  it.each([
+    ['a clean apply', reportOf({}), 0],
+    [
+      'a dry run that is not ready',
+      reportOf({ mode: 'dry-run', ready: false, after_run_check: null }),
+      0,
+    ],
+    [
+      'an apply that was refused',
+      reportOf({ ready: false, after_run_check: null }),
+      1,
+    ],
+    [
+      'an apply that stopped early',
+      reportOf({ stopped_early: 'new_quarantines', after_run_check: null }),
+      1,
+    ],
+    [
+      'an apply whose last batch lost purchases',
+      reportOf({ after_run_check: 'new_quarantines' }),
+      1,
+    ],
+    [
+      'an apply whose last batch was never scored',
+      reportOf({ after_run_check: 'last_batch_not_enqueued' }),
+      1,
+    ],
+  ])('given %s > exits %s', (_label, report, code) => {
+    expect(exitCodeFor(report)).toBe(code);
   });
 });
 
@@ -677,6 +993,24 @@ describe('assertApplyTarget', () => {
         'Apply requires --confirm-target=db-1.internal:27017/gogocash.',
       );
       expect(message).not.toContain('s3cret');
+    },
+  );
+
+  it.each([
+    'mongodb://ops:Se/cret@db-1.internal:27017/gogocash',
+    'mongodb://ops:Se?cret@db-1.internal:27017/gogocash',
+  ])(
+    'given a password with an unencoded / or ? (%s) > still names only the hosts',
+    (unsafeUri) => {
+      let message = '';
+      try {
+        assertApplyTarget(unsafeUri, undefined);
+      } catch (error) {
+        message = (error as Error).message;
+      }
+      expect(message).toBe(
+        'Apply requires --confirm-target=db-1.internal:27017/gogocash.',
+      );
     },
   );
 
@@ -711,10 +1045,16 @@ describe('runs inside the deployed production container', () => {
   // Production Mongo is reachable only from inside the running service, whose
   // image is an older build than main. The team copies this one file into it,
   // so the file may import only what that build already ships: mongoose and
-  // these schema modules (unchanged collections and fields since a850035f6),
-  // plus the scorer's own two pure rule files (identical there, and importing
-  // only node:crypto), so the tool picks rows by the very rules that score
-  // them. A new import from a main-only module would fail there at load time.
+  // these schema modules (every field the script reads exists there), plus
+  // the scorer's own two pure rule files (identical there, and importing only
+  // node:crypto), so the tool picks rows by the very rules that score them. A
+  // new import, or a name only main exports, would fail there at load time.
+  const PRODUCTION_COMMIT = 'a850035f6';
+  const scriptSource = readFileSync(
+    resolve(__dirname, '../../scripts/requeue-quest-score-conversions.ts'),
+    'utf8',
+  );
+
   function moduleSpecifiers(source: string): string[] {
     const pattern =
       /(?:\bfrom\s*|\brequire\s*\(\s*|\bimport\s*\(\s*|^import\s+)['"]([^'"]+)['"]/gm;
@@ -735,11 +1075,7 @@ describe('runs inside the deployed production container', () => {
   });
 
   it('imports nothing beyond mongoose, the five schema modules and the two scoring-rule modules', () => {
-    const source = readFileSync(
-      resolve(__dirname, '../../scripts/requeue-quest-score-conversions.ts'),
-      'utf8',
-    );
-    expect(moduleSpecifiers(source)).toEqual([
+    expect(moduleSpecifiers(scriptSource)).toEqual([
       '../src/point/schemas/quest.schema',
       '../src/quest-provisional-score/quest-economics-snapshot',
       '../src/quest-provisional-score/quest-provisional-score.policy',
@@ -749,6 +1085,60 @@ describe('runs inside the deployed production container', () => {
       '../src/withdraw/schemas/conversion.schema',
       'mongoose',
     ]);
+  });
+
+  /** `import { A, B as C, type D } from '../src/x'` -> ['../src/x', ['A', 'B']]. */
+  function namedSourceImports(source: string): [string, string[]][] {
+    const pattern = /import\s*\{([^}]*)\}\s*from\s*'(\.\.\/src\/[^']+)'/g;
+    return [...source.matchAll(pattern)].map((match) => [
+      match[2],
+      match[1]
+        .split(',')
+        .map((part) => part.trim())
+        .filter((part) => part && !part.startsWith('type '))
+        .map((part) => part.split(/\s+as\s+/)[0]),
+    ]);
+  }
+
+  function productionFile(path: string): string | null {
+    try {
+      return execFileSync(
+        'git',
+        ['show', `${PRODUCTION_COMMIT}:apps/api/${path}`],
+        { cwd: resolve(__dirname, '../..'), encoding: 'utf8', stdio: 'pipe' },
+      );
+    } catch {
+      return null;
+    }
+  }
+
+  // Needs the production commit in local history; a shallow CI checkout
+  // skips it, and the import list above still guards new modules there.
+  const productionAvailable = productionFile('package.json') !== null;
+  (productionAvailable ? it : it.skip)(
+    `uses only names that ${PRODUCTION_COMMIT} already exports`,
+    () => {
+      const missing: string[] = [];
+      for (const [specifier, names] of namedSourceImports(scriptSource)) {
+        const path = `${specifier.replace('../', '')}.ts`;
+        const file = productionFile(path) ?? '';
+        for (const name of names) {
+          const exported = new RegExp(
+            `export\\s+(?:declare\\s+)?(?:abstract\\s+)?(?:const|let|function|async\\s+function|class|type|interface|enum)\\s+${name}\\b`,
+          );
+          if (!exported.test(file)) missing.push(`${name} from ${path}`);
+        }
+      }
+      expect(missing).toEqual([]);
+    },
+  );
+
+  it('reads every named import it checks', () => {
+    expect(
+      namedSourceImports(
+        "import { A, B as C, type D } from '../src/x';\nimport { E } from 'mongoose';",
+      ),
+    ).toEqual([['../src/x', ['A', 'B']]]);
   });
 
   it('watches the same gap-scan lease the coordinator writes', () => {

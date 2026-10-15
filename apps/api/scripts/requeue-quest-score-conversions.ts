@@ -22,10 +22,14 @@
  * REFUSES unless stage 1 is proven: the quest passes the worker's own config
  * check and is `live`, the arrival grace has more than an hour left, the
  * worker has already completed jobs for this quest, none was quarantined for a
- * quest-wide reason (a bump cannot revive those), and the gap scan completed
- * within the last ten minutes. During an apply run it also stops before the
- * next batch if any new kind of quarantine appears, because each one is a
- * purchase lost for the month.
+ * quest-wide reason (a bump cannot revive those), and the gap scan ran a
+ * healthy tick within the last ten minutes. During an apply run it pauses
+ * after every batch, then stops if the count of any quarantine code other
+ * than missing_user_attribution grew (a new code or more of an existing one,
+ * from this run or from live traffic: each is a purchase lost for the month),
+ * or if the batch it just bumped never became score jobs. After the last
+ * batch it pauses once more and reports the same two checks as
+ * `after_run_check`; an apply that is not clean exits 1.
  *
  * SIDE EFFECTS TO KNOW. Bumped rows look "just changed" to anything else that
  * reads `updatedAt`:
@@ -50,15 +54,20 @@
  *   2. Dry run:
  *        cd /app/apps/api && node -r ./scripts/register-swc-runtime.cjs \
  *          .e2e/requeue-quest-score-conversions.ts --quest=<24hex>
- *   3. Apply: the same line plus `--apply --confirm-target=<hosts>/<database>`.
- *      An --apply without the confirmation refuses and prints the exact value.
- *   Optional: --batch-size=<1-500, default 200> --pause-seconds=<60+, default 90>.
+ *   3. Apply: the same line plus `--apply --confirm-target=<hosts>/<database>`
+ *      (the dry run prints the exact value). Run it under nohup with its
+ *      output in a file, so the report survives a dropped session; a re-run
+ *      after an interruption is safe.
+ *   Optional: --batch-size=<1-500, default 200> --pause-seconds=<120-3600,
+ *   default 150>.
  * Elsewhere (a machine with npm that can reach the database):
  *   npm run requeue:quest-score:dry -- --quest=<24hex>
  *   npm run requeue:quest-score -- --quest=<24hex> --apply --confirm-target=...
  *
- * Re-run the dry run afterwards: `targets` should fall to 0 and
- * `members_on_board` should rise as the services catch up.
+ * Afterwards, re-run the dry run. `targets` falling to 0 only proves the
+ * services saw the rows; compare `jobs.by_status.completed` and
+ * `jobs.quarantined_by_code` with the pre-run dry run to see they were
+ * scored, and `members_on_board` should rise.
  */
 import mongoose, { Types, type Connection } from 'mongoose';
 
@@ -97,9 +106,15 @@ export type RequeueOptions = {
  */
 const MAX_BATCH_SIZE = 500;
 const DEFAULT_BATCH_SIZE = 200;
-/** One gap-scan tick; a shorter pause lets batches outrun the scanner. */
-const MIN_PAUSE_SECONDS = 60;
-const DEFAULT_PAUSE_SECONDS = 90;
+/**
+ * Two gap-scan ticks: the next tick can start just under a minute after a
+ * bump and may spill into the one after, and the worker then needs a few
+ * seconds per batch. Only then can the checks after a pause see the batch.
+ */
+const MIN_PAUSE_SECONDS = 120;
+const DEFAULT_PAUSE_SECONDS = 150;
+/** An hour; far longer adds nothing, and past ~24.8 days timers fire at once. */
+const MAX_PAUSE_SECONDS = 3600;
 
 const TAG = '[requeue-quest-score-conversions]';
 
@@ -165,9 +180,9 @@ function parseBatchSize(raw: string | undefined): number {
 function parsePauseSeconds(raw: string | undefined): number {
   if (raw === undefined) return DEFAULT_PAUSE_SECONDS;
   const value = WHOLE_NUMBER.test(raw) ? Number(raw) : NaN;
-  if (!(value >= MIN_PAUSE_SECONDS)) {
+  if (!(value >= MIN_PAUSE_SECONDS && value <= MAX_PAUSE_SECONDS)) {
     throw new Error(
-      `--pause-seconds must be a whole number of at least ${MIN_PAUSE_SECONDS}.`,
+      `--pause-seconds must be a whole number from ${MIN_PAUSE_SECONDS} to ${MAX_PAUSE_SECONDS}.`,
     );
   }
   return value;
@@ -190,7 +205,8 @@ export type ReadinessInput = {
   completedJobs: number;
   /** Jobs quarantined for a reason that hits every job of the quest. */
   questLevelQuarantines: number;
-  gapScanLastCompletedAt: Date | null;
+  /** The conversion gap-scan lease; null when no tick has ever run. */
+  gapScan: { lastTickAt: Date | null; lastErrorCode: string | null } | null;
   now: Date;
 };
 
@@ -277,12 +293,18 @@ export function assessRequeueReadiness(input: ReadinessInput): Readiness {
     reasons.push('quest_quarantines_present');
   }
   // The bump does nothing on its own; the 60-second gap scan does the work.
-  const lastScan = input.gapScanLastCompletedAt;
+  // Liveness is the tick itself (each tick stamps the lease's expires_at),
+  // not last_completed_at: after a full 500-row tick that is the 500th row's
+  // updatedAt, so it trails a healthy scanner working through a backlog.
+  const lastTick = input.gapScan?.lastTickAt;
   if (
-    !lastScan ||
-    input.now.getTime() - lastScan.getTime() > GAP_SCAN_STALE_MS
+    !lastTick ||
+    input.now.getTime() - lastTick.getTime() > GAP_SCAN_STALE_MS
   ) {
     reasons.push('gap_scan_not_running');
+  } else if (input.gapScan?.lastErrorCode) {
+    // A successful tick clears the code, so this is the latest tick failing.
+    reasons.push('gap_scan_failing');
   }
   return { reasons, window };
 }
@@ -333,11 +355,21 @@ export type JobStatusCount = {
   count: number;
 };
 
+export type GapScanLease = {
+  /** Stamped by every tick: its start once it checkpoints or fails. */
+  expires_at: Date | null;
+  /** The scan's watermark, used here only to report the lag. */
+  last_completed_at: Date | null;
+  last_error_code: string | null;
+};
+
 export type RequeueDeps = {
   loadQuest(): Promise<ReadinessInput['quest']>;
   jobStatusCounts(): Promise<JobStatusCount[]>;
   jobbedConversionIds(): Promise<unknown[]>;
-  gapScanLastCompletedAt(): Promise<Date | null>;
+  /** Score jobs for this quest whose conversion is one of `ids`. */
+  jobsForConversions(ids: readonly unknown[]): Promise<number>;
+  gapScanLease(): Promise<GapScanLease | null>;
   windowConversions(
     filter: Record<string, unknown>,
   ): Promise<WindowConversion[]>;
@@ -394,9 +426,21 @@ export type RequeueReport = {
   targets_referral_marked: number;
   /** Scored through a live FX quote; a failed quote loses the purchase. */
   targets_non_thb: number;
+  /** How far the gap scan's watermark trails the run start, in seconds. */
+  gap_scan_lag_seconds: number | null;
   bumped: { batches: number; matched: number; modified: number } | null;
-  /** Why an apply run ended before its last batch; re-run once fixed. */
+  /**
+   * Why an apply run ended before its last batch: `new_quarantines`,
+   * `bumped_rows_not_enqueued` or `arrival_grace_closing`. Re-run once fixed.
+   */
   stopped_early: string | null;
+  /**
+   * The same checks one pause after the last batch: `clean`,
+   * `new_quarantines` or `last_batch_not_enqueued`. Null when nothing ran.
+   */
+  after_run_check: string | null;
+  /** Quarantine growth per code since the run began (apply only). */
+  quarantines_added_during_run: Record<string, number> | null;
 };
 
 /**
@@ -509,15 +553,25 @@ function chunk<T>(rows: readonly T[], size: number): T[][] {
   return batches;
 }
 
-function quarantinesGrew(
+/** Growth per quarantine code since the run began; only codes that grew. */
+function quarantinesAdded(
   before: Record<string, number>,
   after: Record<string, number>,
-): boolean {
-  return Object.entries(after).some(
-    ([code, count]) =>
-      !ROUTINE_QUARANTINES.has(code) && count > (before[code] ?? 0),
-  );
+): Record<string, number> {
+  const added: Record<string, number> = {};
+  for (const [code, count] of Object.entries(after)) {
+    const delta = count - (before[code] ?? 0);
+    if (delta > 0) added[code] = delta;
+  }
+  return added;
 }
+
+type BatchRun = {
+  totals: NonNullable<RequeueReport['bumped']>;
+  added: Record<string, number>;
+  stoppedEarly: string | null;
+  afterRunCheck: string | null;
+};
 
 async function bumpInBatches(
   deps: RequeueDeps,
@@ -526,40 +580,78 @@ async function bumpInBatches(
   runStartedAt: Date,
   window: QuestScoreWindow,
   quarantinesAtStart: Record<string, number>,
-): Promise<{
-  totals: NonNullable<RequeueReport['bumped']>;
-  stoppedEarly: string | null;
-}> {
+): Promise<BatchRun> {
   const totals = { batches: 0, matched: 0, modified: 0 };
+  let added: Record<string, number> = {};
+  let previous: { ids: unknown[]; modified: number } | null = null;
   const batches = chunk(
     targets.map((row) => row._id),
     options.batchSize,
   );
+
+  // After a pause the services have had two ticks to turn the previous batch
+  // into jobs and score them. Any growth in a non-routine quarantine code (an
+  // FX quote that failed, a conflict) is a purchase lost for the month, and a
+  // batch that produced no job at all means the services are not admitting
+  // the quest. Either way, stop so someone can look before more follow.
+  const settle = async (): Promise<
+    'new_quarantines' | 'bumped_rows_not_enqueued' | null
+  > => {
+    await deps.sleep(options.pauseSeconds * 1000);
+    added = quarantinesAdded(
+      quarantinesAtStart,
+      jobSummary(await deps.jobStatusCounts()).quarantined_by_code,
+    );
+    if (Object.keys(added).some((code) => !ROUTINE_QUARANTINES.has(code))) {
+      return 'new_quarantines';
+    }
+    if (
+      previous &&
+      previous.modified > 0 &&
+      (await deps.jobsForConversions(previous.ids)) === 0
+    ) {
+      return 'bumped_rows_not_enqueued';
+    }
+    return null;
+  };
+  const stop = (stoppedEarly: string): BatchRun => ({
+    totals,
+    added,
+    stoppedEarly,
+    afterRunCheck: null,
+  });
+
   for (const [index, ids] of batches.entries()) {
     if (index > 0) {
-      await deps.sleep(options.pauseSeconds * 1000);
-      // By now the worker has scored the previous batch. A new kind of
-      // quarantine (an FX quote that failed, a conflict) is a purchase lost
-      // for the month; stop so someone can look before more follow it.
-      const now = jobSummary(await deps.jobStatusCounts());
-      if (quarantinesGrew(quarantinesAtStart, now.quarantined_by_code)) {
-        return { totals, stoppedEarly: 'new_quarantines' };
-      }
+      const problem = await settle();
+      if (problem) return stop(problem);
     }
     // A long run can cross the grace margin; a batch stamped after it would
     // be refused as grace_closed, so stop and report instead.
     if (deps.now().getTime() >= window.graceEnd.getTime() - GRACE_SAFETY_MS) {
-      return { totals, stoppedEarly: 'arrival_grace_closing' };
+      return stop('arrival_grace_closing');
     }
     const result = await deps.bump(bumpFilter(ids, runStartedAt), BUMP_UPDATE);
     totals.batches += 1;
     totals.matched += result.matched;
     totals.modified += result.modified;
+    previous = { ids, modified: result.modified };
     deps.log(
-      `${TAG} batch ${index + 1}/${batches.length}: matched=${result.matched} modified=${result.modified}`,
+      `${TAG} batch ${index + 1}/${batches.length}: matched=${result.matched} modified=${result.modified} (total modified=${totals.modified})`,
     );
   }
-  return { totals, stoppedEarly: null };
+  // Nothing follows the last batch, so this cannot prevent a loss; it stops a
+  // run whose final batch went wrong from looking clean.
+  const problem = batches.length > 0 ? await settle() : null;
+  return {
+    totals,
+    added,
+    stoppedEarly: null,
+    afterRunCheck:
+      problem === 'bumped_rows_not_enqueued'
+        ? 'last_batch_not_enqueued'
+        : (problem ?? 'clean'),
+  };
 }
 
 export async function runRequeue(
@@ -568,13 +660,17 @@ export async function runRequeue(
 ): Promise<RequeueReport> {
   const runStartedAt = deps.now();
   const jobs = jobSummary(await deps.jobStatusCounts());
+  const lease = await deps.gapScanLease();
   const readiness = assessRequeueReadiness({
     quest: await deps.loadQuest(),
     completedJobs: jobs.by_status.completed ?? 0,
     questLevelQuarantines: Object.entries(jobs.quarantined_by_code)
       .filter(([code]) => QUEST_LEVEL_QUARANTINES.has(code))
       .reduce((sum, [, count]) => sum + count, 0),
-    gapScanLastCompletedAt: await deps.gapScanLastCompletedAt(),
+    gapScan: lease && {
+      lastTickAt: lease.expires_at,
+      lastErrorCode: lease.last_error_code,
+    },
     now: runStartedAt,
   });
 
@@ -632,8 +728,15 @@ export async function runRequeue(
     skipped_unscorable: skipped,
     targets: targets.length,
     ...targetBreakdown(targets),
+    gap_scan_lag_seconds: lease?.last_completed_at
+      ? Math.round(
+          (runStartedAt.getTime() - lease.last_completed_at.getTime()) / 1000,
+        )
+      : null,
     bumped: run?.totals ?? null,
     stopped_early: run?.stoppedEarly ?? null,
+    after_run_check: run?.afterRunCheck ?? null,
+    quarantines_added_during_run: run?.added ?? null,
   };
 }
 
@@ -646,13 +749,14 @@ function sanitizedMongoTarget(uri: string): {
   hosts: string;
   database: string | null;
 } {
-  const match = /^mongodb(?:\+srv)?:\/\/([^/?]+)(?:\/([^?]*))?(?:\?.*)?$/i.exec(
-    uri.trim(),
-  );
+  const scheme = /^mongodb(?:\+srv)?:\/\/([\s\S]*)$/i.exec(uri.trim());
+  // Everything up to the last '@' goes, so a password holding an unencoded
+  // '/', '?' or '@' can never end up in the hosts that get echoed.
+  const rest = scheme ? scheme[1].slice(scheme[1].lastIndexOf('@') + 1) : '';
+  const match = /^([^/?]+)(?:\/([^?]*))?/.exec(rest);
   if (!match) throw new Error('MONGO_URI is not a valid MongoDB URI.');
-  const hosts = match[1].slice(match[1].lastIndexOf('@') + 1).toLowerCase();
   const database = match[2] ? decodeURIComponent(match[2]).trim() : '';
-  return { hosts, database: database || null };
+  return { hosts: match[1].toLowerCase(), database: database || null };
 }
 
 /**
@@ -693,6 +797,75 @@ export function parseRequeueArgs(argv: readonly string[]): RequeueOptions {
     batchSize: parseBatchSize(optionValue(argv, 'batch-size')),
     pauseSeconds: parsePauseSeconds(optionValue(argv, 'pause-seconds')),
   };
+}
+
+export type RunPlan = {
+  options: RequeueOptions;
+  uri: string;
+  /** What this run reads, credentials stripped; printed in every mode. */
+  target: string;
+  /** The --confirm-target value an apply needs, or null if none can pass. */
+  confirmTarget: string | null;
+  /** Set for an apply that passed its confirmation; checked after connect. */
+  applyTarget: { hosts: string; database: string } | null;
+};
+
+/** Everything main() decides before it connects. */
+export function prepareRun(
+  argv: readonly string[],
+  env: Readonly<Record<string, string | undefined>>,
+): RunPlan {
+  const options = parseRequeueArgs(argv);
+  const uri = env.MONGO_URI;
+  if (!uri) throw new Error('MONGO_URI is required.');
+  const { hosts, database } = sanitizedMongoTarget(uri);
+  return {
+    options,
+    uri,
+    target: `${hosts}/${database ?? '<no database: --apply will refuse>'}`,
+    confirmTarget: database ? `${hosts}/${database}` : null,
+    applyTarget: options.apply
+      ? assertApplyTarget(uri, options.confirmTarget)
+      : null,
+  };
+}
+
+export function assertConnectedDatabase(
+  connectedName: string,
+  applyTarget: RunPlan['applyTarget'],
+): void {
+  if (applyTarget && connectedName !== applyTarget.database) {
+    throw new Error(
+      'Connected database does not match the explicit MONGO_URI database.',
+    );
+  }
+}
+
+/** Driver errors can quote the whole URI; never print a password. */
+export function redactMongoUri(
+  message: string,
+  uri: string | undefined,
+): string {
+  const withoutUri = uri ? message.split(uri).join('<MONGO_URI>') : message;
+  return withoutUri.replace(
+    /(mongodb(?:\+srv)?:\/\/)[^\s"']*@/gi,
+    '$1<redacted>@',
+  );
+}
+
+/** An apply that was refused, stopped early or ended badly exits 1. */
+export function exitCodeFor(
+  report: Pick<
+    RequeueReport,
+    'mode' | 'ready' | 'stopped_early' | 'after_run_check'
+  >,
+): 0 | 1 {
+  if (report.mode !== 'apply') return 0;
+  const clean =
+    report.ready &&
+    report.stopped_early === null &&
+    (report.after_run_check === null || report.after_run_check === 'clean');
+  return clean ? 0 : 1;
 }
 
 /**
@@ -766,12 +939,29 @@ export function createRequeueDeps(
     },
     jobbedConversionIds: async () =>
       jobs.distinct('conversion_id', { quest_id: questOid }),
-    gapScanLastCompletedAt: async () => {
-      const lease = await leases
+    jobsForConversions: async (ids) => {
+      const filter: Record<string, unknown> = {
+        quest_id: questOid,
+        conversion_id: { $in: [...ids] },
+      };
+      return jobs.countDocuments(filter);
+    },
+    gapScanLease: async () => {
+      const lease = (await leases
         .findOne({ lease_key: GAP_SCAN_LEASE_KEY })
-        .select({ last_completed_at: 1 })
-        .lean();
-      return lease?.last_completed_at ?? null;
+        .select({ expires_at: 1, last_completed_at: 1, last_error_code: 1 })
+        .lean()) as {
+        expires_at?: Date | null;
+        last_completed_at?: Date | null;
+        last_error_code?: string | null;
+      } | null;
+      return (
+        lease && {
+          expires_at: lease.expires_at ?? null,
+          last_completed_at: lease.last_completed_at ?? null,
+          last_error_code: lease.last_error_code ?? null,
+        }
+      );
     },
     windowConversions: async (filter) =>
       (await conversions
@@ -808,40 +998,40 @@ export function createRequeueDeps(
   };
 }
 
-async function main(): Promise<void> {
-  const options = parseRequeueArgs(process.argv.slice(2));
-  const uri = process.env.MONGO_URI;
-  if (!uri) throw new Error('MONGO_URI is required.');
-  const target = options.apply
-    ? assertApplyTarget(uri, options.confirmTarget)
-    : null;
+/**
+ * Never build an index or a collection from this process; production
+ * indexes are owned by the migrations.
+ */
+export const CONNECTION_OPTIONS = {
+  autoIndex: false,
+  autoCreate: false,
+} as const;
 
+async function main(): Promise<void> {
+  const plan = prepareRun(process.argv.slice(2), process.env);
+  const { options } = plan;
   console.log(
-    `${TAG} quest=${options.questId} mode=${options.apply ? 'APPLY' : 'DRY RUN'}`,
+    `${TAG} quest=${options.questId} mode=${options.apply ? 'APPLY' : 'DRY RUN'} target=${plan.target}`,
   );
   const connection = await mongoose
-    .createConnection(uri, {
+    .createConnection(plan.uri, {
       appName: 'gogocash-script-requeue-quest-score-conversions',
-      // Never build indexes from this process; production indexes are owned
-      // by the migrations.
-      autoIndex: false,
-      autoCreate: false,
+      ...CONNECTION_OPTIONS,
     })
     .asPromise();
   try {
-    if (target && connection.name !== target.database) {
-      throw new Error(
-        'Connected database does not match the explicit MONGO_URI database.',
-      );
-    }
+    assertConnectedDatabase(connection.name, plan.applyTarget);
     const report = await runRequeue(
       createRequeueDeps(connection, options.questId),
       options,
     );
     console.log(JSON.stringify(report, null, 2));
-    if (options.apply && (!report.ready || report.stopped_early)) {
-      process.exitCode = 1;
+    if (!options.apply && plan.confirmTarget) {
+      console.log(
+        `${TAG} to apply, add: --apply --confirm-target=${plan.confirmTarget}`,
+      );
     }
+    process.exitCode = exitCodeFor(report);
   } finally {
     await connection.close();
   }
@@ -849,9 +1039,8 @@ async function main(): Promise<void> {
 
 if (require.main === module) {
   main().catch((error: unknown) => {
-    console.error(
-      `${TAG} ${error instanceof Error ? error.message : String(error)}`,
-    );
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`${TAG} ${redactMongoUri(message, process.env.MONGO_URI)}`);
     process.exitCode = 1;
   });
 }

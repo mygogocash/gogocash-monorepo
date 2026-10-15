@@ -74,21 +74,34 @@ constant stopped Sep.
       writable folder under `apps/api`), and check it arrived whole with
       `wc -l` against the repo copy.
    2. Dry run: `cd /app/apps/api && node -r ./scripts/register-swc-runtime.cjs .e2e/requeue-quest-score-conversions.ts --quest=<id>`
-   3. Read the report. `targets` is what will move. `skipped_unscorable`
-      (prize payouts, zero sales, no member) is never touched.
-      `targets_non_thb` need a live FX quote, and a failed quote loses the
-      purchase. `targets_referral_watch` drop out of the 06:00 digest and the
-      admin owed list for three days. `targets_referral_marked` make the next
-      morning's referral heartbeat say healthy whatever happens, so check the
-      payout job directly that day.
-   4. Apply: the same line plus `--apply --confirm-target=<hosts>/<db>`. An
-      `--apply` without it refuses and prints the exact value. Finish more
-      than an hour before the quest's `arrival_grace_end_at` (Oct 2026:
-      `2026-11-06T17:00:00.000Z`).
-   5. Repeat the dry run: `targets` falls to 0 and `members_on_board` rises
-      as the services catch up.
+   3. Read the report. The first line names the `target` it read (no
+      password); check it is the production database. `targets` is what
+      will move. `skipped_unscorable` (prize payouts, zero sales, no member,
+      flagged) is never touched. `targets_non_thb` need a live FX quote, and
+      a failed quote loses the purchase. `targets_referral_watch` drop out
+      of the 06:00 digest and the admin owed list for three days.
+      `targets_referral_marked` make the next morning's referral heartbeat
+      say healthy whatever happens, so check the payout job directly that
+      day. Note `jobs.by_status.completed` and `jobs.quarantined_by_code`
+      for step 5. The last line prints the exact `--confirm-target`.
+   4. Apply: the same line plus `--apply --confirm-target=<hosts>/<db>`,
+      under `nohup` with its output in a file so the report survives a
+      dropped session, for example
+      `nohup node -r ./scripts/register-swc-runtime.cjs .e2e/requeue-quest-score-conversions.ts --quest=<id> --apply --confirm-target=<hosts>/<db> > .e2e/requeue.log 2>&1 &`
+      then `tail -f .e2e/requeue.log`. It pauses 150s after every batch of
+      200 (`--pause-seconds` 120 to 3600, `--batch-size` 1 to 500), and once
+      more after the last. Finish more than an hour before the quest's
+      `arrival_grace_end_at` (Oct 2026: `2026-11-06T17:00:00.000Z`). A
+      re-run after an interruption is safe: it only picks rows with no job.
+      The apply exits 1 unless it was ready, ran to the end and
+      `after_run_check` is `clean`.
+   5. Repeat the dry run. `targets` falling to 0 only proves the services
+      saw the rows. Compare `jobs.by_status.completed` and
+      `jobs.quarantined_by_code` with step 3: growth in any code other than
+      `missing_user_attribution` is purchases lost for the month. Then
+      `members_on_board` should rise.
 
-   Refusals, one line each:
+   Refusals and stops, one line each:
    - `quest_not_found`, `quest_not_on_tracked_pending_scoring`,
      `invalid_scoring_window`: the quest is missing or its
      `provisional_scoring` would fail the worker's own config check. Fix
@@ -102,13 +115,23 @@ constant stopped Sep.
      reason (`quest_not_policy_allowlisted`, `invalid_quest_score_window`,
      `quest_not_found`, `score_mode_off`). A bump cannot revive them. Decide
      the recovery first.
-   - `gap_scan_not_running`: the 60-second gap scan has not completed for
-     ten minutes.
-   - `stopped_early: new_quarantines` (apply only): a new kind of
-     quarantine appeared between batches. Read `quarantined_by_code` in a
-     fresh dry run before running again.
+   - `gap_scan_not_running`: no 60-second gap-scan tick has run for ten
+     minutes (the worker is down or the consumer is off). A scan that is
+     busy draining a backlog is fine; `gap_scan_lag_seconds` shows how far
+     its checkpoint trails.
+   - `gap_scan_failing`: the latest gap-scan tick failed. Read the worker
+     logs before bumping anything.
+   - `stopped_early: new_quarantines` (apply only): the count of a
+     quarantine code other than `missing_user_attribution` grew since the
+     run began, whether from this run or from live traffic.
+     `quarantines_added_during_run` names the code.
+   - `stopped_early: bumped_rows_not_enqueued` (apply only): a bumped batch
+     produced no score job after the pause, so the services are not
+     admitting the quest. Check the allowlist and the quest's state.
    - `stopped_early: arrival_grace_closing` (apply only): the run reached
      the last hour of grace and stopped.
+   - `after_run_check: new_quarantines` or `last_batch_not_enqueued`: the
+     same two checks, one pause after the last batch.
 
    On a machine that has npm and can reach the database (local, staging),
    `npm run requeue:quest-score:dry -- --quest=<id>` and
