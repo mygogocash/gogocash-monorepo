@@ -112,6 +112,14 @@ test("edge client-IP fixture > given a gateway or transform-rule case > then the
   assert.ok(edged.length >= 6, "the gateway and transform-rule cases are covered");
 });
 
+test("edge client-IP fixture > given each expectation > then per-client, collapse and shared-unverified cases use two distinct client IPs, and same-client uses one", () => {
+  for (const item of committed().cases) {
+    const [first, second] = item.requests;
+    if (item.expect === "same-client") assert.equal(second.client, first.client, item.id);
+    else assert.notEqual(second.client, first.client, item.id);
+  }
+});
+
 test("edge client-IP fixture > given the schema > then every case names its expectation, and only the known divergence is marked", () => {
   const fixture = committed();
   assert.equal(fixture.schema, "gogocash.edge-client-ip.v1");

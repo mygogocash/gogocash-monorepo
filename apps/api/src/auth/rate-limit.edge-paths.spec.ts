@@ -141,6 +141,17 @@ function expectedKeys(item: FixtureCase): string[] {
   }
 }
 
+/**
+ * The clients the expectation needs: a per-client, collapse or shared-unverified case comes from two distinct
+ * client IPs, and a same-client case from one (design §2.7). The expected keys are built from the same clients,
+ * so without this check a fixture whose requests share an IP would still pass.
+ */
+function expectDistinctClients(item: FixtureCase): void {
+  const [first, second] = item.requests;
+  if (item.expect === 'same-client') expect(second.client).toBe(first.client);
+  else expect(second.client).not.toBe(first.client);
+}
+
 describe('RateLimitGuard replays the edge client-IP fixture', () => {
   beforeEach(() => {
     setEnv('E2E_DISABLE_RATE_LIMIT', undefined);
@@ -162,7 +173,10 @@ describe('RateLimitGuard replays the edge client-IP fixture', () => {
     '%s keeps the keys its expectation names',
     (_id, item) => {
       applyCaseEnv(item);
-      expect(replay(item)).toEqual(expectedKeys(item));
+      expectDistinctClients(item);
+      const keys = replay(item);
+      expect(keys).toEqual(expectedKeys(item));
+      if (item.expect === 'per-client') expect(keys[0]).not.toBe(keys[1]);
     },
   );
 
