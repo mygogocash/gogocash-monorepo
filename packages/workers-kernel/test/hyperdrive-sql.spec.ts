@@ -123,9 +123,15 @@ describe("today's Worker SQL", () => {
       "apps/customer-api/src/w1/countries.ts",
       "apps/admin-api/src/admin/session-snapshot.ts",
       "packages/workers-kernel/src/sql.ts",
+      // Reached only through @gogocash/edge-kit's and @gogocash/contracts' re-exports, so each
+      // edge of the walk is pinned: a workspace specifier or an export-from that stops being followed drops it.
+      "packages/edge-kit/src/redact.ts",
+      "packages/contracts/src/index.ts",
     ]) {
       expect(files, path).toContain(path);
     }
+    // 113 today. A smaller closure means an import edge stopped being followed; lower this only in a reviewed change.
+    expect(files.length).toBeGreaterThanOrEqual(113);
     expect(files.filter((path) => /\.spec\.[cm]?[jt]s$/.test(path))).toEqual([]);
     expect(files.filter((path) => path.includes("node_modules"))).toEqual([]);
     for (const path of ["packages/db/src/ddl/emit.ts", "packages/db/src/ddl/triggers.ts", "packages/db/src/ddl/mongo-key.ts"]) {
