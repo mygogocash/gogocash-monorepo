@@ -9,10 +9,12 @@ import { fileURLToPath } from "node:url";
 
 import { HYPERDRIVE_SPECS, verifyHyperdriveConfig } from "../w1-s5/hyperdrive.mjs";
 import { main } from "../w1-s5-preview.mjs";
+import { fingerprintOf } from "../w1-s5/credential.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..", "..", "..");
-const TARGET = "048d94ccd9d6f729";
+const TARGET = "9449821c14a17f7a";
+const PREVIEW_BRANCH = "k660wozwfvzq";
 const ID = "0123456789abcdef0123456789abcdef";
 const SENTINEL = ["sentinel", "fixture", "pw"].join("-");
 
@@ -25,7 +27,7 @@ function config(spec, patch = {}) {
   const base = {
     id: ID,
     name: spec.name,
-    origin: { database: "gogocash-preview", host: "db.example.test", port: 5432, scheme: "postgresql", user: spec.role },
+    origin: { database: "postgres", host: "aws-ap-southeast-1-2.pg.psdb.cloud", port: 5432, scheme: "postgresql", user: `${spec.role}.${PREVIEW_BRANCH}` },
     caching: { disabled: true },
     mtls: { sslmode: "verify-full" },
   };
@@ -142,7 +144,41 @@ test("H9: the spec table names both preview Workers with caching disabled, the H
 });
 
 test("H10: normalisation crosses the credential and Hyperdrive inputs: an upper-case host matches the lower-case target", () => {
-  const result = verifyHyperdriveConfig(banner(config(CUSTOMER, { origin: { host: "DB.example.test" } })), CUSTOMER, TARGET);
+  const result = verifyHyperdriveConfig(banner(config(CUSTOMER, { origin: { host: "AWS-AP-SOUTHEAST-1-2.PG.PSDB.CLOUD" } })), CUSTOMER, TARGET);
   assert.equal(result.ok, true, JSON.stringify(result.findings));
   assert.deepEqual(result.findings, []);
+});
+
+const planetScaleConfig = (spec, user = `${spec.role}.${PREVIEW_BRANCH}`) => config(spec, {
+  origin: { host: "aws-ap-southeast-1-2.pg.psdb.cloud", database: "postgres", user },
+});
+
+test("H11: PlanetScale accepts the exact role and independently pinned branch for the physical database", async () => {
+  for (const spec of [CUSTOMER, ADMIN]) {
+    const direct = verifyHyperdriveConfig(banner(planetScaleConfig(spec)), spec, TARGET);
+    assert.equal(direct.ok, true, JSON.stringify(direct.findings));
+    const h = harness({ stdin: () => banner(planetScaleConfig(spec)) });
+    assert.equal(await main([
+      "hyperdrive-verify", "--worker", spec.name, "--expect-target", TARGET,
+    ], h.io, {}), 0, h.stderr());
+    assert.match(h.stdout(), /PASS/);
+  }
+});
+
+test("H12: the same physical host/database cannot authorize another branch or another role", () => {
+  for (const user of ["admin_rw.otherbranch", "customer_rw.k660wozwfvzq", "admin_rw", "postgres.k660wozwfvzq"]) {
+    const result = verifyHyperdriveConfig(banner(planetScaleConfig(ADMIN, user)), ADMIN, TARGET);
+    assert.equal(result.ok, false, user);
+  }
+});
+
+test("H13: a caller-supplied fingerprint cannot override the trusted preview origin", () => {
+  for (const origin of [
+    { host: "other.example.test", database: "postgres", port: 5432, user: `admin_rw.${PREVIEW_BRANCH}` },
+    { host: "aws-ap-southeast-1-2.pg.psdb.cloud", database: "another_db", port: 5432, user: `admin_rw.${PREVIEW_BRANCH}` },
+  ]) {
+    const result = verifyHyperdriveConfig(banner(config(ADMIN, { origin })), ADMIN, fingerprintOf(origin));
+    assert.equal(result.ok, false);
+    assert.ok(result.findings.includes("origin is not the approved preview origin"));
+  }
 });

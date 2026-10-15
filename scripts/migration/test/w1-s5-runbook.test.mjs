@@ -64,7 +64,7 @@ test("B3: every psql line follows the kit's rules, no line holds a password or a
     assert.match(line, /-v ON_ERROR_STOP=1 -d "\$PGDATABASE" -f packages\/db\/\S+\.sql/);
     assert.equal(/PGPASSWORD|password=|:\/\//.test(line), false, line);
   }
-  assert.match(section(4), /PGDATABASE` holds the bare database name `gogocash-preview`|PGDATABASE holds the bare database name `gogocash-preview`/);
+  assert.match(section(4), /PGDATABASE` holds the bare database name `postgres`/);
   assert.match(section(4), /No `PG\*` variable ever holds a URL/);
   for (const line of fencedLines) {
     assert.equal(/PG[A-Z]+=\S*:\/\//.test(line), false, line);
@@ -137,7 +137,7 @@ test("B10: the Keychain item names appear verbatim, matching the kit's constants
   for (const name of [KEYCHAIN_DB.service, KEYCHAIN_DB.account, KEYCHAIN_RAILWAY.service, KEYCHAIN_RAILWAY.account, "KEYCHAIN_DB", "KEYCHAIN_RAILWAY"]) {
     assert.ok(RUNBOOK.includes(name), name);
   }
-  assert.match(section(3), /Value shape: `postgresql:\/\/<role>:<percent-encoded password>@<host>:5432\/gogocash-preview\?sslmode=verify-full`/);
+  assert.match(section(3), /Value shape: `postgresql:\/\/<role>\.<branch-suffix>:<percent-encoded password>@<host>:5432\/postgres\?sslmode=verify-full`/);
 });
 
 test("B11: the links to the preview runbook and the D4-P runbooks are present", () => {

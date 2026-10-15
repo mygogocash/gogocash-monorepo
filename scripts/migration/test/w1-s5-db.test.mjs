@@ -16,14 +16,38 @@ import { buildPlan } from "../w1-s5/plan.mjs";
 import { runDb } from "../w1-s5/db.mjs";
 import * as runners from "../w1-s5/runners.mjs";
 import { main } from "../w1-s5-preview.mjs";
+import { fingerprintOf } from "../w1-s5/credential.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..", "..", "..");
-const TARGET = "048d94ccd9d6f729";
+const TARGET = "9449821c14a17f7a";
 /** The opening line of the role snapshot query (packages/db/src/roles/role-diff.ts). */
 const SNAPSHOT_QUERY_MARK = "-- role-diff snapshot v1";
-const CONN = ["postgresql://fixture_user:", ["sentinel", "fixture", "pw"].join("-"), "@db.example.test:5432/gogocash-preview?sslmode=verify-full"].join("");
+const CONN = ["postgresql://fixture_user.k660wozwfvzq:", ["sentinel", "fixture", "pw"].join("-"), "@aws-ap-southeast-1-2.pg.psdb.cloud:5432/postgres?sslmode=verify-full"].join("");
 const SENTINEL = ["sentinel", "fixture", "pw"].join("-");
+test("a caller fingerprint cannot open a foreign origin or branch through either S5 database command", async () => {
+  const pinned = { host: "aws-ap-southeast-1-2.pg.psdb.cloud", port: 5432, database: "postgres", user: "fixture_user.k660wozwfvzq" };
+  for (const patch of [
+    { host: "alias.example.test" },
+    { database: "gogocash-preview" },
+    { user: "fixture_user.otherbranch" },
+    { user: "fixture_user" },
+    { user: "fixture_user.k660wozwfvzq.extra" },
+  ]) {
+    const origin = { ...pinned, ...patch };
+    const conn = `postgresql://${origin.user}:${SENTINEL}@${origin.host}:5432/${origin.database}?sslmode=verify-full`;
+    for (const command of [["db", "--preflight"], ["roles-diff"]]) {
+      let opens = 0;
+      const h = harness({ isTTY: false, stdin: () => conn });
+      const code = await main([...command, "--expect-target", fingerprintOf(origin), "--conn-stdin"], h.io, {
+        pg: async () => { opens += 1; return fakeSession(); },
+      });
+      assert.equal(opens, 0, "target refusal must precede every database connection");
+      assert.equal(code, 2);
+      assert.ok(!h.stderr().includes(SENTINEL));
+    }
+  }
+});
 const readRepo = (relative) => readFileSync(join(ROOT, relative), "utf8");
 const md5 = (text) => createHash("md5").update(text, "utf8").digest("hex");
 
@@ -56,7 +80,7 @@ function happy(overrides = {}) {
         in_recovery: false,
         can_createrole: true,
         applier: "fixture_applier",
-        database: "gogocash-preview",
+        database: "postgres",
         createrole_self_grant: null,
         ssl: true,
       },
@@ -143,11 +167,11 @@ test("D1: the happy path reads, then wraps each draft, sends the roles file and 
   const markers = session.log.map((entry) => entry.text.match(/\/\* q:([a-z-]+) \*\//)?.[1]).filter(Boolean);
   assert.deepEqual(markers.slice(-2), ["post-functions", "privileges"]);
   assert.match(h.stdout(), /^w1-s5: committed draft:admin-session$/m);
-  assert.match(h.stdout(), /^w1-s5: next: node scripts\/migration\/w1-s5-preview\.mjs roles-diff --expect-target 048d94ccd9d6f729$/m);
+  assert.match(h.stdout(), /^w1-s5: next: node scripts\/migration\/w1-s5-preview\.mjs roles-diff --expect-target 9449821c14a17f7a$/m);
 });
 
 test("D2: a missing or wrong confirmation, or a fingerprint that is not the target, exits 2 before the pg runner", async () => {
-  const url = "postgresql://fixture_user:" + SENTINEL + "@db.example.test:5432/gogocash-preview?sslmode=verify-full";
+  const url = CONN;
   const spy = () => {
     spy.calls += 1;
     throw new Error("pg must not run");
@@ -307,7 +331,7 @@ test("D9: a notice is printed after its step, with its message redacted", async 
 });
 
 test("D10: a connect failure exits 1 and prints only the error code", async () => {
-  const url = "postgresql://fixture_user:" + SENTINEL + "@db.example.test:5432/gogocash-preview?sslmode=verify-full";
+  const url = CONN;
   const h = harness({ isTTY: false, stdin: () => `${url}\n` });
   const code = await main(["db", "--preflight", "--expect-target", TARGET, "--conn-stdin"], h.io, {
     pg: async () => {
@@ -327,7 +351,7 @@ test("D11: in a preflight every query starts with SELECT or SET", async () => {
 });
 
 test("D12: the session is ended on the success, refusal and failure paths", async () => {
-  const url = "postgresql://fixture_user:" + SENTINEL + "@db.example.test:5432/gogocash-preview?sslmode=verify-full";
+  const url = CONN;
   for (const responders of [happy(), happy({ facts: () => [{ ...happy().facts()[0], version: 170006 }] })]) {
     const session = fakeSession({ responders });
     const h = harness({ isTTY: false, stdin: () => `${url}\n` });
@@ -500,7 +524,7 @@ test("D19: db --apply never calls the role diff", async () => {
 });
 
 test("D20: a query error that the kit does not expect prints FAIL with its phase, SQLSTATE and a redacted message: exit 4 before any DDL, exit 1 after", async () => {
-  const url = "postgresql://fixture_user:" + SENTINEL + "@db.example.test:5432/gogocash-preview?sslmode=verify-full";
+  const url = CONN;
   const preflight = fakeSession({
     responders: happy({
       facts: () => {

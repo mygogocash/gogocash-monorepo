@@ -58,7 +58,9 @@ Founder decisions. Each is flagged here, and the kit never decides one.
 
 Keychain items, quoted verbatim. `KEYCHAIN_DB` is the service `GoGoCash preview PlanetScale (agent)` with account `agent_preview`. `KEYCHAIN_RAILWAY` is the service `GoGoCash Railway preview token (agent)` with account `railway-preview`, and section 8 uses it.
 
-Value shape: `postgresql://<role>:<percent-encoded password>@<host>:5432/gogocash-preview?sslmode=verify-full`. An omitted port reads as 5432. `sslrootcert=system` is accepted and ignored. A key=value conninfo string is refused.
+Value shape: `postgresql://<role>.<branch-suffix>:<percent-encoded password>@<host>:5432/postgres?sslmode=verify-full`. The logical target is `gogocash-preview/main`; its physical PostgreSQL database is `postgres`. The approved direct host is `aws-ap-southeast-1-2.pg.psdb.cloud`, with branch suffix `k660wozwfvzq`. An omitted port reads as 5432. `sslrootcert=system` is accepted and ignored. A key=value conninfo string is refused.
+
+The host/database fingerprint is `9449821c14a17f7a`, but that fingerprint alone cannot distinguish branches sharing this endpoint. Before either database command connects, the kit independently requires the approved host, port, physical database and a role qualified with the exact branch suffix. A caller-supplied `--expect-target` cannot override those pins. This proves the configured destination only; actual TLS, server identity and privileges still need their separate checks.
 
 Break-glass, for when the Keychain is not available to the kit:
 
@@ -94,7 +96,7 @@ node scripts/migration/w1-s5-preview.mjs db --apply --expect-target <fp> --confi
 
 The digest comes from the `plan` line. Run `db --apply` again after the bridge or the reverse mirror creates `sync.forward_pause` or `sync.ownership`. The drafts skip, `roles.sql` attaches the `SELECT ("ns")` grant, the hand-off runs again, and the post-check proves the grant. After any other `roles.sql` apply, including D4-P step 8 under A1.19, the hand-off must follow, and `db --apply` does both.
 
-The psql alternative: `PGDATABASE` holds the bare database name `gogocash-preview`. The host, the user, `PGSSLMODE=verify-full` and `PGSSLROOTCERT=system` come from the `PG*` variables (the checklist's section 6 conninfo). The password is typed at the prompt. No `PG*` variable ever holds a URL.
+The psql alternative: `PGDATABASE` holds the bare database name `postgres`. The host, the branch-qualified user, `PGSSLMODE=verify-full` and `PGSSLROOTCERT=system` come from the `PG*` variables. The logical PlanetScale name `gogocash-preview` is not the physical database name. The password is typed at the prompt. No `PG*` variable ever holds a URL.
 
 ## 5. roles:diff
 
@@ -118,6 +120,10 @@ Read a FAIL by when the command ran:
 | --- | --- | --- | --- | --- | --- | --- |
 | `gogocash-customer-api-preview` | `HYPERDRIVE` | `customer_rw` | 5432 | disabled | verify-full | auth read before sign-in; admin saves read back at once |
 | `gogocash-admin-api-preview` | `HYPERDRIVE` | `admin_rw` | 5432 | disabled | verify-full | session snapshot and every admin read are read-after-write |
+
+SQL role names and connection usernames are distinct. The two origins must use `customer_rw.k660wozwfvzq` and `admin_rw.k660wozwfvzq`, respectively, on the approved direct host and physical `postgres` database. The offline verifier pins all of those fields in trusted source; it refuses unqualified users, other branches and caller-selected alternative origins. Confirm the actual provider metadata field shapes before treating a config as verified.
+
+Provider reference: [PlanetScale roles and branch-qualified connection usernames](https://planetscale.com/docs/postgres/connecting/roles#creating-roles-via-create-role).
 
 First, list the existing configs. The listing is read-only:
 
