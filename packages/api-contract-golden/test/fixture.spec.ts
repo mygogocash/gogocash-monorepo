@@ -1,9 +1,11 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { assertRecordedFrom, GoldenFixtureError, normaliseGoldenRequestBody, parseGoldenFixture, type GoldenSuite } from "../src/index.ts";
+import { assertRecordedFrom, GoldenFixtureError, normaliseGoldenRequestBody, parseGoldenFixture, type GoldenFixture, type GoldenSuite } from "../src/index.ts";
 
 const NOW = "2026-09-21T13:33:20.000Z";
 const suite: GoldenSuite = {
@@ -162,22 +164,43 @@ describe("assertRecordedFrom with a body", () => {
   });
 });
 
+/**
+ * Committed golden fixtures that record request bodies on purpose, by repo path. Every other committed fixture predates request
+ * bodies and must carry none, so a body in any other fixture fails here, and a new body corpus has to be named here.
+ */
+const BODY_CORPORA: ReadonlySet<string> = new Set(["apps/admin-api/test/golden/body-parser.golden.json"]);
+
+/** Fails when a fixture outside BODY_CORPORA holds a request body. `path` is the fixture's path from the repo root. */
+const assertNoBodyOutsideCorpora = (path: string, fixture: GoldenFixture) => {
+  if (BODY_CORPORA.has(path)) return;
+  for (const scenario of fixture.scenarios) {
+    for (const exchange of scenario.exchanges) expect(exchange.request, path).not.toHaveProperty("body");
+  }
+};
+
 describe("the committed golden fixtures", () => {
-  const roots = ["../../../apps/admin-api/test/golden", "../../../apps/customer-api/test/golden"].map((dir) => fileURLToPath(new URL(dir, import.meta.url)));
-  const fixtures = roots.flatMap((dir) => readdirSync(dir).filter((name) => name.endsWith(".golden.json")).map((name) => `${dir}/${name}`));
+  // git lists what is committed, so an untracked local file cannot change what this checks.
+  const root = fileURLToPath(new URL("../../../", import.meta.url));
+  const listed = spawnSync("git", ["ls-files", "-z", "--", "apps/*/test/golden/*.golden.json"], { cwd: root, encoding: "utf8" });
+  if (listed.status !== 0) throw new Error(`git ls-files failed: ${listed.stderr}`);
+  const fixtures = listed.stdout.split("\0").filter((path) => path.length > 0);
 
   it("finds every committed fixture", () => {
     expect(fixtures.length).toBeGreaterThanOrEqual(19);
   });
 
-  it("holds no request body, and re-serialises to its own bytes", () => {
-    for (const file of fixtures) {
-      const text = readFileSync(file, "utf8");
+  it("holds no request body outside the body corpora, and re-serialises every fixture to its own bytes", () => {
+    for (const path of fixtures) {
+      const text = readFileSync(join(root, path), "utf8");
       const parsed = parseGoldenFixture(JSON.parse(text));
-      for (const scenario of parsed.scenarios) {
-        for (const exchange of scenario.exchanges) expect(exchange.request, file).not.toHaveProperty("body");
-      }
-      expect(`${JSON.stringify(parsed, null, 2)}\n`, file).toBe(text);
+      assertNoBodyOutsideCorpora(path, parsed);
+      expect(`${JSON.stringify(parsed, null, 2)}\n`, path).toBe(text);
     }
+  });
+
+  it("refuses a body in a fixture that is not a named body corpus, and allows one in a named corpus", () => {
+    const withBody = parseGoldenFixture(bodyFixture({ text: "{}" }, { "content-length": "2" }));
+    expect(() => assertNoBodyOutsideCorpora("apps/customer-api/test/golden/countries.golden.json", withBody)).toThrow("countries.golden.json");
+    expect(() => assertNoBodyOutsideCorpora("apps/admin-api/test/golden/body-parser.golden.json", withBody)).not.toThrow();
   });
 });
