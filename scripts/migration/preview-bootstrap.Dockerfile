@@ -12,5 +12,6 @@ COPY packages/money ./packages/money
 COPY docs/migration ./docs/migration
 COPY package.json package-lock.json .npmrc ./
 # Preserve the canonical image's runtime dependencies and non-root execution.
+USER mongodb:mongodb
 ENTRYPOINT ["node", "/app/scripts/migration/preview-bootstrap.mjs"]
 CMD []
