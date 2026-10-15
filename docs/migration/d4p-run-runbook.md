@@ -58,6 +58,7 @@ until its slice merges or its spike or rehearsal records a result.
 | Railway: running a one-off bridge command with the service's variables | Sections 6 and 7 | UNVERIFIED. The bridge image's main process is `run`, not an idle shell as in ops-run |
 | Railway: stopping a service for an hour and restarting the same deployment | Section 8 | UNVERIFIED; prove it in this run ([cutover runbook](./cutover-runbook.md#what-is-not-built-or-proven-yet), `railway down` rows) |
 | PlanetScale: triggering a primary failover, and its error window | Section 9 | UNVERIFIED, spike S2 |
+| The W1 S5 preview kit: definer apply, roles:diff, Hyperdrive verification and the admin session rotation | Section 4 and the S5 gates | Draft; nothing has been run. Runbook: [w1-s5-runbook.md](./w1-s5-runbook.md) |
 
 ## 1. Preconditions, in order
 
