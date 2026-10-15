@@ -346,22 +346,8 @@ function WithdrawFill({ props }: { props: WithdrawGuideProps }) {
             ) : null}
           </View>
         </View>
+        {/* No sum under the coupon (owner, 2026-10-14): Next's check sheet shows the calculation. */}
         <CouponBox open={couponShown} onOpen={() => setCouponOpen((open) => !open)} props={props} />
-        <View style={styles.summary}>
-          <GText color={GUIDE.ink2} size={14} style={styles.center}>
-            {tc("Fee deducted {amount} THB", { amount: cutThb(props.fee) })}
-          </GText>
-          {props.myCashback > 0 ? (
-            <GText color={GUIDE.ink2} size={14} style={styles.center}>
-              {tc("MyCashback added automatically {amount} THB", { amount: cutThb(props.myCashback) })}
-            </GText>
-          ) : null}
-          {props.receive !== null ? (
-            <GText bold size={14} style={styles.center}>
-              {tc("You will receive {amount} THB", { amount: cutThb(props.receive) })}
-            </GText>
-          ) : null}
-        </View>
         {checkOpen ? null : <Errors errors={props.errors} />}
         {/* The open list hangs over the page; a phone's scroll area does not count it, so room is added. */}
         {menuOpen ? <View style={{ height: menuHeight(methods.length) }} testID="withdraw-guide-menu-room" /> : null}
@@ -388,6 +374,12 @@ function WithdrawFill({ props }: { props: WithdrawGuideProps }) {
             </Line>
             <View style={styles.divider} />
             <MoneyLines amount={amount} fee={props.fee} myCashback={props.myCashback} />
+            {/* Names the coupon that took the fee off (owner, 2026-10-14). */}
+            {props.coupon.applied ? (
+              <Line label={tc(withdrawCopy.couponLabel)}>
+                <GText size={14}>{props.coupon.applied}</GText>
+              </Line>
+            ) : null}
           </View>
           <View style={styles.note}>
             <ShieldCheck color={GUIDE.ink3} size={16} />
@@ -735,7 +727,6 @@ const styles = StyleSheet.create({
   stepNext: { backgroundColor: GUIDE.white, borderColor: GUIDE.lineStrong, borderWidth: 2 },
   stepRail: { alignItems: "center", width: 24 },
   stepWords: { flex: 1, gap: 2 },
-  summary: { gap: 2, marginTop: 16 },
   tag: { backgroundColor: GUIDE.surface, borderRadius: GUIDE_ROUND, height: 22, justifyContent: "center", paddingHorizontal: 8 },
   textButton: { alignItems: "center", alignSelf: "center", justifyContent: "center", minHeight: 44 },
   tickSpace: { width: 20 },

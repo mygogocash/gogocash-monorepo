@@ -190,18 +190,19 @@ describe("Withdraw · design B · fill", () => {
     expect(value.coupon.onRemove).toHaveBeenCalledTimes(1);
   });
 
-  it("fill > given no MyCashback > the summary shows the fee and what the member gets", () => {
+  // Owner, 2026-10-14: no sum under the coupon box; Next's check sheet shows the calculation.
+  it("fill > given an amount > shows no fee or 'you will receive' lines", () => {
     renderGuide();
-    expect(screen.getByText("Fee deducted 20.00 THB")).toBeTruthy();
-    expect(screen.getByText("You will receive 480.00 THB")).toBeTruthy();
+    expect(screen.queryByText(/Fee deducted/)).toBeNull();
+    expect(screen.queryByText(/You will receive/)).toBeNull();
     expect(screen.queryByText(/MyCashback/)).toBeNull();
     expect(screen.queryByRole("switch")).toBeNull();
   });
 
-  it("fill > given an included MyCashback amount > adds it to the summary on its own, no switch", () => {
+  it("fill > given an included MyCashback amount > no line or switch on the form (the check sheet lists it)", () => {
     renderGuide({ hasMyCashback: true, myCashback: 120.5, receive: 600.5 });
-    expect(screen.getByText("MyCashback added automatically 120.50 THB")).toBeTruthy();
-    expect(screen.getByText("You will receive 600.50 THB")).toBeTruthy();
+    expect(screen.queryByText(/MyCashback added automatically/)).toBeNull();
+    expect(screen.queryByText(/You will receive/)).toBeNull();
     expect(screen.queryByRole("switch")).toBeNull();
   });
 
@@ -223,6 +224,26 @@ describe("Withdraw · design B · check and confirm", () => {
     expect(sheet.getByText("Withdrawal total")).toBeTruthy();
     expect(sheet.getByText("500.00 THB")).toBeTruthy();
     expect(sheet.getByText("−20.00 THB")).toBeTruthy();
+  });
+
+  // Owner, 2026-10-14: the check names the coupon that took the fee off.
+  it("check > given an applied coupon > lists its code under the fee", () => {
+    renderGuide({
+      coupon: { applied: "GGCFREE3", applying: false, discount: 20, error: null, input: "GGCFREE3", onApply: vi.fn(), onChange: vi.fn(), onRemove: vi.fn() },
+      fee: 0,
+      receive: 500,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    const sheet = within(screen.getByTestId("withdraw-guide-check"));
+    expect(sheet.getByText("Coupon code")).toBeTruthy();
+    expect(sheet.getByText("GGCFREE3")).toBeTruthy();
+    expect(sheet.getByText("−0.00 THB")).toBeTruthy();
+  });
+
+  it("check > given no coupon > has no coupon line", () => {
+    renderGuide();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(within(screen.getByTestId("withdraw-guide-check")).queryByText("Coupon code")).toBeNull();
   });
 
   it("check > given Next is refused > stays on the form", () => {

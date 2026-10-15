@@ -16,9 +16,6 @@ describe("Withdraw design B · words", () => {
     expect(thai("Choose a payout method")).toBe("เลือกวิธีถอน");
     expect(thai("To account {account}")).toBe("โอนเข้าบัญชี {account}");
     expect(thai("Add a withdrawal method")).toBe("เพิ่มวิธีถอน");
-    expect(thai("Fee deducted {amount} THB")).toBe("หักค่าธรรมเนียม {amount} THB");
-    expect(thai("MyCashback added automatically {amount} THB")).toBe("รวม MyCashback อัตโนมัติ {amount} THB");
-    expect(thai("You will receive {amount} THB")).toBe("คุณจะได้รับ {amount} THB");
     expect(thai("Paid to")).toBe("ไปยัง");
     expect(thai("Our accountant checks every request, then pays into your account within 3 business days")).toBe("ฝ่ายบัญชีตรวจสอบทุกคำขอ แล้วโอนเข้าบัญชีภายใน 3 วันทำการ");
     expect(thai("Confirm and withdraw")).toBe("ยืนยันถอนเงิน");

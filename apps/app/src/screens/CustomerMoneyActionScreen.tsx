@@ -283,6 +283,9 @@ export function shouldStackWithdrawMyCashbackToggle(width: number): boolean {
 
 const WITHDRAW_WALLET_FIXTURE_NET_AMOUNT_THB = 3180.24;
 const WITHDRAW_METHOD_DUPLICATE_CODE = "WITHDRAW_METHOD_DUPLICATE";
+// Design B uses a handed-over coupon on its own; the pause lets "500" finish
+// typing before the server is asked about "5" or "50".
+const ARRIVED_COUPON_DELAY_MS = 400;
 /*
  * UX-14-AC04 — accept-then-timeout copy. The request may have reached the
  * server, so this must read as uncertainty, never as a refusal: retry reuses
@@ -466,10 +469,15 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   /** #1159 — opt-in; default OFF so MCB is never invisible. */
   const [includeMyCashback, setIncludeMyCashback] = useState(false);
   const couponApplyGenerationRef = useRef(0);
+  // The code the coupon page (or Daily Rewards) handed over, upper-cased.
+  const [arrivedCouponCode, setArrivedCouponCode] = useState(
+    () => firstSearchParam(couponQuery).trim().toUpperCase() || null,
+  );
   useEffect(() => {
     const next = firstSearchParam(couponQuery);
     if (!next) return;
     setCouponInput((current) => (current.trim() ? current : next));
+    setArrivedCouponCode(next.trim().toUpperCase());
   }, [couponQuery]);
   // A member-bound coupon (Daily Rewards) arrives through a one-shot in-memory
   // handoff, never the URL: a bearer code in `?coupon=` would sit in
@@ -479,6 +487,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     const handedOff = takeWithdrawCouponHandoff();
     if (!handedOff) return;
     setCouponInput((current) => (current.trim() ? current : handedOff));
+    setArrivedCouponCode(handedOff.trim().toUpperCase());
   }, [mode]);
   const withdrawCommandRef = useRef<{
     effectFingerprint: string;
@@ -1227,8 +1236,28 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     }
     setAppliedCouponCode(null);
     setAppliedFeePreview(null);
-    setCouponError(tc("Amount changed — re-apply your coupon code."));
+    // Design B re-uses a handed-over code on its own (below), so nothing to ask.
+    setCouponError(
+      guideWithdraw && appliedCouponCode.toUpperCase() === arrivedCouponCode
+        ? null
+        : tc("Amount changed — re-apply your coupon code."),
+    );
   }, [withdrawAmount]); // eslint-disable-line react-hooks/exhaustive-deps -- intentional: only amount edits clear coupon
+
+  // Design B (owner, 2026-10-14): a code handed over by the coupon page uses
+  // itself once the amount is one the page accepts, and again after each
+  // amount change. A code the member typed still waits for Apply.
+  const arrivedCouponReady =
+    guideWithdraw &&
+    arrivedCouponCode !== null &&
+    couponInput.trim().toUpperCase() === arrivedCouponCode &&
+    localFeePreview !== null &&
+    appliedCouponCode === null;
+  useEffect(() => {
+    if (!arrivedCouponReady) return;
+    const timer = setTimeout(handleApplyCoupon, ARRIVED_COUPON_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [arrivedCouponReady, withdrawAmount]); // eslint-disable-line react-hooks/exhaustive-deps -- handleApplyCoupon is rebuilt each render; a failed try must not re-arm itself
 
   /**
    * The checks a Withdraw tap runs before anything is sent: refusals buzz,
