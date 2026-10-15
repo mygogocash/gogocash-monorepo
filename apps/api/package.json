@@ -152,6 +152,8 @@
     "seed:quest-tasks:apply": "node -r ./scripts/register-swc-runtime.cjs scripts/seed-quest-tasks-from-offers.ts --apply",
     "adjudicate:mycashback-link": "node -r ./scripts/register-swc-runtime.cjs scripts/adjudicate-mycashback-link.ts",
     "configure:quest-scoring": "node -r ./scripts/register-swc-runtime.cjs scripts/configure-quest-provisional-scoring.ts",
+    "requeue:quest-score": "node -r ./scripts/register-swc-runtime.cjs scripts/requeue-quest-score-conversions.ts",
+    "requeue:quest-score:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/requeue-quest-score-conversions.ts --dry-run",
     "migrate:quest-score-indexes": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-quest-score-indexes.ts",
     "reconcile:referral-attribution": "node -r ./scripts/register-swc-runtime.cjs scripts/reconcile-referral-attribution.ts",
     "reconcile:referral-attribution:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/reconcile-referral-attribution.ts --dry-run",
