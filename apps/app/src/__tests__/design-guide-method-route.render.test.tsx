@@ -13,7 +13,8 @@ const nav = vi.hoisted(() => ({
   push: vi.fn(),
   replace: vi.fn(),
 }));
-const payoutMethods = vi.hoisted(() => ({ saveMethod: vi.fn() }));
+const screenSize = vi.hoisted(() => ({ width: 390 }));
+const payoutMethods = vi.hoisted(() => ({ saveMethod: vi.fn(), saved: undefined as Record<string, unknown> | undefined }));
 const auth = vi.hoisted(() => ({
   session: { _id: "customer-1", access_token: "private-backend-jwt" },
 }));
@@ -31,7 +32,7 @@ vi.mock("react-native", async () => {
       fontScale: 1,
       height: 844,
       scale: 1,
-      width: 390,
+      width: screenSize.width,
     }),
   };
 });
@@ -81,8 +82,8 @@ vi.mock("@mobile/account/customerAccountResource", () => ({
 
 vi.mock("@mobile/withdraw/usePayoutMethods", () => ({
   usePayoutMethods: () => ({
-    findMethodById: vi.fn(),
-    methods: [],
+    findMethodById: () => payoutMethods.saved,
+    methods: payoutMethods.saved ? [payoutMethods.saved] : [],
     saveMethod: payoutMethods.saveMethod,
     status: "ready",
   }),
@@ -122,8 +123,8 @@ async function fillKasikornAccount() {
   fireEvent.click(screen.getByTestId("method-bank-picker"));
   fireEvent.click(screen.getByTestId("method-bank-kbank"));
   type("Account Number", "123-456-7890");
-  type("Account Owner Name", "เอดา เลิฟเลซ");
-  type("Owner English Name", "Ada Lovelace");
+  type("Account name (Thai)", "เอดา เลิฟเลซ");
+  type("Account name (English)", "Ada Lovelace");
 }
 
 beforeEach(() => {
@@ -133,6 +134,8 @@ beforeEach(() => {
   nav.push.mockReset();
   nav.replace.mockReset();
   payoutMethods.saveMethod.mockReset();
+  payoutMethods.saved = undefined;
+  screenSize.width = 390;
   payoutMethods.saveMethod.mockResolvedValue(undefined);
   globalThis.localStorage.clear();
 });
@@ -168,12 +171,51 @@ describe("Add payout method · design B on the real page", () => {
     });
   });
 
+  it("edit > given a saved bank account with no English account name > Save says it is required by its new name", async () => {
+    nav.params = { id: "kb-1" };
+    payoutMethods.saved = { accountName: "E2E Customer", accountNo: "1234567890", bankName: "Kasikorn Bank", id: "kb-1", isDefault: true, type: "bank" };
+    renderAddPayout();
+    type("Account Number", "1234567899");
+
+    await save();
+
+    expect(payoutMethods.saveMethod).not.toHaveBeenCalled();
+    expect(screen.getAllByRole("alert").map((line) => line.textContent)).toContain("English account name is required.");
+  });
+
+  it("edit > given a wide screen (today's form) > keeps today's message words", async () => {
+    screenSize.width = 1280;
+    nav.params = { id: "kb-1" };
+    payoutMethods.saved = { accountName: "E2E Customer", accountNo: "1234567890", bankName: "Kasikorn Bank", id: "kb-1", isDefault: true, type: "bank" };
+    renderAddPayout();
+    fireEvent.change(screen.getByPlaceholderText("Account Number"), { target: { value: "1234567899" } });
+
+    await save();
+
+    expect(payoutMethods.saveMethod).not.toHaveBeenCalled();
+    // Today's desktop notice puts a bullet before each line.
+    expect(screen.getByText(/English owner name is required\./)).toBeTruthy();
+    expect(screen.queryByText(/English account name is required\./)).toBeNull();
+  });
+
+  it("promptpay > given no Thai account name > says it is required by its new name", async () => {
+    renderAddPayout();
+    fireEvent.click(screen.getByTestId("method-kind-promptpay"));
+    type("PromptPay Code", "0812345678");
+    type("Account name (English)", "Ada");
+
+    await save();
+
+    expect(payoutMethods.saveMethod).not.toHaveBeenCalled();
+    expect(screen.getAllByRole("alert").map((line) => line.textContent)).toContain("Thai account name is required.");
+  });
+
   it("promptpay > given a short phone number > shows today's error and saves nothing", async () => {
     renderAddPayout();
     fireEvent.click(screen.getByTestId("method-kind-promptpay"));
     type("PromptPay Code", "08123");
-    type("Owner Thai Name", "เอดา");
-    type("Owner English Name", "Ada");
+    type("Account name (Thai)", "เอดา");
+    type("Account name (English)", "Ada");
 
     await save();
 
@@ -190,8 +232,8 @@ describe("Add payout method · design B on the real page", () => {
     fireEvent.click(screen.getByTestId("method-kind-promptpay"));
     fireEvent.click(screen.getByRole("tab", { name: "Citizen ID" }));
     type("PromptPay Code", "1234567890123");
-    type("Owner Thai Name", "เอดา");
-    type("Owner English Name", "Ada");
+    type("Account name (Thai)", "เอดา");
+    type("Account name (English)", "Ada");
     fireEvent.click(
       screen.getByRole("switch", { name: "Set as Default Method" }),
     );

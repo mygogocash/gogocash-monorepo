@@ -212,14 +212,15 @@ function MethodForm(props: MethodGuideProps) {
             placeholder={tc("Account Number")}
             value={props.bank.accountNo}
           />
+          {/* Owner, 2026-10-14: "ชื่อบัญชี (ภาษาไทย/อังกฤษ)" on both forms; today's page keeps "Account Owner Name". */}
           <MethodField
-            label={tc("Account Owner Name")}
+            label={tc("Account name (Thai)")}
             onChangeText={props.bank.onOwnerTh}
             placeholder={tc("Full Name")}
             value={props.bank.ownerTh}
           />
           <MethodField
-            label={tc("Owner English Name")}
+            label={tc("Account name (English)")}
             onChangeText={props.bank.onOwnerEn}
             placeholder={tc("English Name")}
             value={props.bank.ownerEn}
@@ -244,13 +245,13 @@ function MethodForm(props: MethodGuideProps) {
             value={props.promptpay.code}
           />
           <MethodField
-            label={tc("Owner Thai Name")}
+            label={tc("Account name (Thai)")}
             onChangeText={props.promptpay.onOwnerTh}
             placeholder={tc("ภาษาไทย")}
             value={props.promptpay.ownerTh}
           />
           <MethodField
-            label={tc("Owner English Name")}
+            label={tc("Account name (English)")}
             onChangeText={props.promptpay.onOwnerEn}
             placeholder={tc("English Name")}
             value={props.promptpay.ownerEn}

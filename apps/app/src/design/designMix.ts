@@ -79,6 +79,9 @@ export const DESIGN_MIX_PIECES = [
   // Withdraw, design B: fill → check sheet → request sent; the account a normal dropdown above
   // the coupon code; MyCashback added automatically, no switch (owner, 2026-10-14).
   "guideWithdraw",
+  // Payout methods, design C: saved methods split into Bank account and PromptPay, the default
+  // tagged, a tap opens today's edit page (owner, 2026-10-14).
+  "guideMethodList",
   // Missing orders, the whole page: one rules frame, tabs without a count, photos 3 to a row,
   // the check pop-up, claim sent with C-dot steps, Wallet-style claim rows and their details
   // pop-up (owner, 2026-10-14/15).
