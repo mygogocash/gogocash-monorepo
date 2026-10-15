@@ -7,10 +7,12 @@
 // SELECT or SET, so a preflight can never send DDL. Tests answer the reads by
 // marker. No query text includes a value from the credential.
 import { createHash } from "node:crypto";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { quoteIdent } from "../../../packages/db/src/ddl/identifiers.ts";
 import { READ_MODELS } from "../../../packages/db/src/roles/admin-definer-grants.ts";
-import { parseRoleManifest } from "../../../packages/db/src/roles/role-diff.ts";
+import { SNAPSHOT_QUERY, parseRoleManifest } from "../../../packages/db/src/roles/role-diff.ts";
 import { D1_SCHEMAS, RUNTIME_TABLES, SQL_STEPS } from "./plan.mjs";
 import { redact } from "./credential.mjs";
 
@@ -132,7 +134,7 @@ function stateOf(definers, rows) {
 }
 
 const safeCode = (error) =>
-  typeof error?.code === "string" && /^[0-9A-Z]{5}$/.test(error.code) ? error.code : "unknown";
+  typeof error?.code === "string" && /^[A-Z0-9_]{1,40}$/.test(error.code) ? error.code : "unknown";
 
 function flushNotices(session, io) {
   for (const notice of session.notices()) {
@@ -339,4 +341,65 @@ export async function runDb({ mode, session, plan, io }) {
     }
     throw error;
   }
+}
+
+/** The evidence files: each written once, mode 0600, into a directory of mode 0700. wx refuses an overwrite. */
+function writeEvidence(outDir, files) {
+  mkdirSync(outDir, { recursive: true, mode: 0o700 });
+  chmodSync(outDir, 0o700);
+  for (const [name, text] of files) {
+    writeFileSync(join(outDir, name), text, { mode: 0o600, flag: "wx" });
+  }
+}
+
+const itemNames = (list) =>
+  (Array.isArray(list) ? list : []).map((item) => (typeof item === "string" ? item : String(item?.name ?? "?"))).join(", ");
+
+/**
+ * roles-diff (design 2.5): one raw read of the role snapshot (one row, one
+ * column), then the pure role diff on it. Nothing is written to the database.
+ * Returns 0 on PASS, 1 on FAIL or a bad snapshot, 2 when the diff rejects its
+ * input or the evidence cannot be written. The caller ends the session.
+ */
+export async function runRolesDiff({ session, providers, outDir, io, roleDiff }) {
+  await session.query(OPEN);
+  const rows = (await session.query(SNAPSHOT_QUERY, undefined, { raw: true })).rows;
+  if (rows.length !== 1 || rows[0].length !== 1 || typeof rows[0][0] !== "string") {
+    io.err("w1-s5: FAIL roles-diff snapshot shape (expected one row and one column)");
+    return 1;
+  }
+  const snapshot = rows[0][0];
+  const argv = ["--snapshot", "-", "--json", ...(providers === null ? [] : ["--providers", providers])];
+  const captured = [];
+  // The diff's own stderr is never printed, because it can name input text.
+  const code = roleDiff(argv, { out: (line) => captured.push(line), err: () => {}, stdin: () => snapshot });
+  if (code !== 0 && code !== 1) {
+    io.err(`w1-s5: refused: the role diff rejected its input (exit ${code})`);
+    return 2;
+  }
+  let report;
+  try {
+    report = JSON.parse(captured.join("\n"));
+  } catch {
+    io.err("w1-s5: FAIL roles-diff report unreadable");
+    return 1;
+  }
+  const pass = code === 0 && report.result === "PASS";
+  io.out(`w1-s5: roles-diff result: ${pass ? "PASS" : "FAIL"}`);
+  io.out(`w1-s5: roles-diff counts: ${Object.entries(report.counts ?? {}).map(([key, value]) => `${key}=${value}`).join(" ")}`);
+  io.out(`w1-s5: roles-diff missing_roles: ${itemNames(report.missing_roles)}`);
+  io.out(`w1-s5: roles-diff extra_roles: ${itemNames(report.extra_roles)}`);
+  if (outDir !== null) {
+    try {
+      writeEvidence(outDir, [
+        ["role-snapshot.json", snapshot],
+        ["role-diff.json", `${captured.join("\n")}\n`],
+      ]);
+    } catch (error) {
+      io.err(`w1-s5: refused: evidence not written (${safeCode(error)}); nothing was overwritten`);
+      return 2;
+    }
+    io.out("w1-s5: evidence: role-snapshot.json and role-diff.json written (0600) to the --out directory");
+  }
+  return pass ? 0 : 1;
 }

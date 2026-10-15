@@ -5,6 +5,9 @@
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 
+// The role diff is pure: it reads only the snapshot it is given (stdin) and the repo files it is pointed at.
+export { main as roleDiff } from "../../../packages/db/src/cli/role-diff.ts";
+
 const underTest = () => process.env.NODE_TEST_CONTEXT !== undefined;
 
 /**

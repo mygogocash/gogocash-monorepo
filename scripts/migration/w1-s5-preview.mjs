@@ -8,14 +8,15 @@
 // Every refusal is checked before anything else and exits 2. Output lines have
 // the form `w1-s5: <key>: <value>`. Nothing echoes an argument except a flag
 // that matches ^--[a-z-]+$.
-import { resolve } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { PlanError, SUBCOMMANDS, buildPlan, readRepoFile, renderPlan } from "./w1-s5/plan.mjs";
+import { PlanError, REPO_ROOT, SUBCOMMANDS, buildPlan, readRepoFile, renderPlan } from "./w1-s5/plan.mjs";
 import { SqlTextError } from "./w1-s5/sqltext.mjs";
 import { CredentialError, parseConnectionString, readCredential } from "./w1-s5/credential.mjs";
 import * as defaultRunners from "./w1-s5/runners.mjs";
-import { runDb } from "./w1-s5/db.mjs";
+import { runDb, runRolesDiff } from "./w1-s5/db.mjs";
+import { insideAny, realPathOf, repositoryRootIdentities } from "./lib/out-path.mjs";
 import { readFileSync } from "node:fs";
 
 const HEX16 = /^[0-9a-f]{16}$/;
@@ -161,9 +162,43 @@ const safeCode = (error) =>
   typeof error?.code === "string" && /^[A-Z0-9_]{1,40}$/.test(error.code) ? error.code : "unknown";
 
 /**
- * `db`: the target and the plan digest are checked before any connection. The
- * session is always ended, on success, refusal and failure alike.
+ * Checks the target, then opens one session. The fingerprint is compared before
+ * any connection. A refusal or a failed connect returns the exit code instead.
  */
+async function openTarget(parsed, io, runners, expectTarget) {
+  let credential;
+  try {
+    credential = parseConnectionString(readCredential({ connStdin: parsed.bools.has("--conn-stdin"), io, runners }));
+  } catch (error) {
+    if (error instanceof CredentialError) return { code: reportCredentialError(error, io) };
+    throw error;
+  }
+  if (credential.fingerprint !== expectTarget) {
+    io.err("w1-s5: refused: the origin is not the expected target; nothing ran");
+    return { code: 2 };
+  }
+  try {
+    return { session: await runners.pg(credential.clientConfig) };
+  } catch (error) {
+    if (safeCode(error) === "PG_VERSION") {
+      io.err("w1-s5: refused: the pg driver is not the pinned 8.23.1");
+      return { code: 2 };
+    }
+    io.err(`w1-s5: connect failed (${safeCode(error)})`);
+    return { code: 1 };
+  }
+}
+
+/** Ends the session. A failure prints its code only, and the run's exit code stands. */
+async function endSession(session, io) {
+  try {
+    await session.end();
+  } catch (error) {
+    io.err(`w1-s5: disconnect failed (${safeCode(error)})`);
+  }
+}
+
+/** `db`: the plan digest and the target are both checked before any connection. */
 async function runDbCommand(parsed, io, runners) {
   const apply = parsed.bools.has("--apply");
   const expectTarget = parsed.values.get("--expect-target");
@@ -181,36 +216,46 @@ async function runDbCommand(parsed, io, runners) {
     io.err("w1-s5: refused: --confirm-plan-digest does not match this plan; nothing ran");
     return 2;
   }
-  let credential;
+  const opened = await openTarget(parsed, io, runners, expectTarget);
+  if (opened.session === undefined) return opened.code;
   try {
-    credential = parseConnectionString(readCredential({ connStdin: parsed.bools.has("--conn-stdin"), io, runners }));
-  } catch (error) {
-    if (error instanceof CredentialError) return reportCredentialError(error, io);
-    throw error;
+    return await runDb({ mode: apply ? "apply" : "preflight", session: opened.session, plan, io });
+  } finally {
+    await endSession(opened.session, io);
   }
-  if (credential.fingerprint !== expectTarget) {
-    io.err("w1-s5: refused: the origin is not the expected target; nothing ran");
-    return 2;
-  }
-  let session;
-  try {
-    session = await runners.pg(credential.clientConfig);
-  } catch (error) {
-    if (safeCode(error) === "PG_VERSION") {
-      io.err("w1-s5: refused: the pg driver is not the pinned 8.23.1");
+}
+
+/**
+ * `roles-diff`: --out must lie outside every checkout, and --providers must be a
+ * .json file in packages/db/roles. Both are checked before any connection.
+ */
+async function runRolesDiffCommand(parsed, io, runners) {
+  const expectTarget = parsed.values.get("--expect-target");
+  const outValue = parsed.values.get("--out");
+  const providersValue = parsed.values.get("--providers");
+  let outDir = null;
+  if (outValue !== undefined) {
+    outDir = resolve(outValue);
+    if (insideAny(outDir, repositoryRootIdentities(realPathOf(REPO_ROOT)))) {
+      io.err("w1-s5: refused: --out must be outside every checkout");
       return 2;
     }
-    io.err(`w1-s5: connect failed (${safeCode(error)})`);
-    return 1;
   }
-  try {
-    return await runDb({ mode: apply ? "apply" : "preflight", session, plan, io });
-  } finally {
-    try {
-      await session.end();
-    } catch (error) {
-      io.err(`w1-s5: disconnect failed (${safeCode(error)})`);
+  let providers = null;
+  if (providersValue !== undefined) {
+    providers = resolve(providersValue);
+    const rolesDir = `${join(REPO_ROOT, "packages", "db", "roles")}${sep}`;
+    if (!providers.startsWith(rolesDir) || !providers.endsWith(".json")) {
+      io.err("w1-s5: refused: --providers must be a .json file in packages/db/roles");
+      return 2;
     }
+  }
+  const opened = await openTarget(parsed, io, runners, expectTarget);
+  if (opened.session === undefined) return opened.code;
+  try {
+    return await runRolesDiff({ session: opened.session, providers, outDir, io, roleDiff: runners.roleDiff });
+  } finally {
+    await endSession(opened.session, io);
   }
 }
 
@@ -238,6 +283,7 @@ export async function main(argv, io = processIo(), runners = {}) {
   if (parsed.subcommand === "plan") return runPlan(parsed, io);
   if (parsed.subcommand === "fingerprint") return runFingerprint(parsed, io, resolved);
   if (parsed.subcommand === "db") return runDbCommand(parsed, io, resolved);
+  if (parsed.subcommand === "roles-diff") return runRolesDiffCommand(parsed, io, resolved);
   io.err(`w1-s5: ${parsed.subcommand} is not available in this build`);
   return 2;
 }

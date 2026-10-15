@@ -4,7 +4,8 @@
 // never spawns the CLI.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -17,6 +18,9 @@ import { main } from "../w1-s5-preview.mjs";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..", "..", "..");
 const TARGET = "048d94ccd9d6f729";
+/** The opening line of the role snapshot query (packages/db/src/roles/role-diff.ts). */
+const SNAPSHOT_QUERY_MARK = "-- role-diff snapshot v1";
+const CONN = ["postgresql://fixture_user:", ["sentinel", "fixture", "pw"].join("-"), "@db.example.test:5432/gogocash-preview?sslmode=verify-full"].join("");
 const SENTINEL = ["sentinel", "fixture", "pw"].join("-");
 const readRepo = (relative) => readFileSync(join(ROOT, relative), "utf8");
 const md5 = (text) => createHash("md5").update(text, "utf8").digest("hex");
@@ -69,7 +73,7 @@ function happy(overrides = {}) {
 }
 
 /** A recording session. Reads are answered from `responders` by marker; writes are logged only. */
-function fakeSession({ responders = happy(), failOn = () => null, notices = [] } = {}) {
+function fakeSession({ responders = happy(), failOn = () => null, notices = [], snapshotRows = null } = {}) {
   const log = [];
   let queued = [...notices];
   let ended = 0;
@@ -79,6 +83,7 @@ function fakeSession({ responders = happy(), failOn = () => null, notices = [] }
     async query(text, params = undefined, options = {}) {
       log.push({ text, params, raw: options.raw === true });
       if (/^\s*SET\b/.test(text)) return { rows: [] };
+      if (snapshotRows !== null && text.includes(SNAPSHOT_QUERY_MARK)) return { rows: snapshotRows };
       const marker = /\/\* q:([a-z-]+) \*\/\s*$/.exec(text);
       if (marker !== null) {
         const respond = responders[marker[1]];
@@ -359,4 +364,135 @@ test("D14: the privileges query's (owner, table, column) set equals the READ_MOD
     }
   }
   assert.deepEqual([...sent].sort(), [...declared].sort());
+});
+
+// roles-diff (design D15-D19): the snapshot is read once, the pure role diff runs on it, and
+// the evidence files go outside every checkout.
+
+const FIXTURE = readRepo("packages/db/test/role-diff-fixtures/preview-2026-10-07.json");
+
+/** A role-diff runner that records its argv and answers PASS. */
+function recordingRoleDiff(result = "PASS", code = 0) {
+  const calls = [];
+  const run = (argv, io) => {
+    calls.push([...argv]);
+    io.out(JSON.stringify({ result, counts: {}, missing_roles: [], extra_roles: [] }));
+    return code;
+  };
+  return { run, calls };
+}
+
+test("D15: the real diff on the committed preview fixture exits 1 and is missing exactly the two function owners", async () => {
+  const session = fakeSession({ responders: happy(), snapshotRows: [[FIXTURE]] });
+  const h = harness({ isTTY: false, stdin: () => `${CONN}\n` });
+  assert.equal(await main(["roles-diff", "--expect-target", TARGET, "--conn-stdin"], h.io, { pg: async () => session }), 1);
+  const line = h.stdout().split("\n").find((entry) => entry.startsWith("w1-s5: roles-diff missing_roles: ")) ?? "";
+  assert.deepEqual(line.replace("w1-s5: roles-diff missing_roles: ", "").split(", ").sort(), ["admin_fn_owner", "public_fn_owner"]);
+  assert.equal(session.endCalls(), 1);
+});
+
+test("D16: a PASS from the runner exits 0, and a snapshot that is not one row and one column exits 1", async () => {
+  const pass = recordingRoleDiff("PASS", 0);
+  const ok = harness({ isTTY: false, stdin: () => `${CONN}\n` });
+  const session = fakeSession({ responders: happy(), snapshotRows: [["{}"]] });
+  assert.equal(await main(["roles-diff", "--expect-target", TARGET, "--conn-stdin"], ok.io, { pg: async () => session, roleDiff: pass.run }), 0);
+  assert.match(ok.stdout(), /^w1-s5: roles-diff result: PASS$/m);
+
+  const shape = harness({ isTTY: false, stdin: () => `${CONN}\n` });
+  const two = fakeSession({ responders: happy(), snapshotRows: [["{}"], ["{}"]] });
+  assert.equal(await main(["roles-diff", "--expect-target", TARGET, "--conn-stdin"], shape.io, { pg: async () => two, roleDiff: pass.run }), 1);
+  assert.match(shape.stderr(), /snapshot shape/);
+});
+
+test("D17: --out inside a checkout exits 2 before any connection; a temp directory gets 0600 files in a 0700 directory, and a second run refuses to overwrite", async () => {
+  const spy = () => {
+    spy.calls += 1;
+    throw new Error("pg must not run");
+  };
+  spy.calls = 0;
+  const inside = harness({ isTTY: false, stdin: () => `${CONN}\n` });
+  assert.equal(
+    await main(["roles-diff", "--expect-target", TARGET, "--conn-stdin", "--out", join(ROOT, "w1-s5-evidence-test")], inside.io, { pg: spy }),
+    2,
+  );
+  assert.equal(spy.calls, 0);
+
+  const dir = mkdtempSync(join(tmpdir(), "w1-s5-out-"));
+  try {
+    const out = join(dir, "evidence");
+    const run = () =>
+      main(
+        ["roles-diff", "--expect-target", TARGET, "--conn-stdin", "--out", out],
+        harness({ isTTY: false, stdin: () => `${CONN}\n` }).io,
+        { pg: async () => fakeSession({ responders: happy(), snapshotRows: [[FIXTURE]] }) },
+      );
+    assert.equal(await run(), 1);
+    assert.equal(statSync(out).mode & 0o777, 0o700);
+    for (const name of ["role-snapshot.json", "role-diff.json"]) {
+      assert.equal(statSync(join(out, name)).mode & 0o777, 0o600, name);
+    }
+    assert.equal(await run(), 2, "a second run refuses to overwrite");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("D18: --providers must be a .json file in packages/db/roles, reaches the runner as an absolute path, and is omitted when not given", async () => {
+  const providers = join(ROOT, "packages", "db", "roles", "provider-roles.json");
+  const outside = harness({ isTTY: false, stdin: () => `${CONN}\n` });
+  const refused = recordingRoleDiff();
+  assert.equal(
+    await main(["roles-diff", "--expect-target", TARGET, "--conn-stdin", "--providers", "../x.json"], outside.io, {
+      pg: async () => fakeSession({ responders: happy(), snapshotRows: [["{}"]] }),
+      roleDiff: refused.run,
+    }),
+    2,
+  );
+  assert.equal(refused.calls.length, 0);
+
+  const fromRoot = recordingRoleDiff();
+  await main(["roles-diff", "--expect-target", TARGET, "--conn-stdin", "--providers", "packages/db/roles/provider-roles.json"], harness({ isTTY: false, stdin: () => `${CONN}\n` }).io, {
+    pg: async () => fakeSession({ responders: happy(), snapshotRows: [["{}"]] }),
+    roleDiff: fromRoot.run,
+  });
+  const argvFromRoot = fromRoot.calls[0];
+  assert.equal(argvFromRoot[argvFromRoot.indexOf("--providers") + 1], providers);
+
+  const previous = process.cwd();
+  process.chdir(tmpdir());
+  try {
+    const elsewhere = recordingRoleDiff();
+    await main(["roles-diff", "--expect-target", TARGET, "--conn-stdin", "--providers", providers], harness({ isTTY: false, stdin: () => `${CONN}\n` }).io, {
+      pg: async () => fakeSession({ responders: happy(), snapshotRows: [["{}"]] }),
+      roleDiff: elsewhere.run,
+    });
+    assert.equal(elsewhere.calls[0][elsewhere.calls[0].indexOf("--providers") + 1], providers);
+  } finally {
+    process.chdir(previous);
+  }
+
+  const none = recordingRoleDiff();
+  await main(["roles-diff", "--expect-target", TARGET, "--conn-stdin"], harness({ isTTY: false, stdin: () => `${CONN}\n` }).io, {
+    pg: async () => fakeSession({ responders: happy(), snapshotRows: [["{}"]] }),
+    roleDiff: none.run,
+  });
+  assert.equal(none.calls[0].includes("--providers"), false);
+});
+
+test("D19: db --apply never calls the role diff", async () => {
+  const digest = buildPlan({ draft: "definers", expectTarget: TARGET, readFile: readRepo }).planDigest;
+  const spy = () => {
+    spy.calls += 1;
+    throw new Error("the role diff must not run under db --apply");
+  };
+  spy.calls = 0;
+  const session = fakeSession({ responders: happy() });
+  const code = await main(
+    ["db", "--apply", "--expect-target", TARGET, "--confirm-plan-digest", digest, "--conn-stdin"],
+    harness({ isTTY: false, stdin: () => `${CONN}\n` }).io,
+    { pg: async () => session, roleDiff: spy },
+  );
+  assert.equal(code, 0);
+  assert.equal(spy.calls, 0);
+  assert.equal(session.endCalls(), 1);
 });
