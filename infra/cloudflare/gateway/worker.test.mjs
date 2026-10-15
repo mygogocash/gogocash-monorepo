@@ -48,7 +48,7 @@ test("proof > given /__gateway/proof > then it answers itself, uncached, without
   const res = await handleRequest(new Request(`https://api-preview.example.test${PROOF_PATH}`), { DEPLOY_REVISION: "abc123", CF_EDGE_SECRET: SECRET }, fetchImpl);
   assert.equal(res.status, 200);
   assert.equal(res.headers.get("Cache-Control"), "no-store");
-  assert.deepEqual(await res.json(), { service: "gogocash-gateway", stage: "pass-through", brakes: "unavailable", revision: "abc123", edgeSecretConfigured: true });
+  assert.deepEqual(await res.json(), { service: "gogocash-gateway", stage: "pass-through", brakes: "unavailable", revision: "abc123", edgeSecretConfigured: true, routing: "off", workerOps: 0, lane: null, control: "unconfigured" });
   assert.equal(calls.length, 0);
   assert.equal(JSON.stringify(await (await handleRequest(new Request(`https://x.test${PROOF_PATH}`), {}, fetchImpl)).json()).includes(SECRET), false);
 });

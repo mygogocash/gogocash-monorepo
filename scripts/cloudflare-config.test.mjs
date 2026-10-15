@@ -14,6 +14,7 @@ import {
   hyperdriveRootProblems,
   parseWranglerJsonc,
   readWranglerPin,
+  serviceBindingProblems,
   validateWorkerRegistry,
 } from "./cloudflare-workers.mjs";
 
@@ -364,6 +365,50 @@ test("configs > a Worker that binds Hyperdrive has its main inside the SQL lint 
   for (const worker of readRegistry().workers) {
     const config = parseWranglerJsonc(readFileSync(join(REPO_ROOT, worker.config), "utf8"));
     assert.deepEqual(hyperdriveRootProblems(config, worker.config, roots), [], worker.config);
+  }
+});
+
+test("service bindings > every registered config's services pass the binding rule (owner routing, GR3)", () => {
+  const registry = readRegistry();
+  let bound = 0;
+  for (const worker of registry.workers) {
+    const config = parseWranglerJsonc(readFileSync(join(REPO_ROOT, worker.config), "utf8"));
+    if (config.services !== undefined) bound += 1;
+    assert.deepEqual(serviceBindingProblems(config, worker, registry), [], worker.config);
+  }
+  assert.ok(bound >= 2, "the admin and admin-mcp configs bind the gateway, so the rule runs on real bindings");
+});
+
+test("service bindings > the rule refuses each unregistered, misdirected or malformed binding (owner routing, GR3)", () => {
+  const registry = {
+    schema: 1,
+    workers: [
+      { ...BASE_WORKER, name: "gogocash-x-preview", lane: "preview", config: "apps/x/wrangler.jsonc" },
+      { ...BASE_WORKER, name: "gogocash-y-preview", lane: "preview", config: "apps/y/wrangler.jsonc" },
+      { ...BASE_WORKER, name: "gogocash-z-staging", lane: "staging", config: "apps/z/wrangler.jsonc" },
+    ],
+  };
+  const entry = registry.workers[0];
+  const bind = (...services) => ({ services });
+  assert.deepEqual(serviceBindingProblems(bind({ binding: "PEER", service: "gogocash-y-preview" }), entry, registry), []);
+  assert.deepEqual(
+    serviceBindingProblems(bind({ binding: "PEER", service: "gogocash-y-preview", entrypoint: "AdminUpstream" }), entry, registry),
+    [],
+  );
+  const refused = [
+    [bind({ binding: "PEER", service: "gogocash-nope-preview" }), "an unregistered Worker"],
+    [bind({ binding: "PEER", service: "gogocash-z-staging" }), "a Worker on another lane"],
+    [bind({ binding: "PEER", service: "gogocash-x-preview" }), "the Worker itself"],
+    [bind({ binding: "PEER", service: "gogocash-y-preview" }, { binding: "PEER", service: "gogocash-y-preview" }), "a duplicate binding name"],
+    [bind({ binding: "peer", service: "gogocash-y-preview" }), "a binding name that is not SCREAMING_SNAKE"],
+    [bind("gogocash-y-preview"), "an entry that is a string"],
+    [bind({ binding: "PEER", service: "gogocash-y-preview", extra: true }), "an unknown key"],
+    [{ services: "gogocash-y-preview" }, "services that is not an array"],
+    [bind({ binding: "PEER", service: "gogocash-y-preview", entrypoint: "adminUpstream" }), "an entrypoint that is not PascalCase"],
+    [bind({ binding: "PEER", service: "gogocash-y-preview", entrypoint: "Admin Upstream" }), "an entrypoint with a space"],
+  ];
+  for (const [config, why] of refused) {
+    assert.equal(serviceBindingProblems(config, entry, registry).length, 1, why);
   }
 });
 

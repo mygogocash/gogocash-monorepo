@@ -23,13 +23,16 @@
 // Workers comes with the first op that moves.
 import manifestJson from "../../../packages/api-contract/route-manifest.json" with { type: "json" };
 import wavesJson from "../../../packages/api-contract/waves.json" with { type: "json" };
+import ownersJson from "../../../packages/api-contract/owners.json" with { type: "json" };
 import { parseRouteManifest } from "../../../packages/api-contract/src/manifest.ts";
 import { createRouteMatcher } from "../../../packages/api-contract/src/matcher.ts";
+import { parseOwners } from "../../../packages/api-contract/src/owners.ts";
 import { parseWaves } from "../../../packages/api-contract/src/waves.ts";
 
 import { BRAKE_ROUTES, brakeMessageFor, brakeResponse, readBrakeState } from "./brakes.mjs";
-import { handleControl, isControlRequest } from "./control-plane.mjs";
+import { controlConfigured, handleControl, isControlRequest } from "./control-plane.mjs";
 import { freezeOps, freezeStatus, maintenanceResponse } from "./maintenance.mjs";
+import { buildRoutingTables, isBinding, OWNER_BINDINGS, routingFor } from "./routing.mjs";
 
 export const GATEWAY_SERVICE = "gogocash-gateway";
 
@@ -50,6 +53,13 @@ export const MISSING_BRAKE_OPS = Object.freeze(
 
 /** op → brake name: the W1 writes Nest refuses under maintenance, each held by its wave's brake. */
 export const FREEZE_OPS = freezeOps(manifest, waves);
+
+/**
+ * Per lane, the ops owners.json routes to a Worker, and the problems that make a lane
+ * misconfigured (routing.mjs). Built at load: an invalid owners.json throws here, so
+ * the upload fails rather than runs. CI validates the committed file first.
+ */
+export const ROUTING_TABLES = buildRoutingTables(manifest, parseOwners(ownersJson, manifest), waves, FREEZE_OPS);
 
 /** One control-plane read per request, however many checks ask for the brake state. */
 function memoisedBrakes(env) {
@@ -74,6 +84,65 @@ async function brakeFor(request, url, env, match, brakes) {
     return maintenanceResponse(request, url, env, freezeStatus(match.route));
   }
   return null;
+}
+
+/** Whether force_nest is engaged. An absent or unreadable control plane reads as released. */
+async function forceNestEngaged(brakes) {
+  return (await brakes())?.force_nest === true;
+}
+
+/**
+ * Owner routing (owners.json, routing.mjs), after the brakes and the edge-header
+ * check, on both entry paths. Returns the answer to send, or null to send the
+ * request to the origin:
+ * - routing off: origin;
+ * - a misconfigured lane: origin under force_nest, else 503 Gateway misconfigured;
+ * - no Worker for the op in this lane, or force_nest engaged: origin;
+ * - a binding that cannot be called: 503 Gateway misconfigured;
+ * - otherwise the owner Worker.
+ */
+async function routeToOwner(request, url, env, match, brakes, tables, call) {
+  const routing = routingFor(env, tables);
+  if (routing.state === "off") return null;
+  if (routing.state === "misconfigured") {
+    if (await forceNestEngaged(brakes)) return null;
+    console.error("gateway: owner routing misconfigured");
+    return refuse("Gateway misconfigured");
+  }
+  if (match.kind !== "op") return null;
+  const worker = routing.workers.get(match.route.op);
+  if (worker === undefined) return null;
+  if (await forceNestEngaged(brakes)) return null;
+  const { binding, method } = OWNER_BINDINGS[worker];
+  if (!isBinding(env[binding], method)) {
+    console.error("gateway: no binding for the owner Worker");
+    return refuse("Gateway misconfigured");
+  }
+  return callOwner(worker, env, request, url, call);
+}
+
+/**
+ * Calls the owner Worker over its binding. The Worker gets the gateway's own parsed
+ * URL and the headers the origin would get, and never the edge secret: no Worker
+ * reads it, and each is reachable only through its binding. A GET or HEAD carries no
+ * body. A rejected call answers 503 without its error text; otherwise the Worker's
+ * answer comes back unchanged.
+ */
+async function callOwner(worker, env, request, url, { source, edgeHeader, clientIp }) {
+  const { binding, method } = OWNER_BINDINGS[worker];
+  const headers = rebuildHeaders(source, edgeHeader, undefined, clientIp);
+  // signal: null, because workerd cannot serialise an AbortSignal into RPC.
+  const init = { headers, redirect: "manual", signal: null };
+  const hasBody = request.method !== "GET" && request.method !== "HEAD";
+  const outbound = hasBody ? new Request(request, init) : new Request(url.href, { ...init, method: request.method });
+  try {
+    return method === "forward"
+      ? await env[binding].forward(outbound, clientIp)
+      : await env[binding].fetch(outbound);
+  } catch {
+    console.error("gateway: owner Worker call failed");
+    return new Response("Owner unavailable", { status: 503, headers: { "Cache-Control": "no-store" } });
+  }
 }
 export const PROOF_PATH = "/__gateway/proof";
 export const DEFAULT_EDGE_HEADER = "x-edge-auth";
@@ -102,12 +171,14 @@ const HOP_BY_HOP = new Set([
   "upgrade",
 ]);
 
-export async function handleRequest(request, env, fetchImpl = fetch) {
+export async function handleRequest(request, env, fetchImpl = fetch, tables = ROUTING_TABLES) {
   const url = new URL(request.url);
-  if (url.pathname === PROOF_PATH) return proof(env);
+  if (url.pathname === PROOF_PATH) return proof(env, tables);
   if (isControlRequest(url)) return handleControl(request, env);
 
-  const braked = await brakeFor(request, url, env, matchRoute(request.method, url.pathname), memoisedBrakes(env));
+  const match = matchRoute(request.method, url.pathname);
+  const brakes = memoisedBrakes(env);
+  const braked = await brakeFor(request, url, env, match, brakes);
   if (braked) return braked;
 
   const edgeHeader = (env.CF_EDGE_HEADER ?? DEFAULT_EDGE_HEADER).trim().toLowerCase();
@@ -115,6 +186,13 @@ export async function handleRequest(request, env, fetchImpl = fetch) {
     // A misconfigured header name must never let a caller's value through.
     return new Response("Gateway misconfigured", { status: 503, headers: { "Cache-Control": "no-store" } });
   }
+
+  const owned = await routeToOwner(request, url, env, match, brakes, tables, {
+    source: request.headers,
+    edgeHeader,
+    clientIp: request.headers.get("cf-connecting-ip")?.trim() ?? "",
+  });
+  if (owned) return owned;
 
   const target = originUrl(url, env);
   if (new URL(target).origin !== expectedOrigin(url, env)) {
@@ -175,7 +253,7 @@ function refuse(message) {
  * replaced with the Worker's own address, which would merge every staff
  * member into one rate-limit bucket.
  */
-export async function forwardForAdmin(request, clientIp, env, fetchImpl = fetch) {
+export async function forwardForAdmin(request, clientIp, env, fetchImpl = fetch, tables = ROUTING_TABLES) {
   const ip = typeof clientIp === "string" ? clientIp.trim() : "";
   if (!isClientIp(ip)) return refuse("Admin upstream refused: no client IP");
   if (!env.ORIGIN_BASE) return refuse("Admin upstream misconfigured: no origin");
@@ -186,7 +264,9 @@ export async function forwardForAdmin(request, clientIp, env, fetchImpl = fetch)
   const url = new URL(request.url);
   // The control surface is never an admin data call.
   if (isControlRequest(url)) return refuse("Admin upstream refused: not an API path");
-  const braked = await brakeFor(request, url, env, matchRoute(request.method, url.pathname), memoisedBrakes(env));
+  const match = matchRoute(request.method, url.pathname);
+  const brakes = memoisedBrakes(env);
+  const braked = await brakeFor(request, url, env, match, brakes);
   if (braked) return braked;
 
   const target = originUrl(url, env);
@@ -197,6 +277,9 @@ export async function forwardForAdmin(request, clientIp, env, fetchImpl = fetch)
   for (const [name, value] of request.headers) {
     if (!isAdminPrivateHeader(name.toLowerCase())) inbound.append(name, value);
   }
+  const owned = await routeToOwner(request, url, env, match, brakes, tables, { source: inbound, edgeHeader, clientIp: ip });
+  if (owned) return owned;
+
   const headers = rebuildHeaders(inbound, edgeHeader, env.CF_EDGE_SECRET, ip);
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
   return fetchImpl(target, {
@@ -248,13 +331,38 @@ export function rebuildHeaders(incoming, edgeHeader, edgeSecret, clientIp) {
   return headers;
 }
 
-function proof(env) {
+/**
+ * The routing state the proof reports, read from the environment alone. A lane with
+ * Worker ops reports "workers" only when each binding it needs can be called.
+ */
+function proofRouting(env, tables) {
+  const routing = routingFor(env, tables);
+  if (routing.state === "off") return { routing: "off", workerOps: 0, lane: null };
+  if (routing.state === "misconfigured") return { routing: "misconfigured", workerOps: 0, lane: routing.lane };
+  const bindingsOk = [...new Set(routing.workers.values())].every((worker) => {
+    const { binding, method } = OWNER_BINDINGS[worker];
+    return isBinding(env[binding], method);
+  });
+  if (!bindingsOk) return { routing: "misconfigured", workerOps: 0, lane: routing.lane };
+  return {
+    routing: routing.workers.size > 0 ? "workers" : "nest",
+    workerOps: routing.workers.size,
+    lane: routing.lane,
+  };
+}
+
+function proof(env, tables) {
+  const routing = proofRouting(env, tables);
   const body = {
     service: GATEWAY_SERVICE,
     stage: "pass-through",
     brakes: !env.CONTROL_PLANE ? "unavailable" : MISSING_BRAKE_OPS.length > 0 ? "degraded" : "available",
     revision: env.DEPLOY_REVISION ?? "unknown",
     edgeSecretConfigured: Boolean(typeof env.CF_EDGE_SECRET === "string" && env.CF_EDGE_SECRET.trim()),
+    routing: routing.routing,
+    workerOps: routing.workerOps,
+    lane: routing.lane,
+    control: controlConfigured(env) ? "configured" : "unconfigured",
   };
   return new Response(JSON.stringify(body), {
     status: 200,

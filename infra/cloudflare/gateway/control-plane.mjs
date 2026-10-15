@@ -33,6 +33,11 @@ export function isControlRequest(url) {
   return controlPath(url.pathname).startsWith(CONTROL_PREFIX);
 }
 
+/** The control surface exists only when the plane and both Access settings are bound. */
+export function controlConfigured(env) {
+  return Boolean(env.CONTROL_PLANE && env.ACCESS_TEAM_DOMAIN && env.ACCESS_AUD);
+}
+
 function json(status, body) {
   return new Response(JSON.stringify(body), {
     status,
@@ -46,7 +51,7 @@ function json(status, body) {
  * surface does not exist until ACCESS_TEAM_DOMAIN and ACCESS_AUD are set.
  */
 export async function handleControl(request, env, fetchImpl = fetch) {
-  if (!env.ACCESS_TEAM_DOMAIN || !env.ACCESS_AUD || !env.CONTROL_PLANE) return json(404, { error: "not_found" });
+  if (!controlConfigured(env)) return json(404, { error: "not_found" });
 
   let claims;
   try {
