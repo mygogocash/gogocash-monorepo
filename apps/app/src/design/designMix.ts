@@ -66,6 +66,9 @@ export const DESIGN_MIX_PIECES = [
   "guideSearch",
   // Discover, layout 1: the All shops frame without the % chips over two sample product cards a row (owner, 2026-10-11).
   "guideDiscover",
+  // Invite friends, from the owner's own draft: green band into a white sheet, two tabs, the
+  // reward card's button opens a QR pop-up, four rows open pop-ups (owner, 2026-10-14).
+  "guideInvite",
   // รายการโปรด, layout A: brands / shops / products tabs over each kind's own card (owner, 2026-10-11).
   "guideSaved",
   // All services, layout A: Home's own tiles grouped, Edit picks and orders Home's seven (owner, 2026-10-12).

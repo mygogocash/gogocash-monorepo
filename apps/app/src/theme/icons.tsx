@@ -45,7 +45,9 @@ import { CreditCard as PhCreditCard } from "phosphor-react-native/src/icons/Cred
 import { CursorClick as PhCursorClick } from "phosphor-react-native/src/icons/CursorClick";
 import { DeviceMobile as PhDeviceMobile } from "phosphor-react-native/src/icons/DeviceMobile";
 import { DotsThreeCircle as PhDotsThreeCircle } from "phosphor-react-native/src/icons/DotsThreeCircle";
+import { DotsThree as PhDotsThree } from "phosphor-react-native/src/icons/DotsThree";
 import { Download as PhDownload } from "phosphor-react-native/src/icons/Download";
+import { DownloadSimple as PhDownloadSimple } from "phosphor-react-native/src/icons/DownloadSimple";
 import { EnvelopeSimple as PhEnvelopeSimple } from "phosphor-react-native/src/icons/EnvelopeSimple";
 import { Trash as PhTrash } from "phosphor-react-native/src/icons/Trash";
 import { Eye as PhEye } from "phosphor-react-native/src/icons/Eye";
@@ -305,6 +307,9 @@ export const ShareNetwork: IconComponent = adapt(PhShareNetwork, "ShareNetwork")
 export const IdentificationCard: IconComponent = adapt(PhIdentificationCard, "IdentificationCard");
 export const Megaphone: IconComponent = adapt(PhMegaphone, "Megaphone");
 export const SealCheck: IconComponent = adapt(PhSealCheck, "SealCheck");
+// Invite friends (owner's draft, 2026-10-14): Save QR and Share to.
+export const DownloadSimple: IconComponent = adapt(PhDownloadSimple, "DownloadSimple");
+export const DotsThree: IconComponent = adapt(PhDotsThree, "DotsThree");
 export const ShoppingBagOpen: IconComponent = adapt(PhShoppingBagOpen, "ShoppingBagOpen");
 export const XCircle: IconComponent = adapt(PhXCircle, "XCircle");
 export const CircleNotch: IconComponent = adapt(PhCircleNotch, "CircleNotch");
