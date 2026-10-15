@@ -17,6 +17,10 @@ import { CredentialError, parseConnectionString, readCredential } from "./w1-s5/
 import * as defaultRunners from "./w1-s5/runners.mjs";
 import { runDb, runRolesDiff } from "./w1-s5/db.mjs";
 import { HYPERDRIVE_SPECS, HyperdriveError, verifyHyperdriveConfig } from "./w1-s5/hyperdrive.mjs";
+import { RotateError, loadContract, runRotate, wranglerEnv } from "./w1-s5/rotate.mjs";
+import { createWranglerRunner } from "../cloudflare-workers.mjs";
+import { randomBytes } from "node:crypto";
+import { createInterface } from "node:readline";
 import { insideAny, realPathOf, repositoryRootIdentities } from "./lib/out-path.mjs";
 import { readFileSync } from "node:fs";
 
@@ -295,12 +299,71 @@ function runHyperdriveVerify(parsed, io) {
   return 0;
 }
 
+/** One line on the terminal, or null on timeout. The prompt goes to stderr and holds no secret. */
+function readLineWithTimeout(prompt, timeoutMs) {
+  return new Promise((resolveLine) => {
+    const rl = createInterface({ input: process.stdin, output: process.stderr });
+    const timer = setTimeout(() => {
+      rl.close();
+      resolveLine(null);
+    }, timeoutMs);
+    rl.question(prompt, (answer) => {
+      clearTimeout(timer);
+      rl.close();
+      resolveLine(answer);
+    });
+  });
+}
+
+/**
+ * `rotate`: dry run by default. --apply is interactive, and its refusals and
+ * failures exit with the codes rotate.mjs gives them.
+ */
+async function runRotateCommand(parsed, io, runners) {
+  let contract;
+  try {
+    contract = (io.contract ?? loadContract)();
+  } catch (error) {
+    if (error instanceof RotateError) {
+      io.err(`w1-s5: refused: ${error.message}`);
+      return error.exitCode;
+    }
+    throw error;
+  }
+  let realWrangler = null;
+  const wrangler = (args) => {
+    if (runners.wrangler !== undefined) return runners.wrangler(args);
+    const accountId = io.env?.CLOUDFLARE_ACCOUNT_ID;
+    realWrangler ??= createWranglerRunner({ accountId, baseEnv: wranglerEnv(io.env ?? {}, accountId) });
+    return realWrangler(args);
+  };
+  try {
+    return await runRotate({
+      apply: parsed.bools.has("--apply"),
+      railwayAuth: parsed.values.get("--railway-auth") ?? null,
+      io,
+      runners: { ...runners, wrangler },
+      contract,
+    });
+  } catch (error) {
+    if (error instanceof RotateError) {
+      const label = error.exitCode === 1 ? "FAIL" : error.exitCode === 4 ? "precondition" : "refused";
+      io.err(`w1-s5: ${label}: ${error.message}`);
+      return error.exitCode;
+    }
+    throw error;
+  }
+}
+
 const processIo = () => ({
   out: (line) => console.log(line),
   err: (line) => console.error(line),
   env: process.env,
   isTTY: process.stdin.isTTY === true,
   stdin: () => readFileSync(0, "utf8"),
+  random: (size) => randomBytes(size),
+  now: () => Date.now(),
+  readLine: readLineWithTimeout,
 });
 
 /** The CLI's entry. Resolves to the exit code; the caller sets it. */
@@ -321,6 +384,7 @@ export async function main(argv, io = processIo(), runners = {}) {
   if (parsed.subcommand === "db") return runDbCommand(parsed, io, resolved);
   if (parsed.subcommand === "roles-diff") return runRolesDiffCommand(parsed, io, resolved);
   if (parsed.subcommand === "hyperdrive-verify") return runHyperdriveVerify(parsed, io);
+  if (parsed.subcommand === "rotate") return runRotateCommand(parsed, io, resolved);
   io.err(`w1-s5: ${parsed.subcommand} is not available in this build`);
   return 2;
 }

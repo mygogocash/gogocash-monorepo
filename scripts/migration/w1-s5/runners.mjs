@@ -2,7 +2,10 @@
 // node --test, so a test that forgets to inject a fake fails loudly instead of
 // reaching a real Keychain, database or Cloudflare account. Callers never print
 // a child process's stdout or stderr. They report a code or an exit status.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createRequire } from "node:module";
 
 // The role diff is pure: it reads only the snapshot it is given (stdin) and the repo files it is pointed at.
@@ -63,4 +66,43 @@ export async function pg(clientConfig) {
     notices: () => notices.splice(0),
     end: () => client.end(),
   };
+}
+
+/**
+ * A child with stdin, run in a fresh temporary directory that is removed in
+ * finally: on success, failure and timeout alike. The caller reads the status
+ * and the streams and never prints them.
+ */
+export function createExec({ spawn = spawnSync, tmp = tmpdir, make = mkdtempSync, remove = rmSync } = {}) {
+  return (file, args, { input = "", env } = {}) => {
+    const cwd = make(join(tmp(), "w1-s5-exec-"));
+    try {
+      const result = spawn(file, args, {
+        input,
+        env,
+        cwd,
+        encoding: "utf8",
+        stdio: ["pipe", "pipe", "pipe"],
+        timeout: 180000,
+        maxBuffer: 16 * 1024 * 1024,
+      });
+      return {
+        status: result.status ?? null,
+        signal: result.signal ?? null,
+        timedOut: result.error?.code === "ETIMEDOUT",
+        stdout: typeof result.stdout === "string" ? result.stdout : "",
+        stderr: typeof result.stderr === "string" ? result.stderr : "",
+      };
+    } finally {
+      remove(cwd, { recursive: true, force: true });
+    }
+  };
+}
+
+const runExec = createExec();
+
+/** The real child runner. It is refused under node --test, so every test injects a fake. */
+export function exec(file, args, options) {
+  if (underTest()) throw new Error("refusing the real exec under node --test; inject it");
+  return runExec(file, args, options);
 }
