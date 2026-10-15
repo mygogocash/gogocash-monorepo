@@ -1970,6 +1970,9 @@ export class WithdrawService {
             merchant_id: 1,
             offer_id: 1,
             offer_name: 1,
+            // Server-only reward marker: settles admin rewards / quest prizes
+            // below; removed again before the row reaches the member.
+            quest_synthetic_reward: 1,
             // Admin Brands Management display name — wallet prefers this over
             // the Involve network title (e.g. "Klook Travel" vs "Klook Travel - CPS").
             offer_name_display: {
@@ -2007,11 +2010,14 @@ export class WithdrawService {
     // so #3095 pending_review UX still distinguishes holds from Failed.
     // #3131 / D4 — server also decides the member rejection notice.
     const memberLocale = (user as { locale?: string }).locale;
-    const memberFacingConversions = allConversions.map((item) => {
+    const memberFacingConversions = allConversions.map((row) => {
+      const { quest_synthetic_reward: questSyntheticReward, ...item } = row;
       const networkStatus = item.conversion_status;
       const memberStatus = mapMemberConversionStatusForRow({
         conversion_status: networkStatus,
         original_conversion_status: item.original_conversion_status,
+        // Approved admin rewards / quest prizes are settled (Confirmed).
+        quest_synthetic_reward: questSyntheticReward,
         raw: {
           status: item.raw_status,
           conversion_status: item.raw_conversion_status,

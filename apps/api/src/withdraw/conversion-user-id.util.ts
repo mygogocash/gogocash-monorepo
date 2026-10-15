@@ -72,7 +72,10 @@ export function buildUserConversionScopeFilter(
  *
  * Withdrawable = Confirmed = partner paid GGC only. Partner-approved-not-paid
  * stays out of this filter. Legacy rows whose ingest folded `paid → approved`
- * still match when `raw.status` / `raw.conversion_status` is `paid`.
+ * still match when `raw.status` / `raw.conversion_status` is `paid`. Rewards
+ * GoGoCash pays itself (admin rewards, quest prizes, marked
+ * `quest_synthetic_reward`) have no partner and count once approved (see
+ * isGoGoCashFundedPayout); referral bonuses do not.
  *
  * Status is pushed INTO each `$or` branch rather than sitting beside it. With a
  * top-level status and `$or: [{user_id}, {aff_sub1}]`, Mongo needs every branch
