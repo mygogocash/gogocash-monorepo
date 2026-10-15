@@ -373,6 +373,13 @@ jobs:
               # #3014: the D4-P run-runbook and checklist pin tests.
               - 'docs/migration/d4p-run-runbook.md'
               - 'docs/migration/d4p-preview-checklist.md'
+              # W1 S5 kit and P1 step 6 edge rules: inputs their tests read.
+              - 'docs/migration/inbound-manifest.json'
+              - 'docs/migration/webhook-edge-rules.md'
+              - 'docs/migration/w1-s5-runbook.md'
+              - 'apps/admin-api/env-parity.json'
+              - 'apps/sync-bridge/src/state/sync-schema.sql'
+              - 'apps/sync-bridge/src/state/control-schema.sql'
               # #3011: the cutover runbook's pin test reads the runbook.
               - 'docs/migration/cutover-runbook.md'
               # G3 post-create runbook and C1–C9 helper (#3024).

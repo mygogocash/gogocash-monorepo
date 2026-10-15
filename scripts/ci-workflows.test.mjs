@@ -4279,6 +4279,31 @@ test('the writer-map pins run on an API-only or freeze-manifest-only change (#30
   );
 });
 
+test('the W1 S5 kit and edge-rule tests re-run when an input they read changes (P1 step 6, W1 S5)', () => {
+  // The edge-rule generator, the S5 plan module and the runbook test read these
+  // files. A change to any of them must reach the delivery job and the pre-push
+  // migration-script trigger, or the drift checks run only by luck.
+  const inputs = [
+    'docs/migration/inbound-manifest.json',
+    'docs/migration/webhook-edge-rules.md',
+    'docs/migration/w1-s5-runbook.md',
+    'apps/admin-api/env-parity.json',
+    'apps/sync-bridge/src/state/sync-schema.sql',
+    'apps/sync-bridge/src/state/control-schema.sql',
+    'infra/cloudflare/workers.json',
+    'scripts/railway-apply-secrets.sh',
+    'scripts/migration/webhook-edge-rules.mjs',
+    'scripts/migration/w1-s5/plan.mjs',
+    'scripts/migration/test/w1-s5-runbook.test.mjs',
+  ];
+  const delivery = pathsFilterEntries('delivery');
+  const triggers = prePushFlagTriggers('MIGRATION_SCRIPTS');
+  for (const input of inputs) {
+    assert.ok(delivery.some((glob) => pathFilterMatches(glob, input)), `the delivery filter reaches ${input}`);
+    assert.ok(triggers.some((pattern) => pattern.test(input)), `pre-push reaches ${input}`);
+  }
+});
+
 test('the G6 auth-enabled rs0 suite has its own script and never runs in CI (#3015)', () => {
   // The suite starts its own mongod with --auth and a keyFile to prove code 13,
   // so it runs by hand only; ci.yml stays lean, the same rule as the ops-run
