@@ -19,6 +19,7 @@ import { lazySqlClient } from "../../../packages/workers-kernel/src/sql.ts";
 import { createAdminApp } from "./app.ts";
 import { isClientIp } from "./client-ip.ts";
 import type { AdminApiEnv } from "./env.ts";
+import { rebuildForwardedHeaders } from "./forwarded-headers.ts";
 
 /** Mongoose's bufferTimeoutMS default (10 s): the bound on a read waiting for its connection. */
 const CONNECT_TIMEOUT_MS = 10_000;
@@ -37,17 +38,6 @@ async function unavailable(request: Request, env: AdminApiEnv, detail: string): 
   return withAppHeaders(response, request, targetPathname(requestTarget(request.url)), corsAllowSet(env.CORS_EXTRA_ORIGINS));
 }
 
-/** The request without the headers no admin call forwards (gateway.mjs isAdminPrivateHeader). */
-function withoutPrivateHeaders(request: Request): Request {
-  const headers = new Headers();
-  for (const [name, value] of request.headers) {
-    const lower = name.toLowerCase();
-    if (lower === "cookie" || lower.startsWith("cf-") || lower.startsWith("x-middleware-")) continue;
-    headers.append(name, value);
-  }
-  return new Request(request, { headers });
-}
-
 export async function serveAdminUpstream(
   request: Request,
   clientIp: unknown,
@@ -61,7 +51,8 @@ export async function serveAdminUpstream(
   const { HYPERDRIVE: hyperdrive, ...settings } = env;
   const sql = lazySqlClient(new Client({ connectionString: hyperdrive.connectionString, connectionTimeoutMillis: CONNECT_TIMEOUT_MS }));
   try {
-    return await app.fetch(withoutPrivateHeaders(request), { ...settings, sql, clientIp: ip }, ctx);
+    const forwarded = new Request(request, { headers: rebuildForwardedHeaders(request.headers, ip) });
+    return await app.fetch(forwarded, { ...settings, sql, clientIp: ip }, ctx);
   } finally {
     ctx.waitUntil(sql.end().catch(() => undefined));
   }

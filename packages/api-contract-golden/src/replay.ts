@@ -2,6 +2,7 @@
 // the fixture's shape, compared field by field.
 import type { GoldenBody, GoldenRequest, GoldenResponse } from "./fixture.ts";
 import { goldenHeaders } from "./headers.ts";
+import { goldenRequestBodyBytes } from "./request-body.ts";
 import { mintAdminToken } from "./tokens.ts";
 
 const STRICT_UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
@@ -15,11 +16,16 @@ export function goldenBody(bytes: Uint8Array): GoldenBody {
   }
 }
 
-/** The recorded request as the Worker receives it, its admin token minted for the scenario's clock. */
+/**
+ * The recorded request as the Worker receives it, its admin token minted for the scenario's
+ * clock, and its body as the exact recorded bytes. The headers are the recorded ones, framing
+ * included, so the Worker sees the content-length the recording sent.
+ */
 export function goldenRequest(request: GoldenRequest, nowMs: number, origin = "https://admin-api.invalid"): Request {
   const headers = new Headers(request.headers);
   if (request.auth) headers.set("authorization", `Bearer ${mintAdminToken(request.auth.admin, nowMs)}`);
-  return new Request(`${origin}${request.path}`, { method: request.method, headers });
+  const body = request.body === undefined ? undefined : goldenRequestBodyBytes(request.body);
+  return new Request(`${origin}${request.path}`, { method: request.method, headers, body });
 }
 
 /** A Worker's answer in the fixture's shape. */
