@@ -182,7 +182,15 @@ if (suitePath === undefined || out === undefined || values.list || values.summar
 }
 
 const committed = values.check ? readCommitted(out) : undefined;
-const apiDir = new URL("../../../apps/api/", import.meta.url).pathname;
+const apiDir = fileURLToPath(new URL("../../../apps/api/", import.meta.url));
+// An error that escapes the try below (an 'error' event with no listener, an unhandled rejection)
+// would exit 1 by Node's default, and --all reads 1 as DRIFT. Here it is a failed recording: exit 3.
+const recordingFailed = (error: unknown): never => {
+  console.error(`golden: recording failed: ${reason(error)}`);
+  process.exit(3);
+};
+process.on("uncaughtException", recordingFailed);
+process.on("unhandledRejection", recordingFailed);
 let fixture: GoldenFixture;
 try {
   const suite = ((await import(pathToFileURL(resolve(suitePath)).href)) as { default: GoldenSuite }).default;

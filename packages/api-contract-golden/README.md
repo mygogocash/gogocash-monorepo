@@ -42,7 +42,7 @@ A recording takes 10–15 s per suite on the founder's Mac (all 19 in about 4 mi
 - **0**: the fixture matches a fresh recording.
 - **1**: DRIFT. Each difference prints as a `golden: drift:` line, naming the scenario, the exchange and what differs, followed by the fixture's path.
 - **2**: a usage error, or a committed fixture that is missing or is not a golden fixture. Nothing is recorded.
-- **3**: the recording itself failed, for example because no mongod 8.0.28 was found.
+- **3**: the recording itself failed, for example because no mongod 8.0.28 was found. An error that escapes the recording (an uncaught exception or an unhandled rejection) is also 3, never 1.
 
 Review the diff of every re-recorded fixture: the diff is Nest's behaviour changing.
 

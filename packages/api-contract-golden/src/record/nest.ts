@@ -47,6 +47,32 @@ function get(port: number, path: string): Promise<number> {
   });
 }
 
+/**
+ * Moves the API's clock and resolves once it acknowledges the new instant. A
+ * send that fails (the API has exited, so the IPC channel is closed) rejects
+ * here. Without the callback Node would emit an unhandled 'error' instead.
+ */
+export function setNestClock(nest: ChildProcess, nowMs: number): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const onAck = (message: { goldenNowAck?: number }) => {
+      clearTimeout(timer);
+      if (message?.goldenNowAck === nowMs) resolve();
+      else reject(new Error("golden: the API acknowledged another clock"));
+    };
+    const timer = setTimeout(() => {
+      nest.removeListener("message", onAck);
+      reject(new Error("golden: the API did not acknowledge the clock"));
+    }, 5_000);
+    nest.once("message", onAck);
+    nest.send({ goldenNowMs: nowMs }, (error) => {
+      if (!error) return;
+      clearTimeout(timer);
+      nest.removeListener("message", onAck);
+      reject(error);
+    });
+  });
+}
+
 export async function startLocalNest(options: {
   readonly apiDir: string;
   readonly mongoUri: string;
@@ -80,23 +106,21 @@ export async function startLocalNest(options: {
   };
   nest.stdout?.on("data", keep);
   nest.stderr?.on("data", keep);
-  for (let attempt = 0; attempt < 300 && nest.exitCode === null; attempt++) {
+  // A child that cannot start (a missing cwd, for one) emits 'error'. With no listener that is an
+  // uncaught exception, so it is recorded here: the boot stops at once and names the cause, and a
+  // later clock move fails with it.
+  const started: { failure?: Error } = {};
+  nest.on("error", (error) => {
+    started.failure = error;
+  });
+  for (let attempt = 0; attempt < 300 && nest.exitCode === null && started.failure === undefined; attempt++) {
     try {
       if ((await get(port, "/health/ready")) === 200) {
         return {
           port,
           logTail: () => tail,
           stop: () => stopChild(nest),
-          setClock: (nowMs) =>
-            new Promise<void>((resolve, reject) => {
-              const timer = setTimeout(() => reject(new Error("golden: the API did not acknowledge the clock")), 5_000);
-              nest.once("message", (message: { goldenNowAck?: number }) => {
-                clearTimeout(timer);
-                if (message?.goldenNowAck === nowMs) resolve();
-                else reject(new Error("golden: the API acknowledged another clock"));
-              });
-              nest.send({ goldenNowMs: nowMs });
-            }),
+          setClock: (nowMs) => (started.failure === undefined ? setNestClock(nest, nowMs) : Promise.reject(started.failure)),
         };
       }
     } catch {
@@ -105,5 +129,6 @@ export async function startLocalNest(options: {
     await sleep(500);
   }
   await stopChild(nest);
+  if (started.failure !== undefined) throw new Error(`golden: the API did not start: ${started.failure.message}\n${tail}`);
   throw new Error(`golden: the API did not become ready\n${tail}`);
 }

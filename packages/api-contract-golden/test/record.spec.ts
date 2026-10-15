@@ -1,13 +1,14 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { once } from "node:events";
 
 import { describe, expect, it } from "vitest";
 
 import { checkMongodBinary, mongodBinary } from "../src/record/mongod.ts";
-import { suiteEnv } from "../src/record/nest.ts";
+import { setNestClock, startLocalNest, suiteEnv } from "../src/record/nest.ts";
 
 const CLOCK = fileURLToPath(new URL("../src/record/nest-clock.cjs", import.meta.url));
 const PACKAGE = fileURLToPath(new URL("../", import.meta.url));
@@ -135,6 +136,24 @@ describe("bin/record.ts exit codes: 1 is drift, 2 is usage or an unreadable comm
     }
   });
 
+  it("an error that escapes the recording exits 3, not 1 (1 is DRIFT to the --all check)", { timeout: 30_000 }, () => {
+    const dir = mkdtempSync(join(tmpdir(), "golden-record-"));
+    const mongod = fakeMongod('echo "db version v8.0.28"');
+    try {
+      // A timer throws while the recording waits on mongod: nothing awaits it, so only a process-level handler can map it.
+      writeFileSync(join(dir, "timer.suite.mjs"), 'setTimeout(() => { throw new Error("escaped the recording"); }, 100);\nexport default { op: "GET /x", scenarios: [] };\n');
+      copyFileSync(COUNTRIES_FIXTURE, join(dir, "countries.golden.json"));
+      const run = record(["--suite", join(dir, "timer.suite.mjs"), "--out", join(dir, "countries.golden.json"), "--check"], {
+        GOLDEN_MONGOD_BINARY: mongod.path,
+      });
+      expect(run.status, run.stderr).toBe(3);
+      expect(run.stderr).toContain("golden: recording failed: escaped the recording");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      rmSync(mongod.dir, { recursive: true, force: true });
+    }
+  });
+
   it("usage errors exit 2, never 1", { timeout: 30_000 }, () => {
     for (const args of [
       ["--suite", COUNTRIES_SUITE],
@@ -147,6 +166,21 @@ describe("bin/record.ts exit codes: 1 is drift, 2 is usage or an unreadable comm
       expect(run.status, args.join(" ")).toBe(2);
       expect(run.stderr, args.join(" ")).toMatch(/^usage:/);
     }
+  });
+});
+
+describe("the recorder's API process (src/record/nest.ts)", () => {
+  it("rejects a clock move once the API has exited, instead of an unhandled 'error' event", { timeout: 30_000 }, async () => {
+    const child = spawn(process.execPath, ["-e", "0"], { stdio: ["ignore", "ignore", "ignore", "ipc"] });
+    await once(child, "exit");
+    await expect(setNestClock(child, 1_790_086_400_000)).rejects.toMatchObject({ code: "ERR_IPC_CHANNEL_CLOSED" });
+  });
+
+  it("fails the boot at once, naming the spawn error, when the API cannot start", { timeout: 30_000 }, async () => {
+    const missing = join(tmpdir(), `golden-no-such-api-dir-${process.pid}`);
+    await expect(
+      startLocalNest({ apiDir: missing, mongoUri: "mongodb://127.0.0.1:1/golden", nowMs: 0, env: {}, children: [] }),
+    ).rejects.toThrow(/golden: the API did not start: spawn .* ENOENT/);
   });
 });
 
