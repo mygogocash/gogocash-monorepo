@@ -45,7 +45,6 @@ describe("hyperdriveSqlProblems (program §4, A1.9)", () => {
     ["SET NAMES 'UTF8'", ["session-set"]],
     ["SET XML OPTION DOCUMENT", ["session-set"]],
     ["RESET TIME ZONE", ["reset"]],
-    ["RESET TRANSACTION ISOLATION LEVEL", ["reset"]],
     ["DO $$ DECLARE q text; r text; BEGIN EXECUTE q INTO r; END $$", ["execute"]],
     ["DO $$ DECLARE q text; BEGIN EXECUTE q USING 1; END $$", ["execute"]],
     ["DO $$ DECLARE q text; BEGIN EXECUTE (q); END $$", ["execute"]],

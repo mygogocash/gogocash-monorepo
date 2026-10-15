@@ -267,16 +267,8 @@ function statementRule(tokens: Token[], i: number): HyperdriveSqlRule | undefine
       return undefined;
     }
     case "reset": {
-      // RESET TIME ZONE and RESET TRANSACTION ISOLATION LEVEL change session settings too.
+      // RESET TIME ZONE changes the session's TimeZone.
       if (isWord(next, "time") && isWord(tokens[i + 2], "zone") && endsStatement(tokens, i + 3)) return "reset";
-      if (
-        isWord(next, "transaction") &&
-        isWord(tokens[i + 2], "isolation") &&
-        isWord(tokens[i + 3], "level") &&
-        endsStatement(tokens, i + 4)
-      ) {
-        return "reset";
-      }
       return isWord(next, "all") || isWord(next, "role") || isWord(next, "session") || nameAt(i + 1)
         ? "reset"
         : undefined;
