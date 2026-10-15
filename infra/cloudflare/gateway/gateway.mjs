@@ -17,19 +17,25 @@
 //
 // Each request is resolved to its op with the API's own Express matching
 // rules (packages/api-contract). Brake-only kill switches (brakes.mjs, state
-// in ControlPlaneDO) can refuse the WITHDRAWAL* and MINIPAY route sets; the
-// /__control surface (control-plane.mjs) engages and releases them. Per-op
-// routing to Workers comes with the first op that moves.
+// in ControlPlaneDO) can refuse the WITHDRAWAL* and MINIPAY route sets, and the
+// W1 write freeze (maintenance.mjs) refuses the W1 writes; the /__control
+// surface (control-plane.mjs) engages and releases them. Per-op routing to
+// Workers comes with the first op that moves.
 import manifestJson from "../../../packages/api-contract/route-manifest.json" with { type: "json" };
+import wavesJson from "../../../packages/api-contract/waves.json" with { type: "json" };
 import { parseRouteManifest } from "../../../packages/api-contract/src/manifest.ts";
 import { createRouteMatcher } from "../../../packages/api-contract/src/matcher.ts";
+import { parseWaves } from "../../../packages/api-contract/src/waves.ts";
 
 import { BRAKE_ROUTES, brakeMessageFor, brakeResponse, readBrakeState } from "./brakes.mjs";
 import { handleControl, isControlRequest } from "./control-plane.mjs";
+import { freezeOps, freezeStatus, maintenanceResponse } from "./maintenance.mjs";
 
 export const GATEWAY_SERVICE = "gogocash-gateway";
 
 const manifest = parseRouteManifest(manifestJson);
+// Throws at load on a bad waves file, so the upload fails rather than runs.
+const waves = parseWaves(wavesJson, manifest);
 
 /** Resolves a request to its op exactly as the API's Express router does. */
 export const matchRoute = createRouteMatcher(manifest);
@@ -42,15 +48,32 @@ export const MISSING_BRAKE_OPS = Object.freeze(
   Object.keys(BRAKE_ROUTES).filter((op) => !manifest.routes.some((route) => route.op === op)),
 );
 
+/** op → brake name: the W1 writes Nest refuses under maintenance, each held by its wave's brake. */
+export const FREEZE_OPS = freezeOps(manifest, waves);
+
+/** One control-plane read per request, however many checks ask for the brake state. */
+function memoisedBrakes(env) {
+  let read = null;
+  return () => (read ??= readBrakeState(env));
+}
+
 /**
  * The brake check every way into the gateway runs: the public route and the
- * admin's AdminUpstream binding. Returns the 503 to send, or null.
+ * admin's AdminUpstream binding. Returns the refusal to send, or null. The
+ * control plane is read only when the op is braked (BRAKE_ROUTES or FREEZE_OPS).
  */
-async function brakeFor(request, url, env) {
-  const match = matchRoute(request.method, url.pathname);
-  if (match.kind !== "op" || !Object.hasOwn(BRAKE_ROUTES, match.route.op)) return null;
-  const message = brakeMessageFor(match.route.op, await readBrakeState(env));
-  return message ? brakeResponse(request, url, message, env) : null;
+async function brakeFor(request, url, env, match, brakes) {
+  if (match.kind !== "op") return null;
+  const op = match.route.op;
+  if (Object.hasOwn(BRAKE_ROUTES, op)) {
+    const message = brakeMessageFor(op, await brakes());
+    return message ? brakeResponse(request, url, message, env) : null;
+  }
+  const brake = FREEZE_OPS.get(op);
+  if (brake && (await brakes())?.[brake] === true) {
+    return maintenanceResponse(request, url, env, freezeStatus(match.route));
+  }
+  return null;
 }
 export const PROOF_PATH = "/__gateway/proof";
 export const DEFAULT_EDGE_HEADER = "x-edge-auth";
@@ -84,7 +107,7 @@ export async function handleRequest(request, env, fetchImpl = fetch) {
   if (url.pathname === PROOF_PATH) return proof(env);
   if (isControlRequest(url)) return handleControl(request, env);
 
-  const braked = await brakeFor(request, url, env);
+  const braked = await brakeFor(request, url, env, matchRoute(request.method, url.pathname), memoisedBrakes(env));
   if (braked) return braked;
 
   const edgeHeader = (env.CF_EDGE_HEADER ?? DEFAULT_EDGE_HEADER).trim().toLowerCase();
@@ -163,7 +186,7 @@ export async function forwardForAdmin(request, clientIp, env, fetchImpl = fetch)
   const url = new URL(request.url);
   // The control surface is never an admin data call.
   if (isControlRequest(url)) return refuse("Admin upstream refused: not an API path");
-  const braked = await brakeFor(request, url, env);
+  const braked = await brakeFor(request, url, env, matchRoute(request.method, url.pathname), memoisedBrakes(env));
   if (braked) return braked;
 
   const target = originUrl(url, env);

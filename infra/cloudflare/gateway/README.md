@@ -6,12 +6,13 @@ The first backend piece of the Cloudflare migration ([approved program P2/W0](..
 | --- | --- |
 | `gateway.mjs` | The pass-through logic, op matching (`packages/api-contract`) and `/__gateway/proof`. |
 | `brakes.mjs` | The edge brakes: route sets, Nest's messages and envelope, cached state reads. |
+| `maintenance.mjs` | The W1 write-freeze brake: Nest's MAINTENANCE 503 for the writes Nest refuses under maintenance, and the op → brake map (`FREEZE_OPS`). |
 | `control-plane.mjs` | `/__control/brakes`: reads or changes the brakes after verifying the Access token. |
 | `control-plane-do.mjs` | `ControlPlaneDO`, the one store of the brake state. |
 | `access-jwt.mjs` | Cloudflare Access token verification (RS256, WebCrypto, no dependency). |
 | `worker.mjs` | The Worker entry. It exports only handlers: the default fetch handler, the `AdminUpstream` entrypoint and `ControlPlaneDO`. The Workers runtime treats every named export of the main module as an entrypoint and will not start on a plain value. |
 | `wrangler.preview.jsonc` | The preview Worker: no route, `workers_dev` and `preview_urls` off, logs off, the `CONTROL_PLANE` Durable Object. |
-| `worker.test.mjs`, `brakes.test.mjs` | Node tests (run by `npm run test:delivery-scripts`). |
+| `worker.test.mjs`, `brakes.test.mjs`, `maintenance.test.mjs` | Node tests (run by `npm run test:delivery-scripts`). |
 
 ## What it changes on the way to the origin
 
@@ -24,7 +25,7 @@ The first backend piece of the Cloudflare migration ([approved program P2/W0](..
 
 ## Edge brakes (program P2/W0)
 
-Brake-only kill switches for the money and MiniPay routes. An engaged brake refuses requests; it can never open anything Nest has closed, and Nest's own switches stay in force.
+Brake-only kill switches for the money and MiniPay routes, and the W1 write freeze. An engaged brake refuses requests; it can never open anything Nest has closed, and Nest's own switches stay in force. (`force_nest` is not a refusal: it is a routing override, and its effect comes with owner routing.)
 
 **What a brake binds:** traffic through this gateway, meaning the public API host and the admin's `AdminUpstream` binding. A caller that reaches the origin another way is braked by Nest's env switches only. The Railway admin calls the API over Railway's private network, and a direct call to the origin skips the edge too. **In an incident, engage the edge brake and Nest's env switch together.**
 
@@ -34,13 +35,16 @@ Brake-only kill switches for the money and MiniPay routes. An engaged brake refu
 | `withdrawal_requests` | `POST /withdraw`, `POST /withdraw/request-manual`, `POST /withdraw/bank-transfer` | "Withdrawal requests are temporarily paused…" |
 | `withdrawal_settlements` | `POST /withdraw/signature`, `POST /withdraw` (after requests), `PATCH /withdraw/{id}/mark-paid`, `PATCH /withdraw/{id}/approve`, `PATCH /admin/update-request-withdraw` (every status change; see below) | "Withdrawal settlement is temporarily paused…" |
 | `minipay` | `GET /auth/siwe-nonce`, `POST /auth/minipay-siwe`, `POST /auth/identities/minipay/link`, `POST /withdraw/request-manual` (before requests) | "MiniPay is not available on this environment." |
+| `w1_freeze` | Every write in W1 (`waves.json`): the 17 non-GET ops that Nest refuses under maintenance, which `maintenance.mjs` derives from the route manifest. It holds them whoever owns the op | Nest's MAINTENANCE 503 (see below) |
+| `force_nest` | None yet. A routing override that sends Worker-owned ops to Nest. It never refuses a request | None |
 
-- **Matching:** each request is resolved to its op with the API's own Express rules, so `/Withdraw/` is braked exactly where Nest would route it. Ordinary traffic never reads the brake state; only the ten braked ops do.
+- **Matching:** each request is resolved to its op with the API's own Express rules, so `/Withdraw/` is braked exactly where Nest would route it. Ordinary traffic never reads the brake state; only the braked ops and the frozen writes do.
 - **Response:** 503 with the `SanitisedExceptionFilter` envelope `{statusCode, message, timestamp, path}`. The path is the forwarded URL with query values redacted, as the API does. It carries `Cache-Control: no-store`, and CORS for the origins in the `BRAKE_CORS_ORIGINS` var (comma-separated; set it to the API's allowlist so the app can read the message).
+- **Freeze (`w1_freeze`):** the body is Nest's MaintenanceGuard envelope, `{statusCode, message, code: "MAINTENANCE", retry_after_seconds: 300, timestamp, path}`, with `Retry-After: 300` and the same headers as above. The body is never read. A HEAD gets no body. Reads and OPTIONS preflights are forwarded, and so is any path the matcher does not resolve to a frozen op. The freeze applies on both entry paths, so admin-mcp's calls are held too.
 - **Difference from Nest:** Nest throws these 503s inside the service, after auth and validation. The edge answers first, so a request with no token or a bad body gets the 503 where Nest would answer 401, 428 or 400.
 - **Admin status route, stricter than Nest:** Nest brakes only a move to approved or paid. The status is in a multipart or urlencoded body, and the edge cannot parse that exactly as busboy and qs do: charsets, duplicate names and bracket keys all diverged in the security review. So under a settlement brake the gateway holds every status change on this route, reject and return included, and never reads the body.
 - **State:** `ControlPlaneDO` (SQLite-backed). Each isolate caches it for 5 s, so a change shows everywhere within 5 s.
-  - A read gives up after 1 s. If the Durable Object cannot be read, the last state the isolate saw is kept for another 5 s. With none, the gateway forwards and Nest's switches remain the brake.
+  - A read gives up after 1 s. If the Durable Object cannot be read, the last state the isolate saw is kept for another 5 s. With none, the gateway forwards and Nest's switches remain the brake. That failure is remembered for the same 5 s window, so a hanging control plane costs one timed-out read per window rather than one per request. The cost: after such a failure the gateway forwards for up to 5 s, even if the Durable Object recovers sooner.
   - Only a literal `true` engages a brake. A missing or unreadable key releases that brake alone, so a brake added later never releases the engaged ones.
 - **Drift:** the proof reports `brakes: "degraded"` if a braked op disappears from the route manifest. The tests read Nest's messages from `withdraw-gate.ts` and `minipay-gate.ts`, and compare the URL sanitiser with the API's on a corpus. The sanitiser is edge-kit's (`packages/edge-kit/src/redact.ts`), imported by `brakes.mjs`, and CI runs the tests when those files, edge-kit or the manifest change.
 - **Path rewriting (checked live, 2026-10-10):** nothing between the gateway and Express rewrites the path. `POST //withdraw`, `/withdraw%2Fbank-transfer` and `/withdraw//` reach Nest as sent and get its 404. `/Withdraw/` is routed to the handler, exactly as the matcher predicts.

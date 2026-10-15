@@ -317,6 +317,31 @@ test("brake state > given a control plane that hangs > then the read times out t
   assert.equal(plane.calls.get, calls, "no second read inside the backoff window");
 });
 
+test("brake state > given a control plane that never answers and nothing cached > then one timed-out read per window, not one per request", async () => {
+  const plane = controlPlane({ withdrawals: true });
+  const env = { CONTROL_PLANE: plane.namespace };
+  forgetBrakeState();
+  plane.hangUntil(new Promise(() => {}));
+  const original = console.error;
+  console.error = () => {};
+  try {
+    const t0 = 2_000_000;
+    const started = Date.now();
+    assert.equal(await readBrakeState(env, t0), null, "nothing to keep, so the gateway forwards");
+    assert.ok(Date.now() - started < 3_000, "the first read gives up within its timeout");
+    assert.equal(await readBrakeState(env, t0 + 1), null, "a request 1 ms later answers at once");
+    assert.equal(plane.calls.get, 1, "the failure is remembered for the window");
+    forgetBrakeState();
+    assert.equal(await readBrakeState(env, t0 + 2), null);
+    assert.equal(plane.calls.get, 2, "a write drops the remembered failure, so the next read goes to the plane");
+    plane.hangUntil(null);
+    assert.deepEqual(await readBrakeState(env, t0 + 2 + BRAKE_CACHE_MS), { ...RELEASED, withdrawals: true });
+    assert.equal(plane.calls.get, 3, "the window ends and the recovered plane is read again");
+  } finally {
+    console.error = original;
+  }
+});
+
 test("sanitiseUrl > given a corpus of URLs > then it agrees with the API's sanitiseLogUrl", () => {
   for (const url of ["/x", "/x?", "/x?a=1&b", "/x?token=a=b", "/x?=v", "/x?a&&b=", "/x?a=1#f", "/p%20q?x=%2F", "?only", "/x?a=1?b=2", ""]) {
     assert.equal(sanitiseUrl(url), sanitiseLogUrl(url), url);
