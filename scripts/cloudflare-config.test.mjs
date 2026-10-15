@@ -14,6 +14,7 @@ import {
   hyperdriveRootProblems,
   parseWranglerJsonc,
   readWranglerPin,
+  serviceBindingProblems,
   validateWorkerRegistry,
 } from "./cloudflare-workers.mjs";
 
@@ -364,6 +365,86 @@ test("configs > a Worker that binds Hyperdrive has its main inside the SQL lint 
   for (const worker of readRegistry().workers) {
     const config = parseWranglerJsonc(readFileSync(join(REPO_ROOT, worker.config), "utf8"));
     assert.deepEqual(hyperdriveRootProblems(config, worker.config, roots), [], worker.config);
+  }
+});
+
+test("service bindings > every registered config's services pass the binding rule (owner routing, GR3)", () => {
+  const registry = readRegistry();
+  let bound = 0;
+  for (const worker of registry.workers) {
+    const config = parseWranglerJsonc(readFileSync(join(REPO_ROOT, worker.config), "utf8"));
+    if (config.services !== undefined) bound += 1;
+    assert.deepEqual(serviceBindingProblems(config, worker, registry), [], worker.config);
+  }
+  assert.ok(bound >= 2, "the admin and admin-mcp configs bind the gateway, so the rule runs on real bindings");
+});
+
+test("service bindings > the rule refuses each unregistered, misdirected or malformed binding (owner routing, GR3)", () => {
+  const registry = {
+    schema: 1,
+    workers: [
+      { ...BASE_WORKER, name: "gogocash-x-preview", lane: "preview", config: "apps/x/wrangler.jsonc" },
+      { ...BASE_WORKER, name: "gogocash-y-preview", lane: "preview", config: "apps/y/wrangler.jsonc" },
+      { ...BASE_WORKER, name: "gogocash-z-staging", lane: "staging", config: "apps/z/wrangler.jsonc" },
+    ],
+  };
+  const entry = registry.workers[0];
+  const bind = (...services) => ({ services });
+  assert.deepEqual(serviceBindingProblems(bind({ binding: "PEER", service: "gogocash-y-preview" }), entry, registry), []);
+  assert.deepEqual(
+    serviceBindingProblems(bind({ binding: "PEER", service: "gogocash-y-preview", entrypoint: "AdminUpstream" }), entry, registry),
+    [],
+  );
+  const refused = [
+    [bind({ binding: "PEER", service: "gogocash-nope-preview" }), "an unregistered Worker"],
+    [bind({ binding: "PEER", service: "gogocash-z-staging" }), "a Worker on another lane"],
+    [bind({ binding: "PEER", service: "gogocash-x-preview" }), "the Worker itself"],
+    [bind({ binding: "PEER", service: "gogocash-y-preview" }, { binding: "PEER", service: "gogocash-y-preview" }), "a duplicate binding name"],
+    [bind({ binding: "peer", service: "gogocash-y-preview" }), "a binding name that is not SCREAMING_SNAKE"],
+    [bind("gogocash-y-preview"), "an entry that is a string"],
+    [bind({ binding: "PEER", service: "gogocash-y-preview", extra: true }), "an unknown key"],
+    [{ services: "gogocash-y-preview" }, "services that is not an array"],
+    [bind({ binding: "PEER", service: "gogocash-y-preview", entrypoint: "adminUpstream" }), "an entrypoint that is not PascalCase"],
+    [bind({ binding: "PEER", service: "gogocash-y-preview", entrypoint: "Admin Upstream" }), "an entrypoint with a space"],
+  ];
+  for (const [config, why] of refused) {
+    assert.equal(serviceBindingProblems(config, entry, registry).length, 1, why);
+  }
+});
+
+test("service bindings > the owner Workers are bound only by their lane's gateway, and AdminUpstream only by the lane's admin Worker (owner routing, design §2.5)", () => {
+  const registry = readRegistry();
+  const boundBy = (caller, ...services) => {
+    const entry = registry.workers.find((worker) => worker.name === caller);
+    const config = parseWranglerJsonc(readFileSync(join(REPO_ROOT, entry.config), "utf8"));
+    return serviceBindingProblems({ ...config, services }, entry, registry);
+  };
+  // The gateway binds each owner on its reviewed entrypoint, and the admin Worker binds the gateway's AdminUpstream.
+  assert.deepEqual(
+    boundBy(
+      "gogocash-gateway-preview",
+      { binding: "CUSTOMER_API", service: "gogocash-customer-api-preview" },
+      { binding: "ADMIN_API", service: "gogocash-admin-api-preview", entrypoint: "AdminUpstream" },
+    ),
+    [],
+  );
+  assert.deepEqual(boundBy("gogocash-admin-preview", { binding: "ADMIN_API_UPSTREAM", service: "gogocash-gateway-preview", entrypoint: "AdminUpstream" }), []);
+  // admin-mcp calls the gateway's default fetch (G10), which has no caller rule.
+  assert.deepEqual(boundBy("gogocash-admin-mcp", { binding: "API_GATEWAY", service: "gogocash-gateway-preview" }), []);
+  assert.deepEqual(
+    boundBy("gogocash-app-web-preview", { binding: "DIRECT_CUSTOMER_API", service: "gogocash-customer-api-preview" }),
+    ["services[0]: DIRECT_CUSTOMER_API binds gogocash-customer-api-preview, which only gogocash-gateway-preview may bind"],
+  );
+  const refused = [
+    ["gogocash-admin-mcp", { binding: "DIRECT_ADMIN_API", service: "gogocash-admin-api-preview", entrypoint: "AdminUpstream" }, "admin-mcp binds admin-api's AdminUpstream"],
+    ["gogocash-admin-preview", { binding: "DIRECT_CUSTOMER_API", service: "gogocash-customer-api-preview" }, "the admin Worker binds customer-api"],
+    ["gogocash-app-web-preview", { binding: "DIRECT_ADMIN_API", service: "gogocash-admin-api-preview", entrypoint: "AdminUpstream" }, "app-web binds admin-api's AdminUpstream"],
+    ["gogocash-admin-mcp", { binding: "DIRECT_GATEWAY_ADMIN", service: "gogocash-gateway-preview", entrypoint: "AdminUpstream" }, "admin-mcp binds the gateway's AdminUpstream"],
+    ["gogocash-gateway-preview", { binding: "ADMIN_API", service: "gogocash-admin-api-preview" }, "the gateway binds admin-api's default entrypoint"],
+    ["gogocash-gateway-preview", { binding: "CUSTOMER_API", service: "gogocash-customer-api-preview", entrypoint: "AdminUpstream" }, "the gateway binds customer-api through AdminUpstream"],
+  ];
+  for (const [caller, binding, why] of refused) {
+    assert.equal(boundBy(caller, binding).length, 1, why);
   }
 });
 
