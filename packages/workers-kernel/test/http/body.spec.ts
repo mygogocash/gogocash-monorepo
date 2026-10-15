@@ -263,18 +263,75 @@ describe("readNestBody: the fail-closed set (D3), which Nest parses", () => {
   }
 });
 
-describe("readNestBody: urlencoded in S3 (S4 ports the parser)", () => {
-  it("refuses a form with one parameter with BodyNotPortedError, where Nest parses it", async () => {
+describe("readNestBody: urlencoded, parsed with the qs port (W1 S4)", () => {
+  it("parses a form with one parameter, as Nest does", async () => {
     const request = wire("PUT", [FORM_TYPE], bytes("a=1"), "length");
     expect(await oracle.send(request)).toEqual({ kind: "value", value: canonical({ a: "1" }) });
-    await expect(readNestBody(workerRequest(request))).rejects.toBeInstanceOf(BodyNotPortedError);
+    expect(await portOutcome(workerRequest(request))).toEqual({ kind: "value", value: canonical({ a: "1" }) });
   });
 
-  it("admits exactly 1000 parameters to the parser and refuses 1001 before it", async () => {
+  it("parses exactly 1000 parameters, and refuses 1001 with a 413 before the parser", async () => {
     const thousand = wire("PUT", [FORM_TYPE], bytes(`${"a=1&".repeat(999)}a=1`), "length");
-    await expect(readNestBody(workerRequest(thousand))).rejects.toBeInstanceOf(BodyNotPortedError);
+    expect(await portOutcome(workerRequest(thousand))).toEqual(await oracle.send(thousand));
     expect((await oracle.send(thousand)).kind).toBe("value");
   });
+});
+
+/** Urlencoded rows, each the same bytes sent to Nest and to readNestBody (about 40 of design S4). */
+const FORM_ROWS: ReadonlyArray<readonly [string, WireRequest]> = [
+  ["a single parameter", wire("PUT", [FORM_TYPE], bytes("a=1"), "length")],
+  ["two parameters", wire("PUT", [FORM_TYPE], bytes("a=1&b=2"), "length")],
+  ["nested keys and an escaped code point", wire("PUT", [FORM_TYPE], bytes("a[b]=1&a[c][]=2&d=%E2%9C%93"), "length")],
+  ["an array of two", wire("PUT", [FORM_TYPE], bytes("a[]=1&a[]=2"), "length")],
+  ["indexes out of order", wire("PUT", [FORM_TYPE], bytes("a[1]=y&a[0]=x"), "length")],
+  ["an index at the array limit", wire("PUT", [FORM_TYPE], bytes("a[100]=x"), "length")],
+  ["an array then a scalar", wire("PUT", [FORM_TYPE], bytes("a[]=1&a=2"), "length")],
+  ["a key then its scalar (strictMerge)", wire("PUT", [FORM_TYPE], bytes("a[b]=1&a=2"), "length")],
+  ["a scalar then its key", wire("PUT", [FORM_TYPE], bytes("a=1&a[b]=2"), "length")],
+  ["a repeated scalar", wire("PUT", [FORM_TYPE], bytes("a=1&a=2&a=3"), "length")],
+  ["an encoded bracket folds", wire("PUT", [FORM_TYPE], bytes("%5Ba%5D=1"), "length")],
+  ["plus is a space in keys and values", wire("PUT", [FORM_TYPE], bytes("a+b=c+d"), "length")],
+  ["a percent escape that does not decode", wire("PUT", [FORM_TYPE], bytes("a=%E0%A4%A"), "length")],
+  ["a lone equals sign", wire("PUT", [FORM_TYPE], bytes("="), "length")],
+  ["empty pairs", wire("PUT", [FORM_TYPE], bytes("&&"), "length")],
+  ["a key with no equals sign", wire("PUT", [FORM_TYPE], bytes("a"), "length")],
+  ["a key with an empty value", wire("PUT", [FORM_TYPE], bytes("a="), "length")],
+  ["an empty key", wire("PUT", [FORM_TYPE], bytes("=b"), "length")],
+  ["a closing bracket before the equals sign", wire("PUT", [FORM_TYPE], bytes("a]=b=c"), "length")],
+  ["an unterminated bracket", wire("PUT", [FORM_TYPE], bytes("a[[]b=1"), "length")],
+  ["a __proto__ key", wire("PUT", [FORM_TYPE], bytes("__proto__[x]=1"), "length")],
+  ["a __proto__ bracket", wire("PUT", [FORM_TYPE], bytes("a[__proto__]=3"), "length")],
+  ["toString as a key", wire("PUT", [FORM_TYPE], bytes("toString=2"), "length")],
+  ["a percent-escaped latin1 byte, as utf-8", wire("PUT", [FORM_TYPE], bytes("a=%E9"), "length")],
+  ["a percent-escaped latin1 byte, as iso-8859-1", wire("PUT", [["content-type", "application/x-www-form-urlencoded; charset=iso-8859-1"]], bytes("a=%E9"), "length")],
+  ["a %u escape, as iso-8859-1", wire("PUT", [["content-type", "application/x-www-form-urlencoded; charset=iso-8859-1"]], bytes("a=%u00E9"), "length")],
+  ["raw latin1 bytes, as iso-8859-1", wire("PUT", [["content-type", "application/x-www-form-urlencoded; charset=iso-8859-1"]], new Uint8Array([0x61, 0x3d, 0xe9]), "length")],
+  ["raw UTF-8 bytes", wire("PUT", [FORM_TYPE], bytes("a=é"), "length")],
+  ["a byte order mark before the pairs", wire("PUT", [FORM_TYPE], new Uint8Array([...BOM, ...bytes("a=1")]), "length")],
+  ["a depth of 32 brackets", wire("PUT", [FORM_TYPE], bytes(`a${"[b]".repeat(32)}=1`), "length")],
+  ["a depth of 33 brackets is a 400", wire("PUT", [FORM_TYPE], bytes(`a${"[b]".repeat(33)}=1`), "length")],
+  ["a thousand array items", wire("PUT", [FORM_TYPE], bytes(`${"a[]=1&".repeat(999)}a[]=1`), "length")],
+  ["a repeated index", wire("PUT", [FORM_TYPE], bytes("a[1]=x&a[1]=y"), "length")],
+  ["a key then a nested key", wire("PUT", [FORM_TYPE], bytes("a[b]=1&a[b][c]=2"), "length")],
+  ["an array then a nested key", wire("PUT", [FORM_TYPE], bytes("x[]=1&x[][y]=2"), "length")],
+  ["a key with no value among pairs", wire("PUT", [FORM_TYPE], bytes("a=1&b"), "length")],
+  ["a lone percent sign", wire("PUT", [FORM_TYPE], bytes("%=1"), "length")],
+  ["a carriage return and line feed in a value", wire("PUT", [FORM_TYPE], bytes("a=1\r\n"), "length")],
+  ["an encoded plus", wire("PUT", [FORM_TYPE], bytes("a=%2B"), "length")],
+  ["a semicolon is not a separator", wire("PUT", [FORM_TYPE], bytes("a=1;b=2"), "length")],
+  ["constructor and __proto__ keys together", wire("PUT", [FORM_TYPE], bytes("__proto__=1&constructor=2"), "length")],
+  ["a long value", wire("PUT", [FORM_TYPE], bytes(`x=${"a".repeat(10000)}`), "length")],
+  ["an empty body", wire("PUT", [FORM_TYPE], new Uint8Array(0), "length")],
+];
+
+describe("readNestBody: urlencoded rows, differential over HTTP (W1 S4)", () => {
+  for (const [name, request] of FORM_ROWS) {
+    it(name, async () => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const nest = await oracle.send(request);
+      expect(await portOutcome(workerRequest(request))).toEqual(nest);
+    });
+  }
 });
 
 describe("readNestBody: the bounded read", () => {
@@ -322,7 +379,8 @@ describe("readNestBody: no body bytes in a refusal", () => {
       [[JSON_TYPE], bytes(`{"a":"${marker}`)],
       [[JSON_TYPE], bytes(`${marker}`)],
       [[["content-type", "application/json; charset=utf-9"]], bytes(marker)],
-      [[FORM_TYPE], bytes(`${marker}=1&a=2`)],
+      [[FORM_TYPE], bytes(`a${"[b]".repeat(33)}=${marker}`)],
+      [[FORM_TYPE], bytes(`${"a=1&".repeat(1000)}${marker}`)],
       [[["content-type", "application/json; charset=utf-16le"]], bytes(marker)],
     ];
     for (const [headers, body] of bodies) {

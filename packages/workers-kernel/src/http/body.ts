@@ -6,6 +6,7 @@
 // closed as a BodyNotPortedError (a 500 with a value-free reason), never as a
 // guess. Nothing here logs or puts a body byte into an error.
 import { BodyTypeError, mediaTypeMatches, parseContentType } from "./content-type.ts";
+import { parseQsBody } from "./qs-parse.ts";
 
 /** bytes.parse('256kb'): the limit both of Nest's parsers take. */
 export const NEST_BODY_LIMIT = 262_144;
@@ -113,9 +114,8 @@ function parseJsonText(text: string): unknown {
   }
 }
 
-/** body-parser's urlencoded parameter count, up to the parser itself: more than 1000 parameters is a 413 (urlencoded.js parameterCount). */
-function checkUrlencodedText(text: string): void {
-  // parameterCount: one more than the number of '&', refused past the limit.
+/** body-parser's parameterCount (urlencoded.js): one more than the number of '&', and a 413 past the parameter limit. */
+function urlencodedParameterCount(text: string): number {
   let count = 0;
   let index = -1;
   do {
@@ -123,6 +123,7 @@ function checkUrlencodedText(text: string): void {
     if (count > PARAMETER_LIMIT) throw new BodyParserError(413, "parameters.too.many");
     index = text.indexOf("&", index + 1);
   } while (index !== -1);
+  return count;
 }
 
 /** ISO-8859-1 bytes as their code points, in bounded slices. */
@@ -222,6 +223,12 @@ export async function readNestBody(request: Request): Promise<unknown> {
   // urlencoded.js: an empty body is {} before the parameters are counted.
   const text = charset === "iso-8859-1" ? latin1(bytes) : new TextDecoder("utf-8").decode(bytes);
   if (text.length === 0) return {};
-  checkUrlencodedText(text);
-  throw new BodyNotPortedError("urlencoded");
+  const parameters = urlencodedParameterCount(text);
+  // urlencoded.js:99-108: qs with arrayLimit max(100, the parameter count) and the body's charset.
+  try {
+    return parseQsBody(text, { charset: charset === "iso-8859-1" ? "iso-8859-1" : "utf-8", arrayLimit: Math.max(100, parameters) });
+  } catch (error) {
+    if (error instanceof RangeError) throw new BodyParserError(400, "querystring.parse.rangeError");
+    throw error;
+  }
 }

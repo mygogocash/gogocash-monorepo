@@ -95,6 +95,25 @@ export const nestIconv = bodyParserRequire("iconv-lite") as {
 /** The encoding table: keys are iconv's own names, aliases included. */
 export const nestIconvEncodings = bodyParserRequire("iconv-lite/encodings") as Record<string, unknown>;
 
+/** qs 6.16.0 (the copy body-parser resolves), called by urlencoded.js with body-parser's own options. */
+export const nestQs = bodyParserRequire("qs") as {
+  parse(str: string, options: Record<string, unknown>): unknown;
+};
+
+/** body-parser 2.3.0's urlencoded call to qs.parse (urlencoded.js:99-108), for one body and its charset and arrayLimit. */
+export function nestQsParse(body: string, charset: "utf-8" | "iso-8859-1", arrayLimit: number): unknown {
+  return nestQs.parse(body, {
+    allowPrototypes: true,
+    arrayLimit,
+    depth: 32,
+    charsetSentinel: undefined,
+    interpretNumericEntities: undefined,
+    charset,
+    parameterLimit: 1000,
+    strictDepth: true,
+  });
+}
+
 /** A JSON-serialisable record of a parsed value: type tag, prototype, own keys in order, and array holes. */
 export type Canon =
   | { readonly t: "undefined" }
