@@ -134,15 +134,15 @@ function readNestDeployment(railway) {
 }
 
 /**
- * Waits until Nest's new deployment is live. The baseline is the deployment that was latest before the
- * redeploy, so a deployment with that id is history, not evidence. Resolves to null once the new
+ * Waits until the exact deployment returned by redeploy --json is live. Other deployments, including
+ * ones that became live during the founder's Worker deploy prompt, are not evidence. Resolves to null once the new
  * deployment is live, or to the reason it is not.
  */
-async function awaitNestLive({ railway, baseline, io, pause }) {
+async function awaitNestLive({ railway, deploymentId, io, pause }) {
   let shown = null;
   for (let poll = 1; poll <= NEST_POLLS; poll += 1) {
     const seen = readNestDeployment(railway);
-    if (seen !== null && seen.id !== baseline) {
+    if (seen !== null && seen.id === deploymentId) {
       if (seen.status !== shown) {
         io.out(`w1-s5: nest deployment: ${seen.status}`);
         shown = seen.status;
@@ -268,6 +268,61 @@ function parseJson(text, exitCode, message) {
   }
 }
 
+const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+
+/** Stable object keys; array order remains significant (except the named bindings sorted below). */
+function canonical(value) {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (!isObject(value)) return value;
+  return Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonical(value[key])]));
+}
+
+/**
+ * An immutable version's code and configuration, excluding only the secret being rotated. Wrangler's
+ * secret bulk command patches latest, so the new version must prove it still derives from the chosen
+ * base before a founder is offered a deploy. Missing proof fails closed; none of these fields print.
+ */
+function versionResourceIdentity(version, { versionId, tag, requireSecret }) {
+  if (version?.id !== versionId || version?.annotations?.["workers/tag"] !== tag) return null;
+  const resources = version.resources;
+  if (!isObject(resources) || !isObject(resources.script) || !isObject(resources.script_runtime)) return null;
+  const etag = resources.script.etag;
+  if (typeof etag !== "string" || etag.trim() === "") return null;
+  if (typeof resources.script_runtime.compatibility_date !== "string" ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(resources.script_runtime.compatibility_date)) return null;
+  if (!Array.isArray(resources.bindings)) return null;
+  const names = new Set();
+  const bindings = [];
+  let secretPresent = false;
+  for (const binding of resources.bindings) {
+    if (!isObject(binding) || typeof binding.name !== "string" || binding.name === "" ||
+        typeof binding.type !== "string" || binding.type === "" || names.has(binding.name)) return null;
+    names.add(binding.name);
+    // Secret values are absent from version detail. Matching descriptors cannot prove an undeclared
+    // secret stayed unchanged, so the one-secret contract must hold on both base and new versions.
+    if (binding.name !== SECRET && ["secret_text", "secret_key", "secrets_store_secret"].includes(binding.type)) return null;
+    if (binding.name === SECRET) {
+      if (binding.type !== "secret_text") return null;
+      secretPresent = true;
+    } else bindings.push(binding);
+  }
+  if (requireSecret && !secretPresent) return null;
+  bindings.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+  return JSON.stringify(canonical({ etag, runtime: resources.script_runtime, bindings }));
+}
+
+/** Reads one exact version; caller-supplied text identifies only the phase, never provider output. */
+function readResourceIdentity(wrangler, { versionId, tag, requireSecret, exitCode, failure }) {
+  try {
+    const version = JSON.parse(mustRead(wrangler, ["versions", "view", versionId, "--name", WORKER, "--json"]));
+    const identity = versionResourceIdentity(version, { versionId, tag, requireSecret });
+    if (identity !== null) return identity;
+  } catch {
+    // No provider error text or version/config content reaches the terminal.
+  }
+  throw new RotateError(exitCode, failure);
+}
+
 function dryRun(io, contract) {
   const lines = [
     "w1-s5: rotate dry run: nothing runs. --apply is the founder's Gate 2 step, and agents never run it.",
@@ -351,6 +406,10 @@ export async function runRotate({ apply, railwayAuth, io, runners, contract }) {
     throw new RotateError(4, "the latest version has no commit tag: make a tagged upload first");
   }
   io.out(`w1-s5: base_version: ${base.id} tag=${tag}`);
+  const baseIdentity = readResourceIdentity(wrangler, {
+    versionId: base.id, tag, requireSecret: false, exitCode: 4,
+    failure: "the base version resource proof is missing or unreadable; nothing changed",
+  });
 
   io.out(deployedLine(wrangler));
 
@@ -358,10 +417,10 @@ export async function runRotate({ apply, railwayAuth, io, runners, contract }) {
   const answer = await io.readLine(`type ${WORKER} to rotate ${SECRET} on Nest preview and the Worker: `, 300000);
   if (answer !== WORKER) throw new RotateError(2, "not confirmed; nothing changed");
 
-  return writeRotation({ io, env, runners, railway: railwayChild, wrangler, base, tag, accountId, baseline });
+  return writeRotation({ io, env, runners, railway: railwayChild, wrangler, baseIdentity, tag, accountId, baseline });
 }
 
-async function writeRotation({ io, env, runners, railway, wrangler, tag, accountId, baseline }) {
+async function writeRotation({ io, env, runners, railway, wrangler, baseIdentity, tag, accountId, baseline }) {
   const value = newSecret(io.random);
   const message = `w1-s5 rotate ${new Date(io.now()).toISOString().slice(0, 10)}`;
   let upload;
@@ -380,6 +439,11 @@ async function writeRotation({ io, env, runners, railway, wrangler, tag, account
     throw new RotateError(1, `FAIL upload (exit ${upload.timedOut ? "timeout" : upload.status} | no version created): nothing changed; re-run rotate`);
   }
   const versionId = created[1];
+  const resourceFailure = `worker version ${versionId} uploaded, not deployed; its resources could not be proven to match the base; Nest unchanged; do not deploy it, investigate competing uploads and re-run rotate`;
+  const newIdentity = readResourceIdentity(wrangler, {
+    versionId, tag, requireSecret: true, exitCode: 1, failure: resourceFailure,
+  });
+  if (newIdentity !== baseIdentity) throw new RotateError(1, resourceFailure);
   io.out(`w1-s5: worker_version: ${versionId} (uploaded, not deployed; tag ${tag})`);
 
   io.out(`w1-s5: deploy ${versionId} per preview-runbook §2 (Gate 2: ledger the telemetry settings before and after; the --config choice is made there), then type deployed (or abort)`);
@@ -408,15 +472,20 @@ async function writeRotation({ io, env, runners, railway, wrangler, tag, account
   if (staged.timedOut || staged.status !== 0) {
     throw new RotateError(1, "the Worker serves the new secret and Nest the old one: Nest-issued admin tokens are refused on Worker-routed ops (fail closed); re-run rotate");
   }
-  const live = railway(["redeploy", "--project", RAILWAY_PREVIEW.project, "--environment", RAILWAY_PREVIEW.environment, "--service", RAILWAY_PREVIEW.service, "--yes"]);
+  const live = railway(["redeploy", "--project", RAILWAY_PREVIEW.project, "--environment", RAILWAY_PREVIEW.environment, "--service", RAILWAY_PREVIEW.service, "--yes", "--json"]);
   if (live.timedOut || live.status !== 0) {
     throw new RotateError(1, "the new value is staged on Nest, not live; any Nest deploy applies it; redeploy gogocash-api-preview now or re-run rotate");
   }
 
-  // A redeploy that exits 0 has only been accepted. The new deployment must go live before anything is reported.
-  const notLive = await awaitNestLive({ railway, baseline, io, pause: runners.sleep });
+  // A redeploy that exits 0 has only been accepted. Only its returned deployment id can prove convergence.
+  const identityFailure = "Nest redeploy was accepted, but its deployment identity is unverified; the new value is staged, and Nest may still accept the old secret; inspect gogocash-api-preview and verify the exact redeploy, or re-run rotate";
+  const deployment = parseJson(live.stdout, 1, identityFailure);
+  if (!isObject(deployment) || typeof deployment.id !== "string" || !VERSION_ID_PATTERN.test(deployment.id) || deployment.id === baseline) {
+    throw new RotateError(1, identityFailure);
+  }
+  const notLive = await awaitNestLive({ railway, deploymentId: deployment.id, io, pause: runners.sleep });
   if (notLive !== null) {
-    throw new RotateError(1, `Nest has not gone live; the old secret is still accepted by Nest (${notLive}); fix the gogocash-api-preview deployment, then redeploy it, or re-run rotate`);
+    throw new RotateError(1, `Nest secret revocation remains unverified; the old secret may still work (${notLive}); inspect gogocash-api-preview and verify the exact redeploy, or re-run rotate`);
   }
 
   io.out(`w1-s5: rotated: ${SECRET} (Nest preview, ${WORKER} ${versionId})`);

@@ -35,6 +35,18 @@ const OLD_DEPLOY = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 const NEW_DEPLOY = "ffffffff-1111-4222-8333-444444444444";
 const NEST_WAIT_MS = 15000;
 const NEST_POLLS = 40;
+const UNRELATED_DEPLOY = "12345678-abcd-4abc-8def-123456789abc";
+
+/** Version detail fields returned by wrangler versions view, without secret values. */
+const resources = () => ({
+  script: { etag: "fixture-script-content-etag" },
+  script_runtime: { compatibility_date: "2026-10-01", compatibility_flags: ["nodejs_compat"] },
+  bindings: [
+    { name: "JWT_ADMIN_SECRET", type: "secret_text" },
+    { name: "ADMIN_NATIVE_SESSION_ENABLED", type: "plain_text", text: "" },
+    { name: "HYPERDRIVE", type: "hyperdrive", id: "0123456789abcdef0123456789abcdef" },
+  ],
+});
 
 const project = () => ({
   id: RAILWAY_PREVIEW.project,
@@ -82,6 +94,10 @@ function fakes({
   readErrors = {},
   deploymentsErrors = [],
   keychainError = null,
+  baseResources = resources(),
+  newResources = resources(),
+  viewErrors = {},
+  redeployStdout = JSON.stringify({ id: NEW_DEPLOY }),
 } = {}) {
   const calls = { exec: [], wrangler: [], prompts: [], keychain: [], pauses: [] };
   const remaining = [...answers];
@@ -101,6 +117,7 @@ function fakes({
       return reply(0, JSON.stringify(withNestDeployment(statusProject, poll)));
     }
     if (key === "wrangler versions secret") return reply(0, bulkStdout);
+    if (key === "railway redeploy") return reply(0, redeployStdout);
     return reply(0, "");
   };
   const wrangler = (args) => {
@@ -114,7 +131,10 @@ function fakes({
       if (failure !== undefined && failure !== null) throw failure;
       return JSON.stringify({ versions: [{ version_id: NEW, percentage }] });
     }
-    if (args[0] === "versions" && args[1] === "view") return JSON.stringify({ id: NEW, annotations: { "workers/tag": SHA } });
+    if (args[0] === "versions" && args[1] === "view") {
+      if (viewErrors[args[2]] !== undefined) throw viewErrors[args[2]];
+      return JSON.stringify({ id: args[2], annotations: { "workers/tag": SHA }, resources: args[2] === BASE ? baseResources : newResources });
+    }
     throw new Error(`unexpected wrangler read ${args.join(" ")}`);
   };
   const runners = {
@@ -194,7 +214,7 @@ test("A2: the login path runs its children in order; the secret goes only to std
   assert.equal(await apply(f), 0);
   const order = f.calls.exec.map((call) => `${call.file.endsWith("railway") ? "railway" : "wrangler"} ${["status", "redeploy"].includes(call.args[0]) ? call.args[0] : call.args.slice(0, 2).join(" ")}`);
   assert.deepEqual(order, ["railway status", "wrangler versions secret", "railway variable set", "railway redeploy", "railway status"]);
-  assert.deepEqual(f.calls.wrangler.map((args) => args.slice(0, 2).join(" ")), ["versions list", "deployments status", "deployments status", "versions view"]);
+  assert.deepEqual(f.calls.wrangler.map((args) => args.slice(0, 2).join(" ")), ["versions list", "versions view", "deployments status", "versions view", "deployments status", "versions view"]);
   assert.equal(f.calls.prompts.length, 2);
 
   const upload = f.calls.exec[1];
@@ -283,7 +303,8 @@ test("A6: each partial failure exits 1 with its recovery line, and a failed uplo
     const notLive = fakes({ nestPolls: [{ id: NEW_DEPLOY, status }] });
     const notLiveError = await errorOf(() => apply(notLive));
     assert.equal(notLiveError?.exitCode, 1, status);
-    assert.match(notLiveError.message, /Nest has not gone live; the old secret is still accepted by Nest/, status);
+    assert.match(notLiveError.message, /secret revocation remains unverified.*old secret may still work/, status);
+    assert.match(notLiveError.message, new RegExp(`the new deployment ended ${status}`), status);
     assert.equal(notLive.out().includes("w1-s5: rotated:"), false, status);
     assert.equal(notLive.out().includes("ledger: w1-admin-session-rotation"), false, status);
     assert.equal(argvAndOutput(notLive).includes(VALUE), false, status);
@@ -457,7 +478,7 @@ test("A17: a new deployment that never converges exits 1 after 40 polls, and a p
   const stuck = fakes({ nestPolls: [{ id: NEW_DEPLOY, status: "BUILDING" }] });
   const error = await errorOf(() => apply(stuck));
   assert.equal(error?.exitCode, 1);
-  assert.match(error.message, /Nest has not gone live; the old secret is still accepted by Nest/);
+  assert.match(error.message, /secret revocation remains unverified.*old secret may still work/);
   assert.match(error.message, new RegExp(`did not converge within ${NEST_POLLS} polls`));
   assert.equal(stuck.calls.exec.filter((call) => call.args[0] === "status").length, NEST_POLLS + 1, "the preflight and every poll");
   assert.equal(stuck.calls.pauses.length, NEST_POLLS - 1, "no wait after the last poll");
@@ -506,4 +527,135 @@ test("A20: no child of the kit inherits NODE_DEBUG or NODE_OPTIONS: the wrangler
   // The Keychain child is run by runners.mjs, which refuses under node --test; its env is pinned by source here.
   const runners = readFileSync(join(ROOT, "scripts", "migration", "w1-s5", "runners.mjs"), "utf8");
   assert.match(runners, /execFileSync\("\/usr\/bin\/security",[\s\S]*?env: withoutNodeControl\(process\.env\)/);
+});
+
+test("A21: another upload during confirmation cannot deploy different code under the recorded base tag", async () => {
+  const changed = resources();
+  changed.script.etag = "another-upload-etag";
+  const f = fakes({ newResources: changed });
+  const error = await errorOf(() => apply(f));
+  assert.equal(error?.exitCode, 1);
+  assert.match(error.message, /uploaded.*not deployed.*resources.*base/i);
+  assert.equal(f.calls.prompts.length, 1, "no deploy prompt for changed code");
+  assert.ok(noRailwayWrite(f), "Nest unchanged after the source proof fails");
+  assert.equal(f.out().includes("w1-s5: rotated:"), false);
+});
+
+test("A22: missing, malformed or changed version resource proof fails before deploy and Nest writes", async () => {
+  const changedRuntime = resources();
+  changedRuntime.script_runtime.compatibility_date = "2026-10-02";
+  const changedVar = resources();
+  changedVar.bindings[1].text = "true";
+  const changedBinding = resources();
+  changedBinding.bindings[2].id = "f".repeat(32);
+  const missingSecret = resources();
+  missingSecret.bindings = missingSecret.bindings.filter((binding) => binding.name !== "JWT_ADMIN_SECRET");
+  const badSecret = resources();
+  badSecret.bindings[0].type = "plain_text";
+  const missingEtag = resources();
+  delete missingEtag.script.etag;
+  const missingRuntime = resources();
+  delete missingRuntime.script_runtime;
+  for (const [label, proof] of [
+    ["missing", null], ["etag", missingEtag], ["runtime", missingRuntime], ["changed runtime", changedRuntime],
+    ["changed var", changedVar], ["changed binding", changedBinding], ["missing secret", missingSecret], ["wrong secret type", badSecret],
+  ]) {
+    const f = fakes({ newResources: proof });
+    const error = await errorOf(() => apply(f));
+    assert.equal(error?.exitCode, 1, label);
+    assert.equal(f.calls.prompts.length, 1, `${label}: no deploy prompt`);
+    assert.ok(noRailwayWrite(f), `${label}: no Nest write`);
+    assert.equal(argvAndOutput(f).includes(VALUE), false, label);
+  }
+  for (const options of [{ baseResources: null }, { viewErrors: { [BASE]: Object.assign(new Error("SENTINEL"), { status: 1 }) } }]) {
+    const f = fakes(options);
+    assert.equal(await codeOf(() => apply(f)), 4);
+    assert.equal(f.calls.prompts.length, 0, "base proof required before confirmation");
+    assert.ok(noRailwayWrite(f));
+    assert.equal(f.calls.exec.some((call) => call.file.endsWith("wrangler")), false);
+  }
+  const unreadable = fakes({ viewErrors: { [NEW]: Object.assign(new Error("SENTINEL"), { status: 1 }) } });
+  const error = await errorOf(() => apply(unreadable));
+  assert.equal(error?.exitCode, 1);
+  assert.match(error.message, /uploaded.*not deployed/i);
+  assert.ok(noRailwayWrite(unreadable));
+  assert.equal(error.message.includes("SENTINEL"), false);
+});
+
+test("A23: first provisioning and reordered identical resource keys and bindings preserve the base identity", async () => {
+  const base = resources();
+  base.bindings = base.bindings.filter((binding) => binding.name !== "JWT_ADMIN_SECRET");
+  const next = resources();
+  next.bindings.reverse();
+  next.script_runtime = { compatibility_flags: ["nodejs_compat"], compatibility_date: "2026-10-01" };
+  const f = fakes({ baseResources: base, newResources: next });
+  assert.equal(await apply(f), 0);
+  assert.ok(f.out().includes("w1-s5: rotated:"));
+  const reads = f.calls.wrangler.filter((args) => args[0] === "versions" && args[1] === "view");
+  assert.equal(reads[0][2], BASE);
+  assert.equal(reads[1][2], NEW);
+});
+
+test("A24: only the deployment returned by redeploy --json can finish the rotation", async () => {
+  const f = fakes({ nestPolls: [
+    { id: UNRELATED_DEPLOY, status: "SUCCESS" },
+    { id: NEW_DEPLOY, status: "BUILDING" },
+    { id: NEW_DEPLOY, status: "SUCCESS" },
+  ] });
+  assert.equal(await apply(f), 0);
+  const redeploy = f.calls.exec.find((call) => call.args[0] === "redeploy");
+  assert.equal(f.calls.exec.filter((call) => call.args[0] === "status").length, 4, "ignore unrelated SUCCESS");
+  assert.ok(redeploy.args.includes("--json"), "request the deployment identity");
+  assert.deepEqual(f.calls.pauses, [NEST_WAIT_MS, NEST_WAIT_MS]);
+
+  const wrong = fakes({ nestPolls: [{ id: UNRELATED_DEPLOY, status: "SUCCESS" }] });
+  assert.equal(await codeOf(() => apply(wrong)), 1);
+  assert.equal(wrong.out().includes("w1-s5: rotated:"), false);
+});
+
+test("A25: a queued redeploy without a strict deployment id cannot report rotation complete", async () => {
+  for (const stdout of ["", "not JSON", "{}", JSON.stringify({ id: "not-an-id" }), JSON.stringify({ id: OLD_DEPLOY })]) {
+    const f = fakes({ redeployStdout: stdout });
+    const error = await errorOf(() => apply(f));
+    assert.equal(error?.exitCode, 1, stdout);
+    assert.match(error.message, /redeploy.*accepted.*identity.*unverified/i);
+    assert.equal(f.out().includes("w1-s5: rotated:"), false);
+    assert.equal(f.calls.exec.filter((call) => call.args[0] === "status").length, 1, "no guessed deployment to poll");
+  }
+});
+
+test("A26: undeclared secret descriptors are refused even when both versions hide the same descriptor", async () => {
+  // The API returns names and types, not secret values. Identical descriptors cannot prove another
+  // secret stayed unchanged while latest was patched; this rotation's contract permits only JWT_ADMIN_SECRET.
+  for (const type of ["secret_text", "secret_key", "secrets_store_secret"]) {
+    for (const phase of ["both", "base", "new"]) {
+      const base = resources();
+      const next = resources();
+      const undeclared = { name: "OTHER_SECRET", type };
+      if (phase !== "new") base.bindings.push({ ...undeclared });
+      if (phase !== "base") next.bindings.push({ ...undeclared });
+      const f = fakes({ baseResources: base, newResources: next });
+      const error = await errorOf(() => apply(f));
+      const label = `${type} in ${phase}`;
+      assert.equal(error?.exitCode, phase === "new" ? 1 : 4, label);
+      assert.equal(f.calls.prompts.length, phase === "new" ? 1 : 0, `${label}: no deploy prompt`);
+      assert.ok(noRailwayWrite(f), `${label}: Nest unchanged`);
+      assert.equal(f.out().includes("w1-s5: rotated:"), false, label);
+      assert.equal(argvAndOutput(f).includes("OTHER_SECRET"), false, `${label}: no rejected binding output`);
+    }
+  }
+});
+
+test("A27: unreadable or superseded deployment status leaves revocation unverified rather than asserting the old secret works", async () => {
+  for (const poll of ["unreadable", { id: UNRELATED_DEPLOY, status: "SUCCESS" }]) {
+    const f = fakes({ nestPolls: [poll] });
+    const error = await errorOf(() => apply(f));
+    assert.equal(error?.exitCode, 1);
+    assert.match(error.message, /secret revocation remains unverified/);
+    assert.match(error.message, /old secret may still work/);
+    assert.doesNotMatch(error.message, /old secret is still accepted|old secret still works/);
+    assert.equal(f.calls.exec.filter((call) => call.args[0] === "status").length, NEST_POLLS + 1);
+    assert.equal(f.out().includes("w1-s5: rotated:"), false);
+    assert.equal(f.out().includes("ledger: w1-admin-session-rotation"), false);
+  }
 });
