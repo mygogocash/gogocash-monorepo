@@ -331,13 +331,35 @@ describe('migration-write-fence: interceptor on a fake driver', () => {
     uninstallLegacyWriteFences();
   });
 
-  it('given no install > then every wrapped method on every fake prototype is the original function (===)', () => {
-    const { driver } = makeFakeDriver();
-    const points = wrapPoints(driver);
-    const originals = points.map((point) => point.proto[point.name]);
-    points.forEach((point, index) => {
-      expect(point.proto[point.name]).toBe(originals[index]);
-    });
+  it('given MODE=off with admin_regions listed > then the factory returns the same connection, every wrapped method stays its saved original (===), and no installed line is logged', () => {
+    const savedList = process.env.LEGACY_WRITE_FENCE;
+    const savedMode = process.env.LEGACY_WRITE_FENCE_MODE;
+    process.env.LEGACY_WRITE_FENCE = 'admin_regions';
+    process.env.LEGACY_WRITE_FENCE_MODE = 'off';
+    const logSpy = jest
+      .spyOn(Logger.prototype, 'log')
+      .mockImplementation(() => undefined);
+    try {
+      const { driver } = makeFakeDriver();
+      const points = wrapPoints(driver);
+      const originals = points.map((point) => point.proto[point.name]);
+      const connection = { base: { mongo: driver } } as unknown as Connection;
+      expect(legacyWriteFenceConnectionFactory(connection)).toBe(connection);
+      points.forEach((point, index) => {
+        expect(point.proto[point.name]).toBe(originals[index]);
+      });
+      expect(
+        logSpy.mock.calls.some(([message]) =>
+          String(message).startsWith('write-fence installed'),
+        ),
+      ).toBe(false);
+    } finally {
+      if (savedList === undefined) delete process.env.LEGACY_WRITE_FENCE;
+      else process.env.LEGACY_WRITE_FENCE = savedList;
+      if (savedMode === undefined) delete process.env.LEGACY_WRITE_FENCE_MODE;
+      else process.env.LEGACY_WRITE_FENCE_MODE = savedMode;
+      logSpy.mockRestore();
+    }
   });
 
   it('given report on countries > then countries.updateOne returns the original promise (===), calls it once with the same this and args, and logs one line naming the call site', () => {
@@ -463,6 +485,7 @@ describe('migration-write-fence: interceptor on a fake driver', () => {
     readonly label: string;
     readonly source: string;
     readonly pipeline: unknown[];
+    readonly options?: Record<string, unknown>;
     readonly op?: string;
   }
 
@@ -507,6 +530,20 @@ describe('migration-write-fence: interceptor on a fake driver', () => {
       pipeline: [{ $merge: { into: { db: 'x', coll: 'countries' } } }],
       op: 'aggregate.merge',
     },
+    {
+      label: 'options {out: offers_copy} on countries calls through',
+      source: 'countries',
+      pipeline: [{ $match: {} }],
+      options: { out: 'offers_copy' },
+    },
+    {
+      label:
+        '[$match] from offers with options {out: countries} throws aggregate.out',
+      source: 'offers',
+      pipeline: [{ $match: {} }],
+      options: { out: 'countries' },
+      op: 'aggregate.out',
+    },
   ];
 
   it.each(AGGREGATE_CASES)(
@@ -520,7 +557,9 @@ describe('migration-write-fence: interceptor on a fake driver', () => {
         { sink, now: () => 0 },
       );
       const collection = new driver.Collection(testCase.source);
-      const error = thrownBy(() => collection.aggregate(testCase.pipeline));
+      const error = thrownBy(() =>
+        collection.aggregate(testCase.pipeline, testCase.options),
+      );
       if (testCase.op === undefined) {
         expect(error).toBeUndefined();
       } else {
@@ -568,6 +607,29 @@ describe('migration-write-fence: interceptor on a fake driver', () => {
     reportHandle.uninstall();
   });
 
+  it('given report on countries > then an aggregate whose options name countries as the out target logs one aggregate.out line and calls the original once', () => {
+    const { driver, calls } = makeFakeDriver();
+    const { lines, sink } = captureSink();
+    const handle = installLegacyWriteFence(
+      driver,
+      { mode: 'report', collections: ['countries'] },
+      { sink, now: () => 0 },
+    );
+    const cursor = new driver.Collection('offers').aggregate([{ $match: {} }], {
+      out: 'countries',
+    });
+    const aggregates = calls.filter((call) => call.op === 'aggregate');
+    expect(aggregates).toHaveLength(1);
+    expect(cursor).toBe(aggregates[0].result);
+    const hits = hitLines(lines);
+    expect(hits).toHaveLength(1);
+    expect(hits[0].level).toBe('warn');
+    expect(hits[0].message).toContain(
+      'collection=countries op=aggregate.out site=',
+    );
+    handle.uninstall();
+  });
+
   it('given enforce on countries > then the other prototypes follow the same rules: Db.aggregate, cursor.addStage and out, and client.bulkWrite', async () => {
     const { driver, calls } = makeFakeDriver();
     const { sink } = captureSink();
@@ -589,6 +651,17 @@ describe('migration-write-fence: interceptor on a fake driver', () => {
     expect(
       thrownBy(() =>
         db.aggregate([{ $documents: [] }, { $out: 'offers_copy' }]),
+      ),
+    ).toBeUndefined();
+    expect(
+      thrownBy(() => db.aggregate([{ $documents: [] }], { out: 'countries' })),
+    ).toMatchObject({
+      collection: 'countries',
+      operation: 'db.aggregate.out',
+    });
+    expect(
+      thrownBy(() =>
+        db.aggregate([{ $documents: [] }], { out: 'offers_copy' }),
       ),
     ).toBeUndefined();
 
@@ -900,6 +973,15 @@ describe('migration-write-fence: real driver and Mongoose, with no server', () =
         .db('t')
         .aggregate([{ $documents: [] }, { $merge: { into: 'countries' } }]),
     ).toThrow(MigrationWriteFenceError);
+    expect(() =>
+      client
+        .db('t')
+        .collection('offers')
+        .aggregate([{ $match: {} }], { out: 'countries' }),
+    ).toThrow(MigrationWriteFenceError);
+    expect(() =>
+      client.db('t').aggregate([{ $documents: [] }], { out: 'countries' }),
+    ).toThrow(MigrationWriteFenceError);
     const cursor = client
       .db('t')
       .collection('offers')
@@ -997,6 +1079,12 @@ describe('migration-write-fence: real driver and Mongoose, with no server', () =
         ]);
       }
 
+      async aggregateOutOption(): Promise<void> {
+        await this.Model.aggregate([{ $match: {} }]).option({
+          out: 'countries',
+        });
+      }
+
       async collectionUpdateMany(): Promise<void> {
         const raw = this.Model.collection as unknown as {
           updateMany(...args: unknown[]): Promise<unknown>;
@@ -1023,6 +1111,7 @@ describe('migration-write-fence: real driver and Mongoose, with no server', () =
       'bulkWrite',
       'findOneAndUpdate',
       'aggregateMerge',
+      'aggregateOutOption',
       'collectionUpdateMany',
     ] as const;
     for (const method of methods) {
@@ -1037,6 +1126,10 @@ describe('migration-write-fence: real driver and Mongoose, with no server', () =
       if (method === 'aggregateMerge') {
         expect(last.message).toContain(
           'collection=countries op=aggregate.merge site=unknown',
+        );
+      } else if (method === 'aggregateOutOption') {
+        expect(last.message).toContain(
+          'collection=countries op=aggregate.out site=unknown',
         );
       } else {
         expect(last.message).toContain(
@@ -1274,6 +1367,38 @@ describe('migration-write-fence: the connection factory', () => {
     expect(logSpy.mock.calls.map(([message]) => String(message))).toContain(
       'write-fence installed mode=enforce collections=countries',
     );
+  });
+
+  it('given MODE=report on countries > then installs report mode: the installed line reads mode=report, and a write on countries calls the original once, returns its promise, and is never refused', async () => {
+    process.env.LEGACY_WRITE_FENCE = 'countries';
+    process.env.LEGACY_WRITE_FENCE_MODE = 'report';
+    const logSpy = jest
+      .spyOn(Logger.prototype, 'log')
+      .mockImplementation(() => undefined);
+    const warnSpy = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    const { driver, calls } = makeFakeDriver();
+    const connection = connectionOn(driver);
+    expect(legacyWriteFenceConnectionFactory(connection)).toBe(connection);
+    expect(logSpy.mock.calls.map(([message]) => String(message))).toContain(
+      'write-fence installed mode=report collections=countries',
+    );
+    const returned = new driver.Collection('countries').updateOne(
+      { _id: 1 },
+      { $set: { a: 1 } },
+    );
+    const updates = calls.filter((call) => call.op === 'updateOne');
+    expect(updates).toHaveLength(1);
+    expect(returned).toBe(updates[0].result);
+    await expect(returned).resolves.toEqual({ op: 'updateOne' });
+    expect(
+      warnSpy.mock.calls.some(([message]) =>
+        String(message).startsWith(
+          'write-fence report collection=countries op=updateOne site=',
+        ),
+      ),
+    ).toBe(true);
   });
 
   it('given an invalid mode > then throws the refusal and installs nothing', () => {

@@ -101,6 +101,7 @@ const ENFORCED_WRITES = [
   'bulkWrite',
   'findOneAndUpdate',
   'aggregateMerge',
+  'aggregateOutOption',
   'collectionUpdateMany',
   'connectionBulkWrite',
   'connectionAggregate',
@@ -272,6 +273,10 @@ class FenceProbe {
     ]);
   }
 
+  async aggregateOutOption(): Promise<void> {
+    await this.country.aggregate([{ $match: {} }]).option({ out: 'countries' });
+  }
+
   async collectionUpdateMany(): Promise<void> {
     const raw = this.country.collection as unknown as {
       updateMany(...args: unknown[]): Promise<unknown>;
@@ -381,6 +386,14 @@ describeWithReplSet('migration-write-fence: real replica set (opt-in)', () => {
       expect(() =>
         db.aggregate([{ $documents: [] }, { $merge: { into: 'countries' } }]),
       ).toThrow(MigrationWriteFenceError);
+      expect(() =>
+        db
+          .collection('offers')
+          .aggregate([{ $match: {} }], { out: 'countries' }),
+      ).toThrow(MigrationWriteFenceError);
+      expect(() =>
+        db.aggregate([{ $documents: [] }], { out: 'countries' }),
+      ).toThrow(MigrationWriteFenceError);
       const cursor = db.collection('offers').aggregate([{ $match: {} }]);
       expect(() => cursor.out('countries')).toThrow(MigrationWriteFenceError);
       expect(() => cursor.addStage({ $merge: { into: 'countries' } })).toThrow(
@@ -424,6 +437,10 @@ describeWithReplSet('migration-write-fence: real replica set (opt-in)', () => {
         if (method === 'aggregateMerge') {
           expect(added[0].message).toContain(
             'collection=countries op=aggregate.merge site=unknown',
+          );
+        } else if (method === 'aggregateOutOption') {
+          expect(added[0].message).toContain(
+            'collection=countries op=aggregate.out site=unknown',
           );
         } else if (method === 'connectionAggregate') {
           expect(added[0].message).toContain(

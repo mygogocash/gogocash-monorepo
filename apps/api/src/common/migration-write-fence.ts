@@ -451,14 +451,33 @@ function wrapRename(rec: Recorder, original: AnyMethod): AnyMethod {
   };
 }
 
-/** Collection.aggregate and Db.aggregate. Both are synchronous, so a refusal throws. */
+/**
+ * The `out` option of Collection.aggregate and Db.aggregate (the second
+ * argument). The driver appends `{ $out: options.out }` to the pipeline only
+ * when the value is a string, so only a string names a write target.
+ */
+function outOptionHit(
+  options: unknown,
+  fenced: ReadonlySet<string>,
+): OutMergeHit | undefined {
+  if (!isObject(options)) return undefined;
+  const out = options.out;
+  if (typeof out !== 'string' || !fenced.has(out)) return undefined;
+  return { target: out, kind: 'out' };
+}
+
+/**
+ * Collection.aggregate and Db.aggregate. Both are synchronous, so a refusal
+ * throws. A write comes from a $out or $merge stage or from the `out` option.
+ */
 function wrapPipeline(
   rec: Recorder,
   original: AnyMethod,
   opPrefix: 'aggregate' | 'db.aggregate',
 ): AnyMethod {
   return function fencedPipeline(this: unknown, ...args: unknown[]): unknown {
-    const hit = pipelineHit(args[0], rec.fenced);
+    const hit =
+      pipelineHit(args[0], rec.fenced) ?? outOptionHit(args[1], rec.fenced);
     if (hit !== undefined) {
       const op = `${opPrefix}.${hit.kind}`;
       if (observeHit(rec, hit.target, op)) {

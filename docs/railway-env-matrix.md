@@ -511,6 +511,8 @@ and is started with an invalid value is different, because the preflight does no
 `Unable to connect to the database.` each time, and a script that only sets `process.exitCode` can
 stay running until it is stopped.
 
+**Changing the mode after it is on.** Before the switch, the abort state is `report` with the collection list kept. Unsetting both variables is not an abort while a G6 role fence still covers `admin_regions`: AdminScope then makes four attempts, each refused, and fails boot. After the switch, keep `enforce`: `report` or unset lets Nest write to the Mongo copy that the reverse mirror owns. The full abort steps are in the kill-switch register (`knowledge/delivery/kill-switches.md`).
+
 ### Quest auto-close gate (RUNTIME-LAZY)
 
 ```bash
