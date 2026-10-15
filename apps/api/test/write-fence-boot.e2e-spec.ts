@@ -17,7 +17,7 @@ import {
 } from './local-mongo-e2e';
 
 /**
- * Nest boots on a fenced clone (design test 42). Every W1 app_config collection
+ * Nest boots on a fenced clone. Every W1 app_config collection
  * is set to enforce, then AppModule boots against a per-run e2e_* database. The
  * four gated boot writers must skip their seeds, and no write may be refused.
  * Skipped unless MONGO_URI is a loopback mongodb:// URI (describeLocalMongo).

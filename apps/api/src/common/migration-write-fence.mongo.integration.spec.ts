@@ -46,7 +46,7 @@ import {
 } from './migration-write-fence';
 
 /**
- * Opt-in proof on a real replica set (design tests 41 and 42). CI has no Mongo,
+ * Opt-in proof on a real replica set. CI has no Mongo,
  * so this suite is SKIPPED unless MONGO_TEST_URI is a loopback mongodb:// URI
  * (optionalLocalMongoUri). Every run writes only to its own e2e_* database,
  * which afterAll drops.
