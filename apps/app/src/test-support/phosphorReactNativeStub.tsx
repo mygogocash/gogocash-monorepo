@@ -95,6 +95,7 @@ export {
   StubIcon as Money,
   StubIcon as Monitor,
   StubIcon as Moon,
+  StubIcon as Package,
   StubIcon as PencilSimple,
   StubIcon as PencilSimpleLine,
   StubIcon as Phone,
