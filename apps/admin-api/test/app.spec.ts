@@ -59,4 +59,12 @@ describe("createAdminApp", () => {
     expect(response.status).toBe(401);
     expect(await response.json()).toMatchObject({ statusCode: 401, path: "/admin/home-layout" });
   });
+
+  it("answers a malformed body on a path no op serves with the body's 400, not 404 (the body step runs before routing)", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const app = createAdminApp({ routes: [adminRoute(OP, unguarded)] });
+    const response = await app.request("/admin/countries", { method: "POST", headers: { "content-type": "application/json" }, body: "{" }, BINDINGS);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ statusCode: 400, message: "Malformed request body.", path: "/admin/countries" });
+  });
 });

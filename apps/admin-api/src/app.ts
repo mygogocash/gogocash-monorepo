@@ -6,6 +6,7 @@
 // adminRoute: createAdminApp refuses any other route when it is built.
 import type { Hono } from "hono";
 
+import { readNestBody } from "../../../packages/workers-kernel/src/http/body.ts";
 import { createExpressApp, type Route } from "../../../packages/workers-kernel/src/http/router.ts";
 import { isAdminRoute } from "./admin/pipeline.ts";
 import type { AdminBindings } from "./env.ts";
@@ -44,5 +45,6 @@ export function createAdminApp(options: AdminAppOptions = {}): Hono<{ Bindings: 
     // The kernel's router serves any route it is given, guarded or not.
     if (!isAdminRoute(route)) throw new Error(`${route.op} was not built by adminRoute, so it would be served without the guard pipeline`);
   }
-  return createExpressApp<AdminBindings>(routes, { now: options.now });
+  // Nest's body parsers run before routing and the guards (W1 S3): a malformed body is refused here, before any guard or query.
+  return createExpressApp<AdminBindings>(routes, { now: options.now, readBody: readNestBody });
 }

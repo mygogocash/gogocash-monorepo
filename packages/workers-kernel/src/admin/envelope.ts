@@ -139,15 +139,6 @@ export function isFilterAnswered(exception: unknown): boolean {
 }
 
 /**
- * Whether body-parser raised `exception` (an http-errors 4xx with `expose`).
- * It is raised before Nest's cors middleware runs (apps/api/src/main.ts
- * registers the parsers first), so its answer carries helmet's headers only.
- */
-export function isBodyParserRefusal(exception: unknown): boolean {
-  return exposedClientError(exception) !== null;
-}
-
-/**
  * The filter's response body for `exception` thrown while serving `url`.
  * `timestamp` (an ISO string) is placed where the filter puts it; leave it out
  * for a body to compare against a recorded one.

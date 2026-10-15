@@ -110,6 +110,8 @@ touched '^apps/api/src/common/sanitise-log-url\.ts$' && PACKAGES=1
 touched '^scripts/migration/lib/canary-scan\.mjs$' && PACKAGES=1
 # packages/api-contract's waves drift test reads every API controller.
 touched '^apps/api/src/.*\.controller\.ts$' && PACKAGES=1
+# packages/workers-kernel's body-parser oracle imports the API's parser registration.
+touched '^apps/api/src/common/register-api-body-parsers\.ts$' && PACKAGES=1
 # The Workers customer API, and the bridge binder its tests load fixtures with.
 touched '^apps/customer-api/' && PACKAGES=1
 touched '^apps/sync-bridge/src/apply/' && PACKAGES=1

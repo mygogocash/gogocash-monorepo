@@ -79,9 +79,14 @@ Deliberate mutations each fail them: an off-by-one rank, an unknown role read as
 | The manifest's `default_status` | Nest answers a POST with 201 unless `@HttpCode` says otherwise. |
 | `RouteAnswer` | A refusal `authorizeAdminRequest` rendered, or a handler that sets its own status and headers. |
 | `exceptionResponse` renders a `NestHttpException` and a body-parser refusal | The filter's whole body (allowlisted code and extras) and the throwing guard's headers. A refusal's message can quote the body, so only its type is logged. |
-| No cors headers on a body-parser refusal | `apps/api/src/main.ts` registers the body parsers before `enableCors`, so Nest's 400, 413 and 415 carry helmet's headers only. |
+| The body step, when `readBody` is set (W1 S3) | `apps/api/src/main.ts` registers the body parsers before `enableCors` and routing, so the body is read first: a refusal carries helmet's headers and no cors ones, an unknown path with a malformed body answers 400 (not 404), and an OPTIONS preflight with a malformed body answers 400 before the preflight. `src/http/body.ts` (`readNestBody`) and `src/http/content-type.ts` port body-parser 2.3.0 for the json and urlencoded types, and `src/http/qs-parse.ts` ports the qs 6.16.0 parse urlencoded uses (W1 S4). They are pinned by `test/http/body.spec.ts`, `test/http/content-type.spec.ts` and `test/http/qs-parse.spec.ts` against Nest's own parsers and the qs copy body-parser resolves. A handler's exposed 4xx keeps cors: Nest's cors middleware has run before any handler. |
+| `RouteContext.body` | Nest's `req.body`: the parsed body when the app reads bodies, and undefined for GET and HEAD, which read none. |
+
+The form parser keeps intermediate arrays as populated indices plus their logical length, then emits ordinary compacted arrays. This preserves qs's results and collision ordering without allocating each numeric index's holes. The resource regression parses a valid 166,889-byte form with 1,000 keys, each nested through 32 `[999]` indices, in a child process capped at a 96 MiB heap; every compacted leaf is checked. The upstream qs is used for the smaller collision corpus and differential fuzz, never for that amplifying resource case.
 
 `authorizeAdminRequest` also takes an optional `afterSession` check, run between AuthAdminGuard's post-read checks and `assertOperationAllowed`: the admin-api Worker's read-model freshness gate (`apps/admin-api/src/admin/freshness.ts`). The check may be async. It is awaited, so a rejection refuses the request exactly as the same throw does, never an allow. Nest has no such step, so the golden matrix never sets it.
+
+One deliberate validation-order exception has port-only coverage: JSON with an unknown iconv charset and a compressed body answers 415 before reading the stream (`test/http/body.spec.ts`). The in-process Nest oracle can emit an unhandled decompression error for that combination, so it is excluded from golden parity claims. The F1 activation review must accept this exception along with unsupported compression and charsets before traffic switches.
 
 ## URL sanitiser and log lines (P1 item 7)
 
@@ -105,6 +110,7 @@ Hyperdrive pools database connections, so session state set by one request can r
 
 ## Not yet
 
+- Body parsing outside the ported set. Each answers a 500 with no body text (`BodyNotPortedError`, design D3): `deflate`, `gzip` and `br` request bodies; JSON in utf-16, utf-32 or utf-7; a Content-Length that is not digits, or Transfer-Encoding with Content-Length (Node refuses both before Express); a `raw_body: true` op that is not GET or HEAD, refused when the app is built.
 - Firebase ID tokens (Google x509 certificates).
 - The Access JWT for the MCP exchange (the gateway's `access-jwt.mjs` covers the control plane).
 - Admin passwords: the API uses native `bcrypt`, so `$2y$` hashes compare false there; `bcryptjs` would need that pinned.

@@ -63,6 +63,9 @@ on:
       - "apps/api/src/utils/country.ts"
       - "apps/api/src/utils/market.ts"
       - "apps/api/src/utils/strict-cms-market.ts"
+      # Nest's body-parser registration, which the body-parser corpus records (design S2b):
+      # a change to it changes Nest's answers to invalid request bodies, so it re-records.
+      - "apps/api/src/common/register-api-body-parsers.ts"
   workflow_dispatch:
 
 permissions:
