@@ -28,8 +28,9 @@ export function inspectCloudflarePreview(root = adminRoot) {
   const bff = read("src/app/api/backend/[...path]/route.ts");
   const dynamic = (source) =>
     /export const dynamic\s*=\s*["']force-dynamic["']/.test(source);
-  // Preview D2: sign-in and the BFF reach only the synthetic API Worker, over
-  // a service binding the preview config declares.
+  // Preview D2: sign-in and the BFF reach the API only over a service binding
+  // the preview config declares: the synthetic API Worker (the fallback) or,
+  // since D2 phase 2, the gateway's AdminUpstream entrypoint.
   const workerConfig = read("wrangler.preview.jsonc");
   const syntheticBinding =
     /"binding"\s*:\s*"ADMIN_SYNTHETIC_API"/.test(workerConfig) &&

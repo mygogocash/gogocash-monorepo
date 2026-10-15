@@ -12,6 +12,9 @@ import { MongoClient } from "mongodb";
 import { freeLoopbackPort, sleep, stopChild } from "./process.ts";
 
 const MONGOD_VERSION = "8.0.28";
+// SERVER-121912: glibc hosts need this tunable (never rseq=0). The other mongod
+// harnesses in the repo set it too; macOS ignores it.
+const MONGOD_TUNABLES = { GLIBC_TUNABLES: "glibc.pthread.rseq=1" };
 
 export interface LocalMongod {
   /** A URI for the API: the replica set, the given database. */
@@ -26,17 +29,36 @@ export function mongodBinary(env: NodeJS.ProcessEnv = process.env): string {
   return join(homedir(), ".cache/mongodb-binaries", `mongod-${process.arch}-${platform}-${MONGOD_VERSION}`);
 }
 
-export async function startLocalMongod(dbName: string, children: ChildProcess[]): Promise<LocalMongod> {
-  const binary = mongodBinary();
+/**
+ * The mongod binary, checked before anything starts: present, runnable and
+ * 8.0.28. Returns the path. Each refusal names the fix, or the file that
+ * would not run, so a broken runner shows its cause and not a bare exit code.
+ */
+export function checkMongodBinary(binary = mongodBinary()): string {
   if (!existsSync(binary)) throw new Error(`golden: no mongod at ${binary}; set GOLDEN_MONGOD_BINARY to a mongod ${MONGOD_VERSION}`);
-  const version = execFileSync(binary, ["--version"], { encoding: "utf8" });
+  let version: string;
+  try {
+    version = execFileSync(binary, ["--version"], { encoding: "utf8", env: { ...process.env, ...MONGOD_TUNABLES }, stdio: ["ignore", "pipe", "pipe"] });
+  } catch (error) {
+    const failure = error as { code?: unknown; message?: unknown; stderr?: unknown };
+    const firstLine = String(failure.stderr ?? "")
+      .split("\n")
+      .map((line) => line.trim())
+      .find((line) => line !== "");
+    throw new Error(`golden: ${binary} does not run: ${firstLine ?? String(failure.code ?? failure.message)}`);
+  }
   if (!version.includes(`db version v${MONGOD_VERSION}`)) throw new Error(`golden: ${binary} is not mongod ${MONGOD_VERSION}`);
+  return binary;
+}
+
+export async function startLocalMongod(dbName: string, children: ChildProcess[]): Promise<LocalMongod> {
+  const binary = checkMongodBinary();
   const dbpath = mkdtempSync(join(tmpdir(), "golden-mongod-"));
   const port = await freeLoopbackPort();
   const mongod = spawn(
     binary,
     ["--port", String(port), "--bind_ip", "127.0.0.1", "--replSet", "golden", "--dbpath", dbpath, "--quiet", "--nounixsocket", "--setParameter", "diagnosticDataCollectionEnabled=false"],
-    { stdio: "ignore" },
+    { stdio: "ignore", env: { ...process.env, ...MONGOD_TUNABLES } },
   );
   children.push(mongod);
   let client: MongoClient | undefined;

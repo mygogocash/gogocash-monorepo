@@ -110,6 +110,8 @@ touched '^apps/api/src/common/sanitise-log-url\.ts$' && PACKAGES=1
 touched '^scripts/migration/lib/canary-scan\.mjs$' && PACKAGES=1
 # packages/api-contract's waves drift test reads every API controller.
 touched '^apps/api/src/.*\.controller\.ts$' && PACKAGES=1
+# packages/workers-kernel's body-parser oracle imports the API's parser registration.
+touched '^apps/api/src/common/register-api-body-parsers\.ts$' && PACKAGES=1
 # The Workers customer API, and the bridge binder its tests load fixtures with.
 touched '^apps/customer-api/' && PACKAGES=1
 touched '^apps/sync-bridge/src/apply/' && PACKAGES=1
@@ -230,6 +232,14 @@ touched '^docs/migration/d4-production-runbook\.md$' && MIGRATION_SCRIPTS=1
 touched '^docs/migration/README\.md$' && MIGRATION_SCRIPTS=1
 touched '^docs/migration/d4p-run-runbook\.md$' && MIGRATION_SCRIPTS=1
 touched '^docs/migration/d4p-preview-checklist\.md$' && MIGRATION_SCRIPTS=1
+# W1 S5 kit and P1 step 6 edge rules: inputs their tests read.
+touched '^docs/migration/inbound-manifest\.json$' && MIGRATION_SCRIPTS=1
+touched '^docs/migration/webhook-edge-rules\.md$' && MIGRATION_SCRIPTS=1
+touched '^docs/migration/w1-s5-runbook\.md$' && MIGRATION_SCRIPTS=1
+touched '^apps/admin-api/env-parity\.json$' && MIGRATION_SCRIPTS=1
+touched '^apps/sync-bridge/src/state/\(sync\|control\)-schema\.sql$' && MIGRATION_SCRIPTS=1
+touched '^infra/cloudflare/workers\.json$' && MIGRATION_SCRIPTS=1
+touched '^scripts/railway-apply-secrets\.sh$' && MIGRATION_SCRIPTS=1
 # #3011: the cutover runbook's pin test reads the runbook.
 touched '^docs/migration/cutover-runbook\.md$' && MIGRATION_SCRIPTS=1
 # #3024: G3 post-create helper and runbook pins.
@@ -336,7 +346,18 @@ touched '^docs/migration/ledger/' && DELIVERY_SCRIPTS=1
 # The gateway bundles packages/api-contract, and its brake tests read the Nest
 # brake messages and URL sanitiser that the brakes mirror.
 touched '^packages/api-contract/' && DELIVERY_SCRIPTS=1
+# The gateway bundles packages/edge-kit's URL sanitiser (brakes.mjs imports it).
+touched '^packages/edge-kit/' && DELIVERY_SCRIPTS=1
+# scripts/cloudflare-config.test.mjs reads the Hyperdrive SQL lint's roots (program §4, A1.9).
+touched '^packages/workers-kernel/test/hyperdrive-sql-roots\.json$' && DELIVERY_SCRIPTS=1
 touched '^apps/api/src/\(withdraw/withdraw-gate\|common/minipay-gate\|common/sanitise-log-url\)\.ts$' && DELIVERY_SCRIPTS=1
+# The gateway's W1 freeze brake reads Nest's maintenance guard and mode, and the kernel's
+# copy of the refusal, as text, and imports the contract.
+touched '^apps/api/src/common/maintenance\(\.guard\|-mode\)\.ts$' && DELIVERY_SCRIPTS=1
+touched '^packages/\(contracts/src\|workers-kernel/src/admin\)/maintenance\.ts$' && DELIVERY_SCRIPTS=1
+# The two-IP fixture is generated from admin-mcp's transport, and RateLimitGuard replays it.
+touched '^packages/admin-mcp/src/' && DELIVERY_SCRIPTS=1
+touched '^apps/api/src/auth/\(rate-limit\.guard\.ts\|__fixtures__/edge-client-ip\.json\)$' && DELIVERY_SCRIPTS=1
 # #3027: the register lint's parity tests import the data-model port and read
 # the register and its export.
 touched '^packages/data-model/' && DELIVERY_SCRIPTS=1
@@ -375,6 +396,8 @@ touched '^\.github/' && CI_WORKFLOWS=1
 touched '^docker-bake\.hcl$' && CI_WORKFLOWS=1
 touched '^depot\.json$' && CI_WORKFLOWS=1
 touched '^scripts/ci-workflows' && CI_WORKFLOWS=1
+# ci-workflows.test.mjs reads the Hyperdrive SQL lint's spec and roots (program §4, A1.9).
+touched '^packages/workers-kernel/test/hyperdrive-sql\(\.spec\.ts\|-roots\.json\)$' && CI_WORKFLOWS=1
 touched '^\.trivyignore\.yaml$' && CI_WORKFLOWS=1
 # #3192: the docker-cache PR package list is derived from these manifests.
 touched '^apps/\(api\|admin\|app\)/package\.json$' && CI_WORKFLOWS=1
@@ -405,6 +428,9 @@ touched '^apps/sync-bridge/src/reverse/\(enqueue-trigger\|schema\)\.ts$' && CI_W
 # Nest sources the W1 S2 read lanes' specs import (as ci.yml's workflows filter).
 touched '^apps/api/src/offer/landing-rail\.contract\.ts$' && CI_WORKFLOWS=1
 touched '^apps/api/src/offer/top-brand\.contract\.ts$' && CI_WORKFLOWS=1
+# ci-workflows.test.mjs derives api-golden.yml's W1-direct triggers from the committed fixtures, the route manifest and the controller files.
+touched '^packages/api-contract/route-manifest\.json$' && CI_WORKFLOWS=1
+touched '^apps/api/src/.*\.controller\.ts$' && CI_WORKFLOWS=1
 
 if touched "$ROOT_CONFIG" || touched '^cloudbuild/'; then
   say 'root/build config changed — gating every workspace'
@@ -464,6 +490,7 @@ if [ "$ADMIN" = 1 ]; then
   run 'admin · typecheck' npm exec -- turbo run typecheck --filter=gogocash-admin
   run 'admin · lint'      npm run lint:ci -w gogocash-admin
   run 'admin · tests'     npm run test:coverage -w gogocash-admin
+  run 'admin · cloudflare preview' npm run test:cloudflare-preview -w gogocash-admin
 fi
 
 if [ "$MCP" = 1 ]; then

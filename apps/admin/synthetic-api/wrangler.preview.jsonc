@@ -1,9 +1,11 @@
 // gogocash-admin-synthetic-api, preview lane (preview runbook D2).
 //
-// Reached only through the admin preview Worker's ADMIN_SYNTHETIC_API service
-// binding: no route, no workers_dev, no preview URLs. It serves fixtures and
-// calls no real system. SYNTHETIC_ADMIN_PASSWORD is a Worker secret applied
-// by the P1 tooling, never a value in this file.
+// The admin's fallback upstream. Reachable only through a service binding named
+// ADMIN_SYNTHETIC_API: no route, no workers_dev, no preview URLs. Since D2 phase
+// 2 (#3444) the committed admin config binds ADMIN_API_UPSTREAM to the gateway
+// instead, so nothing calls this Worker until that binding is swapped back. It
+// serves fixtures and calls no real system. SYNTHETIC_ADMIN_PASSWORD is a Worker
+// secret applied by the P1 tooling, never a value in this file.
 {
   "name": "gogocash-admin-synthetic-api-preview",
   "main": "./worker.ts",
@@ -13,4 +15,7 @@
   "workers_dev": false,
   "preview_urls": false,
   "observability": { "enabled": false },
+  "logpush": false,
+  "tail_consumers": [],
+  "streaming_tail_consumers": [],
 }

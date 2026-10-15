@@ -5,13 +5,16 @@ import { join } from "node:path";
 import test from "node:test";
 
 import {
+  HYPERDRIVE_SQL_ROOTS_PATH,
   REGISTRY_PATH,
   REPO_ROOT,
   TRACKED_CONFIG_PATTERN,
   WRANGLER_PIN_PATH,
   checkWorkerConfig,
+  hyperdriveRootProblems,
   parseWranglerJsonc,
   readWranglerPin,
+  serviceBindingProblems,
   validateWorkerRegistry,
 } from "./cloudflare-workers.mjs";
 
@@ -78,6 +81,14 @@ const KNOWN_GOOD = {
   recordedOn: "2026-10-14",
   evidence: "docs/migration/ledger/entries/2026-10-14-example.md",
 };
+// The telemetry policy the synthetic Workers here declare: logs and traces off,
+// no logpush, no tail consumers. secretUrls marks a Worker that sees URL secrets.
+const OFF = {
+  secretUrls: true,
+  observability: { enabled: false },
+  logpush: false,
+  tailConsumers: [],
+};
 const BASE_WORKER = {
   name: "gogocash-test-preview",
   config: "apps/x/wrangler.jsonc",
@@ -85,6 +96,7 @@ const BASE_WORKER = {
   secrets: [],
   uploadVars: [],
   routes: [],
+  telemetry: OFF,
   knownGood: [],
 };
 
@@ -176,6 +188,99 @@ test("registry > the validator refuses malformed registries", () => {
       },
       [`duplicate known-good version ${GOOD_ID}`],
     ],
+    ["telemetry is missing", oneWorker({}, { omit: ["telemetry"] }), ["workers[0] is missing telemetry"]],
+    [
+      "traces on for a Worker that sees secret URLs",
+      oneWorker({ telemetry: { ...OFF, observability: { enabled: false, traces: { enabled: true } } } }),
+      ["workers[0].telemetry: traces must be off on a Worker that sees secret URLs"],
+    ],
+    [
+      "logs on with no explicit traces off",
+      oneWorker({ telemetry: { ...OFF, observability: { enabled: true, logs: { invocation_logs: false } } } }),
+      ["workers[0].telemetry: traces must be off on a Worker that sees secret URLs"],
+    ],
+    [
+      "invocation logs on with traces off",
+      oneWorker({ telemetry: { ...OFF, observability: { enabled: true, traces: { enabled: false } } } }),
+      ["workers[0].telemetry: invocation logs must be off on a Worker that sees secret URLs"],
+    ],
+    [
+      "a trace destination outside Cloudflare",
+      oneWorker({
+        telemetry: { ...OFF, observability: { enabled: false, traces: { enabled: false, destinations: ["posthog"] } } },
+      }),
+      ["workers[0].telemetry: logs and traces stay in Cloudflare (destinations must be empty)"],
+    ],
+    [
+      "an unknown observability key",
+      oneWorker({ telemetry: { ...OFF, observability: { enabled: false, export: true } } }),
+      ["workers[0].telemetry.observability has unknown key export"],
+    ],
+    [
+      "a non-boolean observability.enabled",
+      oneWorker({ telemetry: { ...OFF, observability: { enabled: "no" } } }),
+      ["workers[0].telemetry.observability.enabled must be a boolean"],
+    ],
+    [
+      "a tail consumer that is the Worker itself",
+      oneWorker({ telemetry: { ...OFF, tailConsumers: ["gogocash-test-preview"] } }),
+      ["workers[0].telemetry.tailConsumers must be sorted, unique Worker names other than its own"],
+    ],
+    [
+      "a tail consumer that is not registered",
+      oneWorker({ telemetry: { ...OFF, tailConsumers: ["gogocash-unregistered-preview"] } }),
+      ["workers[0].telemetry.tailConsumers names gogocash-unregistered-preview, which is not a registered Worker"],
+    ],
+    [
+      "a Worker that does not see secret URLs may trace inside Cloudflare",
+      oneWorker({
+        telemetry: {
+          ...OFF,
+          secretUrls: false,
+          observability: { enabled: true, traces: { enabled: true }, logs: { invocation_logs: true } },
+        },
+      }),
+      [],
+    ],
+    ["an ingress Worker with telemetry off", oneWorker({ name: "gogocash-ingress-preview", config: "apps/ingress/wrangler.preview.jsonc" }), []],
+    [
+      "an ingress Worker with Workers Logs on",
+      oneWorker({
+        name: "gogocash-ingress-preview",
+        config: "apps/ingress/wrangler.preview.jsonc",
+        telemetry: { ...OFF, observability: { enabled: true, logs: { invocation_logs: false }, traces: { enabled: false } } },
+      }),
+      ["workers[0].telemetry: gogocash-ingress keeps logs and traces off (approved program §3)"],
+    ],
+    [
+      "a log destination outside Cloudflare (H1 covers logs as well as traces)",
+      oneWorker({
+        telemetry: { ...OFF, observability: { enabled: false, logs: { destinations: ["posthog"] }, traces: { enabled: false } } },
+      }),
+      ["workers[0].telemetry: logs and traces stay in Cloudflare (destinations must be empty)"],
+    ],
+    [
+      "invocation logs on through logs.enabled, with traces off (H3's nested clause)",
+      oneWorker({ telemetry: { ...OFF, observability: { enabled: false, logs: { enabled: true }, traces: { enabled: false } } } }),
+      ["workers[0].telemetry: invocation logs must be off on a Worker that sees secret URLs"],
+    ],
+    [
+      "observability with no explicit enabled",
+      oneWorker({ telemetry: { ...OFF, observability: { logs: { invocation_logs: false } } } }),
+      ["workers[0].telemetry.observability.enabled must be a boolean"],
+    ],
+    [
+      "a head sampling rate above 1",
+      oneWorker({ telemetry: { ...OFF, observability: { enabled: false, head_sampling_rate: 2 } } }),
+      ["workers[0].telemetry.observability.head_sampling_rate must be a number from 0 to 1"],
+    ],
+    [
+      "a trace destination that is not a list of names",
+      oneWorker({
+        telemetry: { ...OFF, observability: { enabled: false, traces: { enabled: false, destinations: "posthog" } } },
+      }),
+      ["workers[0].telemetry.observability.traces.destinations must be a list of names"],
+    ],
   ];
   for (const [label, registry, problems] of rows) {
     assert.deepEqual(validateWorkerRegistry(registry), problems, label);
@@ -250,12 +355,109 @@ test("configs > every registered Worker passes every check", () => {
   }
 });
 
+test("configs > a Worker that binds Hyperdrive has its main inside the SQL lint roots (program §4, A1.9)", () => {
+  const roots = readJson(HYPERDRIVE_SQL_ROOTS_PATH).roots;
+  const bound = { main: "./src/worker.ts", hyperdrive: [{ binding: "DB", id: "x" }] };
+  assert.deepEqual(hyperdriveRootProblems(bound, "apps/jobs/wrangler.preview.jsonc", roots), [
+    "apps/jobs/wrangler.preview.jsonc binds Hyperdrive, but its main apps/jobs/src/worker.ts is outside the SQL lint roots in packages/workers-kernel/test/hyperdrive-sql-roots.json",
+  ]);
+  assert.deepEqual(hyperdriveRootProblems(bound, "apps/customer-api/wrangler.preview.jsonc", roots), []);
+  for (const worker of readRegistry().workers) {
+    const config = parseWranglerJsonc(readFileSync(join(REPO_ROOT, worker.config), "utf8"));
+    assert.deepEqual(hyperdriveRootProblems(config, worker.config, roots), [], worker.config);
+  }
+});
+
+test("service bindings > every registered config's services pass the binding rule (owner routing, GR3)", () => {
+  const registry = readRegistry();
+  let bound = 0;
+  for (const worker of registry.workers) {
+    const config = parseWranglerJsonc(readFileSync(join(REPO_ROOT, worker.config), "utf8"));
+    if (config.services !== undefined) bound += 1;
+    assert.deepEqual(serviceBindingProblems(config, worker, registry), [], worker.config);
+  }
+  assert.ok(bound >= 2, "the admin and admin-mcp configs bind the gateway, so the rule runs on real bindings");
+});
+
+test("service bindings > the rule refuses each unregistered, misdirected or malformed binding (owner routing, GR3)", () => {
+  const registry = {
+    schema: 1,
+    workers: [
+      { ...BASE_WORKER, name: "gogocash-x-preview", lane: "preview", config: "apps/x/wrangler.jsonc" },
+      { ...BASE_WORKER, name: "gogocash-y-preview", lane: "preview", config: "apps/y/wrangler.jsonc" },
+      { ...BASE_WORKER, name: "gogocash-z-staging", lane: "staging", config: "apps/z/wrangler.jsonc" },
+    ],
+  };
+  const entry = registry.workers[0];
+  const bind = (...services) => ({ services });
+  assert.deepEqual(serviceBindingProblems(bind({ binding: "PEER", service: "gogocash-y-preview" }), entry, registry), []);
+  assert.deepEqual(
+    serviceBindingProblems(bind({ binding: "PEER", service: "gogocash-y-preview", entrypoint: "AdminUpstream" }), entry, registry),
+    [],
+  );
+  const refused = [
+    [bind({ binding: "PEER", service: "gogocash-nope-preview" }), "an unregistered Worker"],
+    [bind({ binding: "PEER", service: "gogocash-z-staging" }), "a Worker on another lane"],
+    [bind({ binding: "PEER", service: "gogocash-x-preview" }), "the Worker itself"],
+    [bind({ binding: "PEER", service: "gogocash-y-preview" }, { binding: "PEER", service: "gogocash-y-preview" }), "a duplicate binding name"],
+    [bind({ binding: "peer", service: "gogocash-y-preview" }), "a binding name that is not SCREAMING_SNAKE"],
+    [bind("gogocash-y-preview"), "an entry that is a string"],
+    [bind({ binding: "PEER", service: "gogocash-y-preview", extra: true }), "an unknown key"],
+    [{ services: "gogocash-y-preview" }, "services that is not an array"],
+    [bind({ binding: "PEER", service: "gogocash-y-preview", entrypoint: "adminUpstream" }), "an entrypoint that is not PascalCase"],
+    [bind({ binding: "PEER", service: "gogocash-y-preview", entrypoint: "Admin Upstream" }), "an entrypoint with a space"],
+  ];
+  for (const [config, why] of refused) {
+    assert.equal(serviceBindingProblems(config, entry, registry).length, 1, why);
+  }
+});
+
+test("service bindings > the owner Workers are bound only by their lane's gateway, and AdminUpstream only by the lane's admin Worker (owner routing, design §2.5)", () => {
+  const registry = readRegistry();
+  const boundBy = (caller, ...services) => {
+    const entry = registry.workers.find((worker) => worker.name === caller);
+    const config = parseWranglerJsonc(readFileSync(join(REPO_ROOT, entry.config), "utf8"));
+    return serviceBindingProblems({ ...config, services }, entry, registry);
+  };
+  // The gateway binds each owner on its reviewed entrypoint, and the admin Worker binds the gateway's AdminUpstream.
+  assert.deepEqual(
+    boundBy(
+      "gogocash-gateway-preview",
+      { binding: "CUSTOMER_API", service: "gogocash-customer-api-preview" },
+      { binding: "ADMIN_API", service: "gogocash-admin-api-preview", entrypoint: "AdminUpstream" },
+    ),
+    [],
+  );
+  assert.deepEqual(boundBy("gogocash-admin-preview", { binding: "ADMIN_API_UPSTREAM", service: "gogocash-gateway-preview", entrypoint: "AdminUpstream" }), []);
+  // admin-mcp calls the gateway's default fetch (G10), which has no caller rule.
+  assert.deepEqual(boundBy("gogocash-admin-mcp", { binding: "API_GATEWAY", service: "gogocash-gateway-preview" }), []);
+  assert.deepEqual(
+    boundBy("gogocash-app-web-preview", { binding: "DIRECT_CUSTOMER_API", service: "gogocash-customer-api-preview" }),
+    ["services[0]: DIRECT_CUSTOMER_API binds gogocash-customer-api-preview, which only gogocash-gateway-preview may bind"],
+  );
+  const refused = [
+    ["gogocash-admin-mcp", { binding: "DIRECT_ADMIN_API", service: "gogocash-admin-api-preview", entrypoint: "AdminUpstream" }, "admin-mcp binds admin-api's AdminUpstream"],
+    ["gogocash-admin-preview", { binding: "DIRECT_CUSTOMER_API", service: "gogocash-customer-api-preview" }, "the admin Worker binds customer-api"],
+    ["gogocash-app-web-preview", { binding: "DIRECT_ADMIN_API", service: "gogocash-admin-api-preview", entrypoint: "AdminUpstream" }, "app-web binds admin-api's AdminUpstream"],
+    ["gogocash-admin-mcp", { binding: "DIRECT_GATEWAY_ADMIN", service: "gogocash-gateway-preview", entrypoint: "AdminUpstream" }, "admin-mcp binds the gateway's AdminUpstream"],
+    ["gogocash-gateway-preview", { binding: "ADMIN_API", service: "gogocash-admin-api-preview" }, "the gateway binds admin-api's default entrypoint"],
+    ["gogocash-gateway-preview", { binding: "CUSTOMER_API", service: "gogocash-customer-api-preview", entrypoint: "AdminUpstream" }, "the gateway binds customer-api through AdminUpstream"],
+  ];
+  for (const [caller, binding, why] of refused) {
+    assert.equal(boundBy(caller, binding).length, 1, why);
+  }
+});
+
 test("checks > each rule fires on its own", () => {
   const base = {
     name: "gogocash-rule-test",
     workers_dev: false,
     preview_urls: false,
     vars: { A: "1" },
+    observability: { enabled: false },
+    logpush: false,
+    tail_consumers: [],
+    streaming_tail_consumers: [],
   };
   const entry = {
     name: "gogocash-rule-test",
@@ -264,6 +466,7 @@ test("checks > each rule fires on its own", () => {
     secrets: ["B"],
     uploadVars: [],
     routes: [],
+    telemetry: OFF,
     knownGood: [],
   };
   const check = (patch, remove = []) => {
@@ -322,6 +525,91 @@ test("checks > each rule fires on its own", () => {
   assert.deepEqual(checkWorkerConfig(base, { ...entry, uploadVars: ["A"] }), [
     "A is declared more than once",
   ]);
+  // Telemetry (P1 item 7): every setting is declared and equals the registry.
+  assert.deepEqual(check({}, ["observability"]), ["observability must be set explicitly"]);
+  assert.deepEqual(check({ observability: { enabled: true } }), [
+    "observability must equal the registry's telemetry.observability",
+  ]);
+  assert.deepEqual(check({ observability: { enabled: false, traces: { enabled: true } } }), [
+    "observability must equal the registry's telemetry.observability",
+  ]);
+  assert.deepEqual(check({}, ["logpush"]), ["logpush must be set explicitly"]);
+  assert.deepEqual(check({ logpush: true }), ["logpush must equal the registry's telemetry.logpush"]);
+  assert.deepEqual(check({}, ["tail_consumers"]), ["tail_consumers must be set explicitly"]);
+  assert.deepEqual(check({ tail_consumers: [{ service: "gogocash-tail-preview" }] }), [
+    "tail_consumers must equal the registry's telemetry.tailConsumers",
+  ]);
+  const tailEntry = { ...entry, telemetry: { ...OFF, tailConsumers: ["gogocash-tail-preview"] } };
+  assert.deepEqual(
+    checkWorkerConfig({ ...base, tail_consumers: [{ service: "gogocash-tail-preview" }] }, tailEntry),
+    [],
+  );
+  assert.deepEqual(
+    checkWorkerConfig(
+      { ...base, tail_consumers: [{ service: "gogocash-tail-preview", environment: "staging" }] },
+      tailEntry,
+    ),
+    ["tail_consumers must equal the registry's telemetry.tailConsumers"],
+  );
+  assert.deepEqual(check({}, ["streaming_tail_consumers"]), [
+    "streaming_tail_consumers must be set explicitly",
+  ]);
+  assert.deepEqual(check({ streaming_tail_consumers: [{ service: "x" }] }), [
+    "streaming_tail_consumers are not allowed",
+  ]);
+  assert.deepEqual(check({ logfwdr: { bindings: [{ name: "L", destination: "d" }] } }), [
+    "logfwdr bindings are not allowed",
+  ]);
+  assert.deepEqual(check({ logfwdr: { bindings: [] } }), []);
+  assert.deepEqual(check({ previews: {} }), ["previews (Worker Previews) are not allowed"]);
+  assert.deepEqual(check({ unsafe: { metadata: { observability: { enabled: true } } } }), [
+    "unsafe.metadata is not allowed",
+  ]);
+  assert.deepEqual(check({ unsafe: { bindings: [] } }), []);
+  assert.deepEqual(checkWorkerConfig(base, { ...entry, telemetry: undefined }), [
+    "the registry entry has no telemetry policy",
+  ]);
+});
+
+test("checks > an approved §10 configuration passes when the registry declares it", () => {
+  const PLANNED = {
+    enabled: true,
+    head_sampling_rate: 1,
+    logs: { invocation_logs: false },
+    traces: { enabled: false },
+  };
+  const registry = {
+    schema: 1,
+    workers: [
+      {
+        ...BASE_WORKER,
+        telemetry: {
+          ...OFF,
+          observability: PLANNED,
+          logpush: true,
+          tailConsumers: ["gogocash-tail-preview"],
+        },
+      },
+      { ...BASE_WORKER, name: "gogocash-tail-preview", config: "apps/tail/wrangler.jsonc" },
+    ],
+  };
+  assert.deepEqual(validateWorkerRegistry(registry), []);
+  const entry = registry.workers[0];
+  assert.deepEqual(
+    checkWorkerConfig(
+      {
+        name: entry.name,
+        workers_dev: false,
+        preview_urls: false,
+        observability: PLANNED,
+        logpush: true,
+        tail_consumers: [{ service: "gogocash-tail-preview" }],
+        streaming_tail_consumers: [],
+      },
+      entry,
+    ),
+    [],
+  );
 });
 
 test("negative fixture > fails every check (approved program P1 exit)", () => {
@@ -336,6 +624,7 @@ test("negative fixture > fails every check (approved program P1 exit)", () => {
       secrets: ["FIXTURE_SECRET"],
       uploadVars: [],
       routes: [],
+      telemetry: OFF,
       knownGood: [],
     }),
     [
@@ -344,6 +633,13 @@ test("negative fixture > fails every check (approved program P1 exit)", () => {
       "named environments (env) are not allowed",
       "no route may be declared",
       "101 names; the limit is 100 per Worker",
+      "observability must equal the registry's telemetry.observability",
+      "logpush must equal the registry's telemetry.logpush",
+      "tail_consumers must equal the registry's telemetry.tailConsumers",
+      "streaming_tail_consumers are not allowed",
+      "logfwdr bindings are not allowed",
+      "previews (Worker Previews) are not allowed",
+      "unsafe.metadata is not allowed",
     ],
   );
 });

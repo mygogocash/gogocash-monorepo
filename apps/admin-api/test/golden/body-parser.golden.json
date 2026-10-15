@@ -1,0 +1,987 @@
+{
+  "schema": "gogocash.golden-http.v1",
+  "op": "PUT /admin/home-layout",
+  "env": {},
+  "scenarios": [
+    {
+      "name": "invalid request bodies: the body parsers answer before routing, guards and handlers",
+      "now": "2026-09-21T13:33:20.000Z",
+      "collections": {},
+      "exchanges": [
+        {
+          "request": {
+            "method": "PUT",
+            "path": "/admin/home-layout",
+            "headers": {
+              "origin": "https://admin-preview.gogocash.co",
+              "content-type": "application/json",
+              "content-length": "10"
+            },
+            "body": {
+              "text": "{\"layout\":"
+            }
+          },
+          "response": {
+            "status": 400,
+            "headers": {
+              "content-length": "121",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"79-rO8DpLQcsNYlo5sd03yFHLrkzVM\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"statusCode\":400,\"message\":\"Malformed request body.\",\"timestamp\":\"2026-09-21T13:33:20.000Z\",\"path\":\"/admin/home-layout\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "PUT",
+            "path": "/admin/home-layout",
+            "headers": {
+              "origin": "https://admin-preview.gogocash.co",
+              "content-type": "application/json",
+              "content-length": "11"
+            },
+            "body": {
+              "text": "\"published\""
+            }
+          },
+          "response": {
+            "status": 400,
+            "headers": {
+              "content-length": "121",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"79-rO8DpLQcsNYlo5sd03yFHLrkzVM\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"statusCode\":400,\"message\":\"Malformed request body.\",\"timestamp\":\"2026-09-21T13:33:20.000Z\",\"path\":\"/admin/home-layout\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "PUT",
+            "path": "/admin/home-layout",
+            "headers": {
+              "origin": "https://admin-preview.gogocash.co",
+              "content-type": "application/json",
+              "content-length": "3"
+            },
+            "body": {
+              "text": " \t\n"
+            }
+          },
+          "response": {
+            "status": 400,
+            "headers": {
+              "content-length": "121",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"79-rO8DpLQcsNYlo5sd03yFHLrkzVM\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"statusCode\":400,\"message\":\"Malformed request body.\",\"timestamp\":\"2026-09-21T13:33:20.000Z\",\"path\":\"/admin/home-layout\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "PATCH",
+            "path": "/admin/app-chrome",
+            "headers": {
+              "origin": "https://admin-preview.gogocash.co",
+              "content-type": "application/json; charset=latin1",
+              "content-length": "2"
+            },
+            "body": {
+              "text": "{}"
+            }
+          },
+          "response": {
+            "status": 415,
+            "headers": {
+              "content-length": "131",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"83-o/r/gI43wJTARr6wC09Bl0BLfZg\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"statusCode\":415,\"message\":\"Unsupported request body encoding.\",\"timestamp\":\"2026-09-21T13:33:20.000Z\",\"path\":\"/admin/app-chrome\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "PATCH",
+            "path": "/admin/auth-provider-availability",
+            "headers": {
+              "origin": "https://admin-preview.gogocash.co",
+              "content-type": "application/json; charset=utf-9",
+              "content-length": "2"
+            },
+            "body": {
+              "text": "{}"
+            }
+          },
+          "response": {
+            "status": 415,
+            "headers": {
+              "content-length": "147",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"93-JuHkBIzgTzzBJOWXwtFkr5BO7ic\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"statusCode\":415,\"message\":\"Unsupported request body encoding.\",\"timestamp\":\"2026-09-21T13:33:20.000Z\",\"path\":\"/admin/auth-provider-availability\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "PUT",
+            "path": "/admin/landing-rails",
+            "headers": {
+              "origin": "https://admin-preview.gogocash.co",
+              "content-type": "application/json",
+              "content-encoding": "compress",
+              "content-length": "2"
+            },
+            "body": {
+              "text": "{}"
+            }
+          },
+          "response": {
+            "status": 415,
+            "headers": {
+              "content-length": "134",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"86-3qjdEdZJAVUJh90dZV+KAgeBTsQ\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"statusCode\":415,\"message\":\"Unsupported request body encoding.\",\"timestamp\":\"2026-09-21T13:33:20.000Z\",\"path\":\"/admin/landing-rails\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "PUT",
+            "path": "/admin/home-layout",
+            "headers": {
+              "origin": "https://admin-preview.gogocash.co",
+              "content-type": "application/json; charset=latin1",
+              "content-encoding": "gzip",
+              "content-length": "2"
+            },
+            "body": {
+              "text": "{}"
+            }
+          },
+          "response": {
+            "status": 415,
+            "headers": {
+              "content-length": "132",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"84-O6s5zo+mvTya5a9nCLEyZLgR+ug\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"statusCode\":415,\"message\":\"Unsupported request body encoding.\",\"timestamp\":\"2026-09-21T13:33:20.000Z\",\"path\":\"/admin/home-layout\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/admin/countries",
+            "headers": {
+              "origin": "https://admin-preview.gogocash.co",
+              "content-type": "application/json",
+              "content-length": "262145"
+            },
+            "body": {
+              "parts": [
+                {
+                  "text": "{\"a\":\""
+                },
+                {
+                  "repeat": "x",
+                  "count": 262137
+                },
+                {
+                  "text": "\"}"
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 413,
+            "headers": {
+              "content-length": "119",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"77-smW3+GjCUczdIiRscd2kDLufD6Q\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"statusCode\":413,\"message\":\"Request body too large.\",\"timestamp\":\"2026-09-21T13:33:20.000Z\",\"path\":\"/admin/countries\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "PUT",
+            "path": "/admin/app-open-popups",
+            "headers": {
+              "origin": "https://admin-preview.gogocash.co",
+              "content-type": "application/json",
+              "transfer-encoding": "chunked"
+            },
+            "body": {
+              "parts": [
+                {
+                  "text": "{\"a\":\""
+                },
+                {
+                  "repeat": "x",
+                  "count": 262137
+                },
+                {
+                  "text": "\"}"
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 413,
+            "headers": {
+              "content-length": "125",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"7d-rjDfxks+YoB8+e1uCkPAH6y4Kdg\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"statusCode\":413,\"message\":\"Request body too large.\",\"timestamp\":\"2026-09-21T13:33:20.000Z\",\"path\":\"/admin/app-open-popups\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/admin/flash-sales",
+            "headers": {
+              "origin": "https://admin-preview.gogocash.co",
+              "content-type": "application/x-www-form-urlencoded; charset=utf-16",
+              "content-length": "3"
+            },
+            "body": {
+              "text": "a=1"
+            }
+          },
+          "response": {
+            "status": 415,
+            "headers": {
+              "content-length": "132",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"84-RtMri26dM/dAv7gYyUhiNKb5EmU\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"statusCode\":415,\"message\":\"Unsupported request body encoding.\",\"timestamp\":\"2026-09-21T13:33:20.000Z\",\"path\":\"/admin/flash-sales\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "PUT",
+            "path": "/admin/flash-sales/64f0c0ffee0000000000f001",
+            "headers": {
+              "origin": "https://admin-preview.gogocash.co",
+              "content-type": "application/x-www-form-urlencoded",
+              "content-length": "4003"
+            },
+            "body": {
+              "parts": [
+                {
+                  "repeat": "a=1&",
+                  "count": 1000
+                },
+                {
+                  "text": "a=1"
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 413,
+            "headers": {
+              "content-length": "146",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"92-ohH/0Yj/ETMdxIqB33kDyg0GKKk\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"statusCode\":413,\"message\":\"Request body too large.\",\"timestamp\":\"2026-09-21T13:33:20.000Z\",\"path\":\"/admin/flash-sales/64f0c0ffee0000000000f001\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "DELETE",
+            "path": "/admin/flash-sales/64f0c0ffee0000000000f001",
+            "headers": {
+              "origin": "https://admin-preview.gogocash.co",
+              "content-type": "application/x-www-form-urlencoded",
+              "content-length": "102"
+            },
+            "body": {
+              "parts": [
+                {
+                  "text": "a"
+                },
+                {
+                  "repeat": "[b]",
+                  "count": 33
+                },
+                {
+                  "text": "=1"
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 400,
+            "headers": {
+              "content-length": "146",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"92-hf0853iF8OxVr6pxeW76nsJzI6g\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"statusCode\":400,\"message\":\"Malformed request body.\",\"timestamp\":\"2026-09-21T13:33:20.000Z\",\"path\":\"/admin/flash-sales/64f0c0ffee0000000000f001\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "PUT",
+            "path": "/admin/floating-widget/TH",
+            "headers": {
+              "origin": "https://admin-preview.gogocash.co",
+              "content-type": "; charset=utf-8",
+              "content-length": "2"
+            },
+            "body": {
+              "text": "{}"
+            }
+          },
+          "response": {
+            "status": 500,
+            "headers": {
+              "content-length": "126",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"7e-tv10IEB+BW0Jghhu4S3JieJFqXg\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"statusCode\":500,\"message\":\"Internal server error\",\"timestamp\":\"2026-09-21T13:33:20.000Z\",\"path\":\"/admin/floating-widget/TH\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "OPTIONS",
+            "path": "/admin/home-layout",
+            "headers": {
+              "origin": "https://admin-preview.gogocash.co",
+              "content-type": "application/json",
+              "access-control-request-method": "PUT",
+              "content-length": "1"
+            },
+            "body": {
+              "text": "{"
+            }
+          },
+          "response": {
+            "status": 400,
+            "headers": {
+              "content-length": "121",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"79-rO8DpLQcsNYlo5sd03yFHLrkzVM\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"statusCode\":400,\"message\":\"Malformed request body.\",\"timestamp\":\"2026-09-21T13:33:20.000Z\",\"path\":\"/admin/home-layout\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "PUT",
+            "path": "/admin/flash-sales/%E0%A4%A",
+            "headers": {
+              "origin": "https://admin-preview.gogocash.co",
+              "content-type": "application/json",
+              "content-length": "1"
+            },
+            "body": {
+              "text": "{"
+            }
+          },
+          "response": {
+            "status": 400,
+            "headers": {
+              "content-length": "130",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"82-tBvLxPIOVh9L9747cnDHQBUn/E0\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"statusCode\":400,\"message\":\"Malformed request body.\",\"timestamp\":\"2026-09-21T13:33:20.000Z\",\"path\":\"/admin/flash-sales/%E0%A4%A\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "PUT",
+            "path": "/admin/flash-sales/%E0%A4%A",
+            "headers": {
+              "origin": "https://admin-preview.gogocash.co",
+              "content-type": "application/json",
+              "content-length": "2"
+            },
+            "body": {
+              "text": "{}"
+            }
+          },
+          "response": {
+            "status": 400,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "access-control-allow-origin": "https://admin-preview.gogocash.co",
+              "content-length": "140",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"8c-qvAgSHqgPSL9+fBYbrAOdYuflpU\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"statusCode\":400,\"message\":\"Failed to decode param '%E0%A4%A'\",\"timestamp\":\"2026-09-21T13:33:20.000Z\",\"path\":\"/admin/flash-sales/%E0%A4%A\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "OPTIONS",
+            "path": "/admin/home-layout",
+            "headers": {
+              "origin": "https://admin-preview.gogocash.co",
+              "content-type": "application/json",
+              "access-control-request-method": "PUT",
+              "content-length": "262144"
+            },
+            "body": {
+              "parts": [
+                {
+                  "text": "{\"a\":\""
+                },
+                {
+                  "repeat": "x",
+                  "count": 262136
+                },
+                {
+                  "text": "\"}"
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 204,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "access-control-allow-headers": "Authorization,Content-Type,Idempotency-Key,X-PostHog-Distinct-Id,X-PostHog-Anonymous-Id,X-App-Locale,X-PDPA-Consent-ID,X-GoGoCash-Client",
+              "access-control-allow-methods": "GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS",
+              "access-control-allow-origin": "https://admin-preview.gogocash.co",
+              "content-length": "0",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": ""
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "OPTIONS",
+            "path": "/admin/home-layout",
+            "headers": {
+              "origin": "https://admin-preview.gogocash.co",
+              "content-type": "application/json",
+              "access-control-request-method": "PUT",
+              "content-length": "0"
+            },
+            "body": {
+              "text": ""
+            }
+          },
+          "response": {
+            "status": 204,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "access-control-allow-headers": "Authorization,Content-Type,Idempotency-Key,X-PostHog-Distinct-Id,X-PostHog-Anonymous-Id,X-App-Locale,X-PDPA-Consent-ID,X-GoGoCash-Client",
+              "access-control-allow-methods": "GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS",
+              "access-control-allow-origin": "https://admin-preview.gogocash.co",
+              "content-length": "0",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": ""
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "OPTIONS",
+            "path": "/admin/home-layout",
+            "headers": {
+              "origin": "https://admin-preview.gogocash.co",
+              "content-type": "text/plain",
+              "access-control-request-method": "PUT",
+              "content-length": "9"
+            },
+            "body": {
+              "text": "{not json"
+            }
+          },
+          "response": {
+            "status": 204,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "access-control-allow-headers": "Authorization,Content-Type,Idempotency-Key,X-PostHog-Distinct-Id,X-PostHog-Anonymous-Id,X-App-Locale,X-PDPA-Consent-ID,X-GoGoCash-Client",
+              "access-control-allow-methods": "GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS",
+              "access-control-allow-origin": "https://admin-preview.gogocash.co",
+              "content-length": "0",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": ""
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/admin/__golden/no-route",
+            "headers": {
+              "origin": "https://admin-preview.gogocash.co",
+              "content-type": "application/json",
+              "content-length": "20"
+            },
+            "body": {
+              "text": "{\"a\":[1,{\"b\":null}]}"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "access-control-allow-origin": "https://admin-preview.gogocash.co",
+              "content-length": "140",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"8c-79Ba1wL44fS8gDy60afX4zgC9FU\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"statusCode\":404,\"message\":\"Cannot POST /admin/__golden/no-route\",\"timestamp\":\"2026-09-21T13:33:20.000Z\",\"path\":\"/admin/__golden/no-route\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/admin/__golden/no-route",
+            "headers": {
+              "origin": "https://admin-preview.gogocash.co",
+              "content-type": "application/x-www-form-urlencoded",
+              "content-length": "27"
+            },
+            "body": {
+              "text": "a[b]=1&a[c][]=2&d=%E2%9C%93"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "access-control-allow-origin": "https://admin-preview.gogocash.co",
+              "content-length": "140",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"8c-79Ba1wL44fS8gDy60afX4zgC9FU\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"statusCode\":404,\"message\":\"Cannot POST /admin/__golden/no-route\",\"timestamp\":\"2026-09-21T13:33:20.000Z\",\"path\":\"/admin/__golden/no-route\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "DELETE",
+            "path": "/admin/__golden/no-route",
+            "headers": {
+              "origin": "https://admin-preview.gogocash.co",
+              "content-length": "1"
+            },
+            "body": {
+              "text": "{"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "access-control-allow-origin": "https://admin-preview.gogocash.co",
+              "content-length": "142",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"8e-Uex0I/K+zejtP0vHAxF+doolDlk\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"statusCode\":404,\"message\":\"Cannot DELETE /admin/__golden/no-route\",\"timestamp\":\"2026-09-21T13:33:20.000Z\",\"path\":\"/admin/__golden/no-route\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/admin/__golden/no-route",
+            "headers": {
+              "origin": "https://admin-preview.gogocash.co",
+              "content-type": "application/json; charset=utf-8",
+              "content-length": "5"
+            },
+            "body": {
+              "base64": "77u/e30="
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "access-control-allow-origin": "https://admin-preview.gogocash.co",
+              "content-length": "140",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"8c-79Ba1wL44fS8gDy60afX4zgC9FU\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"statusCode\":404,\"message\":\"Cannot POST /admin/__golden/no-route\",\"timestamp\":\"2026-09-21T13:33:20.000Z\",\"path\":\"/admin/__golden/no-route\"}"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "PATCH",
+            "path": "/admin/__golden/no-route",
+            "headers": {
+              "origin": "https://admin-preview.gogocash.co",
+              "content-type": "application/json",
+              "content-encoding": "identity",
+              "content-length": "2"
+            },
+            "body": {
+              "text": "{}"
+            }
+          },
+          "response": {
+            "status": 404,
+            "headers": {
+              "access-control-allow-credentials": "true",
+              "access-control-allow-origin": "https://admin-preview.gogocash.co",
+              "content-length": "141",
+              "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' 'unsafe-inline' https:;upgrade-insecure-requests;connect-src 'self'",
+              "content-type": "application/json; charset=utf-8",
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-resource-policy": "same-origin",
+              "etag": "W/\"8d-dtrqCXCae9U6Vftok5qRB445Pq0\"",
+              "origin-agent-cluster": "?1",
+              "referrer-policy": "no-referrer",
+              "strict-transport-security": "max-age=31536000; includeSubDomains",
+              "vary": "Origin",
+              "x-content-type-options": "nosniff",
+              "x-dns-prefetch-control": "off",
+              "x-download-options": "noopen",
+              "x-frame-options": "SAMEORIGIN",
+              "x-permitted-cross-domain-policies": "none",
+              "x-xss-protection": "0"
+            },
+            "body": {
+              "text": "{\"statusCode\":404,\"message\":\"Cannot PATCH /admin/__golden/no-route\",\"timestamp\":\"2026-09-21T13:33:20.000Z\",\"path\":\"/admin/__golden/no-route\"}"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

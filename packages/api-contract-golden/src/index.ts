@@ -18,6 +18,8 @@ export {
   type GoldenSuiteRequest,
 } from "./fixture.ts";
 export { goldenHeaders, TRANSPORT_HEADERS } from "./headers.ts";
-export { documentBytes, loadScenario } from "./load.ts";
+export { GOLDEN_REQUEST_BODY_MAX_BYTES, goldenRequestBodyBytes, normaliseGoldenRequestBody, type GoldenBodyPart, type GoldenRequestBody } from "./request-body.ts";
+export { documentBytes } from "./document-bytes.ts";
+export { loadScenario } from "./load.ts";
 export { diffResponse, goldenBody, goldenRequest, goldenResponse } from "./replay.ts";
 export { GOLDEN_ADMIN_SECRET, mintAdminToken } from "./tokens.ts";

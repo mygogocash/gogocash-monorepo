@@ -5,6 +5,11 @@
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,
   "preview_urls": false,
+  // Workers Logs, Traces, Logpush and Tail Workers off: /callback carries OAuth ?code= and ?state= (approved program P1 item 7). infra/cloudflare/workers.json declares it; scripts/cloudflare-config.test.mjs enforces it. Non-versioned settings: see the preview runbook §2.
+  "observability": { "enabled": false },
+  "logpush": false,
+  "tail_consumers": [],
+  "streaming_tail_consumers": [],
   "vars": {
     "GOGOCASH_API_URL": "https://api-preview.gogocash.co",
     "MCP_PUBLIC_ORIGIN": "https://mcp-admin-preview.gogocash.co"

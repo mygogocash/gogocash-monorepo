@@ -473,6 +473,48 @@ describe('ConversionIngestService', () => {
     expect(persisted.catalog_max_cap).toBeUndefined();
   });
 
+  // #3361 follow-up — `quest_synthetic_reward` settles a reward into the
+  // withdrawable balance, so a partner pull must never carry it (or any other
+  // GoGoCash payout field) into a stored row.
+  it('upsertFromAuthoritativePull > strips GoGoCash payout fields a provider row tries to set', async () => {
+    await service.upsertFromAuthoritativePull(
+      {
+        conversion_id: 124,
+        offer_id: 1,
+        merchant_id: 77,
+        offer_name: 'Example partner offer',
+        conversion_status: 'approved',
+        aff_sub1: `user_id:${HEX24}`,
+        quest_synthetic_reward: true,
+        quest_payout_key: 'quest:forged:rank:1',
+        reward_idempotency_key: 'forged-key',
+        reward_idempotency_effect_hash: 'forged-hash',
+        reward_idempotency_actor_id: 'forged-admin',
+        referral_bonus_payout_key: 'referral:forged',
+        referral_bonus_source_conversion_id: 999,
+      },
+      'involve',
+    );
+
+    const writes = conversionModel.findOneAndUpdate.mock.calls.map(
+      (call: unknown[]) => JSON.stringify(call[1]),
+    );
+    expect(writes.length).toBeGreaterThan(0);
+    for (const write of writes) {
+      for (const field of [
+        'quest_synthetic_reward',
+        'quest_payout_key',
+        'reward_idempotency_key',
+        'reward_idempotency_effect_hash',
+        'reward_idempotency_actor_id',
+        'referral_bonus_payout_key',
+        'referral_bonus_source_conversion_id',
+      ]) {
+        expect(write).not.toContain(field);
+      }
+    }
+  });
+
   describe('upsertFromPostback > attribution', () => {
     const USER_HEX = '68bf99fed9667685c1637607';
 

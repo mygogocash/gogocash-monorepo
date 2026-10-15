@@ -1,0 +1,43 @@
+// Negative fixture for test/hyperdrive-sql.spec.ts (program §4, A1.9). Test data only: TS text that is never imported, so tsc, knip and vitest ignore it.
+// A banned literal's first line ends with `// expect: <rule>`. A literal the lint must skip ends its first line with `// hyperdrive-sql: not-sql`.
+const local = true;
+
+export const BANNED = [
+  "SET search_path = app", // expect: session-set
+  `set statement_timeout to ${5000}`, // expect: session-set
+  "SET SESSION AUTHORIZATION bridge_rw", // expect: session-set
+  "SET ROLE admin_rw", // expect: session-set
+  "RESET ALL", // expect: reset
+  "SELECT set_config('app.user', $1, false)", // expect: set-config
+  `SELECT set_config('app.user', $1, ${local})`, // expect: set-config
+  "SELECT pg_try_advisory_xact_lock(hashtext($1))", // expect: advisory-lock
+  "LISTEN jobs", // expect: listen
+  "UNLISTEN *", // expect: unlisten
+  "NOTIFY jobs, 'x'", // expect: notify
+  "SELECT pg_notify('jobs', $1)", // expect: pg-notify
+  "PREPARE q (text) AS SELECT $1", // expect: prepare
+  "EXECUTE q('a')", // expect: execute
+  "DEALLOCATE ALL", // expect: deallocate
+  "DISCARD ALL", // expect: discard
+  `CREATE FUNCTION f() RETURNS void LANGUAGE plpgsql AS $fn$ BEGIN SET search_path = x; END $fn$`, // expect: session-set
+];
+
+export const ALLOWED = [
+  "SET LOCAL lock_timeout = '2s'",
+  "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE",
+  "SET CONSTRAINTS ALL DEFERRED",
+  "SELECT set_config('app.user', $1, true)",
+  "UPDATE users SET name = $1 WHERE id = $2",
+  "INSERT INTO t (id) VALUES ($1) ON CONFLICT (id) DO UPDATE SET n = t.n + 1",
+  `CREATE FUNCTION s.f(text) RETURNS TABLE (a text) LANGUAGE sql STABLE SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+AS $fn$ SELECT 1 $fn$`,
+  `CREATE FUNCTION s.g() RETURNS int LANGUAGE sql AS $fn$ SELECT 1 $fn$ SET search_path = pg_catalog, pg_temp`,
+  "GRANT EXECUTE ON FUNCTION s.f(text) TO admin_rw",
+  "SELECT 'SET search_path = x; LISTEN y' AS note -- RESET ALL",
+  "Reset your password",
+];
+
+export const EXEMPT = [
+  "Reset password", // hyperdrive-sql: not-sql
+];

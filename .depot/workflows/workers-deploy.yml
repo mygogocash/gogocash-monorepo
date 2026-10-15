@@ -20,11 +20,14 @@ name: Workers Deploy
 #   gateway-preview  infra/cloudflare/gateway/wrangler.preview.jsonc; no build.
 #   admin-preview    apps/admin/wrangler.preview.jsonc; OpenNext build with the
 #                    NEXT_PUBLIC_* values docker-bake.hcl gives admin-preview.
-#                    Its only upstream is the synthetic API Worker below (D2),
-#                    so upload that one first.
+#                    Its only upstream is the gateway's AdminUpstream
+#                    entrypoint (ADMIN_API_UPSTREAM, preview D2 phase 2), so
+#                    upload gateway-preview first.
 #   admin-synthetic-api-preview
 #                    apps/admin/synthetic-api/wrangler.preview.jsonc; no
-#                    build step (wrangler bundles the TypeScript entry).
+#                    build step (wrangler bundles the TypeScript entry). The
+#                    fallback upstream: the committed admin config does not
+#                    bind it.
 #   app-web-preview  apps/app/edge/wrangler.preview.jsonc; the static files of
 #                    the scanned app-web preview image, so Cloudflare serves
 #                    the bytes Railway preview serves. The SHA's

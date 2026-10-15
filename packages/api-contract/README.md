@@ -47,6 +47,11 @@ The generator boots the API in Nest preview mode and reads the registration orde
 - Each environment has a `default` owner, plus `ops` overrides keyed by op (`"METHOD /path"`).
 - An unknown op, an unknown owner, or an override that repeats the default is refused.
 - **Staging is the Nest-only verification lane.** It must keep every op on Nest until the production cutover, because production still runs that code.
+- **Which Worker serves a `workers` op** is one rule, `workerFor` in `src/owner-workers.ts`, and `owners.json` never names a Worker:
+  - `admin-api` for an op guarded by `AuthAdminGuard`, the only Worker that holds `JWT_ADMIN_SECRET`;
+  - `customer-api` for a `public` or `authenticated` op with no ingress guard;
+  - no Worker for a raw-body op, an `internal` or `partner-scoped` op, or an op guarded by an ingress guard (`PostbackTokenGuard`, `PartnerCredentialGuard`, `ApiKeyGuard`). Those belong to gogocash-ingress, which is not built, so such an op must stay on `nest`.
+- **Each Worker proves it serves what `owners.json` gives it.** `apps/admin-api/test/routes.spec.ts` and `apps/customer-api/test/owners.spec.ts` replay the committed file and a synthetic one: every op routed to a Worker must be one it answers.
 
 ## Manifest v2: what a Workers port reproduces
 

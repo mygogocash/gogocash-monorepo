@@ -23,9 +23,12 @@ import {
   type GoldenResponse,
   type GoldenScenario,
   type GoldenSuite,
+  type GoldenSuiteRequest,
 } from "../fixture.ts";
+import { GoldenFixtureError } from "../errors.ts";
 import { goldenHeaders } from "../headers.ts";
-import { documentBytes } from "../load.ts";
+import { documentBytes } from "../document-bytes.ts";
+import { goldenRequestBodyBytes, normaliseGoldenRequestBody } from "../request-body.ts";
 import { goldenBody } from "../replay.ts";
 import { mintAdminToken } from "../tokens.ts";
 import { startLocalMongod } from "./mongod.ts";
@@ -36,21 +39,92 @@ const DB_NAME = "gogocash-golden";
 /** Read by every admin request, whatever the op: a write to them fails the recording too. */
 const AUTH_COLLECTIONS = ["useradmins", "admin_roles", "admin_regions"];
 
-function send(port: number, sent: GoldenRequest, authorization: string | null): Promise<GoldenResponse> {
+const FRAMING_HEADERS: ReadonlySet<string> = new Set(["content-length", "transfer-encoding"]);
+const BODY_METHODS: ReadonlySet<string> = new Set(["POST", "PUT", "PATCH"]);
+/** How much of a chunked body goes out in one write (design D7). */
+const CHUNK_BYTES = 64 * 1024;
+
+/**
+ * The request as the recorder sends and stores it (design D7): the suite's headers, in
+ * their order, with the framing header its body needs appended after them. A POST, PUT
+ * or PATCH with no body gets content-length 0, as Node sends it. Throws before anything
+ * is sent when the suite's own framing would not match its body.
+ */
+export function recordedRequest(wanted: GoldenSuiteRequest, resolvedHeaders: Readonly<Record<string, string>>): GoldenRequest {
+  const where = `${wanted.method} ${wanted.path}`;
+  const headers: Record<string, string> = { ...resolvedHeaders };
+  for (const name of Object.keys(headers)) {
+    if (FRAMING_HEADERS.has(name.toLowerCase()) && name !== name.toLowerCase()) {
+      throw new GoldenFixtureError(`${where}: framing header names are lowercase (${name})`);
+    }
+  }
+  const body = wanted.body === undefined ? undefined : normaliseGoldenRequestBody(wanted.body, where);
+  const length = headers["content-length"];
+  const chunked = headers["transfer-encoding"];
+  if (body === undefined) {
+    if (chunked !== undefined) throw new GoldenFixtureError(`${where}: a bodiless request has no transfer-encoding`);
+    if (length === undefined) {
+      if (BODY_METHODS.has(wanted.method)) headers["content-length"] = "0";
+    } else if (length !== "0") {
+      throw new GoldenFixtureError(`${where}: a bodiless request has content-length 0 or none`);
+    }
+  } else {
+    if (wanted.method === "GET" || wanted.method === "HEAD") throw new GoldenFixtureError(`${where}: ${wanted.method} has no body`);
+    const bytes = goldenRequestBodyBytes(body).length;
+    if (chunked !== undefined) {
+      if (chunked !== "chunked" || length !== undefined) {
+        throw new GoldenFixtureError(`${where}: a body needs exactly one of content-length or transfer-encoding: chunked`);
+      }
+    } else if (length === undefined) {
+      headers["content-length"] = String(bytes);
+    } else if (length !== String(bytes)) {
+      throw new GoldenFixtureError(`${where}: content-length ${length} is not the body's ${bytes} bytes`);
+    }
+  }
+  return {
+    method: wanted.method,
+    path: wanted.path,
+    headers,
+    ...(wanted.auth ? { auth: wanted.auth } : {}),
+    ...(body === undefined ? {} : { body }),
+  };
+}
+
+/**
+ * Sends a recorded request over plain HTTP, with exactly its headers (plus the minted
+ * token, when there is one) and the body's exact bytes, and resolves with the answer once
+ * the response ends. A chunked body goes out in 64 KiB writes. A socket error after the
+ * response ends is ignored (the server may reset while the client still writes); one before
+ * it fails the request, naming `row`.
+ */
+export function sendGoldenRequest(port: number, sent: GoldenRequest, authorization: string | null, row: string): Promise<GoldenResponse> {
   const headers: Record<string, string> = { ...sent.headers };
   if (authorization !== null) headers.authorization = authorization;
+  const bytes = sent.body === undefined ? undefined : goldenRequestBodyBytes(sent.body);
   return new Promise((resolve, reject) => {
+    let ended = false;
     const outgoing = httpRequest({ host: "127.0.0.1", port, path: sent.path, method: sent.method, headers, agent: false }, (response) => {
       const chunks: Buffer[] = [];
       response.on("data", (chunk: Buffer) => chunks.push(chunk));
+      response.on("error", (error: Error) => reject(new Error(`${row}: ${error.message}`)));
       response.on("end", () => {
+        ended = true;
         const pairs: [string, string][] = [];
         for (let index = 0; index < response.rawHeaders.length; index += 2) pairs.push([response.rawHeaders[index]!, response.rawHeaders[index + 1]!]);
         resolve({ status: response.statusCode ?? 0, headers: goldenHeaders(pairs), body: goldenBody(new Uint8Array(Buffer.concat(chunks))) });
       });
     });
-    outgoing.on("error", reject);
-    outgoing.end();
+    outgoing.on("error", (error: Error) => {
+      if (!ended) reject(new Error(`${row}: ${error.message}`));
+    });
+    if (bytes === undefined) {
+      outgoing.end();
+    } else if (headers["transfer-encoding"] === "chunked") {
+      for (let at = 0; at < bytes.length; at += CHUNK_BYTES) outgoing.write(bytes.subarray(at, at + CHUNK_BYTES));
+      outgoing.end();
+    } else {
+      outgoing.end(bytes);
+    }
   });
 }
 
@@ -100,9 +174,10 @@ async function runScenario(db: Db, nest: LocalNest, scenario: GoldenSuite["scena
         }),
       ]),
     );
-    const sent: GoldenRequest = { method: wanted.method, path: wanted.path, headers, ...(wanted.auth ? { auth: wanted.auth } : {}) };
+    const sent = recordedRequest(wanted, headers);
     const before = await hashes(db, watched);
-    const response = await send(nest.port, sent, wanted.auth ? `Bearer ${mintAdminToken(wanted.auth.admin, nowMs)}` : null);
+    const row = `golden: ${scenario.name} request ${index} (${wanted.method} ${wanted.path})`;
+    const response = await sendGoldenRequest(nest.port, sent, wanted.auth ? `Bearer ${mintAdminToken(wanted.auth.admin, nowMs)}` : null, row);
     if ((await hashes(db, watched)) !== before) throw new Error(`golden: ${scenario.name}: ${wanted.method} ${wanted.path} wrote to Mongo`);
     exchanges.push({ request: sent, response });
   }

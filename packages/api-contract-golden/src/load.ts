@@ -6,13 +6,12 @@
 // bridge would have written from the documents Nest read.
 import { readFileSync } from "node:fs";
 
-import { BSON } from "mongodb";
-
 import { createBinder } from "../../../apps/sync-bridge/src/apply/bind.ts";
 import type { SqlQueryable } from "../../../apps/sync-bridge/src/sql/client.ts";
 import { modelFor, toPg } from "../../data-model/src/index.ts";
 import { parseDomains, resolveDomain } from "../../db/src/ddl/domains.ts";
 import { validateContract } from "../../db/src/validate-contract.ts";
+import { documentBytes } from "./document-bytes.ts";
 import type { GoldenScenario } from "./fixture.ts";
 
 const DB = new URL("../../db/", import.meta.url);
@@ -23,11 +22,6 @@ function target(collection: string) {
   const result = validateContract(JSON.parse(readFileSync(new URL(`contracts/code/${collection}.json`, DB), "utf8")));
   if (!result.ok) throw new Error(`golden: the ${collection} contract is invalid`);
   return { model: modelFor(result.contract), schema: resolveDomain(result.contract, domains) };
-}
-
-/** The BSON bytes of one canonical EJSON document, as the recorder inserted them. */
-export function documentBytes(document: unknown): Uint8Array {
-  return BSON.serialize(BSON.EJSON.deserialize(document as Record<string, unknown>, { relaxed: false }));
 }
 
 /** Writes every document of `scenario` through the bridge's binder, in order. */

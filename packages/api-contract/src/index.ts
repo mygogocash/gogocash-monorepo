@@ -33,3 +33,4 @@ export {
   type OwnersFile,
 } from "./owners.ts";
 export { parseWaves, WAVE_IDS, waveOf, WAVES_SCHEMA, WavesError, type Wave, type WaveId, type WavesFile } from "./waves.ts";
+export { OWNER_WORKERS, type OwnerWorker, workerFor } from "./owner-workers.ts";

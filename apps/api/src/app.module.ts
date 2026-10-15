@@ -51,6 +51,7 @@ import { FlashSaleModule } from './flash-sale/flash-sale.module';
 import { FloatingWidgetModule } from './floating-widget/floating-widget.module';
 import { isTelegramPollerEnabled } from './common/telegram-poller-gate';
 import { mongoAppNameOption } from './common/mongo-app-name';
+import { legacyWriteFenceConnectionFactory } from './common/migration-write-fence';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { MaintenanceGuard } from './common/maintenance.guard';
 import { InboundHoldInterceptor } from './migration/inbound-hold/inbound-hold.interceptor';
@@ -88,6 +89,9 @@ import { ShadowReadInterceptor } from './migration/shadow-read/interceptor';
       lazyConnection: true,
       // The driver appName that tells this service's connections apart (#3015).
       ...mongoAppNameOption(process.env.MONGO_URI),
+      // Driver write fence (LEGACY_WRITE_FENCE[_MODE]): inert unless configured.
+      // Runs once per connection, before any model is built.
+      connectionFactory: legacyWriteFenceConnectionFactory,
     }),
     RateLimitSharedModule,
     AuthModule,

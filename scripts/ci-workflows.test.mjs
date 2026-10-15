@@ -170,6 +170,7 @@ const PG18_PROOF = '.depot/workflows/pg18-proof.yml';
 // PR body lint: no closing keywords / do-not-merge prose (#3009, #3103).
 const PR_BODY = '.depot/workflows/pr-body.yml';
 const ARCHIVE_READER_RS0 = '.depot/workflows/archive-reader-rs0.yml';
+const API_GOLDEN = '.depot/workflows/api-golden.yml';
 // ops-run's rs0 tier and image smoke (#3042 S9).
 const OPS_RUN_RS0 = '.depot/workflows/ops-run-rs0.yml';
 // The sync-bridge image build and smoke (#3020 packaging).
@@ -253,6 +254,7 @@ const ACTIVE_DEPOT = [
   PRODUCTION_SMOKE,
   STAGING_SMOKE,
   PREVIEW_PLAYWRIGHT,
+  API_GOLDEN,
 ];
 
 test('all native Depot workflow files exist', () => {
@@ -3942,12 +3944,85 @@ test('every Wrangler config and workspace manifest triggers the Cloudflare confi
     'infra/cloudflare/package.json',
     'infra/cloudflare/workers.json',
     'scripts/fixtures/cloudflare-config/negative-worker.jsonc',
+    'packages/workers-kernel/test/hyperdrive-sql-roots.json',
     'docs/migration/ledger/entries/2026-10-14-example.md',
   ];
   const missing = [];
   for (const path of [...inputs, ...probes]) {
     if (!filter.some((glob) => pathFilterMatches(glob, path))) missing.push(`ci.yml delivery filter: ${path}`);
     if (!triggers.some((re) => re.test(path))) missing.push(`pre-push DELIVERY_SCRIPTS: ${path}`);
+  }
+  assert.deepEqual(missing, []);
+});
+
+test('the gateway re-runs when edge-kit changes, since its brakes import the sanitiser (migration P1 item 7)', () => {
+  // infra/cloudflare/gateway/brakes.mjs imports packages/edge-kit's sanitiser, so an edit there
+  // must run the delivery job and the DELIVERY_SCRIPTS lane, which run the gateway's tests.
+  const filter = pathsFilterEntries('delivery');
+  const triggers = prePushFlagTriggers('DELIVERY_SCRIPTS');
+  const missing = [];
+  for (const path of ['packages/edge-kit/src/redact.ts', 'packages/edge-kit/src/index.ts']) {
+    if (!filter.some((glob) => pathFilterMatches(glob, path))) missing.push(`ci.yml delivery filter: ${path}`);
+    if (!triggers.some((re) => re.test(path))) missing.push(`pre-push DELIVERY_SCRIPTS: ${path}`);
+  }
+  assert.deepEqual(missing, []);
+});
+
+test('the gateway maintenance, routing and edge client-IP tests re-run when what they read changes (P2 owner routing, P1 step 5)', () => {
+  // Each gateway test reads these files, as text or as modules, so an edit to any of them must run
+  // the delivery job and the DELIVERY_SCRIPTS lane. The three tests must stay in the delivery suite.
+  const manifest = JSON.parse(read('package.json'));
+  const suite = manifest.scripts['test:delivery-scripts'].split(/\s+/);
+  const filter = pathsFilterEntries('delivery');
+  const triggers = prePushFlagTriggers('DELIVERY_SCRIPTS');
+  const reads = [
+    'apps/api/src/common/maintenance.guard.ts',
+    'apps/api/src/common/maintenance-mode.ts',
+    'packages/contracts/src/maintenance.ts',
+    'packages/workers-kernel/src/admin/maintenance.ts',
+    'packages/admin-mcp/src/http.ts',
+    'packages/api-contract/owners.json',
+    'packages/api-contract/waves.json',
+    'packages/api-contract/src/owner-workers.ts',
+    'apps/api/src/auth/rate-limit.guard.ts',
+    'apps/api/src/auth/__fixtures__/edge-client-ip.json',
+  ];
+  const missing = [];
+  for (const path of reads) {
+    if (!filter.some((glob) => pathFilterMatches(glob, path))) missing.push(`ci.yml delivery filter: ${path}`);
+    if (!triggers.some((re) => re.test(path))) missing.push(`pre-push DELIVERY_SCRIPTS: ${path}`);
+  }
+  assert.deepEqual(missing, []);
+  for (const file of ['maintenance', 'routing', 'edge-client-ip']) {
+    assert.ok(suite.includes(`infra/cloudflare/gateway/${file}.test.mjs`), `${file}.test.mjs must stay in test:delivery-scripts`);
+  }
+});
+
+test('the Hyperdrive SQL lint runs whenever a module it walks can change, in CI and pre-push (program §4, A1.9)', () => {
+  // The lint's spec and roots file are read by this suite. Its seeds are the roots' sources, and
+  // every module they import is walked, so a change to any of those must run the packages job.
+  const lint = 'packages/workers-kernel/test';
+  for (const path of [`${lint}/hyperdrive-sql.spec.ts`, `${lint}/support/hyperdrive-sql.ts`, `${lint}/hyperdrive-sql-roots.json`, `${lint}/fixtures/hyperdrive-sql-negative.ts.txt`]) {
+    assert.ok(existsSync(join(repoRoot, path)), `${path} must exist`);
+  }
+  const roots = JSON.parse(read(`${lint}/hyperdrive-sql-roots.json`)).roots;
+  assert.deepEqual(roots, [...roots].sort(), 'the lint roots must be sorted');
+  for (const seed of ['apps/admin-api/src', 'apps/customer-api/src', 'packages/workers-kernel/src']) {
+    assert.ok(roots.includes(seed), `${seed} must be a lint root`);
+  }
+  const missing = [];
+  const packagesFilter = pathsFilterEntries('packages');
+  const packagesTriggers = prePushFlagTriggers('PACKAGES');
+  for (const path of [...roots.map((root) => `${root}/probe.ts`), 'packages/db/src/ddl/probe.ts']) {
+    if (!packagesFilter.some((glob) => pathFilterMatches(glob, path))) missing.push(`ci.yml packages filter: ${path}`);
+    if (!packagesTriggers.some((trigger) => trigger.test(path))) missing.push(`pre-push PACKAGES: ${path}`);
+  }
+  assert.ok(read(CI).includes('npm run test -w @gogocash/workers-kernel'), 'the packages job must run the kernel suite');
+  const workflowsFilter = pathsFilterEntries('workflows');
+  const workflowsTriggers = prePushFlagTriggers('CI_WORKFLOWS');
+  for (const path of [`${lint}/hyperdrive-sql.spec.ts`, `${lint}/hyperdrive-sql-roots.json`]) {
+    if (!workflowsFilter.some((glob) => pathFilterMatches(glob, path))) missing.push(`ci.yml workflows filter: ${path}`);
+    if (!workflowsTriggers.some((trigger) => trigger.test(path))) missing.push(`pre-push CI_WORKFLOWS: ${path}`);
   }
   assert.deepEqual(missing, []);
 });
@@ -4232,6 +4307,31 @@ test('the writer-map pins run on an API-only or freeze-manifest-only change (#30
     /^\s+- 'docs\/migration\/freeze-manifest\.json'\s*$/m,
     'docs/migration/freeze-manifest.json must trigger the delivery job that runs the writer-map pins',
   );
+});
+
+test('the W1 S5 kit and edge-rule tests re-run when an input they read changes (P1 step 6, W1 S5)', () => {
+  // The edge-rule generator, the S5 plan module and the runbook test read these
+  // files. A change to any of them must reach the delivery job and the pre-push
+  // migration-script trigger, or the drift checks run only by luck.
+  const inputs = [
+    'docs/migration/inbound-manifest.json',
+    'docs/migration/webhook-edge-rules.md',
+    'docs/migration/w1-s5-runbook.md',
+    'apps/admin-api/env-parity.json',
+    'apps/sync-bridge/src/state/sync-schema.sql',
+    'apps/sync-bridge/src/state/control-schema.sql',
+    'infra/cloudflare/workers.json',
+    'scripts/railway-apply-secrets.sh',
+    'scripts/migration/webhook-edge-rules.mjs',
+    'scripts/migration/w1-s5/plan.mjs',
+    'scripts/migration/test/w1-s5-runbook.test.mjs',
+  ];
+  const delivery = pathsFilterEntries('delivery');
+  const triggers = prePushFlagTriggers('MIGRATION_SCRIPTS');
+  for (const input of inputs) {
+    assert.ok(delivery.some((glob) => pathFilterMatches(glob, input)), `the delivery filter reaches ${input}`);
+    assert.ok(triggers.some((pattern) => pattern.test(input)), `pre-push reaches ${input}`);
+  }
 });
 
 test('the G6 auth-enabled rs0 suite has its own script and never runs in CI (#3015)', () => {
@@ -7863,6 +7963,7 @@ test('Depot workflows run on depot-ubuntu-24.04* runners', () => {
     DRILL,
     CAPTURE_PROBES,
     PG18_PROOF,
+    API_GOLDEN,
     PG_BACKUP_ROUNDTRIP,
     PG_RESTORE_DRILL,
     PG_RESTORE_DRILL_PREVIEW,
@@ -11372,4 +11473,245 @@ test('workers-deploy uploads a Worker version only from a verified main SHA, nev
   assert.match(upload, /npm run cloudflare:build -w gogocash-admin/);
 
   assert.match(read(DEPOT_WORKFLOWS_README), /\| `workers-deploy\.yml` \| manual \(main only\)/);
+});
+
+test('the admin Cloudflare preview safety tests run in the admin job and pre-push (P1 delivery)', () => {
+  // Twelve safety tests guard the preview Worker that fronts the real preview
+  // API: exposure off, no dev-secret fallback, client-IP pinning, BFF
+  // isolation, the 32 MiB upload cap. vitest includes only src/**, and the
+  // admin job and pre-push ran typecheck, lint and coverage alone, so until
+  // this pin the file ran in no job.
+  const scripts = JSON.parse(read('apps/admin/package.json')).scripts;
+  assert.equal(scripts['test:cloudflare-preview'], 'node --test scripts/cloudflare-preview.test.mjs');
+
+  const coverage = 'npm run test:coverage -w gogocash-admin';
+  const preview = 'npm run test:cloudflare-preview -w gogocash-admin';
+  const admin = jobBlock(read(CI), 'admin');
+  assert.ok(admin.includes(preview), 'the ci.yml admin job must run test:cloudflare-preview');
+  assert.ok(admin.indexOf(preview) > admin.indexOf(coverage), 'the preview tests run after the admin coverage step');
+
+  const prePush = stripComments(read(PRE_PUSH));
+  const adminStart = prePush.indexOf('if [ "$ADMIN" = 1 ]; then');
+  assert.notEqual(adminStart, -1, 'pre-push must have an ADMIN block');
+  const adminBlock = prePush.slice(adminStart, prePush.indexOf('\nfi\n', adminStart));
+  const testsAt = adminBlock.indexOf("run 'admin · tests'");
+  const previewAt = adminBlock.indexOf("run 'admin · cloudflare preview' npm run test:cloudflare-preview -w gogocash-admin");
+  assert.notEqual(previewAt, -1, 'the pre-push ADMIN block must run the Cloudflare preview tests');
+  assert.ok(previewAt > testsAt, 'the pre-push preview tests run after the admin tests');
+
+  // Every admin file, the test file included, reaches the admin job and the
+  // ADMIN block: both are scoped to apps/admin/ and nothing narrower.
+  assert.ok(
+    pathsFilterEntries('admin').some((glob) => pathFilterMatches(glob, 'apps/admin/scripts/cloudflare-preview.test.mjs')),
+    "ci.yml's admin filter must match the preview test file",
+  );
+  assert.ok(
+    prePush.includes("touched '^apps/admin/' && ADMIN=1"),
+    'pre-push must set ADMIN=1 when apps/admin changes',
+  );
+});
+
+// The W1-direct Nest sources, derived from the committed golden fixtures. Each
+// fixture's op maps (route manifest) to one controller class, declared in
+// exactly one controller file. The files are those controllers, their
+// directories (apps/api/src/admin is skipped: its 349 files are not all W1,
+// and admin.controller.ts is listed on its own), the packages filter's apps/api
+// entries except the generic controller glob, and the booted entry points.
+const goldenW1Inputs = () => {
+  const git = (spec) => {
+    const listed = spawnSync('git', ['ls-files', '-z', '--', spec], { cwd: repoRoot, encoding: 'utf8' });
+    assert.equal(listed.status, 0, `git ls-files ${spec}: ${listed.stderr}`);
+    return listed.stdout.split('\0').filter(Boolean);
+  };
+  const manifest = JSON.parse(read('packages/api-contract/route-manifest.json'));
+  const sources = new Map(git('apps/api/src/*.controller.ts').map((file) => [file, read(file)]));
+  const classes = new Set();
+  for (const fixture of git('apps/*/test/golden/*.golden.json')) {
+    const { op } = JSON.parse(read(fixture));
+    const routes = manifest.routes.filter((route) => route.op === op);
+    assert.ok(routes.length > 0, `${fixture}: op ${op} is not in the route manifest`);
+    for (const route of routes) classes.add(route.controller);
+  }
+  const controllerFiles = new Set();
+  for (const name of classes) {
+    const declaring = [...sources]
+      .filter(([, text]) => new RegExp(`\\bclass ${name}\\b`).test(text))
+      .map(([file]) => file);
+    assert.equal(declaring.length, 1, `class ${name} must be declared in exactly one controller file, found ${declaring.length}`);
+    controllerFiles.add(declaring[0]);
+  }
+  const files = new Set(controllerFiles);
+  for (const controller of controllerFiles) {
+    const directory = controller.slice(0, controller.lastIndexOf('/') + 1);
+    if (directory === 'apps/api/src/admin/') continue;
+    for (const file of git(`${directory}*`)) files.add(file);
+  }
+  const packagesApi = pathsFilterEntries('packages').filter((glob) => glob.startsWith('apps/api/'));
+  for (const file of git('apps/api/*')) {
+    if (pathFilterMatches('apps/api/src/**/*.controller.ts', file)) continue;
+    if (packagesApi.some((glob) => pathFilterMatches(glob, file))) files.add(file);
+  }
+  for (const file of ['apps/api/src/main.ts', 'apps/api/src/app.module.ts', 'apps/api/scripts/register-swc-runtime.cjs']) {
+    files.add(file);
+  }
+  return { controllerFiles: [...controllerFiles].sort(), files: [...files].sort() };
+};
+
+test('api-golden re-records every committed golden suite against Nest on W1-direct changes, from a loopback mongod 8.0.28 in the pinned image (approved program §5)', () => {
+  const raw = read(API_GOLDEN);
+  const w = stripComments(raw);
+
+  // Triggers: a pull request and a manual run only, never push or a schedule.
+  const lines = w.split('\n');
+  const onAt = lines.indexOf('on:');
+  assert.notEqual(onAt, -1, 'api-golden.yml must declare on:');
+  const onKeys = [];
+  for (const line of lines.slice(onAt + 1)) {
+    if (/^\S/.test(line)) break;
+    const key = /^ {2}([a-z_]+):\s*$/.exec(line);
+    if (key) onKeys.push(key[1]);
+  }
+  assert.deepEqual(onKeys, ['pull_request', 'workflow_dispatch'], 'api-golden.yml runs on pull_request and manual dispatch only');
+  const prPaths = workflowTriggerPaths(raw, 'pull_request');
+  for (const base of ['.depot/workflows/api-golden.yml', 'packages/api-contract-golden/**', 'apps/*/test/golden/**', 'docker-compose.e2e.yml']) {
+    assert.ok(prPaths.includes(base), `pull_request paths must include ${base}`);
+  }
+  const goldenFiles = spawnSync('git', ['ls-files', '-z', '--', '*.suite.ts', '*.golden.json'], { cwd: repoRoot, encoding: 'utf8' })
+    .stdout.split('\0')
+    .filter(Boolean);
+  assert.ok(goldenFiles.length > 0, 'the repository has committed golden suites');
+  assert.deepEqual(
+    goldenFiles.filter((file) => !prPaths.some((glob) => pathFilterMatches(glob, file))),
+    [],
+    'every committed suite and fixture must trigger api-golden.yml',
+  );
+
+  // Derived W1-direct coverage: every file a W1 op's Nest code reads must trigger the workflow.
+  const { controllerFiles, files } = goldenW1Inputs();
+  const gaps = (paths) => files.filter((file) => !paths.some((glob) => pathFilterMatches(glob, file)));
+  assert.deepEqual(gaps(prPaths), [], 'every W1-direct Nest source must trigger api-golden.yml');
+  assert.ok(
+    gaps(prPaths.filter((glob) => glob !== 'apps/api/src/countries/**')).includes('apps/api/src/countries/countries.controller.ts'),
+    'dropping a trigger must show a gap, or the derived check is vacuous',
+  );
+  assert.deepEqual(
+    gaps(prPaths.filter((glob) => glob !== 'apps/api/src/admin/admin.controller.ts')),
+    ['apps/api/src/admin/admin.controller.ts'],
+    'dropping the admin controller trigger must show exactly that gap',
+  );
+  assert.ok(controllerFiles.length >= 10, `the golden fixtures cover 10 W1 controllers, found ${controllerFiles.length}`);
+  // Pending F1 (the recurring-minutes decision): none of the broad surfaces yet.
+  for (const broad of ['apps/api/src/**', 'apps/api/src/admin/**', 'apps/api/src/**/*.controller.ts', 'apps/api/package.json', 'package-lock.json']) {
+    assert.ok(!prPaths.includes(broad), `${broad} waits on founder decision F1`);
+  }
+  // The pin's own inputs re-run the workflow, as the walk tests at :7384-7400 require.
+  const workflowsFilter = pathsFilterEntries('workflows');
+  const workflowsTriggers = prePushFlagTriggers('CI_WORKFLOWS');
+  for (const path of ['packages/api-contract/route-manifest.json', ...controllerFiles]) {
+    assert.ok(workflowsFilter.some((glob) => pathFilterMatches(glob, path)), `ci.yml's workflows filter must match ${path}`);
+    assert.ok(workflowsTriggers.some((trigger) => trigger.test(path)), `pre-push must set CI_WORKFLOWS=1 when ${path} changes`);
+  }
+
+  // The step helpers take the raw workflow: they end a script at the next comment line, which stripComments would blank to whitespace.
+  // Read-only: one permissions block, exactly contents: read, and no secret.
+  const blocks = permissionBlocksOf(w);
+  assert.equal(blocks.length, 1, 'one permissions block');
+  assert.equal(blocks[0].inline, '', 'permissions are a block, not inline');
+  assert.deepEqual(blocks[0].body, ['contents: read'], 'permissions are exactly contents: read');
+  assert.doesNotMatch(w, /secrets\./, 'the workflow names no secret');
+  assert.equal(w.split('github.token').length - 1, 1, 'github.token appears once, in the provenance step');
+  assert.match(workflowStepBlock(raw, 'Verify lane commit provenance'), /GH_TOKEN: \$\{\{ github\.token \}\}/);
+
+  // One job, on the 2-vCPU-per-minute-doubled Docker runner, with a timeout.
+  const jobNames = [...w.slice(w.indexOf('\njobs:')).matchAll(/^ {2}([a-zA-Z0-9_-]+):\s*$/gm)].map((match) => match[1]);
+  assert.deepEqual(jobNames, ['drift'], 'one job');
+  const job = jobBlock(w, 'drift');
+  assert.match(job, /^ {4}runs-on: depot-ubuntu-24\.04-4$/m);
+  assert.match(job, /^ {4}timeout-minutes: 40$/m);
+
+  // Actions: checkout and setup-node only, each pinned to a full commit SHA.
+  const uses = [...w.matchAll(/^\s*(?:-\s+)?uses:\s*(\S+)/gm)].map((match) => match[1]);
+  assert.deepEqual(uses.map((use) => use.split('@')[0]).sort(), ['actions/checkout', 'actions/setup-node']);
+  for (const use of uses) assert.match(use, /@[0-9a-f]{40}$/, `${use} must be pinned to a full commit SHA`);
+  assert.equal(w.match(/persist-credentials:\s*false/g)?.length, 1, 'checkout keeps no credentials');
+  assert.match(w, /node-version: "26\.5\.1"/);
+  assert.match(w, /package-manager-cache: false/, 'setup-node does not cache');
+  assert.doesNotMatch(w, /^\s*(?:-\s+)?cache:/m);
+  assert.doesNotMatch(w, /upload-artifact|actions\/cache|continue-on-error|uses:\s*["']|^\s*-\s*\{/m);
+  assert.doesNotMatch(w, /^\s*(?:services|container):/m, 'no service container');
+
+  // The image is the docker-compose.e2e.yml pin, by digest, and nothing is published or run.
+  const MONGO_IMAGE = 'mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd';
+  assert.equal(/image:\s*(mongo:\S+)/.exec(read(E2E_COMPOSE))[1], MONGO_IMAGE, 'the mongod is the docker-compose.e2e.yml pin');
+  for (const [image] of w.matchAll(/\bmongo:[^\s"']+/g)) assert.equal(image, MONGO_IMAGE);
+  assert.doesNotMatch(w, /docker run\b/, 'the mongod is never started in a container');
+  for (const line of w.split('\n')) {
+    if (/\bdocker\b/.test(line)) assert.doesNotMatch(line, / -p |--publish/, `no published port: ${line.trim()}`);
+  }
+
+  // Order: hidden code, provenance, npm 12, the install with no lifecycle scripts, the image, the extract, then the check.
+  const order = [
+    'node scripts/check-hidden-code.mjs',
+    'node scripts/check-commit-provenance.mjs',
+    'npm install --global npm@12.0.1',
+    'npm ci --ignore-scripts --include=dev',
+    'docker pull --quiet mongo:',
+    'docker create --name golden-mongod-source',
+    'bin/record.ts --all --check',
+  ];
+  const positions = order.map((needle) => {
+    const at = w.indexOf(needle);
+    assert.notEqual(at, -1, `missing: ${needle}`);
+    return at;
+  });
+  assert.deepEqual([...positions].sort((a, b) => a - b), positions, 'the steps run in the stated order');
+  assert.doesNotMatch(w, /npm ci(?! --ignore-scripts)/, 'every npm ci ignores lifecycle scripts');
+
+  // The extracted binary is the pinned mongod 8.0.28, with the SERVER-121912 tunable.
+  const extract = workflowStepScript(raw, 'Extract mongod 8.0.28 from the pinned image');
+  for (const needle of [
+    'docker cp golden-mongod-source:/usr/bin/mongod "$dir/mongod"',
+    'ldd',
+    'GLIBC_TUNABLES=glibc.pthread.rseq=1',
+    'db version v8.0.28',
+    '::error::',
+    'exit 1',
+    '>> "$GITHUB_STEP_SUMMARY"',
+  ]) {
+    assert.ok(extract.includes(needle), `the extract step must include ${needle}`);
+  }
+  assert.ok(!w.includes('rseq=0'), 'never the rseq=0 tunable');
+
+  // The check: no condition, the recorder's own mode, and the summary; the recorder runs exactly once.
+  const checkStep = 'Re-record every committed golden suite against Nest';
+  assert.doesNotMatch(workflowStepBlock(raw, checkStep), /^ {8}if:/m, 'the check runs on every matching pull request');
+  const checkScript = workflowStepScript(raw, checkStep);
+  assert.ok(checkScript.includes('export GOLDEN_MONGOD_BINARY="$RUNNER_TEMP/golden-mongod/mongod"'));
+  assert.equal(
+    checkScript.split('\n').filter((line) => line.trim() !== '').at(-1),
+    'node packages/api-contract-golden/bin/record.ts --all --check --summary "$GITHUB_STEP_SUMMARY"',
+  );
+  assert.equal(w.match(/bin\/record\.ts/g)?.length, 1, 'the recorder runs exactly once');
+
+  // Cleanup runs last, always, and removes the extracted binary.
+  const cleanup = 'Remove the extracted mongod';
+  assert.equal([...w.matchAll(/^ {6}- name: (.*)$/gm)].map((match) => match[1]).at(-1), cleanup, 'cleanup is the last step');
+  assert.match(workflowStepBlock(raw, cleanup), /^ {8}if: always\(\)$/m);
+  const cleanupScript = workflowStepScript(raw, cleanup);
+  assert.ok(cleanupScript.includes('--filter "name=^golden-mongod-"'));
+  assert.ok(cleanupScript.includes('rm -rf "$RUNNER_TEMP/golden-mongod"'));
+
+  // Expressions only in env, name and group lines.
+  for (const line of w.split('\n')) {
+    if (line.includes('${{')) {
+      assert.match(line, /^\s*(?:-\s+)?(?:[A-Z][A-Z0-9_]*|name|group):\s/, `an expression belongs in an env, name or group line: ${line.trim()}`);
+    }
+  }
+
+  // ci.yml stays lean, and pre-push never records.
+  assert.ok(!stripComments(read(CI)).includes('bin/record.ts'), 'ci.yml never records: it has no mongod');
+  assert.ok(!stripComments(read(PRE_PUSH)).includes('bin/record.ts'), 'pre-push never records');
+
+  // The workflow is listed in the Depot workflows table, with no secret.
+  assert.match(read(DEPOT_WORKFLOWS_README), /^\| `api-golden\.yml` \| [^|\n]+\| [^|\n]+\| none \|$/m);
 });

@@ -15,7 +15,18 @@
 // A caller with no token or a bad body therefore gets the 503 here where Nest
 // would answer 401, 428 or 400. That is the cost of braking at the edge; the
 // status, message and envelope are Nest's.
-export const BRAKE_NAMES = Object.freeze(["withdrawals", "withdrawal_requests", "withdrawal_settlements", "minipay"]);
+import { sanitiseLogUrl } from "../../../packages/edge-kit/src/redact.ts";
+
+// `w1_freeze` refuses the W1 writes Nest refuses under maintenance (maintenance.mjs).
+// `force_nest` is not a refusal: it sends Worker-owned ops to Nest (routing.mjs, GR3).
+export const BRAKE_NAMES = Object.freeze([
+  "withdrawals",
+  "withdrawal_requests",
+  "withdrawal_settlements",
+  "minipay",
+  "w1_freeze",
+  "force_nest",
+]);
 
 /** All brakes released: the state when ControlPlaneDO has never been written. */
 export const RELEASED = Object.freeze({
@@ -23,6 +34,8 @@ export const RELEASED = Object.freeze({
   withdrawal_requests: false,
   withdrawal_settlements: false,
   minipay: false,
+  w1_freeze: false,
+  force_nest: false,
 });
 
 // Messages exactly as apps/api/src/withdraw/withdraw-gate.ts and
@@ -83,23 +96,12 @@ export function brakeMessageFor(op, state) {
   return gate ? BRAKE_MESSAGES[gate] : null;
 }
 
-/**
- * apps/api/src/common/sanitise-log-url.ts, copied so the Worker does not
- * bundle API source; brakes.test.mjs checks the two agree on a corpus.
- */
-export function sanitiseUrl(url) {
-  const separator = url.indexOf("?");
-  if (separator === -1) return url;
-  const path = url.slice(0, separator);
-  const query = url.slice(separator + 1);
-  if (!query) return path;
-  return `${path}?${query
-    .split("&")
-    .map((pair) => `${pair.split("=", 1)[0]}=[redacted]`)
-    .join("&")}`;
-}
+// The gateway's URL sanitiser is edge-kit's (apps/api's, byte for byte), the one
+// Workers implementation, so the Worker never bundles API source. The tests
+// import this name, and brakes.test.mjs checks it agrees with the API's on a corpus.
+export { sanitiseLogUrl as sanitiseUrl };
 
-function allowedCorsOrigin(request, env) {
+export function allowedCorsOrigin(request, env) {
   const origin = request.headers.get("origin");
   if (!origin) return null;
   const allowed = (env.BRAKE_CORS_ORIGINS ?? "")
@@ -120,7 +122,7 @@ export function brakeResponse(request, url, message, env, now = new Date()) {
     statusCode: 503,
     message,
     timestamp: now.toISOString(),
-    path: sanitiseUrl(`${url.pathname}${url.search}`),
+    path: sanitiseLogUrl(`${url.pathname}${url.search}`),
   });
   const headers = new Headers({ "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
   const origin = allowedCorsOrigin(request, env);
@@ -173,8 +175,12 @@ export async function readBrakeState(env, now = Date.now()) {
     return state;
   } catch {
     console.error("gateway: control plane unreadable; keeping the last brake state");
-    if (!cached) return null;
-    cached = { at: now, state: cached.state };
-    return cached.state;
+    // Keep the last state for one more window. With none, remember the failure
+    // (null: forward, and Nest's own switches remain the brake) for the same
+    // window, so a hanging control plane costs one timed-out read per window,
+    // not one per request. A write during this read (forgetBrakeState) wins.
+    const state = cached ? cached.state : null;
+    if (generation === started) cached = { at: now, state };
+    return state;
   }
 }

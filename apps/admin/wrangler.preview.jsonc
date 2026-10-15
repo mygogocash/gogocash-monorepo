@@ -34,4 +34,7 @@
     },
   ],
   "observability": { "enabled": false },
+  "logpush": false,
+  "tail_consumers": [],
+  "streaming_tail_consumers": [],
 }

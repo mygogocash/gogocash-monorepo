@@ -66,16 +66,26 @@ export const DESIGN_MIX_PIECES = [
   "guideSearch",
   // Discover, layout 1: the All shops frame without the % chips over two sample product cards a row (owner, 2026-10-11).
   "guideDiscover",
+  // Invite friends, from the owner's own draft: green band into a white sheet, two tabs, the
+  // reward card's button opens a QR pop-up, four rows open pop-ups (owner, 2026-10-14).
+  "guideInvite",
   // รายการโปรด, layout A: brands / shops / products tabs over each kind's own card (owner, 2026-10-11).
   "guideSaved",
   // All services, layout A: Home's own tiles grouped, Edit picks and orders Home's seven (owner, 2026-10-12).
   "guideServices",
+  // FAQs, design A: a search box and topic buttons over plain question rows whose answers
+  // open underneath; the chat card and four rows to other pages below (owner, 2026-10-15).
+  "guideFaqs",
   // Withdraw, design B: fill → check sheet → request sent; the account a normal dropdown above
   // the coupon code; MyCashback added automatically, no switch (owner, 2026-10-14).
   "guideWithdraw",
   // Payout methods, design C: saved methods split into Bank account and PromptPay, the default
   // tagged, a tap opens today's edit page (owner, 2026-10-14).
   "guideMethodList",
+  // Missing orders, the whole page: one rules frame, tabs without a count, photos 3 to a row,
+  // the check pop-up, claim sent with C-dot steps, Wallet-style claim rows and their details
+  // pop-up (owner, 2026-10-14/15).
+  "guideMissing",
 ] as const;
 
 /**

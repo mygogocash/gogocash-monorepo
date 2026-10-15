@@ -18,7 +18,6 @@ import { Hono } from "hono";
 import manifestJson from "../../../api-contract/route-manifest.json" with { type: "json" };
 import { parseRouteManifest } from "../../../api-contract/src/manifest.ts";
 import { createRouteMatcher } from "../../../api-contract/src/matcher.ts";
-import { isBodyParserRefusal } from "../admin/envelope.ts";
 import { corsAllowSet, preflightResponse, withAppHeaders } from "./app-headers.ts";
 import { HttpError } from "./errors.ts";
 import { parseExpressQuery, type ExpressQuery } from "./query.ts";
@@ -45,6 +44,11 @@ export type RouteContext<B> = {
   readonly params: Readonly<Record<string, string>>;
   /** The app clock, read once as the route starts (the service's new Date()). */
   readonly now: Date;
+  /**
+   * Nest's req.body: the parsed body when the app reads bodies (readBody), else
+   * undefined. A GET or HEAD has none (D2). The request itself is already read.
+   */
+  readonly body?: unknown;
 };
 
 /**
@@ -81,6 +85,13 @@ export type Route<B> = {
 export type ExpressAppOptions = {
   /** The clock for routes and envelope timestamps; new Date() by default. */
   readonly now?: () => Date;
+  /**
+   * Nest's body parsers (W1 S3). When set, the app reads each request's body
+   * first, before cors, routing and the handlers, and hands the result to the
+   * handler as context.body. A rejection is the answer, with helmet's headers and
+   * no cors ones. Unset, no body is read (customer-api).
+   */
+  readonly readBody?: (request: Request) => Promise<unknown>;
 };
 
 /** Express's 400 names the first parameter that fails to decode; no literal segment holds a '%'. */
@@ -106,8 +117,13 @@ export function createExpressApp<B extends HttpBindings>(
   const clock = options.now ?? (() => new Date());
   const served = new Map<string, Route<B>>();
   for (const route of routes) {
-    if (!MANIFEST.routes.some((row) => row.op === route.op)) throw new Error(`${route.op} is not in the route manifest`);
+    const row = MANIFEST.routes.find((candidate) => candidate.op === route.op);
+    if (row === undefined) throw new Error(`${route.op} is not in the route manifest`);
     if (served.has(route.op)) throw new Error(`${route.op} is listed twice`);
+    // D8: a raw body needs its bytes, which a parsed body cannot give. A GET or HEAD reads no body (D2), so it builds.
+    if (options.readBody !== undefined && row.raw_body && row.method !== "GET" && row.method !== "HEAD") {
+      throw new Error(`${route.op} needs the raw request body, which this app does not read`);
+    }
     served.set(route.op, route);
   }
 
@@ -124,13 +140,21 @@ export function createExpressApp<B extends HttpBindings>(
     const target = requestTarget(request.url);
     const pathname = targetPathname(target);
     const allow = corsAllowSet(env.CORS_EXTRA_ORIGINS);
+    // Nest registers its body parsers before enableCors (main.ts), so a refusal here has no cors headers, and it wins over a preflight (D1).
+    let body: unknown;
+    if (options.readBody !== undefined) {
+      try {
+        body = await options.readBody(request);
+      } catch (error) {
+        return withAppHeaders(await exceptionResponse(request, error, clock()), request, pathname, allow, false);
+      }
+    }
     if (request.method === "OPTIONS") {
       const preflight = preflightResponse(request, pathname, allow);
       if (preflight !== null) return preflight;
     }
     const match = matchRoute(request.method, pathname);
     let answer: Response;
-    let cors = true;
     if (match.kind === "bad-request") {
       const message = `Failed to decode param '${undecodableSegment(pathname)}'`;
       answer = await exceptionResponse(request, new HttpError(400, message), clock());
@@ -148,6 +172,7 @@ export function createExpressApp<B extends HttpBindings>(
             query: parseExpressQuery(targetQuery(target)),
             params: match.params,
             now: clock(),
+            body,
           });
           // A null or undefined result is Nest's res.send() with no body; anything else is res.json.
           answer =
@@ -157,13 +182,12 @@ export function createExpressApp<B extends HttpBindings>(
                 ? expressEmpty(request, match.route.default_status ?? 200, route.headers)
                 : await expressJson(request, result, match.route.default_status ?? 200, route.headers);
         } catch (error) {
+          // A handler's error keeps cors: Nest's cors middleware has already run by the time a handler throws.
           answer = await exceptionResponse(request, error, clock(), route.headers);
-          // body-parser refuses before Nest's cors middleware runs (main.ts registers the parsers first).
-          cors = !isBodyParserRefusal(error);
         }
       }
     }
-    return withAppHeaders(answer, request, pathname, allow, cors);
+    return withAppHeaders(answer, request, pathname, allow);
   });
   return app;
 }

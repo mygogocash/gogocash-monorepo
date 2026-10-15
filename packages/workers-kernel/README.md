@@ -79,12 +79,38 @@ Deliberate mutations each fail them: an off-by-one rank, an unknown role read as
 | The manifest's `default_status` | Nest answers a POST with 201 unless `@HttpCode` says otherwise. |
 | `RouteAnswer` | A refusal `authorizeAdminRequest` rendered, or a handler that sets its own status and headers. |
 | `exceptionResponse` renders a `NestHttpException` and a body-parser refusal | The filter's whole body (allowlisted code and extras) and the throwing guard's headers. A refusal's message can quote the body, so only its type is logged. |
-| No cors headers on a body-parser refusal | `apps/api/src/main.ts` registers the body parsers before `enableCors`, so Nest's 400, 413 and 415 carry helmet's headers only. |
+| The body step, when `readBody` is set (W1 S3) | `apps/api/src/main.ts` registers the body parsers before `enableCors` and routing, so the body is read first: a refusal carries helmet's headers and no cors ones, an unknown path with a malformed body answers 400 (not 404), and an OPTIONS preflight with a malformed body answers 400 before the preflight. `src/http/body.ts` (`readNestBody`) and `src/http/content-type.ts` port body-parser 2.3.0 for the json and urlencoded types, and `src/http/qs-parse.ts` ports the qs 6.16.0 parse urlencoded uses (W1 S4). They are pinned by `test/http/body.spec.ts`, `test/http/content-type.spec.ts` and `test/http/qs-parse.spec.ts` against Nest's own parsers and the qs copy body-parser resolves. A handler's exposed 4xx keeps cors: Nest's cors middleware has run before any handler. |
+| `RouteContext.body` | Nest's `req.body`: the parsed body when the app reads bodies, and undefined for GET and HEAD, which read none. |
+
+The form parser keeps intermediate arrays as populated indices plus their logical length, then emits ordinary compacted arrays. This preserves qs's results and collision ordering without allocating each numeric index's holes. The resource regression parses a valid 166,889-byte form with 1,000 keys, each nested through 32 `[999]` indices, in a child process capped at a 96 MiB heap; every compacted leaf is checked. The upstream qs is used for the smaller collision corpus and differential fuzz, never for that amplifying resource case.
 
 `authorizeAdminRequest` also takes an optional `afterSession` check, run between AuthAdminGuard's post-read checks and `assertOperationAllowed`: the admin-api Worker's read-model freshness gate (`apps/admin-api/src/admin/freshness.ts`). The check may be async. It is awaited, so a rejection refuses the request exactly as the same throw does, never an allow. Nest has no such step, so the golden matrix never sets it.
 
+One deliberate validation-order exception has port-only coverage: JSON with an unknown iconv charset and a compressed body answers 415 before reading the stream (`test/http/body.spec.ts`). The in-process Nest oracle can emit an unhandled decompression error for that combination, so it is excluded from golden parity claims. The F1 activation review must accept this exception along with unsupported compression and charsets before traffic switches.
+
+## URL sanitiser and log lines (P1 item 7)
+
+`src/http/url.ts` re-exports `sanitiseLogUrl` and `redactUrl` from `@gogocash/edge-kit`, the one Workers implementation. The kernel keeps no copy, and `test/http/log-line.spec.ts` pins the identity. The 500 and filter log lines use `redactUrl`, which also redacts a `/bot<id>:<secret>` path segment. The envelope `path` keeps `sanitiseLogUrl`, for Nest's bytes. The admin-api deny line uses `redactUrl`. The edge-kit README has the parity proof.
+
+## Hyperdrive-safe SQL (program §4, A1.9)
+
+Hyperdrive pools database connections, so session state set by one request can reach the next request that reuses the connection. `test/hyperdrive-sql.spec.ts` lints every SQL string a Hyperdrive-bound Worker sends. It covers the literals of every module the Workers' import closure reaches, and the statements the Workers send at run time: the W1 reads, their public twins, the admin session snapshot and the offer lookup.
+
+**Banned:** session `SET` (`SET ROLE`, `SET SESSION AUTHORIZATION`, `SET TIME ZONE`, `SET SCHEMA`, `SET NAMES`, `SET XML OPTION`, `SET name TO`, `SET name =` or `SET name FROM CURRENT`, including a custom name such as `local.user_id`), `UPDATE pg_settings … SET` (its update rule calls `set_config(…, false)`), `RESET` (including `RESET TIME ZONE`), `set_config(…, false)` or any third argument other than the word `true`, advisory locks (`pg_*advisory_*`), `LISTEN`, `UNLISTEN`, `NOTIFY`, `pg_notify`, `PREPARE`, `EXECUTE` (inside a dollar-quoted body, every `EXECUTE` except a `GRANT` or `REVOKE` privilege; elsewhere, a statement that starts with `EXECUTE` and then a string, a dollar-quoted body, or a name followed by `(` or the end of the statement), `DEALLOCATE` and `DISCARD`.
+
+**Allowed:** `SET LOCAL`, `SET TRANSACTION` and `SET CONSTRAINTS` (not followed by `.`), which are transaction-scoped; `SET search_path` in a `CREATE FUNCTION` header or after its body; `UPDATE … SET` and `ON CONFLICT … DO UPDATE SET`; and `set_config(…, true)`.
+
+**Replacements:** `SET LOCAL` inside `BEGIN … COMMIT`; `set_config(name, value, true)`; a row lock or a conditional `UPDATE` for mutual exclusion; Queues for notifications; driver parameters for prepared statements.
+
+**Scope:** the walk starts from the roots in `test/hyperdrive-sql-roots.json` (`apps/admin-api/src`, `apps/customer-api/src` and `packages/workers-kernel/src`). It follows `import`, `export … from` and literal `import()`, resolving relative paths and `@gogocash/*` workspaces. A `.sql`, `.txt` or `.html` import is a Text module that wrangler bundles, so it is linted whole, as one literal. Any other non-source import, except JSON, fails the lint with `cannot lint <specifier>`, because wrangler would bundle a module the lint cannot read. A Hyperdrive-bound Worker whose `main` is outside the roots fails `scripts/cloudflare-config.test.mjs`. A new root also needs its ci.yml packages-filter entry and its pre-push PACKAGES trigger, in the same change.
+
+**Known prose hits:** the rules match a statement's grammar, so UI copy can match too. "Set it to zero" and "Set it from current" match session `SET`, and "Reset password" matches `RESET`. None is in the closure today. The remedies, in order: rephrase the copy; or end the literal's first line with `// hyperdrive-sql: not-sql`, which exempts it. The spec pins the closure's exemptions to none, so each exemption is a reviewed edit to that pin.
+
+**Known limits:** a statement built from non-literal runtime data is outside a static lint (the run-time tests cover the exported statements). An `E'…'` escape string, or a `'` inside a `$$…$$` string that is not a function body, can desynchronise the tokenizer. A function body written in single quotes (`AS '…'`) is one string token, so its statements are not scanned: write function bodies in dollar quotes. A quoted function name such as `"set_config"(…)` is not matched. An `UPDATE pg_settings` inside a `WITH` clause is not matched, because only a statement-leading `UPDATE` is.
+
 ## Not yet
 
+- Body parsing outside the ported set. Each answers a 500 with no body text (`BodyNotPortedError`, design D3): `deflate`, `gzip` and `br` request bodies; JSON in utf-16, utf-32 or utf-7; a Content-Length that is not digits, or Transfer-Encoding with Content-Length (Node refuses both before Express); a `raw_body: true` op that is not GET or HEAD, refused when the app is built.
 - Firebase ID tokens (Google x509 certificates).
 - The Access JWT for the MCP exchange (the gateway's `access-jwt.mjs` covers the control plane).
 - Admin passwords: the API uses native `bcrypt`, so `$2y$` hashes compare false there; `bcryptjs` would need that pinned.

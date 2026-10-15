@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
+import { join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { sanitiseLogUrl } from "../../../apps/api/src/common/sanitise-log-url.ts";
+import { sanitiseLogUrl as edgeKitSanitiseLogUrl } from "../../../packages/edge-kit/src/redact.ts";
 import manifestJson from "../../../packages/api-contract/route-manifest.json" with { type: "json" };
 
 import { AccessJwtError, clearAccessKeyCache, verifyAccessJwt } from "./access-jwt.mjs";
@@ -313,10 +317,57 @@ test("brake state > given a control plane that hangs > then the read times out t
   assert.equal(plane.calls.get, calls, "no second read inside the backoff window");
 });
 
+test("brake state > given a control plane that never answers and nothing cached > then one timed-out read per window, not one per request", async () => {
+  const plane = controlPlane({ withdrawals: true });
+  const env = { CONTROL_PLANE: plane.namespace };
+  forgetBrakeState();
+  plane.hangUntil(new Promise(() => {}));
+  const original = console.error;
+  console.error = () => {};
+  try {
+    const t0 = 2_000_000;
+    const started = Date.now();
+    assert.equal(await readBrakeState(env, t0), null, "nothing to keep, so the gateway forwards");
+    assert.ok(Date.now() - started < 3_000, "the first read gives up within its timeout");
+    assert.equal(await readBrakeState(env, t0 + 1), null, "a request 1 ms later answers at once");
+    assert.equal(plane.calls.get, 1, "the failure is remembered for the window");
+    forgetBrakeState();
+    assert.equal(await readBrakeState(env, t0 + 2), null);
+    assert.equal(plane.calls.get, 2, "a write drops the remembered failure, so the next read goes to the plane");
+    plane.hangUntil(null);
+    assert.deepEqual(await readBrakeState(env, t0 + 2 + BRAKE_CACHE_MS), { ...RELEASED, withdrawals: true });
+    assert.equal(plane.calls.get, 3, "the window ends and the recovered plane is read again");
+  } finally {
+    console.error = original;
+  }
+});
+
 test("sanitiseUrl > given a corpus of URLs > then it agrees with the API's sanitiseLogUrl", () => {
   for (const url of ["/x", "/x?", "/x?a=1&b", "/x?token=a=b", "/x?=v", "/x?a&&b=", "/x?a=1#f", "/p%20q?x=%2F", "?only", "/x?a=1?b=2", ""]) {
     assert.equal(sanitiseUrl(url), sanitiseLogUrl(url), url);
   }
+});
+
+test("sanitiseUrl > is edge-kit's sanitiseLogUrl, the one Workers implementation", () => {
+  assert.equal(sanitiseUrl, edgeKitSanitiseLogUrl);
+});
+
+// No-fork guard (P1 item 7): the gateway takes its sanitiser from edge-kit, and
+// no other source under infra/cloudflare may split a query or write "=[redacted]"
+// itself. The listing runs from the repository root, so a wrong working
+// directory fails instead of passing.
+test("sanitiseUrl > no source under infra/cloudflare re-implements the sanitiser", () => {
+  const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
+  const sources = execFileSync("git", ["ls-files", "--", "infra/cloudflare"], { cwd: ROOT, encoding: "utf8" })
+    .split("\n")
+    .filter((path) => /\.(?:ts|mts|js|mjs)$/.test(path) && !/\.(?:spec|test)\.[cm]?[jt]s$/.test(path));
+  assert.ok(sources.includes("infra/cloudflare/gateway/brakes.mjs"), "the listing must include brakes.mjs");
+  const COPY = /\.split\(\s*["'`]=["'`]\s*,\s*1\s*\)|=\[redacted\]/;
+  const copies = sources.filter((path) => {
+    const code = readFileSync(join(ROOT, path), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
+    return COPY.test(code);
+  });
+  assert.deepEqual(copies, []);
 });
 
 // Access tokens signed by a throwaway key pair.

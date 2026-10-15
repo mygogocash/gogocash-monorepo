@@ -248,11 +248,45 @@ describe("what a handler gets", () => {
     expect(await call(bearer())).toEqual({ status: 500, body: { statusCode: 500, message: "Internal server error", path: "/admin/home-layout" } });
   });
 
-  it("refuses a request that may carry a body before any guard or statement, until S3 ports the body parsers", async () => {
+  it("answers a malformed body with Nest's 400 before any guard or statement, with no cors headers", async () => {
     await loadAdmin({ role: "superadmin" });
     await database.bridgeGroup();
-    const { status } = await call({ method: "PUT", ...bearer({ role: "superadmin" }) }, { op: "PUT /admin/home-layout" });
-    expect(status).toBe(500);
+    const auth = bearer({ role: "superadmin" }) as { headers: Record<string, string> };
+    const app = createAdminApp({ now: () => new Date(NOW_S * 1000), routes: [adminRoute("PUT /admin/home-layout", echo)] });
+    const response = await app.request(
+      "/admin/home-layout",
+      { method: "PUT", headers: { ...auth.headers, "content-type": "application/json", origin: "https://admin.gogocash.co" }, body: "{" },
+      { JWT_ADMIN_SECRET: SECRET, sql: database.sql, clientIp: "203.0.113.7" },
+    );
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ statusCode: 400, message: "Malformed request body.", path: "/admin/home-layout" });
+    expect(response.headers.get("access-control-allow-origin")).toBeNull();
     expect(database.sql.statements).toEqual([]);
+  });
+
+  it("hands a valid body to the handler as context.body, parsed, once the guards have passed", async () => {
+    await loadAdmin({ role: "superadmin" });
+    await database.bridgeGroup();
+    const auth = bearer({ role: "superadmin" }) as { headers: Record<string, string> };
+    const { status, body } = await call(
+      { method: "PUT", headers: { ...auth.headers, "content-type": "application/json" }, body: '{"layout":"published"}' },
+      { op: "PUT /admin/home-layout" },
+    );
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ body: { layout: "published" } });
+  });
+});
+
+describe("the deny log line (P1 item 7)", () => {
+  it("drops a bot token from the log line; the 401 body keeps Nest's path", async () => {
+    const { status, body } = await call(
+      {},
+      { op: "GET /admin/floating-widget/{market}", path: "/admin/floating-widget/bot123456:SECRET-T0KEN?token=abc" },
+    );
+    expect(status).toBe(401);
+    expect(body?.path).toBe("/admin/floating-widget/bot123456:SECRET-T0KEN?token=[redacted]");
+    const lines = vi.mocked(console.error).mock.calls.map((args) => String(args[0]));
+    expect(lines.some((line) => /^GET \/admin\/floating-widget\/bot\[redacted\]\?token=\[redacted\] → 401: /.test(line))).toBe(true);
+    expect(lines.join("\n")).not.toContain("SECRET-T0KEN");
   });
 });

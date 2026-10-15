@@ -18,8 +18,9 @@ import {
 import { proxyToBackend, resolveBackendTransport } from "./backendProxy";
 
 /**
- * Preview D2: on Cloudflare Workers the admin's only upstream is the
- * ADMIN_SYNTHETIC_API service binding. A scope object stands in for
+ * Preview D2: on Cloudflare Workers the admin's only upstream is one service
+ * binding: ADMIN_API_UPSTREAM (D2 phase 2, the committed config) or the
+ * ADMIN_SYNTHETIC_API fallback. A scope object stands in for
  * globalThis, so nothing here touches the real global.
  */
 type Seen = { url: string; method: string; body: string; auth: string | null };

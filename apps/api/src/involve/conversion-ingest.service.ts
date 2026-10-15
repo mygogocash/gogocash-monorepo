@@ -186,6 +186,23 @@ const INTERNAL_ATTRIBUTION_FIELDS = [
   // stamp promises.
 ] as const;
 
+/**
+ * Fields only GoGoCash's own payout writers set (admin rewards, quest prizes,
+ * referral bonuses). `quest_synthetic_reward` settles a reward into the
+ * withdrawable balance, so a provider feed must never carry any of them in.
+ * Stripped on the provider-feed path only: `upsertConversion` is also the
+ * admin re-approval replay (tasks.service.ts), which re-saves rows we wrote.
+ */
+const GOGOCASH_PAYOUT_FIELDS = [
+  'quest_synthetic_reward',
+  'quest_payout_key',
+  'reward_idempotency_key',
+  'reward_idempotency_effect_hash',
+  'reward_idempotency_actor_id',
+  'referral_bonus_payout_key',
+  'referral_bonus_source_conversion_id',
+] as const;
+
 type ManualCatalogPolicy = {
   catalog_offer_id: number;
   catalog_offer_source: 'manual';
@@ -568,6 +585,9 @@ export class ConversionIngestService {
     // claimed aff_sub into a payable receipt.
     const providerConversion = { ...conversion };
     for (const field of INTERNAL_ATTRIBUTION_FIELDS) {
+      delete providerConversion[field];
+    }
+    for (const field of GOGOCASH_PAYOUT_FIELDS) {
       delete providerConversion[field];
     }
     // The authenticated controller or network-specific pull adapter owns this

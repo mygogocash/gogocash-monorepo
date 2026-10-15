@@ -12,6 +12,11 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 import { WithdrawService } from './withdraw.service';
+import { buildApprovedUserConversionsFilter } from './conversion-user-id.util';
+import {
+  isGoGoCashFundedPayout,
+  mapMemberConversionStatusForRow,
+} from 'src/common/member-conversion-status';
 import { WithdrawMethodService } from './withdraw-method.service';
 import { WithdrawTelemetryService } from './withdraw-telemetry.service';
 import { hashAnalyticsId } from 'src/analytics/actor-key';
@@ -1675,6 +1680,13 @@ describe('WithdrawService', () => {
         ],
         { session: expect.anything() },
       );
+      // #3361 follow-up — the stored reward is withdrawable and Confirmed under
+      // the shared rule, so the writer and the balance cannot drift apart.
+      const [[storedRows]] = mocks.conversionModel.create.mock.calls as [
+        [Array<Record<string, unknown>>],
+      ];
+      expect(isGoGoCashFundedPayout(storedRows[0])).toBe(true);
+      expect(mapMemberConversionStatusForRow(storedRows[0])).toBe('Confirmed');
       expect(mocks.adminActivity.appendRequired).toHaveBeenCalledWith(
         expect.objectContaining({
           actor_type: 'admin',
@@ -7270,6 +7282,73 @@ describe('WithdrawService', () => {
       expect(result.netAmountTHB).toBe(2_625);
     });
 
+    it('checkWithdraw > then it reads conversions through the shared withdrawable filter, which includes marked rewards', async () => {
+      const userDoc = { _id: new Types.ObjectId(VALID_USER_ID) };
+      mocks.userModel.findOne.mockResolvedValue(userDoc);
+      mocks.feeRateModel.findOne.mockReturnValue(
+        queryResult({ system: 30, max_cap: 1000 }),
+      );
+      mocks.conversionModel.aggregate.mockResolvedValue([]);
+      mocks.withdrawModel.find.mockReturnValue({
+        lean: jest.fn().mockResolvedValue([]),
+      });
+      jest.spyOn(mocks.service, 'checkWithdrawMyCashback').mockResolvedValue({
+        availableTHB: 0,
+        availableUSD: 0,
+        conversionIdMyCashback: [],
+        totalMyCashbackTHB: 0,
+        totalMyCashbackUSD: 0,
+        withdrawnTHB: 0,
+        withdrawnUSD: 0,
+        pendingTHB: 0,
+        pendingUSD: 0,
+      });
+
+      await mocks.service.checkWithdraw(VALID_USER_ID);
+
+      const pipeline = mocks.conversionModel.aggregate.mock
+        .calls[0][0] as Array<Record<string, unknown>>;
+      expect(pipeline[0]).toEqual({
+        $match: buildApprovedUserConversionsFilter(userDoc._id),
+      });
+      expect(JSON.stringify(pipeline[0])).toContain('quest_synthetic_reward');
+    });
+
+    it('checkWithdraw > given an approved admin reward > then its full amount is withdrawable (no fee, no cap)', async () => {
+      const userDoc = { _id: new Types.ObjectId(VALID_USER_ID) };
+      mocks.userModel.findOne.mockResolvedValue(userDoc);
+      mocks.feeRateModel.findOne.mockReturnValue(
+        queryResult({ system: 30, max_cap: 5 }),
+      );
+      mocks.conversionModel.aggregate.mockResolvedValue([
+        {
+          currency: 'THB',
+          payout: 100,
+          offer_name: 'reward_conversion_quest',
+          quest_synthetic_reward: true,
+          conversion_status: 'approved',
+        },
+      ]);
+      mocks.withdrawModel.find.mockReturnValue({
+        lean: jest.fn().mockResolvedValue([]),
+      });
+      jest.spyOn(mocks.service, 'checkWithdrawMyCashback').mockResolvedValue({
+        availableTHB: 0,
+        availableUSD: 0,
+        conversionIdMyCashback: [],
+        totalMyCashbackTHB: 0,
+        totalMyCashbackUSD: 0,
+        withdrawnTHB: 0,
+        withdrawnUSD: 0,
+        pendingTHB: 0,
+        pendingUSD: 0,
+      });
+
+      const result = await mocks.service.checkWithdraw(VALID_USER_ID);
+
+      expect(result.netAmountTHB).toBe(100);
+    });
+
     it('checkWithdraw > given an offer max_cap below the global cap > then the balance uses the per-offer cap (F7)', async () => {
       const userDoc = { _id: new Types.ObjectId(VALID_USER_ID) };
       mocks.userModel.findOne.mockResolvedValue(userDoc);
@@ -8057,6 +8136,87 @@ describe('WithdrawService', () => {
         netAmount: 50,
         count: 1,
       });
+    });
+  });
+
+  describe('listCheckWithdrawNew GoGoCash rewards (#3361 follow-up)', () => {
+    it('listCheckWithdrawNew > given an approved admin reward > then the member sees it Confirmed and the marker stays server-side', async () => {
+      const userId = new Types.ObjectId(VALID_USER_ID);
+      mocks.userModel.findOne.mockResolvedValue({
+        _id: userId,
+        email: 'member@gogocash.co',
+      });
+      mocks.feeRateModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({ max_cap: 5, system: 30 }),
+      });
+      const conversionRow = (
+        label: string,
+        extra: Record<string, unknown>,
+      ) => ({
+        _id: new Types.ObjectId(),
+        conversion_id: label,
+        conversion_status: 'approved',
+        currency: 'THB',
+        payoutNew: 10,
+        ...extra,
+      });
+      mocks.conversionModel.aggregate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue([
+          conversionRow('marked-reward', {
+            offer_name: 'reward_conversion_quest',
+            quest_synthetic_reward: true,
+            payoutNew: 100,
+          }),
+          conversionRow('name-only-legacy', {
+            offer_name: 'reward_conversion_quest',
+          }),
+          conversionRow('referral-bonus', {
+            offer_name: 'referral_bonus_conversion',
+          }),
+          conversionRow('partner-approved', { offer_name: 'Shopee' }),
+        ]),
+      });
+      mocks.userMyCashbackModel.findById.mockReturnValue({
+        lean: jest.fn().mockResolvedValue(null),
+      });
+      mocks.withdrawModel.find.mockReturnValue({
+        sort: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue([]),
+        }),
+      });
+
+      const result = await mocks.service.listCheckWithdrawNew(VALID_USER_ID);
+
+      const byId = Object.fromEntries(
+        (result.allConversions as Array<Record<string, unknown>>).map((row) => [
+          row.conversion_id,
+          row,
+        ]),
+      );
+      expect(byId['marked-reward']).toMatchObject({
+        member_status: 'Confirmed',
+        conversion_status: 'paid',
+      });
+      for (const pending of [
+        'name-only-legacy',
+        'referral-bonus',
+        'partner-approved',
+      ]) {
+        expect(byId[pending]).toMatchObject({
+          member_status: 'Pending',
+          conversion_status: 'pending',
+        });
+      }
+      for (const row of result.allConversions as Array<
+        Record<string, unknown>
+      >) {
+        expect(row).not.toHaveProperty('quest_synthetic_reward');
+      }
+      const buckets = result.data as Record<
+        string,
+        { count: number; totalPayout: number }
+      >;
+      expect(buckets.approved).toMatchObject({ count: 1, totalPayout: 100 });
     });
   });
 

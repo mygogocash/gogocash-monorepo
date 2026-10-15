@@ -1,5 +1,5 @@
 // A role-gated admin op, served in Nest's order (W1 S2):
-//   the body parsers (src/admin/body.ts: none read until S3)
+//   the body parsers (the kernel's readBody step, which runs before routing: src/app.ts)
 //   -> MaintenanceGuard -> AuthAdminGuard's token checks (verifyAdminAccess)
 //   -> the session snapshot (one read) -> the guard's post-read checks
 //   -> the read model's freshness gate -> assertOperationAllowed
@@ -7,14 +7,13 @@
 // authorizeAdminRequest (packages/workers-kernel) runs everything from
 // maintenance to RolesGuard; this module gives it the snapshot and the gate.
 import { RouteAnswer, type Route, type RouteContext } from "../../../../packages/workers-kernel/src/http/router.ts";
-import { requestTarget, sanitiseLogUrl } from "../../../../packages/workers-kernel/src/http/url.ts";
+import { redactUrl, requestTarget } from "../../../../packages/workers-kernel/src/http/url.ts";
 import {
   authorizeAdminRequest,
   resolveAccessFromUser,
   type AdminGeoAccess,
 } from "../../../../packages/workers-kernel/src/index.ts";
 import type { AdminBindings } from "../env.ts";
-import { readNestBody } from "./body.ts";
 import { assertBridgeFresh } from "./freshness.ts";
 import { adminOpMeta } from "./op-meta.ts";
 import { readModelSessionSource, type AdminSession, type AdminSessionSource } from "./session-snapshot.ts";
@@ -22,8 +21,6 @@ import { readModelSessionSource, type AdminSession, type AdminSessionSource } fr
 export type AdminRouteContext = RouteContext<AdminBindings> & {
   /** request.user after AuthAdminGuard and RolesGuard, JSON-serialised (the controller's @Req().user). */
   readonly user: Readonly<Record<string, unknown>>;
-  /** req.body after Nest's body parsers; always undefined until S3 ports them (src/admin/body.ts). */
-  readonly body: unknown;
   /**
    * AdminScopeService.resolveFromRequest over this request's snapshot: the
    * row's scope (request.user.scope, or the same row's when the user has
@@ -71,7 +68,6 @@ export function adminRoute(op: string, handler: AdminHandler, options: AdminRout
     async handle(context) {
       const { request, env, now } = context;
       const target = requestTarget(request.url);
-      const body = await readNestBody(request);
       let session: AdminSession | undefined;
       const result = await authorizeAdminRequest({
         method: request.method,
@@ -95,15 +91,15 @@ export function adminRoute(op: string, handler: AdminHandler, options: AdminRout
         },
       });
       if (result.outcome === "deny") {
-        console.error(`${request.method} ${sanitiseLogUrl(target)} → ${result.status}: ${String(result.body.message)}`);
+        console.error(`${request.method} ${redactUrl(target)} → ${result.status}: ${String(result.body.message)}`);
         return new RouteAnswer(result.status, result.body, result.headers);
       }
       const loaded = session;
       if (loaded === undefined) throw new Error("adminRoute: allowed without reading the admin row");
+      // context.body is Nest's req.body, already read by the app's body step (RouteContext.body).
       return handler({
         ...context,
         user: result.user,
-        body,
         access: () => resolveAccessFromUser({ scope: loaded.admin?.scope }, loaded.regions()),
       });
     },

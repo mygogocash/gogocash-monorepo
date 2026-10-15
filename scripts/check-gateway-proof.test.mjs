@@ -86,3 +86,70 @@ test("railway-acceptance and pre-deploy verify > run the gateway proof, expected
   const workflow = readFileSync(new URL("../.depot/workflows/pre-deploy-verify.yml", import.meta.url), "utf8");
   assert.match(workflow, /EXPECT_GATEWAY: \$\{\{ steps\.env\.outputs\.lane == 'preview' && '1' \|\| '' \}\}/);
 });
+
+// Owner routing (GR4): the proof reports how requests are routed, and a routing state that
+// would send traffic to a Worker without a working kill switch fails the check.
+const HEALTHY = { service: "gogocash-gateway", stage: "pass-through", brakes: "available", revision: "cf59a074c0de", edgeSecretConfigured: false };
+
+test("gateway proof > given routing fields > then the printed line carries routing, workerOps, lane and control", async () => {
+  const host = await apiHost(200, JSON.stringify({ ...HEALTHY, routing: "nest", workerOps: 0, lane: "preview", control: "configured" }));
+  try {
+    assert.deepEqual(await checkGatewayProof(host.url, { expect: true }), {
+      code: 0,
+      line: "gateway proof answered (stage=pass-through revision=cf59a074c0de brakes=available edgeSecretConfigured=false routing=nest workerOps=0 lane=preview control=configured)",
+    });
+  } finally {
+    await host.close();
+  }
+});
+
+test("gateway proof > given misconfigured routing > then FAIL, expected or not", async () => {
+  const host = await apiHost(200, JSON.stringify({ ...HEALTHY, routing: "misconfigured", workerOps: 0, lane: null, control: "unconfigured" }));
+  try {
+    for (const expect of [true, false]) {
+      const result = await checkGatewayProof(host.url, { expect });
+      assert.equal(result.code, 1, String(expect));
+      assert.match(result.line, /^gateway proof reports misconfigured routing \(.*routing=misconfigured.*\)$/);
+    }
+  } finally {
+    await host.close();
+  }
+});
+
+test("gateway proof > given Worker routing without a working kill switch > then FAIL; PASS only with brakes available and control configured", async () => {
+  const routed = { ...HEALTHY, routing: "workers", workerOps: 3, lane: "preview" };
+  for (const [brakes, control] of [
+    ["unavailable", "configured"],
+    ["available", "unconfigured"],
+  ]) {
+    const host = await apiHost(200, JSON.stringify({ ...routed, brakes, control }));
+    try {
+      const result = await checkGatewayProof(host.url, { expect: false });
+      assert.equal(result.code, 1, `${brakes}/${control}`);
+      assert.match(result.line, /^gateway proof reports Worker routing without a working kill switch \(/, `${brakes}/${control}`);
+    } finally {
+      await host.close();
+    }
+  }
+  const healthy = await apiHost(200, JSON.stringify({ ...routed, control: "configured" }));
+  try {
+    assert.equal((await checkGatewayProof(healthy.url, { expect: true })).code, 0);
+  } finally {
+    await healthy.close();
+  }
+});
+
+test("gateway proof > given hostile routing, lane and control values > then the printed line keeps only safe characters", async () => {
+  const host = await apiHost(
+    200,
+    JSON.stringify({ service: "gogocash-gateway", stage: "pass-through", routing: "x\u001b[31m; rm -rf /", workerOps: 0, lane: "$(id)", control: "configured\n`id`" }),
+  );
+  try {
+    assert.deepEqual(await checkGatewayProof(host.url, { expect: true }), {
+      code: 0,
+      line: "gateway proof answered (stage=pass-through routing=x31mrm-rf workerOps=0 lane=id control=configuredid)",
+    });
+  } finally {
+    await host.close();
+  }
+});

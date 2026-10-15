@@ -49,7 +49,7 @@ until its slice merges or its spike or rehearsal records a result.
 | The `bridge_cdc` role with `getClusterParameter` and `listCollections` | Section 6 | The generated role lacks both, so the bridge cannot start; the delta is the G6 owner's decision (#3015, [bridge_cdc privileges](../../apps/sync-bridge/README.md#bridge_cdc-privileges)) |
 | Holding the loader's post-load uniques under the empty-oplog fallback | Section 5 | Built: `load` `--defer-uniques` skips unique post-load steps as `deferred-empty-oplog`; `apply-uniques` builds them after `status --wait-past` |
 | The lag-0 barrier wait as a command | Section 10 | Built: `sync-bridge wait-barrier` (`apps/sync-bridge/src/flip/wait-command.ts`); `waitForBarrier` is the library (#3247) |
-| The Nest driver fence, report then enforce | Section 10 | Not built; no issue tracks it |
+| The Nest driver fence, report then enforce | Section 10 | Built, off by default (`LEGACY_WRITE_FENCE`, `LEGACY_WRITE_FENCE_MODE`); setting it is Gate 2. The 7-day report run has not been done |
 | The G6 Mongo fence and unfence in `ops-run` | Section 10 | Not built (#3042 S6), after the preview G6 identities (#3015) |
 | The flip and rollback preflight | Section 10 | Built: the preflight library (`apps/sync-bridge/src/flip/preflight.ts`, #3242) runs inside `bin/flip.ts` (#3389) |
 | The flip planner, the rollback planner and `reverse-run` | Section 10 | `reverse-run` built (#3282). Flip and rollback planners built as libraries (#3280); CLI built as `apps/sync-bridge/bin/flip.ts` (#3389) |
@@ -58,6 +58,7 @@ until its slice merges or its spike or rehearsal records a result.
 | Railway: running a one-off bridge command with the service's variables | Sections 6 and 7 | UNVERIFIED. The bridge image's main process is `run`, not an idle shell as in ops-run |
 | Railway: stopping a service for an hour and restarting the same deployment | Section 8 | UNVERIFIED; prove it in this run ([cutover runbook](./cutover-runbook.md#what-is-not-built-or-proven-yet), `railway down` rows) |
 | PlanetScale: triggering a primary failover, and its error window | Section 9 | UNVERIFIED, spike S2 |
+| The W1 S5 preview kit: definer apply, roles:diff, Hyperdrive verification and the admin session rotation | Section 4 and the S5 gates | Draft; nothing has been run. Runbook: [w1-s5-runbook.md](./w1-s5-runbook.md) |
 
 ## 1. Preconditions, in order
 
@@ -711,7 +712,7 @@ the founder picks (founder question 6), in the order of plan
 and [§8.1](./zero-loss-plan.md#81-reverse-mirror-specification-both-routes-built-in-the-foundation).
 `reverse-run`, the stray-write detector wiring and the flip/rollback CLI
 (`bin/flip.ts`, #3389) are built (section 0). The drill still waits for
-#3042 S6 and the driver fence.
+#3042 S6. The driver fence is built and off by default; setting it is Gate 2.
 The
 [cutover runbook's per-wave variant](./cutover-runbook.md#11-route-a-the-per-wave-variant)
 uses the same order. Every step is Gate 2.
@@ -720,7 +721,7 @@ uses the same order. Every step is Gate 2.
 
 | Step | What | Command on main |
 | --- | --- | --- |
-| 1 | The Nest driver fence in report mode for 7 days (every read path that writes), then enforce | Not built; no issue |
+| 1 | The Nest driver fence in report mode for 7 days (every read path that writes), then enforce | Built, off by default (`LEGACY_WRITE_FENCE`, `LEGACY_WRITE_FENCE_MODE`); setting it is Gate 2. The 7-day report run has not been done |
 | 2 | The G6 Mongo fence: revoke insert, update and remove on the group's collections from every custom role except `bridge_reverse`, checked by negative probes | Fence: #3042 S6. Probe: `scripts/migration/g6-negative-probe.mjs` (#3015) |
 | 3 | The full verify at T-60 on a point-in-time restore to a barrier at least 5 minutes old, then the in-window delta verify and the parity oracle | Pending: the compare's provider (#3017); the delta verify is a library (`apps/migration-compare/src/delta/run-delta.ts`, #3272) whose Mongo adapter and CLI are not built (#3011); parity's Postgres side (decision 8, #3011 PAR2) |
 

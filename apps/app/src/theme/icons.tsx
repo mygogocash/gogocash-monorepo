@@ -45,7 +45,9 @@ import { CreditCard as PhCreditCard } from "phosphor-react-native/src/icons/Cred
 import { CursorClick as PhCursorClick } from "phosphor-react-native/src/icons/CursorClick";
 import { DeviceMobile as PhDeviceMobile } from "phosphor-react-native/src/icons/DeviceMobile";
 import { DotsThreeCircle as PhDotsThreeCircle } from "phosphor-react-native/src/icons/DotsThreeCircle";
+import { DotsThree as PhDotsThree } from "phosphor-react-native/src/icons/DotsThree";
 import { Download as PhDownload } from "phosphor-react-native/src/icons/Download";
+import { DownloadSimple as PhDownloadSimple } from "phosphor-react-native/src/icons/DownloadSimple";
 import { EnvelopeSimple as PhEnvelopeSimple } from "phosphor-react-native/src/icons/EnvelopeSimple";
 import { Trash as PhTrash } from "phosphor-react-native/src/icons/Trash";
 import { Eye as PhEye } from "phosphor-react-native/src/icons/Eye";
@@ -84,6 +86,7 @@ import { Phone as PhPhone } from "phosphor-react-native/src/icons/Phone";
 import { Minus as PhMinus } from "phosphor-react-native/src/icons/Minus";
 import { Plus as PhPlus } from "phosphor-react-native/src/icons/Plus";
 import { PlusSquare as PhPlusSquare } from "phosphor-react-native/src/icons/PlusSquare";
+import { Package as PhPackage } from "phosphor-react-native/src/icons/Package";
 import { Pulse as PhPulse } from "phosphor-react-native/src/icons/Pulse";
 import { Question as PhQuestion } from "phosphor-react-native/src/icons/Question";
 import { Receipt as PhReceipt } from "phosphor-react-native/src/icons/Receipt";
@@ -288,6 +291,8 @@ export const UserPlus: IconComponent = adapt(PhUserPlus, "UserPlus");
 export const UserRound: IconComponent = adapt(PhUser, "UserRound");
 export const Utensils: IconComponent = adapt(PhForkKnife, "Utensils");
 export const Wallet: IconComponent = adapt(PhWallet, "Wallet");
+// FAQs (design A, 2026-10-15): the parcel beside "Report a missing order".
+export const Package: IconComponent = adapt(PhPackage, "Package");
 export const WalletCards: IconComponent = adapt(PhWallet, "WalletCards");
 export const WifiOff: IconComponent = adapt(PhWifiSlash, "WifiOff");
 export const X: IconComponent = adapt(PhX, "X");
@@ -305,6 +310,9 @@ export const ShareNetwork: IconComponent = adapt(PhShareNetwork, "ShareNetwork")
 export const IdentificationCard: IconComponent = adapt(PhIdentificationCard, "IdentificationCard");
 export const Megaphone: IconComponent = adapt(PhMegaphone, "Megaphone");
 export const SealCheck: IconComponent = adapt(PhSealCheck, "SealCheck");
+// Invite friends (owner's draft, 2026-10-14): Save QR and Share to.
+export const DownloadSimple: IconComponent = adapt(PhDownloadSimple, "DownloadSimple");
+export const DotsThree: IconComponent = adapt(PhDotsThree, "DotsThree");
 export const ShoppingBagOpen: IconComponent = adapt(PhShoppingBagOpen, "ShoppingBagOpen");
 export const XCircle: IconComponent = adapt(PhXCircle, "XCircle");
 export const CircleNotch: IconComponent = adapt(PhCircleNotch, "CircleNotch");

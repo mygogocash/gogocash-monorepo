@@ -68,14 +68,19 @@ describe('buildUserConversionScopeFilter (P1-COLLSCAN)', () => {
       $or: Array<Record<string, unknown>>;
     };
 
-  /** User-scoped branch: status regexes that do not require raw.status. */
+  /**
+   * User-scoped branch: status regexes that stand on their own — no raw.status
+   * escape hatch and no reward marker attached (a bare row has no marker, so
+   * the reward clause cannot match it; it is asserted on its own below).
+   */
   const userPaidOnlyPatterns = (): RegExp[] =>
     userBranch()
       .$or.filter(
         (clause) =>
           clause.conversion_status instanceof RegExp &&
           !('raw.status' in clause) &&
-          !('raw.conversion_status' in clause),
+          !('raw.conversion_status' in clause) &&
+          !('quest_synthetic_reward' in clause),
       )
       .map((clause) => clause.conversion_status as RegExp);
 
@@ -139,6 +144,36 @@ describe('buildUserConversionScopeFilter (P1-COLLSCAN)', () => {
     ]) {
       expect(matchesUserPaidStatus(excluded)).toBe(false);
     }
+  });
+
+  /**
+   * #3361 follow-up — rewards GoGoCash pays itself (admin rewards, quest
+   * prizes) are withdrawable once approved, in both branches, but only with the
+   * server-only `quest_synthetic_reward` marker. A bare approved partner
+   * purchase, a referral bonus or a reserved name without the marker is not.
+   */
+  it('buildApprovedUserConversionsFilter > a marked approved reward is withdrawable in both branches', () => {
+    const userReward = userBranch().$or.find(
+      (clause) => 'quest_synthetic_reward' in clause,
+    ) as
+      | { conversion_status: RegExp; quest_synthetic_reward: unknown }
+      | undefined;
+    expect(userReward).toBeDefined();
+    expect(userReward!.quest_synthetic_reward).toBe(true);
+    expect(userReward!.conversion_status.test('approved')).toBe(true);
+    expect(userReward!.conversion_status.test('rejected')).toBe(false);
+    expect(affSubBranch().$or).toEqual([
+      { conversion_status: 'paid' },
+      { conversion_status: 'approved', 'raw.status': 'paid' },
+      { conversion_status: 'approved', 'raw.conversion_status': 'paid' },
+      { conversion_status: 'approved', quest_synthetic_reward: true },
+    ]);
+  });
+
+  it('buildApprovedUserConversionsFilter > no clause trusts an offer name', () => {
+    expect(
+      JSON.stringify(buildApprovedUserConversionsFilter(HEX24)),
+    ).not.toContain('offer_name');
   });
 
   /** Anchored: never substring-match a longer status that merely contains one. */

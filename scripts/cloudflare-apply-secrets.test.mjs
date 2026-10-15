@@ -120,7 +120,7 @@ test("refusals > given xtrace, a bad target, a readable file, no lane, unknown k
     { name: "production lane", ws: workspace(fullFile.replace("=preview", "=production")), args: ["admin-preview"], env: TOKEN_ENV, error: /must set GOGOCASH_CLOUDFLARE_LANE=preview/ },
     { name: "unknown key", ws: workspace(`${fullFile}DATABASE_URL=postgres://synthetic\n`), args: ["admin-preview"], env: TOKEN_ENV, error: /does not manage/ },
     { name: "http url", ws: workspace(fullFile.replace("https://admin-preview", "http://admin-preview")), args: ["admin-preview"], env: TOKEN_ENV, error: /NEXTAUTH_URL must be an https:\/\/ URL/ },
-    { name: "API_URL", ws: workspace(`${fullFile}API_URL=https://api.example.test\n`), args: ["admin-preview"], env: TOKEN_ENV, error: /sets API_URL.*synthetic API binding/ },
+    { name: "API_URL", ws: workspace(`${fullFile}API_URL=https://api.example.test\n`), args: ["admin-preview"], env: TOKEN_ENV, error: /sets API_URL\. On Workers the admin's only upstream is its service binding \(ADMIN_API_UPSTREAM/ },
     { name: "short sign-in password", ws: workspace(fullFile.replace(SIGNIN, "short-pw")), args: ["admin-synthetic-api-preview"], env: TOKEN_ENV, error: /SYNTHETIC_ADMIN_PASSWORD must be at least 16/ },
     { name: "short secret", ws: workspace(fullFile.replace(AUTH, "short")), args: ["admin-preview"], env: TOKEN_ENV, error: /NEXTAUTH_SECRET must be at least 32/ },
     { name: "no token", ws: workspace(fullFile), args: ["admin-preview"], env: {}, error: /CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are required/ },

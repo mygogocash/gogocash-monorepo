@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { diffResponse, goldenBody, goldenHeaders, goldenRequest, goldenResponse, type GoldenResponse } from "../src/index.ts";
+import { diffResponse, goldenBody, goldenHeaders, goldenRequest, goldenRequestBodyBytes, goldenResponse, type GoldenResponse } from "../src/index.ts";
 
 describe("goldenHeaders", () => {
   it("drops only the transport headers Node's server adds, lowercases names, joins repeats and sorts", () => {
@@ -36,6 +36,39 @@ describe("goldenRequest", () => {
     expect(new URL(request.url).pathname + new URL(request.url).search).toBe("/admin/countries?x=1");
     expect(request.headers.get("origin")).toBe("https://admin.gogocash.co");
     expect(request.headers.get("authorization")).toMatch(/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/);
+  });
+});
+
+describe("goldenRequestBodyBytes", () => {
+  it("builds the exact bytes of text, base64 and repeated parts", () => {
+    expect(goldenRequestBodyBytes({ text: "é" })).toEqual(Uint8Array.from([0xc3, 0xa9]));
+    expect(goldenRequestBodyBytes({ base64: "wyg=" })).toEqual(Uint8Array.from([0xc3, 0x28]));
+    const bytes = goldenRequestBodyBytes({ parts: [{ text: '{"a":"' }, { repeat: "x", count: 262_137 }, { text: '"}' }] });
+    expect(bytes.length).toBe(262_145);
+    expect([...bytes.subarray(0, 6)]).toEqual([...new TextEncoder().encode('{"a":"')]);
+    expect(bytes[6]).toBe(0x78);
+    expect([...bytes.subarray(-2)]).toEqual([...new TextEncoder().encode('"}')]);
+  });
+
+  it("builds the empty body as zero bytes", () => {
+    expect(goldenRequestBodyBytes({ text: "" }).length).toBe(0);
+  });
+});
+
+describe("goldenRequest with a body", () => {
+  const NOW_MS = Date.parse("2026-09-21T13:33:20.000Z");
+
+  it("sends the recorded bytes and the recorded content-length, and adds no content-type", async () => {
+    const request = goldenRequest({ method: "PUT", path: "/countries", headers: { "content-length": "2" }, body: { text: "{}" } }, NOW_MS);
+    expect(request.method).toBe("PUT");
+    expect(request.headers.get("content-length")).toBe("2");
+    expect(request.headers.get("content-type")).toBeNull();
+    expect(new Uint8Array(await request.arrayBuffer())).toEqual(new TextEncoder().encode("{}"));
+  });
+
+  it("has a null body when the recording had none", () => {
+    expect(goldenRequest({ method: "GET", path: "/countries", headers: {} }, NOW_MS).body).toBeNull();
+    expect(goldenRequest({ method: "POST", path: "/countries", headers: { "content-length": "0" } }, NOW_MS).headers.get("content-length")).toBe("0");
   });
 });
 
