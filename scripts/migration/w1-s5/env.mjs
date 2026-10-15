@@ -9,7 +9,7 @@ const REFUSALS = Object.freeze({
   NODE_OPTIONS: "NODE_OPTIONS is set: unset it, since it can load flags and code into this process and every child",
 });
 
-export const NODE_CONTROL_VARS = Object.freeze(Object.keys(REFUSALS));
+const NODE_CONTROL_VARS = Object.freeze(Object.keys(REFUSALS));
 
 /**
  * The refusal text for the first control variable that is set to a non-empty value, or null. The value is never
