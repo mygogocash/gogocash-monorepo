@@ -11,8 +11,10 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { READ_MODELS } from "../../../packages/db/src/roles/admin-definer-grants.ts";
+import { SNAPSHOT_QUERY } from "../../../packages/db/src/roles/role-diff.ts";
 import { buildPlan } from "../w1-s5/plan.mjs";
 import { runDb } from "../w1-s5/db.mjs";
+import * as runners from "../w1-s5/runners.mjs";
 import { main } from "../w1-s5-preview.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -495,4 +497,58 @@ test("D19: db --apply never calls the role diff", async () => {
   assert.equal(code, 0);
   assert.equal(spy.calls, 0);
   assert.equal(session.endCalls(), 1);
+});
+
+test("D20: a query error that the kit does not expect prints FAIL with its phase, SQLSTATE and a redacted message: exit 4 before any DDL, exit 1 after", async () => {
+  const url = "postgresql://fixture_user:" + SENTINEL + "@db.example.test:5432/gogocash-preview?sslmode=verify-full";
+  const preflight = fakeSession({
+    responders: happy({
+      facts: () => {
+        throw Object.assign(new Error(`permission denied reading ${url}`), { code: "42501" });
+      },
+    }),
+  });
+  const pre = harness();
+  assert.equal(await runDb({ mode: "apply", session: preflight, plan: planFor(), io: pre.io }), 4);
+  assert.match(pre.stderr(), /^w1-s5: FAIL preflight sqlstate=42501 permission denied reading <redacted-url>$/m);
+  assert.equal(writes(preflight).length, 0, "no DDL before the preflight passes");
+  assert.ok(!pre.stderr().includes(SENTINEL) && !pre.stderr().includes("db.example.test"));
+
+  const postCheck = fakeSession({
+    responders: happy({
+      "post-functions": () => {
+        throw Object.assign(new Error("relation does not exist"), { code: "42P01" });
+      },
+    }),
+  });
+  const post = harness();
+  assert.equal(await runDb({ mode: "apply", session: postCheck, plan: planFor(), io: post.io }), 1);
+  assert.match(post.stderr(), /^w1-s5: FAIL post-check sqlstate=42P01 relation does not exist$/m);
+
+  const session = fakeSession({ responders: happy() });
+  const failing = session.query;
+  session.query = async (text, params, options) => {
+    if (text.includes(SNAPSHOT_QUERY_MARK)) throw Object.assign(new Error(`could not read ${url}`), { code: "42501" });
+    return failing(text, params, options);
+  };
+  const h = harness({ isTTY: false, stdin: () => `${CONN}\n` });
+  assert.equal(await main(["roles-diff", "--expect-target", TARGET, "--conn-stdin"], h.io, { pg: async () => session, roleDiff: recordingRoleDiff().run }), 1);
+  assert.match(h.stderr(), /^w1-s5: FAIL roles-diff sqlstate=42501 could not read <redacted-url>$/m);
+  assert.ok(!h.stderr().includes(SENTINEL));
+  assert.equal(session.endCalls(), 1, "the session ends on the failure path");
+});
+
+test("D21: a raw read keeps a json column as the server's text, through the pinned driver's own query and result", () => {
+  const { Query } = runners.pinnedPg();
+  const JSON_TEXT = '{"roles":[],"note":"raw"}';
+  const firstValue = (config) => {
+    const query = new Query(config);
+    query.handleRowDescription({ fields: [{ name: "snapshot", dataTypeID: 114, format: "text" }] });
+    query.handleDataRow({ fields: [JSON_TEXT] });
+    return query._result.rows[0][0];
+  };
+  // The config the kit sent before the fix: pg's default json parser turns the column into an object.
+  assert.equal(typeof firstValue({ text: SNAPSHOT_QUERY, rowMode: "array" }), "object");
+  assert.equal(firstValue(runners.queryConfig(SNAPSHOT_QUERY, undefined, { raw: true })), JSON_TEXT);
+  assert.deepEqual(runners.queryConfig("select $1", ["x"]), { text: "select $1", values: ["x"] }, "typed reads keep pg's parsers");
 });

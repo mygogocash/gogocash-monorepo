@@ -159,3 +159,15 @@ test("C8: a key=value conninfo string exits with SCHEME and the runbook hint, an
   assert.match(caught.hint, /store a postgresql:\/\/ URL \(runbook §3\)/);
   assert.ok(!caught.message.includes(SENTINEL) && !caught.message.includes("db.example.test"));
 });
+
+test("C-keychain: a Keychain read that fails is a precondition (exit 4) that names no value, not a crash", () => {
+  const failing = {
+    keychain: () => {
+      throw Object.assign(new Error("keychain read failed (exit 5)"), { code: "KEYCHAIN_FAILED" });
+    },
+  };
+  assert.throws(
+    () => readCredential({ io: { isTTY: false }, runners: failing }),
+    (error) => error instanceof CredentialError && error.exitCode === 4 && error.code === "KEYCHAIN_FAILED" && !error.detail.includes(SENTINEL),
+  );
+});

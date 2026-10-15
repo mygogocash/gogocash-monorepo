@@ -152,6 +152,10 @@ export function readCredential({ connStdin = false, io, runners = {} }) {
         `Keychain item not found: ${KEYCHAIN_DB.service} / ${KEYCHAIN_DB.account}`,
       );
     }
+    if (error !== null && typeof error === "object" && error.code === "KEYCHAIN_FAILED") {
+      // The detail names the item only. The runner's own message is never used.
+      throw new CredentialError("KEYCHAIN_FAILED", 4, `Keychain read failed for ${KEYCHAIN_DB.service} / ${KEYCHAIN_DB.account}`);
+    }
     throw error;
   }
 }

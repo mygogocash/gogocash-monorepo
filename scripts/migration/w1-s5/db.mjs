@@ -320,17 +320,22 @@ async function postCheck(session, plan, io) {
 /**
  * The database phases. `preflight` reads and stops. `apply` runs the preflight,
  * the writes and the post-check. Returns the exit code: 0 ok, 1 a step or the
- * post-check failed, 4 a precondition was not met. The caller ends the session.
+ * post-check failed, 4 a precondition was not met or a query failed before the first write.
+ * The caller ends the session.
  */
 export async function runDb({ mode, session, plan, io }) {
+  let phase = "open";
   try {
     await session.query(OPEN);
+    phase = "preflight";
     const states = await preflight(session, plan, io);
     if (mode === "preflight") {
       io.out("w1-s5: preflight passed; no DDL sent");
       return 0;
     }
+    phase = "apply";
     if ((await applySteps(session, plan, states, io)) !== 0) return 1;
+    phase = "post-check";
     if ((await postCheck(session, plan, io)) !== 0) return 1;
     io.out(`w1-s5: next: node scripts/migration/w1-s5-preview.mjs roles-diff --expect-target ${plan.target}`);
     return 0;
@@ -339,7 +344,10 @@ export async function runDb({ mode, session, plan, io }) {
       io.err(`w1-s5: precondition: ${error.message}`);
       return error.exitCode;
     }
-    throw error;
+    // A query the kit does not expect. Before the first write it is a precondition
+    // (4); after it, a failed step (1). The message is redacted before it prints.
+    io.err(`w1-s5: FAIL ${phase} sqlstate=${safeCode(error)} ${redact(error?.message ?? "")}`);
+    return phase === "apply" || phase === "post-check" ? 1 : 4;
   }
 }
 
@@ -358,12 +366,19 @@ const itemNames = (list) =>
 /**
  * roles-diff (design 2.5): one raw read of the role snapshot (one row, one
  * column), then the pure role diff on it. Nothing is written to the database.
- * Returns 0 on PASS, 1 on FAIL or a bad snapshot, 2 when the diff rejects its
- * input or the evidence cannot be written. The caller ends the session.
+ * Returns 0 on PASS, 1 on FAIL, a failed read or a bad snapshot, 2 when the diff
+ * rejects its input or the evidence cannot be written. The caller ends the session.
  */
 export async function runRolesDiff({ session, providers, outDir, io, roleDiff }) {
-  await session.query(OPEN);
-  const rows = (await session.query(SNAPSHOT_QUERY, undefined, { raw: true })).rows;
+  let rows;
+  try {
+    await session.query(OPEN);
+    rows = (await session.query(SNAPSHOT_QUERY, undefined, { raw: true })).rows;
+  } catch (error) {
+    // Nothing is written here, so a failed read is a failed check (exit 1), as a bad snapshot is.
+    io.err(`w1-s5: FAIL roles-diff sqlstate=${safeCode(error)} ${redact(error?.message ?? "")}`);
+    return 1;
+  }
   if (rows.length !== 1 || rows[0].length !== 1 || typeof rows[0][0] !== "string") {
     io.err("w1-s5: FAIL roles-diff snapshot shape (expected one row and one column)");
     return 1;

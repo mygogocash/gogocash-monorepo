@@ -35,6 +35,38 @@ export function keychain({ service, account }) {
 }
 
 /**
+ * The pinned pg driver (decision 17), after its version check. This module is the
+ * kit's only loader of pg, so the unlisted-dependency rule in knip.json covers it alone.
+ */
+export function pinnedPg() {
+  const require = createRequire(new URL("../../../apps/migration-loader/package.json", import.meta.url));
+  const { version } = require("pg/package.json");
+  if (version !== "8.23.1") throw Object.assign(new Error(`pg is ${version}`), { code: "PG_VERSION" });
+  return require("pg");
+}
+
+// A raw read keeps every value as the server's text: no type parser runs, so a
+// json column (the role snapshot) arrives as the exact string the server sent.
+const RAW_TYPES = Object.freeze({ getTypeParser: () => (value) => value });
+
+/**
+ * The pg query config for one kit read. A raw read is row-mode array with no
+ * type parsers; every other read keeps pg's typed values, which db.mjs compares
+ * as numbers and booleans.
+ */
+export function queryConfig(text, params, options = {}) {
+  return options.raw === true
+    ? { text, values: params, rowMode: "array", types: RAW_TYPES }
+    : { text, values: params };
+}
+
+/** A pause between polls. It is refused under node --test, so a test injects its own. */
+export function sleep(ms) {
+  if (underTest()) throw new Error("refusing a real wait under node --test; inject it");
+  return new Promise((done) => setTimeout(done, ms));
+}
+
+/**
  * A connected pg session for the kit, with the driver pinned to 8.23.1
  * (decision 17). The servername is set here from the credential's host, so
  * certificate verification never depends on a copy of the config. Notices
@@ -42,10 +74,7 @@ export function keychain({ service, account }) {
  */
 export async function pg(clientConfig) {
   if (underTest()) throw new Error("refusing the real pg client under node --test; inject it");
-  const require = createRequire(new URL("../../../apps/migration-loader/package.json", import.meta.url));
-  const { version } = require("pg/package.json");
-  if (version !== "8.23.1") throw Object.assign(new Error(`pg is ${version}`), { code: "PG_VERSION" });
-  const { Client } = require("pg");
+  const { Client } = pinnedPg();
   const client = new Client({
     host: clientConfig.host,
     port: clientConfig.port,
@@ -61,8 +90,7 @@ export async function pg(clientConfig) {
   });
   await client.connect();
   return {
-    query: (text, params, options = {}) =>
-      client.query(options.raw === true ? { text, values: params, rowMode: "array" } : { text, values: params }),
+    query: (text, params, options = {}) => client.query(queryConfig(text, params, options)),
     notices: () => notices.splice(0),
     end: () => client.end(),
   };

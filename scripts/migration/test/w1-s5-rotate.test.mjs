@@ -15,6 +15,8 @@ import {
   assertNoDenyId,
   checkSecretContract,
   newSecret,
+  railwayEnv,
+  railwayIdentityRule,
   runRotate,
   wranglerEnv,
 } from "../w1-s5/rotate.mjs";
@@ -28,6 +30,11 @@ const NEW = "66666666-7777-4888-8999-aaaaaaaaaaaa";
 const ACCOUNT = "0123456789abcdef0123456789abcdef";
 const VALUE = Buffer.alloc(48, 7).toString("base64url");
 const TOKEN = ["railway", "fixture", "token", "value"].join("-");
+// Nest's latest deployment before the redeploy (OLD_DEPLOY) and the one the redeploy creates (NEW_DEPLOY).
+const OLD_DEPLOY = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+const NEW_DEPLOY = "ffffffff-1111-4222-8333-444444444444";
+const NEST_WAIT_MS = 15000;
+const NEST_POLLS = 40;
 
 const project = () => ({
   id: RAILWAY_PREVIEW.project,
@@ -38,7 +45,9 @@ const project = () => ({
         node: {
           id: RAILWAY_PREVIEW.environment,
           name: RAILWAY_PREVIEW.environmentName,
-          serviceInstances: { edges: [{ node: { serviceId: RAILWAY_PREVIEW.service } }] },
+          serviceInstances: {
+            edges: [{ node: { serviceId: RAILWAY_PREVIEW.service, latestDeployment: { id: OLD_DEPLOY, status: "SUCCESS" } } }],
+          },
         },
       },
     ],
@@ -46,24 +55,65 @@ const project = () => ({
   services: { edges: [{ node: { id: RAILWAY_PREVIEW.service, name: RAILWAY_PREVIEW.serviceName } }] },
 });
 
-/** Recording runners. `failOn` names a child ("railway redeploy") that exits 1, and `echo` makes it echo its stdin. */
-function fakes({ failOn = null, echo = false, statusCode = 0, statusProject = project(), versions = [{ id: BASE, annotations: { "workers/tag": SHA } }], percentage = 100, bulkStdout = `Created version ${NEW} with 1 secrets.\n`, answers = ["gogocash-admin-api-preview", "deployed"] } = {}) {
-  const calls = { exec: [], wrangler: [], prompts: [], keychain: [] };
+/** A railway status payload whose preview API instance reports the given latest deployment. */
+const withNestDeployment = (payload, deployment) => {
+  const copy = structuredClone(payload);
+  copy.environments.edges[0].node.serviceInstances.edges[0].node.latestDeployment = deployment;
+  return copy;
+};
+
+/**
+ * Recording runners. `failOn` names a child ("railway redeploy") that exits 1, and `echo` makes it echo its stdin.
+ * The first `railway status` is the preflight. Each later one is a Nest poll: `nestPolls` lists the latest
+ * deployment it reports ({id, status}), or "unreadable" for a failed read; the last entry repeats.
+ * `readErrors` maps a wrangler subcommand to an error it throws, and `deploymentsErrors` lists the error (or null)
+ * for each `deployments status` call in order. `keychainError` is thrown by the Keychain read.
+ */
+function fakes({
+  failOn = null,
+  echo = false,
+  statusCode = 0,
+  statusProject = project(),
+  versions = [{ id: BASE, annotations: { "workers/tag": SHA } }],
+  percentage = 100,
+  bulkStdout = `Created version ${NEW} with 1 secrets.\n`,
+  answers = ["gogocash-admin-api-preview", "deployed"],
+  nestPolls = [{ id: NEW_DEPLOY, status: "SUCCESS" }],
+  readErrors = {},
+  deploymentsErrors = [],
+  keychainError = null,
+} = {}) {
+  const calls = { exec: [], wrangler: [], prompts: [], keychain: [], pauses: [] };
   const remaining = [...answers];
+  let statusReads = 0;
+  let deploymentsReads = 0;
   const exec = (file, args, options) => {
     calls.exec.push({ file, args: [...args], env: { ...(options.env ?? {}) }, input: options.input ?? "" });
     const verb = ["status", "redeploy"].includes(args[0]) ? args[0] : args.slice(0, 2).join(" ");
     const key = `${file.endsWith("railway") ? "railway" : "wrangler"} ${verb}`;
     const reply = (status, stdout) => ({ status, signal: null, timedOut: false, stdout: echo ? `${stdout}${options.input ?? ""}` : stdout, stderr: echo ? options.input ?? "" : "" });
     if (key === failOn) return reply(1, "");
-    if (key === "railway status") return reply(statusCode, JSON.stringify(statusProject));
+    if (key === "railway status") {
+      statusReads += 1;
+      if (statusReads === 1) return reply(statusCode, JSON.stringify(statusProject));
+      const poll = nestPolls[Math.min(statusReads - 2, nestPolls.length - 1)];
+      if (poll === "unreadable") return reply(1, "");
+      return reply(0, JSON.stringify(withNestDeployment(statusProject, poll)));
+    }
     if (key === "wrangler versions secret") return reply(0, bulkStdout);
     return reply(0, "");
   };
   const wrangler = (args) => {
     calls.wrangler.push([...args]);
+    const readError = readErrors[args.slice(0, 2).join(" ")];
+    if (readError !== undefined) throw readError;
     if (args[0] === "versions" && args[1] === "list") return JSON.stringify(versions);
-    if (args[0] === "deployments") return JSON.stringify({ versions: [{ version_id: NEW, percentage }] });
+    if (args[0] === "deployments") {
+      deploymentsReads += 1;
+      const failure = deploymentsErrors[deploymentsReads - 1];
+      if (failure !== undefined && failure !== null) throw failure;
+      return JSON.stringify({ versions: [{ version_id: NEW, percentage }] });
+    }
     if (args[0] === "versions" && args[1] === "view") return JSON.stringify({ id: NEW, annotations: { "workers/tag": SHA } });
     throw new Error(`unexpected wrangler read ${args.join(" ")}`);
   };
@@ -72,7 +122,11 @@ function fakes({ failOn = null, echo = false, statusCode = 0, statusProject = pr
     wrangler,
     keychain: (item) => {
       calls.keychain.push(item);
+      if (keychainError !== null) throw keychainError;
       return `${TOKEN}\n`;
+    },
+    sleep: async (ms) => {
+      calls.pauses.push(ms);
     },
     installedWranglerVersion: () => "4.146.0",
     readWranglerPin: () => "4.146.0",
@@ -107,6 +161,8 @@ const codeOf = async (run) => {
 };
 /** Everything that may not carry the secret: child argv, wrangler reads and printed output. Stdin and env are checked separately. */
 const argvAndOutput = (f) => JSON.stringify(f.calls.exec.map((call) => [call.file, call.args])) + JSON.stringify(f.calls.wrangler) + f.out() + f.err();
+/** No Railway write (variable set or redeploy) was started. */
+const noRailwayWrite = (f) => f.calls.exec.every((call) => !(call.file.endsWith("railway") && ["variable", "redeploy"].includes(call.args[0])));
 const errorOf = async (run) => {
   try {
     await run();
@@ -128,7 +184,7 @@ test("A1: a dry run calls no runner, no random and no prompt, and names the secr
   assert.equal(await runRotate({ apply: false, railwayAuth: null, io: f.io, runners: f.runners, contract: f.contract }), 0);
   assert.equal(f.calls.exec.length + f.calls.wrangler.length + f.calls.keychain.length, 0);
   const text = f.out();
-  for (const token of ["JWT_ADMIN_SECRET", "gogocash-admin-api-preview", "gogocash-api-preview", "--railway-auth login", "--railway-auth keychain"]) {
+  for (const token of ["JWT_ADMIN_SECRET", "gogocash-admin-api-preview", "gogocash-api-preview", "--railway-auth login", "--railway-auth keychain", "6 wait until Nest's new deployment is SUCCESS"]) {
     assert.ok(text.includes(token), token);
   }
 });
@@ -137,7 +193,7 @@ test("A2: the login path runs its children in order; the secret goes only to std
   const f = fakes();
   assert.equal(await apply(f), 0);
   const order = f.calls.exec.map((call) => `${call.file.endsWith("railway") ? "railway" : "wrangler"} ${["status", "redeploy"].includes(call.args[0]) ? call.args[0] : call.args.slice(0, 2).join(" ")}`);
-  assert.deepEqual(order, ["railway status", "wrangler versions secret", "railway variable set", "railway redeploy"]);
+  assert.deepEqual(order, ["railway status", "wrangler versions secret", "railway variable set", "railway redeploy", "railway status"]);
   assert.deepEqual(f.calls.wrangler.map((args) => args.slice(0, 2).join(" ")), ["versions list", "deployments status", "deployments status", "versions view"]);
   assert.equal(f.calls.prompts.length, 2);
 
@@ -195,7 +251,6 @@ test("A5: the secret is 64 base64url characters from exactly 48 random bytes", (
 });
 
 test("A6: each partial failure exits 1 with its recovery line, and a failed upload or abort makes no Railway write", async () => {
-  const noRailwayWrite = (f) => f.calls.exec.every((call) => !(call.file.endsWith("railway") && ["variable", "redeploy"].includes(call.args[0])));
   const silent = fakes({ bulkStdout: "no version here\n" });
   assert.equal(await codeOf(() => apply(silent)), 1);
   assert.ok(noRailwayWrite(silent), "no Railway write after a silent upload");
@@ -222,6 +277,17 @@ test("A6: each partial failure exits 1 with its recovery line, and a failed uplo
   const liveError = await errorOf(() => apply(live));
   assert.equal(liveError?.exitCode, 1);
   assert.match(liveError.message, /the new value is staged on Nest, not live/);
+
+  // The redeploy exits 0, but the deployment it created never goes live: rotated must not print.
+  for (const status of ["FAILED", "CRASHED", "REMOVED"]) {
+    const notLive = fakes({ nestPolls: [{ id: NEW_DEPLOY, status }] });
+    const notLiveError = await errorOf(() => apply(notLive));
+    assert.equal(notLiveError?.exitCode, 1, status);
+    assert.match(notLiveError.message, /Nest has not gone live; the old secret is still accepted by Nest/, status);
+    assert.equal(notLive.out().includes("w1-s5: rotated:"), false, status);
+    assert.equal(notLive.out().includes("ledger: w1-admin-session-rotation"), false, status);
+    assert.equal(argvAndOutput(notLive).includes(VALUE), false, status);
+  }
 });
 
 test("A7: each precondition refuses before the step it guards, and the confirmation is checked before any value is made", async () => {
@@ -326,6 +392,98 @@ test("A11: the exec runner runs each child in a fresh temp directory and removes
   assert.throws(() => exec("node", ["fail"], { env: {} }), { code: "EPERM" });
   assert.equal(seen.length, 3);
   for (const cwd of seen) assert.equal(existsSync(cwd), false, "temp dir removed");
+});
+
+test("A12: a failed read that must succeed exits 4 with the subcommand and the status, never the runner's stderr, and no write runs", async () => {
+  const f = fakes({ readErrors: { "versions list": Object.assign(new Error("wrangler versions list failed (exit 1): SENTINEL-STDERR"), { status: 1 }) } });
+  const error = await errorOf(() => apply(f));
+  assert.equal(error?.exitCode, 4);
+  assert.equal(error.message, "wrangler versions list failed (exit 1)");
+  assert.equal(argvAndOutput(f).includes("SENTINEL-STDERR"), false, "the runner's stderr is never printed");
+  assert.equal(f.calls.exec.some((call) => call.file.endsWith("wrangler")), false, "no upload after a failed read");
+  assert.ok(noRailwayWrite(f));
+});
+
+test("A13: deployments status is information only: a failure prints unknown, a Worker with no deployments prints none, and the run completes", async () => {
+  const failed = fakes({ deploymentsErrors: [Object.assign(new Error("wrangler deployments status failed (exit 1): SENTINEL-STDERR"), { status: 1 })] });
+  assert.equal(await apply(failed), 0);
+  assert.match(failed.out(), /^w1-s5: deployed: unknown/m);
+  assert.equal(argvAndOutput(failed).includes("SENTINEL-STDERR"), false);
+  assert.ok(failed.out().includes(`w1-s5: rotated: JWT_ADMIN_SECRET (Nest preview, gogocash-admin-api-preview ${NEW})`));
+
+  const never = fakes({
+    deploymentsErrors: [Object.assign(new Error("wrangler deployments status failed (exit 1): [ERROR] The Worker gogocash-admin-api-preview has no deployments."), { status: 1 })],
+  });
+  assert.equal(await apply(never), 0);
+  assert.match(never.out(), /^w1-s5: deployed: none$/m);
+});
+
+test("A14: an identity read that fails prints the subcommand and the status only, and the check runs again", async () => {
+  const f = fakes({
+    deploymentsErrors: [null, Object.assign(new Error("wrangler deployments status failed (exit 1): SENTINEL-STDERR"), { status: 1 })],
+    answers: ["gogocash-admin-api-preview", "deployed", "deployed"],
+  });
+  assert.equal(await apply(f), 0);
+  assert.match(f.err(), /^w1-s5: identity: wrangler deployments status failed \(exit 1\)$/m);
+  assert.equal(argvAndOutput(f).includes("SENTINEL-STDERR"), false);
+  assert.equal(f.calls.prompts.length, 3, "confirm, the deploy prompt, and one re-check");
+});
+
+test("A15: a Keychain read that fails exits 4 before any Railway call", async () => {
+  const f = fakes({ keychainError: Object.assign(new Error("keychain read failed (exit 5)"), { code: "KEYCHAIN_FAILED" }) });
+  const error = await errorOf(() => apply(f, { railwayAuth: "keychain" }));
+  assert.equal(error?.exitCode, 4);
+  assert.equal(f.calls.exec.length, 0);
+});
+
+test("A16: rotated waits for Nest: a new deployment that is BUILDING and then SUCCESS exits 0, and the old SUCCESS deployment is not evidence", async () => {
+  const f = fakes({
+    nestPolls: [
+      { id: OLD_DEPLOY, status: "SUCCESS" },
+      { id: NEW_DEPLOY, status: "BUILDING" },
+      { id: NEW_DEPLOY, status: "SUCCESS" },
+    ],
+  });
+  assert.equal(await apply(f), 0);
+  assert.equal(f.calls.exec.filter((call) => call.args[0] === "status").length, 4, "the preflight and three polls");
+  assert.deepEqual(f.calls.pauses, [NEST_WAIT_MS, NEST_WAIT_MS]);
+  const text = f.out();
+  assert.ok(text.indexOf("w1-s5: nest deployment: BUILDING") >= 0);
+  assert.ok(text.indexOf("w1-s5: nest deployment: SUCCESS") > text.indexOf("w1-s5: nest deployment: BUILDING"));
+  assert.ok(text.indexOf("w1-s5: rotated:") > text.indexOf("w1-s5: nest deployment: SUCCESS"), "rotated prints after convergence");
+});
+
+test("A17: a new deployment that never converges exits 1 after 40 polls, and a poll that cannot be read is retried", async () => {
+  const stuck = fakes({ nestPolls: [{ id: NEW_DEPLOY, status: "BUILDING" }] });
+  const error = await errorOf(() => apply(stuck));
+  assert.equal(error?.exitCode, 1);
+  assert.match(error.message, /Nest has not gone live; the old secret is still accepted by Nest/);
+  assert.match(error.message, new RegExp(`did not converge within ${NEST_POLLS} polls`));
+  assert.equal(stuck.calls.exec.filter((call) => call.args[0] === "status").length, NEST_POLLS + 1, "the preflight and every poll");
+  assert.equal(stuck.calls.pauses.length, NEST_POLLS - 1, "no wait after the last poll");
+  assert.equal(stuck.out().includes("w1-s5: rotated:"), false);
+
+  const flaky = fakes({ nestPolls: ["unreadable", { id: NEW_DEPLOY, status: "SUCCESS" }] });
+  assert.equal(await apply(flaky), 0);
+});
+
+test("A18: railwayEnv drops every inherited Railway, Wrangler and Cloudflare key, and adds RAILWAY_TOKEN only when a token is given", () => {
+  const parent = { PATH: "/bin", HOME: "/home/x", RAILWAY_TOKEN: "t", RAILWAY_API_TOKEN: "t2", WRANGLER_LOG: "debug", CLOUDFLARE_API_TOKEN: "c" };
+  assert.deepEqual(railwayEnv(parent), { PATH: "/bin", HOME: "/home/x" });
+  assert.deepEqual(railwayEnv(parent, "tok"), { PATH: "/bin", HOME: "/home/x", RAILWAY_TOKEN: "tok" });
+});
+
+test("A19: railwayIdentityRule accepts the preview project, and refuses a keychain token that reaches a second environment", () => {
+  assert.equal(railwayIdentityRule(project(), { keychain: false }), null);
+  assert.equal(railwayIdentityRule(project(), { keychain: true }), null);
+  const reaches = {
+    ...project(),
+    environments: {
+      edges: [...project().environments.edges, { node: { id: RAILWAY_DENY.environment, name: "production", serviceInstances: { edges: [] } } }],
+    },
+  };
+  assert.equal(railwayIdentityRule(reaches, { keychain: false }), null);
+  assert.equal(railwayIdentityRule(reaches, { keychain: true }), "keychain token reaches more than the preview environment");
 });
 
 test("the wrangler env and the railway env carry exactly the scoping the kit promises", () => {

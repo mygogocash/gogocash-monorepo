@@ -157,3 +157,32 @@ test("B12: section 1 lists every section 0 non-goal of the design", () => {
     assert.ok(body.includes(item), item);
   }
 });
+
+test("B13: section 5 reads a FAIL by when it ran: the owner roles are missing before db --apply, and agent_preview is extra until F-S5-10 lands", () => {
+  const body = section(5);
+  for (const token of [
+    "`roles.sql` has not run",
+    "is a real failure",
+    "packages/db/test/role-diff-fixtures/preview-2026-10-07.json",
+    "extra_roles",
+    "extra_memberships",
+    "agent_preview",
+    "provider-roles.json",
+    "provider-roles.preview.json",
+    "--providers",
+    "F-S5-10",
+  ]) {
+    assert.ok(body.includes(token), token);
+  }
+  assert.equal(body.includes("expected preview result until F-S5-10"), false, "the old wording is gone");
+  assert.equal(body.includes("until F-S5-10 is decided. The preview has no providers file yet"), false, "the old reason is gone");
+});
+
+test("B14: section 8 waits for Nest's new deployment to be SUCCESS before smoke (a), and says rotated is the signal", () => {
+  const body = section(8);
+  const wait = body.indexOf("Nest's new deployment is SUCCESS");
+  assert.ok(wait >= 0, "the wait is named");
+  assert.ok(wait < body.indexOf("- (a)"), "the wait comes before smoke (a)");
+  assert.ok(body.includes("`rotated`"), "rotated is named as the signal");
+  assert.ok(body.includes("Nest has not gone live"), "the failure message is named");
+});

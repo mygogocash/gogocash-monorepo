@@ -14,7 +14,7 @@
 // Classification, guards, raw_body, writes, strategy, preconditions and
 // unverified can change without touching the block.
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -318,7 +318,21 @@ export function main(argv, io) {
   return 0;
 }
 
-if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+/**
+ * True when this file is the launched script. Both paths are resolved through
+ * symlinks, so a launch through a linked path (macOS /tmp, a linked checkout)
+ * still runs the CLI. A path that cannot be resolved is not the entry.
+ */
+function isLaunchedDirectly() {
+  if (process.argv[1] === undefined) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isLaunchedDirectly()) {
   process.exitCode = main(process.argv.slice(2), {
     out: (line) => console.log(line),
     err: (line) => console.error(line),

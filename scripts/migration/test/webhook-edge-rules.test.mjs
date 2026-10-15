@@ -2,8 +2,9 @@
 // Runners are none: the generator is pure except for the CLI's file reads and
 // writes, which these tests point at temp files.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -56,14 +57,6 @@ function captured() {
   };
 }
 
-/** The text between the BEGIN and END marker lines, as the drift test compares it. */
-function blockOf(doc) {
-  const begin = doc.indexOf(BEGIN);
-  const end = doc.indexOf(END);
-  assert.ok(begin >= 0 && end > begin, "the doc holds one BEGIN before one END");
-  return doc.slice(begin + BEGIN.length + 1, end);
-}
-
 /** The error code a build throws, or null; any other exception is rethrown. */
 function codeOf(run) {
   try {
@@ -78,7 +71,7 @@ function codeOf(run) {
 test("E1 drift: the committed doc block equals the block rendered from the committed manifest", () => {
   const doc = readFileSync(DOC_PATH, "utf8");
   const rules = edge.buildEdgeRules(COMMITTED, edge.EDGE_STEPS);
-  assert.equal(blockOf(doc), edge.renderBlock(rules));
+  assert.equal(edge.extractBlock(doc), edge.renderBlock(rules));
 });
 
 test("E2 coverage: each route is one table row per step, and each step has one clause per distinct path", () => {
@@ -153,6 +146,23 @@ test("E6 negatives: each validation code is raised for its fixture", () => {
   );
   const tooMany = manifest(Array.from({ length: 400 }, (_, index) => route("GET", `/r${index}`)));
   assert.equal(codeOf(() => edge.buildEdgeRules(tooMany)), "TOO_LONG");
+});
+
+test("E6 limit: the largest route count whose expressions fit EXPRESSION_LIMIT builds, and one more route is TOO_LONG", () => {
+  const routesOf = (count) => manifest(Array.from({ length: count }, (_, index) => route("GET", `/r${index}`)));
+  const fits = (count) => codeOf(() => edge.buildEdgeRules(routesOf(count))) === null;
+  let low = 1;
+  let high = 400;
+  assert.ok(fits(low), "one route fits");
+  assert.ok(!fits(high), "400 routes do not fit");
+  while (high - low > 1) {
+    const middle = (low + high) >> 1;
+    if (fits(middle)) low = middle;
+    else high = middle;
+  }
+  const rules = edge.buildEdgeRules(routesOf(low));
+  assert.ok(rules.steps.every((step) => step.length <= edge.EXPRESSION_LIMIT), "every expression is within the limit");
+  assert.equal(codeOf(() => edge.buildEdgeRules(routesOf(high))), "TOO_LONG");
 });
 
 test("E7 spliceBlock refuses missing, doubled or reversed markers and keeps a good splice stable", () => {
@@ -262,4 +272,24 @@ test("E12 projection: other manifest fields leave the block byte-identical, and 
 
   const projection = edge.routingProjection(COMMITTED);
   assert.equal(createHash("sha256").update(projection).digest("hex"), base.sourceSha256);
+});
+
+test("E13 entry: a launch through a symlink runs the CLI, so --check reports a current doc and exits 1 on a stale one", () => {
+  const dir = mkdtempSync(join(tmpdir(), "edge-link-"));
+  try {
+    const link = join(dir, "webhook-edge-rules-link.mjs");
+    symlinkSync(SOURCE_PATH, link);
+    const run = (args) => spawnSync(process.execPath, [link, ...args], { encoding: "utf8" });
+    const current = run(["--check", "--manifest", MANIFEST_PATH, "--doc", DOC_PATH]);
+    assert.equal(current.status, 0, current.stderr);
+    assert.match(current.stdout, /^webhook-edge-rules: doc block current$/m);
+
+    const doc = join(dir, "doc.md");
+    writeFileSync(doc, `# Temp\n\n${BEGIN}\nstale\n${END}\n`);
+    const stale = run(["--check", "--manifest", MANIFEST_PATH, "--doc", doc]);
+    assert.equal(stale.status, 1);
+    assert.match(stale.stderr, /doc block is stale/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

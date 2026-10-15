@@ -3,13 +3,15 @@
 // spawns the CLI: it calls main() in process.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync, readdirSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { SUBCOMMANDS, SQL_STEPS, PRECHECKS, READ_STEPS, WORKERS, D1_SCHEMAS, BRIDGE_SCHEMA_FILES, PlanError, bridgeObjects, buildPlan, psqlLine, renderPlan } from "../w1-s5/plan.mjs";
 import { classifyTransaction, stripSql } from "../w1-s5/sqltext.mjs";
+import { isEntryPoint } from "../../cloudflare-workers.mjs";
 import { main } from "../w1-s5-preview.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -218,4 +220,31 @@ test("P12: no SQL step file holds table DDL outside comments, and no w1-s5 test 
 
 test("the subcommand table names every subcommand in the design", () => {
   assert.deepEqual(SUBCOMMANDS, ["plan", "fingerprint", "db", "roles-diff", "hyperdrive-verify", "rotate"]);
+});
+
+test("P-entry: the CLI runs through isEntryPoint, so a launch through a symlink still runs it", () => {
+  const cli = join(ROOT, "scripts", "migration", "w1-s5-preview.mjs");
+  const source = readFileSync(cli, "utf8");
+  assert.match(source, /import \{[^}]*\bisEntryPoint\b[^}]*\} from "\.\.\/cloudflare-workers\.mjs";/);
+  assert.ok(source.includes("if (isEntryPoint(import.meta.url, process.argv[1])) {"), "the guard is isEntryPoint");
+  assert.equal(source.includes("resolve(process.argv[1]) === fileURLToPath"), false, "no bare path comparison");
+  const dir = mkdtempSync(join(tmpdir(), "w1-s5-entry-"));
+  try {
+    const link = join(dir, "w1-s5-preview-link.mjs");
+    symlinkSync(cli, link);
+    assert.equal(isEntryPoint(pathToFileURL(cli).href, link), true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("P-catch: an unexpected error in a subcommand exits 1 with a value-free FAIL line, and main never rejects", async () => {
+  const h = harness({
+    readFile: () => {
+      throw Object.assign(new Error(`cannot read ${SENTINEL}`), { code: "EIO" });
+    },
+  });
+  assert.equal(await main(["plan"], h.io, runnerSpies()), 1);
+  assert.match(h.stderr(), /^w1-s5: FAIL internal error \(EIO\)/m);
+  assert.ok(!h.stderr().includes(SENTINEL) && !h.stdout().includes(SENTINEL), "the thrown message is never printed");
 });

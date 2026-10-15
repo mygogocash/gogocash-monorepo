@@ -104,7 +104,11 @@ node scripts/migration/w1-s5-preview.mjs roles-diff --expect-target <fp> --out <
 
 It prints the result, the counts, and the role names that are missing or extra. The evidence files (`role-snapshot.json` and `role-diff.json`) are written once, with mode 0600, into a directory with mode 0700 that sits outside every checkout. An existing file is never overwritten.
 
-A FAIL that names `admin_fn_owner` and `public_fn_owner` as missing is the expected preview result until F-S5-10 is decided. The preview has no providers file yet, so the agent role's memberships do not match the production file.
+Read a FAIL by when the command ran:
+
+- Before `db --apply`, `admin_fn_owner` and `public_fn_owner` are missing, because `roles.sql` has not run yet. The committed 2026-10-07 fixture (`packages/db/test/role-diff-fixtures/preview-2026-10-07.json`) predates both roles, so it shows exactly that.
+- After `db --apply`, the post-check has proven that both owner roles exist. A FAIL that still names them as missing is a real failure. Investigate it before you record the ledger line.
+- Until F-S5-10 is decided and `packages/db/roles/provider-roles.preview.json` is added, the expected FAIL lists `agent_preview` under `extra_roles`, because the role is not in `packages/db/roles/provider-roles.json`. Any membership it holds is listed under `extra_memberships` in `role-diff.json`. After that, pass `--providers` with the preview file.
 
 ## 6. Hyperdrive, one config per Worker, caching disabled
 
@@ -155,9 +159,9 @@ node scripts/migration/w1-s5-preview.mjs rotate --dry-run
 node scripts/migration/w1-s5-preview.mjs rotate --apply --railway-auth keychain
 ```
 
-What it does, in order. `ROTATED` and `GENERATION_VARS` are both read from `apps/admin-api/env-parity.json`, and `ROTATED` must equal the one secret the registry lists. The Worker is uploaded with its commit tag. The founder deploys that version (see the [preview runbook section 2](../cloudflare-migration/preview-runbook.md#2-how-preview-versions-are-uploaded)), then identity is checked ([preview runbook identity](../cloudflare-migration/preview-runbook.md#identity-known-good-versions-and-rollback-p1-delivery)). Only then is Nest staged and redeployed. So the deploy of the Worker comes before Nest goes live, and every intermediate state fails closed.
+What it does, in order. `ROTATED` and `GENERATION_VARS` are both read from `apps/admin-api/env-parity.json`, and `ROTATED` must equal the one secret the registry lists. The Worker is uploaded with its commit tag. The founder deploys that version (see the [preview runbook section 2](../cloudflare-migration/preview-runbook.md#2-how-preview-versions-are-uploaded)), then identity is checked ([preview runbook identity](../cloudflare-migration/preview-runbook.md#identity-known-good-versions-and-rollback-p1-delivery)). Only then is Nest staged and redeployed. So the deploy of the Worker comes before Nest goes live, and every intermediate state fails closed. A redeploy that exits 0 is only accepted, so the new Nest deployment is then polled until it reaches SUCCESS (or SLEEPING). `rotated` prints only then. A new deployment that ends FAILED, CRASHED or REMOVED, or one that does not converge within ten minutes, exits 1 with `Nest has not gone live; the old secret is still accepted by Nest`.
 
-Smoke, after the rotation:
+Smoke, after the rotation. Before smoke (a), wait until Nest's new deployment is SUCCESS. `rotate` waits for it and prints `rotated` only then, so `rotated` is the signal to start. If it exits 1 with `Nest has not gone live`, the old secret still works on Nest: do not smoke, and fix the deployment first.
 
 - (a) A browser that was signed in before the rotation lands on sign-in. Nest answers 401 "Your admin session has expired. Please sign in again."
 - (b) A fresh sign-in works.

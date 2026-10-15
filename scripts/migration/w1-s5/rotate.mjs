@@ -16,8 +16,8 @@ import {
 } from "../../../scripts/cloudflare-workers.mjs";
 import { readDeploymentState, validateDeploymentIdentity } from "../../../scripts/cloudflare-deployment-identity.mjs";
 
-export const WORKER = "gogocash-admin-api-preview";
-export const SECRET = "JWT_ADMIN_SECRET";
+const WORKER = "gogocash-admin-api-preview";
+const SECRET = "JWT_ADMIN_SECRET";
 
 /** The preview Nest service, by the ids the S5 kit pins (railway-apply-secrets.sh). */
 export const RAILWAY_PREVIEW = Object.freeze({
@@ -47,6 +47,111 @@ export class RotateError extends Error {
     this.name = "RotateError";
     this.exitCode = exitCode;
   }
+}
+
+// Nest's new deployment is polled 40 times, 15 seconds apart (ten minutes). The states are the ones
+// railway-deployment-identity.mjs uses: SUCCESS and SLEEPING are live, and the three below never go live.
+const NEST_POLLS = 40;
+const NEST_POLL_MS = 15000;
+const NEST_LIVE = new Set(["SUCCESS", "SLEEPING"]);
+const NEST_DEAD = new Set(["FAILED", "CRASHED", "REMOVED"]);
+
+/** A railway child that could not start. It takes the branch of a child that exited non-zero. */
+const NOT_RUN = Object.freeze({ status: null, signal: null, timedOut: false, stdout: "", stderr: "" });
+
+const exitOf = (error) => (Number.isInteger(error?.status) ? String(error.status) : "unknown");
+const childExit = (child) => (child.timedOut ? "timeout" : (child.status ?? "unknown"));
+
+/**
+ * A wrangler read that must succeed. Its message names the subcommand and the exit status only:
+ * the runner's stderr is never printed (design 2.8).
+ */
+function mustRead(run, args) {
+  try {
+    return run(args);
+  } catch (error) {
+    throw new RotateError(4, `wrangler ${args[0]} ${args[1]} failed (exit ${exitOf(error)})`);
+  }
+}
+
+/** The deployed line. It is information only: a failed read prints unknown and the run goes on. */
+function deployedLine(wrangler) {
+  let deployed;
+  try {
+    deployed = JSON.parse(wrangler(["deployments", "status", "--name", WORKER, "--json"]));
+  } catch (error) {
+    if (/has no deployments/.test(String(error?.message ?? ""))) return "w1-s5: deployed: none";
+    return "w1-s5: deployed: unknown (information only; wrangler deployments status did not succeed)";
+  }
+  const live = Array.isArray(deployed?.versions) ? deployed.versions : [];
+  return live.length === 0
+    ? "w1-s5: deployed: none"
+    : `w1-s5: deployed: ${live.map((entry) => `${entry.version_id}@${entry.percentage}%`).join(", ")}`;
+}
+
+/**
+ * One identity check of the Worker: its one version at 100% under the expected tag. Returns the identity,
+ * or the message to print. A failed read prints its subcommand and status; a failed check prints its own
+ * message, which never names a value.
+ */
+function checkWorkerIdentity(wrangler, { versionId, tag }) {
+  let state;
+  try {
+    state = readDeploymentState({ worker: WORKER, run: (args) => mustRead(wrangler, args) });
+  } catch (error) {
+    return { identity: null, message: error instanceof RotateError ? error.message : "the deployment state could not be read" };
+  }
+  try {
+    const identity = validateDeploymentIdentity(state, { worker: WORKER, lane: "preview", expectedSha: tag, expectedVersionId: versionId });
+    return { identity, message: null };
+  } catch (error) {
+    return { identity: null, message: error.message };
+  }
+}
+
+/** The preview API instance in the preview environment of a `railway status --json` payload, or null. */
+function previewInstance(project) {
+  const environment = (project?.environments?.edges ?? [])
+    .map((edge) => edge?.node)
+    .find((node) => node?.id === RAILWAY_PREVIEW.environment);
+  return (environment?.serviceInstances?.edges ?? []).map((edge) => edge?.node).find((node) => node?.serviceId === RAILWAY_PREVIEW.service) ?? null;
+}
+
+/** Nest's latest deployment now, or null when the read fails or shows none. A failed read is a retry, not a verdict. */
+function readNestDeployment(railway) {
+  const child = railway(["status", "--project", RAILWAY_PREVIEW.project, "--environment", RAILWAY_PREVIEW.environment, "--json"]);
+  if (child.timedOut || child.status !== 0) return null;
+  let project;
+  try {
+    project = JSON.parse(child.stdout);
+  } catch {
+    return null;
+  }
+  const deployment = previewInstance(project)?.latestDeployment;
+  if (deployment === null || typeof deployment !== "object" || typeof deployment.id !== "string") return null;
+  return { id: deployment.id, status: typeof deployment.status === "string" ? deployment.status : "pending" };
+}
+
+/**
+ * Waits until Nest's new deployment is live. The baseline is the deployment that was latest before the
+ * redeploy, so a deployment with that id is history, not evidence. Resolves to null once the new
+ * deployment is live, or to the reason it is not.
+ */
+async function awaitNestLive({ railway, baseline, io, pause }) {
+  let shown = null;
+  for (let poll = 1; poll <= NEST_POLLS; poll += 1) {
+    const seen = readNestDeployment(railway);
+    if (seen !== null && seen.id !== baseline) {
+      if (seen.status !== shown) {
+        io.out(`w1-s5: nest deployment: ${seen.status}`);
+        shown = seen.status;
+      }
+      if (NEST_LIVE.has(seen.status)) return null;
+      if (NEST_DEAD.has(seen.status)) return `the new deployment ended ${seen.status}`;
+    }
+    if (poll < NEST_POLLS) await pause(NEST_POLL_MS);
+  }
+  return `the new deployment did not converge within ${NEST_POLLS} polls`;
 }
 
 /**
@@ -162,7 +267,7 @@ function dryRun(io, contract) {
     `w1-s5: secret: ${SECRET} (rotated: ${contract.rotated.join(", ")}; generation vars left alone: ${contract.generationVars.join(", ")})`,
     `w1-s5: target 1: Worker ${WORKER} (uploaded tagged, then deployed by the founder)`,
     `w1-s5: target 2: Nest preview service ${RAILWAY_PREVIEW.serviceName} (project ${RAILWAY_PREVIEW.projectName}, environment ${RAILWAY_PREVIEW.environmentName})`,
-    "w1-s5: order: 1 Worker upload, 2 founder Worker deploy, 3 identity check, 4 Nest variable staged, 5 Nest redeploy",
+    "w1-s5: order: 1 Worker upload, 2 founder Worker deploy, 3 identity check, 4 Nest variable staged, 5 Nest redeploy, 6 wait until Nest's new deployment is SUCCESS",
     "w1-s5: auth A: --railway-auth login (a fresh railway login, then railway logout after)",
     "w1-s5: auth B: --railway-auth keychain (the W-3 preview token, given to the railway child only)",
     "w1-s5: hazards: any token of either side is refused by the other once it rotates; a Worker rollback across this rotation restores the old secret; a Railway rollback is unverified, so never roll Nest back across it",
@@ -198,6 +303,9 @@ export async function runRotate({ apply, railwayAuth, io, runners, contract }) {
       if (error?.code === "KEYCHAIN_NOT_FOUND") {
         throw new RotateError(4, `Keychain item not found: ${KEYCHAIN_RAILWAY.service} / ${KEYCHAIN_RAILWAY.account}`);
       }
+      if (error?.code === "KEYCHAIN_FAILED") {
+        throw new RotateError(4, `Keychain read failed for ${KEYCHAIN_RAILWAY.service} / ${KEYCHAIN_RAILWAY.account}`);
+      }
       throw error;
     }
   }
@@ -205,17 +313,28 @@ export async function runRotate({ apply, railwayAuth, io, runners, contract }) {
     assertNoDenyId(args);
     return runners.exec("railway", args, { env: railwayEnv(env, token), ...extra });
   };
+  // A child that cannot start is a failed child, so its failure takes the usual recovery branch.
+  const railwayChild = (args, extra = {}) => {
+    try {
+      return railway(args, extra);
+    } catch (error) {
+      if (error instanceof RotateError) throw error;
+      return NOT_RUN;
+    }
+  };
 
-  const status = railway(["status", "--project", RAILWAY_PREVIEW.project, "--environment", RAILWAY_PREVIEW.environment, "--json"]);
+  const status = railwayChild(["status", "--project", RAILWAY_PREVIEW.project, "--environment", RAILWAY_PREVIEW.environment, "--json"]);
   if (status.timedOut || status.status !== 0) {
-    throw new RotateError(4, `railway status failed (exit ${status.timedOut ? "timeout" : status.status}); run railway status yourself to see why`);
+    throw new RotateError(4, `railway status failed (exit ${childExit(status)}); run railway status yourself to see why`);
   }
   const project = parseJson(status.stdout, 4, "railway status printed no JSON; nothing ran");
   const rule = railwayIdentityRule(project, { keychain: railwayAuth === "keychain" });
   if (rule !== null) throw new RotateError(2, `Railway identity refused: ${rule}`);
+  // The deployment that is latest before the redeploy. The wait after it ignores this id.
+  const baseline = previewInstance(project)?.latestDeployment?.id ?? null;
 
   const wrangler = runners.wrangler;
-  const versions = parseJson(wrangler(["versions", "list", "--name", WORKER, "--json"]), 4, "versions list printed no JSON");
+  const versions = parseJson(mustRead(wrangler, ["versions", "list", "--name", WORKER, "--json"]), 4, "versions list printed no JSON");
   if (!Array.isArray(versions) || versions.length === 0) {
     throw new RotateError(4, "no uploaded version: make a tagged upload first (preview-runbook §2)");
   }
@@ -226,22 +345,16 @@ export async function runRotate({ apply, railwayAuth, io, runners, contract }) {
   }
   io.out(`w1-s5: base_version: ${base.id} tag=${tag}`);
 
-  const deployed = parseJson(wrangler(["deployments", "status", "--name", WORKER, "--json"]), 4, "deployments status printed no JSON");
-  const live = Array.isArray(deployed?.versions) ? deployed.versions : [];
-  io.out(
-    live.length === 0
-      ? "w1-s5: deployed: none"
-      : `w1-s5: deployed: ${live.map((entry) => `${entry.version_id}@${entry.percentage}%`).join(", ")}`,
-  );
+  io.out(deployedLine(wrangler));
 
   io.out(`w1-s5: plan: rotate ${SECRET} on Nest preview (${RAILWAY_PREVIEW.serviceName}) and on the Worker ${WORKER}`);
   const answer = await io.readLine(`type ${WORKER} to rotate ${SECRET} on Nest preview and the Worker: `, 300000);
   if (answer !== WORKER) throw new RotateError(2, "not confirmed; nothing changed");
 
-  return writeRotation({ io, env, runners, railway, wrangler, base, tag, accountId });
+  return writeRotation({ io, env, runners, railway: railwayChild, wrangler, base, tag, accountId, baseline });
 }
 
-async function writeRotation({ io, env, runners, railway, wrangler, tag, accountId }) {
+async function writeRotation({ io, env, runners, railway, wrangler, tag, accountId, baseline }) {
   const value = newSecret(io.random);
   const message = `w1-s5 rotate ${new Date(io.now()).toISOString().slice(0, 10)}`;
   let upload;
@@ -270,11 +383,10 @@ async function writeRotation({ io, env, runners, railway, wrangler, tag, account
 
   let identity = null;
   for (let attempt = 1; attempt <= 3 && identity === null; attempt += 1) {
-    try {
-      const state = readDeploymentState({ worker: WORKER, run: wrangler });
-      identity = validateDeploymentIdentity(state, { worker: WORKER, lane: "preview", expectedSha: tag, expectedVersionId: versionId });
-    } catch (error) {
-      io.err(`w1-s5: identity: ${error.message}`);
+    const check = checkWorkerIdentity(wrangler, { versionId, tag });
+    identity = check.identity;
+    if (identity === null) {
+      io.err(`w1-s5: identity: ${check.message}`);
       if (attempt < 3) {
         const again = await io.readLine("deployed to re-check, or abort: ", 1800000);
         if (again !== "deployed") break;
@@ -292,6 +404,12 @@ async function writeRotation({ io, env, runners, railway, wrangler, tag, account
   const live = railway(["redeploy", "--project", RAILWAY_PREVIEW.project, "--environment", RAILWAY_PREVIEW.environment, "--service", RAILWAY_PREVIEW.service, "--yes"]);
   if (live.timedOut || live.status !== 0) {
     throw new RotateError(1, "the new value is staged on Nest, not live; any Nest deploy applies it; redeploy gogocash-api-preview now or re-run rotate");
+  }
+
+  // A redeploy that exits 0 has only been accepted. The new deployment must go live before anything is reported.
+  const notLive = await awaitNestLive({ railway, baseline, io, pause: runners.sleep });
+  if (notLive !== null) {
+    throw new RotateError(1, `Nest has not gone live; the old secret is still accepted by Nest (${notLive}); fix the gogocash-api-preview deployment, then redeploy it, or re-run rotate`);
   }
 
   io.out(`w1-s5: rotated: ${SECRET} (Nest preview, ${WORKER} ${versionId})`);

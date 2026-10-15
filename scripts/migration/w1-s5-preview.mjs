@@ -9,7 +9,6 @@
 // the form `w1-s5: <key>: <value>`. Nothing echoes an argument except a flag
 // that matches ^--[a-z-]+$.
 import { join, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { PlanError, REPO_ROOT, SUBCOMMANDS, buildPlan, readRepoFile, renderPlan } from "./w1-s5/plan.mjs";
 import { SqlTextError } from "./w1-s5/sqltext.mjs";
@@ -18,7 +17,7 @@ import * as defaultRunners from "./w1-s5/runners.mjs";
 import { runDb, runRolesDiff } from "./w1-s5/db.mjs";
 import { HYPERDRIVE_SPECS, HyperdriveError, verifyHyperdriveConfig } from "./w1-s5/hyperdrive.mjs";
 import { RotateError, loadContract, runRotate, wranglerEnv } from "./w1-s5/rotate.mjs";
-import { createWranglerRunner } from "../cloudflare-workers.mjs";
+import { createWranglerRunner, isEntryPoint } from "../cloudflare-workers.mjs";
 import { randomBytes } from "node:crypto";
 import { createInterface } from "node:readline";
 import { insideAny, realPathOf, repositoryRootIdentities } from "./lib/out-path.mjs";
@@ -42,7 +41,7 @@ const FLAGS = Object.freeze({
   rotate: { value: ["--railway-auth"], bool: ["--dry-run", "--apply"] },
 });
 
-export class Refusal extends Error {
+class Refusal extends Error {
   constructor(message) {
     super(message);
     this.name = "Refusal";
@@ -54,7 +53,7 @@ function unknownFlag(token) {
 }
 
 /** Parses argv after the refusals that need no parse. Throws Refusal on any violation. */
-export function parseArgv(argv, env = {}) {
+function parseArgv(argv, env = {}) {
   if (env.NODE_TLS_REJECT_UNAUTHORIZED === "0") throw new Refusal("NODE_TLS_REJECT_UNAUTHORIZED=0 is refused");
   for (const token of argv) {
     if (PRODUCTION.test(token)) throw new Refusal("production names are refused");
@@ -366,19 +365,8 @@ const processIo = () => ({
   readLine: readLineWithTimeout,
 });
 
-/** The CLI's entry. Resolves to the exit code; the caller sets it. */
-export async function main(argv, io = processIo(), runners = {}) {
-  let parsed;
-  try {
-    parsed = parseArgv(argv, io.env ?? {});
-  } catch (error) {
-    if (error instanceof Refusal) {
-      io.err(`w1-s5: refused: ${error.message}`);
-      return 2;
-    }
-    throw error;
-  }
-  const resolved = { ...defaultRunners, ...runners };
+/** Runs the parsed subcommand. Each one resolves to its exit code. */
+async function dispatch(parsed, io, resolved) {
   if (parsed.subcommand === "plan") return runPlan(parsed, io);
   if (parsed.subcommand === "fingerprint") return runFingerprint(parsed, io, resolved);
   if (parsed.subcommand === "db") return runDbCommand(parsed, io, resolved);
@@ -389,6 +377,28 @@ export async function main(argv, io = processIo(), runners = {}) {
   return 2;
 }
 
-if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+/**
+ * The CLI's entry. Resolves to the exit code; the caller sets it. A refusal exits 2.
+ * An error that no subcommand maps to an exit code prints its code only, never its
+ * message, and exits 1, so no stack trace or runner text reaches the terminal.
+ */
+export async function main(argv, io = processIo(), runners = {}) {
+  try {
+    const parsed = parseArgv(argv, io.env ?? {});
+    const resolved = { ...defaultRunners, ...runners };
+    return await dispatch(parsed, io, resolved);
+  } catch (error) {
+    if (error instanceof Refusal) {
+      io.err(`w1-s5: refused: ${error.message}`);
+      return 2;
+    }
+    io.err(
+      `w1-s5: FAIL internal error (${safeCode(error)}); the run stopped, so read the output above before any re-run`,
+    );
+    return 1;
+  }
+}
+
+if (isEntryPoint(import.meta.url, process.argv[1])) {
   process.exitCode = await main(process.argv.slice(2));
 }
