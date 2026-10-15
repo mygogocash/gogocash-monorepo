@@ -1,0 +1,52 @@
+{
+  "schema": "gogocash-preview-bootstrap/v1",
+  "target": {
+    "logicalDatabase": "gogocash-preview",
+    "branch": "main",
+    "physicalDatabase": "postgres",
+    "host": "aws-ap-southeast-1-2.pg.psdb.cloud",
+    "port": 5432,
+    "branchSuffix": "k660wozwfvzq"
+  },
+  "principals": {
+    "owner": {
+      "connectionUsername": "PENDING",
+      "sessionUser": "PENDING",
+      "executionRole": "PENDING"
+    },
+    "loader": {
+      "connectionUsername": "PENDING",
+      "sessionUser": "PENDING",
+      "executionRole": "etl_loader"
+    },
+    "verifier": {
+      "connectionUsername": "PENDING",
+      "sessionUser": "PENDING",
+      "executionRole": "verify_ro"
+    }
+  },
+  "archive": {
+    "key": "PENDING",
+    "sha256": "PENDING",
+    "metaSha256": "PENDING",
+    "provenanceStepId": "PENDING",
+    "dataClass": "synthetic",
+    "storage": {
+      "accountId": "PENDING",
+      "bucket": "PENDING"
+    }
+  },
+  "register": {
+    "path": "docs/migration/disposition-register.json",
+    "sha256": "01c6ba38998f391165d7103dfb148e18945175934f4de2af878535fbf819e81e",
+    "status": "any"
+  },
+  "load": {
+    "scope": "all",
+    "oplogMode": "PENDING"
+  },
+  "recovery": {
+    "procedure": "stop-close-regrant-review",
+    "acknowledged": false
+  }
+}

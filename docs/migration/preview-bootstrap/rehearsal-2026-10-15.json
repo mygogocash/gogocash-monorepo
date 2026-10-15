@@ -1,0 +1,32 @@
+{
+  "recordedAt": "2026-10-15T14:20:00Z",
+  "sourceCommit": "2a5d20a0c4944f1ebc2e89661223395f9e98f336",
+  "workingTreeUncommitted": true,
+  "baseImage": "sha256:37d8d5de7fa2d37c54fd21edbf1b241c638b6f7f9d8b0d459c389368e0e77a4f",
+  "wrapperImageUsed": "sha256:bb45e4f8ad736429bcb71b0463f4bf47d61adf0af28472c91fd1710bdb9a4cf1",
+  "postgresImage": "postgres:18.6@sha256:6737476511d43c91c7cee9aa027b5d30458b7ed0f3af663ff8715c14ce4355b6",
+  "scope": "isolated-synthetic-pg18-unix-socket",
+  "status": "PASS",
+  "serverVersion": 180006,
+  "psqlVersion": "psql (PostgreSQL) 18.6 (Ubuntu 18.6-1.pgdg24.04+2)",
+  "networkMode": "none",
+  "publishedPorts": [],
+  "ownerSuperuser": false,
+  "ownerCreateRole": true,
+  "sourceFixture": "archiveOf(cleanDocs(), {oplog: []})",
+  "sourceApplicationDatabase": "gogocash",
+  "incompatibleFixtureRefusedByPreviewMetadataGate": true,
+  "cases": [
+    {"database":"postgres","injection":null,"loaded":true,"verified":true,"closed":true,"deferredUniques":true,"primary":null,"cleanupFailures":[]},
+    {"database":"bootstrap_failure_open","injection":"after-open","loaded":false,"verified":false,"closed":true,"deferredUniques":false,"primary":"INJECTED_AFTER_OPEN","cleanupFailures":[]},
+    {"database":"bootstrap_failure_load","injection":"after-load","loaded":true,"verified":false,"closed":true,"deferredUniques":true,"primary":"INJECTED_AFTER_LOAD","cleanupFailures":[]}
+  ],
+  "providerTls": "NOT_TESTED",
+  "providerRouting": "NOT_TESTED",
+  "bootstrapExecute": "NOT_RUN",
+  "previewDatabaseTouched": false,
+  "credentialChanges": false,
+  "dispatch": false,
+  "deployment": false,
+  "authority": "NONE"
+}

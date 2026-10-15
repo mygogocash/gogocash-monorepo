@@ -388,6 +388,9 @@ jobs:
               # #3014: the D4-P run-runbook and checklist pin tests.
               - 'docs/migration/d4p-run-runbook.md'
               - 'docs/migration/d4p-preview-checklist.md'
+              # Manual preview bootstrap policy/runtime and shell contracts.
+              - '.depot/workflows/preview-bootstrap.yml'
+              - 'docs/migration/preview-bootstrap/**'
               # W1 S5 kit and P1 step 6 edge rules: inputs their tests read.
               - 'docs/migration/inbound-manifest.json'
               - 'docs/migration/webhook-edge-rules.md'
