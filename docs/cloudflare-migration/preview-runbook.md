@@ -35,9 +35,10 @@ Status on 2026-10-10: steps 1–3 are done (#3425, #3428). Step 4 found 27 Worke
 
 **Telemetry (P1 item 7).** A Worker's Workers Logs, Traces, Logpush and Tail Worker policy is its `telemetry` entry in `infra/cloudflare/workers.json`. Each config must declare `observability`, `logpush`, `tail_consumers` and `streaming_tail_consumers` explicitly, equal to that entry (`scripts/cloudflare-config.test.mjs`). Checked against wrangler 4.146.0:
 - `observability` and `logpush` never travel with an upload. Only a `versions deploy` that loads the config (`--config`), or the dashboard, sets them.
-- `tail_consumers` travel with each uploaded version and apply when that version is deployed.
+- `tail_consumers` travel with each uploaded version and apply when that version is deployed. All seven configs declare `tail_consumers: []`, so the first upload after this policy merged sends an empty list.
 - Streaming tail consumers change only through a config-loading deploy or the dashboard.
-- A `versions deploy` without `--config` changes none of the four settings.
+- A `versions deploy` without `--config` PATCHes none of the four settings. The deployed version still applies the `tail_consumers` it was uploaded with, so an uploaded `[]` can remove a Tail Worker attached in the dashboard. Wrangler's upload notice says that changes to `logpush` and `tail_consumers` take effect after the next `versions deploy`.
+- **Gate 2, founder.** Before any `versions deploy` that moves traffic to a version uploaded after this policy merged, and before any deploy that loads `--config`, record in a ledger entry under `docs/migration/ledger/entries/` what the dashboard shows for that Worker: Workers Logs (invocation logs included), Traces and Issues; its Logpush flag and any account Logpush job on `workers_trace_events`; and its Tail Workers and streaming tail consumers. Read the same settings again after the deploy. Agents cannot read Cloudflare, so this step is the founder's.
 
 **Later, a CI token, once a preview-only Cloudflare account exists:**
 

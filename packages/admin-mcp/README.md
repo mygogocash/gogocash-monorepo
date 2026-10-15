@@ -64,7 +64,7 @@ The preview API host runs the gateway Worker (`infra/cloudflare/gateway`). A Wor
 1. Zero Trust → Access → Applications → **SaaS** → **OIDC**.
    - Redirect URL: `https://mcp-admin-preview.gogocash.co/callback`
    - Policy: allowlisted operator emails only.
-2. Upload and deploy (founder, Gate 2). **Blocked until the custom domain moves out of `wrangler.jsonc`**: [preview runbook §2](../../docs/cloudflare-migration/preview-runbook.md#2-how-preview-versions-are-uploaded) rule 3 allows no route in an uploaded config. Run from the repository root, on a `main` commit that passed the runbook's local verify checks, with the wrangler pinned in `infra/cloudflare/package.json` (never `npx wrangler@…`):
+2. Upload and deploy (founder, Gate 2). **Blocked until the custom domain moves out of `wrangler.jsonc`**: [preview runbook §2](../../docs/cloudflare-migration/preview-runbook.md#2-how-preview-versions-are-uploaded) rule 3 allows no route in an uploaded config. Before the deploy below, record this Worker's dashboard telemetry (Workers Logs, Traces, Issues, Logpush and Tail Workers) in a ledger entry, as the runbook's telemetry step requires (Gate 2). Run from the repository root, on a `main` commit that passed the runbook's local verify checks, with the wrangler pinned in `infra/cloudflare/package.json` (never `npx wrangler@…`):
 
 ```bash
 # The same login reaches another account, so pin the GoGoCash account id.
