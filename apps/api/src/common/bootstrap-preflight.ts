@@ -20,6 +20,10 @@ import {
   describePlatformIdentity,
 } from './platform-identity';
 import { assertNestProcessRole, type NestEntryPoint } from './process-role';
+import {
+  assertLegacyWriteFence,
+  describeLegacyWriteFence,
+} from './migration-write-fence';
 
 /**
  * Shared safety prologue for BOTH entry points: src/main.ts (HTTP) and
@@ -48,6 +52,10 @@ export function runBootstrapPreflight(entryPoint: NestEntryPoint): {
   // process must have the legacy crons and the Telegram poller off, and a
   // worker that owns the crons must have an owner name. Inert while unset.
   assertNestProcessRole(entryPoint);
+  // Migration P1 step 5: a driver write fence that names a non-W1 collection,
+  // a list without a mode or a misspelt mode refuses to boot, before any audit
+  // line. Inert while LEGACY_WRITE_FENCE and LEGACY_WRITE_FENCE_MODE are unset.
+  assertLegacyWriteFence();
   // Single-owner audit line: which of the shared-DB singleton resources this
   // instance holds (see scheduler-ownership.ts). Must stay one greppable line.
   Logger.log(describeSchedulerOwnership(), 'Bootstrap');
@@ -62,6 +70,9 @@ export function runBootstrapPreflight(entryPoint: NestEntryPoint): {
   // platform-neutral name is set, so Railway's boot logs stay as they were.
   const platformIdentity = describePlatformIdentity();
   if (platformIdentity) Logger.log(platformIdentity, 'Bootstrap');
+  // The driver write fence's mode and collections, logged only when configured.
+  const writeFence = describeLegacyWriteFence();
+  if (writeFence) Logger.log(writeFence, 'Bootstrap');
   const posthogLogger = resolveNestLoggerForPostHog();
   return posthogLogger ? { logger: posthogLogger } : {};
 }

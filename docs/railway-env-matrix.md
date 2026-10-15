@@ -488,6 +488,31 @@ DEPLOY_REVISION=<the same SHA>
 SCHEDULER_OWNER_NAME=gogocash-nest-worker-preview
 ```
 
+**Driver write fence (`LEGACY_WRITE_FENCE` and `LEGACY_WRITE_FENCE_MODE`).** Built and off by
+default. With both unset nothing changes: no driver method is wrapped, no line is logged, and the
+W1 boot writers write as before. `LEGACY_WRITE_FENCE` lists the `app_config` collections to fence,
+comma-separated, by exact name. Only the fifteen W1 collections in `FENCEABLE_COLLECTIONS`
+(`apps/api/src/common/migration-write-fence.ts`) are accepted. `LEGACY_WRITE_FENCE_MODE` is the
+literal `report` (log each write to a fenced collection and let it through), `enforce` (refuse it
+before anything is sent, so the request answers 500), or `off` (install nothing; a listed boot
+writer still tolerates a Mongo code 13 refusal on `admin_regions`). Each of these refuses to start:
+a list without a mode, a mode without a list, any other spelling of the mode, and a collection
+name outside the fifteen. The refusal echoes only collection-shaped names. Turning either variable
+on is a founder decision (Gate 2). Set it on every service that runs the API or worker image,
+because each process installs its own fence.
+
+Two boot lines confirm it on each service. The preflight logs
+`write-fence mode=<off|report|enforce> collections=<sorted list, or none>` whenever either variable
+is set. The connection factory logs `write-fence installed mode=<report|enforce> collections=<list>`
+when it puts the fence on the driver, and that line shows the fence is live. Under `enforce` the
+four gated boot writers also log `write-fence boot-writer skipped`. A script that loads AppModule
+and is started with an invalid value is different, because the preflight does not run there.
+@nestjs/mongoose retries the connection about nine times over roughly 24 seconds, logging
+`Unable to connect to the database.` each time, and a script that only sets `process.exitCode` can
+stay running until it is stopped.
+
+**Changing the mode after it is on.** Until the switch transaction commits, the abort state is `report` with the collection list kept. Unsetting both variables is not an abort while a G6 role fence still covers `admin_regions`: AdminScope then makes four attempts, each refused, and fails boot. After the switch commits, keep `enforce`: `report` or unset lets Nest write to the Mongo copy that the reverse mirror owns. The full abort steps are in the kill-switch register (`knowledge/delivery/kill-switches.md`).
+
 ### Quest auto-close gate (RUNTIME-LAZY)
 
 ```bash

@@ -339,7 +339,10 @@ describe('AppModule Mongo connection identity (#3015 S1)', () => {
    * copy of app.module with forRoot spied (calling through) and the given env.
    * No connection opens: the providers are never built.
    */
-  function forRootCallsWith(env: IdentityEnv): unknown[][] {
+  function forRootCallsWith(env: IdentityEnv): {
+    calls: unknown[][];
+    factory: unknown;
+  } {
     const saved = new Map<string, string | undefined>();
     for (const key of IDENTITY_ENV_KEYS) {
       saved.set(key, process.env[key]);
@@ -349,6 +352,7 @@ describe('AppModule Mongo connection identity (#3015 S1)', () => {
     }
     try {
       let calls: unknown[][] = [];
+      let factory: unknown;
       jest.isolateModules(() => {
         // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.isolateModules() needs require
         const isolated = require('@nestjs/mongoose');
@@ -357,11 +361,16 @@ describe('AppModule Mongo connection identity (#3015 S1)', () => {
           // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.isolateModules() needs require
           require('./app.module');
           calls = spy.mock.calls.map((call) => [...call]);
+          // Read from the same isolated registry as app.module, so the
+          // function is the very object forRoot was given.
+          // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.isolateModules() needs require
+          factory =
+            require('./common/migration-write-fence').legacyWriteFenceConnectionFactory;
         } finally {
           spy.mockRestore();
         }
       });
-      return calls;
+      return { calls, factory };
     } finally {
       for (const [key, value] of saved) {
         if (value === undefined) delete process.env[key];
@@ -371,22 +380,31 @@ describe('AppModule Mongo connection identity (#3015 S1)', () => {
   }
 
   it('announces the Railway service name as the driver appName, keeping lazyConnection', () => {
-    expect(
-      forRootCallsWith({
-        MONGO_URI: URI,
-        RAILWAY_SERVICE_NAME: 'gogocash-worker',
-      }),
-    ).toEqual([[URI, { lazyConnection: true, appName: 'gogocash-worker' }]]);
+    const { calls, factory } = forRootCallsWith({
+      MONGO_URI: URI,
+      RAILWAY_SERVICE_NAME: 'gogocash-worker',
+    });
+    expect(calls).toEqual([
+      [
+        URI,
+        {
+          lazyConnection: true,
+          appName: 'gogocash-worker',
+          connectionFactory: factory,
+        },
+      ],
+    ]);
   });
 
   it('lets an appName already in MONGO_URI win by setting no option', () => {
     const uri = `${URI}?appName=from-uri`;
-    expect(
-      forRootCallsWith({
-        MONGO_URI: uri,
-        MONGO_APP_NAME: 'from-env',
-        RAILWAY_SERVICE_NAME: 'gogocash-api',
-      }),
-    ).toEqual([[uri, { lazyConnection: true }]]);
+    const { calls, factory } = forRootCallsWith({
+      MONGO_URI: uri,
+      MONGO_APP_NAME: 'from-env',
+      RAILWAY_SERVICE_NAME: 'gogocash-api',
+    });
+    expect(calls).toEqual([
+      [uri, { lazyConnection: true, connectionFactory: factory }],
+    ]);
   });
 });

@@ -23,6 +23,7 @@ import type { AdminActor } from '../admin/activity/admin-activity.actor';
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
 import { SEA_ADMIN_REGION } from '../admin/scope/admin-geo-scope';
 import { AdminRegion } from '../admin/scope/admin-region.schema';
+import { skipFencedBootWrite } from '../common/migration-write-fence.boot-writers';
 import { CreateCountryDto } from './dto/create-country.dto';
 import { CountryEntry, type CountryDocument } from './schemas/country.schema';
 
@@ -75,6 +76,13 @@ export class CountriesService implements OnApplicationBootstrap {
    * is not undone. Does not launch accounts or unpause payouts.
    */
   async seedCompiledCountries(): Promise<void> {
+    if (
+      skipFencedBootWrite(
+        'countries/countries.service.ts#CountriesService.onApplicationBootstrap',
+      )
+    ) {
+      return;
+    }
     try {
       const updatedAt = new Date();
       const seed = buildIso3166CountrySeed();

@@ -2,6 +2,7 @@ import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 
+import { skipFencedBootWrite } from '../common/migration-write-fence.boot-writers';
 import { LandingRailConfig } from './schemas/landing-rail-config.schema';
 
 export const LANDING_RAIL_MARKET_INDEX_NAME = 'uniq_railid_market';
@@ -37,16 +38,24 @@ export class LandingRailMarketIndexReporter implements OnApplicationBootstrap {
     try {
       const collection = this.landingRailConfigModel.collection;
       const dbName = this.landingRailConfigModel.db.name;
-      await collection.updateMany(
-        {
-          $or: [
-            { market: { $exists: false } },
-            { market: null },
-            { market: '' },
-          ],
-        },
-        { $set: { market: 'TH' } },
-      );
+      // Only the market backfill is a write the fence can refuse; the index
+      // checks below are DDL, which the fence leaves to founder flag F2.
+      if (
+        !skipFencedBootWrite(
+          'offer/landing-rail-market-index.reporter.ts#LandingRailMarketIndexReporter.onApplicationBootstrap',
+        )
+      ) {
+        await collection.updateMany(
+          {
+            $or: [
+              { market: { $exists: false } },
+              { market: null },
+              { market: '' },
+            ],
+          },
+          { $set: { market: 'TH' } },
+        );
+      }
 
       const indexes = await collection.indexes();
       const legacy = indexes.find(

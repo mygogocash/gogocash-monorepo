@@ -64,6 +64,9 @@ describe('scripts that boot AppModule announce their own Mongo appName (#3015 S2
           /* eslint-disable @typescript-eslint/no-require-imports -- jest.isolateModulesAsync() needs require */
           const { MongooseModule } = require('@nestjs/mongoose');
           const { NestFactory } = require('@nestjs/core');
+          const {
+            legacyWriteFenceConnectionFactory,
+          } = require('./migration-write-fence');
           /* eslint-enable @typescript-eslint/no-require-imports */
           const forRoot = jest.spyOn(MongooseModule, 'forRoot');
           const close = jest.fn().mockResolvedValue(undefined);
@@ -88,6 +91,7 @@ describe('scripts that boot AppModule announce their own Mongo appName (#3015 S2
               {
                 lazyConnection: true,
                 appName: 'gogocash-script-reconcile-quest-task-events',
+                connectionFactory: legacyWriteFenceConnectionFactory,
               },
             ]);
           } finally {
@@ -113,6 +117,9 @@ describe('scripts that boot AppModule announce their own Mongo appName (#3015 S2
           const mongoose = require('mongoose');
           const { MongooseModule } = require('@nestjs/mongoose');
           const { NestFactory } = require('@nestjs/core');
+          const {
+            legacyWriteFenceConnectionFactory,
+          } = require('./migration-write-fence');
           /* eslint-enable @typescript-eslint/no-require-imports */
           const connect = jest
             .spyOn(mongoose, 'connect')
@@ -139,6 +146,7 @@ describe('scripts that boot AppModule announce their own Mongo appName (#3015 S2
               {
                 lazyConnection: true,
                 appName: 'gogocash-script-map-gototrack-merchants',
+                connectionFactory: legacyWriteFenceConnectionFactory,
               },
             ]);
             expect(disconnect).toHaveBeenCalledTimes(1);

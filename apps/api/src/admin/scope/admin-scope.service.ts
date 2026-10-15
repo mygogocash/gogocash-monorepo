@@ -2,6 +2,11 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 
+import {
+  bootWriteRefusal,
+  logBootWriterSkipped,
+  skipFencedBootWrite,
+} from '../../common/migration-write-fence.boot-writers';
 import { UserAdmin } from '../user-admin/schemas/user-admin.schema';
 import { AdminRegion } from './admin-region.schema';
 import {
@@ -46,11 +51,21 @@ export class AdminScopeService implements OnModuleInit {
   // leaving preview stranded on stale code. The seed is an idempotent upsert,
   // so replaying it is free. A genuinely dead Mongo still fails the boot.
   async onModuleInit(): Promise<void> {
+    const writer =
+      'admin/scope/admin-scope.service.ts#AdminScopeService.onModuleInit';
+    if (skipFencedBootWrite(writer)) return;
     for (let attempt = 1; attempt <= SEED_MAX_ATTEMPTS; attempt += 1) {
       try {
         await this.seedDefaultRegion();
         return;
       } catch (error) {
+        // A fence refusal, or a role Mongo refuses on admin_regions, skips the
+        // seed: retrying would only repeat the refusal.
+        const refusal = bootWriteRefusal(error, writer);
+        if (refusal) {
+          logBootWriterSkipped(writer, refusal);
+          return;
+        }
         if (attempt === SEED_MAX_ATTEMPTS) throw error;
         const waitMs = SEED_RETRY_DELAYS_MS[attempt - 1];
         this.logger.warn(
