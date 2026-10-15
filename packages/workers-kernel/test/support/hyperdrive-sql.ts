@@ -41,7 +41,7 @@ export const HYPERDRIVE_SQL_RULES: Record<HyperdriveSqlRule, string> = {
 };
 
 type Token =
-  | { kind: "word"; value: string; start: number }
+  | { kind: "word"; value: string; start: number; depth: number }
   | { kind: "quoted"; start: number }
   | { kind: "string"; start: number }
   | { kind: "param"; start: number }
@@ -148,7 +148,7 @@ function tokenize(sql: string): Token[] {
     }
     const word = matchAt(WORD, sql, i);
     if (word) {
-      tokens.push({ kind: "word", value: word[0].toLowerCase(), start: i });
+      tokens.push({ kind: "word", value: word[0].toLowerCase(), start: i, depth: openTags.length });
       i += word[0].length;
       continue;
     }
@@ -182,6 +182,14 @@ function startsStatement(tokens: Token[], i: number): boolean {
   if (isPunct(prev, ";")) return true;
   if (prev.kind === "dollar") return !prev.closing;
   return prev.kind === "word" && STATEMENT_WORDS.has(prev.value);
+}
+
+// The index of the first token of the statement that holds token i. Index 0
+// always starts one, so the walk stops.
+function statementStart(tokens: Token[], i: number): number {
+  let j = i;
+  while (!startsStatement(tokens, j)) j--;
+  return j;
 }
 
 // The index after the name that starts at i: a word or quoted identifier, with
@@ -247,16 +255,32 @@ function statementRule(tokens: Token[], i: number): HyperdriveSqlRule | undefine
       if (isWord(next, "local") || isWord(next, "transaction") || isWord(next, "constraints")) return undefined;
       if (isWord(next, "session") || isWord(next, "role")) return "session-set";
       if (isWord(next, "time") && isWord(tokens[i + 2], "zone")) return "session-set";
+      // SET SCHEMA is SET search_path, SET NAMES is SET client_encoding, and SET XML OPTION sets xmloption.
+      if ((isWord(next, "schema") || isWord(next, "names")) && (tokens[i + 2]?.kind === "string" || nameAt(i + 2))) {
+        return "session-set";
+      }
+      if (isWord(next, "xml") && isWord(tokens[i + 2], "option")) return "session-set";
       if (isName(next)) {
         const after = tokens[nameEnd(tokens, i + 1)];
         if (isPunct(after, "=") || isWord(after, "to")) return "session-set";
       }
       return undefined;
     }
-    case "reset":
+    case "reset": {
+      // RESET TIME ZONE and RESET TRANSACTION ISOLATION LEVEL change session settings too.
+      if (isWord(next, "time") && isWord(tokens[i + 2], "zone") && endsStatement(tokens, i + 3)) return "reset";
+      if (
+        isWord(next, "transaction") &&
+        isWord(tokens[i + 2], "isolation") &&
+        isWord(tokens[i + 3], "level") &&
+        endsStatement(tokens, i + 4)
+      ) {
+        return "reset";
+      }
       return isWord(next, "all") || isWord(next, "role") || isWord(next, "session") || nameAt(i + 1)
         ? "reset"
         : undefined;
+    }
     case "listen":
       return nameAt(i + 1) ? "listen" : undefined;
     case "unlisten":
@@ -302,6 +326,14 @@ export function hyperdriveSqlProblems(sql: string): HyperdriveSqlRule[] {
       if (token.value === "set_config" && !passesTrueThird(tokens, i + 1)) found.push("set-config");
       if (token.value === "pg_notify") found.push("pg-notify");
       if (/^pg_(?:try_)?advisory_/.test(token.value)) found.push("advisory-lock");
+    }
+    // Inside a dollar-quoted body, EXECUTE is plpgsql dynamic SQL wherever it stands:
+    // EXECUTE q INTO r, EXECUTE q USING ..., RETURN QUERY EXECUTE, FOR r IN EXECUTE.
+    // A GRANT or REVOKE statement names EXECUTE as a privilege, which is not a call.
+    if (token.value === "execute" && token.depth > 0) {
+      const head = tokens[statementStart(tokens, i)];
+      if (!isWord(head, "grant") && !isWord(head, "revoke")) found.push("execute");
+      return;
     }
     if (startsStatement(tokens, i)) {
       const rule = statementRule(tokens, i);

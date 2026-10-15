@@ -38,6 +38,18 @@ describe("hyperdriveSqlProblems (program §4, A1.9)", () => {
     ["CREATE FUNCTION f() RETURNS void LANGUAGE plpgsql AS $$ BEGIN EXECUTE format('SELECT 1'); END $$", ["execute"]],
     ["CREATE FUNCTION f() RETURNS void LANGUAGE plpgsql AS $$ BEGIN EXECUTE 'SET search_path = x'; END $$", ["execute"]],
     ["CREATE FUNCTION f() RETURNS void LANGUAGE plpgsql AS $$ BEGIN PERFORM set_config('a','b',false); END $$", ["set-config"]],
+    ["SET SCHEMA 'app'", ["session-set"]],
+    ["SET SCHEMA app", ["session-set"]],
+    ["SET NAMES 'UTF8'", ["session-set"]],
+    ["SET XML OPTION DOCUMENT", ["session-set"]],
+    ["RESET TIME ZONE", ["reset"]],
+    ["RESET TRANSACTION ISOLATION LEVEL", ["reset"]],
+    ["DO $$ DECLARE q text; r text; BEGIN EXECUTE q INTO r; END $$", ["execute"]],
+    ["DO $$ DECLARE q text; BEGIN EXECUTE q USING 1; END $$", ["execute"]],
+    ["DO $$ DECLARE q text; BEGIN EXECUTE (q); END $$", ["execute"]],
+    ["DO $$ DECLARE a text; BEGIN EXECUTE a || ' x'; END $$", ["execute"]],
+    ["CREATE FUNCTION f() RETURNS SETOF int LANGUAGE plpgsql AS $$ BEGIN RETURN QUERY EXECUTE 'SELECT 1'; END $$", ["execute"]],
+    ["DO $$ DECLARE q text; r int; BEGIN FOR r IN EXECUTE q LOOP END LOOP; END $$", ["execute"]],
   ])("bans %s", (sql, problems) => {
     expect(hyperdriveSqlProblems(sql)).toEqual(problems);
   });
@@ -60,6 +72,11 @@ describe("hyperdriveSqlProblems (program §4, A1.9)", () => {
     "Discard changes?",
     "Deallocate the budget",
     "Then reset your password",
+    "Reset your password",
+    "Set names for your cards",
+    "GRANT EXECUTE ON FUNCTION s.f(text) TO admin_rw",
+    "DO $$ BEGIN GRANT EXECUTE ON FUNCTION s.f(text) TO admin_rw; REVOKE EXECUTE ON FUNCTION s.g() FROM PUBLIC; END $$",
+    "DO $$ BEGIN GRANT SELECT, EXECUTE ON FUNCTION s.f(text) TO admin_rw; END $$",
   ])("allows %s", (sql) => {
     expect(hyperdriveSqlProblems(sql)).toEqual([]);
   });
