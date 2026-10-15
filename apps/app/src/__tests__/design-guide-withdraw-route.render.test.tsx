@@ -15,6 +15,7 @@ const screenSize = vi.hoisted(() => ({ width: 390 }));
 const linked = vi.hoisted(() => ({ mcb: null as number | null }));
 const wallet = vi.hoisted(() => ({ status: "ready" }));
 const upsell = vi.hoisted(() => ({ on: false }));
+const route = vi.hoisted(() => ({ params: {} as Record<string, string> }));
 const BANK = { accountName: "Ada Lovelace", accountNo: "1234567890", bankName: "Bangkok Bank", id: "bank-1", isDefault: true, type: "bank" };
 const PROMPTPAY = { accountName: "Ada Lovelace", accountNo: "0812344321", bankName: "PromptPay (Phone)", id: "pp-1", isDefault: false, type: "promptpay" };
 const payout = vi.hoisted(() => ({ methods: [] as Array<Record<string, unknown>> }));
@@ -39,7 +40,7 @@ vi.mock("expo-router", async () => {
   const actual = await vi.importActual<Record<string, unknown>>("expo-router");
   return {
     ...actual,
-    useLocalSearchParams: () => ({}),
+    useLocalSearchParams: () => route.params,
     useRouter: () => ({ back: nav.back, canGoBack: () => true, navigate: vi.fn(), push: nav.push, replace: nav.replace }),
   };
 });
@@ -115,6 +116,27 @@ function renderWithdraw() {
   return render(createElement(QueryClientProvider, { client: queryClient }, createElement(CustomerMoneyActionScreen, { mode: "withdraw" })));
 }
 
+/** The coupon page hands over GGCFREE3; the server waives today's 20 THB fee for it. */
+const COUPON_PREVIEW = (amount: number) => ({
+  available_balance: 3_000,
+  base_fee: 20,
+  coupon: { code: "GGCFREE3", id: "c-1", name: "Free withdrawal" },
+  currency: "THB",
+  discount: 20,
+  final_fee: 0,
+  min_withdraw: 50,
+  remaining_cashback: 3_000 - amount,
+  you_will_receive: amount,
+});
+
+function previewFeeBodies(): Array<Record<string, unknown>> {
+  return backend.post.mock.calls.filter(([path]) => path === "/withdraw/preview-fee").map(([, body]) => body as Record<string, unknown>);
+}
+
+function pause(ms: number) {
+  return act(() => new Promise<void>((done) => setTimeout(done, ms)));
+}
+
 function bankTransferBody(): Record<string, unknown> {
   const call = backend.post.mock.calls.find(([path]) => path === "/withdraw/bank-transfer");
   return (call?.[1] ?? {}) as Record<string, unknown>;
@@ -126,11 +148,16 @@ beforeEach(() => {
   linked.mcb = null;
   wallet.status = "ready";
   upsell.on = false;
+  route.params = {};
   payout.methods = [BANK, PROMPTPAY];
   auth.getSession.mockResolvedValue(auth.session);
   backend.post.mockReset();
-  backend.post.mockImplementation(async (path: string) =>
-    path === "/withdraw/bank-transfer" ? { data: { _id: "wd-123", status: "pending" }, message: "ok", status: "success" } : {},
+  backend.post.mockImplementation(async (path: string, body?: { amount?: number }) =>
+    path === "/withdraw/bank-transfer"
+      ? { data: { _id: "wd-123", status: "pending" }, message: "ok", status: "success" }
+      : path === "/withdraw/preview-fee"
+        ? COUPON_PREVIEW(body?.amount ?? 0)
+        : {},
   );
   nav.push.mockReset();
   nav.replace.mockReset();
@@ -189,11 +216,15 @@ describe("Withdraw · design B on the real page", () => {
     expect(nav.push).toHaveBeenCalledWith("/method/create");
   });
 
-  it("fill > given 500 > the summary takes today's 20 THB fee off", () => {
+  it("fill > given 500 > the form shows no sum; Next's check takes today's 20 THB fee off", () => {
     renderWithdraw();
     fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "500" } });
-    expect(screen.getByText("Fee deducted 20.00 THB")).toBeTruthy();
-    expect(screen.getByText("You will receive 480.00 THB")).toBeTruthy();
+    expect(screen.queryByText(/Fee deducted/)).toBeNull();
+    expect(screen.queryByText(/You will receive/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    const sheet = within(screen.getByTestId("withdraw-guide-check"));
+    expect(sheet.getByText("480.00")).toBeTruthy();
+    expect(sheet.getByText("−20.00 THB")).toBeTruthy();
   });
 
   it("fill > given an amount above the balance > Next stays on the form and says why", () => {
@@ -224,9 +255,8 @@ describe("Withdraw · design B on the real page", () => {
     renderWithdraw();
     fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "500" } });
     expect(screen.queryByRole("switch")).toBeNull();
-    expect(screen.getByText("MyCashback added automatically 120.50 THB")).toBeTruthy();
-    expect(screen.getByText("You will receive 600.50 THB")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(within(screen.getByTestId("withdraw-guide-check")).getByText("600.50")).toBeTruthy();
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Confirm and withdraw" }));
     });
@@ -247,5 +277,60 @@ describe("Withdraw · design B on the real page", () => {
     expect(nav.replace).toHaveBeenCalledWith({ params: { tab: "withdraw" }, pathname: "/wallet/transactions" });
     fireEvent.click(screen.getByRole("button", { name: "Back to my wallet" }));
     expect(nav.replace).toHaveBeenCalledWith("/wallet");
+  });
+
+  // Owner, 2026-10-14: a code from the coupon page uses itself once there is an amount (no Apply tap).
+  it("coupon > given a code from the coupon page > it uses itself once an amount is typed", async () => {
+    route.params = { coupon: "GGCFREE3" };
+    renderWithdraw();
+    expect(screen.getByLabelText("Enter coupon code")).toHaveProperty("value", "GGCFREE3");
+    expect(previewFeeBodies()).toHaveLength(0);
+    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "500" } });
+    await waitFor(() => expect(screen.getByText("Coupon saves 20.00 THB")).toBeTruthy());
+    expect(previewFeeBodies()).toEqual([expect.objectContaining({ amount: 500, coupon_code: "GGCFREE3" })]);
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    const sheet = within(screen.getByTestId("withdraw-guide-check"));
+    expect(sheet.getByText("500.00")).toBeTruthy();
+    expect(sheet.getByText("−0.00 THB")).toBeTruthy();
+    expect(sheet.getByText("GGCFREE3")).toBeTruthy();
+  });
+
+  it("coupon > given the amount changes after the code was used > it uses itself again, no re-apply message", async () => {
+    route.params = { coupon: "GGCFREE3" };
+    renderWithdraw();
+    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "500" } });
+    await waitFor(() => expect(screen.getByText("Coupon saves 20.00 THB")).toBeTruthy());
+    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "1000" } });
+    expect(screen.queryByText("Amount changed — re-apply your coupon code.")).toBeNull();
+    expect(screen.queryByText("Coupon saves 20.00 THB")).toBeNull();
+    await waitFor(() => expect(screen.getByText("Coupon saves 20.00 THB")).toBeTruthy());
+    expect(previewFeeBodies().at(-1)).toMatchObject({ amount: 1000, coupon_code: "GGCFREE3" });
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(within(screen.getByTestId("withdraw-guide-check")).getByText("1,000.00")).toBeTruthy();
+  });
+
+  it("coupon > given the code does not work > it says so once and does not keep trying", async () => {
+    route.params = { coupon: "GGCFREE3" };
+    backend.post.mockImplementation(async (path: string) => {
+      if (path === "/withdraw/preview-fee") throw new Error("used up");
+      return {};
+    });
+    renderWithdraw();
+    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "500" } });
+    await waitFor(() => expect(previewFeeBodies()).toHaveLength(1));
+    await pause(900);
+    expect(previewFeeBodies()).toHaveLength(1);
+    expect(screen.queryByText("Coupon saves 20.00 THB")).toBeNull();
+  });
+
+  it("coupon > given a code the member typed themselves > it still waits for Apply, as today", async () => {
+    renderWithdraw();
+    fireEvent.click(screen.getByRole("button", { name: "Coupon code" }));
+    fireEvent.change(screen.getByLabelText("Enter coupon code"), { target: { value: "GGCFREE3" } });
+    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "500" } });
+    await pause(900);
+    expect(previewFeeBodies()).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(screen.getByText("Coupon saves 20.00 THB")).toBeTruthy());
   });
 });
