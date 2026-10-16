@@ -8,10 +8,9 @@ import { runFadeSlideTiming } from "@mobile/theme/animatedMotion";
 import { Text } from "@mobile/theme/AppText";
 import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
 
-export const MINI_NOTICE_DEFAULT_DURATION_MS = 2200;
-export const MINI_NOTICE_PILL_DEFAULT_DURATION_MS = MINI_NOTICE_DEFAULT_DURATION_MS;
+export const MINI_NOTICE_PILL_DEFAULT_DURATION_MS = 2200;
 
-export type MiniNoticePillProps = {
+type MiniNoticePillProps = {
   readonly visible: boolean;
   readonly message: string;
   readonly durationMs?: number;
@@ -51,7 +50,7 @@ function CheckCircleWhiteIcon() {
 export function MiniNoticePill({
   visible,
   message,
-  durationMs = MINI_NOTICE_DEFAULT_DURATION_MS,
+  durationMs = MINI_NOTICE_PILL_DEFAULT_DURATION_MS,
   onDismiss,
   testID = "mini-notice-pill",
 }: MiniNoticePillProps) {
