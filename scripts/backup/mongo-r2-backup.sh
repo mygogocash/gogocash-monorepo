@@ -40,7 +40,9 @@
 #                         are 1x, 4x and 9x this. Default 15 (15/60/135 s).
 #   BACKUP_SIDECAR        1 writes <key>.meta.json with oplog optimes around the
 #                         dump (best effort; section 5). Off otherwise.
+set +x
 set -euo pipefail
+umask 077
 
 # Routine progress goes to stdout and problems to stderr, so the log viewer can
 # tell a normal night from a failing one (stderr reads as error-level). Never
@@ -154,6 +156,11 @@ MONGO_BACKUP_URI="$(normalize_mongo_uri "$MONGO_BACKUP_URI")"
 if [ "$MONGO_BACKUP_URI" != "$uri_before" ]; then
   log 'appended authSource=admin&replicaSet=rs0 (absent on MONGO_BACKUP_URI)'
 fi
+# Keep retry material in this shell only, including when an inherited variable
+# of the same name was exported. Non-Mongo children never need the URI.
+mongo_config_uri="$MONGO_BACKUP_URI"
+export -n mongo_config_uri
+unset MONGO_BACKUP_URI uri_before
 
 export AWS_ACCESS_KEY_ID="$MONGO_BACKUP_R2_ACCESS_KEY_ID"
 export AWS_SECRET_ACCESS_KEY="$MONGO_BACKUP_R2_SECRET_ACCESS_KEY"
@@ -172,7 +179,13 @@ export AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
 export AWS_MAX_ATTEMPTS="${AWS_MAX_ATTEMPTS:-8}"
 export AWS_RETRY_MODE="${AWS_RETRY_MODE:-standard}"
 aws_r2() {
-  aws --cli-read-timeout 0 --cli-connect-timeout 60 "$@"
+  local cmd=(aws --cli-read-timeout 0 --cli-connect-timeout 60)
+  # The background stream must be the actual child, so cleanup can stop it.
+  if [ "${1:-}" = --exec-stream ]; then
+    shift
+    exec "${cmd[@]}" "$@" 2>/dev/null
+  fi
+  "${cmd[@]}" "$@" 2>/dev/null
 }
 
 label="${BACKUP_LABEL:-railway}"
@@ -184,34 +197,84 @@ final_checksum_key="${final_key}.sha256"
 endpoint="https://${MONGO_BACKUP_R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
 bucket="$MONGO_BACKUP_R2_BUCKET"
 # An explicit template: macOS mktemp -d ignores TMPDIR without one.
-checksum_dir="$(mktemp -d "${TMPDIR:-/tmp}/mongo-r2-backup.XXXXXX")"
+checksum_dir="$(mktemp -d "${TMPDIR:-/tmp}/mongo-r2-backup.XXXXXX" 2>/dev/null)" \
+  || die 'could not create private temporary directory'
 checksum_fifo="${checksum_dir}/archive.fifo"
+dump_fifo="${checksum_dir}/dump.fifo"
+upload_fifo="${checksum_dir}/upload.fifo"
 checksum_file="${checksum_dir}/archive.sha256"
-dump_log="${checksum_dir}/mongodump.log"
+mongo_config="${checksum_dir}/mongo-tools.json"
+optime_file="${checksum_dir}/optime.json"
 meta_file="${checksum_dir}/archive.meta.json"
 prune_err="${checksum_dir}/prune.err"
 checksum_pid=''
+dump_pid=''
+tee_pid=''
+upload_pid=''
+optime_pid=''
 
 cleanup_checksum() {
   cleanup_exit=$?
-  trap - EXIT INT TERM
-  if [ -n "$checksum_pid" ]; then
-    kill "$checksum_pid" >/dev/null 2>&1 || true
-    wait "$checksum_pid" >/dev/null 2>&1 || true
+  trap - EXIT HUP INT TERM
+  # GNU timeout may own a process group containing mongoexport. Without it,
+  # the directly tracked tool is stopped by the PID loop below.
+  if [ -n "$optime_pid" ]; then
+    kill -KILL -- "-$optime_pid" >/dev/null 2>&1 || true
   fi
-  rm -f "$checksum_fifo" "$checksum_file" "$dump_log" "$meta_file" "$prune_err"
+  for pid in "$optime_pid" "$dump_pid" "$tee_pid" "$upload_pid" "$checksum_pid"; do
+    [ -n "$pid" ] || continue
+    kill -KILL "$pid" >/dev/null 2>&1 || true
+    wait "$pid" >/dev/null 2>&1 || true
+  done
+  rm -f "$mongo_config" "$optime_file" "$checksum_fifo" "$dump_fifo" "$upload_fifo" "$checksum_file" "$meta_file" "$prune_err"
   rmdir "$checksum_dir" 2>/dev/null || true
   exit "$cleanup_exit"
 }
-trap cleanup_checksum EXIT INT TERM
-mkfifo "$checksum_fifo"
+trap cleanup_checksum EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# MongoDB Tools 100.17 accepts JSON through its YAML --config parser. Escape
+# the scalar without an external serializer or any credential-bearing argv.
+# Register cleanup first; noclobber and umask create the file exclusively 0600.
+write_mongo_config() {
+  local value="$mongo_config_uri" byte escaped code
+  value=${value//\\/\\\\}
+  value=${value//\"/\\\"}
+  for ((code=1; code<32; code++)); do
+    printf -v byte '%b' "\\$(printf '%03o' "$code")"
+    printf -v escaped '\\u%04x' "$code"
+    value=${value//"$byte"/"$escaped"}
+  done
+  value=${value//$'\177'/\\u007f}
+  # YAML rejects literal C1 controls; these code points are UTF-8 C2 80..9F.
+  for ((code=128; code<160; code++)); do
+    printf -v byte '%b' "\\302\\$(printf '%03o' "$code")"
+    printf -v escaped '\\u%04x' "$code"
+    value=${value//"$byte"/"$escaped"}
+  done
+  # YAML also treats these Unicode characters as line separators.
+  value=${value//$'\342\200\250'/\\u2028}
+  value=${value//$'\342\200\251'/\\u2029}
+  printf '{"uri":"%s"}\n' "$value"
+}
+prepare_mongo_config() {
+  (set -o noclobber; write_mongo_config > "$mongo_config") 2>/dev/null \
+    || die 'could not prepare private Mongo configuration'
+}
+remove_mongo_config() {
+  rm -f "$mongo_config" 2>/dev/null || die 'could not remove private Mongo configuration'
+}
+mkfifo "$checksum_fifo" "$dump_fifo" "$upload_fifo" 2>/dev/null \
+  || die 'could not prepare private streaming files'
 
 # --- 2. Dump -> gzip -> R2 quarantine prefix ----------------------------------
 # Stream to mongo/.incoming/ first. If mongodump dies mid-stream, aws still
 # finalizes a PARTIAL object on EOF — but under .incoming/, which restore
 # selection (aws s3 ls mongo/*.archive.gz) never picks. Only a size-verified
 # dump is promoted to final_key below.
-# Nothing hits local disk, so no PII sits in a container layer. That also means a
+# Archive bytes never hit local disk. That also means a
 # failed upload cannot be re-sent: the retry below re-runs this whole stream into
 # the same .incoming/ key, overwriting any partial. The key keeps the first
 # attempt's stamp, so it never postdates the data inside it.
@@ -235,18 +298,24 @@ post_ts=null
 optime_re='(^[{]|,)"ts":[{]"[$]timestamp":[{]"t":(0|[1-9][0-9]*),"i":(0|[1-9][0-9]*)[}][}],"t":(-?(0|[1-9][0-9]*)|[{]"[$]numberLong":"(-?(0|[1-9][0-9]*))"[}])'
 read_optime() {
   local out='' status=0 term
-  local -a cmd=(mongoexport --uri="$MONGO_BACKUP_URI" --db=local --collection=oplog.rs
+  local -a cmd=(mongoexport --config="$mongo_config" --db=local --collection=oplog.rs
     --fields=ts,t --sort='{"$natural":-1}' --limit=1 --quiet)
   optime_json=null
   optime_ts=null
   if command -v timeout >/dev/null 2>&1; then
     cmd=(timeout 60 "${cmd[@]}")
   fi
-  out="$("${cmd[@]}" 2>/dev/null)" || status=$?
+  prepare_mongo_config
+  "${cmd[@]}" >"$optime_file" 2>/dev/null &
+  optime_pid=$!
+  wait "$optime_pid" || status=$?
+  optime_pid=''
+  remove_mongo_config
   if [ "$status" -ne 0 ]; then
     warn "sidecar: $1 optime unavailable (mongoexport exit ${status})"
     return 0
   fi
+  out="$(< "$optime_file")"
   if ! [[ "$out" =~ $optime_re ]]; then
     warn "sidecar: $1 optime unavailable (unexpected mongoexport output)"
     return 0
@@ -265,18 +334,26 @@ stream_archive() {
   log "dumping to s3://${bucket}/${tmp_key}"
   sha256sum < "$checksum_fifo" > "$checksum_file" &
   checksum_pid=$!
-  # mongodump reports progress on stderr (namespaces and counts, no values).
-  # Hold it in the private temp dir and replay it at the level its outcome
-  # deserves.
-  mongodump --uri="$MONGO_BACKUP_URI" --gzip --archive --oplog 2>"$dump_log" \
-    | tee "$checksum_fifo" \
-    | aws_r2 s3 cp - "s3://${bucket}/${tmp_key}" --endpoint-url "$endpoint" --no-progress \
-    || read -r dump_status tee_status upload_status <<< "${PIPESTATUS[*]}"
-  if [ "$dump_status" -eq 0 ]; then
-    sed 's/^/[mongodump] /' "$dump_log"
-  else
-    tail -n 40 "$dump_log" | sed 's/^/[mongodump] /' >&2
-  fi
+  # FIFO streaming retains the same bytes and backpressure as the pipeline.
+  # Waiting on tracked background children lets signal traps run immediately.
+  # Tool diagnostics are untrusted even on success; never replay them.
+  prepare_mongo_config
+  mongodump --config="$mongo_config" --gzip --archive --oplog >"$dump_fifo" 2>/dev/null &
+  dump_pid=$!
+  tee "$checksum_fifo" <"$dump_fifo" >"$upload_fifo" 2>/dev/null &
+  tee_pid=$!
+  aws_r2 --exec-stream s3 cp - "s3://${bucket}/${tmp_key}" --endpoint-url "$endpoint" --no-progress \
+    <"$upload_fifo" >/dev/null &
+  upload_pid=$!
+  wait "$dump_pid" || dump_status=$?
+  dump_pid=''
+  # AWS may subsequently block in a foreground PUT/head/copy. Once the Mongo
+  # child is reaped, leave no credential file for those phases to retain.
+  remove_mongo_config
+  wait "$tee_pid" || tee_status=$?
+  tee_pid=''
+  wait "$upload_pid" || upload_status=$?
+  upload_pid=''
   if [ "$dump_status" -ne 0 ] || [ "$tee_status" -ne 0 ] || [ "$upload_status" -ne 0 ]; then
     kill "$checksum_pid" >/dev/null 2>&1 || true
     wait "$checksum_pid" >/dev/null 2>&1 || true
@@ -284,6 +361,7 @@ stream_archive() {
     stage_error="mongodump exit ${dump_status}, upload exit ${upload_status}"
     return 1
   fi
+  log 'mongodump completed'
   if [ "$sidecar_on" = 1 ]; then
     read_optime post-dump
     post_optime="$optime_json"
@@ -302,7 +380,7 @@ stream_archive() {
   fi
   if ! printf '%s\n' "$archive_sha" > "$checksum_file" \
     || ! aws_r2 s3 cp "$checksum_file" "s3://${bucket}/${tmp_checksum_key}" \
-      --endpoint-url "$endpoint" --no-progress; then
+      --endpoint-url "$endpoint" --no-progress >/dev/null; then
     stage_error='checksum upload failed'
     return 1
   fi
@@ -319,11 +397,11 @@ verify_staged() {
     stage_error='staged archive head-object failed'
     return 1
   fi
-  log "uploaded ${size} bytes"
-  if [ -z "$size" ] || [ "$size" = "None" ] || [ "$size" -lt 1024 ]; then
-    stage_error="staged backup missing or suspiciously small (${size} bytes)"
+  if ! [[ $size =~ ^[0-9]{1,18}$ ]] || [ "$size" -lt 1024 ]; then
+    stage_error='staged backup missing or suspiciously small'
     return 1
   fi
+  log "uploaded ${size} bytes"
 }
 
 # Bounded retry: at most dump_attempts full dumps, with quadratic backoff. Only a
@@ -357,23 +435,23 @@ promote_object() {
     --output json >/dev/null
 }
 
-promote_object "$tmp_checksum_key" "$final_checksum_key"
-promote_object "$tmp_key" "$final_key"
+promote_object "$tmp_checksum_key" "$final_checksum_key" || die 'checksum promotion failed'
+promote_object "$tmp_key" "$final_key" || die 'archive promotion failed'
 
 final_size="$(aws_r2 s3api head-object \
   --bucket "$bucket" --key "$final_key" \
   --endpoint-url "$endpoint" \
-  --query 'ContentLength' --output text)"
+  --query 'ContentLength' --output text)" || die 'promoted archive size check failed'
 if [ "$final_size" != "$size" ]; then
-  die "promoted archive size mismatch (staged=${size}, final=${final_size})"
+  die 'promoted archive size mismatch'
 fi
 
 aws_r2 s3api delete-object \
   --bucket "$bucket" --key "$tmp_checksum_key" \
-  --endpoint-url "$endpoint" >/dev/null
+  --endpoint-url "$endpoint" >/dev/null || die 'staged checksum cleanup failed'
 aws_r2 s3api delete-object \
   --bucket "$bucket" --key "$tmp_key" \
-  --endpoint-url "$endpoint" >/dev/null
+  --endpoint-url "$endpoint" >/dev/null || die 'staged archive cleanup failed'
 log "promoted ${final_key} with SHA-256 sidecar"
 
 # --- 5. Oplog sidecar (BACKUP_SIDECAR=1, best effort) -------------------------
@@ -401,7 +479,7 @@ write_sidecar() {
   if command -v timeout >/dev/null 2>&1; then
     cmd=(timeout 120 "${cmd[@]}")
   fi
-  "${cmd[@]}" || return 1
+  "${cmd[@]}" >/dev/null 2>/dev/null || return 1
   log "sidecar written ${final_key}.meta.json"
 }
 if [ "$sidecar_on" = 1 ] && ! write_sidecar; then
@@ -425,7 +503,7 @@ aws_r2 s3api list-objects-v2 \
       ts="$(date -u -d "$last_mod" +%s 2>/dev/null || echo 0)"
       if [ "$ts" -gt 0 ] && [ "$ts" -lt "$cutoff_incoming" ]; then
         log "sweeping stale incoming ${key_path}"
-        aws_r2 s3 rm "s3://${bucket}/${key_path}" --endpoint-url "$endpoint"
+        aws_r2 s3 rm "s3://${bucket}/${key_path}" --endpoint-url "$endpoint" >/dev/null
       fi
     done || true
 
@@ -644,7 +722,7 @@ fi
 # stops running, the ping stops and the monitor alerts. A backup nobody is
 # watching is a backup nobody knows is broken.
 if [ -n "${BACKUP_DEADMAN_URL:-}" ]; then
-  curl -fsS --max-time 20 "$BACKUP_DEADMAN_URL" >/dev/null && log 'deadman pinged'
+  curl -fsS --max-time 20 "$BACKUP_DEADMAN_URL" >/dev/null 2>/dev/null && log 'deadman pinged'
 else
   log 'BACKUP_DEADMAN_URL unset — no dead-man switch. Strongly recommended.'
 fi

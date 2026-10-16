@@ -184,16 +184,23 @@ Expected log tail:
 
 ```
 [backup] dumping to s3://gogocash-mongo-backups/mongo/.incoming/railway-<stamp>.archive.gz
-[mongodump] <timestamp>	done dumping <db>.<collection> (<N> documents)
+[backup] mongodump completed
 [backup] uploaded <N> bytes
 [backup] promoted mongo/railway-<stamp>.archive.gz with SHA-256 sidecar
 [backup] done
 ```
 
-Routine lines, including mongodump's own progress, go to stdout (info level).
-Only `[backup] WARN:` and `[backup] ERROR:` lines, plus the output of a command
-that failed, go to stderr, so a clean run shows no error-level lines. A retried
-attempt shows as `[backup] WARN: attempt 1/4 failed (…); re-dumping in 15s`
+Routine fixed progress lines go to stdout (info level). Raw Mongo, AWS and curl
+diagnostics are suppressed because even failure messages can reflect credentials.
+Mongo tools read the URI from a mode-0600 configuration in a mode-0700 temporary
+directory; the URI is absent from their arguments. The configuration exists only
+while the tracked Mongo child is running and is removed before AWS-only phases.
+Tracked stream and sidecar children are stopped during handled-signal cleanup.
+SIGKILL or container loss cannot guarantee that cleanup runs.
+
+Only sanitized `[backup] WARN:` and `[backup] ERROR:` lines go to stderr, so a
+clean run shows no error-level lines. Diagnostics retain stage and exit status.
+A retried attempt shows as `[backup] WARN: attempt 1/4 failed (…); re-dumping in 15s`
 followed by a second `dumping to` line.
 
 The job exits 0 and the service goes idle. That is correct, not a crash.
