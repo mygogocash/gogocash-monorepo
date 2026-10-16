@@ -202,14 +202,17 @@ describe("GoGoSpend overview > moments that fire", () => {
   });
 
   it("given a month is picked > then it fires selection", async () => {
+    const currentMonth = new Date(Date.now() + 7 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 7);
     spendApi.fetchSpendMonths.mockResolvedValue([
-      { month: "2026-09", expense_minor: 123_456, income_minor: 0 },
+      { month: currentMonth, expense_minor: 123_456, income_minor: 0 },
       { month: "2026-08", expense_minor: 90_000, income_minor: 0 },
     ]);
     renderOverview();
 
     fireEvent.click(
-      await screen.findByLabelText(spendMonthLabel("2026-09", "en")),
+      await screen.findByLabelText(spendMonthLabel(currentMonth, "en")),
     );
     // #2219: the month row this click is about to hit was just mounted by
     // the click above (opening the dropdown) — a just-enabled Pressable
@@ -229,14 +232,17 @@ describe("GoGoSpend overview > moments the policy silences", () => {
      * something COMMITTED, and a buzz on open followed by a buzz on pick is the
      * double-tap that makes a phone feel cheap rather than expensive.
      */
+    const currentMonth = new Date(Date.now() + 7 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 7);
     spendApi.fetchSpendMonths.mockResolvedValue([
-      { month: "2026-09", expense_minor: 123_456, income_minor: 0 },
+      { month: currentMonth, expense_minor: 123_456, income_minor: 0 },
       { month: "2026-08", expense_minor: 90_000, income_minor: 0 },
     ]);
     renderOverview();
 
     fireEvent.click(
-      await screen.findByLabelText(spendMonthLabel("2026-09", "en")),
+      await screen.findByLabelText(spendMonthLabel(currentMonth, "en")),
     );
 
     expect(fired()).toEqual([]);
