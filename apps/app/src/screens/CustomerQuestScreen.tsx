@@ -1205,7 +1205,6 @@ function QuestLeaderboardPanel({
           />
         </MotionPressable>
       </Link>
-      <QuestScoringNotice scoring={scoring} />
       <QuestMyRankCard
         data={{ ...webQuestMyRank, ...myRank.data }}
         // The rows the target line is measured against. Same fetch the board below uses,
@@ -1250,6 +1249,7 @@ function QuestLeaderboardPanel({
           rankList
         ) : null}
       </View>
+      <QuestScoringNotice scoring={scoring} />
     </View>
   );
 }
@@ -1542,7 +1542,6 @@ function QuestHistoryLeaderboard() {
           })}
         </Text>
       </View>
-      {selectedIsCurrentRound ? <QuestScoringNotice scoring={scoring} /> : null}
       <QuestMyRankCard
         data={myRankData}
         // The FULL board, not `rankRows` — that is sliced to the top ten for the table, and
@@ -1573,6 +1572,7 @@ function QuestHistoryLeaderboard() {
           />
         ) : null}
       </View>
+      {selectedIsCurrentRound ? <QuestScoringNotice scoring={scoring} /> : null}
       <QuestPlayerSummaryDialog
         onClose={() => setViewPlayer(null)}
         player={viewPlayer}

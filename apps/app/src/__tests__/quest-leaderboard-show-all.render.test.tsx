@@ -182,7 +182,13 @@ describe("GoGoQuest leaderboard — shows all participants", () => {
     renderQuest();
     fireEvent.click(screen.getByText(/Leaderboard/));
 
-    expect(screen.getByText("Provisional Quest points")).toBeTruthy();
+    const noticeTitle = screen.getByText("Provisional Quest points");
+    const lastLeaderboardRow = screen.getByText("Racer-7");
+    expect(noticeTitle).toBeTruthy();
+    expect(
+      lastLeaderboardRow.compareDocumentPosition(noticeTitle) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(
       screen.getByText(
         "Includes tracked purchases while pending. Rejected, reversed, or corrected purchases may change your points. Withdrawable cashback still requires approval.",
