@@ -8,6 +8,7 @@ import {
   assertRuntimeReleaseMarker,
   classifyDeploymentProgress,
   deploymentIdentityFrom,
+  fetchRuntimeManifest,
   findAppInstance,
   resolveAuthorizedImage,
   resolveExpectedSha,
@@ -232,5 +233,99 @@ test("runtime marker rejects a missing commit field", () => {
         releaseSha,
       ),
     /no usable commit marker/,
+  );
+});
+
+// The 2026-10-16 incident shape: a leftover Cloudflare Worker route on
+// preview.gogocash.co/* served a frozen static build, so no request reached
+// Railway. Railway stamps x-railway-request-id on everything it serves.
+const manifestUrl = "https://preview.gogocash.co/env-manifest.json";
+const workerHeaders = () =>
+  new Headers({ "cf-cache-status": "HIT", server: "cloudflare" });
+const railwayHeaders = () =>
+  new Headers({
+    "x-railway-request-id": "uy_wRnEpRq20fOANipRofQ",
+    "cf-cache-status": "DYNAMIC",
+    server: "cloudflare",
+  });
+
+test("runtime marker says the host is not served by Railway when the stale bundle came from elsewhere", () => {
+  assert.throws(
+    () =>
+      assertRuntimeReleaseMarker({ commit: "b36c33015396" }, releaseSha, {
+        url: manifestUrl,
+        headers: workerHeaders(),
+      }),
+    (error) => {
+      assert.match(
+        error.message,
+        /served bundle identifies commit b36c33015396, expected 6fce6af58812/,
+      );
+      assert.match(
+        error.message,
+        /preview\.gogocash\.co is not served by Railway/,
+      );
+      assert.match(error.message, /no x-railway-request-id/);
+      assert.match(error.message, /cf-cache-status: HIT/);
+      assert.match(error.message, /server: cloudflare/);
+      assert.match(
+        error.message,
+        /Cloudflare Worker route on preview\.gogocash\.co/,
+      );
+      return true;
+    },
+  );
+});
+
+test("runtime marker reports absent edge headers instead of guessing values", () => {
+  assert.throws(
+    () =>
+      assertRuntimeReleaseMarker({ commit: "b36c33015396" }, releaseSha, {
+        url: manifestUrl,
+        headers: new Headers(),
+      }),
+    /cf-cache-status: absent, server: absent/,
+  );
+});
+
+test("runtime marker keeps the plain mismatch when Railway served the stale bundle", () => {
+  assert.throws(
+    () =>
+      assertRuntimeReleaseMarker({ commit: "0ee36157989b" }, releaseSha, {
+        url: manifestUrl,
+        headers: railwayHeaders(),
+      }),
+    (error) => {
+      assert.match(
+        error.message,
+        /served bundle identifies commit 0ee36157989b/,
+      );
+      assert.doesNotMatch(error.message, /not served by Railway/);
+      return true;
+    },
+  );
+});
+
+test("runtime marker still passes a matching commit served outside Railway", () => {
+  assertRuntimeReleaseMarker({ commit: releaseSha.slice(0, 12) }, releaseSha, {
+    url: manifestUrl,
+    headers: workerHeaders(),
+  });
+});
+
+test("fetched runtime manifest carries the response headers into the marker check", async () => {
+  const fakeFetch = async (url) => {
+    assert.equal(url, manifestUrl);
+    return new Response(JSON.stringify({ commit: "b36c33015396" }), {
+      headers: workerHeaders(),
+    });
+  };
+  const { manifest, served } = await fetchRuntimeManifest(
+    "https://preview.gogocash.co",
+    fakeFetch,
+  );
+  assert.throws(
+    () => assertRuntimeReleaseMarker(manifest, releaseSha, served),
+    /not served by Railway/,
   );
 });

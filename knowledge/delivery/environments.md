@@ -95,6 +95,9 @@ see [deploy-lanes](./deploy-lanes.md) and
 `*-staging` names are Cloudflare aliases onto the same preview services in some
 lanes; CI `pre-deploy-verify` smokes the `*-preview` / `preview.gogocash.co` pair.
 
+A Cloudflare Worker route on `preview.gogocash.co/*` bypasses Railway entirely
+(stale build, no `x-railway-request-id` header), so it must not exist.
+
 ## Staging
 
 `https://api-staging.gogocash.co`, `https://admin-staging.gogocash.co`,

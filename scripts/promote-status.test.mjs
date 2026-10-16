@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   checkConclusions,
   describeLaneGap,
+  fetchManifest,
   manifestFreshness,
   summarizeLaneRows,
 } from "./promote-status.mjs";
@@ -171,4 +172,65 @@ test("manifest freshness flags an unreadable manifest", () => {
   const result = manifestFreshness({}, releaseSha);
   assert.equal(result.fresh, false);
   assert.equal(result.commit, "unreadable");
+});
+
+// The 2026-10-16 incident shape: a Cloudflare Worker route on
+// preview.gogocash.co/* answered instead of Railway, so the served commit
+// stayed frozen. Railway stamps x-railway-request-id on everything it serves.
+const manifestUrl = "https://preview.gogocash.co/env-manifest.json";
+const workerHeaders = () =>
+  new Headers({ "cf-cache-status": "HIT", server: "cloudflare" });
+
+test("stale manifest served outside Railway explains why", () => {
+  const result = manifestFreshness({ commit: "b36c33015396" }, releaseSha, {
+    url: manifestUrl,
+    headers: workerHeaders(),
+  });
+  assert.equal(result.fresh, false);
+  assert.match(result.origin, /preview\.gogocash\.co is not served by Railway/);
+  assert.match(result.origin, /no x-railway-request-id/);
+  assert.match(result.origin, /cf-cache-status: HIT/);
+  assert.match(result.origin, /server: cloudflare/);
+  assert.match(
+    result.origin,
+    /Cloudflare Worker route on preview\.gogocash\.co/,
+  );
+});
+
+test("stale manifest served by Railway carries no origin diagnosis", () => {
+  const result = manifestFreshness({ commit: "0ee36157989b" }, releaseSha, {
+    url: manifestUrl,
+    headers: new Headers({
+      "x-railway-request-id": "uy_wRnEpRq20fOANipRofQ",
+      "cf-cache-status": "DYNAMIC",
+      server: "cloudflare",
+    }),
+  });
+  assert.equal(result.fresh, false);
+  assert.equal(result.origin, null);
+});
+
+test("fresh manifest stays fresh even when served outside Railway", () => {
+  const result = manifestFreshness(
+    { commit: releaseSha.slice(0, 12) },
+    releaseSha,
+    { url: manifestUrl, headers: workerHeaders() },
+  );
+  assert.equal(result.fresh, true);
+  assert.equal(result.origin, null);
+});
+
+test("fetched manifest carries the response headers into the freshness check", async () => {
+  const fakeFetch = async (url) => {
+    assert.equal(url, manifestUrl);
+    return new Response(JSON.stringify({ commit: "b36c33015396" }), {
+      headers: workerHeaders(),
+    });
+  };
+  const { manifest, served } = await fetchManifest(
+    "https://preview.gogocash.co",
+    fakeFetch,
+  );
+  const result = manifestFreshness(manifest, releaseSha, served);
+  assert.match(result.origin, /not served by Railway/);
 });

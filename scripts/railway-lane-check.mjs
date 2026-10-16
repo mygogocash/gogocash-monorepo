@@ -63,6 +63,27 @@ export const LANES = Object.freeze({
   preview: expectedPreviewLane,
 });
 
+/**
+ * Railway's edge stamps x-railway-request-id on every response it serves,
+ * including behind the Cloudflare proxy. A response without it never reached
+ * Railway: on 2026-10-16 a leftover Cloudflare Worker route
+ * (preview.gogocash.co/* → static assets) kept serving a frozen build, so
+ * redeploying the Railway service could not change the served commit.
+ * Returns null when Railway served the response (or no headers were given),
+ * otherwise a sentence naming the edge evidence and the likely cause.
+ */
+export function describeNonRailwayOrigin(url, headers) {
+  if (!headers || headers.get("x-railway-request-id")) return null;
+  const host = new URL(url).host;
+  const cacheStatus = headers.get("cf-cache-status") ?? "absent";
+  const server = headers.get("server") ?? "absent";
+  return (
+    `${host} is not served by Railway (no x-railway-request-id header; ` +
+    `cf-cache-status: ${cacheStatus}, server: ${server}). Likely cause: a ` +
+    `Cloudflare Worker route on ${host}/* answering instead of Railway`
+  );
+}
+
 // This query is deliberately narrow. Environment config and variable fields
 // are excluded because Railway can return decrypted values from those surfaces.
 // Service instance source contains only the repository/image selector required

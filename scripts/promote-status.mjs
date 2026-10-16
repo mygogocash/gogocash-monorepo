@@ -20,7 +20,11 @@
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 
-import { LANES, readLiveLanePayload } from "./railway-lane-check.mjs";
+import {
+  describeNonRailwayOrigin,
+  LANES,
+  readLiveLanePayload,
+} from "./railway-lane-check.mjs";
 
 // required: absent is a failure. CI gate and DevSecOps run on every commit,
 // so a lane tip without them has lost its release evidence. Images and
@@ -130,13 +134,22 @@ export function checkConclusions(checkRuns) {
  * env-manifest.json carries a >=12-hex commit prefix; comparing it to the
  * lane SHA is what exposes a stale digest pin (the #1734 failure mode:
  * production moved while preview's pinned app silently stayed put).
+ * `served` ({url, headers}) lets a stale result say when Railway never
+ * answered; origin is null unless the commit is stale AND not from Railway.
  */
-export function manifestFreshness(manifest, laneSha) {
+export function manifestFreshness(manifest, laneSha, served) {
   const commit = manifest?.commit;
   if (typeof commit !== "string" || commit.length < 12) {
-    return { commit: "unreadable", fresh: false };
+    return { commit: "unreadable", fresh: false, origin: null };
   }
-  return { commit, fresh: laneSha.startsWith(commit) };
+  const fresh = laneSha.startsWith(commit);
+  return {
+    commit,
+    fresh,
+    origin: fresh
+      ? null
+      : describeNonRailwayOrigin(served?.url, served?.headers),
+  };
 }
 
 function git(args) {
@@ -155,12 +168,17 @@ function githubCheckRuns(sha) {
   return JSON.parse(output).check_runs ?? [];
 }
 
-async function fetchManifest(baseUrl) {
-  const response = await fetch(`${baseUrl}/env-manifest.json`, {
+/** Manifest plus the response headers that show whether Railway served it. */
+export async function fetchManifest(baseUrl, fetchImpl = fetch) {
+  const url = `${baseUrl}/env-manifest.json`;
+  const response = await fetchImpl(url, {
     signal: AbortSignal.timeout(10_000),
   });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  return response.json();
+  return {
+    manifest: await response.json(),
+    served: { url, headers: response.headers },
+  };
 }
 
 export async function main() {
@@ -220,16 +238,19 @@ export async function main() {
     }
 
     try {
-      const { commit, fresh } = manifestFreshness(
-        await fetchManifest(LANE_APP_URLS[lane]),
+      const { manifest, served } = await fetchManifest(LANE_APP_URLS[lane]);
+      const { commit, fresh, origin } = manifestFreshness(
+        manifest,
         sha[lane],
+        served,
       );
       say(
         `   app serves commit ${commit} ${fresh ? "(matches lane)" : "(STALE)"}`,
       );
       if (!fresh) {
         problems.push(
-          `${lane} app serves ${commit}, lane is ${sha[lane].slice(0, 12)}`,
+          `${lane} app serves ${commit}, lane is ${sha[lane].slice(0, 12)}` +
+            (origin ? ` — ${origin}` : ""),
         );
       }
     } catch (error) {

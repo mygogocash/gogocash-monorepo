@@ -29,6 +29,7 @@ import { pathToFileURL } from "node:url";
 
 import {
   APP_WEB_IMAGE_REF_PATTERN,
+  describeNonRailwayOrigin,
   LANES,
   readLiveLanePayload,
   resolveExpectedImages,
@@ -180,15 +181,18 @@ export function deploymentIdentityFrom(instance) {
  * env-manifest.json carries a 12-hex commit prefix (schema
  * gogocash.env-manifest/1). The marker proves the SERVED bundle identifies
  * this release, not merely that a container with the right label started.
+ * `served` ({url, headers}) lets a mismatch say when Railway never answered.
  */
-export function assertRuntimeReleaseMarker(manifest, expectedSha) {
+export function assertRuntimeReleaseMarker(manifest, expectedSha, served) {
   const commit = manifest?.commit;
   if (typeof commit !== "string" || commit.length < 12) {
     throw new Error("env-manifest.json has no usable commit marker");
   }
   if (!expectedSha.startsWith(commit)) {
+    const origin = describeNonRailwayOrigin(served?.url, served?.headers);
     throw new Error(
-      `served bundle identifies commit ${commit}, expected ${expectedSha.slice(0, 12)}`,
+      `served bundle identifies commit ${commit}, expected ${expectedSha.slice(0, 12)}` +
+        (origin ? ` — ${origin}` : ""),
     );
   }
 }
@@ -242,14 +246,22 @@ function triggerRedeploy() {
   );
 }
 
-async function fetchRuntimeManifest(appWebUrl) {
-  const response = await fetch(`${appWebUrl}/env-manifest.json`, {
+/**
+ * Returns the manifest plus what served it — the response headers are the
+ * only evidence of whether the request reached Railway at all.
+ */
+export async function fetchRuntimeManifest(appWebUrl, fetchImpl = fetch) {
+  const url = `${appWebUrl}/env-manifest.json`;
+  const response = await fetchImpl(url, {
     signal: AbortSignal.timeout(10_000),
   });
   if (!response.ok) {
     throw new Error(`env-manifest.json returned HTTP ${response.status}`);
   }
-  return response.json();
+  return {
+    manifest: await response.json(),
+    served: { url, headers: response.headers },
+  };
 }
 
 async function main(environment = process.env) {
@@ -315,10 +327,8 @@ async function main(environment = process.env) {
   let lastError;
   for (let attempt = 0; attempt < 10; attempt += 1) {
     try {
-      assertRuntimeReleaseMarker(
-        await fetchRuntimeManifest(appWebUrl),
-        expectedSha,
-      );
+      const { manifest, served } = await fetchRuntimeManifest(appWebUrl);
+      assertRuntimeReleaseMarker(manifest, expectedSha, served);
       lastError = undefined;
       break;
     } catch (error) {
