@@ -1,6 +1,7 @@
 import { activationDetailProperties } from "@gogocash/analytics-schema";
 
 import { presentGoGoTrackPostActivationSurvey } from "@mobile/analytics/presentGoGoTrackPostActivationSurvey";
+import { getRegisteredAnalyticsAdapter } from "@mobile/analytics/adapters";
 import { trackClientEvent } from "@mobile/analytics/bus";
 import {
   consumeDueSurvey,
@@ -176,12 +177,16 @@ export function trackGoGoTrackActivationCompleted(input: {
 /**
  * Called on session start (after analytics consent is granted). When a pending
  * activation is 12h+ old, emits the event the PostHog survey arms on — once,
- * since the pending record is cleared before the capture.
+ * since the pending record is cleared before the capture. Without a registered
+ * PostHog adapter nothing is consumed.
  */
 export async function armGoGoTrackPostActivationSurveyIfDue(
   now: number = Date.now(),
 ): Promise<void> {
   try {
+    // `trackClientEvent` silently no-ops without a PostHog adapter, so consuming
+    // the pending record first would lose the survey. Keep it for a later session.
+    if (!getRegisteredAnalyticsAdapter("PH")) return;
     const ready = await consumeDueSurvey(now);
     if (!ready) return;
     trackClientEvent("gototrack_post_activation_survey_ready", {

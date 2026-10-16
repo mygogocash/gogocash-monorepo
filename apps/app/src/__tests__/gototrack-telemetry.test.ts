@@ -20,6 +20,10 @@ vi.mock("@mobile/analytics/bus", () => ({
   trackClientEvent,
 }));
 
+vi.mock("@mobile/analytics/adapters", () => ({
+  getRegisteredAnalyticsAdapter: () => ({ name: "PH", track: vi.fn() }),
+}));
+
 vi.mock("@mobile/analytics/goGoTrackSurveyPending", () => ({
   writePending,
   consumeDueSurvey,
