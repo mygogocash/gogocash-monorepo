@@ -150,6 +150,9 @@ import { SneakerMove as PhSneakerMove } from "phosphor-react-native/src/icons/Sn
 import { SuitcaseRolling as PhSuitcaseRolling } from "phosphor-react-native/src/icons/SuitcaseRolling";
 import { Television as PhTelevision } from "phosphor-react-native/src/icons/Television";
 import { Watch as PhWatch } from "phosphor-react-native/src/icons/Watch";
+// Personal Information rows (owner-approved drawing, 2026-10-16): birthday and gender.
+import { Cake as PhCake } from "phosphor-react-native/src/icons/Cake";
+import { GenderIntersex as PhGenderIntersex } from "phosphor-react-native/src/icons/GenderIntersex";
 
 export type IconProps = Omit<PhosphorIconProps, "weight" | "size"> & {
   // Screens pass numeric sizes; keep this `number` so the adapter stays
@@ -334,3 +337,5 @@ export const SneakerMove: IconComponent = adapt(PhSneakerMove, "SneakerMove");
 export const SuitcaseRolling: IconComponent = adapt(PhSuitcaseRolling, "SuitcaseRolling");
 export const Television: IconComponent = adapt(PhTelevision, "Television");
 export const Watch: IconComponent = adapt(PhWatch, "Watch");
+export const Cake: IconComponent = adapt(PhCake, "Cake");
+export const GenderIntersex: IconComponent = adapt(PhGenderIntersex, "GenderIntersex");

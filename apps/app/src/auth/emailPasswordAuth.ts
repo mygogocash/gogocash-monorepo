@@ -1,6 +1,8 @@
 import {
   confirmPasswordReset,
   createUserWithEmailAndPassword,
+  EmailAuthProvider,
+  reauthenticateWithCredential,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   updatePassword,
@@ -263,4 +265,54 @@ async function changeEmailPasswordOnce(
     });
   }
   await updatePassword(user, newPassword);
+}
+
+/**
+ * Prove the member still knows their current password by signing the Firebase
+ * user in again with it (the Personal Information "change password" step 1,
+ * owner, 2026-10-16). A fresh sign-in is also what Firebase asks for before a
+ * password change, so step 2's update never meets `requires-recent-login`.
+ * Wrong passwords reject with Firebase's own code for the caller to map.
+ */
+export function confirmEmailPassword(
+  currentPassword: string,
+  expectedUid?: string,
+): Promise<void> {
+  return runAuthProviderLifecycle(() =>
+    confirmEmailPasswordOnce(currentPassword, expectedUid),
+  );
+}
+
+function noMatchingUser(): Error {
+  return Object.assign(new Error("No matching signed-in Firebase user"), {
+    code: NO_CURRENT_USER_CODE,
+  });
+}
+
+async function confirmEmailPasswordOnce(
+  currentPassword: string,
+  expectedUid?: string,
+): Promise<void> {
+  if (Platform.OS !== "web") {
+    const { auth, nativeAuth } = await getNativeAuthContext();
+    const user = auth.currentUser;
+    if (!user?.email || (expectedUid && user.uid !== expectedUid)) {
+      throw noMatchingUser();
+    }
+    await nativeAuth.reauthenticateWithCredential(
+      user,
+      nativeAuth.EmailAuthProvider.credential(user.email, currentPassword),
+    );
+    return;
+  }
+
+  assertConfigured();
+  const user = getClientAuth().currentUser;
+  if (!user?.email || (expectedUid && user.uid !== expectedUid)) {
+    throw noMatchingUser();
+  }
+  await reauthenticateWithCredential(
+    user,
+    EmailAuthProvider.credential(user.email, currentPassword),
+  );
 }

@@ -1,0 +1,186 @@
+import { useState } from "react";
+import { Modal, Pressable, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { GuideButton, GuideRoundButton } from "@mobile/design/guide/GuideControls";
+import { GText } from "@mobile/design/guide/GuideText";
+import { GUIDE, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
+import { useCopy } from "@mobile/i18n/useCopy";
+import { TextInput } from "@mobile/theme/AppText";
+import { AlertCircle, Eye, EyeSlash, X } from "@mobile/theme/icons";
+
+import { PROFILE_INFO_GUIDE_COPY as COPY } from "./profileInfoGuideCopy";
+import { passwordStepError } from "./profileInfoGuideModel";
+
+export type CurrentPasswordResult = "ok" | "wrong" | "error";
+
+export type ProfileInfoPasswordActions = {
+  /** Step 1: sign in again with the current password. */
+  confirmCurrent(password: string): Promise<CurrentPasswordResult>;
+  /** Step 2: true once the new password is saved. */
+  change(password: string): Promise<boolean>;
+  onForgot(): void;
+};
+
+/** A 52 password box with its 14 Bold label and an eye; 2 Red on an error. */
+function PasswordBox({ error = false, label, onChange, testID, value }: { error?: boolean; label: string; onChange(value: string): void; testID: string; value: string }) {
+  const tc = useCopy();
+  const [focused, setFocused] = useState(false);
+  const [shown, setShown] = useState(false);
+  const edge = error ? { borderColor: GUIDE.red, borderWidth: 2 } : { borderColor: focused || value ? GUIDE.greenText : GUIDE.line, borderWidth: 1 };
+  return (
+    <View style={styles.field}>
+      <GText bold size={14}>
+        {label}
+      </GText>
+      <View style={[styles.box, edge]}>
+        <TextInput
+          accessibilityLabel={label}
+          autoCapitalize="none"
+          onBlur={() => setFocused(false)}
+          onChangeText={onChange}
+          onFocus={() => setFocused(true)}
+          placeholder={label}
+          placeholderTextColor={GUIDE.ink3}
+          secureTextEntry={!shown}
+          // The box's own edge turns green; the browser's focus ring stays off (as GuideSearch).
+          style={[styles.input, { outlineStyle: "none" } as never]}
+          testID={testID}
+          value={value}
+        />
+        <Pressable accessibilityLabel={tc(shown ? COPY.hidePassword : COPY.showPassword)} accessibilityRole="button" onPress={() => setShown((visible) => !visible)} style={styles.eye}>
+          {shown ? <EyeSlash color={GUIDE.ink3} size={20} /> : <Eye color={GUIDE.ink3} size={20} />}
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+/** 8 under a box: a 16 warning and 14 Red words. */
+function Alert({ text }: { text: string }) {
+  return (
+    <View accessibilityRole="alert" style={styles.alert}>
+      <AlertCircle color={GUIDE.red} size={16} />
+      <GText color={GUIDE.red} size={14} style={styles.grow}>
+        {text}
+      </GText>
+    </View>
+  );
+}
+
+/**
+ * Change password, option 1 (owner, 2026-10-16; boards PwStep1, PwWrong,
+ * PwStep2): a pop-up with a 22 Bold title and the step under it. Step 1 asks
+ * for the current password (a wrong one turns the box red); step 2 takes the
+ * new one twice. Done, it closes back to the page.
+ */
+export function ProfileInfoPasswordSheet({ actions, onClose }: { actions: ProfileInfoPasswordActions; onClose(): void }) {
+  const tc = useCopy();
+  const insets = useSafeAreaInsets();
+  const [step, setStep] = useState<1 | 2>(1);
+  const [current, setCurrent] = useState("");
+  const [wrong, setWrong] = useState(false);
+  const [next, setNext] = useState("");
+  const [again, setAgain] = useState("");
+  const [stepError, setStepError] = useState<"short" | "mismatch" | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const confirm = async () => {
+    setBusy(true);
+    const result = await actions.confirmCurrent(current);
+    setBusy(false);
+    if (result === "ok") {
+      setStep(2);
+      return;
+    }
+    setWrong(result === "wrong");
+  };
+
+  const change = async () => {
+    const error = passwordStepError(next, again);
+    setStepError(error);
+    if (error) return;
+    setBusy(true);
+    const saved = await actions.change(next);
+    setBusy(false);
+    if (saved) onClose();
+  };
+
+  return (
+    <Modal animationType="fade" onRequestClose={onClose} transparent visible>
+      <View style={styles.dim}>
+        <Pressable accessible={false} onPress={onClose} style={styles.grow} />
+        <View style={[styles.sheet, { paddingBottom: 40 + insets.bottom }]} testID="profile-info-password-sheet">
+          <View style={styles.handle} />
+          <View style={styles.head}>
+            <View style={styles.headWords}>
+              <GText accessibilityRole="header" bold size={22}>
+                {tc(COPY.passwordTitle)}
+              </GText>
+              <GText color={GUIDE.ink2} size={12}>
+                {tc(step === 1 ? COPY.passwordStep1 : COPY.passwordStep2)}
+              </GText>
+            </View>
+            <GuideRoundButton accessibilityLabel={tc("Close")} icon={X} onPress={onClose} />
+          </View>
+          {step === 1 ? (
+            <View style={styles.body}>
+              <PasswordBox
+                error={wrong}
+                label={tc(COPY.currentPassword)}
+                onChange={(value) => {
+                  setCurrent(value);
+                  setWrong(false);
+                }}
+                testID="profile-info-password-current"
+                value={current}
+              />
+              {wrong ? <Alert text={tc(COPY.wrongPassword)} /> : null}
+              <View style={styles.forgotRow}>
+                <Pressable accessibilityRole="button" onPress={actions.onForgot} style={styles.forgot} testID="profile-info-password-forgot">
+                  <GText color={GUIDE.greenText} size={14}>
+                    {tc(COPY.forgotPassword)}
+                  </GText>
+                </Pressable>
+              </View>
+              <GuideButton disabled={!current} label={tc(COPY.confirm)} loading={busy} onPress={() => void confirm()} style={styles.mainAfterLink} testID="profile-info-password-confirm" />
+            </View>
+          ) : (
+            <View style={styles.body}>
+              <PasswordBox error={stepError === "short"} label={tc(COPY.newPassword)} onChange={setNext} testID="profile-info-password-new" value={next} />
+              <GText color={stepError === "short" ? GUIDE.red : GUIDE.ink2} size={12} style={styles.hint}>
+                {tc(COPY.passwordHint)}
+              </GText>
+              <View style={styles.second}>
+                <PasswordBox error={stepError === "mismatch"} label={tc(COPY.confirmNewPassword)} onChange={setAgain} testID="profile-info-password-again" value={again} />
+                {stepError === "mismatch" ? <Alert text={tc(COPY.passwordMismatch)} /> : null}
+              </View>
+              <GuideButton disabled={!next || !again} label={tc(COPY.passwordTitle)} loading={busy} onPress={() => void change()} style={styles.mainAfterFields} testID="profile-info-password-save" />
+            </View>
+          )}
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  alert: { alignItems: "flex-start", flexDirection: "row", gap: 6, marginTop: 8 },
+  body: { marginTop: 16 },
+  box: { alignItems: "center", backgroundColor: GUIDE.white, borderRadius: 12, flexDirection: "row", height: 52 },
+  dim: { backgroundColor: GUIDE.dim, flex: 1, justifyContent: "flex-end" },
+  eye: { alignItems: "center", height: 44, justifyContent: "center", marginRight: 4, width: 44 },
+  field: { gap: 8 },
+  forgot: { alignItems: "center", justifyContent: "center", minHeight: 44, minWidth: 44 },
+  forgotRow: { alignItems: "flex-start" },
+  grow: { flex: 1 },
+  handle: { alignSelf: "center", backgroundColor: GUIDE.lineStrong, borderRadius: GUIDE_ROUND, height: 5, marginBottom: 8, width: 36 },
+  head: { alignItems: "flex-start", flexDirection: "row", gap: 8 },
+  headWords: { flex: 1, gap: 2 },
+  hint: { marginTop: 8 },
+  input: { color: GUIDE.ink, flex: 1, fontSize: 16, height: 48, minWidth: 0, paddingHorizontal: 16 },
+  mainAfterFields: { marginTop: 24 },
+  mainAfterLink: { marginTop: 16 },
+  second: { marginTop: 16 },
+  sheet: { backgroundColor: GUIDE.white, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 16, paddingTop: 8 },
+});
