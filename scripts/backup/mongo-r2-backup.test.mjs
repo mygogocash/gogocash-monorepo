@@ -16,6 +16,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -443,7 +444,7 @@ inspect-mongo mongoexport "$@"
 if [ -n "\${FAKE_RAW_TOOL_ERROR:-}" ]; then printf '%s\\n' "$FAKE_RAW_TOOL_ERROR" >&2; fi
 if [ -n "\${FAKE_EXPORT_HOLD_SIGNAL:-}" ]; then
   printf '%s' "$$" > "$FAKE_STATE/held-export"
-  kill -s "$FAKE_EXPORT_HOLD_SIGNAL" "$PPID"
+  kill -s "$FAKE_EXPORT_HOLD_SIGNAL" "$FAKE_BACKUP_PID"
   exec /bin/sleep 30
 fi
 n=$(( $(cat "$FAKE_STATE/mongoexport" 2>/dev/null || echo 0) + 1 ))
@@ -520,7 +521,7 @@ function listObjects(root, prefix = "") {
 // /sbin on PATH. macOS keeps sha256sum in /sbin; Debian in /usr/bin. Pass
 // `undefined` in `env` to unset a default; list `omit` to drop a fake; list
 // `seed` keys to place objects in the fake bucket before the run.
-function runBackup(t, { env = {}, omit = [], seed = [], timeout = 60_000 } = {}) {
+function runBackup(t, { env = {}, omit = [], seed = [], timeout = 60_000, systemTimeout = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), "mongo-r2-backup-"));
   const [bin, r2, state, tmp] = ["bin", "r2", "state", "tmp"].map((name) => {
     mkdirSync(join(root, name));
@@ -542,12 +543,26 @@ function runBackup(t, { env = {}, omit = [], seed = [], timeout = 60_000 } = {})
   const callLog = join(root, "calls.log");
   writeFileSync(callLog, "");
   for (const [name, body] of Object.entries(FAKES)) {
-    if (!omit.includes(name)) {
+    if (!omit.includes(name) && !(systemTimeout && name === "timeout")) {
       writeFileSync(join(bin, name), body, { mode: 0o755 });
     }
   }
+  // Omitting a fake must also hide the host's timeout. Linux has /usr/bin/timeout
+  // while macOS does not; allowing it to leak into PATH changes the process
+  // receiving a fixture's signal. Keep the other required host tools available.
+  let systemPath = "/usr/bin:/bin:/usr/sbin:/sbin";
+  if (omit.includes("timeout")) {
+    const tools = join(root, "system-tools");
+    mkdirSync(tools);
+    for (const name of ["awk", "bash", "cat", "cp", "dirname", "grep", "head", "ls", "mkdir", "mkfifo", "mktemp", "mv", "rm", "rmdir", "sha256sum", "sort", "tee", "tr", "wc"]) {
+      const path = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"].map(parent => join(parent, name)).find(existsSync);
+      assert.ok(path, `required fixture tool unavailable: ${name}`);
+      symlinkSync(path, join(tools, name));
+    }
+    systemPath = tools;
+  }
   const merged = {
-    PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`,
+    PATH: `${bin}:${systemPath}`,
     HOME: root,
     TMPDIR: tmp,
     FAKE_LOG: callLog,
@@ -565,7 +580,7 @@ function runBackup(t, { env = {}, omit = [], seed = [], timeout = 60_000 } = {})
   const childEnv = Object.fromEntries(
     Object.entries(merged).filter(([, value]) => value !== undefined),
   );
-  const result = spawnSync("bash", [resolve(dir, "mongo-r2-backup.sh")], {
+  const result = spawnSync("bash", ["-c", 'export FAKE_BACKUP_PID=$$; command -v timeout > "$FAKE_STATE/timeout-path" || :; exec bash "$1"', "backup-fixture", resolve(dir, "mongo-r2-backup.sh")], {
     encoding: "utf8",
     env: childEnv,
     timeout,
@@ -589,6 +604,7 @@ function runBackup(t, { env = {}, omit = [], seed = [], timeout = 60_000 } = {})
       ? readFileSync(join(state, "aws-inputs.jsonl"), "utf8").trim().split("\n").map(JSON.parse)
       : [],
     heldPids: ["held-dump", "held-upload", "held-export"].filter(name => existsSync(join(state, name))).map(name => Number(readFileSync(join(state, name), "utf8"))),
+    timeoutPath: readFileSync(join(state, "timeout-path"), "utf8").trim(),
     // What $TMPDIR held while the archive streamed: proves tmpLeft looked in
     // the directory the script really used.
     tmpSeen: existsSync(join(state, "tmp-seen"))
@@ -676,9 +692,13 @@ test("mongo-r2-backup.sh > signals stop a held dump or upload without waiting fo
 });
 
 test("mongo-r2-backup.sh > signals stop a held sidecar read with or without timeout installed", (t) => {
+  const modes = [{ omit: [] }, { omit: ["timeout"] }];
+  // Exercise GNU timeout's real supervisor/process group on Linux CI too.
+  if (["/usr/bin/timeout", "/bin/timeout"].some(existsSync)) modes.push({ omit: [], systemTimeout: true });
   for (const signal of ["HUP", "INT", "TERM"]) {
-    for (const omit of [[], ["timeout"]]) {
-      const run = runBackup(t, { env: { BACKUP_SIDECAR: "1", FAKE_EXPORT_HOLD_SIGNAL: signal }, omit, timeout: 3000 });
+    for (const mode of modes) {
+      const run = runBackup(t, { env: { BACKUP_SIDECAR: "1", FAKE_EXPORT_HOLD_SIGNAL: signal }, ...mode, timeout: 3000 });
+      assert.equal(Boolean(run.timeoutPath), !mode.omit.includes("timeout"), "fixture must explicitly control timeout availability");
       assert.equal(run.status, { HUP: 129, INT: 130, TERM: 143 }[signal]);
       assert.equal(run.heldPids.length, 1);
       for (const pid of run.heldPids) assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
