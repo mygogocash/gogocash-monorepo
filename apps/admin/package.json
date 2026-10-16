@@ -90,7 +90,7 @@
     "cross-env": "^10.1.0",
     "eslint": "^10.12.0",
     "eslint-plugin-react-hooks": "7.1.1",
-    "firebase-tools": "^15.33.0",
+    "firebase-tools": "^15.34.0",
     "happy-dom": "^20.14.6",
     "oxlint": "^1.87.0",
     "postcss": "^8.5.29",
