@@ -1,5 +1,5 @@
 import { Link } from "expo-router";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { detectLineMiniAppRuntime } from "@mobile/account/lineAppSignInCompleteness";
@@ -11,6 +11,9 @@ import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
+import { resolveMobileSessionAccountScope } from "@mobile/auth/session";
+import { isDesignMixOn } from "@mobile/design/designMix";
+import { ProfileInfoGuideRoute } from "@mobile/screens/guide/profileInfo/ProfileInfoGuideRoute";
 import { mobileShellLayout, profileHubSubNavItems } from "@mobile/design/webDesignParity";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -118,6 +121,19 @@ export function CustomerProfileDetailScreen({ mode }: { mode: ProfileDetailMode 
     resourceId: "profile",
   });
   const model = models[mode];
+  const { width } = useWindowDimensions();
+
+  // Design mix (owner, 2026-10-16): on a phone, Personal Information is the drawn page (design H).
+  if (mode === "info" && width < mobileShellLayout.desktopBreakpoint && isDesignMixOn("guideProfileInfo")) {
+    return (
+      <ProfileInfoGuideRoute
+        // A new account starts a fresh page: nothing typed for one account carries over.
+        key={resolveMobileSessionAccountScope(session) ?? "signed-out"}
+        profileResource={profileResource}
+        session={session ?? {}}
+      />
+    );
+  }
 
   if (mode === "info") {
     return (

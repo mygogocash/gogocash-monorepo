@@ -148,4 +148,6 @@ export {
   StubIcon as SuitcaseRolling,
   StubIcon as Television,
   StubIcon as Watch,
+  StubIcon as Cake,
+  StubIcon as GenderIntersex,
 };

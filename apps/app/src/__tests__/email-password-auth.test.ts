@@ -10,6 +10,8 @@ const sendPasswordResetEmail = vi.fn();
 const updatePassword = vi.fn();
 const verifyPasswordResetCode = vi.fn();
 const confirmPasswordReset = vi.fn();
+const reauthenticateWithCredential = vi.fn();
+const emailCredential = vi.fn((email: string, password: string) => ({ email, password, providerId: "password" }));
 
 vi.mock("firebase/auth", () => ({
   signInWithEmailAndPassword: (...args: unknown[]) =>
@@ -22,6 +24,12 @@ vi.mock("firebase/auth", () => ({
   verifyPasswordResetCode: (...args: unknown[]) =>
     verifyPasswordResetCode(...args),
   confirmPasswordReset: (...args: unknown[]) => confirmPasswordReset(...args),
+  reauthenticateWithCredential: (...args: unknown[]) =>
+    reauthenticateWithCredential(...args),
+  EmailAuthProvider: {
+    credential: (email: string, password: string) =>
+      emailCredential(email, password),
+  },
 }));
 
 const isFirebaseConfigured = vi.fn(() => true);
@@ -181,6 +189,79 @@ describe("emailPasswordAuth > changeEmailPassword", () => {
       code: NO_CURRENT_USER_CODE,
     });
     expect(updatePassword).not.toHaveBeenCalled();
+  });
+});
+
+describe("emailPasswordAuth > confirmEmailPassword", () => {
+  beforeEach(() => {
+    isFirebaseConfigured.mockReturnValue(true);
+    reauthenticateWithCredential.mockReset().mockResolvedValue({});
+    emailCredential.mockClear();
+  });
+
+  it("given the current password > then signs the Firebase user in again with it", async () => {
+    currentUser = {
+      email: "member@example.com",
+      providerData: [{ providerId: "password" }],
+      uid: "u1",
+    };
+    const { confirmEmailPassword } =
+      await import("@mobile/auth/emailPasswordAuth");
+
+    await expect(confirmEmailPassword("current-pw", "u1")).resolves.toBeUndefined();
+    expect(emailCredential).toHaveBeenCalledWith("member@example.com", "current-pw");
+    expect(reauthenticateWithCredential).toHaveBeenCalledWith(currentUser, {
+      email: "member@example.com",
+      password: "current-pw",
+      providerId: "password",
+    });
+  });
+
+  it("given a wrong password > then passes Firebase's error on", async () => {
+    currentUser = {
+      email: "member@example.com",
+      providerData: [{ providerId: "password" }],
+      uid: "u1",
+    };
+    reauthenticateWithCredential.mockRejectedValue(
+      Object.assign(new Error("wrong"), { code: "auth/invalid-credential" }),
+    );
+    const { confirmEmailPassword } =
+      await import("@mobile/auth/emailPasswordAuth");
+
+    await expect(confirmEmailPassword("nope", "u1")).rejects.toMatchObject({
+      code: "auth/invalid-credential",
+    });
+  });
+
+  it("given another signed-in Firebase user > then throws the no-current-user code before checking", async () => {
+    currentUser = {
+      email: "other@example.com",
+      providerData: [{ providerId: "password" }],
+      uid: "someone-else",
+    };
+    const { confirmEmailPassword } =
+      await import("@mobile/auth/emailPasswordAuth");
+    const { NO_CURRENT_USER_CODE } =
+      await import("@mobile/auth/emailAuthErrorKind");
+
+    await expect(confirmEmailPassword("current-pw", "u1")).rejects.toMatchObject({
+      code: NO_CURRENT_USER_CODE,
+    });
+    expect(reauthenticateWithCredential).not.toHaveBeenCalled();
+  });
+
+  it("given a Firebase user with no email > then throws the no-current-user code", async () => {
+    currentUser = { email: null, providerData: [{ providerId: "password" }], uid: "u1" };
+    const { confirmEmailPassword } =
+      await import("@mobile/auth/emailPasswordAuth");
+    const { NO_CURRENT_USER_CODE } =
+      await import("@mobile/auth/emailAuthErrorKind");
+
+    await expect(confirmEmailPassword("current-pw", "u1")).rejects.toMatchObject({
+      code: NO_CURRENT_USER_CODE,
+    });
+    expect(reauthenticateWithCredential).not.toHaveBeenCalled();
   });
 });
 

@@ -24,6 +24,8 @@ export type ProfileUpdatePayload = {
   birthdate?: string;
   city?: string;
   country?: string;
+  /** Personal Information design H only ("male" / "female" / "unspecified"); the server keeps it as words. */
+  gender?: string;
   legal_address?: string;
   state?: string;
   username?: string;

@@ -86,6 +86,10 @@ export const DESIGN_MIX_PIECES = [
   // the check pop-up, claim sent with C-dot steps, Wallet-style claim rows and their details
   // pop-up (owner, 2026-10-14/15).
   "guideMissing",
+  // Personal Information, design H: the Home band over a white sheet with the photo on its edge
+  // (plus to add, pencil to change), three cards that open in place, sign-in switches, change
+  // password in two steps; email and phone change hidden until #3518 / #3519 (owner, 2026-10-16).
+  "guideProfileInfo",
 ] as const;
 
 /**
