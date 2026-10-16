@@ -36,6 +36,8 @@ function mount(granted: { value: boolean }) {
   );
 }
 
+const FOREGROUND = { fromForeground: true } as const;
+
 const emitter = vi.mocked(telemetry.trackGoGoTrackSettingsReturnedWithoutGrant);
 
 describe("useGoGoTrack settings-return drop-off signal", () => {
@@ -54,7 +56,7 @@ describe("useGoGoTrack settings-return drop-off signal", () => {
 
     await act(async () => {
       await result.current.requestPermission();
-      await result.current.refreshPermission();
+      await result.current.refreshPermission(FOREGROUND);
     });
 
     expect(emitter).toHaveBeenCalledTimes(1);
@@ -70,9 +72,9 @@ describe("useGoGoTrack settings-return drop-off signal", () => {
 
     await act(async () => {
       await result.current.requestPermission();
-      await result.current.refreshPermission();
-      await result.current.refreshPermission();
-      await result.current.refreshPermission();
+      await result.current.refreshPermission(FOREGROUND);
+      await result.current.refreshPermission(FOREGROUND);
+      await result.current.refreshPermission(FOREGROUND);
     });
 
     expect(emitter).toHaveBeenCalledTimes(1);
@@ -84,9 +86,9 @@ describe("useGoGoTrack settings-return drop-off signal", () => {
 
     await act(async () => {
       await result.current.requestPermission();
-      await result.current.refreshPermission();
+      await result.current.refreshPermission(FOREGROUND);
       await result.current.requestPermission();
-      await result.current.refreshPermission();
+      await result.current.refreshPermission(FOREGROUND);
     });
 
     expect(emitter).toHaveBeenCalledTimes(2);
@@ -105,14 +107,14 @@ describe("useGoGoTrack settings-return drop-off signal", () => {
     });
     granted.value = true;
     await act(async () => {
-      await result.current.refreshPermission();
+      await result.current.refreshPermission(FOREGROUND);
     });
     expect(emitter).not.toHaveBeenCalled();
 
     // Grant later revoked: no request since, so no drop-off signal.
     granted.value = false;
     await act(async () => {
-      await result.current.refreshPermission();
+      await result.current.refreshPermission(FOREGROUND);
     });
     expect(emitter).not.toHaveBeenCalled();
   });
@@ -122,10 +124,73 @@ describe("useGoGoTrack settings-return drop-off signal", () => {
     const { result } = mount(granted);
 
     await act(async () => {
-      await result.current.refreshPermission();
-      await result.current.refreshPermission();
+      await result.current.refreshPermission(FOREGROUND);
+      await result.current.refreshPermission(FOREGROUND);
     });
 
     expect(emitter).not.toHaveBeenCalled();
+  });
+
+  it("does not emit on a default (non-foreground) refresh, and keeps the attempt outstanding", async () => {
+    const granted = { value: false };
+    const { result } = mount(granted);
+
+    await act(async () => {
+      await result.current.requestPermission();
+      await result.current.refreshPermission();
+      await result.current.refreshPermission({ fromForeground: false });
+    });
+    expect(emitter).not.toHaveBeenCalled();
+
+    // The real foreground return still counts the outstanding attempt.
+    await act(async () => {
+      await result.current.refreshPermission(FOREGROUND);
+    });
+    expect(emitter).toHaveBeenCalledTimes(1);
+    expect(emitter).toHaveBeenCalledWith({
+      permissionType: "usage_access",
+      attempts: 1,
+    });
+  });
+
+  it("clears the attempt when a default refresh observes the grant", async () => {
+    const granted = { value: false };
+    const { result } = mount(granted);
+
+    await act(async () => {
+      await result.current.requestPermission();
+    });
+    granted.value = true;
+    await act(async () => {
+      await result.current.refreshPermission();
+    });
+    granted.value = false;
+    await act(async () => {
+      await result.current.refreshPermission(FOREGROUND);
+    });
+
+    expect(emitter).not.toHaveBeenCalled();
+  });
+
+  it("emits exactly once when two hook instances (hub banner + grant section) both foreground-refresh after one request", async () => {
+    const granted = { value: false };
+    const banner = mount(granted);
+    const section = mount(granted);
+
+    await act(async () => {
+      await banner.result.current.requestPermission();
+    });
+    await act(async () => {
+      await Promise.all([
+        banner.result.current.refreshPermission(FOREGROUND),
+        section.result.current.refreshPermission(FOREGROUND),
+      ]);
+    });
+
+    expect(emitter).toHaveBeenCalledTimes(1);
+    expect(emitter).toHaveBeenCalledWith({
+      permissionType: "usage_access",
+      attempts: 1,
+    });
   });
 });

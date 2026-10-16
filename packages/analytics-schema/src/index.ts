@@ -873,7 +873,10 @@ export interface GoGoTrackPostActivationSurveyReadyProps {
 /**
  * Fired when a user opens Android Usage Access settings, returns to the app,
  * and the grant is still missing — the drop-off moment. The PostHog drop-off
- * survey arms on this event. `attempts` counts requests in the app session.
+ * survey arms on this event. `attempts` counts `requestPermission` calls made by
+ * the emitting hook instance (one UI surface); it is not reset after an emit, so
+ * a later attempt cycle on the same instance reports a higher number. It is not
+ * a per-app-session or per-user total.
  */
 export interface GoGoTrackSettingsReturnedWithoutGrantProps {
   permission_type: "usage_access";

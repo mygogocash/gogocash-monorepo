@@ -47,7 +47,7 @@ export function GoGoTrackUsageAccessBanner({
     void refreshPermission();
     const subscription = AppState.addEventListener("change", (next) => {
       if (next === "active") {
-        void refreshPermission();
+        void refreshPermission({ fromForeground: true });
       }
     });
     return () => subscription.remove();

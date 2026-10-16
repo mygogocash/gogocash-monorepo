@@ -38,6 +38,14 @@ export type UseGoGoTrackOptions = {
   merchantPackages: readonly string[];
 };
 
+export type RefreshPermissionOptions = {
+  /**
+   * Set by AppState "active" handlers: this re-read is the app returning to the
+   * foreground, so a still-denied result after a settings request is a drop-off.
+   */
+  fromForeground?: boolean;
+};
+
 /**
  * Thin React wrapper over `createGoGoTrackSession`: owns the session for the
  * component's lifetime and re-renders on every session state change. The
@@ -72,10 +80,14 @@ export function useGoGoTrack(options: UseGoGoTrackOptions) {
   onChangeRef.current = () => setState(session.getState());
 
   // Drop-off signal for the PostHog setup survey. `requestPermission` hands the
-  // user to Android Settings; the surfaces re-read the grant when the app
-  // returns to the foreground (AppState "active"). If a request is outstanding
-  // and that re-read is still denied, the user left without granting — emit once
-  // and clear. Lives here so every surface using this hook inherits it.
+  // user to Android Settings and marks an attempt outstanding. The drop-off
+  // check runs only when the caller says the re-read is the app returning to
+  // the foreground (`refreshPermission({ fromForeground: true })`, passed by the
+  // AppState "active" handlers): if that re-read is still denied, the user left
+  // without granting — emit once and clear. Mount-time and other refreshes use
+  // the default and never emit. Lives here so every surface using this hook
+  // inherits it; the marker is per hook instance, so only the surface that made
+  // the request can emit (two surfaces on one screen yield one event).
   const requestAttemptsRef = useRef(0);
   const attemptOutstandingRef = useRef(false);
 
@@ -84,19 +96,25 @@ export function useGoGoTrack(options: UseGoGoTrackOptions) {
     attemptOutstandingRef.current = true;
     return session.requestPermission();
   }, [session]);
-  const refreshPermission = useCallback(async () => {
-    const granted = await session.refreshPermission();
-    if (granted) {
-      attemptOutstandingRef.current = false;
-    } else if (attemptOutstandingRef.current) {
-      attemptOutstandingRef.current = false;
-      trackGoGoTrackSettingsReturnedWithoutGrant({
-        permissionType: "usage_access",
-        attempts: requestAttemptsRef.current,
-      });
-    }
-    return granted;
-  }, [session]);
+  const refreshPermission = useCallback(
+    async (refreshOptions?: RefreshPermissionOptions) => {
+      const granted = await session.refreshPermission();
+      if (granted) {
+        attemptOutstandingRef.current = false;
+      } else if (
+        refreshOptions?.fromForeground === true &&
+        attemptOutstandingRef.current
+      ) {
+        attemptOutstandingRef.current = false;
+        trackGoGoTrackSettingsReturnedWithoutGrant({
+          permissionType: "usage_access",
+          attempts: requestAttemptsRef.current,
+        });
+      }
+      return granted;
+    },
+    [session],
+  );
   const start = useCallback(() => session.start(), [session]);
   const stop = useCallback(() => session.stop(), [session]);
   const poll = useCallback(() => session.poll(), [session]);
