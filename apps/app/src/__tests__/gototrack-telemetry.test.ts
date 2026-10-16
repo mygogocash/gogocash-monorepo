@@ -13,8 +13,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const trackClientEvent = vi.hoisted(() => vi.fn());
 const presentGoGoTrackPostActivationSurvey = vi.hoisted(() => vi.fn());
 
+const writePending = vi.hoisted(() => vi.fn());
+const consumeDueSurvey = vi.hoisted(() => vi.fn());
+
 vi.mock("@mobile/analytics/bus", () => ({
   trackClientEvent,
+}));
+
+vi.mock("@mobile/analytics/goGoTrackSurveyPending", () => ({
+  writePending,
+  consumeDueSurvey,
 }));
 
 vi.mock("@mobile/analytics/presentGoGoTrackPostActivationSurvey", () => ({
@@ -25,6 +33,10 @@ describe("gototrack/telemetry", () => {
   beforeEach(() => {
     trackClientEvent.mockClear();
     presentGoGoTrackPostActivationSurvey.mockClear();
+    writePending.mockReset();
+    writePending.mockResolvedValue(undefined);
+    consumeDueSurvey.mockReset();
+    consumeDueSurvey.mockResolvedValue(null);
   });
 
   it("trackGoGoTrackPermissionRequested > emits gototrack_permission_requested with permission_type", async () => {
@@ -191,6 +203,85 @@ describe("gototrack/telemetry", () => {
       }),
     );
     expect(presentGoGoTrackPostActivationSurvey).toHaveBeenCalledOnce();
+  });
+
+  it("trackGoGoTrackActivationCompleted > records a pending survey for the next session", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-10-16T10:00:00Z"));
+    try {
+      const { trackGoGoTrackActivationCompleted } = await import(
+        "@mobile/gototrack/telemetry"
+      );
+
+      trackGoGoTrackActivationCompleted({
+        merchantId: "shopee",
+        activationEventId: "act-42",
+      });
+
+      expect(writePending).toHaveBeenCalledWith({
+        merchantId: "shopee",
+        activationEventId: "act-42",
+        completedAt: Date.parse("2026-10-16T10:00:00Z"),
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("trackGoGoTrackActivationCompleted > never throws when the pending write fails", async () => {
+    writePending.mockImplementation(() => {
+      throw new Error("storage exploded");
+    });
+    const { trackGoGoTrackActivationCompleted } = await import(
+      "@mobile/gototrack/telemetry"
+    );
+
+    expect(() =>
+      trackGoGoTrackActivationCompleted({
+        merchantId: "shopee",
+        activationEventId: "act-42",
+      }),
+    ).not.toThrow();
+    expect(presentGoGoTrackPostActivationSurvey).toHaveBeenCalledOnce();
+  });
+
+  it("armGoGoTrackPostActivationSurveyIfDue > emits the ready event once when a survey is due", async () => {
+    consumeDueSurvey.mockResolvedValueOnce({
+      merchantId: "shopee",
+      activationEventId: "act-42",
+      delayHours: 13,
+    });
+    const { armGoGoTrackPostActivationSurveyIfDue } = await import(
+      "@mobile/gototrack/telemetry"
+    );
+
+    await armGoGoTrackPostActivationSurveyIfDue();
+
+    expect(trackClientEvent).toHaveBeenCalledOnce();
+    expect(trackClientEvent).toHaveBeenCalledWith(
+      "gototrack_post_activation_survey_ready",
+      { merchant_id: "shopee", activation_event_id: "act-42", delay_hours: 13 },
+    );
+  });
+
+  it("armGoGoTrackPostActivationSurveyIfDue > emits nothing when nothing is due", async () => {
+    const { armGoGoTrackPostActivationSurveyIfDue } = await import(
+      "@mobile/gototrack/telemetry"
+    );
+
+    await armGoGoTrackPostActivationSurveyIfDue();
+
+    expect(trackClientEvent).not.toHaveBeenCalled();
+  });
+
+  it("armGoGoTrackPostActivationSurveyIfDue > swallows storage failures", async () => {
+    consumeDueSurvey.mockRejectedValueOnce(new Error("boom"));
+    const { armGoGoTrackPostActivationSurveyIfDue } = await import(
+      "@mobile/gototrack/telemetry"
+    );
+
+    await expect(armGoGoTrackPostActivationSurveyIfDue()).resolves.toBeUndefined();
+    expect(trackClientEvent).not.toHaveBeenCalled();
   });
 
   it("trackGoGoTrackDeeplinkOpened > emits affiliate_link_opened with brand_id + activation_event_id (deeplink open)", async () => {

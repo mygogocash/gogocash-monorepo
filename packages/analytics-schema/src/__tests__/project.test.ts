@@ -95,6 +95,34 @@ describe("projectEventPayload", () => {
     });
   });
 
+  describe("gototrack_post_activation_survey_ready deferred-survey trigger", () => {
+    it("is a client-only PostHog event with no PII", () => {
+      expect(EVENT_METADATA.gototrack_post_activation_survey_ready).toMatchObject({
+        source: "client",
+        destinations: ["PH"],
+        pii: "none",
+      });
+    });
+
+    it("projects merchant_id, activation_event_id and delay_hours on the client", () => {
+      const result = projectEventPayload(
+        "gototrack_post_activation_survey_ready" as never,
+        {
+          merchant_id: "shopee",
+          activation_event_id: "act-42",
+          delay_hours: 13,
+          not_a_real_field: "dropped",
+        },
+        { side: "client" },
+      );
+      expect(result).toEqual({
+        merchant_id: "shopee",
+        activation_event_id: "act-42",
+        delay_hours: 13,
+      });
+    });
+  });
+
   describe("given an active client event with a mix of known/unknown keys", () => {
     it("then drops keys not in the event's schema, super-prop allowlist, or PostHog specials", () => {
       const result = projectEventPayload(

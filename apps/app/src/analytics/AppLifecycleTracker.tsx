@@ -10,12 +10,24 @@ import {
   type AppLifecycleState,
   type AppLifecycleStatus,
 } from "@mobile/analytics/appLifecycleCore";
+import { armGoGoTrackPostActivationSurveyIfDue } from "@mobile/gototrack/telemetry";
+import { readAnalyticsConsentGrantedSync } from "@mobile/pdpa/cookieConsentStorage";
 import {
   trackAppBackgrounded,
   trackAppForegrounded,
   trackAppInstalled,
   trackAppOpened,
 } from "@mobile/analytics/events";
+
+/**
+ * A session start is a cold open or a return to foreground. The GoGoTrack
+ * survey arms only here (never at activation), and only with analytics consent
+ * — without it the pending record is kept for a later consented session.
+ */
+function armDeferredSurveys(): void {
+  if (!readAnalyticsConsentGrantedSync()) return;
+  void armGoGoTrackPostActivationSurveyIfDue();
+}
 
 const APP_LIFECYCLE_STORAGE_KEY = "gogocash.analytics.lifecycle.v1";
 
@@ -71,6 +83,7 @@ export function AppLifecycleTracker(): null {
         trackAppInstalled({ isReinstall: false });
       }
       trackAppOpened({ openSource: "cold", timeSinceLastOpenH });
+      armDeferredSurveys();
 
       sessionStartRef.current = now;
       await writeLifecycleState(nextLifecycleState(persisted, now));
@@ -97,6 +110,7 @@ export function AppLifecycleTracker(): null {
       } else if (transition === "foregrounded") {
         sessionStartRef.current = Date.now();
         trackAppForegrounded({});
+        armDeferredSurveys();
       }
 
       appStateRef.current = nextStatus as AppLifecycleStatus;

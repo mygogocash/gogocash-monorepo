@@ -218,6 +218,7 @@ const EVENT_PAYLOAD_KEYS: Record<EventName, EventPayloadKeyList> = {
   gototrack_permission_denied: ["permission_type", "is_reprompt"],
   gototrack_merchant_detected: ["merchant_id", "detection_method", "confidence"],
   gototrack_activation_completed: ["merchant_id", "elapsed_ms", "offer_id", "network_merchant_id", "source", "activation_event_id", "conversation_id", ...ACTIVATION_DETAIL_PAYLOAD_KEYS],
+  gototrack_post_activation_survey_ready: ["merchant_id", "activation_event_id", "delay_hours"],
   gototrack_agent_merchant_matched: ["merchant_id", "match_confidence", "matched", "conversation_id"],
   gototrack_disabled: ["days_active", "disable_reason"],
   gototrack_battery_warning_shown: ["os_version"],
