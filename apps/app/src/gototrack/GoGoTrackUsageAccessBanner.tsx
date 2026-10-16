@@ -2,6 +2,7 @@ import { useCallback, useEffect } from "react";
 import { AppState, StyleSheet, View } from "react-native";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { webGoGoTrackPermissionsPage } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { haptics } from "@mobile/lib/haptics";
 import { motion } from "@mobile/theme/motion";
@@ -12,6 +13,8 @@ import { radii, spacing } from "@mobile/theme/tokens";
 
 import type { GoGoTrackDetector } from "./detector";
 import { useGoGoTrack } from "./useGoGoTrack";
+
+const { usageAccessPrimer, usageAccessPrimerSteps } = webGoGoTrackPermissionsPage;
 
 const permissionsScopeApi = {
   detect: async () => ({ matched: false }),
@@ -66,11 +69,15 @@ export function GoGoTrackUsageAccessBanner({
       testID="gototrack-usage-access-banner"
     >
       <Text style={styles.title}>{tc("Usage access required")}</Text>
-      <Text style={styles.body}>
-        {tc(
-          "GoGoTrack cannot detect Shopee or other supported stores until you grant Usage Access in Android settings.",
-        )}
-      </Text>
+      <Text style={styles.body}>{tc(usageAccessPrimer.primerBody)}</Text>
+      <View style={styles.steps}>
+        {usageAccessPrimerSteps.map((step, index) => (
+          <View key={step} style={styles.stepRow}>
+            <Text style={styles.stepNumber}>{index + 1}.</Text>
+            <Text style={styles.stepText}>{tc(step)}</Text>
+          </View>
+        ))}
+      </View>
       <MotionPressable
         accessibilityLabel={tc("Open Usage Access settings")}
         accessibilityRole="button"
@@ -106,6 +113,27 @@ function createUsageAccessBannerStyles(colors: ThemeColors) {
       color: colors.ink,
       fontSize: 15,
       lineHeight: 18,
+    },
+    steps: {
+      gap: spacing.xs,
+    },
+    stepRow: {
+      alignItems: "flex-start",
+      flexDirection: "row",
+      gap: spacing.xs,
+    },
+    stepNumber: {
+      color: colors.ink,
+      fontSize: 15,
+      fontWeight: "700",
+      lineHeight: 20,
+      minWidth: 18,
+    },
+    stepText: {
+      color: colors.ink,
+      flex: 1,
+      fontSize: 15,
+      lineHeight: 20,
     },
     button: {
       alignItems: "center",

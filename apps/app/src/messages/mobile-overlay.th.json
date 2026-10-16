@@ -1362,5 +1362,13 @@
   "referralTallyLine": "เพื่อน {count} จาก {total} คนเริ่มช้อปแล้ว",
   "referralTallyShopped": "ช้อปแล้ว",
   "referralTallyNotYet": "ยังไม่ช้อป",
-  "secureWindowObscuredTouchNotice": "ปิดแอปกรองแสงหน้าจอหรือแอปที่แสดงทับแอปอื่นเพื่อดำเนินการต่อ"
+  "secureWindowObscuredTouchNotice": "ปิดแอปกรองแสงหน้าจอหรือแอปที่แสดงทับแอปอื่นเพื่อดำเนินการต่อ",
+  "systemConsentGoTrackPrimerTitle": "เปิดการเข้าถึงการใช้งาน",
+  "systemConsentGoTrackPrimerBody": "GoGoTrack ตรวจจับเมื่อคุณเปิดร้านค้าที่รองรับ เพื่อให้แคชแบ็กตามคำสั่งซื้อของคุณได้ โดยเห็นเพียงว่าแอปร้านค้าใดถูกเปิด — ไม่เห็นข้อความ รหัสผ่าน หรือสิ่งที่คุณแตะภายในร้านค้า",
+  "systemConsentGoTrackStep1": "แตะ เปิดการตั้งค่าการเข้าถึงการใช้งาน ด้านล่าง",
+  "systemConsentGoTrackStep2": "หา GoGoCash ในรายการแล้วเลือก",
+  "systemConsentGoTrackStep3": "เปิด อนุญาตการเข้าถึงการใช้งาน แล้วกลับมาที่นี่ — เราจะตรวจสอบให้อัตโนมัติ",
+  "systemConsentGoTrackDeniedTitle": "การเข้าถึงการใช้งานยังปิดอยู่",
+  "systemConsentGoTrackDeniedBody": "การตรวจจับแคชแบ็กจะยังปิดอยู่จนกว่าจะเปิดการเข้าถึงการใช้งาน ลองตรวจสอบทั้งสามขั้นตอนด้านบน — สวิตช์อยู่ในแถวของ GoGoCash ในรายการ Android",
+  "systemConsentGoTrackOpenSettingsButton": "เปิดการตั้งค่าการเข้าถึงการใช้งาน"
 }

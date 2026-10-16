@@ -1362,5 +1362,13 @@
   "referralTallyLine": "{count} of {total} friends have shopped",
   "referralTallyShopped": "shopped",
   "referralTallyNotYet": "not yet",
-  "secureWindowObscuredTouchNotice": "Turn off screen filter or overlay apps to continue."
+  "secureWindowObscuredTouchNotice": "Turn off screen filter or overlay apps to continue.",
+  "systemConsentGoTrackPrimerTitle": "Turn on Usage Access",
+  "systemConsentGoTrackPrimerBody": "GoGoTrack spots when you open a supported shop so cashback can follow your order. It only sees which shop app opened — never messages, passwords, or what you tap inside the shop.",
+  "systemConsentGoTrackStep1": "Tap Open Usage Access settings below",
+  "systemConsentGoTrackStep2": "Find GoGoCash in the list and choose it",
+  "systemConsentGoTrackStep3": "Turn on Allow usage access, then come back here — we check automatically",
+  "systemConsentGoTrackDeniedTitle": "Usage Access is still off",
+  "systemConsentGoTrackDeniedBody": "Cashback detection stays off until Usage Access is on. Check the three steps above — the switch is inside GoGoCash's row in the Android list.",
+  "systemConsentGoTrackOpenSettingsButton": "Open Usage Access settings"
 }

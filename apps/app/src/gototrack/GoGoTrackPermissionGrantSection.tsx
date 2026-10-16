@@ -148,6 +148,7 @@ export function GoGoTrackPermissionGrantSection({
       : webGoGoTrackPermissionsPage.usageAccessNotGrantedLabel;
 
   const canGrantUsageAccess = state.supported && !state.permissionGranted;
+  const { usageAccessPrimer, usageAccessPrimerSteps } = webGoGoTrackPermissionsPage;
 
   return (
     <View style={styles.section}>
@@ -207,6 +208,22 @@ export function GoGoTrackPermissionGrantSection({
                 </Text>
                 <Text style={styles.permissionStatus}>{tc(usageStatusLabel)}</Text>
               </View>
+              {canGrantUsageAccess ? (
+                <View style={styles.primerBlock}>
+                  <Text style={styles.primerTitle}>{tc(usageAccessPrimer.primerTitle)}</Text>
+                  <Text style={styles.primerBody}>{tc(usageAccessPrimer.primerBody)}</Text>
+                  <View style={styles.primerSteps}>
+                    {usageAccessPrimerSteps.map((step, index) => (
+                      <View key={step} style={styles.primerStepRow}>
+                        <View style={styles.primerStepBadge}>
+                          <Text style={styles.primerStepBadgeText}>{index + 1}</Text>
+                        </View>
+                        <Text style={styles.primerStepText}>{tc(step)}</Text>
+                      </View>
+                    ))}
+                  </View>
+                </View>
+              ) : null}
               {canGrantUsageAccess ? (
                 <MotionPressable
                   accessibilityRole="button"
@@ -375,6 +392,52 @@ function createGrantSectionStyles(colors: ThemeColors) {
       fontSize: typography.caption,
       fontWeight: "600",
       lineHeight: typography.captionLineHeight,
+    },
+    primerBlock: {
+      gap: spacing.sm,
+    },
+    primerTitle: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: typography.body,
+      fontWeight: "700",
+      lineHeight: 23,
+    },
+    primerBody: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 17,
+      lineHeight: 25,
+    },
+    primerSteps: {
+      gap: spacing.sm,
+    },
+    primerStepRow: {
+      alignItems: "flex-start",
+      flexDirection: "row",
+      gap: spacing.sm,
+    },
+    primerStepBadge: {
+      alignItems: "center",
+      backgroundColor: colors.primary,
+      borderRadius: radii.chip,
+      height: 24,
+      justifyContent: "center",
+      width: 24,
+    },
+    primerStepBadgeText: {
+      color: colors.onPrimary,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      fontWeight: "700",
+      lineHeight: typography.captionLineHeight,
+    },
+    primerStepText: {
+      color: colors.ink,
+      flex: 1,
+      fontFamily: typography.family,
+      fontSize: 17,
+      lineHeight: 24,
     },
     grantButton: premiumCompactOutlineButtonStyle(colors),
     grantButtonText: premiumOutlineButtonTextStyle(colors),

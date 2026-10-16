@@ -11,6 +11,7 @@ export {
   getBrandCardScale,
   BRAND_CARD_CANONICAL_WIDTH,
 } from "@mobile/components/brandCardMetrics";
+import { SYSTEM_CONSENT_GOTOTRACK_COPY } from "@mobile/consent/systemConsentCopy";
 import { toastErrorMessages } from "@mobile/i18n/toastMessages";
 import {
   brandLocaleRegion,
@@ -4308,6 +4309,14 @@ export const webGoGoTrackPermissionsPage = {
       "Turn permissions on or off below. Preferences save to your account; native cashback alerts need the Android app with Usage Access granted.",
   },
   permissionsTitle: "Tracking permissions",
+  // One 3-step Usage Access primer, read by the permissions page and the hub
+  // banner so the two surfaces cannot drift (system-consent concept).
+  usageAccessPrimer: SYSTEM_CONSENT_GOTOTRACK_COPY,
+  usageAccessPrimerSteps: [
+    SYSTEM_CONSENT_GOTOTRACK_COPY.step1,
+    SYSTEM_CONSENT_GOTOTRACK_COPY.step2,
+    SYSTEM_CONSENT_GOTOTRACK_COPY.step3,
+  ] as const,
   onLabel: "On",
   offLabel: "Off",
   items: [
@@ -4338,7 +4347,8 @@ export const webGoGoTrackPermissionsPage = {
   usageAccessGrantedLabel: "Usage access granted",
   usageAccessNotGrantedLabel: "Usage access not granted yet",
   usageAccessAndroidOnlyLabel: "Usage access is only available on Android",
-  grantUsageAccessLabel: "Grant usage access",
+  // Must match step 1 of the primer ("Tap Open Usage Access settings below").
+  grantUsageAccessLabel: "Open Usage Access settings",
   grantedLabel: "Granted",
   requiresUsageAccessHint:
     "Native cashback notifications require Android and Usage Access. Your preference is saved here and applies when tracking is active.",

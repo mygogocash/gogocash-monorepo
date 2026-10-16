@@ -11,6 +11,8 @@ vi.mock("expo-localization", () => ({
 
 import type { GoGoTrackDetector } from "@mobile/gototrack/detector";
 import { ToastProvider } from "@mobile/components/Toast";
+import { SYSTEM_CONSENT_GOTOTRACK_COPY } from "@mobile/consent/systemConsentCopy";
+import { GoGoTrackUsageAccessBanner } from "@mobile/gototrack/GoGoTrackUsageAccessBanner";
 import { CustomerGoGoTrackScreen } from "@mobile/screens/CustomerGoGoTrackScreen";
 
 function renderGoGoTrackScreen(props: ComponentProps<typeof CustomerGoGoTrackScreen>) {
@@ -31,8 +33,87 @@ function spyDetector(overrides: Partial<GoGoTrackDetector> = {}): GoGoTrackDetec
   };
 }
 
+const PRIMER = SYSTEM_CONSENT_GOTOTRACK_COPY;
+
+function expectPrimerChecklist(order: HTMLElement) {
+  expect(screen.getByText(PRIMER.primerBody)).toBeTruthy();
+  for (const step of [PRIMER.step1, PRIMER.step2, PRIMER.step3]) {
+    expect(screen.getByText(step)).toBeTruthy();
+  }
+  // Privacy line + all three steps sit before the settings button.
+  for (const text of [PRIMER.primerBody, PRIMER.step1, PRIMER.step2, PRIMER.step3]) {
+    const node = screen.getByText(text);
+    expect(
+      node.compareDocumentPosition(order) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  }
+}
+
+function expectNoPrimerChecklist() {
+  for (const text of [
+    PRIMER.primerTitle,
+    PRIMER.primerBody,
+    PRIMER.step1,
+    PRIMER.step2,
+    PRIMER.step3,
+  ]) {
+    expect(screen.queryByText(text)).toBeNull();
+  }
+}
+
+describe("GoGoTrack Usage Access primer checklist (render)", () => {
+  it("permissions page + ungranted > shows title, privacy line and 3 steps before the settings button", async () => {
+    await act(async () => {
+      renderGoGoTrackScreen({ mode: "permissions", detector: spyDetector() });
+    });
+
+    expect(screen.getByText(PRIMER.primerTitle)).toBeTruthy();
+    expectPrimerChecklist(screen.getByText("Open Usage Access settings"));
+  });
+
+  it("permissions page + granted > renders no primer checklist", async () => {
+    await act(async () => {
+      renderGoGoTrackScreen({
+        mode: "permissions",
+        detector: spyDetector({ hasUsageAccessPermission: vi.fn(async () => true) }),
+      });
+    });
+
+    expectNoPrimerChecklist();
+  });
+
+  it("permissions page + unsupported (iOS/web) > renders no primer checklist", async () => {
+    await act(async () => {
+      renderGoGoTrackScreen({ mode: "permissions" });
+    });
+
+    expectNoPrimerChecklist();
+  });
+
+  it("hub banner + ungranted > renders the same primer copy and steps before the button", async () => {
+    await act(async () => {
+      render(createElement(GoGoTrackUsageAccessBanner, { detector: spyDetector() }));
+    });
+
+    expectPrimerChecklist(screen.getByTestId("gototrack-usage-access-settings-button"));
+  });
+
+  it("hub banner + granted > renders nothing", async () => {
+    await act(async () => {
+      render(
+        createElement(GoGoTrackUsageAccessBanner, {
+          detector: spyDetector({ hasUsageAccessPermission: vi.fn(async () => true) }),
+        }),
+      );
+    });
+
+    expect(screen.queryByTestId("gototrack-usage-access-banner")).toBeNull();
+    expectNoPrimerChecklist();
+  });
+});
+
 describe("GoGoTrack permissions screen (render)", () => {
-  it("permissions mode > renders disclosure title + grant hero + Grant usage access", async () => {
+  it("permissions mode > renders disclosure title + grant hero + Open Usage Access settings", async () => {
     const detector = spyDetector();
 
     await act(async () => {
@@ -41,7 +122,7 @@ describe("GoGoTrack permissions screen (render)", () => {
 
     expect(screen.getByText("Usage access disclosure")).toBeTruthy();
     expect(screen.getByText("Enable all GoGoTrack permissions")).toBeTruthy();
-    expect(screen.getByText("Grant usage access")).toBeTruthy();
+    expect(screen.getByText("Open Usage Access settings")).toBeTruthy();
   });
 
   it("android + ungranted > shows a grant control that opens usage-access settings", async () => {
@@ -51,7 +132,7 @@ describe("GoGoTrack permissions screen (render)", () => {
       renderGoGoTrackScreen({ mode: "permissions", detector });
     });
 
-    const button = screen.getByText("Grant usage access");
+    const button = screen.getByText("Open Usage Access settings");
     await act(async () => {
       fireEvent.click(button);
     });
@@ -64,7 +145,7 @@ describe("GoGoTrack permissions screen (render)", () => {
       renderGoGoTrackScreen({ mode: "permissions" });
     });
 
-    expect(screen.queryByText("Grant usage access")).toBeNull();
+    expect(screen.queryByText("Open Usage Access settings")).toBeNull();
   });
 
   it("permissions mode > does not surface notification-listener grant copy", async () => {

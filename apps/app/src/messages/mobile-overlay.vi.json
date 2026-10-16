@@ -1274,5 +1274,13 @@
   "referralTallyLine": "{count} trong {total} bạn bè đã mua sắm",
   "referralTallyShopped": "đã mua sắm",
   "referralTallyNotYet": "chưa mua sắm",
-  "secureWindowObscuredTouchNotice": "Hãy tắt ứng dụng lọc màn hình hoặc ứng dụng hiển thị trên các ứng dụng khác để tiếp tục."
+  "secureWindowObscuredTouchNotice": "Hãy tắt ứng dụng lọc màn hình hoặc ứng dụng hiển thị trên các ứng dụng khác để tiếp tục.",
+  "systemConsentGoTrackPrimerTitle": "Bật Quyền truy cập sử dụng",
+  "systemConsentGoTrackPrimerBody": "GoGoTrack nhận biết khi bạn mở một cửa hàng được hỗ trợ để hoàn tiền có thể gắn với đơn hàng của bạn. Ứng dụng chỉ thấy ứng dụng cửa hàng nào được mở — không bao giờ thấy tin nhắn, mật khẩu hay nội dung bạn chạm bên trong cửa hàng.",
+  "systemConsentGoTrackStep1": "Nhấn Mở cài đặt Quyền truy cập sử dụng bên dưới",
+  "systemConsentGoTrackStep2": "Tìm GoGoCash trong danh sách và chọn nó",
+  "systemConsentGoTrackStep3": "Bật Cho phép truy cập sử dụng, rồi quay lại đây — chúng tôi sẽ tự động kiểm tra",
+  "systemConsentGoTrackDeniedTitle": "Quyền truy cập sử dụng vẫn đang tắt",
+  "systemConsentGoTrackDeniedBody": "Tính năng phát hiện hoàn tiền vẫn tắt cho đến khi Quyền truy cập sử dụng được bật. Hãy kiểm tra ba bước ở trên — công tắc nằm trong hàng của GoGoCash trong danh sách Android.",
+  "systemConsentGoTrackOpenSettingsButton": "Mở cài đặt Quyền truy cập sử dụng"
 }

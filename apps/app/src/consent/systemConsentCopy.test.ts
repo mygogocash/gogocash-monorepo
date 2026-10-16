@@ -5,6 +5,7 @@ import { translateCopy } from "@mobile/i18n/messages";
 import {
   SYSTEM_CONSENT_ATT_COPY,
   SYSTEM_CONSENT_COPY,
+  SYSTEM_CONSENT_GOTOTRACK_COPY,
   SYSTEM_CONSENT_MEDIA_COPY,
   SYSTEM_CONSENT_PUSH_COPY,
   SYSTEM_CONSENT_SHARED_COPY,
@@ -18,6 +19,7 @@ describe("system consent overlay copy", () => {
       push: SYSTEM_CONSENT_PUSH_COPY,
       media: SYSTEM_CONSENT_MEDIA_COPY,
       att: SYSTEM_CONSENT_ATT_COPY,
+      gototrack: SYSTEM_CONSENT_GOTOTRACK_COPY,
     });
     expect(listSystemConsentCustomerStrings()).toEqual([
       "Open settings",
@@ -32,7 +34,37 @@ describe("system consent overlay copy", () => {
       "Camera or photo access is off",
       "Allow camera or photos for GoGoCash in your device settings to photograph or pick a payment slip.",
       "You may see a tracking prompt so this rewarded ad can measure results. Decline anytime — ads still play.",
+      "Turn on Usage Access",
+      "GoGoTrack spots when you open a supported shop so cashback can follow your order. It only sees which shop app opened — never messages, passwords, or what you tap inside the shop.",
+      "Tap Open Usage Access settings below",
+      "Find GoGoCash in the list and choose it",
+      "Turn on Allow usage access, then come back here — we check automatically",
+      "Usage Access is still off",
+      "Cashback detection stays off until Usage Access is on. Check the three steps above — the switch is inside GoGoCash's row in the Android list.",
     ]);
+  });
+
+  it("defines every GoGoTrack Usage Access primer string as non-empty text", () => {
+    expect(Object.keys(SYSTEM_CONSENT_GOTOTRACK_COPY)).toEqual([
+      "primerTitle",
+      "primerBody",
+      "step1",
+      "step2",
+      "step3",
+      "deniedTitle",
+      "deniedBody",
+    ]);
+    for (const value of Object.values(SYSTEM_CONSENT_GOTOTRACK_COPY)) {
+      expect(typeof value).toBe("string");
+      expect(value.trim().length).toBeGreaterThan(0);
+    }
+  });
+
+  it("translates the Usage Access settings button that step 1 points at", () => {
+    const button = "Open Usage Access settings";
+    expect(SYSTEM_CONSENT_GOTOTRACK_COPY.step1).toContain(button);
+    expect(translateCopy(button, "th")).not.toBe(button);
+    expect(translateCopy(button, "vi")).not.toBe(button);
   });
 
   it("has Thai and Vietnamese for every customer-facing string", () => {

@@ -50,11 +50,31 @@ export const SYSTEM_CONSENT_ATT_COPY = {
     "You may see a tracking prompt so this rewarded ad can measure results. Decline anytime — ads still play.",
 } as const;
 
+/**
+ * GoGoTrack Android Usage Access primer — one 3-step checklist shared by the
+ * hub banner and `/gototrack/permissions` so the two surfaces cannot drift.
+ * Step 1 names the exact button label ("Open Usage Access settings") rendered
+ * on both surfaces. OS-permission copy only — never PDPA/cookie framing.
+ */
+export const SYSTEM_CONSENT_GOTOTRACK_COPY = {
+  primerTitle: "Turn on Usage Access",
+  primerBody:
+    "GoGoTrack spots when you open a supported shop so cashback can follow your order. It only sees which shop app opened — never messages, passwords, or what you tap inside the shop.",
+  step1: "Tap Open Usage Access settings below",
+  step2: "Find GoGoCash in the list and choose it",
+  step3:
+    "Turn on Allow usage access, then come back here — we check automatically",
+  deniedTitle: "Usage Access is still off",
+  deniedBody:
+    "Cashback detection stays off until Usage Access is on. Check the three steps above — the switch is inside GoGoCash's row in the Android list.",
+} as const;
+
 export const SYSTEM_CONSENT_COPY = {
   shared: SYSTEM_CONSENT_SHARED_COPY,
   push: SYSTEM_CONSENT_PUSH_COPY,
   media: SYSTEM_CONSENT_MEDIA_COPY,
   att: SYSTEM_CONSENT_ATT_COPY,
+  gototrack: SYSTEM_CONSENT_GOTOTRACK_COPY,
 } as const;
 
 /** Flat list of every customer-facing English string owned by this module. */
@@ -64,5 +84,6 @@ export function listSystemConsentCustomerStrings(): readonly string[] {
     ...Object.values(SYSTEM_CONSENT_PUSH_COPY),
     ...Object.values(SYSTEM_CONSENT_MEDIA_COPY),
     ...Object.values(SYSTEM_CONSENT_ATT_COPY),
+    ...Object.values(SYSTEM_CONSENT_GOTOTRACK_COPY),
   ];
 }
