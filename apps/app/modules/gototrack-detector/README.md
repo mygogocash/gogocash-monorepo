@@ -64,7 +64,7 @@ Install the resulting dev-client APK on an Android phone, then:
 localhost/IPv4 flags and configures `adb reverse tcp:8081 tcp:8081` for connected
 Android devices before Expo starts.
 
-1. Open GoGoCash → GoGoTrack → **Permissions** → tap **Grant usage access** → enable
+1. Open GoGoCash → GoGoTrack → **Permissions** → tap **Open Usage Access settings** → enable
    GoGoCash in the OS "Usage access" screen → return; status should read *granted*.
 2. Open an **enabled** merchant app (e.g. Shopee), spend up to two minutes there, then return to GoGoCash → GoGoTrack
    hub. Expect a **POST `/gototrack/detect`** (matched) and the **Activate cashback**

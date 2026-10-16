@@ -144,7 +144,7 @@ describe("CustomerGoGoTrackScreen (render)", () => {
     expect(screen.getByText("Klook")).toBeTruthy();
     expect(screen.getByText("Up to 14% cashback")).toBeTruthy();
     expect(screen.getByText("Start cashback with GoGoLink")).toBeTruthy();
-    expect(screen.queryByText("Grant usage access")).toBeNull();
+    expect(screen.queryByText("Open Usage Access settings")).toBeNull();
     expect(screen.queryByText("Enable all GoGoTrack permissions")).toBeNull();
   });
 });
