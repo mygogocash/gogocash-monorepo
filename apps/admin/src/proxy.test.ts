@@ -133,3 +133,23 @@ describe("sign-in redirect preserves the deep link", () => {
     expect(location.searchParams.get("callbackUrl")).toBe("/brands");
   });
 });
+
+describe("isPublicPath — static-asset extension rule", () => {
+  // The extension rule exempted ANY path ending in an image/font extension,
+  // so /withdraw/x.png rendered a protected page shell with no edge sign-in
+  // or RBAC check. Public files are top-level icons or live under /images.
+  it.each(["/withdraw/x.png", "/brands/x.svg", "/api/backend/admin/users.png"])(
+    "keeps %s behind the edge auth check",
+    (path) => {
+      expect(isPublicPath(path)).toBe(false);
+    },
+  );
+
+  it.each([
+    "/apple-touch-icon.png",
+    "/favicon-32x32.png",
+    "/images/logo/gogocash.svg",
+  ])("still serves %s without a session", (path) => {
+    expect(isPublicPath(path)).toBe(true);
+  });
+});

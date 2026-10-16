@@ -48,7 +48,12 @@ export function isPublicPath(pathname: string): boolean {
       return true;
     }
   }
-  if (/\.(ico|png|jpg|jpeg|gif|webp|svg|woff2?|ttf|eot)$/i.test(pathname)) {
+  // Top-level public/ files only (icons); everything else static is under
+  // /images. Matching the extension anywhere let /withdraw/x.png skip the
+  // edge sign-in and RBAC checks.
+  if (
+    /^\/[^/]+\.(ico|png|jpg|jpeg|gif|webp|svg|woff2?|ttf|eot)$/i.test(pathname)
+  ) {
     return true;
   }
   return false;

@@ -8,6 +8,7 @@ import {
   filterOutgoingRequestHeaders,
   isPublicBackendPath,
   proxyToBackend,
+  rejectCrossSiteMutation,
   resolveAdminApiBaseURL,
   resolveAdminRuntimeApiUrl,
   resolveUpstreamBaseUrl,
@@ -517,5 +518,87 @@ describe("proxyToBackend — public paths", () => {
 
     expect(response.status).toBe(401);
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+describe("rejectCrossSiteMutation", () => {
+  // The session cookie is SameSite=Lax, which stops other SITES but not sibling
+  // *.gogocash.co hosts: any subdomain serving attacker script could POST
+  // /api/backend/admin/invite with the operator's cookie attached.
+  const headers = (entries: Record<string, string>) => new Headers(entries);
+
+  it("given a same-origin browser mutation > lets it through", () => {
+    expect(
+      rejectCrossSiteMutation(
+        "POST",
+        headers({ "sec-fetch-site": "same-origin", host: "admin.gogocash.co" }),
+      ),
+    ).toBeNull();
+  });
+
+  it.each(["same-site", "cross-site"])(
+    "given a %s mutation > refuses it with 403 before reading the body",
+    async (site) => {
+      const res = rejectCrossSiteMutation(
+        "POST",
+        headers({ "sec-fetch-site": site, host: "admin.gogocash.co" }),
+      );
+      expect(res?.status).toBe(403);
+    },
+  );
+
+  it("given no Sec-Fetch-Site but a foreign Origin > refuses it", () => {
+    const res = rejectCrossSiteMutation(
+      "PATCH",
+      headers({
+        origin: "https://app.gogocash.co",
+        host: "admin.gogocash.co",
+      }),
+    );
+    expect(res?.status).toBe(403);
+  });
+
+  it("given no Sec-Fetch-Site and a matching Origin > lets it through", () => {
+    expect(
+      rejectCrossSiteMutation(
+        "DELETE",
+        headers({
+          origin: "https://admin.gogocash.co",
+          host: "admin.gogocash.co",
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it.each([
+    ["a proxy-appended host list", "admin.gogocash.co, admin.gogocash.co"],
+    ["an explicit default port", "admin.gogocash.co:443"],
+    ["a differently-cased host", "Admin.GoGoCash.co"],
+  ])(
+    "given no Sec-Fetch-Site and %s > still treats the matching Origin as same-origin",
+    (_label, host) => {
+      expect(
+        rejectCrossSiteMutation(
+          "POST",
+          headers({
+            origin: "https://admin.gogocash.co",
+            "x-forwarded-host": host,
+          }),
+        ),
+      ).toBeNull();
+    },
+  );
+
+  it("given a safe method > never blocks reads, even cross-site", () => {
+    expect(
+      rejectCrossSiteMutation(
+        "GET",
+        headers({ "sec-fetch-site": "cross-site" }),
+      ),
+    ).toBeNull();
+  });
+
+  it("given neither header (a non-browser caller) > lets it through — CSRF needs a browser", () => {
+    expect(rejectCrossSiteMutation("POST", headers({}))).toBeNull();
   });
 });
