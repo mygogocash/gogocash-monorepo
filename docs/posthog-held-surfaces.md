@@ -83,27 +83,29 @@ code; several are actively asserted **off** by tests.
 
 ## Web Analytics / `$pageview` (and native `$screen`)
 
-- **Status: dark on purpose — enforced by test.**
-  `apps/app/src/analytics/createPostHogClient.web.ts` sets
-  `capture_pageview: false`; the app emits a typed `page_view` on its own
-  bus instead (`RouteAnalyticsTracker` / `analytics/pageTracking.ts`).
-  Native never emitted `$screen` for the same reason.
-- **Consequence:** PostHog's **Web Analytics** product and the six
-  auto-created default insights that key off `$pageview` render empty.
-  That is expected, not an outage. Measured 2026-08-05 over 14 days:
-  `$pageview` 3 events vs. `page_view` 10,051.
-- **Heatmaps are NOT affected and must not be "fixed" by flipping this.**
-  Clickmaps ride `$autocapture` (4,815 events, live) and scrollmaps ride
-  `capture_pageleave` (526 events, live) — neither needs `$pageview`. See
-  [`docs/posthog-heatmaps.md`](./posthog-heatmaps.md).
-- **Why held:** one canonical pageview event. Enabling `capture_pageview`
-  would double pageview-shaped volume, split every existing funnel across
-  two event names, and silently change what the typed schema means.
+- **Status: graduated 2026-10-16 (web only) — enforced by test.**
+  Founder chose to enable Web Analytics after PostHog Health flagged
+  `no_live_events` and `scroll_depth`. The bus still emits one typed
+  `page_view` (`RouteAnalyticsTracker` / `analytics/pageTracking.ts`); on
+  web the PostHog adapter sends it as `$pageview`
+  (`WEB_POSTHOG_EVENT_NAMES` in `analytics/destinations/posthog.ts`).
+  `capture_pageview` stays `false`, so web still has exactly one pageview
+  event and the same dedupe. GA4 and native keep `page_view`; native never
+  emits `$screen`.
+- **Funnel impact:** none to migrate. On 2026-10-16 no saved insight
+  referenced `page_view`; nine `$pageview` insights (PostHog defaults plus
+  `LN0PO6SJ`, `VXCyNRly`, `8p8SpEAD`) were empty and now populate. For
+  funnels spanning web and app use the `page_viewed_any` action
+  (`$pageview` OR `page_view`).
+- **Scroll depth:** posthog-js runs its pageview manager for any captured
+  `$pageview`, so `$prev_pageview_*` lands on the next `$pageview` /
+  `$pageleave`. If it reads 0 because RN-web scrolls inside a container,
+  set `scroll_root_selector` to that container.
 - **Enforced by:** `apps/app/src/__tests__/posthog-heatmaps.test.ts`
-  (`capture_pageview:\s*false`).
-- **Graduation condition:** a concrete need for PostHog Web Analytics that
-  the typed `page_view` cannot serve. Migrate the funnels first — do not
-  flip the constructor option and leave both taxonomies live.
+  (`capture_pageview:\s*false` plus the web rename wiring) and
+  `analytics/destinations/posthog.test.ts`.
+- **Rollback:** drop `{ eventNames: WEB_POSTHOG_EVENT_NAMES }` from the web
+  client and redeploy web.
 
 ## Quarterly review checklist
 

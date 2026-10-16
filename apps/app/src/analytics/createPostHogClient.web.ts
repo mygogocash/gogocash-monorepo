@@ -4,7 +4,10 @@ import {
   registerAnalyticsAdapter,
   unregisterAnalyticsAdapter,
 } from "./adapters";
-import { createPostHogAdapter } from "./destinations/posthog";
+import {
+  createPostHogAdapter,
+  WEB_POSTHOG_EVENT_NAMES,
+} from "./destinations/posthog";
 import { setAnalyticsDistinctIdProvider } from "./identityHeaders";
 import {
   noOpPostHogClient,
@@ -172,7 +175,8 @@ export function createPostHogClient(
   try {
     if (initializedKey !== config.posthogKey) {
       // Fresh key (or first boot): init with privacy-first defaults.
-      // capture_pageview off — we emit typed page_view via the bus.
+      // capture_pageview off — we emit typed page_view via the bus; the
+      // adapter sends it as $pageview (WEB_POSTHOG_EVENT_NAMES).
       // opt_out_capturing_by_default — belt-and-suspenders; we opt in below.
       // Session recording keys verified against posthog-js@1.422.x
       // (@posthog/types SessionRecordingOptions + disable_session_recording).
@@ -243,7 +247,9 @@ export function createPostHogClient(
     live = true;
     // Drop any prior adapter then re-register against the live surface.
     unregisterAnalyticsAdapter("PH");
-    registerAnalyticsAdapter(createPostHogAdapter(asSurface()));
+    registerAnalyticsAdapter(
+      createPostHogAdapter(asSurface(), { eventNames: WEB_POSTHOG_EVENT_NAMES }),
+    );
     rebindFeatureFlagSubscriptions();
     // Lets api/client.ts forward this device's distinct id to our own API
     // without taking an import edge on the SDK. Consent is re-checked per

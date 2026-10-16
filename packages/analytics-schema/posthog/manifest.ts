@@ -119,6 +119,14 @@ const actions: PosthogManifest["actions"] = [
       { event: "Application Became Active" },
     ],
   },
+  {
+    key: "page_viewed_any",
+    name: "Page Viewed (web + app)",
+    owner: "growth",
+    description:
+      "A page view on any platform. Web sends the typed page_view to PostHog as `$pageview` so Web Analytics and scroll depth work; native still sends `page_view`. Use this action for funnels that span web and app.",
+    steps: [{ event: "$pageview" }, { event: "page_view" }],
+  },
 ];
 
 // -----------------------------------------------------------------------------

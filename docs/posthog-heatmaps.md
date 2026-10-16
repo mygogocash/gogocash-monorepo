@@ -8,7 +8,7 @@ existing `product_analytics` consent. Native stays off.
 | Signal | SDK config | Notes |
 | --- | --- | --- |
 | Heatmap (clicks / moves / rage / dead clicks) | `capture_heatmaps: true` | Geometric map; no bill impact per PostHog |
-| Scrollmap | `capture_pageleave: true` | Needs pageleave; typed `page_view` stays on our bus (`capture_pageview: false`) |
+| Scrollmap | `capture_pageleave: true` | Needs pageleave; typed `page_view` stays on our bus (`capture_pageview: false`) and reaches PostHog as `$pageview` on web |
 | Clickmap (named elements) | click-scoped `autocapture` | `dom_event_allowlist: ["click"]`, `capture_copied_text: false` |
 
 Source: `apps/app/src/analytics/createPostHogClient.web.ts`.

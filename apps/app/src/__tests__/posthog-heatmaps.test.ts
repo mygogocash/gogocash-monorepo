@@ -28,6 +28,19 @@ describe("posthog heatmaps > web capture wiring", () => {
     expect(webClient).toMatch(/capture_copied_text:\s*false/);
     // Typed page_view stays on the bus — do not flip vendor pageviews on.
     expect(webClient).toMatch(/capture_pageview:\s*false/);
+    // Web Analytics reads $pageview: the web adapter renames the typed
+    // page_view instead, so web keeps exactly one pageview event.
+    expect(webClient).toMatch(
+      /createPostHogAdapter\(asSurface\(\),\s*\{\s*eventNames:\s*WEB_POSTHOG_EVENT_NAMES/,
+    );
+  });
+
+  it("createPostHogClient.native.ts > keeps typed page_view (no $pageview rename)", () => {
+    const nativeClient = readMobileFile(
+      "src/analytics/createPostHogClient.native.ts",
+    );
+
+    expect(nativeClient).not.toMatch(/WEB_POSTHOG_EVENT_NAMES/);
   });
 
   it("createPostHogClient.native.ts > never enables heatmaps or pageleave", () => {

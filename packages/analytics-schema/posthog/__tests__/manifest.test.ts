@@ -34,8 +34,15 @@ describe("PH-3.3 — actions", () => {
         // PH-6 engagement
         "engaged_user",
         "app_reach",
+        "page_viewed_any",
       ].sort(),
     );
+  });
+
+  it("page_viewed_any spans the web $pageview and the native page_view", () => {
+    const action = MANIFEST.actions.find((a) => a.key === "page_viewed_any");
+    const events = action!.steps.map((s) => s.event);
+    expect(events).toEqual(["$pageview", "page_view"]);
   });
 
   it("engaged_user excludes bare app-opens so launch-and-bounce is not counted as engagement", () => {
