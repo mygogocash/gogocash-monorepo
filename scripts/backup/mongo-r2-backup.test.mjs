@@ -23,6 +23,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 
 const dir = dirname(fileURLToPath(import.meta.url));
 const script = readFileSync(resolve(dir, "mongo-r2-backup.sh"), "utf8");
@@ -620,6 +621,35 @@ function runBackup(t, { env = {}, omit = [], seed = [], timeout = 60_000, system
 
 const DEADMAN = /^curl https:\/\/deadman\.invalid\/fixture$/;
 
+async function assertProcessStopped(pid) {
+  const deadline = performance.now() + 1000;
+  let state = "present";
+  do {
+    try {
+      process.kill(pid, 0);
+    } catch (error) {
+      if (error.code === "ESRCH") return "ESRCH";
+      throw error;
+    }
+    if (process.platform === "linux") {
+      try {
+        const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+        state = stat.slice(stat.lastIndexOf(") ") + 2, stat.lastIndexOf(") ") + 3);
+        // Group cleanup kills timeout and its child together. The child can
+        // remain an unreaped zombie under init, but it cannot execute again.
+        if (state === "Z") return "Linux state Z";
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+        // A missing proc mount is not proof of exit. The next iteration must
+        // observe ESRCH, or a readable proc entry must prove state Z.
+        state = "proc entry absent";
+      }
+    }
+    await delay(10);
+  } while (performance.now() < deadline);
+  assert.fail(`held sidecar process ${pid} is still executable after cleanup (state ${state})`);
+}
+
 test("mongo-r2-backup.sh > dump and sidecar receive only a private config path, preserving the normalized URI", (t) => {
   // Quotes, backslashes, Unicode and JSON controls must survive the config
   // boundary as data; none may be parsed as config syntax or shell expansion.
@@ -691,17 +721,20 @@ test("mongo-r2-backup.sh > signals stop a held dump or upload without waiting fo
   }
 });
 
-test("mongo-r2-backup.sh > signals stop a held sidecar read with or without timeout installed", (t) => {
-  const modes = [{ omit: [] }, { omit: ["timeout"] }];
+test("mongo-r2-backup.sh > signals stop a held sidecar read with or without timeout installed", async (t) => {
+  const modes = [{ name: "fixture timeout", omit: [] }, { name: "no timeout", omit: ["timeout"] }];
   // Exercise GNU timeout's real supervisor/process group on Linux CI too.
-  if (["/usr/bin/timeout", "/bin/timeout"].some(existsSync)) modes.push({ omit: [], systemTimeout: true });
+  if (["/usr/bin/timeout", "/bin/timeout"].some(existsSync)) modes.push({ name: "system timeout", omit: [], systemTimeout: true });
   for (const signal of ["HUP", "INT", "TERM"]) {
     for (const mode of modes) {
       const run = runBackup(t, { env: { BACKUP_SIDECAR: "1", FAKE_EXPORT_HOLD_SIGNAL: signal }, ...mode, timeout: 3000 });
       assert.equal(Boolean(run.timeoutPath), !mode.omit.includes("timeout"), "fixture must explicitly control timeout availability");
       assert.equal(run.status, { HUP: 129, INT: 130, TERM: 143 }[signal]);
       assert.equal(run.heldPids.length, 1);
-      for (const pid of run.heldPids) assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+      for (const pid of run.heldPids) {
+        const state = await assertProcessStopped(pid);
+        t.diagnostic(`sidecar cleanup ${signal} (${mode.name}): ${state}`);
+      }
       assert.deepEqual(run.tmpLeft, []);
       assert.equal(run.count(DEADMAN), 0);
       assert.equal(run.count(/^aws s3api copy-object /), 0);
