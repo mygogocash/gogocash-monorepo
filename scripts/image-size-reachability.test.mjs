@@ -91,5 +91,9 @@ test('asset magic-byte guard remains and Trivy no longer waives image-size', () 
     /pkg:npm\/image-size@/,
     'a stale image-size purl silently re-opens the CVE the day any parent reintroduces 1.2.1',
   );
-  assert.match(waiver, /^vulnerabilities: \[\]$/m);
+  // This guard is about image-size only. Other exact-version, expiring
+  // Trivy acceptances are governed by ACCEPTED_TRIVY_EXCEPTIONS in
+  // scripts/ci-workflows.test.mjs (added 2026-10-16 for node-forge, braces,
+  // and the client-Firestore @grpc/grpc-js copy).
+  assert.match(waiver, /^vulnerabilities:/m);
 });

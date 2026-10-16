@@ -1378,8 +1378,20 @@ test('devsecops gitleaks uses a pinned, redacted, deterministic HEAD baseline', 
  * The two no-fix image-size acceptances (CVE-2025-71329 / CVE-2025-71330)
  * were retired 2026-09-09: metro@0.84.5 dropped image-size, so the 1.2.1
  * purls are gone from the lock. Empty is the goal state.
+ *
+ * 2026-10-16: three exact-version acceptances added with the Wave 1–3
+ * dependency upgrade, all expiring 2026-11-15. CVE-2026-85393 (node-forge)
+ * and CVE-2026-93687 (braces) have no fixed release at all; CVE-2026-101916
+ * covers only the @grpc/grpc-js 1.9.16 copy pinned by @firebase/firestore,
+ * whose advisories are server-side behaviours no workspace exercises (the
+ * 1.14 line is pinned to 1.14.5 in the root overrides block). Each statement
+ * in .trivyignore.yaml carries its own remove-or-re-review instruction.
  */
-const ACCEPTED_TRIVY_EXCEPTIONS = [];
+const ACCEPTED_TRIVY_EXCEPTIONS = [
+  { id: 'CVE-2026-101916', purls: ['pkg:npm/@grpc/grpc-js@1.9.16'] },
+  { id: 'CVE-2026-85393', purls: ['pkg:npm/node-forge@1.4.0'] },
+  { id: 'CVE-2026-93687', purls: ['pkg:npm/braces@3.0.3'] },
+];
 
 test('Trivy exceptions are exactly the reviewed, unexpired set', () => {
   assert.ok(exists(TRIVY_EXCEPTIONS), 'Trivy exception policy must be reviewable');
