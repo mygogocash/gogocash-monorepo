@@ -15,6 +15,7 @@ import { isValidCashbackAddition } from "@/lib/walletAdjustment";
 import SecondaryButton from "@/components/ui/button/SecondaryButton";
 import Switch from "@/components/form/switch/Switch";
 import Input from "@/components/form/input/InputField";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import toast from "react-hot-toast";
 import { useState } from "react";
 
@@ -136,8 +137,13 @@ export default function UserWalletPanel({
         onAdjusted?.();
         onClose?.();
       }
-    } catch {
-      toast.error("Could not save the wallet changes. Please try again.");
+    } catch (err) {
+      toast.error(
+        getApiErrorMessage(
+          err,
+          "Could not save the wallet changes. Please try again.",
+        ),
+      );
     }
   };
 

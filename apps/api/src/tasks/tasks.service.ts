@@ -321,40 +321,77 @@ export class TasksService {
 
   async updateStatusConversionIsPending() {
     try {
-      let allConversions = [];
-      let currentPage = 1;
-      let hasNextPage = true;
-      // const conversion = await this.conversionModel
-      //   .find({
-      //     conversion_status: 'pending',
-      //     aff_sub1: { $regex: '^user_id:' },
-      //   })
-      //   .lean();
-      // const conversionIds = conversion
-      //   .map((conv) => conv.conversion_id)
-      //   .join('|');
-      // console.log('conversionIds', conversionIds);
-      // console.log('conversions', conversion?.length);
-
-      // return conversion;
-      // Fetch all conversions with pagination
-      while (hasNextPage) {
-        const result = await this.involveService.getConversionAll(
+      let allConversions: any[] = [];
+      const pendingDocs = await this.conversionModel
+        .find(
           {
-            page: currentPage,
-            limit: 100,
+            conversion_status: 'pending',
+            source: { $in: ['involve', null] },
+            conversion_id: { $gt: 0 },
           },
-          { conversion_status: 'approved' },
-        );
+          { conversion_id: 1 },
+        )
+        .lean();
 
-        if (result?.data?.data?.length > 0) {
-          allConversions = allConversions.concat(result.data.data);
+      const pendingIds = Array.from(
+        new Set(
+          (Array.isArray(pendingDocs) ? pendingDocs : [])
+            .map((doc: any) => Number(doc?.conversion_id))
+            .filter((id) => Number.isFinite(id) && id > 0),
+        ),
+      );
+
+      if (pendingIds.length > 0) {
+        const idChunkSize = 100;
+        for (
+          let offset = 0;
+          offset < pendingIds.length;
+          offset += idChunkSize
+        ) {
+          const idFilter = pendingIds
+            .slice(offset, offset + idChunkSize)
+            .join('|');
+          let currentPage = 1;
+          let hasNextPage = true;
+          while (hasNextPage) {
+            const result = await this.involveService.getConversionAll(
+              {
+                page: currentPage,
+                limit: 100,
+              },
+              {
+                conversion_id: idFilter,
+                conversion_status: 'approved|rejected',
+              },
+            );
+            if (result?.data?.data?.length > 0) {
+              allConversions = allConversions.concat(result.data.data);
+            }
+            hasNextPage = Boolean(result?.data?.nextPage);
+            currentPage++;
+          }
         }
+      } else {
+        let currentPage = 1;
+        let hasNextPage = true;
+        // Fallback when no pending conversion IDs are indexed locally
+        while (hasNextPage) {
+          const result = await this.involveService.getConversionAll(
+            {
+              page: currentPage,
+              limit: 100,
+            },
+            { conversion_status: 'approved' },
+          );
 
-        hasNextPage = result?.data?.nextPage;
-        currentPage++;
+          if (result?.data?.data?.length > 0) {
+            allConversions = allConversions.concat(result.data.data);
+          }
+
+          hasNextPage = result?.data?.nextPage;
+          currentPage++;
+        }
       }
-      // console.log('allConversions new', allConversions);
 
       if (allConversions?.length === 0) return;
 

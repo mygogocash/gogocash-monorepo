@@ -113,7 +113,7 @@ export default function TopBrandManagementPanel() {
     () => [...new Set([...localOrderDesktop, ...localOrderMobile])],
     [localOrderDesktop, localOrderMobile],
   );
-  const maxBrands = data?.maxBrands ?? 16;
+  const maxBrands = data?.maxBrands ?? 30;
 
   const pickerQuery = useMemo(
     () => ({

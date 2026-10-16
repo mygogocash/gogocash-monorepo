@@ -3,8 +3,12 @@ import { Interval } from '@nestjs/schedule';
 
 import { InvolveService } from './involve.service';
 
-/** Below the token cache TTL (30 min) so a click never finds a cold cache. */
-const INVOLVE_TOKEN_PREWARM_INTERVAL_MS = 25 * 60 * 1000;
+/**
+ * Below the token cache TTL (110 min, per Involve Publisher API v2 docs for
+ * 2-hour JWT expiry) so a click never finds a cold cache while cutting
+ * `/authenticate` traffic across replicas by ~75%.
+ */
+const INVOLVE_TOKEN_PREWARM_INTERVAL_MS = 100 * 60 * 1000;
 
 /**
  * Deliberately NOT gated by isLegacyCronEnabled() (exempted in

@@ -16,6 +16,7 @@ import { Modal } from "@/components/ui/modal";
 import { AdminPaginationBar } from "@/components/common/AdminPaginationBar";
 import { AdminQueryError } from "@/components/common/AdminQueryError";
 import { AdminTableSkeleton } from "@/components/common/AdminTableSkeleton";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import toast from "react-hot-toast";
 import { useState } from "react";
 
@@ -62,9 +63,12 @@ export default function TransactionsManagement() {
       a.click();
       URL.revokeObjectURL(url);
       toast.success("Exported");
-    } catch {
+    } catch (err) {
       toast.error(
-        "Couldn't export transactions. Please try again, or contact an administrator if it continues.",
+        getApiErrorMessage(
+          err,
+          "Couldn't export transactions. Please try again, or contact an administrator if it continues.",
+        ),
       );
     }
   };

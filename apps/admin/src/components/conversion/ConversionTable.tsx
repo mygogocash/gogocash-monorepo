@@ -18,6 +18,7 @@ import client from "@/lib/axios/client";
 import { Modal } from "@/components/ui/modal";
 import NoData from "@/components/common/NoData";
 import { devError } from "@/lib/devConsole";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import {
   canonicalConversionStatus,
   isReleasableOriginalConversionStatus,
@@ -311,7 +312,12 @@ export default function ConversionTable() {
       fetchOffers();
     } catch (err) {
       devError("Failed to release quarantined conversion:", err);
-      toast.error("Release failed. The conversion was not changed.");
+      toast.error(
+        getApiErrorMessage(
+          err,
+          "Release failed. The conversion was not changed.",
+        ),
+      );
     } finally {
       setUpdatingStatusId(null);
     }
@@ -324,6 +330,9 @@ export default function ConversionTable() {
       fetchOffers();
     } catch (err) {
       devError("Failed to re-sync conversion from provider:", err);
+      toast.error(
+        getApiErrorMessage(err, "Could not re-sync conversion from provider."),
+      );
     } finally {
       setUpdatingStatusId(null);
     }

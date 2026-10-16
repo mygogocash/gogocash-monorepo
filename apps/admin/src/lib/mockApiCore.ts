@@ -535,7 +535,7 @@ const jsonErr = (status: number, body: unknown): MockApiResult => ({
   body,
 });
 
-const MAX_TOP_BRANDS = 16;
+const MAX_TOP_BRANDS = 30;
 
 type CreatedConversionItem = {
   conversion_id: number;

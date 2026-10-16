@@ -309,10 +309,11 @@ describe('InvolveService', () => {
       );
       // #1331 — cached with a bounded ttl (ms) so a stale token cannot linger
       // in the per-instance cache indefinitely; pre-warm keeps it fresh.
+      // Involve Publisher API v2 tokens live 2h; cached for 110 minutes.
       expect(cache.set).toHaveBeenCalledWith(
         'access_token_involve',
         'tok-new',
-        30 * 60 * 1000,
+        110 * 60 * 1000,
       );
       expect(result).toEqual({ data: { token: 'tok-new' } });
     });
@@ -366,7 +367,7 @@ describe('InvolveService', () => {
       expect(cache.set).toHaveBeenCalledWith(
         'access_token_involve',
         'warm',
-        30 * 60 * 1000,
+        110 * 60 * 1000,
       );
     });
 
@@ -1547,6 +1548,43 @@ describe('InvolveService', () => {
         service.createAffiliate(dto, user._id.toString()),
       ).rejects.toMatchObject({ status: 503 });
       expect(mockedAxios.post).toHaveBeenCalledTimes(1);
+    });
+
+    it('records Involve permanent 500 "Something went wrong" on /deeplink/generate as provider_rejected instead of fencing forever', async () => {
+      const user = { _id: new Types.ObjectId() };
+      userModel.findOne.mockResolvedValue(user);
+      deeplinkModel.findOne.mockResolvedValue(null);
+      cache.get.mockResolvedValue('tok');
+      mockedAxios.post.mockRejectedValueOnce(
+        Object.assign(new Error('Request failed with status code 500'), {
+          response: {
+            status: 500,
+            data: {
+              status: 'error',
+              message: 'Something went wrong',
+              data: [],
+            },
+          },
+        }),
+      );
+      const dto = {
+        offer_id: 349,
+        merchant_id: 7349,
+        deeplink: 'https://merchant.example/non-whitelisted-url',
+      } as never;
+
+      await expect(
+        service.createAffiliate(dto, user._id.toString()),
+      ).rejects.toMatchObject({
+        status: 502,
+        response: { code: 'PROVIDER_REJECTED' },
+      });
+      const rejected = Array.from(reservationStore.values())[0];
+      expect(rejected).toMatchObject({
+        status: 'provider_rejected',
+        failure_code: 'provider_rejected',
+        provider_status_code: 500,
+      });
     });
 
     it.each([408, 409])(
@@ -2831,8 +2869,9 @@ describe('InvolveService', () => {
       expect(deeplinkCall[1]).toEqual({
         offer_id: 5,
         merchant_id: 6,
-        aff_sub: 'user_id:u-123',
+        url: '',
         deeplink: '',
+        aff_sub: 'user_id:u-123',
       });
       expect(deeplinkCall[2]).toEqual({
         headers: { Authorization: 'Bearer fresh-tok' },
@@ -2865,8 +2904,39 @@ describe('InvolveService', () => {
         {
           offer_id: 5,
           merchant_id: 6,
-          aff_sub: 'user_id:u-123',
+          url: 'https://merchant.example/exact?coupon=339',
           deeplink: 'https://merchant.example/exact?coupon=339',
+          aff_sub: 'user_id:u-123',
+        },
+        { headers: { Authorization: 'Bearer tok' }, timeout: 20_000 },
+      );
+    });
+
+    it('createDeeplinkInvolve > forwards optional aff_sub2..aff_sub5 when provided', async () => {
+      cache.get.mockResolvedValue('tok');
+      mockedAxios.post.mockResolvedValue({
+        data: { data: { tracking_link: 'https://track.example/subids' } },
+      });
+
+      await service.createDeeplinkInvolve({
+        offer_id: 5,
+        merchant_id: 6,
+        deeplink: 'https://merchant.example/item',
+        user_id: 'u-123',
+        aff_sub2: 'click-99',
+        aff_sub3: 'sponsor-mission-1',
+      });
+
+      expect(mockedAxios.post).toHaveBeenCalledWith(
+        'https://api.involve.asia/api/deeplink/generate',
+        {
+          offer_id: 5,
+          merchant_id: 6,
+          url: 'https://merchant.example/item',
+          deeplink: 'https://merchant.example/item',
+          aff_sub: 'user_id:u-123',
+          aff_sub2: 'click-99',
+          aff_sub3: 'sponsor-mission-1',
         },
         { headers: { Authorization: 'Bearer tok' }, timeout: 20_000 },
       );
@@ -3516,7 +3586,7 @@ describe('InvolveService', () => {
       expect(body).toEqual({
         page: 2,
         limit: 50,
-        filter: {
+        filters: {
           application_status: 'Approved',
           offer_status: 'Active',
           offer_type: 'cps',
@@ -3540,6 +3610,59 @@ describe('InvolveService', () => {
       };
       expect(body.page).toBe(1);
       expect(body.limit).toBe(100);
+    });
+
+    it('getOffersLastUpdatedRange > requests POST /offers/last-updated-range with second-precision timestamps and plural filters', async () => {
+      cache.get.mockResolvedValue('tok');
+      mockedAxios.post.mockResolvedValue({
+        data: { data: { data: [{ offer_id: 5191 }], nextPage: null } },
+      });
+
+      const res = await service.getOffersLastUpdatedRange({
+        start_date: '2026-10-15 00:00:00',
+        end_date: '2026-10-16 00:00:00',
+      });
+
+      expect(res.data.data).toEqual([{ offer_id: 5191 }]);
+      expect(mockedAxios.post).toHaveBeenCalledWith(
+        'https://api.involve.asia/api/offers/last-updated-range',
+        {
+          start_date: '2026-10-15 00:00:00',
+          end_date: '2026-10-16 00:00:00',
+          page: 1,
+          limit: 100,
+          filters: {
+            application_status: 'Approved',
+            offer_status: 'Active',
+          },
+        },
+        { headers: { Authorization: 'Bearer tok' }, timeout: 20_000 },
+      );
+    });
+
+    it('getConversionDataRange > requests POST /conversions/data-range and refuses to re-auth on 401 validation errors', async () => {
+      cache.get.mockResolvedValue('tok');
+      const validation401 = Object.assign(new Error('validation 401'), {
+        response: {
+          status: 401,
+          data: {
+            status: 'error',
+            message: 'Incorrect arguments: start_date is required',
+          },
+        },
+      });
+      mockedAxios.post.mockRejectedValueOnce(validation401);
+      const signInSpy = jest.spyOn(service, 'signIn');
+
+      await expect(
+        service.getConversionDataRange(
+          { page: 1, limit: 50 },
+          { start_date: '', end_date: '2026-10-16 12:00:00' },
+        ),
+      ).rejects.toThrow('validation 401');
+
+      expect(signInSpy).not.toHaveBeenCalled();
+      expect(mockedAxios.post).toHaveBeenCalledTimes(1);
     });
   });
 

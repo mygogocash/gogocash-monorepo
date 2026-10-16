@@ -711,6 +711,40 @@ describe('TasksService', () => {
       );
       expect(mocks.conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
+
+    it('updateStatusConversionIsPending > given pending Involve conversions in Mongo > then queries by pipe-separated filters[conversion_id]', async () => {
+      const { service, mocks } = await buildService();
+      mocks.conversionModel.find.mockReturnValueOnce({
+        lean: jest
+          .fn()
+          .mockResolvedValue([
+            { conversion_id: 899191 },
+            { conversion_id: 7008168 },
+          ]),
+      });
+      mocks.involveService.getConversionAll.mockResolvedValueOnce({
+        data: {
+          data: [{ conversion_id: 899191, conversion_status: 'approved' }],
+          nextPage: false,
+        },
+      });
+
+      await service.updateStatusConversionIsPending();
+
+      expect(mocks.involveService.getConversionAll).toHaveBeenCalledWith(
+        { page: 1, limit: 100 },
+        {
+          conversion_id: '899191|7008168',
+          conversion_status: 'approved|rejected',
+        },
+      );
+      expect(
+        mocks.conversionIngestService.upsertFromAuthoritativePull,
+      ).toHaveBeenCalledWith(
+        { conversion_id: 899191, conversion_status: 'approved' },
+        'involve',
+      );
+    });
   });
 
   describe('getSpacialPointNextRound', () => {

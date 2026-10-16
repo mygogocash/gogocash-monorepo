@@ -5,8 +5,8 @@ import Button from "@/components/ui/button/Button";
 import client from "@/lib/axios/client";
 import { formatMoney } from "@/lib/currencyFormat";
 import { isDirty } from "@/lib/isDirty";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import type { AffiliateNetwork } from "@/data/affiliateNetworks";
-import { isAxiosError } from "axios";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import toast from "react-hot-toast";
@@ -152,14 +152,9 @@ export default function CommissionManagementClient({
       );
     },
     onError: (err) => {
-      const msg =
-        isAxiosError(err) &&
-        err.response?.data &&
-        typeof err.response.data === "object" &&
-        "message" in err.response.data
-          ? String((err.response.data as { message?: string }).message)
-          : "Could not fetch best commission. Try again.";
-      toast.error(msg);
+      toast.error(
+        getApiErrorMessage(err, "Could not fetch best commission. Try again."),
+      );
     },
   });
 
@@ -178,8 +173,8 @@ export default function CommissionManagementClient({
       setDeeplinkOverride(null);
       toast.success("Tracking link saved for this brand.");
     },
-    onError: () => {
-      toast.error("Could not save tracking link.");
+    onError: (err) => {
+      toast.error(getApiErrorMessage(err, "Could not save tracking link."));
     },
   });
 

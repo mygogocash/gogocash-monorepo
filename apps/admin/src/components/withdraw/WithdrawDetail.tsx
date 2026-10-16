@@ -371,8 +371,13 @@ const WithdrawDetail = () => {
       );
       await fetchWithdrawDetail();
       void queryClient.invalidateQueries({ queryKey: ["admin", "wallet"] });
-    } catch {
-      toast.error("Could not update the request. Please try again.");
+    } catch (err) {
+      toast.error(
+        getApiErrorMessage(
+          err,
+          "Could not update the request. Please try again.",
+        ),
+      );
     } finally {
       setResolvingId(null);
     }

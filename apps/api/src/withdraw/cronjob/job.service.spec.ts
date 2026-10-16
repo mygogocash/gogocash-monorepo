@@ -36,6 +36,45 @@ describe('JobService conversion source writes', () => {
     ).toHaveBeenCalledWith(conversion, 'involve');
   });
 
+  it('syncConversionDataRange queries POST /conversions/data-range with second-precision timestamps and ingests authoritatively', async () => {
+    const conversion = {
+      conversion_id: 801,
+      conversion_status: 'approved',
+      datetime_conversion: '2026-10-16 10:30:00',
+    };
+    const involveService = {
+      getConversionDataRange: jest.fn().mockResolvedValue({
+        data: { data: [conversion], nextPage: null },
+      }),
+    };
+    const conversionIngestService = {
+      upsertFromAuthoritativePull: jest.fn().mockResolvedValue(undefined),
+    };
+    const service = new JobService(
+      involveService as never,
+      conversionIngestService as never,
+      {} as never,
+    );
+
+    const res = await service.syncConversionDataRange({
+      start_date: '2026-10-15 00:00:00',
+      end_date: '2026-10-16 12:00:00',
+    });
+
+    expect(res).toEqual({ ingested: 1 });
+    expect(involveService.getConversionDataRange).toHaveBeenCalledWith(
+      { page: 1, limit: 100 },
+      {
+        start_date: '2026-10-15 00:00:00',
+        end_date: '2026-10-16 12:00:00',
+      },
+      undefined,
+    );
+    expect(
+      conversionIngestService.upsertFromAuthoritativePull,
+    ).toHaveBeenCalledWith(conversion, 'involve');
+  });
+
   it('keeps exact-ID reconciliation on the all-conversions endpoint and ingests authoritatively', async () => {
     const conversion = { conversion_id: 701, conversion_status: 'pending' };
     const involveService = {

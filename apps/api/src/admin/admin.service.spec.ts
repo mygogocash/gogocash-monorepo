@@ -4085,6 +4085,67 @@ describe('AdminService', () => {
       expect(failure).toBeInstanceOf(NotFoundException);
       expect((failure as NotFoundException).message).toBe('Offer not found');
     });
+
+    it('updateOffer > given a pending_review partner offer edited and enabled in admin > promotes status to approved and backfills offer_name and description', async () => {
+      offerModel.findById.mockReturnValue(
+        makeQuery({
+          _id: offerId,
+          status: 'pending_review',
+          disabled: true,
+          extra_store: false,
+          partner_display_name: 'Makro PRO - CPS',
+          partner_description: '<p>Makro PRO partner description</p>',
+        }),
+      );
+      offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
+      topBrandConfigModel.findOne.mockReturnValue(
+        makeQuery({ brands: [], brandsDesktop: [], brandsMobile: [] }),
+      );
+      topBrandConfigModel.updateOne.mockResolvedValue({ acknowledged: true });
+
+      await service.updateOffer(offerId, {
+        offer_name_display: 'Makro PRO',
+        disabled: false,
+        extra_store: true,
+      });
+
+      const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+      expect(persisted.status).toBe('approved');
+      expect(persisted.reviewed_at).toBeInstanceOf(Date);
+      expect(persisted.offer_name).toBe('Makro PRO');
+      expect(persisted.offer_name_display).toBe('Makro PRO');
+      expect(persisted.description).toBe(
+        '<p>Makro PRO partner description</p>',
+      );
+    });
+
+    it('updateOffer > given a partner_availability unavailable offer enabled in admin > restores partner_availability to available', async () => {
+      offerModel.findById.mockReturnValue(
+        makeQuery({
+          _id: offerId,
+          status: 'approved',
+          partner_availability: 'unavailable',
+          disabled: false,
+          extra_store: false,
+          offer_name: 'Central (TH) - CPS',
+        }),
+      );
+      offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
+      topBrandConfigModel.findOne.mockReturnValue(
+        makeQuery({ brands: [], brandsDesktop: [], brandsMobile: [] }),
+      );
+      topBrandConfigModel.updateOne.mockResolvedValue({ acknowledged: true });
+
+      await service.updateOffer(offerId, {
+        offer_name_display: 'Central',
+        disabled: false,
+        extra_store: true,
+      });
+
+      const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+      expect(persisted.partner_availability).toBe('available');
+      expect(persisted.extra_store).toBe(true);
+    });
   });
 
   describe('createCategory', () => {
@@ -5422,7 +5483,7 @@ describe('AdminService', () => {
     it('saveTopBrands > given more than the configured maximum > then rejects before persistence', async () => {
       await expect(
         service.saveTopBrands(
-          Array.from({ length: 17 }, (_, index) => ({
+          Array.from({ length: 31 }, (_, index) => ({
             offerId: `offer-${index}`,
             cashback: '',
           })),
@@ -5698,7 +5759,7 @@ describe('AdminService', () => {
             banner_asset: undefined,
           },
         ],
-        maxBrands: 16,
+        maxBrands: 30,
       });
     });
 
@@ -5755,7 +5816,7 @@ describe('AdminService', () => {
         brandsDesktop: [],
         brandsMobile: [],
         items: [],
-        maxBrands: 16,
+        maxBrands: 30,
       });
       expect(offerModel.find).not.toHaveBeenCalled();
     });

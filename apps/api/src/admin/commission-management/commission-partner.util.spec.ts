@@ -14,6 +14,14 @@ describe('commission-partner.util', () => {
     expect(bestPercentFromPartnerRates(commissions)).toBe(8.25);
   });
 
+  it('bestPercentFromPartnerRates > given a range string > returns the upper bound percent', () => {
+    expect(
+      bestPercentFromPartnerRates([
+        { 'Successful Sales (refer to offer description)': '0.49% - 1.47%' },
+      ]),
+    ).toBe(1.47);
+  });
+
   it('formatPartnerRateLabels > given mixed rows > flattens to display strings', () => {
     expect(
       formatPartnerRateLabels([{ Commission: '3.5%' }, 'Flat 10 THB']),

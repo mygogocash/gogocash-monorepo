@@ -349,6 +349,76 @@ function upsizePersistPatch(
   };
 }
 
+/**
+ * When an operator edits a partner offer in the Brands edit modal (`updateOffer`)
+ * and keeps it active (`disabled: false`) or marks it as a Top Brand
+ * (`extra_store: true`), promote `status` from `'pending_review'` to `'approved'`,
+ * restore `partner_availability` from `'unavailable'` to `'available'`, and
+ * backfill `offer_name` / `description` from partner fields so `ACTIVE_OFFER_FILTER`
+ * and customer surfaces (`/offer`, `/offer/top-brands`) include the brand.
+ */
+function resolveAdminOfferLifecyclePatch(
+  offer: {
+    status?: unknown;
+    partner_availability?: unknown;
+    disabled?: unknown;
+    extra_store?: unknown;
+    offer_name?: unknown;
+    offer_name_display?: unknown;
+    partner_display_name?: unknown;
+    description?: unknown;
+    partner_description?: unknown;
+  },
+  updateData: AdminOfferUpdateData,
+): Record<string, unknown> {
+  const patch: Record<string, unknown> = {};
+  const nextDisabled = Boolean(updateData.disabled ?? offer.disabled);
+  const nextExtraStore = Boolean(updateData.extra_store ?? offer.extra_store);
+  const currentStatus =
+    typeof offer.status === 'string' ? offer.status.trim().toLowerCase() : '';
+  if (currentStatus === 'pending_review' && (!nextDisabled || nextExtraStore)) {
+    patch.status = 'approved';
+    patch.reviewed_at = new Date();
+    patch.rejection_reason = undefined;
+  }
+  const currentAvailability =
+    typeof offer.partner_availability === 'string'
+      ? offer.partner_availability.trim().toLowerCase()
+      : '';
+  if (
+    currentAvailability === 'unavailable' &&
+    (!nextDisabled || nextExtraStore)
+  ) {
+    patch.partner_availability = 'available';
+  }
+  const existingOfferName =
+    typeof offer.offer_name === 'string' ? offer.offer_name.trim() : '';
+  if (!existingOfferName) {
+    const fallbackName = [
+      updateData.offer_name_display,
+      offer.offer_name_display,
+      offer.partner_display_name,
+    ]
+      .map((candidate) =>
+        typeof candidate === 'string' ? candidate.trim() : '',
+      )
+      .find((candidate) => candidate.length > 0);
+    if (fallbackName) {
+      patch.offer_name = fallbackName;
+    }
+  }
+  const existingDescription =
+    typeof offer.description === 'string' ? offer.description.trim() : '';
+  const partnerDescription =
+    typeof offer.partner_description === 'string'
+      ? offer.partner_description.trim()
+      : '';
+  if (!existingDescription && partnerDescription) {
+    patch.description = offer.partner_description;
+  }
+  return patch;
+}
+
 type AdminCategoryUpdateData = {
   name?: string;
   image?: Express.Multer.File;
@@ -2331,6 +2401,7 @@ export class AdminService {
           ...(updateData.brand_color !== undefined
             ? { brand_color: updateData.brand_color }
             : {}),
+          ...resolveAdminOfferLifecyclePatch(offer, updateData),
         }),
         { returnDocument: 'after' },
       )
@@ -2471,6 +2542,7 @@ export class AdminService {
         ...(updateData.brand_color !== undefined
           ? { brand_color: updateData.brand_color }
           : {}),
+        ...resolveAdminOfferLifecyclePatch(offer, updateData),
       });
     };
     const cleanupRequestKey =
@@ -4279,6 +4351,7 @@ export class AdminService {
         {
           $set: {
             status: 'rejected',
+            extra_store: false,
             reviewed_by: adminId,
             reviewed_at: new Date(),
             rejection_reason: trimmed,
@@ -4290,6 +4363,7 @@ export class AdminService {
     if (!updated) {
       throw new HttpException('Offer not found', 404);
     }
+    await syncOfferTopBrandMembership(this.topBrandConfigModel, offerId, false);
     await this.adminActivity.append({
       actor_type: 'admin',
       actor_id: adminId,

@@ -823,4 +823,41 @@ describe("FormOffer behavior", () => {
     // Partner-info save must not rewrite product_types just to carry deeplinks.
     expect(submitted.get("product_types")).toBeNull();
   });
+
+  it("saveBrandEdit > given API 400 with message > then surfaces the real API message instead of generic fallback", async () => {
+    mocks.fetcher.mockImplementation((path: string) =>
+      Promise.resolve(path === "/offer/get-category/list" ? [] : {}),
+    );
+    mocks.patch.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: {
+        status: 400,
+        data: {
+          message:
+            "Top brands is limited to 30 offers. Remove one from Top brands setup before enabling Top Brand.",
+        },
+      },
+    });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const user = userEvent.setup();
+    render(root(queryClient, form("offer-1"), offer("offer-1")));
+
+    const brandSection = within(section("offer-section-brand"));
+    await user.click(brandSection.getByRole("button", { name: "Edit" }));
+
+    const nameInput = brandSection.getByDisplayValue("Offer offer-1");
+    fireEvent.change(nameInput, { target: { value: "Central" } });
+
+    await user.click(
+      brandSection.getByRole("button", { name: "Save changes" }),
+    );
+
+    expect(
+      await brandSection.findByText(
+        "Top brands is limited to 30 offers. Remove one from Top brands setup before enabling Top Brand.",
+      ),
+    ).toBeInTheDocument();
+  });
 });

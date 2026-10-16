@@ -289,7 +289,10 @@ export default function OffersTable({
   const updateListMutation = useMutation({
     mutationFn: () => apiClient.updateListOffer(),
     onSuccess: invalidateOffersList,
-    onError: (err) => devError("Failed to update offer list:", err),
+    onError: (err) => {
+      devError("Failed to update offer list:", err);
+      toast.error(getApiErrorMessage(err, "Could not sync brand list."));
+    },
   });
 
   const listErrorMessage =

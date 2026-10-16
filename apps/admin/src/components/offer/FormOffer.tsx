@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { isAxiosError } from "axios";
 import type { FetchBestResponse } from "@/components/commission/CommissionManagementClient";
 import { RemoteOrBlobImage } from "@/components/common/RemoteOrBlobImage";
 import NoData from "@/components/common/NoData";
@@ -785,14 +784,12 @@ const FormOffer = ({
         );
         return;
       }
-      const msg =
-        isAxiosError(err) &&
-        err.response?.data &&
-        typeof err.response.data === "object" &&
-        "message" in err.response.data
-          ? String((err.response.data as { message?: string }).message)
-          : "Could not fetch partner rate. Try again or enter manually.";
-      toast.error(msg);
+      toast.error(
+        getApiErrorMessage(
+          err,
+          "Could not fetch partner rate. Try again or enter manually.",
+        ),
+      );
     }
   }, [
     offer,
@@ -1143,7 +1140,10 @@ const FormOffer = ({
     } catch (err) {
       devError("Failed to update tracking period:", err);
       setTrackingPeriodSaveError(
-        "Could not update tracking period. Please try again.",
+        getApiErrorMessage(
+          err,
+          "Could not update tracking period. Please try again.",
+        ),
       );
     } finally {
       setSavingTrackingPeriod(false);
@@ -1461,7 +1461,12 @@ const FormOffer = ({
       toast.success("Brand info updated successfully");
     } catch (err) {
       devError("Failed to update brand info:", err);
-      setBrandSaveError("Could not update brand info. Please try again.");
+      setBrandSaveError(
+        getApiErrorMessage(
+          err,
+          "Could not update brand info. Please try again.",
+        ),
+      );
     } finally {
       setSavingBrand(false);
     }

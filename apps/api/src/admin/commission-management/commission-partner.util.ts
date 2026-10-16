@@ -14,10 +14,14 @@ const APP_LINK_ORIGIN = 'https://app.gogocash.co';
 function parseCommissionPercentString(value: unknown): number | null {
   if (value == null) return null;
   const str = typeof value === 'string' ? value : String(value);
-  const match = str.trim().match(/([\d.]+)\s*%/);
-  if (!match) return null;
-  const parsed = parseFloat(match[1]);
-  return Number.isFinite(parsed) ? parsed : null;
+  let best: number | null = null;
+  for (const match of str.trim().matchAll(/([\d.]+)\s*%/g)) {
+    const parsed = parseFloat(match[1]);
+    if (Number.isFinite(parsed)) {
+      best = best == null ? parsed : Math.max(best, parsed);
+    }
+  }
+  return best;
 }
 
 /** Best partner % from Involve-style commission rows or string arrays. */

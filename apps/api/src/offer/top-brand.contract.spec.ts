@@ -6,8 +6,8 @@ import {
 } from './top-brand.contract';
 
 describe('top brand contract', () => {
-  it('caps the curated homepage rail at sixteen entries', () => {
-    expect(MAX_TOP_BRANDS).toBe(16);
+  it('caps the curated homepage rail at thirty entries', () => {
+    expect(MAX_TOP_BRANDS).toBe(30);
   });
 
   it('prefers the current customer-facing offer commission over legacy saved copy', () => {
@@ -28,8 +28,19 @@ describe('top brand contract', () => {
     ).toBe('7%');
   });
 
+  it('uses the upper bound when a partner commission row is a percent range', () => {
+    expect(
+      resolveOfferCashbackLabel({
+        commission_store: 0,
+        commissions: [
+          { 'Successful Sales (refer to offer description)': '0.49% - 1.47%' },
+        ],
+      }),
+    ).toBe('1.03%');
+  });
+
   it('#378 normalizeTopBrandEntries > drops empties/dupes and caps at MAX_TOP_BRANDS', () => {
-    const ids = Array.from({ length: 20 }, (_, i) => ({
+    const ids = Array.from({ length: 35 }, (_, i) => ({
       offerId: `o${i}`,
       cashback: 'forged',
     }));
@@ -42,7 +53,7 @@ describe('top brand contract', () => {
       ]),
     ).toEqual(
       [{ offerId: 'a', cashback: '' }].concat(
-        ids.slice(0, 15).map((entry) => ({
+        ids.slice(0, MAX_TOP_BRANDS - 1).map((entry) => ({
           offerId: entry.offerId,
           cashback: '',
         })),

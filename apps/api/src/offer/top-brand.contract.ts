@@ -1,4 +1,4 @@
-export const MAX_TOP_BRANDS = 16;
+export const MAX_TOP_BRANDS = 30;
 
 export type TopBrandDevice = 'desktop' | 'mobile';
 
@@ -57,12 +57,16 @@ export function resolveDeviceBrandEntries(
 
 function parsePercent(value: unknown): number | null {
   if (value == null) return null;
-  const match = String(value)
+  let best: number | null = null;
+  for (const match of String(value)
     .trim()
-    .match(/([\d.]+)\s*%/);
-  if (!match) return null;
-  const parsed = Number(match[1]);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+    .matchAll(/([\d.]+)\s*%/g)) {
+    const parsed = Number(match[1]);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      best = best == null ? parsed : Math.max(best, parsed);
+    }
+  }
+  return best;
 }
 
 function bestPartnerPercent(commissions: unknown): number {

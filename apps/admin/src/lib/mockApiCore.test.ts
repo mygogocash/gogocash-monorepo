@@ -690,7 +690,7 @@ describe("top-brands config", () => {
       { offerId: "o1", cashback: "5%" },
     ]);
     expect(body.items.map((item) => item._id)).toEqual(["o2", "o1"]);
-    expect(body.maxBrands).toBe(16);
+    expect(body.maxBrands).toBe(30);
   });
 
   it("#479 rejects disabled offers on PUT /admin/top-brands", async () => {

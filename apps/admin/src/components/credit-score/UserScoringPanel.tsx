@@ -11,6 +11,7 @@ import {
 import { ControlButton } from "@/components/ui/control/Control";
 import Input from "@/components/form/input/InputField";
 import toast from "react-hot-toast";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { validateBoundedAmount } from "@/lib/formValidation";
 import { formatMonthYear } from "@/lib/dateFormat";
 import NoData from "@/components/common/NoData";
@@ -67,9 +68,12 @@ export default function UserScoringPanel({ userId }: { userId: string }) {
       setCustomReason("");
       void qc.invalidateQueries({ queryKey: ["admin", "credit"] });
     },
-    onError: () =>
+    onError: (err) =>
       toast.error(
-        "Couldn't save the score override. Please try again, or contact an administrator if it continues.",
+        getApiErrorMessage(
+          err,
+          "Couldn't save the score override. Please try again, or contact an administrator if it continues.",
+        ),
       ),
   });
 

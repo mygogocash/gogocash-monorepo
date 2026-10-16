@@ -44,7 +44,7 @@ describe('top-brand-membership (#475)', () => {
   });
 
   it('syncOfferTopBrandMembership > given full list > then rejects enable instead of silent skip', async () => {
-    const full = Array.from({ length: 16 }, (_, i) => ({
+    const full = Array.from({ length: 30 }, (_, i) => ({
       offerId: `id-${i}`,
       cashback: '',
     }));
@@ -64,7 +64,7 @@ describe('top-brand-membership (#475)', () => {
         'new-offer',
         true,
       ),
-    ).rejects.toThrow(/limited to 16/);
+    ).rejects.toThrow(/limited to 30/);
     expect(updateOne).not.toHaveBeenCalled();
   });
 

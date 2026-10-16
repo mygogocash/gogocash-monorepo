@@ -171,11 +171,12 @@ export const PROVIDER_TIMEOUT_MS = 20_000;
 // that the 2.5s client cap turns into the "did not activate in time" wall.
 //
 // Bound the cache retention and pre-warm the token out-of-band so a click reads
-// a warm token instead of paying for /authenticate. The pre-warm interval sits
-// below the retention ttl so the token is refreshed before it lapses; the
-// existing 401-refresh in the mint path stays as the correctness backstop if a
-// token is rejected early. ttl is milliseconds (cache-manager v7).
-const INVOLVE_TOKEN_CACHE_TTL_MS = 30 * 60 * 1000;
+// a warm token instead of paying for /authenticate. Per Involve Publisher API
+// v2 docs, Bearer JWTs live 2 hours (120m) and should be cached for ~110
+// minutes with proactive refresh under the 2h TTL; the existing 401-refresh in
+// the mint path stays as the correctness backstop if a token is rejected early.
+// ttl is milliseconds (cache-manager v7).
+const INVOLVE_TOKEN_CACHE_TTL_MS = 110 * 60 * 1000;
 const RESERVATION_POLL_MS = 25;
 const RESERVATION_WAIT_MS = PROVIDER_TIMEOUT_MS + 5_000;
 const PROVIDER_RESULT_PERSIST_ATTEMPTS = 3;
@@ -401,9 +402,56 @@ function providerHttpStatus(error: unknown): number | null {
  * `providerRejectionException` already had their 429 branches written; both
  * were unreachable purely because of this omission.
  */
+function providerErrorMessage(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null) return undefined;
+  const message = (error as { response?: { data?: { message?: unknown } } })
+    .response?.data?.message;
+  return typeof message === 'string' && message.trim()
+    ? message.trim()
+    : undefined;
+}
+
+/**
+ * Involve's `/deeplink/generate` returns HTTP 500 with
+ * `{"status":"error","message":"Something went wrong","data":[]}` for invalid
+ * `offer_id`, non-whitelisted destination URLs, and other business-rule
+ * violations (documented in Involve Publisher API v2 `skill.md` & `openapi.yaml`).
+ * Despite the 500 status code, this is a permanent client/input rejection where
+ * no tracking link was minted, unlike a bare 500/502/503 gateway fault.
+ */
+function isInvolvePermanentDeeplink500Rejection(error: unknown): boolean {
+  if (providerHttpStatus(error) !== 500) return false;
+  const msg = providerErrorMessage(error);
+  return typeof msg === 'string' && /^something went wrong$/i.test(msg);
+}
+
+/**
+ * Involve returns HTTP 401 with `{"status":"error","message":"Incorrect arguments..."}`
+ * when required parameters are missing (e.g. `/conversions/range` without `start_date`).
+ * Per Involve API v2 docs, validation 401s must NOT trigger token re-authentication
+ * or retry.
+ */
+function isInvolveValidation401Error(error: unknown): boolean {
+  if (providerHttpStatus(error) !== 401) return false;
+  const msg = providerErrorMessage(error);
+  return typeof msg === 'string' && /^incorrect arguments/i.test(msg);
+}
+
+function isRetriableInvolveAuthError(error: unknown): boolean {
+  return (
+    providerHttpStatus(error) === 401 && !isInvolveValidation401Error(error)
+  );
+}
+
 function isDefinitiveProviderRejection(error: unknown): boolean {
   const status = providerHttpStatus(error);
-  return status === 400 || status === 404 || status === 422 || status === 429;
+  return (
+    status === 400 ||
+    status === 404 ||
+    status === 422 ||
+    status === 429 ||
+    isInvolvePermanentDeeplink500Rejection(error)
+  );
 }
 
 function providerRejectionFailureCode(
@@ -419,14 +467,7 @@ function providerRejectionException(
   status: number,
   error: unknown,
 ): HttpException {
-  const messageFromBody = (() => {
-    if (typeof error !== 'object' || error === null) return undefined;
-    const message = (error as { response?: { data?: { message?: unknown } } })
-      .response?.data?.message;
-    return typeof message === 'string' && message.trim()
-      ? message.trim()
-      : undefined;
-  })();
+  const messageFromBody = providerErrorMessage(error);
   if (status === 422) {
     return new UnprocessableEntityException({
       message:
@@ -2637,7 +2678,13 @@ export class InvolveService implements OnModuleInit {
   }
 
   async createDeeplinkInvolve(
-    createInvolveDto: CreateAffiliateDto & { user_id: string },
+    createInvolveDto: CreateAffiliateDto & {
+      user_id: string;
+      aff_sub2?: string;
+      aff_sub3?: string;
+      aff_sub4?: string;
+      aff_sub5?: string;
+    },
     authRetriesRemaining = 1,
   ): Promise<ResponseGenerateDeeplink> {
     const token = await this.prepareInvolveAccessToken();
@@ -2649,13 +2696,31 @@ export class InvolveService implements OnModuleInit {
   }
 
   private async createDeeplinkInvolveWithToken(
-    createInvolveDto: CreateAffiliateDto & { user_id: string },
+    createInvolveDto: CreateAffiliateDto & {
+      user_id: string;
+      aff_sub2?: string;
+      aff_sub3?: string;
+      aff_sub4?: string;
+      aff_sub5?: string;
+    },
     token: string,
     authRetriesRemaining = 1,
   ): Promise<ResponseGenerateDeeplink> {
     const canonicalDestination = canonicalRequestedDestination(
       createInvolveDto.deeplink,
     );
+    const optionalSubIds: Record<string, string> = {};
+    for (const key of [
+      'aff_sub2',
+      'aff_sub3',
+      'aff_sub4',
+      'aff_sub5',
+    ] as const) {
+      const value = createInvolveDto[key];
+      if (typeof value === 'string' && value.trim()) {
+        optionalSubIds[key] = value.trim();
+      }
+    }
     const startedAtMs = Date.now();
     try {
       const res = await axios.post(
@@ -2663,8 +2728,10 @@ export class InvolveService implements OnModuleInit {
         {
           offer_id: createInvolveDto.offer_id,
           merchant_id: createInvolveDto.merchant_id,
-          aff_sub: `user_id:${createInvolveDto.user_id}`,
+          url: canonicalDestination,
           deeplink: canonicalDestination,
+          aff_sub: `user_id:${createInvolveDto.user_id}`,
+          ...optionalSubIds,
         },
         {
           headers: {
@@ -2709,10 +2776,7 @@ export class InvolveService implements OnModuleInit {
       if (error instanceof HttpException) {
         throw error;
       }
-      if (
-        error.response?.data?.status_code === 401 &&
-        authRetriesRemaining > 0
-      ) {
+      if (isRetriableInvolveAuthError(error) && authRetriesRemaining > 0) {
         const authenticated = await this.signIn();
         return this.createDeeplinkInvolveWithToken(
           createInvolveDto,
@@ -2893,7 +2957,11 @@ export class InvolveService implements OnModuleInit {
   }
 
   async getOfferAll(
-    pageFilter?: { page?: number; limit?: number },
+    pageFilter?: {
+      page?: number;
+      limit?: number;
+      filters?: Record<string, string | number>;
+    },
     isRetry = false,
   ) {
     try {
@@ -2906,27 +2974,20 @@ export class InvolveService implements OnModuleInit {
         page: pageFilter?.page || 1,
         limit: pageFilter?.limit || 100,
       };
-      // THESE THREE FILTERS ARE NOT APPLIED BY THE PROVIDER. Verified against the
-      // live API on 2026-08-11: `/offers/all` ignores its `filter` object
-      // entirely — a request for a single `offer_id` with `limit: 100` returns 100
-      // rows, and a request with no filter returns the identical first row.
-      //
-      // They are left in place because removing them would imply the caller had
-      // decided the unfiltered catalogue is correct, which is a separate decision
-      // nobody has taken. Treat them as a statement of INTENT, not a guarantee:
-      // whatever this returns is the whole account-visible catalogue (~202 offers,
-      // 3 pages), and it demonstrably includes CPA offers despite `cps` here.
-      //
-      // Anything needing one specific offer must match locally — see
-      // `loadOfferIndex`. Do not add a local re-filter on these three keys: the
-      // returned rows carry none of them, so it cannot be reproduced.
-      const filters = {};
-      filters['application_status'] = 'Approved'; //Approved|Blocked|Pending|Rejected
-      filters['offer_status'] = 'Active'; //Active|Paused
-      filters['offer_type'] = 'cps'; //cps|cpa|cpc
+      // Involve Publisher API v2 expects plural `filters` (`filters[offer_id]`,
+      // `filters[application_status]`, `filters[offer_status]`,
+      // `filters[offer_type]`, `filters[offer_country]`), NOT singular `filter`.
+      // Note that `loadOfferIndex` still caches and indexes locally by `offer_id`
+      // so 29+ sequential lookups coalesce into a single catalogue read.
+      const filters: Record<string, string | number> = {
+        application_status: 'Approved', // Approved|Blocked|Pending|Rejected
+        offer_status: 'Active', // Active|Paused
+        offer_type: 'cps', // cps|cpa|cpa_both|cpc|cpm
+        ...(pageFilter?.filters || {}),
+      };
       const res = await axios.post(
         `${this.endpoint}/offers/all`,
-        { page: filter.page, limit: filter.limit, filter: filters },
+        { page: filter.page, limit: filter.limit, filters },
         {
           headers: {
             Authorization: `Bearer ${token}`,
@@ -2938,7 +2999,7 @@ export class InvolveService implements OnModuleInit {
       return res.data;
     } catch (error: any) {
       console.error('Error get offers:', error.response?.data || error.message);
-      if (error.response?.data?.status_code === 401 && !isRetry) {
+      if (isRetriableInvolveAuthError(error) && !isRetry) {
         // Retry the SAME page. The previous version re-invoked with no arguments,
         // so a token expiring on page 2 re-read page 1 and handed it back as
         // page 2 — `fetchInvolveCommercialOffers` then saw page 1's `nextPage`
@@ -2953,6 +3014,65 @@ export class InvolveService implements OnModuleInit {
       throw new Error(error.message || 'Failed to get offers');
     }
   }
+
+  /**
+   * Involve Publisher API v2 `POST /offers/last-updated-range` (`2024-06-26` +
+   * `2024-10-01` status filters): pulls only offers whose `datetime_updated`
+   * falls within `[start_date, end_date]` (`YYYY-MM-DD HH:MM:SS`).
+   */
+  async getOffersLastUpdatedRange(
+    range: {
+      start_date: string;
+      end_date: string;
+      page?: number;
+      limit?: number;
+      filters?: Record<string, string | number>;
+    },
+    isRetry = false,
+  ) {
+    try {
+      let token = await this.cacheManager.get('access_token_involve');
+      if (!token) {
+        await this.signIn();
+        token = await this.cacheManager.get('access_token_involve');
+      }
+      const filters: Record<string, string | number> = {
+        application_status: 'Approved',
+        offer_status: 'Active',
+        ...(range.filters || {}),
+      };
+      const res = await axios.post(
+        `${this.endpoint}/offers/last-updated-range`,
+        {
+          start_date: range.start_date,
+          end_date: range.end_date,
+          page: range.page || 1,
+          limit: range.limit || 100,
+          filters,
+        },
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+          timeout: PROVIDER_TIMEOUT_MS,
+        },
+      );
+      return res.data;
+    } catch (error: any) {
+      console.error(
+        'Error get offers last-updated-range:',
+        error.response?.data || error.message,
+      );
+      if (isRetriableInvolveAuthError(error) && !isRetry) {
+        await this.signIn();
+        return this.getOffersLastUpdatedRange(range, true);
+      }
+      throw new Error(
+        error.message || 'Failed to get offers last-updated-range',
+      );
+    }
+  }
+
   private async generateInvolveDeeplinkWithTrackingRelink(
     providerInput: CreateAffiliateDto & { user_id: string },
     token: string,
@@ -2970,9 +3090,10 @@ export class InvolveService implements OnModuleInit {
     try {
       return await this.createDeeplinkInvolveWithToken(providerInput, token);
     } catch (error) {
+      const status = providerHttpStatus(error);
       if (
         !isDefinitiveProviderRejection(error) ||
-        providerHttpStatus(error) !== 422
+        (status !== 422 && !isInvolvePermanentDeeplink500Rejection(error))
       ) {
         throw error;
       }
@@ -3079,12 +3200,70 @@ export class InvolveService implements OnModuleInit {
   }
 
   /**
+   * Delta commercial sync via Involve v2 `POST /offers/last-updated-range`
+   * (`YYYY-MM-DD HH:MM:SS`). Pulls only offers whose `datetime_updated` falls
+   * within the window and refreshes their commercial fields without marking
+   * unreturned catalog offers as unavailable.
+   */
+  async syncRecentlyUpdatedOffers(windowHours = 24) {
+    const endDate = new Date();
+    const startDate = new Date(endDate.getTime() - windowHours * 3600 * 1000);
+    const formatTimestamp = (d: Date) =>
+      d.toISOString().replace('T', ' ').slice(0, 19);
+    const start_date = formatTimestamp(startDate);
+    const end_date = formatTimestamp(endDate);
+
+    const first = await this.getOffersLastUpdatedRange({
+      start_date,
+      end_date,
+      page: 1,
+      limit: 100,
+    });
+    let deltaOffers: Record<string, unknown>[] = Array.isArray(
+      first?.data?.data,
+    )
+      ? first.data.data
+      : [];
+    let currentPage = 1;
+    let nextPage = first?.data?.nextPage;
+    while (nextPage && currentPage < InvolveService.OFFER_INDEX_MAX_PAGES) {
+      currentPage++;
+      const next = await this.getOffersLastUpdatedRange({
+        start_date,
+        end_date,
+        page: currentPage,
+        limit: 100,
+      });
+      if (Array.isArray(next?.data?.data)) {
+        deltaOffers = deltaOffers.concat(next.data.data);
+      }
+      nextPage = next?.data?.nextPage;
+    }
+    if (deltaOffers.length === 0) {
+      return [];
+    }
+    return this.categoryIntegrity.withNormalWrite({
+      legacy: () =>
+        this.persistInvolveCommercialData(deltaOffers, undefined, {
+          markMissingUnavailable: false,
+        }),
+      enforced: () =>
+        this.categoryIntegrity.withIntegrityMutation((session) =>
+          this.persistInvolveCommercialData(deltaOffers, session, {
+            markMissingUnavailable: false,
+          }),
+        ),
+    });
+  }
+
+  /**
    * The catalogue feed is commercial data only. It cannot replace authored
    * Brand/Offer presentation, category routing, curation, or R2 media.
    */
   private async persistInvolveCommercialData(
     offers: readonly Record<string, unknown>[],
     session?: import('mongoose').ClientSession,
+    options?: { markMissingUnavailable?: boolean },
   ) {
     const now = new Date();
     const market = resolveConfiguredSyncMarket(process.env.INVOLVE_MARKET);
@@ -3174,7 +3353,7 @@ export class InvolveService implements OnModuleInit {
         { upsert: true, ...writeOptions },
       );
     }
-    if (ids.length > 0) {
+    if (ids.length > 0 && options?.markMissingUnavailable !== false) {
       const filter = missingFromFeedUnavailableFilter(ids) as never;
       const update = { $set: unavailableAffiliateSyncPatch(now) };
       if (session) {
@@ -3285,6 +3464,7 @@ export class InvolveService implements OnModuleInit {
     offer_id: string,
     payload: RequestGetConversion,
     id: string,
+    allowAuthRetry = true,
   ) {
     if (!isValidObjectId(id)) {
       throw new Error('User not found');
@@ -3313,6 +3493,7 @@ export class InvolveService implements OnModuleInit {
           headers: {
             Authorization: `Bearer ${token}`,
           },
+          timeout: PROVIDER_TIMEOUT_MS,
         },
       );
       const dt = res.data?.data?.data?.filter((item) =>
@@ -3332,9 +3513,9 @@ export class InvolveService implements OnModuleInit {
         'Error get conversion:',
         error.response?.data || error.message,
       );
-      if (error.response?.data?.status_code === 401) {
+      if (isRetriableInvolveAuthError(error) && allowAuthRetry) {
         await this.signIn();
-        return this.getConversion(offer_id, payload, id);
+        return this.getConversion(offer_id, payload, id, false);
       }
       throw new Error(error.message || 'Failed to get conversion');
     }
@@ -3379,7 +3560,7 @@ export class InvolveService implements OnModuleInit {
       const upstreamStatus = Number(
         error?.response?.data?.status_code ?? error?.response?.status,
       );
-      if (upstreamStatus === 401 && allowAuthRetry) {
+      if (isRetriableInvolveAuthError(error) && allowAuthRetry) {
         await this.signIn();
         return this.getConversionAll(payload, filter, false);
       }
@@ -3412,6 +3593,7 @@ export class InvolveService implements OnModuleInit {
     payload: RequestGetConversion,
     range: { start_date: string; end_date: string },
     filters: any = null,
+    allowAuthRetry = true,
   ) {
     let token = await this.cacheManager.get('access_token_involve');
     if (!token) {
@@ -3423,10 +3605,6 @@ export class InvolveService implements OnModuleInit {
         page: payload.page?.toString() || '1',
         limit: payload.limit?.toString() || '100',
       };
-      // if (filter) {
-      //   // filters = { ...filters };
-      // }
-      // console.log('filter', filters);
 
       const res = await axios.post(
         `${this.endpoint}/conversions/range`,
@@ -3439,6 +3617,7 @@ export class InvolveService implements OnModuleInit {
           headers: {
             Authorization: `Bearer ${token}`,
           },
+          timeout: PROVIDER_TIMEOUT_MS,
         },
       );
       return res.data;
@@ -3447,11 +3626,61 @@ export class InvolveService implements OnModuleInit {
         'Error get conversion:',
         error.response?.data || error.message,
       );
-      if (error.response?.data?.status_code === 401) {
+      if (isRetriableInvolveAuthError(error) && allowAuthRetry) {
         await this.signIn();
-        return this.getConversionRange(payload, range, filters);
+        return this.getConversionRange(payload, range, filters, false);
       }
       throw new Error(error.message || 'Failed to get conversion');
+    }
+  }
+
+  /**
+   * Involve Publisher API v2 `POST /conversions/data-range`: accepts
+   * second-precision timestamps (`YYYY-MM-DD HH:MM:SS`) for sub-day overlapping
+   * incremental sync windows.
+   */
+  async getConversionDataRange(
+    payload: RequestGetConversion,
+    range: { start_date: string; end_date: string },
+    filters: any = null,
+    allowAuthRetry = true,
+  ) {
+    let token = await this.cacheManager.get('access_token_involve');
+    if (!token) {
+      await this.signIn();
+      token = await this.cacheManager.get('access_token_involve');
+    }
+    try {
+      const page = {
+        page: payload.page?.toString() || '1',
+        limit: payload.limit?.toString() || '100',
+      };
+
+      const res = await axios.post(
+        `${this.endpoint}/conversions/data-range`,
+        {
+          ...page,
+          ...range,
+          filters: { ...filters },
+        },
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+          timeout: PROVIDER_TIMEOUT_MS,
+        },
+      );
+      return res.data;
+    } catch (error: any) {
+      console.error(
+        'Error get conversion data-range:',
+        error.response?.data || error.message,
+      );
+      if (isRetriableInvolveAuthError(error) && allowAuthRetry) {
+        await this.signIn();
+        return this.getConversionDataRange(payload, range, filters, false);
+      }
+      throw new Error(error.message || 'Failed to get conversion data-range');
     }
   }
 

@@ -85,6 +85,67 @@ export class JobService {
   }
 
   /**
+   * Sub-day incremental conversion sync using Involve Publisher API v2
+   * `POST /conversions/data-range` (`YYYY-MM-DD HH:MM:SS`).
+   * Defaults to a 48-hour rolling window to account for Involve's ~24h
+   * conversion settlement lag without re-scanning a full 30-day window.
+   */
+  async syncConversionDataRange(
+    dateTimeRange?: { start_date: string; end_date: string },
+    conversion_ids?: string,
+  ) {
+    const formatTimestamp = (d: Date) =>
+      d.toISOString().replace('T', ' ').slice(0, 19);
+    const now = new Date();
+    const defaultStart = formatTimestamp(
+      new Date(now.getTime() - 48 * 60 * 60 * 1000),
+    );
+    const defaultEnd = formatTimestamp(now);
+    const start = dateTimeRange?.start_date || defaultStart;
+    const end = dateTimeRange?.end_date || defaultEnd;
+    const filter = conversion_ids
+      ? { conversion_id: conversion_ids }
+      : undefined;
+
+    const firstPage = await this.involveService.getConversionDataRange(
+      { page: 1, limit: 100 },
+      { start_date: start, end_date: end },
+      filter,
+    );
+    let allConversions = firstPage?.data?.data || [];
+    let currentPage = 1;
+
+    while (firstPage?.data?.nextPage) {
+      currentPage++;
+      const nextConversions = await this.involveService.getConversionDataRange(
+        { page: currentPage, limit: 100 },
+        { start_date: start, end_date: end },
+        filter,
+      );
+      if (nextConversions?.data?.data) {
+        allConversions = allConversions.concat(nextConversions.data.data);
+      }
+      if (firstPage?.data) {
+        firstPage.data.nextPage = nextConversions?.data?.nextPage;
+      }
+    }
+    this.logger.log(
+      `allConversions data-range count [${start}..${end}]: ${allConversions?.length}`,
+    );
+
+    if (!allConversions || allConversions.length === 0) {
+      return { ingested: 0 };
+    }
+    for (const conversion of allConversions) {
+      await this.conversionIngestService.upsertFromAuthoritativePull(
+        conversion,
+        'involve',
+      );
+    }
+    return { ingested: allConversions.length };
+  }
+
+  /**
    * Reconciles Involve conversions across historical monthly cohorts (#2092).
    *
    * By default, pulls active monthly cohorts up to `monthsBack` in the past
