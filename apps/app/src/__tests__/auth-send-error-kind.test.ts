@@ -6,6 +6,7 @@ import {
   isOtpCodeError,
   isOtpCodeExpiredError,
   isOtpInvalidCodeError,
+  isUserCancelledAuthError,
   nativeFirebaseAuthUnavailableContext,
   nativeFirebaseAuthUnavailableReason,
   phoneAuthExceptionFingerprint,
@@ -340,5 +341,36 @@ describe("toExpectedPhoneAuthOutcome", () => {
     expect(
       toExpectedPhoneAuthOutcome(new Error("storage unavailable"), "persist"),
     ).toBeNull();
+  });
+});
+
+describe("isUserCancelledAuthError", () => {
+  it("given a popup-closed-by-user code object > then true", () => {
+    expect(isUserCancelledAuthError({ code: "auth/popup-closed-by-user" })).toBe(
+      true,
+    );
+  });
+
+  it("given a cancelled-popup-request code object > then true", () => {
+    expect(
+      isUserCancelledAuthError({ code: "auth/cancelled-popup-request" }),
+    ).toBe(true);
+  });
+
+  it("given the code embedded in the message only > then true", () => {
+    expect(isUserCancelledAuthError(new Error("auth/popup-closed-by-user"))).toBe(
+      true,
+    );
+    expect(
+      isUserCancelledAuthError(new Error("auth/cancelled-popup-request")),
+    ).toBe(true);
+  });
+
+  it("given an unrelated auth code > then false", () => {
+    expect(isUserCancelledAuthError({ code: "auth/wrong-password" })).toBe(false);
+  });
+
+  it("given null > then false", () => {
+    expect(isUserCancelledAuthError(null)).toBe(false);
   });
 });

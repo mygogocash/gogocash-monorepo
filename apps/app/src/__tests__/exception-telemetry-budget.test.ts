@@ -177,6 +177,41 @@ describe("captureHandledException > damping applies to PostHog only", () => {
 
     expect(captureException).toHaveBeenCalledTimes(2);
   });
+
+  it("given a user-cancelled auth error > then Sentry captures it but PostHog does not", async () => {
+    // Cancelling the sign-in popup is a user action, not a defect. It stays in
+    // Sentry (authoritative) and only the PostHog Error Tracking emit is skipped.
+    const captureException = vi.fn();
+    const Sentry = await import("@sentry/react-native");
+    const { captureHandledException } = await import(
+      "@mobile/observability/client"
+    );
+
+    registerAnalyticsAdapter({
+      name: "PH",
+      track: vi.fn(),
+      captureException,
+    });
+
+    const sentrySpy = vi.spyOn(Sentry, "captureException");
+    const cancelled = Object.assign(
+      new Error("Firebase: Error (auth/popup-closed-by-user)."),
+      { code: "auth/popup-closed-by-user" },
+    );
+
+    captureHandledException(cancelled, { feature: "auth", step: "send" });
+
+    expect(sentrySpy).toHaveBeenCalledTimes(1);
+    expect(captureException).not.toHaveBeenCalled();
+
+    captureHandledException(new ApiError("boom", 500), {
+      feature: "auth",
+      step: "send",
+    });
+
+    expect(sentrySpy).toHaveBeenCalledTimes(2);
+    expect(captureException).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("classifyClientError", () => {

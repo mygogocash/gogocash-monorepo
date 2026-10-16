@@ -221,6 +221,31 @@ const OTP_CODE_EXPIRED_ERROR_CODES = new Set([
   "auth/session-expired",
 ]);
 
+const USER_CANCELLED_AUTH_CODES = new Set([
+  "auth/popup-closed-by-user",
+  "auth/cancelled-popup-request",
+]);
+
+const USER_CANCELLED_AUTH_MESSAGE_PATTERN =
+  /popup-closed-by-user|cancelled-popup-request/;
+
+/**
+ * True when the member dismissed the sign-in popup themselves
+ * (`auth/popup-closed-by-user`) or a newer popup superseded the pending one
+ * (`auth/cancelled-popup-request`). That is a user action, not a defect: there
+ * is no stack to fix, so it must not become a PostHog Error Tracking issue.
+ * Checks `code` first, then falls back to the message because some wrappers
+ * only carry the code inside the text ("Firebase: Error (auth/…).").
+ */
+export function isUserCancelledAuthError(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (typeof code === "string" && USER_CANCELLED_AUTH_CODES.has(code)) {
+    return true;
+  }
+  const message = error instanceof Error ? error.message : "";
+  return USER_CANCELLED_AUTH_MESSAGE_PATTERN.test(message);
+}
+
 /** True when Firebase says the digits are wrong / missing — not expired. */
 export function isOtpInvalidCodeError(error: unknown): boolean {
   const code = (error as { code?: unknown } | null)?.code;

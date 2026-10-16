@@ -3,6 +3,7 @@ import Constants from "expo-constants";
 import { Platform } from "react-native";
 import * as Sentry from "@sentry/react-native";
 
+import { isUserCancelledAuthError } from "@mobile/auth/authSendErrorKind";
 import { getRegisteredAnalyticsAdapter } from "@mobile/analytics/adapters";
 import { resolveAnalyticsEnv } from "@mobile/analytics/bus";
 import { getMobileEnv } from "@mobile/config/env";
@@ -124,6 +125,13 @@ function emitExceptionTelemetry(
   sentryEventId: string | undefined,
   context?: Record<string, unknown>,
 ): void {
+  // A member closing the sign-in popup is a user action, not a defect. Skip
+  // the PostHog Error Tracking emit only; the Sentry capture in
+  // captureHandledException already ran and stays authoritative.
+  if (isUserCancelledAuthError(error)) {
+    return;
+  }
+
   try {
     const routeGroup =
       typeof context?.route_group === "string"
