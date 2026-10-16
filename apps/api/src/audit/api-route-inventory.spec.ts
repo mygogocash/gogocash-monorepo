@@ -499,15 +499,16 @@ describe('API route inventory', () => {
     // /admin/missing-orders/{id}/submit and PUT .../{id}/unsubmit (+2 paths,
     // +2 total, +2 role_gated, `support` + brands:manage like a case note).
     // They move a claim between New and Submitted and pay nothing.
+    // #3523 adds GET /admin/withdraw-summary (+1 path, +1 total, +1 role_gated).
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
-      total: 553,
+      total: 554,
       controllers: 83,
-      paths: 478,
+      paths: 479,
       public: 92,
       authenticated: 125,
-      role_gated: 329,
+      role_gated: 330,
       partner_scoped: 1,
       internal: 6,
     });
