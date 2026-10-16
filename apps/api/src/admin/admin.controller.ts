@@ -705,12 +705,9 @@ export class AdminController {
     const access = this.adminScope
       ? await this.adminScope.resolveFromRequest(req ?? {})
       : HQ_ACCESS;
+    const rawSort = (req?.query as Record<string, unknown> | undefined)?.sort;
     const effectiveSort =
-      sort ??
-      (typeof (req?.query as Record<string, unknown> | undefined)?.sort ===
-      'string'
-        ? String((req?.query as Record<string, unknown>).sort)
-        : undefined);
+      sort ?? (typeof rawSort === 'string' ? rawSort : undefined);
     const result =
       effectiveSort !== undefined
         ? await this.adminService.getWithdrawAll(

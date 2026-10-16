@@ -66,9 +66,7 @@ const BANGKOK_UTC_OFFSET_MS = 7 * 60 * 60 * 1000;
  * winner list before the noon announcement.
  */
 function bangkokMorningSettleAt(end: Date, days: number): Date {
-  const endBangkok = new Date(
-    end.getTime() - 1 + BANGKOK_UTC_OFFSET_MS,
-  );
+  const endBangkok = new Date(end.getTime() - 1 + BANGKOK_UTC_OFFSET_MS);
   return new Date(
     Date.UTC(
       endBangkok.getUTCFullYear(),

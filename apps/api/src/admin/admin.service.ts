@@ -1413,10 +1413,7 @@ export class AdminService {
       ) {
         query.method = 'bank_transfer';
         query['bank_info.bank_name'] = { $not: /^PromptPay/i };
-      } else if (
-        normalizedMethod === 'crypto' ||
-        normalizedMethod === 'web3'
-      ) {
+      } else if (normalizedMethod === 'crypto' || normalizedMethod === 'web3') {
         query.method = {
           $in: [
             'minipay_manual',
@@ -1649,11 +1646,7 @@ export class AdminService {
     return {
       pending,
       transferred,
-      byMethod: [
-        byMethodMap.bank,
-        byMethodMap.promptpay,
-        byMethodMap.crypto,
-      ],
+      byMethod: [byMethodMap.bank, byMethodMap.promptpay, byMethodMap.crypto],
     };
   }
 

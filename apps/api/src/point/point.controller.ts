@@ -468,12 +468,10 @@ export class PointController {
     @Query('userId') userId?: string,
   ) {
     const access = await this.resolveAccess(req);
+    const rawUserId = (req?.query as Record<string, unknown> | undefined)
+      ?.userId;
     const effectiveUserId =
-      userId ??
-      (typeof (req?.query as Record<string, unknown> | undefined)?.userId ===
-      'string'
-        ? String((req?.query as Record<string, unknown>).userId)
-        : undefined);
+      userId ?? (typeof rawUserId === 'string' ? rawUserId : undefined);
     return effectiveUserId !== undefined
       ? this.pointService.getQuestAdminLeaderboard(id, access, effectiveUserId)
       : this.pointService.getQuestAdminLeaderboard(id, access);
