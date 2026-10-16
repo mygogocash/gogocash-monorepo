@@ -1,7 +1,10 @@
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { SaveLandingRailsDto } from './update-admin.dto';
-import { MAX_LANDING_RAILS } from 'src/offer/landing-rail.contract';
+import {
+  MAX_LANDING_RAILS,
+  MAX_LANDING_RAIL_BRANDS,
+} from 'src/offer/landing-rail.contract';
 
 describe('SaveLandingRailsDto', () => {
   it('SaveLandingRailsDto > given a valid rail > then it passes validation', async () => {
@@ -44,16 +47,19 @@ describe('SaveLandingRailsDto', () => {
     expect(errors.some((error) => error.property === 'rails')).toBe(true);
   });
 
-  it('SaveLandingRailsDto > given more than sixteen brands on a rail > then it fails validation', async () => {
+  it('SaveLandingRailsDto > given more than the max brands on a rail > then it fails validation', async () => {
     const dto = plainToInstance(SaveLandingRailsDto, {
       rails: [
         {
           railId: 'trending',
           title: 'Trending',
-          brandsDesktop: Array.from({ length: 17 }, (_, index) => ({
-            offerId: `offer-${index}`,
-            cashback: '',
-          })),
+          brandsDesktop: Array.from(
+            { length: MAX_LANDING_RAIL_BRANDS + 1 },
+            (_, index) => ({
+              offerId: `offer-${index}`,
+              cashback: '',
+            }),
+          ),
         },
       ],
     });
