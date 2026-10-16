@@ -1,6 +1,6 @@
 ## What
 
-The admin redesign was designed page by page with the founder between 14 and 15 October 2026. This epic hands the designs to the team for building. Pages 1–5 are approved. Page 6 (Brands) is a draft waiting for the founder's review.
+The admin redesign was designed page by page with the founder between 14 and 15 October 2026. This epic hands the designs to the team for building. Pages 1–5 are approved. Page 6 (Brands) is a draft. The founder handed its review to the teammate who now owns the redesign (#3513).
 
 | Page | Status | Ticket |
 |---|---|---|
@@ -10,7 +10,7 @@ The admin redesign was designed page by page with the founder between 14 and 15 
 | 3 · Member profile (layout C) | Approved | #3510 |
 | 4 · Rewards and compensation | Approved | #3511 |
 | 5 · Missing conversions | Approved | #3512 |
-| 6 · Brands | Draft, waiting for review | #3513 |
+| 6 · Brands | Draft, in review by the teammate who owns the redesign | #3513 |
 
 ## Where the designs are
 
