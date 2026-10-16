@@ -21,7 +21,7 @@
     "@firebase/util": false,
     "@scarf/scarf": false,
     "@sentry/cli@2.58.4": true,
-    "@swc/core@1.16.2": true,
+    "@swc/core@1.16.13": true,
     "bcrypt@6.0.0": true,
     "core-js": false,
     "fsevents@2.3.2 || 2.3.3": true,
@@ -125,20 +125,20 @@
     "react-dom": "19.2.8"
   },
   "devDependencies": {
-    "@mui/material": "^9.4.0",
-    "@mui/system": "^9.2.0",
-    "@nestjs/common": "12.0.3",
-    "@nestjs/core": "12.0.3",
-    "@nestjs/platform-express": "12.0.3",
-    "@playwright/test": "^1.63.0",
+    "@mui/material": "^9.5.0",
+    "@mui/system": "^9.5.0",
+    "@nestjs/common": "12.1.2",
+    "@nestjs/core": "12.1.2",
+    "@nestjs/platform-express": "12.1.2",
+    "@playwright/test": "^1.64.0",
     "@react-native/babel-plugin-codegen": "0.88.0-rc.0",
     "@react-native/codegen": "0.88.0-rc.0",
-    "@swc/core": "^1.16.2",
+    "@swc/core": "^1.16.13",
     "@typescript/native": "npm:typescript@7.0.2",
     "babel-preset-expo": "58.0.3",
     "cache-manager": "^7.2.9",
     "csv-parse": "7.0.2",
-    "happy-dom": "^20.14.5",
+    "happy-dom": "^20.14.6",
     "js-yaml": "4.3.2",
     "knip": "^6.36.0",
     "morgan": "1.12.1",
@@ -158,9 +158,9 @@
     "@react-native/babel-plugin-codegen": "$@react-native/babel-plugin-codegen",
     "@react-native/codegen": "$@react-native/codegen",
     "babel-preset-expo": "$babel-preset-expo",
-    "brace-expansion@<2": "1.1.18",
-    "brace-expansion@>=2 <3": "2.1.4",
-    "brace-expansion@>=5 <6": "5.0.9",
+    "brace-expansion@<2": "1.1.21",
+    "brace-expansion@>=2 <3": "2.1.7",
+    "brace-expansion@>=5 <6": "5.0.12",
     "csv-parse": "$csv-parse",
     "hono": "4.13.5",
     "ip-address": "10.3.1",
@@ -171,8 +171,8 @@
     "multer": "2.4.0",
     "nanoid": "3.3.18",
     "qs": "6.16.0",
-    "undici": "^6.28.0",
-    "sharp": "^0.35.3",
+    "undici": "^6.28.1",
+    "sharp": "^0.35.5",
     "@google-cloud/pubsub@5.3.1": {
       "@opentelemetry/core": "2.8.0"
     },
@@ -182,7 +182,7 @@
     "exceljs@4.4.0": {
       "uuid": "11.1.1"
     },
-    "fast-uri": "3.1.6",
+    "fast-uri": "3.1.8",
     "gaxios@6.7.1": {
       "uuid": "11.1.1"
     },
@@ -194,6 +194,16 @@
     },
     "next": {
       "postcss": "^8.5.24"
-    }
+    },
+    "proxy-addr": "2.0.8",
+    "shell-quote": "1.11.0",
+    "@fastify/busboy": "3.2.2",
+    "compression": "1.8.2",
+    "source-map-js": "1.2.2",
+    "handlebars": "4.7.10",
+    "piscina": "4.9.4",
+    "tinypool": "2.1.2",
+    "@xhmikosr/decompress": "11.1.4",
+    "@grpc/grpc-js@>=1.14.0 <1.15.0": "1.14.5"
   }
 }

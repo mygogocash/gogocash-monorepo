@@ -32,14 +32,11 @@
 //       (isBuffer needs them); body-parser uses defaults.
 //
 //   #98 stream-json O(depth^2) DoS (GHSA-528h-pc64-c93x, CVE-2026-71429)
-//       Tree: 1.9.1 via firebase-tools ^1.7.3 (devDependency of apps/admin).
-//       Patch 3.5.0 is ESM-only, renames filters/Pick -> filters/pick.js and
-//       bumps stream-chain 2 -> 4, while firebase-tools 15.28.2/15.29.0 still
-//       declare ^1.7.3 with CJS `require("stream-json/filters/Pick")` in
-//       database/import, auth-import and frameworks/next. A global override
-//       breaks the firebase CLI. Scope is Development and the inputs are
-//       developer-supplied files, not attacker network input. No override;
-//       re-derive when firebase-tools moves off the 1.x line.
+//       Was: 1.9.1 via firebase-tools ^1.7.3 (devDependency of apps/admin);
+//       patch 3.5.0 is ESM-only and renames filters/Pick -> filters/pick.js.
+//       Unblocked 2026-10-16: firebase-tools 15.33.0 declares
+//       stream-json ^3.6.0 + stream-chain ^4.2.5 itself, so the patched 3.x
+//       line lands through its own range. Still no global override.
 //
 // Zero-dependency `node:test` so Depot can run it before `npm ci`.
 import assert from "node:assert/strict";
@@ -155,9 +152,18 @@ test("decode-uri-component > no global ESM override while the chain is CJS (Depe
   );
 });
 
-test("stream-json > no global major override while firebase-tools is on 1.x (Dependabot #98)", () => {
+test("stream-json > no global major override; firebase-tools is on the patched 3.x line (Dependabot #98)", () => {
   const packages = lockPackages();
-  assert.deepEqual(versionsOf(packages, "stream-json"), ["1.9.1"]);
+  // Unblocked 2026-10-16: firebase-tools 15.33.0 itself moved to
+  // stream-json ^3.6.0 + stream-chain ^4.2.5, so the tree now carries the
+  // patched 3.x line through firebase-tools' own declared range — still
+  // with no global override forcing it.
+  for (const version of versionsOf(packages, "stream-json")) {
+    assert.ok(
+      compareVersions(version, "3.5.0") >= 0,
+      `stream-json ${version} is below the patched 3.5.0 floor (GHSA-528h-pc64-c93x) — firebase-tools must stay on its ^3.6.0 line`,
+    );
+  }
   for (const { path, range } of declaredRanges(
     packages,
     "firebase-tools",
@@ -165,8 +171,8 @@ test("stream-json > no global major override while firebase-tools is on 1.x (Dep
   )) {
     assert.equal(
       range,
-      "^1.7.3",
-      `firebase-tools at ${path} moved off stream-json ^1.7.3 — re-derive the fix (3.5.0 renames filters/Pick and needs stream-chain 4)`,
+      "^3.6.0",
+      `firebase-tools at ${path} moved off stream-json ^3.6.0 — re-derive the fix (3.x renames filters/Pick and needs stream-chain 4)`,
     );
   }
   assert.equal(
