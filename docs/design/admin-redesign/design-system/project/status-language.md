@@ -73,7 +73,7 @@ Giveaway is the one reward type drawn in a state colour (`accent-strong`). The b
 
 ## Brands (Page 6): draft, not approved yet
 
-These pills come from the Brands draft, which the founder has not reviewed. Don't build them until Page 6 is approved.
+These pills come from the Brands draft, which is in review (#3513). Don't build them until Page 6 is approved.
 
 | Pill | Colours | Meaning |
 |---|---|---|

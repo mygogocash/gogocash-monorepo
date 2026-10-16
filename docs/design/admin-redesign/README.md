@@ -19,7 +19,7 @@ These are private until the founder shares them from each page's Share menu.
 | #3510 | Page 3 · Member profile (layout C) | Approved |
 | #3511 | Page 4 · Rewards and compensation | Approved |
 | #3512 | Page 5 · Missing conversions | Approved |
-| #3513 | Page 6 · Brands | Draft, waiting for the founder's review |
+| #3513 | Page 6 · Brands | Draft, in review by the teammate who owns the redesign |
 
 Backend gaps found while designing: #3473, #3477 to #3484, and #3502 to #3504.
 

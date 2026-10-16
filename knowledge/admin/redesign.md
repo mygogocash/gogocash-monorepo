@@ -9,7 +9,8 @@ timestamp: 2026-10-15T00:00:00Z
 # Admin redesign
 
 The founder designed a new admin look page by page on 14 and 15 October 2026.
-Pages 1–5 are approved. Page 6 (Brands) waits for the founder's review.
+Pages 1–5 are approved. Page 6 (Brands) is in review: the founder handed the
+review to the teammate who now owns the redesign (#3513).
 Tracking epic: #3506, with one ticket per page (#3508–#3513) and one for the
 design guide (#3507).
 
