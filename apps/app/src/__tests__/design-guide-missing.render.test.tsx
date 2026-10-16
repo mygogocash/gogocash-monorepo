@@ -30,7 +30,8 @@ vi.mock("@mobile/theme/icons", async (importOriginal) => {
   const { View } = await vi.importActual<typeof import("react-native")>("react-native");
   const Info = (props: { color?: string }) => createElement(View as never, { dataSet: { color: props.color }, testID: "icon-info" });
   const MessageCircle = (props: { color?: string }) => createElement(View as never, { dataSet: { color: props.color }, testID: "icon-message" });
-  return { ...actual, Info, MessageCircle };
+  const Copy = (props: { color?: string }) => createElement(View as never, { dataSet: { color: props.color }, testID: "icon-copy" });
+  return { ...actual, Copy, Info, MessageCircle };
 });
 
 import { ToastProvider } from "@mobile/components/Toast";
@@ -286,6 +287,12 @@ describe("Missing orders guide · claim sent", () => {
     fireEvent.click(screen.getByRole("button", { name: "Copy MO-1042" }));
     expect(copyToClipboard).toHaveBeenCalledWith("MO-1042");
     expect(await screen.findByText("Copied to clipboard")).toBeTruthy();
+  });
+
+  it("sent > given the reference's copy icon > then the icon is ink like the value (owner: icon and label one colour, 2026-10-15)", () => {
+    withToast(createElement(MissingSentGuide, sentProps()));
+    const copy = screen.getByRole("button", { name: "Copy MO-1042" });
+    expect(within(copy).getByTestId("icon-copy").getAttribute("data-color")).toBe("#1F2421");
   });
 
   it("sent > given no reference from the server > the reference line is left out", () => {

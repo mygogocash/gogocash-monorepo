@@ -607,7 +607,7 @@ export function WalletGuidePage({
               paddingHorizontal: 12,
             })}
           >
-            <Ticket color={GUIDE.green} size={24} />
+            <Ticket color={GUIDE.ink} size={24} />
             <GText size={16} style={{ flex: 1 }}>
               {tc("Use a withdrawal coupon code")}
             </GText>

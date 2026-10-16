@@ -339,11 +339,12 @@ export function ShopsGuideTile({ side, store }: { side: number; store: ShopsGuid
   const tc = useCopy();
   const days = typeof store.expireInDays === "number" && store.expireInDays > 0 ? store.expireInDays : null;
   // Today's card shows one tag: the coupon wins; otherwise the closing date.
+  // Icon and words share one tone (owner, 2026-10-15): red coupon, ink date.
   const tag =
     store.showGrabCoupon && store.label
       ? { icon: Ticket, tone: GUIDE.red, words: tc(store.label) }
       : days !== null
-        ? { icon: Hourglass, tone: GUIDE.ink2, words: `${tc("Expire in")} ${days} ${tc("days")}` }
+        ? { icon: Hourglass, tone: GUIDE.ink, words: `${tc("Expire in")} ${days} ${tc("days")}` }
         : null;
   const TagIcon = tag?.icon;
   return (
@@ -359,7 +360,7 @@ export function ShopsGuideTile({ side, store }: { side: number; store: ShopsGuid
             {tag && TagIcon ? (
               <View style={[styles.tag, { maxWidth: side - 12 }]} testID="shops-tile-tag">
                 <TagIcon color={tag.tone} size={12} />
-                <GText bold numberOfLines={1} size={12} style={styles.shrink}>
+                <GText bold color={tag.tone} numberOfLines={1} size={12} style={styles.shrink}>
                   {tag.words}
                 </GText>
               </View>

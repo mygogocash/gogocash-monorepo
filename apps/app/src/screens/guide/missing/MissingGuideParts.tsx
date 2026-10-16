@@ -117,8 +117,9 @@ export function MissingLine({ children, label }: { children: ReactNode; label: s
 }
 
 /**
- * Copy, GGC's Profile pattern (owner, 2026-10-14): the value, then a 16 Ink 2
- * copy icon; the pair is one 44-tall tap, and the toast says it was copied.
+ * Copy, GGC's Profile pattern (owner, 2026-10-14): the value, then a 16 Ink
+ * copy icon in the value's colour (owner, 2026-10-15); the pair is one 44-tall
+ * tap, and the toast says it was copied.
  */
 export function MissingCopyValue({ value }: { value: string }) {
   const tc = useCopy();
@@ -137,7 +138,7 @@ export function MissingCopyValue({ value }: { value: string }) {
       <GText numberOfLines={1} size={14} style={styles.copyValue}>
         {value}
       </GText>
-      <Copy color={GUIDE.ink2} size={16} />
+      <Copy color={GUIDE.ink} size={16} />
     </Pressable>
   );
 }

@@ -29,7 +29,9 @@ vi.mock("@mobile/theme/icons", async (importOriginal) => {
   const { View } = await vi.importActual<typeof import("react-native")>("react-native");
   const Storefront = (props: { color?: string }) => createElement(View as never, { dataSet: { color: props.color }, testID: "icon-storefront" });
   const ArrowsDownUp = (props: { color?: string }) => createElement(View as never, { dataSet: { color: props.color }, testID: "icon-sort" });
-  return { ...actual, ArrowsDownUp, Storefront };
+  const Ticket = (props: { color?: string }) => createElement(View as never, { dataSet: { color: props.color }, testID: "icon-ticket" });
+  const Hourglass = (props: { color?: string }) => createElement(View as never, { dataSet: { color: props.color }, testID: "icon-hourglass" });
+  return { ...actual, ArrowsDownUp, Hourglass, Storefront, Ticket };
 });
 
 /** Hex → the channel list a computed colour reports (react-native-web writes rgb() or rgba(…, 1.00)). */
@@ -174,6 +176,21 @@ describe("All shops · design C", () => {
     expect(within(screen.getByTestId("shops-tile-klook")).getByText("Grab Coupon")).toBeTruthy();
     expect(within(screen.getByTestId("shops-tile-shein")).getByText("Expire in 3 days")).toBeTruthy();
     expect(within(screen.getByTestId("shops-tile-capcut")).queryByTestId("shops-tile-tag")).toBeNull();
+  });
+
+  it("tiles > given the coupon tag > then its words are red like its ticket (owner: icon and label one colour, 2026-10-15)", () => {
+    renderGuide();
+
+    const tag = within(screen.getByTestId("shops-tile-klook")).getByTestId("shops-tile-tag");
+    expect(within(tag).getByTestId("icon-ticket").getAttribute("data-color")).toBe("#C2410C");
+    expect(channels(getComputedStyle(within(tag).getByText("Grab Coupon")).color)).toBe(rgb("#C2410C"));
+  });
+
+  it("tiles > given the closing-date tag > then its hourglass is ink like its words (owner: icon and label one colour, 2026-10-15)", () => {
+    renderGuide();
+
+    const tag = within(screen.getByTestId("shops-tile-shein")).getByTestId("shops-tile-tag");
+    expect(within(tag).getByTestId("icon-hourglass").getAttribute("data-color")).toBe("#1F2421");
   });
 
   it("chips > given a tap on a category > hands it to the page", () => {

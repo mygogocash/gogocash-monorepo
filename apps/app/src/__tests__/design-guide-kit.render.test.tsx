@@ -1,4 +1,5 @@
 import { createElement } from "react";
+import { View } from "react-native";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -21,6 +22,9 @@ const rgb = (hex: string) => {
   return `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`;
 };
 const channels = (css: string) => (css.match(/[\d.]+/g) ?? []).slice(0, 3).map((v) => String(Math.round(Number(v)))).join(",");
+
+/** A stand-in icon for a row: the icon stub drops colour, this one writes it onto the element. */
+const RowIconProbe = (props: { color?: string }) => createElement(View as never, { dataSet: { color: props.color }, testID: "icon-row" });
 
 describe("design guide kit (owner approved the guide + 7 picks, 2026-10-08)", () => {
   it("guide text > given the app text rules are on > then a 22 page title keeps 22 on a 28 line", () => {
@@ -74,6 +78,12 @@ describe("design guide kit (owner approved the guide + 7 picks, 2026-10-08)", ()
   it("menu row badge > given the pale mint tag > then its words are the icon green #00AA80, as the Home disc (owner, 2026-10-15)", () => {
     render(createElement(GuideMenuRow, { badge: "เบต้า", icon: X, label: "แชทกับเรา", onPress: () => {} }));
     expect(channels(getComputedStyle(screen.getByText("เบต้า")).color)).toBe(rgb("#00AA80"));
+  });
+
+  it("menu row > given a plain row > then its icon is ink like its words (owner: icon and label one colour, 2026-10-15)", () => {
+    render(createElement(GuideMenuRow, { icon: RowIconProbe, label: "แชทกับเรา", onPress: () => {} }));
+    expect(screen.getByTestId("icon-row").getAttribute("data-color")).toBe("#1F2421");
+    expect(channels(getComputedStyle(screen.getByText("แชทกับเรา")).color)).toBe(rgb("#1F2421"));
   });
 
   it("bottom nav > given the selected tab > then its word takes the icon's green #00AA80 (owner, 2026-10-15)", () => {

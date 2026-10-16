@@ -138,7 +138,7 @@ function BonusRow({ line, percent }: { line: string | null; percent: number }) {
   );
 }
 
-/** One row of the Line-edged list: 20 Ink 2 icon, 16 words with an optional 12 Ink 3 line, an arrow. */
+/** One row of the Line-edged list: 20 Ink icon (the words' colour, owner 2026-10-15), 16 words with an optional 12 Ink 3 line, an arrow. */
 function ListRow({ icon: Icon, last = false, line, onPress, title }: { icon: IconComponent; last?: boolean; line?: string; onPress(): void; title: string }) {
   return (
     <Pressable
@@ -157,7 +157,7 @@ function ListRow({ icon: Icon, last = false, line, onPress, title }: { icon: Ico
         paddingVertical: 8,
       })}
     >
-      <Icon color={GUIDE.ink2} size={20} />
+      <Icon color={GUIDE.ink} size={20} />
       <View style={{ flex: 1, gap: 2 }}>
         <GText size={16}>{title}</GText>
         {line ? (

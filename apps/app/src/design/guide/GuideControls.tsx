@@ -211,10 +211,10 @@ export function GuideIconDisc({ icon: Icon, size = 40 }: { icon: IconComponent; 
 }
 
 /**
- * Menu row (guide 6): 52, 24 Ink 2 icon, 16 Regular words, an Ink 3 end mark
- * (arrow 16, or 20 for "opens outside"), Line between rows. An optional Tint
- * badge ("เบต้า") sits before the end mark; the danger tone (Log Out) is red
- * with no end mark.
+ * Menu row (guide 6): 52, a 24 icon in its words' colour (owner, 2026-10-15),
+ * 16 Regular Ink words, an Ink 3 end mark (arrow 16, or 20 for "opens
+ * outside"), Line between rows. An optional Tint badge ("เบต้า") sits before
+ * the end mark; the danger tone (Log Out) is red with no end mark.
  */
 export function GuideMenuRow({
   accessibilityLabel,
@@ -240,6 +240,8 @@ export function GuideMenuRow({
   tone?: "default" | "danger";
 }) {
   const danger = tone === "danger";
+  // Icon and words always share one colour (owner, 2026-10-15).
+  const ink = danger ? GUIDE.red : GUIDE.ink;
   return (
     <Pressable
       accessibilityLabel={accessibilityLabel ?? label}
@@ -256,8 +258,8 @@ export function GuideMenuRow({
         paddingHorizontal: 4,
       })}
     >
-      <Icon color={danger ? GUIDE.red : GUIDE.ink2} size={24} />
-      <GText color={danger ? GUIDE.red : GUIDE.ink} size={16} style={{ flex: 1, minWidth: 0 }} testID={labelTestID}>
+      <Icon color={ink} size={24} />
+      <GText color={ink} size={16} style={{ flex: 1, minWidth: 0 }} testID={labelTestID}>
         {label}
       </GText>
       {badge || (End && !danger) ? (

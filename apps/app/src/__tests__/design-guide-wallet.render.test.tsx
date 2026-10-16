@@ -18,6 +18,14 @@ vi.mock("expo-router", async (importOriginal) => ({
   useRouter: () => ({ back: vi.fn(), canGoBack: () => false, navigate: vi.fn(), push, replace: vi.fn() }),
 }));
 
+// The icon stub drops colour; this one writes it onto the element.
+vi.mock("@mobile/theme/icons", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@mobile/theme/icons")>();
+  const { View } = await vi.importActual<typeof import("react-native")>("react-native");
+  const Ticket = (props: { color?: string }) => createElement(View as never, { dataSet: { color: props.color }, testID: "icon-ticket" });
+  return { ...actual, Ticket };
+});
+
 import { ToastProvider } from "@mobile/components/Toast";
 import { CustomerWalletScreen } from "@mobile/screens/CustomerWalletScreen";
 
@@ -45,6 +53,12 @@ describe("Wallet from the design guide (owner approved, 2026-10-08; flow 1 month
     expect(screen.getByText("October 2026")).toBeTruthy();
     expect(screen.getAllByTestId("guide-wallet-row")).toHaveLength(5);
     expect(screen.getByText("(8 items)")).toBeTruthy();
+  });
+
+  it("coupon row > given its ticket marker > then the icon is ink like its words (owner: icon and label one colour, 2026-10-15)", async () => {
+    renderWallet();
+    const row = await screen.findByRole("button", { name: "Use a withdrawal coupon code" });
+    expect(within(row).getByTestId("icon-ticket").getAttribute("data-color")).toBe("#1F2421");
   });
 
   it("row > given a tap on a cashback row > then its detail sheet lists type, date, brand, product and the copyable ID", async () => {

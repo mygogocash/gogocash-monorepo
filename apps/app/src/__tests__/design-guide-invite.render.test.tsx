@@ -20,7 +20,7 @@ vi.mock("@mobile/theme/icons", async (importOriginal) => {
   const { View } = await import("react-native");
   const probe = (name: string) => (props: { color?: string; size?: number }) =>
     createElement(View as never, { dataSet: { color: props.color, size: String(props.size) }, testID: `icon-${name}` });
-  return { ...actual, DotsThree: probe("dots"), DownloadSimple: probe("download"), Gift: probe("gift") };
+  return { ...actual, DotsThree: probe("dots"), DownloadSimple: probe("download"), Gift: probe("gift"), HelpCircle: probe("help") };
 });
 
 import type { ReferralInviteRow } from "@mobile/api/referralMapper";
@@ -151,6 +151,12 @@ describe("Invite friends · your draft · invite tab", () => {
     const gift = screen.getAllByTestId("icon-gift").find((icon) => icon.getAttribute("data-size") === "24");
     expect(gift?.getAttribute("data-color")).toBe(HOME_ICON_GREEN);
   });
+
+  it("rows > given the FAQs row's marker > then the icon is ink like its words (owner: icon and label one colour, 2026-10-15)", () => {
+    renderInvite();
+    const row = screen.getByRole("button", { name: /FAQs/ });
+    expect(within(row).getByTestId("icon-help").getAttribute("data-color")).toBe("#1F2421");
+  });
 });
 
 describe("Invite friends · your draft · QR pop-up", () => {
@@ -239,6 +245,13 @@ describe("Invite friends · your draft · how-to and FAQ pop-ups", () => {
     expect(sheet.queryByText(FAQS[1].answer)).toBeNull();
     fireEvent.click(sheet.getByRole("button", { name: FAQS[1].question }));
     expect(sheet.getByText(FAQS[1].answer)).toBeTruthy();
+  });
+
+  it("faq > given a question row's help marker > then the icon is ink like its words (owner: icon and label one colour, 2026-10-15)", () => {
+    renderInvite();
+    fireEvent.click(screen.getByRole("button", { name: /FAQs/ }));
+    const question = within(screen.getByTestId("invite-guide-faq")).getByRole("button", { name: FAQS[0].question });
+    expect(within(question).getByTestId("icon-help").getAttribute("data-color")).toBe("#1F2421");
   });
 });
 

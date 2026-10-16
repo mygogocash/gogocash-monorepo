@@ -77,7 +77,7 @@ export function InviteFaqSheet({ items, onClose }: { items: ReadonlyArray<{ ques
                   onPress={() => setOpen(expanded ? null : index)}
                   style={{ alignItems: "center", flexDirection: "row", gap: 12, minHeight: 24 }}
                 >
-                  <HelpCircle color={GUIDE.greenText} size={20} />
+                  <HelpCircle color={GUIDE.ink} size={20} />
                   <GText size={16} style={{ flex: 1 }}>
                     {tc(item.question)}
                   </GText>
