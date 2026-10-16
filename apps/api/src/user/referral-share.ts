@@ -36,6 +36,8 @@ export const REFERRAL_SHARE_CHANNELS = [
   'instagram',
   'linkedin',
   'x',
+  'share_sheet',
+  'qr_save',
 ] as const;
 
 export type ReferralShareChannel = (typeof REFERRAL_SHARE_CHANNELS)[number];

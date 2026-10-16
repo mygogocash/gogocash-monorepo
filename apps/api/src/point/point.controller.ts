@@ -5,6 +5,7 @@ import {
   Body,
   Patch,
   Param,
+  Query,
   UseGuards,
   Req,
   UseInterceptors,
@@ -464,11 +465,18 @@ export class PointController {
   async getQuestAdminLeaderboard(
     @Param('id') id: string,
     @Req() req?: Request,
+    @Query('userId') userId?: string,
   ) {
-    return this.pointService.getQuestAdminLeaderboard(
-      id,
-      await this.resolveAccess(req),
-    );
+    const access = await this.resolveAccess(req);
+    const effectiveUserId =
+      userId ??
+      (typeof (req?.query as Record<string, unknown> | undefined)?.userId ===
+      'string'
+        ? String((req?.query as Record<string, unknown>).userId)
+        : undefined);
+    return effectiveUserId !== undefined
+      ? this.pointService.getQuestAdminLeaderboard(id, access, effectiveUserId)
+      : this.pointService.getQuestAdminLeaderboard(id, access);
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)

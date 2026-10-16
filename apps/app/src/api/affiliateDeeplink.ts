@@ -958,15 +958,33 @@ export async function mintUserTrackingLink({
               code: "MISSING_AUTH",
             });
           }
-          return client.post<MintResponseBody>(
-            "/affiliate/tracking-link",
-            body,
-            undefined,
-            {
-              expectedSessionIdentity: requestIdentity,
-              signal: controller.signal,
-            },
-          );
+          const runPost = () =>
+            client.post<MintResponseBody>(
+              "/affiliate/tracking-link",
+              body,
+              undefined,
+              {
+                expectedSessionIdentity: requestIdentity,
+                signal: controller.signal,
+              },
+            );
+          try {
+            return await runPost();
+          } catch (firstError) {
+            // #3406 — Android LINE LIFF WebView can drop the POST right after
+            // a 204 preflight before the request ever reaches the API. Retry
+            // once automatically when no HTTP status arrived and the request
+            // has not been aborted.
+            if (
+              readHttpStatus(firstError) === null &&
+              !controller.signal.aborted &&
+              (firstError as { name?: string })?.name !== "AbortError" &&
+              (firstError as { code?: string })?.code !== "MISSING_AUTH"
+            ) {
+              return await runPost();
+            }
+            throw firstError;
+          }
         })();
 
     const timeout = new Promise<never>((_resolve, reject) => {

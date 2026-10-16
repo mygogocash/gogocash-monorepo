@@ -1627,6 +1627,45 @@ describe('WithdrawService', () => {
       expect(mocks.conversionModel.create).not.toHaveBeenCalled();
     });
 
+    it('refuses when the same member was already paid for another rank in the same quest (#3501)', async () => {
+      mocks.conversionModel.findOne.mockReturnValue(
+        queryResult({
+          _id: new Types.ObjectId(),
+          user_id: winnerId,
+          payout: 800,
+          currency: 'THB',
+          adv_sub3: questId,
+          adv_sub5: '2',
+          offer_name: 'reward_conversion_quest',
+        }),
+      );
+      await expect(
+        mocks.service.distributeQuestRank(body, commandKey, actor),
+      ).rejects.toMatchObject({
+        response: { code: 'QUEST_USER_ALREADY_PAID' },
+      });
+      expect(mocks.conversionModel.create).not.toHaveBeenCalled();
+    });
+
+    it('refuses when provisional_scoring.arrival_grace_end_at has not passed even if delay_days is 0 (#3501)', async () => {
+      mocks.questModel.findById.mockReturnValue(
+        queryResult({
+          ...closedQuest,
+          reward_distribution_delay_days: 0,
+          reward_distribution_scheduled_at: null,
+          provisional_scoring: {
+            arrival_grace_end_at: new Date('2026-09-10T17:00:00.000Z'),
+          },
+        }),
+      );
+      await expect(
+        mocks.service.distributeQuestRank(body, commandKey, actor),
+      ).rejects.toMatchObject({
+        response: { code: 'QUEST_WINNERS_NOT_FINAL' },
+      });
+      expect(mocks.conversionModel.create).not.toHaveBeenCalled();
+    });
+
     it('credits an approved fee-exempt quest conversion into the winner wallet', async () => {
       const created = { _id: new Types.ObjectId() };
       mocks.conversionModel.create.mockImplementation(

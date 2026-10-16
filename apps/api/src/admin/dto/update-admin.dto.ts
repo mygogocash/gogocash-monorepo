@@ -548,6 +548,12 @@ export class UpdateOfferAdminDto {
   @MaxLength(MAX_NOTE_TO_USER_LENGTH)
   @IsOptional()
   note_to_user?: string;
+
+  @ApiProperty({ required: false })
+  @IsString()
+  @Matches(/^$|^#[0-9A-Fa-f]{6}$/)
+  @IsOptional()
+  brand_color?: string;
 }
 
 export class UpdateUserDto {

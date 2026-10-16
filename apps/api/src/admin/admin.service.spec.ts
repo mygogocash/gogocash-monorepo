@@ -572,6 +572,54 @@ describe('AdminService', () => {
       });
     });
 
+    it('getWithdrawAll > given method=promptpay > then it filters bank_transfer rows with PromptPay bank_name (#3524)', async () => {
+      const findQuery = makeQuery([]);
+      withdrawModel.find.mockReturnValue(findQuery);
+      withdrawModel.countDocuments.mockReturnValue(makeQuery(0));
+
+      await service.getWithdrawAll(1, 10, undefined, undefined, 'promptpay');
+
+      expect(withdrawModel.find).toHaveBeenCalledWith({
+        method: 'bank_transfer',
+        'bank_info.bank_name': /^PromptPay/i,
+        parent_withdraw_id: null,
+      });
+    });
+
+    it('getWithdrawAll > given method=bank > then it filters bank_transfer rows excluding PromptPay (#3524)', async () => {
+      const findQuery = makeQuery([]);
+      withdrawModel.find.mockReturnValue(findQuery);
+      withdrawModel.countDocuments.mockReturnValue(makeQuery(0));
+
+      await service.getWithdrawAll(1, 10, undefined, undefined, 'bank');
+
+      expect(withdrawModel.find).toHaveBeenCalledWith({
+        method: 'bank_transfer',
+        'bank_info.bank_name': { $not: /^PromptPay/i },
+        parent_withdraw_id: null,
+      });
+    });
+
+    it('getWithdrawAll > given sort=oldest > then it sorts ascending by createdAt (#3524)', async () => {
+      const findQuery = makeQuery([]);
+      withdrawModel.find.mockReturnValue(findQuery);
+      withdrawModel.countDocuments.mockReturnValue(makeQuery(0));
+
+      await service.getWithdrawAll(
+        1,
+        10,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        'oldest',
+      );
+
+      expect(findQuery.sort).toHaveBeenCalledWith({ createdAt: 1 });
+    });
+
     // A status filter and a free-text search should intersect (AND), not
     // replace each other — status pins the bucket, search narrows within it.
     it('getWithdrawAll > given a status filter plus a search term > then both narrow the query', async () => {

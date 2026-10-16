@@ -31,11 +31,15 @@ describe('referral share channels', () => {
       'instagram',
       'linkedin',
       'x',
+      'share_sheet',
+      'qr_save',
     ]);
   });
 
   it('given an unknown channel > then it is not one', () => {
     expect(isReferralShareChannel('facebook')).toBe(true);
+    expect(isReferralShareChannel('share_sheet')).toBe(true);
+    expect(isReferralShareChannel('qr_save')).toBe(true);
     expect(isReferralShareChannel('carrier_pigeon')).toBe(false);
     expect(isReferralShareChannel(null)).toBe(false);
   });

@@ -6567,10 +6567,30 @@ export class WithdrawService {
             adv_sub3: questId,
             adv_sub5: String(rank),
           },
+          {
+            offer_name: 'reward_conversion_quest',
+            quest_synthetic_reward: true,
+            conversion_status: 'approved',
+            adv_sub3: questId,
+            user_id: Types.ObjectId.isValid(reviewedUserId)
+              ? new Types.ObjectId(reviewedUserId)
+              : reviewedUserId,
+          },
         ],
       })
       .lean()) as unknown as Record<string, unknown> | null;
     if (existingByRank) {
+      if (
+        existingByRank.adv_sub5 !== undefined &&
+        String(existingByRank.adv_sub5) !== String(rank) &&
+        String(existingByRank.user_id ?? '') === reviewedUserId
+      ) {
+        throw new ConflictException({
+          code: 'QUEST_USER_ALREADY_PAID',
+          message:
+            'This member already received a prize conversion for another rank in this round.',
+        });
+      }
       if (
         String(existingByRank.user_id ?? '') !== reviewedUserId ||
         Number(existingByRank.payout) !== expectedAmount ||

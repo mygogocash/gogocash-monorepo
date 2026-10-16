@@ -16,8 +16,8 @@ export function normalizeBrandSectionEditValues(
 ): BrandSectionEditValues {
   return {
     ...values,
-    offer_name_display: values.offer_name_display.trim(),
-    lookup_value: values.lookup_value.trim(),
+    offer_name_display: (values.offer_name_display ?? "").trim(),
+    lookup_value: (values.lookup_value ?? "").trim(),
     offer_display_tags: normalizeOfferDisplayTags(values.offer_display_tags),
   };
 }
@@ -36,7 +36,7 @@ export function isBrandSectionDirty(
 export function brandSectionSaveBlockedMessage(
   offerNameDisplay: string,
 ): string | null {
-  if (!offerNameDisplay.trim()) {
+  if (!(offerNameDisplay ?? "").trim()) {
     return "Enter a display name for this offer before saving.";
   }
   return null;

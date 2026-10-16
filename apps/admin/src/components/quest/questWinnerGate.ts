@@ -43,7 +43,25 @@
  */
 export const DEFAULT_REWARD_DELAY_DAYS = 7;
 
-const DAY_MS = 86_400_000;
+const BANGKOK_UTC_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+/**
+ * 09:00 Asia/Bangkok (02:00 UTC) on the Bangkok calendar day `days` after the
+ * day the quest ended (#3370). Gives operators 3 hours to review the settled
+ * winner list before the noon announcement.
+ */
+function bangkokMorningSettleAt(endMs: number, days: number): number {
+  const endBangkok = new Date(endMs - 1 + BANGKOK_UTC_OFFSET_MS);
+  return Date.UTC(
+    endBangkok.getUTCFullYear(),
+    endBangkok.getUTCMonth(),
+    endBangkok.getUTCDate() + days,
+    2,
+    0,
+    0,
+    0,
+  );
+}
 
 export type QuestWinnerGateState =
   "not_started" | "running" | "settling" | "final" | "paid";
@@ -154,7 +172,9 @@ export function questWinnerGate(input: QuestWinnerGateInput): QuestWinnerGate {
     Number.isFinite(input.rewardDistributionDelayDays)
       ? input.rewardDistributionDelayDays
       : DEFAULT_REWARD_DELAY_DAYS;
-  const opensAt = scheduled ?? end + delayDays * DAY_MS;
+  const opensAt =
+    scheduled ??
+    (delayDays <= 0 ? end : bangkokMorningSettleAt(end, delayDays));
 
   if (now < opensAt) {
     return {

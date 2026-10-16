@@ -80,7 +80,7 @@ export function offerToEditForm(offer: Offer): OfferRequestForm {
     logo_desktop: null,
     logo_mobile: null,
     id: offer._id,
-    offer_name_display: offer.offer_name_display || offer.offer_name,
+    offer_name_display: offer.offer_name_display || offer.offer_name || "",
     lookup_value: offer.lookup_value ?? "",
     banner: null,
     logo_circle: null,

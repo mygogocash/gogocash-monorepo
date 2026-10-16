@@ -3185,6 +3185,7 @@ export class PointService {
   async getQuestAdminLeaderboard(
     id: string,
     access: AdminGeoAccess = HQ_ACCESS,
+    userId?: string,
   ) {
     if (!Types.ObjectId.isValid(id)) {
       throw new HttpException('Invalid quest id', 400);
@@ -3296,6 +3297,12 @@ export class PointService {
 
     const effectiveStatus = this.withEffectiveQuestStatus(quest as any).status;
 
+    const scopedData =
+      allowedUserIds === null
+        ? data
+        : data.filter((row) => allowedUserIds.has(row.user_id));
+    const targetUserId = typeof userId === 'string' ? userId.trim() : '';
+
     return {
       data_source: dataSource,
       empty_range_start_date:
@@ -3323,10 +3330,9 @@ export class PointService {
         (a: Partial<QuestReward>, b: Partial<QuestReward>) =>
           Number(a.rank ?? 0) - Number(b.rank ?? 0),
       ),
-      data:
-        allowedUserIds === null
-          ? data
-          : data.filter((row) => allowedUserIds.has(row.user_id)),
+      data: targetUserId
+        ? scopedData.filter((row) => row.user_id === targetUserId)
+        : scopedData,
     };
   }
 

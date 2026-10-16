@@ -700,20 +700,40 @@ export class AdminController {
     // table repeats the pending rows.
     @Query('excludeStatus') excludeStatus?: string,
     @Req() req?: Request,
+    @Query('sort') sort?: string,
   ) {
     const access = this.adminScope
       ? await this.adminScope.resolveFromRequest(req ?? {})
       : HQ_ACCESS;
-    const result = await this.adminService.getWithdrawAll(
-      page,
-      limit,
-      search,
-      status,
-      method,
-      market,
-      excludeStatus,
-      access,
-    );
+    const effectiveSort =
+      sort ??
+      (typeof (req?.query as Record<string, unknown> | undefined)?.sort ===
+      'string'
+        ? String((req?.query as Record<string, unknown>).sort)
+        : undefined);
+    const result =
+      effectiveSort !== undefined
+        ? await this.adminService.getWithdrawAll(
+            page,
+            limit,
+            search,
+            status,
+            method,
+            market,
+            excludeStatus,
+            access,
+            effectiveSort,
+          )
+        : await this.adminService.getWithdrawAll(
+            page,
+            limit,
+            search,
+            status,
+            method,
+            market,
+            excludeStatus,
+            access,
+          );
     await recordAdminRead(this.adminActivity, req, {
       action: 'withdraw.list_viewed',
       entity_type: 'withdraw',
@@ -724,6 +744,23 @@ export class AdminController {
       market,
     });
     return result;
+  }
+
+  @UseGuards(AuthAdminGuard, RolesGuard, RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 60 })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Roles('viewer')
+  @AdminMcpRead()
+  @Get('withdraw-summary')
+  async withdrawSummary(
+    @Query('market') market?: string,
+    @Req() req?: Request,
+  ) {
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req ?? {})
+      : HQ_ACCESS;
+    return this.adminService.getWithdrawSummary(market, access);
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -1013,6 +1050,9 @@ export class AdminController {
       ),
       custom_terms: coerceOptionalText(updateAdminDto.custom_terms),
       note_to_user: coerceOptionalText(updateAdminDto.note_to_user),
+      ...(updateAdminDto.brand_color !== undefined
+        ? { brand_color: updateAdminDto.brand_color.trim().toUpperCase() }
+        : {}),
     };
     const access = this.adminScope
       ? await this.adminScope.resolveFromRequest(req ?? {})

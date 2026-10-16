@@ -823,6 +823,26 @@ describe("mintUserTrackingLink", () => {
         }),
       ).resolves.toBeNull();
     });
+
+    it("given a transient shared-client network drop on first attempt > retries once automatically (#3406)", async () => {
+      sharedClientMocks.post
+        .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+        .mockResolvedValueOnce({
+          deeplink: "https://invl.me/aff_m?aff_sub=user_id%3Aretried",
+        });
+      const reasons: string[] = [];
+      const result = await mintUserTrackingLink({
+        apiUrl: base.apiUrl,
+        deeplink: base.deeplink,
+        merchantId: base.merchantId,
+        offerId: base.offerId,
+        onFallback: (reason) => reasons.push(reason),
+        requestIdentity: REQUEST_IDENTITY,
+      });
+      expect(result).toBe("https://invl.me/aff_m?aff_sub=user_id%3Aretried");
+      expect(sharedClientMocks.post).toHaveBeenCalledTimes(2);
+      expect(reasons).toEqual([]);
+    });
   });
 });
 

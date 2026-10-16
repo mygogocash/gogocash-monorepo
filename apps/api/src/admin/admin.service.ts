@@ -52,7 +52,13 @@ import {
   WITHDRAW_ADMIN_STATUSES,
 } from './restore-withdraw-fee-coupon';
 import { normalizePayoutCorrectionFields } from 'src/withdraw/payout-detail-correction';
-import { AWAITING_PAYOUT_DETAILS } from 'src/withdraw/withdraw-status';
+import {
+  AWAITING_PAYOUT_DETAILS,
+  WITHDRAW_SETTLED_STATUSES,
+  canonicalWithdrawStatus,
+  isSettledWithdrawStatus,
+} from 'src/withdraw/withdraw-status';
+import { convertToTHB } from 'src/utils/helper';
 import {
   dualPayoutIncompleteConflict,
   evaluateDualPayoutSettlement,
@@ -230,6 +236,7 @@ type AdminOfferUpdateData = {
   policy_category_id?: string;
   custom_terms?: string;
   note_to_user?: string;
+  brand_color?: string;
 };
 
 function normalizeReviewedMerchantDomains(values: readonly string[]): string[] {
@@ -1357,6 +1364,7 @@ export class AdminService {
      */
     excludeStatus?: string,
     access: AdminGeoAccess = HQ_ACCESS,
+    sort?: string,
   ) {
     const clamped = clampRequestedMarket(market, access.countrySet);
     if (clamped.kind === 'empty') {
@@ -1394,7 +1402,37 @@ export class AdminService {
       // a neutral "unknown status" case precisely because such rows exist.
       if (excluded.length) query.status = { $nin: excluded };
     }
-    if (method) query.method = String(method);
+    if (method) {
+      const normalizedMethod = String(method).trim().toLowerCase();
+      if (normalizedMethod === 'promptpay') {
+        query.method = 'bank_transfer';
+        query['bank_info.bank_name'] = /^PromptPay/i;
+      } else if (
+        normalizedMethod === 'bank' ||
+        normalizedMethod === 'bank_only'
+      ) {
+        query.method = 'bank_transfer';
+        query['bank_info.bank_name'] = { $not: /^PromptPay/i };
+      } else if (
+        normalizedMethod === 'crypto' ||
+        normalizedMethod === 'web3'
+      ) {
+        query.method = {
+          $in: [
+            'minipay_manual',
+            'minipay_auto',
+            'minipay',
+            'solana_usdc',
+            'on_chain',
+            'on_chain_signature',
+            'metamask',
+            'crypto',
+          ],
+        };
+      } else {
+        query.method = String(method);
+      }
+    }
     // Parsed, never interpolated — `parseMarketListFilter` only ever returns a
     // member of SUPPORTED_MARKETS or undefined, so this clause cannot carry a
     // caller-controlled operator either.
@@ -1420,13 +1458,19 @@ export class AdminService {
       );
     }
 
+    const sortNorm = String(sort ?? '')
+      .trim()
+      .toLowerCase();
+    const sortDirection: 1 | -1 =
+      sortNorm === 'oldest' || sortNorm === 'asc' ? 1 : -1;
+
     const [data, total] = await Promise.all([
       this.withdrawModel
         .find(scopedQuery)
         .populate('user_id', 'username email address _id')
         .skip(skip)
         .limit(limit)
-        .sort({ createdAt: -1 })
+        .sort({ createdAt: sortDirection })
         .exec(),
       this.withdrawModel.countDocuments(scopedQuery).exec(),
     ]);
@@ -1461,6 +1505,155 @@ export class AdminService {
         total,
         totalPages,
       },
+    };
+  }
+
+  /**
+   * #3523 — withdrawal summary cards across the full market-scoped dataset
+   * (Pending, Transferred, and By method: Bank · PromptPay · Crypto), with
+   * non-THB amounts converted to THB and flagged with `approx: true`.
+   */
+  async getWithdrawSummary(
+    market?: string,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    const emptyMethodBuckets = () => [
+      { key: 'bank' as const, count: 0, totalThb: 0, approx: false },
+      { key: 'promptpay' as const, count: 0, totalThb: 0, approx: false },
+      { key: 'crypto' as const, count: 0, totalThb: 0, approx: false },
+    ];
+    const clamped = clampRequestedMarket(market, access.countrySet);
+    if (clamped.kind === 'empty') {
+      return {
+        pending: { count: 0, totalThb: 0, approx: false, oldestAt: null },
+        transferred: { count: 0, totalThb: 0, approx: false },
+        byMethod: emptyMethodBuckets(),
+      };
+    }
+    const requestedMarket = clamped.kind === 'value' ? clamped.value : market;
+    const query: Record<string, unknown> = {
+      parent_withdraw_id: null,
+      status: { $in: ['pending', ...WITHDRAW_SETTLED_STATUSES] },
+    };
+    const marketFilter = parseMarketListFilter(requestedMarket);
+    if (marketFilter) query.market = marketListFilterMatch(marketFilter);
+    const scopedQuery = mergeMarketScope(query, access.countrySet);
+
+    const parents = await this.withdrawModel
+      .find(scopedQuery)
+      .select(
+        '_id status method amount_total percent_fee withdraw_fee_final currency bank_info createdAt',
+      )
+      .lean()
+      .exec();
+
+    const parentIds = (parents ?? []).map((row) => row?._id).filter(Boolean);
+    const companions = parentIds.length
+      ? await this.withdrawModel
+          .find({ parent_withdraw_id: { $in: parentIds } })
+          .select('parent_withdraw_id amount_total')
+          .lean()
+          .exec()
+      : [];
+    const companionByParent = new Map(
+      companions.map((row) => [String(row.parent_withdraw_id), row]),
+    );
+
+    const round2 = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
+    let usdToThbRate: number | null = null;
+    const resolveUsdRate = async (): Promise<number> => {
+      if (usdToThbRate !== null) return usdToThbRate;
+      const converted = await convertToTHB('USD', 1);
+      usdToThbRate =
+        converted.exchangeRate && Number.isFinite(converted.exchangeRate)
+          ? converted.exchangeRate
+          : 34;
+      return usdToThbRate;
+    };
+
+    const pending = {
+      count: 0,
+      totalThb: 0,
+      approx: false,
+      oldestAt: null as string | null,
+    };
+    const transferred = { count: 0, totalThb: 0, approx: false };
+    const byMethodMap = {
+      bank: { key: 'bank' as const, count: 0, totalThb: 0, approx: false },
+      promptpay: {
+        key: 'promptpay' as const,
+        count: 0,
+        totalThb: 0,
+        approx: false,
+      },
+      crypto: { key: 'crypto' as const, count: 0, totalThb: 0, approx: false },
+    };
+
+    for (const row of parents ?? []) {
+      const ggc = round2(Number(row.amount_total) || 0);
+      const comp = companionByParent.get(String(row._id));
+      const mcb = comp ? round2(Number(comp.amount_total) || 0) : 0;
+      const fee = Number.isFinite(Number(row.withdraw_fee_final))
+        ? round2(Number(row.withdraw_fee_final))
+        : round2((ggc * (Number(row.percent_fee) || 0)) / 100);
+      const netAmount = Math.max(0, round2(ggc + mcb - fee));
+      const currency = String(row.currency || 'THB')
+        .trim()
+        .toUpperCase();
+      const isThb = currency === 'THB' || currency === '';
+      const thbAmount = isThb
+        ? netAmount
+        : round2(netAmount * (await resolveUsdRate()));
+
+      const status = canonicalWithdrawStatus(row.status);
+      if (status === 'pending') {
+        pending.count += 1;
+        pending.totalThb = round2(pending.totalThb + thbAmount);
+        if (!isThb) pending.approx = true;
+        const rawCreatedAt = (row as { createdAt?: unknown }).createdAt;
+        const createdIso = rawCreatedAt
+          ? new Date(String(rawCreatedAt)).toISOString()
+          : null;
+        if (
+          createdIso &&
+          (!pending.oldestAt || createdIso < pending.oldestAt)
+        ) {
+          pending.oldestAt = createdIso;
+        }
+      } else if (isSettledWithdrawStatus(status)) {
+        transferred.count += 1;
+        transferred.totalThb = round2(transferred.totalThb + thbAmount);
+        if (!isThb) transferred.approx = true;
+      }
+
+      const methodStr = String(row.method || '')
+        .trim()
+        .toLowerCase();
+      const bankName = String(
+        (row as { bank_info?: { bank_name?: unknown } }).bank_info?.bank_name ??
+          '',
+      ).trim();
+      const bucketKey: 'bank' | 'promptpay' | 'crypto' =
+        methodStr === 'bank_transfer'
+          ? /^PromptPay/i.test(bankName)
+            ? 'promptpay'
+            : 'bank'
+          : 'crypto';
+      byMethodMap[bucketKey].count += 1;
+      byMethodMap[bucketKey].totalThb = round2(
+        byMethodMap[bucketKey].totalThb + thbAmount,
+      );
+      if (!isThb) byMethodMap[bucketKey].approx = true;
+    }
+
+    return {
+      pending,
+      transferred,
+      byMethod: [
+        byMethodMap.bank,
+        byMethodMap.promptpay,
+        byMethodMap.crypto,
+      ],
     };
   }
 
@@ -2142,6 +2335,9 @@ export class AdminService {
           ...(updateData.note_to_user !== undefined
             ? { note_to_user: updateData.note_to_user }
             : {}),
+          ...(updateData.brand_color !== undefined
+            ? { brand_color: updateData.brand_color }
+            : {}),
         }),
         { returnDocument: 'after' },
       )
@@ -2278,6 +2474,9 @@ export class AdminService {
           : {}),
         ...(updateData.note_to_user !== undefined
           ? { note_to_user: updateData.note_to_user }
+          : {}),
+        ...(updateData.brand_color !== undefined
+          ? { brand_color: updateData.brand_color }
           : {}),
       });
     };

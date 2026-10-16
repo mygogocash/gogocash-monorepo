@@ -236,6 +236,10 @@ export class Offer {
   @Prop()
   offer_name_display: string;
 
+  /** Optional hex brand color (e.g. #EE4D2D) for coupon cards (#3397). */
+  @Prop({ type: String, required: false })
+  brand_color?: string;
+
   @Prop()
   banner: string;
 

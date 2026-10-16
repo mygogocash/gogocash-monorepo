@@ -55,13 +55,24 @@ describe("questWinnerGate", () => {
     expect(gate.open).toBe(false);
   });
 
-  it("given the round ended > then the gate opens end_date + the delay", () => {
+  it("given the round ended > then the gate opens at 09:00 Bangkok time on end_date + the delay (#3370)", () => {
     const gate = questWinnerGate({
       ...AUGUST,
       now: at("2026-09-03T00:00:00Z"),
     });
 
-    expect(gate.opensAt?.toISOString()).toBe("2026-09-07T16:59:00.000Z");
+    expect(gate.opensAt?.toISOString()).toBe("2026-09-07T02:00:00.000Z");
+  });
+
+  it("given 09:00 Bangkok time on the 7th > then the gate is open (#3370)", () => {
+    const gate = questWinnerGate({
+      ...AUGUST,
+      now: at("2026-09-07T02:00:00.000Z"),
+    });
+
+    expect(gate.state).toBe("final");
+    expect(gate.open).toBe(true);
+    expect(gate.opensAt).toBeNull();
   });
 
   it("given the settling days have passed > then the gate is open", () => {

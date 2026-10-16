@@ -53,7 +53,34 @@ function delayDays(value: unknown): number | null {
 
 export type QuestWinnerSettleInput = QuestPayoutScheduleInput & {
   reward_distribution_scheduled_at?: unknown;
+  provisional_scoring?: {
+    arrival_grace_end_at?: unknown;
+  } | null;
 };
+
+const BANGKOK_UTC_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+/**
+ * 09:00 Asia/Bangkok (02:00 UTC) on the Bangkok calendar day `days` after the
+ * day the quest ended (#3370). Gives operators 3 hours to review the settled
+ * winner list before the noon announcement.
+ */
+function bangkokMorningSettleAt(end: Date, days: number): Date {
+  const endBangkok = new Date(
+    end.getTime() - 1 + BANGKOK_UTC_OFFSET_MS,
+  );
+  return new Date(
+    Date.UTC(
+      endBangkok.getUTCFullYear(),
+      endBangkok.getUTCMonth(),
+      endBangkok.getUTCDate() + days,
+      2,
+      0,
+      0,
+      0,
+    ),
+  );
+}
 
 /**
  * When the winner list is safe to treat as an answer, and therefore when an
@@ -63,12 +90,17 @@ export type QuestWinnerSettleInput = QuestPayoutScheduleInput & {
  * `manual` quests so the cron cannot double-pay. The winners screen still
  * waits for late approvals on those quests — the same 7-day default the
  * admin gate uses — and a stored `reward_distribution_scheduled_at` wins.
+ * Never settles before `provisional_scoring.arrival_grace_end_at` (#3501).
  */
 export function questWinnerSettleAt(
   quest: QuestWinnerSettleInput,
 ): Date | null {
+  const graceEnd = endDate(quest.provisional_scoring?.arrival_grace_end_at);
+  const clampToGrace = (candidate: Date): Date =>
+    graceEnd && graceEnd.getTime() > candidate.getTime() ? graceEnd : candidate;
+
   const scheduled = endDate(quest.reward_distribution_scheduled_at);
-  if (scheduled) return scheduled;
+  if (scheduled) return clampToGrace(scheduled);
 
   const end = endDate(quest.end_date);
   if (!end) return null;
@@ -78,7 +110,8 @@ export function questWinnerSettleAt(
     Number.isFinite(stored) && Number.isSafeInteger(stored) && stored >= 0
       ? Math.min(stored, MAX_DELAY_DAYS)
       : 7;
-  return new Date(end.getTime() + days * MS_PER_DAY);
+  if (days === 0) return clampToGrace(end);
+  return clampToGrace(bangkokMorningSettleAt(end, days));
 }
 
 export function questPayoutDueAt(quest: QuestPayoutScheduleInput): Date | null {

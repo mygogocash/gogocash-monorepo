@@ -119,28 +119,41 @@ describe('questWinnerSettleAt', () => {
     ).toBe('2026-09-07T00:00:00.000Z');
   });
 
-  it('given no scheduled instant > then it waits the delay after the quest ends', () => {
+  it('given no scheduled instant > then it settles at 09:00 Bangkok time after the delay (#3370)', () => {
     expect(
       questWinnerSettleAt({
         end_date: end,
         reward_distribution_delay_days: 7,
       })?.toISOString(),
-    ).toBe('2026-09-07T17:00:00.000Z');
+    ).toBe('2026-09-07T02:00:00.000Z');
   });
 
-  it('given manual distribution > then the list still waits to settle', () => {
+  it('given manual distribution > then the list still waits to settle at 09:00 Bangkok time', () => {
     expect(
       questWinnerSettleAt({
         end_date: end,
         reward_distribution_mode: 'manual',
         reward_distribution_delay_days: 7,
       })?.toISOString(),
-    ).toBe('2026-09-07T17:00:00.000Z');
+    ).toBe('2026-09-07T02:00:00.000Z');
   });
 
-  it('given no delay stored > then it uses the 7-day settling window', () => {
+  it('given no delay stored > then it uses the 7-day settling window at 09:00 Bangkok time', () => {
     expect(questWinnerSettleAt({ end_date: end })?.toISOString()).toBe(
-      '2026-09-07T17:00:00.000Z',
+      '2026-09-07T02:00:00.000Z',
     );
+  });
+
+  it('given provisional_scoring.arrival_grace_end_at later than delay > then it waits for grace end (#3501)', () => {
+    expect(
+      questWinnerSettleAt({
+        end_date: new Date('2026-10-31T16:00:00.000Z'),
+        reward_distribution_mode: 'manual',
+        reward_distribution_delay_days: 0,
+        provisional_scoring: {
+          arrival_grace_end_at: new Date('2026-11-06T17:00:00.000Z'),
+        },
+      })?.toISOString(),
+    ).toBe('2026-11-06T17:00:00.000Z');
   });
 });
