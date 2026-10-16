@@ -77,6 +77,9 @@ import {
   resolveLineChannelAllowlist,
 } from './line-channel-allowlist';
 
+/** axios has no default timeout; a hung LINE endpoint must fail retryably. */
+const LINE_API_TIMEOUT_MS = 10_000;
+
 type FirebaseSignInOptions = {
   allowPhoneRegistration?: boolean;
   allowPasswordRegistration?: boolean;
@@ -2710,6 +2713,7 @@ export class AuthService {
         'https://api.line.me/oauth2/v2.1/verify',
         {
           params: { access_token: accessToken },
+          timeout: LINE_API_TIMEOUT_MS,
         },
       );
       return response.data;
@@ -2735,6 +2739,7 @@ export class AuthService {
     try {
       const response = await axios.get('https://api.line.me/v2/profile', {
         headers: { Authorization: `Bearer ${accessToken}` },
+        timeout: LINE_API_TIMEOUT_MS,
       });
       return response.data;
     } catch (error: any) {

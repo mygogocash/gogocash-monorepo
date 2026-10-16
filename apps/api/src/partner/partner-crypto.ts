@@ -22,9 +22,24 @@ import {
   createCipheriv,
   createDecipheriv,
   randomBytes,
+  scrypt,
   scryptSync,
   timingSafeEqual,
+  type ScryptOptions,
 } from 'node:crypto';
+
+function scryptAsync(
+  plaintext: string,
+  salt: Buffer,
+  keylen: number,
+  options: ScryptOptions,
+): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    scrypt(plaintext, salt, keylen, options, (error, key) =>
+      error ? reject(error) : resolve(key),
+    );
+  });
+}
 
 const SCRYPT_KEYLEN = 64;
 const SCRYPT_COST = 16_384; // N=2^14; matches Node's recommended default.
@@ -85,17 +100,22 @@ export function hashSecret(plaintext: string): {
  * Returns false on ANY error (malformed hash, mismatched salt, unexpected
  * length) — an exception here would let an attacker distinguish "wrong
  * credential" from "credential shape corrupt" via response time.
+ *
+ * Async on purpose: this runs on every partner request before the rate
+ * limiter, and scryptSync at these parameters holds the event loop for tens
+ * of milliseconds — anyone knowing a public credential id could stall the
+ * whole instance with garbage secrets.
  */
-export function verifySecret(
+export async function verifySecret(
   plaintext: string,
   secretHash: string,
   secretSalt: string,
-): boolean {
+): Promise<boolean> {
   try {
     const salt = fromBase64Url(secretSalt);
     const expected = fromBase64Url(secretHash);
     if (expected.length !== SCRYPT_KEYLEN) return false;
-    const actual = scryptSync(plaintext, salt, SCRYPT_KEYLEN, {
+    const actual = await scryptAsync(plaintext, salt, SCRYPT_KEYLEN, {
       N: SCRYPT_COST,
       r: SCRYPT_BLOCK,
       p: SCRYPT_PARALLEL,

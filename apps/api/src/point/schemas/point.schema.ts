@@ -33,6 +33,8 @@ export class Point {
 }
 
 export const PointSchema = SchemaFactory.createForClass(Point);
+/** Per-member point reads (`{ user_id, type: 'add' }`); points had no user_id index. */
+PointSchema.index({ user_id: 1, type: 1 }, { name: 'point_user_type_v1' });
 PointSchema.index(
   { idempotency_key: 1 },
   {

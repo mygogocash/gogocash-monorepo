@@ -578,6 +578,13 @@ export const OfferSchema = SchemaFactory.createForClass(Offer);
  * current collection size.
  */
 OfferSchema.index({ source: 1, offer_id: 1 }, { unique: true });
+/**
+ * Serves the conversion → offer `$lookup`, which matches
+ * `$eq: ['$offer_id', '$$oid']` with `source` wrapped in `$ifNull` — so the
+ * compound above can't. Explicitly named: OfferService drops any index called
+ * `offer_id_1` on boot (the retired unique index).
+ */
+OfferSchema.index({ offer_id: 1 }, { name: 'offer_lookup_offer_id_v1' });
 
 /** Fast lookups for admin Pending tab and customer-app visibility filter. */
 OfferSchema.index({ status: 1 });

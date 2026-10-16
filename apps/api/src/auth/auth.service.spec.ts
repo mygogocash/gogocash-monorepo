@@ -1502,6 +1502,28 @@ describe('AuthService', () => {
       );
     });
 
+    it('given LINE stalls > both LINE calls are bounded by a timeout', async () => {
+      // axios has no default timeout: a hung LINE endpoint held the sign-in
+      // request open indefinitely instead of failing retryably.
+      const { service } = makeService();
+      (axios.get as jest.Mock)
+        .mockResolvedValueOnce({ data: { client_id: 'channel' } })
+        .mockRejectedValueOnce(
+          Object.assign(new Error('timeout of 10000ms exceeded'), {
+            code: 'ECONNABORTED',
+          }),
+        );
+
+      await expect(service.signInLine(payload, 'token')).rejects.toBeInstanceOf(
+        BadGatewayException,
+      );
+      const calls = (axios.get as jest.Mock).mock.calls;
+      expect(calls).toHaveLength(2);
+      for (const [, config] of calls) {
+        expect(config?.timeout).toBeGreaterThan(0);
+      }
+    });
+
     it('given the expected LINE channel is not configured > fails closed before profile or user access', async () => {
       const { service, userService } = makeService({
         config: { 'env.LINE_CHANNEL_ID': '' },

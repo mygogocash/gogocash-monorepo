@@ -1803,6 +1803,16 @@ export class AdminService {
         {
           $match: filter,
         },
+        // Sort BEFORE paginating — otherwise each page is sorted internally
+        // but pages come back in natural insertion order (global newest-first
+        // ordering regressed). And paginate BEFORE the offers $lookup: every
+        // stage below is 1:1 per conversion (the join is $limit:1 and the
+        // $unwind preserves nulls), so only this page needs joining.
+        {
+          $sort: { datetime_conversion: -1 },
+        },
+        { $skip: skip },
+        { $limit: limit },
         {
           // offer_id is unique only WITHIN a source (Involve vs Optimise/
           // Accesstrade can share a numeric offer_id). Match the offer on BOTH
@@ -1927,14 +1937,6 @@ export class AdminService {
             _id: 1,
           },
         },
-        // Sort BEFORE paginating — otherwise each page is sorted internally
-        // but pages come back in natural insertion order (global newest-first
-        // ordering regressed).
-        {
-          $sort: { datetime_conversion: -1 },
-        },
-        { $skip: skip },
-        { $limit: limit },
       ])
       .exec();
     const [data, total] = await Promise.all([

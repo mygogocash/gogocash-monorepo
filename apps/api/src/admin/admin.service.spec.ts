@@ -2541,6 +2541,25 @@ describe('AdminService', () => {
       expect(pipeline[limitIdx].$limit).toBe(5);
     });
 
+    it('getConversionAll > given a page > then it paginates before joining offers, so only the page pays for the $lookup', async () => {
+      // The join was ~262 offer scans per conversion; run over the whole
+      // filtered ledger before $skip/$limit, one page cost ~12.8M documents.
+      // Every stage between $match and $sort is 1:1, so order is safe.
+      feeRateModel.findOne.mockReturnValue(
+        makeQuery({ system: 10, max_cap: 100 }),
+      );
+      conversionModel.aggregate.mockReturnValue(makeQuery([]));
+      conversionModel.countDocuments.mockReturnValue(makeQuery(0));
+
+      await service.getConversionAll(2, 5);
+
+      const pipeline = conversionModel.aggregate.mock.calls[0][0];
+      const lookupIdx = pipeline.findIndex((s: any) => s.$lookup);
+      const limitIdx = pipeline.findIndex((s: any) => s.$limit !== undefined);
+      expect(lookupIdx).toBeGreaterThan(-1);
+      expect(limitIdx).toBeLessThan(lookupIdx);
+    });
+
     // Pins the default path the controller relies on: with no pagination args
     // the pipeline must carry finite $skip/$limit (page 1, limit 10). Mongo
     // rejects { $skip: NaN } with a 500 — the controller must never let a
