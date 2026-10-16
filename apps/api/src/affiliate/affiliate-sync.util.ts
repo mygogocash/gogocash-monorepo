@@ -30,6 +30,25 @@ export type AffiliateSyncReport = {
 };
 
 const FAILURE_LABEL_MAX = 160;
+const UPSTREAM_CODE = /^[A-Z][A-Z0-9_]{1,63}$/;
+
+/**
+ * " (upstream 403 ACCESS_DENIED)" from the adapter's leak-safe exception body.
+ * Every adapter reports partner failures as 502, so without this a revoked
+ * account, a timeout, and a real partner outage all log as "Bad Gateway".
+ */
+function upstreamDetail(res: object): string {
+  const { upstreamStatusCode: status, upstreamError } = res as {
+    upstreamStatusCode?: unknown;
+    upstreamError?: unknown;
+  };
+  if (typeof status !== 'number' || !Number.isInteger(status)) return '';
+  const code =
+    typeof upstreamError === 'string' && UPSTREAM_CODE.test(upstreamError)
+      ? ` ${upstreamError}`
+      : '';
+  return ` (upstream ${status === 0 ? 'no response' : status}${code})`;
+}
 
 /** Leak-safe label for logs and admin receipts — codes, never stacks or headers. */
 export function affiliateSyncFailureLabel(error: unknown): string {
@@ -37,7 +56,9 @@ export function affiliateSyncFailureLabel(error: unknown): string {
     const res = error.getResponse();
     if (typeof res === 'object' && res !== null) {
       const code = (res as { code?: unknown }).code;
-      if (typeof code === 'string' && code.trim()) return code.trim();
+      if (typeof code === 'string' && code.trim()) {
+        return `${code.trim()}${upstreamDetail(res)}`;
+      }
       const message = (res as { message?: unknown }).message;
       if (typeof message === 'string' && message.trim()) {
         return message.trim().slice(0, FAILURE_LABEL_MAX);
@@ -86,14 +107,15 @@ export async function syncEnabledAffiliateProviders(
       });
     } catch (error) {
       // Isolation: never let one network's failure skip the others.
+      const label = affiliateSyncFailureLabel(error);
       logger.error(
-        `affiliate sync: ${provider.source} failed`,
+        `affiliate sync: ${provider.source} failed: ${label}`,
         error instanceof Error ? error.stack : String(error),
       );
       providers.push({
         source: provider.source,
         status: 'failed',
-        error: affiliateSyncFailureLabel(error),
+        error: label,
       });
     }
   }

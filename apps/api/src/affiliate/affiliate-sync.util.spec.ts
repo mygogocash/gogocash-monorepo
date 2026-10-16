@@ -49,12 +49,56 @@ describe('affiliate-sync.util', () => {
     it('prefers a structured upstream code over the Nest wrapper text', () => {
       expect(
         affiliateSyncFailureLabel(
+          new BadGatewayException({ code: 'ACCESSTRADE_UPSTREAM_ERROR' }),
+        ),
+      ).toBe('ACCESSTRADE_UPSTREAM_ERROR');
+    });
+
+    it('appends the upstream status so a wrapped 502 is not mistaken for an outage', () => {
+      expect(
+        affiliateSyncFailureLabel(
           new BadGatewayException({
             code: 'ACCESSTRADE_UPSTREAM_ERROR',
             upstreamStatusCode: 502,
           }),
         ),
-      ).toBe('ACCESSTRADE_UPSTREAM_ERROR');
+      ).toBe('ACCESSTRADE_UPSTREAM_ERROR (upstream 502)');
+    });
+
+    it("appends the partner's error code when the adapter captured one", () => {
+      expect(
+        affiliateSyncFailureLabel(
+          new BadGatewayException({
+            code: 'OPTIMISE_UPSTREAM_ERROR',
+            upstreamStatusCode: 403,
+            upstreamError: 'ACCESS_DENIED',
+          }),
+        ),
+      ).toBe('OPTIMISE_UPSTREAM_ERROR (upstream 403 ACCESS_DENIED)');
+    });
+
+    it('names a no-response failure instead of printing status 0', () => {
+      expect(
+        affiliateSyncFailureLabel(
+          new BadGatewayException({
+            code: 'OPTIMISE_UPSTREAM_ERROR',
+            upstreamStatusCode: 0,
+            upstreamError: 'ECONNABORTED',
+          }),
+        ),
+      ).toBe('OPTIMISE_UPSTREAM_ERROR (upstream no response ECONNABORTED)');
+    });
+
+    it('ignores upstream detail that is not a plain status or code token', () => {
+      expect(
+        affiliateSyncFailureLabel(
+          new BadGatewayException({
+            code: 'OPTIMISE_UPSTREAM_ERROR',
+            upstreamStatusCode: 'abc',
+            upstreamError: 'apikey=secret value',
+          }),
+        ),
+      ).toBe('OPTIMISE_UPSTREAM_ERROR');
     });
 
     it('keeps a plain ServiceUnavailable message', () => {
@@ -121,6 +165,36 @@ describe('affiliate-sync.util', () => {
       { source: 'involve', status: 'upserted', upserted: 2 },
     ]);
     expect(errorSpy).toHaveBeenCalled();
+  });
+
+  it('puts the upstream status and partner code on the failure log line', async () => {
+    const failing = fakeProvider(
+      'optimise',
+      true,
+      jest.fn().mockRejectedValue(
+        new BadGatewayException({
+          code: 'OPTIMISE_UPSTREAM_ERROR',
+          upstreamStatusCode: 403,
+          upstreamError: 'ACCESS_DENIED',
+        }),
+      ),
+    );
+    const registry = new AffiliateProviderRegistry([failing]);
+    const logger = new Logger('TasksService');
+
+    const report = await syncEnabledAffiliateProviders(registry, logger);
+
+    expect(errorSpy).toHaveBeenCalledWith(
+      'affiliate sync: optimise failed: OPTIMISE_UPSTREAM_ERROR (upstream 403 ACCESS_DENIED)',
+      expect.any(String),
+    );
+    expect(report.providers).toEqual([
+      {
+        source: 'optimise',
+        status: 'failed',
+        error: 'OPTIMISE_UPSTREAM_ERROR (upstream 403 ACCESS_DENIED)',
+      },
+    ]);
   });
 
   it('keeps other networks syncing when impact is registered but disabled', async () => {

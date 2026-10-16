@@ -256,5 +256,58 @@ describe('OptimiseService', () => {
         response: { code: 'OPTIMISE_UPSTREAM_ERROR', upstreamStatusCode: 401 },
       });
     });
+
+    it("keeps Optimise's error code so a 403 ACCESS_DENIED is not just 'Bad Gateway'", async () => {
+      const { service } = makeService();
+      mockedAxios.get.mockRejectedValue({
+        config: { headers: { apikey: 'test-key' } },
+        response: { status: 403, data: { error: 'ACCESS_DENIED' } },
+      });
+
+      await expect(service.fetchAllCampaigns()).rejects.toMatchObject({
+        response: {
+          code: 'OPTIMISE_UPSTREAM_ERROR',
+          upstreamStatusCode: 403,
+          upstreamError: 'ACCESS_DENIED',
+        },
+      });
+    });
+
+    it('records the transport code when no response came back (timeout)', async () => {
+      const { service } = makeService();
+      mockedAxios.get.mockRejectedValue({
+        code: 'ECONNABORTED',
+        message: 'timeout of 10000ms exceeded',
+        config: { headers: { apikey: 'test-key' } },
+      });
+
+      await expect(service.fetchAllCampaigns()).rejects.toMatchObject({
+        response: {
+          code: 'OPTIMISE_UPSTREAM_ERROR',
+          upstreamStatusCode: 0,
+          upstreamError: 'ECONNABORTED',
+        },
+      });
+    });
+
+    it('drops free-text upstream error bodies instead of copying them', async () => {
+      const { service } = makeService();
+      mockedAxios.get.mockRejectedValue({
+        config: { headers: { apikey: 'test-key' } },
+        response: {
+          status: 400,
+          data: { error: 'bad request for apikey test-key' },
+        },
+      });
+
+      const error = await service.fetchAllCampaigns().catch((e: unknown) => e);
+      expect(error).toMatchObject({
+        response: { code: 'OPTIMISE_UPSTREAM_ERROR', upstreamStatusCode: 400 },
+      });
+      expect(
+        (error as { getResponse: () => Record<string, unknown> }).getResponse(),
+      ).not.toHaveProperty('upstreamError');
+      expect(JSON.stringify(error)).not.toContain('test-key');
+    });
   });
 });

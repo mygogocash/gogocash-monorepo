@@ -31,6 +31,13 @@ const GENERAL_DESTINATION_SENTINEL = 'optimise-general-destination';
 
 type OptimiseCampaign = Record<string, unknown>;
 
+/** A bare upstream code such as ACCESS_DENIED; free text is dropped. */
+function upstreamErrorCode(value: unknown): string | undefined {
+  return typeof value === 'string' && /^[A-Z][A-Z0-9_]{1,63}$/.test(value)
+    ? value
+    : undefined;
+}
+
 /**
  * Optimise Media network service: HTTP (throttled, apikey-authed) + Mongo
  * (offer upsert, deeplink mint/persist). Mirrors {@link InvolveService}'s
@@ -102,12 +109,22 @@ export class OptimiseService {
         headers: res.headers as Record<string, unknown>,
       };
     } catch (error) {
-      const status =
-        (error as { response?: { status?: number } })?.response?.status ?? 0;
-      // Secret-leak-safe: build a fresh error carrying only the upstream code.
+      const failure = error as {
+        code?: unknown;
+        response?: { status?: number; data?: { error?: unknown } };
+      };
+      const status = failure?.response?.status ?? 0;
+      // Optimise answers a denied account with 403 {"error":"ACCESS_DENIED"};
+      // without a response, axios's transport code (ECONNABORTED, ENOTFOUND…)
+      // is the only clue. Either is kept only when it is a bare code token.
+      const upstreamError = upstreamErrorCode(
+        failure?.response ? failure.response.data?.error : failure?.code,
+      );
+      // Secret-leak-safe: build a fresh error carrying only the upstream codes.
       throw new BadGatewayException({
         code: 'OPTIMISE_UPSTREAM_ERROR',
         upstreamStatusCode: status,
+        ...(upstreamError ? { upstreamError } : {}),
       });
     }
   }
