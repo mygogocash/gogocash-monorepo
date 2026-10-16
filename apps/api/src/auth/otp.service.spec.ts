@@ -1,4 +1,59 @@
+import * as bcrypt from 'bcrypt';
 import { OtpService } from './otp.service';
+
+type Row = Record<string, any>;
+
+/**
+ * One-row stand-in for the EmailOtpVerification model. Filters, `$set`,
+ * `$setOnInsert` and `$inc` are applied synchronously inside the call — the
+ * per-document atomicity Mongo gives `findOneAndUpdate` — so tests that fire
+ * requests in parallel exercise the real race instead of hiding it.
+ */
+function fakeOtpModel(seed?: Row) {
+  let row: Row | null = seed ? { ...seed } : null;
+  const wrap = (value: unknown) => ({ exec: async () => value });
+  const matches = (filter: Row): boolean =>
+    row !== null &&
+    Object.entries(filter).every(([key, cond]) => {
+      const value = row![key];
+      if (cond && typeof cond === 'object' && !(cond instanceof Date)) {
+        if ('$gt' in cond)
+          return (value as Date).getTime() > cond.$gt.getTime();
+        if ('$lt' in cond) return (value ?? 0) < cond.$lt;
+      }
+      return value === cond;
+    });
+  const apply = (update: Row, inserting: boolean) => {
+    const next: Row = {
+      ...(row ?? {}),
+      ...(update.$set ?? {}),
+      ...(inserting ? (update.$setOnInsert ?? {}) : {}),
+    };
+    for (const [key, by] of Object.entries(update.$inc ?? {})) {
+      next[key] = (next[key] ?? 0) + (by as number);
+    }
+    row = { _id: 'row1', ...next };
+  };
+  return {
+    peek: () => row,
+    findOne: (filter: Row) => wrap(matches(filter) ? { ...row } : null),
+    findOneAndUpdate: (filter: Row, update: Row, options: Row = {}) => {
+      if (matches(filter)) {
+        apply(update, false);
+      } else if (options.upsert) {
+        row = null;
+        apply({ ...update, $set: { ...filter, ...update.$set } }, true);
+      } else {
+        return wrap(null);
+      }
+      return wrap({ ...row });
+    },
+    findByIdAndUpdate: (_id: string, patch: Row) => {
+      row = { ...(row ?? {}), ...patch };
+      return wrap({ ...row });
+    },
+  };
+}
 
 /**
  * The EmailOtpVerification flow (Profile → Link Email). Two faults made it a
@@ -13,32 +68,7 @@ import { OtpService } from './otp.service';
  */
 describe('OtpService email verification — asking for another code', () => {
   const email = 'linker@example.com';
-
-  function otpModel(seed?: Record<string, unknown>) {
-    let row: Record<string, unknown> | null = seed ? { ...seed } : null;
-    const wrap = (value: unknown) => ({ exec: async () => value });
-    return {
-      peek: () => row,
-      findOne: (filter: Record<string, any>) => {
-        if (!row) return wrap(null);
-        const okVerified =
-          filter.verified === undefined || row.verified === filter.verified;
-        const okExpiry =
-          !filter.expiresAt ||
-          (row.expiresAt as Date).getTime() >
-            (filter.expiresAt.$gt as Date).getTime();
-        return wrap(okVerified && okExpiry ? row : null);
-      },
-      findOneAndUpdate: (_f: unknown, update: Record<string, any>) => {
-        row = { ...(row ?? {}), ...(update.$set ?? {}), _id: 'row1' };
-        return wrap(row);
-      },
-      findByIdAndUpdate: (_id: string, patch: Record<string, unknown>) => {
-        row = { ...(row ?? {}), ...patch };
-        return wrap(row);
-      },
-    };
-  }
+  const otpModel = fakeOtpModel;
 
   function service(model: unknown) {
     return new OtpService(model as never);
@@ -111,37 +141,7 @@ describe('OtpService email verification — asking for another code', () => {
  */
 describe('OtpService email verification — guess rate', () => {
   const email = 'target@example.com';
-
-  function model(seed?: Record<string, unknown>) {
-    let row: Record<string, unknown> | null = seed ? { ...seed } : null;
-    const wrap = (value: unknown) => ({ exec: async () => value });
-    return {
-      peek: () => row,
-      findOne: (filter: Record<string, any>) => {
-        if (!row) return wrap(null);
-        const okVerified =
-          filter.verified === undefined || row.verified === filter.verified;
-        const okExpiry =
-          !filter.expiresAt ||
-          (row.expiresAt as Date).getTime() >
-            (filter.expiresAt.$gt as Date).getTime();
-        return wrap(okVerified && okExpiry ? row : null);
-      },
-      findOneAndUpdate: (_f: unknown, update: Record<string, any>) => {
-        row = {
-          ...(row ?? {}),
-          ...(update.$set ?? {}),
-          ...(row ? {} : (update.$setOnInsert ?? {})),
-          _id: 'row1',
-        };
-        return wrap(row);
-      },
-      findByIdAndUpdate: (_id: string, patch: Record<string, unknown>) => {
-        row = { ...(row ?? {}), ...patch };
-        return wrap(row);
-      },
-    };
-  }
+  const model = fakeOtpModel;
 
   const service = (m: unknown) => new OtpService(m as never);
 
@@ -199,6 +199,45 @@ describe('OtpService email verification — guess rate', () => {
     // Otherwise the lock is decorative: cycle a new code, get five more guesses.
     const m = model(live({ lockedUntil: new Date(Date.now() + 20 * 60_000) }));
     await expect(service(m).createOtp(email)).rejects.toThrow(/minute/i);
+  });
+
+  it('a parallel burst of wrong guesses gets five comparisons, not one per request', async () => {
+    // Read-then-write let every request in a burst see attempts=0, so twenty
+    // concurrent guesses spent one guess of budget and the lock never armed.
+    const m = model(live());
+    const results = await Promise.allSettled(
+      Array.from({ length: 20 }, () => service(m).verifyOtp(email, '000000')),
+    );
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(5);
+    expect(m.peek()).toMatchObject({ attempts: 5, failedTotal: 5 });
+  });
+
+  it('a lock outlives the code that triggered it, or the TTL index deletes it', async () => {
+    // The row's TTL index fires at `expiresAt` (≤5 min); a 30-minute lock
+    // stored on it vanished with the code.
+    const m = model(live({ attempts: 4, failedTotal: 14 }));
+    await service(m).verifyOtp(email, '000000');
+    const row = m.peek()!;
+    expect(row.lockedUntil).toBeInstanceOf(Date);
+    expect((row.expiresAt as Date).getTime()).toBeGreaterThanOrEqual(
+      (row.lockedUntil as Date).getTime(),
+    );
+  });
+
+  it('locking also spends the code, so clearing the lock cannot revive it', async () => {
+    // The row is kept alive for the whole lock; if anything later nulls
+    // `lockedUntil` early, that stretched code must not accept guesses again.
+    const m = model(live({ attempts: 2, failedTotal: 14 }));
+    await service(m).verifyOtp(email, '000000');
+    expect(m.peek()).toMatchObject({ attempts: 5 });
+    expect(m.peek()?.lockedUntil).toBeInstanceOf(Date);
+  });
+
+  it('the right code still verifies, and clears the running total', async () => {
+    const otpHash = await bcrypt.hash('123456', 4);
+    const m = model(live({ otpHash, attempts: 2, failedTotal: 3 }));
+    await expect(service(m).verifyOtp(email, '123456')).resolves.toBe(true);
+    expect(m.peek()).toMatchObject({ verified: true, failedTotal: 0 });
   });
 
   it('an expired lock is no lock at all', async () => {

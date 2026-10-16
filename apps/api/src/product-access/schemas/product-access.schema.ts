@@ -16,7 +16,6 @@ export class ProductAccess {
     type: String,
     required: true,
     enum: PRODUCT_ACCESS_PRODUCTS,
-    unique: true,
   })
   product: ProductAccessProduct;
 

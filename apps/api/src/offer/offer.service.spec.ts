@@ -538,7 +538,10 @@ describe('OfferService', () => {
       await service.findAll(1, 10, '', '');
 
       expect(query.select).toHaveBeenCalledWith(
-        '-tracking_period_mode -tracking_mode -confirm_mode -tracking_days -confirm_days -flow_type -tracking_subtitle -confirm_subtitle -provider_offer_id -provider_merchant_id -manual_policy_reserved_by_offer_id -merchant_domains -tracking_hop_class -tracking_hop_probed_at -tracking_hop_status -tracking_hop_host -tracking_hop_error -tracking_hop_remap_previous_offer_id -tracking_hop_remap_next_offer_id -tracking_relinked_at -tracking_relink_from_offer_id -tracking_relink_to_offer_id -tracking_liveness_applied_by_type -tracking_liveness_applied_by_id -tracking_liveness_applied_by_label -tracking_liveness_applied_at -tracking_liveness_unhide_override_reason -tracking_liveness_skip_auto_hide -competitor_rates',
+        '-tracking_period_mode -tracking_mode -confirm_mode -tracking_days -confirm_days -flow_type -tracking_subtitle -confirm_subtitle -provider_offer_id -provider_merchant_id -manual_policy_reserved_by_offer_id -merchant_domains -tracking_hop_class -tracking_hop_probed_at -tracking_hop_status -tracking_hop_host -tracking_hop_error -tracking_hop_remap_previous_offer_id -tracking_hop_remap_next_offer_id -tracking_relinked_at -tracking_relink_from_offer_id -tracking_relink_to_offer_id -tracking_liveness_applied_by_type -tracking_liveness_applied_by_id -tracking_liveness_applied_by_label -tracking_liveness_applied_at -tracking_liveness_unhide_override_reason -tracking_liveness_skip_auto_hide -competitor_rates' +
+          // Review audit and partner sync state are operational, not catalogue.
+          ' -reviewed_by -reviewed_at -partner_last_synced_at -partner_last_sync_state -partner_last_sync_error -mint_circuit_last_failure_at -provider_external_id -sync_mode' +
+          ' -consecutive_mint_failures -mint_circuit_updated_at -ops_alerted_at -rejection_reason',
       );
     });
 
@@ -749,6 +752,34 @@ describe('OfferService', () => {
       expect(result.total).toBe(25);
       expect(result.totalPages).toBe(3); // ceil(25/10)
       expect(result.data).toHaveLength(2);
+    });
+  });
+
+  describe('getFavoriteOfferByUser', () => {
+    const userId = new Types.ObjectId().toHexString();
+
+    it('caps the page size at the 100 the app requests, so one call cannot pull every favorite', async () => {
+      const query = makeQuery([]);
+      favoriteOfferModel.find.mockReturnValue(query);
+
+      const result = await service.getFavoriteOfferByUser(userId, 1, 100_000);
+
+      expect(query.limit).toHaveBeenCalledWith(100);
+      expect(result.limit).toBe(100);
+    });
+
+    it('treats route params as numbers, so "2"/"10" paginates instead of producing NaN', async () => {
+      const query = makeQuery([]);
+      favoriteOfferModel.find.mockReturnValue(query);
+
+      await service.getFavoriteOfferByUser(
+        userId,
+        '2' as unknown as number,
+        'abc' as unknown as number,
+      );
+
+      expect(query.limit).toHaveBeenCalledWith(100);
+      expect(query.skip).toHaveBeenCalledWith(100);
     });
   });
 

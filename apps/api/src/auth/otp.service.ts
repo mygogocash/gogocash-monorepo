@@ -252,20 +252,31 @@ export class OtpService {
   async verifyOtp(email: string, otp: string): Promise<boolean> {
     this.assertNotLocked(await this.findOtpRow(email));
 
-    // Repository call: Find pending OTP record
-    const record = await this.findPendingOtp(email);
+    // Business Rules 1+2: reserve one guess atomically BEFORE comparing. A
+    // read-then-write let every request in a parallel burst see the same
+    // `attempts`, so neither the per-code nor the running limit ever held.
+    const record = await this.otpModel
+      .findOneAndUpdate(
+        {
+          email,
+          verified: false,
+          expiresAt: { $gt: new Date() },
+          attempts: { $lt: EMAIL_OTP_MAX_ATTEMPTS },
+        },
+        { $inc: { attempts: 1 } },
+        { returnDocument: 'after' },
+      )
+      .exec();
 
-    // Business Rule 1: Check existence and expiration
     if (!record) {
+      // Messaging only — the reservation above is what enforces the budget.
+      if (await this.findPendingOtp(email)) {
+        throw new BadRequestException(
+          'Maximum verification attempts exceeded. Please request a new OTP.',
+        );
+      }
       throw new BadRequestException(
         'OTP not found or expired. Please request a new one.',
-      );
-    }
-
-    // Business Rule 2: Check max attempts (brute-force protection)
-    if (record.attempts >= EMAIL_OTP_MAX_ATTEMPTS) {
-      throw new BadRequestException(
-        'Maximum verification attempts exceeded. Please request a new OTP.',
       );
     }
 
@@ -273,19 +284,30 @@ export class OtpService {
     const isValid = await bcrypt.compare(otp, record.otpHash);
 
     if (!isValid) {
-      const failedTotal = (record.failedTotal ?? 0) + 1;
-      await this.otpModel
-        .findByIdAndUpdate(record._id.toString(), {
-          attempts: record.attempts + 1,
-          failedTotal,
-          // Crossing the running total locks the address; exhausting a single
-          // code does not, because "request a new one" is the remedy the
-          // failure message names and it has to keep working.
-          ...(failedTotal >= EMAIL_OTP_MAX_TOTAL_FAILURES
-            ? { lockedUntil: new Date(Date.now() + EMAIL_OTP_LOCKOUT_MS) }
-            : {}),
-        })
+      const counted = await this.otpModel
+        .findOneAndUpdate(
+          { _id: record._id },
+          { $inc: { failedTotal: 1 } },
+          { returnDocument: 'after' },
+        )
         .exec();
+      // Crossing the running total locks the address; exhausting a single
+      // code does not, because "request a new one" is the remedy the failure
+      // message names and it has to keep working.
+      if ((counted?.failedTotal ?? 0) >= EMAIL_OTP_MAX_TOTAL_FAILURES) {
+        const lockedUntil = new Date(Date.now() + EMAIL_OTP_LOCKOUT_MS);
+        await this.otpModel
+          .findByIdAndUpdate(record._id.toString(), {
+            lockedUntil,
+            // The TTL index deletes this row at `expiresAt`, taking the lock
+            // with it. Keep the row for the whole lock — and spend the code,
+            // so the stretched row can never accept a guess even if the lock
+            // is cleared early.
+            expiresAt: lockedUntil,
+            attempts: EMAIL_OTP_MAX_ATTEMPTS,
+          })
+          .exec();
+      }
       return false;
     }
 

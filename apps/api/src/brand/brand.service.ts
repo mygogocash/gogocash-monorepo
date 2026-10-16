@@ -77,6 +77,18 @@ import {
   tokensFromOffer,
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
+import { pickPublicOfferDetail } from 'src/offer/public-offer-fields';
+
+/**
+ * `GET /brand/resolve/:slug` is unauthenticated, so its variant passes the
+ * same public-field allowlist as `GET /offer/:id` — the raw Offer carries
+ * admin identities, competitor rates and partner sync errors.
+ */
+function publicVariant(brand: BrandLean, variant: VariantLean): VariantLean {
+  return pickPublicOfferDetail(
+    projectIntegrationWithBrandPresentation(brand, variant),
+  ) as VariantLean;
+}
 
 /**
  * Plain-object shapes used by the controller. Kept explicit so the
@@ -836,7 +848,7 @@ export class BrandService {
       const variant = await this.resolveRoutedVariant(brand, userCountry);
       return {
         brand: projectBrandPresentation(brand),
-        variant: projectIntegrationWithBrandPresentation(brand, variant),
+        variant: publicVariant(brand, variant),
       };
     }
     const variants = await this.offerModel
@@ -865,10 +877,7 @@ export class BrandService {
       if (variant) {
         return {
           brand: projectBrandPresentation(brandLean),
-          variant: projectIntegrationWithBrandPresentation(
-            brandLean,
-            variant as VariantLean,
-          ),
+          variant: publicVariant(brandLean, variant as VariantLean),
         };
       }
     }
@@ -878,10 +887,7 @@ export class BrandService {
       if (variant) {
         return {
           brand: projectBrandPresentation(brandLean),
-          variant: projectIntegrationWithBrandPresentation(
-            brandLean,
-            variant as VariantLean,
-          ),
+          variant: publicVariant(brandLean, variant as VariantLean),
         };
       }
     }

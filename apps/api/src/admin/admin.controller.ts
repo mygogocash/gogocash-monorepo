@@ -347,8 +347,9 @@ export class AdminController {
 
   // ─── Admin invite + password reset (Resend-backed) ───
 
-  // Only superadmins may invite new admins (prevents a lower-privilege admin
-  // from minting a superadmin account). RolesGuard runs after AuthAdminGuard so
+  // Approvers and above may invite (geo RBAC lets region leads add staff);
+  // AdminInviteService caps the invited role at the inviter's own, so no one
+  // can mint a role above theirs. RolesGuard runs after AuthAdminGuard so
   // req.user.role is populated; it normalises UI/API role vocabularies.
   @UseGuards(RateLimitGuard, AuthAdminGuard, RolesGuard)
   @RateLimit({ windowMs: 60_000, max: 10 })
