@@ -12,6 +12,7 @@ import {
   type GoGoTrackSession,
   type GoGoTrackSessionState,
 } from "./session";
+import { trackGoGoTrackSettingsReturnedWithoutGrant } from "./telemetry";
 
 export type GoGoTrackHookApi = {
   detect(request: GoGoTrackDetectionRequest): Promise<GoGoTrackDetectionResponse>;
@@ -70,8 +71,32 @@ export function useGoGoTrack(options: UseGoGoTrackOptions) {
   const [state, setState] = useState<GoGoTrackSessionState>(() => session.getState());
   onChangeRef.current = () => setState(session.getState());
 
-  const requestPermission = useCallback(() => session.requestPermission(), [session]);
-  const refreshPermission = useCallback(() => session.refreshPermission(), [session]);
+  // Drop-off signal for the PostHog setup survey. `requestPermission` hands the
+  // user to Android Settings; the surfaces re-read the grant when the app
+  // returns to the foreground (AppState "active"). If a request is outstanding
+  // and that re-read is still denied, the user left without granting — emit once
+  // and clear. Lives here so every surface using this hook inherits it.
+  const requestAttemptsRef = useRef(0);
+  const attemptOutstandingRef = useRef(false);
+
+  const requestPermission = useCallback(() => {
+    requestAttemptsRef.current += 1;
+    attemptOutstandingRef.current = true;
+    return session.requestPermission();
+  }, [session]);
+  const refreshPermission = useCallback(async () => {
+    const granted = await session.refreshPermission();
+    if (granted) {
+      attemptOutstandingRef.current = false;
+    } else if (attemptOutstandingRef.current) {
+      attemptOutstandingRef.current = false;
+      trackGoGoTrackSettingsReturnedWithoutGrant({
+        permissionType: "usage_access",
+        attempts: requestAttemptsRef.current,
+      });
+    }
+    return granted;
+  }, [session]);
   const start = useCallback(() => session.start(), [session]);
   const stop = useCallback(() => session.stop(), [session]);
   const poll = useCallback(() => session.poll(), [session]);

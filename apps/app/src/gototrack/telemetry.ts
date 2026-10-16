@@ -74,6 +74,25 @@ export function trackGoGoTrackPermissionDenied(input: {
 }
 
 /**
+ * Drop-off signal: the user opened Usage Access settings, came back, and the
+ * grant is still missing. The PostHog drop-off survey arms on this event.
+ * Never throws into the permission flow.
+ */
+export function trackGoGoTrackSettingsReturnedWithoutGrant(input: {
+  permissionType: "usage_access";
+  attempts: number;
+}): void {
+  try {
+    trackClientEvent("gototrack_settings_returned_without_grant", {
+      permission_type: input.permissionType,
+      attempts: input.attempts,
+    });
+  } catch {
+    // Telemetry must never throw into the permission flow.
+  }
+}
+
+/**
  * Usage Access hand-off opens the system settings list (not Linking.openSettings).
  * Emit the shared open_settings outcome so dashboards can align with push/spend.
  */

@@ -123,6 +123,29 @@ describe("projectEventPayload", () => {
     });
   });
 
+  describe("gototrack_settings_returned_without_grant drop-off trigger", () => {
+    it("is a client-only PostHog event with no PII", () => {
+      expect(EVENT_METADATA.gototrack_settings_returned_without_grant).toMatchObject({
+        source: "client",
+        destinations: ["PH"],
+        pii: "none",
+      });
+    });
+
+    it("projects permission_type and attempts on the client", () => {
+      const result = projectEventPayload(
+        "gototrack_settings_returned_without_grant" as never,
+        {
+          permission_type: "usage_access",
+          attempts: 2,
+          not_a_real_field: "dropped",
+        },
+        { side: "client" },
+      );
+      expect(result).toEqual({ permission_type: "usage_access", attempts: 2 });
+    });
+  });
+
   describe("given an active client event with a mix of known/unknown keys", () => {
     it("then drops keys not in the event's schema, super-prop allowlist, or PostHog specials", () => {
       const result = projectEventPayload(

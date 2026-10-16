@@ -870,6 +870,16 @@ export interface GoGoTrackPostActivationSurveyReadyProps {
   delay_hours: number;
 }
 
+/**
+ * Fired when a user opens Android Usage Access settings, returns to the app,
+ * and the grant is still missing — the drop-off moment. The PostHog drop-off
+ * survey arms on this event. `attempts` counts requests in the app session.
+ */
+export interface GoGoTrackSettingsReturnedWithoutGrantProps {
+  permission_type: "usage_access";
+  attempts: number;
+}
+
 export interface GoGoTrackAgentMerchantMatchedProps {
   merchant_id?: string;
   match_confidence?: number;
@@ -1198,6 +1208,7 @@ export interface EventPayloadMap {
   gototrack_merchant_detected: GoGoTrackMerchantDetectedProps;
   gototrack_activation_completed: GoGoTrackActivationCompletedProps;
   gototrack_post_activation_survey_ready: GoGoTrackPostActivationSurveyReadyProps;
+  gototrack_settings_returned_without_grant: GoGoTrackSettingsReturnedWithoutGrantProps;
   gototrack_agent_merchant_matched: GoGoTrackAgentMerchantMatchedProps;
   gototrack_disabled: GoGoTrackDisabledProps;
   gototrack_battery_warning_shown: GoGoTrackBatteryWarningShownProps;
@@ -1368,6 +1379,7 @@ export const EVENT_ROUTING_POLICY: Record<EventName, EventDestination[]> = {
   gototrack_merchant_detected: ["PH"],
   gototrack_activation_completed: ["PH"],
   gototrack_post_activation_survey_ready: ["PH"],
+  gototrack_settings_returned_without_grant: ["PH"],
   gototrack_agent_merchant_matched: ["PH"],
   gototrack_disabled: ["PH"],
   gototrack_battery_warning_shown: ["PH"],

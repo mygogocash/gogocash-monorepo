@@ -43,6 +43,31 @@ describe("gototrack/telemetry", () => {
     consumeDueSurvey.mockResolvedValue(null);
   });
 
+  it("trackGoGoTrackSettingsReturnedWithoutGrant > emits the drop-off event and never throws", async () => {
+    const { trackGoGoTrackSettingsReturnedWithoutGrant } = await import(
+      "@mobile/gototrack/telemetry"
+    );
+
+    trackGoGoTrackSettingsReturnedWithoutGrant({
+      permissionType: "usage_access",
+      attempts: 2,
+    });
+    expect(trackClientEvent).toHaveBeenCalledWith(
+      "gototrack_settings_returned_without_grant",
+      { permission_type: "usage_access", attempts: 2 },
+    );
+
+    trackClientEvent.mockImplementationOnce(() => {
+      throw new Error("bus down");
+    });
+    expect(() =>
+      trackGoGoTrackSettingsReturnedWithoutGrant({
+        permissionType: "usage_access",
+        attempts: 1,
+      }),
+    ).not.toThrow();
+  });
+
   it("trackGoGoTrackPermissionRequested > emits gototrack_permission_requested with permission_type", async () => {
     const { trackGoGoTrackPermissionRequested } = await import(
       "@mobile/gototrack/telemetry"
