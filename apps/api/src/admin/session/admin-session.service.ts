@@ -12,20 +12,16 @@ import { Model, Types } from 'mongoose';
 
 import { UserAdmin } from '../user-admin/schemas/user-admin.schema';
 import { AdminRefreshChain } from './schemas/admin-refresh-chain.schema';
-import { adminNativeSessionGeneration } from './admin-native-session';
 import { adminMcpSessionGeneration } from './admin-mcp-session';
 
 export const ADMIN_ACCESS_TTL = 15 * 60;
 export const ADMIN_ACCESS_TOKEN_TYPE = 'admin_access';
 export const ADMIN_REFRESH_TOKEN_TYPE = 'admin_refresh';
 export const ADMIN_WEB_SESSION_CHANNEL = 'web';
-export const ADMIN_NATIVE_SESSION_CHANNEL = 'native';
 export const ADMIN_MCP_SESSION_CHANNEL = 'mcp';
 
 export type AdminSessionChannel =
-  | typeof ADMIN_WEB_SESSION_CHANNEL
-  | typeof ADMIN_NATIVE_SESSION_CHANNEL
-  | typeof ADMIN_MCP_SESSION_CHANNEL;
+  typeof ADMIN_WEB_SESSION_CHANNEL | typeof ADMIN_MCP_SESSION_CHANNEL;
 
 const REFRESH_TTL_DEFAULT = 7 * 24 * 60 * 60;
 const REFRESH_TTL_REMEMBERED = 30 * 24 * 60 * 60;
@@ -44,7 +40,6 @@ export type AdminSessionTokens = {
   refreshTtlSeconds: number;
   jti: string;
   chainId?: string;
-  sessionGeneration?: string;
 };
 
 type RefreshClaims = {
@@ -57,7 +52,6 @@ type RefreshClaims = {
   chain?: unknown;
   chain_persisted?: unknown;
   exp?: unknown;
-  session_generation?: unknown;
 };
 
 type VerifiedRefreshToken = {
@@ -67,7 +61,6 @@ type VerifiedRefreshToken = {
   rememberMe: boolean;
   chainId: string;
   chainPersisted?: boolean;
-  sessionGeneration?: string;
 };
 
 type IssueTokenOptions = {
@@ -103,10 +96,10 @@ export class AdminSessionService {
   }
 
   /**
-   * Starts one authenticated device session. Native refresh chains are persisted
-   * before issuance. Web tokens always carry a stable signed lineage; the staged
-   * flag controls only login-time persistence, because the first refresh or
-   * logout durably adopts that lineage before changing it.
+   * Starts one authenticated device session. Web tokens always carry a stable
+   * signed lineage; the staged flag controls only login-time persistence,
+   * because the first refresh or logout durably adopts that lineage before
+   * changing it.
    */
   async startSession(
     admin: AdminSessionSubject,
@@ -148,19 +141,9 @@ export class AdminSessionService {
       ? REFRESH_TTL_REMEMBERED
       : REFRESH_TTL_DEFAULT;
     const sessionGeneration =
-      options.channel === ADMIN_NATIVE_SESSION_CHANNEL
-        ? adminNativeSessionGeneration()
-        : options.channel === ADMIN_MCP_SESSION_CHANNEL
-          ? adminMcpSessionGeneration()
-          : undefined;
-    if (
-      options.channel === ADMIN_NATIVE_SESSION_CHANNEL &&
-      !sessionGeneration
-    ) {
-      throw new ServiceUnavailableException(
-        'Native admin sessions are not configured for this deployment.',
-      );
-    }
+      options.channel === ADMIN_MCP_SESSION_CHANNEL
+        ? adminMcpSessionGeneration()
+        : undefined;
     if (options.channel === ADMIN_MCP_SESSION_CHANNEL && !sessionGeneration) {
       throw new ServiceUnavailableException(
         'Admin MCP sessions are not configured for this deployment.',
@@ -187,7 +170,6 @@ export class AdminSessionService {
         refreshToken: '',
         refreshTtlSeconds: 0,
         jti: '',
-        sessionGeneration,
       };
     }
 
@@ -204,7 +186,6 @@ export class AdminSessionService {
         ...(options.chainId
           ? { chain_persisted: options.chainPersisted === true }
           : {}),
-        ...(sessionGeneration ? { session_generation: sessionGeneration } : {}),
       },
       { secret: this.secret, expiresIn: refreshTtlSeconds },
     );
@@ -215,15 +196,14 @@ export class AdminSessionService {
       refreshTtlSeconds,
       jti,
       chainId: options.chainId,
-      sessionGeneration,
     };
   }
 
   /**
    * Rotates a refresh token only at the endpoint that owns its signed channel.
    * Channel-less tokens predate the boundary and must reauthenticate: adopting
-   * them would let a stolen browser token become a native credential (or the
-   * reverse) without proving the password again.
+   * them would let a token minted for one client be rotated at another's
+   * endpoint without proving the password again.
    */
   async refresh(
     refreshToken: string,
@@ -236,7 +216,6 @@ export class AdminSessionService {
       rememberMe,
       chainId: signedChainId,
       chainPersisted,
-      sessionGeneration,
     } = this.verifyRefreshToken(refreshToken, expectedChannel);
 
     let admin: AdminSessionSubject | null;
@@ -280,7 +259,6 @@ export class AdminSessionService {
         signedChainId,
         presentedJti,
         rememberMe,
-        sessionGeneration,
       );
     }
 
@@ -291,7 +269,6 @@ export class AdminSessionService {
       signedChainId,
       presentedJti,
       rememberMe,
-      sessionGeneration,
     );
   }
 
@@ -307,10 +284,7 @@ export class AdminSessionService {
       subject,
       rememberMe,
       chainId: signedChainId,
-      sessionGeneration,
-    } = this.verifyRefreshToken(refreshToken, expectedChannel, {
-      allowStaleNativeGeneration: true,
-    });
+    } = this.verifyRefreshToken(refreshToken, expectedChannel);
 
     if (!signedChainId) {
       const presentedVersion = claims.session_version;
@@ -345,18 +319,12 @@ export class AdminSessionService {
             chain_id: chainId,
             admin_id: new Types.ObjectId(subject),
             session_channel: expectedChannel,
-            ...(sessionGeneration
-              ? { session_generation: sessionGeneration }
-              : {}),
           },
           {
             $setOnInsert: {
               admin_id: new Types.ObjectId(subject),
               chain_id: chainId,
               session_channel: expectedChannel,
-              ...(sessionGeneration
-                ? { session_generation: sessionGeneration }
-                : {}),
               current_jti: presentedJti,
               expires_at: expiresAt,
             },
@@ -422,7 +390,6 @@ export class AdminSessionService {
   private verifyRefreshToken(
     refreshToken: string,
     expectedChannel: AdminSessionChannel,
-    options: { allowStaleNativeGeneration?: boolean } = {},
   ): VerifiedRefreshToken {
     const raw = String(refreshToken ?? '').trim();
     if (!raw) throw this.reject('missing refresh token');
@@ -443,22 +410,6 @@ export class AdminSessionService {
       throw this.reject('refresh token channel does not match endpoint');
     }
 
-    const sessionGeneration =
-      typeof claims.session_generation === 'string'
-        ? claims.session_generation.trim()
-        : '';
-    if (expectedChannel === ADMIN_NATIVE_SESSION_CHANNEL) {
-      const currentGeneration = adminNativeSessionGeneration();
-      if (!sessionGeneration && !options.allowStaleNativeGeneration) {
-        throw this.reject('native refresh token has no session generation');
-      }
-      if (
-        !options.allowStaleNativeGeneration &&
-        (!currentGeneration || sessionGeneration !== currentGeneration)
-      ) {
-        throw this.reject('native refresh token generation is no longer live');
-      }
-    }
     if (expectedChannel === ADMIN_MCP_SESSION_CHANNEL) {
       throw this.reject('MCP sessions do not use refresh tokens');
     }
@@ -484,7 +435,6 @@ export class AdminSessionService {
         typeof claims.chain_persisted === 'boolean'
           ? claims.chain_persisted
           : undefined,
-      sessionGeneration: sessionGeneration || undefined,
     };
   }
 
@@ -492,13 +442,7 @@ export class AdminSessionService {
     // MCP mints access tokens only — the Worker re-exchanges Access JWTs and
     // must not persist a 7-day refresh chain in Cloudflare KV.
     if (channel === ADMIN_MCP_SESSION_CHANNEL) return false;
-    // A native refresh token is a seven-day JS-reachable credential. Native
-    // writes must never coexist with an untracked replay window merely because
-    // the staged web reuse-detection flag is off.
-    return (
-      channel === ADMIN_NATIVE_SESSION_CHANNEL ||
-      isAdminRefreshReuseDetectionEnabled()
-    );
+    return isAdminRefreshReuseDetectionEnabled();
   }
 
   private async startTrackedChain(
@@ -521,9 +465,6 @@ export class AdminSessionService {
         admin_id: new Types.ObjectId(subject),
         chain_id: chainId,
         session_channel: options.channel,
-        ...(tokens.sessionGeneration
-          ? { session_generation: tokens.sessionGeneration }
-          : {}),
         current_jti: tokens.jti,
         revoked_at: null,
         expires_at: this.refreshExpiry(tokens.refreshTtlSeconds),
@@ -546,7 +487,6 @@ export class AdminSessionService {
     chainId: string,
     presentedJti: string,
     rememberMe: boolean,
-    sessionGeneration?: string,
   ): Promise<string> {
     const ttl = rememberMe ? REFRESH_TTL_REMEMBERED : REFRESH_TTL_DEFAULT;
     try {
@@ -558,9 +498,6 @@ export class AdminSessionService {
               admin_id: new Types.ObjectId(subject),
               chain_id: chainId,
               session_channel: channel,
-              ...(sessionGeneration
-                ? { session_generation: sessionGeneration }
-                : {}),
               current_jti: presentedJti,
               revoked_at: null,
               expires_at: this.refreshExpiry(ttl),
@@ -593,7 +530,6 @@ export class AdminSessionService {
     chainId: string,
     presentedJti: string,
     rememberMe: boolean,
-    sessionGeneration?: string,
   ): Promise<AdminSessionTokens> {
     const tokens = this.issueTokens(admin, {
       rememberMe,
@@ -611,9 +547,6 @@ export class AdminSessionService {
             chain_id: chainId,
             admin_id: new Types.ObjectId(subject),
             session_channel: channel,
-            ...(sessionGeneration
-              ? { session_generation: sessionGeneration }
-              : {}),
             revoked_at: null,
           },
           [

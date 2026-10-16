@@ -212,6 +212,35 @@ test("resolveAdminToken > given failed login > then throws and never echoes the 
   );
 });
 
+test("resolveAdminToken > given email and password > then logs in through POST /admin/login", async () => {
+  const calls = [];
+  const result = await resolveAdminToken({
+    env: {
+      ADMIN_EMAIL: "  ops@example.test  ",
+      ADMIN_PASSWORD: "super-secret-password",
+    },
+    apiUrl: "https://api.example.test",
+    fetchImpl: async (url, init) => {
+      calls.push({ url, init });
+      return {
+        ok: true,
+        status: 201,
+        json: async () => ({ token: "web-access-1" }),
+      };
+    },
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, "https://api.example.test/admin/login");
+  assert.equal(calls[0].init.method, "POST");
+  // A 307/308 would otherwise re-send the password to the redirect target.
+  assert.equal(calls[0].init.redirect, "error");
+  assert.deepEqual(JSON.parse(calls[0].init.body), {
+    email: "ops@example.test",
+    password: "super-secret-password",
+  });
+  assert.deepEqual(result, { token: "web-access-1", source: "login" });
+});
+
 test("resolveAdminToken > given env bearer > then does not call login", async () => {
   let called = false;
   const result = await resolveAdminToken({

@@ -96,7 +96,6 @@ Money-path concepts. Getting these wrong costs real money.
 
 ## delivery
 
-- **Security review packet — native admin session** — Reviewed native-admin session boundary, server write gate, refresh-token replay handling, and the remaining preview and device acceptance evidence. `knowledge/delivery/admin-native-session-review.md`
 - **Admin session origin gate** — /admin/session/* is origin-gated — verified live; a client sending no Origin is refused, which blocks any native admin client. `knowledge/delivery/admin-session-origin.md`
 - **App Store review** — iOS 1.0.4 is live and 1.0.7 (31) is in TestFlight with Sign in with Apple; the developer-information update is in flight, so check ASC agreements before submitting. `knowledge/delivery/app-store-review.md`
 - **CI workflows** — Native Depot CI gates, DevSecOps, GHCR image publish, and retired lanes. `knowledge/delivery/ci-workflows.md`

@@ -13,10 +13,6 @@ import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 
 import { requireAdminActor } from '../admin/activity/admin-activity.actor';
-import {
-  ADMIN_NATIVE_WRITE_CAPABILITIES,
-  AdminNativeWriteCapability,
-} from '../admin/admin-native-write-capability';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { Roles } from '../admin/roles.decorator';
 import { RolesGuard } from '../admin/roles.guard';
@@ -72,16 +68,9 @@ export class AdminAuthProviderAvailabilityController {
    * shows, and a wrong iOS value is a Guideline 4.8 exposure on a live listing.
    * The service refuses an illegal iOS result with 409 regardless of role — the
    * rail is not a permission, so no role can spend it.
-   *
-   * The capability declaration names this route as a candidate for the native
-   * admin app and opens nothing on its own; the approvals artifact is empty, so
-   * a native session is still refused.
    */
   @Patch()
   @Roles('superadmin')
-  @AdminNativeWriteCapability(
-    ADMIN_NATIVE_WRITE_CAPABILITIES.AUTH_PROVIDER_AVAILABILITY_WRITE,
-  )
   update(
     @Body(
       new ValidationPipe({

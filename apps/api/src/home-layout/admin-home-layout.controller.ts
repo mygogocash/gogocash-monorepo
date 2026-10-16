@@ -12,10 +12,6 @@ import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 
 import { requireAdminActor } from '../admin/activity/admin-activity.actor';
-import {
-  ADMIN_NATIVE_WRITE_CAPABILITIES,
-  AdminNativeWriteCapability,
-} from '../admin/admin-native-write-capability';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { Roles } from '../admin/roles.decorator';
 import { RolesGuard } from '../admin/roles.guard';
@@ -42,14 +38,9 @@ export class AdminHomeLayoutController {
    * decides which homepage modules a released binary draws, same blast
    * radius as the chrome overlay. The DTO refuses an unknown module id
    * with 400 regardless of role — the catalog is not a permission.
-   *
-   * The capability declaration names this route as a candidate for the
-   * native admin app and opens nothing on its own; the approvals artifact
-   * is empty, so a native session is still refused.
    */
   @Put()
   @Roles('superadmin')
-  @AdminNativeWriteCapability(ADMIN_NATIVE_WRITE_CAPABILITIES.HOME_LAYOUT_WRITE)
   replace(
     @Body(
       new ValidationPipe({

@@ -8,7 +8,7 @@
  * Required env (never paste values in chat):
  *   MONGO_URI
  *   GOGOCASH_ADMIN_ACCESS_TOKEN or ADMIN_JWT
- *     (ADMIN_EMAIL + ADMIN_PASSWORD is a native-login fallback)
+ *     (ADMIN_EMAIL + ADMIN_PASSWORD falls back to POST /admin/login)
  *   --apply also requires:
  *     CONFIRM_TIKTOK_SHOP_1525_CLEAR=tiktok-shop-1525-clear
  *     API_URL (no production default)

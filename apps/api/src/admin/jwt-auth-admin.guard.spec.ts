@@ -10,24 +10,14 @@ import {
   ADMIN_MCP_READ_NOT_ALLOWLISTED_CODE,
   ADMIN_MCP_WRITE_NOT_ALLOWLISTED_CODE,
   ADMIN_MCP_WRITES_DISABLED_CODE,
-  ADMIN_NATIVE_WRITE_NOT_APPROVED_CODE,
   ADMIN_WRITE_OPERATION_KEY,
   AuthAdminGuard,
 } from './jwt-auth-admin.guard';
-import {
-  ADMIN_NATIVE_SESSION_FLAG,
-  ADMIN_NATIVE_SESSION_GENERATION_FLAG,
-  ADMIN_NATIVE_WRITES_FLAG,
-} from './session/admin-native-session';
 import {
   ADMIN_MCP_SESSION_FLAG,
   ADMIN_MCP_SESSION_GENERATION_FLAG,
   ADMIN_MCP_WRITES_FLAG,
 } from './session/admin-mcp-session';
-import {
-  ADMIN_NATIVE_WRITE_CAPABILITIES_FLAG,
-  ADMIN_NATIVE_WRITE_CAPABILITY_KEY,
-} from './admin-native-write-capability';
 import { ADMIN_MCP_READ_KEY, ADMIN_MCP_WRITE_KEY } from './admin-mcp-write';
 
 function context(headers: Record<string, string>, method = 'GET') {
@@ -275,7 +265,7 @@ describe('AuthAdminGuard rejects refresh tokens presented as access tokens', () 
     );
   });
 
-  it('rejects an untyped token because old web and native bearers are indistinguishable', async () => {
+  it('rejects an untyped token because an old bearer states no channel', async () => {
     const { guard, jwt } = harness();
     const legacy = jwt.sign(
       { sub: ADMIN_ID, session_version: 0 },
@@ -308,7 +298,6 @@ describe('AuthAdminGuard session-channel write gate', () => {
       public?: boolean;
       readOperation?: boolean;
       writeOperation?: boolean;
-      nativeWriteCapability?: string;
       mcpWrite?: boolean;
       mcpRead?: boolean;
     } = {},
@@ -317,8 +306,6 @@ describe('AuthAdminGuard session-channel write gate', () => {
       getAllAndOverride: jest.fn((key: string) => {
         if (key === ADMIN_READ_OPERATION_KEY) return metadata.readOperation;
         if (key === ADMIN_WRITE_OPERATION_KEY) return metadata.writeOperation;
-        if (key === ADMIN_NATIVE_WRITE_CAPABILITY_KEY)
-          return metadata.nativeWriteCapability;
         if (key === ADMIN_MCP_WRITE_KEY) return metadata.mcpWrite;
         if (key === ADMIN_MCP_READ_KEY) return metadata.mcpRead;
         return metadata.public ?? false;
@@ -331,33 +318,22 @@ describe('AuthAdminGuard session-channel write gate', () => {
     );
   };
 
-  const claims = (
-    channel: 'web' | 'native' | 'mcp',
-  ): Record<string, unknown> => ({
+  const claims = (channel: 'web' | 'mcp'): Record<string, unknown> => ({
     sub: ADMIN_ID,
     typ: ADMIN_ACCESS_TOKEN_TYPE,
     session_channel: channel,
     session_version: 0,
-    ...(channel === 'native'
-      ? { session_generation: 'test-generation-1' }
-      : {}),
     ...(channel === 'mcp'
       ? { session_generation: 'test-mcp-generation-1' }
       : {}),
   });
 
   beforeEach(() => {
-    process.env[ADMIN_NATIVE_SESSION_FLAG] = 'true';
-    process.env[ADMIN_NATIVE_SESSION_GENERATION_FLAG] = 'test-generation-1';
     process.env[ADMIN_MCP_SESSION_FLAG] = 'true';
     process.env[ADMIN_MCP_SESSION_GENERATION_FLAG] = 'test-mcp-generation-1';
   });
 
   afterEach(() => {
-    delete process.env[ADMIN_NATIVE_SESSION_FLAG];
-    delete process.env[ADMIN_NATIVE_SESSION_GENERATION_FLAG];
-    delete process.env[ADMIN_NATIVE_WRITES_FLAG];
-    delete process.env[ADMIN_NATIVE_WRITE_CAPABILITIES_FLAG];
     delete process.env[ADMIN_MCP_SESSION_FLAG];
     delete process.env[ADMIN_MCP_SESSION_GENERATION_FLAG];
     delete process.env[ADMIN_MCP_WRITES_FLAG];
@@ -378,6 +354,40 @@ describe('AuthAdminGuard session-channel write gate', () => {
     }
   });
 
+  it('rejects a retired native-channel token even when every old native flag is set', async () => {
+    // The native admin app is gone, and its session channel with it. Literal
+    // names on purpose: the module that defined these flags no longer exists,
+    // and a leftover value in an environment must not revive the channel.
+    const retiredFlags = {
+      ADMIN_NATIVE_SESSION_ENABLED: 'true',
+      ADMIN_NATIVE_SESSION_GENERATION: 'retired-generation-1',
+      ADMIN_NATIVE_WRITES_ENABLED: 'true',
+      ADMIN_NATIVE_WRITE_CAPABILITIES: 'cashback.resolve',
+    };
+    Object.assign(process.env, retiredFlags);
+    try {
+      const guard = build({
+        sub: ADMIN_ID,
+        typ: ADMIN_ACCESS_TOKEN_TYPE,
+        session_channel: 'native',
+        session_version: 0,
+        session_generation: 'retired-generation-1',
+      });
+      for (const method of ['GET', 'POST']) {
+        const { ctx, req } = context(
+          { authorization: 'Bearer native' },
+          method,
+        );
+        await expect(guard.canActivate(ctx)).rejects.toBeInstanceOf(
+          UnauthorizedException,
+        );
+        expect(req.user).toBeUndefined();
+      }
+    } finally {
+      for (const name of Object.keys(retiredFlags)) delete process.env[name];
+    }
+  });
+
   it('rejects unknown typed tokens instead of treating them as legacy', async () => {
     const guard = build({
       sub: ADMIN_ID,
@@ -391,71 +401,15 @@ describe('AuthAdminGuard session-channel write gate', () => {
     );
   });
 
-  it('allows web mutations and native reads regardless of the native write flag', async () => {
+  it('allows web reads and mutations whatever the other channel flags say', async () => {
     const web = build(claims('web'));
-    const webPost = context({ authorization: 'Bearer web' }, 'POST');
-    await expect(web.canActivate(webPost.ctx)).resolves.toBe(true);
-
-    const native = build(claims('native'));
-    const nativeGet = context({ authorization: 'Bearer native' }, 'GET');
-    await expect(native.canActivate(nativeGet.ctx)).resolves.toBe(true);
-  });
-
-  it('rejects an already-issued native access token immediately when the session switch is off', async () => {
-    delete process.env[ADMIN_NATIVE_SESSION_FLAG];
-    const native = build(claims('native'));
-    const nativeGet = context({ authorization: 'Bearer native' }, 'GET');
-
-    await expect(native.canActivate(nativeGet.ctx)).rejects.toBeInstanceOf(
-      UnauthorizedException,
-    );
-  });
-
-  it('rejects a native access token from an earlier deployment generation', async () => {
-    process.env[ADMIN_NATIVE_SESSION_GENERATION_FLAG] = 'test-generation-2';
-    const native = build(claims('native'));
-    const nativeGet = context({ authorization: 'Bearer native' }, 'GET');
-
-    await expect(native.canActivate(nativeGet.ctx)).rejects.toBeInstanceOf(
-      UnauthorizedException,
-    );
-  });
-
-  it('blocks native mutations server-side with a stable error code', async () => {
-    const guard = build(claims('native'));
-    const { ctx } = context({ authorization: 'Bearer native' }, 'PATCH');
-
-    let caught: unknown;
-    try {
-      await guard.canActivate(ctx);
-    } catch (error) {
-      caught = error;
+    for (const method of ['GET', 'POST', 'PATCH', 'DELETE']) {
+      const { ctx, req } = context({ authorization: 'Bearer web' }, method);
+      await expect(web.canActivate(ctx)).resolves.toBe(true);
+      expect(req.user).toEqual(
+        expect.objectContaining({ sub: ADMIN_ID, session_channel: 'web' }),
+      );
     }
-
-    expect(caught).toBeInstanceOf(ForbiddenException);
-    expect((caught as ForbiddenException).getResponse()).toEqual(
-      expect.objectContaining({ code: 'ADMIN_NATIVE_WRITES_DISABLED' }),
-    );
-  });
-
-  it('does not let the global flag alone authorize a native mutation', async () => {
-    process.env[ADMIN_NATIVE_WRITES_FLAG] = 'true';
-    process.env[ADMIN_NATIVE_WRITE_CAPABILITIES_FLAG] = 'reward.create';
-    const guard = build(claims('native'), {
-      nativeWriteCapability: 'reward.create',
-    });
-    const { ctx } = context({ authorization: 'Bearer native' }, 'POST');
-
-    let caught: unknown;
-    try {
-      await guard.canActivate(ctx);
-    } catch (error) {
-      caught = error;
-    }
-    expect(caught).toBeInstanceOf(ForbiddenException);
-    expect((caught as ForbiddenException).getResponse()).toEqual(
-      expect.objectContaining({ code: ADMIN_NATIVE_WRITE_NOT_APPROVED_CODE }),
-    );
   });
 
   it('allows MCP reads and blocks MCP writes while the write flag is off', async () => {
@@ -530,9 +484,9 @@ describe('AuthAdminGuard session-channel write gate', () => {
     },
   );
 
-  it('blocks a native GET declared as a write while native writes are disabled', async () => {
-    const guard = build(claims('native'), { writeOperation: true });
-    const { ctx } = context({ authorization: 'Bearer native' }, 'GET');
+  it('blocks an MCP GET declared as a write while MCP writes are disabled', async () => {
+    const guard = build(claims('mcp'), { mcpRead: true, writeOperation: true });
+    const { ctx } = context({ authorization: 'Bearer mcp' }, 'GET');
 
     await expect(guard.canActivate(ctx)).rejects.toBeInstanceOf(
       ForbiddenException,
@@ -540,11 +494,12 @@ describe('AuthAdminGuard session-channel write gate', () => {
   });
 
   it('lets semantic write metadata win over a conflicting read declaration', async () => {
-    const guard = build(claims('native'), {
+    const guard = build(claims('mcp'), {
+      mcpRead: true,
       readOperation: true,
       writeOperation: true,
     });
-    const { ctx } = context({ authorization: 'Bearer native' }, 'GET');
+    const { ctx } = context({ authorization: 'Bearer mcp' }, 'GET');
 
     await expect(guard.canActivate(ctx)).rejects.toBeInstanceOf(
       ForbiddenException,

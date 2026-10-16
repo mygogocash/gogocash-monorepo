@@ -69,8 +69,8 @@ export class WalletAdjustDto {
 /**
  * Approve or reject one pending "Extra cashback" request.
  *
- * Field names mirror `resolveCashbackRequest` in the web admin and
- * admin-native, so both clients rewire with no shape change.
+ * Field names mirror `resolveCashbackRequest` in the web admin, so the client
+ * rewires with no shape change.
  *
  * Deliberately NARROWER than a general status edit: there is no target-status
  * field. Approve means exactly `pending -> approved` on an Extra cashback row,

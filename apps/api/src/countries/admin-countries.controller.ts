@@ -11,10 +11,6 @@ import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 
 import { requireAdminActor } from '../admin/activity/admin-activity.actor';
-import {
-  ADMIN_NATIVE_WRITE_CAPABILITIES,
-  AdminNativeWriteCapability,
-} from '../admin/admin-native-write-capability';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { Roles } from '../admin/roles.decorator';
 import { RolesGuard } from '../admin/roles.guard';
@@ -39,12 +35,9 @@ export class AdminCountriesController {
    * Insert one country identity row. Superadmin because a new iso2 shows
    * up in the cockpit immediately. Launch/brake stay on market_availability
    * (unknown = not launched). Does not add GCash or a locale pack.
-   *
-   * Native capability is declared and unapproved.
    */
   @Post()
   @Roles('superadmin')
-  @AdminNativeWriteCapability(ADMIN_NATIVE_WRITE_CAPABILITIES.COUNTRY_CREATE)
   create(
     @Body(
       new ValidationPipe({

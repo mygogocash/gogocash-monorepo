@@ -5,10 +5,6 @@ import { validate } from 'class-validator';
 
 import { COMPILED_DEFAULT_HOME_LAYOUT } from '@gogocash/contracts';
 
-import {
-  ADMIN_NATIVE_WRITE_CAPABILITIES,
-  ADMIN_NATIVE_WRITE_CAPABILITY_KEY,
-} from '../admin/admin-native-write-capability';
 import { ROLES_KEY } from '../admin/roles.decorator';
 import { AdminHomeLayoutController } from './admin-home-layout.controller';
 import { ReplaceHomeLayoutDto } from './dto/replace-home-layout.dto';
@@ -21,14 +17,6 @@ const rolesOn = (method: string): string[] | undefined =>
     ] as object,
   );
 
-const capabilityOn = (method: string): unknown =>
-  Reflect.getMetadata(
-    ADMIN_NATIVE_WRITE_CAPABILITY_KEY,
-    AdminHomeLayoutController.prototype[
-      method as keyof AdminHomeLayoutController
-    ] as object,
-  );
-
 describe('AdminHomeLayoutController contract', () => {
   it('requires superadmin to replace the layout', () => {
     expect(rolesOn('replace')).toContain('superadmin');
@@ -36,16 +24,6 @@ describe('AdminHomeLayoutController contract', () => {
 
   it('allows the read-only viewer role to read the layout', () => {
     expect(rolesOn('read')).toContain('viewer');
-  });
-
-  it('declares the native write capability on the write', () => {
-    expect(capabilityOn('replace')).toBe(
-      ADMIN_NATIVE_WRITE_CAPABILITIES.HOME_LAYOUT_WRITE,
-    );
-  });
-
-  it('leaves the read undeclared, so it never widens the native surface', () => {
-    expect(capabilityOn('read')).toBeUndefined();
   });
 
   it('rejects a module this build does not know', async () => {

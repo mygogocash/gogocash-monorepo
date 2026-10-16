@@ -20,7 +20,7 @@ function ctx(refresh: () => Promise<never> | Promise<unknown>) {
   };
   const controller = new AdminSessionController(
     { refresh, revoke: jest.fn() } as unknown as AdminSessionService,
-    // Cookie routes never touch UserAdminService; only native/login does.
+    // Cookie routes never touch UserAdminService; only mcp/exchange does.
     {} as unknown as UserAdminService,
   );
   const request = {
@@ -218,7 +218,7 @@ describe('AdminSessionController BFF logout', () => {
         request({
           user: {
             sub: '507f1f77bcf86cd799439011',
-            session_channel: 'native',
+            session_channel: 'mcp',
             session_version: 3,
           },
         }),

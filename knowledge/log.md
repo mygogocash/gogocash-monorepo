@@ -8,6 +8,12 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-10-16** — Retired `delivery/admin-native-session-review` along with
+  the API's native admin session support. The `/admin/session/native/*`
+  routes and every `ADMIN_NATIVE_*` flag are gone;
+  [kill-switches](./delivery/kill-switches.md) keeps one "leftover" row so an
+  operator knows a stale Railway value does nothing.
+
 - **2026-09-25** — [auth-providers](./identity/auth-providers.md): Profile
   linking now refuses a Firebase login that another account holds in **any**
   of `id_firebase` / `id_google` / `id_facebook` / `id_password`, not only the

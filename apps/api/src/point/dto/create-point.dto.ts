@@ -19,8 +19,8 @@ export class CreatePointDto {}
 
 /**
  * Admin points grant. Field names mirror the Next.js mock this replaces
- * (apps/admin mockApiCore point/admin-create-point), so the web form and the
- * native screen rewire with no shape change.
+ * (apps/admin mockApiCore point/admin-create-point), so the web form rewires
+ * with no shape change.
  *
  * Deliberately NARROWER than the mock:
  *   - `point_amount` must be a WHOLE number. A point has no minor unit and the

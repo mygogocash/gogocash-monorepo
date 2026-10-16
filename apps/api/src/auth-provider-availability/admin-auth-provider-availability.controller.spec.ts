@@ -3,10 +3,6 @@ import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 
-import {
-  ADMIN_NATIVE_WRITE_CAPABILITIES,
-  ADMIN_NATIVE_WRITE_CAPABILITY_KEY,
-} from '../admin/admin-native-write-capability';
 import { ROLES_KEY } from '../admin/roles.decorator';
 import { AdminAuthProviderAvailabilityController } from './admin-auth-provider-availability.controller';
 import { UpdateAuthProviderAvailabilityDto } from './dto/update-auth-provider-availability.dto';
@@ -14,14 +10,6 @@ import { UpdateAuthProviderAvailabilityDto } from './dto/update-auth-provider-av
 const rolesOn = (method: string): string[] | undefined =>
   Reflect.getMetadata(
     ROLES_KEY,
-    AdminAuthProviderAvailabilityController.prototype[
-      method as keyof AdminAuthProviderAvailabilityController
-    ] as object,
-  );
-
-const capabilityOn = (method: string): unknown =>
-  Reflect.getMetadata(
-    ADMIN_NATIVE_WRITE_CAPABILITY_KEY,
     AdminAuthProviderAvailabilityController.prototype[
       method as keyof AdminAuthProviderAvailabilityController
     ] as object,
@@ -41,22 +29,6 @@ describe('AdminAuthProviderAvailabilityController contract', () => {
   /** Reading the matrix reveals no secret, so it stays at the read tier. */
   it('allows the read-only viewer role to read the matrix', () => {
     expect(rolesOn('read')).toContain('viewer');
-  });
-
-  /**
-   * Declaring names the route as a CANDIDATE for the native admin app. It is
-   * inert until an approval is committed AND the environment allowlists it —
-   * `ADMIN_NATIVE_WRITE_APPROVALS` is still empty, so a native session is
-   * refused today. See admin-native-write-declarations.spec.ts.
-   */
-  it('declares the native write capability on the write', () => {
-    expect(capabilityOn('update')).toBe(
-      ADMIN_NATIVE_WRITE_CAPABILITIES.AUTH_PROVIDER_AVAILABILITY_WRITE,
-    );
-  });
-
-  it('leaves the read undeclared, so it never widens the native surface', () => {
-    expect(capabilityOn('read')).toBeUndefined();
   });
 
   it('rejects a provider this build does not know', async () => {

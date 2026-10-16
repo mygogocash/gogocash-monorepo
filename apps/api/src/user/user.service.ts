@@ -293,7 +293,6 @@ function validateCanonicalSelfEditableFields(
  * The list is what the consumers actually read, verified per surface:
  * - apps/admin UsersTable: _id, username, email, address (wallet line), market
  * - apps/admin global search: _id, username, email
- * - apps/admin-native UsersScreen: _id, username, email
  * - the PDPA read-audit (`recordAdminRead` -> subject ids): _id
  *
  * Inclusion-style on purpose: a field added to the schema later stays OFF this

@@ -10,8 +10,9 @@ import path from 'node:path';
  * incident. A switch that is not in that table is not reachable under pressure —
  * it exists only for whoever wrote it, and only while they remember it.
  *
- * This was not hypothetical. `ADMIN_NATIVE_SESSION_ENABLED` gates two admin
- * auth endpoints and was absent from the table for its entire life;
+ * This was not hypothetical. The since-retired native admin session switch
+ * gated two admin auth endpoints and was absent from the table for most of its
+ * life;
  * `REFERRAL_BONUS_ENABLED` and `STUCK_RESERVATION_AUTOCLEAR_ENABLED` both
  * describe themselves as "kill switch" in their own doc comments and were
  * absent too. Nothing caught it, because nothing was looking.
@@ -95,7 +96,6 @@ describe('kill-switch inventory', () => {
     // A regex that matches nothing would make every assertion below trivially
     // true. Anchor on switches that must always exist.
     expect(flags).toContain('WITHDRAWALS_ENABLED');
-    expect(flags).toContain('ADMIN_NATIVE_SESSION_ENABLED');
     expect(flags).toContain('ADMIN_MCP_SESSION_ENABLED');
     expect(flags).toContain('ADMIN_MCP_WRITES_ENABLED');
     expect(flags.length).toBeGreaterThan(10);

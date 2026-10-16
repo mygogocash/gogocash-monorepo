@@ -2190,33 +2190,14 @@ test('.easignore excludes the generated native projects', () => {
   }
 });
 
-test('production config never enables the native admin session', () => {
-  // The native admin session is fail-closed in code: `isAdminNativeSessionEnabled`
-  // requires ADMIN_NATIVE_SESSION_ENABLED to be exactly 'true' AND a valid
-  // ADMIN_NATIVE_SESSION_GENERATION. There is no environment check behind it,
-  // because apps/api has no notion of "am I production" at all — so the only thing
-  // standing between a native admin build and the production API is those two
-  // variables never being set there.
-  //
-  // That makes their absence a contract worth asserting rather than a habit worth
-  // trusting. The failure it catches: somebody adds the pair to the production
-  // template while chasing a preview problem, and leaves it in.
+test('production config never enables the admin MCP session', () => {
+  // The admin MCP session is fail-closed in code: `isAdminMcpSessionEnabled`
+  // requires ADMIN_MCP_SESSION_ENABLED to be exactly 'true' AND a valid
+  // ADMIN_MCP_SESSION_GENERATION. There is no environment check behind it,
+  // because apps/api has no notion of "am I production" at all, so the only
+  // thing keeping it off production is those variables never being set there.
   //
   // KEY NAMES ONLY. No value is read, printed, or asserted on.
-  const nativeKeys = [
-    ...read('.env.railway.production.example').matchAll(
-      /^(ADMIN_NATIVE_[A-Z0-9_]*)=/gm,
-    ),
-  ].map((match) => match[1]);
-  assert.deepEqual(
-    nativeKeys,
-    [],
-    'the production env template must declare no ADMIN_NATIVE_* key: setting ' +
-      'ADMIN_NATIVE_SESSION_ENABLED=true with a valid generation would let a ' +
-      'native admin build sign in against production. Enabling that is a ' +
-      'deliberate decision with a security review, not a template edit.',
-  );
-
   const mcpKeys = [
     ...read('.env.railway.production.example').matchAll(
       /^(ADMIN_MCP_[A-Z0-9_]*)=/gm,
@@ -2228,14 +2209,27 @@ test('production config never enables the native admin session', () => {
     'the production env template must declare no ADMIN_MCP_* key. Preview-only ' +
       'until a security review names production Access + DNS.',
   );
+});
 
-  // The same pair in the DEV template is expected and correct — that is how the
-  // preview lane runs. Asserting it survives keeps this test honest: if the dev
-  // template lost them, the test above would still pass while the guard had
-  // quietly stopped describing anything real.
-  assert.match(
-    read('apps/api/.env.example'),
-    /ADMIN_NATIVE_SESSION_ENABLED=/,
-    'apps/api/.env.example should still document the native session switch',
-  );
+test('no env template declares the retired ADMIN_NATIVE_* flags', () => {
+  // The native admin app and its API session channel were removed on
+  // 2026-10-16. Nothing reads these keys any more, so a template that still
+  // declares one documents a switch that does not exist, and invites someone
+  // to "turn it back on". KEY NAMES ONLY.
+  for (const rel of [
+    '.env.railway.production.example',
+    '.env.e2e.example',
+    'apps/api/.env.example',
+    'apps/admin/.env.example',
+    'apps/app/.env.example',
+  ]) {
+    const nativeKeys = [
+      ...read(rel).matchAll(/^(ADMIN_NATIVE_[A-Z0-9_]*)=/gm),
+    ].map((match) => match[1]);
+    assert.deepEqual(
+      nativeKeys,
+      [],
+      `${rel} still declares retired native admin keys`,
+    );
+  }
 });

@@ -3,10 +3,6 @@ import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 
-import {
-  ADMIN_NATIVE_WRITE_CAPABILITIES,
-  ADMIN_NATIVE_WRITE_CAPABILITY_KEY,
-} from '../admin/admin-native-write-capability';
 import { ROLES_KEY } from '../admin/roles.decorator';
 import { AdminCountriesController } from './admin-countries.controller';
 import { CreateCountryDto } from './dto/create-country.dto';
@@ -19,14 +15,6 @@ const rolesOn = (method: string): string[] | undefined =>
     ] as object,
   );
 
-const capabilityOn = (method: string): unknown =>
-  Reflect.getMetadata(
-    ADMIN_NATIVE_WRITE_CAPABILITY_KEY,
-    AdminCountriesController.prototype[
-      method as keyof AdminCountriesController
-    ] as object,
-  );
-
 describe('AdminCountriesController contract', () => {
   it('requires superadmin to create a country', () => {
     expect(rolesOn('create')).toContain('superadmin');
@@ -34,12 +22,6 @@ describe('AdminCountriesController contract', () => {
 
   it('allows the read-only viewer role to list countries', () => {
     expect(rolesOn('list')).toContain('viewer');
-  });
-
-  it('declares the native write capability on create', () => {
-    expect(capabilityOn('create')).toBe(
-      ADMIN_NATIVE_WRITE_CAPABILITIES.COUNTRY_CREATE,
-    );
   });
 
   it('rejects GCash as a payout rail', async () => {

@@ -6,8 +6,8 @@ import { IsString, MaxLength, MinLength } from 'class-validator';
  * Access OAuth proves who is at the keyboard. This flag is the API kill
  * switch for exchanging that Access JWT into a short-lived admin access
  * token. Disabled unless ADMIN_MCP_SESSION_ENABLED is exactly "true" AND
- * ADMIN_MCP_SESSION_GENERATION is a valid non-empty generation — same idiom
- * as native admin sessions.
+ * ADMIN_MCP_SESSION_GENERATION is a valid non-empty generation. Rotating the
+ * generation invalidates every MCP token minted under the old one.
  *
  * The Worker never receives JWT_ADMIN_SECRET. Tokens are minted here only.
  */

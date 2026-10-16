@@ -11,10 +11,6 @@ import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 
 import { requireAdminActor } from '../admin/activity/admin-activity.actor';
-import {
-  ADMIN_NATIVE_WRITE_CAPABILITIES,
-  AdminNativeWriteCapability,
-} from '../admin/admin-native-write-capability';
 import { AdminMcpRead } from '../admin/admin-mcp-write';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { Roles } from '../admin/roles.decorator';
@@ -55,16 +51,9 @@ export class AdminMarketAvailabilityController {
    * withdrawal request that market can file. The service refuses to close the
    * home market with 409 regardless of role — that invariant is not a
    * permission, so no role can spend it.
-   *
-   * The capability declaration names this route as a candidate for the native
-   * admin app and opens nothing on its own; the approvals artifact is empty, so
-   * a native session is still refused.
    */
   @Patch()
   @Roles('superadmin')
-  @AdminNativeWriteCapability(
-    ADMIN_NATIVE_WRITE_CAPABILITIES.MARKET_AVAILABILITY_WRITE,
-  )
   update(
     @Body(
       new ValidationPipe({

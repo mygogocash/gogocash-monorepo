@@ -15,10 +15,6 @@ import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 
 import { requireAdminActor } from '../admin/activity/admin-activity.actor';
-import {
-  ADMIN_NATIVE_WRITE_CAPABILITIES,
-  AdminNativeWriteCapability,
-} from '../admin/admin-native-write-capability';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { Roles } from '../admin/roles.decorator';
 import { RolesGuard } from '../admin/roles.guard';
@@ -57,9 +53,6 @@ export class AdminProductAccessController {
 
   @Patch(':product')
   @Roles('superadmin')
-  @AdminNativeWriteCapability(
-    ADMIN_NATIVE_WRITE_CAPABILITIES.PRODUCT_ACCESS_WRITE,
-  )
   setMode(
     @Param('product') product: string,
     @Body(writePipe) body: UpdateProductAccessModeDto,
@@ -74,9 +67,6 @@ export class AdminProductAccessController {
 
   @Post(':product/grants')
   @Roles('superadmin')
-  @AdminNativeWriteCapability(
-    ADMIN_NATIVE_WRITE_CAPABILITIES.PRODUCT_ACCESS_WRITE,
-  )
   addGrant(
     @Param('product') product: string,
     @Body(writePipe) body: AddProductAccessGrantDto,
@@ -91,9 +81,6 @@ export class AdminProductAccessController {
 
   @Delete(':product/grants/:userId')
   @Roles('superadmin')
-  @AdminNativeWriteCapability(
-    ADMIN_NATIVE_WRITE_CAPABILITIES.PRODUCT_ACCESS_WRITE,
-  )
   async removeGrant(
     @Param('product') product: string,
     @Param('userId') userId: string,

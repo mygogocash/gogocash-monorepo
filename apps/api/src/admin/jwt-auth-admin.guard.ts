@@ -17,31 +17,18 @@ import { USER_ADMIN_COLLECTION } from './user-admin/schemas/user-admin.schema';
 import {
   ADMIN_ACCESS_TOKEN_TYPE,
   ADMIN_MCP_SESSION_CHANNEL,
-  ADMIN_NATIVE_SESSION_CHANNEL,
   ADMIN_WEB_SESSION_CHANNEL,
   type AdminSessionChannel,
 } from './session/admin-session.service';
-import {
-  adminNativeSessionGeneration,
-  isAdminNativeSessionEnabled,
-  isAdminNativeWritesEnabled,
-} from './session/admin-native-session';
 import {
   adminMcpSessionGeneration,
   isAdminMcpSessionEnabled,
   isAdminMcpWritesEnabled,
 } from './session/admin-mcp-session';
-import {
-  ADMIN_NATIVE_WRITE_CAPABILITY_KEY,
-  isAdminNativeWriteCapabilityApproved,
-} from './admin-native-write-capability';
 import { ADMIN_MCP_READ_KEY, ADMIN_MCP_WRITE_KEY } from './admin-mcp-write';
 
 export const ADMIN_READ_OPERATION_KEY = 'admin_read_operation';
 export const ADMIN_WRITE_OPERATION_KEY = 'admin_write_operation';
-const ADMIN_NATIVE_WRITES_DISABLED_CODE = 'ADMIN_NATIVE_WRITES_DISABLED';
-export const ADMIN_NATIVE_WRITE_NOT_APPROVED_CODE =
-  'ADMIN_NATIVE_WRITE_NOT_APPROVED';
 export const ADMIN_MCP_WRITES_DISABLED_CODE = 'ADMIN_MCP_WRITES_DISABLED';
 export const ADMIN_MCP_WRITE_NOT_ALLOWLISTED_CODE =
   'ADMIN_MCP_WRITE_NOT_ALLOWLISTED';
@@ -114,19 +101,19 @@ export class AuthAdminGuard implements CanActivate {
       );
     }
 
-    // Only the explicit access-token type may authorize a request. Older web
-    // and native bearers are indistinguishable because neither states a type or
-    // channel; accepting either as "legacy web" would preserve a native-session
-    // kill-switch bypass. The one-time migration cost is an admin re-login.
+    // Only the explicit access-token type may authorize a request. Older
+    // bearers state neither a type nor a channel, so they cannot be told apart
+    // from credentials minted for a retired client. The one-time migration
+    // cost is an admin re-login.
     if (decoded.typ !== ADMIN_ACCESS_TOKEN_TYPE) {
       throw new UnauthorizedException(
         'Your admin session is no longer valid. Please sign in again.',
       );
     }
 
+    // Any other channel is refused, including the retired `native` one.
     if (
       decoded.session_channel !== ADMIN_WEB_SESSION_CHANNEL &&
-      decoded.session_channel !== ADMIN_NATIVE_SESSION_CHANNEL &&
       decoded.session_channel !== ADMIN_MCP_SESSION_CHANNEL
     ) {
       throw new UnauthorizedException(
@@ -134,19 +121,6 @@ export class AuthAdminGuard implements CanActivate {
       );
     }
     const sessionChannel: AdminSessionChannel = decoded.session_channel;
-
-    if (sessionChannel === ADMIN_NATIVE_SESSION_CHANNEL) {
-      const generation = adminNativeSessionGeneration();
-      if (
-        !isAdminNativeSessionEnabled() ||
-        typeof decoded.session_generation !== 'string' ||
-        decoded.session_generation !== generation
-      ) {
-        throw new UnauthorizedException(
-          'Native admin sessions are currently disabled or expired.',
-        );
-      }
-    }
 
     if (sessionChannel === ADMIN_MCP_SESSION_CHANNEL) {
       const generation = adminMcpSessionGeneration();
@@ -280,33 +254,6 @@ export class AuthAdminGuard implements CanActivate {
           statusCode: 403,
           code: ADMIN_MCP_READ_NOT_ALLOWLISTED_CODE,
           message: 'This admin MCP read is not allowlisted.',
-        });
-      }
-    }
-
-    if (
-      sessionChannel === ADMIN_NATIVE_SESSION_CHANNEL &&
-      !readOnly &&
-      !isAdminNativeWritesEnabled()
-    ) {
-      throw new ForbiddenException({
-        statusCode: 403,
-        code: ADMIN_NATIVE_WRITES_DISABLED_CODE,
-        message: 'Native admin writes are currently disabled.',
-      });
-    }
-
-    if (sessionChannel === ADMIN_NATIVE_SESSION_CHANNEL && !readOnly) {
-      const capability = this.reflector.getAllAndOverride<string>(
-        ADMIN_NATIVE_WRITE_CAPABILITY_KEY,
-        [context.getHandler(), context.getClass()],
-      );
-      if (!isAdminNativeWriteCapabilityApproved(capability)) {
-        throw new ForbiddenException({
-          statusCode: 403,
-          code: ADMIN_NATIVE_WRITE_NOT_APPROVED_CODE,
-          message:
-            'This native admin write has not been approved for this environment.',
         });
       }
     }

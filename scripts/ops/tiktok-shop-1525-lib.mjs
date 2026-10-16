@@ -237,22 +237,26 @@ export async function resolveAdminToken({ env, apiUrl, fetchImpl }) {
   const password = env.ADMIN_PASSWORD?.trim();
   if (!email || !password) return { token: null, source: "missing" };
 
-  const res = await fetchImpl(`${apiUrl}/admin/session/native/login`, {
+  // The web admin login returns a typed web access token in the body. Its
+  // refresh cookie is ignored here; the token lives only in this process.
+  // redirect: "error" so a 307/308 cannot re-send the password elsewhere.
+  const res = await fetchImpl(`${apiUrl}/admin/login`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ email, password }),
+    redirect: "error",
   });
   if (!res.ok) {
     throw new TiktokShop1525Error(
       "ADMIN_LOGIN_FAILED",
-      `admin native login failed (${res.status}).`,
+      `admin login failed (${res.status}).`,
     );
   }
   const body = await res.json();
   if (typeof body?.token !== "string" || !body.token.trim()) {
     throw new TiktokShop1525Error(
       "ADMIN_LOGIN_NO_TOKEN",
-      "admin native login returned no token.",
+      "admin login returned no token.",
     );
   }
   return { token: body.token, source: "login" };

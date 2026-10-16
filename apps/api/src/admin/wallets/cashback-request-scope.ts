@@ -65,10 +65,9 @@ export function requireCashbackRequestConversionId(raw: unknown): number {
 }
 
 /**
- * Exact literals only. Both callers (the web admin and admin-native) send a
- * typed `"approve" | "reject"` union, so tolerating case or padding buys
- * nothing and would let a mistyped value through the second gate behind the
- * global ValidationPipe.
+ * Exact literals only. The web admin sends a typed `"approve" | "reject"`
+ * union, so tolerating case or padding buys nothing and would let a mistyped
+ * value through the second gate behind the global ValidationPipe.
  */
 export function requireCashbackRequestAction(
   raw: unknown,

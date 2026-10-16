@@ -3,10 +3,6 @@ import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 
-import {
-  ADMIN_NATIVE_WRITE_CAPABILITIES,
-  ADMIN_NATIVE_WRITE_CAPABILITY_KEY,
-} from '../admin/admin-native-write-capability';
 import { ROLES_KEY } from '../admin/roles.decorator';
 import { AdminAppChromeController } from './admin-app-chrome.controller';
 import { UpdateAppChromeDto } from './dto/update-app-chrome.dto';
@@ -19,14 +15,6 @@ const rolesOn = (method: string): string[] | undefined =>
     ] as object,
   );
 
-const capabilityOn = (method: string): unknown =>
-  Reflect.getMetadata(
-    ADMIN_NATIVE_WRITE_CAPABILITY_KEY,
-    AdminAppChromeController.prototype[
-      method as keyof AdminAppChromeController
-    ] as object,
-  );
-
 describe('AdminAppChromeController contract', () => {
   it('requires superadmin to change the chrome', () => {
     expect(rolesOn('update')).toContain('superadmin');
@@ -34,16 +22,6 @@ describe('AdminAppChromeController contract', () => {
 
   it('allows the read-only viewer role to read the chrome', () => {
     expect(rolesOn('read')).toContain('viewer');
-  });
-
-  it('declares the native write capability on the write', () => {
-    expect(capabilityOn('update')).toBe(
-      ADMIN_NATIVE_WRITE_CAPABILITIES.APP_CHROME_WRITE,
-    );
-  });
-
-  it('leaves the read undeclared, so it never widens the native surface', () => {
-    expect(capabilityOn('read')).toBeUndefined();
   });
 
   it('rejects a destination this build does not know', async () => {

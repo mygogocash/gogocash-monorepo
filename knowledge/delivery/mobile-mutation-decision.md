@@ -145,7 +145,8 @@ If you take the split, two things should ship with it rather than after:
 
 ## Related
 
-- [admin-native-session-review](./admin-native-session-review.md) — the separate
-  security gate, which asks only about preview
+- `knowledge/delivery/admin-native-session-review.md` — the separate security
+  gate, which asked only about preview (removed with the API's native session
+  support on 2026-10-16; see git history)
 - `apps/admin-native/src/migration/screenRegistry.ts` — the 12 entries, each
   naming the component it renders

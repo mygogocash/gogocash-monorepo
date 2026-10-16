@@ -13,10 +13,6 @@ import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 
 import { requireAdminActor } from '../admin/activity/admin-activity.actor';
-import {
-  ADMIN_NATIVE_WRITE_CAPABILITIES,
-  AdminNativeWriteCapability,
-} from '../admin/admin-native-write-capability';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { Roles } from '../admin/roles.decorator';
 import { RolesGuard } from '../admin/roles.guard';
@@ -54,9 +50,6 @@ export class AdminSupportInboxController {
 
   @Post(':threadId/link')
   @Roles('support')
-  @AdminNativeWriteCapability(
-    ADMIN_NATIVE_WRITE_CAPABILITIES.SUPPORT_INBOX_SEND,
-  )
   link(
     @Param('threadId') threadId: string,
     @Body(writePipe) body: LinkSupportThreadDto,
@@ -66,9 +59,6 @@ export class AdminSupportInboxController {
 
   @Post(':threadId/send')
   @Roles('support')
-  @AdminNativeWriteCapability(
-    ADMIN_NATIVE_WRITE_CAPABILITIES.SUPPORT_INBOX_SEND,
-  )
   send(
     @Param('threadId') threadId: string,
     @Body(writePipe) body: SendSupportReplyDto,

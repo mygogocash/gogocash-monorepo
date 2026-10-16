@@ -13,7 +13,6 @@ import {
   type AdminSessionChannel,
   isAdminRefreshReuseDetectionEnabled,
 } from './admin-session.service';
-import { ADMIN_NATIVE_SESSION_GENERATION_FLAG } from './admin-native-session';
 import { ADMIN_MCP_SESSION_GENERATION_FLAG } from './admin-mcp-session';
 
 const SECRET = 'test-only-admin-secret-not-a-real-credential';
@@ -38,7 +37,6 @@ type Chain = {
   admin_id: string;
   chain_id: string;
   session_channel: AdminSessionChannel;
-  session_generation?: string;
   current_jti: string;
   revoked_at: Date | null;
   expires_at?: Date;
@@ -55,7 +53,6 @@ function chainStore(seed: Chain[] = []) {
     chain_id: string;
     admin_id?: unknown;
     session_channel?: AdminSessionChannel;
-    session_generation?: string;
     revoked_at?: null;
   };
   const matches = (row: Chain, filter: ChainFilter) =>
@@ -63,8 +60,6 @@ function chainStore(seed: Chain[] = []) {
       String(row.admin_id) === String(filter.admin_id)) &&
     (filter.session_channel === undefined ||
       row.session_channel === filter.session_channel) &&
-    (filter.session_generation === undefined ||
-      row.session_generation === filter.session_generation) &&
     (filter.revoked_at === undefined || row.revoked_at === filter.revoked_at);
   const create = jest.fn(async (doc: Chain) => {
     if (rows.has(doc.chain_id)) {
@@ -192,26 +187,17 @@ const decode = (token: string) =>
 
 describe('AdminSessionService', () => {
   let previousSecret: string | undefined;
-  let previousNativeGeneration: string | undefined;
   let previousMcpGeneration: string | undefined;
 
   beforeAll(() => {
     previousSecret = process.env.JWT_ADMIN_SECRET;
-    previousNativeGeneration =
-      process.env[ADMIN_NATIVE_SESSION_GENERATION_FLAG];
     previousMcpGeneration = process.env[ADMIN_MCP_SESSION_GENERATION_FLAG];
     process.env.JWT_ADMIN_SECRET = SECRET;
-    process.env[ADMIN_NATIVE_SESSION_GENERATION_FLAG] = 'test-generation-1';
     process.env[ADMIN_MCP_SESSION_GENERATION_FLAG] = 'test-mcp-generation-1';
   });
   afterAll(() => {
     if (previousSecret === undefined) delete process.env.JWT_ADMIN_SECRET;
     else process.env.JWT_ADMIN_SECRET = previousSecret;
-    if (previousNativeGeneration === undefined)
-      delete process.env[ADMIN_NATIVE_SESSION_GENERATION_FLAG];
-    else
-      process.env[ADMIN_NATIVE_SESSION_GENERATION_FLAG] =
-        previousNativeGeneration;
     if (previousMcpGeneration === undefined)
       delete process.env[ADMIN_MCP_SESSION_GENERATION_FLAG];
     else process.env[ADMIN_MCP_SESSION_GENERATION_FLAG] = previousMcpGeneration;
@@ -221,34 +207,25 @@ describe('AdminSessionService', () => {
   });
 
   describe('token contract', () => {
-    it.each<AdminSessionChannel>(['web', 'native'])(
-      'signs access and refresh tokens as %s sessions',
-      async (channel) => {
-        const { service } = makeService();
-        const tokens = await service.startSession(ADMIN, { channel });
+    it('signs access and refresh tokens as web sessions', async () => {
+      const { service } = makeService();
+      const tokens = await service.startSession(ADMIN, { channel: 'web' });
 
-        expect(decode(tokens.accessToken)).toEqual(
-          expect.objectContaining({
-            typ: ADMIN_ACCESS_TOKEN_TYPE,
-            session_channel: channel,
-          }),
-        );
-        expect(decode(tokens.refreshToken)).toEqual(
-          expect.objectContaining({
-            typ: ADMIN_REFRESH_TOKEN_TYPE,
-            session_channel: channel,
-          }),
-        );
-        if (channel === 'native') {
-          expect(decode(tokens.accessToken).session_generation).toBe(
-            'test-generation-1',
-          );
-          expect(decode(tokens.refreshToken).session_generation).toBe(
-            'test-generation-1',
-          );
-        }
-      },
-    );
+      expect(decode(tokens.accessToken)).toEqual(
+        expect.objectContaining({
+          typ: ADMIN_ACCESS_TOKEN_TYPE,
+          session_channel: 'web',
+        }),
+      );
+      expect(decode(tokens.refreshToken)).toEqual(
+        expect.objectContaining({
+          typ: ADMIN_REFRESH_TOKEN_TYPE,
+          session_channel: 'web',
+        }),
+      );
+      expect(decode(tokens.accessToken).session_generation).toBeUndefined();
+      expect(decode(tokens.refreshToken).session_generation).toBeUndefined();
+    });
 
     it('keeps the access token short lived', async () => {
       const { service } = makeService();
@@ -296,13 +273,32 @@ describe('AdminSessionService', () => {
       expect(decode(next.accessToken).session_channel).toBe('web');
     });
 
-    it('rejects a web refresh token at the native endpoint', async () => {
-      const { service } = makeService();
-      const first = await service.startSession(ADMIN, { channel: 'web' });
+    it('refuses to rotate or revoke a refresh token from the retired native channel', async () => {
+      const { service, jwt, chains } = makeService();
+      const native = jwt.sign(
+        {
+          sub: ADMIN._id,
+          typ: ADMIN_REFRESH_TOKEN_TYPE,
+          session_channel: 'native',
+          session_version: ADMIN.session_version,
+          remember: false,
+          jti: 'retired-native-jti',
+          chain: 'retired-native-chain',
+          chain_persisted: true,
+          session_generation: 'retired-generation-1',
+        },
+        { secret: SECRET, expiresIn: '7d' },
+      );
 
-      await expect(
-        service.refresh(first.refreshToken, 'native'),
-      ).rejects.toBeInstanceOf(UnauthorizedException);
+      await expect(service.refresh(native, 'web')).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      await expect(service.revoke(native, 'web')).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      expect(chains.create).not.toHaveBeenCalled();
+      expect(chains.updateOne).not.toHaveBeenCalled();
+      expect(chains.findOneAndUpdate).not.toHaveBeenCalled();
     });
 
     it('requires reauthentication for a channel-less legacy refresh token', async () => {
@@ -461,31 +457,6 @@ describe('AdminSessionService', () => {
         UnauthorizedException,
       );
     });
-
-    it('always tracks native sessions even while the web rollout flag is off', async () => {
-      const { service, chains } = makeService();
-      const first = await service.startSession(ADMIN, { channel: 'native' });
-      const next = await service.refresh(first.refreshToken, 'native');
-
-      expect(chains.create).toHaveBeenCalledTimes(1);
-      expect(chains.findOneAndUpdate).toHaveBeenCalledTimes(1);
-      expect(decode(first.refreshToken).chain).toEqual(expect.any(String));
-      expect(decode(next.refreshToken).session_channel).toBe('native');
-      expect([...chains.rows.values()][0]).toEqual(
-        expect.objectContaining({
-          session_channel: 'native',
-          session_generation: 'test-generation-1',
-        }),
-      );
-      expect(chains.findOneAndUpdate).toHaveBeenCalledWith(
-        expect.objectContaining({
-          session_channel: 'native',
-          session_generation: 'test-generation-1',
-        }),
-        expect.any(Array),
-        expect.anything(),
-      );
-    });
   });
 
   describe('reuse detection enabled', () => {
@@ -506,23 +477,22 @@ describe('AdminSessionService', () => {
 
     it('rejects a legacy chainless token instead of inventing a sibling lineage', async () => {
       const { service, chains, jwt } = makeService();
-      const jti = 'legacy-native-jti';
+      const jti = 'legacy-web-jti';
       const refreshToken = jwt.sign(
         {
           sub: ADMIN._id,
           typ: ADMIN_REFRESH_TOKEN_TYPE,
-          session_channel: 'native',
+          session_channel: 'web',
           session_version: ADMIN.session_version,
           remember: false,
           jti,
-          session_generation: 'test-generation-1',
         },
         { secret: SECRET, expiresIn: '7d' },
       );
 
-      await expect(
-        service.refresh(refreshToken, 'native'),
-      ).rejects.toBeInstanceOf(UnauthorizedException);
+      await expect(service.refresh(refreshToken, 'web')).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
       expect(chains.updateOne).not.toHaveBeenCalled();
     });
 
@@ -552,41 +522,6 @@ describe('AdminSessionService', () => {
           chain_persisted: true,
         }),
       );
-    });
-
-    it('rejects a native chain row from a different persisted generation', async () => {
-      const { service, chains } = makeService();
-      const phone = await service.startSession(ADMIN, { channel: 'native' });
-      const stored = [...chains.rows.values()][0];
-      stored.session_generation = 'different-generation';
-
-      await expect(
-        service.refresh(phone.refreshToken, 'native'),
-      ).rejects.toBeInstanceOf(UnauthorizedException);
-      expect(chains.findOneAndUpdate).toHaveBeenCalledWith(
-        expect.objectContaining({
-          session_generation: 'test-generation-1',
-        }),
-        expect.any(Array),
-        expect.anything(),
-      );
-    });
-
-    it('rejects native refresh after generation rotation but still permits revocation', async () => {
-      const { service, chains } = makeService();
-      const phone = await service.startSession(ADMIN, { channel: 'native' });
-      process.env[ADMIN_NATIVE_SESSION_GENERATION_FLAG] = 'test-generation-2';
-      try {
-        await expect(
-          service.refresh(phone.refreshToken, 'native'),
-        ).rejects.toBeInstanceOf(UnauthorizedException);
-        await expect(
-          service.revoke(phone.refreshToken, 'native'),
-        ).resolves.toBeUndefined();
-        expect([...chains.rows.values()][0].revoked_at).toBeInstanceOf(Date);
-      } finally {
-        process.env[ADMIN_NATIVE_SESSION_GENERATION_FLAG] = 'test-generation-1';
-      }
     });
 
     it('converges concurrent unpersisted-chain adoption on one row and one success', async () => {
@@ -710,11 +645,11 @@ describe('AdminSessionService', () => {
 
     it('keeps independent login sessions in independent chains', async () => {
       const { service, chains } = makeService();
-      const phone = await service.startSession(ADMIN, { channel: 'native' });
+      const phone = await service.startSession(ADMIN, { channel: 'web' });
       const laptop = await service.startSession(ADMIN, { channel: 'web' });
 
       await expect(
-        service.refresh(phone.refreshToken, 'native'),
+        service.refresh(phone.refreshToken, 'web'),
       ).resolves.toBeDefined();
       await expect(
         service.refresh(laptop.refreshToken, 'web'),
@@ -722,24 +657,25 @@ describe('AdminSessionService', () => {
       expect(chains.rows.size).toBe(2);
     });
 
-    it('revokes only the native device chain presented at logout', async () => {
+    it('revokes only the device chain presented at logout', async () => {
       const { service, chains } = makeService();
-      const phone = await service.startSession(ADMIN, { channel: 'native' });
+      const phone = await service.startSession(ADMIN, { channel: 'web' });
       const laptop = await service.startSession(ADMIN, { channel: 'web' });
 
-      await service.revoke(phone.refreshToken, 'native');
+      await service.revoke(phone.refreshToken, 'web');
 
       await expect(
-        service.refresh(phone.refreshToken, 'native'),
+        service.refresh(phone.refreshToken, 'web'),
       ).rejects.toBeInstanceOf(UnauthorizedException);
       await expect(
         service.refresh(laptop.refreshToken, 'web'),
       ).resolves.toBeDefined();
       expect(
-        [...chains.rows.values()].find(
-          (row) => row.session_channel === 'native',
-        )?.revoked_at,
+        chains.rows.get(String(decode(phone.refreshToken).chain))?.revoked_at,
       ).toBeInstanceOf(Date);
+      expect(
+        chains.rows.get(String(decode(laptop.refreshToken).chain))?.revoked_at,
+      ).toBeNull();
     });
 
     it('rejects a cross-channel token instead of revoking another session', async () => {
@@ -747,7 +683,7 @@ describe('AdminSessionService', () => {
       const web = await service.startSession(ADMIN, { channel: 'web' });
 
       await expect(
-        service.revoke(web.refreshToken, 'native'),
+        service.revoke(web.refreshToken, 'mcp'),
       ).rejects.toBeInstanceOf(UnauthorizedException);
       expect([...chains.rows.values()][0].revoked_at).toBeNull();
     });
@@ -784,7 +720,7 @@ describe('AdminSessionService', () => {
       const first = await service.startSession(ADMIN, { channel: 'web' });
       const chain = [...chains.rows.values()][0];
 
-      chain.session_channel = 'native';
+      chain.session_channel = 'mcp';
       await expect(
         service.refresh(first.refreshToken, 'web'),
       ).rejects.toBeInstanceOf(UnauthorizedException);

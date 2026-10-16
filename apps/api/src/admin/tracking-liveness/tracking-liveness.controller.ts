@@ -16,10 +16,6 @@ import { InvolveTrackingLivenessService } from 'src/involve/involve-tracking-liv
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 
-import {
-  ADMIN_NATIVE_WRITE_CAPABILITIES,
-  AdminNativeWriteCapability,
-} from '../admin-native-write-capability';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RequirePermission } from '../permissions.decorator';
 import { Roles } from '../roles.decorator';
@@ -72,9 +68,6 @@ export class TrackingLivenessController {
 
   @Roles('approver')
   @RequirePermission('brands:manage')
-  @AdminNativeWriteCapability(
-    ADMIN_NATIVE_WRITE_CAPABILITIES.TRACKING_LIVENESS_WRITE,
-  )
   @RateLimit({ windowMs: 60_000, max: 20 })
   @Post(':id/probe')
   async probe(@Param('id') id: string, @Req() req: Request) {
@@ -83,9 +76,6 @@ export class TrackingLivenessController {
 
   @Roles('approver')
   @RequirePermission('brands:manage')
-  @AdminNativeWriteCapability(
-    ADMIN_NATIVE_WRITE_CAPABILITIES.TRACKING_LIVENESS_WRITE,
-  )
   @RateLimit({ windowMs: 60_000, max: 5 })
   @Post('catalog-probe')
   async catalogProbe(@Req() req: Request) {
@@ -97,9 +87,6 @@ export class TrackingLivenessController {
 
   @Roles('approver')
   @RequirePermission('brands:manage')
-  @AdminNativeWriteCapability(
-    ADMIN_NATIVE_WRITE_CAPABILITIES.TRACKING_LIVENESS_WRITE,
-  )
   @RateLimit({ windowMs: 60_000, max: 10 })
   @Post(':id/relink')
   async relink(@Param('id') id: string, @Req() req: Request) {
@@ -108,9 +95,6 @@ export class TrackingLivenessController {
 
   @Roles('approver')
   @RequirePermission('brands:manage')
-  @AdminNativeWriteCapability(
-    ADMIN_NATIVE_WRITE_CAPABILITIES.TRACKING_LIVENESS_WRITE,
-  )
   @RateLimit({ windowMs: 60_000, max: 5 })
   @Post('relink-scan')
   async relinkScan(@Req() req: Request) {
@@ -119,9 +103,6 @@ export class TrackingLivenessController {
 
   @Roles('approver')
   @RequirePermission('brands:manage')
-  @AdminNativeWriteCapability(
-    ADMIN_NATIVE_WRITE_CAPABILITIES.TRACKING_LIVENESS_WRITE,
-  )
   @RateLimit({ windowMs: 60_000, max: 10 })
   @Post(':id/unhide')
   async unhide(
@@ -138,9 +119,6 @@ export class TrackingLivenessController {
   }
 
   @Roles('superadmin')
-  @AdminNativeWriteCapability(
-    ADMIN_NATIVE_WRITE_CAPABILITIES.TRACKING_LIVENESS_WRITE,
-  )
   @RateLimit({ windowMs: 60_000, max: 10 })
   @Post(':id/clear-override')
   async clearOverride(@Param('id') id: string, @Req() req: Request) {
@@ -148,9 +126,6 @@ export class TrackingLivenessController {
   }
 
   @Roles('superadmin')
-  @AdminNativeWriteCapability(
-    ADMIN_NATIVE_WRITE_CAPABILITIES.TRACKING_LIVENESS_WRITE,
-  )
   @RateLimit({ windowMs: 60_000, max: 2 })
   @Post('catalog-sync')
   async catalogSync(@Req() req: Request) {

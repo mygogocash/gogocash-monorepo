@@ -828,7 +828,7 @@ describe('UserService', () => {
     // legal_address, mobile, verified_phone_e164, provider ids, credit fields)
     // to the lowest admin tier. The projection is the fix; these specs are the
     // lock. The allowlist is exactly what the admin surfaces render: the web
-    // users table reads _id/username/email/address/market, admin-native reads
+    // users table reads _id/username/email/address/market, global search reads
     // _id/username/email, and the PDPA read-audit needs _id.
     it('findAll > projects the list to the admin-rendered allowlist, nothing more', async () => {
       await service.findAll(1, 10, '');

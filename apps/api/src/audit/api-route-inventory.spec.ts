@@ -500,13 +500,16 @@ describe('API route inventory', () => {
     // +2 total, +2 role_gated, `support` + brands:manage like a case note).
     // They move a claim between New and Submitted and pay nothing.
     // #3523 adds GET /admin/withdraw-summary (+1 path, +1 total, +1 role_gated).
+    // 2026-10-16: the native admin app is retired, so POST
+    // /admin/session/native/{login,refresh,logout} are deleted (-3 paths,
+    // -3 total, -3 public). The web cookie routes above are unchanged.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
-      total: 554,
+      total: 551,
       controllers: 83,
-      paths: 479,
-      public: 92,
+      paths: 476,
+      public: 89,
       authenticated: 125,
       role_gated: 330,
       partner_scoped: 1,
@@ -650,6 +653,26 @@ describe('API route inventory', () => {
     ).toBeDefined();
     expect(
       findRoute(inventory, 'POST', '/auth/email/verify-otp'),
+    ).toBeDefined();
+  });
+
+  // The native admin app (apps/admin-native) was retired on 2026-10-16, and
+  // its three body-token session routes went with it. The `counts` equality
+  // above already fails if any comes back; name them so a reintroduction says
+  // what was reintroduced. The web cookie routes must stay.
+  it('never re-advertises the retired native admin session routes', () => {
+    const retired = inventory.routes.filter((route) =>
+      route.path.startsWith('/admin/session/native/'),
+    );
+
+    expect(retired).toEqual([]);
+
+    expect(
+      findRoute(inventory, 'POST', '/admin/session/refresh'),
+    ).toBeDefined();
+    expect(findRoute(inventory, 'POST', '/admin/session/logout')).toBeDefined();
+    expect(
+      findRoute(inventory, 'POST', '/admin/session/bff/logout'),
     ).toBeDefined();
   });
 
