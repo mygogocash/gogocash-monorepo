@@ -1,0 +1,653 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Member profile: layout B</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="min-height: 100vh; display: flex; flex-wrap: wrap; align-items: stretch; background: #F4F6F5; font-family: 'DM Sans', system-ui, sans-serif; color: #1F2421; font-size: 14px; line-height: 20px; font-variant-numeric: tabular-nums">
+  <nav aria-label="Admin sections" style="flex: {{navFlex}}; max-width: 100%; display: flex; align-items: stretch">
+    <div style="width: 64px; flex: 0 0 64px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 16px 0; border-right: 1px solid #E6EAE8; box-sizing: border-box">
+      <a href="#" aria-label="GoGoCash admin home" style="width: 36px; height: 36px; border-radius: 10px; background: #00805F; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 12px; line-height: 16px; text-decoration: none; margin-bottom: 14px">GO</a>
+      <sc-for list="{{railTop}}" as="r" hint-placeholder-count="5">
+        <button type="button" aria-label="{{r.label}}" title="{{r.label}}" aria-pressed="{{r.pressed}}" onClick="{{r.pick}}" style="font: inherit; width: 44px; height: 44px; border: 0; border-radius: 10px; background: {{r.bg}}; color: {{r.fg}}; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{r.d}}"></path></svg>
+        </button>
+      </sc-for>
+      <div style="width: 24px; height: 1px; background: #E6EAE8; margin: 8px 0"></div>
+      <sc-for list="{{railBottom}}" as="r" hint-placeholder-count="1">
+        <button type="button" aria-label="{{r.label}}" title="{{r.label}}" aria-pressed="{{r.pressed}}" onClick="{{r.pick}}" style="font: inherit; width: 44px; height: 44px; border: 0; border-radius: 10px; background: {{r.bg}}; color: {{r.fg}}; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{r.d}}"></path></svg>
+        </button>
+      </sc-for>
+    </div>
+    <sc-if value="{{showList}}" hint-placeholder-val="{{true}}">
+      <div style="flex: 1 1 auto; min-width: 0; padding: 20px 12px 24px 14px; display: flex; flex-direction: column; gap: 20px; box-sizing: border-box">
+        <div style="font-size: 16px; line-height: 24px; font-weight: 700; padding: 0 8px">{{sectionLabel}}</div>
+        <sc-for list="{{groups}}" as="g" hint-placeholder-count="3">
+          <div style="display: flex; flex-direction: column; gap: 2px">
+            <div style="font-size: 12px; line-height: 16px; color: #56605C; padding: 0 8px 6px">{{g.title}}</div>
+            <sc-for list="{{g.items}}" as="gi" hint-placeholder-count="3">
+              <a href="#" aria-current="{{gi.current}}" style="display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 8px; text-decoration: none; color: {{gi.fg}}; background: {{gi.bg}}; font-weight: {{gi.weight}}">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="{{gi.iconFg}}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: 0 0 18px"><path d="{{gi.d}}"></path></svg>
+                <span>{{gi.label}}</span>
+              </a>
+            </sc-for>
+          </div>
+        </sc-for>
+      </div>
+    </sc-if>
+  </nav>
+  <main style="flex: 999 1 560px; min-width: 0; margin: 8px; background: #FFFFFF; border: 1px solid #E6EAE8; border-radius: 14px; display: flex; flex-direction: column; overflow: hidden">
+    <header style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 24px; border-bottom: 1px solid #E6EAE8">
+      <nav aria-label="Breadcrumb" style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1 1 220px; color: #6B7570">
+        <sc-for list="{{crumbs}}" as="cb" hint-placeholder-count="3">
+          <sc-if value="{{cb.isLink}}" hint-placeholder-val="{{true}}">
+            <span style="display: inline-flex; align-items: center; gap: 6px">
+              <button type="button" onClick="{{cb.pick}}" style="font: inherit; border: 0; background: transparent; padding: 0; color: #6B7570; cursor: pointer">{{cb.label}}</button>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+            </span>
+          </sc-if>
+          <sc-if value="{{cb.isLast}}" hint-placeholder-val="{{false}}">
+            <span aria-current="page" style="color: #1F2421; font-weight: 500">{{cb.label}}</span>
+          </sc-if>
+        </sc-for>
+      </nav>
+      <label style="height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 12px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; flex: 0 1 300px; min-width: 180px; box-sizing: border-box">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#6B7570" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4"></path></svg>
+        <input type="search" aria-label="Search members, orders and partners" placeholder="Search members, orders, partners" style="font: inherit; border: 0; outline: none; flex: 1 1 auto; min-width: 0; background: transparent; color: #1F2421">
+        <kbd style="font-family: inherit; font-size: 12px; line-height: 16px; color: #56605C; background: #F4F6F5; border: 1px solid #E6EAE8; border-radius: 6px; padding: 2px 6px">⌘K</kbd>
+      </label>
+      <button type="button" aria-label="Account menu" style="font: inherit; width: 36px; height: 36px; border: 0; border-radius: 999px; background: #1F2421; color: #FFFFFF; font-size: 12px; line-height: 16px; font-weight: 700; cursor: pointer; padding: 0">AD</button>
+    </header>
+    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 20px 24px; border-bottom: 1px solid #E6EAE8">
+      <div aria-hidden="true" style="width: 48px; height: 48px; border-radius: 999px; background: #E7F6F0; color: #006B52; display: flex; align-items: center; justify-content: center; font-size: 16px; line-height: 24px; font-weight: 700">SJ</div>
+      <div style="flex: 1 1 280px; display: flex; flex-direction: column; gap: 2px; min-width: 0">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+          <h1 style="margin: 0; font-size: 28px; line-height: 36px; font-weight: 700">Somchai Jaidee</h1>
+          <span style="font-size: 12px; line-height: 16px; font-weight: 500; border-radius: 999px; padding: 2px 8px; background: #FDE7F1; color: #A3195B">GoGoPass Plus</span>
+          <span style="font-size: 12px; line-height: 16px; font-weight: 500; border-radius: 999px; padding: 2px 8px; background: #E7F6F0; color: #006B52">Verified</span>
+          <span style="font-size: 12px; line-height: 16px; color: #56605C; border: 1px dashed #C9D1CD; border-radius: 999px; padding: 2px 10px">Sample data</span>
+        </div>
+        <span style="color: #56605C">somchai.p · Thailand · member since 02/03/2025</span>
+      </div>
+      <dl style="margin: 0; display: flex; flex-wrap: wrap; gap: 8px 28px">
+        <div style="display: flex; flex-direction: column">
+          <dt style="font-size: 12px; line-height: 16px; color: #56605C">Withdrawable</dt>
+          <dd style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 700">990.25 THB</dd>
+        </div>
+        <div style="display: flex; flex-direction: column">
+          <dt style="font-size: 12px; line-height: 16px; color: #56605C">Pending withdrawal</dt>
+          <dd style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 700; color: #B35C00">1,980.00 THB</dd>
+        </div>
+      </dl>
+    </div>
+
+    <div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 32px; padding: 24px 24px 48px">
+      <nav aria-label="Member sections" style="flex: 0 0 228px; display: flex; flex-direction: column; gap: 18px">
+        <sc-for list="{{navGroups}}" as="ng" hint-placeholder-count="5">
+          <div style="display: flex; flex-direction: column; gap: 2px">
+            <sc-if value="{{ng.hasTitle}}" hint-placeholder-val="{{true}}">
+              <span style="font-size: 12px; line-height: 16px; color: #6B7570; padding: 0 10px 6px">{{ng.title}}</span>
+            </sc-if>
+            <sc-for list="{{ng.items}}" as="ni" hint-placeholder-count="3">
+              <button type="button" aria-current="{{ni.current}}" onClick="{{ni.pick}}" style="font: inherit; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; border: 0; border-radius: 8px; background: {{ni.bg}}; color: {{ni.fg}}; font-weight: {{ni.weight}}; text-align: left; cursor: pointer">
+                <span>{{ni.label}}</span>
+                <sc-if value="{{ni.hasBadge}}" hint-placeholder-val="{{false}}">
+                  <span style="font-size: 12px; line-height: 16px; font-weight: 500; border-radius: 999px; padding: 1px 7px; background: #FDF1E4; color: #B35C00; white-space: nowrap">{{ni.badge}}</span>
+                </sc-if>
+              </button>
+            </sc-for>
+          </div>
+        </sc-for>
+      </nav>
+
+      <div style="flex: 1 1 520px; max-width: 820px; min-width: 0; display: flex; flex-direction: column; gap: 24px">
+        <div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid #E6EAE8">
+          <div style="flex: 1 1 320px; display: flex; flex-direction: column; gap: 4px; min-width: 0">
+            <h2 style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 700; color: {{secColor}}">{{secTitle}}</h2>
+            <p style="margin: 0; color: #56605C">{{secDesc}}</p>
+          </div>
+          <sc-if value="{{hasSecAction}}" hint-placeholder-val="{{false}}">
+            <button type="button" style="font: inherit; height: 36px; padding: 0 14px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; color: #1F2421; font-weight: 500; cursor: pointer">{{secAction}}</button>
+          </sc-if>
+        </div>
+        <sc-for list="{{blocks}}" as="b" hint-placeholder-count="2">
+          <section style="display: flex; flex-direction: column; gap: 10px; min-width: 0">
+            <sc-if value="{{b.hasHead}}" hint-placeholder-val="{{true}}">
+              <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 32px">
+                <h3 style="margin: 0; font-size: {{b.titleSize}}; line-height: {{b.titleLh}}; font-weight: 700">{{b.title}}</h3>
+                <sc-if value="{{b.hasNote}}" hint-placeholder-val="{{false}}">
+                  <span style="font-size: 12px; line-height: 16px; color: #6B7570">{{b.note}}</span>
+                </sc-if>
+                <sc-if value="{{b.hasStatus}}" hint-placeholder-val="{{false}}">
+                  <span style="font-size: 12px; line-height: 16px; font-weight: 500; border-radius: 999px; padding: 2px 8px; background: {{b.statusBg}}; color: {{b.statusFg}}">{{b.status}}</span>
+                </sc-if>
+                <sc-if value="{{b.hasChip}}" hint-placeholder-val="{{false}}">
+                  <span style="font-size: 12px; line-height: 16px; color: #56605C; background: #F4F6F5; border: 1px solid #E6EAE8; border-radius: 999px; padding: 2px 8px">{{b.chip}}</span>
+                </sc-if>
+                <span style="flex: 1 1 auto"></span>
+                <sc-if value="{{b.collapsible}}" hint-placeholder-val="{{false}}">
+                  <button type="button" aria-expanded="{{b.expanded}}" onClick="{{b.toggle}}" style="font: inherit; height: 32px; padding: 0 12px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; color: #1F2421; font-weight: 500; cursor: pointer">{{b.toggleText}}</button>
+                </sc-if>
+                <sc-if value="{{b.hasTools}}" hint-placeholder-val="{{false}}">
+                  <sc-for list="{{b.tools}}" as="tl" hint-placeholder-count="2">
+                    <label style="display: flex; align-items: center; gap: 8px; color: #56605C">{{tl.label}}
+                      <select style="font: inherit; height: 32px; padding: 0 10px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; color: #1F2421"><option>{{tl.value}}</option></select>
+                    </label>
+                  </sc-for>
+                </sc-if>
+                <sc-if value="{{b.hasAction}}" hint-placeholder-val="{{false}}">
+                  <button type="button" style="font: inherit; height: 32px; padding: 0 12px; border: 1px solid {{b.actionLine}}; border-radius: 8px; background: {{b.actionBg}}; color: {{b.actionFg}}; font-weight: 500; cursor: pointer">{{b.action}}</button>
+                </sc-if>
+              </div>
+            </sc-if>
+            <sc-if value="{{b.hasDesc}}" hint-placeholder-val="{{false}}">
+              <p style="margin: -6px 0 0; color: #56605C">{{b.desc}}</p>
+            </sc-if>
+
+            <sc-if value="{{b.kvVisible}}" hint-placeholder-val="{{true}}">
+              <div style="display: flex; flex-direction: column; gap: 2px; padding: 10px 8px 10px 16px; border: 1px solid #E6EAE8; border-radius: 12px">
+                <sc-for list="{{b.rows}}" as="it" hint-placeholder-count="4">
+                  <div style="display: grid; grid-template-columns: 170px minmax(0, 1fr) 28px; align-items: center; gap: 12px; min-height: 36px">
+                    <span style="color: #56605C">{{it.label}}</span>
+                    <span style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0">
+                      <span style="overflow-wrap: anywhere; font-family: {{it.font}}">{{it.value}}</span>
+                      <sc-if value="{{it.hasPill}}" hint-placeholder-val="{{false}}">
+                        <span style="font-size: 12px; line-height: 16px; font-weight: 500; border-radius: 999px; padding: 1px 7px; background: {{it.pillBg}}; color: {{it.pillFg}}">{{it.pill}}</span>
+                      </sc-if>
+                    </span>
+                    <sc-if value="{{it.copy}}" hint-placeholder-val="{{false}}">
+                      <button type="button" aria-label="{{it.copyLabel}}" style="font: inherit; width: 28px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: #56605C; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 9h11v11H9zM5 15H4V4h11v1"></path></svg>
+                      </button>
+                    </sc-if>
+                  </div>
+                </sc-for>
+                <sc-if value="{{b.hasFooter}}" hint-placeholder-val="{{false}}">
+                  <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 8px 0 0; padding-top: 12px; border-top: 1px solid #E6EAE8">
+                    <label style="display: flex; align-items: center; gap: 8px; color: #56605C">Actions
+                      <select style="font: inherit; height: 32px; padding: 0 10px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; color: #1F2421">
+                        <option>Choose…</option><option>Pause</option><option>Resume</option><option>Add days</option><option>Cancel</option>
+                      </select>
+                    </label>
+                    <span style="flex: 1 1 auto"></span>
+                    <a href="#" style="color: #00805F; font-weight: 500">{{b.footer}}</a>
+                  </div>
+                </sc-if>
+              </div>
+            </sc-if>
+
+            <sc-if value="{{b.isChips}}" hint-placeholder-val="{{false}}">
+              <div style="display: flex; flex-wrap: wrap; gap: 8px">
+                <sc-for list="{{b.chips}}" as="ch" hint-placeholder-count="3">
+                  <span style="padding: 6px 12px; border-radius: 999px; background: {{ch.bg}}; color: {{ch.fg}}; font-weight: 500">{{ch.text}}</span>
+                </sc-for>
+              </div>
+            </sc-if>
+
+            <sc-if value="{{b.isAttention}}" hint-placeholder-val="{{false}}">
+              <div style="display: flex; flex-direction: column; border: 1px solid #F6D9B8; border-radius: 12px; overflow: hidden">
+                <sc-for list="{{b.items}}" as="a" hint-placeholder-count="2">
+                  <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px 16px; border-top: {{a.top}}">
+                    <span aria-hidden="true" style="width: 36px; height: 36px; flex: 0 0 36px; border-radius: 10px; background: {{a.bg}}; color: {{a.fg}}; display: flex; align-items: center; justify-content: center">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="{{a.d}}"></path></svg>
+                    </span>
+                    <div style="flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column">
+                      <span style="font-weight: 700">{{a.title}}</span>
+                      <span style="font-size: 12px; line-height: 16px; color: #6B7570">{{a.sub}}</span>
+                    </div>
+                    <span style="font-weight: 700">{{a.amount}}</span>
+                    <sc-if value="{{a.hasBtn2}}" hint-placeholder-val="{{false}}">
+                      <button type="button" style="font: inherit; height: 32px; padding: 0 12px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; color: #1F2421; font-weight: 500; cursor: pointer">{{a.btn2}}</button>
+                    </sc-if>
+                    <button type="button" onClick="{{a.pick}}" style="font: inherit; height: 32px; padding: 0 14px; border: 1px solid #00805F; border-radius: 8px; background: #00805F; color: #FFFFFF; font-weight: 500; cursor: pointer">{{a.btn}}</button>
+                  </div>
+                </sc-for>
+              </div>
+            </sc-if>
+
+            <sc-if value="{{b.isTimeline}}" hint-placeholder-val="{{false}}">
+              <ol style="list-style: none; margin: 0; padding: 16px 16px 0; border: 1px solid #E6EAE8; border-radius: 12px; display: flex; flex-direction: column">
+                <sc-for list="{{b.items}}" as="e" hint-placeholder-count="4">
+                  <li style="display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; column-gap: 14px">
+                    <span aria-hidden="true" style="display: flex; flex-direction: column; align-items: center; align-self: stretch">
+                      <span style="width: 10px; height: 10px; border-radius: 999px; background: {{e.dot}}; margin-top: 5px; flex: 0 0 10px"></span>
+                      <span style="flex: 1 1 auto; width: 1px; background: {{e.lineBg}}; margin-top: 4px"></span>
+                    </span>
+                    <span style="display: flex; flex-direction: column; min-width: 0; padding-bottom: 16px">
+                      <span style="font-weight: 500">{{e.title}}</span>
+                      <span style="font-size: 12px; line-height: 16px; color: #6B7570">{{e.sub}}</span>
+                    </span>
+                    <span style="font-size: 12px; line-height: 20px; color: #6B7570; white-space: nowrap">{{e.when}}</span>
+                  </li>
+                </sc-for>
+              </ol>
+            </sc-if>
+
+            <sc-if value="{{b.isStat}}" hint-placeholder-val="{{false}}">
+              <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 16px 18px; border: 1px solid #E6EAE8; border-radius: 12px">
+                <div style="display: flex; flex-direction: column">
+                  <span style="color: #56605C">{{b.label}}</span>
+                  <span style="font-size: 28px; line-height: 36px; font-weight: 700">{{b.value}}</span>
+                </div>
+                <span style="font-size: 12px; line-height: 16px; font-weight: 500; border-radius: 999px; padding: 2px 8px; background: {{b.pillBg}}; color: {{b.pillFg}}">{{b.pill}}</span>
+                <span style="flex: 1 1 auto; color: #56605C">{{b.sub}}</span>
+                <a href="#" style="color: #00805F; font-weight: 500">{{b.link}}</a>
+              </div>
+            </sc-if>
+
+            <sc-if value="{{b.isEmpty}}" hint-placeholder-val="{{false}}">
+              <div style="display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 40px 24px; border: 1px dashed #C9D1CD; border-radius: 12px; text-align: center">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#6B7570" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2"></path></svg>
+                <span style="font-weight: 700">{{b.emptyTitle}}</span>
+                <span style="color: #56605C; max-width: 420px">{{b.emptyText}}</span>
+              </div>
+            </sc-if>
+
+            <sc-if value="{{b.isDanger}}" hint-placeholder-val="{{false}}">
+              <div style="display: flex; flex-direction: column; gap: 12px; padding: 18px 20px; border: 1px solid #F3C2AE; border-radius: 12px; background: #FFFBF9">
+                <span style="font-size: 16px; line-height: 24px; font-weight: 700; color: #C2410C">Delete this member's personal data</span>
+                <span style="color: #56605C">Removes their name, contacts and payout accounts from GoGoCash. Money records stay for accounting, without personal details. This can't be undone.</span>
+                <label style="display: flex; flex-direction: column; gap: 6px; max-width: 320px">
+                  <span style="font-weight: 500">Type DELETE to confirm</span>
+                  <input type="text" value="{{b.delText}}" onChange="{{b.setDel}}" spellcheck="false" style="font: inherit; height: 40px; padding: 0 12px; border: 1px solid #C9D1CD; border-radius: 8px; color: #1F2421">
+                </label>
+                <button type="button" disabled="{{b.delDisabled}}" style="font: inherit; align-self: flex-start; height: 40px; padding: 0 16px; border: 0; border-radius: 8px; background: {{b.delBg}}; color: {{b.delFg}}; font-weight: 700; cursor: pointer">Delete personal data</button>
+              </div>
+            </sc-if>
+
+            <sc-if value="{{b.isTable}}" hint-placeholder-val="{{false}}">
+              <div style="overflow-x: auto; border: 1px solid #E6EAE8; border-radius: 12px">
+                <div role="table" aria-label="{{b.title}}" style="min-width: {{b.minW}}">
+                  <div role="row" style="display: grid; grid-template-columns: {{b.cols}}; gap: 12px; padding: 10px 16px; background: #F4F6F5; color: #6B7570; font-size: 12px; line-height: 16px; font-weight: 500">
+                    <sc-for list="{{b.head}}" as="h" hint-placeholder-count="5">
+                      <span role="columnheader">{{h}}</span>
+                    </sc-for>
+                  </div>
+                  <sc-for list="{{b.rows}}" as="rw" hint-placeholder-count="3">
+                    <div role="row" style="display: grid; grid-template-columns: {{b.cols}}; gap: 12px; align-items: start; padding: 12px 16px; border-top: 1px solid #E6EAE8">
+                      <sc-for list="{{rw.cells}}" as="c" hint-placeholder-count="5">
+                        <div role="cell" style="display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0">
+                          <sc-if value="{{c.isText}}" hint-placeholder-val="{{true}}">
+                            <span style="font-weight: {{c.weight}}; font-family: {{c.font}}; color: {{c.color}}; overflow-wrap: anywhere">{{c.text}}</span>
+                          </sc-if>
+                          <sc-if value="{{c.isPill}}" hint-placeholder-val="{{false}}">
+                            <span style="font-size: 12px; line-height: 16px; font-weight: 500; border-radius: 999px; padding: 2px 8px; background: {{c.bg}}; color: {{c.fg}}">{{c.text}}</span>
+                          </sc-if>
+                          <sc-if value="{{c.isBtn}}" hint-placeholder-val="{{false}}">
+                            <span style="display: flex; flex-wrap: wrap; gap: 6px">
+                              <button type="button" style="font: inherit; height: 32px; padding: 0 12px; border: 1px solid {{c.line}}; border-radius: 8px; background: {{c.btnBg}}; color: {{c.btnFg}}; font-weight: 500; cursor: pointer">{{c.text}}</button>
+                              <sc-if value="{{c.isBtn2}}" hint-placeholder-val="{{false}}">
+                                <button type="button" style="font: inherit; height: 32px; padding: 0 12px; border: 1px solid {{c.line2}}; border-radius: 8px; background: {{c.btnBg2}}; color: {{c.btnFg2}}; font-weight: 500; cursor: pointer">{{c.text2}}</button>
+                              </sc-if>
+                            </span>
+                          </sc-if>
+                          <sc-if value="{{c.hasSub}}" hint-placeholder-val="{{false}}">
+                            <span style="font-size: 12px; line-height: 16px; color: #6B7570; overflow-wrap: anywhere">{{c.sub}}</span>
+                          </sc-if>
+                        </div>
+                      </sc-for>
+                    </div>
+                  </sc-for>
+                </div>
+              </div>
+              <sc-if value="{{b.hasPager}}" hint-placeholder-val="{{false}}">
+                <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; color: #56605C">
+                  <label style="display: flex; align-items: center; gap: 8px">Show
+                    <select style="font: inherit; height: 32px; padding: 0 8px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; color: #1F2421"><option>5</option></select>
+                  </label>
+                  <span style="flex: 1 1 auto">{{b.pagerText}}</span>
+                  <button type="button" style="font: inherit; height: 32px; padding: 0 12px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; color: #6B7570; cursor: pointer">Previous</button>
+                  <span>Page <span style="display: inline-block; min-width: 32px; padding: 5px 8px; border: 1px solid #E6EAE8; border-radius: 8px; text-align: center; color: #1F2421">1</span> {{b.pagerPages}}</span>
+                  <button type="button" style="font: inherit; height: 32px; padding: 0 12px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; color: #1F2421; cursor: pointer">Next</button>
+                </div>
+              </sc-if>
+            </sc-if>
+          </section>
+        </sc-for>
+      </div>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"startSection":{"editor":"enum","options":["overview","personal","contacts","account","mcb","conversions","withdrawals","payout","benefits","score","referrals","login","delete"],"default":"overview","section":"View"},"$preview":{"width":1440,"height":1300}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { section: 'money', sec: (props && props.startSection) || 'overview', open: {}, delText: '' };
+  }
+
+  componentDidUpdate(prevProps) {
+    if (prevProps.startSection !== this.props.startSection && this.props.startSection) {
+      this.setState({ sec: this.props.startSection });
+    }
+  }
+
+  renderVals() {
+    const self = this;
+    const st = this.state;
+    const goTo = function (sec) { return function () { self.setState({ sec: sec }); }; };
+    const accent = '#00805F';
+    const MONO = 'ui-monospace, Menlo, monospace';
+    const LOOK = {
+      pending: { bg: '#FDF1E4', fg: '#B35C00' },
+      approved: { bg: '#E7F6F0', fg: '#006B52' },
+      rejected: { bg: '#FDEDE6', fg: '#C2410C' },
+      neutral: { bg: '#F4F6F5', fg: '#56605C' },
+      info: { bg: '#EAF0FB', fg: '#2457C5' },
+      plus: { bg: '#FDE7F1', fg: '#A3195B' },
+      gold: { bg: '#FBF3D5', fg: '#7A5B00' }
+    };
+
+    const I = {
+      home: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z',
+      wallet: 'M3 7a2 2 0 0 1 2-2h13v4M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2zM16 14.5h.01',
+      users: 'M16 20v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 18.5V20M10 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM20 20v-1.5a3.5 3.5 0 0 0-2.5-3.35M15.5 4.15a3.5 3.5 0 0 1 0 6.7',
+      store: 'M4 9.5V20h16V9.5M3 4h18l-1.5 5.5a2.5 2.5 0 0 1-4.75.5 2.5 2.5 0 0 1-4.5 0 2.5 2.5 0 0 1-4.75-.5zM10 20v-5h4v5',
+      megaphone: 'M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1zM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13',
+      sliders: 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M16 4v4M10 10v4M18 16v4',
+      chart: 'M5 20V11M11 20V5M17 20v-6M3 20h18',
+      pulse: 'M3 12h4l3-7 4 14 3-7h4',
+      flag: 'M5 21V4M5 4h11l-2 4 2 4H5',
+      swap: 'M4 8h13l-3-3M20 16H7l3 3',
+      clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',
+      tag: 'M3 12V4h8l10 10-8 8zM7.5 7.5h.01',
+      refresh: 'M20 11a8 8 0 0 0-14.5-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5L20 16M20 20v-4h-4',
+      receipt: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6',
+      search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4',
+      gift: 'M4 11h16v9H4zM3 7h18v4H3zM12 7v13',
+      lock: 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3',
+      plus: 'M12 5v14M5 12h14',
+      user: 'M20 21v-1.5a4.5 4.5 0 0 0-4.5-4.5h-7A4.5 4.5 0 0 0 4 19.5V21M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
+      shield: 'M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z',
+      alert: 'M12 9v4M12 17h.01M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z',
+      coins: 'M12 3c-4.4 0-8 1.3-8 3s3.6 3 8 3 8-1.3 8-3-3.6-3-8-3zM4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6'
+    };
+
+    const SECTIONS = [
+      { key: 'home', label: 'Overview', d: I.home, groups: [{ title: 'Overview', items: [['Platform dashboard', I.chart], ['Platform activity', I.pulse], ['Feature status', I.flag]] }] },
+      { key: 'money', label: 'Money', d: I.wallet, groups: [
+        { title: 'Payouts', items: [['Withdraw', I.wallet], ['Referral payouts', I.gift], ['Stuck reservations', I.lock]] },
+        { title: 'Conversions', items: [['Conversion lists', I.swap], ['Created conversions', I.plus], ['Held conversions', I.clock], ['Untagged orders', I.tag], ['Refresh from partner', I.refresh]] },
+        { title: 'Investigate', items: [['Transactions', I.receipt], ['Missing conversions', I.search]] }
+      ] },
+      { key: 'members', label: 'Members', d: I.users, groups: [{ title: 'Members', items: [['GoGoCash users', I.users], ['MyCashBack users', I.wallet], ['MyCashBack contested', I.flag]] }] },
+      { key: 'brands', label: 'Brands and catalog', d: I.store, groups: [{ title: 'Brands', items: [['Brands', I.store], ['Create brand', I.plus]] }] },
+      { key: 'growth', label: 'Growth', d: I.megaphone, groups: [{ title: 'Engagement', items: [['Quest', I.flag], ['Create reward', I.gift]] }] },
+      { key: 'settings', label: 'Settings', d: I.sliders, groups: [{ title: 'Platform', items: [['Markets', I.chart], ['Fee structure', I.receipt]] }] }
+    ];
+    const current = SECTIONS.find(function (s) { return s.key === st.section; }) || SECTIONS[1];
+    const railItem = function (s) {
+      const on = s.key === current.key;
+      return { label: s.label, d: s.d, pressed: on, bg: on ? '#E7F6F0' : 'transparent', fg: on ? accent : '#56605C', pick: function () { self.setState({ section: s.key }); } };
+    };
+    const shellVals = {
+      sectionLabel: current.label,
+      railTop: SECTIONS.slice(0, 5).map(railItem),
+      railBottom: SECTIONS.slice(5).map(railItem),
+      groups: current.groups.map(function (g) {
+        return { title: g.title, items: g.items.map(function (pair) {
+          const on = current.key === 'money' && pair[0] === 'Withdraw';
+          return { label: pair[0], d: pair[1], current: on ? 'page' : undefined, fg: on ? '#006B52' : '#1F2421', bg: on ? '#E7F6F0' : 'transparent', iconFg: on ? accent : '#56605C', weight: on ? 700 : 400 };
+        }) };
+      })
+    };
+    const noop = function () {};
+    const crumbsFor = function (extra) {
+      const list = [{ label: 'Money' }, { label: 'Withdraw' }].concat(extra || [{ label: 'Somchai Jaidee' }]);
+      return list.map(function (c, i) {
+        const last = i === list.length - 1;
+        return { label: c.label, isLink: !last, isLast: last, pick: c.pick || noop };
+      });
+    };
+
+    // Blocks: one renderer for every section, so each layout only changes the arrangement.
+    const BLANK = { isKv: false, isTable: false, isAttention: false, isTimeline: false, isStat: false, isEmpty: false, isDanger: false, isChips: false,
+      isPair: false, isLines: false, isStats: false, isNotice: false, isDivider: false, isChart: false, isFactors: false, isForm: false };
+    const mk = function (type, o) {
+      const b = Object.assign({}, BLANK, { title: '', titleSize: '16px', titleLh: '24px', note: '', chip: '', status: '', statusBg: '', statusFg: '', action: '', actionBg: '#FFFFFF', actionFg: '#1F2421', actionLine: '#E6EAE8', tools: [], desc: '', collapsible: false, expanded: false, toggleText: '', toggle: noop, kvVisible: false, hasFooter: false, footer: '', hasPager: false, pagerText: '', pagerPages: '' }, o || {});
+      b[type] = true;
+      b.hasHead = !!b.title;
+      b.hasChip = !!b.chip;
+      b.hasStatus = !!b.status;
+      b.hasAction = !!b.action;
+      b.hasNote = !!b.note;
+      b.hasTools = b.tools.length > 0;
+      b.hasDesc = !!b.desc;
+      return b;
+    };
+    const untitled = function (b) {
+      return Object.assign({}, b, { title: '', hasHead: false, desc: '', hasDesc: false });
+    };
+    const it = function (label, value, o) {
+      const x = o || {};
+      return { label: label, value: value, font: x.mono ? MONO : 'inherit', copy: !!x.copy, copyLabel: 'Copy ' + label.toLowerCase(), hasPill: !!x.pill, pill: x.pill || '', pillBg: x.look ? x.look.bg : '', pillFg: x.look ? x.look.fg : '' };
+    };
+    const kv = function (title, rows, o) {
+      const x = o || {};
+      const look = x.look || LOOK.approved;
+      const b = mk('isKv', { title: title, rows: rows, desc: x.desc || '', action: x.action || '', status: x.status || '', statusBg: look.bg, statusFg: look.fg, footer: x.footer || '', hasFooter: !!x.footer });
+      if (x.collapseKey) {
+        const open = !!(st.open && st.open[x.collapseKey]);
+        b.collapsible = true;
+        b.expanded = open;
+        b.toggleText = open ? 'Hide fields' : 'Show ' + rows.length + ' fields';
+        b.toggle = function () { const n = Object.assign({}, st.open); n[x.collapseKey] = !open; self.setState({ open: n }); };
+        b.kvVisible = open;
+      } else {
+        b.kvVisible = true;
+      }
+      return b;
+    };
+    const table = function (title, chip, minW, cols, head, rows, o) {
+      const x = o || {};
+      return mk('isTable', { title: title, chip: chip, minW: minW, cols: cols, head: head, rows: rows, action: x.action || '', desc: x.desc || '' });
+    };
+    const attention = function (title, items) {
+      return mk('isAttention', { title: title, chip: items.length + ' to handle', items: items.map(function (a, i) {
+        return Object.assign({ top: i ? '1px solid #E6EAE8' : '0', hasBtn2: !!a.btn2, btn2: '', pick: noop }, a);
+      }) });
+    };
+    const timeline = function (title, items, o) {
+      const x = o || {};
+      return mk('isTimeline', { title: title, chip: x.chip || '', desc: x.desc || '', items: items.map(function (e, i) {
+        return Object.assign({ lineBg: i === items.length - 1 ? 'transparent' : '#E6EAE8' }, e);
+      }) });
+    };
+
+    const T = function (text, o) {
+      const x = o || {};
+      return { text: text, isText: true, isPill: false, isBtn: false, isBtn2: false, weight: x.strong ? 700 : 400, font: x.mono ? MONO : 'inherit', color: x.muted ? '#56605C' : '#1F2421', hasSub: !!x.sub, sub: x.sub || '' };
+    };
+    const P = function (text, look, sub) {
+      return { text: text, isText: false, isPill: true, isBtn: false, isBtn2: false, bg: look.bg, fg: look.fg, hasSub: !!sub, sub: sub || '' };
+    };
+    const Bt = function (text, primary, text2) {
+      return { text: text, isText: false, isPill: false, isBtn: true, line: primary ? accent : '#E6EAE8', btnBg: primary ? accent : '#FFFFFF', btnFg: primary ? '#FFFFFF' : '#1F2421',
+        isBtn2: !!text2, text2: text2 || '', line2: accent, btnBg2: accent, btnFg2: '#FFFFFF', hasSub: false, sub: '' };
+    };
+    const row = function (cells) { return { cells: cells }; };
+
+    // Sample data only: no real member.
+    const ATTN = [
+      { d: I.wallet, bg: LOOK.pending.bg, fg: LOOK.pending.fg, title: 'Withdrawal waiting for review', sub: 'GoGoCash wallet to Kasikorn Bank · asked 14/10/2026 09:12', amount: '1,980.00 THB', btn: 'Review', pick: goTo('withdrawals') },
+      { d: I.swap, bg: LOOK.info.bg, fg: LOOK.info.fg, title: 'Cashback approval needed', sub: 'Missing order claim confirmed by support · conversion 48601', amount: '150.00 THB', btn: 'Approve', btn2: 'Reject', pick: goTo('conversions') }
+    ];
+    const EVENTS = [
+      { when: '14/10/2026 09:12', title: 'Asked to withdraw 2,000.00 THB', sub: 'GoGoCash wallet to Kasikorn Bank · waiting for review', dot: '#B35C00' },
+      { when: '13/10/2026 08:41', title: 'Updated their profile', sub: 'In the app', dot: '#9AA39F' },
+      { when: '10/10/2026 14:02', title: 'Cashback approved · 78.40 THB', sub: 'Shopee order · conversion 48577', dot: '#00AA80' },
+      { when: '09/10/2026 19:47', title: 'Cashback tracked · 28.80 THB', sub: 'Lazada order · waiting for the partner', dot: '#9AA39F' },
+      { when: '02/10/2026 11:05', title: 'A friend joined with their invite', sub: 'beam.s', dot: '#2457C5' },
+      { when: '01/10/2026 00:05', title: 'GoGoPass Plus renewed · 49.00 THB', sub: 'Paid by card', dot: '#A3195B' },
+      { when: '29/09/2026 15:20', title: 'Withdrawal approved · 2,480.00 THB sent', sub: 'MyCashback wallet to Kasikorn Bank', dot: '#00AA80' }
+    ];
+    const MCB = [
+      ['Buyer ID', 'B-20931'], ['Publisher ID', 'P-77120'], ['Email verified', 'Yes'], ['Phone verified', 'Yes'], ['Banned', 'No'], ['Rating', '4'],
+      ['Re-seller', 'No'], ['Line', '—'], ['Facebook', '—'], ['Current language', 'th'], ['VIP bonus', '—'], ['Created', '14/06/2023 10:05:12']
+    ].map(function (p) { return it(p[0], p[1]); });
+    const mcb = function (collapsible) {
+      return kv('MyCashBack profile', MCB, { desc: 'Fields from the legacy MyCashBack account.', collapseKey: collapsible ? 'mcb' : '' });
+    };
+    const delOk = st.delText === 'DELETE';
+
+    const K = {
+      attention: attention('Needs attention', ATTN),
+      activity: timeline('Recent activity', EVENTS.slice(0, 5), { chip: 'Newest first' }),
+      activityAll: timeline('All activity', EVENTS, { chip: 'Newest first', desc: 'Withdrawals, cashback, membership, invites and profile changes in one list.' }),
+      money: kv('Money at a glance', [
+        it('GoGoCash withdrawable', '990.25 THB', { pill: 'Ready to withdraw', look: LOOK.approved }),
+        it('MyCashback wallet', '380.00 THB'),
+        it('Cashback earned', '9,860.25 THB'),
+        it('Withdrawn', '9,350.00 THB'),
+        it('Pending withdrawal', '1,980.00 THB', { pill: 'Waiting for review', look: LOOK.pending })
+      ]),
+      personal: kv('Personal details', [
+        it('Full name', 'Somchai Jaidee', { copy: true }),
+        it('Username', 'somchai.p', { copy: true }),
+        it('Birth date', '12/05/1994'),
+        it('Gender', 'Male'),
+        it('Address', '99/1 Sukhumvit Rd, Bangkok 10110, Thailand')
+      ], { action: 'Edit' }),
+      contacts: kv('Contacts', [
+        it('Email', 'somchai@example.com', { copy: true, pill: 'Verified', look: LOOK.approved }),
+        it('Phone', '+66 81 234 5678', { mono: true, copy: true, pill: 'Verified', look: LOOK.approved }),
+        it('MyCashback email', 'somchai.mcb@example.com', { copy: true, pill: 'Linked', look: LOOK.neutral }),
+        it('MyCashback phone', '+66 81 234 5678', { mono: true, copy: true, pill: 'Linked', look: LOOK.neutral })
+      ], { action: 'Edit' }),
+      account: kv('Account and IDs', [
+        it('User ID', '66f1c2a9e4b07d3a1c5e8f20', { mono: true, copy: true }),
+        it('Market', 'Thailand (TH)'),
+        it('Account created', '02/03/2025 14:22:10'),
+        it('Last updated', '13/10/2026 08:41:55'),
+        it('Crypto wallet', '—', { mono: true }),
+        it('Buyer ID', 'B-20931', { mono: true, copy: true }),
+        it('Publisher ID', 'P-77120', { mono: true, copy: true })
+      ]),
+      convChips: mk('isChips', { chips: [
+        { text: 'Approved 9,860.25 THB', bg: LOOK.approved.bg, fg: LOOK.approved.fg },
+        { text: 'Pending 28.80 THB', bg: LOOK.pending.bg, fg: LOOK.pending.fg },
+        { text: 'Rejected 45.00 THB', bg: LOOK.rejected.bg, fg: LOOK.rejected.fg }
+      ] }),
+      approval: table('Cashback approval needed', '1 request', '640px', '120px minmax(0, 2fr) 100px 190px', ['Amount', 'Reason', 'Conversion', 'Action'], [
+        row([T('150.00 THB', { strong: true }), T('Missing order claim confirmed by support'), T('48601', { mono: true }), Bt('Reject', false, 'Approve')])
+      ]),
+      conversions: table('All conversions', '5 of 214', '900px', '70px minmax(0, 1.6fr) 100px 100px 110px 80px 100px 100px', ['ID', 'Offer', 'Type', 'Status', 'Sale', 'Payout', 'Member gets', 'Date'], [
+        row([T('48577', { mono: true }), T('Shopee', { strong: true, sub: 'Electronics · 4% cashback' }), P('Affiliate', LOOK.neutral), P('Approved', LOOK.approved), T('2,450.00 THB'), T('98.00'), T('78.40', { strong: true }), T('10/10/2026', { sub: '14:02' })]),
+        row([T('48512', { mono: true }), T('Lazada', { strong: true, sub: 'Fashion · 3% cashback' }), P('Affiliate', LOOK.neutral), P('Pending', LOOK.pending), T('1,200.00 THB'), T('36.00'), T('28.80', { strong: true }), T('09/10/2026', { sub: '19:47' })]),
+        row([T('48390', { mono: true }), T('Agoda', { strong: true, sub: 'Hotels · 4% cashback' }), P('Affiliate', LOOK.neutral), P('Approved', LOOK.approved), T('8,900.00 THB'), T('356.00'), T('284.80', { strong: true }), T('05/10/2026', { sub: '11:20' })]),
+        row([T('48201', { mono: true }), T('Daily quest', { strong: true, sub: 'Check in 7 days' }), P('GoGoQuest', LOOK.info), P('Approved', LOOK.approved), T('—', { muted: true }), T('20.00'), T('20.00', { strong: true }), T('03/10/2026', { sub: '08:00' })]),
+        row([T('48110', { mono: true }), T('Invite reward', { strong: true, sub: 'nicha.w joined' }), P('Referral', LOOK.plus), P('Approved', LOOK.approved), T('—', { muted: true }), T('50.00'), T('50.00', { strong: true }), T('01/10/2026', { sub: '16:31' })])
+      ]),
+      tracking: table('Tracking links', 'Opened from Shop Now, newest first', '720px', 'minmax(0, 1fr) 60px minmax(0, 1.6fr) 110px', ['Source', 'Clicks', 'Tracking link', 'Created'], [
+        row([P('Involve', LOOK.neutral, 'Shopee'), T('4'), T('https://invl.me/cl000001…', { mono: true }), T('10/10/2026', { sub: '13:58' })]),
+        row([P('Optimise', LOOK.neutral, 'Agoda'), T('1'), T('https://track.optimise.net/c/…', { mono: true }), T('05/10/2026', { sub: '11:02' })]),
+        row([P('Involve Xtra (tap)', LOOK.neutral, 'Lazada'), T('2'), T('https://invl.me/cl000002…', { mono: true }), T('09/10/2026', { sub: '19:40' })])
+      ]),
+      withdrawals: table('Withdrawal requests', '4 total', '900px', '56px 110px 110px 100px minmax(0, 1.4fr) 80px 100px 80px', ['Wallet', 'Requested', 'Sent', 'Status', 'Pay to', 'Slip', 'Date', 'Action'], [
+        row([T('GGC', { strong: true }), T('2,000.00 THB'), T('1,980.00 THB', { strong: true }), P('Pending', LOOK.pending), T('Kasikorn Bank', { sub: 'Bank transfer · 0123456789' }), T('—', { muted: true }), T('14/10/2026', { sub: '09:12' }), Bt('Review', false)]),
+        row([T('MCB', { strong: true }), T('2,500.00 THB'), T('2,480.00 THB', { strong: true }), P('Approved', LOOK.approved), T('Kasikorn Bank', { sub: 'Bank transfer · 0123456789' }), T('Attached'), T('28/09/2026', { sub: '10:05' }), Bt('View', false)]),
+        row([T('GGC', { strong: true }), T('6,890.00 THB'), T('6,870.00 THB', { strong: true }), P('Approved', LOOK.approved), T('PromptPay (Phone)', { sub: 'PromptPay · 0812345678' }), T('Attached'), T('02/09/2026', { sub: '18:44' }), Bt('View', false)]),
+        row([T('GGC', { strong: true }), T('520.00 THB'), T('500.00 THB', { strong: true }), P('Rejected', LOOK.rejected), T('SCB', { sub: 'Bank transfer · 5550001112' }), T('—', { muted: true }), T('15/08/2026', { sub: '07:30' }), Bt('View', false)])
+      ]),
+      payout: table('Payout methods', '2 saved', '720px', 'minmax(0, 1fr) minmax(0, 1.2fr) 140px 120px 80px', ['Bank', 'Account name', 'Account number', 'Method', 'Default'], [
+        row([T('Kasikorn Bank', { strong: true }), T('Somchai Jaidee', { sub: 'สมชาย ใจดี' }), T('0123456789', { mono: true }), T('Bank transfer'), P('Default', LOOK.approved)]),
+        row([T('PromptPay (Phone)', { strong: true }), T('Somchai Jaidee'), T('0812345678', { mono: true }), T('PromptPay'), T('—', { muted: true })])
+      ]),
+      gogopass: kv('GoGoPass Plus', [
+        it('Period', '01/10/2026 to 31/10/2026'), it('Next billing', '01/11/2026 · 49.00 THB'), it('Auto-renew', 'Yes'), it('Cashback', '2%'), it('Monthly cap', '500 THB')
+      ], { status: 'Active', footer: 'Open membership admin' }),
+      subscription: kv('Monthly subscription', [
+        it('Period', '01/10/2026 to 31/10/2026'), it('Next billing', '01/11/2026'), it('Auto-renew', 'Yes'), it('Trial', '—'), it('Grace period', '3 days')
+      ], { status: 'Active', footer: 'Open subscription admin' }),
+      score: mk('isStat', { title: 'Credit score', label: 'Score', value: '712', pill: 'Gold tier', pillBg: LOOK.gold.bg, pillFg: LOOK.gold.fg, sub: 'Last updated 10/10/2026', link: 'Open scoring details' }),
+      billing: table('Billing history', 'Newest first', '640px', '110px minmax(0, 1.2fr) 110px 120px 110px', ['Date', 'Benefit', 'Amount', 'Payment method', 'Status'], [
+        row([T('01/11/2026'), P('GoGoPass Plus', LOOK.plus), T('49.00 THB'), T('Card'), P('Scheduled', LOOK.info)]),
+        row([T('01/10/2026'), P('GoGoPass Plus', LOOK.plus), T('49.00 THB'), T('Card'), P('Paid', LOOK.approved)]),
+        row([T('01/09/2026'), P('GoGoPass Plus', LOOK.plus), T('49.00 THB'), T('Card'), P('Paid', LOOK.approved)])
+      ]),
+      invite: kv('Invite', [
+        it('Invited by', 'Nobody · joined on their own'),
+        it('Invite link', 'gogocash.co/i/SOMCHAI7', { mono: true, copy: true }),
+        it('Friends joined', '3'),
+        it('Their conversions', '5'),
+        it('Earned from invites', '120.00 THB')
+      ]),
+      friends: table('Invited friends', '3 friends', '640px', 'minmax(0, 1.2fr) 120px 110px 120px 100px', ['Friend', 'Joined', 'Conversions', 'Earned', 'Reward'], [
+        row([T('nicha.w', { strong: true }), T('12/09/2026'), T('2'), T('40.00 THB'), P('Done', LOOK.approved)]),
+        row([T('pim.s', { strong: true }), T('20/09/2026'), T('3'), T('80.00 THB'), P('Done', LOOK.approved)]),
+        row([T('beam.s', { strong: true }), T('02/10/2026'), T('0'), T('0.00 THB', { muted: true }), P('Waiting', LOOK.pending)])
+      ]),
+      login: mk('isEmpty', { emptyTitle: 'No login history yet', emptyText: 'Sign-ins, sign-outs and IP addresses will show here once a session log is connected to the admin.' }),
+      del: mk('isDanger', {
+        delText: st.delText,
+        setDel: function (e) { self.setState({ delText: e.target.value }); },
+        delDisabled: !delOk,
+        delBg: delOk ? '#C2410C' : '#E6EAE8',
+        delFg: delOk ? '#FFFFFF' : '#6B7570'
+      })
+    };
+
+    // Layout B: the record gets its own section menu and shows one section at a time
+    // (Toggl, Plane, Clerk settings). The admin menu folds to the icon rail on this page.
+    const SEC = {
+      overview: ['Overview', 'What needs you now, the money in short, and the latest activity.', '', [K.attention, K.money, K.activity]],
+      personal: ['Personal details', 'What the member told us about themselves.', 'Edit', [untitled(K.personal)]],
+      contacts: ['Contacts', 'How we reach the member, and the MyCashback account linked to them.', 'Edit', [untitled(K.contacts)]],
+      account: ['Account and IDs', 'Identifiers to copy into support tickets and partner reports.', '', [untitled(K.account)]],
+      mcb: ['MyCashBack profile', 'Fields from the legacy MyCashBack account. Read only.', '', [untitled(mcb(false))]],
+      conversions: ['Conversions', 'Cashback from shopping, quests and invites, and the links that tracked it.', 'Adjust wallet', [K.convChips, K.approval, K.conversions, K.tracking]],
+      withdrawals: ['Withdrawals', 'Every withdrawal this member asked for. Open one to review it.', '', [untitled(K.withdrawals)]],
+      payout: ['Payout methods', 'Bank and PromptPay accounts the member saved.', '', [untitled(K.payout)]],
+      benefits: ['GoGoPass and subscription', 'Paid benefits, their billing and what they give the member.', '', [K.gogopass, K.subscription, K.billing]],
+      score: ['Credit score', 'The latest score from the scoring service.', '', [untitled(K.score)]],
+      referrals: ['Referrals', 'Friends this member invited and what they earned from them.', '', [K.invite, K.friends]],
+      login: ['Login history', 'Sign-ins and devices.', '', [untitled(K.login)]],
+      delete: ['Delete personal data', 'Permanently remove this member\'s personal details.', '', [K.del]]
+    };
+    const NAV = [
+      { title: '', items: [['overview', 'Overview']] },
+      { title: 'Profile', items: [['personal', 'Personal details'], ['contacts', 'Contacts'], ['account', 'Account and IDs'], ['mcb', 'MyCashBack profile']] },
+      { title: 'Money', items: [['conversions', 'Conversions', '1 to approve'], ['withdrawals', 'Withdrawals', '1 pending'], ['payout', 'Payout methods']] },
+      { title: 'Membership', items: [['benefits', 'GoGoPass and subscription'], ['score', 'Credit score']] },
+      { title: 'Network', items: [['referrals', 'Referrals']] },
+      { title: 'Security', items: [['login', 'Login history'], ['delete', 'Delete personal data', '', true]] }
+    ];
+    const curKey = SEC[st.sec] ? st.sec : 'overview';
+    const cur = SEC[curKey];
+    const navGroups = NAV.map(function (g) {
+      return { title: g.title, hasTitle: !!g.title, items: g.items.map(function (n) {
+        const on = n[0] === curKey;
+        const danger = !!n[3];
+        return { label: n[1], current: on ? 'page' : undefined, pick: goTo(n[0]), hasBadge: !!n[2], badge: n[2] || '',
+          bg: on ? (danger ? '#FDEDE6' : '#E7F6F0') : 'transparent', fg: danger ? '#C2410C' : (on ? '#006B52' : '#1F2421'), weight: on ? 700 : 400 };
+      }) };
+    });
+
+    return Object.assign({}, shellVals, {
+      navFlex: '0 0 64px',
+      showList: false,
+      crumbs: crumbsFor(),
+      navGroups: navGroups,
+      secTitle: cur[0],
+      secColor: curKey === 'delete' ? '#C2410C' : '#1F2421',
+      secDesc: cur[1],
+      hasSecAction: cur[2] !== '',
+      secAction: cur[2],
+      blocks: cur[3]
+    });
+  }
+}
+</script>
+</body>
+</html>

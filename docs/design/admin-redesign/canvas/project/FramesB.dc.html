@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Summary frames: composition bar</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button{font:inherit}
+</style>
+</helmet>
+<div style="width: 1200px; height: 380px; box-sizing: border-box; padding: 32px; background: #FFFFFF; font-family: 'DM Sans', system-ui, sans-serif; color: #1F2421; font-size: 14px; line-height: 20px; display: flex; flex-direction: column; gap: 16px">
+  <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px">
+    <button type="button" aria-label="Pending: 3 requests, 5,610.00 THB plus 45.00 USDC to transfer. Opens the pending queue." style="display: flex; flex-direction: column; gap: 6px; padding: 20px 24px; border: 1px solid #E6EAE8; border-radius: 14px; background: #FFFFFF; color: #1F2421; text-align: left; cursor: pointer">
+      <span style="color: #56605C">Pending</span>
+      <span style="display: flex; align-items: baseline; gap: 6px"><span style="font-size: 28px; line-height: 36px; font-weight: 700">3</span><span style="color: #56605C">requests</span></span>
+      <span style="font-size: 12px; line-height: 16px; color: #626C67">5,610.00 THB + 45.00 USDC to transfer</span>
+      <span style="display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; line-height: 16px; color: #A35300">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2"></path></svg>
+        Oldest waiting since 12/10/2026 21:33
+      </span>
+    </button>
+    <button type="button" aria-label="Transferred: 28 requests, 52,940.00 THB plus 60.00 USDT. Split: bank transfer 18, PromptPay 8, crypto 2. Opens transferred requests." style="display: flex; flex-direction: column; gap: 6px; padding: 20px 24px; border: 1px solid #E6EAE8; border-radius: 14px; background: #FFFFFF; color: #1F2421; text-align: left; cursor: pointer">
+      <span style="color: #56605C">Transferred</span>
+      <span style="display: flex; align-items: baseline; gap: 6px"><span style="font-size: 28px; line-height: 36px; font-weight: 700">28</span><span style="color: #56605C">requests</span></span>
+      <span style="font-size: 12px; line-height: 16px; color: #626C67">52,940.00 THB + 60.00 USDT · all methods</span>
+      <span aria-hidden="true" style="display: flex; gap: 2px; width: 100%; height: 8px; margin-top: 10px; border-radius: 999px; overflow: hidden">
+        <span style="width: 64.3%; background: #1F2421"></span>
+        <span style="width: 28.6%; background: #2457C5"></span>
+        <span style="width: 7.1%; background: #00AA80"></span>
+      </span>
+    </button>
+  </div>
+  <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px">
+    <button type="button" aria-label="Bank transfer: 18 requests, 36,420.00 THB, 64 percent of transferred. Opens bank transfers." style="display: flex; align-items: flex-start; gap: 12px; padding: 16px 20px; border: 1px solid #E6EAE8; border-radius: 14px; background: #FFFFFF; color: #1F2421; text-align: left; cursor: pointer">
+      <span style="flex: 0 0 10px; width: 10px; height: 10px; margin-top: 5px; border-radius: 3px; background: #1F2421"></span>
+      <span style="display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto">
+        <span style="display: flex; align-items: center; gap: 8px"><span style="color: #56605C">Bank transfer</span><span style="flex: 1 1 auto"></span><span style="font-size: 12px; line-height: 16px; color: #56605C">64%</span></span>
+        <span style="display: flex; align-items: baseline; gap: 6px"><span style="font-size: 20px; line-height: 28px; font-weight: 700">18</span><span style="color: #56605C">requests</span></span>
+        <span style="font-size: 12px; line-height: 16px; color: #626C67">36,420.00 THB</span>
+      </span>
+    </button>
+    <button type="button" aria-label="PromptPay: 8 requests, 16,520.00 THB, 29 percent of transferred. Opens PromptPay transfers." style="display: flex; align-items: flex-start; gap: 12px; padding: 16px 20px; border: 1px solid #E6EAE8; border-radius: 14px; background: #FFFFFF; color: #1F2421; text-align: left; cursor: pointer">
+      <span style="flex: 0 0 10px; width: 10px; height: 10px; margin-top: 5px; border-radius: 3px; background: #2457C5"></span>
+      <span style="display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto">
+        <span style="display: flex; align-items: center; gap: 8px"><span style="color: #56605C">PromptPay</span><span style="flex: 1 1 auto"></span><span style="font-size: 12px; line-height: 16px; color: #56605C">29%</span></span>
+        <span style="display: flex; align-items: baseline; gap: 6px"><span style="font-size: 20px; line-height: 28px; font-weight: 700">8</span><span style="color: #56605C">requests</span></span>
+        <span style="font-size: 12px; line-height: 16px; color: #626C67">16,520.00 THB</span>
+      </span>
+    </button>
+    <button type="button" aria-label="Crypto: 2 requests, 60.00 USDT, 7 percent of transferred. Opens crypto payouts." style="display: flex; align-items: flex-start; gap: 12px; padding: 16px 20px; border: 1px solid #E6EAE8; border-radius: 14px; background: #FFFFFF; color: #1F2421; text-align: left; cursor: pointer">
+      <span style="flex: 0 0 10px; width: 10px; height: 10px; margin-top: 5px; border-radius: 3px; background: #00AA80"></span>
+      <span style="display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto">
+        <span style="display: flex; align-items: center; gap: 8px"><span style="color: #56605C">Crypto</span><span style="flex: 1 1 auto"></span><span style="font-size: 12px; line-height: 16px; color: #56605C">7%</span></span>
+        <span style="display: flex; align-items: baseline; gap: 6px"><span style="font-size: 20px; line-height: 28px; font-weight: 700">2</span><span style="color: #56605C">requests</span></span>
+        <span style="font-size: 12px; line-height: 16px; color: #626C67">60.00 USDT</span>
+      </span>
+    </button>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1200,"height":380}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

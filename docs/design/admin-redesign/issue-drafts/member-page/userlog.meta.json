@@ -1,0 +1,37 @@
+{
+ "title": "Admin member page: record member sign-ins (time, IP, device) and serve them to the Login tracking tab",
+ "labels": [
+  "enhancement",
+  "p2",
+  "api",
+  "admin",
+  "identity",
+  "pdpa",
+  "database",
+  "source: planned-work",
+  "area: backend",
+  "area: admin",
+  "solve: both"
+ ],
+ "gap_confirmed": true,
+ "duplicates": [
+  {
+   "number": 3435,
+   "title": "Account erasure can't remove Google sign-ins: worker has no Firebase key, so the 'deleted accounts still have a login' alert fails every night (fix before 17 Oct)",
+   "state": "OPEN",
+   "covers": "related"
+  },
+  {
+   "number": 3009,
+   "title": "Epic: Mongo \u2192 PlanetScale Postgres zero-data-loss migration \u2014 foundation, gates and cutover",
+   "state": "OPEN",
+   "covers": "related"
+  },
+  {
+   "number": 2292,
+   "title": "PDPA consent: retention period and the account-link mapping need a legal decision",
+   "state": "CLOSED",
+   "covers": "related"
+  }
+ ]
+}

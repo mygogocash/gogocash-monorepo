@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Member profile: layout D</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F4F6F5}
+button,input,select{font:inherit}
+:focus-visible{outline:2px solid #00805F;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 100vh; display: flex; flex-wrap: wrap; align-items: stretch; background: #F4F6F5; font-family: 'DM Sans', system-ui, sans-serif; color: #1F2421; font-size: 14px; line-height: 20px; font-variant-numeric: tabular-nums">
+<!--@SHELL-->
+  <main style="flex: 999 1 560px; min-width: 0; margin: 8px; background: #FFFFFF; border: 1px solid #E6EAE8; border-radius: 14px; display: flex; flex-direction: column; overflow: hidden">
+<!--@HEADER-->
+    <div style="padding: 20px 24px 48px; display: flex; flex-direction: column; gap: 20px; box-sizing: border-box">
+
+      <a href="#" style="align-self: flex-start; display: flex; align-items: center; gap: 6px; color: #00805F; font-weight: 700; text-decoration: none">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"></path></svg>
+        Withdrawal requests
+      </a>
+
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 14px">
+        <div aria-hidden="true" style="width: 48px; height: 48px; border-radius: 999px; background: #E7F6F0; color: #006B52; display: flex; align-items: center; justify-content: center; font-size: 16px; line-height: 24px; font-weight: 700">SJ</div>
+        <div style="flex: 1 1 280px; display: flex; flex-direction: column; min-width: 0">
+          <h1 style="margin: 0; font-size: 28px; line-height: 36px; font-weight: 700">Somchai Jaidee</h1>
+          <span style="color: #56605C">Member detail · somchai.p</span>
+        </div>
+        <span style="font-size: 12px; line-height: 16px; color: #56605C; border: 1px dashed #C9D1CD; border-radius: 999px; padding: 2px 10px">Sample data</span>
+      </div>
+
+      <div role="tablist" aria-label="Member sections" style="display: flex; flex-wrap: wrap; gap: 24px; border-bottom: 1px solid #E6EAE8">
+        <sc-for list="{{tabs}}" as="t" hint-placeholder-count="7">
+          <button type="button" role="tab" aria-selected="{{t.on}}" onClick="{{t.pick}}" style="padding: 0 0 10px; margin-bottom: -1px; border: 0; border-bottom: 2px solid {{t.line}}; background: transparent; color: {{t.fg}}; font-weight: {{t.weight}}; cursor: pointer">{{t.label}}</button>
+        </sc-for>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 20px; padding: {{insetPad}}; background: {{insetBg}}; border-radius: 14px">
+<!--@BLOCKS-->
+      </div>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"startTab":{"editor":"enum","options":["user","benefits","conversions","finance","login","referrals","delete"],"default":"user","section":"View"},"$preview":{"width":1440,"height":2200}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { section: 'money', tab: (props && props.startTab) || 'user', open: {}, delText: '' };
+  }
+
+  componentDidUpdate(prevProps) {
+    if (prevProps.startTab !== this.props.startTab && this.props.startTab) {
+      this.setState({ tab: this.props.startTab });
+    }
+  }
+
+  renderVals() {
+    const self = this;
+    const st = this.state;
+    const goTo = function (tab) { return function () { self.setState({ tab: tab }); }; };
+//@COMMON
+
+    // Layout D: today's member page (same 7 tabs, same sections in the same order),
+    // redrawn in the new shell, tokens and components.
+    const H2 = { titleSize: '20px', titleLh: '28px' };
+    const head = function (title, o) {
+      const x = o || {};
+      return mk('isHead', Object.assign({ title: title, note: x.note || '', action: x.action || '' }, x.big ? H2 : {}, x.primary ? { actionBg: accent, actionFg: '#FFFFFF', actionLine: accent } : {}));
+    };
+    const TONE = {
+      plain: { bg: '#FFFFFF', line: '#E6EAE8', valueFg: '#1F2421' },
+      green: { bg: '#F3FBF8', line: '#CDEBDF', valueFg: '#006B52' },
+      amber: { bg: '#FFFBF5', line: '#F6D9B8', valueFg: '#A35300' },
+      red: { bg: '#FFF8F5', line: '#F3C2AE', valueFg: '#C2410C' }
+    };
+    const stat = function (label, value, o) {
+      const x = o || {};
+      const t = TONE[x.tone || 'plain'];
+      return { label: label, value: value, d: x.d || I.coins, bg: t.bg, line: t.line, labelFg: '#56605C', valueFg: t.valueFg,
+        hasSub: !!x.sub, sub: x.sub || '', hasBreak: !!x.breakdown, breakdown: x.breakdown || [], hasLink: !!x.link, cursor: x.link ? 'pointer' : 'default' };
+    };
+    const stats = function (title, items, o) {
+      const x = o || {};
+      return mk('isStats', Object.assign({ title: title, action: x.action || '', stats: items }, x.big ? H2 : {}));
+    };
+    const pcard = function (o) {
+      return Object.assign({ topBorder: '1px solid #E6EAE8', titleSize: '14px', titleLh: '20px', hasSub: false, sub: '', hasPill: false, pill: '', pillBg: '', pillFg: '',
+        hasBig: false, big: '', bigFont: MONO, bigFg: '#1F2421', bigCopy: true, copyLabel: '', hasList: false, list: [], hasRows: false, rows: [], hasRows2: false, rows2: [],
+        hasLegacy: false, legacyLabel: '', legacyValue: '', legacyFont: 'inherit', legacyCopy: '', hasFooter: false, footer: '' }, o);
+    };
+    const dr = function (label, value, fg) { return { label: label, value: value, fg: fg || '#1F2421' }; };
+    const ln = function (label, value, o) {
+      const x = o || {};
+      return { label: label, value: value, span: x.span ? '1 / -1' : 'auto', font: x.mono ? MONO : 'inherit', fg: x.fg || '#1F2421', hasText: !x.pillOnly,
+        hasPill: !!x.pill, pill: x.pill || '', pillBg: x.look ? x.look.bg : '', pillFg: x.look ? x.look.fg : '', copy: !!x.copy, copyLabel: 'Copy ' + label.toLowerCase() };
+    };
+    const lines = function (title, parts, o) {
+      const x = o || {};
+      return mk('isLines', { title: title, desc: x.desc || '', parts: parts.map(function (p, i) {
+        return { items: p.items, title: p.title || '', hasTitle: !!p.title, labelW: p.labelW || '140px', top: i ? '1px solid #E6EAE8' : '0' };
+      }) });
+    };
+    const big = function (b) { return Object.assign({}, b, H2); };
+    const pager = function (b, text, pages) { return Object.assign({}, b, { hasPager: true, pagerText: text, pagerPages: pages }); };
+
+    // Score history: sample points, drawn into a 600 × 180 box.
+    const SCORES = [640, 652, 668, 665, 690, 701, 712];
+    const px = function (i) { return 8 + i * (584 / (SCORES.length - 1)); };
+    const py = function (s) { return 170 - ((s - 600) / 150) * 160; };
+    const pts = SCORES.map(function (s, i) { return [px(i).toFixed(1), py(s).toFixed(1)]; });
+    const linePath = 'M' + pts.map(function (p) { return p[0] + ' ' + p[1]; }).join('L');
+    const chart = mk('isChart', {
+      title: 'Score history',
+      chartLabel: 'Credit score from April to October 2026, rising from 640 to 712',
+      yLabels: ['750', '700', '650', '600'],
+      xLabels: ['Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct'],
+      gridPath: [750, 700, 650, 600].map(function (v) { return 'M0 ' + py(v).toFixed(1) + 'H600'; }).join(''),
+      linePath: linePath,
+      areaPath: linePath + 'L' + pts[pts.length - 1][0] + ' 170L' + pts[0][0] + ' 170Z',
+      dotPath: pts.map(function (p) { return 'M' + (Number(p[0]) - 3.5).toFixed(1) + ' ' + p[1] + 'a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0'; }).join('')
+    });
+
+    const TABS = [
+      ['user', 'User info'], ['benefits', 'Benefits & scoring'], ['conversions', 'Conversions'], ['finance', 'Finance'],
+      ['login', 'Login tracking'], ['referrals', 'Referrals'], ['delete', 'Delete user data']
+    ];
+    const curKey = TABS.some(function (t) { return t[0] === st.tab; }) ? st.tab : 'user';
+    const tabs = TABS.map(function (t) {
+      const on = t[0] === curKey;
+      const danger = t[0] === 'delete';
+      return { label: t[1], on: on, line: on ? (danger ? '#C2410C' : '#1F2421') : 'transparent', fg: danger ? '#C2410C' : (on ? '#1F2421' : '#56605C'), weight: on ? 700 : 400, pick: goTo(t[0]) };
+    });
+
+    const verified = { hasPill: true, pill: 'Verified', pillBg: LOOK.approved.bg, pillFg: LOOK.approved.fg };
+    const D = {
+      user: [
+        head('User info', { action: 'Edit user' }),
+        mk('isPair', { cards: [
+          pcard({ title: 'User ID', hasBig: true, big: '66f1c2a9e4b07d3a1c5e8f20', copyLabel: 'Copy user ID' }),
+          pcard({ title: 'Wallet', hasBig: true, big: 'No wallet connected', bigFont: 'inherit', bigFg: '#626C67', bigCopy: false })
+        ] }),
+        mk('isPair', { cards: [
+          pcard(Object.assign({ title: 'Email addresses', hasList: true, list: [{ n: '1', value: 'somchai@example.com', font: 'inherit', copyLabel: 'Copy email 1' }],
+            hasLegacy: true, legacyLabel: 'MyCashback email (legacy record)', legacyValue: 'somchai.mcb@example.com', legacyCopy: 'Copy MyCashback email' }, verified)),
+          pcard(Object.assign({ title: 'Phone numbers', hasList: true, list: [{ n: '1', value: '+66 81 234 5678', font: MONO, copyLabel: 'Copy phone 1' }],
+            hasLegacy: true, legacyLabel: 'MyCashback phone (legacy record)', legacyValue: '+66 81 234 5678', legacyFont: MONO, legacyCopy: 'Copy MyCashback phone' }, verified))
+        ] }),
+        lines('General information', [
+          { items: [
+            ln('First name', 'Somchai'), ln('Last name', 'Jaidee'), ln('Full name', 'Somchai Jaidee', { copy: true }), ln('Username', 'somchai.p', { copy: true }),
+            ln('Birth date', '12/05/1994'), ln('Gender', 'Male'), ln('Address', '99/1 Sukhumvit Rd', { span: true }),
+            ln('City', 'Bangkok'), ln('Country', 'Thailand'), ln('Zip code', '10110')
+          ] },
+          { items: [
+            ln('Credit score', '712'), ln('Membership', '', { pillOnly: true, pill: 'GoGoPass Plus', look: LOOK.plus }),
+            ln('Credit tier', '', { pillOnly: true, pill: 'Gold', look: LOOK.gold }), ln('Subscription', '', { pillOnly: true, pill: 'Monthly', look: LOOK.neutral })
+          ] },
+          { items: [
+            ln('Account created', '02/03/2025 14:22:10'), ln('Last updated', '13/10/2026 08:41:55'),
+            ln('Buyer ID', 'B-20931', { mono: true, copy: true }), ln('Publisher ID', 'P-77120', { mono: true, copy: true })
+          ] }
+        ]),
+        lines('MyCashBack profile', [
+          { labelW: '170px', items: [
+            ln('Buyer ID', 'B-20931', { mono: true }), ln('Buyer token', 'Hidden', { fg: '#626C67' }),
+            ln('Publisher ID', 'P-77120', { mono: true }), ln('Address', '99/1 Sukhumvit Rd'),
+            ln('First / last name', 'Somchai / Jaidee'), ln('City', 'Bangkok'),
+            ln('Email', 'somchai.mcb@example.com'), ln('Zip code', '10110'),
+            ln('Phone', '+66 81 234 5678', { mono: true }), ln('Date of birth', '12/05/1994'),
+            ln('Email verified', 'Yes'), ln('Line', '—'),
+            ln('Phone verified', 'Yes'), ln('Facebook', '—'),
+            ln('Binded', 'Yes'), ln('Instagram', '—'),
+            ln('Banned', 'No'), ln('Twitter', '—'),
+            ln('Banned note', '—'), ln('Flags: TNGD token', 'No'),
+            ln('Admin note', '—'), ln('Flags: browser redirect', 'No'),
+            ln('Rating', '4'), ln('Created', '14/06/2023 10:05:12'),
+            ln('Credit score type', '—'), ln('Updated', '13/10/2026 08:41:55'),
+            ln('Re-seller', 'No')
+          ] },
+          { title: 'Bonuses & metadata', labelW: '170px', items: [
+            ln('First-time bonus amount', '50.00'), ln('Got first-time bonus', 'Yes'),
+            ln('Stair sequence bonus', '—'), ln('Stair joined at', '—'),
+            ln('VIP bonus', '—'), ln('VIP joined at', '—'),
+            ln('VIP expired at', '—'), ln('Current language', 'th')
+          ] }
+        ], { desc: 'From the legacy MyCashBack account. Read only.' }),
+        table('Balances', '1 row', '520px', '1fr 1fr 1fr 1.4fr', ['Amount', 'Currency', 'Country', 'Last updated'], [
+          row([T('380.00', { strong: true }), T('THB'), T('TH'), T('13/10/2026', { sub: '08:41' })])
+        ])
+      ],
+
+      benefits: [
+        head('Benefits', { big: true }),
+        mk('isPair', { cards: [
+          pcard({ topBorder: '4px solid #A3195B', titleSize: '16px', titleLh: '24px', title: 'GoGoPass Plus', hasSub: true, sub: 'Membership', hasPill: true, pill: 'Active', pillBg: LOOK.approved.bg, pillFg: LOOK.approved.fg,
+            hasRows: true, rows: [dr('Period', '01/10/2026 to 31/10/2026'), dr('Next billing', '01/11/2026'), dr('Auto-renew', 'Yes', '#2457C5')],
+            hasRows2: true, rows2: [dr('Cashback', '2%'), dr('Monthly cap', '500 THB')], hasFooter: true, footer: 'Open membership admin →' }),
+          pcard({ topBorder: '4px solid #2457C5', titleSize: '16px', titleLh: '24px', title: 'Monthly', hasSub: true, sub: 'Subscription', hasPill: true, pill: 'Active', pillBg: LOOK.approved.bg, pillFg: LOOK.approved.fg,
+            hasRows: true, rows: [dr('Period', '01/10/2026 to 31/10/2026'), dr('Next billing', '01/11/2026'), dr('Auto-renew', 'Yes', '#2457C5')],
+            hasRows2: true, rows2: [dr('Trial', '—'), dr('Grace period', '3 days')], hasFooter: true, footer: 'Open subscription admin →' })
+        ] }),
+        Object.assign(table('Billing history', '', '640px', '110px minmax(0, 1.2fr) 110px 130px 110px', ['Date', 'Benefits', 'Amount', 'Payment method', 'Status'], [
+          row([T('01/11/2026'), P('GoGoPass Plus', LOOK.plus), T('49.00 THB'), T('Card'), P('Scheduled', LOOK.info)]),
+          row([T('01/10/2026'), P('GoGoPass Plus', LOOK.plus), T('49.00 THB'), T('Card'), P('Paid', LOOK.approved)]),
+          row([T('01/09/2026'), P('GoGoPass Plus', LOOK.plus), T('49.00 THB'), T('Card'), P('Paid', LOOK.approved)])
+        ]), { hasTools: true, tools: [{ label: 'Sort by', value: 'Date (newest)' }, { label: 'Show', value: 'All benefits' }] }),
+        mk('isDivider'),
+        head('Credit score', { big: true, note: 'Last updated 10/10/2026', action: 'Scoring configuration', primary: true }),
+        stats('', [
+          stat('Credit score', '712', { d: I.chart }),
+          stat('Tier', 'Gold', { d: I.shield })
+        ]),
+        chart,
+        mk('isFactors', { title: 'Factors', desc: 'Weight = how much each factor counts · contribution = points it added.', factors: [
+          { name: 'Transactions', meta: 'weight 50% · +420 pts', pct: '100%' },
+          { name: 'Referrals', meta: 'weight 30% · +172 pts', pct: '41%' },
+          { name: 'Membership', meta: 'weight 20% · +120 pts', pct: '29%' }
+        ] }),
+        mk('isForm', { title: 'Manual override', fields: [
+          { label: 'New score', placeholder: 'New score', isInput: true, isSelect: false, flex: '1 1 160px' },
+          { label: 'Reason', placeholder: 'Support adjustment', isInput: false, isSelect: true, flex: '1 1 220px' }
+        ], formBtn: 'Apply override', formBtnBg: accent, formBtnFg: '#FFFFFF', formBtnLine: accent }),
+        table('Audit', '1 change', '640px', '150px 120px minmax(0, 1fr) 170px', ['Date', 'Change', 'Reason', 'By'], [
+          row([T('02/08/2026', { sub: '14:10' }), T('690 → 700', { strong: true }), T('Goodwill'), P('nok.s · Approver', LOOK.neutral)])
+        ])
+      ],
+
+      conversions: [
+        stats('Cashback wallet', [
+          stat('Total earned cashback', '9,860.25 THB', { d: I.coins }),
+          stat('GoGoCash withdrawable', '990.25 THB', { tone: 'green', d: I.wallet }),
+          stat('MyCashback wallet', '380.00 THB', { d: I.wallet, sub: 'left to withdraw', link: true, breakdown: [
+            { label: 'Total', value: '2,880.00 THB' }, { label: 'Withdrawn (paid)', value: '2,500.00 THB' }, { label: 'On hold (pending)', value: '0.00 THB' }
+          ] })
+        ], { big: true, action: 'Adjust wallet' }),
+        mk('isNotice', {
+          noticeTitle: 'Cashback approval needed',
+          noticeText: 'An admin asked for extra cashback for this member. Approve to credit the wallet, or reject to dismiss the request.',
+          ntMinW: '640px', ntCols: '40px 120px minmax(0, 2fr) 120px 190px', ntHead: ['#', 'Amount', 'Reason', 'Conversion ID', 'Actions'],
+          ntRows: [row([T('1', { muted: true }), T('150.00 THB', { strong: true }), T('Missing order claim confirmed by support'), T('48601', { mono: true }), Bt('Reject', false, 'Approve')])]
+        }),
+        mk('isDivider'),
+        stats('All conversions', [
+          stat('Approved', '9,860.25 THB', { tone: 'green', d: I.swap }),
+          stat('Pending', '28.80 THB', { tone: 'amber', d: I.clock }),
+          stat('Rejected', '45.00 THB', { tone: 'red', d: I.alert })
+        ], { big: true }),
+        pager(table('', '', '1240px', '36px 100px minmax(0, 1.5fr) 100px 100px 110px 100px 100px 100px 100px 70px',
+          ['#', 'Conversion ID', 'Offer name', 'Type', 'Status', 'Sale amount', 'Total payout', 'GGC earning', 'User earning', 'Date', 'Note'], [
+          row([T('1', { muted: true }), T('48577', { mono: true }), T('Shopee', { strong: true, sub: 'Electronics · 4% cashback' }), P('Affiliate', LOOK.neutral), P('Approved', LOOK.approved), T('2,450.00'), T('98.00'), T('19.60'), T('78.40', { strong: true }), T('10/10/2026', { sub: '14:02' }), T('—', { muted: true })]),
+          row([T('2', { muted: true }), T('48512', { mono: true }), T('Lazada', { strong: true, sub: 'Fashion · 3% cashback' }), P('Affiliate', LOOK.neutral), P('Pending', LOOK.pending), T('1,200.00'), T('36.00'), T('7.20'), T('28.80', { strong: true }), T('09/10/2026', { sub: '19:47' }), T('—', { muted: true })]),
+          row([T('3', { muted: true }), T('48390', { mono: true }), T('Agoda', { strong: true, sub: 'Hotels · 4% cashback' }), P('Affiliate', LOOK.neutral), P('Approved', LOOK.approved), T('8,900.00'), T('356.00'), T('71.20'), T('284.80', { strong: true }), T('05/10/2026', { sub: '11:20' }), T('—', { muted: true })]),
+          row([T('4', { muted: true }), T('48201', { mono: true }), T('Daily quest', { strong: true, sub: 'Check in 7 days' }), P('GoGoQuest', LOOK.info), P('Approved', LOOK.approved), T('—', { muted: true }), T('20.00'), T('0.00'), T('20.00', { strong: true }), T('03/10/2026', { sub: '08:00' }), T('—', { muted: true })]),
+          row([T('5', { muted: true }), T('48110', { mono: true }), T('Invite reward', { strong: true, sub: 'nicha.w joined' }), P('Referral', LOOK.plus), P('Approved', LOOK.approved), T('—', { muted: true }), T('50.00'), T('0.00'), T('50.00', { strong: true }), T('01/10/2026', { sub: '16:31' }), T('—', { muted: true })])
+        ]), 'Showing 1 to 5 of 214 results', 'of 43'),
+        mk('isDivider'),
+        pager(big(table('Tracking links from offers, shops & brands', '', '820px', 'minmax(0, 1fr) 60px minmax(0, 1.6fr) 110px 110px', ['Source', 'Clicks', 'Tracking link', 'Created', 'Updated'], [
+          row([P('Involve', LOOK.neutral, 'Shopee'), T('4'), T('https://invl.me/cl000001…', { mono: true }), T('10/10/2026', { sub: '13:58' }), T('10/10/2026', { sub: '14:02' })]),
+          row([P('Optimise', LOOK.neutral, 'Agoda'), T('1'), T('https://track.optimise.net/c/…', { mono: true }), T('05/10/2026', { sub: '11:02' }), T('05/10/2026', { sub: '11:02' })]),
+          row([P('Involve Xtra (tap)', LOOK.neutral, 'Lazada'), T('2'), T('https://invl.me/cl000002…', { mono: true }), T('09/10/2026', { sub: '19:40' }), T('09/10/2026', { sub: '19:44' })])
+        ], { desc: 'Links this member opened from Shop Now, newest first.' })), 'Showing 1 to 3 of 3 results', 'of 1')
+      ],
+
+      finance: [
+        stats('Withdraw transactions', [
+          stat('Requested withdraw', '1,980.00 THB', { tone: 'amber', d: I.clock }),
+          stat('Rejected', '500.00 THB', { tone: 'red', d: I.alert }),
+          stat('Total withdrawn', '9,350.00 THB', { d: I.wallet })
+        ], { big: true }),
+        pager(table('', '', '1180px', '36px 60px 120px 120px 100px 110px minmax(0, 1.6fr) 90px 100px 80px',
+          ['#', 'Wallet', 'Requested amount', 'Net amount', 'Status', 'Method', 'Details', 'Slip file', 'Date', 'Action'], [
+          row([T('1', { muted: true }), T('GGC', { strong: true }), T('2,000.00 THB'), T('1,980.00 THB', { strong: true }), P('Pending', LOOK.pending), T('Bank transfer'), T('Kasikorn Bank', { sub: 'Ac. 0123456789 · Somchai Jaidee' }), T('N/A', { muted: true }), T('14/10/2026', { sub: '09:12' }), Bt('Update', true)]),
+          row([T('2', { muted: true }), T('MCB', { strong: true }), T('2,500.00 THB'), T('2,480.00 THB', { strong: true }), P('Approved', LOOK.approved), T('Bank transfer'), T('Kasikorn Bank', { sub: 'Ac. 0123456789 · Somchai Jaidee' }), T('Attached'), T('28/09/2026', { sub: '10:05' }), Bt('View', false)]),
+          row([T('3', { muted: true }), T('GGC', { strong: true }), T('6,890.00 THB'), T('6,870.00 THB', { strong: true }), P('Approved', LOOK.approved), T('PromptPay'), T('PromptPay (Phone)', { sub: '0812345678 · Somchai Jaidee' }), T('Attached'), T('02/09/2026', { sub: '18:44' }), Bt('View', false)]),
+          row([T('4', { muted: true }), T('GGC', { strong: true }), T('520.00 THB'), T('500.00 THB', { strong: true }), P('Rejected', LOOK.rejected), T('Bank transfer'), T('SCB', { sub: 'Ac. 5550001112 · Somchai Jaidee' }), T('N/A', { muted: true }), T('15/08/2026', { sub: '07:30' }), Bt('View', false)])
+        ]), 'Showing 1 to 4 of 4 results', 'of 1'),
+        mk('isDivider'),
+        big(table('Withdrawal methods', '2 saved', '860px', '36px minmax(0, 1fr) minmax(0, 1.2fr) 140px 120px 100px 90px', ['#', 'Bank', 'Account name', 'Account number', 'Method', 'Address', 'Default'], [
+          row([T('1', { muted: true }), T('Kasikorn Bank', { strong: true }), T('Somchai Jaidee', { sub: 'สมชาย ใจดี' }), T('0123456789', { mono: true }), T('Bank transfer'), T('—', { muted: true }), P('✓ Default', LOOK.approved)]),
+          row([T('2', { muted: true }), T('PromptPay (Phone)', { strong: true }), T('Somchai Jaidee'), T('0812345678', { mono: true }), T('PromptPay'), T('—', { muted: true }), T('—', { muted: true })])
+        ]))
+      ],
+
+      login: [
+        table('User log', '', '560px', 'minmax(0, 1fr) 200px 160px', ['Action', 'Date and time', 'IP'], []),
+        mk('isEmpty', { emptyTitle: 'Login tracking data will appear here', emptyText: 'Sign-ins, sign-outs and IP addresses show here once a session log is connected to the admin.' })
+      ],
+
+      referrals: [
+        big(kv('Referrals', [
+          it('Invited by', 'Joined on their own · nobody invited this member'),
+          it('Invite link', 'gogocash.co/i/SOMCHAI7', { mono: true, copy: true })
+        ])),
+        stats('', [
+          stat('Friends', '3', { d: I.users, sub: 'users' }),
+          stat('Conversions', '5', { d: I.swap, sub: 'earning' }),
+          stat('Earned', '120.00 THB', { d: I.coins, tone: 'green' })
+        ]),
+        pager(table('', '', '720px', 'minmax(0, 1.3fr) 140px 120px 120px 90px', ['Friend', 'Create ac.', 'Conversions', 'Earn', 'Actions'], [
+          row([T('nicha.w', { strong: true, sub: 'ID 66f9…a01c' }), P('Done', LOOK.approved, '12/09/2026'), T('2', { sub: 'of 5' }), T('40.00', { sub: 'THB' }), Bt('View', false)]),
+          row([T('pim.s', { strong: true, sub: 'ID 66fb…77d2' }), P('Done', LOOK.approved, '20/09/2026'), T('3', { sub: 'of 5' }), T('80.00', { sub: 'THB' }), Bt('View', false)]),
+          row([T('beam.s', { strong: true, sub: 'ID 66fe…0b19' }), P('Done', LOOK.approved, '02/10/2026'), T('0', { sub: 'of 5' }), T('0.00', { muted: true, sub: 'THB' }), Bt('View', false)])
+        ]), 'Showing 1 to 3 of 3 results', 'of 1'),
+        mk('isDivider'),
+        mk('isForm', { title: 'Repair inviter', desc: 'Adds a missing inviter for this member. It never moves a friend from one inviter to another and never pays or takes back money.', fields: [
+          { label: 'Inviter ID or code', placeholder: 'User ID or invite code', isInput: true, isSelect: false, flex: '1 1 280px' }
+        ], formBtn: 'Preview', formBtnBg: '#FFFFFF', formBtnFg: '#1F2421', formBtnLine: '#E6EAE8' }),
+        mk('isEmpty', { title: 'Repair history', emptyTitle: 'No repairs for this member', emptyText: 'Each repair shows here with who applied it and why.' })
+      ],
+
+      delete: [K.del]
+    };
+
+    return Object.assign({}, shellVals, {
+      navFlex: '1 1 304px',
+      showList: true,
+      crumbs: crumbsFor(),
+      tabs: tabs,
+      insetBg: curKey === 'user' ? '#F4F6F5' : 'transparent',
+      insetPad: curKey === 'user' ? '16px' : '0',
+      blocks: D[curKey]
+    });
+  }
+}
+</script>
+</body>
+</html>

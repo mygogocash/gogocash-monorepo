@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Score history filter: A</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="padding: 24px; background: #FFFFFF; font-family: 'DM Sans', system-ui, sans-serif; color: #1F2421; font-size: 14px; line-height: 20px; font-variant-numeric: tabular-nums; min-height: 100vh; box-sizing: border-box">
+  <section style="max-width: 1040px; display: flex; flex-direction: column; gap: 10px">
+    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px">
+      <div style="display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto">
+        <h3 style="margin: 0; font-size: 16px; line-height: 24px; font-weight: 700">Score history</h3>
+        <span style="font-size: 12px; line-height: 16px; color: #6B7570">{{summary}}</span>
+      </div>
+      <div role="group" aria-label="Time range" style="display: flex; gap: 2px; padding: 2px; background: #F4F6F5; border: 1px solid #E6EAE8; border-radius: 8px">
+        <sc-for list="{{segments}}" as="sg" hint-placeholder-count="4">
+          <button type="button" aria-pressed="{{sg.on}}" onClick="{{sg.pick}}" style="font: inherit; cursor: pointer; height: 30px; padding: 0 12px; border: 0; border-radius: 6px; background: {{sg.bg}}; color: {{sg.fg}}; font-weight: {{sg.weight}}; box-shadow: {{sg.shadow}}">{{sg.label}}</button>
+        </sc-for>
+      </div>
+    </div>
+    <sc-if value="{{isCustom}}" hint-placeholder-val="{{false}}">
+      <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 10px 12px; background: #F4F6F5; border-radius: 10px">
+        <label style="display: flex; align-items: center; gap: 8px; color: #56605C">From
+          <select aria-label="From month" value="{{from}}" onChange="{{setFrom}}" style="font: inherit; cursor: pointer; height: 36px; padding: 0 10px; border: 1px solid #C9D1CD; border-radius: 8px; background: #FFFFFF; color: #1F2421"><option value="2025-03">Mar 2025</option><option value="2025-04">Apr 2025</option><option value="2025-05">May 2025</option><option value="2025-06">Jun 2025</option><option value="2025-07">Jul 2025</option><option value="2025-08">Aug 2025</option><option value="2025-09">Sep 2025</option><option value="2025-10">Oct 2025</option><option value="2025-11">Nov 2025</option><option value="2025-12">Dec 2025</option><option value="2026-01">Jan 2026</option><option value="2026-02">Feb 2026</option><option value="2026-03">Mar 2026</option><option value="2026-04">Apr 2026</option><option value="2026-05">May 2026</option><option value="2026-06">Jun 2026</option><option value="2026-07">Jul 2026</option><option value="2026-08">Aug 2026</option><option value="2026-09">Sep 2026</option><option value="2026-10">Oct 2026</option></select>
+        </label>
+        <label style="display: flex; align-items: center; gap: 8px; color: #56605C">To
+          <select aria-label="To month" value="{{to}}" onChange="{{setTo}}" style="font: inherit; cursor: pointer; height: 36px; padding: 0 10px; border: 1px solid #C9D1CD; border-radius: 8px; background: #FFFFFF; color: #1F2421"><option value="2025-03">Mar 2025</option><option value="2025-04">Apr 2025</option><option value="2025-05">May 2025</option><option value="2025-06">Jun 2025</option><option value="2025-07">Jul 2025</option><option value="2025-08">Aug 2025</option><option value="2025-09">Sep 2025</option><option value="2025-10">Oct 2025</option><option value="2025-11">Nov 2025</option><option value="2025-12">Dec 2025</option><option value="2026-01">Jan 2026</option><option value="2026-02">Feb 2026</option><option value="2026-03">Mar 2026</option><option value="2026-04">Apr 2026</option><option value="2026-05">May 2026</option><option value="2026-06">Jun 2026</option><option value="2026-07">Jul 2026</option><option value="2026-08">Aug 2026</option><option value="2026-09">Sep 2026</option><option value="2026-10">Oct 2026</option></select>
+        </label>
+      </div>
+    </sc-if>
+    <div style="display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 8px; padding: 16px 16px 12px; border: 1px solid #E6EAE8; border-radius: 12px">
+      <div aria-hidden="true" style="display: flex; flex-direction: column; justify-content: space-between; font-size: 12px; line-height: 16px; color: #6B7570; text-align: right; padding-bottom: 22px">
+        <sc-for list="{{yLabels}}" as="yl" hint-placeholder-count="4"><span>{{yl}}</span></sc-for>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 6px; min-width: 0">
+        <svg viewBox="0 0 600 180" width="100%" role="img" aria-label="{{chartLabel}}" style="display: block">
+          <path d="{{gridPath}}" fill="none" stroke="#E6EAE8" stroke-width="1"></path>
+          <path d="{{areaPath}}" fill="#E7F6F0" stroke="none"></path>
+          <path d="{{linePath}}" fill="none" stroke="#00805F" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"></path>
+          <path d="{{dotPath}}" fill="#FFFFFF" stroke="#00805F" stroke-width="2"></path>
+        </svg>
+        <div aria-hidden="true" style="display: flex; justify-content: space-between; font-size: 12px; line-height: 16px; color: #6B7570">
+          <sc-for list="{{xLabels}}" as="xl" hint-placeholder-count="6"><span>{{xl}}</span></sc-for>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1120,"height":560}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { key: '6m', from: '2025-11', to: '2026-04' };
+  }
+
+  renderVals() {
+    const self = this;
+    const st = this.state;
+    const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    // One score per month since the account opened (March 2025). Sample data.
+    const HISTORY = [
+      ['2025-03', 520], ['2025-04', 531], ['2025-05', 545], ['2025-06', 556], ['2025-07', 568], ['2025-08', 579], ['2025-09', 590],
+      ['2025-10', 598], ['2025-11', 607], ['2025-12', 615], ['2026-01', 622], ['2026-02', 628], ['2026-03', 634],
+      ['2026-04', 640], ['2026-05', 652], ['2026-06', 665], ['2026-07', 671], ['2026-08', 700], ['2026-09', 704], ['2026-10', 712]
+    ];
+    const n = HISTORY.length;
+    const name = function (id) { return MON[Number(id.slice(5)) - 1] + ' ' + id.slice(0, 4); };
+    // Presets the owner asked for; "Last year" is the previous calendar year.
+    const PRESETS = [
+      { key: '6m', label: 'Last 6 months', from: HISTORY[n - 6][0], to: HISTORY[n - 1][0] },
+      { key: '12m', label: 'Last 12 months', from: HISTORY[n - 12][0], to: HISTORY[n - 1][0] },
+      { key: 'year', label: 'Last year', from: '2025-01', to: '2025-12' }
+    ];
+    const preset = PRESETS.find(function (p) { return p.key === st.key; });
+    const from = preset ? preset.from : (st.from <= st.to ? st.from : st.to);
+    const to = preset ? preset.to : (st.from <= st.to ? st.to : st.from);
+    const shown = HISTORY.filter(function (h) { return h[0] >= from && h[0] <= to; });
+    const summary = (preset && preset.key === 'year' ? 'Jan – Dec 2025' : name(from) + ' – ' + name(to)) + ' · ' + shown.length + ' months';
+
+    // Chart: y axis fits the months shown; a month label gets its year at the start and in January.
+    const vals = shown.map(function (h) { return h[1]; });
+    const lo = Math.floor((Math.min.apply(null, vals) - 10) / 50) * 50;
+    const hi = Math.ceil((Math.max.apply(null, vals) + 10) / 50) * 50;
+    const ticks = [];
+    for (let v = hi; v >= lo; v -= 50) ticks.push(v);
+    const px = function (i) { return shown.length === 1 ? 300 : 8 + i * (584 / (shown.length - 1)); };
+    const py = function (s) { return 170 - ((s - lo) / (hi - lo)) * 160; };
+    const pts = shown.map(function (h, i) { return [px(i).toFixed(1), py(h[1]).toFixed(1)]; });
+    const linePath = 'M' + pts.map(function (p) { return p[0] + ' ' + p[1]; }).join('L');
+    const chart = {
+      chartLabel: 'Credit score, ' + summary + ': from ' + vals[0] + ' to ' + vals[vals.length - 1],
+      yLabels: ticks.map(String),
+      xLabels: shown.map(function (h, i) { const m = Number(h[0].slice(5)); return MON[m - 1] + (i === 0 || m === 1 ? ' ' + h[0].slice(2, 4) : ''); }),
+      gridPath: ticks.map(function (v) { return 'M0 ' + py(v).toFixed(1) + 'H600'; }).join(''),
+      linePath: linePath,
+      areaPath: linePath + 'L' + pts[pts.length - 1][0] + ' 170L' + pts[0][0] + ' 170Z',
+      dotPath: pts.map(function (p) { return 'M' + (Number(p[0]) - 3.5).toFixed(1) + ' ' + p[1] + 'a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0'; }).join('')
+    };
+    const OPTS = PRESETS.concat([{ key: 'custom', label: 'Custom' }]);
+    return Object.assign({
+      summary: summary,
+      isCustom: !preset,
+      from: from,
+      to: to,
+      setFrom: function (e) { self.setState({ from: e.target.value }); },
+      setTo: function (e) { self.setState({ to: e.target.value }); },
+      segments: OPTS.map(function (p) {
+        const on = p.key === (preset ? preset.key : 'custom');
+        return { label: p.label, on: on ? 'true' : 'false', pick: function () { self.setState({ key: p.key }); },
+          bg: on ? '#FFFFFF' : 'transparent', fg: on ? '#1F2421' : '#56605C', weight: on ? 700 : 500, shadow: on ? '0 1px 2px rgba(31, 36, 33, 0.12)' : 'none' };
+      })
+    }, chart);
+  }
+}
+</script>
+</body>
+</html>

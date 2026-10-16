@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rewards and compensation</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F4F6F5}
+button,input,select{font:inherit}
+:focus-visible{outline:2px solid #00805F;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 100vh; display: flex; flex-wrap: wrap; align-items: stretch; background: #F4F6F5; font-family: 'DM Sans', system-ui, sans-serif; color: #1F2421; font-size: 14px; line-height: 20px; font-variant-numeric: tabular-nums">
+<!--@SHELL-->
+  <main style="flex: 999 1 560px; min-width: 0; margin: 8px; background: #FFFFFF; border: 1px solid #E6EAE8; border-radius: 14px; display: flex; flex-direction: column; overflow: hidden">
+<!--@HEADER-->
+    <div style="padding: 20px 24px 48px; display: flex; flex-direction: column; gap: 20px; box-sizing: border-box">
+      <div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid #E6EAE8">
+        <span aria-hidden="true" style="width: 40px; height: 40px; flex: 0 0 40px; border-radius: 10px; background: #FDE7F1; color: #A3195B; display: flex; align-items: center; justify-content: center">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11h16v9H4zM3 7h18v4H3zM12 7v13"></path></svg>
+        </span>
+        <div style="flex: 1 1 360px; display: flex; flex-direction: column; gap: 2px; min-width: 0">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+            <h1 style="margin: 0; font-size: 28px; line-height: 36px; font-weight: 700">Rewards and compensation</h1>
+            <span style="font-size: 12px; line-height: 16px; color: #56605C; border: 1px dashed #C9D1CD; border-radius: 999px; padding: 2px 10px">Sample data</span>
+          </div>
+          <span style="color: #56605C">Give members a giveaway, a prize or compensation. Each goes to their wallet and is logged with who gave it and why.</span>
+        </div>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 24px; max-width: 1040px">
+<!--@BLOCKS-->
+      </div>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"startStep":{"editor":"enum","options":["form","done"],"default":"form","section":"View"},"$preview":{"width":1440,"height":2880}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = Object.assign({ section: 'growth', navSection: 'growth', navItem: 'Rewards and compensation', open: {}, delText: '', checked: false, type: 'All' },
+      this.initial(props && props.startStep));
+  }
+
+  componentDidUpdate(prevProps) {
+    if (prevProps.startStep !== this.props.startStep && this.props.startStep) {
+      this.setState(Object.assign({ checked: false, type: 'All' }, this.initial(this.props.startStep)));
+    }
+  }
+
+  // Sample: the LINE OA birthday giveaway, 30.00 THB each, paid 20/10/2026 · 10:00, for three winners.
+  initial(step) {
+    const S = '66f1c2a9e4b07d3a1c5e8f20';
+    const M = '66e9a0b1c2d3e4f5a6b7c8d9';
+    const A = '66d2e9b4a07c1f83e6b5d2a9';
+    const entry = function (id) { return { id: id, type: 'Giveaway', reference: 'Campaign LINE-1014', amount: 30, reason: 'LINE OA birthday giveaway winner', date: '20/10/2026', time: '10:00' }; };
+    const filled = { reference: 'Campaign LINE-1014', amount: '30.00', reason: 'LINE OA birthday giveaway winner', paidDate: '20/10/2026', paidTime: '10:00' };
+    const blank = { memberId: '', reference: '', amount: '', reason: '', paidDate: '15/10/2026', paidTime: '' };
+    if (step === 'done') return Object.assign({ step: 'done', batch: [], given: [entry(S), entry(M), entry(A)] }, blank);
+    return Object.assign({ step: 'form', memberId: A, batch: [entry(S), entry(M)], given: [] }, filled);
+  }
+
+  renderVals() {
+    const self = this;
+    const st = this.state;
+    const goTo = function () { return function () {}; };
+//@COMMON
+
+    // Rewards and compensation (Growth): today's Create Reward page, redesigned. One member per reward,
+    // by member ID; every reward records its type, the reason and the admin who gave it (#3483).
+    // Missing orders never come here: they are claimed with the partner (GGC gets paid, then the member).
+    const step = st.step || 'form';
+    const done = step === 'done';
+    const typeKey = st.type || 'All';
+    const setStep = function (next) { return function () { self.setState({ step: next, checked: false }); }; };
+
+    const money = function (n) { return n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+    const pct = function (part, whole) { return whole ? Math.round((part / whole) * 100) + '%' : '0%'; };
+
+    const TYPES = ['Prize', 'Giveaway', 'Compensation'];
+    const PLURAL = { Prize: 'Prizes', Giveaway: 'Giveaways', Compensation: 'Compensation' };
+    const LOOKS = { Prize: LOOK.gold, Giveaway: LOOK.approved, Compensation: LOOK.violet };
+    const SWATCH = { Prize: '#D4A514', Giveaway: '#00805F', Compensation: '#7C5CC4' };
+
+    // Sample "now" is 15/10/2026 · 09:30. A paid date and time after that is scheduled.
+    const NOW = '202610150930';
+    const stamp = function (date, time) {
+      const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(date || '').trim());
+      if (!m) return '';
+      const d = Number(m[1]); const mo = Number(m[2]); const y = Number(m[3]);
+      const leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+      const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+      if (mo < 1 || mo > 12 || d < 1 || d > days[mo - 1]) return '';
+      return m[3] + m[2] + m[1] + (/^\d{2}:\d{2}$/.test(String(time || '').trim()) ? String(time).trim().replace(':', '') : '0000');
+    };
+    const isScheduled = function (e) { const s = stamp(e.date, e.time); return !!s && s > NOW; };
+
+    // Sample rewards, newest first: date, time, member, username, type, amount (THB), reason, reference, given by, role.
+    const HISTORY_ROWS = [
+      ['14/10/2026', '10:20', 'Arun Wongsa', 'arun.w', 'Compensation', 40, 'Withdrawal paid 4 days late after a payout file error', 'Ticket 4855', 'ploy.k', 'Admin'],
+      ['12/10/2026', '19:05', 'Mali Thongdee', 'mali.t', 'Giveaway', 30, 'LINE OA quiz winner', 'Campaign LINE-1012', 'nok.s', 'Approver'],
+      ['06/10/2026', '14:12', 'Nicha Wongsa', 'nicha.w', 'Prize', 300, 'Rank 3 prize', 'GGQ September 2026', 'nok.s', 'Approver'],
+      ['06/10/2026', '14:10', 'Somchai Jaidee', 'somchai.p', 'Prize', 100, 'Rank 9 prize', 'GGQ September 2026', 'nok.s', 'Approver'],
+      ['06/10/2026', '14:08', 'Pim Sukjai', 'pim.s', 'Prize', 150, 'Rank 5 prize', 'GGQ September 2026', 'nok.s', 'Approver'],
+      ['20/09/2026', '11:42', 'Somchai Jaidee', 'somchai.p', 'Compensation', 50, 'Cashback tracked late during the 19/09 app outage', 'Ticket 4790', 'ploy.k', 'Admin'],
+      ['05/09/2026', '14:30', 'Somchai Jaidee', 'somchai.p', 'Prize', 100, 'Rank 12 prize', 'GGQ August 2026', 'nok.s', 'Approver'],
+      ['05/09/2026', '14:28', 'Nicha Wongsa', 'nicha.w', 'Prize', 300, 'Rank 3 prize', 'GGQ August 2026', 'nok.s', 'Approver'],
+      ['28/08/2026', '10:02', 'Pim Sukjai', 'pim.s', 'Giveaway', 49, 'Facebook live giveaway winner', 'Campaign FB-0828', 'ploy.k', 'Admin'],
+      ['21/08/2026', '16:45', 'Arun Wongsa', 'arun.w', 'Compensation', 25, 'Withdrawal fee charged twice', 'Ticket 4512', 'ploy.k', 'Admin'],
+      // Older rows, so a type filter still fills a page of 10.
+      ['19/08/2026', '10:40', 'Suda Rattana', 'suda.r', 'Compensation', 30, 'Quest points missing for 2 days after a sync error', 'Ticket 4498', 'ploy.k', 'Admin'],
+      ['18/08/2026', '20:15', 'Anan Kaewmanee', 'anan.k', 'Giveaway', 50, 'LINE OA quiz winner', 'Campaign LINE-0818', 'ploy.k', 'Admin'],
+      ['15/08/2026', '12:00', 'Suda Rattana', 'suda.r', 'Giveaway', 100, 'Mother\'s Day live giveaway winner', 'Campaign FB-0812', 'ploy.k', 'Admin'],
+      ['15/08/2026', '11:58', 'Mali Thongdee', 'mali.t', 'Giveaway', 100, 'Mother\'s Day live giveaway winner', 'Campaign FB-0812', 'ploy.k', 'Admin'],
+      ['12/08/2026', '15:25', 'Arthit Kongsri', 'arthit.k', 'Compensation', 25, 'Withdrawal fee charged twice', 'Ticket 4463', 'ploy.k', 'Admin'],
+      ['08/08/2026', '19:30', 'Arthit Kongsri', 'arthit.k', 'Giveaway', 30, 'LINE OA quiz winner', 'Campaign LINE-0808', 'nok.s', 'Approver'],
+      ['06/08/2026', '09:50', 'Mali Thongdee', 'mali.t', 'Compensation', 40, 'Cashback shown late after the 05/08 tracking outage', 'Ticket 4431', 'ploy.k', 'Admin'],
+      ['06/08/2026', '09:45', 'Kittipong Saetang', 'kittipong.s', 'Compensation', 40, 'Cashback shown late after the 05/08 tracking outage', 'Ticket 4429', 'ploy.k', 'Admin'],
+      ['05/08/2026', '14:22', 'Kittipong Saetang', 'kittipong.s', 'Prize', 500, 'Rank 1 prize', 'GGQ July 2026', 'nok.s', 'Approver'],
+      ['05/08/2026', '14:20', 'Nicha Wongsa', 'nicha.w', 'Prize', 300, 'Rank 3 prize', 'GGQ July 2026', 'nok.s', 'Approver'],
+      ['05/08/2026', '14:18', 'Suda Rattana', 'suda.r', 'Prize', 150, 'Rank 5 prize', 'GGQ July 2026', 'nok.s', 'Approver'],
+      ['30/07/2026', '18:10', 'Kittipong Saetang', 'kittipong.s', 'Giveaway', 49, 'TikTok live giveaway winner', 'Campaign TT-0730', 'ploy.k', 'Admin'],
+      ['28/07/2026', '16:30', 'Anan Kaewmanee', 'anan.k', 'Compensation', 20, 'Daily reward streak reset by an app bug', 'Ticket 4377', 'ploy.k', 'Admin'],
+      ['24/07/2026', '20:05', 'Arun Wongsa', 'arun.w', 'Giveaway', 30, 'LINE OA quiz winner', 'Campaign LINE-0724', 'nok.s', 'Approver'],
+      ['21/07/2026', '11:10', 'Pim Sukjai', 'pim.s', 'Compensation', 50, 'Withdrawal paid 5 days late after a payout file error', 'Ticket 4342', 'ploy.k', 'Admin'],
+      ['17/07/2026', '12:40', 'Nicha Wongsa', 'nicha.w', 'Giveaway', 49, 'Facebook live giveaway winner', 'Campaign FB-0717', 'ploy.k', 'Admin'],
+      ['14/07/2026', '14:00', 'Nicha Wongsa', 'nicha.w', 'Compensation', 25, 'Withdrawal fee charged twice', 'Ticket 4310', 'ploy.k', 'Admin'],
+      ['10/07/2026', '19:20', 'Anan Kaewmanee', 'anan.k', 'Giveaway', 30, 'LINE OA quiz winner', 'Campaign LINE-0710', 'nok.s', 'Approver'],
+      ['04/07/2026', '15:05', 'Arthit Kongsri', 'arthit.k', 'Prize', 500, 'Rank 1 prize', 'GGQ June 2026', 'nok.s', 'Approver'],
+      ['04/07/2026', '15:02', 'Pim Sukjai', 'pim.s', 'Prize', 300, 'Rank 3 prize', 'GGQ June 2026', 'nok.s', 'Approver']
+    ];
+    const givenRows = (st.given || []).map(function (e) {
+      const m = REWARD_MEMBERS[e.id];
+      const sch = isScheduled(e);
+      return [e.date, e.time || '09:30', m.name, m.user, e.type, e.amount, e.reason, e.reference || '—', 'admin.ad', 'Admin', true, sch];
+    });
+    givenRows.sort(function (a, b) { const x = stamp(a[0], a[1]); const y = stamp(b[0], b[1]); return x < y ? 1 : (x > y ? -1 : 0); });
+    const rows = givenRows.concat(HISTORY_ROWS);
+    const added = { all: { Prize: 0, Giveaway: 0, Compensation: 0 }, n: { Prize: 0, Giveaway: 0, Compensation: 0 }, a: { Prize: 0, Giveaway: 0, Compensation: 0 } };
+    givenRows.forEach(function (r) {
+      added.all[r[4]] += 1;
+      if (r[0].slice(6) === '2026') { added.n[r[4]] += 1; added.a[r[4]] += r[5]; }
+    });
+    // Counts beyond the sample rows (sample): all time, and 2026 so far.
+    const ALL_COUNT = { Prize: 74 + added.all.Prize, Giveaway: 31 + added.all.Giveaway, Compensation: 23 + added.all.Compensation };
+    const YEAR = {
+      amount: { Prize: 10450 + added.a.Prize, Giveaway: 2960 + added.a.Giveaway, Compensation: 1460 + added.a.Compensation },
+      count: { Prize: 66 + added.n.Prize, Giveaway: 27 + added.n.Giveaway, Compensation: 19 + added.n.Compensation },
+      members: 64
+    };
+
+    // This month comes from the rows, so giving a reward moves the frames.
+    const month = rows.filter(function (r) { return r[0].slice(3) === '10/2026'; });
+    const monthAmount = {};
+    const monthCount = {};
+    TYPES.forEach(function (t) {
+      const ofType = month.filter(function (r) { return r[4] === t; });
+      monthAmount[t] = ofType.reduce(function (sum, r) { return sum + r[5]; }, 0);
+      monthCount[t] = ofType.length;
+    });
+    const sum = function (o) { return TYPES.reduce(function (s, t) { return s + o[t]; }, 0); };
+    const monthTotal = sum(monthAmount);
+    const yearTotal = sum(YEAR.amount);
+    const monthMembers = month.map(function (r) { return r[3]; }).filter(function (u, i, a) { return a.indexOf(u) === i; }).length;
+    const plural = function (n, one, many) { return n + ' ' + (n === 1 ? one : many); };
+    const totalFrame = function (label, amounts, count, members) {
+      const whole = sum(amounts);
+      return { label: label, value: money(whole), unit: 'THB', sub: plural(count, 'reward', 'rewards') + ' · ' + plural(members, 'member', 'members'),
+        barLabel: TYPES.map(function (t) { return PLURAL[t] + ' ' + pct(amounts[t], whole); }).join(', '),
+        segments: TYPES.map(function (t) { return { width: (whole ? (amounts[t] / whole) * 100 : 0).toFixed(2) + '%', color: SWATCH[t] }; }) };
+    };
+    const summary = mk('isShare', {
+      totals: [
+        totalFrame('Given in October 2026', monthAmount, month.length, monthMembers),
+        totalFrame('Given in 2026', YEAR.amount, sum(YEAR.count), YEAR.members)
+      ],
+      types: TYPES.map(function (t) {
+        const on = typeKey === t;
+        return { label: PLURAL[t], color: SWATCH[t], pct: pct(monthAmount[t], monthTotal), value: money(monthAmount[t]), unit: 'THB',
+          sub: plural(monthCount[t], 'reward', 'rewards') + ' this month', pressed: on ? 'true' : 'false',
+          aria: (on ? 'Show all types in Given rewards' : 'Show only ' + PLURAL[t].toLowerCase() + ' in Given rewards'),
+          line: on ? accent : '#E6EAE8', bg: on ? '#F3FBF8' : '#FFFFFF', ring: on ? '0 0 0 1px ' + accent : 'none',
+          pick: function () { self.setState({ type: on ? 'All' : t }); } };
+      })
+    });
+
+    // Give a reward (owner 2026-10-15): fill the one settings frame, Review reward adds a green summary card,
+    // repeat for more members, then one tick under the cards gives them all.
+    const RULES = 'Rewards go into the member\'s wallet on the paid date and time you set, and can then be withdrawn. They can\'t be undone here. Missing orders are not paid here: claim them with the partner on Missing conversions.';
+    const TYPE_HINT = 'Giveaway: campaigns and live events. Prize: quest ranks and contests. Compensation: making up for a problem we caused.';
+    const RED = '#C2410C';
+    const set = function (key) { return function (e) { const n = {}; n[key] = e.target.value; self.setState(n); }; };
+    const batch = st.batch || [];
+    const idf = memberIdField(st.memberId, set('memberId'), batch.map(function (e) { return e.id; }));
+    const amountText = String(st.amount || '').trim();
+    const amountOk = /^\d+(\.\d{1,2})?$/.test(amountText) && Number(amountText) > 0;
+    const timeText = String(st.paidTime || '').trim();
+    const timeOk = /^([01]\d|2[0-3]):[0-5]\d$/.test(timeText);
+    const dateStamp = stamp(st.paidDate, '');
+    const dateOk = !!dateStamp && dateStamp.slice(0, 8) >= NOW.slice(0, 8);
+    const pastToday = dateOk && timeOk && stamp(st.paidDate, timeText) < NOW;
+    const reasonOk = !!String(st.reason || '').trim();
+    const canReview = idf.check.state === 'found' && amountOk && reasonOk && dateOk && timeOk && !pastToday;
+    // Same member and reference given before: a warning, not a block.
+    const reference = String(st.reference || '').trim();
+    const before = idf.check.state === 'found' && reference ? givenRows.concat(HISTORY_ROWS).filter(function (r) { return r[3] === idf.check.member.user && r[7] === reference; })[0] : null;
+    if (before) Object.assign(idf.field, { hasHelp: true, help: idf.check.member.user + ' already got ' + reference + ' on ' + before[0] + ' · ' + before[1] + '. Check before giving it again.', helpFg: '#A35300' });
+    const review = function () {
+      if (!canReview) return;
+      self.setState({ memberId: '', checked: false, batch: batch.concat([{ id: idf.check.id, type: 'Giveaway', reference: String(st.reference || '').trim(), amount: Number(amountText),
+        reason: String(st.reason).trim(), date: String(st.paidDate).trim(), time: timeText }]) });
+    };
+    const clearForm = function () { self.setState({ memberId: '', reference: '', amount: '', reason: '', paidDate: '15/10/2026', paidTime: '' }); };
+    const CAL = 'M5 5h14v15H5zM5 9h14M9 3v4M15 3v4';
+    const CLOCK = 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2';
+    const badField = function (help) { return { line: RED, ring: '0 0 0 1px ' + RED, helpFg: RED, help: help, invalid: true }; };
+    const rewardForm = mk('isForm', {
+      title: 'Member and reward', desc: TYPE_HINT,
+      fields: [
+        // Owner 2026-10-15: row 1 Member ID; row 2 Type, Reference; row 3 Currency, Amount, Paid date, Paid time;
+        // row 4 Reason, Given by. Type is as wide as Currency; each row adds up to the full width, so rows never merge.
+        idf.field,
+        field('Type', 'Giveaway', { select: true, flex: '0 0 calc(25% - 9px)' }),
+        field('Reference (optional)', st.reference, { placeholder: 'Campaign, quest or ticket', flex: '1 1 calc(75% - 3px)', change: set('reference') }),
+        field('Currency', 'THB', { select: true, flex: '1 1 calc(25% - 9px)' }),
+        field('Amount', st.amount, Object.assign({ placeholder: '0.00', flex: '1 1 calc(25% - 9px)', change: set('amount') }, amountText && !amountOk ? badField('A number above 0, up to 2 decimals, no commas') : {})),
+        field('Paid date', st.paidDate, Object.assign({ placeholder: 'dd/mm/yyyy', flex: '1 1 calc(25% - 9px)', change: set('paidDate'), icon: CAL }, String(st.paidDate || '').trim() && !dateOk ? badField('dd/mm/yyyy, today or later') : {})),
+        field('Paid time', st.paidTime, Object.assign({ placeholder: 'hh:mm', flex: '1 1 calc(25% - 9px)', change: set('paidTime'), icon: CLOCK }, timeText && !timeOk ? badField('hh:mm, 24-hour') : (pastToday ? badField('Today: 09:30 or later') : {}))),
+        field('Reason', st.reason, { placeholder: 'Why this member gets it', flex: '1 1 320px', change: set('reason') }),
+        field('Given by', 'admin.ad (you)', { readOnly: true, flex: '0 1 200px' })
+      ],
+      formBtn: 'Review reward', formBtn2: 'Clear', hasFormBtn2: true, formPick: review, formPick2: clearForm,
+      formDisabled: !canReview, formCursor: canReview ? 'pointer' : 'not-allowed',
+      formBtnBg: canReview ? accent : '#A9B4AF', formBtnFg: '#FFFFFF', formBtnLine: canReview ? accent : '#A9B4AF'
+    });
+
+    // Green summary cards: column 1 Member, Payout, Amount, Paid date; column 2 Given by, Reason.
+    const part = function (text, o) { const x = o || {}; return { text: text, weight: x.strong ? 700 : 400, font: x.mono ? MONO : 'inherit', fg: x.muted ? '#56605C' : '#1F2421' }; };
+    const DOT = part('·', { muted: true });
+    const NO_PILL = { hasPill: false, pill: '', pillBg: '', pillFg: '' };
+    const SCHEDULED = { hasPill: true, pill: 'Scheduled', pillBg: '#E8EFFC', pillFg: '#2457C5' };
+    const NOW_PILL = { hasPill: true, pill: 'Now', pillBg: LOOK.neutral.bg, pillFg: LOOK.neutral.fg };
+    const line = function (label, parts, pill) { return Object.assign({ label: label, parts: parts }, pill || NO_PILL); };
+    const sumOf = function (list) { return list.reduce(function (s, e) { return s + e.amount; }, 0); };
+    const people = function (list) { return list.map(function (e) { return e.id; }).filter(function (id, i, a) { return a.indexOf(id) === i; }).length; };
+    const cards = batch.map(function (e, i) {
+      const m = REWARD_MEMBERS[e.id];
+      const sch = isScheduled(e);
+      return {
+        cols: [
+          { rows: [
+            line('Member', [part(m.user, { strong: true }), DOT, part(e.id, { mono: true }), DOT, part(m.country)]),
+            line('Payout', [part(e.type)].concat(e.reference ? [DOT, part(e.reference)] : [])),
+            line('Amount', [part(money(e.amount) + ' THB', { strong: true })]),
+            line('Paid date', [part(e.date)].concat(e.time ? [DOT, part(e.time)] : []), sch ? SCHEDULED : NOW_PILL)
+          ] },
+          { rows: [line('Given by', [part('admin.ad (you)')]), line('Reason', [part(e.reason)])] }
+        ],
+        removeLabel: 'Remove ' + m.user + ' from the list',
+        remove: function () { self.setState({ checked: false, batch: batch.filter(function (x, j) { return j !== i; }) }); }
+      };
+    });
+    // Owner 2026-10-15: no separate confirm step. One tick box under the cards covers every reward in the list.
+    const n = batch.length;
+    const canGive = !!st.checked && n > 0;
+    const ready = mk('isBatch', {
+      title: 'Ready to give', chip: plural(n, 'reward', 'rewards') + ' · ' + money(sumOf(batch)) + ' THB',
+      cards: cards,
+      checked: !!st.checked,
+      toggleCheck: function () { self.setState({ checked: !st.checked }); },
+      checkText: n === 1 ? 'I checked the member, the amount and the paid date. It goes into the member\'s wallet on the paid date, and this can\'t be undone here.'
+        : (n === 2 ? 'I checked both members, amounts and paid dates.' : 'I checked all ' + n + ' members, amounts and paid dates.') + ' Each reward goes into its member\'s wallet on its paid date, and this can\'t be undone here.',
+      hasHint: canReview, hint: canReview ? idf.check.member.user + ' is filled in but not in the list yet. Review reward to add them.' : '',
+      clearList: function () { self.setState({ batch: [], checked: false }); },
+      giveBtn: 'Give ' + plural(n, 'reward', 'rewards'),
+      giveDisabled: !canGive,
+      giveBg: canGive ? accent : '#A9B4AF',
+      giveCursor: canGive ? 'pointer' : 'not-allowed',
+      givePick: function () {
+        if (!canGive) return;
+        self.setState({ step: 'done', checked: false, type: 'All', given: batch.concat(st.given || []), lastGiven: batch, batch: [], memberId: '', reference: '', amount: '', reason: '', paidDate: '15/10/2026', paidTime: '' });
+      }
+    });
+
+    // Done: one message for the whole list; the rows are on top of Given rewards.
+    const given = st.lastGiven || st.given || [];
+    const later = given.filter(isScheduled);
+    const nowN = given.length - later.length;
+    const slots = later.map(function (e) { return e.date + ' · ' + e.time; }).filter(function (s, i, a) { return a.indexOf(s) === i; });
+    const one = given.length === 1;
+    const doneText = 'Given. ' + plural(given.length, 'reward', 'rewards') + ' (' + money(sumOf(given)) + ' THB) ' +
+      (!later.length ? (one ? 'is in the member\'s wallet now.' : 'are in the members\' wallets now.')
+        : !nowN && slots.length === 1 ? (one ? 'is scheduled for ' + slots[0] + ' and goes into the wallet then.' : 'are scheduled for ' + slots[0] + ' and go into the wallets then.')
+        : !nowN ? 'are scheduled and go into the wallets on their paid dates.'
+        : '· ' + nowN + ' in the wallet now, ' + later.length + ' on ' + (later.length === 1 ? 'its' : 'their') + ' paid date.') +
+      ' Logged as given by admin.ad.';
+    const GREEN = { bannerBg: '#F3FBF8', bannerLine: '#CDEBDF', bannerFg: '#006B52' };
+    // Done keeps working like the form step: the rules stay, and a new list shows as soon as it has a card.
+    const give = (done ? [mk('isBanner', Object.assign({ bannerText: doneText }, GREEN))] : []).concat([mk('isBanner', { bannerText: RULES }), rewardForm], n ? [ready] : []);
+
+    // Given rewards: every reward, newest first, filtered by the Type select or a type frame above.
+    const PAGE = 10;
+    const visible = rows.filter(function (r) { return typeKey === 'All' || r[4] === typeKey; }).slice(0, PAGE);
+    const total = typeKey === 'All' ? sum(ALL_COUNT) : ALL_COUNT[typeKey];
+    // Owner 2026-10-15: date then time on two lines; member = full name with the user ID and a copy button below;
+    // columns Paid date, Member, Type, Reference, Amount (Scheduled pill under it), Given by, Reason.
+    const USER_ID = { 'somchai.p': '66f1c2a9e4b07d3a1c5e8f20', 'arun.w': '6689c0d4e2a7b3f19d5e0c4a', 'mali.t': '66e9a0b1c2d3e4f5a6b7c8d9',
+      'nicha.w': '670a8b13c2d94e5f6a7b8c90', 'pim.s': '66ff0e7d5c4b3a2918076f5e', 'anan.k': '66d2e9b4a07c1f83e6b5d2a9', 'suda.r': '66bd47f2c8a1e05d9b3f6e17',
+      'arthit.k': '6702f4d1a8b3c6e9d0f1a2b3', 'kittipong.s': '66f7d0a2b9c4e3815a6d7f0b' };
+    const when = function (date, time) { return Object.assign(T(date), { hasSub: true, sub: time }); };
+    const who = function (name, username) { return memberCell(name, USER_ID[username]); };
+    const history = pager(filtered(table('Given rewards', visible.length + ' of ' + total, '1000px', '96px 204px 100px minmax(0, 1fr) 88px 116px minmax(0, 1fr)',
+      ['Paid date', 'Member', 'Type', 'Reference', 'Amount', 'Given by', 'Reason'], visible.map(function (r) {
+        return row([when(r[0], r[1]), who(r[2], r[3]), P(r[4], LOOKS[r[4]]), T(r[7]), Object.assign(T(money(r[5]) + ' THB', { strong: true }), r[11] ? { hasTag: true, tag: 'Scheduled', tagBg: '#E8EFFC', tagFg: '#2457C5' } : {}), P(r[8] + ' · ' + r[9], LOOK.neutral), T(r[6])],
+          r[10] === true ? '#F3FBF8' : '');
+      }), { desc: 'Every reward, newest first, with the admin who gave it and why. Kept on the server, not in this browser.' }),
+      'given rewards', 'Member, member ID, reason or reference', [['Type', typeKey === 'All' ? 'All types' : PLURAL[typeKey]], ['Given by', 'Anyone'], ['Date', 'All time']], true),
+      'Showing 1 to ' + visible.length + ' of ' + total + ' results', 'of ' + Math.ceil(total / PAGE), String(PAGE));
+
+    const blocks = [summary, head('Give a reward', { big: true })].concat(give, [mk('isDivider'), history]);
+
+    return Object.assign({}, shellVals, {
+      navFlex: '1 1 304px',
+      showList: true,
+      crumbs: [
+        { label: 'Growth', isLink: true, isLast: false, pick: noop },
+        { label: 'Rewards and compensation', isLink: false, isLast: true, pick: noop }
+      ],
+      blocks: blocks
+    });
+  }
+}
+</script>
+</body>
+</html>

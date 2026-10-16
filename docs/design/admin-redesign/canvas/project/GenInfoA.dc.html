@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>General information: layout A</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="padding: 24px; background: #FFFFFF; font-family: 'DM Sans', system-ui, sans-serif; color: #1F2421; font-size: 14px; line-height: 20px; font-variant-numeric: tabular-nums; min-height: 100vh; box-sizing: border-box">
+  <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; max-width: 1040px">
+    <h3 style="margin: 0; font-size: 16px; line-height: 24px; font-weight: 700; flex: 1 1 auto">General information</h3>
+    <span style="font-size: 12px; line-height: 16px; color: #56605C; border: 1px dashed #C9D1CD; border-radius: 999px; padding: 2px 10px">Sample data</span>
+  </div>
+  <section style="max-width: 640px; border: 1px solid #E6EAE8; border-radius: 12px; padding: 4px 16px">
+    <sc-for list="{{groups}}" as="g" hint-placeholder-count="5">
+      <div style="padding: 10px 0 12px; border-top: {{g.top}}">
+        <div style="font-size: 12px; line-height: 16px; font-weight: 700; color: #626C67; padding: 2px 0 4px">{{g.title}}</div>
+        <sc-for list="{{g.fields}}" as="r" hint-placeholder-count="3">
+          <div style="display: grid; grid-template-columns: 150px minmax(0, 1fr) 28px; gap: 12px; align-items: center; min-height: 32px">
+            <span style="color: #56605C">{{r.label}}</span>
+              <span style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0">
+                <sc-if value="{{r.hasText}}" hint-placeholder-val="{{true}}">
+                  <span style="font-family: {{r.font}}; white-space: pre-line; overflow-wrap: anywhere">{{r.value}}</span>
+                </sc-if>
+                <sc-if value="{{r.hasPill}}" hint-placeholder-val="{{false}}">
+                  <span style="font-size: 12px; line-height: 16px; font-weight: 500; border-radius: 999px; padding: 1px 7px; background: {{r.pillBg}}; color: {{r.pillFg}}">{{r.pill}}</span>
+                </sc-if>
+              </span>
+            <sc-if value="{{r.copy}}" hint-placeholder-val="{{false}}">
+              <button type="button" aria-label="{{r.copyLabel}}" title="{{r.copyLabel}}" style="font: inherit; width: 28px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: #56605C; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 9h11v11H9zM5 15H4V4h11v1"></path></svg>
+              </button>
+            </sc-if>
+          </div>
+        </sc-for>
+      </div>
+    </sc-for>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1120,"height":790}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const MONO = 'ui-monospace, Menlo, monospace';
+    const LOOK = { plus: { bg: '#FDE7F1', fg: '#A3195B' }, gold: { bg: '#FBF3D5', fg: '#7A5B00' }, neutral: { bg: '#F4F6F5', fg: '#56605C' } };
+    const f = function (label, value, o) {
+      const x = o || {};
+      return { label: label, value: value, font: x.mono ? MONO : 'inherit', hasText: value !== '', hasPill: !!x.pill, pill: x.pill || '', pillBg: x.look ? x.look.bg : '', pillFg: x.look ? x.look.fg : '',
+        copy: !!x.copy, copyLabel: 'Copy ' + label.toLowerCase(), span: x.span ? '1 / -1' : 'auto' };
+    };
+    const GROUPS = [
+      { title: 'Name', fields: [f('Full name', 'Somchai Jaidee', { copy: true }), f('First name', 'Somchai'), f('Last name', 'Jaidee'), f('Username', 'somchai.p', { copy: true })] },
+      { title: 'Personal', fields: [f('Birth date', '12/05/1994'), f('Gender', 'Male')] },
+      { title: 'Address', fields: [f('Address', '99/1 Sukhumvit Rd, Khlong Toei', { span: true }), f('City', 'Bangkok'), f('Zip code', '10110'), f('Country', 'Thailand')] },
+      { title: 'Membership', fields: [f('Credit score', '712', { pill: 'Gold', look: LOOK.gold }), f('Membership', '', { pill: 'GoGoPass Plus', look: LOOK.plus }), f('Subscription', '', { pill: 'Monthly', look: LOOK.neutral })] },
+      { title: 'Account', fields: [f('Account created', '02/03/2025 · 14:22:10'), f('Last updated', '13/10/2026 · 08:41:55'), f('Buyer ID', 'B-20931', { mono: true, copy: true }), f('Publisher ID', 'P-77120', { mono: true, copy: true })] }
+    ];
+
+    // Address reads as one line here: the four address fields joined.
+    const groups = GROUPS.map(function (g, i) {
+      const fields = g.title === 'Address' ? [f('Address', '99/1 Sukhumvit Rd, Khlong Toei\nBangkok 10110, Thailand')] : g.fields;
+      return { title: g.title, fields: fields, top: i ? '1px solid #E6EAE8' : '0' };
+    });
+    return { groups: groups };
+  }
+}
+</script>
+</body>
+</html>

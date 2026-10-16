@@ -1,0 +1,465 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Missing conversions</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F4F6F5}
+button,input,select{font:inherit}
+:focus-visible{outline:2px solid #00805F;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 100vh; display: flex; flex-wrap: wrap; align-items: stretch; background: #F4F6F5; font-family: 'DM Sans', system-ui, sans-serif; color: #1F2421; font-size: 14px; line-height: 20px; font-variant-numeric: tabular-nums">
+<!--@SHELL-->
+  <main style="position: relative; flex: 999 1 560px; min-width: 0; margin: 8px; background: #FFFFFF; border: 1px solid #E6EAE8; border-radius: 14px; display: flex; flex-direction: column; overflow: hidden">
+<!--@HEADER-->
+    <div style="padding: 20px 24px 48px; display: flex; flex-direction: column; gap: 20px; box-sizing: border-box">
+      <div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid #E6EAE8">
+        <span aria-hidden="true" style="width: 40px; height: 40px; flex: 0 0 40px; border-radius: 10px; background: #FDF1E4; color: #A35300; display: flex; align-items: center; justify-content: center">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4M8.5 11h5"></path></svg>
+        </span>
+        <div style="flex: 1 1 360px; display: flex; flex-direction: column; gap: 2px; min-width: 0">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+            <h1 style="margin: 0; font-size: 28px; line-height: 36px; font-weight: 700">Missing conversions</h1>
+            <span style="font-size: 12px; line-height: 16px; color: #56605C; border: 1px dashed #C9D1CD; border-radius: 999px; padding: 2px 10px">Sample data</span>
+          </div>
+          <span style="color: #56605C">Members' claims for purchases that never tracked. Send each one to the partner. The member is paid only after the partner pays GoGoCash for the order.</span>
+        </div>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 24px; max-width: 1040px">
+<!--@BLOCKS-->
+      </div>
+    </div>
+    <sc-if value="{{panelOpen}}" hint-placeholder-val="{{false}}">
+      <aside aria-labelledby="panel-title" style="position: absolute; top: 0; right: 0; bottom: 0; width: 460px; max-width: 100%; background: #FFFFFF; border-left: 1px solid #E6EAE8; box-shadow: -12px 0 32px rgba(31, 36, 33, 0.10); display: flex; flex-direction: column; box-sizing: border-box">
+        <div style="display: flex; align-items: flex-start; gap: 12px; padding: 16px 20px; border-bottom: 1px solid #E6EAE8">
+          <div style="flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+              <h2 id="panel-title" style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 700">{{panel.title}}</h2>
+              <span style="font-size: 12px; line-height: 16px; font-weight: 500; border-radius: 999px; padding: 2px 8px; background: {{panel.pillBg}}; color: {{panel.pillFg}}">{{panel.pill}}</span>
+            </div>
+            <span style="font-size: 12px; line-height: 16px; color: #626C67">{{panel.sub}}</span>
+          </div>
+          <button type="button" aria-label="Close claim" title="Close claim" onClick="{{panel.close}}" style="width: 36px; height: 36px; flex: 0 0 36px; border: 0; border-radius: 8px; background: transparent; color: #56605C; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg>
+          </button>
+        </div>
+        <div style="flex: 1 1 auto; overflow-y: auto; padding: 16px 20px 24px; display: flex; flex-direction: column; gap: 16px">
+<!--@PANELBLOCKS-->
+        </div>
+      </aside>
+    </sc-if>
+    <sc-if value="{{photoOpen}}" hint-placeholder-val="{{false}}">
+      <div style="position: absolute; inset: 0; background: rgba(31, 36, 33, 0.55); display: flex; align-items: flex-start; justify-content: center; padding: 64px 16px; box-sizing: border-box">
+        <div role="dialog" aria-modal="true" aria-labelledby="photo-title" style="width: 560px; max-width: 100%; background: #FFFFFF; border-radius: 14px; box-shadow: 0 24px 64px rgba(31, 36, 33, 0.25); display: flex; flex-direction: column; overflow: hidden">
+          <div style="display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; border-bottom: 1px solid #E6EAE8">
+            <div style="flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+              <h2 id="photo-title" style="margin: 0; font-size: 16px; line-height: 24px; font-weight: 700">{{viewer.title}}</h2>
+              <span style="font-size: 12px; line-height: 16px; color: #626C67">{{viewer.meta}}</span>
+            </div>
+            <button type="button" aria-label="Close photo" title="Close photo" onClick="{{viewer.close}}" style="width: 36px; height: 36px; flex: 0 0 36px; border: 0; border-radius: 8px; background: transparent; color: #56605C; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg>
+            </button>
+          </div>
+          <div style="padding: 20px; background: #F4F6F5">
+            <img src="{{viewer.src}}" alt="{{viewer.title}}" style="display: block; margin: 0 auto; width: 300px; max-width: 100%; height: auto; border-radius: 10px; border: 1px solid #E6EAE8; box-shadow: 0 2px 8px rgba(31, 36, 33, 0.08)">
+          </div>
+          <div style="display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid #E6EAE8">
+            <button type="button" onClick="{{viewer.close}}" style="height: 40px; padding: 0 16px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; color: #1F2421; font-weight: 500; cursor: pointer">Close</button>
+            <button type="button" aria-label="{{viewer.saveLabel}}" onClick="{{viewer.save}}" style="height: 40px; padding: 0 16px; border: 1px solid #00805F; border-radius: 8px; background: #00805F; color: #FFFFFF; font-weight: 500; display: flex; align-items: center; gap: 8px; cursor: pointer">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"></path></svg>
+              Save photo
+            </button>
+          </div>
+        </div>
+      </div>
+    </sc-if>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"startView":{"editor":"enum","options":["list","review","tracking","submitted","approved","paid","rejected","photo"],"default":"list","section":"View"},"$preview":{"width":1440,"height":1620}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = Object.assign({ section: 'brands', navSection: 'brands', navItem: 'Missing conversions', open: {}, delText: '', range: '30D', checked: false, note: '' },
+      this.initial(props && props.startView));
+  }
+
+  componentDidUpdate(prevProps) {
+    if (prevProps.startView !== this.props.startView && this.props.startView) {
+      this.setState(Object.assign({ checked: false, note: '' }, this.initial(this.props.startView)));
+    }
+  }
+
+  // Boards: the open list; a New claim open in the panel; a claim the partner has paid.
+  initial(view) {
+    if (view === 'review') return { filter: 'open', claimId: 'c01', photo: null, subs: {} };
+    if (view === 'paid') return { filter: 'paid', claimId: 'c41', photo: null };
+    if (view === 'tracking') return { filter: 'open', claimId: 'c04', photo: null, subs: {} };
+    if (view === 'submitted') return { filter: 'open', claimId: 'c11', photo: null, subs: {} };
+    if (view === 'approved') return { filter: 'open', claimId: 'c21', photo: null, subs: {} };
+    if (view === 'rejected') return { filter: 'rejected', claimId: 'c51', photo: null, subs: {} };
+    if (view === 'photo') return { filter: 'open', claimId: 'c01', photo: { claimId: 'c01', i: 0 } };
+    return { filter: 'open', claimId: '', photo: null, subs: {} };
+  }
+
+  renderVals() {
+    const self = this;
+    const st = this.state;
+    const goTo = function () { return function () {}; };
+//@COMMON
+
+    // Missing conversions (Brands): members' claims for purchases that never tracked.
+    // Owner rule: claims only go to the partner. GoGoCash gets paid, then the member gets paid.
+    // Our side ends at "sent to partner"; the partner's answer lands on its own conversion.
+    const NOW = '15/10/2026 · 09:30';
+    const PARTNER = {
+      'Shopee TH': ['Involve Asia', 'Involve offer 5031'], 'Lazada TH': ['AccessTrade', 'AccessTrade campaign 2210'],
+      'Central Online': ['Optimise', 'Optimise programme 88412'], 'Agoda': ['Involve Asia', 'Involve offer 4120'],
+      'Klook': ['Involve Asia', 'Involve offer 3877'], 'Watsons TH': ['Impact', 'Impact campaign 15520']
+    };
+    const MEMBER = {
+      'somchai.p': ['Somchai Jaidee', '66f1c2a9e4b07d3a1c5e8f20', '+66 81 234 5678'], 'pim.s': ['Pim Sukjai', '66ff0e7d5c4b3a2918076f5e', '+66 81 234 5601'],
+      'arthit.k': ['Arthit Kongsri', '6702f4d1a8b3c6e9d0f1a2b3', '+66 81 234 5602'], 'mali.t': ['Mali Thongdee', '66e9a0b1c2d3e4f5a6b7c8d9', '+66 81 234 5603'],
+      'nicha.w': ['Nicha Wongsa', '670a8b13c2d94e5f6a7b8c90', '+66 81 234 5604'], 'krit.n': ['Krit Nakorn', '66d8b7a6c5d4e3f2a1b0c9d8', '+66 81 234 5605'],
+      'beam.s': ['Beam Srisuk', '6694a3b2c1d0e9f8a7b6c5d4', '+66 81 234 5606'], 'dao.r': ['Dao Rungrot', '66c7a6b5d4e3f2a1b0c9d8e7', '+66 81 234 5607'],
+      'kittipong.s': ['Kittipong Saetang', '66f7d0a2b9c4e3815a6d7f0b', '+66 81 234 5608'], 'ton.c': ['Ton Chaiyo', '66b6a5c4d3e2f1a0b9c8d7e6', '+66 81 234 5609'],
+      'anan.k': ['Anan Kaewmanee', '66d2e9b4a07c1f83e6b5d2a9', '+66 81 234 5610'], 'suda.r': ['Suda Rattana', '66bd47f2c8a1e05d9b3f6e17', '+66 81 234 5611']
+    };
+    // stage: new | tracked (New, but the partner already reported it) | sent | approved | paid | rejected
+    const CLAIMS = [
+      { id: 'c01', stage: 'new', filed: ['14/10/2026', '20:41'], user: 'somchai.p', brand: 'Shopee TH', order: '1234567890120001', bought: '14/10/2026', amount: 1290, assigned: '', tracking: 'found',
+        note: 'Paid with ShopeePay. Cashback did not show after one day.', proof: '2 photos · order page, payment slip', lastTap: '14/10/2026 · 19:58 · same day as purchase', taps: '3 taps · 1 programme',
+        notes: [['ploy.k', '14/10/2026 · 21:05', 'Member also sent the order screen in LINE chat.']] },
+      { id: 'c02', stage: 'new', filed: ['14/10/2026', '18:02'], user: 'pim.s', brand: 'Lazada TH', order: 'LZ-5503318842', bought: '13/10/2026', amount: 860, assigned: 'ploy.k', tracking: 'failed',
+        note: 'Bought through the app, Shop Now page went blank.', proof: '1 photo · order page', lastTap: '13/10/2026 · 12:04 · same day as purchase', taps: '2 taps · 1 programme · 1 failed', notes: [] },
+      { id: 'c03', stage: 'new', filed: ['13/10/2026', '22:15'], user: 'arthit.k', brand: 'Agoda', order: 'AGD-90031275', bought: '11/10/2026', amount: 4200, assigned: '', tracking: 'none',
+        note: 'Hotel booking for 2 nights.', proof: 'No proof attached', lastTap: 'None found', taps: '0 taps', notes: [] },
+      { id: 'c04', stage: 'tracked', filed: ['13/10/2026', '09:47'], user: 'mali.t', brand: 'Shopee TH', order: '1234567890120004', bought: '12/10/2026', amount: 351, assigned: '', tracking: 'found',
+        note: 'Cashback not in my wallet yet.', proof: '1 photo · order page', lastTap: '12/10/2026 · 08:40 · same day as purchase', taps: '1 tap · 1 programme', conversion: ['990000004', 'approved', '12/10/2026 · 09:12'], cashback: 10.53, notes: [] },
+      { id: 'c05', stage: 'new', filed: ['12/10/2026', '21:33'], user: 'nicha.w', brand: 'Central Online', order: 'CTL-7782019', bought: '12/10/2026', amount: 2480, assigned: 'nok.s', tracking: 'found',
+        note: 'Promo code used at checkout.', proof: '2 photos · order page, email receipt', lastTap: '12/10/2026 · 20:51 · same day as purchase', taps: '2 taps · 1 programme', notes: [['nok.s', '13/10/2026 · 10:02', 'Waiting for Optimise tool access to come back.']] },
+      { id: 'c06', stage: 'new', filed: ['12/10/2026', '19:20'], user: 'anan.k', brand: 'Klook', order: 'KLK-44190312', bought: '10/10/2026', amount: 1890, assigned: '', tracking: 'found',
+        note: 'Theme park tickets.', proof: '1 photo · booking email', lastTap: '10/10/2026 · 14:12 · same day as purchase', taps: '1 tap · 1 programme', notes: [] },
+      { id: 'c07', stage: 'new', filed: ['12/10/2026', '11:05'], user: 'suda.r', brand: 'Watsons TH', order: 'WTS-2026101188', bought: '11/10/2026', amount: 645, assigned: '', tracking: 'found',
+        note: 'Ordered for store pickup.', proof: '1 photo · order page', lastTap: '11/10/2026 · 18:30 · same day as purchase', taps: '1 tap · 1 programme', notes: [] },
+      { id: 'c11', stage: 'sent', filed: ['12/10/2026', '14:10'], user: 'krit.n', brand: 'Lazada TH', order: 'LZ-5502987110', bought: '11/10/2026', amount: 1150, assigned: 'ploy.k', tracking: 'found',
+        sent: ['ploy.k', '13/10/2026 · 10:20'], note: 'Paid by card.', proof: '1 photo · order page', lastTap: '11/10/2026 · 09:15 · same day as purchase', taps: '1 tap · 1 programme', notes: [] },
+      { id: 'c12', stage: 'sent', filed: ['11/10/2026', '16:25'], user: 'beam.s', brand: 'Shopee TH', order: '1234567890120012', bought: '11/10/2026', amount: 640, assigned: 'nok.s', tracking: 'found',
+        sent: ['nok.s', '12/10/2026 · 09:05'], note: '', proof: '1 photo · order page', lastTap: '11/10/2026 · 15:02 · same day as purchase', taps: '2 taps · 1 programme', notes: [] },
+      { id: 'c21', stage: 'approved', filed: ['10/10/2026', '11:12'], user: 'dao.r', brand: 'Klook', order: 'KLK-44190077', bought: '09/10/2026', amount: 3560, assigned: 'ploy.k', tracking: 'found',
+        sent: ['ploy.k', '10/10/2026 · 15:40'], conversion: ['990000021', 'approved', '13/10/2026 · 02:10'], cashback: 106.8, note: 'Flight and hotel package.', proof: '2 photos · booking email, payment slip',
+        lastTap: '09/10/2026 · 21:44 · same day as purchase', taps: '1 tap · 1 programme', notes: [] },
+      { id: 'c41', stage: 'paid', filed: ['08/10/2026', '19:40'], user: 'kittipong.s', brand: 'Shopee TH', order: '1234567890120041', bought: '07/10/2026', amount: 780, assigned: 'nok.s', tracking: 'found',
+        sent: ['nok.s', '09/10/2026 · 10:15'], conversion: ['990000041', 'paid', '14/10/2026 · 03:20'], approvedAt: '12/10/2026 · 02:05', cashback: 39, note: 'Ordered on desktop.', proof: '1 photo · order page',
+        lastTap: '07/10/2026 · 22:10 · same day as purchase', taps: '2 taps · 1 programme', notes: [['nok.s', '09/10/2026 · 10:16', 'Filed in Involve tool, ticket IA-552019.']] },
+      { id: 'c51', stage: 'rejected', filed: ['07/10/2026', '13:05'], user: 'ton.c', brand: 'Lazada TH', order: 'LZ-5502011873', bought: '05/10/2026', amount: 1020, assigned: 'ploy.k', tracking: 'found',
+        sent: ['ploy.k', '07/10/2026 · 16:30'], conversion: ['990000051', 'rejected', '11/10/2026 · 02:00'], reason: 'Not match with advertiser report', note: 'Used a voucher.', proof: '1 photo · order page',
+        lastTap: '04/10/2026 · 18:05 · 1 day before purchase', taps: '1 tap · 1 programme', notes: [] }
+    ];
+    // More sample rows per stage, so every filter fills a page (deterministic).
+    const POOL = ['somchai.p', 'pim.s', 'mali.t', 'nicha.w', 'beam.s', 'dao.r', 'kittipong.s', 'ton.c', 'anan.k', 'suda.r', 'arthit.k', 'krit.n'];
+    const BRANDS = ['Shopee TH', 'Lazada TH', 'Central Online', 'Agoda', 'Klook', 'Watsons TH'];
+    const ADMINS = ['ploy.k', 'nok.s'];
+    const REASONS = ['Not match with advertiser report', 'Order cancelled by the customer', 'Purchase made outside the cookie window'];
+    const pad = function (n) { return (n < 10 ? '0' : '') + n; };
+    const extra = function (stage, count, startDay) {
+      const out = [];
+      for (let i = 0; i < count; i++) {
+        const day = startDay - Math.floor(i / 2);
+        const user = POOL[(i * 5 + stage.length) % POOL.length];
+        const brand = BRANDS[(i + stage.length) % BRANDS.length];
+        const by = ADMINS[i % 2];
+        const d = pad(day) + '/' + (day > 0 ? '10' : '09') + '/2026';
+        out.push({ id: stage + '-x' + i, stage: stage, filed: [d, pad(9 + (i * 7) % 12) + ':' + pad((i * 13) % 60)], user: user, brand: brand,
+          order: (brand === 'Shopee TH' ? '12345678901' + (50000 + i * 731) : brand.slice(0, 3).toUpperCase() + '-' + (5501000 + i * 977)),
+          bought: d, amount: 300 + ((i * 367) % 2900), assigned: by, tracking: 'found', sent: [by, d + ' · 16:' + pad((i * 7) % 60)],
+          conversion: stage === 'sent' ? null : ['9900' + (60000 + i * 113), stage === 'rejected' ? 'rejected' : (stage === 'paid' ? 'paid' : 'approved'), d + ' · 02:00'],
+          cashback: Math.round((300 + ((i * 367) % 2900)) * 0.03 * 100) / 100, reason: REASONS[i % 3], note: '', proof: '1 photo · order page',
+          lastTap: d + ' · 12:00 · same day as purchase', taps: '1 tap · 1 programme', notes: [] });
+      }
+      return out;
+    };
+    const ALL = CLAIMS.concat(extra('sent', 10, 9), extra('approved', 12, 8), extra('paid', 8, 6), extra('rejected', 8, 6));
+    const filedKey = function (c) { return c.filed[0].split('/').reverse().join('') + c.filed[1]; };
+    ALL.sort(function (a, b) { const x = filedKey(a); const y = filedKey(b); return x < y ? 1 : (x > y ? -1 : 0); });
+    const COUNT = { tosend: 7, sent: 12, approved: 13, paid: 9, rejected: 9 };
+    // Owner 2026-10-15: ticking "I filed this order…" marks the claim submitted by this admin. It can't be unticked.
+    const subs = st.subs || {};
+    const asNow = function (c) {
+      if (c.stage === 'new' && subs[c.id] === true) return Object.assign({}, c, { stage: 'sent', sent: ['admin.ad (you)', NOW] });
+      if (c.stage === 'sent' && subs[c.id] === false) return Object.assign({}, c, { stage: 'new', sent: null });
+      return c;
+    };
+    const CLAIMS_NOW = ALL.map(asNow);
+    const moved = ALL.filter(function (c) { return c.stage === 'new' && subs[c.id] === true; }).length - ALL.filter(function (c) { return c.stage === 'sent' && subs[c.id] === false; }).length;
+    COUNT.tosend -= moved;
+    COUNT.sent += moved;
+    const submit = function (c0) {
+      return function () {
+        if (c0.stage !== 'new' || subs[c0.id]) return;
+        const n = Object.assign({}, subs);
+        n[c0.id] = true;
+        self.setState({ subs: n });
+      };
+    };
+
+    // Status pills (owner 2026-10-15): New (blue); Tracking (the partner already reported the order); Submitted (grey);
+    // Approved (not paid yet) and Paid in green; Rejected with the partner's reason.
+    const STAGE = {
+      new: { pill: 'New', bg: '#E8EFFC', fg: '#2457C5' },
+      tracked: { pill: 'Tracking', bg: '#F4F6F5', fg: '#56605C' },
+      sent: { pill: 'Submitted', bg: '#F4F6F5', fg: '#56605C' },
+      approved: { pill: 'Approved', bg: LOOK.approved.bg, fg: LOOK.approved.fg },
+      paid: { pill: 'Paid', bg: LOOK.approved.bg, fg: LOOK.approved.fg },
+      rejected: { pill: 'Rejected', bg: '#FDE8E1', fg: '#B42318' }
+    };
+    const FILTERS = {
+      open: { label: 'Open', stages: ['new', 'tracked', 'sent', 'approved'], total: COUNT.tosend + COUNT.sent + COUNT.approved },
+      tosend: { label: 'To send', stages: ['new', 'tracked'], total: COUNT.tosend },
+      sent: { label: 'Submitted', stages: ['sent'], total: COUNT.sent },
+      approved: { label: 'Approved', stages: ['approved'], total: COUNT.approved },
+      paid: { label: 'Paid', stages: ['paid'], total: COUNT.paid },
+      rejected: { label: 'Rejected', stages: ['rejected'], total: COUNT.rejected }
+    };
+    const money = function (n) { return n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+    const filterKey = FILTERS[st.filter] ? st.filter : 'open';
+    const open = function (id) { return function () { self.setState({ claimId: id, checked: false, note: '' }); }; };
+
+    // Summary frames (Page 2 pattern). Small frames filter the list.
+    const SW = { tosend: '#2457C5', sent: '#8E9994', approved: '#5FB89A', paid: '#00805F', rejected: '#B42318' };
+    const all = COUNT.tosend + COUNT.sent + COUNT.approved + COUNT.paid + COUNT.rejected;
+    const pct = function (n, of) { return Math.round((n / of) * 100) + '%'; };
+    const seg = function (keys, of) { return keys.map(function (k) { return { width: ((COUNT[k] / of) * 100).toFixed(2) + '%', color: SW[k] }; }); };
+    const openN = COUNT.tosend + COUNT.sent + COUNT.approved;
+    const closedN = COUNT.paid + COUNT.rejected;
+    const typeSub = { tosend: 'oldest filed 12/10/2026 · 21:33', sent: 'no answer yet · avg 6.4 h to submit', approved: 'not paid yet', paid: 'partner paid GoGoCash · member can withdraw', rejected: 'partner\'s reason on each claim' };
+    const summary = mk('isShare', {
+      totals: [
+        { label: 'Open claims', value: String(openN), unit: 'claims', sub: COUNT.tosend + ' to send · ' + COUNT.sent + ' submitted · ' + COUNT.approved + ' approved',
+          barLabel: 'To send ' + COUNT.tosend + ', submitted ' + COUNT.sent + ', approved ' + COUNT.approved, segments: seg(['tosend', 'sent', 'approved'], openN) },
+        { label: 'Closed in the last 30 days', value: String(closedN), unit: 'claims', sub: COUNT.paid + ' paid · ' + COUNT.rejected + ' rejected',
+          barLabel: 'Paid ' + COUNT.paid + ', rejected ' + COUNT.rejected, segments: seg(['paid', 'rejected'], closedN) }
+      ],
+      typeCols: 'repeat(auto-fit, minmax(180px, 1fr))',
+      types: ['tosend', 'sent', 'approved', 'paid', 'rejected'].map(function (k) {
+        const on = filterKey === k;
+        return { label: FILTERS[k].label, color: SW[k], pct: '', value: String(COUNT[k]), unit: COUNT[k] === 1 ? 'claim' : 'claims', sub: typeSub[k],
+          pressed: on ? 'true' : 'false', aria: on ? 'Show all open claims' : 'Show only ' + FILTERS[k].label.toLowerCase() + ' claims',
+          line: on ? accent : '#E6EAE8', bg: on ? '#F3FBF8' : '#FFFFFF', ring: on ? '0 0 0 1px ' + accent : 'none',
+          pick: function () { self.setState({ filter: on ? 'open' : k, claimId: '' }); } };
+      })
+    });
+
+    // Claims list.
+    const PAGE = 10;
+    const rows = CLAIMS_NOW.filter(function (c) { return FILTERS[filterKey].stages.indexOf(c.stage) >= 0; }).slice(0, PAGE);
+    const total = FILTERS[filterKey].total;
+    // Owner 2026-10-15: partner · purchase date, the order ID, then any tracking note as plain text ("*...").
+    const TRACKING_NOTE = { none: '*No tracking found', failed: '*Shop Now link failed' };
+    const brandCell = function (c) {
+      const p = PARTNER[c.brand];
+      const cell = Object.assign(T(c.brand, { strong: true, sub: c.tracking === 'none' ? c.bought : p[0] + ' · ' + c.bought }),
+        { hasId: true, id: c.order, idCopyLabel: 'Copy order ID ' + c.order });
+      return TRACKING_NOTE[c.tracking] ? Object.assign(cell, { hasFoot: true, foot: TRACKING_NOTE[c.tracking] }) : cell;
+    };
+    // Sub line only where it helps: the submit date, "Not paid yet", or the partner's reason.
+    const statusCell = function (c) {
+      const s = STAGE[c.stage];
+      const sub = c.stage === 'sent' ? c.sent[1].split(' · ')[0]
+        : c.stage === 'approved' ? 'Not paid yet'
+        : c.stage === 'rejected' ? c.reason
+        : '';
+      return P(s.pill, { bg: s.bg, fg: s.fg }, sub);
+    };
+    const actionCell = function (c) {
+      const toSend = c.stage === 'new';
+      return Object.assign(Bt(toSend ? 'Review' : 'View', toSend), { pick: open(c.id) });
+    };
+    const FILED_RANGES = ['7D', '30D', '90D', 'All'];
+    const list = pager(filtered(Object.assign(table('Claims', rows.length + ' of ' + total, '1000px', '96px 204px minmax(0, 1.4fr) 110px minmax(0, 1fr) 84px',
+      ['Filed', 'Member', 'Brand and order', 'Sale amount', 'Status', ''], rows.map(function (c) {
+        const m = MEMBER[c.user];
+        return row([Object.assign(T(c.filed[0]), { hasSub: true, sub: c.filed[1] }), memberCell(m[0], m[1]), brandCell(c), T(money(c.amount) + ' THB', { strong: true }),
+          statusCell(c), actionCell(c)], c.id === st.claimId ? '#F3FAF7' : '');
+      }), { desc: FILTERS[filterKey].label + ' claims, newest filed first. Sale amounts are what the member paid the shop, not cashback.' }),
+      { hasRange: true, note: 'Filed in the last ' + (st.range === 'All' ? 'any time' : st.range.replace('D', ' days')),
+        ranges: FILED_RANGES.map(function (r) { const on = r === st.range; return { label: r, on: on ? 'true' : 'false', pick: function () { self.setState({ range: r }); },
+          bg: on ? '#FFFFFF' : 'transparent', fg: on ? '#1F2421' : '#56605C', weight: on ? 700 : 500, shadow: on ? '0 1px 2px rgba(31, 36, 33, 0.12)' : 'none' }; }) }),
+      'claims', 'Order ID, member, email or brand', [['Status', FILTERS[filterKey].label], ['Partner', 'All partners'], ['Brand', 'All brands']], true),
+      'Showing 1 to ' + rows.length + ' of ' + total + ' results', 'of ' + Math.ceil(total / PAGE), String(PAGE));
+
+    // Claim panel.
+    const claim = CLAIMS_NOW.filter(function (c) { return c.id === st.claimId; })[0] || null;
+    const original = ALL.filter(function (c) { return c.id === st.claimId; })[0] || null;
+    const photoAt = st.photo || null;
+    const close = function () { self.setState({ claimId: '', checked: false, note: '', photo: null }); };
+    // Step 2 = the partner has the order: submitted by an admin, or tracked automatically (owner 2026-10-15).
+    const STEP_TITLES = ['Member filed the claim', 'Partner has the order', 'Partner approved the order', 'Partner paid GoGoCash', 'Member can withdraw'];
+    // Each step is done, skipped, current (next), failed or not yet. A Tracking claim follows the conversion the
+    // partner already reported: sending is skipped and steps 3-5 move with that conversion (owner 2026-10-15).
+    const steps = function (c) {
+      const p = PARTNER[c.brand][0];
+      const conv = c.conversion ? c.conversion[1] : '';
+      const reached = c.stage === 'tracked' ? (conv === 'paid' ? 5 : (conv === 'approved' ? 3 : 2))
+        : { new: 1, sent: 2, approved: 3, paid: 5, rejected: 2 }[c.stage];
+      const subs = [
+        c.filed[0] + ' · ' + c.filed[1],
+        c.stage === 'tracked' ? 'Tracked automatically, before the claim · conversion ' + c.conversion[0]
+          : (c.sent ? 'Submitted to ' + p + ' by ' + c.sent[0] + ' · ' + c.sent[1] : 'Not yet: file it in ' + p + '\'s Missing Conversion Tool, then tick it as submitted'),
+        c.stage === 'rejected' ? 'Rejected · ' + c.reason
+          : c.stage === 'tracked' && reached >= 3 ? 'Approved · ' + (c.approvedAt || c.conversion[2])
+          : (c.conversion && reached >= 3 ? 'Conversion ' + c.conversion[0] + ' · ' + (c.approvedAt || c.conversion[2]) : 'The partner decides, on its own conversion'),
+        reached >= 4 ? c.conversion[2] : 'Only after this is the member paid',
+        reached >= 5 ? money(c.cashback) + ' THB cashback is withdrawable' : 'Never paid from this page'
+      ];
+      const stateOf = function (n) {
+        if (c.stage === 'rejected' && n === 3) return 'failed';
+        if (n <= reached) return 'done';
+        if (n === reached + 1 && c.stage !== 'rejected') return 'current';
+        return 'todo';
+      };
+      const passed = function (x) { return x === 'done' || x === 'skipped'; };
+      return STEP_TITLES.map(function (t, i) {
+        const n = i + 1;
+        const k = stateOf(n);
+        const next = n < 5 ? stateOf(n + 1) : '';
+        return { title: t, sub: subs[i],
+          mark: k === 'failed' ? '✕' : (k === 'done' ? '✓' : (k === 'skipped' ? '–' : String(n))),
+          ring: k === 'done' ? '0' : (k === 'failed' ? '2px solid #B42318' : (k === 'current' ? '2px solid ' + accent : '2px solid #C9D1CD')),
+          dotBg: k === 'done' ? accent : (k === 'failed' ? '#FDE8E1' : (k === 'skipped' ? '#F4F6F5' : '#FFFFFF')),
+          dotFg: k === 'done' ? '#FFFFFF' : (k === 'failed' ? '#B42318' : (k === 'current' ? accent : '#626C67')),
+          lineBg: n === 5 ? 'transparent' : (passed(k) && passed(next) ? accent : '#E6EAE8'),
+          weight: k === 'current' || k === 'failed' ? 700 : 500, fg: k === 'todo' ? '#56605C' : '#1F2421',
+          srState: { failed: ' (rejected)', done: ' (done)', skipped: ' (not needed)', current: ' (next step)', todo: ' (not yet)' }[k] };
+      });
+    };
+    let panel = { title: '', pill: '', pillBg: '', pillFg: '', sub: '', close: close };
+    let panelBlocks = [];
+    if (claim) {
+      const c = claim;
+      const m = MEMBER[c.user];
+      const pt = PARTNER[c.brand];
+      const s = STAGE[c.stage];
+      panel = { title: c.brand + ' · ' + money(c.amount) + ' THB', pill: s.pill, pillBg: s.bg, pillFg: s.fg, sub: 'Filed ' + c.filed[0] + ' · ' + c.filed[1], close: close };
+      const L = function (title, items, labelW) { return { title: title, items: items, labelW: labelW || '128px' }; };
+      panelBlocks.push(mk('isSteps', { title: 'Progress', steps: steps(c) }));
+      // One frame for everything the partner's tool needs, plus the member's note and proof (owner 2026-10-15).
+      const PROOF_ACCENT = { 'order page': '#F1592A', 'payment slip': '#00805F', 'booking email': '#2457C5', 'email receipt': '#2457C5' };
+      const proofKinds = c.proof.indexOf('·') > 0 ? c.proof.split('·')[1].trim().split(', ') : [];
+      const photos = proofKinds.map(function (k, i) {
+        const name = k.charAt(0).toUpperCase() + k.slice(1);
+        return { label: name, heading: k === 'payment slip' ? 'Payment successful' : (k === 'order page' ? c.brand + ' · My orders' : 'From: ' + c.brand), accent: PROOF_ACCENT[k] || '#56605C',
+          viewLabel: 'View ' + k + ' photo', saveLabel: 'Save ' + k + ' photo', src: '/_blob/62082e1e2341bf39ffda57e86a28daf0',
+          view: function () { self.setState({ photo: { claimId: c.id, i: i } }); }, save: noop };
+      });
+      panelBlocks.push(lines('Missing conversion details', [L('', [
+        ln('Advertiser', c.brand),
+        ln('Partner', c.tracking === 'none' ? 'Not known' : pt[0]),
+        ln('Order ID', c.order, { mono: true, copy: true }),
+        ln('Purchase date', c.bought),
+        Object.assign(ln('Sale amount', money(c.amount) + ' THB', { copy: true }), { copyLabel: 'Copy sale amount ' + money(c.amount) }),
+        ln('Member\'s note', c.note || 'No note'),
+        photos.length ? ln('Proof of purchase', '', { photos: photos }) : ln('Proof of purchase', 'No proof attached', { fg: '#56605C' })
+      ], '128px')]));
+      if (c.stage === 'new' && c.tracking !== 'none') {
+        panelBlocks.push(mk('isTickAction', {
+          checked: false, toggleCheck: submit(original),
+          checkText: 'I filed this order in ' + pt[0] + '\'s Missing Conversion Tool.',
+          hasActNote: false, actNote: '', hasActBtns: false, hasActBtn2: false, actBtn2: '', actPick2: noop, actBtn: '', actDisabled: true, actBg: '#A9B4AF', actCursor: 'default', actPick: noop
+        }));
+      }
+      if (c.stage === 'sent') {
+        panelBlocks.push(mk('isBanner', { bannerText: 'Submitted by ' + c.sent[0] + ' · ' + c.sent[1], bannerBg: '#F3FBF8', bannerLine: '#CDEBDF', bannerFg: '#006B52' }));
+      }
+      if (c.stage === 'new' && c.tracking === 'none') {
+        panelBlocks.push(mk('isBanner', { bannerText: 'No ' + c.brand + ' tracking found before this purchase. The partner will most likely reject it, so there is nothing to send. Reply to the member from the inbox.' }));
+      }
+      if (c.conversion) {
+        const look = c.stage === 'rejected' ? { bg: '#FDE8E1', fg: '#B42318' } : LOOK.approved;
+        const answer = [
+          ln('Conversion', c.conversion[0], { mono: true, copy: true }),
+          ln('Partner status', '', { pill: c.conversion[1] === 'paid' ? 'Paid' : (c.conversion[1] === 'approved' ? 'Approved' : 'Rejected'), look: look, pillOnly: true }),
+          ln('Updated', c.conversion[2])
+        ];
+        if (c.stage === 'paid') answer.push(ln('Member\'s cashback', money(c.cashback) + ' THB · withdrawable', { fg: '#006B52' }));
+        if (c.stage === 'approved' || (c.stage === 'tracked' && c.conversion[1] === 'approved')) answer.push(ln('Member\'s cashback', money(c.cashback) + ' THB · not withdrawable until the partner pays'));
+        if (c.stage === 'rejected') answer.push(ln('Reason', c.reason));
+        panelBlocks.push(lines('Partner\'s answer', [L('', answer)]));
+      }
+      panelBlocks.push(lines('Member', [L('', [
+        ln('Name', m[0]), ln('User ID', m[1], { mono: true, copy: true }), ln('Email', c.user.replace('.', '') + '@example.com', { copy: true }), ln('Phone', m[2], { copy: true })
+      ])]));
+      panelBlocks.push(lines('Partner tracking', [L('', [
+        ln('Partner', c.tracking === 'none' ? 'Not known' : pt[0], c.tracking === 'none' ? {} : { pill: 'From the last tap', look: LOOK.neutral }),
+        ln('Programme', c.tracking === 'none' ? 'Not known' : c.brand + ' · ' + pt[1]),
+        ln('Last ' + c.brand + ' tap', c.lastTap, c.tracking === 'none' ? { fg: '#B42318' } : {}),
+        ln('Taps before purchase', c.taps)
+      ])]));
+      // Admin notes (owner 2026-10-15): the box to add a note sits right under the heading; history below, newest first.
+      const added = (st.addedNotes || {})[c.id] || [];
+      const notes = added.concat(c.notes.slice().reverse());
+      const draft = String(st.note || '').trim();
+      const addNote = function () {
+        if (!draft) return;
+        const all = Object.assign({}, st.addedNotes || {});
+        all[c.id] = [['admin.ad (you)', NOW, draft]].concat(all[c.id] || []);
+        self.setState({ addedNotes: all, note: '' });
+      };
+      panelBlocks.push(mk('isForm', { title: 'Admin notes', chip: notes.length + (notes.length === 1 ? ' note' : ' notes'),
+        desc: 'Only admins see notes. The member never does.',
+        fields: [field('Add a note', st.note, { placeholder: 'e.g. Filed in the partner tool, ticket IA-552019', flex: '1 1 100%', change: function (e) { self.setState({ note: e.target.value }); } })],
+        formBtn: 'Add note', formPick: addNote, formDisabled: !draft, formCursor: draft ? 'pointer' : 'not-allowed',
+        formBtnBg: draft ? accent : '#A9B4AF', formBtnFg: '#FFFFFF', formBtnLine: draft ? accent : '#A9B4AF' }));
+      panelBlocks.push(untitled(timeline('', notes.concat([['system', c.filed[0] + ' · ' + c.filed[1], 'Claim filed by the member.']]).map(function (n) {
+        return { when: n[1], title: n[0] === 'system' ? 'GoGoCash' : n[0], sub: n[2], dot: n[0] === 'system' ? '#C9D1CD' : accent };
+      }))));
+    }
+
+    // Proof photo viewer: what the member uploaded, full size, with Save.
+    let viewer = null;
+    if (claim && photoAt && photoAt.claimId === claim.id) {
+      const c = claim;
+      const kinds = c.proof.indexOf('·') > 0 ? c.proof.split('·')[1].trim().split(', ') : [];
+      const k = kinds[photoAt.i] || kinds[0];
+      if (k) {
+        const name = k.charAt(0).toUpperCase() + k.slice(1);
+        const doc = k === 'payment slip'
+          ? [['Payment successful', 700, '18px'], ['Paid to ' + c.brand, 400, '14px'], [money(c.amount) + ' THB', 700, '24px'], [c.bought + ' · ' + c.lastTap.split(' · ')[1], 400, '14px'], ['Reference TX' + c.order.replace(/[^0-9]/g, '').slice(-8), 400, '14px']]
+          : k === 'order page'
+            ? [[c.brand + ' · My orders', 700, '18px'], ['Order ID ' + c.order, 400, '14px'], ['Ordered ' + c.bought, 400, '14px'], ['Order total ' + money(c.amount) + ' THB', 700, '16px'], ['Status: Completed', 400, '14px']]
+            : [['From: ' + c.brand, 700, '18px'], ['Your booking is confirmed', 400, '14px'], ['Booking ' + c.order, 400, '14px'], ['Total ' + money(c.amount) + ' THB', 700, '16px'], [c.bought, 400, '14px']];
+        viewer = {
+          title: name + ' · ' + c.brand, meta: 'Uploaded by the member · ' + c.filed[0] + ' · ' + c.filed[1] + ' · ' + k.replace(' ', '-') + '.webp',
+          lines: doc.map(function (d) { return { text: d[0], weight: d[1], size: d[2] }; }), file: k.replace(' ', '-') + '.webp',
+          src: '/_blob/62082e1e2341bf39ffda57e86a28daf0', close: function () { self.setState({ photo: null }); }, save: noop, saveLabel: 'Save ' + k + ' photo'
+        };
+      }
+    }
+
+    return Object.assign({}, shellVals, {
+      navFlex: '1 1 304px',
+      showList: true,
+      crumbs: [
+        { label: 'Brands and catalog', isLink: true, isLast: false, pick: noop },
+        { label: 'Missing conversions', isLink: false, isLast: true, pick: noop }
+      ],
+      blocks: [summary, list],
+      panelOpen: !!claim,
+      photoOpen: !!viewer,
+      viewer: viewer || { title: '', meta: '', src: '', file: '', close: noop, save: noop, saveLabel: '' },
+      panel: panel,
+      panelBlocks: panelBlocks
+    });
+  }
+}
+</script>
+</body>
+</html>

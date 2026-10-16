@@ -1,0 +1,3 @@
+# reviewC-scripts (superseded)
+
+These scripts were written for the first review of the Page 3 member profile, and the boards have moved on since. Use `give-kit/check_any.js` and `give-kit/render_any.js` instead, which take their views as JSON and check every enum view by default. `check.js` and `check4.js` hard-code old views: `check.js` never checks `profileEdit`, and `check4.js` checks a `confirm` step that Rewards no longer has. `handlers.js` crashes on the current MemberC. `render.js` and `render4.js` are older copies of the renderer. `hints.js` still works on any board, because it compares each `hint-placeholder-count` with its list length. The folder is kept for the record.

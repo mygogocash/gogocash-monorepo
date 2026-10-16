@@ -1,0 +1,21 @@
+    <header style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 24px; border-bottom: 1px solid #E6EAE8">
+      <nav aria-label="Breadcrumb" style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1 1 220px; color: #626C67">
+        <sc-for list="{{crumbs}}" as="cb" hint-placeholder-count="3">
+          <sc-if value="{{cb.isLink}}" hint-placeholder-val="{{true}}">
+            <span style="display: inline-flex; align-items: center; gap: 6px">
+              <button type="button" onClick="{{cb.pick}}" style="border: 0; background: transparent; padding: 0; color: #626C67; cursor: pointer">{{cb.label}}</button>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+            </span>
+          </sc-if>
+          <sc-if value="{{cb.isLast}}" hint-placeholder-val="{{false}}">
+            <span aria-current="page" style="color: #1F2421; font-weight: 500">{{cb.label}}</span>
+          </sc-if>
+        </sc-for>
+      </nav>
+      <label style="height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 12px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; flex: 0 1 300px; min-width: 180px; box-sizing: border-box">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#626C67" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4"></path></svg>
+        <input type="search" aria-label="Search members, orders and partners" placeholder="Search members, orders, partners" style="border: 0; outline: none; flex: 1 1 auto; min-width: 0; background: transparent; color: #1F2421">
+        <kbd style="font-family: inherit; font-size: 12px; line-height: 16px; color: #56605C; background: #F4F6F5; border: 1px solid #E6EAE8; border-radius: 6px; padding: 2px 6px">⌘K</kbd>
+      </label>
+      <button type="button" aria-label="Account menu" style="width: 36px; height: 36px; border: 0; border-radius: 999px; background: #1F2421; color: #FFFFFF; font-size: 12px; line-height: 16px; font-weight: 700; cursor: pointer; padding: 0">AD</button>
+    </header>

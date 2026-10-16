@@ -1,0 +1,37 @@
+<!-- @dsCard height=330 -->
+<div style="position: relative; width: 960px; height: 330px; overflow: hidden; background: var(--surface); font-family: var(--font-sans)">
+  <style>
+    .cv-acc { fill: var(--accent); }
+    .cv-str { fill: var(--accent-strong); }
+    .cv-ink { fill: var(--ink); }
+    .cv-soft { fill: var(--accent-soft); }
+    .cv-info { fill: var(--info); }
+    .cv-grey { fill: var(--line-strong); }
+    .cv-blk { rx: var(--radius-2xl); ry: var(--radius-2xl); }
+    .cv-pill { rx: 8px; ry: 8px; }
+  </style>
+  <svg width="960" height="112" viewBox="0 0 960 112" aria-hidden="true" style="position: absolute; left: 0; top: 0; display: block">
+    <!--
+      blocks: accent 376×126, ink 136×126, accent-soft 280×126, accent-strong 158×126 (gaps space-8), corners radius-2xl, bleeding off the top and right edges
+      arrangement: top-band skeleton, one strip of unequal bands, like the summary frames' composition bar read at poster size
+      pattern: composition-bar pills (16px tall = 2 × space-8, half-height radius) in accent, info and line-strong on the accent-soft block; chosen because every summary frame states its mix as one pill bar
+      steps: space-8 gaps and pill pitch, space-24 insets inside the soft block; radii radius-2xl and pill (half the short side)
+    -->
+    <rect class="cv-acc cv-blk" x="0" y="-14" width="376" height="126"></rect>
+    <rect class="cv-ink cv-blk" x="384" y="-14" width="136" height="126"></rect>
+    <rect class="cv-soft cv-blk" x="528" y="-14" width="280" height="126"></rect>
+    <rect class="cv-str cv-blk" x="816" y="-14" width="158" height="126"></rect>
+    <rect class="cv-acc cv-pill" x="552" y="24" width="136" height="16"></rect>
+    <rect class="cv-info cv-pill" x="692" y="24" width="48" height="16"></rect>
+    <rect class="cv-grey cv-pill" x="744" y="24" width="40" height="16"></rect>
+    <rect class="cv-acc cv-pill" x="552" y="48" width="184" height="16"></rect>
+    <rect class="cv-grey cv-pill" x="740" y="48" width="44" height="16"></rect>
+    <rect class="cv-acc cv-pill" x="552" y="72" width="96" height="16"></rect>
+    <rect class="cv-info cv-pill" x="652" y="72" width="80" height="16"></rect>
+    <rect class="cv-grey cv-pill" x="736" y="72" width="48" height="16"></rect>
+  </svg>
+  <div style="position: absolute; left: 48px; top: 148px; width: 864px">
+    <div style="font-size: 64px; line-height: 0.95; font-weight: 700; color: var(--ink); letter-spacing: -0.5px">GoGoCash Admin<br>Design System</div>
+    <div style="margin-top: 14px; font-size: 14px; line-height: 20px; color: var(--ink-muted); white-space: nowrap">Summary before detail. State in words. Money rules in view.</div>
+  </div>
+</div>

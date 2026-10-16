@@ -1,0 +1,26 @@
+{
+ "title": "Admin member page: show the invite code and a downloadable QR code of the invite link on the Referrals tab",
+ "labels": [
+  "enhancement",
+  "p2",
+  "admin",
+  "area: admin",
+  "source: planned-work",
+  "solve: claude"
+ ],
+ "gap_confirmed": true,
+ "duplicates": [
+  {
+   "number": 3472,
+   "title": "Referral share count: the new invite page's Share to and Save QR buttons are not counted in our own table",
+   "state": "OPEN",
+   "covers": "related"
+  },
+  {
+   "number": 2819,
+   "title": "Referral go-live: full tracking and GGQ referral points, backend readiness plan",
+   "state": "OPEN",
+   "covers": "related"
+  }
+ ]
+}

@@ -1,0 +1,633 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Member profile: layout C</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F4F6F5}
+button,input,select{font:inherit}
+:focus-visible{outline:2px solid #00805F;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 100vh; display: flex; flex-wrap: wrap; align-items: stretch; background: #F4F6F5; font-family: 'DM Sans', system-ui, sans-serif; color: #1F2421; font-size: 14px; line-height: 20px; font-variant-numeric: tabular-nums">
+<!--@SHELL-->
+  <main style="flex: 999 1 560px; min-width: 0; margin: 8px; background: #FFFFFF; border: 1px solid #E6EAE8; border-radius: 14px; display: flex; flex-direction: column; overflow: hidden">
+<!--@HEADER-->
+    <div style="padding: 20px 24px 48px; display: flex; flex-direction: column; gap: 20px; box-sizing: border-box">
+
+      <sc-if value="{{isHub}}" hint-placeholder-val="{{true}}">
+        <a href="#" style="align-self: flex-start; display: flex; align-items: center; gap: 6px; color: #00805F; font-weight: 700; text-decoration: none">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"></path></svg>
+          Withdraw
+        </a>
+
+        <section aria-label="Member" style="display: flex; flex-direction: column; gap: 18px; padding: 20px 24px; border: 1px solid #E6EAE8; border-radius: 14px">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px">
+            <div aria-hidden="true" style="width: 56px; height: 56px; border-radius: 999px; background: #E7F6F0; color: #006B52; display: flex; align-items: center; justify-content: center; font-size: 20px; line-height: 28px; font-weight: 700">SJ</div>
+            <div style="flex: 1 1 300px; display: flex; flex-direction: column; gap: 2px; min-width: 0">
+              <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+                <h1 style="margin: 0; font-size: 28px; line-height: 36px; font-weight: 700">Somchai Jaidee</h1>
+                <span style="font-size: 12px; line-height: 16px; color: #56605C; border: 1px dashed #C9D1CD; border-radius: 999px; padding: 2px 10px">Sample data</span>
+              </div>
+              <span style="color: #56605C">somchai.p · somchai@example.com</span>
+            </div>
+            <button type="button" onClick="{{openEdit}}" style="height: 36px; padding: 0 14px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; color: #1F2421; font-weight: 500; cursor: pointer">Edit member</button>
+            <button type="button" aria-label="More actions" style="width: 36px; height: 36px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; color: #1F2421; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"></path></svg>
+            </button>
+          </div>
+          <dl style="margin: 0; display: flex; flex-wrap: wrap; gap: 12px 40px; padding-top: 16px; border-top: 1px solid #E6EAE8">
+            <sc-for list="{{props}}" as="pp" hint-placeholder-count="7">
+              <div style="display: flex; flex-direction: column; gap: 4px">
+                <dt style="font-size: 12px; line-height: 16px; color: #56605C">{{pp.label}}</dt>
+                <dd style="margin: 0; display: flex; align-items: center; gap: 6px; font-weight: 500">
+                  {{pp.value}}
+                  <sc-if value="{{pp.hasPill}}" hint-placeholder-val="{{false}}">
+                    <span style="font-size: 12px; line-height: 16px; font-weight: 500; border-radius: 999px; padding: 1px 7px; background: {{pp.pillBg}}; color: {{pp.pillFg}}">{{pp.pill}}</span>
+                  </sc-if>
+                </dd>
+              </div>
+            </sc-for>
+          </dl>
+        </section>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); gap: 16px; align-items: stretch">
+          <sc-for list="{{cards}}" as="cd" hint-placeholder-count="9">
+            <section style="grid-column: {{cd.span}}; display: flex; flex-direction: column; gap: 14px; padding: 18px 20px; border: 1px solid {{cd.line}}; border-radius: 14px; background: #FFFFFF; min-width: 0; box-sizing: border-box; height: {{cd.height}}; overflow: hidden">
+              <div style="display: flex; align-items: center; gap: 10px">
+                <span aria-hidden="true" style="width: 32px; height: 32px; flex: 0 0 32px; border-radius: 8px; background: {{cd.tileBg}}; color: {{cd.tileFg}}; display: flex; align-items: center; justify-content: center">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="{{cd.d}}"></path></svg>
+                </span>
+                <h2 style="margin: 0; font-size: 16px; line-height: 24px; font-weight: 700; flex: 1 1 auto">{{cd.title}}</h2>
+                <sc-if value="{{cd.hasCount}}" hint-placeholder-val="{{false}}">
+                  <span style="font-size: 12px; line-height: 16px; font-weight: 500; border-radius: 999px; padding: 2px 8px; background: #FDF1E4; color: #A35300">{{cd.count}}</span>
+                </sc-if>
+                <sc-if value="{{cd.hasLink}}" hint-placeholder-val="{{true}}">
+                  <button type="button" onClick="{{cd.open}}" style="display: flex; align-items: center; gap: 2px; border: 0; background: transparent; padding: 4px 0; color: #00805F; font-weight: 500; cursor: pointer">
+                    {{cd.link}}
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+                  </button>
+                </sc-if>
+              </div>
+
+              <sc-if value="{{cd.isHero}}" hint-placeholder-val="{{false}}">
+                <div style="display: flex; flex-direction: column; gap: 2px; padding: 14px 16px; background: #F4F6F5; border-radius: 10px">
+                  <span style="color: #56605C">{{cd.heroLabel}}</span>
+                  <span style="font-size: 28px; line-height: 36px; font-weight: 700">{{cd.heroValue}}</span>
+                  <span style="font-size: 12px; line-height: 16px; color: #626C67">{{cd.heroSub}}</span>
+                </div>
+              </sc-if>
+
+              <sc-if value="{{cd.hasRows}}" hint-placeholder-val="{{true}}">
+                <div style="display: flex; flex-direction: column; gap: 2px; min-height: 0">
+                  <sc-for list="{{cd.rows}}" as="cr" hint-placeholder-count="3">
+                    <div style="display: grid; grid-template-columns: {{cd.cols}}; gap: 12px; align-items: {{cr.align}}; min-height: 32px; padding: {{cr.pad}}">
+                      <span style="display: flex; flex-direction: column; color: #56605C">
+                        <span>{{cr.label}}</span>
+                        <sc-if value="{{cr.hasLabelSub}}" hint-placeholder-val="{{false}}">
+                          <span style="font-size: 12px; line-height: 16px; color: #626C67">{{cr.labelSub}}</span>
+                        </sc-if>
+                      </span>
+                      <span style="display: flex; flex-direction: column; min-width: 0">
+                      <span style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0">
+                        <span style="font-weight: {{cr.weight}}; font-family: {{cr.font}}; overflow-wrap: anywhere">{{cr.value}}</span>
+                        <sc-if value="{{cr.hasPill}}" hint-placeholder-val="{{false}}">
+                          <span style="font-size: 12px; line-height: 16px; font-weight: 500; border-radius: 999px; padding: 1px 7px; background: {{cr.pillBg}}; color: {{cr.pillFg}}">{{cr.pill}}</span>
+                        </sc-if>
+                        <sc-if value="{{cr.hasAside}}" hint-placeholder-val="{{false}}">
+                          <span style="margin-left: auto; font-family: {{cr.asideFont}}; font-size: 12px; line-height: 16px; color: #626C67">{{cr.aside}}</span>
+                        </sc-if>
+                      </span>
+                      <sc-if value="{{cr.hasSub}}" hint-placeholder-val="{{false}}">
+                        <span style="font-size: 12px; line-height: 16px; color: #626C67; overflow-wrap: anywhere">{{cr.sub}}</span>
+                      </sc-if>
+                      </span>
+                      <sc-if value="{{cr.copy}}" hint-placeholder-val="{{false}}">
+                        <button type="button" aria-label="{{cr.copyLabel}}" title="{{cr.copyLabel}}" style="width: 28px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: #56605C; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 9h11v11H9zM5 15H4V4h11v1"></path></svg>
+                        </button>
+                      </sc-if>
+                    </div>
+                  </sc-for>
+                </div>
+              </sc-if>
+
+              <sc-if value="{{cd.isAttention}}" hint-placeholder-val="{{false}}">
+                <div style="display: flex; flex-direction: column">
+                  <sc-for list="{{cd.items}}" as="a" hint-placeholder-count="2">
+                    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 0; border-top: {{a.top}}">
+                      <span aria-hidden="true" style="width: 36px; height: 36px; flex: 0 0 36px; border-radius: 10px; background: {{a.bg}}; color: {{a.fg}}; display: flex; align-items: center; justify-content: center">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="{{a.d}}"></path></svg>
+                      </span>
+                      <div style="flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column">
+                        <span style="font-weight: 700">{{a.title}}</span>
+                        <span style="font-size: 12px; line-height: 16px; color: #626C67">{{a.sub}}</span>
+                      </div>
+                      <span style="font-weight: 700">{{a.amount}}</span>
+                      <sc-if value="{{a.hasBtn2}}" hint-placeholder-val="{{false}}">
+                        <button type="button" style="height: 32px; padding: 0 12px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; color: #1F2421; font-weight: 500; cursor: pointer">{{a.btn2}}</button>
+                      </sc-if>
+                      <button type="button" onClick="{{a.pick}}" style="height: 32px; padding: 0 14px; border: 1px solid #00805F; border-radius: 8px; background: #00805F; color: #FFFFFF; font-weight: 500; cursor: pointer">{{a.btn}}</button>
+                    </div>
+                  </sc-for>
+                </div>
+              </sc-if>
+
+              <sc-if value="{{cd.isTimeline}}" hint-placeholder-val="{{false}}">
+                <ol style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column">
+                  <sc-for list="{{cd.items}}" as="e" hint-placeholder-count="4">
+                    <li style="display: grid; grid-template-columns: 118px 12px minmax(0, 1fr); column-gap: 14px">
+                      <span style="font-size: 12px; line-height: 20px; color: #626C67; white-space: nowrap">{{e.when}}</span>
+                      <span aria-hidden="true" style="display: flex; flex-direction: column; align-items: center; align-self: stretch">
+                        <span style="width: 10px; height: 10px; border-radius: 999px; background: {{e.dot}}; margin-top: 5px; flex: 0 0 10px"></span>
+                        <span style="flex: 1 1 auto; width: 1px; background: {{e.lineBg}}; margin-top: 4px"></span>
+                      </span>                      <span style="display: flex; flex-direction: column; min-width: 0; padding-bottom: 14px">
+                        <span style="font-weight: 500">{{e.title}}</span>
+                        <span style="font-size: 12px; line-height: 16px; color: #626C67">{{e.sub}}</span>
+                      </span>
+                    </li>
+                  </sc-for>
+                </ol>
+              </sc-if>
+
+              <sc-if value="{{cd.isNote}}" hint-placeholder-val="{{false}}">
+                <div style="flex: 1 1 auto; display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 16px; border: 1px dashed #C9D1CD; border-radius: 10px">
+                  <span style="font-weight: 700">{{cd.noteTitle}}</span>
+                  <span style="color: #56605C">{{cd.noteText}}</span>
+                </div>
+              </sc-if>
+
+              <sc-if value="{{cd.isDanger}}" hint-placeholder-val="{{false}}">
+                <div style="flex: 1 1 auto; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 12px">
+                  <span style="color: #56605C">{{cd.noteText}}</span>
+                  <button type="button" onClick="{{cd.open}}" style="height: 36px; padding: 0 14px; border: 1px solid #F3C2AE; border-radius: 8px; background: #FFFFFF; color: #C2410C; font-weight: 700; cursor: pointer">Delete personal data</button>
+                </div>
+              </sc-if>
+            </section>
+          </sc-for>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{isDrill}}" hint-placeholder-val="{{false}}">
+        <button type="button" onClick="{{back}}" style="align-self: flex-start; display: flex; align-items: center; gap: 6px; border: 0; background: transparent; padding: 0; color: #00805F; font-weight: 700; cursor: pointer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"></path></svg>
+          {{backLabel}}
+        </button>
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid #E6EAE8">
+          <h1 style="margin: 0; font-size: 28px; line-height: 36px; font-weight: 700; color: {{drillColor}}">{{drillTitle}}</h1>
+          <span style="display: inline-flex; align-items: center; gap: 8px; padding: 3px 10px 3px 3px; border: 1px solid #E6EAE8; border-radius: 999px; color: #56605C">
+            <span aria-hidden="true" style="width: 24px; height: 24px; border-radius: 999px; background: #E7F6F0; color: #006B52; display: flex; align-items: center; justify-content: center; font-size: 12px; line-height: 16px; font-weight: 700">SJ</span>
+            Somchai Jaidee · somchai.p
+          </span>
+          <span style="flex: 1 1 auto"></span>
+          <sc-if value="{{hasDrillAction}}" hint-placeholder-val="{{false}}">
+            <button type="button" onClick="{{drillPick}}" style="height: 36px; padding: 0 14px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; color: #1F2421; font-weight: 500; cursor: pointer">{{drillAction}}</button>
+          </sc-if>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 24px; max-width: 1040px">
+<!--@BLOCKS-->
+        </div>
+      </sc-if>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"startView":{"editor":"enum","options":["hub","conversions","withdrawals","profile","profileEdit","benefits","referrals","activity","login","delete"],"default":"hub","section":"View"},"$preview":{"width":1440,"height":1780}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { section: 'money', view: (props && props.startView) || 'hub', open: {}, delText: '' };
+  }
+
+  componentDidUpdate(prevProps) {
+    if (prevProps.startView !== this.props.startView && this.props.startView) {
+      this.setState({ view: this.props.startView, delText: '' });
+    }
+  }
+
+  renderVals() {
+    const self = this;
+    const st = this.state;
+    // Leaving a page clears the delete confirmation, so it must be typed again.
+    const goTo = function (view) { return function () { self.setState({ view: view, delText: '' }); }; };
+//@COMMON
+
+    // Layout C: one overview of short cards; each card opens its own full page.
+    // Every page holds every section of today's member page (WithdrawDetail.tsx on main),
+    // filled with sample data in the admin's own field shapes.
+    const pp = function (label, value, look, pill) {
+      return { label: label, value: value, hasPill: !!pill, pill: pill || '', pillBg: look ? look.bg : '', pillFg: look ? look.fg : '' };
+    };
+    const props = [
+      pp('Market', 'Thailand (TH)'),
+      pp('Member since', '02/03/2025'),
+      pp('Last login', '14/10/2026 · 09:05'),
+      pp('Membership', 'GoGoPass Plus', LOOK.approved, 'Active'),
+      pp('Email and phone', 'Verified'),
+      pp('MyCashback', 'Linked'),
+      pp('Credit score', '712', LOOK.gold, 'Gold tier')
+    ];
+    const cr = function (label, value, o) {
+      const x = o || {};
+      return { label: label, value: value, weight: x.strong ? 700 : 400, font: x.mono ? MONO : 'inherit', hasPill: !!x.pill, pill: x.pill || '', pillBg: x.look ? x.look.bg : '', pillFg: x.look ? x.look.fg : '', hasAside: !!x.aside, aside: x.aside || '', asideFont: x.asideMono ? MONO : 'inherit',
+        copy: !!x.copy, copyLabel: 'Copy ' + copyName(label),
+        hasLabelSub: !!x.labelSub, labelSub: x.labelSub || '', hasSub: !!x.sub, sub: x.sub || '',
+        align: (x.labelSub || x.sub) ? 'start' : 'center', pad: (x.labelSub || x.sub) ? '5px 0' : '0' };
+    };
+    const card = function (o) {
+      const rows = o.rows || [];
+      const copyCol = rows.some(function (r) { return r.copy; });
+      return Object.assign({ height: 'auto', cols: (o.labelW || '150px') + ' minmax(0, 1fr)' + (copyCol ? ' 28px' : ''), span: 'auto', line: '#E6EAE8', tileBg: '#F4F6F5', tileFg: '#56605C', hasCount: false, count: '', hasLink: true, link: 'View all', open: noop,
+        isHero: false, heroLabel: '', heroValue: '', heroSub: '', hasRows: false, rows: [], labelW: '150px', isAttention: false, isTimeline: false, items: [],
+        isNote: false, noteTitle: '', noteText: '', isDanger: false }, o);
+    };
+    const form = function (title, fields, o) {
+      const x = o || {};
+      const secondary = x.primary === false;
+      const danger = !!x.danger;
+      return mk('isForm', Object.assign({ title: title, desc: x.desc || '', fields: fields,
+        formBtn: x.btn, formBtn2: x.btn2 || '', hasFormBtn2: !!x.btn2,
+        formBtnBg: danger ? '#C2410C' : (secondary ? '#FFFFFF' : accent), formBtnFg: (danger || !secondary) ? '#FFFFFF' : '#1F2421', formBtnLine: danger ? '#C2410C' : (secondary ? '#E6EAE8' : accent),
+        hasResult: !!x.result, result: (x.result || []).map(function (r) { return { label: r[0], value: r[1], weight: r[2] ? 700 : 400 }; }) }, x.big ? H2 : {}));
+    };
+    const editRows = function (label, hint, rows, addLabel) {
+      return mk('isEditRows', { editLabel: label, editHint: hint, addLabel: addLabel, editRows: rows.map(function (r) {
+        const look = r.verified ? LOOK.approved : LOOK.neutral;
+        return { value: r.value, aria: label + ' row', font: r.mono ? MONO : 'inherit', pill: r.verified ? 'Verified' : 'Unverified', pillBg: look.bg, pillFg: look.fg,
+          needsOtp: !r.verified, otpNote: r.otpNote || '', change: noop };
+      }) });
+    };
+    const verified = { hasPill: true, pill: 'Verified', pillBg: LOOK.approved.bg, pillFg: LOOK.approved.fg };
+
+    // Tracking links (Shop Now) live with the login history: both are what the member did, where and when.
+    const TRACKING = pager(big(table('Tracking links from offers, shops & brands', '', '880px', 'minmax(0, 1fr) 60px minmax(0, 1.6fr) 140px 140px', ['Source', 'Clicks', 'Tracking link', 'Created', 'Updated'], [
+        row([P('Involve', LOOK.neutral, 'Shopee'), T('4'), T('https://invl.me/cl000001…', { mono: true }), T('10/10/2026', { sub: '13:58' }), T('10/10/2026', { sub: '14:02' })]),
+        row([P('Optimise', LOOK.neutral, 'Agoda'), T('1'), T('https://track.optimise.net/c/…', { mono: true }), T('05/10/2026', { sub: '11:02' }), T('05/10/2026', { sub: '11:02' })]),
+        row([P('Involve Xtra (tap)', LOOK.neutral, 'Lazada'), T('2'), T('https://invl.me/cl000002…', { mono: true }), T('09/10/2026', { sub: '19:40' }), T('09/10/2026', { sub: '19:44' })])
+      ], { desc: 'Links this member opened from Shop Now, newest first.' })), 'Showing 1 to 3 of 3 results', 'of 1');
+
+    const P_WALLET = [
+      stats('Wallet', [
+        stat('Total earned cashback', '9,860.25 THB', { d: I.coins, sub: 'approved', inline: true }),
+        stat('GoGoCash withdrawable', '990.25 THB', { tone: 'green', d: I.wallet, sub: 'wallet not frozen', inline: true }),
+        stat('MyCashback wallet', '380.00 THB', { rows: 2, d: I.wallet, sub: 'left to withdraw', link: true, breakdown: [
+          { label: 'Total', value: '2,880.00 THB' }, { label: 'Withdrawn (paid)', value: '2,500.00 THB' }, { label: 'On hold (pending)', value: '0.00 THB' }
+        ] }),
+        stat('Pending', '28.80 THB', { tone: 'amber', d: I.clock, sub: 'waiting on partners', inline: true }),
+        stat('Rejected', '45.00 THB', { tone: 'red', d: I.alert, sub: 'by partners', inline: true })
+      ], { big: true, cols: 'repeat(3, minmax(0, 1fr))' }),
+
+
+      // Missing orders are only claimed through the partner: GoGoCash gets paid, then the member gets paid.
+      table('Missing conversion claims', '2 open', '960px', '170px minmax(0, 1fr) 130px 120px 190px 150px', ['Claimed', 'Order', 'Order amount', 'Status', 'Submitted by', 'Action'], [
+        row([T('12/10/2026', { sub: '18:20' }), T('Shopee', { strong: true, sub: 'order 2410-77310 · bought 08/10/2026' }), T('1,850.00 THB'), P('New', LOOK.pending), T('—', { muted: true }), Bt('Submit to partner', true)]),
+        row([T('03/10/2026', { sub: '21:14' }), T('Central Online', { strong: true, sub: 'order CO-7712045 · bought 29/09/2026' }), T('2,340.00 THB'), P('Submitted', LOOK.info, 'Waiting for the partner'), T('nok.s', { sub: '04/10/2026 · 09:30' }), Bt('Open', false)])
+      ], { desc: 'Open claims only. Approved and rejected claims move to All conversions. The member is paid only after the partner pays GoGoCash; to make up for something, give compensation instead.' }),
+      mk('isDivider'),
+      filtered(pager(big(table('All conversions', '214 total', '1340px', '36px 100px minmax(0, 1.6fr) 120px 100px 110px 100px 100px 100px 140px 140px',
+        ['#', 'Conversion ID', 'Offer name', 'Type', 'Status', 'Sale amount', 'Total payout', 'GGC earning', 'User earning', 'Date', 'Note'], [
+        row([T('1', { muted: true }), T('48577', { mono: true }), T('Shopee', { strong: true, sub: 'order 2410-88412 · app' }), P('Affiliate', LOOK.neutral), P('Approved', LOOK.approved), T('2,450.00'), T('98.00'), T('19.60'), T('78.40', { strong: true }), T('10/10/2026', { sub: '14:02' }), T('—', { muted: true })]),
+        row([T('2', { muted: true }), T('48512', { mono: true }), T('Lazada', { strong: true, sub: 'order LZ-5520913 · web' }), P('Affiliate', LOOK.neutral), P('Pending', LOOK.pending), T('1,200.00'), T('36.00'), T('7.20'), T('28.80', { strong: true }), T('09/10/2026', { sub: '19:47' }), T('—', { muted: true })]),
+        row([T('3', { muted: true }), T('48455', { mono: true }), T('Prize', { strong: true, sub: 'GGQ September 2026 · rank 9 · given by nok.s' }), P('Prize', LOOK.gold), P('Approved', LOOK.approved), T('—', { muted: true }), T('100.00'), T('0.00'), T('100.00', { strong: true }), T('06/10/2026', { sub: '14:10' }), T('GGQ September 2026', { muted: true })]),
+        row([T('4', { muted: true }), T('48390', { mono: true }), T('Agoda', { strong: true, sub: 'booking 1180044 · app' }), P('Affiliate', LOOK.neutral), P('Approved', LOOK.approved), T('8,900.00'), T('356.00'), T('71.20'), T('284.80', { strong: true }), T('05/10/2026', { sub: '11:20' }), T('From missing claim · submitted by nok.s', { muted: true })]),
+        row([T('5', { muted: true }), T('48201', { mono: true }), T('Daily quest', { strong: true, sub: 'Check in 7 days' }), P('GoGoQuest', LOOK.info), P('Approved', LOOK.approved), T('—', { muted: true }), T('20.00'), T('0.00'), T('20.00', { strong: true }), T('03/10/2026', { sub: '08:00' }), T('—', { muted: true })]),
+        row([T('6', { muted: true }), T('48110', { mono: true }), T('Invite reward', { strong: true, sub: 'Nicha Wongsa made their first purchase' }), P('Referral', LOOK.plus), P('Approved', LOOK.approved), T('—', { muted: true }), T('40.00'), T('0.00'), T('40.00', { strong: true }), T('01/10/2026', { sub: '16:31' }), T('—', { muted: true })]),
+        row([T('7', { muted: true }), T('—', { muted: true }), T('Lazada', { strong: true, sub: 'missing claim · order LZ-5521740 · submitted by ploy.k' }), P('Missing claim', LOOK.neutral), P('Rejected', LOOK.rejected), T('690.00'), T('—', { muted: true }), T('—', { muted: true }), T('0.00', { strong: true }), T('30/09/2026', { sub: '10:15' }), T('Partner: order cancelled', { muted: true })]),
+        row([T('8', { muted: true }), T('47962', { mono: true }), T('Compensation', { strong: true, sub: 'Cashback tracked late during the 19/09 app outage · given by ploy.k' }), P('Compensation', LOOK.violet), P('Approved', LOOK.approved), T('—', { muted: true }), T('50.00'), T('0.00'), T('50.00', { strong: true }), T('20/09/2026', { sub: '11:42' }), T('Ticket 4790', { muted: true })]),
+        row([T('9', { muted: true }), T('47940', { mono: true }), T('Shopee', { strong: true, sub: 'order 2409-61027 · app' }), P('Affiliate', LOOK.neutral), P('Approved', LOOK.approved), T('1,560.00'), T('62.40'), T('12.48'), T('49.92', { strong: true }), T('18/09/2026', { sub: '20:05' }), T('—', { muted: true })]),
+        row([T('10', { muted: true }), T('47861', { mono: true }), T('Klook', { strong: true, sub: 'booking KL-339201 · web' }), P('Affiliate', LOOK.neutral), P('Rejected', LOOK.rejected), T('1,125.00'), T('45.00'), T('0.00'), T('0.00', { strong: true }), T('12/09/2026', { sub: '09:41' }), T('Partner: booking cancelled', { muted: true })])
+      ], { desc: 'Cashback from shopping, quests and invites, plus rewards and compensation from the Rewards and compensation page. A reward\'s second line is the reason and who gave it.', action: 'Give reward or compensation' })), 'Showing 1 to 10 of 214 results', 'of 22', '10'), 'all conversions', 'Conversion ID, offer, order…', [['Type', 'All types'], ['Status', 'All statuses'], ['Date', 'Last 6 months']], true),
+      mk('isDivider'),
+      // Freeze: its own section, with the reason and the admin on every change.
+      kv('Wallet freeze', [
+        it('Status', 'Not frozen', { pill: 'Can withdraw', look: LOOK.approved }),
+        it('Last change', 'Unfrozen 13/08/2026 · 09:02 by ploy.k')
+      ], { desc: 'A frozen wallet can\'t withdraw, and its payouts can\'t be approved until it\'s unfrozen.' }),
+      form('', [
+        field('Reason (required)', '', { placeholder: 'Why this wallet is being frozen. Saved in the log below.', flex: '1 1 420px' })
+      ], { btn: 'Freeze wallet', danger: true }),
+      table('Freeze log', '2 changes', '720px', '170px 110px minmax(0, 1fr) 170px', ['Date', 'Action', 'Reason', 'By'], [
+        row([T('13/08/2026', { sub: '09:02' }), P('Unfrozen', LOOK.approved), T('Bank account check passed; it belongs to this member'), P('ploy.k · Approver', LOOK.neutral)]),
+        row([T('12/08/2026', { sub: '10:14' }), P('Frozen', LOOK.rejected), T('Same bank account as another member; checking before any payout'), P('nok.s · Approver', LOOK.neutral)])
+      ])
+    ];
+
+    const P_WITHDRAW = [
+      stats('', [
+        stat('Requested withdraw', '1,980.00 THB', { tone: 'amber', d: I.clock, sub: '1 request · asked 2,000.00 THB' }),
+        stat('Rejected', '500.00 THB', { tone: 'red', d: I.alert, sub: '1 request' }),
+        stat('Returned', '300.00 THB', { d: I.refresh, sub: '1 request · back to the wallet' }),
+        stat('Total withdrawn', '9,350.00 THB', { d: I.wallet, sub: '2 requests' })
+      ]),
+      table('Payout methods', '2 saved', '860px', '36px minmax(0, 1fr) minmax(0, 1.2fr) 140px 120px 100px 90px', ['#', 'Bank', 'Account name', 'Account number', 'Method', 'Address', 'Default'], [
+        row([T('1', { muted: true }), T('Kasikorn Bank', { strong: true }), T('Somchai Jaidee', { sub: 'สมชาย ใจดี' }), T('0123456789', { mono: true }), T('Bank transfer'), T('—', { muted: true }), P('✓ Default', LOOK.approved)]),
+        row([T('2', { muted: true }), T('PromptPay (Phone)', { strong: true }), T('Somchai Jaidee'), T('0812345678', { mono: true }), T('PromptPay'), T('0812345678', { mono: true }), T('—', { muted: true })])
+      ]),
+      filtered(pager(table('Withdrawal requests', '5 total', '1220px', '36px 60px 120px 120px 100px 110px minmax(0, 1.6fr) 90px 140px 80px',
+        ['#', 'Wallet', 'Requested amount', 'Net amount', 'Status', 'Method', 'Details', 'Slip file', 'Date', 'Action'], [
+        row([T('1', { muted: true }), T('GGC', { strong: true }), T('2,000.00 THB'), T('1,980.00 THB', { strong: true }), P('Pending', LOOK.pending), T('Bank transfer'), T('Kasikorn Bank', { sub: 'Ac. 0123456789 · Somchai Jaidee · สมชาย ใจดี' }), T('N/A', { muted: true }), T('14/10/2026', { sub: '09:12' }), Bt('Update', true)]),
+        row([T('2', { muted: true }), T('MCB', { strong: true }), T('2,500.00 THB'), T('2,480.00 THB', { strong: true }), P('Approved', LOOK.approved), T('Bank transfer'), T('Kasikorn Bank', { sub: 'Ac. 0123456789 · Somchai Jaidee' }), T('Attached'), T('28/09/2026', { sub: '10:05' }), Bt('View', false)]),
+        row([T('3', { muted: true }), T('GGC', { strong: true }), T('6,890.00 THB'), T('6,870.00 THB', { strong: true }), P('Approved', LOOK.approved), T('PromptPay'), T('PromptPay (Phone)', { sub: '0812345678 · Somchai Jaidee' }), T('Attached'), T('02/09/2026', { sub: '18:44' }), Bt('View', false)]),
+        row([T('4', { muted: true }), T('GGC', { strong: true }), T('520.00 THB'), T('500.00 THB', { strong: true }), P('Rejected', LOOK.rejected), T('Bank transfer'), T('SCB', { sub: 'Ac. 5550001112 · Somchai Jaidee' }), T('N/A', { muted: true }), T('15/08/2026', { sub: '07:30' }), Bt('View', false)]),
+        row([T('5', { muted: true }), T('GGC', { strong: true }), T('320.00 THB'), T('300.00 THB', { strong: true }), P('Returned', LOOK.info), T('Bank transfer'), T('Bangkok Bank', { sub: 'Ac. 2468024680 · Somchai Jaidee' }), T('Attached'), T('20/07/2026', { sub: '08:15' }), Bt('View', false)])
+      ], { desc: 'Update and View open the withdrawal review panel.' }), 'Showing 1 to 5 of 5 results', 'of 1'), 'withdrawal requests', 'Bank, account number, amount…', [['Status', 'All statuses'], ['Wallet', 'GGC and MCB'], ['Method', 'All methods']], true)
+    ];
+
+    const MCB_LINES = lines('MyCashback profile', [
+      { labelW: '170px', items: [
+        ln('Buyer ID', 'B-20931', { mono: true }), ln('Buyer token', 'Hidden', { fg: '#626C67' }),
+        ln('Publisher ID', 'P-77120', { mono: true }), ln('Address', '99/1 Sukhumvit Rd'),
+        ln('First / last name', 'Somchai / Jaidee'), ln('City', 'Bangkok'),
+        ln('Email', 'somchai.mcb@example.com'), ln('Zip code', '10110'),
+        ln('Phone', '+66 81 234 5678'), ln('Date of birth', '12/05/1994'),
+        ln('Email verified', 'Yes'), ln('Line', 'example.line'),
+        ln('Phone verified', 'Yes'), ln('Facebook', 'example.member'),
+        ln('Binded', 'Yes'), ln('Instagram', '@example.j'),
+        ln('Banned', 'No'), ln('Twitter', '—'),
+        ln('Banned note', '—'), ln('Flags: TNGD token', 'No'),
+        ln('Admin note', 'Moved from MyCashback in 2025'), ln('Flags: browser redirect', 'No'),
+        ln('Rating', '4'), ln('Created', '14/06/2023 · 10:05:12'),
+        ln('Credit score type', 'Standard'), ln('Updated', '13/10/2026 · 08:41:55'),
+        ln('Re-seller', 'No')
+      ] },
+      { title: 'Bonuses & metadata', labelW: '170px', items: [
+        ln('First-time bonus amount', '50.00'), ln('Got first-time bonus', 'Yes'),
+        ln('Stair sequence bonus', '2'), ln('Stair joined at', '01/07/2023'),
+        ln('VIP bonus', '1%'), ln('VIP joined at', '01/01/2024'),
+        ln('VIP expired at', '31/12/2024'), ln('Current language', 'th')
+      ] }
+    ], { desc: 'From the legacy MyCashback account. Read only.' });
+
+    const P_PROFILE = [
+      mk('isPair', { cards: [
+        pcard({ title: 'User ID', hasBig: true, big: '66f1c2a9e4b07d3a1c5e8f20', copyLabel: 'Copy user ID' }),
+        pcard({ title: 'Wallet', hasBig: true, big: '0x1234567890abcdef1234567890abcdef12345678', copyLabel: 'Copy wallet address' })
+      ] }),
+      mk('isPair', { cards: [
+        pcard(Object.assign({ title: 'Email addresses', hasList: true, list: [
+          { n: '1', value: 'somchai@example.com', font: 'inherit', copyLabel: 'Copy email 1' },
+          { n: '2', value: 'somchai.work@example.com', font: 'inherit', copyLabel: 'Copy email 2' }
+        ], hasLegacy: true, legacyLabel: 'MyCashback email (legacy record)', legacyValue: 'somchai.mcb@example.com', legacyCopy: 'Copy MyCashback email' }, verified)),
+        pcard(Object.assign({ title: 'Phone numbers', hasList: true, list: [{ n: '1', value: '+66 81 234 5678', font: 'inherit', copyLabel: 'Copy phone 1' }],
+          hasLegacy: true, legacyLabel: 'MyCashback phone (legacy record)', legacyValue: '+66 81 234 5678', legacyCopy: 'Copy MyCashback phone' }, verified))
+      ] }),
+      // General information = layout B (owner, 2026-10-14): four cards, two per row, equal height per row.
+      mk('isInfoCards', { title: 'General information', cards: [
+        { title: 'Name', fields: [
+          ln('Full name', 'Somchai Jaidee', { copy: true }), ln('First name', 'Somchai'), ln('Last name', 'Jaidee'), ln('Username', 'somchai.p', { copy: true })
+        ] },
+        { title: 'Personal and address', fields: [
+          ln('Birth date', '12/05/1994'), ln('Gender', 'Male'),
+          ln('Address', '99/1 Sukhumvit Rd, Soi Sukhumvit 22\nKhlong Toei, Bangkok 10110\nThailand')
+        ] },
+        { title: 'Benefits and scoring', fields: [
+          ln('Credit score', '712', { pill: 'Gold', look: LOOK.gold }),
+          ln('Membership', '', { pillOnly: true, pill: 'GoGoPass Plus', look: LOOK.plus }),
+          ln('Subscription', '', { pillOnly: true, pill: 'Monthly', look: LOOK.neutral }),
+          ln('Quest points', 'GGQ October 2026 · 1,240 points')
+        ] },
+        { title: 'Account', fields: [
+          ln('Account created', '02/03/2025 · 14:22:10'), ln('Last updated', '13/10/2026 · 08:41:55'),
+          ln('Buyer ID', 'B-20931', { mono: true, copy: true }), ln('Publisher ID', 'P-77120', { mono: true, copy: true })
+        ] }
+      ] }),
+      form('Link MyCashback account', [
+        field('Find by', 'Email', { select: true, flex: '0 1 140px' }),
+        field('MyCashback email', '', { placeholder: 'name@example.com', flex: '1 1 240px' }),
+        field('Code', '', { placeholder: 'OTP', flex: '0 1 120px' })
+      ], { desc: 'Shown only when no MyCashback account is linked (HQ admins, approver and above). The code goes to the email on the MyCashback account; SMS isn\'t available.', btn: 'Link', btn2: 'Send OTP' }),
+      MCB_LINES,
+      table('MyCashback balances', '1 row', '560px', '1fr 1fr 1fr 160px', ['Amount', 'Currency', 'Country', 'Last updated'], [
+        row([T('380.00', { strong: true }), T('THB'), T('TH'), T('13/10/2026', { sub: '08:41' })])
+      ])
+    ];
+
+    const P_EDIT = [
+      mk('isBanner', { bannerText: 'Unverified email or phone changes will not be saved. You can still save other profile fields and verified contact changes.' }),
+      kv('User ID', [it('User ID', '66f1c2a9e4b07d3a1c5e8f20', { mono: true, copy: true })], { desc: 'User ID can\'t be changed from this screen.' }),
+      editRows('Email addresses', 'Up to 20 · empty rows ignored · new emails need OTP', [
+        { value: 'somchai@example.com', verified: true },
+        { value: 'somchai.work@example.com', verified: false, otpNote: 'Send a code to this address, then enter it to verify.' }
+      ], '+ Add email'),
+      editRows('Phone numbers', 'Up to 20 · empty rows ignored · new numbers need OTP', [
+        { value: '+66 81 234 5678', verified: true }
+      ], '+ Add phone'),
+      form('Name and birth date', [
+        field('Full name', 'Somchai Jaidee', { flex: '1 1 240px' }),
+        field('Gender', 'Male', { select: true, flex: '0 1 200px' }),
+        field('Birth date', '12/05/1994', { flex: '0 1 180px' })
+      ], { btn: 'Save changes', btn2: 'Cancel' })
+    ];
+
+    const P_BENEFITS = [
+      head('Benefits', { big: true }),
+      mk('isPair', { cards: [
+        pcard({ border: '2px solid #A3195B', topBorder: '2px solid #A3195B', titleSize: '16px', titleLh: '24px', title: 'GoGoPass Plus', hasSub: true, sub: 'Membership', hasPill: true, pill: 'Active', pillBg: LOOK.approved.bg, pillFg: LOOK.approved.fg,
+          hasRows: true, rows: [dr('Period', '01/10/2026 to 31/10/2026'), dr('Next billing', '01/11/2026'), dr('Auto-renew', 'Yes', '#2457C5')],
+          hasRows2: true, rows2: [dr('Cashback', '2%'), dr('Monthly cap', '500 THB')], hasFooter: true, footer: 'Open membership admin →' }),
+        pcard({ border: '2px solid #2457C5', topBorder: '2px solid #2457C5', titleSize: '16px', titleLh: '24px', title: 'Monthly', hasSub: true, sub: 'Subscription', hasPill: true, pill: 'Active', pillBg: LOOK.approved.bg, pillFg: LOOK.approved.fg,
+          hasRows: true, rows: [dr('Period', '01/10/2026 to 31/10/2026'), dr('Next billing', '01/11/2026'), dr('Auto-renew', 'Yes', '#2457C5')],
+          hasRows2: true, rows2: [dr('Trial', '30 days (used)'), dr('Grace period', '3 days')], hasFooter: true, footer: 'Open subscription admin →' })
+      ] }),
+      filtered(table('Billing history', '', '640px', '110px minmax(0, 1.2fr) 110px 130px 110px', ['Date', 'Benefits', 'Amount', 'Payment method', 'Status'], [
+        row([T('01/11/2026'), P('GoGoPass Plus', LOOK.plus), T('49.00 THB'), T('Card'), P('Scheduled', LOOK.info)]),
+        row([T('01/10/2026'), P('GoGoPass Plus', LOOK.plus), T('49.00 THB'), T('Card'), P('Paid', LOOK.approved)]),
+        row([T('01/09/2026'), P('GoGoPass Plus', LOOK.plus), T('49.00 THB'), T('Card'), P('Paid', LOOK.approved)]),
+        row([T('01/08/2026'), P('GoGoPass Plus', LOOK.plus), T('49.00 THB'), T('PromptPay'), P('Paid', LOOK.approved)])
+      ]), 'billing history', 'Benefit, amount…', [['Benefit', 'All benefits'], ['Status', 'All statuses'], ['Payment method', 'All methods']], true),
+      mk('isDivider'),
+      head('Credit score', { big: true, note: 'Last updated 10/10/2026', action: 'Scoring configuration', primary: true }),
+      stats('', [
+        stat('Credit score', '712', { d: I.chart }),
+        stat('Tier', 'Gold', { d: I.shield, sub: 'Gold is 501 to 800', inline: true })
+      ]),
+      chart,
+      mk('isFactors', { title: 'Factors', desc: 'Weight = how much each factor counts · contribution = points it added.', factors: [
+        { name: 'Transactions', meta: 'weight 50% · +420 pts', pct: '100%' },
+        { name: 'Referrals', meta: 'weight 30% · +172 pts', pct: '41%' },
+        { name: 'Membership', meta: 'weight 20% · +120 pts', pct: '29%' }
+      ] }),
+      form('Manual override', [
+        field('New score', '', { placeholder: '0 to 1000', flex: '1 1 160px' }),
+        field('Reason', 'Support adjustment', { select: true, flex: '1 1 220px' })
+      ], { btn: 'Apply override' }),
+      table('Audit', '2 changes', '640px', '150px 120px minmax(0, 1fr) 190px', ['Date', 'Change', 'Reason', 'By'], [
+        row([T('02/08/2026', { sub: '14:10' }), T('690 → 700', { strong: true }), T('Goodwill'), P('nok.s · Approver', LOOK.neutral)]),
+        row([T('11/06/2026', { sub: '09:32' }), T('668 → 665', { strong: true }), T('Fraud review', { sub: 'Duplicate order claim reversed' }), P('ploy.k · Admin', LOOK.neutral)])
+      ]),
+      mk('isPair', { title: 'Scoring configuration', desc: 'Opened by the Scoring configuration button. Read only here; edit it on the Credit score admin page.', cards: [
+        pcard({ title: 'Scoring weights (%)', hasRows: true, rows: [dr('Transactions', '50%'), dr('Referrals', '30%'), dr('Membership', '20%')] }),
+        pcard({ title: 'Tier thresholds', hasRows: true, rows: [dr('Bronze', '0 to 200'), dr('Silver', '201 to 500'), dr('Gold', '501 to 800'), dr('Platinum', '801 to 1000')] })
+      ] })
+    ];
+
+    const QR = (function (seed) {
+      let h = 7;
+      for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
+      const rnd = function () { h = (h * 1664525 + 1013904223) >>> 0; return h / 4294967296; };
+      const finder = function (x, y, ox, oy) {
+        const dx = x - ox, dy = y - oy;
+        if (dx < -1 || dy < -1 || dx > 7 || dy > 7) return null;
+        if (dx === -1 || dy === -1 || dx === 7 || dy === 7) return false;
+        return dx === 0 || dx === 6 || dy === 0 || dy === 6 || (dx >= 2 && dx <= 4 && dy >= 2 && dy <= 4);
+      };
+      let d = '';
+      for (let y = 0; y < 25; y++) {
+        for (let x = 0; x < 25; x++) {
+          let v = finder(x, y, 0, 0);
+          if (v === null) v = finder(x, y, 18, 0);
+          if (v === null) v = finder(x, y, 0, 18);
+          if (v === null) v = rnd() < 0.48;
+          if (v) d += 'M' + x + ' ' + y + 'h1v1h-1z';
+        }
+      }
+      return d;
+    })('gogocash.co/?ref=K7M2QX');
+
+    const P_REFERRALS = [
+      mk('isInfoCards', { title: 'Invite', cards: [
+        { title: 'Their invite', fields: [
+          ln('Invite link', 'gogocash.co/?ref=K7M2QX', { mono: true, copy: true }),
+          ln('Invite code', 'K7M2QX', { mono: true, copy: true }),
+          ln('QR code', '', { qr: QR, qrLabel: 'QR code for gogocash.co/?ref=K7M2QX', download: true })
+        ] },
+        { title: 'Inviter', fields: [
+          ln('Invited by', 'Nobody · joined on their own')
+        ] }
+      ] }),
+      stats('', [
+        stat('Friends', '3', { d: I.users, sub: 'users', inline: true }),
+        stat('Conversions', '5', { d: I.swap, sub: 'earning', inline: true }),
+        stat('Earned', '120.00 THB', { d: I.coins, tone: 'green' })
+      ]),
+      filtered(pager(table('Invited friends', '3 friends', '720px', 'minmax(0, 1.3fr) 140px 120px 120px 90px', ['Friend', 'Create ac.', 'Conversions', 'Earn', 'Actions'], [
+        row([memberCell('Nicha Wongsa', '670a8b13c2d94e5f6a7b8c90'), P('Done', LOOK.approved, '12/09/2026'), T('2', { sub: 'of 5' }), T('40.00', { sub: 'THB' }), Bt('View', false)]),
+        row([memberCell('Pim Sukjai', '66ff0e7d5c4b3a2918076f5e'), P('Done', LOOK.approved, '20/09/2026'), T('3', { sub: 'of 5' }), T('80.00', { sub: 'THB' }), Bt('View', false)]),
+        row([memberCell('Beam Srisuk', '6694a3b2c1d0e9f8a7b6c5d4'), P('Done', LOOK.approved, '02/10/2026'), T('0', { sub: 'of 5' }), T('0.00', { muted: true, sub: 'THB' }), Bt('View', false)])
+      ], { desc: 'View opens the referral receipt.' }), 'Showing 1 to 3 of 3 results', 'of 1'), 'invited friends', 'Friend name or user ID…', [['Conversions', 'All friends'], ['Joined', 'All time']]),
+      mk('isDivider'),
+      form('Repair inviter', [
+        field('Inviter ID or code', 'M8XK2P', { flex: '1 1 280px' })
+      ], { desc: 'Adds a missing inviter for this member. It never moves a friend from one inviter to another and never pays or takes back money.', btn: 'Preview', primary: false, result: [
+        ['Current inviter', 'Nobody'],
+        ['Proposed inviter', 'Mali Thongdee · 66e9a0b1c2d3e4f5a6b7c8d9', true],
+        ['Rewards already credited', '0.00 THB'],
+        ['After the repair', 'Mali Thongdee is recorded as Somchai\'s inviter. Nothing is paid or taken back.']
+      ] }),
+      form('', [
+        field('Reason (required)', 'Ticket 4821 · member showed Mali Thongdee\'s invite message', { placeholder: 'Support ticket and what was checked', flex: '1 1 420px' })
+      ], { btn: 'Apply repair' }),
+      table('Repair history', '1 repair', '780px', '140px minmax(0, 1fr) minmax(0, 1.2fr) 130px 110px', ['Date', 'Change', 'Reason', 'Status', 'By'], [
+        row([T('20/09/2026', { sub: '16:40' }), T('Nobody → Suda Rattana', { strong: true }), T('Ticket 4410 · wrong code given by support'), P('Undone', LOOK.neutral, '21/09/2026 · code belonged to another member'), T('nok.s')])
+      ])
+    ];
+
+    // Withdrawals, Activity and Login history are fixed-height lists: each shows only the
+    // newest rows that fit in LIST_H (whole rows, never a cut-off one); View all opens the rest.
+    const LIST_H = '340px';
+    const FITS = { withdrawals: 5, activity: 5, login: 7 };
+    // Login and tracking card: sign-ins and Shop Now link opens together, newest first.
+    const HISTORY_ROWS = USER_LOG.map(function (e) {
+      return { at: e[1].split('/').reverse().join('') + e[2], row: cr(e[1] + ' · ' + e[2], 'Login', { aside: e[3], asideMono: true }) };
+    }).concat([
+      ['10/10/2026', '13:58', 'Opened Shopee', 'Involve'],
+      ['09/10/2026', '19:40', 'Opened Lazada', 'Involve Xtra'],
+      ['05/10/2026', '11:02', 'Opened Agoda', 'Optimise']
+    ].map(function (t) {
+      return { at: t[0].split('/').reverse().join('') + t[1] + 'z', row: cr(t[0] + ' · ' + t[1], t[2], { aside: t[3] }) };
+    })).sort(function (x, y) { return x.at < y.at ? 1 : -1; }).map(function (x) { return x.row; });
+    const WITHDRAW_ROWS = [
+      cr('14/10/2026 · 09:12', '1,980.00 THB', { strong: true, pill: 'Pending', look: LOOK.pending, sub: 'GGC · Kasikorn Bank · asked 2,000.00 THB' }),
+      cr('28/09/2026 · 10:05', '2,480.00 THB', { pill: 'Approved', look: LOOK.approved, sub: 'MCB · Kasikorn Bank' }),
+      cr('02/09/2026 · 18:44', '6,870.00 THB', { pill: 'Approved', look: LOOK.approved, sub: 'GGC · PromptPay (Phone)' }),
+      cr('15/08/2026 · 07:30', '500.00 THB', { pill: 'Rejected', look: LOOK.rejected, sub: 'GGC · SCB' }),
+      cr('20/07/2026 · 08:15', '300.00 THB', { pill: 'Returned', look: LOOK.info, sub: 'GGC · Bangkok Bank · transfer bounced' })
+    ];
+
+    // One list drives both the overview cards and the pages they open,
+    // so every page has a card and the card title is the page title.
+    const PAGES = [
+      { key: 'conversions', title: 'Wallet and conversions', blocks: P_WALLET, card: { d: I.coins, tileBg: '#E7F6F0', tileFg: accent,
+        isHero: true, heroLabel: 'GoGoCash withdrawable', heroValue: '990.25 THB', heroSub: '+ 380.00 THB in the MyCashback wallet',
+        hasRows: true, rows: [
+          cr('Cashback earned', '9,860.25 THB'),
+          cr('Waiting on partners', '28.80 THB'),
+          cr('Missing claims', '2 open', { pill: '1 new', look: LOOK.pending }),
+          cr('Wallet', 'Not frozen', { pill: 'Can withdraw', look: LOOK.approved })
+        ] } },
+      { key: 'withdrawals', title: 'Withdrawals', blocks: P_WITHDRAW, card: { d: I.wallet, tileBg: LOOK.pending.bg, tileFg: LOOK.pending.fg, hasCount: true, count: '1 pending', height: LIST_H, hasRows: true, labelW: '140px',
+        rows: WITHDRAW_ROWS.slice(0, FITS.withdrawals) } },
+      { key: 'profile', title: 'Profile details', action: 'Edit details', actionKey: 'profileEdit', blocks: P_PROFILE, card: { d: I.user, hasRows: true, labelW: '110px', rows: [
+        cr('Email', 'somchai@example.com', { pill: 'Verified', look: LOOK.approved, aside: '+1 more', copy: true }),
+        cr('Phone', '+66 81 234 5678', { pill: 'Verified', look: LOOK.approved, copy: true }),
+        cr('User ID', '66f1c2a9e4b07d3a1c5e8f20', { mono: true, copy: true }),
+        cr('MyCashback', 'Linked', { aside: 'B-20931', asideMono: true })
+      ] } },
+      { key: 'benefits', title: 'Benefits and scoring', blocks: P_BENEFITS, card: { d: I.shield, tileBg: LOOK.plus.bg, tileFg: LOOK.plus.fg, hasRows: true, labelW: '130px', rows: [
+        cr('GoGoPass', 'Plus', { pill: 'Active', look: LOOK.approved }),
+        cr('Next billing', '01/11/2026 · 49.00 THB'),
+        cr('Subscription', 'Monthly', { pill: 'Active', look: LOOK.approved }),
+        cr('Credit score', '712', { strong: true, pill: 'Gold tier', look: LOOK.gold })
+      ] } },
+      { key: 'referrals', title: 'Referrals', blocks: P_REFERRALS, card: { d: I.users, tileBg: LOOK.info.bg, tileFg: LOOK.info.fg, hasRows: true, rows: [
+        cr('Friends joined', '3'),
+        cr('Their conversions', '5'),
+        cr('Earned from invites', '120.00 THB', { strong: true }),
+        cr('Invite link', 'gogocash.co/?ref=K7M2QX', { mono: true, copy: true })
+      ] } },
+      { key: 'activity', title: 'Activity', blocks: [filtered(untitled(K.activityAll), 'activity', 'What happened…', [['Type', 'All activity'], ['Date', 'Last 30 days']])], card: { d: I.pulse, isTimeline: true, height: LIST_H,
+        items: EVENTS.slice(0, FITS.activity).map(function (e, i) { return Object.assign({}, e, { lineBg: i === FITS.activity - 1 ? 'transparent' : '#E6EAE8' }); }) } },
+      { key: 'login', title: 'Login and tracking history', blocks: [filtered(K.login, 'user log', 'IP address…', [['Date', 'Last 30 days']]), mk('isDivider'), TRACKING], card: { d: I.clock, height: LIST_H, hasRows: true, labelW: '150px',
+        rows: HISTORY_ROWS.slice(0, FITS.login) } },
+      { key: 'delete', title: 'Delete personal data', blocks: [K.del], card: { d: I.lock, tileBg: LOOK.rejected.bg, tileFg: LOOK.rejected.fg, line: '#F3C2AE', hasLink: false,
+        isDanger: true, noteText: 'Permanently removes this member\'s personal data and activity from the admin view. This can\'t be undone.' } }
+    ];
+    // Card order on the default page, set by the owner on 2026-10-14.
+    const ORDER = ['profile', 'benefits', 'conversions', 'withdrawals', 'activity', 'login', 'referrals', 'delete'];
+    PAGES.sort(function (x, y) { return ORDER.indexOf(x.key) - ORDER.indexOf(y.key); });
+    const cards = [
+      card({ title: 'Needs attention', d: I.alert, tileBg: LOOK.pending.bg, tileFg: LOOK.pending.fg, span: '1 / -1', line: '#F6D9B8', hasCount: true, count: '2 to handle', hasLink: false, isAttention: true, items: K.attention.items })
+    ].concat(PAGES.map(function (p) {
+      return card(Object.assign({ title: p.title, open: goTo(p.key) }, p.card));
+    }));
+
+    // Pages: each card's page, plus the edit state of Profile details.
+    const DRILL = {};
+    PAGES.forEach(function (p) {
+      DRILL[p.key] = { title: p.title, action: p.action || '', pick: p.actionKey ? goTo(p.actionKey) : noop, blocks: p.blocks, crumbs: [{ label: p.title }], back: goTo('hub'), backLabel: 'Somchai Jaidee' };
+    });
+    DRILL.profileEdit = { title: 'Edit profile details', action: 'Cancel', pick: goTo('profile'), blocks: P_EDIT,
+      crumbs: [{ label: 'Profile details', pick: goTo('profile') }, { label: 'Edit' }], back: goTo('profile'), backLabel: 'Profile details' };
+    const drill = DRILL[st.view];
+    const hub = goTo('hub');
+
+    return Object.assign({}, shellVals, {
+      navFlex: '1 1 304px',
+      showList: true,
+      crumbs: drill ? crumbsFor([{ label: 'Somchai Jaidee', pick: hub }].concat(drill.crumbs)) : crumbsFor(),
+      isHub: !drill,
+      isDrill: !!drill,
+      props: props,
+      cards: cards,
+      openEdit: goTo('profileEdit'),
+      back: drill ? drill.back : hub,
+      backLabel: drill ? drill.backLabel : '',
+      drillTitle: drill ? drill.title : '',
+      drillColor: st.view === 'delete' ? '#C2410C' : '#1F2421',
+      hasDrillAction: !!(drill && drill.action),
+      drillAction: drill ? drill.action : '',
+      drillPick: drill ? drill.pick : noop,
+      blocks: drill ? drill.blocks : []
+    });
+  }
+}
+</script>
+</body>
+</html>

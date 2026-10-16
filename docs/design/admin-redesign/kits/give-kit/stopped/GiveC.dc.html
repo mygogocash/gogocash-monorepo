@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Give a reward: layout C</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="padding: 24px; background: #FFFFFF; font-family: 'DM Sans', system-ui, sans-serif; color: #1F2421; font-size: 14px; line-height: 20px; font-variant-numeric: tabular-nums; min-height: 100vh; box-sizing: border-box">
+  <section aria-labelledby="give-title" style="max-width: 1040px; display: flex; flex-direction: column; gap: 16px">
+    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+      <h2 id="give-title" style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 700; flex: 1 1 auto">Give a reward</h2>
+      <span style="font-size: 12px; line-height: 16px; color: #56605C; border: 1px dashed #C9D1CD; border-radius: 999px; padding: 2px 10px">Sample data</span>
+    </div>
+
+    <!-- Top: one input card for the next reward -->
+    <div role="group" aria-labelledby="add-title" style="display: flex; flex-direction: column; gap: 16px; padding: 20px; border: 1px solid #E6EAE8; border-radius: 12px; background: #FFFFFF">
+      <div style="display: flex; flex-direction: column; gap: 4px">
+        <h3 id="add-title" style="margin: 0; font-size: 16px; line-height: 24px; font-weight: 700">Add a reward</h3>
+        <p style="margin: 0; font-size: 12px; line-height: 16px; color: #56605C">One reward per member. Each row is logged with its own reason and who gave it.</p>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 12px">
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); align-items: start; gap: 12px">
+          <div style="grid-column: span 2; min-width: 0; display: flex; flex-direction: column; gap: 6px">
+            <label for="give-member" style="font-weight: 500">Member ID</label>
+            <div style="display: flex; align-items: stretch; gap: 8px">
+              <input id="give-member" type="text" value="{{memberId}}" placeholder="{{memberPlaceholder}}" aria-invalid="{{memberInvalid}}" aria-describedby="give-member-msg give-member-found" autocomplete="off" spellcheck="false" onChange="{{onMember}}" style="font: inherit; flex: 1 1 auto; min-width: 0; height: 40px; padding: 0 12px; border: 1px solid {{memberLine}}; border-radius: 8px; background: #FFFFFF; color: #1F2421; font-family: {{memberFont}}; box-sizing: border-box">
+              <button type="button" onClick="{{findPick}}" style="font: inherit; flex: 0 0 auto; height: 40px; padding: 0 16px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; color: {{findFg}}; font-weight: 500; cursor: {{findCursor}}">Find member</button>
+            </div>
+            <div id="give-member-msg" aria-live="polite" style="display: flex; flex-direction: column; gap: 6px">
+              <sc-if value="{{hasMemberError}}" hint-placeholder-val="{{false}}">
+                <span style="display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; font-weight: 500; color: #C2410C">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: 0 0 auto"><path d="M12 9v4M12 17h.01M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path></svg>
+                  <span>{{memberError}}</span>
+                </span>
+              </sc-if>
+            </div>
+          </div>
+
+          <div style="min-width: 0; display: flex; flex-direction: column; gap: 6px">
+            <label for="give-type" style="font-weight: 500">Type</label>
+            <select id="give-type" aria-describedby="give-type-hint" onChange="{{onType}}" style="font: inherit; height: 40px; width: 100%; padding: 0 10px; border: 1px solid #C9D1CD; border-radius: 8px; background: #FFFFFF; color: #1F2421; box-sizing: border-box"><option>{{typeLabel}}</option></select>
+          </div>
+
+          <div style="min-width: 0; display: flex; flex-direction: column; gap: 6px">
+            <label for="give-amount" style="font-weight: 500">Amount</label>
+            <input id="give-amount" type="text" inputmode="decimal" aria-invalid="{{amountAria}}" aria-describedby="give-amount-msg" value="{{amount}}" placeholder="0.00" onChange="{{onAmount}}" style="font: inherit; height: 40px; width: 100%; padding: 0 12px; border: 1px solid {{amountLine}}; border-radius: 8px; background: #FFFFFF; color: #1F2421; box-sizing: border-box">
+            <div id="give-amount-msg" aria-live="polite" style="display: flex; flex-direction: column; gap: 6px">
+              <sc-if value="{{amountInvalid}}" hint-placeholder-val="{{false}}">
+                <span style="display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; font-weight: 500; color: #C2410C">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: 0 0 auto"><path d="M12 9v4M12 17h.01M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path></svg>
+                  <span>{{amountMsg}}</span>
+                </span>
+              </sc-if>
+            </div>
+          </div>
+
+          <div style="min-width: 0; display: flex; flex-direction: column; gap: 6px">
+            <label for="give-currency" style="font-weight: 500">Currency</label>
+            <select id="give-currency" style="font: inherit; height: 40px; width: 100%; padding: 0 10px; border: 1px solid #C9D1CD; border-radius: 8px; background: #FFFFFF; color: #1F2421; box-sizing: border-box"><option>THB</option></select>
+          </div>
+        </div>
+
+        <sc-if value="{{isFound}}" hint-placeholder-val="{{false}}">
+          <div id="give-member-found" style="display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid #CDEBDF; border-radius: 8px; background: #F3FBF8; color: #006B52">
+            <div style="display: flex; align-items: center; gap: 6px; font-weight: 700">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: 0 0 auto"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>
+              <span style="min-width: 0; overflow-wrap: anywhere">{{found.name}} · {{found.user}}</span>
+            </div>
+            <div style="display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 2px 12px; font-size: 12px; line-height: 16px">
+              <div>Market</div><div style="color: #1F2421; overflow-wrap: anywhere">{{found.market}}</div>
+              <div>Wallet</div><div style="color: #1F2421; overflow-wrap: anywhere">{{found.wallet}}</div>
+              <div>Given before</div><div style="color: #1F2421; overflow-wrap: anywhere">{{found.given}} <span style="white-space: nowrap">({{found.givenLast}})</span></div>
+            </div>
+          </div>
+        </sc-if>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); align-items: start; gap: 12px">
+          <div style="grid-column: span 2; min-width: 0; display: flex; flex-direction: column; gap: 6px">
+            <label for="give-reason" style="font-weight: 500">Reason (required)</label>
+            <input id="give-reason" type="text" aria-required="true" value="{{reason}}" placeholder="{{reasonPlaceholder}}" onChange="{{onReason}}" style="font: inherit; height: 40px; width: 100%; padding: 0 12px; border: 1px solid #C9D1CD; border-radius: 8px; background: #FFFFFF; color: #1F2421; box-sizing: border-box">
+          </div>
+          <div style="grid-column: span 2; min-width: 0; display: flex; flex-direction: column; gap: 6px">
+            <label for="give-reference" style="font-weight: 500">Reference (optional)</label>
+            <input id="give-reference" type="text" value="{{reference}}" placeholder="{{referencePlaceholder}}" onChange="{{onReference}}" style="font: inherit; height: 40px; width: 100%; padding: 0 12px; border: 1px solid #C9D1CD; border-radius: 8px; background: #FFFFFF; color: #1F2421; box-sizing: border-box">
+          </div>
+          <button type="button" disabled="{{addDisabled}}" onClick="{{addPick}}" style="font: inherit; align-self: end; justify-self: stretch; height: 40px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; border: 1px solid {{addLine}}; border-radius: 8px; background: #FFFFFF; color: {{addFg}}; font-weight: 500; cursor: {{addCursor}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Add to list</button>
+        </div>
+      </div>
+
+      <p id="give-type-hint" style="margin: 0; font-size: 12px; line-height: 16px; color: #56605C">{{typeHint}}</p>
+    </div>
+
+    <!-- Bottom: the filling list -->
+    <div style="display: flex; flex-direction: column; gap: 12px">
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+        <h3 id="list-title" style="margin: 0; font-size: 16px; line-height: 24px; font-weight: 700; flex: 0 1 auto">Filling list</h3>
+        <span style="font-size: 12px; line-height: 16px; font-weight: 500; color: #56605C; background: #F4F6F5; border-radius: 999px; padding: 2px 8px">{{countLabel}}</span>
+      </div>
+
+      <div style="border: 1px solid #E6EAE8; border-radius: 12px; background: #FFFFFF; overflow: hidden">
+        <div role="table" aria-labelledby="list-title" style="min-width: 0">
+          <div role="row" style="display: grid; grid-template-columns: {{cols}}; gap: 0 14px; align-items: center; padding: 10px 16px; background: #F4F6F5">
+            <div role="columnheader" style="min-width: 0; font-size: 12px; line-height: 16px; font-weight: 500; color: #6B7570">Member</div>
+            <div role="columnheader" style="min-width: 0; font-size: 12px; line-height: 16px; font-weight: 500; color: #6B7570">Type</div>
+            <div role="columnheader" style="min-width: 0; font-size: 12px; line-height: 16px; font-weight: 500; color: #6B7570">Reference</div>
+            <div role="columnheader" style="min-width: 0; font-size: 12px; line-height: 16px; font-weight: 500; color: #6B7570; text-align: right; padding-right: 8px">Amount</div>
+            <div role="columnheader" style="min-width: 0; font-size: 12px; line-height: 16px; font-weight: 500; color: #6B7570">Given by</div>
+            <div role="columnheader" style="min-width: 0; font-size: 12px; line-height: 16px; font-weight: 500; color: #6B7570">Reason</div>
+            <div role="columnheader" aria-label="Remove"></div>
+          </div>
+          <sc-for list="{{rows}}" as="r" hint-placeholder-count="3">
+            <div role="row" style="display: grid; grid-template-columns: {{cols}}; gap: 0 14px; align-items: center; padding: 12px 16px; border-top: 1px solid #E6EAE8">
+              <div role="cell" style="display: flex; flex-direction: column; gap: 2px; min-width: 0">
+                <span style="font-weight: 700; overflow-wrap: anywhere">{{r.name}}</span>
+                <span style="display: flex; align-items: center; gap: 4px; min-width: 0">
+                  <span style="font-family: ui-monospace, Menlo, monospace; font-size: 12px; line-height: 16px; color: #56605C; overflow-wrap: anywhere; min-width: 0">{{r.id}}</span>
+                  <button type="button" aria-label="{{r.copyLabel}}" title="{{r.copyLabel}}" onClick="{{r.copy}}" style="font: inherit; flex: 0 0 auto; width: 24px; height: 24px; border: 0; border-radius: 6px; background: transparent; color: #56605C; display: inline-flex; align-items: center; justify-content: center; padding: 0; cursor: pointer"><sc-if value="{{r.notCopied}}" hint-placeholder-val="{{false}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 9h11v11H9zM5 15H4V4h11v1"></path></svg></sc-if><sc-if value="{{r.isCopied}}" hint-placeholder-val="{{false}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: #006B52"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></sc-if></button>
+                </span>
+              </div>
+              <div role="cell" style="min-width: 0"><span style="display: inline-block; white-space: nowrap; font-size: 12px; line-height: 16px; font-weight: 500; border-radius: 999px; padding: 2px 8px; background: {{r.pillBg}}; color: {{r.pillFg}}">{{r.typeLabel}}</span></div>
+              <div role="cell" style="min-width: 0; overflow-wrap: anywhere">{{r.refText}}</div>
+              <div role="cell" style="min-width: 0; font-weight: 700; text-align: right; padding-right: 8px; overflow-wrap: anywhere">{{r.amountText}}</div>
+              <div role="cell" style="min-width: 0; overflow-wrap: anywhere">{{r.givenBy}}</div>
+              <div role="cell" style="min-width: 0; overflow-wrap: anywhere">{{r.reason}}</div>
+              <div role="cell"><button type="button" aria-label="{{r.removeLabel}}" title="{{r.removeLabel}}" onClick="{{r.remove}}" style="font: inherit; width: 32px; height: 32px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; color: #56605C; display: inline-flex; align-items: center; justify-content: center; padding: 0; cursor: pointer"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
+            </div>
+          </sc-for>
+          <sc-if value="{{noRows}}" hint-placeholder-val="{{false}}">
+            <div role="row" style="padding: 16px; border-top: 1px solid #E6EAE8">
+              <div role="cell" style="color: #56605C">No rewards in the list yet. Add one above.</div>
+            </div>
+          </sc-if>
+        </div>
+
+        <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-top: 1px solid #E6EAE8">
+          <sc-if value="{{hasRows}}" hint-placeholder-val="{{false}}"><span style="font-weight: 700">{{totalLine}}</span></sc-if>
+          <span style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto">
+            <sc-if value="{{pendingEntry}}" hint-placeholder-val="{{false}}"><span style="align-self: center; font-size: 12px; line-height: 16px; color: #7A3E00">The member in the form is not in the list yet</span></sc-if>
+            <button type="button" disabled="{{clearDisabled}}" onClick="{{clearPick}}" style="font: inherit; height: 40px; padding: 0 16px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; color: {{clearFg}}; font-weight: 500; cursor: {{clearCursor}}">Clear list</button>
+            <button type="button" disabled="{{reviewDisabled}}" onClick="{{reviewPick}}" style="font: inherit; height: 40px; padding: 0 16px; border: 1px solid {{reviewBg}}; border-radius: 8px; background: {{reviewBg}}; color: #FFFFFF; font-weight: 500; cursor: {{reviewCursor}}">{{reviewLabel}}</button>
+          </span>
+        </div>
+      </div>
+
+      <div style="display: flex; align-items: flex-start; gap: 10px; padding: 10px 14px; border: 1px solid #F6D9B8; border-radius: 12px; background: #FFFBF5; color: #7A3E00">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: 0 0 auto; margin-top: 2px"><path d="M12 9v4M12 17h.01M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path></svg>
+        <span>{{noticeText}}</span>
+      </div>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1120,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    // Filled sample state: three rewards in the list, the next entry typed in the form.
+    this.state = {
+      memberId: '',
+      lookup: 'idle',
+      type: 'Giveaway',
+      amount: '30.00',
+      reason: 'LINE OA birthday giveaway winner',
+      reference: 'Campaign LINE-1014',
+      copiedId: '',
+      rows: [
+        { id: '66f1c2a9e4b07d3a1c5e8f20', name: 'Somchai Jaidee', type: 'Giveaway', minor: 3000, reference: 'Campaign LINE-1014', reason: 'LINE OA birthday giveaway winner' },
+        { id: '66f1c2a9e4b07d3a1c5e8f31', name: 'Mali Thongdee', type: 'Giveaway', minor: 3000, reference: 'Campaign LINE-1014', reason: 'LINE OA birthday giveaway winner' },
+        { id: '66f1c2a9e4b07d3a1c5e8f47', name: 'Anan Kaewmanee', type: 'Giveaway', minor: 3000, reference: 'Campaign LINE-1014', reason: 'LINE OA birthday giveaway winner' }
+      ]
+    };
+  }
+
+  renderVals() {
+    const self = this;
+    const st = this.state;
+
+    // Sample member lookup (sample data only). given = count and total; givenLast = date and time, kept on one line.
+    const MEMBERS = {
+      '66f1c2a9e4b07d3a1c5e8f20': { name: 'Somchai Jaidee', user: 'somchai.p', market: 'Thailand (TH) · rewards in THB', wallet: 'Not frozen · can receive rewards', given: '3 rewards · 250.00 THB', givenLast: 'last 06/10/2026 · 14:10' },
+      '66f1c2a9e4b07d3a1c5e8f31': { name: 'Mali Thongdee', user: 'mali.t', market: 'Thailand (TH)', wallet: 'Not frozen', given: '3 rewards · 170.00 THB', givenLast: 'last 12/10/2026 · 19:05' },
+      '66f1c2a9e4b07d3a1c5e8f47': { name: 'Anan Kaewmanee', user: 'anan.k', market: 'Thailand (TH)', wallet: 'Not frozen', given: '3 rewards · 100.00 THB', givenLast: 'last 18/08/2026 · 20:15' }
+    };
+    const TYPE_LOOK = {
+      Prize: { bg: '#FBF3D5', fg: '#7A5B00' },
+      Giveaway: { bg: '#E7F6F0', fg: '#006B52' },
+      Compensation: { bg: '#F1ECFB', fg: '#5B3FA8' }
+    };
+    const MONO = 'ui-monospace, Menlo, monospace';
+    const COLS = 'minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1.05fr) minmax(0, 1.05fr) minmax(0, 2.2fr) 32px';
+    const NOTICE = "Rewards go into the member's wallet as soon as you give them and can be withdrawn right away. They can't be undone here. Missing orders are not paid here: claim them with the partner on Missing conversions.";
+    const TYPE_HINT = 'Giveaway: campaigns and live events. Prize: quest ranks and contests. Compensation: making up for a problem we caused.';
+
+    const has = function (obj, key) { return Object.prototype.hasOwnProperty.call(obj, key); };
+    const clean = function (v) { return String(v || '').trim(); };
+    const memberOf = function (id) { return has(MEMBERS, id) ? MEMBERS[id] : null; };
+    const statusFor = function (id, rows) {
+      if (memberOf(id) === null) return 'missing';
+      return rows.some(function (r) { return r.id === id; }) ? 'listed' : 'found';
+    };
+    const amountFormatOk = function (v) { return /^\d+(\.\d{1,2})?$/.test(clean(v)); };
+    const amountOk = function (v) { return amountFormatOk(v) && parseFloat(clean(v)) > 0; };
+    const rewardReady = function (s) { return clean(s.type) !== '' && amountOk(s.amount) && clean(s.reason) !== ''; };
+    const toMinor = function (v) { return Math.round(parseFloat(clean(v)) * 100); };
+    const fmtMoney = function (minor) {
+      const whole = Math.floor(minor / 100);
+      const cents = minor % 100;
+      const digits = String(whole).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+      return digits + '.' + (cents < 10 ? '0' : '') + String(cents);
+    };
+
+    // Handlers read the live state at call time.
+    const onMember = function (e) { self.setState({ memberId: e.target.value, lookup: 'idle', copiedId: '' }); };
+    // The Type select has one option, so a blank type could never be re-chosen. The placeholder never becomes a value.
+    const onType = function (e) { const v = e.target.value; self.setState({ type: v === 'Choose a type' ? '' : v }); };
+    const onAmount = function (e) { self.setState({ amount: e.target.value }); };
+    const onReason = function (e) { self.setState({ reason: e.target.value }); };
+    const onReference = function (e) { self.setState({ reference: e.target.value }); };
+    const findPick = function () {
+      const s = self.state;
+      const id = clean(s.memberId);
+      if (id === '') { self.setState({ lookup: 'empty' }); return; }
+      self.setState({ lookup: statusFor(id, s.rows) });
+    };
+    const addPick = function () {
+      const s = self.state;
+      const id = clean(s.memberId);
+      if (!rewardReady(s)) return;
+      if (id === '') { self.setState({ lookup: 'empty' }); return; }
+      const status = statusFor(id, s.rows);
+      if (status !== 'found') { self.setState({ lookup: status }); return; }
+      const m = memberOf(id);
+      self.setState({
+        rows: s.rows.concat([{ id: id, name: m.name, type: clean(s.type), minor: toMinor(s.amount), reference: clean(s.reference), reason: clean(s.reason) }]),
+        memberId: '',
+        lookup: 'idle',
+        copiedId: ''
+      });
+    };
+    // The check mark shows only after the clipboard write succeeds.
+    const copyFor = function (id) {
+      return function () {
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(id).then(function () { self.setState({ copiedId: id }); }, function () {});
+          }
+        } catch (err) { /* clipboard unavailable: nothing else to do */ }
+      };
+    };
+    const removeFor = function (id) {
+      return function () { self.setState({ rows: self.state.rows.filter(function (r) { return r.id !== id; }) }); };
+    };
+    // Clear list empties the list and the pending member ID. The reward fields stay as typed.
+    const clearPick = function () { self.setState({ rows: [], memberId: '', lookup: 'idle', copiedId: '' }); };
+    const reviewPick = function () {};
+
+    // Derived values.
+    const s = st;
+    const id = clean(s.memberId);
+    const m = memberOf(id);
+    const memberFilled = id !== '';
+    const inList = s.rows.some(function (r) { return r.id === id; });
+    const isFound = s.lookup === 'found' && m !== null;
+    const isMissing = s.lookup === 'missing';
+    const isEmpty = s.lookup === 'empty';
+    const isListed = s.lookup === 'listed' && inList;
+    const hasMemberError = isEmpty || isMissing || isListed;
+    const memberError = isEmpty ? 'Paste a member ID first' : (isListed ? 'This member is already in the list' : (isMissing ? 'No member with this ID' : ''));
+    const addDisabled = !rewardReady(s);
+    const amountInvalid = clean(s.amount) !== '' && !amountOk(s.amount);
+    const amountMsg = amountFormatOk(s.amount) ? 'Enter an amount above 0' : 'Use numbers only, up to 2 decimals, like 30.00';
+    const pendingEntry = memberFilled && !inList && !isMissing;
+    const found = m !== null ? m : { name: '', user: '', market: '', wallet: '', given: '', givenLast: '' };
+
+    const n = s.rows.length;
+    const rewardWord = n === 1 ? 'reward' : 'rewards';
+    const memberWord = n === 1 ? 'member' : 'members';
+    const total = s.rows.reduce(function (sum, r) { return sum + r.minor; }, 0);
+    const clearDisabled = n === 0 && !memberFilled && s.lookup === 'idle';
+
+    const rowsView = s.rows.map(function (r) {
+      const look = has(TYPE_LOOK, r.type) ? TYPE_LOOK[r.type] : { bg: '#F4F6F5', fg: '#56605C' };
+      const copied = r.id === s.copiedId;
+      return {
+        name: r.name,
+        id: r.id,
+        copyLabel: 'Copy user ID',
+        copy: copyFor(r.id),
+        isCopied: copied,
+        notCopied: !copied,
+        typeLabel: r.type,
+        pillBg: look.bg,
+        pillFg: look.fg,
+        refText: clean(r.reference) === '' ? '—' : r.reference,
+        amountText: fmtMoney(r.minor) + ' THB',
+        givenBy: 'admin.ad (you)',
+        reason: r.reason,
+        removeLabel: 'Remove ' + r.name,
+        remove: removeFor(r.id)
+      };
+    });
+
+    return {
+      memberId: s.memberId,
+      memberPlaceholder: 'Paste the next member ID',
+      memberFont: memberFilled ? MONO : 'inherit',
+      memberInvalid: hasMemberError ? 'true' : 'false',
+      memberLine: hasMemberError ? '#C2410C' : '#C9D1CD',
+      memberError: memberError,
+      hasMemberError: hasMemberError,
+      onMember: onMember,
+      findFg: '#1F2421',
+      findCursor: 'pointer',
+      findPick: findPick,
+      isFound: isFound,
+      found: found,
+      typeLabel: clean(s.type) === '' ? 'Choose a type' : s.type,
+      onType: onType,
+      amount: s.amount,
+      amountAria: amountInvalid ? 'true' : 'false',
+      amountInvalid: amountInvalid,
+      amountMsg: amountMsg,
+      amountLine: amountInvalid ? '#C2410C' : '#C9D1CD',
+      onAmount: onAmount,
+      reason: s.reason,
+      reasonPlaceholder: 'Why this member gets it',
+      onReason: onReason,
+      reference: s.reference,
+      referencePlaceholder: 'Campaign, quest or ticket',
+      onReference: onReference,
+      addDisabled: addDisabled,
+      addLine: addDisabled ? '#C9D1CD' : '#00805F',
+      addFg: addDisabled ? '#A9B4AF' : '#00805F',
+      addCursor: addDisabled ? 'not-allowed' : 'pointer',
+      addPick: addPick,
+      typeHint: TYPE_HINT,
+      cols: COLS,
+      countLabel: n + ' ' + rewardWord,
+      rows: rowsView,
+      noRows: n === 0,
+      hasRows: n > 0,
+      totalLine: n + ' ' + rewardWord + ' · ' + fmtMoney(total) + ' THB to ' + n + ' ' + memberWord,
+      pendingEntry: pendingEntry,
+      clearDisabled: clearDisabled,
+      clearFg: clearDisabled ? '#A9B4AF' : '#1F2421',
+      clearCursor: clearDisabled ? 'not-allowed' : 'pointer',
+      clearPick: clearPick,
+      reviewDisabled: n === 0,
+      reviewLabel: n === 0 ? 'Review rewards' : 'Review ' + n + ' ' + rewardWord,
+      reviewBg: n === 0 ? '#A9B4AF' : '#00805F',
+      reviewCursor: n === 0 ? 'not-allowed' : 'pointer',
+      reviewPick: reviewPick,
+      noticeText: NOTICE
+    };
+  }
+}
+</script>
+</body>
+</html>

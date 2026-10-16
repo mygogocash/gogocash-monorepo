@@ -1,0 +1,13 @@
+{
+ "title": "Referral bonuses can never be withdrawn: they are minted before the partner pays and nothing settles them afterwards",
+ "labels": [
+  "bug",
+  "p1",
+  "solve: both",
+  "api",
+  "cashback",
+  "ledger",
+  "source: internal-finding",
+  "area: backend"
+ ]
+}

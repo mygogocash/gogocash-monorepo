@@ -1,0 +1,823 @@
+[
+ {
+  "type": "result",
+  "key": "v2:bdc1651e5abf638c4c2b12fb1ba8ffcc2b7fc9ff6c41baca2e1013f05dbaea41",
+  "agentId": "af23aaa39765da95f",
+  "result": {
+   "files": [
+    "apps/admin/src/components/missing-orders/MissingOrdersManagement.tsx",
+    "apps/admin/src/components/missing-orders/PartnerTrackingFrame.tsx",
+    "apps/admin/src/components/missing-orders/partnerTrackingText.ts",
+    "apps/admin/src/app/(admin)/(others-pages)/missing-orders/page.tsx",
+    "apps/admin/src/lib/api/adminModulesApi.ts",
+    "packages/contracts/src/missing-order.ts",
+    "apps/admin/src/types/adminModules.ts",
+    "apps/admin/src/lib/mockAdminFeatures.ts",
+    "apps/admin/src/lib/mockApiCore.ts",
+    "apps/admin/src/components/missing-orders/MissingOrdersManagement.test.tsx",
+    "apps/admin/src/components/missing-orders/MissingConversionsLabels.source.test.ts",
+    "apps/admin/src/components/offer/OffersManagementTabs.tsx",
+    "apps/admin/src/layout/AppSidebarContent.tsx",
+    "apps/admin/src/lib/rbac/permissions.ts",
+    "apps/admin/src/lib/rbac/permissionCatalog.ts",
+    "apps/admin/src/components/header/NotificationDropdown.tsx",
+    "apps/admin/src/lib/globalDashboardSearch.ts",
+    "apps/admin/src/components/customer-inbox/CustomerInboxThreadView.tsx",
+    "apps/admin/src/components/customer-inbox/customerInboxModel.ts",
+    "apps/admin/src/components/market/AppMenuPanel.tsx",
+    "apps/admin/src/components/ecommerce/DashboardInsightRangeControl.tsx",
+    "apps/admin/src/lib/insightRange.ts",
+    "apps/admin/src/lib/currencyFormat.ts",
+    "apps/admin/src/lib/axios/requestCore.ts",
+    "apps/admin/src/hooks/useAdminCardList.ts",
+    "e2e/cross-system/e2e-08-missing-conversions.spec.ts",
+    "apps/api/src/admin/missing-orders/missing-orders.service.ts",
+    "apps/api/src/admin/missing-orders/missing-orders.controller.ts"
+   ],
+   "sections": [
+    {
+     "name": "Page shell and entry points",
+     "what": "Route /missing-orders, page.tsx:11-36: metadata title 'Missing Conversions | GoGoCash Admin', breadcrumb Home > Missing Conversions, then the Brands sub-nav (OffersManagementTabs) and MissingOrdersManagement inside Suspense ('Loading…'). The page is a tab in the Brands strip ('Missing conversions', OffersManagementTabs.tsx:142-150) and in the sidebar under Brands (AppSidebarContent.tsx:263-267, permission brands:view). Route guard is brands:view (rbac/permissions.ts:148); writes map to brands:manage in mock RBAC (mockApiCore.ts:6411-6422). Other entry points: the header bell group 'Missing cashback claims' (kind missing_order_claim, NotificationDropdown.tsx:63-67, 186-191); global search claim hits link to /missing-orders?search=<order_id|_id> (globalDashboardSearch.ts:165-170); customer inbox thread snapshot line 'Open missing orders N' with no link (CustomerInboxThreadView.tsx:264-269); context label 'Missing-order claim' (customerInboxModel.ts:218-219)."
+    },
+    {
+     "name": "Stats cards (list view, top)",
+     "what": "Four cards, MissingOrdersManagement.tsx:536-569, from GET /admin/missing-orders/stats with the page date range (from/to; undefined when range is All, lines 245-253). 'New' = stats.byStatus.pending (540). 'Approved' and 'Rejected' = share of partnerOutcome.submitted that the partner approved/rejected, rounded %, '—' when nothing submitted (122-135, 541-548). 'Avg time to submit (h)' = stats.avgHoursToSubmit raw number or '—' (549-552). No counts for Submitted/Approved/Rejected claims; the older response fields pendingReview, approvedWeek, rejectedWeek, avgResolutionHours are typed (adminModulesApi.ts:1043-1046) but not shown (test asserts 'Pending review', 'Approved (week)', 'Avg resolution (h)' are absent, MissingOrdersManagement.test.tsx:354-445)."
+    },
+    {
+     "name": "Filter bar",
+     "what": "Right-aligned row, MissingOrdersManagement.tsx:571-631: MUI Autocomplete brand picker (placeholder 'Filter by brand…', aria label 'Filter missing conversions by brand', options from fetchOffersList with search text, limit 30, country/market blank, lines 216-243, 572-622; empty texts 'Type to search brands' / 'No matching brands'); and DashboardInsightRangeControl date buttons 7d / 30d / 90d / All plus This month / Last month and custom (DashboardInsightRangeControl.tsx:20-35). Default range is 'all' (line 206). Changing either resets page to 1. No status filter, no status tabs, no free-text search box."
+    },
+    {
+     "name": "Claims table (desktop)",
+     "what": "MissingOrdersManagement.tsx:686-787, min width 720px, 10 rows per page (limit 10, line 268). Columns: USER (userName bold, userId mono + copy, 715-728); BRAND (merchantName bold, PartnerLine 'partner · programme' or red 'No tracking found', orderId mono + copy, purchase date formatDate, 729-743, PartnerLine 186-198); AMOUNT (orderAmount as value over currency code, MoneyCell 103-121, 745-747); STATUS (StatusTag with admin label, plus for rejected rows 'Note Added' grey if rejectionReason set else red 'Note Needed', 748-762); ACTIONS (row menu: Open, Assign me, 763-782). No filed/submitted date, no assignee, no cashback column."
+    },
+    {
+     "name": "Claims cards (phone width)",
+     "what": "When useAdminCardList() is true (window width in overlay-nav range, useAdminCardList.ts:10-16) each claim is an AdminListCard, MissingOrdersManagement.tsx:639-685: title userName, subtitle userId, status tag, facts Brand / Order / Amount (formatMoney, e.g. '1,100 THB'), tap opens detail, same Open / Assign me menu. Cards omit partner line, purchase date and Note Added/Needed."
+    },
+    {
+     "name": "List states and pagination",
+     "what": "Loading: AdminTableSkeleton while stats or list loads (325). Error: AdminQueryError 'Could not load missing conversions' with 'HTTP <status>: <message>' and Retry that refetches both (327-339, error formatter 62-75). Empty: 'No missing conversions.' (633-636). Pagination: AdminPaginationBar from response page/totalPages/total/limit (790-798). Nothing is fetched when the admin has no country assignment (canFetchForCountrySet, 203-204; test 749-760)."
+    },
+    {
+     "name": "Detail view header",
+     "what": "Not a separate route: setting claimId swaps the list for the detail in place (347-387). Shows 'Claim <claimId>' (raw id), status tag, 'Back to claims' outline button, and for status pending only a blue 'Submit' button (367-382). Comment at 383-385: no Approve / Reject here because the partner decides the outcome and it lands on the partner's conversion, never on the claim; 'Our side ends at Submit'. Detail fetch error: 'Could not load missing conversion' with Retry (389-394)."
+    },
+    {
+     "name": "Already tracked frame (detail)",
+     "what": "AlreadyTrackedFrame, MissingOrdersManagement.tsx:140-182, shown only when claim.trackedConversions is non-empty (#3094). Amber box 'Already tracked'. On a New claim: 'Submit is off: the partner already reported this order, so it would reject a repeat claim.' (also the Submit aria-describedby). Otherwise: 'Partner reported this order as conversion <id> (<status>).' Then one line per conversion: 'Conversion <id> · <status> · <offerName> · <convertedAt>'."
+    },
+    {
+     "name": "Partner tracking frame (detail)",
+     "what": "PartnerTrackingFrame.tsx:239-336, heading 'Partner tracking' with red tag 'no tracking found' when tracking exists but found is false (264-276). Facts grid (45-118): Partner (+ caption 'From the customer's pick' when partnerFrom=customer_pick), Programme (+ caption e.g. 'Involve offer 5031'), 'Last <shop> tap' datetime or red 'None found' with day wording ('Same day as purchase' / 'N days before purchase'), '<shop> taps before purchase' ('3 taps · 2 programmes'), optional 'Failed <shop> taps' with '+' lower bound, capped caption and plain-word failure reasons. Notices: FailedTapNotice 'The customer tapped Shop Now but the link failed.' (140-161) or NoTrackingNotice 'No <shop> tracking found … The partner will most likely reject this claim, so there is nothing to send.' (120-133). If partner and programme are known: send pack 'For <partner> · Missing Conversion Tool' with Copy all and per-field copy for Advertiser, Order ID, Purchase date, Sale amount (163-206, fields partnerTrackingText.ts:135-157); else plain Order details: Order ID, Purchase date, Amount (208-232). Then 'Proof of purchase' images via the authenticated stream or 'No proof attached.' / 'Customers can't attach proof yet…' when the missing_order_evidence feature is reported off (291-315), and 'Note from customer' (remarks or '—', 316-321). For status under_review: submitted line 'Submitted to <partner> · <datetime> · by <name>' and an 'Undo' button (324-333, submittedLine partnerTrackingText.ts:178-190)."
+    },
+    {
+     "name": "User info frame (detail)",
+     "what": "MissingOrdersManagement.tsx:410-457: 'User info' grid with Username, User ID (mono + copy), Email ('Not provided' when blank), Phone no. ('Not provided' when blank)."
+    },
+    {
+     "name": "Admin notes frame (detail)",
+     "what": "MissingOrdersManagement.tsx:459-529: history list 'Admin notes', each item 'Note from admin · <adminName>', timestamp, note text (461-487). Toggle pills 'Note from admin' / 'Rejection Note' (490-509), 'Add note' button disabled while the active textarea is empty (510-516), 4-row TextArea with placeholder 'Internal note' or 'Rejection note' (519-527). Both tabs post to the same notes endpoint (289-304); rejection notes render in history exactly like admin notes."
+    }
+   ],
+   "fields": [
+    {
+     "name": "id",
+     "type": "string",
+     "source": "packages/contracts/src/missing-order.ts:155",
+     "example": "moc_100 (mock); shown as 'Claim <id>' at MissingOrdersManagement.tsx:351"
+    },
+    {
+     "name": "userName",
+     "type": "string",
+     "source": "MissingOrdersManagement.tsx:719 (table), :644 (card), :421 (User info)",
+     "example": "somchai"
+    },
+    {
+     "name": "userId",
+     "type": "string (copyable)",
+     "source": "MissingOrdersManagement.tsx:722-726, :645, :429-432",
+     "example": "mockUsers[i]._id"
+    },
+    {
+     "name": "email",
+     "type": "string | null",
+     "source": "MissingOrdersManagement.tsx:438-443 (detail only)",
+     "example": "'Not provided' when blank"
+    },
+    {
+     "name": "phone",
+     "type": "string | null",
+     "source": "MissingOrdersManagement.tsx:448-453 (detail only)",
+     "example": "'Not provided' when blank"
+    },
+    {
+     "name": "merchantName",
+     "type": "string",
+     "source": "MissingOrdersManagement.tsx:731 (table), :652 (card); used as <shop> in PartnerTrackingFrame.tsx:52,255",
+     "example": "GadgetHub"
+    },
+    {
+     "name": "orderId",
+     "type": "string (copyable)",
+     "source": "MissingOrdersManagement.tsx:735-738, :653; PartnerTrackingFrame.tsx:212-216; send pack partnerTrackingText.ts:145",
+     "example": "ORD-100037"
+    },
+    {
+     "name": "purchaseDate",
+     "type": "ISO string, calendar date (UTC midnight)",
+     "source": "MissingOrdersManagement.tsx:742; PartnerTrackingFrame.tsx:219-222; partnerTrackingText.ts:146-150",
+     "example": "formatDate -> 17/09/2026"
+    },
+    {
+     "name": "orderAmount",
+     "type": "number, always formatted as THB",
+     "source": "MissingOrdersManagement.tsx:106,746,656; PartnerTrackingFrame.tsx:225-228; partnerTrackingText.ts:151-155 (copyValue raw number)",
+     "example": "1,100 THB"
+    },
+    {
+     "name": "status",
+     "type": "'pending' | 'under_review' | 'approved' | 'rejected'",
+     "source": "packages/contracts/src/missing-order.ts:8-13,172; labels partnerTrackingText.ts:15-22; colours MissingOrdersManagement.tsx:79-93",
+     "example": "pending -> 'new'"
+    },
+    {
+     "name": "rejectionReason",
+     "type": "string | null",
+     "source": "MissingOrdersManagement.tsx:752-761 (drives 'Note Added' / 'Note Needed' on rejected rows only)",
+     "example": "Insufficient evidence"
+    },
+    {
+     "name": "remarks",
+     "type": "string",
+     "source": "PartnerTrackingFrame.tsx:316-321 ('Note from customer')",
+     "example": "Cashback didn't post after my purchase"
+    },
+    {
+     "name": "evidence",
+     "type": "string[] (storage refs)",
+     "source": "PartnerTrackingFrame.tsx:34-36, 293-314 (img via /api/backend/admin/stored-media/stream?ref=)",
+     "example": "['/images/merchant-logos/gadgethub-th.png'] (mock)"
+    },
+    {
+     "name": "notes[]",
+     "type": "{adminId, adminName, note, timestamp}[]",
+     "source": "packages/contracts/src/missing-order.ts:34-39; MissingOrdersManagement.tsx:461-487",
+     "example": "Note from admin · Ploy · 19/09/2026 10:20"
+    },
+    {
+     "name": "partnerTracking",
+     "type": "MissingOrderPartnerTracking | null (admin only)",
+     "source": "packages/contracts/src/missing-order.ts:53-93,181; PartnerTrackingFrame.tsx:45-118; list PartnerLine MissingOrdersManagement.tsx:186-198,733",
+     "example": "{found:true, partnerFrom:'last_tap', partner:'Involve Asia', programme:'Shopee TH', providerOfferId:5031, lastTapAt, tapCount:3, programmeTaps:[...], failedTapCount?, failedTapCountCapped?, lastFailedTapAt?, failureCodes?}"
+    },
+    {
+     "name": "partnerSubmittedTo / partnerSubmittedAt / partnerSubmittedByName",
+     "type": "string | null (admin only)",
+     "source": "packages/contracts/src/missing-order.ts:182-185; partnerTrackingText.ts:178-190; PartnerTrackingFrame.tsx:324-328",
+     "example": "Submitted to Involve Asia · 19/09/2026 10:20 · by Ploy"
+    },
+    {
+     "name": "trackedConversions[]",
+     "type": "{conversionId, status, offerName, convertedAt}[] (admin only)",
+     "source": "packages/contracts/src/missing-order.ts:146-152,191; MissingOrdersManagement.tsx:140-182,343",
+     "example": "Conversion 88123 · approved · Shopee TH · 18/09/2026 09:12"
+    },
+    {
+     "name": "assignedTo",
+     "type": "string | null",
+     "source": "packages/contracts/src/missing-order.ts:173 (typed, never rendered in apps/admin)",
+     "example": "a1 (mock)"
+    },
+    {
+     "name": "expectedCashback / overrideCashback",
+     "type": "number | null",
+     "source": "packages/contracts/src/missing-order.ts:5-6,168-169 (API emits expectedCashback null; never rendered in apps/admin)",
+     "example": "null"
+    },
+    {
+     "name": "submittedDate / resolvedAt / resolutionNote / currency / offerSource / providerOfferId / schemaVersion / merchantId",
+     "type": "various",
+     "source": "packages/contracts/src/missing-order.ts:160-179 (none rendered in apps/admin)",
+     "example": "currency 'THB'"
+    },
+    {
+     "name": "stats.byStatus / partnerOutcome / avgHoursToSubmit",
+     "type": "Record<string,number> / {submitted,approved,rejected}|null / number|null",
+     "source": "apps/admin/src/lib/api/adminModulesApi.ts:1037-1063; MissingOrdersManagement.tsx:536-569",
+     "example": "New 4 · Approved 50% · Rejected 25% · Avg time to submit (h) 3.5"
+    }
+   ],
+   "statuses": [
+    {
+     "value": "pending",
+     "label": "new (amber tag); counted by the 'New' stats card",
+     "who": "Customer files the claim (POST /offer/saveMissingOrder, contracts missing-order.ts:96-106); admin Undo moves Submitted back to New",
+     "next": [
+      "under_review"
+     ]
+    },
+    {
+     "value": "under_review",
+     "label": "submitted (blue tag); detail shows 'Submitted to <partner> · <time> · by <admin>' + Undo",
+     "who": "Admin presses Submit after entering the send pack in the partner's missing-conversion tool (MissingOrdersManagement.tsx:367-382; adminModulesApi.ts:1117-1121)",
+     "next": [
+      "pending"
+     ]
+    },
+    {
+     "value": "approved",
+     "label": "approved (green tag); no actions in UI",
+     "who": "Not settable from the admin UI. API still has PUT /admin/missing-orders/:id/approve (missing-orders.controller.ts:78) used only by e2e-08 and the mock (mockAdminFeatures.ts:1431-1436); per UI comment the partner's outcome lands on the partner-reported conversion, not the claim (MissingOrdersManagement.tsx:383-385)",
+     "next": []
+    },
+    {
+     "value": "rejected",
+     "label": "rejected (red tag) + 'Note Added' or red 'Note Needed' under it in the table",
+     "who": "Not settable from the admin UI. API PUT /admin/missing-orders/:id/reject (controller:93; service.ts:560-581 sets rejection_reason) is wrapped by putMissingOrderReject (adminModulesApi.ts:1104-1110) but nothing in apps/admin calls it",
+     "next": []
+    }
+   ],
+   "actions": [
+    {
+     "name": "Open claim",
+     "rules": "Row Actions menu 'Open' or card tap; sets claimId, resets note tab to 'Note from admin' and clears rejection draft. Detail query enabled only when canFetch and claimId set. Menu items are exactly ['Open','Assign me'] (test 832-841).",
+     "source": "MissingOrdersManagement.tsx:274-279, 659-673, 766-775",
+     "endpoint": "GET /admin/missing-orders/:id"
+    },
+    {
+     "name": "Assign me",
+     "rules": "Row menu; sends empty body (server picks the caller); toast 'Assigned'; invalidates all ['admin','mo'] queries. Assignee is never displayed anywhere.",
+     "source": "MissingOrdersManagement.tsx:281-288, 676-680, 776-780; adminModulesApi.ts:1112-1115",
+     "endpoint": "PUT /admin/missing-orders/:id/assign"
+    },
+    {
+     "name": "Submit",
+     "rules": "Shown only when status is pending. Disabled when partnerTracking exists but has no partner, when trackedConversions is non-empty (aria-describedby the 'Submit is off' reason), or while pending. Toast 'Claim submitted'. Moves New -> Submitted.",
+     "source": "MissingOrdersManagement.tsx:306-312, 367-382; adminModulesApi.ts:1117-1121",
+     "endpoint": "PUT /admin/missing-orders/:id/submit"
+    },
+    {
+     "name": "Undo (unsubmit)",
+     "rules": "Shown only when status is under_review, inside Partner tracking frame; disabled while pending. Toast 'Claim moved back to New'.",
+     "source": "PartnerTrackingFrame.tsx:324-333; MissingOrdersManagement.tsx:314-320, 399-401; adminModulesApi.ts:1123-1127",
+     "endpoint": "PUT /admin/missing-orders/:id/unsubmit"
+    },
+    {
+     "name": "Add note (Note from admin / Rejection Note)",
+     "rules": "Both tabs post the trimmed text as {text}; button disabled when active textarea empty; toast 'Note added'; clears that draft; refreshes detail only. Does not change status and does not set rejectionReason.",
+     "source": "MissingOrdersManagement.tsx:289-304, 490-527; adminModulesApi.ts:1129-1134",
+     "endpoint": "POST /admin/missing-orders/:id/notes"
+    },
+    {
+     "name": "Copy all (send pack)",
+     "rules": "Only when partner and programme known (canSend). Copies 'Advertiser: …\\nOrder ID: …\\nPurchase date: …\\nSale amount: …' to clipboard; toast 'Copied all fields' or 'Clipboard access denied'. Per-field copy buttons copy raw sale amount number.",
+     "source": "PartnerTrackingFrame.tsx:38-43, 163-206, 259, 285-289; partnerTrackingText.ts:135-166",
+     "endpoint": "none (clipboard)"
+    },
+    {
+     "name": "Copy user ID / order ID",
+     "rules": "CopyButton next to userId and orderId in table and detail.",
+     "source": "MissingOrdersManagement.tsx:723-726, 736-739, 430-433; PartnerTrackingFrame.tsx:215",
+     "endpoint": "none (clipboard)"
+    },
+    {
+     "name": "Back to claims",
+     "rules": "Clears claimId; returns to list (list state, filters and page kept).",
+     "source": "MissingOrdersManagement.tsx:358-366",
+     "endpoint": "none"
+    },
+    {
+     "name": "Load stats",
+     "rules": "Enabled when canFetch; from/to sent only when range is not All.",
+     "source": "MissingOrdersManagement.tsx:245-253; adminModulesApi.ts:1037-1063",
+     "endpoint": "GET /admin/missing-orders/stats?from&to"
+    },
+    {
+     "name": "Load list",
+     "rules": "page, limit 10, from/to (not when All), offerId from brand picker; handles {data,meta} or legacy paginated shapes. search and status params exist in the client but the UI never sends them.",
+     "source": "MissingOrdersManagement.tsx:254-273; adminModulesApi.ts:1065-1095",
+     "endpoint": "GET /admin/missing-orders?page&limit&from&to&offerId"
+    },
+    {
+     "name": "Retry",
+     "rules": "On list/stats error refetches both; on detail error refetches detail.",
+     "source": "MissingOrdersManagement.tsx:327-339, 389-394",
+     "endpoint": "same GETs"
+    }
+   ],
+   "filters": [
+    "Brand (offer) autocomplete -> offerId query param; options searched via fetchOffersList(search, page 1, limit 30, country '', market ''); resets page to 1 (MissingOrdersManagement.tsx:214-243, 572-622, 262-271)",
+    "Date range: 7d / 30d / 90d / All (default All) + This month / Last month + custom, applied to both list and stats as from/to; omitted when All (DashboardInsightRangeControl.tsx:20-35; MissingOrdersManagement.tsx:206-207, 245-253, 264-270, 624-630)",
+    "Pagination: page state, fixed limit 10 (MissingOrdersManagement.tsx:205, 268, 790-798)",
+    "Country scope: no fetch at all when the admin's countrySet is empty; query keys include countrySet; market is not sent (MissingOrdersManagement.tsx:203-204; test 749-776)",
+    "NOT exposed in UI: status filter and free-text search, although getMissingOrders accepts both (adminModulesApi.ts:1065-1073)"
+   ],
+   "moneyRules": [
+    "Admin UI has no Approve, Reject, payout or credit action on a claim: 'the partner decides a claim's outcome, and it lands on the conversion the partner reports, never on this claim. Our side ends at Submit.' (MissingOrdersManagement.tsx:383-385); test asserts no Approve/Reject buttons (MissingOrdersManagement.test.tsx:811-830).",
+    "The 'Approved' and 'Rejected' cards are the partner's answer on its own conversions, as a share of claims admin submitted in the date range, not member payouts (adminModulesApi.ts:1052-1060; MissingOrdersManagement.tsx:122-135, 541-548).",
+    "Submit is blocked when the claimant already has a conversion with this order number, because the partner would reject a repeat (contracts missing-order.ts:186-191; MissingOrdersManagement.tsx:140-146, 159-163, 343, 370-376).",
+    "Submit is blocked when tracking was read but no partner is known; the No-tracking notice says the partner will most likely reject, 'so there is nothing to send' (MissingOrdersManagement.tsx:370-373; PartnerTrackingFrame.tsx:120-133, 259, 282-284).",
+    "Cross-system acceptance test: approving a claim through the API must not post money; wallet netAmountTHB and netAmount are identical before and after (e2e/cross-system/e2e-08-missing-conversions.spec.ts:22, 44, 156-184; guarded by MissingConversionsLabels.source.test.ts:49-59).",
+    "No cashback amount is shown anywhere: expectedCashback and overrideCashback exist in the contract but are never rendered, and the API currently always emits expectedCashback null (packages/contracts/src/missing-order.ts:5-6, 168-169).",
+    "Only the purchase (sale) amount is shown, always formatted as THB because formatMoney defaults currency to THB and the UI never passes claim.currency (currencyFormat.ts:14-21; MissingOrdersManagement.tsx:106, 656; PartnerTrackingFrame.tsx:227; partnerTrackingText.ts:151-155)."
+   ],
+   "gaps": [
+    "Owner rule 'GGC paid -> member paid' has no representation: claim statuses are only pending/under_review/approved/rejected (contracts missing-order.ts:8-13); no 'partner paid GoGoCash' or 'member paid' stage, no link from a claim to the partner-reported conversion or to Rewards and compensation.",
+    "No status tabs/filter or counts per status: only the New card; Submitted/approved/rejected counts are not shown although stats.byStatus carries them (MissingOrdersManagement.tsx:540).",
+    "Global search deep link /missing-orders?search=<order_id> (globalDashboardSearch.ts:165-170) is ignored: the page never reads URL search params and has no search box.",
+    "Detail is in-page state, not a URL (MissingOrdersManagement.tsx:210, 347); refresh or sharing loses the open claim; header shows the raw id 'Claim <id>'.",
+    "'Assign me' has no visible result: assignedTo is never rendered and there is no 'assigned to' column or filter.",
+    "'Rejection Note' tab posts an ordinary note via POST /notes (MissingOrdersManagement.tsx:289-295); only PUT /reject sets rejection_reason (apps/api/src/admin/missing-orders/missing-orders.service.ts:578-581), and putMissingOrderReject (adminModulesApi.ts:1104-1110) is unused, so a rejected row's red 'Note Needed' (MissingOrdersManagement.tsx:752-761) cannot be cleared from the UI; history renders rejection notes as 'Note from admin' (line 474).",
+    "Table lacks claim filed date (submittedDate), resolvedAt, resolutionNote, assignee, currency, expected/override cashback; phone cards also drop partner line, purchase date and Note Added/Needed (MissingOrdersManagement.tsx:639-685).",
+    "Amounts ignore claim.currency (always THB) — wrong label for non-THB markets.",
+    "'Avg time to submit (h)' prints the raw number with no rounding/format (MissingOrdersManagement.tsx:549-552).",
+    "Mock mode (static export with no API, requestCore.ts:181-210 -> mockApiCore -> mockAdminFeatures.ts:1394-1473): stats returns only pendingReview/approvedWeek/rejectedWeek/avgResolutionHours (1396-1406) so New shows 0 and the other cards '—'; no submit/unsubmit handlers (Submit/Undo fail); offerId filter ignored (1407-1426); mock statuses cycle pending/approved/rejected only, never under_review (496); mock claims have no partnerTracking, trackedConversions or currency (450-500); notes handler reads body.note but the client sends {text} so mock notes are empty (1452-1463 vs adminModulesApi.ts:1130-1132); mock still serves approve/reject that the UI no longer calls (1431-1444); mock date filter keys off submittedDate (1420-1424).",
+    "Customer inbox shows 'Open missing orders N' for a linked member with no link into /missing-orders (CustomerInboxThreadView.tsx:264-269).",
+    "Market App menu panel controls a separate 'Missing-order evidence' hidden/live + beta badge feature (AppMenuPanel.tsx:45, 77, 878-896); the claims page only reads the missing_order_evidence feature status to change the empty-proof wording (MissingOrdersManagement.tsx:402-407)."
+   ]
+  }
+ },
+ {
+  "type": "result",
+  "key": "v2:25b28451edf0f2615d41eba68a77c6189140fbcea4c169a201dd28b1801d120c",
+  "agentId": "a9e09c38cd62c3730",
+  "result": {
+   "files": [
+    "apps/api/src/admin/missing-orders/missing-orders.controller.ts",
+    "apps/api/src/admin/missing-orders/missing-orders.service.ts",
+    "apps/api/src/offer/schemas/missing-order.schema.ts",
+    "apps/api/src/admin/missing-orders/dto/missing-order.dto.ts",
+    "apps/api/src/admin/missing-orders/dto/missing-order.response.dto.ts",
+    "packages/contracts/src/missing-order.ts",
+    "apps/api/src/admin/missing-orders/missing-order-status.ts",
+    "apps/api/src/admin/missing-orders/missing-order-partner-tracer.service.ts",
+    "apps/api/src/admin/missing-orders/missing-order-partner-tracking.ts",
+    "apps/api/src/admin/missing-orders/missing-order-partner-outcome.ts",
+    "apps/api/src/admin/missing-orders/missing-order-submit-time.ts",
+    "apps/api/src/offer/missing-order-tracked-order.ts",
+    "apps/api/src/offer/offer.service.ts",
+    "apps/api/src/offer/offer.controller.ts",
+    "apps/api/src/offer/mission-order.contract.ts",
+    "apps/api/src/offer/dto/create-offer.dto.ts",
+    "apps/api/src/offer/missing-order-evidence.constraints.ts",
+    "apps/api/src/admin/missing-orders/missing-orders.unsent-submitted.migration.ts",
+    "apps/api/src/admin/missing-orders/missing-orders.migration.ts",
+    "apps/api/src/admin/missing-orders/missing-orders.cli.ts",
+    "apps/api/src/admin/missing-orders/missing-orders.seed.ts",
+    "apps/api/src/admin/missing-orders/missing-orders.service.spec.ts",
+    "apps/api/src/admin/admin.controller.ts",
+    "apps/api/src/admin/admin.service.ts",
+    "apps/api/src/admin/dto/claim-attach-conversion.dto.ts",
+    "apps/api/src/involve/conversion-ingest.service.ts",
+    "apps/api/src/involve/claim-attach-unattributed.ts",
+    "apps/api/src/withdraw/conversion-user-id.util.ts",
+    "apps/api/src/common/member-conversion-status.ts",
+    "apps/api/src/withdraw/withdraw.controller.ts",
+    "apps/api/src/admin/notifications/admin-notification.service.ts",
+    "apps/api/src/admin/notifications/admin-notification.service.spec.ts",
+    "apps/api/src/ops-alert/ops-daily-report.service.ts",
+    "apps/api/src/ops-alert/ops-alert-event.catalog.ts",
+    "apps/api/src/withdraw/cronjob/involve-reconciliation-cohorts.ts",
+    "apps/api/src/withdraw/cronjob/job.service.ts",
+    "apps/api/src/support-inbox/support-auto-reply.ts",
+    "apps/api/src/support-inbox/support-chat-context.service.ts",
+    "apps/api/src/support-inbox/support-retention.service.ts",
+    "apps/api/src/tracking-tap/tracking-tap.service.ts",
+    "apps/api/src/pdpa/pdpa-gather.service.ts",
+    "apps/api/src/admin/roles.guard.ts",
+    "apps/api/src/admin/user-admin/schemas/user-admin.schema.ts",
+    "apps/api/src/admin/admin-mcp-write.ts",
+    "apps/api/src/admin/admin.module.ts",
+    "apps/api/src/audit/api-route-inventory.spec.ts",
+    "apps/admin/src/lib/api/adminModulesApi.ts"
+   ],
+   "sections": [
+    {
+     "name": "Customer claim intake (POST /offer/saveMissingOrder)",
+     "what": "The member files a claim with offer_id, orderId, purchaseDate, amount, note and up to 5 optional evidence images. Validation: the amount must be > 0, the purchase date must be valid and within 90 days and not in the future, and the offer and user must exist. The claim is refused (409) if the member's own conversion already carries the order number (MISSING_ORDER_ALREADY_TRACKED) or if the member has a non-rejected claim for it (MISSING_ORDER_ALREADY_CLAIMED). Evidence images are re-encoded to WebP and stored in the private missing-orders folder. The tap snapshot is copied onto the claim, status is set to 'pending', currency is hard-coded THB, and the PostHog event missing_conversion_reported is sent (offer.service.ts:2893-2950, 2952-3219; offer.controller.ts:572-590)."
+    },
+    {
+     "name": "Customer claim list (POST /offer/missing-order)",
+     "what": "The member's own claims, scoped by the token's user_id. The status filter 'pending' also matches 'under_review' (owner call 2026-09-26). dateFrom/dateTo filter purchase_date. search matches order_id/orderId. The customer mapper exposes only id, merchantName, orderId, orderAmount, currency, purchaseDate, remarks, status, submittedDate and resolvedAt (offer.service.ts:3221-3294; mission-order.contract.ts:78-115)."
+    },
+    {
+     "name": "Admin list (GET /admin/missing-orders)",
+     "what": "Paginated (default 20, max 100), sorted by createdAt desc, geo-scoped by member market. Filters: status, search, from/to on createdAt, offerId. Blank merchant names are filled from the live offer. Each row gets partnerTracking from the tracer (missing-orders.service.ts:347-423, 229-271, 510-524)."
+    },
+    {
+     "name": "Admin detail (GET /admin/missing-orders/:id)",
+     "what": "Same mapping as the list, plus trackedConversions: up to 10 of the claimant's own conversions whose adv_sub1..5 holds the order number as a whole part (missing-orders.service.ts:425-508)."
+    },
+    {
+     "name": "Stats cards (GET /admin/missing-orders/stats)",
+     "what": "Returns byStatus (legacy 'investigating' is folded into under_review), totalOpen = pendingReview = pending + under_review, approvedWeek and rejectedWeek (resolved_at within the last 7 days), avgResolutionHours (resolved_at - createdAt, all time), avgHoursToSubmit (createdAt to partner_submitted_at, 1 decimal) and partnerOutcome {submitted, approved, rejected}, read from the partner's conversions (missing-orders.service.ts:273-345; missing-order-submit-time.ts:20-32; missing-order-partner-outcome.ts:72-111)."
+    },
+    {
+     "name": "Workflow actions",
+     "what": "submit (New to Submitted), unsubmit (Submitted to New), approve, reject, assign (self-assign) and add note (missing-orders.controller.ts:75-165; missing-orders.service.ts:526-769). None of them moves money."
+    },
+    {
+     "name": "Partner tracing (admin-only partnerTracking)",
+     "what": "Reads the member's deeplinks, Xtra clicks, GoGoTrack activation events and failed tracking taps within the tracking window before the purchase day (Bangkok day) on any programme of the same shop. It works out which partner and programme to file with and falls back to the programme the customer picked. Failed taps are reported as a count, the latest time and up to 3 codes, with a lower-bound flag (missing-order-partner-tracer.service.ts:105-288; missing-order-partner-tracking.ts:58-214)."
+    },
+    {
+     "name": "Evidence",
+     "what": "Ships dark unless MISSING_ORDER_EVIDENCE_ENABLED === '1' (otherwise 503). Limits: 5 files of 5 MB each; jpeg/jpg/png/webp only. Files are decoded and re-encoded as WebP before storage, all-or-nothing, with orphan cleanup on failure. Admins stream the files through GET /admin/stored-media/stream (viewer) (missing-order-evidence.constraints.ts:31-74, 141-165; offer.service.ts:3010-3155; admin.controller.ts:1454-1464; admin-stored-media-read-scope.ts:4-11)."
+    },
+    {
+     "name": "Admin bell item",
+     "what": "Derived on read: open claims (pending/under_review), newest 'Missing cashback claim' first, href /missing-orders, key prefix 'm' (admin-notification.service.ts:48, 292-297, 588-604; admin-notification-key.ts:28,36)."
+    },
+    {
+     "name": "06:00 ops daily report",
+     "what": "Counts claims still at New ('pending'), grouped per shop with the oldest one; tells ops to send them to the partner and press Submit (ops-daily-report.service.ts:175-192, 371-400; ops-alert-event.catalog.ts:138, 542, 612, 670)."
+    },
+    {
+     "name": "Reconciliation feed",
+     "what": "Purchase months of open claims (pending/under_review) are added to the Involve status-based re-read cohorts, so the partner's answer gets pulled in (involve-reconciliation-cohorts.ts:30-31, 133-134; job.service.ts:209-245)."
+    },
+    {
+     "name": "Support chat context / auto-reply",
+     "what": "A member chat can carry a missing_order context: shop name, status, currency and purchase date. Under the customer label mapping, under_review reads as 'pending' (support-chat-context.service.ts:77-100; support-auto-reply.ts:70-92). Retention keeps members who have open claims (support-retention.service.ts:294-304)."
+    },
+    {
+     "name": "PDPA export",
+     "what": "A member's claims are included in their data export; investigating is shown as under_review (pdpa-gather.service.ts:249, 512-540)."
+    },
+    {
+     "name": "Migration / seed / one-time fix",
+     "what": "The schema-v2 consolidation of missionorders + missingorders, with a rollback journal; production is refused (missing-orders.migration.ts:10-19, 253-266, 454-487; missing-orders.cli.ts:83-109). The QA seed creates pending/approved/rejected/under_review cases (missing-orders.seed.ts:9-12, 128-158, 218-273). The one-time unsent-submitted fix moves under_review/investigating claims with partner_submitted_at null back to pending (missing-orders.unsent-submitted.migration.ts:1-63)."
+    }
+   ],
+   "fields": [
+    {
+     "name": "_id",
+     "type": "ObjectId",
+     "source": "apps/api/src/offer/schemas/missing-order.schema.ts:66",
+     "example": "665f1c...; exposed as id (missing-order.response.dto.ts:50)"
+    },
+    {
+     "name": "user_id",
+     "type": "ObjectId (required, ref User)",
+     "source": "apps/api/src/offer/schemas/missing-order.schema.ts:150-151",
+     "example": "665f0c0ffee0000000000001; exposed as userId (response.dto.ts:51)"
+    },
+    {
+     "name": "offer_id",
+     "type": "ObjectId (required, ref Offer)",
+     "source": "apps/api/src/offer/schemas/missing-order.schema.ts:68-69",
+     "example": "exposed as merchantId (response.dto.ts:55)"
+    },
+    {
+     "name": "customer_snapshot.name / .email / .phone",
+     "type": "string | null (frozen at create from username|name, email, mobile|phone)",
+     "source": "apps/api/src/offer/schemas/missing-order.schema.ts:17-26,71-72; built at apps/api/src/offer/mission-order.contract.ts:20-28",
+     "example": "userName falls back to 'Customer' (mission-order.contract.ts:30-32); email/phone are exposed as nullable (response.dto.ts:52-54)"
+    },
+    {
+     "name": "offer_snapshot.source / .provider_offer_id / .name",
+     "type": "string / number / string (all required within the subdoc)",
+     "source": "apps/api/src/offer/schemas/missing-order.schema.ts:33-42,74-75; written at apps/api/src/offer/offer.service.ts:3167-3171",
+     "example": "{source:'involve', provider_offer_id:1234, name:'Shopee TH'}; exposed as offerSource, providerOfferId, merchantName (response.dto.ts:56-60)"
+    },
+    {
+     "name": "order_id",
+     "type": "string",
+     "source": "apps/api/src/offer/schemas/missing-order.schema.ts:77-78",
+     "example": "1234567890120001 (trimmed at create, offer.service.ts:2964); exposed as orderId"
+    },
+    {
+     "name": "purchase_date",
+     "type": "Date (UTC midnight of the picked day)",
+     "source": "apps/api/src/offer/schemas/missing-order.schema.ts:80-81",
+     "example": "2026-10-01T00:00:00Z; exposed as purchaseDate (ISO)"
+    },
+    {
+     "name": "order_amount",
+     "type": "number (major units, float; not minor units)",
+     "source": "apps/api/src/offer/schemas/missing-order.schema.ts:83-84; set from Number(payload.amount) at offer.service.ts:2965,3176",
+     "example": "351"
+    },
+    {
+     "name": "currency",
+     "type": "string default 'THB' (hard-coded THB at create)",
+     "source": "apps/api/src/offer/schemas/missing-order.schema.ts:86-87; apps/api/src/offer/offer.service.ts:3177",
+     "example": "THB"
+    },
+    {
+     "name": "remarks",
+     "type": "string (customer note)",
+     "source": "apps/api/src/offer/schemas/missing-order.schema.ts:89-90; offer.service.ts:3175",
+     "example": "Paid with ShopeePay"
+    },
+    {
+     "name": "evidence_refs",
+     "type": "string[] (StoredMediaService refs in the private missing-orders folder)",
+     "source": "apps/api/src/offer/schemas/missing-order.schema.ts:92-93; offer.service.ts:3124-3155,3172",
+     "example": "exposed as evidence[] (response.dto.ts:46,71)"
+    },
+    {
+     "name": "notes[] {admin_id, admin_name, text, created_at}",
+     "type": "subdoc array (append-only via $push)",
+     "source": "apps/api/src/offer/schemas/missing-order.schema.ts:49-61,95-96; written at missing-orders.service.ts:746-760",
+     "example": "exposed as notes[{adminId, adminName, note, timestamp}] (response.dto.ts:72-77)"
+    },
+    {
+     "name": "assigned_to",
+     "type": "string | null (admin id only, from the JWT sub)",
+     "source": "apps/api/src/offer/schemas/missing-order.schema.ts:98-99; set at missing-orders.service.ts:618",
+     "example": "exposed as assignedTo"
+    },
+    {
+     "name": "status",
+     "type": "enum 'pending'|'under_review'|'approved'|'rejected', default 'pending', indexed (legacy 'investigating' read as under_review)",
+     "source": "apps/api/src/offer/schemas/missing-order.schema.ts:6-12,153-160; normalized at apps/api/src/admin/missing-orders/missing-order-status.ts:6-13",
+     "example": "under_review"
+    },
+    {
+     "name": "resolution_note",
+     "type": "string | null (set by approve/reject only when a note is sent)",
+     "source": "apps/api/src/offer/schemas/missing-order.schema.ts:101-102; missing-orders.service.ts:544-546,578-581",
+     "example": "Partner confirmed"
+    },
+    {
+     "name": "rejection_reason",
+     "type": "string | null (same text as the note on reject)",
+     "source": "apps/api/src/offer/schemas/missing-order.schema.ts:104-105; missing-orders.service.ts:580",
+     "example": "Not match with advertiser report"
+    },
+    {
+     "name": "resolved_at",
+     "type": "Date | null (set to now on approve and on reject)",
+     "source": "apps/api/src/offer/schemas/missing-order.schema.ts:107-108; missing-orders.service.ts:542,576",
+     "example": "exposed as resolvedAt"
+    },
+    {
+     "name": "partner_submitted_at",
+     "type": "Date | null",
+     "source": "apps/api/src/offer/schemas/missing-order.schema.ts:165-171; set at missing-orders.service.ts:670, cleared at :710",
+     "example": "exposed as partnerSubmittedAt (response.dto.ts:83)"
+    },
+    {
+     "name": "partner_submitted_by",
+     "type": "string | null (admin JWT sub)",
+     "source": "apps/api/src/offer/schemas/missing-order.schema.ts:173-174; set at missing-orders.service.ts:671",
+     "example": "NOT exposed in the admin DTO"
+    },
+    {
+     "name": "partner_submitted_by_name",
+     "type": "string | null (JWT username, falling back to email, falling back to '')",
+     "source": "apps/api/src/offer/schemas/missing-order.schema.ts:176-177; set at missing-orders.service.ts:672; name taken at missing-orders.controller.ts:124-131",
+     "example": "exposed as partnerSubmittedByName (response.dto.ts:84-86)"
+    },
+    {
+     "name": "partner_submitted_to",
+     "type": "string | null (partner label frozen at submit time from the tracer)",
+     "source": "apps/api/src/offer/schemas/missing-order.schema.ts:179-181; set at missing-orders.service.ts:660-662,673",
+     "example": "Involve Asia | Optimise | AccessTrade | Impact (missing-order-partner-tracking.ts:47-53)"
+    },
+    {
+     "name": "tap_id / tap_occurred_at / tap_partner / tap_flow / tap_client_platform / tap_client_version",
+     "type": "ObjectId / Date / string x4 (#3109 latest successful tap, copied at create)",
+     "source": "apps/api/src/offer/schemas/missing-order.schema.ts:183-200; written at offer.service.ts:3157-3191; tracking-tap.service.ts:395-454",
+     "example": "NOT exposed in the admin DTO"
+    },
+    {
+     "name": "schema_version",
+     "type": "number default 2",
+     "source": "apps/api/src/offer/schemas/missing-order.schema.ts:5,110-111",
+     "example": "2"
+    },
+    {
+     "name": "dedupe_key",
+     "type": "string (sha256 of [user_id, offer_id, order_id]), immutable, unique partial index",
+     "source": "apps/api/src/offer/schemas/missing-order.schema.ts:119-120,216-223; apps/api/src/offer/mission-order.contract.ts:61-76",
+     "example": "64-hex"
+    },
+    {
+     "name": "legacy_collection / legacy_id / migration_checksum / source_updated_at / migrated_at / seed_marker / seed_record_key",
+     "type": "migration and seed provenance",
+     "source": "apps/api/src/offer/schemas/missing-order.schema.ts:113-135,205-231",
+     "example": "legacy_collection:'missingorders'"
+    },
+    {
+     "name": "attachments / orderId / purchaseDate / note / amount (legacy)",
+     "type": "legacy pre-v2 fields, still read as fallbacks",
+     "source": "apps/api/src/offer/schemas/missing-order.schema.ts:137-148,162-163; response.dto.ts:46,61-64,68",
+     "example": "amount:'351'"
+    },
+    {
+     "name": "createdAt / updatedAt",
+     "type": "Date (Mongoose timestamps)",
+     "source": "apps/api/src/offer/schemas/missing-order.schema.ts:66",
+     "example": "createdAt is exposed as submittedDate (response.dto.ts:67) and is the admin date-filter field (missing-orders.service.ts:396-397)"
+    },
+    {
+     "name": "expectedCashback / overrideCashback (response only)",
+     "type": "always null",
+     "source": "apps/api/src/admin/missing-orders/dto/missing-order.response.dto.ts:65-66",
+     "example": "null"
+    },
+    {
+     "name": "partnerTracking (response only, admin)",
+     "type": "MissingOrderPartnerTracking {found, partnerFrom, partner, partnerSource, programme, providerOfferId, lastTapAt, tapCount, programmeTaps[], failedTapCount?, failedTapCountCapped?, lastFailedTapAt?, failureCodes?}",
+     "source": "packages/contracts/src/missing-order.ts:53-93; computed at missing-orders.service.ts:510-524",
+     "example": "{found:true, partnerFrom:'last_tap', partner:'Involve Asia', programme:'Shopee TH - CPS', tapCount:3}"
+    },
+    {
+     "name": "trackedConversions (response only, detail)",
+     "type": "[{conversionId, status, offerName, convertedAt}] up to 10",
+     "source": "packages/contracts/src/missing-order.ts:146-152; missing-orders.service.ts:441-508",
+     "example": "[{conversionId:'990000004', status:'approved', offerName:'Shopee TH', convertedAt:'2026-10-02T...'}]"
+    }
+   ],
+   "statuses": [
+    {
+     "value": "pending",
+     "label": "New (customer sees 'Pending')",
+     "next": [
+      "under_review",
+      "approved",
+      "rejected"
+     ],
+     "who": "Created by the customer (offer.service.ts:3178). Moved to under_review only by PUT submit (support + brands:manage; missing-orders.service.ts:664-682). approve/reject (approver + brands:manage) can resolve it directly, with no submit required and no status guard (missing-orders.service.ts:526-593)."
+    },
+    {
+     "value": "under_review",
+     "label": "Submitted to partner (customer sees 'Pending': offer.service.ts:3243-3248, support-auto-reply.ts:87-92)",
+     "next": [
+      "pending",
+      "approved",
+      "rejected"
+     ],
+     "who": "Moved back to pending by PUT unsubmit (support + brands:manage), which is guarded on status under_review and clears all 4 partner_submitted_* fields (missing-orders.service.ts:704-722). Resolved by approve/reject (approver). It is never set automatically, even when the partner's conversion arrives (partnerOutcome is read-only: missing-orders.service.ts:195-227)."
+    },
+    {
+     "value": "approved",
+     "label": "Approved",
+     "next": [
+      "approved",
+      "rejected"
+     ],
+     "who": "Set by PUT approve (approver + brands:manage); sets resolved_at = now. There is no precondition, so the API allows re-approve or reject afterwards (missing-orders.service.ts:540-551). Workflow only, never money (missing-orders.controller.ts:75)."
+    },
+    {
+     "value": "rejected",
+     "label": "Rejected",
+     "next": [
+      "approved",
+      "rejected"
+     ],
+     "who": "Set by PUT reject (approver + brands:manage); sets resolved_at, plus resolution_note and rejection_reason when a note is given. There is no guard, so the claim can later be approved, and rejection_reason is not cleared when that happens. A rejected claim no longer blocks the member from re-filing the same order (missing-order-tracked-order.ts:200-217)."
+    },
+    {
+     "value": "investigating",
+     "label": "Legacy, read as under_review (Submitted)",
+     "next": [
+      "pending"
+     ],
+     "who": "Legacy rows only. Normalized on read (missing-order-status.ts:9; mission-order.contract.ts:95; migration missing-orders.migration.ts:256). The one-time fix moves it to pending when partner_submitted_at is null (missing-orders.unsent-submitted.migration.ts:13-16,53-56). The admin list status filter does not match it (exact match at missing-orders.service.ts:377-383)."
+    }
+   ],
+   "actions": [
+    {
+     "name": "Stats",
+     "endpoint": "GET /admin/missing-orders/stats?from&to",
+     "rules": "Requires the viewer role (missing-orders.controller.ts:47-57). Geo-scoped: a non-HQ admin with no in-market users gets empty stats (service:278-281). from/to are ISO dates; a date-only 'to' covers the whole UTC day (service:72-97). from/to only filter the submitted-claims set used for avgHoursToSubmit and partnerOutcome; byStatus, totalOpen, approvedWeek, rejectedWeek and avgResolutionHours ignore them (service:284-324).",
+     "source": "apps/api/src/admin/missing-orders/missing-orders.service.ts:273-345"
+    },
+    {
+     "name": "List claims",
+     "endpoint": "GET /admin/missing-orders?page&limit&status&search&from&to&offerId",
+     "rules": "Requires viewer and is marked @AdminMcpRead, so an MCP token may call it (controller:59-67). limit is clamped to 1-100 (default 20). status must be one of the 4 values. search is at most 120 chars and is a case-insensitive regex on order_id, customer_snapshot.name, customer_snapshot.email and offer_snapshot.name. from/to filter createdAt. offerId must be an ObjectId. Results are sorted by createdAt desc and enriched with partnerTracking per row.",
+     "source": "apps/api/src/admin/missing-orders/missing-orders.service.ts:347-423"
+    },
+    {
+     "name": "Claim detail",
+     "endpoint": "GET /admin/missing-orders/:id",
+     "rules": "Requires viewer. The id must be an ObjectId (otherwise 400). Returns 404 if the claim is not found and 403 if the claimant's market is out of scope. Adds trackedConversions, scoped to the claimant's own user_id.",
+     "source": "apps/api/src/admin/missing-orders/missing-orders.service.ts:425-508"
+    },
+    {
+     "name": "Submit to partner (New to Submitted)",
+     "endpoint": "PUT /admin/missing-orders/:id/submit",
+     "rules": "Requires the support role + brands:manage; the comment says nothing is paid (controller:118-134). Returns 409 when the claimant already has a conversion carrying the order number (service:653-659). Atomic findOneAndUpdate guarded on status 'pending'; otherwise 409 'Only a New claim can be submitted.' Sets status=under_review, partner_submitted_at=now, partner_submitted_by=JWT sub, partner_submitted_by_name=username|email|'' and partner_submitted_to=tracer partner|null. The API only records the hand-off; the actual filing happens in the partner's own tool.",
+     "source": "apps/api/src/admin/missing-orders/missing-orders.service.ts:636-684"
+    },
+    {
+     "name": "Undo submit (Submitted to New)",
+     "endpoint": "PUT /admin/missing-orders/:id/unsubmit",
+     "rules": "Requires support + brands:manage. Guarded on status 'under_review'; otherwise 409 'Only a Submitted claim can be undone.' Sets status=pending and nulls partner_submitted_at, _by, _by_name and _to. No history of the undone submit is kept.",
+     "source": "apps/api/src/admin/missing-orders/missing-orders.service.ts:686-724"
+    },
+    {
+     "name": "Approve",
+     "endpoint": "PUT /admin/missing-orders/:id/approve {note?}",
+     "rules": "Requires approver + brands:manage. No status precondition and no check that the claim was submitted or that the partner approved or paid. Sets status=approved and resolved_at=now; resolution_note is set only if a note is sent. Workflow only: no wallet, points or conversion write (controller:75; spec missing-orders.service.spec.ts:950-979). The admin client never calls it: apps/admin/src/lib/api/adminModulesApi.ts:1104-1134 only has reject, assign, submit, unsubmit and note.",
+     "source": "apps/api/src/admin/missing-orders/missing-orders.service.ts:526-558"
+    },
+    {
+     "name": "Reject",
+     "endpoint": "PUT /admin/missing-orders/:id/reject {note?}",
+     "rules": "Requires approver + brands:manage. No status precondition. Sets status=rejected and resolved_at=now; when a note is sent, resolution_note = rejection_reason = note. The note has no length cap (dto:64-69).",
+     "source": "apps/api/src/admin/missing-orders/missing-orders.service.ts:560-593"
+    },
+    {
+     "name": "Assign to me",
+     "endpoint": "PUT /admin/missing-orders/:id/assign",
+     "rules": "Requires approver + brands:manage. Always self-assigns: assigned_to = the JWT sub (AssignDto.admin_id is defined but unused, dto:71-75). Ownership only; it no longer sets under_review (service:616-618).",
+     "source": "apps/api/src/admin/missing-orders/missing-orders.service.ts:595-629"
+    },
+    {
+     "name": "Add case note",
+     "endpoint": "POST /admin/missing-orders/:id/notes {text}",
+     "rules": "Requires support + brands:manage. Appends {admin_id: sub, admin_name: username|email, text, created_at: now} with $push. text only has to be a string: no IsNotEmpty and no MaxLength (dto:77-81).",
+     "source": "apps/api/src/admin/missing-orders/missing-orders.service.ts:726-769"
+    },
+    {
+     "name": "Customer files claim",
+     "endpoint": "POST /offer/saveMissingOrder (multipart 'documents')",
+     "rules": "Firebase auth + Terms 'essential' + rate limit of 10/min. Multer caps at 5 files and 5 MB each. Purchase date must be within 90 days and not in the future. Evidence returns 503 unless MISSING_ORDER_EVIDENCE_ENABLED='1'. Repeat claims get 409 MISSING_ORDER_ALREADY_TRACKED (with tracked_status) or MISSING_ORDER_ALREADY_CLAIMED; each block is logged as missing_order_claim_blocked. The claim is saved as pending, THB, schema_version 2, with a dedupe_key.",
+     "source": "apps/api/src/offer/offer.controller.ts:572-590; apps/api/src/offer/offer.service.ts:2893-3219"
+    },
+    {
+     "name": "Customer lists own claims",
+     "endpoint": "POST /offer/missing-order {page,limit,search,status,dateFrom,dateTo}",
+     "rules": "user_id comes from the token. The 'pending' filter also matches under_review. Dates filter purchase_date; an invalid date is dropped. Returns the customer-safe mapper output.",
+     "source": "apps/api/src/offer/offer.controller.ts:592-611; apps/api/src/offer/offer.service.ts:3221-3294"
+    },
+    {
+     "name": "Attach claimant to unattributed partner conversion",
+     "endpoint": "POST /admin/claim-attach-conversion {conversion_id, user_id, order_id?, note?}",
+     "rules": "Requires approver + conversion:manage. Only for a quarantined conversion with flag_reason unattributed_manual_link and a releasable original status. Sets user_id/aff_sub1 to the claimant and restores the partner's original status through the lifecycle. Idempotent. A required admin activity entry ('conversion.claim_attach') is written in the same transaction. Not linked to the claim document (no claim id is taken or stamped).",
+     "source": "apps/api/src/admin/admin.controller.ts:1517-1541; apps/api/src/admin/admin.service.ts:3833-3913; apps/api/src/involve/conversion-ingest.service.ts:2117-2262"
+    },
+    {
+     "name": "Stream evidence",
+     "endpoint": "GET /admin/stored-media/stream?ref=",
+     "rules": "Requires viewer. Serves the re-encoded evidence; PDPA export objects are denied.",
+     "source": "apps/api/src/admin/admin.controller.ts:1454-1464; apps/api/src/admin/admin-stored-media-read-scope.ts:4-11"
+    },
+    {
+     "name": "One-time unsent-submitted fix",
+     "endpoint": "CLI apps/api/scripts/migrate-missing-orders-unsent-to-new.ts",
+     "rules": "Dry run by default. --apply requires --confirm-target=<hosts>/<db>. Moves under_review/investigating claims with partner_submitted_at null back to pending and reports the rollback set.",
+     "source": "apps/api/src/admin/missing-orders/missing-orders.unsent-submitted.migration.ts:12-111"
+    },
+    {
+     "name": "Schema v2 migrate / rollback / QA seed",
+     "endpoint": "CLI dist/admin/missing-orders/missing-orders.cli.js migrate|rollback|seed",
+     "rules": "Dry run by default; production is refused. Apply requires the confirmation APPLY_MISSING_ORDERS_SCHEMA_V2, ROLLBACK_MISSING_ORDERS_SCHEMA_V2, SEED_MISSING_CONVERSIONS_QA or CLEANUP_MISSING_CONVERSIONS_QA, plus a rollback journal.",
+     "source": "apps/api/src/admin/missing-orders/missing-orders.cli.ts:30-33,83-109; apps/api/src/admin/missing-orders/missing-orders.seed.ts:9-12,128-158"
+    }
+   ],
+   "filters": [
+    "Admin list status: pending | under_review | approved | rejected (exact match; legacy 'investigating' is not matched) (missing-orders.dto.ts:22-27; missing-orders.service.ts:377-383)",
+    "Admin list search (max 120 chars, case-insensitive): order_id, customer_snapshot.name, customer_snapshot.email, offer_snapshot.name. Phone, legacy orderId and claim id are not searched (missing-orders.service.ts:384-395)",
+    "Admin list from/to: claim filed date (createdAt), UTC; a date-only 'to' includes the whole day (missing-orders.service.ts:72-97,396-397)",
+    "Admin list offerId: ObjectId of the offer/brand (missing-orders.service.ts:374-376)",
+    "Admin list page/limit: default 1/20, limit clamped to 100 (missing-orders.service.ts:359-361)",
+    "Stats from/to: only applied to avgHoursToSubmit and partnerOutcome (missing-orders.service.ts:277,323)",
+    "Geo scope: non-HQ admins see only claims whose member.market is in their country set (missing-orders.service.ts:116-147)",
+    "Customer list status: 'pending' also matches under_review (offer.service.ts:3243-3248)",
+    "Customer list dateFrom/dateTo: purchase_date; an invalid date is dropped (offer.service.ts:3249-3261)",
+    "Customer list search: order_id / orderId regex, escaped (offer.service.ts:3229,3263-3267)"
+   ],
+   "moneyRules": [
+    "Approve and reject only change workflow state. They never write wallet, points, cashback or conversions. Controller comment: 'Approval is workflow-only. It never posts cashback, wallet, or points.' (apps/api/src/admin/missing-orders/missing-orders.controller.ts:75). Test asserting no $inc/wallet/cashback/point in the update: apps/api/src/admin/missing-orders/missing-orders.service.spec.ts:950-979.",
+    "Submit and unsubmit pay nothing; they record the hand-off to the partner's claim tool (missing-orders.controller.ts:118-119; apps/api/src/audit/api-route-inventory.spec.ts:518-521).",
+    "The claim service has no write access to money: the only models it uses are MissionOrder (write) and Offer, User and Conversion (read-only finds) (apps/api/src/admin/missing-orders/missing-orders.service.ts:101-114,206-223,469-490).",
+    "The member is paid only through the partner's own conversion for the order. Withdrawable = Confirmed = partner paid GGC: conversion_status 'paid', or 'approved' with raw status 'paid'. Partner-approved-but-not-paid is not withdrawable (apps/api/src/withdraw/conversion-user-id.util.ts:70-78; apps/api/src/common/member-conversion-status.ts:221-246).",
+    "An untagged partner conversion can be moved onto the claimant with POST /admin/claim-attach-conversion (approver + conversion:manage). It restores the partner's original status, so money follows the partner's status rather than the claim's; it 'does not mint value from nothing' and requires an admin activity audit (apps/api/src/admin/admin.service.ts:3821-3913; apps/api/src/involve/conversion-ingest.service.ts:2181-2262).",
+    "Manual conversion creation is frozen: POST /admin/add-conversion always returns 410 ADD_CONVERSION_FROZEN ('Orders come only from partner records', owner decision 2 Oct 2026) (apps/api/src/admin/admin.controller.ts:1543-1561).",
+    "Goodwill or compensation can only be minted through POST /withdraw/create-conversion-reward. It is superadmin + MoneyApproval with Idempotency-Key and X-Expected-Admin-Id headers, and is not linked to any claim id (apps/api/src/withdraw/withdraw.controller.ts:619-640). GoGoCash-funded rewards count as withdrawable once approved (apps/api/src/withdraw/conversion-user-id.util.ts:76-78).",
+    "Submit is refused (409) when the claimant already has a conversion carrying the order number, because the partner would reject a repeat (missing-orders.service.ts:653-659). Approve has no such check.",
+    "Claim amount is stored as a float in major units (order_amount = Number(payload.amount)), not integer minor units; currency is hard-coded THB (apps/api/src/offer/offer.service.ts:2965,3176-3177). The claim never stores an expected or override cashback (always null: missing-order.response.dto.ts:65-66).",
+    "Partner outcome on the stats card is computed, never written back. A claim counts as approved when any item conversion is 'approved' or 'paid', and as rejected only when every item is exactly 'rejected' (missing-order-partner-outcome.ts:35-36,66-111).",
+    "Open claims (pending/under_review) push their purchase months into the Involve reconciliation re-read, so the partner's answer (and the member's money) is pulled in (apps/api/src/withdraw/cronjob/involve-reconciliation-cohorts.ts:30-31,133-134; apps/api/src/withdraw/cronjob/job.service.ts:209-245)."
+   ],
+   "gaps": [
+    "The admin client has no approve call. PUT /admin/missing-orders/:id/approve exists (controller.ts:76-89), but apps/admin/src/lib/api/adminModulesApi.ts:1104-1134 only wraps reject, assign, submit, unsubmit and notes.",
+    "approve and reject have no status guard (missing-orders.service.ts:526-593). A New claim can be approved without ever being submitted to the partner, a rejected claim can be flipped to approved (or the reverse), and nothing checks partner payment. The owner rule (partner pays GGC before the member is paid) is not enforced on the claim status.",
+    "approve after reject leaves the old rejection_reason (and possibly the old resolution_note) in place because neither is cleared (missing-orders.service.ts:540-546).",
+    "No audit trail and no resolver identity. approve, reject, assign, submit, unsubmit and note write no admin activity. There is no resolved_by / resolved_by_name field (schema has only resolved_at: missing-order.schema.ts:107-108). unsubmit erases the submit record with no history (service.ts:708-714).",
+    "Members are never notified. No push, inbox or email is sent on submit, approve or reject; the customer only sees the status when polling, and under_review shows as 'Pending'.",
+    "The claim stores no paid date or payout link. Nothing records when the partner paid GGC or when the member was credited, and no conversion id is stamped on the claim. The partner's answer is computed on read (trackedConversions, partnerOutcome) and never persisted to the claim.",
+    "Partner outcome never moves the claim. Claims stay under_review until an admin presses approve or reject by hand (missing-orders.service.ts:195-227, 333-344).",
+    "Stats date range: the DTO says the date buttons apply to the stats cards (missing-order.dto.ts:51), but only avgHoursToSubmit and partnerOutcome use from/to. byStatus, totalOpen, pendingReview (a duplicate of totalOpen), approvedWeek, rejectedWeek and avgResolutionHours ignore them (missing-orders.service.ts:284-344).",
+    "partnerOutcome counts only an exact 'rejected' as rejected; 'reversed', 'cancelled' and 'declined' are left unanswered (missing-order-partner-outcome.ts:35-36,103-108). This differs from trackedOrderStatus (missing-order-tracked-order.ts:219-240).",
+    "expectedCashback and overrideCashback are always null (missing-order.response.dto.ts:65-66), and there is no endpoint to set them.",
+    "Stored but not exposed to admin: partner_submitted_by (admin id), tap_id, tap_occurred_at, tap_partner, tap_flow, tap_client_platform, tap_client_version (missing-order.schema.ts:173-174,183-200) and the provenance fields.",
+    "assigned_to stores only an admin id with no name (missing-orders.service.ts:618). AssignDto.admin_id is defined but unused (missing-order.dto.ts:71-75), so an admin cannot assign a claim to someone else.",
+    "partner_submitted_by_name can be stored as '' when the JWT has no username or email (missing-orders.controller.ts:129-131).",
+    "The admin bell reads offer_name, a field v2 claims lack (the name is in offer_snapshot.name), so v2 claims show 'Unknown shop'. The bell query is also not geo-scoped (admin-notification.service.ts:292-297,597).",
+    "Input validation: AddNoteDto.text has no IsNotEmpty and no MaxLength; ApproveRejectDto.note has no MaxLength (missing-order.dto.ts:64-81).",
+    "Admin search does not cover phone, legacy orderId or claim id, and the status filter does not match legacy 'investigating' rows even though stats count them as under_review (missing-orders.service.ts:377-395, 326-330).",
+    "Evidence upload is dark by default: anything other than MISSING_ORDER_EVIDENCE_ENABLED='1' returns 503 (missing-order-evidence.constraints.ts:141-165), so evidence[] is empty for new claims unless the flag is on.",
+    "order_amount is a float in major units and currency is hard-coded THB at create (offer.service.ts:2965,3176-3177), which does not meet the integer minor-units money rule.",
+    "A member can re-file the same order once their claim is rejected, because the repeat-claim guard skips rejected claims (missing-order-tracked-order.ts:200-217)."
+   ]
+  }
+ }
+]

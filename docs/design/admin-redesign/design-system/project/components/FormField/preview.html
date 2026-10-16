@@ -1,0 +1,72 @@
+<!-- @dsCard group="Inputs" height=418 -->
+<div style="padding: 16px; font-family: var(--font-sans); font-size: 14px; line-height: 20px; color: var(--ink)">
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius-xl); background: var(--surface)">
+
+    <div style="display: flex; flex-direction: column; gap: 6px; min-width: 0">
+      <span class="caption-strong" style="color: var(--ink-faint)">Valid: found</span>
+      <label for="ff-id-found" class="label">Member ID</label>
+      <span style="position: relative; display: flex">
+        <input id="ff-id-found" type="text" value="66f1c2a9e4b07d3a1c5e8f20" aria-describedby="ff-id-found-help" style="box-sizing: border-box; width: 100%; min-width: 0; height: 40px; padding: 0 40px 0 12px; border: 1px solid var(--accent); box-shadow: 0 0 0 1px var(--accent); border-radius: var(--radius-md); background: var(--field); color: var(--ink); font-family: var(--font-mono); font-size: 14px; line-height: 20px">
+        <span aria-hidden="true" style="position: absolute; top: 10px; right: 12px; width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; color: var(--accent); pointer-events: none"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8.5 12.5l2.5 2.5 4.5-5"></path></svg></span>
+      </span>
+      <span id="ff-id-found-help" role="status" style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: var(--accent-strong)"><span>somchai.p · Somchai Jaidee · Thailand (TH)</span></span>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 6px; min-width: 0">
+      <span class="caption-strong" style="color: var(--ink-faint)">Invalid: not found</span>
+      <label for="ff-id-none" class="label">Member ID</label>
+      <span style="position: relative; display: flex">
+        <input id="ff-id-none" type="text" value="66aa11bb22cc33dd44ee55ff" aria-invalid="true" aria-describedby="ff-id-none-help" style="box-sizing: border-box; width: 100%; min-width: 0; height: 40px; padding: 0 40px 0 12px; border: 1px solid var(--danger); box-shadow: 0 0 0 1px var(--danger); border-radius: var(--radius-md); background: var(--field); color: var(--ink); font-family: var(--font-mono); font-size: 14px; line-height: 20px">
+        <span aria-hidden="true" style="position: absolute; top: 10px; right: 12px; width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; color: var(--danger); pointer-events: none"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.5l5 5M14.5 9.5l-5 5"></path></svg></span>
+      </span>
+      <span id="ff-id-none-help" role="status" style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: var(--danger)"><span>No member with this ID</span></span>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 6px; min-width: 0">
+      <span class="caption-strong" style="color: var(--ink-faint)">Frozen wallet</span>
+      <label for="ff-id-frozen" class="label">Member ID</label>
+      <span style="position: relative; display: flex">
+        <input id="ff-id-frozen" type="text" value="66d8b7a6c5d4e3f2a1b0c9d8" aria-invalid="true" aria-describedby="ff-id-frozen-help" style="box-sizing: border-box; width: 100%; min-width: 0; height: 40px; padding: 0 40px 0 12px; border: 1px solid var(--danger); box-shadow: 0 0 0 1px var(--danger); border-radius: var(--radius-md); background: var(--field); color: var(--ink); font-family: var(--font-mono); font-size: 14px; line-height: 20px">
+        <span aria-hidden="true" style="position: absolute; top: 10px; right: 12px; width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; color: var(--danger); pointer-events: none"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7zM4 7V6a2 2 0 0 1 2-2h9v3M15.5 13h1.5M3 3l18 18"></path></svg></span>
+      </span>
+      <span id="ff-id-frozen-help" role="status" style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: var(--danger)"><span style="font-weight: 500; border-radius: var(--radius-pill); padding: 2px 8px; background: var(--danger-soft); color: var(--danger-strong)">Freeze</span><span>krit.n · wallet frozen since 11/10/2026 · can't receive rewards</span></span>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 6px; min-width: 0">
+      <span class="caption-strong" style="color: var(--ink-faint)">Select</span>
+      <label for="ff-type" class="label">Type</label>
+      <select id="ff-type" style="box-sizing: border-box; width: 100%; height: 40px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--field); color: var(--ink); font-family: var(--font-sans); font-size: 14px; line-height: 20px"><option>Giveaway</option></select>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 6px; min-width: 0">
+      <span class="caption-strong" style="color: var(--ink-faint)">Default, empty</span>
+      <label for="ff-ref" class="label">Reference (optional)</label>
+      <input id="ff-ref" type="text" placeholder="Campaign, quest or ticket" style="box-sizing: border-box; width: 100%; min-width: 0; height: 40px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--field); color: var(--ink); font-family: var(--font-sans); font-size: 14px; line-height: 20px">
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 6px; min-width: 0">
+      <span class="caption-strong" style="color: var(--ink-faint)">Date with calendar icon</span>
+      <label for="ff-date" class="label">Paid date</label>
+      <span style="position: relative; display: flex">
+        <input id="ff-date" type="text" value="20/10/2026" placeholder="dd/mm/yyyy" style="box-sizing: border-box; width: 100%; min-width: 0; height: 40px; padding: 0 40px 0 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--field); color: var(--ink); font-family: var(--font-sans); font-size: 14px; line-height: 20px">
+        <span aria-hidden="true" style="position: absolute; top: 10px; right: 12px; width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; color: var(--ink-muted); pointer-events: none"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14v15H5zM5 9h14M9 3v4M15 3v4"></path></svg></span>
+      </span>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 6px; min-width: 0">
+      <span class="caption-strong" style="color: var(--ink-faint)">Read-only</span>
+      <label for="ff-by" class="label">Given by</label>
+      <input id="ff-by" type="text" value="admin.ad (you)" readonly style="box-sizing: border-box; width: 100%; min-width: 0; height: 40px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--subtle); color: var(--ink); font-family: var(--font-sans); font-size: 14px; line-height: 20px">
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 6px; min-width: 0; grid-column: span 2">
+      <span class="caption-strong" style="color: var(--ink-faint)">Inline button (markup only; no approved page uses it)</span>
+      <label for="ff-email" class="label">Email</label>
+      <span style="display: flex; align-items: stretch; gap: 8px">
+        <input id="ff-email" type="text" value="somchai@example.com" placeholder="name@example.com" style="box-sizing: border-box; flex: 1 1 auto; width: 100%; min-width: 0; height: 40px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--field); color: var(--ink); font-family: var(--font-sans); font-size: 14px; line-height: 20px">
+        <button type="button" style="height: 40px; flex: 0 0 auto; padding: 0 16px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-raised); color: var(--ink); font-family: var(--font-sans); font-size: 14px; line-height: 20px; font-weight: 500; white-space: nowrap; cursor: pointer">Send code</button>
+      </span>
+    </div>
+
+  </div>
+</div>

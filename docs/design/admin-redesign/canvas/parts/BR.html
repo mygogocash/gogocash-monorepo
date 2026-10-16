@@ -1,0 +1,710 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Brands</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F4F6F5}
+button,input,select{font:inherit}
+:focus-visible{outline:2px solid #00805F;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 100vh; display: flex; flex-wrap: wrap; align-items: stretch; background: #F4F6F5; font-family: 'DM Sans', system-ui, sans-serif; color: #1F2421; font-size: 14px; line-height: 20px; font-variant-numeric: tabular-nums">
+<!--@SHELL-->
+  <main style="position: relative; flex: 999 1 560px; min-width: 0; margin: 8px; background: #FFFFFF; border: 1px solid #E6EAE8; border-radius: 14px; display: flex; flex-direction: column; overflow: clip">
+<!--@HEADER-->
+    <div style="flex: 1 1 auto; padding: 20px 24px 48px; display: flex; flex-direction: column; gap: 20px; box-sizing: border-box">
+      <div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid #E6EAE8">
+        <span aria-hidden="true" style="width: 40px; height: 40px; flex: 0 0 40px; box-sizing: border-box; border: 1px solid {{hd.tileLine}}; border-radius: 10px; background: {{hd.tileBg}}; color: {{hd.tileFg}}; display: flex; align-items: center; justify-content: center; font-weight: 700">
+          <sc-if value="{{hd.isIcon}}" hint-placeholder-val="{{true}}">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="{{hd.icon}}"></path></svg>
+          </sc-if>
+          <sc-if value="{{hd.isLetter}}" hint-placeholder-val="{{false}}">
+            <span>{{hd.letter}}</span>
+          </sc-if>
+        </span>
+        <div style="flex: 1 1 360px; display: flex; flex-direction: column; gap: 2px; min-width: 0">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+            <h1 style="margin: 0; font-size: 28px; line-height: 36px; font-weight: 700">{{hd.title}}</h1>
+            <sc-for list="{{hd.pills}}" as="hp" hint-placeholder-count="1">
+              <span style="font-size: 12px; line-height: 16px; font-weight: 500; border-radius: 999px; padding: 2px 8px; background: {{hp.bg}}; color: {{hp.fg}}">{{hp.text}}</span>
+            </sc-for>
+            <span style="font-size: 12px; line-height: 16px; color: #56605C; border: 1px dashed #C9D1CD; border-radius: 999px; padding: 2px 10px">Sample data</span>
+          </div>
+          <span style="color: #56605C">{{hd.sub}}</span>
+        </div>
+        <sc-if value="{{hd.hasBtn}}" hint-placeholder-val="{{false}}">
+          <button type="button" onClick="{{hd.pick}}" style="height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 16px; border: 1px solid #00805F; border-radius: 8px; background: #00805F; color: #FFFFFF; font-weight: 500; cursor: pointer">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+            {{hd.btn}}
+          </button>
+        </sc-if>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 24px; max-width: 1040px">
+<!--@BLOCKS-->
+      </div>
+    </div>
+    <div role="status" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap">{{barAnnounce}}</div>
+    <sc-if value="{{hasSaveBar}}" hint-placeholder-val="{{false}}">
+      <div style="position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 24px; border-top: 1px solid #E6EAE8; background: #FFFFFF">
+        <span aria-hidden="true" style="flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column">
+          <span style="font-weight: 500; color: {{bar.fg}}">{{bar.title}}</span>
+          <span style="font-size: 12px; line-height: 16px; color: #626C67">{{bar.sub}}</span>
+        </span>
+        <button type="button" disabled="{{bar.disabled2}}" onClick="{{bar.pick2}}" style="height: 40px; padding: 0 16px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; color: {{bar.fg2}}; font-weight: 500; cursor: {{bar.cursor2}}">{{bar.btn2}}</button>
+        <button type="button" disabled="{{bar.disabled}}" onClick="{{bar.pick}}" style="height: 40px; padding: 0 16px; border: 1px solid {{bar.bg}}; border-radius: 8px; background: {{bar.bg}}; color: #FFFFFF; font-weight: 500; cursor: {{bar.cursor}}">{{bar.btn}}</button>
+      </div>
+    </sc-if>
+    <div role="status">
+    <sc-if value="{{toastOpen}}" hint-placeholder-val="{{false}}">
+      <div style="position: fixed; right: 24px; bottom: {{toast.bottom}}; display: flex; align-items: flex-start; gap: 12px; width: 420px; max-width: calc(100% - 48px); box-sizing: border-box; padding: 14px 10px 14px 16px; border: 1px solid #E6EAE8; border-radius: 12px; background: #FFFFFF; box-shadow: 0 12px 32px rgba(31, 36, 33, 0.16)">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#00805F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: 0 0 20px; margin-top: 2px"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8.5 12.5l2.5 2.5 4.5-5"></path></svg>
+        <span style="flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+          <span style="font-weight: 700">{{toast.title}}</span>
+          <span style="font-size: 12px; line-height: 16px; color: #626C67">{{toast.text}}</span>
+        </span>
+        <button type="button" aria-label="Close message" title="Close message" onClick="{{toast.close}}" style="width: 28px; height: 28px; flex: 0 0 28px; border: 0; border-radius: 6px; background: transparent; color: #56605C; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg>
+        </button>
+      </div>
+    </sc-if>
+    </div>
+    <sc-if value="{{panelOpen}}" hint-placeholder-val="{{false}}">
+      <aside aria-labelledby="panel-title" style="position: absolute; top: 0; right: 0; bottom: 0; width: 460px; max-width: 100%; background: #FFFFFF; border-left: 1px solid #E6EAE8; box-shadow: -12px 0 32px rgba(31, 36, 33, 0.10); display: flex; flex-direction: column; box-sizing: border-box">
+        <div style="display: flex; align-items: flex-start; gap: 12px; padding: 16px 20px; border-bottom: 1px solid #E6EAE8">
+          <div style="flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+              <h2 id="panel-title" style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 700">{{panel.title}}</h2>
+              <span style="font-size: 12px; line-height: 16px; font-weight: 500; border-radius: 999px; padding: 2px 8px; background: {{panel.pillBg}}; color: {{panel.pillFg}}">{{panel.pill}}</span>
+            </div>
+            <span style="font-size: 12px; line-height: 16px; color: #626C67">{{panel.sub}}</span>
+          </div>
+          <button type="button" aria-label="Close programme" title="Close programme" onClick="{{panel.close}}" style="width: 36px; height: 36px; flex: 0 0 36px; border: 0; border-radius: 8px; background: transparent; color: #56605C; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg>
+          </button>
+        </div>
+        <div style="flex: 1 1 auto; overflow-y: auto; padding: 16px 20px 24px; display: flex; flex-direction: column; gap: 16px">
+<!--@PANELBLOCKS-->
+        </div>
+      </aside>
+    </sc-if>
+    <sc-if value="{{offOpen}}" hint-placeholder-val="{{false}}">
+      <div style="position: absolute; inset: 0; background: rgba(31, 36, 33, 0.55); display: flex; align-items: flex-start; justify-content: center; padding: 120px 16px; box-sizing: border-box">
+        <div role="dialog" aria-modal="true" aria-labelledby="off-title" style="width: 520px; max-width: 100%; background: #FFFFFF; border-radius: 14px; box-shadow: 0 24px 64px rgba(31, 36, 33, 0.25); display: flex; flex-direction: column; overflow: hidden">
+          <div style="display: flex; align-items: flex-start; gap: 12px; padding: 16px 16px 12px 20px">
+            <h2 id="off-title" style="flex: 1 1 auto; margin: 0; font-size: 20px; line-height: 28px; font-weight: 700">{{off.title}}</h2>
+            <button type="button" aria-label="Close" title="Close" onClick="{{off.close}}" style="width: 36px; height: 36px; flex: 0 0 36px; border: 0; border-radius: 8px; background: transparent; color: #56605C; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg>
+            </button>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 14px; padding: 0 20px 20px">
+            <ul style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px">
+              <sc-for list="{{off.points}}" as="pt" hint-placeholder-count="3">
+                <li>{{pt}}</li>
+              </sc-for>
+            </ul>
+            <label style="display: flex; flex-direction: column; gap: 6px">
+              <span style="font-weight: 500">Reason</span>
+              <textarea rows="3" maxlength="300" value="{{off.reason}}" onChange="{{off.change}}" placeholder="e.g. Partner paused the programme until 01/11/2026" style="padding: 10px 12px; border: 1px solid #C9D1CD; border-radius: 8px; resize: vertical; color: #1F2421; font: inherit"></textarea>
+              <span style="font-size: 12px; line-height: 16px; color: #626C67">{{off.recorded}}</span>
+            </label>
+          </div>
+          <div style="display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid #E6EAE8">
+            <button type="button" onClick="{{off.close}}" style="height: 40px; padding: 0 16px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; color: #1F2421; font-weight: 500; cursor: pointer">Cancel</button>
+            <button type="button" disabled="{{off.disabled}}" onClick="{{off.confirm}}" style="height: 40px; padding: 0 16px; border: 1px solid {{off.bg}}; border-radius: 8px; background: {{off.bg}}; color: #FFFFFF; font-weight: 500; cursor: {{off.cursor}}">Switch off brand</button>
+          </div>
+        </div>
+      </div>
+    </sc-if>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"startView":{"editor":"enum","options":["list","brand","review","off","edit","create"],"default":"list","section":"View"},"$preview":{"width":1440,"height":1662}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = Object.assign({ section: 'brands', navSection: 'brands', open: {}, delText: '' }, this.initial(props && props.startView));
+  }
+
+  componentDidUpdate(prevProps) {
+    if (prevProps.startView !== this.props.startView && this.props.startView) {
+      this.setState(this.initial(this.props.startView));
+    }
+  }
+
+  // Boards: the list; Shopee TH's brand page; a programme waiting for review; switching the brand off;
+  // editing the main link programme (two unsaved changes); creating a brand.
+  initial(view) {
+    const base = { view: view || 'list', navItem: view === 'create' ? 'Create brand' : 'Brands', country: 'TH', filter: 'all', ptab: 'TH', mainTH: 'cps',
+      panel: '', allow: '', reviewReason: '', decided: {}, offOpen: false, offReason: '', brandOff: false, toast: null, extraLog: [],
+      liveOn: true, cashMode: 'Auto · 30% fee', capOn: true, cap: '500.00', allTypes: false, upsizeOn: true, upRate: '6.00', trackMode: 'Auto', termsMode: 'Template', saved: null };
+    if (view === 'review') return Object.assign(base, { view: 'brand', panel: 'mall' });
+    if (view === 'off') return Object.assign(base, { view: 'brand', offOpen: true, offReason: 'Partner contract paused until 01/11/2026' });
+    if (view === 'edit') return Object.assign(base, { cap: '600.00', upRate: '8.00' });
+    return base;
+  }
+
+  renderVals() {
+    const self = this;
+    const st = this.state;
+    const goTo = function () { return function () {}; };
+//@COMMON
+
+    // Brands (owner 2026-10-15): one brand per shop, with programmes (partner tracking links) per country.
+    // Members see the main link's rate after GoGoCash's 30% fee. Sample data only.
+    const NOW = '15/10/2026 · 09:30';
+    const ME = 'admin.ad (you)';
+    const set = function (o) { return function () { self.setState(o); }; };
+    const go = function (v, o) { return set(Object.assign({ view: v, navItem: v === 'create' ? 'Create brand' : 'Brands', panel: '', offOpen: false, toast: null }, o || {})); };
+    const NEUTRAL = { bg: '#F4F6F5', fg: '#56605C' };
+    const BLUE = { bg: '#E8EFFC', fg: '#2457C5' };
+    const RED = { bg: '#FDE8E1', fg: '#B42318' };
+    const TILE = { info: ['#E8EFFC', '#2457C5'], violet: ['#F1ECFB', '#5B3FA8'], gold: ['#FBF3D5', '#7A5B00'], plus: ['#FDE7F1', '#A3195B'], green: ['#E7F6F0', '#006B52'], amber: ['#FDF1E4', '#A35300'] };
+    const TAGS = { W: ['Worldwide', NEUTRAL], T: ['Top brand', LOOK.gold], P: ['Platform', NEUTRAL] };
+    const initials = function (name) { return name.replace(/[^A-Za-z0-9 ]/g, '').split(' ').filter(function (w) { return w && ['TH', 'SG', 'MY', 'ID', 'PH', 'VN'].indexOf(w) < 0; }).slice(0, 2).map(function (w) { return w[0]; }).join('').toUpperCase(); };
+    const logoCell = function (name, sub, tile, tags) {
+      const t = TILE[tile] || TILE.green;
+      return Object.assign(T(name), { isText: false, isLogo: true, logoText: initials(name), logoBg: t[0], logoFg: t[1], logoSub: sub,
+        hasLogoTags: !!tags, logoTags: (tags || '').split('').map(function (k) { return { text: TAGS[k][0], bg: TAGS[k][1].bg, fg: TAGS[k][1].fg }; }) });
+    };
+
+    // ---------- List: Thailand brands, last updated first ----------
+    const COUNTRIES = [['TH', 'Thailand', 128], ['SG', 'Singapore', 41], ['MY', 'Malaysia', 37], ['ID', 'Indonesia', 22], ['PH', 'Philippines', 18], ['VN', 'Vietnam', 15], ['WW', 'Worldwide', 9]];
+    // [updated date, time, by, name, category, tile, tags, programmes, partners, foot, main link [name, id] or null, customers see, max cap, status, flags]
+    // flags: n = no main link, w = waiting for review, h = hidden by partner, x = cashback not allowed, i = inactive
+    const LIST = [
+      ['15/10/2026', '08:55', 'admin.ad', 'Banana IT', 'Electronics', 'gold', '', 1, 'AccessTrade', '', ['Banana IT - CPS', '2318'], '5.00%', '', 'live', ''],
+      ['14/10/2026', '17:30', 'nok.s', 'Lazada TH', 'Marketplace', 'info', 'P', 2, 'Involve Asia, AccessTrade', '', null, '', '', 'live', 'n'],
+      ['14/10/2026', '11:12', 'ploy.k', 'Bata TH', 'Fashion', 'violet', '', 1, 'Optimise', '', ['Bata TH - CPS', '77104'], '2.50%', '', 'off', 'i'],
+      ['13/10/2026', '10:20', 'ploy.k', 'Shopee TH', 'Marketplace', 'amber', 'TP', 7, 'Involve Asia, AccessTrade, Optimise', '*1 waiting for review', ['Shopee TH - CPS', '5031'], 'Up to 4.00%', 'max 500.00 THB', 'live', 'whx'],
+      ['12/10/2026', '14:05', 'nok.s', 'Adidas', 'Fashion', 'info', '', 1, 'Involve Asia', '', ['Adidas TH - CPS', '6021'], '4.00%', 'max 500.00 THB', 'live', ''],
+      ['11/10/2026', '16:40', 'partner sync', 'Watsons TH', 'Health and beauty', 'plus', '', 2, 'Impact', '*1 hidden by partner', ['Watsons TH - CPS', '15520'], '2.50%', '', 'live', 'h'],
+      ['10/10/2026', '09:40', 'ploy.k', 'Agoda', 'Travel', 'violet', 'W', 2, 'Involve Asia, Optimise', '', ['Agoda - Hotels', '4120'], '3.50%', '', 'live', ''],
+      ['09/10/2026', '13:25', 'nok.s', 'Trip.com', 'Travel', 'info', 'W', 1, 'Involve Asia', '*1 waiting for review', null, '', '', 'off', 'nwi'],
+      ['08/10/2026', '16:22', 'ploy.k', 'AirAsia', 'Travel', 'plus', '', 1, 'Involve Asia', '', ['AirAsia TH - Flights', '4471'], '6.00%', 'max 300.00 THB', 'live', ''],
+      ['07/10/2026', '10:05', 'admin.ad', 'Klook', 'Travel', 'green', 'W', 1, 'Involve Asia', '', ['Klook - Activities', '3877'], '3.00%', '', 'live', '']
+    ];
+    // More sample brands per state, so every frame filter fills its list (deterministic).
+    const pad = function (n) { return (n < 10 ? '0' : '') + n; };
+    const more = function (flag, names, cat) {
+      return names.map(function (nm, i) {
+        const day = 6 - i;
+        const d = day > 0 ? pad(day) + '/10/2026' : pad(30 + day) + '/09/2026';
+        const by = ['ploy.k', 'nok.s', 'admin.ad'][i % 3];
+        const two = (flag === 'w' && i < 2) || (flag === 'h' && i === 0);
+        const foot = { w: '*' + (two ? 2 : 1) + ' waiting for review', h: '*' + (two ? 2 : 1) + ' hidden by partner', x: '*1 cashback not allowed', n: '', i: '' }[flag];
+        return [d, pad(9 + (i * 5) % 9) + ':' + pad((i * 17) % 60), flag === 'h' ? 'partner sync' : by, nm, cat[i % cat.length], ['info', 'violet', 'gold', 'plus', 'green', 'amber'][i % 6], '',
+          flag === 'i' ? 1 : (two ? 3 : 2), ['Involve Asia, Optimise', 'Involve Asia, AccessTrade', 'AccessTrade, Impact'][i % 3], foot,
+          flag === 'n' ? null : [nm + ' - CPS', String(6100 + i * 37)], flag === 'n' ? '' : (2 + (i % 4) * 0.75).toFixed(2) + '%', '', flag === 'i' ? 'off' : 'live', flag];
+      });
+    };
+    const POOL = LIST.concat(
+      more('n', ['Big C', 'JD Central'], ['Department store', 'Marketplace']),
+      more('w', ['Boots TH', 'Uniqlo TH', 'Pomelo', 'Lotus\'s', 'Grab'], ['Health and beauty', 'Fashion', 'Fashion', 'Grocery', 'Food delivery']),
+      more('h', ['Sephora TH', 'Tops Online', 'Robinson'], ['Health and beauty', 'Grocery', 'Department store']),
+      more('x', ['Foodpanda', 'Makro'], ['Food delivery', 'Grocery']),
+      more('i', ['Power Buy', 'B2S', 'OfficeMate', 'Index Living Mall', 'Beautrium', 'Konvy', 'Decathlon TH', 'Eveandboy'], ['Electronics', 'Books', 'Office', 'Home and living', 'Health and beauty', 'Health and beauty', 'Sports', 'Health and beauty']),
+      [
+        ['05/10/2026', '10:30', 'admin.ad', 'Booking.com', 'Travel', 'info', 'W', 2, 'Involve Asia, Optimise', '', ['Booking.com - CPS', '6210'], '3.00%', '', 'live', ''],
+        ['04/10/2026', '15:10', 'nok.s', 'Expedia', 'Travel', 'violet', 'W', 1, 'AccessTrade', '*1 hidden by partner', ['Expedia - CPS', '6233'], '4.50%', '', 'live', 'h'],
+        ['03/10/2026', '12:45', 'ploy.k', 'Traveloka', 'Travel', 'plus', 'W', 1, 'Involve Asia', '*1 cashback not allowed', ['Traveloka - Flights', '6360'], '4.00%', '', 'live', 'x'],
+        ['02/10/2026', '09:05', 'admin.ad', 'Airbnb', 'Travel', 'gold', 'W', 1, 'Involve Asia', '', ['Airbnb - Stays', '6302'], '2.50%', 'max 300.00 THB', 'live', ''],
+        ['01/10/2026', '18:20', 'nok.s', 'Trivago', 'Travel', 'green', 'W', 1, 'Optimise', '', ['Trivago - Hotels', '6344'], '1.80%', '', 'live', ''],
+        ['30/09/2026', '11:00', 'ploy.k', 'Hotels.com', 'Travel', 'info', 'W', 1, 'AccessTrade', '', ['Hotels.com - CPS', '6391'], '2.00%', '', 'live', '']
+      ]
+    );
+    const FRAMES = {
+      all: { label: 'All brands', flag: '', total: 128 },
+      n: { label: 'No main link', flag: 'n', total: 4, sub: 'pick a live programme', color: '#A35300', unit: ['brand', 'brands'] },
+      w: { label: 'Waiting for review', flag: 'w', total: 7, sub: '9 programmes to approve', color: '#2457C5', unit: ['brand', 'brands'] },
+      h: { label: 'Hidden by partner', flag: 'h', total: 5, sub: '6 programmes turned off', color: '#C77700', unit: ['brand', 'brands'] },
+      x: { label: 'Cashback not allowed', flag: 'x', total: 3, sub: 'partner\'s rule · can\'t go live', color: '#B42318', unit: ['brand', 'brands'] },
+      i: { label: 'Inactive', flag: 'i', total: 10, sub: 'members don\'t see them', color: '#8E9994', unit: ['brand', 'brands'] }
+    };
+    const fkey = FRAMES[st.filter] ? st.filter : 'all';
+    const countryTabs = mk('isTabs', { tabsLabel: 'Country', tabs: COUNTRIES.map(function (c) {
+      const on = c[0] === st.country;
+      return { label: c[1], count: String(c[2]), on: on ? 'true' : 'false', line: on ? accent : 'transparent', fg: on ? '#1F2421' : '#56605C', weight: on ? 700 : 500, pick: set({ country: c[0] }) };
+    }) });
+    // Each country tab shows its own country. Totals scale from Thailand's sample (128 brands) and round to whole numbers,
+    // with the parts kept to their totals; rows come from the same pool with " TH" renamed to the country code; Worldwide
+    // shows the brands tagged W.
+    const cty = COUNTRIES.filter(function (c) { return c[0] === st.country; })[0] || COUNTRIES[0];
+    const cCode = cty[0];
+    const cName = cty[1];
+    const cTotal = cty[2];
+    const share = cTotal / FRAMES.all.total;
+    const scaled = function (n) { return Math.max(1, Math.round(n * share)); };
+    // Thailand-only shops never show in another country's tab.
+    const TH_ONLY = ['Banana IT', 'Big C', 'JD Central', 'Lotus\'s', 'Tops Online', 'Robinson', 'Makro', 'Power Buy', 'B2S', 'OfficeMate', 'Index Living Mall', 'Beautrium', 'Konvy', 'Eveandboy', 'Central Online'];
+    const poolOf = function () {
+      if (cCode === 'WW') return POOL.filter(function (r) { return r[6].indexOf('W') >= 0; });
+      if (cCode === 'TH') return POOL;
+      return POOL.filter(function (r) { return TH_ONLY.indexOf(r[3]) < 0 && (r[3] !== 'Shopee TH' || cCode === 'SG'); })
+        .map(function (r) { return r[3] === 'Shopee TH' ? r.slice(0, 7).concat([1, 'Involve Asia', '', r[10], r[11], r[12], 'live', '']) : r; });
+    };
+    const CPOOL = poolOf();
+    const allRows = CPOOL.slice(0, Math.min(10, cTotal));
+    // A frame never says fewer than the rows its tab already shows, nor more than the sample has.
+    const FTOT = {};
+    ['n', 'w', 'h', 'x', 'i'].forEach(function (k) {
+      const has = function (r) { return r[14].indexOf(k) >= 0; };
+      FTOT[k] = Math.min(Math.max(scaled(FRAMES[k].total), allRows.filter(has).length), CPOOL.filter(has).length);
+    });
+    const liveN = cTotal - FTOT.i;
+    const pctOf = function (n, t) { return ((n / t) * 100).toFixed(2) + '%'; };
+    const counted = function (n, one, many) { return n + ' ' + (n === 1 ? one : many); };
+    const localName = function (text) { return cCode === 'TH' || cCode === 'WW' ? text : text.replace(/\bTH\b/g, cCode); };
+    const CCY = { SG: 'SGD', MY: 'MYR', ID: 'IDR', PH: 'PHP', VN: 'VND', WW: 'USD' };
+    // Sample rates to show a THB max cap in the local currency (rounded so the sample reads like a real setting).
+    const PER_THB = { SG: 1 / 25, MY: 1 / 7.5, ID: 476, PH: 1.6, VN: 770, WW: 1 / 34 };
+    const ID_OFFSET = { SG: 10000, MY: 20000, ID: 30000, PH: 40000, VN: 50000, WW: 0 };
+    const localCap = function (t) {
+      const m = /^max ([\d,]+\.\d{2}) THB$/.exec(t || '');
+      if (!m || cCode === 'TH') return t;
+      const v = Number(m[1].replace(/,/g, '')) * PER_THB[cCode];
+      const r = v >= 10000 ? Math.round(v / 1000) * 1000 : Math.round(v);
+      return 'max ' + r.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ' + CCY[cCode];
+    };
+    const localRow = function (r) {
+      const x = r.slice();
+      x[3] = localName(r[3]);
+      if (r[3] === 'Shopee TH' && cCode === 'SG') {
+        // The brand page's Singapore programme.
+        x[10] = ['Shopee SG - CPS', '5044']; x[11] = '3.20%'; x[12] = 'max 30.00 SGD';
+        return x;
+      }
+      if (r[10]) x[10] = [localName(r[10][0]), String(Number(r[10][1]) + (ID_OFFSET[cCode] || 0))];
+      x[12] = localCap(r[12]);
+      return x;
+    };
+    const capText = function (t) { return t ? t.charAt(0).toUpperCase() + t.slice(1) : t; };
+    const WORD = { w: 'waiting for review', h: 'hidden by partner', x: 'cashback not allowed' };
+    // A programme foot names its own reason in the filter that shows it; All and No main link keep the row's own foot.
+    const footOf = function (r, k) {
+      if (!WORD[k]) return r[9];
+      const own = /^\*(\d+) (.+)$/.exec(r[9] || '');
+      return '*' + (own && own[2] === WORD[k] ? own[1] : '1') + ' ' + WORD[k];
+    };
+    const footN = function (text) { const m = /^\*(\d+)/.exec(text || ''); return m ? Number(m[1]) : 0; };
+    const rowsFor = function (k) {
+      const pool = CPOOL;
+      const want = FRAMES[k].flag;
+      const cap = k === 'all' ? Math.min(10, cTotal) : FTOT[k];
+      return pool.filter(function (r) { return !want || r[14].indexOf(want) >= 0; }).slice(0, cap).map(localRow);
+    };
+    const progsOf = function (k) { return rowsFor(k).reduce(function (sum, r) { return sum + footN(footOf(r, k)); }, 0); };
+    // Programme parts: waiting and hidden come from the same rows the frame filters show, so the two views agree.
+    const progN = Math.round(164 * share);
+    const waitN = progsOf('w');
+    const holdN = progsOf('h');
+    const offN = Math.round(7 * share);
+    const liveProgN = progN - waitN - holdN - offN;
+    const brandFrames = mk('isShare', {
+      totals: [
+        { label: 'Brands in ' + cName, value: String(cTotal), unit: 'brands', sub: liveN + ' live · ' + FTOT.i + ' inactive · ' + FTOT.n + ' without a main link', barLabel: 'Live ' + liveN + ', inactive ' + FTOT.i,
+          segments: [{ width: pctOf(liveN, cTotal), color: accent }, { width: pctOf(FTOT.i, cTotal), color: '#8E9994' }] },
+        { label: 'Programmes in ' + cName, value: String(progN), unit: 'programmes',
+          sub: [[liveProgN, 'live'], [waitN, 'waiting'], [holdN, 'hidden by partner'], [offN, 'off']].filter(function (p) { return p[0] > 0; }).map(function (p) { return p[0] + ' ' + p[1]; }).join(' · '),
+          barLabel: [['Live', liveProgN], ['waiting for review', waitN], ['hidden by partner', holdN], ['off', offN]].filter(function (p) { return p[1] > 0; }).map(function (p) { return p[0] + ' ' + p[1]; }).join(', '),
+          segments: [[liveProgN, accent], [waitN, '#2457C5'], [holdN, '#C77700'], [offN, '#8E9994']].filter(function (p) { return p[0] > 0; }).map(function (p) { return { width: pctOf(p[0], progN), color: p[1] }; }) }
+      ],
+      typeCols: 'repeat(auto-fit, minmax(200px, 1fr))',
+      types: ['n', 'w', 'h', 'x'].map(function (k) {
+        const f = FRAMES[k];
+        const on = fkey === k;
+        const n = FTOT[k];
+        const sub = k === 'w' ? counted(progsOf('w'), 'programme', 'programmes') + ' to approve'
+          : k === 'h' ? counted(progsOf('h'), 'programme', 'programmes') + ' turned off' : f.sub;
+        return { label: f.label, color: f.color, pct: '', value: String(n), unit: f.unit[n === 1 ? 0 : 1], sub: sub,
+          pressed: on ? 'true' : 'false', aria: on ? 'Show all brands' : 'Show only brands: ' + f.label.toLowerCase(),
+          line: on ? accent : '#E6EAE8', bg: on ? '#F3FBF8' : '#FFFFFF', ring: on ? '0 0 0 1px ' + accent : 'none', pick: set({ filter: on ? 'all' : k }) };
+      })
+    });
+    const shownTotal = fkey === 'all' ? cTotal : FTOT[fkey];
+    const listRows = rowsFor(fkey);
+    const SHOPEE_MAIN = { cps: ['Shopee TH - CPS', '5031', 'Up to 4.00%', 'max 500.00 THB'], app: ['Shopee TH - App', '5240', '3.50%', 'max 300.00 THB'] };
+    const shopeeNow = function (r) {
+      if (r[3] !== 'Shopee TH') return r;
+      const x = r.slice();
+      const m = SHOPEE_MAIN[st.mainTH] || SHOPEE_MAIN.cps;
+      x[10] = [m[0], m[1]]; x[11] = m[2]; x[12] = m[3];
+      if (st.decided && st.decided.mall) { x[14] = x[14].replace('w', ''); x[9] = ''; }
+      if (st.brandOff) { x[13] = 'off'; x[14] = x[14] + 'i'; x[2] = 'admin.ad'; }
+      return x;
+    };
+    const brandRow = function (r0) {
+      const r = shopeeNow(r0);
+      const isShopee = r[3] === 'Shopee TH' || r[3] === 'Shopee SG';
+      const waits = r[14].indexOf('w') >= 0 || r[14].indexOf('n') >= 0;
+      const foot = footOf(r, fkey);
+      const progs = Object.assign(T(r[7] + (r[7] === 1 ? ' programme' : ' programmes'), { sub: r[8] }), foot ? { hasFoot: true, foot: foot } : {});
+      const main = r[10] ? Object.assign(T(r[10][0], { sub: r[8].split(', ')[0] }), { hasId: true, id: r[10][1], idCopyLabel: 'Copy offer ID ' + r[10][1] })
+        : P('Not chosen yet', LOOK.pending, r[7] > 1 ? 'Pick one of ' + r[7] + ' programmes' : 'No live programme yet');
+      const rate = r[11] ? T(r[11], { strong: r[13] === 'live', muted: r[13] !== 'live', sub: r[13] === 'live' ? capText(r[12]) : 'Hidden from members' }) : T('—', { muted: true });
+      const status = r[13] === 'live' ? P('Live', LOOK.approved) : P('Inactive', NEUTRAL, r[14].indexOf('w') >= 0 ? 'No live programme' : 'Switched off by ' + r[2]);
+      return row([Object.assign(T(r[0]), { hasSub: true, sub: r[1] + ' · ' + r[2] }), logoCell(r[3], r[4], r[5], r[6]), progs, main, rate, status,
+        Object.assign(Bt(waits ? 'Review' : 'Open', waits), { pick: isShopee ? go('brand', { ptab: r[3] === 'Shopee SG' ? 'SG' : 'TH' }) : noop })]);
+    };
+    const brandList = pager(filtered(table('Brands', listRows.length + ' of ' + shownTotal, '980px', '96px minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) 104px 116px 76px',
+      ['Updated', 'Brand', 'Programmes', 'Main link', 'Customers see', 'Status', ''], listRows.map(brandRow),
+      { desc: (fkey === 'all' ? cName + ' brands' : FRAMES[fkey].label + ' in ' + cName) + ', last updated first. Customers see the main link\'s rate after the 30% fee.' }),
+      'brands', 'Brand, programme or offer ID', [['Status', fkey === 'all' ? 'All statuses' : FRAMES[fkey].label], ['Partner', 'All partners'], ['Category', 'All categories']], true),
+      'Showing 1 to ' + listRows.length + ' of ' + shownTotal + (shownTotal === 1 ? ' result' : ' results'), 'of ' + Math.ceil(shownTotal / 10), '10');
+
+    // ---------- Brand page: Shopee TH ----------
+    const PSTATE = {
+      live: ['Live', LOOK.approved, ''], review: ['Waiting for review', BLUE, 'Added 12/10/2026'], inactive: ['Inactive', NEUTRAL, 'Switched off'],
+      hidden: ['Hidden by partner', LOOK.pending, 'Since 08/10/2026'], notallowed: ['Cashback not allowed', RED, 'Partner\'s rule'],
+      approved: ['Inactive', NEUTRAL, 'Approved · not switched on'], rejected: ['Rejected', RED, '']
+    };
+    const SAVED = st.saved || { cap: '500.00', upRate: '6.00', capOn: true, allTypes: false, upsizeOn: true, liveOn: true, cashMode: 'Auto · 30% fee', trackMode: 'Auto', termsMode: 'Template' };
+    const PROGS = [
+      { key: 'cps', name: 'Shopee TH - CPS', partner: 'Involve Asia', id: '5031', c: 'TH', state: SAVED.liveOn ? 'live' : 'inactive', rate: 'Up to 4.00%', partnerRate: 'up to 5.71%', cap: SAVED.capOn ? 'max ' + Number(SAVED.cap).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' THB' : 'no max cap', days: [30, 45] },
+      { key: 'app', name: 'Shopee TH - App', partner: 'Involve Asia', id: '5240', c: 'TH', state: 'live', rate: '3.50%', partnerRate: '5.00%', cap: 'max 300.00 THB', days: [30, 45] },
+      { key: 'mall', name: 'Shopee TH - Mall', partner: 'AccessTrade', id: '3301', c: 'TH', state: 'review', rate: '5.60%', partnerRate: '8.00%', cap: 'no max cap', days: [30, 30] },
+      { key: 'kol', name: 'Shopee TH - KOL', partner: 'Involve Asia', id: '5188', c: 'TH', state: 'inactive', rate: '12.69%', partnerRate: '18.13%', cap: 'no max cap', days: [30, 45] },
+      { key: 'new', name: 'Shopee TH NEW', partner: 'Involve Asia', id: '5302', c: 'TH', state: 'hidden', rate: '5.49%', partnerRate: '7.84%', cap: 'no max cap', days: [30, 45] },
+      { key: 'coupon', name: 'Shopee TH - Coupons', partner: 'Optimise', id: '90117', c: 'TH', state: 'notallowed', rate: '1.40%', partnerRate: '2.00%', cap: 'no max cap', days: [45, 60] },
+      { key: 'sg', name: 'Shopee SG - CPS', partner: 'Involve Asia', id: '5044', c: 'SG', state: 'live', rate: '3.20%', partnerRate: '4.57%', cap: 'max 30.00 SGD', days: [30, 45] }
+    ];
+    const decided = st.decided || {};
+    const stateOf = function (p) { return decided[p.key] ? decided[p.key].state : p.state; };
+    const isMain = function (p) { return stateOf(p) === 'live' && (p.c === 'SG' ? p.key === 'sg' : p.key === st.mainTH); };
+    const mainTH = PROGS.filter(function (p) { return p.key === st.mainTH; })[0];
+    const makeMain = function (p) {
+      return function () {
+        const was = mainTH.name;
+        self.setState({ mainTH: p.key, extraLog: [[ME, NOW, 'Made ' + p.name + ' the main link in Thailand (was ' + was + ')']].concat(st.extraLog || []),
+          toast: { title: p.name + ' is the main link', text: (st.brandOff ? 'Members see it when Shopee TH is switched on. ' : 'Thailand customers now see ' + p.rate.charAt(0).toLowerCase() + p.rate.slice(1) + '. ') + 'Recorded as ' + ME + ' · ' + NOW + '.', bottom: '24px' } });
+      };
+    };
+    const ptab = st.ptab || 'TH';
+    const tabProgs = PROGS.filter(function (p) { return ptab === 'ALL' || p.c === ptab; });
+    const progTabs = mk('isTabs', { tabsLabel: 'Programmes by country', tabs: [['ALL', 'All countries', 7], ['TH', 'Thailand', 6], ['SG', 'Singapore', 1]].map(function (c) {
+      const on = c[0] === ptab;
+      return { label: c[1], count: String(c[2]), on: on ? 'true' : 'false', line: on ? accent : 'transparent', fg: on ? '#1F2421' : '#56605C', weight: on ? 700 : 500, pick: set({ ptab: c[0] }) };
+    }) });
+    const counts = {};
+    tabProgs.forEach(function (p) { const s = stateOf(p); counts[s] = (counts[s] || 0) + 1; });
+    const SEG = { live: accent, review: '#2457C5', hidden: '#C77700', inactive: '#8E9994', approved: '#8E9994', notallowed: '#B42318', rejected: '#B42318' };
+    const segOrder = ['live', 'review', 'hidden', 'inactive', 'approved', 'notallowed', 'rejected'];
+    const NAMES = { live: 'live', review: 'waiting', hidden: 'hidden by partner', inactive: 'inactive', approved: 'approved, off', notallowed: 'not allowed', rejected: 'rejected' };
+    const mainSG = PROGS[6];
+    const brandOff = !!st.brandOff;
+    const noMainTH = !isMain(mainTH);
+    const pageFrames = mk('isShare', {
+      totals: [
+        ptab === 'ALL'
+          ? { label: 'Customers see', value: brandOff || noMainTH ? 'Nothing' : mainTH.rate, unit: brandOff ? '' : 'in Thailand', sub: brandOff ? 'Brand switched off' : '3.20% in Singapore · from each country\'s main link', barLabel: 'Customers get 70% of the partner rate; GoGoCash keeps 30%',
+            segments: [{ width: '70%', color: accent }, { width: '30%', color: '#C9D1CD' }] }
+          : { label: (ptab === 'SG' ? 'Singapore' : 'Thailand') + ' customers see', value: brandOff || (ptab !== 'SG' && noMainTH) ? 'Nothing' : (ptab === 'SG' ? mainSG.rate : mainTH.rate), unit: '',
+            sub: brandOff ? 'Brand switched off' : ptab !== 'SG' && noMainTH ? 'No main link · pick a live programme' : 'partner pays ' + (ptab === 'SG' ? mainSG.partnerRate : mainTH.partnerRate) + ' · GoGoCash keeps 30% · ' + (ptab === 'SG' ? mainSG.cap : mainTH.cap),
+            barLabel: 'Customers get 70% of the partner rate; GoGoCash keeps 30%', segments: [{ width: '70%', color: accent }, { width: '30%', color: '#C9D1CD' }] },
+        { label: 'Programmes' + (ptab === 'ALL' ? '' : ' in ' + (ptab === 'SG' ? 'Singapore' : 'Thailand')), value: String(tabProgs.length), unit: tabProgs.length === 1 ? 'programme' : 'programmes',
+          sub: segOrder.filter(function (k) { return counts[k]; }).map(function (k) { return counts[k] + ' ' + NAMES[k]; }).join(' · '),
+          barLabel: segOrder.filter(function (k) { return counts[k]; }).map(function (k) { return NAMES[k] + ' ' + counts[k]; }).join(', '),
+          segments: segOrder.filter(function (k) { return counts[k]; }).map(function (k) { return { width: ((counts[k] / tabProgs.length) * 100).toFixed(2) + '%', color: SEG[k] }; }) }
+      ],
+      typeCols: 'repeat(auto-fit, minmax(180px, 1fr))', types: []
+    });
+    const openPanel = function (p) { return set({ panel: p.key, allow: '', reviewReason: '' }); };
+    const progRow = function (p) {
+      const s = stateOf(p);
+      const look = PSTATE[s];
+      const sub = s === 'rejected' ? decided[p.key].reason : look[2];
+      const status = Object.assign(P(look[0], look[1], sub), isMain(p) ? { hasTag: true, tag: 'Main link', tagBg: '#1F2421', tagFg: '#FFFFFF' } : {});
+      const canMain = s === 'live' && !isMain(p) && p.c === 'TH';
+      const action = s === 'review' ? Object.assign(Bt('Review', true), { pick: openPanel(p) })
+        : Object.assign(Bt('Open', false, canMain ? 'Make main link' : ''), { pick: p.key === 'cps' ? go('edit') : noop, pick2: canMain ? makeMain(p) : noop });
+      return row([
+        Object.assign(T(p.name, { strong: true, sub: p.partner }), { hasId: true, id: p.id, idCopyLabel: 'Copy offer ID ' + p.id }),
+        status,
+        T(p.rate, { strong: s === 'live', muted: s !== 'live', sub: p.cap.charAt(0).toUpperCase() + p.cap.slice(1) }),
+        T((p.days[0] + p.days[1]) + ' days', { sub: p.days[0] + ' to confirm · ' + p.days[1] + ' to pay' }),
+        T(p.c === 'SG' ? 'Singapore' : 'Thailand'),
+        action
+      ], st.panel === p.key ? '#F3FAF7' : '');
+    };
+    const progTable = filtered(table('Programmes', tabProgs.length + (tabProgs.length === 1 ? ' programme' : ' programmes'), '940px', 'minmax(0, 1.5fr) 160px 112px 160px 80px 196px',
+      ['Programme', 'Status', 'Customers see', 'Approval', 'Country', ''], tabProgs.map(progRow),
+      { desc: 'A programme is one partner\'s tracking link. Only a live programme whose partner allows cashback can be the main link.', action: 'Add programme' }),
+      'programmes', 'Programme name or offer ID', [['Status', 'All statuses'], ['Partner', 'All partners']], false);
+    const brandInfo = Object.assign(lines('Brand info', [{ items: [
+      ln('Name members see', 'Shopee'),
+      ln('Brand category', 'Marketplace'),
+      ln('Countries', 'Thailand, Singapore'),
+      ln('Top brand', 'Yes'),
+      ln('Platform brand', 'Yes'),
+      ln('Tags', 'Extra cashback'),
+      ln('Shop profile', 'shopee-th', { mono: true, copy: true, pill: 'Visible', look: LOOK.approved, span: true }),
+      ln('Brand ID', '66fa3c1e9b2d4a7f0c8e5d21', { mono: true, copy: true, span: true })
+    ], labelW: '136px' }], { desc: 'Top brand holds a top-brand spot in Thailand. Platform brand means a marketplace with shops inside.' }), { action: 'Edit', hasAction: true });
+    const media = mk('isForm', { title: 'Logo and cover', desc: 'GoGoCash keeps its own copy. Partner logos are never imported. WebP, PNG or JPG, up to 10 MB.', hasFormBtn: false, fields: [
+      field('Square logo', '', { flex: '1 1 300px', caption: 'Brand cards across the app · at least 144 × 144 px', upload: { name: 'shopee-th-square.webp', meta: '512 × 512 px · 38 KB · 02/10/2026', text: 'S', bg: TILE.amber[0], fg: TILE.amber[1] } }),
+      field('Circle logo (optional)', '', { flex: '1 1 300px', caption: 'Round spots such as the top-brand row', upload: { name: 'shopee-th-circle.webp', meta: '256 × 256 px · 21 KB · 02/10/2026', text: 'S', r: '999px', bg: TILE.amber[0], fg: TILE.amber[1] } }),
+      field('Cover (optional)', '', { flex: '1 1 100%', caption: 'The banner on the brand page · 1,200 × 410 px', upload: { name: 'shopee-th-cover.webp', meta: '1,200 × 410 px · 164 KB · 02/10/2026', w: '211px', h: '72px', text: 'Shopee TH', size: '16px', bg: TILE.amber[0], fg: TILE.amber[1] } })
+    ] });
+    const LOG = (st.extraLog || []).concat([
+      ['ploy.k', '13/10/2026 · 10:20', 'Changed max cap on Shopee TH - CPS: 400.00 → 500.00 THB'],
+      ['nok.s', '10/10/2026 · 15:02', 'Made Shopee TH - CPS the main link in Thailand'],
+      ['partner sync', '08/10/2026 · 03:00', 'Involve Asia hid Shopee TH NEW'],
+      ['admin.ad', '02/10/2026 · 11:45', 'Replaced the square logo, circle logo and cover']
+    ]);
+    const history = timeline('Change history', LOG.map(function (e) {
+      return { when: e[1], title: e[2], sub: e[0] === 'partner sync' ? 'Partner sync' : 'By ' + e[0], dot: e[0] === 'partner sync' ? '#C9D1CD' : accent };
+    }), { chip: 'Newest first', desc: 'Every change to this brand and its programmes, with who made it.' });
+    const offCard = brandOff
+      ? mk('isOffCard', { offTitle: 'Shopee TH is switched off', offText: 'By ' + ME + ' · ' + NOW + ' · ' + (st.offReason || '').trim(), offBtn: 'Switch on brand', offPick: set({ brandOff: false, extraLog: [[ME, NOW, 'Switched on Shopee TH']].concat(st.extraLog || []), toast: { title: 'Shopee TH is switched on', text: 'Members see it again. Recorded as ' + ME + ' · ' + NOW + '.', bottom: '24px' } }) })
+      : mk('isOffCard', { offTitle: 'Switch off Shopee TH', offText: 'Members stop seeing this brand and its 7 programmes. Nothing is deleted, and you can switch it on again.', offBtn: 'Switch off brand', offPick: set({ offOpen: true, offReason: '' }) });
+
+    // Review panel: a programme waiting for review. Approve needs the partner's cashback answer; reject needs a reason.
+    const reviewing = PROGS.filter(function (p) { return p.key === st.panel; })[0] || null;
+    let panel = { title: '', pill: '', pillBg: '', pillFg: '', sub: '', close: noop };
+    let panelBlocks = [];
+    if (reviewing) {
+      const p = reviewing;
+      const s = stateOf(p);
+      const look = PSTATE[s];
+      panel = { title: p.name, pill: look[0], pillBg: look[1].bg, pillFg: look[1].fg, sub: 'Added by ' + p.partner + ' sync · 12/10/2026 · 03:10', close: set({ panel: '' }) };
+      panelBlocks.push(lines('From the partner', [{ items: [
+        ln('Programme', p.name), ln('Partner', p.partner), ln('Campaign ID', p.id, { mono: true, copy: true }), ln('Category', 'Marketplace'), ln('Country', 'Thailand'),
+        ln('Tracking model', 'CPS · paid per sale'), ln('Partner rate', p.partnerRate), ln('Approval', p.days[0] + ' days to confirm · ' + p.days[1] + ' to pay'),
+        ln('Tracking link', 'https://atth.me/0000001', { mono: true, copy: true })
+      ], labelW: '120px' }]));
+      if (s === 'review') panelBlocks.push(lines('If you approve', [{ items: [
+        ln('Customers see', p.rate + ' · after the 30% fee'), ln('Main link', 'Stays ' + mainTH.name), ln('Members see it', 'Only after you switch it on')
+      ], labelW: '120px' }]));
+      if (s === 'review') {
+        const allow = st.allow || '';
+        const reason = String(st.reviewReason || '').trim();
+        const canApprove = allow === 'Yes';
+        const decide = function (state) {
+          return function () {
+            if (state === 'approved' && !canApprove) return;
+            if (state === 'rejected' && !reason) return;
+            const d = Object.assign({}, decided);
+            d[p.key] = { state: state, reason: reason, by: ME, at: NOW };
+            self.setState({ decided: d, extraLog: [[ME, NOW, (state === 'approved' ? 'Approved ' : 'Rejected ') + p.name + (state === 'rejected' ? ': ' + reason : '')]].concat(st.extraLog || []) });
+          };
+        };
+        panelBlocks.push(mk('isForm', { title: 'Your decision', desc: 'Check ' + p.partner + '\'s promotion rules first. Approving or rejecting can\'t be undone here.', fields: [
+          field('Partner allows cashback', '', { flex: '1 1 100%', options: ['Yes', 'No'], picked: allow, pickOption: function (op) { return set({ allow: op }); },
+            caption: allow === 'No' ? 'It can\'t go live. Reject it with the partner\'s rule as the reason.' : (allow === 'Yes' ? 'Recorded with your decision.' : 'Not answered yet. Needed before you can approve.') }),
+          field('Reason (to reject)', st.reviewReason || '', { flex: '1 1 100%', area: true, rows: 2, placeholder: 'e.g. Partner doesn\'t allow cashback on Mall vouchers', change: function (e) { self.setState({ reviewReason: e.target.value }); },
+            caption: reason ? 'Saved with the programme and shown in the change history.' : 'A reason is needed to reject. Saved with the programme and shown in the change history.' })
+        ], hasFormBtn2: true, formBtn2: 'Reject', formPick2: decide('rejected'), formDisabled2: !reason, formFg2: reason ? '#1F2421' : '#626C67', formCursor2: reason ? 'pointer' : 'not-allowed',
+          formBtn: 'Approve', formPick: decide('approved'), formDisabled: !canApprove, formCursor: canApprove ? 'pointer' : 'not-allowed',
+          formBtnBg: canApprove ? accent : '#A9B4AF', formBtnFg: '#FFFFFF', formBtnLine: canApprove ? accent : '#A9B4AF' }));
+      } else {
+        const d = decided[p.key];
+        panelBlocks.push(mk('isBanner', s === 'approved'
+          ? { bannerText: 'Approved by ' + d.by + ' · ' + d.at + '. Switch it on from the programme page when it should go live.', bannerBg: '#F3FBF8', bannerLine: '#CDEBDF', bannerFg: '#006B52' }
+          : { bannerText: 'Rejected by ' + d.by + ' · ' + d.at + ' · ' + d.reason, bannerBg: '#FFF8F5', bannerLine: '#F3C2AE', bannerFg: '#B42318' }));
+      }
+    }
+
+    // ---------- Edit programme: Shopee TH - CPS (the main link) ----------
+    const NUM = /^\d+(\.\d+)?$/;
+    const CHANGE_NAMES = { cap: 'Max cap', upRate: 'Upsize event rate', capOn: 'Max cap', allTypes: 'All product types', upsizeOn: 'Upsize event', liveOn: 'Live', cashMode: 'Rate', trackMode: 'Tracking period', termsMode: 'Terms' };
+    // A number typed another way ('500' for '500.00') is not a change.
+    const changed = Object.keys(SAVED).filter(function (k) {
+      return (k === 'cap' || k === 'upRate') && NUM.test(String(st[k])) && NUM.test(String(SAVED[k])) ? Number(st[k]) !== Number(SAVED[k]) : String(st[k]) !== String(SAVED[k]);
+    });
+    const changedNames = changed.map(function (k) { return CHANGE_NAMES[k]; }).filter(function (n, i, a) { return a.indexOf(n) === i; });
+    // Names after the first are lower case, as in the change log.
+    const listNames = changedNames.map(function (n, i) { return i ? n.charAt(0).toLowerCase() + n.slice(1) : n; }).join(', ');
+    const pick = function (k) { return function (op) { return function () { const o = { toast: null }; o[k] = op; self.setState(o); }; }; };
+    const flip = function (k) { return function () { const o = { toast: null }; o[k] = !st[k]; self.setState(o); }; };
+    const typed = function (k) { return function (e) { const o = { toast: null }; o[k] = e.target.value; self.setState(o); }; };
+    // Hidden fields (a switched-off max cap or upsize event) do not block Save.
+    const capOk = !st.capOn || (/^\d{1,7}(\.\d{1,2})?$/.test(String(st.cap || '')) && Number(st.cap) > 0);
+    const upOk = !st.upsizeOn || (/^\d{1,3}(\.\d{1,2})?$/.test(String(st.upRate || '')) && Number(st.upRate) > 0 && Number(st.upRate) <= 100);
+    const BAD = { line: '#C2410C', ring: '0 0 0 1px #C2410C', helpFg: '#C2410C', invalid: true };
+    const auto = st.cashMode !== 'Manual';
+    const editBlocks = [
+      lines('From the partner', [{ items: [
+        ln('Offer ID', '5031', { mono: true, copy: true }), ln('Lookup slug', 'shopee_th', { mono: true, copy: true }),
+        ln('Partner offer name', 'Shopee TH - CPS', { copy: true }), ln('Partner category', 'Marketplace'),
+        ln('Country', 'Thailand'), ln('Tracking model', 'CPS · paid per sale'),
+        ln('Partner rate', '3.00% to 5.71%'), ln('Partner max cap', 'None'),
+        ln('Approval', '30 days to confirm · 45 to pay'), ln('Special rates', 'Shopee Mall vouchers 20.00 THB')
+      ], labelW: '136px' }], { desc: 'From Involve Asia\'s feed. Read-only: changing the cashback below doesn\'t change these.' }),
+      mk('isForm', { title: 'Programme', hasFormBtn: false, fields: [
+        field('Name members see', 'Shopee', { flex: '1 1 260px', caption: 'Shown in the app.' }),
+        field('Live', st.liveOn ? 'On · members see it' : 'Off · inactive, never the main link', { flex: '1 1 260px', switchOn: !!st.liveOn, change: flip('liveOn') }),
+        field('Partner allows cashback', '', { flex: '1 1 260px', options: ['Yes', 'No'], picked: 'Yes', caption: 'From the partner\'s promotion rules. Needed to go live.' })
+      ] }),
+      mk('isForm', { title: 'Cashback', desc: 'What members earn from this programme.', hasFormBtn: false, fields: [
+        field('Rate', '', { flex: '1 1 100%', options: ['Auto · 30% fee', 'Manual'], picked: st.cashMode, pickOption: pick('cashMode'),
+          caption: auto ? 'Auto takes the partner\'s best rate and keeps a 30% fee.' : 'Manual: type the rate members see, up to 2 decimals.' }),
+        field('Partner rate', 'up to 5.71', { flex: '1 1 200px', readOnly: true, unit: '%' }),
+        field('Customers see', 'up to 4.00', { flex: '1 1 200px', readOnly: auto, unit: '%', caption: auto ? 'After the 30% fee.' : 'Before any upsize event.' }),
+        field('Max cap', st.capOn ? 'On' : 'Off · no limit', { flex: '1 1 160px', switchOn: !!st.capOn, change: flip('capOn') }),
+        st.capOn
+          ? field('Max cap per purchase', st.cap, Object.assign({ flex: '1 1 200px', unit: 'THB', change: typed('cap'), caption: 'The most a customer earns from one purchase, after the fee.' }, capOk ? {} : Object.assign({ help: 'A number above 0, up to 2 decimals, no commas' }, BAD)))
+          : field('Max cap per purchase', 'No limit', { flex: '1 1 200px', readOnly: true }),
+        field('All product types', st.allTypes ? 'On · one rate for everything' : 'Off · each type has its own rate', { flex: '1 1 100%', switchOn: !!st.allTypes, change: flip('allTypes') })
+      ] })
+    ];
+    if (!st.allTypes) {
+      editBlocks.push(table('Product types', '4 types', '720px', 'minmax(0, 1.4fr) 110px 110px 120px 72px', ['Product type', 'Pays in', 'Partner rate', 'Customers see', ''], [
+        row([T('Electronics', { strong: true, sub: 'Phones, laptops, cameras' }), T('Cashback %'), T('3.00%'), T('2.10%', { strong: true }), Bt('Edit', false)]),
+        row([T('Fashion', { strong: true, sub: 'Clothes, shoes, bags' }), T('Cashback %'), T('5.71%'), T('4.00%', { strong: true }), Bt('Edit', false)]),
+        row([T('Home and living', { strong: true, sub: 'Furniture, kitchen, decor' }), T('Cashback %'), T('4.29%'), T('3.00%', { strong: true }), Bt('Edit', false)]),
+        row([T('Shopee Mall vouchers', { strong: true, sub: 'Fixed amount per order' }), T('Cash'), T('20.00 THB'), T('14.00 THB', { strong: true }), Bt('Edit', false)])
+      ], { desc: 'The app shows the highest one as "Up to 4.00%".', action: 'Add product type' }));
+    }
+    editBlocks.push(
+      mk('isForm', { title: 'Competitor rate', desc: 'For GoGoCompare only. Members don\'t see it on this brand.', hasFormBtn: false, fields: [
+        field('ShopBack rate', '3.50', { flex: '1 1 160px', unit: '%' }),
+        field('As of', '01/10/2026', { flex: '1 1 160px', placeholder: 'dd/mm/yyyy' }),
+        field('Caveat', 'None', { flex: '1 1 200px', select: true })
+      ] }),
+      mk('isForm', { title: 'Upsize event', desc: 'A higher rate for a set time. The normal rate comes back when it ends.', hasFormBtn: false, fields: [
+        field('Upsize event', st.upsizeOn ? 'On · 11/11/2026 · 00:00 to 12/11/2026 · 23:59' : 'Off', { flex: '1 1 100%', switchOn: !!st.upsizeOn, change: flip('upsizeOn') })
+      ].concat(st.upsizeOn ? [
+        field('Starts', '11/11/2026', { flex: '1 1 140px', placeholder: 'dd/mm/yyyy' }),
+        field('Start time', '00:00', { flex: '1 1 100px', placeholder: 'hh:mm' }),
+        field('Ends', '12/11/2026', { flex: '1 1 140px', placeholder: 'dd/mm/yyyy' }),
+        field('End time', '23:59', { flex: '1 1 100px', placeholder: 'hh:mm' }),
+        field('Customers see during the event', st.upRate, Object.assign({ flex: '1 1 360px', unit: '%', change: typed('upRate') }, upOk ? {} : Object.assign({ help: 'A number above 0, up to 100, up to 2 decimals' }, BAD))),
+        field('Max cap during the event', '300.00', { flex: '1 1 360px', unit: 'THB' })
+      ] : []) }),
+      mk('isForm', { title: 'Partner and tracking link', hasFormBtn: false, fields: [
+        field('Partner', 'Involve Asia', { flex: '1 1 220px', select: true }),
+        field('Store name at the partner', 'shopee', { flex: '1 1 220px', caption: 'Sets store= in the tracking link.' }),
+        field('Tracking link', 'https://invl.me/cl000001', { flex: '1 1 100%', mono: true, copy: true, line: accent, ring: '0 0 0 1px ' + accent, icon: ID_ICON.found, iconFg: accent, help: 'Recognised as Involve Asia', helpFg: '#006B52' }),
+        field('Shop website domains', 'shopee.co.th, seller.shopee.co.th', { flex: '1 1 100%', caption: 'Website names only, no links. Comma between them.' }),
+        Object.assign(field('Shop Now page (optional)', 'https://shopee.co.th/flash_sale', { flex: '1 1 100%', mono: true, copy: true, caption: 'A page on the shop domains above. Leave it empty to open the home page.' }), { copyLabel: 'Copy Shop Now page' }),
+        field('GoGoCash app link', 'https://gogocash.co/o/5031', { flex: '1 1 100%', mono: true, readOnly: true, copy: true, caption: 'Made automatically when you save. You can\'t type it.' })
+      ] }),
+      mk('isForm', { title: 'Tracking period', desc: 'What members see between buying and getting paid.', hasFormBtn: false, fields: [
+        field('Days', '', { flex: '1 1 100%', options: ['Auto', 'Manual'], picked: st.trackMode, pickOption: pick('trackMode'), caption: st.trackMode === 'Auto' ? 'Auto uses the partner\'s 30 and 45 days.' : 'Manual: whole days from 1 to 365.' }),
+        field('Tracked within', '30', { flex: '1 1 160px', unit: 'days', readOnly: st.trackMode === 'Auto' }),
+        field('Confirmed within', '45', { flex: '1 1 160px', unit: 'days', readOnly: st.trackMode === 'Auto' }),
+        field('Tracking note', 'Usually shows within 24 hours', { flex: '1 1 260px' }),
+        field('Confirm note', 'Confirmed after the return window', { flex: '1 1 260px' })
+      ] }),
+      mk('isForm', { title: 'Terms and conditions', hasFormBtn: false, fields: [
+        field('Terms', '', { flex: '1 1 100%', options: ['Template', 'Custom'], picked: st.termsMode, pickOption: pick('termsMode') }),
+        st.termsMode === 'Template'
+          ? field('Template', 'Automatic · follows the brand category (Marketplace)', { flex: '1 1 100%', select: true })
+          : field('Custom terms', '1. Cashback is paid on completed orders only.\n2. Cancelled or returned orders earn no cashback.', { flex: '1 1 100%', area: true, rows: 4 }),
+        field('Note to members (optional)', 'Cashback is not paid on orders paid with ShopeePay Later.', { flex: '1 1 100%', area: true, rows: 2, caption: 'Shown above the terms in the app.' })
+      ] })
+    );
+    const canSave = changed.length > 0 && capOk && upOk;
+    const saveEdit = function () {
+      if (!canSave) return;
+      const snap = {};
+      Object.keys(SAVED).forEach(function (k) { snap[k] = st[k]; });
+      self.setState({ saved: snap, extraLog: [[ME, NOW, 'Changed ' + changedNames.join(', ').toLowerCase() + ' on Shopee TH - CPS']].concat(st.extraLog || []),
+        toast: { title: 'Shopee TH - CPS saved', text: listNames + ' · ' + ME + ' · ' + NOW, bottom: '88px' } });
+    };
+    const discard = function () { if (!changed.length) return; const o = {}; Object.keys(SAVED).forEach(function (k) { o[k] = SAVED[k]; }); o.toast = null; self.setState(o); };
+    const invalid = [capOk ? '' : 'Max cap per purchase', upOk ? '' : 'Customers see during the event'].filter(Boolean);
+    const editBar = changed.length
+      ? { title: changedNames.length + (changedNames.length === 1 ? ' unsaved change: ' : ' unsaved changes: ') + listNames, fg: '#A35300',
+          sub: canSave ? 'Members see the new values as soon as you save.' : 'Fix ' + invalid.map(function (n) { return '"' + n + '"'; }).join(' and ') + ' to save.' }
+      : { title: 'All changes saved', fg: '#006B52', sub: st.saved ? 'Saved by ' + ME + ' · ' + NOW : 'Last saved by ploy.k · 13/10/2026 · 10:20' };
+    Object.assign(editBar, { btn: 'Save changes', pick: saveEdit, disabled: !canSave, bg: canSave ? accent : '#A9B4AF', cursor: canSave ? 'pointer' : 'not-allowed',
+      btn2: 'Discard', pick2: discard, disabled2: !changed.length, fg2: changed.length ? '#1F2421' : '#626C67', cursor2: changed.length ? 'pointer' : 'not-allowed' });
+
+    // ---------- Create brand ----------
+    const createBlocks = [
+      mk('isForm', { title: 'Brand', hasFormBtn: false, fields: [
+        field('Brand name', 'Banana IT', { flex: '1 1 260px', caption: 'The name members see.' }),
+        field('Category', 'Electronics', { flex: '1 1 220px', select: true }),
+        field('Default country', 'Thailand', { flex: '1 1 220px', select: true }),
+        field('Available worldwide', 'Off · only in the default country', { flex: '1 1 100%', switchOn: false })
+      ] }),
+      mk('isForm', { title: 'Logo and cover', desc: 'GoGoCash keeps its own copy. Partner logos are never imported. WebP, PNG or JPG, up to 10 MB.', hasFormBtn: false, fields: [
+        field('Square logo', '', { flex: '1 1 300px', caption: 'At least 144 × 144 px', upload: { name: 'banana-it-square.webp', meta: '512 × 512 px · 44 KB · ready', text: 'BI', bg: TILE.gold[0], fg: TILE.gold[1] } }),
+        field('Circle logo (optional)', '', { flex: '1 1 300px', caption: 'At least 144 × 144 px', upload: { empty: 'Drop an image here, or choose a file', meta: 'Round spots such as the top-brand row', r: '999px', text: '' } }),
+        field('Cover (optional)', '', { flex: '1 1 100%', caption: '1,200 × 410 px', upload: { name: 'banana-it-cover.webp', meta: '1,200 × 410 px · 151 KB · ready', w: '211px', h: '72px', text: 'Banana IT', size: '16px', bg: TILE.gold[0], fg: TILE.gold[1] } })
+      ] }),
+      mk('isForm', { title: 'Shop profile (optional)', hasFormBtn: false, fields: [
+        field('Shop link name', 'banana-it', { flex: '1 1 260px', mono: true, copy: true, line: accent, ring: '0 0 0 1px ' + accent, icon: ID_ICON.found, iconFg: accent, help: 'Available · lowercase letters, numbers and hyphens', helpFg: '#006B52' }),
+        field('Show the shop profile', 'On · when the brand goes live', { flex: '1 1 260px', switchOn: true })
+      ] }),
+      mk('isForm', { title: 'Tracking link (optional)', desc: 'Rates, upsize events, top-brand spots and terms are set after creating, on the brand page.', hasFormBtn: false, fields: [
+        field('Add a link', '', { flex: '1 1 100%', options: ['Pick a partner campaign', 'Paste a tracking link', 'Brand only'], picked: 'Pick a partner campaign' }),
+        field('Partner', 'AccessTrade', { flex: '1 1 220px', select: true }),
+        field('Partner campaign', 'Banana IT - CPS · available', { flex: '1 1 320px', select: true }),
+        field('Partner allows cashback', '', { flex: '1 1 220px', options: ['Yes', 'No'], picked: 'Yes', caption: 'Needed before it can go live.' }),
+        field('Country order', '100', { flex: '1 1 160px', caption: 'A whole number, 0 or more.' })
+      ] })
+    ];
+    const createBar = { title: 'Ready to create', fg: '#006B52', sub: 'Shows the new brand at the top of the list.', btn: 'Create brand', pick: go('list', { toast: { title: 'Banana IT created', text: 'Recorded as ' + ME + ' · ' + NOW + '.', bottom: '24px' } }),
+      disabled: false, bg: accent, cursor: 'pointer', btn2: 'Cancel', pick2: go('list'), disabled2: false, fg2: '#1F2421', cursor2: 'pointer' };
+
+    // ---------- Switch-off dialog ----------
+    const offReason = String(st.offReason || '').trim();
+    const off = { title: 'Switch off Shopee TH?', reason: st.offReason || '', change: function (e) { self.setState({ offReason: e.target.value }); }, close: set({ offOpen: false }),
+      points: ['Members stop seeing Shopee TH and its 7 programmes in Thailand and Singapore.', 'Programmes, conversions and missing-conversion claims stay as they are.', 'You can switch it on again from this page.'],
+      recorded: 'Recorded with your name: ' + ME + ' · ' + NOW, disabled: !offReason, bg: offReason ? '#C2410C' : '#A9B4AF', cursor: offReason ? 'pointer' : 'not-allowed',
+      confirm: function () { if (!offReason) return; self.setState({ offOpen: false, brandOff: true, extraLog: [[ME, NOW, 'Switched off Shopee TH: ' + offReason]].concat(st.extraLog || []),
+        toast: { title: 'Shopee TH is switched off', text: 'Members no longer see it. Recorded as ' + ME + ' · ' + NOW + '.', bottom: '24px' } }); } };
+
+    // ---------- Page by view ----------
+    const view = st.view || 'list';
+    const crumb = function (label, pickFn) { return { label: label, isLink: !!pickFn, isLast: !pickFn, pick: pickFn || noop }; };
+    const LETTER = { isIcon: false, isLetter: true, icon: '', tileBg: TILE.amber[0], tileFg: TILE.amber[1], tileLine: '#E6EAE8', hasBtn: false, btn: '', pick: noop };
+    let hd, blocks, crumbs, hasSaveBar = false, bar = createBar;
+    if (view === 'brand') {
+      hd = Object.assign({}, LETTER, { letter: 'S', title: 'Shopee TH', pills: [brandOff ? { text: 'Inactive', bg: NEUTRAL.bg, fg: NEUTRAL.fg } : { text: 'Live', bg: LOOK.approved.bg, fg: LOOK.approved.fg }],
+        sub: 'Marketplace · Thailand and Singapore · 7 programmes from Involve Asia, AccessTrade and Optimise.' });
+      blocks = [progTabs, pageFrames, progTable, brandInfo, media, history, offCard];
+      crumbs = [crumb('Brands and catalog', go('list')), crumb('Brands', go('list')), crumb('Shopee TH')];
+    } else if (view === 'edit') {
+      hd = Object.assign({}, LETTER, { letter: 'S', title: 'Shopee TH - CPS', pills: [SAVED.liveOn ? { text: 'Live', bg: LOOK.approved.bg, fg: LOOK.approved.fg } : { text: 'Inactive', bg: NEUTRAL.bg, fg: NEUTRAL.fg }].concat(st.mainTH === 'cps' && SAVED.liveOn ? [{ text: 'Main link', bg: '#1F2421', fg: '#FFFFFF' }] : []),
+        sub: 'A programme of Shopee TH · Involve Asia offer 5031 · Thailand. Members see changes as soon as you save.' });
+      blocks = editBlocks;
+      crumbs = [crumb('Brands and catalog', go('list')), crumb('Brands', go('list')), crumb('Shopee TH', go('brand')), crumb('Shopee TH - CPS')];
+      hasSaveBar = true;
+      bar = editBar;
+    } else if (view === 'create') {
+      hd = { isIcon: true, isLetter: false, letter: '', icon: I.plus, tileBg: '#E7F6F0', tileFg: '#006B52', tileLine: '#E7F6F0', title: 'Create brand', pills: [],
+        sub: 'GoGoCash owns each brand\'s name, logo and cover. Partners only supply tracking links, rates and terms.', hasBtn: false, btn: '', pick: noop };
+      blocks = createBlocks;
+      crumbs = [crumb('Brands and catalog', go('list')), crumb('Create brand')];
+      hasSaveBar = true;
+    } else {
+      hd = { isIcon: true, isLetter: false, letter: '', icon: I.store, tileBg: '#E7F6F0', tileFg: '#006B52', tileLine: '#E7F6F0', title: 'Brands', pills: [],
+        sub: 'Each brand is one shop. Its programmes are partner tracking links, per country. Members see the main link\'s rate after GoGoCash\'s 30% fee.',
+        hasBtn: true, btn: 'Create brand', pick: go('create') };
+      blocks = [countryTabs, brandFrames, brandList];
+      crumbs = [crumb('Brands and catalog', go('list')), crumb('Brands')];
+    }
+    const toast = st.toast ? Object.assign({ close: set({ toast: null }) }, st.toast) : { title: '', text: '', bottom: '24px', close: noop };
+
+    return Object.assign({}, shellVals, {
+      navFlex: '1 1 304px',
+      showList: true,
+      crumbs: crumbs,
+      hd: hd,
+      blocks: blocks,
+      hasSaveBar: hasSaveBar,
+      bar: bar,
+      barAnnounce: hasSaveBar ? bar.title + '. ' + bar.sub : '',
+      toastOpen: !!st.toast,
+      toast: toast,
+      panelOpen: view === 'brand' && !!reviewing,
+      panel: panel,
+      panelBlocks: panelBlocks,
+      offOpen: view === 'brand' && !!st.offOpen,
+      off: off
+    });
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,52 @@
+{
+ "title": "Admin member page: add a read-only API that lists one member's activity, newest first",
+ "labels": [
+  "enhancement",
+  "p2",
+  "api",
+  "admin",
+  "source: planned-work",
+  "area: backend",
+  "area: admin",
+  "solve: claude"
+ ],
+ "gap_confirmed": true,
+ "duplicates": [
+  {
+   "number": 3132,
+   "title": "Admin: one search box that finds any order, partner record, claim or member and shows everything linked",
+   "state": "OPEN",
+   "covers": "related"
+  },
+  {
+   "number": 3114,
+   "title": "Payout & Point page with its own record types, and a weekly partner-paid vs member-paid check",
+   "state": "OPEN",
+   "covers": "related"
+  },
+  {
+   "number": 3473,
+   "title": "Withdrawals: expire a request 15 days after the member is asked to update payout details",
+   "state": "OPEN",
+   "covers": "related"
+  },
+  {
+   "number": 2302,
+   "title": "Backlog: in-app Activity list (own money events, not a social feed)",
+   "state": "CLOSED",
+   "covers": "related"
+  },
+  {
+   "number": 2222,
+   "title": "Audit log records 52 mutation actions and zero reads, so a breach notification cannot say whose data was accessed",
+   "state": "CLOSED",
+   "covers": "related"
+  },
+  {
+   "number": 2605,
+   "title": "The referral payout ledger has no admin view \u2014 nobody can see who was paid",
+   "state": "CLOSED",
+   "covers": "related"
+  }
+ ]
+}
