@@ -183,7 +183,7 @@ test("stream-json > no global major override; firebase-tools is on the patched 3
   const admin = JSON.parse(read("apps/admin/package.json"));
   assert.equal(admin.devDependencies?.["firebase-tools"] !== undefined, true);
   assert.equal(admin.dependencies?.["firebase-tools"], undefined);
-  for (const workspace of ["apps/api", "apps/app", "apps/admin-native"]) {
+  for (const workspace of ["apps/api", "apps/app"]) {
     let pkg;
     try {
       pkg = JSON.parse(read(`${workspace}/package.json`));

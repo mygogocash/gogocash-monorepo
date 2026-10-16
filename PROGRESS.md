@@ -1,5 +1,9 @@
 # Admin design system — phase progress
 
+> **Retired 2026-10-16.** `apps/admin-native` was removed from the monorepo;
+> this file is kept as a historical record. The API's native-session support
+> (`ADMIN_NATIVE_SESSION_ENABLED`, fail-closed) still exists.
+
 Execution state for the plan approved on 2026-08-11
 (`~/.claude/plans/role-design-context-stateful-sloth.md`).
 

@@ -743,25 +743,27 @@ test('ci.yml exposes a single ci-gate aggregation job', () => {
   assert.match(read(CI), /^\s{2}ci-gate:/m, 'ci.yml must define a ci-gate job (the one status check to require)');
 });
 
-test('ci.yml and pre-push gate the admin-native workspace', () => {
-  const ci = stripComments(read(CI));
-  const hook = read(PRE_PUSH);
+test('ci.yml and pre-push only target workspaces that exist', () => {
+  // A gate naming a removed workspace fails with "No workspaces found", and
+  // pre-push is the MANDATORY gate — it would block every push for everyone.
+  const workspaces = new Set();
+  for (const pattern of JSON.parse(read('package.json')).workspaces) {
+    const dir = pattern.replace(/\/\*$/, '');
+    for (const entry of readdirSync(resolve(repoRoot, dir))) {
+      const manifest = `${dir}/${entry}/package.json`;
+      if (exists(manifest)) workspaces.add(JSON.parse(read(manifest)).name);
+    }
+  }
 
-  // A mistyped filter name yields a permanently-skipped job, and ci-gate has
-  // `if: always()`, so a skipped job reads as green forever.
-  assert.match(ci, /adminNative: \$\{\{ steps\.filter\.outputs\.adminNative \}\}/);
-  assert.match(ci, /adminNative:\s*\n\s*- 'apps\/admin-native\/\*\*'/);
-  assert.match(ci, /npm run typecheck -w @gogocash\/admin-native/);
-  assert.match(ci, /npm run test:coverage -w @gogocash\/admin-native/);
-
-  // pre-push is the MANDATORY gate (CI is advisory on the Free plan), and it
-  // runs `set -eu`. ADMIN_NATIVE must be initialised in BOTH arms of the
-  // ROOT_CONFIG branch or an unbound variable aborts every push for everyone.
-  assert.match(hook, /API=1; APP=1; ADMIN=1; ADMIN_NATIVE=1;/);
-  assert.match(hook, /API=0; APP=0; ADMIN=0; ADMIN_NATIVE=0/);
-  assert.match(hook, /touched '\^apps\/admin-native\/' && ADMIN_NATIVE=1/);
-  assert.match(hook, /npm run typecheck -w @gogocash\/admin-native/);
-  assert.match(hook, /npm run test:coverage -w @gogocash\/admin-native/);
+  for (const file of [CI, PRE_PUSH]) {
+    const targets = [
+      ...stripComments(read(file)).matchAll(/(?:\s-w\s+|--filter=)([@\w./-]+)/g),
+    ].map((match) => match[1]);
+    assert.ok(targets.length > 0, `${file} names no workspace — update this pattern`);
+    for (const target of targets) {
+      assert.ok(workspaces.has(target), `${file} targets missing workspace ${target}`);
+    }
+  }
 })
 
 test('ci.yml runs the standalone packages suites', () => {

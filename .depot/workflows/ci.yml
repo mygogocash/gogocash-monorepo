@@ -50,7 +50,6 @@ jobs:
       api: ${{ steps.filter.outputs.api }}
       app: ${{ steps.filter.outputs.app }}
       admin: ${{ steps.filter.outputs.admin }}
-      adminNative: ${{ steps.filter.outputs.adminNative }}
       packages: ${{ steps.filter.outputs.packages }}
       mcp: ${{ steps.filter.outputs.mcp }}
       gototrack: ${{ steps.filter.outputs.gototrack }}
@@ -100,11 +99,6 @@ jobs:
               - 'apps/app/**'
             admin:
               - 'apps/admin/**'
-            # Second Expo app. The trailing `/` in the `admin:` filter above is
-            # load-bearing: `apps/admin/**` must never be shortened to
-            # `apps/admin`, or these two workspaces silently share one gate.
-            adminNative:
-              - 'apps/admin-native/**'
             packages:
               - 'packages/**'
             mcp:
@@ -231,18 +225,6 @@ jobs:
       - run: npx turbo run typecheck --filter=gogocash-admin
       - run: npm run lint:ci -w gogocash-admin
       - run: npm run test:coverage -w gogocash-admin
-
-  admin-native:
-    name: admin-native · typecheck + tests
-    needs: changes
-    if: needs.changes.outputs.adminNative == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
-    runs-on: depot-ubuntu-24.04-4
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.depot/actions/setup-node-monorepo
-      - run: npm run typecheck -w @gogocash/admin-native
-      - run: npm run test:coverage -w @gogocash/admin-native
 
   mcp:
     name: mcp · tests

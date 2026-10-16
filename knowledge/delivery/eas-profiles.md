@@ -106,7 +106,7 @@ the name is reserved/auto-injected; for cloud EAS it is an EAS secret env.
 
 ## SDK pin
 
-The customer app and admin-native workspaces are on **Expo SDK 58 beta**
+The customer app is on **Expo SDK 58 beta**
 (`expo@58.0.0-preview.2`, React Native `0.88.0-rc.0`). Store binaries remain
 SDK 57 until a new native build. Rebuild the dev client after any SDK or
 native plugin bump — a stale client against a bumped SDK fails in ways that

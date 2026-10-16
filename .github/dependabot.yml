@@ -50,11 +50,11 @@ updates:
           - "version-update:semver-major"
           - "version-update:semver-minor"
       # @babel/core 8 is INCOMPATIBLE with the installed Expo toolchain, not
-      # merely inconvenient. #1697 failed `admin-native · typecheck + tests` with
+      # merely inconvenient. #1697 failed the (since removed) admin-native gate with
       #   [BABEL] Requires Babel "^7.0.0-0", but was loaded with "8.0.1".
       #   (While processing: ".../node_modules/babel-preset-expo/build/index.js")
       # babel-preset-expo pins ^7, so no repo-side change can accept Babel 8 —
-      # both Expo apps break until Expo ships a Babel 8 preset. Revisit when
+      # apps/app breaks until Expo ships a Babel 8 preset. Revisit when
       # babel-preset-expo declares support, not before.
       - dependency-name: "@babel/core"
         update-types: ["version-update:semver-major"]
@@ -212,8 +212,8 @@ updates:
       # Major bumps stay blocked until SVGR upgrades its peer/dependency range.
       - dependency-name: "svgo"
         update-types: ["version-update:semver-major"]
-      # Vitest v5 has major breaking changes across 5 workspaces (apps/admin,
-      # apps/admin-native, apps/app, packages/analytics-schema, packages/brand-shell):
+      # Vitest v5 has major breaking changes across 4 workspaces (apps/admin,
+      # apps/app, packages/analytics-schema, packages/brand-shell):
       # clearMocks defaults to true (breaking mock-dependent test suites), inlines
       # runner and expect packages, relocates coverage to .vitest/, and removes
       # entry points. Major migration must be driven deliberately by engineers,

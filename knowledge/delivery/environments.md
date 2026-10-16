@@ -118,9 +118,12 @@ The two dangling CNAMEs still exist in DNS and are a subdomain-takeover
 surface until they are deleted. Do not point `NEXTAUTH_URL` or any client
 config at them; use the `*-staging` hosts.
 
-`apps/admin-native/src/config/adminAppConfig.ts` carries the same warning at
-the code level, including why re-adding the lane re-adds a production
-collision.
+There is no `dev` lane, deliberately. It pointed `api` at
+`api-beta.gogocash.co`, which `packages/contracts` lists in
+`LEGACY_PRODUCTION_ORIGINS` and which fingerprints identically to
+`api.gogocash.co` on `/offer/deployment-proof` — so the lane whose purpose was
+"not production" resolved to production. Re-adding it re-adds that collision.
+(This warning also lived in `apps/admin-native`, removed 2026-10-16.)
 
 ## Local ports
 

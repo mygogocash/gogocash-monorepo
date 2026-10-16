@@ -217,7 +217,7 @@ Dependabot dismissals never expire, so treat `.trivyignore.yaml` `expired_at`
 versions move.
 
 **Not reachable from any deployed customer/API runtime.** The lockfile copy is
-reachable at *build* time from `apps/app` and `apps/admin-native` through
+reachable at *build* time from `apps/app` through
 `@expo/metro` and `@react-native/community-cli-plugin` into `metro > image-size`.
 `apps/api` and `apps/admin` do not declare image-size. Neither
 `apps/api/Dockerfile` nor `apps/admin/Dockerfile` copies `apps/app/package.json`

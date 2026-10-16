@@ -1,5 +1,9 @@
 # Admin panel → Expo migration plan (end to end)
 
+> **Retired 2026-10-16.** `apps/admin-native` was removed from the monorepo;
+> this file is kept as a historical record. The API's native-session support
+> (`ADMIN_NATIVE_SESSION_ENABLED`, fail-closed) still exists.
+
 **Status:** approved by the founder 2026-08-09 with the tradeoffs below stated
 and accepted. This is the executable plan. Every count is measured, not
 estimated; two earlier risk claims were wrong and are corrected in place.
