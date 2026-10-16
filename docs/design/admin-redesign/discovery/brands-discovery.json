@@ -1,0 +1,1611 @@
+[
+ {
+  "files": [
+   "apps/admin/src/app/(admin)/(others-pages)/brands/page.tsx",
+   "apps/admin/src/app/(admin)/(others-pages)/brands/create-brand/page.tsx",
+   "apps/admin/src/app/(admin)/(others-pages)/brands/[id]/page.tsx",
+   "apps/admin/src/app/(admin)/(others-pages)/brands/brand/[brandId]/[country]/page.tsx",
+   "apps/admin/src/app/(admin)/(others-pages)/brands/pending/[id]/page.tsx",
+   "apps/admin/src/layout/AppSidebarContent.tsx",
+   "apps/admin/src/components/offer/OffersManagementTabs.tsx",
+   "apps/admin/src/components/offer/OffersManagementPageContent.tsx",
+   "apps/admin/src/components/offer/brandsTabView.ts",
+   "apps/admin/src/components/brand/BrandsByCountry.tsx",
+   "apps/admin/src/components/brand/brandPageDisplay.ts",
+   "apps/admin/src/components/brand/ProgrammeStateTag.tsx",
+   "apps/admin/src/types/brandPages.ts",
+   "apps/admin/src/components/offer/OffersTable.tsx",
+   "apps/admin/src/components/brand/BrandFirstCreateForm.tsx",
+   "apps/admin/src/components/offer/CashbackAllowedChoice.tsx",
+   "apps/admin/src/lib/cashbackAllowed.ts",
+   "apps/admin/src/components/brand/BrandCountryPageClient.tsx",
+   "apps/admin/src/components/brand/BrandHeaderCard.tsx",
+   "apps/admin/src/components/brand/BrandCover.tsx",
+   "apps/admin/src/components/brand/BrandInfoCard.tsx",
+   "apps/admin/src/components/brand/ProgrammesCard.tsx",
+   "apps/admin/src/components/brand/LinkSuggestionPanel.tsx",
+   "apps/admin/src/components/brand/BrandDeleteCard.tsx",
+   "apps/admin/src/components/brand/SingleLinkHeader.tsx",
+   "apps/admin/src/components/brand/ProgrammeBrandHeader.tsx",
+   "apps/admin/src/components/offer/BrandDetailRouteClient.tsx",
+   "apps/admin/src/components/offer/FormOffer.tsx",
+   "apps/admin/src/components/offer/form-offer/OfferFormSectionNav.tsx",
+   "apps/admin/src/components/offer/form-offer/FormOfferHeader.tsx",
+   "apps/admin/src/components/offer/form-offer/FormOfferBrandReferenceStrip.tsx",
+   "apps/admin/src/components/offer/form-offer/BrandSection.tsx",
+   "apps/admin/src/components/offer/form-offer/BrandInfoSummary.tsx",
+   "apps/admin/src/components/offer/form-offer/BrandInfoEditFields.tsx",
+   "apps/admin/src/components/offer/form-offer/BrandTagsEditor.tsx",
+   "apps/admin/src/components/offer/form-offer/CashbackSection.tsx",
+   "apps/admin/src/components/offer/form-offer/CashbackRateFields.tsx",
+   "apps/admin/src/components/offer/form-offer/CompetitorRatesField.tsx",
+   "apps/admin/src/components/offer/form-offer/ProductTypesPanel.tsx",
+   "apps/admin/src/components/offer/ProductTypeTable.tsx",
+   "apps/admin/src/components/offer/form-offer/UpsizeSection.tsx",
+   "apps/admin/src/components/offer/form-offer/UpsizeRateFields.tsx",
+   "apps/admin/src/components/offer/form-offer/UpsizePeriodFields.tsx",
+   "apps/admin/src/components/offer/form-offer/MediaSection.tsx",
+   "apps/admin/src/components/offer/form-offer/TrackingSection.tsx",
+   "apps/admin/src/components/offer/form-offer/TrackingEditFields.tsx",
+   "apps/admin/src/components/offer/form-offer/TrackingSummary.tsx",
+   "apps/admin/src/components/offer/form-offer/TrackingPeriodSection.tsx",
+   "apps/admin/src/components/offer/TrackingPeriodManualEditor.tsx",
+   "apps/admin/src/components/offer/form-offer/PolicySection.tsx",
+   "apps/admin/src/components/offer/form-offer/useCashbackEditor.ts",
+   "apps/admin/src/components/offer/form-offer/useTrackingPeriodEditor.ts",
+   "apps/admin/src/components/offer/MintabilityBadge.tsx",
+   "apps/admin/src/components/offer/TrackingHopBadge.tsx",
+   "apps/admin/src/components/offer/ImportInvolveBrandDialog.tsx",
+   "apps/admin/src/components/offer/OfferDeleteBlockedDialog.tsx",
+   "apps/admin/src/components/offer/PendingOfferReviewContent.tsx",
+   "apps/admin/src/components/offer/PendingOfferReviewRouteClient.tsx",
+   "apps/admin/src/components/offer/CreateBrandForm.tsx",
+   "apps/admin/src/lib/offerStatusFilter.ts",
+   "apps/admin/src/lib/offerCountries.ts",
+   "apps/admin/src/lib/marketFilter.ts",
+   "apps/admin/src/lib/offerMaxCap.ts",
+   "apps/admin/src/lib/offerAvailabilityDisplay.ts",
+   "apps/admin/src/lib/offerEditForm.ts",
+   "apps/admin/src/lib/offerTrackingPeriod.ts",
+   "apps/admin/src/lib/commissionFee.ts",
+   "apps/admin/src/data/affiliateNetworks.ts",
+   "apps/admin/src/lib/api/client/brands.ts",
+   "apps/admin/src/lib/api/client/offers.ts",
+   "apps/admin/src/app/api/mock/data.ts",
+   "apps/admin/src/lib/mockApiCore.ts",
+   "apps/admin/src/components/brand/BrandsByCountry.test.tsx",
+   "apps/admin/src/components/brand/BrandCountryPageClient.test.tsx",
+   "apps/api/src/brand/brand.controller.ts",
+   "apps/api/src/media/media-folders.config.ts",
+   "apps/api/src/media/image-optimizer.service.ts"
+  ],
+  "sections": [
+   {
+    "name": "Sidebar: Brands Management group",
+    "what": "Sidebar group 'Brands Management' (apps/admin/src/layout/AppSidebarContent.tsx:207-280) lists: Create brand (/brands/create-brand, brands:manage), Brands (/brands), Commission Management (?tab=commission), Policy Management (?tab=policy), User tracking link (?tab=deeplink), Shops (Shopee / Lazada) (/shops), Tracking liveness (/brands/tracking-liveness), Top brands (?tab=top-brands), Landing rails (?tab=landing-rails), Missing conversions (/missing-orders), Search Management, Category, Discover. Everything except Create brand needs brands:view. The mobile dock has a single 'Brands' entry (apps/admin/src/layout/AdminDockNav.tsx:36-37)."
+   },
+   {
+    "name": "Brands sub-nav tab strip (OffersManagementTabs)",
+    "what": "A horizontal scrolling tablist labelled 'Brands management sections' (apps/admin/src/components/offer/OffersManagementTabs.tsx:108-178). Tabs in order: Create brand, Create shop (/catalog/shops), Create Product (/catalog/products), Brands, Commission Management, Policy Management, User tracking link, Top brands, Landing rails (the query tabs, :11-33), Missing conversions, Search Management, Category, Discover. The Brands tab stays selected on a brand's own pages (/brands/brand/:id/:country and /brands/:id) but not on create-brand, pending or tracking-liveness (:61-79). Legacy ?tab=offers maps to brands (:46), ?tab=category redirects to ?tab=policy and ?tab=new-offer redirects to /brands (OffersManagementPageContent.tsx:95-109). The breadcrumb reads Home > Brands Management > {tab label} (OffersManagementPageContent.tsx:70-122)."
+   },
+   {
+    "name": "Brands list, default view: brands by country (BrandsByCountry)",
+    "what": "Default for /brands (brandsTabView.ts:11-18; OffersManagementPageContent.tsx:133-135). A card headed 'Brands' with the line '{Country}: N brands' and the help text 'Pick a country first. Each row is one brand; its programmes and main link show this country. Worldwide brands show in every country.' (BrandsByCountry.tsx:85-97). On the right: an 'All tracking links' link (/brands?view=links), 'Group links' (superadmin only, /brands/grouping) and a primary 'New Brand' button (:99-115). Below it sits a country tab row TH, SG, MY, ID, PH, VN, Global (brandPageDisplay.ts:5-13). Country-scoped admins see only their own countries and never Global (:21-28). The selected country is written to ?country= (BrandsByCountry.tsx:72-76). Toolbar: search 'Search brand or partner', a Status select and a Programmes select (:140-177). The table has 6 columns (:197-212). States: error 'The brands could not be loaded. Try again in a moment.', loading 'Loading brands…', empty 'No brands in {Country} match these filters.' (:181-192). Pagination is 20 per page and only shows when there is more than one page (:35, 228-238). Data comes from GET /admin/brand-pages (lib/api/client/brands.ts:38-47)."
+   },
+   {
+    "name": "Brands list, alternate view: All tracking links (OffersTable)",
+    "what": "Opened with /brands?view=links or a ?status=/?market= param (brandsTabView.ts:9-18). The intro line reads 'Every tracking link on its own row. Back to brands by country' (OffersManagementPageContent.tsx:136-148). The card is headed 'Brands' with 'Total: N brands · Page x of y' and the help text 'Add a new merchant line or filter the table below. Sync pulls the latest list from the feed.' (OffersTable.tsx:422-436). A primary 'New Brand' dropdown holds Create brand, Sync brand list (superadmin) and Import one brand from Involve (superadmin) (:439-481). Toolbar: search 'Search name, partner, or offer ID…', Country select, Market select, Review status select, and a View mode select (Flat view / Grouped by brand) (:498-567). Grouped mode adds '{n} brands · {m} variants on this page' with Expand all / Collapse all (:568-594) and collapsible brand header rows showing Global, Default/fallback and country chips (:780-850). Desktop shows an 8-column table (:727-754). Narrow screens show cards with Max %, Country and Mintable facts (:627-720). Loading shows a spinner with 'Loading brands...' (:615-622). Errors show a red banner with × to reset (:600-613). Empty shows NoData 'No brands found' (:1081-1083). Pagination is 10 per page with noun 'results' (:166-173, 1068-1079). Clicking a row opens the inline FormOffer editor in place, and the breadcrumb closes it (:392-414; OffersManagementPageContent.tsx:84-93). Data comes from GET /offer/admin (lib/api/client/offers.ts:9-27)."
+   },
+   {
+    "name": "Create brand page (/brands/create-brand)",
+    "what": "Breadcrumb Home > Brands Management > Create brand, the tab strip, then BrandFirstCreateForm (app/(admin)/(others-pages)/brands/create-brand/page.tsx:14-31). The form is titled 'Create Brand' with the intro 'Brand identity, R2 media, shop settings, and approved products belong to GoGoCash. Affiliate integrations only supply commercial links and terms.' (BrandFirstCreateForm.tsx:235-244). Without brands:manage it shows an amber 'You do not have permission to manage Brands.' and the fieldset is disabled (:246-252). It has four numbered sections: '1. Canonical Brand identity' (name, categories, default country, worldwide) (:253-308), '2. GoGoCash-owned R2 media' (square logo required, circle logo, banner) with the note 'Partner logos are never imported…stored under media.gogocash.co' (:310-356), '3. Shop profile (optional)' (slug, visible) (:358-381) and '4. Optional affiliate integration' (mode radios, partner, URL or campaign, Partner allows cashback, route priority) (:383-552). A blue note follows: 'Top Brands are curated after creation…' (:554-558). The submit button reads 'Create Brand' and shows 'Creating…' while saving (:560-564). Success redirects to /brands, not to the new brand (:222)."
+   },
+   {
+    "name": "Brand page (/brands/brand/[brandId]/[country])",
+    "what": "One page per canonical brand, opened on a country tab or ALL (BrandCountryPageClient.tsx:29-175). Breadcrumb: Home > Brands Management > {brand}. Loading shows two skeleton blocks. On error it says 'This brand page could not be loaded' / 'The brand may have no programme in {country}, or the link is wrong.' (:118-130). Five cards follow. (1) BrandHeaderCard: cover at 1200/410 aspect, overlapping logo, name, 'Countries:' chips plus Worldwide, and a footer saying whether the Logo and Cover are the brand's own or from the main link. Edit opens inline uploads with previews (BrandHeaderCard.tsx:15-87; BrandCover.tsx:125-278). (2) Brand info card: Name, Brand category, Tags (merchandising) chips, plus Top Brands and Platform brand switches. It is read-only until Edit, and only superadmin can edit (BrandInfoCard.tsx:172-361). (3) Programmes (N) card: per-country tabs with counts, '{Country} customers see X.XX% · from TH's main link', a link suggestion panel, an amber 'No main link for {countries} yet…' warning, and one row per programme showing badges, partner chip, Highest rate, Total approval and Countries, with 'Open programme' and 'Make main link'. '+ Add programme' is always disabled (ProgrammesCard.tsx:238-313). (4) ShopsInsideCard, only for Shopee/Lazada (BrandCountryPageClient.tsx:153-159). (5) Delete brand card for brands:manage (:160-169; BrandDeleteCard.tsx:92-197)."
+   },
+   {
+    "name": "Programme / single-link edit page (/brands/[id])",
+    "what": "Loads GET /offer/admin/:id plus the brand page (BrandDetailRouteClient.tsx:46-71). If the offer is not found it shows 'This brand could not be loaded. The link may be invalid or the offer was removed.' with a 'Back to Brands' button (:99-125). When the brand has more than one link, the header is ProgrammeBrandHeader: 'Programme · part of {brand}', the main link badge, chosen by/at, and '← Back to {brand}'. Otherwise it is SingleLinkHeader: cover and logo with Edit, '{name} · {where}', a partner chip and 'One tracking link' (:153-184; SingleLinkHeader.tsx:49-129; ProgrammeBrandHeader.tsx:30-110). Below that is FormOffer with the title '{display name}' and an 'Edit offer' pill. Its intro says 'You edit names, caps, tracking links, images, and display tags. Grey / reference blocks show partner feed data', with chips 'Editable fields below' / 'Partner feed = read-only' and a Close button (FormOfferHeader.tsx:5-67). A sticky jump nav lists Reference, Brand & Cashback, Promotion, Upsize event, Logo & Medias (inline editor only), Partner & Tracking link, Cashback tracking period and Terms & Conditions (OfferFormSectionNav.tsx:11-31). For non-superadmins a read-only note reads 'Only a Super Admin can change this brand's details.' (FormOffer.tsx:49-53). Every card has its own Edit, Cancel and 'Save changes' / 'No changes' buttons and saves with PATCH /admin/update-offer/:id."
+   },
+   {
+    "name": "Edit form section: Brand reference (read-only)",
+    "what": "Titled 'Brand reference' with the note 'Partner feed snapshot…Nothing here is saved from this form.' It shows a circular logo (or 'No image') and a grid of Offer ID, Lookup slug, Category, Partner offer name, Availability, Configured country / variant and Default / fallback country. Copy buttons sit on the ID, slug, name and category (FormOfferBrandReferenceStrip.tsx:31-117)."
+   },
+   {
+    "name": "Edit form section: Brand Info / Programme status",
+    "what": "Titled 'Brand Info', or 'Programme status' when the link sits inside a multi-link brand (BrandSection.tsx:44-46). Read-only it shows Name of offer, Brand category (with a 'GoGoCash override — partner feed: X' note), Lookup slug, Partner allows cashback (Yes / No / Not answered) and Visibility badges (Active/Disabled, Top brand, Platform), plus Active tags (BrandInfoSummary.tsx:8-130). In edit mode it shows the name input, a category select, the lookup slug with a sync checkbox and 'Apply once', the Partner allows cashback radio, and switches for Active offer/Live, Top Brands and Platform brand (BrandInfoEditFields.tsx:37-289). It also shows the 'Offer tags (merchandising)' editor with a chip preview and 4 switches (BrandTagsEditor.tsx:6-186). Inside a brand, the name, category, Top Brands, Platform and tags are hidden because they are edited on the brand page."
+   },
+   {
+    "name": "Edit form section: Cashback Management + Product Type",
+    "what": "A dashed brand-tinted card titled 'Cashback Management', with the text 'The default cashback for this offer (commission %, product-type lines, and max cap). Run a special-period promotion under Upsize event.' (CashbackSection.tsx:94-109). It contains: an All product types switch; commission mode buttons 'Auto applying with 30% fee' / 'Manual'; Raw % and '% after 30% fee' (auto) or one manual % input; a Max cap switch with an amount and a read-only THB/USD currency box; Competitor rates (Shopback net %, As of, Caveat); and 'Partner rates on file: min–max' (CashbackRateFields.tsx:49-337; CompetitorRatesField.tsx:23-108). If the Fee Structure rate fails to load, an amber line says the 30% default is being used (CashbackSection.tsx:83-88). When All product types is off, the Product Type panel appears: Insert Product type | Tagline, a name, description, 'Pay in' Cashback % | Cash, rate or amount plus currency, and Add/Update/Cancel. Rows go into an 'Added product type list' table (Name, Pay in, Value, Action, drag reorder) (ProductTypesPanel.tsx:38-335; ProductTypeTable.tsx:55-84)."
+   },
+   {
+    "name": "Edit form section: Upsize event",
+    "what": "Titled 'Upsize event' with the text 'Special-period promotion — temporarily overrides the default cashback above with a higher commission and max cap for a set window.' (UpsizeSection.tsx:98-105). Once saved it is read-only and shows either an 'Added upsize lines' table or 'Upsize commission: X% / Max cap: N / Period: …' (:111-145). In edit mode it shows a 'Launch Upsize Event' toggle button, an All product types switch, Start Date/Start time and End Date/End time (UpsizePeriodFields.tsx:20-68), and either per-product upsize lines or 'Upsize commission (%)' plus 'Max cap for upsize' (UpsizeRateFields.tsx:30-170)."
+   },
+   {
+    "name": "Edit form section: Logos & media (inline editor only)",
+    "what": "Titled 'Logos & media'. Read-only text: 'Current images. Click Edit to replace them.' In edit mode: 'Upload a square logo for product/brand cards and a wide banner for the brand page hero.' Fields: Logo (square 1:1, minimum 144 × 144 px) and Banner (1,200 × 410), each with a preview and Save/Cancel (MediaSection.tsx:42-146). The section is hidden on the /brands/[id] page and inside brands (FormOffer.tsx:63-64). There, media is edited on the header card."
+   },
+   {
+    "name": "Edit form section: Info from partner (tracking)",
+    "what": "Titled 'Info from partner' with the text 'Choose network and advertiser, then set the brand-level affiliate tracking URL…' and the MintabilityBadge directly under the heading (TrackingSection.tsx:66-83). A read-only block 'Commission info from partner' shows Tracking model, Min / Max, Max cap (partner), Currency (partner), Validation terms (days), Payment terms (days) and the Special commissions tier count (:89-160). Edit fields: Affiliate partner, Affiliate brand name (input with datalist), Affiliate tracking URL with live network detection, Merchant website domains, Shop now page, and a read-only auto-generated GoGoCash app tracking link (TrackingEditFields.tsx:29-239). Read-only mode shows the same 6 labels (TrackingSummary.tsx:15-92)."
+   },
+   {
+    "name": "Edit form section: Cashback tracking period",
+    "what": "Titled 'Cashback tracking period' with the text 'The Purchase → Tracking → Confirm steps customers see…Auto mirrors the affiliate partner's validation terms (Tracking) and payment terms (Confirm); Manual sets the windows for this brand.' (TrackingPeriodSection.tsx:73-88). It shows a summary of Tracking / Confirm days with a source label: 'Manual — set for this brand', 'Auto — from partner validation and payment terms' or 'Auto — platform default (no partner terms on file)'. Next to it: 'Partner reference: X/Y days' (:115-175). Editing offers a radio between 'Auto — partner validation and payment terms' and 'Manual — set both for this brand', a 'Combined 2-step flow (Tracking and confirm)' switch, day inputs and subtitles (:191-220; TrackingPeriodManualEditor.tsx:60-141)."
+   },
+   {
+    "name": "Edit form section: Terms & conditions (policy)",
+    "what": "Titled 'Terms & conditions (policy)' (PolicySection.tsx:72-76). Read-only it shows the active source ('Custom T&Cs for specific shop' or the category policy name), a Preview of the Terms & Conditions, and a 'Note to users' preview (:100-120). In edit mode it has a 'Provided Template' / 'Custom Writing' switch. Template mode has a Terms template select ('Automatic — follows the GoGoCash brand category (…)') and an editable 'Template preview'. Custom mode has a 'Custom terms' textarea. Both modes have an 'Add note to users' switch and textarea (:126-235)."
+   },
+   {
+    "name": "Pending review page (/brands/pending/[id])",
+    "what": "The review screen for offers with status pending_review, loaded from GET /offer/admin?status=pending_review (brands/pending/[id]/page.tsx:15-27). Breadcrumb: Home > Brands Management > Brands > {name}. Its jump sections are Basic info (Name of offer, Display name, Submitted, logos Desktop/Mobile/Banner/Circle), Partner terms (Commission info from partner) and Admin & coverage (Countries, Category, Currency (offer), Description, Active policy, Max cap (admin), Max commission (store), Commissions (partner lines), Tracking link) (PendingOfferReviewContent.tsx:29-338). Actions are Approve (needs Partner allows cashback answered) and Reject with a reason. Errors read 'Could not load pending brands.' or 'This pending submission is no longer in the queue…' (PendingOfferReviewRouteClient.tsx:57-252)."
+   },
+   {
+    "name": "Dialogs",
+    "what": "'Import a brand from Involve' takes an Involve offer ID (digits only, e.g. 5116) and the button reads 'Import brand' / 'Importing…'. The result is a draft that customers cannot see (ImportInvolveBrandDialog.tsx:40-133). The delete-link confirmation is titled 'Delete “{name}”?', requires typing DELETE, has the button 'Permanently delete' and the description 'This permanently removes the brand from the admin list and customer app. This cannot be undone. Historical conversions are kept.' (OffersTable.tsx:1087-1108). The delete-blocked dialog reads '“{name}” can’t be deleted' with the API reason, and offers 'Close' / 'Open to switch off' or 'It is already switched off…' (OfferDeleteBlockedDialog.tsx:40-75)."
+   }
+  ],
+  "fields": [
+   {
+    "name": "brand_name",
+    "label": "Brand name",
+    "type": "text",
+    "source": "apps/admin/src/components/brand/BrandFirstCreateForm.tsx:263-272",
+    "required": true,
+    "rules": "Trimmed. If empty the toast 'Enter the canonical Brand name.' appears (:125-128). Sent as FormData brand_name to POST /brand (:167).",
+    "example": "Shopee"
+   },
+   {
+    "name": "categories",
+    "label": "Categories (comma-separated)",
+    "type": "text (free text)",
+    "source": "apps/admin/src/components/brand/BrandFirstCreateForm.tsx:273-281",
+    "required": false,
+    "rules": "Defaults to 'Shopping' (:76). Split on commas, trimmed, empties dropped, then sent as a JSON array (:162-170). Placeholder 'Shopping, Fashion'.",
+    "example": "Shopping, Fashion"
+   },
+   {
+    "name": "default_country",
+    "label": "Default country",
+    "type": "select",
+    "source": "apps/admin/src/components/brand/BrandFirstCreateForm.tsx:27-35,283-296",
+    "required": true,
+    "rules": "Options are Thailand, Indonesia, Vietnam, Philippines, Laos, Malaysia and Singapore, filtered to the admin's countrySet (:59-62). Defaults to the first allowed option, or Thailand. Also used as the integration route country (:197).",
+    "example": "Thailand"
+   },
+   {
+    "name": "is_global",
+    "label": "Available worldwide (falls back to default country)",
+    "type": "checkbox",
+    "source": "apps/admin/src/components/brand/BrandFirstCreateForm.tsx:297-306",
+    "required": false,
+    "rules": "Defaults to false. Shown only when canMutateGlobal. Sent as mayMutateGlobal && isGlobal (:169).",
+    "example": "false"
+   },
+   {
+    "name": "logo",
+    "label": "Square logo *",
+    "type": "file (accept image/*)",
+    "source": "apps/admin/src/components/brand/BrandFirstCreateForm.tsx:321-332",
+    "required": true,
+    "rules": "If missing the toast 'Upload the canonical square logo. It will be stored in R2.' appears (:130-133). There is no client-side preview, size or dimension check.",
+    "example": "shopee-square.png"
+   },
+   {
+    "name": "logo_circle",
+    "label": "Circle logo (optional)",
+    "type": "file (accept image/*)",
+    "source": "apps/admin/src/components/brand/BrandFirstCreateForm.tsx:333-343",
+    "required": false,
+    "rules": "Appended only when picked (:174).",
+    "example": ""
+   },
+   {
+    "name": "banner",
+    "label": "Banner (optional)",
+    "type": "file (accept image/*)",
+    "source": "apps/admin/src/components/brand/BrandFirstCreateForm.tsx:344-354",
+    "required": false,
+    "rules": "Appended only when picked (:175). No size hint is shown on the create form.",
+    "example": ""
+   },
+   {
+    "name": "shop_slug",
+    "label": "Shop slug",
+    "type": "text",
+    "source": "apps/admin/src/components/brand/BrandFirstCreateForm.tsx:364-372",
+    "required": false,
+    "rules": "Trimmed and sent only if non-empty (:171). No format validation. Placeholder 'shopee-th'.",
+    "example": "shopee-th"
+   },
+   {
+    "name": "shop_visible",
+    "label": "Make shop profile visible when published",
+    "type": "checkbox",
+    "source": "apps/admin/src/components/brand/BrandFirstCreateForm.tsx:373-380",
+    "required": false,
+    "rules": "Defaults to false. Always sent as a string (:172).",
+    "example": "false"
+   },
+   {
+    "name": "integration_mode",
+    "label": "Paste tracking URL / Attach discovered campaign / Create Brand only",
+    "type": "radio",
+    "source": "apps/admin/src/components/brand/BrandFirstCreateForm.tsx:394-411",
+    "required": true,
+    "rules": "Defaults to 'none' (Create Brand only) (:89-90). The first two options are disabled unless the admin is superadmin and the brand_affiliate_linking feature is not reported off (:67-73,407). Otherwise an amber note explains the hand-off (:414-420).",
+    "example": "managed"
+   },
+   {
+    "name": "partner",
+    "label": "Partner",
+    "type": "select",
+    "source": "apps/admin/src/components/brand/BrandFirstCreateForm.tsx:37-41,424-440",
+    "required": true,
+    "rules": "Options are Involve Asia, Optimise and Accesstrade (no Impact). Defaults to involve. Changing it clears the campaign. In manual mode the affiliate_network_id is involve_asia or the partner (:188-189).",
+    "example": "involve"
+   },
+   {
+    "name": "tracking_link",
+    "label": "Affiliate tracking URL",
+    "type": "url",
+    "source": "apps/admin/src/components/brand/BrandFirstCreateForm.tsx:442-456",
+    "required": false,
+    "rules": "Required in manual mode: 'A manual integration needs an affiliate tracking URL.' (:142-145). Help text: 'This stays manual until a verified provider campaign is attached.' An amber note says customers cannot shop or earn cashback here (:516-533).",
+    "example": "https://invl.me/…"
+   },
+   {
+    "name": "integration_id (candidate)",
+    "label": "Discovered campaign",
+    "type": "select",
+    "source": "apps/admin/src/components/brand/BrandFirstCreateForm.tsx:458-490",
+    "required": false,
+    "rules": "Required in managed mode: 'Select one discovered partner campaign.' (:146-149). Options come from GET /brand/integration-candidates?source= (lib/api/client/brands.ts:393-403) and read '{partner_display_name} · {source} · {partner_availability}'. Unavailable ones are disabled. While loading it shows 'Loading campaigns…'. On error: 'Could not load campaigns. Check the partner sync and try again.'",
+    "example": "Shopee TH - CPS · involve · available"
+   },
+   {
+    "name": "cashback_allowed",
+    "label": "Partner allows cashback",
+    "type": "radio Yes/No (no default)",
+    "source": "apps/admin/src/components/offer/CashbackAllowedChoice.tsx:10-53; apps/admin/src/lib/cashbackAllowed.ts:8-26",
+    "required": true,
+    "rules": "Help text: 'Check the partner's promotion rules. Required before this programme can be approved or switched on.' On create, it is required in managed mode unless an answer is already stored ('Answer “Partner allows cashback” before attaching this campaign.') (BrandFirstCreateForm.tsx:150-155). A stored answer is shown read-only with 'Already answered. Change … on the brand page.' On the edit form, the Live switch is locked while it is unanswered (BrandInfoEditFields.tsx:9-35,201-236).",
+    "example": "Yes"
+   },
+   {
+    "name": "priority",
+    "label": "Country route priority",
+    "type": "number (min 0, step 1)",
+    "source": "apps/admin/src/components/brand/BrandFirstCreateForm.tsx:535-549",
+    "required": true,
+    "rules": "Defaults to '100' (:94). Must be a whole number of 0 or more: 'Route priority must be a whole number of 0 or greater.' (:156-160). Help text: 'Lower numbers win. Add fallback routes later from the Brand detail page.'",
+    "example": "100"
+   },
+   {
+    "name": "brand_page.name",
+    "label": "Name",
+    "type": "text",
+    "source": "apps/admin/src/components/brand/BrandInfoCard.tsx:214-232",
+    "required": false,
+    "rules": "Help text 'Shown to users in the app.' Saved with PATCH /admin/brand-pages/:brandId/:country (superadmin) and copied to every link. Name, platform and tags are sent together when any of them changed; top_brands is sent only when it changed (:42-60).",
+    "example": "Shopee"
+   },
+   {
+    "name": "brand_page.brand_category_label",
+    "label": "Brand category",
+    "type": "select",
+    "source": "apps/admin/src/components/brand/BrandInfoCard.tsx:233-268",
+    "required": false,
+    "rules": "Options are 'Use partner feed' plus names from GET /offer/admin/category/list (:130-140). Picking one sets brand_category_enabled = label is non-empty.",
+    "example": "Marketplace"
+   },
+   {
+    "name": "offer_display_tags",
+    "label": "Tags (merchandising): Brand category pill / Extra cashback / Grab Coupon / Expire in X days (+ Days)",
+    "type": "switches + number (min 1)",
+    "source": "apps/admin/src/components/brand/BrandInfoCard.tsx:269-325; apps/admin/src/components/offer/form-offer/BrandTagsEditor.tsx:35-183",
+    "required": false,
+    "rules": "Read-only chips render as category / 'Extra cashback' / 'Grab Coupon' / 'Expire in N days', or 'None' (BrandInfoCard.tsx:62-75,331-341). The days input is required only when Expire is enabled, with min 1. There is no client error message.",
+    "example": "Extra cashback"
+   },
+   {
+    "name": "top_brands / extra_store",
+    "label": "Top Brands",
+    "type": "switch",
+    "source": "apps/admin/src/components/brand/BrandInfoCard.tsx:346-352; apps/admin/src/components/offer/form-offer/BrandInfoEditFields.tsx:241-261",
+    "required": false,
+    "rules": "Brand page: 'Highlight this brand in top-brand placements. Each country's main link holds the spot.' Link form: 'Highlight this offer in top-brand placements in the app.' Defaults to false (lib/offerEditForm.ts:50).",
+    "example": "true"
+   },
+   {
+    "name": "platform / is_platform",
+    "label": "Platform brand",
+    "type": "switch",
+    "source": "apps/admin/src/components/brand/BrandInfoCard.tsx:353-359; apps/admin/src/components/offer/form-offer/BrandInfoEditFields.tsx:262-284",
+    "required": false,
+    "rules": "'Marketplace such as Shopee, Lazada, or TikTok Shop.' Defaults to false.",
+    "example": "true"
+   },
+   {
+    "name": "brand media logo",
+    "label": "Logo",
+    "type": "file (accept image/*) + preview",
+    "source": "apps/admin/src/components/brand/BrandCover.tsx:206-232",
+    "required": false,
+    "rules": "'Square (1:1), minimum 144 × 144 px — shown on product/brand cards across the app.' The size is guidance only and not enforced client-side. Save stays disabled until a file is picked (:177). A 503 shows 'Images can't be saved right now: image storage isn't available. Nothing was changed.' (:15-29).",
+    "example": ""
+   },
+   {
+    "name": "brand media cover/banner",
+    "label": "Cover (brand page) / Banner (link form)",
+    "type": "file (accept image/*) + preview",
+    "source": "apps/admin/src/components/brand/BrandCover.tsx:233-271; apps/admin/src/components/offer/form-offer/MediaSection.tsx:121-146",
+    "required": false,
+    "rules": "'Wide 1,200 × 410 ratio — shown as the banner on the brand/shop detail page.' plus 'Requested size: 1,200 × 410 px (W × H).' A country admin on a worldwide brand gets 'Only HQ or a region lead can change the cover of a worldwide brand.' (media_edit.cover false).",
+    "example": ""
+   },
+   {
+    "name": "main_link",
+    "label": "Make main link",
+    "type": "button per programme row",
+    "source": "apps/admin/src/components/brand/ProgrammesCard.tsx:145-154,305",
+    "required": false,
+    "rules": "Shown only to superadmin on live, non-main programmes. Sends PUT /admin/brand-pages/:id/:country/main-link (lib/api/client/brands.ts:73-80). On the ALL tab, a link picked there is used in every country it works in.",
+    "example": "Shopee TH - CPS"
+   },
+   {
+    "name": "offer_name_display",
+    "label": "Name of offer",
+    "type": "text",
+    "source": "apps/admin/src/components/offer/form-offer/BrandInfoEditFields.tsx:43-59",
+    "required": false,
+    "rules": "'Display name shown to users in the app.' Hidden on programmes inside a brand.",
+    "example": "Banana IT (TH)"
+   },
+   {
+    "name": "lookup_value",
+    "label": "Lookup slug (optional)",
+    "type": "text + checkbox 'Default: brand + country (e.g. apple_th)' + 'Apply once'",
+    "source": "apps/admin/src/components/offer/form-offer/BrandInfoEditFields.tsx:133-200",
+    "required": false,
+    "rules": "Read-only while the sync box is ticked. The pattern is brandname_countrycode (lowercase, non-alphanumeric characters become underscores). Placeholder 'my_brand_th — used in app open URLs'.",
+    "example": "shopee_th"
+   },
+   {
+    "name": "disabled",
+    "label": "Active offer (or Live inside a brand)",
+    "type": "switch",
+    "source": "apps/admin/src/components/offer/form-offer/BrandInfoEditFields.tsx:211-238",
+    "required": false,
+    "rules": "On means shown to users. Inside a brand: 'Off = inactive: never chosen as the main link.' Turning it on is locked until cashback_allowed is answered ('Answer “Partner allows cashback” before switching this on.').",
+    "example": "Active"
+   },
+   {
+    "name": "all_product_types",
+    "label": "All product types",
+    "type": "switch",
+    "source": "apps/admin/src/components/offer/form-offer/CashbackRateFields.tsx:60-92",
+    "required": false,
+    "rules": "Defaults to true (lib/offerEditForm.ts:62). When off, the Product Type panel appears and the commission is auto-filled from the highest row and locked (:240-247).",
+    "example": "true"
+   },
+   {
+    "name": "commission_entry_mode / commission_store",
+    "label": "Commission (%) — 'Auto applying with 30% fee' | 'Manual' — Raw % / % after 30% fee",
+    "type": "toggle buttons + text inputs",
+    "source": "apps/admin/src/components/offer/form-offer/CashbackRateFields.tsx:51-239; apps/admin/src/lib/commissionFee.ts:11",
+    "required": false,
+    "rules": "Auto loads the best partner rate and subtracts the platform fee (default 30%). Manual takes up to 2 decimals (/^\\d*\\.?\\d{0,2}$/), already net of the fee. Placeholders: 'e.g. 10' (raw) and 'e.g. 0.29' (manual).",
+    "example": "5.6"
+   },
+   {
+    "name": "max_cap",
+    "label": "Max cap",
+    "type": "switch + decimal text + read-only currency (THB/USD)",
+    "source": "apps/admin/src/components/offer/form-offer/CashbackRateFields.tsx:249-323; apps/admin/src/lib/offerMaxCap.ts:13-67",
+    "required": false,
+    "rules": "'The most a customer can earn from one purchase, after the 30% fee.' Digits and one dot, up to 2 decimals. With the switch on, the amount must be above 0: 'Enter a Max cap above 0, or switch Max cap Off.' (useCashbackEditor.ts:159-161). Off text: 'Off — no shop cap. A platform-wide safety cap still applies.' Currency is THB if the offer currency is THB, otherwise USD. Read-only display is 'None' or '500 THB'.",
+    "example": "500 THB"
+   },
+   {
+    "name": "competitor_rates (Shopback)",
+    "label": "Competitor rates — Shopback net % / As of / Caveat",
+    "type": "decimal text / date picker / select",
+    "source": "apps/admin/src/components/offer/form-offer/CompetitorRatesField.tsx:23-108; apps/admin/src/lib/competitorRates.ts:3-7",
+    "required": false,
+    "rules": "Help text 'Customer-facing net % on Shopback for GoGoCompare…'. The net % must be 0–100 and the date YYYY-MM-DD. The raw error strings are 'competitor_rates net_rate_percent must be 0–100' and 'competitor_rates as_of must be YYYY-MM-DD' (useCashbackEditor.ts:146-157). Caveat options: None / In-app only / Website orders excluded.",
+    "example": "8% · 2026-10-01 · None"
+   },
+   {
+    "name": "product_types[]",
+    "label": "Product Type — Product type name / Product description / Pay in (Cashback % | Cash) / Raw % / % after fee / amount + Currency (THB|USD) / Tagline (group heading)",
+    "type": "row editor + reorderable table",
+    "source": "apps/admin/src/components/offer/form-offer/ProductTypesPanel.tsx:38-335; apps/admin/src/components/offer/ProductTypeTable.tsx:55-84",
+    "required": false,
+    "rules": "Add stays disabled until the name is non-empty. The table columns are Name, Pay in, Value and Action, with drag-to-reorder. Placeholders: 'e.g. Electronics', 'e.g. Phones, laptops & accessories', 'e.g. Cashback list that excludes China & Japan'.",
+    "example": "Electronics · Cashback % · 5%"
+   },
+   {
+    "name": "upsize_*",
+    "label": "Upsize event — Launch Upsize Event / All product types / Start Date + time / End Date + time / Upsize commission (%) / Max cap for upsize / upsize lines",
+    "type": "toggle, switch, date/time pickers, inputs",
+    "source": "apps/admin/src/components/offer/form-offer/UpsizeSection.tsx:95-200; UpsizePeriodFields.tsx:20-68; UpsizeRateFields.tsx:30-170",
+    "required": false,
+    "rules": "Turning on Launch sets upsize_all_product_types to true. 'Max cap for upsize' is a plain number input with no positivity check and no currency label. The live window drives the 'Upsize' pill in the list (OffersTable.tsx:957-964).",
+    "example": "8% · cap 300 · 11 Nov 00:00 – 12 Nov 23:59"
+   },
+   {
+    "name": "affiliate_network_id",
+    "label": "Affiliate partner",
+    "type": "select",
+    "source": "apps/admin/src/components/offer/form-offer/TrackingEditFields.tsx:29-49; apps/admin/src/data/affiliateNetworks.ts:12-31",
+    "required": false,
+    "rules": "Options are Involve Asia, Optimise, Accesstrade and Impact. Defaults to involve_asia (lib/offerEditForm.ts:67).",
+    "example": "involve_asia"
+   },
+   {
+    "name": "deeplink_store_id",
+    "label": "Affiliate brand name",
+    "type": "text + datalist",
+    "source": "apps/admin/src/components/offer/form-offer/TrackingEditFields.tsx:50-79",
+    "required": false,
+    "rules": "'Store on the network; sets store= in the tracking link.' Defaults to 'global'. Not validated.",
+    "example": "global"
+   },
+   {
+    "name": "tracking_link",
+    "label": "Affiliate tracking URL",
+    "type": "text with live detection",
+    "source": "apps/admin/src/components/offer/form-offer/TrackingEditFields.tsx:84-150",
+    "required": false,
+    "rules": "Must start with https:// ('Enter a full link that starts with https://'). Shows '✓ Recognized as {network}', a mismatch warning with 'Set partner to X', or 'Unrecognized host (h) — fine for a new partner'.",
+    "example": "https://invl.me/…"
+   },
+   {
+    "name": "merchant_domains",
+    "label": "Merchant website domains",
+    "type": "text (comma-separated hostnames)",
+    "source": "apps/admin/src/components/offer/form-offer/TrackingEditFields.tsx:152-200",
+    "required": false,
+    "rules": "Reviewed hostnames only, no URLs. Required for Accesstrade product-level tracking. If empty, a warning explains the fallback to preview_url or that redirects will be rejected.",
+    "example": "shopee.co.th, seller.shopee.co.th"
+   },
+   {
+    "name": "shop_now_url",
+    "label": "Shop now page",
+    "type": "url text",
+    "source": "apps/admin/src/components/offer/form-offer/TrackingEditFields.tsx:203-215",
+    "required": false,
+    "rules": "Must be a product page on the merchant domains. Store, campaign and share links are refused. Leave it empty to use the partner default.",
+    "example": ""
+   },
+   {
+    "name": "app_deeplink",
+    "label": "GoGoCash app tracking link",
+    "type": "read-only text",
+    "source": "apps/admin/src/components/offer/form-offer/TrackingEditFields.tsx:222-235",
+    "required": false,
+    "rules": "Generated automatically from partner data on save. Cannot be entered by hand.",
+    "example": ""
+   },
+   {
+    "name": "tracking_period_mode / tracking_days / confirm_days / flow_type / subtitles",
+    "label": "Tracking and confirm windows (Auto | Manual), Combined 2-step flow, Tracking window (days), Confirm window (days), Tracking subtitle, Confirm subtitle",
+    "type": "radio, switch, number, text",
+    "source": "apps/admin/src/components/offer/form-offer/TrackingPeriodSection.tsx:191-220; apps/admin/src/components/offer/TrackingPeriodManualEditor.tsx:60-141",
+    "required": false,
+    "rules": "Days must be whole numbers from 1 to 365 (lib/offerTrackingPeriod.ts:21-22): 'Enter a whole number of days between 1 and 365 for …' (useTrackingPeriodEditor.ts:131-132). Subtitles allow up to 200 characters. Defaults: auto mode, three_step flow (lib/offerEditForm.ts:70-77).",
+    "example": "Auto · 30 / 45 days"
+   },
+   {
+    "name": "policy_category_id / custom_terms / note_to_user",
+    "label": "Provided Template | Custom Writing; Terms template; Template preview (editable); Custom terms; Add note to users",
+    "type": "switch, select, textareas",
+    "source": "apps/admin/src/components/offer/form-offer/PolicySection.tsx:126-235",
+    "required": false,
+    "rules": "The template default is 'Automatic — follows the GoGoCash brand category'. If no custom terms have been written, the preview says 'No custom terms have been written yet.' (usePolicyEditor.ts:254). Note placeholder: 'e.g. Bonus cashback until 31 Dec · new users only'.",
+    "example": "Automatic (Marketplace)"
+   },
+   {
+    "name": "reference (read-only)",
+    "label": "Offer ID / Lookup slug / Category / Partner offer name / Availability / Configured country / variant / Default / fallback country",
+    "type": "read-only grid",
+    "source": "apps/admin/src/components/offer/form-offer/FormOfferBrandReferenceStrip.tsx:31-45",
+    "required": false,
+    "rules": "Partner feed snapshot. Copy buttons on Offer ID, Lookup slug, Partner offer name and Category.",
+    "example": "o5 · shopee_th_4 · Marketplace"
+   },
+   {
+    "name": "partner terms (read-only)",
+    "label": "Tracking model / Min / Max / Max cap (partner) / Currency (partner) / Validation terms / Payment terms / Special commissions",
+    "type": "read-only dl",
+    "source": "apps/admin/src/components/offer/form-offer/TrackingSection.tsx:89-160",
+    "required": false,
+    "rules": "Data from the network. Editing Commission or Max cap does not change these values.",
+    "example": "CPS · THB · 30 days · 45 days"
+   }
+  ],
+  "statuses": [
+   {
+    "value": "live",
+    "meaning": "Brand row status 'Live' (BrandsByCountry filter) and programme state 'Live' (success badge). Only a live programme can become the main link.",
+    "source": "apps/admin/src/types/brandPages.ts:7-14,32; apps/admin/src/components/brand/brandPageDisplay.ts:53-60; ProgrammeStateTag.tsx:6-14; ProgrammesCard.tsx:305"
+   },
+   {
+    "value": "inactive",
+    "meaning": "'Inactive' (light badge): switched off, never chosen as the main link.",
+    "source": "apps/admin/src/components/brand/brandPageDisplay.ts:55; BrandInfoEditFields.tsx:228-229"
+   },
+   {
+    "value": "hidden_by_partner",
+    "meaning": "'Hidden by partner' (error badge): the partner stopped listing the programme.",
+    "source": "apps/admin/src/components/brand/brandPageDisplay.ts:56; ProgrammeStateTag.tsx:10"
+   },
+   {
+    "value": "pending_review",
+    "meaning": "Programme state 'Waiting for review' (warning). The same value is 'Awaiting review' in the link-list Review status filter, and the mintability badge reads 'Cannot mint — pending review'.",
+    "source": "apps/admin/src/components/brand/brandPageDisplay.ts:57; apps/admin/src/lib/offerStatusFilter.ts:19-38; MintabilityBadge.tsx:15-17"
+   },
+   {
+    "value": "approved",
+    "meaning": "Review status 'Approved' (link-list filter only).",
+    "source": "apps/admin/src/lib/offerStatusFilter.ts:19-38"
+   },
+   {
+    "value": "rejected",
+    "meaning": "Programme state 'Rejected' (error), review status 'Rejected', and mintability 'Cannot mint — rejected'.",
+    "source": "apps/admin/src/components/brand/brandPageDisplay.ts:58; offerStatusFilter.ts:37; MintabilityBadge.tsx:19-21"
+   },
+   {
+    "value": "cashback_not_allowed",
+    "meaning": "'Cashback not allowed' (error): the partner forbids cashback (#2874) and it is never a main link.",
+    "source": "apps/admin/src/types/brandPages.ts:13-14; brandPageDisplay.ts:59"
+   },
+   {
+    "value": "Live / Hidden (disabled flag)",
+    "meaning": "Visibility pill in the All tracking links list: green 'Live' or red 'Hidden' from offer.disabled.",
+    "source": "apps/admin/src/components/offer/OffersTable.tsx:75-79,946-956"
+   },
+   {
+    "value": "Active / Disabled",
+    "meaning": "Visibility badge in the edit form's Brand Info summary, plus 'Top brand' and 'Platform' badges.",
+    "source": "apps/admin/src/components/offer/form-offer/BrandInfoSummary.tsx:77-105"
+   },
+   {
+    "value": "Upsize",
+    "meaning": "Pill shown while an upsize window is live now.",
+    "source": "apps/admin/src/components/offer/OffersTable.tsx:957-964"
+   },
+   {
+    "value": "cashback_allowed true/false/null",
+    "meaning": "'Partner allows cashback': Yes / No / Not answered. null blocks approve, attach and switch-on (409 CASHBACK_ALLOWED_UNANSWERED).",
+    "source": "apps/admin/src/lib/cashbackAllowed.ts:1-26; BrandInfoSummary.tsx:65-76"
+   },
+   {
+    "value": "mintability",
+    "meaning": "Badges: 'Cannot mint — manual integration', '— disabled', '— pending review', '— rejected', '— partner unavailable', and 'Needs merchant domains' (preview_url_fallback).",
+    "source": "apps/admin/src/components/offer/MintabilityBadge.tsx:15-90"
+   },
+   {
+    "value": "tracking_hop_class",
+    "meaning": "Involve only: Merchant hop / Paused hop / Identity remap / Unknown hop / Never probed.",
+    "source": "apps/admin/src/components/offer/TrackingHopBadge.tsx:8-34; OffersTable.tsx:1006-1014"
+   },
+   {
+    "value": "Global / Country-specific",
+    "meaning": "Availability. A 'Global' pill with Default/fallback country. 'Legacy “International” value (not global)' is flagged.",
+    "source": "apps/admin/src/lib/offerAvailabilityDisplay.ts:11-53; OffersTable.tsx:930-937"
+   },
+   {
+    "value": "Main link / Suggested / Worldwide / Main in X / Not chosen yet",
+    "meaning": "Main-link badges on programme rows, plus 'Not chosen yet' (amber) in the brand list Main link column.",
+    "source": "apps/admin/src/components/brand/ProgrammesCard.tsx:75-116; BrandsByCountry.tsx:299-307"
+   },
+   {
+    "value": "link suggestion reasons",
+    "meaning": "highest_rate / close_call_shorter_approval / tie / only_eligible_link / no_eligible_link. Exclusions: cashback_not_allowed, not_live, taps_failing, partner_not_listing, no_rate.",
+    "source": "apps/admin/src/components/brand/LinkSuggestionPanel.tsx:10-29"
+   },
+   {
+    "value": "No square logo",
+    "meaning": "Amber pill on a link row with no square Logo upload. The app falls back to partner art.",
+    "source": "apps/admin/src/components/offer/OffersTable.tsx:907-914"
+   }
+  ],
+  "actions": [
+   {
+    "name": "New Brand (brands-by-country)",
+    "rules": "Primary button. Routes to /brands/create-brand.",
+    "source": "apps/admin/src/components/brand/BrandsByCountry.tsx:109-114"
+   },
+   {
+    "name": "All tracking links",
+    "rules": "Link to /brands?view=links (the flat link list).",
+    "source": "apps/admin/src/components/brand/BrandsByCountry.tsx:100-105"
+   },
+   {
+    "name": "Group links",
+    "rules": "Superadmin only. Links to /brands/grouping.",
+    "endpoint": "/admin/brand-grouping (preview/apply/undo)",
+    "source": "apps/admin/src/components/brand/BrandsByCountry.tsx:106-108; lib/api/client/brands.ts:105-136"
+   },
+   {
+    "name": "Open (brand row)",
+    "rules": "A grouped brand opens /brands/brand/:brandId/:country (Global maps to ALL). An ungrouped link opens /brands/:offer_id.",
+    "source": "apps/admin/src/components/brand/BrandsByCountry.tsx:315-318; brandPageDisplay.ts:39-45"
+   },
+   {
+    "name": "New Brand dropdown: Create brand / Sync brand list / Import one brand from Involve",
+    "rules": "Create routes to /brands/create-brand. Sync (superadmin) and Import (superadmin) open dialogs. While syncing the button label reads 'Syncing…'.",
+    "endpoint": "GET /involve (sync); POST /involve/import-offer",
+    "source": "apps/admin/src/components/offer/OffersTable.tsx:439-481; lib/api/client/offers.ts:116-135"
+   },
+   {
+    "name": "Row actions: Edit/View, View conversions, Open in App ↗, Delete",
+    "rules": "The first item reads Edit for superadmin and View for others. View conversions goes to /conversion?search={offer_name}. Delete is for approver or brands:manage and requires typing DELETE, then 'Permanently delete'. The API may refuse with OFFER_DELETE_BLOCKED, which opens a dialog with 'Open to switch off'.",
+    "endpoint": "DELETE /offer/:id",
+    "source": "apps/admin/src/components/offer/OffersTable.tsx:134-144,356-382,1018-1056,1087-1118"
+   },
+   {
+    "name": "Create Brand (submit)",
+    "rules": "Client checks: name, logo, mode permission, URL/campaign, cashback answer, priority. Then POST /brand (multipart). If a mode was chosen, POST /brand/:id/integrations follows. If attach fails the toast reads 'Brand created, but its affiliate integration was not attached: …'. Success toasts per mode: none 'Brand \"X\" created.'; manual '…saved with a pasted tracking URL. Customers cannot shop it until a partner campaign is attached.'; managed '…and its affiliate integration are ready.' Then it redirects to /brands.",
+    "endpoint": "POST /brand; POST /brand/:id/integrations",
+    "source": "apps/admin/src/components/brand/BrandFirstCreateForm.tsx:123-228; lib/api/client/brands.ts:361-415"
+   },
+   {
+    "name": "Edit / Save changes (brand media)",
+    "rules": "Needs brands:manage and media_edit.logo not false. The cover is editable only when media_edit.cover is not false. Save stays disabled until a file is picked.",
+    "endpoint": "POST /brand/:id/media (or PATCH /admin/update-offer/:id for a loose link)",
+    "source": "apps/admin/src/components/brand/BrandCover.tsx:105-190; BrandCountryPageClient.tsx:133-140; BrandDetailRouteClient.tsx:160-183; lib/api/client/brands.ts:183-200"
+   },
+   {
+    "name": "Edit / Save changes (brand info)",
+    "rules": "Superadmin only. Sends only the fields that changed. Errors show inline.",
+    "endpoint": "PATCH /admin/brand-pages/:brandId/:country",
+    "source": "apps/admin/src/components/brand/BrandInfoCard.tsx:155-203; lib/api/client/brands.ts:58-70"
+   },
+   {
+    "name": "Make main link",
+    "rules": "Superadmin only, on a live programme that is not already main. While one is saving, all row buttons are disabled.",
+    "endpoint": "PUT /admin/brand-pages/:brandId/:country/main-link",
+    "source": "apps/admin/src/components/brand/ProgrammesCard.tsx:226-236,305; lib/api/client/brands.ts:73-80"
+   },
+   {
+    "name": "Open programme",
+    "rules": "Goes to /brands/:offer_id?country={view}.",
+    "source": "apps/admin/src/components/brand/ProgrammesCard.tsx:139-144"
+   },
+   {
+    "name": "+ Add programme",
+    "rules": "Always disabled. Tooltip: 'Adding a programme to a brand comes with the grouping tool.'",
+    "source": "apps/admin/src/components/brand/ProgrammesCard.tsx:252-258"
+   },
+   {
+    "name": "Delete brand… / Delete / Delete anyway…",
+    "rules": "Needs brands:manage. Loads non-blocking warnings first and shows 'Checking…'. 'Delete' switches the brand off. If the API answers BRAND_DELETE_BLOCKED, a superadmin can choose 'Delete anyway…', confirm 'Every link of X will be switched off. This is recorded under your name.', and the request is sent with ?force=true. Success redirects to /brands.",
+    "endpoint": "GET /brand/:id/delete-warnings; DELETE /brand/:id[?force=true]",
+    "source": "apps/admin/src/components/brand/BrandDeleteCard.tsx:53-195; lib/api/client/brands.ts:144-166"
+   },
+   {
+    "name": "Section Edit / Cancel / Save changes (programme form)",
+    "rules": "Each card (Brand Info, Cashback, Upsize, Media, Tracking, Tracking period, Policy) edits and saves on its own. Save stays disabled with 'No changes' until something is dirty. Superadmin only. Success toasts read e.g. 'Brand info updated successfully' and 'Cashback updated successfully'.",
+    "endpoint": "PATCH /admin/update-offer/:id (multipart)",
+    "source": "apps/admin/src/components/offer/form-offer/BrandSection.tsx:47-78; useBrandEditor.ts:127-157; useCashbackEditor.ts:186-228; useTrackingEditor.ts:152-200; BrandDetailRouteClient.tsx:197-200"
+   },
+   {
+    "name": "Close (edit form)",
+    "rules": "The inline editor returns to the list. The /brands/[id] page routes to /brands.",
+    "source": "apps/admin/src/components/offer/form-offer/FormOfferHeader.tsx:55-64; BrandDetailRouteClient.tsx:188-192"
+   },
+   {
+    "name": "Approve / Reject (pending review)",
+    "rules": "Approve needs Partner allows cashback answered, and success offers a 'Finish brand setup' link. Reject needs a reason, and the toast reads 'Rejected “X”.'",
+    "endpoint": "POST /admin/offer/:id/approve; POST /admin/offer/:id/reject",
+    "source": "apps/admin/src/components/offer/PendingOfferReviewRouteClient.tsx:57-192; lib/api/client/offers.ts:90-108"
+   },
+   {
+    "name": "Import brand (Involve dialog)",
+    "rules": "Takes digits only. The imported brand arrives as a draft. If it already exists, the toast says 'already in admin. Opening it.'",
+    "endpoint": "POST /involve/import-offer",
+    "source": "apps/admin/src/components/offer/ImportInvolveBrandDialog.tsx:40-133"
+   }
+  ],
+  "listColumns": [
+   "Brands by country (default): Brand: logo 40px or '—', name, category and a Worldwide badge (BrandsByCountry.tsx:247-281)",
+   "Brands by country: Programmes: a count plus one partner chip per programme (BrandsByCountry.tsx:282-297)",
+   "Brands by country: Main link: the main link name, or amber 'Not chosen yet' (BrandsByCountry.tsx:298-308)",
+   "Brands by country: Customers see: customer_rate as X.XX% or '—' (BrandsByCountry.tsx:309-311; brandPageDisplay.ts:47-51)",
+   "Brands by country: Status: ProgrammeStateTag Live/Inactive (BrandsByCountry.tsx:312-314)",
+   "Brands by country: Actions: 'Open' (BrandsByCountry.tsx:315-318)",
+   "All tracking links: # (row number) (OffersTable.tsx:730-732,863-865)",
+   "All tracking links: Offer: logo, display name, 'No square logo' and 'Global' pills, category or 'Uncategorized' (OffersTable.tsx:733-735,866-944)",
+   "All tracking links: Status: Live/Hidden plus the Upsize pill (OffersTable.tsx:736-738,945-966)",
+   "All tracking links: Max %: commission_store% or '—' (OffersTable.tsx:739-741,967-972)",
+   "All tracking links: Max Cap: amount and THB/USD, or 'None' / '—' (OffersTable.tsx:742-744,973-986)",
+   "All tracking links: Availability / country: configured country, context label and clarification (OffersTable.tsx:745-747,987-1000)",
+   "All tracking links: Mintable: MintabilityBadge plus TrackingHopBadge for Involve (OffersTable.tsx:748-750,1001-1016)",
+   "All tracking links: Actions: row menu (OffersTable.tsx:751-753,1017-1057)",
+   "Mobile cards (All tracking links): title, subtitle category, status pill, facts Max % / Country / Mintable, and the actions menu (OffersTable.tsx:627-720)"
+  ],
+  "filters": [
+   "Brands by country: country tabs TH/SG/MY/ID/PH/VN/Global, scoped by admin countrySet, synced to ?country= (BrandsByCountry.tsx:118-138; brandPageDisplay.ts:5-28)",
+   "Brands by country: search 'Search brand or partner' (no debounce; resets to page 1) (BrandsByCountry.tsx:141-153)",
+   "Brands by country: Status select All statuses / Live / Inactive (BrandsByCountry.tsx:154-165)",
+   "Brands by country: Programmes select All brands / More than one programme (multi=true) (BrandsByCountry.tsx:166-176)",
+   "All tracking links: search 'Search name, partner, or offer ID…' (no debounce) (OffersTable.tsx:499-507)",
+   "All tracking links: Country select 'All countries' + Thailand, Indonesia, Vietnam, Philippines, India, Malaysia, Brazil, United States of America, United Kingdom, Singapore, Myanmar, filtered by geo scope (OffersTable.tsx:508-522; lib/offerCountries.ts:7-20)",
+   "All tracking links: Market select 'All markets' + launched markets '{ISO} — {name}', synced to ?market= (OffersTable.tsx:528-539; lib/marketFilter.ts:74-100)",
+   "All tracking links: Review status select All review statuses / Awaiting review / Approved / Rejected, synced to ?status= (OffersTable.tsx:544-555; lib/offerStatusFilter.ts:49-55)",
+   "All tracking links: View mode Flat view / Grouped by brand (client-side, per page only) (OffersTable.tsx:556-566)",
+   "Brand page: country tabs from page.tabs, showing 'All' plus country codes with counts (ProgrammesCard.tsx:160-194)",
+   "Bulk actions: none on any Brands list (no row checkboxes in BrandsByCountry.tsx or OffersTable.tsx)"
+  ],
+  "uploads": [
+   "Create brand: Square logo (required), Circle logo (optional) and Banner (optional). Each is <input type=file accept='image/*'> with no client size, type or dimension check and no preview. Sent as multipart fields logo / logo_circle / banner to POST /brand (BrandFirstCreateForm.tsx:173-175,321-354; lib/api/client/brands.ts:361-372)",
+   "Brand page header: Logo ('Square (1:1), minimum 144 × 144 px') and Cover ('Wide 1,200 × 410 ratio', 'Requested size: 1,200 × 410 px'), with live previews (logo 128px box, cover 250px wide). Sent to POST /brand/:id/media (BrandCover.tsx:206-271; lib/api/client/brands.ts:183-200)",
+   "Single-link (ungrouped) header: the same Logo/Cover UI, but saved to PATCH /admin/update-offer/:id via uploadOfferMedia (BrandDetailRouteClient.tsx:175-182; lib/api/client/offers.ts:52-62)",
+   "Inline link editor 'Logos & media': Logo (logo_desktop; picking one clears logo_mobile) and Banner (picking one clears logo_circle), with previews (MediaSection.tsx:82-146)",
+   "Server limits (API, not admin): the brand media interceptor accepts logo, logo_circle and banner (maxCount 1 each), fileSize from MEDIA_MAX_UPLOAD_BYTES (or GCS_MAX_UPLOAD_BYTES), default 10 MB (apps/api/src/brand/brand.controller.ts:61-68; apps/api/src/media/media-folders.config.ts:77-91)",
+   "Storage: R2 under the 'brands' media folder at media.gogocash.co. Direct media URLs are refused ('Brand media must be uploaded through the R2 media endpoint…'). Each upload records original_name, content_type, size and sha256 as ownership proof (apps/api/src/brand/brand.service.ts:238-265; media-folders.config.ts:12)",
+   "Optimization: png, jpeg and webp are re-encoded to WebP at quality 100 for the brands folders, with a default max width of 1920. The original is kept if smaller (apps/api/src/media/image-optimizer.service.ts:50-62)",
+   "Error copy: a 503 shows 'Images can't be saved right now: image storage isn't available. Nothing was changed.' (BrandCover.tsx:15-29). Link media failure: 'Could not update media. Please try again, or contact an administrator if it continues.' (useMediaEditor.ts:83-89)",
+   "List thumbnails: the Brands-by-country row logo is 40×40 object-contain. The link list logo is 40/48 px object-contain, deliberately not cover, to match the customer tile (BrandsByCountry.tsx:249-260; OffersTable.tsx:869-891)"
+  ],
+  "sampleRecords": [
+   "Shopee (test fixture): kind brand, category Marketplace, country TH, programmes 'Shopee TH - CPS' (Involve Asia, live, main link) + 'Shopee TH (KOL) - CPS' (Involve Asia, inactive), customers see 0.29%, status Live (apps/admin/src/components/brand/BrandsByCountry.test.tsx:49-73)",
+   "Lazada (test fixture): Marketplace, TH, programmes 'Lazada' (Involve Asia, live) + 'Lazada TH' (AccessTrade, live), main link Not chosen yet, customers see —, Live (BrandsByCountry.test.tsx:76-96)",
+   "Agoda (test fixture): kind programme (ungrouped link), Travel, Involve Asia, live, main link Agoda, customers see 3.50%, Live (BrandsByCountry.test.tsx:98-117)",
+   "Taobao (test fixture): ungrouped link, Involve Asia, live, worldwide = true, so a Worldwide badge shows in every country (BrandsByCountry.test.tsx:119-124)",
+   "Shopee brand page (test fixture): countries TH, SG. 'Shopee TH - CPS' Involve Asia highest rate 0.29%, total approval 105 days, main in TH. 'Shopee TH (KOL) - CPS' inactive at 18.13%. Customers see 0.29% (BrandCountryPageClient.test.tsx:80-129)",
+   "Lazada brand page (test fixture): 'Lazada - CPS' Manual link 1.12% / 90 days, 'Lazada Talent (TH)' 1.12% / 75 days, no main link (BrandCountryPageClient.test.tsx:133-165)",
+   "Mock offer 'Banana IT (TH)': Electronics, TH, THB, CPS, commission 5%, no max cap, Live, validation 30 / payment 60 days (apps/admin/src/app/api/mock/data.ts:207-230)",
+   "Mock offer 'Adidas': Fashion, TH, THB, commission 4%, max cap 500 THB, Live, payment 45 days (app/api/mock/data.ts:247-268)",
+   "Mock offer 'AirAsia (Travel)': Travel, TH,US, USD, postback tracking, commission 6%, no cap, validation 60 / payment 90 days (app/api/mock/data.ts:271-292)",
+   "Mock offer 'Banana IT (TH) — Food': Food & Drink, TH, THB, commission 3%, cap 200 THB, Hidden (disabled), validation 14 / payment 30 days (app/api/mock/data.ts:295-317)",
+   "Mock offer 'Shopee': Marketplace, TH, THB, commission 5.6%, no cap, Top brand (extra_store), preview_url https://shopee.co.th (app/api/mock/data.ts:320-349)",
+   "Mock list generator: 550 offers cycling the 5 templates. Names follow '{name} - CPS #n' (e.g. 'Shopee TH - CPS #5'), lookup like shopee_th_4, offer_id 1001+i, ids o1…o550. Status is approved except every 37th pending_review and every 53rd rejected after index 12 (app/api/mock/data.ts:353-402)"
+  ],
+  "gaps": [
+   "Mock mode cannot show the default Brands view. GET /admin/brand-pages, /admin/brand-pages/:id/:country, POST /brand and /brand/integration-candidates have no handler in lib/mockApiCore.ts, so they fall through to 'Mock endpoint not found' (mockApiCore.ts:6775-6776). BrandsByCountry then shows 'The brands could not be loaded…', and Create Brand submit fails. Only /offer/admin (the All tracking links view) and /offer/admin/:id are mocked (mockApiCore.ts:1707-1762).",
+   "Two parallel list UIs both titled 'Brands'. The default view is brands by country (BrandsByCountry.tsx) and the alternate is 'All tracking links' (OffersTable.tsx), whose header still says 'Brands' and 'Total: N brands' even though each row is one tracking link (OffersTable.tsx:423-431).",
+   "Status vocabularies are inconsistent across screens: Live/Inactive (brand list), 6 programme states including 'Waiting for review', Live/Hidden (link list), Active/Disabled (edit form summary), and Awaiting review/Approved/Rejected (review filter). The same pending value is labelled 'Waiting for review' in brandPageDisplay.ts:57 and 'Awaiting review' in offerStatusFilter.ts:35.",
+   "The country lists disagree. Create brand offers Thailand, Indonesia, Vietnam, Philippines, Laos, Malaysia and Singapore (BrandFirstCreateForm.tsx:27-35). The brand tabs are TH, SG, MY, ID, PH, VN, Global, with no Laos (brandPageDisplay.ts:5-13). The link-list country filter adds India, Brazil, USA, UK and Myanmar and has no Laos (offerCountries.ts:7-20).",
+   "The partner lists disagree. Create brand has Involve Asia, Optimise and Accesstrade with no Impact (BrandFirstCreateForm.tsx:37-41). The edit form has Involve Asia, Optimise, Accesstrade and Impact (data/affiliateNetworks.ts:12-31). Display labels use 'AccessTrade' and add 'Manual link' (brandPageDisplay.ts:66-72), so the spelling varies between Accesstrade and AccessTrade.",
+   "Create brand collects no commission, max cap, cashback, tags, Top Brands, platform, tracking period or policy. Those are set afterwards on the programme or brand page. After creating, the admin is sent to /brands rather than to the new brand page (BrandFirstCreateForm.tsx:205,222).",
+   "Create brand categories is a free-text comma list defaulting to 'Shopping' (BrandFirstCreateForm.tsx:76,273-281). The brand page and edit form use a dropdown from /offer/admin/category/list (BrandInfoCard.tsx:130-140,243-267), so the two can drift.",
+   "Create brand uploads have no preview and no client-side size, type or dimension checks (accept='image/*' only), and the 144 px minimum and 1200×410 guidance are not enforced anywhere client-side. The server limit is 10 MB by default (media-folders.config.ts:77). Create brand also shows no size hint for the banner.",
+   "There are no bulk actions (select, bulk enable/disable or delete) on either Brands list.",
+   "Search on both lists has no debounce: every keystroke changes the query key and refetches (BrandsByCountry.tsx:148-151; OffersTable.tsx:384-386,505; SearchBar has no debounce).",
+   "Grouped by brand mode in the link list only groups within the current page of 10 (OffersTable.tsx:572-578), so a brand can be split across pages.",
+   "Delete semantics conflict. The link list says 'Permanently delete…This cannot be undone' (OffersTable.tsx:1087-1092). The brand page's 'Delete brand' actually switches the brand off (BrandDeleteCard.tsx:20-28,97-101).",
+   "'+ Add programme' on the brand page is permanently disabled (ProgrammesCard.tsx:252-258). Programmes can only be added through Group links (superadmin only, BrandsByCountry.tsx:106-108).",
+   "The edit form header says 'Edit offer' and its fields say 'Name of offer' / 'Active offer' (FormOfferHeader.tsx:26-31; BrandInfoEditFields.tsx:44-46,216-225), while the navigation calls these brands or programmes.",
+   "'Max cap for upsize' is a raw number input with no >0 check and no currency label (UpsizeRateFields.tsx:144-167), unlike the main Max cap switch with its THB/USD box. The Shopback validation errors show raw API-style strings such as 'competitor_rates net_rate_percent must be 0–100' (useCashbackEditor.ts:151-155).",
+   "Shop slug on Create brand has no format or uniqueness check client-side (BrandFirstCreateForm.tsx:171,364-372).",
+   "components/offer/CreateBrandForm.tsx (2,201 lines) is dead code: only its own *.test.tsx files import it. The live create page uses components/brand/BrandFirstCreateForm.tsx.",
+   "Role gates are split. Create brand needs brands:manage. Affiliate attach, brand info, main link, Sync and Import need superadmin. Brand media needs brands:manage plus the API's media_edit. Delete link needs approver or brands:manage. Force delete needs superadmin. Programme form saves need superadmin (OffersTable.tsx:134-144; BrandCountryPageClient.tsx:39-41,133-169; BrandDetailRouteClient.tsx:197-200).",
+   "Rate formatting differs. The brand list 'Customers see' uses 2 decimals (formatRate). The link list 'Max %' prints commission_store as-is (OffersTable.tsx:968-972)."
+  ]
+ },
+ {
+  "files": [
+   "apps/api/src/offer/schemas/offer.schema.ts",
+   "apps/api/src/brand/schemas/brand.schema.ts",
+   "apps/api/src/brand/schemas/brand-route.schema.ts",
+   "apps/api/src/brand/brand.controller.ts",
+   "apps/api/src/brand/brand.service.ts",
+   "apps/api/src/brand/dto/create-brand.dto.ts",
+   "apps/api/src/brand/dto/list-brands.dto.ts",
+   "apps/api/src/brand/dto/affiliate-integration.dto.ts",
+   "apps/api/src/brand/brand-presentation.ts",
+   "apps/api/src/offer/offer.controller.ts",
+   "apps/api/src/offer/offer.service.ts",
+   "apps/api/src/offer/dto/create-admin-offer.dto.ts",
+   "apps/api/src/offer/active-offer-filter.ts",
+   "apps/api/src/offer/cashback-allowed.ts",
+   "apps/api/src/offer/offer-delete-guard.ts",
+   "apps/api/src/offer/public-offer-projection.ts",
+   "apps/api/src/offer/safe-tracking-link.ts",
+   "apps/api/src/offer/tracking-period.util.ts",
+   "apps/api/src/offer/offer-display-tags.util.ts",
+   "apps/api/src/offer/competitor-rates.ts",
+   "apps/api/src/offer/mintability.ts",
+   "apps/api/src/admin/admin.controller.ts",
+   "apps/api/src/admin/admin.service.ts",
+   "apps/api/src/admin/dto/update-admin.dto.ts",
+   "apps/api/src/admin/dto/patch-offer-country-membership.dto.ts",
+   "apps/api/src/admin/dto/patch-offer-tracking.dto.ts",
+   "apps/api/src/admin/brand-pages/brand-pages.controller.ts",
+   "apps/api/src/admin/brand-pages/brand-pages.service.ts",
+   "apps/api/src/admin/brand-pages/brand-page.util.ts",
+   "apps/api/src/admin/brand-pages/dto/brand-pages.dto.ts",
+   "apps/api/src/admin/brand-grouping/brand-grouping.dto.ts",
+   "apps/api/src/admin/brand-grouping/brand-grouping.schema.ts",
+   "apps/api/src/admin/scope/admin-geo-scope.ts",
+   "apps/api/src/admin/tracking-liveness/tracking-liveness.controller.ts",
+   "apps/api/src/involve/involve-tracking-liveness.service.ts",
+   "apps/api/src/admin/commission-management/commission-management.controller.ts",
+   "apps/api/src/admin/shop-links/schemas/shop-link.schema.ts",
+   "apps/api/src/affiliate/affiliate-commercial-sync.ts",
+   "apps/api/src/media/media-folders.config.ts",
+   "apps/api/src/media/brand-media-shape.ts",
+   "apps/api/src/media/image-optimizer.service.ts",
+   "apps/api/src/utils/country.ts",
+   "apps/api/scripts/catalog-ops/cli.mjs",
+   "apps/api/scripts/seed-e2e-fixtures.ts",
+   "apps/api/src/admin/brand-pages/brand-pages.service.spec.ts"
+  ],
+  "sections": [
+   {
+    "name": "Brands list (per country)",
+    "what": "GET /admin/brand-pages?country=TH (viewer). One row per Brand (offers grouped by brand_id) plus 'loose' offers with no Brand as one-programme rows; a brand with only one link in total opens that link's page. Row = name, logo, category, programmes[{name, partner, state}], main_link, customer_rate, status live/inactive, worldwide. brand-pages.controller.ts:53-57, brand-pages.service.ts:89-107, 319-392, 907-961"
+   },
+   {
+    "name": "Brand page (country tabs + All tab)",
+    "what": "GET /admin/brand-pages/:brandId/:country. Returns tabs (ALL only for HQ admins, then visible countries with link counts), media (logo/cover, which one is brand-owned), media_edit rights, info (name, category, offer_display_tags, top_brands, platform), programmes (offer_id, name, partner, source, state, highest_rate, total_approval_days, is_main, is_worldwide, countries, main_in), main_link (set_by, set_at, picked_on country|all|auto), customer_rate, link_suggestions, countries_without_main. brand-pages.service.ts:718-905, brand-page.util.ts:33-49"
+   },
+   {
+    "name": "Brand info edit (applies to every link)",
+    "what": "PATCH /admin/brand-pages/:brandId/:country (superadmin): name, top_brands, platform, offer_display_tags written into all of the brand's offers in one write; Top Brands rides on the main link. brand-pages.dto.ts:59-81, brand-pages.service.ts:406-504"
+   },
+   {
+    "name": "Main link picker",
+    "what": "PUT /admin/brand-pages/:brandId/:country/main-link (superadmin). Stored in Brand.main_links per country or 'ALL'. Only a live, cashback-allowed programme qualifies; a country with exactly one live link auto-picks it. brand-pages.service.ts:510-642, brand-page.util.ts:173-192, brand.schema.ts:104-126"
+   },
+   {
+    "name": "Programme (offer) editor",
+    "what": "GET /offer/admin/:id (adds mintability) + PATCH /admin/update-offer/:id multipart (superadmin): display name, lookup slug, media, Live switch (disabled), Partner allows cashback, commission_store / max_cap, product-type rows, upsize window, competitor rates, tracking link, merchant_domains, Shop now URL, affiliate network + store line, tracking period (modes/days/flow/subtitles), policy category, custom T&C, note to user, Top Brand (extra_store), platform flag, merchandising tags. offer.controller.ts:451-461, admin.controller.ts:908-1046, admin.service.ts:2126-2474"
+   },
+   {
+    "name": "Create brand",
+    "what": "Two API paths. (a) POST /offer multipart (approver + brands:manage) creates a manual Offer (source manual, status approved, no brand_id) and is what the admin client calls (apps/admin/src/lib/api/client/brands.ts:279). (b) POST /brand multipart (support + brands:manage) creates the parent Brand entity with R2 media. offer.controller.ts:146-183, offer.service.ts:1507-1906, brand.controller.ts:131-159, brand.service.ts:436-620"
+   },
+   {
+    "name": "Pending review (partner candidates)",
+    "what": "GET /offer/admin?status=pending_review (limit up to 500) + POST /admin/offer/:id/approve | /reject. New partner-sync rows arrive pending_review, disabled, cashback_allowed null. offer.controller.ts:395-449, admin.controller.ts:1113-1156, affiliate-commercial-sync.ts:320-338"
+   },
+   {
+    "name": "Brand entity, integrations and routes (Brand-first model)",
+    "what": "GET/PATCH /brand/:id, POST /brand/:id/media, POST/PATCH /brand/:id/integrations, POST .../sync, PUT /brand/:id/routes, product imports. Integrations/routes are gated by BRAND_AFFILIATE_INDEXES_READY=true. brand.controller.ts:97-321, brand.service.ts:204-213, 427-433, 1031-1555"
+   },
+   {
+    "name": "Group links (merge offers into a brand)",
+    "what": "/admin/brand-grouping: list, preview, apply (request_id idempotency, plan_hash), undo; superadmin; up to 50 links; can pick which link's logo/cover becomes the brand's. brand-grouping.controller.ts:52-73, brand-grouping.dto.ts:20-80, brand-grouping.schema.ts:103-104"
+   },
+   {
+    "name": "Delete",
+    "what": "Brand: DELETE /brand/:id soft-disables brand and all variants; 409 BRAND_DELETE_BLOCKED with links/active grouping unless superadmin ?force=true; GET /brand/:id/delete-warnings. Programme: DELETE /offer/:id hard delete, 409 OFFER_DELETE_BLOCKED when orders, taps or missing-order claims exist. brand.service.ts:2247-2508, offer.service.ts:1237-1325, 1457-1506, offer-delete-guard.ts:10-97"
+   },
+   {
+    "name": "Tracking health (link liveness)",
+    "what": "/admin/tracking-liveness: list, run, probe, relink, unhide (superadmin override needs reason of at least 20 chars), clear-override, catalog-sync. Auto-hide sets partner_availability unavailable. tracking-liveness.controller.ts:49-160, involve-tracking-liveness.service.ts:99, 395-430, 1040-1104"
+   },
+   {
+    "name": "Shops inside marketplaces and commission tools",
+    "what": "/admin/shop-links (shops inside Shopee/Lazada, superadmin writes, rate 0-100) and /admin/commission-management (networks, brands, fetch-best, PATCH deeplink). shop-links.controller.ts:33-117, shop-link.schema.ts:26-88, commission-management.controller.ts:42-70"
+   },
+   {
+    "name": "What members see",
+    "what": "Customer reads use ACTIVE_OFFER_FILTER (disabled != true, status not pending_review/rejected, partner_availability != unavailable, cashback_allowed != false); public detail also excludes source manual and non-numeric ids; public list strips raw links via a denylist; media shown only from trusted R2 origin. active-offer-filter.ts:30-36, offer.service.ts:905-910, 1176-1219, public-offer-projection.ts:14-15, brand-presentation.ts:9-59"
+   }
+  ],
+  "fields": [
+   {
+    "name": "Offer.offer_id",
+    "type": "number",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:56-57",
+    "required": true,
+    "label": "Partner offer id",
+    "rules": "Unique per (source, offer_id) index (offer.schema.ts:598). Manual creates use a synthetic id (offer.service.ts:1593, 1688).",
+    "example": "5030"
+   },
+   {
+    "name": "Offer.merchant_id",
+    "type": "number",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:59-60",
+    "required": true,
+    "rules": "Public detail requires a positive number (offer.service.ts:1192-1193)."
+   },
+   {
+    "name": "Offer.offer_name",
+    "type": "string",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:62-63",
+    "required": true,
+    "label": "Partner programme name",
+    "rules": "POST /offer sets '<brand_name> - CPS' (offer.service.ts:1599).",
+    "example": "Shopee TH - CPS"
+   },
+   {
+    "name": "Offer.offer_name_display",
+    "type": "string",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:245-246",
+    "label": "Name shown to users",
+    "rules": "Brand page edit: non-empty, max 120, written to every link (brand-pages.dto.ts:61-65, brand-pages.service.ts:415-419). Customers see the Brand name when linked (offer.service.ts:2284-2329).",
+    "example": "Shopee"
+   },
+   {
+    "name": "Offer.description",
+    "type": "string",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:65-66"
+   },
+   {
+    "name": "Offer.lookup_value",
+    "type": "string",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:105-106",
+    "label": "Slug / lookup",
+    "rules": "Create defaults to slugified brand name (offer.service.ts:1604-1608); blank on update keeps the old value (admin.service.ts:2389-2392)."
+   },
+   {
+    "name": "Offer.tracking_link",
+    "type": "string (URL)",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:208-209",
+    "required": true,
+    "label": "Affiliate tracking link",
+    "rules": "Required on create (offer.service.ts:1532-1541). http(s) only, no user:pass, no localhost/private IPs (safe-tracking-link.ts:5-82). Update also needs protocol (update-admin.dto.ts:404-408); MCP patch requires https (patch-offer-tracking.dto.ts:16-20). Editing it moves preview_url and directory_page with it (admin.service.ts:2364-2367). Admin-only; stripped from public reads (public-offer-projection.ts:14-15)."
+   },
+   {
+    "name": "Offer.preview_url / directory_page",
+    "type": "string (URL)",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:68-69, 236-237",
+    "rules": "Set from tracking_link on create (offer.service.ts:1602, 1630). preview_url is a routing authority, seeded only on insert by partner sync (affiliate-commercial-sync.ts:38-44)."
+   },
+   {
+    "name": "Offer.merchant_domains",
+    "type": "string[]",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:76-77",
+    "label": "Reviewed merchant domains",
+    "rules": "Comma/newline separated, max 4096 chars on update (update-admin.dto.ts:415-419); max 20 items of up to 253 chars on MCP patch (patch-offer-tracking.dto.ts:22-28). Without them, every product-level link is refused (mintability.ts header)."
+   },
+   {
+    "name": "Offer.shop_now_url",
+    "type": "string | null",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:85-86",
+    "label": "Shop now page",
+    "rules": "Max 2048; empty clears; must pass checkShopNowUrl against merchant_domains (update-admin.dto.ts:427-431, admin.service.ts:2244-2276). Admin-only."
+   },
+   {
+    "name": "Offer.source",
+    "type": "enum",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:340-345",
+    "label": "Partner",
+    "rules": "involve | optimise | manual | accesstrade | impact; default involve. Labels: Involve Asia, AccessTrade, Optimise, Impact, Manual link (brand-page.util.ts:66-72).",
+    "example": "involve"
+   },
+   {
+    "name": "Offer.sync_mode",
+    "type": "enum",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:348-349",
+    "rules": "manual | managed. A manual integration can never become managed (brand.service.ts:1213-1217)."
+   },
+   {
+    "name": "Offer.affiliate_network_id",
+    "type": "string | null",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:474-475",
+    "label": "Affiliate network",
+    "rules": "involve_asia / optimise / accesstrade; absent key on update leaves it unchanged (admin.service.ts:2416-2420)."
+   },
+   {
+    "name": "Offer.deeplink_store_id",
+    "type": "string | null",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:482-483",
+    "label": "Advertiser line (store=)",
+    "example": "shopee_cps_new"
+   },
+   {
+    "name": "Offer.app_deeplink",
+    "type": "string",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:575-576",
+    "label": "GoGoCash app link",
+    "rules": "Rebuilt automatically when tracking_link, network or store line change (admin.service.ts:2283-2336); PATCH /admin/commission-management/deeplink needs a URL with protocol (update-deeplink.dto.ts:10-14)."
+   },
+   {
+    "name": "Offer.provider_offer_id / provider_merchant_id",
+    "type": "number",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:217-221",
+    "rules": "Refused on POST /offer (offer.service.ts:1524-1531) and by catalog-ops (cli.mjs:163-170); a provider-bound manual offer cannot be deleted (offer.service.ts:1462-1469)."
+   },
+   {
+    "name": "Offer.commission_store",
+    "type": "number (percent)",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:261-262",
+    "label": "Max % / customer rate",
+    "rules": "Brand page 'highest rate' and customer_rate = main link's value when > 0 (brand-page.util.ts:101-108, brand-pages.service.ts:846-847). Update accepts any finite number (admin.controller.ts:137-148, 954). Integration DTO min 0 (affiliate-integration.dto.ts:72-77). catalog-ops checks 0-100 (cli.mjs:147-159).",
+    "example": "0.29"
+   },
+   {
+    "name": "Offer.max_cap",
+    "type": "number | null",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:271-272",
+    "label": "Max cap",
+    "rules": "Negative refused (admin.service.ts:2141-2145); 0 or empty saves null = Off (admin.service.ts:350-356, offer.service.ts:444-447)."
+   },
+   {
+    "name": "Offer.commissions / special_commissions",
+    "type": "object[]",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:202-206",
+    "rules": "Partner rates; refreshed by sync (affiliate-commercial-sync.ts:37-56). POST /offer writes [{Commission: '<n>%'}] (offer.service.ts:1618-1625)."
+   },
+   {
+    "name": "Offer.product_type / all_product_types",
+    "type": "{name, minimum}[] / boolean",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:289-298",
+    "label": "Cashback by product type",
+    "rules": "Rows need non-empty name and minimum (update-admin.dto.ts:306-316); absent key keeps rows (admin.service.ts:2425-2432)."
+   },
+   {
+    "name": "Offer.upsize_* (start/end date, start/end time, special_commission, max_cap, all_product_types, product_types)",
+    "type": "string|number|boolean|rows, nullable",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:300-330",
+    "label": "Upsize event",
+    "rules": "Dates YYYY-MM-DD, times HH:MM; null = open-ended (offer.schema.ts:300-312)."
+   },
+   {
+    "name": "Offer.competitor_rates",
+    "type": "{platform, net_rate_percent, as_of, caveat}[]",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:13-30, 268-269",
+    "label": "GoGoCompare competitor rates",
+    "rules": "Max 8 rows, one per platform (shopback|magpie), rate 0-100, as_of YYYY-MM-DD, caveat none|in_app_only|web_excluded (competitor-rates.ts:13, 92-135). Never on public list."
+   },
+   {
+    "name": "Offer.validation_terms / payment_terms",
+    "type": "number (days)",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:108-112",
+    "rules": "Partner windows; create sets 30/60 (offer.service.ts:1609-1610)."
+   },
+   {
+    "name": "Offer.tracking_period_mode / tracking_mode / confirm_mode",
+    "type": "enum auto|manual",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:125-142",
+    "label": "Tracking / confirm window mode",
+    "rules": "Per-window modes have no default and fall back to the legacy shared switch (offer.schema.ts:128-137)."
+   },
+   {
+    "name": "Offer.tracking_days / confirm_days",
+    "type": "integer",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:144-148",
+    "rules": "Whole number 1-365 or 400 (tracking-period.util.ts:36-67); defaults 30/30 (tracking-period.util.ts:32-33)."
+   },
+   {
+    "name": "Offer.flow_type / tracking_subtitle / confirm_subtitle",
+    "type": "enum three_step|two_step / string",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:156-167",
+    "rules": "Subtitles max 200 (update-admin.dto.ts:554-565); two_step shows one combined window (brand-page.util.ts:111-126)."
+   },
+   {
+    "name": "Offer.countries",
+    "type": "string (comma list)",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:185-186",
+    "label": "Countries",
+    "rules": "Create defaults to the admin's first scoped country, HQ = Thailand (offer.service.ts:1555-1557, admin-geo-scope.ts:245-249).",
+    "example": "Thailand"
+   },
+   {
+    "name": "Offer.countries_iso",
+    "type": "string[]",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:199-200",
+    "rules": "ISO-2 tokens plus GLOBAL/INTERNATIONAL; dual-written from countries; the only field the country filter reads (utils/country.ts:207-295). PATCH /admin/offer/:id/country-membership adds/removes one market (admin.service.ts:3494-3533).",
+    "example": "[\"TH\"]"
+   },
+   {
+    "name": "Offer.is_global / default_country",
+    "type": "boolean / string",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:543-560",
+    "label": "Worldwide / fallback country",
+    "rules": "Copied from Brand by BrandService.update (brand.service.ts:2169-2179). Only HQ or region admins may set worldwide (admin-geo-scope.ts:205-207, 261-267)."
+   },
+   {
+    "name": "Offer.categories / categories_normalized / policy_category_id",
+    "type": "string / string / string",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:178-183, 563-564",
+    "rules": "Create defaults categories to 'Shopping' (offer.service.ts:1614-1615); policy_category_id max 64, 'custom' or ObjectId (update-admin.dto.ts:567-571, offer.service.ts:1654-1658)."
+   },
+   {
+    "name": "Offer.custom_terms / note_to_user",
+    "type": "string",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:567-572",
+    "label": "T&C / Note to user",
+    "rules": "Max 50,000 / 2,000 chars (offer-text-limits.ts:1-2, update-admin.dto.ts:573-584)."
+   },
+   {
+    "name": "Offer.logo, logo_desktop, logo_mobile, logo_circle, logo_asset",
+    "type": "string URL / asset proof",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:98-103, 239-243, 255-256",
+    "label": "Logo",
+    "rules": "One uploaded logo fills all four URL fields (offer.service.ts:1771-1779). Square, at least 144px (brand-media-shape.ts:6, 37-48)."
+   },
+   {
+    "name": "Offer.banner, banner_mobile, banner_asset",
+    "type": "string URL / asset proof",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:248-253, 274-275",
+    "label": "Cover",
+    "rules": "1200:410 ratio (2% tolerance), at least 1200x410 (brand-media-shape.ts:7-64)."
+   },
+   {
+    "name": "Offer.disabled",
+    "type": "boolean",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:258-259",
+    "label": "Live switch (true = Off)",
+    "rules": "Switching on needs the cashback answer (admin.service.ts:2222-2236); switching off removes the offer from Top Brands (admin.service.ts:2181-2184)."
+   },
+   {
+    "name": "Offer.status",
+    "type": "enum",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:490-495",
+    "label": "Review status",
+    "rules": "pending_review | approved | rejected; default approved."
+   },
+   {
+    "name": "Offer.reviewed_by / reviewed_at / rejection_reason",
+    "type": "string / Date / string",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:497-507",
+    "rules": "Set by approve/reject; approve clears rejection_reason (admin.service.ts:3564-3572, 3628-3641)."
+   },
+   {
+    "name": "Offer.cashback_allowed",
+    "type": "boolean | null",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:447-448",
+    "label": "Partner allows cashback",
+    "rules": "null = unanswered. Must be answered before approve, switch-on or attach. false hides the offer from mint and active reads (cashback-allowed.ts:22-109)."
+   },
+   {
+    "name": "Offer.partner_availability",
+    "type": "enum",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:362-368",
+    "label": "Partner availability",
+    "rules": "unknown | available | unavailable; unavailable hides it (active-offer-filter.ts:33) and blocks attach (brand.service.ts:1218-1222)."
+   },
+   {
+    "name": "Offer.partner_display_name / partner_description",
+    "type": "string",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:355-360",
+    "rules": "Max 300 / 4000 characters. Private partner copy; seeded only when the partner sync inserts the row (affiliate-commercial-sync.ts:335-338)."
+   },
+   {
+    "name": "Offer.partner_last_synced_at / partner_last_sync_state / partner_last_sync_error",
+    "type": "Date / enum / string",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:370-382",
+    "rules": "never | succeeded | failed; error max 1000."
+   },
+   {
+    "name": "Offer.tracking_hop_* / tracking_relink* / tracking_liveness_*",
+    "type": "mixed",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:384-435",
+    "label": "Link health",
+    "rules": "hop class merchant | paused_interstitial | identity_remap | unknown; override reason max 500; skip_auto_hide set by superadmin override."
+   },
+   {
+    "name": "Offer.extra_store / extra_store_sort / extra_point",
+    "type": "boolean / number / number",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:280-287",
+    "label": "Top Brand / sort / quest extra point",
+    "rules": "Turning Top Brand on is refused when the curated list is full, max 16 (top-brand.contract.ts:1, admin.service.ts:2169-2173). extra_point defaults to 1."
+   },
+   {
+    "name": "Offer.is_platform",
+    "type": "boolean",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:552-553",
+    "label": "Platform brand (Shopee, Lazada...)"
+   },
+   {
+    "name": "Offer.offer_display_tags",
+    "type": "object",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:579-587",
+    "label": "Merchandising tags",
+    "rules": "{brand_category_enabled, brand_category_label, extra_cashback_tag, grab_coupon_tag, expire_in_days_enabled, expire_in_days >= 1} (offer-display-tags.util.ts:19-37)."
+   },
+   {
+    "name": "Offer.brand_id",
+    "type": "ObjectId -> Brand",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:534-535",
+    "rules": "Groups country variants; absent = loose link (brand-pages.service.ts:342-365)."
+   },
+   {
+    "name": "Offer.consecutive_mint_failures / mint_circuit_*",
+    "type": "number / Date",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:455-462",
+    "rules": "Mint circuit breaker state."
+   },
+   {
+    "name": "Offer.ops_alerted_at",
+    "type": "Date",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:522-523",
+    "rules": "Stamped after the pending-review ops alert is sent."
+   },
+   {
+    "name": "Offer.createdAt / updatedAt / datetime_created / datetime_updated",
+    "type": "Date",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:49, 169-173",
+    "rules": "The admin list sorts by datetime_created desc (offer.service.ts:959-964)."
+   },
+   {
+    "name": "Brand.brand_name",
+    "type": "string",
+    "source": "apps/api/src/brand/schemas/brand.schema.ts:26-27",
+    "required": true,
+    "label": "Brand name",
+    "rules": "1-120 characters (create-brand.dto.ts:20-24).",
+    "example": "Shopee"
+   },
+   {
+    "name": "Brand.brand_slug",
+    "type": "string",
+    "source": "apps/api/src/brand/schemas/brand.schema.ts:29-30",
+    "required": true,
+    "rules": "Lowercase, unique (brand.schema.ts:131); generated from the name when not given (brand.service.ts:152-161, 443-448). A duplicate returns 409.",
+    "example": "shopee"
+   },
+   {
+    "name": "Brand.is_global / default_country",
+    "type": "boolean / string",
+    "source": "apps/api/src/brand/schemas/brand.schema.ts:32-36",
+    "rules": "A global brand needs default_country (brand.service.ts:449-453, 2119-2123). Changes copy to every variant (brand.service.ts:2169-2179)."
+   },
+   {
+    "name": "Brand.logo / logo_circle / banner (+ *_asset)",
+    "type": "string URL + R2 asset proof",
+    "source": "apps/api/src/brand/schemas/brand.schema.ts:38-57",
+    "rules": "Upload only through multipart files. A URL in the body is refused (brand.service.ts:249-264)."
+   },
+   {
+    "name": "Brand.description / categories",
+    "type": "string / string[]",
+    "source": "apps/api/src/brand/schemas/brand.schema.ts:59-63",
+    "rules": "Description max 2000 characters (create-brand.dto.ts:61-65). Categories accept a JSON array string (create-brand.dto.ts:67-81)."
+   },
+   {
+    "name": "Brand.shop_slug / shop_status / shop_visible / fulfillment_owner / support_email / support_url / return_policy / shipping_policy",
+    "type": "commerce shop profile",
+    "source": "apps/api/src/brand/schemas/brand.schema.ts:65-91",
+    "rules": "shop_status: draft, published or archived (default draft). shop_visible defaults to false. Email and URL formats are validated. Policies max 2000 characters (create-brand.dto.ts:83-127)."
+   },
+   {
+    "name": "Brand.disabled",
+    "type": "boolean",
+    "source": "apps/api/src/brand/schemas/brand.schema.ts:93-94",
+    "rules": "Soft delete sets it to true on the brand and every variant (brand.service.ts:2305-2334)."
+   },
+   {
+    "name": "Brand.route_mode",
+    "type": "enum legacy|route-priority",
+    "source": "apps/api/src/brand/schemas/brand.schema.ts:101-102",
+    "rules": "route-priority fails closed when no enabled route matches (brand.service.ts:976-1028)."
+   },
+   {
+    "name": "Brand.main_links[]",
+    "type": "{country, offer_id, set_by, set_at}[]",
+    "source": "apps/api/src/brand/schemas/brand.schema.ts:110-126",
+    "label": "Main link per country",
+    "rules": "country is ISO-2 or 'ALL'. Admin-only. Nothing customer-facing reads it yet (brand.schema.ts:104-109)."
+   },
+   {
+    "name": "BrandRoute (brand_id, integration_id, country, priority, enabled)",
+    "type": "collection brand_routes",
+    "source": "apps/api/src/brand/schemas/brand-route.schema.ts:11-50",
+    "rules": "country max 120 characters. priority >= 0 (default 100; lower wins). enabled defaults to true. Each (brand, country, integration) is unique."
+   }
+  ],
+  "statuses": [
+   {
+    "value": "Offer.status = approved",
+    "meaning": "Reviewed and allowed. This is the default, so legacy rows stay visible. Creating an offer in admin or attaching an integration sets it directly.",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:485-495; offer.service.ts:1645; brand.service.ts:1286"
+   },
+   {
+    "value": "Offer.status = pending_review",
+    "meaning": "New partner candidate from sync. It is never served (it is born with disabled=true and cashback_allowed=null) and appears in the review queue and ops alert.",
+    "source": "apps/api/src/affiliate/affiliate-commercial-sync.ts:320-332; active-offer-filter.ts:32"
+   },
+   {
+    "value": "Offer.status = rejected",
+    "meaning": "An admin rejected it with a required reason. It is hidden from members.",
+    "source": "apps/api/src/admin/admin.service.ts:3610-3656"
+   },
+   {
+    "value": "Offer.disabled = true",
+    "meaning": "Live switch Off. Hidden from browse and mint. Removed from Top Brands.",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:258-259; admin.service.ts:2181-2184"
+   },
+   {
+    "value": "Offer.partner_availability = unknown | available | unavailable",
+    "meaning": "The partner's own state. unavailable hides the offer ('hidden_by_partner'); the tracking-liveness auto-hide also sets it.",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:362-368; involve-tracking-liveness.service.ts:1125-1130"
+   },
+   {
+    "value": "Offer.cashback_allowed = true | false | null",
+    "meaning": "Partner allows cashback: Yes, No, or unanswered. false hides the offer even when it is switched on. null blocks approve, switch-on and attach.",
+    "source": "apps/api/src/offer/cashback-allowed.ts:3-69"
+   },
+   {
+    "value": "ProgrammeState live",
+    "meaning": "Passes every clause of ACTIVE_OFFER_FILTER. Only a live programme can be the main link.",
+    "source": "apps/api/src/admin/brand-pages/brand-page.util.ts:81-93; brand-pages.service.ts:535-539"
+   },
+   {
+    "value": "ProgrammeState inactive",
+    "meaning": "Switched off (disabled = true).",
+    "source": "apps/api/src/admin/brand-pages/brand-page.util.ts:88"
+   },
+   {
+    "value": "ProgrammeState hidden_by_partner",
+    "meaning": "partner_availability is unavailable.",
+    "source": "apps/api/src/admin/brand-pages/brand-page.util.ts:91"
+   },
+   {
+    "value": "ProgrammeState pending_review / rejected",
+    "meaning": "Mirrors Offer.status.",
+    "source": "apps/api/src/admin/brand-pages/brand-page.util.ts:89-90"
+   },
+   {
+    "value": "ProgrammeState cashback_not_allowed",
+    "meaning": "cashback_allowed is false. This is checked first, and the programme cannot be the main link.",
+    "source": "apps/api/src/admin/brand-pages/brand-page.util.ts:87; brand-pages.service.ts:530-534"
+   },
+   {
+    "value": "Brand list row status live | inactive",
+    "meaning": "live when at least one programme in the row is live.",
+    "source": "apps/api/src/admin/brand-pages/brand-pages.service.ts:104, 932, 958"
+   },
+   {
+    "value": "Main link picked_on country | all | auto",
+    "meaning": "Main link picked on the country tab, on the All tab, or chosen automatically because only one live link exists.",
+    "source": "apps/api/src/admin/brand-pages/brand-pages.service.ts:888-905; brand-page.util.ts:179-192"
+   },
+   {
+    "value": "Brand.disabled",
+    "meaning": "The brand was soft-deleted. The brand list filters on disabled: false.",
+    "source": "apps/api/src/brand/schemas/brand.schema.ts:93-94; brand.service.ts:734"
+   },
+   {
+    "value": "Brand.shop_status draft | published | archived (+ shop_visible)",
+    "meaning": "Commerce shop profile lifecycle. The default is draft and not visible.",
+    "source": "apps/api/src/brand/schemas/brand.schema.ts:68-76"
+   },
+   {
+    "value": "Brand.route_mode legacy | route-priority",
+    "meaning": "legacy resolves the variant from the offer's countries. route-priority uses the enabled BrandRoutes by priority and fails closed when none matches.",
+    "source": "apps/api/src/brand/schemas/brand.schema.ts:96-102"
+   },
+   {
+    "value": "Offer.sync_mode manual | managed",
+    "meaning": "manual = a pasted link that is not provider-bound. managed = a verified partner campaign that sync refreshes.",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:347-349"
+   },
+   {
+    "value": "partner_last_sync_state never | succeeded | failed",
+    "meaning": "Result of the last partner refresh.",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:373-382"
+   },
+   {
+    "value": "Mintability reason ok | no_provider_for_source | disabled | pending_review | rejected | partner_unavailable",
+    "meaning": "Admin-only badge showing whether Shop Now can mint. can_mint is authoritative.",
+    "source": "apps/api/src/offer/mintability.ts:3-11; offer.service.ts:735-760"
+   },
+   {
+    "value": "tracking_hop_class merchant | paused_interstitial | identity_remap | unknown",
+    "meaning": "Result of the link-health probe. Can unhide only when the class is merchant or a superadmin override exists.",
+    "source": "apps/api/src/offer/schemas/offer.schema.ts:384-390; involve-tracking-liveness.service.ts:1101-1102"
+   },
+   {
+    "value": "BrandGrouping applied | undone",
+    "meaning": "A grouping record that is still applied blocks a brand delete.",
+    "source": "apps/api/src/admin/brand-grouping/brand-grouping.schema.ts:103-104; brand.service.ts:2413-2424"
+   },
+   {
+    "value": "AffiliateProductImport pending_review | approved | rejected",
+    "meaning": "Staged partner product candidates on a Brand.",
+    "source": "apps/api/src/brand/brand.controller.ts:283; brand.service.ts:1914, 2013"
+   }
+  ],
+  "actions": [
+   {
+    "name": "List brands for a country",
+    "endpoint": "GET /admin/brand-pages?country&search&multi&status&page&limit",
+    "rules": "viewer role. Country must be in the admin's scope. limit max 100, default 20. Search matches brand, programme or partner name.",
+    "source": "apps/api/src/admin/brand-pages/brand-pages.controller.ts:53-57; dto/brand-pages.dto.ts:17-57; brand-pages.service.ts:319-392"
+   },
+   {
+    "name": "Open brand page",
+    "endpoint": "GET /admin/brand-pages/:brandId/:country",
+    "rules": "viewer role. The ALL tab is for HQ admins only (403 'Pick a country tab.'). Returns 404 when the brand has no programme in that country.",
+    "source": "apps/api/src/admin/brand-pages/brand-pages.service.ts:718-762"
+   },
+   {
+    "name": "Edit brand info (name, Top Brands, platform, tags)",
+    "endpoint": "PATCH /admin/brand-pages/:brandId/:country",
+    "rules": "superadmin. The name cannot be empty. The change is written to every link of the brand, and every link must be writable for this admin. Top Brands can be turned on only once a main link exists (409). Logs activity brand.info.updated.",
+    "source": "apps/api/src/admin/brand-pages/brand-pages.controller.ts:69-84; brand-pages.service.ts:406-504"
+   },
+   {
+    "name": "Set main link",
+    "endpoint": "PUT /admin/brand-pages/:brandId/:country/main-link {offer_id}",
+    "rules": "superadmin. The target must be live and allow cashback (409 otherwise). An All-tab pick replaces the country picks wherever that link works. Top Brands moves with the main link and is rolled back if the write fails. Logs activity brand.main_link.set.",
+    "source": "apps/api/src/admin/brand-pages/brand-pages.service.ts:510-642"
+   },
+   {
+    "name": "Create brand (admin form path, manual Offer)",
+    "endpoint": "POST /offer multipart",
+    "rules": "approver + brands:manage. brand_name and affiliate_tracking_link are required. Provider ids are refused. The tracking link must pass the safety check. Writes source=manual, status=approved, disabled=false by default, validation 30/payment 60 days. Setting is_global needs an HQ or region admin, and the countries must be in scope. Top Brand on syncs the curated list and reverts if it is full. Optional request_key gives idempotency.",
+    "source": "apps/api/src/offer/offer.controller.ts:146-183; offer.service.ts:1507-1906; dto/create-admin-offer.dto.ts:9-145"
+   },
+   {
+    "name": "Create Brand entity",
+    "endpoint": "POST /brand multipart (logo, logo_circle, banner files)",
+    "rules": "support + brands:manage. Slug is unique (409). A global brand needs default_country. Media URLs in the body are refused. Logs activity brand.created.",
+    "source": "apps/api/src/brand/brand.controller.ts:131-159; brand.service.ts:436-620"
+   },
+   {
+    "name": "Update Brand entity",
+    "endpoint": "PATCH /brand/:id",
+    "rules": "support + brands:manage. Geo-scope checks apply. Changing is_global or default_country updates every variant. Logs activity brand.updated.",
+    "source": "apps/api/src/brand/brand.controller.ts:161-178; brand.service.ts:2098-2234"
+   },
+   {
+    "name": "Replace Brand logo/cover",
+    "endpoint": "POST /brand/:id/media (+ Idempotency-Key header)",
+    "rules": "At least one file is required. A country team may change the logo of a worldwide brand sold in its country, but not the cover. Logs activity brand.media.updated.",
+    "source": "apps/api/src/brand/brand.controller.ts:180-209; brand.service.ts:363-390, 623-722"
+   },
+   {
+    "name": "Edit programme (offer)",
+    "endpoint": "PATCH /admin/update-offer/:id multipart",
+    "rules": "superadmin. Unsafe tracking_link is refused. max_cap must be >= 0. Switching on needs the cashback answer. Shop now URL is checked against merchant_domains. Tracking days 1-365. Subtitles max 200. T&C max 50k. Note max 2k. Media goes through R2. An absent field leaves the stored value unchanged.",
+    "source": "apps/api/src/admin/admin.controller.ts:908-1046; admin.service.ts:2126-2474; dto/update-admin.dto.ts:317-585"
+   },
+   {
+    "name": "Patch tracking link / merchant domains",
+    "endpoint": "PATCH /admin/offer/:id/tracking",
+    "rules": "approver + brands:manage. Strict whitelist. https only. Up to 20 domains.",
+    "source": "apps/api/src/admin/admin.controller.ts:1073-1111; dto/patch-offer-tracking.dto.ts:15-29"
+   },
+   {
+    "name": "Add/remove market on an offer",
+    "endpoint": "PATCH /admin/offer/:id/country-membership {market, op}",
+    "rules": "superadmin + brands:manage. market must be ISO-2, a registered country and in scope. Uses $addToSet / $pull on countries_iso.",
+    "source": "apps/api/src/admin/admin.controller.ts:1048-1071; admin.service.ts:3494-3533"
+   },
+   {
+    "name": "Approve offer",
+    "endpoint": "POST /admin/offer/:id/approve {notes?, cashback_allowed?}",
+    "rules": "approver + brands:manage. Needs the cashback answer, already stored or sent with the request. A sent answer is saved only while unanswered; a different stored answer returns 409 CASHBACK_ALLOWED_ALREADY_ANSWERED. Clears rejection_reason. Logs activity offer.approved.",
+    "source": "apps/api/src/admin/admin.controller.ts:1113-1135; admin.service.ts:3545-3607"
+   },
+   {
+    "name": "Reject offer",
+    "endpoint": "POST /admin/offer/:id/reject {reason}",
+    "rules": "approver + brands:manage. A non-empty reason is required. Logs activity offer.rejected.",
+    "source": "apps/api/src/admin/admin.controller.ts:1137-1156; admin.service.ts:3610-3656"
+   },
+   {
+    "name": "Delete programme (hard)",
+    "endpoint": "DELETE /offer/:id",
+    "rules": "superadmin or approver + brands:manage. Returns 409 OFFER_DELETE_BLOCKED when the programme has orders, Shop now taps or missing-order claims ('Switch it Off instead'). Returns 409 for a provider-bound manual offer. Also removes favorites, Top Brands entries and search boosts. Logs activity offer.deleted.",
+    "source": "apps/api/src/offer/offer.controller.ts:463-475; offer.service.ts:1237-1325, 1457-1506; offer-delete-guard.ts:10-97"
+   },
+   {
+    "name": "Delete brand (soft)",
+    "endpoint": "DELETE /brand/:id[?force=true], GET /brand/:id/delete-warnings",
+    "rules": "support + brands:manage. Returns 409 BRAND_DELETE_BLOCKED while the brand has links or an applied grouping. force=true is superadmin only and is logged as brand.disabled.forced before the write. Switches every variant off.",
+    "source": "apps/api/src/brand/brand.controller.ts:323-364; brand.service.ts:2247-2508"
+   },
+   {
+    "name": "Attach / update / sync affiliate integration",
+    "endpoint": "POST /brand/:id/integrations, PATCH /brand/:id/integrations/:integrationId, POST .../sync",
+    "rules": "superadmin. Requires BRAND_AFFILIATE_INDEXES_READY=true (503 otherwise). A manual integration needs source=manual plus a safe tracking_link. A managed integration needs a pending, available candidate that is not attached to another brand. Go-live needs the cashback answer. Logs activity brand.integration.attached / brand.integration.updated.",
+    "source": "apps/api/src/brand/brand.controller.ts:211-260; brand.service.ts:1031-1470"
+   },
+   {
+    "name": "Upsert brand route",
+    "endpoint": "PUT /brand/:id/routes",
+    "rules": "superadmin. Fields: integration_id, country (max 120), priority >= 0, enabled.",
+    "source": "apps/api/src/brand/brand.controller.ts:262-274; dto/affiliate-integration.dto.ts:141-161"
+   },
+   {
+    "name": "Group links into a brand",
+    "endpoint": "POST /admin/brand-grouping/preview, POST /admin/brand-grouping, POST /admin/brand-grouping/:id/undo",
+    "rules": "superadmin. 1-50 unique offer ids. Use an existing brand_id or a new brand_name (max 80). Optionally choose logo_offer_id / cover_offer_id. request_id makes apply idempotent; a plan_hash mismatch is refused. Logs activity brand.grouping.applied / brand.grouping.undone.",
+    "source": "apps/api/src/admin/brand-grouping/brand-grouping.controller.ts:52-73; brand-grouping.dto.ts:20-80; brand-grouping.service.ts:439, 753"
+   },
+   {
+    "name": "Curate Top Brands",
+    "endpoint": "GET/PUT /admin/top-brands?market",
+    "rules": "Writes need approver + brands:manage. Max 16 entries. brandId is derived on the server.",
+    "source": "apps/api/src/admin/admin.controller.ts:580-614; top-brand.contract.ts:1; dto/update-admin.dto.ts:950-985"
+   },
+   {
+    "name": "Link health: probe / relink / unhide / override",
+    "endpoint": "POST /admin/tracking-liveness/:id/probe | /:id/relink | /:id/unhide | /:id/clear-override | /catalog-probe | /relink-scan | /catalog-sync",
+    "rules": "Requires approver + brands:manage. The unhide override, clear-override and catalog-sync need superadmin. The override needs a reason of at least 20 characters. Rate limited. Logs activity tracking_liveness.*.",
+    "source": "apps/api/src/admin/tracking-liveness/tracking-liveness.controller.ts:73-160; involve-tracking-liveness.service.ts:99, 395-430"
+   },
+   {
+    "name": "Commission management",
+    "endpoint": "GET /admin/commission-management/networks|brands, POST fetch-best, PATCH deeplink",
+    "rules": "Requires the support role. fetch-best needs approver. deeplink needs approver + brands:manage and a URL that includes the protocol.",
+    "source": "apps/api/src/admin/commission-management/commission-management.controller.ts:27-70; dto/update-deeplink.dto.ts:4-15"
+   },
+   {
+    "name": "Bulk add/update offers (catalog-ops CLI)",
+    "endpoint": "node apps/api/scripts/catalog-ops/cli.mjs --manifest <yaml|json> [--apply --confirm]",
+    "rules": "Dry-run by default. Each entry needs brand_name and an http(s) tracking_link. commission_store must be 0-100. top_brand must be a boolean. Provider ids are forbidden. --apply needs --confirm and an admin JWT, but then exits 2: the apply fan-out is not implemented. The output is a printed step recipe (POST /offer, PATCH update-offer, country-membership, approve).",
+    "source": "apps/api/scripts/catalog-ops/cli.mjs:1-276"
+   }
+  ],
+  "listColumns": [
+   "Brand name (brand_name, else offer_name_display, else programme name) - brand-pages.service.ts:921, 944-945",
+   "Logo (as the app shows it: Brand media first, then the main link's) - brand-pages.service.ts:923, 947; brand-page.util.ts:289-304",
+   "Category (enabled brand_category_label tag, else first partner category) - brand-pages.service.ts:269-275, 922",
+   "Programmes / links (name, partner label, state) with count - brand-pages.service.ts:924-929",
+   "Main link (offer_id + name) - brand-pages.service.ts:930, 956",
+   "Customer rate (main link's commission_store, only when > 0) - brand-pages.service.ts:931; brand-page.util.ts:101-108",
+   "Status live/inactive - brand-pages.service.ts:932",
+   "Worldwide badge (every link is_global or GLOBAL/INTERNATIONAL) - brand-pages.service.ts:933; brand-page.util.ts:134-140",
+   "Row kind brand vs programme (loose link without a Brand) - brand-pages.service.ts:90, 918, 941",
+   "Programme table on brand page: name, partner, state, highest rate %, total approval days (+default flag), main badge, worldwide, countries, main_in - brand-page.util.ts:33-49, 154-171",
+   "Admin offer list (GET /offer/admin) extra columns: source, status, disabled, countries_iso, datetime_created (sort), mintability badge - offer.service.ts:959-983"
+  ],
+  "filters": [
+   "Country tab (required; ISO-2 or GLOBAL; only countries in the admin's scope) - brand-pages.dto.ts:17-22; brand-pages.service.ts:190-198, 320-321",
+   "Search (brand, programme or partner name; max 100) - brand-pages.dto.ts:24-28; brand-pages.service.ts:367-380",
+   "Multi-programme only (multi=true) - brand-pages.dto.ts:30-35",
+   "Status live | inactive - brand-pages.dto.ts:37-40",
+   "Page / limit (max 100, default 20) - brand-pages.dto.ts:42-56; brand-pages.service.ts:56-57",
+   "GET /offer/admin: search (offer_name, display name, categories, lookup_value, countries, numeric offer_id, ObjectId) - offer.service.ts:843-867",
+   "GET /offer/admin: category (partner category or brand-category tag) - offer.service.ts:868-889",
+   "GET /offer/admin: country (countries_iso + is_global, GLOBAL/INTERNATIONAL included) - offer.service.ts:890-904",
+   "GET /offer/admin: status pending_review | approved | rejected - offer.controller.ts:395-400",
+   "GET /offer/admin: source involve | optimise | manual | accesstrade | impact - offer.controller.ts:401-406",
+   "GET /offer/admin: market (any ISO-2; documented as TH/VN/PH/LA) - offer.controller.ts:407-413; utils/market.ts:102-104",
+   "GET /offer/admin: limit up to 500 (default 10) - offer.controller.ts:81-82",
+   "GET /brand: search brand_name, is_global true/false, country, page, limit up to 200 - list-brands.dto.ts:16-48; brand.service.ts:732-782",
+   "GET /admin/brand-grouping: country, limit 1-50 - brand-grouping.dto.ts:82-95"
+  ],
+  "uploads": [
+   "Brand entity logo: multipart 'logo' (1 file) on POST /brand and POST /brand/:id/media. Stored in R2 folder 'brands' with a logo_asset proof. Must be square (1:1) and at least 144x144. PNG, JPEG and WebP are re-encoded to WebP q100 and capped at 1024px wide. Max file size MEDIA_MAX_UPLOAD_BYTES or GCS_MAX_UPLOAD_BYTES, default 10 MB. - brand.controller.ts:61-68; brand.service.ts:534-556; brand-media-shape.ts:6, 37-48; image-optimizer.service.ts:51-76, 270-303; media-folders.config.ts:77-91",
+   "Brand entity round logo: multipart 'logo_circle' (1 file). Folder 'brands'. Stored as logo_circle + logo_circle_asset. Same square rules. - brand.service.ts:538-546, 594-599; brand.schema.ts:45-50",
+   "Brand entity cover: multipart 'banner' (1 file). Folder 'brand-banners'. Stored as banner + banner_asset. Must be 1200:410 within 2% tolerance and at least 1200x410. WebP q100, capped at 2560px wide. Country teams cannot replace the cover of a worldwide brand. - brand.service.ts:547-556, 386-389; brand-media-shape.ts:7-10, 51-64",
+   "Brand media idempotency: Idempotency-Key header on POST /brand/:id/media. Writes go through PolicyMediaWriteService with an owner proof. URLs in the JSON body are refused. - brand.controller.ts:185-209; brand.service.ts:249-264, 642-644",
+   "Offer (programme) logo: multipart 'logo_desktop' or 'logo_mobile' on POST /offer and PATCH /admin/update-offer/:id. One upload fills logo, logo_desktop, logo_mobile, logo_circle and logo_asset in folder 'brands'. - offer.controller.ts:146-159; admin.controller.ts:908-918; offer.service.ts:1582, 1766-1779; admin.service.ts:2345-2354",
+   "Offer (programme) cover: multipart 'banner', 'banner_mobile' or legacy 'logo_circle'. The first one present is used. Fills banner, banner_mobile and banner_asset in folder 'brand-banners'. - offer.service.ts:1583-1586, 1780-1786; admin.service.ts:2355-2363",
+   "Display rule: the admin and member APIs show media only from https URLs on the configured R2 origin (default https://media.gogocash.co, R2_PUBLIC_BASE_URL) or R2_TRUSTED_EXTRA_ORIGINS. Partner or CDN logos are dropped. - brand-presentation.ts:9-59, 71-117",
+   "Group links: logo_offer_id / cover_offer_id choose which existing link's logo or cover becomes the brand's. No new upload. - brand-grouping.dto.ts:48-61",
+   "Not a brand asset, related: missing-order evidence uses field 'documents' (max 5 files) in the private 'missing-orders' folder, streamed to admins via /admin/stored-media/stream. - offer.controller.ts:572-590; missing-order-evidence.constraints.ts:32; media-folders.config.ts:54-58"
+  ],
+  "sampleRecords": [
+   "Shopee (Brand) | TH | Involve Asia 'Shopee TH - CPS' | 0.29% | live, main link for TH, Top Brands, platform, category Marketplace (brand-pages.service.spec.ts:39-55, 148-153)",
+   "Shopee (Brand) | TH | Involve Asia 'Shopee TH (KOL) - CPS' | 18.13% | inactive (switched off) (brand-pages.service.spec.ts:57-65)",
+   "Shopee (Brand) | TH | Involve Asia 'Shopee TH NEW' | 7.84% | hidden_by_partner (partner_availability unavailable) (brand-pages.service.spec.ts:66-74)",
+   "Shopee (Brand) | SG | Involve Asia 'Shopee SG - CPS' | n/a | live (brand-pages.service.spec.ts:75-81)",
+   "Lazada (Brand) | TH | Involve Asia 'Lazada' 1.12% + AccessTrade 'Lazada TH' | 1.12% | live, two programmes (brand-pages.service.spec.ts:82-97)",
+   "Agoda (loose link, no Brand) | TH | Involve Asia | 3.5% | live (brand-pages.service.spec.ts:98-105)",
+   "Trip.com (loose link) | worldwide (INTERNATIONAL) | Involve Asia | n/a | live (brand-pages.service.spec.ts:106-111)",
+   "Klook (loose link) | is_global, SG | Involve Asia | n/a | live (brand-pages.service.spec.ts:112-117)",
+   "Taobao (Brand) | worldwide | Involve Asia 'Taobao (Deeplinkable) - CPS' + 'Taobao (Non-deeplinkable) - CPS' | n/a | live (brand-pages.service.spec.ts:118-133)",
+   "HomePro (Brand, single link) | TH | Involve Asia 'HomePro TH - CPS' | 1.7% | live (brand-pages.service.spec.ts:134-143)",
+   "Shopee TH - Optimise | TH | Optimise | n/a | test candidate (brand-pages.service.spec.ts:1226-1227)",
+   "E2E Test Brand | TH | Manual link | 5% (commissions 5.00%) | approved, live, custom T&C (seed-e2e-fixtures.ts:94-113)",
+   "E2E Disabled Brand | TH | Manual link | n/a | approved but disabled (seed-e2e-fixtures.ts:117-131)"
+  ],
+  "gaps": [
+   "PLAUSIBLE: the public browse list GET /offer (findAll, admin=false) filters on disabled, status and partner_availability but not cashback_allowed (offer.service.ts:905-910). ACTIVE_OFFER_FILTER does include it (active-offer-filter.ts:30-36), and cashback-allowed.ts:14-16 says such programmes stay out of every browse. Scenario: an approved offer with cashback_allowed=false that is switched on still shows as a browse card, but its detail page returns 404 (offer.service.ts:1176-1194) and Shop Now cannot mint.",
+   "PLAUSIBLE: the public list returns source='manual' offers, while the public detail page excludes them (offer.service.ts:1188 vs 905-910). Every offer made through admin 'Create brand' (POST /offer, source manual) can appear in browse but cannot be opened or minted.",
+   "POST /offer creates the row as status 'approved' and disabled=false by default, with no cashback_allowed answer (offer.service.ts:1636, 1645, 1734, 1743). This skips the #3112 go-live gate that approve, switch-on and attach enforce (admin.service.ts:2222-2236, 3559-3563; brand.service.ts:1253-1257). The row also gets no brand_id, so it shows as a loose link (brand-pages.service.ts:342-365).",
+   "No admin activity is recorded for POST /offer, PATCH /admin/update-offer/:id (rate, max cap, Live switch, cashback_allowed, tracking link, media), PATCH /admin/offer/:id/country-membership or PATCH /admin/offer/:id/tracking (offer.service.ts:1507-1906; admin.service.ts:2126-2474, 3494-3533). There is no global audit interceptor (app.module.ts:140-156). Only approve, reject, delete, Brand, brand-page, grouping and liveness writes are audited.",
+   "commission_store is unbounded on update-offer. The DTO has no validator (update-admin.dto.ts:366-368), and coerceOptionalNumber turns non-numeric input such as '4.5%' into undefined, which is a silent no-op (admin.controller.ts:137-148, 954). The rule that the member rate must not exceed partner × (1 − fee) exists only as a read-only audit script (scripts/audit-member-rate-over-partner.ts; member-rate-over-partner-audit.spec.ts:12-15).",
+   "Malformed offer_display_tags JSON is silently dropped and the save returns success (offer-display-tags.util.ts:41-59; brand-pages util use at brand-pages.service.ts:421-425).",
+   "PLAUSIBLE: PATCH country-membership writes only countries_iso and never the legacy countries text (admin.service.ts:3518-3521). The schema says every countries writer dual-writes (offer.schema.ts:188-200). Removing the last market leaves countries_iso=[], and tokensFromOffer then falls back to the old text (admin-geo-scope.ts:631-638). Admin scope and brand pages then disagree with public browse.",
+   "PLAUSIBLE: the public list projection is a denylist (public-offer-projection.ts:11-15). It does not remove partner_display_name, partner_description, partner_last_sync_error, reviewed_by, rejection_reason, cashback_allowed or consecutive_mint_failures, even though the schema calls partner copy private (offer.schema.ts:355-360). The detail route uses an allowlist (offer.service.spec.ts:1783-1785).",
+   "catalog-ops bulk add/update is plan-only. --apply --confirm validates and then exits with code 2 because the HTTP fan-out is not implemented (cli.mjs:258-270). The API has no bulk create or update endpoint.",
+   "There are two brand models. The admin 'Create brand' calls POST /offer (apps/admin/src/lib/api/client/brands.ts:279), which creates an Offer without a Brand. The Brand entity (POST /brand) and its integrations and routes are separate, and integrations and routes are disabled unless BRAND_AFFILIATE_INDEXES_READY=true (brand.service.ts:204-213, 427-433). Offers join a Brand only through grouping or attach.",
+   "Brand.main_links is admin-only, and nothing customer-facing reads it yet (brand.schema.ts:104-109). Picking a main link changes what members see only through Top Brands moves (brand-pages.service.ts:565-590).",
+   "Approve and reject record actor_label as the raw admin id (admin.service.ts:3596, 3648). The controller falls back to 'unknown' when sub is missing (admin.controller.ts:1126-1127, 1150-1151).",
+   "Market lists disagree: GET /offer/admin documents market TH/VN/PH/LA (offer.controller.ts:407-413), while brand-page tabs use TH, SG, MY, ID, PH, VN (brand-pages.service.ts:167). parseMarketListFilter accepts any ISO-2 code (utils/market.ts:102-104).",
+   "PLAUSIBLE: for country-scoped admins, GET /brand returns total and totalPages from countDocuments before the per-admin readability filter is applied (brand.service.ts:784-858). The totals can be higher than the rows the admin can see.",
+   "Role inconsistency: PATCH /admin/update-offer/:id is superadmin-only with no brands:manage permission (admin.controller.ts:920-926), while approve, reject, tracking and country-membership require brands:manage and POST /offer needs approver + brands:manage (offer.controller.ts:160-162).",
+   "Out of scope here: Missing conversions (missionorders) points at an Offer through offer_id (offer/schemas/missing-order.schema.ts:68) and blocks programme delete (offer-delete-guard.ts:32-43). The claim review flow and statuses were not traced in this pass."
+  ]
+ }
+]

@@ -56,6 +56,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Admin form conventions** — 24-hour time, real API error messages, no generic failure toasts. `knowledge/admin/form-conventions.md`
 - **Mock mode** — Without NEXT_PUBLIC_API_URL, admin talks to an in-memory mock that reaches nothing. `knowledge/admin/mock-mode.md`
 - **Admin navigation** — The primary operational entry stays one click from the sidebar. `knowledge/admin/navigation.md`
+- **Admin redesign** — October 2026 admin redesign handoff — page designs, the admin design guide and their build source live in docs/design/admin-redesign/ (epic #3506). `knowledge/admin/redesign.md`
 - **Admin uploads** — Multipart FormData needs the default JSON content-type stripped. `knowledge/admin/uploads.md`
 
 ## cashback

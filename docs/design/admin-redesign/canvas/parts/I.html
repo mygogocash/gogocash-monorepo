@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Member ID check</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F4F6F5}
+button,input,select{font:inherit}
+:focus-visible{outline:2px solid #00805F;outline-offset:2px}
+</style>
+</helmet>
+<div style="padding: 24px; background: #FFFFFF; font-family: 'DM Sans', system-ui, sans-serif; color: #1F2421; font-size: 14px; line-height: 20px; font-variant-numeric: tabular-nums; min-height: 100vh; box-sizing: border-box">
+  <div style="max-width: 1040px; display: flex; flex-direction: column; gap: 20px">
+    <div style="display: flex; flex-direction: column; gap: 2px">
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+        <h2 style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 700">Member ID check</h2>
+        <span style="font-size: 12px; line-height: 16px; color: #56605C; border: 1px dashed #C9D1CD; border-radius: 999px; padding: 2px 10px">Sample data</span>
+      </div>
+      <span style="color: #56605C">Checked as soon as the box holds a whole 24-character ID. No Find member button. Review reward stays off until the member is found.</span>
+    </div>
+<!--@BLOCKS-->
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1120,"height":670}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { open: {}, delText: '' };
+  }
+
+  renderVals() {
+    const self = this;
+    const st = this.state;
+    const goTo = function () { return function () {}; };
+//@COMMON
+
+    // The three results of the Member ID check, as they look in the settings frame.
+    const state = function (title, id) {
+      return mk('isForm', { title: title, fields: [memberIdField(id, noop, []).field], hasFormBtn: false });
+    };
+    return {
+      blocks: [
+        state('1 · Member found', '66f1c2a9e4b07d3a1c5e8f20'),
+        state('2 · No member with this ID', '66f1c2a9e4b07d3a1c5e8f99'),
+        state('3 · Wallet frozen', '66d8b7a6c5d4e3f2a1b0c9d8')
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

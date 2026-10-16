@@ -1,0 +1,41 @@
+{
+ "title": "Admin member page: rewards and extra cashback need one record (type, reason, reference, given by), shown in All conversions and in a server-side Rewards history",
+ "labels": [
+  "enhancement",
+  "p2",
+  "api",
+  "admin",
+  "ledger",
+  "source: planned-work",
+  "area: backend",
+  "area: admin",
+  "solve: both"
+ ],
+ "gap_confirmed": true,
+ "duplicates": [
+  {
+   "number": 3114,
+   "title": "Payout & Point page with its own record types, and a weekly partner-paid vs member-paid check",
+   "state": "OPEN",
+   "covers": "partly"
+  },
+  {
+   "number": 3127,
+   "title": "Epic: tracking and cashback system plan \u2014 7-step work order and the agreed rules for all 36 flows",
+   "state": "OPEN",
+   "covers": "related"
+  },
+  {
+   "number": 3113,
+   "title": "Withdrawals: accountant role with two-person approval, real fee rules, returned transfers, overdue alerts",
+   "state": "OPEN",
+   "covers": "related"
+  },
+  {
+   "number": 2890,
+   "title": "Epic: admin must work without developer help \u2014 sweep results (28 Sep 2026) and handover plan",
+   "state": "OPEN",
+   "covers": "related"
+  }
+ ]
+}

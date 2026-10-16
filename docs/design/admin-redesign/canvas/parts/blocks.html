@@ -1,0 +1,262 @@
+        <sc-for list="{{blocks}}" as="b" hint-placeholder-count="2">
+          <section style="display: flex; flex-direction: column; gap: 10px; min-width: 0">
+            <sc-if value="{{b.hasHead}}" hint-placeholder-val="{{true}}">
+              <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 32px">
+                <h3 style="margin: 0; font-size: {{b.titleSize}}; line-height: {{b.titleLh}}; font-weight: 700">{{b.title}}</h3>
+                <sc-if value="{{b.hasNote}}" hint-placeholder-val="{{false}}">
+                  <span style="font-size: 12px; line-height: 16px; color: #626C67">{{b.note}}</span>
+                </sc-if>
+                <sc-if value="{{b.hasStatus}}" hint-placeholder-val="{{false}}">
+                  <span style="font-size: 12px; line-height: 16px; font-weight: 500; border-radius: 999px; padding: 2px 8px; background: {{b.statusBg}}; color: {{b.statusFg}}">{{b.status}}</span>
+                </sc-if>
+                <sc-if value="{{b.hasChip}}" hint-placeholder-val="{{false}}">
+                  <span style="font-size: 12px; line-height: 16px; color: #56605C; background: #F4F6F5; border: 1px solid #E6EAE8; border-radius: 999px; padding: 2px 8px">{{b.chip}}</span>
+                </sc-if>
+                <span style="flex: 1 1 auto"></span>
+                <sc-if value="{{b.hasRange}}" hint-placeholder-val="{{false}}">
+                  <div role="group" aria-label="Time range" style="display: flex; gap: 2px; padding: 2px; background: #F4F6F5; border: 1px solid #E6EAE8; border-radius: 8px">
+                    <sc-for list="{{b.ranges}}" as="rg" hint-placeholder-count="4">
+                      <button type="button" aria-pressed="{{rg.on}}" onClick="{{rg.pick}}" style="height: 28px; min-width: 44px; padding: 0 10px; border: 0; border-radius: 6px; background: {{rg.bg}}; color: {{rg.fg}}; font-weight: {{rg.weight}}; box-shadow: {{rg.shadow}}; cursor: pointer">{{rg.label}}</button>
+                    </sc-for>
+                  </div>
+                </sc-if>
+                <sc-if value="{{b.collapsible}}" hint-placeholder-val="{{false}}">
+                  <button type="button" aria-expanded="{{b.expanded}}" onClick="{{b.toggle}}" style="height: 32px; padding: 0 12px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; color: #1F2421; font-weight: 500; cursor: pointer">{{b.toggleText}}</button>
+                </sc-if>
+                <sc-if value="{{b.hasTools}}" hint-placeholder-val="{{false}}">
+                  <sc-for list="{{b.tools}}" as="tl" hint-placeholder-count="2">
+                    <label style="display: flex; align-items: center; gap: 8px; color: #56605C">{{tl.label}}
+                      <select style="height: 32px; padding: 0 10px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; color: #1F2421"><option>{{tl.value}}</option></select>
+                    </label>
+                  </sc-for>
+                </sc-if>
+                <sc-if value="{{b.hasAction}}" hint-placeholder-val="{{false}}">
+                  <button type="button" style="height: 32px; padding: 0 12px; border: 1px solid {{b.actionLine}}; border-radius: 8px; background: {{b.actionBg}}; color: {{b.actionFg}}; font-weight: 500; cursor: pointer">{{b.action}}</button>
+                </sc-if>
+              </div>
+            </sc-if>
+            <sc-if value="{{b.hasDesc}}" hint-placeholder-val="{{false}}">
+              <p style="margin: -6px 0 0; color: #56605C">{{b.desc}}</p>
+            </sc-if>
+            <sc-if value="{{b.hasFilters}}" hint-placeholder-val="{{false}}">
+              <div role="search" aria-label="{{b.searchLabel}}" style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 12px; padding: 2px 0 4px">
+                <sc-for list="{{b.filters}}" as="fl" hint-placeholder-count="3">
+                  <label style="display: flex; flex-direction: column; gap: 4px; font-size: 12px; line-height: 16px; color: #56605C">
+                    {{fl.label}}
+                    <select style="font-size: 14px; height: 40px; min-width: 160px; padding: 0 10px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; color: #1F2421"><option>{{fl.value}}</option></select>
+                  </label>
+                </sc-for>
+                <label style="display: flex; flex-direction: column; gap: 4px; font-size: 12px; line-height: 16px; color: #56605C; flex: 1 1 240px; min-width: 200px">
+                  Search
+                  <span style="height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; box-sizing: border-box">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#626C67" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4"></path></svg>
+                    <input type="search" aria-label="{{b.searchLabel}}" placeholder="{{b.searchPlaceholder}}" value="{{b.searchValue}}" style="font-size: 14px; border: 0; outline: none; flex: 1 1 auto; min-width: 0; background: transparent; color: #1F2421">
+                  </span>
+                </label>
+                <sc-if value="{{b.hasMore}}" hint-placeholder-val="{{false}}">
+                  <button type="button" style="height: 40px; display: flex; align-items: center; gap: 6px; padding: 0 12px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; color: #1F2421; cursor: pointer">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M16 4v4M10 10v4M18 16v4"></path></svg>
+                    More filters
+                  </button>
+                </sc-if>
+              </div>
+            </sc-if>
+
+            <sc-if value="{{b.kvVisible}}" hint-placeholder-val="{{true}}">
+              <div style="display: flex; flex-direction: column; gap: 2px; padding: 10px 8px 10px 16px; border: 1px solid #E6EAE8; border-radius: 12px">
+                <sc-for list="{{b.rows}}" as="it" hint-placeholder-count="4">
+                  <div style="display: grid; grid-template-columns: 170px minmax(0, 1fr) 28px; align-items: center; gap: 12px; min-height: 36px">
+                    <span style="color: #56605C">{{it.label}}</span>
+                    <span style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0">
+                      <span style="overflow-wrap: anywhere; font-family: {{it.font}}">{{it.value}}</span>
+                      <sc-if value="{{it.hasPill}}" hint-placeholder-val="{{false}}">
+                        <span style="font-size: 12px; line-height: 16px; font-weight: 500; border-radius: 999px; padding: 1px 7px; background: {{it.pillBg}}; color: {{it.pillFg}}">{{it.pill}}</span>
+                      </sc-if>
+                    </span>
+                    <sc-if value="{{it.copy}}" hint-placeholder-val="{{false}}">
+                      <button type="button" aria-label="{{it.copyLabel}}" title="{{it.copyLabel}}" style="width: 28px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: #56605C; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 9h11v11H9zM5 15H4V4h11v1"></path></svg>
+                      </button>
+                    </sc-if>
+                  </div>
+                </sc-for>
+                <sc-if value="{{b.hasFooter}}" hint-placeholder-val="{{false}}">
+                  <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 8px 0 0; padding-top: 12px; border-top: 1px solid #E6EAE8">
+                    <label style="display: flex; align-items: center; gap: 8px; color: #56605C">Actions
+                      <select style="height: 32px; padding: 0 10px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; color: #1F2421">
+                        <option>Choose…</option><option>Pause</option><option>Resume</option><option>Add days</option><option>Cancel</option>
+                      </select>
+                    </label>
+                    <span style="flex: 1 1 auto"></span>
+                    <a href="#" style="color: #00805F; font-weight: 500">{{b.footer}}</a>
+                  </div>
+                </sc-if>
+              </div>
+            </sc-if>
+
+            <sc-if value="{{b.isChips}}" hint-placeholder-val="{{false}}">
+              <div style="display: flex; flex-wrap: wrap; gap: 8px">
+                <sc-for list="{{b.chips}}" as="ch" hint-placeholder-count="3">
+                  <span style="padding: 6px 12px; border-radius: 999px; background: {{ch.bg}}; color: {{ch.fg}}; font-weight: 500">{{ch.text}}</span>
+                </sc-for>
+              </div>
+            </sc-if>
+
+            <sc-if value="{{b.isAttention}}" hint-placeholder-val="{{false}}">
+              <div style="display: flex; flex-direction: column; border: 1px solid #F6D9B8; border-radius: 12px; overflow: hidden">
+                <sc-for list="{{b.items}}" as="a" hint-placeholder-count="2">
+                  <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px 16px; border-top: {{a.top}}">
+                    <span aria-hidden="true" style="width: 36px; height: 36px; flex: 0 0 36px; border-radius: 10px; background: {{a.bg}}; color: {{a.fg}}; display: flex; align-items: center; justify-content: center">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="{{a.d}}"></path></svg>
+                    </span>
+                    <div style="flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column">
+                      <span style="font-weight: 700">{{a.title}}</span>
+                      <span style="font-size: 12px; line-height: 16px; color: #626C67">{{a.sub}}</span>
+                    </div>
+                    <span style="font-weight: 700">{{a.amount}}</span>
+                    <sc-if value="{{a.hasBtn2}}" hint-placeholder-val="{{false}}">
+                      <button type="button" style="height: 32px; padding: 0 12px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; color: #1F2421; font-weight: 500; cursor: pointer">{{a.btn2}}</button>
+                    </sc-if>
+                    <button type="button" onClick="{{a.pick}}" style="height: 32px; padding: 0 14px; border: 1px solid #00805F; border-radius: 8px; background: #00805F; color: #FFFFFF; font-weight: 500; cursor: pointer">{{a.btn}}</button>
+                  </div>
+                </sc-for>
+              </div>
+            </sc-if>
+
+            <sc-if value="{{b.isTimeline}}" hint-placeholder-val="{{false}}">
+              <ol style="list-style: none; margin: 0; padding: 16px 16px 0; border: 1px solid #E6EAE8; border-radius: 12px; display: flex; flex-direction: column">
+                <sc-for list="{{b.items}}" as="e" hint-placeholder-count="4">
+                  <li style="display: grid; grid-template-columns: 128px 12px minmax(0, 1fr); column-gap: 14px">
+                    <span style="font-size: 12px; line-height: 20px; color: #626C67; white-space: nowrap">{{e.when}}</span>
+                    <span aria-hidden="true" style="display: flex; flex-direction: column; align-items: center; align-self: stretch">
+                      <span style="width: 10px; height: 10px; border-radius: 999px; background: {{e.dot}}; margin-top: 5px; flex: 0 0 10px"></span>
+                      <span style="flex: 1 1 auto; width: 1px; background: {{e.lineBg}}; margin-top: 4px"></span>
+                    </span>                    <span style="display: flex; flex-direction: column; min-width: 0; padding-bottom: 16px">
+                      <span style="font-weight: 500">{{e.title}}</span>
+                      <span style="font-size: 12px; line-height: 16px; color: #626C67">{{e.sub}}</span>
+                    </span>
+                  </li>
+                </sc-for>
+              </ol>
+            </sc-if>
+
+            <sc-if value="{{b.isStat}}" hint-placeholder-val="{{false}}">
+              <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 16px 18px; border: 1px solid #E6EAE8; border-radius: 12px">
+                <div style="display: flex; flex-direction: column">
+                  <span style="color: #56605C">{{b.label}}</span>
+                  <span style="font-size: 28px; line-height: 36px; font-weight: 700">{{b.value}}</span>
+                </div>
+                <span style="font-size: 12px; line-height: 16px; font-weight: 500; border-radius: 999px; padding: 2px 8px; background: {{b.pillBg}}; color: {{b.pillFg}}">{{b.pill}}</span>
+                <span style="flex: 1 1 auto; color: #56605C">{{b.sub}}</span>
+                <a href="#" style="color: #00805F; font-weight: 500">{{b.link}}</a>
+              </div>
+            </sc-if>
+
+            <sc-if value="{{b.isEmpty}}" hint-placeholder-val="{{false}}">
+              <div style="display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 40px 24px; border: 1px dashed #C9D1CD; border-radius: 12px; text-align: center">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#626C67" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{b.emptyIcon}}"></path></svg>
+                <span style="font-weight: 700">{{b.emptyTitle}}</span>
+                <span style="color: #56605C; max-width: 420px">{{b.emptyText}}</span>
+                <sc-if value="{{b.hasEmptyBtn}}" hint-placeholder-val="{{false}}">
+                  <button type="button" onClick="{{b.emptyPick}}" style="margin-top: 8px; height: 40px; padding: 0 16px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; color: #1F2421; font-weight: 500; cursor: pointer">{{b.emptyBtn}}</button>
+                </sc-if>
+              </div>
+            </sc-if>
+
+            <sc-if value="{{b.isDanger}}" hint-placeholder-val="{{false}}">
+              <div style="display: flex; flex-direction: column; gap: 12px; padding: 18px 20px; border: 1px solid #F3C2AE; border-radius: 12px; background: #FFFBF9">
+                <span style="font-size: 16px; line-height: 24px; font-weight: 700; color: #C2410C">Delete this member's personal data</span>
+                <span style="color: #56605C">Permanently removes this member's personal data and activity from the admin view. This can't be undone.</span>
+                <ul style="margin: 0; padding-left: 20px; color: #1F2421; display: flex; flex-direction: column; gap: 4px">
+                  <li>Profile contacts, wallet and login history</li>
+                  <li>Conversion and withdrawal rows shown on this page</li>
+                  <li>Tracking link rows for this member</li>
+                </ul>
+                <label style="display: flex; flex-direction: column; gap: 6px; max-width: 320px">
+                  <span style="font-weight: 500">Type DELETE to confirm</span>
+                  <input type="text" value="{{b.delText}}" onChange="{{b.setDel}}" spellcheck="false" style="height: 40px; padding: 0 12px; border: 1px solid #C9D1CD; border-radius: 8px; color: #1F2421">
+                </label>
+                <button type="button" disabled="{{b.delDisabled}}" style="align-self: flex-start; height: 40px; padding: 0 16px; border: 0; border-radius: 8px; background: {{b.delBg}}; color: {{b.delFg}}; font-weight: 700; cursor: pointer">Delete personal data</button>
+              </div>
+            </sc-if>
+
+            <sc-if value="{{b.isTable}}" hint-placeholder-val="{{false}}">
+              <div style="overflow-x: auto; border: 1px solid #E6EAE8; border-radius: 12px">
+                <div role="table" aria-label="{{b.title}}" style="min-width: {{b.minW}}">
+                  <div role="row" style="display: grid; grid-template-columns: {{b.cols}}; gap: 12px; padding: 10px 16px; background: #F4F6F5; color: #626C67; font-size: 12px; line-height: 16px; font-weight: 500">
+                    <sc-for list="{{b.head}}" as="h" hint-placeholder-count="5">
+                      <span role="columnheader">{{h}}</span>
+                    </sc-for>
+                  </div>
+                  <sc-for list="{{b.rows}}" as="rw" hint-placeholder-count="3">
+                    <div role="row" style="display: grid; grid-template-columns: {{b.cols}}; gap: 12px; align-items: start; padding: 12px 16px; border-top: 1px solid #E6EAE8; background: {{rw.bg}}">
+                      <sc-for list="{{rw.cells}}" as="c" hint-placeholder-count="5">
+                        <div role="cell" style="display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0">
+                          <sc-if value="{{c.isText}}" hint-placeholder-val="{{true}}">
+                            <span style="font-weight: {{c.weight}}; font-family: {{c.font}}; color: {{c.color}}; overflow-wrap: anywhere">{{c.text}}</span>
+                          </sc-if>
+                          <sc-if value="{{c.isLogo}}" hint-placeholder-val="{{false}}">
+                            <span style="display: flex; align-items: flex-start; gap: 12px; min-width: 0; max-width: 100%">
+                              <span aria-hidden="true" style="width: 40px; height: 40px; flex: 0 0 40px; box-sizing: border-box; border: 1px solid #E6EAE8; border-radius: 10px; background: {{c.logoBg}}; color: {{c.logoFg}}; display: flex; align-items: center; justify-content: center; font-size: 14px; line-height: 20px; font-weight: 700">{{c.logoText}}</span>
+                              <span style="display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0">
+                                <span style="font-weight: 700; overflow-wrap: anywhere">{{c.text}}</span>
+                                <span style="font-size: 12px; line-height: 16px; color: #626C67; overflow-wrap: anywhere">{{c.logoSub}}</span>
+                                <sc-if value="{{c.hasLogoTags}}" hint-placeholder-val="{{false}}">
+                                  <span style="display: flex; flex-wrap: wrap; gap: 4px; padding-top: 2px">
+                                    <sc-for list="{{c.logoTags}}" as="lt" hint-placeholder-count="1">
+                                      <span style="font-size: 12px; line-height: 16px; font-weight: 500; border-radius: 999px; padding: 1px 7px; background: {{lt.bg}}; color: {{lt.fg}}">{{lt.text}}</span>
+                                    </sc-for>
+                                  </span>
+                                </sc-if>
+                              </span>
+                            </span>
+                          </sc-if>
+                          <sc-if value="{{c.isPill}}" hint-placeholder-val="{{false}}">
+                            <span style="font-size: 12px; line-height: 16px; font-weight: 500; border-radius: 999px; padding: 2px 8px; background: {{c.bg}}; color: {{c.fg}}">{{c.text}}</span>
+                          </sc-if>
+                          <sc-if value="{{c.isBtn}}" hint-placeholder-val="{{false}}">
+                            <span style="display: flex; flex-wrap: wrap; gap: 6px">
+                              <button type="button" onClick="{{c.pick}}" style="height: 32px; padding: 0 12px; border: 1px solid {{c.line}}; border-radius: 8px; background: {{c.btnBg}}; color: {{c.btnFg}}; font-weight: 500; cursor: pointer">{{c.text}}</button>
+                              <sc-if value="{{c.isBtn2}}" hint-placeholder-val="{{false}}">
+                                <button type="button" onClick="{{c.pick2}}" style="height: 32px; padding: 0 12px; border: 1px solid {{c.line2}}; border-radius: 8px; background: {{c.btnBg2}}; color: {{c.btnFg2}}; font-weight: 500; cursor: pointer">{{c.text2}}</button>
+                              </sc-if>
+                            </span>
+                          </sc-if>
+                          <sc-if value="{{c.hasSub}}" hint-placeholder-val="{{false}}">
+                            <span style="font-size: 12px; line-height: 16px; color: #626C67; overflow-wrap: anywhere">{{c.sub}}</span>
+                          </sc-if>
+                          <sc-if value="{{c.hasTag}}" hint-placeholder-val="{{false}}">
+                            <span style="font-size: 12px; line-height: 16px; font-weight: 500; border-radius: 999px; padding: 2px 8px; background: {{c.tagBg}}; color: {{c.tagFg}}">{{c.tag}}</span>
+                          </sc-if>
+                          <sc-if value="{{c.hasId}}" hint-placeholder-val="{{false}}">
+                            <span style="display: flex; align-items: center; gap: 2px; max-width: 100%">
+                              <span style="font-family: ui-monospace, Menlo, monospace; font-size: 12px; line-height: 16px; color: #56605C; white-space: nowrap">{{c.id}}</span>
+                              <button type="button" aria-label="{{c.idCopyLabel}}" title="{{c.idCopyLabel}}" style="width: 24px; height: 24px; flex: 0 0 24px; margin: -4px 0; border: 0; border-radius: 6px; background: transparent; color: #56605C; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 9h11v11H9zM5 15H4V4h11v1"></path></svg>
+                              </button>
+                            </span>
+                          </sc-if>
+                          <sc-if value="{{c.hasFoot}}" hint-placeholder-val="{{false}}">
+                            <span style="font-size: 12px; line-height: 16px; color: #626C67; overflow-wrap: anywhere">{{c.foot}}</span>
+                          </sc-if>
+                        </div>
+                      </sc-for>
+                    </div>
+                  </sc-for>
+                </div>
+              </div>
+              <sc-if value="{{b.hasPager}}" hint-placeholder-val="{{false}}">
+                <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; color: #56605C">
+                  <label style="display: flex; align-items: center; gap: 8px">Show
+                    <select style="height: 32px; padding: 0 8px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; color: #1F2421"><option>{{b.pagerSize}}</option></select>
+                  </label>
+                  <span style="flex: 1 1 auto">{{b.pagerText}}</span>
+                  <button type="button" style="height: 32px; padding: 0 12px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; color: #626C67; cursor: pointer">Previous</button>
+                  <span>Page <span style="display: inline-block; min-width: 32px; padding: 5px 8px; border: 1px solid #E6EAE8; border-radius: 8px; text-align: center; color: #1F2421">1</span> {{b.pagerPages}}</span>
+                  <button type="button" style="height: 32px; padding: 0 12px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; color: #1F2421; cursor: pointer">Next</button>
+                </div>
+              </sc-if>
+            </sc-if>
+<!--@EXTRA-->
+          </section>
+        </sc-for>

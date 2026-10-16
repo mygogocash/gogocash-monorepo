@@ -1,0 +1,34 @@
+{
+ "title": "Admin member page: Score history needs a month-range API so the 3M / 6M / 1Y / All time filter shows real points",
+ "labels": [
+  "enhancement",
+  "p2",
+  "api",
+  "admin",
+  "source: planned-work",
+  "area: backend",
+  "area: admin",
+  "solve: claude"
+ ],
+ "gap_confirmed": true,
+ "duplicates": [
+  {
+   "number": 959,
+   "title": "feat(credit-score): launch My Rating Score \u2014 resolve \"credit\" framing, unify tiers, wire real data",
+   "state": "CLOSED",
+   "covers": "related"
+  },
+  {
+   "number": 1426,
+   "title": "Design: My Rating Score page is messy and overloaded \u2014 section the information and redesign the page",
+   "state": "CLOSED",
+   "covers": "related"
+  },
+  {
+   "number": 3009,
+   "title": "Epic: Mongo \u2192 PlanetScale Postgres zero-data-loss migration \u2014 foundation, gates and cutover",
+   "state": "OPEN",
+   "covers": "related"
+  }
+ ]
+}

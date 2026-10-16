@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Member profile: layout A</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F4F6F5}
+button,input,select{font:inherit}
+:focus-visible{outline:2px solid #00805F;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 100vh; display: flex; flex-wrap: wrap; align-items: stretch; background: #F4F6F5; font-family: 'DM Sans', system-ui, sans-serif; color: #1F2421; font-size: 14px; line-height: 20px; font-variant-numeric: tabular-nums">
+<!--@SHELL-->
+  <main style="flex: 999 1 560px; min-width: 0; margin: 8px; background: #FFFFFF; border: 1px solid #E6EAE8; border-radius: 14px; display: flex; flex-direction: column; overflow: hidden">
+<!--@HEADER-->
+    <div style="padding: 20px 24px 48px; display: flex; flex-direction: column; gap: 20px; box-sizing: border-box">
+
+      <a href="#" style="align-self: flex-start; display: flex; align-items: center; gap: 6px; color: #00805F; font-weight: 700; text-decoration: none">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"></path></svg>
+        Withdrawal requests
+      </a>
+
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px">
+        <div aria-hidden="true" style="width: 56px; height: 56px; border-radius: 999px; background: #E7F6F0; color: #006B52; display: flex; align-items: center; justify-content: center; font-size: 20px; line-height: 28px; font-weight: 700">SJ</div>
+        <div style="flex: 1 1 320px; display: flex; flex-direction: column; gap: 4px; min-width: 0">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+            <h1 style="margin: 0; font-size: 28px; line-height: 36px; font-weight: 700">Somchai Jaidee</h1>
+            <span style="font-size: 12px; line-height: 16px; font-weight: 500; border-radius: 999px; padding: 2px 8px; background: #FDE7F1; color: #A3195B">GoGoPass Plus</span>
+            <span style="font-size: 12px; line-height: 16px; font-weight: 500; border-radius: 999px; padding: 2px 8px; background: #E7F6F0; color: #006B52">Verified</span>
+          </div>
+          <span style="color: #56605C">somchai.p · Thailand · member since 02/03/2025</span>
+        </div>
+        <span style="font-size: 12px; line-height: 16px; color: #56605C; border: 1px dashed #C9D1CD; border-radius: 999px; padding: 2px 10px">Sample data</span>
+        <button type="button" style="height: 36px; padding: 0 14px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; color: #1F2421; font-weight: 500; cursor: pointer">Edit member</button>
+        <button type="button" aria-label="More actions" style="width: 36px; height: 36px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; color: #1F2421; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"></path></svg>
+        </button>
+      </div>
+
+      <div role="tablist" aria-label="Member sections" style="display: flex; flex-wrap: wrap; gap: 24px; border-bottom: 1px solid #E6EAE8">
+        <sc-for list="{{tabs}}" as="t" hint-placeholder-count="7">
+          <button type="button" role="tab" aria-selected="{{t.on}}" onClick="{{t.pick}}" style="display: flex; align-items: center; gap: 6px; padding: 0 0 10px; margin-bottom: -1px; border: 0; border-bottom: 2px solid {{t.line}}; background: transparent; color: {{t.fg}}; font-weight: {{t.weight}}; cursor: pointer">
+            {{t.label}}
+            <sc-if value="{{t.hasBadge}}" hint-placeholder-val="{{false}}">
+              <span style="min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: #FDF1E4; color: #A35300; font-size: 12px; line-height: 18px; font-weight: 700; box-sizing: border-box">{{t.badge}}</span>
+            </sc-if>
+          </button>
+        </sc-for>
+      </div>
+
+      <div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 24px">
+        <div style="flex: 1 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 24px">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+            <h2 style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 700; flex: 1 1 auto">{{tabTitle}}</h2>
+            <sc-if value="{{hasTabAction}}" hint-placeholder-val="{{false}}">
+              <button type="button" style="height: 36px; padding: 0 14px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; color: #1F2421; font-weight: 500; cursor: pointer">{{tabAction}}</button>
+            </sc-if>
+          </div>
+<!--@BLOCKS-->
+        </div>
+
+        <aside aria-label="Member summary" style="flex: 0 1 300px; min-width: 260px; display: flex; flex-direction: column; padding: 4px 18px; border: 1px solid #E6EAE8; border-radius: 14px; box-sizing: border-box">
+          <sc-for list="{{rail}}" as="rg" hint-placeholder-count="3">
+            <div style="display: flex; flex-direction: column; gap: 14px; padding: 16px 0; border-top: {{rg.top}}">
+              <span style="font-size: 12px; line-height: 16px; font-weight: 700; color: #626C67; letter-spacing: 0.02em">{{rg.title}}</span>
+              <sc-for list="{{rg.items}}" as="ri" hint-placeholder-count="4">
+                <div style="display: flex; align-items: flex-start; gap: 6px">
+                  <div style="flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+                    <span style="font-size: 12px; line-height: 16px; color: #56605C">{{ri.label}}</span>
+                    <span style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px">
+                      <span style="font-size: {{ri.size}}; line-height: {{ri.lh}}; font-weight: {{ri.weight}}; color: {{ri.color}}; font-family: {{ri.font}}; overflow-wrap: anywhere; min-width: 0">{{ri.value}}</span>
+                      <sc-if value="{{ri.hasPill}}" hint-placeholder-val="{{false}}">
+                        <span style="font-size: 12px; line-height: 16px; font-weight: 500; border-radius: 999px; padding: 1px 7px; background: {{ri.pillBg}}; color: {{ri.pillFg}}">{{ri.pill}}</span>
+                      </sc-if>
+                    </span>
+                    <sc-if value="{{ri.hasSub}}" hint-placeholder-val="{{false}}">
+                      <span style="font-size: 12px; line-height: 16px; color: #626C67">{{ri.sub}}</span>
+                    </sc-if>
+                  </div>
+                  <sc-if value="{{ri.copy}}" hint-placeholder-val="{{false}}">
+                    <button type="button" aria-label="{{ri.copyLabel}}" style="width: 28px; height: 28px; flex: 0 0 28px; border: 0; border-radius: 6px; background: transparent; color: #56605C; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; margin-top: 8px">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 9h11v11H9zM5 15H4V4h11v1"></path></svg>
+                    </button>
+                  </sc-if>
+                </div>
+              </sc-for>
+            </div>
+          </sc-for>
+          <div style="padding: 14px 0 16px; border-top: 1px solid #E6EAE8">
+            <button type="button" onClick="{{goDelete}}" style="border: 0; background: transparent; padding: 0; color: #C2410C; font-weight: 500; cursor: pointer">Delete personal data</button>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"startTab":{"editor":"enum","options":["overview","profile","conversions","withdrawals","benefits","referrals","login","delete"],"default":"overview","section":"View"},"$preview":{"width":1440,"height":1400}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { section: 'money', tab: (props && props.startTab) || 'overview', open: {}, delText: '' };
+  }
+
+  componentDidUpdate(prevProps) {
+    if (prevProps.startTab !== this.props.startTab && this.props.startTab) {
+      this.setState({ tab: this.props.startTab });
+    }
+  }
+
+  renderVals() {
+    const self = this;
+    const st = this.state;
+    const goTo = function (tab) { return function () { self.setState({ tab: tab }); }; };
+//@COMMON
+
+    // Layout A: tabs on the left, one stacked summary rail on the right (Clerk, Shopify, Dub).
+    const TABS = [
+      ['overview', 'Overview', 'Overview', '', ''],
+      ['profile', 'Profile', 'Profile details', '', ''],
+      ['conversions', 'Conversions', 'Conversions and cashback', 'Adjust wallet', '1'],
+      ['withdrawals', 'Withdrawals', 'Withdrawals', '', '1'],
+      ['benefits', 'Benefits', 'Benefits and scoring', '', ''],
+      ['referrals', 'Referrals', 'Referrals', '', ''],
+      ['login', 'Login history', 'Login history', '', '']
+    ];
+    const DEL = ['delete', '', 'Delete personal data', '', ''];
+    const cur = st.tab === 'delete' ? DEL : (TABS.find(function (t) { return t[0] === st.tab; }) || TABS[0]);
+    const tabs = TABS.map(function (t) {
+      const on = t[0] === cur[0];
+      return { label: t[1], on: on, line: on ? '#1F2421' : 'transparent', fg: on ? '#1F2421' : '#56605C', weight: on ? 700 : 400, pick: goTo(t[0]), hasBadge: !!t[4], badge: t[4] };
+    });
+    const BLOCKS = {
+      overview: [K.attention, K.activity],
+      profile: [K.personal, K.contacts, K.account, mcb(true)],
+      conversions: [K.convChips, K.approval, K.conversions, K.tracking],
+      withdrawals: [K.withdrawals, K.payout],
+      benefits: [K.gogopass, K.subscription, K.score, K.billing],
+      referrals: [K.invite, K.friends],
+      login: [untitled(K.login)],
+      delete: [K.del]
+    };
+
+    const ri = function (label, value, o) {
+      const x = o || {};
+      return { label: label, value: value, size: x.big ? '20px' : '14px', lh: x.big ? '28px' : '20px', weight: (x.big || x.strong) ? 700 : 400, color: x.color || '#1F2421', font: x.mono ? MONO : 'inherit',
+        copy: !!x.copy, copyLabel: 'Copy ' + label.toLowerCase(), hasPill: !!x.pill, pill: x.pill || '', pillBg: x.look ? x.look.bg : '', pillFg: x.look ? x.look.fg : '', hasSub: !!x.sub, sub: x.sub || '' };
+    };
+    const rail = [
+      { title: 'Balances', items: [
+        ri('GoGoCash withdrawable', '990.25 THB', { big: true }),
+        ri('MyCashback wallet', '380.00 THB', { strong: true, sub: 'Total 2,880.00 · paid 2,500.00' }),
+        ri('Pending withdrawal', '1,980.00 THB', { strong: true, color: '#A35300', sub: '1 request · since 14/10/2026 09:12' }),
+        ri('Cashback earned', '9,860.25 THB'),
+        ri('Withdrawn', '9,350.00 THB')
+      ] },
+      { title: 'Member', items: [
+        ri('User ID', '66f1c2a9e4b07d3a1c5e8f20', { mono: true, copy: true }),
+        ri('Email', 'somchai@example.com', { copy: true, pill: 'Verified', look: LOOK.approved }),
+        ri('Phone', '+66 81 234 5678', { copy: true, pill: 'Verified', look: LOOK.approved }),
+        ri('MyCashback', 'Linked', { sub: 'somchai.mcb@example.com' })
+      ] },
+      { title: 'Membership', items: [
+        ri('GoGoPass', 'Plus', { pill: 'Active', look: LOOK.approved, sub: 'Next billing 01/11/2026' }),
+        ri('Credit score', '712', { strong: true, pill: 'Gold tier', look: LOOK.gold })
+      ] }
+    ].map(function (g, i) { return { title: g.title, items: g.items, top: i ? '1px solid #E6EAE8' : '0' }; });
+
+    return Object.assign({}, shellVals, {
+      navFlex: '1 1 304px',
+      showList: true,
+      crumbs: crumbsFor(),
+      tabs: tabs,
+      tabTitle: cur[2],
+      hasTabAction: cur[3] !== '',
+      tabAction: cur[3],
+      blocks: BLOCKS[cur[0]] || [],
+      rail: rail,
+      goDelete: goTo('delete')
+    });
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Give a reward: layout B</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="padding: 24px; background: #FFFFFF; font-family: 'DM Sans', system-ui, sans-serif; color: #1F2421; font-size: 14px; line-height: 20px; font-variant-numeric: tabular-nums; min-height: 100vh; box-sizing: border-box">
+  <section aria-labelledby="give-title" style="max-width: 1040px; display: flex; flex-direction: column; gap: 16px">
+    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+      <h2 id="give-title" style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 700; flex: 1 1 auto">Give a reward</h2>
+      <span style="font-size: 12px; line-height: 16px; color: #56605C; border: 1px dashed #C9D1CD; border-radius: 999px; padding: 2px 10px">Sample data</span>
+    </div>
+
+    <div role="group" aria-label="Member and reward" style="border: 1px solid #E6EAE8; border-radius: 12px; background: #FFFFFF">
+
+      <div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 24px; padding: 14px 20px">
+        <div style="flex: 0 0 200px; width: 200px; max-width: 100%; box-sizing: border-box; padding-top: 10px">
+          <label for="give-member" style="display: block; font-weight: 500">Member ID</label>
+          <div id="give-member-hint" style="font-size: 12px; line-height: 16px; color: #6B7570; margin-top: 2px; text-wrap: balance">From the member's profile.</div>
+        </div>
+        <div style="flex: 1 1 376px; min-width: 0; display: flex; flex-direction: column; gap: 6px">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+            <input id="give-member" type="text" autocomplete="off" spellcheck="false" aria-describedby="give-member-hint" placeholder="Paste the member ID" value="{{memberId}}" onChange="{{setMemberId}}" style="font: inherit; font-family: {{memberFont}}; font-size: {{memberSize}}; flex: 1 1 260px; min-width: 0; max-width: 360px; height: 40px; padding: 0 12px; border: 1px solid #C9D1CD; border-radius: 8px; background: #FFFFFF; color: #1F2421; box-sizing: border-box">
+            <button type="button" disabled="{{findDisabled}}" onClick="{{findMember}}" style="font: inherit; flex: 0 0 auto; height: 40px; padding: 0 16px; border: 1px solid #E6EAE8; border-radius: 8px; background: {{findBg}}; color: {{findFg}}; font-weight: 500; cursor: {{findCursor}}">Find member</button>
+          </div>
+          <sc-if value="{{hasMemberError}}" hint-placeholder-val="{{false}}">
+            <span role="alert" style="font-size: 12px; line-height: 16px; color: #C2410C">{{memberError}}</span>
+          </sc-if>
+          <sc-if value="{{hasMember}}" hint-placeholder-val="{{true}}">
+            <span role="status" style="display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: #006B52">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: 0 0 14px"><path d="M20 6 9 17l-5-5"></path></svg>
+              <span>{{foundText}}</span>
+            </span>
+          </sc-if>
+        </div>
+      </div>
+
+      <div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 24px; padding: 14px 20px; border-top: 1px solid #E6EAE8">
+        <div style="flex: 0 0 200px; width: 200px; max-width: 100%; box-sizing: border-box; padding-top: 10px">
+          <span id="give-type-label" style="display: block; font-weight: 500">Type</span>
+          <div id="give-type-hint" style="font-size: 12px; line-height: 16px; color: #6B7570; margin-top: 2px; min-height: 32px; text-wrap: balance">{{typeHint}}</div>
+        </div>
+        <div style="flex: 1 1 376px; min-width: 0">
+          <div role="group" aria-labelledby="give-type-label" aria-describedby="give-type-hint" style="display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: 10px; background: #F4F6F5">
+            <sc-for list="{{typeOpts}}" as="t" hint-placeholder-count="3">
+              <button type="button" id="{{t.id}}" aria-pressed="{{t.pressed}}" onClick="{{t.pick}}" style="font: inherit; height: 34px; padding: 0 14px; border: 0; border-radius: 8px; background: {{t.bg}}; color: {{t.fg}}; font-weight: {{t.weight}}; box-shadow: {{t.shadow}}; cursor: pointer">{{t.label}}</button>
+            </sc-for>
+          </div>
+        </div>
+      </div>
+
+      <div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 24px; padding: 14px 20px; border-top: 1px solid #E6EAE8">
+        <div style="flex: 0 0 200px; width: 200px; max-width: 100%; box-sizing: border-box; padding-top: 10px">
+          <label for="give-amount" style="display: block; font-weight: 500">Amount</label>
+          <div id="give-amount-hint" style="font-size: 12px; line-height: 16px; color: #6B7570; margin-top: 2px; text-wrap: balance">Up to two decimals.</div>
+        </div>
+        <div style="flex: 1 1 376px; min-width: 0; display: flex; flex-direction: column; gap: 6px">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+            <div style="position: relative; flex: 0 1 300px; min-width: 0">
+              <input id="give-amount" type="text" inputmode="decimal" autocomplete="off" aria-describedby="give-amount-hint" aria-invalid="{{amountInvalid}}" placeholder="0.00" value="{{amount}}" onChange="{{setAmount}}" style="font: inherit; display: block; width: 100%; height: 40px; padding: 0 48px 0 12px; border: 1px solid {{amountBorder}}; border-radius: 8px; background: #FFFFFF; color: #1F2421; box-sizing: border-box">
+              <span aria-hidden="true" style="position: absolute; right: 12px; top: 12px; font-size: 12px; line-height: 16px; font-weight: 500; color: #56605C; pointer-events: none">{{currency}}</span>
+            </div>
+            <label style="display: flex; align-items: center; gap: 8px; flex: 0 0 auto">
+              <span style="color: #56605C">Currency</span>
+              <select style="font: inherit; height: 40px; padding: 0 10px; border: 1px solid #C9D1CD; border-radius: 8px; background: #FFFFFF; color: #1F2421"><option>{{currency}}</option></select>
+            </label>
+          </div>
+          <sc-if value="{{hasAmountError}}" hint-placeholder-val="{{false}}">
+            <span role="alert" style="font-size: 12px; line-height: 16px; color: #C2410C">Use a number above 0 with up to two decimals</span>
+          </sc-if>
+        </div>
+      </div>
+
+      <div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 24px; padding: 14px 20px; border-top: 1px solid #E6EAE8">
+        <div style="flex: 0 0 200px; width: 200px; max-width: 100%; box-sizing: border-box; padding-top: 10px">
+          <label for="give-reason" style="display: block; font-weight: 500">Reason</label>
+          <div id="give-reason-hint" style="font-size: 12px; line-height: 16px; color: #6B7570; margin-top: 2px; text-wrap: balance">Required. Members see this in their wallet history.</div>
+        </div>
+        <div style="flex: 1 1 376px; min-width: 0">
+          <input id="give-reason" type="text" aria-required="true" aria-describedby="give-reason-hint" placeholder="Why this member gets it" value="{{reason}}" onChange="{{setReason}}" style="font: inherit; width: 100%; height: 40px; padding: 0 12px; border: 1px solid #C9D1CD; border-radius: 8px; background: #FFFFFF; color: #1F2421; box-sizing: border-box">
+        </div>
+      </div>
+
+      <div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 24px; padding: 14px 20px; border-top: 1px solid #E6EAE8">
+        <div style="flex: 0 0 200px; width: 200px; max-width: 100%; box-sizing: border-box; padding-top: 10px">
+          <label for="give-reference" style="display: block; font-weight: 500">Reference</label>
+          <div id="give-reference-hint" style="font-size: 12px; line-height: 16px; color: #6B7570; margin-top: 2px; text-wrap: balance">Optional. Campaign, quest or ticket.</div>
+        </div>
+        <div style="flex: 1 1 376px; min-width: 0">
+          <input id="give-reference" type="text" aria-describedby="give-reference-hint" placeholder="e.g. LINE-1014" value="{{reference}}" onChange="{{setReference}}" style="font: inherit; width: 100%; height: 40px; padding: 0 12px; border: 1px solid #C9D1CD; border-radius: 8px; background: #FFFFFF; color: #1F2421; box-sizing: border-box">
+        </div>
+      </div>
+
+      <div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 24px; padding: 14px 20px; border-top: 1px solid #E6EAE8">
+        <div style="flex: 0 0 200px; width: 200px; max-width: 100%; box-sizing: border-box; padding-top: 10px">
+          <span id="give-by-label" style="display: block; font-weight: 500">Given by</span>
+          <div id="give-by-hint" style="font-size: 12px; line-height: 16px; color: #6B7570; margin-top: 2px; text-wrap: balance">Recorded with the reward.</div>
+        </div>
+        <div style="flex: 1 1 376px; min-width: 0; min-height: 40px; display: flex; align-items: center; gap: 8px">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: 0 0 16px; color: #56605C"><path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"></path></svg>
+          <span style="font-weight: 500">admin.ad (you)</span>
+        </div>
+      </div>
+    </div>
+
+    <section aria-labelledby="filling-title" style="display: flex; flex-direction: column; gap: 12px">
+      <h3 id="filling-title" style="margin: 0; font-size: 16px; line-height: 24px; font-weight: 700">Filling list</h3>
+      <div style="border: 1px solid #E6EAE8; border-radius: 12px; background: #FFFFFF; overflow: hidden">
+
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 16px 20px; background: #F4F6F5">
+          <sc-if value="{{hasMember}}" hint-placeholder-val="{{true}}">
+            <span aria-hidden="true" style="width: 40px; height: 40px; flex: 0 0 40px; border-radius: 999px; border: 1px solid #C9D1CD; background: #FFFFFF; color: #1F2421; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 14px; line-height: 20px">{{headInitials}}</span>
+          </sc-if>
+          <sc-if value="{{noMember}}" hint-placeholder-val="{{false}}">
+            <span aria-hidden="true" style="width: 40px; height: 40px; flex: 0 0 40px; border-radius: 999px; border: 1px dashed #C9D1CD; background: #FFFFFF; color: #6B7570; display: flex; align-items: center; justify-content: center">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-1.5a4.5 4.5 0 0 0-4.5-4.5h-7A4.5 4.5 0 0 0 4 19.5V21M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z"></path></svg>
+            </span>
+          </sc-if>
+          <div style="flex: 1 1 160px; min-width: 0">
+            <div style="font-weight: 700; overflow-wrap: anywhere">{{headName}}</div>
+            <sc-if value="{{hasMember}}" hint-placeholder-val="{{true}}">
+              <div style="display: flex; align-items: center; gap: 4px; min-width: 0">
+                <span style="font-family: ui-monospace, Menlo, monospace; font-size: 12px; line-height: 16px; color: #56605C; overflow-wrap: anywhere">{{headSub}}</span>
+                <button type="button" aria-label="Copy user ID" title="Copy user ID" onClick="{{copyId}}" style="font: inherit; flex: 0 0 auto; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: #56605C; display: flex; align-items: center; justify-content: center; cursor: pointer">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 9h11v11H9zM5 15H4V4h11v1"></path></svg>
+                </button>
+              </div>
+            </sc-if>
+            <sc-if value="{{noMember}}" hint-placeholder-val="{{false}}">
+              <div style="font-size: 12px; line-height: 16px; color: {{headHintColor}}">{{headHint}}</div>
+            </sc-if>
+          </div>
+          <sc-if value="{{hasMember}}" hint-placeholder-val="{{true}}">
+            <span style="margin-left: auto; flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 12px; line-height: 16px; font-weight: 500; padding: 2px 8px; border: 1px solid #CDEBDF; border-radius: 999px; background: #F3FBF8; color: #006B52"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>{{headWallet}}</span>
+          </sc-if>
+        </div>
+
+        <ol style="list-style: none; margin: 0; padding: 0">
+          <sc-for list="{{rows}}" as="r" hint-placeholder-count="7">
+            <li style="display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-top: 1px solid #E6EAE8">
+              <span style="flex: 0 0 24px; width: 24px; height: 24px; border-radius: 999px; background: #F4F6F5; color: #56605C; font-size: 12px; line-height: 16px; font-weight: 500; display: flex; align-items: center; justify-content: center">{{r.n}}</span>
+              <div style="flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px">
+                <span style="flex: 0 0 176px; width: 176px; color: #56605C">{{r.label}}</span>
+                <span style="flex: 1 1 200px; min-width: 0; overflow-wrap: break-word; color: {{r.color}}; font-weight: {{r.weight}}">
+                  <sc-if value="{{r.isText}}" hint-placeholder-val="{{true}}">{{r.value}}</sc-if>
+                  <sc-if value="{{r.isPill}}" hint-placeholder-val="{{false}}">
+                    <span style="display: inline-block; white-space: nowrap; font-size: 12px; line-height: 16px; font-weight: 500; padding: 2px 8px; border-radius: 999px; background: {{r.pillBg}}; color: {{r.pillFg}}">{{r.value}}</span>
+                  </sc-if>
+                </span>
+              </div>
+              <sc-if value="{{r.canEdit}}" hint-placeholder-val="{{true}}">
+                <button type="button" aria-label="{{r.editLabel}}" onClick="{{r.edit}}" style="font: inherit; flex: 0 0 auto; height: 28px; padding: 0 0 0 8px; border: 0; border-radius: 6px; background: transparent; color: #006B52; font-size: 12px; font-weight: 500; cursor: pointer">Edit</button>
+              </sc-if>
+              <sc-if value="{{r.noEdit}}" hint-placeholder-val="{{false}}">
+                <span aria-hidden="true" style="flex: 0 0 30px; height: 28px"></span>
+              </sc-if>
+            </li>
+          </sc-for>
+        </ol>
+
+        <div style="margin: 0 20px; border-top: 1px dashed #C9D1CD"></div>
+        <div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; padding: 16px 20px">
+          <span style="font-weight: 500; color: #1F2421">Goes into the wallet now</span>
+          <span style="font-size: 20px; line-height: 28px; font-weight: 700; white-space: nowrap">{{totalText}}</span>
+        </div>
+
+        <div style="display: flex; align-items: flex-start; gap: 12px; margin: 0 20px; padding: 12px 14px; border: 1px solid #F6D9B8; border-radius: 10px; background: #FFFBF5; color: #7A3E00">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: 0 0 18px; margin-top: 1px"><path d="M12 9v4M12 17h.01M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path></svg>
+          <span>Rewards go into the member's wallet as soon as you give them and can be withdrawn right away. They can't be undone here. Missing orders are not paid here: claim them with the partner on Missing conversions.</span>
+        </div>
+
+        <div style="display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 16px 20px 20px">
+          <button type="button" onClick="{{clearFields}}" style="font: inherit; height: 40px; padding: 0 16px; border: 1px solid #E6EAE8; border-radius: 8px; background: #FFFFFF; color: #1F2421; font-weight: 500; cursor: pointer">Clear</button>
+          <button type="button" disabled="{{reviewDisabled}}" onClick="{{reviewPick}}" style="font: inherit; height: 40px; padding: 0 16px; border: 1px solid {{reviewBg}}; border-radius: 8px; background: {{reviewBg}}; color: #FFFFFF; font-weight: 500; cursor: {{reviewCursor}}">Review reward</button>
+        </div>
+      </div>
+    </section>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1120,"height":1305}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = {
+      memberId: '66f1c2a9e4b07d3a1c5e8f20',
+      found: true,
+      memberError: '',
+      typeKey: 'Giveaway',
+      amount: '30.00',
+      reason: 'LINE OA birthday giveaway winner',
+      reference: 'Campaign LINE-1014'
+    };
+  }
+
+  renderVals() {
+    const self = this;
+    const st = this.state;
+    const INK = '#1F2421';
+    const MUTED = '#6B7570';
+    const ERR = '#C2410C';
+    const noop = function () {};
+
+    // Sample members. The member ID is the lookup key.
+    const MEMBERS = [
+      { id: '66f1c2a9e4b07d3a1c5e8f20', name: 'Somchai Jaidee · somchai.p', short: 'Somchai Jaidee', initials: 'SJ', market: 'Thailand (TH) · rewards in THB', givenBefore: '3 rewards · 250.00 THB (last 06/10/2026 · 14:10)' },
+      { id: '66f1c2a9e4b07d3a1c5e8f31', name: 'Mali Thongdee · mali.t', short: 'Mali Thongdee', initials: 'MT', market: 'Thailand (TH) · rewards in THB', givenBefore: '3 rewards · 170.00 THB (last 12/10/2026 · 19:05)' },
+      { id: '66f1c2a9e4b07d3a1c5e8f47', name: 'Anan Kaewmanee · anan.k', short: 'Anan Kaewmanee', initials: 'AK', market: 'Thailand (TH) · rewards in THB', givenBefore: '3 rewards · 100.00 THB (last 18/08/2026 · 20:15)' }
+    ];
+    const lookup = function (id) {
+      let hit = null;
+      MEMBERS.forEach(function (m) { if (m.id === id) hit = m; });
+      return hit;
+    };
+
+    const TYPES = ['Giveaway', 'Prize', 'Compensation'];
+    const TYPE_HINT = {
+      Giveaway: 'Giveaway: campaigns and live events.',
+      Prize: 'Prize: quest ranks and contests.',
+      Compensation: 'Compensation: making up for a problem we caused.'
+    };
+    const TYPE_LOOK = {
+      Giveaway: { bg: '#E7F6F0', fg: '#006B52' },
+      Prize: { bg: '#FBF3D5', fg: '#7A5B00' },
+      Compensation: { bg: '#F1ECFB', fg: '#5B3FA8' }
+    };
+    const currency = 'THB';
+
+    // Member part.
+    const memberKey = st.memberId.trim();
+    const member = st.found ? lookup(memberKey) : null;
+    const hasMember = member !== null;
+    const noMember = !hasMember;
+    const hasMemberError = st.memberError !== '';
+    const findDisabled = memberKey === '';
+    const findBg = findDisabled ? '#F4F6F5' : '#FFFFFF';
+    const findFg = findDisabled ? MUTED : INK;
+    const findCursor = findDisabled ? 'not-allowed' : 'pointer';
+    // The ID is mono only once typed; the empty placeholder is prose.
+    const memberFont = st.memberId === '' ? 'inherit' : 'ui-monospace, Menlo, monospace';
+    const memberSize = st.memberId === '' ? '14px' : '13px';
+    const foundText = hasMember ? 'Found: ' + member.short : '';
+    const headHint = hasMemberError ? 'No member with this ID' : (memberKey !== '' ? 'Press Find member to look it up' : 'Not filled yet');
+    const headHintColor = hasMemberError ? ERR : MUTED;
+
+    // Type part.
+    const typeKey = st.typeKey;
+    const hasType = typeKey !== '';
+    const typeOpts = TYPES.map(function (t) {
+      const on = typeKey === t;
+      return {
+        id: 'give-type-' + t.toLowerCase(),
+        label: t,
+        pressed: on ? 'true' : 'false',
+        bg: on ? '#FFFFFF' : 'transparent',
+        fg: on ? INK : '#56605C',
+        weight: on ? 500 : 400,
+        shadow: on ? '0 1px 2px rgba(31, 36, 33, 0.14)' : 'none',
+        pick: function () { self.setState({ typeKey: t }); }
+      };
+    });
+    const typeFocus = 'give-type-' + (typeKey || 'Giveaway').toLowerCase();
+
+    // Amount part: up to two decimals, above 0. Thousands commas are allowed only in grouped form (1,500 or 1,500.5).
+    const amtTyped = st.amount.trim();
+    const amtEmpty = amtTyped === '';
+    const amtDigits = amtTyped.replace(/,/g, '');
+    const commasOk = amtTyped.indexOf(',') === -1 || /^\d{1,3}(,\d{3})+(\.\d{1,2})?$/.test(amtTyped);
+    const amtValid = commasOk && /^\d+(\.\d{1,2})?$/.test(amtDigits) && parseFloat(amtDigits) > 0;
+    const amtBad = !amtEmpty && !amtValid;
+    let amtText = '';
+    if (amtValid) {
+      const parts = parseFloat(amtDigits).toFixed(2).split('.');
+      amtText = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',') + '.' + parts[1] + ' ' + currency;
+    }
+    const amountBorder = amtBad ? ERR : '#C9D1CD';
+    const amountInvalid = amtBad ? 'true' : 'false';
+
+    const reasonText = st.reason.trim();
+    const reasonFilled = reasonText !== '';
+    const refText = st.reference.trim();
+
+    // Filling list rows. focusId is the control that Edit moves focus to. '' means the row is read-only and has no Edit.
+    const row = function (n, label, value, muted, error, look, focusId) {
+      return {
+        n: String(n),
+        label: label,
+        value: value,
+        isText: !look,
+        isPill: !!look,
+        pillBg: look ? look.bg : '#F4F6F5',
+        pillFg: look ? look.fg : '#56605C',
+        color: error ? ERR : (muted ? MUTED : INK),
+        weight: muted ? 400 : 500,
+        canEdit: focusId !== '',
+        noEdit: focusId === '',
+        editLabel: 'Edit ' + label,
+        edit: function () {
+          const el = focusId ? document.getElementById(focusId) : null;
+          if (el) el.focus();
+        }
+      };
+    };
+    const rows = [
+      row(1, 'Market', member ? member.market : 'Not filled yet', noMember, false, null, ''),
+      row(2, 'Given before', member ? member.givenBefore : 'Not filled yet', noMember, false, null, ''),
+      row(3, 'Type', hasType ? typeKey : 'Not filled yet', !hasType, false, hasType ? TYPE_LOOK[typeKey] : null, typeFocus),
+      row(4, 'Amount', amtValid ? amtText : (amtBad ? 'Check the amount' : 'Not filled yet'), amtEmpty, amtBad, null, 'give-amount'),
+      row(5, 'Reason', reasonFilled ? reasonText : 'Not filled yet', !reasonFilled, false, null, 'give-reason'),
+      row(6, 'Reference', refText !== '' ? refText : 'Not filled yet', refText === '', false, null, 'give-reference'),
+      row(7, 'Given by', 'admin.ad (you)', false, false, null, '')
+    ];
+
+    const headName = hasMember ? member.name : 'No member yet';
+    const headSub = memberKey;
+    const headInitials = hasMember ? member.initials : '';
+    const totalText = amtValid ? amtText : '0.00 ' + currency;
+
+    const canReview = hasMember && hasType && amtValid && reasonFilled;
+    const reviewBg = canReview ? '#00805F' : '#A9B4AF';
+    const reviewCursor = canReview ? 'pointer' : 'not-allowed';
+
+    // Handlers read the live state, so a click never works from a stale snapshot.
+    const setMemberId = function (e) { self.setState({ memberId: e.target.value, found: false, memberError: '' }); };
+    const findMember = function () {
+      const id = self.state.memberId.trim();
+      if (lookup(id) !== null) {
+        self.setState({ found: true, memberError: '' });
+      } else {
+        self.setState({ found: false, memberError: 'No member with this ID' });
+      }
+    };
+    const setAmount = function (e) { self.setState({ amount: e.target.value }); };
+    const setReason = function (e) { self.setState({ reason: e.target.value }); };
+    const setReference = function (e) { self.setState({ reference: e.target.value }); };
+    const clearFields = function () {
+      self.setState({ memberId: '', found: false, memberError: '', typeKey: '', amount: '', reason: '', reference: '' });
+    };
+    const copyId = function () {
+      if (navigator.clipboard) {
+        // A blocked clipboard leaves the ID on screen for a manual copy.
+        navigator.clipboard.writeText(memberKey).catch(function () {});
+      }
+    };
+
+    return {
+      memberId: st.memberId,
+      memberFont: memberFont,
+      memberSize: memberSize,
+      setMemberId: setMemberId,
+      findMember: findMember,
+      findDisabled: findDisabled,
+      findBg: findBg,
+      findFg: findFg,
+      findCursor: findCursor,
+      hasMemberError: hasMemberError,
+      memberError: st.memberError,
+      foundText: foundText,
+      typeHint: TYPE_HINT[typeKey] || 'Choose one type for this reward.',
+      typeOpts: typeOpts,
+      amount: st.amount,
+      setAmount: setAmount,
+      amountBorder: amountBorder,
+      amountInvalid: amountInvalid,
+      hasAmountError: amtBad,
+      currency: currency,
+      reason: st.reason,
+      setReason: setReason,
+      reference: st.reference,
+      setReference: setReference,
+      hasMember: hasMember,
+      noMember: noMember,
+      headInitials: headInitials,
+      headName: headName,
+      headSub: headSub,
+      headHint: headHint,
+      headHintColor: headHintColor,
+      copyId: copyId,
+      headWallet: 'Not frozen · can receive rewards',
+      rows: rows,
+      totalText: totalText,
+      clearFields: clearFields,
+      reviewPick: noop,
+      reviewDisabled: !canReview,
+      reviewBg: reviewBg,
+      reviewCursor: reviewCursor
+    };
+  }
+}
+</script>
+</body>
+</html>

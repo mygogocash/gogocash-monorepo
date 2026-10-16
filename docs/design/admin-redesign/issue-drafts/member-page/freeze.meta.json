@@ -1,0 +1,29 @@
+{
+ "title": "Admin member page: wallet freeze and unfreeze need a required reason, the acting admin and role, and a per-member freeze log",
+ "labels": [
+  "enhancement",
+  "p2",
+  "api",
+  "admin",
+  "compliance",
+  "source: planned-work",
+  "area: backend",
+  "area: admin",
+  "solve: claude"
+ ],
+ "gap_confirmed": true,
+ "duplicates": [
+  {
+   "number": 2222,
+   "title": "Audit log records 52 mutation actions and zero reads, so a breach notification cannot say whose data was accessed",
+   "state": "CLOSED",
+   "covers": "related"
+  },
+  {
+   "number": 2890,
+   "title": "Epic: admin must work without developer help \u2014 sweep results (28 Sep 2026) and handover plan",
+   "state": "OPEN",
+   "covers": "related"
+  }
+ ]
+}
