@@ -104,6 +104,7 @@ interface OfferRow {
   _id: Types.ObjectId;
   offer_name?: string;
   offer_name_display?: string;
+  partner_display_name?: string;
   source?: string;
   createdAt?: Date;
 }
@@ -255,6 +256,7 @@ export class AdminNotificationService implements OnModuleInit {
           _id: 1,
           offer_name: 1,
           offer_name_display: 1,
+          partner_display_name: 1,
           source: 1,
           createdAt: 1,
         })
@@ -523,6 +525,7 @@ export class AdminNotificationService implements OnModuleInit {
       primary:
         (row.offer_name_display ?? '').trim() ||
         (row.offer_name ?? '').trim() ||
+        (row.partner_display_name ?? '').trim() ||
         'Untitled offer',
       secondary: (row.source ?? '').trim() || 'unknown source',
       occurredAt: isoOf(row.createdAt),

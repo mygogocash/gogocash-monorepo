@@ -4019,6 +4019,13 @@ export class AdminService {
       throw new HttpException('Offer not found', 404);
     }
     assertOfferWritable(tokensFromOffer(existing), access);
+    const existingPartnerName =
+      typeof (existing as { partner_display_name?: unknown })
+        .partner_display_name === 'string'
+        ? (
+            existing as { partner_display_name: string }
+          ).partner_display_name.trim()
+        : '';
     const updated = await this.offerModel
       .findByIdAndUpdate(
         offerId,
@@ -4027,6 +4034,12 @@ export class AdminService {
             status: 'approved',
             reviewed_by: adminId,
             reviewed_at: new Date(),
+            ...(existingPartnerName && !existing.offer_name
+              ? { offer_name: existingPartnerName }
+              : {}),
+            ...(existingPartnerName && !existing.offer_name_display
+              ? { offer_name_display: existingPartnerName }
+              : {}),
           },
           $unset: { rejection_reason: '' },
         },

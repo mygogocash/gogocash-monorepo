@@ -1037,7 +1037,10 @@ export class BrandService {
             merchant_id: manualId,
             offer_name: `${brand.brand_name} - manual`,
             offer_name_display: brand.brand_name,
-            description: '',
+            description: brand.description ?? '',
+            ...(brand.logo ? { logo: brand.logo } : {}),
+            ...(brand.logo_circle ? { logo_circle: brand.logo_circle } : {}),
+            ...(brand.banner ? { banner: brand.banner } : {}),
             preview_url: trackingLink,
             currency: dto.currency?.trim().toUpperCase() || 'THB',
             lookup_value: `${brand.brand_slug}_manual_${manualId}`,
@@ -1046,7 +1049,7 @@ export class BrandService {
             datetime_updated: new Date(),
             datetime_created: new Date(),
             marketplace_store_offer: false,
-            categories: '',
+            categories: (brand.categories ?? []).join(', '),
             countries: countries.join(', '),
             countries_iso: countriesToIso2Tokens(countries.join(', ')),
             commissions: [],
@@ -1159,6 +1162,9 @@ export class BrandService {
           offer_name_display: brand.brand_name,
           description: brand.description ?? '',
           categories: (brand.categories ?? []).join(', '),
+          ...(brand.logo ? { logo: brand.logo } : {}),
+          ...(brand.logo_circle ? { logo_circle: brand.logo_circle } : {}),
+          ...(brand.banner ? { banner: brand.banner } : {}),
           lookup_value: brand.brand_slug,
           tracking_link: trackingLink,
           preview_url: previewUrl,
@@ -1676,28 +1682,45 @@ export class BrandService {
       throw new BadRequestException('Unknown managed affiliate source.');
     }
     const filter: QueryFilter<Offer> = {
-      brand_id: { $exists: false },
+      $and: [{ $or: [{ brand_id: { $exists: false } }, { brand_id: null }] }],
       source: source
         ? (source as (typeof managedSources)[number])
         : { $in: [...managedSources] },
       sync_mode: { $ne: 'manual' },
+      status: 'pending_review',
+      partner_availability: { $ne: 'unavailable' },
     };
     if (search?.trim()) {
       const matcher = mongoCaseInsensitiveRegex(search);
-      filter.$or = [
+      const numericId = Number(search.trim());
+      const searchOr: QueryFilter<Offer>[] = [
         { partner_display_name: matcher },
         { offer_name: matcher },
+        { offer_name_display: matcher },
         { provider_external_id: matcher },
+        { countries: matcher },
       ];
+      if (Number.isFinite(numericId)) {
+        searchOr.push({ offer_id: numericId }, { merchant_id: numericId });
+      }
+      filter.$and!.push({ $or: searchOr });
     }
-    return this.offerModel
+    const rows = await this.offerModel
       .find(filter)
       .select(
-        '_id source offer_id merchant_id provider_external_id partner_display_name partner_availability partner_last_synced_at status disabled',
+        '_id source offer_id merchant_id provider_external_id partner_display_name offer_name offer_name_display countries preview_url partner_availability partner_last_synced_at status disabled',
       )
       .sort({ partner_display_name: 1, offer_name: 1, _id: 1 })
-      .limit(100)
+      .limit(500)
       .lean();
+    return rows.map((row) => ({
+      ...row,
+      partner_display_name:
+        row.partner_display_name ||
+        row.offer_name_display ||
+        row.offer_name ||
+        undefined,
+    }));
   }
 
   /**

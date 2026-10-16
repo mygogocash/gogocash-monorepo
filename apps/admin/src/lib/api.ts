@@ -216,6 +216,10 @@ export type AffiliateIntegrationCandidate = {
   merchant_id: number;
   provider_external_id?: string;
   partner_display_name?: string;
+  offer_name?: string;
+  offer_name_display?: string;
+  countries?: string;
+  preview_url?: string;
   partner_availability?: "available" | "unavailable" | "unknown";
   status: "pending_review" | "approved" | "rejected";
   disabled?: boolean;

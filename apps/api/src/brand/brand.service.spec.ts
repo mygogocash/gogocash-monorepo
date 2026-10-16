@@ -1360,4 +1360,49 @@ describe('BrandService', () => {
       );
     });
   });
+
+  describe('listIntegrationCandidates', () => {
+    it('listIntegrationCandidates > filters to pending_review attachable candidates and normalizes display name', async () => {
+      const selectChain = {
+        sort: jest.fn().mockReturnThis(),
+        limit: jest.fn().mockReturnThis(),
+        lean: jest.fn().mockResolvedValue([
+          {
+            _id: new Types.ObjectId(),
+            source: 'involve',
+            offer_id: 4208,
+            merchant_id: 103054,
+            partner_display_name: 'Apple Products TH - CPS',
+            countries: 'Thailand',
+            status: 'pending_review',
+            partner_availability: 'available',
+          },
+        ]),
+      };
+      offerModel.find.mockReturnValue({
+        select: jest.fn().mockReturnValue(selectChain),
+      });
+
+      const result = await service.listIntegrationCandidates(
+        'involve',
+        'Apple',
+      );
+
+      expect(offerModel.find).toHaveBeenCalledWith(
+        expect.objectContaining({
+          source: 'involve',
+          sync_mode: { $ne: 'manual' },
+          status: 'pending_review',
+          partner_availability: { $ne: 'unavailable' },
+        }),
+      );
+      expect(selectChain.limit).toHaveBeenCalledWith(500);
+      expect(result).toEqual([
+        expect.objectContaining({
+          offer_id: 4208,
+          partner_display_name: 'Apple Products TH - CPS',
+        }),
+      ]);
+    });
+  });
 });

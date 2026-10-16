@@ -32,10 +32,15 @@ type ManagedSource = (typeof PARTNERS)[number]["value"];
 type IntegrationMode = "none" | "manual" | "managed";
 
 function candidateLabel(candidate: AffiliateIntegrationCandidate) {
-  return (
+  const displayName =
     candidate.partner_display_name ||
-    `Campaign ${candidate.provider_external_id || candidate.offer_id}`
-  );
+    candidate.offer_name_display ||
+    candidate.offer_name ||
+    `Campaign ${candidate.provider_external_id || candidate.offer_id}`;
+  const countryPart = candidate.countries?.trim()
+    ? ` (${candidate.countries.trim()})`
+    : "";
+  return `${displayName}${countryPart} · #${candidate.offer_id}`;
 }
 
 export default function BrandFirstCreateForm() {
@@ -66,18 +71,31 @@ export default function BrandFirstCreateForm() {
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [logoCircleFile, setLogoCircleFile] = useState<File | null>(null);
   const [bannerFile, setBannerFile] = useState<File | null>(null);
-  const [integrationMode, setIntegrationMode] =
-    useState<IntegrationMode>("none");
+  const [integrationMode, setIntegrationMode] = useState<IntegrationMode>(() =>
+    canManageAffiliateRoutes ? "managed" : "none",
+  );
   const [partner, setPartner] = useState<ManagedSource>("involve");
   const [trackingLink, setTrackingLink] = useState("");
+  const [candidateSearch, setCandidateSearch] = useState("");
   const [candidateId, setCandidateId] = useState("");
   const [priority, setPriority] = useState("100");
+  const [createdBrandId, setCreatedBrandId] = useState<string | null>(null);
 
   const candidates = useQuery({
     queryKey: ["brand", "integration-candidates", partner],
     queryFn: () => apiClient.getAffiliateIntegrationCandidates(partner),
     enabled: integrationMode === "managed" && canManageAffiliateRoutes,
     staleTime: 30_000,
+  });
+
+  const filteredCandidates = (candidates.data ?? []).filter((candidate) => {
+    const query = candidateSearch.trim().toLowerCase();
+    if (!query) return true;
+    return (
+      candidateLabel(candidate).toLowerCase().includes(query) ||
+      String(candidate.offer_id).includes(query) ||
+      String(candidate.merchant_id).includes(query)
+    );
   });
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -128,28 +146,42 @@ export default function BrandFirstCreateForm() {
 
     setSubmitting(true);
     try {
-      const brand = await apiClient.createCanonicalBrand(formData);
+      let targetBrandId = createdBrandId;
+      if (!targetBrandId) {
+        const brand = await apiClient.createCanonicalBrand(formData);
+        targetBrandId = brand._id;
+        setCreatedBrandId(brand._id);
+      }
+      let attachedOfferId: string | undefined;
       if (integrationMode !== "none") {
         try {
-          await apiClient.attachAffiliateIntegration(brand._id, {
-            source: integrationMode === "manual" ? "manual" : partner,
-            sync_mode: integrationMode,
-            ...(integrationMode === "manual"
-              ? {
-                  tracking_link: trackingLink.trim(),
-                  affiliate_network_id:
-                    partner === "involve" ? "involve_asia" : partner,
-                }
-              : { integration_id: candidateId }),
-            countries: [selectedCountry],
-            priority: parsedPriority,
-            route_enabled: true,
-          });
+          const attached = await apiClient.attachAffiliateIntegration(
+            targetBrandId,
+            {
+              source: integrationMode === "manual" ? "manual" : partner,
+              sync_mode: integrationMode,
+              ...(integrationMode === "manual"
+                ? {
+                    tracking_link: trackingLink.trim(),
+                    affiliate_network_id:
+                      partner === "involve" ? "involve_asia" : partner,
+                  }
+                : { integration_id: candidateId }),
+              countries: [selectedCountry],
+              priority: parsedPriority,
+              route_enabled: true,
+            },
+          );
+          if (
+            attached &&
+            typeof (attached as { _id?: unknown })._id === "string"
+          ) {
+            attachedOfferId = (attached as { _id: string })._id;
+          }
         } catch (error) {
           toast.error(
-            `Brand created, but its affiliate integration was not attached: ${getApiErrorMessage(error, "retry from the Brand detail page.")}`,
+            `Brand created, but its affiliate integration was not attached: ${getApiErrorMessage(error, "check the campaign selection and submit again to retry attaching.")}`,
           );
-          router.push("/brands");
           return;
         }
       }
@@ -162,7 +194,7 @@ export default function BrandFirstCreateForm() {
           ? `Brand "${name}" created.`
           : `Brand "${name}" and its affiliate integration are ready.`,
       );
-      router.push("/brands");
+      router.push(attachedOfferId ? `/brands/${attachedOfferId}` : "/brands");
     } catch (error) {
       toast.error(getApiErrorMessage(error, "Could not create Brand."));
     } finally {
@@ -400,18 +432,42 @@ export default function BrandFirstCreateForm() {
               ) : (
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
                   Discovered campaign
+                  <input
+                    type="search"
+                    value={candidateSearch}
+                    onChange={(event) => setCandidateSearch(event.target.value)}
+                    disabled={candidates.isLoading || Boolean(candidates.error)}
+                    placeholder="Filter campaigns by name, country, or offer ID (e.g. Apple)…"
+                    className="text-head-sm mt-1.5 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-gray-900 disabled:opacity-60 dark:border-gray-800 dark:bg-gray-900 dark:text-white"
+                  />
                   <select
                     value={candidateId}
-                    onChange={(event) => setCandidateId(event.target.value)}
+                    onChange={(event) => {
+                      const nextId = event.target.value;
+                      setCandidateId(nextId);
+                      const picked = (candidates.data ?? []).find(
+                        (item) => item._id === nextId,
+                      );
+                      if (picked?.countries) {
+                        const matchedCountry = countryOptions.find(
+                          (option) =>
+                            option.toLowerCase() ===
+                            picked.countries?.trim().toLowerCase(),
+                        );
+                        if (matchedCountry) {
+                          setCountry(matchedCountry);
+                        }
+                      }
+                    }}
                     disabled={candidates.isLoading || Boolean(candidates.error)}
                     className="mt-1.5 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 disabled:opacity-60 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
                   >
                     <option value="">
                       {candidates.isLoading
                         ? "Loading campaigns…"
-                        : "Select a discovered campaign…"}
+                        : `Select a discovered campaign (${filteredCandidates.length} matching)…`}
                     </option>
-                    {(candidates.data ?? []).map((candidate) => (
+                    {filteredCandidates.map((candidate) => (
                       <option
                         key={candidate._id}
                         value={candidate._id}

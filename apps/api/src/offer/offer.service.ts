@@ -957,6 +957,9 @@ export class OfferService implements OnApplicationBootstrap {
       const orConditions: Record<string, unknown>[] = [
         { offer_name: { $regex: safeSearch, $options: 'i' } },
         { offer_name_display: { $regex: safeSearch, $options: 'i' } },
+        ...(admin
+          ? [{ partner_display_name: { $regex: safeSearch, $options: 'i' } }]
+          : []),
         { categories: { $regex: safeSearch, $options: 'i' } },
         { lookup_value: { $regex: safeSearch, $options: 'i' } },
         { countries: { $regex: safeSearch, $options: 'i' } },
@@ -1075,7 +1078,9 @@ export class OfferService implements OnApplicationBootstrap {
       !admin && search
         ? await this.rankPublicSearchResults(search, data)
         : data;
-    const presented = await this.projectLinkedBrandPresentation(rankedData);
+    const presented = await this.projectLinkedBrandPresentation(rankedData, {
+      preserveAdminPartnerFallback: admin,
+    });
     // Admin only. `mintability` must never appear on a customer response.
     const presentedData = admin
       ? await this.attachMintability(presented)
@@ -2237,6 +2242,7 @@ export class OfferService implements OnApplicationBootstrap {
    */
   private async projectLinkedBrandPresentation<T>(
     offers: readonly T[],
+    options: { preserveAdminPartnerFallback?: boolean } = {},
   ): Promise<T[]> {
     const rows = offers
       .filter((offer): offer is NonNullable<T> => offer != null)
@@ -2270,9 +2276,33 @@ export class OfferService implements OnApplicationBootstrap {
       const brand = brandId
         ? (brandById.get(String(brandId)) as Brand | undefined)
         : undefined;
+      const candidateRow =
+        options.preserveAdminPartnerFallback && !brandId
+          ? {
+              ...row,
+              ...(typeof row.partner_display_name === 'string' &&
+              row.partner_display_name.trim()
+                ? {
+                    offer_name:
+                      (typeof row.offer_name === 'string' &&
+                        row.offer_name.trim()) ||
+                      row.partner_display_name,
+                    offer_name_display:
+                      (typeof row.offer_name_display === 'string' &&
+                        row.offer_name_display.trim()) ||
+                      row.partner_display_name,
+                  }
+                : {}),
+              ...(typeof row.partner_description === 'string' &&
+              row.partner_description.trim() &&
+              !(typeof row.description === 'string' && row.description.trim())
+                ? { description: row.partner_description }
+                : {}),
+            }
+          : row;
       return projectIntegrationWithBrandPresentation(
         brand ?? EMPTY_BRAND_PRESENTATION,
-        row as unknown as Offer,
+        candidateRow as unknown as Offer,
       );
     }) as T[];
   }
