@@ -17,7 +17,11 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  API_URL: https://api-staging.gogocash.co
+  # The staging fronts are builds of the preview services and call the preview
+  # API (app-staging.gogocash.co/env-manifest.json), and railway-acceptance.sh
+  # expects their API host to equal API_URL's host. api-staging.gogocash.co is
+  # only an alias of gogocash-api-preview, so the smoke targets api-preview.
+  API_URL: https://api-preview.gogocash.co
   ADMIN_URL: https://admin-staging.gogocash.co
   APP_WEB_URL: https://app-staging.gogocash.co
 

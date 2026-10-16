@@ -1263,7 +1263,10 @@ test('staging smoke is scheduled twice daily and guards against production API h
   assert.match(w, /cron:\s*["']0 2,14 \* \* \*["']/, 'staging smoke runs at 02:00 and 14:00 UTC');
   assert.match(w, /workflow_dispatch:/, 'staging smoke must support manual runs');
   assert.match(w, /railway-acceptance\.sh/, 'must reuse scripts/railway-acceptance.sh');
-  assert.match(w, /API_URL:\s*https:\/\/api-staging\.gogocash\.co/);
+  // The staging fronts are built against api-preview, and railway-acceptance.sh
+  // expects that host to match API_URL. api-staging is only an alias of it.
+  assert.match(w, /API_URL:\s*https:\/\/api-preview\.gogocash\.co/);
+  assert.doesNotMatch(w, /API_URL:\s*https:\/\/api-staging\.gogocash\.co/);
   assert.match(w, /ADMIN_URL:\s*https:\/\/admin-staging\.gogocash\.co/);
   assert.match(w, /APP_WEB_URL:\s*https:\/\/app-staging\.gogocash\.co/);
   assert.match(w, /FOREIGN_API_HOSTS:\s*api\.gogocash\.co/);

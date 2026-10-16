@@ -63,6 +63,22 @@ describe('staging-money-contract-qa safety guards', () => {
     expect(existsSync(join(sandbox, 'evidence'))).toBe(false);
   });
 
+  it('given no API_URL > then targets the preview API', () => {
+    const result = run({ API_URL: '' });
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('Target: https://api-preview.gogocash.co');
+    expect(existsSync(curlMarker)).toBe(false);
+  });
+
+  it('given the preview API over HTTPS > then accepts it; over HTTP > then refuses it', () => {
+    expect(run({ API_URL: 'https://api-preview.gogocash.co' }).status).toBe(0);
+
+    const insecure = run({ API_URL: 'http://api-preview.gogocash.co' });
+    expect(insecure.status).toBe(6);
+    expect(existsSync(curlMarker)).toBe(false);
+  });
+
   it('always refuses the production API without a force bypass', () => {
     const result = run({ API_URL: 'https://api.gogocash.co' });
 

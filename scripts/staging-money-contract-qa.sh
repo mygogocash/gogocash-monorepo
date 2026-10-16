@@ -32,7 +32,7 @@
 # Railway hostname. The URI value is never printed, logged, or put in argv.
 #
 # Optional:
-#   API_URL=https://api-staging.gogocash.co      # default: staging
+#   API_URL=https://api-preview.gogocash.co      # default: the preview lane
 #   EVIDENCE_DIR=evidence/issue-34
 #
 # Exit codes: 0 pass, 2 missing prerequisites, 3 guard refusal,
@@ -40,7 +40,9 @@
 
 set -Eeuo pipefail
 
-API_URL="${API_URL:-https://api-staging.gogocash.co}"
+# The staging lane's API is the preview service; api-staging.gogocash.co is
+# only an alias of it.
+API_URL="${API_URL:-https://api-preview.gogocash.co}"
 MODE="${MODE:-dry-run}"
 EVIDENCE_DIR="${EVIDENCE_DIR:-evidence/issue-34}"
 CONNECT_TIMEOUT="${CONNECT_TIMEOUT:-10}"
@@ -492,7 +494,7 @@ URL_PARTS="$(API_URL_INPUT="$API_URL" node -e '
 IFS=$'\t' read -r API_HOST API_PROTOCOL SAFE_API_ORIGIN <<<"$URL_PARTS"
 
 case "$API_HOST" in
-  api-staging.gogocash.co)
+  api-preview.gogocash.co | api-staging.gogocash.co)
     if [ "$API_PROTOCOL" != "https:" ]; then
       fail 'API_URL is not permitted by the nonproduction safety policy.'
       exit 6

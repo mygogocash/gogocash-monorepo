@@ -3,7 +3,7 @@ type: Environment
 title: Environments and hosts
 description: Canonical hostnames for dev, staging, and production. Hyphens, not dots.
 tags: [audience:internal, delivery]
-timestamp: 2026-07-27T00:00:00Z
+timestamp: 2026-10-16T00:00:00Z
 ---
 
 # Environments and hosts
@@ -97,10 +97,27 @@ lanes; CI `pre-deploy-verify` smokes the `*-preview` / `preview.gogocash.co` pai
 
 ## Staging
 
-`https://api-staging.gogocash.co`, `https://admin-staging.gogocash.co`,
-`https://app-staging.gogocash.co`.
+`https://admin-staging.gogocash.co` and `https://app-staging.gogocash.co` are
+live aliases onto the preview services. **Hyphen domains**, not
+`api.staging.gogocash.co`.
 
-**Hyphen domains.** Not `api.staging.gogocash.co`. All three are on Railway.
+**`api-staging.gogocash.co` is only an alias.** It is a custom domain on
+`gogocash-api-preview` (re-attached 2026-10-16; from about 2026-09-07 until then
+no service claimed it and it returned Railway's `Application not found` 404).
+The staging fronts are builds of the preview services and call the preview API:
+`app-staging.gogocash.co/env-manifest.json` names
+`https://api-preview.gogocash.co`. So do the staging smoke
+(`.depot/workflows/staging-smoke.yml`), `scripts/staging-money-contract-qa.sh`,
+`scripts/staging-policy-qa.sh`, and `scripts/setup-local-staging.mjs`. Pointing
+the smoke's `API_URL` at `api-staging` fails `railway-acceptance.sh`, which
+expects the fronts' API host to equal `API_URL`'s host.
+
+Three write-path QA scripts still name `api-staging` **and** require
+`/offer/deployment-proof` to report `environment` `dev` or `staging`:
+`staging-coupon-qa.sh`, `staging-policy-lifecycle-qa.sh`, and
+`policy-category-integrity-qa.sh`. The preview API reports `preview`, so they
+cannot run until their environment identity is redesigned. Changing the URL
+alone is not enough.
 
 ## Dev
 

@@ -28,7 +28,8 @@
 #   ADMIN_JWT=<admin bearer token>     ./scripts/staging-policy-qa.sh
 #
 # Options (env):
-#   API_URL       target API (default https://api-staging.gogocash.co)
+#   API_URL       target API (default https://api-preview.gogocash.co; api-staging
+#                 is an alias of it)
 #   CATEGORY_ID   force a specific target category (must have NO policy)
 #   DRY_RUN=1     login + pick target only; print planned writes; no writes
 #   EVIDENCE_DIR  where to write evidence files (default evidence/staging)
@@ -50,7 +51,7 @@
 
 set -uo pipefail
 
-API_URL="${API_URL:-https://api-staging.gogocash.co}"
+API_URL="${API_URL:-https://api-preview.gogocash.co}"
 API_URL="${API_URL%/}"
 ADMIN_JWT="${ADMIN_JWT:-}"
 CATEGORY_ID="${CATEGORY_ID:-}"
