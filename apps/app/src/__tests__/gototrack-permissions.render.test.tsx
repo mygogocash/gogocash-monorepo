@@ -12,6 +12,7 @@ vi.mock("expo-localization", () => ({
 import type { GoGoTrackDetector } from "@mobile/gototrack/detector";
 import { ToastProvider } from "@mobile/components/Toast";
 import { SYSTEM_CONSENT_GOTOTRACK_COPY } from "@mobile/consent/systemConsentCopy";
+import { translateCopy } from "@mobile/i18n/messages";
 import { GoGoTrackUsageAccessBanner } from "@mobile/gototrack/GoGoTrackUsageAccessBanner";
 import { CustomerGoGoTrackScreen } from "@mobile/screens/CustomerGoGoTrackScreen";
 
@@ -34,6 +35,10 @@ function spyDetector(overrides: Partial<GoGoTrackDetector> = {}): GoGoTrackDetec
 }
 
 const PRIMER = SYSTEM_CONSENT_GOTOTRACK_COPY;
+
+// Task 7 brief: exact English key. Coverage expectation for non-TH users.
+const COVERAGE_LINE =
+  "GoGoTrack currently works with Thai stores, including Shopee Thailand. Stores from other countries are not tracked yet.";
 
 function expectPrimerChecklist(order: HTMLElement) {
   expect(screen.getByText(PRIMER.primerBody)).toBeTruthy();
@@ -123,6 +128,30 @@ describe("GoGoTrack permissions screen (render)", () => {
     expect(screen.getByText("Usage access disclosure")).toBeTruthy();
     expect(screen.getByText("Enable all GoGoTrack permissions")).toBeTruthy();
     expect(screen.getByText("Open Usage Access settings")).toBeTruthy();
+  });
+
+  it("permissions mode > states Thai-store coverage inside the disclosure card, as its own line", async () => {
+    await act(async () => {
+      renderGoGoTrackScreen({ mode: "permissions" });
+    });
+
+    const coverage = screen.getByText(COVERAGE_LINE);
+    const title = screen.getByText("Usage access disclosure");
+    // Same card as the disclosure title (shared parent), not a separate surface.
+    expect(coverage.parentElement).toBe(title.parentElement);
+    // Its own element: not merged into the Usage Access disclosure body.
+    const body = screen.getByText(/^These controls map to native OS permission prompts/);
+    expect(body).not.toBe(coverage);
+    expect(body.textContent).not.toContain("Thai stores");
+  });
+
+  it("coverage line > speaks only about stores, never about detection platforms", () => {
+    expect(COVERAGE_LINE).not.toMatch(/\b(iOS|iPhone|Android|detect|usage)/i);
+  });
+
+  it("coverage line > resolves to reviewed Thai and Vietnamese, not English fallback", () => {
+    expect(translateCopy(COVERAGE_LINE, "th")).not.toBe(COVERAGE_LINE);
+    expect(translateCopy(COVERAGE_LINE, "vi")).not.toBe(COVERAGE_LINE);
   });
 
   it("android + ungranted > shows a grant control that opens usage-access settings", async () => {

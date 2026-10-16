@@ -4357,6 +4357,10 @@ export const webGoGoTrackPermissionsPage = {
   disclosure: {
     title: "Usage access disclosure",
     body: "These controls map to native OS permission prompts and privacy-policy wording. GoGoTrack uses Android Usage Access to detect supported shopping apps. Nothing is read until you grant access.",
+    // Own string (not appended to body) so TH/VI translate it independently.
+    // Speaks about stores only — never about which platforms can detect.
+    coverage:
+      "GoGoTrack currently works with Thai stores, including Shopee Thailand. Stores from other countries are not tracked yet.",
   },
 } as const;
 

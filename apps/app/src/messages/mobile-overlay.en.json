@@ -1370,5 +1370,6 @@
   "systemConsentGoTrackStep3": "Turn on Allow usage access, then come back here — we check automatically",
   "systemConsentGoTrackDeniedTitle": "Usage Access is still off",
   "systemConsentGoTrackDeniedBody": "Cashback detection stays off until Usage Access is on. Check the three steps above — the switch is inside GoGoCash's row in the Android list.",
-  "systemConsentGoTrackOpenSettingsButton": "Open Usage Access settings"
+  "systemConsentGoTrackOpenSettingsButton": "Open Usage Access settings",
+  "gototrackPermissionsCoverageLine": "GoGoTrack currently works with Thai stores, including Shopee Thailand. Stores from other countries are not tracked yet."
 }

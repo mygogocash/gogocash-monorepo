@@ -1282,5 +1282,6 @@
   "systemConsentGoTrackStep3": "Bật Cho phép truy cập sử dụng, rồi quay lại đây — chúng tôi sẽ tự động kiểm tra",
   "systemConsentGoTrackDeniedTitle": "Quyền truy cập sử dụng vẫn đang tắt",
   "systemConsentGoTrackDeniedBody": "Tính năng phát hiện hoàn tiền vẫn tắt cho đến khi Quyền truy cập sử dụng được bật. Hãy kiểm tra ba bước ở trên — công tắc nằm trong hàng của GoGoCash trong danh sách Android.",
-  "systemConsentGoTrackOpenSettingsButton": "Mở cài đặt Quyền truy cập sử dụng"
+  "systemConsentGoTrackOpenSettingsButton": "Mở cài đặt Quyền truy cập sử dụng",
+  "gototrackPermissionsCoverageLine": "Hiện tại GoGoTrack hoạt động với các cửa hàng tại Thái Lan, bao gồm Shopee Thái Lan. Các cửa hàng từ quốc gia khác chưa được theo dõi."
 }

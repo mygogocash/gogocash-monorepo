@@ -50,6 +50,7 @@ export function GoGoTrackPermissionDisclosure() {
     <View style={styles.disclosureCard}>
       <Text style={styles.disclosureTitle}>{tc(disclosure.title)}</Text>
       <Text style={styles.disclosureBody}>{tc(disclosure.body)}</Text>
+      <Text style={styles.disclosureBody}>{tc(disclosure.coverage)}</Text>
     </View>
   );
 }
