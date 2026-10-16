@@ -102,7 +102,7 @@ test("mongo-r2-backup.sh > appends replicaSet=rs0 when missing from URI", () => 
 
 test("mongo-r2-backup.sh > captures the replica-set oplog for point-in-time consistency", () => {
   const dumpCommand = script.slice(
-    script.indexOf("mongodump --uri="),
+    script.indexOf("mongodump --config="),
     script.indexOf("s3 cp -"),
   );
   assert.match(
@@ -192,7 +192,7 @@ test("mongo-r2-backup.sh > disables aws-cli socket timeout for R2 UploadPart", (
     "R2 UploadPart stalled past the 60s default on 2026-08-27",
   );
   assert.match(script, /AWS_MAX_ATTEMPTS=/);
-  assert.match(script, /aws_r2 s3 cp -/);
+  assert.match(script, /aws_r2 --exec-stream s3 cp -/);
   assert.doesNotMatch(
     script.replace(/#.*/g, ""),
     /^\s*aws s3 /m,
@@ -229,8 +229,33 @@ test("mongo-r2-backup.sh > pings the dead-man only after a verified promotion", 
 // Each fake appends one line per call to $FAKE_LOG so a test can assert order.
 // Objects "uploaded" to R2 land under $FAKE_R2/<key>.
 const FAKES = {
+  "inspect-aws": `#!${process.execPath}
+const fs = require("node:fs");
+const path = require("node:path");
+const configPresent = fs.readdirSync(process.env.TMPDIR).some(name => fs.existsSync(path.join(process.env.TMPDIR, name, "mongo-tools.json")));
+fs.appendFileSync(path.join(process.env.FAKE_STATE, "aws-inputs.jsonl"), JSON.stringify({
+  phase: process.argv[2], configPresent,
+  exportedUri: Object.hasOwn(process.env, "MONGO_BACKUP_URI") || Object.hasOwn(process.env, "mongo_config_uri"),
+}) + "\\n");
+`,
+  "inspect-mongo": `#!${process.execPath}
+const fs = require("node:fs");
+const path = require("node:path");
+const [tool, ...args] = process.argv.slice(2);
+const index = args.indexOf("--config");
+const configPath = index < 0 ? args.find(a => a.startsWith("--config="))?.slice(9) : args[index + 1];
+const observation = { tool, args, configPath: configPath ?? null };
+if (configPath) {
+  observation.mode = fs.statSync(configPath).mode & 0o777;
+  observation.directoryMode = fs.statSync(path.dirname(configPath)).mode & 0o777;
+  observation.configText = fs.readFileSync(configPath, "utf8").trimEnd();
+  observation.uri = JSON.parse(observation.configText).uri;
+}
+fs.appendFileSync(path.join(process.env.FAKE_STATE, "mongo-inputs.jsonl"), JSON.stringify(observation) + "\\n");
+`,
   aws: `#!/usr/bin/env bash
 set -euo pipefail
+if [ -n "\${FAKE_RAW_TOOL_ERROR:-}" ]; then printf '%s\\n' "$FAKE_RAW_TOOL_ERROR" >&2; fi
 read_timeout=''
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -247,6 +272,16 @@ bump() {
   echo "$n" > "$FAKE_STATE/$1"
   echo "$n"
 }
+observe_aws() {
+  if [ "\${FAKE_OBSERVE_AWS:-0}" = 1 ]; then inspect-aws "$1"; fi
+  if [ "\${FAKE_AWS_HOLD_PHASE:-}" = "$1" ]; then
+    # Record credential lifetime before a deliberately blocked foreground call.
+    # The finite hold releases the pending signal so this fixture leaves no child.
+    if [ -n "\${FAKE_AWS_HOLD_SIGNAL:-}" ]; then kill -s "$FAKE_AWS_HOLD_SIGNAL" "$PPID"; fi
+    /bin/sleep 0.2
+    exit 1
+  fi
+}
 key='' source_key=''
 case "$service $op" in
   's3 cp')
@@ -256,16 +291,24 @@ case "$service $op" in
     body="$FAKE_STATE/body.$$"
     if [ "$src" = - ]; then cat > "$body"; else cat "$src" > "$body"; fi
     case "$key" in
+      *.sha256) observe_aws checksum-upload ;;
       *.archive.gz)
         ls -A "$TMPDIR" >> "$FAKE_STATE/tmp-seen" 2>/dev/null || true
+        if [ -n "\${FAKE_UPLOAD_HOLD_SIGNAL:-}" ]; then
+          printf '%s' "$$" > "$FAKE_STATE/held-upload"
+          kill -s "$FAKE_UPLOAD_HOLD_SIGNAL" "$PPID"
+          exec /bin/sleep 30
+        fi
         # R2 InvalidPart surfaces only after every part was read.
         if [ "$(bump archive-uploads)" -le "\${FAKE_AWS_FAIL_ARCHIVE_UPLOADS:-0}" ]; then
           rm -f "$body"
+          if [ -n "\${FAKE_RAW_TOOL_ERROR:-}" ]; then printf '%s\\n' "$FAKE_RAW_TOOL_ERROR"; fi
           printf 'upload failed: - to s3://%s An error occurred (InvalidPart) when calling the CompleteMultipartUpload operation\\n' "$key" >&2
           exit 1
         fi
         ;;
       *.meta.json)
+        observe_aws meta-upload
         # The best-effort sidecar runs after promotion: an unbounded read
         # (0 = never time out) could hold the job and the dead-man forever.
         if [ "$read_timeout" = 0 ] || [ -z "$read_timeout" ]; then
@@ -333,7 +376,9 @@ case "$service $op" in
     done
     case "$op" in
       head-object)
+        observe_aws head-object
         printf 'aws s3api head-object %s\\n' "$key" >> "$FAKE_LOG"
+        if [ "\${FAKE_AWS_BAD_SIZE:-0}" = 1 ]; then printf '%s\\n' "$FAKE_RAW_TOOL_ERROR"; exit 0; fi
         if [ ! -f "$FAKE_R2/$key" ]; then
           printf 'An error occurred (404) when calling the HeadObject operation\\n' >&2
           exit 254
@@ -341,16 +386,19 @@ case "$service $op" in
         wc -c < "$FAKE_R2/$key" | tr -d ' '
         ;;
       copy-object)
+        observe_aws copy-object
         printf 'aws s3api copy-object %s %s\\n' "$source_key" "$key" >> "$FAKE_LOG"
         mkdir -p "$(dirname "$FAKE_R2/$key")"
         cp "$FAKE_R2/$source_key" "$FAKE_R2/$key"
         printf '{"CopyObjectResult":{}}\\n'
         ;;
       delete-object)
+        observe_aws delete-object
         printf 'aws s3api delete-object %s\\n' "$key" >> "$FAKE_LOG"
         rm -f "$FAKE_R2/$key"
         ;;
       list-objects-v2)
+        observe_aws list-objects-v2
         printf 'aws s3api list-objects-v2\\n' >> "$FAKE_LOG"
         printf 'None\\n'
         ;;
@@ -362,6 +410,14 @@ esac
 `,
   mongodump: `#!/usr/bin/env bash
 set -euo pipefail
+inspect-mongo mongodump "$@"
+if [ -n "\${FAKE_RAW_TOOL_ERROR:-}" ]; then printf '%s\\n' "$FAKE_RAW_TOOL_ERROR" >&2; fi
+if [ -n "\${FAKE_DUMP_HOLD_SIGNAL:-}" ]; then
+  printf '%s' "$$" > "$FAKE_STATE/held-dump"
+  kill -s "$FAKE_DUMP_HOLD_SIGNAL" "$PPID"
+  exec /bin/sleep 30
+fi
+if [ -n "\${FAKE_DUMP_SIGNAL:-}" ]; then kill -s "$FAKE_DUMP_SIGNAL" "$PPID"; exit 1; fi
 n=$(( $(cat "$FAKE_STATE/mongodump" 2>/dev/null || echo 0) + 1 ))
 echo "$n" > "$FAKE_STATE/mongodump"
 args=''
@@ -371,6 +427,7 @@ done
 printf 'mongodump%s\\n' "$args" >> "$FAKE_LOG"
 printf '2026-10-01T17:00:01.000+0000\\twriting fixture.users to archive on stdout\\n' >&2
 if [ "$n" -le "\${FAKE_MONGODUMP_FAIL_RUNS:-0}" ]; then
+  if [ -n "\${FAKE_RAW_TOOL_ERROR:-}" ]; then printf '%s\\n' "$FAKE_RAW_TOOL_ERROR"; fi
   printf '2026-10-01T17:00:01.000+0000\\tFailed: fixture connection reset\\n' >&2
   exit 1
 fi
@@ -382,6 +439,13 @@ printf '2026-10-01T17:00:02.000+0000\\tdone dumping fixture.users (3 documents)\
 `,
   mongoexport: `#!/usr/bin/env bash
 set -euo pipefail
+inspect-mongo mongoexport "$@"
+if [ -n "\${FAKE_RAW_TOOL_ERROR:-}" ]; then printf '%s\\n' "$FAKE_RAW_TOOL_ERROR" >&2; fi
+if [ -n "\${FAKE_EXPORT_HOLD_SIGNAL:-}" ]; then
+  printf '%s' "$$" > "$FAKE_STATE/held-export"
+  kill -s "$FAKE_EXPORT_HOLD_SIGNAL" "$PPID"
+  exec /bin/sleep 30
+fi
 n=$(( $(cat "$FAKE_STATE/mongoexport" 2>/dev/null || echo 0) + 1 ))
 echo "$n" > "$FAKE_STATE/mongoexport"
 args=''
@@ -406,7 +470,9 @@ case "\${FAKE_MONGOEXPORT:-ok}" in
   bare)
     printf '{"ts":{"$timestamp":{"t":%d,"i":7}},"t":5}\\n' "$t"
     ;;
-  fail) printf 'Failed: fixture auth failure for leak-fixture@example.invalid\\n' >&2; exit 1 ;;
+  fail)
+    if [ -n "\${FAKE_RAW_TOOL_ERROR:-}" ]; then printf '%s\\n' "$FAKE_RAW_TOOL_ERROR"; fi
+    printf 'Failed: fixture auth failure for leak-fixture@example.invalid\\n' >&2; exit 1 ;;
   garbage)
     printf '{"_id":{"$oid":"deadbeefdeadbeefdeadbeef"},"ts":"leak-fixture@example.invalid"}\\n'
     printf 'leak-fixture@example.invalid\\n' >&2
@@ -414,6 +480,7 @@ case "\${FAKE_MONGOEXPORT:-ok}" in
 esac
 `,
   curl: `#!/usr/bin/env bash
+if [ -n "\${FAKE_RAW_TOOL_ERROR:-}" ]; then printf '%s\\n' "$FAKE_RAW_TOOL_ERROR"; printf '%s\\n' "$FAKE_RAW_TOOL_ERROR" >&2; fi
 printf 'curl %s\\n' "\${@: -1}" >> "$FAKE_LOG"
 `,
   // GNU date -d is missing on macOS (pre-push); the sweep only needs a number.
@@ -433,6 +500,7 @@ exec "$@"
   // Never really sleep: record the backoff so the schedule itself is asserted.
   sleep: `#!/usr/bin/env bash
 printf 'sleep %s\\n' "$1" >> "$FAKE_LOG"
+if [ -n "\${FAKE_RETRY_SIGNAL:-}" ]; then kill -s "$FAKE_RETRY_SIGNAL" "$PPID"; fi
 `,
 };
 
@@ -452,12 +520,20 @@ function listObjects(root, prefix = "") {
 // /sbin on PATH. macOS keeps sha256sum in /sbin; Debian in /usr/bin. Pass
 // `undefined` in `env` to unset a default; list `omit` to drop a fake; list
 // `seed` keys to place objects in the fake bucket before the run.
-function runBackup(t, { env = {}, omit = [], seed = [] } = {}) {
+function runBackup(t, { env = {}, omit = [], seed = [], timeout = 60_000 } = {}) {
   const root = mkdtempSync(join(tmpdir(), "mongo-r2-backup-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
   const [bin, r2, state, tmp] = ["bin", "r2", "state", "tmp"].map((name) => {
     mkdirSync(join(root, name));
     return join(root, name);
+  });
+  t.after(() => {
+    for (const name of ["held-dump", "held-upload", "held-export"]) {
+      const file = join(state, name);
+      if (existsSync(file)) {
+        try { process.kill(Number(readFileSync(file, "utf8")), "SIGKILL"); } catch { /* already stopped */ }
+      }
+    }
+    rmSync(root, { recursive: true, force: true });
   });
   for (const key of seed) {
     mkdirSync(dirname(join(r2, key)), { recursive: true });
@@ -492,7 +568,8 @@ function runBackup(t, { env = {}, omit = [], seed = [] } = {}) {
   const result = spawnSync("bash", [resolve(dir, "mongo-r2-backup.sh")], {
     encoding: "utf8",
     env: childEnv,
-    timeout: 60_000,
+    timeout,
+    killSignal: "SIGKILL",
   });
   const calls = readFileSync(callLog, "utf8").split("\n").filter(Boolean);
   const objects = listObjects(r2).sort();
@@ -505,6 +582,13 @@ function runBackup(t, { env = {}, omit = [], seed = [] } = {}) {
     objects,
     read,
     tmpLeft: readdirSync(tmp),
+    mongoInputs: existsSync(join(state, "mongo-inputs.jsonl"))
+      ? readFileSync(join(state, "mongo-inputs.jsonl"), "utf8").trim().split("\n").map(JSON.parse)
+      : [],
+    awsInputs: existsSync(join(state, "aws-inputs.jsonl"))
+      ? readFileSync(join(state, "aws-inputs.jsonl"), "utf8").trim().split("\n").map(JSON.parse)
+      : [],
+    heldPids: ["held-dump", "held-upload", "held-export"].filter(name => existsSync(join(state, name))).map(name => Number(readFileSync(join(state, name), "utf8"))),
     // What $TMPDIR held while the archive streamed: proves tmpLeft looked in
     // the directory the script really used.
     tmpSeen: existsSync(join(state, "tmp-seen"))
@@ -519,6 +603,125 @@ function runBackup(t, { env = {}, omit = [], seed = [] } = {}) {
 }
 
 const DEADMAN = /^curl https:\/\/deadman\.invalid\/fixture$/;
+
+test("mongo-r2-backup.sh > dump and sidecar receive only a private config path, preserving the normalized URI", (t) => {
+  // Quotes, backslashes, Unicode and JSON controls must survive the config
+  // boundary as data; none may be parsed as config syntax or shell expansion.
+  const password = ["sentinel", "'\"\\$`#&", "密碼"].join("-");
+  const uri = `mongodb://fixture:${password}@mongo.railway.internal:27017/db?appName=fixture\t\r\n\b\f\x01\x1b\x7f\u0080\u0085\u009f\u2028\u2029`;
+  const run = runBackup(t, { env: { MONGO_BACKUP_URI: uri, BACKUP_SIDECAR: "1" } });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(run.mongoInputs.map(input => input.tool).sort(), ["mongodump", "mongoexport", "mongoexport"]);
+  assert.deepEqual(run.mongoInputs.filter(input => input.args.some(arg => arg.includes("mongodb:") || arg.includes(password))).map(input => input.tool), [], "dump and export argv must contain no credentials");
+  for (const input of run.mongoInputs) {
+    assert.ok(input.args.every(arg => !arg.includes("mongodb:") && !arg.includes(password)), `${input.tool} leaked credentials into argv`);
+    assert.equal(input.mode, 0o600);
+    assert.equal(input.directoryMode, 0o700);
+    assert.equal(input.uri, `${uri}&authSource=admin&replicaSet=rs0`);
+    assert.doesNotMatch(input.configText, /[\x00-\x1f\x7f-\x9f]/, "YAML config must escape its non-printable characters");
+    assert.ok(input.configPath.startsWith("/"));
+    assert.equal(existsSync(input.configPath), false, "config must be removed after success");
+  }
+  assert.deepEqual(run.tmpLeft, []);
+});
+
+test("mongo-r2-backup.sh > retries reuse and then remove private config without exposing any raw tool output", (t) => {
+  for (const env of [
+    {},
+    { FAKE_MONGODUMP_FAIL_RUNS: "2" },
+    { FAKE_MONGODUMP_FAIL_RUNS: "99" },
+    { FAKE_AWS_FAIL_ARCHIVE_UPLOADS: "2" },
+    { FAKE_MONGOEXPORT: "fail" },
+    { FAKE_AWS_BAD_SIZE: "1" },
+  ]) {
+    const secret = ["raw", "sentinel", "URI", "password"].join("-");
+    const run = runBackup(t, { env: { BACKUP_SIDECAR: "1", FAKE_RAW_TOOL_ERROR: secret, ...env } });
+    assert.ok(!`${run.stdout}${run.stderr}`.includes(secret), "raw tool stdout/stderr reached the operator");
+    assert.equal(run.status, env.FAKE_MONGODUMP_FAIL_RUNS === "99" || env.FAKE_AWS_BAD_SIZE ? 1 : 0, run.stderr);
+    assert.equal(new Set(run.mongoInputs.map(input => input.configPath)).size, 1);
+    for (const input of run.mongoInputs) {
+      assert.equal(input.mode, 0o600);
+      assert.equal(existsSync(input.configPath), false, "config must be removed on every exit");
+    }
+    assert.deepEqual(run.tmpLeft, []);
+  }
+});
+
+for (const [signal, code] of [["HUP", 129], ["INT", 130], ["TERM", 143]]) {
+  test(`mongo-r2-backup.sh > ${signal} removes the private config during dump and retry backoff`, (t) => {
+    for (const env of [{ FAKE_DUMP_SIGNAL: signal }, { FAKE_AWS_FAIL_ARCHIVE_UPLOADS: "1", FAKE_RETRY_SIGNAL: signal }]) {
+      const run = runBackup(t, { env });
+      assert.equal(run.status, code, run.stderr);
+      assert.ok(run.mongoInputs.length > 0);
+      for (const input of run.mongoInputs) assert.equal(existsSync(input.configPath), false);
+      assert.equal(run.count(DEADMAN), 0);
+      assert.equal(run.count(/^aws s3api copy-object /), 0);
+      assert.deepEqual(run.tmpLeft, []);
+    }
+  });
+}
+
+test("mongo-r2-backup.sh > signals stop a held dump or upload without waiting for the child", (t) => {
+  for (const signal of ["HUP", "INT", "TERM"]) {
+    for (const key of ["FAKE_DUMP_HOLD_SIGNAL", "FAKE_UPLOAD_HOLD_SIGNAL"]) {
+      const run = runBackup(t, { env: { [key]: signal }, timeout: 3000 });
+      assert.equal(run.status, { HUP: 129, INT: 130, TERM: 143 }[signal], "cleanup must finish before the 30-second fake child");
+      assert.equal(run.heldPids.length, 1);
+      for (const pid of run.heldPids) assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+      assert.deepEqual(run.tmpLeft, []);
+      assert.equal(run.count(DEADMAN), 0);
+      assert.equal(run.count(/^aws s3api copy-object /), 0);
+    }
+  }
+});
+
+test("mongo-r2-backup.sh > signals stop a held sidecar read with or without timeout installed", (t) => {
+  for (const signal of ["HUP", "INT", "TERM"]) {
+    for (const omit of [[], ["timeout"]]) {
+      const run = runBackup(t, { env: { BACKUP_SIDECAR: "1", FAKE_EXPORT_HOLD_SIGNAL: signal }, omit, timeout: 3000 });
+      assert.equal(run.status, { HUP: 129, INT: 130, TERM: 143 }[signal]);
+      assert.equal(run.heldPids.length, 1);
+      for (const pid of run.heldPids) assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+      assert.deepEqual(run.tmpLeft, []);
+      assert.equal(run.count(DEADMAN), 0);
+      assert.equal(run.count(/^aws s3api copy-object /), 0);
+    }
+  }
+});
+
+test("mongo-r2-backup.sh > a held checksum upload has no Mongo credential file before signal cleanup", (t) => {
+  for (const [signal, code] of [["HUP", 129], ["INT", 130], ["TERM", 143]]) {
+    const run = runBackup(t, { env: {
+      BACKUP_SIDECAR: "1", FAKE_OBSERVE_AWS: "1",
+      FAKE_AWS_HOLD_PHASE: "checksum-upload", FAKE_AWS_HOLD_SIGNAL: signal,
+    } });
+    const held = run.awsInputs.filter(input => input.phase === "checksum-upload");
+    assert.equal(held.length, 1);
+    assert.equal(held[0].configPresent, false, "the credential file survived into a blocked AWS-only phase");
+    assert.equal(held[0].exportedUri, false);
+    assert.equal(run.status, code);
+    assert.deepEqual(run.tmpLeft, []);
+    assert.equal(run.count(DEADMAN), 0);
+  }
+});
+
+test("mongo-r2-backup.sh > Mongo config is absent during every later AWS phase and remains unexported across retries", (t) => {
+  const run = runBackup(t, { env: {
+    BACKUP_SIDECAR: "1", FAKE_OBSERVE_AWS: "1", FAKE_AWS_FAIL_ARCHIVE_UPLOADS: "1",
+    mongo_config_uri: "inherited-fixture-must-not-stay-exported",
+  } });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual([...new Set(run.awsInputs.map(input => input.phase))].sort(), [
+    "checksum-upload", "copy-object", "delete-object", "head-object", "list-objects-v2", "meta-upload",
+  ]);
+  for (const input of run.awsInputs) {
+    assert.equal(input.configPresent, false, input.phase);
+    assert.equal(input.exportedUri, false, input.phase);
+  }
+  assert.ok(run.mongoInputs.filter(input => input.tool === "mongodump").length === 2);
+  assert.equal(run.count(DEADMAN), 1);
+  assert.deepEqual(run.tmpLeft, []);
+});
 
 function finalArchive(run) {
   const keys = run.objects.filter((key) =>
@@ -537,7 +740,7 @@ test("mongo-r2-backup.sh > a clean run logs info on stdout and nothing on stderr
   assert.equal(run.status, 0, run.stderr);
   for (const line of [
     /^\[backup\] dumping to s3:\/\/fixture-bucket\/mongo\/\.incoming\/railway-\S+\.archive\.gz/m,
-    /^\[mongodump\] .*done dumping fixture\.users \(3 documents\)$/m,
+    /^\[backup\] mongodump completed$/m,
     // The fake writes "attempt 1\n" (10 bytes), then 4096 zero bytes.
     /^\[backup\] uploaded 4106 bytes$/m,
     /^\[backup\] promoted mongo\/railway-\S+\.archive\.gz with SHA-256 sidecar$/m,
@@ -599,7 +802,7 @@ test("mongo-r2-backup.sh > an induced upload failure is re-dumped and promoted o
     "the retry reuses the same .incoming/ key",
   );
   assert.equal(run.count(/^mongodump /), 2, "a stream cannot be re-sent");
-  assert.match(run.stderr, /InvalidPart/);
+  assert.doesNotMatch(run.stderr, /InvalidPart/, "raw AWS errors must not be replayed");
   assert.match(
     run.stderr,
     /^\[backup\] WARN: attempt 1\/4 failed \(mongodump exit 0, upload exit 1\); re-dumping in 0s$/m,
@@ -625,7 +828,7 @@ test("mongo-r2-backup.sh > a failed mongodump is retried too", (t) => {
   const run = runBackup(t, { env: { FAKE_MONGODUMP_FAIL_RUNS: "2" } });
   assert.equal(run.status, 0, run.stderr);
   assert.equal(run.count(/^mongodump /), 3);
-  assert.match(
+  assert.doesNotMatch(
     run.stderr,
     /^\[mongodump\] .*Failed: fixture connection reset$/m,
   );
@@ -691,7 +894,7 @@ test("mongo-r2-backup.sh > rejects a malformed BACKUP_RETRY_BASE_SECONDS before 
 const META_UPLOAD =
   /^aws s3 cp file mongo\/railway-\S+\.archive\.gz\.meta\.json$/;
 const OPLOG_READ =
-  /^mongoexport --uri=<redacted> --db=local --collection=oplog\.rs --fields=ts,t --sort=\{"\$natural":-1\} --limit=1 --quiet$/;
+  /^mongoexport --config=\S+ --db=local --collection=oplog\.rs --fields=ts,t --sort=\{"\$natural":-1\} --limit=1 --quiet$/;
 const LEAK = "leak-fixture@example.invalid";
 
 function readMeta(run) {
