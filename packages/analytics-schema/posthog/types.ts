@@ -50,8 +50,18 @@ export const LEGACY_SDK_EVENTS = [
 
 export type LegacySdkEvent = (typeof LEGACY_SDK_EVENTS)[number];
 
+/**
+ * Wire names for schema events that a destination renames on the way to
+ * PostHog. Web sends the typed `page_view` as `$pageview`
+ * (`WEB_POSTHOG_EVENT_NAMES` in apps/app) so Web Analytics and scroll depth
+ * work. Closed for the same reason as `LEGACY_SDK_EVENTS`.
+ */
+export const RENAMED_WIRE_EVENTS = ["$pageview"] as const;
+
+export type RenamedWireEvent = (typeof RENAMED_WIRE_EVENTS)[number];
+
 export interface ActionStepDef {
-  event: EventName | LegacySdkEvent;
+  event: EventName | LegacySdkEvent | RenamedWireEvent;
   properties?: ActionStepPropertyDef[];
 }
 
