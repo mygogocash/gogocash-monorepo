@@ -12,6 +12,12 @@ import {
   type SendErrorKind,
 } from "@mobile/auth/authSendErrorKind";
 import { emailAuthErrorCopy, type EmailAuthErrorKind } from "@mobile/auth/emailAuthErrorKind";
+import { isDesignMixOn } from "@mobile/design/designMix";
+import {
+  peekSignInHandoff,
+  spendSignInHandoff,
+} from "@mobile/screens/guide/resetLink/signInHandoff";
+import { SignInGuide } from "@mobile/screens/guide/signin/SignInGuide";
 import { completeFirebaseSocialRedirect } from "@mobile/auth/firebaseSocialAuth";
 import {
   AGE_ATTESTATION_ROW_TEST_ID,
@@ -384,7 +390,11 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   // checkmark, country menu) snap to their end state instantly (duration 0) instead
   // of easing. MotionPressable already handles its own press-feedback reduction.
   const reducedMotion = useReducedMotion();
-  const [authPhase, setAuthPhase] = useState<AuthPhase>("phone");
+  // Design mix: the reset-link page hands an address over (memory only).
+  // Peeked for the first state, spent once in the effect after the reset send.
+  const [arrivedWith] = useState(peekSignInHandoff);
+  const arrivedWithRef = useRef(arrivedWith);
+  const [authPhase, setAuthPhase] = useState<AuthPhase>(arrivedWith ? "email" : "phone");
   const [otpFailure, setOtpFailure] = useState<OtpFailureKind | null>(null);
   const [sendError, setSendError] = useState<SendErrorKind | null>(null);
   // Countdowns are stored as absolute deadlines, not remaining-second counters —
@@ -393,7 +403,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   const [sendCooldownUntil, setSendCooldownUntil] = useState<number | null>(null);
   const [otpSendBusy, setOtpSendBusy] = useState(false);
   const [otpSubmitBusy, setOtpSubmitBusy] = useState(false);
-  const [emailInput, setEmailInput] = useState("");
+  const [emailInput, setEmailInput] = useState(arrivedWith?.email ?? "");
   const [passwordInput, setPasswordInput] = useState("");
   /**
    * `reset` is a third surface, not a flag on sign-in.
@@ -403,7 +413,9 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
    * member with a toast telling them to go fill in a field first. Reset now asks
    * one question — the address — and nothing else is on screen to answer.
    */
-  const [emailMode, setEmailMode] = useState<"signin" | "signup" | "reset">("signin");
+  const [emailMode, setEmailMode] = useState<"signin" | "signup" | "reset">(
+    arrivedWith?.then === "newLink" ? "reset" : "signin",
+  );
   const [emailError, setEmailError] = useState<EmailAuthErrorKind | null>(null);
   const [emailBusy, setEmailBusy] = useState(false);
   // #1865 — reset confirmation is a panel, not a 2.5s toast: the member leaves
@@ -825,6 +837,16 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       cooldownSecondsRemaining: sendCooldownSeconds,
       phoneIsValid: Boolean(phoneE164),
       privacyAccepted,
+    });
+  // Design mix sign-in: Continue lights up on a valid number alone; consent is
+  // asked by the sheet on the tap (handlePhoneSubmit itself still refuses without it).
+  const canSubmitPhoneBeforeAgreement =
+    !authOperationBusy &&
+    canAttemptPhoneOtpSend({
+      ageAttested: true,
+      cooldownSecondsRemaining: sendCooldownSeconds,
+      phoneIsValid: Boolean(phoneE164),
+      privacyAccepted: true,
     });
   const canResendOtp =
     resendSecondsRemaining <= 0 &&
@@ -1561,6 +1583,19 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       }
     })();
   };
+
+  useEffect(() => {
+    const handoff = arrivedWithRef.current;
+    if (!handoff) {
+      return;
+    }
+    arrivedWithRef.current = null;
+    spendSignInHandoff();
+    if (handoff.then === "newLink") {
+      handleForgotPassword();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on arrival
+  }, []);
 
   // #1477 — native fallback for the blocked-tap scroll. Web scrolls via the DOM
   // anchor inside the helper; native has to measure the row against the page
@@ -2447,6 +2482,147 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       </Text>
     ) : null
   );
+
+if (
+    isDesignMixOn("guideSignIn") &&
+    (mode === "login" || mode === "register") &&
+    isMobileShell
+  ) {
+    return (
+      <SignInGuide
+        code={{
+          maskedPhone,
+          onChangePhone: handleChangePhone,
+          value: otpInput,
+          onChangeText: handleOtpChange,
+          disabled: authOperationBusy,
+          errorText: otpFailure ? tc(getOtpFailureCopy(otpFailure)) : null,
+          notice: sendError
+            ? tc(sendErrorCopy[sendError])
+            : sendCooldownSeconds > 0
+              ? sendCooldownLabel
+              : null,
+          canResend: canResendOtp,
+          onResend: handleOtpResend,
+          resendSecondsRemaining,
+          resendCountdownLabel,
+          // As drawn: Next stays grey until all 6 digits are in.
+          canSubmit: canSubmitOtp && otpInput.length === 6,
+          busy: otpSubmitBusy,
+          onSubmit: handleOtpSubmit,
+        }}
+        banners={{
+          lineNotice: shouldShowLineAppLoginNotice(mode)
+            ? { title: lineAppLoginNoticeTitle, body: lineAppLoginNoticeBody }
+            : null,
+          providerError: providerError
+            ? { title: providerError.title, body: providerError.body }
+            : null,
+          onDismissProviderError: () => setProviderError(null),
+          mockSignIn: {
+            available: mockSignInAvailable,
+            busy: mockSignInBusy,
+            onPress: handleMockSignIn,
+          },
+        }}
+        consent={{
+          privacyAccepted,
+          ageAttested,
+          onTogglePrivacy: togglePrivacyAccepted,
+          onToggleAge: () => setAgeAttested((attested) => !attested),
+        }}
+        email={{
+          value: emailInput,
+          onChangeText: handleEmailChange,
+          password: passwordInput,
+          onPasswordChange: handlePasswordChange,
+          signUp: emailMode === "signup",
+          onModeChange: (signUp) => {
+            setEmailMode(signUp ? "signup" : "signin");
+            setEmailError(null);
+          },
+          errorText: emailError ? tc(emailAuthErrorCopy[emailError]) : null,
+          // The ticks are asked for on the sheet, as on the phone page.
+          canSubmit:
+            emailInput.trim().length > 0 &&
+            passwordInput.length > 0 &&
+            !authOperationBusy,
+          busy: emailBusy,
+          disabled: authOperationBusy,
+          onSubmit: handleEmailSubmit,
+          onForgotPassword: handleOpenPasswordReset,
+          onUsePhone: handleOpenPhoneAuth,
+        }}
+        method={authPhase === "email" ? "email" : "phone"}
+        reset={
+          authPhase === "email" && isPasswordResetSurface
+            ? {
+                value: emailInput,
+                onChangeText: handleEmailChange,
+                disabled: authOperationBusy,
+                errorText: emailError ? tc(emailAuthErrorCopy[emailError]) : null,
+                canSubmit: canSubmitPasswordReset,
+                busy: emailBusy,
+                onSubmit: handleForgotPassword,
+                sentTo: resetSentMask,
+                waitLabel: resetCooldownSeconds > 0 ? resetCooldownLabel : null,
+                // Reset's only way back is sign-in (the toggle's own rule).
+                onBack: handleEmailModeToggle,
+              }
+            : null
+        }
+        pageScrollRef={pageScrollRef}
+        phase={authPhase === "otp" ? "otp" : "phone"}
+        phone={{
+          country: selectedCountry,
+          countries: webAuthPage.countries,
+          countryMenuOpen,
+          onCountryPress: handleCountryMenuToggle,
+          onCountrySelect: handleCountrySelect,
+          onCountryClose: () => setCountryMenuOpen(false),
+          value: phoneLocal,
+          onChangeText: handlePhoneChange,
+          focused: phoneFocused,
+          onFocus: () => setPhoneFocused(true),
+          onBlur: () => setPhoneFocused(false),
+          onSubmit: handlePhoneSubmit,
+          disabled: authOperationBusy,
+          canSubmit: canSubmitPhoneBeforeAgreement,
+          busy: otpSendBusy,
+          notice: sendError
+            ? tc(sendErrorCopy[sendError])
+            : sendCooldownSeconds > 0
+              ? sendCooldownLabel
+              : showLocalPhoneValidationError
+                ? tc(sendErrorCopy["invalid-phone"])
+                : null,
+          onEmailPress: (signUp) => {
+            setEmailMode(signUp ? "signup" : "signin");
+            handleOpenEmailAuth();
+          },
+        }}
+        providers={
+          authSocialProviders.length > 0
+            ? {
+                list: authSocialProviders,
+                onPress: handleSocialSignIn,
+                disabled: socialSignInDisabled,
+                busyProviderId: socialBusyProviderId,
+                renderIcon: (provider) => (
+                  <SocialProviderIcon provider={provider} />
+                ),
+              }
+            : null
+        }
+        recaptchaModal={liveAuth ? recaptchaModal : null}
+        startTab={
+          (authPhase === "email" ? emailMode === "signup" : mode === "register")
+            ? "new"
+            : "member"
+        }
+      />
+    );
+  }
 
   return (
     <View style={styles.viewport} testID={mode === "login" ? "login-screen" : "register-screen"}>

@@ -90,6 +90,8 @@ export const motion = {
   },
   duration: {
     fast: 140,
+    /** Design mix (v2 kit): press-in and glyph crossfades. */
+    micro: 90,
     base: 220,
     bottomNavSelection: 220,
     emphasis: 320,
@@ -146,6 +148,10 @@ export const motion = {
     gentle: { damping: 30, stiffness: 180, mass: 1 },
     /** Celebratory only. Under-damped on purpose. */
     bouncy: { damping: 14, stiffness: 260, mass: 1 },
+    /** Design mix (v2 kit): press release, light and quick (~200ms), no overshoot. */
+    press: { damping: 36, stiffness: 520, mass: 0.6 },
+    /** Design mix (v2 kit): bottom sheets presenting and snapping back (~350ms). */
+    sheet: { damping: 36, stiffness: 300, mass: 1 },
   },
   /*
    * WHICH verb a moment gets. `lib/haptics` has had the four verbs since the

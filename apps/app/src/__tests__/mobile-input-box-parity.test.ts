@@ -169,6 +169,34 @@ const NOT_YET_ADOPTED: ReadonlyArray<{ file: string; why: string }> = [
     file: "src/screens/CustomerMoneyActionScreen.tsx",
     why: "Withdraw: heights already pinned to this same reference by withdraw-field-height-parity.",
   },
+  // v2 sign-in (Gojek pattern, 2026-09-27): underline fields rather than boxes,
+  // so there is no box shape to match. Reached only through the design-mix guide.
+  {
+    file: "src/screens/v2/auth/AuthPhoneStepV2.tsx",
+    why: "v2 sign-in (Gojek pattern): 48dp underline phone field, no box; browser check pending.",
+  },
+  {
+    file: "src/screens/v2/auth/AuthOtpStepV2.tsx",
+    why: "v2 sign-in (Gojek pattern): hidden code field over 48x56 slots, no box; browser check pending.",
+  },
+  {
+    file: "src/screens/v2/auth/AuthEmailStepV2.tsx",
+    why: "v2 sign-in (Gojek pattern): 48dp underline email/password fields, no box; browser check pending.",
+  },
+  // Design mix (owner picked sign-in design B, 2026-10-09): the guide's fields,
+  // drawn on the canvas and applied exactly as shown.
+  {
+    file: "src/screens/guide/signin/SignInGuide.tsx",
+    why: "Guide sign-in (design mix only): 52 phone field with the flag inside, radius 12 at 1px, as drawn.",
+  },
+  {
+    file: "src/screens/guide/signin/SignInCodeStep.tsx",
+    why: "Guide code step (design mix only): one hidden code field over six 56-tall boxes, as drawn.",
+  },
+  {
+    file: "src/screens/guide/signin/SignInEmailFields.tsx",
+    why: "Guide email sign-in (design mix only): 52 email and password fields, radius 12 at 1px, as drawn.",
+  },
 ];
 
 /**

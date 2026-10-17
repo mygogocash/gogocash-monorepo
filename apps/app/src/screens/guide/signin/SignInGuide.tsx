@@ -1,0 +1,460 @@
+import { useState, type ReactNode, type RefObject } from "react";
+import {
+  ActivityIndicator,
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
+import { CustomerCookieConsentBanner } from "@mobile/components/CustomerCookieConsentBanner";
+import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
+import { GuideSegmented } from "@mobile/design/guide/GuideBlocks";
+import { GuideButton } from "@mobile/design/guide/GuideControls";
+import { GText } from "@mobile/design/guide/GuideText";
+import {
+  GUIDE,
+  GUIDE_EDGE,
+  GUIDE_ROUND,
+} from "@mobile/design/guide/guideTokens";
+import { webAuthPage } from "@mobile/design/webDesignParity";
+import { useCopy } from "@mobile/i18n/useCopy";
+import { AuthBannersV2 } from "@mobile/screens/v2/auth/AuthBannersV2";
+import type { AuthV2Country } from "@mobile/screens/v2/auth/AuthCountrySheetV2";
+import type {
+  AuthV2Provider,
+  CustomerAuthV2ViewModel,
+} from "@mobile/screens/v2/auth/authV2ViewModel";
+import { Text, TextInput } from "@mobile/theme/AppText";
+import { ChevronDown } from "@mobile/theme/icons";
+
+import logoMarkImage from "../../../../assets/nav/logo.png";
+import { SignInCountrySheet } from "./SignInCountrySheet";
+import { SignInAgreeSheet } from "./SignInAgreeSheet";
+import { SignInCodeStep, type SignInCodeProps } from "./SignInCodeStep";
+import { SignInEmailFields, type SignInEmailProps } from "./SignInEmailFields";
+import { SignInResetStep, type SignInResetProps } from "./SignInResetStep";
+import { isSignInAgreed } from "./signInGuideModel";
+
+/** Switch B (owner 2026-10-09): members sign in, new members sign up. */
+export type SignInTab = "member" | "new";
+
+const TAB_MODE = { member: "login", new: "register" } as const;
+
+export type SignInGuideProps = {
+  /** /login opens on "member", /register on "new". */
+  startTab: SignInTab;
+  /** Phone, or email + password in its place (canvas email A). */
+  method: "phone" | "email";
+  email: SignInEmailProps;
+  /** "Forgot password?" swaps the page for its own step (canvas reset A); null otherwise. */
+  reset: SignInResetProps | null;
+  /** The phone page, or the code step after it. */
+  phase: "phone" | "otp";
+  code: SignInCodeProps;
+  banners: CustomerAuthV2ViewModel["banners"];
+  phone: {
+    country: AuthV2Country;
+    countries: readonly AuthV2Country[];
+    countryMenuOpen: boolean;
+    onCountryPress(): void;
+    onCountrySelect(country: AuthV2Country): void;
+    onCountryClose(): void;
+    value: string;
+    onChangeText(value: string): void;
+    focused: boolean;
+    onFocus(): void;
+    onBlur(): void;
+    onSubmit(): void;
+    disabled: boolean;
+    /** A valid number is enough: the ticks are asked for on the sheet. */
+    canSubmit: boolean;
+    busy: boolean;
+    /** Already translated: send error, cooldown or "invalid number", whichever applies. */
+    notice: string | null;
+    /** True on the Sign up tab: email opens its sign-up form. */
+    onEmailPress(signUp: boolean): void;
+  };
+  consent: {
+    privacyAccepted: boolean;
+    ageAttested: boolean;
+    onTogglePrivacy(): void;
+    onToggleAge(): void;
+  };
+  providers: {
+    list: readonly AuthV2Provider[];
+    onPress(provider: AuthV2Provider): void;
+    disabled: boolean;
+    busyProviderId: string | null;
+    renderIcon(provider: AuthV2Provider): ReactNode;
+  } | null;
+  pageScrollRef: RefObject<ScrollView | null>;
+  /** Must render: native phone sign-in presents its reCAPTCHA through it. */
+  recaptchaModal: ReactNode;
+};
+
+type Held =
+  | { kind: "phone" }
+  | { kind: "email" }
+  | { kind: "provider"; provider: AuthV2Provider };
+
+/**
+ * Sign in, design B (owner picked 2026-10-09; canvas "หน้าเข้าสู่ระบบ" B1–B3),
+ * with switch B on top (canvas "เข้าสู่ระบบ / สมัครสมาชิก" B1–B2): one form
+ * for members and new members, the words follow the tab. The 2 required ticks
+ * sit on a sheet that opens on sign-in, by phone or any other way, and the held
+ * sign-in goes ahead after "Accept and …". Presentation only: every rule stays
+ * in CustomerAuthScreen, and the ticks are the screen's own consent state.
+ */
+export function SignInGuide({
+  banners,
+  code,
+  consent,
+  email,
+  method,
+  pageScrollRef,
+  phase,
+  phone,
+  providers,
+  recaptchaModal,
+  reset,
+  startTab,
+}: SignInGuideProps) {
+  const tc = useCopy();
+  const insets = useSafeAreaInsets();
+  const [held, setHeld] = useState<Held | null>(null);
+  const [chosenTab, setChosenTab] = useState<SignInTab>(startTab);
+  const byEmail = method === "email";
+  // On email the screen's own email mode is the tab, so the two never disagree.
+  const tab: SignInTab = byEmail
+    ? email.signUp
+      ? "new"
+      : "member"
+    : chosenTab;
+  const agreed = isSignInAgreed(consent);
+  const signUp = tab === "new";
+  const verb = tc(webAuthPage.titleByMode[TAB_MODE[tab]]);
+  const changeTab = (next: SignInTab) => {
+    setChosenTab(next);
+    email.onModeChange(next === "new");
+  };
+
+  const step = reset ? "reset" : phase;
+
+  const run = (action: Held) => {
+    if (action.kind === "phone") phone.onSubmit();
+    else if (action.kind === "email") email.onSubmit();
+    else providers?.onPress(action.provider);
+  };
+  const ask = (action: Held) => {
+    if (agreed) run(action);
+    else setHeld(action);
+  };
+
+  return (
+    <View
+      style={styles.root}
+      testID={
+        step === "reset"
+          ? "guide-signin-reset-root"
+          : step === "otp"
+            ? "guide-signin-code-root"
+            : "guide-signin-screen"
+      }
+    >
+      <KeyboardAwareScreen
+        {...bottomNavScrollProps}
+        contentContainerStyle={[
+          styles.page,
+          {
+            paddingBottom: insets.bottom + 40,
+            paddingTop: insets.top + (step === "phone" ? 32 : 16),
+          },
+        ]}
+        scrollRef={pageScrollRef}
+        showsVerticalScrollIndicator={false}
+      >
+        {reset ? (
+          <SignInResetStep reset={reset} title={verb} />
+        ) : phase === "otp" ? (
+          <SignInCodeStep code={code} title={verb} />
+        ) : (
+          <>
+            <View style={styles.header}>
+              <Image
+                accessibilityIgnoresInvertColors
+                alt="GoGoCash"
+                source={logoMarkImage}
+                style={styles.logo}
+              />
+              <View style={styles.switch}>
+                <GuideSegmented
+                  onChange={changeTab}
+                  options={[
+                    {
+                      label: tc(webAuthPage.titleByMode.login),
+                      value: "member",
+                    },
+                    {
+                      label: tc(webAuthPage.titleByMode.register),
+                      value: "new",
+                    },
+                  ]}
+                  value={tab}
+                />
+              </View>
+              <GText color={GUIDE.ink2} size={14}>
+                {tc(signUp ? "Get started earning cashback" : "Welcome back")}
+              </GText>
+            </View>
+            <AuthBannersV2 {...banners} />
+            {byEmail ? (
+              <SignInEmailFields email={email} />
+            ) : (
+              <PhoneField phone={phone} />
+            )}
+            <GuideButton
+              disabled={!(byEmail ? email.canSubmit : phone.canSubmit)}
+              label={verb}
+              loading={byEmail ? email.busy : phone.busy}
+              onPress={() => ask({ kind: byEmail ? "email" : "phone" })}
+              // As drawn: "Forgot password?" already spaces the sign-in button.
+              style={
+                byEmail && !signUp ? styles.submitAfterLink : styles.submit
+              }
+              testID="guide-signin-submit"
+            />
+            {agreed ? null : (
+              <GText color={GUIDE.ink3} size={12} style={styles.note}>
+                {tc("Next, we'll ask you to tick 2 terms to accept")}
+              </GText>
+            )}
+            <Pressable
+              accessibilityRole="link"
+              disabled={byEmail ? email.disabled : phone.disabled}
+              onPress={() =>
+                byEmail ? email.onUsePhone() : phone.onEmailPress(signUp)
+              }
+              style={styles.emailLink}
+            >
+              <GText
+                bold
+                color={GUIDE.greenText}
+                size={14}
+                style={styles.underline}
+              >
+                {tc(byEmail ? "Use phone number instead" : "Use email instead")}
+              </GText>
+            </Pressable>
+            {providers ? (
+              <OtherWays
+                gap={byEmail ? 16 : 24}
+                dividerText={tc(
+                  webAuthPage.mobileSocialDividerByMode[TAB_MODE[tab]],
+                )}
+                onPress={(provider) => ask({ kind: "provider", provider })}
+                providers={providers}
+              />
+            ) : null}
+          </>
+        )}
+      </KeyboardAwareScreen>
+      <CustomerCookieConsentBanner isDesktop={false} />
+      <SignInCountrySheet
+        countries={phone.countries}
+        onClose={phone.onCountryClose}
+        onSelect={phone.onCountrySelect}
+        selectedCode={phone.country.code}
+        visible={phone.countryMenuOpen}
+      />
+      {/* Mounted only while a sign-in is held, so closing it leaves nothing behind. */}
+      {held ? (
+        <SignInAgreeSheet
+          consent={consent}
+          onAccept={() => {
+            setHeld(null);
+            run(held);
+          }}
+          onClose={() => setHeld(null)}
+          signUp={signUp}
+        />
+      ) : null}
+      {recaptchaModal}
+    </View>
+  );
+}
+
+/** One 52 field: flag, dial code and caret open the country sheet; the number after a line. */
+function PhoneField({ phone }: { phone: SignInGuideProps["phone"] }) {
+  const tc = useCopy();
+  const lit = phone.focused || phone.value.length > 0;
+  return (
+    <View style={styles.field}>
+      <GText bold size={14}>
+        {tc("Phone number")}
+      </GText>
+      <View
+        style={[
+          styles.fieldBox,
+          { borderColor: lit ? GUIDE.greenText : GUIDE.line },
+        ]}
+      >
+        <Pressable
+          accessibilityLabel={`${tc("Change country")} · ${tc(phone.country.label)} ${phone.country.dialCode}`}
+          accessibilityRole="button"
+          disabled={phone.disabled}
+          onPress={phone.onCountryPress}
+          style={styles.country}
+        >
+          <Text style={styles.flag}>{phone.country.flag}</Text>
+          <GText size={16}>{phone.country.dialCode}</GText>
+          <ChevronDown color={GUIDE.ink2} size={16} />
+        </Pressable>
+        <View style={styles.fieldRule} />
+        <TextInput
+          accessibilityLabel={tc("Phone Number")}
+          editable={!phone.disabled}
+          inputMode="tel"
+          keyboardType="phone-pad"
+          onBlur={phone.onBlur}
+          onChangeText={phone.onChangeText}
+          onFocus={phone.onFocus}
+          placeholder={tc("Phone Number")}
+          placeholderTextColor={GUIDE.ink3}
+          // The box's own edge turns green; the browser's focus ring stays off (as GuideSearch).
+          style={[styles.input, { outlineStyle: "none" } as never]}
+          testID="guide-signin-phone"
+          value={phone.value}
+        />
+      </View>
+      {phone.notice ? (
+        <GText accessibilityRole="alert" color={GUIDE.red} size={12}>
+          {phone.notice}
+        </GText>
+      ) : null}
+    </View>
+  );
+}
+
+/** "Other ways to sign in": a 4-across grid of 52 round icons with the name under each. */
+function OtherWays({
+  dividerText,
+  gap,
+  onPress,
+  providers,
+}: {
+  dividerText: string;
+  gap: number;
+  onPress(provider: AuthV2Provider): void;
+  providers: NonNullable<SignInGuideProps["providers"]>;
+}) {
+  const tc = useCopy();
+  return (
+    <View style={[styles.otherWays, { marginTop: gap }]}>
+      <View style={styles.divider}>
+        <View style={styles.dividerRule} />
+        <GText color={GUIDE.ink3} size={12}>
+          {dividerText}
+        </GText>
+        <View style={styles.dividerRule} />
+      </View>
+      <View style={styles.grid}>
+        {providers.list.map((provider) => {
+          const busy = providers.busyProviderId === provider.id;
+          return (
+            <Pressable
+              accessibilityLabel={tc("Continue with {provider}", {
+                provider: provider.label,
+              })}
+              accessibilityRole="button"
+              accessibilityState={{ busy, disabled: providers.disabled }}
+              disabled={providers.disabled}
+              key={provider.id}
+              onPress={() => onPress(provider)}
+              style={[styles.way, providers.disabled ? styles.dimmed : null]}
+              testID={`guide-signin-way-${provider.id}`}
+            >
+              <View style={styles.wayCircle}>
+                {busy ? (
+                  <ActivityIndicator color={GUIDE.greenText} size="small" />
+                ) : (
+                  providers.renderIcon(provider)
+                )}
+              </View>
+              {/* Brand names stay as they are, as on today's page and the drawing. */}
+              <GText color={GUIDE.ink2} numberOfLines={1} size={12}>
+                {provider.label}
+              </GText>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  country: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 8,
+    height: 50,
+    paddingLeft: 16,
+    paddingRight: 12,
+  },
+  divider: { alignItems: "center", flexDirection: "row", gap: 12 },
+  dividerRule: { backgroundColor: GUIDE.line, flex: 1, height: 1 },
+  dimmed: { opacity: 0.4 },
+  emailLink: {
+    alignItems: "center",
+    alignSelf: "center",
+    justifyContent: "center",
+    marginTop: 8,
+    minHeight: 44,
+  },
+  field: { gap: 8, marginTop: 24 },
+  fieldBox: {
+    alignItems: "center",
+    backgroundColor: GUIDE.white,
+    borderRadius: 12,
+    borderWidth: 1,
+    flexDirection: "row",
+    height: 52,
+  },
+  fieldRule: { backgroundColor: GUIDE.line, height: 24, width: 1 },
+  flag: { fontSize: 20, lineHeight: 24 },
+  grid: { flexDirection: "row", flexWrap: "wrap", rowGap: 16 },
+  header: { alignItems: "center" },
+  input: {
+    color: GUIDE.ink,
+    flex: 1,
+    fontSize: 16,
+    height: 50,
+    minWidth: 0,
+    paddingLeft: 12,
+    paddingRight: 16,
+  },
+  logo: { borderRadius: 16, height: 64, marginBottom: 24, width: 64 },
+  note: { alignSelf: "center", marginTop: 12, textAlign: "center" },
+  otherWays: { gap: 16, marginTop: 24 },
+  page: { paddingHorizontal: GUIDE_EDGE },
+  root: { backgroundColor: GUIDE.white, flex: 1 },
+  submit: { marginTop: 24 },
+  submitAfterLink: { marginTop: 16 },
+  switch: { alignSelf: "stretch", marginBottom: 24 },
+  underline: { textDecorationLine: "underline" },
+  way: { alignItems: "center", gap: 8, width: "25%" },
+  wayCircle: {
+    alignItems: "center",
+    backgroundColor: GUIDE.white,
+    borderColor: GUIDE.line,
+    borderRadius: GUIDE_ROUND,
+    borderWidth: 1,
+    height: 52,
+    justifyContent: "center",
+    width: 52,
+  },
+});

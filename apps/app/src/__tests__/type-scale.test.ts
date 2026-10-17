@@ -97,6 +97,12 @@ describe("customer type scale (#2747)", () => {
   });
 
   it("source > given a fontSize literal > then it is on the working scale (or an allowlisted hero numeral)", () => {
+    // Design mix pieces (off on every release lane): the guide's even sizes, off
+    // this scale on purpose. Listed one by one so any other off-scale size still
+    // fails. Grows as each design PR lands.
+    const DESIGN_MIX_ONLY_BLOCKS = new Set([
+      "src/screens/guide/signin/SignInEmailFields.tsx → input",
+    ]);
     const STYLE_BLOCK = /\n([ \t]*)(\w+): \{([\s\S]*?)\n\1\},(?=\n)/g;
     const offenders: string[] = [];
     let scanned = 0;
@@ -122,6 +128,7 @@ describe("customer type scale (#2747)", () => {
         const size = Number(expression);
         if (ALLOWED_FONT_SIZES.has(size)) continue;
         const rel = path.relative(mobileRoot, file);
+        if (DESIGN_MIX_ONLY_BLOCKS.has(`${rel} → ${name}`)) continue;
         offenders.push(`${rel} → ${name} (${size})`);
       }
     }

@@ -1,0 +1,222 @@
+import { useState } from "react";
+import { Pressable, StyleSheet, View } from "react-native";
+
+import { GText } from "@mobile/design/guide/GuideText";
+import { GUIDE } from "@mobile/design/guide/guideTokens";
+import { useCopy } from "@mobile/i18n/useCopy";
+import { TextInput } from "@mobile/theme/AppText";
+import { Eye, EyeSlash } from "@mobile/theme/icons";
+
+export type SignInEmailProps = {
+  value: string;
+  onChangeText(value: string): void;
+  password: string;
+  onPasswordChange(value: string): void;
+  /** The screen's own email mode: true on email sign-up. */
+  signUp: boolean;
+  onModeChange(signUp: boolean): void;
+  /** Already translated. */
+  errorText: string | null;
+  /** Both boxes filled: the ticks are asked for on the sheet. */
+  canSubmit: boolean;
+  busy: boolean;
+  disabled: boolean;
+  onSubmit(): void;
+  onForgotPassword(): void;
+  onUsePhone(): void;
+};
+
+/**
+ * Email instead of phone (owner picked A, 2026-10-09; canvas "อีเมล ·
+ * เข้าสู่ระบบ / สมัครสมาชิก" A1–A2): the same page, only the phone box swaps
+ * for an email box and a password box with an eye. "Forgot password?" sits
+ * under them on the Sign in tab only.
+ */
+export function SignInEmailFields({ email }: { email: SignInEmailProps }) {
+  const tc = useCopy();
+
+  return (
+    <View style={styles.fields}>
+      <SignInEmailBox
+        disabled={email.disabled}
+        onChangeText={email.onChangeText}
+        value={email.value}
+      />
+      <SignInPasswordBox
+        disabled={email.disabled}
+        label={tc("Password")}
+        newPassword={email.signUp}
+        onChangeText={email.onPasswordChange}
+        value={email.password}
+      />
+      {email.signUp ? null : (
+        <Pressable
+          accessibilityRole="link"
+          disabled={email.disabled}
+          onPress={email.onForgotPassword}
+          style={styles.forgot}
+        >
+          <GText
+            bold
+            color={GUIDE.greenText}
+            size={14}
+            style={styles.underline}
+          >
+            {tc("Forgot password?")}
+          </GText>
+        </Pressable>
+      )}
+      {email.errorText ? (
+        <GText accessibilityRole="alert" color={GUIDE.red} size={12}>
+          {email.errorText}
+        </GText>
+      ) : null}
+    </View>
+  );
+}
+
+/** The email box with its label (also the reset step's only box). */
+export function SignInEmailBox({
+  disabled,
+  onChangeText,
+  value,
+}: {
+  disabled: boolean;
+  onChangeText(value: string): void;
+  value: string;
+}) {
+  const tc = useCopy();
+  const [focused, setFocused] = useState(false);
+  return (
+    <View style={styles.field}>
+      <GText bold size={14}>
+        {tc("Email address")}
+      </GText>
+      <View style={[styles.box, edge(focused || value.length > 0)]}>
+        <TextInput
+          accessibilityLabel={tc("Email address")}
+          autoCapitalize="none"
+          autoComplete="email"
+          editable={!disabled}
+          inputMode="email"
+          keyboardType="email-address"
+          onBlur={() => setFocused(false)}
+          onChangeText={onChangeText}
+          onFocus={() => setFocused(true)}
+          placeholder={tc("Email address")}
+          placeholderTextColor={GUIDE.ink3}
+          // The box's own edge turns green; the browser's focus ring stays off (as GuideSearch).
+          style={[styles.input, { outlineStyle: "none" } as never]}
+          testID="guide-signin-email"
+          textContentType="emailAddress"
+          value={value}
+        />
+      </View>
+    </View>
+  );
+}
+
+/** A 52 password box with its label and an eye to show what was typed. */
+export function SignInPasswordBox({
+  disabled,
+  label,
+  newPassword,
+  onChangeText,
+  value,
+}: {
+  disabled: boolean;
+  /** Already translated. */
+  label: string;
+  /** Lets the phone offer a strong password instead of the saved one. */
+  newPassword: boolean;
+  onChangeText(value: string): void;
+  value: string;
+}) {
+  const tc = useCopy();
+  const [focused, setFocused] = useState(false);
+  const [shown, setShown] = useState(false);
+  return (
+    <View style={styles.field}>
+      <GText bold size={14}>
+        {label}
+      </GText>
+      <View style={[styles.box, edge(focused || value.length > 0)]}>
+        <TextInput
+          accessibilityLabel={label}
+          autoCapitalize="none"
+          autoComplete={newPassword ? "new-password" : "current-password"}
+          editable={!disabled}
+          onBlur={() => setFocused(false)}
+          onChangeText={onChangeText}
+          onFocus={() => setFocused(true)}
+          placeholder={label}
+          placeholderTextColor={GUIDE.ink3}
+          secureTextEntry={!shown}
+          style={[styles.input, { outlineStyle: "none" } as never]}
+          testID="guide-signin-password"
+          textContentType={newPassword ? "newPassword" : "password"}
+          value={value}
+        />
+        <Pressable
+          accessibilityLabel={tc(shown ? "Hide password" : "Show password")}
+          accessibilityRole="button"
+          onPress={() => setShown((visible) => !visible)}
+          style={styles.eye}
+        >
+          {shown ? (
+            <EyeSlash color={GUIDE.ink3} size={20} />
+          ) : (
+            <Eye color={GUIDE.ink3} size={20} />
+          )}
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+const edge = (lit: boolean) => ({
+  borderColor: lit ? GUIDE.greenText : GUIDE.line,
+});
+
+const styles = StyleSheet.create({
+  box: {
+    alignItems: "center",
+    backgroundColor: GUIDE.white,
+    borderRadius: 12,
+    borderWidth: 1,
+    flexDirection: "row",
+    height: 52,
+  },
+  eye: {
+    alignItems: "center",
+    height: 44,
+    justifyContent: "center",
+    marginRight: 4,
+    width: 44,
+  },
+  field: {
+    gap: 8,
+  },
+  fields: {
+    gap: 16,
+    marginTop: 24,
+  },
+  forgot: {
+    alignItems: "center",
+    alignSelf: "flex-end",
+    justifyContent: "center",
+    marginTop: -16,
+    minHeight: 44,
+  },
+  input: {
+    color: GUIDE.ink,
+    flex: 1,
+    fontSize: 16,
+    height: 50,
+    minWidth: 0,
+    paddingHorizontal: 16,
+  },
+  underline: {
+    textDecorationLine: "underline",
+  },
+});
