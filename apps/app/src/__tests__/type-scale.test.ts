@@ -102,6 +102,7 @@ describe("customer type scale (#2747)", () => {
     // fails. Grows as each design PR lands.
     const DESIGN_MIX_ONLY_BLOCKS = new Set([
       "src/screens/guide/signin/SignInEmailFields.tsx → input",
+      "src/screens/guide/shops/ShopsGuide.tsx → searchInput",
     ]);
     const STYLE_BLOCK = /\n([ \t]*)(\w+): \{([\s\S]*?)\n\1\},(?=\n)/g;
     const offenders: string[] = [];

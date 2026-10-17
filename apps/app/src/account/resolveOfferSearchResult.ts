@@ -71,6 +71,9 @@ export function resolveOfferSearchResult(
       logoText: brand.name.slice(0, 2).toUpperCase(),
       logoTextColor: "#EAF3FB",
       logoUri: brand.logo,
+      category: brand.category,
+      showGrabCoupon: brand.showGrabCoupon,
+      expireInDays: brand.expireInDays,
     })),
     status: "ready",
   };

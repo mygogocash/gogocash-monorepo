@@ -40,8 +40,15 @@ type FavoriteBrandsContextValue = {
    */
   readonly favoriteBrands: readonly CatalogBrand[] | null;
   isFavorite: (id: string) => boolean;
-  toggleFavorite: (id: string, options?: { sourceSection?: string }) => void;
+  /**
+   * Flips the heart at once and resolves with what really happened: "added" or
+   * "removed" once the server has it (or at once without a server), "failed" when
+   * the server refused and the heart went back. Callers that only flip may ignore it.
+   */
+  toggleFavorite: (id: string, options?: { sourceSection?: string }) => Promise<FavoriteToggleOutcome>;
 };
+
+export type FavoriteToggleOutcome = "added" | "removed" | "failed";
 
 const FavoriteBrandsContext = createContext<FavoriteBrandsContextValue | null>(null);
 
@@ -162,10 +169,11 @@ export function FavoriteBrandsProvider({ children }: PropsWithChildren) {
   );
 
   const toggleFavorite = useCallback(
-    (id: string, options?: { sourceSection?: string }) => {
+    (id: string, options?: { sourceSection?: string }): Promise<FavoriteToggleOutcome> => {
       // Race-free intent: read the mirrored ref BEFORE setState so concurrent taps
       // and the backend rollback path share one source of truth.
       const willFavorite = !favoriteIdsRef.current.includes(id);
+      const kept: FavoriteToggleOutcome = willFavorite ? "added" : "removed";
       const sourceSection = options?.sourceSection;
 
       if (willFavorite) {
@@ -193,13 +201,14 @@ export function FavoriteBrandsProvider({ children }: PropsWithChildren) {
       if (env.accountDataSource === "backend" && env.apiUrl && isAuthed) {
         const requestIdentity = ownerRef.current;
         if (!requestIdentity) {
-          return;
+          // As before: the flip stays on this device; the heart shows what the member sees.
+          return Promise.resolve(kept);
         }
-        void toggleFavoriteOffer({
+        return toggleFavoriteOffer({
           apiUrl: env.apiUrl,
           offerId: id,
           requestIdentity,
-        }).catch(() => {
+        }).then((): FavoriteToggleOutcome => kept, (): FavoriteToggleOutcome => {
           // Roll back the optimistic change, and if the fetch is still in flight, record
           // the reverted truth so the merge does not re-apply the failed toggle.
           if (initialFetchInFlightRef.current) {
@@ -216,8 +225,10 @@ export function FavoriteBrandsProvider({ children }: PropsWithChildren) {
           } else {
             trackFavoriteAdded(null, { brandId: id, sourceSection });
           }
+          return "failed";
         });
       }
+      return Promise.resolve(kept);
     },
     [env.accountDataSource, env.apiUrl, isAuthed],
   );

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RefreshControl, ScrollView, useWindowDimensions, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useQueryClient } from "@tanstack/react-query";
 
 import { resolveLiveBrandCards } from "@mobile/account/brandCatalogResource";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
@@ -15,10 +16,12 @@ import { useFeaturedSearchTerms } from "@mobile/account/useFeaturedSearch";
 import { useOfferSearch } from "@mobile/account/useOfferSearch";
 import {
   trackSearchOpen,
+  trackSearchResultClicked,
   trackSearchSubmit,
   trackSearchSubmitted,
 } from "@mobile/analytics/events";
 import { useUiFlag } from "@mobile/analytics/uiFlags";
+import { isDesignMixOn } from "@mobile/design/designMix";
 import { getResponsiveHomeLayoutMetrics, webHomePromoSections } from "@mobile/design/webDesignParity";
 import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
 import {
@@ -37,6 +40,7 @@ import { spacing } from "@mobile/theme/tokens";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 
+import { SearchGuideData } from "./guide/search/SearchGuideData";
 import { SearchRecentChips } from "./search/SearchRecentChips";
 import { SearchResultsSections } from "./search/SearchResultsSections";
 import { SearchScreenHeader } from "./search/SearchScreenHeader";
@@ -56,6 +60,7 @@ export function CustomerSearchScreen() {
   const { colors } = useTheme();
   const region = useCatalogCountry();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const searchOpenTrackedRef = useRef(false);
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ q?: string | string[] }>();
@@ -242,6 +247,47 @@ export function CustomerSearchScreen() {
 
   if (homeLayout.isDesktop) {
     return null;
+  }
+
+  // Local design mix: Search, design C before typing and A after (owner,
+  // 2026-10-11) — today's search, history, trending shops and reports, drawn
+  // by the new page.
+  if (isDesignMixOn("guideSearch")) {
+    return (
+      <SearchGuideData
+        matches={matches}
+        onBack={handleBack}
+        onClearRecent={() => {
+          void handleClearHistory();
+        }}
+        onQuery={setQuery}
+        onRecent={handleSelectRecent}
+        onRefresh={onPullToRefresh}
+        onRemoveRecent={(term) => {
+          void handleRemoveRecent(term);
+        }}
+        onResult={(item, index) => {
+          trackSearchResultClicked(null, {
+            resultId: item.id ?? item.brand,
+            position: index,
+            queryLength: trimmedQuery.length,
+            resultType: "brand",
+          });
+        }}
+        onRetry={() => {
+          void queryClient.invalidateQueries({ queryKey: ["offer-search"] });
+        }}
+        onSubmit={handleSubmit}
+        onTrending={(term) => {
+          void commitSearch(term);
+        }}
+        query={query}
+        recent={recentSearches}
+        refreshing={refreshing}
+        status={status}
+        trending={trendingItems}
+      />
+    );
   }
 
   // The popular banner is gone: a card with no onPress in the top slot, saying

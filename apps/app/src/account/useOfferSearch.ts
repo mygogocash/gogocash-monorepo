@@ -3,7 +3,10 @@ import { useMemo } from "react";
 
 import { type OfferListResponse } from "@mobile/api/catalogTypes";
 import { buildOfferSearchPath } from "@mobile/account/searchResource";
-import { resolveOfferSearchResult } from "@mobile/account/resolveOfferSearchResult";
+import {
+  resolveOfferSearchResult,
+  type OfferSearchResult,
+} from "@mobile/account/resolveOfferSearchResult";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import { useMobileSessionHydrated } from "@mobile/auth/useMobileSessionHydrated";
 import { getMobileEnv } from "@mobile/config/env";
@@ -18,9 +21,19 @@ export type OfferSearchMatch = {
   readonly logoText: string;
   readonly logoTextColor: string;
   readonly logoUri?: string;
+  /*
+   * The design-mix search rows read these straight from CatalogBrand. Client-only
+   * and optional: fixture matches carry none of them, and legacy rows ignore them.
+   */
+  /** Display category (admin override, else the partner feed, else "Others"). */
+  readonly category?: string;
+  /** Admin "Grab Coupon" toggle (offer_display_tags.grab_coupon_tag). */
+  readonly showGrabCoupon?: boolean;
+  /** "Expire in {n} days" tag; null when the admin toggle is off. */
+  readonly expireInDays?: number | null;
 };
 
-export function useOfferSearch(query: string) {
+export function useOfferSearch(query: string): OfferSearchResult {
   const env = useMemo(() => getMobileEnv(), []);
   const catalogCountry = useCatalogCountry();
   const sessionHydrated = useMobileSessionHydrated();

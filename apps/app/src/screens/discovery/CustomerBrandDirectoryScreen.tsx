@@ -1,4 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
+import { useRouter } from "expo-router";
+import { designMixPageTitle } from "@mobile/design/designMixType";
 import {
   RefreshControl,
   ScrollView,
@@ -21,7 +23,10 @@ import type { OfferListResponse } from "@mobile/api/catalogTypes";
 import { CustomerDesktopFooter } from "@mobile/components/CustomerDesktopFooter";
 import { CustomerDesktopFooterSlot } from "@mobile/components/CustomerDesktopFooterSlot";
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
-import { useBottomNavHosted } from "@mobile/navigation/bottomNavHost";
+import { useBottomNavHosted, useSuppressHostedBottomNav } from "@mobile/navigation/bottomNavHost";
+import { useScreenFocused } from "@mobile/navigation/useScreenFocused";
+import { isDesignMixOn } from "@mobile/design/designMix";
+import { ShopsGuide } from "@mobile/screens/guide/shops/ShopsGuide";
 import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
@@ -63,6 +68,12 @@ export function CustomerBrandDirectoryScreen() {
   // The (tabs) layout renders one dock outside the scene; only the stack
   // routes that reach this screen still render their own.
   const bottomNavHosted = useBottomNavHosted();
+  const router = useRouter();
+  // Local design mix: Explore Brands as the All shops page (owner, 2026-10-10). It
+  // has a back arrow, so the hosted bar stands down while it is in front.
+  const brandsGuide = !homeLayout.isDesktop && isDesignMixOn("guideBrands");
+  const screenFocused = useScreenFocused();
+  useSuppressHostedBottomNav(brandsGuide && screenFocused);
   const desktopFooterHorizontalOffset = getDesktopShellOffset(width);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("All");
@@ -233,6 +244,8 @@ export function CustomerBrandDirectoryScreen() {
             style={[
               styles.shopDirectoryTitle,
               homeLayout.isDesktop ? styles.shopDirectoryTitleDesktop : null,
+              // Local design mix: page titles at 16 Bold (owner, 2026-10-07).
+              designMixPageTitle(),
             ]}
           >
             {tc(webBrandDirectory.title)}
@@ -240,7 +253,7 @@ export function CustomerBrandDirectoryScreen() {
           <Text
             accessibilityElementsHidden
             importantForAccessibility="no"
-            style={styles.shopDirectoryTitleIcon}
+            style={[styles.shopDirectoryTitleIcon, designMixPageTitle()]}
           >
             {webBrandDirectory.titleIcon}
           </Text>
@@ -304,6 +317,39 @@ export function CustomerBrandDirectoryScreen() {
       </View>
     </>
   );
+
+  if (brandsGuide) {
+    return (
+      <ShopsGuide
+        banner={
+          specificPageBanner.promo ? (
+            <SpecificPageBannerCarousel
+              contentWidth={homeLayout.contentWidth}
+              isDesktop={false}
+              pageTarget={specificPageBanner.target}
+              promo={specificPageBanner.promo}
+            />
+          ) : null
+        }
+        categories={directoryCategories}
+        category={selectedCategory}
+        count={resultsLabel}
+        onBack={() => (router.canGoBack() ? router.back() : router.navigate("/"))}
+        onCategory={updateCategory}
+        onPage={setCurrentPage}
+        onQuery={updateSearchQuery}
+        onRefresh={onRefresh}
+        onSort={(value) => setSortBy(value as WebBrandDirectorySort)}
+        page={activePage}
+        query={searchQuery}
+        refreshing={refreshing}
+        sort={sortBy}
+        stores={visibleBrands}
+        totalPages={totalPages}
+        words={webBrandDirectory}
+      />
+    );
+  }
 
   if (homeLayout.isDesktop) {
     return (

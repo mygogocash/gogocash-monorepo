@@ -28,6 +28,20 @@ export type ExploreShopsPayload = {
 const TINTS = ["#EAF4FF", "#FFF3E8", "#EAFBF3", "#F3ECFF", "#FFECF0"] as const;
 
 /**
+ * The marketplace a shop sells on, read from its own link ("shopee.co.th" ->
+ * "Shopee"); the design-mix card shows it above the shop's name (owner, 2026-10-11).
+ */
+export function platformFromShopLink(link: string | undefined): string | undefined {
+  if (!link) return undefined;
+  try {
+    const [name] = new URL(link).hostname.replace(/^www\./, "").split(".");
+    return name ? name.charAt(0).toUpperCase() + name.slice(1) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Boosted cashback → display percent. `cashbackRate` is a fraction (0.015),
  * shown as "1.5%". OPEN-4 (raw boosted vs after-margin) is deferred to the
  * founder; v1 shows the boosted rate directly.
@@ -85,6 +99,8 @@ export function mapExploreShopsToDirectoryStores(
       shopType: "normal",
       tint: TINTS[index % TINTS.length],
       isXtra: true,
+      platform: platformFromShopLink(row.shopLink),
+      xtraShopId: typeof row.shopId === "number" ? row.shopId : undefined,
     });
   });
   return stores;

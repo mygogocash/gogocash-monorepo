@@ -1327,5 +1327,8 @@
   "mobileAuthResetIntro": "Nhập địa chỉ email của tài khoản, chúng tôi sẽ gửi cho bạn liên kết để đặt mật khẩu mới.",
   "mobileAuthResetSubmit": "Gửi liên kết đặt lại",
   "mobileAuthResetTitle": "Đặt lại mật khẩu",
-  "nameInviterTitle": "Có bạn bè nào mời bạn không?"
+  "nameInviterTitle": "Có bạn bè nào mời bạn không?",
+  "discoverGuideSample": "(mẫu)",
+  "shopsV2ExpireInDays": "Hết hạn sau {n} ngày",
+  "shopsV2SeeAll": "Xem tất cả"
 }

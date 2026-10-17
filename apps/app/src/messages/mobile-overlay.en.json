@@ -1412,5 +1412,8 @@
   "guideWalletAccount": "Account",
   "guideWalletOk": "OK",
   "mobileAuthForgotPassword": "Forgot password?",
-  "nameInviterTitle": "Did a friend invite you?"
+  "nameInviterTitle": "Did a friend invite you?",
+  "discoverGuideSample": "(sample)",
+  "shopsV2ExpireInDays": "Expire in {n} days",
+  "shopsV2SeeAll": "See all"
 }

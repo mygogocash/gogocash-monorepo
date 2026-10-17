@@ -307,6 +307,8 @@ export type CategoryDirectoryCard = {
   href: string;
   imageAsset: string;
   title: string;
+  /** Category icon key (CATEGORY_ICON_KEYS) when known; the design-mix rows fall back to the title. */
+  iconKey?: string;
 };
 
 export function mapBackendCategoryDirectoryCards(
@@ -344,6 +346,16 @@ export type CategoryExploreStore = {
   href?: string;
   logoUri: string;
   tint: string;
+  /*
+   * Client-only extras for the design-mix category page: the offer id (favourites
+   * key on it), the catalog category, and the real promo facts the row may tag.
+   * Optional so fixture rows, which carry none of them, still satisfy the type;
+   * the legacy grid ignores them.
+   */
+  id?: string;
+  category?: string;
+  showGrabCoupon?: boolean;
+  expireInDays?: number | null;
 };
 
 export function mapDirectoryStoresToCategoryExplore(
@@ -356,6 +368,10 @@ export function mapDirectoryStoresToCategoryExplore(
     href: store.href,
     logoUri: store.logoUri,
     tint: store.tint,
+    id: store.id,
+    category: store.category,
+    showGrabCoupon: store.showGrabCoupon,
+    expireInDays: store.expireInDays ?? null,
   }));
 }
 

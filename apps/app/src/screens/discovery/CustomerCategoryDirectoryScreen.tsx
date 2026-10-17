@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
+import { useRouter } from "expo-router";
 import {
   RefreshControl,
   ScrollView,
@@ -9,11 +10,21 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Search as SearchIcon } from "@mobile/theme/icons";
 import { Text, TextInput } from "@mobile/theme/AppText";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
-import { resolveCategoryDirectoryCards } from "@mobile/account/directoryCatalogResource";
+import {
+  getFixtureBrandDirectoryResults,
+  resolveCategoryDirectoryCards,
+} from "@mobile/account/directoryCatalogResource";
+import { useDirectoryOfferBrowse } from "@mobile/account/useDirectoryOfferBrowse";
+import type { OfferListResponse } from "@mobile/api/catalogTypes";
+import { isDesignMixOn } from "@mobile/design/designMix";
+import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
+import { useScreenFocused } from "@mobile/navigation/useScreenFocused";
+import { CategoriesGuide } from "@mobile/screens/guide/categories/CategoriesGuide";
+import { categoryGuideRows, matchCategories } from "@mobile/screens/guide/categories/categoriesGuideModel";
 import { CustomerDesktopFooter } from "@mobile/components/CustomerDesktopFooter";
 import { CustomerDesktopFooterSlot } from "@mobile/components/CustomerDesktopFooterSlot";
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
-import { useBottomNavHosted } from "@mobile/navigation/bottomNavHost";
+import { useBottomNavHosted, useSuppressHostedBottomNav } from "@mobile/navigation/bottomNavHost";
 import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useTheme } from "@mobile/theme/ThemeProvider";
@@ -45,6 +56,22 @@ export function CustomerCategoryDirectoryScreen() {
   // The (tabs) layout renders one dock outside the scene; only the stack
   // routes that reach this screen still render their own.
   const bottomNavHosted = useBottomNavHosted();
+  const router = useRouter();
+  const region = useCatalogCountry();
+  // Local design mix: Categories, design B (owner, 2026-10-10). It has a back
+  // arrow, so the hosted bar stands down while it is in front.
+  const categoriesGuide = !homeLayout.isDesktop && isDesignMixOn("guideCategories");
+  const screenFocused = useScreenFocused();
+  useSuppressHostedBottomNav(categoriesGuide && screenFocused);
+  // The rows' shop counts and logos come from the same shop list as All shops;
+  // only the new page asks for it.
+  const catalogResource = useCustomerAccountResource<OfferListResponse, OfferListResponse>({
+    enabled: categoriesGuide,
+    fixtureData: { data: [], limit: 80, page: 1, total: 0, totalPages: 0 },
+    resourceId: "brandCatalog",
+  });
+  const liveShops = categoriesGuide && catalogResource.source === "backend";
+  const directoryBrowse = useDirectoryOfferBrowse(liveShops);
   const desktopFooterHorizontalOffset = getDesktopShellOffset(width);
   const showBottomNav = !homeLayout.isDesktop && !bottomNavHosted;
   const [searchQuery, setSearchQuery] = useState("");
@@ -54,12 +81,18 @@ export function CustomerCategoryDirectoryScreen() {
     fixtureData: webCategoryDirectory.cards,
     resourceId: "categoryList",
   });
-  const allCategoryCards = resolveCategoryDirectoryCards(
-    categoryResource.source,
-    categoryResource.data,
-    webCategoryDirectory.cards
+  const allCategoryCards = useMemo(
+    () =>
+      resolveCategoryDirectoryCards(
+        categoryResource.source,
+        categoryResource.data,
+        webCategoryDirectory.cards
+      ),
+    [categoryResource.source, categoryResource.data]
   );
   const matchingCategories = useMemo(() => {
+    // The new page also matches the name the member sees (Thai); today's page is unchanged.
+    if (categoriesGuide) return matchCategories(allCategoryCards, searchQuery, tc);
     const normalizedQuery = searchQuery.trim().toLowerCase();
     if (!normalizedQuery) {
       return [...allCategoryCards];
@@ -67,7 +100,7 @@ export function CustomerCategoryDirectoryScreen() {
     return allCategoryCards.filter((category) =>
       category.title.toLowerCase().includes(normalizedQuery)
     );
-  }, [allCategoryCards, searchQuery]);
+  }, [allCategoryCards, categoriesGuide, searchQuery, tc]);
   const pageSize = webCategoryDirectory.pagination.pageSize;
   const totalPages = Math.max(1, Math.ceil(matchingCategories.length / pageSize));
   const activePage = Math.min(currentPage, totalPages);
@@ -92,6 +125,23 @@ export function CustomerCategoryDirectoryScreen() {
     categoryResource.retry();
     requestAnimationFrame(() => setRefreshing(false));
   }, [categoryResource]);
+
+  if (categoriesGuide) {
+    const stores = liveShops ? (directoryBrowse.stores ?? []) : getFixtureBrandDirectoryResults({ regionCode: region });
+    return (
+      <CategoriesGuide
+        onBack={() => (router.canGoBack() ? router.back() : router.navigate("/"))}
+        onPage={setCurrentPage}
+        onQuery={updateSearchQuery}
+        onRefresh={onRefresh}
+        page={activePage}
+        query={searchQuery}
+        refreshing={refreshing}
+        rows={categoryGuideRows(categories, stores)}
+        totalPages={totalPages}
+      />
+    );
+  }
 
   const categoryDirectoryContent = (
     <>

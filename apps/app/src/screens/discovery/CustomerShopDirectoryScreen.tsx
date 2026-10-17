@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "expo-router";
+import { designMixPageTitle } from "@mobile/design/designMixType";
 import {
   RefreshControl,
   ScrollView,
@@ -29,7 +31,11 @@ import type { OfferListResponse } from "@mobile/api/catalogTypes";
 import { CustomerDesktopFooter } from "@mobile/components/CustomerDesktopFooter";
 import { CustomerDesktopFooterSlot } from "@mobile/components/CustomerDesktopFooterSlot";
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
-import { useBottomNavHosted } from "@mobile/navigation/bottomNavHost";
+import { useBottomNavHosted, useSuppressHostedBottomNav } from "@mobile/navigation/bottomNavHost";
+import { useScreenFocused } from "@mobile/navigation/useScreenFocused";
+import { isDesignMixOn } from "@mobile/design/designMix";
+import { ShopsGuide } from "@mobile/screens/guide/shops/ShopsGuide";
+import { useXtraShopsPage } from "@mobile/account/useXtraShopsPage";
 import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { isInvolveXtraShopsEnabled, isWebMcpEnabled } from "@mobile/config/featureFlags";
@@ -50,6 +56,7 @@ import {
   getDesktopShellOffset,
   getResponsiveHomeLayoutMetrics,
   getShopDirectoryGridMetrics,
+  webBrandDirectory,
   webShopDirectory,
   type WebShopDirectorySort,
   type WebShopType,
@@ -78,6 +85,12 @@ export function CustomerShopDirectoryScreen() {
   // The (tabs) layout renders one dock outside the scene; only the stack
   // routes that reach this screen still render their own.
   const bottomNavHosted = useBottomNavHosted();
+  const router = useRouter();
+  // Local design mix: all shops, design C (owner, 2026-10-10). Opened from Home's
+  // "See all", it has a back arrow, so the hosted bar stands down while it is in front.
+  const shopsGuide = !homeLayout.isDesktop && isDesignMixOn("guideShops");
+  const screenFocused = useScreenFocused();
+  useSuppressHostedBottomNav(shopsGuide && screenFocused);
   const desktopFooterHorizontalOffset = getDesktopShellOffset(width);
   const webmcp = useWebMcpSnapshot();
   const [searchQuery, setSearchQuery] = useState("");
@@ -113,6 +126,16 @@ export function CustomerShopDirectoryScreen() {
   // the fetch entirely and no Xtra stores are produced.
   const session = useMobileSessionSnapshot();
   const xtraShopsEnabled = isInvolveXtraShopsEnabled();
+  // Local design mix: the shop page lists shops only — every Xtra shop, a page at
+  // a time from the server, searched and sorted there (owner, 2026-10-11: "brand >
+  // brand page, shop > shop page"). Shops carry no category yet, so a chip other
+  // than All finds none.
+  const shopsPage = useXtraShopsPage({
+    enabled: shopsGuide && xtraShopsEnabled && selectedCategory === "All",
+    page: currentPage,
+    query: searchQuery,
+    sort: sortBy,
+  });
   const xtraResource = useCustomerAccountResource<
     ExploreShopsPayload,
     ExploreShopsPayload
@@ -134,15 +157,21 @@ export function CustomerShopDirectoryScreen() {
   );
   // #586 REQ-OBS-1 — one shop_view impression when the Xtra set renders (again
   // only when its size changes). Coarse props (count + region), no PII.
+  // On the shops-only page the Xtra shops in view are the page from the server.
+  const shownXtraCount = shopsGuide ? shopsPage.stores.length : xtraStores.length;
   useEffect(() => {
-    if (xtraStores.length > 0) {
+    if (shownXtraCount > 0) {
       trackXtraShopView(null, {
-        count: xtraStores.length,
+        count: shownXtraCount,
         source: "shop_directory",
         country: region,
       });
     }
-  }, [region, xtraStores.length]);
+  }, [region, shownXtraCount]);
+  // Another region's shops have their own pages; start again from the first.
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [region]);
   // prettier-ignore -- single-line call pinned by specific-page-banner-screen.source.test
   const specificPageBanner = useSpecificPageBanner("shops", webShopDirectory.promo);
   const directoryCategories = resolveCategoryList(
@@ -341,14 +370,17 @@ export function CustomerShopDirectoryScreen() {
             style={[
               styles.shopDirectoryTitle,
               homeLayout.isDesktop ? styles.shopDirectoryTitleDesktop : null,
+              // Local design mix: page titles at 16 Bold (owner, 2026-10-07).
+              designMixPageTitle(),
             ]}
+            testID="shop-directory-title"
           >
             {tc(webShopDirectory.title)}
           </Text>
           <Text
             accessibilityElementsHidden
             importantForAccessibility="no"
-            style={styles.shopDirectoryTitleIcon}
+            style={[styles.shopDirectoryTitleIcon, designMixPageTitle()]}
           >
             {webShopDirectory.titleIcon}
           </Text>
@@ -506,6 +538,53 @@ export function CustomerShopDirectoryScreen() {
       </View>
     </>
   );
+
+  if (shopsGuide) {
+    return (
+      <ShopsGuide
+        banner={
+          specificPageBanner.promo ? (
+            <SpecificPageBannerCarousel
+              contentWidth={homeLayout.contentWidth}
+              isDesktop={false}
+              pageTarget={specificPageBanner.target}
+              promo={specificPageBanner.promo}
+            />
+          ) : null
+        }
+        categories={directoryCategories}
+        category={selectedCategory}
+        // No count until the server has answered (not "0 shops" beside "Loading…").
+        count={
+          shopsPage.status === "loading" || shopsPage.status === "error"
+            ? ""
+            : `${shopsPage.total.toLocaleString("en-US")} ${tc(webShopDirectory.resultsUnit)}`
+        }
+        onBack={() => (router.canGoBack() ? router.back() : router.navigate("/"))}
+        onCategory={updateCategory}
+        onPage={setCurrentPage}
+        onQuery={updateSearchQuery}
+        onRefresh={() => {
+          shopsPage.retry();
+          onRefresh();
+        }}
+        onRetry={shopsPage.retry}
+        onSort={(value) => {
+          setSortBy(value as WebShopDirectorySort);
+          setCurrentPage(1);
+        }}
+        page={currentPage}
+        query={searchQuery}
+        refreshing={refreshing}
+        sort={sortBy}
+        status={shopsPage.status === "idle" ? "ready" : shopsPage.status}
+        stores={shopsPage.stores}
+        totalPages={Math.max(1, shopsPage.totalPages)}
+        // No shop type any more, so the nothing-found line is the brand page's.
+        words={{ ...webShopDirectory, emptyBody: webBrandDirectory.emptyBody }}
+      />
+    );
+  }
 
   if (homeLayout.isDesktop) {
     return (

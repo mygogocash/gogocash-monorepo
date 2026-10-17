@@ -1412,5 +1412,8 @@
   "guideWalletAccount": "บัญชี",
   "guideWalletOk": "ตกลง",
   "mobileAuthForgotPassword": "ลืมรหัสผ่าน?",
-  "nameInviterTitle": "มีเพื่อนชวนคุณมาไหม?"
+  "nameInviterTitle": "มีเพื่อนชวนคุณมาไหม?",
+  "discoverGuideSample": "(ตัวอย่าง)",
+  "shopsV2ExpireInDays": "หมดอายุใน {n} วัน",
+  "shopsV2SeeAll": "ดูทั้งหมด"
 }

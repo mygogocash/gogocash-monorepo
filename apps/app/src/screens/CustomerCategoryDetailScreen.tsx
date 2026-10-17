@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "expo-router";
+import { Link, useRouter } from "expo-router";
+import { isDesignMixOn } from "@mobile/design/designMix";
 import { CategoryGlyph } from "@mobile/components/CategoryGlyph";
 import {
   Platform,
@@ -38,7 +39,12 @@ import {
   mobileShellLayout,
   type WebCategoryExploreSort,
   webCategoryExploreHealthBeauty,
+  webShopDirectory,
 } from "@mobile/design/webDesignParity";
+import { useSuppressHostedBottomNav } from "@mobile/navigation/bottomNavHost";
+import { useScreenFocused } from "@mobile/navigation/useScreenFocused";
+import { ShopsGuide, type ShopsGuideWords } from "@mobile/screens/guide/shops/ShopsGuide";
+import { brandHref } from "@mobile/screens/home/homeHelpers";
 import { motion } from "@mobile/theme/motion";
 import { Text } from "@mobile/theme/AppText";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
@@ -92,8 +98,17 @@ export function CustomerCategoryDetailScreen({ categoryName }: { categoryName?: 
   const desktopFooterHorizontalOffset = getDesktopShellOffset(width);
   const isDesktop = homeLayout.isDesktop;
   const showBottomNav = !isDesktop;
+  const router = useRouter();
+  // Local design mix: one category's page, design A = the All shops page opened
+  // on the category (owner, 2026-10-10). It has a back arrow, so the hosted bar
+  // stands down while it is in front.
+  const categoryPageGuide = !isDesktop && isDesignMixOn("guideCategoryPage");
+  const screenFocused = useScreenFocused();
+  useSuppressHostedBottomNav(categoryPageGuide && screenFocused);
+  // The design guide's glass bar stays outside the scroll area: react-native-web's
+  // ScrollView would carry a fixed bar along with the list.
   const webBottomNavInScroll =
-    showBottomNav && Platform.OS === "web";
+    showBottomNav && Platform.OS === "web" && !isDesignMixOn("guideDock");
   const category = safeDecodeCategoryName(categoryName);
   const [searchQuery, setSearchQuery] = useState("");
   // #437 — default Sort by to All (unforced catalog order), not Highest Cashback.
@@ -144,6 +159,40 @@ export function CustomerCategoryDetailScreen({ categoryName }: { categoryName?: 
     `Find cashback deals from brands in ${category}. Search and sort to narrow results.`
   );
   const searchPlaceholder = tc(`Search within ${category}`);
+
+  if (categoryPageGuide) {
+    // Today's words on the All shops page: the category's own name heads it, All
+    // shops' search words replace the English "Search within …", today's empty words.
+    const words: ShopsGuideWords = {
+      emptyBody: "Try another brand or clear the search field.",
+      emptyTitle: "No stores match that search.",
+      searchLabel: webShopDirectory.searchLabel,
+      searchPlaceholder: webShopDirectory.searchPlaceholder,
+      sortLabel: webCategoryExploreHealthBeauty.sortLabel,
+      sortPills: webCategoryExploreHealthBeauty.sortPills,
+      title: category,
+    };
+    return (
+      <ShopsGuide
+        categories={resolveCategoryChips(directoryCategories, category)}
+        category={category}
+        count={`${stores.length} ${tc(webShopDirectory.resultsUnit)}`}
+        onBack={() => (router.canGoBack() ? router.back() : router.navigate("/category"))}
+        onCategory={(value) => {
+          if (value !== category) router.push(categoryHref(value) as never);
+        }}
+        onPage={() => {}}
+        onQuery={setSearchQuery}
+        onSort={(value) => setSortBy(value as WebCategoryExploreSort)}
+        page={1}
+        query={searchQuery}
+        sort={sortBy}
+        stores={stores.map((store) => ({ ...store, href: store.href ?? brandHref(store.brand), id: store.id ?? store.brand }))}
+        totalPages={1}
+        words={words}
+      />
+    );
+  }
 
   const categoryContent = (
     <>
