@@ -10,6 +10,21 @@
 # Burst sized for SDK batch flushes without opening an unbounded open relay.
 limit_req_zone $binary_remote_addr zone=posthog_ingest:10m rate=10r/s;
 
+# Markdown for Agents: a request whose Accept names text/markdown gets the
+# page's generated markdown twin (public/_md/, see webMetadataContent.mjs)
+# instead of the HTML shell. Only "/" and one-segment paths are mapped; the
+# `-f` check in `location /` keeps HTML for any path without a twin.
+map $http_accept $accepts_markdown {
+    default             0;
+    "~*text/markdown"   1;
+}
+
+map "$accepts_markdown:$uri" $markdown_variant {
+    default                              "";
+    "1:/" /_md/index.md;
+    "~^1:/(?<md_page>[a-z0-9-]+)/?$" /_md/$md_page.md;
+}
+
 server {
     listen       ${PORT} default_server;
     listen       [::]:${PORT} default_server;
@@ -64,6 +79,16 @@ server {
     }
 
     location = /skills.md {
+        types { }
+        default_type text/markdown;
+        charset utf-8;
+        charset_types text/markdown;
+        add_header Cache-Control "no-cache";
+        add_header X-Content-Type-Options "nosniff" always;
+        try_files $uri =404;
+    }
+
+    location = /auth.md {
         types { }
         default_type text/markdown;
         charset utf-8;
@@ -148,6 +173,37 @@ server {
         add_header Cache-Control "no-cache";
         add_header X-Content-Type-Options "nosniff" always;
         try_files $uri =404;
+    }
+
+    # RFC 9727 API catalog. Extensionless, so the media type is set here; the
+    # generic /.well-known/ block below would answer application/json.
+    location = /.well-known/api-catalog {
+        types { }
+        default_type application/linkset+json;
+        add_header Cache-Control "no-cache";
+        add_header X-Content-Type-Options "nosniff" always;
+        try_files $uri =404;
+    }
+
+    # Agent Skills Discovery index (index.json) and the SKILL.md it points at.
+    # A longer `^~` prefix than the generic /.well-known/ block, because nginx
+    # checks no regex location once a `^~` prefix wins; the nested regex is
+    # what gives SKILL.md its markdown type.
+    location ^~ /.well-known/agent-skills/ {
+        default_type application/json;
+        add_header Cache-Control "no-cache";
+        add_header X-Content-Type-Options "nosniff" always;
+        try_files $uri =404;
+
+        location ~ \.md$ {
+            types { }
+            default_type text/markdown;
+            charset utf-8;
+            charset_types text/markdown;
+            add_header Cache-Control "no-cache";
+            add_header X-Content-Type-Options "nosniff" always;
+            try_files $uri =404;
+        }
     }
 
     # Class fix for the two exact matches above (#1290 item 4). Without this,
@@ -273,6 +329,21 @@ server {
         return 404;
     }
 
+    # Markdown twins for Accept: text/markdown (see the maps at the top).
+    # `internal`: reachable only through the rewrite in `location /`, so the
+    # files never become a second public URL for each page.
+    location ^~ /_md/ {
+        internal;
+        types { }
+        default_type text/markdown;
+        charset utf-8;
+        charset_types text/markdown;
+        add_header Cache-Control "no-cache";
+        add_header Vary "Accept" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        try_files $uri =404;
+    }
+
   location / {
         add_header Cache-Control "no-cache";
 
@@ -309,6 +380,21 @@ server {
         add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
         add_header X-Content-Type-Options "nosniff" always;
         add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+
+        # Agent discovery (RFC 8288, RFC 9727 §3), on every HTML document so
+        # the homepage carries it whichever file answers. Registered relation
+        # types only. No service-desc: production keeps the OpenAPI map off.
+        add_header Link '</.well-known/api-catalog>; rel="api-catalog", <https://docs.gogocash.co/>; rel="service-doc", </llms.txt>; rel="describedby"; type="text/plain"' always;
+        # The same URL answers HTML or markdown by Accept, so caches must key
+        # on it.
+        add_header Vary "Accept" always;
+
+        # `rewrite … last` is one of the two safe uses of `if` in a location.
+        # An empty variant tests the root directory itself, which is not a
+        # regular file, so HTML requests fall straight through.
+        if (-f $document_root$markdown_variant) {
+            rewrite ^ $markdown_variant last;
+        }
 
         try_files $uri $uri/ $uri.html /index.html;
     }

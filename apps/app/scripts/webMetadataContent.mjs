@@ -10,6 +10,7 @@
  * `node` before `expo export`.
  */
 
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -23,6 +24,7 @@ import {
   MISSING_ORDERS_ROLE,
   PRIMARY_JOURNEY,
   PUBLIC_MARKDOWN_LINKS,
+  PUBLIC_PAGE_METADATA,
   RSS_FEED_ENTRIES,
   SYSTEM_STATUS_HREF,
   TERMS_DISCLOSURE,
@@ -44,10 +46,26 @@ function hostnameOf(siteUrl) {
   }
 }
 
-function robotsGroup(userAgent, allowPath, disallows) {
+/**
+ * contentsignals.org preferences for production. Search and AI answers may use
+ * the site (llms.txt and skills.md exist for exactly that), but not model
+ * training: a trained model would freeze cashback rates, which
+ * TERMS_DISCLOSURE says never to do.
+ */
+export const CONTENT_SIGNAL = "search=yes, ai-input=yes, ai-train=no";
+
+const CONTENT_SIGNAL_PREAMBLE = `# Content signals (https://contentsignals.org/) say how this content may be used.
+# search: building a search index and showing links and short excerpts.
+# ai-input: using the content as input to an AI answer, such as retrieval or grounding.
+# ai-train: training or fine-tuning AI models.
+# yes = allowed, no = not allowed.
+`;
+
+function robotsGroup(userAgent, allowPath, disallows, contentSignal) {
   return [
     `User-agent: ${userAgent}`,
     `Allow: ${allowPath}`,
+    ...(contentSignal ? [`Content-Signal: ${contentSignal}`] : []),
     ...disallows.map((webPath) => `Disallow: ${webPath}`),
   ].join("\n");
 }
@@ -152,9 +170,154 @@ export function buildRobotsTxt(siteUrl) {
   }
   const origin = normalizeSiteUrl(siteUrl);
   const docsSitemap = `${new URL(DOCS_HREF).origin}/sitemap.xml`;
-  const googlebot = robotsGroup("Googlebot", "/", ROBOTS_DISALLOW_PATHS);
-  const wildcard = robotsGroup("*", "/", ROBOTS_DISALLOW_PATHS);
-  return `${googlebot}\n\n${wildcard}\n\nSitemap: ${origin}/sitemap.xml\nSitemap: ${docsSitemap}\n`;
+  const googlebot = robotsGroup(
+    "Googlebot",
+    "/",
+    ROBOTS_DISALLOW_PATHS,
+    CONTENT_SIGNAL,
+  );
+  const wildcard = robotsGroup("*", "/", ROBOTS_DISALLOW_PATHS, CONTENT_SIGNAL);
+  return `${CONTENT_SIGNAL_PREAMBLE}\n${googlebot}\n\n${wildcard}\n\nSitemap: ${origin}/sitemap.xml\nSitemap: ${docsSitemap}\n`;
+}
+
+/**
+ * RFC 9727 API catalog, served at /.well-known/api-catalog as
+ * application/linkset+json. Production keeps the OpenAPI document off on
+ * purpose (apps/api shouldExposeApiDocs: it maps the whole API), so there is
+ * no service-desc: the catalog lists the human docs and the health check.
+ */
+export function buildApiCatalog(_siteUrl, { apiUrl } = {}) {
+  if (!apiUrl) {
+    throw new Error("buildApiCatalog needs the build's API URL");
+  }
+  const api = normalizeSiteUrl(apiUrl);
+  const catalog = {
+    linkset: [
+      {
+        anchor: `${api}/`,
+        "service-doc": [{ href: DOCS_HREF, type: "text/html" }],
+        status: [{ href: `${api}/health`, type: "application/json" }],
+      },
+    ],
+  };
+  return `${JSON.stringify(catalog, null, 2)}\n`;
+}
+
+/** Agent Skills Discovery RFC v0.2.0 skill published from skills.md. */
+export const AGENT_SKILL_NAME = "gogocash-shopping";
+
+const AGENT_SKILL_DESCRIPTION =
+  "Shop with GoGoCash cashback in Thailand and Southeast Asia. Choose a shop, sign in, generate a tracking link, then open the tracked shop before checkout.";
+
+export function buildAgentSkillMarkdown(siteUrl) {
+  return `---\nname: ${AGENT_SKILL_NAME}\ndescription: ${AGENT_SKILL_DESCRIPTION}\n---\n\n${buildSkillsMarkdown(siteUrl)}`;
+}
+
+export function buildAgentSkillsIndex(siteUrl) {
+  const skill = buildAgentSkillMarkdown(siteUrl);
+  const index = {
+    $schema: "https://schemas.agentskills.io/discovery/0.2.0/schema.json",
+    skills: [
+      {
+        name: AGENT_SKILL_NAME,
+        type: "skill-md",
+        description: AGENT_SKILL_DESCRIPTION,
+        url: absoluteRoute(
+          siteUrl,
+          `/.well-known/agent-skills/${AGENT_SKILL_NAME}/SKILL.md`,
+        ),
+        // Over the exact bytes served, so it must be computed, never typed in.
+        digest: `sha256:${createHash("sha256").update(skill, "utf8").digest("hex")}`,
+      },
+    ],
+  };
+  return `${JSON.stringify(index, null, 2)}\n`;
+}
+
+/**
+ * Auth.md, self-contained. GoGoCash publishes no authorization-server
+ * metadata and issues no agent credentials, so this states the real model and
+ * links no registration endpoint for an agent to call.
+ */
+export function buildAuthMarkdown(siteUrl) {
+  const link = (pathOrHref, label) => markdownLink(siteUrl, pathOrHref, label);
+  return `# GoGoCash auth.md
+
+## Audience
+
+AI agents, assistants and developer tools that browse GoGoCash or help a GoGoCash member shop with cashback.
+
+## Registration
+
+There is no agent registration. GoGoCash has no registration or provisioning endpoint for agents, and it does not issue agent keys, client credentials or agent accounts.
+
+## Supported methods
+
+- **Public access, no credentials.** The public pages and agent resources need no sign-in: ${link("/shops", "Shops")}, ${link("/brand", "Brands")}, ${link("/llms.txt", "llms.txt")}, ${link("/sitemap.md", "Markdown sitemap")}, ${link("/skills.md", "skills.md")} and the ${link("/.well-known/api-catalog", "API catalog")}.
+- **Member sign-in, by the member.** Tracking links, the wallet, withdrawals and Missing Orders belong to a member account. The member signs in themselves on ${link("/login", "gogocash.co")} or in the GoGoCash app. ${PRIMARY_JOURNEY}
+
+## Credential use
+
+- Never ask a member for their password, one-time codes or session tokens, and never sign in for them.
+- GoGoCash session tokens belong to the member's own browser or app session. They are not agent credentials, so do not copy them into an agent or reuse them elsewhere.
+- Where page tools appear on the website, the member confirms tracking themselves. See ${link("/skills.md", "skills.md")}.
+
+${TERMS_DISCLOSURE}
+
+## Contact
+
+Questions about agent or partner access: ${link(BUSINESS_INQUIRIES_HREF, "info@gogocash.co")}.
+`;
+}
+
+/**
+ * Markdown twin of a crawlable page, for `Accept: text/markdown` requests
+ * (nginx maps `/` and one-segment paths to these files). Nested paths are not
+ * mapped, so they are rejected here rather than generated and never served.
+ */
+export function pageMarkdownFileName(webPath) {
+  if (webPath === "/") {
+    return "_md/index.md";
+  }
+  if (!/^\/[a-z0-9-]+$/.test(webPath)) {
+    throw new Error(
+      `Markdown twins cover "/" and one-segment paths only, got ${JSON.stringify(webPath)}`,
+    );
+  }
+  return `_md${webPath}.md`;
+}
+
+export function buildPageMarkdown(siteUrl, webPath) {
+  const meta = PUBLIC_PAGE_METADATA[webPath];
+  if (!meta) {
+    throw new Error(`No page metadata for ${JSON.stringify(webPath)}`);
+  }
+  const publicItems = PUBLIC_MARKDOWN_LINKS.map(
+    (item) => `- ${markdownLink(siteUrl, item.path, item.label)}`,
+  ).join("\n");
+  const agentItems = AGENT_RESOURCE_LINKS.map(
+    (item) => `- ${markdownLink(siteUrl, item.path, item.label)}`,
+  ).join("\n");
+  return `# ${meta.title}
+
+${meta.description}
+
+Page: ${absoluteRoute(siteUrl, webPath)}
+
+This is the Markdown version of the page for agents. The page renders its full content in the browser, so open it for current details.
+
+${PRIMARY_JOURNEY} ${GOLINK_ROLE} ${MISSING_ORDERS_ROLE}
+
+${TERMS_DISCLOSURE}
+
+## Public pages
+
+${publicItems}
+
+## Agent resources
+
+${agentItems}
+`;
 }
 
 export function buildSitemapMarkdown(siteUrl) {
@@ -313,11 +476,27 @@ ${items}
 `;
 }
 
+// Each build is called as build(siteUrl, { apiUrl }). Builders whose second
+// parameter means something else (buildRssXml's entries) are wrapped.
 export const GENERATED_WEB_METADATA_FILES = Object.freeze([
-  { name: "sitemap.xml", build: buildSitemapXml },
-  { name: "robots.txt", build: buildRobotsTxt },
-  { name: "sitemap.md", build: buildSitemapMarkdown },
-  { name: "llms.txt", build: buildLlmsTxt },
-  { name: "skills.md", build: buildSkillsMarkdown },
-  { name: "rss.xml", build: buildRssXml },
+  { name: "sitemap.xml", build: (siteUrl) => buildSitemapXml(siteUrl) },
+  { name: "robots.txt", build: (siteUrl) => buildRobotsTxt(siteUrl) },
+  { name: "sitemap.md", build: (siteUrl) => buildSitemapMarkdown(siteUrl) },
+  { name: "llms.txt", build: (siteUrl) => buildLlmsTxt(siteUrl) },
+  { name: "skills.md", build: (siteUrl) => buildSkillsMarkdown(siteUrl) },
+  { name: "rss.xml", build: (siteUrl) => buildRssXml(siteUrl) },
+  { name: "auth.md", build: (siteUrl) => buildAuthMarkdown(siteUrl) },
+  { name: ".well-known/api-catalog", build: buildApiCatalog },
+  {
+    name: `.well-known/agent-skills/${AGENT_SKILL_NAME}/SKILL.md`,
+    build: (siteUrl) => buildAgentSkillMarkdown(siteUrl),
+  },
+  {
+    name: ".well-known/agent-skills/index.json",
+    build: (siteUrl) => buildAgentSkillsIndex(siteUrl),
+  },
+  ...XML_SITEMAP_PATHS.map((webPath) => ({
+    name: pageMarkdownFileName(webPath),
+    build: (siteUrl) => buildPageMarkdown(siteUrl, webPath),
+  })),
 ]);

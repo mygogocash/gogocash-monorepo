@@ -21,6 +21,10 @@ const publicDir = path.join(mobileRoot, "public");
 // override via EXPO_PUBLIC_FRONTEND_URL.
 const fallbackSiteUrl = "https://gogocash.co";
 const siteUrl = process.env.EXPO_PUBLIC_FRONTEND_URL || fallbackSiteUrl;
+// The API catalog names this build's API. Hosted builds always set it
+// (assertWebExportEnv above); the fallback only serves local exports.
+const fallbackApiUrl = "https://api.gogocash.co";
+const apiUrl = process.env.EXPO_PUBLIC_API_URL || fallbackApiUrl;
 
 // EVERY FILE WRITTEN BELOW IS GITIGNORED (see .gitignore "Generated web
 // metadata"). They are environment-specific build outputs: their content
@@ -30,7 +34,9 @@ const siteUrl = process.env.EXPO_PUBLIC_FRONTEND_URL || fallbackSiteUrl;
 // generators in web-metadata-content.test.ts instead.
 fs.mkdirSync(publicDir, { recursive: true });
 for (const file of GENERATED_WEB_METADATA_FILES) {
-  fs.writeFileSync(path.join(publicDir, file.name), file.build(siteUrl));
+  const target = path.join(publicDir, file.name);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(target, file.build(siteUrl, { apiUrl }));
 }
 // Cross-environment build-reuse guard (#646). public/ is copied verbatim into
 // the export output, so this ships alongside the bundle and lets

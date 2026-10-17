@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,14 +15,22 @@ import {
   SYSTEM_STATUS_HREF,
 } from "../../scripts/webPublicContent.mjs";
 import {
+  AGENT_SKILL_NAME,
   assertPublicXmlSitemapAllowlist,
+  buildAgentSkillMarkdown,
+  buildAgentSkillsIndex,
+  buildApiCatalog,
+  buildAuthMarkdown,
   buildLlmsTxt,
+  buildPageMarkdown,
   buildRobotsTxt,
   buildRssXml,
   buildSitemapMarkdown,
   buildSitemapXml,
   buildSkillsMarkdown,
+  CONTENT_SIGNAL,
   GENERATED_WEB_METADATA_FILES,
+  pageMarkdownFileName,
 } from "../../scripts/webMetadataContent.mjs";
 
 /**
@@ -223,6 +232,22 @@ describe("generated agent resources", () => {
     }
   });
 
+  // contentsignals.org: search and AI answers may use the site (llms.txt and
+  // skills.md exist for exactly that), but no model training. A trained model
+  // would freeze cashback rates, which TERMS_DISCLOSURE says never to do.
+  it("production robots.txt declares content signals in both groups", () => {
+    expect(CONTENT_SIGNAL).toBe("search=yes, ai-input=yes, ai-train=no");
+    const robots = buildRobotsTxt("https://gogocash.co");
+    expect(robots).toContain(
+      "User-agent: Googlebot\nAllow: /\nContent-Signal: search=yes, ai-input=yes, ai-train=no\n",
+    );
+    expect(robots).toContain(
+      "User-agent: *\nAllow: /\nContent-Signal: search=yes, ai-input=yes, ai-train=no\n",
+    );
+    expect(robots.match(/^Content-Signal: /gm)).toHaveLength(2);
+    expect(robots).toContain("https://contentsignals.org/");
+  });
+
   it("non-production robots.txt blocks Googlebot and does not advertise a sitemap", () => {
     for (const siteUrl of [
       "https://preview.gogocash.co",
@@ -262,12 +287,31 @@ describe("generated agent resources", () => {
       "llms.txt",
       "skills.md",
       "rss.xml",
+      "auth.md",
+      ".well-known/api-catalog",
+      `.well-known/agent-skills/${AGENT_SKILL_NAME}/SKILL.md`,
+      ".well-known/agent-skills/index.json",
+      ...XML_SITEMAP_PATHS.map(pageMarkdownFileName),
     ]);
     expect(generateSource).toContain("GENERATED_WEB_METADATA_FILES");
-    expect(generateSource).toContain("file.build(siteUrl)");
+    expect(generateSource).toContain("file.build(siteUrl, { apiUrl })");
+    // Nested outputs (.well-known/…, _md/…) need their directory first.
+    expect(generateSource).toContain("path.dirname(target)");
+    const ignored = gitignore
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.startsWith("apps/app/public/"));
     for (const file of GENERATED_WEB_METADATA_FILES) {
-      expect(gitignore).toContain(`apps/app/public/${file.name}`);
+      const target = `apps/app/public/${file.name}`;
+      const covered = ignored.some(
+        (entry) =>
+          entry === target || (entry.endsWith("/") && target.startsWith(entry)),
+      );
+      expect({ target, covered }).toEqual({ target, covered: true });
     }
+    // The committed deep-link files live in the same directory and must stay
+    // tracked, so .well-known/ itself is never ignored wholesale.
+    expect(ignored).not.toContain("apps/app/public/.well-known/");
   });
 
   it("reuses the current footer docs and support destinations", () => {
@@ -336,6 +380,144 @@ describe("generated agent resources", () => {
     expect(skills).toContain("EXPO_PUBLIC_ENABLE_WEBMCP");
     expect(skills).not.toMatch(/production agent tools are enabled/i);
     expect(skills).not.toContain("/agent/v1/gototrack");
+  });
+});
+
+describe("agent discovery documents", () => {
+  const site = "https://gogocash.co";
+  const api = "https://api.gogocash.co";
+
+  // RFC 9727. Production keeps the OpenAPI document off on purpose
+  // (shouldExposeApiDocs: it maps the whole API), so the catalog lists the
+  // human docs and the health check and has no service-desc.
+  it("API catalog > lists the API with its docs and health check, never the OpenAPI map", () => {
+    const catalog = JSON.parse(buildApiCatalog(site, { apiUrl: api }));
+    expect(catalog).toEqual({
+      linkset: [
+        {
+          anchor: "https://api.gogocash.co/",
+          "service-doc": [{ href: DOCS_HREF, type: "text/html" }],
+          status: [
+            { href: "https://api.gogocash.co/health", type: "application/json" },
+          ],
+        },
+      ],
+    });
+    expect(buildApiCatalog(site, { apiUrl: api })).not.toContain("service-desc");
+  });
+
+  it("API catalog > follows the build's API host and tolerates a trailing slash", () => {
+    const catalog = JSON.parse(
+      buildApiCatalog("https://preview.gogocash.co", {
+        apiUrl: "https://api-preview.gogocash.co/",
+      }),
+    );
+    expect(catalog.linkset[0].anchor).toBe("https://api-preview.gogocash.co/");
+    expect(catalog.linkset[0].status[0].href).toBe(
+      "https://api-preview.gogocash.co/health",
+    );
+  });
+
+  // Agent Skills Discovery RFC v0.2.0: the digest is over the exact bytes the
+  // index points at, so a stale digest is the failure that matters.
+  it("agent skills index > points at the published SKILL.md with its sha256 digest", () => {
+    const index = JSON.parse(buildAgentSkillsIndex(site));
+    const skill = buildAgentSkillMarkdown(site);
+    expect(index.$schema).toBe(
+      "https://schemas.agentskills.io/discovery/0.2.0/schema.json",
+    );
+    expect(index.skills).toHaveLength(1);
+    const [entry] = index.skills;
+    expect(entry.name).toBe(AGENT_SKILL_NAME);
+    expect(entry.name).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
+    expect(entry.type).toBe("skill-md");
+    expect(entry.description.length).toBeGreaterThan(20);
+    expect(entry.url).toBe(
+      `https://gogocash.co/.well-known/agent-skills/${AGENT_SKILL_NAME}/SKILL.md`,
+    );
+    expect(entry.digest).toBe(
+      `sha256:${createHash("sha256").update(skill, "utf8").digest("hex")}`,
+    );
+  });
+
+  it("agent skill > SKILL.md carries name and description frontmatter over the public skills guidance", () => {
+    const skill = buildAgentSkillMarkdown(site);
+    const index = JSON.parse(buildAgentSkillsIndex(site));
+    expect(skill.startsWith(`---\nname: ${AGENT_SKILL_NAME}\ndescription: `)).toBe(
+      true,
+    );
+    expect(skill).toContain(`description: ${index.skills[0].description}\n---\n`);
+    expect(skill).toContain(buildSkillsMarkdown(site));
+  });
+
+  // Auth.md without OAuth metadata: the document must stand alone and be
+  // truthful. GoGoCash has no agent registration and issues no agent
+  // credentials, so it says exactly that and links no registration endpoint.
+  it("auth.md > is a self-contained statement that agents get no credentials and members sign in themselves", () => {
+    const auth = buildAuthMarkdown(site);
+    expect(auth.startsWith("# GoGoCash auth.md\n")).toBe(true);
+    expect(auth).toContain("## Audience");
+    expect(auth).toContain("## Registration");
+    expect(auth).toContain("no agent registration");
+    expect(auth).toContain("## Supported methods");
+    expect(auth).toContain("## Credential use");
+    // Public discovery needs no credentials.
+    expect(auth).toContain("[llms.txt](https://gogocash.co/llms.txt)");
+    expect(auth).toContain(
+      "[API catalog](https://gogocash.co/.well-known/api-catalog)",
+    );
+    expect(auth).toContain("[Shops](https://gogocash.co/shops)");
+    // Members authenticate themselves; agents never handle their secrets.
+    expect(auth).toContain("signs in themselves");
+    expect(auth).toMatch(/never ask a member for their password, one-time codes/i);
+    expect(auth).toContain("[skills.md](https://gogocash.co/skills.md)");
+    expect(auth).toContain("mailto:info@gogocash.co");
+    // Nothing that would invite an agent to POST a registration request.
+    expect(auth).not.toMatch(/register_uri|\/agent\/auth|client_id|oauth/i);
+    for (const retired of RETIRED_OR_UNSUPPORTED) {
+      expect({ retired, found: auth.includes(retired) }).toEqual({
+        retired,
+        found: false,
+      });
+    }
+  });
+
+  it("page markdown > every crawlable page has a markdown twin named after its path", () => {
+    expect(XML_SITEMAP_PATHS.map(pageMarkdownFileName)).toEqual([
+      "_md/index.md",
+      "_md/brand.md",
+      "_md/category.md",
+      "_md/shops.md",
+      "_md/discover.md",
+      "_md/quest.md",
+      "_md/golink.md",
+      "_md/legal.md",
+      "_md/privacy-notice.md",
+      "_md/terms-of-service.md",
+    ]);
+  });
+
+  it("page markdown > states the page's own title, description and canonical URL", () => {
+    const shops = buildPageMarkdown(site, "/shops");
+    expect(shops.startsWith("# Cashback Shops — Shopee, Lazada, Agoda | GoGoCash\n")).toBe(
+      true,
+    );
+    expect(shops).toContain("Browse every shop paying cashback through GoGoCash.");
+    expect(shops).toContain("https://gogocash.co/shops");
+    expect(shops).toContain("[llms.txt](https://gogocash.co/llms.txt)");
+    const home = buildPageMarkdown(site, "/");
+    expect(home.startsWith("# GoGoCash — Earn Cashback on Every Spend\n")).toBe(true);
+    expect(home).toContain("https://gogocash.co/");
+    for (const webPath of XML_SITEMAP_PATHS) {
+      const markdown = buildPageMarkdown(site, webPath);
+      for (const retired of RETIRED_OR_UNSUPPORTED) {
+        expect({ webPath, retired, found: markdown.includes(retired) }).toEqual({
+          webPath,
+          retired,
+          found: false,
+        });
+      }
+    }
   });
 });
 

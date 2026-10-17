@@ -53,6 +53,13 @@ apps/app/public/sitemap.md
 apps/app/public/llms.txt
 apps/app/public/skills.md
 apps/app/public/rss.xml
+apps/app/public/auth.md
+# Agent discovery documents and per-page markdown twins. Never ignore
+# public/.well-known/ itself: the deep-link association files there are
+# committed.
+apps/app/public/.well-known/api-catalog
+apps/app/public/.well-known/agent-skills/
+apps/app/public/_md/
 
 # Editor/tool backup copies. `packages/contracts/src/offer-display-tags.ts.bak`
 # reached main this way — swept in by the Phase 4 shared-packages migration
