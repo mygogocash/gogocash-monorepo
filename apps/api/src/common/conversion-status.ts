@@ -148,6 +148,32 @@ export const RELEASABLE_QUARANTINE_ORIGINAL_STATUSES = [
   'pending',
 ] as const;
 
+/**
+ * Quarantine reasons an operator may release after review (#1874, SEC-9).
+ *
+ * `unmatched_attribution` is a missing click record. `predates_mint` and
+ * `unconfirmed_first_approval` are postback-trust holds; Optimise and
+ * Accesstrade have no authoritative pull to confirm them, so review is the
+ * only way out. Other reasons (`amount_out_of_range`, a forged quest-reward
+ * name, activation mismatches) guard different threats and stay excluded.
+ *
+ * Literals rather than imports from involve/: admin mirrors this list in
+ * apps/admin/src/lib/conversionStatus.ts, and a spec pins each entry to the
+ * constant the ingest writes.
+ */
+export const RELEASABLE_QUARANTINE_REASONS = [
+  'unmatched_attribution',
+  'predates_mint',
+  'unconfirmed_first_approval',
+] as const;
+
+export function isReleasableQuarantineReason(reason: unknown): boolean {
+  return (
+    typeof reason === 'string' &&
+    (RELEASABLE_QUARANTINE_REASONS as readonly string[]).includes(reason)
+  );
+}
+
 export type ReleasableQuarantineOriginalStatus =
   (typeof RELEASABLE_QUARANTINE_ORIGINAL_STATUSES)[number];
 

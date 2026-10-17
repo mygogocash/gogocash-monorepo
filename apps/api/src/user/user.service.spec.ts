@@ -149,6 +149,36 @@ describe('UserService', () => {
     });
   });
 
+  describe('incrementSessionVersion', () => {
+    it('given sign out everywhere > then the version bump and the revocation time land in one atomic write (SEC-7)', async () => {
+      // Firebase ID tokens carry no session_version, so the revocation TIME is
+      // what lets the guard refuse a Firebase login that predates it. Writing
+      // it separately would leave a window where the version moved but the
+      // Firebase half of the revocation had not.
+      const revokedAt = new Date('2026-10-17T03:00:00.000Z');
+      findByIdAndUpdate.mockReturnValue({
+        lean: () => ({
+          exec: () => Promise.resolve({ session_version: 2 }),
+        }),
+      });
+      const id = new Types.ObjectId();
+
+      await expect(
+        service.incrementSessionVersion(id, revokedAt),
+      ).resolves.toBe(2);
+
+      expect(findByIdAndUpdate).toHaveBeenCalledTimes(1);
+      expect(findByIdAndUpdate).toHaveBeenCalledWith(
+        id,
+        {
+          $inc: { session_version: 1 },
+          $set: { sessions_revoked_at: revokedAt },
+        },
+        expect.objectContaining({ returnDocument: 'after' }),
+      );
+    });
+  });
+
   describe('claimVerifiedEmail', () => {
     const id = new Types.ObjectId();
     const email = 'member@gogocash.co';

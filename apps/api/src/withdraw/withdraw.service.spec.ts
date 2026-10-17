@@ -5578,6 +5578,64 @@ describe('WithdrawService', () => {
       // Fee only: 100 - 30% = 70. Must NOT be capped to max_cap 50.
       expect(result.netAmount).toBe(70);
     });
+
+    /*
+     * SEC-9 — an undated row used to read as pre-disclosure and escape Max
+     * cap. It now falls back to when we first stored it.
+     */
+    const undatedBalance = async (createdAt: Date | undefined) => {
+      const userDoc = { _id: new Types.ObjectId(VALID_USER_ID) };
+      mocks.userModel.findOne.mockResolvedValue(userDoc);
+      mocks.feeRateModel.findOne.mockReturnValue(
+        queryResult({ system: 30, max_cap: 1000 }),
+      );
+      mocks.conversionModel.aggregate.mockResolvedValue([
+        {
+          currency: 'USD',
+          payout: 100,
+          offer_name: 'Shopee',
+          max_cap: 50,
+          ...(createdAt ? { createdAt } : {}),
+        },
+      ]);
+      mocks.withdrawModel.find.mockReturnValue({
+        lean: jest.fn().mockResolvedValue([]),
+      });
+      jest
+        .spyOn(mocks.service, 'convertCurrencyThb')
+        .mockImplementation(async (_currency, amount) => ({
+          amount: amount * 35,
+          exchangeRate: 35,
+        }));
+      jest.spyOn(mocks.service, 'checkWithdrawMyCashback').mockResolvedValue({
+        availableTHB: 0,
+        availableUSD: 0,
+        conversionIdMyCashback: [],
+        totalMyCashbackTHB: 0,
+        totalMyCashbackUSD: 0,
+        withdrawnTHB: 0,
+        withdrawnUSD: 0,
+        pendingTHB: 0,
+        pendingUSD: 0,
+      });
+      return (await mocks.service.checkWithdraw(VALID_USER_ID)).netAmount;
+    };
+
+    it('checkWithdraw > given an undated conversion first stored after the cutoff > then Max cap applies (SEC-9)', async () => {
+      await expect(
+        undatedBalance(new Date('2026-10-01T00:00:00.000Z')),
+      ).resolves.toBe(50);
+    });
+
+    it('checkWithdraw > given an undated conversion with no stored time either > then Max cap applies (SEC-9)', async () => {
+      await expect(undatedBalance(undefined)).resolves.toBe(50);
+    });
+
+    it('checkWithdraw > given an undated legacy conversion stored before the cutoff > then it stays fee-only', async () => {
+      await expect(
+        undatedBalance(new Date('2026-06-01T00:00:00.000Z')),
+      ).resolves.toBe(70);
+    });
   });
 
   describe('checkWithdraw2 on-chain reconciliation', () => {

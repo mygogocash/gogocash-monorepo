@@ -154,6 +154,7 @@ import {
 } from './conversion-offer-identity.util';
 import {
   cappedConversionNet,
+  conversionCapTimeExpression,
   effectiveMaxCap,
   resolveMaxCapEnforceFrom,
 } from './withdraw-conversion-cap';
@@ -1780,6 +1781,7 @@ export class WithdrawService {
           offer_name?: string;
           max_cap?: number;
           datetime_conversion?: Date | string | null;
+          createdAt?: Date | string | null;
           conversion_id?: string | number | null;
           [key: string]: unknown;
         }>([
@@ -1870,6 +1872,8 @@ export class WithdrawService {
             typeof item.max_cap === 'number' ? item.max_cap : fee.max_cap;
           const maxCap = effectiveMaxCap({
             datetimeConversion: item.datetime_conversion,
+            // SEC-9: an undated row is judged by when we first stored it.
+            firstStoredAt: item.createdAt,
             cutoff: maxCapEnforceFrom,
             offerMaxCap: configuredCap,
             feeMaxCap: fee.max_cap,
@@ -2340,10 +2344,9 @@ export class WithdrawService {
                           },
                         ],
                       },
-                      // #998: missing datetime → epoch → pre-cutoff (fee only).
-                      conversionAt: {
-                        $ifNull: ['$datetime_conversion', new Date(0)],
-                      },
+                      // #998 + SEC-9: the same time effectiveMaxCap judges —
+                      // purchase time, else first stored, else capped.
+                      conversionAt: conversionCapTimeExpression(),
                     },
                     in: {
                       $cond: [

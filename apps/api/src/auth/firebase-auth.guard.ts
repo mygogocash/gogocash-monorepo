@@ -11,6 +11,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { User } from 'src/user/schemas/user.schema';
 import { verifyFirebaseIdToken } from './firebase-admin.provider';
+import { firebaseLoginPredatesRevocation } from './firebase-session-revocation';
 import { firebaseSocialIdentityField } from './social-link-policy';
 
 type CachedDecode = { sub: string; firebaseId: string; expiresAt: number };
@@ -226,12 +227,15 @@ export class FirebaseAuthGuard implements CanActivate {
       }
 
       const decoded = await verifyFirebaseIdToken(token);
-      // Email fallback only for VERIFIED emails (mirrors signInFirebase):
-      // an unverified-email token carrying someone else's address must never
-      // resolve to that victim's account.
+      // Email fallback only when BOTH sides proved the address. The token
+      // must carry `email_verified`, so an unverified token holding someone
+      // else's address never resolves to that victim's account. The stored row
+      // must carry it too (SEC-4): an account registered through an unverified
+      // Firebase password sign-up holds an address nobody proved, and the real
+      // owner's verified token must not land in it.
       const emailFallback =
         decoded.email && decoded.email_verified === true
-          ? [{ email: decoded.email }]
+          ? [{ email: decoded.email, email_verified: true }]
           : [];
       // A Google/Facebook identity linked from Profile is stored in its own
       // field (`id_firebase` is single-valued), so without this the member could
@@ -258,6 +262,7 @@ export class FirebaseAuthGuard implements CanActivate {
             id_google: 1,
             id_facebook: 1,
             disabled: 1,
+            sessions_revoked_at: 1,
           },
         )
         .lean();
@@ -272,6 +277,17 @@ export class FirebaseAuthGuard implements CanActivate {
       // turns it into the generic session copy.
       if ((user as { disabled?: unknown }).disabled === true) {
         throw new UnauthorizedException('Account is disabled');
+      }
+      // SEC-7: Path 1's session_version check, for a token that has no
+      // version. Same lookup, so no extra query; a cached token keeps working
+      // for at most the 60s cache TTL, the same window Path 1 has.
+      if (
+        firebaseLoginPredatesRevocation(
+          decoded.auth_time,
+          (user as { sessions_revoked_at?: unknown }).sessions_revoked_at,
+        )
+      ) {
+        throw new UnauthorizedException('Firebase login predates sign out');
       }
       // On a linked-social match the stored uid SHOULD differ — that is the
       // whole point of the extra field — so only the email-fallback case is

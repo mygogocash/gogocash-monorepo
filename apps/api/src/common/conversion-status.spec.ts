@@ -5,8 +5,17 @@ import {
   canonicalConversionStatus,
   foldPaidToApproved,
   isReleasableOriginalConversionStatus,
+  isReleasableQuarantineReason,
   RELEASABLE_QUARANTINE_ORIGINAL_STATUSES,
+  RELEASABLE_QUARANTINE_REASONS,
 } from './conversion-status';
+import {
+  FORGED_QUEST_REWARD_NAME_REASON,
+  OUT_OF_RANGE_AMOUNT_QUARANTINE_REASON,
+  PREDATES_MINT_REASON,
+  UNCONFIRMED_FIRST_APPROVAL_REASON,
+  UNMATCHED_ATTRIBUTION_REASON,
+} from 'src/involve/postback-attribution';
 
 describe('foldPaidToApproved', () => {
   it('given paid > then returns approved', () => {
@@ -239,5 +248,28 @@ describe('isReleasableOriginalConversionStatus (#1874 release allowlist)', () =>
     undefined,
   ])('refuses %p rather than passing it through', (status) => {
     expect(isReleasableOriginalConversionStatus(status)).toBe(false);
+  });
+});
+
+describe('RELEASABLE_QUARANTINE_REASONS (#1874, SEC-9)', () => {
+  it('names exactly the reasons the ingest writes for reviewable holds', () => {
+    // Literals here, constants there: this pins them together so a renamed
+    // reason cannot silently drop out of the release path.
+    expect([...RELEASABLE_QUARANTINE_REASONS]).toEqual([
+      UNMATCHED_ATTRIBUTION_REASON,
+      PREDATES_MINT_REASON,
+      UNCONFIRMED_FIRST_APPROVAL_REASON,
+    ]);
+  });
+
+  it.each([
+    OUT_OF_RANGE_AMOUNT_QUARANTINE_REASON,
+    FORGED_QUEST_REWARD_NAME_REASON,
+    'activation_user_mismatch',
+    '',
+    null,
+    undefined,
+  ])('refuses %p — those holds guard a different threat', (reason) => {
+    expect(isReleasableQuarantineReason(reason)).toBe(false);
   });
 });

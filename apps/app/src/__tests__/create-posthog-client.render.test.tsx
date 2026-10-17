@@ -101,9 +101,8 @@ describe("createPostHogClient (native)", () => {
     }));
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     vi.resetModules();
-    const { createPostHogClient, noOpPostHogClient } = await import(
-      "@mobile/analytics/createPostHogClient.native"
-    );
+    const { createPostHogClient, noOpPostHogClient } =
+      await import("@mobile/analytics/createPostHogClient.native");
 
     const client = createPostHogClient(
       { posthogKey: "phc_test_key" },
@@ -137,7 +136,8 @@ describe("createPostHogClient (native)", () => {
   });
 
   it("given no key configured > then returns the shared no-op client", async () => {
-    const { createPostHogClient, noOpPostHogClient } = await loadNativeFactory();
+    const { createPostHogClient, noOpPostHogClient } =
+      await loadNativeFactory();
 
     expect(createPostHogClient(null)).toBe(noOpPostHogClient);
     expect(createPostHogClient({ posthogKey: "" })).toBe(noOpPostHogClient);
@@ -182,9 +182,8 @@ describe("createPostHogClient (native)", () => {
   it("given consent is withdrawn > then tears down with reset→optOut→shutdown and never flush", async () => {
     const { createPostHogClient, noOpPostHogClient, PostHog } =
       await loadNativeFactory();
-    const { getRegisteredAnalyticsAdapter } = await import(
-      "@mobile/analytics/adapters"
-    );
+    const { getRegisteredAnalyticsAdapter } =
+      await import("@mobile/analytics/adapters");
 
     const live = createPostHogClient(
       { posthogKey: "phc_stub", posthogHost: "https://ph.example" },
@@ -387,12 +386,47 @@ describe("createPostHogClient (web / posthog-js)", () => {
     });
   });
 
+  it("before_send > strips the referrer's user id and auth params from every URL property", async () => {
+    // Invite links land as `/?referral_id=<userId>`. Autocapture, $pageleave
+    // and heatmaps attach the full page URL, so the inviter's id reached
+    // PostHog (and stuck in $initial_* person props) — the native Observe
+    // filter (#2248) already drops it; the web client did not.
+    const { createPostHogClient, posthog } = await loadWebFactory();
+    createPostHogClient(
+      { posthogKey: "phc_web" },
+      { analyticsConsentGranted: true },
+    );
+    const options = posthog.__getState().options as {
+      before_send?: (event: Record<string, unknown>) => any;
+    };
+
+    const sent = options.before_send?.({
+      event: "$pageview",
+      properties: {
+        $current_url:
+          "https://app.gogocash.co/?referral_id=64f0c0ffee&utm_source=line",
+        $referrer: "https://liff.line.me/x?code=abc&state=xyz",
+        $set_once: {
+          $initial_current_url:
+            "https://app.gogocash.co/?referral_id=64f0c0ffee",
+        },
+      },
+    });
+
+    expect(sent.properties.$current_url).toBe(
+      "https://app.gogocash.co/?utm_source=line",
+    );
+    expect(sent.properties.$referrer).toBe("https://liff.line.me/x");
+    expect(sent.properties.$set_once.$initial_current_url).toBe(
+      "https://app.gogocash.co/",
+    );
+  });
+
   it("given consent withdrawn > then opts out without flush", async () => {
     const { createPostHogClient, noOpPostHogClient, posthog } =
       await loadWebFactory();
-    const { getRegisteredAnalyticsAdapter } = await import(
-      "@mobile/analytics/adapters"
-    );
+    const { getRegisteredAnalyticsAdapter } =
+      await import("@mobile/analytics/adapters");
 
     createPostHogClient(
       { posthogKey: "phc_web" },
@@ -427,7 +461,9 @@ describe("createPostHogClient (web / posthog-js)", () => {
       { analyticsConsentGranted: false },
     );
     expect(
-      posthog.__getState().calls.some((call) => call.method === "onFeatureFlags"),
+      posthog
+        .__getState()
+        .calls.some((call) => call.method === "onFeatureFlags"),
     ).toBe(false);
 
     posthogAnalytics.setConsent(true);

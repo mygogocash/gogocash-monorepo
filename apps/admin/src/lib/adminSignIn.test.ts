@@ -4,7 +4,11 @@ import {
   __resetAdminSessionForTests,
   hasFreshAccessToken,
 } from "./adminSession";
-import { ADMIN_ACCESS_TTL_SECONDS, signInAdmin } from "./adminSignIn";
+import {
+  ADMIN_ACCESS_TTL_SECONDS,
+  ADMIN_SIGNIN_RATE_LIMITED,
+  signInAdmin,
+} from "./adminSignIn";
 
 const creds = { email: "a@b.co", password: "pw", rememberMe: true };
 
@@ -46,6 +50,26 @@ describe("BFF mode (flag off)", () => {
         directLogin: vi.fn(),
       }),
     ).resolves.toEqual({ ok: false, error: "Invalid email or password" });
+  });
+
+  // FE-1: a 429 used to read as "Invalid email or password", so operators kept
+  // retrying into the backoff. Say what happened instead.
+  it("maps a rate-limited sign-in to a wait-and-retry message", async () => {
+    const nextAuthSignIn = vi
+      .fn()
+      .mockResolvedValue({ error: ADMIN_SIGNIN_RATE_LIMITED });
+    await expect(
+      signInAdmin({
+        ...creds,
+        directApi: false,
+        nextAuthSignIn,
+        directLogin: vi.fn(),
+      }),
+    ).resolves.toEqual({
+      ok: false,
+      error:
+        "Too many sign-in attempts. Please wait a few minutes and try again.",
+    });
   });
 
   it("treats an undefined result as failure", async () => {

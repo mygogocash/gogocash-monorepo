@@ -29,6 +29,7 @@ import { AuthAdminGuard } from './jwt-auth-admin.guard';
 import { AdminController } from './admin.controller';
 import { AdminService } from './admin.service';
 import { UserAdminService } from './user-admin/user-admin-service';
+import { AdminLoginLockout } from './user-admin/admin-login-lockout';
 import { AdminInviteService } from './admin-invite.service';
 import { ClosedBetaInviteService } from './closed-beta-invite.service';
 import { EmailModule } from 'src/email/email.module';
@@ -388,6 +389,7 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
     AdminService,
     AffiliateCatalogAdminService,
     UserAdminService,
+    AdminLoginLockout,
     AdminMyCashbackClaimService,
     AdminSessionService,
     AdminInviteService,

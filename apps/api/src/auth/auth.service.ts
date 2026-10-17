@@ -34,6 +34,7 @@ import {
   getSecondaryAdminAuth,
   verifyFirebaseIdToken,
 } from './firebase-admin.provider';
+import { firebaseLoginPredatesRevocation } from './firebase-session-revocation';
 import { JwtService } from '@nestjs/jwt';
 import * as crypto from 'crypto';
 import {
@@ -302,6 +303,11 @@ export class AuthService {
 
     try {
       const isPhoneSignIn = data.firebase?.sign_in_provider === 'phone';
+      // SEC-4: the token's email is ours to store only when Firebase says the
+      // signer proved the inbox. A password account can be created for any
+      // address without that proof.
+      const provenEmail =
+        data.email_verified === true && data.email ? data.email : undefined;
       // console.log('payload', data.id);
       let userExist = await this.userService.findOne({
         id_firebase: data.uid,
@@ -342,6 +348,21 @@ export class AuthService {
           throw new ForbiddenException(
             'This account is disabled. Contact support.',
           );
+        }
+        // SEC-7: a Firebase login that existed when the account signed out
+        // everywhere must not mint a fresh backend session. Checked before any
+        // write, so a refused exchange leaves the account untouched.
+        if (
+          firebaseLoginPredatesRevocation(
+            data.auth_time,
+            (userExist as { sessions_revoked_at?: unknown })
+              .sessions_revoked_at,
+          )
+        ) {
+          throw new UnauthorizedException({
+            code: 'SESSION_REVOKED',
+            message: 'Your session has ended. Please sign in again.',
+          });
         }
 
         // A verified phone is an additional sign-in method for an existing
@@ -389,7 +410,11 @@ export class AuthService {
         //     revocation;
         //   - only include the field when it actually changes, so a routine
         //     sign-in does not rewrite the doc.
-        const persistedEmail = verifiedPhoneUser?.email || data.email;
+        //
+        // SEC-4: a blank email is filled in only from a token that proves it.
+        // Otherwise an unverified password login would claim the address in
+        // the UNIQUE `email_1` index on its next sign-in.
+        const persistedEmail = verifiedPhoneUser?.email || provenEmail;
         const shouldMarkEmailVerified =
           data.email_verified === true &&
           Boolean(data.email) &&
@@ -398,7 +423,7 @@ export class AuthService {
 
         const user = await this.userService.update(verifiedPhoneUser._id, {
           ...(shouldMarkEmailVerified ? { email_verified: true } : {}),
-          email: verifiedPhoneUser?.email || data.email,
+          ...(persistedEmail ? { email: persistedEmail } : {}),
           username: verifiedPhoneUser?.username
             ? verifiedPhoneUser?.username
             : data?.twitter
@@ -475,7 +500,10 @@ export class AuthService {
             ? payload?.address
             : '',
         id_crossmint: '',
-        email: data.email,
+        // SEC-4: omitted, not blank, when unproven — `email_1` is UNIQUE sparse.
+        // A proven address is marked proven now: the guard's email fallback
+        // requires it, and a refresh-token client may never sign in again.
+        ...(provenEmail ? { email: provenEmail, email_verified: true } : {}),
         username: data?.twitter
           ? data.twitter.username
           : data?.name || data?.email?.split('@')[0],
@@ -1884,7 +1912,11 @@ export class AuthService {
    * process that holds a Firebase Admin credential. gogocash-api, which serves
    * sign-out-everywhere, holds none by design (the key is worker-only; see
    * `apps/api/.env.example`), so there this step is a logged no-op and the
-   * account's Firebase logins are not revoked.
+   * account's Firebase logins stay valid at Google.
+   *
+   * SEC-7: the API refuses them anyway. The same write stamps
+   * `sessions_revoked_at`, and both the guard and `signInFirebase` reject a
+   * Firebase login whose `auth_time` is older.
    */
   async revokeAllSessions(
     userId: string,
@@ -1899,7 +1931,12 @@ export class AuthService {
     // Atomic $inc, not read-then-write: two concurrent revocations must not
     // both land on the same version. A null return means no such account —
     // never create state for one.
-    const next = await this.userService.incrementSessionVersion(objectId);
+    // The same write records when (SEC-7), for Firebase logins, which carry
+    // no session_version: see firebase-session-revocation.ts.
+    const next = await this.userService.incrementSessionVersion(
+      objectId,
+      new Date(),
+    );
     if (next === null) {
       throw new UnauthorizedException('Invalid session');
     }

@@ -8,6 +8,19 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-10-17** — [auth-providers](./identity/auth-providers.md): SEC-4 —
+  `signInFirebase` stores `email` only from a verified token, and the guard's
+  email fallback needs a stored `email_verified: true`. SEC-7 — sign out
+  everywhere also ends Firebase logins (`sessions_revoked_at` vs `auth_time`).
+
+- **2026-10-17** — SEC-9 money-trust fixes.
+  [conversion-net](./ledger/conversion-net.md): an undated or unreadable
+  `datetime_conversion` is judged by the row's `createdAt`, and capped when
+  neither is readable (it used to count as pre-cutoff, so no Max cap).
+  [postback-pipeline](./ledger/postback-pipeline.md): postbacks dated before
+  the member's tracking link (`predates_mint`) and first-seen Involve approvals
+  (`unconfirmed_first_approval`) are held; both are admin-releasable.
+
 - **2026-10-16** — Retired `delivery/admin-native-session-review` along with
   the API's native admin session support. The `/admin/session/native/*`
   routes and every `ADMIN_NATIVE_*` flag are gone;

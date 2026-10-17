@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from 'crypto';
+import { isIP } from 'net';
 
 import {
   CanActivate,
@@ -53,9 +54,32 @@ export interface RateLimitOptions {
   authenticatedPrincipal?: {
     maxPerClient: number;
   };
+  /**
+   * For an unauthenticated route that names its target in the body (login:
+   * `email`), budget each (client, normalized subject) pair at `max` and keep
+   * a second per-client ceiling across all subjects. One client hammering an
+   * account then cannot spend another client's budget for that account, and
+   * rotating subjects from one client still stops at `maxPerClient`.
+   *
+   * A missing or non-string subject fails safe to the plain per-client `max`
+   * bucket. The subject is hashed before it reaches a key or a log line.
+   */
+  bodySubject?: {
+    field: string;
+    maxPerClient: number;
+  };
 }
 
 const DEFAULTS: RateLimitOptions = { windowMs: 60_000, max: 20 };
+
+/** Proves a request came from our admin server (FE-1). */
+const ADMIN_FORWARDER_HEADER = 'x-admin-forwarder';
+/** Client IP the admin server observed; trusted only with the header above. */
+const ADMIN_CLIENT_IP_HEADER = 'x-admin-client-ip';
+/** Longest subject value worth hashing; anything longer is not an email. */
+const MAX_SUBJECT_LENGTH = 320;
+/** Client keys that stand for many callers at once (see rateLimitClientKey). */
+const SHARED_CLIENT_KEYS = new Set(['edge-unverified', 'forwarded-unknown']);
 
 @Injectable()
 export class RateLimitGuard implements CanActivate {
@@ -87,6 +111,7 @@ export class RateLimitGuard implements CanActivate {
       headers?: Record<string, string | string[] | undefined>;
       socket?: { remoteAddress?: string };
       user?: { sub?: unknown };
+      body?: unknown;
     }>();
 
     const opts =
@@ -95,21 +120,23 @@ export class RateLimitGuard implements CanActivate {
         context.getHandler(),
       ) ?? DEFAULTS;
 
-    const header = (name: string): string | undefined => {
-      const v = req.headers?.[name];
-      return (Array.isArray(v) ? v[0] : v)?.toString();
-    };
     // Two independent dimensions, composed: `opts.key` groups distinct Express
     // routes into one shared budget (see RateLimitOptions.key), while
-    // `resolveClientKey` decides which client the budget belongs to.
+    // `rateLimitClientKey` decides which client the budget belongs to.
     const routeKey = opts.key || req.route?.path || context.getHandler().name;
-    const clientKey = this.resolveClientKey(req, header);
-    // A collapsed client key means every direct-origin caller shares one bucket
-    // (see resolveClientKey). Surfaced in the 429 `bucket` so a shared-budget
-    // 429 is distinguishable from a genuine per-client one.
-    const edgeUnverified = clientKey === 'edge-unverified';
+    const clientKey = rateLimitClientKey(req, () =>
+      this.logger.warn(
+        'CF_EDGE_SECRET not set: rate-limit client IP is header-derived and ' +
+          'spoofable unless the origin is locked to Cloudflare. Set CF_EDGE_SECRET ' +
+          'and add a Cloudflare Transform Rule injecting it.',
+      ),
+    );
+    // A collapsed client key means every such caller shares one bucket (see
+    // rateLimitClientKey). Surfaced in the 429 `bucket` so a shared-budget 429 is
+    // distinguishable from a genuine per-client one.
+    const sharedClient = SHARED_CLIENT_KEYS.has(clientKey);
     const clientKind = (base: string): string =>
-      edgeUnverified ? `${base}:edge-unverified` : base;
+      sharedClient ? `${base}:${clientKey}` : base;
     const now = Date.now();
     const principal = this.resolveAuthenticatedPrincipal(req);
     const configuredClientMax =
@@ -117,6 +144,9 @@ export class RateLimitGuard implements CanActivate {
     const principalConfigured =
       Number.isSafeInteger(configuredClientMax) && configuredClientMax > 0;
     const usesPrincipal = principal !== undefined && principalConfigured;
+    const subject = usesPrincipal
+      ? undefined
+      : this.resolveBodySubject(req.body, opts.bodySubject);
     const buckets = usesPrincipal
       ? [
           {
@@ -130,20 +160,33 @@ export class RateLimitGuard implements CanActivate {
             kind: clientKind('client'),
           },
         ]
-      : [
-          {
-            key: `${routeKey}::${clientKey}`,
-            max: opts.max,
-            // A route that asked for a per-principal budget but got no principal
-            // collapses all its authenticated members into this one client
-            // bucket — the shared-budget failure mode. Name it `client-fallback`
-            // so a 429 here says "the principal went missing", not "one client is
-            // hot". Routes with no principal config keep the plain `client` kind.
-            kind: clientKind(
-              principalConfigured ? 'client-fallback' : 'client',
-            ),
-          },
-        ];
+      : subject
+        ? [
+            {
+              key: `${routeKey}::subject:${subject.hash}::client:${clientKey}`,
+              max: opts.max,
+              kind: clientKind('subject'),
+            },
+            {
+              key: `${routeKey}::client:${clientKey}`,
+              max: subject.maxPerClient,
+              kind: clientKind('client'),
+            },
+          ]
+        : [
+            {
+              key: `${routeKey}::${clientKey}`,
+              max: opts.max,
+              // A route that asked for a per-principal budget but got no principal
+              // collapses all its authenticated members into this one client
+              // bucket — the shared-budget failure mode. Name it `client-fallback`
+              // so a 429 here says "the principal went missing", not "one client is
+              // hot". Routes with no principal config keep the plain `client` kind.
+              kind: clientKind(
+                principalConfigured ? 'client-fallback' : 'client',
+              ),
+            },
+          ];
     const reject = (blocked: {
       key: string;
       max: number;
@@ -223,72 +266,151 @@ export class RateLimitGuard implements CanActivate {
     return trimmed || undefined;
   }
 
+  /**
+   * Hash of the normalized body subject (trimmed, lower-cased), or undefined
+   * when the route has no valid `bodySubject` config or the body carries no
+   * usable string. Guards run before validation, so the body is untrusted.
+   */
+  private resolveBodySubject(
+    body: unknown,
+    config: RateLimitOptions['bodySubject'],
+  ): { hash: string; maxPerClient: number } | undefined {
+    if (
+      !config ||
+      !Number.isSafeInteger(config.maxPerClient) ||
+      config.maxPerClient <= 0 ||
+      typeof body !== 'object' ||
+      body === null
+    ) {
+      return undefined;
+    }
+    const value = (body as Record<string, unknown>)[config.field];
+    if (typeof value !== 'string') return undefined;
+    const normalized = value.trim().toLowerCase();
+    if (!normalized || normalized.length > MAX_SUBJECT_LENGTH) return undefined;
+    return {
+      hash: this.hashPrincipal(normalized),
+      maxPerClient: config.maxPerClient,
+    };
+  }
+
   private hashPrincipal(principal: string): string {
     return createHash('sha256').update(principal).digest('hex').slice(0, 24);
   }
+}
 
-  /**
-   * SECURITY (prod-readiness F10): derive the per-client bucket key in a way an
-   * attacker cannot rotate to defeat the limiter.
-   *
-   * The origin is directly reachable (e.g. Railway `*.up.railway.app`), so a
-   * caller who bypasses Cloudflare can forge `CF-Connecting-IP` / `X-Forwarded-For`
-   * per request and land each guess in a distinct bucket — unbounded brute force
-   * against `/admin/login`, OTP-send, etc. The socket peer is our own edge, not
-   * the client, so it can't distinguish real client IPs either.
-   *
-   * Fix: only trust the client-IP headers when the request carries a shared
-   * secret that Cloudflare injects at the edge (a CF Transform Rule adds
-   * `<CF_EDGE_HEADER>: <CF_EDGE_SECRET>`; direct-to-origin callers can't know it):
-   *  - secret present + valid  -> trust `cf-connecting-ip` (real client, per-IP bucket)
-   *  - secret set but missing/wrong -> request bypassed the edge: pin ALL such
-   *    traffic to ONE shared bucket per route so it can't be spread out.
-   *  - secret NOT configured -> preserve the prior behavior (backward compatible)
-   *    and warn in production, since the CF Transform Rule is an infra step.
-   */
-  private resolveClientKey(
-    req: {
-      ip?: string;
-      headers?: Record<string, string | string[] | undefined>;
-      socket?: { remoteAddress?: string };
-    },
-    header: (name: string) => string | undefined,
-  ): string {
-    const cfIp = header('cf-connecting-ip')?.trim();
-    const fwd = header('x-forwarded-for')?.split(',')[0]?.trim();
-    const clientIp = cfIp || fwd || req.ip || req.socket?.remoteAddress;
+type ClientKeyRequest = {
+  ip?: string;
+  headers?: Record<string, string | string[] | undefined>;
+  socket?: { remoteAddress?: string };
+};
 
-    const edgeSecret = process.env.CF_EDGE_SECRET?.trim();
-    if (!edgeSecret) {
-      // Not yet locked to the edge (infra TODO). Preserve prior behavior.
-      if (process.env.NODE_ENV === 'production') {
-        this.logger.warn(
-          'CF_EDGE_SECRET not set: rate-limit client IP is header-derived and ' +
-            'spoofable unless the origin is locked to Cloudflare. Set CF_EDGE_SECRET ' +
-            'and add a Cloudflare Transform Rule injecting it.',
-        );
-      }
-      return clientIp || 'unknown';
+/**
+ * SECURITY (prod-readiness F10): derive the per-client bucket key in a way an
+ * attacker cannot rotate to defeat the limiter. Exported so the admin login
+ * backoff (AdminLoginLockout) keys on the very same client identity.
+ *
+ * The origin is directly reachable (e.g. Railway `*.up.railway.app`), so a
+ * caller who bypasses Cloudflare can forge `CF-Connecting-IP` / `X-Forwarded-For`
+ * per request and land each guess in a distinct bucket — unbounded brute force
+ * against `/admin/login`, OTP-send, etc. The socket peer is our own edge, not
+ * the client, so it can't distinguish real client IPs either.
+ *
+ * Fix: only trust the client-IP headers when the request carries a shared
+ * secret that Cloudflare injects at the edge (a CF Transform Rule adds
+ * `<CF_EDGE_HEADER>: <CF_EDGE_SECRET>`; direct-to-origin callers can't know it):
+ *  - secret present + valid  -> trust `cf-connecting-ip` (real client, per-IP bucket)
+ *  - secret set but missing/wrong -> request bypassed the edge: pin ALL such
+ *    traffic to ONE shared bucket per route so it can't be spread out.
+ *  - secret NOT configured -> preserve the prior behavior (backward compatible)
+ *    and call `onSpoofableConfig` in production, since the CF Transform Rule
+ *    is an infra step.
+ *
+ * FE-1: our admin server reaches this API over Railway's private network, so
+ * it never carries the edge secret. When `ADMIN_FORWARDER_SECRET` is set and
+ * the request presents it, the admin server's `x-admin-client-ip` (the peer
+ * Railway's edge observed) is the client, with IPv6 grouped by /64. Without a
+ * valid IP it shares one `forwarded-unknown` bucket. A wrong or absent
+ * forwarder secret earns no trust and falls through to the edge rules above.
+ */
+export function rateLimitClientKey(
+  req: ClientKeyRequest | undefined,
+  onSpoofableConfig?: () => void,
+): string {
+  const header = (name: string): string | undefined => {
+    const v = req?.headers?.[name];
+    return (Array.isArray(v) ? v[0] : v)?.toString();
+  };
+
+  const forwarderSecret = process.env.ADMIN_FORWARDER_SECRET?.trim();
+  if (forwarderSecret) {
+    const presented = header(ADMIN_FORWARDER_HEADER)?.trim();
+    if (presented && secretsMatch(presented, forwarderSecret)) {
+      const forwardedIp = header(ADMIN_CLIENT_IP_HEADER)?.trim().toLowerCase();
+      return forwardedIp && isIP(forwardedIp)
+        ? `fwd:${groupedClientIp(forwardedIp)}`
+        : 'forwarded-unknown';
     }
-
-    const headerName = process.env.CF_EDGE_HEADER?.trim() || 'x-edge-auth';
-    const presented = header(headerName)?.trim();
-    if (presented && this.secretsMatch(presented, edgeSecret)) {
-      // Proven to have transited our Cloudflare edge: the client IP is trusted.
-      return clientIp || 'unknown';
-    }
-
-    // Bypassed the edge (or forged headers): cannot trust any client IP. Pin all
-    // such traffic to a single per-route bucket so it can't be rotated apart.
-    return 'edge-unverified';
   }
 
-  private secretsMatch(a: string, b: string): boolean {
-    const bufA = Buffer.from(a);
-    const bufB = Buffer.from(b);
-    if (bufA.length !== bufB.length) {
-      return false;
-    }
-    return timingSafeEqual(bufA, bufB);
+  const cfIp = header('cf-connecting-ip')?.trim();
+  const fwd = header('x-forwarded-for')?.split(',')[0]?.trim();
+  const clientIp = cfIp || fwd || req?.ip || req?.socket?.remoteAddress;
+
+  const edgeSecret = process.env.CF_EDGE_SECRET?.trim();
+  if (!edgeSecret) {
+    // Not yet locked to the edge (infra TODO). Preserve prior behavior.
+    if (process.env.NODE_ENV === 'production') onSpoofableConfig?.();
+    return clientIp || 'unknown';
   }
+
+  const headerName = process.env.CF_EDGE_HEADER?.trim() || 'x-edge-auth';
+  const presented = header(headerName)?.trim();
+  if (presented && secretsMatch(presented, edgeSecret)) {
+    // Proven to have transited our Cloudflare edge: the client IP is trusted.
+    return clientIp || 'unknown';
+  }
+
+  // Bypassed the edge (or forged headers): cannot trust any client IP. Pin all
+  // such traffic to a single per-route bucket so it can't be rotated apart.
+  return 'edge-unverified';
+}
+
+/**
+ * IPv4 as-is (IPv4-mapped IPv6 unwrapped). IPv6 collapses to its /64: one
+ * subscriber routinely holds a whole /64, so per-address keys would let a
+ * single client mint unlimited buckets. Input must already pass `isIP`.
+ */
+function groupedClientIp(ip: string): string {
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(ip);
+  if (mapped) return mapped[1];
+  if (isIP(ip) !== 6) return ip;
+  const [head, tail] = ip.split('::');
+  const headParts = head ? head.split(':') : [];
+  let hextets = headParts;
+  if (tail !== undefined) {
+    const tailParts = tail ? tail.split(':') : [];
+    const tailWidth = tailParts.reduce(
+      (width, part) => width + (part.includes('.') ? 2 : 1),
+      0,
+    );
+    hextets = [
+      ...headParts,
+      ...Array<string>(8 - headParts.length - tailWidth).fill('0'),
+      ...tailParts,
+    ];
+  }
+  const prefix = hextets
+    .slice(0, 4)
+    .map((hextet) => parseInt(hextet, 16).toString(16));
+  return `${prefix.join(':')}::/64`;
+}
+
+function secretsMatch(a: string, b: string): boolean {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) {
+    return false;
+  }
+  return timingSafeEqual(bufA, bufB);
 }

@@ -2237,6 +2237,8 @@ describe('UserService account deletion', () => {
       withdraw_lock_seq: 'concurrency counter',
       quest_task_award_lock_seq: 'concurrency counter',
       session_version: 'session invalidation counter',
+      sessions_revoked_at:
+        'session invalidation time; the erased account is disabled anyway',
 
       // MyCashback provenance — reason documented inline in the purge itself.
       mycashback_linked_at: 'provenance for a grant that moved real money',

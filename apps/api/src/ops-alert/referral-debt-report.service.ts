@@ -26,6 +26,8 @@ const PROJECTION = {
   payout: 1,
   catalog_max_cap: 1,
   datetime_conversion: 1,
+  // SEC-9: the cap formula judges an undated row by when it was stored.
+  createdAt: 1,
   updatedAt: 1,
 } as const;
 

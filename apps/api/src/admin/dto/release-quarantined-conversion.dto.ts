@@ -3,8 +3,8 @@ import { Transform } from 'class-transformer';
 import { IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 
 /**
- * Release one `unmatched_attribution` quarantine after operator review
- * (#1874).
+ * Release one reviewable quarantine after operator review (#1874): a missing
+ * click record, or a SEC-9 postback-trust hold.
  *
  * Deliberately ONE conversion per request. The backlog splits into evidence
  * classes that warrant different decisions — 3 rows have a click for the

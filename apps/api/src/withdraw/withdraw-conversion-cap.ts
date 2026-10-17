@@ -14,6 +14,7 @@
 // #998: Max cap only applies on/after customer-app disclosure
 // (DEFAULT_MAX_CAP_ENFORCE_FROM / MAX_CAP_ENFORCE_FROM). Pre-cutoff conversions
 // use fee-only (FeeRate.system % to GoGoCash; user keeps the rest) — no Max cap.
+// SEC-9: "pre-cutoff" must be shown, not assumed — see effectiveMaxCap.
 //
 // Quest rewards (`reward_conversion_quest`) are uncapped and fee-exempt and are
 // handled by the caller, not here.
@@ -40,22 +41,40 @@ export function resolveMaxCapEnforceFrom(envValue?: string | null): Date {
   return parsed;
 }
 
+type StoredTime = Date | string | number | null | undefined;
+
+/** Epoch ms of a stored time, or NaN when it is absent or unreadable. */
+function readableTimeMs(value: StoredTime): number {
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === 'string' && value.trim() !== '') {
+    return new Date(value).getTime();
+  }
+  if (typeof value === 'number') return new Date(value).getTime();
+  return Number.NaN;
+}
+
 export function effectiveMaxCap(args: {
-  datetimeConversion: Date | string | number | null | undefined;
+  datetimeConversion: StoredTime;
+  /**
+   * The row's `createdAt`: when we first stored it. Consulted only when the
+   * purchase time is missing or unreadable (SEC-9).
+   */
+  firstStoredAt?: StoredTime;
   cutoff: Date;
   offerMaxCap?: number | null;
   feeMaxCap: number;
 }): number {
-  const when =
-    args.datetimeConversion instanceof Date
-      ? args.datetimeConversion
-      : args.datetimeConversion == null || args.datetimeConversion === ''
-        ? null
-        : new Date(args.datetimeConversion);
-  const whenMs = when ? when.getTime() : Number.NaN;
-  // Missing/invalid purchase time → grandfather (fee only). Matches legacy rows
-  // that never disclosed Max cap on the customer app.
-  if (!Number.isFinite(whenMs) || whenMs < args.cutoff.getTime()) {
+  // SEC-9: a missing or unreadable purchase time used to grandfather the row,
+  // so any row that could not prove it predated the disclosure escaped Max
+  // cap. The exemption is for purchases made before the cap was shown: fall
+  // back to when we first stored the row, which a provider cannot backdate,
+  // and with neither readable, apply the cap. Legacy rows stored before the
+  // cutoff keep their exemption.
+  const purchasedMs = readableTimeMs(args.datetimeConversion);
+  const whenMs = Number.isFinite(purchasedMs)
+    ? purchasedMs
+    : readableTimeMs(args.firstStoredAt);
+  if (Number.isFinite(whenMs) && whenMs < args.cutoff.getTime()) {
     return Number.POSITIVE_INFINITY;
   }
   const offerCap = args.offerMaxCap;
@@ -63,6 +82,28 @@ export function effectiveMaxCap(args: {
     return offerCap;
   }
   return args.feeMaxCap;
+}
+
+/**
+ * The Mongo twin of the time `effectiveMaxCap` judges, for the customer
+ * display aggregation (listCheckWithdrawNew). Compare it with the cutoff using
+ * `$lt`. The purchase time if readable as a date, else the row's `createdAt`,
+ * else `$$NOW`, which is never before the cutoff, so the row is capped.
+ * `$convert` reads a legacy string or epoch number the way `new Date()` does
+ * in JS, and turns anything unreadable into null. Nested `$ifNull` keeps it
+ * valid on MongoDB < 5.0. Agreement with the JS rule is pinned by
+ * withdraw-conversion-cap.mongo.spec.ts.
+ */
+export function conversionCapTimeExpression(): Record<string, unknown> {
+  const asDate = (field: string) => ({
+    $convert: { input: field, to: 'date', onError: null, onNull: null },
+  });
+  return {
+    $ifNull: [
+      asDate('$datetime_conversion'),
+      { $ifNull: [asDate('$createdAt'), '$$NOW'] },
+    ],
+  };
 }
 
 export function cappedConversionNet(

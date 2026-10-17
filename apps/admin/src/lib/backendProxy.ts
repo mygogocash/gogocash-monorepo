@@ -10,6 +10,11 @@ import {
   type AdminUpstreamResolution,
 } from "@/lib/adminUpstreamSafety";
 import { MAX_ADMIN_UPLOAD_BYTES } from "@/lib/uploadLimits";
+import {
+  ADMIN_CLIENT_IP_HEADER,
+  ADMIN_FORWARDER_HEADER,
+  adminForwarderHeaders,
+} from "@/lib/adminForwarder";
 
 /** Cap for buffered proxy bodies (banner/brand multipart). Reject before reading. */
 export const MAX_PROXY_BODY_BYTES = MAX_ADMIN_UPLOAD_BYTES;
@@ -95,7 +100,10 @@ export function buildUpstreamUrl(
   return `${upstreamBase}/${path}${query}`;
 }
 
-/** Strip hop-by-hop, edge-owned (cf-*), cookie, and client Authorization headers. */
+/**
+ * Strip hop-by-hop, edge-owned (cf-*), cookie, client Authorization, and
+ * admin-forwarder headers. Only this server may set the forwarder pair.
+ */
 export function filterOutgoingRequestHeaders(incoming: Headers): Headers {
   const outgoing = new Headers();
   incoming.forEach((value, key) => {
@@ -104,6 +112,8 @@ export function filterOutgoingRequestHeaders(incoming: Headers): Headers {
     if (isEdgeOwnedHeader(lower)) return;
     if (lower === "authorization") return;
     if (lower === "cookie") return;
+    if (lower === ADMIN_FORWARDER_HEADER) return;
+    if (lower === ADMIN_CLIENT_IP_HEADER) return;
     outgoing.set(key, value);
   });
   return outgoing;
@@ -282,6 +292,13 @@ export async function proxyToBackend(
   }
 
   const headers = filterOutgoingRequestHeaders(args.requestHeaders);
+  // FE-1: per-client rate-limit buckets upstream instead of one shared bucket
+  // for every admin (forgot/reset-password and accept-invite included).
+  for (const [name, value] of Object.entries(
+    adminForwarderHeaders(args.requestHeaders),
+  )) {
+    headers.set(name, value);
+  }
   if (accessToken) {
     headers.set("Authorization", `Bearer ${accessToken}`);
   } else {

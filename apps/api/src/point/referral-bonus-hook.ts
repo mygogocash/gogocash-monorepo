@@ -164,6 +164,8 @@ export type ReferralBonusHookInput = Omit<
 > & {
   sourceMaxCap?: number | null;
   sourceDatetimeConversion?: Date | string | number | null;
+  /** The purchase row's `createdAt`; see FriendCashbackSource. */
+  sourceFirstStoredAt?: Date | string | number | null;
   /*
    * The referral rate pinned to this purchase when it completed.
    *
@@ -190,11 +192,16 @@ export type ReferralBonusHookInput = Omit<
  */
 export type FeeSingleton = { system?: unknown; max_cap?: unknown } | null;
 
-/** The three things on a purchase that the formula below reads. */
+/** The things on a purchase that the formula below reads. */
 export type FriendCashbackSource = {
   sourceRawPayout: number;
   sourceMaxCap?: number | null;
   sourceDatetimeConversion?: Date | string | number | null;
+  /**
+   * The purchase row's `createdAt`. The wallet judges an undated row by it
+   * (SEC-9), so the inviter's share must too.
+   */
+  sourceFirstStoredAt?: Date | string | number | null;
 };
 
 /**
@@ -219,6 +226,7 @@ export function friendNetCashbackFrom(
     typeof input.sourceMaxCap === 'number' ? input.sourceMaxCap : feeMaxCap;
   const maxCap = effectiveMaxCap({
     datetimeConversion: input.sourceDatetimeConversion,
+    firstStoredAt: input.sourceFirstStoredAt,
     cutoff: resolveMaxCapEnforceFrom(process.env.MAX_CAP_ENFORCE_FROM),
     offerMaxCap: configuredCap,
     feeMaxCap,

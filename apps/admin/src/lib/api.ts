@@ -892,6 +892,9 @@ class ApiClient {
       // refresh cookie that /admin/login returns nor sends it back, so the
       // session would silently last exactly one access token and then die.
       ...(directBrowserCall ? { withCredentials: true } : {}),
+      // `redirect: "error"` (login): never follow a redirect, which would carry
+      // the admin-forwarder secret to whatever host it names (FE-1).
+      ...(options.redirect === "error" ? { maxRedirects: 0 } : {}),
     };
 
     if (
@@ -1013,10 +1016,19 @@ class ApiClient {
   }
 
   // Authentication endpoints
-  async login(credentials: LoginRequest): Promise<LoginResponse> {
+  /**
+   * `forwardHeaders` (server-side only) are the admin-forwarder pair from
+   * adminForwarderHeaders, so the API can rate-limit per client (FE-1).
+   */
+  async login(
+    credentials: LoginRequest,
+    forwardHeaders: Record<string, string> = {},
+  ): Promise<LoginResponse> {
     return this.request<LoginResponse>("/admin/login", {
       method: "POST",
       body: JSON.stringify(credentials),
+      headers: forwardHeaders,
+      redirect: "error",
     });
   }
 

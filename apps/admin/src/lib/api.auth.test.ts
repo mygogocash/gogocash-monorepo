@@ -243,6 +243,46 @@ describe("apiClient auth headers", () => {
     }
   });
 
+  it("given forwarder headers > then server-side login sends them to Nest", async () => {
+    const windowDescriptor = Object.getOwnPropertyDescriptor(
+      globalThis,
+      "window",
+    );
+    // @ts-expect-error delete window for the server-side authorize() path
+    delete globalThis.window;
+    process.env.API_URL = "http://gogocash-api.railway.internal:8080";
+
+    try {
+      const { apiClient } = await import("./api");
+      axiosMock.request.mockResolvedValue({ data: { token: "nest-jwt" } });
+
+      await apiClient.login(
+        { email: "admin@gogocash.co", password: "secret" },
+        {
+          "x-admin-forwarder": "forwarder-secret",
+          "x-admin-client-ip": "203.0.113.7",
+        },
+      );
+
+      const sent = axiosMock.request.mock.calls.at(-1)?.[0] as {
+        headers?: Record<string, string>;
+        maxRedirects?: number;
+      };
+      expect(sent?.headers).toMatchObject({
+        "Content-Type": "application/json",
+        "x-admin-forwarder": "forwarder-secret",
+        "x-admin-client-ip": "203.0.113.7",
+      });
+      // A redirect would carry the forwarder secret to whatever host it names;
+      // the BFF already refuses redirects, and so does this call.
+      expect(sent?.maxRedirects).toBe(0);
+    } finally {
+      if (windowDescriptor) {
+        Object.defineProperty(globalThis, "window", windowDescriptor);
+      }
+    }
+  });
+
   it.each([
     ["true", true],
     ["false", false],

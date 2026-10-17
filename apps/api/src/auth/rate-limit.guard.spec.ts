@@ -6,6 +6,7 @@ import {
   RATE_LIMIT_KEY,
   RateLimitGuard,
   RateLimitOptions,
+  rateLimitClientKey,
 } from './rate-limit.guard';
 import { setSharedRateLimitStore } from './rate-limit.store';
 
@@ -393,5 +394,284 @@ describe('RateLimitGuard authenticated-principal bucketing', () => {
         bucket: 'client-fallback:edge-unverified',
       });
     }
+  });
+});
+
+/**
+ * FE-1: the admin panel calls POST /admin/login from its own server over
+ * Railway's private network, so the request never carries the Cloudflare edge
+ * secret and every admin used to land in the one `edge-unverified` bucket. A
+ * script sending five bad logins a minute (to the admin's public Railway
+ * origin, or straight at the API origin) locked every operator out.
+ *
+ * The admin server now proves itself with ADMIN_FORWARDER_SECRET and forwards
+ * the client IP Railway observed. Only that secret makes the forwarded IP
+ * trustworthy; everything else keeps the existing edge rules, fail-closed.
+ */
+describe('RateLimitGuard trusted admin forwarder', () => {
+  const ORIGINAL = {
+    edge: process.env.CF_EDGE_SECRET,
+    forwarder: process.env.ADMIN_FORWARDER_SECRET,
+  };
+
+  beforeEach(() => {
+    process.env.CF_EDGE_SECRET = 'edge-secret';
+    process.env.ADMIN_FORWARDER_SECRET = 'forwarder-secret';
+  });
+
+  afterEach(() => {
+    if (ORIGINAL.edge === undefined) delete process.env.CF_EDGE_SECRET;
+    else process.env.CF_EDGE_SECRET = ORIGINAL.edge;
+    if (ORIGINAL.forwarder === undefined) {
+      delete process.env.ADMIN_FORWARDER_SECRET;
+    } else {
+      process.env.ADMIN_FORWARDER_SECRET = ORIGINAL.forwarder;
+    }
+    jest.restoreAllMocks();
+  });
+
+  const guardWith = (opts: RateLimitOptions) =>
+    new RateLimitGuard({
+      get: jest.fn().mockReturnValue(opts),
+    } as unknown as Reflector);
+
+  const ctx = (
+    headers: Record<string, string>,
+    body?: unknown,
+  ): ExecutionContext =>
+    ({
+      switchToHttp: () => ({
+        getRequest: () => ({
+          route: { path: '/admin/login' },
+          socket: { remoteAddress: '10.0.0.1' },
+          headers,
+          body,
+        }),
+        getResponse: () => ({ setHeader: jest.fn() }),
+      }),
+      getHandler: () => function login() {},
+    }) as unknown as ExecutionContext;
+
+  const forwarded = (ip: string, body?: unknown) =>
+    ctx(
+      { 'x-admin-forwarder': 'forwarder-secret', 'x-admin-client-ip': ip },
+      body,
+    );
+  const direct = (ip: string, body?: unknown) =>
+    ctx({ 'cf-connecting-ip': ip }, body);
+
+  const rejectionOf = (run: () => unknown): Record<string, unknown> => {
+    try {
+      run();
+    } catch (error) {
+      expect(error).toBeInstanceOf(HttpException);
+      return (error as HttpException).getResponse() as Record<string, unknown>;
+    }
+    throw new Error('expected the limiter to reject');
+  };
+
+  it('buckets per forwarded client IP when the forwarder secret matches', () => {
+    const guard = guardWith({ windowMs: 60_000, max: 1 });
+
+    expect(guard.canActivate(forwarded('203.0.113.7'))).toBe(true);
+    expect(guard.canActivate(forwarded('198.51.100.9'))).toBe(true);
+    expect(() => guard.canActivate(forwarded('203.0.113.7'))).toThrow(
+      HttpException,
+    );
+  });
+
+  it('a direct-origin flood cannot exhaust the budget of forwarded clients', () => {
+    const guard = guardWith({ windowMs: 60_000, max: 1 });
+
+    expect(guard.canActivate(direct('6.6.6.6'))).toBe(true);
+    expect(() => guard.canActivate(direct('7.7.7.7'))).toThrow(HttpException);
+    // The flood filled `edge-unverified`; the admin's own traffic is elsewhere.
+    expect(guard.canActivate(forwarded('203.0.113.7'))).toBe(true);
+  });
+
+  it('a wrong forwarder secret gets no trust: rotating the client IP stays in one bucket', () => {
+    const guard = guardWith({ windowMs: 60_000, max: 1 });
+    const wrong = (ip: string) =>
+      ctx({ 'x-admin-forwarder': 'guess', 'x-admin-client-ip': ip });
+
+    expect(guard.canActivate(wrong('1.1.1.1'))).toBe(true);
+    const response = rejectionOf(() => guard.canActivate(wrong('2.2.2.2')));
+    expect(response.bucket).toBe('client:edge-unverified');
+  });
+
+  it('ignores forwarder headers entirely when ADMIN_FORWARDER_SECRET is unset', () => {
+    delete process.env.ADMIN_FORWARDER_SECRET;
+    const guard = guardWith({ windowMs: 60_000, max: 1 });
+    const unconfigured = (ip: string) =>
+      ctx({ 'x-admin-forwarder': '', 'x-admin-client-ip': ip });
+
+    expect(guard.canActivate(unconfigured('1.1.1.1'))).toBe(true);
+    expect(() => guard.canActivate(unconfigured('2.2.2.2'))).toThrow(
+      HttpException,
+    );
+  });
+
+  it('pins a verified forwarder with no usable client IP to one shared bucket, apart from edge-unverified', () => {
+    const guard = guardWith({ windowMs: 60_000, max: 1 });
+    const noIp = (value?: string) =>
+      ctx({
+        'x-admin-forwarder': 'forwarder-secret',
+        ...(value === undefined ? {} : { 'x-admin-client-ip': value }),
+      });
+
+    expect(guard.canActivate(direct('6.6.6.6'))).toBe(true);
+    expect(guard.canActivate(noIp())).toBe(true);
+    // Garbage in the IP header cannot mint a fresh bucket either.
+    const response = rejectionOf(() => guard.canActivate(noIp('not-an-ip')));
+    expect(response.bucket).toBe('client:forwarded-unknown');
+  });
+
+  it('groups forwarded IPv6 clients by /64 so one allocation cannot mint endless buckets', () => {
+    const guard = guardWith({ windowMs: 60_000, max: 1 });
+
+    expect(guard.canActivate(forwarded('2001:db8:abcd:12:1::1'))).toBe(true);
+    expect(() =>
+      guard.canActivate(forwarded('2001:0DB8:abcd:0012:ffff:0:0:2')),
+    ).toThrow(HttpException);
+    expect(guard.canActivate(forwarded('2001:db8:abcd:13::1'))).toBe(true);
+  });
+
+  it('exports the same client identity for the login backoff to key on', () => {
+    expect(
+      rateLimitClientKey({
+        headers: {
+          'x-admin-forwarder': 'forwarder-secret',
+          'x-admin-client-ip': '203.0.113.7',
+        },
+      }),
+    ).toBe('fwd:203.0.113.7');
+    expect(
+      rateLimitClientKey({
+        headers: {
+          'x-admin-forwarder': 'forwarder-secret',
+          'x-admin-client-ip': '::ffff:203.0.113.7',
+        },
+      }),
+    ).toBe('fwd:203.0.113.7');
+    expect(
+      rateLimitClientKey({
+        headers: {
+          'x-admin-forwarder': 'forwarder-secret',
+          'x-admin-client-ip': '2001:db8::1',
+        },
+      }),
+    ).toBe('fwd:2001:db8:0:0::/64');
+    expect(
+      rateLimitClientKey({ headers: { 'cf-connecting-ip': '1.1.1.1' } }),
+    ).toBe('edge-unverified');
+    expect(rateLimitClientKey(undefined)).toBe('edge-unverified');
+  });
+
+  describe('login subject (normalized email + client)', () => {
+    const LOGIN = {
+      windowMs: 60_000,
+      max: 2,
+      bodySubject: { field: 'email', maxPerClient: 4 },
+    } satisfies RateLimitOptions;
+
+    it('a flood from one client cannot lock a different client out of the same account', () => {
+      const guard = guardWith(LOGIN);
+      const victim = { email: 'owner@gogocash.co', password: 'x' };
+
+      expect(guard.canActivate(forwarded('6.6.6.6', victim))).toBe(true);
+      expect(guard.canActivate(forwarded('6.6.6.6', victim))).toBe(true);
+      expect(() => guard.canActivate(forwarded('6.6.6.6', victim))).toThrow(
+        HttpException,
+      );
+
+      expect(guard.canActivate(forwarded('203.0.113.7', victim))).toBe(true);
+    });
+
+    it('a flood of random emails from one client cannot lock out another client', () => {
+      const guard = guardWith(LOGIN);
+
+      for (let i = 0; i < 4; i += 1) {
+        expect(
+          guard.canActivate(forwarded('6.6.6.6', { email: `x${i}@spam.io` })),
+        ).toBe(true);
+      }
+      const response = rejectionOf(() =>
+        guard.canActivate(forwarded('6.6.6.6', { email: 'x9@spam.io' })),
+      );
+      expect(response.bucket).toBe('client');
+
+      expect(
+        guard.canActivate(
+          forwarded('203.0.113.7', { email: 'owner@gogocash.co' }),
+        ),
+      ).toBe(true);
+    });
+
+    it('normalizes the email so case and whitespace cannot mint new buckets', () => {
+      const guard = guardWith(LOGIN);
+
+      expect(
+        guard.canActivate(forwarded('6.6.6.6', { email: 'Owner@GoGoCash.co' })),
+      ).toBe(true);
+      expect(
+        guard.canActivate(
+          forwarded('6.6.6.6', { email: '  owner@gogocash.co ' }),
+        ),
+      ).toBe(true);
+      const response = rejectionOf(() =>
+        guard.canActivate(forwarded('6.6.6.6', { email: 'OWNER@gogocash.co' })),
+      );
+      expect(response.bucket).toBe('subject');
+    });
+
+    it('never writes the email into the rate-limit log line', () => {
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+      const guard = guardWith(LOGIN);
+      const body = { email: 'owner@gogocash.co' };
+
+      guard.canActivate(forwarded('6.6.6.6', body));
+      guard.canActivate(forwarded('6.6.6.6', body));
+      expect(() => guard.canActivate(forwarded('6.6.6.6', body))).toThrow(
+        HttpException,
+      );
+      expect(warn).toHaveBeenCalled();
+      expect(JSON.stringify(warn.mock.calls)).not.toContain('owner@');
+    });
+
+    it('falls back to the plain client bucket when the body has no usable email', () => {
+      const guard = guardWith(LOGIN);
+
+      expect(guard.canActivate(forwarded('6.6.6.6', { email: 42 }))).toBe(true);
+      expect(guard.canActivate(forwarded('6.6.6.6', {}))).toBe(true);
+      expect(() => guard.canActivate(forwarded('6.6.6.6'))).toThrow(
+        HttpException,
+      );
+    });
+
+    it('names the shared client on a subject 429 from unverified edge traffic', () => {
+      const guard = guardWith(LOGIN);
+      const body = { email: 'owner@gogocash.co' };
+
+      expect(guard.canActivate(direct('9.9.9.1', body))).toBe(true);
+      expect(guard.canActivate(direct('9.9.9.2', body))).toBe(true);
+      const response = rejectionOf(() =>
+        guard.canActivate(direct('9.9.9.3', body)),
+      );
+      expect(response.bucket).toBe('subject:edge-unverified');
+    });
+
+    it('keeps unverified edge traffic fail-closed: rotating emails still hits one shared ceiling', () => {
+      const guard = guardWith(LOGIN);
+
+      for (let i = 0; i < 4; i += 1) {
+        expect(
+          guard.canActivate(direct(`9.9.9.${i}`, { email: `x${i}@spam.io` })),
+        ).toBe(true);
+      }
+      const response = rejectionOf(() =>
+        guard.canActivate(direct('9.9.9.99', { email: 'owner@gogocash.co' })),
+      );
+      expect(response.bucket).toBe('client:edge-unverified');
+    });
   });
 });

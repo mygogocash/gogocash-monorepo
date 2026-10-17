@@ -6,6 +6,7 @@ describe('QuestTaskTransactionService', () => {
 
   afterEach(() => {
     process.env = originalEnv;
+    jest.restoreAllMocks();
   });
 
   function connection(
@@ -427,7 +428,8 @@ describe('QuestTaskTransactionService', () => {
     expect(fixture.fenceUpdate).not.toHaveBeenCalled();
   });
 
-  it('re-verifies indexes on every source preflight and fails closed after drift', async () => {
+  it('re-verifies indexes once the readiness window passes and fails closed after drift', async () => {
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
     const fixture = connection({
       setName: 'rs0',
       logicalSessionTimeoutMinutes: 30,
@@ -443,6 +445,7 @@ describe('QuestTaskTransactionService', () => {
         .filter((index) => index.name !== 'uniq_quest_outbox_source_event'),
     );
 
+    nowSpy.mockReturnValue(1_000_000 + 30_000);
     await expect(service.assertReady()).rejects.toEqual(
       expect.objectContaining({
         message: expect.stringContaining(
@@ -455,6 +458,7 @@ describe('QuestTaskTransactionService', () => {
 
   it('fails closed when enabled readiness finds the canonical fence deleted after preparation', async () => {
     process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
     const fixture = connection({
       setName: 'rs0',
       logicalSessionTimeoutMinutes: 30,
@@ -466,6 +470,7 @@ describe('QuestTaskTransactionService', () => {
     });
     fixture.fenceFindOne.mockResolvedValue(null);
 
+    nowSpy.mockReturnValue(1_000_000 + 30_000);
     await expect(service.assertReady()).rejects.toEqual(
       expect.objectContaining({
         message: expect.stringContaining(
@@ -474,5 +479,156 @@ describe('QuestTaskTransactionService', () => {
       }),
     );
     expect(fixture.fenceUpdate).not.toHaveBeenCalled();
+  });
+});
+
+// The outbox drain calls assertReady up to 20 times a second and every
+// conversion ingest calls it once. Each check is a `hello`, one listIndexes
+// per task-v2 collection and a fence read, so a verified result is reused for
+// 30 s. Failures are never reused: a blocked environment recovers on the next
+// call after it is fixed.
+describe('QuestTaskTransactionService readiness memo', () => {
+  function readyConnection() {
+    const hello = jest
+      .fn()
+      .mockResolvedValue({ setName: 'rs0', logicalSessionTimeoutMinutes: 30 });
+    const indexes = new Map<string, Array<Record<string, unknown>>>();
+    for (const required of QUEST_TASK_V2_REQUIRED_INDEXES) {
+      const entries = indexes.get(required.collection) ?? [];
+      entries.push({
+        name: required.name,
+        key: required.key,
+        ...(required.unique ? { unique: true } : {}),
+        ...(required.partialFilterExpression
+          ? { partialFilterExpression: required.partialFilterExpression }
+          : {}),
+      });
+      indexes.set(required.collection, entries);
+    }
+    const indexRead = jest.fn(async (name: string) => indexes.get(name) ?? []);
+    const fenceFindOne = jest.fn().mockResolvedValue({
+      _id: 'task-v2-source-config-v1',
+      fence_key: 'task-v2-source-config-v1',
+      revision: 0,
+    });
+    const value = {
+      db: {
+        admin: () => ({ command: hello }),
+        collection: (name: string) => ({
+          indexes: () => indexRead(name),
+          findOne:
+            name === 'quest_source_config_fence'
+              ? fenceFindOne
+              : jest.fn().mockResolvedValue(null),
+        }),
+      },
+    };
+    return { value, hello, indexRead, fenceFindOne };
+  }
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it('given repeated checks within 30 s > then the database is asked once', async () => {
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    const fixture = readyConnection();
+    const service = new QuestTaskTransactionService(fixture.value as never);
+
+    await service.assertReady();
+    const indexReadsPerCheck = fixture.indexRead.mock.calls.length;
+    expect(indexReadsPerCheck).toBeGreaterThan(0);
+
+    nowSpy.mockReturnValue(1_000_000 + 29_999);
+    await expect(service.assertReady()).resolves.toMatchObject({
+      supported: true,
+      topology: 'replica-set',
+    });
+    expect(fixture.hello).toHaveBeenCalledTimes(1);
+    expect(fixture.indexRead).toHaveBeenCalledTimes(indexReadsPerCheck);
+    expect(fixture.fenceFindOne).toHaveBeenCalledTimes(1);
+
+    nowSpy.mockReturnValue(1_000_000 + 30_000);
+    await service.assertReady();
+    expect(fixture.hello).toHaveBeenCalledTimes(2);
+    expect(fixture.indexRead).toHaveBeenCalledTimes(indexReadsPerCheck * 2);
+  });
+
+  it('given concurrent checks > then they share one in-flight verification', async () => {
+    const fixture = readyConnection();
+    const service = new QuestTaskTransactionService(fixture.value as never);
+
+    const results = await Promise.all([
+      service.assertReady(),
+      service.assertReady(),
+      service.assertEnabledAndReady().catch(() => 'disabled'),
+      service.assertReady(),
+    ]);
+
+    expect(fixture.hello).toHaveBeenCalledTimes(1);
+    expect(results[0]).toEqual(results[1]);
+    expect(results[3]).toEqual(results[0]);
+  });
+
+  it('given a failed check > then it is not reused and the next call re-verifies', async () => {
+    const fixture = readyConnection();
+    fixture.fenceFindOne.mockResolvedValueOnce(null);
+    const service = new QuestTaskTransactionService(fixture.value as never);
+
+    await expect(service.assertReady()).rejects.toEqual(
+      expect.objectContaining({
+        message: expect.stringContaining(
+          'canonical source/config fence is missing',
+        ),
+      }),
+    );
+    await expect(service.assertReady()).resolves.toMatchObject({
+      supported: true,
+    });
+    expect(fixture.hello).toHaveBeenCalledTimes(2);
+  });
+
+  it('given a cached success > then assertEnabledAndReady still refuses while the flag is off', async () => {
+    const originalFlag = process.env.QUEST_TASK_V2_ENABLED;
+    const fixture = readyConnection();
+    const service = new QuestTaskTransactionService(fixture.value as never);
+    try {
+      process.env.QUEST_TASK_V2_ENABLED = 'true';
+      await expect(service.assertEnabledAndReady()).resolves.toMatchObject({
+        supported: true,
+      });
+      process.env.QUEST_TASK_V2_ENABLED = 'false';
+      await expect(service.assertEnabledAndReady()).rejects.toEqual(
+        expect.objectContaining({
+          message: expect.stringContaining('disabled by QUEST_TASK_V2_ENABLED'),
+        }),
+      );
+    } finally {
+      if (originalFlag === undefined) delete process.env.QUEST_TASK_V2_ENABLED;
+      else process.env.QUEST_TASK_V2_ENABLED = originalFlag;
+    }
+  });
+});
+
+describe('QuestTaskTransactionService readiness memo, stuck check', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('given a check stuck for 10 s > then the next caller starts a fresh one instead of waiting', async () => {
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    const service = new QuestTaskTransactionService({} as never);
+    const verify = jest
+      .spyOn(
+        service as unknown as { verifyReady: () => Promise<unknown> },
+        'verifyReady',
+      )
+      .mockReturnValueOnce(new Promise(() => undefined))
+      .mockResolvedValueOnce({ supported: true });
+
+    void service.assertReady();
+    nowSpy.mockReturnValue(1_000_000 + 9_999);
+    void service.assertReady();
+    expect(verify).toHaveBeenCalledTimes(1);
+
+    nowSpy.mockReturnValue(1_000_000 + 10_000);
+    await expect(service.assertReady()).resolves.toEqual({ supported: true });
+    expect(verify).toHaveBeenCalledTimes(2);
   });
 });

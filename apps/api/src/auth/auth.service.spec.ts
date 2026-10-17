@@ -701,6 +701,140 @@ describe('AuthService', () => {
       expect(jwtService.sign).toHaveBeenCalledTimes(2);
     });
 
+    /*
+     * SEC-4 — email squatting. Firebase lets anyone create a password account
+     * for any address without proving the inbox. Storing that address claimed
+     * the UNIQUE `email_1` slot, so the real owner's later Google sign-up hit
+     * E11000, and the guard's email fallback could route the owner's verified
+     * token into the squatter's account. Only a token that proves the address
+     * may write it.
+     */
+    it('signInFirebase > given a password sign-up whose email Firebase has not verified > then the new account does not claim that email (SEC-4)', async () => {
+      const created = makeUser({ id_firebase: 'squatter-password-uid' });
+      const accountRegistration = {
+        registerVerified: jest.fn().mockResolvedValue({
+          user: created,
+          created: true,
+        }),
+      };
+      const { service } = makeService({
+        userService: { findOne: jest.fn().mockResolvedValue(null) },
+        accountRegistration,
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'squatter-password-uid',
+        email: 'victim@gmail.com',
+        email_verified: false,
+        firebase: { sign_in_provider: 'password' },
+      });
+
+      await expect(
+        service.signInFirebase(
+          'id-token',
+          { country: 'TH', age_attested: true } as any,
+          { allowPasswordRegistration: true },
+        ),
+      ).resolves.toMatchObject({ is_new_user: true });
+
+      expect(accountRegistration.registerVerified).toHaveBeenCalledTimes(1);
+      const written =
+        accountRegistration.registerVerified.mock.calls[0][0].user;
+      expect(written).not.toHaveProperty('email');
+      expect(written).not.toHaveProperty('email_verified');
+    });
+
+    it('signInFirebase > given a sign-up whose token verifies the email > then the new account stores it (SEC-4)', async () => {
+      const created = makeUser({ id_firebase: 'owner-google-uid' });
+      const accountRegistration = {
+        registerVerified: jest.fn().mockResolvedValue({
+          user: created,
+          created: true,
+        }),
+      };
+      const { service } = makeService({
+        userService: { findOne: jest.fn().mockResolvedValue(null) },
+        accountRegistration,
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'owner-google-uid',
+        email: 'owner@gmail.com',
+        email_verified: true,
+        firebase: { sign_in_provider: 'google.com' },
+      });
+
+      await service.signInFirebase('id-token', {
+        country: 'TH',
+        age_attested: true,
+      } as any);
+
+      const written =
+        accountRegistration.registerVerified.mock.calls[0][0].user;
+      expect(written.email).toBe('owner@gmail.com');
+      // The guard's email fallback now requires a stored email_verified, so a
+      // proven address must be marked proven at birth, not only on a later
+      // sign-in a refresh-token client may never make.
+      expect(written.email_verified).toBe(true);
+    });
+
+    it('signInFirebase > given an account with no email signing in with an unverified-email token > then the email is not filled in (SEC-4)', async () => {
+      // The account an unverified password sign-up now creates has no email.
+      // Signing in again must not write the unproven address back.
+      const existing = makeUser({
+        id_firebase: 'squatter-password-uid',
+        email: undefined,
+        provider: 'password',
+      });
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+        },
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'squatter-password-uid',
+        email: 'victim@gmail.com',
+        email_verified: false,
+        firebase: { sign_in_provider: 'password' },
+      });
+
+      await expect(
+        service.signInFirebase('id-token', { country: 'TH' } as any),
+      ).resolves.toMatchObject({ auth_flow: 'login' });
+
+      expect(userService.update).toHaveBeenCalledTimes(1);
+      expect(userService.update.mock.calls[0][1]).not.toHaveProperty('email');
+    });
+
+    it('signInFirebase > given an account with no email signing in with a verified-email token > then the email is filled in and marked verified (SEC-4)', async () => {
+      const existing = makeUser({
+        id_firebase: 'google-uid',
+        email: undefined,
+        provider: 'google.com',
+      });
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+        },
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'google-uid',
+        email: 'owner@gmail.com',
+        email_verified: true,
+        firebase: { sign_in_provider: 'google.com' },
+      });
+
+      await service.signInFirebase('id-token', { country: 'TH' } as any);
+
+      expect(userService.update).toHaveBeenCalledWith(
+        existing._id,
+        expect.objectContaining({
+          email: 'owner@gmail.com',
+          email_verified: true,
+        }),
+      );
+    });
+
     it('signInFirebase > given task-v2 and a verified new provider > then it uses the central transaction only', async () => {
       process.env.QUEST_TASK_V2_ENABLED = 'true';
       const created = makeUser({ id_firebase: 'fb-central' });
@@ -3920,6 +4054,100 @@ describe('AuthService', () => {
       // $inc, never read-then-write: two concurrent revocations that both read
       // the same version would leave one caller believing it had revoked.
       expect(incrementSessionVersion).toHaveBeenCalledTimes(1);
+      // SEC-7 — the same write records WHEN, for the Firebase-token half.
+      expect(incrementSessionVersion).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.any(Date),
+      );
+    });
+
+    /*
+     * SEC-7 — a Firebase ID token carries no session_version, and gogocash-api
+     * holds no Firebase Admin credential, so Firebase-side revocation is a
+     * no-op here. A device that still held a Firebase login after "sign out
+     * everywhere" could therefore exchange it for a brand-new backend session.
+     * `auth_time` is when that login was made and survives token refresh, so
+     * comparing it with the stored revocation time ends those logins.
+     */
+    describe('Firebase logins made before sign out everywhere (SEC-7)', () => {
+      const REVOKED_AT = new Date('2026-10-17T03:00:00.500Z');
+      const epochSeconds = (iso: string) =>
+        Math.floor(new Date(iso).getTime() / 1000);
+
+      const serviceWithRevokedAccount = () => {
+        const existing = {
+          ...makeUser({ id_firebase: 'fb-uid-1', provider: 'google.com' }),
+          sessions_revoked_at: REVOKED_AT,
+        };
+        return makeService({
+          userService: {
+            findOne: jest.fn().mockResolvedValue(existing),
+            update: jest.fn().mockResolvedValue(existing),
+          },
+        });
+      };
+
+      it('given a login made before the revocation > then it cannot mint a new session', async () => {
+        const { service, userService, jwtService } =
+          serviceWithRevokedAccount();
+        verifyIdTokenMock.mockResolvedValue({
+          uid: 'fb-uid-1',
+          auth_time: epochSeconds('2026-10-17T02:59:59.000Z'),
+          firebase: { sign_in_provider: 'google.com' },
+        });
+
+        await expect(
+          service.signInFirebase('stale-device-token', {
+            country: 'TH',
+          } as any),
+        ).rejects.toMatchObject({
+          response: expect.objectContaining({ code: 'SESSION_REVOKED' }),
+        });
+        expect(jwtService.sign).not.toHaveBeenCalled();
+        expect(userService.update).not.toHaveBeenCalled();
+      });
+
+      it('given a login with no auth_time on a revoked account > then it fails closed', async () => {
+        const { service, jwtService } = serviceWithRevokedAccount();
+        verifyIdTokenMock.mockResolvedValue({
+          uid: 'fb-uid-1',
+          firebase: { sign_in_provider: 'google.com' },
+        });
+
+        await expect(
+          service.signInFirebase('no-auth-time', { country: 'TH' } as any),
+        ).rejects.toBeInstanceOf(UnauthorizedException);
+        expect(jwtService.sign).not.toHaveBeenCalled();
+      });
+
+      it('given a login made in the same second as the revocation > then it signs in', async () => {
+        // Whole-second comparison, as Firebase's own checkRevoked does: the
+        // member who signs straight back in must not be bounced by sub-second
+        // skew between Google's clock and ours.
+        const { service } = serviceWithRevokedAccount();
+        verifyIdTokenMock.mockResolvedValue({
+          uid: 'fb-uid-1',
+          auth_time: epochSeconds('2026-10-17T03:00:00.000Z'),
+          firebase: { sign_in_provider: 'google.com' },
+        });
+
+        await expect(
+          service.signInFirebase('fresh-login', { country: 'TH' } as any),
+        ).resolves.toMatchObject({ auth_flow: 'login' });
+      });
+
+      it('given a login made after the revocation > then it signs in', async () => {
+        const { service } = serviceWithRevokedAccount();
+        verifyIdTokenMock.mockResolvedValue({
+          uid: 'fb-uid-1',
+          auth_time: epochSeconds('2026-10-17T03:05:00.000Z'),
+          firebase: { sign_in_provider: 'google.com' },
+        });
+
+        await expect(
+          service.signInFirebase('fresh-login', { country: 'TH' } as any),
+        ).resolves.toMatchObject({ auth_flow: 'login' });
+      });
     });
 
     it('given sign out everywhere for an unknown account > then it refuses rather than creating state', async () => {

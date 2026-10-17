@@ -170,6 +170,23 @@ const ACTIVE_OFFER_FILTER = {
   status: { $nin: ['pending_review', 'rejected'] },
 };
 
+/**
+ * How long the customer reads reuse one computed range board.
+ *
+ * The app polls the dated quest routes every 30 s per open screen, and a
+ * covering-quest miss sends each poll through the legacy aggregation over the
+ * whole points ledger. Reusing a board for one poll interval caps that at one
+ * computation per range per process. Admin and payout callers read
+ * getQuestRankListOfPoint directly and are never served from this cache.
+ */
+const QUEST_RANGE_BOARD_TTL_MS = 30_000;
+
+/**
+ * Most ranges held at once. The public `check-points` route accepts arbitrary
+ * path params, so the cache must not grow with whatever a client sends.
+ */
+const QUEST_RANGE_BOARD_MAX_ENTRIES = 16;
+
 const PUBLIC_QUEST_TASK_FIELDS = [
   'task_key',
   'task_type',
@@ -292,9 +309,28 @@ function addsOrChangesReferralTerms(
   return terms(after.tasks).some((term) => !existing.has(term));
 }
 
+/**
+ * A shared board: the array and each row are frozen, so callers copy fields
+ * out and never write to it. Rows stay `any`, as getQuestRankListOfPoint's are,
+ * so the customer methods keep their existing return types.
+ */
+type QuestRangeBoard = ReadonlyArray<any>;
+
 @Injectable()
 export class PointService {
   private readonly logger = new Logger(PointService.name);
+
+  /**
+   * Customer range boards keyed by [startDate, endDate], least recently read
+   * first. An entry is stored as soon as its computation starts, so concurrent
+   * readers share it, and expires QUEST_RANGE_BOARD_TTL_MS after it resolves.
+   * A computation still running after that long is no longer shared, and a
+   * failed one is dropped, so the next read starts afresh.
+   */
+  private readonly questRangeBoards = new Map<
+    string,
+    { board: Promise<QuestRangeBoard>; expiresAt: number }
+  >();
 
   constructor(
     @InjectModel(User.name) private userModel: Model<User>,
@@ -1618,6 +1654,55 @@ export class PointService {
     return pointsList;
   }
 
+  /**
+   * getQuestRankListOfPoint(startDate, endDate) for the customer reads, reused
+   * for QUEST_RANGE_BOARD_TTL_MS. The rows are frozen because every caller
+   * shares them; callers build their own response objects from them.
+   */
+  private questRangeBoard(
+    startDate: string,
+    endDate: string,
+  ): Promise<QuestRangeBoard> {
+    const key = JSON.stringify([startDate, endDate]);
+    const now = Date.now();
+    const cached = this.questRangeBoards.get(key);
+    if (cached && cached.expiresAt > now) {
+      // Re-insert so the boards being polled stay at the recent end.
+      this.questRangeBoards.delete(key);
+      this.questRangeBoards.set(key, cached);
+      return cached.board;
+    }
+
+    for (const [entryKey, entry] of this.questRangeBoards) {
+      if (entry.expiresAt <= now) this.questRangeBoards.delete(entryKey);
+    }
+    if (this.questRangeBoards.size >= QUEST_RANGE_BOARD_MAX_ENTRIES) {
+      // Map iteration is insertion order: the first key is least recently read.
+      const oldest = this.questRangeBoards.keys().next().value;
+      if (oldest !== undefined) this.questRangeBoards.delete(oldest);
+    }
+
+    const entry = {
+      board: this.getQuestRankListOfPoint(startDate, endDate).then(
+        (rows): QuestRangeBoard =>
+          Object.freeze(rows.map((row) => Object.freeze(row))),
+      ),
+      expiresAt: now + QUEST_RANGE_BOARD_TTL_MS,
+    };
+    this.questRangeBoards.set(key, entry);
+    entry.board.then(
+      () => {
+        entry.expiresAt = Date.now() + QUEST_RANGE_BOARD_TTL_MS;
+      },
+      () => {
+        if (this.questRangeBoards.get(key) === entry) {
+          this.questRangeBoards.delete(key);
+        }
+      },
+    );
+    return entry.board;
+  }
+
   // Public leaderboard projection of getQuestRankListOfPoint. SECURITY
   // (prod-readiness F1): the `check-points` route is unauthenticated, so its
   // rows must never expose PII (`email`) or per-user merchant purchase history
@@ -1627,7 +1712,7 @@ export class PointService {
   // getQuestRankListOfPoint directly.
   // Reward-model awareness is inherited from getQuestRankListOfPoint (L1).
   async getPublicQuestLeaderboard(startDate: string, endDate: string) {
-    const rows = await this.getQuestRankListOfPoint(startDate, endDate);
+    const rows = await this.questRangeBoard(startDate, endDate);
     return rows.map((row) => this.toPublicQuestLeaderboardRow(row));
   }
 
@@ -1751,7 +1836,7 @@ export class PointService {
       throw new UnauthorizedException('User not found');
     }
 
-    const rows = await this.getQuestRankListOfPoint(startDate, endDate);
+    const rows = await this.questRangeBoard(startDate, endDate);
     const leaderboard = rows.map((row) =>
       this.toPublicQuestLeaderboardRow(row),
     );
@@ -1779,11 +1864,7 @@ export class PointService {
     if (!user) {
       throw new UnauthorizedException('User not found');
     }
-    const conversion = await this.getQuestRankListOfPoint(
-      startDate,
-      endDate,
-      // userId,
-    );
+    const conversion = await this.questRangeBoard(startDate, endDate);
     const rank =
       conversion.findIndex((item) => item.user_id?.toString() === userId) + 1;
     const myConversion = conversion.find((item) => {

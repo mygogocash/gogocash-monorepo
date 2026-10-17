@@ -437,6 +437,17 @@ export function isRewardConversionIdempotencyIndexReady(
  */
 ConversionSchema.index({ user_id: 1, conversion_status: 1 });
 /**
+ * The other half of the same wallet reads: `buildUserConversionScopeFilter`
+ * and `buildApprovedUserConversionsFilter` give legacy rows an `aff_sub1`
+ * branch of their own, and MongoDB plans an `$or` from indexes only when every
+ * branch has one. Without this index each wallet read scans the collection.
+ *
+ * INERT like the rest of this file (`autoIndex: false`). Created only by the
+ * controlled migration `npm run migrate:conversion-aff-sub1-status-index`
+ * (dry-run default, additive-only).
+ */
+ConversionSchema.index({ aff_sub1: 1, conversion_status: 1 });
+/**
  * #1890 — the market-scoped admin ledger. Like every declaration in this file
  * it is INERT (`autoIndex: false`): it documents the index the scoped `$match`
  * wants, but production only gains it through a controlled migration.

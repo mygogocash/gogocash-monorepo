@@ -24,6 +24,11 @@ const file = (
     buffer: Buffer.from('bytes'),
   }) as Express.Multer.File;
 
+const PNG_BYTES = Buffer.from([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00,
+]);
+const JPEG_BYTES = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+
 describe('R2ObjectStorageService', () => {
   let service: R2ObjectStorageService;
   let send: jest.SpyInstance;
@@ -123,8 +128,52 @@ describe('R2ObjectStorageService', () => {
       }
     });
 
+    describe('public objects are typed by their bytes, not the declared mime', () => {
+      // media.gogocash.co serves public objects with the stored Content-Type.
+      // Trusting the client's mimetype let an admin upload render HTML (or
+      // script-bearing SVG) on a first-party subdomain.
+      const put = async (buffer: Buffer, mimetype: string, name: string) => {
+        await service.uploadFile(
+          { originalname: name, mimetype, buffer } as Express.Multer.File,
+          'banner-home',
+        );
+        return send.mock.calls[0][0].input;
+      };
+
+      it('given HTML declared as image/png > stores it as an inert download', async () => {
+        const input = await put(
+          Buffer.from('<html><script>alert(1)</script></html>'),
+          'image/png',
+          'x.html',
+        );
+        expect(input.ContentType).toBe('application/octet-stream');
+        expect(input.ContentDisposition).toBe('attachment');
+      });
+
+      it('given an SVG > keeps it renderable in <img> but never as a page', async () => {
+        const input = await put(
+          Buffer.from(
+            '<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"/>',
+          ),
+          'image/svg+xml',
+          'logo.svg',
+        );
+        expect(input.ContentType).toBe('image/svg+xml');
+        expect(input.ContentDisposition).toBe('attachment');
+      });
+
+      it('given real JPEG bytes declared as text/html > stores image/jpeg', async () => {
+        const input = await put(JPEG_BYTES, 'text/html', 'photo.jpg');
+        expect(input.ContentType).toBe('image/jpeg');
+        expect(input.ContentDisposition).toBeUndefined();
+      });
+    });
+
     it('PUTs the object and returns a public URL under the R2 base', async () => {
-      const result = await service.uploadFile(file('Logo File.PNG'), 'brands');
+      const result = await service.uploadFile(
+        { ...file('Logo File.PNG'), buffer: PNG_BYTES } as Express.Multer.File,
+        'brands',
+      );
 
       expect(send).toHaveBeenCalledTimes(1);
       const command = send.mock.calls[0][0];

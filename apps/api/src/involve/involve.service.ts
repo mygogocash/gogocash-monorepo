@@ -48,7 +48,10 @@ import {
   buildConversionOfferLookupVariables,
   buildConversionPolicyResolvedExpression,
 } from 'src/withdraw/conversion-offer-identity.util';
-import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
+import {
+  conversionCapTimeExpression,
+  resolveMaxCapEnforceFrom,
+} from 'src/withdraw/withdraw-conversion-cap';
 import {
   resolveManualActivationRetentionMs,
   resolveTrackingPeriod,
@@ -3827,10 +3830,9 @@ export class InvolveService implements OnModuleInit {
                           },
                         ],
                       },
-                      // #998: missing datetime → epoch → pre-cutoff (fee only).
-                      conversionAt: {
-                        $ifNull: ['$datetime_conversion', new Date(0)],
-                      },
+                      // #998 + SEC-9: the same time effectiveMaxCap judges —
+                      // purchase time, else first stored, else capped.
+                      conversionAt: conversionCapTimeExpression(),
                     },
                     in: {
                       $cond: [

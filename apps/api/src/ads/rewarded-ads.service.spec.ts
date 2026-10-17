@@ -293,6 +293,39 @@ describe('RewardedAdsService', () => {
     expect(pointService.addPointsToUser).not.toHaveBeenCalled();
   });
 
+  it('refuses a Google-signed callback from an ad unit that is not ours, once the allowlist is set', async () => {
+    // SSV proves Google signed the callback, not that the ad was OURS: any
+    // AdMob publisher's app can send a signed callback carrying our permit.
+    const previous = process.env.ADMOB_REWARDED_AD_UNIT_IDS;
+    process.env.ADMOB_REWARDED_AD_UNIT_IDS =
+      'ca-app-pub-1111/2222, ca-app-pub-1111/3333';
+    try {
+      const permit = {
+        permit_id: 'permit-1',
+        user_id: new Types.ObjectId(USER_ID),
+        status: 'issued',
+        expires_at: new Date(NOW.getTime() + 60_000),
+      };
+      const verify = jest.fn().mockReturnValue({
+        custom_data: 'permit-1',
+        transaction_id: 'tx-foreign',
+        user_id: USER_ID,
+        ad_unit: 'ca-app-pub-9999/0000',
+      });
+      const { service, pointService } = buildService({
+        permit: { findOne: jest.fn().mockReturnValue(makeQuery(permit)) },
+        verify,
+      });
+      await expect(
+        service.handleSsv({ queryString: 'signed', now: NOW }),
+      ).rejects.toBeInstanceOf(RewardedAdsSsvError);
+      expect(pointService.addPointsToUser).not.toHaveBeenCalled();
+    } finally {
+      if (previous === undefined) delete process.env.ADMOB_REWARDED_AD_UNIT_IDS;
+      else process.env.ADMOB_REWARDED_AD_UNIT_IDS = previous;
+    }
+  });
+
   it('replays mint when a concurrent SSV of the same transaction lost the consume CAS', async () => {
     const permit = {
       permit_id: 'permit-1',

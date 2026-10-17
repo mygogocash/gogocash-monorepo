@@ -89,6 +89,77 @@ function suppressVendorOptInEvent<T extends { event?: string }>(
   return event;
 }
 
+/**
+ * Query params that identify a person or carry a credential — the same list as
+ * the native Observe `filteredParams` in app/_layout.tsx (#2248). Invite links
+ * land as `/?referral_id=<userId>`, and autocapture/$pageleave/heatmaps attach
+ * the full page URL, so without this the inviter's id reached PostHog and stuck
+ * in `$initial_*` person properties.
+ */
+const SENSITIVE_URL_PARAMS = [
+  "access_token",
+  "callbackUrl",
+  "code",
+  "email",
+  "id_token",
+  "liff.state",
+  "phone",
+  "referral_id",
+  "refresh_token",
+  "state",
+  "tgWebAppData",
+  "token",
+];
+const URL_PROPERTIES = [
+  "$current_url",
+  "$referrer",
+  "$initial_current_url",
+  "$initial_referrer",
+];
+
+function scrubUrl(value: unknown): unknown {
+  if (typeof value !== "string" || !value.includes("?")) {
+    return value;
+  }
+  try {
+    const url = new URL(value);
+    let changed = false;
+    for (const key of SENSITIVE_URL_PARAMS) {
+      if (url.searchParams.has(key)) {
+        url.searchParams.delete(key);
+        changed = true;
+      }
+    }
+    return changed ? url.toString() : value;
+  } catch {
+    return value;
+  }
+}
+
+function scrubUrlProperties(bag: unknown): void {
+  if (!bag || typeof bag !== "object") {
+    return;
+  }
+  const record = bag as Record<string, unknown>;
+  for (const key of URL_PROPERTIES) {
+    if (key in record) {
+      record[key] = scrubUrl(record[key]);
+    }
+  }
+}
+
+function scrubSensitiveUrlParams<T extends { properties?: unknown }>(
+  event: T | null,
+): T | null {
+  const properties = event?.properties as Record<string, unknown> | undefined;
+  if (properties) {
+    scrubUrlProperties(properties);
+    scrubUrlProperties(properties.$set);
+    scrubUrlProperties(properties.$set_once);
+  }
+  return event;
+}
+
 function asSurface(): PostHogClientSurface {
   return {
     capture: (event, properties) => {
@@ -219,11 +290,11 @@ export function createPostHogClient(
         disable_surveys: false,
         disable_session_recording: true,
         // PH-0.2 — drop the vendor $opt_in noise that opt_in_capturing emits.
-        before_send: suppressVendorOptInEvent,
+        before_send: (event) =>
+          scrubSensitiveUrlParams(suppressVendorOptInEvent(event)),
         logs: {
           serviceName: "gogocash-app",
-          environment:
-            process.env.EXPO_PUBLIC_APP_ENV?.trim() || "unknown",
+          environment: process.env.EXPO_PUBLIC_APP_ENV?.trim() || "unknown",
           captureConsoleLogs: true,
         },
         session_recording: {
@@ -248,7 +319,9 @@ export function createPostHogClient(
     // Drop any prior adapter then re-register against the live surface.
     unregisterAnalyticsAdapter("PH");
     registerAnalyticsAdapter(
-      createPostHogAdapter(asSurface(), { eventNames: WEB_POSTHOG_EVENT_NAMES }),
+      createPostHogAdapter(asSurface(), {
+        eventNames: WEB_POSTHOG_EVENT_NAMES,
+      }),
     );
     rebindFeatureFlagSubscriptions();
     // Lets api/client.ts forward this device's distinct id to our own API

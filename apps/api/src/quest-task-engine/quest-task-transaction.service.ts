@@ -34,6 +34,25 @@ const QUEST_TASK_V2_BASELINE_INDEXES = new Set([
 
 type QuestTaskIndexInfo = Parameters<typeof questTaskIndexMatches>[0];
 
+/**
+ * How long a verified readiness result is reused.
+ *
+ * The outbox drain calls assertReady up to 20 times a second per process and
+ * every conversion ingest and sign-up calls it once. Each check is a `hello`,
+ * one listIndexes per task-v2 collection and a fence read. Topology, indexes
+ * and the fence change only through controlled migrations, so reusing a
+ * success for 30 s delays noticing drift by at most that long. Failures are
+ * never reused.
+ */
+const QUEST_TASK_READINESS_TTL_MS = 30_000;
+
+/**
+ * How long callers wait on one check still in flight. A check normally takes
+ * milliseconds; one stuck on a dead socket must not hold every sign-up and
+ * ingest in the process, so after this the next caller starts its own.
+ */
+const QUEST_TASK_READINESS_IN_FLIGHT_MS = 10_000;
+
 function allowedBaselineIndex(
   requirementKey: string,
   index: QuestTaskIndexInfo,
@@ -54,6 +73,12 @@ function allowedBaselineIndex(
 
 @Injectable()
 export class QuestTaskTransactionService {
+  /** The last readiness check, reused until `expiresAt`. */
+  private readiness?: {
+    capability: Promise<QuestTaskTransactionCapability>;
+    expiresAt: number;
+  };
+
   constructor(@InjectConnection() private readonly connection: Connection) {}
 
   get enabled(): boolean {
@@ -138,7 +163,34 @@ export class QuestTaskTransactionService {
     };
   }
 
-  async assertReady(): Promise<QuestTaskTransactionCapability> {
+  /**
+   * Throws unless topology, identity indexes and the canonical fence are ready.
+   * A success is reused for QUEST_TASK_READINESS_TTL_MS. Concurrent callers
+   * share one check for up to QUEST_TASK_READINESS_IN_FLIGHT_MS; a failure is
+   * dropped so the next call checks again.
+   */
+  assertReady(): Promise<QuestTaskTransactionCapability> {
+    const now = Date.now();
+    if (this.readiness && this.readiness.expiresAt > now) {
+      return this.readiness.capability;
+    }
+    const entry = {
+      capability: this.verifyReady(),
+      expiresAt: now + QUEST_TASK_READINESS_IN_FLIGHT_MS,
+    };
+    this.readiness = entry;
+    entry.capability.then(
+      () => {
+        entry.expiresAt = Date.now() + QUEST_TASK_READINESS_TTL_MS;
+      },
+      () => {
+        if (this.readiness === entry) this.readiness = undefined;
+      },
+    );
+    return entry.capability;
+  }
+
+  private async verifyReady(): Promise<QuestTaskTransactionCapability> {
     const capability = await this.capability();
     if (!capability.logical_sessions) {
       throw new ServiceUnavailableException(

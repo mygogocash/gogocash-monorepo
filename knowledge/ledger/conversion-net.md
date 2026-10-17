@@ -3,7 +3,7 @@ type: Policy
 title: Conversion net (fee + Max cap)
 description: Non-quest wallet and withdraw nets use FeeRate.system first; Max cap only after customer-app disclosure.
 tags: [audience:internal, ledger, money-path]
-timestamp: 2026-07-27T00:00:00Z
+timestamp: 2026-10-17T00:00:00Z
 ---
 
 # Conversion net (fee + Max cap)
@@ -28,8 +28,13 @@ For non-quest conversions:
    - Default: `2026-07-26T16:02:40.000Z` (#955 — Max cap first shown on
      customer shop detail)
    - Cap value: `offer.max_cap ?? fee.max_cap`
-   - Pre-cutoff (or missing/invalid `datetime_conversion`): **fee only**,
-     ignore Max cap even if admin has caps set
+   - Pre-cutoff: **fee only**, ignore Max cap even if admin has caps set
+   - Missing or unreadable `datetime_conversion` (SEC-9, 2026-10-17): judged
+     by the row's `createdAt` instead (when we first stored it, which a
+     provider cannot backdate). With neither readable, **Max cap applies**.
+     These rows used to count as pre-cutoff, so any row that could not show
+     its purchase time escaped the cap. The display aggregation uses
+     `conversionCapTimeExpression()` so both paths agree.
 
 Net after fee and optional cap:
 
@@ -38,6 +43,17 @@ net = min(payout - payout * system/100, effectiveMaxCap)
 ```
 
 where `effectiveMaxCap` is `Infinity` (no cap) before cutoff.
+
+The referral bonus (`friendNetCashbackFrom`) uses the same formula, and its
+callers pass `createdAt` too, so an inviter's share follows the friend's net.
+
+## Postbacks cannot set the purchase time on trust (SEC-9)
+
+The cutoff is judged on `datetime_conversion`, which postbacks supply. A
+postback dated more than a day before the member's first tracking link for the
+offer (`deeplinks.createdAt`) is quarantined as `predates_mint`; a purchase
+cannot precede its click. Pull rows are not held: they come from the network's
+own API. See `ConversionIngestService.applyPostbackTrust`.
 
 ## Quest rewards
 
