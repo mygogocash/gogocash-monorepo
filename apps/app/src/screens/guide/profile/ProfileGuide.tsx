@@ -1,0 +1,311 @@
+import { useRouter } from "expo-router";
+import { Image, Pressable, ScrollView, View } from "react-native";
+
+import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
+import { countReferralInvites } from "@mobile/api/referralMapper";
+import { isReferralPointList, type ReferralPointRecord } from "@mobile/api/referralTypes";
+import { useReferralInviteLink } from "@mobile/auth/useReferralInviteLink";
+import { openExternalUrl } from "@mobile/components/openExternalUrl";
+import { GuideMoneyCard, GuideTintTop, useGuideCopiedFlag } from "@mobile/design/guide/GuideBlocks";
+import { GuideGradientFill } from "@mobile/design/guide/GuideGradient";
+import { GuideMenuRow, GuideRoundButton, GuideTextLink } from "@mobile/design/guide/GuideControls";
+import { useGuideTopBrands } from "@mobile/design/guide/GuideShops";
+import { GText } from "@mobile/design/guide/GuideText";
+import { GUIDE, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
+import { useToast } from "@mobile/hooks/useToast";
+import { useCopy } from "@mobile/i18n/useCopy";
+import { copyToClipboard } from "@mobile/lib/clipboard";
+import { REFERRAL_BONUS_FRIEND_PURCHASE_LIMIT } from "@mobile/referral/referralRewardCards";
+import {
+  ArrowRight,
+  Bell,
+  Check,
+  ChatCircleDots,
+  ChevronRight,
+  Copy,
+  ExternalLink,
+  FileText,
+  Gear,
+  Gift,
+  Globe,
+  Headset,
+  Heart,
+  HelpCircle,
+  IdentificationCard,
+  Landmark,
+  LogOut,
+  Megaphone,
+  SealCheck,
+  ShieldCheck,
+  Star,
+  Trophy,
+  Wallet,
+  type IconComponent,
+} from "@mobile/theme/icons";
+
+import { guideMoneyText, useGuideWalletMetrics } from "../guideWalletMetrics";
+import { GUIDE_NAV_CLEARANCE } from "../guideNavClearance";
+
+/** A Profile menu entry as the app already lists it (labels in English, hrefs, outside links, beta). */
+export type GuideProfileItem = { beta: boolean; external: boolean; href: string; label: string };
+
+const ICON_BY_LABEL: Record<string, IconComponent> = {
+  "Account Setting": Gear,
+  "Age Verification": SealCheck,
+  "Chat with us": ChatCircleDots,
+  "Connect with GoGoCash": Globe,
+  FAQs: HelpCircle,
+  "GoGoCash Terms and Conditions": FileText,
+  "GoGoCash updates": Megaphone,
+  "GoGoQuest History": Trophy,
+  "Missing Orders": FileText,
+  "My Rating Score": Star,
+  "My Wallet": Wallet,
+  "Personal Information": IdentificationCard,
+  "Withdraw Methods": Landmark,
+};
+
+/** Which group each row sits in (drawing "Profile"); the four shortcuts and the invite card take the rest. */
+const GROUPS: ReadonlyArray<{ title: string; labels: readonly string[] }> = [
+  { labels: ["My Wallet", "GoGoQuest History"], title: "Cashback and rewards" },
+  { labels: ["Personal Information", "My Rating Score", "Withdraw Methods", "Account Setting", "Age Verification"], title: "Account" },
+  { labels: ["Missing Orders", "GoGoSpend", "GoGoPass"], title: "Shopping help" },
+];
+const SHOWN_ELSEWHERE: ReadonlySet<string> = new Set(["Profile", "Invite your Friends", "Activity", "GoGoTrack", "Favorite Brands", "Help Center"]);
+
+export function groupGuideProfileItems(items: readonly GuideProfileItem[]) {
+  const placed = new Set<string>();
+  const groups = GROUPS.map((group) => {
+    const rows = group.labels.flatMap((label) => items.filter((item) => item.label === label));
+    rows.forEach((row) => placed.add(row.label));
+    return { rows, title: group.title };
+  });
+  const help = items.filter((item) => !placed.has(item.label) && !SHOWN_ELSEWHERE.has(item.label));
+  return [...groups, { rows: help, title: "Help" }].filter((group) => group.rows.length > 0);
+}
+
+function Shortcut({ icon: Icon, label, onPress }: { icon: IconComponent; label: string; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" onPress={onPress} style={{ alignItems: "center", flex: 1, gap: 8 }}>
+      <View style={{ alignItems: "center", borderColor: GUIDE.line, borderRadius: GUIDE_ROUND, borderWidth: 1, height: 56, justifyContent: "center", width: 56 }}>
+        <Icon color={GUIDE.ink} size={24} />
+      </View>
+      <GText size={12}>{label}</GText>
+    </Pressable>
+  );
+}
+
+/** Invite card A on card B's background (owner pick): link field with a dark Copy button. */
+function InviteCard() {
+  const tc = useCopy();
+  const router = useRouter();
+  const inviteLink = useReferralInviteLink();
+  const [copied, flagCopied] = useGuideCopiedFlag();
+  const referral = useCustomerAccountResource({ fixtureData: [] as ReferralPointRecord[], resourceId: "referral" });
+  const invited =
+    referral.status === "ready" && isReferralPointList(referral.data) ? countReferralInvites(referral.data) : referral.status === "empty" ? 0 : null;
+  const shownLink = inviteLink.inviteUrl.replace(/^https?:\/\//, "");
+  const CopyIcon = copied ? Check : Copy;
+  return (
+    <View style={{ backgroundColor: GUIDE.white, borderColor: GUIDE.line, borderRadius: 16, borderWidth: 1, gap: 16, overflow: "hidden", padding: 16 }}>
+      <GuideGradientFill angle={180} stops={[[0, GUIDE.tint], [0.7, GUIDE.white], [1, GUIDE.white]]} />
+      <View style={{ alignItems: "center", flexDirection: "row", gap: 12 }}>
+        <View style={{ alignItems: "center", backgroundColor: GUIDE.amberBg, borderRadius: 12, height: 48, justifyContent: "center", width: 48 }}>
+          <Gift color={GUIDE.gold} size={24} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <GText bold size={16}>
+            {tc("Invite friends, get cash every time they shop")}
+          </GText>
+          <GText color={GUIDE.ink2} size={12}>
+            {tc("Counts their first {limit} approved orders", { limit: REFERRAL_BONUS_FRIEND_PURCHASE_LIMIT })}
+          </GText>
+        </View>
+      </View>
+      <View style={{ alignItems: "center", backgroundColor: GUIDE.surface, borderRadius: GUIDE_ROUND, flexDirection: "row", gap: 8, height: 48, paddingLeft: 16, paddingRight: 4, paddingVertical: 4 }}>
+        <GText color={GUIDE.ink2} numberOfLines={1} size={14} style={{ flex: 1, minWidth: 0 }}>
+          {shownLink}
+        </GText>
+        <Pressable
+          accessibilityLabel={copied ? tc("Copied") : tc("Copy")}
+          accessibilityRole="button"
+          hitSlop={{ bottom: 2, top: 2 }}
+          onPress={() => {
+            void copyToClipboard(inviteLink.inviteUrl).then((ok) => {
+              if (ok) flagCopied();
+            });
+          }}
+          style={({ pressed }) => ({
+            alignItems: "center",
+            backgroundColor: pressed ? GUIDE.ink2 : GUIDE.ink,
+            borderRadius: GUIDE_ROUND,
+            flexDirection: "row",
+            gap: 8,
+            height: 40,
+            paddingHorizontal: 16,
+          })}
+          testID="guide-profile-copy-link"
+        >
+          <CopyIcon color={GUIDE.white} size={20} />
+          <GText bold color={GUIDE.white} size={14}>
+            {copied ? tc("Copied") : tc("Copy")}
+          </GText>
+        </Pressable>
+      </View>
+      <View style={{ alignItems: "center", flexDirection: "row", justifyContent: "space-between" }}>
+        <GText color={GUIDE.ink2} size={12}>
+          {invited === null ? " " : tc("Invited {count}", { count: invited })}
+        </GText>
+        <GuideTextLink label={tc("See details")} onPress={() => router.push("/referral")} />
+      </View>
+    </View>
+  );
+}
+
+function RecommendedShops() {
+  const tc = useCopy();
+  const router = useRouter();
+  const shops = useGuideTopBrands(8);
+  if (shops.length === 0) return null;
+  return (
+    <View style={{ gap: 12 }}>
+      <Pressable
+        accessibilityRole="button"
+        hitSlop={{ bottom: 11, top: 11 }}
+        // These are brands, so the heading opens Explore Brands (owner, 2026-10-11: brand > brand page).
+        onPress={() => router.push("/brand")}
+        style={{ alignItems: "center", flexDirection: "row", justifyContent: "space-between" }}
+      >
+        <GText accessibilityRole="header" bold size={16}>
+          {tc("Recommended for you")}
+        </GText>
+        <ChevronRight color={GUIDE.ink2} size={20} />
+      </Pressable>
+      <ScrollView contentContainerStyle={{ gap: 8, paddingRight: 16 }} horizontal showsHorizontalScrollIndicator={false} style={{ marginRight: -16 }}>
+        {shops.map((shop) => (
+          <Pressable
+            accessibilityRole="link"
+            key={shop.id ?? shop.brand}
+            onPress={() => (shop.href ? router.push(shop.href as never) : undefined)}
+            style={{ alignItems: "center", gap: 8, width: 72 }}
+          >
+            <Image accessibilityIgnoresInvertColors source={{ uri: shop.logoUri }} style={{ backgroundColor: GUIDE.surface, borderRadius: GUIDE_ROUND, height: 64, width: 64 }} />
+            <GText numberOfLines={1} size={12}>
+              {shop.brand}
+            </GText>
+          </Pressable>
+        ))}
+      </ScrollView>
+    </View>
+  );
+}
+
+export type GuideProfileIdentity = { amount: string; currency: string; maskedId: string; name: string; userId: string };
+
+/** The Profile page body (drawing "Profile"): Rakuten-style top, Afterpay-style rest. */
+export function ProfileGuidePage({
+  identity,
+  items,
+  onLogout,
+}: {
+  identity: GuideProfileIdentity;
+  items: readonly GuideProfileItem[];
+  onLogout: () => void;
+}) {
+  const tc = useCopy();
+  const router = useRouter();
+  const toast = useToast();
+  const metrics = useGuideWalletMetrics();
+  const total = guideMoneyText(metrics?.find((metric) => metric.metricId === "totalEarned"));
+  const helpCenter = items.find((item) => item.label === "Help Center");
+  const accountSetting = items.find((item) => item.label === "Account Setting");
+  const open = (item: GuideProfileItem) => (item.external ? openExternalUrl(item.href) : router.push(item.href as never));
+  // A shortcut stands in for its menu row, so it shows only where the market's gates kept that row.
+  const kept = (href: string) => items.some((item) => item.href === href);
+  return (
+    <View style={{ backgroundColor: GUIDE.white, paddingBottom: GUIDE_NAV_CLEARANCE }}>
+      <GuideTintTop
+        card={
+          <GuideMoneyCard
+            action={{ icon: ArrowRight, label: tc("Withdraw"), onPress: () => router.push("/withdraw") }}
+            amount={identity.amount}
+            currency={identity.currency}
+            label={tc("Withdrawable cashback")}
+            subLabel={tc("Total cashback earned")}
+            subValue={total}
+          />
+        }
+        header={
+          <View style={{ alignItems: "flex-start", flexDirection: "row", justifyContent: "space-between" }}>
+            <View style={{ gap: 2 }}>
+              <GText accessibilityRole="header" bold size={22} testID="guide-profile-name">
+                {identity.name}
+              </GText>
+              <Pressable
+                accessibilityLabel={`${tc("Copy")} ${identity.userId}`}
+                accessibilityRole="button"
+                hitSlop={{ bottom: 12, top: 12 }}
+                onPress={() => {
+                  void copyToClipboard(identity.userId).then((ok) => {
+                    if (ok) toast.show(tc("Copied to clipboard"));
+                  });
+                }}
+                style={{ alignItems: "center", flexDirection: "row", gap: 8 }}
+              >
+                <GText color={GUIDE.ink2} size={14}>
+                  {tc("ID {id}", { id: identity.maskedId })}
+                </GText>
+                <Copy color={GUIDE.ink2} size={16} />
+              </Pressable>
+            </View>
+            <GuideRoundButton
+              accessibilityLabel={tc("Account Setting")}
+              icon={Gear}
+              iconSize={24}
+              onPress={() => router.push((accountSetting?.href ?? "/language") as never)}
+              tone="white"
+            />
+          </View>
+        }
+      />
+      <View style={{ gap: 24, paddingHorizontal: 16, paddingTop: 24 }}>
+        <View
+          style={{ borderBottomColor: GUIDE.line, borderBottomWidth: 1, flexDirection: "row", paddingBottom: 20 }}
+          testID="guide-profile-shortcuts"
+        >
+          {kept("/activity") ? <Shortcut icon={Bell} label={tc("Activity")} onPress={() => router.push("/activity")} /> : null}
+          {/* Named as the page it opens, รายการโปรด (owner, 2026-10-11). */}
+          <Shortcut icon={Heart} label={tc("My favorites")} onPress={() => router.push("/favorite")} />
+          {kept("/gototrack") ? <Shortcut icon={ShieldCheck} label="GoGoTrack" onPress={() => router.push("/gototrack")} /> : null}
+          <Shortcut icon={Headset} label={tc("Help")} onPress={() => (helpCenter ? open(helpCenter) : router.push("/faqs"))} />
+        </View>
+        <InviteCard />
+        <RecommendedShops />
+        {groupGuideProfileItems(items).map((group) => (
+          <View key={group.title} style={{ gap: 4 }}>
+            <View style={{ paddingHorizontal: 4 }}>
+              <GText bold color={GUIDE.ink2} size={14}>
+                {tc(group.title)}
+              </GText>
+            </View>
+            <View>
+              {group.rows.map((item, index) => (
+                <GuideMenuRow
+                  badge={item.beta ? tc("Beta") : undefined}
+                  end={item.external ? ExternalLink : ChevronRight}
+                  endSize={item.external ? 20 : 16}
+                  icon={ICON_BY_LABEL[item.label] ?? FileText}
+                  key={item.label}
+                  label={tc(item.label)}
+                  last={index === group.rows.length - 1}
+                  onPress={() => open(item)}
+                />
+              ))}
+            </View>
+          </View>
+        ))}
+        <GuideMenuRow icon={LogOut} label={tc("Log Out")} labelTestID="guide-profile-logout-label" last onPress={onLogout} tone="danger" />
+      </View>
+    </View>
+  );
+}

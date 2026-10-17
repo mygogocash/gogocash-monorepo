@@ -205,6 +205,18 @@ const NOT_YET_ADOPTED: ReadonlyArray<{ file: string; why: string }> = [
     file: "src/screens/guide/missing/MissingFillGuide.tsx",
     why: "Guide missing-orders page (design mix only): the Payout form's 52 boxes and an 88 note box, radius 12 at 1px, green edge once filled, as drawn.",
   },
+  {
+    file: "src/screens/guide/profileInfo/ProfileInfoGuideParts.tsx",
+    why: "Guide Personal Information page (design mix only): 52 name, postcode and street boxes, radius 12 at 1px, green edge once filled, 2 red for an unknown postcode, as drawn.",
+  },
+  {
+    file: "src/screens/guide/profileInfo/ProfileInfoPasswordSheet.tsx",
+    why: "Guide change-password pop-up (design mix only): 52 password boxes with an eye, radius 12 at 1px, 2 red for a wrong password, as drawn.",
+  },
+  {
+    file: "src/screens/guide/settings/DeleteAccountGuide.tsx",
+    why: "Guide delete-account page (design mix only): 56 DELETE box, radius 12 at 1px, 1.5 green edge once typed, as drawn.",
+  },
 ];
 
 /**

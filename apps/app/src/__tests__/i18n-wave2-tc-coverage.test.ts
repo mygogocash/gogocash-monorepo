@@ -68,7 +68,9 @@ describe("i18n mobile-overlay integrity", () => {
   //  - Keyed-ICU entries (A6 route/resource states): consumed via formatMessage({ id }), resolved straight
   //    into MESSAGES.th[key]. The reverse-index is irrelevant, so an English collision with the web catalog
   //    is harmless — they only need a real (non-empty) Thai value present under their key.
-  const KEYED_BY_ID_PREFIXES = ["mobileState", "mobileResource"];
+  //  - Guide words read by id (guideKeyed*): a word the drawing spells differently from today's shared
+  //    entry for the same English (Personal Information's country reads ไทย, the shared one ประเทศไทย).
+  const KEYED_BY_ID_PREFIXES = ["mobileState", "mobileResource", "guideKeyed"];
 
   it("every overlay entry resolves to its own Thai (reverse-lookup) or has Thai by id (keyed-ICU)", async () => {
     const overlayEn = (await import("@mobile/messages/mobile-overlay.en.json")).default as Record<

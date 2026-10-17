@@ -173,8 +173,9 @@ const POINTS_SPEND = 40;
 const POINTS_TXNS = 20;
 const POINTS_PROFILE = 20;
 
-const SPEND_TARGET = 3000;
-const TXN_TARGET = 10;
+/** This month's spend and transaction counts that complete their rows (the guide page draws a bar toward them). */
+export const RATING_SPEND_TARGET = 3000;
+export const RATING_TXN_TARGET = 10;
 
 const FALLBACK: RatingViewModel = {
   score: webCreditScorePage.score,
@@ -270,12 +271,12 @@ export function mapRatingToViewModel(
 
   const spend = rating.monthly.spend ?? 0;
   const txns = rating.monthly.transactions ?? 0;
-  if (spend >= SPEND_TARGET) {
+  if (spend >= RATING_SPEND_TARGET) {
     completeRows.push({ label: "Monthly spend ≥ ฿3,000", pointsValue: POINTS_SPEND });
   } else {
     pushTodo("Monthly spend ≥ ฿3,000", POINTS_SPEND, "Start earning →", spend);
   }
-  if (txns >= TXN_TARGET) {
+  if (txns >= RATING_TXN_TARGET) {
     completeRows.push({ label: "10+ transactions", pointsValue: POINTS_TXNS });
   } else {
     pushTodo("10+ transactions", POINTS_TXNS, "Start earning →", txns);

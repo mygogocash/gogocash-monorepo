@@ -1,0 +1,90 @@
+import { describe, expect, it } from "vitest";
+
+import { SETTINGS_GUIDE_COPY as COPY } from "@mobile/screens/guide/settings/settingsGuideCopy";
+import {
+  GUIDE_LANGUAGES,
+  communityItems,
+  deletionDateWords,
+  emailRowState,
+  languageValue,
+  pushRowState,
+} from "@mobile/screens/guide/settings/settingsGuideModel";
+
+/*
+ * Account Settings look A (owner, 2026-10-17): the rules behind the drawn rows.
+ */
+describe("Account Settings look A · model", () => {
+  it("language > given the sheet > only Thai and English, each with its other-language name", () => {
+    expect(GUIDE_LANGUAGES).toEqual([
+      { code: "th", label: "ไทย", sub: "Thai" },
+      { code: "en", label: "English", sub: "อังกฤษ" },
+    ]);
+  });
+
+  it("language > given the row value > shows the language's own name, Vietnamese included for members who chose it", () => {
+    expect(languageValue("th")).toBe("ไทย");
+    expect(languageValue("en")).toBe("English");
+    expect(languageValue("vi")).toBe("Tiếng Việt");
+  });
+
+  it("deletion date > given Thai > a short Buddhist-year date as drawn", () => {
+    expect(deletionDateWords("2026-11-16T10:00:00.000Z", "th")).toBe("16 พ.ย. 2569");
+  });
+
+  it("deletion date > given English > a short day-month-year date", () => {
+    expect(deletionDateWords("2026-11-16T10:00:00.000Z", "en")).toBe("16 Nov 2026");
+  });
+
+  it("deletion date > given an unreadable value > shows it as it came rather than Invalid Date", () => {
+    expect(deletionDateWords("soon", "th")).toBe("soon");
+  });
+
+  it("community > given today's 13 channels > keeps their order and links the seven with a known address", () => {
+    const items = communityItems();
+    expect(items.map((item) => item.id)).toEqual([
+      "facebook",
+      "instagram",
+      "line",
+      "youtube",
+      "x",
+      "telegram",
+      "luma",
+      "linkedin",
+      "discord",
+      "questn",
+      "github",
+      "angellist",
+      "crunchbase",
+    ]);
+    const linked = Object.fromEntries(items.filter((item) => item.href).map((item) => [item.id, item.href]));
+    expect(linked).toEqual({
+      discord: "https://discord.gg/T9aydr2yFd",
+      github: "https://github.com/mygogocash",
+      line: "https://lin.ee/7om5sAr",
+      linkedin: "https://www.linkedin.com/company/gogocash",
+      telegram: "https://t.me/GoGoCashOfficialChannel",
+      x: "https://x.com/mygogocash",
+      youtube: "https://www.youtube.com/@mygogocash",
+    });
+  });
+
+  it("phone alerts > given each status > the switch, the line under it and what a tap does", () => {
+    expect(pushRowState("enabled", false)).toEqual({ action: "disable", busy: false, disabled: false, on: true, sub: null });
+    expect(pushRowState("disabled", false)).toEqual({ action: "enable", busy: false, disabled: false, on: false, sub: null });
+    expect(pushRowState("loading", false)).toEqual({ action: "none", busy: true, disabled: true, on: false, sub: null });
+    expect(pushRowState("denied", false)).toEqual({ action: "openSettings", busy: false, disabled: false, on: false, sub: COPY.pushBlocked });
+    expect(pushRowState("denied", true)).toEqual({ action: "enable", busy: false, disabled: false, on: false, sub: COPY.pushBlocked });
+    expect(pushRowState("unsupported", false)).toEqual({ action: "enable", busy: false, disabled: false, on: false, sub: COPY.pushUnsupported });
+    expect(pushRowState("retry", false)).toEqual({ action: "enable", busy: false, disabled: false, on: false, sub: COPY.pushRetry });
+    expect(pushRowState("disabled-build", false)).toEqual({ action: "none", busy: false, disabled: true, on: false, sub: COPY.pushNotInBuild });
+  });
+
+  it("email alerts > given the server's answer > tappable only once read and available; unverified says so", () => {
+    const available = { available: true, comingSoon: false, enabled: true };
+    const unverified = { available: false, comingSoon: false, enabled: false };
+    expect(emailRowState(available, true, false)).toEqual({ disabled: false, on: true, sub: null });
+    expect(emailRowState(available, false, false)).toEqual({ disabled: true, on: true, sub: null });
+    expect(emailRowState(available, true, true)).toEqual({ disabled: true, on: true, sub: null });
+    expect(emailRowState(unverified, true, false)).toEqual({ disabled: true, on: false, sub: COPY.emailVerify });
+  });
+});
