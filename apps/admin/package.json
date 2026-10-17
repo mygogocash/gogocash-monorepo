@@ -82,7 +82,7 @@
     "@testing-library/jest-dom": "7.0.1",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.7",
-    "@types/node": "^26.6.1",
+    "@types/node": "^26.6.5",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.7",
     "@types/react-transition-group": "^4.4.12",
@@ -96,7 +96,7 @@
     "happy-dom": "^20.14.6",
     "oxlint": "^1.87.0",
     "postcss": "^8.5.29",
-    "prettier": "^3.9.9",
+    "prettier": "^3.9.10",
     "tailwindcss": "^4.3.2",
     "typescript": "^7.0.2",
     "vitest": "^4.1.11"
