@@ -8,7 +8,7 @@ timestamp: 2026-09-09T00:00:00Z
 
 # Admin MCP
 
-Remote operator tools for the admin panel. **Not** `@gogocash/gototrack-mcp` and **not** catalog WebMCP.
+Remote operator tools for the admin panel. **Not** `@gogocash/gototrack-mcp` and **not** catalog WebMCP. The in-page [admin WebMCP](./webmcp.md) tools reuse this package's read catalog and redaction through `@gogocash/admin-mcp/browser`.
 
 Host: Cloudflare Worker (`packages/admin-mcp`) at `https://mcp-admin-preview.gogocash.co/mcp`. Canonical API stays on Railway. The Worker is the MCP OAuth server and an OAuth client of Access-for-SaaS. It never holds `JWT_ADMIN_SECRET`. MCP tokens can only hit handlers decorated `@AdminMcpRead()` / `@AdminMcpWrite()`.
 

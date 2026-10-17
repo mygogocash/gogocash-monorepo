@@ -77,6 +77,11 @@ ARG NEXT_PUBLIC_ENABLE_GOGOPASS
 # the rollback for the only surface that configures a month's prize money, so
 # a switch that looks set but is not would be discovered during an incident.
 ARG NEXT_PUBLIC_QUEST_STEPPER_ENABLED
+# In-page WebMCP read tools (src/lib/webmcp). Fail-closed: only the literal "1"
+# registers them, so unset keeps them off. Preview may set it; production does
+# not. Declared for the same reason as the switches above: Next inlines
+# NEXT_PUBLIC_* at build time, so without the ARG the Railway value is dropped.
+ARG NEXT_PUBLIC_ENABLE_WEBMCP
 # Not a NEXT_PUBLIC_* value and never inlined into the bundle: it is recorded in
 # the build's env manifest (#646, scripts/envManifest.mjs) so an operator can
 # confirm two environments really did build the same source SHA. Railway supplies
@@ -90,6 +95,7 @@ ENV NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL
 ENV NEXT_PUBLIC_ENABLE_CREDIT_SCORE=$NEXT_PUBLIC_ENABLE_CREDIT_SCORE
 ENV NEXT_PUBLIC_ENABLE_GOGOPASS=$NEXT_PUBLIC_ENABLE_GOGOPASS
 ENV NEXT_PUBLIC_QUEST_STEPPER_ENABLED=$NEXT_PUBLIC_QUEST_STEPPER_ENABLED
+ENV NEXT_PUBLIC_ENABLE_WEBMCP=$NEXT_PUBLIC_ENABLE_WEBMCP
 ENV STANDALONE=1
 ENV NEXT_TELEMETRY_DISABLED=1
 # Production mode for the Next compile only — after deps are fully installed.

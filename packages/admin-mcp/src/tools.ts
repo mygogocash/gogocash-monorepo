@@ -1,10 +1,10 @@
 import { z, ZodError } from "zod/v4";
-import { AdminMcpApiError, type AdminMcpClient } from "./client.js";
+import { AdminMcpApiError, type AdminMcpClient } from "./client.ts";
 import {
   ALLOWED_WRITE_TOOLS,
   assertToolAllowed,
   isDeniedAdminMcpTool,
-} from "./deny.js";
+} from "./deny.ts";
 import {
   classifySearchQuery,
   redactActivityPage,
@@ -12,8 +12,8 @@ import {
   redactMissingOrderPage,
   redactUserRow,
   redactWithdrawPage,
-} from "./redact.js";
-import { INPUT_LIMITS } from "./tool-schemas.js";
+} from "./redact.ts";
+import { INPUT_LIMITS } from "./tool-schemas.ts";
 
 export type JsonToolResult = {
   content: Array<{ type: "text"; text: string }>;

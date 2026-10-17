@@ -6,6 +6,12 @@
     "node": ">=24"
   },
   "type": "module",
+  "exports": {
+    "./browser": {
+      "types": "./src/browser.ts",
+      "default": "./src/browser.ts"
+    }
+  },
   "bin": {
     "admin-mcp": "./dist/stdio.js"
   },

@@ -85,31 +85,11 @@ function redactConversionRow(
 }
 
 export function redactConversionPage(body: unknown): unknown {
-  if (!body || typeof body !== "object") return body;
-  const page = body as { data?: unknown };
-  if (!Array.isArray(page.data)) return body;
-  return {
-    ...page,
-    data: page.data.map((row) =>
-      row && typeof row === "object"
-        ? redactConversionRow(row as Record<string, unknown>)
-        : row,
-    ),
-  };
+  return redactPageRows(body, redactConversionRow);
 }
 
 export function redactWithdrawPage(body: unknown): unknown {
-  if (!body || typeof body !== "object") return body;
-  const page = body as { data?: unknown; pagination?: unknown };
-  if (!Array.isArray(page.data)) return body;
-  return {
-    ...page,
-    data: page.data.map((row) =>
-      row && typeof row === "object"
-        ? redactWithdrawRow(row as Record<string, unknown>)
-        : row,
-    ),
-  };
+  return redactPageRows(body, redactWithdrawRow);
 }
 
 /**

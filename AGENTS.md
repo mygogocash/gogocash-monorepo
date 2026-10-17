@@ -55,6 +55,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Mock mode** — Without NEXT_PUBLIC_API_URL, admin talks to an in-memory mock that reaches nothing. `knowledge/admin/mock-mode.md`
 - **Admin navigation** — The primary operational entry stays one click from the sidebar. `knowledge/admin/navigation.md`
 - **Admin uploads** — Multipart FormData needs the default JSON content-type stripped. `knowledge/admin/uploads.md`
+- **Admin WebMCP** — In-page read tools for a signed-in operator's browser agent — Admin MCP catalog and redaction, no writes, off unless NEXT_PUBLIC_ENABLE_WEBMCP is "1". `knowledge/admin/webmcp.md`
 
 ## cashback
 

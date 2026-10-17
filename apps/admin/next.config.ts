@@ -62,8 +62,9 @@ const nextConfig: NextConfig = {
     proxyClientMaxBodySize: 32 * 1024 * 1024,
   },
   // @gogocash/contracts is a source-consumed (JIT) workspace package — Next
-  // must transpile its TS directly (#19 P4-1).
-  transpilePackages: ["@gogocash/contracts"],
+  // must transpile its TS directly (#19 P4-1). @gogocash/admin-mcp/browser is
+  // the same: the WebMCP read tools import its catalog source.
+  transpilePackages: ["@gogocash/contracts", "@gogocash/admin-mcp"],
   ...(basePath ? { basePath } : {}),
   ...(assetPrefix ? { assetPrefix } : {}),
   ...(process.env.BUILD_FOR_FIREBASE === "1"

@@ -23,3 +23,4 @@ an admin change "works" locally and changes nothing for real users.
 - [app-menu](./app-menu.md) — per-country features, 4th tab, and 3/5 phone-bar default (edited from **Markets** → country page)
 - [uploads](./uploads.md) — multipart and the axios content-type trap
 - [admin-mcp](./admin-mcp.md) — Cloudflare-hosted operator MCP; Access OAuth then Railway session exchange
+- [webmcp](./webmcp.md) — in-page read tools for a signed-in operator's browser agent; off unless `NEXT_PUBLIC_ENABLE_WEBMCP=1`

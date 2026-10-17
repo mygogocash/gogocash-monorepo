@@ -8,6 +8,7 @@ import AuthGuard from "@/components/auth/AuthGuard";
 import RoutePermissionGuard from "@/components/auth/RoutePermissionGuard";
 import PageTransition from "@/components/PageTransition";
 import AdminDockNav from "@/layout/AdminDockNav";
+import AdminWebMcpRoot from "@/components/webmcp/AdminWebMcpRoot";
 import { ADMIN_DOCK_CONTENT_PAD_CLASS } from "@/lib/adminResponsive";
 import React, { use } from "react";
 
@@ -53,6 +54,7 @@ export default function AdminLayout({
         </div>
         <AdminDockNav />
       </div>
+      <AdminWebMcpRoot />
     </AuthGuard>
   );
 }

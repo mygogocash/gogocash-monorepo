@@ -8,6 +8,11 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-10-17** — Added [admin webmcp](./admin/webmcp.md): in-page read
+  tools for a signed-in operator's browser agent. They reuse the Admin MCP
+  read catalog and redaction, register no write tools, and stay off unless
+  `NEXT_PUBLIC_ENABLE_WEBMCP` is `"1"` (preview only for now).
+
 - **2026-10-17** — [auth-providers](./identity/auth-providers.md): SEC-4 —
   `signInFirebase` stores `email` only from a verified token, and the guard's
   email fallback needs a stored `email_verified: true`. SEC-7 — sign out

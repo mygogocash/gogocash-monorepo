@@ -41,6 +41,7 @@
     "@emotion/react": "^11.14.0",
     "@emotion/styled": "^11.14.1",
     "@fullcalendar/list": "^6.1.21",
+    "@gogocash/admin-mcp": "0.1.0",
     "@gogocash/contracts": "0.1.0",
     "@mui/material": "^9.5.0",
     "@mui/system": "^9.5.0",
