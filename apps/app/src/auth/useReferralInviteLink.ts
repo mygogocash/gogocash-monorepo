@@ -32,10 +32,19 @@ export function useReferralInviteLink() {
   const sessionUserId =
     typeof session?._id === "string" && session._id.trim() ? session._id : null;
   const profileUserId = typeof profile?._id === "string" ? profile._id : null;
+  const userId = sessionUserId ?? profileUserId;
+  const useFixtures = mobileEnv.accountDataSource === "fixtures";
+  // Backend mode with no account id yet: there is no real link to share.
+  // gogocash-v2 makes resolveReferralInviteLink answer an empty link here;
+  // production's still answers the demo link, so the design-mix pages that
+  // read this hook guard it themselves and never hand out the mock link.
+  if (!useFixtures && !userId?.trim()) {
+    return { displayLink: "", inviteUrl: "", referralCode: "" };
+  }
   return resolveReferralInviteLink({
     frontendUrl: mobileEnv.frontendUrl,
     referralCode: profileReferralCode,
-    userId: sessionUserId ?? profileUserId,
-    useFixtures: mobileEnv.accountDataSource === "fixtures",
+    userId,
+    useFixtures,
   });
 }

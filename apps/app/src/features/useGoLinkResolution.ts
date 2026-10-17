@@ -21,6 +21,7 @@ import {
 import {
   fetchGoLinkPreview,
   type GoLinkProductPreview,
+  type GoLinkServerDecisionReason,
 } from "@mobile/api/golinkPreview";
 import { safeHttpUrl } from "../api/safeHttpUrl";
 import {
@@ -97,6 +98,12 @@ export type GoLinkResolutionState = {
     | "product_not_covered"
     | "coverage_check_failed"
     | "link_unresolved";
+  /**
+   * gogocash-v2 #2587 slice 2: the server resolver's `decision.reason`. The
+   * design mix's GoLink sheet reads it; production has no server resolver, so
+   * its client path never sets it and the sheet shows today's copy.
+   */
+  reason?: GoLinkServerDecisionReason;
 };
 
 const EMPTY_PRODUCT_PREVIEW: GoLinkProductPreview = {

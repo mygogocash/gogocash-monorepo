@@ -13,6 +13,22 @@ export type GoLinkProductPreview = {
   resolvedUrl: string | null;
 };
 
+/**
+ * Mirrors the API's `GOLINK_DECISION_REASONS` (gogocash-v2 #2587 slice 2). Type
+ * only: the design mix's GoLink sheet names it, and production's client-side
+ * resolution never produces one.
+ */
+export type GoLinkServerDecisionReason =
+  | "merchant_domain_match"
+  | "catalog_match"
+  | "xtra_shop_match"
+  | "no_brand_token"
+  | "no_catalog_match"
+  | "no_xtra_coverage"
+  | "xtra_lookup_failed"
+  | "short_link_unresolved"
+  | "invalid_url";
+
 const EMPTY_PREVIEW: GoLinkProductPreview = {
   title: null,
   imageUrl: null,

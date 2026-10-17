@@ -1,0 +1,285 @@
+import { Fragment, useState } from "react";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import type { CustomerFaqItem } from "@mobile/components/CustomerFaqAccordion";
+import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
+import type { CustomerFaqGroup } from "@mobile/design/faqCatalog";
+import { GuideSearch } from "@mobile/design/guide/GuideBlocks";
+import { GuideEmptyState, GuideIconDisc, GuideRoundButton, GuideSection } from "@mobile/design/guide/GuideControls";
+import { GText } from "@mobile/design/guide/GuideText";
+import { GUIDE, GUIDE_EDGE, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
+import { useCopy } from "@mobile/i18n/useCopy";
+import {
+  ArrowLeft,
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
+  Coins,
+  ExternalLink,
+  MessageCircle,
+  Package,
+  Search,
+  ShieldCheck,
+  Wallet,
+  type IconComponent,
+} from "@mobile/theme/icons";
+
+import {
+  FAQS_GUIDE_GROUP_WORDS,
+  faqsGuideFilters,
+  faqsGuideMatches,
+  faqsGuideVisibleGroups,
+  type FaqsGuideFilter,
+  type FaqsGuideGroupId,
+} from "./faqsGuideModel";
+
+export type FaqsGuideLinkId = "cashback" | "missingOrders" | "withdraw" | "terms";
+
+export type FaqsGuideProps = {
+  /** In-app support chat when it is on for this member, LINE OA otherwise (as Missing orders). */
+  chat: "inApp" | "line";
+  groups: readonly CustomerFaqGroup[];
+  initialFilter: FaqsGuideFilter;
+  onBack(): void;
+  onChat(): void;
+  onLink(id: FaqsGuideLinkId): void;
+};
+
+/** Today's picture cards, as the drawn rows (same destinations). */
+const LINKS: ReadonlyArray<{ icon: IconComponent; id: FaqsGuideLinkId; label: string }> = [
+  { icon: Coins, id: "cashback", label: "How to get cashback" },
+  { icon: Package, id: "missingOrders", label: "Report a missing order" },
+  { icon: Wallet, id: "withdraw", label: "Withdraw" },
+  { icon: ShieldCheck, id: "terms", label: "Terms of Service" },
+];
+
+/**
+ * FAQs, design A as picked (canvas "คำถามที่พบบ่อย", owner 2026-10-15): a search
+ * box and topic buttons over plain question rows whose answers open underneath.
+ * Typing shows only the matching questions (each with its topic above), or a
+ * "nothing found" note with the chat card. Below: the chat card and four rows to
+ * the pages today's picture cards open. The questions are faqCatalog's own.
+ */
+export function FaqsGuide(props: FaqsGuideProps) {
+  const tc = useCopy();
+  const insets = useSafeAreaInsets();
+  const [filter, setFilter] = useState<FaqsGuideFilter>(props.initialFilter);
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const searching = query.trim().length > 0;
+  const found = searching ? faqsGuideMatches(props.groups, query, tc) : [];
+  const toggle = (key: string) =>
+    setOpen((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  const row = (groupId: FaqsGuideGroupId, item: CustomerFaqItem, index: number, last: boolean, label?: string) => {
+    const key = `${groupId}:${item.question}`;
+    return (
+      <QuestionRow
+        answer={tc(item.answer)}
+        key={key}
+        label={label}
+        last={last}
+        onPress={() => toggle(key)}
+        open={open.has(key)}
+        question={tc(item.question)}
+        testID={`faqs-guide-question-${groupId}-${index}`}
+      />
+    );
+  };
+
+  return (
+    <View style={styles.root} testID="faqs-guide">
+      <KeyboardAwareScreen contentContainerStyle={[styles.page, { paddingBottom: insets.bottom + 40, paddingTop: insets.top + 16 }]}>
+        <View style={styles.topBar}>
+          <View style={styles.side}>
+            <GuideRoundButton accessibilityLabel={tc("Back")} icon={ArrowLeft} onPress={props.onBack} />
+          </View>
+          <GText accessibilityRole="header" bold size={16}>
+            {tc("FAQs")}
+          </GText>
+          <View style={styles.side} />
+        </View>
+        <View style={styles.search}>
+          <GuideSearch onChange={setQuery} placeholder={tc("Search questions")} value={query} />
+        </View>
+        {!searching ? (
+          <>
+            <ScrollView contentContainerStyle={styles.chips} horizontal showsHorizontalScrollIndicator={false} style={styles.chipsRow} testID="faqs-guide-chips">
+              {faqsGuideFilters(props.groups).map((id) => {
+                const on = id === filter;
+                const label = tc(id === "all" ? "All" : FAQS_GUIDE_GROUP_WORDS[id].chip);
+                return (
+                  <Pressable
+                    accessibilityLabel={label}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: on }}
+                    // RN Web does not turn accessibilityState into aria-selected (as AgeWheel).
+                    aria-selected={on}
+                    hitSlop={{ bottom: 4, top: 4 }}
+                    key={id}
+                    onPress={() => setFilter(id)}
+                    style={[styles.chip, on ? styles.chipOn : null]}
+                  >
+                    <GText bold={on} color={on ? GUIDE.green : GUIDE.ink} size={14}>
+                      {label}
+                    </GText>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+            {faqsGuideVisibleGroups(props.groups, filter).map((group) => (
+              <View key={group.id} style={styles.group}>
+                <GText accessibilityRole="header" bold size={16}>
+                  {tc(FAQS_GUIDE_GROUP_WORDS[group.id].title)}
+                </GText>
+                <View>{group.items.map((item, index) => row(group.id, item, index, index === group.items.length - 1))}</View>
+              </View>
+            ))}
+          </>
+        ) : found.length > 0 ? (
+          <View style={styles.found}>
+            {found.map((match, index) => row(match.groupId, match.item, index, index === found.length - 1, tc(FAQS_GUIDE_GROUP_WORDS[match.groupId].chip)))}
+          </View>
+        ) : (
+          <View style={styles.empty}>
+            <GuideEmptyState icon={Search} line={tc("Try another word, or chat with our team")} title={tc("No matching questions")} />
+          </View>
+        )}
+        <View style={styles.help}>
+          <GuideSection title={tc("Need more help?")}>
+            <ChatCard chat={props.chat} onPress={props.onChat} />
+          </GuideSection>
+        </View>
+        {!searching || found.length > 0 ? (
+          <View style={styles.help}>
+            <GuideSection title={tc("Go to other pages")}>
+              <View style={styles.card}>
+                {LINKS.map((link, index) => (
+                  <Fragment key={link.id}>
+                    {index > 0 ? <View style={styles.linkDivider} /> : null}
+                    <Pressable
+                      accessibilityLabel={tc(link.label)}
+                      accessibilityRole="button"
+                      onPress={() => props.onLink(link.id)}
+                      style={({ pressed }) => [styles.linkRow, pressed ? styles.pressed : null]}
+                    >
+                      <GuideIconDisc icon={link.icon} />
+                      <GText size={16} style={styles.grow}>
+                        {tc(link.label)}
+                      </GText>
+                      <ChevronRight color={GUIDE.ink3} size={16} />
+                    </Pressable>
+                  </Fragment>
+                ))}
+              </View>
+            </GuideSection>
+          </View>
+        ) : null}
+      </KeyboardAwareScreen>
+    </View>
+  );
+}
+
+/** A plain row (as drawn): the question 16 with a caret; its answer opens underneath in 14 Ink 2. */
+function QuestionRow({
+  answer,
+  label,
+  last,
+  onPress,
+  open,
+  question,
+  testID,
+}: {
+  answer: string;
+  label?: string;
+  last: boolean;
+  onPress(): void;
+  open: boolean;
+  question: string;
+  testID: string;
+}) {
+  const Caret = open ? ChevronUp : ChevronDown;
+  return (
+    <View style={last ? null : styles.divider} testID={testID}>
+      <Pressable accessibilityLabel={question} accessibilityRole="button" accessibilityState={{ expanded: open }} aria-expanded={open} onPress={onPress} style={styles.question}>
+        <View style={styles.questionHead}>
+          <View style={styles.words}>
+            {label ? (
+              <GText color={GUIDE.ink3} size={12}>
+                {label}
+              </GText>
+            ) : null}
+            <GText size={16}>{question}</GText>
+          </View>
+          <Caret color={GUIDE.ink3} size={20} />
+        </View>
+        {open ? (
+          <GText color={GUIDE.ink2} size={14} style={styles.answer}>
+            {answer}
+          </GText>
+        ) : null}
+      </Pressable>
+    </View>
+  );
+}
+
+/** The one chat card: LINE OA (opens outside) or, when it is on, the in-app chat. */
+function ChatCard({ chat, onPress }: { chat: FaqsGuideProps["chat"]; onPress(): void }) {
+  const tc = useCopy();
+  const line = chat === "line";
+  const title = tc(line ? "Chat with us on LINE" : "Chat with us");
+  return (
+    <Pressable
+      accessibilityLabel={title}
+      accessibilityRole={line ? "link" : "button"}
+      onPress={onPress}
+      style={({ pressed }) => [styles.chat, pressed ? styles.pressed : null]}
+      testID="faqs-guide-chat"
+    >
+      <View style={styles.chatDisc}>
+        <MessageCircle color={GUIDE.green} size={20} weight="fill" />
+      </View>
+      <View style={styles.words}>
+        <GText size={16}>{title}</GText>
+        <GText color={GUIDE.ink3} size={12}>
+          {tc(line ? "Our team answers every question" : "Ask GoGoCash Support here in the app.")}
+        </GText>
+      </View>
+      {line ? <ExternalLink color={GUIDE.ink3} size={20} /> : <ChevronRight color={GUIDE.ink3} size={16} />}
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  answer: { marginTop: 8, paddingRight: 32 },
+  card: { borderColor: GUIDE.line, borderRadius: 16, borderWidth: 1, overflow: "hidden", paddingHorizontal: 16 },
+  chat: { alignItems: "center", borderColor: GUIDE.line, borderRadius: 16, borderWidth: 1, flexDirection: "row", gap: 12, minHeight: 64, paddingHorizontal: 16, paddingVertical: 12 },
+  chatDisc: { alignItems: "center", backgroundColor: GUIDE.tint, borderRadius: GUIDE_ROUND, height: 40, justifyContent: "center", width: 40 },
+  chip: { alignItems: "center", backgroundColor: GUIDE.white, borderColor: GUIDE.line, borderRadius: GUIDE_ROUND, borderWidth: 1, height: 36, justifyContent: "center", paddingHorizontal: 14 },
+  chipOn: { backgroundColor: GUIDE.tint, borderColor: GUIDE.tint },
+  chips: { gap: 8 },
+  chipsRow: { flexGrow: 0, marginTop: 16 },
+  divider: { borderBottomColor: GUIDE.line, borderBottomWidth: 1 },
+  empty: { marginTop: 8 },
+  found: { marginTop: 24 },
+  group: { gap: 4, marginTop: 24 },
+  grow: { flex: 1, minWidth: 0 },
+  help: { marginTop: 32 },
+  /** Under the words only, past the 40 disc and its 12 gap (as drawn). */
+  linkDivider: { backgroundColor: GUIDE.line, height: 1, marginLeft: 52 },
+  linkRow: { alignItems: "center", flexDirection: "row", gap: 12, minHeight: 64 },
+  page: { paddingHorizontal: GUIDE_EDGE },
+  pressed: { backgroundColor: GUIDE.surface },
+  question: { minHeight: 56, paddingVertical: 16 },
+  questionHead: { alignItems: "center", flexDirection: "row", gap: 12 },
+  root: { backgroundColor: GUIDE.white, flex: 1 },
+  search: { marginTop: 24 },
+  side: { flex: 1, flexDirection: "row", minWidth: 44 },
+  topBar: { alignItems: "center", flexDirection: "row" },
+  words: { flex: 1, gap: 2, minWidth: 0 },
+});

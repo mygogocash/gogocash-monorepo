@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 import {
   findNodeHandle,
   StyleSheet,
+  useWindowDimensions,
   View,
   type ScrollView,
 } from "react-native";
@@ -18,12 +19,15 @@ import {
 } from "@mobile/navigation/profileSectionNav";
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { ShortcutCardGroup } from "@mobile/components/ShortcutCardGroup";
+import { isDesignMixOn } from "@mobile/design/designMix";
 import { customerFaqGroups } from "@mobile/design/faqCatalog";
+import { mobileShellLayout } from "@mobile/design/webDesignParity";
 import {
   resolveMarketLiveFeature,
   useSessionAppChrome,
 } from "@mobile/navigation/appChrome";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { FaqsGuideRoute } from "@mobile/screens/guide/faqs/FaqsGuideRoute";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
 import { Text } from "@mobile/theme/AppText";
@@ -44,6 +48,9 @@ import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 export function CustomerFaqsScreen() {
   const styles = useThemedStyles(createCustomerFaqsScreenStyles);
   const router = useRouter();
+  const { width } = useWindowDimensions();
+  // FAQs design A (owner, 2026-10-15): phones only, behind its design-mix piece.
+  const guide = width < mobileShellLayout.desktopBreakpoint && isDesignMixOn("guideFaqs");
   const tc = useCopy();
   // Same per-market switch the Referral screen reads: a market with referral
   // hidden should not answer questions about a programme it does not run.
@@ -91,6 +98,10 @@ export function CustomerFaqsScreen() {
     }
     router.replace("/profile");
   };
+
+  if (guide) {
+    return <FaqsGuideRoute groups={groups} onBack={goBackFromFaqs} section={section} />;
+  }
 
   return (
     <ProfileSubPageFrame
