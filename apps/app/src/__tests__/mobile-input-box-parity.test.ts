@@ -197,6 +197,14 @@ const NOT_YET_ADOPTED: ReadonlyArray<{ file: string; why: string }> = [
     file: "src/screens/guide/signin/SignInEmailFields.tsx",
     why: "Guide email sign-in (design mix only): 52 email and password fields, radius 12 at 1px, as drawn.",
   },
+  {
+    file: "src/screens/guide/method/MethodFields.tsx",
+    why: "Guide add-payout page (design mix only): 52 account fields, radius 12 at 1px, as drawn.",
+  },
+  {
+    file: "src/screens/guide/missing/MissingFillGuide.tsx",
+    why: "Guide missing-orders page (design mix only): the Payout form's 52 boxes and an 88 note box, radius 12 at 1px, green edge once filled, as drawn.",
+  },
 ];
 
 /**
