@@ -36,6 +36,22 @@ export function formatPercentValue(raw: unknown): string | null {
   return null;
 }
 
+const FIXED_AMOUNT_RATE = /^([A-Z]{3}) (\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?)$/;
+
+function parseFixedAmount(
+  rate: unknown,
+): { currency: string; value: number } | null {
+  if (typeof rate !== "string") return null;
+  const match = FIXED_AMOUNT_RATE.exec(rate.trim());
+  if (!match) return null;
+  return { currency: match[1], value: Number(match[2].replace(/,/g, "")) };
+}
+
+/** True for a fixed-amount rate string ("USD 17.64", #3129); a percent never is. */
+export function isFixedAmountRate(rate: unknown): boolean {
+  return parseFixedAmount(rate) != null;
+}
+
 /** Min/max user-facing cashback among already-formatted rate strings. */
 export function summarizeCashbackRange(
   rates: readonly string[],

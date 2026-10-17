@@ -118,6 +118,8 @@ describe("mapPublicShopCoupons", () => {
         eligibility: "members",
         destinationUrl: "https://tracking.example.test/godaddy?aff=1",
         link: "https://example.test/godaddy",
+        // Design-mix coupon cards read this; it follows destinationUrl exactly.
+        linkAvailable: true,
         maxCap: 500,
         maxCapCurrency: "THB",
         minimumSpend: "100",
