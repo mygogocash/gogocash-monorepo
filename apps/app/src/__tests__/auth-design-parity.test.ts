@@ -219,13 +219,10 @@ describe("Expo auth design parity", () => {
       'fontWeight: "500"',
       "lineHeight: 16",
     ]);
+    // Owner call 2026-10-17: the Continue-with rows match the Sign in button's
+    // type, so the secondary actions never outweigh the primary one.
     expectStyleBlock(authFile, "socialLabelRow", [
-      "fontSize: 17",
-      'fontWeight: "400"',
-      "lineHeight: 20",
-    ]);
-    expectStyleBlock(authFile, "socialLabelRow", [
-      "fontSize: 17",
+      "fontSize: 15",
       'fontWeight: "400"',
       "lineHeight: 20",
     ]);
@@ -419,13 +416,13 @@ describe("Expo auth design parity", () => {
       "gap: 10",
       'width: "100%"',
     ]);
-    // Two-per-row wrap: providers lay out in 2 columns (so 4 providers = 2 rows)
-    // instead of a single cramped row that truncates the "Continue with X" copy.
+    // One provider per row (owner call 2026-10-17): two per row still
+    // truncated the "Continue with X" copy on desktop.
     expectStyleBlock(authFile, "socialButtonRow", [
       "flexGrow: 1",
-      'flexBasis: "46%"',
+      'flexBasis: "100%"',
       'flexDirection: "row"',
-      "height: 52",
+      "height: 48",
     ]);
   });
 

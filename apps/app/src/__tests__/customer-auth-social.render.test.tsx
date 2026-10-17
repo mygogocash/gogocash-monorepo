@@ -1,5 +1,11 @@
 import { createElement, type ReactNode } from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const TERMS_EVIDENCE = {
@@ -21,6 +27,8 @@ vi.mock("expo-localization", () => ({
 }));
 
 const platformState = { OS: "web" as "web" | "android" | "ios" };
+// null keeps the test environment's own window width (the mobile layout).
+const windowState = { width: null as number | null };
 const openURL = vi.fn().mockResolvedValue(undefined);
 const announceForAccessibility = vi.fn();
 vi.mock("react-native", async () => {
@@ -39,6 +47,12 @@ vi.mock("react-native", async () => {
     },
     get Platform() {
       return { ...actual.Platform, OS: platformState.OS };
+    },
+    useWindowDimensions: () => {
+      const dimensions = actual.useWindowDimensions();
+      return windowState.width === null
+        ? dimensions
+        : { ...dimensions, width: windowState.width };
     },
   };
 });
@@ -188,6 +202,7 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     window.localStorage.clear();
     resetPendingAgeAttestationForTests();
     platformState.OS = "web";
+    windowState.width = null;
   });
 
   // #1477 — a blocked social tap used to be swallowed: the button was `disabled`,
@@ -649,6 +664,66 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     expect(screen.queryByRole("button", { name: "LINE" })).not.toBeNull();
     expect(screen.queryByRole("button", { name: "Telegram" })).not.toBeNull();
   });
+
+  // Owner call 2026-10-17: on tablet and desktop each provider gets its own
+  // full-width "Continue with X" row. Two per row truncated the copy to
+  // "Continue with Faceb…" and "Continue with Telegr…".
+  it.each([
+    ["tablet", 900],
+    ["desktop", 1280],
+  ])(
+    "web providers > %s width > then each Continue-with button takes a full row",
+    (_deviceClass, width) => {
+      platformState.OS = "web";
+      windowState.width = width;
+
+      renderLogin();
+
+      for (const provider of ["Facebook", "Google", "LINE", "Telegram"]) {
+        const button = screen.getByRole("button", {
+          name: `Continue with ${provider}`,
+        });
+        expect(getComputedStyle(button).flexBasis).toBe("100%");
+      }
+    },
+  );
+
+  // Owner call 2026-10-17, following Google's sign-in button guidance (logo
+  // left-aligned by default, buttons of similar size and weight): every icon
+  // sits in the same fixed slot at the left, so the icons form one column, and
+  // the label centres on the whole button because an equal empty slot balances
+  // the icon on the right. Centring icon + label as a group made the icons
+  // zigzag, since each label is a different length.
+  it.each([
+    ["tablet", 900],
+    ["desktop", 1280],
+  ])(
+    "web providers > %s width > then the icons share one column and the label centres on the button",
+    (_deviceClass, width) => {
+      platformState.OS = "web";
+      windowState.width = width;
+
+      renderLogin();
+
+      for (const provider of ["Facebook", "Google", "LINE", "Telegram"]) {
+        const name = `Continue with ${provider}`;
+        const button = screen.getByRole("button", { name });
+        const label = within(button).getByText(name);
+        const iconSlot = button.firstElementChild as HTMLElement;
+        const balanceSlot = button.lastElementChild as HTMLElement;
+
+        expect(iconSlot).not.toBe(label);
+        expect(balanceSlot).not.toBe(label);
+        expect(getComputedStyle(iconSlot).width).toBe("20px");
+        expect(getComputedStyle(balanceSlot).width).toBe("20px");
+        expect(getComputedStyle(label).flexGrow).toBe("1");
+        expect(getComputedStyle(label).textAlign).toBe("center");
+        // Same height and type size as the Sign in button above the divider.
+        expect(getComputedStyle(button).height).toBe("48px");
+        expect(getComputedStyle(label).fontSize).toBe("15px");
+      }
+    },
+  );
 
   it("disabled providers > Microsoft and X are not rendered in backend mode", () => {
     platformState.OS = "android";
