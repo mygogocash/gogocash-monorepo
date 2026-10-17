@@ -33,6 +33,9 @@ import {
   resolveReferralInviteLink,
 } from "@mobile/auth/referralInviteUrl";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
+import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
+import { useReferralInviteLink } from "@mobile/auth/useReferralInviteLink";
+import { canStillNameInviter } from "@mobile/referral/nameInviterEligibility";
 import { trackReferralLinkShared } from "@mobile/analytics/events";
 import { reportReferralShare } from "@mobile/auth/referralShare";
 import { copyToClipboard } from "@mobile/lib/clipboard";
@@ -60,7 +63,9 @@ import {
   webReferralPage,
 } from "@mobile/design/webDesignParity";
 import { getMobileEnv } from "@mobile/config/env";
+import { isDesignMixOn } from "@mobile/design/designMix";
 import { referralFaqItems } from "@mobile/design/referralFaqVisibility";
+import { InviteGuideScreen } from "@mobile/screens/guide/invite/InviteGuideScreen";
 import {
   resolveMarketLiveFeature,
   useSessionAppChrome,
@@ -140,6 +145,39 @@ export function CustomerReferralScreen() {
       : referralResource.status === "ready" && isReferralPointList(referralResource.data)
         ? mapReferralPointsToInviteRows(referralResource.data)
         : null;
+  // Design mix only (gogocash-v2's reads; today's page above keeps its own):
+  // the member's own link, never the demo one, and whether "Have an invite
+  // code?" may still be asked. Same cached profile query as above.
+  const guideInviteLink = useReferralInviteLink();
+  const authGuard = useAuthGuardSession();
+  // Hidden while the profile loads (no flash of a row that then vanishes) and
+  // when it already says the answer would be refused. A profile that failed
+  // or says nothing keeps the row; the API decides on Confirm.
+  const inviterQuestionOpen =
+    profileResource.status !== "loading" &&
+    canStillNameInviter(
+      profileResource.status === "ready" ? profileResource.data : null,
+      new Date(),
+    );
+
+  // Design mix (owner's own draft, approved 2026-10-14): on a phone, Invite friends is the drawn page.
+  if (!isDesktop && isDesignMixOn("guideInvite")) {
+    const blocking = isReferralResourceBlocking(referralResource.status);
+    return (
+      <InviteGuideScreen
+        code={guideInviteLink.referralCode}
+        friends={blocking ? null : resolveInviteRows(liveInviteRows)}
+        friendsState={
+          blocking ? (
+            <CustomerAccountResourceState embedded loadingSkeleton={<WalletSkeleton />} resource={referralResource} resourceLabel="referral activity" />
+          ) : null
+        }
+        inviteUrl={guideInviteLink.inviteUrl}
+        inviterQuestionOpen={authGuard.ready && authGuard.isAuthed && inviterQuestionOpen}
+        onRefresh={referralResource.retry}
+      />
+    );
+  }
 
   /*
    * GGC-388 — the blocking states are scoped to the invitation panel, not to the
