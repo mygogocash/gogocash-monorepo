@@ -243,6 +243,7 @@ export default function BulkAttachTrackingClient() {
           raw amount only (manual store). Re-running on an already-attached
           Impact link updates commission without duplicating the integration.
           Visible shops never get a slug overwrite without the confirm checkbox.
+          Existing live slugs are never auto-rewritten.
         </p>
 
         <label className="text-head-sm block font-medium text-gray-800 dark:text-gray-300">
@@ -329,11 +330,21 @@ export default function BulkAttachTrackingClient() {
                             {row.campaign_id || "—"}
                           </td>
                           <td className="px-2 py-1.5">
-                            {row.will_update_commission
-                              ? row.commission_type === "flat"
-                                ? `${row.commission_note ?? "flat – manual"}`
-                                : `percent → store ${row.proposed_commission_store}% (−${row.fee_percent ?? "?"}%)`
-                              : "—"}
+                            {row.status === "invalid_commission"
+                              ? row.reason || "invalid commission"
+                              : row.will_update_commission
+                                ? row.commission_type === "flat"
+                                  ? `${row.commission_note ?? "flat – manual"}${
+                                      row.proposed_max_rate != null
+                                        ? ` · max ${row.proposed_max_rate}`
+                                        : ""
+                                    }`
+                                  : `percent → store ${row.proposed_commission_store}% (−${row.fee_percent ?? "?"}%)${
+                                      row.proposed_max_rate != null
+                                        ? ` · max ${row.proposed_max_rate}% (note)`
+                                        : ""
+                                    }`
+                                : "—"}
                           </td>
                           <td className="px-2 py-1.5">
                             {row.proposed_shop_slug

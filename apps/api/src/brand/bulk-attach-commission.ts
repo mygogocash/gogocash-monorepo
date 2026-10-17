@@ -19,9 +19,12 @@ export type BulkCommissionBuild =
   | {
       ok: true;
       type: 'percent';
+      /** Only the default partner rate — never max_rate (admin "load partner rate"). */
       commissions: Array<{ Commission: string }>;
       commission_store: number;
       fee_percent: number;
+      /** Preview/metadata only; not written into Offer.commissions. */
+      max_rate?: number;
       note?: undefined;
     }
   | {
@@ -31,6 +34,7 @@ export type BulkCommissionBuild =
       /** Flat rows leave commission_store untouched on write. */
       commission_store: undefined;
       fee_percent: number;
+      max_rate?: number;
       note: 'flat – manual';
     }
   | { ok: false; reason: string };
@@ -154,23 +158,18 @@ export function buildBulkCommissionPatch(
   feePercent: number,
 ): BulkCommissionBuild {
   const fee = resolveBulkFeePercent(feePercent);
+  const maxMeta =
+    intent.maxRate != null && intent.maxRate > 0
+      ? { max_rate: round2(intent.maxRate) }
+      : {};
   if (intent.type === 'percent') {
-    const commissions: Array<{ Commission: string }> = [
-      { Commission: `${round2(intent.defaultRate)}%` },
-    ];
-    if (
-      intent.maxRate != null &&
-      intent.maxRate > 0 &&
-      intent.maxRate !== intent.defaultRate
-    ) {
-      commissions.push({ Commission: `${round2(intent.maxRate)}%` });
-    }
     return {
       ok: true,
       type: 'percent',
-      commissions,
+      commissions: [{ Commission: `${round2(intent.defaultRate)}%` }],
       commission_store: applyBulkPlatformFee(intent.defaultRate, fee),
       fee_percent: fee,
+      ...maxMeta,
     };
   }
 
@@ -184,5 +183,6 @@ export function buildBulkCommissionPatch(
     commission_store: undefined,
     fee_percent: fee,
     note: 'flat – manual',
+    ...maxMeta,
   };
 }

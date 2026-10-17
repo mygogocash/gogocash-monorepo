@@ -105,7 +105,7 @@ describe('parseBulkCommissionIntent', () => {
 });
 
 describe('buildBulkCommissionPatch', () => {
-  it('percent → Involve-shaped commissions + fee-reduced commission_store', () => {
+  it('percent → only default in commissions; max_rate stays metadata', () => {
     expect(
       buildBulkCommissionPatch(
         { type: 'percent', defaultRate: 10, maxRate: 15 },
@@ -114,9 +114,10 @@ describe('buildBulkCommissionPatch', () => {
     ).toEqual({
       ok: true,
       type: 'percent',
-      commissions: [{ Commission: '10%' }, { Commission: '15%' }],
+      commissions: [{ Commission: '10%' }],
       commission_store: 7,
       fee_percent: 30,
+      max_rate: 15,
     });
   });
 

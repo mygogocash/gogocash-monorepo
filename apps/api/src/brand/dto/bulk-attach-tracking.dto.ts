@@ -5,13 +5,11 @@ import {
   ArrayMinSize,
   IsArray,
   IsBoolean,
-  IsIn,
   IsInt,
   IsNumber,
   IsOptional,
   IsString,
   IsUrl,
-  Max,
   MaxLength,
   Min,
   ValidateNested,
@@ -61,22 +59,26 @@ export class BulkAttachTrackingRowDto {
   @MaxLength(120)
   slug?: string;
 
-  /** `percent` applies fee → commission_store; `flat` stores raw only. */
+  /**
+   * `percent` applies fee → commission_store; `flat` stores raw only.
+   * Enum / range checks are per-row in the service so one bad CSV cell cannot
+   * 400 the whole batch (see classifyBulkImpactRows).
+   */
   @ApiPropertyOptional({ enum: ['percent', 'flat'], example: 'percent' })
   @IsOptional()
-  @IsIn(['percent', 'flat'])
+  @IsString()
+  @MaxLength(20)
   commission_type?: 'percent' | 'flat';
 
   /**
    * Partner default rate. Blank / 0 → no commission change.
-   * Percent rows are validated 0–100 in the service (DTO allows the full
-   * number so flat amounts are not clamped here).
+   * Bounds (percent 0–100, non-negative flat) are enforced per-row in the
+   * service — do not put @Min/@Max here or one bad row rejects the batch.
    */
   @ApiPropertyOptional({ example: 10 })
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
-  @Min(0)
   default_rate?: number;
 
   /** Optional ISO currency for flat commission labels (e.g. USD). */
@@ -86,13 +88,14 @@ export class BulkAttachTrackingRowDto {
   @MaxLength(8)
   currency?: string;
 
-  /** Optional percent upper bound stored alongside default in commissions[]. */
+  /**
+   * Optional percent upper bound kept as preview metadata / note — not written
+   * into Offer.commissions (so "load partner rate" still picks default_rate).
+   */
   @ApiPropertyOptional({ example: 15 })
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
-  @Min(0)
-  @Max(100)
   max_rate?: number;
 }
 

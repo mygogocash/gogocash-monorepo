@@ -253,6 +253,7 @@ export type BulkAttachTrackingPreviewRow = {
     | "already-has-link"
     | "commission-update"
     | "invalid_link"
+    | "invalid_commission"
     | "slug_blocked_visible"
     | "slug_conflict";
   brand_id?: string;
@@ -267,6 +268,7 @@ export type BulkAttachTrackingPreviewRow = {
   commission_type?: "percent" | "flat";
   proposed_commission_store?: number;
   proposed_commissions?: Array<{ Commission: string }>;
+  proposed_max_rate?: number;
   commission_note?: "flat – manual";
   fee_percent?: number;
 };

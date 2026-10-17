@@ -1848,7 +1848,8 @@ describe('BrandService', () => {
           commission_type: 'percent',
           proposed_commission_store: 7,
           fee_percent: 30,
-          proposed_commissions: [{ Commission: '10%' }, { Commission: '15%' }],
+          proposed_commissions: [{ Commission: '10%' }],
+          proposed_max_rate: 15,
           existing_integration_id: String(existingOfferId),
         }),
       );
@@ -1927,8 +1928,11 @@ describe('BrandService', () => {
       });
 
       expect(preview.summary.invalid).toBe(1);
-      expect(preview.invalid[0]?.reason).toBe(
-        'percent_default_rate_must_be_0_to_100',
+      expect(preview.invalid[0]).toEqual(
+        expect.objectContaining({
+          status: 'invalid_commission',
+          reason: 'percent_default_rate_must_be_0_to_100',
+        }),
       );
       expect(preview.summary.matched).toBe(1);
     });
@@ -1987,6 +1991,8 @@ describe('BrandService', () => {
           commissions: [{ Commission: '10%' }],
         }),
       ]);
+      // Commission-updated rows must not also appear under skipped.
+      expect(result.skipped.some((row) => row.row_index === 0)).toBe(false);
       expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
         expect.objectContaining({ source: 'impact' }),
         {
@@ -1996,6 +2002,18 @@ describe('BrandService', () => {
           },
         },
         expect.any(Object),
+      );
+      expect(adminActivity.append).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'brand.integration.updated',
+          entity_type: 'affiliate_integration',
+          entity_id: String(existingOfferId),
+          metadata: expect.objectContaining({
+            brand_id: String(brandId),
+            fields: ['commission_store', 'commissions'],
+            source: 'impact_bulk_csv',
+          }),
+        }),
       );
     });
 

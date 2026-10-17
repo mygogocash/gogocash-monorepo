@@ -165,6 +165,7 @@ export type BulkAttachTrackingRowStatus =
   | 'already-has-link'
   | 'commission-update'
   | 'invalid_link'
+  | 'invalid_commission'
   | 'slug_blocked_visible'
   | 'slug_conflict';
 
@@ -187,6 +188,8 @@ export type BulkAttachTrackingPreviewRow = {
   commission_type?: 'percent' | 'flat';
   proposed_commission_store?: number;
   proposed_commissions?: Array<{ Commission: string }>;
+  /** CSV max_rate — preview metadata only; not written into Offer.commissions. */
+  proposed_max_rate?: number;
   /** Present for flat rows — admin must set commission_store by hand. */
   commission_note?: 'flat – manual';
   fee_percent?: number;
@@ -1616,6 +1619,16 @@ export class BrandService {
               'Impact integration not found for commission update.',
             );
           }
+          await this.adminActivity.append(
+            this.integrationActivity(
+              auditActor,
+              'brand.integration.updated',
+              updated._id,
+              row.brand_id,
+              'Updated affiliate integration commercial state',
+              { fields: Object.keys(patch).sort(), source: 'impact_bulk_csv' },
+            ),
+          );
           commission_updated.push({
             brand_id: row.brand_id,
             brand_name: row.brand_name,
@@ -1656,10 +1669,26 @@ export class BrandService {
       }
     }
 
-    // Visible-blocked rows that still attached tracking live only under
-    // `attached` — omit them from skipped so commit doesn't double-report.
+    // Rows that got a write this commit must not also appear under skipped
+    // (e.g. slug-blocked + commission-update was previously double-reported).
+    const writtenRowIndexes = new Set(
+      rowsToWrite
+        .filter((row) => {
+          if (!row.brand_id) return false;
+          const brandId = row.brand_id;
+          return (
+            attached.some((a) => a.brand_id === brandId) ||
+            commission_updated.some((c) => c.brand_id === brandId) ||
+            slug_updated.some((s) => s.brand_id === brandId)
+          );
+        })
+        .map((row) => row.row_index),
+    );
     const slugBlockedSkipped = preview.slug_blocked_visible.filter(
-      (row) => !row.will_attach_tracking,
+      (row) =>
+        !row.will_attach_tracking &&
+        !row.will_update_commission &&
+        !writtenRowIndexes.has(row.row_index),
     );
 
     return {
@@ -1673,7 +1702,7 @@ export class BrandService {
         ...preview.invalid,
         ...slugBlockedSkipped,
         ...preview.slug_conflict,
-      ],
+      ].filter((row) => !writtenRowIndexes.has(row.row_index)),
       errors,
     };
   }
@@ -1733,6 +1762,9 @@ export class BrandService {
         commission_type: built.type,
         proposed_commissions: built.commissions,
         fee_percent: built.fee_percent,
+        ...(built.max_rate != null
+          ? { proposed_max_rate: built.max_rate }
+          : {}),
         ...(built.type === 'percent'
           ? { proposed_commission_store: built.commission_store }
           : { commission_note: built.note }),
@@ -1771,7 +1803,7 @@ export class BrandService {
       if (parsedCommission.ok === false) {
         invalid.push({
           ...base,
-          status: 'invalid_link',
+          status: 'invalid_commission',
           reason: parsedCommission.reason,
         });
         continue;
