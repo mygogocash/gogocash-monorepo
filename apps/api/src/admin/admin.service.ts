@@ -2279,7 +2279,11 @@ export class AdminService {
   }
 
   private async platformFeePercentForDeeplink(): Promise<number> {
-    const fee = await this.feeRateModel.findOne().select('system').lean().exec();
+    const fee = await this.feeRateModel
+      .findOne()
+      .select('system')
+      .lean()
+      .exec();
     const system = Number(fee?.system);
     if (Number.isFinite(system) && system >= 0 && system < 100) {
       return system;
