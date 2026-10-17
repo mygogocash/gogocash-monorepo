@@ -68,6 +68,12 @@ import {
 } from 'src/admin/search/schemas/blacklist.schema';
 import { CouponInsightsController } from './coupon-insights.controller';
 import { CouponInsightsService } from './coupon-insights.service';
+import { HomeFeedController } from './home-feed.controller';
+import { HomeFeedService } from './home-feed.service';
+import {
+  InvolveCampaign,
+  InvolveCampaignSchema,
+} from 'src/involve-xtra/schemas/involve-campaign.schema';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
@@ -121,9 +127,15 @@ import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
       { name: FeaturedSearchTerm.name, schema: FeaturedSearchTermSchema },
       { name: SearchBoostRule.name, schema: SearchBoostRuleSchema },
       { name: SearchBlacklist.name, schema: SearchBlacklistSchema },
+      // Read-only, for the home feed's deal pool (same model InvolveXtraModule
+      // registers; one connection model, two module-scoped providers).
+      { name: InvolveCampaign.name, schema: InvolveCampaignSchema },
     ]),
   ],
-  controllers: [OfferController, CouponInsightsController],
+  // HomeFeedController MUST precede OfferController: both use the `offer`
+  // prefix and Nest matches routes in registration order, so OfferController's
+  // `@Get(':id')` would otherwise swallow `GET /offer/home-feed`.
+  controllers: [HomeFeedController, OfferController, CouponInsightsController],
   // InvolveService removed here: it was a second, module-local instance. The
   // offer-sync cron now reaches Involve through the AffiliateModule registry
   // (which shares the InvolveModule singleton), so no duplicate is needed.
@@ -137,6 +149,7 @@ import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
     RateLimitGuard,
     JwtService,
     TasksService,
+    HomeFeedService,
   ],
 })
 export class OfferModule {}

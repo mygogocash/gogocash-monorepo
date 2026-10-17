@@ -88,6 +88,7 @@ import { PdpaConsentService } from 'src/pdpa/pdpa-consent.service';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { PlayIntegrityMemberDataService } from 'src/play-integrity/play-integrity-member-data.service';
 import { SavedItemsMemberDataService } from 'src/saved/saved-items-member-data.service';
+import { DailyCheckinMemberDataService } from 'src/daily-checkin/daily-checkin-member-data.service';
 import { CampaignInboxMemberDataService } from 'src/notification-campaign/campaign-inbox-member-data.service';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { SupportInboxService } from 'src/support-inbox/support-inbox.service';
@@ -400,6 +401,13 @@ export class UserService {
      */
     @Optional()
     private readonly campaignInboxData?: CampaignInboxMemberDataService,
+    /**
+     * Daily Rewards check-ins, erased with the account. Optional like the
+     * rest; the module graph always supplies it (UserModule imports
+     * DailyCheckinDataModule).
+     */
+    @Optional()
+    private readonly dailyCheckinData?: DailyCheckinMemberDataService,
   ) {}
 
   /**
@@ -2342,6 +2350,24 @@ export class UserService {
       } catch (error) {
         this.deletionLogger.error(
           `GoGoCash updates purge failed for user ${userIdHex} — retrying next run`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        continue;
+      }
+
+      // Daily Rewards: every check-in row of this member. The points those
+      // check-ins granted are `points` ledger rows and follow the account's
+      // existing rule. Same retry rule as every step above.
+      try {
+        const wiped = await this.dailyCheckinData?.purgeForUser(user._id);
+        if ((wiped?.checkins ?? 0) > 0) {
+          this.deletionLogger.log(
+            `Purged ${wiped?.checkins} Daily Rewards record(s) for anonymized user ${userIdHex}`,
+          );
+        }
+      } catch (error) {
+        this.deletionLogger.error(
+          `Daily Rewards purge failed for user ${userIdHex} — retrying next run`,
           error instanceof Error ? error.stack : String(error),
         );
         continue;

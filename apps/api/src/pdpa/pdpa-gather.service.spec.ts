@@ -29,6 +29,7 @@ function makeService(options?: {
   playIntegrity?: { gatherForUser: jest.Mock };
   savedItems?: { gatherForUser: jest.Mock };
   campaignInbox?: { gatherForUser: jest.Mock };
+  dailyCheckin?: { gatherForUser: jest.Mock };
 }) {
   const user = {
     _id: new Types.ObjectId(USER_ID),
@@ -298,6 +299,7 @@ function makeService(options?: {
     options?.playIntegrity as never,
     options?.savedItems as never,
     options?.campaignInbox as never,
+    options?.dailyCheckin as never,
   );
 
   return {
@@ -802,6 +804,40 @@ describe('PdpaGatherService > saved shops and products', () => {
     const bundle = await service.gatherForUser(USER_ID);
 
     expect(bundle.savedItems).toEqual([]);
+  });
+});
+
+/**
+ * Daily Rewards — check-in rows are keyed to the member, so an access (PDPA
+ * s.30) or portability (s.31) request must include them. The owning module
+ * allowlists the rows (no ledger key or cycle id) before they reach this
+ * bundle. (v2 also exports Daily Rewards coupons; the coupon is not ported.)
+ */
+describe('PdpaGatherService > Daily Rewards records', () => {
+  it('gatherForUser > given Daily Rewards rows > then the bundle carries them', async () => {
+    const dailyCheckin = {
+      gatherForUser: jest.fn().mockResolvedValue({
+        dailyCheckins: [
+          { dayKey: '2026-09-01', cycleDay: 1, streakLength: 1, points: 5 },
+        ],
+      }),
+    };
+    const { service } = makeService({ dailyCheckin });
+
+    const bundle = await service.gatherForUser(USER_ID);
+
+    expect(dailyCheckin.gatherForUser).toHaveBeenCalledWith(USER_ID);
+    expect(bundle.dailyCheckins).toEqual([
+      { dayKey: '2026-09-01', cycleDay: 1, streakLength: 1, points: 5 },
+    ]);
+  });
+
+  it('gatherForUser > given the module is not wired > then an empty section, never a failed export', async () => {
+    const { service } = makeService();
+
+    const bundle = await service.gatherForUser(USER_ID);
+
+    expect(bundle.dailyCheckins).toEqual([]);
   });
 });
 

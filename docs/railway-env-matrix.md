@@ -36,6 +36,16 @@ railway variables --set 'NODE_ENV=production' --service gogocash-api
 # railway variables --set 'COMPARE_ENABLED=1' --service gogocash-api
 # Rewarded-ad SSV mint (#2312). Fail-closed. Do not set 1 until Play ads Yes.
 # railway variables --set 'REWARDED_ADS_ENABLED=1' --service gogocash-api
+# v2 Home engagement (design mix). Fail-closed and read per request: ONLY the
+# literal 1 opens each; unset on every lane until the owner switches the cards
+# on. Daily Rewards also needs its schedule (unset/invalid answers 503). Off:
+# Daily Rewards 404s; the feed, Flash Sale and widget answer empty 200s. The
+# Flash Sale and floating widget admin routes stay reachable while off.
+# railway variables --set 'DAILY_CHECKIN_ENABLED=1' --service gogocash-api
+# railway variables --set 'DAILY_CHECKIN_SCHEDULE=5,10,15,20,25,35,50' --service gogocash-api
+# railway variables --set 'HOME_FEED_ENABLED=1' --service gogocash-api
+# railway variables --set 'FLASH_SALE_ENABLED=1' --service gogocash-api
+# railway variables --set 'FLOATING_WIDGET_ENABLED=1' --service gogocash-api
 # GoGoQuest Sponsor MVP-S OpenQuok webhook (#2467). Fail-closed; both must be 1.
 # railway variables --set 'SPONSOR_MVP_S_ENABLED=1' --service gogocash-api
 # railway variables --set 'SPONSOR_PARTNER_EVENTS_API=1' --service gogocash-api
