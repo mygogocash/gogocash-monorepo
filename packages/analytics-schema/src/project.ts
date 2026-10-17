@@ -49,6 +49,20 @@ export const FORBIDDEN_PII_KEYS: ReadonlySet<string> = new Set([
   // schema edit from shipping one.
   "code",
   "coupon_code",
+  // In-app support chat + updates (plan §13 T11 / §15): message text, push
+  // copy, attachment names and links, and in-app routes must never ride a
+  // spread into PostHog. `path` is safe to forbid: no catalogued event
+  // declares it (routes travel as `page_path` / `page_type`), and a push
+  // payload's `path` / `body` are exactly what a careless spread would carry.
+  "message",
+  "body",
+  "text",
+  "preview",
+  "caption",
+  "file_name",
+  "attachment_url",
+  "signed_url",
+  "path",
 ]);
 
 /** PostHog specials that ride alongside a typed payload — never part of `EventPayloadMap`. */
@@ -115,8 +129,13 @@ export const ALLOWED_SUPER_PROP_KEYS: ReadonlySet<string> = new Set([
  * Regenerate by re-deriving from `EventPayloadMap` whenever a payload
  * interface changes — this list is the runtime mirror of that compile-time
  * contract and the two must not drift.
+ *
+ * Exported read-only for contract tests; deliberately not re-exported from
+ * the `index.ts` barrel.
  */
-const EVENT_PAYLOAD_KEYS: Record<EventName, EventPayloadKeyList> = {
+export const EVENT_PAYLOAD_KEYS: Readonly<
+  Record<EventName, EventPayloadKeyList>
+> = {
   app_installed: ["install_source", "utm_source", "utm_medium", "utm_campaign", "referrer_code", "is_reinstall"],
   app_opened: ["open_source", "time_since_last_open_h"],
   onboarding_started: ["entry_point", "variant"],
@@ -250,6 +269,16 @@ const EVENT_PAYLOAD_KEYS: Record<EventName, EventPayloadKeyList> = {
   subscription_cancelled: ["plan_id", "price_band", "cancel_reason"],
   app_backgrounded: ["session_duration_s", "screens_viewed"],
   app_foregrounded: ["session_duration_s", "screens_viewed"],
+  chat_hub_opened: ["entry_point", "support_unread_band", "updates_unread_band"],
+  support_chat_opened: ["entry_point", "has_context"],
+  support_message_sent: ["kind", "length_band", "has_attachment", "is_retry"],
+  support_message_failed: ["error_code"],
+  support_topic_selected: ["topic"],
+  support_self_serve_outcome: ["topic", "outcome"],
+  support_csat_submitted: ["score", "reason_code"],
+  updates_feed_opened: ["entry_point", "unread_band"],
+  update_viewed: ["campaign_id", "category"],
+  update_cta_tapped: ["campaign_id", "category", "state"],
   $rageclick: null,
   dead_click: null,
   $exception: ["exception_type", "sentry_event_id", "page_type", "is_fatal"],

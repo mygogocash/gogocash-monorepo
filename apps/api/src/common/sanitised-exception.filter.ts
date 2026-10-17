@@ -1,4 +1,8 @@
 import {
+  NOTIFICATION_CAMPAIGN_ERROR_CODES,
+  SUPPORT_CHAT_ERROR_CODES,
+} from '@gogocash/contracts';
+import {
   ArgumentsHost,
   Catch,
   ExceptionFilter,
@@ -87,6 +91,13 @@ const ALLOWED_ERROR_CODES = new Set<string>([
   ...RATE_LIMIT_ERROR_CODES,
   ...SLIP_READ_ERROR_CODES,
   ...PLAY_INTEGRITY_ERROR_CODES,
+  // Support chat + admin Customer Inbox, and the campaign admin + "GoGoCash
+  // updates" routes: the shared contract lists are the codes those clients
+  // map to copy. Without them a coded 404 (CONTEXT_NOT_FOUND,
+  // ATTACHMENTS_DISABLED) reached the app as a bare 404, which it reads as
+  // "support chat is switched off". Only the code passes, never extra fields.
+  ...SUPPORT_CHAT_ERROR_CODES,
+  ...NOTIFICATION_CAMPAIGN_ERROR_CODES,
 ]);
 
 /** Only a flat object whose values are all finite numbers is surfaced. */

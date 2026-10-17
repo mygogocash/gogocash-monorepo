@@ -90,6 +90,20 @@ export class AppChromeFeaturesDto {
   @IsString()
   @IsIn(HIDDEN_LIVE_FEATURE_STATES as unknown as readonly string[])
   onboarding?: HiddenLiveFeatureState;
+
+  /** Activity tab Messages segment ("GoGoCash updates"). Absent means Off. */
+  @ApiPropertyOptional({ enum: HIDDEN_LIVE_FEATURE_STATES })
+  @IsOptional()
+  @IsString()
+  @IsIn(HIDDEN_LIVE_FEATURE_STATES as unknown as readonly string[])
+  chat?: HiddenLiveFeatureState;
+
+  /** In-app support thread row and entries. Absent means Off. */
+  @ApiPropertyOptional({ enum: HIDDEN_LIVE_FEATURE_STATES })
+  @IsOptional()
+  @IsString()
+  @IsIn(HIDDEN_LIVE_FEATURE_STATES as unknown as readonly string[])
+  support_chat?: HiddenLiveFeatureState;
 }
 
 /**
@@ -156,6 +170,18 @@ export class AppChromeFeatureBadgesDto {
   @IsString()
   @IsIn(APP_CHROME_FEATURE_BADGES as unknown as readonly string[])
   onboarding?: AppChromeFeatureBadge;
+
+  @ApiPropertyOptional({ enum: APP_CHROME_FEATURE_BADGES })
+  @IsOptional()
+  @IsString()
+  @IsIn(APP_CHROME_FEATURE_BADGES as unknown as readonly string[])
+  chat?: AppChromeFeatureBadge;
+
+  @ApiPropertyOptional({ enum: APP_CHROME_FEATURE_BADGES })
+  @IsOptional()
+  @IsString()
+  @IsIn(APP_CHROME_FEATURE_BADGES as unknown as readonly string[])
+  support_chat?: AppChromeFeatureBadge;
 }
 
 /**

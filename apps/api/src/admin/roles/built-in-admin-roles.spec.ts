@@ -62,6 +62,24 @@ describe('built-in admin roles', () => {
     expect(permissionsForAdminRole('ops_lead')).toEqual([]);
   });
 
+  // Deliberate snapshot change (2026-09-27, in-app updates plan §5.6): the
+  // second-admin campaign approval is an approver-and-up grant. `support`
+  // (UI editor) composes campaigns but must never approve them.
+  it('grants notification:approve to approver and superadmin only', () => {
+    expect(permissionsForAdminRole('superadmin')).toContain(
+      'notification:approve',
+    );
+    expect(permissionsForAdminRole('approver')).toContain(
+      'notification:approve',
+    );
+    expect(permissionsForAdminRole('support')).not.toContain(
+      'notification:approve',
+    );
+    expect(permissionsForAdminRole('viewer')).not.toContain(
+      'notification:approve',
+    );
+  });
+
   it('matches the shared API/UI permission snapshot', () => {
     for (const id of BUILT_IN_ADMIN_ROLE_IDS) {
       const live = BUILT_IN_ADMIN_ROLES.find((role) => role.id === id);

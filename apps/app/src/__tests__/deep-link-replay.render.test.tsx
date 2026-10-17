@@ -46,6 +46,14 @@ describe("DeepLinkReplay", () => {
     expect(routerNavigate).toHaveBeenCalledWith("/wallet");
   });
 
+  it("replays a LINE support link with its src, so the thread reports where it came from", () => {
+    emit("https://app.gogocash.co/wallet/support?src=line_rich_menu");
+
+    render(createElement(DeepLinkReplay));
+
+    expect(routerNavigate).toHaveBeenCalledWith("/wallet/support?src=line_rich_menu");
+  });
+
   it("renders nothing and navigates nowhere when no link is pending", () => {
     const { container } = render(createElement(DeepLinkReplay));
 

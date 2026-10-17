@@ -8,6 +8,11 @@ import {
   UnauthorizedException,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import {
+  NOTIFICATION_CAMPAIGN_ERROR_CODES,
+  SUPPORT_CHAT_ERROR_CODES,
+} from '@gogocash/contracts';
+
 import { SanitisedExceptionFilter } from './sanitised-exception.filter';
 
 function invoke(exception: unknown, url = '/policy/category/abc/retire') {
@@ -332,6 +337,30 @@ describe('SanitisedExceptionFilter', () => {
       );
       expect(body.code).toBe(code);
       expect((body as Record<string, unknown>).remediation).toBeUndefined();
+    },
+  );
+
+  // Support chat + "GoGoCash updates": the app and the admin inbox pick their
+  // copy (and whether support chat is switched off) from `code`. Stripping it
+  // turned every coded 404 — CONTEXT_NOT_FOUND, ATTACHMENTS_DISABLED — into
+  // the bare 404 the app reads as "support chat is off".
+  it.each([...SUPPORT_CHAT_ERROR_CODES, ...NOTIFICATION_CAMPAIGN_ERROR_CODES])(
+    'given the contract error code %s > then surfaces the code and nothing else extra',
+    (code) => {
+      const { body } = invoke(
+        new ForbiddenException({
+          statusCode: 403,
+          code,
+          message: 'Refused.',
+          until: '2026-10-01T00:00:00.000Z',
+          thread_id: 'must-not-leak',
+        }),
+        '/support/chat/messages',
+      );
+      expect(body.code).toBe(code);
+      expect(Object.keys(body).sort()).toEqual(
+        ['code', 'message', 'path', 'statusCode', 'timestamp'].sort(),
+      );
     },
   );
 

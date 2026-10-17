@@ -117,6 +117,14 @@ const ADOPTED: ReadonlyArray<{ file: string; styles: readonly string[] }> = [
     file: "src/referral/NameInviterCard.tsx",
     styles: ["input"],
   },
+  {
+    // Born adopted (2026-09-27): the v2 support-thread composer (in-app
+    // support chat plan §10.5) is new, so there was never an older shape. It
+    // is the second v2 text box, beside SearchPillV2; it grows to five lines
+    // inside the default box. Browser check rides the main-thread chat e2e.
+    file: "src/components/v2/chat/ChatComposerV2.tsx",
+    styles: ["inputBox"],
+  },
 ];
 
 /**
@@ -265,6 +273,12 @@ const SEARCH_CONTROLS: readonly string[] = [
   "src/screens/discovery/CustomerProductDiscoveryScreen.tsx",
   "src/components/DesktopHeaderSearch.tsx",
   "src/components/RegionPickerList.tsx",
+  // v2 shop pages (Gojek GoFood pattern, 2026-09-27): the shared 44-tall search
+  // pill in the pinned header. The one v2 shop-kit file that mounts a text box;
+  // /shops, /category, /search and /favorite all reuse it. (The design mix
+  // brings it for its header circle button, used by the support thread and the
+  // updates feed.)
+  "src/components/v2/shops/SearchPillV2.tsx",
   // Style-guide kit (2026-10-08): GuideSearch, the 44-tall round search pill the
   // guide Wallet page uses (owner: "Search box on Wallet - keep"). Design mix only.
   "src/design/guide/GuideBlocks.tsx",

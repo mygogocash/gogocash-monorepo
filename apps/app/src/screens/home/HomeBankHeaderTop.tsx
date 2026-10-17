@@ -2,9 +2,13 @@ import { useRouter } from "expo-router";
 import { iosTextWeight } from "@mobile/design/designMixType";
 import { StyleSheet, View } from "react-native";
 
+import { useCampaignUpdatesFeed } from "@mobile/chat/campaignUpdatesResource";
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { isChatHubEnabled } from "@mobile/config/featureFlags";
+import { isDesignMixOn } from "@mobile/design/designMix";
 import { designMixBankHeaderButton } from "@mobile/design/designMixBank";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { countUnreadUpdates } from "@mobile/screens/v2/activity/messages/activityMessagesModel";
 import { Text } from "@mobile/theme/AppText";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { Bell, Moon, Sun } from "@mobile/theme/icons";
@@ -26,10 +30,11 @@ export const HOME_BANK_UPDATES_HREF = "/wallet/updates";
  * (the trophy and the language globe left the header, owner 2026-10-08: the
  * region bar confirms a region once and Profile keeps the setting).
  *
- * GoGoCash 2.0 also puts an unread dot on the bell, read from the "GoGoCash
- * updates" feed (`GET /notifications/updates`, behind the fail-closed
- * EXPO_PUBLIC_ENABLE_CHAT_HUB). This app has neither the flag nor the route,
- * so the dot could never show; it comes with the updates feed itself.
+ * The bell carries an unread dot read from the "GoGoCash updates" feed
+ * (`GET /notifications/updates`, behind the fail-closed
+ * EXPO_PUBLIC_ENABLE_CHAT_HUB), as in GoGoCash 2.0. Here it also needs the
+ * `updatesHub` piece, which brings the feed the bell opens; without it the
+ * header looks and reads exactly as before.
  */
 export function HomeBankHeaderTop({ greetingName }: { readonly greetingName?: string }) {
   const { colors, resolved, setPreference } = useTheme();
@@ -37,6 +42,8 @@ export function HomeBankHeaderTop({ greetingName }: { readonly greetingName?: st
   const router = useRouter();
   const button = designMixBankHeaderButton(colors);
   const night = resolved === "dark";
+  const feed = useCampaignUpdatesFeed({ enabled: isDesignMixOn("updatesHub") && isChatHubEnabled() });
+  const unread = feed.state.kind === "ready" && countUnreadUpdates(feed.state.items) > 0;
   const disc = [styles.button, { backgroundColor: button.background }];
 
   return (
@@ -76,6 +83,12 @@ export function HomeBankHeaderTop({ greetingName }: { readonly greetingName?: st
           style={disc}
         >
           <Bell color={button.icon} size={ICON} weight="regular" />
+          {unread ? (
+            <View
+              style={[styles.dot, { backgroundColor: colors.danger, borderColor: button.background }]}
+              testID="home-bank-header-unread"
+            />
+          ) : null}
         </MotionPressable>
       </View>
     </View>
@@ -126,5 +139,14 @@ const styles = StyleSheet.create({
     height: BUTTON,
     justifyContent: "center",
     width: BUTTON,
+  },
+  dot: {
+    borderRadius: 5,
+    borderWidth: 2,
+    height: 10,
+    position: "absolute",
+    right: 8,
+    top: 7,
+    width: 10,
   },
 });

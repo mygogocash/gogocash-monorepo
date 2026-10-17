@@ -78,3 +78,60 @@ export function queryLengthBand(
   if (length <= 20) return "11-20";
   return "21+";
 }
+
+/**
+ * Unread-count bands for the Activity tab's Messages segment and the "GoGoCash updates" feed
+ * (`chat_hub_opened`, `updates_feed_opened`). The exact count is never sent.
+ */
+export const UNREAD_COUNT_BANDS = ["0", "1", "2-5", "6+", "unknown"] as const;
+
+export type UnreadCountBand = (typeof UNREAD_COUNT_BANDS)[number];
+
+/**
+ * Bucket an unread count as 0 / 1 / 2-5 / 6+. Non-finite or negative input
+ * (e.g. the summary has not loaded) collapses to "unknown".
+ */
+export function unreadCountBand(
+  count: number | null | undefined,
+): UnreadCountBand {
+  if (typeof count !== "number" || !Number.isFinite(count) || count < 0) {
+    return "unknown";
+  }
+  if (count < 1) return "0";
+  if (count < 2) return "1";
+  if (count <= 5) return "2-5";
+  return "6+";
+}
+
+/**
+ * Support-message length bands (`support_message_sent.length_band`). The
+ * message text itself never reaches analytics — only this band. "500+" means
+ * more than 500 characters.
+ */
+export const SUPPORT_MESSAGE_LENGTH_BANDS = [
+  "1-20",
+  "21-100",
+  "101-500",
+  "500+",
+  "unknown",
+] as const;
+
+export type SupportMessageLengthBand =
+  (typeof SUPPORT_MESSAGE_LENGTH_BANDS)[number];
+
+/**
+ * Bucket a sent support message's character count. A sent text message is
+ * never empty (the API rejects it), so 0, negative or non-finite input
+ * collapses to "unknown" instead of a band that would be untrue.
+ */
+export function supportMessageLengthBand(
+  length: number | null | undefined,
+): SupportMessageLengthBand {
+  if (typeof length !== "number" || !Number.isFinite(length) || length < 1) {
+    return "unknown";
+  }
+  if (length <= 20) return "1-20";
+  if (length <= 100) return "21-100";
+  if (length <= 500) return "101-500";
+  return "500+";
+}

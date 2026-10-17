@@ -173,6 +173,24 @@ describe("asRole", () => {
 });
 
 describe("built-in role catalog lock", () => {
+  // Deliberate snapshot change (2026-09-27, in-app updates plan §5.6):
+  // `notification:approve` was added to the admin and super_admin snapshots in
+  // @gogocash/contracts and to both live catalogs (API BUILT_IN_ADMIN_ROLES,
+  // UI ROLE_PERMISSIONS). It is the second-admin approval for promotional or
+  // claim-making campaigns; editor and viewer must never hold it.
+  it("grants notification:approve to admin and super_admin only", () => {
+    expect(ROLE_PERMISSIONS.super_admin).toContain("notification:approve");
+    expect(ROLE_PERMISSIONS.admin).toContain("notification:approve");
+    expect(ROLE_PERMISSIONS.editor).not.toContain("notification:approve");
+    expect(ROLE_PERMISSIONS.viewer).not.toContain("notification:approve");
+    expect(BUILT_IN_ADMIN_ROLE_PERMISSIONS.editor).not.toContain(
+      "notification:approve",
+    );
+    expect(BUILT_IN_ADMIN_ROLE_PERMISSIONS.viewer).not.toContain(
+      "notification:approve",
+    );
+  });
+
   it("matches the shared API/UI permission snapshot", () => {
     for (const id of BUILT_IN_ADMIN_ROLE_IDS) {
       expect([...ROLE_PERMISSIONS[id]].sort()).toEqual([

@@ -2,9 +2,22 @@ import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 
+import { AdminActivityModule } from '../admin/activity/admin-activity.module';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
+import { AdminRoleModule } from '../admin/roles/admin-role.module';
+import { AdminScopeModule } from '../admin/scope/admin-scope.module';
+import { FirebaseAuthGuard } from '../auth/firebase-auth.guard';
 import { RateLimitGuard } from '../auth/rate-limit.guard';
+import {
+  CampaignInboxCursor,
+  CampaignInboxCursorSchema,
+} from '../notification-campaign/schemas/campaign-inbox-cursor.schema';
+import {
+  CampaignInboxItem,
+  CampaignInboxItemSchema,
+} from '../notification-campaign/schemas/campaign-inbox-item.schema';
+import { NotificationModule } from '../notification/notification.module';
 import {
   MissionOrder,
   MissionOrderSchema,
@@ -14,6 +27,7 @@ import {
   Conversion,
   ConversionSchema,
 } from '../withdraw/schemas/conversion.schema';
+import { Withdraw, WithdrawSchema } from '../withdraw/schemas/withdraw.schema';
 
 import { AdminSupportInboxController } from './admin-support-inbox.controller';
 import {
@@ -24,22 +38,62 @@ import {
   SupportThread,
   SupportThreadSchema,
 } from './schemas/support-thread.schema';
+import { SupportChatContextService } from './support-chat-context.service';
+import { SupportChatController } from './support-chat.controller';
+import { SupportChatService } from './support-chat.service';
 import { SupportInboxService } from './support-inbox.service';
+import { SupportRetentionCron } from './support-retention.cron';
+import { SupportRetentionService } from './support-retention.service';
+import { SupportWakePushService } from './support-wake-push';
 import { SupportWebhookController } from './support-webhook.controller';
 
 @Module({
   imports: [
     JwtModule.register({ secret: process.env.JWT_SECRET }),
+    // G4: lets RolesGuard resolve a custom role's catalog permissions
+    // (`inbox:view` / `inbox:manage`); without it custom roles are refused.
+    AdminRoleModule,
+    // Audit rows for inbox writes (ids and lengths only).
+    AdminActivityModule,
+    // S14: market scope on every inbox read and write (T3).
+    AdminScopeModule,
+    // S10: `PushDispatcherService` + `NotificationPreferenceService` for the
+    // text-free wake push after a staff reply on an in-app thread.
+    // NotificationModule imports nothing from here, so there is no cycle.
+    NotificationModule,
     MongooseModule.forFeature([
       { name: SupportThread.name, schema: SupportThreadSchema },
       { name: SupportMessage.name, schema: SupportMessageSchema },
       { name: User.name, schema: UserSchema },
       { name: Conversion.name, schema: ConversionSchema },
       { name: MissionOrder.name, schema: MissionOrderSchema },
+      // S10: ownership-checked withdrawal context cards (read-only).
+      { name: Withdraw.name, schema: WithdrawSchema },
+      // S14: the retention sweep also purges 12-month-old "GoGoCash updates"
+      // items and read cursors (schemas only; no campaign module import).
+      { name: CampaignInboxItem.name, schema: CampaignInboxItemSchema },
+      { name: CampaignInboxCursor.name, schema: CampaignInboxCursorSchema },
     ]),
   ],
-  controllers: [SupportWebhookController, AdminSupportInboxController],
-  providers: [SupportInboxService, AuthAdminGuard, RolesGuard, RateLimitGuard],
+  controllers: [
+    SupportWebhookController,
+    AdminSupportInboxController,
+    // Member routes at /support/chat (Firebase → Terms → rate limit).
+    SupportChatController,
+  ],
+  providers: [
+    SupportInboxService,
+    SupportChatService,
+    SupportChatContextService,
+    SupportWakePushService,
+    // S14: retention sweep (off by default; SUPPORT_RETENTION_SWEEP_ENABLED).
+    SupportRetentionService,
+    SupportRetentionCron,
+    AuthAdminGuard,
+    RolesGuard,
+    RateLimitGuard,
+    FirebaseAuthGuard,
+  ],
   exports: [SupportInboxService],
 })
 export class SupportInboxModule {}
