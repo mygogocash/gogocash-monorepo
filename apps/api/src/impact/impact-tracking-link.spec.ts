@@ -18,21 +18,15 @@ describe('impact-tracking-link', () => {
       ),
     ).toBe(true);
     expect(
-      isImpactAccountClickUrl(
-        'https://1.envato.market/c/6999675/298927/4662',
-      ),
+      isImpactAccountClickUrl('https://1.envato.market/c/6999675/298927/4662'),
     ).toBe(true);
   });
 
   it('rejects wrong partner account sid and non-click paths', () => {
     expect(
-      isValidImpactTrackingLink(
-        'https://evil.example/c/1111111/298927/4662',
-      ),
+      isValidImpactTrackingLink('https://evil.example/c/1111111/298927/4662'),
     ).toBe(false);
-    expect(
-      isImpactAccountClickUrl('https://sjv.io/not-a-click'),
-    ).toBe(false);
+    expect(isImpactAccountClickUrl('https://sjv.io/not-a-click')).toBe(false);
   });
 
   it('parses campaign (program) id from the click path', () => {

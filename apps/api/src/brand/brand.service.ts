@@ -148,10 +148,7 @@ export type AffiliateIntegrationSyncResponse = {
 };
 
 export type BulkAttachTrackingRowStatus =
-  | 'matched'
-  | 'unmatched'
-  | 'already-has-link'
-  | 'invalid_link';
+  'matched' | 'unmatched' | 'already-has-link' | 'invalid_link';
 
 export type BulkAttachTrackingPreviewRow = {
   row_index: number;
@@ -1443,14 +1440,14 @@ export class BrandService {
     const auditActor = this.requireMutationActor(actor);
     const preview = await this.classifyBulkImpactRows(dto);
     const attached: BulkAttachTrackingCommitResponse['attached'] = [];
-    const countriesFallback = (dto.countries ?? []).map((c) => c.trim()).filter(Boolean);
+    const countriesFallback = (dto.countries ?? [])
+      .map((c) => c.trim())
+      .filter(Boolean);
 
     for (const row of preview.matched) {
       if (!row.brand_id) continue;
       const brandCountries =
-        countriesFallback.length > 0
-          ? countriesFallback
-          : undefined;
+        countriesFallback.length > 0 ? countriesFallback : undefined;
       const attachDto: CreateAffiliateIntegrationDto = {
         source: 'impact',
         sync_mode: 'manual',
@@ -1572,7 +1569,9 @@ export class BrandService {
       const existing = existingImpact.find((offer) => {
         if (String(offer.brand_id) !== String(brand._id)) return false;
         if (offer.tracking_link === base.tracking_link) return true;
-        if (String(offer.provider_external_id ?? '') === String(row.campaign_id))
+        if (
+          String(offer.provider_external_id ?? '') === String(row.campaign_id)
+        )
           return true;
         if (Number(offer.offer_id) === row.campaign_id) return true;
         return false;

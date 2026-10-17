@@ -544,7 +544,7 @@ function ShopTable({
             actions={
               <Link
                 href={`/brands/parent/${shop._id}`}
-                className="text-sm text-brand-600 hover:underline dark:text-brand-400"
+                className="text-brand-600 dark:text-brand-400 text-sm hover:underline"
               >
                 Attach tracking
               </Link>
@@ -577,7 +577,7 @@ function ShopTable({
               <td className="px-3 py-3 font-medium text-gray-900 dark:text-white/90">
                 <Link
                   href={`/brands/parent/${shop._id}`}
-                  className="text-brand-600 hover:underline dark:text-brand-400"
+                  className="text-brand-600 dark:text-brand-400 hover:underline"
                 >
                   {shop.brand_name}
                 </Link>

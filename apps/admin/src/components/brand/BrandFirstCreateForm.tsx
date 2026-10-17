@@ -161,8 +161,7 @@ export default function BrandFirstCreateForm() {
           const attached = await apiClient.attachAffiliateIntegration(
             targetBrandId,
             {
-              source:
-                integrationMode === "manual" ? pasteSource : partner,
+              source: integrationMode === "manual" ? pasteSource : partner,
               sync_mode: integrationMode,
               ...(integrationMode === "manual"
                 ? {

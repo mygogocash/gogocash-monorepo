@@ -1419,8 +1419,7 @@ describe('BrandService', () => {
             _id: existingOfferId,
             brand_id: brandId,
             source: 'impact',
-            tracking_link:
-              'https://oppoth.pxf.io/c/6999675/3845909/50849',
+            tracking_link: 'https://oppoth.pxf.io/c/6999675/3845909/50849',
             provider_external_id: '50849',
             offer_id: 50849,
           },
@@ -1432,8 +1431,7 @@ describe('BrandService', () => {
           {
             brand_name: 'OPPO',
             campaign_id: 50849,
-            tracking_link:
-              'https://oppoth.pxf.io/c/6999675/3845909/50849',
+            tracking_link: 'https://oppoth.pxf.io/c/6999675/3845909/50849',
             match_confidence: 'high',
           },
           {
@@ -1445,8 +1443,7 @@ describe('BrandService', () => {
           {
             brand_name: 'OPPO',
             campaign_id: 99999,
-            tracking_link:
-              'https://oppoth.pxf.io/c/6999675/111/99999',
+            tracking_link: 'https://oppoth.pxf.io/c/6999675/111/99999',
             match_confidence: 'medium',
           },
         ],
@@ -1535,8 +1532,7 @@ describe('BrandService', () => {
             {
               brand_name: 'InVideo',
               campaign_id: 12258,
-              tracking_link:
-                'https://invideo.sjv.io/c/6999675/883681/12258',
+              tracking_link: 'https://invideo.sjv.io/c/6999675/883681/12258',
               match_confidence: 'high',
             },
           ],

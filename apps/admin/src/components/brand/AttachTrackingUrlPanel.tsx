@@ -44,15 +44,13 @@ export default function AttachTrackingUrlPanel({
 }: Props) {
   const router = useRouter();
   const { apiRole } = usePermissions();
-  const canAttach =
-    apiRole === "superadmin" || apiRole === "super_admin";
+  const canAttach = apiRole === "superadmin" || apiRole === "super_admin";
   const [partner, setPartner] = useState<PartnerValue>("impact");
   const [trackingLink, setTrackingLink] = useState("");
   const [country, setCountry] = useState<(typeof COUNTRIES)[number]>(
     () =>
       (COUNTRIES.find((c) => c === defaultCountry) as
-        | (typeof COUNTRIES)[number]
-        | undefined) ?? "Thailand",
+        (typeof COUNTRIES)[number] | undefined) ?? "Thailand",
   );
   const [priority, setPriority] = useState("100");
   const [submitting, setSubmitting] = useState(false);
@@ -84,8 +82,7 @@ export default function AttachTrackingUrlPanel({
         source: pasteSource,
         sync_mode: "manual",
         tracking_link: url,
-        affiliate_network_id:
-          partner === "involve" ? "involve_asia" : partner,
+        affiliate_network_id: partner === "involve" ? "involve_asia" : partner,
         countries: [country],
         priority: parsedPriority,
         route_enabled: true,
@@ -130,9 +127,7 @@ export default function AttachTrackingUrlPanel({
         Partner
         <select
           value={partner}
-          onChange={(event) =>
-            setPartner(event.target.value as PartnerValue)
-          }
+          onChange={(event) => setPartner(event.target.value as PartnerValue)}
           className="mt-1.5 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
         >
           {PARTNERS.map((option) => (

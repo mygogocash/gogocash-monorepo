@@ -109,7 +109,7 @@ export default function BrandParentDetailClient({ brandId }: Props) {
                     <div>
                       <Link
                         href={`/brands/${variant._id}`}
-                        className="font-medium text-brand-600 hover:underline dark:text-brand-400"
+                        className="text-brand-600 dark:text-brand-400 font-medium hover:underline"
                       >
                         {variant.offer_name_display ||
                           variant.offer_name ||

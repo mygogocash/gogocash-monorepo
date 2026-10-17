@@ -44,7 +44,7 @@ export default function BrandParentsListClient() {
           a tracking URL.{" "}
           <Link
             href="/brands/bulk-attach-tracking"
-            className="text-brand-600 hover:underline dark:text-brand-400"
+            className="text-brand-600 dark:text-brand-400 hover:underline"
           >
             Bulk attach Impact CSV
           </Link>
@@ -76,7 +76,7 @@ export default function BrandParentsListClient() {
           </label>
           <button
             type="submit"
-            className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600"
+            className="bg-brand-500 hover:bg-brand-600 rounded-lg px-4 py-2 text-sm font-medium text-white"
           >
             Search
           </button>
@@ -122,7 +122,7 @@ export default function BrandParentsListClient() {
                     <td className="px-3 py-3 text-right">
                       <Link
                         href={`/brands/parent/${brand._id}`}
-                        className="text-brand-600 hover:underline dark:text-brand-400"
+                        className="text-brand-600 dark:text-brand-400 hover:underline"
                       >
                         Open / attach
                       </Link>

@@ -83,8 +83,7 @@ function rowsFromCsv(text: string): BulkAttachTrackingRow[] {
 
 export default function BulkAttachTrackingClient() {
   const { apiRole } = usePermissions();
-  const canCommit =
-    apiRole === "superadmin" || apiRole === "super_admin";
+  const canCommit = apiRole === "superadmin" || apiRole === "super_admin";
   const [csvText, setCsvText] = useState("");
   const [rows, setRows] = useState<BulkAttachTrackingRow[]>([]);
   const [preview, setPreview] =
@@ -193,7 +192,11 @@ export default function BulkAttachTrackingClient() {
         ) : null}
 
         <div className="flex flex-wrap gap-3">
-          <Button type="button" disabled={busy} onClick={() => void runPreview()}>
+          <Button
+            type="button"
+            disabled={busy}
+            onClick={() => void runPreview()}
+          >
             Dry-run preview
           </Button>
           <Button

@@ -27,9 +27,7 @@ export function isImpactAccountClickUrl(url: string): boolean {
 export function isValidImpactTrackingLink(url: string): boolean {
   const safe = safeTrackingUrlOrNull(url);
   if (!safe) return false;
-  return (
-    isTrustedImpactTrackingLink(safe) || isImpactAccountClickUrl(safe)
-  );
+  return isTrustedImpactTrackingLink(safe) || isImpactAccountClickUrl(safe);
 }
 
 export type ImpactClickPathIds = {
@@ -47,9 +45,7 @@ export function parseImpactClickPath(url: string): ImpactClickPathIds | null {
   if (!safe) return null;
   try {
     const parsed = new URL(safe);
-    const match = parsed.pathname.match(
-      /^\/c\/(\d+)\/(\d+)\/(\d+)\/?$/,
-    );
+    const match = parsed.pathname.match(/^\/c\/(\d+)\/(\d+)\/(\d+)\/?$/);
     if (!match) return null;
     const accountSid = match[1]!;
     if (accountSid !== IMPACT_PARTNER_ACCOUNT_SID) return null;
