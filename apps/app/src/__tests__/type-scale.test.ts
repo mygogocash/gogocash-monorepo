@@ -101,6 +101,11 @@ describe("customer type scale (#2747)", () => {
     // this scale on purpose. Listed one by one so any other off-scale size still
     // fails. Grows as each design PR lands.
     const DESIGN_MIX_ONLY_BLOCKS = new Set([
+      // Local design mix pieces (owner 2026-10-07): the Thai bank apps' even
+      // sizes for the dock words.
+      "src/components/CustomerMobileBottomNav.tsx → bottomNavLabelPhoneDock",
+      "src/components/CustomerMobileBottomNav.tsx → bottomNavLabelDockBank",
+      "src/components/CustomerMobileBottomNav.tsx → bottomNavProfileInitialsTextPhoneDock",
       "src/screens/guide/signin/SignInEmailFields.tsx → input",
       "src/screens/guide/shops/ShopsGuide.tsx → searchInput",
     ]);
