@@ -369,7 +369,23 @@ test("check-hidden-code > --each-ref refs/tags/ > given an annotated tag on an i
     write(root, "postcss.config.js", CONCEALED_PAYLOAD);
     track(root, "postcss.config.js");
     commit(root, "infected");
-    execFileSync("git", ["-C", root, "tag", "-a", "v-infected", "-m", "release"]);
+    // An annotated tag records a tagger, so it needs the same fixture identity
+    // as commit(); CI runners have no global git user.
+    execFileSync("git", [
+      "-C",
+      root,
+      "-c",
+      "user.name=fixture",
+      "-c",
+      "user.email=fixture@example.invalid",
+      "-c",
+      "tag.gpgsign=false",
+      "tag",
+      "-a",
+      "v-infected",
+      "-m",
+      "release",
+    ]);
 
     const result = runChecker(root, "--each-ref", "refs/tags/");
     assert.equal(result.status, 1, result.stdout + result.stderr);
