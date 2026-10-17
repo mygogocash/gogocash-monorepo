@@ -21,6 +21,7 @@ import { RolesGuard } from '../admin/roles.guard';
 import { ApiKeyGuard } from '../common/api-key.guard';
 import { FirebaseAuthGuard } from '../auth/firebase-auth.guard';
 import { CrossmintAuthGuard } from '../auth/jwt-auth.guard';
+import { DailyCheckinEnabledGuard } from '../daily-checkin/daily-checkin-enabled.guard';
 import { OptionalFirebaseAuthGuard } from '../auth/optional-firebase-auth.guard';
 import { RateLimitGuard } from '../auth/rate-limit.guard';
 import { InvolvePostbackTokenGuard } from '../involve/involve-postback-token.guard';
@@ -93,6 +94,7 @@ const GUARD_NAMES = new Map<GuardConstructor, string>([
   [AuthAdminGuard, 'AuthAdminGuard'],
   [CategoryIntegrityReadinessGuard, 'CategoryIntegrityReadinessGuard'],
   [CrossmintAuthGuard, 'CrossmintAuthGuard'],
+  [DailyCheckinEnabledGuard, 'DailyCheckinEnabledGuard'],
   [FirebaseAuthGuard, 'FirebaseAuthGuard'],
   [InvolvePostbackTokenGuard, 'InvolvePostbackTokenGuard'],
   [MyCashbackLinkingClosedGuard, 'MyCashbackLinkingClosedGuard'],
@@ -124,6 +126,7 @@ const OPTIONAL_AUTH_GUARDS = new Set<GuardConstructor>([
 ]);
 const SUPPLEMENTAL_GUARDS = new Set<GuardConstructor>([
   CategoryIntegrityReadinessGuard,
+  DailyCheckinEnabledGuard,
   MyCashbackLinkingClosedGuard,
   PlayIntegrityGuard,
   PolicyQaFailureInjectionGuard,

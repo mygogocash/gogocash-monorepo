@@ -253,6 +253,7 @@ export class PdpaExportService {
       ['playIntegrityChallenges', bundle.playIntegrityChallenges.length],
       ['playIntegrityVerdicts', bundle.playIntegrityVerdicts.length],
       ['savedItems', bundle.savedItems.length],
+      ['dailyCheckins', bundle.dailyCheckins.length],
       ['campaignUpdates', bundle.campaignUpdates.length],
       ['campaignUpdatesReadState', bundle.campaignUpdatesReadState ? 1 : 0],
     ] as const;
