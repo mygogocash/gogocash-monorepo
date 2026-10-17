@@ -36,6 +36,8 @@ import { LanguageRegionSection } from "@mobile/components/LanguageRegionSection"
 import { LineAppIcon } from "@mobile/components/LineAppIcon";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { OsGrantChecklistSection } from "@mobile/components/OsGrantChecklistSection";
+import { isDesignMixOn } from "@mobile/design/designMix";
+import { SettingsGuideRoute } from "@mobile/screens/guide/settings/SettingsGuideRoute";
 import { openAppSettings } from "@mobile/lib/openAppSettings";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import { isGoGoPassSubscriptionStatus } from "@mobile/api/billingTypes";
@@ -148,6 +150,12 @@ const ACCOUNT_DELETION_CONFIRM_WORD = "DELETE";
 export function CustomerAccountSettingsScreen() {
   const styles = useThemedStyles(createAccountSettingsScreenStyles);
   const tc = useCopy();
+  const { width } = useWindowDimensions();
+  // Design mix (owner, 2026-10-17): phones get Account Settings look A and the
+  // drawn delete steps; wide screens keep this page.
+  if (width < mobileShellLayout.desktopBreakpoint && isDesignMixOn("guideAccountSettings")) {
+    return <SettingsGuideRoute />;
+  }
   return (
     // Password + notification fields make this page keyboard-aware.
     <ProfileSubPageFrame

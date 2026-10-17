@@ -51,24 +51,25 @@ export type SignOutEverywhereSectionProps = {
   revoke?: () => Promise<SignOutEverywhereResponse>;
 };
 
-export function SignOutEverywhereSection({
+/**
+ * The revoke-then-teardown sequence, shared by this section and the design-mix
+ * Account Settings page. Resolves true once the server revoked every session.
+ */
+export function useSignOutEverywhere({
   logout,
   revoke = revokeAllSessions,
 }: SignOutEverywhereSectionProps = {}) {
-  const styles = useThemedStyles(createSignOutEverywhereSectionStyles);
   const tc = useCopy();
   const toast = useToast();
   // The reviewed teardown chokepoint — Firebase sign-out, GoGoTrack monitor,
   // flattened telemetry — same reason the biometric toggle routes through it.
   const { logout: hookLogout } = useMobileLogout();
   const performLogout = logout ?? hookLogout;
-
-  const [confirming, setConfirming] = useState(false);
   const [pending, setPending] = useState(false);
 
-  const onConfirm = useCallback(async () => {
+  const signOutEverywhere = useCallback(async (): Promise<boolean> => {
     if (pending) {
-      return;
+      return false;
     }
     setPending(true);
     try {
@@ -78,7 +79,7 @@ export function SignOutEverywhereSection({
       // out locally anyway would fake a result the backend did not produce.
       toast.show(tc("Could not sign out everywhere. Please try again."));
       setPending(false);
-      return;
+      return false;
     }
     try {
       await performLogout();
@@ -88,9 +89,24 @@ export function SignOutEverywhereSection({
       // cosmetic delay, not a security gap.
     } finally {
       setPending(false);
+    }
+    return true;
+  }, [pending, performLogout, revoke, tc, toast]);
+
+  return { pending, signOutEverywhere };
+}
+
+export function SignOutEverywhereSection(props: SignOutEverywhereSectionProps = {}) {
+  const styles = useThemedStyles(createSignOutEverywhereSectionStyles);
+  const tc = useCopy();
+  const { pending, signOutEverywhere } = useSignOutEverywhere(props);
+  const [confirming, setConfirming] = useState(false);
+
+  const onConfirm = async () => {
+    if (await signOutEverywhere()) {
       setConfirming(false);
     }
-  }, [pending, performLogout, revoke, tc, toast]);
+  };
 
   return (
     <View style={styles.section}>

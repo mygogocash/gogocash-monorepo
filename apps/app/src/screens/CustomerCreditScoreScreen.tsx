@@ -15,6 +15,8 @@ import { LinearGradientFill } from "@mobile/components/GradientFill";
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { ShortcutCardGroup } from "@mobile/components/ShortcutCardGroup";
 import { isCreditScoreEnabled } from "@mobile/config/featureFlags";
+import { isDesignMixOn } from "@mobile/design/designMix";
+import { ScoreGuideRoute } from "@mobile/screens/guide/score/ScoreGuideRoute";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { haptics } from "@mobile/lib/haptics";
 import { mobileShellLayout, webCreditScorePage } from "@mobile/design/webDesignParity";
@@ -57,6 +59,11 @@ export function CustomerCreditScoreScreen() {
   // shipped (#959 Phase 4) — only the literal "0" hides it.
   if (!isCreditScoreEnabled()) {
     return <Redirect href="/profile" />;
+  }
+
+  // Design mix: look B on phones (owner, 2026-10-16); wide screens keep today's page.
+  if (!isDesktop && isDesignMixOn("guideRatingScore")) {
+    return <ScoreGuideRoute onRetry={retry} status={status} view={viewModel} />;
   }
 
   return (

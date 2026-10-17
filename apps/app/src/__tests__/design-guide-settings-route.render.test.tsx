@@ -1,0 +1,201 @@
+import { createElement } from "react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { Linking } from "react-native";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+/*
+ * Account Settings look A and the delete steps on the real /language page
+ * (owner, 2026-10-17): on a phone with the mix on, the drawn pages replace
+ * today's; wide screens and the mix off keep today's. Both looks run the same
+ * rules (today's shared hooks), so these tests prove the wiring.
+ */
+const nav = vi.hoisted(() => ({ back: vi.fn(), push: vi.fn(), replace: vi.fn() }));
+const screenSize = vi.hoisted(() => ({ width: 390 }));
+
+vi.mock("expo-localization", () => ({
+  getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
+}));
+
+vi.mock("react-native", async () => {
+  const actual = await vi.importActual<typeof import("react-native")>("react-native");
+  return {
+    ...actual,
+    useWindowDimensions: () => ({ fontScale: 1, height: 844, scale: 1, width: screenSize.width }),
+  };
+});
+
+vi.mock("expo-router", async () => {
+  const actual = await vi.importActual<Record<string, unknown>>("expo-router");
+  return {
+    ...actual,
+    useRouter: () => ({ back: nav.back, canGoBack: () => true, navigate: vi.fn(), push: nav.push, replace: nav.replace }),
+  };
+});
+
+vi.mock("@mobile/billing/useGoGoPassPurchase", () => ({ useGoGoPassPurchase: vi.fn() }));
+
+const clientGet = vi.hoisted(() => vi.fn());
+const clientPost = vi.hoisted(() => vi.fn());
+const clientPatch = vi.hoisted(() => vi.fn());
+vi.mock("@mobile/api/sharedClient", () => ({
+  getSharedMobileApiClient: async () => ({ get: clientGet, patch: clientPatch, post: clientPost }),
+  resetSharedMobileApiClientForTests: () => {},
+}));
+
+vi.mock("@mobile/push/pushRegistration", () => ({
+  peekCurrentPlatformPushPermissionStatus: vi.fn(async () => "granted"),
+  requestCurrentPlatformPushRegistration: vi.fn(async () => "registered"),
+  unregisterCurrentPlatformPushDevice: vi.fn(async () => true),
+}));
+
+const mockLogout = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock("@mobile/auth/useMobileLogout", () => ({
+  useMobileLogout: () => ({ logout: mockLogout, pending: false }),
+}));
+
+const session = vi.hoisted(() => ({ _id: "user-a", access_token: "backend-user-a", email: "seeker@example.com" }));
+vi.mock("@mobile/auth/sharedSessionStore", () => ({
+  getSharedSessionStore: async () => ({ getSession: async () => session }),
+  resetSharedSessionStoreForTests: () => {},
+}));
+vi.mock("@mobile/auth/useMobileSessionSnapshot", () => ({
+  useMobileSessionSnapshot: () => session,
+}));
+
+import { ToastProvider } from "@mobile/components/Toast";
+import { LocaleProvider } from "@mobile/i18n/LocaleProvider";
+import { CustomerAccountSettingsScreen } from "@mobile/screens/CustomerAccountSettingsScreen";
+import { ThemeProvider } from "@mobile/theme/ThemeProvider";
+
+const notificationsOff = {
+  email: { available: true, comingSoon: false, enabled: false },
+  line: { available: false, comingSoon: true, enabled: false },
+  push: { available: true, comingSoon: false, enabled: false },
+};
+const passInactive = { allowedProductIds: ["gogopass_monthly"], appUserId: "u", enabled: true, entitlementId: "gogopass", isActive: false, status: "none" };
+const passActive = { ...passInactive, isActive: true, status: "active", store: "app_store" };
+
+function serve({ pass = passInactive, scheduledFor }: { pass?: object; scheduledFor?: string } = {}) {
+  clientGet.mockImplementation(async (path: string) => {
+    if (path === "/customer-billing/gogopass") return pass;
+    if (path === "/user/profile") return scheduledFor ? { deletion_scheduled_for: scheduledFor } : {};
+    return notificationsOff;
+  });
+}
+
+async function renderSettings() {
+  render(
+    createElement(ThemeProvider, {}, createElement(LocaleProvider, {}, createElement(ToastProvider, {}, createElement(CustomerAccountSettingsScreen)))),
+  );
+  await act(async () => {});
+}
+
+async function openDeletePage() {
+  fireEvent.click(screen.getByRole("button", { name: "Delete account" }));
+  await screen.findByTestId("delete-guide-screen");
+}
+
+beforeEach(() => {
+  process.env.EXPO_PUBLIC_DESIGN_MIX = "guideAccountSettings";
+  screenSize.width = 390;
+  for (const mock of [nav.back, nav.push, nav.replace, clientPost, clientPatch, mockLogout]) mock.mockClear();
+  clientPost.mockResolvedValue({});
+  clientPatch.mockResolvedValue(notificationsOff);
+  serve();
+});
+
+afterEach(() => {
+  delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+  vi.restoreAllMocks();
+});
+
+describe("Account Settings look A · on the real page", () => {
+  it("page > given the mix on a phone > shows the drawn page instead of today's", async () => {
+    await renderSettings();
+    expect(screen.getByTestId("settings-guide-screen")).toBeTruthy();
+  });
+
+  it("page > given the mix off > keeps today's page", async () => {
+    delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+    await renderSettings();
+    expect(screen.queryByTestId("settings-guide-screen")).toBeNull();
+  });
+
+  it("page > given a wide screen > keeps today's page", async () => {
+    screenSize.width = 1280;
+    await renderSettings();
+    expect(screen.queryByTestId("settings-guide-screen")).toBeNull();
+  });
+
+  it("links > given Back, Terms and a community channel > each goes where today's does", async () => {
+    const openURL = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+    await renderSettings();
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.click(screen.getByRole("link", { name: "Terms of Service" }));
+    fireEvent.click(screen.getByRole("link", { name: "X" }));
+    expect(nav.back).toHaveBeenCalledTimes(1);
+    expect(nav.push).toHaveBeenCalledWith("/terms-of-service");
+    expect(openURL).toHaveBeenCalledWith("https://x.com/mygogocash");
+  });
+
+  it("email > given the switch tapped > saves it on the server", async () => {
+    await renderSettings();
+    expect(screen.getByTestId("settings-guide-screen")).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Notifications via Email" }).getAttribute("aria-disabled")).not.toBe("true"));
+    fireEvent.click(screen.getByRole("switch", { name: "Notifications via Email" }));
+    await waitFor(() => expect(clientPatch).toHaveBeenCalledTimes(1));
+  });
+
+  it("download > given the sheet > Request data export asks the server and says where the file goes", async () => {
+    await renderSettings();
+    fireEvent.click(screen.getByRole("button", { name: "Download my data" }));
+    expect(screen.getByText("We'll email your data to s***@example.com")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Request data export" }));
+    await waitFor(() => expect(clientPost).toHaveBeenCalledWith("/pdpa/data-export", expect.anything(), undefined, expect.anything()));
+    expect(await screen.findByText("Request sent. We'll email your data to s***@example.com")).toBeTruthy();
+  });
+
+  it("delete > given Delete account then DELETE > schedules it with the drawn words and signs out", async () => {
+    await renderSettings();
+    await openDeletePage();
+    fireEvent.change(screen.getByLabelText("Type DELETE to confirm"), { target: { value: "DELETE" } });
+    fireEvent.click(screen.getByRole("button", { name: "Delete account permanently" }));
+    await waitFor(() => expect(clientPost).toHaveBeenCalledWith("/user/account-deletion", undefined, undefined, expect.anything()));
+    expect(await screen.findByText("Account deletion scheduled. It will be permanently deleted in 30 days.")).toBeTruthy();
+    await waitFor(() => expect(mockLogout).toHaveBeenCalledTimes(1));
+  });
+
+  it("delete > given Cancel on the delete page > back to settings, nothing sent, and the typed word is gone next time", async () => {
+    await renderSettings();
+    await openDeletePage();
+    fireEvent.change(screen.getByLabelText("Type DELETE to confirm"), { target: { value: "DELETE" } });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(await screen.findByTestId("settings-guide-screen")).toBeTruthy();
+    expect(clientPost).not.toHaveBeenCalled();
+    await openDeletePage();
+    expect((screen.getByLabelText("Type DELETE to confirm") as HTMLInputElement).value).toBe("");
+  });
+
+  it("delete > given an active GoGoPass > the delete page shows the GoGoPass box", async () => {
+    serve({ pass: passActive });
+    await renderSettings();
+    await openDeletePage();
+    expect(screen.getByText("Deleting your account doesn't cancel GoGoPass")).toBeTruthy();
+  });
+
+  it("delete > given no GoGoPass > no GoGoPass box", async () => {
+    await renderSettings();
+    await openDeletePage();
+    expect(screen.queryByText("Deleting your account doesn't cancel GoGoPass")).toBeNull();
+  });
+
+  it("delete > given a deletion already scheduled > the top card's Keep account cancels it", async () => {
+    serve({ scheduledFor: "2026-11-16T10:00:00.000Z" });
+    await renderSettings();
+    expect(await screen.findByText("Permanently deleted on 16 Nov 2026")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Delete account" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Keep account" }));
+    await waitFor(() => expect(clientPost).toHaveBeenCalledWith("/user/account-deletion/cancel", undefined, undefined, expect.anything()));
+    expect(await screen.findByText("Your account will not be deleted.")).toBeTruthy();
+  });
+});
