@@ -151,6 +151,10 @@ import {
   productAuthorityFor,
   reasonFor,
 } from './mintability';
+import {
+  PUBLIC_OFFER_DETAIL_FIELDS,
+  pickPublicOfferDetail,
+} from './public-offer-fields';
 
 const EMPTY_BRAND_PRESENTATION = {} as Brand;
 
@@ -282,52 +286,6 @@ function commandOwnedOfferAssets(
   return [...assets.values()];
 }
 
-const PUBLIC_OFFER_DETAIL_FIELDS = [
-  '_id',
-  'offer_id',
-  'merchant_id',
-  'offer_name',
-  'description',
-  'preview_url',
-  'currency',
-  'logo',
-  'categories',
-  'countries',
-  'commissions',
-  'tracking_link',
-  'commission_tracking',
-  'tracking_type',
-  'directory_page',
-  'logo_desktop',
-  'logo_mobile',
-  'offer_name_display',
-  'banner',
-  'logo_circle',
-  'commission_store',
-  'max_cap',
-  'banner_mobile',
-  'extra_store',
-  'extra_point',
-  'product_type',
-  'all_product_types',
-  'upsize_start_date',
-  'upsize_end_date',
-  'upsize_start_time',
-  'upsize_end_time',
-  'upsize_special_commission',
-  'upsize_max_cap',
-  'upsize_all_product_types',
-  'upsize_product_types',
-  'source',
-  'brand_id',
-  'is_global',
-  'is_platform',
-  'default_country',
-  'policy_category_id',
-  'custom_terms',
-  'note_to_user',
-  'offer_display_tags',
-] as const;
 // Selected for the tracking_period derivation only — never whitelisted into
 // the response (pickPublicOfferDetail filters them back out).
 const OFFER_DETAIL_DERIVATION_FIELDS = [
@@ -351,7 +309,7 @@ const OFFER_DETAIL_DERIVATION_FIELDS = [
 // Exclusion projection for the public LIST endpoints (which otherwise return
 // whole docs): raw tracking-period config stays admin-only there too.
 const PUBLIC_LIST_EXCLUDED_FIELDS_SELECT =
-  '-tracking_period_mode -tracking_mode -confirm_mode -tracking_days -confirm_days -flow_type -tracking_subtitle -confirm_subtitle -provider_offer_id -provider_merchant_id -manual_policy_reserved_by_offer_id -merchant_domains -tracking_hop_class -tracking_hop_probed_at -tracking_hop_status -tracking_hop_host -tracking_hop_error -tracking_hop_remap_previous_offer_id -tracking_hop_remap_next_offer_id -tracking_relinked_at -tracking_relink_from_offer_id -tracking_relink_to_offer_id -tracking_liveness_applied_by_type -tracking_liveness_applied_by_id -tracking_liveness_applied_by_label -tracking_liveness_applied_at -tracking_liveness_unhide_override_reason -tracking_liveness_skip_auto_hide -competitor_rates';
+  '-tracking_period_mode -tracking_mode -confirm_mode -tracking_days -confirm_days -flow_type -tracking_subtitle -confirm_subtitle -provider_offer_id -provider_merchant_id -manual_policy_reserved_by_offer_id -merchant_domains -tracking_hop_class -tracking_hop_probed_at -tracking_hop_status -tracking_hop_host -tracking_hop_error -tracking_hop_remap_previous_offer_id -tracking_hop_remap_next_offer_id -tracking_relinked_at -tracking_relink_from_offer_id -tracking_relink_to_offer_id -tracking_liveness_applied_by_type -tracking_liveness_applied_by_id -tracking_liveness_applied_by_label -tracking_liveness_applied_at -tracking_liveness_unhide_override_reason -tracking_liveness_skip_auto_hide -competitor_rates -reviewed_by -reviewed_at -partner_last_synced_at -partner_last_sync_state -partner_last_sync_error -mint_circuit_last_failure_at -provider_external_id -sync_mode -consecutive_mint_failures -mint_circuit_updated_at -ops_alerted_at -rejection_reason';
 const PUBLIC_OFFER_DETAIL_SELECT = [
   ...PUBLIC_OFFER_DETAIL_FIELDS,
   ...OFFER_DETAIL_DERIVATION_FIELDS,
@@ -404,18 +362,8 @@ const PUBLIC_COUPON_SELECT = [
  */
 const PUBLIC_COUPON_BROWSE_LIMIT = 200;
 
-function pickPublicOfferDetail(offer: Record<string, any> | null) {
-  if (!offer) return null;
-  return PUBLIC_OFFER_DETAIL_FIELDS.reduce<Record<string, any>>(
-    (acc, field) => {
-      if (offer[field] !== undefined) {
-        acc[field] = offer[field];
-      }
-      return acc;
-    },
-    {},
-  );
-}
+/** The app requests favorites 100 at a time (`favoriteResource.ts`). */
+const FAVORITES_MAX_PAGE_SIZE = 100;
 
 function parseBoolean(value: unknown, fallback = false): boolean {
   if (typeof value === 'boolean') return value;
@@ -1985,6 +1933,13 @@ export class OfferService implements OnApplicationBootstrap {
     totalPages: number;
     data: FavoriteOffer[];
   }> {
+    // Route params arrive as strings; an unparsed or huge limit either NaNs
+    // the query or pulls a member's entire favorites list in one call.
+    page = Math.max(1, Math.trunc(Number(page)) || 1);
+    limit = Math.min(
+      FAVORITES_MAX_PAGE_SIZE,
+      Math.max(1, Math.trunc(Number(limit)) || FAVORITES_MAX_PAGE_SIZE),
+    );
     const filter = { user_id: new Types.ObjectId(idUser) };
 
     const data = await this.favoriteOfferModel

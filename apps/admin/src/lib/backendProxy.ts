@@ -206,6 +206,55 @@ export function sessionExpiredResponse(): Response {
   );
 }
 
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+/**
+ * CSRF guard for state-changing proxy calls. The NextAuth cookie is
+ * SameSite=Lax, which blocks other sites but not sibling `*.gogocash.co`
+ * hosts — any of them serving attacker script could mutate admin state with
+ * the operator's cookie attached. Browsers always send `Sec-Fetch-Site`
+ * (modern) or `Origin` (on cross-origin mutations), so a request with
+ * neither is a non-browser caller that cannot ride the cookie.
+ *
+ * Returns a 403 to send, or null when the request may proceed.
+ */
+export function rejectCrossSiteMutation(
+  method: string,
+  headers: Headers,
+): Response | null {
+  if (SAFE_METHODS.has(method.toUpperCase())) return null;
+  const site = headers.get("sec-fetch-site");
+  let sameOrigin: boolean | null = null;
+  if (site) {
+    sameOrigin = site === "same-origin";
+  } else {
+    const origin = headers.get("origin");
+    // Proxies may append (`a, a`), add the default port, or change case;
+    // compare URL-normalised hosts (lowercase, default port dropped), first
+    // value only — the same reading proxy.ts applies to forwarded hosts.
+    const rawHost = (headers.get("x-forwarded-host") ?? headers.get("host"))
+      ?.split(",")[0]
+      ?.trim();
+    if (origin) {
+      try {
+        const originUrl = new URL(origin);
+        sameOrigin =
+          rawHost != null &&
+          new URL(`${originUrl.protocol}//${rawHost}`).host === originUrl.host;
+      } catch {
+        sameOrigin = false;
+      }
+    }
+  }
+  if (sameOrigin === false) {
+    return Response.json(
+      { message: "Cross-site request refused." },
+      { status: 403 },
+    );
+  }
+  return null;
+}
+
 export type ProxyToBackendArgs = {
   method: string;
   pathSegments: string[];

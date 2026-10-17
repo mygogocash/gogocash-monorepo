@@ -3,7 +3,7 @@ import * as bcrypt from 'bcrypt';
 import { AdminInviteService } from './admin-invite.service';
 import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
 
-const actor = { id: 'admin-1', label: 'owner@gogocash.co' };
+const actor = { id: 'admin-1', label: 'owner@gogocash.co', role: 'superadmin' };
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 
@@ -99,6 +99,51 @@ const sendEmailService = (sendEmail: jest.Mock) =>
   ({ sendEmail }) as unknown as never;
 
 describe('AdminInviteService', () => {
+  describe('invite — role ceiling', () => {
+    // POST /admin/invite is open to approvers (geo RBAC lets region leads add
+    // staff), so the invited role must be capped at the inviter's own — or an
+    // approver mints a superadmin and inherits every money power.
+    const approver = {
+      id: 'admin-2',
+      label: 'lead@gogocash.co',
+      role: 'approver',
+    };
+
+    it.each(['superadmin', 'super_admin'])(
+      'refuses an approver inviting %s, and sends nothing',
+      async (role) => {
+        const { service, sendEmail, tokenModel } = makeService({});
+        await expect(
+          service.invite('new@gogocash.co', role, approver),
+        ).rejects.toThrow(/higher role/i);
+        expect(sendEmail).not.toHaveBeenCalled();
+        expect(
+          (tokenModel as { create: jest.Mock }).create,
+        ).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(['approver', 'admin', 'editor', 'viewer'])(
+      'lets an approver invite %s (at or below their own tier)',
+      async (role) => {
+        const { service } = makeService({});
+        await expect(
+          service.invite('new@gogocash.co', role, approver),
+        ).resolves.toMatchObject({ deliveryStatus: 'accepted' });
+      },
+    );
+
+    it('fails closed when the inviter has no role claim', async () => {
+      const { service } = makeService({});
+      await expect(
+        service.invite('new@gogocash.co', 'editor', {
+          id: 'admin-3',
+          label: 'legacy@gogocash.co',
+        }),
+      ).rejects.toThrow(/higher role/i);
+    });
+  });
+
   describe('invite', () => {
     it('uses the canonical production admin origin when ADMIN_APP_URL is absent', async () => {
       const { service, sendEmail } = makeService({ adminAppUrl: null });

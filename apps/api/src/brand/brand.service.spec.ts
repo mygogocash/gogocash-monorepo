@@ -590,6 +590,54 @@ describe('BrandService', () => {
   });
 
   describe('resolveVariant', () => {
+    it('resolveVariant > given a variant carrying admin-only fields > then the unauthenticated response serves only the public offer contract', async () => {
+      // GET /brand/resolve/:slug has no guard. It returned the raw Offer, so an
+      // anonymous caller read the admin who applied tracking liveness, the
+      // competitor rates and the partner sync errors.
+      const brandId = new Types.ObjectId();
+      brandModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: brandId,
+          brand_name: 'Agoda',
+          brand_slug: 'agoda',
+          disabled: false,
+        }),
+      );
+      const variant = {
+        _id: new Types.ObjectId(),
+        offer_id: 42,
+        brand_id: brandId,
+        tracking_link: 'https://affiliate.example/track',
+        countries: 'Thailand',
+        countries_iso: ['TH'],
+        disabled: false,
+        status: 'approved',
+        tracking_liveness_applied_by_label: 'ops@gogocash.co',
+        competitor_rates: [{ name: 'rival', rate: 7 }],
+        provider_offer_id: 'p-1',
+        partner_last_sync_error: 'upstream 500',
+        reviewed_by: 'admin-1',
+      };
+      offerModel.find.mockReturnValue(makeLeanQuery([variant]));
+
+      const resolved = await service.resolveVariant('agoda', 'TH');
+
+      expect(resolved.variant).toMatchObject({
+        _id: variant._id,
+        offer_id: 42,
+        tracking_link: 'https://affiliate.example/track',
+      });
+      for (const field of [
+        'tracking_liveness_applied_by_label',
+        'competitor_rates',
+        'provider_offer_id',
+        'partner_last_sync_error',
+        'reviewed_by',
+      ]) {
+        expect(resolved.variant).not.toHaveProperty(field);
+      }
+    });
+
     it('resolveVariant > given a variant stored under the comma-containing "Korea, Republic of" spelling > then country=KR still matches it', async () => {
       // Review find 2026-07-10: the token matcher split the stored countries
       // on ',' so LABEL_TO_ISO2's own 'korea, republic of' expansion could

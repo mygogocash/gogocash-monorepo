@@ -78,7 +78,6 @@ import { payoutAccountNameRows } from "@/components/withdraw/payoutAccountName";
 import { ControlButton } from "@/components/ui/control/Control";
 import SecondaryButton from "@/components/ui/button/SecondaryButton";
 import MyCashbackProfileSection from "@/components/withdraw/MyCashbackProfileSection";
-import UserActiveBenefits from "@/components/withdraw/UserActiveBenefits";
 import { CheckPill, VerifiedPill } from "@/components/withdraw/VerifiedPill";
 import type { MyCashbackResponse } from "@/types/user";
 import toast from "react-hot-toast";
@@ -90,6 +89,13 @@ import {
   classifyConversionType,
   CONVERSION_TYPE_META,
 } from "@/lib/conversionType";
+
+// recharts arrives through UserScoringPanel and only the flagged subscription
+// tab renders this; keep it out of the page chunk.
+const UserActiveBenefits = dynamic(
+  () => import("@/components/withdraw/UserActiveBenefits"),
+  { ssr: false },
+);
 
 const WithdrawDetailDataGrid = dynamic(
   () => import("./WithdrawDetailLazyGrids"),
@@ -271,6 +277,8 @@ const WithdrawDetail = () => {
     useQuery<ResDataWithdrawsListByUser>({
       queryKey: ["getWithdrawDetail", id],
       queryFn: () => fetcherPost(`/withdraw/list-check-admin/${id}`),
+      // Payout-decision figures: never serve the global no-refetch cache.
+      refetchOnMount: "always",
     });
 
   // isPending/isError are read for the same reason the GoGoCash query below
@@ -287,6 +295,7 @@ const WithdrawDetail = () => {
   } = useQuery<ResMCBDetail>({
     queryKey: ["MCBDetail", id],
     queryFn: () => fetcherPost(`/withdraw/check-my-cashback-admin/${id}`),
+    refetchOnMount: "always",
   });
 
   // The GoGoCash *withdrawable* figure, which the list-check payload does not
@@ -306,6 +315,7 @@ const WithdrawDetail = () => {
     queryKey: ["ggcWithdrawable", id],
     queryFn: () => fetcherPost(`/withdraw/check-admin/${id}`),
     retry: false,
+    refetchOnMount: "always",
   });
 
   // Total held, paid out, on hold, and left — resolved once so the tile below

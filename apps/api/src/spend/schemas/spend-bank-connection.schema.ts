@@ -9,7 +9,7 @@ export type SpendBankConnectionDocument = HydratedDocument<SpendBankConnection>;
   autoIndex: false,
 })
 export class SpendBankConnection {
-  @Prop({ type: MongooseSchema.Types.ObjectId, required: true, index: true })
+  @Prop({ type: MongooseSchema.Types.ObjectId, required: true })
   user_id: Types.ObjectId;
 
   @Prop({ type: String, required: true })

@@ -17,7 +17,9 @@ export function PublicCatalogRefetchOnFocus() {
   const appStateRef = useRef<AppStateStatus>(AppState.currentState);
 
   useEffect(() => {
-    if (!env.apiUrl || env.accountDataSource !== "backend") {
+    // Native only: react-native-web drives AppState from visibilitychange, so
+    // on web this listener and the one below both fired on every tab return.
+    if (Platform.OS === "web" || !env.apiUrl || env.accountDataSource !== "backend") {
       return;
     }
 

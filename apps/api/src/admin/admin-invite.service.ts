@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
 } from '@nestjs/common';
@@ -9,7 +10,11 @@ import { ConfigService } from '@nestjs/config';
 import { Connection, Model } from 'mongoose';
 import { createHash, randomBytes } from 'crypto';
 import * as bcrypt from 'bcrypt';
-import { UserAdmin } from './user-admin/schemas/user-admin.schema';
+import {
+  AdminRole,
+  UserAdmin,
+  roleHasAccess,
+} from './user-admin/schemas/user-admin.schema';
 import { AdminToken } from './schemas/admin-token.schema';
 import { AdminInviteState } from './schemas/admin-invite-state.schema';
 import { EmailService } from 'src/email/email.service';
@@ -160,6 +165,16 @@ export class AdminInviteService {
     const normalizedEmail = normalizeAdminEmail(email);
     if (!normalizedEmail) {
       throw new BadRequestException('Email is required');
+    }
+
+    // The route admits approvers (geo RBAC lets region leads add staff), so
+    // cap the invited role at the inviter's own; otherwise an approver could
+    // mint a superadmin. roleHasAccess normalises both role vocabularies and
+    // fails closed on a missing claim.
+    if (!roleHasAccess(actor.role, role as AdminRole)) {
+      throw new ForbiddenException(
+        'You cannot invite an admin with a higher role than your own.',
+      );
     }
 
     const existing = await this.userAdminModel

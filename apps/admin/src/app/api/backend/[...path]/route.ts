@@ -4,6 +4,7 @@ import {
   assertProxyBodyWithinLimit,
   isPublicBackendPath,
   proxyToBackend,
+  rejectCrossSiteMutation,
   resolveUpstreamBaseUrlDetailed,
   sessionExpiredResponse,
   upstreamMisconfiguredResponse,
@@ -23,6 +24,11 @@ async function handle(
     return upstreamMisconfiguredResponse(upstream);
   }
   const upstreamBase = upstream.url;
+
+  // Before the session lookup and the body read: a cross-site mutation is
+  // refused whatever cookie it carries.
+  const crossSite = rejectCrossSiteMutation(request.method, request.headers);
+  if (crossSite) return crossSite;
 
   const tooLargeBeforeRead = assertProxyBodyWithinLimit(request.headers, null);
   if (tooLargeBeforeRead) return tooLargeBeforeRead;

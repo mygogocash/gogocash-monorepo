@@ -816,6 +816,9 @@ export class LegalDocumentService {
         publication_status: { $in: PUBLIC_STATUSES },
         effective_at: { $lte: now },
       })
+      // TermsAcceptanceGuard calls this on most authenticated requests; the
+      // markdown body can be 100+ KB and only these three fields are read.
+      .select('version content_sha256 effective_at')
       .sort({ effective_at: -1, _id: -1 })
       .lean();
     if (!current)

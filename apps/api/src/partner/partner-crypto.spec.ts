@@ -9,7 +9,7 @@ import {
 
 describe('partner-crypto', () => {
   describe('scrypt hash + verify', () => {
-    it('accepts the correct plaintext and rejects the wrong one', () => {
+    it('accepts the correct plaintext and rejects the wrong one', async () => {
       const plaintext = 'sk_correct-horse-battery-staple';
       const { secretHash, secretSalt } = hashSecret(plaintext);
       // Locking in "same secret verifies" plus a spread of wrongs — empty
@@ -18,10 +18,31 @@ describe('partner-crypto', () => {
       // comparison would happily pass the first two but fail the third
       // silently at high load. `verifySecret` runs constant-time; this test
       // stops a future refactor from re-introducing `===`.
-      expect(verifySecret(plaintext, secretHash, secretSalt)).toBe(true);
-      expect(verifySecret('', secretHash, secretSalt)).toBe(false);
-      expect(verifySecret('sk_other', secretHash, secretSalt)).toBe(false);
-      expect(verifySecret(plaintext + 'x', secretHash, secretSalt)).toBe(false);
+      await expect(
+        verifySecret(plaintext, secretHash, secretSalt),
+      ).resolves.toBe(true);
+      await expect(verifySecret('', secretHash, secretSalt)).resolves.toBe(
+        false,
+      );
+      await expect(
+        verifySecret('sk_other', secretHash, secretSalt),
+      ).resolves.toBe(false);
+      await expect(
+        verifySecret(plaintext + 'x', secretHash, secretSalt),
+      ).resolves.toBe(false);
+    });
+
+    it('hashes off the event loop, so one partner request cannot stall the API', async () => {
+      // scryptSync (N=2^14, r=8) holds the main thread for tens of ms per
+      // call, before the rate limiter runs; anyone knowing a public pk_ id
+      // could stall every request on the instance.
+      const { secretHash, secretSalt } = hashSecret('sk_loop');
+      let ticked = false;
+      setImmediate(() => {
+        ticked = true;
+      });
+      await verifySecret('sk_loop', secretHash, secretSalt);
+      expect(ticked).toBe(true);
     });
 
     it('produces different (hash, salt) pairs for the same plaintext', () => {
@@ -34,13 +55,13 @@ describe('partner-crypto', () => {
       expect(h1).not.toEqual(h2);
     });
 
-    it('returns false when the stored hash is malformed', () => {
+    it('returns false when the stored hash is malformed', async () => {
       // Malformed input MUST NOT throw — an exception here would let an
       // attacker distinguish "wrong credential" from "corrupt row" via
       // status code or response timing.
-      expect(verifySecret('sk_whatever', 'not-a-hash', 'not-a-salt')).toBe(
-        false,
-      );
+      await expect(
+        verifySecret('sk_whatever', 'not-a-hash', 'not-a-salt'),
+      ).resolves.toBe(false);
     });
   });
 

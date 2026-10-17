@@ -16,6 +16,15 @@ import {
 } from './legal-baseline-hashes';
 import { legalMarketForSlug } from './legal-locales';
 
+/** A chainable Mongoose query stand-in: select/sort return it, lean resolves. */
+function termsQuery(row: unknown) {
+  const query: Record<string, jest.Mock> = {};
+  query.select = jest.fn().mockReturnValue(query);
+  query.sort = jest.fn().mockReturnValue(query);
+  query.lean = jest.fn().mockResolvedValue(row);
+  return query;
+}
+
 describe('getCurrentForMarket (M2, SEA expansion)', () => {
   const { NotFoundException } = jest.requireActual('@nestjs/common');
   const callWith = (getCurrent: jest.Mock, market?: string) =>
@@ -251,15 +260,12 @@ describe('market-variant legal authoring (#1907)', () => {
   });
 
   it('resolves the Terms acceptance target from the base document only', async () => {
-    const findOne = jest.fn().mockReturnValue({
-      sort: jest.fn().mockReturnValue({
-        lean: jest.fn().mockResolvedValue({
-          version: '2.2',
-          content_sha256: 'a'.repeat(64),
-          effective_at: new Date('2026-08-02T00:00:00.000Z'),
-        }),
-      }),
+    const query = termsQuery({
+      version: '2.2',
+      content_sha256: 'a'.repeat(64),
+      effective_at: new Date('2026-08-02T00:00:00.000Z'),
     });
+    const findOne = jest.fn().mockReturnValue(query);
     const service = new LegalDocumentService(
       {} as never,
       { findOne } as never,
@@ -275,6 +281,11 @@ describe('market-variant legal authoring (#1907)', () => {
     const { slug } = findOne.mock.calls[0][0];
     expect(slug.$not.test('terms-of-service-vn')).toBe(true);
     expect(slug.$not.test('terms-of-service')).toBe(false);
+    // The guard runs on most authenticated requests; it must not pull the
+    // whole Terms markdown to read a version and a hash.
+    expect(query.select).toHaveBeenCalledWith(
+      'version content_sha256 effective_at',
+    );
   });
 });
 
@@ -535,15 +546,13 @@ describe('legal document content boundary', () => {
 
   it('emits null hash and acceptedAt for a hashless grandfathered 2.2 record', async () => {
     const revisionModel = {
-      findOne: jest.fn().mockReturnValue({
-        sort: jest.fn().mockReturnValue({
-          lean: jest.fn().mockResolvedValue({
-            version: '2.2',
-            content_sha256: 'a'.repeat(64),
-            effective_at: new Date('2026-08-02T00:00:00.000Z'),
-          }),
+      findOne: jest.fn().mockReturnValue(
+        termsQuery({
+          version: '2.2',
+          content_sha256: 'a'.repeat(64),
+          effective_at: new Date('2026-08-02T00:00:00.000Z'),
         }),
-      }),
+      ),
     };
     const userModel = {
       findById: jest.fn().mockReturnValue({

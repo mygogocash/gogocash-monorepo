@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
 import { imageRemotePatterns } from "./src/config/imageHosts";
+import { ADMIN_SECURITY_HEADERS } from "./src/config/securityHeaders";
 import bundleAnalyzer from "@next/bundle-analyzer";
 
 const withBundleAnalyzer = bundleAnalyzer({
@@ -26,6 +27,16 @@ const nextConfig: NextConfig = {
   // editing. Opting out is the documented, declarative fix — Next itself prints
   // "Set `agentRules: false` in next.config to disable" when it generates one.
   agentRules: false,
+  poweredByHeader: false,
+  // Static export (BUILD_FOR_FIREBASE) does not support headers(); Railway's
+  // Node server does, and it is the only live host.
+  ...(process.env.BUILD_FOR_FIREBASE === "1"
+    ? {}
+    : {
+        async headers() {
+          return [{ source: "/:path*", headers: [...ADMIN_SECURITY_HEADERS] }];
+        },
+      }),
   async redirects() {
     return [
       { source: "/offers", destination: "/brands", permanent: true },
