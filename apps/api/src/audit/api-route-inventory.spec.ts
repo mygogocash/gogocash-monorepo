@@ -505,14 +505,19 @@ describe('API route inventory', () => {
     // -3 total, -3 public). The web cookie routes above are unchanged.
     // Impact bulk attach adds POST /brand/bulk-attach-tracking/{preview,commit}
     // (+2 paths, +2 total, +2 role_gated, superadmin).
+    // Saved shops and saved products (design mix) add SavedController: GET
+    // /saved/shops, PUT and DELETE /saved/shops/{shopId}, GET /saved/products,
+    // PUT and DELETE /saved/products/{ref} (+1 controller, +4 paths, +6 total,
+    // +6 authenticated). Member routes behind Firebase auth, Terms
+    // `current_required` and a per-member rate limit.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
-      total: 553,
-      controllers: 83,
-      paths: 478,
+      total: 559,
+      controllers: 84,
+      paths: 482,
       public: 89,
-      authenticated: 125,
+      authenticated: 131,
       role_gated: 332,
       partner_scoped: 1,
       internal: 6,
@@ -1631,5 +1636,29 @@ describe('API route inventory', () => {
         fetchImpl,
       }),
     ).rejects.toMatchObject({ code: 'PREVIEW_INVALID_JSON' });
+  });
+
+  // Saved shops and saved products: the six routes counted above, each a
+  // member route behind the full member guard stack. Their rate budgets and
+  // maintenance refusal are pinned by saved.controller.spec.ts.
+  it('classifies the saved shops and saved products routes', () => {
+    for (const [method, path] of [
+      ['GET', '/saved/shops'],
+      ['PUT', '/saved/shops/{shopId}'],
+      ['DELETE', '/saved/shops/{shopId}'],
+      ['GET', '/saved/products'],
+      ['PUT', '/saved/products/{ref}'],
+      ['DELETE', '/saved/products/{ref}'],
+    ] as const) {
+      const route = findRoute(inventory, method, path);
+      expect(route).toMatchObject({ classification: 'authenticated' });
+      expect(route?.guards).toEqual(
+        expect.arrayContaining([
+          'FirebaseAuthGuard',
+          'TermsAcceptanceGuard',
+          'RateLimitGuard',
+        ]),
+      );
+    }
   });
 });

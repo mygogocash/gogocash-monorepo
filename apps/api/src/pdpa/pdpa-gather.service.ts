@@ -30,6 +30,7 @@ import { SpendTx } from 'src/spend/schemas/spend-tx.schema';
 import { CommerceOrder } from 'src/catalog/schemas/order.schema';
 import { SupportInboxService } from 'src/support-inbox/support-inbox.service';
 import { PlayIntegrityMemberDataService } from 'src/play-integrity/play-integrity-member-data.service';
+import { SavedItemsMemberDataService } from 'src/saved/saved-items-member-data.service';
 
 /** Explicit allowlist — never dump the full User document (lock seq, etc.). */
 const PROFILE_EXPORT_FIELDS = [
@@ -130,6 +131,8 @@ export type PdpaDataBundle = {
   playIntegrityChallenges: Record<string, unknown>[];
   /** Device-check outcomes on money actions: labels and reasons only. */
   playIntegrityVerdicts: Record<string, unknown>[];
+  /** Saved shops and saved products: kind, ref and when saved. */
+  savedItems: Record<string, unknown>[];
 };
 
 @Injectable()
@@ -174,6 +177,8 @@ export class PdpaGatherService {
     @Optional() private readonly supportInbox?: SupportInboxService,
     @Optional()
     private readonly playIntegrityData?: PlayIntegrityMemberDataService,
+    @Optional()
+    private readonly savedItemsData?: SavedItemsMemberDataService,
   ) {}
 
   async gatherForUser(userId: string): Promise<PdpaDataBundle> {
@@ -218,6 +223,7 @@ export class PdpaGatherService {
       commerceOrders,
       supportBundle,
       playIntegrityBundle,
+      savedItemsBundle,
     ] = await Promise.all([
       this.findMyCashbacks(user as unknown as MyCashbackLinkableUser),
       this.withdrawMethodModel.find({ user_id: oid }).lean(),
@@ -253,6 +259,8 @@ export class PdpaGatherService {
           playIntegrityChallenges: [],
           playIntegrityVerdicts: [],
         }),
+      this.savedItemsData?.gatherForUser(userId) ??
+        Promise.resolve({ savedItems: [] }),
     ]);
 
     return {
@@ -306,6 +314,8 @@ export class PdpaGatherService {
       // Already allowlisted by the owning module.
       playIntegrityChallenges: playIntegrityBundle.playIntegrityChallenges,
       playIntegrityVerdicts: playIntegrityBundle.playIntegrityVerdicts,
+      // Already allowlisted by the owning module: kind, ref and savedAt.
+      savedItems: savedItemsBundle.savedItems,
     };
   }
 

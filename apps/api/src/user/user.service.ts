@@ -87,6 +87,7 @@ import { PdpaExportRetentionService } from 'src/pdpa/pdpa-export-retention.servi
 import { PdpaConsentService } from 'src/pdpa/pdpa-consent.service';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { PlayIntegrityMemberDataService } from 'src/play-integrity/play-integrity-member-data.service';
+import { SavedItemsMemberDataService } from 'src/saved/saved-items-member-data.service';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { SupportInboxService } from 'src/support-inbox/support-inbox.service';
 import { CreateUserDto, UpdateCountryDto } from './dto/create-user.dto';
@@ -384,6 +385,13 @@ export class UserService {
      */
     @Optional()
     private readonly playIntegrityData?: PlayIntegrityMemberDataService,
+    /**
+     * Saved shops and saved products, erased with the account. Optional like
+     * the rest; the module graph always supplies it (UserModule imports
+     * SavedItemsDataModule).
+     */
+    @Optional()
+    private readonly savedItemsData?: SavedItemsMemberDataService,
   ) {}
 
   /**
@@ -2289,6 +2297,24 @@ export class UserService {
       } catch (error) {
         this.deletionLogger.error(
           `Play Integrity purge failed for user ${userIdHex} — retrying next run`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        continue;
+      }
+
+      // Saved shops and saved products: every saved row of this member. A
+      // list of hearts has no retention duty. Same retry rule as every step
+      // above.
+      try {
+        const wiped = await this.savedItemsData?.purgeForUser(user._id);
+        if ((wiped?.items ?? 0) > 0) {
+          this.deletionLogger.log(
+            `Purged ${wiped?.items} saved item(s) for anonymized user ${userIdHex}`,
+          );
+        }
+      } catch (error) {
+        this.deletionLogger.error(
+          `Saved items purge failed for user ${userIdHex} — retrying next run`,
           error instanceof Error ? error.stack : String(error),
         );
         continue;

@@ -20,6 +20,7 @@ import { AnalyticsModule } from './analytics/analytics.module';
 import { PolicyModule } from './policy/policy.module';
 import { GototrackModule } from './gototrack/gototrack.module';
 import { CustomerBillingModule } from './customer-billing/customer-billing.module';
+import { SavedModule } from './saved/saved.module';
 import { CatalogModule } from './catalog/catalog.module';
 import { InvolveModule } from './involve/involve.module';
 import { InvolveXtraModule } from './involve-xtra/involve-xtra.module';
@@ -55,6 +56,8 @@ import { isTelegramPollerEnabled } from './common/telegram-poller-gate';
     PolicyModule,
     GototrackModule,
     CustomerBillingModule,
+    // Saved shops and saved products (`/saved/...`); joins Xtra shop rows.
+    SavedModule,
     CatalogModule,
     PdpaModule,
     ProductAccessModule,

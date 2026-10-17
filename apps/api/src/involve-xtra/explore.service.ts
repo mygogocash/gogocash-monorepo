@@ -30,6 +30,12 @@ const DEFAULT_LIMIT = 20;
 const PUBLIC_SHOP_FIELDS =
   'shopId shopName shopType shopLink shopImage shopBanner cashbackRate ' +
   'trackingLink categoryKey country periodEnd offerId parentOfferName';
+// Saved shops (`GET /saved/shops`): the same display fields without the raw
+// partner `trackingLink`. A saved row is opened through the tracked mint like
+// any shop, so the response never needs the link itself.
+const SAVED_SHOP_FIELDS =
+  'shopId shopName shopType shopLink shopImage shopBanner cashbackRate ' +
+  'categoryKey country periodEnd offerId parentOfferName';
 const PUBLIC_CAMPAIGN_FIELDS =
   'campaignBannerId offerName campaignName description voucherCode ' +
   'bannerImageUrl trackingLink categoryKey withBanner dateEnd offerId country';
@@ -99,6 +105,29 @@ export class ExploreService {
     query: ExploreShopsQueryDto,
     now: Date = new Date(),
   ): Promise<Envelope<Record<string, unknown>>> {
+    const filter = this.shopFilter(query, now);
+
+    // _id breaks ties (many shops share a rate) so skip/limit pages never
+    // repeat or skip a shop as the shop page reads them one by one.
+    const sort =
+      query.sort === 'latest'
+        ? ({ syncedAt: -1, _id: 1 } as const)
+        : query.sort === 'lowest_cashback'
+          ? ({ cashbackRate: 1, _id: 1 } as const)
+          : ({ cashbackRate: -1, _id: 1 } as const);
+
+    return this.paginate(
+      this.shopModel,
+      filter,
+      sort,
+      PUBLIC_SHOP_FIELDS,
+      query.page,
+      query.limit,
+    );
+  }
+
+  /** The servable-shop filter shared by `listShops` and `listShopsByIds`. */
+  private shopFilter(query: ExploreShopsQueryDto, now: Date): QueryFilter {
     const country = query.country?.trim() || DEFAULT_COUNTRY;
     // M2 — match every known spelling of the country, whole-string anchored:
     // the app sends ISO-2 ("VN") while Involve rows store full names
@@ -127,20 +156,39 @@ export class ExploreService {
     if (query.shopId != null) {
       filter.shopId = query.shopId;
     }
+    return filter;
+  }
 
-    const sort =
-      query.sort === 'latest'
-        ? ({ syncedAt: -1 } as const)
-        : ({ cashbackRate: -1 } as const);
-
-    return this.paginate(
-      this.shopModel,
-      filter,
-      sort,
-      PUBLIC_SHOP_FIELDS,
-      query.page,
-      query.limit,
-    );
+  /**
+   * Saved shops: the public `/explore/shops` rows for the given Involve shop
+   * ids, in the order given (the member's saved order). The same servable
+   * filter as `listShops` applies, so a shop that is no longer live, or is
+   * outside the country, is simply absent. The display fields only: never
+   * `trackingLink` (SAVED_SHOP_FIELDS).
+   */
+  async listShopsByIds(
+    shopIds: readonly number[],
+    country: string | undefined,
+    now: Date = new Date(),
+  ): Promise<Record<string, unknown>[]> {
+    if (shopIds.length === 0) return [];
+    const filter: QueryFilter = {
+      ...this.shopFilter({ country }, now),
+      shopId: { $in: [...shopIds] },
+    };
+    const rows = (await this.shopModel
+      .find(filter as never)
+      .select(SAVED_SHOP_FIELDS)
+      .lean()
+      .exec()) as unknown as Record<string, unknown>[];
+    const byShopId = new Map<unknown, Record<string, unknown>>();
+    for (const row of rows) {
+      if (!byShopId.has(row.shopId)) byShopId.set(row.shopId, row);
+    }
+    return shopIds.flatMap((shopId) => {
+      const row = byShopId.get(shopId);
+      return row ? [row] : [];
+    });
   }
 
   async listDeals(
