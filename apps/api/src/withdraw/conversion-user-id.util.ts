@@ -72,19 +72,20 @@ export function buildUserConversionScopeFilter(
  *
  * Status is pushed INTO each `$or` branch rather than sitting beside it. With a
  * top-level status and `$or: [{user_id}, {aff_sub1}]`, Mongo needs every branch
- * indexed to build an index-union plan — and `aff_sub1` has no index — so the
- * whole balance check degraded to a collection scan. Per-branch predicates let
- * each branch be planned on its own:
+ * indexed to build an index-union plan, and production has no `aff_sub1` index
+ * until `migrate:conversion-aff-sub1-status-index` creates
+ * `{ aff_sub1, conversion_status }`. Without it the whole balance check is a
+ * collection scan. Per-branch predicates let each branch be planned on its own:
  *
  *  - user_id branch: seeks `{user_id, conversion_status}` on the user_id prefix,
  *    so the tolerant status pattern only filters that member's own rows. Worth
  *    paying for here: listCheckWithdrawNew and the wallet mapper canonicalise in
  *    JS, so a row stored as 'Paid' is DISPLAYED as settled cashback, and an
  *    exact gate would make that money visible but not withdrawable.
- *  - aff_sub1 branch: legacy rows whose user_id was never backfilled. `aff_sub1`
- *    is unindexed, so this branch keeps the EXACT status match — a
- *    case-insensitive regex here would be unseekable on both fields and take
- *    the plan back to a scan.
+ *  - aff_sub1 branch: legacy rows whose user_id was never backfilled. This
+ *    branch keeps the EXACT status match so it can seek both fields of
+ *    `{ aff_sub1, conversion_status }`; a case-insensitive regex here would be
+ *    unseekable on the status field.
  *
  * The asymmetry is deliberate: an anomalous status AND a missing user_id on the
  * same row is the intersection of two conditions ingest cannot produce.
