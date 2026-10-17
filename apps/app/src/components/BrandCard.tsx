@@ -51,7 +51,13 @@ export type CompactBrandCardContent = {
 export type BrandCardProps =
   // Coupon label + logo are optional: promo-section cards carry neither, and
   // the L branch already renders a tinted fallback tile / hides the chip.
-  | (Omit<TopBrandCard, "label" | "logoUri" | "showGrabCoupon"> & {
+  | (Omit<TopBrandCard, "cashback" | "label" | "logoUri" | "showGrabCoupon"> & {
+      /**
+       * The figure after "Cashback up to". `null` means the surface has no real
+       * rate for this brand (a Flash Sale or feed item the server sent without
+       * one): the caption row is left out instead of printing a blank or "0%".
+       */
+      readonly cashback: string | null;
       readonly size: "L";
       readonly cardHeight: number;
       readonly cardWidth: number;
@@ -71,6 +77,11 @@ export type BrandCardProps =
       readonly testID?: string;
       /** Emits brand_detail_opened when this card crosses into /shop/:offerId. */
       readonly brandDetailSourceSection?: BrandDetailSourceSection;
+      /**
+       * Surface analytics fired with that brand-detail navigation (the link still
+       * navigates, unlike `onPress`). Needs `brandDetailSourceSection`.
+       */
+      readonly onOpenDetail?: () => void;
       /** Analytics source_section for favorite_added / favorite_removed. */
       readonly sourceSection?: string;
     })
@@ -275,68 +286,70 @@ export const BrandCard = memo(function BrandCard(props: BrandCardProps) {
         >
           {brand}
         </Text>
-        <View
-          style={
-            props.size === "L"
-              ? [
-                  styles.brandCashbackRow,
-                  {
-                    gap: largeMetrics!.cashbackRowGap,
-                    marginTop: largeMetrics!.metaSpacing,
-                  },
-                ]
-              : styles.compactCashbackRow
-          }
-        >
-          <Text
-            numberOfLines={1}
+        {cashback === null ? null : (
+          <View
             style={
               props.size === "L"
                 ? [
-                    styles.brandCashbackCaption,
-                    { fontSize: largeMetrics!.cashbackCaptionFontSize },
-                  ]
-                : [
-                    styles.compactCashbackCaption,
+                    styles.brandCashbackRow,
                     {
-                      fontSize: compactMetrics!.cashbackCaptionFontSize,
-                      lineHeight: compactMetrics!.cashbackCaptionFontSize,
+                      gap: largeMetrics!.cashbackRowGap,
+                      marginTop: largeMetrics!.metaSpacing,
                     },
                   ]
+                : styles.compactCashbackRow
             }
           >
-            {tc(cashbackCaption)}
-          </Text>
-          <Text
-            style={
-              props.size === "L"
-                ? [
-                    styles.brandCashback,
-                    {
-                      fontSize: largeMetrics!.cashbackValueFontSize,
-                      lineHeight: largeMetrics!.cashbackValueLineHeight,
-                    },
-                    // brandCashbackLarge is a static 18px FLOOR for wide cards,
-                    // written when scale could not exceed 1 so 18 was also the
-                    // ceiling. Once a phone card grows past canonical the scaled
-                    // value is already >= 18, and this override would drag the
-                    // cashback figure — the one number on the card — back down.
-                    wide && !props.scaleWithWidth
-                      ? styles.brandCashbackLarge
-                      : null,
-                  ]
-                : [
-                    styles.compactCashbackValue,
-                    {
-                      fontSize: compactMetrics!.cashbackValueFontSize,
-                      lineHeight: compactMetrics!.cashbackValueLineHeight,
-                    },
-                  ]
-            }
-          >
-            {cashback}
-          </Text>
-        </View>
+            <Text
+              numberOfLines={1}
+              style={
+                props.size === "L"
+                  ? [
+                      styles.brandCashbackCaption,
+                      { fontSize: largeMetrics!.cashbackCaptionFontSize },
+                    ]
+                  : [
+                      styles.compactCashbackCaption,
+                      {
+                        fontSize: compactMetrics!.cashbackCaptionFontSize,
+                        lineHeight: compactMetrics!.cashbackCaptionFontSize,
+                      },
+                    ]
+              }
+            >
+              {tc(cashbackCaption)}
+            </Text>
+            <Text
+              style={
+                props.size === "L"
+                  ? [
+                      styles.brandCashback,
+                      {
+                        fontSize: largeMetrics!.cashbackValueFontSize,
+                        lineHeight: largeMetrics!.cashbackValueLineHeight,
+                      },
+                      // brandCashbackLarge is a static 18px FLOOR for wide cards,
+                      // written when scale could not exceed 1 so 18 was also the
+                      // ceiling. Once a phone card grows past canonical the scaled
+                      // value is already >= 18, and this override would drag the
+                      // cashback figure — the one number on the card — back down.
+                      wide && !props.scaleWithWidth
+                        ? styles.brandCashbackLarge
+                        : null,
+                    ]
+                  : [
+                      styles.compactCashbackValue,
+                      {
+                        fontSize: compactMetrics!.cashbackValueFontSize,
+                        lineHeight: compactMetrics!.cashbackValueLineHeight,
+                      },
+                    ]
+              }
+            >
+              {cashback}
+            </Text>
+          </View>
+        )}
       </MotionPressable>
   );
 
@@ -346,6 +359,7 @@ export const BrandCard = memo(function BrandCard(props: BrandCardProps) {
   ) : props.brandDetailSourceSection ? (
     <BrandDetailLink
       href={cardHref}
+      onPress={props.size === "L" ? props.onOpenDetail : undefined}
       sourceSection={props.brandDetailSourceSection}
     >
       {card}

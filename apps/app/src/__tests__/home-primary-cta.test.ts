@@ -77,11 +77,15 @@ describe("GGC-283 homepage primary CTA (Week A)", () => {
 
     expect(home).toContain("HomePrimaryShopCta");
     expect(router).toContain("HOME_GOLINK_COVERED_BY_DEFAULT");
-    expect(router).toMatch(
-      /useState\(\s*HOME_GOLINK_COVERED_BY_DEFAULT,?\s*\)/,
+    // Outside the local design mix (always, in release builds) the default is HOME_GOLINK_COVERED_BY_DEFAULT.
+    expect(router).toContain(
+      "const sheetCoveredByDefault = mixBannerCover ? false : HOME_GOLINK_COVERED_BY_DEFAULT;",
     );
     expect(router).toMatch(
-      /new Animated\.Value\(HOME_GOLINK_COVERED_BY_DEFAULT \? 1 : 0\)/,
+      /useState\(\s*sheetCoveredByDefault,?\s*\)/,
+    );
+    expect(router).toMatch(
+      /new Animated\.Value\(sheetCoveredByDefault \? 1 : 0\)/,
     );
 
     const sandwich = router.slice(

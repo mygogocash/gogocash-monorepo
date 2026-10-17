@@ -100,6 +100,9 @@ describe("customer type scale (#2747)", () => {
     // Design mix pieces (off on every release lane): the guide's even sizes, off
     // this scale on purpose. Listed one by one so any other off-scale size still
     // fails. Grows as each design PR lands.
+    // Local design mix pieces (dev builds only, owner 2026-10-07): the Thai
+    // bank apps' even sizes, off this scale on purpose. Listed one by one so
+    // any other off-scale size still fails.
     const DESIGN_MIX_ONLY_BLOCKS = new Set([
       // Local design mix pieces (owner 2026-10-07): the Thai bank apps' even
       // sizes for the dock words.
@@ -107,6 +110,11 @@ describe("customer type scale (#2747)", () => {
       "src/components/CustomerMobileBottomNav.tsx → bottomNavLabelDockBank",
       "src/components/CustomerMobileBottomNav.tsx → bottomNavProfileInitialsTextPhoneDock",
       "src/screens/guide/newMember/NewMemberGuide.tsx → input",
+      "src/components/v2/ServiceTile.tsx → labelBank",
+      "src/screens/home/HomeBankHeaderTop.tsx → subcopy",
+      "src/screens/home/HomeFavoriteShopsRow.tsx → chipLabel",
+      "src/screens/home/HomeFavoriteShopsRow.tsx → emptyTitle",
+      "src/screens/home/HomeFavoriteShopsRow.tsx → emptyBody",
       "src/screens/guide/signin/SignInEmailFields.tsx → input",
       "src/screens/guide/method/MethodFields.tsx → input",
       "src/screens/guide/shops/ShopsGuide.tsx → searchInput",

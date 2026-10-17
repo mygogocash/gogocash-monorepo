@@ -494,6 +494,17 @@ railway variables --set 'EXPO_PUBLIC_ENABLE_REWARDED_ADS=0' --service app-web
 # ONLY literal "1" shows SponsoredMission cards (sponsor_mvp_e_enabled).
 # Dockerfile ARG defaults 0; eas.json pins "0" on closedtest/beta/production.
 # railway variables --set 'EXPO_PUBLIC_ENABLE_SPONSOR_MVP_E=0' --service app-web
+# v2 Home engagement (BUILD-TIME, fail-closed; plan 2026-09-27-v2-engagement).
+# ONLY literal "1" enables each surface; unset and every other value are off.
+# Dockerfile ARG defaults 0; eas.json pins "0" on every profile. These are the
+# build-time ceiling only — the API kill switches DAILY_CHECKIN_ENABLED,
+# HOME_FEED_ENABLED, FLASH_SALE_ENABLED and FLOATING_WIDGET_ENABLED (read per
+# request) are the runtime brakes and the rollback path. Leave unset on
+# app-web until the preview dogfood pass; enabling needs a rebuild.
+# railway variables --set 'EXPO_PUBLIC_ENABLE_DAILY_CHECKIN=0' --service app-web
+# railway variables --set 'EXPO_PUBLIC_ENABLE_HOME_V2_MORE_FEED=0' --service app-web
+# railway variables --set 'EXPO_PUBLIC_ENABLE_FLASH_SALE=0' --service app-web
+# railway variables --set 'EXPO_PUBLIC_ENABLE_FLOATING_WIDGET=0' --service app-web
 # Web Billing public key (rcb_…). Never bake test_ keys into production images.
 # railway variables --set 'EXPO_PUBLIC_REVENUECAT_WEB_API_KEY=<SET_ME: rcb_…>' --service app-web
 ```
