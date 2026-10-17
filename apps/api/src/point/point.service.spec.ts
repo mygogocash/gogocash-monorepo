@@ -4560,6 +4560,202 @@ describe('PointService', () => {
     });
   });
 
+  // The app polls the dated routes every 30 s per open screen, and a covering
+  // quest miss sends each poll through the whole-ledger legacy aggregation.
+  // The three customer reads therefore share one briefly reused board per
+  // range. Admin and payout callers keep calling getQuestRankListOfPoint
+  // directly and must always get a fresh computation.
+  describe('customer range boards are reused for 30 s', () => {
+    const START = '2026-10-01';
+    const END = '2026-10-31';
+    let userId: string;
+    let rows: Array<Record<string, unknown>>;
+
+    beforeEach(() => {
+      userId = new Types.ObjectId().toHexString();
+      userModel.findOne.mockResolvedValue({ _id: new Types.ObjectId(userId) });
+      rows = [
+        {
+          _id: new Types.ObjectId(userId),
+          user_id: new Types.ObjectId(userId),
+          username: 'me',
+          email: 'me@example.com',
+          point: 120,
+        },
+      ];
+    });
+
+    afterEach(() => jest.restoreAllMocks());
+
+    it('given the three customer reads of one range > then the board is computed once', async () => {
+      const rankSpy = jest
+        .spyOn(service, 'getQuestRankListOfPoint')
+        .mockResolvedValue(rows as never);
+
+      const board = await service.getPublicQuestLeaderboard(START, END);
+      const bundle = await service.getQuestLiveRankBundle(userId, START, END);
+      const mine = await service.getMyQuestRankListOfPoint(userId, START, END);
+
+      expect(rankSpy).toHaveBeenCalledTimes(1);
+      expect(rankSpy).toHaveBeenCalledWith(START, END);
+      expect(board).toHaveLength(1);
+      expect(bundle.my_rank).toMatchObject({ rank: 1, point: 120 });
+      expect(mine).toMatchObject({ rank: 1, point: 120 });
+    });
+
+    it('given concurrent reads while the board is computing > then they share one in-flight computation', async () => {
+      let resolveBoard!: (value: unknown) => void;
+      const rankSpy = jest
+        .spyOn(service, 'getQuestRankListOfPoint')
+        .mockReturnValue(
+          new Promise((resolve) => {
+            resolveBoard = resolve;
+          }) as never,
+        );
+
+      const reads = Promise.all([
+        service.getPublicQuestLeaderboard(START, END),
+        service.getPublicQuestLeaderboard(START, END),
+        service.getQuestLiveRankBundle(userId, START, END),
+        service.getMyQuestRankListOfPoint(userId, START, END),
+      ]);
+      // Let the user lookups ahead of the board read settle.
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(rankSpy).toHaveBeenCalledTimes(1);
+
+      resolveBoard(rows);
+      const [first, second, bundle, mine] = await reads;
+      expect(rankSpy).toHaveBeenCalledTimes(1);
+      expect(first).toEqual(second);
+      expect(bundle.leaderboard).toEqual(first);
+      expect(mine).toMatchObject({ rank: 1, point: 120 });
+    });
+
+    it('given 30 s have passed since the board resolved > then the next read recomputes it', async () => {
+      const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
+      const rankSpy = jest
+        .spyOn(service, 'getQuestRankListOfPoint')
+        .mockResolvedValue(rows as never);
+
+      await service.getPublicQuestLeaderboard(START, END);
+      nowSpy.mockReturnValue(1_000_000 + 29_999);
+      await service.getPublicQuestLeaderboard(START, END);
+      expect(rankSpy).toHaveBeenCalledTimes(1);
+
+      nowSpy.mockReturnValue(1_000_000 + 30_000);
+      await service.getPublicQuestLeaderboard(START, END);
+      expect(rankSpy).toHaveBeenCalledTimes(2);
+    });
+
+    it('given two different ranges > then each range gets its own board', async () => {
+      const rankSpy = jest
+        .spyOn(service, 'getQuestRankListOfPoint')
+        .mockResolvedValue(rows as never);
+
+      await service.getPublicQuestLeaderboard(START, END);
+      await service.getPublicQuestLeaderboard('2026-09-30', END);
+
+      expect(rankSpy).toHaveBeenCalledTimes(2);
+      expect(rankSpy).toHaveBeenNthCalledWith(1, START, END);
+      expect(rankSpy).toHaveBeenNthCalledWith(2, '2026-09-30', END);
+    });
+
+    it('given the computation fails > then the failure is not reused and the next read retries', async () => {
+      const rankSpy = jest
+        .spyOn(service, 'getQuestRankListOfPoint')
+        .mockRejectedValueOnce(new Error('mongo timeout'))
+        .mockResolvedValueOnce(rows as never);
+
+      await expect(
+        service.getPublicQuestLeaderboard(START, END),
+      ).rejects.toThrow('mongo timeout');
+      await expect(
+        service.getPublicQuestLeaderboard(START, END),
+      ).resolves.toHaveLength(1);
+      expect(rankSpy).toHaveBeenCalledTimes(2);
+    });
+
+    it('given more distinct ranges than the cache holds > then the oldest range is evicted', async () => {
+      // The public route takes arbitrary path params, so the cache is bounded.
+      const rankSpy = jest
+        .spyOn(service, 'getQuestRankListOfPoint')
+        .mockResolvedValue(rows as never);
+
+      for (let day = 1; day <= 17; day += 1) {
+        await service.getPublicQuestLeaderboard(
+          `2026-01-${String(day).padStart(2, '0')}`,
+          END,
+        );
+      }
+      expect(rankSpy).toHaveBeenCalledTimes(17);
+
+      // The newest range is still cached, the first one was evicted.
+      await service.getPublicQuestLeaderboard('2026-01-17', END);
+      expect(rankSpy).toHaveBeenCalledTimes(17);
+      await service.getPublicQuestLeaderboard('2026-01-01', END);
+      expect(rankSpy).toHaveBeenCalledTimes(18);
+    });
+
+    it('given a range that is still being read > then new ranges evict the least recently read one instead', async () => {
+      const rankSpy = jest
+        .spyOn(service, 'getQuestRankListOfPoint')
+        .mockResolvedValue(rows as never);
+
+      await service.getPublicQuestLeaderboard(START, END);
+      for (let day = 1; day <= 16; day += 1) {
+        await service.getPublicQuestLeaderboard(
+          `2026-01-${String(day).padStart(2, '0')}`,
+          END,
+        );
+        // The live board keeps being polled while other ranges arrive.
+        await service.getPublicQuestLeaderboard(START, END);
+      }
+      expect(rankSpy).toHaveBeenCalledTimes(17);
+
+      await service.getPublicQuestLeaderboard(START, END);
+      expect(rankSpy).toHaveBeenCalledTimes(17);
+    });
+
+    it('given a computation stuck past the 30 s window > then the next read starts a fresh one', async () => {
+      const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
+      const rankSpy = jest
+        .spyOn(service, 'getQuestRankListOfPoint')
+        .mockReturnValueOnce(new Promise(() => undefined) as never)
+        .mockResolvedValueOnce(rows as never);
+
+      void service.getPublicQuestLeaderboard(START, END);
+      await new Promise((resolve) => setImmediate(resolve));
+      nowSpy.mockReturnValue(1_000_000 + 29_999);
+      void service.getPublicQuestLeaderboard(START, END);
+      expect(rankSpy).toHaveBeenCalledTimes(1);
+
+      nowSpy.mockReturnValue(1_000_000 + 30_000);
+      await expect(
+        service.getPublicQuestLeaderboard(START, END),
+      ).resolves.toHaveLength(1);
+      expect(rankSpy).toHaveBeenCalledTimes(2);
+    });
+
+    it('given a direct (admin or payout) call > then the aggregation is never served from the cache', async () => {
+      jest
+        .spyOn(
+          service as unknown as {
+            getQuestExtraPointTasksForRange: () => Promise<unknown[]>;
+          },
+          'getQuestExtraPointTasksForRange',
+        )
+        .mockResolvedValue([]);
+      pointModel.aggregate.mockResolvedValue([]);
+
+      await service.getPublicQuestLeaderboard(START, END);
+      await service.getQuestRankListOfPoint(START, END);
+      await service.getQuestRankListOfPoint(START, END);
+
+      // Three aggregates per computation: referral, points, social.
+      expect(pointModel.aggregate).toHaveBeenCalledTimes(9);
+    });
+  });
+
   describe('questSocial', () => {
     const userId = new Types.ObjectId().toHexString();
 
