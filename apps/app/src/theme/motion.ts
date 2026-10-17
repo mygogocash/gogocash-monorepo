@@ -171,6 +171,9 @@ export const motion = {
     scroll: "none",
     navigate: "none",
     listPage: "none",
+    /** Design mix (v2 kit): a code copied, a heart or switch flipped. */
+    valueCopied: "selection",
+    toggle: "selection",
   },
   scale: {
     hover: 1.01,
@@ -178,6 +181,15 @@ export const motion = {
     imageHover: 1.03,
     press: 0.97,
     subtlePress: 0.98,
+    /** Design mix (v2 kit): 0.97 of a 48dp tile moves ~1.5dp — invisible. Tiles dip further. */
+    tilePress: 0.94,
+    tabIconPress: 0.9,
+  },
+  /** Design mix (v2 kit): travel distances (dp) for entrances and rises; transform only. */
+  distance: {
+    enterY: 12,
+    toastY: 16,
+    cardRiseY: 24,
   },
   bottomNavSelection: {
     inactiveIconOffsetY: 1,
@@ -185,6 +197,8 @@ export const motion = {
     inactiveDotScale: 0.5,
   },
   staggerStep: 50,
+  /** Design mix (v2 kit): a stagger never runs past this many items (~300ms in total). */
+  staggerMaxItems: 6,
 } as const;
 
 type InteractionTransformOptions = {

@@ -19,6 +19,13 @@ export type ShopCoupon = {
   eligibility: string | null;
   id: string;
   link: string | null;
+  /**
+   * Whether a code-less coupon can be used (the design-mix coupon cards read
+   * this, as gogocash-v2 #3130 does). The mapper sets it to exactly
+   * `destinationUrl !== null`, the same gate the shop page's coupon hand-off
+   * applies; optional so hand-built legacy coupons need not carry it.
+   */
+  linkAvailable?: boolean;
   maxCap: number | null;
   maxCapCurrency: string | null;
   minimumSpend: string | null;

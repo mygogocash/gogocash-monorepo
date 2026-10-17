@@ -65,6 +65,7 @@ function mapCouponRow(value: unknown): ShopCoupon | null {
   // is reused for the logo for the same reason it guards `destination_url`:
   // the value reaches an <Image src>, so a non-http(s) scheme must not survive.
   const brand = asRecord(row.offer_id);
+  const destinationUrl = verifiedHttpUrl(row.destination_url);
   return {
     brandId: brand ? optionalText(brand._id) : null,
     brandLogoUri: brand ? verifiedHttpUrl(brand.logo_circle) : null,
@@ -75,7 +76,7 @@ function mapCouponRow(value: unknown): ShopCoupon | null {
     code,
     codeEnabled: optionalBoolean(row.code_enabled) ?? Boolean(code),
     description: optionalText(row.description),
-    destinationUrl: verifiedHttpUrl(row.destination_url),
+    destinationUrl,
     discount: optionalNumber(row.discount),
     discountCurrency:
       discountType === "cash" ? optionalText(row.discount_currency) : null,
@@ -85,6 +86,8 @@ function mapCouponRow(value: unknown): ShopCoupon | null {
     eligibility: optionalText(row.eligibility),
     id,
     link: optionalText(row.link),
+    // Same gate as the shop page's coupon hand-off (`!coupon.destinationUrl`).
+    linkAvailable: destinationUrl !== null,
     maxCap: maxCapEnabled === true ? maxCap : null,
     maxCapCurrency:
       maxCapEnabled === true ? optionalText(row.max_cap_currency) : null,

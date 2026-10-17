@@ -78,7 +78,6 @@ import { listedRateOutcome } from "@mobile/api/compareRank";
 import {
   mapMerchantOfferToShopDetail,
   type ShopCompetitorRateLabel,
-  type TrackingPeriodStep,
 } from "@mobile/api/merchantMapper";
 import { formatPercentValue } from "@mobile/api/offerCashbackFormat";
 import { formatUpsizeEndDate } from "@mobile/api/upsizeEndDate";
@@ -92,6 +91,13 @@ import {
   isWebMcpEnabled,
 } from "@mobile/config/featureFlags";
 import { useMarketCompareEnabled } from "@mobile/navigation/appChrome";
+import { DESIGN_MIX_LEGACY_DOCK_HEIGHT, isDesignMixOn } from "@mobile/design/designMix";
+import { ShopDetailV2Body } from "@mobile/screens/v2/shop/ShopDetailV2Body";
+import { ShopDetailV2Skeleton } from "@mobile/screens/v2/shop/ShopDetailV2Skeleton";
+import { ShopV2CashbackTips } from "@mobile/screens/v2/shop/ShopV2CashbackTips";
+import { ShopV2QuestCard } from "@mobile/screens/v2/shop/ShopV2QuestCard";
+import { ShopV2ReferralCard } from "@mobile/screens/v2/shop/ShopV2ReferralCard";
+import { ShopV2RelatedBrands } from "@mobile/screens/v2/shop/ShopV2RelatedBrands";
 import { ActivateConfirmSheet } from "@mobile/webmcp/ActivateConfirmSheet";
 import { getWebMcpSession, useWebMcpSnapshot } from "@mobile/webmcp/session";
 import type { CashbackActivationLastStage } from "@gogocash/analytics-schema";
@@ -159,6 +165,10 @@ import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
 import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
+import type { ShopDetail } from "@mobile/screens/customerShopDetail/shopDetailModel";
+import { translateTrackingDetail } from "@mobile/screens/customerShopDetail/ShopTrackingPeriod";
+import { BrandGuideBody } from "@mobile/screens/guide/brand/BrandGuide";
+import { brandGuideSampleCoupons } from "@mobile/screens/guide/brand/brandGuideModel";
 
 const shopBannerAssets = {
   "home-side-watch": sideWatchImage,
@@ -168,50 +178,6 @@ const questBannerAssets = {
   "quest-banner-en": questBannerImage,
 } as const;
 
-// Identity fields widen to string so the live-mapped merchant (real ids and
-// rates from the backend) satisfies the same view-model as the fixture.
-// trackingPeriod widens off the fixture's literal tuple so API-derived
-// per-brand windows (mapper's buildTrackingPeriodSteps) fit the same shape.
-type ShopDetail = Omit<
-  typeof webShopDetailGroceryGalaxy,
-  "brand" | "cashback" | "category" | "id" | "trackingPeriod"
-> & {
-  /** #465 — single-rate offer ("All product types"); hides the per-type breakdown.
-   *  Undefined for the design-parity fixture (a multi-type brand), which keeps it. */
-  allProductTypes?: boolean;
-  bannerUri?: string;
-  brand: string;
-  cashback: string;
-  category: string;
-  customTerms?: string;
-  id: string;
-  /** #503 — platform/marketplace brand; drives the suggestion rails below. */
-  isPlatform?: boolean;
-  logoUri?: string;
-  /** #955 — structured Max cap from live offer; null/absent when unset. */
-  maxCap?: number | null;
-  maxCapCurrency?: string;
-  merchantId?: number;
-  noteToUser?: string;
-  offerId?: number;
-  policyCategoryId?: string;
-  source?: "involve" | "optimise" | "manual" | "accesstrade" | "impact";
-  /** Live offers set this from `extra_cashback_tag`; only `true` shows the badge (#472). */
-  showExtraCashbackTag?: boolean;
-  /** Admin "Expire in {n} days" tag; null/absent when off. */
-  expireInDays?: number | null;
-  trackingPeriod: readonly TrackingPeriodStep[];
-  trackingUrl?: string;
-  competitorRateLabels?: ShopCompetitorRateLabel[];
-  /** Upsize highlight — upsized lines (new rate only) boxed above the normal list while live. */
-  upsizeRates?: readonly {
-    name: string;
-    previousRate?: string | null;
-    rate: string;
-  }[];
-  /** Admin end date (YYYY-MM-DD) behind "Now to {date}"; null/absent when open-ended. */
-  upsizeEndsOn?: string | null;
-};
 type TrackingStep = ShopDetail["trackingPeriod"][number];
 
 function shopActivationDetail(
@@ -269,6 +235,11 @@ export function CustomerShopDetailScreen({
   // canDualPane retained for foldable contract; shop dual-pane disabled for now to prevent mock "All Shops" directory bug.
   const embeddedInDualPane = false && windowLayout.canDualPane;
   const showBottomNav = !isDesktop && !embeddedInDualPane;
+  // Local design mix: the new shop page on the old base. Presentation only, in
+  // its own files under screens/v2/shop; everything it calls back into stays in
+  // this controller. Desktop is always legacy.
+  const showShopBodyV2 =
+    isDesignMixOn("shopPage") && !isDesktop && !embeddedInDualPane;
   const fixtureShop = webShopDetailGroceryGalaxy;
   const [redirecting, setRedirecting] = useState(false);
   const [redirectFailed, setRedirectFailed] = useState(false);
@@ -1067,7 +1038,9 @@ export function CustomerShopDetailScreen({
           "This merchant does not have active cashback details yet.",
         )}
         emptyTitle={tc("No merchant details yet")}
-        loadingSkeleton={<ShopDetailSkeleton />}
+        loadingSkeleton={
+          showShopBodyV2 ? <ShopDetailV2Skeleton /> : <ShopDetailSkeleton />
+        }
         resource={merchantResource}
         resourceLabel="merchant details"
       />
@@ -1238,7 +1211,117 @@ export function CustomerShopDetailScreen({
     </View>
   );
 
-  const detailBody = isDesktop ? desktopDetailBody : phoneDetailBody;
+  // The v2 body reuses this screen's handlers and state as-is: Shop Now is
+  // handleShopNow (the sticky bar is the page's only Shop Now), coupons go
+  // through handleUseCoupon, and the redirect overlay below stays the wall.
+  const v2PhoneDetailBody = showShopBodyV2 ? (
+    <ShopDetailV2Body
+      authReady={authReady}
+      isXtra={liveXtra}
+      bestRate={compareVisible && compareOutcome === "win"}
+      compareSlot={
+        compareVisible && shopbackView ? (
+          compareDemoted ? (
+            <CompareShopSection
+              gogoCashRate={shop.cashback}
+              shopback={shopbackView}
+            />
+          ) : (
+            <CompareVsCard
+              beatsShopback={compareOutcome === "win"}
+              gogoCashRate={shop.cashback}
+              shopback={shopbackView}
+            />
+          )
+        ) : null
+      }
+      couponStatus={couponResource.status}
+      coupons={coupons}
+      dock={
+        showBottomNav ? (
+          <CustomerMobileBottomNav
+            activeRouteId={undefined}
+            bottomInset={insets.bottom}
+          />
+        ) : null
+      }
+      dockBarHeight={DESIGN_MIX_LEGACY_DOCK_HEIGHT}
+      insets={insets}
+      isAuthed={isAuthed}
+      onRetryCoupons={couponResource.retry}
+      onShopNow={handleShopNow}
+      onUseCoupon={handleUseCoupon}
+      questSlot={
+        <ShopV2QuestCard
+          banner={shop.questBanner}
+          source={questBannerAssets[shop.questBanner.imageAsset]}
+        />
+      }
+      redirecting={redirecting}
+      referralSlot={
+        <ShopV2ReferralCard
+          bonusPercent={referralBonusPercent}
+          onShare={handleShareReferral}
+          referralCopy={referralCopy}
+        />
+      }
+      refreshControl={refreshControl}
+      relatedSlot={
+        <ShopExploreRelated
+          excludeShopId={shop.id}
+          isPlatform={shop.isPlatform === true}
+          platformOfferId={shop.id}
+          variant="v2"
+        />
+      }
+      shop={shop}
+      terms={shopTerms}
+      tipsSlot={<ShopV2CashbackTips shop={shop} />}
+    />
+  ) : null;
+
+  // Design guide (owner approved, 2026-10-08): on a phone the brand page is the
+  // drawn one. Same Shop Now, coupons, share and redirect wall as every body.
+  const brandGuideBody =
+    isDesignMixOn("guideBrand") && !isDesktop && !embeddedInDualPane ? (
+      <BrandGuideBody
+        // As drawn: the brand's own square art fills the 361 square; a banner only stands in without one.
+        cover={
+          shop.logoUri
+            ? { uri: shop.logoUri }
+            : shop.bannerUri
+              ? { uri: shop.bannerUri }
+              : shop.bannerAsset
+                ? shopBannerAssets[shop.bannerAsset]
+                : null
+        }
+        // The preview build shows the drawing's two coupons only when the shop has none.
+        coupons={
+          coupons.length === 0 && getMobileEnv().accountDataSource === "fixtures"
+            ? brandGuideSampleCoupons(new Date())
+            : coupons
+        }
+        dock={
+          showBottomNav ? (
+            <CustomerMobileBottomNav
+              activeRouteId={undefined}
+              bottomInset={insets.bottom}
+            />
+          ) : null
+        }
+        isAuthed={authReady && isAuthed}
+        onShare={handleShareReferral}
+        onShopNow={handleShopNow}
+        onUseCoupon={handleUseCoupon}
+        refreshControl={refreshControl}
+        shop={shop}
+        topInset={insets.top}
+      />
+    ) : null;
+
+  const detailBody = isDesktop
+    ? desktopDetailBody
+    : (brandGuideBody ?? v2PhoneDetailBody ?? phoneDetailBody);
 
   const redirectOverlay = redirecting ? (
     <ShopRedirectOverlay
@@ -1698,20 +1781,6 @@ function ShopTrackingPeriod({ shop }: { shop: ShopDetail }) {
   );
 }
 
-// Tracking details like "within 30 day" carry a dynamic count, so the catalog
-// can't hold every variant — translate the "within"/"day" halves around the
-// number; anything else goes through tc() whole.
-function translateTrackingDetail(
-  detail: string,
-  tc: (s: string) => string,
-): string {
-  const match = detail.match(/^within (\d+) day$/);
-  if (match) {
-    return `${tc("within")} ${match[1]} ${tc("day")}`;
-  }
-  return tc(detail);
-}
-
 function TrackingStepItem({
   showConnector,
   step,
@@ -1884,10 +1953,13 @@ function ShopExploreRelated({
   excludeShopId,
   isPlatform,
   platformOfferId,
+  variant = "legacy",
 }: {
   excludeShopId: string;
   isPlatform: boolean;
   platformOfferId: string;
+  /** "v2" hands the same rows to the v2 kit renderer; the feeds stay here. */
+  variant?: "legacy" | "v2";
 }) {
   const styles = useThemedStyles(createShopDetailScreenStyles);
   const tc = useCopy();
@@ -1968,6 +2040,17 @@ function ShopExploreRelated({
         : null,
     ).slice(0, 6);
   }, [isPlatform, platformDealsResource.data, platformDealsResource.source]);
+
+  if (variant === "v2") {
+    return (
+      <ShopV2RelatedBrands
+        isPlatform={isPlatform}
+        platformDeals={platformDeals}
+        platformShops={platformShops}
+        relatedBrands={relatedBrands}
+      />
+    );
+  }
 
   const renderRail = (
     title: string,

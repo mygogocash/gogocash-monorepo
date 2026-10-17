@@ -1,4 +1,4 @@
-import { Text, View, type ViewStyle } from "react-native";
+import { ScrollView, Text, View, type ViewStyle } from "react-native";
 
 /*
  * Test double for react-native-reanimated, same pattern as flashListStub: the
@@ -45,6 +45,41 @@ export const Easing = {
       t,
 };
 
+/** Enum values only matter as opaque tokens in tests. */
+export const ReduceMotion = {
+  System: "system",
+  Always: "always",
+  Never: "never",
+} as const;
+
+export const Extrapolation = {
+  CLAMP: "clamp",
+  EXTEND: "extend",
+  IDENTITY: "identity",
+} as const;
+
+/** Loops and sequences settle to their final value, like withTiming. */
+export function withRepeat<T>(animation: T, ..._rest: unknown[]): T {
+  return animation;
+}
+
+export function withSequence<T>(...animations: T[]): T {
+  return animations[animations.length - 1];
+}
+
+export function cancelAnimation(_value: unknown): void {}
+
+/** The handler runs synchronously with the event payload, as on the JS path. */
+export function useAnimatedScrollHandler(
+  handlers:
+    | ((event: unknown) => void)
+    | { onScroll?: (event: unknown) => void },
+): (event: { nativeEvent?: unknown }) => void {
+  const onScroll =
+    typeof handlers === "function" ? handlers : handlers.onScroll;
+  return (event) => onScroll?.(event?.nativeEvent ?? event);
+}
+
 export function interpolate(
   value: number,
   inputRange: readonly number[],
@@ -73,6 +108,6 @@ export function useAnimatedStyle(
   return factory();
 }
 
-const Reanimated = { Text, View };
+const Reanimated = { ScrollView, Text, View };
 
 export default Reanimated;

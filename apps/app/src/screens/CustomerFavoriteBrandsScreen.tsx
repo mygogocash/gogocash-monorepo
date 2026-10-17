@@ -4,6 +4,8 @@ import { useCallback, useMemo, useState } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
+import { isDesignMixOn } from "@mobile/design/designMix";
+import { SavedGuideScreen } from "@mobile/screens/guide/saved/SavedGuideScreen";
 import { ShortcutCardGroup } from "@mobile/components/ShortcutCardGroup";
 import { ListFilterBar } from "@mobile/components/ListFilterBar";
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
@@ -64,6 +66,13 @@ const FAVORITE_BRAND_TINTS: Record<string, string> = {
 const FAVORITE_BRAND_FALLBACK_TINT = "#2E7D5B";
 
 export function CustomerFavoriteBrandsScreen() {
+  const { width } = useWindowDimensions();
+  // Local design mix: รายการโปรด, layout A (owner, 2026-10-11), phone width only.
+  const savedGuide = width < mobileShellLayout.desktopBreakpoint && isDesignMixOn("guideSaved");
+  return savedGuide ? <SavedGuideScreen /> : <CustomerFavoriteBrandsPage />;
+}
+
+function CustomerFavoriteBrandsPage() {
   const styles = useThemedStyles(createFavoriteBrandsScreenStyles);
   const tc = useCopy();
   const { width } = useWindowDimensions();
