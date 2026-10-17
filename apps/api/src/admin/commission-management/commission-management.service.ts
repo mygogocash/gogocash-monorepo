@@ -18,6 +18,7 @@ import {
   bestPercentFromPartnerRates,
   buildSuggestedAppDeeplink,
   formatPartnerRateLabels,
+  resolveAppDeeplinkBestRatePercent,
 } from './commission-partner.util';
 import { FetchBestCommissionDto } from './dto/fetch-best.dto';
 import { UpdateCommissionDeeplinkDto } from './dto/update-deeplink.dto';
@@ -183,13 +184,10 @@ export class CommissionManagementService {
     const commissions = (offer.commissions ?? []) as Record<string, string>[];
     const adminCommission =
       offer.commission_store != null ? Number(offer.commission_store) : null;
-    const fromPartner = bestPercentFromPartnerRates(commissions);
-    const bestRatePercent =
-      fromPartner > 0
-        ? fromPartner
-        : adminCommission != null && !Number.isNaN(adminCommission)
-          ? adminCommission
-          : 0;
+    const bestRatePercent = resolveAppDeeplinkBestRatePercent({
+      commissions,
+      commissionStore: adminCommission,
+    });
 
     return {
       id: String(offer._id),

@@ -2,9 +2,35 @@ import {
   bestPercentFromPartnerRates,
   buildSuggestedAppDeeplink,
   formatPartnerRateLabels,
+  resolveAppDeeplinkBestRatePercent,
+  reversePlatformFeeForDeeplink,
 } from './commission-partner.util';
 
 describe('commission-partner.util', () => {
+  it('resolveAppDeeplinkBestRatePercent > given store and stale feed Max > prefers reverse(store)', () => {
+    expect(
+      resolveAppDeeplinkBestRatePercent({
+        commissions: [{ Commission: '7%' }, { Commission: '14%' }],
+        commissionStore: 21,
+        feePercent: 30,
+      }),
+    ).toBe(30);
+  });
+
+  it('resolveAppDeeplinkBestRatePercent > given no store > falls back to commissions max', () => {
+    expect(
+      resolveAppDeeplinkBestRatePercent({
+        commissions: [{ Commission: '7%' }, { Commission: '14%' }],
+        commissionStore: 0,
+        feePercent: 30,
+      }),
+    ).toBe(14);
+  });
+
+  it('reversePlatformFeeForDeeplink > given 21 at 30% fee > returns 30', () => {
+    expect(reversePlatformFeeForDeeplink(21, 30)).toBe(30);
+  });
+
   it('bestPercentFromPartnerRates > given Involve-style commission rows > returns highest percent', () => {
     const commissions = [
       { Commission: '3.5%' },

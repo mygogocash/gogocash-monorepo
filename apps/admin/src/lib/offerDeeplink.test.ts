@@ -4,6 +4,7 @@ import {
   buildSuggestedAppDeeplink,
   formatOfferCashbackLabel,
   formatPartnerRatesMinMax,
+  resolveAppDeeplinkBestRatePercent,
   resolveTopBrandCashbackLabel,
 } from "./offerDeeplink";
 
@@ -24,13 +25,30 @@ describe("buildSuggestedAppDeeplink", () => {
   } as Parameters<typeof buildSuggestedAppDeeplink>[0];
 
   it("given an offer > builds an app.gogocash.co shop URL the app actually serves", () => {
+    // bestRate is raw: reverse(commission_store 5, fee 30%) → ≈7.14
     const url = buildSuggestedAppDeeplink(offer, "involve_asia", 5, "global");
 
     expect(url).toBe(
-      "https://app.gogocash.co/shop/695f3063bff67c7fc8e5c74a?bestRate=5&currency=USD&affNetwork=involve_asia",
+      "https://app.gogocash.co/shop/695f3063bff67c7fc8e5c74a?bestRate=7.14&currency=USD&affNetwork=involve_asia",
     );
     expect(url).not.toContain("gogocash.app");
     expect(url).not.toContain("/open/offer/");
+  });
+
+  it("given stale feed Max and updated store > prefers reverse(store) for bestRate", () => {
+    const url = buildSuggestedAppDeeplink(
+      {
+        ...offer,
+        commissions: [{ Commission: "7%" }, { Commission: "14%" }],
+        commission_store: 21,
+      },
+      "impact",
+      21,
+      "global",
+      30,
+    );
+    expect(url).toContain("bestRate=30");
+    expect(url).toContain("affNetwork=impact");
   });
 
   // Production holds offers whose operator-supplied `lookup_value` is the
@@ -57,6 +75,17 @@ describe("buildSuggestedAppDeeplink", () => {
     expect(
       buildSuggestedAppDeeplink(offer, "involve_asia", 5, "shopee_cps"),
     ).toContain("&store=shopee_cps");
+  });
+});
+
+describe("resolveAppDeeplinkBestRatePercent", () => {
+  it("falls back to commissions when store is unset", () => {
+    expect(
+      resolveAppDeeplinkBestRatePercent({
+        commissions: [{ Commission: "7%" }, { Commission: "14%" }],
+        commissionStore: null,
+      }),
+    ).toBe(14);
   });
 });
 
