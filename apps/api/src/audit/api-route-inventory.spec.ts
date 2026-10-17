@@ -503,15 +503,17 @@ describe('API route inventory', () => {
     // 2026-10-16: the native admin app is retired, so POST
     // /admin/session/native/{login,refresh,logout} are deleted (-3 paths,
     // -3 total, -3 public). The web cookie routes above are unchanged.
+    // Impact bulk attach adds POST /brand/bulk-attach-tracking/{preview,commit}
+    // (+2 paths, +2 total, +2 role_gated, superadmin).
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
-      total: 551,
+      total: 553,
       controllers: 83,
-      paths: 476,
+      paths: 478,
       public: 89,
       authenticated: 125,
-      role_gated: 330,
+      role_gated: 332,
       partner_scoped: 1,
       internal: 6,
     });
@@ -813,6 +815,18 @@ describe('API route inventory', () => {
       roles: ['superadmin'],
     });
     expect(findRoute(inventory, 'PUT', '/brand/{id}/routes')).toMatchObject({
+      classification: 'role-gated',
+      roles: ['superadmin'],
+    });
+    expect(
+      findRoute(inventory, 'POST', '/brand/bulk-attach-tracking/preview'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      roles: ['superadmin'],
+    });
+    expect(
+      findRoute(inventory, 'POST', '/brand/bulk-attach-tracking/commit'),
+    ).toMatchObject({
       classification: 'role-gated',
       roles: ['superadmin'],
     });
