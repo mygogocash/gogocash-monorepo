@@ -1,3 +1,4 @@
+import { iosTextWeight } from "@mobile/design/designMixType";
 import { useLocalSearchParams, usePathname, useRouter } from "expo-router";
 import {
   type ComponentType,
@@ -43,6 +44,8 @@ import {
   WALLET_TAB_FLEX,
 } from "@mobile/components/bottomNavScrollCollapse";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
+import { isDesignMixOn } from "@mobile/design/designMix";
+import { GuideDock } from "@mobile/design/guide/GuideDock";
 import { WalletRevealOverlay } from "@mobile/components/WalletRevealOverlay";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { queueProtectedBottomNavWhileSessionHydrates } from "@mobile/auth/protectedBottomNavPress";
@@ -119,6 +122,35 @@ const BOTTOM_NAV_WALLET_FRAME_MARGIN_X = 2;
  */
 const BOTTOM_NAV_PILL_PAD_X = 6;
 const BOTTOM_NAV_PILL_BORDER = 1;
+
+/**
+ * Local design mix (designMix.ts): the legacy dock as members' phones show it —
+ * the 3 Sep production build (79c1250dd9), from before #2692 filled every
+ * selected tab and #2735/#2750 equalised the tabs and enlarged the labels
+ * (owner, 2026-10-07). Read on use; release builds never turn it on.
+ */
+function isPhoneDock(): boolean {
+  return isDesignMixOn("phoneDock");
+}
+
+/**
+ * Local design mix: dock words at the Thai bank apps' size in an even number,
+ * 10 instead of 9 (owner, 2026-10-07). The icon-to-word gap closes (2 → 0) as
+ * the line grows (12 → 14), so the icons stay put and the dock keeps its height.
+ */
+function isDockLabelsBank(): boolean {
+  return isPhoneDock() && isDesignMixOn("dockLabelsBank");
+}
+const PHONE_DOCK_MIN_HEIGHT = 62;
+/*
+ * Wallet frame width, matched to the owner's phone (screenshot 2026-10-07: an
+ * 80pt frame beside 68pt tabs on a 368pt bar, so 1.18x). The 3 Sep source said
+ * flex 1.5 with 10pt padding, but on web that padding sits on top of the grow
+ * share and the frame came out 1.7x; equal 2pt padding and grow 1.2 reproduce
+ * the phone.
+ */
+const PHONE_DOCK_WALLET_FLEX = 1.2;
+const PHONE_DOCK_TAB_PAD_X = 2;
 
 /**
  * True Liquid Glass, where the OS has it (owner-approved 2026-08-06: "both versions
@@ -226,6 +258,10 @@ export function CustomerMobileBottomNav({
     }),
     goLinkMode,
   );
+  const phoneDock = isPhoneDock();
+  // Local design mix: how much shorter the phone dock is than the standard bar (0 otherwise).
+  const dockHeightTrim = phoneDock ? mobileShellLayout.bottomNavMinHeight - PHONE_DOCK_MIN_HEIGHT : 0;
+  const dockMinHeight = mobileShellLayout.bottomNavMinHeight - dockHeightTrim;
   const navAvailableWidth =
     Math.min(windowWidth, mobileShellLayout.bottomNavMaxWidth) -
     mobileShellLayout.bottomNavEdgeGap * 2;
@@ -237,9 +273,11 @@ export function CustomerMobileBottomNav({
     chromeWidth:
       BOTTOM_NAV_PILL_BORDER * 2 +
       BOTTOM_NAV_PILL_PAD_X * 2 +
-      BOTTOM_NAV_WALLET_FRAME_MARGIN_X * visibleNavItems.length * 2,
+      // The phone dock's plain tabs carry no margins; only the Wallet frame does.
+      BOTTOM_NAV_WALLET_FRAME_MARGIN_X * (phoneDock ? 1 : visibleNavItems.length) * 2,
     // Flex UNITS, not a tab count: tab widths are equalized at flex: 1.
-    flexUnits: visibleNavItems.length - 1 + WALLET_TAB_FLEX,
+    flexUnits:
+      visibleNavItems.length - 1 + (phoneDock ? PHONE_DOCK_WALLET_FLEX : WALLET_TAB_FLEX),
   });
   /*
    * Every collapse-driven style is a Reanimated worklet, so the 220ms shrink
@@ -254,10 +292,10 @@ export function CustomerMobileBottomNav({
       minHeight: interpolate(
         collapse.value,
         [0, 1],
-        [mobileShellLayout.bottomNavMinHeight, BOTTOM_NAV_COLLAPSED_MIN_HEIGHT],
+        [dockMinHeight, BOTTOM_NAV_COLLAPSED_MIN_HEIGHT],
       ),
     }),
-    [collapsedInset],
+    [collapsedInset, dockMinHeight],
   );
   // Holds the strip the pill gave up, so a scroll-and-tap cannot reach the offer
   // underneath it — the exact mis-tap Instagram users report on their own collapse.
@@ -266,10 +304,10 @@ export function CustomerMobileBottomNav({
       height: interpolate(
         collapse.value,
         [0, 1],
-        [0, mobileShellLayout.bottomNavMinHeight - BOTTOM_NAV_COLLAPSED_MIN_HEIGHT],
+        [0, mobileShellLayout.bottomNavMinHeight - BOTTOM_NAV_COLLAPSED_MIN_HEIGHT - dockHeightTrim],
       ),
     }),
-    [],
+    [dockHeightTrim],
   );
   const walletFabRef = useRef<View | null>(null);
   // Cancels an in-flight FAB measurement (see measureWalletFabOrigin). Must
@@ -401,6 +439,19 @@ export function CustomerMobileBottomNav({
     router.navigate(href as never);
   }
 
+  // Design guide (owner approved, 2026-10-08): the drawn glass bar, four tabs
+  // (Home, Wallet, Quest, Profile). Same press handling as every bar.
+  if (isDesignMixOn("guideDock")) {
+    return (
+      <GuideDock
+        activeRouteId={activeRouteId}
+        bottomInset={bottomInset}
+        items={visibleNavItems.filter((item) => bottomNavRouteIdFromHref(item.href) !== "golink")}
+        onPress={(item) => handleBottomNavPress(item.href)}
+      />
+    );
+  }
+
   return (
     <>
       <View
@@ -429,6 +480,7 @@ export function CustomerMobileBottomNav({
                 ? "transparent"
                 : surfaces.bottomNavBorder,
             },
+            phoneDock ? { minHeight: dockMinHeight } : null,
             // Pulls the pill in from both sides while shrunk (the tabs are flex:1
             // and redistribute) and shortens it — on the UI thread.
             shellCollapseStyle,
@@ -499,7 +551,12 @@ export function CustomerMobileBottomNav({
                 pressScale={motion.scale.subtlePress}
                 style={StyleSheet.flatten([
                   styles.bottomNavItem,
+                  phoneDock ? styles.bottomNavItemPhoneDock : null,
+                  isDockLabelsBank() ? styles.bottomNavItemDockBank : null,
                   emphasized ? styles.bottomNavItemEmphasized : null,
+                  phoneDock && emphasized
+                    ? styles.bottomNavItemEmphasizedPhoneDock
+                    : null,
                 ])}
               >
                 <BottomNavSelectionVisual
@@ -518,6 +575,7 @@ export function CustomerMobileBottomNav({
                   labelBox={labelBox}
                   name={item.icon}
                   onLabelLayout={onLabelLayout}
+                  phoneDock={phoneDock}
                   profileMode={profileMode}
                   reducedMotion={reducedMotion}
                   routeId={routeId}
@@ -605,6 +663,7 @@ function BottomNavSelectionVisual({
   labelBox,
   name,
   onLabelLayout,
+  phoneDock,
   profileMode,
   reducedMotion,
   routeId,
@@ -621,6 +680,8 @@ function BottomNavSelectionVisual({
   labelBox: number | null;
   name: string;
   onLabelLayout: (event: LayoutChangeEvent) => void;
+  /** Local design mix: only Wallet is filled; other tabs show selection in colour. */
+  phoneDock: boolean;
   profileMode: "pending" | "signedIn" | "signedOut";
   reducedMotion: boolean;
   routeId: BottomNavRouteId;
@@ -667,11 +728,15 @@ function BottomNavSelectionVisual({
     opacity: collapse.value,
   }), []);
   const crossfadeIcon = name !== "profile" || profileMode === "signedOut";
+  // The phone dock fills Wallet alone; every other tab marks selection in colour.
+  const filled = !phoneDock || emphasized;
   const iconProps = {
     avatarUrl,
     initials,
     name,
+    phoneDock,
     profileMode,
+    selectionInColour: !filled,
   } as const;
 
   return (
@@ -679,10 +744,12 @@ function BottomNavSelectionVisual({
       {/* Selection fill for EVERY tab (owner call, 2026-09-13 — see the note on
           bottomNavItem). Persistent layer, opacity = selection, so the fade stays
           on the compositor exactly as Wallet's always did. */}
-      <Animated.View
-        style={[styles.bottomNavItemEmphasizedActive, { opacity: selection }]}
-        testID={`bottom-nav-active-rim-${routeId}`}
-      />
+      {filled ? (
+        <Animated.View
+          style={[styles.bottomNavItemEmphasizedActive, { opacity: selection }]}
+          testID={`bottom-nav-active-rim-${routeId}`}
+        />
+      ) : null}
       <Animated.View
         ref={emphasized ? walletFabRef : undefined}
         style={[
@@ -731,7 +798,7 @@ function BottomNavSelectionVisual({
           style={[
             StyleSheet.absoluteFill,
             styles.bottomNavActiveDotFill,
-            styles.bottomNavActiveDotEmphasized,
+            filled ? styles.bottomNavActiveDotEmphasized : null,
             { opacity: selection, transform: [{ scale: dotScale }] },
           ]}
         />
@@ -748,9 +815,14 @@ function BottomNavSelectionVisual({
         >
           <Text
             numberOfLines={2}
+            textRole="tabBar"
             style={[
               styles.bottomNavLabel,
+              phoneDock ? styles.bottomNavLabelPhoneDock : null,
+              phoneDock && isDockLabelsBank() ? styles.bottomNavLabelDockBank : null,
               comingSoon ? styles.bottomNavComingSoonLabel : null,
+              // Local design mix: the iPhone tab bar's Medium, selected or not.
+              phoneDock ? iosTextWeight("label") : null,
             ]}
           >
             {label}
@@ -768,11 +840,15 @@ function BottomNavSelectionVisual({
         >
           <Text
             numberOfLines={2}
+            textRole="tabBar"
             style={[
               styles.bottomNavLabel,
+              phoneDock ? styles.bottomNavLabelPhoneDock : null,
+              phoneDock && isDockLabelsBank() ? styles.bottomNavLabelDockBank : null,
               styles.bottomNavTextActive,
-              styles.bottomNavLabelEmphasized,
+              filled ? styles.bottomNavLabelEmphasized : null,
               comingSoon ? styles.bottomNavComingSoonLabel : null,
+              phoneDock ? iosTextWeight("label") : null,
             ]}
           >
             {label}
@@ -789,17 +865,25 @@ function BottomNavIcon({
   initials,
   name,
   profileMode,
+  phoneDock = false,
+  selectionInColour = false,
 }: {
   active: boolean;
   avatarUrl?: string | null;
   initials: string | null;
   name: string;
   profileMode: "pending" | "signedIn" | "signedOut";
+  /** Local design mix: the phone dock's smaller profile initials. */
+  phoneDock?: boolean;
+  /** Local design mix: a selected tab with no fill behind it shows in brand colour. */
+  selectionInColour?: boolean;
 }) {
   const { colors } = useTheme();
   const styles = useThemedStyles(createBottomNavStyles);
   const Icon = bottomNavIcons[name] ?? HomeIcon;
   const color = active ? colors.onPrimary : colors.muted;
+  // Local design mix: a selected tab with no fill behind it shows in brand colour.
+  const iconColor = active && selectionInColour ? colors.primaryDark : color;
 
   /*
    * #1409 — the Profile tab shows the member's photo on EVERY route.
@@ -823,7 +907,7 @@ function BottomNavIcon({
     if (profileMode === "signedOut") {
       return (
         <ProfileIcon
-          color={color}
+          color={iconColor}
           size={21}
           strokeWidth={typography.iconStrokeWidth}
         />
@@ -850,7 +934,15 @@ function BottomNavIcon({
           accessibilityLabel="Profile initials"
           style={styles.bottomNavProfileInitials}
         >
-          <Text style={styles.bottomNavProfileInitialsText}>{initials}</Text>
+          <Text
+            textRole="tabBar"
+            style={[
+              styles.bottomNavProfileInitialsText,
+              phoneDock ? styles.bottomNavProfileInitialsTextPhoneDock : null,
+            ]}
+          >
+            {initials}
+          </Text>
         </View>
       );
     }
@@ -870,7 +962,7 @@ function BottomNavIcon({
   }
 
   return (
-    <Icon color={color} size={21} strokeWidth={typography.iconStrokeWidth} />
+    <Icon color={iconColor} size={21} strokeWidth={typography.iconStrokeWidth} />
   );
 }
 
@@ -958,6 +1050,35 @@ function createBottomNavStyles(colors: ThemeColors) {
       marginHorizontal: BOTTOM_NAV_WALLET_FRAME_MARGIN_X,
       overflow: "hidden",
       paddingHorizontal: BOTTOM_NAV_WALLET_FRAME_PAD_X,
+    },
+    // Local design mix (isPhoneDock): the 3 Sep phone dock. Plain tabs sit flush
+    // with no frame; Wallet is the wider frame (layered after bottomNavItemEmphasized).
+    bottomNavItemPhoneDock: {
+      borderRadius: 0,
+      flexBasis: 0,
+      marginHorizontal: 0,
+      overflow: "visible",
+      paddingHorizontal: PHONE_DOCK_TAB_PAD_X,
+    },
+    bottomNavItemEmphasizedPhoneDock: {
+      flexBasis: 0,
+      flexGrow: PHONE_DOCK_WALLET_FLEX,
+      paddingHorizontal: PHONE_DOCK_TAB_PAD_X,
+    },
+    bottomNavLabelPhoneDock: {
+      fontSize: 9,
+      lineHeight: 12,
+    },
+    bottomNavItemDockBank: {
+      gap: 0,
+    },
+    bottomNavLabelDockBank: {
+      fontSize: 10,
+      lineHeight: 14,
+    },
+    bottomNavProfileInitialsTextPhoneDock: {
+      fontSize: 9,
+      lineHeight: 11,
     },
     /**
      * Wallet mint fill + inner rim. Persistent child layer: expensive paint is

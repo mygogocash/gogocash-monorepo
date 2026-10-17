@@ -1415,5 +1415,6 @@
   "nameInviterTitle": "Did a friend invite you?",
   "discoverGuideSample": "(sample)",
   "shopsV2ExpireInDays": "Expire in {n} days",
-  "shopsV2SeeAll": "See all"
+  "shopsV2SeeAll": "See all",
+  "guideDockLabel": "Main menu"
 }

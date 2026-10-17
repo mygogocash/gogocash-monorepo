@@ -1415,5 +1415,6 @@
   "nameInviterTitle": "มีเพื่อนชวนคุณมาไหม?",
   "discoverGuideSample": "(ตัวอย่าง)",
   "shopsV2ExpireInDays": "หมดอายุใน {n} วัน",
-  "shopsV2SeeAll": "ดูทั้งหมด"
+  "shopsV2SeeAll": "ดูทั้งหมด",
+  "guideDockLabel": "เมนูหลัก"
 }

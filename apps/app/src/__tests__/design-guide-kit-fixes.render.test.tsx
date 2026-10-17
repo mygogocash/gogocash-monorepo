@@ -42,6 +42,7 @@ vi.mock("@mobile/theme/icons", async (importOriginal) => {
   return { ...actual, Copy };
 });
 
+import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
 import { GuideCopyPill, GuidePill, GuideSegmented } from "@mobile/design/guide/GuideBlocks";
 import { View } from "react-native";
 
@@ -61,6 +62,11 @@ const slopOf = (el: HTMLElement) => {
 };
 
 describe("design guide kit fixes (preview bug sweep, 2026-10-09)", () => {
+  it("guide bottom bar > given a page that renders it outside its scroll area > then it keeps the drawn absolute place", () => {
+    render(createElement(CustomerMobileBottomNav, { bottomInset: 0 }));
+    expect(getComputedStyle(screen.getByTestId("guide-dock")).position).toBe("absolute");
+  });
+
   it("guide tabs > given the drawn 36-high tabs > then each still answers a 44 touch, without growing or reaching into its neighbour", () => {
     render(
       createElement(GuideSegmented, {

@@ -1330,5 +1330,6 @@
   "nameInviterTitle": "Có bạn bè nào mời bạn không?",
   "discoverGuideSample": "(mẫu)",
   "shopsV2ExpireInDays": "Hết hạn sau {n} ngày",
-  "shopsV2SeeAll": "Xem tất cả"
+  "shopsV2SeeAll": "Xem tất cả",
+  "guideDockLabel": "Menu chính"
 }
