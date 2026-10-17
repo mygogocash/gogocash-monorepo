@@ -38,13 +38,13 @@ export default function BrandParentsListClient() {
       <OffersManagementTabs />
 
       <div className="mt-6 space-y-4 rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-white/[0.03]">
-        <p className="text-sm text-gray-500 dark:text-gray-400">
+        <p className="text-head-sm text-gray-600 dark:text-gray-400">
           Brands created with Create Brand only (or catalog shop drafts) have no
           Offer row, so they never appear under Brands. Open a parent to attach
-          a tracking URL.{" "}
+          a tracking URL or edit the shop slug.{" "}
           <Link
             href="/brands/bulk-attach-tracking"
-            className="text-brand-600 dark:text-brand-400 hover:underline"
+            className="text-brand-700 dark:text-brand-400 hover:underline"
           >
             Bulk attach Impact CSV
           </Link>
@@ -57,16 +57,16 @@ export default function BrandParentsListClient() {
             setSubmittedSearch(search.trim());
           }}
         >
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+          <label className="text-head-sm block font-medium text-gray-800 dark:text-gray-300">
             Search name
             <input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              className="mt-1.5 block w-64 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+              className="text-head-sm mt-1.5 block w-64 rounded-lg border border-gray-300 bg-white px-3 py-2 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
               placeholder="Exact or partial brand name"
             />
           </label>
-          <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+          <label className="text-head-sm flex items-center gap-2 text-gray-800 dark:text-gray-300">
             <input
               type="checkbox"
               checked={withoutOfferOnly}
@@ -76,29 +76,30 @@ export default function BrandParentsListClient() {
           </label>
           <button
             type="submit"
-            className="bg-brand-500 hover:bg-brand-600 rounded-lg px-4 py-2 text-sm font-medium text-white"
+            className="text-head-sm bg-brand-500 hover:bg-brand-600 rounded-lg px-4 py-2 font-medium text-white"
           >
             Search
           </button>
         </form>
 
         {brandsQuery.isLoading ? (
-          <p className="text-sm text-gray-500">Loading…</p>
+          <p className="text-head-sm text-gray-600">Loading…</p>
         ) : brandsQuery.isError ? (
-          <p className="text-sm text-red-600">
+          <p className="text-head-sm text-red-600">
             {getApiErrorMessage(brandsQuery.error, "Could not load brands.")}
           </p>
         ) : (brandsQuery.data?.data.length ?? 0) === 0 ? (
-          <p className="text-sm text-gray-500 dark:text-gray-400">
+          <p className="text-head-sm text-gray-600 dark:text-gray-400">
             No brand parents match this filter.
           </p>
         ) : (
           <div className={ADMIN_TABLE_SCROLL_CLASS}>
-            <table className="min-w-full text-left text-sm">
-              <thead className="text-xs text-gray-500 uppercase dark:text-gray-400">
+            <table className="text-head-sm min-w-full text-left">
+              <thead className="text-head-sm-desc text-gray-600 uppercase dark:text-gray-400">
                 <tr>
                   <th className="px-3 py-2">Brand</th>
-                  <th className="px-3 py-2">Slug</th>
+                  <th className="px-3 py-2">Brand slug</th>
+                  <th className="px-3 py-2">Shop slug</th>
                   <th className="px-3 py-2">Default country</th>
                   <th className="px-3 py-2">Offers</th>
                   <th className="px-3 py-2" />
@@ -114,6 +115,9 @@ export default function BrandParentsListClient() {
                       {brand.brand_slug}
                     </td>
                     <td className="px-3 py-3 text-gray-600 dark:text-gray-300">
+                      {brand.shop_slug || "—"}
+                    </td>
+                    <td className="px-3 py-3 text-gray-600 dark:text-gray-300">
                       {brand.default_country || "—"}
                     </td>
                     <td className="px-3 py-3 text-gray-600 dark:text-gray-300">
@@ -122,7 +126,7 @@ export default function BrandParentsListClient() {
                     <td className="px-3 py-3 text-right">
                       <Link
                         href={`/brands/parent/${brand._id}`}
-                        className="text-brand-600 dark:text-brand-400 hover:underline"
+                        className="text-brand-700 dark:text-brand-400 hover:underline"
                       >
                         Open / attach
                       </Link>

@@ -4,6 +4,7 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsInt,
   IsOptional,
   IsString,
@@ -15,7 +16,11 @@ import {
 
 /**
  * One row from the Impact brand-link matching CSV
- * (`brand_name,campaign_id,tracking_link,match_confidence`).
+ * (`brand_name,campaign_id,tracking_link,match_confidence[,slug]`).
+ *
+ * `tracking_link` + `campaign_id` attach a hidden Impact offer.
+ * Optional `slug` sets/fixes `shop_slug` (kebab-normalized). Visible shops
+ * refuse slug overwrite unless `confirm_visible_slug_overwrite` is true.
  */
 export class BulkAttachTrackingRowDto {
   @ApiProperty({ example: 'TikTok for Business' })
@@ -23,23 +28,32 @@ export class BulkAttachTrackingRowDto {
   @MaxLength(200)
   brand_name!: string;
 
-  @ApiProperty({ example: 16372 })
+  @ApiPropertyOptional({ example: 16372 })
+  @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  campaign_id!: number;
+  campaign_id?: number;
 
-  @ApiProperty({
+  @ApiPropertyOptional({
     example: 'https://getstartedtiktok.pxf.io/c/6999675/1359578/16372',
   })
+  @IsOptional()
   @IsUrl({ require_tld: false })
-  tracking_link!: string;
+  tracking_link?: string;
 
   @ApiPropertyOptional({ example: 'high' })
   @IsOptional()
   @IsString()
   @MaxLength(40)
   match_confidence?: string;
+
+  /** Optional shop_slug override (normalized to kebab-case). */
+  @ApiPropertyOptional({ example: 'tiktok-for-business' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  slug?: string;
 }
 
 export class BulkAttachTrackingDto {
@@ -69,4 +83,13 @@ export class BulkAttachTrackingDto {
   @IsInt()
   @Min(0)
   priority?: number;
+
+  /**
+   * Required to overwrite `shop_slug` on brands with `shop_visible=true`.
+   * Dry-run still reports `slug_blocked_visible` when this is false/omitted.
+   */
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  confirm_visible_slug_overwrite?: boolean;
 }

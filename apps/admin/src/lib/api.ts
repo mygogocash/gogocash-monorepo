@@ -231,9 +231,10 @@ export type CanonicalBrandListResponse = {
 
 export type BulkAttachTrackingRow = {
   brand_name: string;
-  campaign_id: number;
-  tracking_link: string;
+  campaign_id?: number;
+  tracking_link?: string;
   match_confidence?: string;
+  slug?: string;
 };
 
 export type BulkAttachTrackingPreviewRow = {
@@ -242,10 +243,21 @@ export type BulkAttachTrackingPreviewRow = {
   campaign_id: number;
   tracking_link: string;
   match_confidence?: string;
-  status: "matched" | "unmatched" | "already-has-link" | "invalid_link";
+  status:
+    | "matched"
+    | "unmatched"
+    | "already-has-link"
+    | "invalid_link"
+    | "slug_blocked_visible"
+    | "slug_conflict";
   brand_id?: string;
   existing_integration_id?: string;
   reason?: string;
+  current_shop_slug?: string;
+  proposed_shop_slug?: string;
+  shop_visible?: boolean;
+  will_attach_tracking?: boolean;
+  will_update_slug?: boolean;
 };
 
 export type BulkAttachTrackingPreviewResponse = {
@@ -253,12 +265,17 @@ export type BulkAttachTrackingPreviewResponse = {
   unmatched: BulkAttachTrackingPreviewRow[];
   already_has_link: BulkAttachTrackingPreviewRow[];
   invalid: BulkAttachTrackingPreviewRow[];
+  slug_blocked_visible: BulkAttachTrackingPreviewRow[];
+  slug_conflict: BulkAttachTrackingPreviewRow[];
   summary: {
     total: number;
     matched: number;
     unmatched: number;
     already_has_link: number;
     invalid: number;
+    slug_blocked_visible: number;
+    slug_conflict: number;
+    slug_updates: number;
   };
 };
 
@@ -270,6 +287,12 @@ export type BulkAttachTrackingCommitResponse = {
     integration_id: string;
     campaign_id: number;
     tracking_link: string;
+  }>;
+  slug_updated: Array<{
+    brand_id: string;
+    brand_name: string;
+    previous_shop_slug?: string;
+    shop_slug: string;
   }>;
   skipped: BulkAttachTrackingPreviewRow[];
 };
@@ -2392,10 +2415,26 @@ class ApiClient {
     });
   }
 
+  async updateCanonicalBrand(
+    brandId: string,
+    patch: {
+      shop_slug?: string;
+      shop_visible?: boolean;
+      shop_status?: "draft" | "published" | "archived";
+      brand_name?: string;
+    },
+  ): Promise<CanonicalBrand> {
+    return this.request<CanonicalBrand>(`/brand/${brandId}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    });
+  }
+
   async previewBulkAttachTracking(input: {
     rows: BulkAttachTrackingRow[];
     countries?: string[];
     priority?: number;
+    confirm_visible_slug_overwrite?: boolean;
   }): Promise<BulkAttachTrackingPreviewResponse> {
     return this.request<BulkAttachTrackingPreviewResponse>(
       `/brand/bulk-attach-tracking/preview`,
@@ -2410,6 +2449,7 @@ class ApiClient {
     rows: BulkAttachTrackingRow[];
     countries?: string[];
     priority?: number;
+    confirm_visible_slug_overwrite?: boolean;
   }): Promise<BulkAttachTrackingCommitResponse> {
     return this.request<BulkAttachTrackingCommitResponse>(
       `/brand/bulk-attach-tracking/commit`,

@@ -1455,6 +1455,9 @@ describe('BrandService', () => {
         unmatched: 1,
         already_has_link: 1,
         invalid: 0,
+        slug_blocked_visible: 0,
+        slug_conflict: 0,
+        slug_updates: 0,
       });
       expect(preview.already_has_link[0]).toEqual(
         expect.objectContaining({
@@ -1470,6 +1473,57 @@ describe('BrandService', () => {
           campaign_id: 99999,
           status: 'matched',
           brand_id: String(brandId),
+        }),
+      );
+    });
+
+    it('previewBulkImpactAttach > blocks slug overwrite on Visible shops without confirm', async () => {
+      const brandId = new Types.ObjectId();
+      brandModel.find.mockReturnValue(
+        makeLeanQuery([
+          {
+            _id: brandId,
+            brand_name: 'AdGuard VPN',
+            shop_slug: 'adguard_vpn',
+            shop_visible: true,
+            default_country: 'Thailand',
+          },
+        ]),
+      );
+      offerModel.find.mockReturnValue(makeLeanQuery([]));
+      brandModel.findOne.mockReturnValue(makeLeanQuery(null));
+
+      const blocked = await service.previewBulkImpactAttach({
+        rows: [
+          {
+            brand_name: 'AdGuard VPN',
+            slug: 'adguard-vpn',
+          },
+        ],
+      });
+      expect(blocked.summary.slug_blocked_visible).toBe(1);
+      expect(blocked.slug_blocked_visible[0]).toEqual(
+        expect.objectContaining({
+          status: 'slug_blocked_visible',
+          proposed_shop_slug: 'adguard-vpn',
+          current_shop_slug: 'adguard_vpn',
+        }),
+      );
+
+      const allowed = await service.previewBulkImpactAttach({
+        rows: [
+          {
+            brand_name: 'AdGuard VPN',
+            slug: 'adguard-vpn',
+          },
+        ],
+        confirm_visible_slug_overwrite: true,
+      });
+      expect(allowed.summary.slug_updates).toBe(1);
+      expect(allowed.matched[0]).toEqual(
+        expect.objectContaining({
+          will_update_slug: true,
+          proposed_shop_slug: 'adguard-vpn',
         }),
       );
     });

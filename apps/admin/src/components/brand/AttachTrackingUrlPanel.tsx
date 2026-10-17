@@ -57,7 +57,7 @@ export default function AttachTrackingUrlPanel({
 
   if (!canAttach) {
     return (
-      <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/20 dark:text-amber-200">
+      <p className="text-head-sm rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-orange-800 dark:border-amber-900/60 dark:bg-amber-950/20 dark:text-amber-600">
         A Super Admin attaches tracking links and country routes.
       </p>
     );
@@ -114,21 +114,21 @@ export default function AttachTrackingUrlPanel({
       className="space-y-4 rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-white/[0.03]"
     >
       <div>
-        <h2 className="text-base font-semibold text-gray-900 dark:text-white">
+        <h2 className="text-head-md font-semibold text-gray-900 dark:text-white">
           Attach tracking URL
         </h2>
-        <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+        <p className="text-head-md-desc mt-1 text-gray-600 dark:text-gray-400">
           Creates an offer and country route on this Brand. New offers default
           to not Live / pending review.
         </p>
       </div>
 
-      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+      <label className="text-head-sm block font-medium text-gray-800 dark:text-gray-300">
         Partner
         <select
           value={partner}
           onChange={(event) => setPartner(event.target.value as PartnerValue)}
-          className="mt-1.5 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+          className="text-head-sm mt-1.5 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
         >
           {PARTNERS.map((option) => (
             <option key={option.value} value={option.value}>
@@ -138,13 +138,13 @@ export default function AttachTrackingUrlPanel({
         </select>
       </label>
 
-      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+      <label className="text-head-sm block font-medium text-gray-800 dark:text-gray-300">
         Tracking URL
         <input
           type="url"
           value={trackingLink}
           onChange={(event) => setTrackingLink(event.target.value)}
-          className="mt-1.5 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+          className="text-head-sm mt-1.5 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
           placeholder={
             partner === "impact"
               ? "https://….pxf.io/c/6999675/…/campaignId"
@@ -154,14 +154,14 @@ export default function AttachTrackingUrlPanel({
       </label>
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+        <label className="text-head-sm block font-medium text-gray-800 dark:text-gray-300">
           Country route
           <select
             value={country}
             onChange={(event) =>
               setCountry(event.target.value as (typeof COUNTRIES)[number])
             }
-            className="mt-1.5 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+            className="text-head-sm mt-1.5 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
           >
             {COUNTRIES.map((option) => (
               <option key={option} value={option}>
@@ -170,7 +170,7 @@ export default function AttachTrackingUrlPanel({
             ))}
           </select>
         </label>
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+        <label className="text-head-sm block font-medium text-gray-800 dark:text-gray-300">
           Route priority
           <input
             type="number"
@@ -178,7 +178,7 @@ export default function AttachTrackingUrlPanel({
             step={1}
             value={priority}
             onChange={(event) => setPriority(event.target.value)}
-            className="mt-1.5 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+            className="text-head-sm mt-1.5 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
           />
         </label>
       </div>

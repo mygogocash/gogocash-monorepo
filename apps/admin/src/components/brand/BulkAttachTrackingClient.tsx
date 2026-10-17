@@ -56,26 +56,33 @@ function rowsFromCsv(text: string): BulkAttachTrackingRow[] {
   const campaignIdx = header.indexOf("campaign_id");
   const linkIdx = header.indexOf("tracking_link");
   const confidenceIdx = header.indexOf("match_confidence");
-  if (brandIdx < 0 || campaignIdx < 0 || linkIdx < 0) {
-    throw new Error(
-      "CSV must include brand_name, campaign_id, and tracking_link columns.",
-    );
+  const slugIdx = header.indexOf("slug");
+  if (brandIdx < 0) {
+    throw new Error("CSV must include a brand_name column.");
+  }
+  if (linkIdx < 0 && slugIdx < 0) {
+    throw new Error("CSV must include tracking_link and/or slug columns.");
   }
   const rows: BulkAttachTrackingRow[] = [];
   for (const cells of parsed.slice(1)) {
     const brandName = cells[brandIdx]?.trim() ?? "";
-    const campaignRaw = cells[campaignIdx]?.trim() ?? "";
-    const trackingLink = cells[linkIdx]?.trim() ?? "";
-    if (!brandName && !trackingLink) continue;
-    const campaignId = Number.parseInt(campaignRaw, 10);
-    if (!brandName || !Number.isFinite(campaignId) || !trackingLink) continue;
+    const campaignRaw =
+      campaignIdx >= 0 ? (cells[campaignIdx]?.trim() ?? "") : "";
+    const trackingLink = linkIdx >= 0 ? (cells[linkIdx]?.trim() ?? "") : "";
+    const slug = slugIdx >= 0 ? (cells[slugIdx]?.trim() ?? "") : "";
+    if (!brandName && !trackingLink && !slug) continue;
+    if (!brandName) continue;
+    const campaignId = campaignRaw
+      ? Number.parseInt(campaignRaw, 10)
+      : undefined;
     rows.push({
       brand_name: brandName,
-      campaign_id: campaignId,
-      tracking_link: trackingLink,
+      ...(Number.isFinite(campaignId) ? { campaign_id: campaignId } : {}),
+      ...(trackingLink ? { tracking_link: trackingLink } : {}),
       ...(confidenceIdx >= 0 && cells[confidenceIdx]
         ? { match_confidence: cells[confidenceIdx]!.trim() }
         : {}),
+      ...(slug ? { slug } : {}),
     });
   }
   return rows;
@@ -88,12 +95,13 @@ export default function BulkAttachTrackingClient() {
   const [rows, setRows] = useState<BulkAttachTrackingRow[]>([]);
   const [preview, setPreview] =
     useState<BulkAttachTrackingPreviewResponse | null>(null);
+  const [confirmVisibleSlug, setConfirmVisibleSlug] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const summaryLabel = useMemo(() => {
     if (!preview) return null;
     const s = preview.summary;
-    return `${s.matched} matched · ${s.unmatched} unmatched · ${s.already_has_link} already-has-link · ${s.invalid} invalid`;
+    return `${s.matched} matched · ${s.unmatched} unmatched · ${s.already_has_link} already-has-link · ${s.invalid} invalid · ${s.slug_updates} slug updates · ${s.slug_blocked_visible} slug blocked (visible) · ${s.slug_conflict} slug conflicts`;
   }, [preview]);
 
   const onFile = async (file: File | null) => {
@@ -119,7 +127,10 @@ export default function BulkAttachTrackingClient() {
     }
     setBusy(true);
     try {
-      const result = await apiClient.previewBulkAttachTracking({ rows });
+      const result = await apiClient.previewBulkAttachTracking({
+        rows,
+        confirm_visible_slug_overwrite: confirmVisibleSlug,
+      });
       setPreview(result);
       toast.success("Dry-run preview ready.");
     } catch (error) {
@@ -138,12 +149,21 @@ export default function BulkAttachTrackingClient() {
       toast.error("Run a dry-run preview with at least one matched row first.");
       return;
     }
+    if (preview.summary.slug_blocked_visible > 0 && !confirmVisibleSlug) {
+      toast.error(
+        "Visible shops have proposed slug changes. Check “Confirm overwrite Visible shop slugs” and re-preview, or remove those rows.",
+      );
+      return;
+    }
     setBusy(true);
     try {
-      const result = await apiClient.commitBulkAttachTracking({ rows });
+      const result = await apiClient.commitBulkAttachTracking({
+        rows,
+        confirm_visible_slug_overwrite: confirmVisibleSlug,
+      });
       setPreview(result.preview);
       toast.success(
-        `Attached ${result.attached.length} Impact link(s). Skipped ${result.skipped.length}.`,
+        `Attached ${result.attached.length} link(s), updated ${result.slug_updated.length} slug(s). Skipped ${result.skipped.length}.`,
       );
     } catch (error) {
       toast.error(getApiErrorMessage(error, "Commit failed."));
@@ -165,31 +185,43 @@ export default function BulkAttachTrackingClient() {
       <OffersManagementTabs />
 
       <div className="mt-6 space-y-5 rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-white/[0.03]">
-        <p className="text-sm text-gray-500 dark:text-gray-400">
+        <p className="text-head-sm text-gray-600 dark:text-gray-400">
           Upload a CSV with columns{" "}
-          <code className="text-xs">
-            brand_name,campaign_id,tracking_link,match_confidence
+          <code className="text-head-sm-desc">
+            brand_name,campaign_id,tracking_link,match_confidence[,slug]
           </code>
           . Matches existing brands by exact{" "}
-          <code className="text-xs">brand_name</code>, attaches Impact click
-          URLs as hidden offers, and is idempotent on re-run.
+          <code className="text-head-sm-desc">brand_name</code>. Optional{" "}
+          <code className="text-head-sm-desc">slug</code> sets{" "}
+          <code className="text-head-sm-desc">shop_slug</code> (kebab-case).
+          Visible shops never get a slug overwrite without the confirm checkbox.
+          Existing live slugs are never auto-rewritten.
         </p>
 
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+        <label className="text-head-sm block font-medium text-gray-800 dark:text-gray-300">
           CSV file
           <input
             type="file"
             accept=".csv,text/csv"
-            className="mt-1.5 block w-full text-sm"
+            className="text-head-sm mt-1.5 block w-full"
             onChange={(event) => void onFile(event.target.files?.[0] ?? null)}
           />
         </label>
 
         {csvText ? (
-          <p className="text-xs text-gray-500 dark:text-gray-400">
+          <p className="text-head-sm-desc text-gray-600 dark:text-gray-400">
             {rows.length} parseable data row(s) ready.
           </p>
         ) : null}
+
+        <label className="text-head-sm flex items-center gap-2 text-gray-800 dark:text-gray-300">
+          <input
+            type="checkbox"
+            checked={confirmVisibleSlug}
+            onChange={(event) => setConfirmVisibleSlug(event.target.checked)}
+          />
+          Confirm overwrite Visible shop slugs (`shop_visible=true`)
+        </label>
 
         <div className="flex flex-wrap gap-3">
           <Button
@@ -209,7 +241,7 @@ export default function BulkAttachTrackingClient() {
         </div>
 
         {summaryLabel ? (
-          <p className="text-sm font-medium text-gray-800 dark:text-gray-200">
+          <p className="text-head-sm font-medium text-gray-800 dark:text-gray-300">
             {summaryLabel}
           </p>
         ) : null}
@@ -222,18 +254,21 @@ export default function BulkAttachTrackingClient() {
                 ["Unmatched", preview.unmatched],
                 ["Already has link", preview.already_has_link],
                 ["Invalid", preview.invalid],
+                ["Slug blocked (visible)", preview.slug_blocked_visible],
+                ["Slug conflict", preview.slug_conflict],
               ] as const
             ).map(([label, list]) => (
               <section key={label}>
-                <h3 className="mb-2 text-sm font-semibold text-gray-900 dark:text-white">
+                <h3 className="text-head-sm mb-2 font-semibold text-gray-900 dark:text-white">
                   {label} ({list.length})
                 </h3>
                 <div className={ADMIN_TABLE_SCROLL_CLASS}>
-                  <table className="min-w-full text-left text-xs">
-                    <thead className="text-gray-500 uppercase dark:text-gray-400">
+                  <table className="text-head-sm-desc min-w-full text-left">
+                    <thead className="text-gray-600 uppercase dark:text-gray-400">
                       <tr>
                         <th className="px-2 py-1">Brand</th>
                         <th className="px-2 py-1">Campaign</th>
+                        <th className="px-2 py-1">Slug change</th>
                         <th className="px-2 py-1">Link</th>
                       </tr>
                     </thead>
@@ -241,9 +276,16 @@ export default function BulkAttachTrackingClient() {
                       {list.slice(0, 50).map((row) => (
                         <tr key={`${label}-${row.row_index}`}>
                           <td className="px-2 py-1.5">{row.brand_name}</td>
-                          <td className="px-2 py-1.5">{row.campaign_id}</td>
-                          <td className="max-w-[14rem] truncate px-2 py-1.5">
-                            {row.tracking_link}
+                          <td className="px-2 py-1.5">
+                            {row.campaign_id || "—"}
+                          </td>
+                          <td className="px-2 py-1.5">
+                            {row.proposed_shop_slug
+                              ? `${row.current_shop_slug || "(none)"} → ${row.proposed_shop_slug}${row.will_update_slug ? "" : " (blocked)"}`
+                              : "—"}
+                          </td>
+                          <td className="max-w-[12rem] truncate px-2 py-1.5">
+                            {row.tracking_link || "—"}
                           </td>
                         </tr>
                       ))}
