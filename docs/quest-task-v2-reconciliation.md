@@ -176,6 +176,17 @@ rows that a provider pull has populated with both `authoritative_payload` and
 postback payload. The normal outbox consumer then performs progress and Point
 effects transactionally. It does not expose an arbitrary award command.
 
+The outbox repair in this command scans every transition from the start. The
+60 s scheduled reconciliation does not: one process at a time holds a lease on
+`quest_reconciliation_cursors` (`_id: quest-task-v2:outbox-reconciliation:v1`),
+reads up to 10 pages of 100 transitions per source after the stored
+`account_high_water_id` / `conversion_high_water_id`, skips transitions younger
+than 2 minutes, and advances the stored ids page by page. Transition rows are
+immutable, so a scanned row is never rescanned. A first tick on a database
+with no cursor starts from the oldest transition and works through the backlog
+over later ticks. Run this command when you need an immediate full scan, for
+example after a backfill.
+
 Verify after each run:
 
 ```javascript
