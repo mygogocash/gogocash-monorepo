@@ -1371,5 +1371,9 @@
   "systemConsentGoTrackDeniedTitle": "Usage Access is still off",
   "systemConsentGoTrackDeniedBody": "Cashback detection stays off until Usage Access is on. Check the three steps above — the switch is inside GoGoCash's row in the Android list.",
   "systemConsentGoTrackOpenSettingsButton": "Open Usage Access settings",
-  "gototrackPermissionsCoverageLine": "GoGoTrack currently works with Thai stores, including Shopee Thailand. Stores from other countries are not tracked yet."
+  "gototrackPermissionsCoverageLine": "GoGoTrack currently works with Thai stores, including Shopee Thailand. Stores from other countries are not tracked yet.",
+  "guideToastShopSaved": "Shop saved",
+  "guideToastMethodSaved": "Payout method saved",
+  "guideToastQrSaved": "QR code saved",
+  "guideToastSaveFailed": "We couldn't save your changes. Please try again."
 }

@@ -192,6 +192,9 @@ const SEARCH_CONTROLS: readonly string[] = [
   "src/screens/discovery/CustomerProductDiscoveryScreen.tsx",
   "src/components/DesktopHeaderSearch.tsx",
   "src/components/RegionPickerList.tsx",
+  // Style-guide kit (2026-10-08): GuideSearch, the 44-tall round search pill the
+  // guide Wallet page uses (owner: "Search box on Wallet - keep"). Design mix only.
+  "src/design/guide/GuideBlocks.tsx",
 ];
 
 /** Every non-test source file that mounts a text box. */

@@ -1371,5 +1371,9 @@
   "systemConsentGoTrackDeniedTitle": "การเข้าถึงการใช้งานยังปิดอยู่",
   "systemConsentGoTrackDeniedBody": "การตรวจจับแคชแบ็กจะยังปิดอยู่จนกว่าจะเปิดการเข้าถึงการใช้งาน ลองตรวจสอบทั้งสามขั้นตอนด้านบน — สวิตช์อยู่ในแถวของ GoGoCash ในรายการ Android",
   "systemConsentGoTrackOpenSettingsButton": "เปิดการตั้งค่าการเข้าถึงการใช้งาน",
-  "gototrackPermissionsCoverageLine": "ขณะนี้ GoGoTrack ใช้งานได้กับร้านค้าในประเทศไทย รวมถึง Shopee ประเทศไทย ส่วนร้านค้าจากประเทศอื่นยังไม่รองรับการติดตาม"
+  "gototrackPermissionsCoverageLine": "ขณะนี้ GoGoTrack ใช้งานได้กับร้านค้าในประเทศไทย รวมถึง Shopee ประเทศไทย ส่วนร้านค้าจากประเทศอื่นยังไม่รองรับการติดตาม",
+  "guideToastShopSaved": "บันทึกร้านแล้ว",
+  "guideToastMethodSaved": "บันทึกวิธีถอนเงินแล้ว",
+  "guideToastQrSaved": "บันทึก QR แล้ว",
+  "guideToastSaveFailed": "บันทึกไม่สำเร็จ ลองอีกครั้ง"
 }

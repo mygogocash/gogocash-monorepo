@@ -4,6 +4,7 @@ import {
   LATIN_UI_FONT_FAMILY,
   THAI_UI_FONT_FAMILY,
 } from "@mobile/theme/uiFontFamily";
+import { designMixSectionTitle } from "@mobile/design/designMixType";
 
 /** @deprecated Prefer `useThemeColors()` for theme-aware UI. Static light palette for legacy imports. */
 export const colors = lightColors;
@@ -80,6 +81,17 @@ export const typography = {
   get family(): string {
     return getUiFontFamily();
   },
+  /** Local design mix: every section title in the app at 16 (owner, 2026-10-07). */
+  get sectionTitle(): number {
+    return designMixSectionTitle()?.fontSize ?? typographyScale.sectionTitle;
+  },
+  /** Local design mix: page titles at 16 too (owner, 2026-10-07). */
+  get pageTitle(): number {
+    return designMixSectionTitle()?.fontSize ?? typographyScale.pageTitle;
+  },
+  get pageTitleLineHeight(): number {
+    return designMixSectionTitle()?.lineHeight ?? typographyScale.pageTitleLineHeight;
+  },
 };
 
 export const shadows = {
@@ -101,5 +113,13 @@ export const shadows = {
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.05,
     shadowRadius: 16,
+  },
+  // Phones only: the soft deep-green edge round a white icon on the design guide's
+  // main button. Web draws the same edge as a CSS drop-shadow filter instead.
+  buttonIconEdge: {
+    shadowColor: "rgba(0, 93, 70, 0.48)",
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 1,
+    shadowRadius: 1.5,
   },
 } as const;

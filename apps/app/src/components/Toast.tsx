@@ -1,6 +1,7 @@
 import {
   type PropsWithChildren,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -13,9 +14,12 @@ import { MotionPressable } from "@mobile/components/MotionPressable";
 import { getToastBottomClearance } from "@mobile/design/webDesignParity";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import {
+  type ShownToast,
   ToastContext,
   type ToastContextValue,
   type ToastOptions,
+  ToastSheetContext,
+  type ToastSheetHost,
   type ToastVariant,
 } from "@mobile/hooks/useToast";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -44,14 +48,12 @@ const TOAST_SURFACE_STYLE = {
   info: "surfaceInfo",
 } as const satisfies Record<ToastVariant, string>;
 
-type ToastState = {
-  readonly message: string;
-  // Monotonic id so re-showing the same message restarts the timer/animation.
-  readonly id: number;
-  readonly variant: ToastVariant;
-};
+/** An open guide sheet's pop-up sits this far above the sheet's top edge (owner, 2026-10-16). */
+const TOAST_SHEET_GAP = 12;
 
 type ToastViewProps = {
+  /** Drawn on an open guide sheet, just above its top edge, instead of at the bottom of the screen. */
+  readonly aboveSheet?: boolean;
   readonly message: string;
   readonly onDismiss: () => void;
   // Re-mount key changes per show() so the entrance animation replays.
@@ -61,7 +63,7 @@ type ToastViewProps = {
 
 // Presentational toast surface. Slides up + fades in on mount; when reduced
 // motion is on it appears instantly (no slide/fade), per A1.
-function ToastView({ message, onDismiss, toastKey, variant }: ToastViewProps) {
+function ToastView({ aboveSheet = false, message, onDismiss, toastKey, variant }: ToastViewProps) {
   const reducedMotion = useReducedMotion();
   const tc = useCopy();
   // The nav's occupied height is inset-dependent (#1456), so the space the
@@ -93,10 +95,12 @@ function ToastView({ message, onDismiss, toastKey, variant }: ToastViewProps) {
 
   return (
     <View
-      style={[
-        styles.overlay,
-        { paddingBottom: getToastBottomClearance(insets.bottom) },
-      ]}
+      style={
+        aboveSheet
+          ? styles.aboveSheet
+          : [styles.overlay, { paddingBottom: getToastBottomClearance(insets.bottom) }]
+      }
+      testID={aboveSheet ? "toast-above-sheet" : undefined}
     >
       <Animated.View
         accessibilityLiveRegion="polite"
@@ -127,7 +131,9 @@ function ToastView({ message, onDismiss, toastKey, variant }: ToastViewProps) {
 // Host provider: owns the visible-toast state + auto-dismiss timer, and exposes
 // show() through context. Mount once near the root (AppProviders).
 export function ToastProvider({ children }: PropsWithChildren) {
-  const [toast, setToast] = useState<ToastState | null>(null);
+  const [toast, setToast] = useState<ShownToast | null>(null);
+  // Open guide sheets holding the pop-up, oldest first (see ToastSheetSlot).
+  const [holders, setHolders] = useState<readonly symbol[]>([]);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const counterRef = useRef(0);
 
@@ -170,23 +176,70 @@ export function ToastProvider({ children }: PropsWithChildren) {
 
   const value = useMemo<ToastContextValue>(() => ({ show }), [show]);
 
+  const claim = useCallback((key: symbol) => {
+    setHolders((current) => [...current, key]);
+    return () => setHolders((current) => current.filter((held) => held !== key));
+  }, []);
+  const holder = holders.length > 0 ? holders[holders.length - 1] : null;
+  const sheetHost = useMemo<ToastSheetHost>(
+    () => ({ claim, dismiss, holder, toast }),
+    [claim, dismiss, holder, toast]
+  );
+
   return (
     <ToastContext.Provider value={value}>
-      {children}
-      {toast ? (
-        <ToastView
-          message={toast.message}
-          onDismiss={dismiss}
-          toastKey={toast.id}
-          variant={toast.variant}
-        />
-      ) : null}
+      <ToastSheetContext.Provider value={sheetHost}>
+        {children}
+        {toast && holder === null ? (
+          <ToastView
+            message={toast.message}
+            onDismiss={dismiss}
+            toastKey={toast.id}
+            variant={toast.variant}
+          />
+        ) : null}
+      </ToastSheetContext.Provider>
     </ToastContext.Provider>
+  );
+}
+
+/**
+ * Where an open guide sheet draws the pop-up: placed inside the sheet, it sits 12
+ * above the sheet's top edge. While mounted it holds the pop-up, so the
+ * page-level one (which the sheet's modal would cover) steps aside.
+ */
+export function ToastSheetSlot() {
+  const host = useContext(ToastSheetContext);
+  const key = useRef(Symbol("guide-sheet")).current;
+  const claim = host?.claim;
+  useEffect(() => claim?.(key), [claim, key]);
+  if (!host?.toast || host.holder !== key) {
+    return null;
+  }
+  return (
+    <ToastView
+      aboveSheet
+      message={host.toast.message}
+      onDismiss={host.dismiss}
+      toastKey={host.toast.id}
+      variant={host.toast.variant}
+    />
   );
 }
 
 function createToastStyles(colors: ThemeColors) {
   return StyleSheet.create({
+    /** On an open guide sheet: the bar's bottom edge 12 above the sheet's top edge. */
+    aboveSheet: {
+      bottom: "100%",
+      left: 0,
+      paddingBottom: TOAST_SHEET_GAP,
+      paddingHorizontal: spacing.lg,
+      pointerEvents: "box-none",
+      position: "absolute",
+      right: 0,
+      zIndex: 9999,
+    },
     overlay: {
       bottom: 0,
       left: 0,

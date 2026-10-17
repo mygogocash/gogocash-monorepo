@@ -31,6 +31,28 @@ export type ToastContextValue = {
 // without the hook importing the provider — avoids a circular module dependency.
 export const ToastContext = createContext<ToastContextValue | null>(null);
 
+/** The pop-up on screen right now. */
+export type ShownToast = {
+  // Monotonic id so re-showing the same message restarts the timer/animation.
+  readonly id: number;
+  readonly message: string;
+  readonly variant: ToastVariant;
+};
+
+/**
+ * An open guide sheet draws the pop-up on itself, 12 above its top edge (owner,
+ * 2026-10-16): a sheet is a modal, so the page-level pop-up would sit behind it.
+ * The sheet holds the pop-up while it is open; the last sheet opened wins.
+ */
+export type ToastSheetHost = {
+  readonly claim: (key: symbol) => () => void;
+  readonly dismiss: () => void;
+  readonly holder: symbol | null;
+  readonly toast: ShownToast | null;
+};
+
+export const ToastSheetContext = createContext<ToastSheetHost | null>(null);
+
 export function useToast(): ToastContextValue {
   const ctx = useContext(ToastContext);
   if (!ctx) {

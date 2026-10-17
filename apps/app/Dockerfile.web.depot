@@ -104,6 +104,10 @@ ARG EXPO_PUBLIC_ENABLE_REWARDED_ADS=0
 ARG EXPO_PUBLIC_VAPID_PUBLIC_KEY
 ARG EXPO_PUBLIC_TELEGRAM_BOT_USERNAME
 ARG EXPO_PUBLIC_TELEGRAM_BOT_ID
+# Design mix (style-guide design, #3409): "all" or a comma list of pieces from
+# src/design/designMix.ts. Fail-closed: empty keeps the current design. Pinned
+# empty until the owner turns a lane on.
+ARG EXPO_PUBLIC_DESIGN_MIX=
 # Not an EXPO_PUBLIC_* value and never inlined into the bundle: it is recorded in
 # the build's env manifest (#646, scripts/webEnvManifest.mjs) so an operator can
 # confirm two environments really did build the same source SHA. Railway supplies
@@ -142,7 +146,8 @@ ENV EXPO_PUBLIC_API_URL=$EXPO_PUBLIC_API_URL \
     EXPO_PUBLIC_ENABLE_REWARDED_ADS=$EXPO_PUBLIC_ENABLE_REWARDED_ADS \
     EXPO_PUBLIC_VAPID_PUBLIC_KEY=$EXPO_PUBLIC_VAPID_PUBLIC_KEY \
     EXPO_PUBLIC_TELEGRAM_BOT_USERNAME=$EXPO_PUBLIC_TELEGRAM_BOT_USERNAME \
-    EXPO_PUBLIC_TELEGRAM_BOT_ID=$EXPO_PUBLIC_TELEGRAM_BOT_ID
+    EXPO_PUBLIC_TELEGRAM_BOT_ID=$EXPO_PUBLIC_TELEGRAM_BOT_ID \
+    EXPO_PUBLIC_DESIGN_MIX=$EXPO_PUBLIC_DESIGN_MIX
 
 # Install from the single root lockfile that pins the whole workspace.
 # --ignore-scripts skips the root postinstall (patches admin assets not copied
