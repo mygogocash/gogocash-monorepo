@@ -305,6 +305,7 @@ export const EVENT_PAYLOAD_KEYS: Readonly<
   home_feed_item_clicked: ["item_kind", "position", "page_index"],
   home_feed_end_reached: ["items_seen", "pages", "reason"],
   flash_sale_viewed: ["campaign_id", "status"],
+  flash_sale_item_clicked: ["campaign_id", "item_kind", "position"],
   floating_widget_viewed: ["widget_id"],
   floating_widget_clicked: ["widget_id", "destination_kind"],
   floating_widget_dismissed: ["widget_id"],

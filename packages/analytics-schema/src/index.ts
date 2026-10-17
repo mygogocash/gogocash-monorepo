@@ -1387,6 +1387,18 @@ export interface FlashSaleViewedProps {
   status: FlashSaleViewStatus;
 }
 
+/** Flash Sale item kinds, named as on the feed: a coupon or a brand card. */
+export const FLASH_SALE_ITEM_KINDS = ["coupon", "brand"] as const;
+export type FlashSaleItemKind = (typeof FLASH_SALE_ITEM_KINDS)[number];
+
+/** A Flash Sale page item tap (the card opens `/shop/{brandId}`). */
+export interface FlashSaleItemClickedProps {
+  campaign_id: string;
+  item_kind: FlashSaleItemKind;
+  /** 1-based slot of the item on the Flash Sale page (1..12). */
+  position: number;
+}
+
 /** Opaque server widget id only — never the label, image or link. */
 export interface FloatingWidgetProps {
   widget_id: string;
@@ -1581,6 +1593,7 @@ export interface EventPayloadMap {
   home_feed_item_clicked: HomeFeedItemClickedProps;
   home_feed_end_reached: HomeFeedEndReachedProps;
   flash_sale_viewed: FlashSaleViewedProps;
+  flash_sale_item_clicked: FlashSaleItemClickedProps;
   floating_widget_viewed: FloatingWidgetProps;
   floating_widget_clicked: FloatingWidgetClickedProps;
   floating_widget_dismissed: FloatingWidgetProps;
@@ -1778,6 +1791,7 @@ export const EVENT_ROUTING_POLICY: Record<EventName, EventDestination[]> = {
   home_feed_item_clicked: ["PH"],
   home_feed_end_reached: ["PH"],
   flash_sale_viewed: ["PH"],
+  flash_sale_item_clicked: ["PH"],
   floating_widget_viewed: ["PH"],
   floating_widget_clicked: ["PH"],
   floating_widget_dismissed: ["PH"],
