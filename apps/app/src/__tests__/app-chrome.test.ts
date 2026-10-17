@@ -49,6 +49,8 @@ describe("parsePublicAppChrome", () => {
         spend: "hidden",
         compare: "hidden",
         onboarding: "hidden",
+        chat: "hidden",
+        support_chat: "hidden",
       },
       feature_badges: {
         golink: "none",
@@ -61,6 +63,8 @@ describe("parsePublicAppChrome", () => {
         spend: "none",
         compare: "none",
         onboarding: "none",
+        chat: "none",
+        support_chat: "none",
       },
       desktop: { quest_pill: true },
       profile_quest_history: true,
@@ -214,5 +218,34 @@ describe("first-launch onboarding slot", () => {
     // No last-good for this market: the caller falls back to the compiled
     // default, which is what `useAppChromeStatus` reports once settled.
     expect(chrome?.features.onboarding ?? "hidden").toBe("hidden");
+  });
+});
+
+describe("in-app chat slots (feature.chat / feature.support_chat)", () => {
+  it("given no recorded row > then both chat surfaces are Off", () => {
+    expect(COMPILED_DEFAULT_APP_CHROME.features.chat).toBe("hidden");
+    expect(COMPILED_DEFAULT_APP_CHROME.features.support_chat).toBe("hidden");
+    expect(parsePublicAppChrome({ market: "TH", bottom_nav_4: "quest" })?.features.chat).toBe(
+      "hidden",
+    );
+  });
+
+  it("given the market turned updates on > then the parsed payload carries chat but not support", () => {
+    const chrome = parsePublicAppChrome({
+      market: "TH",
+      features: { chat: "live", support_chat: "hidden" },
+    });
+    expect(chrome?.features.chat).toBe("live");
+    expect(chrome?.features.support_chat).toBe("hidden");
+  });
+
+  it("given an unknown chat value > then it is dropped, not coerced to live", () => {
+    const chrome = parsePublicAppChrome({
+      market: "TH",
+      bottom_nav_4: "quest",
+      features: { chat: "coming_soon", support_chat: true },
+    });
+    expect(chrome?.features.chat).toBe("hidden");
+    expect(chrome?.features.support_chat).toBe("hidden");
   });
 });

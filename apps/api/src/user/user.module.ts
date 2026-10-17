@@ -69,6 +69,7 @@ import { PdpaModule } from 'src/pdpa/pdpa.module';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { PlayIntegrityModule } from 'src/play-integrity/play-integrity.module';
 import { SavedItemsDataModule } from 'src/saved/saved-items-data.module';
+import { CampaignInboxDataModule } from 'src/notification-campaign/campaign-inbox-data.module';
 import {
   WithdrawMethod,
   WithdrawMethodSchema,
@@ -133,6 +134,9 @@ import {
     // ...and the member's saved shops and products. SavedItemsDataModule
     // registers only its own schema, so this adds no cycle either.
     SavedItemsDataModule,
+    // ...and the member's "GoGoCash updates" rows. CampaignInboxDataModule
+    // registers only its own schemas, so this adds no cycle either.
+    CampaignInboxDataModule,
   ],
   controllers: [UserController],
   providers: [

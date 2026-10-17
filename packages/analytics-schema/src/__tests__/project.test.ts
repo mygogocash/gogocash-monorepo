@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { EVENT_METADATA } from "../index";
-import { projectEventPayload } from "../project";
+import { FORBIDDEN_PII_KEYS, projectEventPayload } from "../project";
 
 describe("projectEventPayload", () => {
   describe("given an unknown event", () => {
@@ -232,6 +232,44 @@ describe("projectEventPayload", () => {
       expect(result).not.toHaveProperty("href");
       expect(result).not.toHaveProperty("deeplink");
       expect(result).not.toHaveProperty("tracking_link");
+    });
+
+    it("then strips support-chat / push free text (message/body/text/preview/caption/file_name/attachment_url/signed_url/path)", () => {
+      const freeTextKeys = [
+        "message",
+        "body",
+        "text",
+        "preview",
+        "caption",
+        "file_name",
+        "attachment_url",
+        "signed_url",
+        "path",
+      ];
+      for (const key of freeTextKeys) {
+        expect(FORBIDDEN_PII_KEYS.has(key), key).toBe(true);
+      }
+
+      // A careless spread of a push payload into an active client event.
+      const result = projectEventPayload(
+        "push_permission_requested" as never,
+        {
+          prompt_context: "activity_messages",
+          is_reprompt: false,
+          title: "GoGoCash Support",
+          message: "call me on 0812345678",
+          body: "Your withdrawal to 123-4-56789-0 is stuck",
+          text: "my address is ...",
+          preview: "Your withdrawal...",
+          caption: "receipt",
+          file_name: "IMG_0042.jpg",
+          attachment_url: "https://api.example/support/chat/attachments/abc",
+          signed_url: "https://r2.example/support/abc.webp?X-Amz-Signature=secret",
+          path: "/missing-orders/65f000000000000000000001",
+        },
+        { side: "client" },
+      );
+      expect(result).toEqual({ prompt_context: "activity_messages", is_reprompt: false });
     });
   });
 

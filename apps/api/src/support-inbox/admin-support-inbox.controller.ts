@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
   Param,
   Post,
   Query,
@@ -12,14 +13,28 @@ import {
 import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 
+import {
+  recordAdminRead,
+  subjectIdsFrom,
+  type AdminReadAction,
+} from '../admin/activity/admin-activity-read';
 import { requireAdminActor } from '../admin/activity/admin-activity.actor';
+import { AdminActivityService } from '../admin/activity/admin-activity.service';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
+import { RequirePermission } from '../admin/permissions.decorator';
 import { Roles } from '../admin/roles.decorator';
 import { RolesGuard } from '../admin/roles.guard';
+import type { AdminGeoAccess } from '../admin/scope/admin-geo-scope';
+import { AdminScopeService } from '../admin/scope/admin-scope.service';
 
+import { GetSupportThreadQueryDto } from './dto/get-support-thread-query.dto';
 import { LinkSupportThreadDto } from './dto/link-support-thread.dto';
+import { ListSupportThreadsQueryDto } from './dto/list-support-threads-query.dto';
+import { MuteSupportThreadDto } from './dto/mute-support-thread.dto';
 import { SendSupportReplyDto } from './dto/send-support-reply.dto';
 import { SupportInboxService } from './support-inbox.service';
+import { SupportReadAuditWindow } from './support-inbox-read-audit';
+import { parseSupportPageLimit } from './support-paging';
 
 const writePipe = new ValidationPipe({
   transform: true,
@@ -27,43 +42,293 @@ const writePipe = new ValidationPipe({
   forbidNonWhitelisted: true,
 });
 
+const queryPipe = new ValidationPipe({
+  transform: true,
+  whitelist: true,
+  forbidNonWhitelisted: true,
+});
+
+/**
+ * Customer Inbox (LINE OA, Messenger, and — from S10 — in-app chat).
+ *
+ * G4: every route carries a catalog permission (`inbox:view` for reads,
+ * `inbox:manage` for writes) so a custom role can be granted inbox access.
+ * Built-in ranks keep their `@Roles` floors.
+ * Writes are audited with ids and lengths only — never message text.
+ *
+ * S14 (T3): every route is limited to the admin's markets (a thread outside
+ * them is a 404, and unlinked LINE/Messenger threads are HQ-only), and every
+ * read is written to the admin access log with the members it showed as
+ * `subject_ids` (coalesced while the inbox polls; see SupportReadAuditWindow).
+ */
 @ApiTags('Admin Customer Inbox')
 @Controller('admin/customer-inbox')
 @UseGuards(AuthAdminGuard, RolesGuard)
 @ApiSecurity('access-token')
 @ApiBearerAuth()
 export class AdminSupportInboxController {
-  constructor(private readonly inbox: SupportInboxService) {}
+  private readonly readAudit = new SupportReadAuditWindow();
+
+  constructor(
+    private readonly inbox: SupportInboxService,
+    private readonly activity: AdminActivityService,
+    private readonly adminScope: AdminScopeService,
+  ) {}
 
   @Get()
   @Roles('viewer')
-  list(@Query('limit') limit?: string) {
-    const parsed = Number(limit);
-    return this.inbox.listThreads(Number.isFinite(parsed) ? parsed : 50);
+  @RequirePermission('inbox:view')
+  async list(
+    @Query(queryPipe) query: ListSupportThreadsQueryDto,
+    @Req() req: Request,
+  ) {
+    requireAdminActor(req);
+    if (query.paged === '1') {
+      const limit = parseSupportPageLimit(query.limit);
+      const page = await this.inbox.listThreadsPaged(
+        {
+          channel: query.channel,
+          status: query.status,
+          unanswered: query.unanswered === '1',
+          cursor: query.cursor,
+          limit,
+        },
+        await this.access(req),
+      );
+      await this.auditRead(req, {
+        action: 'support_inbox.thread_list_viewed',
+        summary: 'Viewed the customer inbox thread list',
+        threads: page.items,
+      });
+      return page;
+    }
+    // Legacy array response, unchanged until the admin migrates to paged=1.
+    const parsed = Number(query.limit);
+    const rows = await this.inbox.listThreads(
+      Number.isFinite(parsed) ? parsed : 50,
+      await this.access(req),
+    );
+    await this.auditRead(req, {
+      action: 'support_inbox.thread_list_viewed',
+      summary: 'Viewed the customer inbox thread list',
+      threads: rows,
+    });
+    return rows;
   }
 
   @Get(':threadId')
   @Roles('viewer')
-  get(@Param('threadId') threadId: string) {
-    return this.inbox.getThread(threadId);
+  @RequirePermission('inbox:view')
+  async get(
+    @Param('threadId') threadId: string,
+    @Query(queryPipe) query: GetSupportThreadQueryDto,
+    @Req() req: Request,
+  ) {
+    requireAdminActor(req);
+    const result =
+      query.paged === '1'
+        ? await this.inbox.getThreadPaged(
+            threadId,
+            {
+              before: query.before,
+              limit: parseSupportPageLimit(query.limit),
+            },
+            await this.access(req),
+          )
+        : await this.inbox.getThread(threadId, await this.access(req));
+    await this.auditRead(req, {
+      action: 'support_inbox.thread_viewed',
+      summary: 'Viewed a customer inbox thread',
+      threadId,
+      threads: [result.thread],
+    });
+    return result;
   }
 
   @Post(':threadId/link')
   @Roles('support')
-  link(
+  @RequirePermission('inbox:manage')
+  async link(
     @Param('threadId') threadId: string,
     @Body(writePipe) body: LinkSupportThreadDto,
+    @Req() req: Request,
   ) {
-    return this.inbox.linkThread(threadId, body.userId);
+    const actor = requireAdminActor(req);
+    await this.inbox.assertThreadInScope(threadId, await this.access(req));
+    const result = await this.inbox.linkThread(threadId, body.userId);
+    await this.activity.append({
+      actor_type: 'admin',
+      actor_id: actor.id,
+      actor_label: actor.label,
+      action: 'support_inbox.thread_linked',
+      entity_type: 'support_thread',
+      entity_id: threadId,
+      summary: 'Linked a customer inbox thread to a member account',
+      metadata: { user_id: body.userId, subject_ids: [body.userId] },
+    });
+    return result;
   }
 
   @Post(':threadId/send')
   @Roles('support')
-  send(
+  @RequirePermission('inbox:manage')
+  async send(
     @Param('threadId') threadId: string,
     @Body(writePipe) body: SendSupportReplyDto,
     @Req() req: Request,
   ) {
-    return this.inbox.sendReply(threadId, body.body, requireAdminActor(req));
+    const actor = requireAdminActor(req);
+    await this.inbox.assertThreadInScope(threadId, await this.access(req));
+    const result = await this.inbox.sendReply(threadId, body.body, actor, {
+      clientRequestId: body.client_request_id,
+    });
+    await this.activity.append({
+      actor_type: 'admin',
+      actor_id: actor.id,
+      actor_label: actor.label,
+      action: 'support_inbox.reply_sent',
+      entity_type: 'support_thread',
+      entity_id: threadId,
+      summary: 'Sent a customer inbox reply',
+      metadata: {
+        message_id: result.messageId,
+        body_length: body.body.length,
+        duplicate: result.duplicate,
+        delivery_state: result.deliveryState,
+      },
+    });
+    return result;
+  }
+
+  /**
+   * Close a thread (S10 API; the button ships in S11). Idempotent: closing a
+   * closed thread changes nothing and writes no second audit row. In-app
+   * threads get a "Conversation closed" system line; nothing is sent to LINE
+   * or Messenger.
+   */
+  @Post(':threadId/close')
+  @Roles('support')
+  @RequirePermission('inbox:manage')
+  async close(@Param('threadId') threadId: string, @Req() req: Request) {
+    const actor = requireAdminActor(req);
+    await this.inbox.assertThreadInScope(threadId, await this.access(req));
+    const result = await this.inbox.closeThread(threadId, actor.id);
+    if (!result.alreadyClosed) {
+      await this.activity.append({
+        actor_type: 'admin',
+        actor_id: actor.id,
+        actor_label: actor.label,
+        action: 'support_inbox.thread_closed',
+        entity_type: 'support_thread',
+        entity_id: threadId,
+        summary: 'Closed a customer inbox thread',
+        metadata: { resolved_via: 'staff' },
+      });
+    }
+    return result;
+  }
+
+  /**
+   * Staff have read the thread up to now (drives the member's "Seen" label,
+   * D-20). Idempotent and monotonic; a state marker, not an audited write.
+   */
+  @Post(':threadId/read')
+  @HttpCode(204)
+  @Roles('support')
+  @RequirePermission('inbox:manage')
+  async markRead(
+    @Param('threadId') threadId: string,
+    @Req() req: Request,
+  ): Promise<void> {
+    requireAdminActor(req);
+    await this.inbox.assertThreadInScope(threadId, await this.access(req));
+    await this.inbox.markThreadRead(threadId);
+  }
+
+  /**
+   * Staff mute (S14, T7): `{ until }` pauses the member's in-app sends (each
+   * send gets 403 `SUPPORT_CHAT_PAUSED` with `until`), at most 30 days out;
+   * `{ until: null }` lifts it. In-app threads only (409
+   * `THREAD_MUTE_FORBIDDEN` otherwise). Audited with ids and the end time
+   * only, and only when the mute actually changed.
+   */
+  @Post(':threadId/mute')
+  @HttpCode(200)
+  @Roles('support')
+  @RequirePermission('inbox:manage')
+  async mute(
+    @Param('threadId') threadId: string,
+    @Body(writePipe) body: MuteSupportThreadDto,
+    @Req() req: Request,
+  ): Promise<{ ok: true; supportBlockedUntil: Date | null }> {
+    const actor = requireAdminActor(req);
+    await this.inbox.assertThreadInScope(threadId, await this.access(req));
+    const result = await this.inbox.muteThread(
+      threadId,
+      body.until === null ? null : new Date(body.until),
+    );
+    if (result.changed) {
+      const until = result.supportBlockedUntil;
+      await this.activity.append({
+        actor_type: 'admin',
+        actor_id: actor.id,
+        actor_label: actor.label,
+        action: until
+          ? 'support_inbox.thread_muted'
+          : 'support_inbox.thread_unmuted',
+        entity_type: 'support_thread',
+        entity_id: threadId,
+        summary: until
+          ? "Paused a member's in-app support messages"
+          : "Lifted a member's in-app support pause",
+        metadata: {
+          until: until ? until.toISOString() : null,
+          subject_ids: result.gogocashUserId ? [result.gogocashUserId] : [],
+        },
+      });
+    }
+    return { ok: true, supportBlockedUntil: result.supportBlockedUntil };
+  }
+
+  private access(req: Request): Promise<AdminGeoAccess> {
+    return this.adminScope.resolveFromRequest(req);
+  }
+
+  /**
+   * Admin access log for an inbox read: the threads' linked members are the
+   * `subject_ids`; message text never enters it. Skipped while the same admin
+   * re-polls the same view inside the coalescing window.
+   */
+  private async auditRead(
+    req: Request,
+    input: {
+      action: AdminReadAction;
+      summary: string;
+      threadId?: string;
+      threads: ReadonlyArray<{ gogocashUserId: string | null }>;
+    },
+  ): Promise<void> {
+    const actor = requireAdminActor(req);
+    const members = input.threads.map((thread) => ({
+      user_id: thread.gogocashUserId,
+    }));
+    const subjects = subjectIdsFrom(members, 'user_id');
+    const key = [
+      actor.id,
+      input.action,
+      input.threadId ?? '',
+      [...subjects].sort().join(','),
+    ].join('|');
+    const now = Date.now();
+    if (!this.readAudit.isDue(key, now)) return;
+    await recordAdminRead(this.activity, req, {
+      action: input.action,
+      entity_type: 'support_thread',
+      entity_id: input.threadId,
+      summary: input.summary,
+      result: members,
+      subjectField: 'user_id',
+    });
+    this.readAudit.remember(key, now);
   }
 }

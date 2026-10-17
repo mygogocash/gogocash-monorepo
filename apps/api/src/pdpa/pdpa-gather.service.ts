@@ -31,6 +31,8 @@ import { CommerceOrder } from 'src/catalog/schemas/order.schema';
 import { SupportInboxService } from 'src/support-inbox/support-inbox.service';
 import { PlayIntegrityMemberDataService } from 'src/play-integrity/play-integrity-member-data.service';
 import { SavedItemsMemberDataService } from 'src/saved/saved-items-member-data.service';
+import { CampaignInboxMemberDataService } from 'src/notification-campaign/campaign-inbox-member-data.service';
+import { normalizeUserLocale } from '@gogocash/contracts';
 
 /** Explicit allowlist — never dump the full User document (lock seq, etc.). */
 const PROFILE_EXPORT_FIELDS = [
@@ -133,6 +135,10 @@ export type PdpaDataBundle = {
   playIntegrityVerdicts: Record<string, unknown>[];
   /** Saved shops and saved products: kind, ref and when saved. */
   savedItems: Record<string, unknown>[];
+  /** In-app "GoGoCash updates" received: campaign id, category, title, when. */
+  campaignUpdates: Record<string, unknown>[];
+  /** How far the member read that feed, or null when never opened. */
+  campaignUpdatesReadState: Record<string, unknown> | null;
 };
 
 @Injectable()
@@ -179,6 +185,8 @@ export class PdpaGatherService {
     private readonly playIntegrityData?: PlayIntegrityMemberDataService,
     @Optional()
     private readonly savedItemsData?: SavedItemsMemberDataService,
+    @Optional()
+    private readonly campaignInboxData?: CampaignInboxMemberDataService,
   ) {}
 
   async gatherForUser(userId: string): Promise<PdpaDataBundle> {
@@ -224,6 +232,7 @@ export class PdpaGatherService {
       supportBundle,
       playIntegrityBundle,
       savedItemsBundle,
+      campaignInboxBundle,
     ] = await Promise.all([
       this.findMyCashbacks(user as unknown as MyCashbackLinkableUser),
       this.withdrawMethodModel.find({ user_id: oid }).lean(),
@@ -261,6 +270,19 @@ export class PdpaGatherService {
         }),
       this.savedItemsData?.gatherForUser(userId) ??
         Promise.resolve({ savedItems: [] }),
+      // Titles in the member's own locale, like the feed they read.
+      this.campaignInboxData?.gatherForUser(
+        userId,
+        normalizeUserLocale(
+          typeof (user as { locale?: unknown }).locale === 'string'
+            ? (user as { locale: string }).locale
+            : undefined,
+        ),
+      ) ??
+        Promise.resolve({
+          campaignUpdates: [],
+          campaignUpdatesReadState: null,
+        }),
     ]);
 
     return {
@@ -316,6 +338,8 @@ export class PdpaGatherService {
       playIntegrityVerdicts: playIntegrityBundle.playIntegrityVerdicts,
       // Already allowlisted by the owning module: kind, ref and savedAt.
       savedItems: savedItemsBundle.savedItems,
+      campaignUpdates: campaignInboxBundle.campaignUpdates,
+      campaignUpdatesReadState: campaignInboxBundle.campaignUpdatesReadState,
     };
   }
 

@@ -505,6 +505,14 @@ railway variables --set 'EXPO_PUBLIC_ENABLE_REWARDED_ADS=0' --service app-web
 # railway variables --set 'EXPO_PUBLIC_ENABLE_HOME_V2_MORE_FEED=0' --service app-web
 # railway variables --set 'EXPO_PUBLIC_ENABLE_FLASH_SALE=0' --service app-web
 # railway variables --set 'EXPO_PUBLIC_ENABLE_FLOATING_WIDGET=0' --service app-web
+# In-app chat (BUILD-TIME, fail-closed): the "GoGoCash updates" feed and the
+# support thread (design mix pieces `updatesHub` / `supportChat`). ONLY the
+# literal "1" shows them; Dockerfile ARG defaults 0 and eas.json pins "0" on
+# every profile. The market's chrome slots (feature.chat / feature.support_chat)
+# and the API flags CAMPAIGN_INBOX_ENABLED / SUPPORT_CHAT_ENABLED (read per
+# request) are the runtime brakes. Enabling needs a rebuild.
+# railway variables --set 'EXPO_PUBLIC_ENABLE_CHAT_HUB=0' --service app-web
+# railway variables --set 'EXPO_PUBLIC_ENABLE_SUPPORT_CHAT=0' --service app-web
 # Web Billing public key (rcb_…). Never bake test_ keys into production images.
 # railway variables --set 'EXPO_PUBLIC_REVENUECAT_WEB_API_KEY=<SET_ME: rcb_…>' --service app-web
 ```

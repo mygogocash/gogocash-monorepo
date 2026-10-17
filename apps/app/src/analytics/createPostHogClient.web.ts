@@ -1,4 +1,4 @@
-import posthog from "posthog-js";
+import posthog, { type CaptureLogOptions } from "posthog-js";
 
 import {
   registerAnalyticsAdapter,
@@ -17,6 +17,7 @@ import {
   type PostHogClientSurface,
   type PostHogPropertyValue,
 } from "./posthogContract";
+import { redactChatLinkParams, redactChatLinkText } from "./redactChatLinkParams";
 
 export {
   noOpPostHogClient,
@@ -78,6 +79,24 @@ function rebindFeatureFlagSubscriptions(): void {
   for (const subscription of featureFlagSubscriptions) {
     bindFeatureFlagSubscription(subscription);
   }
+}
+
+/**
+ * PostHog Logs stamps every record with `url.full` (the address at that
+ * moment), outside the record this hook sees. While the address still carries
+ * a chat link's `?context=` record id or a raw `?src=` (a landing, before the
+ * thread clears them), the line is dropped rather than sent with it. Otherwise
+ * any chat link in the line itself is scrubbed.
+ */
+function chatLinkSafeLogRecord(record: CaptureLogOptions): CaptureLogOptions | null {
+  const href = typeof window !== "undefined" ? window.location?.href : undefined;
+  if (typeof href === "string" && redactChatLinkText(href) !== href) return null;
+  const body = redactChatLinkText(record.body);
+  const attributes = record.attributes
+    ? redactChatLinkParams({ properties: record.attributes })?.properties
+    : record.attributes;
+  if (body === record.body && attributes === record.attributes) return record;
+  return { ...record, body, attributes };
 }
 
 function suppressVendorOptInEvent<T extends { event?: string }>(
@@ -290,12 +309,15 @@ export function createPostHogClient(
         disable_surveys: false,
         disable_session_recording: true,
         // PH-0.2 — drop the vendor $opt_in noise that opt_in_capturing emits.
+        // Chat links' `?context=` record id and a raw `?src=` never ride along
+        // in the page URLs PostHog attaches to every event.
         before_send: (event) =>
-          scrubSensitiveUrlParams(suppressVendorOptInEvent(event)),
+          redactChatLinkParams(scrubSensitiveUrlParams(suppressVendorOptInEvent(event))),
         logs: {
           serviceName: "gogocash-app",
           environment: process.env.EXPO_PUBLIC_APP_ENV?.trim() || "unknown",
           captureConsoleLogs: true,
+          beforeSend: chatLinkSafeLogRecord,
         },
         session_recording: {
           maskAllInputs: true,

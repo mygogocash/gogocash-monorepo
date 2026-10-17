@@ -39,7 +39,15 @@ vi.mock("react-native", async () => {
   return { ...actual, Pressable, useWindowDimensions: () => viewport };
 });
 
+// Every icon renders as the same stub, so the megaphone (drawn for the updates row only) gets a name.
+vi.mock("@mobile/theme/icons", async () => {
+  const actual = await vi.importActual<typeof import("@mobile/theme/icons")>("@mobile/theme/icons");
+  const { View } = await import("react-native");
+  return { ...actual, Megaphone: () => createElement(View, { testID: "guide-icon-megaphone" }) };
+});
+
 import { ToastProvider } from "@mobile/components/Toast";
+import { translateCopy } from "@mobile/i18n/messages";
 import type { GuideProfileItem } from "@mobile/screens/guide/profile/ProfileGuide";
 const { CustomerProfileScreen } = await import("@mobile/screens/CustomerProfileScreen");
 const { ProfileGuidePage } = await import("@mobile/screens/guide/profile/ProfileGuide");
@@ -87,6 +95,34 @@ describe("Profile design guide fixes (preview bug sweep, 2026-10-09)", () => {
     const shortcuts = await screen.findByTestId("guide-profile-shortcuts");
     expect(shortcuts.textContent).toContain("GoGoTrack");
     expect(shortcuts.textContent).not.toContain("Activity");
+  });
+
+  it("Updates row > given the drawn Profile in Thai with the updates feed on > then the row reads Thai, not the English word", async () => {
+    state.locale = "th";
+    vi.stubEnv("EXPO_PUBLIC_DESIGN_MIX", "appTextRules,guideProfile,updatesHub");
+    vi.stubEnv("EXPO_PUBLIC_ENABLE_CHAT_HUB", "1");
+    renderProfile();
+    await screen.findByTestId("guide-profile-shortcuts");
+    expect(screen.queryByText("Updates")).toBeNull();
+    expect(screen.getByText("อัปเดตจาก GoGoCash")).toBeTruthy();
+  });
+
+  it("Updates row > given its new label > then it keeps the drawn megaphone icon", async () => {
+    vi.stubEnv("EXPO_PUBLIC_DESIGN_MIX", "appTextRules,guideProfile,updatesHub");
+    vi.stubEnv("EXPO_PUBLIC_ENABLE_CHAT_HUB", "1");
+    renderProfile();
+    await screen.findByTestId("guide-profile-shortcuts");
+    expect(screen.getByTestId("guide-icon-megaphone")).toBeTruthy();
+  });
+
+  it("Updates row > given the older Profile list in Thai with the updates feed on > then the row reads Thai, not the English word", async () => {
+    state.locale = "th";
+    vi.stubEnv("EXPO_PUBLIC_DESIGN_MIX", "appTextRules,updatesHub");
+    vi.stubEnv("EXPO_PUBLIC_ENABLE_CHAT_HUB", "1");
+    renderProfile();
+    await screen.findByText(translateCopy("Log Out", "th"));
+    expect(screen.queryByText("Updates")).toBeNull();
+    expect(screen.getByText("อัปเดตจาก GoGoCash")).toBeTruthy();
   });
 
   it("Recommended for you > given the drawn one-line heading link > then it still answers a 44 touch, without growing", async () => {

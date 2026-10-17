@@ -8,6 +8,8 @@ import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { AdminRoleModule } from 'src/admin/roles/admin-role.module';
 import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
+import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import {
   UserAdmin,
   UserAdminSchema,
@@ -28,8 +30,18 @@ import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { AdminEmailsController } from './admin-emails.controller';
 import { AdminEmailsService } from './admin-emails.service';
 import { CampaignOutboxConsumerService } from './campaign-outbox-consumer.service';
+import { CampaignUpdatesController } from './campaign-updates.controller';
+import { CampaignUpdatesService } from './campaign-updates.service';
 import { NotificationCampaignAdminController } from './notification-campaign-admin.controller';
 import { NotificationCampaignService } from './notification-campaign.service';
+import {
+  CampaignInboxCursor,
+  CampaignInboxCursorSchema,
+} from './schemas/campaign-inbox-cursor.schema';
+import {
+  CampaignInboxItem,
+  CampaignInboxItemSchema,
+} from './schemas/campaign-inbox-item.schema';
 import {
   CampaignOutbox,
   CampaignOutboxSchema,
@@ -44,7 +56,8 @@ import {
 } from './schemas/notification-campaign.schema';
 
 /**
- * Campaign composition (admin HTTP) and campaign fan-out (leased outbox drain).
+ * Campaign composition (admin HTTP), campaign fan-out (leased outbox drain),
+ * and the member "GoGoCash updates" feed (`/notifications/updates`).
  *
  * `NotificationModule` is imported for `PushDispatcherService` only — one
  * member per call, from inside a leased batch. The lower-level transports stay
@@ -67,6 +80,8 @@ import {
       },
       { name: CampaignOutbox.name, schema: CampaignOutboxSchema },
       { name: CampaignRecipient.name, schema: CampaignRecipientSchema },
+      { name: CampaignInboxItem.name, schema: CampaignInboxItemSchema },
+      { name: CampaignInboxCursor.name, schema: CampaignInboxCursorSchema },
       { name: User.name, schema: UserSchema },
       { name: UserAdmin.name, schema: UserAdminSchema },
       {
@@ -76,10 +91,19 @@ import {
       { name: PushDevice.name, schema: PushDeviceSchema },
     ]),
   ],
-  controllers: [NotificationCampaignAdminController, AdminEmailsController],
+  controllers: [
+    NotificationCampaignAdminController,
+    AdminEmailsController,
+    // Member feed at /notifications/updates. Same guard trio as the other
+    // member routes: FirebaseAuthGuard, TermsAcceptanceGuard (global module),
+    // RateLimitGuard.
+    CampaignUpdatesController,
+  ],
   providers: [
     NotificationCampaignService,
     AdminEmailsService,
+    // Writes inbox items during fan-out and serves every member read of them.
+    CampaignUpdatesService,
     // Drains `campaign_outbox` on an @Interval. Gated by CRON_ENABLED (which
     // stack owns scheduled work) and NOTIFICATION_CAMPAIGNS_ENABLED (may
     // campaigns send at all). PUSH_ENABLED is per-channel after lease.
@@ -88,6 +112,8 @@ import {
     // controller, so this module must be able to construct them.
     AuthAdminGuard,
     RolesGuard,
+    FirebaseAuthGuard,
+    RateLimitGuard,
     JwtService,
   ],
 })

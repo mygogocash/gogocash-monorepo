@@ -170,4 +170,20 @@ describe("ensureGtagLoaded", () => {
       ),
     ).toEqual(["event", "page_view"]);
   });
+
+  it("names the landing page_view's page without a chat link's record id or raw src", () => {
+    const id = "6512a1b2c3d4e5f6a7b8c9d0";
+    const gtag = vi.fn();
+    vi.stubGlobal("window", {
+      gtag,
+      location: { href: `https://app.gogocash.co/wallet/support?src=%3Cx%3E&context=missing_order:${id}` },
+    });
+    vi.stubGlobal("document", { referrer: "" });
+
+    expect(configureGtagMeasurement("G-TESTPROP")).toBe(true);
+    expect(gtag).toHaveBeenLastCalledWith("event", "page_view", {
+      page_location: "https://app.gogocash.co/wallet/support",
+    });
+    expect(JSON.stringify(gtag.mock.calls)).not.toContain(id);
+  });
 });

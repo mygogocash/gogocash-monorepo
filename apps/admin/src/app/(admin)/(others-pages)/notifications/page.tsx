@@ -11,7 +11,7 @@ import {
 export const metadata: Metadata = {
   title: "Notifications | GoGoCash Admin",
   description:
-    "Compose campaigns, list deliverable member emails, and inspect email routing.",
+    "Compose push, email and in-app update campaigns, list deliverable member emails, and inspect email routing.",
 };
 
 const items: BreadcrumbItem[] = [

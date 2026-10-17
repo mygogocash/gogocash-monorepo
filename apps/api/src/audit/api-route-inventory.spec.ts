@@ -510,15 +510,38 @@ describe('API route inventory', () => {
     // PUT and DELETE /saved/products/{ref} (+1 controller, +4 paths, +6 total,
     // +6 authenticated). Member routes behind Firebase auth, Terms
     // `current_required` and a per-member rate limit.
+    // In-app support chat + "GoGoCash updates" (v2 #2851, ported without the
+    // channel-usage card) add 13 routes on 12 paths (+2 controllers, +12
+    // paths, +13 total, +8 authenticated, +5 role_gated), each named in the
+    // two tests below:
+    //   CampaignUpdatesController (+1 controller) — the member's own
+    //     "GoGoCash updates" feed. GET /notifications/updates, GET .../summary,
+    //     GET .../{campaignId} and POST .../read: FirebaseAuthGuard +
+    //     TermsAcceptanceGuard + RateLimitGuard, the subject from the token and
+    //     never a user id in the route (+4 authenticated).
+    //   POST /admin/notification-campaigns/{id}/approve — `approver` +
+    //     `notification:approve`; the second-admin sign-off (+1 role_gated).
+    //   POST /admin/notification-campaigns/{id}/retract — `support` +
+    //     `notification:manage`, like cancel beside it (+1 role_gated).
+    //   SupportChatController (+1 controller) — the member's own in-app
+    //     support thread. GET /support/chat, GET and POST
+    //     /support/chat/messages (one path) and POST /support/chat/read:
+    //     FirebaseAuthGuard + TermsAcceptanceGuard + RateLimitGuard, keyed on
+    //     the token's user and never a thread or user id in the route
+    //     (+3 paths, +4 authenticated).
+    //   POST /admin/customer-inbox/{threadId}/close, .../read and .../mute —
+    //     `support` + `inbox:manage`, like send beside them (+3 paths,
+    //     +3 role_gated). Mute pauses the member's in-app sends for at most
+    //     30 days (403 SUPPORT_CHAT_PAUSED), market-scoped, audited with ids.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
-      total: 559,
-      controllers: 84,
-      paths: 482,
+      total: 572,
+      controllers: 86,
+      paths: 494,
       public: 89,
-      authenticated: 131,
-      role_gated: 332,
+      authenticated: 139,
+      role_gated: 337,
       partner_scoped: 1,
       internal: 6,
     });
@@ -538,6 +561,78 @@ describe('API route inventory', () => {
         expect.objectContaining({ path: '/telegram-auth/complete' }),
       ]),
     );
+  });
+
+  // In-app "GoGoCash updates" and campaign approve/retract, counted above,
+  // with the guards and roles they must keep.
+  it('classifies the in-app updates and campaign approve/retract routes', () => {
+    const member = [
+      'FirebaseAuthGuard',
+      'TermsAcceptanceGuard',
+      'RateLimitGuard',
+    ];
+    for (const [method, path] of [
+      ['GET', '/notifications/updates'],
+      ['GET', '/notifications/updates/summary'],
+      ['GET', '/notifications/updates/{campaignId}'],
+      ['POST', '/notifications/updates/read'],
+    ] as const) {
+      expect(findRoute(inventory, method, path)).toMatchObject({
+        classification: 'authenticated',
+        guards: member,
+        roles: [],
+      });
+    }
+    expect(
+      findRoute(
+        inventory,
+        'POST',
+        '/admin/notification-campaigns/{id}/approve',
+      ),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['approver'],
+    });
+    expect(
+      findRoute(
+        inventory,
+        'POST',
+        '/admin/notification-campaigns/{id}/retract',
+      ),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['support'],
+    });
+  });
+
+  // In-app support chat member routes and the admin close/read/mute routes,
+  // counted above.
+  it('classifies the in-app support chat member and admin close/read/mute routes', () => {
+    for (const [method, path] of [
+      ['GET', '/support/chat'],
+      ['GET', '/support/chat/messages'],
+      ['POST', '/support/chat/messages'],
+      ['POST', '/support/chat/read'],
+    ] as const) {
+      expect(findRoute(inventory, method, path)).toMatchObject({
+        classification: 'authenticated',
+        guards: ['FirebaseAuthGuard', 'TermsAcceptanceGuard', 'RateLimitGuard'],
+        roles: [],
+      });
+    }
+    for (const path of [
+      '/admin/customer-inbox/{threadId}/close',
+      '/admin/customer-inbox/{threadId}/read',
+      '/admin/customer-inbox/{threadId}/mute',
+    ]) {
+      expect(findRoute(inventory, 'POST', path)).toMatchObject({
+        classification: 'role-gated',
+        guards: ['AuthAdminGuard', 'RolesGuard'],
+        roles: ['support'],
+      });
+    }
   });
 
   it('classifies AdminEmails GET members/catalog/ops-routing as role-gated', () => {

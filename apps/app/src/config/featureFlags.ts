@@ -334,6 +334,29 @@ export function isPushNotificationsEnabled(): boolean {
   );
 }
 
+// ── In-app chat: "GoGoCash updates" feed + support thread ─────────────────
+// Fail-closed like push above (in-app support chat plan, D-16): ONLY the
+// literal "1" turns a surface on, and unset means off, so a build that omits
+// the var ships today's app.
+//
+// `EXPO_PUBLIC_ENABLE_CHAT_HUB` gates the "GoGoCash updates" feed
+// (`/wallet/updates`) and its unread dot. `EXPO_PUBLIC_ENABLE_SUPPORT_CHAT`
+// gates the support thread (`/wallet/support`) and its Profile row. In the
+// design mix each also needs its piece (`updatesHub` / `supportChat`), its
+// per-market chrome slot (`feature.chat` / `feature.support_chat`) and the API
+// flag, so the build flag is a ceiling, never the only switch.
+export function resolveChatFlagEnabled(value: string | undefined): boolean {
+  return value === "1";
+}
+
+export function isChatHubEnabled(): boolean {
+  return resolveChatFlagEnabled(process.env.EXPO_PUBLIC_ENABLE_CHAT_HUB);
+}
+
+export function isSupportChatEnabled(): boolean {
+  return resolveChatFlagEnabled(process.env.EXPO_PUBLIC_ENABLE_SUPPORT_CHAT);
+}
+
 // ── iOS Live Activity (click-out session card) ──────────────────────────────
 // Fail-closed like push notifications above, INVERTING this file's default-ON
 // contract, for three compounding reasons:

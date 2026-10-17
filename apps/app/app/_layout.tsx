@@ -111,6 +111,8 @@ startImageDownloadDeterrent();
 // above lands a secret on a real route as a query param — LINE returns OAuth
 // `code`/`state` to `/`, Telegram carries signed `tgWebAppData`, invite links carry
 // `referral_id` (a user id) — so none of them may reach the metrics pipeline.
+// Support chat links carry `context` (a claim or withdrawal id) and `src` (a
+// raw entry string until the screen maps it; in-app support chat plan §15).
 // Listing a key that never appears on a route costs nothing, so the list is
 // deliberately generous.
 Observe.configure({
@@ -127,12 +129,14 @@ Observe.configure({
         "access_token",
         "callbackUrl",
         "code",
+        "context",
         "email",
         "id_token",
         "liff.state",
         "phone",
         "referral_id",
         "refresh_token",
+        "src",
         "state",
         "tgWebAppData",
         "token",
