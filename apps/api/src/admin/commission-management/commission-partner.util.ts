@@ -11,27 +11,6 @@ type CommissionRow = Record<string, unknown> | string | number | null;
 // the build on an export nothing imports.
 const APP_LINK_ORIGIN = 'https://app.gogocash.co';
 
-/** Same 30% fallback as admin `DEFAULT_PLATFORM_FEE_PERCENT` / bulk attach. */
-export const DEFAULT_APP_DEEPLINK_FEE_PERCENT = 30;
-
-const round2 = (n: number): number => Math.round(n * 100) / 100;
-
-function netFactorForFee(feePercent: number): number {
-  const fee =
-    Number.isFinite(feePercent) && feePercent >= 0 && feePercent < 100
-      ? feePercent
-      : DEFAULT_APP_DEEPLINK_FEE_PERCENT;
-  return 1 - fee / 100;
-}
-
-/** net commission_store → raw partner % for `bestRate=` (mirrors admin reversePlatformFee). */
-export function reversePlatformFeeForDeeplink(
-  net: number,
-  feePercent: number = DEFAULT_APP_DEEPLINK_FEE_PERCENT,
-): number {
-  return round2(net / netFactorForFee(feePercent));
-}
-
 function parseCommissionPercentString(value: unknown): number | null {
   if (value == null) return null;
   const str = typeof value === 'string' ? value : String(value);
@@ -64,30 +43,6 @@ export function bestPercentFromPartnerRates(
   return max;
 }
 
-/**
- * Raw partner % for `app_deeplink` `bestRate=`.
- *
- * Prefer the operator-set `commission_store` (reversed through the platform fee)
- * over persisted partner-feed `commissions[]`. A cashback form edit must not be
- * shadowed by a stale Min/Max feed row (Airalo: store 21% → raw 30%, feed Max 14%).
- * Fall back to `commissions[]` only when no store rate is set.
- */
-export function resolveAppDeeplinkBestRatePercent(input: {
-  commissions?: CommissionRow[] | null;
-  commissionStore?: number | null;
-  feePercent?: number;
-}): number {
-  const store = Number(input.commissionStore);
-  if (Number.isFinite(store) && store > 0) {
-    return reversePlatformFeeForDeeplink(
-      store,
-      input.feePercent ?? DEFAULT_APP_DEEPLINK_FEE_PERCENT,
-    );
-  }
-  const fromPartner = bestPercentFromPartnerRates(input.commissions ?? []);
-  return fromPartner > 0 ? round2(fromPartner) : 0;
-}
-
 export function formatPartnerRateLabels(
   commissions: CommissionRow[],
 ): string[] {
@@ -110,10 +65,9 @@ export function buildSuggestedAppDeeplink(input: {
   offerId: string;
   lookupValue: string;
   currency: string;
-  commissions: CommissionRow[];
+  commissions?: CommissionRow[];
   commissionStore?: number | null;
   affiliateNetworkId: string;
-  bestRatePercent: number;
   /**
    * Selected advertiser line (e.g. `shopee_cps_new`), emitted as `store=`.
    * `global` is the sentinel for "no specific line" and is omitted, matching
@@ -132,9 +86,12 @@ export function buildSuggestedAppDeeplink(input: {
   // Keyed on `_id`, not `lookup_value`: the latter is operator-supplied and
   // production holds offers whose value is the tracking model (`cps`), which
   // collapsed every CPS offer onto one URL.
+  //
+  // No `bestRate=` — the customer app never reads it from the URL; cashback
+  // display uses `commission_store`. Existing stored links that still carry
+  // bestRate are left alone (harmless).
   const safeOfferId = encodeURIComponent(input.offerId);
   const params = new URLSearchParams();
-  params.set('bestRate', String(input.bestRatePercent));
   params.set('currency', input.currency || 'THB');
   params.set('affNetwork', input.affiliateNetworkId.trim() || 'involve_asia');
   const storeId = (input.deeplinkStoreId ?? '').trim();

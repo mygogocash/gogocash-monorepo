@@ -211,8 +211,7 @@ describe('AdminService', () => {
     };
     feeRateModel = jest.fn() as any;
     feeRateModel.find = jest.fn();
-    // Default Fee Structure for app_deeplink bestRate reverse (30% → raw from store).
-    feeRateModel.findOne = jest.fn().mockReturnValue(makeQuery({ system: 30 }));
+    feeRateModel.findOne = jest.fn();
     feeRateModel.findOneAndUpdate = jest.fn();
     offerModel = {
       find: jest.fn(),
@@ -3807,18 +3806,18 @@ describe('AdminService', () => {
       // dead on both counts (unclaimed host, no such route). Regenerating on
       // save is what migrates it to the pair the app actually serves, so this
       // asserts the new URL against a deliberately stale fixture.
-      // bestRate is raw partner %: reverse(commission_store 2.8, fee 30%) → 4.
+      // No bestRate= — the customer app never reads it from the URL.
       expect(persisted.app_deeplink).toBe(
-        `https://app.gogocash.co/shop/${offerId}?bestRate=4&currency=THB&affNetwork=involve_asia`,
+        `https://app.gogocash.co/shop/${offerId}?currency=THB&affNetwork=involve_asia`,
       );
+      expect(persisted.app_deeplink).not.toContain('bestRate=');
       expect(persisted.app_deeplink).not.toContain('store=');
       expect(persisted.app_deeplink).not.toContain('gogocash.app/open');
     });
 
-    // Airalo-class: cashback sets commission_store while commissions[] still
-    // holds the old partner-feed Min/Max. bestRate must follow the store
-    // (reversed through fee), and cashback save must rewrite app_deeplink.
-    it('updateOffer > given cashback commission_store with stale feed commissions > regenerates bestRate from store', async () => {
+    // Cashback-only saves must not rewrite a hand-set app_deeplink.
+    it('updateOffer > given cashback commission_store only > leaves app_deeplink untouched', async () => {
+      const handSet = `https://app.gogocash.co/shop/${offerId}?bestRate=14&currency=USD&affNetwork=impact`;
       offerModel.findById.mockReturnValue(
         makeQuery({
           _id: offerId,
@@ -3829,7 +3828,7 @@ describe('AdminService', () => {
           tracking_link: 'https://airalo.pxf.io/c/6999675/1268485/15608',
           affiliate_network_id: 'impact',
           deeplink_store_id: 'global',
-          app_deeplink: `https://app.gogocash.co/shop/${offerId}?bestRate=14&currency=USD&affNetwork=impact`,
+          app_deeplink: handSet,
         }),
       );
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
@@ -3840,10 +3839,7 @@ describe('AdminService', () => {
 
       const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
       expect(persisted.commission_store).toBe(21);
-      // reverse(21, 30%) → 30 raw — not the stale feed Max 14.
-      expect(persisted.app_deeplink).toBe(
-        `https://app.gogocash.co/shop/${offerId}?bestRate=30&currency=USD&affNetwork=impact`,
-      );
+      expect(persisted.app_deeplink).toBeUndefined();
     });
 
     it('updateOffer > given a javascript: tracking link > rejects the update', async () => {

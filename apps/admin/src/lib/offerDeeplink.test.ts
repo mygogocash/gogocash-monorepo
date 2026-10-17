@@ -4,7 +4,6 @@ import {
   buildSuggestedAppDeeplink,
   formatOfferCashbackLabel,
   formatPartnerRatesMinMax,
-  resolveAppDeeplinkBestRatePercent,
   resolveTopBrandCashbackLabel,
 } from "./offerDeeplink";
 
@@ -24,18 +23,18 @@ describe("buildSuggestedAppDeeplink", () => {
     commission_store: 5,
   } as Parameters<typeof buildSuggestedAppDeeplink>[0];
 
-  it("given an offer > builds an app.gogocash.co shop URL the app actually serves", () => {
-    // bestRate is raw: reverse(commission_store 5, fee 30%) → ≈7.14
+  it("given an offer > builds an app.gogocash.co shop URL without bestRate", () => {
     const url = buildSuggestedAppDeeplink(offer, "involve_asia", 5, "global");
 
     expect(url).toBe(
-      "https://app.gogocash.co/shop/695f3063bff67c7fc8e5c74a?bestRate=7.14&currency=USD&affNetwork=involve_asia",
+      "https://app.gogocash.co/shop/695f3063bff67c7fc8e5c74a?currency=USD&affNetwork=involve_asia",
     );
     expect(url).not.toContain("gogocash.app");
     expect(url).not.toContain("/open/offer/");
+    expect(url).not.toContain("bestRate=");
   });
 
-  it("given stale feed Max and updated store > prefers reverse(store) for bestRate", () => {
+  it("given feed commissions and store > still omits bestRate", () => {
     const url = buildSuggestedAppDeeplink(
       {
         ...offer,
@@ -45,10 +44,10 @@ describe("buildSuggestedAppDeeplink", () => {
       "impact",
       21,
       "global",
-      30,
     );
-    expect(url).toContain("bestRate=30");
+    expect(url).not.toContain("bestRate=");
     expect(url).toContain("affNetwork=impact");
+    expect(url).toContain("currency=USD");
   });
 
   // Production holds offers whose operator-supplied `lookup_value` is the
@@ -75,17 +74,6 @@ describe("buildSuggestedAppDeeplink", () => {
     expect(
       buildSuggestedAppDeeplink(offer, "involve_asia", 5, "shopee_cps"),
     ).toContain("&store=shopee_cps");
-  });
-});
-
-describe("resolveAppDeeplinkBestRatePercent", () => {
-  it("falls back to commissions when store is unset", () => {
-    expect(
-      resolveAppDeeplinkBestRatePercent({
-        commissions: [{ Commission: "7%" }, { Commission: "14%" }],
-        commissionStore: null,
-      }),
-    ).toBe(14);
   });
 });
 

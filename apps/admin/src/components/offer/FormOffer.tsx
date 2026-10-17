@@ -460,14 +460,12 @@ const FormOffer = ({
       nw,
       form.commission_store,
       form.deeplink_store_id,
-      feePercent,
     );
   }, [
     offer,
     form.affiliate_network_id,
     form.commission_store,
     form.deeplink_store_id,
-    feePercent,
   ]);
 
   const affiliateSelectOptions = useMemo<IdLabelOption[]>(

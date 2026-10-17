@@ -185,11 +185,7 @@ import {
 } from 'src/offer/safe-tracking-link';
 import { isOfferCoverMediaRef } from 'src/offer/offer-logo.util';
 import type { CompetitorRate } from 'src/offer/competitor-rates';
-import {
-  buildSuggestedAppDeeplink,
-  DEFAULT_APP_DEEPLINK_FEE_PERCENT,
-  resolveAppDeeplinkBestRatePercent,
-} from './commission-management/commission-partner.util';
+import { buildSuggestedAppDeeplink } from './commission-management/commission-partner.util';
 
 type AdminOfferUpdateData = {
   logo_desktop?: Express.Multer.File;
@@ -2217,9 +2213,9 @@ export class AdminService {
 
   /**
    * #1203 — when Info from partner touches tracking_link / network / store,
-   * or cashback touches commission_store, rewrite `app_deeplink` with the shared
-   * generator so the read-only GoGoCash app link cannot stay stuck on a stale
-   * saved URL (including a stale `bestRate=` from partner-feed Min/Max).
+   * rewrite `app_deeplink` with the shared generator so the read-only GoGoCash
+   * app link cannot stay stuck on a stale saved URL. Cashback-only saves do
+   * not regenerate — hand-set links must not be overwritten.
    */
   private partnerInfoAppDeeplinkPatch(
     offer: {
@@ -2232,14 +2228,12 @@ export class AdminService {
       deeplink_store_id?: string | null;
     },
     updateData: AdminOfferUpdateData,
-    feePercent: number = DEFAULT_APP_DEEPLINK_FEE_PERCENT,
   ): { app_deeplink: string } | Record<string, never> {
-    const touchingPartnerOrCashback =
+    const touchingPartnerInfo =
       updateData.tracking_link !== undefined ||
       updateData.affiliate_network_id !== undefined ||
-      updateData.deeplink_store_id !== undefined ||
-      updateData.commission_store !== undefined;
-    if (!touchingPartnerOrCashback) return {};
+      updateData.deeplink_store_id !== undefined;
+    if (!touchingPartnerInfo) return {};
 
     const affiliateNetworkId =
       (updateData.affiliate_network_id ?? offer.affiliate_network_id ?? '')
@@ -2254,11 +2248,6 @@ export class AdminService {
     const commissions = (
       Array.isArray(offer.commissions) ? offer.commissions : []
     ) as Array<Record<string, unknown> | string | number | null>;
-    const bestRatePercent = resolveAppDeeplinkBestRatePercent({
-      commissions,
-      commissionStore: Number(commissionStore) || 0,
-      feePercent,
-    });
     const lookupValue =
       typeof updateData.lookup_value === 'string'
         ? updateData.lookup_value.trim() || offer.lookup_value
@@ -2272,23 +2261,9 @@ export class AdminService {
         commissions,
         commissionStore: Number(commissionStore) || 0,
         affiliateNetworkId,
-        bestRatePercent,
         deeplinkStoreId,
       }),
     };
-  }
-
-  private async platformFeePercentForDeeplink(): Promise<number> {
-    const fee = await this.feeRateModel
-      .findOne()
-      .select('system')
-      .lean()
-      .exec();
-    const system = Number(fee?.system);
-    if (Number.isFinite(system) && system >= 0 && system < 100) {
-      return system;
-    }
-    return DEFAULT_APP_DEEPLINK_FEE_PERCENT;
   }
 
   private async updateOfferLegacy(
@@ -2321,7 +2296,6 @@ export class AdminService {
     // preview_url is a routing authority, so leaving it behind let the mint
     // authorize a stale destination while the operator's edit appeared to stick.
     const linkFields = resolveAdminOfferLinkFields(offer, updateData);
-    const feePercent = await this.platformFeePercentForDeeplink();
     const nextLogoDesktop = logoAsset ?? offer.logo_desktop;
     const nextLogoMobile = logoAsset ?? offer.logo_mobile;
     const nextBanner = bannerAsset ?? offer.banner;
@@ -2372,7 +2346,7 @@ export class AdminService {
           ...(updateData.deeplink_store_id !== undefined
             ? { deeplink_store_id: updateData.deeplink_store_id }
             : {}),
-          ...this.partnerInfoAppDeeplinkPatch(offer, updateData, feePercent),
+          ...this.partnerInfoAppDeeplinkPatch(offer, updateData),
           // Partial updates (brand info, T&C, …) must not wipe product rows.
           ...(updateData.product_type !== undefined
             ? {
@@ -2466,7 +2440,6 @@ export class AdminService {
     // cannot drift again. This is the drift that produced the bug: tracking_link
     // was moved in both builders, preview_url in neither.
     const linkFields = resolveAdminOfferLinkFields(offer, updateData);
-    const feePercent = await this.platformFeePercentForDeeplink();
     const buildUpdateDocument = () => {
       const nextLogoDesktop = logoAsset ?? offer.logo_desktop;
       const nextLogoMobile = logoAsset ?? offer.logo_mobile;
@@ -2518,7 +2491,7 @@ export class AdminService {
         ...(updateData.deeplink_store_id !== undefined
           ? { deeplink_store_id: updateData.deeplink_store_id }
           : {}),
-        ...this.partnerInfoAppDeeplinkPatch(offer, updateData, feePercent),
+        ...this.partnerInfoAppDeeplinkPatch(offer, updateData),
         ...(updateData.product_type !== undefined
           ? {
               product_type: coerceProductTypeForPersist(
