@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { secureRandomUUID } from "@mobile/security/secureRandomId";
 import { Link, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   Platform,
   Pressable,
@@ -105,6 +105,7 @@ import {
   normalizeDigitPayoutAccountInput,
   parseBilingualAccountName,
   PayoutAccountValidationError,
+  type PayoutMethod,
 } from "@mobile/withdraw/payoutMethodModel";
 import {
   PAYOUT_ACCOUNT_NUMBER_MAX_DIGITS,
@@ -118,11 +119,24 @@ import {
 } from "@mobile/withdraw/withdrawWalletGate";
 import { resolveWithdrawAmountProblem } from "@mobile/withdraw/withdrawAmountProblem";
 import {
+  MCB_WITHDRAW_MIN_AVAILABLE_GGC_THB,
   resolveMyCashbackInclusionAmount,
   resolveMyCashbackInclusionBlocker,
   resolveWithdrawReceiveTotalTHB,
 } from "@mobile/withdraw/mycashbackWithdrawInclusion";
 import { WalletSkeleton } from "@mobile/components/Skeleton";
+import { isDesignMixOn } from "@mobile/design/designMix";
+import { GUIDE_TOAST_COPY } from "@mobile/design/guide/guideToastCopy";
+import { ToastContext } from "@mobile/hooks/useToast";
+import { MethodGuide } from "@mobile/screens/guide/method/MethodGuide";
+import { NewMemberPayoutSaved } from "@mobile/screens/guide/newMember/NewMemberPayoutSaved";
+import { NEW_MEMBER_SOURCE } from "@mobile/screens/guide/newMember/newMemberModel";
+import { WithdrawGuide } from "@mobile/screens/guide/withdraw/WithdrawGuide";
+import {
+  withdrawConfirmationId,
+  withdrawGuideMethods,
+  type WithdrawGuideReceipt,
+} from "@mobile/screens/guide/withdraw/withdrawGuideModel";
 
 export { resolveWithdrawFeeAndMin } from "@mobile/withdraw/resolveWithdrawFeeAndMin";
 export {
@@ -256,6 +270,9 @@ export function shouldStackWithdrawMyCashbackToggle(width: number): boolean {
 
 const WITHDRAW_WALLET_FIXTURE_NET_AMOUNT_THB = 3180.24;
 const WITHDRAW_METHOD_DUPLICATE_CODE = "WITHDRAW_METHOD_DUPLICATE";
+// Design B uses a handed-over coupon on its own; the pause lets "500" finish
+// typing before the server is asked about "5" or "50".
+const ARRIVED_COUPON_DELAY_MS = 400;
 /*
  * UX-14-AC04 — accept-then-timeout copy. The request may have reached the
  * server, so this must read as uncertainty, never as a refusal: retry reuses
@@ -486,6 +503,8 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   const tc = useCopy();
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  // Optional like useDailyCheckin: the app always has a ToastProvider, a bare render may not.
+  const toast = useContext(ToastContext);
   /**
    * Return the member to the screen they arrived from.
    *
@@ -555,10 +574,21 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     ? "bank"
     : (payoutMethodTabs[0] ?? "bank");
   const { methods, saveMethod, findMethodById } = usePayoutMethods();
-  const { id: editMethodId, coupon: couponQuery } = useLocalSearchParams<{
+  const {
+    id: editMethodId,
+    coupon: couponQuery,
+    from: openedFrom,
+  } = useLocalSearchParams<{
     coupon?: string | string[];
+    from?: string | string[];
     id?: string;
   }>();
+  // Local design mix: opened from the new-member page, a save offers "Go to Home" once.
+  const fromNewMember =
+    mode === "methodCreate" &&
+    isDesignMixOn("guideNewMember") &&
+    openedFrom === NEW_MEMBER_SOURCE;
+  const [newMemberSaved, setNewMemberSaved] = useState(false);
   const editMethod = editMethodId ? findMethodById(editMethodId) : undefined;
   const isEditingMethod = Boolean(editMethod);
 
@@ -589,10 +619,15 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   /** #1159 — opt-in; default OFF so MCB is never invisible. */
   const [includeMyCashback, setIncludeMyCashback] = useState(false);
   const couponApplyGenerationRef = useRef(0);
+  // The code the coupon page handed over, upper-cased.
+  const [arrivedCouponCode, setArrivedCouponCode] = useState(
+    () => firstSearchParam(couponQuery).trim().toUpperCase() || null,
+  );
   useEffect(() => {
     const next = firstSearchParam(couponQuery);
     if (!next) return;
     setCouponInput((current) => (current.trim() ? current : next));
+    setArrivedCouponCode(next.trim().toUpperCase());
   }, [couponQuery]);
   const withdrawCommandRef = useRef<{
     effectFingerprint: string;
@@ -631,6 +666,23 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   const knownBalance = balance ?? 0;
   const knownBalanceUsd = balanceUsd ?? 0;
   const isMiniPayWithdraw = withdrawMethod === "minipay_manual";
+  // Local design mix: Withdraw design B on a phone (owner approved 2026-10-14).
+  // MiniPay and the crypto-only markets keep today's page: the drawing has
+  // neither of them.
+  const guideWithdraw =
+    mode === "withdraw" &&
+    !isDesktop &&
+    isDesignMixOn("guideWithdraw") &&
+    !minipayRuntime &&
+    defaultPayoutTab !== "crypto";
+  // Design B has no MyCashback switch: whatever is available is added
+  // automatically (owner, 2026-10-14). Everyone else keeps today's opt-in.
+  const includeMyCashbackNow = guideWithdraw
+    ? (linkedMyCashbackTHB ?? 0) > 0
+    : includeMyCashback;
+  const [guideReceipt, setGuideReceipt] = useState<WithdrawGuideReceipt | null>(
+    null,
+  );
 
   const { fee: withdrawFee, min: minWithdraw } = useMemo(
     () =>
@@ -776,22 +828,27 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   // Web: track which editable input has focus so we can swap its wrapper border to brand green
   // (and suppress the orange OS-accent UA outline). Keyed per field since several inputs coexist.
   const [focusedField, setFocusedField] = useState<string | null>(null);
-  const selectedMethod = methods.find((m) => m.id === selectedMethodId);
+  // Design B pays only to the methods it lists, so a hidden one is never picked.
+  const payableMethods = useMemo(
+    () => (guideWithdraw ? withdrawGuideMethods(methods) : methods),
+    [guideWithdraw, methods],
+  );
+  const selectedMethod = payableMethods.find((m) => m.id === selectedMethodId);
 
   useEffect(() => {
     if (
       selectedMethodId &&
-      methods.some((method) => method.id === selectedMethodId)
+      payableMethods.some((method) => method.id === selectedMethodId)
     ) {
       return;
     }
     const defaultMethodId =
-      methods.find((method) => method.isDefault)?.id ?? "";
+      payableMethods.find((method) => method.isDefault)?.id ?? "";
     setSelectedMethodId(defaultMethodId);
     if (defaultMethodId) {
       clearWithdrawMethodValidation();
     }
-  }, [clearWithdrawMethodValidation, methods, selectedMethodId]);
+  }, [clearWithdrawMethodValidation, payableMethods, selectedMethodId]);
   // "You will receive" = entered amount minus the flat withdraw fee (never negative).
   // null when no valid positive amount is entered yet, so the row reads "—" instead of a
   // misleading "0.00 THB" on the empty form.
@@ -830,12 +887,12 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   const myCashbackIncludedTHB = resolveMyCashbackInclusionAmount(
     Number.isNaN(parsedWithdrawAmount) ? 0 : parsedWithdrawAmount,
     linkedMyCashbackTHB,
-    includeMyCashback && !isMiniPayWithdraw,
+    includeMyCashbackNow && !isMiniPayWithdraw,
     knownBalance,
     ggcWithdrawFeeForMcbGate,
   );
   const myCashbackInclusionBlocker =
-    includeMyCashback && !isMiniPayWithdraw
+    includeMyCashbackNow && !isMiniPayWithdraw
       ? resolveMyCashbackInclusionBlocker({
           gogocashWithdrawAmount: Number.isNaN(parsedWithdrawAmount)
             ? 0
@@ -904,6 +961,10 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
 
   const handleSaveMethod = () => {
     const errs: string[] = [];
+    // Design B names its boxes "Account name (Thai/English)" (owner,
+    // 2026-10-14), so its messages say the same; today's page (and today's
+    // desktop form, which the mix never replaces) keeps its words.
+    const guideForm = !isDesktop && isDesignMixOn("guideMethod");
     let accountErrorType: string | null = null;
     methodSaveAttemptRef.current += 1;
     setSuccessMsg("");
@@ -919,9 +980,18 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
         errs.push(tc("Account number must contain digits only."));
         accountErrorType = "invalid_format";
       }
-      if (!ppThaiName.trim()) errs.push(tc("Thai owner name is required."));
+      if (!ppThaiName.trim())
+        errs.push(
+          guideForm
+            ? tc("Thai account name is required.")
+            : tc("Thai owner name is required."),
+        );
       if (!ppEnglishName.trim())
-        errs.push(tc("English owner name is required."));
+        errs.push(
+          guideForm
+            ? tc("English account name is required.")
+            : tc("English owner name is required."),
+        );
 
       // Shape rules come from @gogocash/contracts so the client cannot accept
       // what the API rejects. The previous `length < 9` phone rule accepted a
@@ -973,9 +1043,18 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
         errs.push(tc("Account number must be 4-20 digits."));
         accountErrorType = "invalid_length";
       }
-      if (!bankAccountName.trim()) errs.push(tc("Account name is required."));
+      if (!bankAccountName.trim())
+        errs.push(
+          guideForm
+            ? tc("Thai account name is required.")
+            : tc("Account name is required."),
+        );
       if (!bankEnglishName.trim())
-        errs.push(tc("English owner name is required."));
+        errs.push(
+          guideForm
+            ? tc("English account name is required.")
+            : tc("English owner name is required."),
+        );
 
       if (errs.length === 0) {
         draft = {
@@ -1064,13 +1143,18 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
             );
           }
         }
-        setSuccessMsg(
-          tc(
-            isEditingMethod
-              ? "Payout method updated successfully!"
-              : "Payout method saved successfully!",
-          ),
-        );
+        // Design B's page (owner "go 2", 2026-10-16): the pop-up says it is saved and the
+        // list opens at once, instead of a green line on the form for a second.
+        const savedByPopUp = guideForm && !fromNewMember;
+        if (!savedByPopUp) {
+          setSuccessMsg(
+            tc(
+              isEditingMethod
+                ? "Payout method updated successfully!"
+                : "Payout method saved successfully!",
+            ),
+          );
+        }
         setErrors([]);
 
         setPpCode("");
@@ -1082,9 +1166,16 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
         setBankEnglishName("");
         setCryptoAddress("");
 
-        setTimeout(() => {
+        if (fromNewMember) {
+          setNewMemberSaved(true);
+        } else if (savedByPopUp) {
+          toast?.show(tc(GUIDE_TOAST_COPY.methodSaved));
           router.push("/method");
-        }, 1000);
+        } else {
+          setTimeout(() => {
+            router.push("/method");
+          }, 1000);
+        }
       } catch (error) {
         haptics.error();
         const isDuplicateMethod = isDuplicateWithdrawMethodError(error);
@@ -1279,10 +1370,35 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     }
     setAppliedCouponCode(null);
     setAppliedFeePreview(null);
-    setCouponError(tc("Amount changed — re-apply your coupon code."));
+    // Design B re-uses a handed-over code on its own (below), so nothing to ask.
+    setCouponError(
+      guideWithdraw && appliedCouponCode.toUpperCase() === arrivedCouponCode
+        ? null
+        : tc("Amount changed — re-apply your coupon code."),
+    );
   }, [withdrawAmount]); // eslint-disable-line react-hooks/exhaustive-deps -- intentional: only amount edits clear coupon
 
-  const handleWithdraw = () => {
+  // Design B (owner, 2026-10-14): a code handed over by the coupon page uses
+  // itself once the amount is one the page accepts, and again after each
+  // amount change. A code the member typed still waits for Apply.
+  const arrivedCouponReady =
+    guideWithdraw &&
+    arrivedCouponCode !== null &&
+    couponInput.trim().toUpperCase() === arrivedCouponCode &&
+    localFeePreview !== null &&
+    appliedCouponCode === null;
+  useEffect(() => {
+    if (!arrivedCouponReady) return;
+    const timer = setTimeout(handleApplyCoupon, ARRIVED_COUPON_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [arrivedCouponReady, withdrawAmount]); // eslint-disable-line react-hooks/exhaustive-deps -- handleApplyCoupon is rebuilt each render; a failed try must not re-arm itself
+
+  /**
+   * The checks a Withdraw tap runs before anything is sent: refusals buzz,
+   * report and show their message exactly as before. Design B's "Next" runs
+   * the same checks before its check sheet.
+   */
+  const checkWithdrawAttempt = () => {
     const miniPayAddress = miniPayWithdrawAddress.trim();
     const miniPayReady =
       isMiniPayWithdraw && /^0x[a-fA-F0-9]{40}$/i.test(miniPayAddress);
@@ -1333,8 +1449,26 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
             .replace("{min}", minLabel),
         ]);
       }
-      return;
     }
+    return { decision, miniPayAddress };
+  };
+
+  // What design B's "request sent" page shows, taken when the server (or a
+  // fixtures build, with no id) accepts the withdrawal.
+  const recordGuideReceipt = (amount: number, method: PayoutMethod, id: string | null) =>
+    setGuideReceipt({
+      amount,
+      at: Date.now(),
+      fee: displayFee,
+      id,
+      method,
+      myCashback: includeMyCashbackNow ? myCashbackIncludedTHB : 0,
+      receive: youWillReceive,
+    });
+
+  const handleWithdraw = () => {
+    const { decision, miniPayAddress } = checkWithdrawAttempt();
+    if (!decision.ok) return;
     if (!isMiniPayWithdraw && !selectedMethod) {
       return;
     }
@@ -1468,7 +1602,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
             amount: decision.amount,
             bankName: selectedMethod.bankName.trim(),
             couponCode: appliedCouponCode ?? null,
-            includeMyCashback: includeMyCashback && myCashbackIncludedTHB > 0,
+            includeMyCashback: includeMyCashbackNow && myCashbackIncludedTHB > 0,
           });
           const effectFingerprint = fingerprintWithdrawEffect(effect);
           const persistedCommand = await readPendingWithdrawCommand(
@@ -1522,7 +1656,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
               amountNet: decision.amount,
               bankName: selectedMethod.bankName,
               couponCode: appliedCouponCode ?? undefined,
-              includeMyCashback: includeMyCashback && myCashbackIncludedTHB > 0,
+              includeMyCashback: includeMyCashbackNow && myCashbackIncludedTHB > 0,
             },
             idempotencyKey,
             integrity.headers,
@@ -1560,6 +1694,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
               .replace("{amount}", decision.amount.toFixed(2))
               .replace("{bank}", selectedMethod.bankName),
           );
+          recordGuideReceipt(decision.amount, selectedMethod, withdrawConfirmationId(confirmation));
         } catch (error) {
           // #1351: our stored idempotency key is bound to a withdrawal the
           // server has already settled, so it can never be replayed again. Drop
@@ -1673,6 +1808,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
         .replace("{amount}", decision.amount.toFixed(2))
         .replace("{bank}", selectedMethod.bankName),
     );
+    recordGuideReceipt(decision.amount, selectedMethod, null);
   };
 
   // Withdraw renders inside the desktop profile shell so it appears as a "My Wallet"
@@ -1680,6 +1816,63 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   // SubPage(showSubMenu) wrapper). Other money-action modes keep the standalone
   // phone-frame + keyboard-aware scroll.
   if (mode === "withdraw") {
+    // Design B keeps its "request sent" page even if the wallet refetch after
+    // the withdrawal fails; before that, loading and errors keep today's frame.
+    if (guideWithdraw && (guideReceipt || !blockWithdrawForm)) {
+      return (
+        <WithdrawGuide
+          amount={withdrawAmount}
+          amountProblem={withdrawAmountProblem}
+          available={displayBalance}
+          baseFee={withdrawFee}
+          coupon={{
+            applied: appliedCouponCode,
+            applying: couponApplying,
+            discount: displayDiscount,
+            error: couponError,
+            input: couponInput,
+            onApply: handleApplyCoupon,
+            onChange: (value) => {
+              setCouponInput(value);
+              if (couponError) setCouponError(null);
+            },
+            onRemove: handleRemoveCoupon,
+          }}
+          errors={errors}
+          fee={displayFee}
+          hasMyCashback={(linkedMyCashbackTHB ?? 0) > 0}
+          mcbFloor={MCB_WITHDRAW_MIN_AVAILABLE_GGC_THB}
+          methods={methods}
+          minimum={effectiveMinWithdraw}
+          myCashback={myCashbackIncludedTHB}
+          onAddMethod={() => router.push("/method/create" as never)}
+          onBack={goBackToOrigin}
+          onBackToWallet={() => router.replace("/wallet" as never)}
+          onChangeAmount={setWithdrawAmount}
+          onConfirm={handleWithdraw}
+          onHistory={() =>
+            router.replace({
+              params: { tab: "withdraw" },
+              pathname: "/wallet/transactions",
+            } as never)
+          }
+          onManageMethods={() => router.push("/method" as never)}
+          onNext={() => {
+            const accepted = checkWithdrawAttempt().decision.ok;
+            if (accepted) setErrors([]);
+            return accepted;
+          }}
+          onSelectMethod={(methodId) => {
+            setSelectedMethodId(methodId);
+            clearWithdrawMethodValidation();
+          }}
+          receipt={guideReceipt}
+          receive={youWillReceive}
+          selectedMethodId={selectedMethodId}
+          withdrawing={withdrawing}
+        />
+      );
+    }
     if (blockWithdrawForm) {
       const blockedBody = (
         <View style={styles.sectionWrap}>
@@ -2307,6 +2500,13 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     );
   }
 
+  const newMemberSavedSheet = fromNewMember ? (
+    <NewMemberPayoutSaved
+      onHome={() => router.replace("/" as never)}
+      visible={newMemberSaved}
+    />
+  ) : null;
+
   const moneyActionBlocks = (
     <>
       {/* 1. LIST PAYMENT METHODS */}
@@ -2918,6 +3118,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
           <Text style={styles.secondaryActionText}>{tc("Back to wallet")}</Text>
         </Pressable>
       )}
+      {newMemberSavedSheet}
     </>
   );
 
@@ -2933,6 +3134,58 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
       >
         <View style={styles.methodCreateDesktopWrap}>{moneyActionBlocks}</View>
       </AccountPageShell>
+    );
+  }
+
+  // Local design mix (owner picked B, 2026-10-09): choose the kind, then fill
+  // it; the bank comes from a list. Same state, rules and save as below.
+  if (mode === "methodCreate" && isDesignMixOn("guideMethod")) {
+    const defaultOf = {
+      bank: [bankIsDefault, () => setBankIsDefault(!bankIsDefault)],
+      promptpay: [ppIsDefault, () => setPpIsDefault(!ppIsDefault)],
+      crypto: [cryptoIsDefault, () => setCryptoIsDefault(!cryptoIsDefault)],
+    } as const;
+    const [isDefault, onToggleDefault] = defaultOf[createTab];
+    return (
+      <MethodGuide
+        bank={{
+          name: bankName,
+          onPickBank: setBankName,
+          accountNo: bankAccountNo,
+          onAccountNo: (value) =>
+            setBankAccountNo(normalizeDigitPayoutAccountInput(value)),
+          ownerTh: bankAccountName,
+          onOwnerTh: setBankAccountName,
+          ownerEn: bankEnglishName,
+          onOwnerEn: setBankEnglishName,
+        }}
+        canSave={hasPayoutChanges}
+        crypto={{ address: cryptoAddress, onAddress: setCryptoAddress }}
+        editing={isEditingMethod}
+        errors={errors}
+        footer={newMemberSavedSheet}
+        isDefault={isDefault}
+        kind={createTab}
+        kinds={payoutMethodTabs}
+        onChooseKind={(tab) => {
+          setCreateTab(tab);
+          setErrors([]);
+        }}
+        onLeave={goBackToOrigin}
+        onSave={handleSaveMethod}
+        onToggleDefault={onToggleDefault}
+        promptpay={{
+          idType: ppIdType,
+          onIdType: setPpIdType,
+          code: ppCode,
+          onCode: (value) => setPpCode(normalizeDigitPayoutAccountInput(value)),
+          ownerTh: ppThaiName,
+          onOwnerTh: setPpThaiName,
+          ownerEn: ppEnglishName,
+          onOwnerEn: setPpEnglishName,
+        }}
+        successText={successMsg}
+      />
     );
   }
 

@@ -91,13 +91,23 @@ export function isMyCashbackLinkFlowAvailable(
  *
  * Live new users skip the retired link intro and continue to payment setup.
  * Fixture-only demos retain the link intro.
+ *
+ * `welcomeV2` (the name GoGoCash 2.0 gave it): a new account lands on
+ * `/welcome` instead. Only the design mix's new-member page (`guideNewMember`)
+ * sets it here; payout setup is offered there as optional. A callback (the
+ * member's own intent, e.g. a Shop now) is resolved by the caller and always
+ * wins over this default.
  */
 export function resolveDefaultPostLoginPath(
   accountDataSource: AccountDataSource,
   isNewUser: boolean = false,
-): "/" | "/link-mycashback" | "/method/create" {
+  options: { welcomeV2?: boolean } = {},
+): "/" | "/link-mycashback" | "/method/create" | "/welcome" {
   if (!isNewUser) {
     return "/";
+  }
+  if (options.welcomeV2 === true) {
+    return "/welcome";
   }
   return isMyCashbackLinkFlowAvailable(accountDataSource)
     ? "/link-mycashback"

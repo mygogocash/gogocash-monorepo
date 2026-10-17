@@ -100,6 +100,11 @@ vi.mock("@mobile/auth/session", async (importOriginal) => {
 
 import { CustomerAuthScreen } from "@mobile/screens/CustomerAuthScreen";
 import { mobileSessionStorageKey } from "@mobile/auth/session";
+import {
+  markYoureInDue,
+  peekYoureInDue,
+  resetYoureInLatchForTests,
+} from "@mobile/screens/v2/auth/youreInLatch";
 
 function readStoredSession(): Record<string, unknown> | null {
   const raw = window.localStorage.getItem(mobileSessionStorageKey);
@@ -639,6 +644,71 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     await waitFor(() => {
       expect(routerReplace).toHaveBeenCalledWith("/");
     });
+  });
+
+  it("design mix > new user after OTP > lands on the new-member page (/welcome)", async () => {
+    process.env.EXPO_PUBLIC_DESIGN_MIX = "guideNewMember";
+    try {
+      const confirmation = { confirm: vi.fn() };
+      sendPhoneOtp.mockResolvedValue(confirmation);
+      confirmPhoneOtp.mockResolvedValue({ idToken: "firebase-id-token" });
+      exchangeFirebaseIdToken.mockResolvedValue({
+        access_token: "new-user-token",
+        provider: "firebase",
+        is_new_user: true,
+      });
+
+      render(createElement(CustomerAuthScreen, { mode: "login" }));
+      submitPhone();
+      await waitFor(() => {
+        expect(screen.getByLabelText("Verification code")).toBeTruthy();
+      });
+      fireEvent.change(screen.getByLabelText("Verification code"), {
+        target: { value: "654321" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Next" }));
+
+      await waitFor(() => {
+        expect(routerReplace).toHaveBeenCalledWith("/welcome");
+      });
+    } finally {
+      delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+    }
+  });
+
+  it("design mix off > new user after OTP > keeps today's funnel and never writes the new-member latch", async () => {
+    // A latch left set beforehand stays as it was: with guideNewMember off the
+    // sign-in neither sets nor clears it.
+    resetYoureInLatchForTests();
+    markYoureInDue();
+    try {
+      const confirmation = { confirm: vi.fn() };
+      sendPhoneOtp.mockResolvedValue(confirmation);
+      confirmPhoneOtp.mockResolvedValue({ idToken: "firebase-id-token" });
+      exchangeFirebaseIdToken.mockResolvedValue({
+        access_token: "new-user-token",
+        provider: "firebase",
+        is_new_user: true,
+      });
+
+      render(createElement(CustomerAuthScreen, { mode: "login" }));
+      submitPhone();
+      await waitFor(() => {
+        expect(screen.getByLabelText("Verification code")).toBeTruthy();
+      });
+      fireEvent.change(screen.getByLabelText("Verification code"), {
+        target: { value: "654321" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Next" }));
+
+      await waitFor(() => {
+        expect(routerReplace).toHaveBeenCalledWith("/method/create");
+      });
+      expect(routerReplace).not.toHaveBeenCalledWith("/welcome");
+      expect(peekYoureInDue()).toBe(true);
+    } finally {
+      resetYoureInLatchForTests();
+    }
   });
 
   async function reachOtpStepAndSubmit(code: string) {

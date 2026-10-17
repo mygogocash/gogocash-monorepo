@@ -157,6 +157,7 @@ import {
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
 import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
 import { resolveDefaultPostLoginPath } from "@mobile/account/myCashbackSurfaces";
+import { noteSignInLanding } from "@mobile/screens/v2/auth/youreInLatch";
 import { getMobileEnv } from "@mobile/config/env";
 import type { PhoneOtpConfirmation } from "@mobile/auth/firebasePhoneAuth";
 import {
@@ -359,8 +360,17 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     nativeState?: string | string[];
     provider?: string | string[];
   }>();
-  const postLoginPathForSession = (session: MobileSession) =>
-    resolvePostLoginPath(callbackUrlParam, session.is_new_user === true);
+  const postLoginPathForSession = (session: MobileSession) => {
+    const isNewUser = session.is_new_user === true;
+    const path = resolvePostLoginPath(callbackUrlParam, isNewUser);
+    // Local design mix: a sign-in that just created the account and lands on
+    // the new-member page (/welcome) sets the one-shot latch the page spends.
+    // With the piece off nothing lands there and the latch is never written.
+    if (isDesignMixOn("guideNewMember")) {
+      noteSignInLanding(path, isNewUser);
+    }
+    return path;
+  };
   const nativeState = useMemo(
     () => normalizeSearchParam(nativeStateParam),
     [nativeStateParam],
@@ -4647,7 +4657,10 @@ function resolvePostLoginPath(
   // Returning users → home (intro modal + popup + browse). New users → funnel
   // (#957: claim-dark builds skip the dead-end link intro).
   return sanitized === "/"
-    ? resolveDefaultPostLoginPath(getMobileEnv().accountDataSource, isNewUser)
+    ? resolveDefaultPostLoginPath(getMobileEnv().accountDataSource, isNewUser, {
+        // Local design mix: a new account lands on the new-member page (/welcome).
+        welcomeV2: isDesignMixOn("guideNewMember"),
+      })
     : sanitized;
 }
 

@@ -73,6 +73,7 @@ const expectedRouteIds = [
   "questHistory",
   "gototrack",
   "onboarding",
+  "welcome",
   "gototrackOnboarding",
   "gototrackPermissions",
   "gototrackSettings",
@@ -109,8 +110,9 @@ describe("GoGoCash mobile launch contract", () => {
     expect(mobileParityRoutes.map((route) => route.id)).toEqual(
       expectedRouteIds,
     );
-    // 58 since #2611 added /coupons, the customer half of the coupon catalogue.
-    expect(mobileParityRoutes).toHaveLength(58);
+    // 58 since #2611 added /coupons, the customer half of the coupon catalogue;
+    // 59 with /welcome, the design mix's new-member page (guideNewMember).
+    expect(mobileParityRoutes).toHaveLength(59);
     expect(
       mobileParityRoutes.every((route) => route.nativePath.length > 0),
     ).toBe(true);
