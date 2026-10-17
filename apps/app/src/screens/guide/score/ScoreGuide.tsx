@@ -11,7 +11,7 @@ import { fillPointsAndTier, fillProgressLabel, fillTier } from "@mobile/rating/r
 import { ArrowLeft, UserPlus } from "@mobile/theme/icons";
 
 import { LinkRow } from "../profileInfo/ProfileInfoGuideParts";
-import { GUIDE_NAV_CLEARANCE } from "../guideNavClearance";
+import { GUIDE_NAV_CLEARANCE } from "../wallet/WalletGuide";
 import { SCORE_GUIDE_COPY as COPY } from "./scoreGuideCopy";
 import { ScoreEarnTab } from "./ScoreGuideEarn";
 import { ScoreGauge } from "./ScoreGuideGauge";
