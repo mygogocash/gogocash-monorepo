@@ -240,6 +240,54 @@ describe('sniffFloatingWidgetImage', () => {
     expect(sniffFloatingWidgetImage(webp('VP8X', 0x12))?.animated).toBe(true);
   });
 
+  // An APNG carries an `acTL` chunk before its first `IDAT`. Without this
+  // check it passed as a still PNG and could fill the static slot, which is
+  // what Reduce Motion falls back to.
+  it('treats a PNG with an acTL chunk before IDAT as animated (APNG), and refuses it in both slots', () => {
+    const chunk = (type: string, data: number) => {
+      const length = Buffer.alloc(4);
+      length.writeUInt32BE(data);
+      return Buffer.concat([
+        length,
+        Buffer.from(type, 'latin1'),
+        Buffer.alloc(data),
+        Buffer.alloc(4),
+      ]);
+    };
+    const signature = PNG.subarray(0, 8);
+    const apng = Buffer.concat([
+      signature,
+      chunk('IHDR', 13),
+      chunk('acTL', 8),
+      chunk('IDAT', 4),
+      chunk('IEND', 0),
+    ]);
+    const still = Buffer.concat([
+      signature,
+      chunk('IHDR', 13),
+      chunk('IDAT', 4),
+      // acTL after the first IDAT is not an animation (APNG requires it before).
+      chunk('acTL', 8),
+      chunk('IEND', 0),
+    ]);
+
+    const sniffedApng = sniffFloatingWidgetImage(apng)!;
+    expect(sniffedApng).toMatchObject({ format: 'png', animated: true });
+    expect(sniffFloatingWidgetImage(still)).toMatchObject({
+      format: 'png',
+      animated: false,
+    });
+    expect(
+      resolveFloatingWidgetUpload('static', sniffedApng, apng.length).ok,
+    ).toBe(false);
+    expect(
+      resolveFloatingWidgetUpload('animated', sniffedApng, apng.length).ok,
+    ).toBe(false);
+    expect(
+      resolveFloatingWidgetUpload(undefined, sniffedApng, apng.length).ok,
+    ).toBe(false);
+  });
+
   it('returns null for JPEG, SVG/HTML, truncated or empty buffers', () => {
     expect(sniffFloatingWidgetImage(JPEG)).toBeNull();
     expect(sniffFloatingWidgetImage(Buffer.from('<svg></svg>'))).toBeNull();
