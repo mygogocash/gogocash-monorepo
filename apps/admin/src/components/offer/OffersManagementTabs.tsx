@@ -62,6 +62,10 @@ export default function OffersManagementTabs() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const createBrandActive = pathname === "/brands/create-brand";
+  const brandParentsActive =
+    pathname === "/brands/parents" ||
+    pathname.startsWith("/brands/parent/") ||
+    pathname === "/brands/bulk-attach-tracking";
   const queryActiveTab = offersManagementTabFromSearch(searchParams.get("tab"));
 
   const onBrandsListWithTabs = pathname === "/brands";
@@ -107,6 +111,15 @@ export default function OffersManagementTabs() {
         ref={tabRef(createBrandActive)}
       >
         Create brand
+      </Link>
+      <Link
+        href="/brands/parents"
+        role="tab"
+        aria-selected={brandParentsActive}
+        className={tabButtonClass(brandParentsActive)}
+        ref={tabRef(brandParentsActive)}
+      >
+        No-offer brands
       </Link>
       <Link
         href="/catalog/shops"

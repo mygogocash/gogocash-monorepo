@@ -31,6 +31,7 @@ import {
   UpdateAffiliateIntegrationDto,
   UpsertBrandRouteDto,
 } from './dto/affiliate-integration.dto';
+import { BulkAttachTrackingDto } from './dto/bulk-attach-tracking.dto';
 import {
   ReviewAffiliateProductImportDto,
   StageAffiliateProductImportDto,
@@ -108,6 +109,29 @@ export class BrandController {
     @Query('search') search?: string,
   ) {
     return this.brandService.listIntegrationCandidates(source, search);
+  }
+
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiBearerAuth()
+  @ApiSecurity('access-token')
+  @ApiBody({ type: BulkAttachTrackingDto })
+  @Roles('superadmin')
+  @Post('bulk-attach-tracking/preview')
+  previewBulkAttachTracking(@Body() dto: BulkAttachTrackingDto) {
+    return this.brandService.previewBulkImpactAttach(dto);
+  }
+
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiBearerAuth()
+  @ApiSecurity('access-token')
+  @ApiBody({ type: BulkAttachTrackingDto })
+  @Roles('superadmin')
+  @Post('bulk-attach-tracking/commit')
+  commitBulkAttachTracking(
+    @Body() dto: BulkAttachTrackingDto,
+    @Req() req: AdminRequest,
+  ) {
+    return this.brandService.commitBulkImpactAttach(dto, mutationActor(req));
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)

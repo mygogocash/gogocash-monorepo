@@ -541,6 +541,14 @@ function ShopTable({
                 value: shop.fulfillment_owner || "gogocash",
               },
             ]}
+            actions={
+              <Link
+                href={`/brands/parent/${shop._id}`}
+                className="text-sm text-brand-600 hover:underline dark:text-brand-400"
+              >
+                Attach tracking
+              </Link>
+            }
           />
         ))}
         {!canManage ? (
@@ -567,7 +575,12 @@ function ShopTable({
           {shops.map((shop) => (
             <tr key={shop._id}>
               <td className="px-3 py-3 font-medium text-gray-900 dark:text-white/90">
-                {shop.brand_name}
+                <Link
+                  href={`/brands/parent/${shop._id}`}
+                  className="text-brand-600 hover:underline dark:text-brand-400"
+                >
+                  {shop.brand_name}
+                </Link>
               </td>
               <td className="px-3 py-3 text-gray-600 dark:text-gray-300">
                 {shop.shop_slug || shop.brand_slug}

@@ -18,6 +18,7 @@ export const AFFILIATE_INTEGRATION_SOURCES = [
   'involve',
   'optimise',
   'accesstrade',
+  'impact',
   'manual',
 ] as const;
 export type AffiliateIntegrationSource =

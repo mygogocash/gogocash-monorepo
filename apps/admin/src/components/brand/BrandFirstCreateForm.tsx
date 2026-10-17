@@ -26,6 +26,7 @@ const PARTNERS = [
   { value: "involve", label: "Involve Asia" },
   { value: "optimise", label: "Optimise" },
   { value: "accesstrade", label: "Accesstrade" },
+  { value: "impact", label: "Impact" },
 ] as const;
 
 type ManagedSource = (typeof PARTNERS)[number]["value"];
@@ -155,10 +156,13 @@ export default function BrandFirstCreateForm() {
       let attachedOfferId: string | undefined;
       if (integrationMode !== "none") {
         try {
+          const pasteSource =
+            partner === "impact" ? ("impact" as const) : ("manual" as const);
           const attached = await apiClient.attachAffiliateIntegration(
             targetBrandId,
             {
-              source: integrationMode === "manual" ? "manual" : partner,
+              source:
+                integrationMode === "manual" ? pasteSource : partner,
               sync_mode: integrationMode,
               ...(integrationMode === "manual"
                 ? {
@@ -191,10 +195,14 @@ export default function BrandFirstCreateForm() {
       });
       toast.success(
         integrationMode === "none"
-          ? `Brand "${name}" created.`
-          : `Brand "${name}" and its affiliate integration are ready.`,
+          ? `Brand "${name}" created. Attach a tracking link from Brand detail when ready.`
+          : `Brand "${name}" created. New offers stay hidden until you set them Live.`,
       );
-      router.push(attachedOfferId ? `/brands/${attachedOfferId}` : "/brands");
+      router.push(
+        attachedOfferId
+          ? `/brands/${attachedOfferId}`
+          : `/brands/parent/${targetBrandId}`,
+      );
     } catch (error) {
       toast.error(getApiErrorMessage(error, "Could not create Brand."));
     } finally {
@@ -425,8 +433,9 @@ export default function BrandFirstCreateForm() {
                     placeholder="https://…"
                   />
                   <span className="mt-1 block text-xs font-normal text-gray-500 dark:text-gray-400">
-                    This stays manual until a verified provider campaign is
-                    attached. No provider IDs are inferred from this URL.
+                    {partner === "impact"
+                      ? "Impact click URLs (/c/6999675/…/campaignId) create a hidden Impact offer. Mint stays gated until an Active contract."
+                      : "This stays manual until a verified provider campaign is attached. No provider IDs are inferred from this URL."}
                   </span>
                 </label>
               ) : (

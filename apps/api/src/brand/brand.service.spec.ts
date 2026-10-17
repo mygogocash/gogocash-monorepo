@@ -19,6 +19,24 @@ function makeLeanQuery<T>(value: T) {
   };
 }
 
+/** Mongoose-style query that can be `await`ed directly (with optional `.session()`). */
+function makeAwaitableQuery<T>(value: T) {
+  const query: {
+    session: jest.Mock;
+    lean: jest.Mock;
+    select: jest.Mock;
+    then: Promise<T>['then'];
+  } = {
+    session: jest.fn(),
+    lean: jest.fn().mockResolvedValue(value),
+    select: jest.fn().mockReturnThis(),
+    then: (onFulfilled, onRejected) =>
+      Promise.resolve(value).then(onFulfilled, onRejected),
+  };
+  query.session.mockReturnValue(query);
+  return query;
+}
+
 describe('BrandService', () => {
   let service: BrandService;
   let brandModel: {
@@ -1037,6 +1055,8 @@ describe('BrandService', () => {
           sync_mode: 'manual',
           tracking_link: 'https://affiliate.example/track',
           brand_id: brandId,
+          disabled: true,
+          status: 'pending_review',
         }),
       );
       expect(document).not.toHaveProperty('provider_offer_id');
@@ -1282,6 +1302,258 @@ describe('BrandService', () => {
         ),
       ).rejects.toBeInstanceOf(BadRequestException);
       expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('attachIntegration > Impact paste URL > creates a hidden impact Offer with campaign id from path', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      categoryIntegrity.withNormalWrite.mockImplementation(({ enforced }) =>
+        enforced(),
+      );
+      brandModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: brandId,
+          brand_name: 'Envato',
+          brand_slug: 'envato',
+          is_global: false,
+          default_country: 'Thailand',
+        }),
+      );
+      // Idempotency lookup — no existing Impact offer.
+      offerModel.findOne.mockReturnValue(makeAwaitableQuery(null));
+      const integration = {
+        _id: integrationId,
+        source: 'impact',
+        disabled: true,
+        status: 'pending_review',
+      };
+      offerModel.create.mockResolvedValue([integration]);
+      offerModel.find.mockReturnValue(
+        makeLeanQuery([
+          {
+            _id: integrationId,
+            countries: 'Thailand',
+            disabled: true,
+            status: 'pending_review',
+          },
+        ]),
+      );
+      brandRouteModel.findOneAndUpdate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({}),
+      });
+      brandRouteModel.find.mockReturnValue(
+        makeLeanQuery([{ country: 'Thailand' }]),
+      );
+      brandModel.findByIdAndUpdate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({}),
+      });
+
+      await expect(
+        service.attachIntegration(
+          String(brandId),
+          {
+            source: 'impact',
+            sync_mode: 'manual',
+            tracking_link: 'https://1.envato.market/c/6999675/298927/4662',
+            countries: ['Thailand'],
+          } as never,
+          { id: 'admin-1', label: 'Admin' },
+        ),
+      ).resolves.toEqual(expect.objectContaining(integration));
+
+      const document = offerModel.create.mock.calls[0][0][0];
+      expect(document).toEqual(
+        expect.objectContaining({
+          source: 'impact',
+          sync_mode: 'manual',
+          offer_id: 4662,
+          merchant_id: 4662,
+          provider_external_id: '4662',
+          tracking_link: 'https://1.envato.market/c/6999675/298927/4662',
+          brand_id: brandId,
+          disabled: true,
+          status: 'pending_review',
+          affiliate_network_id: 'impact',
+        }),
+      );
+    });
+
+    it('attachIntegration > Impact paste URL > rejects wrong partner account or non-click URLs', async () => {
+      const brandId = new Types.ObjectId();
+      brandModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: brandId,
+          brand_name: 'Evil',
+          brand_slug: 'evil',
+        }),
+      );
+
+      await expect(
+        service.attachIntegration(
+          String(brandId),
+          {
+            source: 'impact',
+            sync_mode: 'manual',
+            tracking_link: 'https://evil.example/c/1111111/1/2',
+            countries: ['Thailand'],
+          } as never,
+          { id: 'admin-1', label: 'Admin' },
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(offerModel.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('bulk Impact attach', () => {
+    it('previewBulkImpactAttach > classifies matched / unmatched / already-has-link', async () => {
+      const brandId = new Types.ObjectId();
+      const existingOfferId = new Types.ObjectId();
+      brandModel.find.mockReturnValue(
+        makeLeanQuery([
+          { _id: brandId, brand_name: 'OPPO', default_country: 'Thailand' },
+        ]),
+      );
+      offerModel.find.mockReturnValue(
+        makeLeanQuery([
+          {
+            _id: existingOfferId,
+            brand_id: brandId,
+            source: 'impact',
+            tracking_link:
+              'https://oppoth.pxf.io/c/6999675/3845909/50849',
+            provider_external_id: '50849',
+            offer_id: 50849,
+          },
+        ]),
+      );
+
+      const preview = await service.previewBulkImpactAttach({
+        rows: [
+          {
+            brand_name: 'OPPO',
+            campaign_id: 50849,
+            tracking_link:
+              'https://oppoth.pxf.io/c/6999675/3845909/50849',
+            match_confidence: 'high',
+          },
+          {
+            brand_name: 'Missing Brand',
+            campaign_id: 1,
+            tracking_link: 'https://x.sjv.io/c/6999675/1/1',
+            match_confidence: 'low',
+          },
+          {
+            brand_name: 'OPPO',
+            campaign_id: 99999,
+            tracking_link:
+              'https://oppoth.pxf.io/c/6999675/111/99999',
+            match_confidence: 'medium',
+          },
+        ],
+      });
+
+      expect(preview.summary).toEqual({
+        total: 3,
+        matched: 1,
+        unmatched: 1,
+        already_has_link: 1,
+        invalid: 0,
+      });
+      expect(preview.already_has_link[0]).toEqual(
+        expect.objectContaining({
+          brand_name: 'OPPO',
+          campaign_id: 50849,
+          status: 'already-has-link',
+        }),
+      );
+      expect(preview.unmatched[0]?.brand_name).toBe('Missing Brand');
+      expect(preview.matched[0]).toEqual(
+        expect.objectContaining({
+          brand_name: 'OPPO',
+          campaign_id: 99999,
+          status: 'matched',
+          brand_id: String(brandId),
+        }),
+      );
+    });
+
+    it('commitBulkImpactAttach > attaches only matched rows and stays idempotent on re-preview', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.find.mockReturnValue(
+        makeLeanQuery([
+          {
+            _id: brandId,
+            brand_name: 'InVideo',
+            default_country: 'Thailand',
+          },
+        ]),
+      );
+      offerModel.find.mockReturnValue(makeLeanQuery([]));
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({
+          _id: brandId,
+          default_country: 'Thailand',
+        }),
+      );
+      brandModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: brandId,
+          brand_name: 'InVideo',
+          brand_slug: 'invideo',
+          default_country: 'Thailand',
+        }),
+      );
+      offerModel.findOne.mockReturnValue(makeAwaitableQuery(null));
+      offerModel.create.mockResolvedValue([
+        { _id: integrationId, source: 'impact' },
+      ]);
+      // classify existing impact, then writeRoutes country sync lookups
+      offerModel.find.mockReturnValue(
+        makeLeanQuery([
+          {
+            _id: integrationId,
+            countries: 'Thailand',
+            disabled: true,
+            status: 'pending_review',
+          },
+        ]),
+      );
+      brandRouteModel.findOneAndUpdate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({}),
+      });
+      brandRouteModel.find.mockReturnValue(
+        makeLeanQuery([{ country: 'Thailand' }]),
+      );
+      brandModel.findByIdAndUpdate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({}),
+      });
+
+      const result = await service.commitBulkImpactAttach(
+        {
+          rows: [
+            {
+              brand_name: 'InVideo',
+              campaign_id: 12258,
+              tracking_link:
+                'https://invideo.sjv.io/c/6999675/883681/12258',
+              match_confidence: 'high',
+            },
+          ],
+          countries: ['Thailand'],
+        },
+        { id: 'admin-1', label: 'Admin' },
+      );
+
+      expect(result.attached).toEqual([
+        expect.objectContaining({
+          brand_id: String(brandId),
+          brand_name: 'InVideo',
+          campaign_id: 12258,
+          integration_id: String(integrationId),
+        }),
+      ]);
+      expect(offerModel.create).toHaveBeenCalled();
     });
   });
 

@@ -207,6 +207,71 @@ export type CanonicalBrand = {
   brand_slug: string;
   default_country?: string;
   is_global?: boolean;
+  shop_slug?: string;
+  shop_visible?: boolean;
+  variants?: Array<{
+    _id: string;
+    offer_name?: string;
+    offer_name_display?: string;
+    source?: string;
+    tracking_link?: string;
+    disabled?: boolean;
+    status?: string;
+    countries?: string;
+  }>;
+};
+
+export type CanonicalBrandListResponse = {
+  data: CanonicalBrand[];
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+};
+
+export type BulkAttachTrackingRow = {
+  brand_name: string;
+  campaign_id: number;
+  tracking_link: string;
+  match_confidence?: string;
+};
+
+export type BulkAttachTrackingPreviewRow = {
+  row_index: number;
+  brand_name: string;
+  campaign_id: number;
+  tracking_link: string;
+  match_confidence?: string;
+  status: "matched" | "unmatched" | "already-has-link" | "invalid_link";
+  brand_id?: string;
+  existing_integration_id?: string;
+  reason?: string;
+};
+
+export type BulkAttachTrackingPreviewResponse = {
+  matched: BulkAttachTrackingPreviewRow[];
+  unmatched: BulkAttachTrackingPreviewRow[];
+  already_has_link: BulkAttachTrackingPreviewRow[];
+  invalid: BulkAttachTrackingPreviewRow[];
+  summary: {
+    total: number;
+    matched: number;
+    unmatched: number;
+    already_has_link: number;
+    invalid: number;
+  };
+};
+
+export type BulkAttachTrackingCommitResponse = {
+  preview: BulkAttachTrackingPreviewResponse;
+  attached: Array<{
+    brand_id: string;
+    brand_name: string;
+    integration_id: string;
+    campaign_id: number;
+    tracking_link: string;
+  }>;
+  skipped: BulkAttachTrackingPreviewRow[];
 };
 
 export type AffiliateIntegrationCandidate = {
@@ -2303,6 +2368,58 @@ class ApiClient {
    * same-origin admin BFF in real deployments, keeping JWT credentials out of
    * browser JavaScript.
    */
+  async listCanonicalBrands(params?: {
+    page?: number;
+    limit?: number;
+    search?: string;
+    without_offer?: boolean;
+  }): Promise<CanonicalBrandListResponse> {
+    const query = new URLSearchParams();
+    if (params?.page) query.set("page", String(params.page));
+    if (params?.limit) query.set("limit", String(params.limit));
+    if (params?.search?.trim()) query.set("search", params.search.trim());
+    if (params?.without_offer === true) query.set("without_offer", "true");
+    if (params?.without_offer === false) query.set("without_offer", "false");
+    const suffix = query.toString() ? `?${query.toString()}` : "";
+    return this.request<CanonicalBrandListResponse>(`/brand${suffix}`, {
+      method: "GET",
+    });
+  }
+
+  async getCanonicalBrand(brandId: string): Promise<CanonicalBrand> {
+    return this.request<CanonicalBrand>(`/brand/${brandId}`, {
+      method: "GET",
+    });
+  }
+
+  async previewBulkAttachTracking(input: {
+    rows: BulkAttachTrackingRow[];
+    countries?: string[];
+    priority?: number;
+  }): Promise<BulkAttachTrackingPreviewResponse> {
+    return this.request<BulkAttachTrackingPreviewResponse>(
+      `/brand/bulk-attach-tracking/preview`,
+      {
+        method: "POST",
+        body: JSON.stringify(input),
+      },
+    );
+  }
+
+  async commitBulkAttachTracking(input: {
+    rows: BulkAttachTrackingRow[];
+    countries?: string[];
+    priority?: number;
+  }): Promise<BulkAttachTrackingCommitResponse> {
+    return this.request<BulkAttachTrackingCommitResponse>(
+      `/brand/bulk-attach-tracking/commit`,
+      {
+        method: "POST",
+        body: JSON.stringify(input),
+      },
+    );
+  }
+
   async createCanonicalBrand(formData: FormData): Promise<CanonicalBrand> {
     if (typeof window !== "undefined" && isStaticHostingClient()) {
       throw {

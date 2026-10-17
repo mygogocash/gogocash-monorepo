@@ -1,5 +1,6 @@
-import { isTrustedImpactTrackingLink } from 'src/affiliate/tracking-link-authority';
+import { IMPACT_TRUSTED_TRACKING_HOSTS } from 'src/affiliate/tracking-link-authority';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
+import { isValidImpactTrackingLink } from './impact-tracking-link';
 
 /**
  * Portal CSV → Offer seed for Impact Active contracts.
@@ -9,16 +10,7 @@ import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
  * hop is `tracking_link`; the merchant site is `preview_url` / merchant_domains.
  */
 
-const IMPACT_TRACKING_HOST_SUFFIXES = [
-  'sjv.io',
-  'pxf.io',
-  '7eer.net',
-  'evyy.net',
-  'impact.com',
-] as const;
-
-/** GOGO HOLDING partner id baked into every My Brands tracking URL. */
-const IMPACT_PARTNER_ACCOUNT_SID = '6999675';
+const IMPACT_TRACKING_HOST_SUFFIXES = IMPACT_TRUSTED_TRACKING_HOSTS;
 
 export type ImpactCsvContract = {
   advertiserUrl: string;
@@ -85,25 +77,6 @@ function isImpactTrackingHost(host: string): boolean {
   );
 }
 
-/**
- * Impact click URLs are `/c/{accountSid}/{adId}/{programId}` on either a
- * shared hop host or a brand vanity domain (zlvv.net, advertiser CNAMEs).
- * Portal CSV rows for this account carry that path; trusting it does not
- * widen mint to arbitrary hosts.
- */
-function isImpactAccountClickUrl(url: string): boolean {
-  const safe = safeTrackingUrlOrNull(url);
-  if (!safe) return false;
-  try {
-    const parsed = new URL(safe);
-    return new RegExp(`^/c/${IMPACT_PARTNER_ACCOUNT_SID}/\\d+/\\d+`).test(
-      parsed.pathname,
-    );
-  } catch {
-    return false;
-  }
-}
-
 export function merchantDomainFromAdvertiserUrl(url: string): string | null {
   const host = hostnameOf(url);
   if (!host || isImpactTrackingHost(host)) return null;
@@ -147,10 +120,7 @@ export function buildImpactOfferSeed(
 
   const tracking = safeTrackingUrlOrNull(input.trackingLink);
   if (!tracking) return { ok: false, reason: 'unsafe_tracking_link' };
-  if (
-    !isTrustedImpactTrackingLink(tracking) &&
-    !isImpactAccountClickUrl(tracking)
-  ) {
+  if (!isValidImpactTrackingLink(tracking)) {
     return { ok: false, reason: 'untrusted_tracking_host' };
   }
 

@@ -22,6 +22,7 @@ const NETWORK_TRACKING_HOSTS: Record<string, readonly string[]> = {
     "asean-accesstrade.net",
   ],
   optimise: ["omgt1.com", "omguk.com", "omgrefer.com"],
+  impact: ["sjv.io", "pxf.io", "7eer.net", "evyy.net", "impact.com"],
 };
 
 export type TrackingUrlInspection =

@@ -51,6 +51,19 @@ describe("inspectTrackingUrl", () => {
     });
   });
 
+  it("recognizes Impact hop hosts", () => {
+    expect(
+      inspectTrackingUrl("https://adguard.sjv.io/c/6999675/3824000/49891"),
+    ).toMatchObject({
+      status: "recognized",
+      networkId: "impact",
+      networkName: "Impact",
+    });
+    expect(
+      inspectTrackingUrl("https://brand.pxf.io/c/6999675/1/2"),
+    ).toMatchObject({ status: "recognized", networkId: "impact" });
+  });
+
   it("matches subdomains of a known host and strips www.", () => {
     expect(inspectTrackingUrl("https://track.atth.me/x")).toMatchObject({
       status: "recognized",

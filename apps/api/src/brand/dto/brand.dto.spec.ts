@@ -114,6 +114,16 @@ describe('CreateAffiliateIntegrationDto', () => {
     await expect(validate(dto)).resolves.toHaveLength(0);
   });
 
+  it('accepts Impact as an affiliate integration source', async () => {
+    const dto = plainToInstance(CreateAffiliateIntegrationDto, {
+      source: 'impact',
+      sync_mode: 'manual',
+      tracking_link: 'https://1.envato.market/c/6999675/298927/4662',
+      countries: ['Thailand'],
+    });
+    await expect(validate(dto)).resolves.toHaveLength(0);
+  });
+
   it('preserves commercial knobs through the global whitelist pipe', async () => {
     const transformed = (await pipe.transform(
       { ...valid },

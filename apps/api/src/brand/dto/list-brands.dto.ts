@@ -45,4 +45,14 @@ export class ListBrandsDto {
   @IsOptional()
   @IsString()
   country?: string;
+
+  /**
+   * When `'true'`, only brands with zero Offer integrations (Create Brand only
+   * / draft shop parents that never appear on `/brands` offer list).
+   * When `'false'`, only brands that already have ≥1 Offer.
+   */
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBooleanString()
+  without_offer?: string;
 }

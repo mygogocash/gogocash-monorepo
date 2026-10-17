@@ -63,6 +63,11 @@ import {
 } from 'src/affiliate/affiliate-commercial-sync';
 import { AffiliateProviderRegistry } from 'src/affiliate/affiliate-provider.registry';
 import {
+  isValidImpactTrackingLink,
+  parseImpactClickPath,
+} from 'src/impact/impact-tracking-link';
+import type { BulkAttachTrackingDto } from './dto/bulk-attach-tracking.dto';
+import {
   HQ_ACCESS,
   activityGeoMetadata,
   assertBrandMutable,
@@ -140,6 +145,50 @@ export type AffiliateIntegrationSyncResponse = {
   partner_last_sync_state: 'succeeded' | 'failed';
   partner_last_sync_error: string | null;
   commercial_fields_updated: string[];
+};
+
+export type BulkAttachTrackingRowStatus =
+  | 'matched'
+  | 'unmatched'
+  | 'already-has-link'
+  | 'invalid_link';
+
+export type BulkAttachTrackingPreviewRow = {
+  row_index: number;
+  brand_name: string;
+  campaign_id: number;
+  tracking_link: string;
+  match_confidence?: string;
+  status: BulkAttachTrackingRowStatus;
+  brand_id?: string;
+  existing_integration_id?: string;
+  reason?: string;
+};
+
+export type BulkAttachTrackingPreviewResponse = {
+  matched: BulkAttachTrackingPreviewRow[];
+  unmatched: BulkAttachTrackingPreviewRow[];
+  already_has_link: BulkAttachTrackingPreviewRow[];
+  invalid: BulkAttachTrackingPreviewRow[];
+  summary: {
+    total: number;
+    matched: number;
+    unmatched: number;
+    already_has_link: number;
+    invalid: number;
+  };
+};
+
+export type BulkAttachTrackingCommitResponse = {
+  preview: BulkAttachTrackingPreviewResponse;
+  attached: Array<{
+    brand_id: string;
+    brand_name: string;
+    integration_id: string;
+    campaign_id: number;
+    tracking_link: string;
+  }>;
+  skipped: BulkAttachTrackingPreviewRow[];
 };
 
 /**
@@ -668,6 +717,30 @@ export class BrandService {
     if (dto.is_global === 'true') filter.is_global = true;
     if (dto.is_global === 'false') filter.is_global = false;
 
+    const withoutOfferFilter =
+      dto.without_offer === 'true'
+        ? true
+        : dto.without_offer === 'false'
+          ? false
+          : null;
+
+    // Brand parents with no Offer never appear on the /brands offer table.
+    // `without_offer=true` surfaces Create-Brand-only / draft-shop parents so
+    // ops can attach tracking links without inventing a second catalog.
+    let brandIdsWithOffers: Types.ObjectId[] | null = null;
+    if (withoutOfferFilter !== null) {
+      brandIdsWithOffers = (await this.offerModel.distinct('brand_id', {
+        brand_id: { $exists: true, $ne: null },
+      })) as Types.ObjectId[];
+      if (withoutOfferFilter === true) {
+        filter._id = { $nin: brandIdsWithOffers };
+      } else if (brandIdsWithOffers.length === 0) {
+        return { data: [], page, limit, total: 0, totalPages: 1 };
+      } else {
+        filter._id = { $in: brandIdsWithOffers };
+      }
+    }
+
     const countryClamp = clampRequestedCountry(dto.country, access.countrySet);
     if (countryClamp.kind === 'empty') {
       return { data: [], page, limit, total: 0, totalPages: 1 };
@@ -683,9 +756,14 @@ export class BrandService {
     // #1891 switch — the indexed `countries_iso` $in (canonical iso2 plus the
     // International/Global wildcards) replaces the unindexable `countries`
     // regex.
+    // Offer-less parents have no variants: country filter uses Brand.default_country.
     const variantCountryTokens = countryIsoInTokens(listCountry);
     const countryClause = countryEligibilityClause(listCountry);
-    if (countryClause) {
+    if (withoutOfferFilter === true) {
+      if (listCountry) {
+        filter.default_country = listCountry;
+      }
+    } else if (countryClause) {
       // Both arms, never `countries_iso` alone. This `distinct` runs against
       // the SAME offers collection, so an un-backfilled catalogue yields an
       // empty id list and the early return below reports `total: 0` for every
@@ -697,7 +775,18 @@ export class BrandService {
       if (eligibleBrandIds.length === 0) {
         return { data: [], page, limit, total: 0, totalPages: 1 };
       }
-      filter._id = { $in: eligibleBrandIds };
+      if (withoutOfferFilter === false && brandIdsWithOffers) {
+        const withOfferSet = new Set(brandIdsWithOffers.map(String));
+        const intersection = eligibleBrandIds.filter((id) =>
+          withOfferSet.has(String(id)),
+        );
+        if (intersection.length === 0) {
+          return { data: [], page, limit, total: 0, totalPages: 1 };
+        }
+        filter._id = { $in: intersection };
+      } else {
+        filter._id = { $in: eligibleBrandIds };
+      }
     } else if (!isHqCountrySet(access.countrySet)) {
       const scopeClause = countrySetInClause(access.countrySet);
       const eligibleBrandIds = scopeClause
@@ -745,6 +834,7 @@ export class BrandService {
 
     // The pre-pagination ID filter guarantees this has no empty groups in
     // country mode; retain the guard as protection from concurrent deletes.
+    // Offer-less parents intentionally have zero variants — do not drop them.
     const brands: BrandWithVariants[] = brandsRaw
       .map((b) => ({
         ...projectBrandPresentation(b as BrandLean),
@@ -755,7 +845,13 @@ export class BrandService {
           ),
         ) as VariantLean[],
       }))
-      .filter((b) => (variantCountryTokens ? b.variants.length > 0 : true))
+      .filter((b) =>
+        withoutOfferFilter === true
+          ? true
+          : variantCountryTokens
+            ? b.variants.length > 0
+            : true,
+      )
       .map((b) =>
         isHqCountrySet(access.countrySet)
           ? b
@@ -1022,9 +1118,18 @@ export class BrandService {
     if (!brand) throw new NotFoundException('Brand not found.');
 
     if (dto.sync_mode === 'manual') {
+      if (dto.source === 'impact') {
+        return this.attachImpactTrackingLinkInSession(
+          brand as BrandLean,
+          brandId,
+          dto,
+          countries,
+          session,
+        );
+      }
       if (dto.source !== 'manual') {
         throw new BadRequestException(
-          'A pasted tracking link must remain a manual integration until its provider identity is verified.',
+          'A pasted tracking link must remain a manual integration until its provider identity is verified. Select Impact to attach an Impact click URL.',
         );
       }
       if (!dto.tracking_link) {
@@ -1064,14 +1169,15 @@ export class BrandService {
             commission_tracking: 'manual',
             tracking_type: 'link',
             directory_page: trackingLink,
-            disabled: false,
+            // Paste-attached offers stay hidden until an admin flips Live.
+            disabled: true,
             commission_store: dto.commission_store ?? 0,
             max_cap: dto.max_cap ?? 0,
             product_type: [],
             source: 'manual',
             sync_mode: 'manual',
             affiliate_network_id: dto.affiliate_network_id?.trim() || null,
-            status: 'approved',
+            status: 'pending_review',
             partner_availability: 'available',
             partner_last_sync_state: 'never',
             brand_id: brandId,
@@ -1204,6 +1310,303 @@ export class BrandService {
       brand.route_mode ?? 'legacy',
     );
     return { brand: brand as BrandLean, integration: updated };
+  }
+
+  /**
+   * Paste an Impact click URL onto an existing Brand parent. Creates a hidden
+   * (`pending_review` + `disabled`) Impact Offer + BrandRoutes. Idempotent on
+   * the same brand + tracking_link (or same campaign/program id).
+   */
+  private async attachImpactTrackingLinkInSession(
+    brand: BrandLean,
+    brandId: Types.ObjectId,
+    dto: CreateAffiliateIntegrationDto,
+    countries: string[],
+    session?: ClientSession,
+  ): Promise<{ brand: BrandLean; integration: OfferDocument }> {
+    if (!dto.tracking_link) {
+      throw new BadRequestException(
+        'Impact integrations require a tracking_link.',
+      );
+    }
+    const trackingLink = assertSafeTrackingLink(dto.tracking_link);
+    if (!isValidImpactTrackingLink(trackingLink)) {
+      throw new BadRequestException(
+        'Tracking link is not a trusted Impact click URL for this account.',
+      );
+    }
+    const clickPath = parseImpactClickPath(trackingLink);
+    const campaignId = clickPath?.programId;
+    if (!campaignId) {
+      throw new BadRequestException(
+        'Impact tracking link must include /c/{partnerId}/{adId}/{campaignId}.',
+      );
+    }
+
+    let existingQuery = this.offerModel.findOne({
+      brand_id: brandId,
+      source: 'impact',
+      $or: [
+        { tracking_link: trackingLink },
+        { provider_external_id: String(campaignId) },
+        { offer_id: campaignId },
+      ],
+    });
+    if (session) existingQuery = existingQuery.session(session);
+    const existing = await existingQuery;
+    if (existing) {
+      return { brand, integration: existing };
+    }
+
+    const ownerId = new Types.ObjectId();
+    const created = await this.offerModel.create(
+      [
+        {
+          _id: ownerId,
+          offer_id: campaignId,
+          merchant_id: campaignId,
+          provider_external_id: String(campaignId),
+          offer_name: brand.brand_name,
+          offer_name_display: brand.brand_name,
+          partner_display_name: brand.brand_name,
+          description: brand.description ?? '',
+          ...(brand.logo ? { logo: brand.logo } : {}),
+          ...(brand.logo_circle ? { logo_circle: brand.logo_circle } : {}),
+          ...(brand.banner ? { banner: brand.banner } : {}),
+          preview_url: trackingLink,
+          currency: dto.currency?.trim().toUpperCase() || 'USD',
+          lookup_value: `${brand.brand_slug}_impact_${campaignId}`,
+          validation_terms: 0,
+          payment_terms: 0,
+          datetime_updated: new Date(),
+          datetime_created: new Date(),
+          marketplace_store_offer: false,
+          categories: (brand.categories ?? []).join(', '),
+          countries: countries.join(', '),
+          countries_iso: countriesToIso2Tokens(countries.join(', ')),
+          commissions: [],
+          special_commissions: [],
+          tracking_link: trackingLink,
+          commission_tracking: 'impact',
+          tracking_type: 'link',
+          directory_page: trackingLink,
+          disabled: true,
+          commission_store: dto.commission_store ?? 0,
+          max_cap: dto.max_cap ?? 0,
+          product_type: [],
+          source: 'impact',
+          sync_mode: 'manual',
+          affiliate_network_id: 'impact',
+          status: 'pending_review',
+          partner_availability: 'available',
+          partner_last_sync_state: 'never',
+          brand_id: brandId,
+          is_global: Boolean(brand.is_global),
+          default_country: brand.default_country,
+        } as unknown as Offer,
+      ],
+      session ? { session } : {},
+    );
+    const integration = created[0]!;
+    await this.writeRoutesInSession(
+      brandId,
+      integration._id,
+      countries,
+      dto.priority ?? 100,
+      dto.route_enabled ?? true,
+      session,
+      brand.route_mode ?? 'legacy',
+    );
+    return { brand, integration };
+  }
+
+  /**
+   * Dry-run preview for Impact CSV bulk attach. Exact brand_name match;
+   * classifies each row as matched / unmatched / already-has-link / invalid.
+   */
+  async previewBulkImpactAttach(
+    dto: BulkAttachTrackingDto,
+  ): Promise<BulkAttachTrackingPreviewResponse> {
+    this.assertBrandAffiliateIndexesReady();
+    return this.classifyBulkImpactRows(dto);
+  }
+
+  /**
+   * Commit Impact CSV bulk attach for matched rows only. Idempotent: rows that
+   * already have the link are skipped; re-running after a partial commit is safe.
+   */
+  async commitBulkImpactAttach(
+    dto: BulkAttachTrackingDto,
+    actor: BrandMutationActor,
+  ): Promise<BulkAttachTrackingCommitResponse> {
+    this.assertBrandAffiliateIndexesReady();
+    const auditActor = this.requireMutationActor(actor);
+    const preview = await this.classifyBulkImpactRows(dto);
+    const attached: BulkAttachTrackingCommitResponse['attached'] = [];
+    const countriesFallback = (dto.countries ?? []).map((c) => c.trim()).filter(Boolean);
+
+    for (const row of preview.matched) {
+      if (!row.brand_id) continue;
+      const brandCountries =
+        countriesFallback.length > 0
+          ? countriesFallback
+          : undefined;
+      const attachDto: CreateAffiliateIntegrationDto = {
+        source: 'impact',
+        sync_mode: 'manual',
+        tracking_link: row.tracking_link,
+        countries: brandCountries,
+        priority: dto.priority ?? 100,
+        route_enabled: true,
+        affiliate_network_id: 'impact',
+      };
+      // Countries are required by attach — fill from brand default when CSV omits them.
+      const brand = await this.brandModel
+        .findById(row.brand_id)
+        .select('default_country')
+        .lean();
+      const countries =
+        attachDto.countries && attachDto.countries.length > 0
+          ? attachDto.countries
+          : [brand?.default_country?.trim() || 'Thailand'];
+      const result = await this.attachIntegration(
+        row.brand_id,
+        { ...attachDto, countries },
+        auditActor,
+      );
+      attached.push({
+        brand_id: row.brand_id,
+        brand_name: row.brand_name,
+        integration_id: String(result._id),
+        campaign_id: row.campaign_id,
+        tracking_link: row.tracking_link,
+      });
+    }
+
+    return {
+      preview,
+      attached,
+      skipped: [
+        ...preview.unmatched,
+        ...preview.already_has_link,
+        ...preview.invalid,
+      ],
+    };
+  }
+
+  private async classifyBulkImpactRows(
+    dto: BulkAttachTrackingDto,
+  ): Promise<BulkAttachTrackingPreviewResponse> {
+    const matched: BulkAttachTrackingPreviewRow[] = [];
+    const unmatched: BulkAttachTrackingPreviewRow[] = [];
+    const already_has_link: BulkAttachTrackingPreviewRow[] = [];
+    const invalid: BulkAttachTrackingPreviewRow[] = [];
+
+    const names = [
+      ...new Set(dto.rows.map((row) => row.brand_name.trim()).filter(Boolean)),
+    ];
+    const brands =
+      names.length === 0
+        ? []
+        : await this.brandModel
+            .find({
+              disabled: false,
+              brand_name: { $in: names },
+            })
+            .select('_id brand_name default_country')
+            .lean();
+    const brandByExactName = new Map(
+      brands.map((brand) => [brand.brand_name, brand]),
+    );
+
+    const brandIds = brands.map((brand) => brand._id);
+    const existingImpact =
+      brandIds.length === 0
+        ? []
+        : await this.offerModel
+            .find({
+              brand_id: { $in: brandIds },
+              source: 'impact',
+            })
+            .select('_id brand_id tracking_link provider_external_id offer_id')
+            .lean();
+
+    for (let rowIndex = 0; rowIndex < dto.rows.length; rowIndex++) {
+      const row = dto.rows[rowIndex]!;
+      const brandName = row.brand_name.trim();
+      const base: BulkAttachTrackingPreviewRow = {
+        row_index: rowIndex,
+        brand_name: brandName,
+        campaign_id: row.campaign_id,
+        tracking_link: row.tracking_link.trim(),
+        ...(row.match_confidence
+          ? { match_confidence: row.match_confidence }
+          : {}),
+        status: 'unmatched',
+      };
+
+      if (!isValidImpactTrackingLink(base.tracking_link)) {
+        invalid.push({
+          ...base,
+          status: 'invalid_link',
+          reason: 'untrusted_or_malformed_impact_url',
+        });
+        continue;
+      }
+      const clickPath = parseImpactClickPath(base.tracking_link);
+      if (!clickPath || clickPath.programId !== row.campaign_id) {
+        invalid.push({
+          ...base,
+          status: 'invalid_link',
+          reason: 'campaign_id_mismatch_or_unparseable_path',
+        });
+        continue;
+      }
+
+      const brand = brandByExactName.get(brandName);
+      if (!brand) {
+        unmatched.push({ ...base, status: 'unmatched' });
+        continue;
+      }
+
+      const existing = existingImpact.find((offer) => {
+        if (String(offer.brand_id) !== String(brand._id)) return false;
+        if (offer.tracking_link === base.tracking_link) return true;
+        if (String(offer.provider_external_id ?? '') === String(row.campaign_id))
+          return true;
+        if (Number(offer.offer_id) === row.campaign_id) return true;
+        return false;
+      });
+      if (existing) {
+        already_has_link.push({
+          ...base,
+          status: 'already-has-link',
+          brand_id: String(brand._id),
+          existing_integration_id: String(existing._id),
+        });
+        continue;
+      }
+
+      matched.push({
+        ...base,
+        status: 'matched',
+        brand_id: String(brand._id),
+      });
+    }
+
+    return {
+      matched,
+      unmatched,
+      already_has_link,
+      invalid,
+      summary: {
+        total: dto.rows.length,
+        matched: matched.length,
+        unmatched: unmatched.length,
+        already_has_link: already_has_link.length,
+        invalid: invalid.length,
+      },
+    };
   }
 
   async updateIntegration(

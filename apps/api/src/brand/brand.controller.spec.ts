@@ -19,5 +19,17 @@ describe('BrandController merchandising permissions', () => {
         BrandController.prototype.attachIntegration,
       ),
     ).toBeUndefined();
+    expect(
+      Reflect.getMetadata(
+        PERMISSIONS_KEY,
+        BrandController.prototype.previewBulkAttachTracking,
+      ),
+    ).toBeUndefined();
+    expect(
+      Reflect.getMetadata(
+        PERMISSIONS_KEY,
+        BrandController.prototype.commitBulkAttachTracking,
+      ),
+    ).toBeUndefined();
   });
 });
