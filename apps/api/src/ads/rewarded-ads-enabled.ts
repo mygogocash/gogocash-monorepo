@@ -1,6 +1,7 @@
 export const REWARDED_ADS_ENABLED_ENV = 'REWARDED_ADS_ENABLED';
 export const REWARDED_ADS_POINTS_ENV = 'REWARDED_ADS_POINTS';
 export const REWARDED_ADS_DAILY_CAP_ENV = 'REWARDED_ADS_DAILY_CAP';
+const ADMOB_REWARDED_AD_UNIT_IDS_ENV = 'ADMOB_REWARDED_AD_UNIT_IDS';
 
 export const AD_REWARD_ACTION = 'ad_reward';
 export const AD_REWARD_PLACEMENT_DAILY_BONUS = 'daily_bonus';
@@ -52,4 +53,21 @@ export function parseRewardedAdsDailyCap(
 
 export function adRewardIdempotencyKey(transactionId: string): string {
   return `${AD_REWARD_IDEMPOTENCY_PREFIX}${transactionId}`;
+}
+
+/**
+ * Our rewarded ad units (comma-separated `ca-app-pub-…/…`). SSV proves Google
+ * signed a callback, not that the ad was ours — any AdMob publisher's app can
+ * send a signed callback carrying our permit. Empty/unset = not enforced, so
+ * provisioning the ids is what turns the check on.
+ */
+export function parseRewardedAdUnitAllowlist(
+  env: NodeJS.Dict<string> = process.env,
+): ReadonlySet<string> {
+  return new Set(
+    (env[ADMOB_REWARDED_AD_UNIT_IDS_ENV] ?? '')
+      .split(',')
+      .map((id) => id.trim())
+      .filter(Boolean),
+  );
 }

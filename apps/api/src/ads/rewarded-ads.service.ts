@@ -18,6 +18,7 @@ import {
   AD_REWARD_PERMIT_TTL_MS,
   AD_REWARD_PLACEMENT_DAILY_BONUS,
   adRewardIdempotencyKey,
+  parseRewardedAdUnitAllowlist,
   parseRewardedAdsDailyCap,
   parseRewardedAdsPoints,
 } from './rewarded-ads-enabled';
@@ -159,6 +160,13 @@ export class RewardedAdsService {
   }): Promise<RewardedAdSsvResult> {
     const now = input.now ?? new Date();
     const verified = await this.ssv.verify(input.queryString);
+    const ourAdUnits = parseRewardedAdUnitAllowlist();
+    if (ourAdUnits.size > 0 && !ourAdUnits.has(verified.ad_unit ?? '')) {
+      throw new RewardedAdsSsvError(
+        'mismatch',
+        'SSV callback ad unit is not one of ours.',
+      );
+    }
     let cap: number;
     let points: number;
     try {

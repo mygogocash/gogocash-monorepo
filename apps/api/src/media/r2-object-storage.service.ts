@@ -17,6 +17,7 @@ import {
   buildR2PublicUrl,
   parseR2PublicUrl,
 } from './stored-media.util';
+import { publicObjectHttpMetadata } from './public-media-type';
 
 export type R2UploadAccess = 'public' | 'private';
 
@@ -226,13 +227,23 @@ export class R2ObjectStorageService {
     const timeoutMs = Math.max(1, Math.floor(options.timeoutMs ?? 30_000));
     const abortController = new AbortController();
     const timeout = setTimeout(() => abortController.abort(), timeoutMs);
+    // Public objects are typed by their bytes: the declared mimetype is the
+    // client's word, and media.gogocash.co serves what we store here.
+    const publicMetadata =
+      access === 'public' ? publicObjectHttpMetadata(buffer) : null;
     try {
       await this.getClient().send(
         new PutObjectCommand({
           Bucket: bucket,
           Key: normalizedKey,
           Body: buffer,
-          ContentType: file.mimetype || 'application/octet-stream',
+          ContentType:
+            publicMetadata?.contentType ||
+            file.mimetype ||
+            'application/octet-stream',
+          ...(publicMetadata?.contentDisposition
+            ? { ContentDisposition: publicMetadata.contentDisposition }
+            : {}),
           CacheControl:
             access === 'public'
               ? 'public, max-age=31536000'
