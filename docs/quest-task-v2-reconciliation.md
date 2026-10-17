@@ -93,7 +93,8 @@ transition/outbox/ingestion/progress/contribution/state/Point identity index,
 and seed the deterministic source/config fence. The Conversion schema disables
 automatic index creation so application bootstrap cannot race the provider
 identity swap. Task-v2 readiness re-verifies the exact index names, keys,
-uniqueness, and partial filters before every source mutation. Resume writers
+uniqueness, and partial filters before source mutations, reusing a verified
+result for at most 30 s per process (a failed check is never reused). Resume writers
 only after the apply report shows `provider_index_ready: true`,
 `legacy_unique_index_present: false`, `task_v2_indexes_ready: true`,
 `canonical_fence_ready: true` and `migration_complete: true` (exit 0).
