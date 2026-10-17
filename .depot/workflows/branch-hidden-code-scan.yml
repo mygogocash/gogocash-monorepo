@@ -1,0 +1,97 @@
+name: Branch hidden-code scan
+
+# Sweeps EVERY branch and tag for code hidden in tracked files (#2785, and the
+# 2026-10-16 force-push of a payload into apps/admin/postcss.config.js on 298
+# branches). The pre-commit, pre-push and Dockerfile gates only see the tree
+# being committed, pushed or built, so a poisoned branch nobody touches went
+# unnoticed. This finds one within the hour.
+#
+# Safe by construction: scripts/check-hidden-code.mjs reads each tip's tree
+# straight from the object store (git ls-tree / cat-file). Nothing from a
+# scanned ref is checked out, installed or built — the payload runs the moment
+# a toolchain loads the poisoned config. The scanner itself is main's.
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: branch-hidden-code-scan
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    if: github.ref == 'refs/heads/main'
+    name: Every branch and tag
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+
+      # Tip commits only: the scan reads each tip's tree, not its history.
+      - name: Fetch every branch and tag tip (objects only)
+        run: |
+          git fetch --no-tags --prune --force --depth=1 origin \
+            '+refs/heads/*:refs/remotes/origin/*' \
+            '+refs/tags/*:refs/tags/*'
+
+      - name: Scan every branch and tag tip
+        run: |
+          set -uo pipefail
+          status=0
+          node scripts/check-hidden-code.mjs --each-ref refs/remotes/origin/ \
+            > hidden-code-report.txt || status=$?
+          node scripts/check-hidden-code.mjs --each-ref refs/tags/ \
+            >> hidden-code-report.txt || {
+              rc=$?
+              if [ "$rc" -gt "$status" ]; then status=$rc; fi
+            }
+          cat hidden-code-report.txt
+          {
+            echo '## Branch hidden-code scan'
+            echo '```'
+            cat hidden-code-report.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
+      # One open issue per incident: a repeat hit comments on it instead of
+      # opening another, so an hourly re-detection never floods the tracker.
+      - name: Raise the alert issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          title='Hidden code found on remote branches'
+          body_file="$(mktemp)"
+          {
+            echo "The scheduled branch scan failed at $(date -u +%Y-%m-%dT%H:%M:%SZ) on main $(git rev-parse --short HEAD)."
+            echo
+            echo '```'
+            cat hidden-code-report.txt 2>/dev/null || echo '(no report: the scan errored before writing one)'
+            echo '```'
+            echo
+            echo 'Treat this as a compromise. Do not build, lint, test or run any listed branch.'
+            echo 'Find who pushed it (repository activity, force pushes), cut that credential,'
+            echo 'then restore the tips. See docs/incident-2785-build-config-payload.md.'
+          } > "$body_file"
+          existing="$(gh issue list --repo "$REPO" --state open \
+            --search "\"${title}\" in:title" --json number --jq '.[0].number // empty')"
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$REPO" --body-file "$body_file"
+          else
+            gh issue create --repo "$REPO" --title "$title" --body-file "$body_file"
+          fi

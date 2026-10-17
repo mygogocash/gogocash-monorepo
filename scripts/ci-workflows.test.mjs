@@ -154,6 +154,7 @@ const AUTOMERGE = '.depot/workflows/automerge.yml';
 const PROMOTE = '.depot/workflows/promote.yml';
 const PRODUCTION_SMOKE = '.depot/workflows/production-smoke.yml';
 const STAGING_SMOKE = '.depot/workflows/staging-smoke.yml';
+const BRANCH_SCAN = '.depot/workflows/branch-hidden-code-scan.yml';
 const DEPOT_JSON = 'depot.json';
 const DOCKER_BAKE = 'docker-bake.hcl';
 const GH_WORKFLOWS_DIR = '.github/workflows';
@@ -179,6 +180,7 @@ const ACTIVE_DEPOT = [
   PROMOTE,
   PRODUCTION_SMOKE,
   STAGING_SMOKE,
+  BRANCH_SCAN,
 ];
 
 test('all native Depot workflow files exist', () => {
@@ -1952,6 +1954,34 @@ test('preview repin is the only Railway write and fails closed', () => {
     /"service",\s*"source",\s*"connect"/,
     'the CLI source-connect path echoed pins without persisting them (2026-08-12)',
   );
+});
+
+test('branch hidden-code scan sweeps every branch and tag hourly, executes nothing it scans, and alerts', () => {
+  // 2026-10-16: 298 branches were force-pushed with a payload hidden in
+  // apps/admin/postcss.config.js. Every existing guard scans only the tree
+  // being committed, pushed or built, so nothing noticed until a push hit the
+  // gate. This sweep finds it within the hour, whoever is (not) pushing.
+  const w = stripComments(read(BRANCH_SCAN));
+  assert.match(w, /^\s*-\s*cron:\s*"\d{1,2} \* \* \* \*"/m, 'must run hourly');
+  assert.match(w, /^\s*workflow_dispatch:/m, 'must be runnable on demand');
+  assert.match(w, /if:\s*github\.ref == 'refs\/heads\/main'/, 'scanner code must come from main');
+
+  const permissions = w.match(/^permissions:\s*\n((?:\s{2}\S.*\n)+)/m)?.[1] ?? '';
+  assert.match(permissions, /contents:\s*read/);
+  assert.match(permissions, /issues:\s*write/, 'a hit must be able to open an alert issue');
+  assert.doesNotMatch(permissions, /contents:\s*write/, 'the sweep must never write code');
+
+  assert.match(w, /\+refs\/heads\/\*:refs\/remotes\/origin\/\*/, 'must fetch every branch');
+  assert.match(w, /\+refs\/tags\/\*:refs\/tags\/\*/, 'must fetch every tag');
+  assert.match(w, /check-hidden-code\.mjs --each-ref refs\/remotes\/origin\//);
+  assert.match(w, /check-hidden-code\.mjs --each-ref refs\/tags\//);
+
+  // Scanned trees are read from the object store, never installed or built:
+  // the payload runs the moment a toolchain loads the poisoned config.
+  assert.doesNotMatch(w, /\b(?:npm|pnpm|yarn|npx|turbo)\b/, 'must not install or run project code');
+
+  assert.match(w, /if:\s*failure\(\)/, 'a hit must raise an alert, not just a red run');
+  assert.match(w, /gh issue (?:create|comment)/, 'the alert is a GitHub issue the admins are notified of');
 });
 
 test('Railway drift lane is read-only and never exports raw status', () => {
