@@ -31,6 +31,16 @@ export type DirectLogin = (credentials: {
 }) => Promise<{ token?: unknown } | undefined>;
 
 const INVALID = "Invalid email or password";
+const RATE_LIMITED =
+  "Too many sign-in attempts. Please wait a few minutes and try again.";
+
+/**
+ * NextAuth error code for a 429 from POST /admin/login (per-client limit or
+ * per-account backoff). Thrown by loginAdminViaApi on the server and returned
+ * to `signIn()` as `result.error`. It says nothing about whether the account
+ * exists: unknown emails back off the same way.
+ */
+export const ADMIN_SIGNIN_RATE_LIMITED = "AdminSignInRateLimited";
 
 export async function signInAdmin(params: {
   email: string;
@@ -49,6 +59,9 @@ export async function signInAdmin(params: {
       rememberMe: String(rememberMe),
       redirect: false,
     });
+    if (result?.error === ADMIN_SIGNIN_RATE_LIMITED) {
+      return { ok: false, error: RATE_LIMITED };
+    }
     if (result?.error) return { ok: false, error: INVALID };
     return result?.ok ? { ok: true } : { ok: false, error: INVALID };
   }

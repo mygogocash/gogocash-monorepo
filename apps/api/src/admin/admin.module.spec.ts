@@ -3,6 +3,9 @@ import { getModelToken } from '@nestjs/mongoose';
 
 import { AdminModule } from 'src/admin/admin.module';
 import { MissingOrderPartnerTracer } from 'src/admin/missing-orders/missing-order-partner-tracer.service';
+import { AdminInviteService } from 'src/admin/admin-invite.service';
+import { AdminLoginLockout } from 'src/admin/user-admin/admin-login-lockout';
+import { UserAdminService } from 'src/admin/user-admin/user-admin-service';
 import { GototrackActivationEvent } from 'src/gototrack/schemas/gototrack-activation-event.schema';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
@@ -62,5 +65,30 @@ describe('AdminModule missing-order tracer wiring', () => {
 describe('AdminModule referral claim approval wiring', () => {
   it('registers the quest outbox the claim approval queues join points on', () => {
     expect(featureModelTokens()).toContain(getModelToken(QuestOutbox.name));
+  });
+});
+
+/*
+ * FE-1 — UserAdminService takes the login lockout as a plain constructor
+ * dependency, so this registration is what makes Nest refuse to boot without
+ * the per-account backoff instead of running login unthrottled.
+ */
+describe('AdminModule admin login backoff wiring', () => {
+  it('provides the login lockout beside UserAdminService', () => {
+    expect(providersOf(AdminModule)).toContain(UserAdminService);
+    expect(providersOf(AdminModule)).toContain(AdminLoginLockout);
+    const injected = Reflect.getMetadata(
+      'design:paramtypes',
+      UserAdminService,
+    ) as unknown[];
+    expect(injected).toContain(AdminLoginLockout);
+  });
+
+  it('lets a password reset clear the backoff', () => {
+    const injected = Reflect.getMetadata(
+      'design:paramtypes',
+      AdminInviteService,
+    ) as unknown[];
+    expect(injected).toContain(AdminLoginLockout);
   });
 });

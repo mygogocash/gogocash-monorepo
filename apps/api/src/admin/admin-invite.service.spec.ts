@@ -22,6 +22,7 @@ function makeService(over: {
   appendRequired?: jest.Mock;
   connection?: Partial<Record<string, jest.Mock>>;
   adminAppUrl?: string | null;
+  loginLockout?: { clearAccount: jest.Mock };
 }) {
   const sendEmail = over.sendEmail ?? jest.fn().mockResolvedValue(undefined);
   const append = over.append ?? jest.fn().mockResolvedValue(undefined);
@@ -80,6 +81,7 @@ function makeService(over: {
     new BrandedEmailRenderer({
       get: () => 'https://logo.test/gogocash-logo.png',
     } as never),
+    over.loginLockout as never,
   );
   return {
     service,
@@ -776,6 +778,69 @@ describe('AdminInviteService', () => {
         }),
         session,
       );
+    });
+
+    // FE-1: a reset proves the operator owns the mailbox, so it lifts the
+    // sign-in backoff instead of leaving them locked out for up to 15 minutes.
+    it('clears the sign-in backoff for the account after a successful reset', async () => {
+      const loginLockout = {
+        clearAccount: jest.fn().mockResolvedValue(undefined),
+      };
+      const { service } = makeService({
+        token: { findOneAndUpdate: mockQuery(resetRecord) },
+        userAdmin: {
+          updateOne: mockQuery({ matchedCount: 1, modifiedCount: 1 }),
+        },
+        loginLockout,
+      });
+
+      await service.resetPassword({
+        token: 'resetraw',
+        email: ' Me@GoGoCash.co ',
+        password: 'brandNewPass',
+      });
+
+      expect(loginLockout.clearAccount).toHaveBeenCalledWith('me@gogocash.co');
+    });
+
+    it('does not clear the backoff when the reset link is refused', async () => {
+      const loginLockout = {
+        clearAccount: jest.fn().mockResolvedValue(undefined),
+      };
+      const { service } = makeService({
+        token: { findOneAndUpdate: mockQuery(null) },
+        loginLockout,
+      });
+
+      await expect(
+        service.resetPassword({
+          token: 'stale',
+          email: 'me@gogocash.co',
+          password: 'brandNewPass',
+        }),
+      ).rejects.toThrow('Invalid or expired reset link');
+      expect(loginLockout.clearAccount).not.toHaveBeenCalled();
+    });
+
+    it('still confirms the new password when clearing the backoff fails', async () => {
+      const loginLockout = {
+        clearAccount: jest.fn().mockRejectedValue(new Error('mongo blip')),
+      };
+      const { service } = makeService({
+        token: { findOneAndUpdate: mockQuery(resetRecord) },
+        userAdmin: {
+          updateOne: mockQuery({ matchedCount: 1, modifiedCount: 1 }),
+        },
+        loginLockout,
+      });
+
+      await expect(
+        service.resetPassword({
+          token: 'resetraw',
+          email: 'me@gogocash.co',
+          password: 'brandNewPass',
+        }),
+      ).resolves.toEqual({ message: 'Password updated. You can now sign in.' });
     });
 
     it('allows only one concurrent claimant to change the password', async () => {

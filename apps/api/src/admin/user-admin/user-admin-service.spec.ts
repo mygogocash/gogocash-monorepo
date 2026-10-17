@@ -9,6 +9,10 @@ import {
   ADMIN_WEB_SESSION_CHANNEL,
 } from '../session/admin-session.service';
 import { isWithinBcryptPasswordBytes } from '../dto/admin-auth.dto';
+import {
+  AdminLoginLockedException,
+  AdminLoginLockout,
+} from './admin-login-lockout';
 
 const actor = { id: 'admin-1', label: 'owner@gogocash.co' };
 
@@ -532,6 +536,183 @@ describe('UserAdminService login identity', () => {
 
     await expect(
       service.login({ email: 'nobody@gogocash.co', password: PASSWORD }),
+    ).rejects.toThrow(UnauthorizedException);
+  });
+});
+
+/**
+ * FE-1: every login attempt is reserved against the account's backoff before
+ * the user lookup and bcrypt, and a success clears the streak.
+ */
+describe('UserAdminService login backoff', () => {
+  const PASSWORD = 'correct horse battery staple';
+  const PASSWORD_HASH = bcrypt.hashSync(PASSWORD, 4);
+  const storedAdmin = {
+    _id: 'admin-1',
+    email: 'owner@gogocash.co',
+    username: 'owner',
+    role: 'approver',
+    password: PASSWORD_HASH,
+  };
+
+  const buildService = (lockout: unknown) => {
+    const findOne = jest.fn((filter: { email: { $eq: string } }) => ({
+      select: () => ({
+        exec: () =>
+          Promise.resolve(
+            filter.email.$eq === storedAdmin.email
+              ? { ...storedAdmin, toObject: () => ({ ...storedAdmin }) }
+              : null,
+          ),
+      }),
+    }));
+    const service = new UserAdminService(
+      { findOne } as unknown as Model<UserAdmin>,
+      { sign: jest.fn().mockReturnValue('signed-token') } as never,
+      { append: jest.fn() } as never,
+      undefined,
+      undefined,
+      undefined,
+      lockout as AdminLoginLockout,
+    );
+    return { service, findOne };
+  };
+
+  const mockLockout = () => ({
+    reserveAttempt: jest.fn().mockResolvedValue(undefined),
+    recordSuccess: jest.fn().mockResolvedValue(undefined),
+  });
+
+  it('refuses a backed-off account before looking it up or running bcrypt', async () => {
+    const lockout = mockLockout();
+    lockout.reserveAttempt.mockRejectedValue(new AdminLoginLockedException(60));
+    const compare = jest.spyOn(bcrypt, 'compare');
+    const { service, findOne } = buildService(lockout);
+
+    await expect(
+      service.login({ email: storedAdmin.email, password: PASSWORD }),
+    ).rejects.toBeInstanceOf(AdminLoginLockedException);
+    expect(findOne).not.toHaveBeenCalled();
+    expect(compare).not.toHaveBeenCalled();
+    compare.mockRestore();
+  });
+
+  it('reserves the attempt for this client and clears its streak on a correct password', async () => {
+    const lockout = mockLockout();
+    const { service } = buildService(lockout);
+
+    await service.login(
+      { email: storedAdmin.email, password: PASSWORD },
+      'fwd:203.0.113.7',
+    );
+
+    expect(lockout.reserveAttempt).toHaveBeenCalledWith(
+      storedAdmin.email,
+      'fwd:203.0.113.7',
+    );
+    expect(lockout.recordSuccess).toHaveBeenCalledWith(
+      storedAdmin.email,
+      'fwd:203.0.113.7',
+    );
+  });
+
+  it('counts a wrong password and leaves the streak in place', async () => {
+    const lockout = mockLockout();
+    const { service } = buildService(lockout);
+
+    await expect(
+      service.login(
+        { email: storedAdmin.email, password: 'wrong' },
+        'fwd:203.0.113.7',
+      ),
+    ).rejects.toThrow(UnauthorizedException);
+    expect(lockout.reserveAttempt).toHaveBeenCalledWith(
+      storedAdmin.email,
+      'fwd:203.0.113.7',
+    );
+    expect(lockout.recordSuccess).not.toHaveBeenCalled();
+  });
+
+  it('counts unknown emails too, so a lock never reveals which accounts exist', async () => {
+    const lockout = mockLockout();
+    const { service } = buildService(lockout);
+
+    await expect(
+      service.login(
+        { email: 'nobody@gogocash.co', password: PASSWORD },
+        'edge-unverified',
+      ),
+    ).rejects.toThrow(UnauthorizedException);
+    expect(lockout.reserveAttempt).toHaveBeenCalledWith(
+      'nobody@gogocash.co',
+      'edge-unverified',
+    );
+  });
+
+  it('without a client identity, all such callers share one streak (fail-closed)', async () => {
+    const lockout = mockLockout();
+    const { service } = buildService(lockout);
+
+    await service.login({ email: storedAdmin.email, password: PASSWORD });
+
+    expect(lockout.reserveAttempt).toHaveBeenCalledWith(
+      storedAdmin.email,
+      'unknown-client',
+    );
+  });
+
+  it('backs a client off an account after repeated failures, even with the right password, but not the owner elsewhere', async () => {
+    const docs = new Map<string, Record<string, unknown>>();
+    const col = {
+      findOne: async ({ _id }: { _id: string }) => docs.get(_id) ?? null,
+      insertOne: async (doc: { _id: string }) => {
+        docs.set(doc._id, { ...doc });
+      },
+      updateOne: async (
+        filter: { _id: string; failures: number },
+        update: { $set: Record<string, unknown> },
+      ) => {
+        const doc = docs.get(filter._id);
+        if (!doc || doc.failures !== filter.failures)
+          return { matchedCount: 0 };
+        docs.set(filter._id, { ...doc, ...update.$set });
+        return { matchedCount: 1 };
+      },
+      deleteOne: async ({ _id }: { _id: string }) => {
+        docs.delete(_id);
+      },
+    };
+    const lockout = new AdminLoginLockout({
+      collection: () => col,
+    } as never);
+    const { service } = buildService(lockout);
+
+    for (let i = 0; i < 5; i += 1) {
+      await expect(
+        service.login(
+          { email: storedAdmin.email, password: 'guess' },
+          'edge-unverified',
+        ),
+      ).rejects.toThrow(UnauthorizedException);
+    }
+    await expect(
+      service.login(
+        { email: storedAdmin.email, password: PASSWORD },
+        'edge-unverified',
+      ),
+    ).rejects.toBeInstanceOf(AdminLoginLockedException);
+
+    // The flood came from one client; the owner signs in from their own.
+    await expect(
+      service.login(
+        { email: storedAdmin.email, password: PASSWORD },
+        'fwd:203.0.113.7',
+      ),
+    ).resolves.toEqual(expect.objectContaining({ token: 'signed-token' }));
+
+    // Another account is untouched by the first one's backoff.
+    await expect(
+      service.login({ email: 'nobody@gogocash.co', password: 'guess' }),
     ).rejects.toThrow(UnauthorizedException);
   });
 });

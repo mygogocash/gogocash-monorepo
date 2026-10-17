@@ -50,6 +50,7 @@ import { PatchOfferCountryMembershipDto } from './dto/patch-offer-country-member
 import { PatchOfferTrackingDto } from './dto/patch-offer-tracking.dto';
 import { AdminMcpRead, AdminMcpWrite } from './admin-mcp-write';
 import { UserAdminService } from './user-admin/user-admin-service';
+import { AdminLoginLockedException } from './user-admin/admin-login-lockout';
 import { AdminInviteService } from './admin-invite.service';
 import { AdminScopeService } from './scope/admin-scope.service';
 import { HQ_ACCESS } from './scope/admin-geo-scope';
@@ -95,7 +96,7 @@ import { recordAdminRead } from './activity/admin-activity-read';
 import { ReleaseQuarantinedConversionDto } from './dto/release-quarantined-conversion.dto';
 import { AddConversionAdminDto } from './dto/add-conversion.dto';
 import { Public } from './public.decorator';
-import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { RateLimitGuard, rateLimitClientKey } from 'src/auth/rate-limit.guard';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import {
   FileFieldsInterceptor,
@@ -313,14 +314,35 @@ export class AdminController {
    */
   @Public()
   @UseGuards(RateLimitGuard)
-  @RateLimit({ windowMs: 60_000, max: 5 })
+  // FE-1: budget each (client, normalized email) pair so one client's flood
+  // cannot spend another client's attempts; 20/min caps spraying from one
+  // client. The backoff lives in UserAdminService.login (AdminLoginLockout).
+  @RateLimit({
+    windowMs: 60_000,
+    max: 5,
+    bodySubject: { field: 'email', maxPerClient: 20 },
+  })
   @ApiBody({ type: LoginAdminDto })
   @Post('login')
   async login(
     @Body() createAdminDto: LoginAdminDto,
     @Res({ passthrough: true }) response: Response,
+    @Req() req?: Request,
   ) {
-    const result = await this.userAdminService.login(createAdminDto);
+    let result: Awaited<ReturnType<UserAdminService['login']>>;
+    try {
+      // Same client identity the guard just budgeted, so the backoff is per
+      // (account, client) and one client cannot lock out another.
+      result = await this.userAdminService.login(
+        createAdminDto,
+        rateLimitClientKey(req as Parameters<typeof rateLimitClientKey>[0]),
+      );
+    } catch (error) {
+      if (error instanceof AdminLoginLockedException) {
+        response.setHeader('Retry-After', error.retryAfterSeconds);
+      }
+      throw error;
+    }
 
     const { refreshToken } = await this.adminSessions.startSession(
       result as unknown as {

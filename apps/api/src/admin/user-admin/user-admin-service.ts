@@ -30,6 +30,7 @@ import {
 import { AdminRoleService } from '../roles/admin-role.service';
 import { permissionsForAdminRole } from '../roles/built-in-admin-roles';
 import { isWithinBcryptPasswordBytes } from '../dto/admin-auth.dto';
+import { AdminLoginLockout } from './admin-login-lockout';
 
 @Injectable()
 export class UserAdminService {
@@ -40,13 +41,29 @@ export class UserAdminService {
     @InjectConnection() private readonly connection?: Connection,
     private readonly adminScope?: AdminScopeService,
     private readonly adminRoles?: AdminRoleService,
+    // Provided by AdminModule, so Nest refuses to boot without it; optional
+    // only so unit tests can build the service positionally.
+    private readonly loginLockout?: AdminLoginLockout,
   ) {}
 
+  /**
+   * `clientKey` is RateLimitGuard's client identity for this request
+   * (`rateLimitClientKey`). Callers without one share a single streak.
+   */
   async login(
     createUserAdminDto: LoginAdminDto,
+    clientKey = 'unknown-client',
   ): Promise<
     Omit<UserAdmin, 'password'> & { token: string; permissions: string[] }
   > {
+    // FE-1: reserve this attempt against the (account, client) and account
+    // backoffs before any lookup or bcrypt work. Throws a 429 while either is
+    // backed off.
+    await this.loginLockout?.reserveAttempt(
+      createUserAdminDto.email,
+      clientKey,
+    );
+
     // Match on email only: usernames are not unique (invite flow derives
     // them from email local-parts), so a username lookup can resolve to the
     // wrong account (#374). $eq + String() pin the filter to literal string
@@ -69,6 +86,7 @@ export class UserAdminService {
     if (!isPasswordValid) {
       throw new UnauthorizedException('Invalid email or password');
     }
+    await this.loginLockout?.recordSuccess(createUserAdminDto.email, clientKey);
     // Compatibility bearer for the current NextAuth-based web panel. The
     // guard still rehydrates role and session_version from Mongo on every
     // request; these signed fields support UI/NextAuth state, not authority.

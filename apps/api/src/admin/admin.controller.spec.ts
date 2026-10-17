@@ -14,6 +14,8 @@ import { ADMIN_READ_OPERATION_KEY } from './jwt-auth-admin.guard';
 import { ListMyCashbackUsersDto } from './dto/update-admin.dto';
 import { ROLES_KEY } from './roles.decorator';
 import { PERMISSIONS_KEY } from './permissions.decorator';
+import { RATE_LIMIT_KEY } from 'src/auth/rate-limit.guard';
+import { AdminLoginLockedException } from './user-admin/admin-login-lockout';
 
 /**
  * AdminController is a thin delegation layer over three injected services. The
@@ -158,9 +160,14 @@ describe('AdminController', () => {
 
     it('login > given credentials > then it delegates to UserAdminService.login and returns its result', async () => {
       const dto = { email: 'admin@gogocash.co', password: 'secret' };
-      const result = await controller.login(dto as never, responseSpy());
+      const result = await controller.login(dto as never, responseSpy(), {
+        headers: {},
+      } as Request);
 
-      expect(userAdminService.login).toHaveBeenCalledWith(dto);
+      expect(userAdminService.login).toHaveBeenCalledWith(
+        dto,
+        expect.any(String),
+      );
       // The RESPONSE BODY is unchanged. The current Next.js admin stores this
       // token through NextAuth for 7-30 days and knows nothing about
       // /admin/session/refresh, so reshaping or shortening it here would sign
@@ -209,6 +216,59 @@ describe('AdminController', () => {
       expect(options.httpOnly).toBe(true);
       expect(options.sameSite).toBe('strict');
       expect(options.path).toBe('/admin/session');
+    });
+
+    // FE-1: one client flooding bad logins must not spend another client's
+    // budget, so the bucket is (client, normalized email) with a per-client
+    // ceiling across emails.
+    it('login > is limited per client and email, with a per-client ceiling', () => {
+      expect(
+        Reflect.getMetadata(RATE_LIMIT_KEY, AdminController.prototype.login),
+      ).toEqual({
+        windowMs: 60_000,
+        max: 5,
+        bodySubject: { field: 'email', maxPerClient: 20 },
+      });
+    });
+
+    it('login > passes the rate-limit client identity so the backoff is per client', async () => {
+      const original = process.env.ADMIN_FORWARDER_SECRET;
+      process.env.ADMIN_FORWARDER_SECRET = 'forwarder-secret';
+      try {
+        const dto = { email: 'admin@gogocash.co', password: 'secret' };
+        await controller.login(dto as never, responseSpy(), {
+          headers: {
+            'x-admin-forwarder': 'forwarder-secret',
+            'x-admin-client-ip': '203.0.113.7',
+          },
+        } as unknown as Request);
+
+        expect(userAdminService.login).toHaveBeenCalledWith(
+          dto,
+          'fwd:203.0.113.7',
+        );
+      } finally {
+        if (original === undefined) delete process.env.ADMIN_FORWARDER_SECRET;
+        else process.env.ADMIN_FORWARDER_SECRET = original;
+      }
+    });
+
+    it('login > given a backed-off account > then it sets Retry-After and rethrows the 429', async () => {
+      const locked = new AdminLoginLockedException(120);
+      userAdminService.login.mockRejectedValue(locked);
+      const response = {
+        cookie: jest.fn(),
+        setHeader: jest.fn(),
+      } as unknown as Response & { setHeader: jest.Mock };
+
+      await expect(
+        controller.login(
+          { email: 'admin@gogocash.co', password: 'secret' } as never,
+          response,
+        ),
+      ).rejects.toBe(locked);
+      expect(response.setHeader).toHaveBeenCalledWith('Retry-After', 120);
+      expect(adminSessions.startSession).not.toHaveBeenCalled();
     });
 
     it('login > then the refresh token never appears in the response body', async () => {

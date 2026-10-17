@@ -602,3 +602,64 @@ describe("rejectCrossSiteMutation", () => {
     expect(rejectCrossSiteMutation("POST", headers({}))).toBeNull();
   });
 });
+
+describe("proxyToBackend — admin forwarder (FE-1)", () => {
+  const original = process.env.ADMIN_FORWARDER_SECRET;
+
+  afterEach(() => {
+    if (original === undefined) delete process.env.ADMIN_FORWARDER_SECRET;
+    else process.env.ADMIN_FORWARDER_SECRET = original;
+  });
+
+  const forwardFrom = async (requestHeaders: Headers) => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValue(new Response("{}", { status: 200 }));
+    await proxyToBackend({
+      method: "POST",
+      pathSegments: ["admin", "forgot-password"],
+      search: "",
+      requestHeaders,
+      body: null,
+      accessToken: null,
+      upstreamBase: "http://localhost:8080",
+      fetchImpl,
+      allowUnauthenticated: true,
+    });
+    const [, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
+    return new Headers(init.headers);
+  };
+
+  it("given the secret > then forwards Railway's client IP under it", async () => {
+    process.env.ADMIN_FORWARDER_SECRET = "forwarder-secret";
+
+    const sent = await forwardFrom(new Headers({ "X-Real-IP": "203.0.113.7" }));
+
+    expect(sent.get("x-admin-forwarder")).toBe("forwarder-secret");
+    expect(sent.get("x-admin-client-ip")).toBe("203.0.113.7");
+  });
+
+  it("given a browser that forges the forwarder headers > then they never reach the API", async () => {
+    delete process.env.ADMIN_FORWARDER_SECRET;
+
+    const sent = await forwardFrom(
+      new Headers({
+        "x-admin-forwarder": "guess",
+        "x-admin-client-ip": "1.1.1.1",
+      }),
+    );
+
+    expect(sent.get("x-admin-forwarder")).toBeNull();
+    expect(sent.get("x-admin-client-ip")).toBeNull();
+  });
+
+  it("given the secret and a forged client IP > then the observed IP wins", async () => {
+    process.env.ADMIN_FORWARDER_SECRET = "forwarder-secret";
+
+    const sent = await forwardFrom(
+      new Headers({ "x-admin-client-ip": "1.1.1.1", "X-Real-IP": "9.9.9.9" }),
+    );
+
+    expect(sent.get("x-admin-client-ip")).toBe("9.9.9.9");
+  });
+});

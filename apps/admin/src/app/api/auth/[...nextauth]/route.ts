@@ -2,9 +2,8 @@ import NextAuth from "next-auth/next";
 import type { NextAuthOptions, User as NextAuthUser } from "next-auth";
 import type { JWT } from "next-auth/jwt";
 import CredentialsProvider from "next-auth/providers/credentials";
-import { apiClient } from "@/lib/api";
+import { loginAdminViaApi } from "@/lib/adminLoginViaApi";
 import { resolveNextAuthSecret } from "@/lib/nextAuthSecret";
-import { devError } from "@/lib/devConsole";
 import { isMockAdminPasswordAllowed } from "@/lib/mockAuthPolicy";
 import { DEFAULT_MOCK_ACCESS_TOKEN } from "@/lib/authTokens";
 import { resolveAdminAuthRoleClaims } from "@/lib/adminAuthRoleClaims";
@@ -21,7 +20,7 @@ const authOptions: NextAuthOptions = {
         password: { label: "Password", type: "password" },
         rememberMe: { label: "Remember", type: "text" },
       },
-      async authorize(credentials) {
+      async authorize(credentials, req) {
         if (!credentials?.email || !credentials?.password) {
           return null;
         }
@@ -53,42 +52,37 @@ const authOptions: NextAuthOptions = {
           };
         }
 
-        try {
-          const userData = await apiClient.login({
+        // Forwards the signing-in client's IP (FE-1). Returns null for a
+        // generic failure; throws ADMIN_SIGNIN_RATE_LIMITED on a 429.
+        const userData = await loginAdminViaApi(
+          {
             email: credentials.email,
             password: credentials.password,
             // Forwarded so the API signs a 30-day (vs 7-day) admin token.
             rememberMe,
-          });
-          const apiRole = (userData as { role?: string }).role;
-          const roleClaims = resolveAdminAuthRoleClaims(
-            apiRole,
-            (userData as { permissions?: unknown }).permissions,
-          );
-          const scopeClaims = resolveAdminAuthScopeClaims(userData);
-          return {
-            id: userData._id,
-            name: userData.username,
-            email: userData.email,
-            image: undefined,
-            accessToken: userData.token,
-            rememberMe,
-            // Translate the API role vocabulary (superadmin/approver/support)
-            // into the frontend Role the UI gates on. The API token above still
-            // carries the original role for API-side guards.
-            ...roleClaims,
-            ...scopeClaims,
-          };
-        } catch (error) {
-          const message =
-            error instanceof Error
-              ? error.message
-              : typeof error === "object" && error && "message" in error
-                ? String((error as { message: unknown }).message)
-                : "Unknown error";
-          devError("NextAuth authorize failed:", message);
-          return null;
-        }
+          },
+          req?.headers,
+        );
+        if (!userData) return null;
+        const apiRole = (userData as { role?: string }).role;
+        const roleClaims = resolveAdminAuthRoleClaims(
+          apiRole,
+          (userData as { permissions?: unknown }).permissions,
+        );
+        const scopeClaims = resolveAdminAuthScopeClaims(userData);
+        return {
+          id: userData._id,
+          name: userData.username,
+          email: userData.email,
+          image: undefined,
+          accessToken: userData.token,
+          rememberMe,
+          // Translate the API role vocabulary (superadmin/approver/support)
+          // into the frontend Role the UI gates on. The API token above still
+          // carries the original role for API-side guards.
+          ...roleClaims,
+          ...scopeClaims,
+        };
       },
     }),
   ],

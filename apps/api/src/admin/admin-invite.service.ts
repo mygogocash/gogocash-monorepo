@@ -22,6 +22,7 @@ import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
 import { adminEmailEquals, normalizeAdminEmail } from './normalize-admin-email';
 import { AdminActivityService } from './activity/admin-activity.service';
 import { AdminActor } from './activity/admin-activity.actor';
+import { AdminLoginLockout } from './user-admin/admin-login-lockout';
 import {
   HQ_ACCESS,
   HQ_SCOPE,
@@ -68,6 +69,9 @@ export class AdminInviteService {
     private readonly adminActivity: AdminActivityService,
     @InjectConnection() private readonly connection: Connection,
     private readonly branded: BrandedEmailRenderer,
+    // Provided by AdminModule; optional only so unit tests can build the
+    // service positionally.
+    private readonly loginLockout?: AdminLoginLockout,
   ) {}
 
   private appUrl(): string {
@@ -503,6 +507,19 @@ export class AdminInviteService {
 
     if (!adminId) {
       throw new BadRequestException('Invalid or expired reset link');
+    }
+
+    // FE-1: the reset proves mailbox ownership, so lift the sign-in backoff.
+    // The password has already changed; if this fails the lock still expires
+    // on its own (15 minutes at most), so log rather than fail the reset.
+    try {
+      await this.loginLockout?.clearAccount(normalizedEmail);
+    } catch (error) {
+      this.logger.warn(
+        `Failed to clear the admin sign-in backoff after a password reset: ${
+          error instanceof Error ? error.name : 'unknown'
+        }`,
+      );
     }
 
     return { message: 'Password updated. You can now sign in.' };
