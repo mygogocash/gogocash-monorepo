@@ -198,6 +198,10 @@ const NOT_YET_ADOPTED: ReadonlyArray<{ file: string; why: string }> = [
     why: "Guide email sign-in (design mix only): 52 email and password fields, radius 12 at 1px, as drawn.",
   },
   {
+    file: "src/screens/guide/newMember/NewMemberGuide.tsx",
+    why: "Guide new-member page (design mix only): 52 username field, radius 12 at 1px, as drawn.",
+  },
+  {
     file: "src/screens/guide/method/MethodFields.tsx",
     why: "Guide add-payout page (design mix only): 52 account fields, radius 12 at 1px, as drawn.",
   },
@@ -216,6 +220,10 @@ const NOT_YET_ADOPTED: ReadonlyArray<{ file: string; why: string }> = [
   {
     file: "src/screens/guide/settings/DeleteAccountGuide.tsx",
     why: "Guide delete-account page (design mix only): 56 DELETE box, radius 12 at 1px, 1.5 green edge once typed, as drawn.",
+  },
+  {
+    file: "src/screens/guide/withdraw/WithdrawGuide.tsx",
+    why: "Guide withdraw page (design mix only): 44 borderless amount box and a 42 coupon field, radius 12 at 1px, as drawn.",
   },
 ];
 

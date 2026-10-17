@@ -830,6 +830,22 @@ const frontendFlowContracts: FrontendFlowContract[] = [
       "Customer opens the app for the first time, swipes three cards covering brands, payouts and GoGoLink, and continues to Home.",
   },
   {
+    // The new-member page after sign-up (design mix `guideNewMember`, design A;
+    // GoGoCash 2.0's "You're in" is not ported). Payout setup is offered, not required.
+    appFile: "app/welcome.tsx",
+    expectedLinks: ["/method/create"],
+    landmarks: ["Set up your profile", "Add a payout method", "Start shopping"],
+    routeId: "welcome",
+    routeMarkers: ["WelcomeRoute", "NewMemberRoute", "guideNewMember"],
+    screenFiles: [
+      "src/screens/guide/newMember/NewMemberRoute.tsx",
+      "src/screens/guide/newMember/NewMemberGuide.tsx",
+      "src/screens/guide/newMember/newMemberModel.ts",
+    ],
+    userFlow:
+      "Customer finishes signing up, adds a photo and a username, optionally adds a payout method, and starts shopping.",
+  },
+  {
     appFile: "app/gototrack/onboarding.tsx",
     expectedLinks: ["/gototrack/permissions"],
     landmarks: [

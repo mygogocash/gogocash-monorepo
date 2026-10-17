@@ -106,6 +106,7 @@ describe("customer type scale (#2747)", () => {
       "src/components/CustomerMobileBottomNav.tsx → bottomNavLabelPhoneDock",
       "src/components/CustomerMobileBottomNav.tsx → bottomNavLabelDockBank",
       "src/components/CustomerMobileBottomNav.tsx → bottomNavProfileInitialsTextPhoneDock",
+      "src/screens/guide/newMember/NewMemberGuide.tsx → input",
       "src/screens/guide/signin/SignInEmailFields.tsx → input",
       "src/screens/guide/method/MethodFields.tsx → input",
       "src/screens/guide/shops/ShopsGuide.tsx → searchInput",
