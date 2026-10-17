@@ -895,12 +895,47 @@ describe('DailyCheckinService', () => {
       expect(retried.replayed).toBe(false);
     });
 
-    it('does not fail module init when Mongo is not ready yet', async () => {
+    it('does not fail module init when Mongo is not ready yet, and the first claim retries the setup', async () => {
       const h = harness();
-      jest
+      const createCollection = jest
         .spyOn(h.checkinModel, 'createCollection')
         .mockRejectedValueOnce(new Error('buffering timed out'));
-      await expect(h.service.onModuleInit()).resolves.toBeUndefined();
+      expect(() => h.service.onModuleInit()).not.toThrow();
+      await new Promise((resolve) => setImmediate(resolve));
+
+      const first = await h.service.claim(MEMBER, day(0));
+      expect(first.replayed).toBe(false);
+      expect(createCollection).toHaveBeenCalledTimes(2);
+    });
+
+    // The API opens its port before Mongo connects (lazyConnection in
+    // app.module) so Cloud Run's startup probe passes. Awaiting the
+    // collection and index setup in onModuleInit would hold every boot on
+    // Mongo, even with the feature dark.
+    it('does not hold up boot while Mongo is connecting; the first claim waits for the setup instead', async () => {
+      const h = harness();
+      let release: () => void = () => {};
+      jest.spyOn(h.checkinModel, 'createCollection').mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            release = () => resolve(undefined as never);
+          }) as never,
+      );
+
+      expect(h.service.onModuleInit()).toBeUndefined();
+
+      let settled = false;
+      const claim = h.service.claim(MEMBER, day(0));
+      void claim.then(
+        () => (settled = true),
+        () => (settled = true),
+      );
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(settled).toBe(false);
+      expect(h.points.docs).toHaveLength(0);
+
+      release();
+      await expect(claim).resolves.toMatchObject({ replayed: false });
     });
   });
 

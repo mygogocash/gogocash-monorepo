@@ -151,17 +151,36 @@ function sniffed(
 }
 
 /**
+ * An APNG declares itself with an `acTL` chunk, which the format requires
+ * before the first `IDAT`. Walk the chunk headers (length, type) up to that
+ * point; a truncated or malformed header ends the walk as "still".
+ */
+function isAnimatedPng(buffer: Buffer): boolean {
+  let offset = PNG_MAGIC.length;
+  while (offset + 8 <= buffer.length) {
+    const type = buffer.subarray(offset + 4, offset + 8).toString('latin1');
+    if (type === 'acTL') return true;
+    if (type === 'IDAT' || type === 'IEND') return false;
+    // length + type + data + CRC
+    offset += 12 + buffer.readUInt32BE(offset);
+  }
+  return false;
+}
+
+/**
  * Classify an upload from its magic bytes; the client-declared mime type is a
  * label, not proof. Every GIF counts as the animated asset (the static slot is
  * PNG/WebP only). A WebP is animated when its extended (VP8X) header sets the
- * animation flag. Anything else, including SVG and JPEG, is null.
+ * animation flag, and a PNG when it is an APNG (`acTL` before `IDAT`); an
+ * animated PNG fits neither slot. Anything else, including SVG and JPEG, is
+ * null.
  */
 export function sniffFloatingWidgetImage(
   buffer: Buffer | undefined,
 ): SniffedFloatingWidgetImage | null {
   if (!buffer) return null;
   if (buffer.length >= 8 && buffer.subarray(0, 8).equals(PNG_MAGIC)) {
-    return sniffed('png', false);
+    return sniffed('png', isAnimatedPng(buffer));
   }
   const head = buffer.subarray(0, 6).toString('latin1');
   if (head === 'GIF87a' || head === 'GIF89a') return sniffed('gif', true);

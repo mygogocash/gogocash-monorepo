@@ -232,20 +232,19 @@ export class DailyCheckinService implements OnModuleInit {
   ) {}
 
   /**
-   * Best effort at boot: a Mongo that is not reachable yet must not fail the
-   * API's startup while the feature is dark. The first claim awaits the same
-   * step and refuses to write until it has succeeded.
+   * Best effort at boot, and never awaited: the API opens its port before
+   * Mongo connects (`lazyConnection` in app.module), and waiting here would
+   * hold every boot on Mongo even while the feature is dark. The first claim
+   * awaits the same step and refuses to write until it has succeeded.
    */
-  async onModuleInit(): Promise<void> {
-    try {
-      await this.ensureStorageReady();
-    } catch (error) {
+  onModuleInit(): void {
+    void this.ensureStorageReady().catch((error: unknown) => {
       this.logger.warn(
         `daily_checkins storage not ready at boot; the first claim retries (${
           error instanceof Error ? error.name : 'unknown'
         })`,
       );
-    }
+    });
   }
 
   /** `GET /rewards/daily-checkin/schedule`: the guest preview. */
