@@ -10,12 +10,6 @@ import { Medal } from "@mobile/theme/icons";
 
 import { groupNumber, questAvatarLetter, questGuidePrize, type QuestRankDisplayRow } from "./questGuideModel";
 
-/**
- * Room under the last row for the floating bottom bar (drawing: 112). gogocash-v2
- * keeps it in screens/guide/wallet/WalletGuide.tsx, the Wallet page this group
- * does not port, so the same value lives here.
- */
-export const GUIDE_NAV_CLEARANCE = 112;
 
 /** The round's own name; the quest payload carries no title yet. */
 export const QUEST_GUIDE_TITLE = "Shop & Get Bonus";

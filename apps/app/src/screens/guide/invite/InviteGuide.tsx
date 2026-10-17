@@ -12,7 +12,7 @@ import { REFERRAL_BONUS_FRIEND_PURCHASE_LIMIT } from "@mobile/referral/referralR
 import type { useNameInviter } from "@mobile/referral/useNameInviter";
 import { ArrowLeft, BadgePercent, ChevronRight, Gift, HelpCircle, Info, ShareNetwork, Ticket, UserPlus, type IconComponent } from "@mobile/theme/icons";
 
-import { GUIDE_NAV_CLEARANCE } from "../quest/QuestGuideParts";
+import { GUIDE_NAV_CLEARANCE } from "../wallet/WalletGuide";
 import { InviteFriendsTab } from "./InviteFriendsTab";
 import { INVITE_GUIDE_COPY as COPY } from "./inviteGuideCopy";
 import type { InviteShareOutcome } from "./inviteGuideModel";

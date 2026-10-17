@@ -18,7 +18,7 @@ import {
   Trash,
 } from "@mobile/theme/icons";
 
-import { GUIDE_NAV_CLEARANCE } from "../guideNavClearance";
+import { GUIDE_NAV_CLEARANCE } from "../wallet/WalletGuide";
 import { SETTINGS_GUIDE_COPY as COPY } from "./settingsGuideCopy";
 import { CommunityGrid } from "./SettingsGuideCommunity";
 import { GUIDE_LANGUAGES, type CommunityItem, type PushRowState } from "./settingsGuideModel";

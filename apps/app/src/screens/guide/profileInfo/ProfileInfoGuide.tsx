@@ -10,7 +10,7 @@ import { webAuthPage } from "@mobile/design/webDesignParity";
 import { useActiveLocale, useCopy } from "@mobile/i18n/useCopy";
 import { Cake, GenderIntersex, Lock, Mail, MapPin, Phone, ShieldCheck, User, UserPlus } from "@mobile/theme/icons";
 
-import { GUIDE_NAV_CLEARANCE } from "../guideNavClearance";
+import { GUIDE_NAV_CLEARANCE } from "../wallet/WalletGuide";
 import { PROFILE_INFO_GUIDE_COPY as COPY } from "./profileInfoGuideCopy";
 import { AddressEditCard, MyInfoEditCard, type AddressDraft, type MyInfoDraft } from "./ProfileInfoGuideEdit";
 import { ProfileInfoGuideHeader, type ProfileInfoPhoto } from "./ProfileInfoGuideHeader";

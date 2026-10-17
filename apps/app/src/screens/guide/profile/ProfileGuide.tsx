@@ -44,7 +44,7 @@ import {
 } from "@mobile/theme/icons";
 
 import { guideMoneyText, useGuideWalletMetrics } from "../guideWalletMetrics";
-import { GUIDE_NAV_CLEARANCE } from "../guideNavClearance";
+import { GUIDE_NAV_CLEARANCE } from "../wallet/WalletGuide";
 
 /** A Profile menu entry as the app already lists it (labels in English, hrefs, outside links, beta). */
 export type GuideProfileItem = { beta: boolean; external: boolean; href: string; label: string };

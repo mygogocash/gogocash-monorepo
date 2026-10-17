@@ -19,7 +19,8 @@ import { HOME_TOP_BRANDS_HREF } from "@mobile/screens/home/homeSectionFocus";
 import { ClockCounterClockwise, Export } from "@mobile/theme/icons";
 
 import { walletLocale, walletShortDate } from "../wallet/walletGuideModel";
-import { GUIDE_NAV_CLEARANCE, QUEST_GUIDE_TITLE, QuestBand, QuestRanksSheet, QuestSheet } from "./QuestGuideParts";
+import { QUEST_GUIDE_TITLE, QuestBand, QuestRanksSheet, QuestSheet } from "./QuestGuideParts";
+import { GUIDE_NAV_CLEARANCE } from "../wallet/WalletGuide";
 import { QuestHowBand, QuestHowSheet } from "./QuestGuideHow";
 import { QuestRankingBand, QuestRankingSheet, type QuestGuideMine } from "./QuestGuideRanking";
 import { QuestTasksBand, QuestTasksSheet, useInviteLinkOrSignIn } from "./QuestGuideTasks";

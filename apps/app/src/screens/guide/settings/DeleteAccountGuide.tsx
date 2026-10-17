@@ -9,7 +9,7 @@ import { useCopy } from "@mobile/i18n/useCopy";
 import { TextInput } from "@mobile/theme/AppText";
 import { CalendarX, ChevronRight, Crown, DownloadSimple, LogOut, Scales } from "@mobile/theme/icons";
 
-import { GUIDE_NAV_CLEARANCE } from "../guideNavClearance";
+import { GUIDE_NAV_CLEARANCE } from "../wallet/WalletGuide";
 import { SETTINGS_GUIDE_COPY as COPY } from "./settingsGuideCopy";
 import { DangerButton, SettingsHeader, SettingsList, SettingsRow, UnderlineButton, ValueCaret } from "./SettingsGuideParts";
 
