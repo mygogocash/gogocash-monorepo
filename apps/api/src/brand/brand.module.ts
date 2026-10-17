@@ -14,6 +14,7 @@ import {
   CatalogProduct,
   CatalogProductSchema,
 } from '../catalog/schemas/catalog-product.schema';
+import { FeeRate, FeeRateSchema } from '../withdraw/schemas/feeRate.schema';
 import { CategoryIntegrityModule } from 'src/policy/category-integrity.module';
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 import { CatalogModule } from 'src/catalog/catalog.module';
@@ -27,6 +28,7 @@ import { RolesGuard } from 'src/admin/roles.guard';
  * Brand parent collection + admin CRUD endpoints + customer variant resolver.
  * Imports the Offer model so the service can populate variants and mirror
  * visibility flags onto offer rows (denormalized for fast filtering).
+ * FeeRate is read for Impact bulk commission_store = raw × (1 − system/100).
  */
 @Module({
   imports: [
@@ -45,6 +47,7 @@ import { RolesGuard } from 'src/admin/roles.guard';
         schema: AffiliateProductImportSchema,
       },
       { name: CatalogProduct.name, schema: CatalogProductSchema },
+      { name: FeeRate.name, schema: FeeRateSchema },
     ]),
   ],
   controllers: [BrandController],

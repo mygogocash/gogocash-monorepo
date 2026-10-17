@@ -19,6 +19,7 @@ function makeBrandService() {
     {} as never,
     {} as never,
     {} as never,
+    {} as never, // FeeRate (bulk commission fee)
     {} as never,
     {} as never,
     {} as never,

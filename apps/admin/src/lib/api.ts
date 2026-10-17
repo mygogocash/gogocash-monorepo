@@ -235,6 +235,10 @@ export type BulkAttachTrackingRow = {
   tracking_link?: string;
   match_confidence?: string;
   slug?: string;
+  commission_type?: "percent" | "flat";
+  default_rate?: number;
+  currency?: string;
+  max_rate?: number;
 };
 
 export type BulkAttachTrackingPreviewRow = {
@@ -247,6 +251,7 @@ export type BulkAttachTrackingPreviewRow = {
     | "matched"
     | "unmatched"
     | "already-has-link"
+    | "commission-update"
     | "invalid_link"
     | "slug_blocked_visible"
     | "slug_conflict";
@@ -258,12 +263,19 @@ export type BulkAttachTrackingPreviewRow = {
   shop_visible?: boolean;
   will_attach_tracking?: boolean;
   will_update_slug?: boolean;
+  will_update_commission?: boolean;
+  commission_type?: "percent" | "flat";
+  proposed_commission_store?: number;
+  proposed_commissions?: Array<{ Commission: string }>;
+  commission_note?: "flat – manual";
+  fee_percent?: number;
 };
 
 export type BulkAttachTrackingPreviewResponse = {
   matched: BulkAttachTrackingPreviewRow[];
   unmatched: BulkAttachTrackingPreviewRow[];
   already_has_link: BulkAttachTrackingPreviewRow[];
+  commission_update: BulkAttachTrackingPreviewRow[];
   invalid: BulkAttachTrackingPreviewRow[];
   slug_blocked_visible: BulkAttachTrackingPreviewRow[];
   slug_conflict: BulkAttachTrackingPreviewRow[];
@@ -272,6 +284,7 @@ export type BulkAttachTrackingPreviewResponse = {
     matched: number;
     unmatched: number;
     already_has_link: number;
+    commission_update: number;
     invalid: number;
     slug_blocked_visible: number;
     slug_conflict: number;
@@ -293,6 +306,15 @@ export type BulkAttachTrackingCommitResponse = {
     brand_name: string;
     previous_shop_slug?: string;
     shop_slug: string;
+  }>;
+  commission_updated: Array<{
+    brand_id: string;
+    brand_name: string;
+    integration_id: string;
+    commission_type: "percent" | "flat";
+    commission_store?: number;
+    commissions: Array<{ Commission: string }>;
+    note?: "flat – manual";
   }>;
   skipped: BulkAttachTrackingPreviewRow[];
   errors: Array<{

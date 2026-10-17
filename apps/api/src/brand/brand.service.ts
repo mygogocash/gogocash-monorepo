@@ -68,10 +68,17 @@ import {
 } from 'src/impact/impact-tracking-link';
 import type { BulkAttachTrackingDto } from './dto/bulk-attach-tracking.dto';
 import {
+  buildBulkCommissionPatch,
+  parseBulkCommissionIntent,
+  resolveBulkFeePercent,
+  type BulkCommissionIntent,
+} from './bulk-attach-commission';
+import {
   lookupStemFromBrand,
   normalizeBrandSlugInput,
   slugifyBrandName,
 } from './brand-slug';
+import { FeeRate } from '../withdraw/schemas/feeRate.schema';
 import {
   HQ_ACCESS,
   activityGeoMetadata,
@@ -156,6 +163,7 @@ export type BulkAttachTrackingRowStatus =
   | 'matched'
   | 'unmatched'
   | 'already-has-link'
+  | 'commission-update'
   | 'invalid_link'
   | 'slug_blocked_visible'
   | 'slug_conflict';
@@ -175,12 +183,21 @@ export type BulkAttachTrackingPreviewRow = {
   shop_visible?: boolean;
   will_attach_tracking?: boolean;
   will_update_slug?: boolean;
+  will_update_commission?: boolean;
+  commission_type?: 'percent' | 'flat';
+  proposed_commission_store?: number;
+  proposed_commissions?: Array<{ Commission: string }>;
+  /** Present for flat rows — admin must set commission_store by hand. */
+  commission_note?: 'flat – manual';
+  fee_percent?: number;
 };
 
 export type BulkAttachTrackingPreviewResponse = {
   matched: BulkAttachTrackingPreviewRow[];
   unmatched: BulkAttachTrackingPreviewRow[];
   already_has_link: BulkAttachTrackingPreviewRow[];
+  /** Already-attached Impact link; CSV only updates commission (no re-attach). */
+  commission_update: BulkAttachTrackingPreviewRow[];
   invalid: BulkAttachTrackingPreviewRow[];
   slug_blocked_visible: BulkAttachTrackingPreviewRow[];
   slug_conflict: BulkAttachTrackingPreviewRow[];
@@ -189,6 +206,7 @@ export type BulkAttachTrackingPreviewResponse = {
     matched: number;
     unmatched: number;
     already_has_link: number;
+    commission_update: number;
     invalid: number;
     slug_blocked_visible: number;
     slug_conflict: number;
@@ -210,6 +228,15 @@ export type BulkAttachTrackingCommitResponse = {
     brand_name: string;
     previous_shop_slug?: string;
     shop_slug: string;
+  }>;
+  commission_updated: Array<{
+    brand_id: string;
+    brand_name: string;
+    integration_id: string;
+    commission_type: 'percent' | 'flat';
+    commission_store?: number;
+    commissions: Array<{ Commission: string }>;
+    note?: 'flat – manual';
   }>;
   /**
    * Rows that did not get a write this commit. Excludes `slug_blocked_visible`
@@ -363,6 +390,7 @@ export class BrandService {
     private readonly productImportModel: Model<AffiliateProductImportDocument>,
     @InjectModel(CatalogProduct.name)
     private readonly catalogProductModel: Model<CatalogProduct>,
+    @InjectModel(FeeRate.name) private readonly feeRateModel: Model<FeeRate>,
     private readonly catalogService: CatalogService,
     private readonly categoryIntegrity: CategoryIntegrityService,
     private readonly mediaRegistry: PolicyMediaAssetRegistryService,
@@ -370,6 +398,12 @@ export class BrandService {
     private readonly adminActivity: AdminActivityService,
     private readonly affiliateProviders: AffiliateProviderRegistry,
   ) {}
+
+  /** Fee Structure `system` % with the same 30% fallback as admin offer forms. */
+  private async loadBulkPlatformFeePercent(): Promise<number> {
+    const fee = await this.feeRateModel.findOne().select('system').lean();
+    return resolveBulkFeePercent(fee?.system);
+  }
 
   private assertBrandCreateAccess(
     dto: Pick<CreateBrandDto, 'is_global' | 'default_country'>,
@@ -1502,15 +1536,23 @@ export class BrandService {
     const preview = await this.classifyBulkImpactRows(dto);
     const attached: BulkAttachTrackingCommitResponse['attached'] = [];
     const slug_updated: BulkAttachTrackingCommitResponse['slug_updated'] = [];
+    const commission_updated: BulkAttachTrackingCommitResponse['commission_updated'] =
+      [];
     const errors: BulkAttachTrackingCommitResponse['errors'] = [];
     const countriesFallback = (dto.countries ?? [])
       .map((c) => c.trim())
       .filter(Boolean);
 
-    for (const row of preview.matched) {
+    // Matched (new attach / slug) + commission-update (already-attached) rows.
+    // Re-running commission-only never calls attachIntegration again.
+    const rowsToWrite = [...preview.matched, ...preview.commission_update];
+
+    for (const row of rowsToWrite) {
       if (!row.brand_id) continue;
 
       try {
+        let integrationId = row.existing_integration_id;
+
         if (row.will_attach_tracking && row.tracking_link) {
           const brandCountries =
             countriesFallback.length > 0 ? countriesFallback : undefined;
@@ -1535,12 +1577,55 @@ export class BrandService {
             },
             auditActor,
           );
+          integrationId = String(result._id);
           attached.push({
             brand_id: row.brand_id,
             brand_name: row.brand_name,
-            integration_id: String(result._id),
+            integration_id: integrationId,
             campaign_id: row.campaign_id,
             tracking_link: row.tracking_link,
+          });
+        }
+
+        if (
+          row.will_update_commission &&
+          integrationId &&
+          row.proposed_commissions &&
+          row.commission_type
+        ) {
+          const patch: Record<string, unknown> = {
+            commissions: row.proposed_commissions,
+          };
+          if (
+            row.commission_type === 'percent' &&
+            row.proposed_commission_store !== undefined
+          ) {
+            patch.commission_store = row.proposed_commission_store;
+          }
+          const updated = await this.offerModel.findOneAndUpdate(
+            {
+              _id: requireObjectId(integrationId, 'integration id'),
+              brand_id: requireObjectId(row.brand_id, 'brand id'),
+              source: 'impact',
+            },
+            { $set: patch },
+            { returnDocument: 'after', runValidators: true },
+          );
+          if (!updated) {
+            throw new NotFoundException(
+              'Impact integration not found for commission update.',
+            );
+          }
+          commission_updated.push({
+            brand_id: row.brand_id,
+            brand_name: row.brand_name,
+            integration_id: integrationId,
+            commission_type: row.commission_type,
+            ...(row.proposed_commission_store !== undefined
+              ? { commission_store: row.proposed_commission_store }
+              : {}),
+            commissions: row.proposed_commissions,
+            ...(row.commission_note ? { note: row.commission_note } : {}),
           });
         }
 
@@ -1581,6 +1666,7 @@ export class BrandService {
       preview,
       attached,
       slug_updated,
+      commission_updated,
       skipped: [
         ...preview.unmatched,
         ...preview.already_has_link,
@@ -1598,10 +1684,12 @@ export class BrandService {
     const matched: BulkAttachTrackingPreviewRow[] = [];
     const unmatched: BulkAttachTrackingPreviewRow[] = [];
     const already_has_link: BulkAttachTrackingPreviewRow[] = [];
+    const commission_update: BulkAttachTrackingPreviewRow[] = [];
     const invalid: BulkAttachTrackingPreviewRow[] = [];
     const slug_blocked_visible: BulkAttachTrackingPreviewRow[] = [];
     const slug_conflict: BulkAttachTrackingPreviewRow[] = [];
     const allowVisibleSlug = Boolean(dto.confirm_visible_slug_overwrite);
+    const feePercent = await this.loadBulkPlatformFeePercent();
 
     const names = [
       ...new Set(dto.rows.map((row) => row.brand_name.trim()).filter(Boolean)),
@@ -1634,6 +1722,23 @@ export class BrandService {
 
     const proposedSlugsInBatch = new Map<string, number>();
 
+    const commissionFields = (
+      intent: BulkCommissionIntent | null,
+    ): Partial<BulkAttachTrackingPreviewRow> => {
+      if (!intent) return { will_update_commission: false };
+      const built = buildBulkCommissionPatch(intent, feePercent);
+      if (!built.ok) return { will_update_commission: false };
+      return {
+        will_update_commission: true,
+        commission_type: built.type,
+        proposed_commissions: built.commissions,
+        fee_percent: built.fee_percent,
+        ...(built.type === 'percent'
+          ? { proposed_commission_store: built.commission_store }
+          : { commission_note: built.note }),
+      };
+    };
+
     for (let rowIndex = 0; rowIndex < dto.rows.length; rowIndex++) {
       const row = dto.rows[rowIndex]!;
       const brandName = row.brand_name.trim();
@@ -1654,9 +1759,27 @@ export class BrandService {
         status: 'unmatched',
         will_attach_tracking: false,
         will_update_slug: false,
+        will_update_commission: false,
       };
 
-      if (!trackingLink && !proposedSlugRaw) {
+      const parsedCommission = parseBulkCommissionIntent({
+        commission_type: row.commission_type,
+        default_rate: row.default_rate,
+        currency: row.currency,
+        max_rate: row.max_rate,
+      });
+      if (parsedCommission.ok === false) {
+        invalid.push({
+          ...base,
+          status: 'invalid_link',
+          reason: parsedCommission.reason,
+        });
+        continue;
+      }
+      const commissionIntent = parsedCommission.intent;
+      const commissionPatch = commissionFields(commissionIntent);
+
+      if (!trackingLink && !proposedSlugRaw && !commissionIntent) {
         invalid.push({
           ...base,
           status: 'invalid_link',
@@ -1722,6 +1845,19 @@ export class BrandService {
         } else {
           willAttach = true;
         }
+      } else if (commissionIntent && campaignId > 0) {
+        // Commission-only re-run: match existing Impact by campaign id.
+        const existing = existingImpact.find((offer) => {
+          if (String(offer.brand_id) !== String(brand._id)) return false;
+          if (String(offer.provider_external_id ?? '') === String(campaignId))
+            return true;
+          if (Number(offer.offer_id) === campaignId) return true;
+          return false;
+        });
+        if (existing) {
+          existingIntegrationId = String(existing._id);
+          status = 'already-has-link';
+        }
       }
 
       if (proposedSlug && proposedSlug !== currentShopSlug) {
@@ -1770,18 +1906,32 @@ export class BrandService {
             will_attach_tracking: willAttach,
             reason: 'visible_shop_requires_confirm_visible_slug_overwrite',
           });
-          // Still allow tracking attach without the slug change. Matched-only
-          // for the attach path so commit does not also list it under skipped.
+          // Still allow tracking attach / commission update without the slug
+          // change. Matched-only for the attach path so commit does not also
+          // list it under skipped.
           if (!willAttach && status === 'already-has-link') {
-            already_has_link.push({
-              ...base,
-              status: 'already-has-link',
-              brand_id: String(brand._id),
-              existing_integration_id: existingIntegrationId,
-              current_shop_slug: currentShopSlug,
-              proposed_shop_slug: proposedSlug,
-              shop_visible: true,
-            });
+            if (commissionIntent && existingIntegrationId) {
+              commission_update.push({
+                ...base,
+                status: 'commission-update',
+                brand_id: String(brand._id),
+                existing_integration_id: existingIntegrationId,
+                current_shop_slug: currentShopSlug,
+                proposed_shop_slug: proposedSlug,
+                shop_visible: true,
+                ...commissionPatch,
+              });
+            } else {
+              already_has_link.push({
+                ...base,
+                status: 'already-has-link',
+                brand_id: String(brand._id),
+                existing_integration_id: existingIntegrationId,
+                current_shop_slug: currentShopSlug,
+                proposed_shop_slug: proposedSlug,
+                shop_visible: true,
+              });
+            }
           } else if (willAttach) {
             matched.push({
               ...base,
@@ -1793,6 +1943,7 @@ export class BrandService {
               will_attach_tracking: true,
               will_update_slug: false,
               reason: 'slug_blocked_visible_tracking_still_attachable',
+              ...commissionPatch,
             });
           }
           continue;
@@ -1802,16 +1953,29 @@ export class BrandService {
       }
 
       if (!willAttach && !willUpdateSlug) {
-        if (status === 'already-has-link') {
-          already_has_link.push({
-            ...base,
-            status: 'already-has-link',
-            brand_id: String(brand._id),
-            existing_integration_id: existingIntegrationId,
-            current_shop_slug: currentShopSlug,
-            ...(proposedSlug ? { proposed_shop_slug: proposedSlug } : {}),
-            shop_visible: shopVisible,
-          });
+        if (status === 'already-has-link' && existingIntegrationId) {
+          if (commissionIntent) {
+            commission_update.push({
+              ...base,
+              status: 'commission-update',
+              brand_id: String(brand._id),
+              existing_integration_id: existingIntegrationId,
+              current_shop_slug: currentShopSlug,
+              ...(proposedSlug ? { proposed_shop_slug: proposedSlug } : {}),
+              shop_visible: shopVisible,
+              ...commissionPatch,
+            });
+          } else {
+            already_has_link.push({
+              ...base,
+              status: 'already-has-link',
+              brand_id: String(brand._id),
+              existing_integration_id: existingIntegrationId,
+              current_shop_slug: currentShopSlug,
+              ...(proposedSlug ? { proposed_shop_slug: proposedSlug } : {}),
+              shop_visible: shopVisible,
+            });
+          }
         } else if (!trackingLink && proposedSlug === currentShopSlug) {
           // Slug already correct — no-op row.
           already_has_link.push({
@@ -1823,9 +1987,39 @@ export class BrandService {
             shop_visible: shopVisible,
             reason: 'slug_unchanged',
           });
+        } else if (
+          !trackingLink &&
+          commissionIntent &&
+          !existingIntegrationId
+        ) {
+          unmatched.push({
+            ...base,
+            status: 'unmatched',
+            reason: 'no_existing_impact_for_commission_update',
+          });
         } else {
           unmatched.push({ ...base, status: 'unmatched' });
         }
+        continue;
+      }
+
+      // Already-attached + slug (and optional commission) stays a matched write
+      // when slug changes; commission-only already-attached is handled above.
+      if (
+        status === 'already-has-link' &&
+        !willAttach &&
+        commissionIntent &&
+        !willUpdateSlug
+      ) {
+        commission_update.push({
+          ...base,
+          status: 'commission-update',
+          brand_id: String(brand._id),
+          existing_integration_id: existingIntegrationId,
+          current_shop_slug: currentShopSlug,
+          shop_visible: shopVisible,
+          ...commissionPatch,
+        });
         continue;
       }
 
@@ -1841,14 +2035,18 @@ export class BrandService {
         ...(existingIntegrationId
           ? { existing_integration_id: existingIntegrationId }
           : {}),
+        ...commissionPatch,
       });
     }
 
-    const slugUpdates = matched.filter((row) => row.will_update_slug).length;
+    const slugUpdates =
+      matched.filter((row) => row.will_update_slug).length +
+      commission_update.filter((row) => row.will_update_slug).length;
     return {
       matched,
       unmatched,
       already_has_link,
+      commission_update,
       invalid,
       slug_blocked_visible,
       slug_conflict,
@@ -1857,6 +2055,7 @@ export class BrandService {
         matched: matched.length,
         unmatched: unmatched.length,
         already_has_link: already_has_link.length,
+        commission_update: commission_update.length,
         invalid: invalid.length,
         slug_blocked_visible: slug_blocked_visible.length,
         slug_conflict: slug_conflict.length,

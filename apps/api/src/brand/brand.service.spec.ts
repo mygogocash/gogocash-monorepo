@@ -68,6 +68,7 @@ describe('BrandService', () => {
   let policyMediaWrite: { execute: jest.Mock };
   let adminActivity: { append: jest.Mock; appendRequired: jest.Mock };
   let affiliateProviders: { providerFor: jest.Mock };
+  let feeRateModel: { findOne: jest.Mock };
   let priorBrandAffiliateIndexesReady: string | undefined;
 
   beforeEach(() => {
@@ -110,12 +111,18 @@ describe('BrandService', () => {
       appendRequired: jest.fn().mockResolvedValue(undefined),
     };
     affiliateProviders = { providerFor: jest.fn() };
+    feeRateModel = {
+      findOne: jest.fn().mockReturnValue({
+        select: jest.fn().mockReturnValue(makeLeanQuery({ system: 30 })),
+      }),
+    };
     service = new BrandService(
       brandModel as never,
       offerModel as never,
       brandRouteModel as never,
       productImportModel as never,
       catalogProductModel as never,
+      feeRateModel as never,
       catalogService as never,
       categoryIntegrity as never,
       mediaRegistry as never,
@@ -1523,6 +1530,7 @@ describe('BrandService', () => {
         matched: 1,
         unmatched: 1,
         already_has_link: 1,
+        commission_update: 0,
         invalid: 0,
         slug_blocked_visible: 0,
         slug_conflict: 0,
@@ -1795,6 +1803,251 @@ describe('BrandService', () => {
         }),
       ]);
       expect(offerModel.create).toHaveBeenCalled();
+    });
+
+    it('previewBulkImpactAttach > percent commission on already-attached → commission_update bucket + fee math', async () => {
+      const brandId = new Types.ObjectId();
+      const existingOfferId = new Types.ObjectId();
+      brandModel.find.mockReturnValue(
+        makeLeanQuery([
+          { _id: brandId, brand_name: 'OPPO', default_country: 'Thailand' },
+        ]),
+      );
+      offerModel.find.mockReturnValue(
+        makeLeanQuery([
+          {
+            _id: existingOfferId,
+            brand_id: brandId,
+            source: 'impact',
+            tracking_link: 'https://oppoth.pxf.io/c/6999675/3845909/50849',
+            provider_external_id: '50849',
+            offer_id: 50849,
+          },
+        ]),
+      );
+
+      const preview = await service.previewBulkImpactAttach({
+        rows: [
+          {
+            brand_name: 'OPPO',
+            campaign_id: 50849,
+            tracking_link: 'https://oppoth.pxf.io/c/6999675/3845909/50849',
+            commission_type: 'percent',
+            default_rate: 10,
+            max_rate: 15,
+          },
+        ],
+      });
+
+      expect(preview.summary.commission_update).toBe(1);
+      expect(preview.summary.already_has_link).toBe(0);
+      expect(preview.commission_update[0]).toEqual(
+        expect.objectContaining({
+          status: 'commission-update',
+          will_update_commission: true,
+          commission_type: 'percent',
+          proposed_commission_store: 7,
+          fee_percent: 30,
+          proposed_commissions: [{ Commission: '10%' }, { Commission: '15%' }],
+          existing_integration_id: String(existingOfferId),
+        }),
+      );
+    });
+
+    it('previewBulkImpactAttach > flat commission flags flat – manual and leaves store unset', async () => {
+      const brandId = new Types.ObjectId();
+      const existingOfferId = new Types.ObjectId();
+      brandModel.find.mockReturnValue(
+        makeLeanQuery([
+          { _id: brandId, brand_name: 'OPPO', default_country: 'Thailand' },
+        ]),
+      );
+      offerModel.find.mockReturnValue(
+        makeLeanQuery([
+          {
+            _id: existingOfferId,
+            brand_id: brandId,
+            source: 'impact',
+            tracking_link: 'https://oppoth.pxf.io/c/6999675/3845909/50849',
+            provider_external_id: '50849',
+            offer_id: 50849,
+          },
+        ]),
+      );
+
+      const preview = await service.previewBulkImpactAttach({
+        rows: [
+          {
+            brand_name: 'OPPO',
+            campaign_id: 50849,
+            tracking_link: 'https://oppoth.pxf.io/c/6999675/3845909/50849',
+            commission_type: 'flat',
+            default_rate: 12,
+            currency: 'USD',
+          },
+        ],
+      });
+
+      expect(preview.commission_update[0]).toEqual(
+        expect.objectContaining({
+          commission_type: 'flat',
+          commission_note: 'flat – manual',
+          proposed_commissions: [{ Commission: '12 USD' }],
+        }),
+      );
+      expect(
+        preview.commission_update[0]?.proposed_commission_store,
+      ).toBeUndefined();
+    });
+
+    it('previewBulkImpactAttach > percent rate > 100 is a per-row invalid, not a batch abort', async () => {
+      const brandId = new Types.ObjectId();
+      brandModel.find.mockReturnValue(
+        makeLeanQuery([
+          { _id: brandId, brand_name: 'OPPO', default_country: 'Thailand' },
+        ]),
+      );
+      offerModel.find.mockReturnValue(makeLeanQuery([]));
+
+      const preview = await service.previewBulkImpactAttach({
+        rows: [
+          {
+            brand_name: 'OPPO',
+            campaign_id: 99999,
+            tracking_link: 'https://oppoth.pxf.io/c/6999675/111/99999',
+            commission_type: 'percent',
+            default_rate: 150,
+          },
+          {
+            brand_name: 'OPPO',
+            campaign_id: 88888,
+            tracking_link: 'https://oppoth.pxf.io/c/6999675/222/88888',
+          },
+        ],
+      });
+
+      expect(preview.summary.invalid).toBe(1);
+      expect(preview.invalid[0]?.reason).toBe(
+        'percent_default_rate_must_be_0_to_100',
+      );
+      expect(preview.summary.matched).toBe(1);
+    });
+
+    it('commitBulkImpactAttach > re-run updates commission without creating a second Impact offer', async () => {
+      const brandId = new Types.ObjectId();
+      const existingOfferId = new Types.ObjectId();
+      brandModel.find.mockReturnValue(
+        makeLeanQuery([
+          { _id: brandId, brand_name: 'OPPO', default_country: 'Thailand' },
+        ]),
+      );
+      offerModel.find.mockReturnValue(
+        makeLeanQuery([
+          {
+            _id: existingOfferId,
+            brand_id: brandId,
+            source: 'impact',
+            tracking_link: 'https://oppoth.pxf.io/c/6999675/3845909/50849',
+            provider_external_id: '50849',
+            offer_id: 50849,
+          },
+        ]),
+      );
+      offerModel.findOneAndUpdate.mockReturnValue(
+        makeAwaitableQuery({
+          _id: existingOfferId,
+          commissions: [{ Commission: '10%' }],
+          commission_store: 7,
+        }),
+      );
+
+      const result = await service.commitBulkImpactAttach(
+        {
+          rows: [
+            {
+              brand_name: 'OPPO',
+              campaign_id: 50849,
+              tracking_link: 'https://oppoth.pxf.io/c/6999675/3845909/50849',
+              commission_type: 'percent',
+              default_rate: 10,
+            },
+          ],
+        },
+        { id: 'admin-1', label: 'Admin' },
+      );
+
+      expect(offerModel.create).not.toHaveBeenCalled();
+      expect(result.attached).toEqual([]);
+      expect(result.commission_updated).toEqual([
+        expect.objectContaining({
+          brand_id: String(brandId),
+          integration_id: String(existingOfferId),
+          commission_type: 'percent',
+          commission_store: 7,
+          commissions: [{ Commission: '10%' }],
+        }),
+      ]);
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ source: 'impact' }),
+        {
+          $set: {
+            commissions: [{ Commission: '10%' }],
+            commission_store: 7,
+          },
+        },
+        expect.any(Object),
+      );
+    });
+
+    it('commitBulkImpactAttach > flat commission does not write commission_store', async () => {
+      const brandId = new Types.ObjectId();
+      const existingOfferId = new Types.ObjectId();
+      brandModel.find.mockReturnValue(
+        makeLeanQuery([
+          { _id: brandId, brand_name: 'OPPO', default_country: 'Thailand' },
+        ]),
+      );
+      offerModel.find.mockReturnValue(
+        makeLeanQuery([
+          {
+            _id: existingOfferId,
+            brand_id: brandId,
+            source: 'impact',
+            tracking_link: 'https://oppoth.pxf.io/c/6999675/3845909/50849',
+            provider_external_id: '50849',
+            offer_id: 50849,
+          },
+        ]),
+      );
+      offerModel.findOneAndUpdate.mockReturnValue(
+        makeAwaitableQuery({ _id: existingOfferId }),
+      );
+
+      await service.commitBulkImpactAttach(
+        {
+          rows: [
+            {
+              brand_name: 'OPPO',
+              campaign_id: 50849,
+              tracking_link: 'https://oppoth.pxf.io/c/6999675/3845909/50849',
+              commission_type: 'flat',
+              default_rate: 5,
+              currency: 'THB',
+            },
+          ],
+        },
+        { id: 'admin-1', label: 'Admin' },
+      );
+
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ source: 'impact' }),
+        {
+          $set: {
+            commissions: [{ Commission: '5 THB' }],
+          },
+        },
+        expect.any(Object),
+      );
     });
   });
 

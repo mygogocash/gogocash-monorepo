@@ -57,11 +57,17 @@ function rowsFromCsv(text: string): BulkAttachTrackingRow[] {
   const linkIdx = header.indexOf("tracking_link");
   const confidenceIdx = header.indexOf("match_confidence");
   const slugIdx = header.indexOf("slug");
+  const commissionTypeIdx = header.indexOf("commission_type");
+  const defaultRateIdx = header.indexOf("default_rate");
+  const currencyIdx = header.indexOf("currency");
+  const maxRateIdx = header.indexOf("max_rate");
   if (brandIdx < 0) {
     throw new Error("CSV must include a brand_name column.");
   }
-  if (linkIdx < 0 && slugIdx < 0) {
-    throw new Error("CSV must include tracking_link and/or slug columns.");
+  if (linkIdx < 0 && slugIdx < 0 && defaultRateIdx < 0) {
+    throw new Error(
+      "CSV must include tracking_link, slug, and/or default_rate columns.",
+    );
   }
   const rows: BulkAttachTrackingRow[] = [];
   for (const cells of parsed.slice(1)) {
@@ -70,11 +76,25 @@ function rowsFromCsv(text: string): BulkAttachTrackingRow[] {
       campaignIdx >= 0 ? (cells[campaignIdx]?.trim() ?? "") : "";
     const trackingLink = linkIdx >= 0 ? (cells[linkIdx]?.trim() ?? "") : "";
     const slug = slugIdx >= 0 ? (cells[slugIdx]?.trim() ?? "") : "";
-    if (!brandName && !trackingLink && !slug) continue;
+    const commissionTypeRaw =
+      commissionTypeIdx >= 0 ? (cells[commissionTypeIdx]?.trim() ?? "") : "";
+    const defaultRateRaw =
+      defaultRateIdx >= 0 ? (cells[defaultRateIdx]?.trim() ?? "") : "";
+    const currency = currencyIdx >= 0 ? (cells[currencyIdx]?.trim() ?? "") : "";
+    const maxRateRaw = maxRateIdx >= 0 ? (cells[maxRateIdx]?.trim() ?? "") : "";
+    if (!brandName && !trackingLink && !slug && !defaultRateRaw) continue;
     if (!brandName) continue;
     const campaignId = campaignRaw
       ? Number.parseInt(campaignRaw, 10)
       : undefined;
+    const defaultRate = defaultRateRaw
+      ? Number.parseFloat(defaultRateRaw)
+      : undefined;
+    const maxRate = maxRateRaw ? Number.parseFloat(maxRateRaw) : undefined;
+    const commissionType =
+      commissionTypeRaw === "percent" || commissionTypeRaw === "flat"
+        ? commissionTypeRaw
+        : undefined;
     rows.push({
       brand_name: brandName,
       ...(Number.isFinite(campaignId) ? { campaign_id: campaignId } : {}),
@@ -83,6 +103,14 @@ function rowsFromCsv(text: string): BulkAttachTrackingRow[] {
         ? { match_confidence: cells[confidenceIdx]!.trim() }
         : {}),
       ...(slug ? { slug } : {}),
+      ...(commissionType ? { commission_type: commissionType } : {}),
+      ...(defaultRate !== undefined && Number.isFinite(defaultRate)
+        ? { default_rate: defaultRate }
+        : {}),
+      ...(currency ? { currency } : {}),
+      ...(maxRate !== undefined && Number.isFinite(maxRate)
+        ? { max_rate: maxRate }
+        : {}),
     });
   }
   return rows;
@@ -101,7 +129,7 @@ export default function BulkAttachTrackingClient() {
   const summaryLabel = useMemo(() => {
     if (!preview) return null;
     const s = preview.summary;
-    return `${s.matched} matched · ${s.unmatched} unmatched · ${s.already_has_link} already-has-link · ${s.invalid} invalid · ${s.slug_updates} slug updates · ${s.slug_blocked_visible} slug blocked (visible) · ${s.slug_conflict} slug conflicts`;
+    return `${s.matched} matched · ${s.unmatched} unmatched · ${s.already_has_link} already-has-link · ${s.commission_update} commission update · ${s.invalid} invalid · ${s.slug_updates} slug updates · ${s.slug_blocked_visible} slug blocked (visible) · ${s.slug_conflict} slug conflicts`;
   }, [preview]);
 
   const onFile = async (file: File | null) => {
@@ -145,8 +173,12 @@ export default function BulkAttachTrackingClient() {
       toast.error("Super Admin required to commit.");
       return;
     }
-    if (!preview || preview.matched.length === 0) {
-      toast.error("Run a dry-run preview with at least one matched row first.");
+    const writable =
+      (preview?.matched.length ?? 0) + (preview?.commission_update.length ?? 0);
+    if (!preview || writable === 0) {
+      toast.error(
+        "Run a dry-run preview with at least one matched or commission-update row first.",
+      );
       return;
     }
     if (preview.summary.slug_blocked_visible > 0 && !confirmVisibleSlug) {
@@ -164,7 +196,7 @@ export default function BulkAttachTrackingClient() {
       setPreview(result.preview);
       const errorCount = result.errors?.length ?? 0;
       toast.success(
-        `Attached ${result.attached.length} link(s), updated ${result.slug_updated.length} slug(s). Skipped ${result.skipped.length}${errorCount ? `, ${errorCount} row error(s)` : ""}.`,
+        `Attached ${result.attached.length} link(s), commission ${result.commission_updated?.length ?? 0}, slug ${result.slug_updated.length}. Skipped ${result.skipped.length}${errorCount ? `, ${errorCount} row error(s)` : ""}.`,
       );
       if (errorCount > 0) {
         toast.error(
@@ -197,14 +229,20 @@ export default function BulkAttachTrackingClient() {
         <p className="text-head-sm text-gray-600 dark:text-gray-400">
           Upload a CSV with columns{" "}
           <code className="text-head-sm-desc">
-            brand_name,campaign_id,tracking_link,match_confidence[,slug]
+            brand_name,campaign_id,tracking_link,match_confidence[,slug][,commission_type,default_rate,currency,max_rate]
           </code>
           . Matches existing brands by exact{" "}
           <code className="text-head-sm-desc">brand_name</code>. Optional{" "}
           <code className="text-head-sm-desc">slug</code> sets{" "}
           <code className="text-head-sm-desc">shop_slug</code> (kebab-case).
+          Optional commission columns:{" "}
+          <code className="text-head-sm-desc">percent</code> stores partner{" "}
+          <code className="text-head-sm-desc">Commission</code> and sets{" "}
+          <code className="text-head-sm-desc">commission_store</code> after Fee
+          Structure; <code className="text-head-sm-desc">flat</code> stores the
+          raw amount only (manual store). Re-running on an already-attached
+          Impact link updates commission without duplicating the integration.
           Visible shops never get a slug overwrite without the confirm checkbox.
-          Existing live slugs are never auto-rewritten.
         </p>
 
         <label className="text-head-sm block font-medium text-gray-800 dark:text-gray-300">
@@ -262,6 +300,7 @@ export default function BulkAttachTrackingClient() {
                 ["Matched", preview.matched],
                 ["Unmatched", preview.unmatched],
                 ["Already has link", preview.already_has_link],
+                ["Commission update", preview.commission_update ?? []],
                 ["Invalid", preview.invalid],
                 ["Slug blocked (visible)", preview.slug_blocked_visible],
                 ["Slug conflict", preview.slug_conflict],
@@ -277,6 +316,7 @@ export default function BulkAttachTrackingClient() {
                       <tr>
                         <th className="px-2 py-1">Brand</th>
                         <th className="px-2 py-1">Campaign</th>
+                        <th className="px-2 py-1">Commission</th>
                         <th className="px-2 py-1">Slug change</th>
                         <th className="px-2 py-1">Link</th>
                       </tr>
@@ -287,6 +327,13 @@ export default function BulkAttachTrackingClient() {
                           <td className="px-2 py-1.5">{row.brand_name}</td>
                           <td className="px-2 py-1.5">
                             {row.campaign_id || "—"}
+                          </td>
+                          <td className="px-2 py-1.5">
+                            {row.will_update_commission
+                              ? row.commission_type === "flat"
+                                ? `${row.commission_note ?? "flat – manual"}`
+                                : `percent → store ${row.proposed_commission_store}% (−${row.fee_percent ?? "?"}%)`
+                              : "—"}
                           </td>
                           <td className="px-2 py-1.5">
                             {row.proposed_shop_slug

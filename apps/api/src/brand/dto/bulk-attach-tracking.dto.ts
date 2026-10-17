@@ -5,10 +5,13 @@ import {
   ArrayMinSize,
   IsArray,
   IsBoolean,
+  IsIn,
   IsInt,
+  IsNumber,
   IsOptional,
   IsString,
   IsUrl,
+  Max,
   MaxLength,
   Min,
   ValidateNested,
@@ -16,11 +19,14 @@ import {
 
 /**
  * One row from the Impact brand-link matching CSV
- * (`brand_name,campaign_id,tracking_link,match_confidence[,slug]`).
+ * (`brand_name,campaign_id,tracking_link,match_confidence[,slug]
+ * [,commission_type,default_rate,currency,max_rate]`).
  *
  * `tracking_link` + `campaign_id` attach a hidden Impact offer.
  * Optional `slug` sets/fixes `shop_slug` (kebab-normalized). Visible shops
  * refuse slug overwrite unless `confirm_visible_slug_overwrite` is true.
+ * Optional commission columns update Offer.commissions / commission_store
+ * (also on already-attached Impact links — no duplicate integrations).
  */
 export class BulkAttachTrackingRowDto {
   @ApiProperty({ example: 'TikTok for Business' })
@@ -54,6 +60,40 @@ export class BulkAttachTrackingRowDto {
   @IsString()
   @MaxLength(120)
   slug?: string;
+
+  /** `percent` applies fee → commission_store; `flat` stores raw only. */
+  @ApiPropertyOptional({ enum: ['percent', 'flat'], example: 'percent' })
+  @IsOptional()
+  @IsIn(['percent', 'flat'])
+  commission_type?: 'percent' | 'flat';
+
+  /**
+   * Partner default rate. Blank / 0 → no commission change.
+   * Percent rows are validated 0–100 in the service (DTO allows the full
+   * number so flat amounts are not clamped here).
+   */
+  @ApiPropertyOptional({ example: 10 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  default_rate?: number;
+
+  /** Optional ISO currency for flat commission labels (e.g. USD). */
+  @ApiPropertyOptional({ example: 'USD' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(8)
+  currency?: string;
+
+  /** Optional percent upper bound stored alongside default in commissions[]. */
+  @ApiPropertyOptional({ example: 15 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  max_rate?: number;
 }
 
 export class BulkAttachTrackingDto {

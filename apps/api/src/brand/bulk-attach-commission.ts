@@ -1,0 +1,188 @@
+/**
+ * Commission math for Impact bulk CSV attach.
+ * Mirrors admin `applyPlatformFee`: net = raw × (1 − fee/100), 2dp.
+ * Fee comes from FeeRate.system (Fee Structure); 30 is the fallback.
+ */
+
+export const DEFAULT_BULK_PLATFORM_FEE_PERCENT = 30;
+
+export type BulkCommissionType = 'percent' | 'flat';
+
+export type BulkCommissionIntent = {
+  type: BulkCommissionType;
+  defaultRate: number;
+  currency?: string;
+  maxRate?: number;
+};
+
+export type BulkCommissionBuild =
+  | {
+      ok: true;
+      type: 'percent';
+      commissions: Array<{ Commission: string }>;
+      commission_store: number;
+      fee_percent: number;
+      note?: undefined;
+    }
+  | {
+      ok: true;
+      type: 'flat';
+      commissions: Array<{ Commission: string }>;
+      /** Flat rows leave commission_store untouched on write. */
+      commission_store: undefined;
+      fee_percent: number;
+      note: 'flat – manual';
+    }
+  | { ok: false; reason: string };
+
+const round2 = (n: number): number => Math.round(n * 100) / 100;
+
+/** Fee % → net factor. Non-finite / out-of-range fees fall back to 30%. */
+export function netFactorForBulkFee(feePercent: number): number {
+  const fee =
+    Number.isFinite(feePercent) && feePercent >= 0 && feePercent < 100
+      ? feePercent
+      : DEFAULT_BULK_PLATFORM_FEE_PERCENT;
+  return 1 - fee / 100;
+}
+
+/** raw partner % → user-facing commission_store. */
+export function applyBulkPlatformFee(raw: number, feePercent: number): number {
+  return round2(raw * netFactorForBulkFee(feePercent));
+}
+
+/**
+ * Resolve FeeRate.system with the same 30% fallback the admin offer form uses
+ * when get-fee-rate is missing / unloaded.
+ */
+export function resolveBulkFeePercent(
+  systemFee: number | null | undefined,
+): number {
+  if (
+    typeof systemFee === 'number' &&
+    Number.isFinite(systemFee) &&
+    systemFee >= 0 &&
+    systemFee < 100
+  ) {
+    return systemFee;
+  }
+  return DEFAULT_BULK_PLATFORM_FEE_PERCENT;
+}
+
+/**
+ * Parse optional CSV commission fields. Blank / zero default_rate → no intent
+ * (caller leaves offer commission unchanged).
+ */
+export function parseBulkCommissionIntent(input: {
+  commission_type?: string | null;
+  default_rate?: number | null;
+  currency?: string | null;
+  max_rate?: number | null;
+}):
+  | { ok: true; intent: null }
+  | { ok: true; intent: BulkCommissionIntent }
+  | { ok: false; reason: string } {
+  const typeRaw = (input.commission_type ?? '').trim().toLowerCase();
+  const rate = input.default_rate;
+  const hasRate =
+    rate != null && typeof rate === 'number' && Number.isFinite(rate);
+  const rateValue = hasRate ? Number(rate) : undefined;
+
+  // Zero / blank rate → no commission change, even if type is present.
+  if (rateValue === undefined || rateValue === 0) {
+    if (!typeRaw && input.max_rate == null && !(input.currency ?? '').trim()) {
+      return { ok: true, intent: null };
+    }
+    if (rateValue === 0 || rateValue === undefined) {
+      return { ok: true, intent: null };
+    }
+  }
+
+  if (!typeRaw) {
+    return {
+      ok: false,
+      reason: 'commission_type_required_when_default_rate_set',
+    };
+  }
+  if (typeRaw !== 'percent' && typeRaw !== 'flat') {
+    return { ok: false, reason: 'commission_type_must_be_percent_or_flat' };
+  }
+
+  if (rateValue! < 0) {
+    return { ok: false, reason: 'default_rate_must_be_non_negative' };
+  }
+
+  if (typeRaw === 'percent') {
+    if (rateValue! > 100) {
+      return { ok: false, reason: 'percent_default_rate_must_be_0_to_100' };
+    }
+    const maxRaw = input.max_rate;
+    if (
+      maxRaw != null &&
+      typeof maxRaw === 'number' &&
+      Number.isFinite(maxRaw)
+    ) {
+      if (maxRaw < 0 || maxRaw > 100) {
+        return { ok: false, reason: 'percent_max_rate_must_be_0_to_100' };
+      }
+    }
+  }
+
+  const currency = (input.currency ?? '').trim().toUpperCase() || undefined;
+  const maxRate =
+    input.max_rate != null &&
+    typeof input.max_rate === 'number' &&
+    Number.isFinite(input.max_rate) &&
+    input.max_rate > 0
+      ? Number(input.max_rate)
+      : undefined;
+
+  return {
+    ok: true,
+    intent: {
+      type: typeRaw,
+      defaultRate: rateValue!,
+      ...(currency ? { currency } : {}),
+      ...(maxRate !== undefined ? { maxRate } : {}),
+    },
+  };
+}
+
+/** Build Offer.commissions (+ commission_store for percent) from a validated intent. */
+export function buildBulkCommissionPatch(
+  intent: BulkCommissionIntent,
+  feePercent: number,
+): BulkCommissionBuild {
+  const fee = resolveBulkFeePercent(feePercent);
+  if (intent.type === 'percent') {
+    const commissions: Array<{ Commission: string }> = [
+      { Commission: `${round2(intent.defaultRate)}%` },
+    ];
+    if (
+      intent.maxRate != null &&
+      intent.maxRate > 0 &&
+      intent.maxRate !== intent.defaultRate
+    ) {
+      commissions.push({ Commission: `${round2(intent.maxRate)}%` });
+    }
+    return {
+      ok: true,
+      type: 'percent',
+      commissions,
+      commission_store: applyBulkPlatformFee(intent.defaultRate, fee),
+      fee_percent: fee,
+    };
+  }
+
+  const amount = round2(intent.defaultRate);
+  const currency = intent.currency?.trim().toUpperCase();
+  const label = currency ? `${amount} ${currency}` : String(amount);
+  return {
+    ok: true,
+    type: 'flat',
+    commissions: [{ Commission: label }],
+    commission_store: undefined,
+    fee_percent: fee,
+    note: 'flat – manual',
+  };
+}
