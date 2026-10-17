@@ -1,4 +1,7 @@
 import { Link, useRouter } from "expo-router";
+import { isDesignMixOn } from "@mobile/design/designMix";
+import { guideWalletSampleRows } from "@mobile/screens/guide/wallet/walletGuideModel";
+import { WalletGuidePage, type WalletGuideMoney } from "@mobile/screens/guide/wallet/WalletGuide";
 import {
   BadgeCheck as BadgeCheckIcon,
   Banknote as BanknoteIcon,
@@ -156,6 +159,7 @@ export function CustomerWalletScreen() {
     ? (txResource.data as readonly WalletTxRow[])
     : mapListCheckToWalletTxRows(txResource.data);
   const linkedMyCashbackTHB = useLinkedMyCashbackAvailableTHB();
+  const myCashbackLinkedForGuide = useMyCashbackAccountLinked();
   // Money rule: live amounts are backend-derived or zero — the fixture's demo
   // balances must never render as real money. Fixtures mode rejects the guard
   // and stays byte-identical. #1158 — withdrawable GGC/MCB + withdrawn.
@@ -282,6 +286,28 @@ export function CustomerWalletScreen() {
       >
         {blockingBody}
       </ProfileSubPageFrame>
+    );
+  }
+
+  // Design guide (owner approved, 2026-10-08): the phone Wallet is the drawn page.
+  if (!isDesktop && isDesignMixOn("guideWallet")) {
+    const metricsAll = liveMetrics ?? webWalletCashbackSummary.metrics;
+    const pick = (id: string) => metricsAll.find((metric) => metric.metricId === id);
+    const money = (metric: { amount: string; currency: string } | undefined) =>
+      metric ? (metric.currency === "THB" ? `\u0E3F${metric.amount}` : `${metric.amount} ${metric.currency}`) : "\u0E3F0.00";
+    const guideMoney: WalletGuideMoney = {
+      amount: walletHeroMoney.amount,
+      currency: walletHeroMoney.currency,
+      myCashback: myCashbackLinkedForGuide === true ? money(pick("myCashback")) : null,
+      pending: money(pick("pending")),
+      rejected: money(pick("rejected")),
+      total: money(pick("totalEarned")),
+      withdrawn: money(pick("totalWithdrawn")),
+    };
+    return (
+      <AccountPageShell activeRouteId="wallet" contentEdgeToEdge onRefresh={refreshWallet} scrollRef={pageScrollRef} showTitle={false} title={tc("Wallet")}>
+        <WalletGuidePage money={guideMoney} rows={accountDataSource === "fixtures" ? guideWalletSampleRows(new Date()) : txRows} />
+      </AccountPageShell>
     );
   }
 
