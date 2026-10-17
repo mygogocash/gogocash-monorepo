@@ -4454,8 +4454,8 @@ export class AdminService {
   }
 
   /**
-   * Release one `unmatched_attribution` quarantine after operator review
-   * (#1874).
+   * Release one reviewable quarantine after operator review (#1874): a
+   * missing click record, or a SEC-9 postback-trust hold.
    *
    * AUTHORITY. Gated at `approver`, not `superadmin`, matching the reasoning
    * the manual-conversion route states for itself: minting value from nothing
@@ -4490,6 +4490,13 @@ export class AdminService {
       assertInScope(marketCodesOf(existing), access.countrySet);
     }
     const note = input.note?.trim();
+    // SEC-9: more than one kind of hold is releasable, so the audit names it.
+    const storedReason = (existing as { flag_reason?: unknown } | null)
+      ?.flag_reason;
+    const heldFor =
+      typeof storedReason === 'string' && storedReason
+        ? storedReason
+        : 'unknown';
 
     const activity = {
       actor_type: 'admin' as const,
@@ -4498,9 +4505,10 @@ export class AdminService {
       action: 'conversion.quarantine_release',
       entity_type: 'conversion',
       entity_id: conversionId,
-      summary: `Released unmatched_attribution quarantine on conversion ${conversionId}`,
+      summary: `Released ${heldFor} quarantine on conversion ${conversionId}`,
       metadata: {
         conversion_id: conversionId,
+        flag_reason: heldFor,
         ...(note ? { note } : {}),
       },
     };

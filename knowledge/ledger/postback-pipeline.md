@@ -3,7 +3,7 @@ type: Flow
 title: Postback pipeline
 description: How an affiliate confirmation becomes spendable wallet balance.
 tags: [audience:internal, ledger, involve, money-path]
-timestamp: 2026-07-26T00:00:00Z
+timestamp: 2026-10-17T00:00:00Z
 ---
 
 # Postback pipeline
@@ -45,6 +45,38 @@ Involve receipt rows may omit `source`; Xtra click receipts use
   fee-exempt quest reward.
 
 Already-quarantined attribution rows keep their primary reason.
+
+## Postback trust (SEC-9, postbacks only)
+
+A postback is authenticated by one shared token per network, so its dates and
+statuses are not trusted on their own. `applyPostbackTrust` then holds, in
+order:
+
+- **Already held for a trust reason** — stays held with that reason, even if
+  the replay trips another quarantine (its reason goes to
+  `raw.original_flag_reason`). Replaying the postback cannot release it.
+- **`predates_mint`** (all networks) — dated more than a day before the
+  member's first tracking link for the offer (`deeplinks.createdAt`). Legacy
+  mints with no `createdAt` are not judged.
+- **`unconfirmed_first_approval`** (Involve only) — a conversion we had never
+  seen arrives already `approved`. The daily Involve pull (03:30 Bangkok,
+  120-day window, `upsertFromAuthoritativePull`) re-reads it from Involve's API
+  and applies the network's status, which releases it. Optimise and
+  Accesstrade have no conversion pull wired, so theirs are not held.
+
+When the pull confirms a held row it is recorded as a release
+(`raw.released_by: authoritative_pull`) and `flagged` returns to `false`, as
+the admin Release does; the quest scorer refuses any flagged row. Both reasons
+can also be released from the admin conversion table (the same reviewed
+Release as `unmatched_attribution`). The writer replaces `raw` on every write,
+so postbacks and pulls carry the release record forward; a reviewed release is
+not overturned by later traffic. Each hold logs
+`postback_trust_quarantine reason=… source=… conversion_id=…`.
+
+The stored row is looked up by `conversion_id` (plus the network's own
+`provider_conversion_id` for Optimise/Accesstrade, whose `conversion_id` is a
+31-bit hash). Not by the provider-identity address: that unique index is
+partial on `$type`, so an exact-address query collection-scans.
 
 ## Where it breaks
 

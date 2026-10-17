@@ -66,6 +66,15 @@ describe('release-quarantined-conversion admin surface', () => {
     expect(block).toContain("action: 'conversion.quarantine_release'");
   });
 
+  it('records which hold was released, now that more than one kind is releasable (SEC-9)', () => {
+    const block = SERVICE.slice(
+      SERVICE.indexOf('async releaseQuarantinedConversion('),
+      SERVICE.indexOf('async addManualConversion('),
+    );
+    expect(block).toContain('flag_reason: heldFor');
+    expect(block).not.toContain('Released unmatched_attribution quarantine');
+  });
+
   it('passes the authenticated actor through as the reviewer', () => {
     const block = SERVICE.slice(
       SERVICE.indexOf('async releaseQuarantinedConversion('),

@@ -19,6 +19,7 @@ import { AnalyticsService } from 'src/analytics/analytics.service';
 import { NotificationService } from 'src/notification/notification.service';
 import { Types } from 'mongoose';
 import { matchesMongoFilter } from 'src/test-support/matches-mongo-filter';
+import { queryReturning } from 'src/test-support/query-returning';
 import { User } from 'src/user/schemas/user.schema';
 import { DEFAULT_MARKET, marketListFilterMatch } from 'src/utils/market';
 
@@ -33,6 +34,7 @@ describe('ConversionIngestService', () => {
   };
   let deeplinkModel: {
     exists: jest.Mock;
+    findOne: jest.Mock;
   };
   let userModel: { findById: jest.Mock };
   let analytics: { capture: jest.Mock };
@@ -57,10 +59,9 @@ describe('ConversionIngestService', () => {
   beforeEach(async () => {
     conversionModel = {
       findOneAndUpdate: jest.fn().mockResolvedValue({}),
-      // Pinned-ingest-FX lookup: only reached for a non-THB/USD currency.
-      findOne: jest.fn().mockReturnValue({
-        lean: () => ({ exec: async () => null }),
-      }),
+      // Pinned-ingest-FX lookup (non-THB/USD currency) and the SEC-9
+      // postback-trust predecessor lookup. Default: no stored row.
+      findOne: jest.fn(() => queryReturning(null)),
     };
     mockedConvertToUSD.mockReset();
     // `mockReset()` alone leaves the mock returning `undefined`, which is not a
@@ -92,6 +93,9 @@ describe('ConversionIngestService', () => {
     // `attribution` describe below for the unmatched-mint paths).
     deeplinkModel = {
       exists: jest.fn().mockResolvedValue({ _id: 'dl-stub' }),
+      // SEC-9 — when the member first got the link. No createdAt (a legacy
+      // mint) means the purchase date is not judged against it.
+      findOne: jest.fn(() => queryReturning({ _id: 'dl-stub' })),
     };
     // #1890 — the market lookup. The fixtures in this file use a synthetic
     // HEX24 that has no `users` row, so the honest default is "owner not
@@ -416,6 +420,16 @@ describe('ConversionIngestService', () => {
   });
 
   it('upsertFromPostback > given same conversion_id twice > then upserts twice (idempotent key)', async () => {
+    // The second postback must see the row the first one stored, as Mongo
+    // would — otherwise its approval reads as first-seen and is held (SEC-9).
+    let stored: Record<string, unknown> | null = null;
+    conversionModel.findOneAndUpdate.mockImplementation(
+      async (_filter: unknown, doc: Record<string, unknown>) => {
+        stored = doc;
+        return doc;
+      },
+    );
+    conversionModel.findOne.mockImplementation(() => queryReturning(stored));
     await service.upsertFromPostback({
       conversion_id: '1',
       offer_id: '2',
@@ -528,6 +542,9 @@ describe('ConversionIngestService', () => {
         exists: jest.fn(() =>
           Promise.resolve(deeplinkExists ? { _id: 'dl1' } : null),
         ),
+        findOne: jest.fn(() =>
+          queryReturning(deeplinkExists ? { _id: 'dl1' } : null),
+        ),
       };
       const activationEventModel =
         activation !== undefined
@@ -598,7 +615,12 @@ describe('ConversionIngestService', () => {
     };
 
     it('given a postback whose user+offer has an issued mint > stays approved', async () => {
-      const { service, captured } = buildService(true);
+      // An approval for a conversion already recorded as pending. A
+      // first-seen approval is held instead (SEC-9,
+      // postback-trust-quarantine.spec.ts).
+      const { service, captured } = buildService(true, undefined, {
+        conversion_status: 'pending',
+      });
       await service.upsertFromPostback(query);
       expect(captured[0].conversion_status).toBe('approved');
       expect(captured[0].flagged).toBeUndefined();
@@ -637,16 +659,22 @@ describe('ConversionIngestService', () => {
 
     it('given a valid manual-offer activation receipt > accepts the postback without a matching synthetic offer id', async () => {
       const activationId = new Types.ObjectId('507f1f77bcf86cd799439014');
-      const { service, captured } = buildService(false, {
-        _id: activationId,
-        user_id: USER_HEX,
-        source: 'shop_detail_manual',
-        offer_id: 116955730846111,
-        provider_offer_id: 1,
-        provider_merchant_id: 77,
-        ...MANUAL_CATALOG_POLICY,
-        expires_at: new Date(Date.now() + 60_000),
-      });
+      const { service, captured } = buildService(
+        false,
+        {
+          _id: activationId,
+          user_id: USER_HEX,
+          source: 'shop_detail_manual',
+          offer_id: 116955730846111,
+          provider_offer_id: 1,
+          provider_merchant_id: 77,
+          ...MANUAL_CATALOG_POLICY,
+          expires_at: new Date(Date.now() + 60_000),
+        },
+        // Approving a conversion already recorded as pending (SEC-9 holds a
+        // first-seen approval).
+        { conversion_status: 'pending' },
+      );
 
       await service.upsertFromPostback({
         ...query,
@@ -904,6 +932,11 @@ describe('ConversionIngestService', () => {
       };
       const captured: Record<string, unknown>[] = [];
       const conversionModel = {
+        // The approval of a conversion already recorded as pending; a
+        // first-seen approval is held instead (SEC-9).
+        findOne: jest.fn(() =>
+          queryReturning({ conversion_status: 'pending' }),
+        ),
         findOneAndUpdate: jest.fn(
           (_f: unknown, doc: Record<string, unknown>) => {
             captured.push(doc);
@@ -960,6 +993,11 @@ describe('ConversionIngestService', () => {
       };
       const captured: Record<string, unknown>[] = [];
       const conversionModel = {
+        // The approval of a conversion already recorded as pending; a
+        // first-seen approval is held instead (SEC-9).
+        findOne: jest.fn(() =>
+          queryReturning({ conversion_status: 'pending' }),
+        ),
         findOneAndUpdate: jest.fn(
           (_f: unknown, doc: Record<string, unknown>) => {
             captured.push(doc);
@@ -1010,7 +1048,10 @@ describe('ConversionIngestService', () => {
           return Promise.resolve({ outcome: 'applied' });
         }),
       };
-      const conversionModel = { findOneAndUpdate: jest.fn() };
+      const conversionModel = {
+        findOne: jest.fn(() => queryReturning(null)),
+        findOneAndUpdate: jest.fn(),
+      };
       const offerModel = {
         findOne: () => ({
           select: () => ({ lean: () => Promise.resolve({ merchant_id: 77 }) }),
@@ -1052,7 +1093,10 @@ describe('ConversionIngestService', () => {
         enqueuePersistedConversion: jest.fn(),
       };
       const localService = new ConversionIngestService(
-        { findOneAndUpdate: jest.fn() } as never,
+        {
+          findOne: jest.fn(() => queryReturning(null)),
+          findOneAndUpdate: jest.fn(),
+        } as never,
         {
           findOne: () => ({
             select: () => ({
@@ -1232,14 +1276,18 @@ describe('ConversionIngestService', () => {
 
     it('upsertConversion > given aff_sub2 resolving to an activation for the same user > then attribution_source is gototrack', async () => {
       const { service, captured, activationEventModel } =
-        buildServiceWithActivations((id) =>
-          id === ACTIVATION_HEX
-            ? {
-                _id: new Types.ObjectId(ACTIVATION_HEX),
-                user_id: USER_HEX,
-                merchant_id: 'shopee-th',
-              }
-            : null,
+        buildServiceWithActivations(
+          (id) =>
+            id === ACTIVATION_HEX
+              ? {
+                  _id: new Types.ObjectId(ACTIVATION_HEX),
+                  user_id: USER_HEX,
+                  merchant_id: 'shopee-th',
+                }
+              : null,
+          // Approving a conversion already recorded as pending (SEC-9 holds a
+          // first-seen approval).
+          { conversion_status: 'pending' },
         );
 
       await service.upsertFromPostback(postback());
@@ -1686,6 +1734,7 @@ describe('ConversionIngestService', () => {
       const activationId = new Types.ObjectId('507f1f77bcf86cd799439014');
       const persisted: Record<string, unknown>[] = [];
       const localConversionModel = {
+        findOne: jest.fn(() => queryReturning(null)),
         findOneAndUpdate: jest.fn(
           (_filter: unknown, doc: Record<string, unknown>) => {
             persisted.push(doc);
@@ -1929,9 +1978,7 @@ describe('ConversionIngestService', () => {
             return { exec: () => Promise.resolve(doc) };
           },
         ),
-        findOne: jest.fn().mockReturnValue({
-          lean: () => ({ exec: () => Promise.resolve(null) }),
-        }),
+        findOne: jest.fn(() => queryReturning(null)),
       };
       const offers = {
         findOne: jest.fn(() => ({
@@ -2076,7 +2123,10 @@ describe('ConversionIngestService', () => {
         })),
       };
       const ingest = new ConversionIngestService(
-        { findOneAndUpdate: jest.fn() } as never,
+        {
+          findOne: jest.fn(() => queryReturning(null)),
+          findOneAndUpdate: jest.fn(),
+        } as never,
         {
           findOne: () => ({
             select: () => ({

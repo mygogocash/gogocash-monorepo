@@ -22,6 +22,7 @@ import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import {
   canonicalConversionStatus,
   isReleasableOriginalConversionStatus,
+  isReleasableQuarantineReason,
 } from "@/lib/conversionStatus";
 import {
   hasInvalidMarketParam,
@@ -275,7 +276,9 @@ export default function ConversionTable() {
    * sent, so nothing can look like it is being set.
    */
   /**
-   * Release an `unmatched_attribution` quarantine after review (#1874).
+   * Release a reviewable quarantine after review (#1874, SEC-9): a missing
+   * click record, or a postback-trust hold (dated before the tracking link, or
+   * an Involve approval never seen as pending).
    *
    * NOT the control the comment below warns about. That one claimed to SET a
    * status and silently ran a provider re-pull. This calls a dedicated
@@ -961,7 +964,7 @@ export default function ConversionTable() {
                           </span>
                           {/*
                           Release control, shown ONLY on a row this endpoint can
-                          act on: quarantined for unmatched_attribution, the
+                          act on: quarantined for a releasable reason, the
                           recorded original is approved/pending, and no reviewed
                           refusal is already stamped (#1874 leftover 10).
                           Rendering it on every row would invite clicking it on
@@ -976,7 +979,7 @@ export default function ConversionTable() {
                           API package. Honesty test pins both sides.
                         */}
                           {list.conversion_status === "quarantined" &&
-                          list.flag_reason === "unmatched_attribution" &&
+                          isReleasableQuarantineReason(list.flag_reason) &&
                           isReleasableOriginalConversionStatus(
                             list.original_conversion_status,
                           ) &&
@@ -993,10 +996,10 @@ export default function ConversionTable() {
                               disabled={updatingStatusId === list.conversion_id}
                               title={
                                 list.original_conversion_status
-                                  ? `Release this attribution quarantine. Restores the status the network originally reported: ${conversionStatusLabel(
+                                  ? `Release this quarantine. Restores the status the network originally reported: ${conversionStatusLabel(
                                       list.original_conversion_status,
                                     )}. Refused if that status was rejected, reversed, cancelled or declined.`
-                                  : "Release this attribution quarantine, restoring the status the network originally reported. Refused if that status was rejected, reversed, cancelled or declined."
+                                  : "Release this quarantine, restoring the status the network originally reported. Refused if that status was rejected, reversed, cancelled or declined."
                               }
                               className="border-warning-300 text-warning-700 hover:bg-warning-50 dark:border-warning-600 dark:text-warning-400 dark:hover:bg-warning-900/20 ml-3 rounded-lg border px-2 py-1 text-xs disabled:opacity-50"
                             >

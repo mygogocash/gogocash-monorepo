@@ -44,6 +44,28 @@ export const MAX_CONVERSION_AMOUNT = 10_000_000;
  */
 export const FORGED_QUEST_REWARD_NAME_REASON = 'forged_quest_reward_name';
 const QUEST_REWARD_OFFER_NAME = 'reward_conversion_quest';
+/**
+ * SEC-9 — the postback is dated more than a day before the member's first
+ * tracking link for that offer. A purchase cannot precede its click, and a
+ * backdated purchase time is how a row escaped Max cap (the disclosure cutoff
+ * is judged on it).
+ */
+export const PREDATES_MINT_REASON = 'predates_mint';
+/**
+ * SEC-9 — an Involve conversion we had never seen arrived already `approved`.
+ * Real approvals follow a pending postback; one that does not is held until
+ * the daily authoritative pull (Involve's own API) confirms it.
+ */
+export const UNCONFIRMED_FIRST_APPROVAL_REASON = 'unconfirmed_first_approval';
+/**
+ * Postback-trust holds. A later POSTBACK cannot lift them, or replaying the
+ * forged postback once would release it; the authoritative pull or a reviewed
+ * admin release can.
+ */
+export const POSTBACK_TRUST_QUARANTINE_REASONS: ReadonlySet<string> = new Set([
+  PREDATES_MINT_REASON,
+  UNCONFIRMED_FIRST_APPROVAL_REASON,
+]);
 
 function quarantineConversion(
   payload: Record<string, unknown>,
@@ -82,6 +104,41 @@ function quarantineConversion(
       ...rawBase,
       original_conversion_status: payload.conversion_status,
       ...(hasOriginalFlagReason
+        ? { original_flag_reason: payload.flag_reason }
+        : {}),
+    },
+  };
+}
+
+/**
+ * SEC-9 — hold a postback for one of {@link POSTBACK_TRUST_QUARANTINE_REASONS}.
+ *
+ * A payload another guard already quarantined keeps its recorded original
+ * status (that is what a release restores); only the primary reason changes,
+ * and the other guard's reason is kept at `raw.original_flag_reason`.
+ */
+export function applyPostbackTrustQuarantine(
+  payload: Record<string, unknown>,
+  reason: string | null,
+): Record<string, unknown> {
+  if (!reason) return payload;
+  if (payload.conversion_status !== QUARANTINE_STATUS) {
+    return quarantineConversion(payload, reason);
+  }
+  if (payload.flag_reason === reason) return payload;
+  const rawBase =
+    payload.raw &&
+    typeof payload.raw === 'object' &&
+    !Array.isArray(payload.raw)
+      ? (payload.raw as Record<string, unknown>)
+      : {};
+  return {
+    ...payload,
+    flagged: true,
+    flag_reason: reason,
+    raw: {
+      ...rawBase,
+      ...(typeof payload.flag_reason === 'string'
         ? { original_flag_reason: payload.flag_reason }
         : {}),
     },

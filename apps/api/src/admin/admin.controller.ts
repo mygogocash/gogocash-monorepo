@@ -1492,7 +1492,7 @@ export class AdminController {
   }
 
   /**
-   * Release one `unmatched_attribution` quarantine after review (#1874).
+   * Release one reviewable quarantine after review (#1874, SEC-9).
    *
    * `@Roles('approver')`, not 'superadmin', following the reasoning the
    * add-conversion route states above: minting value from nothing is a

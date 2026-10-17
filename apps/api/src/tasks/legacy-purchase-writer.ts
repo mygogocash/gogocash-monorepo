@@ -95,6 +95,8 @@ export type ReferralBonusHook = (input: {
    */
   sourceMaxCap?: number | null;
   sourceDatetimeConversion?: Date | string | number | null;
+  /** The row's `createdAt`: Max cap judges an undated row by it (SEC-9). */
+  sourceFirstStoredAt?: Date | string | number | null;
   sourceCurrency: string;
   sourceConversionId: number;
   sourcePayoutKey: string;
@@ -297,6 +299,9 @@ export async function awardReconciledPurchaseConversion(
         sourceDatetimeConversion: (
           conversion as { datetime_conversion?: Date | string | null }
         ).datetime_conversion,
+        sourceFirstStoredAt: (
+          conversion as { createdAt?: Date | string | null }
+        ).createdAt,
         sourceCurrency: String(conversion.currency ?? 'THB'),
         sourceConversionId: conversion.conversion_id,
         sourcePayoutKey: payoutKey,

@@ -17,6 +17,8 @@ import { ApiKeyGuard } from 'src/common/api-key.guard';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { QuestConversionLifecycleService } from 'src/quest-task-engine/conversion-lifecycle.service';
 
+import { queryReturning } from 'src/test-support/query-returning';
+
 import { ConversionIngestService } from './conversion-ingest.service';
 
 /**
@@ -35,7 +37,12 @@ import { ConversionIngestService } from './conversion-ingest.service';
 describe('postback duplicate vendor-id credit (#2066)', () => {
   const HEX24 = '68bf99fed9667685c1637607';
 
-  const conversionModel = { findOneAndUpdate: jest.fn() };
+  // SEC-9 postback-trust lookups: no stored row yet, and a mint with no
+  // createdAt (legacy), so the purchase date is not judged against it.
+  const conversionModel = {
+    findOne: jest.fn(() => queryReturning(null)),
+    findOneAndUpdate: jest.fn(),
+  };
   const offerModel = {
     findOne: jest.fn().mockReturnValue({
       select: jest.fn().mockReturnValue({
@@ -45,6 +52,7 @@ describe('postback duplicate vendor-id credit (#2066)', () => {
   };
   const deeplinkModel = {
     exists: jest.fn().mockResolvedValue({ _id: 'dl-stub' }),
+    findOne: jest.fn(() => queryReturning({ _id: 'dl-stub' })),
   };
   const userModel = {
     findById: jest.fn(() => ({
@@ -215,7 +223,12 @@ describe('HTTP postback retries share the ingest credit fence (#2066)', () => {
     ACCESSTRADE_POSTBACK_SECRET: process.env.ACCESSTRADE_POSTBACK_SECRET,
   };
 
-  const conversionModel = { findOneAndUpdate: jest.fn() };
+  // SEC-9 postback-trust lookups: no stored row yet, and a mint with no
+  // createdAt (legacy), so the purchase date is not judged against it.
+  const conversionModel = {
+    findOne: jest.fn(() => queryReturning(null)),
+    findOneAndUpdate: jest.fn(),
+  };
   const offerModel = {
     findOne: jest.fn().mockReturnValue({
       select: jest.fn().mockReturnValue({
@@ -225,6 +238,7 @@ describe('HTTP postback retries share the ingest credit fence (#2066)', () => {
   };
   const deeplinkModel = {
     exists: jest.fn().mockResolvedValue({ _id: 'dl-stub' }),
+    findOne: jest.fn(() => queryReturning({ _id: 'dl-stub' })),
   };
   const userModel = {
     findById: jest.fn(() => ({

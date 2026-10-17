@@ -1,4 +1,5 @@
 import { Types } from 'mongoose';
+import { queryReturning } from 'src/test-support/query-returning';
 
 import { ConversionIngestService } from './conversion-ingest.service';
 
@@ -11,6 +12,8 @@ describe('ConversionIngestService authoritative pull attribution', () => {
   ) {
     const persisted: Record<string, unknown>[] = [];
     const conversionModel = {
+      // SEC-9 postback-trust lookup: no stored row.
+      findOne: jest.fn(() => queryReturning(null)),
       findOneAndUpdate: jest.fn(
         (_filter: unknown, payload: Record<string, unknown>) => {
           persisted.push(payload);

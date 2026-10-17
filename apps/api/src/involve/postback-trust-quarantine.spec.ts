@@ -1,0 +1,444 @@
+import { QuestConversionLifecycleService } from 'src/quest-task-engine/conversion-lifecycle.service';
+
+import { ConversionIngestService } from './conversion-ingest.service';
+import {
+  PREDATES_MINT_REASON,
+  UNCONFIRMED_FIRST_APPROVAL_REASON,
+} from './postback-attribution';
+
+/**
+ * SEC-9 — postback amounts and dates were trusted as sent.
+ *
+ * A postback is authenticated by one shared token per network. Anyone holding
+ * it (or a network sending bad data) could:
+ *
+ *  - backdate `datetime_conversion` before the Max cap disclosure, so the row
+ *    escaped the cap, even for a member whose tracking link is a day old;
+ *  - send a conversion we had never seen, already `approved`, and it went
+ *    straight into the withdrawable balance.
+ *
+ * Both are now held (`conversion_status: quarantined`, which no balance query
+ * matches). A held Involve approval is released by the daily authoritative
+ * pull, which reads Involve's API with our own credentials; anything else by
+ * the admin Release button.
+ */
+describe('postback trust quarantine (SEC-9)', () => {
+  const HEX24 = '68bf99fed9667685c1637607';
+  const DAY_MS = 24 * 60 * 60 * 1000;
+
+  /** Involve sends server-local "YYYY-MM-DD HH:MM:SS"; the mapper parses it back as local time. */
+  const involveStamp = (at: Date) => {
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return (
+      `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())} ` +
+      `${pad(at.getHours())}:${pad(at.getMinutes())}:${pad(at.getSeconds())}`
+    );
+  };
+
+  let existingRow: Record<string, unknown> | null;
+  let firstMintAt: Date | null | undefined;
+
+  const conversionModel = {
+    findOne: jest.fn(() => ({
+      select: jest.fn(() => ({
+        lean: jest.fn(async () => existingRow),
+      })),
+    })),
+    findOneAndUpdate: jest.fn(),
+  };
+  // The catalogue knows offer 10 under merchant 77, and no manual offer is
+  // bound to it (a manual binding changes how attribution is proven).
+  const offerModel = {
+    findOne: jest.fn((filter: { source?: unknown }) => ({
+      select: jest.fn(() => ({
+        lean: jest.fn(async () =>
+          filter?.source === 'manual' ? null : { merchant_id: 77 },
+        ),
+      })),
+    })),
+  };
+  const deeplinkModel = {
+    exists: jest.fn(async () => ({ _id: 'mint' })),
+    findOne: jest.fn(() => ({
+      sort: jest.fn(() => ({
+        select: jest.fn(() => ({
+          lean: jest.fn(async () =>
+            firstMintAt === null
+              ? null
+              : {
+                  _id: 'mint',
+                  ...(firstMintAt ? { createdAt: firstMintAt } : {}),
+                },
+          ),
+        })),
+      })),
+    })),
+  };
+  const userModel = {
+    findById: jest.fn(() => ({
+      lean: () => ({ exec: () => Promise.resolve(null) }),
+    })),
+  };
+  const lifecycle = {
+    ingest: jest.fn(async () => ({
+      outcome: 'applied',
+      transition_version: 1,
+    })),
+  };
+
+  const service = () =>
+    new ConversionIngestService(
+      conversionModel as never,
+      offerModel as never,
+      deeplinkModel as never,
+      userModel as never,
+      lifecycle as unknown as QuestConversionLifecycleService,
+    );
+
+  /** What the lifecycle was asked to persist. */
+  const persisted = () =>
+    (
+      lifecycle.ingest.mock.calls[
+        lifecycle.ingest.mock.calls.length - 1
+      ] as unknown as [Record<string, unknown>]
+    )[0];
+
+  const involvePostback = (over: Record<string, string> = {}) =>
+    service().upsertFromPostback({
+      conversion_id: '9101',
+      offer_id: '10',
+      offer_name: 'Shop',
+      datetime_conversion: involveStamp(new Date(Date.now() - 2 * DAY_MS)),
+      status: 'pending',
+      payout: '5',
+      sale_amount: '100',
+      aff_sub: `user_id:${HEX24}`,
+      ...over,
+    });
+
+  const networkPostback = (
+    source: 'optimise' | 'accesstrade',
+    over: Record<string, unknown> = {},
+  ) =>
+    service().upsertFromNetworkPostback(
+      {
+        conversion_id: 5151,
+        provider_conversion_id: `${source}-1`,
+        source,
+        offer_id: 10,
+        offer_name: 'Shop',
+        merchant_id: 77,
+        conversion_status: 'pending',
+        datetime_conversion: new Date(Date.now() - 2 * DAY_MS),
+        currency: 'THB',
+        sale_amount: 100,
+        payout: 5,
+        aff_sub1: `user_id:${HEX24}`,
+        ...over,
+      },
+      source,
+    );
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    existingRow = null;
+    // A link minted 30 days ago: every default postback date is after it.
+    firstMintAt = new Date(Date.now() - 30 * DAY_MS);
+  });
+
+  describe('first-seen approval (Involve)', () => {
+    it('given a conversion we have never seen that arrives already approved > then it is held, not credited', async () => {
+      await involvePostback({ status: 'approved' });
+
+      const row = persisted();
+      expect(row.conversion_status).toBe('quarantined');
+      expect(row.flag_reason).toBe(UNCONFIRMED_FIRST_APPROVAL_REASON);
+      // Release restores exactly this; it must be what the network said.
+      expect(
+        (row.raw as Record<string, unknown>).original_conversion_status,
+      ).toBe('approved');
+    });
+
+    it('given a first-seen pending conversion > then it is recorded as pending', async () => {
+      await involvePostback({ status: 'pending' });
+
+      expect(persisted().conversion_status).toBe('pending');
+    });
+
+    it('given an approval for a conversion already recorded as pending > then it is credited normally', async () => {
+      existingRow = { conversion_status: 'pending' };
+
+      await involvePostback({ status: 'approved' });
+
+      expect(persisted().conversion_status).toBe('approved');
+    });
+
+    it('given a second approved postback for a conversion held as an unconfirmed approval > then it stays held', async () => {
+      // Without this, replaying the forged postback once would release it.
+      existingRow = {
+        conversion_status: 'quarantined',
+        flag_reason: UNCONFIRMED_FIRST_APPROVAL_REASON,
+      };
+
+      await involvePostback({ status: 'approved' });
+
+      expect(persisted().conversion_status).toBe('quarantined');
+      expect(persisted().flag_reason).toBe(UNCONFIRMED_FIRST_APPROVAL_REASON);
+    });
+
+    it('given the daily authoritative pull for a held conversion > then the network status is applied', async () => {
+      existingRow = {
+        conversion_status: 'quarantined',
+        flag_reason: UNCONFIRMED_FIRST_APPROVAL_REASON,
+      };
+
+      await service().upsertFromAuthoritativePull(
+        {
+          conversion_id: 9101,
+          offer_id: 10,
+          merchant_id: 77,
+          offer_name: 'Shop',
+          conversion_status: 'approved',
+          datetime_conversion: new Date(Date.now() - 2 * DAY_MS),
+          currency: 'THB',
+          sale_amount: 100,
+          payout: 5,
+          aff_sub1: `user_id:${HEX24}`,
+        },
+        'involve',
+      );
+
+      expect(persisted().conversion_status).toBe('approved');
+    });
+
+    it.each(['optimise', 'accesstrade'] as const)(
+      'given a first-seen approved %s postback > then it is not held, because no pull exists to release it',
+      async (source) => {
+        await networkPostback(source, { conversion_status: 'approved' });
+
+        expect(persisted().conversion_status).toBe('approved');
+      },
+    );
+  });
+
+  describe('dated before the tracking link (all networks)', () => {
+    it('given an Involve postback dated days before the member first got the link > then it is held', async () => {
+      firstMintAt = new Date(Date.now() - 10 * DAY_MS);
+
+      await involvePostback({
+        status: 'pending',
+        datetime_conversion: involveStamp(new Date(Date.now() - 200 * DAY_MS)),
+      });
+
+      expect(persisted().conversion_status).toBe('quarantined');
+      expect(persisted().flag_reason).toBe(PREDATES_MINT_REASON);
+    });
+
+    it('given a backdated approved Involve postback > then the stronger reason wins', async () => {
+      firstMintAt = new Date(Date.now() - 10 * DAY_MS);
+
+      await involvePostback({
+        status: 'approved',
+        datetime_conversion: involveStamp(new Date(Date.now() - 200 * DAY_MS)),
+      });
+
+      expect(persisted().flag_reason).toBe(PREDATES_MINT_REASON);
+    });
+
+    it('given a date within a day before the link > then it is accepted (timezone and clock tolerance)', async () => {
+      firstMintAt = new Date(Date.now() - 10 * DAY_MS);
+
+      await involvePostback({
+        datetime_conversion: involveStamp(
+          new Date(Date.now() - 10 * DAY_MS - 20 * 60 * 60 * 1000),
+        ),
+      });
+
+      expect(persisted().conversion_status).toBe('pending');
+    });
+
+    it('given a link row with no createdAt (legacy) > then the date is not judged', async () => {
+      firstMintAt = undefined;
+
+      await involvePostback({
+        datetime_conversion: involveStamp(new Date(Date.now() - 200 * DAY_MS)),
+      });
+
+      expect(persisted().conversion_status).toBe('pending');
+    });
+
+    it.each(['optimise', 'accesstrade'] as const)(
+      'given a %s postback dated before the link > then it is held',
+      async (source) => {
+        firstMintAt = new Date(Date.now() - 10 * DAY_MS);
+
+        await networkPostback(source, {
+          datetime_conversion: new Date('2026-01-01T00:00:00.000Z'),
+        });
+
+        expect(persisted().conversion_status).toBe('quarantined');
+        expect(persisted().flag_reason).toBe(PREDATES_MINT_REASON);
+      },
+    );
+
+    it('given a later postback that moves the date forward for a held row > then it stays held', async () => {
+      existingRow = {
+        conversion_status: 'quarantined',
+        flag_reason: PREDATES_MINT_REASON,
+      };
+
+      await networkPostback('accesstrade', {
+        conversion_status: 'approved',
+        datetime_conversion: new Date(Date.now() - 2 * DAY_MS),
+      });
+
+      expect(persisted().conversion_status).toBe('quarantined');
+      expect(persisted().flag_reason).toBe(PREDATES_MINT_REASON);
+    });
+
+    it('given a row an operator already reviewed and released > then a replay does not hold it again', async () => {
+      firstMintAt = new Date(Date.now() - 10 * DAY_MS);
+      existingRow = {
+        conversion_status: 'pending',
+        flag_reason: PREDATES_MINT_REASON,
+        raw: { released_at: '2026-10-17T00:00:00.000Z' },
+      };
+
+      await involvePostback({
+        status: 'approved',
+        datetime_conversion: involveStamp(new Date(Date.now() - 200 * DAY_MS)),
+      });
+
+      expect(persisted().conversion_status).toBe('approved');
+    });
+  });
+
+  /*
+   * Review findings on the first cut. Each case is a way a hold could be
+   * lifted, or a release lost, without anyone reviewing it.
+   */
+  describe('holds and releases survive later writes', () => {
+    it('given a held row and a replay that trips another quarantine > then the hold reason is kept, so a clean replay cannot slip past it', async () => {
+      // Without this the legacy writer overwrote flag_reason with
+      // amount_out_of_range, and the next clean approved postback found a
+      // quarantine it did not recognise and passed.
+      existingRow = {
+        conversion_status: 'quarantined',
+        flag_reason: UNCONFIRMED_FIRST_APPROVAL_REASON,
+      };
+
+      await involvePostback({ status: 'approved', payout: '100000000' });
+
+      expect(persisted().conversion_status).toBe('quarantined');
+      expect(persisted().flag_reason).toBe(UNCONFIRMED_FIRST_APPROVAL_REASON);
+      expect(
+        (persisted().raw as Record<string, unknown>).original_flag_reason,
+      ).toBe('amount_out_of_range');
+    });
+
+    it('given a row an operator released > then the release record is carried onto the next write, so it still counts afterwards', async () => {
+      // The writer replaces `raw` wholesale. Dropping the stamp meant the
+      // second postback after a release re-judged the date and held the
+      // member's approved money again.
+      firstMintAt = new Date(Date.now() - 10 * DAY_MS);
+      existingRow = {
+        conversion_status: 'approved',
+        flag_reason: PREDATES_MINT_REASON,
+        raw: {
+          released_at: '2026-10-17T00:00:00.000Z',
+          released_by: 'ops@gogocash.co',
+          released_from_status: 'quarantined',
+          release_note: 'checked with Involve',
+        },
+      };
+
+      await involvePostback({
+        status: 'approved',
+        datetime_conversion: involveStamp(new Date(Date.now() - 200 * DAY_MS)),
+      });
+
+      expect(persisted().conversion_status).toBe('approved');
+      expect(persisted().raw).toEqual(
+        expect.objectContaining({
+          released_at: '2026-10-17T00:00:00.000Z',
+          released_by: 'ops@gogocash.co',
+          released_from_status: 'quarantined',
+          release_note: 'checked with Involve',
+        }),
+      );
+    });
+
+    const pull = () =>
+      service().upsertFromAuthoritativePull(
+        {
+          conversion_id: 9101,
+          offer_id: 10,
+          merchant_id: 77,
+          offer_name: 'Shop',
+          conversion_status: 'approved',
+          datetime_conversion: new Date(Date.now() - 2 * DAY_MS),
+          currency: 'THB',
+          sale_amount: 100,
+          payout: 5,
+          aff_sub1: `user_id:${HEX24}`,
+        },
+        'involve',
+      );
+
+    it('given the pull confirms a held conversion > then it is unflagged and the confirmation is recorded, so quest scoring counts it', async () => {
+      // The quest scorer refuses any row with flagged: true. Admin release
+      // already clears it; a pull confirmation must too.
+      existingRow = {
+        conversion_status: 'quarantined',
+        flag_reason: UNCONFIRMED_FIRST_APPROVAL_REASON,
+      };
+
+      await pull();
+
+      expect(persisted().conversion_status).toBe('approved');
+      expect(persisted().flagged).toBe(false);
+      expect(persisted().raw).toEqual(
+        expect.objectContaining({
+          released_by: 'authoritative_pull',
+          released_from_status: 'quarantined',
+          released_at: expect.any(String),
+        }),
+      );
+    });
+
+    it('given the pull for a conversion that was never held > then it does not touch the flag', async () => {
+      existingRow = { conversion_status: 'pending' };
+
+      await pull();
+
+      expect(persisted()).not.toHaveProperty('flagged');
+      expect(persisted().raw).not.toHaveProperty('released_by');
+    });
+
+    it('given an Optimise postback whose 31-bit conversion_id collides with a held row of another conversion > then it is judged on its own', async () => {
+      // Optimise and Accesstrade conversion_ids are a hash of the network's
+      // id, so the lookup must also match the network's own id.
+      conversionModel.findOne.mockImplementationOnce(((filter: {
+        conversion_id?: unknown;
+        provider_conversion_id?: unknown;
+      }) => ({
+        select: jest.fn(() => ({
+          lean: jest.fn(async () =>
+            filter.conversion_id === 5151 &&
+            (filter.provider_conversion_id === undefined ||
+              filter.provider_conversion_id === 'optimise-OTHER')
+              ? {
+                  conversion_status: 'quarantined',
+                  flag_reason: PREDATES_MINT_REASON,
+                }
+              : null,
+          ),
+        })),
+      })) as never);
+
+      await networkPostback('optimise');
+
+      expect(persisted().conversion_status).toBe('pending');
+    });
+  });
+});

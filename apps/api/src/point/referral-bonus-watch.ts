@@ -272,7 +272,7 @@ export function summariseBonusDebt(input: {
  * The cashback figure comes from the payment engine's own formula rather than
  * being worked out again here. A second copy of that arithmetic would drift,
  * and a report that quietly disagrees with the payment would be worse than no
- * report at all. The three fields it reads are the same three the payout
+ * report at all. The fields it reads are the same ones the payout
  * writer hands the bonus engine.
  */
 export function bonusDebtRowFrom(
@@ -281,6 +281,7 @@ export function bonusDebtRowFrom(
     payout?: number;
     catalog_max_cap?: number | null;
     datetime_conversion?: Date | string | null;
+    createdAt?: Date | string | null;
     referral_bonus_dispatch_status?: string;
     referral_bonus_dispatch_outcome?: string;
     referral_bonus_dispatch_next_attempt_at?: Date;
@@ -301,6 +302,7 @@ export function bonusDebtRowFrom(
       sourceRawPayout: Number(doc.payout ?? 0),
       sourceMaxCap: doc.catalog_max_cap,
       sourceDatetimeConversion: doc.datetime_conversion,
+      sourceFirstStoredAt: doc.createdAt,
     }),
   };
 }

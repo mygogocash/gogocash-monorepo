@@ -93,7 +93,48 @@ describe('effectiveMaxCap (#998 grandfather before disclosure)', () => {
     ).toBe(1000);
   });
 
-  it('missing or invalid datetime > treats as pre-cutoff (no Max cap)', () => {
+  /*
+   * SEC-9 — a missing or unreadable purchase time used to read as
+   * "pre-disclosure", so the row escaped Max cap entirely. The exemption is a
+   * promise about purchases made before the cap was shown; a row that cannot
+   * show it qualifies falls back to when we first stored it, and with neither
+   * it is capped.
+   */
+  it('missing or invalid datetime, first stored after the cutoff > applies the Max cap (SEC-9)', () => {
+    const storedAfter = new Date('2026-10-01T00:00:00.000Z');
+    expect(
+      effectiveMaxCap({
+        datetimeConversion: undefined,
+        firstStoredAt: storedAfter,
+        cutoff,
+        offerMaxCap: 50,
+        feeMaxCap: 1000,
+      }),
+    ).toBe(50);
+    expect(
+      effectiveMaxCap({
+        datetimeConversion: 'not-a-date',
+        firstStoredAt: storedAfter,
+        cutoff,
+        offerMaxCap: 50,
+        feeMaxCap: 1000,
+      }),
+    ).toBe(50);
+  });
+
+  it('missing datetime, first stored before the cutoff > stays grandfathered (SEC-9)', () => {
+    expect(
+      effectiveMaxCap({
+        datetimeConversion: null,
+        firstStoredAt: new Date('2026-06-01T00:00:00.000Z'),
+        cutoff,
+        offerMaxCap: 50,
+        feeMaxCap: 1000,
+      }),
+    ).toBe(Number.POSITIVE_INFINITY);
+  });
+
+  it('no readable purchase time and no stored time > applies the Max cap (fails closed, SEC-9)', () => {
     expect(
       effectiveMaxCap({
         datetimeConversion: undefined,
@@ -101,10 +142,25 @@ describe('effectiveMaxCap (#998 grandfather before disclosure)', () => {
         offerMaxCap: 50,
         feeMaxCap: 1000,
       }),
-    ).toBe(Number.POSITIVE_INFINITY);
+    ).toBe(50);
     expect(
       effectiveMaxCap({
         datetimeConversion: 'not-a-date',
+        firstStoredAt: 'also-not-a-date',
+        cutoff,
+        offerMaxCap: undefined,
+        feeMaxCap: 1000,
+      }),
+    ).toBe(1000);
+  });
+
+  it('a readable purchase time wins over the stored time > a late-ingested pre-cutoff purchase stays grandfathered', () => {
+    // The reconciliation pull still brings in June purchases today. Their
+    // purchase time, not our first-seen time, decides the exemption.
+    expect(
+      effectiveMaxCap({
+        datetimeConversion: new Date('2026-06-15T00:00:00.000Z'),
+        firstStoredAt: new Date('2026-10-10T00:00:00.000Z'),
         cutoff,
         offerMaxCap: 50,
         feeMaxCap: 1000,
@@ -121,4 +177,30 @@ describe('effectiveMaxCap (#998 grandfather before disclosure)', () => {
     });
     expect(cappedConversionNet(100, 30, maxCap)).toBe(70);
   });
+});
+
+/*
+ * SEC-9 — every Mongo-side copy of the cutoff decision must use the shared
+ * expression. A hand-rolled `$ifNull: ['$datetime_conversion', new Date(0)]`
+ * reads an undated row as pre-disclosure, so that screen would show more than
+ * the member can withdraw.
+ */
+describe('Max cap time in aggregations (SEC-9)', () => {
+  const { readFileSync } =
+    jest.requireActual<typeof import('node:fs')>('node:fs');
+  const { resolve } =
+    jest.requireActual<typeof import('node:path')>('node:path');
+  const source = (relative: string) =>
+    readFileSync(resolve(__dirname, '..', relative), 'utf8');
+
+  it.each(['withdraw/withdraw.service.ts', 'involve/involve.service.ts'])(
+    '%s judges the cutoff with conversionCapTimeExpression, never an epoch fallback',
+    (file) => {
+      const text = source(file);
+      expect(text).toContain('conversionCapTimeExpression()');
+      expect(text).not.toMatch(
+        /\$ifNull:\s*\[\s*'\$datetime_conversion',\s*new Date\(0\)\s*\]/,
+      );
+    },
+  );
 });

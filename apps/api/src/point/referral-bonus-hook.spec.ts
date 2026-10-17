@@ -681,6 +681,22 @@ describe('the bonus is a share of what the friend actually receives', () => {
     expect(paidBonus(result)).toBe(21);
   });
 
+  it('caps an undated purchase by when it was first stored, exactly as the wallet does (SEC-9)', async () => {
+    const fee = { referral_bonus_percent: 15, system: 30, max_cap: 50 };
+    // Stored after the cutoff: the wallet caps the friend at 50 -> 7.5.
+    const storedAfter = await pay(fee, {
+      sourceDatetimeConversion: undefined,
+      sourceFirstStoredAt: CAPPED_ERA,
+    });
+    expect(paidBonus(storedAfter)).toBe(7.5);
+    // Stored before it: the wallet pays the full 140 -> 21.
+    const storedBefore = await pay(fee, {
+      sourceDatetimeConversion: undefined,
+      sourceFirstStoredAt: GRANDFATHERED,
+    });
+    expect(paidBonus(storedBefore)).toBe(21);
+  });
+
   it("prefers the offer's own cap over the fee-wide one, as the wallet does", async () => {
     // sourceMaxCap is the offer's; 100 caps the 140 down to 100 -> 15 of that.
     const result = await pay(

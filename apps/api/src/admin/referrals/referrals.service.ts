@@ -233,7 +233,7 @@ export class ReferralsService {
           'conversion_id user_id payout catalog_max_cap datetime_conversion ' +
             'referral_bonus_dispatch_status referral_bonus_dispatch_outcome ' +
             'referral_bonus_dispatch_next_attempt_at ' +
-            'referral_bonus_dispatch_percent updatedAt',
+            'referral_bonus_dispatch_percent createdAt updatedAt',
         )
         .lean()
         .exec(),

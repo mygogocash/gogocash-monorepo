@@ -328,6 +328,8 @@ export class TasksService {
           sourceDatetimeConversion: (
             row as { datetime_conversion?: Date | string | null }
           ).datetime_conversion,
+          sourceFirstStoredAt: (row as { createdAt?: Date | string | null })
+            .createdAt,
           sourceCurrency: String(
             (row as { currency?: unknown }).currency ?? 'THB',
           ),

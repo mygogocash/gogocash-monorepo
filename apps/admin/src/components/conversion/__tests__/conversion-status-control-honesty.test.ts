@@ -111,8 +111,9 @@ describe("conversion status control honesty", () => {
     // lifecycle-fenced) is a control that always refuses — the same erosion
     // the fake dropdown caused.
     expect(tableSource).toContain('list.conversion_status === "quarantined"');
+    // SEC-9: every reason the API will release, and only those.
     expect(tableSource).toContain(
-      'list.flag_reason === "unmatched_attribution"',
+      "isReleasableQuarantineReason(list.flag_reason)",
     );
     expect(tableSource).toContain("isReleasableOriginalConversionStatus(");
     expect(tableSource).toContain("!list.release_refused_reason");
@@ -137,6 +138,26 @@ describe("conversion status control honesty", () => {
     // couple the Next bundle to Nest.
     expect(statusLibSource).not.toMatch(/from\s+["'][^"']*apps\/api/);
     expect(tableSource).not.toMatch(/from\s+["'][^"']*apps\/api/);
+  });
+
+  it("admin and API release the same quarantine reasons without admin importing the API (SEC-9)", () => {
+    const listed = (source: string, quote: string) => {
+      const start = source.indexOf("RELEASABLE_QUARANTINE_REASONS = [");
+      const body = source.slice(start, source.indexOf("]", start));
+      return [...body.matchAll(new RegExp(`${quote}([a-z_]+)${quote}`, "g"))]
+        .map((match) => match[1])
+        .sort();
+    };
+    const expected = [
+      "predates_mint",
+      "unconfirmed_first_approval",
+      "unmatched_attribution",
+    ];
+    expect(listed(statusLibSource, '"')).toEqual(expected);
+    expect(listed(apiStatusSource, "'")).toEqual(expected);
+    // Holds for other threats (out-of-range amounts, forged quest names,
+    // activation mismatches) are never offered a Release button.
+    expect(listed(statusLibSource, '"')).not.toContain("amount_out_of_range");
   });
 
   it("the conversion list projects the refusal stamp the Release control keys on", () => {

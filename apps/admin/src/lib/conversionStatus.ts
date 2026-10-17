@@ -49,3 +49,24 @@ export function isReleasableOriginalConversionStatus(status: unknown): boolean {
     )
   );
 }
+
+/**
+ * Mirror of the API's `RELEASABLE_QUARANTINE_REASONS`
+ * (`apps/api/src/common/conversion-status.ts`): the quarantine reasons the
+ * release endpoint accepts. A missing click record (`unmatched_attribution`),
+ * plus the SEC-9 postback-trust holds — a postback dated before the member's
+ * tracking link, and an Involve approval we had never seen. Other holds guard
+ * different threats and never get a Release button.
+ */
+export const RELEASABLE_QUARANTINE_REASONS = [
+  "unmatched_attribution",
+  "predates_mint",
+  "unconfirmed_first_approval",
+] as const;
+
+export function isReleasableQuarantineReason(reason: unknown): boolean {
+  return (
+    typeof reason === "string" &&
+    (RELEASABLE_QUARANTINE_REASONS as readonly string[]).includes(reason)
+  );
+}

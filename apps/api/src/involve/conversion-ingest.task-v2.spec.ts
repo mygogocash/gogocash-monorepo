@@ -1,9 +1,15 @@
 import { QuestConversionLifecycleService } from 'src/quest-task-engine/conversion-lifecycle.service';
 
+import { queryReturning } from 'src/test-support/query-returning';
+
 import { ConversionIngestService } from './conversion-ingest.service';
 
 describe('ConversionIngestService task-v2 adapter', () => {
-  const conversionModel = { findOneAndUpdate: jest.fn() };
+  // SEC-9 postback-trust lookups: no stored row; a legacy mint (no createdAt).
+  const conversionModel = {
+    findOne: jest.fn(() => queryReturning(null)),
+    findOneAndUpdate: jest.fn(),
+  };
   const offerModel = {
     findOne: jest.fn().mockReturnValue({
       select: jest.fn().mockReturnValue({

@@ -207,6 +207,39 @@ describe('releaseQuarantinedAttribution', () => {
     expect(lifecycle.ingest).not.toHaveBeenCalled();
   });
 
+  /*
+   * SEC-9 — postbacks dated before the member's tracking link, and Involve
+   * approvals we had never seen, are held for review. Optimise and Accesstrade
+   * have no authoritative pull, so the reviewed Release is the only way out;
+   * it restores the recorded status exactly as for a missing click record.
+   */
+  it.each(['predates_mint', 'unconfirmed_first_approval'])(
+    'releases a %s quarantine through the same reviewed path (SEC-9)',
+    async (reason) => {
+      const { service, lifecycle } = build({
+        ...QUARANTINED_ROW,
+        flag_reason: reason,
+        raw: { original_conversion_status: 'approved' },
+      });
+
+      await expect(
+        service.releaseQuarantinedAttribution('4242', { reviewedBy: 'ops' }),
+      ).resolves.toEqual(
+        expect.objectContaining({
+          released: true,
+          restored_status: 'approved',
+        }),
+      );
+      expect(lifecycle.ingest).toHaveBeenCalledWith(
+        expect.objectContaining({
+          conversion_status: 'approved',
+          flag_reason: reason,
+        }),
+        expect.objectContaining({ adapter: 'admin' }),
+      );
+    },
+  );
+
   it('refuses a row that is not quarantined', async () => {
     const { service } = build({
       ...QUARANTINED_ROW,

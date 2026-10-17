@@ -39,9 +39,13 @@ import { Deeplink, XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
 import {
   applyAttributionQuarantine,
   applyPostbackIntegrityQuarantine,
+  applyPostbackTrustQuarantine,
+  POSTBACK_TRUST_QUARANTINE_REASONS,
+  PREDATES_MINT_REASON,
   QUARANTINE_STATUS,
   UNATTRIBUTED_GUEST_REASON,
   UNATTRIBUTED_LINK_REASON,
+  UNCONFIRMED_FIRST_APPROVAL_REASON,
   UNMATCHED_ATTRIBUTION_REASON,
 } from './postback-attribution';
 import {
@@ -53,7 +57,88 @@ import { ANALYTICS_SYSTEM_DISTINCT_ID } from 'src/withdraw/withdraw-analytics';
 import { QuestProvisionalScoreCoordinator } from 'src/quest-provisional-score/quest-provisional-score.coordinator';
 import { SponsorAttributionService } from 'src/sponsor/sponsor-attribution.service';
 import { NetworkSource } from 'src/affiliate/affiliate-provider.interface';
-import { isReleasableOriginalConversionStatus } from 'src/common/conversion-status';
+import {
+  isReleasableOriginalConversionStatus,
+  isReleasableQuarantineReason,
+} from 'src/common/conversion-status';
+
+/**
+ * SEC-9 — how far before the member's first tracking link a postback may be
+ * dated before it is held. Involve sends zone-less local timestamps (parsed in
+ * the server's zone, which is not Bangkok), and network clocks drift; a day
+ * covers both while still catching a backdated purchase.
+ */
+const POSTBACK_MINT_CLOCK_SLACK_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Which `deeplinks.source` values count as a mint for a network. `source` must
+ * be matched as "'involve' OR absent" for Involve — see {@link
+ * ConversionIngestService.hasIssuedMint}. Null for a network we never mint for.
+ */
+function mintSourceFilter(source: string): Record<string, unknown> | null {
+  if (source === 'involve') {
+    return {
+      $or: [
+        { source: 'involve' },
+        { source: { $exists: false } },
+        { source: XTRA_CLICK_SOURCE },
+      ],
+    };
+  }
+  return source === 'optimise' || source === 'accesstrade' ? { source } : null;
+}
+
+/** The release record `releaseQuarantinedAttribution` stamps on `raw`. */
+const RELEASE_RECORD_FIELDS = [
+  'released_at',
+  'released_by',
+  'released_from_status',
+  'release_note',
+] as const;
+
+type ReleaseRecord = Partial<
+  Record<(typeof RELEASE_RECORD_FIELDS)[number], unknown>
+>;
+
+type StoredTrustState = {
+  conversion_status?: unknown;
+  flag_reason?: unknown;
+  raw?: unknown;
+};
+
+/** The stored row's reviewed-release record, or null when it was never released. */
+function reviewedReleaseOf(
+  existing: StoredTrustState | null,
+): ReleaseRecord | null {
+  const raw =
+    existing?.raw && typeof existing.raw === 'object'
+      ? (existing.raw as Record<string, unknown>)
+      : null;
+  if (!raw || raw.released_at === undefined) return null;
+  return Object.fromEntries(
+    RELEASE_RECORD_FIELDS.filter((field) => raw[field] !== undefined).map(
+      (field) => [field, raw[field]],
+    ),
+  );
+}
+
+/**
+ * Carry a release record onto the payload's `raw`. The lifecycle writer
+ * replaces `raw` wholesale, so a record left behind is a release forgotten.
+ */
+function withReviewedRelease(
+  payload: Record<string, unknown>,
+  release: ReleaseRecord | null,
+): Record<string, unknown> {
+  if (!release) return payload;
+  const raw =
+    payload.raw &&
+    typeof payload.raw === 'object' &&
+    !Array.isArray(payload.raw)
+      ? (payload.raw as Record<string, unknown>)
+      : {};
+  return { ...payload, raw: { ...raw, ...release } };
+}
 
 /**
  * Phase D — Involve echoes back the aff_sub2 we stamp on the click as the
@@ -381,18 +466,7 @@ export class ConversionIngestService {
     if (!Number.isSafeInteger(merchantId) || Number(merchantId) <= 0) {
       return false;
     }
-    const sourceFilter =
-      source === 'involve'
-        ? {
-            $or: [
-              { source: 'involve' },
-              { source: { $exists: false } },
-              { source: XTRA_CLICK_SOURCE },
-            ],
-          }
-        : source === 'optimise' || source === 'accesstrade'
-          ? { source }
-          : null;
+    const sourceFilter = mintSourceFilter(source);
     if (!sourceFilter) return false;
     const found = await this.deeplinkModel.exists({
       ...sourceFilter,
@@ -402,6 +476,29 @@ export class ConversionIngestService {
     });
     if (found !== null) return true;
     if (source !== 'involve') return false;
+    const relinked = await this.relinkedInvolveMintIdentity(
+      offerId,
+      Number(merchantId),
+    );
+    if (!relinked) return false;
+    const relinkedMint = await this.deeplinkModel.exists({
+      ...sourceFilter,
+      user_id: new Types.ObjectId(userId),
+      ...relinked,
+    });
+    return relinkedMint !== null;
+  }
+
+  /**
+   * The catalogue identity an Involve mint was issued under after Involve
+   * retargeted tracking, or null when there is no distinct one. Shared by
+   * {@link hasIssuedMint} and {@link earliestIssuedMintAt} so both judge the
+   * same mint.
+   */
+  private async relinkedInvolveMintIdentity(
+    offerId: number,
+    merchantId: number,
+  ): Promise<{ offer_id: number; merchant_id: number } | null> {
     const catalog = await this.offerModel
       .findOne({
         source: { $in: ['involve', null] },
@@ -420,18 +517,238 @@ export class ConversionIngestService {
       !Number.isSafeInteger(catalogMerchantId) ||
       catalogMerchantId <= 0
     ) {
-      return false;
+      return null;
     }
     if (catalogOfferId === offerId && catalogMerchantId === merchantId) {
+      return null;
+    }
+    return { offer_id: catalogOfferId, merchant_id: catalogMerchantId };
+  }
+
+  /**
+   * SEC-9 — when the member was first given a tracking link for this offer:
+   * the earliest `createdAt` among the mints {@link hasIssuedMint} accepts.
+   * Null when there is no such mint, or it predates `createdAt` (legacy rows),
+   * in which case the purchase date cannot be judged against it.
+   */
+  async earliestIssuedMintAt(
+    userId: string,
+    offerId: number,
+    source: string,
+    merchantId: number,
+  ): Promise<Date | null> {
+    if (!Number.isSafeInteger(merchantId) || merchantId <= 0) return null;
+    const sourceFilter = mintSourceFilter(source);
+    if (!sourceFilter) return null;
+    const firstMint = (identity: { offer_id: number; merchant_id: number }) =>
+      this.deeplinkModel
+        .findOne({
+          ...sourceFilter,
+          user_id: new Types.ObjectId(userId),
+          ...identity,
+        })
+        .sort({ createdAt: 1 })
+        .select('createdAt')
+        .lean<{ createdAt?: unknown } | null>();
+    let mint = await firstMint({ offer_id: offerId, merchant_id: merchantId });
+    if (!mint && source === 'involve') {
+      const relinked = await this.relinkedInvolveMintIdentity(
+        offerId,
+        merchantId,
+      );
+      if (relinked) mint = await firstMint(relinked);
+    }
+    const mintedAt =
+      mint?.createdAt instanceof Date
+        ? mint.createdAt
+        : mint?.createdAt
+          ? new Date(String(mint.createdAt))
+          : null;
+    return mintedAt && Number.isFinite(mintedAt.getTime()) ? mintedAt : null;
+  }
+
+  /**
+   * SEC-9 — postback-trust holds, applied to POSTBACKS only. The authoritative
+   * pull reads the network's own API with our credentials and is never held
+   * here; it is what releases an Involve first-seen approval (see
+   * {@link applyPullTrust}).
+   *
+   * In order, the first that applies:
+   *  1. The row is already held for a postback-trust reason: keep that reason,
+   *     even when this postback trips another quarantine. Otherwise a replay
+   *     with an absurd amount would overwrite the reason, and the next clean
+   *     replay would find a hold it does not recognise and pass.
+   *  2. Dated more than a day before the member's first tracking link for the
+   *     offer: `predates_mint`. A purchase cannot precede its click, and a
+   *     backdated purchase time is how a row escaped Max cap. The day of slack
+   *     absorbs Involve's zone-less timestamps and clock skew.
+   *  3. Involve only: never seen before and already `approved`:
+   *     `unconfirmed_first_approval`. Optimise and Accesstrade have no
+   *     authoritative pull wired to confirm one, so holding theirs would freeze
+   *     real money with no automatic way out.
+   *
+   * A row an operator already reviewed and released (`raw.released_at`) is not
+   * judged again, and its release record is carried onto this write: the
+   * writer replaces `raw` wholesale, so without that the next postback would
+   * re-judge it and hold the member's money again.
+   */
+  private async applyPostbackTrust(
+    payload: Record<string, unknown>,
+    context: {
+      source: NetworkSource;
+      claimedUserId: string | null;
+      matched: boolean;
+      merchantId: number;
+    },
+  ): Promise<Record<string, unknown>> {
+    const existing = await this.findPostbackPredecessor(
+      payload,
+      context.source,
+    );
+    const release = reviewedReleaseOf(existing);
+
+    let reason: string | null = null;
+    if (
+      existing?.conversion_status === QUARANTINE_STATUS &&
+      typeof existing.flag_reason === 'string' &&
+      POSTBACK_TRUST_QUARANTINE_REASONS.has(existing.flag_reason)
+    ) {
+      reason = existing.flag_reason;
+    } else if (payload.conversion_status === QUARANTINE_STATUS) {
+      // Already held by attribution or integrity; that reason stands.
+    } else if (
+      !release &&
+      context.matched &&
+      context.claimedUserId &&
+      (await this.postbackPredatesMint(payload, context))
+    ) {
+      reason = PREDATES_MINT_REASON;
+    } else if (
+      context.source === 'involve' &&
+      !existing &&
+      payload.conversion_status === 'approved'
+    ) {
+      reason = UNCONFIRMED_FIRST_APPROVAL_REASON;
+    }
+
+    if (reason) {
+      // The line to alert on. No member identity: the conversion id is the
+      // network's, and ops looks the row up from it.
+      this.logger.warn(
+        `postback_trust_quarantine reason=${reason} source=${context.source} conversion_id=${String(payload.conversion_id)}`,
+      );
+    }
+    return withReviewedRelease(
+      applyPostbackTrustQuarantine(payload, reason),
+      release,
+    );
+  }
+
+  /**
+   * SEC-9 — the authoritative pull's half. The pull is never held, but when it
+   * confirms a row a postback-trust hold was keeping back, record that as a
+   * release, as the admin Release does: `flagged` returns to false (the quest
+   * scorer refuses any flagged row) and the release is stamped on `raw`. The
+   * hold's `flag_reason` stays for the forensic record. An earlier reviewed
+   * release is carried forward the same way the postback path does.
+   */
+  private async applyPullTrust(
+    payload: Record<string, unknown>,
+    source: NetworkSource,
+  ): Promise<Record<string, unknown>> {
+    const existing = await this.findPostbackPredecessor(payload, source);
+    const release = reviewedReleaseOf(existing);
+    const confirmsHold =
+      payload.conversion_status !== QUARANTINE_STATUS &&
+      existing?.conversion_status === QUARANTINE_STATUS &&
+      typeof existing.flag_reason === 'string' &&
+      POSTBACK_TRUST_QUARANTINE_REASONS.has(existing.flag_reason);
+    if (!confirmsHold) return withReviewedRelease(payload, release);
+    return withReviewedRelease(
+      { ...payload, flagged: false },
+      {
+        released_at: new Date().toISOString(),
+        released_by: 'authoritative_pull',
+        released_from_status: QUARANTINE_STATUS,
+      },
+    );
+  }
+
+  private async postbackPredatesMint(
+    payload: Record<string, unknown>,
+    context: {
+      source: NetworkSource;
+      claimedUserId: string | null;
+      merchantId: number;
+    },
+  ): Promise<boolean> {
+    const raw = payload.datetime_conversion;
+    const conversionAt =
+      raw instanceof Date
+        ? raw.getTime()
+        : typeof raw === 'string' || typeof raw === 'number'
+          ? new Date(raw).getTime()
+          : Number.NaN;
+    // Unreadable dates are Max cap's problem (effectiveMaxCap caps them), and
+    // the mappers never emit one. A date within the slack of now cannot sit
+    // more than the slack before any mint, so skip the lookup.
+    if (
+      !Number.isFinite(conversionAt) ||
+      conversionAt >= Date.now() - POSTBACK_MINT_CLOCK_SLACK_MS
+    ) {
       return false;
     }
-    const relinkedMint = await this.deeplinkModel.exists({
-      ...sourceFilter,
-      user_id: new Types.ObjectId(userId),
-      offer_id: catalogOfferId,
-      merchant_id: catalogMerchantId,
-    });
-    return relinkedMint !== null;
+    const offerId = Number(payload.offer_id);
+    if (
+      !context.claimedUserId ||
+      !Number.isSafeInteger(offerId) ||
+      offerId <= 0
+    ) {
+      return false;
+    }
+    const mintedAt = await this.earliestIssuedMintAt(
+      context.claimedUserId,
+      offerId,
+      context.source,
+      context.merchantId,
+    );
+    return (
+      mintedAt !== null &&
+      conversionAt < mintedAt.getTime() - POSTBACK_MINT_CLOCK_SLACK_MS
+    );
+  }
+
+  /**
+   * The stored row a postback or pull would update, as far as postback trust
+   * needs it. Keyed on `conversion_id`, which every writer stores and which
+   * carries its own index (the provider-identity index is partial on `$type`,
+   * so an exact-address query collection-scans). Optimise and Accesstrade
+   * `conversion_id`s are a 31-bit hash of the network's id, so for them the
+   * network's own id must match too. Legacy Involve rows may lack `source`.
+   */
+  private async findPostbackPredecessor(
+    payload: Record<string, unknown>,
+    source: NetworkSource,
+  ): Promise<StoredTrustState | null> {
+    if (payload.conversion_id === undefined || payload.conversion_id === null) {
+      return null;
+    }
+    const providerConversionId =
+      source !== 'involve' &&
+      payload.provider_conversion_id !== undefined &&
+      payload.provider_conversion_id !== null
+        ? { provider_conversion_id: String(payload.provider_conversion_id) }
+        : {};
+    return this.conversionModel
+      .findOne({
+        conversion_id: payload.conversion_id,
+        source: source === 'involve' ? { $in: ['involve', null] } : source,
+        ...providerConversionId,
+      } as never)
+      .select(
+        `conversion_status flag_reason ${RELEASE_RECORD_FIELDS.map((field) => `raw.${field}`).join(' ')}`,
+      )
+      .lean<StoredTrustState | null>();
   }
 
   /**
@@ -526,7 +843,19 @@ export class ConversionIngestService {
           : UNATTRIBUTED_LINK_REASON
         : UNMATCHED_ATTRIBUTION_REASON,
     );
-    const guarded = applyPostbackIntegrityQuarantine(attributed);
+    const integrityGuarded = applyPostbackIntegrityQuarantine(attributed);
+    // SEC-9 — postbacks only; the authoritative pull is the network's own API.
+    const guarded =
+      lifecycleOptions.adapter === 'postback'
+        ? await this.applyPostbackTrust(integrityGuarded, {
+            source,
+            claimedUserId,
+            matched,
+            merchantId: Number(providerConversion.merchant_id),
+          })
+        : lifecycleOptions.adapter === 'authoritative_pull'
+          ? await this.applyPullTrust(integrityGuarded, source)
+          : integrityGuarded;
     const rawBase =
       guarded.raw &&
       typeof guarded.raw === 'object' &&
@@ -687,7 +1016,11 @@ export class ConversionIngestService {
     // Soft mapper flags (amount_out_of_range) and forgeable offer_name values
     // must still leave conversion_status != approved — attribution alone keeps
     // a matched mint through with flagged:true, which balance queries ignore.
-    const guarded = applyPostbackIntegrityQuarantine(attributed);
+    // SEC-9 — then the postback-trust holds (backdated, unconfirmed approval).
+    const guarded = await this.applyPostbackTrust(
+      applyPostbackIntegrityQuarantine(attributed),
+      { source: 'involve', claimedUserId, matched, merchantId },
+    );
 
     // A retryable refusal (FX outage) throws out of here as a 503 so Involve
     // re-sends. A null is the PERMANENT refusal: nothing was written, so the
@@ -1518,7 +1851,8 @@ export class ConversionIngestService {
     }
     // Scope fence. `amount_out_of_range` and the forgeable-`offer_name` guard
     // quarantine for different threats and must not be released by this path.
-    if (stored.flag_reason !== UNMATCHED_ATTRIBUTION_REASON) {
+    // SEC-9 postback-trust holds are reviewable the same way.
+    if (!isReleasableQuarantineReason(stored.flag_reason)) {
       return { released: false, reason: 'wrong_flag_reason' };
     }
 
