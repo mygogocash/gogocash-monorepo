@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Platform } from "react-native";
 
 import {
   clearMobileAppSession,
@@ -34,7 +35,11 @@ export function useAuthGuardSession(): AuthGuardSession {
     const env = getMobileEnv();
 
     // Web: localStorage is synchronous, so the initial read is authoritative.
-    if (typeof window !== "undefined") {
+    // Ask the platform, not for a `window`: React Native defines a global
+    // `window` too, and treating native as web made every guarded route start
+    // out signed out (ready, not authed) and redirect a signed-in member to a
+    // /login the root navigator had already removed — so it fell back to Home.
+    if (Platform.OS === "web") {
       return {
         isAuthed: hasUsableMobileSessionToken(session, env.accountDataSource),
         ready: true,
