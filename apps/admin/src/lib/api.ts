@@ -295,6 +295,12 @@ export type BulkAttachTrackingCommitResponse = {
     shop_slug: string;
   }>;
   skipped: BulkAttachTrackingPreviewRow[];
+  errors: Array<{
+    row_index: number;
+    brand_id?: string;
+    brand_name: string;
+    reason: string;
+  }>;
 };
 
 export type AffiliateIntegrationCandidate = {

@@ -22,6 +22,23 @@ describe('impact-tracking-link', () => {
     ).toBe(true);
   });
 
+  it('allows trailing path segments and query params after the campaign id', () => {
+    expect(
+      isImpactAccountClickUrl(
+        'https://1.envato.market/c/6999675/298927/4662/extra?subId1=x',
+      ),
+    ).toBe(true);
+    expect(
+      parseImpactClickPath(
+        'https://adguard.sjv.io/c/6999675/3824000/49891/foo?bar=1',
+      ),
+    ).toEqual({
+      accountSid: IMPACT_PARTNER_ACCOUNT_SID,
+      adId: 3824000,
+      programId: 49891,
+    });
+  });
+
   it('rejects wrong partner account sid and non-click paths', () => {
     expect(
       isValidImpactTrackingLink('https://evil.example/c/1111111/298927/4662'),

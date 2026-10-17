@@ -392,6 +392,75 @@ describe('BrandService', () => {
       expect(categoryIntegrity.withIntegrityMutation).not.toHaveBeenCalled();
       expect(mediaRegistry.touchAttachInSession).not.toHaveBeenCalled();
     });
+
+    it('update > does not rewrite an unchanged legacy underscore shop_slug', async () => {
+      categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+        legacy(),
+      );
+      const brandId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({
+          _id: brandId,
+          brand_name: 'AdGuard VPN',
+          brand_slug: 'adguard_vpn',
+          shop_slug: 'adguard_vpn',
+        }),
+      );
+      brandModel.findByIdAndUpdate.mockResolvedValue({
+        _id: brandId,
+        brand_name: 'AdGuard VPN',
+        brand_slug: 'adguard_vpn',
+        shop_slug: 'adguard_vpn',
+      });
+      brandModel.findOne.mockReturnValue(makeLeanQuery(null));
+
+      await service.update(String(brandId), {
+        shop_slug: 'adguard_vpn',
+        brand_name: 'AdGuard VPN',
+      } as never);
+
+      expect(brandModel.findByIdAndUpdate).toHaveBeenCalledWith(
+        brandId,
+        expect.objectContaining({
+          $set: expect.not.objectContaining({
+            shop_slug: expect.anything(),
+            brand_slug: expect.anything(),
+          }),
+        }),
+        expect.any(Object),
+      );
+    });
+
+    it('update > kebab-normalizes shop_slug only when the value actually changes', async () => {
+      categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+        legacy(),
+      );
+      const brandId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({
+          _id: brandId,
+          brand_name: 'AdGuard VPN',
+          shop_slug: 'adguard_vpn',
+        }),
+      );
+      brandModel.findOne.mockReturnValue(makeLeanQuery(null));
+      brandModel.findByIdAndUpdate.mockResolvedValue({
+        _id: brandId,
+        shop_slug: 'adguard-vpn',
+      });
+
+      await service.update(String(brandId), {
+        shop_slug: 'AdGuard VPN',
+      } as never);
+
+      expect(brandModel.findByIdAndUpdate).toHaveBeenCalledWith(
+        brandId,
+        expect.objectContaining({
+          $set: expect.objectContaining({ shop_slug: 'adguard-vpn' }),
+        }),
+        expect.any(Object),
+      );
+    });
   });
 
   describe('softDelete', () => {
@@ -1526,6 +1595,128 @@ describe('BrandService', () => {
           proposed_shop_slug: 'adguard-vpn',
         }),
       );
+    });
+
+    it('previewBulkImpactAttach > treats disabled-brand slug owners as conflicts (same as commit)', async () => {
+      const brandId = new Types.ObjectId();
+      const otherId = new Types.ObjectId();
+      brandModel.find.mockReturnValue(
+        makeLeanQuery([
+          {
+            _id: brandId,
+            brand_name: 'Baby Deep Sleep',
+            shop_slug: 'old-slug',
+            shop_visible: false,
+            default_country: 'Thailand',
+          },
+        ]),
+      );
+      offerModel.find.mockReturnValue(makeLeanQuery([]));
+      brandModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: otherId,
+          disabled: true,
+          shop_slug: 'baby-deep-sleep',
+        }),
+      );
+
+      const preview = await service.previewBulkImpactAttach({
+        rows: [{ brand_name: 'Baby Deep Sleep', slug: 'baby-deep-sleep' }],
+      });
+      expect(preview.summary.slug_conflict).toBe(1);
+      expect(preview.slug_conflict[0]).toEqual(
+        expect.objectContaining({
+          status: 'slug_conflict',
+          reason: 'shop_slug_already_used',
+        }),
+      );
+    });
+
+    it('commitBulkImpactAttach > records per-row errors without aborting later rows', async () => {
+      const brandA = new Types.ObjectId();
+      const brandB = new Types.ObjectId();
+      const integrationB = new Types.ObjectId();
+      const brandsById: Record<string, Record<string, unknown>> = {
+        [String(brandA)]: {
+          _id: brandA,
+          brand_name: 'FailBrand',
+          brand_slug: 'failbrand',
+          default_country: 'Thailand',
+        },
+        [String(brandB)]: {
+          _id: brandB,
+          brand_name: 'OkBrand',
+          brand_slug: 'okbrand',
+          default_country: 'Thailand',
+        },
+      };
+      brandModel.find.mockReturnValue(makeLeanQuery(Object.values(brandsById)));
+      offerModel.find.mockReturnValue(makeLeanQuery([]));
+      brandModel.findById.mockImplementation((id: Types.ObjectId) =>
+        makeLeanQuery(brandsById[String(id)] ?? null),
+      );
+      brandModel.findOne.mockImplementation(
+        (query: { _id?: Types.ObjectId; shop_slug?: string }) => {
+          if (query?.shop_slug) return makeLeanQuery(null);
+          const found = query?._id ? brandsById[String(query._id)] : null;
+          return makeLeanQuery(found ?? null);
+        },
+      );
+      offerModel.findOne.mockReturnValue(makeAwaitableQuery(null));
+      offerModel.create
+        .mockRejectedValueOnce(new Error('simulated attach failure'))
+        .mockResolvedValueOnce([{ _id: integrationB, source: 'impact' }]);
+      offerModel.find.mockReturnValue(
+        makeLeanQuery([
+          {
+            _id: integrationB,
+            countries: 'Thailand',
+            disabled: true,
+            status: 'pending_review',
+          },
+        ]),
+      );
+      brandRouteModel.findOneAndUpdate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({}),
+      });
+      brandRouteModel.find.mockReturnValue(
+        makeLeanQuery([{ country: 'Thailand' }]),
+      );
+      brandModel.findByIdAndUpdate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({}),
+      });
+
+      const result = await service.commitBulkImpactAttach(
+        {
+          rows: [
+            {
+              brand_name: 'FailBrand',
+              campaign_id: 111,
+              tracking_link: 'https://x.sjv.io/c/6999675/1/111',
+            },
+            {
+              brand_name: 'OkBrand',
+              campaign_id: 222,
+              tracking_link: 'https://y.sjv.io/c/6999675/2/222',
+            },
+          ],
+          countries: ['Thailand'],
+        },
+        { id: 'admin-1', label: 'Admin' },
+      );
+
+      expect(result.errors).toEqual([
+        expect.objectContaining({
+          brand_name: 'FailBrand',
+          reason: 'simulated attach failure',
+        }),
+      ]);
+      expect(result.attached).toEqual([
+        expect.objectContaining({
+          brand_name: 'OkBrand',
+          campaign_id: 222,
+        }),
+      ]);
     });
 
     it('commitBulkImpactAttach > attaches only matched rows and stays idempotent on re-preview', async () => {

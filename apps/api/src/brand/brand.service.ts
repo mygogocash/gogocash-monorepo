@@ -67,7 +67,11 @@ import {
   parseImpactClickPath,
 } from 'src/impact/impact-tracking-link';
 import type { BulkAttachTrackingDto } from './dto/bulk-attach-tracking.dto';
-import { normalizeBrandSlugInput, slugifyBrandName } from './brand-slug';
+import {
+  lookupStemFromBrand,
+  normalizeBrandSlugInput,
+  slugifyBrandName,
+} from './brand-slug';
 import {
   HQ_ACCESS,
   activityGeoMetadata,
@@ -207,7 +211,18 @@ export type BulkAttachTrackingCommitResponse = {
     previous_shop_slug?: string;
     shop_slug: string;
   }>;
+  /**
+   * Rows that did not get a write this commit. Excludes `slug_blocked_visible`
+   * rows that still attached tracking (those appear only under `attached`).
+   */
   skipped: BulkAttachTrackingPreviewRow[];
+  /** Per-row failures that did not abort the rest of the batch. */
+  errors: Array<{
+    row_index: number;
+    brand_id?: string;
+    brand_name: string;
+    reason: string;
+  }>;
 };
 
 /** @see slugifyBrandName — kebab-case URL slug for brand_slug / shop_slug. */
@@ -439,8 +454,12 @@ export class BrandService {
   }
 
   /**
-   * Fail closed when brand_slug or shop_slug would collide. Pass only the
+   * Fail closed when brand_slug or shop_slug would collide. Checks all brands
+   * (including disabled) so preview and commit cannot disagree. Pass only the
    * fields being written; omit undefined to skip that check.
+   *
+   * Concurrent writers are also blocked by the sparse unique indexes on
+   * `brand_slug` and `shop_slug` in `brand.schema.ts`.
    */
   private async assertSlugAvailability(
     brandSlug: string | undefined,
@@ -1189,7 +1208,7 @@ export class BrandService {
             ...(brand.banner ? { banner: brand.banner } : {}),
             preview_url: trackingLink,
             currency: dto.currency?.trim().toUpperCase() || 'THB',
-            lookup_value: `${brand.brand_slug}_manual_${manualId}`,
+            lookup_value: `${lookupStemFromBrand({ brandName: brand.brand_name, brandSlug: brand.brand_slug })}_manual_${manualId}`,
             validation_terms: 0,
             payment_terms: 0,
             datetime_updated: new Date(),
@@ -1312,7 +1331,10 @@ export class BrandService {
           ...(brand.logo ? { logo: brand.logo } : {}),
           ...(brand.logo_circle ? { logo_circle: brand.logo_circle } : {}),
           ...(brand.banner ? { banner: brand.banner } : {}),
-          lookup_value: brand.brand_slug,
+          lookup_value: lookupStemFromBrand({
+            brandName: brand.brand_name,
+            brandSlug: brand.brand_slug,
+          }),
           tracking_link: trackingLink,
           preview_url: previewUrl,
           directory_page: trackingLink,
@@ -1410,7 +1432,7 @@ export class BrandService {
           ...(brand.banner ? { banner: brand.banner } : {}),
           preview_url: trackingLink,
           currency: dto.currency?.trim().toUpperCase() || 'USD',
-          lookup_value: `${brand.brand_slug}_impact_${campaignId}`,
+          lookup_value: `${lookupStemFromBrand({ brandName: brand.brand_name, brandSlug: brand.brand_slug })}_impact_${campaignId}`,
           validation_terms: 0,
           payment_terms: 0,
           datetime_updated: new Date(),
@@ -1480,6 +1502,7 @@ export class BrandService {
     const preview = await this.classifyBulkImpactRows(dto);
     const attached: BulkAttachTrackingCommitResponse['attached'] = [];
     const slug_updated: BulkAttachTrackingCommitResponse['slug_updated'] = [];
+    const errors: BulkAttachTrackingCommitResponse['errors'] = [];
     const countriesFallback = (dto.countries ?? [])
       .map((c) => c.trim())
       .filter(Boolean);
@@ -1487,55 +1510,72 @@ export class BrandService {
     for (const row of preview.matched) {
       if (!row.brand_id) continue;
 
-      if (row.will_attach_tracking && row.tracking_link) {
-        const brandCountries =
-          countriesFallback.length > 0 ? countriesFallback : undefined;
-        const brand = await this.brandModel
-          .findById(row.brand_id)
-          .select('default_country')
-          .lean();
-        const countries =
-          brandCountries && brandCountries.length > 0
-            ? brandCountries
-            : [brand?.default_country?.trim() || 'Thailand'];
-        const result = await this.attachIntegration(
-          row.brand_id,
-          {
-            source: 'impact',
-            sync_mode: 'manual',
+      try {
+        if (row.will_attach_tracking && row.tracking_link) {
+          const brandCountries =
+            countriesFallback.length > 0 ? countriesFallback : undefined;
+          const brand = await this.brandModel
+            .findById(row.brand_id)
+            .select('default_country')
+            .lean();
+          const countries =
+            brandCountries && brandCountries.length > 0
+              ? brandCountries
+              : [brand?.default_country?.trim() || 'Thailand'];
+          const result = await this.attachIntegration(
+            row.brand_id,
+            {
+              source: 'impact',
+              sync_mode: 'manual',
+              tracking_link: row.tracking_link,
+              countries,
+              priority: dto.priority ?? 100,
+              route_enabled: true,
+              affiliate_network_id: 'impact',
+            },
+            auditActor,
+          );
+          attached.push({
+            brand_id: row.brand_id,
+            brand_name: row.brand_name,
+            integration_id: String(result._id),
+            campaign_id: row.campaign_id,
             tracking_link: row.tracking_link,
-            countries,
-            priority: dto.priority ?? 100,
-            route_enabled: true,
-            affiliate_network_id: 'impact',
-          },
-          auditActor,
-        );
-        attached.push({
-          brand_id: row.brand_id,
-          brand_name: row.brand_name,
-          integration_id: String(result._id),
-          campaign_id: row.campaign_id,
-          tracking_link: row.tracking_link,
-        });
-      }
+          });
+        }
 
-      if (row.will_update_slug && row.proposed_shop_slug) {
-        const previous = row.current_shop_slug;
-        await this.update(
-          row.brand_id,
-          { shop_slug: row.proposed_shop_slug } as never,
-          HQ_ACCESS,
-          auditActor,
-        );
-        slug_updated.push({
+        if (row.will_update_slug && row.proposed_shop_slug) {
+          const previous = row.current_shop_slug;
+          await this.update(
+            row.brand_id,
+            { shop_slug: row.proposed_shop_slug } as never,
+            HQ_ACCESS,
+            auditActor,
+          );
+          slug_updated.push({
+            brand_id: row.brand_id,
+            brand_name: row.brand_name,
+            ...(previous ? { previous_shop_slug: previous } : {}),
+            shop_slug: row.proposed_shop_slug,
+          });
+        }
+      } catch (error) {
+        const reason =
+          error instanceof Error ? error.message : 'bulk_row_commit_failed';
+        errors.push({
+          row_index: row.row_index,
           brand_id: row.brand_id,
           brand_name: row.brand_name,
-          ...(previous ? { previous_shop_slug: previous } : {}),
-          shop_slug: row.proposed_shop_slug,
+          reason,
         });
       }
     }
+
+    // Visible-blocked rows that still attached tracking live only under
+    // `attached` — omit them from skipped so commit doesn't double-report.
+    const slugBlockedSkipped = preview.slug_blocked_visible.filter(
+      (row) => !row.will_attach_tracking,
+    );
 
     return {
       preview,
@@ -1545,9 +1585,10 @@ export class BrandService {
         ...preview.unmatched,
         ...preview.already_has_link,
         ...preview.invalid,
-        ...preview.slug_blocked_visible,
+        ...slugBlockedSkipped,
         ...preview.slug_conflict,
       ],
+      errors,
     };
   }
 
@@ -1697,11 +1738,12 @@ export class BrandService {
           });
           continue;
         }
+        // Same universe as assertSlugAvailability: include disabled brands so
+        // dry-run and commit cannot disagree on conflicts.
         const conflict = await this.brandModel
           .findOne({
             shop_slug: proposedSlug,
             _id: { $ne: brand._id },
-            disabled: false,
           })
           .select('_id')
           .lean();
@@ -1728,7 +1770,8 @@ export class BrandService {
             will_attach_tracking: willAttach,
             reason: 'visible_shop_requires_confirm_visible_slug_overwrite',
           });
-          // Still allow tracking attach without the slug change.
+          // Still allow tracking attach without the slug change. Matched-only
+          // for the attach path so commit does not also list it under skipped.
           if (!willAttach && status === 'already-has-link') {
             already_has_link.push({
               ...base,
@@ -2593,11 +2636,16 @@ export class BrandService {
     await this.assertExistingBrandMutable(id, access);
     const brandId = requireObjectId(id, 'brand id');
     assertNoDirectBrandMedia(dto);
-    if (
+    const needsExistingForSlug =
+      dto.brand_slug !== undefined || dto.shop_slug !== undefined;
+    const needsExistingForScope =
       !isHqCountrySet(access.countrySet) &&
-      (dto.is_global !== undefined || dto.default_country !== undefined)
-    ) {
-      const existing = await this.brandModel.findById(brandId).lean();
+      (dto.is_global !== undefined || dto.default_country !== undefined);
+    const existing =
+      needsExistingForSlug || needsExistingForScope
+        ? await this.brandModel.findById(brandId).lean()
+        : null;
+    if (needsExistingForScope) {
       if (existing?.is_global || dto.is_global === true) {
         assertCanMutateGlobal(access);
       }
@@ -2613,11 +2661,17 @@ export class BrandService {
     const patch: Partial<UpdateBrandDto> = {};
     if (dto.brand_name !== undefined) patch.brand_name = dto.brand_name;
     if (dto.brand_slug !== undefined) {
-      const nextBrandSlug = normalizeBrandSlugInput(dto.brand_slug);
-      if (!nextBrandSlug) {
-        throw new BadRequestException('brand_slug cannot be empty.');
+      const raw = dto.brand_slug.trim();
+      const current = (existing?.brand_slug ?? '').trim();
+      // Re-sending an unchanged legacy slug (e.g. adguard_vpn) must not rewrite
+      // it to kebab — only normalize when the admin is actually changing it.
+      if (raw !== current) {
+        const nextBrandSlug = normalizeBrandSlugInput(raw);
+        if (!nextBrandSlug) {
+          throw new BadRequestException('brand_slug cannot be empty.');
+        }
+        patch.brand_slug = nextBrandSlug;
       }
-      patch.brand_slug = nextBrandSlug;
     }
     if (dto.default_country !== undefined)
       patch.default_country = dto.default_country;
@@ -2628,13 +2682,17 @@ export class BrandService {
     if (dto.description !== undefined) patch.description = dto.description;
     if (dto.categories !== undefined) patch.categories = dto.categories;
     if (dto.shop_slug !== undefined) {
-      const nextShopSlug = normalizeBrandSlugInput(dto.shop_slug);
-      if (!nextShopSlug) {
-        throw new BadRequestException(
-          'shop_slug must contain at least one letter or digit.',
-        );
+      const raw = dto.shop_slug.trim();
+      const current = (existing?.shop_slug ?? '').trim();
+      if (raw !== current) {
+        const nextShopSlug = normalizeBrandSlugInput(raw);
+        if (!nextShopSlug) {
+          throw new BadRequestException(
+            'shop_slug must contain at least one letter or digit.',
+          );
+        }
+        patch.shop_slug = nextShopSlug;
       }
-      patch.shop_slug = nextShopSlug;
     }
     if (dto.shop_status !== undefined) patch.shop_status = dto.shop_status;
     if (dto.shop_visible !== undefined) patch.shop_visible = dto.shop_visible;

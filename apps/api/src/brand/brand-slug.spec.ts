@@ -1,4 +1,9 @@
-import { normalizeBrandSlugInput, slugifyBrandName } from './brand-slug';
+import {
+  lookupStemFromBrand,
+  normalizeBrandSlugInput,
+  slugifyBrandForLookup,
+  slugifyBrandName,
+} from './brand-slug';
 
 describe('slugifyBrandName', () => {
   it('produces lowercase kebab-case and strips punctuation', () => {
@@ -18,9 +23,35 @@ describe('slugifyBrandName', () => {
   });
 });
 
+describe('slugifyBrandForLookup', () => {
+  it('keeps underscore stems for lookup_value / dedupe (not kebab)', () => {
+    expect(slugifyBrandForLookup('Bangkok Airways')).toBe('bangkok_airways');
+    expect(slugifyBrandForLookup('AdGuard VPN')).toBe('adguard_vpn');
+    expect(slugifyBrandForLookup('  Café  Étoile! ')).toBe('cafe_etoile');
+    expect(slugifyBrandForLookup('A---B')).toBe('a_b');
+  });
+});
+
 describe('normalizeBrandSlugInput', () => {
   it('re-slugifies a pasted value so CSV and form paths stay consistent', () => {
     expect(normalizeBrandSlugInput('Baby_Deep_Sleep')).toBe('baby-deep-sleep');
     expect(normalizeBrandSlugInput('adguard-vpn')).toBe('adguard-vpn');
+  });
+});
+
+describe('lookupStemFromBrand', () => {
+  it('prefers name-derived underscore stem over kebab brand_slug', () => {
+    expect(
+      lookupStemFromBrand({
+        brandName: 'AdGuard VPN',
+        brandSlug: 'adguard-vpn',
+      }),
+    ).toBe('adguard_vpn');
+  });
+
+  it('falls back to converting hyphens in brand_slug', () => {
+    expect(
+      lookupStemFromBrand({ brandName: '', brandSlug: 'adguard-vpn' }),
+    ).toBe('adguard_vpn');
   });
 });

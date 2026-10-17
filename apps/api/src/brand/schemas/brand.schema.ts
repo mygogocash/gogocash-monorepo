@@ -97,6 +97,8 @@ export class Brand {
 
 export const BrandSchema = SchemaFactory.createForClass(Brand);
 
+// Sparse unique indexes backstop check-then-write slug availability. Additive —
+// already present; do not drop. Concurrent writers still fail closed on duplicate.
 BrandSchema.index({ brand_slug: 1 }, { unique: true, sparse: true });
 BrandSchema.index({ shop_slug: 1 }, { unique: true, sparse: true });
 BrandSchema.index({ disabled: 1, brand_name: 1 });

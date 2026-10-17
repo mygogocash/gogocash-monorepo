@@ -162,9 +162,18 @@ export default function BulkAttachTrackingClient() {
         confirm_visible_slug_overwrite: confirmVisibleSlug,
       });
       setPreview(result.preview);
+      const errorCount = result.errors?.length ?? 0;
       toast.success(
-        `Attached ${result.attached.length} link(s), updated ${result.slug_updated.length} slug(s). Skipped ${result.skipped.length}.`,
+        `Attached ${result.attached.length} link(s), updated ${result.slug_updated.length} slug(s). Skipped ${result.skipped.length}${errorCount ? `, ${errorCount} row error(s)` : ""}.`,
       );
+      if (errorCount > 0) {
+        toast.error(
+          result.errors
+            .slice(0, 3)
+            .map((row) => `${row.brand_name}: ${row.reason}`)
+            .join(" · "),
+        );
+      }
     } catch (error) {
       toast.error(getApiErrorMessage(error, "Commit failed."));
     } finally {
