@@ -1795,7 +1795,6 @@ export class BrandService {
         shop_visible: shopVisible,
         will_attach_tracking: willAttach,
         will_update_slug: willUpdateSlug,
-        ...(reason ? { reason } : {}),
         ...(existingIntegrationId
           ? { existing_integration_id: existingIntegrationId }
           : {}),
