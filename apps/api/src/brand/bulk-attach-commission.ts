@@ -38,7 +38,7 @@ export type BulkCommissionBuild =
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
 /** Fee % → net factor. Non-finite / out-of-range fees fall back to 30%. */
-export function netFactorForBulkFee(feePercent: number): number {
+function netFactorForBulkFee(feePercent: number): number {
   const fee =
     Number.isFinite(feePercent) && feePercent >= 0 && feePercent < 100
       ? feePercent
