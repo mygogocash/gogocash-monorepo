@@ -370,20 +370,45 @@ railway variables --set 'API_URL=http://gogocash-api.railway.internal:8080' --se
 # AUTH-CRITICAL (boots without them but every route redirects to /signin)
 railway variables --set 'NEXTAUTH_SECRET=<SET_ME: openssl rand -base64 32>' --service gogocash-admin
 railway variables --set 'NEXTAUTH_URL=https://admin-staging.gogocash.co' --service gogocash-admin   # exact public HTTPS, no trailing slash
+# ACCESS-GATE-CRITICAL (runtime; fail-closed on Railway). Without both, every route
+# answers 503 and /api/health fails, so the deploy never goes live. Set them BEFORE
+# the first deploy that contains apps/admin/src/lib/cloudflareAccess.ts.
+railway variables --set 'CF_ACCESS_TEAM_DOMAIN=https://gogocash.cloudflareaccess.com' --service gogocash-admin
+railway variables --set 'CF_ACCESS_AUD=<AUD tag of the Access application for this service hostname>' --service gogocash-admin
 ```
 
-| Variable              | Staging                                     | Production                                  | Notes                                        |
-| --------------------- | ------------------------------------------- | ------------------------------------------- | -------------------------------------------- |
-| `NEXT_PUBLIC_API_URL` | `https://api-staging.gogocash.co`           | `https://api.gogocash.co`                   | Build-time — browser/BFF mode signal         |
-| `NEXT_PUBLIC_APP_URL` | `https://app-staging.gogocash.co`           | `https://app.gogocash.co`                   | Build-time — customer deep-link origin       |
-| `API_URL`             | `http://gogocash-api.railway.internal:8080` | `http://gogocash-api.railway.internal:8080` | Runtime — Nest upstream for `/api/backend/*` |
-| `NEXTAUTH_URL`        | `https://admin-staging.gogocash.co`         | `https://admin.gogocash.co`                 | Exact public HTTPS, no trailing slash        |
+| Variable                | Staging                                     | Production                                  | Notes                                        |
+| ----------------------- | ------------------------------------------- | ------------------------------------------- | -------------------------------------------- |
+| `NEXT_PUBLIC_API_URL`   | `https://api-staging.gogocash.co`           | `https://api.gogocash.co`                   | Build-time — browser/BFF mode signal         |
+| `NEXT_PUBLIC_APP_URL`   | `https://app-staging.gogocash.co`           | `https://app.gogocash.co`                   | Build-time — customer deep-link origin       |
+| `API_URL`               | `http://gogocash-api.railway.internal:8080` | `http://gogocash-api.railway.internal:8080` | Runtime — Nest upstream for `/api/backend/*` |
+| `NEXTAUTH_URL`          | `https://admin-staging.gogocash.co`         | `https://admin.gogocash.co`                 | Exact public HTTPS, no trailing slash        |
+| `CF_ACCESS_TEAM_DOMAIN` | `https://gogocash.cloudflareaccess.com`     | `https://gogocash.cloudflareaccess.com`     | Runtime — Access gate, fail-closed           |
+| `CF_ACCESS_AUD`         | AUD of the staging/preview Access app       | AUD of the `admin.gogocash.co` Access app   | Runtime — comma-separated, 64-hex each       |
 
 **Do not** point `API_URL` at `https://gogocash-api-*.up.railway.app` or the public custom domain.
 That path was the residual #407 admin-beta failure mode after Atlas integrity was
 ready: the BFF must use the private service DNS. On Railway the admin BFF
 **requires** `API_URL` and rejects public-edge values at runtime
 (`ADMIN_UPSTREAM_MISSING` / `ADMIN_UPSTREAM_UNSAFE_PUBLIC` → 503).
+
+**Cloudflare Access gate.** Access protects the admin hostnames at Cloudflare's
+edge, but the Railway origin is public: the `*.up.railway.app` service domain and
+Railway's edge (for anyone who pins the custom hostname to its IP) both serve the
+app. `apps/admin/src/proxy.ts` therefore verifies the `Cf-Access-Jwt-Assertion`
+header Access adds — RS256 signature against
+`<CF_ACCESS_TEAM_DOMAIN>/cdn-cgi/access/certs`, issuer, `CF_ACCESS_AUD`, expiry —
+on every request except `/api/health` (the Railway health check). No token: 403.
+Missing settings on Railway, or Cloudflare's keys unreachable: 503. Off Railway the
+gate is off unless both variables are set.
+
+The AUD tag is in Zero Trust → Access → Applications → the admin application →
+Overview ("Application Audience (AUD) Tag"). It is also the `kid` query parameter
+of the Access login redirect for that hostname, e.g.
+`curl -sI https://admin.gogocash.co/ | grep -i location`. As of 2026-10-17:
+`admin.gogocash.co` → `28fd0ff0cfdf1924dd62156a5021fad04109388565eb190262c539f078b30adc`,
+`admin-preview.gogocash.co` → `c92e09cd0cd07fe9367404348f3423bafc0c0c14e5292fb375c1e64c793d6afe`.
+Recreating an Access application changes its AUD; update `CF_ACCESS_AUD` first.
 
 **Do not** use Railway-injected `RAILWAY_SERVICE_GOGOCASH_API_URL` (public host,
 often scheme-less) as the BFF upstream — that is not `API_URL`.

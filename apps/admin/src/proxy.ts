@@ -5,6 +5,7 @@ import {
   LEGACY_PRODUCTION_ORIGINS,
   PRODUCTION_ORIGINS,
 } from "@gogocash/contracts";
+import { ADMIN_HEALTH_PATH, accessGateDenial } from "@/lib/cloudflareAccess";
 import { can, isRole, permissionForRoute } from "@/lib/rbac";
 import { resolveNextAuthSecret } from "@/lib/nextAuthSecret";
 
@@ -34,6 +35,7 @@ export function isPublicPath(pathname: string): boolean {
     pathname === "/favicon.ico" ||
     pathname === "/site.webmanifest" ||
     pathname === "/robots.txt" ||
+    pathname === ADMIN_HEALTH_PATH ||
     // Cross-environment build-reuse manifest (#646). Written into public/ by
     // scripts/write-env-manifest.mjs and read by scripts/railway-acceptance.sh
     // from CI, which has no admin session — behind auth it 307s to /signin and
@@ -93,6 +95,14 @@ function requestHostnames(req: NextRequest): Set<string> {
 }
 
 export async function proxy(req: NextRequest) {
+  // Before anything else: the Railway origin is reachable without Cloudflare
+  // Access, so every response but the deploy health check requires a verified
+  // Access token. See `lib/cloudflareAccess`.
+  if (req.nextUrl.pathname !== ADMIN_HEALTH_PATH) {
+    const denial = await accessGateDenial(req);
+    if (denial) return denial;
+  }
+
   const legacyAdminHostname = new URL(LEGACY_PRODUCTION_ORIGINS.admin).hostname;
   if (requestHostnames(req).has(legacyAdminHostname)) {
     const canonicalUrl = req.nextUrl.clone();
