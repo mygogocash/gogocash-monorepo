@@ -11,6 +11,7 @@ type DecodedToken = {
   uid: string;
   email?: string;
   email_verified?: boolean;
+  auth_time?: number;
 };
 
 describe('FirebaseAuthGuard (Firebase ID token path)', () => {
@@ -26,26 +27,50 @@ describe('FirebaseAuthGuard (Firebase ID token path)', () => {
   let storedState: Record<string, unknown> | null;
 
   // The mock database holds ONE user: the victim, registered under
-  // VICTIM_UID / VICTIM_EMAIL. It answers queries the way Mongo would:
-  // a lookup matches only if the query's $or actually contains a clause
-  // matching the victim's stored fields.
+  // VICTIM_UID / VICTIM_EMAIL with a verified email. It answers queries the way
+  // Mongo would: a lookup matches only if the query's $or contains a clause
+  // whose every field equals the stored row's value.
   const buildFindOne = () =>
-    jest.fn().mockImplementation((query: Record<string, unknown>) => {
-      const clauses = (query?.$or ?? []) as Record<string, unknown>[];
-      const matches = clauses.some(
-        (clause) =>
-          clause.id_firebase === VICTIM_UID || clause.email === VICTIM_EMAIL,
+    jest
+      .fn()
+      .mockImplementation(
+        (
+          query: Record<string, unknown>,
+          projection?: Record<string, unknown>,
+        ) => {
+          const row = storedState
+            ? {
+                _id: VICTIM_ID,
+                id_firebase: VICTIM_UID,
+                email: VICTIM_EMAIL,
+                email_verified: true,
+                ...storedState,
+              }
+            : null;
+          const clauses = (query?.$or ?? []) as Record<string, unknown>[];
+          const matches =
+            row !== null &&
+            clauses.some((clause) =>
+              Object.entries(clause).every(
+                ([field, value]) =>
+                  (row as Record<string, unknown>)[field] === value,
+              ),
+            );
+          // Like Mongo, a projection returns only the fields it names (plus
+          // _id), so a field the guard forgets to project reads as absent.
+          const projected =
+            matches && row && projection
+              ? Object.fromEntries(
+                  Object.entries(row).filter(
+                    ([field]) => field === '_id' || projection[field] === 1,
+                  ),
+                )
+              : row;
+          return {
+            lean: jest.fn().mockResolvedValue(matches ? projected : null),
+          };
+        },
       );
-      return {
-        lean: jest
-          .fn()
-          .mockResolvedValue(
-            matches && storedState
-              ? { _id: VICTIM_ID, id_firebase: VICTIM_UID, ...storedState }
-              : null,
-          ),
-      };
-    });
 
   const contextFor = (token: string) => {
     const request: Record<string, unknown> = {
@@ -108,6 +133,41 @@ describe('FirebaseAuthGuard (Firebase ID token path)', () => {
 
     await expect(guard.canActivate(context)).resolves.toBe(true);
     expect((request.user as { sub: string }).sub).toBe(VICTIM_ID);
+  });
+
+  it('given a verified token whose email is held by an account that never proved it > then rejects instead of resolving that account (SEC-4)', async () => {
+    // Email squatting: someone registered VICTIM_EMAIL through an unverified
+    // Firebase password account. The real owner's verified Google token must
+    // not land in the squatter's account through the email fallback.
+    storedState = {
+      id_firebase: 'squatter-password-uid',
+      email_verified: false,
+    };
+    verifyIdToken.mockResolvedValue({
+      uid: 'owner-google-uid',
+      email: VICTIM_EMAIL,
+      email_verified: true,
+    } satisfies DecodedToken);
+    const { context, request } = contextFor(`squatted-email-${Date.now()}`);
+
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
+    expect(request.user).toBeUndefined();
+  });
+
+  it('given a verified token and a stored row with no email_verified field > then the email fallback is not used (SEC-4)', async () => {
+    storedState = { id_firebase: 'legacy-uid', email_verified: undefined };
+    verifyIdToken.mockResolvedValue({
+      uid: 'owner-google-uid-2',
+      email: VICTIM_EMAIL,
+      email_verified: true,
+    } satisfies DecodedToken);
+    const { context } = contextFor(`unproven-email-${Date.now()}`);
+
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
   });
 
   it('given a uid match > then resolves regardless of email verification', async () => {
@@ -233,6 +293,69 @@ describe('FirebaseAuthGuard (Firebase ID token path)', () => {
       const { context } = contextFor(`legacy-row-${Date.now()}`);
 
       await expect(guard.canActivate(context)).resolves.toBe(true);
+    });
+  });
+
+  /*
+   * SEC-7 — "sign out everywhere" bumps session_version, which only the
+   * backend-JWT path can see. A Firebase ID token carries no version, so this
+   * path used to keep accepting every Firebase login the account had, for as
+   * long as the device kept refreshing it. The stored revocation time ends any
+   * login whose `auth_time` is older.
+   */
+  describe('sign out everywhere (SEC-7)', () => {
+    const REVOKED_AT = new Date('2026-10-17T03:00:00.500Z');
+    const epochSeconds = (iso: string) =>
+      Math.floor(new Date(iso).getTime() / 1000);
+
+    it('given a Firebase login made before sign out everywhere > then rejects', async () => {
+      storedState = { sessions_revoked_at: REVOKED_AT };
+      verifyIdToken.mockResolvedValue({
+        uid: VICTIM_UID,
+        auth_time: epochSeconds('2026-10-17T02:00:00.000Z'),
+      } satisfies DecodedToken);
+      const { context, request } = contextFor(`pre-revoke-${Date.now()}`);
+
+      await expect(guard.canActivate(context)).rejects.toThrow(
+        'Your session has expired. Please sign in again.',
+      );
+      expect(request.user).toBeUndefined();
+    });
+
+    it('given a Firebase login made after sign out everywhere > then authenticates', async () => {
+      storedState = { sessions_revoked_at: REVOKED_AT };
+      verifyIdToken.mockResolvedValue({
+        uid: VICTIM_UID,
+        auth_time: epochSeconds('2026-10-17T03:00:01.000Z'),
+      } satisfies DecodedToken);
+      const { context } = contextFor(`post-revoke-${Date.now()}`);
+
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+    });
+
+    it('given an account that never signed out everywhere > then a token without auth_time still authenticates', async () => {
+      storedState = {};
+      verifyIdToken.mockResolvedValue({
+        uid: VICTIM_UID,
+      } satisfies DecodedToken);
+      const { context } = contextFor(`never-revoked-${Date.now()}`);
+
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+    });
+
+    it('given a revoked login reached through the verified-email fallback > then rejects too', async () => {
+      storedState = { sessions_revoked_at: REVOKED_AT };
+      verifyIdToken.mockResolvedValue({
+        uid: 'other-project-uid',
+        email: VICTIM_EMAIL,
+        email_verified: true,
+        auth_time: epochSeconds('2026-10-17T01:00:00.000Z'),
+      } satisfies DecodedToken);
+      const { context } = contextFor(`pre-revoke-email-${Date.now()}`);
+
+      await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
     });
   });
 });

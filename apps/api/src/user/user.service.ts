@@ -1490,11 +1490,19 @@ export class UserService {
    * `update()` — `session_version` is server-controlled and must never become
    * mass-assignable through an UpdateUserDto.
    */
-  async incrementSessionVersion(id: Types.ObjectId): Promise<number | null> {
+  async incrementSessionVersion(
+    id: Types.ObjectId,
+    revokedAt: Date = new Date(),
+  ): Promise<number | null> {
+    // SEC-7: the revocation time rides on the same write as the version bump,
+    // so the Firebase-token half of the revocation can never lag the JWT half.
     const updated = await this.userModel
       .findByIdAndUpdate(
         id,
-        { $inc: { session_version: 1 } },
+        {
+          $inc: { session_version: 1 },
+          $set: { sessions_revoked_at: revokedAt },
+        },
         { returnDocument: 'after' },
       )
       .lean()

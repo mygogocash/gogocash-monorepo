@@ -3,7 +3,7 @@ type: Policy
 title: Auth providers
 description: What sign-in is offered, sticky Google redirect-resume errors, and how /login creates accounts.
 tags: [audience:internal, identity]
-timestamp: 2026-09-25T00:00:00+07:00
+timestamp: 2026-10-17T00:00:00+07:00
 ---
 
 # Auth providers
@@ -52,6 +52,26 @@ another account" 409 for email-password (#2804).
 - Registration (`signInFirebase` create) does not run this check yet: it checks
   only `id_firebase` and the token provider's own field. Pairs linked before
   #2804 may also still exist until cleaned.
+
+## Unproven emails and old Firebase logins (SEC-4, SEC-7)
+
+Firebase lets anyone create an email/password login for any address without
+proving the inbox. `signInFirebase` therefore stores or fills in `email` only
+from a token with `email_verified: true` (and marks it `email_verified: true`
+at registration); an unverified password sign-up gets
+an account with no email until the member verifies it from Profile
+(`POST /auth/link/email-password`). The guard's email fallback (cutover
+project uids) matches only rows whose stored `email_verified` is `true`.
+Before this, a squatter's unverified row held the address in the unique
+`email_1` index, which blocked the owner's Google sign-up and could route the
+owner's verified token into the squatter's account.
+
+"Sign out everywhere" stamps `sessions_revoked_at` in the same write as the
+`session_version` bump. Firebase ID tokens carry no session version, and
+gogocash-api has no Firebase Admin credential to revoke them at Google, so
+the guard and `signInFirebase` refuse a Firebase login whose `auth_time` is
+older than that stamp (`SESSION_REVOKED` on the exchange). Whole-second
+comparison, as Firebase's own `checkRevoked`.
 
 ## Providers offered
 

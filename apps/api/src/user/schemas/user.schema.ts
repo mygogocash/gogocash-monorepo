@@ -47,6 +47,15 @@ export class User {
   @Prop({ type: Number, required: false, default: 0 })
   session_version: number;
 
+  // SEC-7 — when this account last signed out everywhere. Written in the same
+  // atomic update as the `session_version` bump. Firebase ID tokens carry no
+  // session_version, so the guard and `signInFirebase` refuse a Firebase login
+  // whose `auth_time` is older than this. Absent means "never revoked", so
+  // shipping it signs nobody out. No Mongoose default, on purpose: a default
+  // would read as a revocation at the moment the row was loaded.
+  @Prop({ type: Date, required: false })
+  sessions_revoked_at?: Date;
+
   @Prop({ required: false, unique: false, default: '' })
   address: string;
 
