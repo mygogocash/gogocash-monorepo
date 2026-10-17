@@ -23,7 +23,14 @@ import {
 import { useHomeScreenColors, useHomeScreenStyles } from "./homeScreenHooks";
 import { type HomeLayoutMetrics } from "./homeTypes";
 
-export function HomeHeroBanners({ homeLayout }: { homeLayout: HomeLayoutMetrics }) {
+export function HomeHeroBanners({
+  homeLayout,
+  part = "all",
+}: {
+  homeLayout: HomeLayoutMetrics;
+  /** Local design mix: the main banner and the side row can sit in different places. */
+  part?: "all" | "main" | "side";
+}) {
   const styles = useHomeScreenStyles();
   const colors = useHomeScreenColors();
   const heroBannerResource = useCustomerAccountResource<readonly HomeHeroBanner[], BannerHomeDocument>({
@@ -35,8 +42,12 @@ export function HomeHeroBanners({ homeLayout }: { homeLayout: HomeLayoutMetrics 
     heroBannerResource.data,
     webHomeHeroBanners,
   );
-  const mainBanners = heroBanners.filter((banner) => banner.placement === "main");
-  const sideBanners = heroBanners.filter((banner) => banner.placement === "side");
+  const mainBanners = part === "side"
+    ? []
+    : heroBanners.filter((banner) => banner.placement === "main");
+  const sideBanners = part === "main"
+    ? []
+    : heroBanners.filter((banner) => banner.placement === "side");
   const loopedMainBanners = useMemo(
     () => buildLoopedHeroBannerSlides(mainBanners),
     [mainBanners],

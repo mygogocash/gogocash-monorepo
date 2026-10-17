@@ -362,9 +362,7 @@ describe("Expo home design parity", () => {
     // Banners now flow through useCustomerAccountResource + resolveHomeHeroBanners
     // (admin-configurable in backend mode; identical to webHomeHeroBanners in
     // fixtures mode). The main/side split is preserved on the resolved list.
-    expect(homeFile).toContain(
-      'heroBanners.filter((banner) => banner.placement === "main")'
-    );
+    expect(homeFile).toMatch(/heroBanners\.filter\(\s*\(banner\) => banner\.placement === "main"/);
     expect(homeFile).toContain("heroCarouselSlides.map");
     expect(homeFile).toContain("setHeroBannerWidth");
     expect(homeFile).toContain("styles.heroScroll");
@@ -980,8 +978,12 @@ describe("Expo home design parity", () => {
     expect(homeScreenSource).toMatch(
       /const headerActionIconSize\s*=\s*isTabletFrame\s*\?\s*24\s*:\s*20/,
     );
+    // Outside the local design mix (always, in release builds) the default is HOME_GOLINK_COVERED_BY_DEFAULT.
+    expect(homeScreenSource).toContain(
+      "const sheetCoveredByDefault = mixBannerCover ? false : HOME_GOLINK_COVERED_BY_DEFAULT;",
+    );
     expect(homeScreenSource).toMatch(
-      /const \[mobileTabletGoLinkCovered,\s*setMobileTabletGoLinkCovered\]\s*=\s*useState\(\s*HOME_GOLINK_COVERED_BY_DEFAULT,\s*\)/,
+      /const \[mobileTabletGoLinkCovered,\s*setMobileTabletGoLinkCovered\]\s*=\s*useState\(\s*sheetCoveredByDefault,\s*\)/,
     );
     expect(homeScreenSource).toContain("isGoLinkCovered={mobileTabletGoLinkCovered}");
     expect(homeScreenSource).toContain("setMobileTabletGoLinkCovered((covered) => !covered)");

@@ -317,6 +317,9 @@ export const BRAND_DETAIL_SOURCE_SECTIONS = [
   "search",
   "favorites",
   "xtra",
+  // v2 Home engagement: More from GoGoCash cards and Flash Sale items.
+  "home_feed",
+  "flash_sale",
 ] as const;
 
 export type BrandDetailSourceSection =
@@ -1096,6 +1099,93 @@ export interface CmsContentPublishedProps {
   time_to_publish_h?: number;
 }
 
+// v2 Home engagement (docs/superpowers/plans/2026-09-27-v2-engagement.md).
+// Enums, ints and opaque server ids only. Never a coupon code, URL, admin copy
+// (campaign title/subtitle, widget label), brand name, or amount.
+
+/** Daily Rewards card state at first view. `guest` has no server cycle. */
+export const DAILY_REWARD_VIEW_STATES = [
+  "guest",
+  "unclaimed",
+  "claimed",
+  "cycle_complete",
+] as const;
+export type DailyRewardViewState = (typeof DAILY_REWARD_VIEW_STATES)[number];
+
+/**
+ * Once per session, when the Daily Rewards card first renders real server
+ * data. `cycle_day` is the server's `cycle.current_day` (1..7) and is required
+ * for every signed-in state; a guest has no cycle, so it has no `cycle_day`.
+ */
+export type DailyRewardViewedProps =
+  | { state: "guest"; cycle_day?: never }
+  | {
+      state: Exclude<DailyRewardViewState, "guest">;
+      cycle_day: number;
+    };
+
+/** Claim / boost button taps. `cycle_day` is the server day being claimed (1..7). */
+export interface DailyRewardCycleDayProps {
+  cycle_day: number;
+}
+
+/**
+ * "Use" on the Day-7 free-withdrawal coupon row. Deliberately carries no
+ * props: the coupon code is a bearer secret and must never reach analytics.
+ */
+export type DailyRewardCouponUseTappedProps = Record<string, never>;
+
+/** Server `HomeFeedItem` kinds on More from GoGoCash. */
+export const HOME_FEED_ITEM_KINDS = ["coupon", "deal", "brand"] as const;
+export type HomeFeedItemKind = (typeof HOME_FEED_ITEM_KINDS)[number];
+
+/** A More from GoGoCash card tap (the card opens `/shop/{brandId}`). */
+export interface HomeFeedItemClickedProps {
+  item_kind: HomeFeedItemKind;
+  /** 1-based slot of the card in the rendered feed (1..60). */
+  position: number;
+  /** 0-based page the card arrived on (page size 20). */
+  page_index: number;
+}
+
+/** Why the feed stopped: the server had no more items, or the 60-item cap. */
+export const HOME_FEED_END_REASONS = ["exhausted", "cap"] as const;
+export type HomeFeedEndReason = (typeof HOME_FEED_END_REASONS)[number];
+
+/** Once per feed session, when the footer ("You're all caught up") renders. */
+export interface HomeFeedEndReachedProps {
+  /** Cards rendered when the end was reached. */
+  items_seen: number;
+  /** Pages loaded, including the first. */
+  pages: number;
+  reason: HomeFeedEndReason;
+}
+
+/** Flash Sale statuses that render something. `none` is never viewed. */
+export const FLASH_SALE_VIEW_STATUSES = ["upcoming", "live"] as const;
+export type FlashSaleViewStatus = (typeof FLASH_SALE_VIEW_STATUSES)[number];
+
+/** Once per campaign per session, when the Flash Sale bar first shows. */
+export interface FlashSaleViewedProps {
+  /** Opaque server campaign id — never the admin-authored title. */
+  campaign_id: string;
+  status: FlashSaleViewStatus;
+}
+
+/** Opaque server widget id only — never the label, image or link. */
+export interface FloatingWidgetProps {
+  widget_id: string;
+}
+
+export const FLOATING_WIDGET_DESTINATION_KINDS = ["app", "external"] as const;
+export type FloatingWidgetDestinationKind =
+  (typeof FLOATING_WIDGET_DESTINATION_KINDS)[number];
+
+/** A widget tap that resolved a valid destination (invalid links never render). */
+export interface FloatingWidgetClickedProps extends FloatingWidgetProps {
+  destination_kind: FloatingWidgetDestinationKind;
+}
+
 // -----------------------------------------------------------------------------
 // EVENT DICTIONARY MAP
 // -----------------------------------------------------------------------------
@@ -1255,6 +1345,18 @@ export interface EventPayloadMap {
   admin_export_downloaded: AdminExportDownloadedProps;
   admin_search_performed: AdminSearchPerformedProps;
   cms_content_published: CmsContentPublishedProps;
+
+  // v2 Home engagement (Daily Rewards, More from GoGoCash, Flash Sale, Floating widget)
+  daily_reward_viewed: DailyRewardViewedProps;
+  daily_reward_claim_tapped: DailyRewardCycleDayProps;
+  daily_reward_boost_tapped: DailyRewardCycleDayProps;
+  daily_reward_coupon_use_tapped: DailyRewardCouponUseTappedProps;
+  home_feed_item_clicked: HomeFeedItemClickedProps;
+  home_feed_end_reached: HomeFeedEndReachedProps;
+  flash_sale_viewed: FlashSaleViewedProps;
+  floating_widget_viewed: FloatingWidgetProps;
+  floating_widget_clicked: FloatingWidgetClickedProps;
+  floating_widget_dismissed: FloatingWidgetProps;
 }
 
 export type EventName = keyof EventPayloadMap;
@@ -1427,6 +1529,18 @@ export const EVENT_ROUTING_POLICY: Record<EventName, EventDestination[]> = {
   admin_export_downloaded: ["PH"],
   admin_search_performed: ["PH"],
   cms_content_published: ["PH"],
+
+  // v2 Home engagement — product analytics only; no GA/Ads forwarding.
+  daily_reward_viewed: ["PH"],
+  daily_reward_claim_tapped: ["PH"],
+  daily_reward_boost_tapped: ["PH"],
+  daily_reward_coupon_use_tapped: ["PH"],
+  home_feed_item_clicked: ["PH"],
+  home_feed_end_reached: ["PH"],
+  flash_sale_viewed: ["PH"],
+  floating_widget_viewed: ["PH"],
+  floating_widget_clicked: ["PH"],
+  floating_widget_dismissed: ["PH"],
 };
 
 // -----------------------------------------------------------------------------

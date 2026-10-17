@@ -39,6 +39,7 @@ const WAVE2_SOURCES = [
 const ENGLISH_ALLOWLIST = new Set<string>([
   "ภาษาไทย", // already-Thai placeholder wrapped for consistency; tc() returns it unchanged
   "GoGoTrack", // brand proper noun — renders identically in en/th (like GoGoPass)
+  "GoGoQuest", // brand proper noun — the Home header quest badge's label (like GoGoTrack)
 ]);
 
 describe("i18n wave-2 tc() literal coverage (source-of-truth)", () => {
