@@ -1985,5 +1985,12 @@
   "guideNotifLoading": "Đang tải thông báo…",
   "guideNotifErrorTitle": "Không tải được thông báo",
   "guideNotifErrorLine": "Kiểm tra kết nối rồi thử lại.",
-  "guideNotifLoadMore": "Xem cũ hơn"
+  "guideNotifLoadMore": "Xem cũ hơn",
+  "guideSettingsLineLink": "Liên kết tài khoản LINE trong Hồ sơ để bật mục này",
+  "guideSettingsPromos": "Khuyến mãi và tin tức",
+  "guideSettingsPromosSub": "Ưu đãi và tin tức từ GoGoCash. Thông báo tài khoản vẫn luôn được gửi.",
+  "notificationLineConfirmationOn": "Đã bật thông báo qua LINE.",
+  "notificationLineConfirmationOff": "Đã tắt thông báo qua LINE.",
+  "notificationPromosConfirmationOn": "Đã bật nhận khuyến mãi.",
+  "notificationPromosConfirmationOff": "Đã tắt nhận khuyến mãi."
 }

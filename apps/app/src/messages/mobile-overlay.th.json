@@ -2059,5 +2059,12 @@
   "guideNotifLoading": "กำลังโหลดการแจ้งเตือน…",
   "guideNotifErrorTitle": "โหลดการแจ้งเตือนไม่สำเร็จ",
   "guideNotifErrorLine": "ตรวจสอบการเชื่อมต่อ แล้วลองอีกครั้ง",
-  "guideNotifLoadMore": "ดูรายการก่อนหน้า"
+  "guideNotifLoadMore": "ดูรายการก่อนหน้า",
+  "guideSettingsLineLink": "เชื่อมบัญชี LINE ในโปรไฟล์ก่อนจึงจะเปิดได้",
+  "guideSettingsPromos": "โปรโมชันและข่าวสาร",
+  "guideSettingsPromosSub": "ดีลและข่าวสารจาก GoGoCash ส่วนแจ้งเตือนเรื่องบัญชีจะส่งถึงคุณเสมอ",
+  "notificationLineConfirmationOn": "เปิดแจ้งเตือนผ่าน LINE แล้ว",
+  "notificationLineConfirmationOff": "ปิดแจ้งเตือนผ่าน LINE แล้ว",
+  "notificationPromosConfirmationOn": "เปิดรับโปรโมชันแล้ว",
+  "notificationPromosConfirmationOff": "ปิดรับโปรโมชันแล้ว"
 }

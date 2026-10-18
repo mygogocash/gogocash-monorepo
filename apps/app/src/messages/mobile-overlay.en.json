@@ -2059,5 +2059,12 @@
   "guideNotifLoading": "Loading your notifications…",
   "guideNotifErrorTitle": "Couldn't load your notifications",
   "guideNotifErrorLine": "Check your connection, then try again.",
-  "guideNotifLoadMore": "Show older"
+  "guideNotifLoadMore": "Show older",
+  "guideSettingsLineLink": "Link your LINE account in Profile to turn this on",
+  "guideSettingsPromos": "Promotions and news",
+  "guideSettingsPromosSub": "Deals and news from GoGoCash. Account updates always come.",
+  "notificationLineConfirmationOn": "LINE notifications are on.",
+  "notificationLineConfirmationOff": "LINE notifications are off.",
+  "notificationPromosConfirmationOn": "Promotions are on.",
+  "notificationPromosConfirmationOff": "Promotions are off."
 }

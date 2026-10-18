@@ -70,6 +70,7 @@ import { ThemeProvider } from "@mobile/theme/ThemeProvider";
 const notificationsOff = {
   email: { available: true, comingSoon: false, enabled: false },
   line: { available: false, comingSoon: true, enabled: false },
+  marketingInApp: { available: true, comingSoon: false, enabled: false },
   push: { available: true, comingSoon: false, enabled: false },
 };
 const passInactive = { allowedProductIds: ["gogopass_monthly"], appUserId: "u", enabled: true, entitlementId: "gogopass", isActive: false, status: "none" };
@@ -144,6 +145,23 @@ describe("Account Settings look A · on the real page", () => {
     await waitFor(() => expect(screen.getByRole("switch", { name: "Notifications via Email" }).getAttribute("aria-disabled")).not.toBe("true"));
     fireEvent.click(screen.getByRole("switch", { name: "Notifications via Email" }));
     await waitFor(() => expect(clientPatch).toHaveBeenCalledTimes(1));
+  });
+
+  it("promotions > given the switch tapped > saves the consent on the server and says so", async () => {
+    clientPatch.mockResolvedValue({ ...notificationsOff, marketingInApp: { ...notificationsOff.marketingInApp, enabled: true } });
+    await renderSettings();
+    const row = () => screen.getByRole("switch", { name: "Promotions and news" });
+    await waitFor(() => expect(row().getAttribute("aria-disabled")).not.toBe("true"));
+    fireEvent.click(row());
+    await waitFor(() => expect(clientPatch).toHaveBeenCalledWith("/notifications/preferences", { marketingInApp: true }, undefined, expect.anything()));
+    expect(await screen.findByText("Promotions are on.")).toBeTruthy();
+  });
+
+  it("line > given no LINE sender on the server > stays Coming soon", async () => {
+    await renderSettings();
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Promotions and news" }).getAttribute("aria-disabled")).not.toBe("true"));
+    expect(screen.queryByRole("switch", { name: "Notifications via LINE" })).toBeNull();
+    expect(screen.getByText("Coming soon")).toBeTruthy();
   });
 
   it("download > given the sheet > Request data export asks the server and says where the file goes", async () => {

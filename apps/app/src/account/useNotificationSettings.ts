@@ -31,7 +31,16 @@ import {
   unregisterCurrentPlatformPushDevice,
 } from "@mobile/push/pushRegistration";
 
-export type NotificationChannel = (typeof webAccountSettingsPage.notifications.rows)[number]["id"] | "push";
+export type NotificationChannel = (typeof webAccountSettingsPage.notifications.rows)[number]["id"] | "push" | "marketingInApp";
+
+/** The switches that are a plain stored choice (push has its own permission flow). */
+type ToggleChannel = "email" | "line" | "marketingInApp";
+
+const CHANNEL_TOAST: Record<ToggleChannel, { off: string; on: string }> = {
+  email: { off: "Email notifications are off.", on: "Email notifications are on." },
+  line: { off: "LINE notifications are off.", on: "LINE notifications are on." },
+  marketingInApp: { off: "Promotions are off.", on: "Promotions are on." },
+};
 
 export type NotificationPushStatus = PushOptInStatus | "loading" | "disabled-build";
 
@@ -42,7 +51,10 @@ export type NotificationPushStatus = PushOptInStatus | "loading" | "disabled-bui
  * Email notifications are live (Resend transport + per-user opt-in persisted by
  * the API). The switch reflects SERVER state, never a hardcoded default: the
  * backend treats "no stored preference" as opted-out, so showing ON locally
- * would promise emails that never arrive. LINE stays "Coming soon" — no sender.
+ * would promise emails that never arrive. LINE is a switch only once the API
+ * reports a sender (LINE_NOTIFY_ENABLED); until then it stays "Coming soon".
+ * Promotions is the member's consent to GoGoCash deals and news, off unless
+ * they turn it on.
  */
 export function useNotificationSettings() {
   const tc = useCopy();
@@ -92,16 +104,16 @@ export function useNotificationSettings() {
     };
   }, [env.accountDataSource, env.apiUrl, sessionSnapshot?._id, sessionSnapshot?.access_token]);
 
-  const submitEmailToggle = async (nextEnabled: boolean) => {
+  const submitChannelToggle = async (channel: ToggleChannel, nextEnabled: boolean) => {
     if (pendingChannel) {
       return;
     }
-    setPendingChannel("email");
+    setPendingChannel(channel);
     // Optimistic flip so the switch feels immediate; rolled back on failure.
     const previous = preferences;
     setPreferences({
       ...previous,
-      email: { ...previous.email, enabled: nextEnabled },
+      [channel]: { ...previous[channel], enabled: nextEnabled },
     });
     try {
       const requestIdentity = formOwnerRef.current;
@@ -113,7 +125,7 @@ export function useNotificationSettings() {
         throw new Error("No session client");
       }
       const confirmed = await createNotificationsApi(client, requestIdentity ?? undefined).updatePreferences({
-        email: nextEnabled,
+        [channel]: nextEnabled,
       });
       setPreferences(confirmed);
       // #1866 — every other save on this screen confirms; this one used to
@@ -126,7 +138,8 @@ export function useNotificationSettings() {
       // write, or a partial payload coerced to false), echoing the tap would
       // report a choice the member does not have, contradicting the switch
       // sitting right next to the toast.
-      toast.show(tc(confirmed.email.enabled ? "Email notifications are on." : "Email notifications are off."));
+      const words = CHANNEL_TOAST[channel];
+      toast.show(tc(confirmed[channel].enabled ? words.on : words.off));
     } catch (error) {
       setPreferences(previous);
       toast.show(tc(userErrorMessageFromUnknown(error, toastErrorMessages.submitRequestFailed)));
@@ -134,6 +147,8 @@ export function useNotificationSettings() {
       setPendingChannel(null);
     }
   };
+
+  const submitEmailToggle = (nextEnabled: boolean) => submitChannelToggle("email", nextEnabled);
 
   const updatePushPreference = async (enabled: boolean): Promise<boolean> => {
     const requestIdentity = formOwnerRef.current;
@@ -268,6 +283,8 @@ export function useNotificationSettings() {
     pushStatus,
     showPushPrimer,
     submitEmailToggle,
+    submitLineToggle: (nextEnabled: boolean) => submitChannelToggle("line", nextEnabled),
+    submitPromosToggle: (nextEnabled: boolean) => submitChannelToggle("marketingInApp", nextEnabled),
     submitPushDisable,
     submitPushEnable,
   };
