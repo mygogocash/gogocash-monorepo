@@ -34,7 +34,7 @@ import {
 } from "@mobile/design/guide/GuideControls";
 import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE, guideButtonWords, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
+import { guideButtonWords, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
 import { webLineOfficialFab } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useSessionAppChrome } from "@mobile/navigation/appChrome";
@@ -54,12 +54,14 @@ import {
   UserPlus,
   type IconComponent,
 } from "@mobile/theme/icons";
+import { useGuide } from "@mobile/design/guide/useGuide";
 
 import {
   filterWalletRows,
   guideWalletSampleRows,
   isFutureMonth,
   walletAmountTone,
+  walletStatusColor,
   walletLocale,
   walletLongDate,
   walletMonthLabel,
@@ -68,7 +70,6 @@ import {
   walletRowKind,
   walletShortDate,
   WALLET_GUIDE_PREVIEW_ROWS,
-  WALLET_STATUS_COLOR,
   WALLET_STATUS_WORD,
   type WalletGuideFilter,
   type WalletGuideTab,
@@ -186,6 +187,7 @@ function WalletMonthSheet({
   start: { month: number; year: number };
   visible: boolean;
 }) {
+  const g = useGuide();
   const tc = useCopy();
   const locale = useWalletLocale();
   const now = new Date();
@@ -208,8 +210,8 @@ function WalletMonthSheet({
               }}
               style={{
                 alignItems: "center",
-                backgroundColor: on ? GUIDE.ink : "transparent",
-                borderColor: GUIDE.line,
+                backgroundColor: on ? g.solid : "transparent",
+                borderColor: g.line,
                 borderRadius: GUIDE_ROUND,
                 borderWidth: on ? 0 : 1,
                 height: 36,
@@ -217,7 +219,7 @@ function WalletMonthSheet({
                 paddingHorizontal: 16,
               }}
             >
-              <GText bold color={on ? GUIDE.white : GUIDE.ink} size={14}>
+              <GText bold color={on ? g.white : g.ink} size={14}>
                 {String(y)}
               </GText>
             </Pressable>
@@ -238,7 +240,7 @@ function WalletMonthSheet({
               onPress={() => setMonth(m)}
               style={{
                 alignItems: "center",
-                backgroundColor: on ? GUIDE.button : GUIDE.surface,
+                backgroundColor: on ? g.button : g.surface,
                 borderRadius: 12,
                 height: 44,
                 justifyContent: "center",
@@ -249,7 +251,7 @@ function WalletMonthSheet({
             >
               <GText
                 bold={on}
-                color={on ? GUIDE.white : future ? GUIDE.ink3 : GUIDE.ink}
+                color={on ? g.white : future ? g.ink3 : g.ink}
                 size={14}
                 style={on ? guideButtonWords() : undefined}
               >
@@ -274,17 +276,18 @@ function WalletGuideRow({
   onPress: () => void;
   row: WalletTxRow;
 }) {
+  const g = useGuide();
   const tc = useCopy();
   const locale = useWalletLocale();
-  const tone = walletAmountTone(row);
+  const tone = walletAmountTone(row, g);
   return (
     <Pressable
       accessibilityRole="button"
       onPress={onPress}
       style={({ pressed }) => ({
         alignItems: "flex-start",
-        backgroundColor: pressed ? GUIDE.surface : "transparent",
-        borderBottomColor: GUIDE.line,
+        backgroundColor: pressed ? g.surface : "transparent",
+        borderBottomColor: g.line,
         borderBottomWidth: last ? 0 : 1,
         flexDirection: "row",
         gap: 12,
@@ -297,11 +300,11 @@ function WalletGuideRow({
         <GText bold numberOfLines={1} size={14}>
           {formatWalletTxBrand(row, tc)}
         </GText>
-        <GText color={GUIDE.ink2} numberOfLines={1} size={12}>
+        <GText color={g.ink2} numberOfLines={1} size={12}>
           {/* gogocash-v2 shows a failed order's reason here (#3052); production's wallet mapper has no such field. */}
           {`${walletShortDate(row.ts, locale)} · ${formatWalletTxInfo(row, tc)}`}
         </GText>
-        <GText color={WALLET_STATUS_COLOR[row.status]} size={12}>
+        <GText color={walletStatusColor(row.status, g)} size={12}>
           {tc(WALLET_STATUS_WORD[row.status])}
         </GText>
       </View>
@@ -332,11 +335,12 @@ function WalletDetailSheet({
   onClose: () => void;
   row: WalletTxRow | null;
 }) {
+  const g = useGuide();
   const tc = useCopy();
   const locale = useWalletLocale();
   if (!row) return null;
   const kind = walletRowKind(row);
-  const tone = walletAmountTone(row);
+  const tone = walletAmountTone(row, g);
   const lines: Array<[string, ReactNode]> = [
     [tc("Type"), tc(TYPE_WORD[kind])],
     [tc("Date"), walletLongDate(row.ts, locale)],
@@ -368,7 +372,7 @@ function WalletDetailSheet({
               {row.currency}
             </GText>
           </View>
-          <GText color={WALLET_STATUS_COLOR[row.status]} size={14}>
+          <GText color={walletStatusColor(row.status, g)} size={14}>
             {tc(WALLET_STATUS_WORD[row.status])}
           </GText>
         </View>
@@ -378,7 +382,7 @@ function WalletDetailSheet({
               key={label}
               style={{
                 alignItems: "center",
-                borderBottomColor: GUIDE.line,
+                borderBottomColor: g.line,
                 borderBottomWidth: 1,
                 flexDirection: "row",
                 gap: 12,
@@ -386,7 +390,7 @@ function WalletDetailSheet({
                 minHeight: 48,
               }}
             >
-              <GText color={GUIDE.ink2} size={14}>
+              <GText color={g.ink2} size={14}>
                 {label}
               </GText>
               <GText
@@ -403,7 +407,7 @@ function WalletDetailSheet({
             <View
               style={{
                 alignItems: "center",
-                borderBottomColor: GUIDE.line,
+                borderBottomColor: g.line,
                 borderBottomWidth: 1,
                 flexDirection: "row",
                 gap: 12,
@@ -411,7 +415,7 @@ function WalletDetailSheet({
                 minHeight: 48,
               }}
             >
-              <GText color={GUIDE.ink2} size={14}>
+              <GText color={g.ink2} size={14}>
                 {tc("Transaction ID")}
               </GText>
               <View
@@ -469,10 +473,11 @@ function StatusTile({
   value: string;
   wide?: boolean;
 }) {
+  const g = useGuide();
   return (
     <View
       style={{
-        backgroundColor: GUIDE.surface,
+        backgroundColor: g.surface,
         borderRadius: 12,
         gap: 4,
         padding: 12,
@@ -489,7 +494,7 @@ function StatusTile({
             width: 8,
           }}
         />
-        <GText color={GUIDE.ink2} size={12}>
+        <GText color={g.ink2} size={12}>
           {label}
         </GText>
       </View>
@@ -508,6 +513,7 @@ export function WalletGuidePage({
   money: WalletGuideMoney;
   rows: readonly WalletTxRow[];
 }) {
+  const g = useGuide();
   const tc = useCopy();
   const router = useRouter();
   const chrome = useSessionAppChrome();
@@ -520,7 +526,7 @@ export function WalletGuidePage({
   return (
     <View
       style={{
-        backgroundColor: GUIDE.white,
+        backgroundColor: g.page,
         paddingBottom: GUIDE_NAV_CLEARANCE,
       }}
     >
@@ -569,24 +575,24 @@ export function WalletGuidePage({
         <GuideSection title={tc("Cashback status")}>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
             <StatusTile
-              color={GUIDE.gold}
+              color={g.gold}
               label={tc("Pending")}
               value={money.pending}
             />
             <StatusTile
-              color={GUIDE.red}
+              color={g.red}
               label={tc("Rejected")}
               value={money.rejected}
             />
             <StatusTile
-              color={GUIDE.ink3}
+              color={g.ink3}
               label={tc("Total withdrawn")}
               value={money.withdrawn}
               wide={money.myCashback == null}
             />
             {money.myCashback != null ? (
               <StatusTile
-                color={GUIDE.green}
+                color={g.green}
                 label={tc("MyCashback total")}
                 value={money.myCashback}
               />
@@ -597,8 +603,8 @@ export function WalletGuidePage({
             onPress={() => router.push("/wallet/coupons")}
             style={({ pressed }) => ({
               alignItems: "center",
-              backgroundColor: pressed ? GUIDE.surface : "transparent",
-              borderColor: GUIDE.line,
+              backgroundColor: pressed ? g.surface : "transparent",
+              borderColor: g.line,
               borderRadius: 12,
               borderWidth: 1,
               flexDirection: "row",
@@ -608,11 +614,11 @@ export function WalletGuidePage({
               paddingHorizontal: 12,
             })}
           >
-            <Ticket color={GUIDE.ink} size={24} />
+            <Ticket color={g.ink} size={24} />
             <GText size={16} style={{ flex: 1 }}>
               {tc("Use a withdrawal coupon code")}
             </GText>
-            <ChevronRight color={GUIDE.ink3} size={16} />
+            <ChevronRight color={g.ink3} size={16} />
           </Pressable>
         </GuideSection>
         <GuideSection title={tc("Transactions")}>
@@ -689,6 +695,7 @@ export function WalletGuideAllTransactions({
 }: {
   initial: Partial<WalletGuideFilter>;
 }) {
+  const g = useGuide();
   const tc = useCopy();
   const router = useRouter();
   const locale = useWalletLocale();
@@ -702,7 +709,7 @@ export function WalletGuideAllTransactions({
   return (
     <View
       style={{
-        backgroundColor: GUIDE.white,
+        backgroundColor: g.page,
         paddingBottom: GUIDE_NAV_CLEARANCE,
       }}
     >
@@ -753,16 +760,16 @@ export function WalletGuideAllTransactions({
                 paddingTop: 8,
               }}
             >
-              <GText bold color={GUIDE.ink3} size={12}>
+              <GText bold color={g.ink3} size={12}>
                 {walletMonthLabel(filter.year, filter.month, locale)}
               </GText>
-              <GText color={GUIDE.ink3} size={12}>
+              <GText color={g.ink3} size={12}>
                 {tc("{count} items", { count: shown.length })}
               </GText>
             </View>
             <WalletGuideRowList rows={shown} />
             <View style={{ alignItems: "center", paddingVertical: 16 }}>
-              <GText color={GUIDE.ink3} size={12}>
+              <GText color={g.ink3} size={12}>
                 {tc("That's every transaction this month")}
               </GText>
             </View>

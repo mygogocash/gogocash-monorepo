@@ -39,6 +39,8 @@ export const GUIDE = {
   greenPressed: "#00AA80",
   /** Icon discs and soft fills: a very pale mint (owner icon shade 3, 2026-10-15). */
   tint: "#E6FAF5",
+  /** The edge round a Tint box: brand mint by day. */
+  tintEdge: "#B8F2E5",
   amber: "#B35C00",
   amberBg: "#FFF4E0",
   red: "#C2410C",
@@ -106,6 +108,7 @@ export const GUIDE_DARK: GuidePalette = {
   green: "#33D9AD",
   greenText: "#33D9AD",
   tint: "#0D3D32",
+  tintEdge: "#1E5A4A",
   amber: "#E0A95C",
   amberBg: "#3D3520",
   red: "#F87171",

@@ -6,14 +6,11 @@ import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
 import { ProfileAvatarImage } from "@mobile/components/ProfileAvatarImage";
 import { GuideButton } from "@mobile/design/guide/GuideControls";
 import { GText } from "@mobile/design/guide/GuideText";
-import {
-  GUIDE,
-  GUIDE_EDGE,
-  GUIDE_ROUND,
-} from "@mobile/design/guide/guideTokens";
+import { GUIDE_EDGE, GUIDE_ROUND, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { TextInput } from "@mobile/theme/AppText";
 import { ChevronRight, Edit2, Plus, User, Wallet } from "@mobile/theme/icons";
+import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 
 import { usernameProblem, usernameToSave } from "./newMemberModel";
 
@@ -52,6 +49,8 @@ export function NewMemberGuide({
   photoBusy,
   savedUsername,
 }: NewMemberGuideProps) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const insets = useSafeAreaInsets();
   const [name, setName] = useState(savedUsername);
@@ -117,7 +116,7 @@ export function NewMemberGuide({
           >
             <GText
               bold
-              color={GUIDE.greenText}
+              color={g.greenText}
               size={14}
               style={styles.underline}
             >
@@ -129,7 +128,7 @@ export function NewMemberGuide({
           {tc("Set up your profile")}
         </GText>
         <GText
-          color={GUIDE.ink2}
+          color={g.ink2}
           size={14}
           style={[styles.centre, styles.subtitle]}
         >
@@ -153,12 +152,12 @@ export function NewMemberGuide({
             />
           ) : (
             <View style={styles.photoEmpty}>
-              <User color={GUIDE.green} size={PHOTO / 2} />
+              <User color={g.green} size={PHOTO / 2} />
             </View>
           )}
           {photoBusy ? (
             <View style={styles.photoBusy}>
-              <ActivityIndicator color={GUIDE.white} />
+              <ActivityIndicator color={g.white} />
             </View>
           ) : null}
           <View
@@ -168,9 +167,9 @@ export function NewMemberGuide({
             }
           >
             {avatarUrl ? (
-              <Edit2 color={GUIDE.white} size={16} weight="bold" />
+              <Edit2 color={g.white} size={16} weight="bold" />
             ) : (
-              <Plus color={GUIDE.white} size={16} weight="bold" />
+              <Plus color={g.white} size={16} weight="bold" />
             )}
           </View>
         </Pressable>
@@ -192,17 +191,17 @@ export function NewMemberGuide({
             }}
             onFocus={() => setFocused(true)}
             placeholder={tc("The name people see in the app")}
-            placeholderTextColor={GUIDE.ink3}
+            placeholderTextColor={g.ink3}
             returnKeyType="done"
             // The box's own edge shows focus; the browser's ring stays off (as GuideSearch).
             style={[
               styles.input,
               {
                 borderColor: nameError
-                  ? GUIDE.red
+                  ? g.red
                   : focused || name.length > 0
-                    ? GUIDE.greenText
-                    : GUIDE.line,
+                    ? g.greenText
+                    : g.line,
               },
               { outlineStyle: "none" } as never,
             ]}
@@ -210,7 +209,7 @@ export function NewMemberGuide({
           />
           <GText
             accessibilityRole={nameError ? "alert" : undefined}
-            color={nameError ? GUIDE.red : GUIDE.ink3}
+            color={nameError ? g.red : g.ink3}
             size={12}
           >
             {hint}
@@ -220,7 +219,7 @@ export function NewMemberGuide({
           <GText bold size={16}>
             {tc("Payout method")}
           </GText>
-          <GText color={GUIDE.ink3} size={12}>
+          <GText color={g.ink3} size={12}>
             {tc("Optional")}
           </GText>
         </View>
@@ -236,19 +235,19 @@ export function NewMemberGuide({
           testID="new-member-payout"
         >
           <View style={styles.payoutIcon}>
-            <Wallet color={GUIDE.green} size={24} />
+            <Wallet color={g.green} size={24} />
           </View>
           <View style={styles.payoutWords}>
             <GText bold size={16}>
               {tc("Add a payout method")}
             </GText>
-            <GText color={GUIDE.ink2} size={12}>
+            <GText color={g.ink2} size={12}>
               {tc("PromptPay or bank account")}
             </GText>
           </View>
-          <ChevronRight color={GUIDE.ink3} size={20} />
+          <ChevronRight color={g.ink3} size={20} />
         </Pressable>
-        <GText color={GUIDE.ink3} size={12} style={styles.later}>
+        <GText color={g.ink3} size={12} style={styles.later}>
           {tc("You can add a payout method now or when you first withdraw.")}
         </GText>
         <GuideButton
@@ -263,97 +262,98 @@ export function NewMemberGuide({
   );
 }
 
-const styles = StyleSheet.create({
-  badge: {
-    alignItems: "center",
-    backgroundColor: GUIDE.button,
-    borderColor: GUIDE.white,
-    borderRadius: GUIDE_ROUND,
-    borderWidth: 2,
-    bottom: -2,
-    height: 32,
-    justifyContent: "center",
-    position: "absolute",
-    right: -2,
-    width: 32,
-  },
-  centre: {
-    alignSelf: "center",
-    textAlign: "center",
-  },
-  field: {
-    gap: 8,
-    marginTop: 24,
-  },
-  input: {
-    backgroundColor: GUIDE.white,
-    borderRadius: 12,
-    borderWidth: 1,
-    color: GUIDE.ink,
-    fontSize: 16,
-    height: 52,
-    paddingHorizontal: 16,
-  },
-  later: { marginTop: 8 },
-  link: { alignItems: "center", justifyContent: "center", minHeight: 44 },
-  page: { paddingHorizontal: GUIDE_EDGE },
-  payout: {
-    alignItems: "center",
-    backgroundColor: GUIDE.white,
-    borderColor: GUIDE.line,
-    borderRadius: 16,
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: 12,
-    marginTop: 8,
-    minHeight: 64,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-  },
-  payoutIcon: {
-    alignItems: "center",
-    backgroundColor: GUIDE.tint,
-    borderRadius: 12,
-    height: 44,
-    justifyContent: "center",
-    width: 44,
-  },
-  payoutWords: { flex: 1 },
-  photo: { alignSelf: "center", height: PHOTO, marginTop: 24, width: PHOTO },
-  photoBusy: {
-    alignItems: "center",
-    backgroundColor: GUIDE.dim,
-    borderRadius: GUIDE_ROUND,
-    bottom: 0,
-    justifyContent: "center",
-    left: 0,
-    position: "absolute",
-    right: 0,
-    top: 0,
-  },
-  photoEmpty: {
-    alignItems: "center",
-    backgroundColor: GUIDE.tint,
-    borderRadius: GUIDE_ROUND,
-    height: PHOTO,
-    justifyContent: "center",
-    width: PHOTO,
-  },
-  pressed: { backgroundColor: GUIDE.surface },
-  root: { backgroundColor: GUIDE.white, flex: 1 },
-  sectionHead: {
-    alignItems: "baseline",
-    flexDirection: "row",
-    gap: 8,
-    marginTop: 24,
-  },
-  start: { marginTop: 24 },
-  subtitle: { marginTop: 4 },
-  topBar: {
-    alignItems: "flex-end",
-    height: 44,
-    justifyContent: "center",
-    marginBottom: 8,
-  },
-  underline: { textDecorationLine: "underline" },
-});
+const createStyles = (g: GuidePalette) =>
+  StyleSheet.create({
+    badge: {
+      alignItems: "center",
+      backgroundColor: g.button,
+      borderColor: g.card,
+      borderRadius: GUIDE_ROUND,
+      borderWidth: 2,
+      bottom: -2,
+      height: 32,
+      justifyContent: "center",
+      position: "absolute",
+      right: -2,
+      width: 32,
+    },
+    centre: {
+      alignSelf: "center",
+      textAlign: "center",
+    },
+    field: {
+      gap: 8,
+      marginTop: 24,
+    },
+    input: {
+      backgroundColor: g.card,
+      borderRadius: 12,
+      borderWidth: 1,
+      color: g.ink,
+      fontSize: 16,
+      height: 52,
+      paddingHorizontal: 16,
+    },
+    later: { marginTop: 8 },
+    link: { alignItems: "center", justifyContent: "center", minHeight: 44 },
+    page: { paddingHorizontal: GUIDE_EDGE },
+    payout: {
+      alignItems: "center",
+      backgroundColor: g.card,
+      borderColor: g.line,
+      borderRadius: 16,
+      borderWidth: 1,
+      flexDirection: "row",
+      gap: 12,
+      marginTop: 8,
+      minHeight: 64,
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+    },
+    payoutIcon: {
+      alignItems: "center",
+      backgroundColor: g.tint,
+      borderRadius: 12,
+      height: 44,
+      justifyContent: "center",
+      width: 44,
+    },
+    payoutWords: { flex: 1 },
+    photo: { alignSelf: "center", height: PHOTO, marginTop: 24, width: PHOTO },
+    photoBusy: {
+      alignItems: "center",
+      backgroundColor: g.dim,
+      borderRadius: GUIDE_ROUND,
+      bottom: 0,
+      justifyContent: "center",
+      left: 0,
+      position: "absolute",
+      right: 0,
+      top: 0,
+    },
+    photoEmpty: {
+      alignItems: "center",
+      backgroundColor: g.tint,
+      borderRadius: GUIDE_ROUND,
+      height: PHOTO,
+      justifyContent: "center",
+      width: PHOTO,
+    },
+    pressed: { backgroundColor: g.surface },
+    root: { backgroundColor: g.page, flex: 1 },
+    sectionHead: {
+      alignItems: "baseline",
+      flexDirection: "row",
+      gap: 8,
+      marginTop: 24,
+    },
+    start: { marginTop: 24 },
+    subtitle: { marginTop: 4 },
+    topBar: {
+      alignItems: "flex-end",
+      height: 44,
+      justifyContent: "center",
+      marginBottom: 8,
+    },
+    underline: { textDecorationLine: "underline" },
+  });

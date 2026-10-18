@@ -7,9 +7,10 @@ import { GuideSearch } from "@mobile/design/guide/GuideBlocks";
 import { GuideEmptyState, GuideRoundButton, GuideTextLink } from "@mobile/design/guide/GuideControls";
 import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
+import { GUIDE_ROUND, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { useActiveLocale, useCopy } from "@mobile/i18n/useCopy";
 import { ChevronLeft, ChevronRight, MessageCircle, ReceiptText } from "@mobile/theme/icons";
+import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 
 import {
   MissingCard,
@@ -71,6 +72,8 @@ function useGuideLocale(): Locale {
  * from the server, filtered and paged there.
  */
 export function MissingClaimsGuide(props: MissingClaimsGuideProps) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const insets = useSafeAreaInsets();
   const locale = useGuideLocale();
@@ -85,7 +88,7 @@ export function MissingClaimsGuide(props: MissingClaimsGuideProps) {
       onSection={props.onSection}
       refreshControl={
         props.onRefresh ? (
-          <RefreshControl onRefresh={props.onRefresh} progressViewOffset={insets.top} refreshing={props.refreshing ?? false} style={{ zIndex: 1 }} tintColor={GUIDE.greenText} />
+          <RefreshControl onRefresh={props.onRefresh} progressViewOffset={insets.top} refreshing={props.refreshing ?? false} style={{ zIndex: 1 }} tintColor={g.greenText} />
         ) : undefined
       }
       section="review"
@@ -113,7 +116,7 @@ export function MissingClaimsGuide(props: MissingClaimsGuideProps) {
                   onPress={() => props.onFilter(option.value)}
                   style={[styles.chip, on ? styles.chipOn : null]}
                 >
-                  <GText bold={on} color={on ? GUIDE.green : GUIDE.ink} size={14}>
+                  <GText bold={on} color={on ? g.green : g.ink} size={14}>
                     {tc(option.label)}
                   </GText>
                 </Pressable>
@@ -129,9 +132,11 @@ export function MissingClaimsGuide(props: MissingClaimsGuideProps) {
 }
 
 function ClaimList({ locale, onOpen, props }: { locale: Locale; onOpen(id: string): void; props: MissingClaimsGuideProps }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   if (props.status === "loading") {
-    return <ActivityIndicator accessibilityLabel={tc("Loading missing conversions")} color={GUIDE.greenText} style={styles.state} />;
+    return <ActivityIndicator accessibilityLabel={tc("Loading missing conversions")} color={g.greenText} style={styles.state} />;
   }
   if (props.status === "error") {
     return (
@@ -139,7 +144,7 @@ function ClaimList({ locale, onOpen, props }: { locale: Locale; onOpen(id: strin
         <GText bold size={16} style={missingStyles.center}>
           {tc("We could not load missing conversions")}
         </GText>
-        <GText color={GUIDE.ink2} size={14} style={missingStyles.center}>
+        <GText color={g.ink2} size={14} style={missingStyles.center}>
           {props.errorMessage}
         </GText>
         <GuideTextLink label={tc("Try again")} onPress={props.onRetry} />
@@ -152,7 +157,7 @@ function ClaimList({ locale, onOpen, props }: { locale: Locale; onOpen(id: strin
         <GText bold size={16} style={missingStyles.center}>
           {tc("No claims match")}
         </GText>
-        <GText color={GUIDE.ink2} size={14} style={missingStyles.center}>
+        <GText color={g.ink2} size={14} style={missingStyles.center}>
           {tc("Try a different word or status.")}
         </GText>
         <GuideTextLink label={tc("Clear filters")} onPress={props.onClearFilters} />
@@ -162,7 +167,7 @@ function ClaimList({ locale, onOpen, props }: { locale: Locale; onOpen(id: strin
   return (
     <View style={styles.list}>
       {props.claims.map((claim, index) => {
-        const status = missingStatus(claim.status);
+        const status = missingStatus(claim.status, g);
         const shop = claim.merchantName || tc("Shop");
         return (
           <Pressable
@@ -178,21 +183,21 @@ function ClaimList({ locale, onOpen, props }: { locale: Locale; onOpen(id: strin
               <GText numberOfLines={1} size={16}>
                 {shop}
               </GText>
-              <GText color={GUIDE.ink3} numberOfLines={1} size={12}>
+              <GText color={g.ink3} numberOfLines={1} size={12}>
                 {missingRowLine(claim, locale)}
               </GText>
               <GText color={status.color} size={12}>
                 {tc(status.word)}
               </GText>
             </View>
-            <ChevronRight color={GUIDE.ink3} size={16} />
+            <ChevronRight color={g.ink3} size={16} />
           </Pressable>
         );
       })}
       {props.pageCount > 1 ? (
         <View style={styles.pager}>
           <GuideRoundButton accessibilityLabel={tc("Previous page")} icon={ChevronLeft} onPress={() => props.onPage(Math.max(1, props.page - 1))} />
-          <GText color={GUIDE.ink2} size={14}>
+          <GText color={g.ink2} size={14}>
             {tc("Page {page} of {pageCount} · {total} claims", { page: props.page, pageCount: props.pageCount, total: props.total })}
           </GText>
           <GuideRoundButton
@@ -217,8 +222,10 @@ function DetailsSheet({
   onChat(claimId: string): void;
   onClose(): void;
 }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
-  const status = missingStatus(claim.status);
+  const status = missingStatus(claim.status, g);
   return (
     <GuideSheet centerTitle onClose={onClose} testID="missing-guide-details" title={tc("Claim details")} visible>
       <View style={styles.detailsHead}>
@@ -236,7 +243,7 @@ function DetailsSheet({
         </GText>
       </View>
       <MissingCard>
-        <MissingSteps steps={missingClaimSteps(claim, locale)} />
+        <MissingSteps steps={missingClaimSteps(claim, locale, undefined, g)} />
       </MissingCard>
       <View style={styles.detailsLines}>
         <MissingCard compact>
@@ -258,7 +265,7 @@ function DetailsSheet({
         style={({ pressed }) => [styles.chat, pressed ? styles.pressed : null]}
         testID="missing-guide-chat"
       >
-        <MessageCircle color={GUIDE.ink} size={20} weight="fill" />
+        <MessageCircle color={g.ink} size={20} weight="fill" />
         <GText bold size={14}>
           {tc("Chat with us about this claim")}
         </GText>
@@ -267,39 +274,40 @@ function DetailsSheet({
   );
 }
 
-const styles = StyleSheet.create({
-  chat: {
-    alignItems: "center",
-    backgroundColor: GUIDE.white,
-    borderColor: GUIDE.line,
-    borderRadius: GUIDE_ROUND,
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: 8,
-    height: 52,
-    justifyContent: "center",
-  },
-  chip: {
-    alignItems: "center",
-    backgroundColor: GUIDE.white,
-    borderColor: GUIDE.line,
-    borderRadius: GUIDE_ROUND,
-    borderWidth: 1,
-    height: 36,
-    justifyContent: "center",
-    paddingHorizontal: 14,
-  },
-  chipOn: { backgroundColor: GUIDE.tint, borderColor: GUIDE.tint },
-  chips: { gap: 8 },
-  chipsRow: { flexGrow: 0, marginTop: 12 },
-  detailsHead: { alignItems: "center", flexDirection: "row", gap: 12 },
-  detailsLines: { marginTop: -4 },
-  empty: { paddingTop: 64 },
-  list: { marginTop: 16 },
-  pager: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", marginTop: 16 },
-  pressed: { backgroundColor: GUIDE.surface },
-  row: { alignItems: "center", flexDirection: "row", gap: 12, paddingVertical: 12 },
-  rowLine: { borderBottomColor: GUIDE.line, borderBottomWidth: 1 },
-  search: { marginTop: 24 },
-  state: { alignItems: "center", gap: 8, paddingVertical: 48 },
-});
+const createStyles = (g: GuidePalette) =>
+  StyleSheet.create({
+    chat: {
+      alignItems: "center",
+      backgroundColor: g.card,
+      borderColor: g.line,
+      borderRadius: GUIDE_ROUND,
+      borderWidth: 1,
+      flexDirection: "row",
+      gap: 8,
+      height: 52,
+      justifyContent: "center",
+    },
+    chip: {
+      alignItems: "center",
+      backgroundColor: g.card,
+      borderColor: g.line,
+      borderRadius: GUIDE_ROUND,
+      borderWidth: 1,
+      height: 36,
+      justifyContent: "center",
+      paddingHorizontal: 14,
+    },
+    chipOn: { backgroundColor: g.tint, borderColor: g.tint },
+    chips: { gap: 8 },
+    chipsRow: { flexGrow: 0, marginTop: 12 },
+    detailsHead: { alignItems: "center", flexDirection: "row", gap: 12 },
+    detailsLines: { marginTop: -4 },
+    empty: { paddingTop: 64 },
+    list: { marginTop: 16 },
+    pager: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", marginTop: 16 },
+    pressed: { backgroundColor: g.surface },
+    row: { alignItems: "center", flexDirection: "row", gap: 12, paddingVertical: 12 },
+    rowLine: { borderBottomColor: g.line, borderBottomWidth: 1 },
+    search: { marginTop: 24 },
+    state: { alignItems: "center", gap: 8, paddingVertical: 48 },
+  });

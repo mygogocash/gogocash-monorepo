@@ -7,7 +7,7 @@ import { GuideCopyPill } from "@mobile/design/guide/GuideBlocks";
 import { GuideButton, GuideRoundButton } from "@mobile/design/guide/GuideControls";
 import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE, GUIDE_EDGE, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
+import { GUIDE_EDGE, GUIDE_ROUND, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { useActiveLocale, useCopy } from "@mobile/i18n/useCopy";
 import { withdrawCopy } from "@mobile/screens/customerMoneyAction/moneyActionCopy";
 import { MethodMark, useMethodWords } from "@mobile/screens/guide/method/MethodMark";
@@ -34,6 +34,7 @@ import {
 } from "@mobile/theme/icons";
 import type { PayoutMethod } from "@mobile/withdraw/payoutMethodModel";
 import type { WithdrawAmountProblem } from "@mobile/withdraw/withdrawAmountProblem";
+import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 
 import { WITHDRAW_QUICK_AMOUNTS, cutThb, withdrawAmountInput, withdrawGuideMethods, type WithdrawGuideReceipt } from "./withdrawGuideModel";
 
@@ -96,6 +97,7 @@ export function WithdrawGuide(props: WithdrawGuideProps) {
 }
 
 function TopBar({ left, right, title }: { left?: ReactNode; right?: ReactNode; title?: string }) {
+  const styles = useGuideStyles(createStyles);
   return (
     <View style={styles.topBar}>
       <View style={styles.side}>{left}</View>
@@ -110,17 +112,20 @@ function TopBar({ left, right, title }: { left?: ReactNode; right?: ReactNode; t
 }
 
 function BottomBar({ children }: { children: ReactNode }) {
+  const styles = useGuideStyles(createStyles);
   const insets = useSafeAreaInsets();
   return <View style={[styles.bottomBar, { paddingBottom: insets.bottom + 12 }]}>{children}</View>;
 }
 
 function Amount({ value }: { value: number }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   return (
     <View style={styles.amountRow}>
       <GText bold size={28}>
         {cutThb(value)}
       </GText>
-      <GText bold color={GUIDE.ink2} size={16} style={styles.amountUnit}>
+      <GText bold color={g.ink2} size={16} style={styles.amountUnit}>
         THB
       </GText>
     </View>
@@ -128,9 +133,11 @@ function Amount({ value }: { value: number }) {
 }
 
 function Line({ label, children }: { label: string; children: ReactNode }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   return (
     <View style={styles.line}>
-      <GText color={GUIDE.ink2} size={14}>
+      <GText color={g.ink2} size={14}>
         {label}
       </GText>
       <View style={styles.lineEnd}>{children}</View>
@@ -164,11 +171,13 @@ function MoneyLines({ amount, fee, myCashback }: { amount: number; fee: number; 
 }
 
 function Errors({ errors }: { errors: readonly string[] }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   if (errors.length === 0) return null;
   return (
     <View accessibilityRole="alert" style={styles.errors}>
       {errors.map((message) => (
-        <GText color={GUIDE.red} key={message} size={14}>
+        <GText color={g.red} key={message} size={14}>
           {message}
         </GText>
       ))}
@@ -187,6 +196,8 @@ function amountNumber(amount: string): number {
 }
 
 function WithdrawFill({ props }: { props: WithdrawGuideProps }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const insets = useSafeAreaInsets();
   const words = useMethodWords();
@@ -223,7 +234,7 @@ function WithdrawFill({ props }: { props: WithdrawGuideProps }) {
         />
         <AmountBox props={props} />
         <View style={[styles.group, styles.accountGroup]}>
-          <GText color={GUIDE.ink2} size={14}>
+          <GText color={g.ink2} size={14}>
             {tc("Withdraw to account")}
           </GText>
           <View style={styles.dropdownWrap}>
@@ -241,12 +252,12 @@ function WithdrawFill({ props }: { props: WithdrawGuideProps }) {
                   {selected ? words(selected).name : tc("Choose a payout method")}
                 </GText>
                 {selected ? (
-                  <GText color={GUIDE.ink3} numberOfLines={1} size={12}>
+                  <GText color={g.ink3} numberOfLines={1} size={12}>
                     {selected.type === "promptpay" ? words(selected).masked : tc("To account {account}", { account: words(selected).masked })}
                   </GText>
                 ) : null}
               </View>
-              {menuOpen ? <ChevronUp color={GUIDE.ink2} size={20} /> : <ChevronDown color={GUIDE.ink2} size={20} />}
+              {menuOpen ? <ChevronUp color={g.ink2} size={20} /> : <ChevronDown color={g.ink2} size={20} />}
             </Pressable>
             {menuOpen ? (
               // RN's Role list has no "listbox"; react-native-web passes it straight to the DOM.
@@ -271,11 +282,11 @@ function WithdrawFill({ props }: { props: WithdrawGuideProps }) {
                         <GText numberOfLines={1} size={16}>
                           {w.name}
                         </GText>
-                        <GText color={GUIDE.ink3} numberOfLines={1} size={12}>
+                        <GText color={g.ink3} numberOfLines={1} size={12}>
                           {method.type === "promptpay" ? w.masked : tc("To account {account}", { account: w.masked })}
                         </GText>
                       </View>
-                      {picked ? <Check color={GUIDE.green} size={20} /> : <View style={styles.tickSpace} />}
+                      {picked ? <Check color={g.green} size={20} /> : <View style={styles.tickSpace} />}
                     </Pressable>
                   );
                 })}
@@ -288,8 +299,8 @@ function WithdrawFill({ props }: { props: WithdrawGuideProps }) {
                   }}
                   style={[styles.menuAction, styles.menuLine]}
                 >
-                  <Plus color={GUIDE.greenText} size={20} />
-                  <GText color={GUIDE.greenText} size={16}>
+                  <Plus color={g.greenText} size={20} />
+                  <GText color={g.greenText} size={16}>
                     {tc("Add a withdrawal method")}
                   </GText>
                 </Pressable>
@@ -302,8 +313,8 @@ function WithdrawFill({ props }: { props: WithdrawGuideProps }) {
                   }}
                   style={styles.menuAction}
                 >
-                  <PencilLine color={GUIDE.ink2} size={20} />
-                  <GText color={GUIDE.ink2} size={16}>
+                  <PencilLine color={g.ink2} size={20} />
+                  <GText color={g.ink2} size={16}>
                     {tc(withdrawCopy.manageMethod)}
                   </GText>
                 </Pressable>
@@ -323,7 +334,7 @@ function WithdrawFill({ props }: { props: WithdrawGuideProps }) {
       {checkOpen ? (
         <GuideSheet onClose={closeCheck} testID="withdraw-guide-check" title={tc("Confirm your withdrawal")} visible>
           <View style={styles.checkHero}>
-            <GText color={GUIDE.ink2} size={14}>
+            <GText color={g.ink2} size={14}>
               {tc(withdrawCopy.receiveLabel)}
             </GText>
             <Amount value={props.receive ?? 0} />
@@ -347,8 +358,8 @@ function WithdrawFill({ props }: { props: WithdrawGuideProps }) {
             ) : null}
           </View>
           <View style={styles.note}>
-            <ShieldCheck color={GUIDE.ink3} size={16} />
-            <GText color={GUIDE.ink2} size={12} style={styles.noteWords}>
+            <ShieldCheck color={g.ink3} size={16} />
+            <GText color={g.ink2} size={12} style={styles.noteWords}>
               {tc("Our accountant checks every request, then pays into your account within 3 business days")}
             </GText>
           </View>
@@ -356,7 +367,7 @@ function WithdrawFill({ props }: { props: WithdrawGuideProps }) {
           <View>
             <GuideButton label={tc("Confirm and withdraw")} loading={props.withdrawing} onPress={props.onConfirm} testID="withdraw-guide-confirm" />
             <Pressable accessibilityLabel={tc("Edit")} accessibilityRole="button" disabled={props.withdrawing} onPress={closeCheck} style={styles.textButton}>
-              <GText color={GUIDE.ink2} size={14} style={styles.underline}>
+              <GText color={g.ink2} size={14} style={styles.underline}>
                 {tc("Edit")}
               </GText>
             </Pressable>
@@ -369,13 +380,15 @@ function WithdrawFill({ props }: { props: WithdrawGuideProps }) {
 }
 
 function AmountBox({ props }: { props: WithdrawGuideProps }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const problem = props.amountProblem;
   // The box is as wide as its number, so "THB" sits right after it (as drawn).
   const [numberWidth, setNumberWidth] = useState(0);
   return (
     <View style={styles.amountBlock}>
-      <GText color={GUIDE.ink2} size={14} style={styles.center}>
+      <GText color={g.ink2} size={14} style={styles.center}>
         {tc("Amount")}
       </GText>
       <View style={styles.amountRow}>
@@ -396,22 +409,22 @@ function AmountBox({ props }: { props: WithdrawGuideProps }) {
           keyboardType="decimal-pad"
           onChangeText={props.onChangeAmount}
           placeholder="0.00"
-          placeholderTextColor={GUIDE.ink3}
+          placeholderTextColor={g.ink3}
           style={[styles.amountInput, { outlineStyle: "none", width: Math.ceil(numberWidth) + 8 } as never]}
           testID="withdraw-guide-amount"
           textRole="guide"
           value={props.amount}
         />
-        <GText bold color={GUIDE.ink2} size={16} style={styles.amountUnitBig}>
+        <GText bold color={g.ink2} size={16} style={styles.amountUnitBig}>
           THB
         </GText>
       </View>
       <View style={styles.amountBar} />
-      <GText color={GUIDE.ink3} size={12} style={styles.center}>
+      <GText color={g.ink3} size={12} style={styles.center}>
         {tc("Withdrawable {amount}", { amount: props.available === null ? "—" : `฿${cutThb(props.available)}` })}
       </GText>
       {problem ? (
-        <GText color={GUIDE.red} size={12} style={styles.center} testID="withdraw-guide-amount-problem">
+        <GText color={g.red} size={12} style={styles.center} testID="withdraw-guide-amount-problem">
           {problem.kind === "above_balance"
             ? tc("Only {amount} THB can be withdrawn", { amount: cutThb(problem.available) })
             : tc("Minimum withdrawal {amount} THB", { amount: cutThb(problem.minimum) })}
@@ -432,10 +445,12 @@ function AmountBox({ props }: { props: WithdrawGuideProps }) {
 }
 
 function Chip({ label, onPress, selected }: { label: string; onPress: () => void; selected: boolean }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   return (
     <Pressable accessibilityLabel={label} accessibilityRole="button" aria-selected={selected} onPress={onPress} style={styles.chipHit}>
       <View style={[styles.chip, selected ? styles.chipOn : null]}>
-        <GText bold={selected} color={selected ? GUIDE.green : GUIDE.ink} size={14}>
+        <GText bold={selected} color={selected ? g.green : g.ink} size={14}>
           {label}
         </GText>
       </View>
@@ -444,28 +459,30 @@ function Chip({ label, onPress, selected }: { label: string; onPress: () => void
 }
 
 function CouponBox({ onOpen, open, props }: { onOpen: () => void; open: boolean; props: WithdrawGuideProps }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const coupon = props.coupon;
   return (
     <View style={styles.couponCard}>
       <Pressable accessibilityLabel={tc(withdrawCopy.couponLabel)} accessibilityRole="button" aria-expanded={open} onPress={onOpen} style={styles.couponHead}>
         <View style={[styles.mark, styles.disc]}>
-          <BadgePercent color={GUIDE.green} size={20} />
+          <BadgePercent color={g.green} size={20} />
         </View>
         <View style={styles.fieldWords}>
           <View style={styles.couponTitle}>
             <GText size={16}>{tc(withdrawCopy.couponLabel)}</GText>
             <View style={styles.tag}>
-              <GText color={GUIDE.ink2} size={12}>
+              <GText color={g.ink2} size={12}>
                 {tc("Optional")}
               </GText>
             </View>
           </View>
-          <GText color={GUIDE.ink3} size={12}>
+          <GText color={g.ink3} size={12}>
             {tc("Use a code to lower the withdrawal fee")}
           </GText>
         </View>
-        {open ? <ChevronUp color={GUIDE.ink2} size={20} /> : <Plus color={GUIDE.ink2} size={20} />}
+        {open ? <ChevronUp color={g.ink2} size={20} /> : <Plus color={g.ink2} size={20} />}
       </Pressable>
       {open ? (
         <View style={styles.couponBody}>
@@ -475,12 +492,12 @@ function CouponBox({ onOpen, open, props }: { onOpen: () => void; open: boolean;
                 <GText bold size={16}>
                   {coupon.applied}
                 </GText>
-                <GText color={GUIDE.greenText} size={12}>
+                <GText color={g.greenText} size={12}>
                   {tc("Coupon saves {amount} THB", { amount: cutThb(coupon.discount) })}
                 </GText>
               </View>
               <Pressable accessibilityLabel={tc("Remove coupon")} accessibilityRole="button" onPress={coupon.onRemove} style={styles.iconButton}>
-                <X color={GUIDE.ink2} size={20} />
+                <X color={g.ink2} size={20} />
               </Pressable>
             </View>
           ) : (
@@ -491,7 +508,7 @@ function CouponBox({ onOpen, open, props }: { onOpen: () => void; open: boolean;
                   autoCapitalize="characters"
                   onChangeText={coupon.onChange}
                   placeholder={tc(withdrawCopy.couponPlaceholder)}
-                  placeholderTextColor={GUIDE.ink3}
+                  placeholderTextColor={g.ink3}
                   style={[styles.couponInput, { outlineStyle: "none" } as never]}
                   value={coupon.input}
                 />
@@ -500,7 +517,7 @@ function CouponBox({ onOpen, open, props }: { onOpen: () => void; open: boolean;
             </View>
           )}
           {coupon.error ? (
-            <GText color={GUIDE.red} size={12}>
+            <GText color={g.red} size={12}>
               {coupon.error}
             </GText>
           ) : null}
@@ -511,14 +528,16 @@ function CouponBox({ onOpen, open, props }: { onOpen: () => void; open: boolean;
 }
 
 function Rule({ icon: Icon, sub, title }: { icon: IconComponent; sub: string; title: string }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   return (
     <View style={styles.rule}>
-      <View style={[styles.mark, styles.disc, { backgroundColor: GUIDE.surface }]}>
-        <Icon color={GUIDE.ink2} size={20} />
+      <View style={[styles.mark, styles.disc, { backgroundColor: g.surface }]}>
+        <Icon color={g.ink2} size={20} />
       </View>
       <View style={styles.fieldWords}>
         <GText size={16}>{title}</GText>
-        <GText color={GUIDE.ink3} size={12}>
+        <GText color={g.ink3} size={12}>
           {sub}
         </GText>
       </View>
@@ -527,6 +546,7 @@ function Rule({ icon: Icon, sub, title }: { icon: IconComponent; sub: string; ti
 }
 
 function RulesSheet({ onClose, props }: { onClose: () => void; props: WithdrawGuideProps }) {
+  const styles = useGuideStyles(createStyles);
   const tc = useCopy();
   return (
     <GuideSheet gap={8} onClose={onClose} testID="withdraw-guide-rules" title={tc("Withdrawal rules")} visible>
@@ -548,23 +568,25 @@ function RulesSheet({ onClose, props }: { onClose: () => void; props: WithdrawGu
 }
 
 function Step({ done, last = false, sub, title }: { done: boolean; last?: boolean; sub: string; title: string }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   return (
     <View style={styles.step}>
       <View style={styles.stepRail}>
         {done ? (
           <View style={[styles.stepDot, styles.stepDone]}>
-            <Check color={GUIDE.white} size={14} />
+            <Check color={g.white} size={14} />
           </View>
         ) : (
           <View style={[styles.stepDot, styles.stepNext]} />
         )}
-        {last ? null : <View style={[styles.stepLine, { backgroundColor: done ? GUIDE.green : GUIDE.line }]} />}
+        {last ? null : <View style={[styles.stepLine, { backgroundColor: done ? g.green : g.line }]} />}
       </View>
       <View style={[styles.stepWords, last ? null : styles.stepGap]}>
-        <GText bold={done} color={done ? GUIDE.ink : GUIDE.ink2} size={14}>
+        <GText bold={done} color={done ? g.ink : g.ink2} size={14}>
           {title}
         </GText>
-        <GText color={GUIDE.ink3} size={12}>
+        <GText color={g.ink3} size={12}>
           {sub}
         </GText>
       </View>
@@ -573,6 +595,8 @@ function Step({ done, last = false, sub, title }: { done: boolean; last?: boolea
 }
 
 function WithdrawSent({ props, receipt }: { props: WithdrawGuideProps; receipt: WithdrawGuideReceipt }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const locale = useActiveLocale();
   const insets = useSafeAreaInsets();
@@ -585,13 +609,13 @@ function WithdrawSent({ props, receipt }: { props: WithdrawGuideProps; receipt: 
         <TopBar right={<GuideRoundButton accessibilityLabel={tc("Close")} icon={X} onPress={props.onBackToWallet} />} />
         <View style={styles.sentHero}>
           <View style={styles.sentDisc}>
-            <CheckCircle color={GUIDE.green} size={48} />
+            <CheckCircle color={g.green} size={48} />
           </View>
           <GText accessibilityRole="header" bold size={22} style={styles.center}>
             {tc("Withdrawal requested")}
           </GText>
           <Amount value={receipt.receive ?? receipt.amount} />
-          <GText color={GUIDE.ink2} size={14} style={styles.center}>
+          <GText color={g.ink2} size={14} style={styles.center}>
             {tc("To {account}", { account: words(receipt.method).place })}
           </GText>
         </View>
@@ -620,7 +644,7 @@ function WithdrawSent({ props, receipt }: { props: WithdrawGuideProps; receipt: 
       <BottomBar>
         <GuideButton label={tc("Back to my wallet")} onPress={props.onBackToWallet} />
         <Pressable accessibilityLabel={tc("View withdrawal history")} accessibilityRole="button" onPress={props.onHistory} style={styles.textButton}>
-          <GText color={GUIDE.ink2} size={14} style={styles.underline}>
+          <GText color={g.ink2} size={14} style={styles.underline}>
             {tc("View withdrawal history")}
           </GText>
         </Pressable>
@@ -629,72 +653,73 @@ function WithdrawSent({ props, receipt }: { props: WithdrawGuideProps; receipt: 
   );
 }
 
-const styles = StyleSheet.create({
-  accountGroup: { position: "relative", zIndex: 3 },
-  amountBar: { backgroundColor: GUIDE.green, borderRadius: 2, height: 2, marginBottom: 12, marginTop: 8 },
-  amountBlock: { marginTop: 24 },
-  amountInput: { color: GUIDE.ink, fontSize: 44, fontWeight: "700", lineHeight: 52, maxWidth: 280, minWidth: 48, padding: 0, textAlign: "center" },
-  amountTwin: { left: 0, opacity: 0, position: "absolute", top: 0 },
-  amountRow: { alignItems: "flex-end", flexDirection: "row", gap: 6, justifyContent: "center" },
-  amountUnit: { paddingBottom: 3 },
-  amountUnitBig: { paddingBottom: 6 },
-  applyButton: { height: 44 },
-  bottomBar: { backgroundColor: GUIDE.white, borderTopColor: GUIDE.line, borderTopWidth: 1, gap: 4, paddingHorizontal: GUIDE_EDGE, paddingTop: 12 },
-  card: { borderColor: GUIDE.line, borderRadius: 16, borderWidth: 1, gap: 12, padding: 16 },
-  center: { textAlign: "center" },
-  checkHero: { alignItems: "center", gap: 4 },
-  chip: { alignItems: "center", backgroundColor: GUIDE.white, borderColor: GUIDE.line, borderRadius: GUIDE_ROUND, borderWidth: 1, height: 36, justifyContent: "center", paddingHorizontal: 14 },
-  chipHit: { height: 44, justifyContent: "center" },
-  chipOn: { backgroundColor: GUIDE.tint, borderColor: GUIDE.tint },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8, justifyContent: "center", marginTop: 4 },
-  couponApplied: { alignItems: "center", flexDirection: "row", gap: 8 },
-  couponBody: { gap: 8, paddingBottom: 12, paddingHorizontal: 16 },
-  couponCard: { borderColor: GUIDE.line, borderRadius: 16, borderWidth: 1, marginTop: 24 },
-  couponHead: { alignItems: "center", flexDirection: "row", gap: 12, minHeight: 64, paddingHorizontal: 16, paddingVertical: 8 },
-  couponInput: { color: GUIDE.ink, fontSize: 16, height: 42, paddingHorizontal: 16 },
-  couponInputBox: { borderColor: GUIDE.line, borderRadius: 12, borderWidth: 1, flex: 1, justifyContent: "center" },
-  couponRow: { alignItems: "center", flexDirection: "row", gap: 8 },
-  couponTitle: { alignItems: "center", flexDirection: "row", gap: 8 },
-  disc: { backgroundColor: GUIDE.tint, borderRadius: GUIDE_ROUND, height: 40, width: 40 },
-  divider: { backgroundColor: GUIDE.line, height: 1 },
-  dropdownWrap: { position: "relative", zIndex: 2 },
-  errors: { backgroundColor: GUIDE.redBg, borderRadius: 12, gap: 4, marginTop: 16, padding: 12 },
-  field: { alignItems: "center", backgroundColor: GUIDE.white, borderColor: GUIDE.line, borderRadius: 16, borderWidth: 1, flexDirection: "row", gap: 12, minHeight: 64, paddingHorizontal: 16, paddingVertical: 8 },
-  fieldOpen: { borderColor: GUIDE.green, borderWidth: 2, paddingHorizontal: 15, paddingVertical: 7 },
-  fieldWords: { flex: 1, gap: 2, minWidth: 0 },
-  group: { gap: 8, marginTop: 32 },
-  iconButton: { alignItems: "center", height: 44, justifyContent: "center", width: 44 },
-  line: { alignItems: "center", flexDirection: "row", gap: 8, justifyContent: "space-between", minHeight: 24 },
-  lineEnd: { alignItems: "center", flexDirection: "row", flexShrink: 1, gap: 8, justifyContent: "flex-end" },
-  mark: { alignItems: "center", flexShrink: 0, justifyContent: "center" },
-  menu: { backgroundColor: GUIDE.white, borderColor: GUIDE.line, borderRadius: 16, borderWidth: 1, left: 0, overflow: "hidden", position: "absolute", right: 0, top: "100%", marginTop: 8, filter: "drop-shadow(0px 8px 24px rgba(16, 24, 20, 0.14))" } as never,
-  menuAction: { alignItems: "center", flexDirection: "row", gap: 12, minHeight: 52, paddingHorizontal: 16 },
-  menuLine: { borderBottomColor: GUIDE.line, borderBottomWidth: 1 },
-  menuPicked: { backgroundColor: GUIDE.surface },
-  menuRow: { alignItems: "center", flexDirection: "row", gap: 12, minHeight: 60, paddingHorizontal: 16, paddingVertical: 8 },
-  note: { alignItems: "flex-start", backgroundColor: GUIDE.surface, borderRadius: 12, flexDirection: "row", gap: 8, padding: 12 },
-  noteWords: { flex: 1 },
-  page: { paddingHorizontal: GUIDE_EDGE },
-  reference: { flexShrink: 1 },
-  root: { backgroundColor: GUIDE.white, flex: 1 },
-  rule: { alignItems: "center", flexDirection: "row", gap: 12, minHeight: 52 },
-  rulesButton: { marginTop: 16 },
-  sentDetails: { marginTop: 24 },
-  sentDisc: { alignItems: "center", backgroundColor: GUIDE.tint, borderRadius: GUIDE_ROUND, height: 72, justifyContent: "center", marginBottom: 8, width: 72 },
-  sentHero: { alignItems: "center", gap: 8, marginTop: 8 },
-  side: { flex: 1, flexDirection: "row", minWidth: 44 },
-  sideEnd: { justifyContent: "flex-end" },
-  step: { flexDirection: "row", gap: 12 },
-  stepDone: { backgroundColor: GUIDE.green },
-  stepDot: { alignItems: "center", borderRadius: GUIDE_ROUND, height: 24, justifyContent: "center", width: 24 },
-  stepGap: { paddingBottom: 12 },
-  stepLine: { flex: 1, marginVertical: 4, minHeight: 20, width: 2 },
-  stepNext: { backgroundColor: GUIDE.white, borderColor: GUIDE.lineStrong, borderWidth: 2 },
-  stepRail: { alignItems: "center", width: 24 },
-  stepWords: { flex: 1, gap: 2 },
-  tag: { backgroundColor: GUIDE.surface, borderRadius: GUIDE_ROUND, height: 22, justifyContent: "center", paddingHorizontal: 8 },
-  textButton: { alignItems: "center", alignSelf: "center", justifyContent: "center", minHeight: 44 },
-  tickSpace: { width: 20 },
-  topBar: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
-  underline: { textDecorationLine: "underline" },
-});
+const createStyles = (g: GuidePalette) =>
+  StyleSheet.create({
+    accountGroup: { position: "relative", zIndex: 3 },
+    amountBar: { backgroundColor: g.green, borderRadius: 2, height: 2, marginBottom: 12, marginTop: 8 },
+    amountBlock: { marginTop: 24 },
+    amountInput: { color: g.ink, fontSize: 44, fontWeight: "700", lineHeight: 52, maxWidth: 280, minWidth: 48, padding: 0, textAlign: "center" },
+    amountTwin: { left: 0, opacity: 0, position: "absolute", top: 0 },
+    amountRow: { alignItems: "flex-end", flexDirection: "row", gap: 6, justifyContent: "center" },
+    amountUnit: { paddingBottom: 3 },
+    amountUnitBig: { paddingBottom: 6 },
+    applyButton: { height: 44 },
+    bottomBar: { backgroundColor: g.card, borderTopColor: g.line, borderTopWidth: 1, gap: 4, paddingHorizontal: GUIDE_EDGE, paddingTop: 12 },
+    card: { borderColor: g.line, borderRadius: 16, borderWidth: 1, gap: 12, padding: 16 },
+    center: { textAlign: "center" },
+    checkHero: { alignItems: "center", gap: 4 },
+    chip: { alignItems: "center", backgroundColor: g.card, borderColor: g.line, borderRadius: GUIDE_ROUND, borderWidth: 1, height: 36, justifyContent: "center", paddingHorizontal: 14 },
+    chipHit: { height: 44, justifyContent: "center" },
+    chipOn: { backgroundColor: g.tint, borderColor: g.tint },
+    chips: { flexDirection: "row", flexWrap: "wrap", gap: 8, justifyContent: "center", marginTop: 4 },
+    couponApplied: { alignItems: "center", flexDirection: "row", gap: 8 },
+    couponBody: { gap: 8, paddingBottom: 12, paddingHorizontal: 16 },
+    couponCard: { borderColor: g.line, borderRadius: 16, borderWidth: 1, marginTop: 24 },
+    couponHead: { alignItems: "center", flexDirection: "row", gap: 12, minHeight: 64, paddingHorizontal: 16, paddingVertical: 8 },
+    couponInput: { color: g.ink, fontSize: 16, height: 42, paddingHorizontal: 16 },
+    couponInputBox: { borderColor: g.line, borderRadius: 12, borderWidth: 1, flex: 1, justifyContent: "center" },
+    couponRow: { alignItems: "center", flexDirection: "row", gap: 8 },
+    couponTitle: { alignItems: "center", flexDirection: "row", gap: 8 },
+    disc: { backgroundColor: g.tint, borderRadius: GUIDE_ROUND, height: 40, width: 40 },
+    divider: { backgroundColor: g.line, height: 1 },
+    dropdownWrap: { position: "relative", zIndex: 2 },
+    errors: { backgroundColor: g.redBg, borderRadius: 12, gap: 4, marginTop: 16, padding: 12 },
+    field: { alignItems: "center", backgroundColor: g.card, borderColor: g.line, borderRadius: 16, borderWidth: 1, flexDirection: "row", gap: 12, minHeight: 64, paddingHorizontal: 16, paddingVertical: 8 },
+    fieldOpen: { borderColor: g.green, borderWidth: 2, paddingHorizontal: 15, paddingVertical: 7 },
+    fieldWords: { flex: 1, gap: 2, minWidth: 0 },
+    group: { gap: 8, marginTop: 32 },
+    iconButton: { alignItems: "center", height: 44, justifyContent: "center", width: 44 },
+    line: { alignItems: "center", flexDirection: "row", gap: 8, justifyContent: "space-between", minHeight: 24 },
+    lineEnd: { alignItems: "center", flexDirection: "row", flexShrink: 1, gap: 8, justifyContent: "flex-end" },
+    mark: { alignItems: "center", flexShrink: 0, justifyContent: "center" },
+    menu: { backgroundColor: g.card, borderColor: g.line, borderRadius: 16, borderWidth: 1, left: 0, overflow: "hidden", position: "absolute", right: 0, top: "100%", marginTop: 8, filter: "drop-shadow(0px 8px 24px rgba(16, 24, 20, 0.14))" } as never,
+    menuAction: { alignItems: "center", flexDirection: "row", gap: 12, minHeight: 52, paddingHorizontal: 16 },
+    menuLine: { borderBottomColor: g.line, borderBottomWidth: 1 },
+    menuPicked: { backgroundColor: g.surface },
+    menuRow: { alignItems: "center", flexDirection: "row", gap: 12, minHeight: 60, paddingHorizontal: 16, paddingVertical: 8 },
+    note: { alignItems: "flex-start", backgroundColor: g.surface, borderRadius: 12, flexDirection: "row", gap: 8, padding: 12 },
+    noteWords: { flex: 1 },
+    page: { paddingHorizontal: GUIDE_EDGE },
+    reference: { flexShrink: 1 },
+    root: { backgroundColor: g.page, flex: 1 },
+    rule: { alignItems: "center", flexDirection: "row", gap: 12, minHeight: 52 },
+    rulesButton: { marginTop: 16 },
+    sentDetails: { marginTop: 24 },
+    sentDisc: { alignItems: "center", backgroundColor: g.tint, borderRadius: GUIDE_ROUND, height: 72, justifyContent: "center", marginBottom: 8, width: 72 },
+    sentHero: { alignItems: "center", gap: 8, marginTop: 8 },
+    side: { flex: 1, flexDirection: "row", minWidth: 44 },
+    sideEnd: { justifyContent: "flex-end" },
+    step: { flexDirection: "row", gap: 12 },
+    stepDone: { backgroundColor: g.green },
+    stepDot: { alignItems: "center", borderRadius: GUIDE_ROUND, height: 24, justifyContent: "center", width: 24 },
+    stepGap: { paddingBottom: 12 },
+    stepLine: { flex: 1, marginVertical: 4, minHeight: 20, width: 2 },
+    stepNext: { backgroundColor: g.card, borderColor: g.lineStrong, borderWidth: 2 },
+    stepRail: { alignItems: "center", width: 24 },
+    stepWords: { flex: 1, gap: 2 },
+    tag: { backgroundColor: g.surface, borderRadius: GUIDE_ROUND, height: 22, justifyContent: "center", paddingHorizontal: 8 },
+    textButton: { alignItems: "center", alignSelf: "center", justifyContent: "center", minHeight: 44 },
+    tickSpace: { width: 20 },
+    topBar: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
+    underline: { textDecorationLine: "underline" },
+  });

@@ -10,7 +10,7 @@ import {
 } from "@mobile/design/guide/GuideControls";
 import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE, GUIDE_EDGE } from "@mobile/design/guide/guideTokens";
+import { GUIDE_EDGE, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { useCopy } from "@mobile/i18n/useCopy";
 import {
   ArrowLeft,
@@ -20,6 +20,7 @@ import {
   Wallet,
   type IconComponent,
 } from "@mobile/theme/icons";
+import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 
 import {
   BankMark,
@@ -100,6 +101,7 @@ const FORM_TITLE: Record<MethodKind, string> = {
  * Presentation only: every rule and the save stay in CustomerMoneyActionScreen.
  */
 export function MethodGuide(props: MethodGuideProps) {
+  const styles = useGuideStyles(createStyles);
   const tc = useCopy();
   const insets = useSafeAreaInsets();
   const offered = KIND_ORDER.filter((kind) => props.kinds.includes(kind));
@@ -158,6 +160,8 @@ export function MethodGuide(props: MethodGuideProps) {
 }
 
 function KindCard({ kind, onPress }: { kind: MethodKind; onPress(): void }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const card = KIND_CARD[kind];
   const Icon = card.icon;
@@ -169,7 +173,7 @@ function KindCard({ kind, onPress }: { kind: MethodKind; onPress(): void }) {
       testID={`method-kind-${kind}`}
     >
       <View style={styles.disc}>
-        <Icon color={GUIDE.green} size={20} />
+        <Icon color={g.green} size={20} />
       </View>
       <View style={styles.cardWords}>
         <View style={styles.cardHead}>
@@ -179,22 +183,24 @@ function KindCard({ kind, onPress }: { kind: MethodKind; onPress(): void }) {
           </GText>
           {card.tag ? (
             <View style={styles.tag}>
-              <GText bold color={GUIDE.green} size={12}>
+              <GText bold color={g.green} size={12}>
                 {tc(card.tag)}
               </GText>
             </View>
           ) : null}
         </View>
-        <GText color={GUIDE.ink2} size={12}>
+        <GText color={g.ink2} size={12}>
           {tc(card.sub)}
         </GText>
       </View>
-      <ChevronRight color={GUIDE.ink3} size={20} />
+      <ChevronRight color={g.ink3} size={20} />
     </Pressable>
   );
 }
 
 function MethodForm(props: MethodGuideProps) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const [banksOpen, setBanksOpen] = useState(false);
   return (
@@ -268,12 +274,12 @@ function MethodForm(props: MethodGuideProps) {
       ) : null}
       <DefaultSwitch on={props.isDefault} onToggle={props.onToggleDefault} />
       {props.errors.map((message) => (
-        <GText accessibilityRole="alert" color={GUIDE.red} key={message} size={12}>
+        <GText accessibilityRole="alert" color={g.red} key={message} size={12}>
           {message}
         </GText>
       ))}
       {props.successText ? (
-        <GText bold color={GUIDE.greenText} size={14}>
+        <GText bold color={g.greenText} size={14}>
           {props.successText}
         </GText>
       ) : null}
@@ -300,6 +306,7 @@ function MethodForm(props: MethodGuideProps) {
 
 /** "Set as Default Method": a 51×31 switch as drawn. */
 function DefaultSwitch({ on, onToggle }: { on: boolean; onToggle(): void }) {
+  const styles = useGuideStyles(createStyles);
   const tc = useCopy();
   return (
     <Pressable
@@ -326,6 +333,8 @@ function BankSheet({
   onClose(): void;
   onPick(savedName: string): void;
 }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const bankName = useBankName();
   const [query, setQuery] = useState("");
@@ -356,7 +365,7 @@ function BankSheet({
             <GText size={16} style={styles.grow}>
               {bankName(bank)}
             </GText>
-            <ChevronRight color={GUIDE.ink3} size={20} />
+            <ChevronRight color={g.ink3} size={20} />
           </Pressable>
         ))}
       </ScrollView>
@@ -364,79 +373,80 @@ function BankSheet({
   );
 }
 
-const styles = StyleSheet.create({
-  bankRow: {
-    alignItems: "center",
-    borderBottomColor: GUIDE.line,
-    borderBottomWidth: 1,
-    flexDirection: "row",
-    gap: 12,
-    minHeight: 56,
-  },
-  card: {
-    alignItems: "center",
-    backgroundColor: GUIDE.white,
-    borderColor: GUIDE.line,
-    borderRadius: 16,
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: 12,
-    minHeight: 72,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-  },
-  cardHead: { alignItems: "center", flexDirection: "row", gap: 8 },
-  cardWords: { flex: 1, gap: 2, minWidth: 0 },
-  cards: { gap: 12 },
-  disc: {
-    alignItems: "center",
-    backgroundColor: GUIDE.tint,
-    borderRadius: 999,
-    height: 40,
-    justifyContent: "center",
-    width: 40,
-  },
-  form: { gap: 16 },
-  grow: { flex: 1 },
-  knob: {
-    backgroundColor: GUIDE.white,
-    borderRadius: 999,
-    height: 27,
-    marginLeft: 2,
-    width: 27,
-  },
-  knobOn: { marginLeft: 22 },
-  page: { paddingHorizontal: GUIDE_EDGE },
-  pressed: { backgroundColor: GUIDE.surface },
-  root: { backgroundColor: GUIDE.white, flex: 1 },
-  save: { marginTop: 8 },
-  spacer: { width: 44 },
-  switchRow: {
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "space-between",
-    minHeight: 44,
-  },
-  tag: {
-    alignItems: "center",
-    backgroundColor: GUIDE.tint,
-    borderRadius: 999,
-    height: 24,
-    justifyContent: "center",
-    paddingHorizontal: 8,
-  },
-  title: { marginBottom: 24, marginTop: 16 },
-  topBar: {
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "space-between",
-  },
-  track: {
-    backgroundColor: GUIDE.lineStrong,
-    borderRadius: 999,
-    height: 31,
-    justifyContent: "center",
-    width: 51,
-  },
-  trackOn: { backgroundColor: GUIDE.green },
-});
+const createStyles = (g: GuidePalette) =>
+  StyleSheet.create({
+    bankRow: {
+      alignItems: "center",
+      borderBottomColor: g.line,
+      borderBottomWidth: 1,
+      flexDirection: "row",
+      gap: 12,
+      minHeight: 56,
+    },
+    card: {
+      alignItems: "center",
+      backgroundColor: g.card,
+      borderColor: g.line,
+      borderRadius: 16,
+      borderWidth: 1,
+      flexDirection: "row",
+      gap: 12,
+      minHeight: 72,
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+    },
+    cardHead: { alignItems: "center", flexDirection: "row", gap: 8 },
+    cardWords: { flex: 1, gap: 2, minWidth: 0 },
+    cards: { gap: 12 },
+    disc: {
+      alignItems: "center",
+      backgroundColor: g.tint,
+      borderRadius: 999,
+      height: 40,
+      justifyContent: "center",
+      width: 40,
+    },
+    form: { gap: 16 },
+    grow: { flex: 1 },
+    knob: {
+      backgroundColor: g.card,
+      borderRadius: 999,
+      height: 27,
+      marginLeft: 2,
+      width: 27,
+    },
+    knobOn: { marginLeft: 22 },
+    page: { paddingHorizontal: GUIDE_EDGE },
+    pressed: { backgroundColor: g.surface },
+    root: { backgroundColor: g.page, flex: 1 },
+    save: { marginTop: 8 },
+    spacer: { width: 44 },
+    switchRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      justifyContent: "space-between",
+      minHeight: 44,
+    },
+    tag: {
+      alignItems: "center",
+      backgroundColor: g.tint,
+      borderRadius: 999,
+      height: 24,
+      justifyContent: "center",
+      paddingHorizontal: 8,
+    },
+    title: { marginBottom: 24, marginTop: 16 },
+    topBar: {
+      alignItems: "center",
+      flexDirection: "row",
+      justifyContent: "space-between",
+    },
+    track: {
+      backgroundColor: g.lineStrong,
+      borderRadius: 999,
+      height: 31,
+      justifyContent: "center",
+      width: 51,
+    },
+    trackOn: { backgroundColor: g.green },
+  });

@@ -3,13 +3,14 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { GuideButton, GuideRoundButton } from "@mobile/design/guide/GuideControls";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE, GUIDE_EDGE, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
+import { GUIDE_EDGE, GUIDE_ROUND, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { profileHubSubNavItems, webWithdrawMethodPage } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { payoutMethodCardLabel } from "@mobile/components/PayoutMethodCard";
 import { ArrowLeft, ChevronRight, Landmark, Plus } from "@mobile/theme/icons";
 import { parseBilingualAccountName, type PayoutMethod } from "@mobile/withdraw/payoutMethodModel";
 import type { PayoutMethodsStatus } from "@mobile/withdraw/usePayoutMethods";
+import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 
 import { MethodMark, useMethodWords } from "./MethodMark";
 
@@ -34,6 +35,8 @@ export type MethodListGuideProps = {
  * a tap opens the method, Add at the bottom. Nothing saved: today's two lines.
  */
 export function MethodListGuide(props: MethodListGuideProps) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const insets = useSafeAreaInsets();
   const banks = props.methods.filter((method) => method.type === "bank");
@@ -44,7 +47,7 @@ export function MethodListGuide(props: MethodListGuideProps) {
         contentContainerStyle={[styles.page, { paddingTop: insets.top + 16 }]}
         refreshControl={
           props.onRefresh ? (
-            <RefreshControl onRefresh={props.onRefresh} progressViewOffset={insets.top} refreshing={props.refreshing ?? false} style={{ zIndex: 1 }} tintColor={GUIDE.greenText} />
+            <RefreshControl onRefresh={props.onRefresh} progressViewOffset={insets.top} refreshing={props.refreshing ?? false} style={{ zIndex: 1 }} tintColor={g.greenText} />
           ) : undefined
         }
         showsVerticalScrollIndicator={false}
@@ -84,6 +87,7 @@ function MethodGroup({
   testID: string;
   title: string;
 }) {
+  const styles = useGuideStyles(createStyles);
   return (
     <View style={styles.group} testID={testID}>
       <GText accessibilityRole="header" bold size={16}>
@@ -99,6 +103,8 @@ function MethodGroup({
 }
 
 function MethodRow({ last, method, onOpen }: { last: boolean; method: PayoutMethod; onOpen: (methodId: string) => void }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const words = useMethodWords()(method);
   // One name, as drawn: the English one in capitals (as today's card prints it), else the Thai one.
@@ -128,54 +134,57 @@ function MethodRow({ last, method, onOpen }: { last: boolean; method: PayoutMeth
           </GText>
           {method.isDefault ? (
             <View style={styles.tag}>
-              <GText bold color={GUIDE.green} size={12}>
+              <GText bold color={g.green} size={12}>
                 {tc("Default")}
               </GText>
             </View>
           ) : null}
         </View>
-        <GText color={GUIDE.ink3} numberOfLines={1} size={12}>
+        <GText color={g.ink3} numberOfLines={1} size={12}>
           {owner ? `${where} · ${owner}` : where}
         </GText>
       </View>
-      <ChevronRight color={GUIDE.ink3} size={16} />
+      <ChevronRight color={g.ink3} size={16} />
     </Pressable>
   );
 }
 
 function EmptyMethods() {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   return (
     <View style={styles.empty} testID="method-list-empty">
       <View style={styles.emptyDisc}>
-        <Landmark color={GUIDE.green} size={36} />
+        <Landmark color={g.green} size={36} />
       </View>
       <GText bold size={20} style={styles.center}>
         {tc(webWithdrawMethodPage.emptyLine1)}
       </GText>
-      <GText color={GUIDE.ink2} size={14} style={styles.center}>
+      <GText color={g.ink2} size={14} style={styles.center}>
         {tc(webWithdrawMethodPage.emptyLine2)}
       </GText>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  bottomBar: { backgroundColor: GUIDE.white, borderTopColor: GUIDE.line, borderTopWidth: 1, paddingHorizontal: GUIDE_EDGE, paddingTop: 12 },
-  card: { borderColor: GUIDE.line, borderRadius: 16, borderWidth: 1, overflow: "hidden" },
-  center: { textAlign: "center" },
-  empty: { alignItems: "center", gap: 8, paddingTop: 72 },
-  emptyDisc: { alignItems: "center", backgroundColor: GUIDE.tint, borderRadius: GUIDE_ROUND, height: 72, justifyContent: "center", marginBottom: 8, width: 72 },
-  group: { gap: 8, marginBottom: 24 },
-  nameLine: { alignItems: "center", flexDirection: "row", gap: 8 },
-  page: { paddingBottom: 32, paddingHorizontal: GUIDE_EDGE },
-  root: { backgroundColor: GUIDE.white, flex: 1 },
-  row: { alignItems: "center", flexDirection: "row", gap: 12, minHeight: 72, paddingHorizontal: 16, paddingVertical: 12 },
-  rowLine: { borderBottomColor: GUIDE.line, borderBottomWidth: 1 },
-  rowWords: { flex: 1, gap: 2, minWidth: 0 },
-  shrink: { flexShrink: 1 },
-  spacer: { width: 44 },
-  tag: { backgroundColor: GUIDE.tint, borderRadius: GUIDE_ROUND, height: 22, justifyContent: "center", paddingHorizontal: 8 },
-  title: { marginBottom: 24, marginTop: 24 },
-  topBar: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
-});
+const createStyles = (g: GuidePalette) =>
+  StyleSheet.create({
+    bottomBar: { backgroundColor: g.card, borderTopColor: g.line, borderTopWidth: 1, paddingHorizontal: GUIDE_EDGE, paddingTop: 12 },
+    card: { borderColor: g.line, borderRadius: 16, borderWidth: 1, overflow: "hidden" },
+    center: { textAlign: "center" },
+    empty: { alignItems: "center", gap: 8, paddingTop: 72 },
+    emptyDisc: { alignItems: "center", backgroundColor: g.tint, borderRadius: GUIDE_ROUND, height: 72, justifyContent: "center", marginBottom: 8, width: 72 },
+    group: { gap: 8, marginBottom: 24 },
+    nameLine: { alignItems: "center", flexDirection: "row", gap: 8 },
+    page: { paddingBottom: 32, paddingHorizontal: GUIDE_EDGE },
+    root: { backgroundColor: g.page, flex: 1 },
+    row: { alignItems: "center", flexDirection: "row", gap: 12, minHeight: 72, paddingHorizontal: 16, paddingVertical: 12 },
+    rowLine: { borderBottomColor: g.line, borderBottomWidth: 1 },
+    rowWords: { flex: 1, gap: 2, minWidth: 0 },
+    shrink: { flexShrink: 1 },
+    spacer: { width: 44 },
+    tag: { backgroundColor: g.tint, borderRadius: GUIDE_ROUND, height: 22, justifyContent: "center", paddingHorizontal: 8 },
+    title: { marginBottom: 24, marginTop: 24 },
+    topBar: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
+  });

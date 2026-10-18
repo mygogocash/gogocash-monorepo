@@ -3,11 +3,12 @@ import { Platform, Pressable, StyleSheet, View } from "react-native";
 
 import { BirthDateField } from "@mobile/components/BirthDateField";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE } from "@mobile/design/guide/guideTokens";
+import { type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { useActiveLocale, useCopy } from "@mobile/i18n/useCopy";
 import { dmyToIso, isoToDmy } from "@mobile/lib/birthdate";
 import { earliestClaimablePurchaseDate } from "@mobile/lib/missingOrdersClaimWindow";
 import { CalendarDays } from "@mobile/theme/icons";
+import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 
 import { missingDateFromDmy } from "./missingGuideModel";
 
@@ -25,11 +26,13 @@ type WebDateInput = HTMLInputElement & { showPicker?: () => void };
  * today's picker inside the same box.
  */
 export function MissingDateBox({ label, onChange, value }: { label: string; onChange(value: string): void; value: string }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const locale = useActiveLocale();
   const input = useRef<WebDateInput | null>(null);
   const shown = missingDateFromDmy(value, locale === "th" ? "th" : locale === "vi" ? "vi" : "en");
-  const edge = { borderColor: value ? GUIDE.greenText : GUIDE.line };
+  const edge = { borderColor: value ? g.greenText : g.line };
 
   if (Platform.OS !== "web") {
     return (
@@ -42,7 +45,7 @@ export function MissingDateBox({ label, onChange, value }: { label: string; onCh
           onChange={onChange}
           value={value}
         />
-        <CalendarDays color={GUIDE.ink2} size={20} />
+        <CalendarDays color={g.ink2} size={20} />
       </View>
     );
   }
@@ -64,10 +67,10 @@ export function MissingDateBox({ label, onChange, value }: { label: string; onCh
       style={[styles.box, edge]}
       testID="missing-guide-date"
     >
-      <GText color={shown ? GUIDE.ink : GUIDE.ink3} numberOfLines={1} size={16} style={styles.grow}>
+      <GText color={shown ? g.ink : g.ink3} numberOfLines={1} size={16} style={styles.grow}>
         {shown || tc("Choose a date")}
       </GText>
-      <CalendarDays color={GUIDE.ink2} size={20} />
+      <CalendarDays color={g.ink2} size={20} />
       <input
         aria-hidden
         aria-label={label}
@@ -84,17 +87,18 @@ export function MissingDateBox({ label, onChange, value }: { label: string; onCh
   );
 }
 
-const styles = StyleSheet.create({
-  box: {
-    alignItems: "center",
-    backgroundColor: GUIDE.white,
-    borderRadius: 12,
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: 12,
-    height: 52,
-    paddingHorizontal: 16,
-    position: "relative",
-  },
-  grow: { flex: 1, minWidth: 0 },
-});
+const createStyles = (g: GuidePalette) =>
+  StyleSheet.create({
+    box: {
+      alignItems: "center",
+      backgroundColor: g.card,
+      borderRadius: 12,
+      borderWidth: 1,
+      flexDirection: "row",
+      gap: 12,
+      height: 52,
+      paddingHorizontal: 16,
+      position: "relative",
+    },
+    grow: { flex: 1, minWidth: 0 },
+  });

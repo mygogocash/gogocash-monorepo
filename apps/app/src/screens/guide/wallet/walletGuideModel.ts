@@ -1,5 +1,5 @@
 import type { WalletTxRow } from "@mobile/api/walletTransactions";
-import { GUIDE } from "@mobile/design/guide/guideTokens";
+import { GUIDE, type GuidePalette } from "@mobile/design/guide/guideTokens";
 
 /**
  * Wallet page from the design guide (owner, Wallet "flow 1", 2026-10-08):
@@ -85,20 +85,18 @@ export function walletRowKind(row: WalletTxRow): WalletRowKind {
 }
 
 /** Amount colour (guide): paid in = Green text; waiting, on hold or failed = Ink 3, failed crossed out; a paid withdrawal = Ink. */
-export function walletAmountTone(row: WalletTxRow): { color: string; struck: boolean } {
-  if (row.status === "failed") return { color: GUIDE.ink3, struck: true };
+export function walletAmountTone(row: WalletTxRow, g: GuidePalette = GUIDE): { color: string; struck: boolean } {
+  if (row.status === "failed") return { color: g.ink3, struck: true };
   // gogocash-v2 also maps a "pending_review" status here; production's wallet API
   // has no such status, so it is left out until it does.
-  if (row.status === "pending") return { color: GUIDE.ink3, struck: false };
-  return { color: row.amount.trim().startsWith("+") ? GUIDE.greenText : GUIDE.ink, struck: false };
+  if (row.status === "pending") return { color: g.ink3, struck: false };
+  return { color: row.amount.trim().startsWith("+") ? g.greenText : g.ink, struck: false };
 }
 
 /** Pending review (#3095) is an on-hold check, not a refusal: neutral Ink 2, never Failed's red. */
-export const WALLET_STATUS_COLOR: Record<WalletTxRow["status"], string> = {
-  failed: GUIDE.red,
-  pending: GUIDE.amber,
-  success: GUIDE.greenText,
-};
+export function walletStatusColor(status: WalletTxRow["status"], g: GuidePalette = GUIDE): string {
+  return { failed: g.red, pending: g.amber, success: g.greenText }[status];
+}
 
 export const WALLET_STATUS_WORD: Record<WalletTxRow["status"], string> = {
   failed: "Failed",

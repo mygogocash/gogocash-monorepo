@@ -2,10 +2,11 @@ import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE } from "@mobile/design/guide/guideTokens";
+import { type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { useActiveLocale, useCopy } from "@mobile/i18n/useCopy";
 import { TextInput } from "@mobile/theme/AppText";
 import { ChevronRight, Landmark } from "@mobile/theme/icons";
+import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 
 import { findBankBySavedName, type ThaiBank } from "./thaiBanks";
 
@@ -25,13 +26,15 @@ export function MethodField({
   placeholder: string;
   value: string;
 }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const [focused, setFocused] = useState(false);
   return (
     <View style={styles.field}>
       <GText bold size={14}>
         {label}
       </GText>
-      <View style={[styles.box, edge(focused || value.length > 0)]}>
+      <View style={[styles.box, edge(g, focused || value.length > 0)]}>
         <TextInput
           accessibilityLabel={label}
           autoCapitalize="none"
@@ -41,7 +44,7 @@ export function MethodField({
           onChangeText={onChangeText}
           onFocus={() => setFocused(true)}
           placeholder={placeholder}
-          placeholderTextColor={GUIDE.ink3}
+          placeholderTextColor={g.ink3}
           // The box's own edge turns green; the browser's focus ring stays off (as GuideSearch).
           style={[styles.input, { outlineStyle: "none" } as never]}
           value={value}
@@ -53,13 +56,15 @@ export function MethodField({
 
 /** The bank's round mark: its short name on its colour (the banks' logos need their OK first). */
 export function BankMark({ bank }: { bank: ThaiBank }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const dark = bank.colour === "#FEC43B";
   return (
     <View
       style={[styles.mark, { backgroundColor: bank.colour }]}
       testID={`method-bank-mark-${bank.id}`}
     >
-      <GText bold color={dark ? GUIDE.ink : GUIDE.white} size={10}>
+      <GText bold color={dark ? g.ink : g.white} size={10}>
         {bank.short}
       </GText>
     </View>
@@ -79,6 +84,8 @@ export function BankPicker({
   onPress(): void;
   savedName: string;
 }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const bankName = useBankName();
   const bank = findBankBySavedName(savedName);
@@ -92,64 +99,65 @@ export function BankPicker({
         accessibilityLabel={tc("Bank Name")}
         accessibilityRole="button"
         onPress={onPress}
-        style={[styles.box, styles.picker, edge(shown.length > 0)]}
+        style={[styles.box, styles.picker, edge(g, shown.length > 0)]}
         testID="method-bank-picker"
       >
         {bank ? (
           <BankMark bank={bank} />
         ) : (
-          <Landmark color={GUIDE.ink3} size={20} />
+          <Landmark color={g.ink3} size={20} />
         )}
         <GText
-          color={shown ? GUIDE.ink : GUIDE.ink3}
+          color={shown ? g.ink : g.ink3}
           numberOfLines={1}
           size={16}
           style={styles.grow}
         >
           {shown || tc("Choose a bank")}
         </GText>
-        <ChevronRight color={GUIDE.ink3} size={20} />
+        <ChevronRight color={g.ink3} size={20} />
       </Pressable>
     </View>
   );
 }
 
-const edge = (lit: boolean) => ({
-  borderColor: lit ? GUIDE.greenText : GUIDE.line,
+const edge = (g: GuidePalette, lit: boolean) => ({
+  borderColor: lit ? g.greenText : g.line,
 });
 
-const styles = StyleSheet.create({
-  box: {
-    alignItems: "center",
-    backgroundColor: GUIDE.white,
-    borderRadius: 12,
-    borderWidth: 1,
-    flexDirection: "row",
-    height: 52,
-  },
-  field: {
-    gap: 8,
-  },
-  grow: {
-    flex: 1,
-  },
-  input: {
-    color: GUIDE.ink,
-    flex: 1,
-    fontSize: 16,
-    height: 50,
-    minWidth: 0,
-    paddingHorizontal: 16,
-  },
-  mark: {
-    alignItems: "center",
-    borderRadius: 999,
-    height: 32,
-    justifyContent: "center",
-    width: 32,
-  },
-  picker: {
-    gap: 12,
-    paddingHorizontal: 12,
-  },
-});
+const createStyles = (g: GuidePalette) =>
+  StyleSheet.create({
+    box: {
+      alignItems: "center",
+      backgroundColor: g.card,
+      borderRadius: 12,
+      borderWidth: 1,
+      flexDirection: "row",
+      height: 52,
+    },
+    field: {
+      gap: 8,
+    },
+    grow: {
+      flex: 1,
+    },
+    input: {
+      color: g.ink,
+      flex: 1,
+      fontSize: 16,
+      height: 50,
+      minWidth: 0,
+      paddingHorizontal: 16,
+    },
+    mark: {
+      alignItems: "center",
+      borderRadius: 999,
+      height: 32,
+      justifyContent: "center",
+      width: 32,
+    },
+    picker: {
+      gap: 12,
+      paddingHorizontal: 12,
+    },
+  });

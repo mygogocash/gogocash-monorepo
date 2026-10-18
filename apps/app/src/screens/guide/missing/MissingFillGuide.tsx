@@ -6,7 +6,7 @@ import { GuideSearch } from "@mobile/design/guide/GuideBlocks";
 import { GuideButton, GuideTextLink } from "@mobile/design/guide/GuideControls";
 import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
+import { GUIDE_ROUND, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { webLineOfficialFab, webMissingOrdersPage } from "@mobile/design/webDesignParity";
 import { useActiveLocale, useCopy } from "@mobile/i18n/useCopy";
 import { TextInput } from "@mobile/theme/AppText";
@@ -28,6 +28,7 @@ import {
   X,
   type IconComponent,
 } from "@mobile/theme/icons";
+import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 
 import { MissingDateBox } from "./MissingDateBox";
 import {
@@ -86,7 +87,6 @@ export type MissingFillGuideProps = {
 };
 
 /** The rules frame's edge (owner asked for the frame to stand out, 2026-10-14). */
-const RULES_EDGE = "#B8F2E5"; // brand mint (owner: only brand greens on the designed pages, 2026-10-15)
 
 /**
  * Missing orders, page 1 as picked (owner, 2026-10-14; photos 3 to a row,
@@ -95,6 +95,8 @@ const RULES_EDGE = "#B8F2E5"; // brand mint (owner: only brand greens on the des
  * every rule and the send stay in CustomerMissingOrdersScreen.
  */
 export function MissingFillGuide(props: MissingFillGuideProps) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const locale = useActiveLocale();
   const [rulesOpen, setRulesOpen] = useState(false);
@@ -139,10 +141,10 @@ export function MissingFillGuide(props: MissingFillGuideProps) {
             testID="missing-guide-store"
           >
             <MissingDisc iconSize={16} size={32} />
-            <GText color={props.shop ? GUIDE.ink : GUIDE.ink3} numberOfLines={1} size={16} style={missingStyles.grow}>
+            <GText color={props.shop ? g.ink : g.ink3} numberOfLines={1} size={16} style={missingStyles.grow}>
               {props.shop || tc("Choose a store")}
             </GText>
-            <ChevronDown color={GUIDE.ink2} size={20} />
+            <ChevronDown color={g.ink2} size={20} />
           </Pressable>
         </View>
         <View style={[styles.field, styles.gap16]}>
@@ -150,7 +152,7 @@ export function MissingFillGuide(props: MissingFillGuideProps) {
             {tc("Order ID")}
           </GText>
           <InputBox icon={Hash} label={tc("Order ID")} onChangeText={props.onChangeOrderId} placeholder={tc("Enter the order ID")} value={props.orderId} />
-          <GText color={GUIDE.ink3} size={12} style={styles.helper}>
+          <GText color={g.ink3} size={12} style={styles.helper}>
             {tc(webMissingOrdersPage.sections[0].fields[1].helper)}
           </GText>
         </View>
@@ -179,7 +181,7 @@ export function MissingFillGuide(props: MissingFillGuideProps) {
               multiline
               onChangeText={props.onChangeNote}
               placeholder={tc("Add anything that helps our support team review the claim.")}
-              placeholderTextColor={GUIDE.ink3}
+              placeholderTextColor={g.ink3}
               style={[styles.noteInput, { outlineStyle: "none" } as never]}
               value={props.note}
             />
@@ -217,7 +219,7 @@ export function MissingFillGuide(props: MissingFillGuideProps) {
               <MissingLine label={tc("Purchase Date")}>
                 <GText size={14}>{missingDateFromDmy(props.purchaseDate, locale === "th" ? "th" : locale === "vi" ? "vi" : "en")}</GText>
               </MissingLine>
-              {props.photos.enabled || props.note.trim() ? <View style={missingStyles.divider} /> : null}
+              {props.photos.enabled || props.note.trim() ? <View style={[missingStyles.divider, { backgroundColor: g.line }]} /> : null}
               {props.photos.enabled ? (
                 <MissingLine label={tc("Receipts")}>
                   <GText size={14}>{tc("{count} images", { count: props.photos.items.length })}</GText>
@@ -233,8 +235,8 @@ export function MissingFillGuide(props: MissingFillGuideProps) {
             </View>
           </MissingCard>
           <View style={[styles.partnerNote, styles.afterCard]}>
-            <ShieldCheck color={GUIDE.ink3} size={16} />
-            <GText color={GUIDE.ink2} size={12} style={missingStyles.grow}>
+            <ShieldCheck color={g.ink3} size={16} />
+            <GText color={g.ink2} size={12} style={missingStyles.grow}>
               {tc("The shop's partner checks and decides the result. Follow it on the Under review tab")}
             </GText>
           </View>
@@ -254,7 +256,8 @@ export function MissingFillGuide(props: MissingFillGuideProps) {
 }
 
 function edge(lit: boolean) {
-  return { borderColor: lit ? GUIDE.greenText : GUIDE.line };
+  const g = useGuide();
+  return { borderColor: lit ? g.greenText : g.line };
 }
 
 /** A 52 box in the approved Payout form's style; the edge turns green while focused or filled. */
@@ -273,10 +276,12 @@ function InputBox({
   placeholder: string;
   value: string;
 }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const [focused, setFocused] = useState(false);
   return (
     <View style={[styles.box, edge(focused || value.length > 0)]}>
-      {Icon ? <Icon color={GUIDE.ink3} size={20} /> : null}
+      {Icon ? <Icon color={g.ink3} size={20} /> : null}
       <TextInput
         accessibilityLabel={label}
         autoCapitalize="none"
@@ -286,7 +291,7 @@ function InputBox({
         onChangeText={onChangeText}
         onFocus={() => setFocused(true)}
         placeholder={placeholder}
-        placeholderTextColor={GUIDE.ink3}
+        placeholderTextColor={g.ink3}
         style={[styles.input, { outlineStyle: "none" } as never]}
         value={value}
       />
@@ -296,6 +301,8 @@ function InputBox({
 
 /** The one rules entry (owner, 2026-10-14): a tinted frame, white disc, bold title and a green "ดูเงื่อนไข". */
 function RulesFrame({ onPress }: { onPress(): void }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   return (
     <Pressable
@@ -305,25 +312,27 @@ function RulesFrame({ onPress }: { onPress(): void }) {
       style={styles.rules}
       testID="missing-guide-rules-frame"
     >
-      <MissingDisc background={GUIDE.white} color={GUIDE.green} icon={Info} />
+      <MissingDisc background={g.white} color={g.green} icon={Info} />
       <View style={missingStyles.words}>
         <GText bold size={16}>
           {tc("Before you submit")}
         </GText>
-        <GText color={GUIDE.ink2} size={12}>
+        <GText color={g.ink2} size={12}>
           {tc("Report 3 days after purchase, within 90 days")}
         </GText>
       </View>
-      <GText bold color={GUIDE.greenText} size={14}>
+      <GText bold color={g.greenText} size={14}>
         {tc("See the rules")}
       </GText>
-      <ChevronRight color={GUIDE.greenText} size={16} />
+      <ChevronRight color={g.greenText} size={16} />
     </Pressable>
   );
 }
 
 /** Photos 3 to a row, filling the page (owner, 2026-10-15). */
 function Photos({ photos }: { photos: MissingFillGuideProps["photos"] }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const { width } = useWindowDimensions();
   const tile = missingPhotoTile(width);
@@ -333,7 +342,7 @@ function Photos({ photos }: { photos: MissingFillGuideProps["photos"] }) {
       <GText bold size={14}>
         {tc("Screenshots or receipts")}
       </GText>
-      {photos.enabled ? <GText color={GUIDE.ink3} size={12}>{`${photos.items.length}/${photos.max}`}</GText> : null}
+      {photos.enabled ? <GText color={g.ink3} size={12}>{`${photos.items.length}/${photos.max}`}</GText> : null}
     </View>
   );
   if (!photos.enabled) {
@@ -341,7 +350,7 @@ function Photos({ photos }: { photos: MissingFillGuideProps["photos"] }) {
       <View style={[styles.photos, styles.gap24]}>
         {label}
         <View style={styles.photosOff}>
-          <GText color={GUIDE.ink2} size={12}>
+          <GText color={g.ink2} size={12}>
             {tc("Secure evidence uploads are temporarily unavailable. Submit this claim without attachments.")}
           </GText>
         </View>
@@ -359,7 +368,7 @@ function Photos({ photos }: { photos: MissingFillGuideProps["photos"] }) {
               {photo.uri ? (
                 <Image alt="" resizeMode="cover" source={{ uri: photo.uri }} style={[styles.thumb, size]} />
               ) : (
-                <ImagePlus color={GUIDE.ink3} size={32} />
+                <ImagePlus color={g.ink3} size={32} />
               )}
               <Pressable
                 accessibilityLabel={tc("Remove image")}
@@ -368,26 +377,26 @@ function Photos({ photos }: { photos: MissingFillGuideProps["photos"] }) {
                 onPress={() => photos.onRemove(photo.id)}
                 style={styles.remove}
               >
-                <X color={GUIDE.white} size={12} />
+                <X color={g.white} size={12} />
               </Pressable>
             </View>
           );
         })}
         {photos.items.length < photos.max ? (
           <Pressable accessibilityLabel={tc("Add images")} accessibilityRole="button" onPress={photos.onAdd} style={[styles.add, size]}>
-            <Plus color={GUIDE.greenText} size={20} />
-            <GText bold color={GUIDE.greenText} size={12}>
+            <Plus color={g.greenText} size={20} />
+            <GText bold color={g.greenText} size={12}>
               {tc("Add images")}
             </GText>
           </Pressable>
         ) : null}
       </View>
       {photos.failed ? (
-        <GText color={GUIDE.red} size={12} style={styles.underGrid}>
+        <GText color={g.red} size={12} style={styles.underGrid}>
           {`${photos.failed.file}: ${photos.failed.reason}`}
         </GText>
       ) : null}
-      <GText color={GUIDE.ink3} size={12} style={styles.underGrid}>
+      <GText color={g.ink3} size={12} style={styles.underGrid}>
         {tc("At least 1 image, up to 5 MB each, e.g. the order confirmation or payment slip")}
       </GText>
     </View>
@@ -396,6 +405,8 @@ function Photos({ photos }: { photos: MissingFillGuideProps["photos"] }) {
 
 /** Today's LINE support (ContactSupportSection's destination), drawn as the guide's card row. */
 function LineRow() {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   return (
     <Pressable
@@ -405,25 +416,27 @@ function LineRow() {
       style={({ pressed }) => [styles.lineRow, pressed ? styles.pressed : null]}
       testID="missing-guide-line"
     >
-      <MissingDisc background={GUIDE.tint} color={GUIDE.green} icon={MessageCircle} weight="fill" />
+      <MissingDisc background={g.tint} color={g.green} icon={MessageCircle} weight="fill" />
       <View style={missingStyles.words}>
         <GText size={16}>{tc("Chat with us on LINE")}</GText>
-        <GText color={GUIDE.ink3} size={12}>
+        <GText color={g.ink3} size={12}>
           {tc("Our team will help with your claim")}
         </GText>
       </View>
-      <ExternalLink color={GUIDE.ink3} size={20} />
+      <ExternalLink color={g.ink3} size={20} />
     </Pressable>
   );
 }
 
 function Rule({ icon, sub, title }: { icon: IconComponent; sub: string; title: string }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   return (
     <View style={styles.rule}>
       <MissingDisc icon={icon} />
       <View style={missingStyles.words}>
         <GText size={16}>{title}</GText>
-        <GText color={GUIDE.ink3} size={12}>
+        <GText color={g.ink3} size={12}>
           {sub}
         </GText>
       </View>
@@ -432,6 +445,7 @@ function Rule({ icon, sub, title }: { icon: IconComponent; sub: string; title: s
 }
 
 function RulesSheet({ onClose }: { onClose(): void }) {
+  const styles = useGuideStyles(createStyles);
   const tc = useCopy();
   return (
     <GuideSheet centerTitle gap={8} onClose={onClose} testID="missing-guide-rules" title={tc("Before you submit")} visible>
@@ -462,6 +476,8 @@ function StoresSheet({
   selected: string;
   status: MissingFillGuideProps["shopsStatus"];
 }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const [query, setQuery] = useState("");
   const needle = query.trim().toLowerCase();
@@ -469,24 +485,24 @@ function StoresSheet({
   return (
     <GuideSheet centerTitle fromTop={120} gap={8} onClose={onClose} testID="missing-guide-stores" title={tc("Choose a store")} visible>
       {status === "ready" ? <GuideSearch onChange={setQuery} placeholder={tc("Search brands")} value={query} /> : null}
-      {status === "loading" ? <ActivityIndicator color={GUIDE.greenText} style={styles.sheetState} /> : null}
+      {status === "loading" ? <ActivityIndicator color={g.greenText} style={styles.sheetState} /> : null}
       {status === "error" ? (
         <View style={styles.sheetState}>
-          <GText color={GUIDE.ink2} size={14} style={missingStyles.center}>
+          <GText color={g.ink2} size={14} style={missingStyles.center}>
             {tc("Couldn't load stores")}
           </GText>
           <GuideTextLink label={tc("Try again")} onPress={onRetry} />
         </View>
       ) : null}
       {status === "empty" ? (
-        <GText color={GUIDE.ink2} size={14} style={[missingStyles.center, styles.sheetState]}>
+        <GText color={g.ink2} size={14} style={[missingStyles.center, styles.sheetState]}>
           {tc("No stores to choose yet")}
         </GText>
       ) : null}
       {status === "ready" ? (
         <ScrollView keyboardShouldPersistTaps="handled">
           {shown.length === 0 ? (
-            <GText color={GUIDE.ink2} size={14} style={[missingStyles.center, styles.sheetState]}>
+            <GText color={g.ink2} size={14} style={[missingStyles.center, styles.sheetState]}>
               {tc("No brands match your search.")}
             </GText>
           ) : null}
@@ -505,12 +521,12 @@ function StoresSheet({
                 <View style={missingStyles.words}>
                   <GText size={16}>{option.label}</GText>
                   {option.live ? null : (
-                    <GText color={GUIDE.ink3} size={12}>
+                    <GText color={g.ink3} size={12}>
                       {tc("No longer live")}
                     </GText>
                   )}
                 </View>
-                {picked ? <Check color={GUIDE.green} size={20} /> : null}
+                {picked ? <Check color={g.green} size={20} /> : null}
               </Pressable>
             );
           })}
@@ -520,38 +536,39 @@ function StoresSheet({
   );
 }
 
-const styles = StyleSheet.create({
-  add: { alignItems: "center", borderColor: GUIDE.lineStrong, borderRadius: 12, borderStyle: "dashed", borderWidth: 1.5, gap: 2, justifyContent: "center" },
-  afterCard: { marginTop: -4 },
-  box: { alignItems: "center", backgroundColor: GUIDE.white, borderRadius: 12, borderWidth: 1, flexDirection: "row", gap: 12, height: 52, paddingHorizontal: 16 },
-  checkButtons: { marginTop: 8 },
-  checkLines: { gap: 12 },
-  field: { gap: 8 },
-  form: { marginTop: 24 },
-  gap16: { marginTop: 16 },
-  gap24: { marginTop: 24 },
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
-  helper: { marginTop: -2 },
-  input: { color: GUIDE.ink, flex: 1, fontSize: 16, height: 50, minWidth: 0 },
-  lineRow: { alignItems: "center", backgroundColor: GUIDE.white, borderColor: GUIDE.line, borderRadius: 16, borderWidth: 1, flexDirection: "row", gap: 12, marginTop: 24, minHeight: 64, padding: 16 },
-  noteBox: { backgroundColor: GUIDE.white, borderRadius: 12, borderWidth: 1, height: 88, paddingHorizontal: 16, paddingVertical: 14 },
-  noteInput: { color: GUIDE.ink, flex: 1, fontSize: 16, lineHeight: 22, textAlignVertical: "top" },
-  noteValue: { flexShrink: 1 },
-  pair: { alignItems: "flex-start", flexDirection: "row", gap: 12 },
-  partnerNote: { alignItems: "flex-start", backgroundColor: GUIDE.surface, borderRadius: 12, flexDirection: "row", gap: 8, padding: 12 },
-  photos: { gap: 12 },
-  photosHead: { alignItems: "center", flexDirection: "row", gap: 8, justifyContent: "space-between" },
-  photosOff: { backgroundColor: GUIDE.surface, borderRadius: 12, padding: 12 },
-  pressed: { backgroundColor: GUIDE.surface },
-  remove: { alignItems: "center", backgroundColor: GUIDE.ink, borderRadius: GUIDE_ROUND, height: 24, justifyContent: "center", position: "absolute", right: -8, top: -8, width: 24 },
-  rule: { alignItems: "center", flexDirection: "row", gap: 12, minHeight: 52 },
-  rules: { alignItems: "center", backgroundColor: GUIDE.tint, borderColor: RULES_EDGE, borderRadius: 16, borderWidth: 1, flexDirection: "row", gap: 8, marginBottom: 24, minHeight: 72, paddingHorizontal: 16, paddingVertical: 12 },
-  rulesButton: { marginTop: 16 },
-  sheetState: { alignItems: "center", gap: 8, paddingVertical: 24 },
-  storeRow: { alignItems: "center", borderBottomColor: GUIDE.line, borderBottomWidth: 1, flexDirection: "row", gap: 12, minHeight: 56 },
-  thumb: { borderRadius: 12 },
-  tile: { alignItems: "center", backgroundColor: GUIDE.surface, borderRadius: 12, justifyContent: "center", position: "relative" },
-  tileFailed: { borderColor: GUIDE.red, borderWidth: 2 },
-  // The drawing puts 8 (not the block's 12) between the grid and the line under it.
-  underGrid: { marginTop: -4 },
-});
+const createStyles = (g: GuidePalette) =>
+  StyleSheet.create({
+    add: { alignItems: "center", borderColor: g.lineStrong, borderRadius: 12, borderStyle: "dashed", borderWidth: 1.5, gap: 2, justifyContent: "center" },
+    afterCard: { marginTop: -4 },
+    box: { alignItems: "center", backgroundColor: g.card, borderRadius: 12, borderWidth: 1, flexDirection: "row", gap: 12, height: 52, paddingHorizontal: 16 },
+    checkButtons: { marginTop: 8 },
+    checkLines: { gap: 12 },
+    field: { gap: 8 },
+    form: { marginTop: 24 },
+    gap16: { marginTop: 16 },
+    gap24: { marginTop: 24 },
+    grid: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
+    helper: { marginTop: -2 },
+    input: { color: g.ink, flex: 1, fontSize: 16, height: 50, minWidth: 0 },
+    lineRow: { alignItems: "center", backgroundColor: g.card, borderColor: g.line, borderRadius: 16, borderWidth: 1, flexDirection: "row", gap: 12, marginTop: 24, minHeight: 64, padding: 16 },
+    noteBox: { backgroundColor: g.card, borderRadius: 12, borderWidth: 1, height: 88, paddingHorizontal: 16, paddingVertical: 14 },
+    noteInput: { color: g.ink, flex: 1, fontSize: 16, lineHeight: 22, textAlignVertical: "top" },
+    noteValue: { flexShrink: 1 },
+    pair: { alignItems: "flex-start", flexDirection: "row", gap: 12 },
+    partnerNote: { alignItems: "flex-start", backgroundColor: g.surface, borderRadius: 12, flexDirection: "row", gap: 8, padding: 12 },
+    photos: { gap: 12 },
+    photosHead: { alignItems: "center", flexDirection: "row", gap: 8, justifyContent: "space-between" },
+    photosOff: { backgroundColor: g.surface, borderRadius: 12, padding: 12 },
+    pressed: { backgroundColor: g.surface },
+    remove: { alignItems: "center", backgroundColor: g.solid, borderRadius: GUIDE_ROUND, height: 24, justifyContent: "center", position: "absolute", right: -8, top: -8, width: 24 },
+    rule: { alignItems: "center", flexDirection: "row", gap: 12, minHeight: 52 },
+    rules: { alignItems: "center", backgroundColor: g.tint, borderColor: g.tintEdge, borderRadius: 16, borderWidth: 1, flexDirection: "row", gap: 8, marginBottom: 24, minHeight: 72, paddingHorizontal: 16, paddingVertical: 12 },
+    rulesButton: { marginTop: 16 },
+    sheetState: { alignItems: "center", gap: 8, paddingVertical: 24 },
+    storeRow: { alignItems: "center", borderBottomColor: g.line, borderBottomWidth: 1, flexDirection: "row", gap: 12, minHeight: 56 },
+    thumb: { borderRadius: 12 },
+    tile: { alignItems: "center", backgroundColor: g.surface, borderRadius: 12, justifyContent: "center", position: "relative" },
+    tileFailed: { borderColor: g.red, borderWidth: 2 },
+    // The drawing puts 8 (not the block's 12) between the grid and the line under it.
+    underGrid: { marginTop: -4 },
+  });

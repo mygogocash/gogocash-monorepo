@@ -1,5 +1,5 @@
 import type { CustomerMissingOrderClaim } from "@mobile/account/missingOrderResource";
-import { GUIDE, GUIDE_EDGE } from "@mobile/design/guide/guideTokens";
+import { GUIDE, GUIDE_EDGE, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { walletLongDate, type WalletGuideLocale } from "@mobile/screens/guide/wallet/walletGuideModel";
 import { cutThb } from "@mobile/screens/guide/withdraw/withdrawGuideModel";
 
@@ -9,10 +9,10 @@ type ClaimStatus = CustomerMissingOrderClaim["status"];
  * The status as a coloured 12 word, as the Wallet rows draw it (owner, 2026-10-14).
  * Sent on to the partner still reads "Pending" to the member (owner, 2026-09-26).
  */
-export function missingStatus(status: ClaimStatus): { color: string; word: string } {
-  if (status === "approved") return { color: GUIDE.greenText, word: "Approved" };
-  if (status === "rejected") return { color: GUIDE.red, word: "Rejected" };
-  return { color: GUIDE.amber, word: "Pending" };
+export function missingStatus(status: ClaimStatus, g: GuidePalette = GUIDE): { color: string; word: string } {
+  if (status === "approved") return { color: g.greenText, word: "Approved" };
+  if (status === "rejected") return { color: g.red, word: "Rejected" };
+  return { color: g.amber, word: "Pending" };
 }
 
 /** The list's status chips; the server reads "pending" as both waiting statuses. */
@@ -77,12 +77,12 @@ export type MissingStep = {
   readonly explain: boolean;
 };
 
-function step(state: MissingStep["state"], title: string, meta: string, extra: Partial<MissingStep> = {}): MissingStep {
+function step(g: GuidePalette, state: MissingStep["state"], title: string, meta: string, extra: Partial<MissingStep> = {}): MissingStep {
   return {
-    dotColor: state === "todo" ? GUIDE.lineStrong : GUIDE.green,
+    dotColor: state === "todo" ? g.lineStrong : g.green,
     explain: false,
     meta,
-    metaColor: GUIDE.ink3,
+    metaColor: g.ink3,
     metaIsWords: false,
     state,
     title,
@@ -98,21 +98,23 @@ function step(state: MissingStep["state"], title: string, meta: string, extra: P
 export function missingClaimSteps(
   claim: Pick<CustomerMissingOrderClaim, "resolvedAt" | "status" | "submittedDate">,
   locale: WalletGuideLocale,
-  sentMeta = stampedDay(claim.submittedDate, locale),
+  sentMeta: string = stampedDay(claim.submittedDate, locale),
+  /** The guide's colours for the theme; the day's when none is given. */
+  g: GuidePalette = GUIDE,
 ): MissingStep[] {
-  const sent = step("done", "Claim sent", sentMeta);
+  const sent = step(g, "done", "Claim sent", sentMeta);
   if (claim.status === "approved" || claim.status === "rejected") {
-    const tone = claim.status === "approved" ? { dot: GUIDE.green, meta: GUIDE.greenText } : { dot: GUIDE.red, meta: GUIDE.red };
+    const tone = claim.status === "approved" ? { dot: g.green, meta: g.greenText } : { dot: g.red, meta: g.red };
     return [
       sent,
-      step("done", "Partner has checked", ""),
-      step("now", missingStatus(claim.status).word, stampedDay(claim.resolvedAt, locale), { dotColor: tone.dot, metaColor: tone.meta }),
+      step(g, "done", "Partner has checked", ""),
+      step(g, "now", missingStatus(claim.status, g).word, stampedDay(claim.resolvedAt, locale), { dotColor: tone.dot, metaColor: tone.meta }),
     ];
   }
   return [
     sent,
-    step("now", "Partner is checking", "You are here", { explain: true, metaColor: GUIDE.amber, metaIsWords: true }),
-    step("todo", "Result", "Approved or rejected", { metaIsWords: true }),
+    step(g, "now", "Partner is checking", "You are here", { explain: true, metaColor: g.amber, metaIsWords: true }),
+    step(g, "todo", "Result", "Approved or rejected", { metaIsWords: true }),
   ];
 }
 
