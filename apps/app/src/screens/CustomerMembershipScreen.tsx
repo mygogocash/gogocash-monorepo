@@ -1,4 +1,4 @@
-import { Link, Redirect, router } from "expo-router";
+import { Redirect, router } from "expo-router";
 import {
   Check as CheckIcon,
   ChevronLeft as ChevronLeftIcon,
@@ -23,6 +23,7 @@ import { isGoGoPassPaywallSupported } from "@mobile/billing/GoGoPassPaywall";
 import { useGoGoPassPurchase } from "@mobile/billing/useGoGoPassPurchase";
 import { isGoGoPassEnabled } from "@mobile/config/featureFlags";
 import { MEMBERSHIP_FAQ_ITEMS } from "@mobile/design/faqCatalog";
+import { isDesignMixOn } from "@mobile/design/designMix";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { haptics } from "@mobile/lib/haptics";
 import {
@@ -35,6 +36,9 @@ import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
 import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
+import { goBackOr } from "@mobile/navigation/goBackOr";
+import { PassGuide } from "@mobile/screens/guide/pass/PassGuide";
+import { passErrorLine, passNotice, passShowsStatusCheck } from "@mobile/screens/guide/pass/passGuideModel";
 
 // #1867: fallback copy only. When billing.status.benefits is present the hero
 // and perk cards render the numbers the API actually grants (see
@@ -150,13 +154,7 @@ export function CustomerMembershipScreen() {
   // One branded checkout for web and native. Swapping to a second surface when
   // paywallReady flips (or when canPurchase drops mid-purchase) remounted the
   // picker and reset the selected period.
-  const dismissPaywall = () => {
-    if (router.canGoBack()) {
-      router.back();
-      return;
-    }
-    router.replace("/profile");
-  };
+  const dismissPaywall = () => goBackOr(router, "/profile");
   const canPreparePaywall =
     isGoGoPassPaywallSupported && billing.canPurchase && !billing.paywallReady;
   const { preparePaywall } = billing;
@@ -171,6 +169,60 @@ export function CustomerMembershipScreen() {
     return <Redirect href="/profile" />;
   }
 
+  const openManagement = () => {
+    void (async () => {
+      setManagementError(false);
+      try {
+        await Linking.openURL(billing.status!.managementUrl!);
+      } catch {
+        setManagementError(true);
+      }
+    })();
+  };
+  const checkout = {
+    annualSelected: billingAnnual,
+    onDismiss: dismissPaywall,
+    onPurchase: async () => {
+      const activated = await billing.purchase(billingAnnual ? "annual" : "monthly");
+      if (activated) await haptics.success();
+    },
+    onRestore:
+      billing.supportsRestore && !membershipActive
+        ? async () => {
+            const restored = await billing.restore();
+            if (restored) await haptics.success();
+          }
+        : undefined,
+    onSelectAnnual: () => {
+      void haptics.impact();
+      setBillingAnnual(true);
+    },
+    onSelectMonthly: () => {
+      void haptics.impact();
+      setBillingAnnual(false);
+    },
+    purchaseBusy,
+    restoreBusy,
+    showPurchaseAction: billing.canPurchase || purchaseBusy,
+  };
+
+  // Local design mix: GoGoPass in the design guide (owner, 2026-10-18) — the same states, words and calls.
+  if (!isDesktop && isDesignMixOn("guidePass")) {
+    return (
+      <PassGuide
+        benefits={heroBenefits}
+        checkout={checkout}
+        errorLine={passErrorLine(billing.errorCode)}
+        manageError={managementError}
+        notice={passNotice(billing, membershipActive, benefitsReady)}
+        onBack={dismissPaywall}
+        onCheckStatus={passShowsStatusCheck(billing, membershipActive, benefitsReady) ? () => void billing.reconcile() : undefined}
+        onManage={membershipActive && billing.status?.managementUrl ? openManagement : undefined}
+        perks={{ boost: boostPerkBody, withdraw: withdrawPerkBody }}
+      />
+    );
+  }
+
   return (
     <AccountPageShell
       activeRouteId="profile"
@@ -181,16 +233,15 @@ export function CustomerMembershipScreen() {
         {/* Mobile-only back link — on desktop the persistent sidebar handles navigation
               (web parity: the SubPage topbar is md:hidden). */}
         {isDesktop ? null : (
-          <Link asChild href="/profile">
-            <Pressable accessibilityRole="link" style={styles.backLink}>
-              <ChevronLeftIcon
-                color={colors.accent}
-                size={26}
-                strokeWidth={typography.iconStrokeWidth}
-              />
-              <Text style={styles.backLinkText}>GoGoPass</Text>
-            </Pressable>
-          </Link>
+          // Back as every page goes back (owner, 2026-10-18), not a link that slides Profile in anew.
+          <Pressable accessibilityLabel={tc("Back")} accessibilityRole="button" onPress={dismissPaywall} style={styles.backLink}>
+            <ChevronLeftIcon
+              color={colors.accent}
+              size={26}
+              strokeWidth={typography.iconStrokeWidth}
+            />
+            <Text style={styles.backLinkText}>GoGoPass</Text>
+          </Pressable>
         )}
 
         <View style={styles.hero}>
@@ -227,35 +278,7 @@ export function CustomerMembershipScreen() {
               "Same membership - pick monthly flexibility or annual savings.",
             )}
           </Text>
-          <GoGoPassBrandedCheckout
-            annualSelected={billingAnnual}
-            onDismiss={dismissPaywall}
-            onPurchase={async () => {
-              const activated = await billing.purchase(
-                billingAnnual ? "annual" : "monthly",
-              );
-              if (activated) await haptics.success();
-            }}
-            onRestore={
-              billing.supportsRestore && !membershipActive
-                ? async () => {
-                    const restored = await billing.restore();
-                    if (restored) await haptics.success();
-                  }
-                : undefined
-            }
-            onSelectAnnual={() => {
-              void haptics.impact();
-              setBillingAnnual(true);
-            }}
-            onSelectMonthly={() => {
-              void haptics.impact();
-              setBillingAnnual(false);
-            }}
-            purchaseBusy={purchaseBusy}
-            restoreBusy={restoreBusy}
-            showPurchaseAction={billing.canPurchase || purchaseBusy}
-          />
+          <GoGoPassBrandedCheckout {...checkout} />
           {membershipActive ? (
             <View style={styles.activeNotice}>
               <CheckIcon

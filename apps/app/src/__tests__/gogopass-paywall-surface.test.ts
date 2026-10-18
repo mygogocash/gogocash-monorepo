@@ -39,9 +39,11 @@ describe("GoGoPass paywall surface (#1665)", () => {
 
   it("the branded checkout is the purchase surface on membership and the native paywall", () => {
     expect(membership).toContain("GoGoPassBrandedCheckout");
+    // One checkout object feeds today's page and the design-guide page alike.
     expect(membership).toContain(
-      "showPurchaseAction={billing.canPurchase || purchaseBusy}",
+      "showPurchaseAction: billing.canPurchase || purchaseBusy",
     );
+    expect(membership).toContain("<GoGoPassBrandedCheckout {...checkout} />");
     expect(read("billing/GoGoPassPaywall.native.tsx")).toContain(
       "GoGoPassBrandedCheckout",
     );

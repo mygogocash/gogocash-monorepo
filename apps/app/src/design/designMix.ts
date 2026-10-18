@@ -103,6 +103,9 @@ export const DESIGN_MIX_PIECES = [
   // Night mode for the guide pages (owner, 2026-10-18: "fix the dark mode as well"): GUIDE_DARK
   // from the app's shipped dark colours; every guide page reads its colours from useGuide().
   "guideDark",
+  // GoGoPass in the design guide (owner, 2026-10-18): the Account bar and title as My Rating
+  // Score, the offer on the band's green, two plan cards and one main button; today's states.
+  "guidePass",
 ] as const;
 
 /**
