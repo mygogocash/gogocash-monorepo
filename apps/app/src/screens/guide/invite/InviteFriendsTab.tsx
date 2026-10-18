@@ -1,0 +1,154 @@
+import { useState, type ReactNode } from "react";
+import { Pressable, View } from "react-native";
+
+import type { ReferralInviteRow } from "@mobile/api/referralMapper";
+import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
+import { ListPagination } from "@mobile/components/ListPagination";
+import { GText } from "@mobile/design/guide/GuideText";
+import { GUIDE, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
+import { useCopy } from "@mobile/i18n/useCopy";
+import { formatReferralEarned, referralInviteProgress } from "@mobile/referral/referralInviteRow";
+import { CircleUserRound } from "@mobile/theme/icons";
+import { paginateWalletTransactions } from "@mobile/wallet/transactionPagination";
+
+import { INVITE_FRIEND_CHIPS, inviteFriendRows, type InviteFriendChip } from "./inviteGuideModel";
+
+/** A chip: 36 high inside a 44 touch; picked is Tint with Bold Green text, the rest white with a Line edge. */
+function Chip({ label, on, onPress }: { label: string; on: boolean; onPress(): void }) {
+  return (
+    <Pressable accessibilityRole="button" aria-pressed={on} onPress={onPress} style={{ alignItems: "center", flexDirection: "row", flexShrink: 0, height: 44 }}>
+      <View
+        style={{
+          alignItems: "center",
+          backgroundColor: on ? GUIDE.tint : GUIDE.white,
+          borderColor: on ? GUIDE.tint : GUIDE.line,
+          borderRadius: GUIDE_ROUND,
+          borderWidth: 1,
+          flexDirection: "row",
+          height: 36,
+          paddingHorizontal: 14,
+        }}
+      >
+        <GText bold={on} color={on ? GUIDE.green : GUIDE.ink} size={14}>
+          {label}
+        </GText>
+      </View>
+    </Pressable>
+  );
+}
+
+/**
+ * One friend, as drawn: a 40 Surface circle, the name, when they joined and
+ * how far along they are (today's rule: a quiet pill until they shop, then ten
+ * dots for the ten purchases that pay), what you have earned on the right.
+ */
+function FriendRow({ last, row }: { last: boolean; row: ReferralInviteRow }) {
+  const tc = useCopy();
+  const progress = referralInviteProgress(row);
+  const label = tc(progress.label.text, progress.label.values);
+  return (
+    <View
+      style={{ alignItems: "center", borderBottomColor: GUIDE.line, borderBottomWidth: last ? 0 : 1, flexDirection: "row", gap: 12, paddingHorizontal: 16, paddingVertical: 12 }}
+    >
+      <View style={{ alignItems: "center", backgroundColor: GUIDE.surface, borderRadius: GUIDE_ROUND, flexShrink: 0, height: 40, justifyContent: "center", width: 40 }}>
+        <CircleUserRound color={GUIDE.ink3} size={24} />
+      </View>
+      <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
+        <GText numberOfLines={1} size={16}>
+          {row.user}
+        </GText>
+        <GText color={GUIDE.ink3} size={12}>
+          {tc("Joined {date}", { date: row.date })}
+        </GText>
+        {progress.dots === null ? (
+          <View style={{ alignItems: "center", alignSelf: "flex-start", backgroundColor: GUIDE.surface, borderRadius: GUIDE_ROUND, flexDirection: "row", height: 22, paddingHorizontal: 8 }}>
+            <GText color={GUIDE.ink2} size={12}>
+              {label}
+            </GText>
+          </View>
+        ) : (
+          <View style={{ alignItems: "center", flexDirection: "row", gap: 8 }}>
+            <View style={{ flexDirection: "row", gap: 4 }}>
+              {Array.from({ length: progress.dots.total }, (_, index) => (
+                <View
+                  key={index}
+                  style={{ backgroundColor: index < (progress.dots?.filled ?? 0) ? GUIDE.green : GUIDE.lineStrong, borderRadius: 4, height: 8, width: 8 }}
+                />
+              ))}
+            </View>
+            <GText color={GUIDE.ink2} size={12}>
+              {label}
+            </GText>
+          </View>
+        )}
+      </View>
+      <View style={{ alignItems: "flex-end" }}>
+        <GText bold size={16}>
+          {formatReferralEarned(row.bonusEarned, row.bonusCurrency)}
+        </GText>
+        <GText color={GUIDE.ink3} size={12}>
+          {tc("earned")}
+        </GText>
+      </View>
+    </View>
+  );
+}
+
+/**
+ * "เพื่อนของฉัน" tab (owner kept today's list, 2026-10-14): today's three chips
+ * over one Line-edged card of friends. While the list cannot load, its own
+ * loading or error card stands in its place.
+ */
+export function InviteFriendsTab({ friends, friendsState }: { friends: readonly ReferralInviteRow[] | null; friendsState: ReactNode | null }) {
+  const tc = useCopy();
+  const [chip, setChip] = useState<InviteFriendChip>("all");
+  const [page, setPage] = useState(1);
+  if (friends === null) {
+    return <View style={{ borderColor: GUIDE.line, borderRadius: 16, borderWidth: 1, marginTop: 36, overflow: "hidden" }}>{friendsState}</View>;
+  }
+  const rows = inviteFriendRows(friends, chip);
+  const { pageCount, pageRows, safePage } = paginateWalletTransactions(rows, page);
+  return (
+    <View style={{ marginTop: 36 }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        {INVITE_FRIEND_CHIPS.map((item) => (
+          <Chip
+            key={item.id}
+            label={tc(item.label)}
+            on={chip === item.id}
+            onPress={() => {
+              setChip(item.id);
+              setPage(1);
+            }}
+          />
+        ))}
+      </View>
+      <View style={{ borderColor: GUIDE.line, borderRadius: 16, borderWidth: 1, marginTop: 12, overflow: "hidden" }}>
+        {rows.length === 0 ? (
+          <CustomerRouteState
+            body={tc("Share with friends and earn rewards together!")}
+            embedded
+            reason="zero"
+            title={tc("It's been a while since your last invite.")}
+            variant="empty"
+            wide
+          />
+        ) : (
+          pageRows.map((row, index) => <FriendRow key={`${row.date}-${row.user}`} last={index === pageRows.length - 1} row={row} />)
+        )}
+      </View>
+      {pageCount > 1 ? (
+        <ListPagination
+          accessibilityLabel={tc("Invite pages")}
+          onChangePage={(next) => setPage(Math.min(Math.max(next, 1), pageCount))}
+          page={safePage}
+          pageCount={pageCount}
+          placement="bottom"
+          summaryTemplate="Page {page} of {pageCount} · {total} invites"
+          testIDPrefix="invite-guide-pagination"
+          total={rows.length}
+        />
+      ) : null}
+    </View>
+  );
+}

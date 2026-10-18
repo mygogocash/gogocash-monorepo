@@ -1,0 +1,128 @@
+import { useRouter } from "expo-router";
+import { useState } from "react";
+import { Share, View } from "react-native";
+
+import { useLoginState } from "@mobile/analytics/useLoginState";
+import { openExternalUrl } from "@mobile/components/openExternalUrl";
+import { getMobileEnv } from "@mobile/config/env";
+import { GuideSegmented } from "@mobile/design/guide/GuideBlocks";
+import { GuideRoundButton } from "@mobile/design/guide/GuideControls";
+import { GText } from "@mobile/design/guide/GuideText";
+import { GUIDE } from "@mobile/design/guide/guideTokens";
+import { webLineOfficialFab, webQuestMyRank } from "@mobile/design/webDesignParity";
+import { useLocale } from "@mobile/i18n/LocaleProvider";
+import { useCopy } from "@mobile/i18n/useCopy";
+import { useMyQuestRank, useQuestLeaderboard, useQuestWindow } from "@mobile/quest/questRankResource";
+import { mergeQuestTaskCatalogProgress, useQuestTaskCatalog, useQuestTaskRows } from "@mobile/quest/questTaskResource";
+import { fireQuestTaskClicked, useLeaderboardViewedOnce, useQuestStartedOnce, useQuestTaskImpressions } from "@mobile/quest/questTaskTelemetry";
+import { HOME_TOP_BRANDS_HREF } from "@mobile/screens/home/homeSectionFocus";
+import { ClockCounterClockwise, Export } from "@mobile/theme/icons";
+
+import { walletLocale, walletShortDate } from "../wallet/walletGuideModel";
+import { GUIDE_NAV_CLEARANCE, QUEST_GUIDE_TITLE, QuestBand, QuestRanksSheet, QuestSheet } from "./QuestGuideParts";
+import { QuestHowBand, QuestHowSheet } from "./QuestGuideHow";
+import { QuestRankingBand, QuestRankingSheet, type QuestGuideMine } from "./QuestGuideRanking";
+import { QuestTasksBand, QuestTasksSheet, useInviteLinkOrSignIn } from "./QuestGuideTasks";
+import { questDaysLeft, questDaysLeftLine, questGuideSampleTasks, questGuideTaskFromRow, questRound, questRoundProgress, type QuestGuideTask } from "./questGuideModel";
+
+export type QuestGuideTab = "leaderboard" | "tasks" | "how-to-win";
+
+/** Days left, the round's name, history and share on the band. */
+function QuestHeader({ daysLeft }: { daysLeft: number }) {
+  const tc = useCopy();
+  const router = useRouter();
+  const withInviteLink = useInviteLinkOrSignIn();
+  const line = questDaysLeftLine(daysLeft);
+  return (
+    <View style={{ alignItems: "center", flexDirection: "row", justifyContent: "space-between" }}>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <GText color={GUIDE.onBandWords} size={12}>
+          {tc(line.text, line.values)}
+        </GText>
+        <GText accessibilityRole="header" bold color={GUIDE.white} numberOfLines={1} size={22} testID="guide-quest-title">
+          {QUEST_GUIDE_TITLE}
+        </GText>
+      </View>
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <GuideRoundButton accessibilityLabel={tc("Round history")} icon={ClockCounterClockwise} onPress={() => router.push("/quest/history")} tone="onBand" />
+        <GuideRoundButton
+          accessibilityLabel={tc("Share")}
+          icon={Export}
+          onPress={() => withInviteLink((url) => void Share.share({ message: url }).catch(() => undefined))}
+          tone="onBand"
+        />
+      </View>
+    </View>
+  );
+}
+
+/** The tasks list: live tasks from the quest (with their taps reported), or the drawing's tasks in the preview build. */
+function QuestTasksLive({ questId, sample }: { questId?: string; sample: boolean }) {
+  const router = useRouter();
+  const loginState = useLoginState();
+  const catalog = useQuestTaskCatalog(questId);
+  const progress = useQuestTaskRows();
+  const rows = mergeQuestTaskCatalogProgress(catalog.rows, progress.rows);
+  const requestIdentity = useQuestTaskImpressions(rows, !sample && catalog.status === "ready");
+  useQuestStartedOnce(sample ? null : catalog.questId, "quest_tasks");
+  const tasks = sample ? questGuideSampleTasks() : rows.map(questGuideTaskFromRow);
+  const go = (task: QuestGuideTask) => {
+    if (task.row) void fireQuestTaskClicked(task.row, rows.indexOf(task.row), "quest_tasks", loginState, requestIdentity);
+    if (task.href) return router.push(task.href as never);
+    if (task.action === "addFriend") return void openExternalUrl(webLineOfficialFab.href);
+    if (task.action === "invite") return router.push("/referral");
+    return router.push(HOME_TOP_BRANDS_HREF as never);
+  };
+  return <QuestTasksSheet adsThisMonth={sample ? 3 : null} onGo={go} sample={sample} tasks={tasks} />;
+}
+
+/** The Quest page from the design guide (drawings "Quest board", "Quest tasks", "Quest how-to"). */
+export function QuestGuidePage({ liveRefreshActive, questId }: { liveRefreshActive: boolean; questId?: string }) {
+  const tc = useCopy();
+  const { locale } = useLocale();
+  const sample = getMobileEnv().accountDataSource === "fixtures";
+  const [tab, setTab] = useState<QuestGuideTab>("how-to-win");
+  const [allRanks, setAllRanks] = useState(false);
+  const { window } = useQuestWindow({ active: liveRefreshActive, questId });
+  const myRank = useMyQuestRank(window, { active: liveRefreshActive, questId, scoring: window?.scoring });
+  const leaderboard = useQuestLeaderboard(window, { active: liveRefreshActive, questId, scoring: window?.scoring ?? myRank.scoring });
+  const mine: QuestGuideMine = { ...webQuestMyRank, ...myRank.data };
+  const rankSettled = ["ready", "signed-out", "fixtures", "error"].includes(myRank.status);
+  useLeaderboardViewedOnce(
+    tab === "leaderboard" && rankSettled && window ? `${window.startPath}/${window.endPath}` : null,
+    myRank.data.rankValue ?? "-",
+  );
+  const now = new Date();
+  const round = questRound(window, now);
+  const loc = walletLocale(locale);
+  const tabs = [
+    { label: tc("Leaderboard"), value: "leaderboard" as const },
+    { label: tc("Tasks"), value: "tasks" as const },
+    { label: tc("How to earn points"), value: "how-to-win" as const },
+  ];
+  return (
+    <View style={{ backgroundColor: GUIDE.white, paddingBottom: GUIDE_NAV_CLEARANCE }}>
+      <QuestBand>
+        <QuestHeader daysLeft={questDaysLeft(round, now)} />
+        <GuideSegmented onChange={setTab} options={tabs} tone="onBand" value={tab} />
+        {tab === "leaderboard" ? <QuestRankingBand mine={mine} onSeeAll={() => setAllRanks(true)} rows={leaderboard.rows} /> : null}
+        {tab === "tasks" ? <QuestTasksBand points={mine.pointsValue} /> : null}
+        {tab === "how-to-win" ? (
+          <QuestHowBand
+            endLabel={walletShortDate(round.end.getTime(), loc)}
+            progress={questRoundProgress(round, now)}
+            startLabel={walletShortDate(round.start.getTime(), loc)}
+          />
+        ) : null}
+      </QuestBand>
+      <QuestSheet>
+        {tab === "leaderboard" ? <QuestRankingSheet /> : null}
+        {tab === "tasks" ? <QuestTasksLive questId={questId} sample={sample} /> : null}
+        {tab === "how-to-win" ? <QuestHowSheet /> : null}
+      </QuestSheet>
+      <QuestRanksSheet onClose={() => setAllRanks(false)} rows={leaderboard.rows} visible={allRanks} />
+    </View>
+  );
+}
+
+export { QuestGuideHistoryPage } from "./QuestGuideHistory";

@@ -110,6 +110,13 @@ const ADOPTED: ReadonlyArray<{ file: string; styles: readonly string[] }> = [
     file: "src/components/MissingInviterClaimCard.tsx",
     styles: ["input"],
   },
+  {
+    // Born adopted (2026-09-29): "Did a friend invite you?" after sign-up and
+    // on the Referral page replaced the sign-in invite field (and its
+    // NOT_YET_ADOPTED entries). New, so there was never an older shape.
+    file: "src/referral/NameInviterCard.tsx",
+    styles: ["input"],
+  },
 ];
 
 /**
@@ -224,6 +231,10 @@ const NOT_YET_ADOPTED: ReadonlyArray<{ file: string; why: string }> = [
   {
     file: "src/screens/guide/withdraw/WithdrawGuide.tsx",
     why: "Guide withdraw page (design mix only): 44 borderless amount box and a 42 coupon field, radius 12 at 1px, as drawn.",
+  },
+  {
+    file: "src/screens/guide/invite/InviteInfoSheets.tsx",
+    why: "Guide invite page (design mix only): the invite-code sheet's 48 Surface box, radius 12 at 1px, matching the pop-up's copy fields.",
   },
 ];
 

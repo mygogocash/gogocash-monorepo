@@ -113,6 +113,8 @@ export const motion = {
      */
     toast: 2500,
     toastLong: 6000,
+    /* v2 (Gojek-pattern) shell: `statusPulse` is the current-step ring. */
+    statusPulse: 1600,
   },
   easing: {
     in: cubicBezier(0.4, 0, 1, 1),
@@ -185,7 +187,7 @@ export const motion = {
     tilePress: 0.94,
     tabIconPress: 0.9,
   },
-  /** Design mix (v2 kit): travel distances (dp) for entrances and rises; transform only. */
+  /** Travel distances (dp) for entrances and rises; transform only. */
   distance: {
     enterY: 12,
     toastY: 16,
@@ -197,7 +199,7 @@ export const motion = {
     inactiveDotScale: 0.5,
   },
   staggerStep: 50,
-  /** Design mix (v2 kit): a stagger never runs past this many items (~300ms in total). */
+  /** A stagger never runs past this many items (~300ms in total). */
   staggerMaxItems: 6,
 } as const;
 
