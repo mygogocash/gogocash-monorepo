@@ -10,8 +10,9 @@ import {
 } from "react-native";
 
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE } from "@mobile/design/guide/guideTokens";
+import { type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { useActiveLocale, useCopy } from "@mobile/i18n/useCopy";
+import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 
 import {
   daysInMonth,
@@ -42,6 +43,7 @@ export function AgeWheel({
   onChange(next: BirthParts): void;
   value: BirthParts;
 }) {
+  const styles = useGuideStyles(createStyles);
   const tc = useCopy();
   const locale = useActiveLocale();
   const years = useMemo(() => wheelYears(new Date()), []);
@@ -73,9 +75,11 @@ export function AgeWheel({
 }
 
 function Head({ flex, words }: { flex: number; words: string }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   return (
     <View style={[styles.head, { flex }]}>
-      <GText bold color={GUIDE.ink3} size={12}>
+      <GText bold color={g.ink3} size={12}>
         {words}
       </GText>
     </View>
@@ -95,6 +99,8 @@ function Column({
   onPick(value: number): void;
   picked: number;
 }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const scrollRef = useRef<ScrollView>(null);
   const webScrollEnd = useRef<ReturnType<typeof setTimeout> | null>(null);
   const index = Math.max(0, items.findIndex((item) => item.value === picked));
@@ -157,7 +163,7 @@ function Column({
           >
             <GText
               bold={on}
-              color={on ? GUIDE.ink : away === 1 ? GUIDE.ink2 : GUIDE.ink3}
+              color={on ? g.ink : away === 1 ? g.ink2 : g.ink3}
               numberOfLines={1}
               size={on ? 20 : 16}
             >
@@ -174,21 +180,22 @@ function Column({
 const webSnapTrack = { scrollSnapType: "y mandatory" } as unknown as object;
 const webSnapRow = { scrollSnapAlign: "center" } as unknown as object;
 
-const styles = StyleSheet.create({
-  band: {
-    backgroundColor: GUIDE.surface,
-    borderRadius: 12,
-    height: ROW,
-    left: 0,
-    pointerEvents: "none",
-    position: "absolute",
-    right: 0,
-    top: PAD,
-  },
-  column: { height: ROW * VISIBLE },
-  head: { alignItems: "center" },
-  heads: { flexDirection: "row", marginBottom: 4, paddingHorizontal: 8 },
-  row: { alignItems: "center", height: ROW, justifyContent: "center" },
-  track: { paddingVertical: PAD },
-  wheel: { flexDirection: "row", height: ROW * VISIBLE, paddingHorizontal: 8 },
-});
+const createStyles = (g: GuidePalette) =>
+  StyleSheet.create({
+    band: {
+      backgroundColor: g.surface,
+      borderRadius: 12,
+      height: ROW,
+      left: 0,
+      pointerEvents: "none",
+      position: "absolute",
+      right: 0,
+      top: PAD,
+    },
+    column: { height: ROW * VISIBLE },
+    head: { alignItems: "center" },
+    heads: { flexDirection: "row", marginBottom: 4, paddingHorizontal: 8 },
+    row: { alignItems: "center", height: ROW, justifyContent: "center" },
+    track: { paddingVertical: PAD },
+    wheel: { flexDirection: "row", height: ROW * VISIBLE, paddingHorizontal: 8 },
+  });

@@ -5,10 +5,11 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { GuideButton } from "@mobile/design/guide/GuideControls";
 import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE } from "@mobile/design/guide/guideTokens";
+import { type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { webAuthPage } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { Check } from "@mobile/theme/icons";
+import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 
 import type { SignInGuideProps } from "./SignInGuide";
 import { acceptAllFlips, isSignInAgreed } from "./signInGuideModel";
@@ -31,6 +32,8 @@ export function SignInAgreeSheet({
   onClose(): void;
   signUp: boolean;
 }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const agreed = isSignInAgreed(consent);
   const acceptAll = () => {
@@ -55,7 +58,7 @@ export function SignInAgreeSheet({
       // Mounted only while a sign-in is held, so it is always open.
       visible
     >
-      <GText color={GUIDE.ink2} size={14}>
+      <GText color={g.ink2} size={14}>
         {tc(
           signUp
             ? "Please tick both to sign up"
@@ -124,6 +127,8 @@ function TickRow({
   onPress(): void;
   pad?: number;
 }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   return (
     <Pressable
       accessibilityLabel={label}
@@ -134,7 +139,7 @@ function TickRow({
       style={[styles.row, { paddingVertical: pad }]}
     >
       <View style={[styles.box, checked ? styles.boxOn : styles.boxOff]}>
-        {checked ? <Check color={GUIDE.white} size={16} weight="bold" /> : null}
+        {checked ? <Check color={g.white} size={16} weight="bold" /> : null}
       </View>
       {children}
     </Pressable>
@@ -151,12 +156,14 @@ function LegalLink({
   href: "/privacy-notice" | "/terms-of-service";
   onPress(): void;
 }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   return (
     <Link asChild href={href}>
       <GText
         accessibilityRole="link"
         bold
-        color={GUIDE.greenText}
+        color={g.greenText}
         onPress={(event) => {
           // A link inside the tick row must not tick the box as well.
           event.stopPropagation();
@@ -171,33 +178,34 @@ function LegalLink({
   );
 }
 
-const styles = StyleSheet.create({
-  box: {
-    alignItems: "center",
-    borderRadius: 6,
-    borderWidth: 2,
-    height: 24,
-    justifyContent: "center",
-    width: 24,
-  },
-  boxOff: { backgroundColor: GUIDE.white, borderColor: GUIDE.lineStrong },
-  boxOn: { backgroundColor: GUIDE.button, borderColor: GUIDE.button },
-  card: {
-    borderColor: GUIDE.line,
-    borderRadius: 16,
-    borderWidth: 1,
-    marginBottom: 24,
-    marginTop: 16,
-    paddingHorizontal: 16,
-    paddingVertical: 4,
-  },
-  link: { textDecorationLine: "underline" },
-  row: {
-    alignItems: "flex-start",
-    flexDirection: "row",
-    gap: 12,
-    minHeight: 44,
-  },
-  rowText: { flex: 1, paddingTop: 2 },
-  rule: { backgroundColor: GUIDE.line, height: 1 },
-});
+const createStyles = (g: GuidePalette) =>
+  StyleSheet.create({
+    box: {
+      alignItems: "center",
+      borderRadius: 6,
+      borderWidth: 2,
+      height: 24,
+      justifyContent: "center",
+      width: 24,
+    },
+    boxOff: { backgroundColor: g.card, borderColor: g.lineStrong },
+    boxOn: { backgroundColor: g.button, borderColor: g.button },
+    card: {
+      borderColor: g.line,
+      borderRadius: 16,
+      borderWidth: 1,
+      marginBottom: 24,
+      marginTop: 16,
+      paddingHorizontal: 16,
+      paddingVertical: 4,
+    },
+    link: { textDecorationLine: "underline" },
+    row: {
+      alignItems: "flex-start",
+      flexDirection: "row",
+      gap: 12,
+      minHeight: 44,
+    },
+    rowText: { flex: 1, paddingTop: 2 },
+    rule: { backgroundColor: g.line, height: 1 },
+  });

@@ -6,7 +6,7 @@ import { isOver20 } from "@mobile/account/ageVerification";
 import { GuideButton, GuideRoundButton } from "@mobile/design/guide/GuideControls";
 import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE, GUIDE_EDGE } from "@mobile/design/guide/guideTokens";
+import { GUIDE_EDGE, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { useActiveLocale, useCopy } from "@mobile/i18n/useCopy";
 import {
   AlertCircle,
@@ -16,6 +16,7 @@ import {
   Lock,
   ShieldCheck,
 } from "@mobile/theme/icons";
+import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 
 import { AGE_WHEEL_START, birthDateLabel, partsFromDmy, partsToDmy } from "./ageWheelModel";
 import { AgeWheel } from "./AgeWheel";
@@ -45,6 +46,8 @@ const UNDER_20 = "You must be at least 20 years old to continue.";
  * CustomerAgeVerificationScreen.
  */
 export function AgeGuide(props: AgeGuideProps) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const insets = useSafeAreaInsets();
   const [wheelOpen, setWheelOpen] = useState(false);
@@ -67,28 +70,28 @@ export function AgeGuide(props: AgeGuideProps) {
           <View style={styles.spacer} />
         </View>
         <View style={styles.disc}>
-          {done ? <CheckCircle color={GUIDE.green} size={28} /> : <ShieldCheck color={GUIDE.green} size={28} />}
+          {done ? <CheckCircle color={g.green} size={28} /> : <ShieldCheck color={g.green} size={28} />}
         </View>
         <GText accessibilityRole="header" bold size={22} style={styles.centre}>
           {tc("Age Verification")}
         </GText>
         {done ? (
           <View style={styles.doneLine}>
-            <CheckCircle color={GUIDE.greenText} size={16} weight="fill" />
-            <GText bold color={GUIDE.greenText} size={14}>
+            <CheckCircle color={g.greenText} size={16} weight="fill" />
+            <GText bold color={g.greenText} size={14}>
               {tc(props.message)}
             </GText>
           </View>
         ) : (
-          <GText color={GUIDE.ink2} size={14} style={[styles.centre, styles.intro]}>
+          <GText color={g.ink2} size={14} style={[styles.centre, styles.intro]}>
             {tc(
               "To meet PDPA requirements and unlock the full service, enter your birth date below. You must be at least 20 years old to continue.",
             )}
           </GText>
         )}
         <View style={styles.pdpa}>
-          <ShieldCheck color={GUIDE.green} size={16} />
-          <GText bold color={GUIDE.green} size={12}>
+          <ShieldCheck color={g.green} size={16} />
+          <GText bold color={g.green} size={12}>
             {tc("PDPA protected")}
           </GText>
         </View>
@@ -109,6 +112,8 @@ export function AgeGuide(props: AgeGuideProps) {
 }
 
 function AgeForm(props: AgeGuideProps & { onOpen(): void }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const locale = useActiveLocale();
   const picked = birthDateLabel(props.value, locale);
@@ -125,23 +130,23 @@ function AgeForm(props: AgeGuideProps & { onOpen(): void }) {
         accessibilityRole="button"
         disabled={props.disabled}
         onPress={props.onOpen}
-        style={[styles.box, { borderColor: young ? GUIDE.red : picked ? GUIDE.greenText : GUIDE.line }]}
+        style={[styles.box, { borderColor: young ? g.red : picked ? g.greenText : g.line }]}
         testID="age-date-box"
       >
-        <GText color={picked ? GUIDE.ink : GUIDE.ink3} numberOfLines={1} size={16} style={styles.grow}>
+        <GText color={picked ? g.ink : g.ink3} numberOfLines={1} size={16} style={styles.grow}>
           {picked || tc("Day / Month / Year")}
         </GText>
-        <CalendarDays color={GUIDE.ink3} size={20} />
+        <CalendarDays color={g.ink3} size={20} />
       </Pressable>
       {alert ? (
         <View accessibilityRole="alert" style={styles.alert}>
-          <AlertCircle color={GUIDE.red} size={16} />
-          <GText color={GUIDE.red} size={12} style={styles.grow}>
+          <AlertCircle color={g.red} size={16} />
+          <GText color={g.red} size={12} style={styles.grow}>
             {tc(alert)}
           </GText>
         </View>
       ) : (
-        <GText color={GUIDE.ink3} size={12} style={styles.hint}>
+        <GText color={g.ink3} size={12} style={styles.hint}>
           {tc(props.message)}
         </GText>
       )}
@@ -158,6 +163,8 @@ function AgeForm(props: AgeGuideProps & { onOpen(): void }) {
 }
 
 function LockedDate({ dmy }: { dmy: string }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const locale = useActiveLocale();
   return (
@@ -169,7 +176,7 @@ function LockedDate({ dmy }: { dmy: string }) {
         <GText size={16} style={styles.grow}>
           {birthDateLabel(dmy, locale)}
         </GText>
-        <Lock color={GUIDE.ink3} size={20} />
+        <Lock color={g.ink3} size={20} />
       </View>
     </View>
   );
@@ -184,6 +191,7 @@ function WheelSheet({
   onPick(dmy: string): void;
   value: string;
 }) {
+  const styles = useGuideStyles(createStyles);
   const tc = useCopy();
   const [parts, setParts] = useState(() => partsFromDmy(value) ?? AGE_WHEEL_START);
   return (
@@ -194,52 +202,53 @@ function WheelSheet({
   );
 }
 
-const styles = StyleSheet.create({
-  alert: { alignItems: "flex-start", flexDirection: "row", gap: 4, marginTop: 8 },
-  box: {
-    alignItems: "center",
-    backgroundColor: GUIDE.white,
-    borderRadius: 12,
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: 12,
-    height: 52,
-    paddingHorizontal: 16,
-  },
-  centre: { alignSelf: "center", textAlign: "center" },
-  disc: {
-    alignItems: "center",
-    alignSelf: "center",
-    backgroundColor: GUIDE.tint,
-    borderRadius: 999,
-    height: 56,
-    justifyContent: "center",
-    marginBottom: 16,
-    marginTop: 24,
-    width: 56,
-  },
-  doneLine: { alignItems: "center", alignSelf: "center", flexDirection: "row", gap: 4, marginTop: 8 },
-  grow: { flex: 1 },
-  hint: { marginTop: 8 },
-  intro: { marginTop: 8 },
-  label: { marginBottom: 8 },
-  locked: { backgroundColor: GUIDE.surface, borderColor: GUIDE.line },
-  ok: { marginTop: 8 },
-  page: { paddingHorizontal: GUIDE_EDGE },
-  pdpa: {
-    alignItems: "center",
-    alignSelf: "center",
-    backgroundColor: GUIDE.tint,
-    borderRadius: 999,
-    flexDirection: "row",
-    gap: 4,
-    height: 28,
-    marginBottom: 24,
-    marginTop: 12,
-    paddingHorizontal: 12,
-  },
-  root: { backgroundColor: GUIDE.white, flex: 1 },
-  spacer: { width: 44 },
-  topBar: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
-  verify: { marginTop: 24 },
-});
+const createStyles = (g: GuidePalette) =>
+  StyleSheet.create({
+    alert: { alignItems: "flex-start", flexDirection: "row", gap: 4, marginTop: 8 },
+    box: {
+      alignItems: "center",
+      backgroundColor: g.card,
+      borderRadius: 12,
+      borderWidth: 1,
+      flexDirection: "row",
+      gap: 12,
+      height: 52,
+      paddingHorizontal: 16,
+    },
+    centre: { alignSelf: "center", textAlign: "center" },
+    disc: {
+      alignItems: "center",
+      alignSelf: "center",
+      backgroundColor: g.tint,
+      borderRadius: 999,
+      height: 56,
+      justifyContent: "center",
+      marginBottom: 16,
+      marginTop: 24,
+      width: 56,
+    },
+    doneLine: { alignItems: "center", alignSelf: "center", flexDirection: "row", gap: 4, marginTop: 8 },
+    grow: { flex: 1 },
+    hint: { marginTop: 8 },
+    intro: { marginTop: 8 },
+    label: { marginBottom: 8 },
+    locked: { backgroundColor: g.surface, borderColor: g.line },
+    ok: { marginTop: 8 },
+    page: { paddingHorizontal: GUIDE_EDGE },
+    pdpa: {
+      alignItems: "center",
+      alignSelf: "center",
+      backgroundColor: g.tint,
+      borderRadius: 999,
+      flexDirection: "row",
+      gap: 4,
+      height: 28,
+      marginBottom: 24,
+      marginTop: 12,
+      paddingHorizontal: 12,
+    },
+    root: { backgroundColor: g.page, flex: 1 },
+    spacer: { width: 44 },
+    topBar: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
+    verify: { marginTop: 24 },
+  });

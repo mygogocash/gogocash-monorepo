@@ -3,7 +3,7 @@ import { ScrollView, StyleSheet, View } from "react-native";
 
 import { GuideButton, GuideSection } from "@mobile/design/guide/GuideControls";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
+import { GUIDE_ROUND, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { useCopy } from "@mobile/i18n/useCopy";
 import {
   Activity,
@@ -26,6 +26,7 @@ import {
   Trash,
   type IconComponent,
 } from "@mobile/theme/icons";
+import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 
 import { ProfileInfoPasswordSheet, type ProfileInfoPasswordActions } from "../profileInfo/ProfileInfoPasswordSheet";
 import { GUIDE_NAV_CLEARANCE } from "../wallet/WalletGuide";
@@ -84,18 +85,20 @@ const PERMISSION_ICONS: Record<string, IconComponent> = { media: Camera, notific
 
 /** SetDel4: coming back inside the 30 days, the Red bg card on top with a green เก็บบัญชีไว้. */
 function ScheduledCard({ scheduled }: { scheduled: NonNullable<SettingsGuideProps["scheduled"]> }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   return (
     <View style={styles.scheduled} testID="settings-guide-scheduled">
       <View style={styles.scheduledHead}>
         <View style={styles.whiteDisc}>
-          <CalendarX color={GUIDE.red} size={20} />
+          <CalendarX color={g.red} size={20} />
         </View>
         <View style={styles.grow}>
           <GText bold size={16}>
             {tc(COPY.scheduledTitle)}
           </GText>
-          <GText color={GUIDE.ink2} size={14}>
+          <GText color={g.ink2} size={14}>
             {tc(COPY.scheduledDate, { date: scheduled.date })}
           </GText>
         </View>
@@ -112,6 +115,8 @@ function ScheduledCard({ scheduled }: { scheduled: NonNullable<SettingsGuideProp
  * the red Delete account row (hidden while a deletion is already set).
  */
 export function SettingsGuide(props: SettingsGuideProps) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const { biometric, community, country, deletion, email, language, look, membership, navigation, onBack, onDownload, onOpenCommunity, onTerms, password, permissions, push, scheduled, signOut } = props;
   const tc = useCopy();
   const [sheet, setSheet] = useState<OpenSheet>(null);
@@ -141,7 +146,7 @@ export function SettingsGuide(props: SettingsGuideProps) {
               />
             </SettingsList>
             <View style={styles.look}>
-              <GText color={GUIDE.ink2} size={14}>
+              <GText color={g.ink2} size={14}>
                 {tc(COPY.appearance)}
               </GText>
               <LookTiles onPick={look.onPick} value={look.value} />
@@ -318,16 +323,17 @@ export function SettingsGuide(props: SettingsGuideProps) {
   );
 }
 
-const styles = StyleSheet.create({
-  body: { gap: 24, marginTop: 24 },
-  // 32 above the red row, as drawn: the page's 24 plus 8.
-  deleteRow: { marginTop: 8 },
-  general: { gap: 16 },
-  grow: { flex: 1, gap: 2, minWidth: 0 },
-  look: { gap: 8 },
-  scheduled: { backgroundColor: GUIDE.redBg, borderRadius: 16, gap: 16, padding: 16 },
-  scheduledHead: { alignItems: "center", flexDirection: "row", gap: 12 },
-  screen: { backgroundColor: GUIDE.white, flex: 1 },
-  scroll: { paddingBottom: GUIDE_NAV_CLEARANCE, paddingHorizontal: 16, paddingTop: 12 },
-  whiteDisc: { alignItems: "center", backgroundColor: GUIDE.white, borderRadius: GUIDE_ROUND, height: 40, justifyContent: "center", width: 40 },
-});
+const createStyles = (g: GuidePalette) =>
+  StyleSheet.create({
+    body: { gap: 24, marginTop: 24 },
+    // 32 above the red row, as drawn: the page's 24 plus 8.
+    deleteRow: { marginTop: 8 },
+    general: { gap: 16 },
+    grow: { flex: 1, gap: 2, minWidth: 0 },
+    look: { gap: 8 },
+    scheduled: { backgroundColor: g.redBg, borderRadius: 16, gap: 16, padding: 16 },
+    scheduledHead: { alignItems: "center", flexDirection: "row", gap: 12 },
+    screen: { backgroundColor: g.page, flex: 1 },
+    scroll: { paddingBottom: GUIDE_NAV_CLEARANCE, paddingHorizontal: 16, paddingTop: 12 },
+    whiteDisc: { alignItems: "center", backgroundColor: g.card, borderRadius: GUIDE_ROUND, height: 40, justifyContent: "center", width: 40 },
+  });

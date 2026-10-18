@@ -20,7 +20,7 @@ import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
 import { LineMiniAppSignInSetupCard } from "@mobile/components/LineMiniAppSignInSetupCard";
 import type { ProfileSocialBrand } from "@mobile/components/ProfileSocialBrandIcons";
 import { getLoadedThaiPostcodeLookup, loadThaiPostcodeLookup, type ThaiPostcodeLookup } from "@mobile/data/thaiPostalLookupLoader";
-import { GUIDE } from "@mobile/design/guide/guideTokens";
+import { type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { webProfileHeroCard } from "@mobile/design/webDesignParity";
 import { useProfileAvatarUpload } from "@mobile/hooks/useProfileAvatarUpload";
 import { useToast } from "@mobile/hooks/useToast";
@@ -28,6 +28,7 @@ import { useCopy } from "@mobile/i18n/useCopy";
 import { copyToClipboard } from "@mobile/lib/clipboard";
 import { haptics } from "@mobile/lib/haptics";
 import { readMembershipTier } from "@mobile/lib/membershipTier";
+import { useGuideStyles } from "@mobile/design/guide/useGuide";
 
 import { ProfileInfoGuide, type ProfileInfoSignInRow } from "./ProfileInfoGuide";
 import { useProfileInfoPassword } from "./useProfileInfoPassword";
@@ -103,6 +104,7 @@ function usePostcodeLookup() {
  * account carries over to the next.
  */
 export function ProfileInfoGuideRoute({ profileResource, session }: { profileResource: ProfileResourceSnapshot; session: MobileSession }) {
+  const styles = useGuideStyles(createStyles);
   const router = useRouter();
   const tc = useCopy();
   const toast = useToast();
@@ -158,6 +160,7 @@ export function ProfileInfoGuideRoute({ profileResource, session }: { profileRes
   );
 }
 
-const styles = StyleSheet.create({
-  root: { backgroundColor: GUIDE.white, flex: 1 },
-});
+const createStyles = (g: GuidePalette) =>
+  StyleSheet.create({
+    root: { backgroundColor: g.page, flex: 1 },
+  });

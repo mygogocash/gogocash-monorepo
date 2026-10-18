@@ -4,10 +4,11 @@ import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { ACCOUNT_DELETION_CONFIRM_WORD } from "@mobile/account/useAccountDataRights";
 import { GuideSection } from "@mobile/design/guide/GuideControls";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
+import { GUIDE_ROUND, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { TextInput } from "@mobile/theme/AppText";
 import { CalendarX, ChevronRight, Crown, DownloadSimple, LogOut, Scales } from "@mobile/theme/icons";
+import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 
 import { GUIDE_NAV_CLEARANCE } from "../wallet/WalletGuide";
 import { SETTINGS_GUIDE_COPY as COPY } from "./settingsGuideCopy";
@@ -27,28 +28,30 @@ export type DeleteAccountGuideProps = {
 
 /** SetDel5: deleting does not stop a GoGoPass charge, so its members are told before they type. */
 function PassNote({ pass }: { pass: NonNullable<DeleteAccountGuideProps["pass"]> }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   return (
     <View style={styles.pass} testID="delete-guide-gogopass">
       <View style={styles.whiteDisc}>
-        <Crown color={GUIDE.ink2} size={20} />
+        <Crown color={g.ink2} size={20} />
       </View>
       <View style={styles.passWords}>
         <GText bold size={16}>
           {tc(COPY.passTitle)}
         </GText>
-        <GText color={GUIDE.ink2} size={14}>
+        <GText color={g.ink2} size={14}>
           {tc(COPY.passBody)}
         </GText>
         {pass.onManage ? (
           <Pressable accessibilityLabel={tc(COPY.passManage)} accessibilityRole="link" onPress={pass.onManage} style={styles.passLink}>
-            <GText bold color={GUIDE.greenText} size={14}>
+            <GText bold color={g.greenText} size={14}>
               {tc(COPY.passManage)}
             </GText>
-            <ChevronRight color={GUIDE.greenText} size={16} />
+            <ChevronRight color={g.greenText} size={16} />
           </Pressable>
         ) : pass.elsewhere ? (
-          <GText color={GUIDE.ink2} size={14}>
+          <GText color={g.ink2} size={14}>
             {tc(COPY.passElsewhere)}
           </GText>
         ) : null}
@@ -59,12 +62,14 @@ function PassNote({ pass }: { pass: NonNullable<DeleteAccountGuideProps["pass"]>
 
 /** The 56 box for the word: Line edge, Green text once something is typed or it has focus. */
 function ConfirmWordBox({ onText, text }: { onText: (text: string) => void; text: string }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const [focused, setFocused] = useState(false);
   const lit = focused || text.length > 0;
   return (
     <View style={styles.word}>
-      <GText color={GUIDE.ink2} size={14}>
+      <GText color={g.ink2} size={14}>
         {tc(COPY.typeDelete)}
       </GText>
       <View style={[styles.box, lit ? styles.boxLit : styles.boxIdle]}>
@@ -76,7 +81,7 @@ function ConfirmWordBox({ onText, text }: { onText: (text: string) => void; text
           onChangeText={onText}
           onFocus={() => setFocused(true)}
           placeholder={ACCOUNT_DELETION_CONFIRM_WORD}
-          placeholderTextColor={GUIDE.ink3}
+          placeholderTextColor={g.ink3}
           // The box's own edge turns green; the browser's focus ring stays off (as the other guide boxes).
           style={[styles.input, { outlineStyle: "none" } as never]}
           value={text}
@@ -92,6 +97,7 @@ function ConfirmWordBox({ onText, text }: { onText: (text: string) => void; text
  * ready until the word is exact, Red once it is, working while it is sent.
  */
 export function DeleteAccountGuide({ onBack, onCancel, onDelete, onDownload, onText, pass, pending, text }: DeleteAccountGuideProps) {
+  const styles = useGuideStyles(createStyles);
   const tc = useCopy();
   const ready = text === ACCOUNT_DELETION_CONFIRM_WORD;
   return (
@@ -121,20 +127,21 @@ export function DeleteAccountGuide({ onBack, onCancel, onDelete, onDownload, onT
   );
 }
 
-const styles = StyleSheet.create({
-  actions: { gap: 4 },
-  // 16 between the facts and the download row, as drawn (the page's 24 less 8).
-  afterFacts: { marginTop: -8 },
-  body: { gap: 24, marginTop: 24 },
-  box: { backgroundColor: GUIDE.white, borderRadius: 12, height: 56, justifyContent: "center", paddingHorizontal: 16 },
-  boxIdle: { borderColor: GUIDE.line, borderWidth: 1 },
-  boxLit: { borderColor: GUIDE.greenText, borderWidth: 1.5 },
-  input: { color: GUIDE.ink, fontSize: 16, height: 48, letterSpacing: 1 },
-  pass: { alignItems: "flex-start", backgroundColor: GUIDE.surface, borderRadius: 16, flexDirection: "row", gap: 12, padding: 16 },
-  passLink: { alignItems: "center", flexDirection: "row", gap: 2, minHeight: 32 },
-  passWords: { flex: 1, gap: 4, minWidth: 0 },
-  screen: { backgroundColor: GUIDE.white, flex: 1 },
-  scroll: { paddingBottom: GUIDE_NAV_CLEARANCE, paddingHorizontal: 16, paddingTop: 12 },
-  whiteDisc: { alignItems: "center", backgroundColor: GUIDE.white, borderRadius: GUIDE_ROUND, flexShrink: 0, height: 40, justifyContent: "center", width: 40 },
-  word: { gap: 8 },
-});
+const createStyles = (g: GuidePalette) =>
+  StyleSheet.create({
+    actions: { gap: 4 },
+    // 16 between the facts and the download row, as drawn (the page's 24 less 8).
+    afterFacts: { marginTop: -8 },
+    body: { gap: 24, marginTop: 24 },
+    box: { backgroundColor: g.card, borderRadius: 12, height: 56, justifyContent: "center", paddingHorizontal: 16 },
+    boxIdle: { borderColor: g.line, borderWidth: 1 },
+    boxLit: { borderColor: g.greenText, borderWidth: 1.5 },
+    input: { color: g.ink, fontSize: 16, height: 48, letterSpacing: 1 },
+    pass: { alignItems: "flex-start", backgroundColor: g.surface, borderRadius: 16, flexDirection: "row", gap: 12, padding: 16 },
+    passLink: { alignItems: "center", flexDirection: "row", gap: 2, minHeight: 32 },
+    passWords: { flex: 1, gap: 4, minWidth: 0 },
+    screen: { backgroundColor: g.page, flex: 1 },
+    scroll: { paddingBottom: GUIDE_NAV_CLEARANCE, paddingHorizontal: 16, paddingTop: 12 },
+    whiteDisc: { alignItems: "center", backgroundColor: g.card, borderRadius: GUIDE_ROUND, flexShrink: 0, height: 40, justifyContent: "center", width: 40 },
+    word: { gap: 8 },
+  });

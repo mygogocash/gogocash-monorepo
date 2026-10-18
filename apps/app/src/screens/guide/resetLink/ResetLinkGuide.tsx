@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
 import { GuideButton } from "@mobile/design/guide/GuideControls";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE, GUIDE_EDGE } from "@mobile/design/guide/guideTokens";
+import { GUIDE_EDGE, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { authEmailErrorMessages } from "@mobile/i18n/toastMessages";
 import { useCopy } from "@mobile/i18n/useCopy";
 import {
@@ -13,6 +13,7 @@ import {
   SignInPasswordBox,
 } from "@mobile/screens/guide/signin/SignInEmailFields";
 import { CheckCircle, Lock } from "@mobile/theme/icons";
+import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 
 import logoMarkImage from "../../../../assets/nav/logo.png";
 import { isLongEnough } from "./resetLinkModel";
@@ -45,6 +46,8 @@ export type ResetLinkView =
  * "Password updated" and Sign in. Presentation only (ResetLinkRoute decides).
  */
 export function ResetLinkGuide({ view }: { view: ResetLinkView }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const insets = useSafeAreaInsets();
   return (
     <View style={styles.root} testID="reset-link-screen">
@@ -65,7 +68,7 @@ export function ResetLinkGuide({ view }: { view: ResetLinkView }) {
           />
           {view.state === "checking" ? (
             <ActivityIndicator
-              color={GUIDE.greenText}
+              color={g.greenText}
               style={styles.spinner}
               testID="reset-link-checking"
             />
@@ -83,19 +86,21 @@ export function ResetLinkGuide({ view }: { view: ResetLinkView }) {
 }
 
 function FormStep({ view }: { view: Extract<ResetLinkView, { state: "form" }> }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const met = isLongEnough(view.password);
   const [forBefore, forAfter = ""] = tc("For {email}").split("{email}");
   return (
     <>
       <Disc>
-        <Lock color={GUIDE.green} size={28} />
+        <Lock color={g.green} size={28} />
       </Disc>
       <GText accessibilityRole="header" bold size={22} style={styles.centre}>
         {tc("Reset your password")}
       </GText>
       <GText
-        color={GUIDE.ink2}
+        color={g.ink2}
         size={14}
         style={[styles.centre, styles.under]}
         testID="reset-link-for"
@@ -121,16 +126,16 @@ function FormStep({ view }: { view: Extract<ResetLinkView, { state: "form" }> })
           testID="reset-link-rule"
         >
           <CheckCircle
-            color={met ? GUIDE.greenText : GUIDE.ink3}
+            color={met ? g.greenText : g.ink3}
             size={16}
             weight={met ? "fill" : "regular"}
           />
-          <GText color={met ? GUIDE.greenText : GUIDE.ink3} size={12}>
+          <GText color={met ? g.greenText : g.ink3} size={12}>
             {tc(authEmailErrorMessages.weakPassword)}
           </GText>
         </View>
         {view.errorText ? (
-          <GText accessibilityRole="alert" color={GUIDE.red} size={12}>
+          <GText accessibilityRole="alert" color={g.red} size={12}>
             {view.errorText}
           </GText>
         ) : null}
@@ -148,17 +153,19 @@ function FormStep({ view }: { view: Extract<ResetLinkView, { state: "form" }> })
 }
 
 function DoneStep({ onSignIn }: { onSignIn(): void }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   return (
     <>
       <Disc>
-        <CheckCircle color={GUIDE.green} size={28} />
+        <CheckCircle color={g.green} size={28} />
       </Disc>
       <GText accessibilityRole="header" bold size={22} style={styles.centre}>
         {tc("Password updated")}
       </GText>
       <GText
-        color={GUIDE.ink2}
+        color={g.ink2}
         size={14}
         style={[styles.centre, styles.under]}
       >
@@ -175,17 +182,19 @@ function DoneStep({ onSignIn }: { onSignIn(): void }) {
 }
 
 function DeadStep({ view }: { view: Extract<ResetLinkView, { state: "dead" }> }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   return (
     <>
       <Disc top={32}>
-        <Lock color={GUIDE.green} size={28} />
+        <Lock color={g.green} size={28} />
       </Disc>
       <GText accessibilityRole="header" bold size={20} style={styles.centre}>
         {tc("This link has expired or was already used")}
       </GText>
       <GText
-        color={GUIDE.ink2}
+        color={g.ink2}
         size={14}
         style={[styles.centre, styles.under]}
       >
@@ -212,28 +221,30 @@ function DeadStep({ view }: { view: Extract<ResetLinkView, { state: "dead" }> })
 }
 
 function Disc({ children, top = 24 }: { children: ReactNode; top?: number }) {
+  const styles = useGuideStyles(createStyles);
   return <View style={[styles.disc, { marginTop: top }]}>{children}</View>;
 }
 
-const styles = StyleSheet.create({
-  button: { marginTop: 24 },
-  centre: { alignSelf: "center", textAlign: "center" },
-  column: { alignSelf: "center", maxWidth: 480, width: "100%" },
-  disc: {
-    alignItems: "center",
-    alignSelf: "center",
-    backgroundColor: GUIDE.tint,
-    borderRadius: 999,
-    height: 56,
-    justifyContent: "center",
-    marginBottom: 16,
-    width: 56,
-  },
-  field: { gap: 8, marginTop: 24 },
-  logo: { alignSelf: "center", borderRadius: 12, height: 48, width: 48 },
-  page: { paddingHorizontal: GUIDE_EDGE },
-  root: { backgroundColor: GUIDE.white, flex: 1 },
-  rule: { alignItems: "center", flexDirection: "row", gap: 8 },
-  spinner: { marginTop: 48 },
-  under: { marginTop: 8 },
-});
+const createStyles = (g: GuidePalette) =>
+  StyleSheet.create({
+    button: { marginTop: 24 },
+    centre: { alignSelf: "center", textAlign: "center" },
+    column: { alignSelf: "center", maxWidth: 480, width: "100%" },
+    disc: {
+      alignItems: "center",
+      alignSelf: "center",
+      backgroundColor: g.tint,
+      borderRadius: 999,
+      height: 56,
+      justifyContent: "center",
+      marginBottom: 16,
+      width: 56,
+    },
+    field: { gap: 8, marginTop: 24 },
+    logo: { alignSelf: "center", borderRadius: 12, height: 48, width: 48 },
+    page: { paddingHorizontal: GUIDE_EDGE },
+    root: { backgroundColor: g.page, flex: 1 },
+    rule: { alignItems: "center", flexDirection: "row", gap: 8 },
+    spinner: { marginTop: 48 },
+    under: { marginTop: 8 },
+  });

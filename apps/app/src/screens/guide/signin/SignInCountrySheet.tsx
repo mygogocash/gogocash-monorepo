@@ -2,12 +2,13 @@ import { Pressable, StyleSheet, View } from "react-native";
 
 import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE } from "@mobile/design/guide/guideTokens";
+import { type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { webAuthPage } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
 import type { AuthV2Country } from "@mobile/screens/v2/auth/AuthCountrySheetV2";
 import { Text } from "@mobile/theme/AppText";
 import { Check } from "@mobile/theme/icons";
+import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 
 /**
  * Tapping the flag in the phone field (not drawn on the canvas: built from the
@@ -27,6 +28,8 @@ export function SignInCountrySheet({
   selectedCode: string;
   visible: boolean;
 }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   return (
     <GuideSheet
@@ -50,19 +53,19 @@ export function SignInCountrySheet({
               style={({ pressed }) => [
                 styles.row,
                 index > 0 ? styles.rowRule : null,
-                pressed ? { backgroundColor: GUIDE.surface } : null,
+                pressed ? { backgroundColor: g.surface } : null,
               ]}
             >
               <Text style={styles.flag}>{country.flag}</Text>
               <GText size={16} style={styles.name}>
                 {tc(country.label)}
               </GText>
-              <GText color={GUIDE.ink2} size={14}>
+              <GText color={g.ink2} size={14}>
                 {country.dialCode}
               </GText>
               <View style={styles.tick}>
                 {selected ? (
-                  <Check color={GUIDE.greenText} size={20} weight="bold" />
+                  <Check color={g.greenText} size={20} weight="bold" />
                 ) : null}
               </View>
             </Pressable>
@@ -73,10 +76,11 @@ export function SignInCountrySheet({
   );
 }
 
-const styles = StyleSheet.create({
-  flag: { fontSize: 20, lineHeight: 24 },
-  name: { flex: 1 },
-  row: { alignItems: "center", flexDirection: "row", gap: 12, height: 52 },
-  rowRule: { borderTopColor: GUIDE.line, borderTopWidth: 1 },
-  tick: { alignItems: "center", height: 24, width: 24 },
-});
+const createStyles = (g: GuidePalette) =>
+  StyleSheet.create({
+    flag: { fontSize: 20, lineHeight: 24 },
+    name: { flex: 1 },
+    row: { alignItems: "center", flexDirection: "row", gap: 12, height: 52 },
+    rowRule: { borderTopColor: g.line, borderTopWidth: 1 },
+    tick: { alignItems: "center", height: 24, width: 24 },
+  });

@@ -2,8 +2,8 @@ import { useMemo } from "react";
 import { View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 
-import { GUIDE } from "@mobile/design/guide/guideTokens";
 import { Gift } from "@mobile/theme/icons";
+import { useGuide } from "@mobile/design/guide/useGuide";
 
 import { inviteQrModules, inviteQrPath } from "./inviteGuideModel";
 
@@ -17,6 +17,7 @@ const LOGO = 40;
  * text in the middle with a 4 white ring.
  */
 export function InviteQr({ label, url }: { label: string; url: string }) {
+  const g = useGuide();
   const { path, size } = useMemo(() => {
     const qr = inviteQrModules(url);
     return { path: inviteQrPath(qr), size: qr.size };
@@ -26,16 +27,16 @@ export function InviteQr({ label, url }: { label: string; url: string }) {
     <View
       accessibilityLabel={label}
       accessibilityRole="image"
-      style={{ alignSelf: "center", backgroundColor: GUIDE.white, borderColor: GUIDE.line, borderRadius: 16, borderWidth: 1, padding: QR_PAD }}
+      style={{ alignSelf: "center", backgroundColor: g.card, borderColor: g.line, borderRadius: 16, borderWidth: 1, padding: QR_PAD }}
     >
       <Svg height={QR_SIDE} viewBox={`0 0 ${size} ${size}`} width={QR_SIDE}>
-        <Path d={path} fill={GUIDE.ink} />
+        <Path d={path} fill={g.ink} />
       </Svg>
       <View
         style={{
           alignItems: "center",
-          backgroundColor: GUIDE.button,
-          borderColor: GUIDE.white,
+          backgroundColor: g.button,
+          borderColor: g.card,
           borderRadius: 10,
           borderWidth: 4,
           height: LOGO,
@@ -46,7 +47,7 @@ export function InviteQr({ label, url }: { label: string; url: string }) {
           width: LOGO,
         }}
       >
-        <Gift color={GUIDE.white} size={18} />
+        <Gift color={g.white} size={18} />
       </View>
     </View>
   );

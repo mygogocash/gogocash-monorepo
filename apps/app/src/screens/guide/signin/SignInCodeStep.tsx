@@ -6,11 +6,12 @@ import {
   GuideRoundButton,
 } from "@mobile/design/guide/GuideControls";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE } from "@mobile/design/guide/guideTokens";
+import { type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { webAuthPage } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { TextInput } from "@mobile/theme/AppText";
 import { ArrowLeft, ChatCircleDots } from "@mobile/theme/icons";
+import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 
 const CODE_LENGTH = 6;
 
@@ -49,6 +50,8 @@ export function SignInCodeStep({
   code: SignInCodeProps;
   title: string;
 }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const [focused, setFocused] = useState(false);
   const hasError = code.errorText !== null;
@@ -78,13 +81,13 @@ export function SignInCodeStep({
         <View style={styles.spacer} />
       </View>
       <View style={styles.disc}>
-        <ChatCircleDots color={GUIDE.green} size={28} />
+        <ChatCircleDots color={g.green} size={28} />
       </View>
       <GText accessibilityRole="header" bold size={22} style={styles.centre}>
         {tc("Enter the verification code")}
       </GText>
       <GText
-        color={GUIDE.ink2}
+        color={g.ink2}
         size={14}
         style={[styles.centre, styles.sentGap]}
       >
@@ -99,7 +102,7 @@ export function SignInCodeStep({
         onPress={code.onChangePhone}
         style={styles.link}
       >
-        <GText bold color={GUIDE.greenText} size={14} style={styles.underline}>
+        <GText bold color={g.greenText} size={14} style={styles.underline}>
           {tc(webAuthPage.otp.changeNumber)}
         </GText>
       </Pressable>
@@ -162,7 +165,7 @@ export function SignInCodeStep({
       {(code.errorText ?? code.notice) ? (
         <GText
           accessibilityRole="alert"
-          color={GUIDE.red}
+          color={g.red}
           size={12}
           style={[styles.centre, styles.errorGap]}
         >
@@ -179,13 +182,13 @@ export function SignInCodeStep({
       />
       {code.resendSecondsRemaining > 0 ? (
         <GText
-          color={GUIDE.ink2}
+          color={g.ink2}
           size={14}
           style={[styles.centre, styles.wait]}
           testID="guide-signin-resend-wait"
         >
           {waitBefore}
-          <GText bold color={GUIDE.greenText} size={14}>
+          <GText bold color={g.greenText} size={14}>
             {code.resendCountdownLabel}
           </GText>
           {waitAfter}
@@ -199,7 +202,7 @@ export function SignInCodeStep({
         >
           <GText
             bold
-            color={GUIDE.greenText}
+            color={g.greenText}
             size={14}
             style={styles.underline}
           >
@@ -211,61 +214,62 @@ export function SignInCodeStep({
   );
 }
 
-const styles = StyleSheet.create({
-  box: {
-    alignItems: "center",
-    backgroundColor: GUIDE.white,
-    borderColor: GUIDE.line,
-    borderRadius: 12,
-    borderWidth: 1,
-    flex: 1,
-    height: 56,
-    justifyContent: "center",
-  },
-  boxActive: { borderColor: GUIDE.greenText, borderWidth: 2 },
-  boxError: { borderColor: GUIDE.red, borderWidth: 2 },
-  boxRow: { flexDirection: "row", gap: 8 },
-  boxes: { marginTop: 8 },
-  caret: { backgroundColor: GUIDE.green, height: 28, width: 2 },
-  centre: { alignSelf: "center", textAlign: "center" },
-  disc: {
-    alignItems: "center",
-    alignSelf: "center",
-    backgroundColor: GUIDE.tint,
-    borderRadius: 999,
-    height: 56,
-    justifyContent: "center",
-    marginBottom: 16,
-    marginTop: 16,
-    width: 56,
-  },
-  errorGap: { marginTop: 8 },
-  hiddenInput: {
-    backgroundColor: "transparent",
-    bottom: 0,
-    color: "transparent",
-    left: 0,
-    opacity: 0.02,
-    position: "absolute",
-    right: 0,
-    top: 0,
-    zIndex: 2,
-  },
-  link: {
-    alignItems: "center",
-    alignSelf: "center",
-    justifyContent: "center",
-    minHeight: 44,
-  },
-  next: { marginTop: 24 },
-  resendGap: { marginTop: 4 },
-  sentGap: { marginTop: 8 },
-  spacer: { height: 44, width: 44 },
-  topBar: {
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "space-between",
-  },
-  underline: { textDecorationLine: "underline" },
-  wait: { marginTop: 4, minHeight: 44, paddingTop: 12 },
-});
+const createStyles = (g: GuidePalette) =>
+  StyleSheet.create({
+    box: {
+      alignItems: "center",
+      backgroundColor: g.card,
+      borderColor: g.line,
+      borderRadius: 12,
+      borderWidth: 1,
+      flex: 1,
+      height: 56,
+      justifyContent: "center",
+    },
+    boxActive: { borderColor: g.greenText, borderWidth: 2 },
+    boxError: { borderColor: g.red, borderWidth: 2 },
+    boxRow: { flexDirection: "row", gap: 8 },
+    boxes: { marginTop: 8 },
+    caret: { backgroundColor: g.green, height: 28, width: 2 },
+    centre: { alignSelf: "center", textAlign: "center" },
+    disc: {
+      alignItems: "center",
+      alignSelf: "center",
+      backgroundColor: g.tint,
+      borderRadius: 999,
+      height: 56,
+      justifyContent: "center",
+      marginBottom: 16,
+      marginTop: 16,
+      width: 56,
+    },
+    errorGap: { marginTop: 8 },
+    hiddenInput: {
+      backgroundColor: "transparent",
+      bottom: 0,
+      color: "transparent",
+      left: 0,
+      opacity: 0.02,
+      position: "absolute",
+      right: 0,
+      top: 0,
+      zIndex: 2,
+    },
+    link: {
+      alignItems: "center",
+      alignSelf: "center",
+      justifyContent: "center",
+      minHeight: 44,
+    },
+    next: { marginTop: 24 },
+    resendGap: { marginTop: 4 },
+    sentGap: { marginTop: 8 },
+    spacer: { height: 44, width: 44 },
+    topBar: {
+      alignItems: "center",
+      flexDirection: "row",
+      justifyContent: "space-between",
+    },
+    underline: { textDecorationLine: "underline" },
+    wait: { marginTop: 4, minHeight: 44, paddingTop: 12 },
+  });

@@ -11,7 +11,7 @@ import { GuideGradientFill } from "@mobile/design/guide/GuideGradient";
 import { GuideMenuRow, GuideRoundButton, GuideTextLink } from "@mobile/design/guide/GuideControls";
 import { useGuideTopBrands } from "@mobile/design/guide/GuideShops";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
+import { GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
 import { useToast } from "@mobile/hooks/useToast";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { copyToClipboard } from "@mobile/lib/clipboard";
@@ -42,6 +42,7 @@ import {
   Wallet,
   type IconComponent,
 } from "@mobile/theme/icons";
+import { useGuide } from "@mobile/design/guide/useGuide";
 
 import { guideMoneyText, useGuideWalletMetrics } from "../guideWalletMetrics";
 import { GUIDE_NAV_CLEARANCE } from "../wallet/WalletGuide";
@@ -85,10 +86,11 @@ export function groupGuideProfileItems(items: readonly GuideProfileItem[]) {
 }
 
 function Shortcut({ icon: Icon, label, onPress }: { icon: IconComponent; label: string; onPress: () => void }) {
+  const g = useGuide();
   return (
     <Pressable accessibilityRole="button" onPress={onPress} style={{ alignItems: "center", flex: 1, gap: 8 }}>
-      <View style={{ alignItems: "center", borderColor: GUIDE.line, borderRadius: GUIDE_ROUND, borderWidth: 1, height: 56, justifyContent: "center", width: 56 }}>
-        <Icon color={GUIDE.ink} size={24} />
+      <View style={{ alignItems: "center", borderColor: g.line, borderRadius: GUIDE_ROUND, borderWidth: 1, height: 56, justifyContent: "center", width: 56 }}>
+        <Icon color={g.ink} size={24} />
       </View>
       <GText size={12}>{label}</GText>
     </Pressable>
@@ -97,6 +99,7 @@ function Shortcut({ icon: Icon, label, onPress }: { icon: IconComponent; label: 
 
 /** Invite card A on card B's background (owner pick): link field with a dark Copy button. */
 function InviteCard() {
+  const g = useGuide();
   const tc = useCopy();
   const router = useRouter();
   const inviteLink = useReferralInviteLink();
@@ -107,23 +110,23 @@ function InviteCard() {
   const shownLink = inviteLink.inviteUrl.replace(/^https?:\/\//, "");
   const CopyIcon = copied ? Check : Copy;
   return (
-    <View style={{ backgroundColor: GUIDE.white, borderColor: GUIDE.line, borderRadius: 16, borderWidth: 1, gap: 16, overflow: "hidden", padding: 16 }}>
-      <GuideGradientFill angle={180} stops={[[0, GUIDE.tint], [0.7, GUIDE.white], [1, GUIDE.white]]} />
+    <View style={{ backgroundColor: g.card, borderColor: g.line, borderRadius: 16, borderWidth: 1, gap: 16, overflow: "hidden", padding: 16 }}>
+      <GuideGradientFill angle={180} stops={[[0, g.tint], [0.7, g.card], [1, g.card]]} />
       <View style={{ alignItems: "center", flexDirection: "row", gap: 12 }}>
-        <View style={{ alignItems: "center", backgroundColor: GUIDE.amberBg, borderRadius: 12, height: 48, justifyContent: "center", width: 48 }}>
-          <Gift color={GUIDE.gold} size={24} />
+        <View style={{ alignItems: "center", backgroundColor: g.amberBg, borderRadius: 12, height: 48, justifyContent: "center", width: 48 }}>
+          <Gift color={g.gold} size={24} />
         </View>
         <View style={{ flex: 1 }}>
           <GText bold size={16}>
             {tc("Invite friends, get cash every time they shop")}
           </GText>
-          <GText color={GUIDE.ink2} size={12}>
+          <GText color={g.ink2} size={12}>
             {tc("Counts their first {limit} approved orders", { limit: REFERRAL_BONUS_FRIEND_PURCHASE_LIMIT })}
           </GText>
         </View>
       </View>
-      <View style={{ alignItems: "center", backgroundColor: GUIDE.surface, borderRadius: GUIDE_ROUND, flexDirection: "row", gap: 8, height: 48, paddingLeft: 16, paddingRight: 4, paddingVertical: 4 }}>
-        <GText color={GUIDE.ink2} numberOfLines={1} size={14} style={{ flex: 1, minWidth: 0 }}>
+      <View style={{ alignItems: "center", backgroundColor: g.surface, borderRadius: GUIDE_ROUND, flexDirection: "row", gap: 8, height: 48, paddingLeft: 16, paddingRight: 4, paddingVertical: 4 }}>
+        <GText color={g.ink2} numberOfLines={1} size={14} style={{ flex: 1, minWidth: 0 }}>
           {shownLink}
         </GText>
         <Pressable
@@ -137,7 +140,7 @@ function InviteCard() {
           }}
           style={({ pressed }) => ({
             alignItems: "center",
-            backgroundColor: pressed ? GUIDE.ink2 : GUIDE.ink,
+            backgroundColor: pressed ? g.solidPressed : g.solid,
             borderRadius: GUIDE_ROUND,
             flexDirection: "row",
             gap: 8,
@@ -146,14 +149,14 @@ function InviteCard() {
           })}
           testID="guide-profile-copy-link"
         >
-          <CopyIcon color={GUIDE.white} size={20} />
-          <GText bold color={GUIDE.white} size={14}>
+          <CopyIcon color={g.white} size={20} />
+          <GText bold color={g.white} size={14}>
             {copied ? tc("Copied") : tc("Copy")}
           </GText>
         </Pressable>
       </View>
       <View style={{ alignItems: "center", flexDirection: "row", justifyContent: "space-between" }}>
-        <GText color={GUIDE.ink2} size={12}>
+        <GText color={g.ink2} size={12}>
           {invited === null ? " " : tc("Invited {count}", { count: invited })}
         </GText>
         <GuideTextLink label={tc("See details")} onPress={() => router.push("/referral")} />
@@ -163,6 +166,7 @@ function InviteCard() {
 }
 
 function RecommendedShops() {
+  const g = useGuide();
   const tc = useCopy();
   const router = useRouter();
   const shops = useGuideTopBrands(8);
@@ -179,7 +183,7 @@ function RecommendedShops() {
         <GText accessibilityRole="header" bold size={16}>
           {tc("Recommended for you")}
         </GText>
-        <ChevronRight color={GUIDE.ink2} size={20} />
+        <ChevronRight color={g.ink2} size={20} />
       </Pressable>
       <ScrollView contentContainerStyle={{ gap: 8, paddingRight: 16 }} horizontal showsHorizontalScrollIndicator={false} style={{ marginRight: -16 }}>
         {shops.map((shop) => (
@@ -189,7 +193,7 @@ function RecommendedShops() {
             onPress={() => (shop.href ? router.push(shop.href as never) : undefined)}
             style={{ alignItems: "center", gap: 8, width: 72 }}
           >
-            <Image accessibilityIgnoresInvertColors source={{ uri: shop.logoUri }} style={{ backgroundColor: GUIDE.surface, borderRadius: GUIDE_ROUND, height: 64, width: 64 }} />
+            <Image accessibilityIgnoresInvertColors source={{ uri: shop.logoUri }} style={{ backgroundColor: g.surface, borderRadius: GUIDE_ROUND, height: 64, width: 64 }} />
             <GText numberOfLines={1} size={12}>
               {shop.brand}
             </GText>
@@ -212,6 +216,7 @@ export function ProfileGuidePage({
   items: readonly GuideProfileItem[];
   onLogout: () => void;
 }) {
+  const g = useGuide();
   const tc = useCopy();
   const router = useRouter();
   const toast = useToast();
@@ -223,7 +228,7 @@ export function ProfileGuidePage({
   // A shortcut stands in for its menu row, so it shows only where the market's gates kept that row.
   const kept = (href: string) => items.some((item) => item.href === href);
   return (
-    <View style={{ backgroundColor: GUIDE.white, paddingBottom: GUIDE_NAV_CLEARANCE }}>
+    <View style={{ backgroundColor: g.page, paddingBottom: GUIDE_NAV_CLEARANCE }}>
       <GuideTintTop
         card={
           <GuideMoneyCard
@@ -252,10 +257,10 @@ export function ProfileGuidePage({
                 }}
                 style={{ alignItems: "center", flexDirection: "row", gap: 8 }}
               >
-                <GText color={GUIDE.ink2} size={14}>
+                <GText color={g.ink2} size={14}>
                   {tc("ID {id}", { id: identity.maskedId })}
                 </GText>
-                <Copy color={GUIDE.ink2} size={16} />
+                <Copy color={g.ink2} size={16} />
               </Pressable>
             </View>
             <GuideRoundButton
@@ -270,7 +275,7 @@ export function ProfileGuidePage({
       />
       <View style={{ gap: 24, paddingHorizontal: 16, paddingTop: 24 }}>
         <View
-          style={{ borderBottomColor: GUIDE.line, borderBottomWidth: 1, flexDirection: "row", paddingBottom: 20 }}
+          style={{ borderBottomColor: g.line, borderBottomWidth: 1, flexDirection: "row", paddingBottom: 20 }}
           testID="guide-profile-shortcuts"
         >
           {kept("/activity") ? <Shortcut icon={Bell} label={tc("Activity")} onPress={() => router.push("/activity")} /> : null}
@@ -284,7 +289,7 @@ export function ProfileGuidePage({
         {groupGuideProfileItems(items).map((group) => (
           <View key={group.title} style={{ gap: 4 }}>
             <View style={{ paddingHorizontal: 4 }}>
-              <GText bold color={GUIDE.ink2} size={14}>
+              <GText bold color={g.ink2} size={14}>
                 {tc(group.title)}
               </GText>
             </View>

@@ -4,10 +4,11 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { GuideButton, GuideRoundButton } from "@mobile/design/guide/GuideControls";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
+import { GUIDE_ROUND, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { TextInput } from "@mobile/theme/AppText";
 import { AlertCircle, Eye, EyeSlash, X } from "@mobile/theme/icons";
+import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 
 import { PROFILE_INFO_GUIDE_COPY as COPY } from "./profileInfoGuideCopy";
 import { passwordStepError } from "./profileInfoGuideModel";
@@ -24,10 +25,12 @@ export type ProfileInfoPasswordActions = {
 
 /** A 52 password box with its 14 Bold label and an eye; 2 Red on an error. */
 function PasswordBox({ error = false, label, onChange, testID, value }: { error?: boolean; label: string; onChange(value: string): void; testID: string; value: string }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const [focused, setFocused] = useState(false);
   const [shown, setShown] = useState(false);
-  const edge = error ? { borderColor: GUIDE.red, borderWidth: 2 } : { borderColor: focused || value ? GUIDE.greenText : GUIDE.line, borderWidth: 1 };
+  const edge = error ? { borderColor: g.red, borderWidth: 2 } : { borderColor: focused || value ? g.greenText : g.line, borderWidth: 1 };
   return (
     <View style={styles.field}>
       <GText bold size={14}>
@@ -41,7 +44,7 @@ function PasswordBox({ error = false, label, onChange, testID, value }: { error?
           onChangeText={onChange}
           onFocus={() => setFocused(true)}
           placeholder={label}
-          placeholderTextColor={GUIDE.ink3}
+          placeholderTextColor={g.ink3}
           secureTextEntry={!shown}
           // The box's own edge turns green; the browser's focus ring stays off (as GuideSearch).
           style={[styles.input, { outlineStyle: "none" } as never]}
@@ -49,7 +52,7 @@ function PasswordBox({ error = false, label, onChange, testID, value }: { error?
           value={value}
         />
         <Pressable accessibilityLabel={tc(shown ? COPY.hidePassword : COPY.showPassword)} accessibilityRole="button" onPress={() => setShown((visible) => !visible)} style={styles.eye}>
-          {shown ? <EyeSlash color={GUIDE.ink3} size={20} /> : <Eye color={GUIDE.ink3} size={20} />}
+          {shown ? <EyeSlash color={g.ink3} size={20} /> : <Eye color={g.ink3} size={20} />}
         </Pressable>
       </View>
     </View>
@@ -58,10 +61,12 @@ function PasswordBox({ error = false, label, onChange, testID, value }: { error?
 
 /** 8 under a box: a 16 warning and 14 Red words. */
 function Alert({ text }: { text: string }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   return (
     <View accessibilityRole="alert" style={styles.alert}>
-      <AlertCircle color={GUIDE.red} size={16} />
-      <GText color={GUIDE.red} size={14} style={styles.grow}>
+      <AlertCircle color={g.red} size={16} />
+      <GText color={g.red} size={14} style={styles.grow}>
         {text}
       </GText>
     </View>
@@ -75,6 +80,8 @@ function Alert({ text }: { text: string }) {
  * new one twice. Done, it closes back to the page.
  */
 export function ProfileInfoPasswordSheet({ actions, onClose }: { actions: ProfileInfoPasswordActions; onClose(): void }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const insets = useSafeAreaInsets();
   const [step, setStep] = useState<1 | 2>(1);
@@ -117,7 +124,7 @@ export function ProfileInfoPasswordSheet({ actions, onClose }: { actions: Profil
               <GText accessibilityRole="header" bold size={22}>
                 {tc(COPY.passwordTitle)}
               </GText>
-              <GText color={GUIDE.ink2} size={12}>
+              <GText color={g.ink2} size={12}>
                 {tc(step === 1 ? COPY.passwordStep1 : COPY.passwordStep2)}
               </GText>
             </View>
@@ -138,7 +145,7 @@ export function ProfileInfoPasswordSheet({ actions, onClose }: { actions: Profil
               {wrong ? <Alert text={tc(COPY.wrongPassword)} /> : null}
               <View style={styles.forgotRow}>
                 <Pressable accessibilityRole="button" onPress={actions.onForgot} style={styles.forgot} testID="profile-info-password-forgot">
-                  <GText color={GUIDE.greenText} size={14}>
+                  <GText color={g.greenText} size={14}>
                     {tc(COPY.forgotPassword)}
                   </GText>
                 </Pressable>
@@ -148,7 +155,7 @@ export function ProfileInfoPasswordSheet({ actions, onClose }: { actions: Profil
           ) : (
             <View style={styles.body}>
               <PasswordBox error={stepError === "short"} label={tc(COPY.newPassword)} onChange={setNext} testID="profile-info-password-new" value={next} />
-              <GText color={stepError === "short" ? GUIDE.red : GUIDE.ink2} size={12} style={styles.hint}>
+              <GText color={stepError === "short" ? g.red : g.ink2} size={12} style={styles.hint}>
                 {tc(COPY.passwordHint)}
               </GText>
               <View style={styles.second}>
@@ -164,23 +171,24 @@ export function ProfileInfoPasswordSheet({ actions, onClose }: { actions: Profil
   );
 }
 
-const styles = StyleSheet.create({
-  alert: { alignItems: "flex-start", flexDirection: "row", gap: 6, marginTop: 8 },
-  body: { marginTop: 16 },
-  box: { alignItems: "center", backgroundColor: GUIDE.white, borderRadius: 12, flexDirection: "row", height: 52 },
-  dim: { backgroundColor: GUIDE.dim, flex: 1, justifyContent: "flex-end" },
-  eye: { alignItems: "center", height: 44, justifyContent: "center", marginRight: 4, width: 44 },
-  field: { gap: 8 },
-  forgot: { alignItems: "center", justifyContent: "center", minHeight: 44, minWidth: 44 },
-  forgotRow: { alignItems: "flex-start" },
-  grow: { flex: 1 },
-  handle: { alignSelf: "center", backgroundColor: GUIDE.lineStrong, borderRadius: GUIDE_ROUND, height: 5, marginBottom: 8, width: 36 },
-  head: { alignItems: "flex-start", flexDirection: "row", gap: 8 },
-  headWords: { flex: 1, gap: 2 },
-  hint: { marginTop: 8 },
-  input: { color: GUIDE.ink, flex: 1, fontSize: 16, height: 48, minWidth: 0, paddingHorizontal: 16 },
-  mainAfterFields: { marginTop: 24 },
-  mainAfterLink: { marginTop: 16 },
-  second: { marginTop: 16 },
-  sheet: { backgroundColor: GUIDE.white, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 16, paddingTop: 8 },
-});
+const createStyles = (g: GuidePalette) =>
+  StyleSheet.create({
+    alert: { alignItems: "flex-start", flexDirection: "row", gap: 6, marginTop: 8 },
+    body: { marginTop: 16 },
+    box: { alignItems: "center", backgroundColor: g.card, borderRadius: 12, flexDirection: "row", height: 52 },
+    dim: { backgroundColor: g.dim, flex: 1, justifyContent: "flex-end" },
+    eye: { alignItems: "center", height: 44, justifyContent: "center", marginRight: 4, width: 44 },
+    field: { gap: 8 },
+    forgot: { alignItems: "center", justifyContent: "center", minHeight: 44, minWidth: 44 },
+    forgotRow: { alignItems: "flex-start" },
+    grow: { flex: 1 },
+    handle: { alignSelf: "center", backgroundColor: g.lineStrong, borderRadius: GUIDE_ROUND, height: 5, marginBottom: 8, width: 36 },
+    head: { alignItems: "flex-start", flexDirection: "row", gap: 8 },
+    headWords: { flex: 1, gap: 2 },
+    hint: { marginTop: 8 },
+    input: { color: g.ink, flex: 1, fontSize: 16, height: 48, minWidth: 0, paddingHorizontal: 16 },
+    mainAfterFields: { marginTop: 24 },
+    mainAfterLink: { marginTop: 16 },
+    second: { marginTop: 16 },
+    sheet: { backgroundColor: g.card, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 16, paddingTop: 8 },
+  });

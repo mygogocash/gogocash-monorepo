@@ -3,8 +3,9 @@ import { StyleSheet, View } from "react-native";
 import { GuideButton } from "@mobile/design/guide/GuideControls";
 import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE } from "@mobile/design/guide/guideTokens";
+
 import { useCopy } from "@mobile/i18n/useCopy";
+import { useGuide } from "@mobile/design/guide/useGuide";
 
 import { SETTINGS_GUIDE_COPY as COPY } from "./settingsGuideCopy";
 import { DangerButton, UnderlineButton } from "./SettingsGuideParts";
@@ -17,10 +18,11 @@ import { DangerButton, UnderlineButton } from "./SettingsGuideParts";
 
 /** ออกจากระบบทุกอุปกรณ์: one accidental tap must never sign someone out of every device, so it asks first. */
 export function SignOutSheet({ onCancel, onConfirm, pending }: { onCancel: () => void; onConfirm: () => void; pending: boolean }) {
+  const g = useGuide();
   const tc = useCopy();
   return (
     <GuideSheet onClose={onCancel} testID="settings-guide-signout-sheet" title={tc(COPY.signOutTitle)} visible>
-      <GText color={GUIDE.ink2} size={14}>
+      <GText color={g.ink2} size={14}>
         {tc(COPY.signOutBody)}
       </GText>
       <View style={styles.actions}>
@@ -44,10 +46,11 @@ export function DownloadSheet({
   onSend: () => void;
   pending: boolean;
 }) {
+  const g = useGuide();
   const tc = useCopy();
   return (
     <GuideSheet onClose={onCancel} testID="settings-guide-download-sheet" title={tc(COPY.download)} visible>
-      <GText color={GUIDE.ink2} size={14}>
+      <GText color={g.ink2} size={14}>
         {email ? tc(COPY.downloadBody, { email }) : tc(COPY.downloadBodyNoEmail)}
       </GText>
       <View style={styles.actions}>

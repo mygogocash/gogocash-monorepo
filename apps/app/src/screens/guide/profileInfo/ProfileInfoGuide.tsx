@@ -5,10 +5,11 @@ import type { SocialLinkProvider } from "@mobile/auth/socialLinkClient";
 import { ProfileSocialBrandIcon, type ProfileSocialBrand } from "@mobile/components/ProfileSocialBrandIcons";
 import type { ThaiPostcodeLookup } from "@mobile/data/thaiPostalLookupLoader";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
+import { GUIDE_ROUND, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { webAuthPage } from "@mobile/design/webDesignParity";
 import { useActiveLocale, useCopy } from "@mobile/i18n/useCopy";
 import { Cake, GenderIntersex, Lock, Mail, MapPin, Phone, ShieldCheck, User, UserPlus } from "@mobile/theme/icons";
+import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 
 import { GUIDE_NAV_CLEARANCE } from "../wallet/WalletGuide";
 import { PROFILE_INFO_GUIDE_COPY as COPY } from "./profileInfoGuideCopy";
@@ -62,6 +63,7 @@ export type ProfileInfoGuideProps = {
 
 /** A brand mark at 32: Google on a white circle with a Line edge, the others as they are. */
 function BrandMark({ brand }: { brand: ProfileSocialBrand }) {
+  const styles = useGuideStyles(createStyles);
   if (brand !== "google") return <ProfileSocialBrandIcon brand={brand} size={32} />;
   return (
     <View style={styles.googleDisc}>
@@ -72,6 +74,8 @@ function BrandMark({ brand }: { brand: ProfileSocialBrand }) {
 
 /** The linked line shows no address: which Google account was linked is not known here. */
 function SignInList({ onToggle, rows }: { onToggle(provider: SocialLinkProvider): void; rows: readonly ProfileInfoSignInRow[] }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   return (
     <View style={styles.list}>
@@ -91,7 +95,7 @@ function SignInList({ onToggle, rows }: { onToggle(provider: SocialLinkProvider)
             <BrandMark brand={row.brand} />
             <View style={styles.signInWords}>
               <GText size={16}>{row.name}</GText>
-              <GText color={row.linked ? GUIDE.greenText : GUIDE.ink3} numberOfLines={1} size={12}>
+              <GText color={row.linked ? g.greenText : g.ink3} numberOfLines={1} size={12}>
                 {tc(row.linked ? COPY.linked : COPY.off)}
               </GText>
             </View>
@@ -110,6 +114,8 @@ function SignInList({ onToggle, rows }: { onToggle(provider: SocialLinkProvider)
  * with แก้ไข; sign-in switches, the privacy line and two other pages below.
  */
 export function ProfileInfoGuide(props: ProfileInfoGuideProps) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const { address, myInfo, onNeedPostcodeLookup, postcodeLookup } = props;
   const tc = useCopy();
   const locale = useActiveLocale();
@@ -199,16 +205,16 @@ export function ProfileInfoGuide(props: ProfileInfoGuideProps) {
           <GText accessibilityRole="header" bold size={16}>
             {tc(COPY.signInTitle)}
           </GText>
-          <GText color={GUIDE.ink2} size={14} style={styles.sectionLine}>
+          <GText color={g.ink2} size={14} style={styles.sectionLine}>
             {tc(COPY.signInLine)}
           </GText>
           <SignInList onToggle={props.onToggleSignIn} rows={props.signIn} />
         </View>
         <View style={styles.privacy}>
-          <ShieldCheck color={GUIDE.ink3} size={16} />
-          <GText color={GUIDE.ink2} size={12} style={styles.grow}>
+          <ShieldCheck color={g.ink3} size={16} />
+          <GText color={g.ink2} size={12} style={styles.grow}>
             {`${tc(COPY.privacyLine)} `}
-            <GText accessibilityRole="link" color={GUIDE.greenText} onPress={props.onPrivacy} size={12} style={styles.underline} testID="profile-info-privacy-link">
+            <GText accessibilityRole="link" color={g.greenText} onPress={props.onPrivacy} size={12} style={styles.underline} testID="profile-info-privacy-link">
               {tc(COPY.privacyLink)}
             </GText>
           </GText>
@@ -229,26 +235,27 @@ export function ProfileInfoGuide(props: ProfileInfoGuideProps) {
   );
 }
 
-const styles = StyleSheet.create({
-  body: { gap: 16, paddingBottom: 40, paddingHorizontal: 16, paddingTop: 24 },
-  busyRow: { opacity: 0.6 },
-  googleDisc: {
-    alignItems: "center",
-    backgroundColor: GUIDE.white,
-    borderColor: GUIDE.line,
-    borderRadius: GUIDE_ROUND,
-    borderWidth: 1,
-    height: 32,
-    justifyContent: "center",
-    width: 32,
-  },
-  grow: { flex: 1 },
-  list: { borderColor: GUIDE.line, borderRadius: 16, borderWidth: 1, marginTop: 12, overflow: "hidden" },
-  page: { backgroundColor: GUIDE.white, paddingBottom: GUIDE_NAV_CLEARANCE },
-  privacy: { alignItems: "flex-start", flexDirection: "row", gap: 8, marginTop: 8 },
-  section: { marginTop: 16 },
-  sectionLine: { marginTop: 4 },
-  signInRow: { alignItems: "center", flexDirection: "row", gap: 12, minHeight: 64, paddingHorizontal: 16, paddingVertical: 6 },
-  signInWords: { flex: 1, gap: 2, minWidth: 0 },
-  underline: { textDecorationLine: "underline" },
-});
+const createStyles = (g: GuidePalette) =>
+  StyleSheet.create({
+    body: { gap: 16, paddingBottom: 40, paddingHorizontal: 16, paddingTop: 24 },
+    busyRow: { opacity: 0.6 },
+    googleDisc: {
+      alignItems: "center",
+      backgroundColor: g.card,
+      borderColor: g.line,
+      borderRadius: GUIDE_ROUND,
+      borderWidth: 1,
+      height: 32,
+      justifyContent: "center",
+      width: 32,
+    },
+    grow: { flex: 1 },
+    list: { borderColor: g.line, borderRadius: 16, borderWidth: 1, marginTop: 12, overflow: "hidden" },
+    page: { backgroundColor: g.page, paddingBottom: GUIDE_NAV_CLEARANCE },
+    privacy: { alignItems: "flex-start", flexDirection: "row", gap: 8, marginTop: 8 },
+    section: { marginTop: 16 },
+    sectionLine: { marginTop: 4 },
+    signInRow: { alignItems: "center", flexDirection: "row", gap: 12, minHeight: 64, paddingHorizontal: 16, paddingVertical: 6 },
+    signInWords: { flex: 1, gap: 2, minWidth: 0 },
+    underline: { textDecorationLine: "underline" },
+  });

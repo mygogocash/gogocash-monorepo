@@ -15,11 +15,7 @@ import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
 import { GuideSegmented } from "@mobile/design/guide/GuideBlocks";
 import { GuideButton } from "@mobile/design/guide/GuideControls";
 import { GText } from "@mobile/design/guide/GuideText";
-import {
-  GUIDE,
-  GUIDE_EDGE,
-  GUIDE_ROUND,
-} from "@mobile/design/guide/guideTokens";
+import { GUIDE_EDGE, GUIDE_ROUND, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { webAuthPage } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { AuthBannersV2 } from "@mobile/screens/v2/auth/AuthBannersV2";
@@ -30,6 +26,7 @@ import type {
 } from "@mobile/screens/v2/auth/authV2ViewModel";
 import { Text, TextInput } from "@mobile/theme/AppText";
 import { ChevronDown } from "@mobile/theme/icons";
+import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 
 import logoMarkImage from "../../../../assets/nav/logo.png";
 import { SignInCountrySheet } from "./SignInCountrySheet";
@@ -123,6 +120,8 @@ export function SignInGuide({
   reset,
   startTab,
 }: SignInGuideProps) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const insets = useSafeAreaInsets();
   const [held, setHeld] = useState<Held | null>(null);
@@ -206,7 +205,7 @@ export function SignInGuide({
                   value={tab}
                 />
               </View>
-              <GText color={GUIDE.ink2} size={14}>
+              <GText color={g.ink2} size={14}>
                 {tc(signUp ? "Get started earning cashback" : "Welcome back")}
               </GText>
             </View>
@@ -228,7 +227,7 @@ export function SignInGuide({
               testID="guide-signin-submit"
             />
             {agreed ? null : (
-              <GText color={GUIDE.ink3} size={12} style={styles.note}>
+              <GText color={g.ink3} size={12} style={styles.note}>
                 {tc("Next, we'll ask you to tick 2 terms to accept")}
               </GText>
             )}
@@ -242,7 +241,7 @@ export function SignInGuide({
             >
               <GText
                 bold
-                color={GUIDE.greenText}
+                color={g.greenText}
                 size={14}
                 style={styles.underline}
               >
@@ -289,6 +288,8 @@ export function SignInGuide({
 
 /** One 52 field: flag, dial code and caret open the country sheet; the number after a line. */
 function PhoneField({ phone }: { phone: SignInGuideProps["phone"] }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const lit = phone.focused || phone.value.length > 0;
   return (
@@ -299,7 +300,7 @@ function PhoneField({ phone }: { phone: SignInGuideProps["phone"] }) {
       <View
         style={[
           styles.fieldBox,
-          { borderColor: lit ? GUIDE.greenText : GUIDE.line },
+          { borderColor: lit ? g.greenText : g.line },
         ]}
       >
         <Pressable
@@ -311,7 +312,7 @@ function PhoneField({ phone }: { phone: SignInGuideProps["phone"] }) {
         >
           <Text style={styles.flag}>{phone.country.flag}</Text>
           <GText size={16}>{phone.country.dialCode}</GText>
-          <ChevronDown color={GUIDE.ink2} size={16} />
+          <ChevronDown color={g.ink2} size={16} />
         </Pressable>
         <View style={styles.fieldRule} />
         <TextInput
@@ -323,7 +324,7 @@ function PhoneField({ phone }: { phone: SignInGuideProps["phone"] }) {
           onChangeText={phone.onChangeText}
           onFocus={phone.onFocus}
           placeholder={tc("Phone Number")}
-          placeholderTextColor={GUIDE.ink3}
+          placeholderTextColor={g.ink3}
           // The box's own edge turns green; the browser's focus ring stays off (as GuideSearch).
           style={[styles.input, { outlineStyle: "none" } as never]}
           testID="guide-signin-phone"
@@ -331,7 +332,7 @@ function PhoneField({ phone }: { phone: SignInGuideProps["phone"] }) {
         />
       </View>
       {phone.notice ? (
-        <GText accessibilityRole="alert" color={GUIDE.red} size={12}>
+        <GText accessibilityRole="alert" color={g.red} size={12}>
           {phone.notice}
         </GText>
       ) : null}
@@ -351,12 +352,14 @@ function OtherWays({
   onPress(provider: AuthV2Provider): void;
   providers: NonNullable<SignInGuideProps["providers"]>;
 }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   return (
     <View style={[styles.otherWays, { marginTop: gap }]}>
       <View style={styles.divider}>
         <View style={styles.dividerRule} />
-        <GText color={GUIDE.ink3} size={12}>
+        <GText color={g.ink3} size={12}>
           {dividerText}
         </GText>
         <View style={styles.dividerRule} />
@@ -379,13 +382,13 @@ function OtherWays({
             >
               <View style={styles.wayCircle}>
                 {busy ? (
-                  <ActivityIndicator color={GUIDE.greenText} size="small" />
+                  <ActivityIndicator color={g.greenText} size="small" />
                 ) : (
                   providers.renderIcon(provider)
                 )}
               </View>
               {/* Brand names stay as they are, as on today's page and the drawing. */}
-              <GText color={GUIDE.ink2} numberOfLines={1} size={12}>
+              <GText color={g.ink2} numberOfLines={1} size={12}>
                 {provider.label}
               </GText>
             </Pressable>
@@ -396,65 +399,66 @@ function OtherWays({
   );
 }
 
-const styles = StyleSheet.create({
-  country: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: 8,
-    height: 50,
-    paddingLeft: 16,
-    paddingRight: 12,
-  },
-  divider: { alignItems: "center", flexDirection: "row", gap: 12 },
-  dividerRule: { backgroundColor: GUIDE.line, flex: 1, height: 1 },
-  dimmed: { opacity: 0.4 },
-  emailLink: {
-    alignItems: "center",
-    alignSelf: "center",
-    justifyContent: "center",
-    marginTop: 8,
-    minHeight: 44,
-  },
-  field: { gap: 8, marginTop: 24 },
-  fieldBox: {
-    alignItems: "center",
-    backgroundColor: GUIDE.white,
-    borderRadius: 12,
-    borderWidth: 1,
-    flexDirection: "row",
-    height: 52,
-  },
-  fieldRule: { backgroundColor: GUIDE.line, height: 24, width: 1 },
-  flag: { fontSize: 20, lineHeight: 24 },
-  grid: { flexDirection: "row", flexWrap: "wrap", rowGap: 16 },
-  header: { alignItems: "center" },
-  input: {
-    color: GUIDE.ink,
-    flex: 1,
-    fontSize: 16,
-    height: 50,
-    minWidth: 0,
-    paddingLeft: 12,
-    paddingRight: 16,
-  },
-  logo: { borderRadius: 16, height: 64, marginBottom: 24, width: 64 },
-  note: { alignSelf: "center", marginTop: 12, textAlign: "center" },
-  otherWays: { gap: 16, marginTop: 24 },
-  page: { paddingHorizontal: GUIDE_EDGE },
-  root: { backgroundColor: GUIDE.white, flex: 1 },
-  submit: { marginTop: 24 },
-  submitAfterLink: { marginTop: 16 },
-  switch: { alignSelf: "stretch", marginBottom: 24 },
-  underline: { textDecorationLine: "underline" },
-  way: { alignItems: "center", gap: 8, width: "25%" },
-  wayCircle: {
-    alignItems: "center",
-    backgroundColor: GUIDE.white,
-    borderColor: GUIDE.line,
-    borderRadius: GUIDE_ROUND,
-    borderWidth: 1,
-    height: 52,
-    justifyContent: "center",
-    width: 52,
-  },
-});
+const createStyles = (g: GuidePalette) =>
+  StyleSheet.create({
+    country: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 8,
+      height: 50,
+      paddingLeft: 16,
+      paddingRight: 12,
+    },
+    divider: { alignItems: "center", flexDirection: "row", gap: 12 },
+    dividerRule: { backgroundColor: g.line, flex: 1, height: 1 },
+    dimmed: { opacity: 0.4 },
+    emailLink: {
+      alignItems: "center",
+      alignSelf: "center",
+      justifyContent: "center",
+      marginTop: 8,
+      minHeight: 44,
+    },
+    field: { gap: 8, marginTop: 24 },
+    fieldBox: {
+      alignItems: "center",
+      backgroundColor: g.card,
+      borderRadius: 12,
+      borderWidth: 1,
+      flexDirection: "row",
+      height: 52,
+    },
+    fieldRule: { backgroundColor: g.line, height: 24, width: 1 },
+    flag: { fontSize: 20, lineHeight: 24 },
+    grid: { flexDirection: "row", flexWrap: "wrap", rowGap: 16 },
+    header: { alignItems: "center" },
+    input: {
+      color: g.ink,
+      flex: 1,
+      fontSize: 16,
+      height: 50,
+      minWidth: 0,
+      paddingLeft: 12,
+      paddingRight: 16,
+    },
+    logo: { borderRadius: 16, height: 64, marginBottom: 24, width: 64 },
+    note: { alignSelf: "center", marginTop: 12, textAlign: "center" },
+    otherWays: { gap: 16, marginTop: 24 },
+    page: { paddingHorizontal: GUIDE_EDGE },
+    root: { backgroundColor: g.page, flex: 1 },
+    submit: { marginTop: 24 },
+    submitAfterLink: { marginTop: 16 },
+    switch: { alignSelf: "stretch", marginBottom: 24 },
+    underline: { textDecorationLine: "underline" },
+    way: { alignItems: "center", gap: 8, width: "25%" },
+    wayCircle: {
+      alignItems: "center",
+      backgroundColor: g.card,
+      borderColor: g.line,
+      borderRadius: GUIDE_ROUND,
+      borderWidth: 1,
+      height: 52,
+      justifyContent: "center",
+      width: 52,
+    },
+  });

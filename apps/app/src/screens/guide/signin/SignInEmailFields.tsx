@@ -2,10 +2,11 @@ import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE } from "@mobile/design/guide/guideTokens";
+import { type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { TextInput } from "@mobile/theme/AppText";
 import { Eye, EyeSlash } from "@mobile/theme/icons";
+import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 
 export type SignInEmailProps = {
   value: string;
@@ -33,6 +34,8 @@ export type SignInEmailProps = {
  * under them on the Sign in tab only.
  */
 export function SignInEmailFields({ email }: { email: SignInEmailProps }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
 
   return (
@@ -58,7 +61,7 @@ export function SignInEmailFields({ email }: { email: SignInEmailProps }) {
         >
           <GText
             bold
-            color={GUIDE.greenText}
+            color={g.greenText}
             size={14}
             style={styles.underline}
           >
@@ -67,7 +70,7 @@ export function SignInEmailFields({ email }: { email: SignInEmailProps }) {
         </Pressable>
       )}
       {email.errorText ? (
-        <GText accessibilityRole="alert" color={GUIDE.red} size={12}>
+        <GText accessibilityRole="alert" color={g.red} size={12}>
           {email.errorText}
         </GText>
       ) : null}
@@ -85,6 +88,8 @@ export function SignInEmailBox({
   onChangeText(value: string): void;
   value: string;
 }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const [focused, setFocused] = useState(false);
   return (
@@ -92,7 +97,7 @@ export function SignInEmailBox({
       <GText bold size={14}>
         {tc("Email address")}
       </GText>
-      <View style={[styles.box, edge(focused || value.length > 0)]}>
+      <View style={[styles.box, edge(g, focused || value.length > 0)]}>
         <TextInput
           accessibilityLabel={tc("Email address")}
           autoCapitalize="none"
@@ -104,7 +109,7 @@ export function SignInEmailBox({
           onChangeText={onChangeText}
           onFocus={() => setFocused(true)}
           placeholder={tc("Email address")}
-          placeholderTextColor={GUIDE.ink3}
+          placeholderTextColor={g.ink3}
           // The box's own edge turns green; the browser's focus ring stays off (as GuideSearch).
           style={[styles.input, { outlineStyle: "none" } as never]}
           testID="guide-signin-email"
@@ -132,6 +137,8 @@ export function SignInPasswordBox({
   onChangeText(value: string): void;
   value: string;
 }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const [focused, setFocused] = useState(false);
   const [shown, setShown] = useState(false);
@@ -140,7 +147,7 @@ export function SignInPasswordBox({
       <GText bold size={14}>
         {label}
       </GText>
-      <View style={[styles.box, edge(focused || value.length > 0)]}>
+      <View style={[styles.box, edge(g, focused || value.length > 0)]}>
         <TextInput
           accessibilityLabel={label}
           autoCapitalize="none"
@@ -150,7 +157,7 @@ export function SignInPasswordBox({
           onChangeText={onChangeText}
           onFocus={() => setFocused(true)}
           placeholder={label}
-          placeholderTextColor={GUIDE.ink3}
+          placeholderTextColor={g.ink3}
           secureTextEntry={!shown}
           style={[styles.input, { outlineStyle: "none" } as never]}
           testID="guide-signin-password"
@@ -164,9 +171,9 @@ export function SignInPasswordBox({
           style={styles.eye}
         >
           {shown ? (
-            <EyeSlash color={GUIDE.ink3} size={20} />
+            <EyeSlash color={g.ink3} size={20} />
           ) : (
-            <Eye color={GUIDE.ink3} size={20} />
+            <Eye color={g.ink3} size={20} />
           )}
         </Pressable>
       </View>
@@ -174,49 +181,50 @@ export function SignInPasswordBox({
   );
 }
 
-const edge = (lit: boolean) => ({
-  borderColor: lit ? GUIDE.greenText : GUIDE.line,
+const edge = (g: GuidePalette, lit: boolean) => ({
+  borderColor: lit ? g.greenText : g.line,
 });
 
-const styles = StyleSheet.create({
-  box: {
-    alignItems: "center",
-    backgroundColor: GUIDE.white,
-    borderRadius: 12,
-    borderWidth: 1,
-    flexDirection: "row",
-    height: 52,
-  },
-  eye: {
-    alignItems: "center",
-    height: 44,
-    justifyContent: "center",
-    marginRight: 4,
-    width: 44,
-  },
-  field: {
-    gap: 8,
-  },
-  fields: {
-    gap: 16,
-    marginTop: 24,
-  },
-  forgot: {
-    alignItems: "center",
-    alignSelf: "flex-end",
-    justifyContent: "center",
-    marginTop: -16,
-    minHeight: 44,
-  },
-  input: {
-    color: GUIDE.ink,
-    flex: 1,
-    fontSize: 16,
-    height: 50,
-    minWidth: 0,
-    paddingHorizontal: 16,
-  },
-  underline: {
-    textDecorationLine: "underline",
-  },
-});
+const createStyles = (g: GuidePalette) =>
+  StyleSheet.create({
+    box: {
+      alignItems: "center",
+      backgroundColor: g.card,
+      borderRadius: 12,
+      borderWidth: 1,
+      flexDirection: "row",
+      height: 52,
+    },
+    eye: {
+      alignItems: "center",
+      height: 44,
+      justifyContent: "center",
+      marginRight: 4,
+      width: 44,
+    },
+    field: {
+      gap: 8,
+    },
+    fields: {
+      gap: 16,
+      marginTop: 24,
+    },
+    forgot: {
+      alignItems: "center",
+      alignSelf: "flex-end",
+      justifyContent: "center",
+      marginTop: -16,
+      minHeight: 44,
+    },
+    input: {
+      color: g.ink,
+      flex: 1,
+      fontSize: 16,
+      height: 50,
+      minWidth: 0,
+      paddingHorizontal: 16,
+    },
+    underline: {
+      textDecorationLine: "underline",
+    },
+  });

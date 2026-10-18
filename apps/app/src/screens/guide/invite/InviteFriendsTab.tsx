@@ -5,23 +5,25 @@ import type { ReferralInviteRow } from "@mobile/api/referralMapper";
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { ListPagination } from "@mobile/components/ListPagination";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
+import { GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { formatReferralEarned, referralInviteProgress } from "@mobile/referral/referralInviteRow";
 import { CircleUserRound } from "@mobile/theme/icons";
 import { paginateWalletTransactions } from "@mobile/wallet/transactionPagination";
+import { useGuide } from "@mobile/design/guide/useGuide";
 
 import { INVITE_FRIEND_CHIPS, inviteFriendRows, type InviteFriendChip } from "./inviteGuideModel";
 
 /** A chip: 36 high inside a 44 touch; picked is Tint with Bold Green text, the rest white with a Line edge. */
 function Chip({ label, on, onPress }: { label: string; on: boolean; onPress(): void }) {
+  const g = useGuide();
   return (
     <Pressable accessibilityRole="button" aria-pressed={on} onPress={onPress} style={{ alignItems: "center", flexDirection: "row", flexShrink: 0, height: 44 }}>
       <View
         style={{
           alignItems: "center",
-          backgroundColor: on ? GUIDE.tint : GUIDE.white,
-          borderColor: on ? GUIDE.tint : GUIDE.line,
+          backgroundColor: on ? g.tint : g.card,
+          borderColor: on ? g.tint : g.line,
           borderRadius: GUIDE_ROUND,
           borderWidth: 1,
           flexDirection: "row",
@@ -29,7 +31,7 @@ function Chip({ label, on, onPress }: { label: string; on: boolean; onPress(): v
           paddingHorizontal: 14,
         }}
       >
-        <GText bold={on} color={on ? GUIDE.green : GUIDE.ink} size={14}>
+        <GText bold={on} color={on ? g.green : g.ink} size={14}>
           {label}
         </GText>
       </View>
@@ -43,26 +45,27 @@ function Chip({ label, on, onPress }: { label: string; on: boolean; onPress(): v
  * dots for the ten purchases that pay), what you have earned on the right.
  */
 function FriendRow({ last, row }: { last: boolean; row: ReferralInviteRow }) {
+  const g = useGuide();
   const tc = useCopy();
   const progress = referralInviteProgress(row);
   const label = tc(progress.label.text, progress.label.values);
   return (
     <View
-      style={{ alignItems: "center", borderBottomColor: GUIDE.line, borderBottomWidth: last ? 0 : 1, flexDirection: "row", gap: 12, paddingHorizontal: 16, paddingVertical: 12 }}
+      style={{ alignItems: "center", borderBottomColor: g.line, borderBottomWidth: last ? 0 : 1, flexDirection: "row", gap: 12, paddingHorizontal: 16, paddingVertical: 12 }}
     >
-      <View style={{ alignItems: "center", backgroundColor: GUIDE.surface, borderRadius: GUIDE_ROUND, flexShrink: 0, height: 40, justifyContent: "center", width: 40 }}>
-        <CircleUserRound color={GUIDE.ink3} size={24} />
+      <View style={{ alignItems: "center", backgroundColor: g.surface, borderRadius: GUIDE_ROUND, flexShrink: 0, height: 40, justifyContent: "center", width: 40 }}>
+        <CircleUserRound color={g.ink3} size={24} />
       </View>
       <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
         <GText numberOfLines={1} size={16}>
           {row.user}
         </GText>
-        <GText color={GUIDE.ink3} size={12}>
+        <GText color={g.ink3} size={12}>
           {tc("Joined {date}", { date: row.date })}
         </GText>
         {progress.dots === null ? (
-          <View style={{ alignItems: "center", alignSelf: "flex-start", backgroundColor: GUIDE.surface, borderRadius: GUIDE_ROUND, flexDirection: "row", height: 22, paddingHorizontal: 8 }}>
-            <GText color={GUIDE.ink2} size={12}>
+          <View style={{ alignItems: "center", alignSelf: "flex-start", backgroundColor: g.surface, borderRadius: GUIDE_ROUND, flexDirection: "row", height: 22, paddingHorizontal: 8 }}>
+            <GText color={g.ink2} size={12}>
               {label}
             </GText>
           </View>
@@ -72,11 +75,11 @@ function FriendRow({ last, row }: { last: boolean; row: ReferralInviteRow }) {
               {Array.from({ length: progress.dots.total }, (_, index) => (
                 <View
                   key={index}
-                  style={{ backgroundColor: index < (progress.dots?.filled ?? 0) ? GUIDE.green : GUIDE.lineStrong, borderRadius: 4, height: 8, width: 8 }}
+                  style={{ backgroundColor: index < (progress.dots?.filled ?? 0) ? g.green : g.lineStrong, borderRadius: 4, height: 8, width: 8 }}
                 />
               ))}
             </View>
-            <GText color={GUIDE.ink2} size={12}>
+            <GText color={g.ink2} size={12}>
               {label}
             </GText>
           </View>
@@ -86,7 +89,7 @@ function FriendRow({ last, row }: { last: boolean; row: ReferralInviteRow }) {
         <GText bold size={16}>
           {formatReferralEarned(row.bonusEarned, row.bonusCurrency)}
         </GText>
-        <GText color={GUIDE.ink3} size={12}>
+        <GText color={g.ink3} size={12}>
           {tc("earned")}
         </GText>
       </View>
@@ -100,11 +103,12 @@ function FriendRow({ last, row }: { last: boolean; row: ReferralInviteRow }) {
  * loading or error card stands in its place.
  */
 export function InviteFriendsTab({ friends, friendsState }: { friends: readonly ReferralInviteRow[] | null; friendsState: ReactNode | null }) {
+  const g = useGuide();
   const tc = useCopy();
   const [chip, setChip] = useState<InviteFriendChip>("all");
   const [page, setPage] = useState(1);
   if (friends === null) {
-    return <View style={{ borderColor: GUIDE.line, borderRadius: 16, borderWidth: 1, marginTop: 36, overflow: "hidden" }}>{friendsState}</View>;
+    return <View style={{ borderColor: g.line, borderRadius: 16, borderWidth: 1, marginTop: 36, overflow: "hidden" }}>{friendsState}</View>;
   }
   const rows = inviteFriendRows(friends, chip);
   const { pageCount, pageRows, safePage } = paginateWalletTransactions(rows, page);
@@ -123,7 +127,7 @@ export function InviteFriendsTab({ friends, friendsState }: { friends: readonly 
           />
         ))}
       </View>
-      <View style={{ borderColor: GUIDE.line, borderRadius: 16, borderWidth: 1, marginTop: 12, overflow: "hidden" }}>
+      <View style={{ borderColor: g.line, borderRadius: 16, borderWidth: 1, marginTop: 12, overflow: "hidden" }}>
         {rows.length === 0 ? (
           <CustomerRouteState
             body={tc("Share with friends and earn rewards together!")}

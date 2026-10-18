@@ -6,9 +6,10 @@ import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { guideShareChannels, type GuideShareChannel } from "@mobile/design/guide/guideShareModel";
 import { GUIDE_SHARE_ROUND_TILE, GuideShareChannelRow, GuideShareTile, useGuideShareSend } from "@mobile/design/guide/GuideShareSheet";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
+import { GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { Copy, DotsThree, DownloadSimple, type IconComponent } from "@mobile/theme/icons";
+import { useGuide } from "@mobile/design/guide/useGuide";
 
 import { INVITE_GUIDE_COPY as COPY } from "./inviteGuideCopy";
 import type { InviteShareOutcome } from "./inviteGuideModel";
@@ -21,13 +22,14 @@ function readableLink(url: string): string {
 
 /** Label, then a Surface box with the value and a 44 Copy button (drawn 12 corners, 48 high). */
 function CopyField({ code = false, copyLabel, label, onCopy, value }: { code?: boolean; copyLabel: string; label: string; onCopy(): void; value: string }) {
+  const g = useGuide();
   return (
     <View style={{ gap: 6 }}>
-      <GText color={GUIDE.ink3} size={12}>
+      <GText color={g.ink3} size={12}>
         {label}
       </GText>
       <View
-        style={{ alignItems: "center", backgroundColor: GUIDE.surface, borderRadius: 12, flexDirection: "row", gap: 8, minHeight: 48, paddingBottom: 2, paddingLeft: 16, paddingRight: 4, paddingTop: 2 }}
+        style={{ alignItems: "center", backgroundColor: g.surface, borderRadius: 12, flexDirection: "row", gap: 8, minHeight: 48, paddingBottom: 2, paddingLeft: 16, paddingRight: 4, paddingTop: 2 }}
       >
         <GText bold={code} numberOfLines={1} size={code ? 16 : 14} style={[{ flex: 1, minWidth: 0 }, code ? { letterSpacing: 2 } : null]}>
           {value}
@@ -38,7 +40,7 @@ function CopyField({ code = false, copyLabel, label, onCopy, value }: { code?: b
           onPress={onCopy}
           style={{ alignItems: "center", height: 44, justifyContent: "center", marginRight: -8, width: 44 }}
         >
-          <Copy color={GUIDE.greenText} size={20} />
+          <Copy color={g.greenText} size={20} />
         </Pressable>
       </View>
     </View>
@@ -47,10 +49,11 @@ function CopyField({ code = false, copyLabel, label, onCopy, value }: { code?: b
 
 /** 56 Tint circle with a 24 Green icon (the Home menu's icon green), 14 words under it. */
 function RoundAction({ icon: Icon, label, onPress }: { icon: IconComponent; label: string; onPress(): void }) {
+  const g = useGuide();
   return (
     <Pressable accessibilityLabel={label} accessibilityRole="button" onPress={onPress} style={{ alignItems: "center", gap: 8 }}>
-      <View style={{ alignItems: "center", backgroundColor: GUIDE.tint, borderRadius: GUIDE_ROUND, height: 56, justifyContent: "center", width: 56 }}>
-        <Icon color={GUIDE.green} size={24} />
+      <View style={{ alignItems: "center", backgroundColor: g.tint, borderRadius: GUIDE_ROUND, height: 56, justifyContent: "center", width: 56 }}>
+        <Icon color={g.green} size={24} />
       </View>
       <GText size={14} style={{ textAlign: "center" }}>
         {label}
@@ -82,6 +85,7 @@ function InviteChannelRow({
   onCopied(): void;
   onSaveQr?: () => void;
 }) {
+  const g = useGuide();
   const tc = useCopy();
   const send = useGuideShareSend({ message: channels.message, onCopied, onShared: channels.onShared, url: inviteUrl });
   const list = guideShareChannels({ hasUrl: true, platformOs: Platform.OS }).filter((channel) => channel !== "copy");
@@ -93,8 +97,8 @@ function InviteChannelRow({
           name={tc(COPY.saveQr)}
           onPress={onSaveQr}
           tile={
-            <View style={[GUIDE_SHARE_ROUND_TILE, { backgroundColor: GUIDE.tint }]}>
-              <DownloadSimple color={GUIDE.green} size={24} />
+            <View style={[GUIDE_SHARE_ROUND_TILE, { backgroundColor: g.tint }]}>
+              <DownloadSimple color={g.green} size={24} />
             </View>
           }
         />
@@ -128,6 +132,7 @@ export function InviteShareSheet({
   onSaveQr?: () => void;
   onShare(): Promise<InviteShareOutcome>;
 }) {
+  const g = useGuide();
   const tc = useCopy();
   const insets = useSafeAreaInsets();
   const [copied, flagCopied] = useGuideCopiedFlag();
@@ -166,9 +171,9 @@ export function InviteShareSheet({
       {copied ? (
         <View
           accessibilityLiveRegion="polite"
-          style={{ backgroundColor: GUIDE.ink, borderRadius: 12, bottom: 40 + insets.bottom, left: 16, paddingHorizontal: 16, paddingVertical: 14, position: "absolute", right: 16 }}
+          style={{ backgroundColor: g.solid, borderRadius: 12, bottom: 40 + insets.bottom, left: 16, paddingHorizontal: 16, paddingVertical: 14, position: "absolute", right: 16 }}
         >
-          <GText color={GUIDE.white} size={14}>
+          <GText color={g.white} size={14}>
             {tc(COPY.copied)}
           </GText>
         </View>

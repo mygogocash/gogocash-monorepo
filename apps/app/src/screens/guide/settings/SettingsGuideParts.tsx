@@ -6,14 +6,16 @@ import Svg, { ClipPath, Defs, G, Polygon, Rect } from "react-native-svg";
 import { GuideRoundButton } from "@mobile/design/guide/GuideControls";
 import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
+import { GUIDE_ROUND, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { ArrowLeft, Check, ChevronRight, type IconComponent } from "@mobile/theme/icons";
+import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 
 import { SETTINGS_GUIDE_COPY as COPY } from "./settingsGuideCopy";
 
 /** The section in the bar, the page's own name beneath (as My Rating Score look B). */
 export function SettingsHeader({ onBack, title }: { onBack: () => void; title: string }) {
+  const styles = useGuideStyles(createStyles);
   const tc = useCopy();
   // The page draws edge to edge, so the bar clears the status bar itself.
   const insets = useSafeAreaInsets();
@@ -35,6 +37,7 @@ export function SettingsHeader({ onBack, title }: { onBack: () => void; title: s
 
 /** A Line-edged list, radius 16; its rows draw the lines between them. */
 export function SettingsList({ children, testID }: { children: ReactNode; testID?: string }) {
+  const styles = useGuideStyles(createStyles);
   return (
     <View style={styles.list} testID={testID}>
       {children}
@@ -44,9 +47,11 @@ export function SettingsList({ children, testID }: { children: ReactNode; testID
 
 /** A 40 disc: Surface with an Ink 2 icon, or Red bg with a Red icon for the danger rows. */
 function Disc({ danger, icon: Icon }: { danger: boolean; icon: IconComponent }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   return (
-    <View style={[styles.disc, { backgroundColor: danger ? GUIDE.redBg : GUIDE.surface }]}>
-      <Icon color={danger ? GUIDE.red : GUIDE.ink2} size={20} />
+    <View style={[styles.disc, { backgroundColor: danger ? g.redBg : g.surface }]}>
+      <Icon color={danger ? g.red : g.ink2} size={20} />
     </View>
   );
 }
@@ -86,7 +91,9 @@ export function SettingsRow({
   testID?: string;
   tone?: "default" | "quiet" | "danger";
 }) {
-  const words = tone === "danger" ? GUIDE.red : tone === "quiet" ? GUIDE.ink3 : GUIDE.ink;
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
+  const words = tone === "danger" ? g.red : tone === "quiet" ? g.ink3 : g.ink;
   const body = (
     <>
       <Disc danger={tone === "danger"} icon={icon} />
@@ -95,7 +102,7 @@ export function SettingsRow({
           {label}
         </GText>
         {sub ? (
-          <GText color={GUIDE.ink3} size={12}>
+          <GText color={g.ink3} size={12}>
             {sub}
           </GText>
         ) : null}
@@ -129,32 +136,37 @@ export function SettingsRow({
 
 /** The 16 Ink 3 arrow, after an optional 14 Ink 2 value (a flag before it for the country); no arrow when it opens nothing. */
 export function ValueCaret({ caret = true, flag, value }: { caret?: boolean; flag?: string; value?: string }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   return (
     <View style={styles.end}>
       {value ? (
         <View style={styles.value}>
           {flag ? <GText size={14}>{flag}</GText> : null}
-          <GText color={GUIDE.ink2} size={14}>
+          <GText color={g.ink2} size={14}>
             {value}
           </GText>
         </View>
       ) : null}
-      {caret ? <ChevronRight color={GUIDE.ink3} size={16} /> : null}
+      {caret ? <ChevronRight color={g.ink3} size={16} /> : null}
     </View>
   );
 }
 
 /** The busy mark where a row's arrow sits while its check runs. */
 export function RowSpinner() {
-  return <ActivityIndicator color={GUIDE.ink3} size="small" />;
+  const g = useGuide();
+  return <ActivityIndicator color={g.ink3} size="small" />;
 }
 
 /** เร็วๆ นี้: a 22 Surface tag, 12 Bold Ink 2. */
 export function SoonTag() {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   return (
     <View style={styles.soon}>
-      <GText bold color={GUIDE.ink2} size={12}>
+      <GText bold color={g.ink2} size={12}>
         {tc(COPY.soon)}
       </GText>
     </View>
@@ -163,8 +175,10 @@ export function SoonTag() {
 
 /** A 51×31 switch: on Green with the knob right, off Line strong; half see-through while it cannot be used. */
 export function SettingsSwitch({ dim, on }: { dim: boolean; on: boolean }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   return (
-    <View style={[styles.switch, { backgroundColor: on ? GUIDE.green : GUIDE.lineStrong }, dim ? styles.dim : null]}>
+    <View style={[styles.switch, { backgroundColor: on ? g.green : g.lineStrong }, dim ? styles.dim : null]}>
       <View style={[styles.knob, on ? { right: 2 } : { left: 2 }]} />
     </View>
   );
@@ -172,20 +186,22 @@ export function SettingsSwitch({ dim, on }: { dim: boolean; on: boolean }) {
 
 export type LookValue = "system" | "light" | "dark";
 
-const DARK_SCREEN = { bar: "#3A423E", fill: GUIDE.ink, line: "#2C332F" };
+/** The Appearance picture of a dark screen: drawn the same whatever the theme. */
+const DARK_SCREEN = { bar: "#3A423E", fill: "#1F2421", line: "#2C332F" };
 const LINE_WIDTHS = [38.4, 28.8, 33.6];
 
 function ScreenLayer({ dark }: { dark: boolean }) {
+  const g = useGuide();
   return (
     <G>
       {dark ? (
         <Rect fill={DARK_SCREEN.fill} height={96} rx={12} width={64} />
       ) : (
-        <Rect fill={GUIDE.white} height={95} rx={11.5} stroke={GUIDE.line} strokeWidth={1} width={63} x={0.5} y={0.5} />
+        <Rect fill={g.white} height={95} rx={11.5} stroke={g.line} strokeWidth={1} width={63} x={0.5} y={0.5} />
       )}
-      <Rect fill={dark ? DARK_SCREEN.bar : GUIDE.line} height={14} rx={4} width={48} x={8} y={10} />
+      <Rect fill={dark ? DARK_SCREEN.bar : g.line} height={14} rx={4} width={48} x={8} y={10} />
       {LINE_WIDTHS.map((width, index) => (
-        <Rect fill={dark ? DARK_SCREEN.line : GUIDE.surface} height={8} key={width} rx={4} width={width} x={8} y={30 + index * 14} />
+        <Rect fill={dark ? DARK_SCREEN.line : g.surface} height={8} key={width} rx={4} width={width} x={8} y={30 + index * 14} />
       ))}
     </G>
   );
@@ -212,6 +228,8 @@ function MiniScreen({ kind }: { kind: LookValue }) {
 
 /** การแสดงผล: three picture tiles; the picked one has a 2 Green edge, the Tint fill and a tick. */
 export function LookTiles({ onPick, value }: { onPick: (value: LookValue) => void; value: LookValue }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const tiles: { label: string; value: LookValue }[] = [
     { label: tc(COPY.system), value: "system" },
@@ -234,7 +252,7 @@ export function LookTiles({ onPick, value }: { onPick: (value: LookValue) => voi
           >
             {on ? (
               <View style={styles.tileTick}>
-                <Check color={GUIDE.white} size={12} weight="bold" />
+                <Check color={g.white} size={12} weight="bold" />
               </View>
             ) : null}
             <MiniScreen kind={tile.value} />
@@ -273,12 +291,14 @@ export function PickSheet({
   title: string;
   value: string;
 }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   // A long country list scrolls inside a taller sheet; two languages fit as drawn.
   const tall = options.length > 5;
   return (
     <GuideSheet fromTop={tall ? 120 : undefined} onClose={onClose} paddingBottom={40} testID={testID} title={title} visible>
       {note ? (
-        <GText color={GUIDE.ink2} size={14} style={styles.note}>
+        <GText color={g.ink2} size={14} style={styles.note}>
           {note}
         </GText>
       ) : null}
@@ -301,14 +321,14 @@ export function PickSheet({
                   {option.label}
                 </GText>
                 {option.sub ? (
-                  <GText color={GUIDE.ink3} size={12}>
+                  <GText color={g.ink3} size={12}>
                     {option.sub}
                   </GText>
                 ) : null}
               </View>
               {on ? (
                 <View style={styles.tick}>
-                  <Check color={GUIDE.white} size={14} weight="bold" />
+                  <Check color={g.white} size={14} weight="bold" />
                 </View>
               ) : (
                 <View style={styles.untick} />
@@ -340,6 +360,8 @@ export function DangerButton({
   onPress: () => void;
   testID?: string;
 }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const off = disabled && !loading;
   return (
     <Pressable
@@ -348,11 +370,11 @@ export function DangerButton({
       accessibilityState={{ busy: loading, disabled: disabled || loading }}
       disabled={disabled || loading}
       onPress={onPress}
-      style={({ pressed }) => [styles.danger, { backgroundColor: off ? GUIDE.surface : GUIDE.red }, pressed ? styles.dangerPressed : null]}
+      style={({ pressed }) => [styles.danger, { backgroundColor: off ? g.surface : g.red }, pressed ? styles.dangerPressed : null]}
       testID={testID}
     >
-      {loading ? <ActivityIndicator color={GUIDE.white} size="small" /> : null}
-      <GText bold color={off ? GUIDE.ink3 : GUIDE.white} size={16}>
+      {loading ? <ActivityIndicator color={g.white} size="small" /> : null}
+      <GText bold color={off ? g.ink3 : g.white} size={16}>
         {loading && loadingLabel ? loadingLabel : label}
       </GText>
     </Pressable>
@@ -361,6 +383,7 @@ export function DangerButton({
 
 /** An underlined 16 Ink text button, 44 tall, centred (ยกเลิก under a big button). */
 export function UnderlineButton({ disabled = false, label, onPress }: { disabled?: boolean; label: string; onPress: () => void }) {
+  const styles = useGuideStyles(createStyles);
   return (
     <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={styles.underlineHit}>
       <GText size={16} style={styles.underline}>
@@ -370,37 +393,39 @@ export function UnderlineButton({ disabled = false, label, onPress }: { disabled
   );
 }
 
-const styles = StyleSheet.create({
-  bar: { alignItems: "center", flexDirection: "row", gap: 8 },
-  barWords: { flex: 1, textAlign: "center" },
-  choice: { alignItems: "center", borderRadius: 16, flexDirection: "row", gap: 12, minHeight: 64, paddingHorizontal: 16, paddingVertical: 10 },
-  choiceOff: { backgroundColor: GUIDE.white, borderColor: GUIDE.line, borderWidth: 1 },
-  choiceOn: { backgroundColor: GUIDE.tint, borderColor: GUIDE.green, borderWidth: 2 },
-  choices: { gap: 8 },
-  danger: { alignItems: "center", borderRadius: GUIDE_ROUND, flexDirection: "row", gap: 8, height: 52, justifyContent: "center" },
-  dangerPressed: { opacity: 0.9 },
-  dim: { opacity: 0.5 },
-  disc: { alignItems: "center", borderRadius: GUIDE_ROUND, flexShrink: 0, height: 40, justifyContent: "center", width: 40 },
-  end: { alignItems: "center", flexDirection: "row", flexShrink: 0, gap: 8 },
-  knob: { backgroundColor: GUIDE.white, borderRadius: GUIDE_ROUND, boxShadow: "0px 1px 3px rgba(16, 24, 20, 0.2)", height: 27, position: "absolute", top: 2, width: 27 },
-  list: { backgroundColor: GUIDE.white, borderColor: GUIDE.line, borderRadius: 16, borderWidth: 1, overflow: "hidden" },
-  pressed: { backgroundColor: GUIDE.surface },
-  row: { alignItems: "center", flexDirection: "row", gap: 12, paddingHorizontal: 16, paddingVertical: 8 },
-  rowLine: { borderBottomColor: GUIDE.line, borderBottomWidth: 1 },
-  note: { marginBottom: 12 },
-  rowWords: { flex: 1, gap: 2, minWidth: 0 },
-  side: { width: 44 },
-  soon: { alignItems: "center", backgroundColor: GUIDE.surface, borderRadius: GUIDE_ROUND, flexShrink: 0, height: 22, justifyContent: "center", paddingHorizontal: 8 },
-  switch: { borderRadius: GUIDE_ROUND, flexShrink: 0, height: 31, width: 51 },
-  tick: { alignItems: "center", backgroundColor: GUIDE.green, borderRadius: GUIDE_ROUND, flexShrink: 0, height: 24, justifyContent: "center", width: 24 },
-  tile: { alignItems: "center", borderRadius: 16, flex: 1, gap: 10, paddingBottom: 12, paddingTop: 16 },
-  tileOff: { backgroundColor: GUIDE.white, borderColor: GUIDE.line, borderWidth: 1 },
-  tileOn: { backgroundColor: GUIDE.tint, borderColor: GUIDE.green, borderWidth: 2 },
-  tileTick: { alignItems: "center", backgroundColor: GUIDE.green, borderRadius: GUIDE_ROUND, height: 20, justifyContent: "center", position: "absolute", right: 8, top: 8, width: 20, zIndex: 1 },
-  tiles: { flexDirection: "row", gap: 8 },
-  title: { marginTop: 8 },
-  underline: { textDecorationLine: "underline" },
-  underlineHit: { alignItems: "center", alignSelf: "center", justifyContent: "center", minHeight: 44 },
-  untick: { borderColor: GUIDE.lineStrong, borderRadius: GUIDE_ROUND, borderWidth: 2, flexShrink: 0, height: 24, width: 24 },
-  value: { alignItems: "center", flexDirection: "row", gap: 6 },
-});
+const createStyles = (g: GuidePalette) =>
+  StyleSheet.create({
+    bar: { alignItems: "center", flexDirection: "row", gap: 8 },
+    barWords: { flex: 1, textAlign: "center" },
+    choice: { alignItems: "center", borderRadius: 16, flexDirection: "row", gap: 12, minHeight: 64, paddingHorizontal: 16, paddingVertical: 10 },
+    choiceOff: { backgroundColor: g.card, borderColor: g.line, borderWidth: 1 },
+    choiceOn: { backgroundColor: g.tint, borderColor: g.green, borderWidth: 2 },
+    choices: { gap: 8 },
+    danger: { alignItems: "center", borderRadius: GUIDE_ROUND, flexDirection: "row", gap: 8, height: 52, justifyContent: "center" },
+    dangerPressed: { opacity: 0.9 },
+    dim: { opacity: 0.5 },
+    disc: { alignItems: "center", borderRadius: GUIDE_ROUND, flexShrink: 0, height: 40, justifyContent: "center", width: 40 },
+    end: { alignItems: "center", flexDirection: "row", flexShrink: 0, gap: 8 },
+    // A switch's knob is white by day and night, as on every phone.
+    knob: { backgroundColor: g.white, borderRadius: GUIDE_ROUND, boxShadow: "0px 1px 3px rgba(16, 24, 20, 0.2)", height: 27, position: "absolute", top: 2, width: 27 },
+    list: { backgroundColor: g.card, borderColor: g.line, borderRadius: 16, borderWidth: 1, overflow: "hidden" },
+    pressed: { backgroundColor: g.surface },
+    row: { alignItems: "center", flexDirection: "row", gap: 12, paddingHorizontal: 16, paddingVertical: 8 },
+    rowLine: { borderBottomColor: g.line, borderBottomWidth: 1 },
+    note: { marginBottom: 12 },
+    rowWords: { flex: 1, gap: 2, minWidth: 0 },
+    side: { width: 44 },
+    soon: { alignItems: "center", backgroundColor: g.surface, borderRadius: GUIDE_ROUND, flexShrink: 0, height: 22, justifyContent: "center", paddingHorizontal: 8 },
+    switch: { borderRadius: GUIDE_ROUND, flexShrink: 0, height: 31, width: 51 },
+    tick: { alignItems: "center", backgroundColor: g.green, borderRadius: GUIDE_ROUND, flexShrink: 0, height: 24, justifyContent: "center", width: 24 },
+    tile: { alignItems: "center", borderRadius: 16, flex: 1, gap: 10, paddingBottom: 12, paddingTop: 16 },
+    tileOff: { backgroundColor: g.card, borderColor: g.line, borderWidth: 1 },
+    tileOn: { backgroundColor: g.tint, borderColor: g.green, borderWidth: 2 },
+    tileTick: { alignItems: "center", backgroundColor: g.green, borderRadius: GUIDE_ROUND, height: 20, justifyContent: "center", position: "absolute", right: 8, top: 8, width: 20, zIndex: 1 },
+    tiles: { flexDirection: "row", gap: 8 },
+    title: { marginTop: 8 },
+    underline: { textDecorationLine: "underline" },
+    underlineHit: { alignItems: "center", alignSelf: "center", justifyContent: "center", minHeight: 44 },
+    untick: { borderColor: g.lineStrong, borderRadius: GUIDE_ROUND, borderWidth: 2, flexShrink: 0, height: 24, width: 24 },
+    value: { alignItems: "center", flexDirection: "row", gap: 6 },
+  });

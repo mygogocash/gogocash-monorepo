@@ -5,10 +5,11 @@ import {
   GuideRoundButton,
 } from "@mobile/design/guide/GuideControls";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE } from "@mobile/design/guide/guideTokens";
+import { type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { authEmailNoticeMessages } from "@mobile/i18n/toastMessages";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { ArrowLeft, Lock, Mail } from "@mobile/theme/icons";
+import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 
 import { SignInEmailBox } from "./SignInEmailFields";
 
@@ -42,6 +43,8 @@ export function SignInResetStep({
   reset: SignInResetProps;
   title: string;
 }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const sent = reset.sentTo !== null;
 
@@ -60,9 +63,9 @@ export function SignInResetStep({
       </View>
       <View style={styles.disc}>
         {sent ? (
-          <Mail color={GUIDE.green} size={28} />
+          <Mail color={g.green} size={28} />
         ) : (
-          <Lock color={GUIDE.green} size={28} />
+          <Lock color={g.green} size={28} />
         )}
       </View>
       {sent ? (
@@ -76,7 +79,7 @@ export function SignInResetStep({
             {tc(authEmailNoticeMessages.resetEmailSent)}
           </GText>
           <GText
-            color={GUIDE.ink2}
+            color={g.ink2}
             size={14}
             style={[styles.centre, styles.sentTo]}
             testID="guide-signin-reset-sent"
@@ -87,7 +90,7 @@ export function SignInResetStep({
             </GText>
           </GText>
           <GText
-            color={GUIDE.ink2}
+            color={g.ink2}
             size={14}
             style={[styles.centre, styles.hint]}
           >
@@ -111,7 +114,7 @@ export function SignInResetStep({
             {tc("Reset your password")}
           </GText>
           <GText
-            color={GUIDE.ink2}
+            color={g.ink2}
             size={14}
             style={[styles.centre, styles.hint]}
           >
@@ -126,7 +129,7 @@ export function SignInResetStep({
               value={reset.value}
             />
             {reset.errorText ? (
-              <GText accessibilityRole="alert" color={GUIDE.red} size={12}>
+              <GText accessibilityRole="alert" color={g.red} size={12}>
                 {reset.errorText}
               </GText>
             ) : null}
@@ -143,7 +146,7 @@ export function SignInResetStep({
       )}
       {reset.waitLabel ? (
         <GText
-          color={GUIDE.ink3}
+          color={g.ink3}
           size={14}
           style={[styles.centre, styles.wait]}
           testID="guide-signin-reset-wait"
@@ -162,7 +165,7 @@ export function SignInResetStep({
         >
           <GText
             bold
-            color={GUIDE.greenText}
+            color={g.greenText}
             size={14}
             style={styles.underline}
           >
@@ -174,36 +177,37 @@ export function SignInResetStep({
   );
 }
 
-const styles = StyleSheet.create({
-  button: { marginTop: 24 },
-  centre: { alignSelf: "center", textAlign: "center" },
-  disc: {
-    alignItems: "center",
-    alignSelf: "center",
-    backgroundColor: GUIDE.tint,
-    borderRadius: 999,
-    height: 56,
-    justifyContent: "center",
-    marginBottom: 16,
-    marginTop: 24,
-    width: 56,
-  },
-  field: { gap: 8, marginTop: 24 },
-  hint: { marginTop: 8 },
-  link: {
-    alignItems: "center",
-    alignSelf: "center",
-    justifyContent: "center",
-    marginTop: 4,
-    minHeight: 44,
-  },
-  sentTo: { marginTop: 12 },
-  spacer: { width: 44 },
-  topBar: {
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "space-between",
-  },
-  underline: { textDecorationLine: "underline" },
-  wait: { marginTop: 12 },
-});
+const createStyles = (g: GuidePalette) =>
+  StyleSheet.create({
+    button: { marginTop: 24 },
+    centre: { alignSelf: "center", textAlign: "center" },
+    disc: {
+      alignItems: "center",
+      alignSelf: "center",
+      backgroundColor: g.tint,
+      borderRadius: 999,
+      height: 56,
+      justifyContent: "center",
+      marginBottom: 16,
+      marginTop: 24,
+      width: 56,
+    },
+    field: { gap: 8, marginTop: 24 },
+    hint: { marginTop: 8 },
+    link: {
+      alignItems: "center",
+      alignSelf: "center",
+      justifyContent: "center",
+      marginTop: 4,
+      minHeight: 44,
+    },
+    sentTo: { marginTop: 12 },
+    spacer: { width: 44 },
+    topBar: {
+      alignItems: "center",
+      flexDirection: "row",
+      justifyContent: "space-between",
+    },
+    underline: { textDecorationLine: "underline" },
+    wait: { marginTop: 12 },
+  });

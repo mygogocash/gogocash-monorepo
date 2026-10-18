@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
+import { GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
 import {
   DiscordLogo,
   FacebookLogo,
@@ -16,6 +16,7 @@ import {
   YoutubeLogo,
   type IconComponent,
 } from "@mobile/theme/icons";
+import { useGuide } from "@mobile/design/guide/useGuide";
 
 import type { CommunityId, CommunityItem } from "./settingsGuideModel";
 
@@ -27,10 +28,11 @@ const BRAND: Record<CommunityId, { color: string; mark: IconComponent | string }
   youtube: { color: "#FF0000", mark: YoutubeLogo },
   x: { color: "#000000", mark: XLogo },
   telegram: { color: "#229ED9", mark: TelegramLogo },
-  luma: { color: GUIDE.ink, mark: Sparkles },
+  // Luma and QuestN have no brand colour of their own: a dark tile, like X's and GitHub's.
+  luma: { color: "#1F2421", mark: Sparkles },
   linkedin: { color: "#0A66C2", mark: LinkedinLogo },
   discord: { color: "#5865F2", mark: DiscordLogo },
-  questn: { color: GUIDE.ink, mark: "QN" },
+  questn: { color: "#1F2421", mark: "QN" },
   github: { color: "#181717", mark: GithubLogo },
   angellist: { color: "#000000", mark: HandPeace },
   crunchbase: { color: "#146AFF", mark: "cb" },
@@ -40,15 +42,16 @@ const PER_ROW = 5;
 const COLUMN_GAP = 8;
 
 function Mark({ id }: { id: CommunityId }) {
+  const g = useGuide();
   const { color, mark: Mark } = BRAND[id];
   return (
     <View style={[styles.disc, { backgroundColor: color }]}>
       {typeof Mark === "string" ? (
-        <GText bold color={GUIDE.white} size={12}>
+        <GText bold color={g.white} size={12}>
           {Mark}
         </GText>
       ) : (
-        <Mark color={GUIDE.white} size={26} weight="fill" />
+        <Mark color={g.white} size={26} weight="fill" />
       )}
     </View>
   );
