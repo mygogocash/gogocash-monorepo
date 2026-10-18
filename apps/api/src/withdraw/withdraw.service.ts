@@ -137,6 +137,11 @@ import {
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import { RewardList } from './schemas/rewardList.schema';
 import { NotificationService } from 'src/notification/notification.service';
+import {
+  withdrawalNotificationInput,
+  type WithdrawalNotificationEvent,
+  type WithdrawalNotificationRecord,
+} from './withdraw-notification';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { PointService } from 'src/point/point.service';
 import { Quest } from 'src/point/schemas/quest.schema';
@@ -715,18 +720,8 @@ export class WithdrawService {
    * a replayed admin action cannot email twice.
    */
   private async notifyWithdrawTransition(
-    event:
-      | 'withdrawal.requested'
-      | 'withdrawal.approved'
-      | 'withdrawal.paid'
-      | 'withdrawal.rejected',
-    record: {
-      _id: unknown;
-      user_id: unknown;
-      amount_net?: number;
-      currency?: string;
-      method?: string;
-    },
+    event: WithdrawalNotificationEvent,
+    record: WithdrawalNotificationRecord,
     /**
      * Member-facing explanation, only meaningful for `withdrawal.rejected`. Kept
      * out of `record` on purpose: this is notification copy, not a field of the
@@ -736,20 +731,11 @@ export class WithdrawService {
     reason?: string,
   ): Promise<void> {
     try {
-      const reference = String(record._id ?? '');
-      const amountNet = Number(record.amount_net ?? 0);
-      await this.notifications.dispatch({
-        userId: String(record.user_id ?? ''),
-        event,
-        occurrenceId: reference,
-        vars: {
-          amount: Number.isFinite(amountNet) ? amountNet.toFixed(2) : '',
-          currency: String(record.currency ?? ''),
-          method: String(record.method ?? ''),
-          reference,
-          ...(reason ? { reason } : {}),
-        },
-      });
+      // Built by the shared helper so the admin bank-transfer approval formats
+      // the same withdrawal exactly the way this service does.
+      await this.notifications.dispatch(
+        withdrawalNotificationInput(event, record, reason),
+      );
     } catch {
       this.logger.error(
         `Withdrawal notification dispatch threw for event ${event}; the withdrawal transition is unaffected.`,

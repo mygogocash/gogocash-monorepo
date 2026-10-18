@@ -49,6 +49,12 @@ export async function pushLineText(input: {
   to: string;
   text: string;
   retryKey?: string;
+  /**
+   * Abort after this long. Optional so the support inbox keeps its current
+   * behaviour; member notifications pass one because they run behind money
+   * transitions and must not wait on LINE indefinitely.
+   */
+  timeoutMs?: number;
   post?: SupportHttpPost;
 }): Promise<void> {
   const token = input.channelToken.trim();
@@ -66,6 +72,7 @@ export async function pushLineText(input: {
       to: input.to,
       messages: [{ type: 'text', text: input.text }],
     }),
+    ...(input.timeoutMs ? { timeoutMs: input.timeoutMs } : {}),
   });
   if (!result.ok && !(result.status === 409 && input.retryKey)) {
     throw new ServiceUnavailableException('LINE Push failed.');

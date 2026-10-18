@@ -16,7 +16,9 @@ import { isIP } from 'node:net';
 import { getDomain } from 'tldts';
 import { amountBand } from '@gogocash/analytics-schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
+import { NotificationService } from 'src/notification/notification.service';
 import { WITHDRAW_FAILURE_REASON } from 'src/withdraw/withdraw-analytics';
+import { withdrawalNotificationInput } from 'src/withdraw/withdraw-notification';
 import { assertWithdrawalSettlementsEnabled } from 'src/withdraw/withdraw-gate';
 import { CreateAdminDto } from './dto/create-admin.dto';
 import {
@@ -519,6 +521,12 @@ export class AdminService {
     private readonly countries: CountriesService,
     @InjectConnection() private readonly connection: Connection,
     @Optional() private readonly analytics?: AnalyticsService,
+    /**
+     * Optional for the same reason as `analytics`: a member notification is a
+     * side effect of a money transition, never a precondition for it. A module
+     * that does not wire it still approves withdrawals; it just tells nobody.
+     */
+    @Optional() private readonly notifications?: NotificationService,
   ) {}
 
   private async registeredCmsCodes(): Promise<readonly string[]> {
@@ -1235,7 +1243,58 @@ export class AdminService {
       }
     }
 
+    // MONEY-PATH NOTIFICATION — fire-and-forget, after commit.
+    // Reached only once the transaction above has committed (or a provably
+    // committed outcome was reconciled), so the member is never told about an
+    // approval that did not happen. Only a real pending -> approved transition
+    // notifies: a replay of an already-approved row, or a legacy `completed`
+    // row being renamed to `approved`, is not news to the member. The stored
+    // status is re-checked rather than trusting the in-memory flags alone.
+    if (
+      statusChanged &&
+      updated &&
+      previousStatus === 'pending' &&
+      nextStatus === 'approved' &&
+      canonicalWithdrawStatus(updated.status) === 'approved'
+    ) {
+      this.notifyWithdrawalApproved(updated);
+    }
+
     return updated;
+  }
+
+  /**
+   * Tell the member their bank withdrawal was approved, without ever letting
+   * that affect the approval.
+   *
+   * Deliberately not awaited, and wrapped so even a synchronous throw from the
+   * dispatcher lands in the catch: the approval has already committed, and a
+   * mail or push outage must not fail it, roll it back, or hold up the admin's
+   * response. `NotificationService.dispatch` is idempotent on the withdrawal id,
+   * so an admin double-submit cannot notify twice.
+   */
+  private notifyWithdrawalApproved(record: WithdrawDocument): void {
+    const notifications = this.notifications;
+    if (!notifications) return;
+    void Promise.resolve()
+      .then(() =>
+        notifications.dispatch(
+          withdrawalNotificationInput('withdrawal.approved', {
+            _id: record._id,
+            user_id: record.user_id,
+            amount_net: record.amount_net,
+            currency: record.currency,
+            method: record.method,
+          }),
+        ),
+      )
+      .catch((error: unknown) =>
+        this.logger.error(
+          `withdrawal.approved notification failed; the approval is unaffected: ${
+            error instanceof Error ? error.name : 'unknown error'
+          }`,
+        ),
+      );
   }
 
   async remove(id: string, actor: AdminActor) {

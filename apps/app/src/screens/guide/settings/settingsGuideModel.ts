@@ -92,6 +92,31 @@ export function emailRowState(
   };
 }
 
+export type ChannelRowState = { disabled: boolean; on: boolean; sub: string | null };
+
+/**
+ * แจ้งเตือนผ่าน LINE: "Coming soon" (null) until the API reports a sender.
+ * Then a switch, tappable once the member's LINE account is linked; until
+ * then it says how to link it.
+ */
+export function lineRowState(line: NotificationChannelState, loaded: boolean, pending: boolean): ChannelRowState | null {
+  if (!loaded || line.comingSoon) return null;
+  return {
+    disabled: !line.available || pending,
+    on: line.enabled,
+    sub: line.available ? null : COPY.lineLink,
+  };
+}
+
+/** โปรโมชันและข่าวสาร: the member's consent to deals and news, off until they turn it on. */
+export function promosRowState(promos: NotificationChannelState, loaded: boolean, pending: boolean): ChannelRowState {
+  return {
+    disabled: !loaded || !promos.available || pending,
+    on: promos.enabled,
+    sub: COPY.promosSub,
+  };
+}
+
 export type GrantRowHandlers = {
   /** Ask the phone for camera & photos or app tracking. */
   ask(id: "media" | "tracking"): void;

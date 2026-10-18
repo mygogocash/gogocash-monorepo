@@ -33,6 +33,7 @@ export type MobileRouteId =
   | "walletUpdates"
   | "walletSupport"
   | "activity"
+  | "notifications"
   | "withdraw"
   | "withdrawMycashback"
   | "method"
@@ -364,6 +365,15 @@ export const mobileParityRoutes: MobileRoute[] = [
     title: "Activity",
     featureGroup: "profile",
     // Every row is this member's own money. Nothing here is public.
+    requiresAuth: true,
+  },
+  {
+    id: "notifications",
+    webPath: "/notifications",
+    nativePath: "/notifications",
+    title: "Notifications",
+    featureGroup: "profile",
+    // The design-guide inbox: this member's Activity and GoGoCash updates.
     requiresAuth: true,
   },
   {

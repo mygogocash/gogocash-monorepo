@@ -7,7 +7,7 @@ vi.mock("expo-localization", () => ({
 }));
 
 import { SettingsGuide, type SettingsGuideProps } from "@mobile/screens/guide/settings/SettingsGuide";
-import { communityItems, pushRowState } from "@mobile/screens/guide/settings/settingsGuideModel";
+import { communityItems, promosRowState, pushRowState } from "@mobile/screens/guide/settings/settingsGuideModel";
 
 /*
  * Account Settings, look A round 2 (SetA2 / SetA3, owner 2026-10-17): General
@@ -26,6 +26,7 @@ function props(overrides: Partial<SettingsGuideProps> = {}): SettingsGuideProps 
     deletion: { checking: false, onDelete: vi.fn() },
     email: { disabled: false, on: true, onToggle: vi.fn(), sub: null },
     language: { onPick: vi.fn(), picked: "en", value: "English" },
+    line: null,
     look: { onPick: vi.fn(), value: "light" },
     membership: null,
     navigation: {
@@ -44,6 +45,7 @@ function props(overrides: Partial<SettingsGuideProps> = {}): SettingsGuideProps 
     onTerms: vi.fn(),
     password: null,
     permissions: { onPress: vi.fn(), rows: [] },
+    promos: { ...promosRowState({ available: true, comingSoon: false, enabled: false }, true, false), onToggle: vi.fn() },
     push: { ...pushRowState("disabled", false), onPress: vi.fn() },
     scheduled: null,
     signOut: { onConfirm: vi.fn(async () => true), pending: false },
@@ -217,6 +219,34 @@ describe("Account Settings look A · page", () => {
     expect(screen.getByText("Notifications via LINE")).toBeTruthy();
     expect(screen.getByText("Coming soon")).toBeTruthy();
     expect(screen.queryByRole("switch", { name: "Notifications via LINE" })).toBeNull();
+  });
+
+  it("notifications > given a LINE sender and a linked account > LINE is a switch and a tap turns it on", () => {
+    const line = { disabled: false, on: false, onToggle: vi.fn(), sub: null };
+    render(createElement(SettingsGuide, props({ line })));
+    expect(screen.queryByText("Coming soon")).toBeNull();
+    const row = screen.getByRole("switch", { name: "Notifications via LINE" });
+    expect(row.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(row);
+    expect(line.onToggle).toHaveBeenCalledWith(true);
+  });
+
+  it("notifications > given a LINE sender but no linked account > the switch is off and says how to link", () => {
+    const line = { disabled: true, on: false, onToggle: vi.fn(), sub: "Link your LINE account in Profile to turn this on" };
+    render(createElement(SettingsGuide, props({ line })));
+    expect(screen.getByText("Link your LINE account in Profile to turn this on")).toBeTruthy();
+    fireEvent.click(screen.getByRole("switch", { name: "Notifications via LINE" }));
+    expect(line.onToggle).not.toHaveBeenCalled();
+  });
+
+  it("notifications > given promotions off > the last row says what it covers and a tap turns it on", () => {
+    const promos = { ...promosRowState({ available: true, comingSoon: false, enabled: false }, true, false), onToggle: vi.fn() };
+    render(createElement(SettingsGuide, props({ promos })));
+    const row = screen.getByRole("switch", { name: "Promotions and news" });
+    expect(row.getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByText("Deals and news from GoGoCash. Account updates always come.")).toBeTruthy();
+    fireEvent.click(row);
+    expect(promos.onToggle).toHaveBeenCalledWith(true);
   });
 
   it("security > given Sign out everywhere > a sheet asks first and Yes runs it", () => {

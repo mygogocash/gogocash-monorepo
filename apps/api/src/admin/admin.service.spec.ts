@@ -42,6 +42,7 @@ import { PolicyMediaAssetRegistryService } from 'src/policy/policy-media-asset-r
 import { AdminActivityService } from './activity/admin-activity.service';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { CountriesService } from 'src/countries/countries.service';
+import { NotificationService } from 'src/notification/notification.service';
 import { WITHDRAW_MCB_HALF_INCOMPLETE } from 'src/withdraw/withdraw-dual-payout';
 
 /** A chainable Mongoose query stub whose terminal `.exec()` resolves to `value`. */
@@ -127,6 +128,7 @@ describe('AdminService', () => {
   let policyMediaRegistry: { touchAttachInSession: jest.Mock };
   let adminActivity: { append: jest.Mock; appendRequired: jest.Mock };
   let analytics: { capture: jest.Mock };
+  let notifications: { dispatch: jest.Mock };
   let connection: {
     startSession: jest.Mock;
     collection: jest.Mock;
@@ -188,6 +190,9 @@ describe('AdminService', () => {
     };
     analytics = {
       capture: jest.fn().mockResolvedValue(undefined),
+    };
+    notifications = {
+      dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
     };
     session = {
       withTransaction: jest.fn(async (work: () => Promise<void>) => work()),
@@ -442,6 +447,7 @@ describe('AdminService', () => {
           },
         },
         { provide: AnalyticsService, useValue: analytics },
+        { provide: NotificationService, useValue: notifications },
         { provide: getConnectionToken(), useValue: connection },
       ],
     }).compile();
@@ -2071,6 +2077,171 @@ describe('AdminService', () => {
         withdrawFeeCouponRedemptionModel.findOneAndDelete,
       ).not.toHaveBeenCalled();
       expect(withdrawFeeCouponModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    // The member is told their bank withdrawal was approved. This is a money
+    // path, so the notification may only follow a committed transition, must
+    // fire once, and can never fail, roll back or hold up the approval.
+    describe('member approval notification', () => {
+      const flushMicrotasks = () =>
+        new Promise<void>((resolve) => setImmediate(resolve));
+
+      const arrangeApproval = (overrides: Record<string, unknown> = {}) => {
+        const id = new Types.ObjectId().toString();
+        const ownerId = new Types.ObjectId();
+        withdrawModel.findById.mockReturnValue(
+          makeQuery(
+            bankWithdraw({
+              _id: id,
+              user_id: ownerId,
+              slip_file: 'stored-evidence',
+              ...overrides,
+            }),
+          ),
+        );
+        userModel.findOneAndUpdate.mockReturnValue(
+          makeQuery({ _id: ownerId, wallet_frozen: false }),
+        );
+        const approved = bankWithdraw({
+          _id: id,
+          user_id: ownerId,
+          status: 'approved',
+          slip_file: 'stored-evidence',
+          amount_net: 250,
+          currency: 'THB',
+        });
+        withdrawModel.findOneAndUpdate.mockReturnValue(makeQuery(approved));
+        return { id, ownerId, approved };
+      };
+
+      const approve = (id: string) =>
+        service.updateRequestWithdraw(
+          { id, status: 'approved' },
+          undefined as never,
+          { id: 'admin-1', label: 'Approver' },
+        );
+
+      it('given a pending bank withdrawal is approved > then withdrawal.approved fires once, after the transaction commits', async () => {
+        const { id, ownerId } = arrangeApproval();
+        let dispatchedInsideTransaction = -1;
+        session.withTransaction.mockImplementationOnce(
+          async (work: () => Promise<void>) => {
+            await work();
+            // Still inside the transaction: nothing may have been sent yet.
+            dispatchedInsideTransaction =
+              notifications.dispatch.mock.calls.length;
+          },
+        );
+
+        await approve(id);
+        await flushMicrotasks();
+
+        expect(dispatchedInsideTransaction).toBe(0);
+        expect(notifications.dispatch).toHaveBeenCalledTimes(1);
+        expect(notifications.dispatch).toHaveBeenCalledWith({
+          userId: String(ownerId),
+          event: 'withdrawal.approved',
+          occurrenceId: id,
+          vars: {
+            amount: '250.00',
+            currency: 'THB',
+            method: 'bank_transfer',
+            reference: id,
+          },
+        });
+        expect(
+          notifications.dispatch.mock.invocationCallOrder[0],
+        ).toBeGreaterThan(
+          withdrawModel.findOneAndUpdate.mock.invocationCallOrder[0],
+        );
+      });
+
+      it('given the notification rejects > then the approval still resolves with the approved record', async () => {
+        const { id } = arrangeApproval();
+        notifications.dispatch.mockRejectedValue(new Error('mail down'));
+
+        const result = await approve(id);
+        await flushMicrotasks();
+
+        expect(result).toMatchObject({ _id: id, status: 'approved' });
+        expect(notifications.dispatch).toHaveBeenCalledTimes(1);
+      });
+
+      it('given the notification throws synchronously > then the approval still resolves', async () => {
+        const { id } = arrangeApproval();
+        notifications.dispatch.mockImplementation(() => {
+          throw new Error('dispatcher exploded');
+        });
+
+        await expect(approve(id)).resolves.toMatchObject({
+          status: 'approved',
+        });
+        await flushMicrotasks();
+      });
+
+      it('given the notification never settles > then the approval is not delayed by it', async () => {
+        const { id } = arrangeApproval();
+        notifications.dispatch.mockReturnValue(new Promise(() => undefined));
+
+        // Would time out if the approval awaited the dispatch.
+        await expect(approve(id)).resolves.toMatchObject({
+          status: 'approved',
+        });
+      });
+
+      it('given the approval write loses the race > then nothing is dispatched', async () => {
+        const { id } = arrangeApproval();
+        withdrawModel.findOneAndUpdate.mockReturnValue(makeQuery(null));
+
+        await expect(approve(id)).rejects.toMatchObject({ status: 409 });
+        await flushMicrotasks();
+
+        expect(notifications.dispatch).not.toHaveBeenCalled();
+      });
+
+      it('given the row is already approved > then a replayed approval sends nothing', async () => {
+        const { id } = arrangeApproval({ status: 'approved' });
+
+        await approve(id);
+        await flushMicrotasks();
+
+        expect(notifications.dispatch).not.toHaveBeenCalled();
+      });
+
+      it('given a legacy completed row is normalised to approved > then the member is not told again', async () => {
+        const { id } = arrangeApproval({ status: 'completed' });
+
+        await approve(id);
+        await flushMicrotasks();
+
+        // The money left long ago; this is a vocabulary fix, not an approval.
+        expect(notifications.dispatch).not.toHaveBeenCalled();
+      });
+
+      it('given a rejection > then withdrawal.approved is not dispatched', async () => {
+        const id = new Types.ObjectId().toString();
+        withdrawModel.findById.mockReturnValue(
+          makeQuery(bankWithdraw({ _id: id })),
+        );
+        withdrawModel.findOneAndUpdate.mockReturnValue(
+          makeQuery(bankWithdraw({ _id: id, status: 'rejected' })),
+        );
+
+        await service.updateRequestWithdraw(
+          {
+            id,
+            status: 'rejected',
+            rejection_reason: 'Account name does not match the member.',
+          },
+          undefined as never,
+          { id: 'admin-1', label: 'Reviewer' },
+        );
+        await flushMicrotasks();
+
+        expect(notifications.dispatch).not.toHaveBeenCalledWith(
+          expect.objectContaining({ event: 'withdrawal.approved' }),
+        );
+      });
     });
   });
 

@@ -105,6 +105,7 @@ export const ROBOTS_DISALLOW_PATHS = Object.freeze([
   "/auth/",
   "/wallet",
   "/activity",
+  "/notifications",
   "/profile",
   "/withdraw",
   "/method",

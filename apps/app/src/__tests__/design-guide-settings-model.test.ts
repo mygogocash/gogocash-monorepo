@@ -9,6 +9,8 @@ import {
   deletionDateWords,
   emailRowState,
   languageValue,
+  lineRowState,
+  promosRowState,
   pressGrantRow,
   pushRowState,
 } from "@mobile/screens/guide/settings/settingsGuideModel";
@@ -89,6 +91,26 @@ describe("Account Settings look A · model", () => {
     expect(emailRowState(available, false, false)).toEqual({ disabled: true, on: true, sub: null });
     expect(emailRowState(available, true, true)).toEqual({ disabled: true, on: true, sub: null });
     expect(emailRowState(unverified, true, false)).toEqual({ disabled: true, on: false, sub: COPY.emailVerify });
+  });
+
+  it("line > given the API's LINE state > Coming soon until a sender exists, then a switch that needs a linked account", () => {
+    const soon = { available: false, comingSoon: true, enabled: false };
+    const linked = { available: true, comingSoon: false, enabled: true };
+    const unlinked = { available: false, comingSoon: false, enabled: false };
+    expect(lineRowState(soon, true, false)).toBeNull();
+    expect(lineRowState(linked, false, false)).toBeNull();
+    expect(lineRowState(linked, true, false)).toEqual({ disabled: false, on: true, sub: null });
+    expect(lineRowState(linked, true, true)).toEqual({ disabled: true, on: true, sub: null });
+    expect(lineRowState(unlinked, true, false)).toEqual({ disabled: true, on: false, sub: COPY.lineLink });
+  });
+
+  it("promotions > given the member's consent > off unless stored on, and still until the server answers", () => {
+    const off = { available: true, comingSoon: false, enabled: false };
+    const on = { available: true, comingSoon: false, enabled: true };
+    expect(promosRowState(off, true, false)).toEqual({ disabled: false, on: false, sub: COPY.promosSub });
+    expect(promosRowState(on, true, false)).toEqual({ disabled: false, on: true, sub: COPY.promosSub });
+    expect(promosRowState(off, false, false).disabled).toBe(true);
+    expect(promosRowState(off, true, true).disabled).toBe(true);
   });
 
   it("device permissions > given a tap > not asked yet asks (notifications through the push opt-in), set ones open settings, unusable ones do nothing", () => {

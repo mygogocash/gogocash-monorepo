@@ -69,6 +69,25 @@ describe("Account Settings look A · words", () => {
     expect(thai(COPY.pushNotInBuild)).toBe("ยังไม่มีในแอปเวอร์ชันนี้");
   });
 
+  it("words > given Thai > LINE and promotions read short and plain", () => {
+    expect(thai(COPY.lineLink)).toBe("เชื่อมบัญชี LINE ในโปรไฟล์ก่อนจึงจะเปิดได้");
+    expect(thai(COPY.promos)).toBe("โปรโมชันและข่าวสาร");
+    expect(thai(COPY.promosSub)).toBe("ดีลและข่าวสารจาก GoGoCash ส่วนแจ้งเตือนเรื่องบัญชีจะส่งถึงคุณเสมอ");
+  });
+
+  it("words > given the LINE and promotions toasts > each reads in Thai and Vietnamese", () => {
+    const toasts = {
+      "LINE notifications are on.": ["เปิดแจ้งเตือนผ่าน LINE แล้ว", "Đã bật thông báo qua LINE."],
+      "LINE notifications are off.": ["ปิดแจ้งเตือนผ่าน LINE แล้ว", "Đã tắt thông báo qua LINE."],
+      "Promotions are on.": ["เปิดรับโปรโมชันแล้ว", "Đã bật nhận khuyến mãi."],
+      "Promotions are off.": ["ปิดรับโปรโมชันแล้ว", "Đã tắt nhận khuyến mãi."],
+    };
+    for (const [english, [th, vi]] of Object.entries(toasts)) {
+      expect(thai(english), english).toBe(th);
+      expect(vietnamese(english), english).toBe(vi);
+    }
+  });
+
   it("words > given Thai > a device permission not asked yet offers อนุญาต", () => {
     expect(thai(COPY.allow)).toBe("อนุญาต");
     expect(vietnamese(COPY.allow)).toBe("Cho phép");

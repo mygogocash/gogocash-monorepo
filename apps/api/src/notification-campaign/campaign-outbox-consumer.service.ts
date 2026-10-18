@@ -15,6 +15,7 @@ import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
 import { EmailService } from 'src/email/email.service';
 import { PushDispatcherService } from 'src/notification/push-dispatcher.service';
 import { isPushEnabled } from 'src/notification/push-enabled';
+import { NotificationDelivery } from 'src/notification/schemas/notification-delivery.schema';
 import { NotificationPreference } from 'src/notification/schemas/notification-preference.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { normalizeUserLocale } from '@gogocash/contracts';
@@ -36,6 +37,11 @@ import {
 } from './notification-campaign-audience';
 import { areNotificationCampaignsEnabled } from './notification-campaign-enabled';
 import { NotificationCampaignService } from './notification-campaign.service';
+import {
+  promoPushCapKeys,
+  promoPushTiming,
+  readPromoPushPolicy,
+} from './promo-push-policy';
 import {
   CampaignOutbox,
   CampaignOutboxDocument,
@@ -70,6 +76,23 @@ const STATUS_RECHECK_CHUNK = 25;
  */
 const CAMPAIGN_BATCH_MAX_ATTEMPTS = 3;
 
+/**
+ * Recorded on a recipient whose promotional push was skipped by the daily cap.
+ * Not a `PushDispatchSummary` status, so nothing that counts `sent`/`partial`
+ * can mistake it for a delivery.
+ */
+const PROMO_PUSH_CAPPED = 'skipped_daily_cap';
+
+/** Ledger identity of a promotional push cap slot. Never an Activity row. */
+const PROMO_PUSH_CAP_EVENT = 'campaign.promotional_push';
+const PROMO_PUSH_CAP_CHANNEL = 'promo_push_cap';
+
+/** Cap and clock for one page of a promotional push campaign. */
+type PromoPushCap = {
+  readonly dailyCap: number;
+  readonly now: Date;
+};
+
 type CampaignSendState = {
   _id: Types.ObjectId;
   market?: string;
@@ -80,6 +103,8 @@ type CampaignSendState = {
   channels?: string[];
   path?: string;
   category?: string;
+  /** End of a promotion; read only to keep a deferred push from outliving it. */
+  expires_at?: Date | string | null;
 };
 
 /**
@@ -116,6 +141,17 @@ type CampaignSendState = {
  *    `(campaign_id, user_id)` index, including for members whose claim an
  *    earlier attempt already took — that heals a crash between a claim and its
  *    inbox write without ever creating a second item.
+ *
+ * PROMOTIONAL PUSH PACING (`promo-push-policy.ts`)
+ *  - Quiet hours: a promotional batch that would push between 21:00 and 09:00
+ *    Bangkok is parked until the window ends, before any member is claimed, so
+ *    it is deferred rather than dropped. Decided per batch at lease time.
+ *  - Daily cap: each member gets `PROMO_PUSH_DAILY_CAP` promotional pushes per
+ *    Bangkok day, fenced by unique slot keys in the notification delivery
+ *    ledger. A member over the cap is claimed and recorded as
+ *    `skipped_daily_cap`, so the push is skipped for good, not retried.
+ *  - Service campaigns, and a promotional campaign that does not push, are
+ *    never held by either rule.
  */
 @Injectable()
 export class CampaignOutboxConsumerService {
@@ -134,6 +170,13 @@ export class CampaignOutboxConsumerService {
     private readonly userModel: Model<User>,
     @InjectModel(NotificationPreference.name)
     private readonly preferenceModel: Model<NotificationPreference>,
+    /**
+     * Holds the promotional push cap slots. Reused for its unique
+     * `idempotency_key` index, the same fence that keeps email at-most-once,
+     * so the cap needs no collection or index of its own.
+     */
+    @InjectModel(NotificationDelivery.name)
+    private readonly deliveryModel: Model<NotificationDelivery>,
     private readonly dispatcher: PushDispatcherService,
     private readonly campaigns: NotificationCampaignService,
     private readonly updates: CampaignUpdatesService,
@@ -242,6 +285,38 @@ export class CampaignOutboxConsumerService {
       return true;
     }
 
+    // Promotional pacing applies only when this batch would actually push a
+    // promotion. Service updates, and promotional email or feed-only batches,
+    // are never held.
+    const pushesPromotion = promotional && wantsPush && isPushEnabled();
+    const promoPolicy = pushesPromotion ? readPromoPushPolicy() : null;
+    let promoPushExpired = false;
+    if (promoPolicy) {
+      const timing = promoPushTiming(
+        now,
+        promoPolicy.quietHours,
+        campaign.expires_at ? new Date(campaign.expires_at) : null,
+      );
+      if (timing.kind === 'defer') {
+        // Parked before any member is claimed, so the whole page is still
+        // there at the window's end: deferred, not dropped.
+        await this.parkUntil(leased._id, leaseToken, timing.until);
+        this.logger.log(
+          `Campaign ${String(campaignId)} batch ${leased.batch_number} deferred for promotional quiet hours until ${timing.until.toISOString()}.`,
+        );
+        return true;
+      }
+      if (timing.kind === 'expired') {
+        // The promotion is over (or will be before quiet hours end), so its
+        // push would advertise something the member can no longer get. This
+        // batch's email and feed item, if any, behave exactly as before.
+        promoPushExpired = true;
+        this.logger.log(
+          `Campaign ${String(campaignId)} batch ${leased.batch_number}: promotional push not sent because the promotion ends before it could go out.`,
+        );
+      }
+    }
+
     const payload = campaignPushPayload({
       campaignId: String(campaignId),
       copy: campaign.copy,
@@ -267,10 +342,13 @@ export class CampaignOutboxConsumerService {
       page,
       payload,
       copy: campaign.copy,
-      wantsPush: wantsPush && isPushEnabled(),
+      wantsPush: wantsPush && isPushEnabled() && !promoPushExpired,
       wantsEmail,
       wantsInbox,
       promotional,
+      ...(promoPolicy && !promoPushExpired
+        ? { promoPushCap: { dailyCap: promoPolicy.dailyCap, now } }
+        : {}),
     });
 
     if (dispatched === null) {
@@ -372,6 +450,10 @@ export class CampaignOutboxConsumerService {
    *  - Inbox items for the chunk are written BEFORE the claims, as one
    *    idempotent bulk upsert. A service update goes to every member; a
    *    promotional one only to members the consent mode admits.
+   *  - With `promoPushCap`, a promotional push also needs a free daily cap
+   *    slot, taken AFTER the recipient claim so a replayed member never spends
+   *    one. No slot: the push is skipped and recorded; email and the feed item
+   *    still go.
    */
   private async dispatchPage(args: {
     campaignId: Types.ObjectId;
@@ -383,8 +465,10 @@ export class CampaignOutboxConsumerService {
     wantsEmail: boolean;
     wantsInbox?: boolean;
     promotional?: boolean;
+    promoPushCap?: PromoPushCap;
   }): Promise<number | null> {
     let dispatched = 0;
+    let capped = 0;
 
     for (
       let index = 0;
@@ -416,7 +500,7 @@ export class CampaignOutboxConsumerService {
 
       for (const userId of chunk) {
         const id = String(userId);
-        const doPush = args.wantsPush && pushOptedIn.has(id);
+        let doPush = args.wantsPush && pushOptedIn.has(id);
         const email = emailEligible.get(id);
         const doEmail = args.wantsEmail && Boolean(email);
         const doInbox = inboxEligible.has(id);
@@ -431,6 +515,18 @@ export class CampaignOutboxConsumerService {
         // and it counts `push_status` only.
         let status = doInbox ? 'in_app' : 'skipped';
         let pushStatus: string | undefined;
+        let capSlot: string | null = null;
+        if (doPush && args.promoPushCap) {
+          capSlot = await this.claimPromoPushSlot(userId, args.promoPushCap);
+          if (!capSlot) {
+            // Over today's cap: skipped for good (the member stays claimed for
+            // this campaign) and recorded, never queued for later.
+            doPush = false;
+            pushStatus = PROMO_PUSH_CAPPED;
+            if (!doInbox) status = PROMO_PUSH_CAPPED;
+            capped += 1;
+          }
+        }
         if (doPush) {
           const summary = await this.dispatcher.dispatchToUser({
             userId: id,
@@ -439,6 +535,12 @@ export class CampaignOutboxConsumerService {
           });
           status = summary.status;
           pushStatus = summary.status;
+          if (capSlot && summary.status.startsWith('skipped_')) {
+            // Nothing left for any device (no devices, transport off), so the
+            // slot did not buy a push. Hand it back for a later promotion today.
+            // `failed` keeps it: a queued retry may still deliver.
+            await this.releasePromoPushSlot(capSlot);
+          }
         }
         if (doEmail && email) {
           const emailStatus = await this.dispatchCampaignEmail({
@@ -472,7 +574,57 @@ export class CampaignOutboxConsumerService {
       }
     }
 
+    if (capped > 0) {
+      this.logger.log(
+        `Campaign ${String(args.campaignId)}: ${capped} promotional push(es) skipped by the daily cap.`,
+      );
+    }
     return dispatched;
+  }
+
+  /**
+   * Take one of this member's promotional push slots for the Bangkok day, or
+   * null when every slot is already taken.
+   *
+   * Each slot is an insert against the delivery ledger's unique
+   * `idempotency_key`, so two drains racing for a member's last slot cannot
+   * both win it. A duplicate key means that slot is taken; any other error
+   * propagates like a failed recipient claim and the batch is retried.
+   */
+  private async claimPromoPushSlot(
+    userId: Types.ObjectId,
+    cap: PromoPushCap,
+  ): Promise<string | null> {
+    for (const key of promoPushCapKeys(String(userId), cap.now, cap.dailyCap)) {
+      try {
+        await this.deliveryModel.create({
+          user_id: userId,
+          event_key: PROMO_PUSH_CAP_EVENT,
+          channel: PROMO_PUSH_CAP_CHANNEL,
+          idempotency_key: key,
+          status: 'sent',
+          sent_at: cap.now,
+        });
+        return key;
+      } catch (error) {
+        if ((error as { code?: number })?.code === DUPLICATE_KEY) continue;
+        throw error;
+      }
+    }
+    return null;
+  }
+
+  /** Give back a slot that bought no push. Best effort: a kept slot only under-sends. */
+  private async releasePromoPushSlot(key: string): Promise<void> {
+    try {
+      await this.deliveryModel.deleteOne({ idempotency_key: key });
+    } catch (error) {
+      this.logger.warn(
+        `Could not release a promotional push cap slot: ${
+          error instanceof Error ? error.name : 'unknown error'
+        }`,
+      );
+    }
   }
 
   /**
@@ -482,10 +634,12 @@ export class CampaignOutboxConsumerService {
    * no opt-in). Promotional: `marketing_in_app_enabled === true` in `opt_in`
    * mode (the default); everyone except `=== false` in `opt_out` mode.
    *
-   * Read through the native collection on purpose: the field is not declared
-   * on the preference schema, and a Mongoose strict query would drop an
-   * undeclared path from the filter — turning "consented members" into "all
-   * members".
+   * Read through the native collection on purpose. The field was written
+   * before the preference schema declared it, and a Mongoose strict query
+   * drops an undeclared path from the filter, which would turn "consented
+   * members" into "all members". It is declared now (members set it through
+   * PATCH `marketingInApp`), but this read stays native so its meaning can
+   * never depend on the schema again.
    */
   private async inboxEligibleIds(
     chunk: readonly Types.ObjectId[],
@@ -584,12 +738,25 @@ export class CampaignOutboxConsumerService {
     leaseToken: string,
     now: Date,
   ): Promise<void> {
+    await this.parkUntil(id, leaseToken, new Date(now.getTime() + 15_000));
+  }
+
+  /**
+   * Return a leased batch to the queue until `availableAt`, giving back the
+   * attempt the lease took: waiting is not a failure, and must not push the
+   * batch toward quarantine.
+   */
+  private async parkUntil(
+    id: Types.ObjectId,
+    leaseToken: string,
+    availableAt: Date,
+  ): Promise<void> {
     await this.outboxModel.updateOne(
       { _id: id, lease_token: leaseToken },
       {
         $set: {
           status: 'retryable',
-          available_at: new Date(now.getTime() + 15_000),
+          available_at: availableAt,
         },
         $inc: { attempts: -1 },
         $unset: { lease_token: 1, lease_expires_at: 1 },
@@ -634,6 +801,7 @@ export class CampaignOutboxConsumerService {
         channels: 1,
         path: 1,
         category: 1,
+        expires_at: 1,
       })
       .lean()) as unknown as CampaignSendState | null;
     return row ?? ({ _id: campaignId } as CampaignSendState);

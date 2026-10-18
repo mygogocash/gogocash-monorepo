@@ -21,6 +21,11 @@ do not use production as a smoke-test target.
   `1` enables. It cannot enable transactional push.
 - `CRON_ENABLED`: scheduler ownership. Set explicitly so exactly one Railway
   service owns push retries, Expo receipts, and scheduled campaigns.
+- `PROMO_QUIET_HOURS` (default `21-9`) and `PROMO_PUSH_DAILY_CAP` (default
+  `1`): pacing for promotional campaign pushes only. See "Promotional push
+  pacing" below.
+- `LINE_NOTIFY_ENABLED`: transactional notifications over LINE. Only literal
+  `1` enables; ships off. See "LINE transactional channel" below.
 
 Configuration names only:
 
@@ -28,8 +33,74 @@ Configuration names only:
   `EXPO_PUBLIC_VAPID_PUBLIC_KEY`.
 - Server configuration: `PUSH_ENABLED`, `PUSH_INTERNAL_USER_IDS`,
   `PUSH_ENABLED_MARKETS`, `NOTIFICATION_CAMPAIGNS_ENABLED`, `CRON_ENABLED`,
-  `VAPID_SUBJECT`, `VAPID_PUBLIC_KEY`.
-- Server secrets: `EXPO_ACCESS_TOKEN`, `VAPID_PRIVATE_KEY`.
+  `VAPID_SUBJECT`, `VAPID_PUBLIC_KEY`, `PROMO_QUIET_HOURS`,
+  `PROMO_PUSH_DAILY_CAP`, `LINE_NOTIFY_ENABLED`.
+- Server secrets: `EXPO_ACCESS_TOKEN`, `VAPID_PRIVATE_KEY`,
+  `LINE_MESSAGING_CHANNEL_TOKEN` (already used by the support inbox).
+
+## Delivery rules
+
+### Tap paths
+
+Every transactional push carries `path`, which the native app reads from
+`data.path`. It is the same destination as the member's Activity row for that
+event (`resolveNotificationActivityPath` in
+`packages/contracts/src/notification-activity.ts`): money and quest events open
+`/wallet`, referral events `/referral`, and security events `/language`
+(Account Settings). Campaign pushes keep their own path.
+
+### Promotional push pacing
+
+Applies only when a `promotional` campaign batch would send a push. Service
+updates, transactional pushes, and promotional email or feed-only batches are
+never held. All times are Asia/Bangkok (fixed UTC+07:00), never the server
+timezone. Rules live in
+`apps/api/src/notification-campaign/promo-push-policy.ts`.
+
+- Quiet hours: a batch leased inside `PROMO_QUIET_HOURS` (default 21:00 to
+  09:00) is parked until the window ends, before any member is claimed, so it
+  is deferred and not dropped. The scheduled campaign shows `sending` while it
+  waits. The decision is per batch at lease time; a push retry queued just
+  before 21:00 can still land within the retry window (about 8 minutes).
+- Daily cap: at most `PROMO_PUSH_DAILY_CAP` (default 1) promotional pushes per
+  member per Bangkok calendar day. Slots are unique keys
+  (`promo_push_cap:<day>:<user>:<n>`) in `notificationdeliveries`, so the cap
+  reuses that collection's existing unique `idempotency_key` index. A member
+  over the cap is still claimed for the campaign and recorded with
+  `push_status: skipped_daily_cap`; their email and feed item still go. A slot
+  is handed back when the push reached no device.
+- Malformed values fall back to the defaults, never to "no quiet hours".
+
+### Promotional consent
+
+`notificationpreferences.marketing_in_app_enabled` is now declared on the
+schema and written by `PATCH /notifications/preferences` with
+`{ "marketingInApp": true | false }`. `GET` returns it as `marketingInApp`
+(`enabled` is false until the member opts in). The field has no stored default
+on purpose: `PROMO_UPDATES_CONSENT_MODE=opt_out` reads a stored `false` as "said
+no", so a row created by another toggle must not invent one. Campaign reads are
+unchanged.
+
+### LINE transactional channel
+
+With `LINE_NOTIFY_ENABLED=1` and `LINE_MESSAGING_CHANNEL_TOKEN` set, a member
+with a linked `User.id_line` and `line_enabled: true` receives each
+transactional catalog event as one LINE Messaging API Push, plain text from the
+copy catalog in their language. At most once per occurrence
+(`<event>:line:<occurrenceId>` in `notificationdeliveries`), never throws, and
+never changes the email result. `alwaysSend` security events still need the
+LINE opt-in.
+
+- Never promotional, campaign, broadcast or multicast
+  (`knowledge/compliance/phase-1-channels.md`). Only `NotificationService`
+  imports the LINE transport, and a spec enforces that.
+- `PATCH line: true` is accepted only when the flag is on, the token is set,
+  and the member has `id_line`. Otherwise it is refused as before. With the
+  flag off, `GET` reports LINE exactly as before (`comingSoon: true`).
+- Each Push counts against the LINE OA monthly message quota, and reaches only
+  members who have added the Official Account as a friend.
+- Do not enable before compliance confirms transactional LINE messages are in
+  scope: the phase-1 policy still describes LINE OA as CS-only.
 
 ## Rollout
 
@@ -164,7 +235,9 @@ poller recounts through the shared filter. Any difference moves the campaign to
 4. Set `EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS=0` in the next web/native build or
    compatible OTA to remove new opt-ins. Existing device registrations remain
    inert and user `push_enabled` preferences are not erased.
-5. Do not drop indexes or collections during rollback.
+5. Set `LINE_NOTIFY_ENABLED=0` (or unset it) to stop LINE sends immediately.
+   Stored `line_enabled` choices are kept and LINE reads as "coming soon" again.
+6. Do not drop indexes or collections during rollback.
 
 ## Real-device acceptance
 

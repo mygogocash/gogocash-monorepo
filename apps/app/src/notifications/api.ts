@@ -7,7 +7,10 @@ import type {
 import type { MobileApiRequestOptions } from "@mobile/api/client";
 import type { MobileSessionIdentity } from "@mobile/auth/session";
 
-export type NotificationPreferences = NotificationPreferencesResponse;
+/** After coercion the promo channel is always present (off when the API omits it). */
+export type NotificationPreferences = NotificationPreferencesResponse & {
+  marketingInApp: NotificationChannelState;
+};
 export type NotificationPreferencePatch = UpdateNotificationPreferencesRequest;
 
 export type NotificationBaseClient = {
@@ -33,6 +36,7 @@ const PREFERENCES_PATH = "/notifications/preferences";
 export const notificationPreferencesFallback: NotificationPreferences = {
   email: { enabled: false, available: false, comingSoon: false },
   line: { enabled: false, available: false, comingSoon: true },
+  marketingInApp: { enabled: false, available: false, comingSoon: false },
   push: { enabled: false, available: false, comingSoon: false },
 };
 
@@ -65,6 +69,11 @@ export function coerceNotificationPreferences(
   return {
     email: coerceChannel(value.email, notificationPreferencesFallback.email),
     line: coerceChannel(value.line, notificationPreferencesFallback.line),
+    // Optional on the wire (older APIs never send it); missing reads as off.
+    marketingInApp: coerceChannel(
+      value.marketingInApp,
+      notificationPreferencesFallback.marketingInApp,
+    ),
     push: coerceChannel(value.push, notificationPreferencesFallback.push),
   };
 }

@@ -99,6 +99,21 @@ describe('NotificationController', () => {
     );
   });
 
+  it('PATCH preferences > given a promo toggle > then it forwards marketingInApp', async () => {
+    await controller.setPreferences(authedRequest('64b7f0c2a1b2c3d4e5f60718'), {
+      marketingInApp: true,
+    } as never);
+    expect(preferences.setPreferences).toHaveBeenCalledWith(
+      '64b7f0c2a1b2c3d4e5f60718',
+      {
+        email: undefined,
+        line: undefined,
+        push: undefined,
+        marketingInApp: true,
+      },
+    );
+  });
+
   it('POST devices > given a body > then the token subject owns the registration (no IDOR)', async () => {
     await expect(
       controller.registerDevice(authedRequest('64b7f0c2a1b2c3d4e5f60718'), {

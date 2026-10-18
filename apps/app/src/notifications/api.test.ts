@@ -9,6 +9,7 @@ import {
 const serverState = {
   email: { enabled: true, available: true, comingSoon: false },
   line: { enabled: false, available: false, comingSoon: true },
+  marketingInApp: { enabled: true, available: true, comingSoon: false },
   push: { enabled: false, available: true, comingSoon: false },
 };
 
@@ -31,6 +32,17 @@ describe("createNotificationsApi", () => {
       email: true,
     });
   });
+
+  it("updatePreferences > given the promotions switch > then it PATCHes marketingInApp alone", async () => {
+    const patch = vi.fn().mockResolvedValue(serverState);
+    const api = createNotificationsApi({ get: vi.fn(), patch });
+
+    await expect(api.updatePreferences({ marketingInApp: true })).resolves.toEqual(serverState);
+
+    expect(patch).toHaveBeenCalledWith("/notifications/preferences", {
+      marketingInApp: true,
+    });
+  });
 });
 
 describe("coerceNotificationPreferences", () => {
@@ -49,7 +61,17 @@ describe("coerceNotificationPreferences", () => {
     expect(coerceNotificationPreferences({ email: {} })).toEqual({
       email: { enabled: false, available: false, comingSoon: false },
       line: notificationPreferencesFallback.line,
+      marketingInApp: notificationPreferencesFallback.marketingInApp,
       push: notificationPreferencesFallback.push,
+    });
+  });
+
+  it("given an API that predates the promo opt-in > then promotions read as off", () => {
+    const { marketingInApp: _omitted, ...legacy } = serverState;
+    expect(coerceNotificationPreferences(legacy).marketingInApp).toEqual({
+      enabled: false,
+      available: false,
+      comingSoon: false,
     });
   });
 

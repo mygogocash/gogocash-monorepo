@@ -18,6 +18,10 @@ import { CountriesModule } from 'src/countries/countries.module';
 import { EmailModule } from 'src/email/email.module';
 import { NotificationModule } from 'src/notification/notification.module';
 import {
+  NotificationDelivery,
+  NotificationDeliverySchema,
+} from 'src/notification/schemas/notification-delivery.schema';
+import {
   NotificationPreference,
   NotificationPreferenceSchema,
 } from 'src/notification/schemas/notification-preference.schema';
@@ -89,6 +93,9 @@ import {
         schema: NotificationPreferenceSchema,
       },
       { name: PushDevice.name, schema: PushDeviceSchema },
+      // The promotional push daily cap claims its slots in this ledger, for the
+      // unique idempotency key it already carries.
+      { name: NotificationDelivery.name, schema: NotificationDeliverySchema },
     ]),
   ],
   controllers: [

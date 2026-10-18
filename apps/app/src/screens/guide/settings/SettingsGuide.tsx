@@ -20,6 +20,7 @@ import {
   GlobeHemisphereEast,
   LockKeyhole,
   LogOut,
+  Megaphone,
   MessageCircle,
   ShieldCheck,
   SquaresFour,
@@ -33,7 +34,7 @@ import { ProfileInfoPasswordSheet, type ProfileInfoPasswordActions } from "../pr
 import { GUIDE_NAV_CLEARANCE } from "../wallet/WalletGuide";
 import { SETTINGS_GUIDE_COPY as COPY } from "./settingsGuideCopy";
 import { CommunityGrid } from "./SettingsGuideCommunity";
-import { GUIDE_LANGUAGES, type CommunityItem, type PushRowState } from "./settingsGuideModel";
+import { GUIDE_LANGUAGES, type ChannelRowState, type CommunityItem, type PushRowState } from "./settingsGuideModel";
 import {
   LookTiles,
   PickSheet,
@@ -61,6 +62,8 @@ export type SettingsGuideProps = {
   deletion: { checking: boolean; onDelete(): void };
   email: { disabled: boolean; on: boolean; onToggle(next: boolean): void; sub: string | null };
   language: { onPick(code: string): void; picked: string; value: string };
+  /** A switch once the API reports a LINE sender; null shows "Coming soon". */
+  line: (ChannelRowState & { onToggle(next: boolean): void }) | null;
   look: { onPick(value: LookValue): void; value: LookValue };
   /** GoGoPass, when it is in this app; `manage` is an extra card (Manage subscription), if any. Null hides the section. */
   membership: { manage: ReactNode; onOpen(): void } | null;
@@ -73,6 +76,8 @@ export type SettingsGuideProps = {
   password: { kind: "change"; actions: ProfileInfoPasswordActions } | { kind: "reset"; onSend(): void; pending: boolean } | null;
   /** No rows hides the section (web, or nothing to show yet). */
   permissions: { onPress(id: string): void; rows: readonly SettingsPermissionRow[] };
+  /** Consent to GoGoCash deals and news (promotional updates and pushes). */
+  promos: ChannelRowState & { onToggle(next: boolean): void };
   push: PushRowState & { onPress(): void };
   /** A deletion already set: its date in words, and keeping the account. */
   scheduled: { date: string; onKeep(): void; pending: boolean } | null;
@@ -118,7 +123,7 @@ function ScheduledCard({ scheduled }: { scheduled: NonNullable<SettingsGuideProp
 export function SettingsGuide(props: SettingsGuideProps) {
   const styles = useGuideStyles(createStyles);
   const g = useGuide();
-  const { biometric, community, country, deletion, email, language, look, membership, navigation, onBack, onDownload, onOpenCommunity, onTerms, password, permissions, push, scheduled, signOut } = props;
+  const { biometric, community, country, deletion, email, language, line, look, membership, navigation, onBack, onDownload, onOpenCommunity, onTerms, password, permissions, promos, push, scheduled, signOut } = props;
   const tc = useCopy();
   const [sheet, setSheet] = useState<OpenSheet>(null);
   const close = () => setSheet(null);
@@ -176,7 +181,32 @@ export function SettingsGuide(props: SettingsGuideProps) {
               onPress={push.onPress}
               sub={push.sub ? tc(push.sub) : null}
             />
-            <SettingsRow end={<SoonTag />} icon={MessageCircle} label={tc(COPY.line)} last tone="quiet" />
+            {line ? (
+              <SettingsRow
+                accessibilityRole="switch"
+                checked={line.on}
+                disabled={line.disabled}
+                end={<SettingsSwitch dim={line.sub != null} on={line.on} />}
+                icon={MessageCircle}
+                label={tc(COPY.line)}
+                onPress={() => line.onToggle(!line.on)}
+                sub={line.sub ? tc(line.sub) : null}
+              />
+            ) : (
+              <SettingsRow end={<SoonTag />} icon={MessageCircle} label={tc(COPY.line)} tone="quiet" />
+            )}
+            <SettingsRow
+              accessibilityRole="switch"
+              checked={promos.on}
+              disabled={promos.disabled}
+              end={<SettingsSwitch dim={promos.disabled} on={promos.on} />}
+              icon={Megaphone}
+              label={tc(COPY.promos)}
+              last
+              onPress={() => promos.onToggle(!promos.on)}
+              sub={promos.sub ? tc(promos.sub) : null}
+              testID="settings-guide-promos"
+            />
           </SettingsList>
         </GuideSection>
         {permissions.rows.length > 0 ? (

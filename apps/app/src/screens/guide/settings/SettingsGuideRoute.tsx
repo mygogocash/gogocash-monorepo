@@ -35,7 +35,7 @@ import { haptics } from "@mobile/lib/haptics";
 import { useProfileInfoPassword } from "../profileInfo/useProfileInfoPassword";
 import { DeleteAccountGuide, type DeleteAccountGuideProps } from "./DeleteAccountGuide";
 import { SETTINGS_GUIDE_COPY as COPY } from "./settingsGuideCopy";
-import { communityItems, deletionDateWords, emailRowState, languageValue, pressGrantRow, pushRowState } from "./settingsGuideModel";
+import { communityItems, deletionDateWords, emailRowState, languageValue, lineRowState, pressGrantRow, promosRowState, pushRowState } from "./settingsGuideModel";
 import { SettingsGuide } from "./SettingsGuide";
 import { RowSpinner, SettingsList, SettingsRow, ValueCaret } from "./SettingsGuideParts";
 import { DownloadSheet } from "./SettingsGuideSheets";
@@ -85,6 +85,8 @@ export function SettingsGuideRoute() {
   const membershipMarket = sessionMembershipMarket(session);
   const { preference, setPreference } = useTheme();
   const notifications = useNotificationSettings();
+  const channelPending = notifications.pendingChannel !== null;
+  const lineRow = lineRowState(notifications.preferences.line, notifications.loaded, channelPending);
   const rights = useAccountDataRights({
     deletionScheduled: tc(COPY.deleteScheduled),
     exportSent: (email) => (email ? tc(COPY.exportSent, { email }) : tc(COPY.exportSentNoEmail)),
@@ -159,7 +161,7 @@ export function SettingsGuideRoute() {
       }}
       deletion={{ checking: rights.deletionCheckPending, onDelete: () => void rights.requestAccountDeletion() }}
       email={{
-        ...emailRowState(notifications.preferences.email, notifications.loaded, notifications.pendingChannel !== null),
+        ...emailRowState(notifications.preferences.email, notifications.loaded, channelPending),
         onToggle: (next) => void notifications.submitEmailToggle(next),
       }}
       language={{
@@ -169,6 +171,7 @@ export function SettingsGuideRoute() {
         picked: locale,
         value: languageValue(locale),
       }}
+      line={lineRow ? { ...lineRow, onToggle: (next) => void notifications.submitLineToggle(next) } : null}
       look={{ onPick: setPreference, value: preference }}
       membership={
         isGoGoPassEnabled()
@@ -221,6 +224,10 @@ export function SettingsGuideRoute() {
               status: row.id === "notifications" && row.status === "unavailable" && !isPushNotificationsEnabled() ? COPY.pushNotInBuild : statusLabel(row.status),
             }))
           : [],
+      }}
+      promos={{
+        ...promosRowState(notifications.preferences.marketingInApp, notifications.loaded, channelPending),
+        onToggle: (next) => void notifications.submitPromosToggle(next),
       }}
       push={{
         ...push,

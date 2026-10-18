@@ -75,7 +75,22 @@ describe('notification event catalog', () => {
       'security.email_changed',
       'security.new_sign_in',
     ] as const) {
-      expect(NOTIFICATION_EVENT_CATALOG[key].channels).toEqual(['email']);
+      expect(NOTIFICATION_EVENT_CATALOG[key].channels).toEqual([
+        'email',
+        'line',
+      ]);
+    }
+  });
+
+  it('catalog > lists LINE on every event, and every event is transactional', () => {
+    // LINE may carry transactional messages only (policy: no LINE promo). The
+    // catalog holds nothing else, so listing it everywhere is safe; the flag,
+    // the token, a linked account and the member opt-in still gate each send.
+    for (const key of NOTIFICATION_EVENT_KEYS) {
+      expect(NOTIFICATION_EVENT_CATALOG[key].channels).toContain('line');
+      expect(['money', 'rewards', 'security']).toContain(
+        NOTIFICATION_EVENT_CATALOG[key].category,
+      );
     }
   });
 
