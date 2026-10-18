@@ -24,6 +24,12 @@
 //   #102–104 hono < 4.13.5            (GHSA-gqvv-2mrq-wpjv / GHSA-g6gw-c38x-mqfc /
 //                                     GHSA-crvj-82cr-hjcx)
 //   #106 morgan < 1.12.1              (GHSA-jxfw-x594-9x9m / GHSA-9f6g-j8ch-79g4)
+//   hono < 4.13.7                     (GHSA-hxh3-vqpv-xpqv)
+//   ip-address <= 10.7.0              (GHSA-rpw4-54j3-4h4q / GHSA-2vr4-cq9g-pvrc /
+//                                     GHSA-j6r3-76f7-8jcv / GHSA-h3mg-xc3c-68pw)
+//   js-yaml 5.0.0–5.4.0               (GHSA-r3ph-w7gj-g6xm)
+//   dompurify <= 3.4.15               (GHSA-6688-9rhm-gjv2 / GHSA-p98j-92pf-mc4p)
+//   @grpc/grpc-js < 1.13.6            (GHSA-m9gg-hp2v-232j / GHSA-f596-whhp-79r4)
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -184,7 +190,7 @@ test("npm policy > dependency install scripts are explicitly reviewed", () => {
   assert.deepEqual(manifest.allowScripts, {
     "@firebase/util": false,
     "@scarf/scarf": false,
-    "@sentry/cli@2.58.4": true,
+    "@sentry/cli@2.58.6 || 3.8.0": true,
     "@swc/core@1.16.13": true,
     "bcrypt@6.0.0": true,
     "core-js": false,
@@ -318,23 +324,45 @@ test("manifest > svgo > override pins the patched floor", () => {
   );
 });
 
-test("lockfile > hono > no copy below 4.13.5 (Dependabot #102/#103/#104)", () => {
+test("lockfile > hono > no copy below 4.13.7 (Dependabot #102/#103/#104, GHSA-hxh3-vqpv-xpqv)", () => {
   const stale = lockEntriesFor("hono").filter(
-    ({ version }) => compareVersions(version, "4.13.5") < 0,
+    ({ version }) => compareVersions(version, "4.13.7") < 0,
   );
   assert.deepEqual(
     stale,
     [],
-    "hono below 4.13.5 — restore the override and regenerate package-lock.json (see Dependabot #102/#103/#104)",
+    "hono below 4.13.7 — restore the override and regenerate package-lock.json (see Dependabot #102/#103/#104, GHSA-hxh3-vqpv-xpqv)",
   );
 });
 
 test("manifest > hono > override pins the patched floor", () => {
   assert.equal(
     manifest.overrides?.hono,
-    "4.13.5",
+    "4.13.13",
     "hono must be overridden so @modelcontextprotocol/sdk cannot keep 4.13.0",
   );
+});
+
+// 2026-10-18 (Expo 58 stable move): the transitive advisories npm audit fix
+// could clear without a forced major, held by root overrides.
+for (const [name, floor, why] of [
+  ["ip-address", "10.7.1", "express-rate-limit's IPv6 key helpers (SSRF-class classifier bugs)"],
+  ["dompurify", "3.4.16", "posthog-js's sanitiser"],
+  ["@grpc/grpc-js", "1.13.6", "Firebase's unused Firestore copy, mapped onto the 1.14 line"],
+]) {
+  test(`lockfile > ${name} > no copy below ${floor}`, () => {
+    const stale = lockEntriesFor(name).filter(
+      ({ version }) => compareVersions(version, floor) < 0,
+    );
+    assert.deepEqual(stale, [], `${name} below ${floor} (${why}) — restore the override and regenerate package-lock.json`);
+  });
+}
+
+test("lockfile > js-yaml > no 5.x copy below 5.4.1 (GHSA-r3ph-w7gj-g6xm)", () => {
+  const stale = lockEntriesFor("js-yaml").filter(
+    ({ version }) => version?.startsWith("5.") && compareVersions(version, "5.4.1") < 0,
+  );
+  assert.deepEqual(stale, [], "js-yaml 5.x below 5.4.1 — restore the js-yaml@>=5 <6 override");
 });
 
 test("lockfile > morgan > no copy below 1.12.1 (Dependabot #106)", () => {

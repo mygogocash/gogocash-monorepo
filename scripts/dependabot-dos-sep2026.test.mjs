@@ -16,6 +16,8 @@
 //       "not a function". A global override breaks expo-router URL parsing at
 //       runtime. The safe fix needs query-string 9.5.x + expo-router support;
 //       expo-router 57 and the 58 canaries still pin ^7.1.3. No override.
+//       Resolved 2026-10-18: expo-router 58.0.17 (Expo SDK 58 stable) dropped
+//       query-string, so neither it nor decode-uri-component is in the tree.
 //
 //   #95 qs array-limit bypass (GHSA-x5fp-wj9c-mxmx, CVE-2026-82562) and
 //   #94 qs isBuffer DoS (GHSA-4mjr-xmp4-gh2g, CVE-2026-82417)
@@ -130,10 +132,17 @@ test("qs > single deduped copy tracks the release-age clock (Dependabot #94/#95)
   }
 });
 
-test("decode-uri-component > no global ESM override while the chain is CJS (Dependabot #93)", () => {
+test("decode-uri-component > the vulnerable CJS chain is gone and needs no global override (Dependabot #93)", () => {
   const packages = lockPackages();
-  assert.deepEqual(versionsOf(packages, "decode-uri-component"), ["0.2.2"]);
-  assert.deepEqual(versionsOf(packages, "query-string"), ["7.1.3"]);
+  // expo-router 58.0.17 no longer depends on query-string, which carried the
+  // only decode-uri-component copy (0.2.2). A 0.2.x copy coming back means a
+  // new parent pulled the vulnerable line in: re-derive the fix, never force 0.5.0.
+  for (const version of versionsOf(packages, "decode-uri-component")) {
+    assert.ok(
+      compareVersions(version, "0.5.0") >= 0,
+      `decode-uri-component ${version} is back below the patched 0.5.0 (GHSA-vcc3-ghjq-m6fr) — find the new parent`,
+    );
+  }
   for (const { path, range } of declaredRanges(
     packages,
     "expo-router",
@@ -141,8 +150,8 @@ test("decode-uri-component > no global ESM override while the chain is CJS (Depe
   )) {
     assert.equal(
       range,
-      "^7.1.3",
-      `expo-router at ${path} moved off query-string ^7.1.3 — re-derive the ESM-safe fix (0.5.0 is ESM-only, query-string@7 require()s it)`,
+      undefined,
+      `expo-router at ${path} depends on query-string (${range}) again — re-check the decode-uri-component chain`,
     );
   }
   assert.equal(
