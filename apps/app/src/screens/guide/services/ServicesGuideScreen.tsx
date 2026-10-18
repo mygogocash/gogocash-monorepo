@@ -31,6 +31,7 @@ import {
 } from "@mobile/screens/v2/services/serviceDirectory";
 
 import { ServicesGuide, type ServicesGuideItem } from "./ServicesGuide";
+import { moveServiceTo } from "./servicesReorder";
 
 /*
  * useOpenService and useYourServicesEditor are gogocash-v2's own, from
@@ -65,7 +66,8 @@ function useOpenService() {
 /**
  * "Your services" edit mode: every change saves at once (Home updates through
  * the shared preference) and is announced to screen readers. All services in
- * the design mix edits Home with the same rules.
+ * the design mix edits Home with the same rules. A press-and-hold drag drops a
+ * row into its new slot (moveTo); a screen reader moves it one slot (move).
  */
 function useYourServicesEditor(
   services: readonly CustomerServiceEntry[],
@@ -101,6 +103,11 @@ function useYourServicesEditor(
         direction === "up"
           ? tc("{service} moved up", { service: serviceLabel(service, tc) })
           : tc("{service} moved down", { service: serviceLabel(service, tc) }),
+      ),
+    moveTo: (service: CustomerServiceEntry, to: number) =>
+      commit(
+        moveServiceTo(ids, service.id, to),
+        tc("{service} moved to position {position}", { position: to + 1, service: serviceLabel(service, tc) }),
       ),
     reset: () => {
       void clearHomeServicePreference();
@@ -158,6 +165,7 @@ export function ServicesGuideScreen() {
         limitNote: tc("You can pin up to {count} services", { count: HOME_SERVICE_SLOTS }),
         onAdd: editor.add,
         onMove: editor.move,
+        onMoveTo: editor.moveTo,
         onRemove: editor.remove,
         onReset: editor.reset,
         others: services.filter((service) => isHomePinnableService(service.id) && !pinnedIds.includes(service.id)).map(item),
