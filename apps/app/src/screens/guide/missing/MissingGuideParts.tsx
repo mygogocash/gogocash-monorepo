@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import type { ReactElement, ReactNode } from "react";
+import { Pressable, StyleSheet, View, type RefreshControlProps } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
@@ -45,6 +45,7 @@ export function MissingPage({
   children,
   onBack,
   onSection,
+  refreshControl,
   section,
   testID,
 }: {
@@ -52,6 +53,8 @@ export function MissingPage({
   children: ReactNode;
   onBack(): void;
   onSection(section: MissingSection): void;
+  /** Pull to refresh on the page's scroll (the claim list; the form has none). */
+  refreshControl?: ReactElement<RefreshControlProps>;
   section: MissingSection;
   testID: string;
 }) {
@@ -61,6 +64,7 @@ export function MissingPage({
     <View style={styles.root} testID={testID}>
       <KeyboardAwareScreen
         contentContainerStyle={[styles.page, { paddingBottom: 32, paddingTop: insets.top + 16 }]}
+        refreshControl={refreshControl}
         showsVerticalScrollIndicator={false}
       >
         <MissingTopBar onBack={onBack} />

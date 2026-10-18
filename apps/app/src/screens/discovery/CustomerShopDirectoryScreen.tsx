@@ -41,6 +41,7 @@ import { MotionPressable } from "@mobile/components/MotionPressable";
 import { isInvolveXtraShopsEnabled, isWebMcpEnabled } from "@mobile/config/featureFlags";
 import { directoryStoreToCatalogShop } from "@mobile/webmcp/catalog";
 import { getWebMcpSession, useWebMcpSnapshot } from "@mobile/webmcp/session";
+import { usePullToRefresh } from "@mobile/hooks/usePullToRefresh";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
 import { haptics } from "@mobile/lib/haptics";
@@ -99,7 +100,6 @@ export function CustomerShopDirectoryScreen() {
   const [sortBy, setSortBy] =
     useState<WebShopDirectorySort>("highest_cashback");
   const [currentPage, setCurrentPage] = useState(1);
-  const [refreshing, setRefreshing] = useState(false);
   const pageSize = webShopDirectory.pagination.pageSize;
   const sidebarWidth = homeLayout.isDesktop ? 280 : homeLayout.contentWidth;
   const layoutGap = homeLayout.isDesktop ? 32 : 20;
@@ -285,16 +285,17 @@ export function CustomerShopDirectoryScreen() {
     setSelectedShopType(value);
     setCurrentPage(1);
   };
-  // Pull-to-refresh re-seeds the directory (synchronous parity data, no network refetch):
-  // reset to the first page and clear the spinner on the next frame.
-  const onRefresh = useCallback(() => {
-    setRefreshing(true);
+  // Pull to refresh: back to the first page, every list this page draws read again
+  // (the shops page too, on the picked page), and the spinner up until they are in.
+  const { onRefresh, refreshing } = usePullToRefresh(() => {
     setCurrentPage(1);
-    catalogResource.retry();
-    categoryResource.retry();
-    specificPageBanner.retry();
-    requestAnimationFrame(() => setRefreshing(false));
-  }, [catalogResource, categoryResource, specificPageBanner]);
+    return Promise.all([
+      catalogResource.retry(),
+      categoryResource.retry(),
+      specificPageBanner.retry(),
+      shopsGuide ? shopsPage.refresh() : undefined,
+    ]);
+  });
   // Owner call 2026-08-06 — phones scale the whole card from its width; the
   // directory grid reaches 193pt at 430 and 234pt at 600, well past the 176pt
   // canonical, so the frozen type left a big logo over small text. Tablet and
@@ -564,10 +565,7 @@ export function CustomerShopDirectoryScreen() {
         onCategory={updateCategory}
         onPage={setCurrentPage}
         onQuery={updateSearchQuery}
-        onRefresh={() => {
-          shopsPage.retry();
-          onRefresh();
-        }}
+        onRefresh={onRefresh}
         onRetry={shopsPage.retry}
         onSort={(value) => {
           setSortBy(value as WebShopDirectorySort);

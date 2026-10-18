@@ -1,4 +1,4 @@
-import { ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import { RefreshControl, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
@@ -7,7 +7,9 @@ import type { ShopCoupon } from "@mobile/api/shopCouponTypes";
 import { ProfileSubPageTopBar } from "@mobile/components/ProfileSubPageFrame";
 import { ShopCouponDeals } from "@mobile/components/shop/ShopCouponDeals";
 import { mobileShellLayout } from "@mobile/design/webDesignParity";
+import { usePullToRefresh } from "@mobile/hooks/usePullToRefresh";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { useTheme } from "@mobile/theme/ThemeProvider";
 import { spacing } from "@mobile/theme/tokens";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 
@@ -43,6 +45,9 @@ export function CustomerCouponDirectoryScreen() {
     resourceId: "publicCoupons",
   });
   const coupons = mapPublicShopCoupons(couponResource.data);
+  // Pull to refresh on a phone (desktop has no pull): the coupon list, read again.
+  const { colors } = useTheme();
+  const pull = usePullToRefresh(() => couponResource.retry());
 
   /**
    * Browse is discovery, not redemption. Sending the member to the brand page
@@ -55,7 +60,15 @@ export function CustomerCouponDirectoryScreen() {
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.content}>
+    <ScrollView
+      contentContainerStyle={styles.content}
+      refreshControl={
+        phoneBackRow ? (
+          <RefreshControl onRefresh={pull.onRefresh} refreshing={pull.refreshing} tintColor={colors.primaryDark} />
+        ) : undefined
+      }
+      testID="coupon-directory-scroll"
+    >
       {phoneBackRow ? <ProfileSubPageTopBar onBackPress={goBack} title={tc("Coupons")} /> : null}
       <View style={[styles.section, phoneBackRow ? styles.sectionUnderBackRow : null]}>
         <ShopCouponDeals

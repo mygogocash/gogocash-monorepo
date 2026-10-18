@@ -29,6 +29,7 @@ import { CustomerDesktopFooterSlot } from "@mobile/components/CustomerDesktopFoo
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
 import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { usePullToRefresh } from "@mobile/hooks/usePullToRefresh";
 import { haptics } from "@mobile/lib/haptics";
 import { resolveCategoryChips } from "@mobile/catalog/categoryChips";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -159,6 +160,8 @@ export function CustomerCategoryDetailScreen({ categoryName }: { categoryName?: 
     `Find cashback deals from brands in ${category}. Search and sort to narrow results.`
   );
   const searchPlaceholder = tc(`Search within ${category}`);
+  // Pull to refresh on the picked page: this category's shops and the chip list, read again.
+  const pull = usePullToRefresh(() => Promise.all([categoryBrowse.refetch(), categoryResource.retry()]));
 
   if (categoryPageGuide) {
     // Today's words on the All shops page: the category's own name heads it, All
@@ -183,9 +186,11 @@ export function CustomerCategoryDetailScreen({ categoryName }: { categoryName?: 
         }}
         onPage={() => {}}
         onQuery={setSearchQuery}
+        onRefresh={pull.onRefresh}
         onSort={(value) => setSortBy(value as WebCategoryExploreSort)}
         page={1}
         query={searchQuery}
+        refreshing={pull.refreshing}
         sort={sortBy}
         stores={stores.map((store) => ({ ...store, href: store.href ?? brandHref(store.brand), id: store.id ?? store.brand }))}
         totalPages={1}

@@ -89,6 +89,7 @@ import {
 } from "@mobile/theme/tapTarget";
 import { copyToClipboard } from "@mobile/lib/clipboard";
 import { haptics } from "@mobile/lib/haptics";
+import { usePullToRefresh } from "@mobile/hooks/usePullToRefresh";
 import { useToast } from "@mobile/hooks/useToast";
 import {
   learnCenterGuideLinks,
@@ -1681,6 +1682,8 @@ function MissingOrdersClaimHistory({ guide }: { guide?: MissingGuideShell }) {
       : ["missing-orders", env.apiUrl, "anon"],
     retry: false,
   });
+  // Pull to refresh on the picked page: the same page and filters, read again.
+  const pull = usePullToRefresh(() => (enabled ? query.refetch() : undefined));
 
   if (guide) {
     const guideFiltered =
@@ -1695,11 +1698,13 @@ function MissingOrdersClaimHistory({ guide }: { guide?: MissingGuideShell }) {
         onClearFilters={clearFilters}
         onFilter={(value) => applyFilter(() => setStatusFilter(value))}
         onPage={(next) => setPage(Math.min(Math.max(next, 1), query.data?.totalPages ?? 1))}
+        onRefresh={pull.onRefresh}
         onRetry={() => void query.refetch()}
         onSearch={(next) => applyFilter(() => setSearch(next))}
         onSection={guide.onSection}
         page={page}
         pageCount={query.data?.totalPages ?? 1}
+        refreshing={pull.refreshing}
         search={search}
         status={!enabled ? "ready" : query.isPending ? "loading" : query.isError ? "error" : "ready"}
         total={query.data?.total ?? 0}

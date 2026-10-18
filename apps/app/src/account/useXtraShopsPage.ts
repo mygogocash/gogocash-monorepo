@@ -42,12 +42,15 @@ export function useXtraShopsPage({ enabled, page, query, sort }: { enabled: bool
   const retry = () => {
     void queryClient.invalidateQueries({ queryKey: ["xtra-shops-page"] });
   };
-  const empty = { retry, stores: [] as readonly BrandDirectoryStore[], total: 0, totalPages: 0 };
+  /** Pull to refresh: the same reload, settling once the page in view is read again. */
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["xtra-shops-page"] });
+  const empty = { refresh, retry, stores: [] as readonly BrandDirectoryStore[], total: 0, totalPages: 0 };
 
   if (!enabled) return { ...empty, status: "idle" as const };
   if (pageQuery.isPending) return { ...empty, status: "loading" as const };
   if (pageQuery.isError || !isExploreShopsPage(pageQuery.data)) return { ...empty, status: "error" as const };
   return {
+    refresh,
     retry,
     status: "ready" as const,
     stores: mapExploreShopsToDirectoryStores(pageQuery.data),

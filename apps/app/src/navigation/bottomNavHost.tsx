@@ -36,6 +36,8 @@ type ActiveTabPressHandler = (routeId: BottomNavRouteId) => void;
 type BottomNavHostValue = {
   hosted: boolean;
   registerActiveTabPress: (handler: ActiveTabPressHandler | null) => void;
+  /** Whether `handler` is the one the dock reaches now. */
+  ownsActiveTabPress: (handler: ActiveTabPressHandler) => boolean;
   dispatchActiveTabPress: ActiveTabPressHandler;
   suppressed: boolean;
   addSuppressor: (delta: 1 | -1) => void;
@@ -44,6 +46,7 @@ type BottomNavHostValue = {
 const NOOP_HOST: BottomNavHostValue = {
   hosted: false,
   registerActiveTabPress: () => undefined,
+  ownsActiveTabPress: () => false,
   dispatchActiveTabPress: () => undefined,
   suppressed: false,
   addSuppressor: () => undefined,
@@ -69,7 +72,8 @@ const BottomNavHostContext = createContext<BottomNavHostValue>(NOOP_HOST);
 
 export function BottomNavHostProvider({ children }: { children: ReactNode }) {
   // A ref, not state: re-tapping the active tab must not re-render the whole
-  // tab subtree, and only one tab screen is mounted-and-focused at a time.
+  // tab subtree. Tabs keep visited scenes mounted, so the slot belongs to the
+  // FOCUSED one (useHostedActiveTabPress registers on focus), not the last mounted.
   const handlerRef = useRef<ActiveTabPressHandler | null>(null);
   const [suppressors, setSuppressors] = useState(0);
 
@@ -83,6 +87,7 @@ export function BottomNavHostProvider({ children }: { children: ReactNode }) {
       registerActiveTabPress: (handler) => {
         handlerRef.current = handler;
       },
+      ownsActiveTabPress: (handler) => handlerRef.current === handler,
       dispatchActiveTabPress: (routeId) => handlerRef.current?.(routeId),
       suppressed: suppressors > 0,
       addSuppressor,
@@ -106,18 +111,26 @@ export function useBottomNavHosted(): boolean {
  * Keep a screen's "you tapped the tab you are already on" behaviour — scroll
  * to top, or pull-to-refresh — working after the dock moved out of the screen.
  *
- * Registers on mount and clears on unmount, so a screen that has been torn
- * down can never be scrolled by the dock.
+ * Registers while the screen is focused (pass `useScreenFocused()`) and clears
+ * on blur and unmount, so a screen that has been torn down, or sits behind
+ * another tab, can never be scrolled by the dock. Tabs keep a visited scene
+ * mounted: registering on mount alone let the last tab OPENED keep the dock, so
+ * a re-tap of Home reached Wallet. (Focus comes from the caller so this module
+ * stays free of expo-router for the node suite.)
  */
 export function useHostedActiveTabPress(
   handler: ActiveTabPressHandler | undefined,
+  focused = true,
 ): void {
-  const { hosted, registerActiveTabPress } = useContext(BottomNavHostContext);
+  const { hosted, ownsActiveTabPress, registerActiveTabPress } = useContext(BottomNavHostContext);
   useEffect(() => {
-    if (!hosted || !handler) return;
+    if (!hosted || !handler || !focused) return;
     registerActiveTabPress(handler);
-    return () => registerActiveTabPress(null);
-  }, [handler, hosted, registerActiveTabPress]);
+    return () => {
+      // The next tab's focus may land first; clear the slot only while it is still ours.
+      if (ownsActiveTabPress(handler)) registerActiveTabPress(null);
+    };
+  }, [focused, handler, hosted, ownsActiveTabPress, registerActiveTabPress]);
 }
 
 /** The hosted dock's `onActiveTabPress`. Stable, so it never re-renders it. */

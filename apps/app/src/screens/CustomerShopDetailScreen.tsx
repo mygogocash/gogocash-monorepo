@@ -137,6 +137,7 @@ import { DualPaneLayout } from "@mobile/components/layout/DualPaneLayout";
 import { ShopDualPaneList } from "@mobile/components/layout/ShopDualPaneList";
 import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { usePullToRefresh } from "@mobile/hooks/usePullToRefresh";
 import { useWindowLayout } from "@mobile/hooks/useWindowLayout";
 import { ShopCashbackTipsPanel } from "@mobile/components/shop/ShopCashbackTipsPanel";
 import { ShopCouponDeals } from "@mobile/components/shop/ShopCouponDeals";
@@ -303,6 +304,9 @@ export function CustomerShopDetailScreen({
     merchantId: shop.id,
     resourceId: "merchantCoupons",
   });
+  // Pull to refresh: the shop and its coupons read again, the spinner up until both are in.
+  const shopPull = usePullToRefresh(() => Promise.all([merchantResource.retry(), couponResource.retry()]));
+  const { colors: themeColors } = useTheme();
   const coupons = mapPublicShopCoupons(couponResource.data);
   const shopTerms = resolveShopTerms({
     customTerms: shop.customTerms,
@@ -1118,14 +1122,15 @@ export function CustomerShopDetailScreen({
     </>
   );
 
-  const handleRefresh = () => {
-    merchantResource.retry();
-    couponResource.retry();
-  };
   const refreshControl = (
     <RefreshControl
-      onRefresh={handleRefresh}
-      refreshing={false}
+      onRefresh={shopPull.onRefresh}
+      // The page runs under the status bar on a phone: the spinner sits below it.
+      progressViewOffset={insets.top}
+      refreshing={shopPull.refreshing}
+      // Kept over the page while it holds open, as on the account shell.
+      style={{ zIndex: 1 }}
+      tintColor={themeColors.primaryDark}
       title={tc("Loading…")}
     />
   );

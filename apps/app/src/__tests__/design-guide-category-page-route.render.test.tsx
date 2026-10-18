@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  */
 const nav = vi.hoisted(() => ({ back: vi.fn(), canGoBack: vi.fn(() => true), navigate: vi.fn(), push: vi.fn() }));
 const dock = vi.hoisted(() => ({ suppress: vi.fn() }));
+const browse = vi.hoisted(() => ({ refetch: vi.fn(async () => undefined) }));
 
 vi.mock("react-native", async () => {
   const actual = await vi.importActual<typeof import("react-native")>("react-native");
@@ -33,7 +34,19 @@ vi.mock("@mobile/navigation/bottomNavHost", async (importOriginal) => {
   return { ...actual, useSuppressHostedBottomNav: dock.suppress };
 });
 
+// Today's category list read, with its refetch watched (pull to refresh).
+vi.mock("@mobile/account/useCategoryOfferBrowse", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@mobile/account/useCategoryOfferBrowse")>();
+  return {
+    useCategoryOfferBrowse: (...args: Parameters<typeof actual.useCategoryOfferBrowse>) => ({
+      ...actual.useCategoryOfferBrowse(...args),
+      refetch: browse.refetch,
+    }),
+  };
+});
+
 import { CustomerCategoryDetailScreen } from "@mobile/screens/CustomerCategoryDetailScreen";
+import { getOnlyRefreshControl, pullToRefresh } from "@mobile/test-support/refreshControls";
 
 function tileNames(): string[] {
   return screen.queryAllByTestId(/^shops-tile-link-/).map((link) => link.getAttribute("aria-label") ?? "");
@@ -47,6 +60,7 @@ beforeEach(() => {
   process.env.EXPO_PUBLIC_DESIGN_MIX = "guideCategoryPage";
   for (const fn of [nav.back, nav.navigate, nav.push, nav.canGoBack, dock.suppress]) fn.mockReset();
   nav.canGoBack.mockReturnValue(true);
+  browse.refetch.mockClear();
 });
 
 afterEach(() => {
@@ -112,5 +126,13 @@ describe("Category page · design A on the real page", () => {
     nav.canGoBack.mockReturnValue(false);
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(nav.navigate).toHaveBeenCalledWith("/category");
+  });
+
+  it("refresh > given a pull > one RefreshControl on the page's scroll, and the category's shops are read again", async () => {
+    const { container } = renderTravel();
+    expect(getOnlyRefreshControl(container).element?.contains(screen.getByTestId("guide-directory-scroll"))).toBe(true);
+    await pullToRefresh(container);
+    expect(browse.refetch).toHaveBeenCalledTimes(1);
+    expect(getOnlyRefreshControl(container).refreshing).toBe(false);
   });
 });

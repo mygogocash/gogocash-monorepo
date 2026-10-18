@@ -1,4 +1,5 @@
-import { act, renderHook } from "@testing-library/react";
+import { act, render, renderHook } from "@testing-library/react";
+import { NavigationContext } from "expo-router/react-navigation";
 import { createElement, type ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 
@@ -10,6 +11,7 @@ import {
   useHostedBottomNavSuppressed,
   useSuppressHostedBottomNav,
 } from "@mobile/navigation/bottomNavHost";
+import { useScreenFocused } from "@mobile/navigation/useScreenFocused";
 
 const wrapper = ({ children }: { children: ReactNode }) =>
   createElement(BottomNavHostProvider, null, children);
@@ -62,6 +64,67 @@ describe("bottom nav host", () => {
     unmount();
     act(() => dispatch?.("home"));
     expect(calls).toEqual([]);
+  });
+
+  it("given two mounted tab screens > then the re-tap reaches the focused one, and follows focus", () => {
+    /*
+     * Tabs keep a visited scene mounted. With one handler slot, the last screen
+     * to MOUNT kept the dock: open Wallet once, go back to Home, and a re-tap of
+     * Home reached Wallet's handler (which ignores "home") — Home's re-tap to
+     * scroll up or refresh was dead. The slot follows focus instead.
+     */
+    const calls: string[] = [];
+    type Listener = () => void;
+    const screens = new Map<string, { focused: boolean; listeners: Map<string, Set<Listener>> }>();
+    const navigationFor = (name: string) => {
+      const state = { focused: name === "home", listeners: new Map<string, Set<Listener>>() };
+      screens.set(name, state);
+      return {
+        addListener: (event: string, listener: Listener) => {
+          const set = state.listeners.get(event) ?? new Set<Listener>();
+          set.add(listener);
+          state.listeners.set(event, set);
+          return () => set.delete(listener);
+        },
+        isFocused: () => state.focused,
+      };
+    };
+    const focus = (name: string) =>
+      act(() => {
+        for (const [screenName, state] of screens) {
+          const next = screenName === name;
+          if (state.focused === next) continue;
+          state.focused = next;
+          state.listeners.get(next ? "focus" : "blur")?.forEach((listener) => listener());
+        }
+      });
+    let dispatch: ((routeId: "home" | "wallet") => void) | undefined;
+    function Screen({ name }: { name: "home" | "wallet" }) {
+      useHostedActiveTabPress((routeId) => calls.push(`${name}:${routeId}`), useScreenFocused());
+      return null;
+    }
+    function Dock() {
+      dispatch = useHostedActiveTabPressDispatch();
+      return null;
+    }
+    const homeNavigation = navigationFor("home");
+    const walletNavigation = navigationFor("wallet");
+    render(
+      createElement(
+        BottomNavHostProvider,
+        null,
+        createElement(NavigationContext.Provider, { value: homeNavigation as never }, createElement(Screen, { name: "home" })),
+        createElement(NavigationContext.Provider, { value: walletNavigation as never }, createElement(Screen, { name: "wallet" })),
+        createElement(Dock),
+      ),
+    );
+    act(() => dispatch?.("home"));
+    expect(calls).toEqual(["home:home"]);
+    focus("wallet");
+    act(() => dispatch?.("wallet"));
+    focus("home");
+    act(() => dispatch?.("home"));
+    expect(calls).toEqual(["home:home", "wallet:wallet", "home:home"]);
   });
 
   it("given an overlay owns the bottom > then the dock stands down, and returns when it closes", () => {
