@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { CustomerMissingOrderClaim } from "@mobile/account/missingOrderResource";
 import { GuideSearch } from "@mobile/design/guide/GuideBlocks";
@@ -37,6 +38,9 @@ export type MissingClaimsGuideProps = {
   /** Already translated. */
   errorMessage: string;
   onRetry(): void;
+  /** Pull to refresh: reads the list again (this page, these filters). */
+  onRefresh?(): void;
+  refreshing?: boolean;
   search: string;
   onSearch(value: string): void;
   /** A status from MISSING_GUIDE_STATUS_FILTERS. */
@@ -68,6 +72,7 @@ function useGuideLocale(): Locale {
  */
 export function MissingClaimsGuide(props: MissingClaimsGuideProps) {
   const tc = useCopy();
+  const insets = useSafeAreaInsets();
   const locale = useGuideLocale();
   const [openId, setOpenId] = useState<string | null>(null);
   const open = props.claims.find((claim) => claim.id === openId) ?? null;
@@ -75,7 +80,17 @@ export function MissingClaimsGuide(props: MissingClaimsGuideProps) {
   const neverSent = props.status === "ready" && props.claims.length === 0 && !props.filtered;
 
   return (
-    <MissingPage onBack={props.onBack} onSection={props.onSection} section="review" testID="missing-guide-claims">
+    <MissingPage
+      onBack={props.onBack}
+      onSection={props.onSection}
+      refreshControl={
+        props.onRefresh ? (
+          <RefreshControl onRefresh={props.onRefresh} progressViewOffset={insets.top} refreshing={props.refreshing ?? false} style={{ zIndex: 1 }} tintColor={GUIDE.greenText} />
+        ) : undefined
+      }
+      section="review"
+      testID="missing-guide-claims"
+    >
       {neverSent ? (
         <View style={styles.empty}>
           <GuideEmptyState icon={ReceiptText} line={tc("Claims you submit will appear here with their review status.")} title={tc("No missing conversions yet")} />

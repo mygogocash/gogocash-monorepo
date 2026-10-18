@@ -28,6 +28,7 @@ import { useScreenFocused } from "@mobile/navigation/useScreenFocused";
 import { isDesignMixOn } from "@mobile/design/designMix";
 import { ShopsGuide } from "@mobile/screens/guide/shops/ShopsGuide";
 import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
+import { usePullToRefresh } from "@mobile/hooks/usePullToRefresh";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
 import { haptics } from "@mobile/lib/haptics";
@@ -79,7 +80,6 @@ export function CustomerBrandDirectoryScreen() {
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [sortBy, setSortBy] = useState<WebBrandDirectorySort>("all");
   const [currentPage, setCurrentPage] = useState(1);
-  const [refreshing, setRefreshing] = useState(false);
   const pageSize = webBrandDirectory.pagination.pageSize;
   const sidebarWidth = homeLayout.isDesktop ? 280 : homeLayout.contentWidth;
   const layoutGap = homeLayout.isDesktop ? 32 : 20;
@@ -174,17 +174,12 @@ export function CustomerBrandDirectoryScreen() {
     setSelectedCategory(value);
     setCurrentPage(1);
   };
-  // Pull-to-refresh re-seeds the directory: this is synchronous design-parity data with no
-  // network refetch, so the meaningful refresh resets pagination to the first page. The flag
-  // toggles off on the next frame (rAF) so the spinner is visible without blocking a fetch.
-  const onRefresh = useCallback(() => {
-    setRefreshing(true);
+  // Pull to refresh: back to the first page, every list this page draws read again,
+  // and the spinner up until they are in.
+  const { onRefresh, refreshing } = usePullToRefresh(() => {
     setCurrentPage(1);
-    catalogResource.retry();
-    categoryResource.retry();
-    specificPageBanner.retry();
-    requestAnimationFrame(() => setRefreshing(false));
-  }, [catalogResource, categoryResource, specificPageBanner]);
+    return Promise.all([catalogResource.retry(), categoryResource.retry(), specificPageBanner.retry()]);
+  });
   // Sized for the shared BrandCard this grid renders. The retired bespoke card
   // reserved a two-line name, which left ~40px dead under every card.
   // Owner call 2026-08-06 — phones scale the whole card from its width; the

@@ -62,4 +62,16 @@ export const SETTINGS_GUIDE_COPY = {
   scheduledTitle: "Account deletion scheduled",
   scheduledDate: "Permanently deleted on {date}",
   keepAccount: "Keep account",
+  // Owner, 2026-10-18: today's page parts the drawing left out, in today's words.
+  navigation: "Navigation bar",
+  navigationHelp: "Choose 3 tabs or 5. Hidden items stay in Profile.",
+  permissions: "Device permissions",
+  openSettings: "Open settings",
+  changePassword: "Change password",
+  resetPassword: "Send a password reset email",
+  resetHelp: "We'll email a link to change the password for this account.",
+  biometric: "Unlock with Face ID or fingerprint",
+  subscription: "Your Subscription",
+  openPass: "Open GoGoPass",
+  passHelp: "Review your GoGoPass plan, restore purchases, or manage an active subscription.",
 } as const;

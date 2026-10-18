@@ -1,4 +1,9 @@
 import {
+  DAILY_CHECKIN_ERROR_CODES,
+  NOTIFICATION_CAMPAIGN_ERROR_CODES,
+  SUPPORT_CHAT_ERROR_CODES,
+} from '@gogocash/contracts';
+import {
   ArgumentsHost,
   Catch,
   ExceptionFilter,
@@ -77,6 +82,23 @@ const PLAY_INTEGRITY_ERROR_CODES = new Set<string>([
   PLAY_INTEGRITY_UNAVAILABLE,
 ]);
 
+/**
+ * v2 Home engagement (Daily Rewards, More feed). The app branches on each
+ * code, and each carries nothing but the code and a fixed message:
+ * - `DAILY_CHECKIN_DISABLED` (404) unmounts the card; `_MISCONFIGURED` (503)
+ *   shows the unavailable state; `_BOOST_UNAVAILABLE` (403) hides the boost;
+ *   `_SUPERSEDED` (409) re-reads the status like a replay. These are
+ *   `DAILY_CHECKIN_ERROR_CODES` in `@gogocash/contracts`.
+ * - `HOME_FEED_CURSOR_INVALID` (400): the app resets the feed to page 1.
+ * Flash Sale and the floating widget answer flag-off with a 200 body and use
+ * no codes. (v2 also lists `REWARDED_ADS_PERMIT_BUSY`, from the ad boost,
+ * which this port leaves out.)
+ */
+const ENGAGEMENT_ERROR_CODES = new Set<string>([
+  ...DAILY_CHECKIN_ERROR_CODES,
+  'HOME_FEED_CURSOR_INVALID',
+]);
+
 /** App-authored error codes whose `code` may reach the client. */
 const ALLOWED_ERROR_CODES = new Set<string>([
   'GOGOPASS_PERMIT_CONFLICT',
@@ -87,6 +109,14 @@ const ALLOWED_ERROR_CODES = new Set<string>([
   ...RATE_LIMIT_ERROR_CODES,
   ...SLIP_READ_ERROR_CODES,
   ...PLAY_INTEGRITY_ERROR_CODES,
+  // Support chat + admin Customer Inbox, and the campaign admin + "GoGoCash
+  // updates" routes: the shared contract lists are the codes those clients
+  // map to copy. Without them a coded 404 (CONTEXT_NOT_FOUND,
+  // ATTACHMENTS_DISABLED) reached the app as a bare 404, which it reads as
+  // "support chat is switched off". Only the code passes, never extra fields.
+  ...SUPPORT_CHAT_ERROR_CODES,
+  ...NOTIFICATION_CAMPAIGN_ERROR_CODES,
+  ...ENGAGEMENT_ERROR_CODES,
 ]);
 
 /** Only a flat object whose values are all finite numbers is surfaced. */

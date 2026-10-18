@@ -24,7 +24,7 @@ const NAV_DENSITY_OPTION_ICONS: Record<UserMobileNavDensity, IconComponent> = {
   5: Grid2X2,
 };
 
-function optionToOverride(
+export function optionToOverride(
   id: (typeof webAccountSettingsPage.navigation.options)[number]["id"],
 ): UserMobileNavDensity {
   switch (id) {

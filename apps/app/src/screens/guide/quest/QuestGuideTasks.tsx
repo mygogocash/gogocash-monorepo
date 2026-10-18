@@ -10,17 +10,19 @@ import { buildLoginRedirectWithCallback } from "@mobile/auth/routeGuard";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { useReferralInviteLink } from "@mobile/auth/useReferralInviteLink";
 import { getMobileEnv } from "@mobile/config/env";
+import { GuideGainPop } from "@mobile/design/guide/GuideAnimatedNumber";
 import { useGuideCopiedFlag } from "@mobile/design/guide/GuideBlocks";
 import { GuideSection } from "@mobile/design/guide/GuideControls";
 import { GuideGradientFill } from "@mobile/design/guide/GuideGradient";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE, guideButtonIcon, guideButtonWords, GUIDE_DARK_CARD_STOPS, GUIDE_ROUND, GUIDE_SOFT_CARD_STOPS } from "@mobile/design/guide/guideTokens";
+import { useCountUp } from "@mobile/design/guide/useCountUp";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { copyToClipboard } from "@mobile/lib/clipboard";
 import { Check, CheckCircle, CoinVertical, Copy, Export, Info, PlayCircle } from "@mobile/theme/icons";
 
 import shopeeLogo from "../../../../assets/partner-shopee.png";
-import { type QuestGuideTask } from "./questGuideModel";
+import { groupNumber, readQuestNumber, type QuestGuideTask } from "./questGuideModel";
 
 const RING = 192;
 /** Lazada's own blue for its sample letter tile, as drawn. */
@@ -46,9 +48,17 @@ export function useInviteLinkOrSignIn(): (use: (url: string) => void) => void {
   };
 }
 
-/** Tasks tab, the band half: total points inside a glowing 192 ring. */
-export function QuestTasksBand({ points }: { points: string }) {
+/**
+ * Tasks tab, the band half: total points inside a glowing 192 ring. The total
+ * counts to its new value, with a "+N" when it rose (owner ask, 2026-10-18);
+ * `memoryKey` keeps it from recounting on a tab switch. `points` is null while
+ * the total is still loading (it then holds, and the first real total counts in
+ * without a "+N"); a total that is not a number ("—") shows as it is.
+ */
+export function QuestTasksBand({ memoryKey, points }: { memoryKey: string; points: string | null }) {
   const tc = useCopy();
+  const total = points === null ? null : readQuestNumber(points);
+  const count = useCountUp(total, { memoryKey: `${memoryKey}:points` });
   return (
     <View style={{ alignItems: "center", paddingVertical: 8 }}>
       <View
@@ -73,11 +83,21 @@ export function QuestTasksBand({ points }: { points: string }) {
           <Circle cx={RING / 2} cy={RING / 2} fill="url(#questRingGlow)" r={RING / 2} />
           <Circle cx={RING / 2} cy={RING / 2} fill="none" r={RING / 2 - 5} stroke="rgba(255, 255, 255, 0.22)" strokeWidth={10} />
         </Svg>
+        {count.gain ? (
+          <GuideGainPop amount={count.gain.amount} color={GUIDE.goldLight} key={count.gain.id} style={{ position: "absolute", top: 36 }} />
+        ) : null}
         <GText color={GUIDE.onBandWords} size={12}>
           {tc("Points so far")}
         </GText>
-        <GText bold color={GUIDE.white} size={44}>
-          {points}
+        <GText
+          accessibilityLabel={total === null ? undefined : groupNumber(total)}
+          bold
+          color={GUIDE.white}
+          size={44}
+          style={{ fontVariant: ["tabular-nums"] }}
+          testID="guide-quest-points-so-far"
+        >
+          {points !== null && total === null ? points : groupNumber(count.value)}
         </GText>
       </View>
     </View>

@@ -41,6 +41,11 @@ export type PayoutMethodsStatus = "disabled" | "empty" | "error" | "loading" | "
 export type UsePayoutMethodsResult = {
   findMethodById: (id: string) => PayoutMethod | undefined;
   methods: readonly PayoutMethod[];
+  /**
+   * Re-read the saved methods from the server (pull to refresh). Test data has
+   * nothing to re-read: its list lives in the query cache, so this leaves it be.
+   */
+  refetch: () => Promise<void>;
   saveMethod: (draft: PayoutMethodDraft, existingId?: string) => Promise<PayoutMethod>;
   status: PayoutMethodsStatus;
 };
@@ -200,9 +205,15 @@ export function usePayoutMethods(): UsePayoutMethodsResult {
     return "ready";
   }, [env.accountDataSource, methods.length, query.isError, query.isLoading, useBackend]);
 
+  const { refetch: refetchQuery } = query;
+  const refetch = useCallback(async () => {
+    if (useBackend) await refetchQuery();
+  }, [refetchQuery, useBackend]);
+
   return {
     findMethodById,
     methods,
+    refetch,
     saveMethod,
     status,
   };

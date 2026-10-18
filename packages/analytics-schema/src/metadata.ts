@@ -146,7 +146,7 @@ const ACTIVE_EVENTS: ReadonlySet<EventName> = new Set<EventName>([
   // flag:
   //  - client: apps/app/src/rewards/dailyCheckin + screens/home/HomeV2DailyRewardsCard (daily_reward_*)
   //  - client: apps/app/src/screens/home/moreFeed (home_rail_viewed, home_feed_*)
-  //  - client: apps/app/src/screens/home/flashSale (flash_sale_viewed)
+  //  - client: apps/app/src/screens/home/flashSale + screens/v2/flashSale (flash_sale_*)
   //  - client: apps/app/src/screens/home/floatingWidget (floating_widget_*)
   "daily_reward_viewed",
   "daily_reward_claim_tapped",
@@ -156,9 +156,16 @@ const ACTIVE_EVENTS: ReadonlySet<EventName> = new Set<EventName>([
   "home_feed_item_clicked",
   "home_feed_end_reached",
   "flash_sale_viewed",
+  "flash_sale_item_clicked",
   "floating_widget_viewed",
   "floating_widget_clicked",
   "floating_widget_dismissed",
+  // apps/app/src/chat/chatTelemetry.ts (in-app support chat plan §15, slice S8:
+  // Activity tab Messages segment + "GoGoCash updates" feed)
+  "chat_hub_opened",
+  "updates_feed_opened",
+  "update_viewed",
+  "update_cta_tapped",
 ]);
 
 /** conversion_, withdraw_, points_ — the money-path events (D1.1 volume/retention/idempotency rules). */
@@ -1045,6 +1052,82 @@ export const EVENT_METADATA_RAW: Record<EventName, EventMetadataRaw> = {
     description: "App restored to foreground",
   },
 
+  // Support chat & "GoGoCash updates" (in-app support chat plan §15). S8 made
+  // chat_hub_opened and the three updates events active; the support_* events
+  // stay planned until S9/S12/S13/S16 land their producers and add them to
+  // ACTIVE_EVENTS.
+  chat_hub_opened: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "support",
+    description:
+      "Activity tab Messages segment shown (the in-app chat hub; unread counts banded)",
+  },
+  support_chat_opened: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "support",
+    description: "In-app support thread opened",
+  },
+  support_message_sent: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "support",
+    description: "Member sent an in-app support message (kind and length band only, never text)",
+  },
+  support_message_failed: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "support",
+    description: "In-app support message failed to send (stable error code only)",
+  },
+  support_topic_selected: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "support",
+    description: "Member picked a support topic chip",
+  },
+  support_self_serve_outcome: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "support",
+    description: "Self-serve answer marked helped or need_help",
+  },
+  support_csat_submitted: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "support",
+    description: "Member rated a closed support thread",
+  },
+  updates_feed_opened: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description: "GoGoCash updates feed opened (unread count banded)",
+  },
+  update_viewed: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description: "GoGoCash update card viewed",
+  },
+  update_cta_tapped: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description: "GoGoCash update CTA tapped (campaign id and state only, never the path)",
+  },
+
   $rageclick: {
     source: "client",
     destinations: ["PH"],
@@ -1232,6 +1315,13 @@ export const EVENT_METADATA_RAW: Record<EventName, EventMetadataRaw> = {
     pii: "none",
     owner: "marketing",
     description: "Flash Sale bar first shown this session for a campaign",
+  },
+  flash_sale_item_clicked: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "marketing",
+    description: "Flash Sale page item tapped",
   },
   floating_widget_viewed: {
     source: "client",

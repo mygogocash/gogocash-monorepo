@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View, type AccessibilityRole } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { ClipPath, Defs, G, Polygon, Rect } from "react-native-svg";
 
 import { GuideRoundButton } from "@mobile/design/guide/GuideControls";
@@ -14,8 +15,10 @@ import { SETTINGS_GUIDE_COPY as COPY } from "./settingsGuideCopy";
 /** The section in the bar, the page's own name beneath (as My Rating Score look B). */
 export function SettingsHeader({ onBack, title }: { onBack: () => void; title: string }) {
   const tc = useCopy();
+  // The page draws edge to edge, so the bar clears the status bar itself.
+  const insets = useSafeAreaInsets();
   return (
-    <View>
+    <View style={{ paddingTop: insets.top }} testID="settings-guide-header">
       <View style={styles.bar}>
         <GuideRoundButton accessibilityLabel={tc(COPY.back)} icon={ArrowLeft} onPress={onBack} />
         <GText bold size={16} style={styles.barWords}>
@@ -250,9 +253,11 @@ export type PickOption = { flag?: string; label: string; sub?: string; value: st
 /**
  * One pick sheet for language (SetA3) and country: the title on the left with
  * the round close, then a card per choice; the picked one has a 2 Green edge,
- * the Tint fill and a Green tick. A tap picks and closes.
+ * the Tint fill and a Green tick. A tap picks and closes. An optional note sits
+ * under the title (the navigation bar's rule).
  */
 export function PickSheet({
+  note,
   onClose,
   onPick,
   options,
@@ -260,6 +265,7 @@ export function PickSheet({
   title,
   value,
 }: {
+  note?: string;
   onClose: () => void;
   onPick: (value: string) => void;
   options: readonly PickOption[];
@@ -271,6 +277,11 @@ export function PickSheet({
   const tall = options.length > 5;
   return (
     <GuideSheet fromTop={tall ? 120 : undefined} onClose={onClose} paddingBottom={40} testID={testID} title={title} visible>
+      {note ? (
+        <GText color={GUIDE.ink2} size={14} style={styles.note}>
+          {note}
+        </GText>
+      ) : null}
       <View accessibilityRole="radiogroup" style={styles.choices}>
         {options.map((option) => {
           const on = option.value === value;
@@ -376,6 +387,7 @@ const styles = StyleSheet.create({
   pressed: { backgroundColor: GUIDE.surface },
   row: { alignItems: "center", flexDirection: "row", gap: 12, paddingHorizontal: 16, paddingVertical: 8 },
   rowLine: { borderBottomColor: GUIDE.line, borderBottomWidth: 1 },
+  note: { marginBottom: 12 },
   rowWords: { flex: 1, gap: 2, minWidth: 0 },
   side: { width: 44 },
   soon: { alignItems: "center", backgroundColor: GUIDE.surface, borderRadius: GUIDE_ROUND, flexShrink: 0, height: 22, justifyContent: "center", paddingHorizontal: 8 },

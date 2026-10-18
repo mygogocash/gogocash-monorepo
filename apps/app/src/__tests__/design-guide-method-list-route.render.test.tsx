@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  */
 const nav = vi.hoisted(() => ({ back: vi.fn(), navigate: vi.fn(), push: vi.fn() }));
 const screenSize = vi.hoisted(() => ({ width: 390 }));
-const payout = vi.hoisted(() => ({ methods: [] as Array<Record<string, unknown>>, status: "ready" }));
+const payout = vi.hoisted(() => ({ methods: [] as Array<Record<string, unknown>>, refetch: vi.fn(async () => undefined), status: "ready" }));
 
 vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
@@ -36,12 +36,14 @@ vi.mock("@mobile/withdraw/usePayoutMethods", () => ({
   usePayoutMethods: () => ({
     findMethodById: vi.fn(),
     methods: payout.methods,
+    refetch: payout.refetch,
     saveMethod: vi.fn(),
     status: payout.status,
   }),
 }));
 
 import { CustomerWithdrawMethodScreen } from "@mobile/screens/CustomerWithdrawMethodScreen";
+import { getOnlyRefreshControl, pullToRefresh } from "@mobile/test-support/refreshControls";
 
 const BANK = { accountName: "Ada Lovelace", accountNo: "1234567890", bankName: "Bangkok Bank", id: "bank-1", isDefault: true, type: "bank" };
 const PROMPTPAY = { accountName: "Ada Lovelace", accountNo: "0812344321", bankName: "PromptPay (Phone)", id: "pp-1", isDefault: false, type: "promptpay" };
@@ -53,6 +55,7 @@ beforeEach(() => {
   payout.status = "ready";
   nav.push.mockReset();
   nav.back.mockReset();
+  payout.refetch.mockClear();
 });
 
 afterEach(() => {
@@ -100,5 +103,21 @@ describe("Payout methods · design C on the real page", () => {
     render(createElement(CustomerWithdrawMethodScreen));
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(nav.back).toHaveBeenCalledTimes(1);
+  });
+
+  it("refresh > given a pull on the new page > one RefreshControl on its scroll, and it re-reads the saved methods", async () => {
+    const { container } = render(createElement(CustomerWithdrawMethodScreen));
+    const control = getOnlyRefreshControl(container);
+    expect(control.element?.contains(screen.getByTestId("method-list-guide-scroll"))).toBe(true);
+    await pullToRefresh(container);
+    expect(payout.refetch).toHaveBeenCalledTimes(1);
+    expect(getOnlyRefreshControl(container).refreshing).toBe(false);
+  });
+
+  it("refresh > given today's page (a saved crypto wallet) on a phone > a pull re-reads the saved methods too", async () => {
+    payout.methods = [BANK, { accountName: "Ada", accountNo: "0xabc", bankName: "Crypto Wallet", id: "c-1", isDefault: false, type: "crypto" }];
+    const { container } = render(createElement(CustomerWithdrawMethodScreen));
+    await pullToRefresh(container);
+    expect(payout.refetch).toHaveBeenCalledTimes(1);
   });
 });

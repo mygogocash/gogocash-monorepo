@@ -180,6 +180,10 @@ export const motion = {
     toggle: "selection",
     /** Design mix (v2 kit): real money or a reward the server confirmed — never on tap. */
     rewardLanded: "success",
+    /** Design mix (All services edit): a held row lifts to be dragged. */
+    dragLift: "impact",
+    /** Design mix (All services edit): the dragged row takes a new slot. */
+    dragStep: "selection",
   },
   scale: {
     hover: 1.01,

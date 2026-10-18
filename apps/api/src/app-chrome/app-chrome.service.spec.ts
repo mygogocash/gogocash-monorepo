@@ -93,6 +93,8 @@ describe('AppChromeService', () => {
         spend: 'hidden',
         compare: 'hidden',
         onboarding: 'hidden',
+        chat: 'hidden',
+        support_chat: 'hidden',
       },
       feature_badges: {
         golink: 'none',
@@ -105,6 +107,8 @@ describe('AppChromeService', () => {
         spend: 'none',
         compare: 'none',
         onboarding: 'none',
+        chat: 'none',
+        support_chat: 'none',
       },
       desktop: { quest_pill: true },
       profile_quest_history: true,
@@ -131,6 +135,8 @@ describe('AppChromeService', () => {
         spend: 'hidden',
         compare: 'hidden',
         onboarding: 'hidden',
+        chat: 'hidden',
+        support_chat: 'hidden',
       },
       profile_quest_history: true,
     });
@@ -285,6 +291,37 @@ describe('AppChromeService', () => {
     );
     expect(view.chrome.VN.features.gogopass).toBe('hidden');
     expect(view.chrome.TH.features.gogopass).toBe('live');
+  });
+
+  // Added in the production port: the admin PATCH must persist and audit the
+  // in-app chat slots (feature.chat / feature.support_chat), not drop them.
+  it('applyPatch > given TH turns in-app messages and support chat live > then writes and audits both cells', async () => {
+    await service.applyPatch(
+      { market: 'TH', features: { chat: 'live', support_chat: 'live' } },
+      ACTOR,
+    );
+
+    for (const slot of ['feature.chat', 'feature.support_chat']) {
+      expect(entryModel.updateOne).toHaveBeenCalledWith(
+        { market: 'TH', slot },
+        { $set: expect.objectContaining({ slot, destination: 'live' }) },
+        { upsert: true },
+      );
+    }
+    expect(activity.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        entity_id: 'TH.feature.chat',
+        summary: 'TH in-app messages is now live',
+        metadata: expect.objectContaining({ from: 'hidden', to: 'live' }),
+      }),
+    );
+    expect(activity.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        entity_id: 'TH.feature.support_chat',
+        summary: 'TH in-app support chat is now live',
+        metadata: expect.objectContaining({ from: 'hidden', to: 'live' }),
+      }),
+    );
   });
 
   it('applyPatch > given spend live plus Beta > then persists badge on the feature row', async () => {

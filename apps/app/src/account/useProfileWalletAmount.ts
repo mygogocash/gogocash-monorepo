@@ -35,6 +35,8 @@ export function useProfileWalletAmount(): {
    * linked MyCashback balance to it — a formatted string cannot be summed.
    */
   netAmountTHB: number | null;
+  /** Re-read the wallet behind `amount` (pull to refresh); settles when it is in. */
+  refresh: () => Promise<void> | void;
 } {
   const env = useMemo(() => getMobileEnv(), []);
   const session = useMobileSessionSnapshot();
@@ -60,6 +62,7 @@ export function useProfileWalletAmount(): {
       useBackend && isCheckWithdrawResponse(walletResource.data)
         ? walletResource.data.netAmountTHB
         : null,
+    refresh: walletResource.retry,
   };
 }
 

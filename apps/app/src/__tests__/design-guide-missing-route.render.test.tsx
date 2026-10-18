@@ -52,6 +52,7 @@ import { CustomerMissingOrdersScreen } from "@mobile/screens/CustomerMissingOrde
 import { ToastProvider } from "@mobile/components/Toast";
 import { openExternalUrl } from "@mobile/components/openExternalUrl";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
+import { findRefreshControls, getOnlyRefreshControl, pullToRefresh } from "@mobile/test-support/refreshControls";
 
 const CLAIM = {
   currency: "THB",
@@ -222,6 +223,30 @@ describe("Missing orders · the picked page on the real screen", () => {
       const bodies = client.post.mock.calls.map((call) => (call as unknown as [string, { status?: string }])[1]);
       expect(bodies.some((body) => body.status === "rejected")).toBe(true);
     });
+  });
+
+  it("refresh > given a pull on the claim list > one RefreshControl on the page's scroll, and the list is read again", async () => {
+    claims = [CLAIM];
+    const client = backendClient();
+    const { container } = renderScreen();
+    fireEvent.click(screen.getByRole("tab", { name: "Under review" }));
+    await screen.findByRole("button", { name: /Shopee/ });
+    const control = getOnlyRefreshControl(container);
+    // On the list page's own scroller (the page's root wraps it).
+    expect(control.element?.contains(within(screen.getByTestId("missing-guide-claims")).getByTestId("keyboard-aware-scroll"))).toBe(true);
+    const listReadsBefore = client.post.mock.calls.length;
+    claims = [CLAIM, { ...CLAIM, id: "claim-1043", merchantName: "Lazada", orderId: "240916WXYZ5678" }];
+    await pullToRefresh(container);
+    expect(client.post.mock.calls.length).toBeGreaterThan(listReadsBefore);
+    expect(await screen.findByRole("button", { name: /Lazada/ })).toBeTruthy();
+    expect(getOnlyRefreshControl(container).refreshing).toBe(false);
+  });
+
+  it("refresh > given the claim form > no pull to refresh (a form, nothing to re-read)", () => {
+    backendClient();
+    const { container } = renderScreen();
+    expect(screen.getByTestId("missing-guide-fill")).toBeTruthy();
+    expect(findRefreshControls(container)).toHaveLength(0);
   });
 
   it("photos > given uploads on for this web build > the 3-to-a-row grid takes picked images", async () => {

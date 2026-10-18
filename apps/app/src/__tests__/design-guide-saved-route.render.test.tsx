@@ -13,6 +13,7 @@ const nav = vi.hoisted(() => ({ back: vi.fn(), canGoBack: vi.fn(() => true), nav
 const dock = vi.hoisted(() => ({ suppress: vi.fn() }));
 const lists = vi.hoisted(() => ({
   productRefs: ["pack"] as string[],
+  refresh: { live: vi.fn(async () => undefined), product: vi.fn(async () => undefined), shop: vi.fn(async () => undefined) },
   retry: { product: vi.fn(), shop: vi.fn() },
   shopStatus: "ready" as "error" | "loading" | "ready",
 }));
@@ -32,6 +33,7 @@ vi.mock("@mobile/navigation/bottomNavHost", async (importOriginal) => {
 vi.mock("@mobile/account/useSavedItems", () => ({
   useSavedItems: (kind: "product" | "shop") => ({
     isSaved: () => true,
+    refresh: lists.refresh[kind],
     refs: kind === "product" ? lists.productRefs : ["7"],
     retry: lists.retry[kind],
     status: kind === "shop" ? lists.shopStatus : "ready",
@@ -45,6 +47,7 @@ vi.mock("@mobile/account/useSavedItems", () => ({
 vi.mock("@mobile/account/useDirectoryOfferBrowse", () => ({
   useDirectoryOfferBrowse: () => ({
     error: null,
+    refresh: lists.refresh.live,
     retry: vi.fn(),
     status: "ready",
     stores: [
@@ -55,6 +58,7 @@ vi.mock("@mobile/account/useDirectoryOfferBrowse", () => ({
 }));
 
 import { CustomerFavoriteBrandsScreen } from "@mobile/screens/CustomerFavoriteBrandsScreen";
+import { getOnlyRefreshControl, pullToRefresh } from "@mobile/test-support/refreshControls";
 
 beforeEach(() => {
   process.env.EXPO_PUBLIC_DESIGN_MIX = "guideSaved";
@@ -65,6 +69,9 @@ beforeEach(() => {
   lists.productRefs = ["pack"];
   lists.shopStatus = "ready";
   lists.retry.shop.mockReset();
+  lists.refresh.live.mockClear();
+  lists.refresh.product.mockClear();
+  lists.refresh.shop.mockClear();
 });
 
 afterEach(() => {
@@ -145,5 +152,16 @@ describe("รายการโปรด · on /favorite", () => {
     nav.canGoBack.mockReturnValue(false);
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(nav.navigate).toHaveBeenCalledWith("/");
+  });
+
+  it("refresh > given a pull > one RefreshControl on the page's scroll, and the saved lists and live rates are read again", async () => {
+    const { container } = render(createElement(CustomerFavoriteBrandsScreen));
+    const control = getOnlyRefreshControl(container);
+    expect(control.element?.contains(screen.getByTestId("guide-directory-scroll"))).toBe(true);
+    await pullToRefresh(container);
+    expect(lists.refresh.shop).toHaveBeenCalledTimes(1);
+    expect(lists.refresh.product).toHaveBeenCalledTimes(1);
+    expect(lists.refresh.live).toHaveBeenCalledTimes(1);
+    expect(getOnlyRefreshControl(container).refreshing).toBe(false);
   });
 });

@@ -1,4 +1,7 @@
 import {
+  CAMPAIGN_CATEGORIES,
+  CAMPAIGN_CTA_LABEL_MAX,
+  CAMPAIGN_RETRACT_REASON_MAX,
   MAX_NOTIFICATION_CAMPAIGN_AUDIENCE_VALUES,
   MAX_NOTIFICATION_CAMPAIGN_BODY_LENGTH,
   MAX_NOTIFICATION_CAMPAIGN_NAME_LENGTH,
@@ -45,6 +48,20 @@ export class NotificationCampaignCopyDto {
   @MinLength(1)
   @MaxLength(MAX_NOTIFICATION_CAMPAIGN_BODY_LENGTH)
   body!: string;
+
+  /**
+   * Button label on the in-app update card. Needs `path`; with the `inbox`
+   * channel every written locale needs one (checked by the service so the
+   * error carries a stable code).
+   */
+  @ApiPropertyOptional({
+    example: 'Shop now',
+    maxLength: CAMPAIGN_CTA_LABEL_MAX,
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(CAMPAIGN_CTA_LABEL_MAX)
+  cta_label?: string;
 }
 
 /**
@@ -159,6 +176,26 @@ export class SaveNotificationCampaignDto {
   path?: string;
 
   @ApiPropertyOptional({
+    enum: CAMPAIGN_CATEGORIES,
+    description:
+      'Required with the inbox channel. Promotional needs expires_at, a second-admin approval, and PROMO_UPDATES_ENABLED.',
+  })
+  @IsOptional()
+  @IsIn([...CAMPAIGN_CATEGORIES])
+  category?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'ISO-8601 UTC end of an in-app update. Required for promotional; after the send starts and at most 90 days later.',
+    example: '2026-10-15T17:00:00.000Z',
+    nullable: true,
+  })
+  @IsOptional()
+  @ValidateIf((_object, value) => value !== null)
+  @IsISO8601()
+  expires_at?: string | null;
+
+  @ApiPropertyOptional({
     description: 'ISO-8601 UTC. Null or omitted leaves the campaign a draft.',
     example: '2026-04-13T02:00:00.000Z',
     nullable: true,
@@ -208,6 +245,15 @@ export class PreviewNotificationCampaignAudienceDto {
   @IsOptional()
   @IsString()
   emails_cursor?: string;
+
+  @ApiPropertyOptional({
+    enum: CAMPAIGN_CATEGORIES,
+    description:
+      'When promotional, inbox_reachable_count follows the promotional consent mode.',
+  })
+  @IsOptional()
+  @IsIn([...CAMPAIGN_CATEGORIES])
+  category?: string;
 }
 
 /**
@@ -228,4 +274,37 @@ export class SendNotificationCampaignDto {
   @IsInt()
   @Min(0)
   expected_recipient_count!: number;
+}
+
+/**
+ * Body of `POST /admin/notification-campaigns/:id/approve`.
+ *
+ * `expected_updated_at` is the `updated_at` of the campaign copy the approver
+ * reviewed. When it no longer matches the stored campaign the approval is
+ * refused with 409 `CAMPAIGN_CHANGED`, so an approver's stale screen cannot
+ * approve copy the author saved after it loaded. Optional so an older admin
+ * build that posts `{}` keeps today's behaviour.
+ */
+export class ApproveNotificationCampaignDto {
+  @ApiPropertyOptional({
+    description:
+      'The updated_at of the campaign version the approver reviewed. The approval is refused (409 CAMPAIGN_CHANGED) if the campaign has changed since.',
+    example: '2026-09-27T02:00:00.000Z',
+  })
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  expected_updated_at?: string;
+}
+
+/** Body of `POST /admin/notification-campaigns/:id/retract`. */
+export class RetractNotificationCampaignDto {
+  @ApiProperty({
+    description: 'Why the update is being taken down. Staff-only.',
+    example: 'Shop list was wrong',
+    maxLength: CAMPAIGN_RETRACT_REASON_MAX,
+  })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(CAMPAIGN_RETRACT_REASON_MAX)
+  reason!: string;
 }

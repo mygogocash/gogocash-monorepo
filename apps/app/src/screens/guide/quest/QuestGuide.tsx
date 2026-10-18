@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Share, View } from "react-native";
 
 import { useLoginState } from "@mobile/analytics/useLoginState";
+import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { openExternalUrl } from "@mobile/components/openExternalUrl";
 import { getMobileEnv } from "@mobile/config/env";
 import { GuideSegmented } from "@mobile/design/guide/GuideBlocks";
@@ -24,7 +25,7 @@ import { GUIDE_NAV_CLEARANCE } from "../wallet/WalletGuide";
 import { QuestHowBand, QuestHowSheet } from "./QuestGuideHow";
 import { QuestRankingBand, QuestRankingSheet, type QuestGuideMine } from "./QuestGuideRanking";
 import { QuestTasksBand, QuestTasksSheet, useInviteLinkOrSignIn } from "./QuestGuideTasks";
-import { questDaysLeft, questDaysLeftLine, questGuideSampleTasks, questGuideTaskFromRow, questRound, questRoundProgress, type QuestGuideTask } from "./questGuideModel";
+import { questCountKey, questDaysLeft, questDaysLeftLine, questGuideSampleTasks, questGuideTaskFromRow, questRound, questRoundProgress, type QuestGuideTask } from "./questGuideModel";
 
 export type QuestGuideTab = "leaderboard" | "tasks" | "how-to-win";
 
@@ -95,7 +96,11 @@ export function QuestGuidePage({ liveRefreshActive, questId }: { liveRefreshActi
   );
   const now = new Date();
   const round = questRound(window, now);
+  const daysLeft = questDaysLeft(round, now);
   const loc = walletLocale(locale);
+  // Figures that count up remember where they were per account and quest, so a tab switch does not recount them.
+  const session = useMobileSessionSnapshot();
+  const countKey = questCountKey(typeof session?._id === "string" && session._id ? session._id : null, questId ?? null);
   const tabs = [
     { label: tc("Leaderboard"), value: "leaderboard" as const },
     { label: tc("Tasks"), value: "tasks" as const },
@@ -104,12 +109,14 @@ export function QuestGuidePage({ liveRefreshActive, questId }: { liveRefreshActi
   return (
     <View style={{ backgroundColor: GUIDE.white, paddingBottom: GUIDE_NAV_CLEARANCE }}>
       <QuestBand>
-        <QuestHeader daysLeft={questDaysLeft(round, now)} />
+        <QuestHeader daysLeft={daysLeft} />
         <GuideSegmented onChange={setTab} options={tabs} tone="onBand" value={tab} />
-        {tab === "leaderboard" ? <QuestRankingBand mine={mine} onSeeAll={() => setAllRanks(true)} rows={leaderboard.rows} /> : null}
-        {tab === "tasks" ? <QuestTasksBand points={mine.pointsValue} /> : null}
+        {tab === "leaderboard" ? <QuestRankingBand memoryKey={countKey} mine={mine} onSeeAll={() => setAllRanks(true)} rows={leaderboard.rows} /> : null}
+        {/* Until my rank settles the total is a placeholder 0; holding it keeps the first real total from popping "+N". */}
+        {tab === "tasks" ? <QuestTasksBand memoryKey={countKey} points={rankSettled ? mine.pointsValue : null} /> : null}
         {tab === "how-to-win" ? (
           <QuestHowBand
+            daysLeft={daysLeft}
             endLabel={walletShortDate(round.end.getTime(), loc)}
             progress={questRoundProgress(round, now)}
             startLabel={walletShortDate(round.start.getTime(), loc)}

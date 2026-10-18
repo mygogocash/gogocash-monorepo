@@ -2659,24 +2659,6 @@
       "count": 9
     },
     {
-      "file": "src/components/customer-inbox/CustomerInboxPanel.tsx",
-      "rule": "color",
-      "token": "text-gray-500",
-      "count": 6
-    },
-    {
-      "file": "src/components/customer-inbox/CustomerInboxPanel.tsx",
-      "rule": "size",
-      "token": "text-sm",
-      "count": 11
-    },
-    {
-      "file": "src/components/customer-inbox/CustomerInboxPanel.tsx",
-      "rule": "size",
-      "token": "text-xs",
-      "count": 3
-    },
-    {
       "file": "src/components/deeplink/DeeplinkTable.tsx",
       "rule": "color",
       "token": "text-brand-600",

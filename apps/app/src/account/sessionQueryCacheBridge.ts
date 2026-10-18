@@ -1,6 +1,10 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { clearFirebaseIdTokenCache } from "@mobile/auth/firebaseIdTokenCache";
 import { subscribeMobileSessionChange } from "@mobile/auth/session";
+import {
+  CAMPAIGN_UPDATES_QUERY_ROOT,
+  SUPPORT_CHAT_QUERY_ROOT,
+} from "@mobile/chat/chatQueryKeys";
 
 /**
  * Removes identity-scoped resource queries whenever the session changes.
@@ -29,5 +33,8 @@ export function createSessionQueryCacheBridge({
     queryClient.removeQueries({ queryKey: ["quest-my-rank"] });
     queryClient.removeQueries({ queryKey: ["quest-my-point-sum"] });
     queryClient.removeQueries({ queryKey: ["quest-task-progress"] });
+    // In-app chat (T13): updates feed/summary and the support thread summary.
+    queryClient.removeQueries({ queryKey: [CAMPAIGN_UPDATES_QUERY_ROOT] });
+    queryClient.removeQueries({ queryKey: [SUPPORT_CHAT_QUERY_ROOT] });
   });
 }

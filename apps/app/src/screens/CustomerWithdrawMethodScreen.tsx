@@ -8,6 +8,7 @@ import { MotionPressable } from "@mobile/components/MotionPressable";
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { WithdrawMethodEmptyIllustration } from "@mobile/components/WithdrawMethodEmptyIllustration";
 import { PayoutMethodCard } from "@mobile/components/PayoutMethodCard";
+import { usePullToRefresh } from "@mobile/hooks/usePullToRefresh";
 import { haptics } from "@mobile/lib/haptics";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { isDesignMixOn } from "@mobile/design/designMix";
@@ -33,7 +34,7 @@ type WithdrawMethodListItem = {
 
 export function CustomerWithdrawMethodScreen() {
   const tc = useCopy();
-  const { methods, status } = usePayoutMethods();
+  const { methods, refetch, status } = usePayoutMethods();
   const { width } = useWindowDimensions();
 
   // Local design mix: Payout methods design C on a phone (owner picked
@@ -43,11 +44,11 @@ export function CustomerWithdrawMethodScreen() {
     isDesignMixOn("guideMethodList") &&
     !methods.some((method) => method.type === "crypto")
   ) {
-    return <MethodListGuideScreen methods={methods} status={status} />;
+    return <MethodListGuideScreen methods={methods} refetch={refetch} status={status} />;
   }
 
   return (
-    <ProfileSubPageFrame title={tc(webWithdrawMethodPage.title)}>
+    <ProfileSubPageFrame onRefresh={refetch} title={tc(webWithdrawMethodPage.title)}>
       {/* #1427 — Add Methods follows the cards it adds to.
           It used to share a row with the heading, so the primary action for
           this page sat above the list a member came to read, and on narrow
@@ -65,13 +66,16 @@ export function CustomerWithdrawMethodScreen() {
   );
 }
 
-function MethodListGuideScreen({ methods, status }: Pick<ReturnType<typeof usePayoutMethods>, "methods" | "status">) {
+function MethodListGuideScreen({ methods, refetch, status }: Pick<ReturnType<typeof usePayoutMethods>, "methods" | "refetch" | "status">) {
   const router = useRouter();
   // Opened with a back arrow, so the hosted bottom bar stands down while it is in front.
   useSuppressHostedBottomNav(useScreenFocused());
+  const pull = usePullToRefresh(refetch);
   return (
     <MethodListGuide
       methods={methods}
+      onRefresh={pull.onRefresh}
+      refreshing={pull.refreshing}
       onAdd={() => router.push("/method/create")}
       onBack={() => (router.canGoBack() ? router.back() : router.navigate("/profile"))}
       onOpen={(methodId) => {

@@ -296,7 +296,8 @@ test("app contract > manages every EXPO_PUBLIC build arg from both Dockerfiles",
   const managed = [...scriptAppBuildKeys()].sort();
   // + design mix (style-guide design, #3409), pinned empty on every lane.
   // + the four design-mix Home engagement flags, pinned "0" on every lane.
-  assert.equal(managed.length, 37);
+  // + the two design-mix chat flags (support chat, updates hub), pinned "0".
+  assert.equal(managed.length, 39);
 
   for (const dockerfile of appDockerfiles) {
     assert.deepEqual([...appBuildArgKeys(dockerfile)].sort(), managed);

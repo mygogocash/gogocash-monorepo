@@ -32,6 +32,7 @@ import {
   resolveCategoryIconKeys,
   resolveCategoryList,
 } from "@mobile/account/directoryCatalogResource";
+import { usePullToRefresh } from "@mobile/hooks/usePullToRefresh";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
 import { haptics } from "@mobile/lib/haptics";
@@ -93,7 +94,6 @@ export function CustomerProductDiscoveryScreen() {
     useState<WebProductDiscoveryCashbackMin>(0);
   const [sortBy, setSortBy] = useState<WebProductDiscoverySort>("popular");
   const [currentPage, setCurrentPage] = useState(1);
-  const [refreshing, setRefreshing] = useState(false);
   const [termsVisible, setTermsVisible] = useState(false);
   const [termsClosing, setTermsClosing] = useState(false);
   const pageSize = webProductDiscovery.pagination.pageSize;
@@ -150,14 +150,12 @@ export function CustomerProductDiscoveryScreen() {
     setSelectedCashbackMin(value);
     setCurrentPage(1);
   };
-  // Pull-to-refresh re-seeds the directory (synchronous parity data, no network refetch):
-  // reset to the first page and clear the spinner on the next frame.
-  const onRefresh = useCallback(() => {
-    setRefreshing(true);
+  // Pull to refresh: back to the first page, the banner and (on the picked page) the
+  // shop list that lends each card its rate read again; the spinner holds until they are in.
+  const { onRefresh, refreshing } = usePullToRefresh(() => {
     setCurrentPage(1);
-    specificPageBanner.retry();
-    requestAnimationFrame(() => setRefreshing(false));
-  }, [specificPageBanner]);
+    return Promise.all([specificPageBanner.retry(), discoverGuide ? liveShops.refresh() : undefined]);
+  });
   const openTerms = useCallback(() => {
     setTermsClosing(false);
     setTermsVisible(true);
@@ -357,10 +355,7 @@ export function CustomerProductDiscoveryScreen() {
         onBack={() => (router.canGoBack() ? router.back() : router.navigate("/"))}
         onCategory={(value) => updateCategory(value === "All" ? "" : value)}
         onQuery={updateSearchQuery}
-        onRefresh={() => {
-          liveShops.retry();
-          onRefresh();
-        }}
+        onRefresh={onRefresh}
         onRetry={liveShops.retry}
         onSort={(value) => setSortBy(value as WebProductDiscoverySort)}
         products={guideProducts}

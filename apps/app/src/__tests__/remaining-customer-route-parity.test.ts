@@ -99,8 +99,9 @@ describe("Remaining customer route parity", () => {
 
     // Wallet, Favorites, and profile self-guard with `<Redirect>` so unauthenticated
     // taps reach `/login?callbackUrl=…` instead of falling back to home.
-    const walletRoute = readMobileFile("app/wallet.tsx");
-    expect(rootLayout).toContain('name="wallet"');
+    // Wallet is a dock tab now (see wallet-is-a-tab.test.ts), guarded the same way.
+    const walletRoute = readMobileFile("app/(tabs)/wallet.tsx");
+    expect(readMobileFile("app/(tabs)/_layout.tsx")).toContain('name="wallet"');
     expect(walletRoute).toContain("Redirect");
     expect(walletRoute).toContain("buildProtectedLoginRedirect");
     const favoriteRoute = readMobileFile("app/favorite.tsx");

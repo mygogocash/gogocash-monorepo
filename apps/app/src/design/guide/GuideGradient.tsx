@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 
+import { splitStopColor } from "./guideStopColor";
 import type { GuideStop } from "./guideTokens";
 
 /**
@@ -36,9 +37,10 @@ export function GuideGradientFill({ angle = 135, stops }: { angle?: number; stop
         <Svg height={size.height} width={size.width}>
           <Defs>
             <LinearGradient gradientUnits="userSpaceOnUse" id={id} x1={line.x1} x2={line.x2} y1={line.y1} y2={line.y2}>
-              {stops.map(([offset, color]) => (
-                <Stop key={offset} offset={offset} stopColor={color} />
-              ))}
+              {stops.map(([offset, color]) => {
+                const stop = splitStopColor(color);
+                return <Stop key={offset} offset={offset} stopColor={stop.stopColor} stopOpacity={stop.opacity} />;
+              })}
             </LinearGradient>
           </Defs>
           <Rect fill={`url(#${id})`} height={size.height} width={size.width} />

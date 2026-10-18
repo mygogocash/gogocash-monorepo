@@ -64,6 +64,11 @@ describe("sessionReplayPolicy > PH-4.1 deny-by-default allowlist", () => {
     ["/favorite"],
     ["/referral"],
     ["/wallet"],
+    // In-app chat (plan §10.10): the updates feed and the support thread must
+    // never be recorded.
+    ["/wallet/updates"],
+    ["/wallet/updates?focus=6512a1b2c3d4e5f6a7b8c9d0"],
+    ["/wallet/support"],
     ["/withdraw"],
     ["/withdraw/confirm"],
     ["/method"],
