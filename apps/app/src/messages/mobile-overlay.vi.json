@@ -1976,5 +1976,6 @@
   "guideQuestShareShopped": "Đã mua sắm",
   "guideQuestShareAddRank": "Thêm hạng của mình",
   "guideQuestShareRankLine": "Mình đang hạng {rank}.",
-  "guideQuestShareMessage": "Mua sắm nhận hoàn tiền, tích điểm và cùng mình leo bảng xếp hạng trên GoGoQuest. Kết thúc vòng {date}."
+  "guideQuestShareMessage": "Mua sắm nhận hoàn tiền, tích điểm và cùng mình leo bảng xếp hạng trên GoGoQuest. Kết thúc vòng {date}.",
+  "guideSettingsAllow": "Cho phép"
 }

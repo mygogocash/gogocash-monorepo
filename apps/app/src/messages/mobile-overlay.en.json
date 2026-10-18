@@ -2050,5 +2050,6 @@
   "guideQuestShareShopped": "Shopped",
   "guideQuestShareAddRank": "Add my rank",
   "guideQuestShareRankLine": "I'm #{rank} right now.",
-  "guideQuestShareMessage": "Shop with cashback, earn points and climb the leaderboard with me on GoGoQuest. Round ends {date}."
+  "guideQuestShareMessage": "Shop with cashback, earn points and climb the leaderboard with me on GoGoQuest. Round ends {date}.",
+  "guideSettingsAllow": "Allow"
 }

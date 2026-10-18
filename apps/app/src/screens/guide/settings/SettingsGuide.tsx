@@ -4,6 +4,7 @@ import { ScrollView, StyleSheet, View } from "react-native";
 import { GuideButton, GuideSection } from "@mobile/design/guide/GuideControls";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_ROUND, type GuidePalette } from "@mobile/design/guide/guideTokens";
+import type { OsGrantRowAction } from "@mobile/consent/osGrantChecklist";
 import { useCopy } from "@mobile/i18n/useCopy";
 import {
   Activity,
@@ -48,8 +49,8 @@ import {
 } from "./SettingsGuideParts";
 import { SignOutSheet } from "./SettingsGuideSheets";
 
-/** One device permission (read only): its status, and whether a tap can open the phone's settings for it. */
-export type SettingsPermissionRow = { canOpen: boolean; hint: string | null; id: string; label: string; status: string };
+/** One device permission: its status, and what a tap does (ask the phone, open its settings, or nothing). */
+export type SettingsPermissionRow = { action: OsGrantRowAction; hint: string | null; id: string; label: string; status: string };
 
 export type SettingsGuideProps = {
   /** Face ID / fingerprint unlock, where this device supports it; null hides the row. */
@@ -71,7 +72,7 @@ export type SettingsGuideProps = {
   /** Email-and-password accounts only: change it (Personal Information's pop-up), or a reset link when this phone can't. Null hides it. */
   password: { kind: "change"; actions: ProfileInfoPasswordActions } | { kind: "reset"; onSend(): void; pending: boolean } | null;
   /** No rows hides the section (web, or nothing to show yet). */
-  permissions: { onOpen(id: string): void; rows: readonly SettingsPermissionRow[] };
+  permissions: { onPress(id: string): void; rows: readonly SettingsPermissionRow[] };
   push: PushRowState & { onPress(): void };
   /** A deletion already set: its date in words, and keeping the account. */
   scheduled: { date: string; onKeep(): void; pending: boolean } | null;
@@ -183,12 +184,12 @@ export function SettingsGuide(props: SettingsGuideProps) {
             <SettingsList testID="settings-guide-permissions">
               {permissions.rows.map((row, index) => (
                 <SettingsRow
-                  end={row.canOpen ? <ValueCaret value={tc(COPY.openSettings)} /> : null}
+                  end={row.action === "none" ? null : <ValueCaret value={tc(row.action === "ask" ? COPY.allow : COPY.openSettings)} />}
                   icon={PERMISSION_ICONS[row.id] ?? DeviceMobile}
                   key={row.id}
                   label={tc(row.label)}
                   last={index === permissions.rows.length - 1}
-                  onPress={row.canOpen ? () => permissions.onOpen(row.id) : undefined}
+                  onPress={row.action === "none" ? undefined : () => permissions.onPress(row.id)}
                   sub={row.hint ? `${tc(row.status)} · ${tc(row.hint)}` : tc(row.status)}
                 />
               ))}

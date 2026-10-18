@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+import { buildOsGrantChecklistRows } from "@mobile/consent/osGrantChecklist";
 
 import { SETTINGS_GUIDE_COPY as COPY } from "@mobile/screens/guide/settings/settingsGuideCopy";
 import {
@@ -7,6 +9,7 @@ import {
   deletionDateWords,
   emailRowState,
   languageValue,
+  pressGrantRow,
   pushRowState,
 } from "@mobile/screens/guide/settings/settingsGuideModel";
 
@@ -86,5 +89,26 @@ describe("Account Settings look A · model", () => {
     expect(emailRowState(available, false, false)).toEqual({ disabled: true, on: true, sub: null });
     expect(emailRowState(available, true, true)).toEqual({ disabled: true, on: true, sub: null });
     expect(emailRowState(unverified, true, false)).toEqual({ disabled: true, on: false, sub: COPY.emailVerify });
+  });
+
+  it("device permissions > given a tap > not asked yet asks (notifications through the push opt-in), set ones open settings, unusable ones do nothing", () => {
+    const run = () => ({ ask: vi.fn(), askPush: vi.fn(), openSettings: vi.fn() });
+    const [push, media, tracking] = buildOsGrantChecklistRows({ platformOS: "ios", media: "undetermined", notifications: "undetermined", tracking: "undetermined" });
+    const asked = run();
+    for (const row of [push, media, tracking]) pressGrantRow(row, asked);
+    expect(asked.askPush).toHaveBeenCalledTimes(1);
+    expect(asked.ask.mock.calls).toEqual([["media"], ["tracking"]]);
+    expect(asked.openSettings).not.toHaveBeenCalled();
+
+    const [allowed] = buildOsGrantChecklistRows({ platformOS: "ios", media: "granted" });
+    const opened = run();
+    pressGrantRow(allowed, opened);
+    expect(opened.openSettings).toHaveBeenCalledWith(allowed);
+    expect(opened.ask).not.toHaveBeenCalled();
+
+    const [unusable] = buildOsGrantChecklistRows({ platformOS: "ios", notifications: "unavailable" });
+    const still = run();
+    pressGrantRow(unusable, still);
+    expect([still.ask, still.askPush, still.openSettings].every((fn) => fn.mock.calls.length === 0)).toBe(true);
   });
 });

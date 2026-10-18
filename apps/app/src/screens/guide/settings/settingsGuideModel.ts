@@ -1,6 +1,7 @@
 import type { NotificationChannelState } from "@gogocash/contracts";
 
 import type { NotificationPushStatus } from "@mobile/account/useNotificationSettings";
+import { osGrantRowAction, type OsGrantRow } from "@mobile/consent/osGrantChecklist";
 import { webAccountSettingsPage, webDesktopFooter, webLocaleRegionPanel } from "@mobile/design/webDesignParity";
 
 import { SETTINGS_GUIDE_COPY as COPY } from "./settingsGuideCopy";
@@ -89,4 +90,28 @@ export function emailRowState(
     on: email.enabled,
     sub: loaded && !email.available && !email.comingSoon ? COPY.emailVerify : null,
   };
+}
+
+export type GrantRowHandlers = {
+  /** Ask the phone for camera & photos or app tracking. */
+  ask(id: "media" | "tracking"): void;
+  /** Notifications are asked through the push opt-in (its primer first). */
+  askPush(): void;
+  openSettings(row: OsGrantRow): void;
+};
+
+/**
+ * Device permissions (owner, 2026-10-18: "should be workable"): a tap on a
+ * row not asked yet asks the phone, and on an allowed or turned-off row opens
+ * the phone's settings. Rows the build cannot use do nothing.
+ */
+export function pressGrantRow(row: OsGrantRow, run: GrantRowHandlers): void {
+  const action = osGrantRowAction(row);
+  if (action === "openSettings") {
+    run.openSettings(row);
+    return;
+  }
+  if (action !== "ask") return;
+  if (row.id === "notifications") run.askPush();
+  else if (row.id === "media" || row.id === "tracking") run.ask(row.id);
 }

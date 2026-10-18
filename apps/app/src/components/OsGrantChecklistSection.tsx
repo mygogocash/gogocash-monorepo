@@ -9,6 +9,7 @@ import {
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import {
   buildOsGrantChecklistRows,
+  osGrantRowAction,
   osGrantRowCanOpenSettings,
   type OsGrantDisplayStatus,
   type OsGrantRow,
@@ -71,7 +72,9 @@ export function useOsGrantChecklist({ detector, platformOS = Platform.OS }: OsGr
   }, [refresh]);
 
   const openRowSettings = async (row: OsGrantRow) => {
-    if (!osGrantRowCanOpenSettings(row)) return;
+    // Today's card offers this on a turned-off row only; the design-guide page
+    // also opens it from an allowed row, since that is where it is turned off.
+    if (osGrantRowAction(row) !== "openSettings") return;
     void haptics.impact();
     switch (row.settingsSurface) {
       case "notifications":
@@ -101,7 +104,7 @@ export function useOsGrantChecklist({ detector, platformOS = Platform.OS }: OsGr
     }
   };
 
-  return { loaded, openRowSettings, rows };
+  return { loaded, openRowSettings, refresh, rows };
 }
 
 /**

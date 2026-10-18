@@ -2050,5 +2050,6 @@
   "guideQuestShareShopped": "ช้อปแล้ว",
   "guideQuestShareAddRank": "ใส่อันดับของฉัน",
   "guideQuestShareRankLine": "ตอนนี้ฉันอยู่อันดับ {rank}",
-  "guideQuestShareMessage": "ช้อปรับเงินคืน สะสมคะแนน แล้วมาแข่งไต่อันดับกับฉันใน GoGoQuest จบรอบ {date}"
+  "guideQuestShareMessage": "ช้อปรับเงินคืน สะสมคะแนน แล้วมาแข่งไต่อันดับกับฉันใน GoGoQuest จบรอบ {date}",
+  "guideSettingsAllow": "อนุญาต"
 }

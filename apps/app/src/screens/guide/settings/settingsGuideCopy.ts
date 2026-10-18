@@ -67,6 +67,7 @@ export const SETTINGS_GUIDE_COPY = {
   navigationHelp: "Choose 3 tabs or 5. Hidden items stay in Profile.",
   permissions: "Device permissions",
   openSettings: "Open settings",
+  allow: "Allow",
   changePassword: "Change password",
   resetPassword: "Send a password reset email",
   resetHelp: "We'll email a link to change the password for this account.",

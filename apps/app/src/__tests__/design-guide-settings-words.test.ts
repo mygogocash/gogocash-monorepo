@@ -69,6 +69,11 @@ describe("Account Settings look A · words", () => {
     expect(thai(COPY.pushNotInBuild)).toBe("ยังไม่มีในแอปเวอร์ชันนี้");
   });
 
+  it("words > given Thai > a device permission not asked yet offers อนุญาต", () => {
+    expect(thai(COPY.allow)).toBe("อนุญาต");
+    expect(vietnamese(COPY.allow)).toBe("Cho phép");
+  });
+
   // Today's sign-out-everywhere words have no Vietnamese yet; adding it would change
   // today's page too, so those three stay as they are.
   const reusedWithoutVietnamese = new Set<string>([COPY.signOutAll, COPY.signOutYes, COPY.signingOut]);

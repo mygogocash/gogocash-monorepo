@@ -1,5 +1,5 @@
 import { useRouter } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Linking, Platform } from "react-native";
 
 import { useAccountDataRights } from "@mobile/account/useAccountDataRights";
@@ -14,9 +14,10 @@ import { PushPermissionPrimer } from "@mobile/components/PushPermissionPrimer";
 import { useSignOutEverywhere } from "@mobile/components/SignOutEverywhereSection";
 import { revenueCatCustomerCenterClient } from "@mobile/billing/revenuecatCustomerCenter";
 import { useGoGoPassPurchase } from "@mobile/billing/useGoGoPassPurchase";
-import { osGrantRowCanOpenSettings } from "@mobile/consent/osGrantChecklist";
+import { osGrantRowAction } from "@mobile/consent/osGrantChecklist";
+import { requestOsGrant } from "@mobile/consent/requestOsGrant";
 import { SYSTEM_CONSENT_CHECKLIST_COPY } from "@mobile/consent/systemConsentChecklistCopy";
-import { isGoGoPassEnabled } from "@mobile/config/featureFlags";
+import { isGoGoPassEnabled, isPushNotificationsEnabled } from "@mobile/config/featureFlags";
 import { webAccountSettingsPage } from "@mobile/design/webDesignParity";
 import { useToast } from "@mobile/hooks/useToast";
 import { useLocale } from "@mobile/i18n/LocaleProvider";
@@ -29,11 +30,12 @@ import { useNavDensityPreference } from "@mobile/navigation/NavDensityProvider";
 import { CreditCard } from "@mobile/theme/icons";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { goBackOr } from "@mobile/navigation/goBackOr";
+import { haptics } from "@mobile/lib/haptics";
 
 import { useProfileInfoPassword } from "../profileInfo/useProfileInfoPassword";
 import { DeleteAccountGuide, type DeleteAccountGuideProps } from "./DeleteAccountGuide";
 import { SETTINGS_GUIDE_COPY as COPY } from "./settingsGuideCopy";
-import { communityItems, deletionDateWords, emailRowState, languageValue, pushRowState } from "./settingsGuideModel";
+import { communityItems, deletionDateWords, emailRowState, languageValue, pressGrantRow, pushRowState } from "./settingsGuideModel";
 import { SettingsGuide } from "./SettingsGuide";
 import { RowSpinner, SettingsList, SettingsRow, ValueCaret } from "./SettingsGuideParts";
 import { DownloadSheet } from "./SettingsGuideSheets";
@@ -95,6 +97,11 @@ export function SettingsGuideRoute() {
   const resetPassword = useEmailPasswordReset();
   const biometric = useBiometricUnlockSetting();
   const grants = useOsGrantChecklist();
+  const refreshGrants = grants.refresh;
+  // The push opt-in changes the notifications grant; re-read so its row follows.
+  useEffect(() => {
+    if (notifications.pushStatus !== "loading") void refreshGrants();
+  }, [notifications.pushStatus, refreshGrants]);
   const { override: navDensity, setOverride: setNavDensity } = useNavDensityPreference();
   const navCopy = webAccountSettingsPage.navigation;
   const navOptions = navCopy.options.map((option) => ({ label: option.label, value: option.id }));
@@ -192,17 +199,26 @@ export function SettingsGuideRoute() {
             : null
       }
       permissions={{
-        onOpen: (id) => {
+        onPress: (id) => {
           const row = grants.rows.find((candidate) => candidate.id === id);
-          if (row) void grants.openRowSettings(row);
+          if (!row) return;
+          pressGrantRow(row, {
+            ask: (grant) => {
+              void haptics.impact();
+              void requestOsGrant(grant).then(refreshGrants);
+            },
+            askPush: () => void notifications.submitPushEnable(),
+            openSettings: (target) => void grants.openRowSettings(target),
+          });
         },
         rows: grants.loaded
           ? grants.rows.map((row) => ({
-              canOpen: osGrantRowCanOpenSettings(row),
+              action: osGrantRowAction(row),
               hint: row.showTrackingHint ? SYSTEM_CONSENT_CHECKLIST_COPY.trackingHint : null,
               id: row.id,
               label: labelForGrant(row.id),
-              status: statusLabel(row.status),
+              // Said the way the phone switch above says it when push is not in this build.
+              status: row.id === "notifications" && row.status === "unavailable" && !isPushNotificationsEnabled() ? COPY.pushNotInBuild : statusLabel(row.status),
             }))
           : [],
       }}

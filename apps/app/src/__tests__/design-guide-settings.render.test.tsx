@@ -43,7 +43,7 @@ function props(overrides: Partial<SettingsGuideProps> = {}): SettingsGuideProps 
     onOpenCommunity: vi.fn(),
     onTerms: vi.fn(),
     password: null,
-    permissions: { onOpen: vi.fn(), rows: [] },
+    permissions: { onPress: vi.fn(), rows: [] },
     push: { ...pushRowState("disabled", false), onPress: vi.fn() },
     scheduled: null,
     signOut: { onConfirm: vi.fn(async () => true), pending: false },
@@ -70,7 +70,7 @@ describe("Account Settings look A · page", () => {
           biometric: { on: false, onToggle: vi.fn(), pending: false },
           membership: { manage: null, onOpen: vi.fn() },
           password: { kind: "reset", onSend: vi.fn(), pending: false },
-          permissions: { onOpen: vi.fn(), rows: [{ canOpen: false, hint: null, id: "notifications", label: "Notifications", status: "Allowed" }] },
+          permissions: { onPress: vi.fn(), rows: [{ action: "none", hint: null, id: "notifications", label: "Notifications", status: "Allowed" }] },
         }),
       ),
     );
@@ -100,19 +100,24 @@ describe("Account Settings look A · page", () => {
     expect(navigation.onPick).toHaveBeenCalledWith("5");
   });
 
-  it("device permissions > given a blocked grant > its status shows and a tap opens the phone's settings; a granted one opens nothing", () => {
+  it("device permissions > given each kind of row > not asked yet offers Allow, a set one offers Open settings, an unusable one is still", () => {
     const permissions = {
-      onOpen: vi.fn(),
+      onPress: vi.fn(),
       rows: [
-        { canOpen: false, hint: null, id: "notifications", label: "Notifications", status: "Allowed" },
-        { canOpen: true, hint: null, id: "media", label: "Camera & photos", status: "Turned off" },
+        { action: "none" as const, hint: null, id: "notifications", label: "Notifications", status: "Not in this app version yet" },
+        { action: "ask" as const, hint: null, id: "media", label: "Camera & photos", status: "Not asked yet" },
+        { action: "openSettings" as const, hint: null, id: "tracking", label: "App tracking", status: "Turned off" },
       ],
     };
     render(createElement(SettingsGuide, props({ permissions })));
-    expect(screen.getByText("Turned off")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Notifications" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Camera & photos" }));
-    expect(permissions.onOpen).toHaveBeenCalledWith("media");
+    const media = screen.getByRole("button", { name: "Camera & photos" });
+    expect(media.textContent).toContain("Allow");
+    const tracking = screen.getByRole("button", { name: "App tracking" });
+    expect(tracking.textContent).toContain("Open settings");
+    fireEvent.click(media);
+    fireEvent.click(tracking);
+    expect(permissions.onPress.mock.calls).toEqual([["media"], ["tracking"]]);
   });
 
   it("password > given this phone can change it > the row opens Personal Information's pop-up: current password, then the new one twice", async () => {
