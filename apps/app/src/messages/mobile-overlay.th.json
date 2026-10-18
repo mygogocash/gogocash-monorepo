@@ -2050,5 +2050,14 @@
   "guideQuestShareShopped": "ช้อปแล้ว",
   "guideQuestShareAddRank": "ใส่อันดับของฉัน",
   "guideQuestShareRankLine": "ตอนนี้ฉันอยู่อันดับ {rank}",
-  "guideQuestShareMessage": "ช้อปรับเงินคืน สะสมคะแนน แล้วมาแข่งไต่อันดับกับฉันใน GoGoQuest จบรอบ {date}"
+  "guideQuestShareMessage": "ช้อปรับเงินคืน สะสมคะแนน แล้วมาแข่งไต่อันดับกับฉันใน GoGoQuest จบรอบ {date}",
+  "guideNotifUpdates": "อัปเดต",
+  "guideNotifActivityEmptyTitle": "ยังไม่มีการแจ้งเตือน",
+  "guideNotifActivityEmptyLine": "เงินคืน การถอนเงิน และคะแนนเควสต์ของคุณจะแสดงที่นี่",
+  "guideNotifUpdatesEmptyTitle": "ยังไม่มีอัปเดต",
+  "guideNotifUpdatesEmptyLine": "ข่าวสารและข้อเสนอจาก GoGoCash จะแสดงที่นี่",
+  "guideNotifLoading": "กำลังโหลดการแจ้งเตือน…",
+  "guideNotifErrorTitle": "โหลดการแจ้งเตือนไม่สำเร็จ",
+  "guideNotifErrorLine": "ตรวจสอบการเชื่อมต่อ แล้วลองอีกครั้ง",
+  "guideNotifLoadMore": "ดูรายการก่อนหน้า"
 }

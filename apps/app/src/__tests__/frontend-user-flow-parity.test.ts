@@ -707,6 +707,16 @@ const frontendFlowContracts: FrontendFlowContract[] = [
       "Customer reviews their own cashback, withdrawal, reward, and security updates and opens the page each one is about.",
   },
   {
+    appFile: "app/notifications.tsx",
+    // Rows open the page each one is about; the API names it, so the screen spells out none.
+    landmarks: ["NotificationsGuideScreen", "GuideSegmented", "GuideEmptyState"],
+    routeId: "notifications",
+    routeMarkers: ["NotificationsGuideScreen"],
+    screenFiles: ["src/screens/guide/notifications/NotificationsGuideScreen.tsx", "src/screens/guide/notifications/NotificationsGuide.tsx"],
+    userFlow:
+      "Customer reads their Activity and GoGoCash updates on one page, switches between them, and opens the page each notification is about.",
+  },
+  {
     appFile: "app/spend.tsx",
     expectedLinks: ["/profile", "/spend/all", "/spend/import"],
     landmarks: [

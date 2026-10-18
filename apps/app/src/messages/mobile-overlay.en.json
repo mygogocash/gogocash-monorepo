@@ -2050,5 +2050,14 @@
   "guideQuestShareShopped": "Shopped",
   "guideQuestShareAddRank": "Add my rank",
   "guideQuestShareRankLine": "I'm #{rank} right now.",
-  "guideQuestShareMessage": "Shop with cashback, earn points and climb the leaderboard with me on GoGoQuest. Round ends {date}."
+  "guideQuestShareMessage": "Shop with cashback, earn points and climb the leaderboard with me on GoGoQuest. Round ends {date}.",
+  "guideNotifUpdates": "Updates",
+  "guideNotifActivityEmptyTitle": "No notifications yet",
+  "guideNotifActivityEmptyLine": "Your cashback, withdrawals and quest points show up here.",
+  "guideNotifUpdatesEmptyTitle": "No updates yet",
+  "guideNotifUpdatesEmptyLine": "News and offers from GoGoCash show up here.",
+  "guideNotifLoading": "Loading your notifications…",
+  "guideNotifErrorTitle": "Couldn't load your notifications",
+  "guideNotifErrorLine": "Check your connection, then try again.",
+  "guideNotifLoadMore": "Show older"
 }

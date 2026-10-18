@@ -106,6 +106,9 @@ export const DESIGN_MIX_PIECES = [
   // GoGoPass in the design guide (owner, 2026-10-18): the Account bar and title as My Rating
   // Score, the offer on the band's green, two plan cards and one main button; today's states.
   "guidePass",
+  // Notifications in the design guide (owner picked plan B, then A+B+C, 2026-10-18): one page
+  // with Activity and Updates on a switch; the bell and Profile → Activity open it.
+  "guideNotifications",
 ] as const;
 
 /**

@@ -50,7 +50,8 @@ export function HomeBankHeaderTop({ greetingName }: { readonly greetingName?: st
   // after a switch (not on the first draw), and the bell rings as it is pressed.
   const [themeSwitched, setThemeSwitched] = useState(false);
   const bell = useGuideRing();
-  const feed = useCampaignUpdatesFeed({ enabled: isDesignMixOn("updatesHub") && isChatHubEnabled() });
+  // The dot also reads the feed when the bell opens the guide's Notifications page.
+  const feed = useCampaignUpdatesFeed({ enabled: (isDesignMixOn("updatesHub") && isChatHubEnabled()) || isDesignMixOn("guideNotifications") });
   const unread = feed.state.kind === "ready" && countUnreadUpdates(feed.state.items) > 0;
   const disc = [styles.button, { backgroundColor: button.background }];
 
@@ -92,7 +93,13 @@ export function HomeBankHeaderTop({ greetingName }: { readonly greetingName?: st
           accessibilityLabel={tc("Notifications")}
           accessibilityRole="button"
           hitSlop={TAP_TARGET_HIT_SLOP}
-          onPress={() => router.push(HOME_BANK_UPDATES_HREF as never)}
+          // With the guide's Notifications page (design mix `guideNotifications`) the bell opens it,
+          // on Updates when one is unread; otherwise the updates feed, as before.
+          onPress={() =>
+            router.push(
+              (isDesignMixOn("guideNotifications") ? (unread ? "/notifications?tab=updates" : "/notifications") : HOME_BANK_UPDATES_HREF) as never,
+            )
+          }
           // Rings on the press itself, so the swing shows before the page slides in.
           onPressIn={bell.ring}
           pressScale={motion.scale.subtlePress}

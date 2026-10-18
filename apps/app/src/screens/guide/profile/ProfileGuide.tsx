@@ -43,6 +43,7 @@ import {
   type IconComponent,
 } from "@mobile/theme/icons";
 import { useGuide } from "@mobile/design/guide/useGuide";
+import { isDesignMixOn } from "@mobile/design/designMix";
 
 import { guideMoneyText, useGuideWalletMetrics } from "../guideWalletMetrics";
 import { GUIDE_NAV_CLEARANCE } from "../wallet/WalletGuide";
@@ -278,7 +279,14 @@ export function ProfileGuidePage({
           style={{ borderBottomColor: g.line, borderBottomWidth: 1, flexDirection: "row", paddingBottom: 20 }}
           testID="guide-profile-shortcuts"
         >
-          {kept("/activity") ? <Shortcut icon={Bell} label={tc("Activity")} onPress={() => router.push("/activity")} /> : null}
+          {kept("/activity") ? (
+            <Shortcut
+              icon={Bell}
+              label={tc("Activity")}
+              // The guide's Notifications page holds Activity too (design mix `guideNotifications`).
+              onPress={() => router.push((isDesignMixOn("guideNotifications") ? "/notifications" : "/activity") as never)}
+            />
+          ) : null}
           {/* Named as the page it opens, รายการโปรด (owner, 2026-10-11). */}
           <Shortcut icon={Heart} label={tc("My favorites")} onPress={() => router.push("/favorite")} />
           {kept("/gototrack") ? <Shortcut icon={ShieldCheck} label="GoGoTrack" onPress={() => router.push("/gototrack")} /> : null}
