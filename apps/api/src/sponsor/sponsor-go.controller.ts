@@ -14,6 +14,8 @@ import { OptionalFirebaseAuthGuard } from 'src/auth/optional-firebase-auth.guard
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { AFFILIATE_TRACKING_RATE_LIMIT } from 'src/affiliate/affiliate.controller';
+import { customerAppOrigin } from 'src/common/customer-app-origin';
+import { wantsJson } from 'src/common/wants-json';
 
 import { SponsorGoService } from './sponsor-go.service';
 
@@ -74,20 +76,4 @@ export class SponsorGoController {
     }
     res.redirect(302, result.location);
   }
-}
-
-function wantsJson(req: Request): boolean {
-  const accept = String(req.headers.accept ?? '').toLowerCase();
-  if (!accept) return false;
-  if (accept.includes('text/html')) return false;
-  return accept.includes('application/json');
-}
-
-function customerAppOrigin(): string {
-  const raw =
-    process.env.CUSTOMER_FRONTEND_URL?.trim() ||
-    process.env.CUSTOMER_APP_URL?.trim() ||
-    process.env.EXPO_PUBLIC_FRONTEND_URL?.trim() ||
-    'https://app.gogocash.co';
-  return raw.replace(/\/+$/, '');
 }

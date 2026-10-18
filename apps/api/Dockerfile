@@ -137,6 +137,11 @@ COPY --from=build /app/packages ./packages
 COPY --from=build /app/apps/api/dist ./apps/api/dist
 COPY --chown=node:node apps/api/uploads ./apps/api/uploads
 
+# Fonts for the share-card images (src/share/share-og-font.ts). This alpine base
+# ships no fonts, so without these every word on an Open Graph image renders as
+# an empty box. Read-only, like the code.
+COPY apps/api/assets/fonts ./apps/api/assets/fonts
+
 # Operational scripts (migrations, audits). The runtime image previously shipped
 # only `dist`, so a migration could not be run where the database actually is:
 # MONGO_URI points at `*.railway.internal`, which resolves ONLY inside Railway's

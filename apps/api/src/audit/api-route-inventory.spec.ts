@@ -563,13 +563,20 @@ describe('API route inventory', () => {
     //   FloatingWidgetAdminController (+1 controller) — GET /{market} at
     //     `viewer` + banner:view; PUT /{market} and POST /media at `support` +
     //     banner:manage (+2 paths, +3 role_gated).
+    // +1 controller / +7 paths / +7 total / +7 public 2026-10-18: ShareController
+    // smart links. GET /share/{q,s,i}/{id} are the Open Graph pages a chat
+    // app's crawler reads before the visitor is redirected into the app;
+    // GET /share/og/{q,s}/{file}, /share/og/i.png and /share/og/generic.png
+    // are their images. Public by necessity — a link preview is fetched by
+    // LINE, Messenger and Facebook, never by a member — rate limited, and
+    // they publish only fields the public quest and offer reads already do.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
-      total: 585,
-      controllers: 92,
-      paths: 504,
-      public: 93,
+      total: 592,
+      controllers: 93,
+      paths: 511,
+      public: 100,
       authenticated: 141,
       role_gated: 344,
       partner_scoped: 1,
@@ -1826,6 +1833,26 @@ describe('API route inventory', () => {
   // Saved shops and saved products: the six routes counted above, each a
   // member route behind the full member guard stack. Their rate budgets and
   // maintenance refusal are pinned by saved.controller.spec.ts.
+  it('classifies the share smart-link pages and images as public, rate limited only', () => {
+    for (const path of [
+      '/share/q/{questId}',
+      '/share/s/{offerId}',
+      '/share/i/{code}',
+      '/share/og/q/{file}',
+      '/share/og/s/{file}',
+      '/share/og/i.png',
+      '/share/og/generic.png',
+    ]) {
+      const route = findRoute(inventory, 'GET', path);
+      expect(route).toMatchObject({
+        classification: 'public',
+        controller: 'ShareController',
+        guards: ['RateLimitGuard'],
+        roles: [],
+      });
+    }
+  });
+
   it('classifies the saved shops and saved products routes', () => {
     for (const [method, path] of [
       ['GET', '/saved/shops'],

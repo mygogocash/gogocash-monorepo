@@ -151,5 +151,8 @@ import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
     TasksService,
     HomeFeedService,
   ],
+  // ShareModule's shop cards read through findOne, so a smart link is gated
+  // exactly like `GET /offer/:id`.
+  exports: [OfferService],
 })
 export class OfferModule {}
