@@ -8,6 +8,7 @@ import { User } from 'src/user/schemas/user.schema';
 import {
   NOTIFICATION_ACTIVITY_CHANNEL,
   normalizeUserLocale,
+  resolveNotificationActivityPath,
 } from '@gogocash/contracts';
 import {
   NOTIFICATION_EVENT_CATALOG,
@@ -15,6 +16,8 @@ import {
   type NotificationEventVars,
 } from './notification-event.catalog';
 import { renderNotificationCopy } from './notification-copy.catalog';
+import { isLineNotifyAvailable } from './line-notify-enabled';
+import { LineNotifyTransport } from './line-notify.transport';
 import { PushDispatcherService } from './push-dispatcher.service';
 import { isPushEnabled, isPushRolloutAllowed } from './push-enabled';
 import { NotificationDelivery } from './schemas/notification-delivery.schema';
@@ -45,6 +48,17 @@ export interface NotificationDispatchInput {
 }
 
 const EXACT_OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
+
+/**
+ * The catalog categories LINE may carry. Every catalog event is in one of these
+ * today; checked anyway so a future non-transactional category added to the
+ * catalog cannot reach LINE by default.
+ */
+const LINE_TRANSACTIONAL_CATEGORIES: ReadonlySet<string> = new Set([
+  'money',
+  'rewards',
+  'security',
+]);
 
 function isDuplicateKeyError(err: unknown): boolean {
   return (
@@ -96,6 +110,9 @@ export class NotificationService {
      */
     @Optional()
     private readonly pushDispatcher?: PushDispatcherService,
+    /** Optional for the same reason as push: email must not depend on it. */
+    @Optional()
+    private readonly lineNotify?: LineNotifyTransport,
   ) {}
 
   async dispatch(
@@ -111,6 +128,9 @@ export class NotificationService {
     // so a push outage can never downgrade an email that was already sent — and
     // the returned status keeps meaning exactly what it always meant: the email.
     await this.runPushChannel(input);
+    // LINE follows the same contract as push: its own claim, its own opt-in,
+    // never throws, never changes the returned email status.
+    await this.runLineChannel(input);
     return email;
   }
 
@@ -277,8 +297,14 @@ export class NotificationService {
       // Rendered per DEVICE locale by the dispatcher. `renderNotificationCopy`
       // is the single source of copy for both channels; nothing here writes or
       // translates a string.
-      payload: (locale) =>
-        renderNotificationCopy(input.event, input.vars ?? {}, locale).push,
+      //
+      // `path` is where a tap lands. It comes from the same contracts mapping
+      // the Activity row uses, so the push and the row for one occurrence open
+      // the same page, and a new event cannot get one without the other.
+      payload: (locale) => ({
+        ...renderNotificationCopy(input.event, input.vars ?? {}, locale).push,
+        path: resolveNotificationActivityPath(input.event),
+      }),
     });
 
     // The claim is never released, matching email: a duplicate money push is
@@ -299,6 +325,98 @@ export class NotificationService {
         `Push delivered to no device for event ${input.event} (attempted=${summary.attempted}, retried=${summary.retried}, pruned=${summary.pruned}).`,
       );
     }
+  }
+
+  private async runLineChannel(
+    input: NotificationDispatchInput,
+  ): Promise<void> {
+    try {
+      await this.dispatchLine(input);
+    } catch (err) {
+      this.logger.error(
+        `LINE channel failed for event ${input.event}: ${
+          err instanceof Error ? err.name : 'unknown error'
+        }`,
+      );
+    }
+  }
+
+  /**
+   * The LINE channel: one Messaging API Push of the event's copy, as plain text.
+   *
+   * Transactional only. This is reached solely from `dispatch`, whose input is
+   * a catalog event; campaigns fan out through their own drain and cannot reach
+   * the LINE transport (policy forbids LINE promo, broadcast and multicast).
+   *
+   * Every gate fails closed, in this order: the event lists `line` and is in a
+   * transactional category, `LINE_NOTIFY_ENABLED` is on with a token, an
+   * occurrence id and a valid member id exist, the member has
+   * `line_enabled: true`, and a linked `id_line`. `alwaysSend` does NOT bypass
+   * the opt-in here: it guarantees the email, and LINE is an extra channel the
+   * member has to choose.
+   *
+   * At most once per occurrence, like email and push: the claim is taken before
+   * the provider call and never released.
+   */
+  private async dispatchLine(input: NotificationDispatchInput): Promise<void> {
+    if (!this.lineNotify) return;
+
+    const definition = NOTIFICATION_EVENT_CATALOG[input.event];
+    if (!definition?.channels.includes('line')) return;
+    if (!LINE_TRANSACTIONAL_CATEGORIES.has(definition.category)) return;
+    if (!isLineNotifyAvailable()) return;
+
+    const occurrenceId = input.occurrenceId?.trim() ?? '';
+    if (!occurrenceId) return;
+
+    const userId = String(input.userId ?? '').trim();
+    if (!EXACT_OBJECT_ID_HEX.test(userId)) return;
+    const userObjectId = new Types.ObjectId(userId);
+
+    const preference = (await this.preferenceModel
+      .findOne({ user_id: userObjectId })
+      .lean()) as { line_enabled?: boolean } | null;
+    if (preference?.line_enabled !== true) return;
+
+    const user = (await this.userModel
+      .findById(userObjectId)
+      .select({ id_line: 1, locale: 1 })
+      .lean()) as { id_line?: string; locale?: string } | null;
+    const lineUserId = String(user?.id_line ?? '').trim();
+    if (!lineUserId) return;
+
+    const idempotencyKey = `${input.event}:line:${occurrenceId}`;
+    try {
+      await this.deliveryModel.create({
+        user_id: userObjectId,
+        event_key: input.event,
+        channel: 'line',
+        idempotency_key: idempotencyKey,
+        status: 'claimed',
+      });
+    } catch (err) {
+      if (isDuplicateKeyError(err)) return;
+      throw err;
+    }
+
+    // Same copy as the email, in the member's language, without the email's
+    // sign-off (which is about email notifications).
+    const rendered = renderNotificationCopy(
+      input.event,
+      input.vars ?? {},
+      normalizeUserLocale(user?.locale),
+    );
+    const text = `${rendered.subject}\n\n${rendered.lines.join('\n')}`;
+    const sent = await this.lineNotify.pushText(lineUserId, text);
+
+    await this.deliveryModel.updateOne(
+      { idempotency_key: idempotencyKey },
+      {
+        $set: sent
+          ? { status: 'sent', sent_at: new Date() }
+          : { status: 'failed' },
+      },
+    );
   }
 
   private async dispatchEmail(

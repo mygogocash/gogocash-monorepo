@@ -143,6 +143,17 @@ export type NotificationPreferencesResponse = {
   email: NotificationChannelState;
   line: NotificationChannelState;
   push: NotificationChannelState;
+  /**
+   * Promotional "GoGoCash updates" consent (stored as
+   * `notificationpreferences.marketing_in_app_enabled`). Off unless the member
+   * turned it on. Not a transport: it decides whether promotional campaign
+   * items reach this member at all; service updates ignore it.
+   *
+   * Optional in the TYPE only, so clients built before it existed still
+   * compile. The API always sends it, and a client must read a missing value
+   * as off.
+   */
+  marketingInApp?: NotificationChannelState;
 };
 
 /**
@@ -153,4 +164,6 @@ export type UpdateNotificationPreferencesRequest = {
   email?: boolean;
   line?: boolean;
   push?: boolean;
+  /** Promotional "GoGoCash updates" consent. */
+  marketingInApp?: boolean;
 };

@@ -11,6 +11,7 @@ import { NotificationPreferenceService } from './notification-preference.service
 import { NotificationService } from './notification.service';
 import { ExpoPushAdapter } from './expo-push.adapter';
 import { ExpoReceiptReconcilerService } from './expo-receipt-reconciler.service';
+import { LineNotifyTransport } from './line-notify.transport';
 import { PushDeviceService } from './push-device.service';
 import { PushDispatcherService } from './push-dispatcher.service';
 import { PushOutboxConsumerService } from './push-outbox-consumer.service';
@@ -62,6 +63,10 @@ import {
     // Drains `push_outbox` on an @Interval. Gated by CRON_ENABLED (which stack
     // owns it) AND by PUSH_ENABLED (whether push happens at all).
     PushOutboxConsumerService,
+    // LINE Push for transactional events, behind LINE_NOTIFY_ENABLED. Not
+    // exported on purpose: only NotificationService may send over LINE, so no
+    // campaign or other module can reach it.
+    LineNotifyTransport,
     FirebaseAuthGuard,
   ],
   // Exported so money paths (withdraw, cashback reconciliation) can dispatch.

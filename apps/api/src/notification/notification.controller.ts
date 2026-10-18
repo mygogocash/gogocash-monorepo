@@ -86,6 +86,7 @@ export class NotificationController {
       email: body.email,
       line: body.line,
       push: body.push,
+      marketingInApp: body.marketingInApp,
     });
   }
 

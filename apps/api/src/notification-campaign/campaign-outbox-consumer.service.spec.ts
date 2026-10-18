@@ -26,6 +26,13 @@ function harness(options: {
   promoRefused?: Types.ObjectId[];
   /** Inbox rows already written, as `${campaign}:${user}`. */
   inboxItems?: Set<string>;
+  /**
+   * Promotional push cap slots already taken, as ledger idempotency keys.
+   * Shared between harnesses to model two campaigns on one day.
+   */
+  capSlots?: Set<string>;
+  /** What the push dispatcher reports for every member. */
+  pushStatus?: string;
 }) {
   const sendToken = 'token-1';
   const claimed = new Set(options.alreadyClaimed ?? []);
@@ -150,7 +157,25 @@ function harness(options: {
   const dispatcher = {
     dispatchToUser: jest.fn((request: { userId: string }) => {
       dispatched.push(request.userId);
-      return Promise.resolve({ status: 'sent' });
+      return Promise.resolve({ status: options.pushStatus ?? 'sent' });
+    }),
+  };
+
+  // The notification delivery ledger, standing in for its unique
+  // `idempotency_key` index: a second insert of one key is a duplicate-key
+  // error, which is how a taken cap slot is detected.
+  const capSlots = options.capSlots ?? new Set<string>();
+  const deliveryModel = {
+    create: jest.fn((doc: { idempotency_key: string }) => {
+      if (capSlots.has(doc.idempotency_key)) {
+        return Promise.reject(DUPLICATE_KEY_ERROR);
+      }
+      capSlots.add(doc.idempotency_key);
+      return Promise.resolve(doc);
+    }),
+    deleteOne: jest.fn((filter: { idempotency_key: string }) => {
+      capSlots.delete(filter.idempotency_key);
+      return Promise.resolve({ deletedCount: 1 });
     }),
   };
 
@@ -179,6 +204,7 @@ function harness(options: {
     recipientModel as never,
     userModel as never,
     preferenceModel as never,
+    deliveryModel as never,
     dispatcher as never,
     campaigns as never,
     updates as never,
@@ -188,6 +214,9 @@ function harness(options: {
 
   return {
     service,
+    capSlots,
+    deliveryModel,
+    preferenceModel,
     dispatched,
     emailed,
     outboxUpdates,
@@ -765,5 +794,410 @@ describe('CampaignOutboxConsumerService.drainOne — "GoGoCash updates" inbox ch
     await h.service.drainOne();
 
     expect(itemsFor(h, [silent])).toEqual([]);
+  });
+});
+
+describe('CampaignOutboxConsumerService.drainOne — promotional consent read', () => {
+  afterEach(() => {
+    delete process.env.CAMPAIGN_INBOX_ENABLED;
+    delete process.env.PROMO_UPDATES_ENABLED;
+  });
+
+  it('reads marketing_in_app_enabled through the native collection, with the same filter as before', async () => {
+    // Members now write this field through PATCH `marketingInApp`. The read
+    // must stay exactly what it was, so declaring the field on the schema
+    // cannot change who receives a promotional item.
+    process.env.CAMPAIGN_INBOX_ENABLED = '1';
+    process.env.PROMO_UPDATES_ENABLED = '1';
+    const member = new Types.ObjectId();
+    const h = harness({
+      users: [member],
+      campaign: { channels: ['inbox'], category: 'promotional' },
+      promoConsent: [member],
+    });
+
+    await h.service.drainOne();
+
+    expect(h.preferenceModel.collection.distinct).toHaveBeenCalledWith(
+      'user_id',
+      { user_id: { $in: [member] }, marketing_in_app_enabled: true },
+    );
+    expect(h.preferenceModel.distinct).not.toHaveBeenCalledWith(
+      'user_id',
+      expect.objectContaining({ marketing_in_app_enabled: expect.anything() }),
+    );
+  });
+});
+
+describe('CampaignOutboxConsumerService.drainOne — promotional push quiet hours and daily cap', () => {
+  /** Bangkok wall-clock time to the instant it names (fixed UTC+07:00). */
+  const bangkok = (iso: string) => new Date(`${iso}+07:00`);
+  const promoPush = { channels: ['push'], category: 'promotional' };
+  const capKey = (day: string, userId: Types.ObjectId) =>
+    `promo_push_cap:${day}:${String(userId)}:1`;
+
+  beforeEach(() => {
+    process.env.PUSH_ENABLED = '1';
+    process.env.PROMO_UPDATES_ENABLED = '1';
+  });
+
+  afterEach(() => {
+    delete process.env.PUSH_ENABLED;
+    delete process.env.PROMO_UPDATES_ENABLED;
+    delete process.env.CAMPAIGN_INBOX_ENABLED;
+    delete process.env.PROMO_QUIET_HOURS;
+    delete process.env.PROMO_PUSH_DAILY_CAP;
+  });
+
+  describe('quiet hours', () => {
+    it('given a promotional push batch at 22:00 Bangkok > then it is deferred to 09:00, claiming nobody', async () => {
+      const member = new Types.ObjectId();
+      const h = harness({
+        users: [member],
+        optedIn: [member],
+        campaign: promoPush,
+      });
+
+      await h.service.drainOne(bangkok('2026-10-18T22:00:00'));
+
+      expect(h.dispatched).toEqual([]);
+      expect(h.recipientModel.create).not.toHaveBeenCalled();
+      expect(h.deliveryModel.create).not.toHaveBeenCalled();
+      // Deferred, not dropped: the same row comes back at the window's end, and
+      // the wait does not burn one of its quarantine attempts.
+      expect(h.outboxUpdates).toEqual([
+        expect.objectContaining({
+          $set: {
+            status: 'retryable',
+            available_at: bangkok('2026-10-19T09:00:00'),
+          },
+          $inc: { attempts: -1 },
+        }),
+      ]);
+    });
+
+    it('given 08:59 Bangkok > then the batch is deferred to 09:00 the same morning', async () => {
+      const member = new Types.ObjectId();
+      const h = harness({
+        users: [member],
+        optedIn: [member],
+        campaign: promoPush,
+      });
+
+      await h.service.drainOne(bangkok('2026-10-19T08:59:00'));
+
+      expect(h.dispatched).toEqual([]);
+      expect(h.outboxUpdates[0]).toMatchObject({
+        $set: { available_at: bangkok('2026-10-19T09:00:00') },
+      });
+    });
+
+    it.each([
+      ['20:59', '2026-10-18T20:59:00'],
+      ['09:00', '2026-10-19T09:00:00'],
+    ])(
+      'given %s Bangkok > then the promotional push sends',
+      async (_label, wallClock) => {
+        const member = new Types.ObjectId();
+        const h = harness({
+          users: [member],
+          optedIn: [member],
+          campaign: promoPush,
+        });
+
+        await h.service.drainOne(bangkok(wallClock));
+
+        expect(h.dispatched).toEqual([String(member)]);
+      },
+    );
+
+    it('given a service (non-promotional) push at 22:00 > then it is never held', async () => {
+      const member = new Types.ObjectId();
+      const h = harness({
+        users: [member],
+        optedIn: [member],
+        campaign: { channels: ['push'], category: 'service' },
+      });
+
+      await h.service.drainOne(bangkok('2026-10-18T22:00:00'));
+
+      expect(h.dispatched).toEqual([String(member)]);
+      expect(h.deliveryModel.create).not.toHaveBeenCalled();
+    });
+
+    it('given a promotional inbox-only campaign at 22:00 > then it is not held, because nothing pushes', async () => {
+      process.env.CAMPAIGN_INBOX_ENABLED = '1';
+      const member = new Types.ObjectId();
+      const h = harness({
+        users: [member],
+        campaign: { channels: ['inbox'], category: 'promotional' },
+        promoConsent: [member],
+      });
+
+      await h.service.drainOne(bangkok('2026-10-18T22:00:00'));
+
+      expect(h.updates.deliver).toHaveBeenCalledTimes(1);
+    });
+
+    it('given a promotion that ends before quiet hours do > then its push is not deferred past the end, and not sent', async () => {
+      const member = new Types.ObjectId();
+      const h = harness({
+        users: [member],
+        optedIn: [member],
+        campaign: {
+          ...promoPush,
+          expires_at: bangkok('2026-10-18T23:30:00'),
+        },
+      });
+
+      await h.service.drainOne(bangkok('2026-10-18T22:00:00'));
+
+      expect(h.dispatched).toEqual([]);
+      expect(h.deliveryModel.create).not.toHaveBeenCalled();
+      // Not parked until 09:00: there is nothing left to wait for.
+      expect(h.outboxUpdates).not.toContainEqual(
+        expect.objectContaining({
+          $set: expect.objectContaining({
+            available_at: bangkok('2026-10-19T09:00:00'),
+          }),
+        }),
+      );
+    });
+
+    it('given a deferred promotion that is still running at 09:00 > then it is parked until then', async () => {
+      const member = new Types.ObjectId();
+      const h = harness({
+        users: [member],
+        optedIn: [member],
+        campaign: {
+          ...promoPush,
+          expires_at: bangkok('2026-10-19T18:00:00'),
+        },
+      });
+
+      await h.service.drainOne(bangkok('2026-10-18T22:00:00'));
+
+      expect(h.dispatched).toEqual([]);
+      expect(h.outboxUpdates[0]).toMatchObject({
+        $set: { available_at: bangkok('2026-10-19T09:00:00') },
+      });
+    });
+
+    it('given PROMO_QUIET_HOURS=22-7 > then 21:30 sends and 22:00 waits until 07:00', async () => {
+      process.env.PROMO_QUIET_HOURS = '22-7';
+      const member = new Types.ObjectId();
+      const early = harness({
+        users: [member],
+        optedIn: [member],
+        campaign: promoPush,
+      });
+      const late = harness({
+        users: [member],
+        optedIn: [member],
+        campaign: promoPush,
+      });
+
+      await early.service.drainOne(bangkok('2026-10-18T21:30:00'));
+      await late.service.drainOne(bangkok('2026-10-18T22:00:00'));
+
+      expect(early.dispatched).toEqual([String(member)]);
+      expect(late.dispatched).toEqual([]);
+      expect(late.outboxUpdates[0]).toMatchObject({
+        $set: { available_at: bangkok('2026-10-19T07:00:00') },
+      });
+    });
+  });
+
+  describe('daily cap', () => {
+    it("given a first promotional push today > then it takes the member's one slot and sends", async () => {
+      const member = new Types.ObjectId();
+      const h = harness({
+        users: [member],
+        optedIn: [member],
+        campaign: promoPush,
+      });
+
+      await h.service.drainOne(bangkok('2026-10-18T10:00:00'));
+
+      expect(h.dispatched).toEqual([String(member)]);
+      expect(h.deliveryModel.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          user_id: member,
+          idempotency_key: capKey('2026-10-18', member),
+        }),
+      );
+    });
+
+    it('given a second promotional campaign the same Bangkok day > then the member is skipped and the skip is recorded', async () => {
+      const capped = new Types.ObjectId();
+      const fresh = new Types.ObjectId();
+      const capSlots = new Set<string>();
+      const first = harness({
+        users: [capped],
+        optedIn: [capped],
+        campaign: promoPush,
+        capSlots,
+      });
+      const second = harness({
+        users: [capped, fresh],
+        optedIn: [capped, fresh],
+        campaign: promoPush,
+        capSlots,
+      });
+
+      await first.service.drainOne(bangkok('2026-10-18T10:00:00'));
+      await second.service.drainOne(bangkok('2026-10-18T19:00:00'));
+
+      expect(first.dispatched).toEqual([String(capped)]);
+      expect(second.dispatched).toEqual([String(fresh)]);
+      // Skipped, not deferred: claimed so it is never retried, and marked so an
+      // operator can count it.
+      expect(second.recipientModel.updateOne).toHaveBeenCalledWith(
+        { campaign_id: CAMPAIGN_ID, user_id: capped },
+        {
+          $set: {
+            dispatch_status: 'skipped_daily_cap',
+            push_status: 'skipped_daily_cap',
+          },
+        },
+      );
+    });
+
+    it("given yesterday's slot is taken > then a new Bangkok day allows one again", async () => {
+      const member = new Types.ObjectId();
+      const h = harness({
+        users: [member],
+        optedIn: [member],
+        campaign: promoPush,
+        capSlots: new Set([capKey('2026-10-18', member)]),
+      });
+
+      await h.service.drainOne(bangkok('2026-10-19T09:00:00'));
+
+      expect(h.dispatched).toEqual([String(member)]);
+    });
+
+    it('given PROMO_PUSH_DAILY_CAP=2 > then a second push the same day still sends and a third does not', async () => {
+      process.env.PROMO_PUSH_DAILY_CAP = '2';
+      const member = new Types.ObjectId();
+      const capSlots = new Set<string>();
+      const run = async () => {
+        const h = harness({
+          users: [member],
+          optedIn: [member],
+          campaign: promoPush,
+          capSlots,
+        });
+        await h.service.drainOne(bangkok('2026-10-18T12:00:00'));
+        return h.dispatched.length;
+      };
+
+      expect(await run()).toBe(1);
+      expect(await run()).toBe(1);
+      expect(await run()).toBe(0);
+    });
+
+    it('given PROMO_PUSH_DAILY_CAP=0 > then no promotional push sends and the skip is recorded', async () => {
+      process.env.PROMO_PUSH_DAILY_CAP = '0';
+      const member = new Types.ObjectId();
+      const h = harness({
+        users: [member],
+        optedIn: [member],
+        campaign: promoPush,
+      });
+
+      await h.service.drainOne(bangkok('2026-10-18T12:00:00'));
+
+      expect(h.dispatched).toEqual([]);
+      expect(h.recipientModel.updateOne).toHaveBeenCalledWith(
+        expect.anything(),
+        {
+          $set: expect.objectContaining({ push_status: 'skipped_daily_cap' }),
+        },
+      );
+    });
+
+    it('given a capped member on an inbox + push campaign > then the feed item still lands and only the push is skipped', async () => {
+      process.env.CAMPAIGN_INBOX_ENABLED = '1';
+      const member = new Types.ObjectId();
+      const h = harness({
+        users: [member],
+        optedIn: [member],
+        promoConsent: [member],
+        campaign: { channels: ['inbox', 'push'], category: 'promotional' },
+        capSlots: new Set([capKey('2026-10-18', member)]),
+      });
+
+      await h.service.drainOne(bangkok('2026-10-18T12:00:00'));
+
+      expect(h.dispatched).toEqual([]);
+      expect(h.updates.deliver).toHaveBeenCalledWith(CAMPAIGN_ID, [member]);
+      expect(h.recipientModel.updateOne).toHaveBeenCalledWith(
+        { campaign_id: CAMPAIGN_ID, user_id: member },
+        {
+          $set: { dispatch_status: 'in_app', push_status: 'skipped_daily_cap' },
+        },
+      );
+    });
+
+    it('given the push reached no device > then the slot is handed back, because nothing was sent', async () => {
+      const member = new Types.ObjectId();
+      const h = harness({
+        users: [member],
+        optedIn: [member],
+        campaign: promoPush,
+        pushStatus: 'skipped_no_devices',
+      });
+
+      await h.service.drainOne(bangkok('2026-10-18T12:00:00'));
+
+      expect(h.deliveryModel.deleteOne).toHaveBeenCalledWith({
+        idempotency_key: capKey('2026-10-18', member),
+      });
+      expect(h.capSlots.size).toBe(0);
+    });
+
+    it('given the push was attempted and failed > then the slot is kept, because a retry may still deliver it', async () => {
+      const member = new Types.ObjectId();
+      const h = harness({
+        users: [member],
+        optedIn: [member],
+        campaign: promoPush,
+        pushStatus: 'failed',
+      });
+
+      await h.service.drainOne(bangkok('2026-10-18T12:00:00'));
+
+      expect(h.deliveryModel.deleteOne).not.toHaveBeenCalled();
+      expect(h.capSlots.has(capKey('2026-10-18', member))).toBe(true);
+    });
+
+    it('given a recipient another attempt already claimed > then no cap slot is spent on it', async () => {
+      const member = new Types.ObjectId();
+      const h = harness({
+        users: [member],
+        optedIn: [member],
+        campaign: promoPush,
+        alreadyClaimed: new Set([String(member)]),
+      });
+
+      await h.service.drainOne(bangkok('2026-10-18T12:00:00'));
+
+      expect(h.deliveryModel.create).not.toHaveBeenCalled();
+    });
+
+    it('given a service push > then the cap never applies', async () => {
+      const member = new Types.ObjectId();
+      const h = harness({
+        users: [member],
+        optedIn: [member],
+        campaign: { channels: ['push'], category: 'service' },
+        capSlots: new Set([capKey('2026-10-18', member)]),
+      });
+
+      await h.service.drainOne(bangkok('2026-10-18T12:00:00'));
+
+      expect(h.dispatched).toEqual([String(member)]);
+    });
   });
 });

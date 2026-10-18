@@ -22,4 +22,13 @@ export class UpdateNotificationPreferencesDto {
   @IsOptional()
   @IsBoolean()
   push?: boolean;
+
+  /**
+   * Promotional "GoGoCash updates" consent, stored as
+   * `marketing_in_app_enabled`. Service updates do not depend on it; only
+   * promotional campaigns do.
+   */
+  @IsOptional()
+  @IsBoolean()
+  marketingInApp?: boolean;
 }

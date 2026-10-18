@@ -21,9 +21,10 @@ export class NotificationPreference {
   email_enabled: boolean;
 
   /**
-   * Stored so the member's choice survives the LINE transport landing, but no
-   * sender reads it yet — the LINE channel has no transport (still "coming
-   * soon" in the app).
+   * LINE opt-in for transactional notifications. Writable, and read by the
+   * sender, only while `LINE_NOTIFY_ENABLED` is on; otherwise the app shows
+   * LINE as "coming soon" and nothing reads it. Turning it on also needs a
+   * linked `User.id_line`.
    */
   @Prop({ type: Boolean, required: true, default: false })
   line_enabled: boolean;
@@ -42,6 +43,23 @@ export class NotificationPreference {
    */
   @Prop({ type: Boolean, required: true, default: false })
   push_enabled: boolean;
+
+  /**
+   * Promotional "GoGoCash updates" consent. Off unless the member turned it on.
+   *
+   * The campaign drain and the send preview already read this exact field, so
+   * declaring it here changes nothing they see; it only gives the member a way
+   * to write it (PATCH `marketingInApp`).
+   *
+   * Deliberately NO stored default, unlike the channel toggles above. The
+   * preference upsert runs with `setDefaultsOnInsert`, so a `default: false`
+   * would be written into every row a push or email toggle creates, and
+   * `PROMO_UPDATES_CONSENT_MODE=opt_out` reads a stored `false` as "this member
+   * said no". A member who never answered must stay absent. Every read is
+   * `=== true`, so absent still reports as off (the effective default is false).
+   */
+  @Prop({ type: Boolean, required: false })
+  marketing_in_app_enabled?: boolean;
 }
 
 export const NotificationPreferenceSchema = SchemaFactory.createForClass(

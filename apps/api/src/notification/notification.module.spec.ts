@@ -112,6 +112,8 @@ describe('NotificationModule wiring', () => {
     ['InvolveModule (cashback.tracked)', InvolveModule],
     ['QuestTaskEngineModule (quest.points_earned)', QuestTaskEngineModule],
     ['AuthModule (security.new_sign_in)', AuthModule],
+    // AdminService (bank-transfer approval) injects it optionally too.
+    ['AdminModule (withdrawal.approved)', AdminModule],
   ])(
     '%s optionally injects NotificationService, so it must import NotificationModule',
     (_name, mod) => {

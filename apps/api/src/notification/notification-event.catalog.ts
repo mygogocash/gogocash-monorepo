@@ -13,12 +13,19 @@
 import { renderNotificationCopy } from './notification-copy.catalog';
 
 /**
- * Delivery channels. Only `email` has a transport today.
+ * Delivery channels.
  *
- * `line` remains declared-but-not-delivering. Push is listed only on the six
- * transactional triggers already firing in production; listing it is still not
- * authority to send. The member preference, server kill switch, device
- * registry, and fail-closed internal/market rollout gate all have to agree.
+ * Push is listed only on the transactional triggers already firing in
+ * production; listing it is still not authority to send. The member
+ * preference, server kill switch, device registry, and fail-closed
+ * internal/market rollout gate all have to agree.
+ *
+ * `line` is listed on every event, because every event here is transactional
+ * (the member's own money, rewards and account security) and LINE may carry
+ * exactly those. Listing it is not authority to send either: `LINE_NOTIFY_ENABLED`
+ * (off by default), the Messaging API token, a linked `User.id_line` and the
+ * member's `line_enabled` opt-in all have to agree. Promotional and campaign
+ * messages never reach LINE; they are not catalog events.
  */
 export type NotificationChannel = 'email' | 'line' | 'push';
 
@@ -85,84 +92,88 @@ export interface NotificationEventDefinition {
   readonly label: string;
 }
 
-const EMAIL_ONLY: readonly NotificationChannel[] = ['email'];
-const EMAIL_AND_PUSH: readonly NotificationChannel[] = ['email', 'push'];
+const EMAIL_AND_LINE: readonly NotificationChannel[] = ['email', 'line'];
+const EMAIL_PUSH_AND_LINE: readonly NotificationChannel[] = [
+  'email',
+  'push',
+  'line',
+];
 
 const definitions: Record<NotificationEventKey, NotificationEventDefinition> = {
   'cashback.tracked': {
     key: 'cashback.tracked',
     category: 'money',
-    channels: EMAIL_ONLY,
+    channels: EMAIL_AND_LINE,
     alwaysSend: false,
     label: 'Cashback tracked',
   },
   'cashback.confirmed': {
     key: 'cashback.confirmed',
     category: 'money',
-    channels: EMAIL_AND_PUSH,
+    channels: EMAIL_PUSH_AND_LINE,
     alwaysSend: false,
     label: 'Cashback confirmed',
   },
   'withdrawal.requested': {
     key: 'withdrawal.requested',
     category: 'money',
-    channels: EMAIL_ONLY,
+    channels: EMAIL_AND_LINE,
     alwaysSend: false,
     label: 'Withdrawal requested',
   },
   'withdrawal.approved': {
     key: 'withdrawal.approved',
     category: 'money',
-    channels: EMAIL_AND_PUSH,
+    channels: EMAIL_PUSH_AND_LINE,
     alwaysSend: false,
     label: 'Withdrawal approved',
   },
   'withdrawal.paid': {
     key: 'withdrawal.paid',
     category: 'money',
-    channels: EMAIL_AND_PUSH,
+    channels: EMAIL_PUSH_AND_LINE,
     alwaysSend: false,
     label: 'Withdrawal paid',
   },
   'withdrawal.rejected': {
     key: 'withdrawal.rejected',
     category: 'money',
-    channels: EMAIL_AND_PUSH,
+    channels: EMAIL_PUSH_AND_LINE,
     alwaysSend: false,
     label: 'Withdrawal rejected',
   },
   'quest.points_earned': {
     key: 'quest.points_earned',
     category: 'rewards',
-    channels: EMAIL_AND_PUSH,
+    channels: EMAIL_PUSH_AND_LINE,
     alwaysSend: false,
     label: 'Quest points earned',
   },
   'referral.friend_joined': {
     key: 'referral.friend_joined',
     category: 'rewards',
-    channels: EMAIL_AND_PUSH,
+    channels: EMAIL_PUSH_AND_LINE,
     alwaysSend: false,
     label: 'Invited friend joined',
   },
   'referral.bonus_credited': {
     key: 'referral.bonus_credited',
     category: 'rewards',
-    channels: EMAIL_AND_PUSH,
+    channels: EMAIL_PUSH_AND_LINE,
     alwaysSend: false,
     label: 'Referral bonus credited',
   },
   'security.email_changed': {
     key: 'security.email_changed',
     category: 'security',
-    channels: EMAIL_ONLY,
+    channels: EMAIL_AND_LINE,
     alwaysSend: true,
     label: 'Account email changed',
   },
   'security.new_sign_in': {
     key: 'security.new_sign_in',
     category: 'security',
-    channels: EMAIL_ONLY,
+    channels: EMAIL_AND_LINE,
     alwaysSend: true,
     label: 'New sign-in',
   },

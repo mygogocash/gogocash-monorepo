@@ -1,6 +1,11 @@
+import { resolveNotificationActivityPath } from '@gogocash/contracts';
 import { Types } from 'mongoose';
 
-import { NOTIFICATION_EVENT_CATALOG } from './notification-event.catalog';
+import {
+  NOTIFICATION_EVENT_CATALOG,
+  NOTIFICATION_EVENT_KEYS,
+  type NotificationEventKey,
+} from './notification-event.catalog';
 import { NotificationService } from './notification.service';
 import type {
   PushDispatchSummary,
@@ -225,11 +230,75 @@ describe('NotificationService push channel', () => {
     const th = render('th');
     const en = render('en');
 
-    expect(th).toEqual({ title: expect.any(String), body: expect.any(String) });
+    expect(th).toEqual({
+      title: expect.any(String),
+      body: expect.any(String),
+      path: '/wallet',
+    });
     // Proof the locale reaches the renderer rather than being ignored.
     expect(th.title).not.toBe(en.title);
     // Push copy is the short form; the email sign-off must not leak into it.
     expect(`${th.title}${th.body}`).not.toMatch(/GoGoCash Team/i);
+  });
+
+  describe('tap path', () => {
+    const originals = new Map<NotificationEventKey, unknown>();
+
+    function withPushOn(key: NotificationEventKey): void {
+      const catalog = NOTIFICATION_EVENT_CATALOG as unknown as Record<
+        string,
+        { channels: readonly string[] }
+      >;
+      originals.set(key, catalog[key]);
+      const entry = catalog[key];
+      catalog[key] = {
+        ...entry,
+        channels: entry.channels.includes('push')
+          ? entry.channels
+          : [...entry.channels, 'push'],
+      };
+    }
+
+    afterEach(() => {
+      const catalog = NOTIFICATION_EVENT_CATALOG as unknown as Record<
+        string,
+        unknown
+      >;
+      for (const [key, entry] of originals) catalog[key] = entry;
+      originals.clear();
+    });
+
+    // Every key, not only the ones that list push today: when an event gains
+    // the push channel later, its tap must already land where its Activity row
+    // does, without anyone remembering to add a path.
+    it.each(NOTIFICATION_EVENT_KEYS.map((key) => [key]))(
+      'given %s > then the push opens the same page as its Activity row',
+      async (key) => {
+        withPushOn(key);
+        const h = buildHarness();
+
+        await h.service.dispatch({ ...input, event: key });
+
+        const render = h.dispatchToUser.mock.calls[0][0].payload;
+        for (const locale of ['en', 'th', 'vi'] as const) {
+          const payload = render(locale);
+          expect(payload.path).toBe(resolveNotificationActivityPath(key));
+          // The app navigates `data.path` with router.push, which needs exactly
+          // one leading slash: never protocol-relative, never a URL.
+          expect(payload.path).toMatch(/^\/(?!\/)/);
+        }
+      },
+    );
+
+    it('given a security event > then the tap opens Account Settings, not the wallet', async () => {
+      withPushOn('security.new_sign_in');
+      const h = buildHarness();
+
+      await h.service.dispatch({ ...input, event: 'security.new_sign_in' });
+
+      const render = h.dispatchToUser.mock.calls[0][0].payload;
+      expect(render('en').path).toBe('/language');
+    });
   });
 
   it('given the kill switch is off > then it never claims the occurrence', async () => {
