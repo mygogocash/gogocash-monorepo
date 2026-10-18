@@ -19,19 +19,21 @@ import { GuideGradientFill } from "./GuideGradient";
 import { GText } from "./GuideText";
 import { GuidePopIn } from "./GuideMotion";
 import { guidePop } from "./guideSegmentedModel";
-import { GUIDE, GUIDE_BAND_STOPS, GUIDE_ROUND, GUIDE_SHADOW } from "./guideTokens";
+import { GUIDE_BAND_STOPS, GUIDE_ON_BAND, GUIDE_ROUND, GUIDE_SHADOW } from "./guideTokens";
 import { useSlidingThumb } from "./useSlidingThumb";
+import { useGuide } from "./useGuide";
 
 /**
  * Page top · money (guide 5): Green tint band, the page's own header row, and
  * the money card hanging 96 into the white page below (Profile, Wallet).
  */
 export function GuideTintTop({ card, header }: { card: ReactNode; header: ReactNode }) {
+  const g = useGuide();
   // The band runs under the status bar; its header starts below it.
   const insets = useSafeAreaInsets();
   return (
     <View>
-      <View style={{ backgroundColor: GUIDE.tint, gap: 20, paddingHorizontal: 16, paddingTop: insets.top + 16 }}>
+      <View style={{ backgroundColor: g.tint, gap: 20, paddingHorizontal: 16, paddingTop: insets.top + 16 }}>
         {header}
         <View style={{ marginBottom: -96 }}>{card}</View>
       </View>
@@ -56,30 +58,31 @@ export function GuideMoneyCard({
   subLabel: string;
   subValue: string;
 }) {
+  const g = useGuide();
   return (
     <View style={{ backgroundColor: GUIDE_BAND_STOPS[1][1], borderRadius: 20, gap: 32, overflow: "hidden", padding: 20 }} testID="guide-money-card">
       <GuideGradientFill stops={GUIDE_BAND_STOPS} />
       <View style={{ borderColor: "rgba(255, 255, 255, 0.18)", borderRadius: GUIDE_ROUND, borderWidth: 2, height: 180, position: "absolute", right: -40, top: -30, width: 180 }} />
       <View style={{ borderColor: "rgba(255, 255, 255, 0.12)", borderRadius: GUIDE_ROUND, borderWidth: 2, height: 220, position: "absolute", right: 30, top: 40, width: 220 }} />
       <View>
-        <GText bold color={GUIDE.white} size={16}>
+        <GText bold color={g.white} size={16}>
           {label}
         </GText>
         <View style={{ alignItems: "baseline", flexDirection: "row", gap: 8 }}>
-          <GText bold color={GUIDE.white} size={28} testID="guide-money-amount">
+          <GText bold color={g.white} size={28} testID="guide-money-amount">
             {amount}
           </GText>
-          <GText bold color={GUIDE.white} size={14}>
+          <GText bold color={g.white} size={14}>
             {currency}
           </GText>
         </View>
       </View>
       <View style={{ alignItems: "flex-end", flexDirection: "row", justifyContent: "space-between" }}>
         <View>
-          <GText color={GUIDE.onBandWords} size={14}>
+          <GText color={g.onBandWords} size={14}>
             {subLabel}
           </GText>
-          <GText bold color={GUIDE.white} size={16}>
+          <GText bold color={g.white} size={16}>
             {subValue}
           </GText>
         </View>
@@ -98,9 +101,11 @@ const AnimatedGText = Animated.createAnimatedComponent(GText);
  * pill measures that. Reduce Motion sets the colour at once.
  */
 function SegmentLabel({ band, label, on }: { band: boolean; label: string; on: boolean }) {
+  const g = useGuide();
   const reducedMotion = useReducedMotion();
-  const idle = band ? GUIDE.white : GUIDE.ink2;
-  const picked = band ? GUIDE.greenText : GUIDE.ink;
+  const idle = band ? g.white : g.ink2;
+  // On the band the pill stays white, so its word keeps the day's deep green.
+  const picked = band ? GUIDE_ON_BAND.greenText : g.ink;
   const shown = useSharedValue(on ? 1 : 0);
   useEffect(() => {
     shown.value = reducedMotion ? (on ? 1 : 0) : withTiming(on ? 1 : 0, timingConfig(motion.duration.base, "out"));
@@ -145,19 +150,20 @@ export function GuideSegmented<T extends string>({
   tone?: "white" | "onBand";
   value: T;
 }) {
+  const g = useGuide();
   const band = tone === "onBand";
   const thumb = useSlidingThumb(value);
 
   return (
     <View
       accessibilityRole="tablist"
-      style={{ backgroundColor: band ? GUIDE.onBandSoft : GUIDE.surface, borderRadius: GUIDE_ROUND, flexDirection: "row", padding: 3 }}
+      style={{ backgroundColor: band ? g.onBandSoft : g.surface, borderRadius: GUIDE_ROUND, flexDirection: "row", padding: 3 }}
     >
       <Animated.View
         aria-hidden
         importantForAccessibility="no-hide-descendants"
         style={[
-          { backgroundColor: GUIDE.white, borderRadius: GUIDE_ROUND, bottom: 3, left: 0, pointerEvents: "none", position: "absolute", top: 3 },
+          { backgroundColor: band ? GUIDE_ON_BAND.white : g.raised, borderRadius: GUIDE_ROUND, bottom: 3, left: 0, pointerEvents: "none", position: "absolute", top: 3 },
           band ? null : GUIDE_SHADOW.lift,
           thumb.style,
         ]}
@@ -190,7 +196,7 @@ export function GuideSegmented<T extends string>({
               // equal third clipped "How to earn points" onto a hidden second line.
               { borderRadius: GUIDE_ROUND, flexBasis: "auto", flexGrow: 1, flexShrink: 1, height: 36 },
               // The pill takes over once it knows where this tab is.
-              on && !thumb.measured ? [{ backgroundColor: GUIDE.white }, band ? null : GUIDE_SHADOW.lift] : null,
+              on && !thumb.measured ? [{ backgroundColor: band ? GUIDE_ON_BAND.white : g.raised }, band ? null : GUIDE_SHADOW.lift] : null,
             ]}
           >
             <SegmentLabel band={band} label={option.label} on={on} />
@@ -203,23 +209,24 @@ export function GuideSegmented<T extends string>({
 
 /** Search (guide 4 and 7): 44, Line edge, full round, 20 icon; typing shows Ink words and a clear button. */
 export function GuideSearch({ onChange, placeholder, value }: { onChange: (value: string) => void; placeholder: string; value: string }) {
+  const g = useGuide();
   const tc = useCopy();
   return (
     <View
-      style={{ alignItems: "center", borderColor: GUIDE.line, borderRadius: GUIDE_ROUND, borderWidth: 1, flexDirection: "row", gap: 8, height: 44, paddingHorizontal: 16 }}
+      style={{ alignItems: "center", borderColor: g.line, borderRadius: GUIDE_ROUND, borderWidth: 1, flexDirection: "row", gap: 8, height: 44, paddingHorizontal: 16 }}
     >
-      <Search color={GUIDE.ink3} size={20} />
+      <Search color={g.ink3} size={20} />
       <TextInput
         accessibilityLabel={placeholder}
         onChangeText={onChange}
         placeholder={placeholder}
-        placeholderTextColor={GUIDE.ink3}
-        style={{ color: GUIDE.ink, flex: 1, fontSize: 14, lineHeight: 20, minWidth: 0, outlineStyle: "none", paddingVertical: 0 } as never}
+        placeholderTextColor={g.ink3}
+        style={{ color: g.ink, flex: 1, fontSize: 14, lineHeight: 20, minWidth: 0, outlineStyle: "none", paddingVertical: 0 } as never}
         value={value}
       />
       {value ? (
         <Pressable accessibilityLabel={tc("Clear search")} accessibilityRole="button" hitSlop={12} onPress={() => onChange("")}>
-          <XCircle color={GUIDE.ink3} size={20} />
+          <XCircle color={g.ink3} size={20} />
         </Pressable>
       ) : null}
     </View>
@@ -228,6 +235,7 @@ export function GuideSearch({ onChange, placeholder, value }: { onChange: (value
 
 /** Month pill (guide 4): 36, Line edge, 16 icon + 14 Bold words + 16 arrow. */
 export function GuidePill({ icon: Icon, label, onPress }: { icon: IconComponent; label: string; onPress: () => void }) {
+  const g = useGuide();
   return (
     <View style={{ flexDirection: "row" }}>
       <Pressable
@@ -236,8 +244,8 @@ export function GuidePill({ icon: Icon, label, onPress }: { icon: IconComponent;
         onPress={onPress}
         style={({ pressed }) => ({
           alignItems: "center",
-          backgroundColor: pressed ? GUIDE.surface : "transparent",
-          borderColor: GUIDE.line,
+          backgroundColor: pressed ? g.surface : "transparent",
+          borderColor: g.line,
           borderRadius: GUIDE_ROUND,
           borderWidth: 1,
           flexDirection: "row",
@@ -246,11 +254,11 @@ export function GuidePill({ icon: Icon, label, onPress }: { icon: IconComponent;
           paddingHorizontal: 12,
         })}
       >
-        <Icon color={GUIDE.ink} size={16} />
+        <Icon color={g.ink} size={16} />
         <GText bold size={14}>
           {label}
         </GText>
-        <ChevronDown color={GUIDE.ink2} size={16} />
+        <ChevronDown color={g.ink2} size={16} />
       </Pressable>
     </View>
   );
@@ -278,6 +286,7 @@ export function useGuideCopiedFlag(): [boolean, () => void] {
  * A copy ticks once (valueCopied) and the check pops in (owner ask, 2026-10-18).
  */
 export function GuideCopyPill({ value }: { value: string }) {
+  const g = useGuide();
   const tc = useCopy();
   const reducedMotion = useReducedMotion();
   const [copied, flagCopied] = useGuideCopiedFlag();
@@ -294,13 +303,13 @@ export function GuideCopyPill({ value }: { value: string }) {
           flagCopied();
         });
       }}
-      style={{ alignItems: "center", backgroundColor: GUIDE.tint, borderRadius: GUIDE_ROUND, flexDirection: "row", gap: 4, height: 28, paddingHorizontal: 12 }}
+      style={{ alignItems: "center", backgroundColor: g.tint, borderRadius: GUIDE_ROUND, flexDirection: "row", gap: 4, height: 28, paddingHorizontal: 12 }}
     >
       {/* Keyed by the state: the check mounts fresh, so it pops as it appears. */}
       <GuidePopIn from={0.6} key={copied ? "copied" : "copy"} pop={guidePop({ now: copied, reducedMotion, was: false })} testID="guide-copy-icon">
-        <Icon color={GUIDE.green} size={16} />
+        <Icon color={g.green} size={16} />
       </GuidePopIn>
-      <GText bold color={GUIDE.green} size={12}>
+      <GText bold color={g.green} size={12}>
         {copied ? tc("Copied") : tc("Copy")}
       </GText>
     </Pressable>

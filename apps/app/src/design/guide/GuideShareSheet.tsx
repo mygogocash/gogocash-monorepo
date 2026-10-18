@@ -19,7 +19,8 @@ import {
   type GuideShareChannel,
 } from "./guideShareModel";
 import { GText } from "./GuideText";
-import { GUIDE, GUIDE_ROUND } from "./guideTokens";
+import { GUIDE_ROUND } from "./guideTokens";
+import { useGuide } from "./useGuide";
 
 /** The link as the member reads it: no "https://". */
 function readableLink(url: string): string {
@@ -101,14 +102,15 @@ export function GuideShareChannelRow({
   children?: ReactNode;
   onSend(channel: GuideShareChannel): void;
 }) {
+  const g = useGuide();
   const tc = useCopy();
   const tiles: Record<GuideShareChannel, { label: string; name: string; tile: ReactNode }> = {
     line: {
       label: tc(COPY.toLine),
       name: "LINE",
       tile: (
-        <View style={{ alignItems: "center", backgroundColor: GUIDE.lineBrand, borderRadius: 16, height: 56, justifyContent: "center", width: 56 }}>
-          <GText bold color={GUIDE.white} size={12}>
+        <View style={{ alignItems: "center", backgroundColor: g.lineBrand, borderRadius: 16, height: 56, justifyContent: "center", width: 56 }}>
+          <GText bold color={g.white} size={12}>
             LINE
           </GText>
         </View>
@@ -118,8 +120,8 @@ export function GuideShareChannelRow({
       label: tc(COPY.toMessenger),
       name: "Messenger",
       tile: (
-        <View style={[GUIDE_SHARE_ROUND_TILE, { backgroundColor: GUIDE.messengerBrand }]}>
-          <MessengerLogo color={GUIDE.white} size={28} weight="fill" />
+        <View style={[GUIDE_SHARE_ROUND_TILE, { backgroundColor: g.messengerBrand }]}>
+          <MessengerLogo color={g.white} size={28} weight="fill" />
         </View>
       ),
     },
@@ -127,8 +129,8 @@ export function GuideShareChannelRow({
       label: tc(COPY.toFacebook),
       name: "Facebook",
       tile: (
-        <View style={[GUIDE_SHARE_ROUND_TILE, { backgroundColor: GUIDE.facebookBrand }]}>
-          <FacebookLogo color={GUIDE.white} size={30} weight="fill" />
+        <View style={[GUIDE_SHARE_ROUND_TILE, { backgroundColor: g.facebookBrand }]}>
+          <FacebookLogo color={g.white} size={30} weight="fill" />
         </View>
       ),
     },
@@ -136,8 +138,8 @@ export function GuideShareChannelRow({
       label: tc(COPY.copyLink),
       name: tc(COPY.copyLink),
       tile: (
-        <View style={[GUIDE_SHARE_ROUND_TILE, { backgroundColor: GUIDE.tint }]}>
-          <Link color={GUIDE.green} size={24} />
+        <View style={[GUIDE_SHARE_ROUND_TILE, { backgroundColor: g.tint }]}>
+          <Link color={g.green} size={24} />
         </View>
       ),
     },
@@ -145,8 +147,8 @@ export function GuideShareChannelRow({
       label: tc(COPY.moreApps),
       name: tc(COPY.more),
       tile: (
-        <View style={[GUIDE_SHARE_ROUND_TILE, { backgroundColor: GUIDE.tint }]}>
-          <DotsThree color={GUIDE.green} size={24} weight="bold" />
+        <View style={[GUIDE_SHARE_ROUND_TILE, { backgroundColor: g.tint }]}>
+          <DotsThree color={g.green} size={24} weight="bold" />
         </View>
       ),
     },
@@ -163,17 +165,18 @@ export function GuideShareChannelRow({
 
 /** "Your friend gets this message": the words, then the readable link in bold green. */
 export function GuideSharePreview({ children, message, url }: { children?: ReactNode; message: string; url: string | null }) {
+  const g = useGuide();
   const tc = useCopy();
   return (
     <View style={{ gap: 6 }}>
-      <GText color={GUIDE.ink3} size={12}>
+      <GText color={g.ink3} size={12}>
         {tc(COPY.friendSees)}
       </GText>
-      <View style={{ backgroundColor: GUIDE.surface, borderRadius: 16, gap: 8, padding: 14 }}>
+      <View style={{ backgroundColor: g.surface, borderRadius: 16, gap: 8, padding: 14 }}>
         {children}
         <GText size={14}>{message}</GText>
         {url ? (
-          <GText bold color={GUIDE.greenText} numberOfLines={1} size={14}>
+          <GText bold color={g.greenText} numberOfLines={1} size={14}>
             {readableLink(url)}
           </GText>
         ) : null}
@@ -184,13 +187,14 @@ export function GuideSharePreview({ children, message, url }: { children?: React
 
 /** A reward the caller knows is true for this member right now, on a Tint strip with a coin. */
 export function GuideShareReward({ line }: { line: string }) {
+  const g = useGuide();
   return (
     <View
-      style={{ alignItems: "center", backgroundColor: GUIDE.tint, borderRadius: 12, flexDirection: "row", gap: 8, paddingHorizontal: 12, paddingVertical: 10 }}
+      style={{ alignItems: "center", backgroundColor: g.tint, borderRadius: 12, flexDirection: "row", gap: 8, paddingHorizontal: 12, paddingVertical: 10 }}
       testID="guide-share-reward"
     >
-      <CoinVertical color={GUIDE.gold} size={18} weight="fill" />
-      <GText bold color={GUIDE.greenText} size={14} style={{ flex: 1 }}>
+      <CoinVertical color={g.gold} size={18} weight="fill" />
+      <GText bold color={g.greenText} size={14} style={{ flex: 1 }}>
         {line}
       </GText>
     </View>
@@ -199,14 +203,15 @@ export function GuideShareReward({ line }: { line: string }) {
 
 /** "Copied" in an Ink pill at the foot of the sheet. */
 export function GuideShareCopiedPill() {
+  const g = useGuide();
   const tc = useCopy();
   const insets = useSafeAreaInsets();
   return (
     <View
       accessibilityLiveRegion="polite"
-      style={{ backgroundColor: GUIDE.ink, borderRadius: 12, bottom: 32 + insets.bottom, left: 16, paddingHorizontal: 16, paddingVertical: 14, position: "absolute", right: 16 }}
+      style={{ backgroundColor: g.ink, borderRadius: 12, bottom: 32 + insets.bottom, left: 16, paddingHorizontal: 16, paddingVertical: 14, position: "absolute", right: 16 }}
     >
-      <GText color={GUIDE.white} size={14}>
+      <GText color={g.white} size={14}>
         {tc(COPY.copied)}
       </GText>
     </View>

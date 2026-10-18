@@ -5,7 +5,8 @@ import { ChevronRight, ShoppingCartSimple, type IconComponent } from "@mobile/th
 
 import { GuideGradientFill } from "./GuideGradient";
 import { GText } from "./GuideText";
-import { GUIDE, guideButtonIcon, guideButtonWords, GUIDE_ROUND, GUIDE_SHADOW, GUIDE_SHOP_BUTTON_STOPS } from "./guideTokens";
+import { guideButtonIcon, guideButtonWords, GUIDE_ON_BAND, GUIDE_ROUND, GUIDE_SHADOW, GUIDE_SHOP_BUTTON_STOPS } from "./guideTokens";
+import { useGuide } from "./useGuide";
 
 /** Smaller visible controls keep a 44 touch area (pick 1): the slop makes up the difference. */
 function touchSlop(height: number) {
@@ -44,11 +45,12 @@ export function GuideButton({
   style?: StyleProp<ViewStyle>;
   testID?: string;
 }) {
+  const g = useGuide();
   const blocked = disabled || loading;
   const height = kind === "bandSmall" ? 40 : 52;
   // Band buttons: words beside an icon take its green (owner, 2026-10-15); with no icon they stay
   // the link green, readable on white (the Withdraw coupon Apply sits on a white card).
-  const bandWords = Icon ? GUIDE.green : GUIDE.greenText;
+  const bandWords = Icon ? GUIDE_ON_BAND.green : GUIDE_ON_BAND.greenText;
   return (
     <Pressable
       accessibilityLabel={accessibilityLabel ?? label}
@@ -66,13 +68,14 @@ export function GuideButton({
           height,
           justifyContent: "center",
         },
-        kind === "main" && { backgroundColor: disabled ? GUIDE.surface : pressed ? GUIDE.greenPressed : GUIDE.button },
+        kind === "main" && { backgroundColor: disabled ? g.surface : pressed ? g.greenPressed : g.button },
         kind === "outline" && {
-          backgroundColor: pressed ? GUIDE.surface : GUIDE.white,
-          borderColor: GUIDE.line,
+          backgroundColor: pressed ? g.surface : g.card,
+          borderColor: g.line,
           borderWidth: 1,
         },
-        (kind === "bandBig" || kind === "bandSmall") && { backgroundColor: pressed ? GUIDE.surface : GUIDE.white },
+        // Band buttons are white pills by day and night (the band does not change).
+        (kind === "bandBig" || kind === "bandSmall") && { backgroundColor: pressed ? GUIDE_ON_BAND.surface : GUIDE_ON_BAND.white },
         kind === "bandBig" && GUIDE_SHADOW.button,
         kind === "bandSmall" && { flexShrink: 0, paddingHorizontal: 16 },
         style,
@@ -80,31 +83,31 @@ export function GuideButton({
       testID={testID}
     >
       {loading ? (
-        <ActivityIndicator color={kind === "main" ? GUIDE.white : kind === "outline" ? GUIDE.ink : bandWords} size="small" testID={testID ? `${testID}-spinner` : undefined} />
+        <ActivityIndicator color={kind === "main" ? g.white : kind === "outline" ? g.ink : bandWords} size="small" testID={testID ? `${testID}-spinner` : undefined} />
       ) : (
         <>
           {Icon && kind === "main" ? (
             <View style={disabled ? undefined : guideButtonIcon()} testID={testID ? `${testID}-icon` : undefined}>
-              <Icon color={GUIDE.white} size={20} />
+              <Icon color={g.white} size={20} />
             </View>
           ) : Icon ? (
             // An icon and its words are always one colour (owner, 2026-10-15).
-            <Icon color={kind === "outline" ? GUIDE.ink : GUIDE.green} size={20} />
+            <Icon color={kind === "outline" ? g.ink : bandWords} size={20} />
           ) : null}
           <GText
             bold
-            color={kind === "main" ? (disabled ? GUIDE.ink3 : GUIDE.white) : kind === "outline" ? GUIDE.ink : bandWords}
+            color={kind === "main" ? (disabled ? g.ink3 : g.white) : kind === "outline" ? g.ink : bandWords}
             size={kind === "outline" || kind === "bandSmall" ? 14 : 16}
             style={kind === "main" && !disabled ? guideButtonWords() : undefined}
           >
             {label}
           </GText>
           {count ? (
-            <GText color={GUIDE.ink2} size={14}>
+            <GText color={g.ink2} size={14}>
               {count}
             </GText>
           ) : null}
-          {kind === "outline" ? <ChevronRight color={GUIDE.ink2} size={16} /> : null}
+          {kind === "outline" ? <ChevronRight color={g.ink2} size={16} /> : null}
         </>
       )}
     </Pressable>
@@ -127,6 +130,7 @@ export function GuideRoundButton({
   testID?: string;
   tone?: "surface" | "white" | "onBand";
 }) {
+  const g = useGuide();
   return (
     <Pressable
       accessibilityLabel={accessibilityLabel}
@@ -135,7 +139,7 @@ export function GuideRoundButton({
       style={({ pressed }) => ({
         alignItems: "center",
         backgroundColor:
-          tone === "onBand" ? GUIDE.onBandButton : pressed ? (tone === "white" ? GUIDE.surface : GUIDE.line) : tone === "white" ? GUIDE.white : GUIDE.surface,
+          tone === "onBand" ? g.onBandButton : pressed ? (tone === "white" ? g.surface : g.line) : tone === "white" ? g.card : g.surface,
         borderRadius: GUIDE_ROUND,
         flexShrink: 0,
         height: 44,
@@ -144,7 +148,7 @@ export function GuideRoundButton({
       })}
       testID={testID}
     >
-      <Icon color={tone === "onBand" ? GUIDE.white : GUIDE.ink} size={iconSize} />
+      <Icon color={tone === "onBand" ? g.white : g.ink} size={iconSize} />
     </Pressable>
   );
 }
@@ -176,6 +180,7 @@ export function GuideSection({
 
 /** Text link (guide 4, pick 2): 14 Regular Green text with an arrow after it — never plain words. */
 export function GuideTextLink({ label, onPress }: { label: string; onPress: () => void }) {
+  const g = useGuide();
   return (
     <Pressable
       accessibilityRole="link"
@@ -183,21 +188,22 @@ export function GuideTextLink({ label, onPress }: { label: string; onPress: () =
       onPress={onPress}
       style={{ alignItems: "center", flexDirection: "row", gap: 2 }}
     >
-      <GText color={GUIDE.greenText} size={14}>
+      <GText color={g.greenText} size={14}>
         {label}
       </GText>
-      <ChevronRight color={GUIDE.greenText} size={16} />
+      <ChevronRight color={g.greenText} size={16} />
     </Pressable>
   );
 }
 
 /** Icon circle (guide 6): 40 Surface with a 20 Ink 2 icon. */
 export function GuideIconDisc({ icon: Icon, size = 40 }: { icon: IconComponent; size?: 40 | 56 }) {
+  const g = useGuide();
   return (
     <View
       style={{
         alignItems: "center",
-        backgroundColor: GUIDE.surface,
+        backgroundColor: g.surface,
         borderRadius: GUIDE_ROUND,
         flexShrink: 0,
         height: size,
@@ -205,7 +211,7 @@ export function GuideIconDisc({ icon: Icon, size = 40 }: { icon: IconComponent; 
         width: size,
       }}
     >
-      <Icon color={GUIDE.ink2} size={size / 2} />
+      <Icon color={g.ink2} size={size / 2} />
     </View>
   );
 }
@@ -239,9 +245,10 @@ export function GuideMenuRow({
   onPress: () => void;
   tone?: "default" | "danger";
 }) {
+  const g = useGuide();
   const danger = tone === "danger";
   // Icon and words always share one colour (owner, 2026-10-15).
-  const ink = danger ? GUIDE.red : GUIDE.ink;
+  const ink = danger ? g.red : g.ink;
   return (
     <Pressable
       accessibilityLabel={accessibilityLabel ?? label}
@@ -249,8 +256,8 @@ export function GuideMenuRow({
       onPress={onPress}
       style={({ pressed }) => ({
         alignItems: "center",
-        backgroundColor: pressed ? GUIDE.surface : "transparent",
-        borderBottomColor: GUIDE.line,
+        backgroundColor: pressed ? g.surface : "transparent",
+        borderBottomColor: g.line,
         borderBottomWidth: last ? 0 : 1,
         flexDirection: "row",
         gap: 12,
@@ -265,13 +272,13 @@ export function GuideMenuRow({
       {badge || (End && !danger) ? (
         <View style={{ alignItems: "center", flexDirection: "row", flexShrink: 0, gap: 8 }}>
           {badge ? (
-            <View style={{ alignItems: "center", backgroundColor: GUIDE.tint, borderRadius: GUIDE_ROUND, height: 22, justifyContent: "center", paddingHorizontal: 8 }}>
-              <GText bold color={GUIDE.green} size={12}>
+            <View style={{ alignItems: "center", backgroundColor: g.tint, borderRadius: GUIDE_ROUND, height: 22, justifyContent: "center", paddingHorizontal: 8 }}>
+              <GText bold color={g.green} size={12}>
                 {badge}
               </GText>
             </View>
           ) : null}
-          {End && !danger ? <End color={GUIDE.ink3} size={endSize} /> : null}
+          {End && !danger ? <End color={g.ink3} size={endSize} /> : null}
         </View>
       ) : null}
     </Pressable>
@@ -280,17 +287,18 @@ export function GuideMenuRow({
 
 /** Empty state (guide 6): 64 Surface circle with a 28 icon, 16 Bold title, 14 Ink 2 line. */
 export function GuideEmptyState({ icon: Icon, line, title }: { icon: IconComponent; line: string; title: string }) {
+  const g = useGuide();
   return (
     <View style={{ alignItems: "center", gap: 8, paddingHorizontal: 16, paddingVertical: 32 }}>
       <View
-        style={{ alignItems: "center", backgroundColor: GUIDE.surface, borderRadius: GUIDE_ROUND, height: 64, justifyContent: "center", width: 64 }}
+        style={{ alignItems: "center", backgroundColor: g.surface, borderRadius: GUIDE_ROUND, height: 64, justifyContent: "center", width: 64 }}
       >
-        <Icon color={GUIDE.ink2} size={28} />
+        <Icon color={g.ink2} size={28} />
       </View>
       <GText bold size={16} style={{ textAlign: "center" }}>
         {title}
       </GText>
-      <GText color={GUIDE.ink2} size={14} style={{ textAlign: "center" }}>
+      <GText color={g.ink2} size={14} style={{ textAlign: "center" }}>
         {line}
       </GText>
     </View>
@@ -299,6 +307,7 @@ export function GuideEmptyState({ icon: Icon, line, title }: { icon: IconCompone
 
 /** ช้อปเลย (pick 6): the owner's own gradient look, 52 full width, 24 cart, 14 Bold white words. */
 export function GuideShopNowButton({ label, onPress, testID }: { label: string; onPress: () => void; testID?: string }) {
+  const g = useGuide();
   return (
     <Pressable
       accessibilityLabel={label}
@@ -313,9 +322,9 @@ export function GuideShopNowButton({ label, onPress, testID }: { label: string; 
       <GuideGradientFill stops={GUIDE_SHOP_BUTTON_STOPS} />
       {/* A View keeps the icon above the gradient (web paints positioned layers over plain ones). */}
       <View>
-        <ShoppingCartSimple color={GUIDE.white} size={24} />
+        <ShoppingCartSimple color={g.white} size={24} />
       </View>
-      <GText bold color={GUIDE.white} size={14}>
+      <GText bold color={g.white} size={14}>
         {label}
       </GText>
     </Pressable>

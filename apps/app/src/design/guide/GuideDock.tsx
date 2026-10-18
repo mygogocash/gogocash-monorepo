@@ -12,7 +12,7 @@ import { Home, SquaresFour, Trophy, User, Wallet, type IconComponent } from "@mo
 import { GuidePopIn } from "./GuideMotion";
 import { guidePop } from "./guideSegmentedModel";
 import { GText } from "./GuideText";
-import { GUIDE } from "./guideTokens";
+import { useGuide, useGuideIsDark } from "./useGuide";
 import { useSlidingThumb } from "./useSlidingThumb";
 
 const DOCK_ICONS: Partial<Record<BottomNavRouteId, IconComponent>> = { home: Home, profile: User, quest: Trophy, wallet: Wallet };
@@ -23,8 +23,16 @@ const GLASS = {
   borderColor: "rgba(255, 255, 255, 0.55)",
   boxShadow: "0px 8px 26px rgba(0, 0, 0, 0.4), inset 0px 1px 0px rgba(255, 255, 255, 0.16)",
 } as unknown as ViewStyle;
+/** The same glass at night: the dark card colour, a hairline edge, so it never reads as a grey slab on a dark page. */
+const GLASS_DARK = {
+  backdropFilter: "blur(18px) saturate(150%)",
+  backgroundColor: "rgba(26, 31, 29, 0.72)",
+  borderColor: "rgba(255, 255, 255, 0.08)",
+  boxShadow: "0px 8px 26px rgba(0, 0, 0, 0.6), inset 0px 1px 0px rgba(255, 255, 255, 0.06)",
+} as unknown as ViewStyle;
 /** The selected tab's quiet stadium. */
 const SELECTED_BG = "rgba(16, 34, 23, 0.06)";
+const SELECTED_BG_DARK = "rgba(255, 255, 255, 0.08)";
 /** As drawn: 62 high, 16 from the sides, 24 above the bottom (or the phone's own safe area). */
 export const GUIDE_DOCK_HEIGHT = 62;
 
@@ -46,6 +54,9 @@ export function GuideDock({
   onPress: (item: MobileBottomNavItem) => void;
 }) {
   const tc = useCopy();
+  const g = useGuide();
+  const dark = useGuideIsDark();
+  const selectedBg = dark ? SELECTED_BG_DARK : SELECTED_BG;
   const reducedMotion = useReducedMotion();
   const thumb = useSlidingThumb(activeRouteId);
   // The tab picked before this render; null on the first, so nothing pops as a page opens.
@@ -60,14 +71,14 @@ export function GuideDock({
       accessibilityRole="tablist"
       style={[
         { borderRadius: 31, borderWidth: 1, bottom: Math.max(24, bottomInset), flexDirection: "row", height: GUIDE_DOCK_HEIGHT, left: 16, padding: 3, position: "absolute", right: 16 },
-        GLASS,
+        dark ? GLASS_DARK : GLASS,
       ]}
       testID="guide-dock"
     >
       <Animated.View
         aria-hidden
         importantForAccessibility="no-hide-descendants"
-        style={[{ backgroundColor: SELECTED_BG, borderRadius: 27, bottom: 3, left: 0, pointerEvents: "none", position: "absolute", top: 3 }, thumb.style]}
+        style={[{ backgroundColor: selectedBg, borderRadius: 27, bottom: 3, left: 0, pointerEvents: "none", position: "absolute", top: 3 }, thumb.style]}
         testID="guide-dock-thumb"
       />
       {items.map((item) => {
@@ -90,7 +101,7 @@ export function GuideDock({
             style={{
               alignItems: "center",
               // The stadium takes over once it knows where this tab is.
-              backgroundColor: on && !thumb.measured ? SELECTED_BG : "transparent",
+              backgroundColor: on && !thumb.measured ? selectedBg : "transparent",
               borderRadius: 27,
               flex: 1,
               gap: 2,
@@ -105,9 +116,9 @@ export function GuideDock({
               pop={guidePop({ now: on, reducedMotion, was: before === null ? undefined : before === routeId })}
               testID="guide-dock-icon"
             >
-              <Icon color={on ? GUIDE.green : GUIDE.ink2} size={24} weight={on ? "fill" : "regular"} />
+              <Icon color={on ? g.green : g.ink2} size={24} weight={on ? "fill" : "regular"} />
             </GuidePopIn>
-            <GText bold={on} color={on ? GUIDE.green : GUIDE.ink2} numberOfLines={1} size={12}>
+            <GText bold={on} color={on ? g.green : g.ink2} numberOfLines={1} size={12}>
               {label}
             </GText>
           </Pressable>

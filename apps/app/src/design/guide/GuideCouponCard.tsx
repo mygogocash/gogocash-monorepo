@@ -7,7 +7,8 @@ import { brandCouponEnds, brandCouponHeadline } from "@mobile/screens/guide/bran
 import { walletLocale, walletShortDate } from "@mobile/screens/guide/wallet/walletGuideModel";
 
 import { GText } from "./GuideText";
-import { GUIDE } from "./guideTokens";
+
+import { useGuide } from "./useGuide";
 
 /**
  * Coupon card (guide 5): 148 × 168, 16 corners, the deal in 20 Bold, its name, the brand logo and "ถึง 12 ต.ค.".
@@ -17,13 +18,15 @@ export function GuideCouponCard({
   coupon,
   logo,
   onPress,
-  tint = GUIDE.amberBg,
+  tint,
 }: {
   coupon: ShopCoupon;
   logo: ImageSourcePropType | null;
   onPress?: () => void;
+  /** The card's fill; the guide's amber wash when none is given. */
   tint?: string;
 }) {
+  const g = useGuide();
   const tc = useCopy();
   const { locale } = useLocale();
   const headline = brandCouponHeadline(coupon);
@@ -39,22 +42,22 @@ export function GuideCouponCard({
       accessibilityRole="button"
       disabled={!onPress}
       onPress={onPress}
-      style={{ backgroundColor: tint, borderRadius: 16, flexShrink: 0, height: 168, justifyContent: "space-between", padding: 12, width: 148 }}
+      style={{ backgroundColor: tint ?? g.amberBg, borderRadius: 16, flexShrink: 0, height: 168, justifyContent: "space-between", padding: 12, width: 148 }}
     >
       <View style={{ gap: 4 }}>
         <GText bold numberOfLines={2} size={20}>
           {title}
         </GText>
         {headline.kind !== "name" ? (
-          <GText color={GUIDE.ink2} numberOfLines={2} size={14}>
+          <GText color={g.ink2} numberOfLines={2} size={14}>
             {coupon.name}
           </GText>
         ) : null}
       </View>
       <View style={{ alignItems: "center", flexDirection: "row", justifyContent: "space-between" }}>
-        {logo ? <Image accessibilityIgnoresInvertColors source={logo} style={{ backgroundColor: GUIDE.white, borderRadius: 8, height: 32, width: 32 }} /> : <View />}
+        {logo ? <Image accessibilityIgnoresInvertColors source={logo} style={{ backgroundColor: g.white, borderRadius: 8, height: 32, width: 32 }} /> : <View />}
         {end ? (
-          <GText color={GUIDE.ink2} size={12}>
+          <GText color={g.ink2} size={12}>
             {tc("Until {date}", { date: walletShortDate(end.getTime(), walletLocale(locale)) })}
           </GText>
         ) : null}

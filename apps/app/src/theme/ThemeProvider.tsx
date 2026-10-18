@@ -127,6 +127,11 @@ export function useTheme(): ThemeContextValue {
   return ctx;
 }
 
+/** The theme when a provider is above, else null (a bare render test, a portal outside the app). */
+export function useOptionalTheme(): ThemeContextValue | null {
+  return useContext(ThemeContext);
+}
+
 export function useThemeColors(): ThemeColors {
   return useTheme().colors;
 }

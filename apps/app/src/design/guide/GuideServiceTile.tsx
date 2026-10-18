@@ -23,7 +23,8 @@ import {
 
 import { useGuideTopBrands } from "./GuideShops";
 import { GText } from "./GuideText";
-import { GUIDE, GUIDE_ROUND } from "./guideTokens";
+import { GUIDE_ROUND } from "./guideTokens";
+import { useGuide } from "./useGuide";
 
 const GUIDE_SERVICE_ICONS: Record<string, IconComponent> = {
   "credit-score": Gauge,
@@ -88,6 +89,7 @@ export function GuideServiceTile({
   rate: string | null;
   service: CustomerServiceEntry;
 }) {
+  const g = useGuide();
   const tc = useCopy();
   const soon = service.state === "comingSoon";
   const Icon = guideServiceIcon(service.id);
@@ -103,19 +105,19 @@ export function GuideServiceTile({
       onPress={onPress}
       style={{ alignItems: "center", gap: 8, width: "25%" }}
     >
-      <View style={{ alignItems: "center", backgroundColor: soon ? GUIDE.surface : GUIDE.tint, borderRadius: GUIDE_ROUND, height: 52, justifyContent: "center", width: 52 }}>
-        <Icon color={soon ? GUIDE_SERVICE_SOON_ICON : GUIDE.green} size={24} />
+      <View style={{ alignItems: "center", backgroundColor: soon ? g.surface : g.tint, borderRadius: GUIDE_ROUND, height: 52, justifyContent: "center", width: 52 }}>
+        <Icon color={soon ? GUIDE_SERVICE_SOON_ICON : g.green} size={24} />
         {rateWords ? (
           <View style={{ alignItems: "center", left: -40, position: "absolute", right: -40, top: -8 }}>
-            <View style={{ backgroundColor: GUIDE.badge, borderRadius: GUIDE_ROUND, paddingHorizontal: 8 }}>
-              <GText bold color={GUIDE.white} numberOfLines={1} size={10}>
+            <View style={{ backgroundColor: g.badge, borderRadius: GUIDE_ROUND, paddingHorizontal: 8 }}>
+              <GText bold color={g.white} numberOfLines={1} size={10}>
                 {rateWords}
               </GText>
             </View>
           </View>
         ) : null}
       </View>
-      <GText color={soon ? GUIDE.ink3 : GUIDE.ink} numberOfLines={lines} size={12} style={lines === 2 ? { paddingHorizontal: 2, textAlign: "center" } : undefined}>
+      <GText color={soon ? g.ink3 : g.ink} numberOfLines={lines} size={12} style={lines === 2 ? { paddingHorizontal: 2, textAlign: "center" } : undefined}>
         {label}
       </GText>
     </Pressable>

@@ -20,8 +20,9 @@ import { Heart } from "@mobile/theme/icons";
 import { GuidePopIn } from "./GuideMotion";
 import { guidePop } from "./guideSegmentedModel";
 import { GText } from "./GuideText";
-import { GUIDE } from "./guideTokens";
+
 import { useGuideFavoriteToggle } from "./useGuideFavoriteToggle";
+import { useGuide } from "./useGuide";
 
 /** The shops the app recommends (same list as Home's top brands), first `limit`. */
 export function useGuideTopBrands(limit: number): TopBrandCard[] {
@@ -59,6 +60,7 @@ export function GuideSavedHeart({ kind, refId }: { kind: SavedKind; refId: strin
  * the change lands.
  */
 function GuideHeartButton({ onPress, saved }: { onPress(): void; saved: boolean }) {
+  const g = useGuide();
   const tc = useCopy();
   const reducedMotion = useReducedMotion();
   const savedAtTap = useRef<boolean | undefined>(undefined);
@@ -83,11 +85,11 @@ function GuideHeartButton({ onPress, saved }: { onPress(): void; saved: boolean 
       <View style={heartStyles.heart}>
         {saved ? (
           <GuidePopIn from={0.4} pop={pop} spring="bouncy" style={heartStyles.layer} testID="guide-heart-pop">
-            <Heart color={GUIDE.heart} size={20} testID="guide-heart-fill" weight="fill" />
+            <Heart color={g.heart} size={20} testID="guide-heart-fill" weight="fill" />
           </GuidePopIn>
         ) : null}
         <View style={heartStyles.layer}>
-          <Heart color={GUIDE.white} size={20} testID="guide-heart-rim" weight="bold" />
+          <Heart color={g.white} size={20} testID="guide-heart-rim" weight="bold" />
         </View>
       </View>
     </Pressable>
@@ -104,6 +106,7 @@ const heartStyles = StyleSheet.create({
 
 /** Logo tile (guide 5): 96 square logo, 16 corners, heart; name 12 Ink 2, "สูงสุด x%" 14 Bold Green text. */
 export function GuideLogoTile({ brand }: { brand: TopBrandCard }) {
+  const g = useGuide();
   const tc = useCopy();
   const router = useRouter();
   return (
@@ -114,13 +117,13 @@ export function GuideLogoTile({ brand }: { brand: TopBrandCard }) {
       style={{ flexShrink: 0, width: 96 }}
     >
       <View>
-        <Image accessibilityIgnoresInvertColors source={{ uri: brand.logoUri }} style={{ backgroundColor: GUIDE.surface, borderRadius: 16, height: 96, width: 96 }} />
+        <Image accessibilityIgnoresInvertColors source={{ uri: brand.logoUri }} style={{ backgroundColor: g.surface, borderRadius: 16, height: 96, width: 96 }} />
         <GuideHeart brand={brand} />
       </View>
-      <GText color={GUIDE.ink2} numberOfLines={1} size={12} style={{ marginTop: 8 }}>
+      <GText color={g.ink2} numberOfLines={1} size={12} style={{ marginTop: 8 }}>
         {brand.brand}
       </GText>
-      <GText bold color={GUIDE.greenText} size={14}>
+      <GText bold color={g.greenText} size={14}>
         {tc("Up to {rate}", { rate: brand.cashback })}
       </GText>
     </Pressable>

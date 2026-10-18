@@ -8,7 +8,8 @@ import { X } from "@mobile/theme/icons";
 
 import { GuideRoundButton } from "./GuideControls";
 import { GText } from "./GuideText";
-import { GUIDE, GUIDE_ROUND } from "./guideTokens";
+import { GUIDE_ROUND } from "./guideTokens";
+import { useGuide } from "./useGuide";
 
 /**
  * Sheet (guide 6): white, 24 top corners, a 36×5 Line-strong handle, a 44
@@ -42,16 +43,17 @@ export function GuideSheet({
   visible: boolean;
 }) {
   const tc = useCopy();
+  const g = useGuide();
   const insets = useSafeAreaInsets();
   const { height: screenHeight } = useWindowDimensions();
   return (
     <Modal animationType="fade" onRequestClose={onClose} transparent visible={visible}>
-      <View style={{ backgroundColor: GUIDE.dim, flex: 1, justifyContent: "flex-end" }}>
+      <View style={{ backgroundColor: g.dim, flex: 1, justifyContent: "flex-end" }}>
         {/* Tapping the dim area closes too; screen readers use the close button. */}
         <Pressable accessible={false} onPress={onClose} style={{ flex: 1 }} testID="guide-sheet-dim" />
         <View
           style={{
-            backgroundColor: GUIDE.white,
+            backgroundColor: g.card,
             borderTopLeftRadius: 24,
             borderTopRightRadius: 24,
             gap,
@@ -65,7 +67,7 @@ export function GuideSheet({
           <View
             style={{
               alignSelf: "center",
-              backgroundColor: GUIDE.lineStrong,
+              backgroundColor: g.lineStrong,
               borderRadius: GUIDE_ROUND,
               height: 5,
               marginBottom: headGap != null ? headGap - gap : 0,
