@@ -15,9 +15,17 @@ import test from "node:test";
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 test("root package.json > declares react + react-dom for API react-email peers", () => {
-  const pkg = JSON.parse(readFileSync(resolve(repoRoot, "package.json"), "utf8"));
-  assert.equal(pkg.dependencies?.react, "19.2.8");
-  assert.equal(pkg.dependencies?.["react-dom"], "19.2.8");
+  // The root copy must be the same React the workspaces pin: a root left on an
+  // older React than the app puts two copies in the app's render tests (the
+  // 2026-10-18 React 19.3 move), and the hoisted copy is what the API resolves.
+  const read = (path) => JSON.parse(readFileSync(resolve(repoRoot, path), "utf8"));
+  const pkg = read("package.json");
+  for (const workspace of ["apps/api/package.json", "apps/app/package.json"]) {
+    const deps = read(workspace).dependencies ?? {};
+    assert.ok(pkg.dependencies?.react, "root must declare react");
+    assert.equal(pkg.dependencies.react, deps.react, `root react matches ${workspace}`);
+    assert.equal(pkg.dependencies?.["react-dom"], deps["react-dom"], `root react-dom matches ${workspace}`);
+  }
 });
 
 test("lockfile > hoists react to node_modules/react", () => {
