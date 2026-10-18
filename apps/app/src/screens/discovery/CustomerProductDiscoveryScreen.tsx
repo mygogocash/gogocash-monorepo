@@ -55,6 +55,7 @@ import {
   type WebProductDiscoveryProduct,
   type WebProductDiscoverySort,
 } from "@mobile/design/webDesignParity";
+import { goBackOr } from "@mobile/navigation/goBackOr";
 
 import {
   DirectoryVirtualizedGrid,
@@ -352,7 +353,7 @@ export function CustomerProductDiscoveryScreen() {
         categories={resolveCategoryList(categoryResource.source, categoryResource.data, webShopDirectory.categories)}
         category={guideCategory}
         count={`${guideProducts.length} ${tc("products")} ${tc("(sample)")}`}
-        onBack={() => (router.canGoBack() ? router.back() : router.navigate("/"))}
+        onBack={() => goBackOr(router, "/")}
         onCategory={(value) => updateCategory(value === "All" ? "" : value)}
         onQuery={updateSearchQuery}
         onRefresh={onRefresh}

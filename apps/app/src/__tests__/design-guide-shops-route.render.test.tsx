@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * nothing). Phone width only; the mix piece is "guideShops". Opened from
  * Home's "See all", it has a back arrow and stands the bottom bar down.
  */
-const nav = vi.hoisted(() => ({ back: vi.fn(), canGoBack: vi.fn(() => true), navigate: vi.fn() }));
+const nav = vi.hoisted(() => ({ back: vi.fn(), canGoBack: vi.fn(() => true), navigate: vi.fn(), replace: vi.fn() }));
 const dock = vi.hoisted(() => ({ suppress: vi.fn() }));
 const region = vi.hoisted(() => ({ code: "TH" }));
 const legacy = vi.hoisted(() => ({ shopViews: [] as number[] }));
@@ -33,7 +33,7 @@ vi.mock("expo-router", async () => {
   const actual = await vi.importActual<Record<string, unknown>>("expo-router");
   return {
     ...actual,
-    useRouter: () => ({ back: nav.back, canGoBack: nav.canGoBack, navigate: nav.navigate, push: vi.fn(), replace: vi.fn() }),
+    useRouter: () => ({ back: nav.back, canGoBack: nav.canGoBack, navigate: nav.navigate, push: vi.fn(), replace: nav.replace }),
   };
 });
 
@@ -94,6 +94,7 @@ beforeEach(() => {
   process.env.EXPO_PUBLIC_DESIGN_MIX = "guideShops";
   nav.back.mockReset();
   nav.navigate.mockReset();
+  nav.replace.mockReset();
   nav.canGoBack.mockReset();
   nav.canGoBack.mockReturnValue(true);
   dock.suppress.mockReset();
@@ -226,6 +227,7 @@ describe("All shops · shops only on the real page", () => {
 
     nav.canGoBack.mockReturnValue(false);
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    expect(nav.navigate).toHaveBeenCalledWith("/");
+    // No page behind: the fallback takes this page's place (goBackOr, owner 2026-10-18).
+    expect(nav.replace).toHaveBeenCalledWith("/");
   });
 });

@@ -55,6 +55,7 @@ import {
   type IconComponent,
 } from "@mobile/theme/icons";
 import { useGuide } from "@mobile/design/guide/useGuide";
+import { goBackOr } from "@mobile/navigation/goBackOr";
 
 import {
   filterWalletRows,
@@ -727,9 +728,7 @@ export function WalletGuideAllTransactions({
         <GuideRoundButton
           accessibilityLabel={tc("Back")}
           icon={ChevronLeft}
-          onPress={() =>
-            router.canGoBack() ? router.back() : router.replace("/wallet")
-          }
+          onPress={() => goBackOr(router, "/wallet")}
         />
         <GText accessibilityRole="header" bold size={22}>
           {tc("All transactions")}

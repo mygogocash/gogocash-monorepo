@@ -29,6 +29,7 @@ import { copyToClipboard } from "@mobile/lib/clipboard";
 import { haptics } from "@mobile/lib/haptics";
 import { readMembershipTier } from "@mobile/lib/membershipTier";
 import { useGuideStyles } from "@mobile/design/guide/useGuide";
+import { goBackOr } from "@mobile/navigation/goBackOr";
 
 import { ProfileInfoGuide, type ProfileInfoSignInRow } from "./ProfileInfoGuide";
 import { useProfileInfoPassword } from "./useProfileInfoPassword";
@@ -130,7 +131,7 @@ export function ProfileInfoGuideRoute({ profileResource, session }: { profileRes
           notice={<LineMiniAppSignInSetupCard inLineMiniApp={detectLineMiniAppRuntime()} phone={phone} />}
           onAddEmail={() => router.push("/profile/link-email" as never)}
           onAddPhone={() => router.push("/profile/verify-phone" as never)}
-          onBack={() => (router.canGoBack() ? router.back() : router.replace("/profile" as never))}
+          onBack={() => goBackOr(router, "/profile")}
           onCopyUserId={() => {
             void copyToClipboard(userId).then((copied) => toast.show(tc(copied ? webProfileHeroCard.userIdCopiedToast : webProfileHeroCard.copyFailedToast)));
           }}

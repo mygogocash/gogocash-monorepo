@@ -2,6 +2,7 @@ import { useRouter } from "expo-router";
 
 import { usePullToRefresh } from "@mobile/hooks/usePullToRefresh";
 import type { RatingRowHref, RatingViewModel } from "@mobile/rating/mapRatingToViewModel";
+import { goBackOr } from "@mobile/navigation/goBackOr";
 
 import { ScoreGuide } from "./ScoreGuide";
 
@@ -22,10 +23,7 @@ export function ScoreGuideRoute({
   const pull = usePullToRefresh(() => onRefresh?.());
   return (
     <ScoreGuide
-      onBack={() => {
-        if (router.canGoBack()) router.back();
-        else router.replace("/profile" as never);
-      }}
+      onBack={() => goBackOr(router, "/profile")}
       onGo={(href: RatingRowHref) => router.push(href as never)}
       onInvite={() => router.push("/referral" as never)}
       onRefresh={onRefresh ? pull.onRefresh : undefined}

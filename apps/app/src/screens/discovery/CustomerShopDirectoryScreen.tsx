@@ -68,6 +68,7 @@ import {
   getBrandCardLargeHeight,
   PHONE_CARD_SCALE,
 } from "@mobile/components/brandCardMetrics";
+import { goBackOr } from "@mobile/navigation/goBackOr";
 
 import { DirectoryVirtualizedGrid } from "./directoryVirtualizedGrid";
 import { type ShopDirectoryStore } from "./discoveryTypes";
@@ -561,7 +562,7 @@ export function CustomerShopDirectoryScreen() {
             ? ""
             : `${shopsPage.total.toLocaleString("en-US")} ${tc(webShopDirectory.resultsUnit)}`
         }
-        onBack={() => (router.canGoBack() ? router.back() : router.navigate("/"))}
+        onBack={() => goBackOr(router, "/")}
         onCategory={updateCategory}
         onPage={setCurrentPage}
         onQuery={updateSearchQuery}

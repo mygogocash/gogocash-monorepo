@@ -14,6 +14,7 @@ import { useMyQuestPointSumMonths, useMyQuestRank, useQuestLeaderboard, useQuest
 import { sameQuestWindow } from "@mobile/screens/customerQuest/questScreenModel";
 import { ChevronLeft, CoinVertical } from "@mobile/theme/icons";
 import { useGuide } from "@mobile/design/guide/useGuide";
+import { goBackOr } from "@mobile/navigation/goBackOr";
 
 import { walletLocale, walletMonthShort, walletShortDate, type WalletGuideLocale } from "../wallet/walletGuideModel";
 import { QuestBand, QuestRankRow, QuestRanksSheet, QuestSeeAllRow, QuestSheet } from "./QuestGuideParts";
@@ -173,7 +174,7 @@ export function QuestGuideHistoryPage() {
     ...bar,
     label: bar.current ? tc("This round") : walletMonthShort(bar.month, loc),
   }));
-  const goBack = () => (router.canGoBack() ? router.back() : router.replace("/quest"));
+  const goBack = () => goBackOr(router, "/quest");
   return (
     <View style={{ backgroundColor: g.page, paddingBottom: GUIDE_NAV_CLEARANCE }}>
       <QuestBand>

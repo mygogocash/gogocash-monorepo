@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * behind "Sort by", the count in shops, and today's shops as small tiles.
  * Phone width only; the mix piece is "guideCategoryPage".
  */
-const nav = vi.hoisted(() => ({ back: vi.fn(), canGoBack: vi.fn(() => true), navigate: vi.fn(), push: vi.fn() }));
+const nav = vi.hoisted(() => ({ back: vi.fn(), canGoBack: vi.fn(() => true), navigate: vi.fn(), replace: vi.fn(), push: vi.fn() }));
 const dock = vi.hoisted(() => ({ suppress: vi.fn() }));
 const browse = vi.hoisted(() => ({ refetch: vi.fn(async () => undefined) }));
 
@@ -25,7 +25,7 @@ vi.mock("expo-router", async () => {
   const actual = await vi.importActual<Record<string, unknown>>("expo-router");
   return {
     ...actual,
-    useRouter: () => ({ back: nav.back, canGoBack: nav.canGoBack, navigate: nav.navigate, push: nav.push, replace: vi.fn() }),
+    useRouter: () => ({ back: nav.back, canGoBack: nav.canGoBack, navigate: nav.navigate, push: nav.push, replace: nav.replace }),
   };
 });
 
@@ -58,7 +58,7 @@ function renderTravel() {
 
 beforeEach(() => {
   process.env.EXPO_PUBLIC_DESIGN_MIX = "guideCategoryPage";
-  for (const fn of [nav.back, nav.navigate, nav.push, nav.canGoBack, dock.suppress]) fn.mockReset();
+  for (const fn of [nav.back, nav.navigate, nav.replace, nav.push, nav.canGoBack, dock.suppress]) fn.mockReset();
   nav.canGoBack.mockReturnValue(true);
   browse.refetch.mockClear();
 });
@@ -125,7 +125,8 @@ describe("Category page · design A on the real page", () => {
     expect(nav.back).toHaveBeenCalledTimes(1);
     nav.canGoBack.mockReturnValue(false);
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    expect(nav.navigate).toHaveBeenCalledWith("/category");
+    // No page behind: the fallback takes this page's place (goBackOr, owner 2026-10-18).
+    expect(nav.replace).toHaveBeenCalledWith("/category");
   });
 
   it("refresh > given a pull > one RefreshControl on the page's scroll, and the category's shops are read again", async () => {

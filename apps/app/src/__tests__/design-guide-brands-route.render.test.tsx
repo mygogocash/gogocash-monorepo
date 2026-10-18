@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * sort is picked ("All" would repeat the "All" category). Phone width only;
  * the mix piece is "guideBrands".
  */
-const nav = vi.hoisted(() => ({ back: vi.fn(), canGoBack: vi.fn(() => true), navigate: vi.fn() }));
+const nav = vi.hoisted(() => ({ back: vi.fn(), canGoBack: vi.fn(() => true), navigate: vi.fn(), replace: vi.fn() }));
 const dock = vi.hoisted(() => ({ suppress: vi.fn() }));
 
 vi.mock("react-native", async () => {
@@ -24,7 +24,7 @@ vi.mock("expo-router", async () => {
   const actual = await vi.importActual<Record<string, unknown>>("expo-router");
   return {
     ...actual,
-    useRouter: () => ({ back: nav.back, canGoBack: nav.canGoBack, navigate: nav.navigate, push: vi.fn(), replace: vi.fn() }),
+    useRouter: () => ({ back: nav.back, canGoBack: nav.canGoBack, navigate: nav.navigate, push: vi.fn(), replace: nav.replace }),
   };
 });
 
@@ -49,6 +49,7 @@ beforeEach(() => {
   process.env.EXPO_PUBLIC_DESIGN_MIX = "guideBrands";
   nav.back.mockReset();
   nav.navigate.mockReset();
+  nav.replace.mockReset();
   nav.canGoBack.mockReset();
   nav.canGoBack.mockReturnValue(true);
   dock.suppress.mockReset();
@@ -117,6 +118,7 @@ describe("Explore Brands · the All shops design on the real page", () => {
     expect(nav.back).toHaveBeenCalledTimes(1);
     nav.canGoBack.mockReturnValue(false);
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    expect(nav.navigate).toHaveBeenCalledWith("/");
+    // No page behind: the fallback takes this page's place (goBackOr, owner 2026-10-18).
+    expect(nav.replace).toHaveBeenCalledWith("/");
   });
 });

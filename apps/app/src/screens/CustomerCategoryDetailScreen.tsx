@@ -53,6 +53,7 @@ import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
 import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
+import { goBackOr } from "@mobile/navigation/goBackOr";
 
 // react-native-web leaves a persistent focus outline box on Pressable/anchor elements after a mouse
 // click; suppress it on the category sidebar items and sort pills (a11y role/label are unaffected).
@@ -180,7 +181,7 @@ export function CustomerCategoryDetailScreen({ categoryName }: { categoryName?: 
         categories={resolveCategoryChips(directoryCategories, category)}
         category={category}
         count={`${stores.length} ${tc(webShopDirectory.resultsUnit)}`}
-        onBack={() => (router.canGoBack() ? router.back() : router.navigate("/category"))}
+        onBack={() => goBackOr(router, "/category")}
         onCategory={(value) => {
           if (value !== category) router.push(categoryHref(value) as never);
         }}

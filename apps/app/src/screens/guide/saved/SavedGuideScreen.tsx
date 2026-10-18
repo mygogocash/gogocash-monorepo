@@ -16,6 +16,7 @@ import { useScreenFocused } from "@mobile/navigation/useScreenFocused";
 import type { ShopsGuideStore } from "@mobile/screens/guide/shops/ShopsGuide";
 import { isSavedListLoading, resolveSavedBrands, type FavoriteBrandRow } from "@mobile/screens/v2/favorite/favoritesV2Model";
 import { useGuide } from "@mobile/design/guide/useGuide";
+import { goBackOr } from "@mobile/navigation/goBackOr";
 
 import { SavedGuide } from "./SavedGuide";
 import { filterSavedProducts, filterSavedStores, savedProducts, type SavedTab } from "./savedGuideModel";
@@ -93,7 +94,7 @@ export function SavedGuideScreen() {
   return (
     <SavedGuide
       brands={filterSavedStores(brands, query)}
-      onBack={() => (router.canGoBack() ? router.back() : router.navigate("/"))}
+      onBack={() => goBackOr(router, "/")}
       onQuery={setQuery}
       onRefresh={pull.onRefresh}
       onRetry={() => {

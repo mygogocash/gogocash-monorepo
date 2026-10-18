@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * and order the seven on Home. Phone width only; the mix piece is "guideServices".
  * It has a back arrow and stands the bottom bar down, as All shops.
  */
-const nav = vi.hoisted(() => ({ back: vi.fn(), canGoBack: vi.fn(() => true), navigate: vi.fn(), open: vi.fn() }));
+const nav = vi.hoisted(() => ({ back: vi.fn(), canGoBack: vi.fn(() => true), navigate: vi.fn(), replace: vi.fn(), open: vi.fn() }));
 const dock = vi.hoisted(() => ({ suppress: vi.fn() }));
 const pins = vi.hoisted(() => ({
   clear: vi.fn(async () => {}),
@@ -27,7 +27,7 @@ vi.mock("react-native", async () => {
 });
 vi.mock("expo-router", async () => {
   const actual = await vi.importActual<Record<string, unknown>>("expo-router");
-  return { ...actual, useRouter: () => ({ back: nav.back, canGoBack: nav.canGoBack, navigate: nav.navigate, push: vi.fn(), replace: vi.fn() }) };
+  return { ...actual, useRouter: () => ({ back: nav.back, canGoBack: nav.canGoBack, navigate: nav.navigate, push: vi.fn(), replace: nav.replace }) };
 });
 vi.mock("@mobile/navigation/bottomNavHost", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@mobile/navigation/bottomNavHost")>();
@@ -158,6 +158,7 @@ beforeEach(() => {
   process.env.EXPO_PUBLIC_DESIGN_MIX = "guideServices,homeSoonTags";
   nav.back.mockReset();
   nav.navigate.mockReset();
+  nav.replace.mockReset();
   nav.open.mockReset();
   nav.canGoBack.mockReturnValue(true);
   dock.suppress.mockReset();
@@ -269,7 +270,8 @@ describe("All services · the page", () => {
 
     nav.canGoBack.mockReturnValue(false);
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    expect(nav.navigate).toHaveBeenCalledWith("/");
+    // No page behind: the fallback takes this page's place (goBackOr, owner 2026-10-18).
+    expect(nav.replace).toHaveBeenCalledWith("/");
   });
 });
 

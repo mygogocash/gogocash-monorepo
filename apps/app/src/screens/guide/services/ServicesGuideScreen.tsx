@@ -29,6 +29,7 @@ import {
   unpinService,
   yourServices,
 } from "@mobile/screens/v2/services/serviceDirectory";
+import { goBackOr } from "@mobile/navigation/goBackOr";
 
 import { ServicesGuide, type ServicesGuideItem } from "./ServicesGuide";
 import { moveServiceTo } from "./servicesReorder";
@@ -174,7 +175,7 @@ export function ServicesGuideScreen() {
       }}
       editing={canEdit && editing}
       groups={groups}
-      onBack={() => (router.canGoBack() ? router.back() : router.navigate("/"))}
+      onBack={() => goBackOr(router, "/")}
       onOpen={(service) => openService({ ...service, href: guideServiceHref(service) })}
       onToggleEdit={() => setEditing((current) => !current)}
     />

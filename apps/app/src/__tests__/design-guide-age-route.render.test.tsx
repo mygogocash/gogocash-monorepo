@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * through the new box + wheel page. Phone width only; the mix piece is
  * "guideAge".
  */
-const nav = vi.hoisted(() => ({ navigate: vi.fn() }));
+const nav = vi.hoisted(() => ({ back: vi.fn(), canGoBack: true, navigate: vi.fn(), replace: vi.fn() }));
 const seams = vi.hoisted(() => ({
   env: { accountDataSource: "backend", apiUrl: "https://api.test" } as {
     accountDataSource: string;
@@ -29,7 +29,7 @@ vi.mock("expo-router", async () => {
   const actual = await vi.importActual<Record<string, unknown>>("expo-router");
   return {
     ...actual,
-    useRouter: () => ({ back: vi.fn(), navigate: nav.navigate, push: vi.fn(), replace: vi.fn() }),
+    useRouter: () => ({ back: nav.back, canGoBack: () => nav.canGoBack, navigate: nav.navigate, push: vi.fn(), replace: nav.replace }),
   };
 });
 
@@ -66,6 +66,9 @@ beforeEach(() => {
   seams.env = { accountDataSource: "backend", apiUrl: "https://api.test" };
   seams.stored = { isLoading: false, verifiedBirthdate: null };
   nav.navigate.mockReset();
+  nav.back.mockReset();
+  nav.replace.mockReset();
+  nav.canGoBack = true;
   vi.mocked(persistVerifiedBirthdate).mockClear();
 });
 
@@ -140,11 +143,22 @@ describe("Age check · design B on the real page", () => {
     expect(screen.queryByTestId("age-date-box")).toBeNull();
   });
 
-  it("back > given a tap > returns to Profile, as today's back bar does", () => {
+  it("back > given a page behind > goes back the phone's way, as Personal information does (owner, 2026-10-18)", () => {
     render(createElement(CustomerAgeVerificationScreen));
 
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
 
-    expect(nav.navigate).toHaveBeenCalledWith("/profile");
+    expect(nav.back).toHaveBeenCalledTimes(1);
+    expect(nav.navigate).not.toHaveBeenCalled();
+  });
+
+  it("back > given nothing behind (a link opened the page) > Profile takes its place", () => {
+    nav.canGoBack = false;
+    render(createElement(CustomerAgeVerificationScreen));
+
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+
+    expect(nav.replace).toHaveBeenCalledWith("/profile");
+    expect(nav.back).not.toHaveBeenCalled();
   });
 });

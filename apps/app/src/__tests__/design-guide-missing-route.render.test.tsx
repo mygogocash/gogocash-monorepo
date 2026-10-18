@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * and claim list are reused as they are; only the page changes. A wide screen
  * or the mix off keeps today's page.
  */
-const nav = vi.hoisted(() => ({ navigate: vi.fn(), push: vi.fn() }));
+const nav = vi.hoisted(() => ({ back: vi.fn(), navigate: vi.fn(), push: vi.fn() }));
 const screenSize = vi.hoisted(() => ({ width: 393 }));
 
 vi.mock("expo-localization", () => ({
@@ -28,7 +28,7 @@ vi.mock("expo-router", async () => {
   const actual = await vi.importActual<Record<string, unknown>>("expo-router");
   return {
     ...actual,
-    useRouter: () => ({ back: vi.fn(), canGoBack: () => true, navigate: nav.navigate, push: nav.push, replace: vi.fn() }),
+    useRouter: () => ({ back: nav.back, canGoBack: () => true, navigate: nav.navigate, push: nav.push, replace: vi.fn() }),
   };
 });
 
@@ -105,6 +105,7 @@ beforeEach(() => {
   screenSize.width = 393;
   nav.push.mockReset();
   nav.navigate.mockReset();
+  nav.back.mockReset();
   vi.mocked(openExternalUrl).mockReset();
   vi.mocked(getSharedMobileApiClient).mockReset();
   vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
@@ -138,11 +139,12 @@ describe("Missing orders · the picked page on the real screen", () => {
     expect(screen.queryByTestId("missing-guide-fill")).toBeNull();
   });
 
-  it("back > given the back button > returns to Profile, as today's page does", () => {
+  it("back > given the back button > goes back the phone's way, as Personal information does (owner, 2026-10-18)", () => {
     backendClient();
     renderScreen();
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    expect(nav.navigate).toHaveBeenCalledWith("/profile");
+    expect(nav.back).toHaveBeenCalledTimes(1);
+    expect(nav.navigate).not.toHaveBeenCalled();
   });
 
   it("next > given an empty form > says what is missing and opens nothing", async () => {

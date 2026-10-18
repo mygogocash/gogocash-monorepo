@@ -28,6 +28,7 @@ import { useRegionPickerOptions } from "@mobile/i18n/useRegionPickerOptions";
 import { useNavDensityPreference } from "@mobile/navigation/NavDensityProvider";
 import { CreditCard } from "@mobile/theme/icons";
 import { useTheme } from "@mobile/theme/ThemeProvider";
+import { goBackOr } from "@mobile/navigation/goBackOr";
 
 import { useProfileInfoPassword } from "../profileInfo/useProfileInfoPassword";
 import { DeleteAccountGuide, type DeleteAccountGuideProps } from "./DeleteAccountGuide";
@@ -179,10 +180,7 @@ export function SettingsGuideRoute() {
         picked: navPicked,
         value: navOptions.find((option) => option.value === navPicked)?.label ?? navOptions[0].label,
       }}
-      onBack={() => {
-        if (router.canGoBack()) router.back();
-        else router.replace("/profile" as never);
-      }}
+      onBack={() => goBackOr(router, "/profile")}
       onDownload={() => setDownloadOpen(true)}
       onOpenCommunity={(href) => void Linking.openURL(href)}
       onTerms={() => router.push("/terms-of-service" as never)}

@@ -23,6 +23,7 @@ import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
 import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
+import { goBackOr } from "@mobile/navigation/goBackOr";
 
 type WithdrawMethodListItem = {
   id: string;
@@ -77,7 +78,7 @@ function MethodListGuideScreen({ methods, refetch, status }: Pick<ReturnType<typ
       onRefresh={pull.onRefresh}
       refreshing={pull.refreshing}
       onAdd={() => router.push("/method/create")}
-      onBack={() => (router.canGoBack() ? router.back() : router.navigate("/profile"))}
+      onBack={() => goBackOr(router, "/profile")}
       onOpen={(methodId) => {
         void haptics.impact();
         router.push(`/method/create?id=${methodId}` as never);

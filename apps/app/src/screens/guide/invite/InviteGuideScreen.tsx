@@ -20,6 +20,7 @@ import { haptics } from "@mobile/lib/haptics";
 import { resolveMarketLiveFeature, useSessionAppChrome } from "@mobile/navigation/appChrome";
 import { buildReferralRewardCards, FIXTURE_REFERRAL_REWARD_INPUT } from "@mobile/referral/referralRewardCards";
 import { useNameInviter } from "@mobile/referral/useNameInviter";
+import { goBackOr } from "@mobile/navigation/goBackOr";
 
 import { InviteGuide } from "./InviteGuide";
 import { canSaveInviteQr, inviteAdminLine, shareInviteLink } from "./inviteGuideModel";
@@ -84,7 +85,7 @@ export function InviteGuideScreen({
         friendsState={friendsState}
         inviteCode={inviterQuestionOpen ? invite : null}
         inviteUrl={inviteUrl}
-        onBack={() => (router.canGoBack() ? router.back() : router.replace("/profile" as never))}
+        onBack={() => goBackOr(router, "/profile")}
         onCopyCode={() => {
           void reportReferralShare({ channel: "code_copy" });
           return copyWithHaptic(code);

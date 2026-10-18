@@ -26,6 +26,7 @@ import { HOME_TOP_BRANDS_HREF } from "@mobile/screens/home/homeSectionFocus";
 import { resolveShopV2CouponAction } from "@mobile/screens/v2/shop/shopV2CouponModel";
 import { ChevronLeft, Clock3, Export, Heart, Percent, SealCheck, ShoppingBag, ShoppingCartSimple, Ticket, type IconComponent } from "@mobile/theme/icons";
 import { useGuide } from "@mobile/design/guide/useGuide";
+import { goBackOr } from "@mobile/navigation/goBackOr";
 
 import { BrandCashbackSheet } from "./BrandCashbackSheet";
 import { GUIDE_NAV_CLEARANCE } from "../wallet/WalletGuide";
@@ -42,7 +43,7 @@ function TopBar({ onShare, shop, showFavorite, topInset }: { onShare: () => void
   const saved = isFavorite(shop.id);
   return (
     <View style={{ flexDirection: "row", justifyContent: "space-between", paddingBottom: 12, paddingHorizontal: 16, paddingTop: 8 + topInset }}>
-      <GuideRoundButton accessibilityLabel={tc("Back")} icon={ChevronLeft} onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} />
+      <GuideRoundButton accessibilityLabel={tc("Back")} icon={ChevronLeft} onPress={() => goBackOr(router, "/")} />
       <View style={{ flexDirection: "row", gap: 8 }}>
         <GuideRoundButton accessibilityLabel={tc("Share")} icon={Export} onPress={onShare} />
         {showFavorite ? (

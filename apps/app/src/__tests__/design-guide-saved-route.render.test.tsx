@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * its Discover card on its shop's live rate. It has a back arrow and stands the bottom
  * bar down, as All shops.
  */
-const nav = vi.hoisted(() => ({ back: vi.fn(), canGoBack: vi.fn(() => true), navigate: vi.fn() }));
+const nav = vi.hoisted(() => ({ back: vi.fn(), canGoBack: vi.fn(() => true), navigate: vi.fn(), replace: vi.fn() }));
 const dock = vi.hoisted(() => ({ suppress: vi.fn() }));
 const lists = vi.hoisted(() => ({
   productRefs: ["pack"] as string[],
@@ -24,7 +24,7 @@ vi.mock("react-native", async () => {
 });
 vi.mock("expo-router", async () => {
   const actual = await vi.importActual<Record<string, unknown>>("expo-router");
-  return { ...actual, useRouter: () => ({ back: nav.back, canGoBack: nav.canGoBack, navigate: nav.navigate, push: vi.fn(), replace: vi.fn() }) };
+  return { ...actual, useRouter: () => ({ back: nav.back, canGoBack: nav.canGoBack, navigate: nav.navigate, push: vi.fn(), replace: nav.replace }) };
 });
 vi.mock("@mobile/navigation/bottomNavHost", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@mobile/navigation/bottomNavHost")>();
@@ -64,6 +64,7 @@ beforeEach(() => {
   process.env.EXPO_PUBLIC_DESIGN_MIX = "guideSaved";
   nav.back.mockReset();
   nav.navigate.mockReset();
+  nav.replace.mockReset();
   nav.canGoBack.mockReturnValue(true);
   dock.suppress.mockReset();
   lists.productRefs = ["pack"];
@@ -151,7 +152,8 @@ describe("รายการโปรด · on /favorite", () => {
 
     nav.canGoBack.mockReturnValue(false);
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    expect(nav.navigate).toHaveBeenCalledWith("/");
+    // No page behind: the fallback takes this page's place (goBackOr, owner 2026-10-18).
+    expect(nav.replace).toHaveBeenCalledWith("/");
   });
 
   it("refresh > given a pull > one RefreshControl on the page's scroll, and the saved lists and live rates are read again", async () => {

@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * three sorts ("Popular" first, as drawn). Phone width only; the mix piece
  * is "guideDiscover".
  */
-const nav = vi.hoisted(() => ({ back: vi.fn(), canGoBack: vi.fn(() => true), navigate: vi.fn() }));
+const nav = vi.hoisted(() => ({ back: vi.fn(), canGoBack: vi.fn(() => true), navigate: vi.fn(), replace: vi.fn() }));
 const dock = vi.hoisted(() => ({ suppress: vi.fn() }));
 const shops = vi.hoisted(() => ({ enabled: [] as boolean[], retry: vi.fn() }));
 
@@ -23,7 +23,7 @@ vi.mock("expo-router", async () => {
   const actual = await vi.importActual<Record<string, unknown>>("expo-router");
   return {
     ...actual,
-    useRouter: () => ({ back: nav.back, canGoBack: nav.canGoBack, navigate: nav.navigate, push: vi.fn(), replace: vi.fn() }),
+    useRouter: () => ({ back: nav.back, canGoBack: nav.canGoBack, navigate: nav.navigate, push: vi.fn(), replace: nav.replace }),
   };
 });
 
@@ -73,6 +73,7 @@ beforeEach(() => {
   process.env.EXPO_PUBLIC_DESIGN_MIX = "guideDiscover";
   nav.back.mockReset();
   nav.navigate.mockReset();
+  nav.replace.mockReset();
   nav.canGoBack.mockReturnValue(true);
   dock.suppress.mockReset();
   shops.enabled = [];
@@ -152,6 +153,7 @@ describe("Discover · layout 1 on the real page", () => {
     expect(nav.back).toHaveBeenCalledTimes(1);
     nav.canGoBack.mockReturnValue(false);
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    expect(nav.navigate).toHaveBeenCalledWith("/");
+    // No page behind: the fallback takes this page's place (goBackOr, owner 2026-10-18).
+    expect(nav.replace).toHaveBeenCalledWith("/");
   });
 });

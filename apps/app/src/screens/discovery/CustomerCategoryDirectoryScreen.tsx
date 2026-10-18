@@ -43,6 +43,7 @@ import {
   mobileShellLayout,
   webCategoryDirectory,
 } from "@mobile/design/webDesignParity";
+import { goBackOr } from "@mobile/navigation/goBackOr";
 
 import { CategoryDirectoryCard } from "./CategoryDirectoryCard";
 import { CategoryDirectoryPagination } from "./CategoryDirectoryPagination";
@@ -130,7 +131,7 @@ export function CustomerCategoryDirectoryScreen() {
     const stores = liveShops ? (directoryBrowse.stores ?? []) : getFixtureBrandDirectoryResults({ regionCode: region });
     return (
       <CategoriesGuide
-        onBack={() => (router.canGoBack() ? router.back() : router.navigate("/"))}
+        onBack={() => goBackOr(router, "/")}
         onPage={setCurrentPage}
         onQuery={updateSearchQuery}
         onRefresh={onRefresh}

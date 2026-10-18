@@ -103,6 +103,7 @@ import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, shadows, typography } from "@mobile/theme/tokens";
 import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
+import { goBackOr } from "@mobile/navigation/goBackOr";
 
 type MissingOrdersSection = (typeof webMissingOrdersPage.sections)[number];
 type MissingOrdersField = MissingOrdersSection["fields"][number];
@@ -288,8 +289,8 @@ export function CustomerMissingOrdersScreen() {
       );
     }
     const shell = {
-      // Today's page's back goes to Profile; so does the picked one.
-      onBack: () => router.navigate("/profile" as never),
+      // Back as every page goes back; opened from a link, Profile takes its place.
+      onBack: () => goBackOr(router, "/profile"),
       onSection: setSection,
     };
     return section === "create" ? (

@@ -30,6 +30,7 @@ import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 import { AgeGuide } from "@mobile/screens/guide/age/AgeGuide";
+import { goBackOr } from "@mobile/navigation/goBackOr";
 
 /* The profile menu label for this route — see profile-menu-headline-parity. */
 const pdpaAgeVerifyTitle = "Age Verification";
@@ -256,7 +257,7 @@ export function CustomerAgeVerificationScreen() {
         disabled={!formReady}
         isError={isErrorTone}
         message={resolvedMessage}
-        onBack={() => router.navigate("/profile")}
+        onBack={() => goBackOr(router, "/profile")}
         onChange={setBirthDate}
         onVerify={submit}
         value={birthDate}

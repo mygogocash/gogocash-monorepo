@@ -51,6 +51,7 @@ import {
   getBrandCardLargeHeight,
   PHONE_CARD_SCALE,
 } from "@mobile/components/brandCardMetrics";
+import { goBackOr } from "@mobile/navigation/goBackOr";
 import { BrandDirectoryCategoryAside } from "./BrandDirectoryCategoryAside";
 import { DirectorySearchPanel } from "./DirectorySearchPanel";
 import { DirectoryVirtualizedGrid } from "./directoryVirtualizedGrid";
@@ -329,7 +330,7 @@ export function CustomerBrandDirectoryScreen() {
         categories={directoryCategories}
         category={selectedCategory}
         count={resultsLabel}
-        onBack={() => (router.canGoBack() ? router.back() : router.navigate("/"))}
+        onBack={() => goBackOr(router, "/")}
         onCategory={updateCategory}
         onPage={setCurrentPage}
         onQuery={updateSearchQuery}
