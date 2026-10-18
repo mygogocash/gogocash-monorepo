@@ -3,12 +3,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { DESIGN_MIX_PIECES, isDesignMixOn, parseDesignMix } from "@mobile/design/designMix";
 
 describe("parseDesignMix", () => {
-  it("parseDesignMix > given 'all' > then every piece is on, except night mode until it is named", () => {
-    expect([...parseDesignMix("all")].sort()).toEqual(DESIGN_MIX_PIECES.filter((piece) => piece !== "guideDark").sort());
-    // Night mode waits until every guide area reads useGuide() (owner, 2026-10-18).
-    expect(parseDesignMix("all").has("guideDark")).toBe(false);
-    expect(parseDesignMix("all,guideDark").has("guideDark")).toBe(true);
-    expect(parseDesignMix("all,guideDark").size).toBe(DESIGN_MIX_PIECES.length);
+  it("parseDesignMix > given 'all' > then every piece is on, night mode included", () => {
+    expect([...parseDesignMix("all")].sort()).toEqual([...DESIGN_MIX_PIECES].sort());
+    expect(parseDesignMix("all").has("guideDark")).toBe(true);
   });
 
   it("parseDesignMix > given a list > then only the listed known pieces are on", () => {

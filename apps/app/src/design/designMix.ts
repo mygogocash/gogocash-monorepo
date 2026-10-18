@@ -101,8 +101,7 @@ export const DESIGN_MIX_PIECES = [
   // Invite page, the shop page and GoGoSpend (canvas "GoGoCash share upgrade options").
   "guideShare",
   // Night mode for the guide pages (owner, 2026-10-18: "fix the dark mode as well"): GUIDE_DARK
-  // from the app's shipped dark colours. Held until every guide area reads useGuide(), so a dark
-  // phone never meets night words on a page still painted white.
+  // from the app's shipped dark colours; every guide page reads its colours from useGuide().
   "guideDark",
 ] as const;
 
@@ -119,24 +118,15 @@ export type DesignMixPiece = (typeof DESIGN_MIX_PIECES)[number];
 
 const KNOWN_PIECES: ReadonlySet<string> = new Set(DESIGN_MIX_PIECES);
 
-/**
- * Pieces "all" leaves out until they are whole: each is on only when named
- * ("all,guideDark"). Night mode stays here until every guide area reads its
- * colours from useGuide(); a dev build on "all" would otherwise show night
- * words on pages still painted white.
- */
-const NAMED_ONLY_PIECES: ReadonlySet<DesignMixPiece> = new Set<DesignMixPiece>(["guideDark"]);
-
 export function parseDesignMix(
   raw: string | undefined,
 ): ReadonlySet<DesignMixPiece> {
   if (!raw) return new Set();
   const names = raw.split(",").map((name) => name.trim());
-  const named = names.filter((name): name is DesignMixPiece => KNOWN_PIECES.has(name));
-  if (names.includes("all")) {
-    return new Set([...DESIGN_MIX_PIECES.filter((piece) => !NAMED_ONLY_PIECES.has(piece)), ...named]);
-  }
-  return new Set(named);
+  if (names.includes("all")) return new Set(DESIGN_MIX_PIECES);
+  return new Set(
+    names.filter((name): name is DesignMixPiece => KNOWN_PIECES.has(name)),
+  );
 }
 
 // Read on use, not at import: theme modules import this file early (the font
