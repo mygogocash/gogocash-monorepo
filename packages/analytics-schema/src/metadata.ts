@@ -146,7 +146,7 @@ const ACTIVE_EVENTS: ReadonlySet<EventName> = new Set<EventName>([
   // flag:
   //  - client: apps/app/src/rewards/dailyCheckin + screens/home/HomeV2DailyRewardsCard (daily_reward_*)
   //  - client: apps/app/src/screens/home/moreFeed (home_rail_viewed, home_feed_*)
-  //  - client: apps/app/src/screens/home/flashSale (flash_sale_viewed)
+  //  - client: apps/app/src/screens/home/flashSale + screens/v2/flashSale (flash_sale_*)
   //  - client: apps/app/src/screens/home/floatingWidget (floating_widget_*)
   "daily_reward_viewed",
   "daily_reward_claim_tapped",
@@ -156,6 +156,7 @@ const ACTIVE_EVENTS: ReadonlySet<EventName> = new Set<EventName>([
   "home_feed_item_clicked",
   "home_feed_end_reached",
   "flash_sale_viewed",
+  "flash_sale_item_clicked",
   "floating_widget_viewed",
   "floating_widget_clicked",
   "floating_widget_dismissed",
@@ -1314,6 +1315,13 @@ export const EVENT_METADATA_RAW: Record<EventName, EventMetadataRaw> = {
     pii: "none",
     owner: "marketing",
     description: "Flash Sale bar first shown this session for a campaign",
+  },
+  flash_sale_item_clicked: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "marketing",
+    description: "Flash Sale page item tapped",
   },
   floating_widget_viewed: {
     source: "client",

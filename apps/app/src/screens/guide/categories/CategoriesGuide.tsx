@@ -43,7 +43,7 @@ export function CategoriesGuide(props: CategoriesGuideProps) {
     <View style={styles.root} testID="categories-guide-screen">
       <ScrollView
         contentContainerStyle={[styles.page, { paddingBottom: insets.bottom + 40, paddingTop: insets.top + 16 }]}
-        refreshControl={<RefreshControl onRefresh={props.onRefresh} refreshing={props.refreshing} tintColor={GUIDE.greenText} />}
+        refreshControl={<RefreshControl onRefresh={props.onRefresh} progressViewOffset={insets.top} refreshing={props.refreshing} style={{ zIndex: 1 }} tintColor={GUIDE.greenText} />}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.topBar}>

@@ -3,25 +3,70 @@ import { useState } from "react";
 import { Linking, Platform } from "react-native";
 
 import { useAccountDataRights } from "@mobile/account/useAccountDataRights";
+import { useEmailPasswordReset } from "@mobile/account/useEmailPasswordReset";
 import { useNotificationSettings } from "@mobile/account/useNotificationSettings";
 import { maskEmailForDisplay } from "@mobile/auth/maskEmail";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
+import { useBiometricUnlockSetting } from "@mobile/components/BiometricUnlockSection";
+import { optionToOverride } from "@mobile/components/NavigationBarSection";
+import { labelForGrant, statusLabel, useOsGrantChecklist } from "@mobile/components/OsGrantChecklistSection";
 import { PushPermissionPrimer } from "@mobile/components/PushPermissionPrimer";
 import { useSignOutEverywhere } from "@mobile/components/SignOutEverywhereSection";
+import { revenueCatCustomerCenterClient } from "@mobile/billing/revenuecatCustomerCenter";
+import { useGoGoPassPurchase } from "@mobile/billing/useGoGoPassPurchase";
+import { osGrantRowCanOpenSettings } from "@mobile/consent/osGrantChecklist";
+import { SYSTEM_CONSENT_CHECKLIST_COPY } from "@mobile/consent/systemConsentChecklistCopy";
 import { isGoGoPassEnabled } from "@mobile/config/featureFlags";
+import { webAccountSettingsPage } from "@mobile/design/webDesignParity";
+import { useToast } from "@mobile/hooks/useToast";
 import { useLocale } from "@mobile/i18n/LocaleProvider";
 import { isSupportedLocale } from "@mobile/i18n/locales";
 import { sessionMembershipMarket } from "@mobile/i18n/regionCatalogFilter";
 import { resolveRegionPickerOption } from "@mobile/i18n/regionPickerOptions";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useRegionPickerOptions } from "@mobile/i18n/useRegionPickerOptions";
+import { useNavDensityPreference } from "@mobile/navigation/NavDensityProvider";
+import { CreditCard } from "@mobile/theme/icons";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 
+import { useProfileInfoPassword } from "../profileInfo/useProfileInfoPassword";
 import { DeleteAccountGuide, type DeleteAccountGuideProps } from "./DeleteAccountGuide";
 import { SETTINGS_GUIDE_COPY as COPY } from "./settingsGuideCopy";
 import { communityItems, deletionDateWords, emailRowState, languageValue, pushRowState } from "./settingsGuideModel";
 import { SettingsGuide } from "./SettingsGuide";
+import { RowSpinner, SettingsList, SettingsRow, ValueCaret } from "./SettingsGuideParts";
 import { DownloadSheet } from "./SettingsGuideSheets";
+
+/**
+ * Today's Manage subscription button as its own settings card: only where the
+ * store's customer center exists (native) and the membership is active. Mounted
+ * only there, so web never starts the billing status read (#1665).
+ */
+function ManageSubscriptionCard() {
+  const tc = useCopy();
+  const toast = useToast();
+  const billing = useGoGoPassPurchase();
+  const managing = billing.phase === "managing";
+  if (!billing.supportsManageSubscription || billing.status?.isActive !== true) {
+    return null;
+  }
+  const manage = async () => {
+    const managed = await billing.manageSubscription();
+    if (!managed) toast.show(tc("Could not open subscription management. Please try again."));
+  };
+  return (
+    <SettingsList>
+      <SettingsRow
+        disabled={managing}
+        end={managing ? <RowSpinner /> : <ValueCaret />}
+        icon={CreditCard}
+        label={tc("Manage subscription")}
+        last
+        onPress={() => void manage()}
+      />
+    </SettingsList>
+  );
+}
 
 /**
  * Account Settings look A and the delete steps on the real /language page:
@@ -43,6 +88,16 @@ export function SettingsGuideRoute() {
   });
   const signOut = useSignOutEverywhere();
   const [downloadOpen, setDownloadOpen] = useState(false);
+  // Today's page parts the drawing left out (owner, 2026-10-18), on today's hooks.
+  // Change password is Personal Information's pop-up (owner, 2026-10-16), one design for both pages.
+  const changePassword = useProfileInfoPassword(session);
+  const resetPassword = useEmailPasswordReset();
+  const biometric = useBiometricUnlockSetting();
+  const grants = useOsGrantChecklist();
+  const { override: navDensity, setOverride: setNavDensity } = useNavDensityPreference();
+  const navCopy = webAccountSettingsPage.navigation;
+  const navOptions = navCopy.options.map((option) => ({ label: option.label, value: option.id }));
+  const navPicked = String(navDensity);
 
   const sessionEmail = typeof session?.email === "string" ? session.email.trim() : "";
   const maskedEmail = sessionEmail ? maskEmailForDisplay(sessionEmail) : null;
@@ -84,6 +139,7 @@ export function SettingsGuideRoute() {
     />
   ) : (
     <SettingsGuide
+      biometric={biometric.available ? { on: biometric.enabled, onToggle: (next) => void biometric.onToggle(next), pending: biometric.pending } : null}
       community={communityItems()}
       country={{
         flag: activeRegion?.flag ?? "",
@@ -106,6 +162,23 @@ export function SettingsGuideRoute() {
         value: languageValue(locale),
       }}
       look={{ onPick: setPreference, value: preference }}
+      membership={
+        isGoGoPassEnabled()
+          ? {
+              manage: revenueCatCustomerCenterClient.supportsCustomerCenter ? <ManageSubscriptionCard /> : null,
+              onOpen: () => router.push("/membership" as never),
+            }
+          : null
+      }
+      navigation={{
+        onPick: (value) => {
+          const option = navCopy.options.find((candidate) => candidate.id === value);
+          if (option) setNavDensity(optionToOverride(option.id));
+        },
+        options: navOptions,
+        picked: navPicked,
+        value: navOptions.find((option) => option.value === navPicked)?.label ?? navOptions[0].label,
+      }}
       onBack={() => {
         if (router.canGoBack()) router.back();
         else router.replace("/profile" as never);
@@ -113,6 +186,28 @@ export function SettingsGuideRoute() {
       onDownload={() => setDownloadOpen(true)}
       onOpenCommunity={(href) => void Linking.openURL(href)}
       onTerms={() => router.push("/terms-of-service" as never)}
+      password={
+        changePassword
+          ? { kind: "change", actions: changePassword }
+          : resetPassword.visible
+            ? { kind: "reset", onSend: () => void resetPassword.send(), pending: resetPassword.pending }
+            : null
+      }
+      permissions={{
+        onOpen: (id) => {
+          const row = grants.rows.find((candidate) => candidate.id === id);
+          if (row) void grants.openRowSettings(row);
+        },
+        rows: grants.loaded
+          ? grants.rows.map((row) => ({
+              canOpen: osGrantRowCanOpenSettings(row),
+              hint: row.showTrackingHint ? SYSTEM_CONSENT_CHECKLIST_COPY.trackingHint : null,
+              id: row.id,
+              label: labelForGrant(row.id),
+              status: statusLabel(row.status),
+            }))
+          : [],
+      }}
       push={{
         ...push,
         onPress: () => {

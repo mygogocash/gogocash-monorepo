@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, createEvent, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /*
@@ -17,6 +17,8 @@ const pins = vi.hoisted(() => ({
   save: vi.fn(async (_ids: readonly string[]) => {}),
 }));
 const screenSize = vi.hoisted(() => ({ width: 390 }));
+const motionPrefs = vi.hoisted(() => ({ reduced: false }));
+const feel = vi.hoisted(() => ({ play: vi.fn() }));
 const extra = vi.hoisted(() => ({ services: [] as { href: string; id: string; label: string; requiresAuth: boolean; state: "available" | "comingSoon" }[] }));
 
 vi.mock("react-native", async () => {
@@ -71,6 +73,8 @@ vi.mock("@mobile/design/guide/GuideServiceTile", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@mobile/design/guide/GuideServiceTile")>();
   return { ...actual, useGuideServiceRates: () => ({ all: "12.81%", travel: "4.9%" }) };
 });
+vi.mock("@mobile/hooks/useReducedMotion", () => ({ useReducedMotion: () => motionPrefs.reduced }));
+vi.mock("@mobile/lib/hapticMoment", () => ({ playHaptic: feel.play }));
 
 import { CustomerServicesScreen } from "@mobile/screens/CustomerServicesScreen";
 
@@ -91,6 +95,65 @@ function tileLabels(groupId: string) {
     .map((tile) => tile.getAttribute("aria-label"));
 }
 
+/** The labels of "Your services", top to bottom, as a screen reader meets them. */
+function pinnedLabels() {
+  return within(screen.getByTestId("guide-services-pinned"))
+    .getAllByTestId(/^guide-services-pinned-/)
+    .map((row) => row.querySelector("[aria-label]")?.getAttribute("aria-label"));
+}
+
+/** Each pointer event a frame after the last: PanResponder drops a move stamped with the time of the one before. */
+let pointerClock = 0;
+
+/**
+ * A mouse event react-native-web's responder system will track (as the floating
+ * widget's drag test): happy-dom leaves `pageX`/`pageY` at 0, and the responder reads them.
+ */
+function pointer(type: "mouseDown" | "mouseMove" | "mouseUp", element: Element, x: number, y: number) {
+  const event = createEvent[type](element, { button: 0, buttons: type === "mouseUp" ? 0 : 1, clientX: x, clientY: y });
+  pointerClock += 16;
+  Object.defineProperty(event, "pageX", { value: x });
+  Object.defineProperty(event, "pageY", { value: y });
+  Object.defineProperty(event, "timeStamp", { value: pointerClock });
+  fireEvent(element, event);
+}
+
+/** Holds a pinned row still past the lift delay. */
+function hold(id: string, y = 300) {
+  const row = screen.getByTestId(`guide-services-pinned-${id}`);
+  pointer("mouseDown", row, 200, y);
+  act(() => {
+    vi.advanceTimersByTime(350);
+  });
+  return row;
+}
+
+type A11yProps = {
+  accessibilityActions?: readonly { label?: string; name: string }[];
+  onAccessibilityAction?: (event: { nativeEvent: { actionName: string } }) => void;
+};
+type A11yFiber = { memoizedProps?: A11yProps; return?: A11yFiber | null };
+
+/**
+ * The row's screen-reader actions. react-native-web draws no DOM for
+ * accessibilityActions, so read them off the View that owns the label.
+ */
+function a11y(label: string): Required<A11yProps> {
+  const element = screen.getByLabelText(label);
+  const key = Object.keys(element).find((name) => name.startsWith("__reactFiber$"));
+  let fiber: A11yFiber | null = key ? (element as unknown as Record<string, A11yFiber>)[key] : null;
+  while (fiber) {
+    const props = fiber.memoizedProps;
+    if (props?.onAccessibilityAction && props.accessibilityActions) return props as Required<A11yProps>;
+    fiber = fiber.return ?? null;
+  }
+  throw new Error(`no accessibility actions on ${label}`);
+}
+
+function scrollOverflow() {
+  return getComputedStyle(screen.getByTestId("guide-services-scroll")).overflowY;
+}
+
 beforeEach(() => {
   process.env.EXPO_PUBLIC_DESIGN_MIX = "guideServices,homeSoonTags";
   nav.back.mockReset();
@@ -104,10 +167,13 @@ beforeEach(() => {
   extra.services = [];
   pins.save.mockClear();
   pins.clear.mockClear();
+  motionPrefs.reduced = false;
+  feel.play.mockReset();
 });
 
 afterEach(() => {
   delete process.env.EXPO_PUBLIC_DESIGN_MIX;
+  vi.useRealTimers();
 });
 
 describe("All services · the page", () => {
@@ -229,12 +295,22 @@ describe("All services · Edit", () => {
     expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
   });
 
-  it("edit > given the first and last of Home > the first cannot move up, the last cannot move down", () => {
+  it("edit > given Home's seven > no up or down buttons: a row is held and dragged, a grip on each (owner, 2026-10-18)", () => {
     render(createElement(CustomerServicesScreen));
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
 
-    expect(screen.getByLabelText("Move Shop up").getAttribute("aria-disabled")).toBe("true");
-    expect(screen.getByLabelText("Move GoGoTrack down").getAttribute("aria-disabled")).toBe("true");
+    expect(screen.queryByLabelText(/^Move .+ (up|down)$/)).toBeNull();
+    expect(pinnedLabels()).toEqual(["Shop", "Travel", "Promos", "Quests", "My favorites", "GoLink", "GoGoTrack"]);
+    expect(within(screen.getByTestId("guide-services-pinned")).getAllByTestId("guide-services-grip")).toHaveLength(7);
+  });
+
+  it("screen reader > given the first, a middle and the last row > each offers only the moves that exist", () => {
+    render(createElement(CustomerServicesScreen));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+
+    expect(a11y("Shop").accessibilityActions.map((action) => action.label)).toEqual(["Move down"]);
+    expect(a11y("Promos").accessibilityActions.map((action) => action.label)).toEqual(["Move up", "Move down"]);
+    expect(a11y("GoGoTrack").accessibilityActions.map((action) => action.label)).toEqual(["Move up"]);
   });
 
   it("remove > given Travel > Home is saved without it", () => {
@@ -246,22 +322,157 @@ describe("All services · Edit", () => {
     expect(pins.save).toHaveBeenCalledWith(HOME_SEVEN.filter((id) => id !== "travel"));
   });
 
-  it("move > given Promos up > Home is saved with Promos before Travel", () => {
+  it("screen reader > given Move up on Promos > Home is saved with Promos before Travel", () => {
     render(createElement(CustomerServicesScreen));
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
 
-    fireEvent.click(screen.getByLabelText("Move Promos up"));
+    act(() => a11y("Promos").onAccessibilityAction({ nativeEvent: { actionName: "moveUp" } }));
 
     expect(pins.save).toHaveBeenCalledWith(["shop", "deals", "travel", "quest", "favorite", "golink", "gototrack"]);
   });
 
-  it("move > given Shop down > Home is saved with Travel first", () => {
+  it("screen reader > given Move down on Shop > Home is saved with Travel first", () => {
     render(createElement(CustomerServicesScreen));
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
 
-    fireEvent.click(screen.getByLabelText("Move Shop down"));
+    act(() => a11y("Shop").onAccessibilityAction({ nativeEvent: { actionName: "moveDown" } }));
 
     expect(pins.save).toHaveBeenCalledWith(["travel", "shop", "deals", "quest", "favorite", "golink", "gototrack"]);
+  });
+
+  it("drag > given Shop held, then dragged two rows down > Home is saved with Shop third, once", () => {
+    motionPrefs.reduced = true;
+    vi.useFakeTimers();
+    render(createElement(CustomerServicesScreen));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+
+    const shop = hold("shop");
+    pointer("mouseMove", shop, 200, 330);
+    pointer("mouseMove", shop, 200, 420);
+    pointer("mouseUp", shop, 200, 420);
+
+    expect(pins.save).toHaveBeenCalledTimes(1);
+    expect(pins.save).toHaveBeenCalledWith(["travel", "deals", "shop", "quest", "favorite", "golink", "gototrack"]);
+  });
+
+  it("drag > given GoGoTrack held, then dragged far up > it can only reach the top: Home is saved with it first", () => {
+    motionPrefs.reduced = true;
+    vi.useFakeTimers();
+    render(createElement(CustomerServicesScreen));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+
+    const track = hold("gototrack", 600);
+    pointer("mouseMove", track, 200, 560);
+    pointer("mouseMove", track, 200, -4_000);
+    pointer("mouseUp", track, 200, -4_000);
+
+    expect(pins.save).toHaveBeenCalledWith(["gototrack", "shop", "travel", "deals", "quest", "favorite", "golink"]);
+  });
+
+  it("drag > given a row dropped where it started > nothing is saved", () => {
+    motionPrefs.reduced = true;
+    vi.useFakeTimers();
+    render(createElement(CustomerServicesScreen));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+
+    const promos = hold("deals");
+    pointer("mouseMove", promos, 200, 380);
+    pointer("mouseMove", promos, 200, 310);
+    pointer("mouseUp", promos, 200, 310);
+
+    expect(pins.save).not.toHaveBeenCalled();
+  });
+
+  it("drag > given a finger that moves before the hold ends > a scroll, so nothing lifts and nothing is saved", () => {
+    motionPrefs.reduced = true;
+    vi.useFakeTimers();
+    render(createElement(CustomerServicesScreen));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+
+    const shop = screen.getByTestId("guide-services-pinned-shop");
+    pointer("mouseDown", shop, 200, 300);
+    pointer("mouseMove", shop, 200, 330);
+    act(() => {
+      vi.advanceTimersByTime(350);
+    });
+    pointer("mouseMove", shop, 200, 450);
+    pointer("mouseUp", shop, 200, 450);
+
+    expect(feel.play).not.toHaveBeenCalled();
+    expect(scrollOverflow()).not.toBe("hidden");
+    expect(pins.save).not.toHaveBeenCalled();
+  });
+
+  it("drag > given a row held > the page stops scrolling until the drop, then scrolls again", () => {
+    motionPrefs.reduced = true;
+    vi.useFakeTimers();
+    render(createElement(CustomerServicesScreen));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(scrollOverflow()).not.toBe("hidden");
+
+    const shop = hold("shop");
+    expect(scrollOverflow()).toBe("hidden");
+
+    pointer("mouseUp", shop, 200, 300);
+    expect(scrollOverflow()).not.toBe("hidden");
+  });
+
+  it("drag > given a lift and two slots passed > one lift buzz, then one tick per slot", () => {
+    motionPrefs.reduced = true;
+    vi.useFakeTimers();
+    render(createElement(CustomerServicesScreen));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+
+    const shop = hold("shop");
+    expect(feel.play.mock.calls).toEqual([["dragLift"]]);
+    pointer("mouseMove", shop, 200, 340);
+    pointer("mouseMove", shop, 200, 350);
+    pointer("mouseMove", shop, 200, 400);
+    pointer("mouseUp", shop, 200, 400);
+
+    expect(feel.play.mock.calls).toEqual([["dragLift"], ["dragStep"], ["dragStep"]]);
+  });
+
+  it("drag > given Reduce Motion > the lifted row does not grow and the others jump straight to their new slots", () => {
+    motionPrefs.reduced = true;
+    vi.useFakeTimers();
+    render(createElement(CustomerServicesScreen));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+
+    const shop = hold("shop");
+    pointer("mouseMove", shop, 200, 330);
+    pointer("mouseMove", shop, 200, 420);
+
+    expect(shop.style.transform).toContain("translateY(120px)");
+    expect(shop.style.transform).not.toMatch(/scale\((?!1\))/);
+    expect(screen.getByTestId("guide-services-pinned-travel").style.transform).toContain("translateY(-56px)");
+    expect(screen.getByTestId("guide-services-pinned-deals").style.transform).toContain("translateY(-56px)");
+    expect(screen.getByTestId("guide-services-pinned-quest").style.transform).toContain("translateY(0px)");
+  });
+
+  // react-native-web runs Animated's mock under test (Platform.isTesting): a glide lands at once,
+  // so this pins where the row ends up, not the frames on the way (checked on a phone).
+  it("drag > given motion on > the held row grows as it lifts; after the drop every row rests in the saved order", () => {
+    vi.useFakeTimers();
+    const { rerender } = render(createElement(CustomerServicesScreen));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+
+    const shop = hold("shop");
+    expect(shop.style.transform).toContain("scale(1.02)");
+    pointer("mouseMove", shop, 200, 330);
+    pointer("mouseMove", shop, 200, 420);
+    expect(screen.getByTestId("guide-services-pinned-deals").style.transform).toContain("translateY(-56px)");
+    pointer("mouseUp", shop, 200, 420);
+
+    const saved = ["travel", "deals", "shop", "quest", "favorite", "golink", "gototrack"];
+    expect(pins.save).toHaveBeenCalledWith(saved);
+    // The store is mocked here, so hand the saved order back as the live one would.
+    pins.preference = saved;
+    rerender(createElement(CustomerServicesScreen));
+    expect(pinnedLabels()).toEqual(["Travel", "Promos", "Shop", "Quests", "My favorites", "GoLink", "GoGoTrack"]);
+    for (const id of saved) {
+      expect(screen.getByTestId(`guide-services-pinned-${id}`).style.transform).toBe("translateY(0px) scale(1)");
+    }
   });
 
   it("remove > given one service left on Home > it cannot be removed", () => {

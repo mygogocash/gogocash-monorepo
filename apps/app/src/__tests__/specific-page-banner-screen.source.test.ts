@@ -29,7 +29,8 @@ describe("specific page banner screen wiring", () => {
     expect(source).toContain("useSpecificPageBanner");
     expect(source).toContain(`useSpecificPageBanner("${entry.routeId}", ${entry.fixture})`);
     expect(source).toContain("<SpecificPageBannerCarousel");
-    expect(source).toContain("specificPageBanner.retry();");
+    // Pull to refresh reads the banner again (directory-refresh.render.test drives the pull).
+    expect(source).toContain("specificPageBanner.retry()");
   });
 
   it("does not keep the fixture-default carousel escape hatch", () => {

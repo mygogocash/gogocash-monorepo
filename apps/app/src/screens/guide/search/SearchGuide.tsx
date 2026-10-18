@@ -74,7 +74,7 @@ export function SearchGuide(props: SearchGuideProps) {
         keyboardShouldPersistTaps="handled"
         refreshControl={
           props.onRefresh ? (
-            <RefreshControl onRefresh={props.onRefresh} refreshing={props.refreshing ?? false} tintColor={GUIDE.greenText} />
+            <RefreshControl onRefresh={props.onRefresh} progressViewOffset={insets.top} refreshing={props.refreshing ?? false} style={{ zIndex: 1 }} tintColor={GUIDE.greenText} />
           ) : undefined
         }
         showsVerticalScrollIndicator={false}

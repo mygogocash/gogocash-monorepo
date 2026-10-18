@@ -240,6 +240,8 @@ function QuestGuideScreen({
       activeRouteId="quest"
       contentEdgeToEdge
       onRefresh={onRefresh}
+      // The Quest band runs up into the overscroll, so the spinner is drawn white over it.
+      refreshOnBand
       showTitle={false}
       title={history ? tc("GoGoQuest history") : tc("Quest")}
     >

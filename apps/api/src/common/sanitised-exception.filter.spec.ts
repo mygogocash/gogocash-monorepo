@@ -1,14 +1,18 @@
 import {
   ArgumentsHost,
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   HttpException,
   InternalServerErrorException,
   Logger,
+  NotFoundException,
+  ServiceUnavailableException,
   UnauthorizedException,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import {
+  DAILY_CHECKIN_ERROR_CODES,
   NOTIFICATION_CAMPAIGN_ERROR_CODES,
   SUPPORT_CHAT_ERROR_CODES,
 } from '@gogocash/contracts';
@@ -153,6 +157,47 @@ describe('SanitisedExceptionFilter', () => {
     expect(status).toBe(403);
     expect(body.code).toBe('REWARDED_ADS_DAILY_CAP');
     expect((body as Record<string, unknown>).remainingToday).toBeUndefined();
+  });
+
+  // v2 Home engagement: the app branches on each of these codes (unmount the
+  // Daily Rewards card, hide the boost, reset the feed cursor), so each must
+  // survive the filter with nothing beside it. (v2's REWARDED_ADS_PERMIT_BUSY
+  // row belongs to the ad boost, which this port leaves out.)
+  it.each([
+    ['DAILY_CHECKIN_DISABLED', new NotFoundException({})],
+    ['DAILY_CHECKIN_MISCONFIGURED', new ServiceUnavailableException({})],
+    ['DAILY_CHECKIN_BOOST_UNAVAILABLE', new ForbiddenException({})],
+    ['DAILY_CHECKIN_SUPERSEDED', new ConflictException({})],
+    ['HOME_FEED_CURSOR_INVALID', new BadRequestException({})],
+  ] as const)(
+    'given the engagement code %s > then surfaces only the code and message',
+    (code, template) => {
+      const exception = new HttpException(
+        {
+          code,
+          message: 'Refused.',
+          schedule: 'must-not-leak',
+          reference_counts: { claims: 1 },
+          retry_after_seconds: 30,
+        },
+        template.getStatus(),
+      );
+      const { status, body } = invoke(exception);
+      expect(status).toBe(template.getStatus());
+      expect(body.code).toBe(code);
+      expect(Object.keys(body).sort()).toEqual(
+        ['code', 'message', 'path', 'statusCode', 'timestamp'].sort(),
+      );
+    },
+  );
+
+  it('given the daily check-in contract error codes > then every one is allowlisted', () => {
+    for (const code of DAILY_CHECKIN_ERROR_CODES) {
+      const { body } = invoke(
+        new ForbiddenException({ code, message: 'Refused.' }),
+      );
+      expect(body.code).toBe(code);
+    }
   });
 
   it.each(['GOGOPASS_PERMIT_CONFLICT', 'GOGOPASS_PILOT_FULL'])(

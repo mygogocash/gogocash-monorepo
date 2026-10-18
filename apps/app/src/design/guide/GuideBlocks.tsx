@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { copyToClipboard } from "@mobile/lib/clipboard";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -16,9 +17,11 @@ import { GUIDE, GUIDE_BAND_STOPS, GUIDE_ROUND, GUIDE_SHADOW } from "./guideToken
  * the money card hanging 96 into the white page below (Profile, Wallet).
  */
 export function GuideTintTop({ card, header }: { card: ReactNode; header: ReactNode }) {
+  // The band runs under the status bar; its header starts below it.
+  const insets = useSafeAreaInsets();
   return (
     <View>
-      <View style={{ backgroundColor: GUIDE.tint, gap: 20, paddingHorizontal: 16, paddingTop: 16 }}>
+      <View style={{ backgroundColor: GUIDE.tint, gap: 20, paddingHorizontal: 16, paddingTop: insets.top + 16 }}>
         {header}
         <View style={{ marginBottom: -96 }}>{card}</View>
       </View>
@@ -111,11 +114,21 @@ export function GuideSegmented<T extends string>({
             key={option.value}
             onPress={() => onChange(option.value)}
             style={[
-              { alignItems: "center", borderRadius: GUIDE_ROUND, flex: 1, height: 36, justifyContent: "center" },
+              // Sized to its words first, then a share of the spare width: an
+              // equal third clipped "How to earn points" onto a hidden second line.
+              { alignItems: "center", borderRadius: GUIDE_ROUND, flexBasis: "auto", flexGrow: 1, flexShrink: 1, height: 36, justifyContent: "center", paddingHorizontal: 10 },
               on ? [{ backgroundColor: GUIDE.white }, band ? null : GUIDE_SHADOW.lift] : null,
             ]}
           >
-            <GText bold={on} color={band ? (on ? GUIDE.greenText : GUIDE.white) : on ? GUIDE.ink : GUIDE.ink2} size={14}>
+            <GText
+              // One line always; a long translation shrinks a little rather than wrap.
+              adjustsFontSizeToFit
+              bold={on}
+              color={band ? (on ? GUIDE.greenText : GUIDE.white) : on ? GUIDE.ink : GUIDE.ink2}
+              minimumFontScale={0.8}
+              numberOfLines={1}
+              size={14}
+            >
               {option.label}
             </GText>
           </Pressable>

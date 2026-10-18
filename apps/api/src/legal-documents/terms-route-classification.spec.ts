@@ -18,6 +18,7 @@ import { UserRatingController } from 'src/admin/credit-scores/user-rating.contro
 import { SavedController } from 'src/saved/saved.controller';
 import { SupportChatController } from 'src/support-inbox/support-chat.controller';
 import { CampaignUpdatesController } from 'src/notification-campaign/campaign-updates.controller';
+import { DailyCheckinController } from 'src/daily-checkin/daily-checkin.controller';
 import { PlayIntegrityController } from 'src/play-integrity/play-integrity.controller';
 import { LegalDocumentController } from './legal-document.controller';
 import { TermsAcceptanceGuard } from './terms-acceptance.guard';
@@ -31,6 +32,9 @@ const CUSTOMER_CONTROLLERS = [
   SupportChatController,
   // "GoGoCash updates" feed (`/notifications/updates`), `current_required`.
   CampaignUpdatesController,
+  // Daily Rewards (`/rewards/daily-checkin`), `current_required`: claiming
+  // grants points, so it needs the latest Terms (owner decision 2026-09-27).
+  DailyCheckinController,
   AuthController,
   UserController,
   WithdrawController,
@@ -106,6 +110,14 @@ describe('authenticated customer Terms route inventory', () => {
     expect(
       Reflect.getMetadata(TERMS_ACCESS_KEY, CampaignUpdatesController),
     ).toBe('current_required');
+  });
+
+  // Daily Rewards grants points: status and claim answer 428 until the member
+  // accepts the latest Terms; the guest schedule preview has no session.
+  it('keeps Daily Rewards on current_required Terms', () => {
+    expect(Reflect.getMetadata(TERMS_ACCESS_KEY, DailyCheckinController)).toBe(
+      'current_required',
+    );
   });
 
   it('keeps the acceptance recovery endpoints essential', () => {

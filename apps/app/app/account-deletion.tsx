@@ -1,5 +1,6 @@
 import { Link } from "expo-router";
 import { ScrollView, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useCopy } from "@mobile/i18n/useCopy";
 import { type ThemeColors } from "@mobile/theme/colorPalettes";
@@ -15,9 +16,11 @@ import { radii, spacing, typography } from "@mobile/theme/tokens";
 export default function AccountDeletionRoute() {
   const styles = useThemedStyles(createAccountDeletionStyles);
   const tc = useCopy();
+  // On a phone the card would otherwise start under the clock and the island.
+  const insets = useSafeAreaInsets();
 
   return (
-    <ScrollView contentContainerStyle={styles.page}>
+    <ScrollView contentContainerStyle={[styles.page, { paddingTop: insets.top + spacing.lg }]}>
       <View style={styles.card}>
         <Text style={styles.title}>{tc("Delete your GoGoCash account")}</Text>
         <Text style={styles.body}>

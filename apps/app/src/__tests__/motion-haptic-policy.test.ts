@@ -21,6 +21,11 @@ describe("motion.haptic policy", () => {
     expect(motion.haptic.primaryPress).toBe("impact");
   });
 
+  it("fires impact when a held row lifts to drag, and selection as it takes each new slot", () => {
+    expect(motion.haptic.dragLift).toBe("impact");
+    expect(motion.haptic.dragStep).toBe("selection");
+  });
+
   it("fires success and error only on a committed write", () => {
     expect(motion.haptic.saveLanded).toBe("success");
     expect(motion.haptic.saveFailed).toBe("error");

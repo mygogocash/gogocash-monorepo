@@ -1,6 +1,7 @@
 import { useRouter } from "expo-router";
-import { View } from "react-native";
+import { ScrollView, View } from "react-native";
 
+import { GuideAnimatedNumber, GuideProgressBar } from "@mobile/design/guide/GuideAnimatedNumber";
 import { GuideButton, GuideSection } from "@mobile/design/guide/GuideControls";
 import { GuideLogoRow, useGuideTopBrands } from "@mobile/design/guide/GuideShops";
 import { GText } from "@mobile/design/guide/GuideText";
@@ -9,7 +10,7 @@ import { useCopy } from "@mobile/i18n/useCopy";
 import { HOME_TOP_BRANDS_HREF } from "@mobile/screens/home/homeSectionFocus";
 import { Crown, ShoppingCartSimple } from "@mobile/theme/icons";
 
-import { QuestPrizeMedal, QuestRankRow, QuestSeeAllRow } from "./QuestGuideParts";
+import { QUEST_PRIZE_MEDAL_WIDTH, QuestPrizeMedal, QuestRankRow, QuestSeeAllRow } from "./QuestGuideParts";
 import {
   QUEST_GUIDE_PRIZE_BANDS,
   groupNumber,
@@ -19,6 +20,9 @@ import {
   readQuestNumber,
   type QuestRankDisplayRow,
 } from "./questGuideModel";
+
+/** Between two prize medals. */
+const PRIZE_GAP = 8;
 
 export type QuestGuideMine = { pointsValue: string; rankValue: string; spendingValue: string; specialTasksValue: string };
 
@@ -61,8 +65,11 @@ function QuestLeader({ row }: { row: QuestRankDisplayRow }) {
   );
 }
 
-/** My place: rank, my points against the leader's, a 12 bar, how far behind 1st I am and where my points came from. */
-function QuestMyCard({ leader, mine }: { leader: QuestRankDisplayRow | undefined; mine: QuestGuideMine }) {
+/**
+ * My place: rank, my points against the leader's, a 12 bar, how far behind 1st I am and where my points came from.
+ * My points count to their new value and the bar eases with them (owner ask, 2026-10-18).
+ */
+function QuestMyCard({ leader, memoryKey, mine }: { leader: QuestRankDisplayRow | undefined; memoryKey: string; mine: QuestGuideMine }) {
   const tc = useCopy();
   const rank = readQuestNumber(mine.rankValue);
   const myPoints = readQuestNumber(mine.pointsValue) ?? 0;
@@ -75,15 +82,11 @@ function QuestMyCard({ leader, mine }: { leader: QuestRankDisplayRow | undefined
           {tc("My rank {rank}", { rank: rank ?? "—" })}
         </GText>
         <GText color={GUIDE.ink2} size={14}>
-          <GText bold size={20}>
-            {groupNumber(myPoints)}
-          </GText>{" "}
+          <GuideAnimatedNumber bold format={groupNumber} memoryKey={`${memoryKey}:points`} size={20} testID="guide-quest-my-points" value={myPoints} />{" "}
           {tc("/ {points} points", { points: leader?.points ?? "—" })}
         </GText>
       </View>
-      <View style={{ backgroundColor: GUIDE.line, borderRadius: GUIDE_ROUND, height: 12, overflow: "hidden" }}>
-        <View style={{ backgroundColor: GUIDE.green, borderRadius: GUIDE_ROUND, height: "100%", width: `${Math.round(fraction * 100)}%` }} />
-      </View>
+      <GuideProgressBar color={GUIDE.green} fraction={fraction} height={12} memoryKey={`${memoryKey}:bar`} testID="guide-quest-my-bar" track={GUIDE.line} />
       {leader ? (
         <GText color={GUIDE.ink2} size={12}>
           {tc("{gap} points behind 1st · shopping {shop} + tasks {tasks}", {
@@ -97,8 +100,18 @@ function QuestMyCard({ leader, mine }: { leader: QuestRankDisplayRow | undefined
   );
 }
 
-/** Leaderboard tab, the band half (drawing "Quest board"). */
-export function QuestRankingBand({ mine, onSeeAll, rows }: { mine: QuestGuideMine; onSeeAll: () => void; rows: readonly QuestRankDisplayRow[] }) {
+/** Leaderboard tab, the band half (drawing "Quest board"). `memoryKey` keeps my figures from recounting on a tab switch. */
+export function QuestRankingBand({
+  memoryKey,
+  mine,
+  onSeeAll,
+  rows,
+}: {
+  memoryKey: string;
+  mine: QuestGuideMine;
+  onSeeAll: () => void;
+  rows: readonly QuestRankDisplayRow[];
+}) {
   const tc = useCopy();
   const router = useRouter();
   const leader = rows[0];
@@ -114,7 +127,7 @@ export function QuestRankingBand({ mine, onSeeAll, rows }: { mine: QuestGuideMin
           <QuestSeeAllRow kind="board" onPress={onSeeAll} />
         </View>
       ) : null}
-      <QuestMyCard leader={leader} mine={mine} />
+      <QuestMyCard leader={leader} memoryKey={memoryKey} mine={mine} />
       <GuideButton icon={ShoppingCartSimple} kind="bandBig" label={tc("Shop to earn more points")} onPress={() => router.push(HOME_TOP_BRANDS_HREF as never)} />
     </>
   );
@@ -128,11 +141,23 @@ export function QuestRankingSheet() {
   return (
     <>
       <GuideSection title={tc("Prizes by rank")}>
-        <View style={{ flexDirection: "row", gap: 8, marginRight: -16, overflow: "hidden" }}>
+        {/*
+         * Swipe for the rest (owner ask, 2026-10-18: the row was clipped at Rank 6–10).
+         * Runs edge to edge under the sheet's 16 gutter and settles on a medal or the end.
+         */}
+        <ScrollView
+          contentContainerStyle={{ gap: PRIZE_GAP, paddingHorizontal: 16 }}
+          decelerationRate="fast"
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          snapToOffsets={QUEST_GUIDE_PRIZE_BANDS.map((_, index) => index * (QUEST_PRIZE_MEDAL_WIDTH + PRIZE_GAP))}
+          style={{ marginHorizontal: -16 }}
+          testID="guide-quest-prize-row"
+        >
           {QUEST_GUIDE_PRIZE_BANDS.map((band, index) => (
             <QuestPrizeMedal key={band.label} label={band.label} prize={band.prize} rank={index + 1} />
           ))}
-        </View>
+        </ScrollView>
       </GuideSection>
       {shops.length > 0 ? (
         <GuideSection action={{ label: tc("See all shops"), onPress: () => router.push(HOME_TOP_BRANDS_HREF as never) }} title={tc("Shop to earn points")}>

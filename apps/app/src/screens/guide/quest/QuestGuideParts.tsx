@@ -1,7 +1,9 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Pressable, ScrollView, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { GuideGradientFill } from "@mobile/design/guide/GuideGradient";
+import { guideGradientTopEdge } from "@mobile/design/guide/guideGradientEdge";
 import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE, GUIDE_BAND_STOPS, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
@@ -22,12 +24,47 @@ export function questMedalColor(rank: number): string {
   return GUIDE.green;
 }
 
+/** The band's gradient angle (GuideGradientFill's default). */
+const BAND_ANGLE = 135;
+/** How far the band's green runs up past its top; a pull never stretches this far. */
+const BAND_OVERSCROLL = 1000;
+
+/**
+ * More band above the band, seen only when a pull drags the page down past its
+ * top: pull to refresh then shows green under the white spinner, not a white
+ * gap. It continues the band's own top edge, so no seam shows.
+ */
+function QuestBandOverscroll({ size }: { size: { height: number; width: number } | null }) {
+  return (
+    <View
+      aria-hidden
+      importantForAccessibility="no-hide-descendants"
+      style={{ bottom: "100%", height: BAND_OVERSCROLL, left: 0, pointerEvents: "none", position: "absolute", right: 0 }}
+      testID="guide-quest-band-overscroll"
+    >
+      <GuideGradientFill angle={90} stops={guideGradientTopEdge(GUIDE_BAND_STOPS, BAND_ANGLE, size?.width ?? 0, size?.height ?? 0)} />
+    </View>
+  );
+}
+
 /** The green band at the top of every Quest page: 16 16 48 inside, 16 between. */
 export function QuestBand({ children }: { children: ReactNode }) {
+  // The band runs under the status bar; its content starts below it.
+  const insets = useSafeAreaInsets();
+  const [size, setSize] = useState<{ height: number; width: number } | null>(null);
   return (
-    <View style={{ gap: 16, overflow: "hidden", paddingBottom: 48, paddingHorizontal: 16, paddingTop: 16 }}>
-      <GuideGradientFill stops={GUIDE_BAND_STOPS} />
-      {children}
+    <View>
+      <QuestBandOverscroll size={size} />
+      <View
+        onLayout={(event) => {
+          const { height, width } = event.nativeEvent.layout;
+          if (!size || size.height !== height || size.width !== width) setSize({ height, width });
+        }}
+        style={{ gap: 16, overflow: "hidden", paddingBottom: 48, paddingHorizontal: 16, paddingTop: insets.top + 16 }}
+      >
+        <GuideGradientFill angle={BAND_ANGLE} stops={GUIDE_BAND_STOPS} />
+        {children}
+      </View>
     </View>
   );
 }
@@ -149,11 +186,14 @@ export function QuestRanksSheet({ onClose, rows, visible }: { onClose: () => voi
   );
 }
 
+/** One prize medal's width on the board's prize row. */
+export const QUEST_PRIZE_MEDAL_WIDTH = 72;
+
 /** 64 Surface circle with a 32 medal, the prize and the place under it (prize row on the board). */
 export function QuestPrizeMedal({ label, prize, rank }: { label: string; prize: number; rank: number }) {
   const tc = useCopy();
   return (
-    <View style={{ alignItems: "center", flexShrink: 0, gap: 8, width: 72 }}>
+    <View style={{ alignItems: "center", flexShrink: 0, gap: 8, width: QUEST_PRIZE_MEDAL_WIDTH }}>
       <View style={{ alignItems: "center", backgroundColor: GUIDE.surface, borderRadius: GUIDE_ROUND, height: 64, justifyContent: "center", width: 64 }}>
         <Medal color={questMedalColor(rank)} size={32} weight="fill" />
       </View>

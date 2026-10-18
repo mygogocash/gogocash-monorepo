@@ -10,6 +10,7 @@ import { isOfferListResponse, type OfferListResponse } from "@mobile/api/catalog
 import { getMobileEnv } from "@mobile/config/env";
 import { GUIDE } from "@mobile/design/guide/guideTokens";
 import { webFavoriteBrandsPage } from "@mobile/design/webDesignParity";
+import { usePullToRefresh } from "@mobile/hooks/usePullToRefresh";
 import { useSuppressHostedBottomNav } from "@mobile/navigation/bottomNavHost";
 import { useScreenFocused } from "@mobile/navigation/useScreenFocused";
 import type { ShopsGuideStore } from "@mobile/screens/guide/shops/ShopsGuide";
@@ -81,11 +82,18 @@ export function SavedGuideScreen() {
     own !== "ready" ? own : liveShops.status === "idle" ? ("loading" as const) : liveShops.status;
   const status = tab === "brands" ? withLive(brandsLoading ? "loading" : "ready") : tab === "shops" ? shops.status : withLive(products.status);
 
+  // Pull to refresh: every list this page draws, read again (the brand hearts are the
+  // session's own FavoriteBrandsProvider state, kept in step by each tap, so they stay).
+  const pull = usePullToRefresh(() =>
+    Promise.all([catalog.retry(), shops.refresh(), products.refresh(), liveShops.refresh()]),
+  );
+
   return (
     <SavedGuide
       brands={filterSavedStores(brands, query)}
       onBack={() => (router.canGoBack() ? router.back() : router.navigate("/"))}
       onQuery={setQuery}
+      onRefresh={pull.onRefresh}
       onRetry={() => {
         if (tab === "shops") return shops.retry();
         if (tab === "products") products.retry();
@@ -94,6 +102,7 @@ export function SavedGuideScreen() {
       onTab={setTab}
       products={filterSavedProducts(productCards, query)}
       query={query}
+      refreshing={pull.refreshing}
       shops={filterSavedStores(shops.stores, query)}
       status={status}
       tab={tab}
