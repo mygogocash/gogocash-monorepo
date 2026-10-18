@@ -5,10 +5,11 @@ import { GuideAnimatedNumber, GuideProgressBar } from "@mobile/design/guide/Guid
 import { GuideButton, GuideSection } from "@mobile/design/guide/GuideControls";
 import { GuideLogoRow, useGuideTopBrands } from "@mobile/design/guide/GuideShops";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
+import { GUIDE_ON_BAND, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { HOME_TOP_BRANDS_HREF } from "@mobile/screens/home/homeSectionFocus";
 import { Crown, ShoppingCartSimple } from "@mobile/theme/icons";
+import { useGuide } from "@mobile/design/guide/useGuide";
 
 import { QUEST_PRIZE_MEDAL_WIDTH, QuestPrizeMedal, QuestRankRow, QuestSeeAllRow } from "./QuestGuideParts";
 import {
@@ -28,6 +29,7 @@ export type QuestGuideMine = { pointsValue: string; rankValue: string; spendingV
 
 /** Leader in the middle: 88 white circle in a Gold-light ring, a tilted crown, name in Gold light. */
 function QuestLeader({ row }: { row: QuestRankDisplayRow }) {
+  const g = useGuide();
   const tc = useCopy();
   const prize = questGuidePrize(1);
   return (
@@ -36,29 +38,30 @@ function QuestLeader({ row }: { row: QuestRankDisplayRow }) {
         <View
           style={{
             alignItems: "center",
-            backgroundColor: GUIDE.white,
+            // On the band: the day's white disc and deep green.
+            backgroundColor: GUIDE_ON_BAND.white,
             borderRadius: GUIDE_ROUND,
-            boxShadow: `0px 0px 0px 3px ${GUIDE.goldLight}`,
+            boxShadow: `0px 0px 0px 3px ${g.goldLight}`,
             height: 88,
             justifyContent: "center",
             width: 88,
           }}
         >
-          <GText bold color={GUIDE.greenText} size={28}>
+          <GText bold color={GUIDE_ON_BAND.greenText} size={28}>
             {questAvatarLetter(row.name)}
           </GText>
         </View>
         <View style={{ position: "absolute", right: -6, top: -10, transform: [{ rotate: "18deg" }] }}>
-          <Crown color={GUIDE.goldLight} size={28} weight="fill" />
+          <Crown color={g.goldLight} size={28} weight="fill" />
         </View>
       </View>
-      <GText color={GUIDE.onBandWordsSoft} size={12} style={{ marginTop: 8 }}>
+      <GText color={g.onBandWordsSoft} size={12} style={{ marginTop: 8 }}>
         {tc("Leading now")}
       </GText>
-      <GText bold color={GUIDE.goldLight} size={20}>
+      <GText bold color={g.goldLight} size={20}>
         {row.name}
       </GText>
-      <GText color={GUIDE.white} size={14}>
+      <GText color={g.white} size={14}>
         {tc("{points} points · prize {prize} baht", { points: row.points, prize: groupNumber(prize ?? 0) })}
       </GText>
     </View>
@@ -70,25 +73,26 @@ function QuestLeader({ row }: { row: QuestRankDisplayRow }) {
  * My points count to their new value and the bar eases with them (owner ask, 2026-10-18).
  */
 function QuestMyCard({ leader, memoryKey, mine }: { leader: QuestRankDisplayRow | undefined; memoryKey: string; mine: QuestGuideMine }) {
+  const g = useGuide();
   const tc = useCopy();
   const rank = readQuestNumber(mine.rankValue);
   const myPoints = readQuestNumber(mine.pointsValue) ?? 0;
   const leaderPoints = readQuestNumber(leader?.points) ?? 0;
   const { fraction, gap } = questGap(myPoints, leaderPoints);
   return (
-    <View style={{ backgroundColor: GUIDE.white, borderRadius: 16, gap: 8, padding: 16 }} testID="guide-quest-my-card">
+    <View style={{ backgroundColor: g.card, borderRadius: 16, gap: 8, padding: 16 }} testID="guide-quest-my-card">
       <View style={{ alignItems: "baseline", flexDirection: "row", justifyContent: "space-between" }}>
-        <GText color={GUIDE.ink2} size={14}>
+        <GText color={g.ink2} size={14}>
           {tc("My rank {rank}", { rank: rank ?? "—" })}
         </GText>
-        <GText color={GUIDE.ink2} size={14}>
+        <GText color={g.ink2} size={14}>
           <GuideAnimatedNumber bold format={groupNumber} memoryKey={`${memoryKey}:points`} size={20} testID="guide-quest-my-points" value={myPoints} />{" "}
           {tc("/ {points} points", { points: leader?.points ?? "—" })}
         </GText>
       </View>
-      <GuideProgressBar color={GUIDE.green} fraction={fraction} height={12} memoryKey={`${memoryKey}:bar`} testID="guide-quest-my-bar" track={GUIDE.line} />
+      <GuideProgressBar color={g.green} fraction={fraction} height={12} memoryKey={`${memoryKey}:bar`} testID="guide-quest-my-bar" track={g.line} />
       {leader ? (
-        <GText color={GUIDE.ink2} size={12}>
+        <GText color={g.ink2} size={12}>
           {tc("{gap} points behind 1st · shopping {shop} + tasks {tasks}", {
             gap: groupNumber(gap),
             shop: mine.spendingValue,
@@ -112,6 +116,7 @@ export function QuestRankingBand({
   onSeeAll: () => void;
   rows: readonly QuestRankDisplayRow[];
 }) {
+  const g = useGuide();
   const tc = useCopy();
   const router = useRouter();
   const leader = rows[0];
@@ -120,7 +125,7 @@ export function QuestRankingBand({
     <>
       {leader ? <QuestLeader row={leader} /> : null}
       {next.length > 0 ? (
-        <View style={{ backgroundColor: GUIDE.white, borderRadius: 20, padding: 8 }}>
+        <View style={{ backgroundColor: g.card, borderRadius: 20, padding: 8 }}>
           {next.map((row, index) => (
             <QuestRankRow key={row.key} rank={index + 2} row={row} />
           ))}

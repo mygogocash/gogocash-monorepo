@@ -14,10 +14,11 @@ import { GUIDE_SHARE_COPY } from "@mobile/design/guide/guideShareCopy";
 import { guideShareChannels, type GuideShareChannel } from "@mobile/design/guide/guideShareModel";
 import { GuideShareChannelRow, GuideShareCopiedPill, GuideSharePreview, GuideShareReward, useGuideShareSend } from "@mobile/design/guide/GuideShareSheet";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE, GUIDE_BAND_STOPS, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
+import { GUIDE_BAND_STOPS, GUIDE_ON_BAND, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useQuestTaskCatalog } from "@mobile/quest/questTaskResource";
 import { Check, Plus, Trophy } from "@mobile/theme/icons";
+import { useGuide } from "@mobile/design/guide/useGuide";
 
 import { QUEST_GUIDE_TITLE } from "./QuestGuideParts";
 import { QUEST_SHARE_COPY as COPY } from "./questShareCopy";
@@ -38,24 +39,25 @@ const ROUND_ROWS = 4;
 
 /** The quest as the friend's preview shows it: the band's green, the round's name, when it ends, my rank if I add it. */
 function QuestCard({ endLabel, rank }: { endLabel: string; rank: string | null }) {
+  const g = useGuide();
   const tc = useCopy();
   return (
     <View style={{ alignItems: "center", borderRadius: 12, flexDirection: "row", gap: 12, overflow: "hidden", padding: 12 }} testID="quest-share-card">
       <GuideGradientFill stops={GUIDE_BAND_STOPS} />
-      <View style={{ alignItems: "center", backgroundColor: GUIDE.onBandSoft, borderRadius: GUIDE_ROUND, height: 40, justifyContent: "center", width: 40 }}>
-        <Trophy color={GUIDE.white} size={22} weight="fill" />
+      <View style={{ alignItems: "center", backgroundColor: g.onBandSoft, borderRadius: GUIDE_ROUND, height: 40, justifyContent: "center", width: 40 }}>
+        <Trophy color={g.white} size={22} weight="fill" />
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>
-        <GText bold color={GUIDE.white} numberOfLines={1} size={16}>
+        <GText bold color={g.white} numberOfLines={1} size={16}>
           {QUEST_GUIDE_TITLE}
         </GText>
-        <GText color={GUIDE.onBandWords} size={12}>
+        <GText color={g.onBandWords} size={12}>
           {tc(COPY.roundEnds, { date: endLabel })}
         </GText>
       </View>
       {rank ? (
-        <View style={{ backgroundColor: GUIDE.white, borderRadius: GUIDE_ROUND, paddingHorizontal: 10, paddingVertical: 4 }}>
-          <GText bold color={GUIDE.greenText} size={14}>{`#${rank}`}</GText>
+        <View style={{ backgroundColor: GUIDE_ON_BAND.white, borderRadius: GUIDE_ROUND, paddingHorizontal: 10, paddingVertical: 4 }}>
+          <GText bold color={GUIDE_ON_BAND.greenText} size={14}>{`#${rank}`}</GText>
         </View>
       ) : null}
     </View>
@@ -64,6 +66,7 @@ function QuestCard({ endLabel, rank }: { endLabel: string; rank: string | null }
 
 /** "Add my rank": off until the member turns it on, for this share only (never saved). */
 function RankChip({ on, onPress }: { on: boolean; onPress(): void }) {
+  const g = useGuide();
   const tc = useCopy();
   const Icon = on ? Check : Plus;
   return (
@@ -78,8 +81,8 @@ function RankChip({ on, onPress }: { on: boolean; onPress(): void }) {
       style={{
         alignItems: "center",
         alignSelf: "flex-start",
-        backgroundColor: on ? GUIDE.tint : GUIDE.white,
-        borderColor: on ? GUIDE.green : GUIDE.line,
+        backgroundColor: on ? g.tint : g.card,
+        borderColor: on ? g.green : g.line,
         borderRadius: GUIDE_ROUND,
         borderWidth: 1,
         flexDirection: "row",
@@ -88,8 +91,8 @@ function RankChip({ on, onPress }: { on: boolean; onPress(): void }) {
         paddingHorizontal: 14,
       }}
     >
-      <Icon color={GUIDE.greenText} size={16} weight="bold" />
-      <GText bold color={GUIDE.greenText} size={14}>
+      <Icon color={g.greenText} size={16} weight="bold" />
+      <GText bold color={g.greenText} size={14}>
         {tc(COPY.addRank)}
       </GText>
     </Pressable>
@@ -98,20 +101,21 @@ function RankChip({ on, onPress }: { on: boolean; onPress(): void }) {
 
 /** This round's invites: how many, then each friend (masked) with Joined or Shopped. */
 function RoundTracker({ friends }: { friends: readonly QuestRoundFriend[] }) {
+  const g = useGuide();
   const tc = useCopy();
   const more = friends.length - ROUND_ROWS;
   return (
-    <View style={{ borderColor: GUIDE.line, borderRadius: 16, borderWidth: 1, gap: 12, marginTop: 4, padding: 14 }} testID="quest-share-round">
+    <View style={{ borderColor: g.line, borderRadius: 16, borderWidth: 1, gap: 12, marginTop: 4, padding: 14 }} testID="quest-share-round">
       <View style={{ alignItems: "center", flexDirection: "row", justifyContent: "space-between" }}>
         <GText bold size={14}>
           {tc(COPY.roundTitle)}
         </GText>
-        <GText bold color={GUIDE.greenText} size={14} testID="quest-share-round-count">
+        <GText bold color={g.greenText} size={14} testID="quest-share-round-count">
           {String(friends.length)}
         </GText>
       </View>
       {friends.length === 0 ? (
-        <GText color={GUIDE.ink2} size={12}>
+        <GText color={g.ink2} size={12}>
           {tc(COPY.roundEmpty)}
         </GText>
       ) : null}
@@ -120,16 +124,16 @@ function RoundTracker({ friends }: { friends: readonly QuestRoundFriend[] }) {
         const initial = friend.name.startsWith("*") ? "·" : friend.name.charAt(0);
         return (
           <View key={friend.key} style={{ alignItems: "center", flexDirection: "row", gap: 10 }}>
-            <View style={{ alignItems: "center", backgroundColor: GUIDE.tint, borderRadius: GUIDE_ROUND, height: 32, justifyContent: "center", width: 32 }}>
-              <GText bold color={GUIDE.greenText} size={14}>
+            <View style={{ alignItems: "center", backgroundColor: g.tint, borderRadius: GUIDE_ROUND, height: 32, justifyContent: "center", width: 32 }}>
+              <GText bold color={g.greenText} size={14}>
                 {initial}
               </GText>
             </View>
             <GText numberOfLines={1} size={14} style={{ flex: 1, minWidth: 0 }}>
               {friend.name}
             </GText>
-            <View style={{ backgroundColor: shopped ? GUIDE.tint : GUIDE.surface, borderRadius: GUIDE_ROUND, paddingHorizontal: 10, paddingVertical: 4 }}>
-              <GText bold={shopped} color={shopped ? GUIDE.greenText : GUIDE.ink2} size={12}>
+            <View style={{ backgroundColor: shopped ? g.tint : g.surface, borderRadius: GUIDE_ROUND, paddingHorizontal: 10, paddingVertical: 4 }}>
+              <GText bold={shopped} color={shopped ? g.greenText : g.ink2} size={12}>
                 {tc(shopped ? COPY.shopped : COPY.joined)}
               </GText>
             </View>
@@ -137,7 +141,7 @@ function RoundTracker({ friends }: { friends: readonly QuestRoundFriend[] }) {
         );
       })}
       {more > 0 ? (
-        <GText color={GUIDE.ink3} size={12}>
+        <GText color={g.ink3} size={12}>
           {`+${more}`}
         </GText>
       ) : null}

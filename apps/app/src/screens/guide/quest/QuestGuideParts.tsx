@@ -6,22 +6,23 @@ import { GuideGradientFill } from "@mobile/design/guide/GuideGradient";
 import { guideGradientTopEdge } from "@mobile/design/guide/guideGradientEdge";
 import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE, GUIDE_BAND_STOPS, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
+import { GUIDE_BAND_STOPS, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { Medal } from "@mobile/theme/icons";
+import { useGuide } from "@mobile/design/guide/useGuide";
 
 import { groupNumber, questAvatarLetter, questGuidePrize, type QuestRankDisplayRow } from "./questGuideModel";
-
 
 /** The round's own name; the quest payload carries no title yet. */
 export const QUEST_GUIDE_TITLE = "Shop & Get Bonus";
 
 /** Medal colours by place: gold, silver, bronze, then Green. */
 export function questMedalColor(rank: number): string {
-  if (rank === 1) return GUIDE.gold;
-  if (rank === 2) return GUIDE.silver;
-  if (rank === 3) return GUIDE.bronze;
-  return GUIDE.green;
+  const g = useGuide();
+  if (rank === 1) return g.gold;
+  if (rank === 2) return g.silver;
+  if (rank === 3) return g.bronze;
+  return g.green;
 }
 
 /** The band's gradient angle (GuideGradientFill's default). */
@@ -71,10 +72,11 @@ export function QuestBand({ children }: { children: ReactNode }) {
 
 /** The white sheet that rides 24 up over the band: 24 top corners, 32 16 0 inside, 32 between sections. */
 export function QuestSheet({ children }: { children: ReactNode }) {
+  const g = useGuide();
   return (
     <View
       style={{
-        backgroundColor: GUIDE.white,
+        backgroundColor: g.page,
         borderTopLeftRadius: 24,
         borderTopRightRadius: 24,
         gap: 32,
@@ -90,9 +92,10 @@ export function QuestSheet({ children }: { children: ReactNode }) {
 
 /** 40 Tint circle with the name's first letter, 16 Bold Green text. */
 function QuestAvatar({ name }: { name: string }) {
+  const g = useGuide();
   return (
-    <View style={{ alignItems: "center", backgroundColor: GUIDE.tint, borderRadius: GUIDE_ROUND, flexShrink: 0, height: 40, justifyContent: "center", width: 40 }}>
-      <GText bold color={GUIDE.greenText} size={16}>
+    <View style={{ alignItems: "center", backgroundColor: g.tint, borderRadius: GUIDE_ROUND, flexShrink: 0, height: 40, justifyContent: "center", width: 40 }}>
+      <GText bold color={g.greenText} size={16}>
         {questAvatarLetter(name)}
       </GText>
     </View>
@@ -104,6 +107,7 @@ function QuestAvatar({ name }: { name: string }) {
  * shortened name with the prize under it, points on the right.
  */
 export function QuestRankRow({ medals = false, rank, row }: { medals?: boolean; rank: number; row: QuestRankDisplayRow }) {
+  const g = useGuide();
   const tc = useCopy();
   const prize = questGuidePrize(rank);
   return (
@@ -112,7 +116,7 @@ export function QuestRankRow({ medals = false, rank, row }: { medals?: boolean; 
         {medals && rank <= 3 ? (
           <Medal color={questMedalColor(rank)} size={24} weight="fill" />
         ) : (
-          <GText bold color={GUIDE.ink2} size={14} style={{ textAlign: "center", width: 22 }}>
+          <GText bold color={g.ink2} size={14} style={{ textAlign: "center", width: 22 }}>
             {rank}
           </GText>
         )}
@@ -123,7 +127,7 @@ export function QuestRankRow({ medals = false, rank, row }: { medals?: boolean; 
           {row.name}
         </GText>
         {prize ? (
-          <GText bold color={GUIDE.greenText} size={12}>
+          <GText bold color={g.greenText} size={12}>
             {tc("{amount} baht", { amount: groupNumber(prize) })}
           </GText>
         ) : null}
@@ -137,6 +141,7 @@ export function QuestRankRow({ medals = false, rank, row }: { medals?: boolean; 
 
 /** "··· ดูอันดับทั้งหมด" under a rank list, as drawn: 41 on the board (4 above), 45 on history; touch area 44+. */
 export function QuestSeeAllRow({ kind, onPress }: { kind: "board" | "history"; onPress: () => void }) {
+  const g = useGuide();
   const tc = useCopy();
   const height = kind === "board" ? 41 : 45;
   return (
@@ -147,8 +152,8 @@ export function QuestSeeAllRow({ kind, onPress }: { kind: "board" | "history"; o
       onPress={onPress}
       style={({ pressed }) => ({
         alignItems: "center",
-        backgroundColor: pressed ? GUIDE.surface : "transparent",
-        borderTopColor: GUIDE.line,
+        backgroundColor: pressed ? g.surface : "transparent",
+        borderTopColor: g.line,
         borderTopWidth: 1,
         flexDirection: "row",
         gap: 8,
@@ -157,12 +162,12 @@ export function QuestSeeAllRow({ kind, onPress }: { kind: "board" | "history"; o
         marginTop: kind === "board" ? 4 : 0,
       })}
     >
-      <View style={{ alignItems: "center", backgroundColor: GUIDE.surface, borderRadius: GUIDE_ROUND, height: 24, justifyContent: "center", paddingHorizontal: 12 }}>
-        <GText bold color={GUIDE.ink2} size={14}>
+      <View style={{ alignItems: "center", backgroundColor: g.surface, borderRadius: GUIDE_ROUND, height: 24, justifyContent: "center", paddingHorizontal: 12 }}>
+        <GText bold color={g.ink2} size={14}>
           ···
         </GText>
       </View>
-      <GText bold color={GUIDE.greenText} size={14}>
+      <GText bold color={g.greenText} size={14}>
         {tc("See all ranks")}
       </GText>
     </Pressable>
@@ -171,13 +176,14 @@ export function QuestSeeAllRow({ kind, onPress }: { kind: "board" | "history"; o
 
 /** Ranks 1–10 in a sheet, medals for the top three, a Line between rows. */
 export function QuestRanksSheet({ onClose, rows, visible }: { onClose: () => void; rows: readonly QuestRankDisplayRow[]; visible: boolean }) {
+  const g = useGuide();
   const tc = useCopy();
   const top = rows.slice(0, 10);
   return (
     <GuideSheet onClose={onClose} title={tc("Ranks 1–10")} visible={visible}>
       <ScrollView style={{ maxHeight: 520 }} testID="guide-quest-ranks-sheet">
         {top.map((row, index) => (
-          <View key={row.key} style={{ borderBottomColor: GUIDE.line, borderBottomWidth: index === top.length - 1 ? 0 : 1 }}>
+          <View key={row.key} style={{ borderBottomColor: g.line, borderBottomWidth: index === top.length - 1 ? 0 : 1 }}>
             <QuestRankRow medals rank={index + 1} row={row} />
           </View>
         ))}
@@ -191,16 +197,17 @@ export const QUEST_PRIZE_MEDAL_WIDTH = 72;
 
 /** 64 Surface circle with a 32 medal, the prize and the place under it (prize row on the board). */
 export function QuestPrizeMedal({ label, prize, rank }: { label: string; prize: number; rank: number }) {
+  const g = useGuide();
   const tc = useCopy();
   return (
     <View style={{ alignItems: "center", flexShrink: 0, gap: 8, width: QUEST_PRIZE_MEDAL_WIDTH }}>
-      <View style={{ alignItems: "center", backgroundColor: GUIDE.surface, borderRadius: GUIDE_ROUND, height: 64, justifyContent: "center", width: 64 }}>
+      <View style={{ alignItems: "center", backgroundColor: g.surface, borderRadius: GUIDE_ROUND, height: 64, justifyContent: "center", width: 64 }}>
         <Medal color={questMedalColor(rank)} size={32} weight="fill" />
       </View>
       <GText bold size={12} style={{ textAlign: "center" }}>
         {tc("{amount} baht", { amount: groupNumber(prize) })}
       </GText>
-      <GText color={GUIDE.ink2} size={12} style={{ textAlign: "center" }}>
+      <GText color={g.ink2} size={12} style={{ textAlign: "center" }}>
         {tc("Rank {rank}", { rank: label })}
       </GText>
     </View>

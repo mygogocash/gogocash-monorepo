@@ -15,11 +15,12 @@ import { useGuideCopiedFlag } from "@mobile/design/guide/GuideBlocks";
 import { GuideSection } from "@mobile/design/guide/GuideControls";
 import { GuideGradientFill } from "@mobile/design/guide/GuideGradient";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE, guideButtonIcon, guideButtonWords, GUIDE_DARK_CARD_STOPS, GUIDE_ROUND, GUIDE_SOFT_CARD_STOPS } from "@mobile/design/guide/guideTokens";
+import { guideButtonIcon, guideButtonWords, GUIDE_DARK_CARD_STOPS, GUIDE_ROUND, GUIDE_ON_BAND } from "@mobile/design/guide/guideTokens";
 import { useCountUp } from "@mobile/design/guide/useCountUp";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { copyToClipboard } from "@mobile/lib/clipboard";
 import { Check, CheckCircle, CoinVertical, Copy, Export, Info, PlayCircle } from "@mobile/theme/icons";
+import { useGuide, useGuideSoftCardStops } from "@mobile/design/guide/useGuide";
 
 import shopeeLogo from "../../../../assets/partner-shopee.png";
 import { groupNumber, readQuestNumber, type QuestGuideTask } from "./questGuideModel";
@@ -56,6 +57,7 @@ export function useInviteLinkOrSignIn(): (use: (url: string) => void) => void {
  * without a "+N"); a total that is not a number ("—") shows as it is.
  */
 export function QuestTasksBand({ memoryKey, points }: { memoryKey: string; points: string | null }) {
+  const g = useGuide();
   const tc = useCopy();
   const total = points === null ? null : readQuestNumber(points);
   const count = useCountUp(total, { memoryKey: `${memoryKey}:points` });
@@ -84,15 +86,15 @@ export function QuestTasksBand({ memoryKey, points }: { memoryKey: string; point
           <Circle cx={RING / 2} cy={RING / 2} fill="none" r={RING / 2 - 5} stroke="rgba(255, 255, 255, 0.22)" strokeWidth={10} />
         </Svg>
         {count.gain ? (
-          <GuideGainPop amount={count.gain.amount} color={GUIDE.goldLight} key={count.gain.id} style={{ position: "absolute", top: 36 }} />
+          <GuideGainPop amount={count.gain.amount} color={g.goldLight} key={count.gain.id} style={{ position: "absolute", top: 36 }} />
         ) : null}
-        <GText color={GUIDE.onBandWords} size={12}>
+        <GText color={g.onBandWords} size={12}>
           {tc("Points so far")}
         </GText>
         <GText
           accessibilityLabel={total === null ? undefined : groupNumber(total)}
           bold
-          color={GUIDE.white}
+          color={g.white}
           size={44}
           style={{ fontVariant: ["tabular-nums"] }}
           testID="guide-quest-points-so-far"
@@ -105,21 +107,22 @@ export function QuestTasksBand({ memoryKey, points }: { memoryKey: string; point
 }
 
 function TaskLogoTile({ task }: { task: QuestGuideTask }) {
+  const g = useGuide();
   const box = { borderRadius: 12, flexShrink: 0, height: 40, width: 40 } as const;
   if (task.brand === "LINE" && !task.row) {
     return (
-      <View style={[box, { alignItems: "center", backgroundColor: GUIDE.lineBrand, justifyContent: "center" }]}>
-        <GText bold color={GUIDE.white} size={10}>
+      <View style={[box, { alignItems: "center", backgroundColor: g.lineBrand, justifyContent: "center" }]}>
+        <GText bold color={g.white} size={10}>
           LINE
         </GText>
       </View>
     );
   }
   const source = task.logoUri ? { uri: task.logoUri } : task.brand === "Shopee" && !task.row ? shopeeLogo : null;
-  if (source) return <Image accessibilityIgnoresInvertColors source={source} style={[box, { backgroundColor: GUIDE.surface }]} />;
+  if (source) return <Image accessibilityIgnoresInvertColors source={source} style={[box, { backgroundColor: g.surface }]} />;
   return (
-    <View style={[box, { alignItems: "center", backgroundColor: SAMPLE_TILE[task.brand] ?? GUIDE.tint, justifyContent: "center" }]}>
-      <GText bold color={SAMPLE_TILE[task.brand] ? GUIDE.white : GUIDE.greenText} size={16}>
+    <View style={[box, { alignItems: "center", backgroundColor: SAMPLE_TILE[task.brand] ?? g.tint, justifyContent: "center" }]}>
+      <GText bold color={SAMPLE_TILE[task.brand] ? g.white : g.greenText} size={16}>
         {task.brand.charAt(0).toUpperCase()}
       </GText>
     </View>
@@ -128,17 +131,18 @@ function TaskLogoTile({ task }: { task: QuestGuideTask }) {
 
 /** Coin 16 + "+50" 12 Bold Amber, then "· ครั้งเดียว" 12 Ink 3 for a once-only task. */
 function TaskPoints({ once, points }: { once: boolean; points: number }) {
+  const g = useGuide();
   const tc = useCopy();
   return (
     <View style={{ alignItems: "center", flexDirection: "row", gap: 8 }}>
       <View style={{ alignItems: "center", flexDirection: "row", gap: 4 }}>
-        <CoinVertical color={GUIDE.gold} size={16} weight="fill" />
-        <GText bold color={GUIDE.amber} size={12}>
+        <CoinVertical color={g.gold} size={16} weight="fill" />
+        <GText bold color={g.amber} size={12}>
           {`+${points}`}
         </GText>
       </View>
       {once ? (
-        <GText color={GUIDE.ink3} size={12}>
+        <GText color={g.ink3} size={12}>
           {tc("· once")}
         </GText>
       ) : null}
@@ -147,12 +151,13 @@ function TaskPoints({ once, points }: { once: boolean; points: number }) {
 }
 
 function TaskRow({ last, onGo, task }: { last: boolean; onGo: (task: QuestGuideTask) => void; task: QuestGuideTask }) {
+  const g = useGuide();
   const tc = useCopy();
   const title = task.title ?? (task.brand === "LINE" ? tc("Add LINE GoGoCash as a friend") : tc("Shop {brand} for the first time", { brand: task.brand }));
   const goLabel = task.action === "addFriend" ? tc("Add friend") : task.action === "invite" ? tc("Invite friends") : tc("Go shop");
   return (
     <View
-      style={{ alignItems: "center", borderBottomColor: GUIDE.line, borderBottomWidth: last ? 0 : 1, flexDirection: "row", gap: 12, paddingVertical: 12 }}
+      style={{ alignItems: "center", borderBottomColor: g.line, borderBottomWidth: last ? 0 : 1, flexDirection: "row", gap: 12, paddingVertical: 12 }}
       testID={`guide-quest-task-${task.key}`}
     >
       <TaskLogoTile task={task} />
@@ -163,9 +168,9 @@ function TaskRow({ last, onGo, task }: { last: boolean; onGo: (task: QuestGuideT
         <TaskPoints once={task.once} points={task.points} />
       </View>
       {task.done ? (
-        <View style={{ alignItems: "center", backgroundColor: GUIDE.surface, borderRadius: GUIDE_ROUND, flexDirection: "row", flexShrink: 0, gap: 4, height: 32, paddingHorizontal: 12 }}>
-          <CheckCircle color={GUIDE.ink3} size={16} />
-          <GText bold color={GUIDE.ink3} size={14}>
+        <View style={{ alignItems: "center", backgroundColor: g.surface, borderRadius: GUIDE_ROUND, flexDirection: "row", flexShrink: 0, gap: 4, height: 32, paddingHorizontal: 12 }}>
+          <CheckCircle color={g.ink3} size={16} />
+          <GText bold color={g.ink3} size={14}>
             {tc("Got it")}
           </GText>
         </View>
@@ -176,7 +181,7 @@ function TaskRow({ last, onGo, task }: { last: boolean; onGo: (task: QuestGuideT
           onPress={() => onGo(task)}
           style={({ pressed }) => ({
             alignItems: "center",
-            backgroundColor: pressed ? GUIDE.greenPressed : GUIDE.button,
+            backgroundColor: pressed ? g.greenPressed : g.button,
             borderRadius: GUIDE_ROUND,
             flexShrink: 0,
             height: 32,
@@ -184,7 +189,7 @@ function TaskRow({ last, onGo, task }: { last: boolean; onGo: (task: QuestGuideT
             paddingHorizontal: 16,
           })}
         >
-          <GText bold color={GUIDE.white} size={14} style={guideButtonWords()}>
+          <GText bold color={g.white} size={14} style={guideButtonWords()}>
             {goLabel}
           </GText>
         </Pressable>
@@ -195,6 +200,7 @@ function TaskRow({ last, onGo, task }: { last: boolean; onGo: (task: QuestGuideT
 
 /** Dark card, 200 as drawn (168 inside + 16 padding): "+10 / ครั้ง" pill, a white play button, the title and how many times this month. */
 function WatchAdsCard({ adsThisMonth, onPress }: { adsThisMonth: number | null; onPress: () => void }) {
+  const g = useGuide();
   const tc = useCopy();
   return (
     <Pressable
@@ -207,7 +213,7 @@ function WatchAdsCard({ adsThisMonth, onPress }: { adsThisMonth: number | null; 
       <View
         style={{
           alignItems: "center",
-          backgroundColor: GUIDE.onDarkSoft,
+          backgroundColor: g.onDarkSoft,
           borderRadius: GUIDE_ROUND,
           flexDirection: "row",
           gap: 4,
@@ -218,8 +224,8 @@ function WatchAdsCard({ adsThisMonth, onPress }: { adsThisMonth: number | null; 
           top: 12,
         }}
       >
-        <CoinVertical color={GUIDE.goldLight} size={16} weight="fill" />
-        <GText bold color={GUIDE.white} size={12}>
+        <CoinVertical color={g.goldLight} size={16} weight="fill" />
+        <GText bold color={g.white} size={12}>
           {tc("+10 / time")}
         </GText>
       </View>
@@ -227,7 +233,8 @@ function WatchAdsCard({ adsThisMonth, onPress }: { adsThisMonth: number | null; 
         style={{
           alignItems: "center",
           alignSelf: "center",
-          backgroundColor: GUIDE.white,
+          // The dark card is the same by day and night, so its white play button is too.
+          backgroundColor: GUIDE_ON_BAND.white,
           borderRadius: GUIDE_ROUND,
           height: 56,
           justifyContent: "center",
@@ -236,13 +243,13 @@ function WatchAdsCard({ adsThisMonth, onPress }: { adsThisMonth: number | null; 
           width: 56,
         }}
       >
-        <PlayCircle color={GUIDE.ink} size={32} />
+        <PlayCircle color={GUIDE_ON_BAND.ink} size={32} />
       </View>
       <View style={{ alignItems: "flex-end", flexDirection: "row", justifyContent: "space-between" }}>
-        <GText bold color={GUIDE.white} size={16}>
+        <GText bold color={g.white} size={16}>
           {tc("Watch ads, get points")}
         </GText>
-        <GText color={GUIDE.onBandWordsSoft} size={12}>
+        <GText color={g.onBandWordsSoft} size={12}>
           {adsThisMonth === null ? tc("No limit") : tc("Unlimited · {count} this month", { count: adsThisMonth })}
         </GText>
       </View>
@@ -252,6 +259,7 @@ function WatchAdsCard({ adsThisMonth, onPress }: { adsThisMonth: number | null; 
 
 /** 32 Tint circles in a white 3 ring, overlapping by 10. */
 function AvatarStack({ letters }: { letters: readonly string[] }) {
+  const g = useGuide();
   return (
     <View style={{ flexDirection: "row" }}>
       {letters.map((letter, index) => (
@@ -259,16 +267,16 @@ function AvatarStack({ letters }: { letters: readonly string[] }) {
           key={letter}
           style={{
             alignItems: "center",
-            backgroundColor: GUIDE.tint,
+            backgroundColor: g.tint,
             borderRadius: GUIDE_ROUND,
-            boxShadow: `0px 0px 0px 3px ${GUIDE.white}`,
+            boxShadow: `0px 0px 0px 3px ${g.card}`,
             height: 32,
             justifyContent: "center",
             marginLeft: index === 0 ? 0 : -10,
             width: 32,
           }}
         >
-          <GText bold color={GUIDE.greenText} size={16}>
+          <GText bold color={g.greenText} size={16}>
             {letter}
           </GText>
         </View>
@@ -283,6 +291,8 @@ function AvatarStack({ letters }: { letters: readonly string[] }) {
  * place of the phone's share sheet.
  */
 function InviteCard({ onShare, sampleFaces }: { onShare?: () => void; sampleFaces: boolean }) {
+  const g = useGuide();
+  const softStops = useGuideSoftCardStops();
   const tc = useCopy();
   const withInviteLink = useInviteLinkOrSignIn();
   const [copied, flagCopied] = useGuideCopiedFlag();
@@ -302,13 +312,13 @@ function InviteCard({ onShare, sampleFaces }: { onShare?: () => void; sampleFace
   const CopyIcon = copied ? Check : Copy;
   return (
     <View style={{ borderRadius: 20, gap: 12, overflow: "hidden", padding: 16 }}>
-      <GuideGradientFill stops={GUIDE_SOFT_CARD_STOPS} />
+      <GuideGradientFill stops={softStops} />
       <View style={{ alignItems: "flex-start", flexDirection: "row", gap: 8, justifyContent: "space-between" }}>
         <View style={{ flex: 1 }}>
           <GText bold size={16}>
             {tc("Invite 1 friend = 50 points")}
           </GText>
-          <GText color={GUIDE.ink2} size={12}>
+          <GText color={g.ink2} size={12}>
             {invited === null ? tc("No limit") : tc("Unlimited · invited {count}, earned {points} points", { count: invited, points: invited * 50 })}
           </GText>
         </View>
@@ -324,7 +334,7 @@ function InviteCard({ onShare, sampleFaces }: { onShare?: () => void; sampleFace
           }}
           style={({ pressed }) => ({
             alignItems: "center",
-            backgroundColor: pressed ? GUIDE.greenPressed : GUIDE.button,
+            backgroundColor: pressed ? g.greenPressed : g.button,
             borderRadius: GUIDE_ROUND,
             flex: 1,
             flexDirection: "row",
@@ -334,9 +344,9 @@ function InviteCard({ onShare, sampleFaces }: { onShare?: () => void; sampleFace
           })}
         >
           <View style={guideButtonIcon()}>
-            <Export color={GUIDE.white} size={20} />
+            <Export color={g.white} size={20} />
           </View>
-          <GText bold color={GUIDE.white} size={14} style={guideButtonWords()}>
+          <GText bold color={g.white} size={14} style={guideButtonWords()}>
             {tc("Share link")}
           </GText>
         </Pressable>
@@ -355,7 +365,7 @@ function InviteCard({ onShare, sampleFaces }: { onShare?: () => void; sampleFace
           }}
           style={({ pressed }) => ({
             alignItems: "center",
-            backgroundColor: pressed ? GUIDE.surface : GUIDE.white,
+            backgroundColor: pressed ? g.surface : g.card,
             borderRadius: GUIDE_ROUND,
             flexDirection: "row",
             gap: 4,
@@ -363,8 +373,8 @@ function InviteCard({ onShare, sampleFaces }: { onShare?: () => void; sampleFace
             paddingHorizontal: 14,
           })}
         >
-          <CopyIcon color={GUIDE.greenText} size={16} />
-          <GText bold color={GUIDE.greenText} size={14}>
+          <CopyIcon color={g.greenText} size={16} />
+          <GText bold color={g.greenText} size={14}>
             {copied ? tc("Copied") : tc("Copy")}
           </GText>
         </Pressable>
@@ -389,13 +399,14 @@ export function QuestTasksSheet({
   sample: boolean;
   tasks: readonly QuestGuideTask[];
 }) {
+  const g = useGuide();
   const tc = useCopy();
   const router = useRouter();
   return (
     <GuideSection title={tc("This month's tasks")}>
-      <View style={{ alignItems: "flex-start", backgroundColor: GUIDE.tint, borderRadius: 12, flexDirection: "row", gap: 8, padding: 12 }}>
-        <Info color={GUIDE.greenText} size={16} />
-        <GText color={GUIDE.greenText} size={12} style={{ flex: 1 }}>
+      <View style={{ alignItems: "flex-start", backgroundColor: g.tint, borderRadius: 12, flexDirection: "row", gap: 8, padding: 12 }}>
+        <Info color={g.greenText} size={16} />
+        <GText color={g.greenText} size={12} style={{ flex: 1 }}>
           {tc("Every approved order from a listed brand earns 1 point per 1 baht. The +50 bonus is once per brand.")}
         </GText>
       </View>

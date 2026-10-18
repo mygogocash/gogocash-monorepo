@@ -4,12 +4,13 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { GuideSection } from "@mobile/design/guide/GuideControls";
 import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
+import { GUIDE_ROUND, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { ratingBenefitCopy } from "@mobile/rating/ratingBenefits";
 import { RATING_TIER_RANGE_TEMPLATE, fillProgressLabel, fillRowPoints } from "@mobile/rating/ratingCopy";
 import type { UserRatingTier } from "@mobile/rating/types";
 import { Check, ChevronRight } from "@mobile/theme/icons";
+import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 
 import { SCORE_GUIDE_COPY as COPY } from "./scoreGuideCopy";
 import { TierMedal } from "./ScoreGuideMedal";
@@ -19,9 +20,11 @@ const CIRCLE = 52;
 
 /** Tint tag: Green words on the pale mint. */
 export function ScoreTag({ words }: { words: string }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   return (
     <View style={styles.tag}>
-      <GText bold color={GUIDE.green} size={12}>
+      <GText bold color={g.green} size={12}>
         {words}
       </GText>
     </View>
@@ -54,6 +57,8 @@ function LevelSheet({
   score: number;
   tiers: readonly UserRatingTier[];
 }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const statusWords = useStatusWords();
   const tier = tiers[index];
@@ -65,7 +70,7 @@ function LevelSheet({
           <TierMedal name={tier.name} size={28} />
         </View>
         <View style={styles.sheetHeroWords}>
-          <GText color={GUIDE.ink2} size={14}>
+          <GText color={g.ink2} size={14}>
             {fillProgressLabel(tc(RATING_TIER_RANGE_TEMPLATE), { current: tier.min_score, max: tier.max_score })}
           </GText>
           {words ? <ScoreTag words={words} /> : null}
@@ -77,7 +82,7 @@ function LevelSheet({
         </GText>
         {scoreSheetPerks(tiers, index, current).map((perk) => (
           <View key={perk.key} style={styles.perkRow}>
-            <Check color={GUIDE.green} size={20} />
+            <Check color={g.green} size={20} />
             <GText size={14} style={styles.grow}>
               {tc(ratingBenefitCopy(perk.key) ?? perk.key)}
             </GText>
@@ -86,10 +91,10 @@ function LevelSheet({
         ))}
       </View>
       <Pressable accessibilityLabel={tc(COPY.howToEarn)} accessibilityRole="link" onPress={onEarn} style={styles.link}>
-        <GText color={GUIDE.greenText} size={14}>
+        <GText color={g.greenText} size={14}>
           {tc(COPY.howToEarn)}
         </GText>
-        <ChevronRight color={GUIDE.greenText} size={16} />
+        <ChevronRight color={g.greenText} size={16} />
       </Pressable>
     </GuideSheet>
   );
@@ -101,6 +106,8 @@ function LevelSheet({
  * opens that level's pop-up.
  */
 export function ScoreLevelsTab({ onEarn, score, tier, tiers }: { onEarn: () => void; score: number; tier: string; tiers: readonly UserRatingTier[] }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const [open, setOpen] = useState<number | null>(null);
   const current = scoreTierIndex(tiers, tier);
@@ -130,14 +137,14 @@ export function ScoreLevelsTab({ onEarn, score, tier, tiers }: { onEarn: () => v
                 <GText bold={mine} size={14}>
                   {tc(level.name)}
                 </GText>
-                <GText color={GUIDE.ink2} size={12}>
+                <GText color={g.ink2} size={12}>
                   {String(level.min_score)}
                 </GText>
               </Pressable>
             );
           })}
         </View>
-        <GText color={GUIDE.ink3} size={12} style={styles.hint}>
+        <GText color={g.ink3} size={12} style={styles.hint}>
           {tc(COPY.tapHint)}
         </GText>
       </View>
@@ -158,31 +165,32 @@ export function ScoreLevelsTab({ onEarn, score, tier, tiers }: { onEarn: () => v
   );
 }
 
-const styles = StyleSheet.create({
-  card: { borderColor: GUIDE.line, borderRadius: 16, borderWidth: 1, gap: 16, paddingBottom: 16, paddingHorizontal: 8, paddingTop: 20 },
-  circle: {
-    alignItems: "center",
-    backgroundColor: GUIDE.white,
-    borderColor: GUIDE.line,
-    borderRadius: GUIDE_ROUND,
-    borderWidth: 1,
-    height: CIRCLE,
-    justifyContent: "center",
-    width: CIRCLE,
-  },
-  circleMine: { backgroundColor: GUIDE.tint, borderColor: GUIDE.green, borderWidth: 2 },
-  disc: { alignItems: "center", backgroundColor: GUIDE.surface, borderRadius: GUIDE_ROUND, justifyContent: "center" },
-  disc56: { height: 56, width: 56 },
-  grow: { flex: 1, minWidth: 0 },
-  hint: { textAlign: "center" },
-  ladder: { flexDirection: "row" },
-  line: { backgroundColor: GUIDE.line, borderRadius: GUIDE_ROUND, height: 4, position: "absolute", top: CIRCLE / 2 - 2 },
-  lineFill: { backgroundColor: GUIDE.green, right: undefined },
-  link: { alignItems: "center", alignSelf: "flex-start", flexDirection: "row", gap: 2 },
-  perkRow: { alignItems: "center", flexDirection: "row", gap: 12, minHeight: 44 },
-  perks: { gap: 4 },
-  sheetHero: { alignItems: "center", flexDirection: "row", gap: 12 },
-  sheetHeroWords: { alignItems: "flex-start", gap: 4 },
-  step: { alignItems: "center", flex: 1, gap: 4, minWidth: 0 },
-  tag: { alignItems: "center", backgroundColor: GUIDE.tint, borderRadius: GUIDE_ROUND, height: 22, justifyContent: "center", paddingHorizontal: 8 },
-});
+const createStyles = (g: GuidePalette) =>
+  StyleSheet.create({
+    card: { borderColor: g.line, borderRadius: 16, borderWidth: 1, gap: 16, paddingBottom: 16, paddingHorizontal: 8, paddingTop: 20 },
+    circle: {
+      alignItems: "center",
+      backgroundColor: g.card,
+      borderColor: g.line,
+      borderRadius: GUIDE_ROUND,
+      borderWidth: 1,
+      height: CIRCLE,
+      justifyContent: "center",
+      width: CIRCLE,
+    },
+    circleMine: { backgroundColor: g.tint, borderColor: g.green, borderWidth: 2 },
+    disc: { alignItems: "center", backgroundColor: g.surface, borderRadius: GUIDE_ROUND, justifyContent: "center" },
+    disc56: { height: 56, width: 56 },
+    grow: { flex: 1, minWidth: 0 },
+    hint: { textAlign: "center" },
+    ladder: { flexDirection: "row" },
+    line: { backgroundColor: g.line, borderRadius: GUIDE_ROUND, height: 4, position: "absolute", top: CIRCLE / 2 - 2 },
+    lineFill: { backgroundColor: g.green, right: undefined },
+    link: { alignItems: "center", alignSelf: "flex-start", flexDirection: "row", gap: 2 },
+    perkRow: { alignItems: "center", flexDirection: "row", gap: 12, minHeight: 44 },
+    perks: { gap: 4 },
+    sheetHero: { alignItems: "center", flexDirection: "row", gap: 12 },
+    sheetHeroWords: { alignItems: "flex-start", gap: 4 },
+    step: { alignItems: "center", flex: 1, gap: 4, minWidth: 0 },
+    tag: { alignItems: "center", backgroundColor: g.tint, borderRadius: GUIDE_ROUND, height: 22, justifyContent: "center", paddingHorizontal: 8 },
+  });

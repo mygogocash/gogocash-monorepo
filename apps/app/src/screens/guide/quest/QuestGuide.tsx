@@ -11,7 +11,7 @@ import { GuideSegmented } from "@mobile/design/guide/GuideBlocks";
 import { GuideFadeIn } from "@mobile/design/guide/GuideMotion";
 import { GuideRoundButton } from "@mobile/design/guide/GuideControls";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE } from "@mobile/design/guide/guideTokens";
+
 import { webLineOfficialFab, webQuestMyRank } from "@mobile/design/webDesignParity";
 import { useLocale } from "@mobile/i18n/LocaleProvider";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -20,6 +20,7 @@ import { mergeQuestTaskCatalogProgress, useQuestTaskCatalog, useQuestTaskRows } 
 import { fireQuestTaskClicked, useLeaderboardViewedOnce, useQuestStartedOnce, useQuestTaskImpressions } from "@mobile/quest/questTaskTelemetry";
 import { HOME_TOP_BRANDS_HREF } from "@mobile/screens/home/homeSectionFocus";
 import { ClockCounterClockwise, Export } from "@mobile/theme/icons";
+import { useGuide } from "@mobile/design/guide/useGuide";
 
 import { walletLocale, walletShortDate } from "../wallet/walletGuideModel";
 import { QUEST_GUIDE_TITLE, QuestBand, QuestRanksSheet, QuestSheet } from "./QuestGuideParts";
@@ -35,16 +36,17 @@ export type QuestGuideTab = "leaderboard" | "tasks" | "how-to-win";
 
 /** Days left, the round's name, history and share on the band. */
 function QuestHeader({ daysLeft, onShare }: { daysLeft: number; onShare(): void }) {
+  const g = useGuide();
   const tc = useCopy();
   const router = useRouter();
   const line = questDaysLeftLine(daysLeft);
   return (
     <View style={{ alignItems: "center", flexDirection: "row", justifyContent: "space-between" }}>
       <View style={{ flex: 1, minWidth: 0 }}>
-        <GText color={GUIDE.onBandWords} size={12}>
+        <GText color={g.onBandWords} size={12}>
           {tc(line.text, line.values)}
         </GText>
-        <GText accessibilityRole="header" bold color={GUIDE.white} numberOfLines={1} size={22} testID="guide-quest-title">
+        <GText accessibilityRole="header" bold color={g.white} numberOfLines={1} size={22} testID="guide-quest-title">
           {QUEST_GUIDE_TITLE}
         </GText>
       </View>
@@ -83,6 +85,7 @@ function QuestTasksLive({ onInviteShare, questId, sample }: { onInviteShare?: ()
 
 /** The Quest page from the design guide (drawings "Quest board", "Quest tasks", "Quest how-to"). */
 export function QuestGuidePage({ liveRefreshActive, questId }: { liveRefreshActive: boolean; questId?: string }) {
+  const g = useGuide();
   const tc = useCopy();
   const { locale } = useLocale();
   const sample = getMobileEnv().accountDataSource === "fixtures";
@@ -129,7 +132,7 @@ export function QuestGuidePage({ liveRefreshActive, questId }: { liveRefreshActi
     { label: tc("How to earn points"), value: "how-to-win" as const },
   ];
   return (
-    <View style={{ backgroundColor: GUIDE.white, paddingBottom: GUIDE_NAV_CLEARANCE }}>
+    <View style={{ backgroundColor: g.page, paddingBottom: GUIDE_NAV_CLEARANCE }}>
       <QuestBand>
         <QuestHeader daysLeft={daysLeft} onShare={() => openShare("quest")} />
         <GuideSegmented onChange={pickTab} options={tabs} tone="onBand" value={tab} />

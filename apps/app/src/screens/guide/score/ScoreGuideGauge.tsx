@@ -2,9 +2,10 @@ import { StyleSheet, View } from "react-native";
 import Svg, { Line, Path } from "react-native-svg";
 
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE } from "@mobile/design/guide/guideTokens";
+
 import type { UserRatingTier } from "@mobile/rating/types";
 import { Star } from "@mobile/theme/icons";
+import { useGuide } from "@mobile/design/guide/useGuide";
 
 import { useTierPaint } from "./ScoreGuideMedal";
 import { scoreArcPath } from "./scoreGuideModel";
@@ -40,17 +41,18 @@ function RimPiece({ from, name, to }: { from: number; name: string; to: number }
  * of the rim in its colour, and the score in the middle.
  */
 export function ScoreGauge({ max, outOf, score, tiers }: { max: number; outOf: string; score: number; tiers: readonly UserRatingTier[] }) {
+  const g = useGuide();
   const share = max > 0 ? Math.min(1, Math.max(0, score / max)) : 0;
   const bounds = tiers.slice(1).map((tier) => tier.min_score / max);
   return (
     <View style={styles.wrap}>
       <Svg height={HEIGHT} viewBox={`0 -8 ${WIDTH} ${HEIGHT}`} width={WIDTH}>
-        <Path d={scoreArcPath(TRACK, 0, 1)} fill="none" stroke={GUIDE.line} strokeLinecap="round" strokeWidth={18} />
-        {share > 0 ? <Path d={scoreArcPath(TRACK, 0, share)} fill="none" stroke={GUIDE.green} strokeLinecap="round" strokeWidth={18} /> : null}
+        <Path d={scoreArcPath(TRACK, 0, 1)} fill="none" stroke={g.line} strokeLinecap="round" strokeWidth={18} />
+        {share > 0 ? <Path d={scoreArcPath(TRACK, 0, share)} fill="none" stroke={g.green} strokeLinecap="round" strokeWidth={18} /> : null}
         {bounds.map((at) => {
           const inner = point(at, 102);
           const outer = point(at, 122);
-          return <Line key={at} stroke={GUIDE.white} strokeWidth={3} x1={inner.x} x2={outer.x} y1={inner.y} y2={outer.y} />;
+          return <Line key={at} stroke={g.white} strokeWidth={3} x1={inner.x} x2={outer.x} y1={inner.y} y2={outer.y} />;
         })}
         {tiers.map((tier, index) => {
           const from = index === 0 ? 0 : tier.min_score / max + RIM_GAP;
@@ -59,11 +61,11 @@ export function ScoreGauge({ max, outOf, score, tiers }: { max: number; outOf: s
         })}
       </Svg>
       <View style={styles.middle}>
-        <Star color={GUIDE.ink} size={20} weight="fill" />
+        <Star color={g.ink} size={20} weight="fill" />
         <GText bold size={44}>
           {String(score)}
         </GText>
-        <GText color={GUIDE.ink2} size={12}>
+        <GText color={g.ink2} size={12}>
           {outOf}
         </GText>
       </View>

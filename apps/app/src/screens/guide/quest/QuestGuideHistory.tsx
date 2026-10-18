@@ -5,7 +5,7 @@ import { Pressable, ScrollView, View } from "react-native";
 import { getMobileEnv } from "@mobile/config/env";
 import { GuideRoundButton, GuideSection } from "@mobile/design/guide/GuideControls";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
+import { GUIDE_ON_BAND, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
 import { webQuestMyRank } from "@mobile/design/webDesignParity";
 import { useLocale } from "@mobile/i18n/LocaleProvider";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -13,6 +13,7 @@ import { QUEST_HISTORY_ROUND_PERIOD_ID, questHistoryPeriodOptions } from "@mobil
 import { useMyQuestPointSumMonths, useMyQuestRank, useQuestLeaderboard, useQuestWindow } from "@mobile/quest/questRankResource";
 import { sameQuestWindow } from "@mobile/screens/customerQuest/questScreenModel";
 import { ChevronLeft, CoinVertical } from "@mobile/theme/icons";
+import { useGuide } from "@mobile/design/guide/useGuide";
 
 import { walletLocale, walletMonthShort, walletShortDate, type WalletGuideLocale } from "../wallet/walletGuideModel";
 import { QuestBand, QuestRankRow, QuestRanksSheet, QuestSeeAllRow, QuestSheet } from "./QuestGuideParts";
@@ -34,6 +35,7 @@ function monthChip(path: string | undefined, loc: WalletGuideLocale): string {
 
 /** 36 chips on the band: the selected one white with Bold Green text words, the rest white 18%. */
 function PeriodChips({ chips, onPick, picked }: { chips: ReadonlyArray<{ id: string; label: string }>; onPick: (id: string) => void; picked: string }) {
+  const g = useGuide();
   return (
     <ScrollView contentContainerStyle={{ gap: 8, paddingRight: 16 }} horizontal showsHorizontalScrollIndicator={false} style={{ marginRight: -16 }}>
       {chips.map((chip) => {
@@ -46,9 +48,9 @@ function PeriodChips({ chips, onPick, picked }: { chips: ReadonlyArray<{ id: str
             hitSlop={{ bottom: 4, top: 4 }}
             key={chip.id}
             onPress={() => onPick(chip.id)}
-            style={{ alignItems: "center", backgroundColor: on ? GUIDE.white : GUIDE.onBandSoft, borderRadius: GUIDE_ROUND, height: 36, justifyContent: "center", paddingHorizontal: 16 }}
+            style={{ alignItems: "center", backgroundColor: on ? GUIDE_ON_BAND.white : g.onBandSoft, borderRadius: GUIDE_ROUND, height: 36, justifyContent: "center", paddingHorizontal: 16 }}
           >
-            <GText bold={on} color={on ? GUIDE.greenText : GUIDE.white} size={14}>
+            <GText bold={on} color={on ? GUIDE_ON_BAND.greenText : g.white} size={14}>
               {chip.label}
             </GText>
           </Pressable>
@@ -60,14 +62,15 @@ function PeriodChips({ chips, onPick, picked }: { chips: ReadonlyArray<{ id: str
 
 /** My result for the picked period: place, points, where they came from, when it ends. */
 function ResultCard({ endLabel, pointsValue, rankValue, spending, tasks }: { endLabel: string; pointsValue: string; rankValue: string; spending: number; tasks: number }) {
+  const g = useGuide();
   const tc = useCopy();
   const rank = readQuestNumber(rankValue);
   const share = `${Math.round(questShopShare(spending, tasks) * 100)}%` as const;
   return (
-    <View style={{ backgroundColor: GUIDE.white, borderRadius: 16, gap: 12, padding: 16 }}>
+    <View style={{ backgroundColor: g.card, borderRadius: 16, gap: 12, padding: 16 }}>
       <View style={{ alignItems: "flex-end", flexDirection: "row", justifyContent: "space-between" }}>
         <View>
-          <GText color={GUIDE.ink2} size={12}>
+          <GText color={g.ink2} size={12}>
             {tc("My rank")}
           </GText>
           <GText bold size={28}>
@@ -75,11 +78,11 @@ function ResultCard({ endLabel, pointsValue, rankValue, spending, tasks }: { end
           </GText>
         </View>
         <View style={{ alignItems: "flex-end" }}>
-          <GText color={GUIDE.ink2} size={12}>
+          <GText color={g.ink2} size={12}>
             {tc("Points total")}
           </GText>
           <View style={{ alignItems: "center", flexDirection: "row", gap: 4 }}>
-            <CoinVertical color={GUIDE.gold} size={24} weight="fill" />
+            <CoinVertical color={g.gold} size={24} weight="fill" />
             <GText bold size={20}>
               {pointsValue}
             </GText>
@@ -87,25 +90,25 @@ function ResultCard({ endLabel, pointsValue, rankValue, spending, tasks }: { end
         </View>
       </View>
       <View style={{ borderRadius: GUIDE_ROUND, flexDirection: "row", gap: 2, height: 10, overflow: "hidden" }}>
-        <View style={{ backgroundColor: GUIDE.green, width: share }} />
-        <View style={{ backgroundColor: GUIDE.goldLight, flex: 1 }} />
+        <View style={{ backgroundColor: g.green, width: share }} />
+        <View style={{ backgroundColor: g.goldLight, flex: 1 }} />
       </View>
       <View style={{ alignItems: "center", flexDirection: "row", justifyContent: "space-between" }}>
         <View style={{ flexDirection: "row", gap: 12 }}>
           {[
-            { color: GUIDE.green, text: tc("Shopping {points}", { points: groupNumber(spending) }) },
-            { color: GUIDE.goldLight, text: tc("Tasks {points}", { points: groupNumber(tasks) }) },
+            { color: g.green, text: tc("Shopping {points}", { points: groupNumber(spending) }) },
+            { color: g.goldLight, text: tc("Tasks {points}", { points: groupNumber(tasks) }) },
           ].map((item) => (
             <View key={item.color} style={{ alignItems: "center", flexDirection: "row", gap: 8 }}>
               <View style={{ backgroundColor: item.color, borderRadius: GUIDE_ROUND, height: 8, width: 8 }} />
-              <GText color={GUIDE.ink2} size={12}>
+              <GText color={g.ink2} size={12}>
                 {item.text}
               </GText>
             </View>
           ))}
         </View>
         {endLabel ? (
-          <GText color={GUIDE.ink3} size={12}>
+          <GText color={g.ink3} size={12}>
             {tc("Round ends {date}", { date: endLabel })}
           </GText>
         ) : null}
@@ -116,15 +119,16 @@ function ResultCard({ endLabel, pointsValue, rankValue, spending, tasks }: { end
 
 /** Points by month: 206 box as drawn (176 inside + padding + edge), 40 bars (Tint; this round Green), value over, month under. */
 function MonthBars({ bars }: { bars: ReadonlyArray<{ current: boolean; height: number; key: string; label: string; points: number }> }) {
+  const g = useGuide();
   return (
-    <View style={{ alignItems: "flex-end", borderColor: GUIDE.line, borderRadius: 16, borderWidth: 1, flexDirection: "row", height: 206, paddingBottom: 12, paddingHorizontal: 12, paddingTop: 16 }}>
+    <View style={{ alignItems: "flex-end", borderColor: g.line, borderRadius: 16, borderWidth: 1, flexDirection: "row", height: 206, paddingBottom: 12, paddingHorizontal: 12, paddingTop: 16 }}>
       {bars.map((bar) => (
         <View key={bar.key} style={{ alignItems: "center", flex: 1, gap: 8 }} testID="guide-quest-month-bar">
-          <GText bold color={bar.current ? GUIDE.ink : GUIDE.ink2} size={12}>
+          <GText bold color={bar.current ? g.ink : g.ink2} size={12}>
             {groupNumber(bar.points)}
           </GText>
-          <View style={{ backgroundColor: bar.current ? GUIDE.green : GUIDE.tint, borderRadius: 8, height: bar.height, width: 40 }} />
-          <GText bold={bar.current} color={bar.current ? GUIDE.ink : GUIDE.ink2} size={12}>
+          <View style={{ backgroundColor: bar.current ? g.green : g.tint, borderRadius: 8, height: bar.height, width: 40 }} />
+          <GText bold={bar.current} color={bar.current ? g.ink : g.ink2} size={12}>
             {bar.label}
           </GText>
         </View>
@@ -135,6 +139,7 @@ function MonthBars({ bars }: { bars: ReadonlyArray<{ current: boolean; height: n
 
 /** Quest history from the design guide (drawing "Quest history"). */
 export function QuestGuideHistoryPage() {
+  const g = useGuide();
   const tc = useCopy();
   const router = useRouter();
   const { locale } = useLocale();
@@ -170,11 +175,11 @@ export function QuestGuideHistoryPage() {
   }));
   const goBack = () => (router.canGoBack() ? router.back() : router.replace("/quest"));
   return (
-    <View style={{ backgroundColor: GUIDE.white, paddingBottom: GUIDE_NAV_CLEARANCE }}>
+    <View style={{ backgroundColor: g.page, paddingBottom: GUIDE_NAV_CLEARANCE }}>
       <QuestBand>
         <View style={{ alignItems: "center", flexDirection: "row", gap: 12 }}>
           <GuideRoundButton accessibilityLabel={tc("Back")} icon={ChevronLeft} onPress={goBack} tone="onBand" />
-          <GText accessibilityRole="header" bold color={GUIDE.white} size={22}>
+          <GText accessibilityRole="header" bold color={g.white} size={22}>
             {tc("GoGoQuest history")}
           </GText>
         </View>
@@ -190,15 +195,15 @@ export function QuestGuideHistoryPage() {
       <QuestSheet>
         {leaderboard.rows.length > 0 ? (
           <GuideSection title={isRound ? tc("This round's ranks") : tc("Ranks · {month}", { month: chips.find((chip) => chip.id === picked.id)?.label ?? "" })}>
-            <View style={{ borderColor: GUIDE.line, borderRadius: 20, borderWidth: 1, paddingHorizontal: 4, paddingTop: 4 }}>
+            <View style={{ borderColor: g.line, borderRadius: 20, borderWidth: 1, paddingHorizontal: 4, paddingTop: 4 }}>
               {leaderboard.rows.slice(0, 5).map((row, index, shown) => (
-                <View key={row.key} style={{ borderBottomColor: GUIDE.line, borderBottomWidth: index === shown.length - 1 ? 0 : 1 }}>
+                <View key={row.key} style={{ borderBottomColor: g.line, borderBottomWidth: index === shown.length - 1 ? 0 : 1 }}>
                   <QuestRankRow medals rank={index + 1} row={row} />
                 </View>
               ))}
               <QuestSeeAllRow kind="history" onPress={() => setAllRanks(true)} />
             </View>
-            <GText color={GUIDE.ink3} size={12} style={{ marginTop: 8 }}>
+            <GText color={g.ink3} size={12} style={{ marginTop: 8 }}>
               {tc("Names are shortened for privacy")}
             </GText>
           </GuideSection>

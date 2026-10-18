@@ -5,11 +5,12 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { GuideSegmented } from "@mobile/design/guide/GuideBlocks";
 import { GuideButton, GuideRoundButton, GuideSection } from "@mobile/design/guide/GuideControls";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE } from "@mobile/design/guide/guideTokens";
+import { type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { useCopy } from "@mobile/i18n/useCopy";
 import type { RatingRowHref, RatingViewModel } from "@mobile/rating/mapRatingToViewModel";
 import { fillPointsAndTier, fillProgressLabel, fillTier } from "@mobile/rating/ratingCopy";
 import { ArrowLeft, UserPlus } from "@mobile/theme/icons";
+import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 
 import { LinkRow } from "../profileInfo/ProfileInfoGuideParts";
 import { GUIDE_NAV_CLEARANCE } from "../wallet/WalletGuide";
@@ -36,6 +37,8 @@ export type ScoreGuideProps = {
 
 /** The score frame: the meter, the level, and the distance line that used to sit over the big green button. */
 function ScoreFrame({ view }: { view: RatingViewModel }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const line = view.nextTier
     ? fillPointsAndTier(tc(view.boostTitle), { points: view.pointsToNext, tier: tc(view.nextTier) })
@@ -49,7 +52,7 @@ function ScoreFrame({ view }: { view: RatingViewModel }) {
           {tc(view.tier)}
         </GText>
       </View>
-      <GText bold color={GUIDE.greenText} size={14} style={styles.center}>
+      <GText bold color={g.greenText} size={14} style={styles.center}>
         {line}
       </GText>
     </View>
@@ -57,11 +60,13 @@ function ScoreFrame({ view }: { view: RatingViewModel }) {
 }
 
 function StateBlock({ onRetry, status }: { onRetry: () => void; status: "loading" | "error" }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   if (status === "loading") {
     return (
       <View role="status" style={styles.state}>
-        <GText color={GUIDE.ink2} size={14} style={styles.center}>
+        <GText color={g.ink2} size={14} style={styles.center}>
           {tc(COPY.loading)}
         </GText>
       </View>
@@ -72,7 +77,7 @@ function StateBlock({ onRetry, status }: { onRetry: () => void; status: "loading
       <GText bold size={16} style={styles.center}>
         {tc(COPY.errorTitle)}
       </GText>
-      <GText color={GUIDE.ink2} size={14} style={styles.center}>
+      <GText color={g.ink2} size={14} style={styles.center}>
         {tc(COPY.errorBody)}
       </GText>
       <GuideButton label={tc(COPY.retry)} onPress={onRetry} />
@@ -86,6 +91,8 @@ function StateBlock({ onRetry, status }: { onRetry: () => void; status: "loading
  * the tab the owner reviewed first), and the Personal Information "other pages" row.
  */
 export function ScoreGuide({ onBack, onGo, onInvite, onRefresh, onRetry, refreshing = false, status, view }: ScoreGuideProps) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const [tab, setTab] = useState<ScoreGuideTab>("earn");
   // Loading and error never show the view model: it falls back to a demo score that is not the member's.
@@ -95,7 +102,7 @@ export function ScoreGuide({ onBack, onGo, onInvite, onRefresh, onRetry, refresh
   return (
     <ScrollView
       contentContainerStyle={styles.scroll}
-      refreshControl={onRefresh ? <RefreshControl onRefresh={onRefresh} progressViewOffset={insets.top} refreshing={refreshing} style={{ zIndex: 1 }} tintColor={GUIDE.greenText} /> : undefined}
+      refreshControl={onRefresh ? <RefreshControl onRefresh={onRefresh} progressViewOffset={insets.top} refreshing={refreshing} style={{ zIndex: 1 }} tintColor={g.greenText} /> : undefined}
       style={styles.screen}
       testID="score-guide-screen"
     >
@@ -137,17 +144,18 @@ export function ScoreGuide({ onBack, onGo, onInvite, onRefresh, onRetry, refresh
   );
 }
 
-const styles = StyleSheet.create({
-  bar: { alignItems: "center", flexDirection: "row", gap: 8 },
-  barWords: { flex: 1, textAlign: "center" },
-  body: { gap: 24, marginTop: 16 },
-  center: { textAlign: "center" },
-  frame: { alignItems: "center", borderColor: GUIDE.line, borderRadius: 16, borderWidth: 1, gap: 2, paddingHorizontal: 16, paddingVertical: 20 },
-  level: { alignItems: "center", flexDirection: "row", gap: 8, marginTop: 12 },
-  list: { borderColor: GUIDE.line, borderRadius: 16, borderWidth: 1, overflow: "hidden" },
-  screen: { backgroundColor: GUIDE.white, flex: 1 },
-  scroll: { paddingBottom: GUIDE_NAV_CLEARANCE, paddingHorizontal: 16, paddingTop: 12 },
-  side: { width: 44 },
-  state: { gap: 12, marginTop: 32 },
-  title: { marginTop: 8 },
-});
+const createStyles = (g: GuidePalette) =>
+  StyleSheet.create({
+    bar: { alignItems: "center", flexDirection: "row", gap: 8 },
+    barWords: { flex: 1, textAlign: "center" },
+    body: { gap: 24, marginTop: 16 },
+    center: { textAlign: "center" },
+    frame: { alignItems: "center", borderColor: g.line, borderRadius: 16, borderWidth: 1, gap: 2, paddingHorizontal: 16, paddingVertical: 20 },
+    level: { alignItems: "center", flexDirection: "row", gap: 8, marginTop: 12 },
+    list: { borderColor: g.line, borderRadius: 16, borderWidth: 1, overflow: "hidden" },
+    screen: { backgroundColor: g.page, flex: 1 },
+    scroll: { paddingBottom: GUIDE_NAV_CLEARANCE, paddingHorizontal: 16, paddingTop: 12 },
+    side: { width: 44 },
+    state: { gap: 12, marginTop: 32 },
+    title: { marginTop: 8 },
+  });

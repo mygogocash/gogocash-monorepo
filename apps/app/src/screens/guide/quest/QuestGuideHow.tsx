@@ -6,7 +6,7 @@ import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withDelay,
 import { GuideSection, GuideShopNowButton } from "@mobile/design/guide/GuideControls";
 import { GuideGradientFill } from "@mobile/design/guide/GuideGradient";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE, GUIDE_ROUND, type GuideStop } from "@mobile/design/guide/guideTokens";
+import { GUIDE_ON_BAND, GUIDE_ROUND, type GuidePalette, type GuideStop } from "@mobile/design/guide/guideTokens";
 import { useAnimatedFraction } from "@mobile/design/guide/useCountUp";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -15,6 +15,7 @@ import { HOME_TOP_BRANDS_HREF } from "@mobile/screens/home/homeSectionFocus";
 import { CircleUserRound, CoinVertical, Info, PlayCircle, SealCheck, Storefront, Trophy, type IconComponent } from "@mobile/theme/icons";
 import { motion } from "@mobile/theme/motion";
 import { timingConfig } from "@mobile/theme/reanimatedMotion";
+import { useGuide } from "@mobile/design/guide/useGuide";
 
 import { QUEST_GUIDE_PRIZE_BANDS, groupNumber, questTimelineMood, questTimelinePulseMs } from "./questGuideModel";
 
@@ -41,13 +42,14 @@ const GLINT_STOPS: readonly GuideStop[] = [
  * run under Reduce Motion (the line then simply sits at today).
  */
 function QuestRoundLine({ daysLeft, endLabel, progress }: { daysLeft: number; endLabel: string; progress: number }) {
+  const g = useGuide();
   const tc = useCopy();
   const reducedMotion = useReducedMotion();
   const focused = useScreenFocused();
   const mood = questTimelineMood(daysLeft);
   const pulseMs = questTimelinePulseMs(mood);
   const live = !reducedMotion && focused && pulseMs !== null;
-  const dotColor = mood === "urgent" ? GUIDE.gold : GUIDE.goldLight;
+  const dotColor = mood === "urgent" ? g.gold : g.goldLight;
   const width = useSharedValue(0);
   const filled = useAnimatedFraction(progress, { durationMs: LINE_FILL_MS });
   const pulse = useSharedValue(0);
@@ -94,11 +96,11 @@ function QuestRoundLine({ daysLeft, endLabel, progress }: { daysLeft: number; en
       onLayout={(event) => {
         width.value = event.nativeEvent.layout.width;
       }}
-      style={{ backgroundColor: GUIDE.onBandTrack, borderRadius: GUIDE_ROUND, height: 6 }}
+      style={{ backgroundColor: g.onBandTrack, borderRadius: GUIDE_ROUND, height: 6 }}
       testID="guide-quest-timeline"
     >
       <View style={[StyleSheet.absoluteFill, { borderRadius: GUIDE_ROUND, overflow: "hidden" }]}>
-        <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: GUIDE.white, borderRadius: GUIDE_ROUND, overflow: "hidden" }, fillStyle]}>
+        <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: GUIDE_ON_BAND.white, borderRadius: GUIDE_ROUND, overflow: "hidden" }, fillStyle]}>
           {live ? (
             <Animated.View style={[{ bottom: 0, left: 0, position: "absolute", top: 0, width: GLINT_WIDTH }, glintStyle]} testID="guide-quest-timeline-shimmer">
               <GuideGradientFill angle={90} stops={GLINT_STOPS} />
@@ -107,29 +109,30 @@ function QuestRoundLine({ daysLeft, endLabel, progress }: { daysLeft: number; en
         </Animated.View>
       </View>
       {live ? <Animated.View style={[dot, { backgroundColor: dotColor, pointerEvents: "none" }, ringStyle]} testID="guide-quest-timeline-pulse" /> : null}
-      <Animated.View style={[dot, { backgroundColor: dotColor, boxShadow: `0px 0px 0px 3px ${GUIDE.onBandRing}` }, dotStyle]} testID="guide-quest-timeline-dot" />
+      <Animated.View style={[dot, { backgroundColor: dotColor, boxShadow: `0px 0px 0px 3px ${g.onBandRing}` }, dotStyle]} testID="guide-quest-timeline-dot" />
     </View>
   );
 }
 
 /** How tab, the band half: "ช้อป 1 บาท = 1 คะแนน" and the round line with today's dot. */
 export function QuestHowBand({ daysLeft, endLabel, progress, startLabel }: { daysLeft: number; endLabel: string; progress: number; startLabel: string }) {
+  const g = useGuide();
   const tc = useCopy();
   return (
     <View style={{ alignItems: "center", gap: 16, paddingVertical: 8 }}>
-      <GText bold color={GUIDE.white} numberOfLines={1} size={28} style={{ textAlign: "center" }}>
+      <GText bold color={g.white} numberOfLines={1} size={28} style={{ textAlign: "center" }}>
         {tc("Shop 1 baht")}{" "}
-        <GText bold color={GUIDE.goldLight} size={28}>
+        <GText bold color={g.goldLight} size={28}>
           {tc("= 1 point")}
         </GText>
       </GText>
       <View style={{ alignSelf: "stretch", gap: 8 }}>
         <QuestRoundLine daysLeft={daysLeft} endLabel={endLabel} progress={progress} />
         <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-          <GText color={GUIDE.onBandWords} size={12}>
+          <GText color={g.onBandWords} size={12}>
             {tc("Starts {date}", { date: startLabel })}
           </GText>
-          <GText color={GUIDE.onBandWords} size={12}>
+          <GText color={g.onBandWords} size={12}>
             {tc("Round ends {date}", { date: endLabel })}
           </GText>
         </View>
@@ -139,20 +142,23 @@ export function QuestHowBand({ daysLeft, endLabel, progress, startLabel }: { day
 }
 
 type WayTag = { label: string; tone: "amber" | "grey" | "green" };
-const TAG_COLORS = {
-  amber: { bg: GUIDE.amberBg, words: GUIDE.amber },
-  green: { bg: GUIDE.tint, words: GUIDE.green },
-  grey: { bg: GUIDE.surface, words: GUIDE.ink2 },
-} as const;
+function tagColors(g: GuidePalette) {
+  return {
+    amber: { bg: g.amberBg, words: g.amber },
+    green: { bg: g.tint, words: g.green },
+    grey: { bg: g.surface, words: g.ink2 },
+  } as const;
+}
 
 /** One step of the timeline: 44 Tint circle, a dashed Line down to the next step, title + tag, one line under. */
 function Way({ icon: Icon, line, tag, title }: { icon: IconComponent; line: string; tag: WayTag; title: string }) {
-  const colors = TAG_COLORS[tag.tone];
+  const g = useGuide();
+  const colors = tagColors(g)[tag.tone];
   return (
     <View style={{ flexDirection: "row", gap: 12, paddingBottom: 20 }}>
-      <View style={{ borderColor: GUIDE.line, borderLeftWidth: 2, borderStyle: "dashed", bottom: 0, left: 21, position: "absolute", top: 44 }} />
-      <View style={{ alignItems: "center", backgroundColor: GUIDE.tint, borderRadius: GUIDE_ROUND, flexShrink: 0, height: 44, justifyContent: "center", width: 44 }}>
-        <Icon color={GUIDE.green} size={24} />
+      <View style={{ borderColor: g.line, borderLeftWidth: 2, borderStyle: "dashed", bottom: 0, left: 21, position: "absolute", top: 44 }} />
+      <View style={{ alignItems: "center", backgroundColor: g.tint, borderRadius: GUIDE_ROUND, flexShrink: 0, height: 44, justifyContent: "center", width: 44 }}>
+        <Icon color={g.green} size={24} />
       </View>
       <View style={{ flex: 1, gap: 2, paddingTop: 2 }}>
         <View style={{ alignItems: "center", flexDirection: "row", gap: 8, justifyContent: "space-between" }}>
@@ -165,7 +171,7 @@ function Way({ icon: Icon, line, tag, title }: { icon: IconComponent; line: stri
             </GText>
           </View>
         </View>
-        <GText color={GUIDE.ink2} size={14}>
+        <GText color={g.ink2} size={14}>
           {line}
         </GText>
       </View>
@@ -175,13 +181,14 @@ function Way({ icon: Icon, line, tag, title }: { icon: IconComponent; line: stri
 
 /** A line of the worked example: what, a quiet note, and the points at a fixed 40 on the right. */
 function ExampleLine({ label, note, value }: { label: string; note: string; value: string }) {
+  const g = useGuide();
   return (
     <View style={{ flexDirection: "row", gap: 8, justifyContent: "space-between", paddingVertical: 8 }}>
-      <GText color={GUIDE.ink2} size={14} style={{ flexShrink: 1 }}>
+      <GText color={g.ink2} size={14} style={{ flexShrink: 1 }}>
         {label}
       </GText>
       <View style={{ flexDirection: "row", gap: 12 }}>
-        <GText color={GUIDE.ink3} size={12}>
+        <GText color={g.ink3} size={12}>
           {note}
         </GText>
         <GText bold size={14} style={{ textAlign: "right", width: 40 }}>
@@ -194,6 +201,7 @@ function ExampleLine({ label, note, value }: { label: string; note: string; valu
 
 /** How tab, the sheet half (drawing "Quest how-to"). */
 export function QuestHowSheet() {
+  const g = useGuide();
   const tc = useCopy();
   const router = useRouter();
   const unlimited: WayTag = { label: tc("No limit"), tone: "green" };
@@ -216,20 +224,20 @@ export function QuestHowSheet() {
           <Way icon={PlayCircle} line={tc("+10 points each time")} tag={unlimited} title={tc("Watch ads")} />
           <Way icon={CircleUserRound} line={tc("+50 points per friend")} tag={unlimited} title={tc("Invite friends")} />
           <View style={{ flexDirection: "row", gap: 12 }}>
-            <View style={{ alignItems: "center", backgroundColor: GUIDE.amberBg, borderRadius: GUIDE_ROUND, flexShrink: 0, height: 44, justifyContent: "center", width: 44 }}>
-              <Trophy color={GUIDE.gold} size={24} weight="fill" />
+            <View style={{ alignItems: "center", backgroundColor: g.amberBg, borderRadius: GUIDE_ROUND, flexShrink: 0, height: 44, justifyContent: "center", width: 44 }}>
+              <Trophy color={g.gold} size={24} weight="fill" />
             </View>
             <View style={{ flex: 1, gap: 2, paddingTop: 2 }}>
               <GText bold size={16}>
                 {tc("Finish in the top 10 to win cash")}
               </GText>
-              <GText color={GUIDE.ink2} size={14}>
+              <GText color={g.ink2} size={14}>
                 {tc("When the round ends")}
               </GText>
-              <View style={{ backgroundColor: GUIDE.surface, borderRadius: 12, gap: 8, marginTop: 8, padding: 12 }}>
+              <View style={{ backgroundColor: g.surface, borderRadius: 12, gap: 8, marginTop: 8, padding: 12 }}>
                 {QUEST_GUIDE_PRIZE_BANDS.map((band) => (
                   <View key={band.label} style={{ flexDirection: "row", justifyContent: "space-between" }}>
-                    <GText color={GUIDE.ink2} size={14}>
+                    <GText color={g.ink2} size={14}>
                       {tc("Rank {rank}", { rank: band.label })}
                     </GText>
                     <GText bold size={14}>
@@ -243,26 +251,26 @@ export function QuestHowSheet() {
         </View>
       </GuideSection>
       <GuideSection title={tc("How points add up")}>
-        <View style={{ borderColor: GUIDE.line, borderRadius: 16, borderWidth: 1, padding: 16 }}>
+        <View style={{ borderColor: g.line, borderRadius: 16, borderWidth: 1, padding: 16 }}>
           <ExampleLine label={tc("{brand} order (approved)", { brand: "Shopee" })} note="฿500" value="500" />
           <ExampleLine label={tc("Shop {brand} for the first time", { brand: "Shopee" })} note={tc("Once")} value="+50" />
           <ExampleLine label={tc("Watch ads {count} times", { count: 3 })} note="3 × 10" value="+30" />
-          <View style={{ borderTopColor: GUIDE.line, borderTopWidth: 1, flexDirection: "row", justifyContent: "space-between", marginTop: 4, paddingTop: 12 }}>
+          <View style={{ borderTopColor: g.line, borderTopWidth: 1, flexDirection: "row", justifyContent: "space-between", marginTop: 4, paddingTop: 12 }}>
             <GText bold size={14}>
               {tc("Total")}
             </GText>
             <View style={{ alignItems: "center", flexDirection: "row", gap: 4 }}>
-              <CoinVertical color={GUIDE.gold} size={20} weight="fill" />
-              <GText bold color={GUIDE.greenText} size={16}>
+              <CoinVertical color={g.gold} size={20} weight="fill" />
+              <GText bold color={g.greenText} size={16}>
                 {tc("{points} points", { points: 580 })}
               </GText>
             </View>
           </View>
         </View>
       </GuideSection>
-      <View style={{ backgroundColor: GUIDE.surface, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 12 }}>
+      <View style={{ backgroundColor: g.surface, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 12 }}>
         <View style={{ alignItems: "center", flexDirection: "row", gap: 8 }}>
-          <Info color={GUIDE.ink} size={16} />
+          <Info color={g.ink} size={16} />
           <GText bold size={14}>
             {tc("Good to know")}
           </GText>
@@ -271,10 +279,10 @@ export function QuestHowSheet() {
           {[tc("Tasks reset at the start of each month"), tc("Shopping points arrive when the brand approves the order"), tc("Names on the leaderboard are shortened for privacy")].map(
             (note) => (
               <View key={note} style={{ flexDirection: "row", marginTop: 4 }}>
-                <GText color={GUIDE.ink} size={16} style={{ paddingRight: 6, textAlign: "right", width: 20 }}>
+                <GText color={g.ink} size={16} style={{ paddingRight: 6, textAlign: "right", width: 20 }}>
                   •
                 </GText>
-                <GText color={GUIDE.ink2} size={14} style={{ flex: 1 }}>
+                <GText color={g.ink2} size={14} style={{ flex: 1 }}>
                   {note}
                 </GText>
               </View>
