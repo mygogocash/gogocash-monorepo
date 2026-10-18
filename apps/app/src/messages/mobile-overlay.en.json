@@ -2040,5 +2040,15 @@
   "guideShareShopTitle": "Share this shop",
   "guideShareShopMessage": "{shop}: up to {cashback} cashback with GoGoCash. Shop through my link and get cashback too.",
   "guideShareInviteMessage": "Join me on GoGoCash and get the full cashback when you shop online. Sign up with my link:",
-  "guideShareSpendTitle": "Share this month's summary"
+  "guideShareSpendTitle": "Share this month's summary",
+  "guideQuestShareInviteTab": "Invite a friend",
+  "guideQuestShareQuestTab": "Share this quest",
+  "guideQuestShareRewardPoints": "You get +{points} points · your friend gets the full cashback",
+  "guideQuestShareRewardFriend": "Your friend gets the full cashback",
+  "guideQuestShareRoundTitle": "Invited this round",
+  "guideQuestShareRoundEmpty": "No one yet this round. Your first invite counts.",
+  "guideQuestShareShopped": "Shopped",
+  "guideQuestShareAddRank": "Add my rank",
+  "guideQuestShareRankLine": "I'm #{rank} right now.",
+  "guideQuestShareMessage": "Shop with cashback, earn points and climb the leaderboard with me on GoGoQuest. Round ends {date}."
 }

@@ -6,6 +6,7 @@ import { useLoginState } from "@mobile/analytics/useLoginState";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { openExternalUrl } from "@mobile/components/openExternalUrl";
 import { getMobileEnv } from "@mobile/config/env";
+import { isDesignMixOn } from "@mobile/design/designMix";
 import { GuideSegmented } from "@mobile/design/guide/GuideBlocks";
 import { GuideFadeIn } from "@mobile/design/guide/GuideMotion";
 import { GuideRoundButton } from "@mobile/design/guide/GuideControls";
@@ -26,15 +27,16 @@ import { GUIDE_NAV_CLEARANCE } from "../wallet/WalletGuide";
 import { QuestHowBand, QuestHowSheet } from "./QuestGuideHow";
 import { QuestRankingBand, QuestRankingSheet, type QuestGuideMine } from "./QuestGuideRanking";
 import { QuestTasksBand, QuestTasksSheet, useInviteLinkOrSignIn } from "./QuestGuideTasks";
+import { QuestShareSheetLive } from "./QuestShareSheet";
+import type { QuestShareMode } from "./questShareModel";
 import { questCountKey, questDaysLeft, questDaysLeftLine, questGuideSampleTasks, questGuideTaskFromRow, questRound, questRoundProgress, type QuestGuideTask } from "./questGuideModel";
 
 export type QuestGuideTab = "leaderboard" | "tasks" | "how-to-win";
 
 /** Days left, the round's name, history and share on the band. */
-function QuestHeader({ daysLeft }: { daysLeft: number }) {
+function QuestHeader({ daysLeft, onShare }: { daysLeft: number; onShare(): void }) {
   const tc = useCopy();
   const router = useRouter();
-  const withInviteLink = useInviteLinkOrSignIn();
   const line = questDaysLeftLine(daysLeft);
   return (
     <View style={{ alignItems: "center", flexDirection: "row", justifyContent: "space-between" }}>
@@ -51,7 +53,7 @@ function QuestHeader({ daysLeft }: { daysLeft: number }) {
         <GuideRoundButton
           accessibilityLabel={tc("Share")}
           icon={Export}
-          onPress={() => withInviteLink((url) => void Share.share({ message: url }).catch(() => undefined))}
+          onPress={onShare}
           tone="onBand"
         />
       </View>
@@ -60,7 +62,7 @@ function QuestHeader({ daysLeft }: { daysLeft: number }) {
 }
 
 /** The tasks list: live tasks from the quest (with their taps reported), or the drawing's tasks in the preview build. */
-function QuestTasksLive({ questId, sample }: { questId?: string; sample: boolean }) {
+function QuestTasksLive({ onInviteShare, questId, sample }: { onInviteShare?: () => void; questId?: string; sample: boolean }) {
   const router = useRouter();
   const loginState = useLoginState();
   const catalog = useQuestTaskCatalog(questId);
@@ -76,7 +78,7 @@ function QuestTasksLive({ questId, sample }: { questId?: string; sample: boolean
     if (task.action === "invite") return router.push("/referral");
     return router.push(HOME_TOP_BRANDS_HREF as never);
   };
-  return <QuestTasksSheet adsThisMonth={sample ? 3 : null} onGo={go} sample={sample} tasks={tasks} />;
+  return <QuestTasksSheet adsThisMonth={sample ? 3 : null} onGo={go} onInviteShare={onInviteShare} sample={sample} tasks={tasks} />;
 }
 
 /** The Quest page from the design guide (drawings "Quest board", "Quest tasks", "Quest how-to"). */
@@ -92,6 +94,19 @@ export function QuestGuidePage({ liveRefreshActive, questId }: { liveRefreshActi
     setTab(next);
   };
   const [allRanks, setAllRanks] = useState(false);
+  /*
+   * Share (header) and the invite card's Share link. With share options C and E
+   * (design mix `guideShare`) both open the Quest share sheet, on the quest and
+   * on the invite; otherwise the phone's sheet gets the invite link, as today.
+   * Guests go to sign-in either way.
+   */
+  const withInviteLink = useInviteLinkOrSignIn();
+  const [share, setShare] = useState<{ inviteUrl: string; mode: QuestShareMode } | null>(null);
+  const openShare = (mode: QuestShareMode) =>
+    withInviteLink((inviteUrl) => {
+      if (isDesignMixOn("guideShare")) setShare({ inviteUrl, mode });
+      else void Share.share({ message: inviteUrl }).catch(() => undefined);
+    });
   const { window } = useQuestWindow({ active: liveRefreshActive, questId });
   const myRank = useMyQuestRank(window, { active: liveRefreshActive, questId, scoring: window?.scoring });
   const leaderboard = useQuestLeaderboard(window, { active: liveRefreshActive, questId, scoring: window?.scoring ?? myRank.scoring });
@@ -116,7 +131,7 @@ export function QuestGuidePage({ liveRefreshActive, questId }: { liveRefreshActi
   return (
     <View style={{ backgroundColor: GUIDE.white, paddingBottom: GUIDE_NAV_CLEARANCE }}>
       <QuestBand>
-        <QuestHeader daysLeft={daysLeft} />
+        <QuestHeader daysLeft={daysLeft} onShare={() => openShare("quest")} />
         <GuideSegmented onChange={pickTab} options={tabs} tone="onBand" value={tab} />
         {/* The band's own 16 between its pieces, kept inside the fade. */}
         <GuideFadeIn animate={switched} gap={16} key={`band-${tab}`} testID="guide-quest-tab-band">
@@ -137,11 +152,23 @@ export function QuestGuidePage({ liveRefreshActive, questId }: { liveRefreshActi
         {/* The sheet's own 32 between sections, kept inside the fade. */}
         <GuideFadeIn animate={switched} gap={32} key={`sheet-${tab}`} testID="guide-quest-tab-sheet">
           {tab === "leaderboard" ? <QuestRankingSheet /> : null}
-          {tab === "tasks" ? <QuestTasksLive questId={questId} sample={sample} /> : null}
+          {tab === "tasks" ? <QuestTasksLive onInviteShare={() => openShare("invite")} questId={questId} sample={sample} /> : null}
           {tab === "how-to-win" ? <QuestHowSheet /> : null}
         </GuideFadeIn>
       </QuestSheet>
       <QuestRanksSheet onClose={() => setAllRanks(false)} rows={leaderboard.rows} visible={allRanks} />
+      {share ? (
+        <QuestShareSheetLive
+          endLabel={walletShortDate(round.end.getTime(), loc)}
+          initialMode={share.mode}
+          inviteUrl={share.inviteUrl}
+          onClose={() => setShare(null)}
+          questId={questId ?? window?.questId ?? null}
+          rankValue={myRank.status === "ready" || myRank.status === "fixtures" ? mine.rankValue : null}
+          round={round}
+          sample={sample}
+        />
+      ) : null}
     </View>
   );
 }

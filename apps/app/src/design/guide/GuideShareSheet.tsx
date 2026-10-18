@@ -161,6 +161,58 @@ export function GuideShareChannelRow({
   );
 }
 
+/** "Your friend gets this message": the words, then the readable link in bold green. */
+export function GuideSharePreview({ children, message, url }: { children?: ReactNode; message: string; url: string | null }) {
+  const tc = useCopy();
+  return (
+    <View style={{ gap: 6 }}>
+      <GText color={GUIDE.ink3} size={12}>
+        {tc(COPY.friendSees)}
+      </GText>
+      <View style={{ backgroundColor: GUIDE.surface, borderRadius: 16, gap: 8, padding: 14 }}>
+        {children}
+        <GText size={14}>{message}</GText>
+        {url ? (
+          <GText bold color={GUIDE.greenText} numberOfLines={1} size={14}>
+            {readableLink(url)}
+          </GText>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+/** A reward the caller knows is true for this member right now, on a Tint strip with a coin. */
+export function GuideShareReward({ line }: { line: string }) {
+  return (
+    <View
+      style={{ alignItems: "center", backgroundColor: GUIDE.tint, borderRadius: 12, flexDirection: "row", gap: 8, paddingHorizontal: 12, paddingVertical: 10 }}
+      testID="guide-share-reward"
+    >
+      <CoinVertical color={GUIDE.gold} size={18} weight="fill" />
+      <GText bold color={GUIDE.greenText} size={14} style={{ flex: 1 }}>
+        {line}
+      </GText>
+    </View>
+  );
+}
+
+/** "Copied" in an Ink pill at the foot of the sheet. */
+export function GuideShareCopiedPill() {
+  const tc = useCopy();
+  const insets = useSafeAreaInsets();
+  return (
+    <View
+      accessibilityLiveRegion="polite"
+      style={{ backgroundColor: GUIDE.ink, borderRadius: 12, bottom: 32 + insets.bottom, left: 16, paddingHorizontal: 16, paddingVertical: 14, position: "absolute", right: 16 }}
+    >
+      <GText color={GUIDE.white} size={14}>
+        {tc(COPY.copied)}
+      </GText>
+    </View>
+  );
+}
+
 /**
  * Share option A (owner picked A for every share outside GoGoQuest,
  * 2026-10-18; canvas board A1): our own sheet opens before the phone's. It
@@ -193,51 +245,18 @@ export function GuideShareSheet({
   /** Null shares words only (a month summary): Messenger and Facebook then have nothing to carry. */
   url: string | null;
 }) {
-  const tc = useCopy();
-  const insets = useSafeAreaInsets();
   const [copied, flagCopied] = useGuideCopiedFlag();
   const send = useGuideShareSend({ message, onCopied: flagCopied, onShared, url });
   const channels = guideShareChannels({ hasUrl: Boolean(url), platformOs });
 
   return (
     <GuideSheet centerTitle gap={12} onClose={onClose} testID={testID} title={title} visible>
-      <View style={{ gap: 6 }}>
-        <GText color={GUIDE.ink3} size={12}>
-          {tc(COPY.friendSees)}
-        </GText>
-        <View style={{ backgroundColor: GUIDE.surface, borderRadius: 16, gap: 8, padding: 14 }}>
-          <GText size={14}>{message}</GText>
-          {url ? (
-            <GText bold color={GUIDE.greenText} numberOfLines={1} size={14}>
-              {readableLink(url)}
-            </GText>
-          ) : null}
-        </View>
-      </View>
-      {rewardLine ? (
-        <View
-          style={{ alignItems: "center", backgroundColor: GUIDE.tint, borderRadius: 12, flexDirection: "row", gap: 8, paddingHorizontal: 12, paddingVertical: 10 }}
-          testID="guide-share-reward"
-        >
-          <CoinVertical color={GUIDE.gold} size={18} weight="fill" />
-          <GText bold color={GUIDE.greenText} size={14} style={{ flex: 1 }}>
-            {rewardLine}
-          </GText>
-        </View>
-      ) : null}
+      <GuideSharePreview message={message} url={url} />
+      {rewardLine ? <GuideShareReward line={rewardLine} /> : null}
       <View style={{ marginTop: 4 }}>
         <GuideShareChannelRow channels={channels} onSend={send} />
       </View>
-      {copied ? (
-        <View
-          accessibilityLiveRegion="polite"
-          style={{ backgroundColor: GUIDE.ink, borderRadius: 12, bottom: 32 + insets.bottom, left: 16, paddingHorizontal: 16, paddingVertical: 14, position: "absolute", right: 16 }}
-        >
-          <GText color={GUIDE.white} size={14}>
-            {tc(COPY.copied)}
-          </GText>
-        </View>
-      ) : null}
+      {copied ? <GuideShareCopiedPill /> : null}
     </GuideSheet>
   );
 }

@@ -277,8 +277,12 @@ function AvatarStack({ letters }: { letters: readonly string[] }) {
   );
 }
 
-/** Soft green invite card: 50 points a friend, my count so far, share or copy my link. */
-function InviteCard({ sampleFaces }: { sampleFaces: boolean }) {
+/**
+ * Soft green invite card: 50 points a friend, my count so far, share or copy my
+ * link. `onShare` (the Quest share sheet, design mix `guideShare`) takes the
+ * place of the phone's share sheet.
+ */
+function InviteCard({ onShare, sampleFaces }: { onShare?: () => void; sampleFaces: boolean }) {
   const tc = useCopy();
   const withInviteLink = useInviteLinkOrSignIn();
   const [copied, flagCopied] = useGuideCopiedFlag();
@@ -315,6 +319,7 @@ function InviteCard({ sampleFaces }: { sampleFaces: boolean }) {
           accessibilityRole="button"
           hitSlop={{ bottom: 2, top: 2 }}
           onPress={() => {
+            if (onShare) return onShare();
             withInviteLink((url) => void Share.share({ message: url }).catch(() => undefined));
           }}
           style={({ pressed }) => ({
@@ -372,11 +377,14 @@ function InviteCard({ sampleFaces }: { sampleFaces: boolean }) {
 export function QuestTasksSheet({
   adsThisMonth,
   onGo,
+  onInviteShare,
   sample,
   tasks,
 }: {
   adsThisMonth: number | null;
   onGo: (task: QuestGuideTask) => void;
+  /** The invite card's Share link opens the Quest share sheet instead of the phone's. */
+  onInviteShare?: () => void;
   /** Preview build: the drawing's sample faces on the invite card. */
   sample: boolean;
   tasks: readonly QuestGuideTask[];
@@ -398,7 +406,7 @@ export function QuestTasksSheet({
       </View>
       <View style={{ gap: 12, marginTop: 16 }}>
         <WatchAdsCard adsThisMonth={adsThisMonth} onPress={() => router.push("/" as never)} />
-        <InviteCard sampleFaces={sample} />
+        <InviteCard onShare={onInviteShare} sampleFaces={sample} />
       </View>
     </GuideSection>
   );

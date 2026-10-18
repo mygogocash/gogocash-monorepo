@@ -2040,5 +2040,15 @@
   "guideShareShopTitle": "แชร์ร้านนี้",
   "guideShareShopMessage": "{shop} ให้เงินคืนสูงสุด {cashback} กับ GoGoCash ช้อปผ่านลิงก์ของฉันแล้วรับเงินคืนด้วยกัน",
   "guideShareInviteMessage": "มาใช้ GoGoCash ด้วยกัน ช้อปออนไลน์แล้วรับเงินคืนเต็มจำนวน สมัครผ่านลิงก์ของฉันได้เลย",
-  "guideShareSpendTitle": "แชร์สรุปเดือนนี้"
+  "guideShareSpendTitle": "แชร์สรุปเดือนนี้",
+  "guideQuestShareInviteTab": "ชวนเพื่อน",
+  "guideQuestShareQuestTab": "แชร์เควสต์นี้",
+  "guideQuestShareRewardPoints": "คุณได้ +{points} คะแนน · เพื่อนได้เงินคืนเต็มจำนวน",
+  "guideQuestShareRewardFriend": "เพื่อนได้เงินคืนเต็มจำนวน",
+  "guideQuestShareRoundTitle": "เพื่อนที่ชวนในรอบนี้",
+  "guideQuestShareRoundEmpty": "รอบนี้ยังไม่มีเพื่อนสมัคร ชวนคนแรกได้เลย",
+  "guideQuestShareShopped": "ช้อปแล้ว",
+  "guideQuestShareAddRank": "ใส่อันดับของฉัน",
+  "guideQuestShareRankLine": "ตอนนี้ฉันอยู่อันดับ {rank}",
+  "guideQuestShareMessage": "ช้อปรับเงินคืน สะสมคะแนน แล้วมาแข่งไต่อันดับกับฉันใน GoGoQuest จบรอบ {date}"
 }

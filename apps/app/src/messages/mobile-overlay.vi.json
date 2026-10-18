@@ -1966,5 +1966,15 @@
   "guideShareShopTitle": "Chia sẻ cửa hàng này",
   "guideShareShopMessage": "{shop}: hoàn tiền tới {cashback} với GoGoCash. Mua qua liên kết của mình để cùng nhận hoàn tiền.",
   "guideShareInviteMessage": "Tham gia GoGoCash cùng mình, mua sắm online nhận hoàn tiền đầy đủ. Đăng ký qua liên kết của mình:",
-  "guideShareSpendTitle": "Chia sẻ tóm tắt tháng này"
+  "guideShareSpendTitle": "Chia sẻ tóm tắt tháng này",
+  "guideQuestShareInviteTab": "Mời bạn bè",
+  "guideQuestShareQuestTab": "Chia sẻ nhiệm vụ này",
+  "guideQuestShareRewardPoints": "Bạn nhận +{points} điểm · bạn bè nhận đủ tiền hoàn",
+  "guideQuestShareRewardFriend": "Bạn bè nhận đủ tiền hoàn",
+  "guideQuestShareRoundTitle": "Đã mời trong vòng này",
+  "guideQuestShareRoundEmpty": "Vòng này chưa có ai tham gia. Hãy mời người đầu tiên.",
+  "guideQuestShareShopped": "Đã mua sắm",
+  "guideQuestShareAddRank": "Thêm hạng của mình",
+  "guideQuestShareRankLine": "Mình đang hạng {rank}.",
+  "guideQuestShareMessage": "Mua sắm nhận hoàn tiền, tích điểm và cùng mình leo bảng xếp hạng trên GoGoQuest. Kết thúc vòng {date}."
 }
