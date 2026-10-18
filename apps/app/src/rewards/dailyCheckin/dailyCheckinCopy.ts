@@ -16,6 +16,8 @@ export const DAILY_REWARDS_COPY = {
   rulesButton: "How Daily Rewards work",
   loading: "Loading Daily Rewards",
   loadError: "Couldn't load Daily Rewards",
+  /** In the design-guide Home sheet, when the server has check-in switched off. */
+  unavailable: "Check-in isn't available right now",
   guestText: "Sign in to start your streak",
   claim: "Claim today's +{points}",
   claimBusy: "Claiming today's reward",

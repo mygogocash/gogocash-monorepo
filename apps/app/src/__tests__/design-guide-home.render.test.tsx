@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 // designMix.ts reads EXPO_PUBLIC_DESIGN_MIX on use, and only in a dev build.
@@ -86,10 +86,30 @@ describe("Home from the design guide (owner approved, 2026-10-08)", () => {
     expect(grid.textContent).not.toContain("Favorite shops");
   });
 
-  it("quick cards > given the sheet > then withdrawable, check in and invite sit in one row", () => {
+  it("quick cards > given Daily Rewards in this build > then withdrawable, check in and invite sit in one row, and check in opens the 7-day track", async () => {
+    process.env.EXPO_PUBLIC_ENABLE_DAILY_CHECKIN = "1";
+    const mix = process.env.EXPO_PUBLIC_DESIGN_MIX;
+    // The sample streak, since this run has no server to ask.
+    process.env.EXPO_PUBLIC_DESIGN_MIX = `${mix},homeDailyRewards`;
+    try {
+      setViewportWidth(390);
+      renderLegacyHome();
+      for (const label of ["Withdrawable", "Check in today", "Invite friends"]) expect(screen.getAllByText(label).length).toBeGreaterThan(0);
+      fireEvent.click(screen.getByTestId("guide-home-checkin"));
+      // The sheet carries the title, so the card inside drops its own (owner, 2026-10-18).
+      expect(await screen.findByTestId("home-v2-daily-rewards")).toBeTruthy();
+      expect(screen.queryByText("Daily Rewards")).toBeNull();
+    } finally {
+      delete process.env.EXPO_PUBLIC_ENABLE_DAILY_CHECKIN;
+      process.env.EXPO_PUBLIC_DESIGN_MIX = mix;
+    }
+  });
+
+  it("quick cards > given no Daily Rewards in this build > then there is no check-in card to open an empty sheet", () => {
     setViewportWidth(390);
     renderLegacyHome();
-    for (const label of ["Withdrawable", "Check in today", "Invite friends"]) expect(screen.getAllByText(label).length).toBeGreaterThan(0);
+    expect(screen.queryByTestId("guide-home-checkin")).toBeNull();
+    expect(screen.getAllByText("Invite friends").length).toBeGreaterThan(0);
   });
 
   it("sections > given the sheet > then favourites, deals and popular shops follow, and the old Promos block is gone", () => {

@@ -8,6 +8,7 @@ import type { TopBrandCard } from "@mobile/account/topBrandResource";
 import { mapPublicShopCoupons } from "@mobile/api/shopCouponMapper";
 import type { ShopCoupon } from "@mobile/api/shopCouponTypes";
 import { getMobileEnv } from "@mobile/config/env";
+import { isDailyCheckinEnabled } from "@mobile/config/featureFlags";
 import { applyDesignMixSoonTags } from "@mobile/design/designMix";
 import { GuideSection } from "@mobile/design/guide/GuideControls";
 import { GuideCouponCard } from "@mobile/design/guide/GuideCouponCard";
@@ -99,7 +100,8 @@ function QuickCard({ icon: Icon, label, onPress, testID, value }: { icon: IconCo
   );
 }
 
-function QuickCards({ onCheckIn }: { onCheckIn: () => void }) {
+/** `onCheckIn` null hides the check-in card: this build has no Daily Rewards (as today's Home). */
+function QuickCards({ onCheckIn }: { onCheckIn: (() => void) | null }) {
   const tc = useCopy();
   const router = useRouter();
   const metrics = useGuideWalletMetrics();
@@ -113,7 +115,7 @@ function QuickCards({ onCheckIn }: { onCheckIn: () => void }) {
         testID="guide-home-withdrawable"
         value={withdrawable ? `${withdrawable.amount} ${withdrawable.currency}` : guideMoneyText(undefined)}
       />
-      <QuickCard icon={Gift} label={tc("Check in today")} onPress={onCheckIn} value={tc("Get points")} />
+      {onCheckIn ? <QuickCard icon={Gift} label={tc("Check in today")} onPress={onCheckIn} testID="guide-home-checkin" value={tc("Get points")} /> : null}
       <QuickCard icon={CircleUserRound} label={tc("Invite friends")} onPress={() => router.push("/referral")} value={tc("Get a bonus")} />
     </ScrollView>
   );
@@ -234,18 +236,23 @@ const TopShops = forwardRef<View, { brands: readonly TopBrandCard[] }>(function 
 export const HomeGuideSheet = forwardRef<View, { brandCatalogData: unknown }>(function HomeGuideSheet({ brandCatalogData }, topShopsRef) {
   const tc = useCopy();
   const [checkInOpen, setCheckInOpen] = useState(false);
+  // The card and its sheet follow the Daily Rewards build flag, as today's Home does,
+  // so the shortcut never opens an empty sheet (owner, 2026-10-18).
+  const checkInBuilt = isDailyCheckinEnabled();
   const topBrands = useGuideTopBrands(40);
   return (
     <>
       <ServiceGrid rates={homeGuideTopRates(brandCatalogData, topBrands.map((brand) => brand.cashback))} />
-      <QuickCards onCheckIn={() => setCheckInOpen(true)} />
+      <QuickCards onCheckIn={checkInBuilt ? () => setCheckInOpen(true) : null} />
       <GuideFlashSaleBar />
       <FavoriteShops topBrands={topBrands} />
       <Deals topBrands={topBrands} />
       <TopShops brands={topBrands.slice(0, 4)} ref={topShopsRef} />
-      <GuideSheet onClose={() => setCheckInOpen(false)} title={tc("Check in today")} visible={checkInOpen}>
-        <HomeV2DailyRewardsCard />
-      </GuideSheet>
+      {checkInBuilt ? (
+        <GuideSheet onClose={() => setCheckInOpen(false)} title={tc("Check in today")} visible={checkInOpen}>
+          <HomeV2DailyRewardsCard embedded />
+        </GuideSheet>
+      ) : null}
     </>
   );
 });

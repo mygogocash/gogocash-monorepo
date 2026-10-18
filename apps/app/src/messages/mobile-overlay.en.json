@@ -2067,5 +2067,6 @@
   "notificationLineConfirmationOff": "LINE notifications are off.",
   "notificationPromosConfirmationOn": "Promotions are on.",
   "notificationPromosConfirmationOff": "Promotions are off.",
-  "guideSettingsAllow": "Allow"
+  "guideSettingsAllow": "Allow",
+  "homeV2DailyRewardsUnavailable": "Check-in isn't available right now"
 }

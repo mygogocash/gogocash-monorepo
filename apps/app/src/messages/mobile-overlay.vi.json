@@ -1993,5 +1993,6 @@
   "notificationLineConfirmationOff": "Đã tắt thông báo qua LINE.",
   "notificationPromosConfirmationOn": "Đã bật nhận khuyến mãi.",
   "notificationPromosConfirmationOff": "Đã tắt nhận khuyến mãi.",
-  "guideSettingsAllow": "Cho phép"
+  "guideSettingsAllow": "Cho phép",
+  "homeV2DailyRewardsUnavailable": "Hiện chưa thể điểm danh"
 }

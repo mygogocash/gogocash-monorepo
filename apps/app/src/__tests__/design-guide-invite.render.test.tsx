@@ -32,6 +32,7 @@ vi.mock("react-native-safe-area-context", async (importOriginal) => {
 });
 
 import type { ReferralInviteRow } from "@mobile/api/referralMapper";
+import { GUIDE } from "@mobile/design/guide/guideTokens";
 import { InviteGuide, type InviteCodeEntry, type InviteGuideProps } from "@mobile/screens/guide/invite/InviteGuide";
 
 /** Icons on a mint disc take the Home menu icons' green (owner, 2026-10-15). */
@@ -116,6 +117,13 @@ describe("Invite friends · your draft · invite tab", () => {
     }
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(value.onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it("bonus > given the % badge > it sits on the Tint disc like the gift row (owner, 2026-10-18)", () => {
+    renderInvite();
+    const hex = GUIDE.tint.replace("#", "");
+    const [r, gr, b] = [0, 2, 4].map((at) => parseInt(hex.slice(at, at + 2), 16));
+    expect(getComputedStyle(screen.getByTestId("invite-bonus-badge")).backgroundColor).toBe(`rgba(${r}, ${gr}, ${b}, 1.00)`);
   });
 
   it("bonus > given the admin's own line > it replaces the line that explains the percent", () => {

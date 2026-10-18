@@ -2067,5 +2067,6 @@
   "notificationLineConfirmationOff": "ปิดแจ้งเตือนผ่าน LINE แล้ว",
   "notificationPromosConfirmationOn": "เปิดรับโปรโมชันแล้ว",
   "notificationPromosConfirmationOff": "ปิดรับโปรโมชันแล้ว",
-  "guideSettingsAllow": "อนุญาต"
+  "guideSettingsAllow": "อนุญาต",
+  "homeV2DailyRewardsUnavailable": "ตอนนี้ยังเช็กอินไม่ได้"
 }
