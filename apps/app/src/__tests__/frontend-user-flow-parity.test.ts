@@ -425,7 +425,7 @@ const frontendFlowContracts: FrontendFlowContract[] = [
     userFlow: "Customer views activated offers and copies each offer deeplink.",
   },
   {
-    appFile: "app/wallet.tsx",
+    appFile: "app/(tabs)/wallet.tsx",
     // #1343 — LINE support is reached through the shared ContactSupportSection,
     // which sources the href from webLineOfficialFab rather than repeating the
     // URL. Asserting the constant keeps one source of truth for that link.

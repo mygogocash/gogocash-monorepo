@@ -35,7 +35,7 @@ vi.mock("@mobile/screens/CustomerWalletScreen", () => ({
 }));
 
 import ProfileRoute from "../../app/(tabs)/profile";
-import WalletRoute from "../../app/wallet";
+import WalletRoute from "../../app/(tabs)/wallet";
 
 describe("ProfileRoute self-guard across hydrate", () => {
   beforeEach(() => {
