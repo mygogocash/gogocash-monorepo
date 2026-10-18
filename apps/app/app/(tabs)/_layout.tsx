@@ -72,6 +72,9 @@ export default function TabLayout() {
           }}
         >
           <Tabs.Screen name="index" options={{ title: "Home" }} />
+          {/* A dock destination like its neighbours, so it swaps in place with one
+              dock held still. Self-guards in `(tabs)/wallet.tsx`, as profile does. */}
+          <Tabs.Screen name="wallet" options={{ title: "Wallet" }} />
           <Tabs.Screen name="discover" options={{ title: "Discover" }} />
           <Tabs.Screen name="shops" options={{ title: "Shops" }} />
           <Tabs.Screen name="quest" options={{ title: "Quest" }} />
