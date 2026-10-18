@@ -209,7 +209,7 @@ export function GuideShareCopiedPill() {
   return (
     <View
       accessibilityLiveRegion="polite"
-      style={{ backgroundColor: g.ink, borderRadius: 12, bottom: 32 + insets.bottom, left: 16, paddingHorizontal: 16, paddingVertical: 14, position: "absolute", right: 16 }}
+      style={{ backgroundColor: g.solid, borderRadius: 12, bottom: 32 + insets.bottom, left: 16, paddingHorizontal: 16, paddingVertical: 14, position: "absolute", right: 16 }}
     >
       <GText color={g.white} size={14}>
         {tc(COPY.copied)}

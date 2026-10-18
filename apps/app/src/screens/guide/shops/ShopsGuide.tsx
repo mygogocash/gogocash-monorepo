@@ -17,7 +17,7 @@ import { GuideRoundButton } from "@mobile/design/guide/GuideControls";
 import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GuideHeart, GuideSavedHeart } from "@mobile/design/guide/GuideShops";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE, guideButtonWords, GUIDE_EDGE } from "@mobile/design/guide/guideTokens";
+import { guideButtonWords, GUIDE_EDGE, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { TextInput } from "@mobile/theme/AppText";
 import {
@@ -34,6 +34,7 @@ import {
 } from "@mobile/theme/icons";
 import { ShopDirectoryPagination } from "@mobile/screens/discovery/ShopDirectoryPagination";
 import type { ShopDirectoryStore } from "@mobile/screens/discovery/discoveryTypes";
+import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 
 /** The frame's words and sorts (today's webShopDirectory, webBrandDirectory or webProductDiscovery). */
 export type GuideDirectoryWords = {
@@ -111,6 +112,7 @@ const GAP = 12;
  * Presentation only: the search, filters, sort and pages stay in the screens.
  */
 export function ShopsGuide({ onPage, onRetry, page, status = "ready", stores, totalPages, ...frame }: ShopsGuideProps) {
+  const styles = useGuideStyles(createStyles);
   const { width } = useWindowDimensions();
   const side = Math.floor((width - GUIDE_EDGE * 2 - GAP * (COLUMNS - 1)) / COLUMNS);
   return (
@@ -136,6 +138,8 @@ export function ShopsGuide({ onPage, onRetry, page, status = "ready", stores, to
 
 /** The All shops page without its tiles (Discover fills it with product cards). */
 export function GuideDirectoryFrame(props: GuideDirectoryFrameProps) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const insets = useSafeAreaInsets();
   const [sheet, setSheet] = useState<Sheet>(null);
@@ -167,7 +171,7 @@ export function GuideDirectoryFrame(props: GuideDirectoryFrameProps) {
         ref={pageScroll}
         refreshControl={
           props.onRefresh ? (
-            <RefreshControl onRefresh={props.onRefresh} progressViewOffset={insets.top} refreshing={props.refreshing ?? false} style={{ zIndex: 1 }} tintColor={GUIDE.greenText} />
+            <RefreshControl onRefresh={props.onRefresh} progressViewOffset={insets.top} refreshing={props.refreshing ?? false} style={{ zIndex: 1 }} tintColor={g.greenText} />
           ) : undefined
         }
         showsVerticalScrollIndicator={false}
@@ -182,7 +186,7 @@ export function GuideDirectoryFrame(props: GuideDirectoryFrameProps) {
         </View>
         {props.banner}
         <View style={styles.search}>
-          <Search color={GUIDE.ink3} size={18} />
+          <Search color={g.ink3} size={18} />
           <TextInput
             accessibilityLabel={tc(words.searchLabel)}
             autoCapitalize="none"
@@ -190,7 +194,7 @@ export function GuideDirectoryFrame(props: GuideDirectoryFrameProps) {
             inputMode="search"
             onChangeText={props.onQuery}
             placeholder={tc(words.searchPlaceholder)}
-            placeholderTextColor={GUIDE.ink3}
+            placeholderTextColor={g.ink3}
             returnKeyType="search"
             // The browser's focus ring stays off (as GuideSearch).
             style={[styles.searchInput, { outlineStyle: "none" } as never]}
@@ -198,7 +202,7 @@ export function GuideDirectoryFrame(props: GuideDirectoryFrameProps) {
           />
           {props.query ? (
             <Pressable accessibilityLabel={tc("Clear search")} accessibilityRole="button" hitSlop={12} onPress={() => props.onQuery("")}>
-              <XCircle color={GUIDE.ink3} size={20} />
+              <XCircle color={g.ink3} size={20} />
             </Pressable>
           ) : null}
         </View>
@@ -222,7 +226,7 @@ export function GuideDirectoryFrame(props: GuideDirectoryFrameProps) {
                   style={[styles.chip, on ? styles.chipOn : null]}
                   testID={`shops-category-${category}`}
                 >
-                  <GText bold={on} color={on ? GUIDE.white : GUIDE.ink} numberOfLines={1} size={14} style={on ? guideButtonWords() : undefined}>
+                  <GText bold={on} color={on ? g.white : g.ink} numberOfLines={1} size={14} style={on ? guideButtonWords() : undefined}>
                     {tc(category)}
                   </GText>
                 </Pressable>
@@ -235,7 +239,7 @@ export function GuideDirectoryFrame(props: GuideDirectoryFrameProps) {
             <FilterButton icon={ArrowsDownUp} label={tc(sortLabel ?? "")} onPress={() => setSheet("sort")} testID="shops-sort-button" />
           ) : null}
           <View style={styles.grow} />
-          <GText color={GUIDE.ink3} size={12}>
+          <GText color={g.ink3} size={12}>
             {props.count}
           </GText>
         </View>
@@ -272,10 +276,11 @@ export function GuideDirectoryNotice({
   onRetry?(): void;
   status: GuideDirectoryStatus;
 }) {
+  const g = useGuide();
   const tc = useCopy();
   if (status === "loading") {
     return (
-      <GText color={GUIDE.ink3} size={12}>
+      <GText color={g.ink3} size={12}>
         {tc("Loading…")}
       </GText>
     );
@@ -296,17 +301,19 @@ export function GuideDirectoryNotice({
 
 /** Nothing found: the green disc, the page's words, and its second line when it has one. */
 export function GuideDirectoryEmpty({ body, title }: { body?: string; title: string }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   return (
     <View style={styles.empty}>
       <View style={styles.emptyDisc}>
-        <Storefront color={GUIDE.green} size={28} />
+        <Storefront color={g.green} size={28} />
       </View>
       <GText bold size={16} style={styles.centre}>
         {tc(title)}
       </GText>
       {body ? (
-        <GText color={GUIDE.ink2} size={14} style={styles.centre}>
+        <GText color={g.ink2} size={14} style={styles.centre}>
           {tc(body)}
         </GText>
       ) : null}
@@ -315,6 +322,8 @@ export function GuideDirectoryEmpty({ body, title }: { body?: string; title: str
 }
 
 function FilterButton({ icon: Icon, label, onPress, testID }: { icon: IconComponent; label: string; onPress(): void; testID: string }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   return (
     <Pressable
       accessibilityRole="button"
@@ -322,11 +331,11 @@ function FilterButton({ icon: Icon, label, onPress, testID }: { icon: IconCompon
       style={({ pressed }) => [styles.filter, pressed ? styles.pressed : null]}
       testID={testID}
     >
-      <Icon color={GUIDE.ink} size={16} />
+      <Icon color={g.ink} size={16} />
       <GText numberOfLines={1} size={14}>
         {label}
       </GText>
-      <ChevronDown color={GUIDE.ink3} size={16} />
+      <ChevronDown color={g.ink3} size={16} />
     </Pressable>
   );
 }
@@ -336,15 +345,17 @@ function FilterButton({ icon: Icon, label, onPress, testID }: { icon: IconCompon
  * in Ink 3 and the rate (owner's card picks, 2026-10-10).
  */
 export function ShopsGuideTile({ side, store }: { side: number; store: ShopsGuideStore }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const days = typeof store.expireInDays === "number" && store.expireInDays > 0 ? store.expireInDays : null;
   // Today's card shows one tag: the coupon wins; otherwise the closing date.
   // Icon and words share one tone (owner, 2026-10-15): red coupon, ink date.
   const tag =
     store.showGrabCoupon && store.label
-      ? { icon: Ticket, tone: GUIDE.red, words: tc(store.label) }
+      ? { icon: Ticket, tone: g.red, words: tc(store.label) }
       : days !== null
-        ? { icon: Hourglass, tone: GUIDE.ink, words: `${tc("Expire in")} ${days} ${tc("days")}` }
+        ? { icon: Hourglass, tone: g.ink, words: `${tc("Expire in")} ${days} ${tc("days")}` }
         : null;
   const TagIcon = tag?.icon;
   return (
@@ -368,7 +379,7 @@ export function ShopsGuideTile({ side, store }: { side: number; store: ShopsGuid
             {/* #586 — today's "Xtra" badge on boosted shops (flag-gated), top-left where the other tags sit (owner, 2026-10-11). */}
             {store.isXtra ? (
               <View style={styles.xtra} testID="shops-tile-xtra">
-                <GText bold color={GUIDE.white} size={12} style={guideButtonWords()}>
+                <GText bold color={g.white} size={12} style={guideButtonWords()}>
                   Xtra
                 </GText>
               </View>
@@ -376,16 +387,16 @@ export function ShopsGuideTile({ side, store }: { side: number; store: ShopsGuid
           </View>
           {/* The marketplace the shop sells on, above its name, as the product card names its shop (owner, 2026-10-11). */}
           {store.platform ? (
-            <GText color={GUIDE.ink3} numberOfLines={1} size={12} style={styles.name} testID="shops-tile-platform">
+            <GText color={g.ink3} numberOfLines={1} size={12} style={styles.name} testID="shops-tile-platform">
               {store.platform}
             </GText>
           ) : null}
           <GText bold numberOfLines={1} size={12} style={store.platform ? null : styles.name}>
             {store.brand}
           </GText>
-          <GText color={GUIDE.ink3} numberOfLines={1} size={12} testID="shops-tile-rate">
+          <GText color={g.ink3} numberOfLines={1} size={12} testID="shops-tile-rate">
             {`${tc("Cashback up to")} `}
-            <GText bold color={GUIDE.greenText} size={12}>
+            <GText bold color={g.greenText} size={12}>
               {store.cashback}
             </GText>
           </GText>
@@ -430,6 +441,8 @@ function OptionSheet({
   testID: string;
   title: string;
 }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   return (
     <GuideSheet gap={8} onClose={onClose} testID={testID} title={title} visible>
@@ -449,7 +462,7 @@ function OptionSheet({
               <GText bold={on} size={16}>
                 {tc(option.label)}
               </GText>
-              {on ? <Check color={GUIDE.greenText} size={20} /> : null}
+              {on ? <Check color={g.greenText} size={20} /> : null}
             </Pressable>
           );
         })}
@@ -458,90 +471,91 @@ function OptionSheet({
   );
 }
 
-const styles = StyleSheet.create({
-  centre: { textAlign: "center" },
-  chip: {
-    alignItems: "center",
-    backgroundColor: GUIDE.surface,
-    borderRadius: 999,
-    height: 36,
-    justifyContent: "center",
-    paddingHorizontal: 16,
-  },
-  chipOn: { backgroundColor: GUIDE.button },
-  chipRow: { marginRight: -GUIDE_EDGE, marginTop: 12 },
-  chips: { gap: 8, paddingRight: GUIDE_EDGE },
-  empty: { alignItems: "center", gap: 8, marginTop: 32 },
-  emptyDisc: {
-    alignItems: "center",
-    backgroundColor: GUIDE.tint,
-    borderRadius: 999,
-    height: 56,
-    justifyContent: "center",
-    marginBottom: 8,
-    width: 56,
-  },
-  filter: {
-    alignItems: "center",
-    borderColor: GUIDE.line,
-    borderRadius: 999,
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: 6,
-    height: 36,
-    paddingHorizontal: 12,
-  },
-  filters: { alignItems: "center", flexDirection: "row", gap: 8, marginBottom: 16, marginTop: 12 },
-  grid: { columnGap: GAP, flexDirection: "row", flexWrap: "wrap", rowGap: 16 },
-  grow: { flex: 1 },
-  heartLayer: { left: 0, pointerEvents: "box-none", position: "absolute", top: 0 },
-  logo: { backgroundColor: GUIDE.surface, borderRadius: 16 },
-  name: { marginTop: 8 },
-  option: {
-    alignItems: "center",
-    borderBottomColor: GUIDE.line,
-    borderBottomWidth: 1,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    minHeight: 52,
-  },
-  page: { paddingHorizontal: GUIDE_EDGE },
-  pressed: { backgroundColor: GUIDE.surface },
-  root: { backgroundColor: GUIDE.white, flex: 1 },
-  search: {
-    alignItems: "center",
-    backgroundColor: GUIDE.surface,
-    borderRadius: 999,
-    flexDirection: "row",
-    gap: 8,
-    height: 44,
-    marginTop: 16,
-    paddingHorizontal: 16,
-  },
-  searchInput: { color: GUIDE.ink, flex: 1, fontSize: 14, minWidth: 0, paddingVertical: 0 },
-  shrink: { flexShrink: 1 },
-  spacer: { width: 44 },
-  tag: {
-    alignItems: "center",
-    backgroundColor: "rgba(255, 255, 255, 0.92)",
-    borderRadius: 999,
-    flexDirection: "row",
-    gap: 2,
-    height: 20,
-    left: 6,
-    paddingHorizontal: 6,
-    position: "absolute",
-    top: 6,
-  },
-  toolbar: { marginTop: 12 },
-  topBar: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
-  xtra: {
-    backgroundColor: GUIDE.button,
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    left: 6,
-    position: "absolute",
-    top: 6,
-  },
-});
+const createStyles = (g: GuidePalette) =>
+  StyleSheet.create({
+    centre: { textAlign: "center" },
+    chip: {
+      alignItems: "center",
+      backgroundColor: g.surface,
+      borderRadius: 999,
+      height: 36,
+      justifyContent: "center",
+      paddingHorizontal: 16,
+    },
+    chipOn: { backgroundColor: g.button },
+    chipRow: { marginRight: -GUIDE_EDGE, marginTop: 12 },
+    chips: { gap: 8, paddingRight: GUIDE_EDGE },
+    empty: { alignItems: "center", gap: 8, marginTop: 32 },
+    emptyDisc: {
+      alignItems: "center",
+      backgroundColor: g.tint,
+      borderRadius: 999,
+      height: 56,
+      justifyContent: "center",
+      marginBottom: 8,
+      width: 56,
+    },
+    filter: {
+      alignItems: "center",
+      borderColor: g.line,
+      borderRadius: 999,
+      borderWidth: 1,
+      flexDirection: "row",
+      gap: 6,
+      height: 36,
+      paddingHorizontal: 12,
+    },
+    filters: { alignItems: "center", flexDirection: "row", gap: 8, marginBottom: 16, marginTop: 12 },
+    grid: { columnGap: GAP, flexDirection: "row", flexWrap: "wrap", rowGap: 16 },
+    grow: { flex: 1 },
+    heartLayer: { left: 0, pointerEvents: "box-none", position: "absolute", top: 0 },
+    logo: { backgroundColor: g.surface, borderRadius: 16 },
+    name: { marginTop: 8 },
+    option: {
+      alignItems: "center",
+      borderBottomColor: g.line,
+      borderBottomWidth: 1,
+      flexDirection: "row",
+      justifyContent: "space-between",
+      minHeight: 52,
+    },
+    page: { paddingHorizontal: GUIDE_EDGE },
+    pressed: { backgroundColor: g.surface },
+    root: { backgroundColor: g.page, flex: 1 },
+    search: {
+      alignItems: "center",
+      backgroundColor: g.surface,
+      borderRadius: 999,
+      flexDirection: "row",
+      gap: 8,
+      height: 44,
+      marginTop: 16,
+      paddingHorizontal: 16,
+    },
+    searchInput: { color: g.ink, flex: 1, fontSize: 14, minWidth: 0, paddingVertical: 0 },
+    shrink: { flexShrink: 1 },
+    spacer: { width: 44 },
+    tag: {
+      alignItems: "center",
+      backgroundColor: g.veil,
+      borderRadius: 999,
+      flexDirection: "row",
+      gap: 2,
+      height: 20,
+      left: 6,
+      paddingHorizontal: 6,
+      position: "absolute",
+      top: 6,
+    },
+    toolbar: { marginTop: 12 },
+    topBar: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
+    xtra: {
+      backgroundColor: g.button,
+      borderRadius: 999,
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+      left: 6,
+      position: "absolute",
+      top: 6,
+    },
+  });

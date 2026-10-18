@@ -45,3 +45,5 @@ export function homeGuideSampleCoupons(now: Date): ShopCoupon[] {
 
 /** Deal card colours, in the drawing's order. */
 export const HOME_GUIDE_COUPON_TINTS = ["#FFEFE8", "#FFF4E0", "#EEF0F2", "#E6FAF5"] as const;
+/** The same four at night: deep washes of the same hues, so the night ink reads on each. */
+export const HOME_GUIDE_COUPON_TINTS_DARK = ["#3A2620", "#3D3520", "#22282A", "#0D3D32"] as const;

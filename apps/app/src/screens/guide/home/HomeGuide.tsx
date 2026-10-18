@@ -15,7 +15,7 @@ import { GuideServiceTile, guideServiceHref, guideServiceRate, type GuideService
 import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GuideHeart, useGuideTopBrands } from "@mobile/design/guide/GuideShops";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
+import { GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { resolveHomeCustomerServices } from "@mobile/navigation/customerServiceRegistry";
 import { useHomeServicePreference } from "@mobile/navigation/homeServicePreference";
@@ -26,10 +26,11 @@ import { useServiceNavigation } from "@mobile/screens/home/HomeServiceLauncher";
 import { ADD_FAVORITE_HREF, HOME_FAVORITE_SHOPS_MAX, resolveFavoriteShopChips } from "@mobile/screens/home/homeFavoriteShopsModel";
 import { useBangkokDayClock } from "@mobile/screens/v2/deals/useBangkokDayClock";
 import { CircleUserRound, Gift, Plus, Wallet, type IconComponent } from "@mobile/theme/icons";
+import { useGuide, useGuideIsDark } from "@mobile/design/guide/useGuide";
 
 import { guideMoneyText, useGuideWalletMetrics } from "../guideWalletMetrics";
 import { GuideFlashSaleBar } from "./GuideFlashSaleBar";
-import { HOME_GUIDE_COUPON_TINTS, homeGuideSampleCoupons, homeGuideTopRates } from "./homeGuideModel";
+import { HOME_GUIDE_COUPON_TINTS, HOME_GUIDE_COUPON_TINTS_DARK, homeGuideSampleCoupons, homeGuideTopRates } from "./homeGuideModel";
 
 /** "Popular shops" shows brands, so See all opens Explore Brands (owner, 2026-10-11), as the Shop tile. */
 const BRAND_PAGE_HREF = "/brand";
@@ -62,6 +63,7 @@ function ServiceGrid({ rates }: { rates: GuideServiceRates }) {
 
 /** 150 wide card: a quiet label, a bold value, a 32 Tint tile with the icon. */
 function QuickCard({ icon: Icon, label, onPress, testID, value }: { icon: IconComponent; label: string; onPress: () => void; testID?: string; value: string }) {
+  const g = useGuide();
   return (
     <Pressable
       accessibilityLabel={`${label} ${value}`}
@@ -69,8 +71,8 @@ function QuickCard({ icon: Icon, label, onPress, testID, value }: { icon: IconCo
       onPress={onPress}
       style={({ pressed }) => ({
         alignItems: "center",
-        backgroundColor: pressed ? GUIDE.surface : GUIDE.white,
-        borderColor: GUIDE.line,
+        backgroundColor: pressed ? g.surface : g.card,
+        borderColor: g.line,
         borderRadius: 16,
         borderWidth: 1,
         flexDirection: "row",
@@ -83,15 +85,15 @@ function QuickCard({ icon: Icon, label, onPress, testID, value }: { icon: IconCo
       testID={testID}
     >
       <View style={{ flexShrink: 1, minWidth: 0 }}>
-        <GText color={GUIDE.ink2} numberOfLines={1} size={12}>
+        <GText color={g.ink2} numberOfLines={1} size={12}>
           {label}
         </GText>
         <GText bold numberOfLines={1} size={14}>
           {value}
         </GText>
       </View>
-      <View style={{ alignItems: "center", backgroundColor: GUIDE.tint, borderRadius: 12, flexShrink: 0, height: 32, justifyContent: "center", width: 32 }}>
-        <Icon color={GUIDE.green} size={20} />
+      <View style={{ alignItems: "center", backgroundColor: g.tint, borderRadius: 12, flexShrink: 0, height: 32, justifyContent: "center", width: 32 }}>
+        <Icon color={g.green} size={20} />
       </View>
     </Pressable>
   );
@@ -119,6 +121,7 @@ function QuickCards({ onCheckIn }: { onCheckIn: () => void }) {
 
 /** "ร้านโปรดของฉัน": four 56 logo circles and a dashed add button. */
 function FavoriteShops({ topBrands }: { topBrands: readonly TopBrandCard[] }) {
+  const g = useGuide();
   const tc = useCopy();
   const router = useRouter();
   const { favoriteBrands, favoriteIds } = useFavoriteBrands();
@@ -138,7 +141,7 @@ function FavoriteShops({ topBrands }: { topBrands: readonly TopBrandCard[] }) {
       <View style={{ flexDirection: "row", gap: full ? 0 : 10, justifyContent: full ? "space-between" : "flex-start" }}>
         {chips.map((chip) => (
           <Pressable accessibilityLabel={chip.name} accessibilityRole="link" key={chip.id} onPress={() => router.push(chip.href as never)} style={{ alignItems: "center", gap: 8, width: 64 }}>
-            <Image accessibilityIgnoresInvertColors source={{ uri: chip.logoUri }} style={{ backgroundColor: GUIDE.surface, borderRadius: GUIDE_ROUND, height: 56, width: 56 }} />
+            <Image accessibilityIgnoresInvertColors source={{ uri: chip.logoUri }} style={{ backgroundColor: g.surface, borderRadius: GUIDE_ROUND, height: 56, width: 56 }} />
             <GText numberOfLines={1} size={12}>
               {chip.name}
             </GText>
@@ -146,11 +149,11 @@ function FavoriteShops({ topBrands }: { topBrands: readonly TopBrandCard[] }) {
         ))}
         <Pressable accessibilityLabel={tc("Add")} accessibilityRole="button" onPress={() => router.push(ADD_FAVORITE_HREF as never)} style={{ alignItems: "center", gap: 8, width: 64 }}>
           <View
-            style={{ alignItems: "center", borderColor: GUIDE.lineStrong, borderRadius: GUIDE_ROUND, borderStyle: "dashed", borderWidth: 1, height: 56, justifyContent: "center", width: 56 }}
+            style={{ alignItems: "center", borderColor: g.lineStrong, borderRadius: GUIDE_ROUND, borderStyle: "dashed", borderWidth: 1, height: 56, justifyContent: "center", width: 56 }}
           >
-            <Plus color={GUIDE.ink3} size={20} />
+            <Plus color={g.ink3} size={20} />
           </View>
-          <GText color={GUIDE.ink3} size={12}>
+          <GText color={g.ink3} size={12}>
             {tc("Add")}
           </GText>
         </Pressable>
@@ -162,6 +165,7 @@ function FavoriteShops({ topBrands }: { topBrands: readonly TopBrandCard[] }) {
 /** "ดีลและคูปอง": coupons from every shop (the drawing's four in the preview build). */
 function Deals({ topBrands }: { topBrands: readonly TopBrandCard[] }) {
   const tc = useCopy();
+  const tints = useGuideIsDark() ? HOME_GUIDE_COUPON_TINTS_DARK : HOME_GUIDE_COUPON_TINTS;
   const router = useRouter();
   const now = useBangkokDayClock();
   const resource = useCustomerAccountResource<never[], unknown>({ fixtureData: [], resourceId: "publicCoupons" });
@@ -181,7 +185,7 @@ function Deals({ topBrands }: { topBrands: readonly TopBrandCard[] }) {
             key={coupon.id}
             logo={logoFor(coupon)}
             onPress={() => router.push((coupon.brandId ? `/shop/${coupon.brandId}` : "/coupons") as never)}
-            tint={HOME_GUIDE_COUPON_TINTS[index % HOME_GUIDE_COUPON_TINTS.length]}
+            tint={tints[index % tints.length]}
           />
         ))}
       </ScrollView>
@@ -191,6 +195,7 @@ function Deals({ topBrands }: { topBrands: readonly TopBrandCard[] }) {
 
 /** "ร้านยอดนิยม": two across, square logo with the heart, name, then "เงินคืนสูงสุด" in Ink 3 and the rate in 20 Bold. */
 const TopShops = forwardRef<View, { brands: readonly TopBrandCard[] }>(function TopShops({ brands }, ref) {
+  const g = useGuide();
   const tc = useCopy();
   const router = useRouter();
   const { width } = useWindowDimensions();
@@ -203,17 +208,17 @@ const TopShops = forwardRef<View, { brands: readonly TopBrandCard[] }>(function 
           {brands.map((brand) => (
             <Pressable accessibilityLabel={brand.brand} accessibilityRole="link" key={brand.id ?? brand.brand} onPress={() => router.push((brand.href ?? "/shops") as never)} style={{ width: side }}>
               <View>
-                <Image accessibilityIgnoresInvertColors source={{ uri: brand.logoUri }} style={{ backgroundColor: GUIDE.surface, borderRadius: 16, height: side, width: side }} />
+                <Image accessibilityIgnoresInvertColors source={{ uri: brand.logoUri }} style={{ backgroundColor: g.surface, borderRadius: 16, height: side, width: side }} />
                 <GuideHeart brand={brand} />
               </View>
               <GText bold numberOfLines={1} size={14} style={{ marginTop: 8 }}>
                 {brand.brand}
               </GText>
               <View style={{ alignItems: "baseline", flexDirection: "row", justifyContent: "space-between" }}>
-                <GText color={GUIDE.ink3} size={12}>
+                <GText color={g.ink3} size={12}>
                   {tc("Cashback up to")}
                 </GText>
-                <GText bold color={GUIDE.greenText} size={20}>
+                <GText bold color={g.greenText} size={20}>
                   {brand.cashback}
                 </GText>
               </View>

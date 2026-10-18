@@ -45,6 +45,9 @@ describe("design-mix dark mode · guard", () => {
     // Green words and icons on the soft mint discs and strips.
     expect(contrast(GUIDE_DARK.greenText, GUIDE_DARK.tint)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(GUIDE_DARK.green, GUIDE_DARK.tint)).toBeGreaterThanOrEqual(3);
+    // White words on the dark pills, and the veil's words over a photo.
+    expect(contrast(GUIDE_DARK.white, GUIDE_DARK.solid)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(GUIDE.white, GUIDE.solid)).toBeGreaterThanOrEqual(4.5);
     // Amber and red words on their own washes.
     expect(contrast(GUIDE_DARK.amber, GUIDE_DARK.amberBg)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(GUIDE_DARK.red, GUIDE_DARK.redBg)).toBeGreaterThanOrEqual(4.5);

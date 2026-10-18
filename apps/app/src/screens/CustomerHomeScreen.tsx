@@ -4,7 +4,7 @@ import { resolveHomeCustomerServices } from "@mobile/navigation/customerServiceR
 import { useHomeServicePreference } from "@mobile/navigation/homeServicePreference";
 import { HomeServiceLauncher } from "./home/HomeServiceLauncher";
 import { HomeGuideSheet } from "./guide/home/HomeGuide";
-import { GUIDE } from "@mobile/design/guide/guideTokens";
+
 import { homeV2HeaderHeight } from "./home/HomeV2Header";
 import { selectHomePromotions } from "./home/HomeV2PromotionsGrid";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
@@ -126,6 +126,7 @@ import {
 } from "@mobile/account/topBrandResource";
 import { useBangkokDayClock } from "@mobile/screens/v2/deals/useBangkokDayClock";
 import { LineMiniAppStoreLaunchSection } from "@mobile/components/LineMiniAppStoreLaunchCard";
+import { useGuide } from "@mobile/design/guide/useGuide";
 import { HomeHeroBanners } from "./home/HomeHeroBanners";
 import { HomeFavoriteShopsRow } from "./home/HomeFavoriteShopsRow";
 import { HomePromotionsBlock } from "./home/HomePromotionsBlock";
@@ -146,6 +147,7 @@ import {
 } from "./home/homeSectionFocus";
 
 export function CustomerHomeScreen() {
+  const g = useGuide();
   const { colors, resolved } = useTheme();
   const surfaces = getThemeSurfaces(colors, resolved);
   const styles = useThemedStyles((palette) => createHomeScreenStyles(palette, surfaces));
@@ -840,7 +842,7 @@ export function CustomerHomeScreen() {
                   : null,
                 homeGuide
                   ? // As drawn: the sheet rides 24 further up over the banner's foot.
-                    { backgroundColor: GUIDE.white, borderTopLeftRadius: 24, borderTopRightRadius: 24, gap: 32, marginTop: -64, paddingHorizontal: 16, paddingTop: 32 }
+                    { backgroundColor: g.page, borderTopLeftRadius: 24, borderTopRightRadius: 24, gap: 32, marginTop: -64, paddingHorizontal: 16, paddingTop: 32 }
                   : null,
               ]}
             >
@@ -859,14 +861,14 @@ export function CustomerHomeScreen() {
                   style={[
                     styles.mobileTabletSheetToggleButton,
                     homeGuide
-                      ? { backgroundColor: GUIDE.white, borderColor: GUIDE.line, borderRadius: 16, boxShadow: "none", height: 32, top: -16, width: 32 }
+                      ? { backgroundColor: g.card, borderColor: g.line, borderRadius: 16, boxShadow: "none", height: 32, top: -16, width: 32 }
                       : null,
                   ]}
                   testID="mobile-tablet-golink-sheet-toggle"
                 >
                   <Animated.View style={{ transform: [{ rotate: goLinkToggleChevronRotate }] }}>
                     {homeGuide ? (
-                      <ChevronUpIcon color={GUIDE.ink2} size={16} strokeWidth={homeIconStrokeWidth} />
+                      <ChevronUpIcon color={g.ink2} size={16} strokeWidth={homeIconStrokeWidth} />
                     ) : (
                       <ChevronUpIcon color={colors.ink} size={18} strokeWidth={homeIconStrokeWidth} />
                     )}

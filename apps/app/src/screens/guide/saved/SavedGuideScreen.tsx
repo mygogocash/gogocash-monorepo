@@ -8,19 +8,21 @@ import { useSavedItems } from "@mobile/account/useSavedItems";
 import { mapOffersToCatalogBrands } from "@mobile/api/catalogMapper";
 import { isOfferListResponse, type OfferListResponse } from "@mobile/api/catalogTypes";
 import { getMobileEnv } from "@mobile/config/env";
-import { GUIDE } from "@mobile/design/guide/guideTokens";
+
 import { webFavoriteBrandsPage } from "@mobile/design/webDesignParity";
 import { usePullToRefresh } from "@mobile/hooks/usePullToRefresh";
 import { useSuppressHostedBottomNav } from "@mobile/navigation/bottomNavHost";
 import { useScreenFocused } from "@mobile/navigation/useScreenFocused";
 import type { ShopsGuideStore } from "@mobile/screens/guide/shops/ShopsGuide";
 import { isSavedListLoading, resolveSavedBrands, type FavoriteBrandRow } from "@mobile/screens/v2/favorite/favoritesV2Model";
+import { useGuide } from "@mobile/design/guide/useGuide";
 
 import { SavedGuide } from "./SavedGuide";
 import { filterSavedProducts, filterSavedStores, savedProducts, type SavedTab } from "./savedGuideModel";
 
 /** A saved brand as the Explore Brands tile; its heart stays on today's brand favourites. */
 function brandTile(brand: FavoriteBrandRow): ShopsGuideStore {
+  const g = useGuide();
   return {
     brand: brand.name,
     cashback: brand.cashback,
@@ -29,7 +31,7 @@ function brandTile(brand: FavoriteBrandRow): ShopsGuideStore {
     id: brand.id,
     logoUri: brand.logo ?? "",
     showGrabCoupon: brand.showGrabCoupon ?? false,
-    tint: brand.tint ?? GUIDE.surface,
+    tint: brand.tint ?? g.surface,
   };
 }
 

@@ -8,7 +8,7 @@ import type { CustomerFaqGroup } from "@mobile/design/faqCatalog";
 import { GuideSearch } from "@mobile/design/guide/GuideBlocks";
 import { GuideEmptyState, GuideIconDisc, GuideRoundButton, GuideSection } from "@mobile/design/guide/GuideControls";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE, GUIDE_EDGE, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
+import { GUIDE_EDGE, GUIDE_ROUND, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { useCopy } from "@mobile/i18n/useCopy";
 import {
   ArrowLeft,
@@ -24,6 +24,7 @@ import {
   Wallet,
   type IconComponent,
 } from "@mobile/theme/icons";
+import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 
 import {
   FAQS_GUIDE_GROUP_WORDS,
@@ -62,6 +63,8 @@ const LINKS: ReadonlyArray<{ icon: IconComponent; id: FaqsGuideLinkId; label: st
  * the pages today's picture cards open. The questions are faqCatalog's own.
  */
 export function FaqsGuide(props: FaqsGuideProps) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const insets = useSafeAreaInsets();
   const [filter, setFilter] = useState<FaqsGuideFilter>(props.initialFilter);
@@ -125,7 +128,7 @@ export function FaqsGuide(props: FaqsGuideProps) {
                     onPress={() => setFilter(id)}
                     style={[styles.chip, on ? styles.chipOn : null]}
                   >
-                    <GText bold={on} color={on ? GUIDE.green : GUIDE.ink} size={14}>
+                    <GText bold={on} color={on ? g.green : g.ink} size={14}>
                       {label}
                     </GText>
                   </Pressable>
@@ -172,7 +175,7 @@ export function FaqsGuide(props: FaqsGuideProps) {
                       <GText size={16} style={styles.grow}>
                         {tc(link.label)}
                       </GText>
-                      <ChevronRight color={GUIDE.ink3} size={16} />
+                      <ChevronRight color={g.ink3} size={16} />
                     </Pressable>
                   </Fragment>
                 ))}
@@ -203,6 +206,8 @@ function QuestionRow({
   question: string;
   testID: string;
 }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const Caret = open ? ChevronUp : ChevronDown;
   return (
     <View style={last ? null : styles.divider} testID={testID}>
@@ -210,16 +215,16 @@ function QuestionRow({
         <View style={styles.questionHead}>
           <View style={styles.words}>
             {label ? (
-              <GText color={GUIDE.ink3} size={12}>
+              <GText color={g.ink3} size={12}>
                 {label}
               </GText>
             ) : null}
             <GText size={16}>{question}</GText>
           </View>
-          <Caret color={GUIDE.ink3} size={20} />
+          <Caret color={g.ink3} size={20} />
         </View>
         {open ? (
-          <GText color={GUIDE.ink2} size={14} style={styles.answer}>
+          <GText color={g.ink2} size={14} style={styles.answer}>
             {answer}
           </GText>
         ) : null}
@@ -230,6 +235,8 @@ function QuestionRow({
 
 /** The one chat card: LINE OA (opens outside) or, when it is on, the in-app chat. */
 function ChatCard({ chat, onPress }: { chat: FaqsGuideProps["chat"]; onPress(): void }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const line = chat === "line";
   const title = tc(line ? "Chat with us on LINE" : "Chat with us");
@@ -242,44 +249,45 @@ function ChatCard({ chat, onPress }: { chat: FaqsGuideProps["chat"]; onPress(): 
       testID="faqs-guide-chat"
     >
       <View style={styles.chatDisc}>
-        <MessageCircle color={GUIDE.green} size={20} weight="fill" />
+        <MessageCircle color={g.green} size={20} weight="fill" />
       </View>
       <View style={styles.words}>
         <GText size={16}>{title}</GText>
-        <GText color={GUIDE.ink3} size={12}>
+        <GText color={g.ink3} size={12}>
           {tc(line ? "Our team answers every question" : "Ask GoGoCash Support here in the app.")}
         </GText>
       </View>
-      {line ? <ExternalLink color={GUIDE.ink3} size={20} /> : <ChevronRight color={GUIDE.ink3} size={16} />}
+      {line ? <ExternalLink color={g.ink3} size={20} /> : <ChevronRight color={g.ink3} size={16} />}
     </Pressable>
   );
 }
 
-const styles = StyleSheet.create({
-  answer: { marginTop: 8, paddingRight: 32 },
-  card: { borderColor: GUIDE.line, borderRadius: 16, borderWidth: 1, overflow: "hidden", paddingHorizontal: 16 },
-  chat: { alignItems: "center", borderColor: GUIDE.line, borderRadius: 16, borderWidth: 1, flexDirection: "row", gap: 12, minHeight: 64, paddingHorizontal: 16, paddingVertical: 12 },
-  chatDisc: { alignItems: "center", backgroundColor: GUIDE.tint, borderRadius: GUIDE_ROUND, height: 40, justifyContent: "center", width: 40 },
-  chip: { alignItems: "center", backgroundColor: GUIDE.white, borderColor: GUIDE.line, borderRadius: GUIDE_ROUND, borderWidth: 1, height: 36, justifyContent: "center", paddingHorizontal: 14 },
-  chipOn: { backgroundColor: GUIDE.tint, borderColor: GUIDE.tint },
-  chips: { gap: 8 },
-  chipsRow: { flexGrow: 0, marginTop: 16 },
-  divider: { borderBottomColor: GUIDE.line, borderBottomWidth: 1 },
-  empty: { marginTop: 8 },
-  found: { marginTop: 24 },
-  group: { gap: 4, marginTop: 24 },
-  grow: { flex: 1, minWidth: 0 },
-  help: { marginTop: 32 },
-  /** Under the words only, past the 40 disc and its 12 gap (as drawn). */
-  linkDivider: { backgroundColor: GUIDE.line, height: 1, marginLeft: 52 },
-  linkRow: { alignItems: "center", flexDirection: "row", gap: 12, minHeight: 64 },
-  page: { paddingHorizontal: GUIDE_EDGE },
-  pressed: { backgroundColor: GUIDE.surface },
-  question: { minHeight: 56, paddingVertical: 16 },
-  questionHead: { alignItems: "center", flexDirection: "row", gap: 12 },
-  root: { backgroundColor: GUIDE.white, flex: 1 },
-  search: { marginTop: 24 },
-  side: { flex: 1, flexDirection: "row", minWidth: 44 },
-  topBar: { alignItems: "center", flexDirection: "row" },
-  words: { flex: 1, gap: 2, minWidth: 0 },
-});
+const createStyles = (g: GuidePalette) =>
+  StyleSheet.create({
+    answer: { marginTop: 8, paddingRight: 32 },
+    card: { borderColor: g.line, borderRadius: 16, borderWidth: 1, overflow: "hidden", paddingHorizontal: 16 },
+    chat: { alignItems: "center", borderColor: g.line, borderRadius: 16, borderWidth: 1, flexDirection: "row", gap: 12, minHeight: 64, paddingHorizontal: 16, paddingVertical: 12 },
+    chatDisc: { alignItems: "center", backgroundColor: g.tint, borderRadius: GUIDE_ROUND, height: 40, justifyContent: "center", width: 40 },
+    chip: { alignItems: "center", backgroundColor: g.card, borderColor: g.line, borderRadius: GUIDE_ROUND, borderWidth: 1, height: 36, justifyContent: "center", paddingHorizontal: 14 },
+    chipOn: { backgroundColor: g.tint, borderColor: g.tint },
+    chips: { gap: 8 },
+    chipsRow: { flexGrow: 0, marginTop: 16 },
+    divider: { borderBottomColor: g.line, borderBottomWidth: 1 },
+    empty: { marginTop: 8 },
+    found: { marginTop: 24 },
+    group: { gap: 4, marginTop: 24 },
+    grow: { flex: 1, minWidth: 0 },
+    help: { marginTop: 32 },
+    /** Under the words only, past the 40 disc and its 12 gap (as drawn). */
+    linkDivider: { backgroundColor: g.line, height: 1, marginLeft: 52 },
+    linkRow: { alignItems: "center", flexDirection: "row", gap: 12, minHeight: 64 },
+    page: { paddingHorizontal: GUIDE_EDGE },
+    pressed: { backgroundColor: g.surface },
+    question: { minHeight: 56, paddingVertical: 16 },
+    questionHead: { alignItems: "center", flexDirection: "row", gap: 12 },
+    root: { backgroundColor: g.page, flex: 1 },
+    search: { marginTop: 24 },
+    side: { flex: 1, flexDirection: "row", minWidth: 44 },
+    topBar: { alignItems: "center", flexDirection: "row" },
+    words: { flex: 1, gap: 2, minWidth: 0 },
+  });

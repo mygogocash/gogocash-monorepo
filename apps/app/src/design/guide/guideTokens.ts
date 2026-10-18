@@ -25,6 +25,11 @@ export const GUIDE = {
   card: "#FFFFFF",
   /** A pill raised above a Surface track, the picked tab (white by day, a step above the cards at night). */
   raised: "#FFFFFF",
+  /** A label laid over a photo: the card colour, nearly opaque. */
+  veil: "rgba(255, 255, 255, 0.92)",
+  /** The dark pill with white words ("Copied", a picked chip): Ink by day, a lifted dark grey at night. */
+  solid: "#1F2421",
+  solidPressed: "#56605C",
   /** Icons, the active nav tab, bars, switches on (owner icon shade 3, 2026-10-15). */
   green: "#00AA80",
   /** Green words on white or mint (the main green is too light to read as words). */
@@ -95,6 +100,9 @@ export const GUIDE_DARK: GuidePalette = {
   page: "#0F1110",
   card: "#1A1F1D",
   raised: "#2A302E",
+  veil: "rgba(26, 31, 29, 0.92)",
+  solid: "#3A4541",
+  solidPressed: "#4A5652",
   green: "#33D9AD",
   greenText: "#33D9AD",
   tint: "#0D3D32",

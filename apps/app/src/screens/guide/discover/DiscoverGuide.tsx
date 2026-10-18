@@ -4,7 +4,7 @@ import { useIntl } from "react-intl";
 import { BrandDetailLink } from "@mobile/components/BrandDetailLink";
 import { GuideSavedHeart } from "@mobile/design/guide/GuideShops";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE, GUIDE_EDGE } from "@mobile/design/guide/guideTokens";
+import { GUIDE_EDGE, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { webProductDiscovery } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
 import {
@@ -32,6 +32,7 @@ import {
   Watch,
   type IconComponent,
 } from "@mobile/theme/icons";
+import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 
 import { discountPercent, formatSatang, type DiscoverIcon, type DiscoverProduct } from "./discoverGuideModel";
 
@@ -75,6 +76,7 @@ const GAP = 12;
  * row. Presentation only: the search, category and sort stay in the screen.
  */
 export function DiscoverGuide({ onRetry, products, status, ...frame }: DiscoverGuideProps) {
+  const styles = useGuideStyles(createStyles);
   const { width } = useWindowDimensions();
   const side = Math.floor((width - GUIDE_EDGE * 2 - GAP * (COLUMNS - 1)) / COLUMNS);
   return (
@@ -98,6 +100,8 @@ export function DiscoverGuide({ onRetry, products, status, ...frame }: DiscoverG
  * pill, then the price and the old price. Cashback is a rate, never baht.
  */
 export function DiscoverGuideCard({ product, side }: { product: DiscoverProduct; side: number }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const { locale } = useIntl();
   const name = locale.startsWith("th") ? product.name.th : product.name.en;
@@ -109,24 +113,24 @@ export function DiscoverGuideCard({ product, side }: { product: DiscoverProduct;
       <BrandDetailLink href={product.href} sourceSection="explore">
         <Pressable accessibilityLabel={`${name}, ${product.shop}, ${rate}`} accessibilityRole="link" testID={`discover-card-link-${product.id}`}>
           <View style={[styles.picture, { backgroundColor: product.tint, height: side, width: side }]}>
-            <Picture color={GUIDE.ink2} duotoneColor={GUIDE.greenText} duotoneOpacity={0.18} size={Math.floor(side / 2)} weight="duotone" />
+            <Picture color={g.ink2} duotoneColor={g.greenText} duotoneOpacity={0.18} size={Math.floor(side / 2)} weight="duotone" />
             {off !== null ? (
               <View style={styles.tag} testID="discover-card-tag">
-                <GText bold color={GUIDE.white} size={12}>
+                <GText bold color={g.white} size={12}>
                   {`-${off}%`}
                 </GText>
               </View>
             ) : null}
           </View>
           <View style={styles.words}>
-            <GText color={GUIDE.ink3} numberOfLines={1} size={12}>
+            <GText color={g.ink3} numberOfLines={1} size={12}>
               {product.shop}
             </GText>
             <GText numberOfLines={2} size={14}>
               {name}
             </GText>
             <View style={styles.pill}>
-              <GText bold color={GUIDE.green} numberOfLines={1} size={10} testID="discover-card-rate">
+              <GText bold color={g.green} numberOfLines={1} size={10} testID="discover-card-rate">
                 {rate}
               </GText>
             </View>
@@ -135,7 +139,7 @@ export function DiscoverGuideCard({ product, side }: { product: DiscoverProduct;
                 {formatSatang(product.price)}
               </GText>
               {product.oldPrice !== null ? (
-                <GText color={GUIDE.ink3} size={12} style={styles.struck} testID="discover-card-old-price">
+                <GText color={g.ink3} size={12} style={styles.struck} testID="discover-card-old-price">
                   {formatSatang(product.oldPrice)}
                 </GText>
               ) : null}
@@ -152,31 +156,32 @@ export function DiscoverGuideCard({ product, side }: { product: DiscoverProduct;
   );
 }
 
-const styles = StyleSheet.create({
-  grid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: 24 },
-  heartLayer: { left: 0, pointerEvents: "box-none", position: "absolute", top: 0 },
-  picture: { alignItems: "center", borderRadius: 16, justifyContent: "center" },
-  pill: {
-    alignItems: "center",
-    alignSelf: "flex-start",
-    backgroundColor: GUIDE.tint,
-    borderRadius: 999,
-    height: 20,
-    justifyContent: "center",
-    paddingHorizontal: 6,
-  },
-  prices: { alignItems: "baseline", columnGap: 6, flexDirection: "row", flexWrap: "wrap" },
-  struck: { textDecorationLine: "line-through" },
-  tag: {
-    alignItems: "center",
-    backgroundColor: GUIDE.heart,
-    borderRadius: 999,
-    height: 24,
-    justifyContent: "center",
-    left: 8,
-    paddingHorizontal: 8,
-    position: "absolute",
-    top: 8,
-  },
-  words: { gap: 4, marginTop: 12 },
-});
+const createStyles = (g: GuidePalette) =>
+  StyleSheet.create({
+    grid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: 24 },
+    heartLayer: { left: 0, pointerEvents: "box-none", position: "absolute", top: 0 },
+    picture: { alignItems: "center", borderRadius: 16, justifyContent: "center" },
+    pill: {
+      alignItems: "center",
+      alignSelf: "flex-start",
+      backgroundColor: g.tint,
+      borderRadius: 999,
+      height: 20,
+      justifyContent: "center",
+      paddingHorizontal: 6,
+    },
+    prices: { alignItems: "baseline", columnGap: 6, flexDirection: "row", flexWrap: "wrap" },
+    struck: { textDecorationLine: "line-through" },
+    tag: {
+      alignItems: "center",
+      backgroundColor: g.heart,
+      borderRadius: 999,
+      height: 24,
+      justifyContent: "center",
+      left: 8,
+      paddingHorizontal: 8,
+      position: "absolute",
+      top: 8,
+    },
+    words: { gap: 4, marginTop: 12 },
+  });

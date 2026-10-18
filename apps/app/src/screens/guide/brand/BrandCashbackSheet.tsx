@@ -4,12 +4,13 @@ import { Pressable, View } from "react-native";
 import { resolveListRate } from "@mobile/components/v2/shops/shopListV2Model";
 import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE } from "@mobile/design/guide/guideTokens";
+
 import { useCopy } from "@mobile/i18n/useCopy";
 import { translateTrackingDetail } from "@mobile/screens/customerShopDetail/ShopTrackingPeriod";
 import type { ShopDetail } from "@mobile/screens/customerShopDetail/shopDetailModel";
 import { resolveShopV2ProductRates } from "@mobile/screens/v2/shop/shopDetailV2Model";
 import { ChevronRight, Info } from "@mobile/theme/icons";
+import { useGuide } from "@mobile/design/guide/useGuide";
 
 /** The drawing's sheet stands 132 from the top of the screen. */
 const SHEET_TOP = 132;
@@ -25,6 +26,7 @@ const DISCLAIMER =
 
 /** "เงินคืนและเงื่อนไข": top rate, per-type rates (5, then more), the two waits, three tips, small print. */
 export function BrandCashbackSheet({ onClose, shop, visible }: { onClose: () => void; shop: ShopDetail; visible: boolean }) {
+  const g = useGuide();
   const tc = useCopy();
   const [expanded, setExpanded] = useState(false);
   const upTo = resolveListRate(shop.rateSummary.upTo) ?? resolveListRate(shop.cashback);
@@ -36,15 +38,15 @@ export function BrandCashbackSheet({ onClose, shop, visible }: { onClose: () => 
       <View>
         <View>
           <View style={{ alignItems: "baseline", flexDirection: "row", gap: 8 }}>
-            <GText color={GUIDE.ink2} size={14}>
+            <GText color={g.ink2} size={14}>
               {tc("Max cashback")}
             </GText>
-            <GText bold color={GUIDE.greenText} size={28}>
+            <GText bold color={g.greenText} size={28}>
               {upTo ?? "—"}
             </GText>
           </View>
           {from ? (
-            <GText color={GUIDE.ink3} size={12}>
+            <GText color={g.ink3} size={12}>
               {tc("From {rate} · depends on product type", { rate: from })}
             </GText>
           ) : null}
@@ -56,7 +58,7 @@ export function BrandCashbackSheet({ onClose, shop, visible }: { onClose: () => 
                 key={`${rate.name}-${index}`}
                 style={{
                   alignItems: "flex-start",
-                  borderBottomColor: GUIDE.line,
+                  borderBottomColor: g.line,
                   borderBottomWidth: index === rates.visible.length - 1 ? 0 : 1,
                   flexDirection: "row",
                   gap: 16,
@@ -79,10 +81,10 @@ export function BrandCashbackSheet({ onClose, shop, visible }: { onClose: () => 
                 onPress={() => setExpanded((open) => !open)}
                 style={{ alignItems: "center", alignSelf: "flex-start", flexDirection: "row", gap: 2, marginTop: 4 }}
               >
-                <GText bold color={GUIDE.greenText} size={14}>
+                <GText bold color={g.greenText} size={14}>
                   {expanded ? tc("View less") : `${tc("View more")} (${rates.hiddenCount})`}
                 </GText>
-                <ChevronRight color={GUIDE.greenText} size={16} />
+                <ChevronRight color={g.greenText} size={16} />
               </Pressable>
             ) : null}
           </View>
@@ -91,15 +93,15 @@ export function BrandCashbackSheet({ onClose, shop, visible }: { onClose: () => 
       {waits.length > 0 ? (
         <View style={{ flexDirection: "row", gap: 8 }}>
           {waits.map((step) => (
-            <View key={step.label} style={{ backgroundColor: GUIDE.surface, borderRadius: 12, flex: 1, padding: 12 }}>
-              <GText color={GUIDE.ink2} size={12}>
+            <View key={step.label} style={{ backgroundColor: g.surface, borderRadius: 12, flex: 1, padding: 12 }}>
+              <GText color={g.ink2} size={12}>
                 {tc(step.label)}
               </GText>
               <GText bold size={16}>
                 {translateTrackingDetail(step.detail, tc)}
               </GText>
               {step.subtitle ? (
-                <GText color={GUIDE.ink3} size={12}>
+                <GText color={g.ink3} size={12}>
                   {tc(step.subtitle)}
                 </GText>
               ) : null}
@@ -107,9 +109,9 @@ export function BrandCashbackSheet({ onClose, shop, visible }: { onClose: () => 
           ))}
         </View>
       ) : null}
-      <View style={{ backgroundColor: GUIDE.surface, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 12 }}>
+      <View style={{ backgroundColor: g.surface, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 12 }}>
         <View style={{ alignItems: "center", flexDirection: "row", gap: 8 }}>
-          <Info color={GUIDE.ink} size={16} />
+          <Info color={g.ink} size={16} />
           <GText bold size={14}>
             {tc("Good to know")}
           </GText>
@@ -117,17 +119,17 @@ export function BrandCashbackSheet({ onClose, shop, visible }: { onClose: () => 
         <View style={{ marginTop: 4 }}>
           {TIPS.map((tip) => (
             <View key={tip} style={{ flexDirection: "row", marginTop: 4 }}>
-              <GText color={GUIDE.ink} size={16} style={{ paddingRight: 6, textAlign: "right", width: 20 }}>
+              <GText color={g.ink} size={16} style={{ paddingRight: 6, textAlign: "right", width: 20 }}>
                 •
               </GText>
-              <GText color={GUIDE.ink2} size={14} style={{ flex: 1 }}>
+              <GText color={g.ink2} size={14} style={{ flex: 1 }}>
                 {tc(tip)}
               </GText>
             </View>
           ))}
         </View>
       </View>
-      <GText color={GUIDE.ink3} size={12}>
+      <GText color={g.ink3} size={12}>
         {tc(DISCLAIMER)}
       </GText>
     </GuideSheet>

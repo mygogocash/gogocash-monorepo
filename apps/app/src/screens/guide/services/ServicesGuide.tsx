@@ -5,13 +5,14 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { GuideRoundButton } from "@mobile/design/guide/GuideControls";
 import { GUIDE_SERVICE_SOON_ICON, GuideServiceTile, guideServiceIcon } from "@mobile/design/guide/GuideServiceTile";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE, GUIDE_EDGE, GUIDE_ROUND, GUIDE_SHADOW } from "@mobile/design/guide/guideTokens";
+import { GUIDE_EDGE, GUIDE_ROUND, GUIDE_SHADOW, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { playHaptic } from "@mobile/lib/hapticMoment";
 import type { CustomerServiceEntry } from "@mobile/navigation/customerServiceRegistry";
 import { ArrowLeft, List, Minus, PencilLine, Plus, type IconComponent } from "@mobile/theme/icons";
 import { motion } from "@mobile/theme/motion";
+import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 
 import {
   REORDER_HOLD_MS,
@@ -46,9 +47,6 @@ export type ServicesGuideEdit = {
   readonly slots: number;
 };
 
-/** A control that is off: the guide's strong line grey. */
-const OFF = GUIDE.lineStrong;
-
 /**
  * All services from the design guide (owner, 2026-10-12: layout A). Every service as
  * Home's own tile, grouped; "Edit" picks and orders the seven on Home. Back arrow,
@@ -71,6 +69,7 @@ export function ServicesGuide({
   onOpen: (service: CustomerServiceEntry) => void;
   onToggleEdit: () => void;
 }) {
+  const styles = useGuideStyles(createStyles);
   const tc = useCopy();
   const insets = useSafeAreaInsets();
   // A lifted row owns the finger: the page holds still until the drop.
@@ -119,11 +118,13 @@ export function ServicesGuide({
 
 /** Edit / Done: a Tint pill, 14 Bold Green words, the touch area kept at 44. */
 function PillButton({ icon: Icon, label, onPress }: { icon?: IconComponent; label: string; onPress: () => void }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   return (
     <Pressable accessibilityLabel={label} accessibilityRole="button" onPress={onPress} style={styles.pillHit}>
       <View style={styles.pill}>
-        {Icon ? <Icon color={GUIDE.green} size={16} /> : null}
-        <GText bold color={GUIDE.green} size={14}>
+        {Icon ? <Icon color={g.green} size={16} /> : null}
+        <GText bold color={g.green} size={14}>
           {label}
         </GText>
       </View>
@@ -132,6 +133,8 @@ function PillButton({ icon: Icon, label, onPress }: { icon?: IconComponent; labe
 }
 
 function EditHome({ edit, onDragActiveChange }: { edit: ServicesGuideEdit; onDragActiveChange: (active: boolean) => void }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   return (
     <View style={styles.sections} testID="guide-services-editing">
@@ -140,11 +143,11 @@ function EditHome({ edit, onDragActiveChange }: { edit: ServicesGuideEdit; onDra
           <GText accessibilityRole="header" bold size={16}>
             {tc("Your services")}
           </GText>
-          <GText color={GUIDE.ink3} size={12}>
+          <GText color={g.ink3} size={12}>
             {`${edit.pinned.length}/${edit.slots}`}
           </GText>
         </View>
-        <GText color={GUIDE.ink2} size={14}>
+        <GText color={g.ink2} size={14}>
           {tc("Add, remove or reorder the services on Home")}
         </GText>
         <PinnedServices
@@ -166,17 +169,17 @@ function EditHome({ edit, onDragActiveChange }: { edit: ServicesGuideEdit; onDra
               <EditRow item={item} key={item.service.id} last={index === edit.others.length - 1}>
                 <IconButton
                   disabled={edit.full}
-                  disc={GUIDE.tint}
+                  disc={g.tint}
                   hint={edit.full ? edit.limitNote : undefined}
                   icon={Plus}
-                  iconColor={GUIDE.green}
+                  iconColor={g.green}
                   label={tc("Add {service} to your services", { service: item.label })}
                   onPress={() => edit.onAdd(item.service)}
                 />
               </EditRow>
             ))}
           </View>
-          <GText color={GUIDE.ink3} size={12}>
+          <GText color={g.ink3} size={12}>
             {edit.limitNote}
           </GText>
         </View>
@@ -189,7 +192,7 @@ function EditHome({ edit, onDragActiveChange }: { edit: ServicesGuideEdit; onDra
         onPress={edit.onReset}
         style={styles.reset}
       >
-        <GText color={edit.canReset ? GUIDE.ink2 : GUIDE.ink3} size={14} style={styles.underline}>
+        <GText color={edit.canReset ? g.ink2 : g.ink3} size={14} style={styles.underline}>
           {tc("Reset to default")}
         </GText>
       </Pressable>
@@ -199,17 +202,20 @@ function EditHome({ edit, onDragActiveChange }: { edit: ServicesGuideEdit; onDra
 
 /** The service's 40 Tint circle; a service coming soon sits on Surface with a grey icon. */
 function ServiceDisc({ service }: { service: CustomerServiceEntry }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const soon = service.state === "comingSoon";
   const Icon = guideServiceIcon(service.id);
   return (
-    <View style={[styles.disc, { backgroundColor: soon ? GUIDE.surface : GUIDE.tint }]}>
-      <Icon color={soon ? GUIDE_SERVICE_SOON_ICON : GUIDE.green} size={20} />
+    <View style={[styles.disc, { backgroundColor: soon ? g.surface : g.tint }]}>
+      <Icon color={soon ? GUIDE_SERVICE_SOON_ICON : g.green} size={20} />
     </View>
   );
 }
 
 /** One edit row: the service's 40 Tint circle and 16 words, its buttons at the end. */
 function EditRow({ children, item, last }: { children: ReactNode; item: ServicesGuideItem; last: boolean }) {
+  const styles = useGuideStyles(createStyles);
   return (
     <View style={[styles.row, last ? null : styles.rowLine]}>
       <ServiceDisc service={item.service} />
@@ -271,6 +277,7 @@ function PinnedServices({
   onMoveTo: ServicesGuideEdit["onMoveTo"];
   onRemove: ServicesGuideEdit["onRemove"];
 }) {
+  const styles = useGuideStyles(createStyles);
   const reduced = useReducedMotion();
   const [rows, setRows] = useState(() => rowMotion(0));
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -408,6 +415,8 @@ function PinnedRow({
   onRemove: ServicesGuideEdit["onRemove"];
   rows: RowMotion;
 }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const id = item.service.id;
   const live = useRef({ count, gesture, id });
@@ -484,15 +493,15 @@ function PinnedRow({
           {item.label}
         </GText>
         <View style={styles.grip} testID="guide-services-grip">
-          <List color={GUIDE.ink3} size={20} />
+          <List color={g.ink3} size={20} />
         </View>
       </View>
       <IconButton
         disabled={!canRemove}
-        disc={GUIDE.redBg}
+        disc={g.redBg}
         hint={canRemove ? undefined : tc("Keep at least one service")}
         icon={Minus}
-        iconColor={GUIDE.red}
+        iconColor={g.red}
         label={tc("Remove {service} from your services", { service: item.label })}
         onPress={() => onRemove(item.service)}
       />
@@ -506,7 +515,7 @@ function IconButton({
   disc,
   hint,
   icon: Icon,
-  iconColor = GUIDE.ink2,
+  iconColor,
   label,
   onPress,
 }: {
@@ -519,41 +528,45 @@ function IconButton({
   label: string;
   onPress: () => void;
 }) {
-  const glyph = <Icon color={disabled ? OFF : iconColor} size={disc ? 16 : 20} />;
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
+  // Off: the guide's strong line grey.
+  const glyph = <Icon color={disabled ? g.lineStrong : (iconColor ?? g.ink2)} size={disc ? 16 : 20} />;
   return (
     <Pressable accessibilityHint={hint} accessibilityLabel={label} accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={styles.iconButton}>
-      {disc ? <View style={[styles.smallDisc, { backgroundColor: disabled ? GUIDE.surface : disc }]}>{glyph}</View> : glyph}
+      {disc ? <View style={[styles.smallDisc, { backgroundColor: disabled ? g.surface : disc }]}>{glyph}</View> : glyph}
     </Pressable>
   );
 }
 
-const styles = StyleSheet.create({
-  card: { borderColor: GUIDE.line, borderRadius: 16, borderWidth: 1, overflow: "hidden" },
-  disc: { alignItems: "center", borderRadius: GUIDE_ROUND, flexShrink: 0, height: 40, justifyContent: "center", width: 40 },
-  grid: { flexDirection: "row", flexWrap: "wrap", paddingTop: 8, rowGap: 16 },
-  /** The ≡ grip: a sign that the row can be held and dragged, not a button. */
-  grip: { alignItems: "center", flexShrink: 0, height: 44, justifyContent: "center", width: 32 },
-  iconButton: { alignItems: "center", height: 44, justifyContent: "center", width: 44 },
-  page: { paddingHorizontal: GUIDE_EDGE },
-  pill: { alignItems: "center", backgroundColor: GUIDE.tint, borderRadius: GUIDE_ROUND, flexDirection: "row", gap: 6, minHeight: 36, paddingHorizontal: 14, paddingVertical: 8 },
-  pillHit: { justifyContent: "center", minHeight: 44 },
-  /** As `card`, without the clip, so a lifted row's shadow and growth are not cut off (the rows draw no fill). */
-  pinnedCard: { borderColor: GUIDE.line, borderRadius: 16, borderWidth: 1 },
-  reset: { alignItems: "center", alignSelf: "center", justifyContent: "center", minHeight: 44 },
-  root: { backgroundColor: GUIDE.white, flex: 1 },
-  row: { alignItems: "center", flexDirection: "row", gap: 8, minHeight: 56, paddingLeft: 16, paddingRight: 4, paddingVertical: 6 },
-  rowEnd: { alignItems: "center", flexDirection: "row", flexShrink: 0, gap: 4 },
-  rowLabel: { flex: 1, minWidth: 0 },
-  /** A lifted row: White over the rows it passes, the guide's Button shadow, above them all. */
-  rowLifted: { backgroundColor: GUIDE.white, borderBottomColor: "transparent", borderRadius: 12, zIndex: 1, ...GUIDE_SHADOW.button },
-  rowLine: { borderBottomColor: GUIDE.line, borderBottomWidth: 1 },
-  rowMain: { alignItems: "center", alignSelf: "stretch", flex: 1, flexDirection: "row", gap: 8, minWidth: 0 },
-  section: { gap: 12 },
-  sectionHead: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", minHeight: 24 },
-  sections: { gap: 32 },
-  side: { flex: 1, flexDirection: "row", minWidth: 44 },
-  sideEnd: { justifyContent: "flex-end" },
-  smallDisc: { alignItems: "center", borderRadius: GUIDE_ROUND, height: 28, justifyContent: "center", width: 28 },
-  topBar: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", marginBottom: 24 },
-  underline: { textDecorationLine: "underline" },
-});
+const createStyles = (g: GuidePalette) =>
+  StyleSheet.create({
+    card: { borderColor: g.line, borderRadius: 16, borderWidth: 1, overflow: "hidden" },
+    disc: { alignItems: "center", borderRadius: GUIDE_ROUND, flexShrink: 0, height: 40, justifyContent: "center", width: 40 },
+    grid: { flexDirection: "row", flexWrap: "wrap", paddingTop: 8, rowGap: 16 },
+    /** The ≡ grip: a sign that the row can be held and dragged, not a button. */
+    grip: { alignItems: "center", flexShrink: 0, height: 44, justifyContent: "center", width: 32 },
+    iconButton: { alignItems: "center", height: 44, justifyContent: "center", width: 44 },
+    page: { paddingHorizontal: GUIDE_EDGE },
+    pill: { alignItems: "center", backgroundColor: g.tint, borderRadius: GUIDE_ROUND, flexDirection: "row", gap: 6, minHeight: 36, paddingHorizontal: 14, paddingVertical: 8 },
+    pillHit: { justifyContent: "center", minHeight: 44 },
+    /** As `card`, without the clip, so a lifted row's shadow and growth are not cut off (the rows draw no fill). */
+    pinnedCard: { borderColor: g.line, borderRadius: 16, borderWidth: 1 },
+    reset: { alignItems: "center", alignSelf: "center", justifyContent: "center", minHeight: 44 },
+    root: { backgroundColor: g.page, flex: 1 },
+    row: { alignItems: "center", flexDirection: "row", gap: 8, minHeight: 56, paddingLeft: 16, paddingRight: 4, paddingVertical: 6 },
+    rowEnd: { alignItems: "center", flexDirection: "row", flexShrink: 0, gap: 4 },
+    rowLabel: { flex: 1, minWidth: 0 },
+    /** A lifted row: White over the rows it passes, the guide's Button shadow, above them all. */
+    rowLifted: { backgroundColor: g.card, borderBottomColor: "transparent", borderRadius: 12, zIndex: 1, ...GUIDE_SHADOW.button },
+    rowLine: { borderBottomColor: g.line, borderBottomWidth: 1 },
+    rowMain: { alignItems: "center", alignSelf: "stretch", flex: 1, flexDirection: "row", gap: 8, minWidth: 0 },
+    section: { gap: 12 },
+    sectionHead: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", minHeight: 24 },
+    sections: { gap: 32 },
+    side: { flex: 1, flexDirection: "row", minWidth: 44 },
+    sideEnd: { justifyContent: "flex-end" },
+    smallDisc: { alignItems: "center", borderRadius: GUIDE_ROUND, height: 28, justifyContent: "center", width: 28 },
+    topBar: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", marginBottom: 24 },
+    underline: { textDecorationLine: "underline" },
+  });

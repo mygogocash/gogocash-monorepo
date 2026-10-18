@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { trackCategorySelect } from "@mobile/analytics/events";
 import { GuideRoundButton } from "@mobile/design/guide/GuideControls";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE, GUIDE_EDGE } from "@mobile/design/guide/guideTokens";
+import { GUIDE_EDGE, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { webCategoryDirectory, webShopDirectory } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { CategoryDirectoryPagination } from "@mobile/screens/discovery/CategoryDirectoryPagination";
@@ -13,6 +13,7 @@ import { directoryBrandInitials } from "@mobile/screens/discovery/directoryIniti
 import { TextInput } from "@mobile/theme/AppText";
 import { getCategoryIcon } from "@mobile/theme/categoryIcons";
 import { ArrowLeft, ChevronRight, Search, XCircle } from "@mobile/theme/icons";
+import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 
 import { ROW_LOGOS, type CategoryGuideRow } from "./categoriesGuideModel";
 
@@ -37,13 +38,15 @@ const LOGO = 28;
  * only: the search, counts and pages stay in CustomerCategoryDirectoryScreen.
  */
 export function CategoriesGuide(props: CategoriesGuideProps) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const insets = useSafeAreaInsets();
   return (
     <View style={styles.root} testID="categories-guide-screen">
       <ScrollView
         contentContainerStyle={[styles.page, { paddingBottom: insets.bottom + 40, paddingTop: insets.top + 16 }]}
-        refreshControl={<RefreshControl onRefresh={props.onRefresh} progressViewOffset={insets.top} refreshing={props.refreshing} style={{ zIndex: 1 }} tintColor={GUIDE.greenText} />}
+        refreshControl={<RefreshControl onRefresh={props.onRefresh} progressViewOffset={insets.top} refreshing={props.refreshing} style={{ zIndex: 1 }} tintColor={g.greenText} />}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.topBar}>
@@ -54,7 +57,7 @@ export function CategoriesGuide(props: CategoriesGuideProps) {
           <View style={styles.spacer} />
         </View>
         <View style={styles.search}>
-          <Search color={GUIDE.ink3} size={18} />
+          <Search color={g.ink3} size={18} />
           <TextInput
             accessibilityLabel={tc(webCategoryDirectory.searchPlaceholder)}
             autoCapitalize="none"
@@ -62,7 +65,7 @@ export function CategoriesGuide(props: CategoriesGuideProps) {
             inputMode="search"
             onChangeText={props.onQuery}
             placeholder={tc(webCategoryDirectory.searchPlaceholder)}
-            placeholderTextColor={GUIDE.ink3}
+            placeholderTextColor={g.ink3}
             returnKeyType="search"
             // The browser's focus ring stays off (as GuideSearch).
             style={[styles.searchInput, { outlineStyle: "none" } as never]}
@@ -70,7 +73,7 @@ export function CategoriesGuide(props: CategoriesGuideProps) {
           />
           {props.query ? (
             <Pressable accessibilityLabel={tc("Clear search")} accessibilityRole="button" hitSlop={12} onPress={() => props.onQuery("")}>
-              <XCircle color={GUIDE.ink3} size={20} />
+              <XCircle color={g.ink3} size={20} />
             </Pressable>
           ) : null}
         </View>
@@ -83,12 +86,12 @@ export function CategoriesGuide(props: CategoriesGuideProps) {
         ) : (
           <View style={styles.empty}>
             <View style={styles.emptyDisc}>
-              <Search color={GUIDE.green} size={28} />
+              <Search color={g.green} size={28} />
             </View>
             <GText bold size={16} style={styles.centre}>
               {tc(webCategoryDirectory.emptyTitle)}
             </GText>
-            <GText color={GUIDE.ink2} size={14} style={styles.centre}>
+            <GText color={g.ink2} size={14} style={styles.centre}>
               {tc(webCategoryDirectory.emptyBody)}
             </GText>
           </View>
@@ -103,6 +106,8 @@ export function CategoriesGuide(props: CategoriesGuideProps) {
 
 /** One category: grey icon on a Surface disc, name, shop count, its first shops' logos, arrow. */
 function CategoryRow({ row }: { row: CategoryGuideRow }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
   const tc = useCopy();
   const Icon = getCategoryIcon(row.title, row.iconKey);
   const shops = `${row.count} ${tc(webShopDirectory.resultsUnit)}`;
@@ -117,13 +122,13 @@ function CategoryRow({ row }: { row: CategoryGuideRow }) {
         testID={`categories-row-${row.title}`}
       >
         <View style={styles.disc} testID="categories-row-disc">
-          <Icon color={GUIDE.ink2} size={22} />
+          <Icon color={g.ink2} size={22} />
         </View>
         <View style={styles.words}>
           <GText bold numberOfLines={1} size={14}>
             {tc(row.title)}
           </GText>
-          <GText color={GUIDE.ink3} size={12}>
+          <GText color={g.ink3} size={12}>
             {shops}
           </GText>
         </View>
@@ -134,7 +139,7 @@ function CategoryRow({ row }: { row: CategoryGuideRow }) {
                 <Image accessibilityIgnoresInvertColors source={{ uri: logo.logoUri }} style={styles.logo} />
               ) : (
                 <View style={[styles.logo, styles.initials]}>
-                  <GText bold color={GUIDE.ink2} size={10}>
+                  <GText bold color={g.ink2} size={10}>
                     {directoryBrandInitials(logo.brand)}
                   </GText>
                 </View>
@@ -142,60 +147,61 @@ function CategoryRow({ row }: { row: CategoryGuideRow }) {
             </View>
           ))}
         </View>
-        <ChevronRight color={GUIDE.ink3} size={16} />
+        <ChevronRight color={g.ink3} size={16} />
       </Pressable>
     </Link>
   );
 }
 
-const styles = StyleSheet.create({
-  centre: { textAlign: "center" },
-  disc: {
-    alignItems: "center",
-    backgroundColor: GUIDE.surface,
-    borderRadius: 999,
-    height: 44,
-    justifyContent: "center",
-    width: 44,
-  },
-  empty: { alignItems: "center", gap: 8, marginTop: 32 },
-  emptyDisc: {
-    alignItems: "center",
-    backgroundColor: GUIDE.tint,
-    borderRadius: 999,
-    height: 56,
-    justifyContent: "center",
-    marginBottom: 8,
-    width: 56,
-  },
-  initials: { alignItems: "center", backgroundColor: GUIDE.surface, justifyContent: "center" },
-  list: { marginTop: 8 },
-  logo: { borderRadius: 999, height: LOGO - 4, width: LOGO - 4 },
-  logoRing: { backgroundColor: GUIDE.white, borderRadius: 999, padding: 2 },
-  logos: { alignItems: "center", flexDirection: "row" },
-  overlap: { marginLeft: -8 },
-  page: { paddingHorizontal: GUIDE_EDGE },
-  root: { backgroundColor: GUIDE.white, flex: 1 },
-  row: {
-    alignItems: "center",
-    borderBottomColor: GUIDE.line,
-    borderBottomWidth: 1,
-    flexDirection: "row",
-    gap: 12,
-    minHeight: 68,
-  },
-  search: {
-    alignItems: "center",
-    backgroundColor: GUIDE.surface,
-    borderRadius: 999,
-    flexDirection: "row",
-    gap: 8,
-    height: 44,
-    marginTop: 16,
-    paddingHorizontal: 16,
-  },
-  searchInput: { color: GUIDE.ink, flex: 1, fontSize: 14, minWidth: 0, paddingVertical: 0 },
-  spacer: { width: 44 },
-  topBar: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
-  words: { flex: 1, minWidth: 0 },
-});
+const createStyles = (g: GuidePalette) =>
+  StyleSheet.create({
+    centre: { textAlign: "center" },
+    disc: {
+      alignItems: "center",
+      backgroundColor: g.surface,
+      borderRadius: 999,
+      height: 44,
+      justifyContent: "center",
+      width: 44,
+    },
+    empty: { alignItems: "center", gap: 8, marginTop: 32 },
+    emptyDisc: {
+      alignItems: "center",
+      backgroundColor: g.tint,
+      borderRadius: 999,
+      height: 56,
+      justifyContent: "center",
+      marginBottom: 8,
+      width: 56,
+    },
+    initials: { alignItems: "center", backgroundColor: g.surface, justifyContent: "center" },
+    list: { marginTop: 8 },
+    logo: { borderRadius: 999, height: LOGO - 4, width: LOGO - 4 },
+    logoRing: { backgroundColor: g.card, borderRadius: 999, padding: 2 },
+    logos: { alignItems: "center", flexDirection: "row" },
+    overlap: { marginLeft: -8 },
+    page: { paddingHorizontal: GUIDE_EDGE },
+    root: { backgroundColor: g.page, flex: 1 },
+    row: {
+      alignItems: "center",
+      borderBottomColor: g.line,
+      borderBottomWidth: 1,
+      flexDirection: "row",
+      gap: 12,
+      minHeight: 68,
+    },
+    search: {
+      alignItems: "center",
+      backgroundColor: g.surface,
+      borderRadius: 999,
+      flexDirection: "row",
+      gap: 8,
+      height: 44,
+      marginTop: 16,
+      paddingHorizontal: 16,
+    },
+    searchInput: { color: g.ink, flex: 1, fontSize: 14, minWidth: 0, paddingVertical: 0 },
+    spacer: { width: 44 },
+    topBar: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
+    words: { flex: 1, minWidth: 0 },
+  });
