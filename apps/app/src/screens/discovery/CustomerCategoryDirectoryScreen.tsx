@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "expo-router";
 import {
   RefreshControl,
@@ -26,6 +26,7 @@ import { CustomerDesktopFooterSlot } from "@mobile/components/CustomerDesktopFoo
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
 import { useBottomNavHosted, useSuppressHostedBottomNav } from "@mobile/navigation/bottomNavHost";
 import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
+import { usePullToRefresh } from "@mobile/hooks/usePullToRefresh";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -76,7 +77,6 @@ export function CustomerCategoryDirectoryScreen() {
   const showBottomNav = !homeLayout.isDesktop && !bottomNavHosted;
   const [searchQuery, setSearchQuery] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
-  const [refreshing, setRefreshing] = useState(false);
   const categoryResource = useCustomerAccountResource({
     fixtureData: webCategoryDirectory.cards,
     resourceId: "categoryList",
@@ -119,12 +119,12 @@ export function CustomerCategoryDirectoryScreen() {
     setSearchQuery(value);
     setCurrentPage(1);
   };
-  const onRefresh = useCallback(() => {
-    setRefreshing(true);
+  // Pull to refresh: back to the first page, the categories and (on the picked page)
+  // the shop list behind each row's count and logos read again; the spinner holds until they are in.
+  const { onRefresh, refreshing } = usePullToRefresh(() => {
     setCurrentPage(1);
-    categoryResource.retry();
-    requestAnimationFrame(() => setRefreshing(false));
-  }, [categoryResource]);
+    return Promise.all([categoryResource.retry(), catalogResource.retry(), directoryBrowse.refresh()]);
+  });
 
   if (categoriesGuide) {
     const stores = liveShops ? (directoryBrowse.stores ?? []) : getFixtureBrandDirectoryResults({ regionCode: region });

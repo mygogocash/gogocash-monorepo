@@ -96,6 +96,7 @@ import {
   useBottomNavHosted,
   useHostedActiveTabPress,
 } from "@mobile/navigation/bottomNavHost";
+import { useScreenFocused } from "@mobile/navigation/useScreenFocused";
 import {
   bottomNavScrollProps,
   resolveBottomNavReselectAction,
@@ -468,8 +469,8 @@ export function CustomerHomeScreen() {
 
   const bottomNavHosted = useBottomNavHosted();
   // The dock lives in the (tabs) layout now; hand it this screen's
-  // scroll-to-top / pull-to-refresh behaviour.
-  useHostedActiveTabPress(handleActiveTabPress);
+  // scroll-to-top / pull-to-refresh behaviour while Home is the focused tab.
+  useHostedActiveTabPress(handleActiveTabPress, useScreenFocused());
 
   /**
    * #1390 — "Review Terms now" on the consent wall. Same order as Shop Detail's

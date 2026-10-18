@@ -1,4 +1,4 @@
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { GuideButton, GuideRoundButton } from "@mobile/design/guide/GuideControls";
@@ -23,6 +23,9 @@ export type MethodListGuideProps = {
   /** Opens the saved method on today's edit page. */
   onOpen: (methodId: string) => void;
   onAdd: () => void;
+  /** Pull to refresh: re-reads the saved methods. */
+  onRefresh?: () => void;
+  refreshing?: boolean;
 };
 
 /**
@@ -37,7 +40,16 @@ export function MethodListGuide(props: MethodListGuideProps) {
   const promptpay = props.methods.filter((method) => method.type === "promptpay");
   return (
     <View style={styles.root} testID="method-list-guide-screen">
-      <ScrollView contentContainerStyle={[styles.page, { paddingTop: insets.top + 16 }]} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={[styles.page, { paddingTop: insets.top + 16 }]}
+        refreshControl={
+          props.onRefresh ? (
+            <RefreshControl onRefresh={props.onRefresh} progressViewOffset={insets.top} refreshing={props.refreshing ?? false} style={{ zIndex: 1 }} tintColor={GUIDE.greenText} />
+          ) : undefined
+        }
+        showsVerticalScrollIndicator={false}
+        testID="method-list-guide-scroll"
+      >
         <View style={styles.topBar}>
           <GuideRoundButton accessibilityLabel={tc("Back")} icon={ArrowLeft} onPress={props.onBack} />
           <GText bold size={16}>

@@ -75,7 +75,7 @@ export function CustomerProfileScreen() {
   const session = useMobileSessionSnapshot();
   const chrome = useSessionAppChrome();
   const access = useProductAccessMe();
-  const { amount: profileWalletAmount } = useProfileWalletAmount();
+  const { amount: profileWalletAmount, refresh: refreshWalletAmount } = useProfileWalletAmount();
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
   const sessionWalletSummary = {
@@ -99,6 +99,8 @@ export function CustomerProfileScreen() {
     profileResource.data,
     profileResource.requestIdentity,
   );
+  // Pull to refresh re-reads what the page shows: the profile and the card's money.
+  const refreshProfile = () => Promise.all([profileResource.retry(), refreshWalletAmount()]);
 
   const avatarUrl =
     typeof session?.avatar_url === "string" && session.avatar_url.trim()
@@ -145,7 +147,7 @@ export function CustomerProfileScreen() {
       <AccountPageShell
         activeRouteId="profile"
         contentEdgeToEdge
-        onRefresh={profileResource.retry}
+        onRefresh={refreshProfile}
         overlay={
           logoutConfirmOpen ? (
             <LogoutConfirmCard onCancel={() => setLogoutConfirmOpen(false)} onConfirm={handleLogout} pending={logoutPending} />
@@ -172,7 +174,7 @@ export function CustomerProfileScreen() {
   return (
     <AccountPageShell
       activeRouteId="profile"
-      onRefresh={profileResource.retry}
+      onRefresh={refreshProfile}
       // Sibling of the ScrollView, not scroll content: RNW's ScrollView sets
       // transform: translateZ(0), which would anchor the dialog's position:fixed
       // overlay to the scroll content box (invisible until the user scrolls up).

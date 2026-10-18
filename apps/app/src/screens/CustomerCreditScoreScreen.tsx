@@ -52,7 +52,7 @@ export function CustomerCreditScoreScreen() {
   const tc = useCopy();
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
-  const { viewModel, status, retry } = useUserRating();
+  const { viewModel, status, refresh, retry } = useUserRating();
 
   // Direct-URL guard for the rollout flag (mirrors CustomerGoGoTrackScreen /
   // CustomerMembershipScreen). The flag is default-ON and this screen has
@@ -63,7 +63,7 @@ export function CustomerCreditScoreScreen() {
 
   // Design mix: look B on phones (owner, 2026-10-16); wide screens keep today's page.
   if (!isDesktop && isDesignMixOn("guideRatingScore")) {
-    return <ScoreGuideRoute onRetry={retry} status={status} view={viewModel} />;
+    return <ScoreGuideRoute onRefresh={refresh} onRetry={retry} status={status} view={viewModel} />;
   }
 
   return (
@@ -71,6 +71,7 @@ export function CustomerCreditScoreScreen() {
       {/* Web parity: the page is a centered column capped at max-w-2xl (672px) on desktop. */}
       <ProfileSubPageFrame
         contentStyle={isDesktop ? styles.contentDesktop : null}
+        onRefresh={refresh}
         title={tc(webCreditScorePage.title)}
       >
         <>

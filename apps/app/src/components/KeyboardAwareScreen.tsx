@@ -1,4 +1,4 @@
-import type { ReactNode, RefObject } from "react";
+import type { ReactElement, ReactNode, RefObject } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -6,6 +6,7 @@ import {
   StyleSheet,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
+  type RefreshControlProps,
   type StyleProp,
   type ViewStyle,
 } from "react-native";
@@ -31,6 +32,8 @@ interface KeyboardAwareScreenProps {
   // has to hand it down. Explicit rather than a prop spread, matching the rest of
   // this component's contract.
   onScroll?: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
+  /** Pull to refresh on this scroller, for a page whose own scroll this is. */
+  refreshControl?: ReactElement<RefreshControlProps>;
   scrollEventThrottle?: number;
 }
 
@@ -42,6 +45,7 @@ export function KeyboardAwareScreen({
   children,
   contentContainerStyle,
   onScroll,
+  refreshControl,
   scrollEnabled = true,
   scrollEventThrottle,
   scrollRef,
@@ -58,6 +62,7 @@ export function KeyboardAwareScreen({
         keyboardShouldPersistTaps="handled"
         onScroll={onScroll}
         ref={scrollRef}
+        refreshControl={refreshControl}
         scrollEnabled={scrollEnabled}
         scrollEventThrottle={scrollEventThrottle}
         showsVerticalScrollIndicator={showsVerticalScrollIndicator}
