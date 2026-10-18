@@ -12,20 +12,38 @@ import { communityItems, pushRowState } from "@mobile/screens/guide/settings/set
 /*
  * Account Settings, look A round 2 (SetA2 / SetA3, owner 2026-10-17): General
  * (language, country, the display pictures), Notifications, Security, My data,
- * Join our Community, then the red Delete account row. No menu-bar row.
+ * Join our Community, then the red Delete account row.
+ *
+ * Owner, 2026-10-18: bring back what today's page has and the drawing left
+ * out — the navigation bar choice, device permissions, change or reset the
+ * password, Face ID unlock and GoGoPass — each shown only when it applies.
  */
 function props(overrides: Partial<SettingsGuideProps> = {}): SettingsGuideProps {
   return {
     community: communityItems(),
+    biometric: null,
     country: { flag: "🇹🇭", locked: false, onPick: vi.fn(), options: [{ flag: "🇹🇭", label: "Thailand", value: "TH" }, { flag: "🇻🇳", label: "Vietnam", value: "VN" }], picked: "TH", value: "Thailand" },
     deletion: { checking: false, onDelete: vi.fn() },
     email: { disabled: false, on: true, onToggle: vi.fn(), sub: null },
     language: { onPick: vi.fn(), picked: "en", value: "English" },
     look: { onPick: vi.fn(), value: "light" },
+    membership: null,
+    navigation: {
+      onPick: vi.fn(),
+      options: [
+        { label: "Country default", value: "country" },
+        { label: "3 tabs", value: "3" },
+        { label: "5 tabs", value: "5" },
+      ],
+      picked: "country",
+      value: "Country default",
+    },
     onBack: vi.fn(),
     onDownload: vi.fn(),
     onOpenCommunity: vi.fn(),
     onTerms: vi.fn(),
+    password: null,
+    permissions: { onOpen: vi.fn(), rows: [] },
     push: { ...pushRowState("disabled", false), onPress: vi.fn() },
     scheduled: null,
     signOut: { onConfirm: vi.fn(async () => true), pending: false },
@@ -34,11 +52,110 @@ function props(overrides: Partial<SettingsGuideProps> = {}): SettingsGuideProps 
 }
 
 describe("Account Settings look A · page", () => {
-  it("page > given the drawing > shows the five sections in order and no menu-bar setting", () => {
+  it("page > given nothing optional applies > the drawn sections in order, with the navigation bar under General", () => {
     render(createElement(SettingsGuide, props()));
     const headings = screen.getAllByRole("heading").map((node) => node.textContent);
     expect(headings).toEqual(["Account Settings", "General", "Notifications", "Security", "My data", "Join our Community"]);
-    expect(screen.queryByText(/navigation bar|menu bar/i)).toBeNull();
+    expect(screen.queryByText("Device permissions")).toBeNull();
+    expect(screen.queryByText("Your Subscription")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Change password" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Unlock with Face ID or fingerprint" })).toBeNull();
+  });
+
+  it("page > given every optional part applies > Device permissions after Notifications and Your Subscription after Security", () => {
+    render(
+      createElement(
+        SettingsGuide,
+        props({
+          biometric: { on: false, onToggle: vi.fn(), pending: false },
+          membership: { manage: null, onOpen: vi.fn() },
+          password: { kind: "reset", onSend: vi.fn(), pending: false },
+          permissions: { onOpen: vi.fn(), rows: [{ canOpen: false, hint: null, id: "notifications", label: "Notifications", status: "Allowed" }] },
+        }),
+      ),
+    );
+    const headings = screen.getAllByRole("heading").map((node) => node.textContent);
+    expect(headings).toEqual([
+      "Account Settings",
+      "General",
+      "Notifications",
+      "Device permissions",
+      "Security",
+      "Your Subscription",
+      "My data",
+      "Join our Community",
+    ]);
+  });
+
+  it("navigation bar > given the row tapped > the sheet offers country default, 3 or 5 tabs and a pick reports it", () => {
+    const navigation = { ...props().navigation, onPick: vi.fn() };
+    render(createElement(SettingsGuide, props({ navigation })));
+    const row = screen.getByRole("button", { name: "Navigation bar" });
+    expect(row.textContent).toContain("Country default");
+    fireEvent.click(row);
+    const sheet = screen.getByTestId("settings-guide-navigation-sheet");
+    expect(sheet.textContent).toContain("Choose 3 tabs or 5. Hidden items stay in Profile.");
+    expect(within(sheet).getAllByRole("radio").map((node) => node.getAttribute("aria-label"))).toEqual(["Country default", "3 tabs", "5 tabs"]);
+    fireEvent.click(within(sheet).getByRole("radio", { name: "5 tabs" }));
+    expect(navigation.onPick).toHaveBeenCalledWith("5");
+  });
+
+  it("device permissions > given a blocked grant > its status shows and a tap opens the phone's settings; a granted one opens nothing", () => {
+    const permissions = {
+      onOpen: vi.fn(),
+      rows: [
+        { canOpen: false, hint: null, id: "notifications", label: "Notifications", status: "Allowed" },
+        { canOpen: true, hint: null, id: "media", label: "Camera & photos", status: "Turned off" },
+      ],
+    };
+    render(createElement(SettingsGuide, props({ permissions })));
+    expect(screen.getByText("Turned off")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Notifications" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Camera & photos" }));
+    expect(permissions.onOpen).toHaveBeenCalledWith("media");
+  });
+
+  it("password > given this phone can change it > the row opens Personal Information's pop-up: current password, then the new one twice", async () => {
+    const actions = { change: vi.fn(async () => true), confirmCurrent: vi.fn(async () => "ok" as const), onForgot: vi.fn() };
+    render(createElement(SettingsGuide, props({ password: { kind: "change", actions } })));
+    fireEvent.click(screen.getByRole("button", { name: "Change password" }));
+    expect(screen.getByTestId("profile-info-password-sheet")).toBeTruthy();
+    fireEvent.change(screen.getByTestId("profile-info-password-current"), { target: { value: "old-pass" } });
+    fireEvent.click(screen.getByTestId("profile-info-password-confirm"));
+    await vi.waitFor(() => expect(actions.confirmCurrent).toHaveBeenCalledWith("old-pass"));
+    fireEvent.change(await screen.findByTestId("profile-info-password-new"), { target: { value: "s3cret!!" } });
+    fireEvent.change(screen.getByTestId("profile-info-password-again"), { target: { value: "s3cret!!" } });
+    fireEvent.click(screen.getByTestId("profile-info-password-save"));
+    await vi.waitFor(() => expect(actions.change).toHaveBeenCalledWith("s3cret!!"));
+    await vi.waitFor(() => expect(screen.queryByTestId("profile-info-password-sheet")).toBeNull());
+  });
+
+  it("password > given a reset link instead > the row explains it and a tap sends the email", () => {
+    const onSend = vi.fn();
+    render(createElement(SettingsGuide, props({ password: { kind: "reset", onSend, pending: false } })));
+    expect(screen.queryByRole("button", { name: "Change password" })).toBeNull();
+    const row = screen.getByRole("button", { name: "Send a password reset email" });
+    expect(row.textContent).toContain("We'll email a link to change the password for this account.");
+    fireEvent.click(row);
+    expect(onSend).toHaveBeenCalledTimes(1);
+  });
+
+  it("face id > given the device supports it > a switch shows its state and a tap asks to change it", () => {
+    const biometric = { on: false, onToggle: vi.fn(), pending: false };
+    render(createElement(SettingsGuide, props({ biometric })));
+    const row = screen.getByRole("switch", { name: "Unlock with Face ID or fingerprint" });
+    expect(row.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(row);
+    expect(biometric.onToggle).toHaveBeenCalledWith(true);
+  });
+
+  it("gogopass > given GoGoPass is in this app > Open GoGoPass opens it", () => {
+    const membership = { manage: null, onOpen: vi.fn() };
+    render(createElement(SettingsGuide, props({ membership })));
+    const row = screen.getByRole("link", { name: "Open GoGoPass" });
+    expect(row.textContent).toContain("Review your GoGoPass plan, restore purchases, or manage an active subscription.");
+    fireEvent.click(row);
+    expect(membership.onOpen).toHaveBeenCalledTimes(1);
   });
 
   it("language > given the row tapped > the sheet lists only ไทย and English and a pick reports it", () => {

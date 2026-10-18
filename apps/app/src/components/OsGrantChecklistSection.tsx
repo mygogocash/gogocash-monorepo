@@ -38,15 +38,11 @@ type OsGrantChecklistSectionProps = {
 };
 
 /**
- * Read-only OS permission checklist for Privacy Center / Account Settings
- * (#2652). Status + denied recovery only — never requests a new OS grant.
+ * The OS permission rows (read-only: status and denied recovery, never a new
+ * request), refreshed when the app comes back to the foreground. Shared by
+ * today's checklist card and the design-mix settings rows.
  */
-export function OsGrantChecklistSection({
-  detector,
-  platformOS = Platform.OS,
-}: OsGrantChecklistSectionProps = {}) {
-  const styles = useThemedStyles(createOsGrantChecklistStyles);
-  const tc = useCopy();
+export function useOsGrantChecklist({ detector, platformOS = Platform.OS }: OsGrantChecklistSectionProps = {}) {
   const [rows, setRows] = useState<OsGrantRow[]>([]);
   const [loaded, setLoaded] = useState(false);
 
@@ -105,6 +101,20 @@ export function OsGrantChecklistSection({
     }
   };
 
+  return { loaded, openRowSettings, rows };
+}
+
+/**
+ * Read-only OS permission checklist for Privacy Center / Account Settings
+ * (#2652). Status + denied recovery only — never requests a new OS grant.
+ */
+export function OsGrantChecklistSection({
+  detector,
+  platformOS = Platform.OS,
+}: OsGrantChecklistSectionProps = {}) {
+  const styles = useThemedStyles(createOsGrantChecklistStyles);
+  const tc = useCopy();
+  const { loaded, openRowSettings, rows } = useOsGrantChecklist({ detector, platformOS });
   if (!loaded || rows.length === 0) {
     return null;
   }
@@ -173,7 +183,7 @@ function OsGrantChecklistRow({
   );
 }
 
-function labelForGrant(id: OsGrantRow["id"]): string {
+export function labelForGrant(id: OsGrantRow["id"]): string {
   switch (id) {
     case "notifications":
       return SYSTEM_CONSENT_CHECKLIST_COPY.notificationsLabel;
@@ -190,7 +200,7 @@ function labelForGrant(id: OsGrantRow["id"]): string {
   }
 }
 
-function statusLabel(status: OsGrantDisplayStatus): string {
+export function statusLabel(status: OsGrantDisplayStatus): string {
   switch (status) {
     case "granted":
       return SYSTEM_CONSENT_CHECKLIST_COPY.statusGranted;
