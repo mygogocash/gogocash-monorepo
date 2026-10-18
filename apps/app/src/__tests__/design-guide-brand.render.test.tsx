@@ -16,10 +16,11 @@ vi.mock("react-native", async () => {
   return { ...actual, useWindowDimensions: () => viewport };
 });
 
-import { webShopDetailGroceryGalaxy } from "@mobile/design/webDesignParity";
+import { getToastBottomClearance, webShopDetailGroceryGalaxy } from "@mobile/design/webDesignParity";
 import type { ShopDetail } from "@mobile/screens/customerShopDetail/shopDetailModel";
 import { brandGuideSampleCoupons } from "@mobile/screens/guide/brand/brandGuideModel";
 const { BrandGuideBody } = await import("@mobile/screens/guide/brand/BrandGuide");
+type BrandGuideBodyProps = import("@mobile/screens/guide/brand/BrandGuide").BrandGuideBodyProps;
 
 const shop = webShopDetailGroceryGalaxy as unknown as ShopDetail;
 
@@ -32,7 +33,7 @@ const rgb = (hex: string) => {
 };
 const channels = (css: string) => (css.match(/[\d.]+/g) ?? []).slice(0, 3).map((v) => String(Math.round(Number(v)))).join(",");
 
-function renderBrand(onShopNow = vi.fn()) {
+function renderBrand(onShopNow = vi.fn(), overrides: Partial<BrandGuideBodyProps> = {}) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     createElement(
@@ -49,6 +50,8 @@ function renderBrand(onShopNow = vi.fn()) {
         refreshControl: createElement(RefreshControl, { onRefresh: () => {}, refreshing: false }),
         shop,
         topInset: 0,
+        bottomInset: 0,
+        ...overrides,
       }),
     ),
   );
@@ -61,19 +64,30 @@ describe("Brand page from the design guide (owner approved, 2026-10-08)", () => 
     const name = screen.getByTestId("guide-brand-name");
     expect(name.textContent).toBe("Grocery Galaxy");
     expect(getComputedStyle(name).fontSize).toBe("22px");
-    expect(screen.getByText("Up to 26.5% cashback")).toBeTruthy();
+    // The chip under the name, then the Shop now bar (option A, owner 2026-10-18).
+    expect(screen.getAllByText("Up to 26.5% cashback")).toHaveLength(2);
   });
 
   it("rate chip > given the top rate on the mint chip > then its words are the Home menu icon green #00AA80 (owner, 2026-10-15)", () => {
     renderBrand();
-    expect(channels(getComputedStyle(screen.getByText("Up to 26.5% cashback")).color)).toBe(rgb(HOME_ICON_GREEN));
+    const [chip] = screen.getAllByText("Up to 26.5% cashback");
+    expect(channels(getComputedStyle(chip!).color)).toBe(rgb(HOME_ICON_GREEN));
   });
 
-  it("tiles > given two coupons > then the coupons tile carries a 2 and Shop now runs the page's own Shop Now", () => {
+  it("option A > given two coupons > then two outline buttons say Rates and terms and 2 coupons, and the sticky bar's Shop now runs the page's own Shop Now (owner, 2026-10-18)", () => {
     const onShopNow = renderBrand();
-    expect(screen.getByTestId("guide-brand-coupons-badge").textContent).toBe("2");
-    fireEvent.click(screen.getByTestId("guide-brand-shop-now"));
+    expect(screen.getByRole("button", { name: "Rates and terms" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "2 coupons" })).toBeTruthy();
+    const bar = screen.getByTestId("guide-brand-shop-bar");
+    expect(within(bar).getByText("Up to 26.5% cashback")).toBeTruthy();
+    expect(within(bar).getByText("Starts when you shop from here")).toBeTruthy();
+    fireEvent.click(within(bar).getByRole("button", { name: "Shop now" }));
     expect(onShopNow).toHaveBeenCalledTimes(1);
+  });
+
+  it("option A > given the bar over the tab bar > then it stands above the toast's clearance, so the nav never covers it", () => {
+    renderBrand(vi.fn(), { dock: createElement("nav", { "aria-label": "Tabs" }) });
+    expect(getComputedStyle(screen.getByTestId("guide-brand-shop-bar")).bottom).toBe(`${getToastBottomClearance(0)}px`);
   });
 
   it("coupons > given the brand's coupons > then each shows its deal and last day", () => {

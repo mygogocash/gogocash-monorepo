@@ -32,3 +32,19 @@ describe("brand guide model (owner approved the Brand drawing, 2026-10-08)", () 
     expect(coupons.map((c) => c.linkAvailable)).toEqual([true, true]);
   });
 });
+
+describe("Brand page option A · words (owner, 2026-10-18)", () => {
+  it("words > given Thai and Vietnamese > the two buttons and the Shop now bar each have their own reading", async () => {
+    const { translateCopy } = await import("@mobile/i18n/messages");
+    const lines: Record<string, [string, string]> = {
+      "Rates and terms": ["อัตราเงินคืนและเงื่อนไข", "Tỷ lệ và điều khoản"],
+      "Starts when you shop from here": ["เริ่มนับเมื่อช้อปผ่านหน้านี้", "Bắt đầu khi bạn mua sắm từ đây"],
+      "Earn cashback on this shop": ["รับเงินคืนเมื่อช้อปร้านนี้", "Nhận hoàn tiền khi mua ở cửa hàng này"],
+    };
+    for (const [english, [th, vi]] of Object.entries(lines)) {
+      expect(translateCopy(english, "th"), english).toBe(th);
+      expect(translateCopy(english, "vi"), english).toBe(vi);
+    }
+    expect(translateCopy("{count} coupons", "th")).not.toBe("{count} coupons");
+  });
+});

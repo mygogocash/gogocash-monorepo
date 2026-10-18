@@ -14,6 +14,7 @@ import { GuideGradientFill } from "@mobile/design/guide/GuideGradient";
 import { GuideLogoRow, useGuideTopBrands } from "@mobile/design/guide/GuideShops";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_ROUND, GUIDE_SHADOW, GUIDE_SHOP_BUTTON_STOPS } from "@mobile/design/guide/guideTokens";
+import { getToastBottomClearance } from "@mobile/design/webDesignParity";
 import { useGuideFavoriteToggle } from "@mobile/design/guide/useGuideFavoriteToggle";
 import { ToastContext } from "@mobile/hooks/useToast";
 import { toastErrorMessages } from "@mobile/i18n/toastMessages";
@@ -74,55 +75,103 @@ function Chip({ children, tone }: { children: ReactNode; tone: "rate" | "plain" 
   );
 }
 
-/** One of the three 64 tiles: cashback info, coupons (with a count), shop now. */
-function Tile({ badge, icon: Icon, label, onPress, testID }: { badge?: number; icon: IconComponent; label: string; onPress: () => void; testID?: string }) {
+/**
+ * One of the two outline buttons under the name (option A, owner 2026-10-18):
+ * the rates and terms sheet, and this brand's coupons. At least 48 high, a 20
+ * green icon and the words, on two lines when a language needs them (Thai).
+ */
+function ActionButton({ icon: Icon, label, onPress, testID }: { icon: IconComponent; label: string; onPress: () => void; testID: string }) {
   const g = useGuide();
   return (
     <Pressable
       accessibilityLabel={label}
       accessibilityRole="button"
       onPress={onPress}
-      style={({ pressed }) => ({ alignItems: "center", backgroundColor: pressed ? g.line : g.surface, borderRadius: 16, flex: 1, gap: 4, height: 64, justifyContent: "center" })}
+      style={({ pressed }) => ({
+        alignItems: "center",
+        backgroundColor: pressed ? g.surface : g.card,
+        borderColor: g.line,
+        borderRadius: 14,
+        borderWidth: 1,
+        flex: 1,
+        flexDirection: "row",
+        gap: 8,
+        minHeight: 48,
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+      })}
       testID={testID}
     >
-      <Icon color={g.ink} size={24} />
-      <GText size={14}>{label}</GText>
-      {badge ? (
-        <View
-          style={{ alignItems: "center", backgroundColor: g.badge, borderRadius: GUIDE_ROUND, height: 18, justifyContent: "center", minWidth: 18, paddingHorizontal: 5, position: "absolute", right: 10, top: 6 }}
-          testID={testID ? `${testID}-badge` : undefined}
-        >
-          <GText bold color={g.white} size={12}>
-            {badge}
-          </GText>
-        </View>
-      ) : null}
+      <Icon color={g.green} size={20} />
+      <GText numberOfLines={2} size={14} style={{ flex: 1 }}>
+        {label}
+      </GText>
     </Pressable>
   );
 }
 
-function ShopNowTile({ label, onPress }: { label: string; onPress: () => void }) {
+/** The sticky bar's height; the page leaves this much room above the nav for it. */
+export const BRAND_SHOP_BAR_HEIGHT = 72;
+
+/**
+ * Option A (owner, 2026-10-18): Shop now never scrolls away. A card floats
+ * above the tab bar with the top rate and when it starts, and the gradient
+ * Shop now pill runs the page's own Shop Now.
+ */
+function ShopNowBar({ bottom, onShopNow, rate }: { bottom: number; onShopNow: () => void; rate: string | null }) {
   const g = useGuide();
+  const tc = useCopy();
   return (
-    <Pressable
-      accessibilityLabel={label}
-      accessibilityRole="button"
-      onPress={onPress}
-      style={({ pressed }) => [
-        { alignItems: "center", borderRadius: 16, flex: 1, gap: 4, height: 64, justifyContent: "center", opacity: pressed ? 0.9 : 1, overflow: "hidden" },
+    <View
+      style={[
+        {
+          alignItems: "center",
+          backgroundColor: g.card,
+          borderColor: g.line,
+          borderRadius: 20,
+          borderWidth: 1,
+          bottom,
+          flexDirection: "row",
+          gap: 12,
+          height: BRAND_SHOP_BAR_HEIGHT,
+          left: 16,
+          paddingLeft: 16,
+          paddingRight: 12,
+          position: "absolute",
+          right: 16,
+        },
         GUIDE_SHADOW.button,
       ]}
-      testID="guide-brand-shop-now"
+      testID="guide-brand-shop-bar"
     >
-      <GuideGradientFill stops={GUIDE_SHOP_BUTTON_STOPS} />
-      {/* A View keeps the icon above the gradient (web paints positioned layers over plain ones). */}
-      <View>
-        <ShoppingCartSimple color={g.white} size={24} />
+      <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
+        <GText bold color={g.greenText} numberOfLines={1} size={16}>
+          {rate ? tc("Up to {rate} cashback", { rate }) : tc("Earn cashback on this shop")}
+        </GText>
+        <GText color={g.ink2} numberOfLines={1} size={12}>
+          {tc("Starts when you shop from here")}
+        </GText>
       </View>
-      <GText bold color={g.white} size={14}>
-        {label}
-      </GText>
-    </Pressable>
+      <Pressable
+        accessibilityLabel={tc("Shop now")}
+        accessibilityRole="button"
+        onPress={() => {
+          playHaptic("primaryPress");
+          onShopNow();
+        }}
+        style={({ pressed }) => ({ alignItems: "center", borderRadius: GUIDE_ROUND, flexDirection: "row", gap: 8, height: 48, opacity: pressed ? 0.9 : 1, overflow: "hidden", paddingHorizontal: 20 })}
+        testID="guide-brand-shop-now"
+      >
+        <GuideGradientFill stops={GUIDE_SHOP_BUTTON_STOPS} />
+        {/* A View keeps the icon and words above the gradient (web paints positioned layers over plain ones). */}
+        <View style={{ alignItems: "center", flexDirection: "row", gap: 8 }}>
+          <ShoppingCartSimple color={g.white} size={20} />
+          <GText bold color={g.white} size={16}>
+            {tc("Shop now")}
+          </GText>
+        </View>
+      </Pressable>
+    </View>
   );
 }
 
@@ -186,6 +235,8 @@ function BrandCouponCard({ coupon, logo, onUseCoupon }: { coupon: ShopCoupon; lo
 }
 
 export type BrandGuideBodyProps = {
+  /** The phone's bottom safe area, so the Shop now bar clears the tab bar on every device. */
+  readonly bottomInset: number;
   readonly cover: ImageSourcePropType | null;
   readonly coupons: readonly ShopCoupon[];
   readonly dock: ReactNode;
@@ -199,7 +250,7 @@ export type BrandGuideBodyProps = {
 };
 
 /** The brand page from the design guide (drawing "Brand"). The screen keeps the data, Shop Now, coupons and the redirect wall. */
-export function BrandGuideBody({ cover, coupons, dock, isAuthed, onShare, onShopNow, onUseCoupon, refreshControl, shop, topInset }: BrandGuideBodyProps) {
+export function BrandGuideBody({ bottomInset, cover, coupons, dock, isAuthed, onShare, onShopNow, onUseCoupon, refreshControl, shop, topInset }: BrandGuideBodyProps) {
   const g = useGuide();
   const tc = useCopy();
   const router = useRouter();
@@ -217,9 +268,11 @@ export function BrandGuideBody({ cover, coupons, dock, isAuthed, onShare, onShop
   const more = useGuideTopBrands(11).filter((brand) => brand.id !== shop.id && brand.brand !== shop.brand).slice(0, 10);
   const logo = shop.logoUri ? { uri: shop.logoUri } : null;
   const side = width - 32;
+  // Over the tab bar when there is one (the toast's clearance), else over the safe area.
+  const barBottom = dock ? getToastBottomClearance(bottomInset) : Math.max(16, bottomInset) + 8;
   return (
     <View style={{ backgroundColor: g.page, flex: 1, position: "relative", width: "100%" }} testID="guide-brand">
-      <ScrollView contentContainerStyle={{ paddingBottom: GUIDE_NAV_CLEARANCE }} ref={scrollRef} refreshControl={refreshControl} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={{ paddingBottom: Math.max(GUIDE_NAV_CLEARANCE, barBottom) + BRAND_SHOP_BAR_HEIGHT + 16 }} ref={scrollRef} refreshControl={refreshControl} showsVerticalScrollIndicator={false}>
         <TopBar onShare={onShare} shop={shop} showFavorite={isAuthed} topInset={topInset} />
         <View style={{ marginHorizontal: 16 }}>
           {cover ? (
@@ -251,9 +304,13 @@ export function BrandGuideBody({ cover, coupons, dock, isAuthed, onShare, onShop
           </View>
         </View>
         <View style={{ flexDirection: "row", gap: 8, paddingHorizontal: 16, paddingTop: 16 }}>
-          <Tile icon={Percent} label={tc("Cashback info")} onPress={() => setRatesOpen(true)} testID="guide-brand-rates" />
-          <Tile badge={coupons.length} icon={Ticket} label={tc("Coupons")} onPress={openCoupons} testID="guide-brand-coupons" />
-          <ShopNowTile label={tc("Shop now")} onPress={onShopNow} />
+          <ActionButton icon={Percent} label={tc("Rates and terms")} onPress={() => setRatesOpen(true)} testID="guide-brand-rates" />
+          <ActionButton
+            icon={Ticket}
+            label={coupons.length === 0 ? tc("Coupons") : coupons.length === 1 ? tc("1 coupon") : tc("{count} coupons", { count: coupons.length })}
+            onPress={openCoupons}
+            testID="guide-brand-coupons"
+          />
         </View>
         <View onLayout={(event) => (sectionsY.current = event.nativeEvent.layout.y)} style={{ gap: 32, paddingHorizontal: 16, paddingTop: 32 }}>
           {shop.trackingPeriod.length > 0 ? (
@@ -279,6 +336,7 @@ export function BrandGuideBody({ cover, coupons, dock, isAuthed, onShare, onShop
           ) : null}
         </View>
       </ScrollView>
+      <ShopNowBar bottom={barBottom} onShopNow={onShopNow} rate={topRate} />
       {dock}
       <BrandCashbackSheet onClose={() => setRatesOpen(false)} shop={shop} visible={ratesOpen} />
     </View>

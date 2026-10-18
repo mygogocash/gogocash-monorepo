@@ -1977,5 +1977,8 @@
   "guideQuestShareAddRank": "Thêm hạng của mình",
   "guideQuestShareRankLine": "Mình đang hạng {rank}.",
   "guideQuestShareMessage": "Mua sắm nhận hoàn tiền, tích điểm và cùng mình leo bảng xếp hạng trên GoGoQuest. Kết thúc vòng {date}.",
-  "guideSettingsAllow": "Cho phép"
+  "guideSettingsAllow": "Cho phép",
+  "guideBrandRatesTerms": "Tỷ lệ và điều khoản",
+  "guideBrandBarStarts": "Bắt đầu khi bạn mua sắm từ đây",
+  "guideBrandBarNoRate": "Nhận hoàn tiền khi mua ở cửa hàng này"
 }

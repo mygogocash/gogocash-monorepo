@@ -1285,6 +1285,7 @@ export function CustomerShopDetailScreen({
   const brandGuideBody =
     isDesignMixOn("guideBrand") && !isDesktop && !embeddedInDualPane ? (
       <BrandGuideBody
+        bottomInset={insets.bottom}
         // As drawn: the brand's own square art fills the 361 square; a banner only stands in without one.
         cover={
           shop.logoUri

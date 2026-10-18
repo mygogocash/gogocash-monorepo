@@ -71,6 +71,7 @@ function renderBrand(coupons: readonly ShopCoupon[]) {
           refreshControl: createElement(RefreshControl, { onRefresh: () => {}, refreshing: false }),
           shop,
           topInset: 0,
+          bottomInset: 0,
         }),
       ),
     ),
