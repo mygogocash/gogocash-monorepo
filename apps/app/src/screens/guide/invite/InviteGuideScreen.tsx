@@ -8,6 +8,8 @@ import { trackReferralLinkShared } from "@mobile/analytics/events";
 import { reportReferralShare } from "@mobile/auth/referralShare";
 import { AccountPageShell } from "@mobile/components/AccountPageShell";
 import { getMobileEnv } from "@mobile/config/env";
+import { isDesignMixOn } from "@mobile/design/designMix";
+import { GUIDE_SHARE_COPY } from "@mobile/design/guide/guideShareCopy";
 import { GUIDE_TOAST_COPY } from "@mobile/design/guide/guideToastCopy";
 import { referralFaqItems } from "@mobile/design/referralFaqVisibility";
 import { webReferralPage } from "@mobile/design/webDesignParity";
@@ -25,8 +27,10 @@ import { saveInviteQrOnWeb } from "./inviteQrSave";
 
 /*
  * How a send is recorded. Copies go to our own table exactly as today's page
- * sends them. The share menu and Save QR have no name on the server yet, so
- * they reach analytics only until the team decides (#3472).
+ * sends them. The phone's share menu and Save QR have no name on the server
+ * yet, so they reach analytics only until the team decides (#3472). With share
+ * option A (`guideShare`) each channel is named, so every send is recorded
+ * under its own channel (line, messenger, facebook, more).
  */
 const SHARE_SOURCE = "referral";
 
@@ -105,6 +109,17 @@ export function InviteGuideScreen({
           return shareInviteLink({ copy: copyWithHaptic, share: (content) => Share.share(content), url: inviteUrl });
         }}
         percent={percent}
+        shareChannels={
+          isDesignMixOn("guideShare")
+            ? {
+                message: tc(GUIDE_SHARE_COPY.inviteMessage),
+                onShared: (channel) => {
+                  trackReferralLinkShared(null, { shareChannel: channel, sourceSection: SHARE_SOURCE });
+                  void reportReferralShare({ channel });
+                },
+              }
+            : null
+        }
       />
     </AccountPageShell>
   );

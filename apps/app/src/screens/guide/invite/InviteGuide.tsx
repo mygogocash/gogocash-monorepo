@@ -18,7 +18,7 @@ import { InviteFriendsTab } from "./InviteFriendsTab";
 import { INVITE_GUIDE_COPY as COPY } from "./inviteGuideCopy";
 import type { InviteShareOutcome } from "./inviteGuideModel";
 import { InviteCodeSheet, InviteFaqSheet, InviteStepsSheet } from "./InviteInfoSheets";
-import { InviteShareSheet } from "./InviteShareSheet";
+import { InviteShareSheet, type InviteShareChannels } from "./InviteShareSheet";
 
 export type InviteCodeEntry = ReturnType<typeof useNameInviter>;
 
@@ -38,6 +38,8 @@ export type InviteGuideProps = {
   onCopyCode(): Promise<boolean>;
   onCopyLink(): Promise<boolean>;
   onShare(): Promise<InviteShareOutcome>;
+  /** Share option A (design mix `guideShare`): the sheet's channel row in place of "Share to". */
+  shareChannels?: InviteShareChannels | null;
   /** Left out where the picture cannot be saved yet (phones), which hides Save QR. */
   onSaveQr?: () => void;
   onMissingFriend(): void;
@@ -229,6 +231,7 @@ export function InviteGuide(props: InviteGuideProps) {
       </View>
       {sheet === "share" ? (
         <InviteShareSheet
+          channels={props.shareChannels}
           code={props.code}
           inviteUrl={props.inviteUrl}
           onClose={close}

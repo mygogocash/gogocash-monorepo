@@ -2031,5 +2031,14 @@
   "shellV2ChatUnreadCount": "{count} unread",
   "shellV2ChatMessagesUnreadLabel": "Messages, {count} unread",
   "shellV2MessageTabUnreadOne": "Message, 1 unread message",
-  "shellV2MessageTabUnreadMany": "Message, {count} unread messages"
+  "shellV2MessageTabUnreadMany": "Message, {count} unread messages",
+  "guideShareFriendSees": "Your friend gets this message",
+  "guideShareToLine": "Share to LINE",
+  "guideShareToMessenger": "Share to Messenger",
+  "guideShareToFacebook": "Share to Facebook",
+  "guideShareMoreApps": "More apps",
+  "guideShareShopTitle": "Share this shop",
+  "guideShareShopMessage": "{shop}: up to {cashback} cashback with GoGoCash. Shop through my link and get cashback too.",
+  "guideShareInviteMessage": "Join me on GoGoCash and get the full cashback when you shop online. Sign up with my link:",
+  "guideShareSpendTitle": "Share this month's summary"
 }

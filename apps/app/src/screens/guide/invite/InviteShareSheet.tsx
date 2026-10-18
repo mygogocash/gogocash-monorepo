@@ -1,8 +1,10 @@
-import { Pressable, View } from "react-native";
+import { Platform, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useGuideCopiedFlag } from "@mobile/design/guide/GuideBlocks";
 import { GuideSheet } from "@mobile/design/guide/GuideSheet";
+import { guideShareChannels, type GuideShareChannel } from "@mobile/design/guide/guideShareModel";
+import { GUIDE_SHARE_ROUND_TILE, GuideShareChannelRow, GuideShareTile, useGuideShareSend } from "@mobile/design/guide/GuideShareSheet";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -57,12 +59,58 @@ function RoundAction({ icon: Icon, label, onPress }: { icon: IconComponent; labe
   );
 }
 
+/** What the sheet sends through LINE, Messenger, Facebook and More (design mix `guideShare`). */
+export type InviteShareChannels = {
+  /** The words the friend gets before the link. */
+  message: string;
+  onShared(channel: GuideShareChannel): void;
+};
+
+/**
+ * Share option A on the Invite sheet: LINE · Messenger · Facebook · More in
+ * place of the lone "Share to", Save QR after them. The sheet's own fields
+ * already copy the code and the link, so there is no Copy tile.
+ */
+function InviteChannelRow({
+  channels,
+  inviteUrl,
+  onCopied,
+  onSaveQr,
+}: {
+  channels: InviteShareChannels;
+  inviteUrl: string;
+  onCopied(): void;
+  onSaveQr?: () => void;
+}) {
+  const tc = useCopy();
+  const send = useGuideShareSend({ message: channels.message, onCopied, onShared: channels.onShared, url: inviteUrl });
+  const list = guideShareChannels({ hasUrl: true, platformOs: Platform.OS }).filter((channel) => channel !== "copy");
+  return (
+    <GuideShareChannelRow channels={list} onSend={send}>
+      {onSaveQr ? (
+        <GuideShareTile
+          label={tc(COPY.saveQr)}
+          name={tc(COPY.saveQr)}
+          onPress={onSaveQr}
+          tile={
+            <View style={[GUIDE_SHARE_ROUND_TILE, { backgroundColor: GUIDE.tint }]}>
+              <DownloadSimple color={GUIDE.green} size={24} />
+            </View>
+          }
+        />
+      ) : null}
+    </GuideShareChannelRow>
+  );
+}
+
 /**
  * "ชวนเพื่อน" pop-up (owner picked Crypto.com's, 2026-10-14): the QR, the code
  * and the link with copy buttons, then Save QR and Share to. A copy says
- * "คัดลอกแล้ว" in an Ink pill at the foot of the sheet.
+ * "คัดลอกแล้ว" in an Ink pill at the foot of the sheet. With `channels` (share
+ * option A) the foot is the channel row instead.
  */
 export function InviteShareSheet({
+  channels = null,
   code,
   inviteUrl,
   onClose,
@@ -71,6 +119,7 @@ export function InviteShareSheet({
   onSaveQr,
   onShare,
 }: {
+  channels?: InviteShareChannels | null;
   code: string;
   inviteUrl: string;
   onClose(): void;
@@ -95,18 +144,24 @@ export function InviteShareSheet({
           <CopyField code copyLabel={tc(COPY.copyCode)} label={tc(COPY.codeLabel)} onCopy={copyThen(onCopyCode)} value={code} />
           <CopyField copyLabel={tc(COPY.copyLink)} label={tc(COPY.linkLabel)} onCopy={copyThen(onCopyLink)} value={readableLink(inviteUrl)} />
         </View>
-        <View style={{ flexDirection: "row", gap: 64, justifyContent: "center", marginTop: 24 }}>
-          {onSaveQr ? <RoundAction icon={DownloadSimple} label={tc(COPY.saveQr)} onPress={onSaveQr} /> : null}
-          <RoundAction
-            icon={DotsThree}
-            label={tc(COPY.shareTo)}
-            onPress={() => {
-              void onShare().then((outcome) => {
-                if (outcome === "copied") flagCopied();
-              });
-            }}
-          />
-        </View>
+        {channels ? (
+          <View style={{ marginTop: 24 }}>
+            <InviteChannelRow channels={channels} inviteUrl={inviteUrl} onCopied={flagCopied} onSaveQr={onSaveQr} />
+          </View>
+        ) : (
+          <View style={{ flexDirection: "row", gap: 64, justifyContent: "center", marginTop: 24 }}>
+            {onSaveQr ? <RoundAction icon={DownloadSimple} label={tc(COPY.saveQr)} onPress={onSaveQr} /> : null}
+            <RoundAction
+              icon={DotsThree}
+              label={tc(COPY.shareTo)}
+              onPress={() => {
+                void onShare().then((outcome) => {
+                  if (outcome === "copied") flagCopied();
+                });
+              }}
+            />
+          </View>
+        )}
       </View>
       {copied ? (
         <View

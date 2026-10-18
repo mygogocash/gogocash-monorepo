@@ -160,6 +160,7 @@ import { Envelope as PhEnvelope } from "phosphor-react-native/src/icons/Envelope
 import { CalendarX as PhCalendarX } from "phosphor-react-native/src/icons/CalendarX";
 import { Scales as PhScales } from "phosphor-react-native/src/icons/Scales";
 import { FacebookLogo as PhFacebookLogo } from "phosphor-react-native/src/icons/FacebookLogo";
+import { MessengerLogo as PhMessengerLogo } from "phosphor-react-native/src/icons/MessengerLogo";
 import { InstagramLogo as PhInstagramLogo } from "phosphor-react-native/src/icons/InstagramLogo";
 import { YoutubeLogo as PhYoutubeLogo } from "phosphor-react-native/src/icons/YoutubeLogo";
 import { XLogo as PhXLogo } from "phosphor-react-native/src/icons/XLogo";
@@ -361,6 +362,7 @@ export const Envelope: IconComponent = adapt(PhEnvelope, "Envelope");
 export const CalendarX: IconComponent = adapt(PhCalendarX, "CalendarX");
 export const Scales: IconComponent = adapt(PhScales, "Scales");
 export const FacebookLogo: IconComponent = adapt(PhFacebookLogo, "FacebookLogo");
+export const MessengerLogo: IconComponent = adapt(PhMessengerLogo, "MessengerLogo");
 export const InstagramLogo: IconComponent = adapt(PhInstagramLogo, "InstagramLogo");
 export const YoutubeLogo: IconComponent = adapt(PhYoutubeLogo, "YoutubeLogo");
 export const XLogo: IconComponent = adapt(PhXLogo, "XLogo");

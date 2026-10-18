@@ -257,6 +257,13 @@ const shopSource = readFileSync(
   ),
   "utf8",
 );
+const shopShareSource = readFileSync(
+  resolve(
+    dirname(fileURLToPath(import.meta.url)),
+    "../screens/customerShopDetail/useShopShare.tsx",
+  ),
+  "utf8",
+);
 
 // Mount inside QueryClientProvider (useCustomerAccountResource calls useQuery
 // unconditionally; default account data source is "fixtures" so the resource resolves to
@@ -1797,18 +1804,22 @@ describe("CustomerShopDetailScreen — Wave B foundations adopted (source signal
     expect(shopSource).toContain('from "@mobile/hooks/useToast"');
     expect(shopSource).toContain("useToast(");
     expect(shopSource).toContain(".show(");
+    // The share action itself lives in useShopShare (share option A, 2026-10-18).
+    expect(shopSource).toContain("useShopShare(shop)");
+    expect(shopShareSource).toContain("useToast(");
+    expect(shopShareSource).toContain("toast.show(");
   });
 
   it("reuses the existing translated 'Copied to clipboard' string for the toast (no new copy)", () => {
     // tc("Copied to clipboard") reverse-looks-up the walletTransactionsCopied catalog key,
     // which already has a Thai translation ("คัดลอกแล้ว") — so the toast localizes without
     // introducing a new mobile-only string.
-    expect(shopSource).toContain('tc("Copied to clipboard")');
+    expect(shopShareSource).toContain('tc("Copied to clipboard")');
   });
 
   it("imports haptics and fires success feedback on the share action", () => {
-    expect(shopSource).toContain('from "@mobile/lib/haptics"');
-    expect(shopSource).toContain("haptics.success(");
+    expect(shopShareSource).toContain('from "@mobile/lib/haptics"');
+    expect(shopShareSource).toContain("haptics.success(");
   });
 
   it("adds pull-to-refresh (RefreshControl) wired to the merchant resource refetch", () => {

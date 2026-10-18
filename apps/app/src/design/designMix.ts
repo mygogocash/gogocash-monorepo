@@ -97,6 +97,9 @@ export const DESIGN_MIX_PIECES = [
   // Account Settings, look A round 2: General with the display pictures, Thai and English only,
   // no menu-bar setting, the community grid; the delete steps keep the typed DELETE (owner, 2026-10-17).
   "guideAccountSettings",
+  // Share option A (owner, 2026-10-18): the branded LINE-first share sheet on the
+  // Invite page, the shop page and GoGoSpend (canvas "GoGoCash share upgrade options").
+  "guideShare",
 ] as const;
 
 /**

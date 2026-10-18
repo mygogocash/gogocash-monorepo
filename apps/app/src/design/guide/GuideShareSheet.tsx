@@ -1,0 +1,264 @@
+import { useState, type ReactNode } from "react";
+import { Linking, Platform, Pressable, Share, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { useCopy } from "@mobile/i18n/useCopy";
+import { copyToClipboard } from "@mobile/lib/clipboard";
+import { playHaptic } from "@mobile/lib/hapticMoment";
+import { CoinVertical, DotsThree, FacebookLogo, Link, MessengerLogo } from "@mobile/theme/icons";
+
+import { useGuideCopiedFlag } from "./GuideBlocks";
+import { GuideSheet } from "./GuideSheet";
+import { GUIDE_SHARE_COPY as COPY } from "./guideShareCopy";
+import {
+  facebookShareUrl,
+  guideShareChannels,
+  guideShareText,
+  lineShareUrl,
+  messengerShareUrl,
+  type GuideShareChannel,
+} from "./guideShareModel";
+import { GText } from "./GuideText";
+import { GUIDE, GUIDE_ROUND } from "./guideTokens";
+
+/** The link as the member reads it: no "https://". */
+function readableLink(url: string): string {
+  return url.replace(/^https?:\/\//, "");
+}
+
+/** One channel: a 56 tile and its 12 name under it; the whole column is the touch. */
+export function GuideShareTile({ label, name, onPress, tile }: { label: string; name: string; onPress(): void; tile: ReactNode }) {
+  return (
+    <Pressable accessibilityLabel={label} accessibilityRole="button" onPress={onPress} style={{ alignItems: "center", flex: 1, gap: 8, minWidth: 0 }}>
+      {tile}
+      <GText numberOfLines={1} size={12} style={{ textAlign: "center" }}>
+        {name}
+      </GText>
+    </Pressable>
+  );
+}
+
+/** The 56 circle a channel's icon sits in. */
+export const GUIDE_SHARE_ROUND_TILE = { alignItems: "center", borderRadius: GUIDE_ROUND, height: 56, justifyContent: "center", width: 56 } as const;
+
+/**
+ * What a tap on a channel does: LINE, Messenger and Facebook open their own
+ * share pages; a channel that cannot open falls back to the phone's sheet, and
+ * if even that fails the link is copied. Copy ticks once and calls `onCopied`.
+ * `onShared` names the channel for the caller to record.
+ */
+export function useGuideShareSend({
+  message,
+  onCopied,
+  onShared,
+  url,
+}: {
+  message: string;
+  onCopied(): void;
+  onShared?: (channel: GuideShareChannel) => void;
+  url: string | null;
+}): (channel: GuideShareChannel) => void {
+  const text = guideShareText(message, url);
+  const copy = async () => {
+    if (!(await copyToClipboard(url ?? text))) return;
+    playHaptic("valueCopied");
+    onCopied();
+  };
+  const shareMore = async () => {
+    try {
+      await Share.share({ message: text });
+    } catch {
+      await copy();
+    }
+  };
+  const open = async (link: string) => {
+    try {
+      await Linking.openURL(link);
+    } catch {
+      await shareMore();
+    }
+  };
+  return (channel) => {
+    onShared?.(channel);
+    if (channel === "line") void open(lineShareUrl(text));
+    else if (channel === "messenger" && url) void open(messengerShareUrl(url));
+    else if (channel === "facebook" && url) void open(facebookShareUrl(url));
+    else if (channel === "copy") void copy();
+    else void shareMore();
+  };
+}
+
+/**
+ * The channel row, LINE first: 56 tiles in brand colours, the name under each.
+ * `children` are the caller's own tiles after the channels (the Invite page's Save QR).
+ */
+export function GuideShareChannelRow({
+  channels,
+  children,
+  onSend,
+}: {
+  channels: readonly GuideShareChannel[];
+  children?: ReactNode;
+  onSend(channel: GuideShareChannel): void;
+}) {
+  const tc = useCopy();
+  const tiles: Record<GuideShareChannel, { label: string; name: string; tile: ReactNode }> = {
+    line: {
+      label: tc(COPY.toLine),
+      name: "LINE",
+      tile: (
+        <View style={{ alignItems: "center", backgroundColor: GUIDE.lineBrand, borderRadius: 16, height: 56, justifyContent: "center", width: 56 }}>
+          <GText bold color={GUIDE.white} size={12}>
+            LINE
+          </GText>
+        </View>
+      ),
+    },
+    messenger: {
+      label: tc(COPY.toMessenger),
+      name: "Messenger",
+      tile: (
+        <View style={[GUIDE_SHARE_ROUND_TILE, { backgroundColor: GUIDE.messengerBrand }]}>
+          <MessengerLogo color={GUIDE.white} size={28} weight="fill" />
+        </View>
+      ),
+    },
+    facebook: {
+      label: tc(COPY.toFacebook),
+      name: "Facebook",
+      tile: (
+        <View style={[GUIDE_SHARE_ROUND_TILE, { backgroundColor: GUIDE.facebookBrand }]}>
+          <FacebookLogo color={GUIDE.white} size={30} weight="fill" />
+        </View>
+      ),
+    },
+    copy: {
+      label: tc(COPY.copyLink),
+      name: tc(COPY.copyLink),
+      tile: (
+        <View style={[GUIDE_SHARE_ROUND_TILE, { backgroundColor: GUIDE.tint }]}>
+          <Link color={GUIDE.green} size={24} />
+        </View>
+      ),
+    },
+    more: {
+      label: tc(COPY.moreApps),
+      name: tc(COPY.more),
+      tile: (
+        <View style={[GUIDE_SHARE_ROUND_TILE, { backgroundColor: GUIDE.tint }]}>
+          <DotsThree color={GUIDE.green} size={24} weight="bold" />
+        </View>
+      ),
+    },
+  };
+  return (
+    <View style={{ flexDirection: "row", gap: 4 }}>
+      {channels.map((channel) => (
+        <GuideShareTile key={channel} label={tiles[channel].label} name={tiles[channel].name} onPress={() => onSend(channel)} tile={tiles[channel].tile} />
+      ))}
+      {children}
+    </View>
+  );
+}
+
+/**
+ * Share option A (owner picked A for every share outside GoGoQuest,
+ * 2026-10-18; canvas board A1): our own sheet opens before the phone's. It
+ * shows the words the friend gets with the link, an optional reward line, and
+ * LINE first, then Messenger, Facebook, Copy link and More (the phone's own
+ * sheet). A channel that cannot open falls back to the phone's sheet, so a
+ * share never dead-ends. `onShared` names the channel for the caller to record
+ * (only an invite link is a referral send).
+ */
+export function GuideShareSheet({
+  message,
+  onClose,
+  onShared,
+  platformOs = Platform.OS,
+  rewardLine = null,
+  testID = "guide-share-sheet",
+  title,
+  url,
+}: {
+  /** The words the friend gets, before the link. */
+  message: string;
+  onClose(): void;
+  onShared?: (channel: GuideShareChannel) => void;
+  /** Injected so the web exclusion is testable (render tests run on react-native-web). */
+  platformOs?: string;
+  /** A reward the caller knows is true for this member right now; none promises nothing. */
+  rewardLine?: string | null;
+  testID?: string;
+  title: string;
+  /** Null shares words only (a month summary): Messenger and Facebook then have nothing to carry. */
+  url: string | null;
+}) {
+  const tc = useCopy();
+  const insets = useSafeAreaInsets();
+  const [copied, flagCopied] = useGuideCopiedFlag();
+  const send = useGuideShareSend({ message, onCopied: flagCopied, onShared, url });
+  const channels = guideShareChannels({ hasUrl: Boolean(url), platformOs });
+
+  return (
+    <GuideSheet centerTitle gap={12} onClose={onClose} testID={testID} title={title} visible>
+      <View style={{ gap: 6 }}>
+        <GText color={GUIDE.ink3} size={12}>
+          {tc(COPY.friendSees)}
+        </GText>
+        <View style={{ backgroundColor: GUIDE.surface, borderRadius: 16, gap: 8, padding: 14 }}>
+          <GText size={14}>{message}</GText>
+          {url ? (
+            <GText bold color={GUIDE.greenText} numberOfLines={1} size={14}>
+              {readableLink(url)}
+            </GText>
+          ) : null}
+        </View>
+      </View>
+      {rewardLine ? (
+        <View
+          style={{ alignItems: "center", backgroundColor: GUIDE.tint, borderRadius: 12, flexDirection: "row", gap: 8, paddingHorizontal: 12, paddingVertical: 10 }}
+          testID="guide-share-reward"
+        >
+          <CoinVertical color={GUIDE.gold} size={18} weight="fill" />
+          <GText bold color={GUIDE.greenText} size={14} style={{ flex: 1 }}>
+            {rewardLine}
+          </GText>
+        </View>
+      ) : null}
+      <View style={{ marginTop: 4 }}>
+        <GuideShareChannelRow channels={channels} onSend={send} />
+      </View>
+      {copied ? (
+        <View
+          accessibilityLiveRegion="polite"
+          style={{ backgroundColor: GUIDE.ink, borderRadius: 12, bottom: 32 + insets.bottom, left: 16, paddingHorizontal: 16, paddingVertical: 14, position: "absolute", right: 16 }}
+        >
+          <GText color={GUIDE.white} size={14}>
+            {tc(COPY.copied)}
+          </GText>
+        </View>
+      ) : null}
+    </GuideSheet>
+  );
+}
+
+export type GuideShareOptions = {
+  message: string;
+  onShared?: (channel: GuideShareChannel) => void;
+  rewardLine?: string | null;
+  title: string;
+  url: string | null;
+};
+
+/**
+ * Open the share sheet from any screen: `open` shows it with these words and
+ * link, `sheet` is the element to place at the screen's root (it is null while
+ * closed). Close puts it away.
+ */
+export function useGuideShareSheet(): { open(options: GuideShareOptions): void; sheet: ReactNode } {
+  const [options, setOptions] = useState<GuideShareOptions | null>(null);
+  return {
+    open: setOptions,
+    sheet: options ? <GuideShareSheet {...options} onClose={() => setOptions(null)} /> : null,
+  };
+}

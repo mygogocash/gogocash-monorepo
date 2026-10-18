@@ -52,8 +52,11 @@ export const GUIDE = {
   onDarkSoft: "rgba(255, 255, 255, 0.16)",
   /** Count badges on tiles ("คูปอง 2"). */
   badge: "#E8590C",
-  /** LINE's own green, on the LINE task tile only. */
+  /** LINE's own green, on the LINE task tile and the share sheet's LINE button. */
   lineBrand: "#06C755",
+  /** Messenger's and Facebook's own blues, on the share sheet's buttons only (owner picked share A, 2026-10-18). */
+  messengerBrand: "#0A7CFF",
+  facebookBrand: "#1877F2",
 } as const;
 
 export type GuideColor = keyof typeof GUIDE;

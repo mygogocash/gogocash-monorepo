@@ -151,7 +151,6 @@ import { requestLegalAcceptancePrompt } from "@mobile/legal/legalAcceptanceReche
 import { Skeleton, SkeletonText } from "@mobile/components/Skeleton";
 import { useToast } from "@mobile/hooks/useToast";
 import { useCopy } from "@mobile/i18n/useCopy";
-import { haptics } from "@mobile/lib/haptics";
 import { openTrackedDestination } from "@mobile/lib/openTrackedDestination";
 import {
   getDesktopShellOffset,
@@ -168,6 +167,7 @@ import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
 import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
 import type { ShopDetail } from "@mobile/screens/customerShopDetail/shopDetailModel";
 import { translateTrackingDetail } from "@mobile/screens/customerShopDetail/ShopTrackingPeriod";
+import { useShopShare } from "@mobile/screens/customerShopDetail/useShopShare";
 import { BrandGuideBody } from "@mobile/screens/guide/brand/BrandGuide";
 import { brandGuideSampleCoupons } from "@mobile/screens/guide/brand/brandGuideModel";
 
@@ -316,14 +316,9 @@ export function CustomerShopDetailScreen({
     source: merchantResource.source,
   });
 
-  // Share the merchant referral link, then confirm with a transient toast + success haptic.
-  // Reuses the existing translated "Copied to clipboard" string (tc reverse-looks it up to
-  // the walletTransactionsCopied catalog key -> Thai "คัดลอกแล้ว"), so no new copy is added.
-  // The mock has no real shareable URL yet, so this is the affordance + feedback wiring.
-  const handleShareReferral = () => {
-    toast.show(tc("Copied to clipboard"));
-    void haptics.success();
-  };
+  // Share the shop: its own page with the member's invite code (see useShopShare).
+  const shopShare = useShopShare(shop);
+  const handleShareReferral = shopShare.onShare;
 
   // Mint the per-user tracked link while the redirect overlay plays:
   // the raw tracking_link carries no aff_sub, so conversions through it cannot
@@ -1358,6 +1353,7 @@ export function CustomerShopDetailScreen({
         />
         {redirectOverlay}
         {webmcpSheet}
+        {shopShare.sheet}
       </View>
     );
   }
@@ -1367,6 +1363,7 @@ export function CustomerShopDetailScreen({
       {detailBody}
       {redirectOverlay}
       {webmcpSheet}
+      {shopShare.sheet}
     </View>
   );
 }

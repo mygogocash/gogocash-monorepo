@@ -2031,5 +2031,14 @@
   "shellV2ChatUnreadCount": "ยังไม่ได้อ่าน {count} รายการ",
   "shellV2ChatMessagesUnreadLabel": "ข้อความ ยังไม่ได้อ่าน {count} รายการ",
   "shellV2MessageTabUnreadOne": "ข้อความ มีข้อความที่ยังไม่ได้อ่าน 1 ข้อความ",
-  "shellV2MessageTabUnreadMany": "ข้อความ มีข้อความที่ยังไม่ได้อ่าน {count} ข้อความ"
+  "shellV2MessageTabUnreadMany": "ข้อความ มีข้อความที่ยังไม่ได้อ่าน {count} ข้อความ",
+  "guideShareFriendSees": "เพื่อนจะได้รับข้อความนี้",
+  "guideShareToLine": "แชร์ไปที่ LINE",
+  "guideShareToMessenger": "แชร์ไปที่ Messenger",
+  "guideShareToFacebook": "แชร์ไปที่ Facebook",
+  "guideShareMoreApps": "แอปอื่นๆ",
+  "guideShareShopTitle": "แชร์ร้านนี้",
+  "guideShareShopMessage": "{shop} ให้เงินคืนสูงสุด {cashback} กับ GoGoCash ช้อปผ่านลิงก์ของฉันแล้วรับเงินคืนด้วยกัน",
+  "guideShareInviteMessage": "มาใช้ GoGoCash ด้วยกัน ช้อปออนไลน์แล้วรับเงินคืนเต็มจำนวน สมัครผ่านลิงก์ของฉันได้เลย",
+  "guideShareSpendTitle": "แชร์สรุปเดือนนี้"
 }

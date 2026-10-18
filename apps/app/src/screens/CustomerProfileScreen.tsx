@@ -46,10 +46,10 @@ import { FeatureBetaBadge } from "@mobile/components/FeatureBetaBadge";
 import { profileRowShowsBeta, useSessionAppChrome } from "@mobile/navigation/appChrome";
 import { useProductAccessMe } from "@mobile/productAccess";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
+import { useReferralInviteLink } from "@mobile/auth/useReferralInviteLink";
 import { copyToClipboard } from "@mobile/lib/clipboard";
 import {
   mobileShellLayout,
-  profileInviteUrl,
   profileHubSubNavItems,
   webProfileWalletSummary,
 } from "@mobile/design/webDesignParity";
@@ -346,11 +346,14 @@ function InviteFriendsRow({ href, showBeta = false }: { href: string; showBeta?:
         ? 0
         : null;
 
+  const { inviteUrl } = useReferralInviteLink();
+
   const handleCopyLink = () => {
-    copyInviteLink();
-    // Confirm the copy with a transient toast, reusing the existing translated
-    // catalog string (key walletTransactionsCopied) so Thai resolves too.
-    toast.show(tc("Copied to clipboard"));
+    void copyInviteLink(inviteUrl).then((copied) => {
+      // Confirm the copy with a transient toast, reusing the existing translated
+      // catalog string (key walletTransactionsCopied) so Thai resolves too.
+      if (copied) toast.show(tc("Copied to clipboard"));
+    });
   };
 
   return (
@@ -410,8 +413,12 @@ function InviteFriendsRow({ href, showBeta = false }: { href: string; showBeta?:
   );
 }
 
-function copyInviteLink() {
-  void copyToClipboard(profileInviteUrl);
+function copyInviteLink(inviteUrl: string): Promise<boolean> {
+  // The member's own invite link, the one attribution credits. This copied the
+  // design file's demo link (…/ref/mock-user-001) for everyone, so a friend who
+  // joined through it credited nobody. No link yet: nothing is copied or claimed.
+  if (!inviteUrl) return Promise.resolve(false);
+  return copyToClipboard(inviteUrl);
 }
 
 function ProfileNavRow({

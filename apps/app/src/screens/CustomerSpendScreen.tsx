@@ -26,6 +26,9 @@ import { SpendMediaPermissionPrimer } from "@mobile/components/SpendMediaPermiss
 import { isSpendEnabled } from "@mobile/config/featureFlags";
 import { useMarketSpendEnabled } from "@mobile/navigation/appChrome";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { isDesignMixOn } from "@mobile/design/designMix";
+import { GUIDE_SHARE_COPY } from "@mobile/design/guide/guideShareCopy";
+import { useGuideShareSheet } from "@mobile/design/guide/GuideShareSheet";
 import { openAppSettings } from "@mobile/lib/openAppSettings";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { Text, TextInput } from "@mobile/theme/AppText";
@@ -646,6 +649,11 @@ export function CustomerSpendScreen() {
     }
   }, [amount, category, entryDate, note, refresh, tc, txType]);
 
+  // Share option A (design mix `guideShare`): the month's words go through our
+  // own sheet (LINE first, Copy, More); there is no link, so no Messenger or
+  // Facebook, and no reward line. Off, the phone's sheet opens as today.
+  const summaryShare = useGuideShareSheet();
+  const openSummaryShare = summaryShare.open;
   const onSharePie = useCallback(async () => {
     if (!summary) return;
     const lines = [
@@ -656,6 +664,10 @@ export function CustomerSpendScreen() {
       ),
     ];
     const messageText = lines.join("\n");
+    if (isDesignMixOn("guideShare")) {
+      openSummaryShare({ message: messageText, title: tc(GUIDE_SHARE_COPY.spendTitle), url: null });
+      return;
+    }
     try {
       await Share.share({ message: messageText });
     } catch {
@@ -664,7 +676,7 @@ export function CustomerSpendScreen() {
         setMessage({ text: tc("Could not open LINE to share this month."), tone: "bad" });
       });
     }
-  }, [summary, tc]);
+  }, [openSummaryShare, summary, tc]);
 
   /*
    * Everything the card is drawn from, worked out BEFORE the guards below.
@@ -1858,6 +1870,7 @@ export function CustomerSpendScreen() {
           strokeWidth={typography.iconStrokeWidth}
         />
       </Pressable>
+      {summaryShare.sheet}
     </View>
   );
 }

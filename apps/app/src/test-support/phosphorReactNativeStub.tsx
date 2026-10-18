@@ -156,6 +156,7 @@ export {
   StubIcon as CalendarX,
   StubIcon as Scales,
   StubIcon as FacebookLogo,
+  StubIcon as MessengerLogo,
   StubIcon as InstagramLogo,
   StubIcon as YoutubeLogo,
   StubIcon as XLogo,

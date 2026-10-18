@@ -1957,5 +1957,14 @@
   "shellV2ChatMessagesUnreadLabel": "Tin nhắn, {count} chưa đọc",
   "shellV2MessageTabUnreadOne": "Tin nhắn, 1 tin nhắn chưa đọc",
   "shellV2MessageTabUnreadMany": "Tin nhắn, {count} tin nhắn chưa đọc",
-  "biometricUnlockToggleLabel": "Mở khóa bằng Face ID hoặc vân tay"
+  "biometricUnlockToggleLabel": "Mở khóa bằng Face ID hoặc vân tay",
+  "guideShareFriendSees": "Bạn bè sẽ nhận được tin nhắn này",
+  "guideShareToLine": "Chia sẻ lên LINE",
+  "guideShareToMessenger": "Chia sẻ qua Messenger",
+  "guideShareToFacebook": "Chia sẻ lên Facebook",
+  "guideShareMoreApps": "Ứng dụng khác",
+  "guideShareShopTitle": "Chia sẻ cửa hàng này",
+  "guideShareShopMessage": "{shop}: hoàn tiền tới {cashback} với GoGoCash. Mua qua liên kết của mình để cùng nhận hoàn tiền.",
+  "guideShareInviteMessage": "Tham gia GoGoCash cùng mình, mua sắm online nhận hoàn tiền đầy đủ. Đăng ký qua liên kết của mình:",
+  "guideShareSpendTitle": "Chia sẻ tóm tắt tháng này"
 }
