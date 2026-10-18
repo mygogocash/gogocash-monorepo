@@ -2066,5 +2066,6 @@
   "notificationLineConfirmationOn": "LINE notifications are on.",
   "notificationLineConfirmationOff": "LINE notifications are off.",
   "notificationPromosConfirmationOn": "Promotions are on.",
-  "notificationPromosConfirmationOff": "Promotions are off."
+  "notificationPromosConfirmationOff": "Promotions are off.",
+  "guideSettingsAllow": "Allow"
 }

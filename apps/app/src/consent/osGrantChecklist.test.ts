@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildOsGrantChecklistRows,
+  osGrantRowAction,
   osGrantRowCanOpenSettings,
 } from "@mobile/consent/osGrantChecklist";
 
@@ -79,3 +80,34 @@ describe("buildOsGrantChecklistRows (#2652)", () => {
     expect(rows.every((row) => !osGrantRowCanOpenSettings(row))).toBe(true);
   });
 });
+
+describe("osGrantRowAction (design-guide Settings, owner 2026-10-18)", () => {
+  const ios = (status: "granted" | "denied" | "undetermined" | "unavailable") =>
+    buildOsGrantChecklistRows({ platformOS: "ios", notifications: status, media: status, tracking: status });
+
+  it("given not asked yet on a phone > then every row asks", () => {
+    expect(ios("undetermined").map(osGrantRowAction)).toEqual(["ask", "ask", "ask"]);
+  });
+
+  it("given allowed or turned off > then every row opens the phone's settings", () => {
+    expect(ios("granted").map(osGrantRowAction)).toEqual(["openSettings", "openSettings", "openSettings"]);
+    expect(ios("denied").map(osGrantRowAction)).toEqual(["openSettings", "openSettings", "openSettings"]);
+  });
+
+  it("given a grant this build cannot use > then the row stays still", () => {
+    expect(ios("unavailable").map(osGrantRowAction)).toEqual(["none", "none", "none"]);
+  });
+
+  it("given the web or a store-stripped Usage access row > then nothing to do", () => {
+    const web = buildOsGrantChecklistRows({ platformOS: "web", notifications: "undetermined" });
+    expect(web.map(osGrantRowAction)).toEqual(["none"]);
+    const play = buildOsGrantChecklistRows({ platformOS: "android", usageAccess: "supported_builds" });
+    expect(play.map(osGrantRowAction)).toEqual(["none"]);
+  });
+
+  it("given today's checklist card > then it still only opens settings from a turned-off row", () => {
+    expect(ios("granted").some(osGrantRowCanOpenSettings)).toBe(false);
+    expect(ios("undetermined").some(osGrantRowCanOpenSettings)).toBe(false);
+  });
+});
+

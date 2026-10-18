@@ -1992,5 +1992,6 @@
   "notificationLineConfirmationOn": "Đã bật thông báo qua LINE.",
   "notificationLineConfirmationOff": "Đã tắt thông báo qua LINE.",
   "notificationPromosConfirmationOn": "Đã bật nhận khuyến mãi.",
-  "notificationPromosConfirmationOff": "Đã tắt nhận khuyến mãi."
+  "notificationPromosConfirmationOff": "Đã tắt nhận khuyến mãi.",
+  "guideSettingsAllow": "Cho phép"
 }

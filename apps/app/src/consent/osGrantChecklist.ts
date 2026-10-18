@@ -57,6 +57,34 @@ export function osGrantRowCanOpenSettings(row: OsGrantRow): boolean {
   return row.status === "denied";
 }
 
+export type OsGrantRowAction = "ask" | "openSettings" | "none";
+
+/**
+ * What a tap on a row does on the design-guide Settings page (owner,
+ * 2026-10-18: "device permissions should be workable"). Not asked yet asks the
+ * phone; allowed or turned off opens the phone's settings, the only place
+ * either can change. Rows with no settings surface (web, store-stripped
+ * builds) and rows the build cannot use stay still. Today's checklist card
+ * keeps `osGrantRowCanOpenSettings` and never asks.
+ */
+export function osGrantRowAction(row: OsGrantRow): OsGrantRowAction {
+  if (row.settingsSurface === "none") return "none";
+  switch (row.status) {
+    case "undetermined":
+      return row.id === "usage_access" ? "openSettings" : "ask";
+    case "granted":
+    case "denied":
+      return "openSettings";
+    case "unavailable":
+    case "supported_builds":
+      return "none";
+    default: {
+      const exhaustive: never = row.status;
+      return exhaustive;
+    }
+  }
+}
+
 export function buildOsGrantChecklistRows(
   input: OsGrantChecklistInput,
 ): OsGrantRow[] {
