@@ -31,6 +31,9 @@ export type SavedGuideProps = {
   /** The tab in view's list. */
   status: GuideDirectoryStatus;
   onRetry(): void;
+  /** Pull to refresh: the saved lists and their live rates, read again. */
+  refreshing?: boolean;
+  onRefresh?(): void;
 };
 
 /** Today's directory search words ("Search partners", "Search by store or product…"). */

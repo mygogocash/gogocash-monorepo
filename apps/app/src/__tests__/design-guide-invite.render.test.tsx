@@ -23,6 +23,14 @@ vi.mock("@mobile/theme/icons", async (importOriginal) => {
   return { ...actual, DotsThree: probe("dots"), DownloadSimple: probe("download"), Gift: probe("gift"), HelpCircle: probe("help") };
 });
 
+// Status-bar inset (default 0, the render stub's value); the top-inset case sets a
+// 59pt Dynamic Island. Design-mix pages draw edge to edge, so the page top owns it.
+const topInset = vi.hoisted(() => ({ top: 0 }));
+vi.mock("react-native-safe-area-context", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react-native-safe-area-context")>();
+  return { ...actual, useSafeAreaInsets: () => ({ bottom: 0, left: 0, right: 0, top: topInset.top }) };
+});
+
 import type { ReferralInviteRow } from "@mobile/api/referralMapper";
 import { InviteGuide, type InviteCodeEntry, type InviteGuideProps } from "@mobile/screens/guide/invite/InviteGuide";
 
@@ -326,5 +334,17 @@ describe("Invite friends · your draft · friends tab", () => {
     renderInvite({ friends: [] });
     fireEvent.click(screen.getByRole("tab", { name: "My friends" }));
     expect(screen.getByText("It's been a while since your last invite.")).toBeTruthy();
+  });
+});
+
+describe("Invite friends · your draft · status bar", () => {
+  it("given a 59pt Dynamic Island > the green band starts its back button below it", () => {
+    topInset.top = 59;
+    try {
+      renderInvite();
+      expect(Number.parseFloat(screen.getByTestId("guide-invite-band").style.paddingTop)).toBe(59 + 16);
+    } finally {
+      topInset.top = 0;
+    }
   });
 });

@@ -21,6 +21,8 @@ import { AdminNotificationController } from './notifications/admin-notification.
 import { WithdrawController } from 'src/withdraw/withdraw.controller';
 import { AuthAdminGuard } from './jwt-auth-admin.guard';
 import { TrackingLivenessController } from './tracking-liveness/tracking-liveness.controller';
+import { FlashSaleAdminController } from 'src/flash-sale/flash-sale-admin.controller';
+import { FloatingWidgetAdminController } from 'src/floating-widget/floating-widget-admin.controller';
 
 const GUARDS = '__guards__';
 const rolesOnMethod = (C: unknown, m: string): string[] => {
@@ -359,6 +361,38 @@ describe('Admin Phase-2 RBAC gap closures', () => {
  * with the shared model. If shared read state ever returns, this tier must rise
  * with it — see the index comment on AdminNotificationReadSchema.
  */
+/**
+ * v2 Home engagement (design-mix port): Banner › Flash Sale and Banner ›
+ * Floating widget. Same RBAC as the other banner surfaces — reads at `viewer`
+ * + `banner:view`, writes (including the widget art upload) at `support` +
+ * `banner:manage`. RolesGuard fails open on an empty requirement, so every
+ * route must carry its tier.
+ */
+describe('Engagement admin routes keep the banner tiers', () => {
+  it.each([[FlashSaleAdminController], [FloatingWidgetAdminController]])(
+    '%p attaches both admin guards at the class level',
+    (controller) => {
+      expect(classGuards(controller)).toEqual([AuthAdminGuard, RolesGuard]);
+    },
+  );
+
+  it.each([
+    [FlashSaleAdminController, 'list', 'viewer', 'banner:view'],
+    [FlashSaleAdminController, 'create', 'support', 'banner:manage'],
+    [FlashSaleAdminController, 'update', 'support', 'banner:manage'],
+    [FlashSaleAdminController, 'remove', 'support', 'banner:manage'],
+    [FloatingWidgetAdminController, 'getSet', 'viewer', 'banner:view'],
+    [FloatingWidgetAdminController, 'replaceSet', 'support', 'banner:manage'],
+    [FloatingWidgetAdminController, 'uploadMedia', 'support', 'banner:manage'],
+  ] as const)(
+    '%p.%s requires %s and %s',
+    (controller, method, role, permission) => {
+      expect(rolesOnMethod(controller, method)).toEqual([role]);
+      expect(permissionsOnMethod(controller, method)).toEqual([permission]);
+    },
+  );
+});
+
 describe('Admin notification inbox role split', () => {
   it('attaches both admin guards at the class level', () => {
     expect(classGuards(AdminNotificationController)).toEqual(

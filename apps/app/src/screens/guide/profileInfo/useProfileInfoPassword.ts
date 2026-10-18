@@ -32,19 +32,25 @@ function accountChanged(): Error {
  * Change password, option 1. The row shows only when this account has an email
  * password AND the signed-in Firebase user is this same account (same check as
  * Account Settings' change-password card); otherwise null hides it. Step 1
- * signs in again with the current password, step 2 sets the new one.
+ * signs in again with the current password, step 2 sets the new one. Also the
+ * design-mix Account Settings row, where the session can still be loading (null
+ * keeps it hidden).
  */
-export function useProfileInfoPassword(session: MobileSession): ProfileInfoPasswordActions | null {
+export function useProfileInfoPassword(session: MobileSession | null): ProfileInfoPasswordActions | null {
   const tc = useCopy();
   const toast = useToast();
   const [owner, setOwner] = useState<FirebaseOwner | null>(null);
   const formOwner = useRef(resolveMobileSessionIdentity(session));
   if (!formOwner.current) formOwner.current = resolveMobileSessionIdentity(session);
-  const email = lower(session.email);
+  const email = lower(session?.email);
 
   useEffect(() => {
     // Test data has no real Firebase session — nothing to change.
     if (getMobileEnv().accountDataSource !== "backend") return undefined;
+    if (!session) {
+      setOwner(null);
+      return undefined;
+    }
     let cancelled = false;
     void (async () => {
       try {
@@ -65,7 +71,7 @@ export function useProfileInfoPassword(session: MobileSession): ProfileInfoPassw
     };
     // The account's own fields, as Account Settings: a fresh snapshot object alone is no reason to ask again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [email, session._id, session.access_token]);
+  }, [email, session?._id, session?.access_token]);
 
   if (!owner) return null;
 

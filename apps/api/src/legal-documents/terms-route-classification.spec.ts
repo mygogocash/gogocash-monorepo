@@ -16,6 +16,9 @@ import { NotificationController } from 'src/notification/notification.controller
 import { QuestTaskProgressController } from 'src/quest-task-engine/quest-task-progress.controller';
 import { UserRatingController } from 'src/admin/credit-scores/user-rating.controller';
 import { SavedController } from 'src/saved/saved.controller';
+import { SupportChatController } from 'src/support-inbox/support-chat.controller';
+import { CampaignUpdatesController } from 'src/notification-campaign/campaign-updates.controller';
+import { DailyCheckinController } from 'src/daily-checkin/daily-checkin.controller';
 import { PlayIntegrityController } from 'src/play-integrity/play-integrity.controller';
 import { LegalDocumentController } from './legal-document.controller';
 import { TermsAcceptanceGuard } from './terms-acceptance.guard';
@@ -24,6 +27,14 @@ import { TERMS_ACCESS_KEY } from './terms-access.decorator';
 const CUSTOMER_CONTROLLERS = [
   // Saved shops and saved products (hearts), `current_required`.
   SavedController,
+  // In-app support chat (`/support/chat`), `essential`: a member blocked on
+  // new Terms can still reach support (plan T5).
+  SupportChatController,
+  // "GoGoCash updates" feed (`/notifications/updates`), `current_required`.
+  CampaignUpdatesController,
+  // Daily Rewards (`/rewards/daily-checkin`), `current_required`: claiming
+  // grants points, so it needs the latest Terms (owner decision 2026-09-27).
+  DailyCheckinController,
   AuthController,
   UserController,
   WithdrawController,
@@ -87,6 +98,26 @@ describe('authenticated customer Terms route inventory', () => {
     expect(
       Reflect.getMetadata(TERMS_ACCESS_KEY, CustomerBillingController),
     ).toBe('current_required');
+  });
+
+  // In-app support chat stays reachable while new Terms are pending; the
+  // "GoGoCash updates" feed requires current Terms like the rest of
+  // /notifications.
+  it('keeps support chat essential and the updates feed current_required', () => {
+    expect(Reflect.getMetadata(TERMS_ACCESS_KEY, SupportChatController)).toBe(
+      'essential',
+    );
+    expect(
+      Reflect.getMetadata(TERMS_ACCESS_KEY, CampaignUpdatesController),
+    ).toBe('current_required');
+  });
+
+  // Daily Rewards grants points: status and claim answer 428 until the member
+  // accepts the latest Terms; the guest schedule preview has no session.
+  it('keeps Daily Rewards on current_required Terms', () => {
+    expect(Reflect.getMetadata(TERMS_ACCESS_KEY, DailyCheckinController)).toBe(
+      'current_required',
+    );
   });
 
   it('keeps the acceptance recovery endpoints essential', () => {

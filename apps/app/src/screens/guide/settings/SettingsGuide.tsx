@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 
 import { GuideButton, GuideSection } from "@mobile/design/guide/GuideControls";
@@ -6,19 +6,29 @@ import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
 import { useCopy } from "@mobile/i18n/useCopy";
 import {
+  Activity,
+  Bell,
   CalendarX,
+  Camera,
+  Crown,
   DeviceMobile,
   DownloadSimple,
   Envelope,
+  Eye,
   FileText,
   GlobeHemisphereEast,
+  LockKeyhole,
   LogOut,
   MessageCircle,
+  ShieldCheck,
+  SquaresFour,
   Translate,
   Trash,
+  type IconComponent,
 } from "@mobile/theme/icons";
 
-import { GUIDE_NAV_CLEARANCE } from "../guideNavClearance";
+import { ProfileInfoPasswordSheet, type ProfileInfoPasswordActions } from "../profileInfo/ProfileInfoPasswordSheet";
+import { GUIDE_NAV_CLEARANCE } from "../wallet/WalletGuide";
 import { SETTINGS_GUIDE_COPY as COPY } from "./settingsGuideCopy";
 import { CommunityGrid } from "./SettingsGuideCommunity";
 import { GUIDE_LANGUAGES, type CommunityItem, type PushRowState } from "./settingsGuideModel";
@@ -37,7 +47,12 @@ import {
 } from "./SettingsGuideParts";
 import { SignOutSheet } from "./SettingsGuideSheets";
 
+/** One device permission (read only): its status, and whether a tap can open the phone's settings for it. */
+export type SettingsPermissionRow = { canOpen: boolean; hint: string | null; id: string; label: string; status: string };
+
 export type SettingsGuideProps = {
+  /** Face ID / fingerprint unlock, where this device supports it; null hides the row. */
+  biometric: { on: boolean; onToggle(next: boolean): void; pending: boolean } | null;
   community: readonly CommunityItem[];
   /** Locked when the account sets the shopping country: shown, not changeable. */
   country: { flag: string; locked: boolean; onPick(code: string): void; options: readonly PickOption[]; picked: string; value: string };
@@ -45,10 +60,17 @@ export type SettingsGuideProps = {
   email: { disabled: boolean; on: boolean; onToggle(next: boolean): void; sub: string | null };
   language: { onPick(code: string): void; picked: string; value: string };
   look: { onPick(value: LookValue): void; value: LookValue };
+  /** GoGoPass, when it is in this app; `manage` is an extra card (Manage subscription), if any. Null hides the section. */
+  membership: { manage: ReactNode; onOpen(): void } | null;
+  navigation: { onPick(value: string): void; options: readonly PickOption[]; picked: string; value: string };
   onBack(): void;
   onDownload(): void;
   onOpenCommunity(href: string): void;
   onTerms(): void;
+  /** Email-and-password accounts only: change it (Personal Information's pop-up), or a reset link when this phone can't. Null hides it. */
+  password: { kind: "change"; actions: ProfileInfoPasswordActions } | { kind: "reset"; onSend(): void; pending: boolean } | null;
+  /** No rows hides the section (web, or nothing to show yet). */
+  permissions: { onOpen(id: string): void; rows: readonly SettingsPermissionRow[] };
   push: PushRowState & { onPress(): void };
   /** A deletion already set: its date in words, and keeping the account. */
   scheduled: { date: string; onKeep(): void; pending: boolean } | null;
@@ -56,7 +78,9 @@ export type SettingsGuideProps = {
   signOut: { onConfirm(): Promise<boolean>; pending: boolean };
 };
 
-type OpenSheet = "language" | "country" | "signOut" | null;
+type OpenSheet = "language" | "country" | "navigation" | "password" | "signOut" | null;
+
+const PERMISSION_ICONS: Record<string, IconComponent> = { media: Camera, notifications: Bell, tracking: Eye, usage_access: Activity };
 
 /** SetDel4: coming back inside the 30 days, the Red bg card on top with a green เก็บบัญชีไว้. */
 function ScheduledCard({ scheduled }: { scheduled: NonNullable<SettingsGuideProps["scheduled"]> }) {
@@ -88,7 +112,7 @@ function ScheduledCard({ scheduled }: { scheduled: NonNullable<SettingsGuideProp
  * the red Delete account row (hidden while a deletion is already set).
  */
 export function SettingsGuide(props: SettingsGuideProps) {
-  const { community, country, deletion, email, language, look, onBack, onDownload, onOpenCommunity, onTerms, push, scheduled, signOut } = props;
+  const { biometric, community, country, deletion, email, language, look, membership, navigation, onBack, onDownload, onOpenCommunity, onTerms, password, permissions, push, scheduled, signOut } = props;
   const tc = useCopy();
   const [sheet, setSheet] = useState<OpenSheet>(null);
   const close = () => setSheet(null);
@@ -106,8 +130,14 @@ export function SettingsGuide(props: SettingsGuideProps) {
                 end={<ValueCaret caret={!country.locked} flag={country.flag} value={tc(country.value)} />}
                 icon={GlobeHemisphereEast}
                 label={tc(COPY.country)}
-                last
                 onPress={country.locked ? undefined : () => setSheet("country")}
+              />
+              <SettingsRow
+                end={<ValueCaret value={tc(navigation.value)} />}
+                icon={SquaresFour}
+                label={tc(COPY.navigation)}
+                last
+                onPress={() => setSheet("navigation")}
               />
             </SettingsList>
             <View style={styles.look}>
@@ -143,11 +173,68 @@ export function SettingsGuide(props: SettingsGuideProps) {
             <SettingsRow end={<SoonTag />} icon={MessageCircle} label={tc(COPY.line)} last tone="quiet" />
           </SettingsList>
         </GuideSection>
+        {permissions.rows.length > 0 ? (
+          <GuideSection title={tc(COPY.permissions)}>
+            <SettingsList testID="settings-guide-permissions">
+              {permissions.rows.map((row, index) => (
+                <SettingsRow
+                  end={row.canOpen ? <ValueCaret value={tc(COPY.openSettings)} /> : null}
+                  icon={PERMISSION_ICONS[row.id] ?? DeviceMobile}
+                  key={row.id}
+                  label={tc(row.label)}
+                  last={index === permissions.rows.length - 1}
+                  onPress={row.canOpen ? () => permissions.onOpen(row.id) : undefined}
+                  sub={row.hint ? `${tc(row.status)} · ${tc(row.hint)}` : tc(row.status)}
+                />
+              ))}
+            </SettingsList>
+          </GuideSection>
+        ) : null}
         <GuideSection title={tc(COPY.security)}>
           <SettingsList>
+            {password?.kind === "change" ? (
+              <SettingsRow end={<ValueCaret />} icon={LockKeyhole} label={tc(COPY.changePassword)} onPress={() => setSheet("password")} />
+            ) : null}
+            {password?.kind === "reset" ? (
+              <SettingsRow
+                disabled={password.pending}
+                end={password.pending ? <RowSpinner /> : <ValueCaret />}
+                icon={LockKeyhole}
+                label={tc(COPY.resetPassword)}
+                onPress={password.onSend}
+                sub={tc(COPY.resetHelp)}
+              />
+            ) : null}
+            {biometric ? (
+              <SettingsRow
+                accessibilityRole="switch"
+                checked={biometric.on}
+                disabled={biometric.pending}
+                end={biometric.pending ? <RowSpinner /> : <SettingsSwitch dim={false} on={biometric.on} />}
+                icon={ShieldCheck}
+                label={tc(COPY.biometric)}
+                onPress={() => biometric.onToggle(!biometric.on)}
+              />
+            ) : null}
             <SettingsRow end={<ValueCaret />} icon={LogOut} label={tc(COPY.signOutAll)} last onPress={() => setSheet("signOut")} />
           </SettingsList>
         </GuideSection>
+        {membership ? (
+          <GuideSection title={tc(COPY.subscription)}>
+            <SettingsList>
+              <SettingsRow
+                accessibilityRole="link"
+                end={<ValueCaret />}
+                icon={Crown}
+                label={tc(COPY.openPass)}
+                last
+                onPress={membership.onOpen}
+                sub={tc(COPY.passHelp)}
+              />
+            </SettingsList>
+            {membership.manage}
+          </GuideSection>
+        ) : null}
         <GuideSection title={tc(COPY.myData)}>
           <SettingsList>
             <SettingsRow end={<ValueCaret />} icon={DownloadSimple} label={tc(COPY.download)} onPress={onDownload} />
@@ -198,6 +285,23 @@ export function SettingsGuide(props: SettingsGuideProps) {
           title={tc(COPY.country)}
           value={country.picked}
         />
+      ) : null}
+      {sheet === "navigation" ? (
+        <PickSheet
+          note={tc(COPY.navigationHelp)}
+          onClose={close}
+          onPick={(value) => {
+            navigation.onPick(value);
+            close();
+          }}
+          options={navigation.options.map((option) => ({ ...option, label: tc(option.label) }))}
+          testID="settings-guide-navigation-sheet"
+          title={tc(COPY.navigation)}
+          value={navigation.picked}
+        />
+      ) : null}
+      {sheet === "password" && password?.kind === "change" ? (
+        <ProfileInfoPasswordSheet actions={password.actions} onClose={close} />
       ) : null}
       {sheet === "signOut" ? (
         <SignOutSheet

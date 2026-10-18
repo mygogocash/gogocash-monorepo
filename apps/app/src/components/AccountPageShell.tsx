@@ -58,6 +58,7 @@ import {
   useBottomNavHosted,
   useHostedActiveTabPress,
 } from "@mobile/navigation/bottomNavHost";
+import { useScreenFocused } from "@mobile/navigation/useScreenFocused";
 import {
   bottomNavScrollProps,
   resolveBottomNavReselectAction,
@@ -87,6 +88,7 @@ import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useUiFontFamilyVersion } from "@mobile/theme/uiFontFamily";
 import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
 import { useLegalProfileMenuItems } from "@mobile/legal/legalNavigation";
+import { usePullToRefresh } from "@mobile/hooks/usePullToRefresh";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 
 export type AccountRouteId = "wallet" | "quest" | "favorite" | "profile";
@@ -98,6 +100,7 @@ export function AccountPageShell({
   contentEdgeToEdge = false,
   onRefresh,
   overlay,
+  refreshOnBand = false,
   stickyHeader,
   scrollRef,
   showProfileRail = false,
@@ -118,6 +121,13 @@ export function AccountPageShell({
   contentEdgeToEdge?: boolean;
   /** Refresh the data owned by this route. The shell keeps the native indicator controlled. */
   onRefresh?: () => Promise<unknown> | unknown;
+  /**
+   * The page paints a coloured band at its top and over its own overscroll
+   * (Quest's green band). Opt-IN: the pull-to-refresh spinner is drawn white so
+   * it shows on the band (every page's spinner already sits below the status
+   * bar and above the content).
+   */
+  refreshOnBand?: boolean;
   /**
    * Full-screen layer (confirm dialogs, sheets) rendered as a SIBLING of the
    * ScrollView rather than inside it. react-native-web's ScrollView sets
@@ -166,8 +176,6 @@ export function AccountPageShell({
   const ownedScrollRef = useRef<ScrollView | null>(null);
   const effectiveScrollRef = scrollRef ?? ownedScrollRef;
   const scrollOffsetRef = useRef(0);
-  const refreshInFlightRef = useRef(false);
-  const [refreshing, setRefreshing] = useState(false);
   // Owned here (not in DesktopProfileRail) so the confirm card can render in the
   // overlay slot below, outside the ScrollView. Only the boolean lives here —
   // useMobileLogout needs a QueryClientProvider, so it stays inside
@@ -207,25 +215,13 @@ export function AccountPageShell({
   // the viewport edge; only mobile/tablet non-rail layouts keep the legacy padded frame.
   const desktopFooterHorizontalOffset = getDesktopShellOffset(width);
 
-  const handleRefresh = useCallback(async () => {
-    if (!onRefresh || refreshInFlightRef.current) {
-      return;
-    }
-
-    refreshInFlightRef.current = true;
-    setRefreshing(true);
-    try {
-      await onRefresh();
-    } catch (error) {
-      // Route resources render their own retry/error state. Keep a rejected
-      // refresh from becoming an unhandled promise when native invokes this
-      // callback or when a shopper reselects the active tab.
-      console.warn("[AccountPageShell] refresh failed", error);
-    } finally {
-      refreshInFlightRef.current = false;
-      setRefreshing(false);
-    }
-  }, [onRefresh]);
+  // Route resources render their own retry/error state; the shared hook keeps a
+  // rejected refresh from becoming an unhandled promise when native invokes this
+  // callback or when a shopper reselects the active tab, and holds the spinner
+  // until the route's data settles.
+  const { onRefresh: handleRefresh, refreshing } = usePullToRefresh(
+    () => onRefresh?.(),
+  );
 
   const handleScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -244,8 +240,6 @@ export function AccountPageShell({
         return;
       }
 
-  useHostedActiveTabPress(handleActiveTabPress);
-
       const action = resolveBottomNavReselectAction({
         canRefresh: Boolean(onRefresh),
         offsetY: scrollOffsetRef.current,
@@ -263,6 +257,9 @@ export function AccountPageShell({
     },
     [activeRouteId, effectiveScrollRef, handleRefresh, onRefresh, reducedMotion, refreshing],
   );
+  // Registered on the hosted dock (the (tabs) layout's) while this tab is focused,
+  // so a re-tap reaches this page and never a tab behind it.
+  useHostedActiveTabPress(handleActiveTabPress, useScreenFocused());
 
   const profileSurfaceBlock = (
     <View
@@ -334,8 +331,11 @@ export function AccountPageShell({
             !isDesktop && onRefresh ? (
               <RefreshControl
                 onRefresh={handleRefresh}
+                // The scroller starts under the status bar on a phone: the spinner sits below it, not by the clock.
+                progressViewOffset={insets.top}
                 refreshing={refreshing}
-                tintColor={colors.primaryDark}
+                style={styles.refreshSpinner}
+                tintColor={refreshOnBand ? colors.onPrimary : colors.primaryDark}
               />
             ) : undefined
           }
@@ -918,6 +918,14 @@ export function createAccountPageShellStyles(colors: ThemeColors, surfaces: Them
     flex: 1,
   },
   page: {},
+  /**
+   * iOS draws the spinner by its layer's zPosition; once it is offset below the
+   * status bar the page would cover it, so 1 keeps it on top (also over Quest's
+   * band painted into the overscroll).
+   */
+  refreshSpinner: {
+    zIndex: 1,
+  },
   pageMinFill: {
     minHeight: "100%",
   },

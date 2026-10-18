@@ -16,12 +16,17 @@ export {
   normalizeConsentPurpose,
   purposeCodeAliases,
 } from "./consent.ts";
+export type { SupportMessageLengthBand, UnreadCountBand } from "./bands.ts";
 export {
   amountBand,
   ltvBand,
   pointsBand,
   queryLengthBand,
   referrerCohortBand,
+  SUPPORT_MESSAGE_LENGTH_BANDS,
+  supportMessageLengthBand,
+  UNREAD_COUNT_BANDS,
+  unreadCountBand,
 } from "./bands.ts";
 export type { ProjectionSide, ProjectEventPayloadOptions } from "./project.ts";
 export {
@@ -51,6 +56,7 @@ export {
 } from "./activation-detail.ts";
 
 import type { ConsentPurpose } from "./consent.ts";
+import type { SupportMessageLengthBand, UnreadCountBand } from "./bands.ts";
 
 export type PlatformType = "web" | "ios" | "android" | "api" | "admin" | "cms";
 
@@ -317,6 +323,9 @@ export const BRAND_DETAIL_SOURCE_SECTIONS = [
   "search",
   "favorites",
   "xtra",
+  // v2 Home engagement: More from GoGoCash cards and Flash Sale items.
+  "home_feed",
+  "flash_sale",
 ] as const;
 
 export type BrandDetailSourceSection =
@@ -927,9 +936,26 @@ export interface SystemPermissionOutcomeProps {
   open_settings_method?: string;
 }
 
+/**
+ * Which kind of push was received or tapped. Taken from the push `data`, never
+ * from its title, body or `path` (all three are copy or routes, and
+ * `FORBIDDEN_PII_KEYS` strips `body` / `path` / `text` anyway).
+ * `transactional` covers the existing account notifications
+ * (`NotificationService.dispatchPush`), so a tap on one is not mislabelled.
+ */
+export const PUSH_NOTIFICATION_TYPES = [
+  "support_reply",
+  "campaign",
+  "transactional",
+] as const;
+
+export type PushNotificationType = (typeof PUSH_NOTIFICATION_TYPES)[number];
+
 export interface PushEventProps {
+  /** Opaque campaign ObjectId from push `data.campaign_id`; campaign pushes only. */
   campaign_id?: string;
-  notification_type?: string;
+  notification_type: PushNotificationType;
+  /** Absent rather than guessed when the push carries no sent time. */
   hours_since_sent?: number;
 }
 
@@ -982,6 +1008,198 @@ export interface SubscriptionProps {
 export interface AppAppStateProps {
   session_duration_s?: number;
   screens_viewed?: number;
+}
+
+// Support chat & "GoGoCash updates"
+// (docs/superpowers/plans/2026-09-27-in-app-support-chat.md §15). No message
+// text, campaign copy, URLs or paths: only enums, bands, booleans and the
+// opaque campaign id. The vocabularies below mirror the API contract in
+// `@gogocash/contracts` (support-chat.ts / notification-campaign.ts); this
+// package does not depend on contracts, so keep the two in step by hand.
+
+/**
+ * How the member reached a chat surface. `line_*` come from the free LINE
+ * surfaces' `?src=` value, mapped by the app — never the raw `src` string
+ * (use `isChatEntryPoint`).
+ *
+ * Owner decision 2026-09-27 ("for chat and activity feature please combine
+ * together"): chat lives in the Activity tab (`/wallet`), so there is no Home
+ * header icon and no `/chat` hub. `activity_tab` is the member opening the
+ * Messages segment from the Activity tab themselves (reported on
+ * `chat_hub_opened`, which now means "Messages segment shown");
+ * `activity_messages` is a row inside that segment (the updates feed or the
+ * support thread opened from it).
+ */
+export const CHAT_ENTRY_POINTS = [
+  "activity_tab",
+  "me_row",
+  "faqs_footer",
+  "missing_order_detail",
+  "withdraw_detail",
+  "push",
+  "line_rich_menu",
+  "line_greeting",
+  "line_profile",
+  "line_ack",
+  "deep_link",
+  "activity_messages",
+] as const;
+
+export type ChatEntryPoint = (typeof CHAT_ENTRY_POINTS)[number];
+
+const CHAT_ENTRY_POINT_SET: ReadonlySet<string> = new Set(CHAT_ENTRY_POINTS);
+
+export function isChatEntryPoint(value: unknown): value is ChatEntryPoint {
+  return typeof value === "string" && CHAT_ENTRY_POINT_SET.has(value);
+}
+
+/** The kinds a member can send (`SendMemberSupportMessageDto.kind`, §5.3). */
+export const SUPPORT_MESSAGE_SENT_KINDS = [
+  "text",
+  "topic",
+  "context",
+  "self_serve_outcome",
+] as const;
+
+export type SupportMessageSentKind =
+  (typeof SUPPORT_MESSAGE_SENT_KINDS)[number];
+
+/** Mirrors `SUPPORT_TOPICS` in `@gogocash/contracts`. */
+export const SUPPORT_CHAT_TOPICS = [
+  "missing_cashback",
+  "withdrawal",
+  "coupon",
+  "account",
+  "other",
+] as const;
+
+export type SupportChatTopic = (typeof SUPPORT_CHAT_TOPICS)[number];
+
+export const SUPPORT_SELF_SERVE_OUTCOMES = ["helped", "need_help"] as const;
+
+export type SupportSelfServeOutcome =
+  (typeof SUPPORT_SELF_SERVE_OUTCOMES)[number];
+
+/** `POST /support/chat/csat` `score` (§5.3). */
+export const SUPPORT_CSAT_SCORES = ["helpful", "not_helpful"] as const;
+
+export type SupportCsatScore = (typeof SUPPORT_CSAT_SCORES)[number];
+
+/** `POST /support/chat/csat` `reason` (§5.3). */
+export const SUPPORT_CSAT_REASON_CODES = [
+  "not_solved",
+  "too_slow",
+  "unclear",
+] as const;
+
+export type SupportCsatReasonCode = (typeof SUPPORT_CSAT_REASON_CODES)[number];
+
+/**
+ * Why a support message (or its attachment upload) failed. The server codes
+ * are the send/upload codes of §5.3; the last three are client-side:
+ * `NETWORK_ERROR` (offline / timeout / no response), `SERVER_ERROR` (5xx
+ * without a code) and `UNKNOWN_ERROR` (anything else). Always pass a raw
+ * value through `toSupportMessageFailureCode`, never the error `message`.
+ */
+export const SUPPORT_MESSAGE_FAILURE_CODES = [
+  "SUPPORT_CHAT_DISABLED",
+  "MESSAGE_EMPTY",
+  "MESSAGE_TOO_LONG",
+  "KIND_FIELDS_MISMATCH",
+  "CONTEXT_NOT_FOUND",
+  "IDEMPOTENCY_KEY_REUSED",
+  "SUPPORT_CHAT_PAUSED",
+  "RATE_LIMITED",
+  "ATTACHMENTS_DISABLED",
+  "UNSUPPORTED_IMAGE",
+  "IMAGE_TOO_LARGE",
+  "TOO_MANY_FILES",
+  "NETWORK_ERROR",
+  "SERVER_ERROR",
+  "UNKNOWN_ERROR",
+] as const;
+
+export type SupportMessageFailureCode =
+  (typeof SUPPORT_MESSAGE_FAILURE_CODES)[number];
+
+const SUPPORT_MESSAGE_FAILURE_CODE_SET: ReadonlySet<string> = new Set(
+  SUPPORT_MESSAGE_FAILURE_CODES,
+);
+
+/** Exact-match a raw error code onto the enum; anything else is `UNKNOWN_ERROR`. */
+export function toSupportMessageFailureCode(
+  raw: unknown,
+): SupportMessageFailureCode {
+  return typeof raw === "string" && SUPPORT_MESSAGE_FAILURE_CODE_SET.has(raw)
+    ? (raw as SupportMessageFailureCode)
+    : "UNKNOWN_ERROR";
+}
+
+/** Mirrors `CAMPAIGN_CATEGORIES` in `@gogocash/contracts`. */
+export const UPDATE_CATEGORIES = ["service", "promotional"] as const;
+
+export type UpdateCategory = (typeof UPDATE_CATEGORIES)[number];
+
+/** `CampaignUpdateItem.state` (§5.4). */
+export const UPDATE_CTA_STATES = ["active", "expired"] as const;
+
+export type UpdateCtaState = (typeof UPDATE_CTA_STATES)[number];
+
+export interface ChatHubOpenedProps {
+  entry_point: ChatEntryPoint;
+  support_unread_band: UnreadCountBand;
+  updates_unread_band: UnreadCountBand;
+}
+
+export interface SupportChatOpenedProps {
+  entry_point: ChatEntryPoint;
+  /** True when the thread opened with a missing-order / withdrawal context card. */
+  has_context: boolean;
+}
+
+export interface SupportMessageSentProps {
+  kind: SupportMessageSentKind;
+  /** `supportMessageLengthBand(body.length)`; only for a message with a body (`kind: "text"`). */
+  length_band?: SupportMessageLengthBand;
+  has_attachment: boolean;
+  /** True when the send reuses an earlier `client_message_id`. */
+  is_retry: boolean;
+}
+
+export interface SupportMessageFailedProps {
+  error_code: SupportMessageFailureCode;
+}
+
+export interface SupportTopicSelectedProps {
+  topic: SupportChatTopic;
+}
+
+export interface SupportSelfServeOutcomeProps {
+  topic: SupportChatTopic;
+  outcome: SupportSelfServeOutcome;
+}
+
+export interface SupportCsatSubmittedProps {
+  score: SupportCsatScore;
+  reason_code?: SupportCsatReasonCode;
+}
+
+export interface UpdatesFeedOpenedProps {
+  entry_point: ChatEntryPoint;
+  unread_band: UnreadCountBand;
+}
+
+export interface UpdateViewedProps {
+  /** Opaque campaign ObjectId; never the title, body or CTA path. */
+  campaign_id: string;
+  category: UpdateCategory;
+}
+
+export interface UpdateCtaTappedProps {
+  /** Opaque campaign ObjectId; never the CTA label or path. */
+  campaign_id: string;
+  category: UpdateCategory;
+  state: UpdateCtaState;
 }
 
 // Friction & Errors
@@ -1094,6 +1312,105 @@ export interface CmsContentPublishedProps {
   collection: string;
   locale: string;
   time_to_publish_h?: number;
+}
+
+// v2 Home engagement (docs/superpowers/plans/2026-09-27-v2-engagement.md).
+// Enums, ints and opaque server ids only. Never a coupon code, URL, admin copy
+// (campaign title/subtitle, widget label), brand name, or amount.
+
+/** Daily Rewards card state at first view. `guest` has no server cycle. */
+export const DAILY_REWARD_VIEW_STATES = [
+  "guest",
+  "unclaimed",
+  "claimed",
+  "cycle_complete",
+] as const;
+export type DailyRewardViewState = (typeof DAILY_REWARD_VIEW_STATES)[number];
+
+/**
+ * Once per session, when the Daily Rewards card first renders real server
+ * data. `cycle_day` is the server's `cycle.current_day` (1..7) and is required
+ * for every signed-in state; a guest has no cycle, so it has no `cycle_day`.
+ */
+export type DailyRewardViewedProps =
+  | { state: "guest"; cycle_day?: never }
+  | {
+      state: Exclude<DailyRewardViewState, "guest">;
+      cycle_day: number;
+    };
+
+/** Claim / boost button taps. `cycle_day` is the server day being claimed (1..7). */
+export interface DailyRewardCycleDayProps {
+  cycle_day: number;
+}
+
+/**
+ * "Use" on the Day-7 free-withdrawal coupon row. Deliberately carries no
+ * props: the coupon code is a bearer secret and must never reach analytics.
+ */
+export type DailyRewardCouponUseTappedProps = Record<string, never>;
+
+/** Server `HomeFeedItem` kinds on More from GoGoCash. */
+export const HOME_FEED_ITEM_KINDS = ["coupon", "deal", "brand"] as const;
+export type HomeFeedItemKind = (typeof HOME_FEED_ITEM_KINDS)[number];
+
+/** A More from GoGoCash card tap (the card opens `/shop/{brandId}`). */
+export interface HomeFeedItemClickedProps {
+  item_kind: HomeFeedItemKind;
+  /** 1-based slot of the card in the rendered feed (1..60). */
+  position: number;
+  /** 0-based page the card arrived on (page size 20). */
+  page_index: number;
+}
+
+/** Why the feed stopped: the server had no more items, or the 60-item cap. */
+export const HOME_FEED_END_REASONS = ["exhausted", "cap"] as const;
+export type HomeFeedEndReason = (typeof HOME_FEED_END_REASONS)[number];
+
+/** Once per feed session, when the footer ("You're all caught up") renders. */
+export interface HomeFeedEndReachedProps {
+  /** Cards rendered when the end was reached. */
+  items_seen: number;
+  /** Pages loaded, including the first. */
+  pages: number;
+  reason: HomeFeedEndReason;
+}
+
+/** Flash Sale statuses that render something. `none` is never viewed. */
+export const FLASH_SALE_VIEW_STATUSES = ["upcoming", "live"] as const;
+export type FlashSaleViewStatus = (typeof FLASH_SALE_VIEW_STATUSES)[number];
+
+/** Once per campaign per session, when the Flash Sale bar first shows. */
+export interface FlashSaleViewedProps {
+  /** Opaque server campaign id — never the admin-authored title. */
+  campaign_id: string;
+  status: FlashSaleViewStatus;
+}
+
+/** Flash Sale item kinds, named as on the feed: a coupon or a brand card. */
+export const FLASH_SALE_ITEM_KINDS = ["coupon", "brand"] as const;
+export type FlashSaleItemKind = (typeof FLASH_SALE_ITEM_KINDS)[number];
+
+/** A Flash Sale page item tap (the card opens `/shop/{brandId}`). */
+export interface FlashSaleItemClickedProps {
+  campaign_id: string;
+  item_kind: FlashSaleItemKind;
+  /** 1-based slot of the item on the Flash Sale page (1..12). */
+  position: number;
+}
+
+/** Opaque server widget id only — never the label, image or link. */
+export interface FloatingWidgetProps {
+  widget_id: string;
+}
+
+export const FLOATING_WIDGET_DESTINATION_KINDS = ["app", "external"] as const;
+export type FloatingWidgetDestinationKind =
+  (typeof FLOATING_WIDGET_DESTINATION_KINDS)[number];
+
+/** A widget tap that resolved a valid destination (invalid links never render). */
+export interface FloatingWidgetClickedProps extends FloatingWidgetProps {
+  destination_kind: FloatingWidgetDestinationKind;
 }
 
 // -----------------------------------------------------------------------------
@@ -1233,6 +1550,18 @@ export interface EventPayloadMap {
   app_backgrounded: AppAppStateProps;
   app_foregrounded: AppAppStateProps;
 
+  // Support chat & "GoGoCash updates"
+  chat_hub_opened: ChatHubOpenedProps;
+  support_chat_opened: SupportChatOpenedProps;
+  support_message_sent: SupportMessageSentProps;
+  support_message_failed: SupportMessageFailedProps;
+  support_topic_selected: SupportTopicSelectedProps;
+  support_self_serve_outcome: SupportSelfServeOutcomeProps;
+  support_csat_submitted: SupportCsatSubmittedProps;
+  updates_feed_opened: UpdatesFeedOpenedProps;
+  update_viewed: UpdateViewedProps;
+  update_cta_tapped: UpdateCtaTappedProps;
+
   // Friction & Errors
   $rageclick: Record<string, unknown>;
   dead_click: Record<string, unknown>;
@@ -1255,6 +1584,19 @@ export interface EventPayloadMap {
   admin_export_downloaded: AdminExportDownloadedProps;
   admin_search_performed: AdminSearchPerformedProps;
   cms_content_published: CmsContentPublishedProps;
+
+  // v2 Home engagement (Daily Rewards, More from GoGoCash, Flash Sale, Floating widget)
+  daily_reward_viewed: DailyRewardViewedProps;
+  daily_reward_claim_tapped: DailyRewardCycleDayProps;
+  daily_reward_boost_tapped: DailyRewardCycleDayProps;
+  daily_reward_coupon_use_tapped: DailyRewardCouponUseTappedProps;
+  home_feed_item_clicked: HomeFeedItemClickedProps;
+  home_feed_end_reached: HomeFeedEndReachedProps;
+  flash_sale_viewed: FlashSaleViewedProps;
+  flash_sale_item_clicked: FlashSaleItemClickedProps;
+  floating_widget_viewed: FloatingWidgetProps;
+  floating_widget_clicked: FloatingWidgetClickedProps;
+  floating_widget_dismissed: FloatingWidgetProps;
 }
 
 export type EventName = keyof EventPayloadMap;
@@ -1407,6 +1749,19 @@ export const EVENT_ROUTING_POLICY: Record<EventName, EventDestination[]> = {
   app_backgrounded: ["PH"],
   app_foregrounded: ["PH"],
 
+  // PostHog only: support and in-app updates carry no conversion value and
+  // must never feed ad targeting.
+  chat_hub_opened: ["PH"],
+  support_chat_opened: ["PH"],
+  support_message_sent: ["PH"],
+  support_message_failed: ["PH"],
+  support_topic_selected: ["PH"],
+  support_self_serve_outcome: ["PH"],
+  support_csat_submitted: ["PH"],
+  updates_feed_opened: ["PH"],
+  update_viewed: ["PH"],
+  update_cta_tapped: ["PH"],
+
   $rageclick: ["PH"],
   dead_click: ["PH"],
   $exception: ["PH"],
@@ -1427,6 +1782,19 @@ export const EVENT_ROUTING_POLICY: Record<EventName, EventDestination[]> = {
   admin_export_downloaded: ["PH"],
   admin_search_performed: ["PH"],
   cms_content_published: ["PH"],
+
+  // v2 Home engagement — product analytics only; no GA/Ads forwarding.
+  daily_reward_viewed: ["PH"],
+  daily_reward_claim_tapped: ["PH"],
+  daily_reward_boost_tapped: ["PH"],
+  daily_reward_coupon_use_tapped: ["PH"],
+  home_feed_item_clicked: ["PH"],
+  home_feed_end_reached: ["PH"],
+  flash_sale_viewed: ["PH"],
+  flash_sale_item_clicked: ["PH"],
+  floating_widget_viewed: ["PH"],
+  floating_widget_clicked: ["PH"],
+  floating_widget_dismissed: ["PH"],
 };
 
 // -----------------------------------------------------------------------------

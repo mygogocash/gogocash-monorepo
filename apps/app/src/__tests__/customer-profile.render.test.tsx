@@ -89,7 +89,9 @@ beforeEach(() => {
 
 describe("CustomerProfileScreen (render)", () => {
   it("wires the profile resource into the shell refresh contract", () => {
-    expect(profileSource).toContain("onRefresh={profileResource.retry}");
+    // The pull re-reads the profile and the card's money (design-guide-profile-refresh drives it).
+    expect(profileSource).toContain("onRefresh={refreshProfile}");
+    expect(profileSource).toContain("Promise.all([profileResource.retry(), refreshWalletAmount()])");
   });
 
   it("mounts the account hub without throwing inside a QueryClientProvider", () => {

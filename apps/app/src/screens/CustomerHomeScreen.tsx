@@ -1,4 +1,13 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { applyDesignMixSoonTags, DESIGN_MIX_HOME_SECTION_GAP, isDesignMixOn } from "@mobile/design/designMix";
+import { useCustomerServices } from "@mobile/navigation/useCustomerServices";
+import { resolveHomeCustomerServices } from "@mobile/navigation/customerServiceRegistry";
+import { useHomeServicePreference } from "@mobile/navigation/homeServicePreference";
+import { HomeServiceLauncher } from "./home/HomeServiceLauncher";
+import { HomeGuideSheet } from "./guide/home/HomeGuide";
+import { GUIDE } from "@mobile/design/guide/guideTokens";
+import { homeV2HeaderHeight } from "./home/HomeV2Header";
+import { selectHomePromotions } from "./home/HomeV2PromotionsGrid";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useObserve } from "expo-observe";
 import {
@@ -12,8 +21,10 @@ import {
   Platform,
   RefreshControl,
   ScrollView,
+  StyleSheet,
   useWindowDimensions,
   View,
+  type LayoutChangeEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from "react-native";
@@ -66,6 +77,7 @@ import {
   webHomePromoSections,
   webHomeSearchPlaceholder,
   webHomeSectionOrder,
+  webTopBrandCards,
 } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
@@ -84,6 +96,7 @@ import {
   useBottomNavHosted,
   useHostedActiveTabPress,
 } from "@mobile/navigation/bottomNavHost";
+import { useScreenFocused } from "@mobile/navigation/useScreenFocused";
 import {
   bottomNavScrollProps,
   resolveBottomNavReselectAction,
@@ -93,8 +106,29 @@ import { useSessionHomeComposer } from "@mobile/screens/home/homeComposer";
 import { DesktopGoLinkBanner } from "./home/DesktopGoLinkBanner";
 import { homeGoLinkShopNowRoute, homeIconStrokeWidth, webSearchInputFocusReset } from "./home/homeAssets";
 import { DailyBonusSection } from "@mobile/ads/DailyBonusSection";
+import {
+  isDailyCheckinEnabled,
+  isFlashSaleEnabled,
+  isFloatingWidgetEnabled,
+  isHomeMoreFeedEnabled,
+} from "@mobile/config/featureFlags";
+import { HomeV2DailyRewardsCard } from "./home/HomeV2DailyRewardsCard";
+import { HomeV2MoreFeed, type HomeMoreFeedHandle } from "./home/moreFeed/HomeV2MoreFeed";
+import { HomeV2FlashSaleBar } from "./home/flashSale/HomeV2FlashSaleBar";
+import { HomeV2FloatingWidget } from "./home/floatingWidget/HomeV2FloatingWidget";
+import { BackToTopPill } from "@mobile/components/v2/shops/BackToTopPill";
+import { resolveListRate, shouldShowBackToTop } from "@mobile/components/v2/shops/shopListV2Model";
+import { mapPublicShopCoupons } from "@mobile/api/shopCouponMapper";
+import {
+  resolveTopBrands,
+  type TopBrandCard,
+  type TopBrandsPayload,
+} from "@mobile/account/topBrandResource";
+import { useBangkokDayClock } from "@mobile/screens/v2/deals/useBangkokDayClock";
 import { LineMiniAppStoreLaunchSection } from "@mobile/components/LineMiniAppStoreLaunchCard";
 import { HomeHeroBanners } from "./home/HomeHeroBanners";
+import { HomeFavoriteShopsRow } from "./home/HomeFavoriteShopsRow";
+import { HomePromotionsBlock } from "./home/HomePromotionsBlock";
 import { HomeSearchPopularPopover } from "./home/HomeSearchPopularPopover";
 import { filterHomePromoSectionsForSurface } from "./home/homePromoVisibility";
 import type { SearchAnchorFrame } from "./home/searchPopoverFrame";
@@ -127,12 +161,16 @@ export function CustomerHomeScreen() {
   }
   const mobileTabletGreetingName =
     typeof session?.username === "string" ? session.username.trim() || undefined : undefined;
+  // Local design mix: the sheet arrow covers the main banner instead, and the
+  // banner shows when Home opens (owner, 2026-10-07).
+  const mixBannerCover = isDesignMixOn("homeBannerCover");
+  const sheetCoveredByDefault = mixBannerCover ? false : HOME_GOLINK_COVERED_BY_DEFAULT;
   const [mobileTabletGoLinkCovered, setMobileTabletGoLinkCovered] = useState(
-    HOME_GOLINK_COVERED_BY_DEFAULT,
+    sheetCoveredByDefault,
   );
   const reducedMotion = useReducedMotion();
   const goLinkToggleProgress = useRef(
-    new Animated.Value(HOME_GOLINK_COVERED_BY_DEFAULT ? 1 : 0),
+    new Animated.Value(sheetCoveredByDefault ? 1 : 0),
   ).current;
   const desktopScrollRef = useRef<ScrollView>(null);
   const mobileScrollRef = useRef<ScrollView>(null);
@@ -147,7 +185,7 @@ export function CustomerHomeScreen() {
     section?: string | string[];
     q?: string | string[];
   }>();
-  const { width } = useWindowDimensions();
+  const { fontScale, height: windowHeight, width } = useWindowDimensions();
   const brandRailDensity = useUiFlag<"control" | "test">(
     "discover-brand-rail-density-v1",
     "control",
@@ -170,6 +208,34 @@ export function CustomerHomeScreen() {
   // it MUST carry the live resolution wiring too (regression: unwired, it fell
   // back to the fixtures demo product in backend mode).
   const { isAuthed } = useAuthGuardSession();
+  // Design mix (designMix.ts): a build with EXPO_PUBLIC_DESIGN_MIX set borrows
+  // these v2 Home engagement pieces into the legacy Home (plan
+  // 2026-09-27-v2-engagement). Each client flag is a fail-closed build-time
+  // ceiling, and each surface also answers its own server kill switch. Desktop
+  // returns before any of these mount. Release lanes pin the mix empty (off).
+  const homeV2FeedOn = isDesignMixOn("homeMoreFeed") && isHomeMoreFeedEnabled();
+  // Mixed into legacy Home, the bar sits in the page under the icon grid
+  // instead of docking above the tab bar (owner, 2026-10-07).
+  const homeFlashSaleInline = isDesignMixOn("homeFlashSale") && isFlashSaleEnabled();
+  const homeV2WidgetOn = isDesignMixOn("homeFloatingWidget") && isFloatingWidgetEnabled();
+  const homeDailyRewardsOn = isDesignMixOn("homeDailyRewards") && isDailyCheckinEnabled();
+  const homeV2EngagementOn =
+    homeDailyRewardsOn || homeV2FeedOn || homeFlashSaleInline || homeV2WidgetOn;
+  const homeFeedRef = useRef<HomeMoreFeedHandle>(null);
+  const [homeV2BackToTopVisible, setHomeV2BackToTopVisible] = useState(false);
+  const [homeV2FrameSize, setHomeV2FrameSize] = useState<{
+    readonly width: number;
+    readonly height: number;
+  } | null>(null);
+  const handleHomeV2FrameLayout = useCallback((event: LayoutChangeEvent) => {
+    const { height: frameHeight, width: frameWidth } = event.nativeEvent.layout;
+    if (!(frameWidth > 0 && frameHeight > 0)) return;
+    setHomeV2FrameSize((current) =>
+      current && current.width === frameWidth && current.height === frameHeight
+        ? current
+        : { height: frameHeight, width: frameWidth },
+    );
+  }, []);
   const {
     live: liveGoLink,
     match: goLinkMatch,
@@ -231,7 +297,9 @@ export function CustomerHomeScreen() {
     catalogInteractiveMarkedRef.current = true;
     markInteractive({ params: { catalogStatus: brandCatalogStatus } });
   }, [brandCatalogStatus, markInteractive]);
-  const { onRefresh: onPullToRefresh, refreshing } = usePublicCatalogPullToRefresh();
+  const { onRefresh: onPullToRefresh, refreshing } = usePublicCatalogPullToRefresh({
+    includeHomeEngagement: homeV2EngagementOn,
+  });
   const handleMobileScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       const offsetY = event.nativeEvent?.contentOffset?.y ?? Number.NaN;
@@ -239,9 +307,23 @@ export function CustomerHomeScreen() {
         mobileScrollOffsetRef.current = offsetY;
       }
       bottomNavScrollProps.onScroll(event);
+      if (homeV2FeedOn && event.nativeEvent) {
+        // The More feed pages from Home's own ScrollView (near the end, not in flight).
+        homeFeedRef.current?.handleHomeScroll(event.nativeEvent);
+        if (Number.isFinite(offsetY)) {
+          setHomeV2BackToTopVisible(
+            shouldShowBackToTop(offsetY, event.nativeEvent.layoutMeasurement?.height ?? 0),
+          );
+        }
+      }
     },
-    [],
+    [homeV2FeedOn],
   );
+  const scrollHomeV2ToTop = useCallback(({ animated }: { readonly animated: boolean }) => {
+    mobileScrollRef.current?.scrollTo({ animated, y: 0 });
+    mobileScrollOffsetRef.current = 0;
+    setHomeV2BackToTopVisible(false);
+  }, []);
   const handleActiveTabPress = useCallback(() => {
     const action = resolveBottomNavReselectAction({
       canRefresh: true,
@@ -255,6 +337,15 @@ export function CustomerHomeScreen() {
       void onPullToRefresh();
     }
   }, [onPullToRefresh, reducedMotion, refreshing]);
+  // v2 overlay geometry (plan "Bottom-inset rule"), in phone-frame coordinates.
+  const homeV2HeaderOffset = homeV2HeaderHeight(insets.top);
+  const homeV2DockTop = homeV2DockHeight(fontScale) + insets.bottom;
+  const homeV2OverlayBottom = homeV2DockTop + HOME_V2_OVERLAY_GAP;
+  // A dialog or wall is up: the pinned promos step aside.
+  const homeV2OverlaysHidden =
+    desktopGoLinkGuidelineOpen ||
+    desktopGoLinkResultHref !== "" ||
+    consentWallOffer !== null;
   const homeRefreshControl = (
     <RefreshControl
       onRefresh={onPullToRefresh}
@@ -378,8 +469,8 @@ export function CustomerHomeScreen() {
 
   const bottomNavHosted = useBottomNavHosted();
   // The dock lives in the (tabs) layout now; hand it this screen's
-  // scroll-to-top / pull-to-refresh behaviour.
-  useHostedActiveTabPress(handleActiveTabPress);
+  // scroll-to-top / pull-to-refresh behaviour while Home is the focused tab.
+  useHostedActiveTabPress(handleActiveTabPress, useScreenFocused());
 
   /**
    * #1390 — "Review Terms now" on the consent wall. Same order as Shop Detail's
@@ -455,9 +546,19 @@ export function CustomerHomeScreen() {
     return () => clearTimeout(timer);
   }, [homeSectionParam, scrollToTopBrands]);
 
-  const heroBanners = webHomeSectionOrder.includes("banner") ? (
-    <HomeHeroBanners homeLayout={homeLayout} />
-  ) : null;
+  // Local design mix (legacy phone/tablet Home): the main banner lives in the
+  // header under the sheet arrow, and the two small banners move down to
+  // "Promos" above Top Brands (owner, 2026-10-07).
+  const mixLegacyPhone = !homeLayout.isDesktop;
+  // Design guide (owner approved, 2026-10-08): the white sheet is the drawn Home; the green top stays.
+  const homeGuide = mixLegacyPhone && isDesignMixOn("guideHome");
+  const mixMainBannerUp = mixLegacyPhone && mixBannerCover;
+  const mixPromotionsBelow = mixLegacyPhone && isDesignMixOn("homePromotionsBelow");
+  const heroPart = mixMainBannerUp ? "side" : mixPromotionsBelow ? "main" : "all";
+  const heroBanners =
+    webHomeSectionOrder.includes("banner") && !(mixMainBannerUp && mixPromotionsBelow) ? (
+      <HomeHeroBanners homeLayout={homeLayout} part={heroPart} />
+    ) : null;
   const desktopGoLinkBanner =
     homeLayout.isDesktop && goLinkMode !== "hidden" ? (
       <DesktopGoLinkBanner
@@ -491,11 +592,27 @@ export function CustomerHomeScreen() {
       <PromoSection homeLayout={homeLayout} key={section.id} {...section} />
     ));
   const catalogReady = brandCatalogResource.status === "ready";
+  const mixServiceGrid =
+    !homeLayout.isDesktop && isDesignMixOn("homeServiceGrid") ? (
+      <HomeServiceGridOnly />
+    ) : null;
+  const mixDailyRewardsUp = mixServiceGrid !== null && homeDailyRewardsOn;
   const chromeSandwich = (
     <>
       {homeLayout.isDesktop ? <HomePrimaryShopCta /> : null}
       {desktopGoLinkBanner}
-      {browseShortcuts}
+      {/* Local design mix: the new grid replaces the old category row (owner, 2026-10-07). */}
+      {mixServiceGrid ? null : browseShortcuts}
+      {mixServiceGrid}
+      {mixServiceGrid && homeFlashSaleInline ? <HomeV2FlashSaleBar placement="inline" /> : null}
+      {/* Owner, 2026-10-07: Daily Rewards moves up, under the Flash Sale bar. */}
+      {mixDailyRewardsUp ? <HomeV2DailyRewardsCard /> : null}
+      {mixLegacyPhone && isDesignMixOn("homeFavoriteShops") ? (
+        <HomeFavoriteShopsRow brandCatalogData={brandCatalogResource.data} homeLayout={homeLayout} />
+      ) : null}
+      {mixPromotionsBelow && webHomeSectionOrder.includes("banner") ? (
+        <HomePromotionsBlock homeLayout={homeLayout} />
+      ) : null}
     </>
   );
   const homeSections = (
@@ -512,7 +629,12 @@ export function CustomerHomeScreen() {
           );
         }
         if (moduleId === "quest_promo") {
-          return <DailyBonusSection key={moduleId} />;
+          if (mixDailyRewardsUp) return null;
+          return homeDailyRewardsOn && !homeLayout.isDesktop ? (
+            <HomeV2DailyRewardsCard key={moduleId} />
+          ) : (
+            <DailyBonusSection key={moduleId} />
+          );
         }
         if (!catalogReady) return null;
         if (moduleId === "top_brands") {
@@ -535,6 +657,15 @@ export function CustomerHomeScreen() {
           resourceLabel="catalog"
         />
       )}
+      {!homeLayout.isDesktop && homeV2FeedOn ? (
+        <HomeV2MoreFeedSection
+          brandCatalogData={brandCatalogResource.data}
+          excludePromotions={false}
+          excludeTopBrands={catalogReady && liveHomeModules.includes("top_brands")}
+          feedRef={homeFeedRef}
+          railPosition={liveHomeModules.filter((moduleId) => moduleId !== "hero_banners").length + 1}
+        />
+      ) : null}
     </>
   );
 
@@ -639,7 +770,10 @@ export function CustomerHomeScreen() {
   return (
     <HomeScreenThemeProvider value={homeTheme}>
       <View style={styles.viewport}>
-        <View style={[styles.phoneFrame, { maxWidth: homeLayout.contentMaxWidth }]}>
+        <View
+          onLayout={homeV2WidgetOn ? handleHomeV2FrameLayout : undefined}
+          style={[styles.phoneFrame, { maxWidth: homeLayout.contentMaxWidth }]}
+        >
           <ScrollView
             alwaysBounceVertical
             onScroll={handleMobileScroll}
@@ -701,27 +835,69 @@ export function CustomerHomeScreen() {
                   paddingHorizontal: 24,
                   paddingTop: 24,
                 },
+                isDesignMixOn("homeSectionRhythm")
+                  ? { gap: DESIGN_MIX_HOME_SECTION_GAP }
+                  : null,
+                homeGuide
+                  ? // As drawn: the sheet rides 24 further up over the banner's foot.
+                    { backgroundColor: GUIDE.white, borderTopLeftRadius: 24, borderTopRightRadius: 24, gap: 32, marginTop: -64, paddingHorizontal: 16, paddingTop: 32 }
+                  : null,
               ]}
             >
-              {goLinkMode !== "hidden" ? (
+              {(mixBannerCover || goLinkMode !== "hidden") ? (
                 <MotionPressable
                   accessibilityLabel={tc(
-                    mobileTabletGoLinkCovered ? "Show GoLink banner" : "Cover GoLink banner"
+                    mixBannerCover
+                      ? mobileTabletGoLinkCovered ? "Show banner" : "Cover banner"
+                      : mobileTabletGoLinkCovered ? "Show GoLink banner" : "Cover GoLink banner"
                   )}
                   accessibilityRole="button"
+                  // Design guide: the drawn 32 circle still answers a 44 touch.
+                  hitSlop={homeGuide ? 6 : undefined}
                   onPress={toggleMobileTabletGoLinkCovered}
                   pressScale={motion.scale.subtlePress}
-                  style={styles.mobileTabletSheetToggleButton}
+                  style={[
+                    styles.mobileTabletSheetToggleButton,
+                    homeGuide
+                      ? { backgroundColor: GUIDE.white, borderColor: GUIDE.line, borderRadius: 16, boxShadow: "none", height: 32, top: -16, width: 32 }
+                      : null,
+                  ]}
                   testID="mobile-tablet-golink-sheet-toggle"
                 >
                   <Animated.View style={{ transform: [{ rotate: goLinkToggleChevronRotate }] }}>
-                    <ChevronUpIcon color={colors.ink} size={18} strokeWidth={homeIconStrokeWidth} />
+                    {homeGuide ? (
+                      <ChevronUpIcon color={GUIDE.ink2} size={16} strokeWidth={homeIconStrokeWidth} />
+                    ) : (
+                      <ChevronUpIcon color={colors.ink} size={18} strokeWidth={homeIconStrokeWidth} />
+                    )}
                   </Animated.View>
                 </MotionPressable>
               ) : null}
-              {homeSections}
+              {homeGuide ? <HomeGuideSheet brandCatalogData={brandCatalogResource.data} ref={topBrandsAnchorRef} /> : homeSections}
             </View>
           </ScrollView>
+          {/* v2 pinned promos, above the dock: Back to top (centred), then the
+              draggable widget on top (edge-snapped, so it never covers the
+              centred pill). */}
+          {homeV2FeedOn ? (
+            <BackToTopPill
+              bottomOffset={homeV2OverlayBottom}
+              onScrollToTop={scrollHomeV2ToTop}
+              testID="home-v2-back-to-top"
+              visible={homeV2BackToTopVisible && !homeV2OverlaysHidden}
+            />
+          ) : null}
+          {homeV2WidgetOn ? (
+            <HomeV2FloatingWidget
+              bounds={{
+                bottom: homeV2OverlayBottom,
+                height: homeV2FrameSize?.height ?? windowHeight,
+                top: homeV2HeaderOffset + HOME_V2_WIDGET_TOP_GAP,
+                width: homeV2FrameSize?.width ?? Math.min(width, homeLayout.contentMaxWidth),
+              }}
+              hidden={homeV2OverlaysHidden}
+            />
+          ) : null}
 
           {homeLayout.showBottomNav && !bottomNavHosted ? (
             <CustomerMobileBottomNav
@@ -764,4 +940,120 @@ export function CustomerHomeScreen() {
       </View>
     </HomeScreenThemeProvider>
   );
+}
+
+/*
+ * v2 overlay geometry (plan 2026-09-27-v2-engagement, "Bottom-inset rule").
+ * The v2 dock floats over the scene: 72dp cells (CustomerMobileBottomNav's
+ * bottomNavBarItem: 12dp padding top and bottom, a 24dp icon, a 4dp gap and
+ * an 18dp label line that grows with the text size), a hairline top border,
+ * and the bottom safe-area inset under it.
+ */
+const HOME_V2_DOCK_CELL_MIN = 72;
+const HOME_V2_DOCK_CELL_FIXED = 12 * 2 + 24 + 4;
+const HOME_V2_DOCK_LABEL_LINE = 18;
+function homeV2DockHeight(fontScale: number): number {
+  const scale = Number.isFinite(fontScale) && fontScale > 1 ? fontScale : 1;
+  const cell = Math.max(HOME_V2_DOCK_CELL_MIN, HOME_V2_DOCK_CELL_FIXED + HOME_V2_DOCK_LABEL_LINE * scale);
+  return Math.ceil(cell + StyleSheet.hairlineWidth);
+}
+/** The pill and the widget sit this far above the dock. */
+const HOME_V2_OVERLAY_GAP = 12;
+/**
+ * The widget's highest top edge, below the pinned header: 22dp, as the plan
+ * specifies. The widget's × hit box reaches 22dp above the bubble, and the
+ * header (drawn above the page) would otherwise take the taps meant for it.
+ */
+const HOME_V2_WIDGET_TOP_GAP = 22;
+/**
+ * The Top Brands cards the More feed must not repeat: v2's HOME_TOP_BRANDS_MAX
+ * (HomeV2TopBrandsRail, a GoGoCash 2.0 shell section that the mix does not
+ * carry), so the mix skips the same first six as v2 does.
+ */
+const HOME_TOP_BRANDS_MAX = 6;
+
+/** The v2 service grid alone, for the legacy Home in the local design mix. */
+function HomeServiceGridOnly() {
+  const services = useCustomerServices();
+  const { preference, ready } = useHomeServicePreference();
+  if (!ready) return null;
+  return (
+    <HomeServiceLauncher
+      entranceKey="home-mix:services"
+      look={isDesignMixOn("homeIconsB") ? "bank" : "art"}
+      soonBadge={false}
+      services={applyDesignMixSoonTags(resolveHomeCustomerServices(services, preference))}
+    />
+  );
+}
+
+/*
+ * The More feed plus the ids it must not repeat: the Promotions coupons and
+ * the Top Brands cards already on screen above it (the same selection those
+ * sections make). It reads their cached queries, so it adds no request: each
+ * read is enabled only while its section is live above, and it mounts only
+ * with the feed flag, so a flag-off Home runs none of this.
+ */
+function HomeV2MoreFeedSection({
+  brandCatalogData,
+  excludePromotions,
+  excludeTopBrands,
+  feedRef,
+  railPosition,
+}: {
+  readonly brandCatalogData: unknown;
+  readonly excludePromotions: boolean;
+  readonly excludeTopBrands: boolean;
+  readonly feedRef: RefObject<HomeMoreFeedHandle | null>;
+  readonly railPosition: number;
+}) {
+  const region = useCatalogCountry();
+  const now = useBangkokDayClock();
+  const apiBaseUrl = useMemo(() => getMobileEnv().apiUrl, []);
+  const coupons = useCustomerAccountResource<never[], unknown>({
+    enabled: excludePromotions,
+    fixtureData: [],
+    resourceId: "publicCoupons",
+  });
+  const topBrands = useCustomerAccountResource<readonly TopBrandCard[], TopBrandsPayload>({
+    enabled: excludeTopBrands,
+    fixtureData: webTopBrandCards,
+    resourceId: "topBrand",
+  });
+  const excludeIds = useMemo(() => {
+    const ids: string[] = [];
+    if (excludePromotions) {
+      for (const coupon of selectHomePromotions(mapPublicShopCoupons(coupons.data), now)) {
+        ids.push(coupon.id);
+      }
+    }
+    if (excludeTopBrands) {
+      const shown = resolveTopBrands(
+        topBrands.source,
+        topBrands.data,
+        webTopBrandCards,
+        brandCatalogData,
+        region,
+        apiBaseUrl,
+        "mobile",
+      )
+        .filter((card) => resolveListRate(card.cashback) !== null)
+        .slice(0, HOME_TOP_BRANDS_MAX);
+      for (const card of shown) {
+        if (card.id) ids.push(card.id);
+      }
+    }
+    return ids;
+  }, [
+    apiBaseUrl,
+    brandCatalogData,
+    coupons.data,
+    excludePromotions,
+    excludeTopBrands,
+    now,
+    region,
+    topBrands.data,
+    topBrands.source,
+  ]);
+  return <HomeV2MoreFeed excludeIds={excludeIds} railPosition={railPosition} ref={feedRef} />;
 }

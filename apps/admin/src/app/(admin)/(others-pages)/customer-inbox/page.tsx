@@ -19,8 +19,8 @@ export default async function CustomerInboxPage(props: DefaultAppPageProps) {
         items={[{ label: "Home", href: "/" }, { label: "Customer inbox" }]}
       />
       <p className="mt-2 text-sm text-gray-500">
-        LINE OA and Facebook Messenger DMs. Send from here — not from LINE OA
-        Manager or Meta Inbox — so replies do not fork.
+        LINE OA, Facebook Messenger and in-app chat. Send from here — not from
+        LINE OA Manager or Meta Inbox — so replies do not fork.
       </p>
       <div className="mt-6">
         <CustomerInboxPanel />

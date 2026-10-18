@@ -8,11 +8,11 @@ import {
   MAX_NOTIFICATION_CAMPAIGN_TITLE_LENGTH,
   NOTIFICATION_CAMPAIGN_BATCH_SIZE,
   type NotificationCampaign,
-  type NotificationCampaignAudience,
+  type NotificationCampaignChannel,
   type NotificationCampaignEmailRow,
-  type NotificationCampaignInput,
   type NotificationCampaignStatus,
 } from "@gogocash/contracts";
+import { useSession } from "next-auth/react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import toast from "react-hot-toast";
@@ -21,16 +21,40 @@ import CmsMarketScopeBar from "@/components/market/CmsMarketScopeBar";
 import Button from "@/components/ui/button/Button";
 import { usePermissions } from "@/hooks/usePermissions";
 import { devApiError } from "@/lib/devConsole";
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { parseMarketFilter } from "@/lib/marketFilter";
 import {
+  approveNotificationCampaign,
   cancelNotificationCampaign,
   createNotificationCampaign,
   fetchAdminNotificationCampaigns,
   previewNotificationCampaignAudience,
+  retractNotificationCampaign,
   sendNotificationCampaign,
   updateNotificationCampaign,
 } from "@/lib/notificationCampaignApi";
+
+import CampaignApprovalPanel from "./CampaignApprovalPanel";
+import CampaignInAppFields from "./CampaignInAppFields";
+import CampaignRetractPanel from "./CampaignRetractPanel";
+import {
+  EMPTY_DRAFT,
+  audienceOf,
+  channelsLabel,
+  describeCampaignError,
+  draftFrom,
+  draftIssues,
+  inputOf,
+  needsApproval,
+  persistedDraftKey,
+  scheduleReviewCopy,
+  type Draft,
+} from "./campaignComposerModel";
+import {
+  ERROR_BOX_CLASS,
+  HINT_CLASS,
+  TEXT_CLASS,
+  WARNING_BOX_CLASS,
+} from "./campaignComposerStyles";
 
 /** Statuses whose copy and audience may still be edited. */
 const EDITABLE: readonly NotificationCampaignStatus[] = [
@@ -48,130 +72,26 @@ const STATUS_LABELS: Record<NotificationCampaignStatus, string> = {
   cancelled: "Cancelled",
 };
 
-type ChannelMode = "push" | "email" | "both";
+const CHANNEL_OPTIONS: ReadonlyArray<
+  readonly [NotificationCampaignChannel, string]
+> = [
+  ["push", "Push"],
+  ["email", "Email"],
+  ["inbox", "In-app (GoGoCash updates)"],
+];
 
-type Draft = {
-  name: string;
-  titleEn: string;
-  bodyEn: string;
-  titleTh: string;
-  bodyTh: string;
-  titleVi: string;
-  bodyVi: string;
-  countries: string;
-  tiers: string;
-  path: string;
-  scheduledAt: string;
-  channelMode: ChannelMode;
+type Confirmation = "send" | "schedule" | "cancel" | "approve" | "retract";
+
+/** "GoGoCash updates" switches the API reported with the campaign list. */
+type InAppSwitches = { inboxEnabled: boolean; promoUpdatesEnabled: boolean };
+
+/** Both off until the API says otherwise (fail closed). */
+const SWITCHES_OFF: InAppSwitches = {
+  inboxEnabled: false,
+  promoUpdatesEnabled: false,
 };
 
-const EMPTY_DRAFT: Draft = {
-  name: "",
-  titleEn: "",
-  bodyEn: "",
-  titleTh: "",
-  bodyTh: "",
-  titleVi: "",
-  bodyVi: "",
-  countries: "",
-  tiers: "",
-  path: "",
-  scheduledAt: "",
-  channelMode: "push",
-};
-
-function channelModeOf(
-  channels: NotificationCampaign["channels"],
-): ChannelMode {
-  const set = new Set(channels ?? ["push"]);
-  const email = set.has("email");
-  const push = set.has("push") || !email;
-  if (email && push) return "both";
-  if (email) return "email";
-  return "push";
-}
-
-function channelsOf(mode: ChannelMode): NotificationCampaign["channels"] {
-  if (mode === "email") return ["email"];
-  if (mode === "both") return ["push", "email"];
-  return ["push"];
-}
-
-function csv(value: string): string[] {
-  return value
-    .split(",")
-    .map((part) => part.trim())
-    .filter(Boolean);
-}
-
-function draftFrom(campaign: NotificationCampaign): Draft {
-  return {
-    name: campaign.name,
-    titleEn: campaign.copy.en?.title ?? "",
-    bodyEn: campaign.copy.en?.body ?? "",
-    titleTh: campaign.copy.th?.title ?? "",
-    bodyTh: campaign.copy.th?.body ?? "",
-    titleVi: campaign.copy.vi?.title ?? "",
-    bodyVi: campaign.copy.vi?.body ?? "",
-    countries: (campaign.audience.countries ?? []).join(", "),
-    tiers: (campaign.audience.membership_tiers ?? []).join(", "),
-    path: campaign.path ?? "",
-    scheduledAt: campaign.scheduled_at?.slice(0, 16) ?? "",
-    channelMode: channelModeOf(campaign.channels),
-  };
-}
-
-function audienceOf(draft: Draft): NotificationCampaignAudience {
-  return {
-    countries: csv(draft.countries),
-    membership_tiers: csv(draft.tiers),
-  };
-}
-
-function persistedDraftKey(draft: Draft): string {
-  return JSON.stringify({
-    ...draft,
-    scheduledAt: "",
-  });
-}
-
-function isConflict(error: unknown): boolean {
-  return (
-    (error as { response?: { status?: unknown } } | null)?.response?.status ===
-    409
-  );
-}
-
-function inputOf(
-  draft: Draft,
-  expectedRecipientCount?: number,
-): NotificationCampaignInput {
-  const optional = (title: string, body: string) =>
-    title.trim() && body.trim()
-      ? { title: title.trim(), body: body.trim() }
-      : undefined;
-
-  const th = optional(draft.titleTh, draft.bodyTh);
-  const vi = optional(draft.titleVi, draft.bodyVi);
-
-  return {
-    name: draft.name.trim(),
-    copy: {
-      en: { title: draft.titleEn.trim(), body: draft.bodyEn.trim() },
-      ...(th ? { th } : {}),
-      ...(vi ? { vi } : {}),
-    },
-    audience: audienceOf(draft),
-    channels: channelsOf(draft.channelMode),
-    ...(draft.path.trim() ? { path: draft.path.trim() } : {}),
-    scheduled_at: draft.scheduledAt
-      ? new Date(draft.scheduledAt).toISOString()
-      : null,
-    ...(draft.scheduledAt && expectedRecipientCount !== undefined
-      ? { expected_recipient_count: expectedRecipientCount }
-      : {}),
-  };
-}
+type ActionError = { where: "editor" | "send"; message: string };
 
 const inputClass =
   "w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100";
@@ -179,7 +99,7 @@ const inputClass =
 /**
  * Campaign composer.
  *
- * Two things about this screen are load-bearing rather than cosmetic.
+ * Four things about this screen are load-bearing rather than cosmetic.
  *
  * SAVE AND SEND ARE DIFFERENT BUTTONS calling different endpoints. Saving can
  * never notify anybody, so no field, keystroke, or retry on the save path can
@@ -189,6 +109,15 @@ const inputClass =
  * the same audience query the fan-out pages through, and that number travels to
  * the API, which refuses the send if the audience has since moved. A stale
  * preview therefore fails loudly instead of blasting a number nobody reviewed.
+ *
+ * IN-APP ("GoGoCash updates") IS LOCKED UNTIL THE API SAYS IT IS ON, and so is
+ * the Promotional category. Both switches come with the campaign list and read
+ * as off when the API does not report them.
+ *
+ * APPROVAL IS A SECOND ADMIN. Promotional campaigns and in-app copy that makes
+ * a claim cannot be sent until an admin other than the author and last editor
+ * approves the saved content; any edit clears it. The API enforces all of this;
+ * the composer shows the state and every refusal by its stable code.
  */
 export default function NotificationCampaignComposer() {
   const searchParams = useSearchParams();
@@ -210,26 +139,39 @@ function CampaignComposer({
   search: string;
 }) {
   const pathname = usePathname();
+  const { data: session } = useSession();
+  const adminId =
+    typeof session?.user?.id === "string" && session.user.id
+      ? session.user.id
+      : null;
 
   const { can } = usePermissions();
   const mayManage = can("notification:manage");
+  const mayApprove = can("notification:approve");
 
   const [campaigns, setCampaigns] = useState<NotificationCampaign[]>([]);
+  const [switches, setSwitches] = useState<InAppSwitches>(SWITCHES_OFF);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string>("");
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   const [savedDraft, setSavedDraft] = useState<Draft | null>(null);
+  /** `updated_at` of the campaign copy the editor shows (set on open). */
+  const [shownVersion, setShownVersion] = useState<string | undefined>(
+    undefined,
+  );
   const [preview, setPreview] = useState<{
     recipients: number;
     reachable: number;
     emailReachable: number;
+    /** Null when the API did not report in-app reach. */
+    inboxReachable: number | null;
     emails: NotificationCampaignEmailRow[];
   } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [confirmation, setConfirmation] = useState<
-    "send" | "schedule" | "cancel" | null
-  >(null);
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  const [retractReason, setRetractReason] = useState("");
+  const [actionError, setActionError] = useState<ActionError | null>(null);
   const listRequestRef = useRef(0);
   const previewRequestRef = useRef(0);
 
@@ -242,23 +184,57 @@ function CampaignComposer({
     !selected ||
     !savedDraft ||
     persistedDraftKey(draft) !== persistedDraftKey(savedDraft);
+  /**
+   * A reload brought in a version of the open campaign saved after the copy
+   * in the editor. Approving now would sign off copy the approver never saw,
+   * sending would deliver it, and scheduling would write the older copy over
+   * it, so all three wait until the editor is refreshed.
+   */
+  const stale =
+    selected !== undefined &&
+    savedDraft !== null &&
+    selected.updated_at !== shownVersion;
+  /** The row holds exactly the copy, audience and schedule the editor opened. */
+  const holdsShownContent = (campaign: NotificationCampaign) =>
+    savedDraft !== null &&
+    JSON.stringify(draftFrom(campaign)) === JSON.stringify(savedDraft);
   const timeZone =
     Intl.DateTimeFormat().resolvedOptions().timeZone || "local time";
+  const issues = draftIssues(draft, new Date());
+  const hiddenInAppFields =
+    !draft.channels.inbox &&
+    Boolean(
+      draft.category ||
+      draft.expiresAt ||
+      draft.ctaEn.trim() ||
+      draft.ctaTh.trim() ||
+      draft.ctaVi.trim(),
+    );
 
-  const reload = useCallback(async () => {
+  /** Loads the list; resolves to it, or null when superseded or failed. */
+  const reload = useCallback(async (): Promise<
+    NotificationCampaign[] | null
+  > => {
     const requestId = ++listRequestRef.current;
     setLoading(true);
     setLoadError(null);
     try {
       const next = await fetchAdminNotificationCampaigns(market);
-      if (requestId === listRequestRef.current) setCampaigns(next);
+      if (requestId !== listRequestRef.current) return null;
+      setCampaigns(next.campaigns);
+      setSwitches({
+        inboxEnabled: next.inboxEnabled,
+        promoUpdatesEnabled: next.promoUpdatesEnabled,
+      });
+      return next.campaigns;
     } catch (error) {
       if (requestId === listRequestRef.current) {
-        const message = getApiErrorMessage(error);
+        const { message } = describeCampaignError(error);
         setLoadError(message);
         devApiError("notification campaigns", error);
         toast.error(message);
       }
+      return null;
     } finally {
       if (requestId === listRequestRef.current) setLoading(false);
     }
@@ -280,6 +256,7 @@ function CampaignComposer({
     ++previewRequestRef.current;
     setPreview(null);
     setConfirmation(null);
+    setActionError(null);
   };
 
   const select = (campaign: NotificationCampaign | null) => {
@@ -287,36 +264,89 @@ function CampaignComposer({
     setSelectedId(campaign?.id ?? "");
     setDraft(nextDraft);
     setSavedDraft(campaign ? nextDraft : null);
+    setShownVersion(campaign?.updated_at);
+    ++previewRequestRef.current;
+    setPreview(null);
+    setConfirmation(null);
+    setRetractReason("");
+    setActionError(null);
+  };
+
+  /** Reload, then re-open the campaign so the draft shows its saved content. */
+  const reloadAndReselect = async (id: string) => {
+    const next = await reload();
+    const fresh = next?.find((campaign) => campaign.id === id);
+    if (fresh) select(fresh);
+  };
+
+  const clearDryRun = () => {
     ++previewRequestRef.current;
     setPreview(null);
     setConfirmation(null);
   };
 
   const run = async (
+    where: ActionError["where"],
     action: () => Promise<void>,
-    onError?: (error: unknown) => void,
+    onError?: (described: ReturnType<typeof describeCampaignError>) => void,
   ) => {
     if (busy) return;
     setBusy(true);
+    setActionError(null);
     try {
       await action();
     } catch (error) {
-      onError?.(error);
+      const described = describeCampaignError(error);
       devApiError("notification campaign action", error);
-      toast.error(getApiErrorMessage(error));
+      setActionError({ where, message: described.message });
+      toast.error(described.message);
+      onError?.(described);
     } finally {
       setBusy(false);
     }
   };
 
+  /**
+   * Shared reaction to a refused send, schedule or approval: lock what the API
+   * says is locked, drop a dry run the API no longer accepts, and reload a
+   * campaign that changed underneath the operator.
+   */
+  const onRefused = (
+    described: ReturnType<typeof describeCampaignError>,
+    campaignId: string,
+    where: ActionError["where"],
+  ) => {
+    if (described.code === "PROMO_UPDATES_LOCKED") {
+      setSwitches((current) => ({ ...current, promoUpdatesEnabled: false }));
+    }
+    if (described.code === "CAMPAIGN_INBOX_DISABLED") {
+      setSwitches((current) => ({ ...current, inboxEnabled: false }));
+    }
+    if (described.status === 409) clearDryRun();
+    if (
+      described.code === "CAMPAIGN_CHANGED" ||
+      described.code === "APPROVAL_REQUIRED"
+    ) {
+      // Re-opening the campaign clears the error box, so set it again after.
+      void reloadAndReselect(campaignId).then(() =>
+        setActionError({ where, message: described.message }),
+      );
+    }
+  };
+
   const onPreview = () =>
-    run(async () => {
+    run("editor", async () => {
       if (dirty || !selected) return;
       const requestId = ++previewRequestRef.current;
       const result = await previewNotificationCampaignAudience(
         audienceOf(draft),
         market,
-        { listEmails: true },
+        {
+          listEmails: true,
+          ...(draft.channels.inbox && draft.category
+            ? { category: draft.category }
+            : {}),
+        },
       );
       if (requestId !== previewRequestRef.current) {
         return;
@@ -325,12 +355,17 @@ function CampaignComposer({
         recipients: result.recipient_count,
         reachable: result.reachable_count,
         emailReachable: result.email_reachable_count,
+        inboxReachable:
+          typeof result.inbox_reachable_count === "number"
+            ? result.inbox_reachable_count
+            : null,
         emails: result.emails ?? [],
       });
     });
 
   const onSave = () =>
-    run(async () => {
+    run("editor", async () => {
+      if (issues.length > 0) return;
       const input = inputOf({ ...draft, scheduledAt: "" });
       const saved = selected
         ? await updateNotificationCampaign(selected.id, input, market)
@@ -342,8 +377,11 @@ function CampaignComposer({
 
   const onSchedule = () =>
     run(
+      "editor",
       async () => {
-        if (!selected || dirty || !preview || !draft.scheduledAt) return;
+        if (!selected || dirty || stale || !preview || !draft.scheduledAt) {
+          return;
+        }
         const saved = await updateNotificationCampaign(
           selected.id,
           inputOf(draft, preview.recipients),
@@ -354,19 +392,16 @@ function CampaignComposer({
         await reload();
         select(saved);
       },
-      (error) => {
-        if (isConflict(error)) {
-          ++previewRequestRef.current;
-          setPreview(null);
-          setConfirmation(null);
-        }
+      (described) => {
+        if (selected) onRefused(described, selected.id, "editor");
       },
     );
 
   const onSend = () =>
     run(
+      "send",
       async () => {
-        if (!selected || dirty || !preview) return;
+        if (!selected || dirty || stale || !preview) return;
         const sent = await sendNotificationCampaign(
           selected.id,
           preview.recipients,
@@ -378,17 +413,13 @@ function CampaignComposer({
         );
         await reload();
       },
-      (error) => {
-        if (isConflict(error)) {
-          ++previewRequestRef.current;
-          setPreview(null);
-          setConfirmation(null);
-        }
+      (described) => {
+        if (selected) onRefused(described, selected.id, "send");
       },
     );
 
   const onCancel = () =>
-    run(async () => {
+    run("send", async () => {
       if (!selected) return;
       const cancelled = await cancelNotificationCampaign(selected.id, market);
       setConfirmation(null);
@@ -396,14 +427,102 @@ function CampaignComposer({
       await reload();
     });
 
+  const onApprove = () =>
+    run(
+      "send",
+      async () => {
+        if (!selected || dirty || stale) return;
+        // Pin to the version the editor shows, not the list row, which a
+        // reload can replace underneath it. The API refuses a save the
+        // approver never saw (409 CAMPAIGN_CHANGED, which onRefused reloads).
+        const approved = await approveNotificationCampaign(
+          selected.id,
+          shownVersion,
+          market,
+        );
+        setConfirmation(null);
+        // Approving writes the campaign and moves its updated_at, but not its
+        // copy: the editor still shows what was approved. Record the new
+        // version so the reload below is not taken for someone else's save —
+        // but only when the returned row holds the copy on screen. When this
+        // admin already approved a newer save elsewhere, the API returns that
+        // stored row unchanged; adopting its version would hide that the
+        // editor is behind, so the old pin stays and the view reads stale.
+        const showsApproved = holdsShownContent(approved);
+        if (showsApproved) setShownVersion(approved.updated_at);
+        setCampaigns((current) =>
+          current.map((campaign) =>
+            campaign.id === approved.id ? approved : campaign,
+          ),
+        );
+        toast.success(
+          showsApproved
+            ? `Approved "${approved.name}". It can now be sent.`
+            : `"${approved.name}" is approved, but a newer version was saved than the one on screen. Reload it before scheduling or sending.`,
+        );
+        await reload();
+      },
+      (described) => {
+        setConfirmation(null);
+        if (selected) onRefused(described, selected.id, "send");
+      },
+    );
+
+  const onRetract = () =>
+    run(
+      "send",
+      async () => {
+        const reason = retractReason.trim();
+        if (!selected || !reason) return;
+        const retracted = await retractNotificationCampaign(
+          selected.id,
+          reason,
+          market,
+        );
+        setConfirmation(null);
+        setRetractReason("");
+        toast.success(`Retracted "${retracted.name}" from members' feeds.`);
+        await reload();
+      },
+      () => setConfirmation(null),
+    );
+
+  /**
+   * Why the saved campaign cannot be sent yet, or null. Mirrors the API's send
+   * gates so the operator is told before confirming; the API still decides.
+   */
+  const sendBlocker = selected
+    ? (selected.channels ?? []).includes("inbox") && !switches.inboxEnabled
+      ? "In-app updates are switched off on this environment, so this campaign cannot be sent with In-app ticked. Untick In-app and save to send by push or email only, or keep the draft until in-app updates are switched on."
+      : selected.category === "promotional" && !switches.promoUpdatesEnabled
+        ? "Promotional updates are locked until the legal review is complete. Switch the category to Service and save, or keep the draft."
+        : needsApproval(selected) && !selected.approved_by
+          ? "A second admin must approve this campaign before it can be sent."
+          : null
+    : null;
+  const inboxConfirmCopy =
+    preview && draft.channels.inbox
+      ? draft.category === "promotional"
+        ? preview.inboxReachable === null
+          ? "In-app promotional posts reach only members whose settings allow promotional updates; the API did not report how many. Members see them in the app under Activity › Messages."
+          : `In-app promotional posts reach ${preview.inboxReachable} of the ${preview.recipients} members in the audience — only those whose settings allow promotional updates. Members see them in the app under Activity › Messages.`
+        : `In-app posts reach all ${preview.inboxReachable ?? preview.recipients} members in the audience — no opt-in needed. Members see them in the app under Activity › Messages.`
+      : null;
+  const errorBox = (where: ActionError["where"]) =>
+    actionError?.where === where ? (
+      <p className={ERROR_BOX_CLASS} role="alert">
+        {actionError.message}
+      </p>
+    ) : null;
+
   return (
     <div className="space-y-6">
       <div className="rounded-2xl border border-gray-200 bg-white p-4 sm:p-6 dark:border-gray-800 dark:bg-white/[0.03]">
         <p className="text-sm text-gray-600 dark:text-gray-300">
           Campaigns reach members matching this market audience. Push goes only
           to members with notifications on and a registered device. Email goes
-          only to a verified address with email notifications on. Saving never
-          sends.
+          only to a verified address with email notifications on. In-app updates
+          appear in the app under Activity › Messages. Saving never sends.
         </p>
         {!mayManage ? (
           <p className="mt-3 rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs text-gray-600 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300">
@@ -466,6 +585,12 @@ function CampaignComposer({
                   {(campaign.recipient_count ?? 0) > 0
                     ? ` · ${campaign.recipient_count} recipient(s)`
                     : ""}
+                  {campaign.retracted_at ? " · Retracted" : ""}
+                  {EDITABLE.includes(campaign.status) &&
+                  needsApproval(campaign) &&
+                  !campaign.approved_by
+                    ? " · Needs approval"
+                    : ""}
                 </span>
               </li>
             ))}
@@ -487,9 +612,7 @@ function CampaignComposer({
         ) : null}
         {selected?.status === "review_required" ? (
           <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
-            {selected.schedule_review_reason === "audience_drift"
-              ? `The scheduled audience changed from ${selected.scheduled_recipient_count ?? 0} to ${selected.schedule_actual_recipient_count ?? 0} members. Check the count and save a new schedule or send manually.`
-              : "The scheduled send was blocked. Check the recipient count and save the schedule again before it can run."}
+            {scheduleReviewCopy(selected)}
           </p>
         ) : null}
 
@@ -509,26 +632,49 @@ function CampaignComposer({
 
         <fieldset className="space-y-2">
           <legend className="text-sm font-medium text-gray-700 dark:text-gray-300">
-            Channel
+            Channels
           </legend>
-          {(
-            [
-              ["push", "Push only"],
-              ["email", "Email only"],
-              ["both", "Push and email"],
-            ] as const
-          ).map(([value, label]) => (
+          {CHANNEL_OPTIONS.map(([value, label]) => (
             <label key={value} className="flex items-center gap-2 text-sm">
               <input
-                type="radio"
-                name="campaign-channel"
-                checked={draft.channelMode === value}
-                disabled={!mayManage || !editable}
-                onChange={() => edit({ channelMode: value })}
+                type="checkbox"
+                checked={draft.channels[value]}
+                // In-app cannot be ticked while the API has it switched off,
+                // but an already-ticked box can always be unticked.
+                disabled={
+                  !mayManage ||
+                  !editable ||
+                  (value === "inbox" &&
+                    !switches.inboxEnabled &&
+                    !draft.channels.inbox)
+                }
+                onChange={(event) =>
+                  edit({
+                    channels: {
+                      ...draft.channels,
+                      [value]: event.target.checked,
+                    },
+                  })
+                }
               />
               {label}
             </label>
           ))}
+          {!switches.inboxEnabled ? (
+            <p className={HINT_CLASS}>
+              In-app updates are switched off on this environment, so In-app
+              cannot be ticked.
+              {draft.channels.inbox
+                ? " This campaign has In-app ticked: untick it to send by push or email only."
+                : ""}
+            </p>
+          ) : null}
+          {hiddenInAppFields ? (
+            <p className={HINT_CLASS}>
+              Category, end date and button labels apply only to in-app updates
+              and are not saved while In-app is unticked.
+            </p>
+          ) : null}
         </fieldset>
 
         {(
@@ -568,6 +714,16 @@ function CampaignComposer({
           English one — never a half-translated message.
         </p>
 
+        {draft.channels.inbox ? (
+          <CampaignInAppFields
+            key={selectedId || "new"}
+            draft={draft}
+            disabled={!mayManage || !editable}
+            promoUpdatesEnabled={switches.promoUpdatesEnabled}
+            onEdit={edit}
+          />
+        ) : null}
+
         <label className="block text-sm">
           <span className="text-gray-700 dark:text-gray-300">
             Countries (comma-separated ISO-2, blank for the whole market)
@@ -594,18 +750,20 @@ function CampaignComposer({
           />
         </label>
 
-        <label className="block text-sm">
-          <span className="text-gray-700 dark:text-gray-300">
-            In-app path on tap (optional, e.g. /wallet)
-          </span>
-          <input
-            className={inputClass}
-            aria-label="In-app path"
-            value={draft.path}
-            disabled={!mayManage || !editable}
-            onChange={(event) => edit({ path: event.target.value })}
-          />
-        </label>
+        {!draft.channels.inbox ? (
+          <label className="block text-sm">
+            <span className="text-gray-700 dark:text-gray-300">
+              In-app path on tap (optional, e.g. /wallet)
+            </span>
+            <input
+              className={inputClass}
+              aria-label="In-app path"
+              value={draft.path}
+              disabled={!mayManage || !editable}
+              onChange={(event) => edit({ path: event.target.value })}
+            />
+          </label>
+        ) : null}
 
         <label className="block text-sm">
           <span className="text-gray-700 dark:text-gray-300">
@@ -624,12 +782,52 @@ function CampaignComposer({
           />
         </label>
 
+        {selected && editable && stale ? (
+          <div className={`space-y-2 ${WARNING_BOX_CLASS}`} role="status">
+            <p>
+              A newer version of this campaign was saved after you opened it,
+              and the editor still shows the older copy. Reload it to review the
+              latest copy — scheduling
+              {needsApproval(selected) && !selected.approved_by
+                ? ", sending and approving are"
+                : " and sending are"}{" "}
+              paused until you do. Saving from here replaces the newer version
+              with the copy on screen.
+              {dirty ? " Reloading discards the visible unsaved edits." : ""}
+            </p>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => void reloadAndReselect(selected.id)}
+            >
+              Reload the latest version
+            </Button>
+          </div>
+        ) : null}
+
         {selected && dirty ? (
           <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
             Unsaved edits are visible. Save the draft, then run a fresh
             recipient check before scheduling or sending.
+            {selected.approved_by
+              ? " Saving clears the current second-admin approval."
+              : ""}
           </p>
         ) : null}
+
+        {mayManage && editable && issues.length > 0 ? (
+          <div className={WARNING_BOX_CLASS}>
+            <p>Fix before saving:</p>
+            <ul className="list-disc pl-5">
+              {issues.map((issue) => (
+                <li key={issue}>{issue}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+
+        {errorBox("editor")}
 
         <div className="flex flex-wrap gap-3">
           <Button
@@ -642,7 +840,7 @@ function CampaignComposer({
           </Button>
           <Button
             size="sm"
-            disabled={busy || !mayManage || !editable}
+            disabled={busy || !mayManage || !editable || issues.length > 0}
             onClick={onSave}
           >
             {selected?.status === "scheduled"
@@ -657,6 +855,7 @@ function CampaignComposer({
               !editable ||
               !selected ||
               dirty ||
+              stale ||
               !draft.scheduledAt ||
               !preview
             }
@@ -671,7 +870,13 @@ function CampaignComposer({
             {preview.recipients} member(s) match this audience;{" "}
             {preview.reachable} have push on with a registered device;{" "}
             {preview.emailReachable} have a verified email with notifications
-            on. That is{" "}
+            on.
+            {draft.channels.inbox
+              ? preview.inboxReachable === null
+                ? " The API did not report in-app reach."
+                : ` ${preview.inboxReachable} would get the in-app update under Activity › Messages.`
+              : ""}{" "}
+            That is{" "}
             {Math.ceil(preview.recipients / NOTIFICATION_CAMPAIGN_BATCH_SIZE)}{" "}
             batch(es) of up to {NOTIFICATION_CAMPAIGN_BATCH_SIZE}.
           </p>
@@ -702,7 +907,7 @@ function CampaignComposer({
           </div>
         ) : null}
 
-        {confirmation === "schedule" && selected && preview ? (
+        {confirmation === "schedule" && selected && preview && !stale ? (
           <div
             aria-label={`Confirm scheduling ${selected.name}`}
             className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100"
@@ -713,6 +918,14 @@ function CampaignComposer({
               {draft.scheduledAt.replace("T", " ")} ({timeZone}), approved for{" "}
               {preview.recipients} member(s)?
             </p>
+            {draft.channels.inbox ? (
+              <p className="text-head-sm-desc">
+                At the scheduled time the in-app checks run again: In-app
+                switched on, Promotional unlocked, and where needed a second
+                admin&rsquo;s approval of the content as saved then. A failed
+                check holds the campaign for review instead of sending.
+              </p>
+            ) : null}
             <div className="flex gap-3">
               <Button size="sm" disabled={busy} onClick={onSchedule}>
                 Yes, schedule campaign
@@ -735,6 +948,23 @@ function CampaignComposer({
           <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">
             Send
           </h2>
+
+          {editable && needsApproval(selected) ? (
+            <CampaignApprovalPanel
+              campaign={selected}
+              adminId={adminId}
+              mayApprove={mayApprove}
+              dirty={dirty}
+              stale={stale}
+              busy={busy}
+              confirming={confirmation === "approve"}
+              onStart={() => setConfirmation("approve")}
+              onConfirm={onApprove}
+              onKeep={() => setConfirmation(null)}
+            />
+          ) : null}
+
+          {errorBox("send")}
 
           {selected.status === "sending" ? (
             <>
@@ -780,16 +1010,39 @@ function CampaignComposer({
               )}
             </>
           ) : !editable ? (
+            <>
+              <p className="text-head-sm text-gray-800 dark:text-gray-300">
+                This campaign is {STATUS_LABELS[selected.status].toLowerCase()}{" "}
+                and cannot be sent again.
+              </p>
+              {selected.status === "sent" &&
+              (selected.channels ?? []).includes("inbox") ? (
+                <CampaignRetractPanel
+                  campaign={selected}
+                  mayManage={mayManage}
+                  busy={busy}
+                  confirming={confirmation === "retract"}
+                  reason={retractReason}
+                  onReasonChange={setRetractReason}
+                  onStart={() => setConfirmation("retract")}
+                  onConfirm={onRetract}
+                  onKeep={() => {
+                    setConfirmation(null);
+                    setRetractReason("");
+                  }}
+                />
+              ) : null}
+            </>
+          ) : !preview || dirty || stale ? (
             <p className="text-head-sm text-gray-800 dark:text-gray-300">
-              This campaign is {STATUS_LABELS[selected.status].toLowerCase()}{" "}
-              and cannot be sent again.
+              {stale
+                ? "Sending is paused: the editor shows an older copy than the one saved. Reload the latest version above, then check the recipient count before sending."
+                : dirty
+                  ? "Save the visible edits, then check the recipient count before sending."
+                  : "Check the recipient count above before sending. The send is refused without a current count."}
             </p>
-          ) : !preview || dirty ? (
-            <p className="text-head-sm text-gray-800 dark:text-gray-300">
-              {dirty
-                ? "Save the visible edits, then check the recipient count before sending."
-                : "Check the recipient count above before sending. The send is refused without a current count."}
-            </p>
+          ) : sendBlocker ? (
+            <p className={TEXT_CLASS}>{sendBlocker}</p>
           ) : confirmation !== "send" ? (
             <Button
               size="sm"
@@ -806,14 +1059,13 @@ function CampaignComposer({
             >
               <p className="text-head-sm font-medium text-gray-900 dark:text-white">
                 Send &quot;{selected.name}&quot; via{" "}
-                {draft.channelMode === "email"
-                  ? "email"
-                  : draft.channelMode === "both"
-                    ? "push and email"
-                    : "push"}{" "}
-                to {preview.recipients} member(s) in {market}? This cannot be
-                undone for anyone who has already received it.
+                {channelsLabel(draft.channels)} to {preview.recipients}{" "}
+                member(s) in {market}? This cannot be undone for anyone who has
+                already received it.
               </p>
+              {inboxConfirmCopy ? (
+                <p className={TEXT_CLASS}>{inboxConfirmCopy}</p>
+              ) : null}
               <div className="flex gap-3">
                 <Button size="sm" disabled={busy} onClick={onSend}>
                   Yes, send now

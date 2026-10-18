@@ -6,6 +6,11 @@
  * against so one side cannot drift without the other noticing. It is not the
  * runtime source of grants — do not import it from RolesGuard or the UI
  * matrix.
+ *
+ * Changing a list here is a deliberate RBAC change: update both live catalogs
+ * and their lock tests in the same change. 2026-09-27: `notification:approve`
+ * (second-admin approval of promotional or claim-making campaigns) added to
+ * `super_admin` and `admin` only.
  */
 
 export const BUILT_IN_ADMIN_ROLE_IDS = [
@@ -47,6 +52,7 @@ export const BUILT_IN_ADMIN_ROLE_PERMISSIONS: Record<
     "legal:manage",
     "legal:publish",
     "legal:view",
+    "notification:approve",
     "notification:manage",
     "notification:view",
     "orders:manage",
@@ -91,6 +97,7 @@ export const BUILT_IN_ADMIN_ROLE_PERMISSIONS: Record<
     "inventory:view",
     "legal:manage",
     "legal:view",
+    "notification:approve",
     "notification:manage",
     "notification:view",
     "orders:manage",

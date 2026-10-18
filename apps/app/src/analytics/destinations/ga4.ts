@@ -1,7 +1,8 @@
 import { Platform } from "react-native";
 
 import type { AnalyticsDestinationAdapter } from "../adapters";
-import { GTAG_PRIVACY_CONFIG } from "./gtagLoader";
+import { redactChatLinkParams } from "../redactChatLinkParams";
+import { GTAG_PRIVACY_CONFIG, gtagPageFields } from "./gtagLoader";
 
 declare global {
   interface Window {
@@ -31,7 +32,10 @@ export function createGA4Adapter(
     name: "GA",
     track: (event: string, properties: Record<string, unknown>) => {
       if (!canUseGtag()) return;
-      window.gtag!("event", event, properties);
+      // Name the page ourselves (chat-link params removed) instead of letting
+      // gtag.js read the address; the same scrub covers any URL-shaped value.
+      const params = redactChatLinkParams({ properties: { ...properties, ...gtagPageFields() } });
+      window.gtag!("event", event, params?.properties ?? {});
     },
     identify: (distinctId: string) => {
       if (!canUseGtag() || !measurementId) return;

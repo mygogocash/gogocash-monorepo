@@ -49,6 +49,14 @@ vi.mock("@mobile/navigation/appChrome", async (importOriginal) => {
   };
 });
 
+// Status-bar inset (default 0, the render stub's value); the top-inset case sets a
+// 59pt Dynamic Island. Design-mix pages draw edge to edge, so the page top owns it.
+const topInset = vi.hoisted(() => ({ top: 0 }));
+vi.mock("react-native-safe-area-context", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react-native-safe-area-context")>();
+  return { ...actual, useSafeAreaInsets: () => ({ bottom: 0, left: 0, right: 0, top: topInset.top }) };
+});
+
 import { ApiError } from "@mobile/api/client";
 import { WalletGuideAllTransactions, WalletGuidePage } from "@mobile/screens/guide/wallet/WalletGuide";
 import { guideWalletSampleRows } from "@mobile/screens/guide/wallet/walletGuideModel";
@@ -170,6 +178,18 @@ describe("Wallet design guide fixes (preview bug pass, 2026-10-09)", () => {
       const slop = slopOf(chip);
       expect(36 + slop.top + slop.bottom).toBeGreaterThanOrEqual(44);
       expect(slop.left + slop.right).toBe(0);
+    }
+  });
+});
+
+describe("Wallet design guide · All transactions · status bar", () => {
+  it("given a 59pt Dynamic Island > the back row starts below it, not under the clock", () => {
+    topInset.top = 59;
+    try {
+      renderAllTransactions();
+      expect(Number.parseFloat(screen.getByTestId("guide-wallet-all-header").style.paddingTop)).toBe(59 + 16);
+    } finally {
+      topInset.top = 0;
     }
   });
 });

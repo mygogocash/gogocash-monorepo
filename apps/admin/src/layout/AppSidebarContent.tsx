@@ -386,6 +386,21 @@ export const navItems: NavItem[] = [
         pro: false,
         permission: "banner:view",
       },
+      {
+        // v2 Home engagement. Reachable while the app flags are off so preview
+        // can seed a campaign or widget before FLASH_SALE_ENABLED /
+        // FLOATING_WIDGET_ENABLED turn on.
+        name: "Flash Sale",
+        path: "/banner/flash-sale",
+        pro: false,
+        permission: "banner:view",
+      },
+      {
+        name: "Floating widget",
+        path: "/banner/floating-widget",
+        pro: false,
+        permission: "banner:view",
+      },
     ],
   },
   {

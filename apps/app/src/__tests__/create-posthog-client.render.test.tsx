@@ -386,6 +386,45 @@ describe("createPostHogClient (web / posthog-js)", () => {
     });
   });
 
+  it("logs.beforeSend > drops console lines while the address carries a chat link's record id or raw src", async () => {
+    const { createPostHogClient, posthog } = await loadWebFactory();
+    createPostHogClient({ posthogKey: "phc_web" }, { analyticsConsentGranted: true });
+    const options = posthog.__getState().options as {
+      logs?: {
+        beforeSend?: (record: { body: string; attributes?: Record<string, unknown> }) => unknown;
+      };
+    };
+    const beforeSend = options.logs?.beforeSend;
+    expect(beforeSend).toBeTypeOf("function");
+    const id = "6512a1b2c3d4e5f6a7b8c9d0";
+    const before = window.location.href;
+    try {
+      // PostHog stamps each line with url.full = the address at that moment,
+      // outside the record this hook sees: the line itself has to go.
+      window.history.replaceState(null, "", `/wallet/support?src=partner_x&context=missing_order:${id}`);
+      expect(beforeSend?.({ body: "thread poll failed" })).toBeNull();
+      window.history.replaceState(null, "", "/wallet?src=Somebody%20Else");
+      expect(beforeSend?.({ body: "hub poll failed" })).toBeNull();
+
+      // A mapped src, or no chat params: the line is kept, any link in it scrubbed.
+      window.history.replaceState(null, "", "/wallet/support?src=line_rich_menu");
+      expect(
+        beforeSend?.({
+          body: `GET /wallet/support?context=missing_order:${id} failed`,
+          attributes: { href: `/login?callbackUrl=%2Fwallet%2Fsupport%3Fcontext%3Dwithdrawal%3A${id}`, n: 1 },
+        }),
+      ).toEqual({
+        body: "GET /wallet/support failed",
+        attributes: { href: "/login?callbackUrl=%2Fwallet%2Fsupport", n: 1 },
+      });
+      window.history.replaceState(null, "", "/shops?src=home");
+      const plain = { body: "ok" };
+      expect(beforeSend?.(plain)).toBe(plain);
+    } finally {
+      window.history.replaceState(null, "", before);
+    }
+  });
+
   it("before_send > strips the referrer's user id and auth params from every URL property", async () => {
     // Invite links land as `/?referral_id=<userId>`. Autocapture, $pageleave
     // and heatmaps attach the full page URL, so the inviter's id reached

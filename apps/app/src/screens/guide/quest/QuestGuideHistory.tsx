@@ -15,7 +15,8 @@ import { sameQuestWindow } from "@mobile/screens/customerQuest/questScreenModel"
 import { ChevronLeft, CoinVertical } from "@mobile/theme/icons";
 
 import { walletLocale, walletMonthShort, walletShortDate, type WalletGuideLocale } from "../wallet/walletGuideModel";
-import { GUIDE_NAV_CLEARANCE, QuestBand, QuestRankRow, QuestRanksSheet, QuestSeeAllRow, QuestSheet } from "./QuestGuideParts";
+import { QuestBand, QuestRankRow, QuestRanksSheet, QuestSeeAllRow, QuestSheet } from "./QuestGuideParts";
+import { GUIDE_NAV_CLEARANCE } from "../wallet/WalletGuide";
 import { groupNumber, questMonthBars, questMonthChart, questRound, questShopShare, readQuestNumber } from "./questGuideModel";
 
 /** Preview build only: the drawing's four months (the API returns none without a signed-in member). */

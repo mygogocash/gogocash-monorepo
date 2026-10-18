@@ -199,3 +199,41 @@ describe("Account Settings look A · on the real page", () => {
     expect(await screen.findByText("Your account will not be deleted.")).toBeTruthy();
   });
 });
+
+describe("Account Settings look A · today's parts the drawing left out (owner, 2026-10-18)", () => {
+  afterEach(() => {
+    delete process.env.EXPO_PUBLIC_ENABLE_GOGOPASS;
+  });
+
+  it("gogopass > given GoGoPass in this app > Your Subscription shows and Open GoGoPass goes where today's does", async () => {
+    process.env.EXPO_PUBLIC_ENABLE_GOGOPASS = "1";
+    await renderSettings();
+    expect(screen.getByRole("heading", { name: "Your Subscription" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("link", { name: "Open GoGoPass" }));
+    expect(nav.push).toHaveBeenCalledWith("/membership");
+  });
+
+  it("gogopass > given GoGoPass off in this build > no Your Subscription section", async () => {
+    process.env.EXPO_PUBLIC_ENABLE_GOGOPASS = "0";
+    await renderSettings();
+    expect(screen.queryByRole("heading", { name: "Your Subscription" })).toBeNull();
+  });
+
+  it("navigation bar > given the row > it shows today's choice and offers country default, 3 or 5 tabs", async () => {
+    await renderSettings();
+    fireEvent.click(screen.getByRole("button", { name: "Navigation bar" }));
+    const sheet = await screen.findByTestId("settings-guide-navigation-sheet");
+    expect(Array.from(sheet.querySelectorAll('[role="radio"]')).map((node) => node.getAttribute("aria-label"))).toEqual([
+      "Country default",
+      "3 tabs",
+      "5 tabs",
+    ]);
+  });
+
+  it("device rows > given the web build > no Face ID switch (no keychain); device permissions list what today's page lists", async () => {
+    await renderSettings();
+    expect(screen.queryByRole("switch", { name: "Unlock with Face ID or fingerprint" })).toBeNull();
+    expect(await screen.findByRole("heading", { name: "Device permissions" })).toBeTruthy();
+    expect(screen.getByTestId("settings-guide-permissions").textContent).toContain("Notifications");
+  });
+});

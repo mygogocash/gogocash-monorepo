@@ -1,13 +1,22 @@
 import {
   ArgumentsHost,
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   HttpException,
   InternalServerErrorException,
   Logger,
+  NotFoundException,
+  ServiceUnavailableException,
   UnauthorizedException,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import {
+  DAILY_CHECKIN_ERROR_CODES,
+  NOTIFICATION_CAMPAIGN_ERROR_CODES,
+  SUPPORT_CHAT_ERROR_CODES,
+} from '@gogocash/contracts';
+
 import { SanitisedExceptionFilter } from './sanitised-exception.filter';
 
 function invoke(exception: unknown, url = '/policy/category/abc/retire') {
@@ -148,6 +157,47 @@ describe('SanitisedExceptionFilter', () => {
     expect(status).toBe(403);
     expect(body.code).toBe('REWARDED_ADS_DAILY_CAP');
     expect((body as Record<string, unknown>).remainingToday).toBeUndefined();
+  });
+
+  // v2 Home engagement: the app branches on each of these codes (unmount the
+  // Daily Rewards card, hide the boost, reset the feed cursor), so each must
+  // survive the filter with nothing beside it. (v2's REWARDED_ADS_PERMIT_BUSY
+  // row belongs to the ad boost, which this port leaves out.)
+  it.each([
+    ['DAILY_CHECKIN_DISABLED', new NotFoundException({})],
+    ['DAILY_CHECKIN_MISCONFIGURED', new ServiceUnavailableException({})],
+    ['DAILY_CHECKIN_BOOST_UNAVAILABLE', new ForbiddenException({})],
+    ['DAILY_CHECKIN_SUPERSEDED', new ConflictException({})],
+    ['HOME_FEED_CURSOR_INVALID', new BadRequestException({})],
+  ] as const)(
+    'given the engagement code %s > then surfaces only the code and message',
+    (code, template) => {
+      const exception = new HttpException(
+        {
+          code,
+          message: 'Refused.',
+          schedule: 'must-not-leak',
+          reference_counts: { claims: 1 },
+          retry_after_seconds: 30,
+        },
+        template.getStatus(),
+      );
+      const { status, body } = invoke(exception);
+      expect(status).toBe(template.getStatus());
+      expect(body.code).toBe(code);
+      expect(Object.keys(body).sort()).toEqual(
+        ['code', 'message', 'path', 'statusCode', 'timestamp'].sort(),
+      );
+    },
+  );
+
+  it('given the daily check-in contract error codes > then every one is allowlisted', () => {
+    for (const code of DAILY_CHECKIN_ERROR_CODES) {
+      const { body } = invoke(
+        new ForbiddenException({ code, message: 'Refused.' }),
+      );
+      expect(body.code).toBe(code);
+    }
   });
 
   it.each(['GOGOPASS_PERMIT_CONFLICT', 'GOGOPASS_PILOT_FULL'])(
@@ -332,6 +382,30 @@ describe('SanitisedExceptionFilter', () => {
       );
       expect(body.code).toBe(code);
       expect((body as Record<string, unknown>).remediation).toBeUndefined();
+    },
+  );
+
+  // Support chat + "GoGoCash updates": the app and the admin inbox pick their
+  // copy (and whether support chat is switched off) from `code`. Stripping it
+  // turned every coded 404 — CONTEXT_NOT_FOUND, ATTACHMENTS_DISABLED — into
+  // the bare 404 the app reads as "support chat is off".
+  it.each([...SUPPORT_CHAT_ERROR_CODES, ...NOTIFICATION_CAMPAIGN_ERROR_CODES])(
+    'given the contract error code %s > then surfaces the code and nothing else extra',
+    (code) => {
+      const { body } = invoke(
+        new ForbiddenException({
+          statusCode: 403,
+          code,
+          message: 'Refused.',
+          until: '2026-10-01T00:00:00.000Z',
+          thread_id: 'must-not-leak',
+        }),
+        '/support/chat/messages',
+      );
+      expect(body.code).toBe(code);
+      expect(Object.keys(body).sort()).toEqual(
+        ['code', 'message', 'path', 'statusCode', 'timestamp'].sort(),
+      );
     },
   );
 

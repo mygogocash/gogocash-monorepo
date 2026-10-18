@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { GuideSegmented } from "@mobile/design/guide/GuideBlocks";
 import { GuideButton, GuideRoundButton, GuideSection } from "@mobile/design/guide/GuideControls";
@@ -11,7 +12,7 @@ import { fillPointsAndTier, fillProgressLabel, fillTier } from "@mobile/rating/r
 import { ArrowLeft, UserPlus } from "@mobile/theme/icons";
 
 import { LinkRow } from "../profileInfo/ProfileInfoGuideParts";
-import { GUIDE_NAV_CLEARANCE } from "../guideNavClearance";
+import { GUIDE_NAV_CLEARANCE } from "../wallet/WalletGuide";
 import { SCORE_GUIDE_COPY as COPY } from "./scoreGuideCopy";
 import { ScoreEarnTab } from "./ScoreGuideEarn";
 import { ScoreGauge } from "./ScoreGuideGauge";
@@ -25,7 +26,10 @@ export type ScoreGuideProps = {
   onBack: () => void;
   onGo: (href: RatingRowHref) => void;
   onInvite: () => void;
+  /** Pull to refresh on the page's own scroll: re-reads the rating. */
+  onRefresh?: () => void;
   onRetry: () => void;
+  refreshing?: boolean;
   status: "idle" | "loading" | "error" | "ready";
   view: RatingViewModel;
 };
@@ -81,14 +85,21 @@ function StateBlock({ onRetry, status }: { onRetry: () => void; status: "loading
  * page's name beneath, the score frame, three tabs (opening on Earn more points,
  * the tab the owner reviewed first), and the Personal Information "other pages" row.
  */
-export function ScoreGuide({ onBack, onGo, onInvite, onRetry, status, view }: ScoreGuideProps) {
+export function ScoreGuide({ onBack, onGo, onInvite, onRefresh, onRetry, refreshing = false, status, view }: ScoreGuideProps) {
   const tc = useCopy();
   const [tab, setTab] = useState<ScoreGuideTab>("earn");
   // Loading and error never show the view model: it falls back to a demo score that is not the member's.
   const settled = status === "ready" || status === "idle";
+  // The page draws edge to edge, so the bar clears the status bar itself.
+  const insets = useSafeAreaInsets();
   return (
-    <ScrollView contentContainerStyle={styles.scroll} style={styles.screen} testID="score-guide-screen">
-      <View style={styles.bar}>
+    <ScrollView
+      contentContainerStyle={styles.scroll}
+      refreshControl={onRefresh ? <RefreshControl onRefresh={onRefresh} progressViewOffset={insets.top} refreshing={refreshing} style={{ zIndex: 1 }} tintColor={GUIDE.greenText} /> : undefined}
+      style={styles.screen}
+      testID="score-guide-screen"
+    >
+      <View style={[styles.bar, { paddingTop: insets.top }]} testID="score-guide-bar">
         <GuideRoundButton accessibilityLabel={tc(COPY.back)} icon={ArrowLeft} onPress={onBack} />
         <GText bold size={16} style={styles.barWords}>
           {tc(COPY.section)}

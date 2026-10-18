@@ -27,10 +27,8 @@ import { resolveShopV2CouponAction } from "@mobile/screens/v2/shop/shopV2CouponM
 import { ChevronLeft, Clock3, Export, Heart, Percent, SealCheck, ShoppingBag, ShoppingCartSimple, Ticket, type IconComponent } from "@mobile/theme/icons";
 
 import { BrandCashbackSheet } from "./BrandCashbackSheet";
+import { GUIDE_NAV_CLEARANCE } from "../wallet/WalletGuide";
 
-// WalletGuide's GUIDE_NAV_CLEARANCE (the guide pages' room above the dock). The wallet
-// guide is ported with its own piece, so the value is held here until it lands.
-const GUIDE_NAV_CLEARANCE = 112;
 
 const STEP_ICONS: Record<ShopDetail["trackingPeriod"][number]["icon"], IconComponent> = { bank: SealCheck, check: Clock3, shopping: ShoppingBag };
 

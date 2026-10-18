@@ -45,10 +45,15 @@ export function useDirectoryOfferBrowse(enabled: boolean) {
   const retry = () => {
     void browseQuery.refetch();
   };
+  /** Pull to refresh: re-read the list when this page reads it; settles when it is in. */
+  const refresh = async () => {
+    if (canFetch) await browseQuery.refetch();
+  };
 
   if (!enabled) {
     return {
       error: null as Error | null,
+      refresh,
       retry,
       status: "idle" as const,
       stores: null as readonly BrandDirectoryStore[] | null,
@@ -58,6 +63,7 @@ export function useDirectoryOfferBrowse(enabled: boolean) {
   if (browseQuery.isPending) {
     return {
       error: null as Error | null,
+      refresh,
       retry,
       status: "loading" as const,
       stores: null as readonly BrandDirectoryStore[] | null,
@@ -67,6 +73,7 @@ export function useDirectoryOfferBrowse(enabled: boolean) {
   if (browseQuery.isError || !isOfferListResponse(browseQuery.data)) {
     return {
       error: browseQuery.error ?? new Error("Failed to load brands"),
+      refresh,
       retry,
       status: "error" as const,
       stores: [] as readonly BrandDirectoryStore[],
@@ -75,6 +82,7 @@ export function useDirectoryOfferBrowse(enabled: boolean) {
 
   return {
     error: null as Error | null,
+    refresh,
     retry,
     status: "ready" as const,
     stores: mapCatalogBrandsToDirectoryStores(

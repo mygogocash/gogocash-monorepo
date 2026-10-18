@@ -71,7 +71,7 @@ const accountMoneyBatchRoutes = [
     file: "apps/app/app/(tabs)/profile.tsx",
     routeId: "profile",
   },
-  { component: "CustomerWalletScreen", file: "apps/app/app/wallet.tsx", routeId: "wallet" },
+  { component: "CustomerWalletScreen", file: "apps/app/app/(tabs)/wallet.tsx", routeId: "wallet" },
   {
     component: "CustomerMoneyActionScreen",
     file: "apps/app/app/withdraw/index.tsx",

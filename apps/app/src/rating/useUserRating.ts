@@ -81,5 +81,9 @@ export function useUserRating() {
     retry: () => {
       void query.refetch();
     },
+    /** Pull to refresh: re-read the rating and settle when it is in (nothing to read while signed out or on test data). */
+    refresh: async () => {
+      if (enabled) await query.refetch();
+    },
   };
 }

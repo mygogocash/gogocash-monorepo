@@ -75,6 +75,14 @@ export function useSavedItems(kind: SavedKind) {
   const isSaved = (ref: string) => list.refs.includes(ref);
   return {
     isSaved,
+    /**
+     * Pull to refresh: re-read the member's saved list from the server. A
+     * device-only list (signed out, test data) has nothing to re-read, and
+     * re-reading it would wipe its taps, so it is left be.
+     */
+    refresh: async () => {
+      if (remote) await query.refetch();
+    },
     refs: list.refs,
     retry: () => void query.refetch(),
     status: query.isPending ? ("loading" as const) : query.isError ? ("error" as const) : ("ready" as const),

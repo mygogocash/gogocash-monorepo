@@ -37,13 +37,34 @@ export const NOTIFICATION_CAMPAIGN_STATUSES = [
 export type NotificationCampaignStatus =
   (typeof NOTIFICATION_CAMPAIGN_STATUSES)[number];
 
+/**
+ * Why a due schedule was parked for an operator instead of sending.
+ *
+ * The last four are the "GoGoCash updates" gates re-checked at due time, so a
+ * schedule cannot slip past a check that an explicit send would have refused:
+ * the in-app channel switched off, promotional updates still locked, a claim
+ * without a second-admin approval, or update fields that are no longer valid
+ * (for example an expiry that has already passed).
+ */
 export type NotificationCampaignScheduleReviewReason =
-  "audience_drift" | "missing_approval" | "scheduler_error";
+  | "audience_drift"
+  | "missing_approval"
+  | "scheduler_error"
+  | "inbox_disabled"
+  | "promo_locked"
+  | "approval_required"
+  | "update_invalid";
 
 /** Title and body for one locale. Both are already display-ready strings. */
 export type NotificationCampaignCopy = {
   title: string;
   body: string;
+  /**
+   * Button label for the in-app update card, at most
+   * `CAMPAIGN_CTA_LABEL_MAX` characters. Needs the campaign `path`. Ignored by
+   * push and email.
+   */
+  cta_label?: string;
 };
 
 /**
@@ -84,11 +105,171 @@ export type NotificationCampaignAudience = {
  * Default when omitted is `["push"]`, so drafts saved before email existed keep
  * sending only push. `email` is consent-gated at fan-out (verified address +
  * `email_enabled`); it never BCC's two members on one provider call.
+ *
+ * `inbox` is the in-app "GoGoCash updates" feed: one row per member in
+ * `campaign_inbox_items`, read from `GET /notifications/updates`. It costs
+ * nothing per message, needs no opt-in for `service` updates, and is gated by
+ * the API flag `CAMPAIGN_INBOX_ENABLED`. Named `inbox` rather than `in_app`
+ * because `in_app` already names the Activity ledger channel.
  */
-export const NOTIFICATION_CAMPAIGN_CHANNELS = ["push", "email"] as const;
+export const NOTIFICATION_CAMPAIGN_CHANNELS = [
+  "push",
+  "email",
+  "inbox",
+] as const;
 
 export type NotificationCampaignChannel =
   (typeof NOTIFICATION_CAMPAIGN_CHANNELS)[number];
+
+/**
+ * What kind of update a campaign is.
+ *
+ * `service` covers account and product news and can ship. `promotional` covers
+ * offers and needs an expiry, a second-admin approval, and the API flag
+ * `PROMO_UPDATES_ENABLED` (locked until the consent basis is confirmed).
+ * Required when the campaign uses the `inbox` channel.
+ */
+export const CAMPAIGN_CATEGORIES = ["service", "promotional"] as const;
+
+export type CampaignCategory = (typeof CAMPAIGN_CATEGORIES)[number];
+
+/**
+ * In-app paths an update card button may open.
+ *
+ * A prefix ending in `/` needs something after it (`/shop/` needs a shop).
+ * Any other prefix matches itself, or itself followed by `/` or `?`, so
+ * `/brand` allows `/brand?id=1` but not `/brandnew`.
+ *
+ * There is no `/chat/` entry: the owner merged chat into the Activity tab on
+ * 2026-09-27, so the updates feed and the support thread live at
+ * `/wallet/updates` and `/wallet/support`, which `/wallet` already allows.
+ */
+export const CAMPAIGN_CTA_PATH_PREFIXES = [
+  "/shop/",
+  "/brand",
+  "/quest",
+  "/coupons",
+  "/wallet",
+  "/missing-orders",
+] as const;
+
+/** Longest update card button label, per locale. */
+export const CAMPAIGN_CTA_LABEL_MAX = 24;
+
+/** Latest an update may expire, counted from when it starts sending. */
+export const CAMPAIGN_EXPIRY_MAX_DAYS = 90;
+
+/** How long an expired update stays in the feed, dimmed and without a button. */
+export const CAMPAIGN_EXPIRED_VISIBLE_DAYS = 7;
+
+/** Longest retract reason an operator may record. */
+export const CAMPAIGN_RETRACT_REASON_MAX = 200;
+
+/** Page size bounds for `GET /notifications/updates`. */
+export const CAMPAIGN_UPDATES_PAGE_DEFAULT = 20;
+export const CAMPAIGN_UPDATES_PAGE_MAX = 50;
+
+/** Highest unread count the summary reports; beyond it `has_more_unread` is set. */
+export const CAMPAIGN_UPDATES_UNREAD_CAP = 99;
+
+/**
+ * Words and symbols that make copy a claim needing a second-admin approval:
+ * any digit, `%`, `฿`, `THB`, `บาท`, or "up to" (see
+ * `knowledge/cashback/rate-display.md`).
+ */
+export const CAMPAIGN_CLAIM_TOKEN_PATTERN = /\d|%|฿|THB|บาท|up to/i;
+
+/**
+ * Stable `code` values in the `{ statusCode, code, message }` error body of the
+ * campaign admin routes and the member updates routes. Clients map these to
+ * their own copy and never show `message` to a member.
+ */
+export const NOTIFICATION_CAMPAIGN_ERROR_CODES = [
+  "CATEGORY_REQUIRED",
+  "EXPIRY_REQUIRED",
+  "EXPIRY_OUT_OF_RANGE",
+  "CTA_PATH_REQUIRED",
+  "CTA_PATH_NOT_ALLOWED",
+  "CTA_LABEL_REQUIRED",
+  "CAMPAIGN_INBOX_DISABLED",
+  "PROMO_UPDATES_LOCKED",
+  "APPROVAL_REQUIRED",
+  "APPROVAL_NOT_ALLOWED",
+  "SELF_APPROVAL_FORBIDDEN",
+  "RETRACT_NOT_ALLOWED",
+  "RETRACT_REASON_REQUIRED",
+  "CAMPAIGN_CHANGED",
+  "UPDATES_DISABLED",
+  "UPDATE_NOT_FOUND",
+  "INVALID_CURSOR",
+] as const;
+
+export type NotificationCampaignErrorCode =
+  (typeof NOTIFICATION_CAMPAIGN_ERROR_CODES)[number];
+
+/**
+ * True when `path` is a relative in-app path under one of
+ * `CAMPAIGN_CTA_PATH_PREFIXES`. Rejects absolute and protocol-relative URLs,
+ * backslashes, dot segments (also percent-encoded) and whitespace before
+ * checking the prefix.
+ */
+export function isCampaignCtaPathAllowed(path: unknown): path is string {
+  if (typeof path !== "string") return false;
+  if (path.length === 0 || path.length > 512) return false;
+  if (!path.startsWith("/") || path.startsWith("//")) return false;
+  if (/[\s\\]/.test(path) || /[\u0000-\u001f\u007f]/.test(path)) return false;
+  const pathname = path.split(/[?#]/, 1)[0] ?? "";
+  // `%2e` is a dot to a WHATWG URL parser, so `/shop/%2e%2e/x` is `/x`.
+  const dotSegment = (segment: string) => {
+    const decoded = segment.replace(/%2e/gi, ".");
+    return decoded === "." || decoded === "..";
+  };
+  if (pathname.split("/").some(dotSegment)) return false;
+  return CAMPAIGN_CTA_PATH_PREFIXES.some((prefix) => {
+    if (prefix.endsWith("/")) {
+      return path.startsWith(prefix) && path.length > prefix.length;
+    }
+    return (
+      path === prefix ||
+      path.startsWith(`${prefix}/`) ||
+      path.startsWith(`${prefix}?`)
+    );
+  });
+}
+
+/**
+ * True when any locale's title, body or button label contains a claim token
+ * (`CAMPAIGN_CLAIM_TOKEN_PATTERN`). Such a campaign needs `approved_by` from a
+ * different admin before it can send to the `inbox` channel.
+ */
+export function campaignCopyHasClaimToken(
+  copy: NotificationCampaignCopyByLocale | undefined,
+): boolean {
+  for (const entry of Object.values(copy ?? {})) {
+    if (!entry) continue;
+    for (const text of [entry.title, entry.body, entry.cta_label]) {
+      if (typeof text === "string" && CAMPAIGN_CLAIM_TOKEN_PATTERN.test(text)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Counts from `auditNotificationCampaignAudience`, stored on the campaign when
+ * its send starts. Counts and targeting values only — never member data.
+ */
+export type NotificationCampaignAudienceAudit = {
+  audience_count: number;
+  cross_check_count: number;
+  counts_match: boolean;
+  by_market: Array<{ value: string; count: number }>;
+  by_country: Array<{ value: string; count: number }>;
+  by_membership_tier: Array<{ value: string; count: number }>;
+  /** ISO-8601 UTC. */
+  audited_at: string;
+};
 
 /** A campaign as the admin list and detail views read it. */
 export type NotificationCampaign = {
@@ -113,6 +294,30 @@ export type NotificationCampaign = {
   /** Fresh count observed when a due schedule was blocked for review. */
   schedule_actual_recipient_count?: number;
   schedule_review_reason?: NotificationCampaignScheduleReviewReason;
+  /** Required with the `inbox` channel. */
+  category?: CampaignCategory;
+  /** ISO-8601 UTC. Required for `promotional`. */
+  expires_at?: string | null;
+  /**
+   * True when the send needs `approved_by` from an admin other than the
+   * author: promotional, or `inbox` copy with a claim token.
+   */
+  approval_required?: boolean;
+  /** Admin id of the second admin who approved the current copy. */
+  approved_by?: string;
+  /** ISO-8601 UTC. */
+  approved_at?: string | null;
+  /** ISO-8601 UTC. Set once; a retracted update is hidden from every member. */
+  retracted_at?: string | null;
+  retracted_by?: string;
+  retract_reason?: string;
+  /** Admin ids. `updated_by` is the last editor. */
+  created_by?: string;
+  updated_by?: string;
+  /** Admin id that started the send. */
+  sent_by?: string;
+  /** Audience counts stored when the send started. */
+  audience_audit?: NotificationCampaignAudienceAudit;
   created_at?: string;
   updated_at?: string;
 };
@@ -125,6 +330,13 @@ export type NotificationCampaignInput = {
   /** Omit to keep the legacy push-only default. */
   channels?: NotificationCampaignChannel[];
   path?: string;
+  /** Required when `channels` includes `inbox`. */
+  category?: CampaignCategory;
+  /**
+   * ISO-8601 UTC. Optional for `service`, required for `promotional`. Must be
+   * after the send starts and at most `CAMPAIGN_EXPIRY_MAX_DAYS` later.
+   */
+  expires_at?: string | null;
   scheduled_at?: string | null;
   /**
    * Required when `scheduled_at` is set: the fresh preview count the operator
@@ -133,8 +345,18 @@ export type NotificationCampaignInput = {
   expected_recipient_count?: number;
 };
 
+/** Body of `POST /admin/notification-campaigns/:id/retract`. */
+export type NotificationCampaignRetractInput = {
+  /** 1 to `CAMPAIGN_RETRACT_REASON_MAX` characters. Staff-only. */
+  reason: string;
+};
+
 export type NotificationCampaignListResponse = {
   campaigns: NotificationCampaign[];
+  /** `CAMPAIGN_INBOX_ENABLED` on this API. The composer locks In-app when false. */
+  inbox_enabled?: boolean;
+  /** `PROMO_UPDATES_ENABLED` on this API. The composer locks Promotional when false. */
+  promo_updates_enabled?: boolean;
 };
 
 /** Single-campaign envelope, used by create, update, send, and cancel. */
@@ -182,6 +404,12 @@ export type NotificationCampaignAudiencePreview = {
    * Advisory, like `reachable_count` — the send gate remains `recipient_count`.
    */
   email_reachable_count: number;
+  /**
+   * Of those recipients, how many would get a "GoGoCash updates" item. Equal to
+   * `recipient_count` for service updates (no opt-in needed). For a preview
+   * with `category: "promotional"` it follows the promotional consent mode.
+   */
+  inbox_reachable_count?: number;
   /** Present only when the operator asked to list emails (paginated). */
   emails?: NotificationCampaignEmailRow[];
   emails_next_cursor?: string | null;
@@ -232,4 +460,53 @@ export type AdminOpsRoutingResponse = {
   shared_mailbox_configured: boolean;
   events: AdminOpsRoutingEvent[];
   admin_emails: AdminOpsRoutingAdminEmail[];
+};
+
+/* ------------------------------------------------------------------------ */
+/* Member feed: "GoGoCash updates" (`/notifications/updates`)               */
+/* ------------------------------------------------------------------------ */
+
+/** `active` shows the button; `expired` is dimmed with no button. */
+export type CampaignUpdateState = "active" | "expired";
+
+/**
+ * One update in a member's feed. Copy is already resolved to the requested
+ * locale (whole-message English fallback) and the button path has been
+ * re-checked against `CAMPAIGN_CTA_PATH_PREFIXES`.
+ */
+export type CampaignUpdateItem = {
+  /** The campaign id. Also the `focus` value in `/wallet/updates?focus=<id>`. */
+  id: string;
+  category: CampaignCategory;
+  title: string;
+  body: string;
+  /** Null when there is no button, the path failed the allowlist, or it expired. */
+  cta: { label: string; path: string } | null;
+  /** ISO-8601 UTC: when this member's item was delivered. */
+  sent_at: string;
+  /** ISO-8601 UTC, or null when the update does not expire. */
+  expires_at: string | null;
+  state: CampaignUpdateState;
+  unread: boolean;
+};
+
+/** `GET /notifications/updates`. Newest first. */
+export type CampaignUpdatesListResponse = {
+  items: CampaignUpdateItem[];
+  /** Opaque cursor for the next (older) page, or null at the end. */
+  next_cursor: string | null;
+};
+
+/** `GET /notifications/updates/summary`, served with an `ETag`. */
+export type CampaignUpdatesSummary = {
+  /** 0 to `CAMPAIGN_UPDATES_UNREAD_CAP`. */
+  unread_count: number;
+  has_more_unread: boolean;
+  latest: { id: string; title: string; sent_at: string } | null;
+};
+
+/** Body of `POST /notifications/updates/read`. Idempotent and monotonic. */
+export type CampaignUpdatesReadRequest = {
+  /** ISO-8601: the newest `sent_at` the member has seen. */
+  through_sent_at: string;
 };

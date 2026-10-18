@@ -270,6 +270,21 @@ function makeService(seed?: {
         if (ids.has(String(threads[i]?._id))) threads.splice(i, 1);
       }
     },
+    // S14: a staff reply moves `retain_until` on the thread (by id) first.
+    updateOne: async (
+      filter: { _id?: unknown },
+      update: { $max?: Record<string, Date> },
+    ) => {
+      const row = threads.find(
+        (item) => String(item._id) === String(filter._id),
+      );
+      if (!row) return { matchedCount: 0, modifiedCount: 0 };
+      for (const [key, value] of Object.entries(update.$max ?? {})) {
+        const current = row[key];
+        if (!(current instanceof Date) || value > current) row[key] = value;
+      }
+      return { matchedCount: 1, modifiedCount: 1 };
+    },
   };
 
   const messageModel = {
@@ -294,6 +309,17 @@ function makeService(seed?: {
       const row = { _id: new Types.ObjectId(), createdAt: new Date(), ...doc };
       messages.push(row);
       return row;
+    },
+    // S4: claim-first sends mark the claimed row's delivery_state.
+    updateOne: async (
+      filter: { _id?: unknown },
+      update: { $set?: Record<string, unknown> },
+    ) => {
+      const row = messages.find(
+        (item) => String(item._id) === String(filter._id),
+      );
+      if (row && update.$set) Object.assign(row, update.$set);
+      return { matchedCount: row ? 1 : 0, modifiedCount: row ? 1 : 0 };
     },
     deleteMany: async () => {
       messages.length = 0;

@@ -13,9 +13,14 @@ import { useCopy } from "@mobile/i18n/useCopy";
 import { pickThemed } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { motion } from "@mobile/theme/motion";
+import { isDesignMixOn } from "@mobile/design/designMix";
 import { DetectedRegionBanner } from "./DetectedRegionBanner";
+import { HomeV2SearchPill } from "./HomeV2Header";
+import { HomeV2QuestBadge } from "./HomeV2QuestBadge";
 import { LineMiniAppStoreLaunchSection } from "@mobile/components/LineMiniAppStoreLaunchCard";
 import { GoGoSpendHomeStrip } from "./GoGoSpendHomeStrip";
+import { HomeHeroBanners } from "./HomeHeroBanners";
+import { HomeBankHeaderTop } from "./HomeBankHeaderTop";
 import { homeIconStrokeWidth, mobileTabletHeaderGradientStops } from "./homeAssets";
 import { LinearGradientFill } from "@mobile/components/GradientFill";
 import { resolveMobileTabletHomeHeaderPaddingTop } from "./homeHeaderSafeArea";
@@ -86,55 +91,83 @@ export function MobileTabletHomeHeader({
         size={fillSize ?? undefined}
         stops={mobileTabletHeaderGradientStops}
       />
-      <View style={styles.mobileTabletHeaderTopRow}>
-        <View style={styles.mobileTabletHeaderCopy}>
-          <Text style={styles.mobileTabletHeaderGreeting}>
-            {greetingName
-              ? tc("Hi {name}!").replaceAll("{name}", greetingName)
-              : tc("Hi!")}
-          </Text>
-          <Text style={styles.mobileTabletHeaderSubcopy}>{tc("Earn cashback with GoGoLink")}</Text>
+      {/* Local design mix: the bank-app top row (owner, 2026-10-07). */}
+      {isDesignMixOn("homeBankHeader") ? (
+        <HomeBankHeaderTop greetingName={greetingName} />
+      ) : (
+        <View style={styles.mobileTabletHeaderTopRow}>
+          <View style={styles.mobileTabletHeaderCopy}>
+            <Text style={styles.mobileTabletHeaderGreeting}>
+              {greetingName
+                ? tc("Hi {name}!").replaceAll("{name}", greetingName)
+                : tc("Hi!")}
+            </Text>
+            <Text style={styles.mobileTabletHeaderSubcopy}>{tc("Earn cashback with GoGoLink")}</Text>
+          </View>
+          <View style={styles.mobileTabletHeaderActions}>
+            <MotionPressable
+              accessibilityLabel={tc("Language and region")}
+              accessibilityRole="button"
+              onPress={() => setRegionSheetOpen(true)}
+              pressScale={motion.scale.subtlePress}
+              style={[
+                styles.mobileTabletHeaderIconButton,
+                !isTabletFrame ? styles.mobileHeaderIconButtonSmall : null,
+              ]}
+            >
+              <GlobeIcon color={headerIconColor} size={headerActionIconSize} weight="regular" />
+              {regionFlag ? (
+                <Text style={styles.mobileHeaderRegionFlagBadge}>{regionFlag}</Text>
+              ) : null}
+            </MotionPressable>
+            {/* Local design mix: the new design's trophy replaces the search button (owner, 2026-10-07). */}
+            {isDesignMixOn("homeQuestBadge") ? (
+              <HomeV2QuestBadge />
+            ) : (
+              <MotionPressable
+                accessibilityLabel={tc("Search")}
+                accessibilityRole="button"
+                onPress={onOpenSearchPopover}
+                pressScale={motion.scale.subtlePress}
+                style={[
+                  styles.mobileTabletHeaderIconButton,
+                  !isTabletFrame ? styles.mobileHeaderIconButtonSmall : null,
+                ]}
+              >
+                <SearchIcon
+                  color={headerIconColor}
+                  size={headerActionIconSize}
+                  strokeWidth={homeIconStrokeWidth}
+                />
+              </MotionPressable>
+            )}
+          </View>
         </View>
-        <View style={styles.mobileTabletHeaderActions}>
-          <MotionPressable
-            accessibilityLabel={tc("Language and region")}
-            accessibilityRole="button"
-            onPress={() => setRegionSheetOpen(true)}
-            pressScale={motion.scale.subtlePress}
-            style={[
-              styles.mobileTabletHeaderIconButton,
-              !isTabletFrame ? styles.mobileHeaderIconButtonSmall : null,
-            ]}
-          >
-            <GlobeIcon color={headerIconColor} size={headerActionIconSize} weight="regular" />
-            {regionFlag ? (
-              <Text style={styles.mobileHeaderRegionFlagBadge}>{regionFlag}</Text>
-            ) : null}
-          </MotionPressable>
-          <MotionPressable
-            accessibilityLabel={tc("Search")}
-            accessibilityRole="button"
-            onPress={onOpenSearchPopover}
-            pressScale={motion.scale.subtlePress}
-            style={[
-              styles.mobileTabletHeaderIconButton,
-              !isTabletFrame ? styles.mobileHeaderIconButtonSmall : null,
-            ]}
-          >
-            <SearchIcon
-              color={headerIconColor}
-              size={headerActionIconSize}
-              strokeWidth={homeIconStrokeWidth}
-            />
-          </MotionPressable>
-        </View>
-      </View>
+      )}
 
       <DetectedRegionBanner onChangePress={() => setRegionSheetOpen(true)} />
+      {/* Local design mix: the new design's search bar, under the region bar (owner, 2026-10-07). */}
+      {isDesignMixOn("homeSearchBar") ? (
+        // The header already spaces its rows 16 apart; -3 makes the region bar to
+        // search bar gap 13, half of the first 26 (owner, 2026-10-07).
+        <View style={{ flexDirection: "row", marginTop: -3 }}>
+          <HomeV2SearchPill onSearch={onOpenSearchPopover} />
+        </View>
+      ) : null}
       <LineMiniAppStoreLaunchSection />
       <GoGoSpendHomeStrip />
 
-      {goLinkMode !== "hidden" ? (
+      {/* Local design mix: the sheet arrow covers the main banner here, and the
+          GoLink paste box leaves this area (owner, 2026-10-07). */}
+      {isDesignMixOn("homeBannerCover") ? (
+        <MobileTabletGoLinkBannerCollapse
+          isCovered={isGoLinkCovered}
+          onOpenGuideline={onOpenGoLinkGuideline}
+          onResultHref={onGoLinkResultHref}
+        >
+          <HomeHeroBanners homeLayout={homeLayout} part="main" />
+        </MobileTabletGoLinkBannerCollapse>
+      ) : goLinkMode !== "hidden" ? (
         <MobileTabletGoLinkBannerCollapse
           comingSoon={goLinkMode === "comingSoon"}
           isCovered={isGoLinkCovered}

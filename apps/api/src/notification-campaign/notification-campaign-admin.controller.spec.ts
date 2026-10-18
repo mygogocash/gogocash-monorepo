@@ -1,10 +1,14 @@
 import 'reflect-metadata';
 
+import { ValidationPipe } from '@nestjs/common';
+
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { PERMISSIONS_KEY } from 'src/admin/permissions.decorator';
 import { ROLES_KEY } from 'src/admin/roles.decorator';
 import { RolesGuard } from 'src/admin/roles.guard';
+import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 
+import { ApproveNotificationCampaignDto } from './dto/notification-campaign.dto';
 import { NotificationCampaignAdminController } from './notification-campaign-admin.controller';
 import type { NotificationCampaignService } from './notification-campaign.service';
 
@@ -83,7 +87,21 @@ describe('NotificationCampaignAdminController wiring', () => {
         name !== 'constructor' &&
         Reflect.getMetadata(PATH_METADATA, proto[name] as object) !== undefined,
     );
-    expect(handlers.sort()).toEqual([...READS, ...WRITES].sort());
+    expect(handlers.sort()).toEqual(
+      [...READS, ...WRITES, 'approve', 'retract'].sort(),
+    );
+  });
+
+  it('keeps approval for built-in admin and above, or notification:approve', () => {
+    expect(rolesOf('approve')).toEqual(['approver']);
+    expect(permissionsOf('approve')).toEqual(['notification:approve']);
+    expect(routeOf('approve')).toEqual({ path: ':id/approve', method: 1 });
+  });
+
+  it('lets campaign managers retract on its own POST route', () => {
+    expect(rolesOf('retract')).toEqual(['support']);
+    expect(permissionsOf('retract')).toEqual(['notification:manage']);
+    expect(routeOf('retract')).toEqual({ path: ':id/retract', method: 1 });
   });
 
   it('keeps send and cancel on their own POST routes, separate from the save', () => {
@@ -170,25 +188,225 @@ describe('NotificationCampaignAdminController delegation', () => {
     );
   });
 
-  it('forwards the confirmed recipient count to the send', async () => {
+  it('forwards the confirmed recipient count and the verified admin id to the send', async () => {
     const send = jest.fn().mockResolvedValue({ id: 'c1' });
     await controllerWith({ send }).send(
       'c1',
       { expected_recipient_count: 12 } as never,
       'TH',
+      { user: { sub: 'admin-1' } } as never,
     );
     expect(send).toHaveBeenCalledWith(
       'c1',
       { expected_recipient_count: 12 },
       undefined,
       'TH',
+      'admin-1',
+    );
+  });
+
+  it('reads sent_by from the verified token, never from req.admin', async () => {
+    const send = jest.fn().mockResolvedValue({ id: 'c1' });
+    await controllerWith({ send }).send(
+      'c1',
+      { expected_recipient_count: 1 } as never,
+      'TH',
+      { admin: { id: 'spoofed' }, user: { sub: 'admin-7' } } as never,
+    );
+    expect(send.mock.calls[0][4]).toBe('admin-7');
+  });
+
+  it('refuses a send whose admin session has no identity', async () => {
+    const send = jest.fn();
+    await expect(
+      controllerWith({ send }).send(
+        'c1',
+        { expected_recipient_count: 1 } as never,
+        'TH',
+        { user: {} } as never,
+      ),
+    ).rejects.toMatchObject({ status: 401 });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('records the author on create and update', async () => {
+    const create = jest.fn().mockResolvedValue({ id: 'c1' });
+    const update = jest.fn().mockResolvedValue({ id: 'c1' });
+    const controller = controllerWith({ create, update });
+    const req = { user: { sub: 'admin-2' } } as never;
+
+    await controller.create({ name: 'x' } as never, 'TH', req);
+    await controller.update('c1', { name: 'x' } as never, 'TH', req);
+
+    expect(create).toHaveBeenCalledWith(
+      { name: 'x' },
+      undefined,
+      'TH',
+      'admin-2',
+    );
+    expect(update).toHaveBeenCalledWith(
+      'c1',
+      { name: 'x' },
+      undefined,
+      'TH',
+      'admin-2',
+    );
+  });
+
+  it('approves as the verified admin and audits ids only', async () => {
+    const approve = jest
+      .fn()
+      .mockResolvedValue({ campaign: { id: 'c1' }, changed: true });
+    const append = jest.fn().mockResolvedValue(undefined);
+    const controller = new NotificationCampaignAdminController(
+      { approve } as unknown as NotificationCampaignService,
+      undefined,
+      { append } as never,
+    );
+
+    await expect(
+      controller.approve('c1', {}, 'TH', {
+        user: { sub: 'admin-3', email: 'ops@gogocash.com' },
+      } as never),
+    ).resolves.toEqual({ campaign: { id: 'c1' } });
+
+    expect(approve).toHaveBeenCalledWith(
+      'c1',
+      'admin-3',
+      undefined,
+      'TH',
       undefined,
     );
+    expect(append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actor_type: 'admin',
+        actor_id: 'admin-3',
+        action: 'notification_campaign.approved',
+        entity_type: 'notification_campaign',
+        entity_id: 'c1',
+      }),
+    );
+  });
+
+  it('passes the version the approver saw through to the service', async () => {
+    const approve = jest
+      .fn()
+      .mockResolvedValue({ campaign: { id: 'c1' }, changed: true });
+    const controller = new NotificationCampaignAdminController({
+      approve,
+    } as unknown as NotificationCampaignService);
+
+    await controller.approve(
+      'c1',
+      { expected_updated_at: '2026-09-27T02:00:00.000Z' },
+      'TH',
+      { user: { sub: 'admin-3' } } as never,
+    );
+
+    expect(approve).toHaveBeenCalledWith(
+      'c1',
+      'admin-3',
+      undefined,
+      'TH',
+      '2026-09-27T02:00:00.000Z',
+    );
+  });
+
+  it('retracts, audits the reason length but never its text', async () => {
+    const retract = jest
+      .fn()
+      .mockResolvedValue({ campaign: { id: 'c1' }, changed: true });
+    const append = jest.fn().mockResolvedValue(undefined);
+    const controller = new NotificationCampaignAdminController(
+      { retract } as unknown as NotificationCampaignService,
+      undefined,
+      { append } as never,
+    );
+
+    await controller.retract(
+      'c1',
+      { reason: 'Wrong shop list for member 0812345678' } as never,
+      'TH',
+      { user: { sub: 'admin-4' } } as never,
+    );
+
+    expect(retract).toHaveBeenCalledWith(
+      'c1',
+      'Wrong shop list for member 0812345678',
+      'admin-4',
+      undefined,
+      'TH',
+    );
+    expect(append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'notification_campaign.retracted',
+        metadata: expect.objectContaining({ reason_length: 37 }),
+      }),
+    );
+    expect(JSON.stringify(append.mock.calls)).not.toContain('0812345678');
+  });
+
+  it('does not write a second audit row for a no-op retract', async () => {
+    const retract = jest
+      .fn()
+      .mockResolvedValue({ campaign: { id: 'c1' }, changed: false });
+    const append = jest.fn();
+    const controller = new NotificationCampaignAdminController(
+      { retract } as unknown as NotificationCampaignService,
+      undefined,
+      { append } as never,
+    );
+
+    await controller.retract('c1', { reason: 'again' } as never, 'TH', {
+      user: { sub: 'admin-4' },
+    } as never);
+
+    expect(append).not.toHaveBeenCalled();
   });
 
   it('wraps a campaign in the single-campaign envelope', async () => {
     await expect(controllerWith({}).cancel('c1')).resolves.toEqual({
       campaign: { id: 'c1' },
+    });
+  });
+});
+
+/**
+ * The approve body runs through the same global pipe as production
+ * (whitelist + forbidNonWhitelisted), so the version pin is validated and
+ * nothing else rides along.
+ */
+describe('ApproveNotificationCampaignDto through the global pipe', () => {
+  const pipe = new ValidationPipe(GLOBAL_VALIDATION_PIPE_OPTIONS);
+  const metadata = {
+    type: 'body' as const,
+    metatype: ApproveNotificationCampaignDto,
+    data: '',
+  };
+
+  it('keeps an ISO-8601 version pin', async () => {
+    const dto = (await pipe.transform(
+      { expected_updated_at: '2026-09-27T02:00:00.000Z' },
+      metadata,
+    )) as ApproveNotificationCampaignDto;
+    expect(dto.expected_updated_at).toBe('2026-09-27T02:00:00.000Z');
+  });
+
+  it('accepts an empty body, the pre-pin admin build', async () => {
+    const dto = (await pipe.transform(
+      {},
+      metadata,
+    )) as ApproveNotificationCampaignDto;
+    expect(dto.expected_updated_at).toBeUndefined();
+  });
+
+  it.each([
+    ['not a timestamp', { expected_updated_at: 'yesterday' }],
+    ['not a string', { expected_updated_at: 1_790_000_000_000 }],
+    ['an unknown field', { approved_by: 'admin-9' }],
+  ])('400s %s', async (_name, body) => {
+    await expect(pipe.transform(body, metadata)).rejects.toMatchObject({
+      status: 400,
     });
   });
 });

@@ -36,6 +36,16 @@ railway variables --set 'NODE_ENV=production' --service gogocash-api
 # railway variables --set 'COMPARE_ENABLED=1' --service gogocash-api
 # Rewarded-ad SSV mint (#2312). Fail-closed. Do not set 1 until Play ads Yes.
 # railway variables --set 'REWARDED_ADS_ENABLED=1' --service gogocash-api
+# v2 Home engagement (design mix). Fail-closed and read per request: ONLY the
+# literal 1 opens each; unset on every lane until the owner switches the cards
+# on. Daily Rewards also needs its schedule (unset/invalid answers 503). Off:
+# Daily Rewards 404s; the feed, Flash Sale and widget answer empty 200s. The
+# Flash Sale and floating widget admin routes stay reachable while off.
+# railway variables --set 'DAILY_CHECKIN_ENABLED=1' --service gogocash-api
+# railway variables --set 'DAILY_CHECKIN_SCHEDULE=5,10,15,20,25,35,50' --service gogocash-api
+# railway variables --set 'HOME_FEED_ENABLED=1' --service gogocash-api
+# railway variables --set 'FLASH_SALE_ENABLED=1' --service gogocash-api
+# railway variables --set 'FLOATING_WIDGET_ENABLED=1' --service gogocash-api
 # GoGoQuest Sponsor MVP-S OpenQuok webhook (#2467). Fail-closed; both must be 1.
 # railway variables --set 'SPONSOR_MVP_S_ENABLED=1' --service gogocash-api
 # railway variables --set 'SPONSOR_PARTNER_EVENTS_API=1' --service gogocash-api
@@ -494,6 +504,25 @@ railway variables --set 'EXPO_PUBLIC_ENABLE_REWARDED_ADS=0' --service app-web
 # ONLY literal "1" shows SponsoredMission cards (sponsor_mvp_e_enabled).
 # Dockerfile ARG defaults 0; eas.json pins "0" on closedtest/beta/production.
 # railway variables --set 'EXPO_PUBLIC_ENABLE_SPONSOR_MVP_E=0' --service app-web
+# v2 Home engagement (BUILD-TIME, fail-closed; plan 2026-09-27-v2-engagement).
+# ONLY literal "1" enables each surface; unset and every other value are off.
+# Dockerfile ARG defaults 0; eas.json pins "0" on every profile. These are the
+# build-time ceiling only — the API kill switches DAILY_CHECKIN_ENABLED,
+# HOME_FEED_ENABLED, FLASH_SALE_ENABLED and FLOATING_WIDGET_ENABLED (read per
+# request) are the runtime brakes and the rollback path. Leave unset on
+# app-web until the preview dogfood pass; enabling needs a rebuild.
+# railway variables --set 'EXPO_PUBLIC_ENABLE_DAILY_CHECKIN=0' --service app-web
+# railway variables --set 'EXPO_PUBLIC_ENABLE_HOME_V2_MORE_FEED=0' --service app-web
+# railway variables --set 'EXPO_PUBLIC_ENABLE_FLASH_SALE=0' --service app-web
+# railway variables --set 'EXPO_PUBLIC_ENABLE_FLOATING_WIDGET=0' --service app-web
+# In-app chat (BUILD-TIME, fail-closed): the "GoGoCash updates" feed and the
+# support thread (design mix pieces `updatesHub` / `supportChat`). ONLY the
+# literal "1" shows them; Dockerfile ARG defaults 0 and eas.json pins "0" on
+# every profile. The market's chrome slots (feature.chat / feature.support_chat)
+# and the API flags CAMPAIGN_INBOX_ENABLED / SUPPORT_CHAT_ENABLED (read per
+# request) are the runtime brakes. Enabling needs a rebuild.
+# railway variables --set 'EXPO_PUBLIC_ENABLE_CHAT_HUB=0' --service app-web
+# railway variables --set 'EXPO_PUBLIC_ENABLE_SUPPORT_CHAT=0' --service app-web
 # Web Billing public key (rcb_…). Never bake test_ keys into production images.
 # railway variables --set 'EXPO_PUBLIC_REVENUECAT_WEB_API_KEY=<SET_ME: rcb_…>' --service app-web
 ```

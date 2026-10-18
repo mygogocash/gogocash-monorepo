@@ -1,5 +1,6 @@
 import type { QuestWindow } from "@mobile/quest/questRankMapper";
 import type { QuestTaskRow } from "@mobile/quest/questTaskMapper";
+import { motion } from "@mobile/theme/motion";
 
 /**
  * Quest pages from the design guide (owner approved 2026-10-08). Owner rule:
@@ -194,4 +195,33 @@ export function questShopShare(shopping: number, tasks: number): number {
 /** Leaderboard avatars show the first letter of the (already shortened) name. */
 export function questAvatarLetter(name: string): string {
   return name.trim().charAt(0).toUpperCase() || "?";
+}
+
+/**
+ * The last days of a round, when the round line hurries (owner ask, 2026-10-18:
+ * the line should say "time is ending and continuing"). The last day counts.
+ */
+export const QUEST_URGENT_DAYS = 3;
+
+export type QuestTimelineMood = "ended" | "running" | "urgent";
+
+/** How the round line feels today: running, hurrying in its last days, or stopped once the round is over. */
+export function questTimelineMood(daysLeft: number): QuestTimelineMood {
+  if (daysLeft < 0) return "ended";
+  return daysLeft <= QUEST_URGENT_DAYS ? "urgent" : "running";
+}
+
+/** How often today's dot pulses: the shell's status pulse, the quicker score pulse when urgent, none once over. */
+export function questTimelinePulseMs(mood: QuestTimelineMood): number | null {
+  if (mood === "ended") return null;
+  return mood === "urgent" ? motion.duration.scorePulse : motion.duration.statusPulse;
+}
+
+/**
+ * Where a Quest page's counting figures remember their last value: per account
+ * and per quest. Another account signing in on this phone starts from nothing,
+ * so it never counts from (or pops "+N" over) the last member's points.
+ */
+export function questCountKey(accountId: string | null, questId: string | null): string {
+  return `quest:${accountId ?? "guest"}:${questId ?? "open"}`;
 }

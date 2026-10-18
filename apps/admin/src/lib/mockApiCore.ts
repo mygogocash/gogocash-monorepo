@@ -57,35 +57,12 @@ import { DEFAULT_MOCK_ACCESS_TOKEN } from "@/lib/authTokens";
 import { mockPhoneMatchKey } from "@/lib/mockMyCashbackContact";
 import type { AdminGeoScope } from "@/lib/rbac/geoScope";
 import { sortUsers, type UserSort } from "@/lib/userSort";
-
-function mockSupportThreads() {
-  return [
-    {
-      id: "507f1f77bcf86cd7994390aa",
-      channel: "line_oa" as const,
-      channelUserId: "Umockline",
-      gogocashUserId: null,
-      linked: false,
-      linkedHow: null,
-      status: "open",
-      lastInboundAt: "2026-08-28T00:00:00.000Z",
-      messagingWindowEndsAt: null,
-    },
-  ];
-}
-
-function mockSupportMessages(threadId: string) {
-  return [
-    {
-      id: "507f1f77bcf86cd7994390bb",
-      direction: "inbound" as const,
-      body: "Shop Now ไม่ขึ้นเงิน",
-      createdAt: "2026-08-28T00:00:00.000Z",
-      sentByAdminId: null,
-      threadId,
-    },
-  ];
-}
+// Customer inbox fixtures (LINE OA, Messenger, in-app) live in their own module.
+import {
+  mockCustomerInboxList,
+  mockCustomerInboxThread,
+  mockCustomerInboxWrite,
+} from "@/lib/mockCustomerInbox";
 import { filterUsers } from "@/lib/userFilter";
 import {
   filterMyCashbackByBanned,
@@ -118,6 +95,7 @@ import {
   SEEDED_COUNTRIES,
   SEEDED_COUNTRY_CODES,
   isCompleteHomeLayout,
+  parseIso2,
   resolveAppChromeMatrix,
   resolveHomeLayout,
   resolveMarketAvailability,
@@ -2515,22 +2493,10 @@ function handleMockGET(
 
   if (path[0] === "admin" && path[1] === "customer-inbox") {
     if (path.length === 2) {
-      return ok(mockSupportThreads());
+      return mockCustomerInboxList(searchParams);
     }
     if (path.length === 3) {
-      const thread = mockSupportThreads().find((row) => row.id === path[2]);
-      if (!thread)
-        return jsonErr(404, { message: "Support thread not found." });
-      return ok({
-        thread,
-        messages: mockSupportMessages(path[2]),
-        snapshot: {
-          linked: false,
-          country: null,
-          lastConversion: null,
-          openMissingOrders: 0,
-        },
-      });
+      return mockCustomerInboxThread(path[2], searchParams);
     }
   }
 
@@ -2736,39 +2702,11 @@ async function handleMockPOST(
     });
   }
 
-  if (
-    path[0] === "admin" &&
-    path[1] === "customer-inbox" &&
-    path[3] === "link" &&
-    path.length === 4
-  ) {
-    return ok({
-      thread: { ...mockSupportThreads()[0], linked: true, linkedHow: "admin" },
-      messages: mockSupportMessages(path[2]),
-      snapshot: {
-        linked: true,
-        country: "TH",
-        lastConversion: null,
-        openMissingOrders: 0,
-      },
-    });
-  }
-
-  if (
-    path[0] === "admin" &&
-    path[1] === "customer-inbox" &&
-    path[3] === "send" &&
-    path.length === 4
-  ) {
-    const text =
-      typeof body === "object" &&
-      body !== null &&
-      "body" in body &&
-      typeof (body as { body?: unknown }).body === "string"
-        ? (body as { body: string }).body.trim()
-        : "";
-    if (!text) return jsonErr(400, { message: "Reply body is required." });
-    return ok({ ok: true, providerMessageId: "out:mock" });
+  // Customer inbox writes: link, send (idempotent on client_request_id),
+  // close, read.
+  if (path[0] === "admin" && path[1] === "customer-inbox") {
+    const inboxHit = mockCustomerInboxWrite(path, body);
+    if (inboxHit) return inboxHit;
   }
 
   // Notification inbox read-state. Shared across admins, exactly as the real API
@@ -5314,6 +5252,8 @@ async function handleMockPATCH(
       "spend",
       "compare",
       "onboarding",
+      "chat",
+      "support_chat",
     ] as const) {
       if (features[key] === undefined) continue;
       const destination = String(features[key]);
@@ -6446,13 +6386,17 @@ function requiredWritePermission(
     return "notification:manage";
   }
 
-  // Banners (incl. the app-open modal popup set and its artwork upload).
+  // Banners (incl. the app-open modal popup set and its artwork upload, and
+  // the v2 Home Flash Sale campaigns and floating widget set, which the API
+  // gates at banner:manage too).
   if (
     joined === "admin/banner-home" ||
     joined === "admin/banner-home-small" ||
     joined === "admin/banner-all-brand-page" ||
     (p0 === "admin" && p1 === "banner-specific-page") ||
-    (p0 === "admin" && p1 === "app-open-popups")
+    (p0 === "admin" && p1 === "app-open-popups") ||
+    (p0 === "admin" && p1 === "flash-sales") ||
+    (p0 === "admin" && p1 === "floating-widget")
   ) {
     return "banner:manage";
   }
@@ -6840,6 +6784,58 @@ function tryMockSponsorsRequest(input: MockApiInput): MockApiResult | null {
   });
 }
 
+const MOCK_FLASH_SALE_UNAVAILABLE_MESSAGE =
+  "Flash Sale is not available in mock mode. Point NEXT_PUBLIC_API_URL at a live API to save, change or delete campaigns.";
+const MOCK_FLOATING_WIDGET_UNAVAILABLE_MESSAGE =
+  "Floating widgets are not available in mock mode. Point NEXT_PUBLIC_API_URL at a live API to save widgets or upload their art.";
+
+/**
+ * v2 Home engagement admin surfaces (`/admin/flash-sales*`,
+ * `/admin/floating-widget*`) in mock mode. Reads answer an empty,
+ * contract-shaped set so the pages mount; every write is refused with an
+ * explicit 501. Nothing is stored, so a save can never look like it worked.
+ */
+function tryMockEngagementRequest(input: MockApiInput): MockApiResult | null {
+  const { method, path, searchParams } = input;
+  if (path[0] !== "admin") return null;
+  const m = method.toUpperCase();
+
+  if (path[1] === "flash-sales") {
+    if (m !== "GET") {
+      return jsonErr(501, { message: MOCK_FLASH_SALE_UNAVAILABLE_MESSAGE });
+    }
+    if (path.length !== 2) {
+      return jsonErr(404, {
+        message: `Mock endpoint not found: GET /${path.join("/")}`,
+      });
+    }
+    const rawMarket = searchParams.get("market");
+    if (rawMarket !== null && !parseIso2(rawMarket)) {
+      return jsonErr(400, {
+        message: "market must be a two-letter country code",
+      });
+    }
+    return ok({ campaigns: [] });
+  }
+
+  if (path[1] === "floating-widget") {
+    if (m !== "GET") {
+      return jsonErr(501, {
+        message: MOCK_FLOATING_WIDGET_UNAVAILABLE_MESSAGE,
+      });
+    }
+    const market = path.length === 3 ? parseIso2(path[2]) : undefined;
+    if (!market) {
+      return jsonErr(400, {
+        message: "market must be a two-letter country code",
+      });
+    }
+    return ok({ market, widgets: [] });
+  }
+
+  return null;
+}
+
 export async function handleMockApiRequest(
   input: MockApiInput,
 ): Promise<MockApiResult> {
@@ -6882,6 +6878,9 @@ export async function handleMockApiRequest(
 
   const sponsorsHit = tryMockSponsorsRequest(input);
   if (sponsorsHit) return sponsorsHit;
+
+  const engagementHit = tryMockEngagementRequest(input);
+  if (engagementHit) return engagementHit;
 
   const campaignsHit = tryMockNotificationCampaignsRequest(input);
   if (campaignsHit) return campaignsHit;

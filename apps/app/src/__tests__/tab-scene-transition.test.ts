@@ -177,11 +177,12 @@ describe("tab scene transition", () => {
     const host = read("src/navigation/bottomNavHost.tsx");
     expect(host).toMatch(/registerActiveTabPress\(null\)/);
     expect(layout).toMatch(/useHostedActiveTabPressDispatch\(\)/);
+    // Registered while focused: tabs keep visited scenes mounted, so the slot follows focus.
     expect(read("src/screens/CustomerHomeScreen.tsx")).toMatch(
-      /useHostedActiveTabPress\(handleActiveTabPress\)/,
+      /useHostedActiveTabPress\(handleActiveTabPress, useScreenFocused\(\)\)/,
     );
     expect(read("src/components/AccountPageShell.tsx")).toMatch(
-      /useHostedActiveTabPress\(handleActiveTabPress\)/,
+      /useHostedActiveTabPress\(handleActiveTabPress, useScreenFocused\(\)\)/,
     );
   });
 

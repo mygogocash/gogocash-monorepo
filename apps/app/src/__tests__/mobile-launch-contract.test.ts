@@ -50,6 +50,8 @@ const expectedRouteIds = [
   "profileOffers",
   "wallet",
   "walletCoupons",
+  "walletUpdates",
+  "walletSupport",
   "activity",
   "withdraw",
   "withdrawMycashback",
@@ -111,8 +113,10 @@ describe("GoGoCash mobile launch contract", () => {
       expectedRouteIds,
     );
     // 58 since #2611 added /coupons, the customer half of the coupon catalogue;
-    // 59 with /welcome, the design mix's new-member page (guideNewMember).
-    expect(mobileParityRoutes).toHaveLength(59);
+    // 59 with /welcome, the design mix's new-member page (guideNewMember);
+    // 61 with the "GoGoCash updates" feed and the support thread (design mix
+    // updatesHub / supportChat).
+    expect(mobileParityRoutes).toHaveLength(61);
     expect(
       mobileParityRoutes.every((route) => route.nativePath.length > 0),
     ).toBe(true);
@@ -133,6 +137,8 @@ describe("GoGoCash mobile launch contract", () => {
       "profileOffers",
       "wallet",
       "walletCoupons",
+      "walletUpdates",
+      "walletSupport",
       "activity",
       "withdraw",
       "withdrawMycashback",

@@ -67,6 +67,7 @@ export const BUILT_IN_ADMIN_ROLES: readonly AdminRoleDef[] = [
       'partner:credentials',
       'legal:view',
       'legal:publish',
+      'notification:approve',
     ],
   },
   {
@@ -84,6 +85,7 @@ export const BUILT_IN_ADMIN_ROLES: readonly AdminRoleDef[] = [
       'payments:refund',
       'partner:credentials',
       'legal:view',
+      'notification:approve',
     ],
   },
   {

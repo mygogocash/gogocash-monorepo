@@ -57,12 +57,15 @@ async function loadExpoSecureStore(): Promise<BiometricSecureStoreGate | null> {
   }
 }
 
-export function BiometricUnlockSection({
+/**
+ * The biometric-unlock switch's state and toggle, shared by today's Account
+ * Settings card and the design-mix settings row. Unavailable (and hidden) unless
+ * the native keychain gate exists and the device has a secure biometric enrolled.
+ */
+export function useBiometricUnlockSetting({
   loadSecureStore = loadExpoSecureStore,
   platformOs = Platform.OS,
 }: BiometricUnlockSectionProps = {}) {
-  const styles = useThemedStyles(createBiometricUnlockSectionStyles);
-  const { colors } = useTheme();
   const tc = useCopy();
   const toast = useToast();
   // Reuse the reviewed logout chokepoint rather than calling
@@ -151,6 +154,19 @@ export function BiometricUnlockSection({
     },
     [logout, pending, secureStore, tc, toast],
   );
+
+
+  return { available, enabled, onToggle, pending };
+}
+
+export function BiometricUnlockSection({
+  loadSecureStore = loadExpoSecureStore,
+  platformOs = Platform.OS,
+}: BiometricUnlockSectionProps = {}) {
+  const styles = useThemedStyles(createBiometricUnlockSectionStyles);
+  const { colors } = useTheme();
+  const tc = useCopy();
+  const { available, enabled, onToggle, pending } = useBiometricUnlockSetting({ loadSecureStore, platformOs });
 
   if (!available) {
     return null;

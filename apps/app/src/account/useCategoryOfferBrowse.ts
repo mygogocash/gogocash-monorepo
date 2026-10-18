@@ -46,10 +46,15 @@ export function useCategoryOfferBrowse(category: string, enabled: boolean) {
     queryKey: ["category-offer-browse", trimmedCategory, env.apiUrl, catalogCountry],
     retry: false,
   });
+  /** Pull to refresh: re-read this category's shops when the page reads them; settles when they are in. */
+  const refetch = async () => {
+    if (shouldFetch) await browseQuery.refetch();
+  };
 
   if (!shouldFetch) {
     return {
       data: null as OfferListResponse | null,
+      refetch,
       status: "idle" as const,
     };
   }
@@ -57,6 +62,7 @@ export function useCategoryOfferBrowse(category: string, enabled: boolean) {
   if (browseQuery.isPending) {
     return {
       data: null as OfferListResponse | null,
+      refetch,
       status: "loading" as const,
     };
   }
@@ -64,12 +70,14 @@ export function useCategoryOfferBrowse(category: string, enabled: boolean) {
   if (browseQuery.isError || !isOfferListResponse(browseQuery.data)) {
     return {
       data: { data: [], limit: CATEGORY_OFFER_BROWSE_LIMIT, page: 1, total: 0, totalPages: 0 },
+      refetch,
       status: "error" as const,
     };
   }
 
   return {
     data: browseQuery.data,
+    refetch,
     status: "ready" as const,
   };
 }

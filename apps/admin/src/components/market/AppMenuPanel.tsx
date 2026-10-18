@@ -44,6 +44,8 @@ type Draft = {
   spend: HiddenLiveFeatureState;
   compare: HiddenLiveFeatureState;
   onboarding: HiddenLiveFeatureState;
+  chat: HiddenLiveFeatureState;
+  support_chat: HiddenLiveFeatureState;
   badges: AppChromeFeatureBadges;
   bottom_nav_4: BottomNav4Destination;
   density: MobileNavDensity;
@@ -61,6 +63,8 @@ function chromeToDraft(chrome: ResolvedAppChrome): Draft {
     spend: chrome.features.spend,
     compare: chrome.features.compare,
     onboarding: chrome.features.onboarding,
+    chat: chrome.features.chat,
+    support_chat: chrome.features.support_chat,
     badges: { ...chrome.feature_badges },
     bottom_nav_4: chrome.bottom_nav_4,
     density: chrome.mobile.density,
@@ -476,6 +480,8 @@ export default function AppMenuPanel({
       draft.spend !== saved.features.spend ||
       draft.compare !== saved.features.compare ||
       draft.onboarding !== saved.features.onboarding ||
+      draft.chat !== saved.features.chat ||
+      draft.support_chat !== saved.features.support_chat ||
       draft.badges.golink !== saved.feature_badges.golink ||
       draft.badges.quest !== saved.feature_badges.quest ||
       draft.badges.gogopass !== saved.feature_badges.gogopass ||
@@ -524,6 +530,8 @@ export default function AppMenuPanel({
           spend: draft.spend,
           compare: draft.compare,
           onboarding: draft.onboarding,
+          chat: draft.chat,
+          support_chat: draft.support_chat,
         },
         feature_badges: {
           golink: draft.golink === "live" ? draft.badges.golink : "none",
@@ -910,6 +918,29 @@ export default function AppMenuPanel({
             }))
           }
         />
+        <HiddenLiveRadios
+          name="chat"
+          legend="Messages"
+          value={draft.chat}
+          onChange={(chat) => setDraft((current) => ({ ...current, chat }))}
+        />
+        <p className="text-head-sm-desc -mt-3 mb-4 text-gray-600 dark:text-gray-400">
+          The Messages segment of the Activity tab (GoGoCash updates) and its
+          unread badge. Off keeps the Activity tab as it is today. Only builds
+          that ship Messages show it. No Beta pill — there is no Profile row.
+        </p>
+        <HiddenLiveRadios
+          name="support_chat"
+          legend="Support chat"
+          value={draft.support_chat}
+          onChange={(support_chat) =>
+            setDraft((current) => ({ ...current, support_chat }))
+          }
+        />
+        <p className="text-head-sm-desc -mt-3 mb-4 text-gray-600 dark:text-gray-400">
+          The Support row in Messages and the in-app support chat it opens.
+          Needs Messages On. Only builds that ship support chat show it.
+        </p>
         <MenuSaveBar
           dirty={dirty}
           saving={saving}

@@ -72,7 +72,7 @@ export type GuideDirectoryFrameProps = {
   onSort?(value: string): void;
   /** A control under the search in place of the chips (รายการโปรด's tabs). */
   toolbar?: ReactNode;
-  /** Pull to refresh, where the page has it today (a category page has none). */
+  /** Pull to refresh on the page's scroll: the screen re-reads its own lists. */
   refreshing?: boolean;
   onRefresh?(): void;
   onBack(): void;
@@ -167,7 +167,7 @@ export function GuideDirectoryFrame(props: GuideDirectoryFrameProps) {
         ref={pageScroll}
         refreshControl={
           props.onRefresh ? (
-            <RefreshControl onRefresh={props.onRefresh} refreshing={props.refreshing ?? false} tintColor={GUIDE.greenText} />
+            <RefreshControl onRefresh={props.onRefresh} progressViewOffset={insets.top} refreshing={props.refreshing ?? false} style={{ zIndex: 1 }} tintColor={GUIDE.greenText} />
           ) : undefined
         }
         showsVerticalScrollIndicator={false}
