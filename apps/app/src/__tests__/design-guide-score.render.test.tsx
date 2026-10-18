@@ -14,6 +14,14 @@ vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
 }));
 
+// Status-bar inset (default 0, the render stub's value); the top-inset case sets a
+// 59pt Dynamic Island. Design-mix pages draw edge to edge, so the page top owns it.
+const topInset = vi.hoisted(() => ({ top: 0 }));
+vi.mock("react-native-safe-area-context", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react-native-safe-area-context")>();
+  return { ...actual, useSafeAreaInsets: () => ({ bottom: 0, left: 0, right: 0, top: topInset.top }) };
+});
+
 import { mapRatingToViewModel } from "@mobile/rating/mapRatingToViewModel";
 import { ScoreGuide, type ScoreGuideProps } from "@mobile/screens/guide/score/ScoreGuide";
 
@@ -143,5 +151,17 @@ describe("My Rating Score look B · page", () => {
     expect(screen.getByText("We could not load your rating score")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("My Rating Score look B · status bar", () => {
+  it("given a 59pt Dynamic Island > the Account bar starts below it, not under the clock", () => {
+    topInset.top = 59;
+    try {
+      render(createElement(ScoreGuide, props()));
+      expect(Number.parseFloat(screen.getByTestId("score-guide-bar").style.paddingTop)).toBe(59);
+    } finally {
+      topInset.top = 0;
+    }
   });
 });

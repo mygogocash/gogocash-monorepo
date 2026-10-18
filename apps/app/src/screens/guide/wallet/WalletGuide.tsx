@@ -1,6 +1,7 @@
 import { useRouter } from "expo-router";
 import { useMemo, useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useIntl } from "react-intl";
 
 import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountResourceState";
@@ -694,6 +695,8 @@ export function WalletGuideAllTransactions({
   const { resource, rows } = useWalletGuideRows();
   const { filter, setFilter } = useWalletGuideFilter(initial);
   const shown = filterWalletRows(rows, filter);
+  // The page draws edge to edge, so the back row clears the status bar itself.
+  const insets = useSafeAreaInsets();
   // Same hold as the Wallet page: no "No transactions" until the list has loaded.
   const blocked = isWalletResourceBlocking(resource.status);
   return (
@@ -710,8 +713,9 @@ export function WalletGuideAllTransactions({
           gap: 12,
           paddingBottom: 8,
           paddingHorizontal: 16,
-          paddingTop: 16,
+          paddingTop: insets.top + 16,
         }}
+        testID="guide-wallet-all-header"
       >
         <GuideRoundButton
           accessibilityLabel={tc("Back")}

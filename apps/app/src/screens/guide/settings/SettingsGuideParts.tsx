@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View, type AccessibilityRole } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { ClipPath, Defs, G, Polygon, Rect } from "react-native-svg";
 
 import { GuideRoundButton } from "@mobile/design/guide/GuideControls";
@@ -14,8 +15,10 @@ import { SETTINGS_GUIDE_COPY as COPY } from "./settingsGuideCopy";
 /** The section in the bar, the page's own name beneath (as My Rating Score look B). */
 export function SettingsHeader({ onBack, title }: { onBack: () => void; title: string }) {
   const tc = useCopy();
+  // The page draws edge to edge, so the bar clears the status bar itself.
+  const insets = useSafeAreaInsets();
   return (
-    <View>
+    <View style={{ paddingTop: insets.top }} testID="settings-guide-header">
       <View style={styles.bar}>
         <GuideRoundButton accessibilityLabel={tc(COPY.back)} icon={ArrowLeft} onPress={onBack} />
         <GText bold size={16} style={styles.barWords}>
