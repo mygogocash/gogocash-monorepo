@@ -20,7 +20,7 @@
   "allowScripts": {
     "@firebase/util": false,
     "@scarf/scarf": false,
-    "@sentry/cli@2.58.4": true,
+    "@sentry/cli@2.58.6 || 3.8.0": true,
     "@swc/core@1.16.13": true,
     "bcrypt@6.0.0": true,
     "core-js": false,
@@ -121,8 +121,8 @@
     "depot:build:backup": "depot build -f scripts/backup/Dockerfile --project 8jr212srbj --save --save-tag gogocash-mongo-backup-local scripts/backup"
   },
   "dependencies": {
-    "react": "19.2.8",
-    "react-dom": "19.2.8"
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
   },
   "devDependencies": {
     "@mui/material": "^9.5.0",
@@ -131,11 +131,11 @@
     "@nestjs/core": "12.1.2",
     "@nestjs/platform-express": "12.1.2",
     "@playwright/test": "^1.64.0",
-    "@react-native/babel-plugin-codegen": "0.88.0-rc.0",
-    "@react-native/codegen": "0.88.0-rc.0",
+    "@react-native/babel-plugin-codegen": "0.88.0-rc.4",
+    "@react-native/codegen": "0.88.0-rc.4",
     "@swc/core": "^1.16.13",
     "@typescript/native": "npm:typescript@7.0.2",
-    "babel-preset-expo": "58.0.3",
+    "babel-preset-expo": "58.0.12",
     "cache-manager": "^7.2.9",
     "csv-parse": "7.0.2",
     "happy-dom": "^20.14.6",
@@ -143,9 +143,9 @@
     "knip": "^6.36.0",
     "morgan": "1.12.1",
     "mongoose": "9.9.5",
-    "react-native-screens": "4.27.0",
-    "react-native-worklets": "0.12.2",
-    "react-test-renderer": "19.2.8",
+    "react-native-screens": "4.28.0",
+    "react-native-worklets": "0.13.0",
+    "react-test-renderer": "19.3.0",
     "reflect-metadata": "0.2.2",
     "repomix": "^1.18.0",
     "rxjs": "7.8.2",
@@ -162,10 +162,10 @@
     "brace-expansion@>=2 <3": "2.1.7",
     "brace-expansion@>=5 <6": "5.0.12",
     "csv-parse": "$csv-parse",
-    "hono": "4.13.5",
-    "ip-address": "10.3.1",
+    "hono": "4.13.13",
+    "ip-address": "10.7.3",
     "js-yaml@>=4 <5": "$js-yaml",
-    "js-yaml@>=5 <6": "^5.2.2",
+    "js-yaml@>=5 <6": "^5.4.3",
     "morgan": "$morgan",
     "svgo": "$svgo",
     "multer": "2.4.0",
@@ -204,6 +204,8 @@
     "piscina": "4.9.4",
     "tinypool": "2.1.2",
     "@xhmikosr/decompress": "11.1.4",
-    "@grpc/grpc-js@>=1.14.0 <1.15.0": "1.14.5"
+    "@grpc/grpc-js@>=1.14.0 <1.15.0": "1.14.5",
+    "@grpc/grpc-js@>=1.9.0 <1.10.0": "1.14.5",
+    "dompurify": "3.4.16"
   }
 }

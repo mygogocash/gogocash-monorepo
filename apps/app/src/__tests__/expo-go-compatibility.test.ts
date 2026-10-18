@@ -40,10 +40,13 @@ const latestExpoRuntimeDependencies = [
 ] as const;
 
 describe("mobile Expo SDK target", () => {
-  it("expo sdk target > given SDK 58 beta > then mobile package targets preview.2 / RN 0.88 RC", () => {
-    expect(packageJson.dependencies.expo).toMatch(/^58\.0\.0-preview\./);
-    expect(packageJson.dependencies.react).toMatch(/^19\.2\./);
-    expect(packageJson.dependencies["react-dom"]).toMatch(/^19\.2\./);
+  it("expo sdk target > given SDK 58 stable > then mobile package targets Expo 58 / RN 0.88", () => {
+    // 2026-10-18: off the SDK 58 preview onto stable `expo@58.0.7`, the newest
+    // release the repo's seven-day npm hold (.npmrc min-release-age) allowed.
+    // RN 0.88 needs React 19.3, so every workspace moved with it (one React).
+    expect(packageJson.dependencies.expo).toMatch(/^~58\.0\.\d+$/);
+    expect(packageJson.dependencies.react).toMatch(/^19\.3\./);
+    expect(packageJson.dependencies["react-dom"]).toMatch(/^19\.3\./);
     expect(packageJson.dependencies["react-native"]).toMatch(/^0\.88\./);
 
     const unpinnedRuntimeDependencies = latestExpoRuntimeDependencies.filter(
@@ -60,15 +63,18 @@ describe("mobile Expo SDK target", () => {
     // ShadowNodeFamily crash (#1715) and the INSTALL_PODS worklets mismatch.
     // They are incompatible with RN 0.88. New pins follow Expo's bundled
     // matrix. Do not advance again without a device-verified native build.
-    expect(packageJson.dependencies["@sentry/react-native"]).toBe("7.11.0");
+    // 2026-10-18: Expo 58.0.7's matrix (RN 0.88.0-rc.4). @sentry/react-native
+    // 7.11's iOS pod did not compile on RN 0.88 (React/RCTTextView.h); 8.28
+    // builds and runs on the iOS simulator with the pod included.
+    expect(packageJson.dependencies["@sentry/react-native"]).toBe("~8.28.0");
     expect(packageJson.dependencies["@shopify/flash-list"]).toBe("2.3.2");
     expect(packageJson.dependencies["react-native-safe-area-context"]).toBe(
       "~5.9.1",
     );
-    expect(packageJson.dependencies["react-native-screens"]).toBe("~4.27.0");
+    expect(packageJson.dependencies["react-native-screens"]).toBe("~4.28.0");
     expect(packageJson.dependencies["react-native-svg"]).toBe("15.15.5");
-    expect(packageJson.dependencies["react-native-reanimated"]).toBe("4.6.0");
-    expect(packageJson.dependencies["react-native-worklets"]).toBe("0.12.2");
+    expect(packageJson.dependencies["react-native-reanimated"]).toBe("4.7.0");
+    expect(packageJson.dependencies["react-native-worklets"]).toBe("0.13.0");
     // 2026-09-03 (#2323): RNGMA resolves its Play Services Ads coordinate from
     // its OWN package.json (android/build.gradle:38), so nothing in this repo
     // can override it — the RNGMA version IS the lever. 16.4.0 moved that
@@ -100,11 +106,11 @@ describe("mobile Expo SDK target", () => {
     // the hoisted package, not from apps/app. A nested copy is invisible and
     // fails INSTALL_PODS with "package isn't installed".
     expect(rootPackageJson.devDependencies?.["react-native-worklets"]).toBe(
-      "0.12.2",
+      "0.13.0",
     );
     expect(
       lockfile.packages?.["node_modules/react-native-worklets"]?.version,
-    ).toBe("0.12.2");
+    ).toBe("0.13.0");
     expect(
       lockfile.packages?.["apps/app/node_modules/react-native-worklets"],
     ).toBeUndefined();
