@@ -3,8 +3,9 @@
 # Cloud Run injects $PORT (default 8080). The official nginx:alpine image runs
 # /docker-entrypoint.d/20-envsubst-on-templates.sh at startup, which renders
 # every /etc/nginx/templates/*.template through `envsubst` into /etc/nginx/conf.d/.
-# We ONLY substitute ${PORT} and ${FIREBASE_HELPER_HOST} (see the web
-# Dockerfiles' NGINX_ENVSUBST_FILTER) so nginx variables like $uri stay intact.
+# We ONLY substitute ${PORT}, ${FIREBASE_HELPER_HOST} and ${SHARE_API_HOST}
+# (see the web Dockerfiles' NGINX_ENVSUBST_FILTER or their build-time sed) so
+# nginx variables like $uri stay intact.
 
 # PH-0.2 — per-IP rate limit for PostHog /ingest (http context via conf.d).
 # Burst sized for SDK batch flushes without opening an unbounded open relay.
@@ -301,6 +302,55 @@ server {
         proxy_ssl_server_name on;
         proxy_ssl_name us.i.posthog.com;
         client_max_body_size 1m;
+    }
+
+    # Smart links: /q/<quest>, /s/<shop> and /i/<code> are what the app shares,
+    # and /share/og/ serves their preview images. The API's share module
+    # (apps/api/src/share) answers with a small page whose Open Graph tags draw
+    # a rich card in LINE, Messenger and Facebook, then sends the visitor on to
+    # /quest/<id>, /shop/<id> or /?ref=<code> here with `ref` kept. With the
+    # app installed, the AASA / assetlinks `*` claim opens it directly instead
+    # (app/q, app/s, app/i redirect to the same screens).
+    #
+    # Trailing URI on proxy_pass: /q/<id>?ref=X → /share/q/<id>?ref=X. Host and
+    # SNI must name the API, which sits behind its own edge. Cookie is dropped:
+    # these routes are public and must not see a member's app-origin cookies.
+    # No add_header here: the API sends its own strict page CSP
+    # (frame-ancestors 'none'), and an nginx copy would sit on top of it.
+    location ^~ /q/ {
+        proxy_pass https://${SHARE_API_HOST}/share/q/;
+        proxy_set_header Host ${SHARE_API_HOST};
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header Cookie "";
+        proxy_ssl_server_name on;
+        proxy_ssl_name ${SHARE_API_HOST};
+    }
+
+    location ^~ /s/ {
+        proxy_pass https://${SHARE_API_HOST}/share/s/;
+        proxy_set_header Host ${SHARE_API_HOST};
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header Cookie "";
+        proxy_ssl_server_name on;
+        proxy_ssl_name ${SHARE_API_HOST};
+    }
+
+    location ^~ /i/ {
+        proxy_pass https://${SHARE_API_HOST}/share/i/;
+        proxy_set_header Host ${SHARE_API_HOST};
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header Cookie "";
+        proxy_ssl_server_name on;
+        proxy_ssl_name ${SHARE_API_HOST};
+    }
+
+    location ^~ /share/og/ {
+        proxy_pass https://${SHARE_API_HOST}/share/og/;
+        proxy_set_header Host ${SHARE_API_HOST};
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header Cookie "";
+        proxy_ssl_server_name on;
+        proxy_ssl_name ${SHARE_API_HOST};
     }
 
     # expo-router web export emits per-route index.html files (e.g. /home/index.html)

@@ -202,7 +202,7 @@ describe("canonicalWebOrigin", () => {
       "ENV FIREBASE_HELPER_HOST=$EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN",
     );
     expect(dockerfile).toContain(
-      "NGINX_ENVSUBST_FILTER=^(PORT|FIREBASE_HELPER_HOST)$",
+      "NGINX_ENVSUBST_FILTER=^(PORT|FIREBASE_HELPER_HOST|SHARE_API_HOST)$",
     );
   });
 

@@ -249,14 +249,28 @@ RUN --mount=type=secret,id=POSTHOG_CLI_API_KEY \
     find /app/apps/app/dist -type f -name '*.map' -delete; \
     test -z "$(find /app/apps/app/dist -type f -name '*.map' -print -quit)"
 
-# Bake only the validated Firebase helper host into the nginx template. Keep
-# ${PORT} intact for nginx:alpine's runtime envsubst entrypoint.
+# Bake only the validated Firebase helper host and API host into the nginx
+# template. Keep ${PORT} intact for nginx:alpine's runtime envsubst entrypoint.
+# The API host serves the share smart links the template proxies (/q/, /s/,
+# /i/, /share/og/); it is EXPO_PUBLIC_API_URL's host, which must be a bare
+# https://<host> — a leftover ${SHARE_API_HOST} would stop nginx from booting.
 RUN case "$EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN" in \
       ""|*[!A-Za-z0-9.-]*) echo "Invalid Firebase auth domain" >&2; exit 1 ;; \
     esac \
+ && share_api_host="${EXPO_PUBLIC_API_URL#https://}" \
+ && share_api_host="${share_api_host%/}" \
+ && case "$EXPO_PUBLIC_API_URL" in \
+      https://*) ;; \
+      *) echo "Invalid EXPO_PUBLIC_API_URL for the share proxy: need https://<host>" >&2; exit 1 ;; \
+    esac \
+ && case "$share_api_host" in \
+      ""|*[!A-Za-z0-9.-]*) echo "Invalid EXPO_PUBLIC_API_URL for the share proxy: need https://<host>" >&2; exit 1 ;; \
+    esac \
  && sed "s/\${FIREBASE_HELPER_HOST}/${EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN}/g" \
       /app/apps/app/nginx.conf.template \
-      > /tmp/nginx.conf.template
+  | sed "s/\${SHARE_API_HOST}/${share_api_host}/g" \
+      > /tmp/nginx.conf.template \
+ && ! grep -q 'SHARE_API_HOST' /tmp/nginx.conf.template
 
 # ── Stage 2: static runtime (nginx) ──────────────────────────────────────────
 FROM nginx:alpine

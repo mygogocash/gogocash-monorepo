@@ -101,8 +101,9 @@ the name is reserved/auto-injected; for cloud EAS it is an EAS secret env.
 - L0-01 local Firebase file helper (rejects staging, fingerprints, prints
   `eas env:create`): `npm run store-release:l0-01-firebase-files` — see
   `docs/eas-native-firebase-posthog.md`.
-- iOS ASC paste kit: `apps/app/store/ios/`. AASA fail-closed at
-  `public/.well-known/apple-app-site-association` until a real Team ID exists.
+- iOS ASC paste kit: `apps/app/store/ios/`. The AASA at
+  `public/.well-known/apple-app-site-association` claims every path for
+  `N66J8AA6TA.co.gogocash.app`.
 
 ## SDK pin
 

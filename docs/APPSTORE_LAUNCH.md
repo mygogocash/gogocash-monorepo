@@ -59,9 +59,11 @@ Never paste Apple credentials or two-factor codes into issues, chat, shell
 history, source files, or EAS JSON.
 
 Universal Links: committed
-`public/.well-known/apple-app-site-association` is fail-closed (`details: []`)
-until a real Apple Team ID exists. nginx serves it as `application/json`
-(see `nginx.conf.template`). Do not invent a Team ID.
+`public/.well-known/apple-app-site-association` claims every path (`"/": "*"`)
+for `N66J8AA6TA.co.gogocash.app`, matching Android's `handle_all_urls` grant,
+so shared smart links (`/q/<quest>`, `/s/<shop>`, `/i/<code>`) open the app
+when it is installed. nginx serves it as `application/json` (see
+`nginx.conf.template`).
 
 ## Fail-closed build gate
 

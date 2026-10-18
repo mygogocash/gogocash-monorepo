@@ -8,15 +8,19 @@
 #
 # Serves on Cloud Run's injected $PORT (default 8080). nginx:alpine's entrypoint
 # renders /etc/nginx/templates/*.template via envsubst at startup; we scope
-# substitution to ${PORT} and the Firebase helper host so nginx's own
-# $uri/$host vars survive.
+# substitution to ${PORT}, the Firebase helper host and the share API host so
+# nginx's own $uri/$host vars survive.
 
 FROM nginx:alpine
 
 ARG EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=gogocash-7518f.firebaseapp.com
 ENV FIREBASE_HELPER_HOST=$EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN
+# API host behind the share smart links the template proxies (/q/, /s/, /i/,
+# /share/og/). This rollback image serves production, so default to its API.
+ARG SHARE_API_HOST=api.gogocash.co
+ENV SHARE_API_HOST=$SHARE_API_HOST
 # Leave nginx runtime vars ($uri, $host) alone.
-ENV NGINX_ENVSUBST_FILTER=^(PORT|FIREBASE_HELPER_HOST)$
+ENV NGINX_ENVSUBST_FILTER=^(PORT|FIREBASE_HELPER_HOST|SHARE_API_HOST)$
 # Default for local `docker run` without -e PORT; Cloud Run overrides at runtime.
 ENV PORT=8080
 

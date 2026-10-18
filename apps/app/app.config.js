@@ -412,10 +412,11 @@ const mobileExpoConfig = ({ config }) => ({
     // `gogocash.co` is the host people actually type, copy from the address bar,
     // and paste into chat — so shared links land there, not on app.gogocash.co.
     // Claiming it is what lets those open the app instead of a browser tab.
-    // Inert until /.well-known/apple-app-site-association carries a real
-    // appID (it ships as an empty `details` array by design, see
-    // docs/PLAYSTORE_LAUNCH.md §4), and until a new native build ships —
-    // associatedDomains is compiled into the binary and cannot go out OTA.
+    // /.well-known/apple-app-site-association claims every path (`*`) for
+    // N66J8AA6TA.co.gogocash.app, matching Android's handle_all_urls grant, so
+    // smart links like /q/<quest>, /s/<shop> and /i/<code> open the app too.
+    // A change here still needs a new native build: associatedDomains is
+    // compiled into the binary and cannot go out OTA.
     associatedDomains: [
       "applinks:app.gogocash.co",
       "applinks:app-staging.gogocash.co",
