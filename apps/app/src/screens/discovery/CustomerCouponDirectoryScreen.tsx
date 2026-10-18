@@ -1,10 +1,12 @@
-import { ScrollView, StyleSheet, View } from "react-native";
+import { ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { mapPublicShopCoupons } from "@mobile/api/shopCouponMapper";
 import type { ShopCoupon } from "@mobile/api/shopCouponTypes";
+import { ProfileSubPageTopBar } from "@mobile/components/ProfileSubPageFrame";
 import { ShopCouponDeals } from "@mobile/components/shop/ShopCouponDeals";
+import { mobileShellLayout } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { spacing } from "@mobile/theme/tokens";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -27,6 +29,14 @@ export function CustomerCouponDirectoryScreen() {
   const router = useRouter();
   const styles = useThemedStyles(createStyles);
   const tc = useCopy();
+  const { width } = useWindowDimensions();
+  // A stack page with no tab bar of its own: on a phone the back row is the
+  // only way out (desktop navigates from its header, as the sub-pages do).
+  const phoneBackRow = width < mobileShellLayout.desktopBreakpoint;
+  const goBack = () => {
+    if (router.canGoBack()) router.back();
+    else router.navigate("/");
+  };
 
   const couponResource = useCustomerAccountResource<never[], unknown>({
     fixtureData: [],
@@ -46,7 +56,8 @@ export function CustomerCouponDirectoryScreen() {
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
-      <View style={styles.section}>
+      {phoneBackRow ? <ProfileSubPageTopBar onBackPress={goBack} title={tc("Coupons")} /> : null}
+      <View style={[styles.section, phoneBackRow ? styles.sectionUnderBackRow : null]}>
         <ShopCouponDeals
           // Fallbacks for a row whose brand did not populate. Every row in this
           // list should carry its own brand; an empty string is preferable to
@@ -60,6 +71,8 @@ export function CustomerCouponDirectoryScreen() {
           emptyTitle={tc("No coupons right now")}
           onRetry={couponResource.retry}
           onUseCoupon={openCouponBrand}
+          // The back row already names the page.
+          showTitle={!phoneBackRow}
           status={couponResource.status}
           title={tc("Coupons")}
         />
@@ -76,5 +89,9 @@ const createStyles = () =>
     section: {
       paddingHorizontal: spacing.md,
       paddingTop: spacing.md,
+    },
+    // The back row carries its own bottom gap.
+    sectionUnderBackRow: {
+      paddingTop: 0,
     },
   });

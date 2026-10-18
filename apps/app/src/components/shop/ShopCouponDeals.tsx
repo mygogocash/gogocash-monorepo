@@ -40,6 +40,12 @@ type ShopCouponDealsProps = {
   onUseCoupon: (coupon: ShopCoupon) => void;
   status: CustomerAccountResourceStatus;
   title: string;
+  /**
+   * Off where the page's own top bar already names the list (the /coupons
+   * browse), so the title is not printed twice. `title` still labels the
+   * loading state.
+   */
+  showTitle?: boolean;
 };
 
 function formatDiscount(coupon: ShopCoupon): string | null {
@@ -118,6 +124,7 @@ export function ShopCouponDeals({
   emptyTitle,
   onRetry,
   onUseCoupon,
+  showTitle = true,
   status,
   title,
 }: ShopCouponDealsProps) {
@@ -126,7 +133,7 @@ export function ShopCouponDeals({
 
   return (
     <View style={styles.section}>
-      <Text style={styles.sectionTitle}>{tc(title)}</Text>
+      {showTitle ? <Text style={styles.sectionTitle}>{tc(title)}</Text> : null}
       {status === "loading" ? <DealsLoadingState title={title} /> : null}
       {status === "error" || status === "offline" || status === "disabled" ? (
         <DealsErrorState onRetry={onRetry} />
