@@ -49,6 +49,7 @@ import {
   resolveMobileSessionIdentity,
 } from "@mobile/auth/session";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
+import { useEmailPasswordReset } from "@mobile/account/useEmailPasswordReset";
 import { getMobileEnv } from "@mobile/config/env";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useLocale } from "@mobile/i18n/LocaleProvider";
@@ -405,101 +406,14 @@ function ChangePasswordSection() {
 function ResetPasswordViaEmailSection() {
   const styles = useThemedStyles(createAccountSettingsScreenStyles);
   const tc = useCopy();
-  const toast = useToast();
-  const [visible, setVisible] = useState(false);
-  const [pending, setPending] = useState(false);
-  const sessionSnapshot = useMobileSessionSnapshot();
-  const backendEmail =
-    typeof sessionSnapshot?.email === "string"
-      ? sessionSnapshot.email.trim().toLowerCase()
-      : "";
-  const sessionProvider =
-    typeof sessionSnapshot?.provider === "string"
-      ? sessionSnapshot.provider.trim().toLowerCase()
-      : "";
-  const resetAppliesToProvider =
-    sessionSnapshot?.has_email_password === true &&
-    (sessionProvider === "line" || sessionProvider === "password");
+  const reset = useEmailPasswordReset();
+  const pending = reset.pending;
 
-  useEffect(() => {
-    if (
-      getMobileEnv().accountDataSource !== "backend" ||
-      !backendEmail ||
-      !resetAppliesToProvider
-    ) {
-      setVisible(false);
-      return undefined;
-    }
-    let cancelled = false;
-    void (async () => {
-      try {
-        const { getEmailPasswordCredentialOwner } =
-          await import("@mobile/auth/emailPasswordAuth");
-        const firebaseOwner = await getEmailPasswordCredentialOwner();
-        const backendFirebaseId =
-          resolveMobileSessionFirebaseId(sessionSnapshot);
-        const canChangeInPlace =
-          Boolean(firebaseOwner) &&
-          Boolean(
-            backendFirebaseId &&
-            firebaseOwner &&
-            backendFirebaseId === firebaseOwner.uid,
-          ) &&
-          Boolean(
-            backendEmail &&
-            firebaseOwner?.email?.trim().toLowerCase() === backendEmail,
-          );
-        if (!cancelled) {
-          setVisible(!canChangeInPlace);
-        }
-      } catch {
-        if (!cancelled) {
-          setVisible(true);
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    backendEmail,
-    resetAppliesToProvider,
-    sessionSnapshot?._id,
-    sessionSnapshot?.access_token,
-    sessionSnapshot?.email,
-    sessionSnapshot?.provider,
-  ]);
-
-  if (!visible || !backendEmail) {
+  if (!reset.visible) {
     return null;
   }
 
-  const submit = async () => {
-    if (pending) {
-      return;
-    }
-    setPending(true);
-    try {
-      const { sendEmailPasswordReset } =
-        await import("@mobile/auth/emailPasswordAuth");
-      try {
-        await sendEmailPasswordReset(backendEmail);
-      } catch (error) {
-        const { toEmailAuthErrorKind } =
-          await import("@mobile/auth/emailAuthErrorKind");
-        if (toEmailAuthErrorKind(error) === "rate-limit") {
-          throw error;
-        }
-      }
-      toast.show(tc(authEmailNoticeMessages.resetEmailSent));
-    } catch (error) {
-      const { emailAuthErrorCopy, toEmailAuthErrorKind } =
-        await import("@mobile/auth/emailAuthErrorKind");
-      toast.show(tc(emailAuthErrorCopy[toEmailAuthErrorKind(error)]));
-    } finally {
-      setPending(false);
-    }
-  };
+  const submit = reset.send;
 
   return (
     <View style={styles.section}>
