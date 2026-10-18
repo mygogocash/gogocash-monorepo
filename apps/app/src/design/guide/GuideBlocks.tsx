@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { copyToClipboard } from "@mobile/lib/clipboard";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -16,9 +17,11 @@ import { GUIDE, GUIDE_BAND_STOPS, GUIDE_ROUND, GUIDE_SHADOW } from "./guideToken
  * the money card hanging 96 into the white page below (Profile, Wallet).
  */
 export function GuideTintTop({ card, header }: { card: ReactNode; header: ReactNode }) {
+  // The band runs under the status bar; its header starts below it.
+  const insets = useSafeAreaInsets();
   return (
     <View>
-      <View style={{ backgroundColor: GUIDE.tint, gap: 20, paddingHorizontal: 16, paddingTop: 16 }}>
+      <View style={{ backgroundColor: GUIDE.tint, gap: 20, paddingHorizontal: 16, paddingTop: insets.top + 16 }}>
         {header}
         <View style={{ marginBottom: -96 }}>{card}</View>
       </View>

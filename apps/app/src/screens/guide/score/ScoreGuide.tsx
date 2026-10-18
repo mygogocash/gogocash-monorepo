@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { GuideSegmented } from "@mobile/design/guide/GuideBlocks";
 import { GuideButton, GuideRoundButton, GuideSection } from "@mobile/design/guide/GuideControls";
@@ -86,9 +87,11 @@ export function ScoreGuide({ onBack, onGo, onInvite, onRetry, status, view }: Sc
   const [tab, setTab] = useState<ScoreGuideTab>("earn");
   // Loading and error never show the view model: it falls back to a demo score that is not the member's.
   const settled = status === "ready" || status === "idle";
+  // The page draws edge to edge, so the bar clears the status bar itself.
+  const insets = useSafeAreaInsets();
   return (
     <ScrollView contentContainerStyle={styles.scroll} style={styles.screen} testID="score-guide-screen">
-      <View style={styles.bar}>
+      <View style={[styles.bar, { paddingTop: insets.top }]} testID="score-guide-bar">
         <GuideRoundButton accessibilityLabel={tc(COPY.back)} icon={ArrowLeft} onPress={onBack} />
         <GText bold size={16} style={styles.barWords}>
           {tc(COPY.section)}

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Pressable, ScrollView, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { GuideGradientFill } from "@mobile/design/guide/GuideGradient";
 import { GuideSheet } from "@mobile/design/guide/GuideSheet";
@@ -24,8 +25,10 @@ export function questMedalColor(rank: number): string {
 
 /** The green band at the top of every Quest page: 16 16 48 inside, 16 between. */
 export function QuestBand({ children }: { children: ReactNode }) {
+  // The band runs under the status bar; its content starts below it.
+  const insets = useSafeAreaInsets();
   return (
-    <View style={{ gap: 16, overflow: "hidden", paddingBottom: 48, paddingHorizontal: 16, paddingTop: 16 }}>
+    <View style={{ gap: 16, overflow: "hidden", paddingBottom: 48, paddingHorizontal: 16, paddingTop: insets.top + 16 }}>
       <GuideGradientFill stops={GUIDE_BAND_STOPS} />
       {children}
     </View>

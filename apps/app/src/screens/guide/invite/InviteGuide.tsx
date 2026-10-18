@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { ReferralInviteRow } from "@mobile/api/referralMapper";
 import { GuideButton, GuideRoundButton } from "@mobile/design/guide/GuideControls";
@@ -50,8 +51,10 @@ type Sheet = "share" | "steps" | "faq" | "code" | null;
 /** Green band: back, the page name, the gift and the three lines (drawn 16 16 48). */
 function Band({ onBack }: { onBack(): void }) {
   const tc = useCopy();
+  // The band runs under the status bar; its back row starts below it.
+  const insets = useSafeAreaInsets();
   return (
-    <View style={{ overflow: "hidden", paddingBottom: 48, paddingHorizontal: 16, paddingTop: 16 }}>
+    <View style={{ overflow: "hidden", paddingBottom: 48, paddingHorizontal: 16, paddingTop: insets.top + 16 }} testID="guide-invite-band">
       <GuideGradientFill stops={GUIDE_BAND_STOPS} />
       <View style={{ alignItems: "center", flexDirection: "row", justifyContent: "space-between" }}>
         <View style={{ flexDirection: "row", width: 64 }}>
