@@ -1,5 +1,5 @@
 import { useRouter } from "expo-router";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, View, type GestureResponderEvent } from "react-native";
 
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
@@ -12,9 +12,13 @@ import { getMobileEnv } from "@mobile/config/env";
 import { webTopBrandCards } from "@mobile/design/webDesignParity";
 import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { brandHref } from "@mobile/screens/home/homeHelpers";
 import { Heart } from "@mobile/theme/icons";
 
+import { GuidePopIn } from "./GuideMotion";
+import { guidePop } from "./guideSegmentedModel";
 import { GText } from "./GuideText";
 import { GUIDE } from "./guideTokens";
 import { useGuideFavoriteToggle } from "./useGuideFavoriteToggle";
@@ -48,8 +52,20 @@ export function GuideSavedHeart({ kind, refId }: { kind: SavedKind; refId: strin
   return <GuideHeartButton onPress={() => toggle(refId)} saved={isSaved(refId)} />;
 }
 
+/**
+ * A tap ticks (toggle). Saving pops the red fill on the good-news spring
+ * (owner ask, 2026-10-18); un-saving is quiet, and a heart that loads saved
+ * simply shows filled. `savedAtTap` is the heart as the tap found it, until
+ * the change lands.
+ */
 function GuideHeartButton({ onPress, saved }: { onPress(): void; saved: boolean }) {
   const tc = useCopy();
+  const reducedMotion = useReducedMotion();
+  const savedAtTap = useRef<boolean | undefined>(undefined);
+  const pop = guidePop({ now: saved, reducedMotion, was: savedAtTap.current });
+  useEffect(() => {
+    savedAtTap.current = undefined;
+  }, [saved]);
   return (
     <Pressable
       accessibilityLabel={saved ? tc("Remove from favorites") : tc("Add to favorites")}
@@ -58,15 +74,17 @@ function GuideHeartButton({ onPress, saved }: { onPress(): void; saved: boolean 
       onPress={(event: GestureResponderEvent) => {
         event.stopPropagation?.();
         event.preventDefault?.();
+        savedAtTap.current = saved;
+        playHaptic("toggle");
         onPress();
       }}
       style={heartStyles.touch}
     >
       <View style={heartStyles.heart}>
         {saved ? (
-          <View style={heartStyles.layer}>
+          <GuidePopIn from={0.4} pop={pop} spring="bouncy" style={heartStyles.layer} testID="guide-heart-pop">
             <Heart color={GUIDE.heart} size={20} testID="guide-heart-fill" weight="fill" />
-          </View>
+          </GuidePopIn>
         ) : null}
         <View style={heartStyles.layer}>
           <Heart color={GUIDE.white} size={20} testID="guide-heart-rim" weight="bold" />

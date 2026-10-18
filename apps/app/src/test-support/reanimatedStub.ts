@@ -108,6 +108,20 @@ export function useAnimatedStyle(
   return factory();
 }
 
-const Reanimated = { ScrollView, Text, View };
+/** A colour lands on its nearest stop: tests assert end states, not tweens. */
+export function interpolateColor(value: number, input: readonly number[], output: readonly string[]): string {
+  let nearest = 0;
+  for (let i = 1; i < input.length; i += 1) {
+    if (Math.abs(value - input[i]) < Math.abs(value - input[nearest])) nearest = i;
+  }
+  return output[nearest];
+}
+
+/** The component itself: an animated style is applied once, as useAnimatedStyle's initial style. */
+export function createAnimatedComponent<T>(component: T): T {
+  return component;
+}
+
+const Reanimated = { ScrollView, Text, View, createAnimatedComponent };
 
 export default Reanimated;

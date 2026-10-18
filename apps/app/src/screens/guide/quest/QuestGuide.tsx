@@ -7,6 +7,7 @@ import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot"
 import { openExternalUrl } from "@mobile/components/openExternalUrl";
 import { getMobileEnv } from "@mobile/config/env";
 import { GuideSegmented } from "@mobile/design/guide/GuideBlocks";
+import { GuideFadeIn } from "@mobile/design/guide/GuideMotion";
 import { GuideRoundButton } from "@mobile/design/guide/GuideControls";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE } from "@mobile/design/guide/guideTokens";
@@ -84,6 +85,12 @@ export function QuestGuidePage({ liveRefreshActive, questId }: { liveRefreshActi
   const { locale } = useLocale();
   const sample = getMobileEnv().accountDataSource === "fixtures";
   const [tab, setTab] = useState<QuestGuideTab>("how-to-win");
+  // The tab the page opens on is simply there; only a later switch fades its content in.
+  const [switched, setSwitched] = useState(false);
+  const pickTab = (next: QuestGuideTab) => {
+    if (next !== tab) setSwitched(true);
+    setTab(next);
+  };
   const [allRanks, setAllRanks] = useState(false);
   const { window } = useQuestWindow({ active: liveRefreshActive, questId });
   const myRank = useMyQuestRank(window, { active: liveRefreshActive, questId, scoring: window?.scoring });
@@ -110,23 +117,29 @@ export function QuestGuidePage({ liveRefreshActive, questId }: { liveRefreshActi
     <View style={{ backgroundColor: GUIDE.white, paddingBottom: GUIDE_NAV_CLEARANCE }}>
       <QuestBand>
         <QuestHeader daysLeft={daysLeft} />
-        <GuideSegmented onChange={setTab} options={tabs} tone="onBand" value={tab} />
-        {tab === "leaderboard" ? <QuestRankingBand memoryKey={countKey} mine={mine} onSeeAll={() => setAllRanks(true)} rows={leaderboard.rows} /> : null}
-        {/* Until my rank settles the total is a placeholder 0; holding it keeps the first real total from popping "+N". */}
-        {tab === "tasks" ? <QuestTasksBand memoryKey={countKey} points={rankSettled ? mine.pointsValue : null} /> : null}
-        {tab === "how-to-win" ? (
-          <QuestHowBand
-            daysLeft={daysLeft}
-            endLabel={walletShortDate(round.end.getTime(), loc)}
-            progress={questRoundProgress(round, now)}
-            startLabel={walletShortDate(round.start.getTime(), loc)}
-          />
-        ) : null}
+        <GuideSegmented onChange={pickTab} options={tabs} tone="onBand" value={tab} />
+        {/* The band's own 16 between its pieces, kept inside the fade. */}
+        <GuideFadeIn animate={switched} gap={16} key={`band-${tab}`} testID="guide-quest-tab-band">
+          {tab === "leaderboard" ? <QuestRankingBand memoryKey={countKey} mine={mine} onSeeAll={() => setAllRanks(true)} rows={leaderboard.rows} /> : null}
+          {/* Until my rank settles the total is a placeholder 0; holding it keeps the first real total from popping "+N". */}
+          {tab === "tasks" ? <QuestTasksBand memoryKey={countKey} points={rankSettled ? mine.pointsValue : null} /> : null}
+          {tab === "how-to-win" ? (
+            <QuestHowBand
+              daysLeft={daysLeft}
+              endLabel={walletShortDate(round.end.getTime(), loc)}
+              progress={questRoundProgress(round, now)}
+              startLabel={walletShortDate(round.start.getTime(), loc)}
+            />
+          ) : null}
+        </GuideFadeIn>
       </QuestBand>
       <QuestSheet>
-        {tab === "leaderboard" ? <QuestRankingSheet /> : null}
-        {tab === "tasks" ? <QuestTasksLive questId={questId} sample={sample} /> : null}
-        {tab === "how-to-win" ? <QuestHowSheet /> : null}
+        {/* The sheet's own 32 between sections, kept inside the fade. */}
+        <GuideFadeIn animate={switched} gap={32} key={`sheet-${tab}`} testID="guide-quest-tab-sheet">
+          {tab === "leaderboard" ? <QuestRankingSheet /> : null}
+          {tab === "tasks" ? <QuestTasksLive questId={questId} sample={sample} /> : null}
+          {tab === "how-to-win" ? <QuestHowSheet /> : null}
+        </GuideFadeIn>
       </QuestSheet>
       <QuestRanksSheet onClose={() => setAllRanks(false)} rows={leaderboard.rows} visible={allRanks} />
     </View>

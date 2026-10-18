@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
+import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { SpringPressable } from "@mobile/components/SpringPressable";
+import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
+import { playHaptic } from "@mobile/lib/hapticMoment";
+import { motion } from "@mobile/theme/motion";
+import { timingConfig } from "@mobile/theme/reanimatedMotion";
 
 import { copyToClipboard } from "@mobile/lib/clipboard";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -10,7 +17,10 @@ import { Check, ChevronDown, Copy, Search, XCircle, type IconComponent } from "@
 import { GuideButton } from "./GuideControls";
 import { GuideGradientFill } from "./GuideGradient";
 import { GText } from "./GuideText";
+import { GuidePopIn } from "./GuideMotion";
+import { guidePop } from "./guideSegmentedModel";
 import { GUIDE, GUIDE_BAND_STOPS, GUIDE_ROUND, GUIDE_SHADOW } from "./guideTokens";
+import { useSlidingThumb } from "./useSlidingThumb";
 
 /**
  * Page top · money (guide 5): Green tint band, the page's own header row, and
@@ -79,10 +89,50 @@ export function GuideMoneyCard({
   );
 }
 
+const AnimatedGText = Animated.createAnimatedComponent(GText);
+
+/**
+ * A tab's words. The colour eases from idle to picked over the base duration,
+ * in step with the pill, so a label never turns green on the band before the
+ * pill reaches it. The weight flips at once: it sets the tab's width, and the
+ * pill measures that. Reduce Motion sets the colour at once.
+ */
+function SegmentLabel({ band, label, on }: { band: boolean; label: string; on: boolean }) {
+  const reducedMotion = useReducedMotion();
+  const idle = band ? GUIDE.white : GUIDE.ink2;
+  const picked = band ? GUIDE.greenText : GUIDE.ink;
+  const shown = useSharedValue(on ? 1 : 0);
+  useEffect(() => {
+    shown.value = reducedMotion ? (on ? 1 : 0) : withTiming(on ? 1 : 0, timingConfig(motion.duration.base, "out"));
+  }, [on, reducedMotion, shown]);
+  const colour = useAnimatedStyle(() => ({ color: interpolateColor(shown.value, [0, 1], [idle, picked]) }), [idle, picked]);
+  return (
+    <AnimatedGText
+      // One line always; a long translation shrinks a little rather than wrap.
+      adjustsFontSizeToFit
+      bold={on}
+      color={on ? picked : idle}
+      minimumFontScale={0.8}
+      numberOfLines={1}
+      size={14}
+      style={colour}
+    >
+      {label}
+    </AnimatedGText>
+  );
+}
+
 /**
  * Tabs (guide 4), 36 high, 14 words, 3 inside the track. On white: Surface
  * track, white selected tab with the Lift shadow. On the green band: white
  * 18% track, white selected tab with Bold Green text words, white words else.
+ *
+ * The white pill is one view that slides between tabs (owner ask, 2026-10-18:
+ * "small animation ... with premium feel"): it springs to the picked tab's
+ * measured box on the UI thread with the segment spring (arrives and stops,
+ * no overshoot), the pressed tab's words dip, and a real switch ticks one
+ * selection haptic. Until a tab is measured, the picked tab paints its own
+ * fill, so the first frame is never blank. Reduce Motion places the pill.
  */
 export function GuideSegmented<T extends string>({
   onChange,
@@ -96,42 +146,55 @@ export function GuideSegmented<T extends string>({
   value: T;
 }) {
   const band = tone === "onBand";
+  const thumb = useSlidingThumb(value);
+
   return (
     <View
       accessibilityRole="tablist"
       style={{ backgroundColor: band ? GUIDE.onBandSoft : GUIDE.surface, borderRadius: GUIDE_ROUND, flexDirection: "row", padding: 3 }}
     >
+      <Animated.View
+        aria-hidden
+        importantForAccessibility="no-hide-descendants"
+        style={[
+          { backgroundColor: GUIDE.white, borderRadius: GUIDE_ROUND, bottom: 3, left: 0, pointerEvents: "none", position: "absolute", top: 3 },
+          band ? null : GUIDE_SHADOW.lift,
+          thumb.style,
+        ]}
+        testID="guide-segmented-thumb"
+      />
       {options.map((option) => {
         const on = option.value === value;
         return (
-          <Pressable
+          <SpringPressable
+            accessibilityLabel={option.label}
             accessibilityRole="tab"
             accessibilityState={{ selected: on }}
             // RN Web does not turn accessibilityState into aria-selected (as GuideDock).
             aria-selected={on}
+            contentStyle={{ alignItems: "center", height: "100%", justifyContent: "center", paddingHorizontal: 10 }}
             // 36 drawn + 4 above and below = a 44 touch (pick 1); no side slop, so a tap never lands on the next tab.
             hitSlop={{ bottom: 4, top: 4 }}
             key={option.value}
-            onPress={() => onChange(option.value)}
+            onLayout={thumb.measure(option.value)}
+            onPress={() => {
+              // Only a real switch ticks: tapping the tab you are on changes nothing.
+              if (!on) {
+                playHaptic("segmentChange");
+                thumb.slideTo(option.value);
+              }
+              onChange(option.value);
+            }}
             style={[
               // Sized to its words first, then a share of the spare width: an
               // equal third clipped "How to earn points" onto a hidden second line.
-              { alignItems: "center", borderRadius: GUIDE_ROUND, flexBasis: "auto", flexGrow: 1, flexShrink: 1, height: 36, justifyContent: "center", paddingHorizontal: 10 },
-              on ? [{ backgroundColor: GUIDE.white }, band ? null : GUIDE_SHADOW.lift] : null,
+              { borderRadius: GUIDE_ROUND, flexBasis: "auto", flexGrow: 1, flexShrink: 1, height: 36 },
+              // The pill takes over once it knows where this tab is.
+              on && !thumb.measured ? [{ backgroundColor: GUIDE.white }, band ? null : GUIDE_SHADOW.lift] : null,
             ]}
           >
-            <GText
-              // One line always; a long translation shrinks a little rather than wrap.
-              adjustsFontSizeToFit
-              bold={on}
-              color={band ? (on ? GUIDE.greenText : GUIDE.white) : on ? GUIDE.ink : GUIDE.ink2}
-              minimumFontScale={0.8}
-              numberOfLines={1}
-              size={14}
-            >
-              {option.label}
-            </GText>
-          </Pressable>
+            <SegmentLabel band={band} label={option.label} on={on} />
+          </SpringPressable>
         );
       })}
     </View>
@@ -210,9 +273,13 @@ export function useGuideCopiedFlag(): [boolean, () => void] {
   ];
 }
 
-/** Copy pill (guide 7): Tint, 28 high, Copy 16 + 12 Bold Green text; after a tap "Copied" with a tick for 2 seconds. */
+/**
+ * Copy pill (guide 7): Tint, 28 high, Copy 16 + 12 Bold Green text; after a tap "Copied" with a tick for 2 seconds.
+ * A copy ticks once (valueCopied) and the check pops in (owner ask, 2026-10-18).
+ */
 export function GuideCopyPill({ value }: { value: string }) {
   const tc = useCopy();
+  const reducedMotion = useReducedMotion();
   const [copied, flagCopied] = useGuideCopiedFlag();
   const Icon = copied ? Check : Copy;
   return (
@@ -222,12 +289,17 @@ export function GuideCopyPill({ value }: { value: string }) {
       hitSlop={{ bottom: 8, top: 8 }}
       onPress={() => {
         void copyToClipboard(value).then((ok) => {
-          if (ok) flagCopied();
+          if (!ok) return;
+          playHaptic("valueCopied");
+          flagCopied();
         });
       }}
       style={{ alignItems: "center", backgroundColor: GUIDE.tint, borderRadius: GUIDE_ROUND, flexDirection: "row", gap: 4, height: 28, paddingHorizontal: 12 }}
     >
-      <Icon color={GUIDE.green} size={16} />
+      {/* Keyed by the state: the check mounts fresh, so it pops as it appears. */}
+      <GuidePopIn from={0.6} key={copied ? "copied" : "copy"} pop={guidePop({ now: copied, reducedMotion, was: false })} testID="guide-copy-icon">
+        <Icon color={GUIDE.green} size={16} />
+      </GuidePopIn>
       <GText bold color={GUIDE.green} size={12}>
         {copied ? tc("Copied") : tc("Copy")}
       </GText>

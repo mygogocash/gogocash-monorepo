@@ -1,0 +1,69 @@
+import { useEffect, type ReactNode } from "react";
+import type { StyleProp, ViewStyle } from "react-native";
+import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
+
+import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
+import { motion } from "@mobile/theme/motion";
+import { springConfig, timingConfig } from "@mobile/theme/reanimatedMotion";
+
+/**
+ * A tab's content after a switch: it fades up a few points into place over
+ * the base duration, eased out, transform and opacity only. Key it by the tab
+ * so each switch remounts it. `animate` is off for the content a page opens
+ * on, and Reduce Motion shows the content at once. `gap` keeps the spacing the
+ * parent gave its own children (a tab's content is often a fragment).
+ */
+export function GuideFadeIn({ animate, children, gap, testID }: { animate: boolean; children: ReactNode; gap?: number; testID?: string }) {
+  const reducedMotion = useReducedMotion();
+  const run = animate && !reducedMotion;
+  const shown = useSharedValue(run ? 0 : 1);
+  useEffect(() => {
+    if (run) shown.value = withTiming(1, timingConfig(motion.duration.base, "out"));
+  }, [run, shown]);
+  const style = useAnimatedStyle(() => ({
+    opacity: shown.value,
+    // Half an entrance rise: a tab switch is a small move, not a new screen.
+    transform: [{ translateY: (1 - shown.value) * (motion.distance.enterY / 2) }],
+  }));
+  return (
+    <Animated.View style={[{ gap }, style]} testID={testID}>
+      {children}
+    </Animated.View>
+  );
+}
+
+/**
+ * A mark that pops into place as it mounts: from `from` of its size to full
+ * size on a spring, transform only. Mount it when the mark appears (or key it
+ * by the state) and pass `pop` from guidePop, so only a touch pops it.
+ * `bouncy` is for good news only (a heart saved), as motion.spring says;
+ * ordinary controls use `snappy`, which arrives and stops.
+ */
+export function GuidePopIn({
+  children,
+  from,
+  pop,
+  spring = "snappy",
+  style,
+  testID,
+}: {
+  children: ReactNode;
+  from: number;
+  pop: boolean;
+  spring?: "snappy" | "bouncy";
+  style?: StyleProp<ViewStyle>;
+  testID?: string;
+}) {
+  const scale = useSharedValue(pop ? from : 1);
+  useEffect(() => {
+    if (pop) scale.value = withSpring(1, springConfig(spring));
+    // Mount-only: a mark pops once, as it appears.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const animated = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
+  return (
+    <Animated.View style={[style, animated]} testID={testID}>
+      {children}
+    </Animated.View>
+  );
+}
