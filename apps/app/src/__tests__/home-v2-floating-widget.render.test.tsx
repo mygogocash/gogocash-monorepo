@@ -106,6 +106,23 @@ async function settle(): Promise<void> {
   });
 }
 
+/**
+ * The bubble, once a pointer gesture can reach it. react-native-web registers
+ * a node's responder handlers (the frame's PanResponder) in a passive effect,
+ * and `findByRole` resolves as soon as the node is in the DOM. On a loaded
+ * machine (CI under coverage) the first mousedown could land before that
+ * effect ran: no responder, so a drag was never recognised and the click that
+ * follows opened the link. Those handlers are child effects of the bubble, so
+ * they have run once the bubble's own view report has (same flush, children
+ * first); waiting for that report is waiting for the wiring, as the "reports
+ * one view per session" test already does for the report itself.
+ */
+async function findWiredBubble(): Promise<HTMLElement> {
+  const bubble = await screen.findByRole("link", { name: "Songkran rewards" });
+  await waitFor(() => expect(trackedCalls("floating_widget_viewed")).toHaveLength(1));
+  return bubble;
+}
+
 describe("HomeV2FloatingWidget", () => {
   beforeEach(() => {
     vi.stubEnv("EXPO_PUBLIC_ENABLE_FLOATING_WIDGET", "1");
@@ -343,7 +360,7 @@ describe("HomeV2FloatingWidget", () => {
 
   it("a drag past 6dp moves and snaps the bubble instead of opening it", async () => {
     render(<HomeV2FloatingWidget bounds={BOUNDS} />);
-    const bubble = await screen.findByRole("link", { name: "Songkran rewards" });
+    const bubble = await findWiredBubble();
 
     // Touch-style drag (native, mobile web: no click follows a moved touch).
     // From the default corner (right edge, bottom-most), up and past the midline.
@@ -421,7 +438,7 @@ describe("HomeV2FloatingWidget — stress", () => {
 
   it("a drag far past every edge keeps the bubble in the frame and snaps it to the nearest side", async () => {
     const view = render(<HomeV2FloatingWidget bounds={BOUNDS} />);
-    const bubble = await screen.findByRole("link", { name: "Songkran rewards" });
+    const bubble = await findWiredBubble();
 
     pointer("mouseDown", bubble, 320, 650);
     pointer("mouseMove", bubble, 300, 600);
@@ -450,7 +467,7 @@ describe("HomeV2FloatingWidget — stress", () => {
 
   it("movement within 6dp (straight or diagonal) is a tap; anything past it is a drag", async () => {
     render(<HomeV2FloatingWidget bounds={BOUNDS} />);
-    const bubble = await screen.findByRole("link", { name: "Songkran rewards" });
+    const bubble = await findWiredBubble();
     // Separate, deliberate presses: two seconds apart, past the double-tap guard.
     let clock = Date.now();
     vi.spyOn(Date, "now").mockImplementation(() => clock);
