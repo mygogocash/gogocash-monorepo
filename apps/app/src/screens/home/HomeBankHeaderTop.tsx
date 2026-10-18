@@ -1,4 +1,6 @@
 import { useRouter } from "expo-router";
+import { useState } from "react";
+import Animated from "react-native-reanimated";
 import { iosTextWeight } from "@mobile/design/designMixType";
 import { StyleSheet, View } from "react-native";
 
@@ -7,7 +9,9 @@ import { MotionPressable } from "@mobile/components/MotionPressable";
 import { isChatHubEnabled } from "@mobile/config/featureFlags";
 import { isDesignMixOn } from "@mobile/design/designMix";
 import { designMixBankHeaderButton } from "@mobile/design/designMixBank";
+import { GuideSpinIn, useGuideRing } from "@mobile/design/guide/GuideMotion";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { countUnreadUpdates } from "@mobile/screens/v2/activity/messages/activityMessagesModel";
 import { Text } from "@mobile/theme/AppText";
 import { useTheme } from "@mobile/theme/ThemeProvider";
@@ -42,6 +46,10 @@ export function HomeBankHeaderTop({ greetingName }: { readonly greetingName?: st
   const router = useRouter();
   const button = designMixBankHeaderButton(colors);
   const night = resolved === "dark";
+  // The icons answer a tap (owner ask, 2026-10-18): the sun or moon spins in
+  // after a switch (not on the first draw), and the bell rings as it is pressed.
+  const [themeSwitched, setThemeSwitched] = useState(false);
+  const bell = useGuideRing();
   const feed = useCampaignUpdatesFeed({ enabled: isDesignMixOn("updatesHub") && isChatHubEnabled() });
   const unread = feed.state.kind === "ready" && countUnreadUpdates(feed.state.items) > 0;
   const disc = [styles.button, { backgroundColor: button.background }];
@@ -64,25 +72,35 @@ export function HomeBankHeaderTop({ greetingName }: { readonly greetingName?: st
           accessibilityLabel={tc(night ? "Switch to day mode" : "Switch to night mode")}
           accessibilityRole="button"
           hitSlop={TAP_TARGET_HIT_SLOP}
-          onPress={() => setPreference(night ? "light" : "dark")}
+          onPress={() => {
+            setThemeSwitched(true);
+            playHaptic("toggle");
+            setPreference(night ? "light" : "dark");
+          }}
           pressScale={motion.scale.subtlePress}
           style={disc}
         >
-          {night ? (
-            <Moon color={button.icon} size={ICON} weight="regular" />
-          ) : (
-            <Sun color={button.icon} size={ICON} weight="regular" />
-          )}
+          <GuideSpinIn key={night ? "moon" : "sun"} spin={themeSwitched} testID="home-bank-theme-icon">
+            {night ? (
+              <Moon color={button.icon} size={ICON} weight="regular" />
+            ) : (
+              <Sun color={button.icon} size={ICON} weight="regular" />
+            )}
+          </GuideSpinIn>
         </MotionPressable>
         <MotionPressable
           accessibilityLabel={tc("Notifications")}
           accessibilityRole="button"
           hitSlop={TAP_TARGET_HIT_SLOP}
           onPress={() => router.push(HOME_BANK_UPDATES_HREF as never)}
+          // Rings on the press itself, so the swing shows before the page slides in.
+          onPressIn={bell.ring}
           pressScale={motion.scale.subtlePress}
           style={disc}
         >
-          <Bell color={button.icon} size={ICON} weight="regular" />
+          <Animated.View style={bell.style} testID="home-bank-bell">
+            <Bell color={button.icon} size={ICON} weight="regular" />
+          </Animated.View>
           {unread ? (
             <View
               style={[styles.dot, { backgroundColor: colors.danger, borderColor: button.background }]}

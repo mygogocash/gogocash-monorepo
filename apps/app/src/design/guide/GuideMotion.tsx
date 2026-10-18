@@ -1,6 +1,6 @@
 import { useEffect, type ReactNode } from "react";
 import type { StyleProp, ViewStyle } from "react-native";
-import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
+import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming } from "react-native-reanimated";
 
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { motion } from "@mobile/theme/motion";
@@ -63,6 +63,54 @@ export function GuidePopIn({
   const animated = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
   return (
     <Animated.View style={[style, animated]} testID={testID}>
+      {children}
+    </Animated.View>
+  );
+}
+
+/** The bell's swing, in degrees: out, back past centre, smaller each way, still. */
+export const GUIDE_RING_SWING = [-16, 13, -9, 5, 0] as const;
+const RING_STEP_MS = 80;
+
+/**
+ * A bell rings when it is tapped (owner ask, 2026-10-18): a quick damped swing
+ * from its top, about 0.4 s, transform only. `ring()` restarts it on every tap.
+ * Reduce Motion: the bell stays still.
+ */
+export function useGuideRing() {
+  const reducedMotion = useReducedMotion();
+  const angle = useSharedValue(0);
+  // Swings from the top, where a bell hangs.
+  const style = useAnimatedStyle(() => ({ transform: [{ rotate: `${angle.value}deg` }], transformOrigin: "50% 15%" }));
+  return {
+    ring: () => {
+      if (reducedMotion) return;
+      angle.value = withSequence(...GUIDE_RING_SWING.map((to) => withTiming(to, { duration: RING_STEP_MS })));
+    },
+    style,
+  };
+}
+
+/**
+ * An icon that has just changed spins into place (the day/night button's sun
+ * and moon, owner ask 2026-10-18): a quarter turn and a slight grow on the snappy
+ * spring. Key it by the icon so each change remounts it; `spin` is off for the
+ * icon a page opens with. Reduce Motion shows it at once.
+ */
+export function GuideSpinIn({ children, spin, testID }: { children: ReactNode; spin: boolean; testID?: string }) {
+  const reducedMotion = useReducedMotion();
+  const run = spin && !reducedMotion;
+  const turn = useSharedValue(run ? 0 : 1);
+  useEffect(() => {
+    if (run) turn.value = withSpring(1, springConfig("snappy"));
+    // Mount-only: the icon spins once, as it appears.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const animated = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${(1 - turn.value) * -90}deg` }, { scale: 0.6 + turn.value * 0.4 }],
+  }));
+  return (
+    <Animated.View style={animated} testID={testID}>
       {children}
     </Animated.View>
   );
