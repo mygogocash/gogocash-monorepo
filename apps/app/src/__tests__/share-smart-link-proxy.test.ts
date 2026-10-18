@@ -38,6 +38,12 @@ describe("nginx > share smart links proxy to the API's share module", () => {
     expect(body).toContain("proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;");
     // Public routes: a member's app-origin cookies never reach them.
     expect(body).toContain('proxy_set_header Cookie "";');
+    // The member's request reached us through Cloudflare, which stamps
+    // CF-Connecting-IP on it. Forwarded to the API's own Cloudflare edge, that
+    // header reads as a second pass through Cloudflare and is refused with
+    // Error 1000, a 403 (production, 2026-10-18). Cleared, the edge stamps
+    // our nginx's address instead and the page is served.
+    expect(body).toContain('proxy_set_header CF-Connecting-IP "";');
     // The API sends the page's own strict CSP; an nginx copy would stack on it.
     expect(body).not.toMatch(/add_header/);
   });

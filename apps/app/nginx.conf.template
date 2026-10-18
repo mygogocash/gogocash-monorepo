@@ -315,6 +315,12 @@ server {
     # Trailing URI on proxy_pass: /q/<id>?ref=X → /share/q/<id>?ref=X. Host and
     # SNI must name the API, which sits behind its own edge. Cookie is dropped:
     # these routes are public and must not see a member's app-origin cookies.
+    # CF-Connecting-IP is cleared too: the member's request reached us through
+    # Cloudflare, which stamped it, and the API's own Cloudflare edge refuses a
+    # request that still carries it as a second pass (Error 1000, a 403; the
+    # production smart links failed this way on 2026-10-18). Cleared, that edge
+    # stamps this server's address instead, so all smart-link traffic shares
+    # one of the API's share rate-limit buckets.
     # No add_header here: the API sends its own strict page CSP
     # (frame-ancestors 'none'), and an nginx copy would sit on top of it.
     location ^~ /q/ {
@@ -322,6 +328,7 @@ server {
         proxy_set_header Host ${SHARE_API_HOST};
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header Cookie "";
+        proxy_set_header CF-Connecting-IP "";
         proxy_ssl_server_name on;
         proxy_ssl_name ${SHARE_API_HOST};
     }
@@ -331,6 +338,7 @@ server {
         proxy_set_header Host ${SHARE_API_HOST};
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header Cookie "";
+        proxy_set_header CF-Connecting-IP "";
         proxy_ssl_server_name on;
         proxy_ssl_name ${SHARE_API_HOST};
     }
@@ -340,6 +348,7 @@ server {
         proxy_set_header Host ${SHARE_API_HOST};
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header Cookie "";
+        proxy_set_header CF-Connecting-IP "";
         proxy_ssl_server_name on;
         proxy_ssl_name ${SHARE_API_HOST};
     }
@@ -349,6 +358,7 @@ server {
         proxy_set_header Host ${SHARE_API_HOST};
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header Cookie "";
+        proxy_set_header CF-Connecting-IP "";
         proxy_ssl_server_name on;
         proxy_ssl_name ${SHARE_API_HOST};
     }
