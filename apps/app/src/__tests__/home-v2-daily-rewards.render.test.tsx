@@ -193,6 +193,12 @@ describe("HomeV2DailyRewardsCard — mount gates", () => {
     await waitFor(() => expect(view.container.innerHTML).toBe(""));
   });
 
+  it("embedded > given the server kill switch inside the Home sheet > says check-in isn't available instead of leaving the sheet empty", async () => {
+    state.get.mockRejectedValue(new ApiError("off", 404, "DAILY_CHECKIN_DISABLED"));
+    renderCard({ embedded: true });
+    expect(await screen.findByText("Check-in isn't available right now")).toBeTruthy();
+  });
+
   it("stays hidden on the fixtures data source instead of painting a demo streak", async () => {
     state.dataSource = "fixtures";
     const view = renderCard();

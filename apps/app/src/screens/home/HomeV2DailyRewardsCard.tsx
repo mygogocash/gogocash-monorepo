@@ -113,32 +113,51 @@ const BURST_DAY7: readonly SparkleSpec[] = [
 export type HomeV2DailyRewardsCardProps = {
   /** Build-time ceiling; the server kill switch is the runtime brake. */
   readonly enabled?: boolean;
+  /**
+   * Inside a sheet that already carries the title (the design-guide Home's
+   * "Check in today", owner 2026-10-18): no card, no title, no side padding,
+   * and a line instead of nothing when the server has check-in switched off.
+   */
+  readonly embedded?: boolean;
   readonly adsEnabled?: boolean;
   readonly adClient?: RewardedAdPlatformClient;
 };
 
 export function HomeV2DailyRewardsCard({
   enabled = isDailyCheckinEnabled(),
+  embedded = false,
   adsEnabled = isRewardedAdsEnabled(),
   adClient = rewardedAdPlatformClient,
 }: HomeV2DailyRewardsCardProps) {
   if (!enabled) return null;
-  return <DailyRewardsHost adClient={adClient} adsEnabled={adsEnabled} />;
+  return <DailyRewardsHost adClient={adClient} adsEnabled={adsEnabled} embedded={embedded} />;
 }
 
 function DailyRewardsHost({
   adClient,
   adsEnabled,
+  embedded,
 }: {
   readonly adClient: RewardedAdPlatformClient;
   readonly adsEnabled: boolean;
+  readonly embedded: boolean;
 }) {
   const data = useDailyCheckin({ enabled: true, adsEnabled, adClient });
   const router = useRouter();
   const lastUseAtRef = useRef<number | null>(null);
-  if (data.phase === "hidden") return null;
+  const tc = useCopy();
+  const { colors } = useTheme();
+  if (data.phase === "hidden") {
+    if (!embedded) return null;
+    return (
+      <Text role="status" style={[styles.unavailable, { color: v2StatusTone(colors, "neutral").fg }]} testID="daily-rewards-unavailable">
+        {tc(DAILY_REWARDS_COPY.unavailable)}
+      </Text>
+    );
+  }
   return (
     <DailyRewardsCardView
+      embedded={embedded}
       boostOffer={data.boostOffer}
       boostPhase={data.boostPhase}
       celebration={data.celebration}
@@ -179,6 +198,8 @@ function DailyRewardsHost({
 
 export type DailyRewardsCardViewProps = {
   readonly phase: Exclude<DailyCheckinPhase, "hidden">;
+  /** See `HomeV2DailyRewardsCardProps.embedded`. */
+  readonly embedded?: boolean;
   readonly status: DailyCheckinStatusResponse | null;
   readonly schedule: DailyCheckinScheduleResponse | null;
   readonly offline: boolean;
@@ -198,7 +219,7 @@ export type DailyRewardsCardViewProps = {
 
 /** The card for one data phase. Presentational: every decision is in the model. */
 export function DailyRewardsCardView(props: DailyRewardsCardViewProps) {
-  const { phase, status, schedule } = props;
+  const { embedded = false, phase, status, schedule } = props;
   const tc = useCopy();
   const { colors } = useTheme();
   const surfaces = v2Surfaces(colors);
@@ -243,17 +264,25 @@ export function DailyRewardsCardView(props: DailyRewardsCardViewProps) {
   }
 
   const canExplain = scheduleDays !== null;
+  const rulesButton = canExplain ? <InfoButton label={tc(DAILY_REWARDS_COPY.rulesButton)} onPress={() => setRulesOpen(true)} /> : null;
   return (
-    <Animated.View style={[styles.outer, entrance]}>
-      <SurfaceCard style={styles.card} testID="home-v2-daily-rewards">
-        <View style={styles.header}>
-          <Text accessibilityRole="header" numberOfLines={2} style={[styles.title, { color: surfaces.inkStrong }, iosTextWeight("headline")]}>
-            {tc(DAILY_REWARDS_COPY.title)}
-          </Text>
-          {canExplain ? <InfoButton label={tc(DAILY_REWARDS_COPY.rulesButton)} onPress={() => setRulesOpen(true)} /> : null}
+    <Animated.View style={[embedded ? null : styles.outer, entrance]}>
+      {embedded ? (
+        <View style={styles.card} testID="home-v2-daily-rewards">
+          {rulesButton ? <View style={styles.embeddedHeader}>{rulesButton}</View> : null}
+          {body}
         </View>
-        {body}
-      </SurfaceCard>
+      ) : (
+        <SurfaceCard style={styles.card} testID="home-v2-daily-rewards">
+          <View style={styles.header}>
+            <Text accessibilityRole="header" numberOfLines={2} style={[styles.title, { color: surfaces.inkStrong }, iosTextWeight("headline")]}>
+              {tc(DAILY_REWARDS_COPY.title)}
+            </Text>
+            {rulesButton}
+          </View>
+          {body}
+        </SurfaceCard>
+      )}
       {canExplain ? (
         <DailyRewardsRulesSheet
           boostOffered={props.rulesMentionBoost}
@@ -781,6 +810,13 @@ const styles = StyleSheet.create({
   card: {
     gap: v2Space.sm,
     padding: v2Space.md,
+  },
+  embeddedHeader: {
+    alignItems: "flex-end",
+  },
+  unavailable: {
+    paddingVertical: v2Space.md,
+    textAlign: "center",
   },
   header: {
     flexDirection: "row",

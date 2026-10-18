@@ -124,17 +124,20 @@ function Tabs({ onChange, value }: { onChange(tab: Tab): void; value: Tab }) {
 }
 
 /**
- * The bonus row (owner, 2026-10-15): the % badge, 48 Ink, sized and spaced like
- * the invite card's gift row below it (12 to the words, so both rows' words
- * start together); the percent and what it is a share of. The admin's own line
- * (already in the reader's language) replaces the drawn one.
+ * The bonus row (owner, 2026-10-15): the % badge sized and spaced like the
+ * invite card's gift row below it (12 to the words, so both rows' words start
+ * together); the percent and what it is a share of. The admin's own line
+ * (already in the reader's language) replaces the drawn one. Owner,
+ * 2026-10-18: the badge is green on the Tint disc, as the gift row is.
  */
 function BonusRow({ line, percent }: { line: string | null; percent: number }) {
   const g = useGuide();
   const tc = useCopy();
   return (
     <View style={{ alignItems: "center", flexDirection: "row", gap: 12, marginTop: 32 }}>
-      <BadgePercent color={g.ink} size={48} weight="fill" />
+      <View style={{ alignItems: "center", backgroundColor: g.tint, borderRadius: GUIDE_ROUND, flexShrink: 0, height: 48, justifyContent: "center", width: 48 }} testID="invite-bonus-badge">
+        <BadgePercent color={g.green} size={24} />
+      </View>
       <View style={{ flex: 1, gap: 2 }}>
         <GText bold size={16}>
           {tc(COPY.bonusTitle, { percent })}
