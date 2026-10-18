@@ -28,6 +28,11 @@ import { REFERRAL_VIEW_RETENTION_DAYS } from './referral-view-id';
  * reports them. Validated server-side rather than trusted, because this arrives
  * on an authenticated endpoint that still must not accept free text into a
  * column anything later groups by.
+ *
+ * `line`, `messenger` and `more` are the branded share sheet's three buttons.
+ * `more` is the sheet's own hand-off to the system share sheet, kept apart from
+ * `share_sheet` so the funnel can tell the old direct button from the new one.
+ * Append only: rows already stored keep the values they were written with.
  */
 export const REFERRAL_SHARE_CHANNELS = [
   'copy',
@@ -38,6 +43,9 @@ export const REFERRAL_SHARE_CHANNELS = [
   'x',
   'share_sheet',
   'qr_save',
+  'line',
+  'messenger',
+  'more',
 ] as const;
 
 export type ReferralShareChannel = (typeof REFERRAL_SHARE_CHANNELS)[number];

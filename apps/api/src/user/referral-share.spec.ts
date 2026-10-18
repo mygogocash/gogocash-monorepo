@@ -33,7 +33,17 @@ describe('referral share channels', () => {
       'x',
       'share_sheet',
       'qr_save',
+      'line',
+      'messenger',
+      'more',
     ]);
+  });
+
+  it('given the branded share sheet > then its LINE, Messenger and More buttons are channels', () => {
+    expect(isReferralShareChannel('line')).toBe(true);
+    expect(isReferralShareChannel('messenger')).toBe(true);
+    expect(isReferralShareChannel('more')).toBe(true);
+    expect(isReferralShareChannel('LINE')).toBe(false);
   });
 
   it('given an unknown channel > then it is not one', () => {
