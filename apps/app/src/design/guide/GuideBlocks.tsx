@@ -114,11 +114,21 @@ export function GuideSegmented<T extends string>({
             key={option.value}
             onPress={() => onChange(option.value)}
             style={[
-              { alignItems: "center", borderRadius: GUIDE_ROUND, flex: 1, height: 36, justifyContent: "center" },
+              // Sized to its words first, then a share of the spare width: an
+              // equal third clipped "How to earn points" onto a hidden second line.
+              { alignItems: "center", borderRadius: GUIDE_ROUND, flexBasis: "auto", flexGrow: 1, flexShrink: 1, height: 36, justifyContent: "center", paddingHorizontal: 10 },
               on ? [{ backgroundColor: GUIDE.white }, band ? null : GUIDE_SHADOW.lift] : null,
             ]}
           >
-            <GText bold={on} color={band ? (on ? GUIDE.greenText : GUIDE.white) : on ? GUIDE.ink : GUIDE.ink2} size={14}>
+            <GText
+              // One line always; a long translation shrinks a little rather than wrap.
+              adjustsFontSizeToFit
+              bold={on}
+              color={band ? (on ? GUIDE.greenText : GUIDE.white) : on ? GUIDE.ink : GUIDE.ink2}
+              minimumFontScale={0.8}
+              numberOfLines={1}
+              size={14}
+            >
               {option.label}
             </GText>
           </Pressable>
