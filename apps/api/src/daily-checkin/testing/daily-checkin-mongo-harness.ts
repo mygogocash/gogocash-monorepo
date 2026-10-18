@@ -1,3 +1,5 @@
+import { randomInt } from 'node:crypto';
+
 import mongoose, { Types } from 'mongoose';
 import type { Model } from 'mongoose';
 
@@ -174,7 +176,7 @@ export async function makeHarness(
   label: string,
   options: HarnessOptions = {},
 ): Promise<Harness> {
-  const suffix = `${label}_${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
+  const suffix = `${label}_${Date.now()}_${randomInt(1e6)}`;
   const model = (
     name: string,
     schema: mongoose.Schema,
@@ -239,7 +241,7 @@ export async function makeHarness(
     await userModel.collection.insertOne({
       _id,
       market: 'TH',
-      verified_phone_e164: `+668${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`,
+      verified_phone_e164: `+668${String(randomInt(1e8)).padStart(8, '0')}`,
       deletion_requested_at: null,
       deletion_scheduled_for: null,
       ...overrides,
