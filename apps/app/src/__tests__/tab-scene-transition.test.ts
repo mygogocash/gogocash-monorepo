@@ -61,6 +61,20 @@ describe("tab scene transition", () => {
     expect(layout).not.toMatch(/^\s*animation: "fade",$/m);
   });
 
+  it("given iOS > then visited tabs stay attached, so a tab cannot come back invisible", () => {
+    /*
+     * Caught on device: scroll Profile, switch tabs, come back, and the page
+     * was flat grey with only the dock showing, until the next tab switch.
+     *
+     * `shift` fades as well as slides: a scene sits at opacity 0 on either
+     * side. A tab to the RIGHT of the focused one (Quest, Profile) is also
+     * detached once its fade-out ends, and re-attaching it on return raced the
+     * native fade-in: 11 of 60 scripted returns on an iPhone 18 Pro simulator.
+     * Kept attached, the same 60-return loop came back clean every time.
+     */
+    expect(layout).toMatch(/detachInactiveScreens=\{Platform\.OS !== "ios"\}/);
+  });
+
   it("given the hoist > then the layout renders exactly one dock, outside <Tabs>", () => {
     /*
      * The ordering is the whole point: a sibling AFTER </Tabs>, not a child of
@@ -253,7 +267,7 @@ describe("tab scene transition", () => {
   });
 
   it("given the 120Hz contract > then the scene motion stays the library preset", () => {
-    // `shift` is transform-only and runs on the native thread. Reaching for
+    // `shift` (a translate plus an opacity fade) runs on the native thread. Reaching for
     // motion.easing or an Animated value here would mean driving the scene
     // from JS, which is exactly what motion.ts:77-83 rules out.
     expect(layout).not.toMatch(/motion\.easing/);

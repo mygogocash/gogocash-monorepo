@@ -1,5 +1,5 @@
 import { Tabs } from "expo-router";
-import { useWindowDimensions, View } from "react-native";
+import { Platform, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
@@ -43,6 +43,16 @@ export default function TabLayout() {
     <BottomNavHostProvider>
       <View style={{ flex: 1 }}>
         <Tabs
+          /*
+           * iOS keeps every visited tab attached. `shift` below fades as well
+           * as slides, so an inactive scene sits at opacity 0, and a tab to the
+           * right of the focused one (Quest, Profile) is also detached once its
+           * fade-out ends. Re-attaching it on return raced the native fade-in:
+           * about 1 return in 6, the tab came back fully transparent (grey
+           * page, dock only) until the next switch. An attached scene at
+           * opacity 0 behind the focused one is neither drawn nor hit-tested.
+           */
+          detachInactiveScreens={Platform.OS !== "ios"}
           screenOptions={{
             headerShown: false,
             tabBarActiveTintColor: colors.primaryDark,
