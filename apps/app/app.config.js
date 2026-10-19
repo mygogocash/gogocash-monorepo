@@ -643,18 +643,21 @@ const mobileExpoConfig = ({ config }) => ({
     [
       "expo-splash-screen",
       {
-        // Founder call 2026-08-15 (#1862): brand background, not white — the
-        // checklist.design Splash item. #00CC99 is the `primary` token from
-        // src/theme/colorPalettes.ts, identical in the light and dark palettes.
+        // Launch screen option D, Home band (owner, 2026-10-18; canvas "GoGoCash
+        // splash redesign options"). Native paints one colour, so the ground is
+        // the band's middle stop #009D78 (white GO reads 3.4:1 on it, against
+        // 2.1:1 on the old #00CC99); the gradient arrives in-app
+        // (src/launch/LaunchReveal.tsx). Same in dark mode: the band is already
+        // deep enough.
         //
-        // Known artwork seam: assets/splash.png is a rounded green tile with a
-        // vertical gradient (#1BC99B at the top, #07B68A at the bottom), so it
-        // does not sit flush on a flat fill — the top edge blends, the bottom
-        // reads slightly darker than the ground. The clean fix is a splash asset
-        // with a transparent background (white GO mark only); that is an
-        // artwork request, not a config change.
-        backgroundColor: "#00CC99",
-        image: "./assets/splash.png",
+        // assets/splash-go-mark.png is the white GO mark alone on a transparent
+        // ground, the soft edge and drop shadow baked in. That ends the old seam
+        // (assets/splash.png was a rounded green tile on a flat fill).
+        // imageWidth must equal LAUNCH_MARK_WIDTH in src/launch/launchRevealModel.ts,
+        // or the hand-off to the in-app overlay jumps.
+        backgroundColor: "#009D78",
+        image: "./assets/splash-go-mark.png",
+        imageWidth: 195,
         resizeMode: "contain",
       },
     ],

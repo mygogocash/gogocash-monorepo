@@ -109,6 +109,9 @@ export const DESIGN_MIX_PIECES = [
   // Notifications in the design guide (owner picked plan B, then A+B+C, 2026-10-18): one page
   // with Activity and Updates on a switch; the bell and Profile → Activity open it.
   "guideNotifications",
+  // Launch screen option D, Home band (owner, 2026-10-18): the band's colour under the white GO
+  // mark; once Home is ready GO grows bigger and bigger through the O, then Home shows.
+  "guideSplash",
 ] as const;
 
 /**

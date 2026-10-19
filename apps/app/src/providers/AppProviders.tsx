@@ -1,6 +1,6 @@
 import { loadAsync, useFonts } from "expo-font";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { PropsWithChildren, useEffect, useMemo } from "react";
+import { PropsWithChildren, useEffect, useMemo, useState } from "react";
 import { Platform } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
@@ -51,6 +51,10 @@ import { designMixOnlyFonts, gogoCashRuntimeFonts } from "@mobile/theme/appFonts
 import { NavDensityProvider } from "@mobile/navigation/NavDensityProvider";
 import { ThemeProvider } from "@mobile/theme/ThemeProvider";
 import { useOtaUpdateOnLaunch } from "@mobile/updates/useOtaUpdateOnLaunch";
+import { LaunchReveal } from "@mobile/launch/LaunchReveal";
+import { shouldShowLaunchReveal } from "@mobile/launch/launchRevealModel";
+import { preventNativeSplashAutoHide } from "@mobile/launch/nativeSplash";
+import { isDesignMixOn } from "@mobile/design/designMix";
 import { LegalReacceptanceGate } from "@mobile/legal/LegalReacceptanceGate";
 import { ConsentAccountLinkBridge } from "@mobile/pdpa/ConsentAccountLinkBridge";
 import { PushNotificationBridge } from "@mobile/push/PushNotificationBridge";
@@ -61,8 +65,20 @@ import { PushSubscriptionChangeBridge } from "@mobile/push/PushSubscriptionChang
 // buffered instead of dropped (DeepLinkReplay replays it once the Stack mounts).
 subscribeEarlyDeepLinkCapture();
 
+// Launch screen option D (design mix "guideSplash"). Decided once, at module
+// scope: the native splash has to be held before the first render, or it hides
+// itself before the overlay that continues it has drawn.
+const launchRevealEnabled = shouldShowLaunchReveal({
+  alreadyShown: false,
+  designMixOn: isDesignMixOn("guideSplash"),
+  platform: Platform.OS,
+});
+if (launchRevealEnabled) preventNativeSplashAutoHide();
+let launchRevealDone = false;
+
 export function AppProviders({ children }: PropsWithChildren) {
   useOtaUpdateOnLaunch();
+  const [launchRevealOn] = useState(() => launchRevealEnabled && !launchRevealDone);
   const [fontsLoaded, fontError] = useFonts(gogoCashRuntimeFonts);
   useEffect(() => {
     // Design mix only (off in every release lane): DM Sans Light for its grey helper lines.
@@ -205,6 +221,13 @@ export function AppProviders({ children }: PropsWithChildren) {
       configured={Boolean(posthogConfig?.posthogKey)}
     >
       {appTree}
+      <LaunchReveal
+        enabled={launchRevealOn}
+        onDone={() => {
+          launchRevealDone = true;
+        }}
+        ready={appReady}
+      />
     </PostHogRoot>
   );
 }
