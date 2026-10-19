@@ -47,11 +47,15 @@ function makeQueryResult<T>(value: T) {
   return {
     lean: jest.fn().mockResolvedValue(value),
     limit: jest.fn().mockReturnThis(),
+    select: jest.fn().mockReturnThis(),
     sort: jest.fn().mockReturnThis(),
   };
 }
 
 function makeService() {
+  const offerModel = {
+    find: jest.fn().mockReturnValue(makeQueryResult([])),
+  };
   const merchantModel = {
     find: jest
       .fn()
@@ -122,7 +126,9 @@ function makeService() {
       userSettingsModel as any,
       involveService as any,
       analytics as any,
+      offerModel as any,
     ),
+    offerModel,
     activationEventModel,
     detectionEventModel,
     involveService,
@@ -239,6 +245,7 @@ describe('GototrackService matchMerchant — A3 dead-nudge gate', () => {
       } as any,
       { createAffiliate: jest.fn() } as any,
       { capture: jest.fn().mockResolvedValue(undefined) } as any,
+      { find: jest.fn().mockReturnValue(makeQueryResult([])) } as any,
     );
   }
 
@@ -314,6 +321,7 @@ describe('GototrackService matchMerchant — A4 matcher #972', () => {
       } as any,
       { createAffiliate: jest.fn() } as any,
       { capture: jest.fn().mockResolvedValue(undefined) } as any,
+      { find: jest.fn().mockReturnValue(makeQueryResult([])) } as any,
     );
   }
 
@@ -1109,6 +1117,7 @@ function buildServiceWithMerchant(merchant: Record<string, unknown> | null) {
     userSettingsModel as any,
     involveService as any,
     analytics as any,
+    { find: jest.fn().mockReturnValue(makeQueryResult([])) } as any,
   );
 
   return { service, involveService, merchantModel };
@@ -1963,6 +1972,143 @@ describe('GototrackService activate — Phase D aff_sub2 per-click linkage', () 
     );
     expect(new URL(second.deeplink).searchParams.get('aff_sub2')).toBe(
       second.activationEventId,
+    );
+  });
+});
+
+describe('GototrackService customer catalogue (every live brand, 2026-10-19)', () => {
+  const liveOffers = [
+    // Already mapped as Shopee (offer 101 on Involve): listed once, as the mapped row.
+    { offer_id: 101, offer_name: 'Shopee TH - CPS', source: 'involve' },
+    {
+      offer_id: 4942,
+      offer_name: 'Gother (TH) - CPS',
+      preview_url: 'https://www.gother.com',
+      commission_store: '4',
+    },
+    {
+      offer_id: 3579,
+      offer_name: 'AliExpress (Global) - CPS',
+      preview_url: 'https://aliexpress.com/',
+    },
+    // Same id as the mapped Lazada row but another network: a different offer.
+    { offer_id: 102, offer_name: 'Other Network Store', source: 'optimise' },
+    { offer_id: 0, offer_name: 'No id' },
+    { offer_id: 7, offer_name: '   ' },
+  ];
+
+  function serviceWithOffers(offers = liveOffers) {
+    const made = makeService();
+    made.offerModel.find.mockReturnValue(makeQueryResult(offers));
+    return made;
+  }
+
+  it('lists the mapped merchants first, then every live offer without a mapped row, alphabetically', async () => {
+    const { service } = serviceWithOffers();
+
+    const rows = await service.listCatalogMerchants('TH');
+
+    expect(rows.map((row) => row.merchant_name)).toEqual([
+      'Shopee',
+      'Lazada',
+      'AliExpress',
+      'Gother',
+      'Other Network Store',
+    ]);
+  });
+
+  it('lists each brand name once, even when a market carries two programmes for it', async () => {
+    const { service } = serviceWithOffers([
+      { offer_id: 4729, offer_name: 'Taobao (Non-deeplinkable) - CPS' },
+      { offer_id: 4028, offer_name: 'Taobao (Deeplinkable) - CPS' },
+      // A second programme for a brand that already has a mapped row.
+      { offer_id: 5030, offer_name: 'Shopee TH - CPS' },
+    ]);
+
+    const rows = await service.listCatalogMerchants('TH');
+
+    expect(rows.map((row) => row.merchant_id)).toEqual([
+      'merchant-shopee',
+      'merchant-lazada',
+      'offer-involve-4028',
+    ]);
+  });
+
+  it('gives offer-derived brands no Android packages, so the detector can never match them', async () => {
+    const { service } = serviceWithOffers();
+
+    const rows = await service.listCatalogMerchants('TH');
+    const gother = rows.find((row) => row.merchant_name === 'Gother');
+
+    expect(gother).toEqual({
+      merchant_id: 'offer-involve-4942',
+      merchant_name: 'Gother',
+      brand_slug: 'gother',
+      android_packages: [],
+      domains: ['gother.com'],
+      cashback_rate: '4%',
+      affiliate_network: 'involve',
+      supported_platforms: ['android', 'ios', 'web', 'line'],
+      enabled: true,
+    });
+    expect(
+      rows.find((row) => row.merchant_name === 'Shopee')?.android_packages,
+    ).toEqual(['com.shopee.th']);
+  });
+
+  it('reads offers with the customer catalogue live rule for the requested market', async () => {
+    const { service, offerModel } = serviceWithOffers();
+
+    await service.listCatalogMerchants('vn');
+
+    const [filter] = offerModel.find.mock.calls[0];
+    expect(filter).toMatchObject({
+      disabled: { $ne: true },
+      status: { $nin: ['pending_review', 'rejected'] },
+      partner_availability: { $ne: 'unavailable' },
+    });
+    expect(JSON.stringify(filter.$and)).toContain('VN');
+  });
+
+  it.each([undefined, '', 'Thailand!', '../x'])(
+    'given country %p > then the catalogue defaults to Thailand',
+    async (country) => {
+      const { service, offerModel } = serviceWithOffers();
+
+      await service.listCatalogMerchants(country);
+
+      expect(JSON.stringify(offerModel.find.mock.calls[0][0].$and)).toContain(
+        'TH',
+      );
+    },
+  );
+
+  it('never adds offer-derived brands to the rows detection and activation read', async () => {
+    const { service } = serviceWithOffers();
+
+    const detectionRows = await service.listMerchants();
+
+    expect(detectionRows.map((row: any) => row.merchant_id)).toEqual([
+      'merchant-shopee',
+      'merchant-lazada',
+    ]);
+  });
+
+  it('searches the whole catalogue, including offer-derived brands by name or domain', async () => {
+    const { service } = serviceWithOffers();
+
+    await expect(
+      service.searchPublicMerchants('gother', 'TH'),
+    ).resolves.toEqual([
+      expect.objectContaining({ merchant_id: 'offer-involve-4942' }),
+    ]);
+    await expect(
+      service.searchPublicMerchants('aliexpress.com', 'TH'),
+    ).resolves.toEqual([
+      expect.objectContaining({ merchant_name: 'AliExpress' }),
+    ]);
+    await expect(service.searchPublicMerchants('', 'TH')).resolves.toHaveLength(
+      5,
     );
   });
 });

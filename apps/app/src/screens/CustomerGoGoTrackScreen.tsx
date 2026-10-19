@@ -306,7 +306,9 @@ function StoreSafeCatalogContent({
   const status = loading
     ? "Loading the live merchant catalog."
     : merchants.length > 0
-      ? `${merchants.length} verified shopping apps are available for manual cashback.`
+      ? merchants.length === 1
+        ? "1 live brand is available for manual cashback."
+        : `${merchants.length} live brands are available for manual cashback.`
       : "The merchant catalog is temporarily unavailable. No store will be presented as tracked until it loads.";
 
   return (
@@ -314,8 +316,8 @@ function StoreSafeCatalogContent({
       <View style={styles.card}>
         <SectionHeader
           icon={StoreIcon}
-          subtitle="Provider-backed stores only. Unsupported partners stay hidden."
-          title="Supported shopping apps"
+          subtitle="Every live GoGoCash brand. Unsupported partners stay hidden."
+          title="Supported brands"
         />
         <Text style={styles.rowBody}>{tc(status)}</Text>
         <View style={styles.catalogGrid}>
@@ -558,11 +560,16 @@ function MerchantContent({
         ? "Live catalog marks this merchant as supported."
         : "Live catalog found this merchant, but tracking is disabled."
       : "Merchant is not in the live GoGoTrack catalog yet.";
+  // Every live brand is listed (2026-10-19), but only mapped ones carry Android
+  // packages; the rest start in GoGoLink even where detection is on.
+  const startWithGoLink = storeSafe || (merchant !== null && merchant.androidPackages.length === 0);
   const packageSummary = storeSafe
     ? "Automatic app detection is unavailable in this Play build. Start in GoGoLink before opening the supported store."
     : merchant?.androidPackages.length
       ? `Android packages: ${merchant.androidPackages.join(", ")}.`
-      : "Android package detection details are not available for this route yet.";
+      : merchant
+        ? "This store isn't detected automatically yet. Start in GoGoLink before you shop to earn cashback."
+        : "Android package detection details are not available for this route yet.";
   return (
     <>
       <View style={styles.card}>
@@ -583,7 +590,7 @@ function MerchantContent({
         />
         <InfoRow
           body={
-            storeSafe
+            startWithGoLink
               ? "GoGoLink creates the attributable link before the shopping app opens."
               : "Cashback evidence stays on-device until activation is confirmed."
           }
@@ -594,8 +601,8 @@ function MerchantContent({
       <View style={styles.actionGrid}>
         <PrimaryLink href="/gototrack" label="GoGoTrack overview" />
         <SecondaryLink
-          href={storeSafe ? "/golink" : "/gototrack/settings"}
-          label={storeSafe ? "Start with GoGoLink" : "Tracking settings"}
+          href={startWithGoLink ? "/golink" : "/gototrack/settings"}
+          label={startWithGoLink ? "Start with GoGoLink" : "Tracking settings"}
         />
       </View>
     </>

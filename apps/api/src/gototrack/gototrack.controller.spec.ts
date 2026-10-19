@@ -110,13 +110,13 @@ describe('GototrackController > merchants route guards', () => {
 
   it('given the merchants list handler > returns the projected shape', async () => {
     const service = {
-      listPublicMerchants: jest.fn(() =>
+      listCatalogMerchants: jest.fn(() =>
         Promise.resolve([{ merchant_id: 'x' }]),
       ),
     };
     const controller = new GototrackController(service as never);
-    await controller.getMerchants();
-    expect(service.listPublicMerchants).toHaveBeenCalled();
+    await controller.getMerchants('VN');
+    expect(service.listCatalogMerchants).toHaveBeenCalledWith('VN');
   });
 
   it('given the merchants search handler > returns the projected shape', async () => {
@@ -124,7 +124,7 @@ describe('GototrackController > merchants route guards', () => {
       searchPublicMerchants: jest.fn(() => Promise.resolve([])),
     };
     const controller = new GototrackController(service as never);
-    await controller.searchMerchants('shopee');
-    expect(service.searchPublicMerchants).toHaveBeenCalledWith('shopee');
+    await controller.searchMerchants('shopee', 'TH');
+    expect(service.searchPublicMerchants).toHaveBeenCalledWith('shopee', 'TH');
   });
 });

@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 
 import { getMobileEnv } from "@mobile/config/env";
+import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
 
 import {
   resolveGoGoTrackMerchantsOverrideQueryKey,
@@ -20,7 +21,7 @@ export type GoGoTrackMerchant = {
 };
 
 type MerchantApi = {
-  getMerchants(): Promise<unknown>;
+  getMerchants(country?: string): Promise<unknown>;
 };
 
 type MerchantResult = {
@@ -141,6 +142,8 @@ export function useGoGoTrackMerchants(
   enabled = true,
 ): MerchantResult {
   const env = useMemo(() => getMobileEnv(), []);
+  // The catalogue lists every live brand in the member's market (2026-10-19).
+  const catalogCountry = useCatalogCountry();
   const defaultApi = useGoGoTrackApi(enabled && apiOverride === undefined);
   const api = enabled
     ? apiOverride === undefined
@@ -155,15 +158,15 @@ export function useGoGoTrackMerchants(
     if (apiOverride !== undefined) {
       return resolveGoGoTrackMerchantsOverrideQueryKey(api);
     }
-    return resolveGoGoTrackMerchantsQueryKey(env.apiUrl ?? "");
-  }, [api, apiOverride, env.apiUrl]);
+    return resolveGoGoTrackMerchantsQueryKey(env.apiUrl ?? "", catalogCountry);
+  }, [api, apiOverride, catalogCountry, env.apiUrl]);
 
   const query = useQuery({
     queryKey,
     enabled: Boolean(api),
     queryFn: async () => {
       try {
-        const data = await api!.getMerchants();
+        const data = await api!.getMerchants(catalogCountry);
         return mapGoGoTrackMerchants(data);
       } catch {
         return [];

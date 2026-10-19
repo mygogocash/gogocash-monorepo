@@ -84,6 +84,7 @@ import { FeaturedSearchTerm } from 'src/admin/search/schemas/featured-term.schem
 import { SearchBoostRule } from 'src/admin/search/schemas/boost-rule.schema';
 import { SearchBlacklist } from 'src/admin/search/schemas/blacklist.schema';
 import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
+import { customerLiveOfferClauses } from './customer-live-offer-filter';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import {
   countriesToIso2Tokens,
@@ -968,11 +969,7 @@ export class OfferService implements OnApplicationBootstrap {
       filter.$and.push(countryClause);
     }
     if (!admin) {
-      filter.disabled = { $ne: true };
-      // Hide pending/rejected offers from the customer app. Legacy Involve docs
-      // default to `status: 'approved'` via the Offer schema, so they remain visible.
-      filter.status = { $nin: ['pending_review', 'rejected'] };
-      filter.partner_availability = { $ne: 'unavailable' };
+      Object.assign(filter, customerLiveOfferClauses());
     } else {
       if (adminFilters.status) {
         filter.status = adminFilters.status;

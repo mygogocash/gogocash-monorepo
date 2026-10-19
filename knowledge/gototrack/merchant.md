@@ -33,6 +33,27 @@ Seeding must upsert `gogosense_merchants` with a `brand_id`. Writing to
 | `brand_id` | Links the merchant to its brand record. |
 | `packageName` | Android package, e.g. `com.shopee.th`. |
 
+## Customer catalogue: every live brand (2026-10-19)
+
+`GET /gototrack/merchants?country=XX` (and `/merchants/search`) lists:
+
+1. every **enabled, mapped** row from `gogosense_merchants` (detection-ready:
+   verified Android packages and an Involve-proven offer), then
+2. every **live offer** in that market with no mapped row, alphabetically and
+   one entry per brand name. "Live" is the customer catalogue's own rule
+   (`src/offer/customer-live-offer-filter.ts`, shared with
+   `OfferService.findAll`); the market defaults to `TH`.
+
+Offer-derived entries (`merchant_id` `offer-<source>-<offer_id>`) carry **no
+Android packages**: the native detector cannot match them, and they never enter
+`listMerchants`, which detect and activate read. Members start them in
+GoGoLink, which attributes any live offer by store URL. In the Play build
+(catalog mode) every brand starts in GoGoLink anyway. In internal builds the
+merchant page sends packageless brands to GoGoLink instead of tracking settings.
+
+Automatic detection for a brand still needs a seeded, mapped row (verified
+package, Involve-proven offer); see `seeds/default-gototrack-merchants.ts`.
+
 ## Source
 
 `AGENTS.md` → Learned Workspace Facts (GoGoTrack section).

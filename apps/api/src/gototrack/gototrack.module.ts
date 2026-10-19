@@ -4,6 +4,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { AnalyticsModule } from 'src/analytics/analytics.module';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { InvolveModule } from 'src/involve/involve.module';
+import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { GototrackAgentController } from './gototrack-agent.controller';
 import { GototrackAgentService } from './gototrack-agent.service';
@@ -36,6 +37,8 @@ import {
     InvolveModule,
     MongooseModule.forFeature([
       { name: User.name, schema: UserSchema },
+      // The customer catalogue lists every live offer (listCatalogMerchants).
+      { name: Offer.name, schema: OfferSchema },
       { name: GototrackMerchant.name, schema: GototrackMerchantSchema },
       {
         name: GototrackDetectionEvent.name,

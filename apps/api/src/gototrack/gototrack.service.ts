@@ -21,7 +21,15 @@ import { ActivationRequestDto } from './dto/activation-request.dto';
 import { DetectionRequestDto } from './dto/detection-request.dto';
 import { GototrackSettingsDto } from './dto/gototrack-settings.dto';
 import { assertGototrackEnabled, isGototrackEnabled } from './gototrack-gate';
-import { PublicMerchant, toPublicMerchant } from './public-merchant';
+import { Offer } from 'src/offer/schemas/offer.schema';
+import { customerLiveOfferFilter } from 'src/offer/customer-live-offer-filter';
+import {
+  LiveCatalogOffer,
+  PublicMerchant,
+  catalogOfferKey,
+  toOfferCatalogMerchant,
+  toPublicMerchant,
+} from './public-merchant';
 import {
   GototrackActivationEvent,
   GototrackActivationEventDocument,
@@ -44,6 +52,12 @@ import {
   GototrackUserSettings,
   GototrackUserSettingsDocument,
 } from './schemas/gototrack-user-settings.schema';
+
+/** ISO-2 market for the GoGoTrack catalogue; Thailand when absent or malformed. */
+function normalizeCatalogCountry(country: string | undefined): string {
+  const value = country?.trim() ?? '';
+  return /^[A-Za-z]{2}$/.test(value) ? value.toUpperCase() : 'TH';
+}
 
 export type LeanMerchant = {
   merchant_id: string;
@@ -266,6 +280,8 @@ export class GototrackService {
     private readonly userSettingsModel: Model<GototrackUserSettingsDocument>,
     private readonly involveService: InvolveService,
     private readonly analytics: AnalyticsService,
+    @InjectModel(Offer.name)
+    private readonly offerModel: Model<Offer>,
   ) {}
 
   async listMerchants() {
@@ -294,16 +310,83 @@ export class GototrackService {
     );
   }
 
-  /** Controller-facing list. `listMerchants` stays unprojected because
-   * `matchMerchant` and the agent service need the internal ids. */
-  async listPublicMerchants(): Promise<PublicMerchant[]> {
-    const merchants = (await this.listMerchants()) as LeanMerchant[];
-    return merchants.map(toPublicMerchant);
+  /**
+   * The customer catalogue: every mapped merchant (detection-ready), then
+   * every live offer that has no mapped row, alphabetically (owner,
+   * 2026-10-19: GoGoTrack covers every live brand). Offer-derived entries carry
+   * no Android packages and stay out of `listMerchants`, so detection and
+   * activation still only ever see mapped, Involve-verified rows.
+   */
+  async listCatalogMerchants(country?: string): Promise<PublicMerchant[]> {
+    // Loosely typed like OfferService.findAll's filter: Mongoose 9's strict
+    // query typing does not accept a filter built outside the call.
+    const liveFilter: any = customerLiveOfferFilter(
+      normalizeCatalogCountry(country),
+    );
+    const [merchants, offers] = await Promise.all([
+      this.listMerchants() as Promise<LeanMerchant[]>,
+      this.offerModel
+        .find(liveFilter)
+        .select(
+          'offer_id offer_name offer_name_display source preview_url commission_store commissions',
+        )
+        .lean() as Promise<LiveCatalogOffer[]>,
+    ]);
+    const mapped = new Set(
+      merchants
+        .filter((merchant) => Number(merchant.offer_id) > 0)
+        .map((merchant) =>
+          catalogOfferKey(merchant.affiliate_network, merchant.offer_id),
+        ),
+    );
+    // One entry per brand name: a market can carry two programmes for one
+    // store (Taobao's deeplinkable and non-deeplinkable offers; Expedia MY
+    // listed in TH). GoGoLink attributes by store URL, so either one works.
+    const listedNames = new Set(
+      merchants.map((merchant) => merchant.merchant_name.trim().toLowerCase()),
+    );
+    const fromOffers = offers
+      .filter(
+        (offer) => !mapped.has(catalogOfferKey(offer.source, offer.offer_id)),
+      )
+      .map(toOfferCatalogMerchant)
+      .filter((merchant): merchant is PublicMerchant => merchant !== null)
+      .sort(
+        (a, b) =>
+          (a.merchant_name ?? '').localeCompare(b.merchant_name ?? '') ||
+          (a.merchant_id ?? '').localeCompare(b.merchant_id ?? ''),
+      )
+      .filter((merchant) => {
+        const name = (merchant.merchant_name ?? '').trim().toLowerCase();
+        if (listedNames.has(name)) return false;
+        listedNames.add(name);
+        return true;
+      });
+    return [...merchants.map(toPublicMerchant), ...fromOffers];
   }
 
-  async searchPublicMerchants(query?: string): Promise<PublicMerchant[]> {
-    const merchants = await this.searchMerchants(query);
-    return merchants.map(toPublicMerchant);
+  async searchPublicMerchants(
+    query?: string,
+    country?: string,
+  ): Promise<PublicMerchant[]> {
+    const merchants = await this.listCatalogMerchants(country);
+    const normalizedQuery = normalizeMerchantHint(query);
+    if (!normalizedQuery) {
+      return merchants;
+    }
+    return merchants.filter((merchant) =>
+      [
+        merchant.merchant_name,
+        merchant.brand_slug,
+        merchant.merchant_id,
+        ...(merchant.domains || []),
+        ...(merchant.android_packages || []),
+      ]
+        .filter(Boolean)
+        .some((candidate) =>
+          String(candidate).toLowerCase().includes(normalizedQuery),
+        ),
+    );
   }
 
   async matchMerchant(

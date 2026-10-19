@@ -1,8 +1,14 @@
 import { createElement, type ReactNode } from "react";
 import { renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useGoGoTrackMerchants } from "@mobile/gototrack/useGoGoTrackMerchants";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// The catalogue is per market (every live brand there, 2026-10-19).
+vi.mock("@mobile/i18n/useCatalogCountry", () => ({
+  useCatalogCountry: () => "TH",
+}));
+
+const { useGoGoTrackMerchants } = await import("@mobile/gototrack/useGoGoTrackMerchants");
 
 describe("useGoGoTrackMerchants (render)", () => {
   let queryClient: QueryClient;
@@ -29,6 +35,7 @@ describe("useGoGoTrackMerchants (render)", () => {
 
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(api.getMerchants).toHaveBeenCalledTimes(1);
+    expect(api.getMerchants).toHaveBeenCalledWith("TH");
     expect(result.current.merchant).toMatchObject({
       androidPackages: ["com.grocery.galaxy"],
       id: "merchant-grocery-galaxy",

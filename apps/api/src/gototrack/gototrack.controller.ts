@@ -45,16 +45,19 @@ export class GototrackController {
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Get('merchants')
-  getMerchants() {
-    return this.gototrackService.listPublicMerchants();
+  getMerchants(@Query('country') country?: string) {
+    return this.gototrackService.listCatalogMerchants(country);
   }
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Get('merchants/search')
-  searchMerchants(@Query('q') query?: string) {
-    return this.gototrackService.searchPublicMerchants(query);
+  searchMerchants(
+    @Query('q') query?: string,
+    @Query('country') country?: string,
+  ) {
+    return this.gototrackService.searchPublicMerchants(query, country);
   }
 
   // Authentication runs first so unauthenticated traffic never consumes the

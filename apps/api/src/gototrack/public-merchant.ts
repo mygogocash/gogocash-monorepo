@@ -1,3 +1,6 @@
+import { slugifyBrandName } from 'src/brand/brand-slug';
+import { resolveCustomerOfferName } from 'src/offer/offer-display-name';
+import { resolveOfferCashbackLabel } from 'src/offer/top-brand.contract';
 import type { LeanMerchant } from './gototrack.service';
 
 export interface PublicMerchant {
@@ -37,4 +40,66 @@ export function toPublicMerchant(merchant: LeanMerchant): PublicMerchant {
     supported_platforms: merchant.supported_platforms,
     enabled: merchant.enabled,
   };
+}
+
+/** The fields of a live offer the GoGoTrack catalogue reads. */
+export type LiveCatalogOffer = {
+  offer_id?: number;
+  offer_name?: string;
+  offer_name_display?: string;
+  source?: string;
+  preview_url?: string;
+  commission_store?: unknown;
+  commissions?: unknown;
+};
+
+const CATALOG_PLATFORMS = ['android', 'ios', 'web', 'line'];
+
+/** One key per (network, offer): offer_id is only unique within a network. */
+export function catalogOfferKey(
+  source: string | undefined,
+  offerId: unknown,
+): string {
+  return `${source || 'involve'}:${String(offerId)}`;
+}
+
+/**
+ * A live catalogue offer with no mapped GoGoTrack merchant row (owner,
+ * 2026-10-19: GoGoTrack lists every live brand). It carries no Android
+ * packages, so the native detector never matches it, and detect/activate never
+ * see it (`listMerchants` reads only the mapped rows). Members start these
+ * brands with GoGoLink, which tracks any live offer. `null` when the offer has
+ * no usable name or id.
+ */
+export function toOfferCatalogMerchant(
+  offer: LiveCatalogOffer,
+): PublicMerchant | null {
+  const name = resolveCustomerOfferName({
+    offer_name_display: offer.offer_name_display,
+    offer_name: offer.offer_name,
+  });
+  const offerId = Number(offer.offer_id);
+  if (!name || !Number.isFinite(offerId) || offerId <= 0) return null;
+  const source = offer.source || 'involve';
+  const domain = storeDomain(offer.preview_url);
+  return {
+    merchant_id: `offer-${source}-${offerId}`,
+    merchant_name: name,
+    brand_slug: slugifyBrandName(name),
+    android_packages: [],
+    domains: domain ? [domain] : [],
+    cashback_rate: resolveOfferCashbackLabel(offer) || undefined,
+    affiliate_network: source,
+    supported_platforms: [...CATALOG_PLATFORMS],
+    enabled: true,
+  };
+}
+
+function storeDomain(url: unknown): string | null {
+  if (typeof url !== 'string' || !url.trim()) return null;
+  try {
+    return new URL(url).hostname.replace(/^www\./i, '').toLowerCase() || null;
+  } catch {
+    return null;
+  }
 }

@@ -143,8 +143,10 @@ export function createGoGoTrackApi(
   }
 
   return {
-    getMerchants() {
-      return get("/gototrack/merchants");
+    /** Every live brand in the member's market (mapped merchants first). */
+    getMerchants(country?: string) {
+      const params = country ? `?country=${encodeURIComponent(country)}` : "";
+      return get(`/gototrack/merchants${params}`);
     },
     searchMerchants(query?: string) {
       const params =

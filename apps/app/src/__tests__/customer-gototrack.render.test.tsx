@@ -136,7 +136,7 @@ describe("CustomerGoGoTrackScreen (render)", () => {
 
     expect(
       screen.getByText(
-        "2 verified shopping apps are available for manual cashback.",
+        "2 live brands are available for manual cashback.",
       ),
     ).toBeTruthy();
     expect(screen.getByText("Shopee")).toBeTruthy();
@@ -146,6 +146,56 @@ describe("CustomerGoGoTrackScreen (render)", () => {
     expect(screen.getByText("Start cashback with GoGoLink")).toBeTruthy();
     expect(screen.queryByText("Open Usage Access settings")).toBeNull();
     expect(screen.queryByText("Enable all GoGoTrack permissions")).toBeNull();
+  });
+});
+
+describe("CustomerGoGoTrackScreen every live brand (2026-10-19)", () => {
+  it("given detection on and a brand with no Android package > then the merchant page starts it in GoGoLink", () => {
+    const merchants = mapGoGoTrackMerchants([
+      {
+        merchant_id: "offer-involve-4942",
+        merchant_name: "Gother",
+        android_packages: [],
+        domains: ["gother.com"],
+        enabled: true,
+      },
+    ]);
+
+    renderGoGoTrackScreen({
+      capabilityOverride: "automatic",
+      merchantCatalogOverride: merchants,
+      merchantId: "offer-involve-4942",
+      mode: "merchant",
+    });
+
+    expect(
+      screen.getByText(
+        "This store isn't detected automatically yet. Start in GoGoLink before you shop to earn cashback.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText("Start with GoGoLink")).toBeTruthy();
+    expect(screen.queryByText("Tracking settings")).toBeNull();
+  });
+
+  it("given detection on and a mapped brand > then the merchant page keeps tracking settings", () => {
+    const merchants = mapGoGoTrackMerchants([
+      {
+        merchant_id: "merchant-shopee",
+        merchant_name: "Shopee",
+        android_packages: ["com.shopee.th"],
+        enabled: true,
+      },
+    ]);
+
+    renderGoGoTrackScreen({
+      capabilityOverride: "automatic",
+      merchantCatalogOverride: merchants,
+      merchantId: "merchant-shopee",
+      mode: "merchant",
+    });
+
+    expect(screen.getByText("Android packages: com.shopee.th.")).toBeTruthy();
+    expect(screen.getByText("Tracking settings")).toBeTruthy();
   });
 });
 
