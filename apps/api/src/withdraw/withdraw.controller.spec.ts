@@ -1,3 +1,5 @@
+import { ROUTE_ARGS_METADATA } from '@nestjs/common/constants';
+import { RouteParamtypes } from '@nestjs/common/enums/route-paramtypes.enum';
 import 'reflect-metadata';
 import {
   ExecutionContext,
@@ -688,6 +690,18 @@ describe('WithdrawController', () => {
   });
 
   describe('findAll', () => {
+    it('findAll > reads page, limit and search from the query string, not from (absent) route params', () => {
+      const args = Reflect.getMetadata(
+        ROUTE_ARGS_METADATA,
+        WithdrawController,
+        'findAll',
+      ) as Record<string, unknown>;
+      const kinds = Object.keys(args).map((key) => Number(key.split(':')[0]));
+
+      expect(kinds).toContain(RouteParamtypes.QUERY);
+      expect(kinds).not.toContain(RouteParamtypes.PARAM);
+    });
+
     it('findAll > given query params and authed user > then service.findAll is called with (params, callerSub)', async () => {
       const params: GetWithdrawTransactionsDTO = { page: 2, limit: 10 };
 

@@ -71,6 +71,7 @@ import {
   resolveManualPayoutChain,
 } from './manual-stablecoin-registry';
 import { canonicalConversionStatus } from 'src/common/conversion-status';
+import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { isBoundedAdminMoneyAmount } from 'src/common/admin-money-amount';
 import {
   AWAITING_PAYOUT_DETAILS,
@@ -5596,18 +5597,24 @@ export class WithdrawService {
     if (!user) {
       throw new UnauthorizedException({ message: 'User not found' });
     }
-    const page = Number(params.page) || 1;
-    const limit = Number(params.limit) || 10;
+    const page = Math.max(1, Math.trunc(Number(params.page)) || 1);
+    // Capped here as well as in the DTO.
+    const limit = Math.min(
+      50,
+      Math.max(1, Math.trunc(Number(params.limit)) || 10),
+    );
     const skip = (page - 1) * limit;
 
     const query: any = { user_id: new Types.ObjectId(user._id) };
 
     if (params.search) {
+      // Matched literally: the search box is text, not a regular expression.
+      const search = escapeRegexLiteral(params.search);
       query.$or = [
-        { address: { $regex: params.search, $options: 'i' } },
-        { account_name: { $regex: params.search, $options: 'i' } },
-        { bank_name: { $regex: params.search, $options: 'i' } },
-        { account_number: { $regex: params.search, $options: 'i' } },
+        { address: { $regex: search, $options: 'i' } },
+        { account_name: { $regex: search, $options: 'i' } },
+        { bank_name: { $regex: search, $options: 'i' } },
+        { account_number: { $regex: search, $options: 'i' } },
       ];
     }
 

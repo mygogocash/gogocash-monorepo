@@ -7,6 +7,7 @@ import {
   Body,
   Patch,
   Param,
+  Query,
   Delete,
   Headers,
   UseGuards,
@@ -447,7 +448,10 @@ export class WithdrawController {
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth()
   @Get()
-  findAll(@Param() params: GetWithdrawTransactionsDTO, @Req() req: Request) {
+  // @Query, not @Param: the route has no path params, so validating the empty
+  // params object against a DTO with required page/limit rejected every call
+  // (the support chat's withdrawal picker always failed).
+  findAll(@Query() params: GetWithdrawTransactionsDTO, @Req() req: Request) {
     const user = req['user'] as any;
     const id = user?.sub;
     return this.withdrawService.findAll(params, id);

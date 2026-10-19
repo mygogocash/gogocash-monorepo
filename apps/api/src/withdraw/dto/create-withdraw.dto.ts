@@ -333,19 +333,27 @@ export class GETSignDTO {
 }
 
 export class GetWithdrawTransactionsDTO {
-  @ApiProperty()
+  // Optional: the app's support picker calls GET /withdraw with no params, and
+  // WithdrawService.findAll defaults page 1, limit 10.
+  @ApiProperty({ required: false })
+  @IsOptional()
   @Type(() => Number)
-  @IsNumber()
-  page: number;
+  @IsInt()
+  @Min(1)
+  page?: number;
 
-  @ApiProperty()
+  @ApiProperty({ required: false, maximum: 50 })
+  @IsOptional()
   @Type(() => Number)
-  @IsNumber()
-  limit: number;
+  @IsInt()
+  @Min(1)
+  @Max(50)
+  limit?: number;
 
   @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   search?: string;
 }
 

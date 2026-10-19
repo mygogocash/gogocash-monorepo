@@ -417,6 +417,27 @@ describe('WithdrawService', () => {
     expect(mocks.service).toBeDefined();
   });
 
+  it('findAll > given a search with regex characters > then it matches them literally and caps the page size', async () => {
+    const userId = new Types.ObjectId();
+    mocks.userModel.findOne.mockResolvedValue({ _id: userId });
+    const chain: Record<string, jest.Mock> = {};
+    for (const method of ['skip', 'limit', 'sort']) {
+      chain[method] = jest.fn().mockReturnValue(chain);
+    }
+    chain.lean = jest.fn().mockResolvedValue([]);
+    mocks.withdrawModel.find.mockReturnValue(chain);
+    mocks.withdrawModel.countDocuments.mockResolvedValue(0);
+
+    await mocks.service.findAll(
+      { page: 1, limit: 500, search: 'a.*(' },
+      userId.toHexString(),
+    );
+
+    const filter = mocks.withdrawModel.find.mock.calls[0][0];
+    expect(filter.$or[0].address.$regex).toBe('a\\.\\*\\(');
+    expect(chain.limit).toHaveBeenCalledWith(50);
+  });
+
   it('previewWithdrawFee > given unsupported THB precision > then rejects before producing a quote', async () => {
     await expect(
       mocks.service.previewWithdrawFee(
