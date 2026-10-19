@@ -178,22 +178,33 @@ describe("backendIntegrationScope", () => {
     ).toEqual(["facebook", "google", "line", "telegram", "wallet"]);
   });
 
-  it("resolveAuthSocialProviders > fixtures > keeps Connect Wallet for parity UI", () => {
+  // Owner, 2026-10-19: X, Microsoft and Connect Wallet are hidden in demo and
+  // fixtures builds too, so they match what members see. Real (backend)
+  // builds already hid them.
+  it("resolveAuthSocialProviders > fixtures > hides X, Microsoft and Connect Wallet", () => {
     expect(
       resolveAuthSocialProviders(webAuthPage.socialProviders, "fixtures").map(
         (p) => p.id,
       ),
+    ).toEqual(["facebook", "google", "line", "telegram", "apple"]);
+  });
+
+  it("resolveAuthSocialProviders > fixtures + MiniPay runtime > keeps Connect Wallet", () => {
+    expect(
+      resolveAuthSocialProviders(webAuthPage.socialProviders, "fixtures", {
+        minipayRuntime: true,
+      }).map((p) => p.id),
     ).toContain("wallet");
   });
 
-  it("resolveAuthSocialProviders > native fixtures > keeps the full parity provider set", () => {
+  it("resolveAuthSocialProviders > native fixtures > keeps every launched provider", () => {
     expect(
       resolveAuthSocialProviders(webAuthPage.socialProviders, "fixtures", {
         nativeFacebookEnabled: false,
         nativeGoogleEnabled: false,
         platform: "android",
-      }),
-    ).toEqual(webAuthPage.socialProviders);
+      }).map((p) => p.id),
+    ).toEqual(["facebook", "google", "line", "telegram", "apple"]);
   });
 
   /*
@@ -334,14 +345,14 @@ describe("backendIntegrationScope", () => {
     });
 
     // Fixtures mode is the design-parity surface and must stay untouched by a
-    // production matrix: it returns the full registry regardless.
+    // production matrix: it returns every launched provider regardless.
     it("ignores the matrix entirely in fixtures mode", () => {
       expect(
         resolveAuthSocialProviders(webAuthPage.socialProviders, "fixtures", {
           platform: "web",
           remoteAvailability: { google: false, line: false },
-        }),
-      ).toEqual(webAuthPage.socialProviders);
+        }).map((p) => p.id),
+      ).toEqual(["facebook", "google", "line", "telegram", "apple"]);
     });
   });
 

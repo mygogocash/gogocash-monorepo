@@ -32,13 +32,18 @@ export function isWeb3ExcludedFromMobileBackend(
 // Providers hidden from the real (backend) app. apple/x/microsoft are disabled
 // for launch (founder, 2026-07-12). Telegram + Facebook were RE-ENABLED
 // 2026-07-22. Wallet stays hidden unless MiniPay runtime (founder #951).
-// Fixtures mode keeps the full parity list.
+// Fixtures mode keeps the rest of the list, minus UNLAUNCHED_PROVIDER_IDS below.
 const BACKEND_HIDDEN_PROVIDER_IDS = new Set([
   "wallet",
   "apple",
   "x",
   "microsoft",
 ]);
+
+// Not launched yet, so hidden from demo and fixtures builds as well (owner,
+// 2026-10-19): those builds now show members' sign-in options rather than the
+// full design list. Connect Wallet still shows inside MiniPay.
+const UNLAUNCHED_PROVIDER_IDS = new Set(["x", "microsoft", "wallet"]);
 
 /**
  * Apply the admin matrix as a NARROWING filter and nothing else.
@@ -91,7 +96,11 @@ export function resolveAuthSocialProviders<T extends { id: string }>(
   },
 ): readonly T[] {
   if (!isWeb3ExcludedFromMobileBackend(source)) {
-    return providers;
+    return providers.filter(
+      (provider) =>
+        !UNLAUNCHED_PROVIDER_IDS.has(provider.id) ||
+        (provider.id === "wallet" && options?.minipayRuntime === true),
+    );
   }
 
   const hidden = new Set(BACKEND_HIDDEN_PROVIDER_IDS);
