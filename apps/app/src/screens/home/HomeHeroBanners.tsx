@@ -9,6 +9,7 @@ import { useCustomerAccountResource } from "@mobile/account/customerAccountResou
 import { CarouselDots } from "@mobile/components/CarouselDots";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { prefetchRemoteImages } from "@mobile/lib/prefetchRemoteImages";
+import { useScreenFocused } from "@mobile/navigation/useScreenFocused";
 import { motion } from "@mobile/theme/motion";
 import { webHomeHeroBanners } from "@mobile/design/webDesignParity";
 import { HeroBannerImage } from "./HeroBannerImage";
@@ -37,17 +38,22 @@ export function HomeHeroBanners({
     fixtureData: webHomeHeroBanners,
     resourceId: "homeBanner",
   });
-  const heroBanners = resolveHomeHeroBanners(
-    heroBannerResource.source,
-    heroBannerResource.data,
-    webHomeHeroBanners,
+  // Memoized: the 5 s auto-advance re-renders this component, and fresh arrays
+  // here re-ran the prefetch below (every banner image, every rotation) and
+  // rebuilt the looped slides each time.
+  const heroBanners = useMemo(
+    () => resolveHomeHeroBanners(heroBannerResource.source, heroBannerResource.data, webHomeHeroBanners),
+    [heroBannerResource.source, heroBannerResource.data],
   );
-  const mainBanners = part === "side"
-    ? []
-    : heroBanners.filter((banner) => banner.placement === "main");
-  const sideBanners = part === "main"
-    ? []
-    : heroBanners.filter((banner) => banner.placement === "side");
+  const mainBanners = useMemo(
+    () => (part === "side" ? [] : heroBanners.filter((banner) => banner.placement === "main")),
+    [heroBanners, part],
+  );
+  const sideBanners = useMemo(
+    () => (part === "main" ? [] : heroBanners.filter((banner) => banner.placement === "side")),
+    [heroBanners, part],
+  );
+  const screenFocused = useScreenFocused();
   const loopedMainBanners = useMemo(
     () => buildLoopedHeroBannerSlides(mainBanners),
     [mainBanners],
@@ -63,9 +69,10 @@ export function HomeHeroBanners({
   const heroInteractingRef = useRef(false);
   const heroCarouselReadyRef = useRef(false);
 
+  const heroImageKey = heroBanners.map((banner) => banner.imageUri).join("\n");
   useEffect(() => {
-    prefetchRemoteImages(heroBanners.map((banner) => banner.imageUri));
-  }, [heroBanners]);
+    if (heroImageKey) prefetchRemoteImages(heroImageKey.split("\n"));
+  }, [heroImageKey]);
 
   useEffect(() => {
     heroCarouselReadyRef.current = false;
@@ -85,9 +92,10 @@ export function HomeHeroBanners({
   }, [heroBannerWidth, heroCarouselStartIndex, heroDotScrollX, heroScrollX, mainBanners.length]);
 
   // Premium auto-advance: cycle the main hero banners on a gentle interval, but stay out of the way —
-  // pause while the user is actively dragging, and disable entirely under reduce-motion.
+  // pause while the user is actively dragging, while Home is not the focused tab (tab screens stay
+  // mounted), and disable entirely under reduce-motion.
   useEffect(() => {
-    if (reducedMotion || mainBanners.length <= 1 || heroBannerWidth <= 0) {
+    if (!screenFocused || reducedMotion || mainBanners.length <= 1 || heroBannerWidth <= 0) {
       return;
     }
     const intervalId = setInterval(() => {
@@ -107,7 +115,7 @@ export function HomeHeroBanners({
       });
     }, 5000);
     return () => clearInterval(intervalId);
-  }, [heroBannerWidth, mainBanners.length, reducedMotion]);
+  }, [heroBannerWidth, mainBanners.length, reducedMotion, screenFocused]);
 
   const syncHeroBannerScrollState = (contentOffsetX: number) => {
     if (mainBanners.length <= 1 || heroBannerWidth <= 0) {

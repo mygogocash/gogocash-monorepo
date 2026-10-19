@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 
 import { type OfferListResponse } from "@mobile/api/catalogTypes";
@@ -10,6 +10,7 @@ import {
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import { useMobileSessionHydrated } from "@mobile/auth/useMobileSessionHydrated";
 import { getMobileEnv } from "@mobile/config/env";
+import { SEARCH_DEBOUNCE_MS, useDebouncedValue } from "@mobile/hooks/useDebouncedValue";
 import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
 
 export type OfferSearchMatch = {
@@ -38,8 +39,12 @@ export function useOfferSearch(query: string): OfferSearchResult {
   const catalogCountry = useCatalogCountry();
   const sessionHydrated = useMobileSessionHydrated();
   const trimmed = query.trim();
+  // One request per pause in typing, not per keystroke; clearing the field
+  // takes effect at once.
+  const debounced = useDebouncedValue(trimmed, SEARCH_DEBOUNCE_MS);
+  const term = trimmed.length === 0 ? "" : debounced;
   const shouldSearch =
-    env.accountDataSource === "backend" && sessionHydrated && trimmed.length > 0;
+    env.accountDataSource === "backend" && sessionHydrated && term.length > 0;
 
   const searchQuery = useQuery<OfferListResponse, Error>({
     enabled: shouldSearch,
@@ -49,10 +54,12 @@ export function useOfferSearch(query: string): OfferSearchResult {
         throw new Error("No mobile session store is available.");
       }
       return client.get<OfferListResponse>(
-        buildOfferSearchPath({ limit: 20, page: 1, query: trimmed, regionCode: catalogCountry }),
+        buildOfferSearchPath({ limit: 20, page: 1, query: term, regionCode: catalogCountry }),
       );
     },
-    queryKey: ["offer-search", trimmed, env.apiUrl, catalogCountry],
+    // The last results stay up while the next term loads, instead of a spinner per pause.
+    placeholderData: keepPreviousData,
+    queryKey: ["offer-search", term, env.apiUrl, catalogCountry],
     /*
      * 2026-09-03 — was `retry: false`, which made ONE transient failure
      * terminal for that query string: react-query caches the error against the

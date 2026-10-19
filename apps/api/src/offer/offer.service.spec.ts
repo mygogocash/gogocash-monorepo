@@ -2558,9 +2558,11 @@ describe('OfferService', () => {
       const userId = new Types.ObjectId();
       userModel.findOne.mockResolvedValue({ _id: userId });
       deeplinkModel.find.mockReturnValue(
-        makeQuery([{ offer_id: 'off-1', user_id: userId }]),
+        makeQuery([{ offer_id: 7, user_id: userId }]),
       );
-      offerModel.findOne.mockResolvedValue({ offer_name: 'Shopee' });
+      offerModel.find.mockReturnValue(
+        makeQuery([{ offer_id: 7, offer_name: 'Shopee', source: 'involve' }]),
+      );
 
       const result = await service.findMyOffer(userId.toHexString(), {
         page: 1,
@@ -2568,9 +2570,93 @@ describe('OfferService', () => {
       });
 
       expect(result).toEqual([
-        { offer_id: 'off-1', user_id: userId, offer_name: 'Shopee' },
+        { offer_id: 7, user_id: userId, offer_name: 'Shopee' },
       ]);
     });
+
+    it('findMyOffer > given many links > then one offer query serves the page, not one per link', async () => {
+      const userId = new Types.ObjectId();
+      userModel.findOne.mockResolvedValue({ _id: userId });
+      deeplinkModel.find.mockReturnValue(
+        makeQuery([
+          { offer_id: 7, user_id: userId },
+          { offer_id: 7, user_id: userId },
+          { offer_id: 9, user_id: userId },
+        ]),
+      );
+      const offerQuery = makeQuery([
+        { offer_id: 7, offer_name: 'Shopee', source: 'involve' },
+        { offer_id: 9, offer_name: 'Lazada', source: 'involve' },
+      ]);
+      offerModel.find.mockReturnValue(offerQuery);
+
+      const result = await service.findMyOffer(userId.toHexString(), {
+        page: 1,
+        limit: 10,
+      });
+
+      expect(offerModel.find).toHaveBeenCalledTimes(1);
+      expect(offerModel.find).toHaveBeenCalledWith({
+        offer_id: { $in: [7, 9] },
+      });
+      expect(offerQuery.select).toHaveBeenCalledWith(
+        'offer_id offer_name source',
+      );
+      expect(offerModel.findOne).not.toHaveBeenCalled();
+      expect(result.map((row: any) => row.offer_name)).toEqual([
+        'Shopee',
+        'Shopee',
+        'Lazada',
+      ]);
+    });
+
+    it("findMyOffer > given the same offer_id on two networks > then each link gets its own network's name", async () => {
+      const userId = new Types.ObjectId();
+      userModel.findOne.mockResolvedValue({ _id: userId });
+      deeplinkModel.find.mockReturnValue(
+        makeQuery([
+          { offer_id: 7, source: 'optimise', user_id: userId },
+          { offer_id: 7, user_id: userId },
+        ]),
+      );
+      offerModel.find.mockReturnValue(
+        makeQuery([
+          { offer_id: 7, offer_name: 'Involve Seven', source: 'involve' },
+          { offer_id: 7, offer_name: 'Optimise Seven', source: 'optimise' },
+        ]),
+      );
+
+      const result = await service.findMyOffer(userId.toHexString(), {
+        page: 1,
+        limit: 10,
+      });
+
+      expect(result.map((row: any) => row.offer_name)).toEqual([
+        'Optimise Seven',
+        'Involve Seven',
+      ]);
+    });
+
+    it.each([
+      [{ page: 1, limit: 0 }, 0, 10],
+      [{ page: 1, limit: 5000 }, 0, 50],
+      [{ page: 3, limit: 20 }, 40, 20],
+      [{ page: 0, limit: 10 }, 0, 10],
+    ])(
+      'findMyOffer > given %j > then the deeplink query skips %i and is limited to %i',
+      async (payload, skip, limit) => {
+        const userId = new Types.ObjectId();
+        userModel.findOne.mockResolvedValue({ _id: userId });
+        const linkQuery = makeQuery([]);
+        deeplinkModel.find.mockReturnValue(linkQuery);
+
+        await service.findMyOffer(userId.toHexString(), payload);
+
+        expect(linkQuery.skip).toHaveBeenCalledWith(skip);
+        expect(linkQuery.limit).toHaveBeenCalledWith(limit);
+        expect(offerModel.find).not.toHaveBeenCalled();
+      },
+    );
   });
 
   describe('favoriteOfferByUser (heart toggle)', () => {

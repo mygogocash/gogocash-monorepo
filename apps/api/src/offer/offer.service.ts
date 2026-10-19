@@ -694,6 +694,9 @@ function parseProductTypeRows(value: unknown): any[] {
   return parseProductTypeRowsField(value) ?? [];
 }
 
+/** POST /offer/my-offers page size: the app asks for 10. */
+const MY_OFFERS_DEFAULT_LIMIT = 10;
+const MY_OFFERS_MAX_LIMIT = 50;
 @Injectable()
 export class OfferService implements OnApplicationBootstrap {
   private readonly logger = new Logger(OfferService.name);
@@ -1881,22 +1884,40 @@ export class OfferService implements OnApplicationBootstrap {
     if (!user) {
       throw new Error('User not found');
     }
+    // Clamped here as well as in GetMyOfferDto: `.limit(0)` means "no limit"
+    // to MongoDB, which loaded every link the member ever minted.
+    const page = Math.max(1, Math.trunc(Number(payload.page)) || 1);
+    const limit = Math.min(
+      MY_OFFERS_MAX_LIMIT,
+      Math.max(1, Math.trunc(Number(payload.limit)) || MY_OFFERS_DEFAULT_LIMIT),
+    );
     const list = await this.deeplinkModel
       .find({ user_id: user._id })
-      .skip((payload.page - 1) * payload.limit)
-      .limit(payload.limit)
+      .skip((page - 1) * limit)
+      .limit(limit)
       .lean();
+    if (list.length === 0) return [];
 
-    const dt = await Promise.all(
-      list.map(async (item) => {
-        const offer = await this.offerModel.findOne({
-          offer_id: item.offer_id,
-        });
-        return { ...item, offer_name: offer?.offer_name };
-        // item['offer_name'] = offer?.offer_name;
-      }),
+    // One query for the whole page instead of a full offer load per link.
+    // offer_id is only unique within a network (OfferSchema's
+    // { source, offer_id } index), so names are matched on both.
+    const offerIds = [...new Set(list.map((item) => item.offer_id))];
+    const offers = await this.offerModel
+      .find({ offer_id: { $in: offerIds } })
+      .select('offer_id offer_name source')
+      .lean();
+    const offerKey = (source: string | undefined, offerId: unknown) =>
+      `${source ?? 'involve'}:${String(offerId)}`;
+    const offerNames = new Map(
+      offers.map((offer) => [
+        offerKey(offer.source, offer.offer_id),
+        offer.offer_name,
+      ]),
     );
-    return dt;
+    return list.map((item) => ({
+      ...item,
+      offer_name: offerNames.get(offerKey(item.source, item.offer_id)),
+    }));
   }
 
   async favoriteOfferByUser(

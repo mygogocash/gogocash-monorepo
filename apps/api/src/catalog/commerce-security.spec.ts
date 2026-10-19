@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException } from '@nestjs/common';
 
 import { buildCheckoutRedirectUrls } from './commerce-checkout-urls';
 import { validateAdminOrderStatusTransition } from './commerce-order-status';
-import { escapeRegexLiteral } from './escape-regex';
+import { escapeRegexLiteral } from '../common/escape-regex';
 import { CommerceService } from './commerce.service';
 
 const TEST_USER_A = '507f1f77bcf86cd799439011';

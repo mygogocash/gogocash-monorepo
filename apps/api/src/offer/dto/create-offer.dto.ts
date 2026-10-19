@@ -1,5 +1,14 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsNotEmpty, IsNumber, IsOptional, IsString } from 'class-validator';
+import { Type } from 'class-transformer';
+import {
+  IsInt,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Max,
+  Min,
+} from 'class-validator';
 import { MISSION_ORDER_STATUSES } from '../schemas/missing-order.schema';
 
 /**
@@ -10,10 +19,16 @@ import { MISSION_ORDER_STATUSES } from '../schemas/missing-order.schema';
 export class CreateOfferDto {}
 
 export class GetMyOfferDto {
-  @IsNumber()
+  // Bounded: `limit: 0` reached MongoDB as "no limit".
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(50)
   limit: number;
 
-  @IsNumber()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
   page: number;
 }
 

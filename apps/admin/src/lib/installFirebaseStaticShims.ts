@@ -7,7 +7,6 @@
  * - `/api/mock/*` — only shimmed when `NEXT_PUBLIC_API_URL` is NOT set (real API mode
  *   bypasses mock entirely).
  */
-import { handleMockApiRequest } from "@/lib/mockApiCore";
 import { DEFAULT_MOCK_ACCESS_TOKEN } from "@/lib/authTokens";
 import { isAdminApiConfigured, normalizeAdminApiUrl } from "@/lib/adminApiMode";
 import {
@@ -273,6 +272,8 @@ export function installFirebaseStaticShims(): void {
             body = undefined;
           }
         }
+        // On demand: keeps the mock API (~400 KB of source) out of real pages.
+        const { handleMockApiRequest } = await import("@/lib/mockApiCore");
         const result = await handleMockApiRequest({
           method,
           path: pathSegments,

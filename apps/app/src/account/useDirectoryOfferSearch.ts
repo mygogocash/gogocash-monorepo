@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
 import { mapOffersToCatalogBrands } from "@mobile/api/catalogMapper";
 import { isOfferListResponse, type OfferListResponse } from "@mobile/api/catalogTypes";
@@ -6,6 +6,7 @@ import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import { useMobileSessionHydrated } from "@mobile/auth/useMobileSessionHydrated";
 import { getMobileEnv } from "@mobile/config/env";
 import { filterCatalogItemsByRegion } from "@mobile/i18n/regionCatalogFilter";
+import { SEARCH_DEBOUNCE_MS, useDebouncedValue } from "@mobile/hooks/useDebouncedValue";
 import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
 
 import { buildOfferSearchPath } from "./searchResource";
@@ -17,7 +18,11 @@ export function useDirectoryOfferSearch(query: string, enabled: boolean) {
   const catalogCountry = useCatalogCountry();
   const sessionHydrated = useMobileSessionHydrated();
   const trimmed = query.trim();
-  const shouldFetch = enabled && sessionHydrated && trimmed.length > 0;
+  // One request per pause in typing, not per keystroke; clearing the field
+  // takes effect at once.
+  const debounced = useDebouncedValue(trimmed, SEARCH_DEBOUNCE_MS);
+  const term = trimmed.length === 0 ? "" : debounced;
+  const shouldFetch = enabled && sessionHydrated && term.length > 0;
 
   const searchQuery = useQuery<OfferListResponse, Error>({
     enabled: shouldFetch,
@@ -27,10 +32,12 @@ export function useDirectoryOfferSearch(query: string, enabled: boolean) {
         throw new Error("No mobile session store is available.");
       }
       return client.get<OfferListResponse>(
-        buildOfferSearchPath({ limit: 80, page: 1, query: trimmed, regionCode: catalogCountry }),
+        buildOfferSearchPath({ limit: 80, page: 1, query: term, regionCode: catalogCountry }),
       );
     },
-    queryKey: ["directory-offer-search", trimmed, env.apiUrl, catalogCountry],
+    // The last results stay up while the next term loads, instead of a spinner per pause.
+    placeholderData: keepPreviousData,
+    queryKey: ["directory-offer-search", term, env.apiUrl, catalogCountry],
     retry: false,
   });
 

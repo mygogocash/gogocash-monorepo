@@ -92,7 +92,6 @@ import { resetPendingAgeAttestationForTests } from "@mobile/auth/pendingAgeAttes
 import { webAuthPage } from "@mobile/design/webDesignParity";
 import { ToastContext } from "@mobile/hooks/useToast";
 import { authEmailNoticeMessages } from "@mobile/i18n/toastMessages";
-import { resetConsentPromptBlockersForTests } from "@mobile/pdpa/consentPromptBlockers";
 import { CustomerAuthScreen } from "@mobile/screens/CustomerAuthScreen";
 import {
   handOverToSignIn,
@@ -170,7 +169,6 @@ beforeEach(() => {
   toastShow.mockReset();
   sendEmailPasswordReset.mockReset().mockResolvedValue(undefined);
   process.env.EXPO_PUBLIC_DESIGN_MIX = "guideSignIn";
-  resetConsentPromptBlockersForTests();
   resetRouteFocusForTests();
   resetPendingAgeAttestationForTests();
 });

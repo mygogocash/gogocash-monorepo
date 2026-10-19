@@ -1,4 +1,3 @@
-import { handleMockApiRequest } from "@/lib/mockApiCore";
 import { isStaticHostingClient } from "@/lib/isStaticHostingClient";
 import { resolveAdminApiBaseURL } from "@/lib/backendProxy";
 import { isAdminApiConfigured, normalizeAdminApiUrl } from "@/lib/adminApiMode";
@@ -42,6 +41,9 @@ const firebaseStaticMockAdapter: AxiosAdapter = async (
       /* non-JSON body */
     }
   }
+  // Loaded on demand: the mock API is about 400 KB of source and only static
+  // review builds or mock mode ever call it, so it stays out of every real page.
+  const { handleMockApiRequest } = await import("@/lib/mockApiCore");
   const result = await handleMockApiRequest({
     method,
     path: pathSegments,
