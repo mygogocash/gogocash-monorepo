@@ -191,7 +191,7 @@ test("npm policy > dependency install scripts are explicitly reviewed", () => {
     "@firebase/util": false,
     "@scarf/scarf": false,
     "@sentry/cli@2.58.6 || 3.8.0": true,
-    "@swc/core@1.16.13": true,
+    "@swc/core@1.16.18": true,
     "bcrypt@6.0.0": true,
     "core-js": false,
     "fsevents@2.3.2 || 2.3.3": true,
