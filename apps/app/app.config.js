@@ -185,6 +185,8 @@ const facebookSignInPlugin = [
   },
 ];
 
+const facebookIosSignInPlugin = ["./plugins/withFacebookIosLogin", facebookSignInPlugin[1]];
+
 /** @type {string | [string, { iosUrlScheme: string }]} */
 const googleSignInPlugin = googleIosUrlScheme
   ? [
@@ -529,7 +531,16 @@ const mobileExpoConfig = ({ config }) => ({
           // URL scheme and AppDelegate openURL handler used by reCAPTCHA
           // fallback. Without it Expo Router receives the callback as an
           // application route and renders its Unmatched Route screen.
+          // Under Expo 58's scene life cycle the router still sees that URL;
+          // app/+native-intent.tsx drops it.
           "@react-native-firebase/auth",
+          // Expo 58 moved React Native's start into SceneDelegate, so the
+          // vendor plugin above can no longer find where to put
+          // FirebaseApp.configure(); this puts it back.
+          "./plugins/withFirebaseConfigureIos",
+          // Phone auth runs a reCAPTCHA Enterprise check on iOS; without the SDK
+          // it fails with "The reCAPTCHA SDK is not linked to your app".
+          "./plugins/withRecaptchaEnterpriseIos",
         ]
       : []),
     // Native OTA: wires updates.url + runtimeVersion into Android/iOS manifests at prebuild.
@@ -676,21 +687,28 @@ const mobileExpoConfig = ({ config }) => ({
     // Native Google Sign-In (dormant until EXPO_PUBLIC_GOOGLE_*_CLIENT_ID are set).
     // Always registered so the native module ships; iosUrlScheme only when iOS client id is set.
     googleSignInPlugin,
-    // Meta requires the Android Facebook SDK for native Facebook Login. This
-    // local plugin mutates Android only; package.json excludes the module from
-    // iOS autolinking until nonce-bound Limited Login is implemented there.
-    // Keep it absent unless the provider and both public SDK values are
-    // deliberately configured; production preflight enforces completeness.
+    // Meta requires its own SDK for native Facebook Login: the Android SDK, and
+    // on iOS nonce-bound Limited Login (owner, 2026-10-19). Keep both absent
+    // unless the provider and both public SDK values are deliberately
+    // configured; production preflight enforces completeness.
     // Auto-init, app-event logging, and advertiser-id collection stay OFF. The
     // unconditional privacy plugin below also removes Meta's process-start
-    // initializer. A local Expo module performs sdkInitialize + fullyInitialize
-    // only after GoGoCash's consent gates (or to settle durable logout debt).
-    ...(facebookNativeConfigured ? [facebookSignInPlugin] : []),
-    // LINE Android SDK package visibility (jp.naver.line.android). The vendor
-    // Expo plugin only patches iOS AppDelegate/Info.plist — do not apply it
-    // while iOS autolinking excludes the module. Channel ID is passed to
-    // Line.setup() at runtime, not compiled into the manifest.
+    // initializer on Android; a local Expo module performs sdkInitialize +
+    // fullyInitialize only after GoGoCash's consent gates (or to settle durable
+    // logout debt). iOS starts the SDK the same way, after consent.
+    ...(facebookNativeConfigured ? [facebookSignInPlugin, facebookIosSignInPlugin] : []),
+    // iOS autolinks react-native-fbsdk-next whether or not Facebook is
+    // configured; its Expo AppDelegate subscriber would start Meta's SDK at
+    // every launch. This rewrites it so nothing starts before consent.
+    "./plugins/withFacebookIosDeferredInit",
+    // LINE Android SDK package visibility (jp.naver.line.android). The vendor's
+    // own Expo plugin is never applied (it cannot patch the Expo 58
+    // AppDelegate); these two are ours. Channel ID is passed to Line.setup() at
+    // runtime, not compiled into the manifest or Info.plist.
     ...(lineNativeConfigured ? ["./plugins/withLineAndroidLogin"] : []),
+    // iOS LINE Login (owner, 2026-10-19): the line3rdp URL scheme, lineauth2
+    // query, and the AppDelegate hand-off. Offered only behind Sign in with Apple.
+    ...(lineNativeConfigured ? ["./plugins/withLineIosLogin"] : []),
     // Android autolinks @xmartlabs/react-native-line whether or not LINE is
     // configured, and 6.0.1 does not compile against React Native 0.88.
     "./plugins/withLineLoginActivityAccessor",

@@ -41,11 +41,31 @@ describe("backendIntegrationScope", () => {
     expect(
       resolveAuthSocialProviders(webAuthPage.socialProviders, "backend", {
         nativeAppleEnabled: true,
-        nativeFacebookEnabled: true,
         nativeGoogleEnabled: true,
         platform: "ios",
       }).map((p) => p.id),
     ).toEqual(["apple", "google"]);
+  });
+
+  it("resolveAuthSocialProviders > backend iOS > offers Facebook (Limited Login) after Apple when its probe is on", () => {
+    // Owner, 2026-10-19: Facebook on iPhone through Limited Login, behind Apple like
+    // every other third-party provider (Guideline 4.8).
+    expect(
+      resolveAuthSocialProviders(webAuthPage.socialProviders, "backend", {
+        nativeAppleEnabled: true,
+        nativeFacebookEnabled: true,
+        nativeGoogleEnabled: true,
+        nativeLineEnabled: true,
+        platform: "ios",
+      }).map((p) => p.id),
+    ).toEqual(["apple", "facebook", "google", "line"]);
+    expect(
+      resolveAuthSocialProviders(webAuthPage.socialProviders, "backend", {
+        nativeAppleEnabled: false,
+        nativeFacebookEnabled: true,
+        platform: "ios",
+      }),
+    ).toEqual([]);
   });
 
   it("resolveAuthSocialProviders > backend iOS > drops Google too when Apple is unavailable", () => {
@@ -58,6 +78,41 @@ describe("backendIntegrationScope", () => {
         nativeAppleEnabled: false,
         nativeGoogleEnabled: true,
         platform: "ios",
+      }),
+    ).toEqual([]);
+  });
+
+  it("resolveAuthSocialProviders > backend iOS > offers LINE after Apple when the native LINE probe is on", () => {
+    // Owner, 2026-10-19: LINE on iPhone. Sign in with Apple is offered, so 4.8 is
+    // met; LINE rides behind it the same way Google does, never ahead of it.
+    expect(
+      resolveAuthSocialProviders(webAuthPage.socialProviders, "backend", {
+        nativeAppleEnabled: true,
+        nativeGoogleEnabled: true,
+        nativeLineEnabled: true,
+        platform: "ios",
+      }).map((p) => p.id),
+    ).toEqual(["apple", "google", "line"]);
+  });
+
+  it("resolveAuthSocialProviders > backend iOS > drops LINE too when Apple is unavailable", () => {
+    // LINE alone is the same 4.8 violation as Google alone.
+    expect(
+      resolveAuthSocialProviders(webAuthPage.socialProviders, "backend", {
+        nativeAppleEnabled: false,
+        nativeLineEnabled: true,
+        platform: "ios",
+      }),
+    ).toEqual([]);
+  });
+
+  it("resolveAuthSocialProviders > backend iOS > withdraws LINE when the matrix disables Apple", () => {
+    expect(
+      resolveAuthSocialProviders(webAuthPage.socialProviders, "backend", {
+        nativeAppleEnabled: true,
+        nativeLineEnabled: true,
+        platform: "ios",
+        remoteAvailability: { apple: false, line: true },
       }),
     ).toEqual([]);
   });
@@ -84,18 +139,20 @@ describe("backendIntegrationScope", () => {
     ).toEqual(["google"]);
   });
 
-  it("resolveAuthSocialProviders > backend Android > keeps Google only, even when Facebook is configured", () => {
-    // Guideline 4.8 is an App Store rule with no Play equivalent, so Android
-    // keeps Google — removing it there would cost signups and buy nothing.
-    // Founder (2026-08-13): mobile keeps phone + Google only. Facebook on
-    // native failed with "[auth/unknown] Exception in HostFunction: Sign in
-    // with Facebook is not supported via this method; the Facebook TOS dictate
-    // that you must use the Facebook Android SDK", so the button is withdrawn
-    // rather than left to fail. `nativeFacebookEnabled: true` is passed here on
-    // purpose: no env configuration may put it back on a native surface.
+  it("resolveAuthSocialProviders > backend Android > offers Facebook only when its native SDK probe is on", () => {
+    // Withdrawn 2026-08-13 (#1777) when Facebook reached Firebase as a web-method
+    // credential. The Meta Android SDK path replaced it, and the owner switched it
+    // back on 2026-10-19 — still only when the build carries the SDK and its config.
     expect(
       resolveAuthSocialProviders(webAuthPage.socialProviders, "backend", {
         nativeFacebookEnabled: true,
+        nativeGoogleEnabled: true,
+        platform: "android",
+      }).map((p) => p.id),
+    ).toEqual(["facebook", "google"]);
+    expect(
+      resolveAuthSocialProviders(webAuthPage.socialProviders, "backend", {
+        nativeFacebookEnabled: false,
         nativeGoogleEnabled: true,
         platform: "android",
       }).map((p) => p.id),
@@ -201,8 +258,8 @@ describe("backendIntegrationScope", () => {
 
     /*
      * The capability ceiling. A remote `true` cannot conjure a provider the
-     * binary has no module for — LINE and Telegram are browser-only flows that
-     * can never complete natively, and Facebook's native credential reaches
+     * binary has no module for — LINE needs the native SDK probe (off here),
+     * Telegram is a browser-only flow that can never complete natively, and Facebook's native credential reaches
      * Firebase as a web method and always fails. Surfacing any of them would be a
      * 2.1 App Completeness rejection, strictly worse than showing fewer buttons.
      */

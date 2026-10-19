@@ -23,6 +23,7 @@ export function GuideSheet({
   gap = 16,
   headGap,
   onClose,
+  onDismissed,
   paddingBottom = 32,
   testID,
   title,
@@ -38,6 +39,8 @@ export function GuideSheet({
   headGap?: number;
   testID?: string;
   onClose: () => void;
+  /** iOS only: the sheet has fully left the screen after `visible` went false. */
+  onDismissed?: () => void;
   paddingBottom?: number;
   title?: string;
   visible: boolean;
@@ -47,7 +50,7 @@ export function GuideSheet({
   const insets = useSafeAreaInsets();
   const { height: screenHeight } = useWindowDimensions();
   return (
-    <Modal animationType="fade" onRequestClose={onClose} transparent visible={visible}>
+    <Modal animationType="fade" onDismiss={onDismissed} onRequestClose={onClose} transparent visible={visible}>
       <View style={{ backgroundColor: g.dim, flex: 1, justifyContent: "flex-end" }}>
         {/* Tapping the dim area closes too; screen readers use the close button. */}
         <Pressable accessible={false} onPress={onClose} style={{ flex: 1 }} testID="guide-sheet-dim" />

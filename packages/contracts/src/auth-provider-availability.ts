@@ -135,9 +135,10 @@ export const PLATFORM_PROVIDER_SUPPORT: Readonly<
   ios: {
     apple: null,
     google: null,
-    facebook:
-      "The native Facebook credential reaches Firebase as a web method and always fails; Meta requires their own SDK.",
-    line: "LINE sign-in is a browser-only OAuth flow and cannot complete natively.",
+    // Meta SDK sign-in since 2026-10-19 (owner): Limited Login on iOS, the Android SDK on Android.
+    facebook: null,
+    // Native LINE SDK on iOS since 2026-10-19 (owner); offered only behind Apple (4.8 rail).
+    line: null,
     telegram:
       "Telegram sign-in needs the browser Login Widget and cannot complete natively.",
   },
@@ -145,8 +146,8 @@ export const PLATFORM_PROVIDER_SUPPORT: Readonly<
     apple:
       "Sign in with Apple is only wired for iOS; Android would need the web redirect flow.",
     google: null,
-    facebook:
-      "The native Facebook credential reaches Firebase as a web method and always fails; Meta requires their own SDK.",
+    // Meta SDK sign-in since 2026-10-19 (owner): Limited Login on iOS, the Android SDK on Android.
+    facebook: null,
     line: null,
     telegram:
       "Telegram sign-in needs the browser Login Widget and cannot complete natively.",

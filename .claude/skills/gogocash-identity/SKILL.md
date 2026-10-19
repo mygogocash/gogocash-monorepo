@@ -42,9 +42,9 @@ Age attestation is required on those create-account providers.
 
 ## LINE mini-app vs store app
 
-Native LINE login ships on Android when the Play binary includes the LINE SDK
-and `EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS` contains `line`. iOS stays off
-(Guideline 4.8). The website→app jump is a security kill switch. Creating a
+Native LINE login ships on Android and iOS when the store binary includes the
+LINE SDK and `EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS` contains `line`. On iOS it is
+offered only behind Sign in with Apple (Guideline 4.8 rail). The website→app jump is a security kill switch. Creating a
 password with no email cannot log anyone in.
 
 Store-app identifiers, attached while signed in (never `/auth/register`):
@@ -57,11 +57,14 @@ Store-app identifiers, attached while signed in (never `/auth/register`):
   Do not merge by verified email — LINE signup OTP already marks
   `email_verified` and that would be account takeover.
 
-Android LINE button is compiled behind `nativeLineEnabled` and stays hidden
-until a Play build ships the LINE SDK **and**
+The native LINE button is compiled behind `nativeLineEnabled` and stays hidden
+until a store build ships the LINE SDK **and**
 `EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS` contains `line` plus a channel id. That
-is an EAS rebuild (`gogocash-ota-vs-native`). iOS LINE stays off (Guideline
-4.8; Sign in with Apple still off).
+is an EAS rebuild (`gogocash-ota-vs-native`). iOS probes the `LineLogin`
+TurboModule at runtime (binaries up to 1.0.10 do not link it) and lists LINE
+after Apple; `plugins/withLineIosLogin.js` adds the `line3rdp` scheme and the
+AppDelegate hand-off, and `app/+native-intent.tsx` keeps the return URL out of
+the router.
 
 ## Social link inside in-app browsers
 

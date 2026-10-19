@@ -1,6 +1,6 @@
 // Android-only LINE Login package visibility. The upstream Expo plugin mutates
-// iOS AppDelegate + Info.plist only; we never apply it because iOS autolinking
-// excludes @xmartlabs/react-native-line until Sign in with Apple is on.
+// iOS AppDelegate + Info.plist only and cannot patch the Expo 58 AppDelegate;
+// plugins/withLineIosLogin.js is the iOS half.
 
 const {
   createRunOncePlugin,

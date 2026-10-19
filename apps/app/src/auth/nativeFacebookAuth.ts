@@ -9,8 +9,11 @@ import {
   logoutNativeFacebookSdk,
 } from "@mobile/auth/nativeFacebookSdkInitializer";
 import {
+  isNativeFacebookSdkLinked,
+  openNativeFacebookLimitedLogin,
   openNativeFacebookLogin,
   readNativeFacebookAccessToken,
+  readNativeFacebookAuthenticationToken,
 } from "@mobile/auth/nativeFacebookSdkClient";
 import { Platform } from "react-native";
 
@@ -42,13 +45,20 @@ function facebookIsAllowlisted(): boolean {
 }
 
 /**
- * The allowlist alone is insufficient: the Expo config plugin also needs both
+ * The allowlist alone is insufficient: the Expo config plugins also need both
  * public Meta client values at native-build time. Requiring all three here
  * keeps an incompletely configured binary from advertising a broken button.
+ *
+ * iOS (owner, 2026-10-19) also probes the Meta SDK at runtime: store binaries up
+ * to 1.0.10 excluded it from iOS autolinking, and JS that reaches one over the
+ * air must not grow a Facebook button that then faults.
  */
 export function isNativeFacebookSignInEnabled(): boolean {
+  const binaryHasSdk =
+    Platform.OS === "android" ||
+    (Platform.OS === "ios" && isNativeFacebookSdkLinked());
   return Boolean(
-    Platform.OS === "android" &&
+    binaryHasSdk &&
     facebookIsAllowlisted() &&
     process.env.EXPO_PUBLIC_FACEBOOK_APP_ID?.trim() &&
     process.env.EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN?.trim(),
@@ -56,7 +66,8 @@ export function isNativeFacebookSignInEnabled(): boolean {
 }
 
 /**
- * Android Meta SDK access token -> RNFirebase credential -> backend-ready ID token.
+ * Android: Meta SDK access token -> RNFirebase credential -> backend-ready ID token.
+ * iOS: Limited Login authentication token + raw nonce -> the same credential path.
  *
  * GoGoCash removes Meta's process-start content provider. Its local native
  * bridge performs both SDK initialization phases only after
@@ -65,6 +76,71 @@ export function isNativeFacebookSignInEnabled(): boolean {
  */
 export function signInWithNativeFacebook(): Promise<{ idToken: string }> {
   return runAuthProviderLifecycle(signInWithNativeFacebookOnce);
+}
+
+const FACEBOOK_PERMISSIONS = ["public_profile", "email"];
+
+type RnfbAuthModule = typeof import("@react-native-firebase/auth");
+type FacebookCredential = ReturnType<RnfbAuthModule["FacebookAuthProvider"]["credential"]>;
+
+/** Two steps, so the caller can take the Firebase auth handle between them. */
+type FacebookLoginFlow = {
+  /** Opens Meta's login; throws NativeFacebookSignInCancelledError on cancel. */
+  login(): Promise<void>;
+  credential(rnfbAuth: RnfbAuthModule): Promise<FacebookCredential>;
+};
+
+/** Android: the classic login and its Graph access token. */
+function accessTokenFlow(): FacebookLoginFlow {
+  return {
+    async login() {
+      const login = await openNativeFacebookLogin(FACEBOOK_PERMISSIONS);
+      if (login.isCancelled) {
+        throw new NativeFacebookSignInCancelledError();
+      }
+    },
+    async credential(rnfbAuth) {
+      const token = await readNativeFacebookAccessToken();
+      const accessToken = token?.accessToken?.trim() ?? "";
+      if (!accessToken) {
+        throw new Error("Facebook Sign-In did not return an access token.");
+      }
+      return rnfbAuth.FacebookAuthProvider.credential(accessToken);
+    },
+  };
+}
+
+/**
+ * iOS Limited Login (owner, 2026-10-19): Meta gets the SHA-256 of a fresh nonce
+ * and signs it into an OIDC token; Firebase gets the token and the RAW nonce,
+ * hashes it and checks the claim. A token whose claim is not our hash is refused
+ * here, before Firebase, so a replayed token cannot ride a new sign-in.
+ */
+function limitedLoginFlow(): FacebookLoginFlow {
+  let rawNonce = "";
+  let hashedNonce = "";
+  return {
+    async login() {
+      const { CryptoDigestAlgorithm, digestStringAsync, randomUUID } = await import("expo-crypto");
+      rawNonce = randomUUID();
+      hashedNonce = await digestStringAsync(CryptoDigestAlgorithm.SHA256, rawNonce);
+      const login = await openNativeFacebookLimitedLogin(FACEBOOK_PERMISSIONS, hashedNonce);
+      if (login.isCancelled) {
+        throw new NativeFacebookSignInCancelledError();
+      }
+    },
+    async credential(rnfbAuth) {
+      const token = await readNativeFacebookAuthenticationToken();
+      const authenticationToken = token?.authenticationToken?.trim() ?? "";
+      if (!authenticationToken) {
+        throw new Error("Facebook Sign-In did not return an authentication token.");
+      }
+      if (!hashedNonce || token?.nonce !== hashedNonce) {
+        throw new Error("Facebook Sign-In returned a token for a different nonce.");
+      }
+      return rnfbAuth.FacebookAuthProvider.credential(authenticationToken, rawNonce);
+    },
+  };
 }
 
 async function signInWithNativeFacebookOnce(): Promise<{ idToken: string }> {
@@ -99,20 +175,11 @@ async function signInWithNativeFacebookOnce(): Promise<{ idToken: string }> {
   try {
     await initializeNativeFacebookSdk();
     facebookInitialized = true;
-    const login = await openNativeFacebookLogin(["public_profile", "email"]);
-    if (login.isCancelled) {
-      throw new NativeFacebookSignInCancelledError();
-    }
+    const flow = Platform.OS === "ios" ? limitedLoginFlow() : accessTokenFlow();
+    await flow.login();
 
     auth = rnfbAuth.getAuth();
-    const token = await readNativeFacebookAccessToken();
-    const accessToken = token?.accessToken?.trim() ?? "";
-    if (!accessToken) {
-      throw new Error("Facebook Sign-In did not return an access token.");
-    }
-
-    const firebaseCredential =
-      rnfbAuth.FacebookAuthProvider.credential(accessToken);
+    const firebaseCredential = await flow.credential(rnfbAuth);
     const userCredential = await rnfbAuth.signInWithCredential(
       auth,
       firebaseCredential,

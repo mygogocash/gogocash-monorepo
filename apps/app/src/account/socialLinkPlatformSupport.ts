@@ -35,7 +35,12 @@ export function resolveSocialLinkProviderSupport(
     );
   }
   if (provider === "facebook") {
-    return context.platform === "android" && context.nativeFacebookConfigured;
+    // Same native path as sign-in: the Android SDK, and Limited Login on iOS
+    // since 2026-10-19 (nativeFacebookConfigured already probes the iOS SDK).
+    return (
+      (context.platform === "android" || context.platform === "ios") &&
+      context.nativeFacebookConfigured
+    );
   }
   return false;
 }

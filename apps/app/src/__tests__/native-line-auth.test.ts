@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NATIVE_LINE_CLEANUP_PENDING_KEY } from "@mobile/auth/nativeLineSessionMarker";
 
 const platformState = { OS: "android" as "android" | "ios" | "web" };
+/** Native modules this fake binary links (the iOS probe asks TurboModuleRegistry). */
+const linkedModules = new Set<string>();
 const lifecycleEvents: string[] = [];
 const setup = vi.fn();
 const login = vi.fn();
@@ -17,6 +19,9 @@ vi.mock("react-native", async () => {
     ...actual,
     get Platform() {
       return { ...actual.Platform, OS: platformState.OS };
+    },
+    TurboModuleRegistry: {
+      get: (name: string) => (linkedModules.has(name) ? {} : null),
     },
   };
 });
@@ -49,6 +54,7 @@ describe("nativeLineAuth", () => {
     vi.resetModules();
     vi.unstubAllEnvs();
     platformState.OS = "android";
+    linkedModules.clear();
     lifecycleEvents.length = 0;
     secureStoreItems.clear();
     setup.mockReset();
@@ -79,7 +85,9 @@ describe("nativeLineAuth", () => {
     expect(isNativeLineSignInEnabled()).toBe(false);
   });
 
-  it("iOS never loads the LINE TurboModule", async () => {
+  it("iOS on a binary without the LINE module > then hidden, and the TurboModule is never loaded", async () => {
+    // Store binaries up to 1.0.10 excluded the SDK from iOS autolinking. JS that
+    // reaches one over the air must not grow a LINE button that then faults.
     configureLine();
     platformState.OS = "ios";
     const {
@@ -94,6 +102,25 @@ describe("nativeLineAuth", () => {
     );
     expect(lifecycleEvents).not.toContain("line-sdk-root-import");
     expect(setup).not.toHaveBeenCalled();
+  });
+
+  it("iOS on a binary with the LINE module > then shown, and sign-in runs the SDK", async () => {
+    configureLine();
+    platformState.OS = "ios";
+    linkedModules.add("LineLogin");
+    login.mockResolvedValue({
+      accessToken: { accessToken: "line-access-token" },
+      userProfile: { displayName: "Mai", userId: "U123" },
+    });
+    const { isNativeLineSignInEnabled, signInWithNativeLine } =
+      await import("@mobile/auth/nativeLineAuth");
+
+    expect(isNativeLineSignInEnabled()).toBe(true);
+    await expect(signInWithNativeLine()).resolves.toMatchObject({
+      accessToken: "line-access-token",
+      profile: { userId: "U123" },
+    });
+    expect(setup).toHaveBeenCalledWith({ channelId: "2008237916" });
   });
 
   it("fails closed before loading the LINE SDK when config is incomplete", async () => {
@@ -156,6 +183,26 @@ describe("nativeLineAuth", () => {
       NativeLineSignInCancelledError,
     );
     expect(logout).toHaveBeenCalledOnce();
+  });
+
+  it("maps the iOS SDK's userCancelled (3003) to a silent user-cancelled error", async () => {
+    // LineSDK Swift rejects with its numeric code when the member closes the
+    // login page: LineSDKError.authorizeFailed(.userCancelled) = 3003.
+    configureLine();
+    platformState.OS = "ios";
+    linkedModules.add("LineLogin");
+    login.mockRejectedValue(
+      Object.assign(new Error("User cancelled or interrupted the login process."), {
+        code: "3003",
+      }),
+    );
+
+    const { NativeLineSignInCancelledError, signInWithNativeLine } =
+      await import("@mobile/auth/nativeLineAuth");
+
+    await expect(signInWithNativeLine()).rejects.toBeInstanceOf(
+      NativeLineSignInCancelledError,
+    );
   });
 
   it("maps CANCEL to a silent user-cancelled error", async () => {

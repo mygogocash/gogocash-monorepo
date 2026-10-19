@@ -390,10 +390,21 @@ manifest removes Meta's process-start initializer; GoGoCash's local Android
 bridge runs `sdkInitialize` and `fullyInitialize` only after both legal-consent
 boxes pass, or when a durable cleanup marker requires logout recovery. Automatic
 app events, advertiser-ID collection, ad permissions, and Privacy Sandbox
-permissions remain disabled or removed. iOS
-Facebook remains hidden until a nonce-bound Limited Login / AuthenticationToken
-flow is implemented and verified; the Android access-token path is not valid
-for iOS users without tracking permission. The Android native provider is
+permissions remain disabled or removed.
+
+iOS Facebook (owner, 2026-10-19) is Limited Login: `logInWithPermissions(…,
+"limited", sha256(rawNonce))`, then the OIDC `AuthenticationToken` (its `nonce`
+claim must equal our hash) goes to `FacebookAuthProvider.credential(token,
+rawNonce)` — no tracking permission, no Graph access token. The package links on
+iOS; its Expo AppDelegate subscriber would start Meta's SDK at every launch
+(the FacebookAutoInitEnabled opt-out is gone since FBSDK v9), so
+`plugins/withFacebookIosDeferredInit.js` rewrites it at every iOS prebuild and
+GoGoCash calls `FBSettings.initializeSDK` only after consent.
+`plugins/withFacebookIosLogin.js` writes the Info.plist keys (events, ad id and
+auto-init forced off). The button also needs the Meta SDK in the binary
+(runtime probe), so iOS binaries up to 1.0.10 never show it. Both platforms are
+listed after Apple on iOS (4.8 rail) and need the iOS bundle ID / Android key
+hashes registered on the Meta app. The native provider on either platform is
 enabled only when `EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS`
 contains `facebook` and both `EXPO_PUBLIC_FACEBOOK_APP_ID` and
 `EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN` are non-empty. Those two values are public
@@ -409,10 +420,42 @@ path — the same one LIFF uses on web. It is enabled only when
 (not the Mini App LIFF prefix). Mini-app login stays on `LINE_CHANNEL_ID`
 (`2008237916` staging / `2008237918` production); the API allowlists both
 via optional `LINE_NATIVE_CHANNEL_ID=2009098578`. The channel secret stays
-on the API. iOS LINE remains off until Sign in with Apple is on (Guideline
-4.8). The vendor Expo plugin mutates iOS only and is not applied; iOS
-autolinking excludes the module. Runtime `1.0.3` — requires a fresh Android
-store build.
+on the API. Runtime `1.0.3` — requires a fresh Android store build.
+
+**Expo 58 and native Firebase on iOS (found 2026-10-19).** React Native
+Firebase's plugin inserts `FirebaseApp.configure()` above
+`factory.startReactNative(`; Expo 58 moved that call into `SceneDelegate`, so the
+plugin warns "Unable to determine correct Firebase insertion point" and skips it.
+Without a default app, phone OTP and native Google fail and the Google button
+hides itself. `plugins/withFirebaseConfigureIos.js` puts the call back (only when
+`GoogleService-Info.plist` is in the build). Under the scene life cycle every
+opened URL also reaches the router whatever the AppDelegate returns, so
+`app/+native-intent.tsx` drops Firebase's `…://firebaseauth/…` and LINE's
+`line3rdp.…` returns. All iOS store builds up to 1.0.7 were SDK 57 and unaffected.
+
+**iOS phone OTP needs the reCAPTCHA Enterprise SDK (found 2026-10-19).** The
+Firebase project protects phone auth with reCAPTCHA Enterprise (staging:
+`PHONE_PROVIDER` AUDIT, toll-fraud protection, an iOS site key). Firebase iOS 12
+then runs the Enterprise check before every send — on real devices too — and
+rethrows a missing SDK as `[auth/unknown] The reCAPTCHA SDK is not linked to your
+app` ("Could not complete your request"). `plugins/withRecaptchaEnterpriseIos.js`
+adds `pod 'RecaptchaEnterprise', '~> 18.9'`. On the simulator a second, local-only
+failure follows: no APNs, so Firebase falls back to the browser reCAPTCHA page,
+whose Identity Toolkit call carries no `X-Ios-Bundle-Identifier` and the
+iOS-restricted API key answers `API_KEY_IOS_APP_BLOCKED` (firebase-ios-sdk #11287).
+Test phone OTP on a physical iPhone.
+
+iOS LINE Login (owner, 2026-10-19) uses the same package (LineSDKSwift 5.16)
+and the same `POST /auth/line-login` exchange. It is listed after Sign in with
+Apple and withdrawn with it (Guideline 4.8 rail). The vendor Expo plugin is not
+applied: it anchors on an AppDelegate open-URL override that the Expo 58
+template no longer has. `plugins/withLineIosLogin.js` adds the
+`line3rdp.$(PRODUCT_BUNDLE_IDENTIFIER)` scheme, the `lineauth2` query and an
+AppDelegate `application(_:open:options:)` override (ExpoAppSceneDelegate
+forwards scene URLs to it); `app/+native-intent.tsx` stops the return URL from
+reaching the router. The button needs the `LineLogin` TurboModule at runtime,
+so iOS binaries up to 1.0.10 never show it. Requires a fresh iOS store build
+and the iOS bundle ID on LINE Login channel `2009098578`.
 
 Telegram remains web-only/Coming soon on native. `/auth/mobile/init`,
 `/auth/mobile/handoff`, `/auth/mobile/callback`, and web `nativeReturn` are

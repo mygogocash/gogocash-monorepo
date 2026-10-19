@@ -64,13 +64,14 @@ describe("AuthProviderAvailabilityMatrix", () => {
     await waitFor(() =>
       expect(screen.getAllByText("Not supported").length).toBeGreaterThan(0),
     );
-    // LINE cannot complete natively on iOS, so there is no iOS/LINE switch.
-    expect(screen.queryByLabelText("LINE on iOS")).toBeNull();
+    // Telegram cannot complete natively on iOS, so there is no iOS/Telegram switch.
+    expect(screen.queryByLabelText("Telegram on iOS")).toBeNull();
     expect(
-      screen.getAllByText(/browser-only OAuth flow/i).length,
+      screen.getAllByText(/browser Login Widget/i).length,
     ).toBeGreaterThan(0);
-    // Google on iOS IS supported, so that one is a real switch.
+    // Google and LINE (native SDK since 2026-10-19) on iOS are real switches.
     expect(screen.getByLabelText("Google on iOS")).toBeTruthy();
+    expect(screen.getByLabelText("LINE on iOS")).toBeTruthy();
   });
 
   /*

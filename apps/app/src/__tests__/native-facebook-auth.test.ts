@@ -17,6 +17,9 @@ const secureStoreDeleteItem = vi.fn(async (key: string) => {
 const secureStoreIsAvailable = vi.fn(async () => true);
 const logInWithPermissions = vi.fn();
 const getCurrentAccessToken = vi.fn();
+const getAuthenticationToken = vi.fn();
+/** False models a binary without the Meta SDK (iOS store builds up to 1.0.10). */
+const nativeModulesState = { facebookLinked: true };
 
 vi.mock("react-native", async () => {
   const actual =
@@ -24,7 +27,16 @@ vi.mock("react-native", async () => {
   return {
     ...actual,
     get NativeModules() {
+      if (!nativeModulesState.facebookLinked) return {};
       return {
+        FBAuthenticationToken: {
+          getAuthenticationToken: (
+            callback: (token: { authenticationToken?: string; nonce?: string } | null) => void,
+          ) => {
+            lifecycleEvents.push("fbsdk-auth-token-native");
+            void Promise.resolve(getAuthenticationToken()).then(callback);
+          },
+        },
         FBAccessToken: {
           getCurrentAccessToken: (
             callback: (token: { accessToken?: string } | null) => void,
@@ -34,9 +46,9 @@ vi.mock("react-native", async () => {
           },
         },
         FBLoginManager: {
-          logInWithPermissions: (permissions: string[]) => {
+          logInWithPermissions: (...args: unknown[]) => {
             lifecycleEvents.push("fbsdk-login-native");
-            return logInWithPermissions(permissions);
+            return logInWithPermissions(...args);
           },
         },
       };
@@ -67,15 +79,21 @@ vi.mock("@mobile/auth/nativeFacebookSdkInitializer", () => ({
   logoutNativeFacebookSdk: () => logoutNativeFacebookSdk(),
 }));
 
+vi.mock("expo-crypto", () => ({
+  CryptoDigestAlgorithm: { SHA256: "SHA-256" },
+  digestStringAsync: async (_algorithm: string, value: string) => `sha256(${value})`,
+  randomUUID: () => "raw-nonce-1",
+}));
+
 const facebookCredential = { providerId: "facebook.com" };
-const credential = vi.fn((_accessToken: string) => facebookCredential);
+const credential = vi.fn((_token: string, _rawNonce?: string) => facebookCredential);
 const getAuth = vi.fn(() => ({ kind: "rnfb-auth" }));
 const signInWithCredential = vi.fn();
 const rnfbSignOut = vi.fn();
 
 vi.mock("@react-native-firebase/auth", () => ({
   FacebookAuthProvider: {
-    credential: (accessToken: string) => credential(accessToken),
+    credential: (...args: [string, string?]) => credential(...args),
   },
   getAuth: () => getAuth(),
   signInWithCredential: (auth: unknown, value: unknown) =>
@@ -88,7 +106,9 @@ describe("nativeFacebookAuth", () => {
     vi.resetModules();
     vi.unstubAllEnvs();
     platformState.OS = "android";
+    nativeModulesState.facebookLinked = true;
     lifecycleEvents.length = 0;
+    getAuthenticationToken.mockReset();
     initializeNativeFacebookSdk.mockReset();
     initializeNativeFacebookSdk.mockImplementation(async () => {
       lifecycleEvents.push("facebook-init");
@@ -147,9 +167,10 @@ describe("nativeFacebookAuth", () => {
     expect(getAuth).not.toHaveBeenCalled();
   });
 
-  it("keeps iOS disabled until its Limited Login nonce/token flow is implemented", async () => {
+  it("iOS on a binary without the Meta SDK > then hidden, and Meta is never called", async () => {
     configureFacebook();
     platformState.OS = "ios";
+    nativeModulesState.facebookLinked = false;
 
     const {
       NativeFacebookNotConfiguredError,
@@ -162,6 +183,84 @@ describe("nativeFacebookAuth", () => {
       NativeFacebookNotConfiguredError,
     );
     expect(logInWithPermissions).not.toHaveBeenCalled();
+  });
+
+  it("iOS Limited Login > hashes a fresh nonce for Meta, then gives Firebase the token and the raw nonce", async () => {
+    configureFacebook();
+    platformState.OS = "ios";
+    logInWithPermissions.mockResolvedValue({ isCancelled: false });
+    getAuthenticationToken.mockResolvedValue({
+      authenticationToken: "meta-oidc-token",
+      nonce: "sha256(raw-nonce-1)",
+    });
+    const getIdToken = vi.fn().mockResolvedValue("firebase-id-token");
+    signInWithCredential.mockResolvedValue({ user: { getIdToken } });
+
+    const { isNativeFacebookSignInEnabled, signInWithNativeFacebook } =
+      await import("@mobile/auth/nativeFacebookAuth");
+
+    expect(isNativeFacebookSignInEnabled()).toBe(true);
+    await expect(signInWithNativeFacebook()).resolves.toEqual({
+      idToken: "firebase-id-token",
+    });
+    // Limited Login: no tracking, no Graph access token.
+    expect(logInWithPermissions).toHaveBeenCalledWith(
+      ["public_profile", "email"],
+      "limited",
+      "sha256(raw-nonce-1)",
+    );
+    expect(getCurrentAccessToken).not.toHaveBeenCalled();
+    expect(credential).toHaveBeenCalledWith("meta-oidc-token", "raw-nonce-1");
+    expect(logoutNativeFacebookSdk).toHaveBeenCalledOnce();
+    expect(secureStoreItems.size).toBe(0);
+    expect(lifecycleEvents.slice(0, 4)).toEqual([
+      "marker-write",
+      "facebook-init",
+      "fbsdk-login-native",
+      "fbsdk-auth-token-native",
+    ]);
+  });
+
+  it("iOS Limited Login > a token minted for another nonce never reaches Firebase", async () => {
+    configureFacebook();
+    platformState.OS = "ios";
+    logInWithPermissions.mockResolvedValue({ isCancelled: false });
+    getAuthenticationToken.mockResolvedValue({
+      authenticationToken: "meta-oidc-token",
+      nonce: "sha256(someone-else)",
+    });
+
+    const { signInWithNativeFacebook } = await import("@mobile/auth/nativeFacebookAuth");
+
+    await expect(signInWithNativeFacebook()).rejects.toThrow(/nonce/i);
+    expect(signInWithCredential).not.toHaveBeenCalled();
+    expect(logoutNativeFacebookSdk).toHaveBeenCalledOnce();
+  });
+
+  it("iOS Limited Login > no authentication token fails before Firebase", async () => {
+    configureFacebook();
+    platformState.OS = "ios";
+    logInWithPermissions.mockResolvedValue({ isCancelled: false });
+    getAuthenticationToken.mockResolvedValue(null);
+
+    const { signInWithNativeFacebook } = await import("@mobile/auth/nativeFacebookAuth");
+
+    await expect(signInWithNativeFacebook()).rejects.toThrow(/authentication token/i);
+    expect(signInWithCredential).not.toHaveBeenCalled();
+  });
+
+  it("iOS Limited Login > a cancelled Meta page is a silent cancel", async () => {
+    configureFacebook();
+    platformState.OS = "ios";
+    logInWithPermissions.mockResolvedValue({ isCancelled: true });
+
+    const { NativeFacebookSignInCancelledError, signInWithNativeFacebook } =
+      await import("@mobile/auth/nativeFacebookAuth");
+
+    await expect(signInWithNativeFacebook()).rejects.toBeInstanceOf(
+      NativeFacebookSignInCancelledError,
+    );
+    expect(getAuthenticationToken).not.toHaveBeenCalled();
   });
 
   it("uses the Meta SDK access token to create a Firebase credential", async () => {

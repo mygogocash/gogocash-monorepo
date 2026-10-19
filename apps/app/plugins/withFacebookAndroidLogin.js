@@ -1,6 +1,6 @@
-// Android-only Facebook Login config. The upstream Expo plugin also mutates
-// iOS and installs an AppDelegate subscriber, but GoGoCash deliberately keeps
-// Facebook hidden on iOS until nonce-bound Limited Login is implemented.
+// Android Facebook Login config. The upstream Expo plugin also mutates iOS;
+// plugins/withFacebookIosLogin.js is the iOS half (Limited Login), and
+// plugins/withFacebookIosDeferredInit.js keeps the SDK from starting at launch.
 
 const {
   createRunOncePlugin,

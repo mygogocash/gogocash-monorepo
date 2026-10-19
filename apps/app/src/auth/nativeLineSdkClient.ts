@@ -1,4 +1,4 @@
-import { Platform } from "react-native";
+import { Platform, TurboModuleRegistry } from "react-native";
 
 import {
   clearNativeLineCleanupPending,
@@ -7,10 +7,10 @@ import {
 
 /**
  * Thin adapter over `@xmartlabs/react-native-line` so login/logout never
- * evaluate the TurboModule on web or iOS. The vendor default export calls
- * `TurboModuleRegistry.getEnforcing('LineLogin')`, which throws when the
- * native module is not in the binary — iOS autolinking excludes it on
- * purpose (Guideline 4.8 / Sign in with Apple still off).
+ * evaluate the TurboModule on the web, or on an iOS binary without it. The
+ * vendor default export calls `TurboModuleRegistry.getEnforcing('LineLogin')`,
+ * which throws when the native module is not in the binary — iOS store
+ * binaries up to 1.0.10 excluded it from autolinking.
  */
 
 type NativeLineProfile = {
@@ -61,17 +61,36 @@ function readLineChannelId(): string {
   return process.env.EXPO_PUBLIC_LINE_CHANNEL_ID?.trim() ?? "";
 }
 
+/** LineSDK Swift's LineSDKError.authorizeFailed(.userCancelled): the member closed the login page. */
+const IOS_LINE_USER_CANCELLED_CODE = "3003";
+
 export function isNativeLineUserCancelError(error: unknown): boolean {
   const code = readErrorCode(error);
-  if (code === "LOGIN_CANCELLED" || code === "CANCEL") {
+  if (code === "LOGIN_CANCELLED" || code === "CANCEL" || code === IOS_LINE_USER_CANCELLED_CODE) {
     return true;
   }
   const message = error instanceof Error ? error.message : "";
   return /login was cancelled by the user/i.test(message);
 }
 
+const LINE_TURBO_MODULE = "LineLogin";
+
+/** iOS only needs the probe: every Android store binary since 1.0.3 links the SDK. */
+export function isNativeLineModuleLinked(): boolean {
+  try {
+    return TurboModuleRegistry?.get?.(LINE_TURBO_MODULE) != null;
+  } catch {
+    return false;
+  }
+}
+
+function binaryMayHaveNativeLineSdk(): boolean {
+  if (Platform.OS === "android") return true;
+  return Platform.OS === "ios" && isNativeLineModuleLinked();
+}
+
 async function loadNativeLineSdk(): Promise<NativeLineSdk> {
-  if (Platform.OS !== "android") {
+  if (!binaryMayHaveNativeLineSdk()) {
     throw new Error(NATIVE_LINE_SDK_UNAVAILABLE_MESSAGE);
   }
 
@@ -150,7 +169,7 @@ export async function loginNativeLineSdk(channelId: string): Promise<{
 }
 
 /**
- * Revoke the LINE Android session. `Line.logout()` needs `setup(channelId)`
+ * Revoke the native LINE session. `Line.logout()` needs `setup(channelId)`
  * first: the native client is in-process, the access token is not. After
  * process death, calling logout without setup returns NOT_SETUP and would
  * otherwise leave the previous LINE identity warm.
@@ -160,7 +179,7 @@ export async function loginNativeLineSdk(channelId: string): Promise<{
  * must still fail so GoGoCash logout cannot report a clean teardown.
  */
 export async function logoutNativeLineSdk(): Promise<void> {
-  if (Platform.OS !== "android") {
+  if (Platform.OS !== "android" && Platform.OS !== "ios") {
     return;
   }
 

@@ -97,11 +97,13 @@ describe("native oauth config parity", () => {
       expo?: { autolinking?: { ios?: { exclude?: string[] } } };
     };
     expect(pkg.dependencies?.["react-native-fbsdk-next"]).toBe("13.4.3");
-    expect(pkg.expo?.autolinking?.ios?.exclude).toContain(
+    // Facebook Limited Login on iPhone (owner, 2026-10-19): the Meta SDK links on iOS too.
+    expect(pkg.expo?.autolinking?.ios?.exclude ?? []).not.toContain(
       "react-native-fbsdk-next",
     );
     expect(pkg.dependencies?.["@xmartlabs/react-native-line"]).toBe("6.0.1");
-    expect(pkg.expo?.autolinking?.ios?.exclude).toContain(
+    // LINE on iPhone (owner, 2026-10-19): the SDK now links on iOS as well.
+    expect(pkg.expo?.autolinking?.ios?.exclude ?? []).not.toContain(
       "@xmartlabs/react-native-line",
     );
 
@@ -160,7 +162,7 @@ describe("native oauth config parity", () => {
     expect(appConfigSource).toContain('policy: "appVersion"');
   });
 
-  it("keeps the Facebook native bridge out of iOS while retaining Android autolinking", () => {
+  it("links the Meta SDK on both platforms, but the Android-only deferred initializer stays off iOS", () => {
     type AutolinkerOutput = {
       dependencies?: Record<
         string,
@@ -192,11 +194,13 @@ describe("native oauth config parity", () => {
       appRoot,
       "--json",
     );
+    // Its Expo AppDelegate subscriber links too; withFacebookIosDeferredInit
+    // rewrites it at prebuild so Meta's SDK never starts at launch.
     expect(
       appleModules.modules?.some(
         (module) => module.packageName === "react-native-fbsdk-next",
       ),
-    ).toBe(false);
+    ).toBe(true);
     expect(
       appleModules.modules?.some(
         (module) => module.packageName === "facebook-deferred-initializer",
@@ -225,10 +229,10 @@ describe("native oauth config parity", () => {
       appRoot,
       "--json",
     );
-    expect(iosConfig.dependencies?.["react-native-fbsdk-next"]).toBeUndefined();
+    expect(iosConfig.dependencies?.["react-native-fbsdk-next"]?.platforms?.ios).toBeTruthy();
     expect(
       iosConfig.dependencies?.["@xmartlabs/react-native-line"],
-    ).toBeUndefined();
+    ).toBeDefined();
 
     const androidConfig = runAutolinker(
       "react-native-config",

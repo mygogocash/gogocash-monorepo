@@ -137,9 +137,14 @@ export function resolveAuthSocialProviders<T extends { id: string }>(
     if (options.nativeAppleEnabled !== true) {
       return [];
     }
+    // LINE and Facebook Limited Login (owner, 2026-10-19) ride behind Apple
+    // exactly like Google: the rail below withdraws them whenever Apple is not
+    // offered.
     const iosAllowed = new Map<string, boolean>([
       ["apple", true],
+      ["facebook", options.nativeFacebookEnabled === true],
       ["google", options.nativeGoogleEnabled === true],
+      ["line", options.nativeLineEnabled === true],
     ]);
     // Filter over `providers`, not `sourceProviders`: apple sits in
     // BACKEND_HIDDEN_PROVIDER_IDS (it stays hidden on web) and has already been
@@ -179,21 +184,16 @@ export function resolveAuthSocialProviders<T extends { id: string }>(
       .sort((a, b) => Number(b.id === "apple") - Number(a.id === "apple"));
   }
 
-  // Android native sign-in is phone plus Google, and LINE when the native LINE
-  // SDK probe is on. Telegram stays browser-only. Facebook is withdrawn: the
-  // flow reached Firebase as a web-method credential and failed with
-  // "[auth/unknown] Exception in HostFunction: Sign in with Facebook is
-  // not supported via this method; the Facebook TOS dictate that you must use
-  // the Facebook Android SDK for Facebook login." Rather than leave a button
-  // that always fails, it is hidden until that path is proven end to end.
+  // Android native sign-in is phone plus Google, LINE when the native LINE SDK
+  // probe is on, and Facebook when the Meta SDK probe is on. Telegram stays
+  // browser-only.
   //
-  // `nativeFacebookEnabled` is intentionally NOT consulted: the native Meta SDK
-  // seam in auth/nativeFacebookAuth.ts stays in place for a future re-enable,
-  // but no environment configuration may surface the button before then.
-  //
-  // LINE is the opposite: the compiled ceiling includes it only when
-  // `nativeLineEnabled` is true, so a binary without the SDK cannot grow a
-  // LINE button from a remote toggle.
+  // Facebook was withdrawn 2026-08-13 (#1777): it reached Firebase as a
+  // web-method credential and Meta's TOS refused it. auth/nativeFacebookAuth.ts
+  // now goes through the Meta Android SDK, and the owner switched it back on
+  // 2026-10-19. Like LINE, the compiled ceiling includes it only when its probe
+  // is true (SDK in the binary plus app id and client token), so a remote
+  // toggle can never grow a button the build cannot honour.
   return narrowByRemoteAvailability(
     sourceProviders.filter((provider) => {
       if (provider.id === "google") {
@@ -201,6 +201,9 @@ export function resolveAuthSocialProviders<T extends { id: string }>(
       }
       if (provider.id === "line") {
         return options.nativeLineEnabled === true;
+      }
+      if (provider.id === "facebook") {
+        return options.nativeFacebookEnabled === true;
       }
       return false;
     }),

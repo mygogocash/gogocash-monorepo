@@ -7,6 +7,7 @@ import {
   markNativeLineCleanupPending,
 } from "@mobile/auth/nativeLineSessionMarker";
 import {
+  isNativeLineModuleLinked,
   isNativeLineUserCancelError,
   loginNativeLineSdk,
   logoutNativeLineSdk,
@@ -14,17 +15,19 @@ import {
 } from "@mobile/auth/nativeLineSdkClient";
 
 /**
- * Android LINE Login for the store app (#2112 follow-on).
+ * LINE Login for the store app: Android (#2112 follow-on), and iOS since the
+ * owner's 2026-10-19 call.
  *
  * The credential is a LINE access token, exchanged by the existing
- * `POST /auth/line-login` path — the same one LIFF uses on web. iOS stays
- * off: Sign in with Apple is still disabled, and offering LINE without it is
- * Guideline 4.8.
+ * `POST /auth/line-login` path — the same one LIFF uses on web. On iOS LINE is
+ * offered only behind Sign in with Apple (Guideline 4.8); the provider rail in
+ * backendIntegrationScope enforces that.
  *
- * The button stays hidden until this binary has the LINE Android SDK AND
+ * The button stays hidden until this binary has the LINE SDK AND
  * `EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS` contains `line` AND
- * `EXPO_PUBLIC_LINE_CHANNEL_ID` is set. That is what stops a LINE button from
- * rendering and then failing.
+ * `EXPO_PUBLIC_LINE_CHANNEL_ID` is set. On iOS the SDK is probed at runtime:
+ * store binaries up to 1.0.10 excluded it from autolinking, and JS that
+ * reaches one over the air must not grow a LINE button that then faults.
  */
 
 export class NativeLineNotConfiguredError extends Error {
@@ -55,9 +58,10 @@ function readLineChannelId(): string {
 }
 
 export function isNativeLineSignInEnabled(): boolean {
-  return Boolean(
-    Platform.OS === "android" && lineIsAllowlisted() && readLineChannelId(),
-  );
+  const binaryHasSdk =
+    Platform.OS === "android" ||
+    (Platform.OS === "ios" && isNativeLineModuleLinked());
+  return Boolean(binaryHasSdk && lineIsAllowlisted() && readLineChannelId());
 }
 
 export function signInWithNativeLine(): Promise<{

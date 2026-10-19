@@ -174,7 +174,7 @@ export async function getFirebaseIdToken(
  */
 async function signOutNativeFirebaseClients(): Promise<unknown[]> {
   const errors: unknown[] = [];
-  if (Platform.OS === "android") {
+  if (Platform.OS === "android" || Platform.OS === "ios") {
     try {
       // The marker is written before any Meta login and survives OTA reloads.
       // It avoids loading an unconfigured SDK in builds that never used

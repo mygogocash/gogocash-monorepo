@@ -185,7 +185,8 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     signInWithNativeGoogle.mockReset();
     signInWithNativeFacebook.mockReset();
     isNativeFacebookSignInEnabled.mockReset();
-    isNativeFacebookSignInEnabled.mockReturnValue(true);
+    // Default build: no Meta config, so native Facebook is off unless a test turns it on.
+    isNativeFacebookSignInEnabled.mockReturnValue(false);
     useNativeAppleSignInAvailable.mockReset();
     useNativeAppleSignInAvailable.mockReturnValue(false);
     exchangeFirebaseIdToken.mockReset();
@@ -459,21 +460,40 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     expect(signInWithSocialProvider).not.toHaveBeenCalled();
   });
 
-  it("native social > renders Google only, with Facebook withdrawn", () => {
-    // Founder (2026-08-13): mobile is phone + Google. Facebook reached
-    // Firebase as a web-method credential and always failed with
-    // "[auth/unknown] ... you must use the Facebook Android SDK", so the
-    // button is withdrawn rather than left to fail. LINE stays hidden until
-    // the native SDK env (allowlist + channel id) is present; Telegram stays
-    // browser-only.
+  it("native social > Android Meta SDK configured > shows Facebook next to Google", () => {
+    // Withdrawn 2026-08-13 (#1777) when Facebook reached Firebase as a web-method
+    // credential; back on 2026-10-19 through the Meta Android SDK, only when the
+    // build carries it and its config. LINE stays hidden until its own SDK env;
+    // Telegram stays browser-only.
     platformState.OS = "android";
     isNativeFacebookSignInEnabled.mockReturnValue(true);
 
     renderLogin();
-    expect(screen.queryByRole("button", { name: "Facebook" })).toBeNull();
-    expect(screen.queryByRole("button", NATIVE_GOOGLE_BUTTON)).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Facebook" })).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Google" })).not.toBeNull();
     expect(screen.queryByRole("button", { name: "LINE" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Telegram" })).toBeNull();
+    expect(openURL).not.toHaveBeenCalled();
+  });
+
+  it("native social > tapping Facebook after age on android > uses the native Meta SDK, never the browser", async () => {
+    platformState.OS = "android";
+    isNativeFacebookSignInEnabled.mockReturnValue(true);
+    signInWithNativeFacebook.mockResolvedValue({ idToken: "native-facebook-id-token" });
+
+    renderLogin();
+    acceptSocialConsents();
+    fireEvent.click(screen.getByRole("button", { name: "Facebook" }));
+
+    await waitFor(() => {
+      expect(signInWithNativeFacebook).toHaveBeenCalled();
+    });
+    await waitFor(() => {
+      expect(exchangeFirebaseIdToken).toHaveBeenCalledWith(
+        expect.objectContaining({ idToken: "native-facebook-id-token", intent: "register" }),
+      );
+    });
+    expect(signInWithSocialProvider).not.toHaveBeenCalled();
     expect(openURL).not.toHaveBeenCalled();
   });
 
@@ -547,12 +567,11 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     // one Apple names. Google alone tripped the rule, so the interim fix removed
     // every provider on iOS; Apple's arrival restores Google alongside it.
     //
-    // Facebook stays hidden on native for its own reason (the credential reaches
-    // Firebase as a web method and always fails), and LINE/Telegram need
-    // browser-only flows — so this also pins that Apple did not reopen those.
+    // Facebook and LINE need their native SDK probes (off here) and Telegram a
+    // browser-only flow — so this also pins that Apple did not reopen those.
     platformState.OS = "ios";
     useNativeAppleSignInAvailable.mockReturnValue(true);
-    isNativeFacebookSignInEnabled.mockReturnValue(true);
+    isNativeFacebookSignInEnabled.mockReturnValue(false);
 
     renderLogin();
 
@@ -563,6 +582,22 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     expect(screen.queryByRole("button", { name: "Telegram" })).toBeNull();
     expect(screen.queryByText("Other ways to sign in")).not.toBeNull();
     expect(openURL).not.toHaveBeenCalled();
+  });
+
+  it("native social > iOS Meta SDK configured > Facebook (Limited Login) after Apple", () => {
+    platformState.OS = "ios";
+    useNativeAppleSignInAvailable.mockReturnValue(true);
+    isNativeFacebookSignInEnabled.mockReturnValue(true);
+
+    renderLogin();
+
+    const names = screen
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label"))
+      .filter((label): label is string => label === "Apple" || label === "Facebook" || label === "Google");
+    expect(names[0]).toBe("Apple");
+    expect(names).toContain("Facebook");
+    expect(names).toContain("Google");
   });
 
   it("native social > Android still omits Google when its client ID is unavailable", () => {
@@ -633,11 +668,7 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     expect(exchangeFirebaseIdToken).not.toHaveBeenCalled();
   });
 
-  it("native social > keeps Facebook hidden on Android until Limited Login is implemented", () => {
-    // Was an iOS case; iOS now hides every provider under Guideline 4.8, which
-    // would make a Facebook-specific assertion there pass for the wrong reason.
-    // Android is where "Facebook stays hidden, Google stays visible" is still a
-    // real, falsifiable contract.
+  it("native social > keeps Facebook hidden on Android when the Meta SDK is not configured", () => {
     platformState.OS = "android";
     isNativeFacebookSignInEnabled.mockReturnValue(false);
 

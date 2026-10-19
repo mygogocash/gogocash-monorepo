@@ -25,12 +25,17 @@ export function SignInAgreeSheet({
   consent,
   onAccept,
   onClose,
+  onDismissed,
   signUp,
+  visible,
 }: {
   consent: SignInGuideProps["consent"];
   onAccept(): void;
   onClose(): void;
+  /** iOS: the sheet has finished closing, so a held native sign-in can present. */
+  onDismissed(): void;
   signUp: boolean;
+  visible: boolean;
 }) {
   const styles = useGuideStyles(createStyles);
   const g = useGuide();
@@ -53,10 +58,11 @@ export function SignInAgreeSheet({
       gap={0}
       headGap={12}
       onClose={onClose}
+      onDismissed={onDismissed}
       testID="guide-signin-agree-sheet"
       title={tc(signUp ? "Before you sign up" : "Before you sign in")}
-      // Mounted only while a sign-in is held, so it is always open.
-      visible
+      // Mounted while a sign-in is held; on iOS it stays mounted through its fade-out.
+      visible={visible}
     >
       <GText color={g.ink2} size={14}>
         {tc(

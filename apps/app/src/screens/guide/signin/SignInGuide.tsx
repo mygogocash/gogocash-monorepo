@@ -2,6 +2,7 @@ import { useState, type ReactNode, type RefObject } from "react";
 import {
   ActivityIndicator,
   Image,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -31,6 +32,7 @@ import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 import logoMarkImage from "../../../../assets/nav/logo.png";
 import { SignInCountrySheet } from "./SignInCountrySheet";
 import { SignInAgreeSheet } from "./SignInAgreeSheet";
+import { useHeldSignIn } from "./useHeldSignIn";
 import { SignInCodeStep, type SignInCodeProps } from "./SignInCodeStep";
 import { SignInEmailFields, type SignInEmailProps } from "./SignInEmailFields";
 import { SignInResetStep, type SignInResetProps } from "./SignInResetStep";
@@ -124,7 +126,6 @@ export function SignInGuide({
   const g = useGuide();
   const tc = useCopy();
   const insets = useSafeAreaInsets();
-  const [held, setHeld] = useState<Held | null>(null);
   const [chosenTab, setChosenTab] = useState<SignInTab>(startTab);
   const byEmail = method === "email";
   // On email the screen's own email mode is the tab, so the two never disagree.
@@ -148,9 +149,10 @@ export function SignInGuide({
     else if (action.kind === "email") email.onSubmit();
     else providers?.onPress(action.provider);
   };
+  const agreeSheet = useHeldSignIn<Held>({ run, waitForDismiss: Platform.OS === "ios" });
   const ask = (action: Held) => {
     if (agreed) run(action);
-    else setHeld(action);
+    else agreeSheet.hold(action);
   };
 
   return (
@@ -270,15 +272,14 @@ export function SignInGuide({
         visible={phone.countryMenuOpen}
       />
       {/* Mounted only while a sign-in is held, so closing it leaves nothing behind. */}
-      {held ? (
+      {agreeSheet.held ? (
         <SignInAgreeSheet
           consent={consent}
-          onAccept={() => {
-            setHeld(null);
-            run(held);
-          }}
-          onClose={() => setHeld(null)}
+          onAccept={agreeSheet.accept}
+          onClose={agreeSheet.close}
+          onDismissed={agreeSheet.onDismissed}
           signUp={signUp}
+          visible={agreeSheet.open}
         />
       ) : null}
       {recaptchaModal}

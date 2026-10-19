@@ -47,7 +47,7 @@ describe("Profile social-link platform support", () => {
     ).toBe(false);
   });
 
-  it("supports configured Android Facebook without advertising web-only providers", () => {
+  it("supports configured native Facebook (Android SDK, iOS Limited Login) without advertising web-only providers", () => {
     expect(
       resolveSocialLinkProviderSupport("facebook", {
         ...backend,
@@ -59,7 +59,7 @@ describe("Profile social-link platform support", () => {
         ...backend,
         platform: "ios",
       }),
-    ).toBe(false);
+    ).toBe(true);
     expect(
       resolveSocialLinkProviderSupport("line", {
         ...backend,

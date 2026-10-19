@@ -63,9 +63,16 @@ after the member taps login and the app never receives a token.
 Store builds set `EXPO_PUBLIC_LINE_CHANNEL_ID=2009098578`. The API keeps
 `LINE_CHANNEL_ID` as the Mini App prefix and additionally allowlists
 `LINE_NATIVE_CHANNEL_ID=2009098578`. Do not replace the Mini App
-`LINE_CHANNEL_ID`. Leave the iOS bundle ID empty.
+`LINE_CHANNEL_ID`.
 
-iOS native LINE stays off until Sign in with Apple is enabled (Guideline 4.8).
+iOS native LINE (owner, 2026-10-19), on the same channel `2009098578`:
+
+1. LINE Login settings → **iOS bundle ID**: `co.gogocash.app`.
+2. Leave **iOS universal link** empty: the app returns on the
+   `line3rdp.co.gogocash.app` URL scheme (`plugins/withLineIosLogin.js`).
+
+Until the bundle ID is saved, LINE refuses the login from the iOS app. iOS
+offers LINE only behind Sign in with Apple (Guideline 4.8).
 
 ## Staging Web LINE Login (`invalid url` 400 — issue #2244)
 
