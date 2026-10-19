@@ -80,9 +80,10 @@ describe("handleAdminMcpHttp", () => {
       params: {},
     });
     assert.equal(unauth.status, 401);
+    // RFC 9728 §5.1: clients find the authorization server from this parameter.
     assert.match(
       unauth.headers.get("www-authenticate") ?? "",
-      /oauth-protected-resource/,
+      /^Bearer resource_metadata="https?:\/\/[^"]+\/\.well-known\/oauth-protected-resource"$/,
     );
   });
 

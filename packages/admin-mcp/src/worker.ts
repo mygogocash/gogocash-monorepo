@@ -17,6 +17,7 @@ import {
   hasAccessOAuthConfig,
   type AccessOAuthEnv,
 } from "./access-oauth.js";
+import { checkClientRegistration } from "./client-registration.js";
 import { handleAdminMcpHttp, type AdminMcpWorkerEnv } from "./http.js";
 
 export type AdminMcpCloudflareEnv = AdminMcpWorkerEnv & AccessOAuthEnv;
@@ -52,6 +53,9 @@ function oauthProvider() {
     authorizeEndpoint: "/authorize",
     tokenEndpoint: "/token",
     clientRegistrationEndpoint: "/register",
+    // No consent screen sits in front of Access, so only redirects that cannot
+    // reach a third-party web origin may register (client-registration.ts).
+    clientRegistrationCallback: checkClientRegistration,
     accessTokenTTL: 900,
     refreshTokenTTL: 0,
     resourceMetadata: {

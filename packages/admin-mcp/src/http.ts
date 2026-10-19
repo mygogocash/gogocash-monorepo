@@ -121,7 +121,7 @@ function unauthorized(
 ): Response {
   const origin = publicMcpOrigin(env, request.url);
   return jsonResponse({ error: message }, 401, {
-    "www-authenticate": `Bearer FAKESECRET_g3h4i5j6k7l8m9n0o1p2="${origin}/.well-known/oauth-protected-resource"`,
+    "www-authenticate": `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource"`,
   });
 }
 

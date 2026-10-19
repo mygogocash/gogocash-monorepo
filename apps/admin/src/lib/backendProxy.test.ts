@@ -456,6 +456,66 @@ describe("isPublicBackendPath", () => {
   });
 });
 
+describe("proxyToBackend — stored files on the admin origin", () => {
+  function proxyStoredFile(contentType: string, body = "x") {
+    return proxyToBackend({
+      method: "GET",
+      pathSegments: ["admin", "stored-media", "stream"],
+      search: "?ref=withdraw-slips%2Fa",
+      requestHeaders: new Headers(),
+      body: null,
+      accessToken: "server-jwt",
+      upstreamBase: "http://localhost:8080",
+      fetchImpl: vi.fn().mockResolvedValue(
+        new Response(body, {
+          status: 200,
+          headers: { "Content-Type": contentType },
+        }),
+      ),
+    });
+  }
+
+  it.each([
+    "text/html; charset=utf-8",
+    "image/svg+xml",
+    "application/xhtml+xml",
+    "text/javascript",
+    "application/javascript",
+    "application/xml",
+  ])(
+    "given an uploaded %s file > then it downloads in a sandbox instead of running as the viewing admin",
+    async (contentType) => {
+      const response = await proxyStoredFile(
+        contentType,
+        "<script>steal()</script>",
+      );
+
+      expect(response.headers.get("Content-Disposition")).toBe("attachment");
+      expect(response.headers.get("Content-Security-Policy")).toBe(
+        "sandbox; default-src 'none'",
+      );
+      expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    },
+  );
+
+  it.each([
+    "application/json",
+    "image/png",
+    "image/jpeg",
+    "application/pdf",
+    "text/csv",
+  ])(
+    "given a %s response > then it is passed through inline, never MIME-sniffed",
+    async (contentType) => {
+      const response = await proxyStoredFile(contentType);
+
+      expect(response.headers.get("Content-Disposition")).toBeNull();
+      expect(response.headers.get("Content-Security-Policy")).toBeNull();
+      expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    },
+  );
+});
+
 describe("proxyToBackend — public paths", () => {
   it("forwards without a token when allowUnauthenticated is set", async () => {
     const fetchImpl = vi

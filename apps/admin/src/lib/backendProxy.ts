@@ -282,6 +282,26 @@ export type ProxyToBackendArgs = {
   allowUnauthenticated?: boolean;
 };
 
+/**
+ * Uploaded files (withdraw slips, banners) stream through this proxy with the
+ * type their uploader declared. Served inline from the admin origin, an HTML,
+ * SVG or script file would run with the viewing admin's session, so one admin
+ * could plant a page that acts as another (and same-origin calls pass the
+ * CSRF check). Active types therefore download, in a sandbox, and nothing is
+ * MIME-sniffed into an active type. JSON, images, PDFs and CSVs are unchanged.
+ */
+const ACTIVE_CONTENT_TYPE =
+  /^(?:text\/html|application\/xhtml\+xml|image\/svg\+xml|text\/xml|application\/xml|text\/(?:java|ecma)script|application\/(?:x-)?(?:java|ecma)script)\b/i;
+
+function hardenProxiedResponseHeaders(headers: Headers): void {
+  headers.set("X-Content-Type-Options", "nosniff");
+  const contentType = (headers.get("content-type") ?? "").trim();
+  if (ACTIVE_CONTENT_TYPE.test(contentType)) {
+    headers.set("Content-Disposition", "attachment");
+    headers.set("Content-Security-Policy", "sandbox; default-src 'none'");
+  }
+}
+
 export async function proxyToBackend(
   args: ProxyToBackendArgs,
 ): Promise<Response> {
@@ -329,6 +349,7 @@ export async function proxyToBackend(
   responseHeaders.delete("transfer-encoding");
   responseHeaders.delete("connection");
   responseHeaders.delete("content-encoding");
+  hardenProxiedResponseHeaders(responseHeaders);
 
   return new Response(upstream.body, {
     status: upstream.status,

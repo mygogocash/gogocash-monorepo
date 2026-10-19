@@ -137,12 +137,20 @@ const URL_PROPERTIES = [
 ];
 
 function scrubUrl(value: unknown): unknown {
-  if (typeof value !== "string" || !value.includes("?")) {
+  if (typeof value !== "string" || !/[?#]/.test(value)) {
     return value;
   }
   try {
     const url = new URL(value);
     let changed = false;
+    // The fragment carries credentials too: Telegram Mini Apps put their signed
+    // sign-in payload there (`#tgWebAppData=…`, see auth/telegramMiniApp.ts),
+    // and OAuth implicit flows return tokens there. Nothing GoGoCash analyses
+    // lives in the fragment, so it is dropped whole rather than by name.
+    if (url.hash) {
+      url.hash = "";
+      changed = true;
+    }
     for (const key of SENSITIVE_URL_PARAMS) {
       if (url.searchParams.has(key)) {
         url.searchParams.delete(key);

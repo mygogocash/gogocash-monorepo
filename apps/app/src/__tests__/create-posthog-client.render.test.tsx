@@ -461,6 +461,40 @@ describe("createPostHogClient (web / posthog-js)", () => {
     );
   });
 
+  it("before_send > drops the URL fragment, where Telegram puts its signed sign-in data", async () => {
+    // Telegram Mini Apps open `/#tgWebAppData=<signed user payload>`. The
+    // fragment is not a query param, so the param list alone let it through
+    // in $current_url, and the API accepts that payload as a sign-in for 24 h.
+    const { createPostHogClient, posthog } = await loadWebFactory();
+    createPostHogClient(
+      { posthogKey: "phc_web" },
+      { analyticsConsentGranted: true },
+    );
+    const options = posthog.__getState().options as {
+      before_send?: (event: Record<string, unknown>) => any;
+    };
+
+    const sent = options.before_send?.({
+      event: "$pageview",
+      properties: {
+        $current_url:
+          "https://app.gogocash.co/#tgWebAppData=query_id%3DAA%26user%3D%257B%2522id%2522%253A1%257D%26hash%3Dabc&tgWebAppVersion=8.0",
+        $referrer: "https://app.gogocash.co/wallet?utm_source=tg#access_token=xyz",
+        $set_once: {
+          $initial_current_url: "https://app.gogocash.co/#tgWebAppData=x",
+        },
+      },
+    });
+
+    expect(sent.properties.$current_url).toBe("https://app.gogocash.co/");
+    expect(sent.properties.$referrer).toBe(
+      "https://app.gogocash.co/wallet?utm_source=tg",
+    );
+    expect(sent.properties.$set_once.$initial_current_url).toBe(
+      "https://app.gogocash.co/",
+    );
+  });
+
   it("given consent withdrawn > then opts out without flush", async () => {
     const { createPostHogClient, noOpPostHogClient, posthog } =
       await loadWebFactory();
