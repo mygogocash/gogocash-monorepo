@@ -304,6 +304,19 @@ describe("Sign in · design B (2 ticks on a sheet)", () => {
     expect(screen.getByTestId("guide-signin-screen")).toBeTruthy();
   });
 
+  it("other ways > given the providers > each is its own full-width row like the Sign in button, saying Continue with it (owner, 2026-10-18)", () => {
+    renderSignIn();
+    const rows = screen.getAllByTestId(/^guide-signin-way-/);
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) {
+      const style = getComputedStyle(row);
+      expect(style.height).toBe("52px");
+      expect(style.flexDirection).toBe("row");
+      expect(row.textContent).toMatch(/^Continue with /);
+    }
+    expect(screen.getByTestId("guide-signin-way-line").textContent).toBe("Continue with LINE");
+  });
+
   it("other ways > given no ticks > a sign-in option asks on the sheet first", () => {
     renderSignIn();
 

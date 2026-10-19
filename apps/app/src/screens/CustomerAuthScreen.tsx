@@ -331,7 +331,17 @@ function createPhoneOtpAttemptSnapshot(
   };
 }
 
-export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
+export function CustomerAuthScreen({
+  callbackUrl,
+  inTabs = false,
+  mode,
+}: {
+  /** Where to land after sign-in when this screen is mounted outside /login (overrides the URL param). */
+  callbackUrl?: string;
+  /** Mounted inside (tabs), under the dock: leave room for it. */
+  inTabs?: boolean;
+  mode: "login" | "register";
+}) {
   // Sign-in and phone one-time code entry: Android window protection
   // (obscured touches, overlays) while this route is focused.
   useSecureWindow();
@@ -362,7 +372,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   }>();
   const postLoginPathForSession = (session: MobileSession) => {
     const isNewUser = session.is_new_user === true;
-    const path = resolvePostLoginPath(callbackUrlParam, isNewUser);
+    const path = resolvePostLoginPath(callbackUrl ?? callbackUrlParam, isNewUser);
     // Local design mix: a sign-in that just created the account and lands on
     // the new-member page (/welcome) sets the one-shot latch the page spends.
     // With the piece off nothing lands there and the latch is never written.
@@ -2630,6 +2640,7 @@ if (
             ? "new"
             : "member"
         }
+        underDock={inTabs}
       />
     );
   }

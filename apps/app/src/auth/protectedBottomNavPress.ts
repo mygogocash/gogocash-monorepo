@@ -1,4 +1,5 @@
 import { buildProtectedLoginRedirect } from "@mobile/auth/routeGuard";
+import { profileTabSignsInInPlace } from "@mobile/navigation/profileTabSignIn";
 
 const protectedBottomNavHrefs = new Set(["/profile", "/wallet", "/favorite"]);
 
@@ -27,6 +28,10 @@ export function queueProtectedBottomNavWhileSessionHydrates(
   }
 
   if (!options.isAuthed) {
+    // The Profile tab signs in in place with the new design; keep the tab (and its dock).
+    if (href === "/profile" && profileTabSignsInInPlace()) {
+      return href;
+    }
     return buildProtectedLoginRedirect(href) ?? "/login";
   }
 

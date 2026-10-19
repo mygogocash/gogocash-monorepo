@@ -29,6 +29,7 @@ import { ChevronDown } from "@mobile/theme/icons";
 import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 
 import logoMarkImage from "../../../../assets/nav/logo.png";
+import { GUIDE_NAV_CLEARANCE } from "../wallet/WalletGuide";
 import { SignInCountrySheet } from "./SignInCountrySheet";
 import { SignInAgreeSheet } from "./SignInAgreeSheet";
 import { SignInCodeStep, type SignInCodeProps } from "./SignInCodeStep";
@@ -44,6 +45,8 @@ const TAB_MODE = { member: "login", new: "register" } as const;
 export type SignInGuideProps = {
   /** /login opens on "member", /register on "new". */
   startTab: SignInTab;
+  /** Mounted inside (tabs) (the Profile tab, signed out): keep the last row clear of the dock. */
+  underDock?: boolean;
   /** Phone, or email + password in its place (canvas email A). */
   method: "phone" | "email";
   email: SignInEmailProps;
@@ -119,6 +122,7 @@ export function SignInGuide({
   recaptchaModal,
   reset,
   startTab,
+  underDock = false,
 }: SignInGuideProps) {
   const styles = useGuideStyles(createStyles);
   const g = useGuide();
@@ -169,7 +173,7 @@ export function SignInGuide({
         contentContainerStyle={[
           styles.page,
           {
-            paddingBottom: insets.bottom + 40,
+            paddingBottom: underDock ? Math.max(GUIDE_NAV_CLEARANCE, insets.bottom + 40) : insets.bottom + 40,
             paddingTop: insets.top + (step === "phone" ? 32 : 16),
           },
         ]}
@@ -340,7 +344,11 @@ function PhoneField({ phone }: { phone: SignInGuideProps["phone"] }) {
   );
 }
 
-/** "Other ways to sign in": a 4-across grid of 52 round icons with the name under each. */
+/**
+ * "Other ways to sign in": one full-width row per provider, 52 high and
+ * pill-shaped like the Sign in button above (owner, 2026-10-18), the brand
+ * icon on the left and "Continue with <provider>" in the middle.
+ */
 function OtherWays({
   dividerText,
   gap,
@@ -364,7 +372,7 @@ function OtherWays({
         </GText>
         <View style={styles.dividerRule} />
       </View>
-      <View style={styles.grid}>
+      <View style={styles.ways}>
         {providers.list.map((provider) => {
           const busy = providers.busyProviderId === provider.id;
           return (
@@ -377,10 +385,10 @@ function OtherWays({
               disabled={providers.disabled}
               key={provider.id}
               onPress={() => onPress(provider)}
-              style={[styles.way, providers.disabled ? styles.dimmed : null]}
+              style={({ pressed }) => [styles.way, pressed ? styles.wayPressed : null, providers.disabled ? styles.dimmed : null]}
               testID={`guide-signin-way-${provider.id}`}
             >
-              <View style={styles.wayCircle}>
+              <View style={styles.wayIcon}>
                 {busy ? (
                   <ActivityIndicator color={g.greenText} size="small" />
                 ) : (
@@ -388,9 +396,10 @@ function OtherWays({
                 )}
               </View>
               {/* Brand names stay as they are, as on today's page and the drawing. */}
-              <GText color={g.ink2} numberOfLines={1} size={12}>
-                {provider.label}
+              <GText bold numberOfLines={1} size={16} style={styles.wayWords}>
+                {tc("Continue with {provider}", { provider: provider.label })}
               </GText>
+              <View style={styles.wayIcon} />
             </Pressable>
           );
         })}
@@ -430,7 +439,6 @@ const createStyles = (g: GuidePalette) =>
     },
     fieldRule: { backgroundColor: g.line, height: 24, width: 1 },
     flag: { fontSize: 20, lineHeight: 24 },
-    grid: { flexDirection: "row", flexWrap: "wrap", rowGap: 16 },
     header: { alignItems: "center" },
     input: {
       color: g.ink,
@@ -450,15 +458,19 @@ const createStyles = (g: GuidePalette) =>
     submitAfterLink: { marginTop: 16 },
     switch: { alignSelf: "stretch", marginBottom: 24 },
     underline: { textDecorationLine: "underline" },
-    way: { alignItems: "center", gap: 8, width: "25%" },
-    wayCircle: {
+    way: {
       alignItems: "center",
       backgroundColor: g.card,
       borderColor: g.line,
       borderRadius: GUIDE_ROUND,
       borderWidth: 1,
+      flexDirection: "row",
       height: 52,
-      justifyContent: "center",
-      width: 52,
+      paddingHorizontal: 16,
     },
+    /** A fixed box on both sides keeps the words centred whatever the icon's width. */
+    wayIcon: { alignItems: "center", height: 24, justifyContent: "center", width: 24 },
+    wayPressed: { backgroundColor: g.surface },
+    wayWords: { flex: 1, textAlign: "center" },
+    ways: { gap: 12 },
   });
