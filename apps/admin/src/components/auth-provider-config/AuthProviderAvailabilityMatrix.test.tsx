@@ -66,9 +66,9 @@ describe("AuthProviderAvailabilityMatrix", () => {
     );
     // Telegram cannot complete natively on iOS, so there is no iOS/Telegram switch.
     expect(screen.queryByLabelText("Telegram on iOS")).toBeNull();
-    expect(
-      screen.getAllByText(/browser Login Widget/i).length,
-    ).toBeGreaterThan(0);
+    expect(screen.getAllByText(/browser Login Widget/i).length).toBeGreaterThan(
+      0,
+    );
     // Google and LINE (native SDK since 2026-10-19) on iOS are real switches.
     expect(screen.getByLabelText("Google on iOS")).toBeTruthy();
     expect(screen.getByLabelText("LINE on iOS")).toBeTruthy();
