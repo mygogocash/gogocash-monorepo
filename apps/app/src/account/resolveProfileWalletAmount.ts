@@ -8,15 +8,28 @@ import { webProfileWalletSummary } from "@mobile/design/webDesignParity";
 
 export const PROFILE_WALLET_AMOUNT_PLACEHOLDER = "—";
 
-function readSessionWalletAmount(sessionWallet: string | null | undefined): string | null {
-  if (typeof sessionWallet !== "string") {
+/**
+ * A `wallet` value as amount text ("0", "125.40", "1,234.56"), or null. The
+ * API also uses `wallet` for a member's crypto wallet (the native sign-in
+ * handoff sends `wallet ?? address`), so an 0x address can arrive in the same
+ * field and must never be shown as money.
+ */
+export function readWalletAmountText(wallet: unknown): string | null {
+  if (typeof wallet === "number") {
+    return Number.isFinite(wallet) ? String(wallet) : null;
+  }
+  if (typeof wallet !== "string") {
     return null;
   }
+  const trimmed = wallet.trim();
+  return /^-?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$/.test(trimmed) ? trimmed : null;
+}
 
-  const trimmed = sessionWallet.trim();
+function readSessionWalletAmount(sessionWallet: string | null | undefined): string | null {
+  const amount = readWalletAmountText(sessionWallet);
   // Whole-baht session strings ("0.00", "125.00") drop the noise decimals —
   // founder feedback 2026-07-11: a zero balance reads "0", not "0.00".
-  return trimmed ? trimmed.replace(/\.0+$/, "") : null;
+  return amount ? amount.replace(/\.0+$/, "") : null;
 }
 
 export function formatProfileWalletAmountTHB(amount: number): string {

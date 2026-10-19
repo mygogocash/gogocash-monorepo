@@ -57,6 +57,19 @@ describe("resolveProfileWalletAmount", () => {
     expect(resolveProfileWalletAmount("backend", "1,234.56", null)).toBe("1,234.56");
   });
 
+  it("resolveProfileWalletAmount > given a session wallet that is a crypto address > then never shows it as money", () => {
+    // The native sign-in handoff fills `session.wallet` from the user's
+    // `wallet ?? address` (apps/api auth.service), so a wallet-linked member
+    // carries an 0x address there. The money card must not render it.
+    const address = "0x52908400098527886E0F7030069857D2E4169EE7";
+    expect(resolveProfileWalletAmount("backend", address, null)).toBe(
+      PROFILE_WALLET_AMOUNT_PLACEHOLDER,
+    );
+    expect(resolveProfileWalletAmount("fixtures", address, null)).toBe(
+      webProfileWalletSummary.amount,
+    );
+  });
+
   it("resolveProfileWalletAmount > given backend mode without session wallet or wallet query > then shows placeholder", () => {
     expect(resolveProfileWalletAmount("backend", null, null)).toBe(
       PROFILE_WALLET_AMOUNT_PLACEHOLDER,

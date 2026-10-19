@@ -1,3 +1,4 @@
+import { readWalletAmountText } from "@mobile/account/resolveProfileWalletAmount";
 import type { UserProfileResponse } from "@mobile/api/profileTypes";
 import { readMembershipTier } from "@mobile/lib/membershipTier";
 
@@ -19,13 +20,7 @@ function maskProfileId(id: string): string {
 }
 
 function resolveAmount(wallet: UserProfileResponse["wallet"]): string | null {
-  if (typeof wallet === "number" && Number.isFinite(wallet)) {
-    return String(wallet);
-  }
-  if (typeof wallet === "string" && wallet.trim()) {
-    return wallet.trim();
-  }
-  return null;
+  return readWalletAmountText(wallet);
 }
 
 /**

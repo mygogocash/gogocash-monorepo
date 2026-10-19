@@ -59,6 +59,17 @@ describe("mapUserProfileToWalletSummary", () => {
     expect(summary.currency).toBe("THB");
   });
 
+  it("given a profile wallet that is a crypto address > then keeps the fallback amount", () => {
+    // On the API, `wallet` names a crypto wallet (it falls back to `address`),
+    // never a balance. The fallback carries the live wallet-check amount.
+    const summary = mapUserProfileToWalletSummary(
+      { ...freshLiveUser, wallet: "0x52908400098527886E0F7030069857D2E4169EE7" },
+      fallback
+    );
+
+    expect(summary.amount).toBe("3,180.24");
+  });
+
   it("given profile without tier but session fallback has gogopass > then uses session tier", () => {
     const summary = mapUserProfileToWalletSummary(freshLiveUser, {
       ...fallback,
