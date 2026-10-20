@@ -15,6 +15,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
+import { OFFER_DELETE_BLOCKED } from '../offer/offer-delete-guard';
 import { sanitiseLogUrl } from './sanitise-log-url';
 import {
   PLAY_INTEGRITY_FAILED,
@@ -124,6 +125,15 @@ const ALLOWED_ERROR_CODES = new Set<string>([
   // code, and for MISSING_ORDER_ALREADY_TRACKED from the closed-set
   // `tracked_status` that alone rides with it. Nothing else passes.
   ...MISSING_ORDER_REPEAT_CLAIM_ERROR_CODES,
+  // Programme delete refused because it has orders, taps or claims (#3112):
+  // the admin offers "Switch off" on this code. Only the code passes; the
+  // message names what the programme has.
+  OFFER_DELETE_BLOCKED,
+  // Brand delete refused while the brand has links or an active grouping
+  // (#2875): the admin's Delete brand card opens its blocked step, with
+  // "Delete anyway" for a superadmin, only on this code. Only the code
+  // passes; the counts in the body stay server-side.
+  'BRAND_DELETE_BLOCKED',
 ]);
 
 /** Only a flat object whose values are all finite numbers is surfaced. */

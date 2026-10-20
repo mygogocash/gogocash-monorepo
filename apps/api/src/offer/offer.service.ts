@@ -14,7 +14,7 @@ import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import type { Cache } from 'cache-manager';
 import { InjectModel } from '@nestjs/mongoose';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
-import { Model, type QueryFilter, Types } from 'mongoose';
+import { type ClientSession, Model, type QueryFilter, Types } from 'mongoose';
 import { createHash, randomUUID } from 'node:crypto';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
@@ -134,6 +134,11 @@ import {
 } from './landing-rail.contract';
 import { syncOfferTopBrandMembership } from './top-brand-membership';
 import { MISSION_ORDER_SCHEMA_VERSION } from './schemas/missing-order.schema';
+import { TrackingTap } from 'src/tracking-tap/schemas/tracking-tap.schema';
+import {
+  offerDeleteBlockedBody,
+  offerHistoryFilters,
+} from './offer-delete-guard';
 import {
   buildMissionOrderCustomerSnapshot,
   buildMissionOrderDedupeKey,
@@ -803,6 +808,15 @@ export class OfferService implements OnApplicationBootstrap {
   private readonly adminActivity?: AdminActivityService;
 
   /**
+   * #3112 — tap history for the programme delete guard. Property-injected for
+   * the constructor-arity reason given on `affiliateProviders`. Not
+   * @Optional(): OfferModule registers the model, and a guard that silently
+   * skipped taps would let a programme with history be deleted.
+   */
+  @InjectModel(TrackingTap.name)
+  private readonly trackingTapModel!: Model<TrackingTap>;
+
+  /**
    * Live country registry for public CMS `?country=` accept. Optional so
    * positional unit construction keeps working; missing → seed fallback.
    */
@@ -1308,6 +1322,13 @@ export class OfferService implements OnApplicationBootstrap {
     const result = await this.categoryIntegrity.withNormalWrite({
       legacy: async () => {
         const offerObjectId = new Types.ObjectId(id);
+        const target = await this.offerModel.findById(id).lean();
+        if (target) {
+          await this.assertOfferMayBeDeleted(
+            offerObjectId,
+            target as unknown as Record<string, unknown>,
+          );
+        }
         const deletedOffer = await this.offerModel.findOneAndDelete({
           _id: offerObjectId,
           $nor: [
@@ -1374,8 +1395,10 @@ export class OfferService implements OnApplicationBootstrap {
           .session(session)
           .lean();
         if (!offer) return;
-        this.assertOfferMayBeHardDeleted(
+        await this.assertOfferMayBeDeleted(
+          offerObjectId,
           offer as unknown as Record<string, unknown>,
+          session,
         );
         const assets = commandOwnedOfferAssets(
           offer as unknown as Record<string, unknown>,
@@ -1479,7 +1502,20 @@ export class OfferService implements OnApplicationBootstrap {
     };
   }
 
-  private assertOfferMayBeHardDeleted(offer: Record<string, unknown>): void {
+  /**
+   * Refuses a hard delete the catalogue cannot absorb: a provider-bound manual
+   * offer, or (#3112) a programme with orders, Shop now taps or missing-order
+   * claims. Those are switched Off instead, so old orders keep their
+   * programme, claims stay fileable and a partner sync does not re-add it.
+   *
+   * Reads run one after another: MongoDB forbids parallel operations on one
+   * transaction session. Each is a `limit 1` existence read.
+   */
+  private async assertOfferMayBeDeleted(
+    offerObjectId: Types.ObjectId,
+    offer: Record<string, unknown>,
+    session?: ClientSession,
+  ): Promise<void> {
     if (
       offer.source === 'manual' &&
       typeof offer.provider_offer_id === 'number' &&
@@ -1487,6 +1523,40 @@ export class OfferService implements OnApplicationBootstrap {
     ) {
       throw new ConflictException(
         'Provider-bound manual offers must be disabled, not deleted',
+      );
+    }
+    const filters = offerHistoryFilters(offerObjectId, offer);
+    const found = async (
+      query: {
+        session(value: ClientSession | null): { exec(): Promise<unknown> };
+      } | null,
+    ): Promise<boolean> =>
+      query !== null && (await query.session(session ?? null).exec()) !== null;
+    const orders = await found(
+      filters.orders &&
+        this.conversionModel.exists(filters.orders as QueryFilter<Conversion>),
+    );
+    const taps =
+      (await found(
+        filters.trackingTaps &&
+          this.trackingTapModel.exists(
+            filters.trackingTaps as QueryFilter<TrackingTap>,
+          ),
+      )) ||
+      (await found(
+        filters.savedLinks &&
+          this.deeplinkModel.exists(
+            filters.savedLinks as QueryFilter<Deeplink>,
+          ),
+      ));
+    const claims = await found(
+      this.missionOrderModel.exists(
+        filters.claims as QueryFilter<MissionOrder>,
+      ),
+    );
+    if (orders || taps || claims) {
+      throw new ConflictException(
+        offerDeleteBlockedBody({ orders, taps, claims }),
       );
     }
   }

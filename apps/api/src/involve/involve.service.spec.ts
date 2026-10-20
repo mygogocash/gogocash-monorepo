@@ -4232,6 +4232,105 @@ describe('InvolveService', () => {
       }
     });
 
+    /*
+     * #3112 — "Not for us" (admin reject) must survive every sync: the feed
+     * still lists the programme, but status and disabled are insert-only, so
+     * the stored rejection stands. Applied with real upsert semantics against
+     * a stored row rather than by reading the update shape.
+     */
+    it('findAll > a programme rejected as "Not for us" stays rejected and off through a resync', async () => {
+      primeFindAll();
+      const rejected: Record<string, unknown> = {
+        _id: new Types.ObjectId(),
+        source: 'involve',
+        offer_id: 1,
+        merchant_id: 77,
+        status: 'rejected',
+        disabled: true,
+        rejection_reason: 'Not for us',
+        reviewed_by: 'admin-1',
+      };
+      const store: Record<string, unknown>[] = [rejected];
+      const matches = (
+        filter: Record<string, unknown>,
+        row: Record<string, unknown>,
+      ): boolean =>
+        Object.entries(filter).every(([key, condition]) => {
+          if (key === '$or') {
+            return (condition as Record<string, unknown>[]).some((arm) =>
+              matches(arm, row),
+            );
+          }
+          if (
+            condition &&
+            typeof condition === 'object' &&
+            '$in' in condition
+          ) {
+            // Mongo: `$in: [null]` also matches a missing field.
+            return (condition as { $in: unknown[] }).$in.includes(
+              row[key] ?? null,
+            );
+          }
+          return row[key] === condition;
+        });
+      offerModel.updateOne = jest.fn(
+        async (
+          filter: Record<string, unknown>,
+          update: {
+            $set?: Record<string, unknown>;
+            $setOnInsert?: Record<string, unknown>;
+          },
+          options?: { upsert?: boolean },
+        ) => {
+          const row = store.find((candidate) => matches(filter, candidate));
+          if (row) {
+            Object.assign(row, update.$set);
+            return { matchedCount: 1, upsertedCount: 0 };
+          }
+          if (options?.upsert) {
+            store.push({
+              source: 'involve',
+              offer_id: filter.offer_id,
+              ...update.$setOnInsert,
+              ...update.$set,
+            });
+            return { matchedCount: 0, upsertedCount: 1 };
+          }
+          return { matchedCount: 0, upsertedCount: 0 };
+        },
+      );
+      jest.spyOn(service, 'getOfferAll').mockResolvedValue({
+        data: {
+          data: [
+            // The partner lists it as live; that must not undo the rejection.
+            { offer_id: 1, merchant_id: 77, offer_name: 'Rejected campaign' },
+            { offer_id: 2, merchant_id: 88, offer_name: 'New campaign' },
+          ],
+          nextPage: null,
+        },
+      } as never);
+
+      await service.findAll();
+
+      expect(rejected).toMatchObject({
+        status: 'rejected',
+        disabled: true,
+        rejection_reason: 'Not for us',
+        reviewed_by: 'admin-1',
+        // Commercial refresh still lands on the row.
+        partner_last_sync_state: 'succeeded',
+      });
+      // The relink pass only reads live catalogue rows, so it cannot claim it.
+      expect(offerModel.find.mock.calls[0][0]).toMatchObject({
+        status: { $nin: ['pending_review', 'rejected'] },
+      });
+      // A newly seen programme is still born waiting for review.
+      expect(store.find((row) => row.offer_id === 2)).toMatchObject({
+        status: 'pending_review',
+        disabled: true,
+      });
+    });
+
     it('findAll > ignores partner logos, banners, and R2 proof fields completely', async () => {
       primeFindAll();
       jest.spyOn(service, 'getOfferAll').mockResolvedValue({
