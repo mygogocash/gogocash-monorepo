@@ -5,20 +5,21 @@ on the **worker** only; the API has `CRON_ENABLED=false`. None of these jobs
 writes a run log to the database, so the check reads the rows they touch and
 the worker log.
 
-Everything in this runbook is read-only. Nothing here writes production data.
+The checks in this runbook are read-only. The one write is the #2833 apply in
+step 1, a separate human step that is never part of the check itself.
 
 ## What is and is not on `main`
 
-`main` was reset on 16 Oct 2026. Two of the jobs #2877 was written for exist
-only on the archive branch:
+`main` was reset on 16 Oct 2026. The #2833 claims fix has been ported back;
+the #2834 multi-link refresh still exists only on the archive branch:
 
-| #2877 item                                        | On `main`? | What the check does                                                                                  |
-| ------------------------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------- |
-| 1. Claims one-time fix (#2833)                    | **No**     | Reports `NOT_ON_MAIN` and counts the claims the fix would move (Submitted, never sent to a partner). |
-| 2. Daily 05:00 Bangkok multi-link refresh (#2834) | **No**     | Reports `NOT_ON_MAIN`. No read.                                                                      |
-| 3. Monthly Optimise / AccessTrade catalogue sync  | Yes        | `PASS` / `FAIL` / `NOT_YET` with counts and error codes.                                             |
-| 4. #2850 category-integrity latch                 | Yes        | `PASS` when the latch reads `ready` at the current migration version.                                |
-| 4. #2844 Max cap back-pay                         | Audit only | The 0 = Off fix is **not on main**. See step 4.                                                      |
+| #2877 item                                        | On `main`? | What the check does                                                                    |
+| ------------------------------------------------- | ---------- | -------------------------------------------------------------------------------------- |
+| 1. Claims one-time fix (#2833)                    | Yes        | Counts the claims the fix still has to move. `PASS` at 0, `NOT_YET` while any is left. |
+| 2. Daily 05:00 Bangkok multi-link refresh (#2834) | **No**     | Reports `NOT_ON_MAIN`. No read.                                                        |
+| 3. Monthly Optimise / AccessTrade catalogue sync  | Yes        | `PASS` / `FAIL` / `NOT_YET` with counts and error codes.                               |
+| 4. #2850 category-integrity latch                 | Yes        | `PASS` when the latch reads `ready` at the current migration version.                  |
+| 4. #2844 Max cap back-pay                         | Audit only | The 0 = Off fix is **not on main**. See step 4.                                        |
 
 ## Before you start
 
@@ -41,11 +42,25 @@ error codes. `NOT_YET` means the job has not run since `RELEASE`: re-run after
 its scheduled time. The script refuses any write-looking flag (`--apply`,
 `--write`, ...) and exits 2.
 
-## 1. Claims one-time fix (#2833): not on main
+## 1. Claims one-time fix (#2833)
 
 The section prints how many claims read "Submitted" but were never sent to a
-partner. On `main` nothing moves them back to New. A non-zero count is input
-for deciding whether to port #2833; it is not a failure of this release.
+partner, with the fix's own filter. On `main` only Submit sets "Submitted",
+so once the fix is applied the count stays at 0 and the section reads `PASS`.
+
+`NOT_YET` means the fix has not been applied to this database. Applying it is a
+human step with a write-enabled user, never the read-only one above. From
+`apps/api`:
+
+```sh
+npm run migrate:missing-orders-unsent-to-new:dry
+npm run migrate:missing-orders-unsent-to-new -- --apply --confirm-target=<hosts>/<database>
+```
+
+The dry run only counts and prints the exact `--confirm-target` value. Keep the
+apply output: its `affected` list (each id with its previous status) is the
+rollback set. A second apply finds nothing. Then re-run step 0; the section
+should read `PASS`.
 
 ## 2. Daily multi-link refresh (#2834): not on main
 

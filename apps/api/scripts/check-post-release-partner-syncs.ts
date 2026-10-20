@@ -6,10 +6,10 @@
  * of these jobs writes a run log to the database. What they do write is on the
  * rows they touch, so this reads that evidence:
  *
- *   1. Claims one-time fix (#2833). NOT ON MAIN: the fix and its migration are
- *      only on the archive branch since the 16 Oct 2026 reset. This counts the
- *      `missionorders` it would move (Submitted, never sent to a partner) so
- *      the team can decide whether to port it. Status NOT_ON_MAIN.
+ *   1. Claims one-time fix (#2833). Counts the `missionorders` the fix still
+ *      has to move (Submitted, never sent to a partner), with the fix's own
+ *      filter. PASS when none is left; NOT_YET while the fix (a human step,
+ *      `migrate:missing-orders-unsent-to-new`) has not been applied.
  *   2. Daily 05:00 Bangkok multi-link refresh (#2834). NOT ON MAIN either; no
  *      read is made. Status NOT_ON_MAIN.
  *   3. Monthly catalogue sync (1st of the month, 12:00 server time,
@@ -35,6 +35,7 @@
 
 import 'dotenv/config';
 
+import { UNSENT_SUBMITTED_FILTER } from '../src/admin/missing-orders/missing-orders.unsent-submitted.migration';
 import { isCashbackAllowedOffer } from '../src/offer/cashback-allowed';
 import { MISSION_ORDER_COLLECTION } from '../src/offer/schemas/missing-order.schema';
 import {
@@ -88,16 +89,6 @@ export type PostReleaseSummary = {
   categoryIntegrity: Section;
 };
 
-/**
- * The #2833 fix's own filter (PR #2833, archive branch): a claim that reads
- * Submitted but was never sent to a partner. Mirrored here, read-only, because
- * the fix itself is not on main.
- */
-export const UNSENT_SUBMITTED_CLAIMS_FILTER = {
-  status: { $in: ['under_review', 'investigating'] },
-  partner_submitted_at: null,
-};
-
 const MONTHLY_SOURCES = ['optimise', 'accesstrade'] as const;
 
 const ms = (value: unknown): number => {
@@ -142,14 +133,15 @@ export function summarisePostReleaseChecks(input: {
   const after = (value: unknown) => ms(value) >= since;
 
   const wouldMove = input.claimsUnsentSubmitted;
+  // On main only Submit sets `under_review` (with `partner_submitted_at`), so
+  // once the fix is applied this count stays at 0.
   const claims = {
     would_move: wouldMove,
-    status: 'NOT_ON_MAIN' as CheckStatus,
+    status: (wouldMove === 0 ? 'PASS' : 'NOT_YET') as CheckStatus,
     detail:
-      'the #2833 one-time fix is not on main (archive only); ' +
-      (wouldMove === 0
-        ? 'no Submitted-but-unsent claim exists, so nothing waits on it'
-        : `${wouldMove} claim(s) read Submitted but were never sent; they stay that way until #2833 is ported and applied`),
+      wouldMove === 0
+        ? 'no claim reads Submitted without a send record; the one-time fix has nothing left to move'
+        : `${wouldMove} claim(s) read Submitted but were never sent; run migrate:missing-orders-unsent-to-new:dry, then apply it with --apply --confirm-target`,
   };
 
   const multiLink: Section = {
@@ -275,7 +267,7 @@ export async function runPostReleaseChecks(
     [
       db
         .collection(MISSION_ORDER_COLLECTION)
-        .countDocuments({ ...UNSENT_SUBMITTED_CLAIMS_FILTER }),
+        .countDocuments({ ...UNSENT_SUBMITTED_FILTER }),
       db
         .collection('offers')
         .find({ source: { $in: [...MONTHLY_SOURCES] } }, OFFER_PROJECTION)
@@ -314,10 +306,10 @@ export function parseSince(values: string[] | undefined): Date {
 
 const USAGE = `Usage: npm run check:post-release-partner-syncs -- --since=<release ISO time> [--json]
 
-Read-only (#2877). Reports the monthly Optimise/AccessTrade catalogue sync and
-the #2850 category-integrity latch: status, counts, error codes. The #2833
-claims fix and the #2834 multi-link refresh are not on main; they report
-NOT_ON_MAIN (with the count of claims the #2833 fix would move).
+Read-only (#2877). Reports the #2833 claims one-time fix (claims it still has
+to move), the monthly Optimise/AccessTrade catalogue sync and the #2850
+category-integrity latch: status, counts, error codes. The #2834 multi-link
+refresh is not on main; it reports NOT_ON_MAIN.
 
 Requires MONGO_URI (use a read-only user). Exit codes: 0 ok, 1 runtime error,
 2 usage/config.`;

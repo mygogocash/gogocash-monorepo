@@ -9,8 +9,11 @@
  * is included. The customer sees "Pending" either way.
  */
 
-/** Submitted-looking, never sent: `partner_submitted_at` null or missing. */
-const UNSENT_SUBMITTED_FILTER = {
+/**
+ * Submitted-looking, never sent: `partner_submitted_at` null or missing. The
+ * read-only post-release check (#2877) counts with this same filter.
+ */
+export const UNSENT_SUBMITTED_FILTER = {
   status: { $in: ['under_review', 'investigating'] },
   partner_submitted_at: null,
 };

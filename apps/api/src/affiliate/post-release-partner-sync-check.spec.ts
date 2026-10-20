@@ -3,17 +3,17 @@ import {
   parseSince,
   runPostReleaseChecks,
   summarisePostReleaseChecks,
-  UNSENT_SUBMITTED_CLAIMS_FILTER,
 } from '../../scripts/check-post-release-partner-syncs';
 import type { ReadOnlyAuditDb } from '../../scripts/read-only-audit-cli';
 import { ReadOnlyAuditUsageError } from '../../scripts/read-only-audit-cli';
 import { CATEGORY_INTEGRITY_MIGRATION_VERSION } from 'src/policy/policy-integrity-fence.service';
+import { UNSENT_SUBMITTED_FILTER } from 'src/admin/missing-orders/missing-orders.unsent-submitted.migration';
 
 /*
  * #2877: the read-only report the team runs after a release to prove the
- * partner syncs actually ran in production. The #2833 claims fix and the
- * #2834 multi-link refresh were lost in the 16 Oct 2026 reset; the report must
- * say so rather than pass or fail them.
+ * partner syncs actually ran in production. The #2834 multi-link refresh was
+ * lost in the 16 Oct 2026 reset; the report must say so rather than pass or
+ * fail it.
  */
 
 const SINCE = new Date('2026-10-01T00:00:00.000Z');
@@ -33,15 +33,19 @@ const base = {
 };
 
 describe('summarisePostReleaseChecks (#2877)', () => {
-  it('reports the #2833 claims fix as not on main, with the count it would move', () => {
+  it('passes the #2833 claims fix once no Submitted-but-unsent claim is left', () => {
     const none = summarisePostReleaseChecks(base).claims;
-    expect(none).toMatchObject({ status: 'NOT_ON_MAIN', would_move: 0 });
+    expect(none).toMatchObject({ status: 'PASS', would_move: 0 });
+  });
+
+  it('reports the #2833 claims fix as not yet applied while claims wait on it, naming the script', () => {
     const some = summarisePostReleaseChecks({
       ...base,
       claimsUnsentSubmitted: 3,
     }).claims;
-    expect(some.status).toBe('NOT_ON_MAIN');
+    expect(some).toMatchObject({ status: 'NOT_YET', would_move: 3 });
     expect(some.detail).toMatch(/3 claim/);
+    expect(some.detail).toMatch(/migrate:missing-orders-unsent-to-new:dry/);
   });
 
   it('reports the #2834 multi-link refresh as not on main', () => {
@@ -141,7 +145,7 @@ describe('summarisePostReleaseChecks (#2877)', () => {
 
   it('formats every section with a status word', () => {
     const text = formatPostReleaseReport(summarisePostReleaseChecks(base));
-    expect(text).toMatch(/Claims one-time fix \(#2833\): NOT_ON_MAIN/);
+    expect(text).toMatch(/Claims one-time fix \(#2833\): PASS/);
     expect(text).toMatch(/Daily multi-link refresh \(#2834\): NOT_ON_MAIN/);
     expect(text).toMatch(/optimise: NOT_YET/);
     expect(text).toMatch(/#2850 category integrity: PASS/);
@@ -178,12 +182,13 @@ describe('runPostReleaseChecks', () => {
       },
     };
     const summary = await runPostReleaseChecks(db, { since: SINCE });
-    expect(summary.claims.status).toBe('NOT_ON_MAIN');
+    expect(summary.claims.status).toBe('PASS');
     expect([...new Set(names)].sort()).toEqual([
       'missionorders',
       'offers',
       'policy_integrity_states',
     ]);
-    expect(counted).toEqual([UNSENT_SUBMITTED_CLAIMS_FILTER]);
+    // The same filter the one-time fix moves with.
+    expect(counted).toEqual([UNSENT_SUBMITTED_FILTER]);
   });
 });
