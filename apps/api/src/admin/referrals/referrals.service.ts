@@ -25,6 +25,11 @@ import {
 import { resolveReferralBonusPercent } from 'src/point/referral-bonus-hook';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
+import { Offer } from 'src/offer/schemas/offer.schema';
+import {
+  CONVERSION_CAP_IDENTITY_FIELDS,
+  loadOfferMaxCapIndex,
+} from 'src/withdraw/conversion-offer-identity.util';
 import { ReferralClaim } from 'src/user/schemas/referral-claim.schema';
 import {
   QuestOutbox,
@@ -192,6 +197,14 @@ export class ReferralsService {
     @Optional()
     @InjectModel(QuestOutbox.name)
     private readonly questOutboxModel?: Model<QuestOutboxDocument>,
+    /*
+     * The partner shops' live Max cap, so an unpaid bonus is valued the way it
+     * would be paid (#2847). Optional like the rest: without it the unpaid
+     * list is empty, never that the Referral page breaks.
+     */
+    @Optional()
+    @InjectModel(Offer.name)
+    private readonly offerModel?: Model<Offer>,
   ) {}
 
   /**
@@ -215,7 +228,7 @@ export class ReferralsService {
     const page = Math.max(1, Number(query.page) || 1);
     const limit = Math.min(1000, Math.max(1, Number(query.limit) || 20));
 
-    if (!this.conversionModel || !this.feeRateModel) {
+    if (!this.conversionModel || !this.feeRateModel || !this.offerModel) {
       return {
         data: [] as unknown[],
         meta: { total: 0, page, limit, totalPages: 1, owedTotal: 0 },
@@ -233,10 +246,12 @@ export class ReferralsService {
       this.conversionModel
         .find({ referral_bonus_dispatch_status: { $exists: true } })
         .select(
-          'conversion_id user_id payout catalog_max_cap datetime_conversion ' +
+          'conversion_id user_id payout datetime_conversion ' +
             'referral_bonus_dispatch_status referral_bonus_dispatch_outcome ' +
             'referral_bonus_dispatch_next_attempt_at ' +
-            'referral_bonus_dispatch_percent createdAt updatedAt',
+            'referral_bonus_dispatch_percent createdAt updatedAt ' +
+            // Which catalogue row owns the friend's Max cap (#2847).
+            CONVERSION_CAP_IDENTITY_FIELDS.join(' '),
         )
         .lean()
         .exec(),
@@ -246,10 +261,18 @@ export class ReferralsService {
       doc: Record<string, unknown>;
       reason: string;
       satang: number | null;
+      /** The friend's cashback the bonus was valued on. */
+      netCashback: number | undefined;
     }[] = [];
 
-    for (const doc of (docs ?? []) as unknown as Record<string, unknown>[]) {
-      const row = bonusDebtRowFrom(fee as never, doc as never);
+    const markedDocs = (docs ?? []) as unknown as Record<string, unknown>[];
+    // One offers read for every marked row, never one per row.
+    const offerMaxCaps = await loadOfferMaxCapIndex(
+      this.offerModel as never,
+      markedDocs,
+    );
+    for (const doc of markedDocs) {
+      const row = bonusDebtRowFrom(fee as never, doc as never, offerMaxCaps);
       const verdict = classifyBonusDebt(row, now);
       if (verdict.verdict !== 'owed') continue;
       const pinned = Number(row.referral_bonus_dispatch_percent);
@@ -262,7 +285,12 @@ export class ReferralsService {
         // has to look at is exactly what support is here for.
         satang = null;
       }
-      owed.push({ doc, reason: verdict.reason, satang });
+      owed.push({
+        doc,
+        reason: verdict.reason,
+        satang,
+        netCashback: row.netCashback,
+      });
     }
 
     // Largest first: the row that decides whether anybody acts goes on top.
@@ -333,9 +361,7 @@ export class ReferralsService {
             username:
               (friend as { username?: string } | undefined)?.username ?? '',
           },
-          friend_cashback: Number(
-            bonusDebtRowFrom(fee as never, o.doc as never).netCashback ?? 0,
-          ),
+          friend_cashback: Number(o.netCashback ?? 0),
           owed: o.satang === null ? null : o.satang / 100,
           reason: o.reason,
         };

@@ -1,0 +1,423 @@
+import mongoose from 'mongoose';
+
+import {
+  buildConversionOfferLookupVariables,
+  conversionConfiguredMaxCap,
+  loadOfferMaxCapIndex,
+  type ConversionCapIdentity,
+  type OfferMaxCapIndex,
+} from '../src/withdraw/conversion-offer-identity.util';
+import { buildConversionPayoutStages } from '../src/withdraw/conversion-payout-stages';
+import { isFeeExemptConversion } from '../src/withdraw/synthetic-payout-conversion';
+import {
+  cappedConversionNet,
+  effectiveMaxCap,
+  resolveMaxCapEnforceFrom,
+} from '../src/withdraw/withdraw-conversion-cap';
+import { friendNetCashbackFrom } from '../src/point/referral-bonus-hook';
+
+/**
+ * Parity between the ONE aggregation rule for what a conversion pays
+ * (`buildConversionPayoutStages`, shared by the wallet, the admin conversion
+ * list and the customer purchase list — #2848) and its JS twin
+ * (`effectiveMaxCap` + `cappedConversionNet`, with `conversionConfiguredMaxCap`
+ * choosing the cap — the path the referral bonus engine now takes, #2847).
+ *
+ * A unit spec can only compare the pipeline to itself. This runs the stages
+ * on a real MongoDB, where `$isNumber`, BSON comparison order, int32/double
+ * arithmetic and `$lookup` type-strict joins actually happen, and checks every
+ * row against the JS answer.
+ *
+ * Runs only when MONGO_URI is set, e.g.
+ * MONGO_URI='mongodb://127.0.0.1:27017/issue_money?replicaSet=rs0' \
+ *   npm run test:e2e -w gogocash-api -- conversion-payout-parity
+ */
+const MONGO_URI = process.env.MONGO_URI;
+const suite = MONGO_URI ? describe : describe.skip;
+
+const RUN = Date.now();
+const FEE = { system: 30, max_cap: 1000 };
+const CUTOFF = resolveMaxCapEnforceFrom(process.env.MAX_CAP_ENFORCE_FROM);
+const POST = new Date(CUTOFF.getTime() + 37 * 24 * 60 * 60 * 1000);
+const PRE = new Date(CUTOFF.getTime() - 25 * 24 * 60 * 60 * 1000);
+
+type Row = ConversionCapIdentity & {
+  _id: string;
+  offer_name?: string;
+  quest_synthetic_reward?: boolean;
+  payout: number;
+  currency?: string;
+  datetime_conversion?: Date;
+  createdAt?: Date;
+};
+
+/*
+ * Numeric caps only. The schema stores `max_cap` as a number; a string cap
+ * would be read differently by the wallet's `$ifNull` expression and by the
+ * withdrawal gate on main today, which is outside #2847/#2848.
+ */
+const OFFERS: Record<string, unknown>[] = [
+  { offer_id: 101, source: 'involve', max_cap: 50 },
+  { offer_id: 102, source: 'involve', max_cap: 0 },
+  { offer_id: 103, source: 'involve', max_cap: -5 },
+  { offer_id: 104, source: 'involve', max_cap: null },
+  { offer_id: 105, source: 'involve' },
+  // Same numeric id on two networks: the join must follow the source.
+  { offer_id: 107, source: 'involve', max_cap: 20 },
+  { offer_id: 107, source: 'optimise', max_cap: 80 },
+  // Legacy offer with no source reads as involve.
+  { offer_id: 108, max_cap: 30 },
+  { offer_id: 109, source: 'involve', max_cap: 2 },
+  // The live cap of a manual offer, which a manual row must NOT use.
+  { offer_id: 201, source: 'manual', max_cap: 900 },
+];
+
+const manualPolicy = (catalog_max_cap: unknown) => ({
+  catalog_offer_source: 'manual',
+  catalog_offer_id: 201,
+  catalog_max_cap,
+  catalog_policy_version: 1,
+  catalog_currency: 'THB',
+});
+
+const ROWS: Row[] = [
+  {
+    _id: 'cap-positive',
+    offer_id: 101,
+    payout: 2000,
+    datetime_conversion: POST,
+  },
+  {
+    _id: 'cap-positive-pre-cutoff',
+    offer_id: 101,
+    payout: 2000,
+    datetime_conversion: PRE,
+  },
+  {
+    _id: 'cap-positive-at-cutoff',
+    offer_id: 101,
+    payout: 2000,
+    datetime_conversion: CUTOFF,
+  },
+  {
+    _id: 'cap-positive-1ms-before-cutoff',
+    offer_id: 101,
+    payout: 2000,
+    datetime_conversion: new Date(CUTOFF.getTime() - 1),
+  },
+  // SEC-9: no purchase time and no first-stored time, so the cap applies.
+  { _id: 'cap-positive-no-datetime', offer_id: 101, payout: 2000 },
+  // SEC-9: no purchase time, judged by when it was first stored.
+  {
+    _id: 'cap-positive-no-datetime-stored-pre-cutoff',
+    offer_id: 101,
+    payout: 2000,
+    createdAt: PRE,
+  },
+  { _id: 'cap-zero', offer_id: 102, payout: 2000, datetime_conversion: POST },
+  {
+    _id: 'cap-negative',
+    offer_id: 103,
+    payout: 2000,
+    datetime_conversion: POST,
+  },
+  { _id: 'cap-null', offer_id: 104, payout: 2000, datetime_conversion: POST },
+  {
+    _id: 'cap-missing',
+    offer_id: 105,
+    payout: 2000,
+    datetime_conversion: POST,
+  },
+  {
+    _id: 'cap-under-safety-limit',
+    offer_id: 104,
+    payout: 500,
+    datetime_conversion: POST,
+  },
+  {
+    _id: 'no-offer-joined',
+    offer_id: 999,
+    payout: 2000,
+    datetime_conversion: POST,
+  },
+  {
+    _id: 'source-involve',
+    offer_id: 107,
+    source: 'involve',
+    payout: 2000,
+    datetime_conversion: POST,
+  },
+  {
+    _id: 'source-optimise',
+    offer_id: 107,
+    source: 'optimise',
+    payout: 2000,
+    datetime_conversion: POST,
+  },
+  {
+    _id: 'legacy-no-source',
+    offer_id: 108,
+    payout: 2000,
+    datetime_conversion: POST,
+  },
+  {
+    _id: 'fractional-thb',
+    offer_id: 104,
+    payout: 123.45,
+    datetime_conversion: POST,
+  },
+  {
+    _id: 'manual-snapshot',
+    offer_id: 555,
+    ...manualPolicy(50),
+    payout: 2000,
+    datetime_conversion: POST,
+  },
+  {
+    _id: 'manual-snapshot-zero',
+    offer_id: 555,
+    ...manualPolicy(0),
+    payout: 2000,
+    datetime_conversion: POST,
+  },
+  {
+    _id: 'manual-attribution-snapshot',
+    offer_id: 101,
+    attribution_source: 'shop_detail_manual',
+    catalog_max_cap: 70,
+    payout: 2000,
+    datetime_conversion: POST,
+  },
+  {
+    _id: 'manual-no-snapshot-pre-cutoff',
+    offer_id: 555,
+    catalog_offer_source: 'manual',
+    catalog_offer_id: 201,
+    payout: 2000,
+    datetime_conversion: PRE,
+  },
+  {
+    _id: 'referral-bonus',
+    offer_id: 0,
+    offer_name: 'referral_bonus_conversion',
+    payout: 7.5,
+    datetime_conversion: POST,
+  },
+  {
+    _id: 'quest-prize',
+    offer_id: 101,
+    offer_name: 'reward_conversion_quest',
+    payout: 100,
+    datetime_conversion: POST,
+  },
+  {
+    _id: 'quest-synthetic',
+    offer_id: 101,
+    offer_name: 'Some Shop - CPS',
+    quest_synthetic_reward: true,
+    payout: 250,
+    datetime_conversion: POST,
+  },
+  {
+    _id: 'usd-capped',
+    offer_id: 109,
+    currency: 'USD',
+    payout: 3.33,
+    datetime_conversion: POST,
+  },
+  {
+    _id: 'usd-under-cap',
+    offer_id: 101,
+    currency: 'USD',
+    payout: 3.33,
+    datetime_conversion: POST,
+  },
+  {
+    _id: 'usd-pre-cutoff',
+    offer_id: 109,
+    currency: 'USD',
+    payout: 3.33,
+    datetime_conversion: PRE,
+  },
+].map((row) => ({ currency: 'THB', ...row }));
+
+/**
+ * Fails closed by design: no snapshot means no manual policy, so the wallet's
+ * `max_cap` is null, the row's policy is unresolved and `checkWithdraw` 503s
+ * the balance rather than guess. Asserted on its own below.
+ */
+const MANUAL_WITHOUT_SNAPSHOT: Row = {
+  _id: 'manual-no-snapshot-post-cutoff',
+  currency: 'THB',
+  offer_id: 555,
+  catalog_offer_source: 'manual',
+  catalog_offer_id: 201,
+  payout: 2000,
+  datetime_conversion: POST,
+};
+
+/** The JS answer: what the withdrawal gate and the referral engine compute. */
+function jsPayout(row: Row, index: OfferMaxCapIndex): number {
+  const payout = Number(row.payout);
+  if (isFeeExemptConversion(row)) return payout;
+  return cappedConversionNet(
+    payout,
+    FEE.system,
+    effectiveMaxCap({
+      datetimeConversion: row.datetime_conversion as Date | undefined,
+      firstStoredAt: row.createdAt,
+      cutoff: CUTOFF,
+      offerMaxCap: conversionConfiguredMaxCap(row, index),
+      feeMaxCap: FEE.max_cap,
+    }),
+  );
+}
+
+suite('conversion payoutNew parity — real Mongo', () => {
+  let connection: mongoose.Connection;
+  let conversions: mongoose.mongo.Collection;
+  let offers: mongoose.mongo.Collection;
+  let staged: Map<
+    string,
+    { payoutNew: unknown; catalog_policy_resolved: unknown }
+  >;
+  let index: OfferMaxCapIndex;
+
+  beforeAll(async () => {
+    connection = await mongoose
+      .createConnection(MONGO_URI as string)
+      .asPromise();
+    conversions = connection.db.collection(
+      `conversions_payout_parity_e2e_${RUN}`,
+    );
+    offers = connection.db.collection(`offers_payout_parity_e2e_${RUN}`);
+    await offers.insertMany(OFFERS.map((offer) => ({ ...offer })));
+    await conversions.insertMany(
+      [...ROWS, MANUAL_WITHOUT_SNAPSHOT].map((row) => ({ ...row })) as never[],
+    );
+
+    const out = await conversions
+      .aggregate([
+        { $match: {} },
+        // The wallet's source-pinned join, pointed at this run's offers.
+        {
+          $lookup: {
+            from: offers.collectionName,
+            let: buildConversionOfferLookupVariables(),
+            pipeline: [
+              {
+                $match: {
+                  $expr: {
+                    $and: [
+                      { $eq: [{ $ifNull: ['$source', 'involve'] }, '$$src'] },
+                      { $eq: ['$offer_id', '$$oid'] },
+                    ],
+                  },
+                },
+              },
+              { $limit: 1 },
+            ],
+            as: 'offer',
+          },
+        },
+        { $unwind: { path: '$offer', preserveNullAndEmptyArrays: true } },
+        ...buildConversionPayoutStages({
+          feeSystemPercent: FEE.system,
+          feeMaxCap: FEE.max_cap,
+          maxCapEnforceFrom: CUTOFF,
+        }),
+        { $project: { payoutNew: 1, catalog_policy_resolved: 1 } },
+      ])
+      .toArray();
+    staged = new Map(out.map((doc) => [String(doc._id), doc as never]));
+
+    // The referral engine's batched read, against the same offers.
+    index = await loadOfferMaxCapIndex(
+      {
+        find: (filter, projection) => ({
+          lean: () => offers.find(filter, { projection }).toArray(),
+        }),
+      },
+      ROWS,
+    );
+  });
+
+  afterAll(async () => {
+    await conversions?.drop().catch(() => undefined);
+    await offers?.drop().catch(() => undefined);
+    await connection?.close();
+  });
+
+  it.each(ROWS.map((row) => [row._id, row] as const))(
+    '%s > the shared stage pays exactly what the JS rule pays',
+    (_id, row) => {
+      expect(staged.get(_id)?.payoutNew).toBe(jsPayout(row, index));
+    },
+  );
+
+  it.each(
+    ROWS.filter((row) => !isFeeExemptConversion(row)).map(
+      (row) => [row._id, row] as const,
+    ),
+  )(
+    "%s > the inviter's base (friendNetCashbackFrom) is what the wallet pays the friend",
+    (_id, row) => {
+      expect(
+        friendNetCashbackFrom(FEE, {
+          sourceRawPayout: Number(row.payout),
+          sourceMaxCap: conversionConfiguredMaxCap(row, index),
+          sourceDatetimeConversion: row.datetime_conversion as Date | undefined,
+          sourceFirstStoredAt: row.createdAt,
+        }),
+      ).toBe(staged.get(_id)?.payoutNew);
+    },
+  );
+
+  it('pins the headline figures, so a rule change on both sides still shows', () => {
+    const pay = (id: string) => staged.get(id)?.payoutNew;
+    // #2847's example: 2,000 raw, 30% fee -> 1,400, shop cap 50.
+    expect(pay('cap-positive')).toBe(50);
+    expect(pay('cap-positive-pre-cutoff')).toBe(1400);
+    expect(pay('cap-positive-at-cutoff')).toBe(50);
+    expect(pay('cap-positive-1ms-before-cutoff')).toBe(1400);
+    expect(pay('cap-positive-no-datetime')).toBe(50);
+    expect(pay('cap-positive-no-datetime-stored-pre-cutoff')).toBe(1400);
+    // Main's rule: a cap of 0 caps the net at 0 (#2844 is undecided).
+    expect(pay('cap-zero')).toBe(0);
+    expect(pay('cap-negative')).toBe(-5);
+    for (const noCap of ['cap-null', 'cap-missing', 'no-offer-joined']) {
+      expect(pay(noCap)).toBe(FEE.max_cap);
+    }
+    expect(pay('cap-under-safety-limit')).toBe(350);
+    expect(pay('source-involve')).toBe(20);
+    expect(pay('source-optimise')).toBe(80);
+    expect(pay('legacy-no-source')).toBe(30);
+    expect(pay('manual-snapshot')).toBe(50);
+    expect(pay('manual-snapshot-zero')).toBe(0);
+    expect(pay('manual-attribution-snapshot')).toBe(70);
+    expect(pay('manual-no-snapshot-pre-cutoff')).toBe(1400);
+    expect(pay('referral-bonus')).toBe(7.5);
+    expect(pay('quest-prize')).toBe(100);
+    expect(pay('quest-synthetic')).toBe(250);
+    expect(pay('usd-capped')).toBe(2);
+    expect(pay('usd-pre-cutoff')).toBe(pay('usd-under-cap'));
+  });
+
+  it('totals per currency the same way on both sides', () => {
+    const totals = (payoutOf: (row: Row) => number) =>
+      ROWS.reduce<Record<string, number>>((acc, row) => {
+        const currency = String(row.currency);
+        acc[currency] = (acc[currency] ?? 0) + payoutOf(row);
+        return acc;
+      }, {});
+    expect(totals((row) => Number(staged.get(row._id)?.payoutNew))).toEqual(
+      totals((row) => jsPayout(row, index)),
+    );
+  });
+
+  it('keeps a manual row with no cap snapshot fail-closed after the cutoff', () => {
+    const row = staged.get(MANUAL_WITHOUT_SNAPSHOT._id);
+    expect(row?.catalog_policy_resolved).toBe(false);
+    expect(row?.payoutNew).toBeNull();
+  });
+});

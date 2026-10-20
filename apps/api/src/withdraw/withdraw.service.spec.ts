@@ -6,6 +6,11 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
+import {
+  PAYOUT_PARITY_CASES,
+  PAYOUT_PARITY_FEE,
+  payoutNewOf,
+} from 'src/test-support/payout-new-evaluator';
 import { createHash } from 'node:crypto';
 import { ethers } from 'ethers';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -6610,6 +6615,174 @@ describe('WithdrawService', () => {
       });
       // Involve network name stays available as fallback for unjoined rows.
       expect(project?.offer_name).toBe(1);
+    });
+
+    /*
+     * #2848: the wallet's payoutNew is the rule the admin list and the customer
+     * purchase list now share. This pins the exact stages the wallet sends —
+     * key order included, via JSON — so moving them into one shared builder
+     * cannot change what a member is shown or can withdraw by a single byte.
+     */
+    it('listCheckWithdrawNew > given the cap and payoutNew stages > then they are byte-for-byte the pinned wallet rule', async () => {
+      primeListCheckWithdrawNew(mocks);
+
+      await mocks.service.listCheckWithdrawNew(VALID_USER_ID);
+
+      const pipeline = mocks.conversionModel.aggregate.mock
+        .calls[0][0] as Array<Record<string, any>>;
+      const capIndex = pipeline.findIndex(
+        (s) => s.$addFields && 'max_cap' in s.$addFields,
+      );
+      const cutoff = new Date(
+        process.env.MAX_CAP_ENFORCE_FROM?.trim() || '2026-07-26T16:02:40.000Z',
+      );
+      const pinned = [
+        {
+          $addFields: {
+            max_cap: {
+              $cond: [
+                {
+                  $or: [
+                    { $eq: ['$catalog_offer_source', 'manual'] },
+                    { $eq: ['$attribution_source', 'shop_detail_manual'] },
+                  ],
+                },
+                // Main's rule: a cap of 0 is a cap (#2844 is undecided).
+                { $ifNull: ['$catalog_max_cap', null] },
+                { $ifNull: ['$offer.max_cap', 5] },
+              ],
+            },
+            catalog_policy_resolved: {
+              $cond: [
+                {
+                  $or: [
+                    { $eq: ['$catalog_offer_source', 'manual'] },
+                    { $eq: ['$attribution_source', 'shop_detail_manual'] },
+                  ],
+                },
+                {
+                  $and: [
+                    { $isNumber: '$catalog_max_cap' },
+                    { $gte: ['$catalog_max_cap', 0] },
+                    { $gt: ['$catalog_policy_version', 0] },
+                    {
+                      $eq: [
+                        '$catalog_currency',
+                        {
+                          $toUpper: {
+                            $ifNull: [
+                              '$original_currency',
+                              { $ifNull: ['$currency', 'THB'] },
+                            ],
+                          },
+                        },
+                      ],
+                    },
+                  ],
+                },
+                true,
+              ],
+            },
+          },
+        },
+        {
+          $addFields: {
+            payoutNew: {
+              $cond: [
+                {
+                  $or: [
+                    {
+                      $in: [
+                        '$offer_name',
+                        [
+                          'reward_conversion_quest',
+                          'referral_bonus_conversion',
+                        ],
+                      ],
+                    },
+                    { $eq: ['$quest_synthetic_reward', true] },
+                  ],
+                },
+                '$payout',
+                {
+                  $let: {
+                    vars: {
+                      payoutAfterFee: {
+                        $subtract: [
+                          '$payout',
+                          { $divide: [{ $multiply: ['$payout', 30] }, 100] },
+                        ],
+                      },
+                      // SEC-9: purchase time, else first stored, else now.
+                      conversionAt: {
+                        $ifNull: [
+                          {
+                            $convert: {
+                              input: '$datetime_conversion',
+                              to: 'date',
+                              onError: null,
+                              onNull: null,
+                            },
+                          },
+                          {
+                            $ifNull: [
+                              {
+                                $convert: {
+                                  input: '$createdAt',
+                                  to: 'date',
+                                  onError: null,
+                                  onNull: null,
+                                },
+                              },
+                              '$$NOW',
+                            ],
+                          },
+                        ],
+                      },
+                    },
+                    in: {
+                      $cond: [
+                        { $lt: ['$$conversionAt', cutoff] },
+                        '$$payoutAfterFee',
+                        {
+                          $cond: [
+                            { $gt: ['$$payoutAfterFee', '$max_cap'] },
+                            '$max_cap',
+                            '$$payoutAfterFee',
+                          ],
+                        },
+                      ],
+                    },
+                  },
+                },
+              ],
+            },
+          },
+        },
+      ];
+
+      const actual = pipeline.slice(capIndex, capIndex + 2);
+      expect(actual).toStrictEqual(pinned);
+      expect(JSON.stringify(actual)).toBe(JSON.stringify(pinned));
+    });
+
+    // #2848: the amounts behind the pinned rule. The admin conversion list and
+    // the customer purchase list assert the same table in their own specs.
+    it('listCheckWithdrawNew > given the shared parity conversions > then it pays each the table amount', async () => {
+      primeListCheckWithdrawNew(mocks);
+      mocks.feeRateModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({ ...PAYOUT_PARITY_FEE }),
+      });
+
+      await mocks.service.listCheckWithdrawNew(VALID_USER_ID);
+
+      const pipeline = mocks.conversionModel.aggregate.mock.calls[0][0];
+      expect(
+        PAYOUT_PARITY_CASES.map(({ name, conversion }) => [
+          name,
+          payoutNewOf(pipeline, conversion),
+        ]),
+      ).toEqual(PAYOUT_PARITY_CASES.map(({ name, wallet }) => [name, wallet]));
     });
 
     it('listCheckWithdrawNew > given $project > then it exposes original_conversion_status and never flag_reason', async () => {

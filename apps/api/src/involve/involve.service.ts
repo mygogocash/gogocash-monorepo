@@ -43,15 +43,9 @@ import { Category } from 'src/offer/schemas/category.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { buildUserConversionScopeFilter } from 'src/withdraw/conversion-user-id.util';
-import {
-  buildConversionMaxCapExpression,
-  buildConversionOfferLookupVariables,
-  buildConversionPolicyResolvedExpression,
-} from 'src/withdraw/conversion-offer-identity.util';
-import {
-  conversionCapTimeExpression,
-  resolveMaxCapEnforceFrom,
-} from 'src/withdraw/withdraw-conversion-cap';
+import { buildConversionOfferLookupVariables } from 'src/withdraw/conversion-offer-identity.util';
+import { buildConversionPayoutStages } from 'src/withdraw/conversion-payout-stages';
+import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
 import {
   resolveManualActivationRetentionMs,
   resolveTrackingPeriod,
@@ -3818,60 +3812,15 @@ export class InvolveService implements OnModuleInit {
           },
         },
         { $unwind: { path: '$offer', preserveNullAndEmptyArrays: true } },
-        {
-          $addFields: {
-            max_cap: buildConversionMaxCapExpression(fee.max_cap),
-            catalog_policy_resolved: buildConversionPolicyResolvedExpression(),
-          },
-        },
-        {
-          $addFields: {
-            payoutNew: {
-              $cond: [
-                { $eq: ['$offer_name', 'reward_conversion_quest'] },
-                '$payout',
-                {
-                  $let: {
-                    vars: {
-                      payoutAfterFee: {
-                        $subtract: [
-                          '$payout',
-                          {
-                            $divide: [
-                              { $multiply: ['$payout', fee.system] },
-                              100,
-                            ],
-                          },
-                        ],
-                      },
-                      // #998 + SEC-9: the same time effectiveMaxCap judges —
-                      // purchase time, else first stored, else capped.
-                      conversionAt: conversionCapTimeExpression(),
-                    },
-                    in: {
-                      $cond: [
-                        // Pre-disclosure: FeeRate.system only — no Max cap.
-                        // F7 lockstep with checkWithdraw / listCheckWithdrawNew.
-                        // Legacy `paid` rows fold into the approved totals here
-                        // and are pre-cutoff by construction, so without this
-                        // the endpoint would understate historical earnings.
-                        { $lt: ['$$conversionAt', maxCapEnforceFrom] },
-                        '$$payoutAfterFee',
-                        {
-                          $cond: [
-                            { $gt: ['$$payoutAfterFee', '$max_cap'] },
-                            '$max_cap',
-                            '$$payoutAfterFee',
-                          ],
-                        },
-                      ],
-                    },
-                  },
-                },
-              ],
-            },
-          },
-        },
+        // #2848: the wallet's own payoutNew rule, so a member's purchase list
+        // shows what the wallet pays — including referral bonuses and
+        // quest-synthetic rewards, which are paid in full. Legacy `paid` rows
+        // fold into the approved totals and are pre-cutoff by construction.
+        ...buildConversionPayoutStages({
+          feeSystemPercent: fee.system,
+          feeMaxCap: fee.max_cap,
+          maxCapEnforceFrom,
+        }),
         {
           $project: {
             conversion_id: 1,

@@ -86,11 +86,9 @@ import { projectIntegrationWithBrandPresentation } from 'src/brand/brand-present
 import { OfferDisplayTags } from 'src/offer/offer-display-tags.util';
 import { Category } from 'src/offer/schemas/category.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
-import {
-  buildConversionMaxCapExpression,
-  buildConversionOfferLookupVariables,
-  buildConversionPolicyResolvedExpression,
-} from 'src/withdraw/conversion-offer-identity.util';
+import { buildConversionOfferLookupVariables } from 'src/withdraw/conversion-offer-identity.util';
+import { buildConversionPayoutStages } from 'src/withdraw/conversion-payout-stages';
+import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { Banner } from 'src/offer/schemas/banner.schema';
 import {
@@ -1940,46 +1938,16 @@ export class AdminService {
           },
         },
         { $unwind: { path: '$offer', preserveNullAndEmptyArrays: true } },
-        {
-          $addFields: {
-            max_cap: buildConversionMaxCapExpression(fee.max_cap),
-            catalog_policy_resolved: buildConversionPolicyResolvedExpression(),
-          },
-        },
-        {
-          $addFields: {
-            payoutNew: {
-              $cond: [
-                { $eq: ['$offer_name', 'reward_conversion_quest'] },
-                '$payout',
-                {
-                  $let: {
-                    vars: {
-                      payoutAfterFee: {
-                        $subtract: [
-                          '$payout',
-                          {
-                            $divide: [
-                              { $multiply: ['$payout', fee.system] },
-                              100,
-                            ],
-                          },
-                        ],
-                      },
-                    },
-                    in: {
-                      $cond: [
-                        { $gt: ['$$payoutAfterFee', '$max_cap'] },
-                        '$max_cap',
-                        '$$payoutAfterFee',
-                      ],
-                    },
-                  },
-                },
-              ],
-            },
-          },
-        },
+        // #2848: the wallet's own payoutNew rule (fee and Max cap exemptions,
+        // Max cap only from the enforcement cutoff), so support reads the
+        // amount the wallet actually pays.
+        ...buildConversionPayoutStages({
+          feeSystemPercent: fee.system,
+          feeMaxCap: fee.max_cap,
+          maxCapEnforceFrom: resolveMaxCapEnforceFrom(
+            process.env.MAX_CAP_ENFORCE_FROM,
+          ),
+        }),
         {
           $project: {
             conversion_id: 1,

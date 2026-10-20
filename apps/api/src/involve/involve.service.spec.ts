@@ -15,6 +15,14 @@ import {
   PROVIDER_TIMEOUT_MS,
 } from './involve.service';
 import { buildUserConversionScopeFilter } from 'src/withdraw/conversion-user-id.util';
+import { SYNTHETIC_PAYOUT_OFFER_NAMES } from 'src/withdraw/synthetic-payout-conversion';
+import { buildConversionPayoutStages } from 'src/withdraw/conversion-payout-stages';
+import {
+  PAYOUT_PARITY_CASES,
+  PAYOUT_PARITY_FEE,
+  payoutNewOf,
+} from 'src/test-support/payout-new-evaluator';
+import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
 import { Offer } from '../offer/schemas/offer.schema';
 import { Deeplink, XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
 import { matchesMongoFilter } from 'src/test-support/matches-mongo-filter';
@@ -4075,6 +4083,97 @@ describe('InvolveService', () => {
       // The old hardcoded literal must be gone.
       expect(JSON.stringify(andClauses)).not.toContain(
         JSON.stringify({ $eq: ['$source', 'involve'] }),
+      );
+    });
+
+    // #2848: the purchase list must show what the wallet pays. The wallet pays
+    // every payout GoGoCash minted — quest prizes, referral bonuses and
+    // quest-synthetic rewards — in full; this list exempted quest prizes only.
+    it('getConversationAllPage > payoutNew exempts every payout GoGoCash minted, as the wallet does', async () => {
+      const user = { _id: new Types.ObjectId() };
+      userModel.findOne.mockResolvedValue(user);
+      feeRateModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({ system: 30, max_cap: 1000 }),
+      });
+      conversionModel.aggregate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue([]),
+      });
+
+      await service.getConversationAllPage(
+        { page: 1, limit: 10 } as never,
+        user._id.toString(),
+      );
+
+      const pipeline = conversionModel.aggregate.mock.calls[0][0] as Array<
+        Record<string, any>
+      >;
+      const payoutNew = pipeline.find((s) => s.$addFields?.payoutNew)
+        ?.$addFields.payoutNew;
+      expect(payoutNew.$cond[0]).toEqual({
+        $or: [
+          { $in: ['$offer_name', SYNTHETIC_PAYOUT_OFFER_NAMES] },
+          { $eq: ['$quest_synthetic_reward', true] },
+        ],
+      });
+      expect(payoutNew.$cond[1]).toBe('$payout');
+    });
+
+    // #2848: a member's purchase list shows what the wallet pays, conversion
+    // for conversion — the same table the wallet spec asserts.
+    it('getConversationAllPage > given the shared parity conversions > then it shows each the amount the wallet pays', async () => {
+      const user = { _id: new Types.ObjectId() };
+      userModel.findOne.mockResolvedValue(user);
+      feeRateModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({ ...PAYOUT_PARITY_FEE }),
+      });
+      conversionModel.aggregate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue([]),
+      });
+
+      await service.getConversationAllPage(
+        { page: 1, limit: 10 } as never,
+        user._id.toString(),
+      );
+
+      const pipeline = conversionModel.aggregate.mock.calls[0][0];
+      expect(
+        PAYOUT_PARITY_CASES.map(({ name, conversion }) => [
+          name,
+          payoutNewOf(pipeline, conversion),
+        ]),
+      ).toEqual(PAYOUT_PARITY_CASES.map(({ name, wallet }) => [name, wallet]));
+    });
+
+    // #2848: the same builder as the wallet, so this list cannot drift again.
+    it("getConversationAllPage > given the cap and payoutNew stages > then they are the wallet's shared stages", async () => {
+      const user = { _id: new Types.ObjectId() };
+      userModel.findOne.mockResolvedValue(user);
+      feeRateModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({ system: 30, max_cap: 1000 }),
+      });
+      conversionModel.aggregate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue([]),
+      });
+
+      await service.getConversationAllPage(
+        { page: 1, limit: 10 } as never,
+        user._id.toString(),
+      );
+
+      const pipeline = conversionModel.aggregate.mock.calls[0][0] as Array<
+        Record<string, any>
+      >;
+      const capIndex = pipeline.findIndex(
+        (s) => s.$addFields && 'max_cap' in s.$addFields,
+      );
+      expect(pipeline.slice(capIndex, capIndex + 2)).toStrictEqual(
+        buildConversionPayoutStages({
+          feeSystemPercent: 30,
+          feeMaxCap: 1000,
+          maxCapEnforceFrom: resolveMaxCapEnforceFrom(
+            process.env.MAX_CAP_ENFORCE_FROM,
+          ),
+        }),
       );
     });
   });

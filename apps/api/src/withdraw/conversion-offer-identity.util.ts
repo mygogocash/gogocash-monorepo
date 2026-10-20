@@ -79,3 +79,164 @@ export function buildConversionPolicyResolvedExpression() {
     ],
   };
 }
+
+/*
+ * JS twins of the expressions above, for code that reads conversions with
+ * `find()` rather than through the wallet's aggregation — the referral bonus
+ * engine and its reports (#2847). They pick WHICH cap applies exactly as
+ * `buildConversionMaxCapExpression` does; whether that cap is a cap at all
+ * (the "only a positive cap is a cap" rule and the disclosure cutoff) stays
+ * with `effectiveMaxCap`, so that rule keeps one home.
+ */
+
+/** The conversion fields that decide which catalogue row owns its cap. */
+export type ConversionCapIdentity = {
+  offer_id?: unknown;
+  source?: unknown;
+  catalog_offer_id?: unknown;
+  catalog_offer_source?: unknown;
+  attribution_source?: unknown;
+  catalog_max_cap?: unknown;
+};
+
+/** Projection that carries every `ConversionCapIdentity` field. */
+export const CONVERSION_CAP_IDENTITY_FIELDS = [
+  'offer_id',
+  'source',
+  'catalog_offer_id',
+  'catalog_offer_source',
+  'attribution_source',
+  'catalog_max_cap',
+] as const;
+
+/** The manual-row test both expressions above open with. */
+export function isManualCatalogConversion(
+  conversion: ConversionCapIdentity,
+): boolean {
+  return (
+    conversion.catalog_offer_source === 'manual' ||
+    conversion.attribution_source === 'shop_detail_manual'
+  );
+}
+
+/**
+ * The offer a conversion joins, keyed the way the wallet's `$lookup` matches
+ * it: `$$src`/`$$oid` from `buildConversionOfferLookupVariables` against the
+ * offer's `$ifNull: ['$source', 'involve']` and its `offer_id`. `$eq` inside
+ * `$expr` is type-strict, so only a numeric offer id can ever join (the offer
+ * schema stores numbers).
+ */
+function offerJoinKey(source: unknown, offerId: unknown): string | null {
+  if (typeof offerId !== 'number' || !Number.isFinite(offerId)) return null;
+  return `${String(source)}\u0000${offerId}`;
+}
+
+function conversionOfferJoin(
+  conversion: ConversionCapIdentity,
+): { offerId: number; key: string } | null {
+  const offerId = conversion.catalog_offer_id ?? conversion.offer_id;
+  const key = offerJoinKey(
+    conversion.catalog_offer_source ?? conversion.source ?? 'involve',
+    offerId,
+  );
+  return key === null ? null : { offerId: offerId as number, key };
+}
+
+/** Live `offer.max_cap` per joined offer, as stored (not yet interpreted). */
+export type OfferMaxCapIndex = ReadonlyMap<string, unknown>;
+
+/** The one read `loadOfferMaxCapIndex` makes; a Mongoose Offer model fits. */
+export type OfferMaxCapReader = {
+  find: (
+    filter: Record<string, unknown>,
+    projection: Record<string, 1>,
+  ) => { lean: () => PromiseLike<unknown[]> };
+};
+
+/**
+ * The live Max cap of every partner offer a batch of conversions joins, in ONE
+ * query. Manual rows are skipped: their cap is the click-time snapshot.
+ */
+export async function loadOfferMaxCapIndex(
+  offerModel: OfferMaxCapReader,
+  conversions: readonly ConversionCapIdentity[],
+): Promise<OfferMaxCapIndex> {
+  const offerIds = new Set<number>();
+  for (const conversion of conversions) {
+    if (isManualCatalogConversion(conversion)) continue;
+    const join = conversionOfferJoin(conversion);
+    if (join) offerIds.add(join.offerId);
+  }
+  const index = new Map<string, unknown>();
+  if (offerIds.size === 0) return index;
+  const offers = (await offerModel
+    .find(
+      { offer_id: { $in: [...offerIds] } },
+      { offer_id: 1, source: 1, max_cap: 1 },
+    )
+    .lean()) as { offer_id?: unknown; source?: unknown; max_cap?: unknown }[];
+  for (const offer of offers ?? []) {
+    const key = offerJoinKey(offer.source ?? 'involve', offer.offer_id);
+    // First match wins, like the wallet's `{ $limit: 1 }`.
+    if (key !== null && !index.has(key)) index.set(key, offer.max_cap);
+  }
+  return index;
+}
+
+/**
+ * `loadOfferMaxCapIndex` for a payout batch, where the member's OWN cashback
+ * must still complete if the offers read fails. Never throws: without a model
+ * or on a failed read it returns undefined, and each partner purchase's
+ * inviter bonus then fails closed (`OfferMaxCapIndexMissingError`) and is
+ * retried by the nightly sweep instead of being paid on a guessed cap.
+ */
+export async function tryLoadOfferMaxCapIndex(
+  offerModel: OfferMaxCapReader | undefined,
+  conversions: readonly ConversionCapIdentity[],
+  warn: (message: string) => void,
+): Promise<OfferMaxCapIndex | undefined> {
+  if (!offerModel) return undefined;
+  try {
+    return await loadOfferMaxCapIndex(offerModel, conversions);
+  } catch (error) {
+    warn(
+      `Offer Max cap lookup failed; partner referral bonuses wait for the sweep: ${
+        error instanceof Error ? error.name : 'UnknownError'
+      }`,
+    );
+    return undefined;
+  }
+}
+
+/**
+ * Thrown when a partner conversion's cap is asked for without the offer index.
+ * Failing closed is the point: guessing the global safety limit here is the
+ * exact overpayment #2847 fixed.
+ */
+export class OfferMaxCapIndexMissingError extends Error {
+  constructor() {
+    super('The live offer Max cap index was not loaded for this batch.');
+    this.name = 'OfferMaxCapIndexMissingError';
+  }
+}
+
+/**
+ * The cap configured for this conversion, chosen as the wallet chooses it:
+ * a manual row's click-time snapshot, otherwise the joined offer's live
+ * `max_cap`. Returns null when there is no numeric cap to offer. Feed the
+ * result to `effectiveMaxCap`, which decides whether it is a cap at all.
+ */
+export function conversionConfiguredMaxCap(
+  conversion: ConversionCapIdentity,
+  offerMaxCaps: OfferMaxCapIndex | undefined,
+): number | null {
+  if (isManualCatalogConversion(conversion)) {
+    return typeof conversion.catalog_max_cap === 'number'
+      ? conversion.catalog_max_cap
+      : null;
+  }
+  if (!offerMaxCaps) throw new OfferMaxCapIndexMissingError();
+  const join = conversionOfferJoin(conversion);
+  const raw = join === null ? undefined : offerMaxCaps.get(join.key);
+  return typeof raw === 'number' ? raw : null;
+}
