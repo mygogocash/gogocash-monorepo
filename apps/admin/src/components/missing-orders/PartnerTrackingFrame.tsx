@@ -14,6 +14,9 @@ import { formatMoney } from "@/lib/currencyFormat";
 import { formatDate, formatDateTime } from "@/lib/dateFormat";
 
 import {
+  failedTapCountText,
+  failedTapText,
+  failureReasonText,
   partnerOfferLabel,
   sendPackFields,
   sendPackText,
@@ -49,6 +52,8 @@ function TrackingFacts({
   const shop = claim.merchantName;
   const offerLabel = partnerOfferLabel(tracking);
   const dayWording = tapDayWording(tracking.lastTapAt, claim.purchaseDate);
+  const failedText = failedTapText(tracking);
+  const failedReasons = failureReasonText(tracking.failureCodes);
   return (
     <dl className={`mt-3 ${GRID_CLASS}`}>
       <div>
@@ -86,6 +91,28 @@ function TrackingFacts({
           {tapCountText(tracking)}
         </dd>
       </div>
+      {failedText !== null ? (
+        <div>
+          <dt className={TERM_CLASS}>Failed {shop} taps</dt>
+          <dd
+            className={`mt-0.5 ${
+              (tracking.failedTapCount ?? 0) > 0
+                ? "text-red-600 dark:text-red-300"
+                : "text-gray-800 dark:text-gray-300"
+            }`}
+          >
+            {failedText}
+          </dd>
+          {tracking.failedTapCountCapped ? (
+            <dd className={CAPTION_CLASS}>
+              At least this many: some older failed taps may not be counted
+            </dd>
+          ) : null}
+          {failedReasons ? (
+            <dd className={CAPTION_CLASS}>{failedReasons}</dd>
+          ) : null}
+        </div>
+      ) : null}
     </dl>
   );
 }
@@ -100,6 +127,34 @@ function NoTrackingNotice({ shop }: { shop: string }) {
       <p className="mt-1">
         The partner will most likely reject this claim, so there is nothing to
         send.
+      </p>
+    </div>
+  );
+}
+
+/**
+ * #3096 — the customer DID tap Shop Now, but no tracking link was made, so the
+ * partner has no click to match. Replaces the "no tracking found" notice,
+ * which reads as a customer who never shopped through GoGoCash.
+ */
+function FailedTapNotice({
+  shop,
+  tracking,
+}: {
+  shop: string;
+  tracking: MissingOrderPartnerTracking;
+}) {
+  const reasons = failureReasonText(tracking.failureCodes);
+  return (
+    <div className="text-head-sm-desc mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-red-800 dark:border-red-900/60 dark:bg-red-900/20 dark:text-red-300">
+      <p className="font-semibold">
+        The customer tapped Shop Now but the link failed.
+      </p>
+      <p className="mt-1">
+        {failedTapCountText(tracking, shop)} in the programme&apos;s tracking
+        window before this purchase
+        {reasons ? ` (${reasons})` : ""}. No tracking link was made, so the
+        partner has no click to match this purchase to.
       </p>
     </div>
   );
@@ -196,6 +251,8 @@ export default function PartnerTrackingFrame({
   // With no tap, the programme the customer picked still names the partner,
   // so admin has everything the partner's claim tool asks for.
   const canSend = Boolean(tracking?.partner && tracking.programme);
+  // #3096 — no link was made, but the customer did try: say so.
+  const linkFailed = !found && (tracking?.failedTapCount ?? 0) > 0;
   return (
     <section aria-labelledby="partner-tracking-heading" className={FRAME_CLASS}>
       <div className="flex items-center justify-between gap-3">
@@ -213,7 +270,12 @@ export default function PartnerTrackingFrame({
       </div>
 
       {tracking ? <TrackingFacts claim={claim} tracking={tracking} /> : null}
-      {tracking && !canSend ? <NoTrackingNotice shop={shop} /> : null}
+      {tracking && linkFailed ? (
+        <FailedTapNotice shop={shop} tracking={tracking} />
+      ) : null}
+      {tracking && !canSend && !linkFailed ? (
+        <NoTrackingNotice shop={shop} />
+      ) : null}
       {tracking && canSend ? (
         <SendPack claim={claim} tracking={tracking} />
       ) : (

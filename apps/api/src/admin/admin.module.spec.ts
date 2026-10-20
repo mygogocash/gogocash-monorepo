@@ -10,6 +10,7 @@ import { GototrackActivationEvent } from 'src/gototrack/schemas/gototrack-activa
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { QuestOutbox } from 'src/quest-task-engine/schemas/quest-outbox.schema';
+import { TrackingTap } from 'src/tracking-tap/schemas/tracking-tap.schema';
 import { UserModule } from 'src/user/user.module';
 import { UserService } from 'src/user/user.service';
 
@@ -50,6 +51,7 @@ describe('AdminModule missing-order tracer wiring', () => {
       Offer.name,
       Deeplink.name,
       GototrackActivationEvent.name,
+      TrackingTap.name,
     ]) {
       expect(featureModelTokens()).toContain(getModelToken(name));
     }

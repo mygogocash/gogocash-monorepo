@@ -28,6 +28,18 @@ export interface ClaimTap {
   offer: TapOffer;
 }
 
+/** #3096 — a Shop Now tap on the claimed shop whose link was never made. */
+export interface ClaimFailedTap {
+  at: Date;
+  code: string | null;
+}
+
+/** At most this many distinct failure codes travel to admin. */
+const MAX_FAILURE_CODES = 3;
+
+/** A code reaches admin only when it is a plain machine token, never text. */
+const SAFE_FAILURE_CODE = /^[A-Za-z0-9_.-]{1,64}$/;
+
 const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000;
 /** Asia/Bangkok is UTC+7 year-round; Thailand observes no DST. */
 const BANGKOK_UTC_OFFSET_MS = 7 * 60 * 60 * 1000;
@@ -164,5 +176,39 @@ export function fillFromCustomerPick(
     partnerSource: picked.source ?? null,
     programme: programmeName(picked),
     providerOfferId: partnerOfferId(picked),
+  };
+}
+
+type FailedTapSummary = Required<
+  Pick<
+    MissingOrderPartnerTracking,
+    'failedTapCount' | 'lastFailedTapAt' | 'failureCodes'
+  >
+>;
+
+/**
+ * #3096 — the customer's failed Shop Now taps on the claimed shop: how many,
+ * the latest, and its distinct failure codes (newest first, at most three).
+ * Codes only: never the link, the destination or the error text. Kept apart
+ * from `found` and `lastTapAt`, which stay about links that were made.
+ */
+export function summariseFailedTaps(
+  failed: readonly ClaimFailedTap[],
+): FailedTapSummary {
+  const newestFirst = [...failed].sort(
+    (left, right) => right.at.getTime() - left.at.getTime(),
+  );
+  const codes: string[] = [];
+  for (const tap of newestFirst) {
+    if (codes.length >= MAX_FAILURE_CODES) break;
+    const code = tap.code?.trim();
+    if (code && SAFE_FAILURE_CODE.test(code) && !codes.includes(code)) {
+      codes.push(code);
+    }
+  }
+  return {
+    failedTapCount: newestFirst.length,
+    lastFailedTapAt: newestFirst[0]?.at.toISOString() ?? null,
+    failureCodes: codes,
   };
 }
