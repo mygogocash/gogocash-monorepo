@@ -95,6 +95,8 @@
     "migrate:brand-affiliate-indexes": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types scripts/migrate-brand-affiliate-indexes.ts",
     "audit:brand-affiliate-ownership": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types scripts/audit-brand-affiliate-ownership.ts --dry-run",
     "migrate:conversion-provider-identity": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-conversion-provider-identity.ts",
+    "migrate:missing-orders-unsent-to-new": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-missing-orders-unsent-to-new.ts",
+    "migrate:missing-orders-unsent-to-new:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-missing-orders-unsent-to-new.ts --dry-run",
     "migrate:merchant-order-claims": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-merchant-order-claims.ts",
     "repair:merchant-order-quarantine": "node -r ./scripts/register-swc-runtime.cjs scripts/repair-merchant-order-quarantine.ts",
     "repair:merchant-order-quarantine:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/repair-merchant-order-quarantine.ts --dry-run",
