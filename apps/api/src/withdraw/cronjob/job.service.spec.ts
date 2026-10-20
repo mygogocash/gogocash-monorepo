@@ -731,5 +731,98 @@ describe('JobService conversion source writes', () => {
       expect(h.fetchedCohorts()).toEqual(result.selectedCohorts);
       expect(h.ingestedIds()).toEqual([601]);
     });
+
+    // #2889 — the admin "Refresh from partner" preview reads a month the way
+    // the apply would, and writes nothing.
+    describe('previewInvolveCohortReRead', () => {
+      it('classifies each partner row by the re-read rule and ingests nothing', async () => {
+        const h = harness({
+          stored: { 801: 'pending', 802: 'approved' },
+          pages: {
+            '2026-08': [
+              {
+                rows: [
+                  { conversion_id: 801, conversion_status: 'approved' },
+                  { conversion_id: 802, conversion_status: 'pending' },
+                ],
+                nextPage: true,
+              },
+              { rows: [{ conversion_id: 803, conversion_status: 'pending' }] },
+            ],
+          },
+        });
+
+        const preview = await h.service.previewInvolveCohortReRead('2026-08', {
+          maxPages: 10,
+        });
+
+        expect(h.ingestedIds()).toEqual([]);
+        expect(preview).toMatchObject({
+          cohort: '2026-08',
+          start: '2026-08-01',
+          end: '2026-08-31',
+          cohortInLookback: true,
+          pagesRead: 2,
+        });
+        expect(preview.truncated).toBeUndefined();
+        expect(
+          preview.rows.map((entry) => [
+            entry.row.conversion_id,
+            entry.storedStatus,
+            entry.decision,
+          ]),
+        ).toEqual([
+          [801, 'pending', 'ingest'],
+          [802, 'approved', 'skip_backwards'],
+          [803, undefined, 'ingest'],
+        ]);
+      });
+
+      it('applies the older-month rule outside the lookback', async () => {
+        const h = harness({
+          stored: { 901: 'approved', 902: 'pending' },
+          pages: {
+            '2026-02': [
+              {
+                rows: [
+                  { conversion_id: 901, conversion_status: 'approved' },
+                  { conversion_id: 902, conversion_status: 'approved' },
+                ],
+              },
+            ],
+          },
+        });
+
+        const preview = await h.service.previewInvolveCohortReRead('2026-02', {
+          maxPages: 10,
+        });
+
+        expect(preview.cohortInLookback).toBe(false);
+        expect(preview.rows.map((entry) => entry.decision)).toEqual([
+          'skip_final_outside_lookback',
+          'ingest',
+        ]);
+      });
+
+      it('stops at its page cap and says so', async () => {
+        const h = harness({
+          pages: {
+            '2026-10': Array.from({ length: 10 }, (_, i) => ({
+              rows: [{ conversion_id: 700 + i, conversion_status: 'pending' }],
+              nextPage: true,
+            })),
+          },
+        });
+
+        const preview = await h.service.previewInvolveCohortReRead('2026-10', {
+          maxPages: 3,
+        });
+
+        expect(h.involveService.getConversionRange).toHaveBeenCalledTimes(3);
+        expect(preview).toMatchObject({ pagesRead: 3, truncated: 'page_cap' });
+        expect(preview.rows).toHaveLength(3);
+        expect(h.ingestedIds()).toEqual([]);
+      });
+    });
   });
 });

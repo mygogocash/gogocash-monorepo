@@ -1,0 +1,1597 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { Types } from 'mongoose';
+
+import { JobService } from 'src/withdraw/cronjob/job.service';
+
+import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
+import {
+  AdminMoneyOperationsService,
+  MONEY_OPERATIONS_HQ_ONLY,
+} from './admin-money-operations.service';
+
+/**
+ * #2889 — the safety properties of the admin money operations, proven against
+ * fakes that enforce the two unique indexes the real collection declares
+ * (`idempotency_key`, and `lock_key` while `running`). Mongo-backed specs are
+ * skipped in lean CI, so these fakes are what keeps the duplicate and
+ * concurrency guarantees under test on every run.
+ *
+ * The partner refresh runs against a REAL JobService (fake Involve and Mongo
+ * underneath), so its preview and apply are proven to go through main's
+ * bounded, forward-only re-read (#3098) rather than an older full-month sync.
+ */
+
+const ADMIN = { id: 'admin-1', label: 'ops@gogocash.co' };
+const OTHER_ADMIN = { id: 'admin-2', label: 'other@gogocash.co' };
+const COUNTRY_ACCESS = {
+  ...HQ_ACCESS,
+  countrySet: ['TH'],
+} as unknown as AdminGeoAccess;
+
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+function query<T>(value: T | (() => T)) {
+  const resolve = () =>
+    typeof value === 'function' ? (value as () => T)() : value;
+  const q = {
+    select: () => q,
+    sort: () => q,
+    limit: () => q,
+    session: () => q,
+    lean: () => q,
+    exec: async () => resolve(),
+    then: (
+      onFulfilled: (v: T) => unknown,
+      onRejected?: (e: unknown) => unknown,
+    ) => Promise.resolve(resolve()).then(onFulfilled, onRejected),
+  };
+  return q;
+}
+
+function matches(
+  doc: Record<string, unknown>,
+  filter: Record<string, unknown>,
+) {
+  return Object.entries(filter).every(([key, condition]) => {
+    const value = doc[key];
+    if (
+      condition &&
+      typeof condition === 'object' &&
+      !(condition instanceof Date)
+    ) {
+      const c = condition as Record<string, unknown>;
+      if ('$lt' in c) return value instanceof Date && value < (c.$lt as Date);
+    }
+    return value === condition;
+  });
+}
+
+/** A collection with unique indexes, like the real schema declares. */
+class FakeStore {
+  docs: Record<string, unknown>[] = [];
+  createIndexes = jest.fn(async () => undefined);
+  constructor(
+    private readonly unique: (
+      existing: Record<string, unknown>,
+      incoming: Record<string, unknown>,
+    ) => boolean,
+  ) {}
+
+  findOne = (filter: Record<string, unknown>) =>
+    query(() => this.docs.find((doc) => matches(doc, filter)) ?? null);
+
+  create = async (doc: Record<string, unknown>) => {
+    await tick();
+    if (this.docs.some((existing) => this.unique(existing, doc))) {
+      throw Object.assign(new Error('E11000 duplicate key'), { code: 11000 });
+    }
+    this.docs.push({ ...doc });
+    return doc;
+  };
+
+  updateOne = (
+    filter: Record<string, unknown>,
+    update: { $set: Record<string, unknown> },
+  ) =>
+    query(() => {
+      const doc = this.docs.find((d) => matches(d, filter));
+      if (doc) Object.assign(doc, update.$set);
+      return { matchedCount: doc ? 1 : 0 };
+    });
+
+  updateMany = (
+    filter: Record<string, unknown>,
+    update: { $set: Record<string, unknown> },
+  ) =>
+    query(() => {
+      const hits = this.docs.filter((d) => matches(d, filter));
+      for (const doc of hits) Object.assign(doc, update.$set);
+      return { matchedCount: hits.length };
+    });
+}
+
+const USER_A = 'aaaaaaaaaaaaaaaaaaaaaaa1';
+const USER_B = 'aaaaaaaaaaaaaaaaaaaaaaa2';
+const ACCOUNT = 'bbbbbbbbbbbbbbbbbbbbbbbb';
+
+function heldRow(overrides: Record<string, unknown> = {}) {
+  return {
+    _id: new Types.ObjectId(),
+    conversion_id: '4242',
+    offer_id: 10,
+    user_id: USER_A,
+    payout: 12.3456,
+    currency: 'THB',
+    conversion_status: 'quarantined',
+    flag_reason: 'unmatched_attribution',
+    raw: { original_conversion_status: 'approved' },
+    ...overrides,
+  };
+}
+
+type PartnerPage = { rows: Record<string, unknown>[]; nextPage?: boolean };
+
+function build(
+  options: {
+    conversion?: Record<string, unknown> | null;
+    account?: Record<string, unknown> | null;
+    users?: Record<string, unknown>[];
+    owner?: string | null;
+    claimants?: string[];
+    settled?: Array<{ userId: string }>;
+    /** Involve's answer per page, for the real JobService. */
+    partnerPages?: PartnerPage[] | ((page: number) => PartnerPage);
+    /** Our stored status per Involve conversion_id. */
+    storedStatuses?: Record<number, string>;
+  } = {},
+) {
+  const operations = new FakeStore(
+    (existing, incoming) =>
+      existing.idempotency_key === incoming.idempotency_key ||
+      (existing.status === 'running' &&
+        incoming.status === 'running' &&
+        existing.lock_key === incoming.lock_key),
+  );
+  const previews = new FakeStore(
+    (existing, incoming) => existing.token === incoming.token,
+  );
+
+  let conversion =
+    options.conversion === undefined ? heldRow() : options.conversion;
+  const conversionModel = {
+    find: jest.fn(() => query(() => (conversion ? [conversion] : []))),
+    findOne: jest.fn(() => query(() => conversion)),
+    aggregate: jest.fn(() => query([])),
+  };
+  const emptyCollection = {
+    collection: { find: () => ({ toArray: async () => [] }) },
+  };
+
+  const users = options.users ?? [
+    { _id: new Types.ObjectId(USER_A), mycashback_linked_ids: [] },
+    { _id: new Types.ObjectId(USER_B), mycashback_linked_ids: [] },
+  ];
+  const userModel = {
+    collection: { collectionName: 'users' },
+    findOne: jest.fn(() =>
+      query(options.owner ? { _id: options.owner } : null),
+    ),
+    find: jest.fn((filter: Record<string, unknown>) => {
+      if ('$or' in filter) {
+        return query(
+          (options.claimants ?? [USER_A, USER_B]).map((id) => ({ _id: id })),
+        );
+      }
+      return query(users);
+    }),
+    updateOne: jest.fn(() => query({ matchedCount: 1 })),
+  };
+  const myCashbackModel = {
+    findById: jest.fn(() =>
+      query(
+        options.account === undefined
+          ? {
+              _id: ACCOUNT,
+              phoneNumber: '0812345678',
+              balance: [{ amount: 220.87, currency: 'THB' }],
+            }
+          : options.account,
+      ),
+    ),
+    aggregate: jest.fn(() => query([])),
+  };
+  const withdrawModel = {
+    aggregate: jest.fn(async () =>
+      (options.settled ?? []).map((row) => ({
+        userId: row.userId,
+        mycashbackId: ACCOUNT,
+        currency: 'THB',
+        statuses: ['approved'],
+        withdrawCount: 1,
+        amountNet: 100.1,
+      })),
+    ),
+  };
+  const connection = {
+    startSession: jest.fn(async () => ({
+      withTransaction: async (fn: () => Promise<void>) => fn(),
+      endSession: async () => undefined,
+    })),
+  };
+  const adminService = {
+    releaseQuarantinedConversion: jest.fn(async () => {
+      await tick();
+      await tick();
+      return {
+        released: true,
+        conversion_id: '4242',
+        restored_status: 'approved',
+      };
+    }),
+  };
+  const conversionIngest = { recordQuarantineKeep: jest.fn(async () => true) };
+
+  // The real re-read, over a fake Involve API and a fake conversions model.
+  const pageOf = (page: number): PartnerPage => {
+    const pages = options.partnerPages ?? [];
+    if (typeof pages === 'function') return pages(page);
+    return pages[page - 1] ?? { rows: [] };
+  };
+  const involveService = {
+    getConversionRange: jest.fn(async (payload: { page: number }) => {
+      await tick();
+      const page = pageOf(payload.page);
+      return { data: { data: page.rows, nextPage: page.nextPage } };
+    }),
+  };
+  const upsertFromAuthoritativePull = jest.fn(async () => {
+    await tick();
+    return null;
+  });
+  const stored = options.storedStatuses ?? {};
+  const jobConversionModel = {
+    aggregate: jest.fn(() => ({ exec: async () => [] })),
+    find: jest.fn(
+      (filter: { conversion_id: { $in: Array<number | string> } }) => ({
+        lean: () => ({
+          exec: async () =>
+            filter.conversion_id.$in
+              .map(Number)
+              .filter((id) => stored[id] !== undefined)
+              .map((id) => ({
+                conversion_id: id,
+                conversion_status: stored[id],
+              })),
+        }),
+      }),
+    ),
+  };
+  const jobService = new JobService(
+    involveService as never,
+    { upsertFromAuthoritativePull } as never,
+    {} as never,
+    undefined,
+    undefined,
+    jobConversionModel as never,
+  );
+  const reconcile = jest.spyOn(jobService, 'reconcileInvolveHistoricalCohorts');
+  const syncConversion = jest.spyOn(jobService, 'syncConversion');
+  const adminActivity = {
+    append: jest.fn(async () => undefined),
+    appendRequired: jest.fn(async () => undefined),
+  };
+
+  const service = new AdminMoneyOperationsService(
+    operations as never,
+    previews as never,
+    conversionModel as never,
+    emptyCollection as never,
+    emptyCollection as never,
+    userModel as never,
+    myCashbackModel as never,
+    withdrawModel as never,
+    connection as never,
+    adminService as never,
+    conversionIngest as never,
+    jobService,
+    adminActivity as never,
+  );
+
+  return {
+    service,
+    operations,
+    previews,
+    conversionModel,
+    adminService,
+    conversionIngest,
+    involveService,
+    upsertFromAuthoritativePull,
+    reconcile,
+    syncConversion,
+    adminActivity,
+    userModel,
+    setConversion: (next: Record<string, unknown> | null) => {
+      conversion = next;
+    },
+  };
+}
+
+let keySeq = 0;
+const key = () => `idem-key-${String(++keySeq).padStart(8, '0')}`;
+const REASON = 'Verified against the partner order export 2026-09-28';
+
+async function releaseHeld(
+  ctx: ReturnType<typeof build>,
+  decision: 'release' | 'keep' = 'release',
+) {
+  const preview = await ctx.service.previewHeldConversion(
+    '4242',
+    ADMIN,
+    HQ_ACCESS,
+  );
+  return ctx.service.decideHeldConversion(
+    {
+      conversion_id: '4242',
+      decision,
+      reason: REASON,
+      confirm: true,
+      preview_token: preview.preview_token,
+      idempotency_key: key(),
+    },
+    ADMIN,
+    HQ_ACCESS,
+  );
+}
+
+describe('AdminMoneyOperationsService — HQ only', () => {
+  const body = {
+    reason: REASON,
+    confirm: true as const,
+    preview_token: 'preview-token-000000000001',
+    idempotency_key: 'idem-key-hq-000000001',
+  };
+  it.each([
+    [
+      'the held list',
+      (s: AdminMoneyOperationsService) => s.listHeldConversions(COUNTRY_ACCESS),
+    ],
+    [
+      'a held preview',
+      (s: AdminMoneyOperationsService) =>
+        s.previewHeldConversion('4242', ADMIN, COUNTRY_ACCESS),
+    ],
+    [
+      'a held decision',
+      (s: AdminMoneyOperationsService) =>
+        s.decideHeldConversion(
+          { ...body, conversion_id: '4242', decision: 'release' },
+          ADMIN,
+          COUNTRY_ACCESS,
+        ),
+    ],
+    [
+      'the stranded list',
+      (s: AdminMoneyOperationsService) =>
+        s.listStrandedMyCashbackAccounts(COUNTRY_ACCESS),
+    ],
+    [
+      'a MyCashback preview',
+      (s: AdminMoneyOperationsService) =>
+        s.previewMyCashbackAdjudication(
+          { account_id: ACCOUNT },
+          ADMIN,
+          COUNTRY_ACCESS,
+        ),
+    ],
+    [
+      'a MyCashback link',
+      (s: AdminMoneyOperationsService) =>
+        s.adjudicateMyCashback(
+          { ...body, account_id: ACCOUNT, user_id: USER_A },
+          ADMIN,
+          COUNTRY_ACCESS,
+        ),
+    ],
+    [
+      'a refresh preview',
+      (s: AdminMoneyOperationsService) =>
+        s.previewInvolveRefresh({ cohort: '2026-08' }, ADMIN, COUNTRY_ACCESS),
+    ],
+    [
+      'a refresh apply',
+      (s: AdminMoneyOperationsService) =>
+        s.applyInvolveRefresh(
+          { ...body, cohort: '2026-08' },
+          ADMIN,
+          COUNTRY_ACCESS,
+        ),
+    ],
+  ])('refuses %s to a country-scoped admin', async (_label, call) => {
+    const ctx = build();
+    await expect(call(ctx.service)).rejects.toThrow(
+      new ForbiddenException(MONEY_OPERATIONS_HQ_ONLY),
+    );
+    expect(
+      ctx.adminService.releaseQuarantinedConversion,
+    ).not.toHaveBeenCalled();
+    expect(ctx.userModel.updateOne).not.toHaveBeenCalled();
+    expect(ctx.reconcile).not.toHaveBeenCalled();
+    expect(ctx.operations.docs).toHaveLength(0);
+  });
+});
+
+describe('AdminMoneyOperationsService — index fence', () => {
+  it('writes nothing, and runs nothing, until the unique indexes exist', async () => {
+    const ctx = build();
+    ctx.operations.createIndexes.mockRejectedValueOnce(
+      new Error('index build failed'),
+    );
+    await expect(
+      ctx.service.previewHeldConversion('4242', ADMIN, HQ_ACCESS),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(ctx.previews.docs).toHaveLength(0);
+
+    // The next attempt retries the index build, then works.
+    const result = await releaseHeld(ctx);
+    expect(result).toMatchObject({ released: true });
+    expect(ctx.operations.createIndexes).toHaveBeenCalledTimes(2);
+    expect(ctx.previews.createIndexes).toHaveBeenCalled();
+  });
+
+  it('refuses an apply when the index build fails, before any release', async () => {
+    const ctx = build();
+    const preview = await ctx.service.previewHeldConversion(
+      '4242',
+      ADMIN,
+      HQ_ACCESS,
+    );
+    // A new process: the fence is checked again, and fails.
+    const fresh = build();
+    fresh.previews.docs.push(...ctx.previews.docs);
+    fresh.operations.createIndexes.mockRejectedValue(new Error('conflict'));
+    await expect(
+      fresh.service.decideHeldConversion(
+        {
+          conversion_id: '4242',
+          decision: 'release',
+          reason: REASON,
+          confirm: true,
+          preview_token: preview.preview_token,
+          idempotency_key: key(),
+        },
+        ADMIN,
+        HQ_ACCESS,
+      ),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(
+      fresh.adminService.releaseQuarantinedConversion,
+    ).not.toHaveBeenCalled();
+    expect(fresh.operations.docs).toHaveLength(0);
+  });
+});
+
+describe('AdminMoneyOperationsService — held conversions', () => {
+  it('lists held rows with evidence and exact per-currency totals', async () => {
+    const { service } = build();
+    const list = await service.listHeldConversions(HQ_ACCESS);
+    expect(list.total).toBe(1);
+    expect(list.payout_by_currency).toEqual({ THB: '12.3456' });
+    expect(list.rows[0]).toMatchObject({
+      conversion_id: '4242',
+      payout: '12.3456',
+      evidence: 'no_deeplink',
+      release: { possible: true, restores_to: 'approved', refusal: null },
+    });
+  });
+
+  it('lists the SEC-9 holds next to unmatched_attribution, and no other hold', async () => {
+    const ctx = build({
+      conversion: heldRow({ flag_reason: 'predates_mint' }),
+    });
+    const list = await ctx.service.listHeldConversions(HQ_ACCESS);
+    const [filter] = ctx.conversionModel.find.mock.calls[0] as unknown as [
+      Record<string, unknown>,
+    ];
+    expect(filter).toEqual({
+      conversion_status: 'quarantined',
+      flag_reason: {
+        $in: [
+          'unmatched_attribution',
+          'predates_mint',
+          'unconfirmed_first_approval',
+        ],
+      },
+    });
+    expect(list.by_reason).toEqual({
+      unmatched_attribution: 0,
+      predates_mint: 1,
+      unconfirmed_first_approval: 0,
+    });
+    expect(list.rows[0]).toMatchObject({
+      flag_reason: 'predates_mint',
+      release: { possible: true, restores_to: 'approved' },
+    });
+  });
+
+  it.each(['predates_mint', 'unconfirmed_first_approval'])(
+    'releases a %s hold through the existing reviewed-release path',
+    async (reason) => {
+      const ctx = build({ conversion: heldRow({ flag_reason: reason }) });
+      await expect(releaseHeld(ctx)).resolves.toMatchObject({
+        released: true,
+        operation_status: 'completed',
+      });
+      expect(
+        ctx.adminService.releaseQuarantinedConversion,
+      ).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('never offers or sends a release for a row still waiting for an FX rate', async () => {
+    const ctx = build({ conversion: heldRow({ ingest_fx_pending: true }) });
+    const list = await ctx.service.listHeldConversions(HQ_ACCESS);
+    expect(list.rows[0]).toMatchObject({
+      awaiting_fx: true,
+      open_hold: true,
+      release: { possible: false, restores_to: null, refusal: 'fx_pending' },
+    });
+
+    const result = await releaseHeld(ctx);
+    expect(result).toMatchObject({
+      released: false,
+      reason: 'fx_pending',
+      operation_status: 'refused',
+    });
+    expect(
+      ctx.adminService.releaseQuarantinedConversion,
+    ).not.toHaveBeenCalled();
+    expect(ctx.adminActivity.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'conversion.quarantine_release_refused',
+        actor_id: ADMIN.id,
+        metadata: expect.objectContaining({
+          refusal: 'fx_pending',
+          reason: REASON,
+          before: expect.objectContaining({ ingest_fx_pending: true }),
+        }),
+      }),
+    );
+    expect(ctx.operations.docs[0]).toMatchObject({ status: 'refused' });
+  });
+
+  it('still lets an admin record a Keep on a row waiting for an FX rate', async () => {
+    const ctx = build({ conversion: heldRow({ ingest_fx_pending: true }) });
+    await expect(releaseHeld(ctx, 'keep')).resolves.toMatchObject({
+      kept: true,
+    });
+    expect(
+      ctx.adminService.releaseQuarantinedConversion,
+    ).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'the network had rejected it',
+      { raw: { original_conversion_status: 'rejected' } },
+      'original_status_not_releasable',
+    ],
+    ['no original status was kept', { raw: {} }, 'original_status_missing'],
+    [
+      'an earlier reviewed release was refused',
+      {
+        raw: {
+          original_conversion_status: 'approved',
+          release_refused_reason: 'lifecycle_quarantined',
+        },
+      },
+      'refused_earlier',
+    ],
+    [
+      'it was already released',
+      {
+        conversion_status: 'approved',
+        raw: { original_conversion_status: 'approved', released_at: 'x' },
+      },
+      'already_released',
+    ],
+  ])('does not send a release when %s', async (_label, overrides, refusal) => {
+    const ctx = build({ conversion: heldRow(overrides) });
+    await expect(releaseHeld(ctx)).resolves.toMatchObject({
+      released: false,
+      reason: refusal,
+      operation_status: 'refused',
+    });
+    expect(
+      ctx.adminService.releaseQuarantinedConversion,
+    ).not.toHaveBeenCalled();
+  });
+
+  it('refuses to release without a preview, and never calls the release path', async () => {
+    const { service, adminService } = build();
+    await expect(
+      service.decideHeldConversion(
+        {
+          conversion_id: '4242',
+          decision: 'release',
+          reason: REASON,
+          confirm: true,
+          preview_token: 'no-such-preview-token',
+          idempotency_key: key(),
+        },
+        ADMIN,
+        HQ_ACCESS,
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(adminService.releaseQuarantinedConversion).not.toHaveBeenCalled();
+  });
+
+  it('refuses a preview made by a different admin', async () => {
+    const { service, adminService } = build();
+    const preview = await service.previewHeldConversion(
+      '4242',
+      OTHER_ADMIN,
+      HQ_ACCESS,
+    );
+    await expect(
+      service.decideHeldConversion(
+        {
+          conversion_id: '4242',
+          decision: 'release',
+          reason: REASON,
+          confirm: true,
+          preview_token: preview.preview_token,
+          idempotency_key: key(),
+        },
+        ADMIN,
+        HQ_ACCESS,
+      ),
+    ).rejects.toMatchObject({ response: { code: 'PREVIEW_REQUIRED' } });
+    expect(adminService.releaseQuarantinedConversion).not.toHaveBeenCalled();
+  });
+
+  it('refuses a preview older than 15 minutes', async () => {
+    const { service, adminService, previews } = build();
+    const preview = await service.previewHeldConversion(
+      '4242',
+      ADMIN,
+      HQ_ACCESS,
+    );
+    const expires = previews.docs[0].expires_at as Date;
+    expect(expires.getTime() - Date.now()).toBeLessThanOrEqual(15 * 60 * 1000);
+    expect(expires.getTime() - Date.now()).toBeGreaterThan(14 * 60 * 1000);
+    previews.docs[0].expires_at = new Date(Date.now() - 1);
+    await expect(
+      service.decideHeldConversion(
+        {
+          conversion_id: '4242',
+          decision: 'release',
+          reason: REASON,
+          confirm: true,
+          preview_token: preview.preview_token,
+          idempotency_key: key(),
+        },
+        ADMIN,
+        HQ_ACCESS,
+      ),
+    ).rejects.toMatchObject({ response: { code: 'PREVIEW_REQUIRED' } });
+    expect(adminService.releaseQuarantinedConversion).not.toHaveBeenCalled();
+  });
+
+  it('refuses without confirm: true and without a real reason', async () => {
+    const { service, adminService } = build();
+    const preview = await service.previewHeldConversion(
+      '4242',
+      ADMIN,
+      HQ_ACCESS,
+    );
+    await expect(
+      service.decideHeldConversion(
+        {
+          conversion_id: '4242',
+          decision: 'release',
+          reason: REASON,
+          confirm: false as unknown as true,
+          preview_token: preview.preview_token,
+          idempotency_key: key(),
+        },
+        ADMIN,
+        HQ_ACCESS,
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.decideHeldConversion(
+        {
+          conversion_id: '4242',
+          decision: 'release',
+          reason: 'ok',
+          confirm: true,
+          preview_token: preview.preview_token,
+          idempotency_key: key(),
+        },
+        ADMIN,
+        HQ_ACCESS,
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(adminService.releaseQuarantinedConversion).not.toHaveBeenCalled();
+  });
+
+  it('releases through the existing reviewed-release path with before/after audit', async () => {
+    const { service, adminService, operations } = build();
+    const preview = await service.previewHeldConversion(
+      '4242',
+      ADMIN,
+      HQ_ACCESS,
+    );
+    expect(preview.summary).toMatchObject({
+      release: { restores_to: 'approved' },
+    });
+    const idem = key();
+    const result = await service.decideHeldConversion(
+      {
+        conversion_id: '4242',
+        decision: 'release',
+        reason: REASON,
+        confirm: true,
+        preview_token: preview.preview_token,
+        idempotency_key: idem,
+      },
+      ADMIN,
+      HQ_ACCESS,
+    );
+
+    expect(result).toMatchObject({
+      released: true,
+      operation_status: 'completed',
+      replayed: false,
+    });
+    expect(adminService.releaseQuarantinedConversion).toHaveBeenCalledWith(
+      { conversion_id: '4242', note: REASON },
+      ADMIN,
+      HQ_ACCESS,
+      expect.objectContaining({
+        idempotency_key: idem,
+        reason: REASON,
+        before: expect.objectContaining({
+          conversion_status: 'quarantined',
+          payout: '12.3456',
+        }),
+        after: { conversion_status: 'approved' },
+      }),
+    );
+    expect(operations.docs[0]).toMatchObject({
+      status: 'completed',
+      actor_id: ADMIN.id,
+      actor_label: ADMIN.label,
+      reason: REASON,
+      operation: 'held_conversion.release',
+      before: expect.objectContaining({ conversion_status: 'quarantined' }),
+      after: { conversion_status: 'approved' },
+    });
+  });
+
+  it('replays a duplicate submit instead of releasing twice', async () => {
+    const { service, adminService } = build();
+    const preview = await service.previewHeldConversion(
+      '4242',
+      ADMIN,
+      HQ_ACCESS,
+    );
+    const body = {
+      conversion_id: '4242',
+      decision: 'release' as const,
+      reason: REASON,
+      confirm: true as const,
+      preview_token: preview.preview_token,
+      idempotency_key: key(),
+    };
+    const first = await service.decideHeldConversion(body, ADMIN, HQ_ACCESS);
+    const second = await service.decideHeldConversion(body, ADMIN, HQ_ACCESS);
+
+    expect(adminService.releaseQuarantinedConversion).toHaveBeenCalledTimes(1);
+    expect(first.replayed).toBe(false);
+    expect(second).toMatchObject({ released: true, replayed: true });
+  });
+
+  it('still replays a finished release after its preview expired', async () => {
+    const { service, adminService, previews } = build();
+    const preview = await service.previewHeldConversion(
+      '4242',
+      ADMIN,
+      HQ_ACCESS,
+    );
+    const body = {
+      conversion_id: '4242',
+      decision: 'release' as const,
+      reason: REASON,
+      confirm: true as const,
+      preview_token: preview.preview_token,
+      idempotency_key: key(),
+    };
+    await service.decideHeldConversion(body, ADMIN, HQ_ACCESS);
+    previews.docs[0].expires_at = new Date(Date.now() - 1000);
+
+    await expect(
+      service.decideHeldConversion(body, ADMIN, HQ_ACCESS),
+    ).resolves.toMatchObject({ released: true, replayed: true });
+    expect(adminService.releaseQuarantinedConversion).toHaveBeenCalledTimes(1);
+
+    // A NEW attempt on that expired preview is refused.
+    await expect(
+      service.decideHeldConversion(
+        { ...body, idempotency_key: key() },
+        ADMIN,
+        HQ_ACCESS,
+      ),
+    ).rejects.toMatchObject({ response: { code: 'PREVIEW_REQUIRED' } });
+  });
+
+  it('replays the SAME key sent twice concurrently (double-click) exactly once', async () => {
+    const { service, adminService } = build();
+    const preview = await service.previewHeldConversion(
+      '4242',
+      ADMIN,
+      HQ_ACCESS,
+    );
+    const body = {
+      conversion_id: '4242',
+      decision: 'release' as const,
+      reason: REASON,
+      confirm: true as const,
+      preview_token: preview.preview_token,
+      idempotency_key: key(),
+    };
+    const results = await Promise.allSettled([
+      service.decideHeldConversion(body, ADMIN, HQ_ACCESS),
+      service.decideHeldConversion(body, ADMIN, HQ_ACCESS),
+    ]);
+    expect(adminService.releaseQuarantinedConversion).toHaveBeenCalledTimes(1);
+    // The loser either sees the finished answer or "still running" — never a second release.
+    const loser = results.find(
+      (r) =>
+        r.status === 'rejected' || (r.value as { replayed?: boolean }).replayed,
+    );
+    expect(loser).toBeDefined();
+  });
+
+  it('lets only one of two admins act on the same held row at once', async () => {
+    const { service, adminService } = build();
+    const a = await service.previewHeldConversion('4242', ADMIN, HQ_ACCESS);
+    const b = await service.previewHeldConversion(
+      '4242',
+      OTHER_ADMIN,
+      HQ_ACCESS,
+    );
+    const results = await Promise.allSettled([
+      service.decideHeldConversion(
+        {
+          conversion_id: '4242',
+          decision: 'release',
+          reason: REASON,
+          confirm: true,
+          preview_token: a.preview_token,
+          idempotency_key: key(),
+        },
+        ADMIN,
+        HQ_ACCESS,
+      ),
+      service.decideHeldConversion(
+        {
+          conversion_id: '4242',
+          decision: 'keep',
+          reason: REASON,
+          confirm: true,
+          preview_token: b.preview_token,
+          idempotency_key: key(),
+        },
+        OTHER_ADMIN,
+        HQ_ACCESS,
+      ),
+    ]);
+    const rejected = results.filter((r) => r.status === 'rejected');
+    expect(rejected).toHaveLength(1);
+    expect((rejected[0] as PromiseRejectedResult).reason).toMatchObject({
+      response: { code: 'OPERATION_IN_PROGRESS' },
+    });
+    // The release admin got the lock first, so its release ran exactly once.
+    expect(adminService.releaseQuarantinedConversion).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses when the row changed after the preview, writing nothing', async () => {
+    const { service, adminService, setConversion, operations } = build();
+    const preview = await service.previewHeldConversion(
+      '4242',
+      ADMIN,
+      HQ_ACCESS,
+    );
+    setConversion(
+      heldRow({ conversion_status: 'approved', raw: { released_at: 'x' } }),
+    );
+    await expect(
+      service.decideHeldConversion(
+        {
+          conversion_id: '4242',
+          decision: 'release',
+          reason: REASON,
+          confirm: true,
+          preview_token: preview.preview_token,
+          idempotency_key: key(),
+        },
+        ADMIN,
+        HQ_ACCESS,
+      ),
+    ).rejects.toMatchObject({ response: { code: 'PREVIEW_STALE' } });
+    expect(adminService.releaseQuarantinedConversion).not.toHaveBeenCalled();
+    expect(operations.docs[0]).toMatchObject({ status: 'failed' });
+  });
+
+  it('treats a row that started waiting for an FX rate after the preview as stale', async () => {
+    const { service, adminService, setConversion } = build();
+    const preview = await service.previewHeldConversion(
+      '4242',
+      ADMIN,
+      HQ_ACCESS,
+    );
+    setConversion(heldRow({ ingest_fx_pending: true }));
+    await expect(
+      service.decideHeldConversion(
+        {
+          conversion_id: '4242',
+          decision: 'release',
+          reason: REASON,
+          confirm: true,
+          preview_token: preview.preview_token,
+          idempotency_key: key(),
+        },
+        ADMIN,
+        HQ_ACCESS,
+      ),
+    ).rejects.toMatchObject({ response: { code: 'PREVIEW_STALE' } });
+    expect(adminService.releaseQuarantinedConversion).not.toHaveBeenCalled();
+  });
+
+  it('refuses to reuse an idempotency key for a different decision', async () => {
+    const { service } = build();
+    const preview = await service.previewHeldConversion(
+      '4242',
+      ADMIN,
+      HQ_ACCESS,
+    );
+    const idem = key();
+    await service.decideHeldConversion(
+      {
+        conversion_id: '4242',
+        decision: 'keep',
+        reason: REASON,
+        confirm: true,
+        preview_token: preview.preview_token,
+        idempotency_key: idem,
+      },
+      ADMIN,
+      HQ_ACCESS,
+    );
+    await expect(
+      service.decideHeldConversion(
+        {
+          conversion_id: '4242',
+          decision: 'release',
+          reason: REASON,
+          confirm: true,
+          preview_token: preview.preview_token,
+          idempotency_key: idem,
+        },
+        ADMIN,
+        HQ_ACCESS,
+      ),
+    ).rejects.toMatchObject({ response: { code: 'IDEMPOTENCY_KEY_REUSED' } });
+  });
+
+  it('records a Keep in one transaction with its audit row, moving no money', async () => {
+    const { service, conversionIngest, adminActivity, adminService } = build();
+    const preview = await service.previewHeldConversion(
+      '4242',
+      ADMIN,
+      HQ_ACCESS,
+    );
+    const result = await service.decideHeldConversion(
+      {
+        conversion_id: '4242',
+        decision: 'keep',
+        reason: REASON,
+        confirm: true,
+        preview_token: preview.preview_token,
+        idempotency_key: key(),
+      },
+      ADMIN,
+      HQ_ACCESS,
+    );
+    expect(result).toMatchObject({ kept: true, operation_status: 'completed' });
+    expect(adminService.releaseQuarantinedConversion).not.toHaveBeenCalled();
+    const session = (
+      conversionIngest.recordQuarantineKeep.mock.calls[0] as unknown[]
+    )[2];
+    expect(session).toBeDefined();
+    expect(adminActivity.appendRequired).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'conversion.quarantine_keep',
+        actor_id: ADMIN.id,
+        metadata: expect.objectContaining({
+          reason: REASON,
+          before: expect.any(Object),
+          after: expect.any(Object),
+        }),
+      }),
+      session,
+    );
+  });
+
+  it('reports a Keep that no longer matches an open hold as refused, with no audit', async () => {
+    const { service, conversionIngest, adminActivity } = build();
+    conversionIngest.recordQuarantineKeep.mockResolvedValueOnce(false);
+    const preview = await service.previewHeldConversion(
+      '4242',
+      ADMIN,
+      HQ_ACCESS,
+    );
+    const result = await service.decideHeldConversion(
+      {
+        conversion_id: '4242',
+        decision: 'keep',
+        reason: REASON,
+        confirm: true,
+        preview_token: preview.preview_token,
+        idempotency_key: key(),
+      },
+      ADMIN,
+      HQ_ACCESS,
+    );
+    expect(result).toMatchObject({ kept: false, operation_status: 'refused' });
+    expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+  });
+});
+
+describe('AdminMoneyOperationsService — MyCashback ownership', () => {
+  const ORIGINAL = process.env.MYCASHBACK_ADJUDICATION_ENABLED;
+  beforeEach(() => {
+    process.env.MYCASHBACK_ADJUDICATION_ENABLED = 'true';
+  });
+  afterAll(() => {
+    if (ORIGINAL === undefined)
+      delete process.env.MYCASHBACK_ADJUDICATION_ENABLED;
+    else process.env.MYCASHBACK_ADJUDICATION_ENABLED = ORIGINAL;
+  });
+
+  it('shows both claimants side by side with the exact THB balance', async () => {
+    const { service } = build();
+    const result = await service.previewMyCashbackAdjudication(
+      { account_id: ACCOUNT },
+      ADMIN,
+      HQ_ACCESS,
+    );
+    expect(result).not.toHaveProperty('preview_token');
+    expect(result.summary).toMatchObject({
+      account: { balance_thb: '220.87', owner_user_id: null },
+    });
+    expect(
+      (result.summary.claimants as Array<{ user_id: string }>).map(
+        (c) => c.user_id,
+      ),
+    ).toEqual([USER_A, USER_B]);
+  });
+
+  it('gives no preview token when the adjudication rules refuse', async () => {
+    const { service } = build({ settled: [{ userId: USER_B }] });
+    const result = await service.previewMyCashbackAdjudication(
+      { account_id: ACCOUNT, user_id: USER_A },
+      ADMIN,
+      HQ_ACCESS,
+    );
+    expect(result).not.toHaveProperty('preview_token');
+    expect(result.summary.verdict).toMatchObject({
+      ok: false,
+      refusal: 'settled_history_names_another_user',
+    });
+  });
+
+  async function adjudicate(ctx: ReturnType<typeof build>, idem = key()) {
+    const preview = (await ctx.service.previewMyCashbackAdjudication(
+      { account_id: ACCOUNT, user_id: USER_A },
+      ADMIN,
+      HQ_ACCESS,
+    )) as { preview_token: string; summary: Record<string, unknown> };
+    return {
+      preview,
+      run: () =>
+        ctx.service.adjudicateMyCashback(
+          {
+            account_id: ACCOUNT,
+            user_id: USER_A,
+            reason: REASON,
+            confirm: true,
+            preview_token: preview.preview_token,
+            idempotency_key: idem,
+          },
+          ADMIN,
+          HQ_ACCESS,
+        ),
+    };
+  }
+
+  it('warns on a contested account and links with the script fence + audit in one transaction', async () => {
+    const ctx = build();
+    const { preview, run } = await adjudicate(ctx);
+    expect(preview.summary.verdict).toMatchObject({ ok: true });
+    expect(JSON.stringify(preview.summary.verdict)).toContain('CONTESTED');
+
+    const result = await run();
+    expect(result).toMatchObject({
+      linked: true,
+      operation_status: 'completed',
+    });
+    const [filter, update, options] = ctx.userModel.updateOne.mock
+      .calls[0] as unknown as [
+      Record<string, unknown>,
+      Record<string, Record<string, unknown>>,
+      { session?: unknown },
+    ];
+    expect(filter.$or).toEqual([
+      { mycashback_linked_ids: null },
+      { mycashback_linked_ids: { $size: 0 } },
+    ]);
+    expect(String((update.$set.mycashback_linked_ids as unknown[])[0])).toBe(
+      ACCOUNT,
+    );
+    expect(options.session).toBeDefined();
+    expect(ctx.adminActivity.appendRequired).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'usermycashback.ownership_adjudicated',
+        metadata: expect.objectContaining({
+          reason: REASON,
+          before: expect.any(Object),
+          after: expect.any(Object),
+        }),
+      }),
+      options.session,
+    );
+  });
+
+  it('replays a duplicate submit without writing twice', async () => {
+    const ctx = build();
+    const { run } = await adjudicate(ctx);
+    await run();
+    const again = await run();
+    expect(again).toMatchObject({ linked: true, replayed: true });
+    expect(ctx.userModel.updateOne).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets only one link run on the same account at once', async () => {
+    const ctx = build();
+    // The first link is still writing its audit row when the second arrives.
+    ctx.adminActivity.appendRequired.mockImplementation(async () => {
+      for (let i = 0; i < 5; i += 1) await tick();
+    });
+    const a = await adjudicate(ctx);
+    const results = await Promise.allSettled([
+      a.run(),
+      ctx.service.adjudicateMyCashback(
+        {
+          account_id: ACCOUNT,
+          user_id: USER_A,
+          reason: REASON,
+          confirm: true,
+          preview_token: a.preview.preview_token,
+          idempotency_key: key(),
+        },
+        ADMIN,
+        HQ_ACCESS,
+      ),
+    ]);
+    expect(results.filter((r) => r.status === 'rejected')).toHaveLength(1);
+    expect(ctx.userModel.updateOne).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses (not 500s) when another user takes the account concurrently', async () => {
+    const ctx = build();
+    ctx.userModel.updateOne.mockImplementationOnce(() => {
+      throw Object.assign(new Error('E11000'), { code: 11000 });
+    });
+    const { run } = await adjudicate(ctx);
+    await expect(run()).resolves.toMatchObject({
+      linked: false,
+      refusal: 'account_already_owned',
+      operation_status: 'refused',
+    });
+  });
+
+  it('refuses when the user gained a link after the empty-set check', async () => {
+    const ctx = build();
+    ctx.userModel.updateOne.mockImplementationOnce(() =>
+      query({ matchedCount: 0 }),
+    );
+    const { run } = await adjudicate(ctx);
+    await expect(run()).resolves.toMatchObject({
+      linked: false,
+      refusal: 'user_gained_link',
+    });
+    expect(ctx.adminActivity.appendRequired).not.toHaveBeenCalled();
+  });
+
+  it('refuses when the account changed after the preview', async () => {
+    const ctx = build();
+    const { run } = await adjudicate(ctx);
+    ctx.userModel.findOne.mockImplementation(() => query({ _id: USER_B }));
+    await expect(run()).rejects.toMatchObject({
+      response: { code: 'PREVIEW_STALE' },
+    });
+    expect(ctx.userModel.updateOne).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, '', 'TRUE', '1', 'yes'])(
+    'is switched off unless MYCASHBACK_ADJUDICATION_ENABLED is exactly true (%p)',
+    async (value) => {
+      const ctx = build();
+      const { preview, run } = await adjudicate(ctx);
+      if (value === undefined)
+        delete process.env.MYCASHBACK_ADJUDICATION_ENABLED;
+      else process.env.MYCASHBACK_ADJUDICATION_ENABLED = value;
+      await expect(run()).rejects.toBeInstanceOf(ForbiddenException);
+      expect(ctx.userModel.updateOne).not.toHaveBeenCalled();
+      expect(ctx.operations.docs).toHaveLength(0);
+      // The preview still works, and says the apply is off.
+      expect(preview.summary.apply_enabled).toBe(true);
+      const offPreview = await ctx.service.previewMyCashbackAdjudication(
+        { account_id: ACCOUNT },
+        ADMIN,
+        HQ_ACCESS,
+      );
+      expect(offPreview.summary.apply_enabled).toBe(false);
+    },
+  );
+});
+
+describe('AdminMoneyOperationsService — Involve refresh from partner', () => {
+  // 20 Oct 2026: the 4-month window is Jul-Oct, so 2026-08 is inside it and
+  // 2026-03 is an older month.
+  const NOW = new Date('2026-10-20T05:00:00.000Z');
+  const ORIGINAL = process.env.INVOLVE_RECONCILIATION_ENABLED;
+  beforeEach(() => {
+    delete process.env.INVOLVE_RECONCILIATION_ENABLED;
+    jest.useFakeTimers({
+      now: NOW,
+      doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'],
+    });
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+    if (ORIGINAL === undefined)
+      delete process.env.INVOLVE_RECONCILIATION_ENABLED;
+    else process.env.INVOLVE_RECONCILIATION_ENABLED = ORIGINAL;
+  });
+
+  const partnerPages: PartnerPage[] = [
+    {
+      rows: [
+        {
+          conversion_id: 1,
+          conversion_status: 'paid',
+          payout: 0.1,
+          currency: 'THB',
+        },
+        {
+          conversion_id: 2,
+          conversion_status: 'approved',
+          payout: 0.2,
+          currency: 'THB',
+        },
+        {
+          conversion_id: 3,
+          conversion_status: 'rejected',
+          payout: 5,
+          currency: 'THB',
+        },
+      ],
+      nextPage: true,
+    },
+    {
+      rows: [
+        {
+          conversion_id: 4,
+          conversion_status: 'approved',
+          payout: 9,
+          currency: 'THB',
+        },
+        {
+          conversion_id: 5,
+          conversion_status: 'pending',
+          payout: 1,
+          currency: 'THB',
+        },
+        {
+          conversion_id: 6,
+          conversion_status: 'approved',
+          payout: 7,
+          currency: 'USD',
+        },
+        // Stored approved; the partner says pending. A backwards move.
+        {
+          conversion_id: 7,
+          conversion_status: 'pending',
+          payout: 3,
+          currency: 'THB',
+        },
+      ],
+    },
+  ];
+  const storedStatuses = {
+    1: 'pending',
+    2: 'pending',
+    3: 'pending',
+    4: 'quarantined',
+    5: 'pending',
+    7: 'approved',
+  };
+
+  it('previews what the re-read would change, read-only, with exact money per currency', async () => {
+    const ctx = build({ partnerPages, storedStatuses });
+    const preview = await ctx.service.previewInvolveRefresh(
+      { cohort: '2026-08' },
+      ADMIN,
+      HQ_ACCESS,
+    );
+    expect(ctx.involveService.getConversionRange).toHaveBeenCalledWith(
+      { page: 1, limit: 100 },
+      { start_date: '2026-08-01', end_date: '2026-08-31' },
+      undefined,
+    );
+    expect(ctx.upsertFromAuthoritativePull).not.toHaveBeenCalled();
+    expect(ctx.reconcile).not.toHaveBeenCalled();
+    expect(preview.summary).toMatchObject({
+      partner_rows: 7,
+      unchanged: 1,
+      new_rows: 1,
+      held_rows: 1,
+      skipped_backwards: 1,
+      skipped_final: 0,
+      in_lookback: true,
+      pages_read: 2,
+      truncated: false,
+      transitions: {
+        'pending→approved': { count: 2, payout_by_currency: { THB: '0.3' } },
+        'pending→rejected': { count: 1, payout_by_currency: { THB: '5' } },
+      },
+      newly_approved: {
+        count: 3,
+        payout_by_currency: { THB: '0.3', USD: '7' },
+      },
+    });
+    // The backwards row is not shown as a change.
+    expect(JSON.stringify(preview.summary.transitions)).not.toContain(
+      'approved→pending',
+    );
+  });
+
+  it('in an older month, previews only rows still open, like the re-read', async () => {
+    const ctx = build({
+      partnerPages: [
+        {
+          rows: [
+            { conversion_id: 11, conversion_status: 'approved', payout: 2 },
+            { conversion_id: 12, conversion_status: 'approved', payout: 4 },
+          ],
+        },
+      ],
+      storedStatuses: { 11: 'pending', 12: 'approved' },
+    });
+    const preview = await ctx.service.previewInvolveRefresh(
+      { cohort: '2026-03' },
+      ADMIN,
+      HQ_ACCESS,
+    );
+    expect(preview.summary).toMatchObject({
+      in_lookback: false,
+      skipped_final: 1,
+      transitions: { 'pending→approved': { count: 1 } },
+    });
+  });
+
+  it('stops the preview at its page cap and says so', async () => {
+    const ctx = build({
+      partnerPages: (page) => ({
+        rows: [{ conversion_id: 1000 + page, conversion_status: 'pending' }],
+        nextPage: true,
+      }),
+    });
+    const preview = await ctx.service.previewInvolveRefresh(
+      { cohort: '2026-08' },
+      ADMIN,
+      HQ_ACCESS,
+    );
+    expect(ctx.involveService.getConversionRange).toHaveBeenCalledTimes(50);
+    expect(preview.summary).toMatchObject({
+      truncated: true,
+      pages_read: 50,
+      partner_rows: 50,
+      bounds: { preview_max_pages: 50, apply_max_pages: 500 },
+    });
+  });
+
+  it('rejects a future month and a malformed one', async () => {
+    const { service } = build();
+    await expect(
+      service.previewInvolveRefresh({ cohort: '2999-01' }, ADMIN, HQ_ACCESS),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.previewInvolveRefresh({ cohort: '2026-13' }, ADMIN, HQ_ACCESS),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  async function refresh(
+    ctx: ReturnType<typeof build>,
+    actor = ADMIN,
+    cohort = '2026-08',
+  ) {
+    const preview = await ctx.service.previewInvolveRefresh(
+      { cohort },
+      actor,
+      HQ_ACCESS,
+    );
+    return (idem = key()) =>
+      ctx.service.applyInvolveRefresh(
+        {
+          cohort,
+          reason: REASON,
+          confirm: true,
+          preview_token: preview.preview_token,
+          idempotency_key: idem,
+        },
+        actor,
+        HQ_ACCESS,
+      );
+  }
+
+  it('applies through the bounded forward-only re-read, never the full-month sync', async () => {
+    const ctx = build({ partnerPages, storedStatuses });
+    const run = await refresh(ctx);
+    const result = await run();
+
+    expect(ctx.reconcile).toHaveBeenCalledTimes(1);
+    expect(ctx.reconcile).toHaveBeenCalledWith({ cohorts: ['2026-08'] });
+    expect(ctx.syncConversion).not.toHaveBeenCalled();
+    // Row 7 (stored approved, partner pending) is never passed on.
+    const ingestedIds = (
+      ctx.upsertFromAuthoritativePull.mock.calls as unknown as Array<
+        [Record<string, unknown>, string]
+      >
+    ).map(([row]) => row.conversion_id);
+    expect(ingestedIds).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(result).toMatchObject({
+      cohort: '2026-08',
+      ingested: 6,
+      skipped_backwards: 1,
+      skipped_final: 0,
+      failed_rows: 0,
+      truncated: null,
+      partner_read_failed: false,
+      deferred: false,
+      operation_status: 'completed',
+    });
+    expect(ctx.adminActivity.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'conversion.partner_refresh',
+        actor_id: ADMIN.id,
+        entity_id: '2026-08',
+        metadata: expect.objectContaining({
+          reason: REASON,
+          before: expect.any(Object),
+          after: expect.any(Object),
+          result: expect.objectContaining({ skipped_backwards: 1 }),
+        }),
+      }),
+    );
+    expect(ctx.operations.docs[0]).toMatchObject({
+      status: 'completed',
+      operation: 'involve.refresh',
+      actor_id: ADMIN.id,
+      reason: REASON,
+    });
+  });
+
+  it('in an older month, applies the older-month rule: final rows are left alone', async () => {
+    const ctx = build({
+      partnerPages: [
+        {
+          rows: [
+            { conversion_id: 11, conversion_status: 'approved' },
+            { conversion_id: 12, conversion_status: 'rejected' },
+          ],
+        },
+      ],
+      storedStatuses: { 11: 'pending', 12: 'approved' },
+    });
+    const run = await refresh(ctx, ADMIN, '2026-03');
+    await expect(run()).resolves.toMatchObject({
+      ingested: 1,
+      skipped_final: 1,
+    });
+    expect(ctx.upsertFromAuthoritativePull).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a failed partner read instead of claiming the month was refreshed', async () => {
+    const ctx = build({ partnerPages, storedStatuses });
+    const run = await refresh(ctx);
+    ctx.involveService.getConversionRange.mockRejectedValueOnce(
+      new Error('Involve 503'),
+    );
+    await expect(run()).resolves.toMatchObject({
+      ingested: 0,
+      partner_read_failed: true,
+      operation_status: 'completed',
+    });
+  });
+
+  it('replays a duplicate and refuses a concurrent second run for the same month', async () => {
+    const ctx = build({ partnerPages, storedStatuses });
+    const run = await refresh(ctx);
+    const idem = key();
+    await run(idem);
+    await expect(run(idem)).resolves.toMatchObject({ replayed: true });
+    expect(ctx.reconcile).toHaveBeenCalledTimes(1);
+
+    const runB = await refresh(ctx, OTHER_ADMIN);
+    const results = await Promise.allSettled([run(key()), runB(key())]);
+    expect(results.filter((r) => r.status === 'rejected')).toHaveLength(1);
+    expect(ctx.reconcile).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the lock of a month still re-reading for 90 minutes, then takes it over', async () => {
+    const ctx = build({ partnerPages, storedStatuses });
+    ctx.operations.docs.push({
+      idempotency_key: 'running-run-key-0001',
+      operation: 'involve.refresh',
+      lock_key: 'involve:2026-08',
+      status: 'running',
+      actor_id: ADMIN.id,
+      started_at: new Date(Date.now() - 31 * 60 * 1000),
+    });
+    const run = await refresh(ctx);
+    await expect(run()).rejects.toMatchObject({
+      response: { code: 'OPERATION_IN_PROGRESS' },
+    });
+    expect(ctx.reconcile).not.toHaveBeenCalled();
+
+    ctx.operations.docs[0].started_at = new Date(Date.now() - 91 * 60 * 1000);
+    await expect(run()).resolves.toMatchObject({
+      operation_status: 'completed',
+    });
+    expect(ctx.operations.docs[0]).toMatchObject({ status: 'abandoned' });
+  });
+
+  it('takes over a held-row lock left by a crashed run after 30 minutes', async () => {
+    const ctx = build();
+    ctx.operations.docs.push({
+      idempotency_key: 'crashed-run-key-0001',
+      operation: 'held_conversion.release',
+      lock_key: 'held:4242',
+      status: 'running',
+      actor_id: ADMIN.id,
+      started_at: new Date(Date.now() - 31 * 60 * 1000),
+    });
+    await expect(releaseHeld(ctx)).resolves.toMatchObject({
+      operation_status: 'completed',
+    });
+    expect(ctx.operations.docs[0]).toMatchObject({ status: 'abandoned' });
+  });
+
+  it('honours the INVOLVE_RECONCILIATION_ENABLED=false kill switch', async () => {
+    const ctx = build({ partnerPages, storedStatuses });
+    const run = await refresh(ctx);
+    process.env.INVOLVE_RECONCILIATION_ENABLED = 'false';
+    await expect(run()).rejects.toBeInstanceOf(ForbiddenException);
+    expect(ctx.reconcile).not.toHaveBeenCalled();
+    expect(ctx.upsertFromAuthoritativePull).not.toHaveBeenCalled();
+  });
+});

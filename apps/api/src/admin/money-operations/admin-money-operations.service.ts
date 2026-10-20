@@ -1,0 +1,1543 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { InjectConnection, InjectModel } from '@nestjs/mongoose';
+import { createHash, randomBytes } from 'node:crypto';
+import { ClientSession, Connection, Model, Types } from 'mongoose';
+
+import {
+  canonicalConversionStatus,
+  isReleasableOriginalConversionStatus,
+  isReleasableQuarantineReason,
+  RELEASABLE_QUARANTINE_REASONS,
+} from 'src/common/conversion-status';
+import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
+import { normalizeConversionStatus } from 'src/involve/involve-postback.mapper';
+import {
+  buildCohortAggregationPipeline,
+  compileAuditSummary,
+  type CohortAuditStats,
+} from 'src/involve/involve-pending-audit.util';
+import {
+  classifyQuarantineEvidence,
+  collectionQuarantineEvidenceLookups,
+  maskQuarantineRef,
+  QUARANTINE_EVIDENCE_BUCKETS,
+  type QuarantineEvidenceBucket,
+  type QuarantineEvidenceCollection,
+} from 'src/involve/quarantine-evidence';
+import { Deeplink } from 'src/involve/schemas/deeplink.schema';
+import { Offer } from 'src/offer/schemas/offer.schema';
+import { adjudicateMyCashbackLink } from 'src/user/mycashback-adjudication';
+import {
+  observeMyCashbackAccount,
+  type MyCashbackObservationModels,
+} from 'src/user/mycashback-adjudication-observations';
+import { maskTail } from 'src/user/mycashback-backfill-claims';
+import { User } from 'src/user/schemas/user.schema';
+import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
+import { INVOLVE_RECONCILIATION_BOUNDS } from 'src/withdraw/cronjob/involve-reconciliation-cohorts';
+import {
+  involveCohortRange,
+  JobService,
+  type InvolveCohortPreviewRow,
+} from 'src/withdraw/cronjob/job.service';
+import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
+
+import { AdminActivityService } from '../activity/admin-activity.service';
+import type { AdminActor } from '../activity/admin-activity.actor';
+import { AdminService } from '../admin.service';
+import { isHqCountrySet, type AdminGeoAccess } from '../scope/admin-geo-scope';
+import {
+  decimalText,
+  sumDecimals,
+  sumDecimalsByCurrency,
+} from './exact-decimal';
+import {
+  AdminMoneyOperation,
+  AdminMoneyOperationPreview,
+  type AdminMoneyOperationKind,
+  type AdminMoneyOperationStatus,
+  type AdminMoneyPreviewKind,
+} from './schemas/admin-money-operation.schema';
+
+export const MONEY_OPERATIONS_HQ_ONLY =
+  'Money and attribution decisions are HQ-only.';
+const PREVIEW_TTL_MS = 15 * 60 * 1000;
+/** A `running` lock older than this is treated as a crashed run. */
+const OPERATION_LOCK_STALE_MS = 30 * 60 * 1000;
+/**
+ * A month re-read may run for the older-month budget (30 minutes) plus its
+ * page reads, so its lock is not taken over before that could finish.
+ */
+const REFRESH_LOCK_STALE_MS = 90 * 60 * 1000;
+/**
+ * Pages of 100 partner rows the "Refresh from partner" preview reads (5,000
+ * rows). The preview runs inside one admin request; the apply keeps the
+ * re-read's own per-run limits.
+ */
+const REFRESH_PREVIEW_MAX_PAGES = 50;
+const HELD_LIST_LIMIT = 500;
+const STRANDED_LIST_LIMIT = 200;
+const QUARANTINED = 'quarantined';
+
+/**
+ * Why a held row cannot be released, in the order the reviewed-release path
+ * (#1874, `ConversionIngestService.releaseQuarantinedAttribution`) checks
+ * them, plus the persisted refusal the conversion table also honours. The
+ * screen shows the same answer the release path would give.
+ */
+type HeldReleaseRefusal =
+  | 'already_released'
+  | 'not_quarantined'
+  | 'fx_pending'
+  | 'wrong_flag_reason'
+  | 'original_status_missing'
+  | 'original_status_not_releasable'
+  | 'refused_earlier';
+
+type ConfirmFields = {
+  reason: string;
+  confirm: true;
+  preview_token: string;
+  idempotency_key: string;
+};
+
+type ApplyOutcome = {
+  status: Extract<AdminMoneyOperationStatus, 'completed' | 'refused'>;
+  result: Record<string, unknown>;
+  before?: Record<string, unknown>;
+  after?: Record<string, unknown>;
+};
+
+/** Stable JSON: object keys sorted, so equal inputs hash equally. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  if (value && typeof value === 'object' && !(value instanceof Date)) {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, v]) => v !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(',')}}`;
+  }
+  return JSON.stringify(
+    value instanceof Date ? value.toISOString() : (value ?? null),
+  );
+}
+
+function hashState(value: unknown): string {
+  return createHash('sha256').update(canonical(value)).digest('hex');
+}
+
+function isDuplicateKeyError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { code?: unknown }).code === 11000
+  );
+}
+
+function maskEmail(email: unknown): string {
+  if (typeof email !== 'string' || !email.includes('@')) return '(none)';
+  const [local, domain] = email.split('@');
+  return `${local.slice(0, 1)}***@${domain}`;
+}
+
+function rawOf(row: Record<string, unknown>): Record<string, unknown> {
+  const raw = row.raw;
+  return raw && typeof raw === 'object' && !Array.isArray(raw)
+    ? (raw as Record<string, unknown>)
+    : {};
+}
+
+/** THB entries of a MyCashback balance, summed exactly (mirrors sumMyCashbackThb). */
+function myCashbackThb(balance: unknown): string {
+  if (!Array.isArray(balance)) return '0';
+  const amounts: Array<number | string> = [];
+  for (const entry of balance) {
+    if (!entry || typeof entry !== 'object') continue;
+    const { amount, currency } = entry as {
+      amount?: unknown;
+      currency?: unknown;
+    };
+    const code =
+      typeof currency === 'string' ? currency.trim().toUpperCase() : '';
+    if (code.length > 0 && code !== 'THB') continue;
+    if (typeof amount === 'number' && Number.isFinite(amount))
+      amounts.push(amount);
+  }
+  return sumDecimals(amounts);
+}
+
+/**
+ * Admin screens for the money and attribution decisions that used to need a
+ * developer script (#2889). Every write here:
+ *
+ * 1. is previewed first — the apply names a preview this admin made for the
+ *    same target in the last 15 minutes, and the state it described is
+ *    re-checked, so nothing is written that the operator did not see;
+ * 2. carries `confirm: true` and a reason;
+ * 3. is idempotent on a client `idempotency_key` (a retry replays the first
+ *    answer) and exclusive per target (a second concurrent run gets 409);
+ * 4. goes through the SAME code the scripts used — the reviewed release
+ *    (#1874, SEC-9 holds included, FX-pending rows refused), the adjudication
+ *    fence, the bounded forward-only Involve re-read (#3098) — never a raw
+ *    status write;
+ * 5. writes an audit row with actor, before, after and reason.
+ *
+ * Every money rule stays where it was. This class decides only who may ask,
+ * what they were shown, and whether they asked twice.
+ */
+@Injectable()
+export class AdminMoneyOperationsService {
+  private readonly logger = new Logger(AdminMoneyOperationsService.name);
+  private indexSetup?: Promise<void>;
+  private indexSetupError?: unknown;
+
+  constructor(
+    @InjectModel(AdminMoneyOperation.name)
+    private readonly operationModel: Model<AdminMoneyOperation>,
+    @InjectModel(AdminMoneyOperationPreview.name)
+    private readonly previewModel: Model<AdminMoneyOperationPreview>,
+    @InjectModel(Conversion.name)
+    private readonly conversionModel: Model<Conversion>,
+    @InjectModel(Deeplink.name)
+    private readonly deeplinkModel: Model<Deeplink>,
+    @InjectModel(Offer.name)
+    private readonly offerModel: Model<Offer>,
+    @InjectModel(User.name)
+    private readonly userModel: Model<User>,
+    @InjectModel(UserMyCashback.name)
+    private readonly myCashbackModel: Model<UserMyCashback>,
+    @InjectModel(Withdraw.name)
+    private readonly withdrawModel: Model<Withdraw>,
+    @InjectConnection() private readonly connection: Connection,
+    private readonly adminService: AdminService,
+    private readonly conversionIngest: ConversionIngestService,
+    private readonly jobService: JobService,
+    private readonly adminActivity: AdminActivityService,
+  ) {}
+
+  // ---------------------------------------------------------------------------
+  // Held conversions: the reviewable holds (#1874, SEC-9)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Conversions held for a reason the reviewed release accepts: a missing
+   * click record (`unmatched_attribution`) and the SEC-9 postback-trust holds
+   * (`predates_mint`, `unconfirmed_first_approval`). Other holds guard other
+   * threats and have no Release here, as in the conversion table.
+   */
+  async listHeldConversions(access: AdminGeoAccess) {
+    this.assertHq(access);
+    const rows = (await this.conversionModel
+      .find({
+        conversion_status: QUARANTINED,
+        flag_reason: { $in: [...RELEASABLE_QUARANTINE_REASONS] },
+      } as never)
+      .select({
+        conversion_id: 1,
+        offer_id: 1,
+        offer_name: 1,
+        user_id: 1,
+        aff_sub1: 1,
+        payout: 1,
+        currency: 1,
+        market: 1,
+        flag_reason: 1,
+        ingest_fx_pending: 1,
+        createdAt: 1,
+        datetime_conversion: 1,
+        raw: 1,
+      })
+      .sort({ createdAt: 1 })
+      .limit(HELD_LIST_LIMIT + 1)
+      .lean()
+      .exec()) as unknown as Record<string, unknown>[];
+
+    const truncated = rows.length > HELD_LIST_LIMIT;
+    const page = rows.slice(0, HELD_LIST_LIMIT);
+    const lookups = this.evidenceLookups();
+    const evidence = Object.fromEntries(
+      QUARANTINE_EVIDENCE_BUCKETS.map((bucket) => [bucket, 0]),
+    ) as Record<QuarantineEvidenceBucket, number>;
+    const byReason: Record<string, number> = Object.fromEntries(
+      RELEASABLE_QUARANTINE_REASONS.map((reason) => [reason, 0]),
+    );
+
+    const out: Record<string, unknown>[] = [];
+    for (const row of page) {
+      const bucket = await classifyQuarantineEvidence(row, lookups);
+      evidence[bucket] += 1;
+      const reason = String(row.flag_reason ?? '');
+      byReason[reason] = (byReason[reason] ?? 0) + 1;
+      out.push(this.heldRowView(row, bucket));
+    }
+
+    return {
+      rows: out,
+      total: out.length,
+      truncated,
+      evidence,
+      by_reason: byReason,
+      payout_by_currency: sumDecimalsByCurrency(
+        page.map((row) => ({ amount: row.payout, currency: row.currency })),
+      ),
+    };
+  }
+
+  async previewHeldConversion(
+    conversionIdInput: string,
+    actor: AdminActor,
+    access: AdminGeoAccess,
+  ) {
+    this.assertHq(access);
+    const conversionId = conversionIdInput.trim();
+    const row = await this.loadConversion(conversionId);
+    const bucket = await classifyQuarantineEvidence(
+      row,
+      this.evidenceLookups(),
+    );
+    const view = this.heldRowView(row, bucket);
+    const summary = {
+      ...view,
+      release: view.release,
+      keep: {
+        possible: view.open_hold === true,
+        effect:
+          'Stays held and unpaid. A later reviewed release is still possible.',
+      },
+    };
+    return this.savePreview(
+      'held_conversion',
+      actor,
+      { conversion_id: conversionId },
+      this.heldState(row),
+      summary,
+    );
+  }
+
+  async decideHeldConversion(
+    input: ConfirmFields & {
+      conversion_id: string;
+      decision: 'release' | 'keep';
+    },
+    actor: AdminActor,
+    access: AdminGeoAccess,
+  ) {
+    this.assertHq(access);
+    const conversionId = input.conversion_id.trim();
+    const params = { conversion_id: conversionId };
+    const operation: AdminMoneyOperationKind =
+      input.decision === 'release'
+        ? 'held_conversion.release'
+        : 'held_conversion.keep';
+
+    return this.runApply(
+      {
+        operation,
+        lockKey: `held:${conversionId}`,
+        params: { ...params, decision: input.decision },
+        actor,
+        input,
+        requirePreview: () =>
+          this.requirePreview(
+            'held_conversion',
+            actor,
+            params,
+            input.preview_token,
+          ),
+      },
+      async (preview) => {
+        const row = await this.loadConversion(conversionId);
+        this.assertPreviewCurrent(preview.state_hash, this.heldState(row));
+        const raw = rawOf(row);
+        const before = {
+          conversion_status: row.conversion_status,
+          flag_reason: row.flag_reason,
+          original_conversion_status: raw.original_conversion_status ?? null,
+          payout: decimalText(row.payout),
+          currency: row.currency ?? null,
+          ingest_fx_pending: row.ingest_fx_pending === true,
+        };
+
+        if (input.decision === 'release') {
+          // The same answer the screen showed. A row the release path would
+          // refuse (a row still waiting for an FX rate among them) is never
+          // sent to it from here, so this screen cannot release more than the
+          // conversion table can.
+          const refusal = this.heldReleaseRefusal(row);
+          if (refusal) {
+            await this.adminActivity.append({
+              actor_type: 'admin',
+              actor_id: actor.id,
+              actor_label: actor.label,
+              action: 'conversion.quarantine_release_refused',
+              entity_type: 'conversion',
+              entity_id: conversionId,
+              summary: `Release refused for held conversion ${conversionId}: ${refusal}`,
+              metadata: {
+                idempotency_key: input.idempotency_key,
+                reason: input.reason,
+                refusal,
+                before,
+              },
+            });
+            return {
+              status: 'refused',
+              result: { released: false, reason: refusal },
+              before,
+            };
+          }
+          const after = {
+            conversion_status: raw.original_conversion_status ?? null,
+          };
+          // The existing reviewed-release path (#1874): lifecycle transition,
+          // its ten refusals, and the audit row committed with the release.
+          const result = (await this.adminService.releaseQuarantinedConversion(
+            { conversion_id: conversionId, note: input.reason },
+            actor,
+            access,
+            {
+              source: 'admin_money_operations',
+              idempotency_key: input.idempotency_key,
+              reason: input.reason,
+              before,
+              after,
+            },
+          )) as Record<string, unknown>;
+          if (result.released === true) {
+            return { status: 'completed', result, before, after };
+          }
+          await this.adminActivity.append({
+            actor_type: 'admin',
+            actor_id: actor.id,
+            actor_label: actor.label,
+            action: 'conversion.quarantine_release_refused',
+            entity_type: 'conversion',
+            entity_id: conversionId,
+            summary: `Release refused for held conversion ${conversionId}: ${String(result.reason)}`,
+            metadata: {
+              idempotency_key: input.idempotency_key,
+              reason: input.reason,
+              refusal: result.reason,
+              before,
+            },
+          });
+          return { status: 'refused', result, before };
+        }
+
+        // KEEP: records the decision; moves no money and no status.
+        const after = { ...before, hold_kept_by: actor.label || actor.id };
+        const kept = await this.inTransaction(async (session) => {
+          const matched = await this.conversionIngest.recordQuarantineKeep(
+            conversionId,
+            {
+              keptBy: actor.label || actor.id,
+              note: input.reason,
+              now: new Date(),
+            },
+            session,
+          );
+          if (!matched) return false;
+          await this.adminActivity.appendRequired(
+            {
+              actor_type: 'admin',
+              actor_id: actor.id,
+              actor_label: actor.label,
+              action: 'conversion.quarantine_keep',
+              entity_type: 'conversion',
+              entity_id: conversionId,
+              summary: `Kept held conversion ${conversionId} on hold`,
+              metadata: {
+                idempotency_key: input.idempotency_key,
+                reason: input.reason,
+                before,
+                after,
+              },
+            },
+            session,
+          );
+          return true;
+        });
+        if (!kept) {
+          return {
+            status: 'refused',
+            result: { kept: false, reason: 'not_an_open_hold' },
+            before,
+          };
+        }
+        return {
+          status: 'completed',
+          result: { kept: true, conversion_id: conversionId },
+          before,
+          after,
+        };
+      },
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // MyCashback ownership adjudication
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Funded MyCashback accounts nobody holds a link to — where the stranded
+   * money sits. Discovery only; ownership is decided per account in preview.
+   */
+  async listStrandedMyCashbackAccounts(access: AdminGeoAccess) {
+    this.assertHq(access);
+    const rows = (await this.myCashbackModel
+      .aggregate([
+        {
+          $lookup: {
+            from: this.userModel.collection.collectionName,
+            localField: '_id',
+            foreignField: 'mycashback_linked_ids',
+            pipeline: [{ $project: { _id: 1 } }],
+            as: 'owners',
+          },
+        },
+        { $match: { owners: { $size: 0 }, 'balance.0': { $exists: true } } },
+        {
+          $project: {
+            _id: 1,
+            buyerId: 1,
+            phoneNumber: 1,
+            email: 1,
+            balance: 1,
+          },
+        },
+        { $sort: { _id: 1 } },
+      ])
+      .exec()) as Record<string, unknown>[];
+
+    const funded = rows
+      .map((row) => ({ row, thb: myCashbackThb(row.balance) }))
+      .filter(({ thb }) => !thb.startsWith('-') && thb !== '0');
+    const page = funded.slice(0, STRANDED_LIST_LIMIT);
+
+    return {
+      rows: page.map(({ row, thb }) => ({
+        account_id: String(row._id),
+        buyer_id: row.buyerId ?? null,
+        phone: maskTail(row.phoneNumber as string | undefined),
+        email: maskEmail(row.email),
+        balance_thb: thb,
+      })),
+      total: funded.length,
+      truncated: funded.length > STRANDED_LIST_LIMIT,
+      total_thb: sumDecimals(funded.map(({ thb }) => thb)),
+    };
+  }
+
+  async previewMyCashbackAdjudication(
+    input: { account_id: string; user_id?: string },
+    actor: AdminActor,
+    access: AdminGeoAccess,
+  ) {
+    this.assertHq(access);
+    const { observation, subject, claimants } = await this.observeContest(
+      input.account_id,
+      input.user_id,
+    );
+    const account = observation.account as Record<string, unknown>;
+    const summary: Record<string, unknown> = {
+      account: {
+        account_id: String(account._id),
+        buyer_id: account.buyerId ?? null,
+        phone: maskTail(account.phoneNumber as string | undefined),
+        email: maskEmail(account.email),
+        balance_thb: myCashbackThb(account.balance),
+        owner_user_id: observation.ownerUserId,
+      },
+      claimants,
+      apply_enabled: this.adjudicationEnabled(),
+    };
+
+    if (!input.user_id) {
+      return { summary };
+    }
+    if (!subject) {
+      throw new NotFoundException('That user does not exist.');
+    }
+    const verdict = this.adjudicationVerdict(
+      input.user_id,
+      subject,
+      observation,
+    );
+    summary.subject_user_id = input.user_id;
+    summary.verdict = verdict;
+    if ('refusal' in verdict) {
+      // A refusal is an answer, not a preview to confirm.
+      return { summary };
+    }
+    return this.savePreview(
+      'mycashback.adjudicate',
+      actor,
+      { account_id: input.account_id, user_id: input.user_id },
+      this.contestState(input.user_id, subject, observation),
+      summary,
+    );
+  }
+
+  async adjudicateMyCashback(
+    input: ConfirmFields & { account_id: string; user_id: string },
+    actor: AdminActor,
+    access: AdminGeoAccess,
+  ) {
+    this.assertHq(access);
+    // Same switch the script's --apply requires. It is NOT the member
+    // self-linking switch: recording a verified pre-existing ownership decision
+    // is a different act (see scripts/adjudicate-mycashback-link.ts).
+    if (!this.adjudicationEnabled()) {
+      throw new ForbiddenException(
+        'Recording MyCashback ownership decisions is switched off on this server (MYCASHBACK_ADJUDICATION_ENABLED).',
+      );
+    }
+    const params = { account_id: input.account_id, user_id: input.user_id };
+
+    return this.runApply(
+      {
+        operation: 'mycashback.adjudicate',
+        lockKey: `mycashback:${input.account_id}`,
+        params,
+        actor,
+        input,
+        requirePreview: () =>
+          this.requirePreview(
+            'mycashback.adjudicate',
+            actor,
+            params,
+            input.preview_token,
+          ),
+      },
+      async (preview) => {
+        const { observation, subject } = await this.observeContest(
+          input.account_id,
+          input.user_id,
+        );
+        if (!subject) throw new NotFoundException('That user does not exist.');
+        this.assertPreviewCurrent(
+          preview.state_hash,
+          this.contestState(input.user_id, subject, observation),
+        );
+        const verdict = this.adjudicationVerdict(
+          input.user_id,
+          subject,
+          observation,
+        );
+        const before = {
+          user_mycashback_linked_ids: (
+            (subject.mycashback_linked_ids as unknown[]) ?? []
+          ).map(String),
+          account_owner_user_id: observation.ownerUserId,
+        };
+        if ('refusal' in verdict) {
+          return {
+            status: 'refused',
+            result: {
+              linked: false,
+              refusal: verdict.refusal,
+              message: verdict.message,
+            },
+            before,
+          };
+        }
+
+        const accountOid = new Types.ObjectId(input.account_id);
+        const after = {
+          user_mycashback_linked_ids: [input.account_id],
+          account_owner_user_id: input.user_id,
+        };
+        const outcome = await this.inTransaction(async (session) => {
+          // The script's fence, unchanged: only ever writes onto an EMPTY link
+          // set, so a link acquired mid-run is never overwritten; the unique
+          // partial index rejects a second user taking the same account.
+          const write = await this.userModel
+            .updateOne(
+              {
+                _id: new Types.ObjectId(input.user_id),
+                $or: [
+                  { mycashback_linked_ids: null },
+                  { mycashback_linked_ids: { $size: 0 } },
+                ],
+              },
+              {
+                $set: {
+                  mycashback_linked_ids: [accountOid],
+                  mycashback_linked_at: new Date(),
+                  mycashback_linked_by: `admin:adjudication:${actor.id}`,
+                },
+              },
+              { session },
+            )
+            .exec();
+          if (write.matchedCount !== 1) return 'user_gained_link' as const;
+          await this.adminActivity.appendRequired(
+            {
+              actor_type: 'admin',
+              actor_id: actor.id,
+              actor_label: actor.label,
+              action: 'usermycashback.ownership_adjudicated',
+              entity_type: 'usermycashback',
+              entity_id: input.account_id,
+              summary: `Assigned MyCashback account ${input.account_id} to user ${input.user_id}`,
+              metadata: {
+                idempotency_key: input.idempotency_key,
+                reason: input.reason,
+                subject_ids: [input.user_id],
+                warnings: verdict.warnings,
+                before,
+                after,
+              },
+            },
+            session,
+          );
+          return 'linked' as const;
+        }).catch((error: unknown) => {
+          if (isDuplicateKeyError(error))
+            return 'account_already_owned' as const;
+          throw error;
+        });
+
+        if (outcome !== 'linked') {
+          return {
+            status: 'refused',
+            result: { linked: false, refusal: outcome },
+            before,
+          };
+        }
+        return {
+          status: 'completed',
+          result: {
+            linked: true,
+            user_id: input.user_id,
+            account_id: input.account_id,
+            warnings: verdict.warnings,
+          },
+          before,
+          after,
+        };
+      },
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Involve "Refresh from partner" for one month
+  // ---------------------------------------------------------------------------
+
+  /**
+   * What applying would do for one month, read-only. The partner rows, the
+   * lookback and the per-row forward-only rule come from the re-read itself
+   * (`JobService.previewInvolveCohortReRead`), so a row the apply would skip
+   * as a backwards move is counted as skipped, not as a change.
+   */
+  async previewInvolveRefresh(
+    input: { cohort: string },
+    actor: AdminActor,
+    access: AdminGeoAccess,
+  ) {
+    this.assertHq(access);
+    const range = this.cohortRange(input.cohort);
+    const [read, cohortBefore] = await Promise.all([
+      this.jobService.previewInvolveCohortReRead(input.cohort, {
+        maxPages: REFRESH_PREVIEW_MAX_PAGES,
+      }),
+      this.cohortStats(input.cohort),
+    ]);
+    const diff = this.summarizeCohortPreview(read.rows);
+    const summary = {
+      cohort: input.cohort,
+      range,
+      cohort_before: cohortBefore,
+      ...diff,
+      in_lookback: read.cohortInLookback,
+      pages_read: read.pagesRead,
+      truncated: read.truncated === 'page_cap',
+      bounds: {
+        preview_max_pages: REFRESH_PREVIEW_MAX_PAGES,
+        apply_max_pages: INVOLVE_RECONCILIATION_BOUNDS.maxPagesPerCohort,
+      },
+      enabled: process.env.INVOLVE_RECONCILIATION_ENABLED !== 'false',
+      note: [
+        'Statuses are what Involve reports now.',
+        'Statuses only move forward: a partner row that would move a final row back to open is skipped.',
+        'Ingest still applies every guard, so a row can stay held, and a row may change again before you apply.',
+      ].join(' '),
+    };
+    return this.savePreview(
+      'involve.refresh',
+      actor,
+      { cohort: input.cohort },
+      { cohort: input.cohort, transitions: diff.transitions },
+      summary,
+    );
+  }
+
+  async applyInvolveRefresh(
+    input: ConfirmFields & { cohort: string },
+    actor: AdminActor,
+    access: AdminGeoAccess,
+  ) {
+    this.assertHq(access);
+    if (process.env.INVOLVE_RECONCILIATION_ENABLED === 'false') {
+      throw new ForbiddenException(
+        'Involve reconciliation is switched off on this server (INVOLVE_RECONCILIATION_ENABLED=false).',
+      );
+    }
+    this.cohortRange(input.cohort);
+    const params = { cohort: input.cohort };
+    // Partner data moves on its own, so the preview is not re-diffed here: it
+    // proves the operator saw this month's effect minutes ago, and the re-read
+    // re-decides every row against current data anyway.
+    return this.runApply(
+      {
+        operation: 'involve.refresh',
+        lockKey: `involve:${input.cohort}`,
+        lockStaleMs: REFRESH_LOCK_STALE_MS,
+        params,
+        actor,
+        input,
+        requirePreview: () =>
+          this.requirePreview(
+            'involve.refresh',
+            actor,
+            params,
+            input.preview_token,
+          ),
+      },
+      async () => {
+        const before = { cohort: await this.cohortStats(input.cohort) };
+        // The re-read `reconcile-involve-pending-cohorts.ts --from --to` and
+        // the nightly cron run (#3098): bounded per run, statuses only move
+        // forward, every row through upsertFromAuthoritativePull.
+        const run = await this.jobService.reconcileInvolveHistoricalCohorts({
+          cohorts: [input.cohort],
+        });
+        if (run.skipped) {
+          return {
+            status: 'refused',
+            result: {
+              cohort: input.cohort,
+              ingested: 0,
+              reason: 'reconciliation_disabled',
+            },
+            before,
+          };
+        }
+        const month = run.cohorts.find(
+          (entry) => entry.cohort === input.cohort,
+        );
+        const after = { cohort: await this.cohortStats(input.cohort) };
+        const result = {
+          cohort: input.cohort,
+          ingested: month?.ingested ?? 0,
+          skipped_final: month?.skippedFinal ?? 0,
+          skipped_backwards: month?.skippedBackwards ?? 0,
+          failed_rows: month?.failedRows ?? 0,
+          truncated: month?.truncated ?? null,
+          partner_read_failed: (run.failedCohorts ?? []).includes(input.cohort),
+          deferred: (run.deferredCohorts ?? []).includes(input.cohort),
+        };
+        await this.adminActivity.append({
+          actor_type: 'admin',
+          actor_id: actor.id,
+          actor_label: actor.label,
+          action: 'conversion.partner_refresh',
+          entity_type: 'conversion_cohort',
+          entity_id: input.cohort,
+          summary: `Refreshed Involve conversions for ${input.cohort} (${result.ingested} rows pulled)`,
+          metadata: {
+            idempotency_key: input.idempotency_key,
+            reason: input.reason,
+            before,
+            after,
+            result,
+          },
+        });
+        return { status: 'completed', result, before, after };
+      },
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Shared machinery
+  // ---------------------------------------------------------------------------
+
+  private assertHq(access: AdminGeoAccess) {
+    if (!isHqCountrySet(access.countrySet)) {
+      throw new ForbiddenException(MONEY_OPERATIONS_HQ_ONLY);
+    }
+  }
+
+  /**
+   * Both collections set `autoIndex: false` (an API deploy never builds
+   * indexes). The first preview or apply creates the schema's indexes: the
+   * unique idempotency key, the unique running lock and the preview TTL. Until
+   * that has succeeded nothing is written, so no apply can run unfenced. The
+   * same ready-fence as the tracking-liveness runs and quest media commands.
+   */
+  private async ensureIndexReady(): Promise<void> {
+    if (!this.indexSetup) {
+      this.indexSetupError = undefined;
+      this.indexSetup = Promise.all([
+        this.operationModel.createIndexes(),
+        this.previewModel.createIndexes(),
+      ]).then(
+        () => undefined,
+        (error: unknown) => {
+          this.indexSetupError = error;
+          this.logger.error(
+            `admin_money_operations_index_setup_failed reason=${error instanceof Error ? error.message : String(error)}`,
+          );
+        },
+      );
+    }
+    const attempt = this.indexSetup;
+    await attempt;
+    if (this.indexSetupError) {
+      if (this.indexSetup === attempt) this.indexSetup = undefined;
+      throw new ServiceUnavailableException(
+        'Money operations are temporarily unavailable. Nothing was written.',
+      );
+    }
+  }
+
+  private adjudicationEnabled(): boolean {
+    return process.env.MYCASHBACK_ADJUDICATION_ENABLED === 'true';
+  }
+
+  private cohortRange(cohort: string) {
+    let range: { start_date: string; end_date: string };
+    try {
+      range = involveCohortRange(cohort);
+    } catch {
+      throw new BadRequestException('cohort must be a month, YYYY-MM.');
+    }
+    const now = new Date();
+    const current = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+    if (cohort > current) {
+      throw new BadRequestException('cohort cannot be a future month.');
+    }
+    return range;
+  }
+
+  private evidenceLookups() {
+    return collectionQuarantineEvidenceLookups({
+      deeplinks: this.deeplinkModel
+        .collection as unknown as QuarantineEvidenceCollection,
+      offers: this.offerModel
+        .collection as unknown as QuarantineEvidenceCollection,
+    });
+  }
+
+  private async loadConversion(conversionId: string) {
+    if (!conversionId) {
+      throw new BadRequestException('conversion_id is required.');
+    }
+    const row = (await this.conversionModel
+      .findOne({ conversion_id: conversionId } as never)
+      .lean()
+      .exec()) as unknown as Record<string, unknown> | null;
+    if (!row) throw new NotFoundException('That conversion does not exist.');
+    return row;
+  }
+
+  /** Everything a release or a keep depends on; re-checked on apply. */
+  private heldState(row: Record<string, unknown>) {
+    const raw = rawOf(row);
+    return {
+      conversion_status: row.conversion_status ?? null,
+      flag_reason: row.flag_reason ?? null,
+      ingest_fx_pending: row.ingest_fx_pending === true,
+      released_at: raw.released_at ?? null,
+      release_refused_reason: raw.release_refused_reason ?? null,
+      original_conversion_status: raw.original_conversion_status ?? null,
+      payout: decimalText(row.payout),
+      currency: row.currency ?? null,
+    };
+  }
+
+  /**
+   * Null when the reviewed-release path would act on this row; otherwise the
+   * refusal it would give, checked in its own order. `fx_pending` (#3097) is a
+   * held row stored without a USD rate: its amounts are not ledger money yet.
+   */
+  private heldReleaseRefusal(
+    row: Record<string, unknown>,
+  ): HeldReleaseRefusal | null {
+    const raw = rawOf(row);
+    const original = raw.original_conversion_status;
+    if (raw.released_at !== undefined) return 'already_released';
+    if (row.conversion_status !== QUARANTINED) return 'not_quarantined';
+    if (row.ingest_fx_pending === true) return 'fx_pending';
+    if (!isReleasableQuarantineReason(row.flag_reason)) {
+      return 'wrong_flag_reason';
+    }
+    if (typeof original !== 'string' || original.trim() === '') {
+      return 'original_status_missing';
+    }
+    if (!isReleasableOriginalConversionStatus(original)) {
+      return 'original_status_not_releasable';
+    }
+    // A reviewed release was refused before (#1874 leftover 10). The
+    // conversion table offers no second try; neither does this screen.
+    if (raw.release_refused_reason !== undefined) return 'refused_earlier';
+    return null;
+  }
+
+  private heldRowView(
+    row: Record<string, unknown>,
+    evidence: QuarantineEvidenceBucket,
+  ) {
+    const raw = rawOf(row);
+    const original = raw.original_conversion_status;
+    const openHold =
+      row.conversion_status === QUARANTINED &&
+      isReleasableQuarantineReason(row.flag_reason) &&
+      raw.released_at === undefined;
+    const refusal = this.heldReleaseRefusal(row);
+    const releasable = refusal === null;
+    return {
+      conversion_id: row.conversion_id ?? null,
+      offer_id: row.offer_id ?? null,
+      offer_name: row.offer_name ?? null,
+      member_ref: maskQuarantineRef(row.user_id ?? row._id),
+      market: row.market ?? null,
+      payout: decimalText(row.payout),
+      currency: row.currency ?? null,
+      conversion_status: row.conversion_status ?? null,
+      flag_reason: row.flag_reason ?? null,
+      awaiting_fx: row.ingest_fx_pending === true,
+      held_since: row.createdAt ?? null,
+      evidence,
+      open_hold: openHold,
+      original_conversion_status: original ?? null,
+      release: {
+        possible: releasable,
+        restores_to: releasable ? original : null,
+        // Why not, when not: named so the operator is not left guessing.
+        refusal,
+      },
+      release_refused_reason: raw.release_refused_reason ?? null,
+      kept: raw.hold_kept_at
+        ? {
+            at: raw.hold_kept_at,
+            by: raw.hold_kept_by ?? null,
+            note: raw.hold_kept_note ?? null,
+          }
+        : null,
+    };
+  }
+
+  private async observeContest(accountId: string, userId?: string) {
+    const observation = await observeMyCashbackAccount(
+      {
+        users: this.userModel,
+        accounts: this.myCashbackModel,
+        withdraws: this.withdrawModel,
+      } as unknown as MyCashbackObservationModels,
+      accountId,
+    );
+    if (!observation.account) {
+      throw new NotFoundException('That MyCashback account does not exist.');
+    }
+    const ids = [
+      ...new Set(
+        [
+          ...observation.contactClaimantUserIds,
+          ...observation.settledOwnerUserIds,
+          observation.ownerUserId,
+          userId,
+        ].filter((id): id is string => typeof id === 'string' && id.length > 0),
+      ),
+    ].sort();
+    const users = (await this.userModel
+      .find({ _id: { $in: ids.map((id) => new Types.ObjectId(id)) } })
+      .select({
+        _id: 1,
+        mobile: 1,
+        email: 1,
+        verified_phone_e164: 1,
+        createdAt: 1,
+        disabled: 1,
+        mycashback_linked_ids: 1,
+      })
+      .lean()
+      .exec()) as unknown as Record<string, unknown>[];
+    const byId = new Map(users.map((user) => [String(user._id), user]));
+    const accountKey = String(observation.account._id);
+
+    const claimants = ids.map((id) => {
+      const user = byId.get(id);
+      const links = ((user?.mycashback_linked_ids as unknown[]) ?? []).map(
+        String,
+      );
+      const settled = observation.settledGroups.filter(
+        (group) => group.userId === id,
+      );
+      return {
+        user_id: id,
+        exists: Boolean(user),
+        mobile: maskTail(
+          (user?.mobile ?? user?.verified_phone_e164) as string | undefined,
+        ),
+        email: maskEmail(user?.email),
+        joined_at: user?.createdAt ?? null,
+        disabled: user?.disabled === true,
+        matches_account_contact:
+          observation.contactClaimantUserIds.includes(id),
+        holds_this_account: links.includes(accountKey),
+        holds_other_links: links.some((link) => link !== accountKey),
+        settled_withdrawals: settled.reduce(
+          (acc, group) => acc + group.withdrawCount,
+          0,
+        ),
+        settled_amount_by_currency: sumDecimalsByCurrency(
+          settled.map((group) => ({
+            amount: group.amountNet,
+            currency: group.currency,
+          })),
+        ),
+      };
+    });
+
+    return {
+      observation,
+      subject: userId ? (byId.get(userId) ?? null) : null,
+      claimants,
+    };
+  }
+
+  private adjudicationVerdict(
+    userId: string,
+    subject: Record<string, unknown>,
+    observation: Awaited<ReturnType<typeof observeMyCashbackAccount>>,
+  ) {
+    return adjudicateMyCashbackLink({
+      userId,
+      accountId: String(observation.account?._id),
+      userHasExistingLinks:
+        ((subject.mycashback_linked_ids as unknown[]) ?? []).length > 0,
+      accountOwnerUserId: observation.ownerUserId,
+      settledOwnerUserIds: observation.settledOwnerUserIds,
+      otherClaimantUserIds: observation.contactClaimantUserIds.filter(
+        (id) => id !== userId,
+      ),
+    });
+  }
+
+  private contestState(
+    userId: string,
+    subject: Record<string, unknown>,
+    observation: Awaited<ReturnType<typeof observeMyCashbackAccount>>,
+  ) {
+    return {
+      user_id: userId,
+      user_links: ((subject.mycashback_linked_ids as unknown[]) ?? [])
+        .map(String)
+        .sort(),
+      owner: observation.ownerUserId,
+      settled: observation.settledOwnerUserIds,
+      claimants: observation.contactClaimantUserIds,
+      balance_thb: myCashbackThb(observation.account?.balance),
+    };
+  }
+
+  private async cohortStats(cohort: string) {
+    const raw = (await this.conversionModel
+      .aggregate(
+        buildCohortAggregationPipeline({ source: 'involve', cohort }) as never,
+      )
+      .exec()) as Record<string, unknown>[];
+    const stats: CohortAuditStats[] = raw.map((doc) => ({
+      cohort: String(doc._id),
+      totalCount: Number(doc.totalCount ?? 0),
+      pendingCount: Number(doc.pendingCount ?? 0),
+      approvedCount: Number(doc.approvedCount ?? 0),
+      paidCount: Number(doc.paidCount ?? 0),
+      rejectedCount: Number(doc.rejectedCount ?? 0),
+      quarantinedCount: Number(doc.quarantinedCount ?? 0),
+      pendingPayoutThb: Number(doc.pendingPayoutThb ?? 0),
+      newestUpdatedAt: doc.newestUpdatedAt
+        ? new Date(doc.newestUpdatedAt as string)
+        : null,
+    }));
+    const row = compileAuditSummary(stats).rows[0];
+    if (!row) {
+      return {
+        total: 0,
+        pending: 0,
+        approved: 0,
+        rejected: 0,
+        held: 0,
+        verdict: null,
+      };
+    }
+    return {
+      total: row.totalCount,
+      pending: row.pendingCount,
+      approved: row.approvedCount + row.paidCount,
+      rejected: row.rejectedCount,
+      held: row.quarantinedCount,
+      verdict: row.verdict,
+    };
+  }
+
+  /**
+   * What the partner reports vs what we store, per conversion, for the rows
+   * the re-read would pass on. Read-only. Partner spelling goes through the
+   * postback normalizer and stored spelling through the read canonicaliser
+   * (both fold paid to approved).
+   */
+  private summarizeCohortPreview(rows: readonly InvolveCohortPreviewRow[]) {
+    const transitions: Record<
+      string,
+      { count: number; rows: Array<{ amount: unknown; currency: unknown }> }
+    > = {};
+    let unchanged = 0;
+    let newRows = 0;
+    let heldRows = 0;
+    let skippedBackwards = 0;
+    let skippedFinal = 0;
+    const newlyApproved: Array<{ amount: unknown; currency: unknown }> = [];
+    const samples: Array<Record<string, unknown>> = [];
+
+    for (const { row, storedStatus, decision } of rows) {
+      if (decision === 'skip_backwards') {
+        skippedBackwards += 1;
+        continue;
+      }
+      if (decision === 'skip_final_outside_lookback') {
+        skippedFinal += 1;
+        continue;
+      }
+      const id = String(row.conversion_id ?? '');
+      const next = normalizeConversionStatus(
+        typeof row.conversion_status === 'string'
+          ? row.conversion_status
+          : undefined,
+      );
+      const money = { amount: row.payout, currency: row.currency };
+      if (storedStatus === undefined) {
+        newRows += 1;
+        if (next === 'approved') newlyApproved.push(money);
+        continue;
+      }
+      const current = canonicalConversionStatus(storedStatus);
+      if (current === QUARANTINED) {
+        heldRows += 1;
+        continue;
+      }
+      if (current === next) {
+        unchanged += 1;
+        continue;
+      }
+      const key = `${current}→${next}`;
+      transitions[key] ??= { count: 0, rows: [] };
+      transitions[key].count += 1;
+      transitions[key].rows.push(money);
+      if (next === 'approved') newlyApproved.push(money);
+      if (samples.length < 50) {
+        samples.push({
+          conversion_id: id,
+          from: current,
+          to: next,
+          payout: decimalText(row.payout),
+          currency: row.currency ?? null,
+        });
+      }
+    }
+
+    return {
+      partner_rows: rows.length,
+      unchanged,
+      new_rows: newRows,
+      held_rows: heldRows,
+      skipped_backwards: skippedBackwards,
+      skipped_final: skippedFinal,
+      transitions: Object.fromEntries(
+        Object.entries(transitions)
+          .sort(([a], [b]) => (a < b ? -1 : 1))
+          .map(([key, value]) => [
+            key,
+            {
+              count: value.count,
+              payout_by_currency: sumDecimalsByCurrency(value.rows),
+            },
+          ]),
+      ),
+      newly_approved: {
+        count: newlyApproved.length,
+        payout_by_currency: sumDecimalsByCurrency(newlyApproved),
+      },
+      samples,
+    };
+  }
+
+  private async savePreview(
+    kind: AdminMoneyPreviewKind,
+    actor: AdminActor,
+    params: Record<string, unknown>,
+    state: unknown,
+    summary: Record<string, unknown>,
+  ) {
+    await this.ensureIndexReady();
+    const token = randomBytes(24).toString('base64url');
+    const expiresAt = new Date(Date.now() + PREVIEW_TTL_MS);
+    await this.previewModel.create({
+      token,
+      kind,
+      actor_id: actor.id,
+      params_key: canonical(params),
+      state_hash: hashState(state),
+      summary,
+      expires_at: expiresAt,
+    });
+    return {
+      preview_token: token,
+      expires_at: expiresAt.toISOString(),
+      summary,
+    };
+  }
+
+  private async requirePreview(
+    kind: AdminMoneyPreviewKind,
+    actor: AdminActor,
+    params: Record<string, unknown>,
+    token: string,
+  ) {
+    const preview = (await this.previewModel
+      .findOne({ token } as never)
+      .lean()
+      .exec()) as unknown as AdminMoneyOperationPreview | null;
+    if (
+      !preview ||
+      preview.kind !== kind ||
+      preview.actor_id !== actor.id ||
+      preview.params_key !== canonical(params) ||
+      new Date(preview.expires_at).getTime() <= Date.now()
+    ) {
+      throw new ConflictException({
+        code: 'PREVIEW_REQUIRED',
+        message:
+          'Preview this change again before confirming it. Previews last 15 minutes and belong to the admin who made them.',
+      });
+    }
+    return preview;
+  }
+
+  private assertPreviewCurrent(previewHash: string, state: unknown) {
+    if (hashState(state) !== previewHash) {
+      throw new ConflictException({
+        code: 'PREVIEW_STALE',
+        message:
+          'This record changed after you previewed it. Nothing was written. Preview it again.',
+      });
+    }
+  }
+
+  private async inTransaction<T>(
+    work: (session: ClientSession) => Promise<T>,
+  ): Promise<T> {
+    const session = await this.connection.startSession();
+    try {
+      let result: T | undefined;
+      await session.withTransaction(async () => {
+        result = await work(session);
+      });
+      return result as T;
+    } finally {
+      await session.endSession();
+    }
+  }
+
+  /**
+   * Idempotent, exclusive execution of one confirmed operation.
+   *
+   * - Same `idempotency_key` again → the stored answer, never a second run.
+   *   Reusing a key for a different operation/target/admin is refused.
+   * - Same target while a run is in flight → 409 (unique `lock_key` while
+   *   `running`). A run that crashed frees its lock after 30 minutes.
+   */
+  private async runApply(
+    spec: {
+      operation: AdminMoneyOperationKind;
+      lockKey: string;
+      /** A `running` lock older than this is a crashed run (default 30 min). */
+      lockStaleMs?: number;
+      params: Record<string, unknown>;
+      actor: AdminActor;
+      input: ConfirmFields;
+      /**
+       * The preview this apply acts on. Checked AFTER the replay lookup, so a
+       * retry of a finished operation replays even once its preview expired.
+       */
+      requirePreview: () => Promise<AdminMoneyOperationPreview>;
+    },
+    work: (preview: AdminMoneyOperationPreview) => Promise<ApplyOutcome>,
+  ): Promise<Record<string, unknown>> {
+    if (spec.input.confirm !== true) {
+      throw new BadRequestException('confirm must be true.');
+    }
+    const reason = String(spec.input.reason ?? '').trim();
+    if (reason.length < 10) {
+      throw new BadRequestException(
+        'reason must say what verified this (at least 10 characters).',
+      );
+    }
+    const paramsKey = canonical(spec.params);
+    // The idempotency and one-run-per-target fences are unique indexes.
+    // Nothing runs until they exist.
+    await this.ensureIndexReady();
+
+    const existing = await this.operationModel
+      .findOne({ idempotency_key: spec.input.idempotency_key } as never)
+      .lean()
+      .exec();
+    if (existing) {
+      return this.replay(
+        existing as unknown as AdminMoneyOperation,
+        spec,
+        paramsKey,
+      );
+    }
+
+    const preview = await spec.requirePreview();
+
+    const now = new Date();
+    await this.operationModel
+      .updateMany(
+        {
+          lock_key: spec.lockKey,
+          status: 'running',
+          started_at: {
+            $lt: new Date(
+              now.getTime() - (spec.lockStaleMs ?? OPERATION_LOCK_STALE_MS),
+            ),
+          },
+        } as never,
+        {
+          $set: {
+            status: 'abandoned',
+            finished_at: now,
+            error: 'lock expired',
+          },
+        },
+      )
+      .exec();
+
+    try {
+      await this.operationModel.create({
+        idempotency_key: spec.input.idempotency_key,
+        operation: spec.operation,
+        lock_key: spec.lockKey,
+        status: 'running',
+        actor_id: spec.actor.id,
+        actor_label: spec.actor.label,
+        reason,
+        params_key: paramsKey,
+        preview_token: spec.input.preview_token,
+        started_at: now,
+      });
+    } catch (error) {
+      if (!isDuplicateKeyError(error)) throw error;
+      const raced = await this.operationModel
+        .findOne({ idempotency_key: spec.input.idempotency_key } as never)
+        .lean()
+        .exec();
+      if (raced) {
+        return this.replay(
+          raced as unknown as AdminMoneyOperation,
+          spec,
+          paramsKey,
+        );
+      }
+      throw new ConflictException({
+        code: 'OPERATION_IN_PROGRESS',
+        message:
+          'Another admin is already running this on the same record. Nothing was written. Refresh and check the result.',
+      });
+    }
+
+    try {
+      const outcome = await work(preview);
+      await this.operationModel
+        .updateOne({ idempotency_key: spec.input.idempotency_key } as never, {
+          $set: {
+            status: outcome.status,
+            result: outcome.result,
+            before: outcome.before,
+            after: outcome.after,
+            finished_at: new Date(),
+          },
+        })
+        .exec();
+      return {
+        ...outcome.result,
+        operation_status: outcome.status,
+        idempotency_key: spec.input.idempotency_key,
+        replayed: false,
+      };
+    } catch (error) {
+      await this.operationModel
+        .updateOne({ idempotency_key: spec.input.idempotency_key } as never, {
+          $set: {
+            status: 'failed',
+            error:
+              error instanceof Error
+                ? error.message.slice(0, 500)
+                : String(error),
+            finished_at: new Date(),
+          },
+        })
+        .exec();
+      throw error;
+    }
+  }
+
+  private replay(
+    existing: AdminMoneyOperation,
+    spec: { operation: AdminMoneyOperationKind; actor: AdminActor },
+    paramsKey: string,
+  ): Record<string, unknown> {
+    if (
+      existing.operation !== spec.operation ||
+      existing.params_key !== paramsKey ||
+      existing.actor_id !== spec.actor.id
+    ) {
+      throw new ConflictException({
+        code: 'IDEMPOTENCY_KEY_REUSED',
+        message:
+          'This request id was already used for a different change. Nothing was written.',
+      });
+    }
+    if (existing.status === 'running') {
+      throw new ConflictException({
+        code: 'OPERATION_IN_PROGRESS',
+        message:
+          'This change is still running. Refresh in a moment to see the result.',
+      });
+    }
+    if (existing.status === 'failed' || existing.status === 'abandoned') {
+      throw new ConflictException({
+        code: 'OPERATION_FAILED_EARLIER',
+        message:
+          'This attempt failed earlier. Check the record, then preview it again.',
+      });
+    }
+    return {
+      ...(existing.result ?? {}),
+      operation_status: existing.status,
+      idempotency_key: existing.idempotency_key,
+      replayed: true,
+    };
+  }
+}

@@ -18,13 +18,15 @@ import {
   isInvolveCohort,
   pickOlderPendingCohorts,
   recentInvolveCohorts,
+  type InvolveReReadDecision,
 } from './involve-reconciliation-cohorts';
 
 /**
  * `YYYY-MM` → the first and last calendar day of that month (UTC), the range
- * the Involve cohort reconciliation pulls.
+ * the Involve cohort reconciliation pulls. Exported for the admin "Refresh
+ * from partner" screen (#2889), so its preview names the same days.
  */
-function involveCohortRange(cohort: string): {
+export function involveCohortRange(cohort: string): {
   start_date: string;
   end_date: string;
 } {
@@ -94,6 +96,28 @@ export type ReconcileInvolveHistoricalCohortsResult = {
   failedCohorts?: string[];
   /** Older Pending months left for a later run by the per-run limits. */
   deferredCohorts?: string[];
+};
+
+/** One partner row in a read-only month preview (#2889). */
+export type InvolveCohortPreviewRow = {
+  row: Record<string, unknown>;
+  /** Our stored status, or undefined when we have never stored the row. */
+  storedStatus: unknown;
+  /** What the re-read would do with the row, by the apply's own rule. */
+  decision: InvolveReReadDecision;
+};
+
+/** What {@link JobService.previewInvolveCohortReRead} read. Writes nothing. */
+export type InvolveCohortPreview = {
+  cohort: string;
+  start: string;
+  end: string;
+  /** Inside the final-status lookback, as the apply would judge it. */
+  cohortInLookback: boolean;
+  rows: InvolveCohortPreviewRow[];
+  pagesRead: number;
+  /** Set when the preview stopped at its own page cap. */
+  truncated?: 'page_cap';
 };
 
 /** Involve rows only; legacy Involve rows have no `source`. */
@@ -443,6 +467,66 @@ export class JobService {
     return this.reconcileInvolveHistoricalCohorts({
       cohorts: involveCohortsBetween(fromCohort, toCohort),
     });
+  }
+
+  /**
+   * Read-only preview of what `reconcileInvolveHistoricalCohorts({ cohorts:
+   * [cohort] })` would pass on for one month (#2889, the admin "Refresh from
+   * partner" screen). It uses the same partner read, the same lookback and the
+   * same per-row rule ({@link decideInvolveReRead}), so a row the apply would
+   * skip as a backwards move is reported as skipped here too. Nothing is
+   * written. At most `maxPages` pages of 100 rows are read; a preview that
+   * stopped there says so.
+   */
+  async previewInvolveCohortReRead(
+    cohort: string,
+    options: { maxPages: number },
+  ): Promise<InvolveCohortPreview> {
+    const { start_date: start, end_date: end } = involveCohortRange(cohort);
+    const cohortInLookback = recentInvolveCohorts(
+      new Date(),
+      INVOLVE_FINAL_STATUS_LOOKBACK_MONTHS,
+    ).includes(cohort);
+    const preview: InvolveCohortPreview = {
+      cohort,
+      start,
+      end,
+      cohortInLookback,
+      rows: [],
+      pagesRead: 0,
+    };
+    for (let page = 1; ; page += 1) {
+      if (page > options.maxPages) {
+        preview.truncated = 'page_cap';
+        break;
+      }
+      const response = await this.involveService.getConversionRange(
+        { page, limit: 100 },
+        { start_date: start, end_date: end },
+        undefined,
+      );
+      preview.pagesRead = page;
+      const rows: Array<Record<string, unknown>> = Array.isArray(
+        response?.data?.data,
+      )
+        ? response.data.data
+        : [];
+      const stored = await this.storedInvolveStatuses(rows, cohortInLookback);
+      for (const row of rows) {
+        const storedStatus = stored.get(String(row.conversion_id));
+        preview.rows.push({
+          row,
+          storedStatus,
+          decision: decideInvolveReRead(
+            storedStatus,
+            row.conversion_status,
+            cohortInLookback,
+          ),
+        });
+      }
+      if (!response?.data?.nextPage) break;
+    }
+    return preview;
   }
 
   /**

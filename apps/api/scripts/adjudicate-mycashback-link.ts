@@ -43,55 +43,24 @@ import {
 } from '../src/withdraw/schemas/withdraw.schema';
 import { adjudicateMyCashbackLink } from '../src/user/mycashback-adjudication';
 import {
-  legacyPhoneVariants,
-  maskTail,
-} from '../src/user/mycashback-backfill-claims';
-import {
-  buildSettledMyCashbackWithdrawPipeline,
-  indexSettledMyCashbackWithdraws,
-} from '../src/user/mycashback-withdraw-history';
-import type { SettledMyCashbackWithdrawRow } from '../src/user/mycashback-withdraw-history';
+  MYCASHBACK_OBJECT_ID,
+  observeMyCashbackAccount,
+  type MyCashbackObservationModels,
+} from '../src/user/mycashback-adjudication-observations';
+import { maskTail } from '../src/user/mycashback-backfill-claims';
 import { sumMyCashbackThb } from '../src/user/mycashback-link-gaps';
-import { escapeRegexLiteral } from '../src/common/escape-regex';
 
 const TAG = '[adjudicate-mycashback-link]';
-const OBJECT_ID = /^[a-f0-9]{24}$/i;
+const OBJECT_ID = MYCASHBACK_OBJECT_ID;
 
 function arg(name: string): string | undefined {
   const index = process.argv.indexOf(`--${name}`);
   return index === -1 ? undefined : process.argv[index + 1];
 }
 
-
-/**
- * Every stored rendering of one mobile, for the CONTESTED WARNING only.
- *
- * Starts from the repo's own `legacyPhoneVariants`, which reproduces the exact
- * quirks of the deleted matcher (including the unconditional `0` prefix that
- * turns 0812345678 into 00812345678). Whatever that matcher could reach, this
- * reaches too — so the warning can never be narrower than the contest that
- * actually exists.
- *
- * Then deliberately widens further with the 0… → +66… direction.
- * mycashback-backfill-claims warns that adding that derivation is NOT harmless
- * — true where it decides which accounts a user RESOLVES to, because a newly
- * reachable row suppresses the email stage. Here it decides nothing: it only
- * asks who else might claim this account. Over-warning costs an operator a
- * second look; under-warning moves money to the wrong person.
- */
-function claimantPhoneVariants(raw?: string): string[] {
-  const value = String(raw ?? '').trim();
-  if (value.length === 0) return [];
-  const out = new Set<string>(legacyPhoneVariants(value));
-  out.add(value);
-  if (value.startsWith('+66')) out.add('0' + value.slice(3));
-  if (value.startsWith('66')) out.add('0' + value.slice(2));
-  if (value.startsWith('0')) {
-    out.add('+66' + value.slice(1));
-    out.add('66' + value.slice(1));
-  }
-  return [...out];
-}
+// claimantPhoneVariants and the evidence reads live in
+// src/user/mycashback-adjudication-observations.ts, shared with the admin
+// Contested screen (#2889).
 
 async function main(): Promise<void> {
   const apply = process.argv.includes('--apply');
@@ -151,59 +120,31 @@ async function main(): Promise<void> {
     process.exit(1);
   }
   if (!account) {
-    console.error(`${TAG} MyCashback account ${accountId} not found. Aborting.`);
+    console.error(
+      `${TAG} MyCashback account ${accountId} not found. Aborting.`,
+    );
     await mongoose.disconnect();
     process.exit(1);
   }
 
-  const owner = await UserModel.findOne({
-    mycashback_linked_ids: accountOid,
-  })
-    .select({ _id: 1 })
-    .lean();
-
-  // Anyone else the legacy heuristic also matches — reported so the operator
-  // sees who loses by this decision. NEVER used to choose; only ever to warn.
-  //
-  // Matched from the ACCOUNT's contact fields, across BOTH Thai mobile formats.
-  // Matching the subject's own mobile exactly found nobody for the reported
-  // case: the two claimants share a recycled number stored as +66… for one and
-  // 0… for the other, so this printed "permitted, no warnings" on a contested
-  // account. A missing warning reads as uncontested, which is worse than
-  // shipping no tool at all.
-  const contactFilters: Record<string, unknown>[] = [];
-  const phoneVariants = claimantPhoneVariants(account.phoneNumber);
-  if (phoneVariants.length > 0) {
-    contactFilters.push({ mobile: { $in: phoneVariants } });
-    contactFilters.push({ verified_phone_e164: { $in: phoneVariants } });
-  }
-  if (account.email) {
-    contactFilters.push({
-      email: {
-        $regex: `^${escapeRegexLiteral(account.email)}$`,
-        $options: 'i',
-      },
-    });
-  }
-  const otherClaimants = contactFilters.length
-    ? await UserModel.find({
-        _id: { $ne: user._id },
-        $or: contactFilters,
-      })
-        .select({ _id: 1 })
-        .lean()
-    : [];
-
-  const settled = indexSettledMyCashbackWithdraws(
-    (await WithdrawModel.aggregate(
-      buildSettledMyCashbackWithdrawPipeline() as unknown as Parameters<
-        typeof WithdrawModel.aggregate
-      >[0],
-    )) as SettledMyCashbackWithdrawRow[],
+  // Shared with the admin Contested screen (#2889): the same evidence, read
+  // the same way. Other claimants are reported so the operator sees who loses
+  // by this decision — NEVER used to choose, only ever to warn.
+  const observation = await observeMyCashbackAccount(
+    {
+      users: UserModel,
+      accounts: MyCashbackModel,
+      withdraws: WithdrawModel,
+    } as unknown as MyCashbackObservationModels,
+    accountId,
   );
-  const settledOwnerUserIds = [
-    ...(settled.usersByAccount.get(String(accountOid)) ?? new Set<string>()),
-  ];
+  const otherClaimants = observation.contactClaimantUserIds
+    .filter((id) => id !== String(user._id))
+    .map((id) => ({ _id: id }));
+  const owner = observation.ownerUserId
+    ? { _id: observation.ownerUserId }
+    : null;
+  const settledOwnerUserIds = observation.settledOwnerUserIds;
 
   console.log(`${TAG} subject`);
   console.log(`   user     ${userId} mobile=${maskTail(user.mobile)}`);

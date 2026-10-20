@@ -421,3 +421,71 @@ describe('releaseQuarantinedAttribution', () => {
     );
   });
 });
+
+/**
+ * #2889 — "Keep" on the Held-conversions screen. A decision record only: it
+ * must never move status or money, and must never land on a released row.
+ */
+describe('recordQuarantineKeep', () => {
+  function build(matchedCount: number) {
+    const conversionModel = {
+      updateOne: jest.fn().mockResolvedValue({ matchedCount }),
+    };
+    const service = new ConversionIngestService(
+      conversionModel as never,
+      { findOne: jest.fn() } as never,
+      { exists: jest.fn() } as never,
+      { findById: jest.fn() } as never,
+      undefined,
+    );
+    return { service, conversionModel };
+  }
+
+  it('stamps only raw.hold_kept_* on an unreleased reviewable hold', async () => {
+    const { service, conversionModel } = build(1);
+    const now = new Date('2026-09-28T03:00:00.000Z');
+    const session = { id: 'session' };
+
+    await expect(
+      service.recordQuarantineKeep(
+        '4242',
+        { keptBy: 'ops@gogocash.co', note: 'no click evidence yet', now },
+        session as never,
+      ),
+    ).resolves.toBe(true);
+
+    const [filter, update, options] = conversionModel.updateOne.mock.calls[0];
+    expect(filter).toEqual({
+      conversion_id: '4242',
+      conversion_status: 'quarantined',
+      // The reasons the reviewed release accepts, SEC-9 holds included.
+      flag_reason: {
+        $in: [
+          'unmatched_attribution',
+          'predates_mint',
+          'unconfirmed_first_approval',
+        ],
+      },
+      'raw.released_at': { $exists: false },
+    });
+    expect(update).toEqual({
+      $set: {
+        'raw.hold_kept_at': now.toISOString(),
+        'raw.hold_kept_by': 'ops@gogocash.co',
+        'raw.hold_kept_note': 'no click evidence yet',
+      },
+    });
+    expect(options).toEqual({ session });
+  });
+
+  it('reports false when the row is no longer an open hold', async () => {
+    const { service } = build(0);
+    await expect(
+      service.recordQuarantineKeep('4242', {
+        keptBy: 'ops',
+        note: 'still no evidence',
+        now: new Date(),
+      }),
+    ).resolves.toBe(false);
+  });
+});

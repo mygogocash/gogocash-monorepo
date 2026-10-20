@@ -1,0 +1,128 @@
+import { ApiProperty } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
+import {
+  Equals,
+  IsIn,
+  IsOptional,
+  IsString,
+  Matches,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
+
+const trim = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim() : value;
+
+const OBJECT_ID = /^[a-f0-9]{24}$/i;
+const COHORT = /^\d{4}-(0[1-9]|1[0-2])$/;
+const TOKEN = /^[A-Za-z0-9_-]{16,128}$/;
+
+/**
+ * The confirm step every money-operation write carries (#2889): a reason for
+ * the audit, an explicit `confirm: true`, the preview the operator saw, and a
+ * client-generated id that makes a retry replay instead of acting twice.
+ */
+export class MoneyOperationConfirmDto {
+  @ApiProperty({
+    description: 'What verified this decision. Stored in the audit log.',
+    minLength: 10,
+    maxLength: 500,
+  })
+  @Transform(trim)
+  @IsString()
+  @MinLength(10)
+  @MaxLength(500)
+  reason: string;
+
+  @ApiProperty({ description: 'Must be exactly true.', example: true })
+  @Equals(true)
+  confirm: true;
+
+  @ApiProperty({
+    description: 'The preview_token returned by the preview call.',
+  })
+  @IsString()
+  @Matches(TOKEN)
+  preview_token: string;
+
+  @ApiProperty({
+    description:
+      'A fresh random id per confirm dialog. Sending it again replays the first answer.',
+  })
+  @IsString()
+  @Matches(TOKEN)
+  idempotency_key: string;
+}
+
+export class HeldConversionPreviewDto {
+  @ApiProperty({ description: 'The conversion_id of the held row.' })
+  @Transform(trim)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(120)
+  @Matches(/^[A-Za-z0-9_.:-]+$/)
+  conversion_id: string;
+}
+
+export class HeldConversionDecisionDto extends MoneyOperationConfirmDto {
+  @ApiProperty({ description: 'The conversion_id of the held row.' })
+  @Transform(trim)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(120)
+  @Matches(/^[A-Za-z0-9_.:-]+$/)
+  conversion_id: string;
+
+  @ApiProperty({ enum: ['release', 'keep'] })
+  @IsIn(['release', 'keep'])
+  decision: 'release' | 'keep';
+}
+
+export class MyCashbackAdjudicationPreviewDto {
+  @ApiProperty({ description: 'UserMyCashback _id.' })
+  @IsString()
+  @Matches(OBJECT_ID)
+  account_id: string;
+
+  @ApiProperty({
+    required: false,
+    description:
+      'The user the admin proposes as owner. Omit to only see claimants.',
+  })
+  @IsOptional()
+  @IsString()
+  @Matches(OBJECT_ID)
+  user_id?: string;
+}
+
+export class MyCashbackAdjudicationDto extends MoneyOperationConfirmDto {
+  @ApiProperty({ description: 'UserMyCashback _id.' })
+  @IsString()
+  @Matches(OBJECT_ID)
+  account_id: string;
+
+  @ApiProperty({ description: 'The user who owns the account.' })
+  @IsString()
+  @Matches(OBJECT_ID)
+  user_id: string;
+}
+
+export class InvolveRefreshPreviewDto {
+  @ApiProperty({
+    description: 'Month to refresh, YYYY-MM.',
+    example: '2026-08',
+  })
+  @IsString()
+  @Matches(COHORT)
+  cohort: string;
+}
+
+export class InvolveRefreshApplyDto extends MoneyOperationConfirmDto {
+  @ApiProperty({
+    description: 'Month to refresh, YYYY-MM.',
+    example: '2026-08',
+  })
+  @IsString()
+  @Matches(COHORT)
+  cohort: string;
+}

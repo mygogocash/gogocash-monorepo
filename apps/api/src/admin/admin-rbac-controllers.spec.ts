@@ -26,6 +26,7 @@ import { FlashSaleAdminController } from 'src/flash-sale/flash-sale-admin.contro
 import { FloatingWidgetAdminController } from 'src/floating-widget/floating-widget-admin.controller';
 import { TrackingLinksController } from './tracking-links/tracking-links.controller';
 import { BrandGroupingController } from './brand-grouping/brand-grouping.controller';
+import { AdminMoneyOperationsController } from './money-operations/admin-money-operations.controller';
 
 const GUARDS = '__guards__';
 const rolesOnMethod = (C: unknown, m: string): string[] => {
@@ -68,6 +69,7 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     TrackingLivenessController,
     TrackingLinksController,
     BrandGroupingController,
+    AdminMoneyOperationsController,
   ];
 
   it('all attach RolesGuard at the class level', () => {
@@ -152,6 +154,33 @@ describe('Admin money/sensitive controllers enforce roles', () => {
       ]);
       expect(permissionsOnMethod(BrandGroupingController, method)).toEqual([]);
     }
+  });
+
+  // Money and attribution decisions from the admin (#2889). Writes sit at
+  // the tier of the action they replace; the month-wide Involve apply is
+  // superadmin with no permission a custom role could use to get below it.
+  it('money-operation routes keep their tiers', () => {
+    const C = AdminMoneyOperationsController;
+    expect(rolesOnMethod(C, 'listHeld')).toEqual(['viewer']);
+    for (const method of [
+      'previewHeld',
+      'decideHeld',
+      'previewInvolveRefresh',
+    ]) {
+      expect(rolesOnMethod(C, method)).toEqual(['approver']);
+      expect(permissionsOnMethod(C, method)).toEqual(['conversion:manage']);
+    }
+    for (const method of [
+      'listStranded',
+      'previewMyCashback',
+      'adjudicateMyCashback',
+    ]) {
+      expect(rolesOnMethod(C, method)).toEqual(['approver']);
+      expect(permissionsOnMethod(C, method)).toEqual(['withdraw:approve']);
+    }
+    expect(rolesOnMethod(C, 'applyInvolveRefresh')).toEqual(['superadmin']);
+    expect(permissionsOnMethod(C, 'applyInvolveRefresh')).toEqual([]);
+    expect(classGuards(C)).toEqual([AuthAdminGuard, RolesGuard]);
   });
 
   it('config controllers carry a class-level minimum tier', () => {

@@ -594,6 +594,12 @@ describe('API route inventory', () => {
     //   `support` with brands:manage like DELETE /brand/{id}. Read only: it
     //   warns that a brand emptied by a grouping move can no longer be
     //   restored exactly by that grouping's Undo.
+    // 2026-10-20: #2889 port (archive 568ec3a6b) adds
+    //   AdminMoneyOperationsController (+1 controller) at
+    //   /admin/money-operations with 8 routes on 8 paths (+8 total, +8
+    //   role_gated), each named in the test below: held conversions,
+    //   contested MyCashback ownership and the Involve refresh from partner.
+    //   Every write is preview, confirm, idempotent apply; HQ-only; audited.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -613,12 +619,14 @@ describe('API route inventory', () => {
       // +1 path / +1 total / +1 role_gated 2026-10-20 (#2586 port, archive
       // ed1f12e5a): GET /point/quest-tasks/{questId}/referral-earnings,
       // `viewer` under the insights route's country scope. Read only.
-      total: 608,
-      controllers: 97,
-      paths: 524,
+      // +1 controller / +8 paths / +8 total / +8 role_gated 2026-10-20
+      // (#2889 port): AdminMoneyOperationsController, described above.
+      total: 616,
+      controllers: 98,
+      paths: 532,
       public: 100,
       authenticated: 142,
-      role_gated: 359,
+      role_gated: 367,
       partner_scoped: 1,
       internal: 6,
     });
@@ -638,6 +646,29 @@ describe('API route inventory', () => {
         expect.objectContaining({ path: '/telegram-auth/complete' }),
       ]),
     );
+  });
+
+  // #2889: the eight money-operation routes counted above. The held list is
+  // `viewer`; every preview and write sits above it, and the month-wide
+  // Involve apply sits at `superadmin`.
+  it('classifies the admin money-operation routes', () => {
+    const admin = ['AuthAdminGuard', 'RolesGuard'];
+    for (const [method, path, role] of [
+      ['GET', '/admin/money-operations/held-conversions', 'viewer'],
+      ['POST', '/admin/money-operations/held-conversions/preview', 'approver'],
+      ['POST', '/admin/money-operations/held-conversions/decide', 'approver'],
+      ['GET', '/admin/money-operations/mycashback/stranded', 'approver'],
+      ['POST', '/admin/money-operations/mycashback/preview', 'approver'],
+      ['POST', '/admin/money-operations/mycashback/adjudicate', 'approver'],
+      ['POST', '/admin/money-operations/involve-refresh/preview', 'approver'],
+      ['POST', '/admin/money-operations/involve-refresh/apply', 'superadmin'],
+    ] as const) {
+      expect(findRoute(inventory, method, path)).toMatchObject({
+        classification: 'role-gated',
+        guards: admin,
+        roles: [role],
+      });
+    }
   });
 
   // v2 Home engagement: the thirteen routes counted above, with the guards and

@@ -1,0 +1,350 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import toast from "react-hot-toast";
+
+import { usePermissions } from "@/hooks/usePermissions";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import {
+  decideHeldConversion,
+  formatAmounts,
+  listHeldConversions,
+  previewHeldConversion,
+  type EvidenceBucket,
+  type HeldConversionList,
+  type HeldConversionPreview,
+  type HeldReason,
+  type HeldReleaseRefusal,
+  type Preview,
+} from "@/lib/api/moneyOperationsApi";
+import ConfirmMoneyOperation from "./ConfirmMoneyOperation";
+
+const EVIDENCE_LABEL: Record<EvidenceBucket, string> = {
+  same_offer: "Clicked this shop",
+  same_brand_other_offer: "Clicked another link of this brand",
+  other_brand_only: "Clicked other brands only",
+  no_deeplink: "No recorded click",
+  no_user: "No member on the row",
+};
+
+const STATUS_LABEL: Record<string, string> = {
+  approved: "Approved (withdrawable at once)",
+  pending: "Pending",
+};
+
+/** Why each row is held. The two SEC-9 holds have no owner ruling yet. */
+const REASON_LABEL: Record<HeldReason, string> = {
+  unmatched_attribution: "No recorded click for the member",
+  predates_mint: "Order dated before the member's first link",
+  unconfirmed_first_approval: "Approved on first sight, not yet confirmed",
+};
+
+const REFUSAL_LABEL: Record<HeldReleaseRefusal, string> = {
+  already_released: "Already released",
+  not_quarantined: "No longer held",
+  fx_pending: "Waiting for an exchange rate",
+  wrong_flag_reason: "This hold cannot be released here",
+  original_status_missing: "No original status was kept",
+  original_status_not_releasable: "The network rejected it",
+  refused_earlier: "An earlier release was refused",
+};
+
+function reasonLabel(reason: string | null): string {
+  return (
+    (reason ? REASON_LABEL[reason as HeldReason] : undefined) ??
+    reason ??
+    "Unknown"
+  );
+}
+
+function refusalLabel(refusal: HeldReleaseRefusal | null): string {
+  return refusal ? (REFUSAL_LABEL[refusal] ?? refusal) : "Cannot release";
+}
+
+/**
+ * Admin → Conversions → Held (#2889). Conversions held for a reason the
+ * reviewed release accepts: a missing click record (`unmatched_attribution`)
+ * and the two SEC-9 postback checks (`predates_mint`,
+ * `unconfirmed_first_approval`), with the click evidence behind each.
+ * Release restores the status the network originally reported, through the
+ * same reviewed-release path as the conversion table (#1874), with the same
+ * refusals: a row waiting for an exchange rate is never releasable. Keep
+ * records the decision and moves nothing. Both are previewed, confirmed with
+ * a reason, and logged.
+ */
+export default function HeldConversionsPanel() {
+  const { can, isHq } = usePermissions();
+  const canDecide = isHq && can("conversion:manage");
+  const listQuery = useQuery<HeldConversionList>({
+    queryKey: ["money-operations", "held-conversions"],
+    queryFn: listHeldConversions,
+  });
+  const list = listQuery.data ?? null;
+  const loadError = listQuery.error
+    ? getApiErrorMessage(listQuery.error, "Couldn't load held conversions.")
+    : null;
+  const load = () => listQuery.refetch();
+  const [selected, setSelected] = useState<string | null>(null);
+  const [preview, setPreview] = useState<Preview<HeldConversionPreview> | null>(
+    null,
+  );
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [decision, setDecision] = useState<"release" | "keep">("keep");
+
+  async function openPreview(conversionId: string) {
+    setSelected(conversionId);
+    setPreview(null);
+    setPreviewError(null);
+    setDecision("keep");
+    try {
+      setPreview(await previewHeldConversion(conversionId));
+    } catch (error) {
+      setPreviewError(
+        getApiErrorMessage(error, "Couldn't preview this conversion."),
+      );
+    }
+  }
+
+  const summary = preview?.summary;
+  const releaseLabel = summary?.release.restores_to
+    ? `Release → ${STATUS_LABEL[summary.release.restores_to] ?? summary.release.restores_to}`
+    : "Release";
+
+  return (
+    <div className="space-y-4">
+      <div className="text-head-md-desc rounded-xl border border-gray-200 p-4 dark:border-gray-800">
+        <p className="text-gray-800 dark:text-gray-300">
+          Held by one of our own checks: no matching click was recorded for the
+          member, the order is dated before the member&apos;s first link, or
+          Involve reported it approved the first time we saw it. Release only
+          when you have other evidence the purchase is real and theirs.
+        </p>
+        <p className="mt-2 text-gray-600 dark:text-gray-400">
+          No rule decides the last two yet. Check the order with the partner
+          before releasing one.
+        </p>
+        {list ? (
+          <p className="mt-2 text-gray-600 dark:text-gray-400">
+            {list.total} held{list.truncated ? " (first 500 shown)" : ""} ·
+            payout {formatAmounts(list.payout_by_currency)}
+            {Object.entries(list.by_reason ?? {})
+              .filter(([, count]) => count > 0)
+              .map(([reason, count]) => ` · ${reasonLabel(reason)}: ${count}`)
+              .join("")}
+          </p>
+        ) : null}
+      </div>
+
+      {loadError ? (
+        <p className="text-head-md-desc text-red-600" role="alert">
+          {loadError}{" "}
+          <button
+            type="button"
+            className="underline"
+            onClick={() => void load()}
+          >
+            Try again
+          </button>
+        </p>
+      ) : null}
+      {!list && !loadError ? (
+        <p className="text-head-md-desc text-gray-600">
+          Loading held conversions…
+        </p>
+      ) : null}
+      {list && list.rows.length === 0 ? (
+        <p className="text-head-md-desc text-gray-600">
+          No conversions are held right now.
+        </p>
+      ) : null}
+
+      {list && list.rows.length > 0 ? (
+        <div className="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
+          <table className="text-head-md-desc min-w-full text-left">
+            <thead className="text-head-sm-desc bg-gray-50 text-gray-600 uppercase dark:bg-white/[0.02]">
+              <tr>
+                <th className="px-3 py-2">Conversion</th>
+                <th className="px-3 py-2">Shop</th>
+                <th className="px-3 py-2">Payout</th>
+                <th className="px-3 py-2">Held for</th>
+                <th className="px-3 py-2">Evidence</th>
+                <th className="px-3 py-2">If released</th>
+                <th className="px-3 py-2">Decision so far</th>
+                <th className="px-3 py-2" />
+              </tr>
+            </thead>
+            <tbody>
+              {list.rows.map((row) => {
+                const id = String(row.conversion_id);
+                return (
+                  <tr
+                    key={id}
+                    className={`border-t border-gray-100 dark:border-gray-800 ${selected === id ? "bg-brand-50 dark:bg-brand-500/10" : ""}`}
+                  >
+                    <td className="px-3 py-2 font-mono">{id}</td>
+                    <td className="px-3 py-2">
+                      {row.offer_name ?? row.offer_id ?? "—"}
+                    </td>
+                    <td className="px-3 py-2">
+                      {row.payout ?? "—"} {row.currency ?? ""}
+                    </td>
+                    <td className="px-3 py-2">
+                      {reasonLabel(row.flag_reason)}
+                    </td>
+                    <td className="px-3 py-2">
+                      {EVIDENCE_LABEL[row.evidence]}
+                    </td>
+                    <td className="px-3 py-2">
+                      {row.release.possible
+                        ? (STATUS_LABEL[row.release.restores_to ?? ""] ??
+                          row.release.restores_to)
+                        : `Cannot release: ${refusalLabel(row.release.refusal)}`}
+                    </td>
+                    <td className="px-3 py-2">
+                      {row.kept ? `Kept by ${row.kept.by ?? "an admin"}` : "—"}
+                    </td>
+                    <td className="px-3 py-2">
+                      {canDecide ? (
+                        <button
+                          type="button"
+                          onClick={() => void openPreview(id)}
+                          className="text-head-sm-desc rounded-lg border border-gray-300 px-2 py-1 dark:border-gray-600"
+                        >
+                          Review
+                        </button>
+                      ) : null}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+
+      {selected ? (
+        <section
+          aria-label={`Decision for conversion ${selected}`}
+          className="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-gray-800"
+        >
+          <h3 className="text-head-md font-semibold text-gray-800 dark:text-white">
+            Conversion {selected}
+          </h3>
+          {previewError ? (
+            <p className="text-head-md-desc text-red-600" role="alert">
+              {previewError}
+            </p>
+          ) : null}
+          {!summary && !previewError ? (
+            <p className="text-head-md-desc text-gray-600">Loading preview…</p>
+          ) : null}
+          {summary ? (
+            <>
+              <dl className="text-head-md-desc grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div>
+                  <dt className="text-gray-600">Payout</dt>
+                  <dd>
+                    {summary.payout ?? "—"} {summary.currency ?? ""}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-gray-600">Held for</dt>
+                  <dd>{reasonLabel(summary.flag_reason)}</dd>
+                </div>
+                <div>
+                  <dt className="text-gray-600">Evidence</dt>
+                  <dd>{EVIDENCE_LABEL[summary.evidence]}</dd>
+                </div>
+                <div>
+                  <dt className="text-gray-600">Release would set status to</dt>
+                  <dd>
+                    {summary.release.possible
+                      ? (STATUS_LABEL[summary.release.restores_to ?? ""] ??
+                        summary.release.restores_to)
+                      : `Not possible: ${refusalLabel(summary.release.refusal)}`}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-gray-600">Keep</dt>
+                  <dd>{summary.keep.effect}</dd>
+                </div>
+              </dl>
+              <fieldset className="text-head-md-desc flex gap-4">
+                <legend className="sr-only">Decision</legend>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="radio"
+                    name="held-decision"
+                    checked={decision === "keep"}
+                    onChange={() => setDecision("keep")}
+                    disabled={!summary.keep.possible}
+                  />
+                  Keep on hold
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="radio"
+                    name="held-decision"
+                    checked={decision === "release"}
+                    onChange={() => setDecision("release")}
+                    disabled={!summary.release.possible}
+                  />
+                  Release
+                </label>
+              </fieldset>
+              <ConfirmMoneyOperation
+                previewToken={preview?.preview_token}
+                tone={decision === "release" ? "danger" : "neutral"}
+                confirmLabel={
+                  decision === "release" ? releaseLabel : "Keep on hold"
+                }
+                effect={
+                  decision === "release"
+                    ? `Releases this conversion to ${summary.release.restores_to ?? "its original status"}. An approved conversion is withdrawable by the member at once.`
+                    : "Records that you reviewed this conversion and keep it held. No money moves."
+                }
+                disabled={
+                  decision === "release"
+                    ? !summary.release.possible
+                    : !summary.keep.possible
+                }
+                disabledReason={
+                  decision === "release"
+                    ? `Release is not possible: ${refusalLabel(summary.release.refusal)}.`
+                    : "This conversion is no longer an open hold."
+                }
+                onConfirm={(fields) =>
+                  decideHeldConversion({
+                    ...fields,
+                    conversion_id: selected,
+                    decision,
+                  })
+                }
+                onDone={(result) => {
+                  if (result.operation_status === "completed") {
+                    toast.success(
+                      decision === "release"
+                        ? "Released. The change is in the activity log."
+                        : "Kept on hold. The decision is in the activity log.",
+                    );
+                  } else {
+                    const refusal = String(
+                      result.reason ?? result.refusal ?? "refused",
+                    );
+                    toast.error(
+                      `Not applied: ${REFUSAL_LABEL[refusal as HeldReleaseRefusal] ?? refusal}`,
+                    );
+                  }
+                  setSelected(null);
+                  setPreview(null);
+                  void load();
+                }}
+              />
+            </>
+          ) : null}
+        </section>
+      ) : null}
+    </div>
+  );
+}

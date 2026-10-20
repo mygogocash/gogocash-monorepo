@@ -97,6 +97,13 @@ export const navItems: NavItem[] = [
         permission: "users:view",
       },
       {
+        // #2889: who owns a funded MyCashBack account nobody is linked to.
+        name: "MyCashBack Contested",
+        path: "/users/mycashback/contested",
+        pro: false,
+        permission: "withdraw:approve",
+      },
+      {
         name: "Membership",
         path: "/membership",
         pro: false,
@@ -331,6 +338,20 @@ export const navItems: NavItem[] = [
       {
         name: "Created Conversion",
         path: "/conversion?tab=created",
+        pro: false,
+        permission: "conversion:view",
+      },
+      {
+        // #2889: held conversions and the partner refresh, which used to
+        // need a developer script.
+        name: "Held conversions",
+        path: "/conversion/held",
+        pro: false,
+        permission: "conversion:view",
+      },
+      {
+        name: "Refresh from partner",
+        path: "/conversion/refresh",
         pro: false,
         permission: "conversion:view",
       },

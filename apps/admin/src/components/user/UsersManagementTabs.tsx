@@ -8,6 +8,8 @@ import { filterHiddenAdminItems } from "@/config/featureFlags";
 const USERS_MANAGEMENT_NAV = [
   { label: "GoGoCash Users", href: "/users" },
   { label: "MyCashBack Users", href: "/users/mycashback" },
+  // #2889: decide who owns a funded MyCashBack account nobody is linked to.
+  { label: "MyCashBack Contested", href: "/users/mycashback/contested" },
   { label: "Membership", href: "/membership" },
   { label: "Subscription", href: "/subscription" },
   { label: "Credit score", href: "/credit-score" },

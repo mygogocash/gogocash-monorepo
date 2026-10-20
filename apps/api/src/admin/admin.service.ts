@@ -4546,6 +4546,12 @@ export class AdminService {
     input: { conversion_id: string; note?: string },
     actor: { id: string; label: string },
     access: AdminGeoAccess = HQ_ACCESS,
+    /**
+     * Extra audit fields from the Held-conversions screen (#2889): the
+     * operation id and the before/after it previewed. Additive only — the
+     * release itself is unchanged.
+     */
+    auditExtra?: Record<string, unknown>,
   ) {
     const conversionId = String(input.conversion_id ?? '').trim();
     if (!conversionId) {
@@ -4576,6 +4582,7 @@ export class AdminService {
       entity_id: conversionId,
       summary: `Released ${heldFor} quarantine on conversion ${conversionId}`,
       metadata: {
+        ...(auditExtra ?? {}),
         conversion_id: conversionId,
         flag_reason: heldFor,
         ...(note ? { note } : {}),
