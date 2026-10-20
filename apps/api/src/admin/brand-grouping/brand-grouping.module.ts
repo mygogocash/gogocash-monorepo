@@ -1,0 +1,44 @@
+import { Module } from '@nestjs/common';
+import { JwtModule } from '@nestjs/jwt';
+import { MongooseModule } from '@nestjs/mongoose';
+
+import {
+  BrandRoute,
+  BrandRouteSchema,
+} from 'src/brand/schemas/brand-route.schema';
+import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
+import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
+import { CategoryIntegrityModule } from 'src/policy/category-integrity.module';
+
+import { AdminActivityModule } from '../activity/admin-activity.module';
+import { AuthAdminGuard } from '../jwt-auth-admin.guard';
+import { AdminRoleModule } from '../roles/admin-role.module';
+import { RolesGuard } from '../roles.guard';
+import { AdminScopeModule } from '../scope/admin-scope.module';
+import { BrandGroupingController } from './brand-grouping.controller';
+import { BrandGrouping, BrandGroupingSchema } from './brand-grouping.schema';
+import { BrandGroupingService } from './brand-grouping.service';
+
+/**
+ * Admin tool to group links into a brand, with preview and undo (#2875).
+ * Self-contained: its own controller, service and guards. Re-declaring Offer / Brand / BrandRoute here yields the same
+ * connection-bound models the owning modules use.
+ */
+@Module({
+  imports: [
+    JwtModule.register({ secret: process.env.JWT_ADMIN_SECRET }),
+    AdminActivityModule,
+    AdminRoleModule,
+    AdminScopeModule,
+    CategoryIntegrityModule,
+    MongooseModule.forFeature([
+      { name: Offer.name, schema: OfferSchema },
+      { name: Brand.name, schema: BrandSchema },
+      { name: BrandRoute.name, schema: BrandRouteSchema },
+      { name: BrandGrouping.name, schema: BrandGroupingSchema },
+    ]),
+  ],
+  controllers: [BrandGroupingController],
+  providers: [BrandGroupingService, AuthAdminGuard, RolesGuard],
+})
+export class BrandGroupingModule {}

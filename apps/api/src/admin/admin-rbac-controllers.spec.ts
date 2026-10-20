@@ -25,6 +25,7 @@ import { TrackingLivenessController } from './tracking-liveness/tracking-livenes
 import { FlashSaleAdminController } from 'src/flash-sale/flash-sale-admin.controller';
 import { FloatingWidgetAdminController } from 'src/floating-widget/floating-widget-admin.controller';
 import { TrackingLinksController } from './tracking-links/tracking-links.controller';
+import { BrandGroupingController } from './brand-grouping/brand-grouping.controller';
 
 const GUARDS = '__guards__';
 const rolesOnMethod = (C: unknown, m: string): string[] => {
@@ -66,6 +67,7 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     CommissionManagementController,
     TrackingLivenessController,
     TrackingLinksController,
+    BrandGroupingController,
   ];
 
   it('all attach RolesGuard at the class level', () => {
@@ -138,6 +140,18 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     expect(
       rolesOnMethod(TrackingLivenessController, 'clearOverride'),
     ).toContain('superadmin');
+  });
+
+  // Grouping links into a brand changes the name, logo and cover customers see
+  // on every grouped link (#2875). Every route, reads included, stays at
+  // superadmin, and no catalog permission can lower that bar.
+  it('brand grouping routes are superadmin with no catalog permission', () => {
+    for (const method of ['list', 'preview', 'apply', 'undo']) {
+      expect(rolesOnMethod(BrandGroupingController, method)).toEqual([
+        'superadmin',
+      ]);
+      expect(permissionsOnMethod(BrandGroupingController, method)).toEqual([]);
+    }
   });
 
   it('config controllers carry a class-level minimum tier', () => {

@@ -99,6 +99,12 @@ export type BrandPageView = {
   customer_rate: number | null;
   /** Countries with two or more live links and no main link yet. */
   countries_without_main: string[];
+  /**
+   * Brand-wide media this admin may replace, as the API decides it (#2876):
+   * a country admin gets the logo of a worldwide brand but not its cover.
+   * Absent on an older API: fall back to the permission check alone.
+   */
+  media_edit?: { logo: boolean; cover: boolean };
 };
 
 export type BrandPageInfoInput = {

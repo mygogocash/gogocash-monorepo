@@ -23,6 +23,13 @@
       "evidence": ["withIntegrityMutation", "touchAttachInSession"]
     },
     {
+      "id": "brand-grouping-media",
+      "path": "apps/api/src/admin/brand-grouping/brand-grouping.service.ts",
+      "domains": ["Brand"],
+      "classification": "registry-transaction-fenced",
+      "evidence": ["withIntegrityMutation", "touchAttachInSession"]
+    },
+    {
       "id": "category-direct-media",
       "path": "apps/api/src/policy/category-integrity.service.ts",
       "domains": ["Category"],

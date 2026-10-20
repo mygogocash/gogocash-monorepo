@@ -90,6 +90,7 @@ import { AdminActivityModule } from './activity/admin-activity.module';
 import { AdminScopeModule } from './scope/admin-scope.module';
 import { AdminRoleModule } from './roles/admin-role.module';
 import { AdminNotificationModule } from './notifications/admin-notification.module';
+import { BrandGroupingModule } from './brand-grouping/brand-grouping.module';
 import { CountriesModule } from 'src/countries/countries.module';
 import { TrackingLivenessController } from './tracking-liveness/tracking-liveness.controller';
 import { BrandPagesController } from './brand-pages/brand-pages.controller';
@@ -384,6 +385,8 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
     AdminScopeModule,
     AdminRoleModule,
     AdminNotificationModule,
+    // Group links into a brand with preview and undo (#2875): /admin/brand-grouping/*.
+    BrandGroupingModule,
   ],
   controllers: [
     AdminController,

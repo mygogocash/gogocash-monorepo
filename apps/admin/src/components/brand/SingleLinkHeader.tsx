@@ -32,11 +32,14 @@ export default function SingleLinkHeader({
   offer,
   brand,
   canEdit = false,
+  canEditCover = true,
   onSaveMedia,
 }: {
   offer: Offer;
   brand?: Pick<BrandPageView, "brand" | "media"> | null;
   canEdit?: boolean;
+  /** False when this admin may change the brand's logo only (#2876). */
+  canEditCover?: boolean;
   onSaveMedia?: (files: BrandMediaFiles) => Promise<void>;
 }) {
   const name =
@@ -126,6 +129,7 @@ export default function SingleLinkHeader({
           : `Saved on this link: the app shows it for ${name}.`
       }
       canEdit={canEdit}
+      canEditCover={canEditCover}
       onSaveMedia={onSaveMedia}
     />
   );

@@ -148,7 +148,13 @@ export default function BrandDetailRouteClient({
         <SingleLinkHeader
           offer={offer}
           brand={brandPage}
-          canEdit={can("brands:manage")}
+          // The brand page says which brand-wide media this admin may change
+          // (#2876: a country admin gets a worldwide brand's logo only).
+          canEdit={
+            can("brands:manage") &&
+            (!brandPage || brandPage.media_edit?.logo !== false)
+          }
+          canEditCover={!brandPage || brandPage.media_edit?.cover !== false}
           onSaveMedia={async (files) => {
             if (brandPage) {
               await apiClient.uploadBrandMedia(brandPage.brand._id, files);

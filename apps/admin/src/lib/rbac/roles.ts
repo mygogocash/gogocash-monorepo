@@ -76,3 +76,13 @@ export function asRole(value: unknown, fallback: Role = DEFAULT_ROLE): Role {
   const mapped = fromApiRole(value);
   return isRole(mapped) ? mapped : fallback;
 }
+
+/**
+ * True for the API's top role, as the API id or its UI twin. Some routes are
+ * `@Roles('superadmin')` on the API whatever the permission matrix grants
+ * (for example `/admin/brand-grouping`), so their controls gate on this rather
+ * than on a permission; anyone else would only get a 403.
+ */
+export function isSuperadminApiRole(apiRole: unknown): boolean {
+  return apiRole === "superadmin" || apiRole === "super_admin";
+}

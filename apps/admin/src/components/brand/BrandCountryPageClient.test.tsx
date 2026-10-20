@@ -512,6 +512,35 @@ describe("BrandCountryPageClient", () => {
     ).toBeInTheDocument();
   });
 
+  // #2876: a country admin may change the brand-wide logo of a worldwide
+  // brand, not its cover. The API says what this admin may change.
+  it("given a country admin on a worldwide brand > then the header Edit opens only the Logo box", async () => {
+    mocks.getBrandPage.mockResolvedValue({
+      ...SHOPEE,
+      media_edit: { logo: true, cover: false },
+    });
+    renderPage();
+    const header = await headerCard();
+    await userEvent.click(header.getByRole("button", { name: "Edit logo" }));
+
+    expect(header.getByLabelText("Logo")).toHaveAttribute("type", "file");
+    expect(header.queryByLabelText("Cover")).toBeNull();
+    expect(
+      header.getByText(/Only HQ or a region lead can change the cover/),
+    ).toBeInTheDocument();
+  });
+
+  it("given the API says this admin may change no brand media > then there is no Edit on the header", async () => {
+    mocks.getBrandPage.mockResolvedValue({
+      ...SHOPEE,
+      media_edit: { logo: false, cover: false },
+    });
+    renderPage();
+    const header = await headerCard();
+
+    expect(header.queryByRole("button", { name: /^Edit logo/ })).toBeNull();
+  });
+
   it("given an admin who cannot manage brands > then there is no Edit on the header", async () => {
     mocks.canManageBrands = false;
     renderPage();

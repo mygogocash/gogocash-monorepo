@@ -5,6 +5,12 @@ import type {
   BrandPageView,
 } from "@/types/brandPages";
 import type {
+  BrandGroupingApplyResult,
+  BrandGroupingInput,
+  BrandGroupingPreview,
+  BrandGroupingRecord,
+} from "@/types/brandGrouping";
+import type {
   AdminNotificationInboxResponse,
   AdminNotificationReadResponse,
   AdminNotificationUnreadCountResponse,
@@ -2082,6 +2088,51 @@ class ApiClient {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ offer_id: offerId }),
       },
+    );
+  }
+
+  // Group links into a brand (#2875): preview, apply, undo. Superadmin only.
+  async previewBrandGrouping(
+    input: BrandGroupingInput,
+  ): Promise<BrandGroupingPreview> {
+    return this.request<BrandGroupingPreview>(`/admin/brand-grouping/preview`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  }
+
+  /** `requestId` makes a retried Apply return the first result. */
+  async applyBrandGrouping(
+    input: BrandGroupingInput,
+    requestId: string,
+    planHash?: string,
+  ): Promise<BrandGroupingApplyResult> {
+    return this.request<BrandGroupingApplyResult>(`/admin/brand-grouping`, {
+      method: "POST",
+      body: JSON.stringify({
+        ...input,
+        request_id: requestId,
+        ...(planHash ? { plan_hash: planHash } : {}),
+      }),
+    });
+  }
+
+  async undoBrandGrouping(
+    groupingId: string,
+  ): Promise<{ grouping: BrandGroupingRecord }> {
+    return this.request<{ grouping: BrandGroupingRecord }>(
+      `/admin/brand-grouping/${encodeURIComponent(groupingId)}/undo`,
+      { method: "POST" },
+    );
+  }
+
+  async listBrandGroupings(
+    country: string,
+  ): Promise<{ data: BrandGroupingRecord[] }> {
+    const params = new URLSearchParams({ country, limit: "20" });
+    return this.request<{ data: BrandGroupingRecord[] }>(
+      `/admin/brand-grouping?${params.toString()}`,
+      { method: "GET" },
     );
   }
 

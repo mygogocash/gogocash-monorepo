@@ -170,6 +170,97 @@ describe('BrandService', () => {
         }),
       );
     });
+
+    describe('country admin on a worldwide brand (#2876)', () => {
+      const thAccess = {
+        scope: { kind: 'country' as const, countryCodes: ['TH'] },
+        countrySet: ['TH'],
+      };
+      const brandId = new Types.ObjectId();
+      const actor = { id: 'admin-th', label: 'th@gogocash.co' };
+
+      beforeEach(() => {
+        brandModel.findById.mockReturnValue(
+          makeLeanQuery({
+            _id: brandId,
+            brand_name: 'Agoda',
+            is_global: true,
+            default_country: 'Thailand',
+          }),
+        );
+        offerModel.find.mockReturnValue(
+          makeLeanQuery([{ countries: 'INTERNATIONAL', countries_iso: [] }]),
+        );
+        policyMediaWrite.execute.mockResolvedValue({
+          _id: brandId,
+          brand_name: 'Agoda',
+          is_global: true,
+          default_country: 'Thailand',
+        });
+      });
+
+      it('given a TH admin saves only a logo > then the brand-wide logo is saved and logged', async () => {
+        await service.updateMedia(
+          String(brandId),
+          { logo: [{ originalname: 'logo.webp' } as never] },
+          undefined,
+          thAccess,
+          actor,
+        );
+
+        expect(policyMediaWrite.execute).toHaveBeenCalledTimes(1);
+        expect(adminActivity.append).toHaveBeenCalledWith(
+          expect.objectContaining({
+            action: 'brand.media.updated',
+            actor_id: 'admin-th',
+            summary: 'Changed the brand logo',
+          }),
+        );
+      });
+
+      it('given a TH admin also sends a cover > then nothing is saved and the reason is given', async () => {
+        await expect(
+          service.updateMedia(
+            String(brandId),
+            {
+              logo: [{ originalname: 'logo.webp' } as never],
+              banner: [{ originalname: 'cover.webp' } as never],
+            },
+            undefined,
+            thAccess,
+            actor,
+          ),
+        ).rejects.toThrow(
+          'Country teams can change the logo of a worldwide brand, not its cover.',
+        );
+        expect(policyMediaWrite.execute).not.toHaveBeenCalled();
+      });
+
+      it('given the worldwide brand is not sold in their country > then even the logo is refused', async () => {
+        offerModel.find.mockReturnValue(
+          makeLeanQuery([{ countries: 'Singapore', countries_iso: ['SG'] }]),
+        );
+        brandModel.findById.mockReturnValue(
+          makeLeanQuery({
+            _id: brandId,
+            brand_name: 'Agoda',
+            is_global: true,
+            default_country: 'Singapore',
+          }),
+        );
+
+        await expect(
+          service.updateMedia(
+            String(brandId),
+            { logo: [{ originalname: 'logo.webp' } as never] },
+            undefined,
+            thAccess,
+            actor,
+          ),
+        ).rejects.toThrow('This record is outside your assigned markets.');
+        expect(policyMediaWrite.execute).not.toHaveBeenCalled();
+      });
+    });
   });
 
   describe('create', () => {

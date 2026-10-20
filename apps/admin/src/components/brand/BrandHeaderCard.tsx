@@ -15,10 +15,12 @@ export type { BrandMediaFiles } from "./BrandCover";
 export default function BrandHeaderCard({
   page,
   canEdit = false,
+  canEditCover = true,
   onSaveMedia,
 }: {
   page: BrandPageView;
   canEdit?: boolean;
+  canEditCover?: boolean;
   onSaveMedia?: (files: BrandMediaFiles) => Promise<void>;
 }) {
   const name = page.brand.name || page.info.name;
@@ -78,6 +80,7 @@ export default function BrandHeaderCard({
       }
       savedWhere={`Saved once for ${name}: the app shows it on every link, in every country.`}
       canEdit={canEdit}
+      canEditCover={canEditCover}
       onSaveMedia={onSaveMedia}
     />
   );

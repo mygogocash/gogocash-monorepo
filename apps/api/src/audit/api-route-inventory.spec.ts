@@ -584,6 +584,11 @@ describe('API route inventory', () => {
     //   +1 authenticated). Firebase + terms + per-member rate limit; proves
     //   the current phone with a fresh code and returns a single-use proof
     //   that POST /auth/firebase needs before a different number replaces it.
+    // 2026-10-20: #2875 port (archive ad6d205a5) adds BrandGroupingController
+    //   (+1 controller) with GET + POST /admin/brand-grouping, POST
+    //   /admin/brand-grouping/preview and POST /admin/brand-grouping/{id}/undo
+    //   (+3 paths, +4 total, +4 role_gated). All `superadmin`, no catalog
+    //   permission.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -596,12 +601,14 @@ describe('API route inventory', () => {
       // port): BrandPagesController, described above.
       // +1 path / +1 total / +1 authenticated 2026-10-20 (#3665):
       // POST /auth/reauth/phone, described above.
-      total: 602,
-      controllers: 96,
-      paths: 519,
+      // +1 controller / +3 paths / +4 total / +4 role_gated 2026-10-20 (#2875
+      // port): BrandGroupingController, described above.
+      total: 606,
+      controllers: 97,
+      paths: 522,
       public: 100,
       authenticated: 142,
-      role_gated: 353,
+      role_gated: 357,
       partner_scoped: 1,
       internal: 6,
     });

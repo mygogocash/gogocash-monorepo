@@ -25,6 +25,7 @@ import {
   activityGeoMetadata,
   assertInScope,
   assertOfferWritable,
+  brandMediaEditRights,
   tokensFromOffer,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
@@ -49,7 +50,7 @@ const BRAND_FIELDS = BRAND_PAGE_BRAND_FIELDS;
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
 
-type PageOffer = ProgrammeOffer & {
+export type PageOffer = ProgrammeOffer & {
   _id: Types.ObjectId;
   brand_id?: Types.ObjectId | null;
   countries?: string | null;
@@ -61,9 +62,11 @@ type PageOffer = ProgrammeOffer & {
   is_platform?: boolean;
 } & OfferMediaFields;
 
-type PageBrand = BrandPageMedia & {
+export type PageBrand = BrandPageMedia & {
   _id: Types.ObjectId;
   brand_name?: string;
+  is_global?: boolean;
+  default_country?: string;
   main_links?: BrandMainLink[];
 };
 
@@ -121,6 +124,8 @@ type PageContext = {
   isHq: boolean;
   /** Countries this admin may see (the whole list for HQ). */
   visible: string[];
+  /** Brand-wide media this admin may replace (#2876). */
+  mediaEdit: { logo: boolean; cover: boolean };
 };
 
 /** One Top Brands change made by a save, so it can be put back. */
@@ -162,13 +167,13 @@ function tabOrder(a: string, b: string): number {
 }
 
 /** A worldwide link works in every market, so it brings every market tab. */
-function brandCountries(views: readonly ProgrammeView[]): string[] {
+export function brandCountries(views: readonly ProgrammeView[]): string[] {
   const set = new Set(views.flatMap((v) => v.countries));
   if (views.some((v) => v.is_worldwide)) MARKET_TABS.forEach((c) => set.add(c));
   return [...set].sort(tabOrder);
 }
 
-function serving(
+export function serving(
   views: readonly ProgrammeView[],
   country: string,
 ): ProgrammeView[] {
@@ -205,7 +210,7 @@ function storedMain(brand: PageBrand, country: string): BrandMainLink | null {
 }
 
 /** The main link of every country the brand works in. */
-function mainsByCountry(
+export function mainsByCountry(
   brand: PageBrand,
   views: readonly ProgrammeView[],
   countries: readonly string[],
@@ -723,6 +728,12 @@ export class BrandPagesService {
       visible: isHq
         ? countries
         : countries.filter((c) => access.countrySet.includes(c)),
+      mediaEdit: brandMediaEditRights({
+        isGlobal: brand.is_global,
+        defaultCountry: brand.default_country,
+        variantTokens: allOffers.flatMap((o) => tokensFromOffer(o)),
+        access,
+      }),
     };
   }
 
@@ -758,6 +769,7 @@ export class BrandPagesService {
       countries: inScope(countries),
       link_total: linkTotal,
       media: pageMedia(brand, shownMain ?? source),
+      media_edit: ctx.mediaEdit,
       info: {
         name: text(source?.offer_name_display) || text(brand.brand_name),
         category: source ? displayCategory(source) : '',

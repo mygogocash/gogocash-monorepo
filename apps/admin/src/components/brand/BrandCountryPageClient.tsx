@@ -114,7 +114,10 @@ export default function BrandCountryPageClient({
           <>
             <BrandHeaderCard
               page={page}
-              canEdit={can("brands:manage")}
+              // The API says which brand-wide media this admin may change
+              // (#2876); the permission alone is the fallback.
+              canEdit={can("brands:manage") && page.media_edit?.logo !== false}
+              canEditCover={page.media_edit?.cover !== false}
               onSaveMedia={saveMedia}
             />
             <BrandInfoCard

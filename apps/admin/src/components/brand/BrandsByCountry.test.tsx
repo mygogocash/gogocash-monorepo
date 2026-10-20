@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   replace: vi.fn(),
   searchParams: new URLSearchParams(),
   countrySet: "all" as "all" | string[],
+  apiRole: "superadmin" as string | undefined,
 }));
 
 vi.mock("@/lib/api", () => ({
@@ -37,6 +38,7 @@ vi.mock("@/components/common/RemoteOrBlobImage", () => ({
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
     countrySet: mocks.countrySet,
+    apiRole: mocks.apiRole,
     isHq: mocks.countrySet === "all",
     canMutateGlobal: mocks.countrySet === "all",
   }),
@@ -151,6 +153,23 @@ describe("BrandsByCountry", () => {
     mocks.replace.mockReset();
     mocks.searchParams = new URLSearchParams();
     mocks.countrySet = "all";
+    mocks.apiRole = "superadmin";
+  });
+
+  it("given a superadmin > then Group links opens the grouping tool (#2875)", async () => {
+    renderList();
+
+    expect(screen.getByRole("link", { name: "Group links" })).toHaveAttribute(
+      "href",
+      "/brands/grouping",
+    );
+  });
+
+  it("given an admin who is not a superadmin > then Group links is not offered", async () => {
+    mocks.apiRole = "approver";
+    renderList();
+
+    expect(screen.queryByRole("link", { name: "Group links" })).toBeNull();
   });
 
   afterEach(() => cleanup());
