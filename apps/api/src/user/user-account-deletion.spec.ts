@@ -21,6 +21,7 @@ import { SavedItemsMemberDataService } from 'src/saved/saved-items-member-data.s
 import { PlayIntegrityMemberDataService } from 'src/play-integrity/play-integrity-member-data.service';
 import { CampaignInboxMemberDataService } from 'src/notification-campaign/campaign-inbox-member-data.service';
 import { DailyCheckinMemberDataService } from 'src/daily-checkin/daily-checkin-member-data.service';
+import { TrackingTapMemberDataService } from 'src/tracking-tap/tracking-tap-member-data.service';
 import { rowMatches } from 'src/test-support/row-matches';
 import { matchesMongoFilter } from 'src/test-support/matches-mongo-filter';
 
@@ -67,6 +68,7 @@ describe('UserService account deletion', () => {
   let savedItemsData: { purgeForUser: jest.Mock };
   let campaignInboxData: { purgeForUser: jest.Mock };
   let dailyCheckinData: { purgeForUser: jest.Mock };
+  let trackingTapData: { purgeForUser: jest.Mock };
 
   const userId = new Types.ObjectId().toHexString();
 
@@ -118,6 +120,9 @@ describe('UserService account deletion', () => {
     };
     dailyCheckinData = {
       purgeForUser: jest.fn().mockResolvedValue({ checkins: 0 }),
+    };
+    trackingTapData = {
+      purgeForUser: jest.fn().mockResolvedValue({ taps: 0 }),
     };
     // Module-level mocks: without this their call history spans tests.
     (getAdminAuth as jest.Mock).mockClear();
@@ -196,6 +201,10 @@ describe('UserService account deletion', () => {
         {
           provide: DailyCheckinMemberDataService,
           useValue: dailyCheckinData,
+        },
+        {
+          provide: TrackingTapMemberDataService,
+          useValue: trackingTapData,
         },
         ...extra,
       ],
@@ -512,6 +521,46 @@ describe('UserService account deletion', () => {
     };
     find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
     dailyCheckinData.purgeForUser.mockRejectedValue(
+      new Error('mongo unreachable'),
+    );
+
+    const purged = await service.purgeDueAccountDeletions(
+      new Date('2026-08-11T00:00:00Z'),
+    );
+
+    expect(updateOne).not.toHaveBeenCalled();
+    expect(purged).toBe(0);
+  });
+
+  // #2873 — Shop Now tap rows are keyed to the member. Their 90-day expiry is
+  // retention, not erasure, so they must go with the account. Which rows go
+  // (all of them) is pinned by tracking-tap-member-data.service.spec.ts.
+  it('purgeDueAccountDeletions > given due accounts > then erases their tracking taps before anonymizing', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-tracking-tap',
+    };
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+    trackingTapData.purgeForUser.mockResolvedValue({ taps: 5 });
+
+    const purged = await service.purgeDueAccountDeletions(
+      new Date('2026-08-11T00:00:00Z'),
+    );
+
+    expect(trackingTapData.purgeForUser).toHaveBeenCalledWith(dueUser._id);
+    expect(
+      trackingTapData.purgeForUser.mock.invocationCallOrder[0],
+    ).toBeLessThan(updateOne.mock.invocationCallOrder[0]);
+    expect(purged).toBe(1);
+  });
+
+  it('purgeDueAccountDeletions > given the tracking tap purge fails > then the account is retried next run, not half-anonymized', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-tracking-tap-fail',
+    };
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+    trackingTapData.purgeForUser.mockRejectedValue(
       new Error('mongo unreachable'),
     );
 

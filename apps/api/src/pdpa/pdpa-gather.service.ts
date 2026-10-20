@@ -33,6 +33,7 @@ import { PlayIntegrityMemberDataService } from 'src/play-integrity/play-integrit
 import { SavedItemsMemberDataService } from 'src/saved/saved-items-member-data.service';
 import { DailyCheckinMemberDataService } from 'src/daily-checkin/daily-checkin-member-data.service';
 import { CampaignInboxMemberDataService } from 'src/notification-campaign/campaign-inbox-member-data.service';
+import { TrackingTapMemberDataService } from 'src/tracking-tap/tracking-tap-member-data.service';
 import { normalizeUserLocale } from '@gogocash/contracts';
 
 /** Explicit allowlist — never dump the full User document (lock seq, etc.). */
@@ -142,6 +143,8 @@ export type PdpaDataBundle = {
   campaignUpdates: Record<string, unknown>[];
   /** How far the member read that feed, or null when never opened. */
   campaignUpdatesReadState: Record<string, unknown> | null;
+  /** Shop Now taps (#2873): when, which shop and partner, and why one failed. */
+  trackingTaps: Record<string, unknown>[];
 };
 
 @Injectable()
@@ -192,6 +195,8 @@ export class PdpaGatherService {
     private readonly campaignInboxData?: CampaignInboxMemberDataService,
     @Optional()
     private readonly dailyCheckinData?: DailyCheckinMemberDataService,
+    @Optional()
+    private readonly trackingTapData?: TrackingTapMemberDataService,
   ) {}
 
   async gatherForUser(userId: string): Promise<PdpaDataBundle> {
@@ -239,6 +244,7 @@ export class PdpaGatherService {
       savedItemsBundle,
       campaignInboxBundle,
       dailyCheckinBundle,
+      trackingTapBundle,
     ] = await Promise.all([
       this.findMyCashbacks(user as unknown as MyCashbackLinkableUser),
       this.withdrawMethodModel.find({ user_id: oid }).lean(),
@@ -291,6 +297,8 @@ export class PdpaGatherService {
         }),
       this.dailyCheckinData?.gatherForUser(userId) ??
         Promise.resolve({ dailyCheckins: [] }),
+      this.trackingTapData?.gatherForUser(userId) ??
+        Promise.resolve({ trackingTaps: [] }),
     ]);
 
     return {
@@ -350,6 +358,8 @@ export class PdpaGatherService {
       dailyCheckins: dailyCheckinBundle.dailyCheckins,
       campaignUpdates: campaignInboxBundle.campaignUpdates,
       campaignUpdatesReadState: campaignInboxBundle.campaignUpdatesReadState,
+      // Already allowlisted by the owning module: no row id or member id.
+      trackingTaps: trackingTapBundle.trackingTaps,
     };
   }
 

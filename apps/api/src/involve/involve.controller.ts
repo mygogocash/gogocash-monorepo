@@ -8,6 +8,7 @@ import {
   Delete,
   UseGuards,
   Req,
+  Optional,
 } from '@nestjs/common';
 import { InvolveService } from './involve.service';
 import { ConversionIngestService } from './conversion-ingest.service';
@@ -45,6 +46,10 @@ import { AnalyticsService } from 'src/analytics/analytics.service';
 import { extractAnalyticsContext } from 'src/analytics/analytics-context';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import {
+  TrackingTapContext,
+  TrackingTapService,
+} from 'src/tracking-tap/tracking-tap.service';
 
 /**
  * Product-safe mint budget: twenty attempts per authenticated member/minute
@@ -146,7 +151,15 @@ export class InvolveController {
     private readonly involveService: InvolveService,
     private readonly analytics: AnalyticsService,
     private readonly conversionIngestService: ConversionIngestService,
+    // #2873 — optional so a missing wire degrades to "not recorded", never to
+    // a failed click-out. Recording is fire-and-forget after the outcome.
+    @Optional() private readonly trackingTaps?: TrackingTapService,
   ) {}
+
+  /** Record this tap's outcome; returns the same settlement as `work`. */
+  private recordTap<T>(context: TrackingTapContext, work: Promise<T>) {
+    return this.trackingTaps ? this.trackingTaps.observe(context, work) : work;
+  }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
@@ -219,25 +232,32 @@ export class InvolveController {
       userId: id,
     });
 
-    return this.involveService
-      .createAffiliate(createInvolveDto, id)
-      .then(async (deeplink) => {
-        await this.analytics.capture(
-          'affiliate_deeplink_generated',
-          analyticsContext,
-          {
-            offer_id: createInvolveDto.offer_id,
-            merchant_id: createInvolveDto.merchant_id,
-            source_flow: 'web_app',
-            ...activationDetailProperties({
-              inventoryKind: 'offer',
-              destinationUrl: createInvolveDto.deeplink,
-            }),
-          },
-        );
+    return this.recordTap(
+      {
+        flow: 'involve_create_affiliate',
+        partner: 'involve',
+        userId: id,
+        offerId: Number(createInvolveDto.offer_id),
+        merchantId: Number(createInvolveDto.merchant_id),
+      },
+      this.involveService.createAffiliate(createInvolveDto, id),
+    ).then(async (deeplink) => {
+      await this.analytics.capture(
+        'affiliate_deeplink_generated',
+        analyticsContext,
+        {
+          offer_id: createInvolveDto.offer_id,
+          merchant_id: createInvolveDto.merchant_id,
+          source_flow: 'web_app',
+          ...activationDetailProperties({
+            inventoryKind: 'offer',
+            destinationUrl: createInvolveDto.deeplink,
+          }),
+        },
+      );
 
-        return deeplink;
-      });
+      return deeplink;
+    });
   }
 
   /**
@@ -270,10 +290,19 @@ export class InvolveController {
     const analyticsContext = extractAnalyticsContext(req, {
       userId: user?.sub,
     });
-    const result = await this.involveService.registerXtraClick(
-      user?.sub as string,
-      dto.offer_id,
-      dto.shop_id,
+    const result = await this.recordTap(
+      {
+        flow: 'involve_xtra_click',
+        partner: 'involve',
+        userId: user?.sub,
+        offerId: dto.offer_id,
+        shopId: dto.shop_id,
+      },
+      this.involveService.registerXtraClick(
+        user?.sub as string,
+        dto.offer_id,
+        dto.shop_id,
+      ),
     );
     try {
       await this.analytics.capture(
@@ -315,9 +344,17 @@ export class InvolveController {
     @Req() req: Request,
   ): Promise<{ activationEventId: string; deeplink: string }> {
     const user = req['user'] as { sub?: string } | undefined;
-    return this.involveService.activateManualOffer(
-      user?.sub as string,
-      dto.offer_id,
+    return this.recordTap(
+      {
+        flow: 'involve_manual_click',
+        partner: 'manual',
+        userId: user?.sub,
+        offerId: dto.offer_id,
+      },
+      this.involveService.activateManualOffer(
+        user?.sub as string,
+        dto.offer_id,
+      ),
     );
   }
 
@@ -334,7 +371,17 @@ export class InvolveController {
     @Body() createInvolveDto: CreateAffiliateAiDto,
     @Param('email') email: string,
   ) {
-    return this.involveService.createAffiliateAi(createInvolveDto, email);
+    // No member id: this API-key caller names a member by email, and the tap
+    // record must not hold an email (PDPA).
+    return this.recordTap(
+      {
+        flow: 'involve_create_affiliate_ai',
+        partner: 'involve',
+        offerId: Number(createInvolveDto.offer_id),
+        merchantId: Number(createInvolveDto.merchant_id),
+      },
+      this.involveService.createAffiliateAi(createInvolveDto, email),
+    );
   }
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)

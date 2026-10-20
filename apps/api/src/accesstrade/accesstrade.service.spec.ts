@@ -17,6 +17,7 @@ function makeService() {
   const deeplinkModel = {
     findOne: jest.fn().mockReturnValue(leanExec(null)),
     create: jest.fn(),
+    updateOne: jest.fn().mockResolvedValue({}),
   };
   const service = new AccesstradeService(
     offerModel as never,
@@ -191,8 +192,37 @@ describe('AccesstradeService', () => {
           source: 'accesstrade',
           offer_id: 42,
           deeplink: 'http://click.at/adv.php?rk=xyz',
+          // #2873 — the first tap is stamped, as Involve does.
+          click_date: [expect.any(Date)],
         }),
       );
+    });
+
+    // #2873 — every reuse of an existing link appends the tap time, so the
+    // missing-order tracer can see taps after the first.
+    it('appends the tap time to an existing link on reuse', async () => {
+      const { service, deeplinkModel } = makeService();
+      deeplinkModel.findOne.mockReturnValue(
+        leanExec({ _id: 'row-1', deeplink: 'http://click.at/adv.php?rk=abc' }),
+      );
+      await service.createTrackingLink(req);
+      expect(deeplinkModel.updateOne).toHaveBeenCalledWith(
+        { _id: 'row-1' },
+        { $push: { click_date: expect.any(Date) } },
+      );
+    });
+
+    it('still returns the reused link when the tap-time write fails', async () => {
+      const { service, deeplinkModel } = makeService();
+      deeplinkModel.findOne.mockReturnValue(
+        leanExec({ _id: 'row-1', deeplink: 'http://click.at/adv.php?rk=abc' }),
+      );
+      deeplinkModel.updateOne.mockImplementation(() => {
+        throw new Error('mongo down');
+      });
+      await expect(service.createTrackingLink(req)).resolves.toEqual({
+        deeplink: 'http://click.at/adv.php?rk=abc',
+      });
     });
 
     // Live gurkha POST /creatives/custom with an empty landingUrl is HTTP 400.

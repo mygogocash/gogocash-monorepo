@@ -71,6 +71,7 @@ import { PlayIntegrityModule } from 'src/play-integrity/play-integrity.module';
 import { SavedItemsDataModule } from 'src/saved/saved-items-data.module';
 import { CampaignInboxDataModule } from 'src/notification-campaign/campaign-inbox-data.module';
 import { DailyCheckinDataModule } from 'src/daily-checkin/daily-checkin-data.module';
+import { TrackingTapModule } from 'src/tracking-tap/tracking-tap.module';
 import {
   WithdrawMethod,
   WithdrawMethodSchema,
@@ -141,6 +142,9 @@ import {
     // ...and the member's Daily Rewards check-ins. DailyCheckinDataModule
     // registers only its own schema, so this adds no cycle either.
     DailyCheckinDataModule,
+    // ...and the member's tracking-tap rows (#2873). TrackingTapModule is a
+    // Mongoose-only leaf, so this adds no cycle either.
+    TrackingTapModule,
   ],
   controllers: [UserController],
   providers: [

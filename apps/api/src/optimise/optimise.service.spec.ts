@@ -16,6 +16,7 @@ function makeService() {
   const deeplinkModel = {
     findOne: jest.fn().mockReturnValue(leanExec(null)),
     create: jest.fn(),
+    updateOne: jest.fn().mockResolvedValue({}),
   };
   const service = new OptimiseService(
     offerModel as never,
@@ -221,8 +222,36 @@ describe('OptimiseService', () => {
           merchant_id: 778,
           deeplink:
             'https://track.optimise/c/1001?uid=5f9d5510aaaaaaaaaaaaaaaa',
+          // #2873 — the first tap is stamped, as Involve does.
+          click_date: [expect.any(Date)],
         }),
       );
+    });
+
+    // #2873 — every reuse of an existing link appends the tap time, so the
+    // missing-order tracer can see taps after the first.
+    it('appends the tap time to an existing link on reuse', async () => {
+      const { service, deeplinkModel } = makeService();
+      deeplinkModel.findOne.mockReturnValue(
+        leanExec({ _id: 'row-1', deeplink: 'https://track/opt/existing' }),
+      );
+      await service.createTrackingLink(req);
+      expect(deeplinkModel.updateOne).toHaveBeenCalledWith(
+        { _id: 'row-1' },
+        { $push: { click_date: expect.any(Date) } },
+      );
+    });
+
+    it('still returns the reused link when the tap-time write fails', async () => {
+      const { service, deeplinkModel } = makeService();
+      deeplinkModel.findOne.mockReturnValue(
+        leanExec({ _id: 'row-1', deeplink: 'https://track/opt/existing' }),
+      );
+      deeplinkModel.updateOne.mockRejectedValue(new Error('mongo down'));
+      await expect(service.createTrackingLink(req)).resolves.toEqual({
+        deeplink: 'https://track/opt/existing',
+      });
+      await new Promise((r) => setImmediate(r));
     });
   });
 

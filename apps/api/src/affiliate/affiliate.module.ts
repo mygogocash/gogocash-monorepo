@@ -16,6 +16,7 @@ import { JwtService } from '@nestjs/jwt';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { AffiliateController } from './affiliate.controller';
 import { AffiliateTrackingService } from './affiliate-tracking.service';
+import { TrackingTapModule } from 'src/tracking-tap/tracking-tap.module';
 
 /**
  * The affiliate provider seam.
@@ -36,6 +37,7 @@ import { AffiliateTrackingService } from './affiliate-tracking.service';
     OptimiseModule,
     AccesstradeModule,
     ImpactModule,
+    TrackingTapModule,
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
       { name: User.name, schema: UserSchema },

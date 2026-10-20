@@ -5,6 +5,7 @@ import { AnalyticsModule } from 'src/analytics/analytics.module';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { InvolveModule } from 'src/involve/involve.module';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
+import { TrackingTapModule } from 'src/tracking-tap/tracking-tap.module';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { GototrackAgentController } from './gototrack-agent.controller';
 import { GototrackAgentService } from './gototrack-agent.service';
@@ -35,6 +36,7 @@ import {
   imports: [
     AnalyticsModule,
     InvolveModule,
+    TrackingTapModule,
     MongooseModule.forFeature([
       { name: User.name, schema: UserSchema },
       // The customer catalogue lists every live offer (listCatalogMerchants).

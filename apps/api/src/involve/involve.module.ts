@@ -38,6 +38,7 @@ import {
 } from 'src/gototrack/schemas/gototrack-activation-event.schema';
 import { QuestProvisionalScoreModule } from 'src/quest-provisional-score/quest-provisional-score.module';
 import { SponsorAttributionModule } from 'src/sponsor/sponsor-attribution.module';
+import { TrackingTapModule } from 'src/tracking-tap/tracking-tap.module';
 import {
   InvolveShop,
   InvolveShopSchema,
@@ -64,6 +65,9 @@ import {
     // must NOT import SponsorModule here (that closes Involve→Sponsor→Affiliate→
     // Optimise→Involve into a TDZ cycle at load time).
     SponsorAttributionModule,
+    // #2873 — tap record for the Involve front doors. Leaf module (Mongoose
+    // only), so it cannot join the Sponsor/Affiliate cycle.
+    TrackingTapModule,
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
       { name: Deeplink.name, schema: DeeplinkSchema },

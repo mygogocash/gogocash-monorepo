@@ -87,6 +87,7 @@ import { PlayIntegrityModule } from 'src/play-integrity/play-integrity.module';
 import { SavedItemsDataModule } from 'src/saved/saved-items-data.module';
 import { CampaignInboxDataModule } from 'src/notification-campaign/campaign-inbox-data.module';
 import { DailyCheckinDataModule } from 'src/daily-checkin/daily-checkin-data.module';
+import { TrackingTapModule } from 'src/tracking-tap/tracking-tap.module';
 
 @Module({
   imports: [
@@ -105,6 +106,9 @@ import { DailyCheckinDataModule } from 'src/daily-checkin/daily-checkin-data.mod
     // The member's Daily Rewards check-ins. Registers only its own schema,
     // so this adds no cycle.
     DailyCheckinDataModule,
+    // The member's tracking-tap rows (#2873). A Mongoose-only leaf, so this
+    // adds no cycle.
+    TrackingTapModule,
     JwtModule.register({ secret: process.env.JWT_SECRET }),
     MongooseModule.forFeature([
       { name: DataExportRequest.name, schema: DataExportRequestSchema },

@@ -251,6 +251,7 @@ export class OptimiseService {
 
     const existing = await this.deeplinkModel.findOne(identity).lean().exec();
     if (existing?.deeplink) {
+      this.appendTapTime(existing._id);
       return { deeplink: existing.deeplink };
     }
 
@@ -267,8 +268,39 @@ export class OptimiseService {
       ...identity,
       deeplink: tracked,
       destination_url: req.targetUrl || undefined,
+      click_date: [new Date()],
     });
     return { deeplink: created.deeplink };
+  }
+
+  /**
+   * #2873 — append this tap's time to a reused link, the way Involve pushes
+   * `click_date`, so the missing-order tracer sees every tap and not only the
+   * first. Best-effort and not awaited: a failed write must never delay or
+   * fail the member's click-out.
+   */
+  private appendTapTime(rowId: unknown): void {
+    if (!rowId) return;
+    try {
+      Promise.resolve(
+        this.deeplinkModel.updateOne(
+          { _id: rowId },
+          { $push: { click_date: new Date() } },
+        ),
+      ).catch((error: unknown) => {
+        this.logger.warn(
+          `Optimise tap time not recorded: ${
+            error instanceof Error ? error.message : 'unknown error'
+          }`,
+        );
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Optimise tap time not recorded: ${
+          error instanceof Error ? error.message : 'unknown error'
+        }`,
+      );
+    }
   }
 
   /** GET /campaigns/deeplink — pass pid (campaign) or url; returns deeplinkUrl. */

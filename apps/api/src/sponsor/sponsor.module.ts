@@ -42,6 +42,7 @@ import { SponsorMissionsController } from './sponsor-missions.controller';
 import { SponsorPartnerEventsController } from './sponsor-partner-events.controller';
 import { SponsorPartnerEventsService } from './sponsor-partner-events.service';
 import { SponsorService } from './sponsor.service';
+import { TrackingTapModule } from 'src/tracking-tap/tracking-tap.module';
 
 /**
  * GoGoQuest Sponsor & Partner Connect — MVP-E (#2464 / #2465) + MVP-S (#2467).
@@ -62,6 +63,7 @@ import { SponsorService } from './sponsor.service';
     AdminActivityModule,
     forwardRef(() => AffiliateModule),
     SponsorAttributionModule,
+    TrackingTapModule,
     MongooseModule.forFeature([
       { name: SponsorAccount.name, schema: SponsorAccountSchema },
       { name: SponsorCampaign.name, schema: SponsorCampaignSchema },

@@ -94,6 +94,7 @@ import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { PlayIntegrityMemberDataService } from 'src/play-integrity/play-integrity-member-data.service';
 import { SavedItemsMemberDataService } from 'src/saved/saved-items-member-data.service';
 import { DailyCheckinMemberDataService } from 'src/daily-checkin/daily-checkin-member-data.service';
+import { TrackingTapMemberDataService } from 'src/tracking-tap/tracking-tap-member-data.service';
 import { CampaignInboxMemberDataService } from 'src/notification-campaign/campaign-inbox-member-data.service';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { SupportInboxService } from 'src/support-inbox/support-inbox.service';
@@ -414,6 +415,13 @@ export class UserService {
      */
     @Optional()
     private readonly dailyCheckinData?: DailyCheckinMemberDataService,
+    /**
+     * Tracking-tap rows (#2873), erased with the account. Optional like the
+     * rest; the module graph always supplies it (UserModule imports
+     * TrackingTapModule).
+     */
+    @Optional()
+    private readonly trackingTapData?: TrackingTapMemberDataService,
   ) {}
 
   /**
@@ -2433,6 +2441,25 @@ export class UserService {
       } catch (error) {
         this.deletionLogger.error(
           `Daily Rewards purge failed for user ${userIdHex} — retrying next run`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        continue;
+      }
+
+      // #2873 — Shop Now tap rows: when and where the member tapped, and why a
+      // link failed. They expire after 90 days, but expiry is retention, not
+      // erasure, so they go with the account. Same retry rule as every step
+      // above.
+      try {
+        const wiped = await this.trackingTapData?.purgeForUser(user._id);
+        if ((wiped?.taps ?? 0) > 0) {
+          this.deletionLogger.log(
+            `Purged ${wiped?.taps} tracking tap(s) for anonymized user ${userIdHex}`,
+          );
+        }
+      } catch (error) {
+        this.deletionLogger.error(
+          `Tracking tap purge failed for user ${userIdHex} — retrying next run`,
           error instanceof Error ? error.stack : String(error),
         );
         continue;

@@ -30,6 +30,7 @@ function makeService(options?: {
   savedItems?: { gatherForUser: jest.Mock };
   campaignInbox?: { gatherForUser: jest.Mock };
   dailyCheckin?: { gatherForUser: jest.Mock };
+  trackingTaps?: { gatherForUser: jest.Mock };
 }) {
   const user = {
     _id: new Types.ObjectId(USER_ID),
@@ -300,6 +301,7 @@ function makeService(options?: {
     options?.savedItems as never,
     options?.campaignInbox as never,
     options?.dailyCheckin as never,
+    options?.trackingTaps as never,
   );
 
   return {
@@ -892,5 +894,40 @@ describe('PdpaGatherService > GoGoCash updates', () => {
 
     expect(bundle.campaignUpdates).toEqual([]);
     expect(bundle.campaignUpdatesReadState).toBeNull();
+  });
+});
+
+/**
+ * #2873 — Shop Now tap rows are keyed to the member (`tracking_taps`), so an
+ * access (PDPA s.30) or portability (s.31) request must include them. The
+ * owning module allowlists the fields (no row id or member id).
+ */
+describe('PdpaGatherService > tracking taps', () => {
+  it('gatherForUser > given tap rows > then the bundle carries them', async () => {
+    const tap = {
+      occurredAt: new Date('2026-09-26T10:00:00Z'),
+      flow: 'affiliate_tracking_link',
+      partner: 'involve',
+      offerId: 5031,
+      result: 'failure',
+      failureCode: 'OFFER_NOT_AVAILABLE',
+    };
+    const trackingTaps = {
+      gatherForUser: jest.fn().mockResolvedValue({ trackingTaps: [tap] }),
+    };
+    const { service } = makeService({ trackingTaps });
+
+    const bundle = await service.gatherForUser(USER_ID);
+
+    expect(trackingTaps.gatherForUser).toHaveBeenCalledWith(USER_ID);
+    expect(bundle.trackingTaps).toEqual([tap]);
+  });
+
+  it('gatherForUser > given the module is not wired > then an empty section, never a failed export', async () => {
+    const { service } = makeService();
+
+    const bundle = await service.gatherForUser(USER_ID);
+
+    expect(bundle.trackingTaps).toEqual([]);
   });
 });
