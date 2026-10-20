@@ -188,6 +188,143 @@ describe('settleReferralClaim', () => {
   });
 
   /*
+   * #3672 — a report that matched no account waits as `unmatched`, with no
+   * friend on it. Only an operator who names the account they found by hand
+   * can approve it, and the account is stamped on the claim with the decision.
+   */
+  describe('a report no account matched', () => {
+    const OTHER = '507f1f77bcf86cd799439033';
+    const unmatched = () => ({
+      _id: new Types.ObjectId(CLAIM_ID),
+      inviter_id: new Types.ObjectId(INVITER),
+      masked: 'friend•••',
+      status: 'unmatched',
+    });
+
+    it('given an approval naming the account found by hand > then that account gains the inviter and is stamped on the claim', async () => {
+      const d = deps(unmatched());
+
+      await expect(
+        settleReferralClaim(d, {
+          adminId: 'ops@gogocash.co',
+          approve: true,
+          claimId: CLAIM_ID,
+          friendId: CLAIMANT,
+          now: NOW,
+        }),
+      ).resolves.toEqual({ settled: true, status: 'approved' });
+
+      const [memberFilter, memberUpdate] = d.userModel.updateOne.mock.calls[0];
+      expect(memberFilter._id).toEqual(new Types.ObjectId(CLAIMANT));
+      expect(memberFilter.$or).toEqual(NO_INVITER_YET);
+      expect(memberUpdate.$set.referred_by).toBe(INVITER);
+
+      const [claimFilter, claimUpdate] = d.claimModel.updateOne.mock.calls[0];
+      expect(claimFilter).toEqual({
+        _id: new Types.ObjectId(CLAIM_ID),
+        status: 'unmatched',
+      });
+      expect(claimUpdate.$set).toMatchObject({
+        claimant_id: new Types.ObjectId(CLAIMANT),
+        decided_by: 'ops@gogocash.co',
+        status: 'approved',
+      });
+    });
+
+    it.each([
+      ['no account at all', undefined],
+      ['something that is not a User ID', 'friend@example.com'],
+      ['a twelve-character string', 'aaaaaaaaaaaa'],
+    ])(
+      'given an approval naming %s > then no_account, and nothing is written',
+      async (_label, friendId) => {
+        const d = deps(unmatched());
+
+        await expect(
+          settleReferralClaim(d, {
+            adminId: 'ops@gogocash.co',
+            approve: true,
+            claimId: CLAIM_ID,
+            friendId,
+            now: NOW,
+          }),
+        ).resolves.toEqual({ settled: false, status: 'no_account' });
+        expect(d.userModel.updateOne).not.toHaveBeenCalled();
+        expect(d.claimModel.updateOne).not.toHaveBeenCalled();
+      },
+    );
+
+    it('given a User ID that names nobody > then no_account', async () => {
+      const d = deps(unmatched(), null);
+
+      await expect(
+        settleReferralClaim(d, {
+          adminId: 'ops@gogocash.co',
+          approve: true,
+          claimId: CLAIM_ID,
+          friendId: OTHER,
+          now: NOW,
+        }),
+      ).resolves.toEqual({ settled: false, status: 'no_account' });
+      expect(d.userModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('given the inviter own User ID > then self_referral, and nothing is read or written', async () => {
+      const d = deps(unmatched());
+
+      await expect(
+        settleReferralClaim(d, {
+          adminId: 'ops@gogocash.co',
+          approve: true,
+          claimId: CLAIM_ID,
+          friendId: INVITER.toUpperCase(),
+          now: NOW,
+        }),
+      ).resolves.toEqual({ settled: false, status: 'self_referral' });
+      expect(d.userModel.findById).not.toHaveBeenCalled();
+      expect(d.userModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('given a rejection > then it is settled as rejected with no account needed', async () => {
+      const d = deps(unmatched());
+
+      await expect(
+        settleReferralClaim(d, {
+          adminId: 'ops@gogocash.co',
+          approve: false,
+          claimId: CLAIM_ID,
+          now: NOW,
+        }),
+      ).resolves.toEqual({ settled: true, status: 'rejected' });
+      expect(d.userModel.updateOne).not.toHaveBeenCalled();
+      const [, claimUpdate] = d.claimModel.updateOne.mock.calls[0];
+      expect(claimUpdate.$set.claimant_id).toBeUndefined();
+    });
+
+    /*
+     * A pending claim names the friend the inviter meant, found when it was
+     * sent. An id in the body must not move the approval to somebody else.
+     */
+    it('given a pending claim and a typed User ID > then the claim own friend is credited, not the typed one', async () => {
+      const d = deps();
+
+      await expect(
+        settleReferralClaim(d, {
+          adminId: 'ops@gogocash.co',
+          approve: true,
+          claimId: CLAIM_ID,
+          friendId: OTHER,
+          now: NOW,
+        }),
+      ).resolves.toEqual({ settled: true, status: 'approved' });
+      const [memberFilter] = d.userModel.updateOne.mock.calls[0];
+      expect(memberFilter._id).toEqual(new Types.ObjectId(CLAIMANT));
+      const [, claimUpdate] = d.claimModel.updateOne.mock.calls[0];
+      expect(claimUpdate.$set.claimant_id).toBeUndefined();
+    });
+  });
+
+  /*
    * #2819 — an operator approval is evidence (owner decision D1): a person
    * looked at the claim and agreed. It is also a third writer of
    * `referred_by`, and before this it paid the inviter cash and silently

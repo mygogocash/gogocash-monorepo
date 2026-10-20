@@ -1542,11 +1542,15 @@ export const webReferralPage = {
     },
     errorLabel: "That did not go through. Please try again.",
     /*
-     * The list below the card. Only misses reach it — a found friend was
-     * credited and moved to the invitations list — so it reads as "details
-     * worth checking again" rather than a status board.
+     * The list below the card: every report the member sent, each with its
+     * outcome (owner decision 2026-10-18, #3672). A report waits as Under
+     * review while a person checks it, then reads Account found or Not found.
+     * "Under review" is the missing-orders tab's own string, so it carries its
+     * reviewed translation rather than a second overlay entry.
      */
-    reportsTitle: "Friends we could not find",
+    reportsTitle: "Friends you reported",
+    reportsUnderReviewPill: "Under review",
+    reportsFoundPill: "Account found",
     reportsNotFoundPill: "Not found",
     reportsNoMatch: "Nothing matches that.",
   },

@@ -36,10 +36,14 @@ const TABS = [
 const REFUSALS: Record<string, string> = {
   already_referred:
     "Not approved — this friend already has an inviter. Nothing was changed.",
+  no_account:
+    "Not approved — there is no account with that User ID. Nothing was changed.",
   not_found: "That claim no longer exists.",
   not_pending: "Somebody else already settled this claim.",
   referral_cycle:
     "Not approved — this friend invited the inviter, directly or further up, so it would make a referral loop. Nothing was changed.",
+  self_referral:
+    "Not approved — that User ID is the inviter's own account. Nothing was changed.",
 };
 
 export default function ClaimQueueScreen() {
@@ -55,6 +59,7 @@ export default function ClaimQueueScreen() {
     mutationFn: (decision: ClaimDecision) =>
       decideReferralClaim(decision.claimId, {
         approve: decision.approve,
+        ...(decision.friendId ? { friend_id: decision.friendId } : {}),
         ...(decision.reason ? { reason: decision.reason } : {}),
       }),
     onError: (error) => toast.error(getApiErrorMessage(error)),

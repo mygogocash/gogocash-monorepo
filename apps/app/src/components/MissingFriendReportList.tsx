@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { ListFilterBar } from "@mobile/components/ListFilterBar";
-import { StatusPill } from "@mobile/components/StatusPill";
+import { StatusPill, type StatusPillTone } from "@mobile/components/StatusPill";
 import { getMobileEnv } from "@mobile/config/env";
 import { webReferralPage } from "@mobile/design/webDesignParity";
 import { formatDayIn } from "@mobile/i18n/dateLocale";
@@ -25,7 +25,8 @@ import { spacing } from "@mobile/theme/tokens";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 
 /**
- * What the inviter reported and we could not find (owner call 2026-09-17).
+ * Every friend the inviter reported, each with its outcome (owner decision
+ * 2026-10-18, #3672).
  *
  * OUTSIDE THE CARD, on purpose. The framed card above is the submission and
  * nothing else; this is a record of what has already been sent.
@@ -37,13 +38,32 @@ import { useThemedStyles } from "@mobile/theme/useThemedStyles";
  * against the reference's 17, gave every row its own bordered card, and grew a
  * private status tag; sharing the values is what stops that recurring.
  *
- * ONLY MISSES REACH IT. A friend who was found was credited on the spot and
- * moved to the invitations list, so nothing successful lingers here. That makes
- * this, in practice, a list of details worth re-checking.
+ * EVERY REPORT REACHES IT. A report is no longer credited on the spot: it
+ * waits as Under review while a person checks it, then reads Account found or
+ * Not found. The server answers `pending`, `approved` or `not_found`; anything
+ * else is read as still waiting, because a state this build does not know is
+ * not a decision it can show.
  *
- * IT HIDES ITSELF WHEN THERE IS NOTHING. A member who has never had a report
- * fail should not meet an empty table explaining that it is empty.
+ * IT HIDES ITSELF WHEN THERE IS NOTHING. A member who has never sent a report
+ * should not meet an empty table explaining that it is empty.
  */
+
+/** The pill for one report: its words and the meaning of its colour. */
+export function reportPill(status: string): {
+  label: string;
+  tone: StatusPillTone;
+} {
+  const copy = webReferralPage.claim;
+  if (status === "approved") {
+    return { label: copy.reportsFoundPill, tone: "success" };
+  }
+  // Nothing failed: we simply found no account, so no alarm colour.
+  if (status === "not_found") {
+    return { label: copy.reportsNotFoundPill, tone: "outline" };
+  }
+  // Blue, the tag's own "with the team" tone.
+  return { label: copy.reportsUnderReviewPill, tone: "info" };
+}
 
 export type MissingFriendReportListProps = {
   /** Injectable for tests; production talks to our own backend. */
@@ -90,32 +110,34 @@ export function MissingFriendReportList({
   return (
     <View style={styles.section}>
       <Text style={styles.heading}>{tc(webReferralPage.claim.reportsTitle)}</Text>
-      {/* Search only — the rows are all one status, so a filter would offer a
-          choice between "all" and "all". */}
+      {/* Search only: a member has a handful of reports, and the pill on each
+          row already says where it stands. */}
       <ListFilterBar
         filters={[]}
         onSearchChange={onSearchChange}
         searchValue={search}
       />
       <View style={styles.card}>
-        {shown.map((row) => (
-          <View key={`${row.masked}-${row.at ?? ""}`} style={styles.row}>
-            <View style={styles.rowCopy}>
-              <Text numberOfLines={1} style={styles.rowTitle}>
-                {row.masked}
-              </Text>
-              <Text numberOfLines={1} style={styles.rowMeta}>
-                {formatDayIn(row.at, locale) ?? ""}
-              </Text>
+        {shown.map((row, index) => {
+          const pill = reportPill(row.status);
+          return (
+            <View
+              key={`${row.masked}-${row.at ?? ""}-${index}`}
+              style={styles.row}
+            >
+              <View style={styles.rowCopy}>
+                <Text numberOfLines={1} style={styles.rowTitle}>
+                  {row.masked}
+                </Text>
+                <Text numberOfLines={1} style={styles.rowMeta}>
+                  {formatDayIn(row.at, locale) ?? ""}
+                </Text>
+              </View>
+              {/* The SHARED pill the invitations row uses. */}
+              <StatusPill label={tc(pill.label)} tone={pill.tone} />
             </View>
-            {/* The SHARED pill, in the same quiet tone the invitations row uses:
-                nothing failed, we simply found no account, so no alarm colour. */}
-            <StatusPill
-              label={tc(webReferralPage.claim.reportsNotFoundPill)}
-              tone="outline"
-            />
-          </View>
-        ))}
+          );
+        })}
         {shown.length === 0 ? (
           <View style={styles.row}>
             <Text style={styles.rowMeta}>

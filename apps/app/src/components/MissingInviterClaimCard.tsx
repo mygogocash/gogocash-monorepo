@@ -113,8 +113,8 @@ export function MissingInviterClaimCard({
       .then(() => file({ apiUrl: getMobileEnv().apiUrl, method, value }))
       .then((result) => {
         setBusy(false);
-        // Either way the list below may have changed: a miss is recorded there,
-        // and a success removes the friend from the reasons to report them.
+        // A sent report joins the list below as Under review (#3672), so pull
+        // it again whatever the answer was.
         onSent?.();
         if (result.filed) {
           setFiled(true);

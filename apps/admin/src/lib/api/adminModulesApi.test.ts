@@ -36,6 +36,8 @@ import {
   postWalletAdjust,
   putMissingOrderReject,
   putMissingOrderAssign,
+  getReferralClaims,
+  decideReferralClaim,
 } from "./adminModulesApi";
 
 describe("adminModulesApi", () => {
@@ -509,6 +511,49 @@ describe("adminModulesApi", () => {
     ]);
     expect(authProviderAvailabilityQueryKey()).not.toEqual(
       authProviderAvailabilityQueryKey("VN"),
+    );
+  });
+
+  /* #3672 — the masked detail and the evidence reach the claim queue. */
+  it("getReferralClaims__given_a_held_report__then_maps_its_masked_detail_and_evidence", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: {
+        items: [
+          {
+            id: "c1",
+            evidence: "route",
+            masked: "friend•••",
+            status: "unmatched",
+          },
+        ],
+        total: 1,
+      },
+    });
+
+    const result = await getReferralClaims({ status: "pending" });
+
+    expect(result.items[0]).toMatchObject({
+      claimantId: "",
+      evidence: "route",
+      masked: "friend•••",
+      status: "unmatched",
+    });
+  });
+
+  it("decideReferralClaim__given_a_friend_found_by_hand__then_posts_friend_id", async () => {
+    mockClient.post.mockResolvedValueOnce({
+      data: { settled: true, status: "approved" },
+    });
+
+    await expect(
+      decideReferralClaim("c1", {
+        approve: true,
+        friend_id: "507f1f77bcf86cd799439022",
+      }),
+    ).resolves.toEqual({ settled: true, status: "approved" });
+    expect(mockClient.post).toHaveBeenCalledWith(
+      "/admin/referral-claims/c1/decide",
+      { approve: true, friend_id: "507f1f77bcf86cd799439022" },
     );
   });
 });

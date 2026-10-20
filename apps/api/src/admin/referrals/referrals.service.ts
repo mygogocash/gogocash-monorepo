@@ -30,7 +30,10 @@ import {
   QuestOutbox,
   type QuestOutboxDocument,
 } from 'src/quest-task-engine/schemas/quest-outbox.schema';
-import { REFERRAL_CLAIM_STATUSES } from 'src/user/referral-claim';
+import {
+  REFERRAL_CLAIM_STATUSES,
+  REFERRAL_CLAIM_WAITING,
+} from 'src/user/referral-claim';
 import {
   settleReferralClaim,
   type ReferralClaimSettleDeps,
@@ -715,8 +718,11 @@ export class ReferralsService {
    * The missing-inviter claim queue (A3).
    *
    * Oldest first, because the alternative is that somebody waits behind newer
-   * claims forever. Pending only by default: a settled claim is audit, not
-   * work.
+   * claims forever. Waiting only by default: a settled claim is audit, not
+   * work. Waiting is `pending` AND `unmatched` (#3672): since every
+   * missing-friend report is held for a person, a report that matched no
+   * account is work too, and an operator should not need a second tab to
+   * find it. Each row says which it is.
    *
    * Both members are named because an operator cannot judge a claim without
    * them — but nothing here says what either of them earns, and nothing here
@@ -734,18 +740,22 @@ export class ReferralsService {
     )
       ? (query.status as string)
       : 'pending';
+    const filter =
+      status === 'pending'
+        ? { status: { $in: [...REFERRAL_CLAIM_WAITING] } }
+        : { status };
     const limit = Math.min(Math.max(Number(query?.limit) || 20, 1), 100);
     const page = Math.max(Number(query?.page) || 1, 1);
 
     const [rows, total] = await Promise.all([
       this.referralClaimModel
-        .find({ status })
+        .find(filter)
         .sort({ createdAt: 1 })
         .skip((page - 1) * limit)
         .limit(limit)
         .lean()
         .exec(),
-      this.referralClaimModel.countDocuments({ status }).exec(),
+      this.referralClaimModel.countDocuments(filter).exec(),
     ]);
 
     const ids = (rows as unknown as Record<string, unknown>[]).flatMap((row) =>
@@ -772,6 +782,12 @@ export class ReferralsService {
         decided_by: typeof row.decided_by === 'string' ? row.decided_by : null,
         decided_reason:
           typeof row.decided_reason === 'string' ? row.decided_reason : null,
+        /*
+         * Whether our own funnel watched this friend arrive on this inviter's
+         * invite (`route`) or there is only the inviter's word, recorded when
+         * the report was sent (#3672). Empty on rows written before that.
+         */
+        evidence: typeof row.evidence === 'string' ? row.evidence : '',
         filed_at:
           row.createdAt instanceof Date ? row.createdAt.toISOString() : null,
         id: String(row._id ?? ''),
@@ -784,6 +800,12 @@ export class ReferralsService {
          * friend-side form this replaced, which carried a code instead.
          */
         named_by: typeof row.named_by === 'string' ? row.named_by : '',
+        /*
+         * The masked detail the inviter typed (`friend•••`, `081•••5678`), the
+         * only form stored. For a report no account matched it is the one
+         * hint staff have when looking for the account by hand (#3672).
+         */
+        masked: typeof row.masked === 'string' ? row.masked : '',
         referral_code: String(row.referral_code ?? ''),
         status: String(row.status ?? ''),
       })),
@@ -806,7 +828,13 @@ export class ReferralsService {
    */
   async decideReferralClaim(
     claimId: string,
-    input: { adminId: string; approve: boolean; reason?: string | null },
+    input: {
+      adminId: string;
+      approve: boolean;
+      /** For an `unmatched` report: the account found by hand (#3672). */
+      friendId?: string | null;
+      reason?: string | null;
+    },
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
     assertInScope([REFERRAL_LIST_MARKET], access.countrySet);
@@ -828,6 +856,7 @@ export class ReferralsService {
         adminId: input.adminId,
         approve: input.approve,
         claimId,
+        friendId: input.friendId ?? null,
         now: new Date(),
         reason: input.reason ?? null,
       },

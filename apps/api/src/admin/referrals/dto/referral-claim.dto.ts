@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsBoolean,
   IsIn,
+  IsMongoId,
   IsOptional,
   IsString,
   MaxLength,
@@ -10,6 +11,11 @@ import {
 import { REFERRAL_CLAIM_STATUSES } from 'src/user/referral-claim';
 
 export class ReferralClaimQueueDto {
+  /**
+   * `pending` (the default) is the Waiting tab: every claim a person still
+   * has to decide, whether or not an account matched (`pending` and
+   * `unmatched`, #3672). Each row carries its own stored status.
+   */
   @ApiPropertyOptional({ enum: REFERRAL_CLAIM_STATUSES, default: 'pending' })
   @IsOptional()
   @IsIn(REFERRAL_CLAIM_STATUSES as unknown as string[])
@@ -46,4 +52,17 @@ export class DecideReferralClaimDto {
   @IsString()
   @MaxLength(500)
   reason?: string;
+
+  /**
+   * The friend's User ID, for approving a report no account matched when it
+   * was sent (`unmatched`, #3672): the account the operator found by hand.
+   * Ignored for a claim that already names its friend.
+   */
+  @ApiPropertyOptional({
+    description:
+      'For a report no account matched: the User ID of the friend found by hand',
+  })
+  @IsOptional()
+  @IsMongoId()
+  friend_id?: string;
 }

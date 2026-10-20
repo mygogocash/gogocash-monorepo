@@ -24,6 +24,13 @@ import type { ReferralClaim } from "@/types/adminModules";
  * inviter onto the friend's account and nothing else; settled purchases are not
  * reopened.
  *
+ * EVERY REPORT WAITS HERE (#3672). Since the owner's 2026-10-18 decision a
+ * report is no longer credited on the spot. One that matched an account names
+ * the friend; one that matched nobody (`unmatched`) shows only the masked
+ * detail the inviter typed, and approving it needs the User ID of the account
+ * staff found by hand. The API holds that account to every rule a matched
+ * report meets.
+ *
  * Oldest first, from the server, so nobody waits behind a newer claim.
  */
 
@@ -55,8 +62,13 @@ function dateOf(iso: string | null): string {
 export type ClaimDecision = {
   approve: boolean;
   claimId: string;
+  /** Only for an `unmatched` report: the account found by hand. */
+  friendId?: string;
   reason: string;
 };
+
+/** A User ID as the API accepts it: 24 hexadecimal characters. */
+const USER_ID = /^[a-f0-9]{24}$/i;
 
 function ClaimRow({
   claim,
@@ -66,7 +78,11 @@ function ClaimRow({
   onDecide: (decision: ClaimDecision) => void;
 }) {
   const [reason, setReason] = useState("");
-  const waiting = claim.status === "pending";
+  const [friendId, setFriendId] = useState("");
+  const unmatched = claim.status === "unmatched";
+  const waiting = claim.status === "pending" || unmatched;
+  const typedId = friendId.trim();
+  const canApprove = !unmatched || USER_ID.test(typedId);
 
   return (
     <div className="rounded-xl border border-gray-200 p-4 dark:border-gray-800">
@@ -78,7 +94,7 @@ function ClaimRow({
           says they invited
         </span>
         <span className="text-head-sm font-semibold text-gray-900 dark:text-white">
-          {claim.claimantName || "—"}
+          {unmatched ? "a friend" : claim.claimantName || "—"}
         </span>
         <span className="text-head-sm-desc text-gray-600 dark:text-gray-400">
           {namedByOf(claim)}
@@ -86,7 +102,20 @@ function ClaimRow({
       </div>
       <p className="text-head-sm-desc mt-1 text-gray-600 dark:text-gray-400">
         Filed {dateOf(claim.filedAt)}
+        {claim.masked ? ` · Detail given: ${claim.masked}` : ""}
       </p>
+      {unmatched ? (
+        <p className="text-head-sm-desc mt-1 text-gray-600 dark:text-gray-400">
+          No account matched this detail when it was sent. Look for the account
+          by hand, or reject it so the member reads Not found.
+        </p>
+      ) : null}
+      {claim.evidence === "route" ? (
+        <p className="text-head-sm-desc mt-1 text-gray-600 dark:text-gray-400">
+          Our invite tracking saw this friend arrive on this inviter&apos;s link
+          before they signed up.
+        </p>
+      ) : null}
 
       {waiting ? (
         <>
@@ -108,11 +137,34 @@ function ClaimRow({
             placeholder="Why, in your own words"
             value={reason}
           />
+          {unmatched ? (
+            <>
+              <label
+                className="text-head-sm-desc mt-3 block text-gray-600 dark:text-gray-400"
+                htmlFor={`claim-friend-${claim.id}`}
+              >
+                Friend&apos;s User ID (needed to approve)
+              </label>
+              <input
+                className="text-head-sm mt-1 w-full rounded-lg border border-gray-200 bg-transparent px-3 py-2 text-gray-900 dark:border-gray-800 dark:text-white"
+                id={`claim-friend-${claim.id}`}
+                onChange={(event) => setFriendId(event.target.value)}
+                placeholder="The account you found"
+                value={friendId}
+              />
+            </>
+          ) : null}
           <div className="mt-3 flex gap-2">
             <button
-              className="bg-brand-500 text-head-sm rounded-lg px-4 py-2 font-medium text-white"
+              className="bg-brand-500 text-head-sm rounded-lg px-4 py-2 font-medium text-white disabled:opacity-50"
+              disabled={!canApprove}
               onClick={() =>
-                onDecide({ approve: true, claimId: claim.id, reason })
+                onDecide({
+                  approve: true,
+                  claimId: claim.id,
+                  ...(unmatched ? { friendId: typedId } : {}),
+                  reason,
+                })
               }
               type="button"
             >

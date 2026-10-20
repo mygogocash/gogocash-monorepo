@@ -1,6 +1,7 @@
 import {
   decideReferralClaimEligibility,
   REFERRAL_CLAIM_METHODS,
+  referralReportStatus,
 } from './referral-claim';
 
 const INVITER = '6a78a0fa0b79a708a0801115';
@@ -168,5 +169,24 @@ describe('decideReferralClaimEligibility', () => {
 describe('REFERRAL_CLAIM_METHODS', () => {
   it('given the three ways to name a friend > then no time-limit refusal remains', () => {
     expect([...REFERRAL_CLAIM_METHODS]).toEqual(['email', 'phone', 'user_id']);
+  });
+});
+
+/*
+ * #3672 — the member's list has three states: Under review, Account found and
+ * Not found. A rejection reads as Not found, and anything undecided or unknown
+ * reads as Under review.
+ */
+describe('referralReportStatus', () => {
+  it.each([
+    ['pending', 'pending'],
+    ['unmatched', 'pending'],
+    ['approved', 'approved'],
+    ['rejected', 'not_found'],
+    ['not_found', 'not_found'],
+    ['something new', 'pending'],
+    [undefined, 'pending'],
+  ])('given a stored %p > then the member reads %p', (stored, shown) => {
+    expect(referralReportStatus(stored)).toBe(shown);
   });
 });

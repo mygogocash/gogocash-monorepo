@@ -37,6 +37,13 @@ import {
  * NO LOOPS (#2608). An approval whose inviter was themselves invited by the
  * friend, directly or further up, is refused as `referral_cycle` and the claim
  * keeps waiting, like `already_referred`, for the operator to reject.
+ *
+ * A REPORT THAT MATCHED NOBODY (#3672) waits as `unmatched`, with no friend on
+ * it. The operator approves it only by naming the account they found by hand
+ * (`friendId`), and that account then meets every rule above: it must exist
+ * (`no_account`), must not be the inviter (`self_referral`), must have no
+ * inviter yet, and must not close a loop. The account is stamped on the claim
+ * with the approval, so the trail says who was credited.
  */
 
 export type ReferralClaimSettlement =
@@ -44,7 +51,12 @@ export type ReferralClaimSettlement =
   | {
       settled: false;
       status:
-        'already_referred' | 'not_found' | 'not_pending' | 'referral_cycle';
+        | 'already_referred'
+        | 'no_account'
+        | 'not_found'
+        | 'not_pending'
+        | 'referral_cycle'
+        | 'self_referral';
     };
 
 export interface ReferralClaimSettleDeps {
@@ -82,9 +94,18 @@ export interface ReferralClaimSettleInput {
   adminId: string;
   approve: boolean;
   claimId: string;
+  /**
+   * The friend's account, found by hand, for a report no account matched
+   * (`unmatched`, #3672). Read only for that status: a `pending` claim already
+   * names the friend the inviter meant, and an operator approves that person,
+   * not somebody else.
+   */
+  friendId?: string | null;
   now: Date;
   reason?: string | null;
 }
+
+const ACCOUNT_ID = /^[a-f0-9]{24}$/i;
 
 /**
  * The three shapes an unreferred member can be stored as.
@@ -304,19 +325,37 @@ export async function settleReferralClaim(
     .lean()
     .exec();
   if (!claim) return { settled: false, status: 'not_found' };
-  if (claim.status !== 'pending') {
+  const waitingAs = claim.status;
+  if (waitingAs !== 'pending' && waitingAs !== 'unmatched') {
     return { settled: false, status: 'not_pending' };
   }
 
-  const claimantId = claim.claimant_id as Types.ObjectId;
+  let claimantId = claim.claimant_id as Types.ObjectId;
   const inviterId = String(claim.inviter_id ?? '');
 
   if (input.approve) {
+    if (waitingAs === 'unmatched') {
+      const named =
+        typeof input.friendId === 'string' ? input.friendId.trim() : '';
+      if (!ACCOUNT_ID.test(named)) {
+        return { settled: false, status: 'no_account' };
+      }
+      claimantId = new Types.ObjectId(named);
+      if (claimantId.toHexString() === inviterId.toLowerCase()) {
+        return { settled: false, status: 'self_referral' };
+      }
+    }
+
     const claimant = await deps.userModel
       .findById(claimantId)
       .select('referred_by')
       .lean()
       .exec();
+    // A pending claim's friend was found when it was sent; an id typed by
+    // hand has to be shown to be somebody before anything is written.
+    if (waitingAs === 'unmatched' && !claimant) {
+      return { settled: false, status: 'no_account' };
+    }
 
     const existing =
       typeof claimant?.referred_by === 'string'
@@ -358,9 +397,13 @@ export async function settleReferralClaim(
 
   const status = input.approve ? 'approved' : 'rejected';
   await deps.claimModel.updateOne(
-    { _id: claim._id, status: 'pending' },
+    { _id: claim._id, status: waitingAs },
     {
       $set: {
+        // The account found by hand, so the trail names who was credited.
+        ...(input.approve && waitingAs === 'unmatched'
+          ? { claimant_id: claimantId }
+          : {}),
         decided_at: input.now,
         decided_by: input.adminId,
         ...(input.reason ? { decided_reason: input.reason } : {}),
@@ -410,7 +453,11 @@ export interface CreditReferralClaimInput {
 }
 
 /**
- * Crediting an inviter the moment their friend is found (owner call 2026-09-17).
+ * Crediting an inviter at once, with no person in between.
+ *
+ * Today that is the friend's own "Who invited you?" answer. The inviter's
+ * missing-friend report used it from 2026-09-17 until #3672, and now waits
+ * for an operator instead (`settleReferralClaim`).
  *
  * The same write the operator queue performs, on the filing path instead of
  * behind a person. It lives beside `settleReferralClaim` rather than inside the

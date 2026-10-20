@@ -20,6 +20,10 @@ import { REFERRAL_CHAIN_WALK_LIMIT } from './referral-chain';
 /**
  * #2608 — the inviter's "report a missing friend" must not record a loop.
  *
+ * Since #3672 a report no longer credits anybody on its own: it waits for an
+ * operator. The loop refusals below are still answered at once, when the
+ * report is sent, and again at approval.
+ *
  * Member A, invited by B, reports B as a friend A invited. B has no inviter of
  * their own, so every rule the report had said yes: B is findable, B has no
  * inviter, and B is not A. Recording it would make A and B each the other's
@@ -227,15 +231,21 @@ describe('UserService reporting a missing friend: referral loops (#2608)', () =>
     expect(hasLoop()).toBe(false);
   });
 
-  it('given an ordinary chain above the reporter > then the friend is credited as before', async () => {
+  /*
+   * #3672: a report that passes every rule now waits for an operator instead
+   * of crediting on the spot. The loop guard runs again at approval, in
+   * settleReferralClaim (user-referral-claim-review.spec.ts).
+   */
+  it('given an ordinary chain above the reporter > then the report waits for a person', async () => {
     users.get(A)!.referred_by = C;
 
     await expect(report(A, B)).resolves.toEqual({ filed: true });
 
-    expect(inviterOf(B)).toBe(A);
-    expect(outboxUpdateOne).toHaveBeenCalledTimes(1);
+    expect(inviterWrites()).toEqual([]);
+    expect(inviterOf(B)).toBe('');
+    expect(outboxUpdateOne).not.toHaveBeenCalled();
     expect(claimCreate).toHaveBeenCalledWith(
-      expect.objectContaining({ decided_by: 'auto', status: 'approved' }),
+      expect.objectContaining({ status: 'pending' }),
     );
     expect(hasLoop()).toBe(false);
   });
@@ -256,35 +266,33 @@ describe('UserService reporting a missing friend: referral loops (#2608)', () =>
   });
 
   /*
-   * The race. A reports B while B reports A, and both chain reads happen
-   * before either write: each sees a clear chain. They must not both stand.
+   * The race. A reports B while B reports A. Since #3672 neither report
+   * writes an inviter: both wait, so no loop can stand from filing alone.
+   * Whichever an operator approves second meets the loop guard in
+   * settleReferralClaim, which re-walks the chain after its own write
+   * (referral-claim-settle.spec.ts covers that race).
    */
-  it('given two opposite reports at the same moment > then they cannot both succeed', async () => {
+  it('given two opposite reports at the same moment > then both wait and nobody is credited', async () => {
     holdWrites = 2;
 
     const results = await Promise.all([report(A, B), report(B, A)]);
 
-    expect(results.filter((r) => r.filed).length).toBeLessThanOrEqual(1);
+    expect(results).toEqual([{ filed: true }, { filed: true }]);
+    expect(inviterWrites()).toEqual([]);
     expect(hasLoop()).toBe(false);
-    for (const result of results) {
-      if (!result.filed) {
-        expect(result).toEqual({ filed: false, reason: 'referral_cycle' });
-      }
-    }
-    // Whatever was refused queued nothing and recorded nothing.
-    const filed = results.filter((r) => r.filed).length;
-    expect(outboxUpdateOne).toHaveBeenCalledTimes(filed);
-    expect(claimCreate).toHaveBeenCalledTimes(filed);
+    expect(outboxUpdateOne).not.toHaveBeenCalled();
+    expect(claimCreate).toHaveBeenCalledTimes(2);
   });
 
-  it('given the reports arrive one after the other > then the first stands and the second is refused', async () => {
-    await expect(report(A, B)).resolves.toEqual({ filed: true });
-    // B now has an inviter (A), and naming A would close the loop.
+  it('given B already has A as inviter > then B naming A is refused at once', async () => {
+    users.get(B)!.referred_by = A;
+
     await expect(report(B, A)).resolves.toEqual({
       filed: false,
       reason: 'referral_cycle',
     });
     expect(inviterOf(B)).toBe(A);
     expect(inviterOf(A)).toBe('');
+    expect(claimCreate).not.toHaveBeenCalled();
   });
 });

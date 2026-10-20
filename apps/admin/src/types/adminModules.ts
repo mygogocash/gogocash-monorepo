@@ -430,8 +430,16 @@ export interface ReferralClaim {
   inviterName: string;
   /** Which detail the inviter gave: email, phone, or user_id. */
   namedBy: string;
+  /** That detail, masked (`friend•••`): the only form stored (#3672). */
+  masked: string;
+  /** `route` when our invite tracking saw the friend arrive on this invite. */
+  evidence: string;
   /** Only on rows filed through the friend-side form this replaced. */
   referralCode: string;
+  /**
+   * `pending` (an account matched) or `unmatched` (none did, #3672) while it
+   * waits; `approved` or `rejected` once settled.
+   */
   status: string;
   filedAt: string | null;
   decidedAt: string | null;

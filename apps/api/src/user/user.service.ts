@@ -20,8 +20,10 @@ import { ReferralClaim } from './schemas/referral-claim.schema';
 import {
   decideReferralClaimEligibility,
   REFERRAL_CLAIM_METHODS,
+  referralReportStatus,
   type ReferralClaimMethod,
   type ReferralClaimRefusal,
+  type ReferralReportStatus,
 } from './referral-claim';
 import {
   maskReferralClaimValue,
@@ -746,20 +748,27 @@ export class UserService {
 
     if (decision.ok !== true) {
       /*
-       * Only a MISS is recorded. The other refusals are answers, not reports:
-       * "that is you", "they already have an inviter" and "they invited you"
-       * are settled the moment they are read, and a row for any of them would
-       * be a list of things the member cannot act on.
+       * A MISS WAITS TOO (#3672). The owner's drawing shows every send as
+       * Under review, so a detail that matched nobody is held as `unmatched`
+       * for staff to look for by hand, instead of being answered Not found at
+       * once. Only the masked form is kept, as before.
+       *
+       * The other refusals are answers, not reports: "that is you", "they
+       * already have an inviter", "they invited you" and "somebody already
+       * asked" are settled the moment they are read, and a row for any of them
+       * would be a list of things the member cannot act on.
+       *
+       * The write is not swallowed: answering "sent" for a report we did not
+       * keep would be a promise nobody can see broken.
        */
       if (decision.reason === 'not_found' && masked) {
-        await this.referralClaimModel
-          .create({
-            inviter_id: new Types.ObjectId(inviterId),
-            masked,
-            named_by: method,
-            status: 'not_found',
-          })
-          .catch(() => null);
+        await this.referralClaimModel.create({
+          inviter_id: new Types.ObjectId(inviterId),
+          masked,
+          named_by: method,
+          status: 'unmatched',
+        });
+        return { filed: true };
       }
       return { filed: false, reason: decision.reason };
     }
@@ -767,46 +776,44 @@ export class UserService {
     const friendId = new Types.ObjectId((friend as { id: string }).id);
 
     /*
-     * APPROVED ON THE SPOT (owner call 2026-09-17). Finding the account is the
-     * check, so the credit happens here rather than in an operator's queue.
-     * The write itself lives beside the settle path — one readable place for
-     * every change to who earns from whom.
-     */
-    /*
      * Ask our own funnel before writing this down as somebody's word.
      *
      * An inviter naming a friend is the only attribution nobody vouches for —
-     * the friend is never asked. The owner chose to credit it anyway AND to
-     * record which ones were proven, so abuse would be visible rather than
-     * invisible. This is the only moment that difference can be established:
+     * the friend is never asked. Whether our funnel watched this friend arrive
+     * on this inviter's invite is the most useful thing an operator can know
+     * about the report, and this is the only moment it can be established:
      * afterwards the row looks identical either way.
      *
-     * A failed lookup answers `inviter_reported`, never an error. The evidence
-     * label is a note on an audit row; it must not be able to stop a credit
-     * the rules already allowed.
+     * A failed lookup answers `inviter_reported`, never an error. The label is
+     * a note for the operator; it must not be able to stop a report.
      */
     const evidence = await this.routeEvidenceFor(friendId, inviterId);
 
     /*
-     * Join points only for `route` (owner decision D1, #2819): the inviter's
-     * word alone still credits the friend for cash, and earns no quest rank.
-     * The gate lives in creditReferralClaimNow, beside the credit it follows.
+     * HELD, NOT CREDITED (owner decision 2026-10-18, #3672). Until then a
+     * found friend was credited here on the inviter's word alone. Now the
+     * report waits as `pending` and only an operator's approval writes the
+     * inviter, through `settleReferralClaim`, which refuses an inviter already
+     * recorded and a loop as they stand at approval time.
+     *
+     * The one-open-claim index is the real guard against two inviters naming
+     * one friend at the same moment: the second insert is refused by the
+     * database, and answered the way the check above would have answered it.
      */
-    const credit = await creditReferralClaimNow(
-      this.referralClaimDeps(this.referralClaimModel),
-      {
+    try {
+      await this.referralClaimModel.create({
+        claimant_id: friendId,
         evidence,
-        friendId,
-        inviterId,
+        inviter_id: new Types.ObjectId(inviterId),
         masked,
-        namedBy: method,
-        now: new Date(),
-      },
-    );
-    // `referral_cycle` here is a loop that appeared beside this write — the
-    // opposite report landing at the same moment — and was taken back.
-    if (credit.credited !== true) {
-      return { filed: false, reason: credit.reason };
+        named_by: method,
+        status: 'pending',
+      });
+    } catch (error) {
+      if ((error as { code?: unknown } | null)?.code === 11000) {
+        return { filed: false, reason: 'already_pending' };
+      }
+      throw error;
     }
 
     return { filed: true };
@@ -1066,17 +1073,24 @@ export class UserService {
   }
 
   /**
-   * The reports THIS member filed that are still worth showing them.
+   * Every missing-friend report THIS member sent, newest first, each with its
+   * outcome (owner decision 2026-10-18, #3672): `pending` (Under review),
+   * `approved` (Account found) or `not_found` (Not found). See
+   * `referralReportStatus` for how stored states map onto those three.
    *
-   * Only the misses. A found friend was credited on the spot and now appears in
-   * the ordinary invitations list, so leaving a second copy here would be the
-   * same person in two places saying two different things (owner call
-   * 2026-09-17: found ones move to คำเชิญ and leave this page).
+   * Only the member's own REPORTS: a row naming them as the inviter is theirs
+   * only when they typed a detail (`named_by`). The friend's own "Who invited
+   * you?" answer and the nightly matcher also leave rows naming an inviter,
+   * and those are not reports anybody sent from this page.
    *
    * Returns the MASKED detail, which is the only form we stored.
    */
   async listReferralReports(input: { userId?: string | null }): Promise<{
-    reports: { at: string | null; masked: string; status: string }[];
+    reports: {
+      at: string | null;
+      masked: string;
+      status: ReferralReportStatus;
+    }[];
   }> {
     const userId = typeof input.userId === 'string' ? input.userId.trim() : '';
     if (!this.referralClaimModel || !userId || !isValidObjectId(userId)) {
@@ -1084,7 +1098,10 @@ export class UserService {
     }
 
     const rows = await this.referralClaimModel
-      .find({ inviter_id: new Types.ObjectId(userId), status: 'not_found' })
+      .find({
+        inviter_id: new Types.ObjectId(userId),
+        named_by: { $in: [...REFERRAL_CLAIM_METHODS] },
+      })
       .sort({ createdAt: -1 })
       .limit(50)
       .select('createdAt masked status')
@@ -1096,7 +1113,7 @@ export class UserService {
       reports: (rows as unknown as Record<string, unknown>[]).map((row) => ({
         at: row.createdAt instanceof Date ? row.createdAt.toISOString() : null,
         masked: typeof row.masked === 'string' ? row.masked : '',
-        status: String(row.status ?? ''),
+        status: referralReportStatus(row.status),
       })),
     };
   }

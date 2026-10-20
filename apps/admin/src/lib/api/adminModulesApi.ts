@@ -785,6 +785,8 @@ export async function getReferralClaims(params: {
       decided_at?: string | null;
       decided_by?: string | null;
       decided_reason?: string | null;
+      evidence?: string | null;
+      masked?: string | null;
       named_by?: string | null;
     }[];
     total?: number;
@@ -798,6 +800,8 @@ export async function getReferralClaims(params: {
       inviterId: row?.inviter_id ?? "",
       inviterName: row?.inviter_name ?? "",
       namedBy: row?.named_by ?? "",
+      masked: row?.masked ?? "",
+      evidence: row?.evidence ?? "",
       referralCode: row?.referral_code ?? "",
       status: row?.status ?? "",
       filedAt: row?.filed_at ?? null,
@@ -817,7 +821,8 @@ export async function getReferralClaims(params: {
  */
 export async function decideReferralClaim(
   claimId: string,
-  body: { approve: boolean; reason?: string },
+  /** `friend_id`: for a report no account matched, the account found by hand. */
+  body: { approve: boolean; friend_id?: string; reason?: string },
 ): Promise<{ settled: boolean; status: string }> {
   const { data } = await client.post<{ settled?: boolean; status?: string }>(
     `/admin/referral-claims/${encodeURIComponent(claimId)}/decide`,

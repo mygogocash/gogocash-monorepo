@@ -202,6 +202,7 @@ export class ReferralsController {
       {
         adminId: typeof operator?.sub === 'string' ? operator.sub : '',
         approve: body?.approve === true,
+        friendId: body?.friend_id ?? null,
         reason: body?.reason ?? null,
       },
       await this.resolveAccess(req),

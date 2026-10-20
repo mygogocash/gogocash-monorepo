@@ -142,7 +142,13 @@ describe('UserService referral join points (#2819)', () => {
         value: FRIEND_HEX,
       });
 
-    it('given our funnel saw the friend arrive on this invite > then the join points are queued after the credit', async () => {
+    /*
+     * #3672: the report waits for an operator, so nothing is credited or
+     * queued when it is sent. The evidence is still recorded on the waiting
+     * row, because this is the only moment it can be established; the join
+     * points follow an approval, in settleReferralClaim.
+     */
+    it('given our funnel saw the friend arrive on this invite > then the waiting report says so, and nothing is credited or queued yet', async () => {
       visits = [
         {
           converted_at: new Date('2026-09-20T10:00:05.000Z'),
@@ -153,42 +159,22 @@ describe('UserService referral join points (#2819)', () => {
 
       await expect(report()).resolves.toEqual({ filed: true });
 
-      expect(outboxUpdateOne).toHaveBeenCalledWith(
-        {
-          source_type: 'account_registration',
-          source_event_id: REPAIRED_EVENT,
-        },
-        {
-          $setOnInsert: expect.objectContaining({
-            event_type: 'attribution_repaired',
-            payload: {
-              user_id: FRIEND_HEX,
-              referrer_id: INVITER_HEX,
-              base_referral_reconciliation_required: true,
-            },
-          }),
-        },
-        { upsert: true },
-      );
       expect(claimModel.create).toHaveBeenCalledWith(
-        expect.objectContaining({ evidence: 'route' }),
+        expect.objectContaining({ evidence: 'route', status: 'pending' }),
       );
-      expect(order).toEqual(['credit', 'queue', 'record']);
+      expect(outboxUpdateOne).not.toHaveBeenCalled();
+      expect(order).toEqual(['record']);
     });
 
-    /*
-     * D1. The friend is never asked, so this credit pays cash exactly as
-     * before — and earns no leaderboard points.
-     */
-    it('given only the inviter word > then the friend is credited but nothing is queued', async () => {
+    it('given only the inviter word > then the waiting report says so, and nobody is credited', async () => {
       await expect(report()).resolves.toEqual({ filed: true });
 
-      expect(userModel.updateOne).toHaveBeenCalledWith(
-        expect.objectContaining({ _id: FRIEND }),
-        { $set: { referred_by: INVITER_HEX } },
-      );
+      expect(userModel.updateOne).not.toHaveBeenCalled();
       expect(claimModel.create).toHaveBeenCalledWith(
-        expect.objectContaining({ evidence: 'inviter_reported' }),
+        expect.objectContaining({
+          evidence: 'inviter_reported',
+          status: 'pending',
+        }),
       );
       expect(outboxUpdateOne).not.toHaveBeenCalled();
     });
@@ -259,7 +245,8 @@ describe('UserService referral join points (#2819)', () => {
       expect(claimModel.create).toHaveBeenCalledWith(
         expect.objectContaining({ evidence: 'route' }),
       );
-      expect(queuedEventIds()).toEqual([REPAIRED_EVENT]);
+      // Queued only once an operator approves it (#3672).
+      expect(queuedEventIds()).toEqual([]);
     });
   });
 

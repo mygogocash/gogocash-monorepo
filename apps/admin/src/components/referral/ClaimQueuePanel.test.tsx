@@ -14,10 +14,12 @@ function claim(extra: Partial<ReferralClaim> = {}): ReferralClaim {
     decidedAt: null,
     decidedBy: null,
     decidedReason: null,
+    evidence: "inviter_reported",
     filedAt: "2026-09-14T02:00:00.000Z",
     id: "507f1f77bcf86cd799439044",
     inviterId: "507f1f77bcf86cd799439011",
     inviterName: "Nattaporn S.",
+    masked: "kittip•••",
     namedBy: "email",
     referralCode: "",
     status: "pending",
@@ -122,5 +124,84 @@ describe("ClaimQueuePanel", () => {
     expect(screen.getByText(/ops@gogocash.co/)).toBeTruthy();
     expect(screen.getByText("No evidence of an invitation.")).toBeTruthy();
     expect(screen.queryByText("Approve")).toBeNull();
+  });
+
+  /* The detail the inviter typed, masked, is what staff judge it by. */
+  it("given a waiting claim > then it shows the masked detail the inviter typed", () => {
+    render(<ClaimQueuePanel claims={[claim()]} onDecide={vi.fn()} />);
+
+    expect(screen.getByText(/kittip•••/)).toBeTruthy();
+  });
+
+  it("given our invite tracking saw the friend arrive > then the row says so", () => {
+    render(
+      <ClaimQueuePanel
+        claims={[claim({ evidence: "route" })]}
+        onDecide={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText(/saw this friend arrive/i)).toBeTruthy();
+  });
+
+  /*
+   * #3672 — a report that matched no account waits too. There is no friend on
+   * it, so approving needs the User ID of the account staff found by hand.
+   */
+  describe("a report no account matched", () => {
+    const unmatched = () =>
+      claim({
+        claimantId: "",
+        claimantName: "",
+        masked: "friend•••",
+        status: "unmatched",
+      });
+
+    it("given one > then it says no account matched and shows the detail to search for", () => {
+      render(<ClaimQueuePanel claims={[unmatched()]} onDecide={vi.fn()} />);
+
+      expect(screen.getByText(/no account matched/i)).toBeTruthy();
+      expect(screen.getByText(/friend•••/)).toBeTruthy();
+    });
+
+    it("given no User ID typed > then approve stays off", () => {
+      const onDecide = vi.fn();
+      render(<ClaimQueuePanel claims={[unmatched()]} onDecide={onDecide} />);
+
+      const approve = screen.getByRole("button", { name: "Approve" });
+      expect((approve as HTMLButtonElement).disabled).toBe(true);
+      fireEvent.click(approve);
+      expect(onDecide).not.toHaveBeenCalled();
+    });
+
+    it("given the friend's User ID typed > then approve sends it", () => {
+      const onDecide = vi.fn();
+      render(<ClaimQueuePanel claims={[unmatched()]} onDecide={onDecide} />);
+
+      fireEvent.change(screen.getByLabelText(/Friend's User ID/i), {
+        target: { value: " 507f1f77bcf86cd799439022 " },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+
+      expect(onDecide).toHaveBeenCalledWith({
+        approve: true,
+        claimId: "507f1f77bcf86cd799439044",
+        friendId: "507f1f77bcf86cd799439022",
+        reason: "",
+      });
+    });
+
+    it("given reject is pressed > then it needs no User ID", () => {
+      const onDecide = vi.fn();
+      render(<ClaimQueuePanel claims={[unmatched()]} onDecide={onDecide} />);
+
+      fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+
+      expect(onDecide).toHaveBeenCalledWith({
+        approve: false,
+        claimId: "507f1f77bcf86cd799439044",
+        reason: "",
+      });
+    });
   });
 });

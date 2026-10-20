@@ -45,8 +45,10 @@ export class ReferralClaim {
    * Named `claimant_id` because it is the account being claimed, and because
    * `settleReferralClaim` and the one-open-claim index both already key on it.
    *
-   * ABSENT on a `not_found` row, which is the whole point of that status: the
-   * inviter named somebody we could not match, so there is no account to hold.
+   * ABSENT on a `not_found` or `unmatched` row, which is the whole point of
+   * those statuses: the inviter named somebody we could not match, so there is
+   * no account to hold. An operator who finds the account by hand writes it
+   * here when they approve an `unmatched` row (#3672).
    */
   @Prop({ type: Types.ObjectId, ref: 'User', required: false })
   claimant_id?: Types.ObjectId;
@@ -158,3 +160,11 @@ ReferralClaimSchema.index({ status: 1, createdAt: 1 });
  * connect after deploy is small.
  */
 ReferralClaimSchema.index({ claimant_id: 1, status: 1 });
+
+/*
+ * One inviter's own reports, newest first (#3672): the Missing friend page now
+ * lists every report a member sent, not only the misses, so the read is keyed
+ * on the inviter alone. Reaches production through autoIndex like the one
+ * above; the collection is small.
+ */
+ReferralClaimSchema.index({ inviter_id: 1, createdAt: -1 });

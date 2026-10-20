@@ -1,12 +1,11 @@
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 
 /**
- * The missing-friend reports this member has sent that are still worth showing.
+ * Every missing-friend report this member has sent, newest first.
  *
- * ONLY THE ONES WE COULD NOT MATCH. A friend who was found was credited on the
- * spot and now sits in the ordinary invitations list, so a second row here
- * would be the same person in two places saying two different things (owner
- * call 2026-09-17).
+ * EACH WITH ITS OUTCOME (owner decision 2026-10-18, #3672): `pending` while a
+ * person checks it, then `approved` or `not_found`. A report is no longer
+ * credited on the spot.
  *
  * `masked` is the only form of the detail that exists — `friend•••`,
  * `081•••5678`. The typed value is never stored, so it cannot be read back

@@ -24,16 +24,18 @@
  * had worked. Purchases already settled are not reopened: money that has been
  * paid out is not recalculated here or anywhere else.
  *
- * APPROVAL IS AUTOMATIC once the account is found (owner call 2026-09-17).
- * Finding the account IS the check: the details came from the friend, and an
- * account that already has an inviter is refused by the rules below rather than
- * overwritten. The admin queue stays wired for the rows that predate this and
- * for a future route that needs a person, but nothing new waits in it.
+ * EVERY REPORT WAITS FOR A PERSON (owner decision 2026-10-18, #3672). From
+ * 2026-09-17 a found account was credited on the spot, on the inviter's word
+ * alone: somebody who knew a member's email could name them and take a share
+ * of their cashback, and the friend was never asked. Now a report that passes
+ * the rules below is held as `pending` and settled in the admin queue, and a
+ * report that matched nobody is held as `unmatched` so staff can look for the
+ * account by hand. Only an operator's approval writes the inviter, through
+ * `settleReferralClaim`. Reports credited before the change stay credited.
  *
- * The owner was told, twice, what that costs: somebody who knows a member's
- * email can name them and take a share of their cashback, and the friend is
- * never asked. They chose it knowingly, and this comment is here so the next
- * person to read the rules does not have to rediscover the trade.
+ * The rules below still answer at once: a refusal that is settled the moment
+ * it is read (your own details, an inviter already recorded, a loop, a
+ * request already waiting) is an answer, not something to check.
  *
  * NO TIME LIMIT (owner call 2026-09-17). The friend-side form had a 30-day
  * window from sign-up, which worked while the friend filed it at the moment
@@ -47,13 +49,43 @@ export const REFERRAL_CLAIM_STATUSES = [
   'approved',
   'rejected',
   /*
-   * Nobody was found. Stored rather than discarded so the inviter's own list
-   * can show which details did not work — the one reason a row exists for an
-   * attempt that credited nobody. Never reaches the admin queue: there is
-   * nothing for an operator to decide about an account that does not exist.
+   * Nobody was found, answered at once. Written by builds before #3672 and
+   * kept so the inviter's own list still shows which details did not work.
+   * Nothing new is written with it: a miss now waits as `unmatched`.
    */
   'not_found',
+  /*
+   * Held for a person with NO ACCOUNT ATTACHED (#3672): the typed detail
+   * matched nobody when it was sent. A separate status rather than `pending`
+   * because the one-open-claim index is a unique index over pending rows keyed
+   * on the friend, and every row without a friend would share its null key.
+   * An operator approves it only by naming the account they found by hand.
+   */
+  'unmatched',
 ] as const;
+
+/** The stored states a person still has to decide (#3672). */
+export const REFERRAL_CLAIM_WAITING = ['pending', 'unmatched'] as const;
+
+/**
+ * The three states the member's own list shows (#3672): Under review
+ * (กำลังตรวจสอบ), Account found (พบบัญชีแล้ว) and Not found (ไม่พบบัญชี).
+ */
+export type ReferralReportStatus = 'pending' | 'approved' | 'not_found';
+
+/**
+ * What the member reads for a stored claim status.
+ *
+ * A rejection reads as Not found: the owner's drawing has three states and no
+ * fourth for "a person said no", and the app shows anything it does not know
+ * as Under review, which a decided report is not. Anything not yet decided,
+ * or not recognised, reads as Under review.
+ */
+export function referralReportStatus(stored: unknown): ReferralReportStatus {
+  if (stored === 'approved') return 'approved';
+  if (stored === 'rejected' || stored === 'not_found') return 'not_found';
+  return 'pending';
+}
 
 /**
  * How the inviter named their friend.
