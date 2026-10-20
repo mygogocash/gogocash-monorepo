@@ -291,6 +291,14 @@ const mobileExpoConfig = ({ config }) => ({
   // receive this JS — they have no Apple module to call, so the button would
   // render and then fault. runtimeVersion follows appVersion, which is what
   // keeps that from happening.
+  // 1.0.11: Expo SDK 58 stable (58.0.0-preview.3 -> ~58.0.7), React Native
+  // 0.88.0-rc.0 -> rc.4 and Sentry 7.11 -> 8.28, with the matching expo-*
+  // native module bumps. iOS gains the native LINE Login and Facebook Limited
+  // Login config plugins (withLineIosLogin, withFacebookIosDeferredInit,
+  // withFacebookIosLogin) plus withFirebaseConfigureIos and
+  // withRecaptchaEnterpriseIos. A 1.0.10 binary has none of these, so this JS
+  // must never OTA onto it; the JS also probes for the LINE and Meta SDKs and
+  // keeps those buttons hidden on binaries up to 1.0.10.
   // 1.0.10: adds the local play-integrity Android module (Kotlin, plus
   // com.google.android.play:integrity 1.6.0). JS from this tree calls its
   // requestToken/showDialog; a 1.0.9 binary has no such module, so this JS
@@ -344,7 +352,7 @@ const mobileExpoConfig = ({ config }) => ({
   // ASC already has 1.0.2 Prepare for Submission; 0.9.0 (26) was rejected
   // (Apple 90062 / 90186). runtimeVersion follows appVersion, so this also
   // isolates OTA from 0.9.0 binaries.
-  version: "1.0.10",
+  version: "1.0.11",
   // OTA: native builds with the same app version receive eas update bundles.
   // `production-gogopass` is the exact exception: native release only until
   // its dedicated channel has guarded branch + RevenueCat environment tooling.
