@@ -319,9 +319,8 @@ export class CompareService {
     const countryClause = countryEligibilityClause(country);
     const rows = await this.offerModel
       .find({
-        disabled: { $ne: true },
-        status: { $nin: ['pending_review', 'rejected'] },
-        partner_availability: { $ne: 'unavailable' },
+        // The shared liveness rule, cashback guard (#2874) included.
+        ...ACTIVE_OFFER_FILTER,
         // Both the eligibility clause and the brand-token match are `$or`s
         // (#2186), so they have to live in an `$and`. Spreading the country
         // clause beside a sibling `$or` key drops one of them outright — here

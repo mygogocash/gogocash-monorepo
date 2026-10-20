@@ -399,6 +399,36 @@ describe('OfferService', () => {
       expect(filter.partner_availability).toEqual({ $ne: 'unavailable' });
     });
 
+    it('findAll > given a public call > then a programme the partner forbids cashback on is filtered out (#2874)', async () => {
+      await service.findAll(1, 10, '', '');
+
+      expect(offerModel.find.mock.calls[0][0].cashback_allowed).toEqual({
+        $ne: false,
+      });
+    });
+
+    it('findAll > given an admin call > then a programme with cashback_allowed false stays visible to admins', async () => {
+      await service.findAll(1, 10, '', '', undefined, true);
+
+      expect(offerModel.find.mock.calls[0][0]).not.toHaveProperty(
+        'cashback_allowed',
+      );
+    });
+
+    it('findAllExtra > given the extra-store list > then it applies the same customer rule, cashback guard included (#2874)', async () => {
+      offerModel.find.mockReturnValue(makeQuery([]));
+
+      await service.findAllExtra();
+
+      expect(offerModel.find.mock.calls[0][0]).toEqual({
+        disabled: { $ne: true },
+        status: { $nin: ['pending_review', 'rejected'] },
+        partner_availability: { $ne: 'unavailable' },
+        cashback_allowed: { $ne: false },
+        extra_store: true,
+      });
+    });
+
     it('findAll > projects linked Brand R2 presentation without changing the Offer tracking contract', async () => {
       offerModel.find.mockReturnValue(
         makeQuery([
@@ -1327,6 +1357,7 @@ describe('OfferService', () => {
         disabled: { $ne: true },
         status: { $nin: ['pending_review', 'rejected'] },
         partner_availability: { $ne: 'unavailable' },
+        cashback_allowed: { $ne: false },
         source: { $ne: 'manual' },
         offer_id: { $type: 'number', $gt: 0 },
         merchant_id: { $type: 'number', $gt: 0 },
@@ -2379,6 +2410,7 @@ describe('OfferService', () => {
         disabled: { $ne: true },
         status: { $nin: ['pending_review', 'rejected'] },
         partner_availability: { $ne: 'unavailable' },
+        cashback_allowed: { $ne: false },
       });
       expect(result).toEqual([
         expect.objectContaining({
@@ -2451,6 +2483,7 @@ describe('OfferService', () => {
         disabled: { $ne: true },
         status: { $nin: ['pending_review', 'rejected'] },
         partner_availability: { $ne: 'unavailable' },
+        cashback_allowed: { $ne: false },
       });
     });
 
@@ -2528,6 +2561,7 @@ describe('OfferService', () => {
         disabled: { $ne: true },
         status: { $nin: ['pending_review', 'rejected'] },
         partner_availability: { $ne: 'unavailable' },
+        cashback_allowed: { $ne: false },
       });
       expect(result).toEqual([
         expect.objectContaining({
@@ -3174,6 +3208,7 @@ describe('OfferService', () => {
         disabled: { $ne: true },
         status: { $nin: ['pending_review', 'rejected'] },
         partner_availability: { $ne: 'unavailable' },
+        cashback_allowed: { $ne: false },
       });
       const expected = [
         {

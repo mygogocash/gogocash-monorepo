@@ -140,6 +140,9 @@ const ACTIVE_OFFER_MATCH_EXPR = {
     { $ne: ['$disabled', true] },
     { $not: [{ $in: ['$status', ['pending_review', 'rejected']] }] },
     { $ne: ['$partner_availability', 'unavailable'] },
+    // #2874 `CASHBACK_ALLOWED_CLAUSE`: a missing field is not `false`, so
+    // only an explicit `false` drops out.
+    { $ne: ['$cashback_allowed', false] },
   ],
 };
 

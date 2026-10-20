@@ -10,6 +10,9 @@
   },
   "scripts": {
     "audit:api-route-inventory": "node -r ./scripts/register-swc-runtime.cjs scripts/generate-api-route-inventory.ts",
+    "audit:max-cap-zero-backpay": "node -r ./scripts/register-swc-runtime.cjs scripts/audit-max-cap-zero-backpay.ts",
+    "audit:cashback-disallowed-offers": "node -r ./scripts/register-swc-runtime.cjs scripts/audit-cashback-disallowed-offers.ts",
+    "check:post-release-partner-syncs": "node -r ./scripts/register-swc-runtime.cjs scripts/check-post-release-partner-syncs.ts",
     "audit:involve-pending-cohorts": "node -r ./scripts/register-swc-runtime.cjs scripts/audit-involve-pending-cohorts.ts",
     "reconcile:involve-pending-cohorts": "node -r ./scripts/register-swc-runtime.cjs scripts/reconcile-involve-pending-cohorts.ts",
     "reconcile:involve-pending-cohorts:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/reconcile-involve-pending-cohorts.ts --dry-run",

@@ -430,6 +430,16 @@ export class Offer {
   tracking_liveness_skip_auto_hide?: boolean;
 
   /**
+   * #2874 / #3118 — `false` when the partner does not allow cashback on this
+   * programme (e.g. Involve 5030 Shopee TH KOL: Social Media only). Absent or
+   * `true` means allowed. `ACTIVE_OFFER_FILTER`, the customer catalogue rule
+   * and the Involve mint lookups exclude `false`, independently of the Live
+   * switch. See `offer/cashback-allowed.ts`.
+   */
+  @Prop({ type: Boolean, required: false })
+  cashback_allowed?: boolean;
+
+  /**
    * #2162 — consecutive Involve mint failures for this brand. Reaches the
    * circuit threshold in `brand-mint-circuit.ts`, then mint refuses until a
    * success or the half-open cooldown. Absent on legacy rows (= 0).

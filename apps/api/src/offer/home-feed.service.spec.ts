@@ -480,6 +480,45 @@ describe('HomeFeedService market scoping', () => {
     }
   });
 
+  it('keeps a programme the partner forbids cashback on out of the feed, even if a query returns it (#2874)', async () => {
+    const forbidden = oid(0xd7);
+    const allowed = oid(0xd8);
+    const { service, offers } = setup({
+      offers: [
+        ...offerRows(),
+        {
+          _id: forbidden,
+          offer_id: 108,
+          merchant_id: 208,
+          offer_name: 'Kol Programme',
+          countries_iso: ['TH'],
+          cashback_allowed: false,
+        },
+        {
+          _id: allowed,
+          offer_id: 109,
+          merchant_id: 209,
+          offer_name: 'Allowed Programme',
+          countries_iso: ['TH'],
+          cashback_allowed: true,
+        },
+      ],
+    });
+
+    const response = await page(service, { country: 'TH', limit: '30' });
+
+    const brandIds = new Set(response.items.map((item) => item.brandId));
+    expect(brandIds.has(String(forbidden))).toBe(false);
+    expect(brandIds.has(String(allowed))).toBe(true);
+    expect(offers.find.mock.calls[0][0]).toMatchObject({
+      cashback_allowed: { $ne: false },
+    });
+    // The in-memory twin can only judge what the query selected.
+    expect(String(offers.chain.select.mock.calls[0][0])).toContain(
+      'cashback_allowed',
+    );
+  });
+
   it('defaults an absent or blank country to TH', async () => {
     for (const country of [undefined, '   ']) {
       const { service, deals, offers } = setup();

@@ -105,6 +105,24 @@ describe('CompareService.rank', () => {
     });
   });
 
+  it('never matches a programme the partner forbids cashback on (#2874), and keeps the rest of the rule', async () => {
+    await service.rank({
+      authenticated: false,
+      items: [
+        {
+          url: 'https://shopee.co.th/product/1',
+          sticker_minor: 100_000,
+        },
+      ],
+    });
+    expect(offerFind.mock.calls[0][0]).toMatchObject({
+      disabled: { $ne: true },
+      status: { $nin: ['pending_review', 'rejected'] },
+      partner_availability: { $ne: 'unavailable' },
+      cashback_allowed: { $ne: false },
+    });
+  });
+
   it('computes จ่ายสุทธิ with conversion-net for a signed-in member', async () => {
     const result = await service.rank({
       authenticated: true,
