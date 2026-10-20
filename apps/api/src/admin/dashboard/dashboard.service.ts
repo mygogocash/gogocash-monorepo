@@ -29,6 +29,7 @@ import {
   ADMIN_GEO_OUT_OF_SCOPE,
   HQ_ACCESS,
   clampRequestedMarket,
+  isEmptyCountryAssignment,
   marketScopeFilter,
   mergeMarketScope,
   type AdminCountrySet,
@@ -379,6 +380,18 @@ function dashboardCommercialConversionScope(
 }
 
 /**
+ * An assignment that resolved to no countries (for example a region scope
+ * whose region record is missing) is refused. `marketScopeFilter([])` means
+ * "no filter", so without this every dashboard block would read every market.
+ * The other admin services guard the same case with `isEmptyCountryAssignment`.
+ */
+function refuseEmptyCountryAssignment(access: AdminGeoAccess): void {
+  if (isEmptyCountryAssignment(access.countrySet)) {
+    throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
+  }
+}
+
+/**
  * #3678: the countries one insights request may read. A requested market only
  * ever narrows the admin's own set (`clampRequestedMarket`), and no market
  * keeps that set unchanged.
@@ -392,6 +405,7 @@ function insightsCountrySet(
   market: string | undefined,
   access: AdminGeoAccess,
 ): AdminCountrySet {
+  refuseEmptyCountryAssignment(access);
   const clamped = clampRequestedMarket(market, access.countrySet);
   if (clamped.kind === 'empty') {
     throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
@@ -842,6 +856,7 @@ export class DashboardService {
   private readonly logger = new Logger(DashboardService.name);
 
   async getStats(access: AdminGeoAccess = HQ_ACCESS) {
+    refuseEmptyCountryAssignment(access);
     const userFilter = marketScopeFilter(access.countrySet) ?? {};
     const [gogocashUsers, mycashbackUsers] = await Promise.all([
       this.userModel.countDocuments(userFilter),
@@ -851,6 +866,7 @@ export class DashboardService {
   }
 
   async getSummary(access: AdminGeoAccess = HQ_ACCESS) {
+    refuseEmptyCountryAssignment(access);
     const now = new Date();
     const [conversionRows, withdrawRows] = await Promise.all([
       this.conversionModel.aggregate([

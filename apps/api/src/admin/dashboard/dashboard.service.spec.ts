@@ -1655,6 +1655,62 @@ describe('DashboardService response contract', () => {
       },
     );
   });
+
+  /**
+   * An assignment can resolve to no countries at all (for example a region
+   * scope whose region record is missing). `marketScopeFilter([])` is "no
+   * filter", so without a guard such an admin read every market. Like the
+   * other admin services, the dashboard refuses before reading anything.
+   */
+  describe('empty country assignment', () => {
+    const noCountries = {
+      scope: { kind: 'region' as const, regionIds: ['missing-region'] },
+      countrySet: [] as string[],
+    };
+
+    beforeEach(() => {
+      // Same stubs as the market-filter tests, so an unguarded read resolves
+      // (and fails the "refused" assertion) instead of crashing on a mock.
+      cacheManager.get.mockResolvedValue({ cached: true });
+      userModel.countDocuments.mockResolvedValue(0);
+      myCashbackModel.countDocuments.mockResolvedValue(0);
+      conversionModel.aggregate.mockResolvedValue([{}]);
+      withdrawModel.aggregate.mockResolvedValue([]);
+    });
+
+    function expectNothingRead() {
+      expect(userModel.countDocuments).not.toHaveBeenCalled();
+      expect(userModel.aggregate).not.toHaveBeenCalled();
+      expect(myCashbackModel.countDocuments).not.toHaveBeenCalled();
+      expect(conversionModel.aggregate).not.toHaveBeenCalled();
+      expect(withdrawModel.aggregate).not.toHaveBeenCalled();
+      expect(cacheManager.get).not.toHaveBeenCalled();
+    }
+
+    it('given an admin with no countries > then stats are refused before any data is read', async () => {
+      await expect(service.getStats(noCountries)).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      expectNothingRead();
+    });
+
+    it('given an admin with no countries > then the summary is refused before any data is read', async () => {
+      await expect(service.getSummary(noCountries)).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      expectNothingRead();
+    });
+
+    it.each([undefined, '', 'TH'])(
+      'given an admin with no countries and market %p > then insights are refused before any data is read',
+      async (market) => {
+        await expect(
+          service.getInsights('30d', noCountries, market),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+        expectNothingRead();
+      },
+    );
+  });
 });
 
 describe('buildQuestCountsPipeline', () => {
