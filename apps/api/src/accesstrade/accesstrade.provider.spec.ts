@@ -104,4 +104,17 @@ describe('AccesstradeAffiliateProvider', () => {
     service.findOfferByOfferId.mockResolvedValueOnce(null);
     await expect(provider.refreshOffer({ offer_id: 99 })).resolves.toBeNull();
   });
+
+  it('refreshOffer > given surfaceRequestErrors > then asks the lookup to throw on a request error (#2881)', async () => {
+    const service = makeService();
+    const provider = new AccesstradeAffiliateProvider(service as never);
+    service.findOfferByOfferId.mockRejectedValueOnce(new Error('upstream'));
+
+    await expect(
+      provider.refreshOffer({ offer_id: 42 }, { surfaceRequestErrors: true }),
+    ).rejects.toThrow('upstream');
+    expect(service.findOfferByOfferId).toHaveBeenLastCalledWith(42, {
+      throwOnRequestError: true,
+    });
+  });
 });

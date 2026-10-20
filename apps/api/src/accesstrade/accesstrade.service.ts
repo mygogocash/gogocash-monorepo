@@ -8,6 +8,10 @@ import {
   buildManagedAffiliateSyncUpdate,
   resolveConfiguredSyncMarket,
 } from 'src/affiliate/affiliate-commercial-sync';
+import {
+  isUpstreamNotFound,
+  type OfferLookupOptions,
+} from 'src/affiliate/affiliate-provider.interface';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import {
   buildAccesstradeProvisioningAuth,
@@ -223,6 +227,7 @@ export class AccesstradeService {
 
   async findOfferByOfferId(
     offerId: number,
+    options: OfferLookupOptions = {},
   ): Promise<Record<string, unknown> | null> {
     if (!Number.isFinite(offerId)) return null;
     try {
@@ -232,7 +237,12 @@ export class AccesstradeService {
       );
       if (!data || typeof data !== 'object') return null;
       return mapAccesstradeCampaignToOffer(data);
-    } catch {
+    } catch (error) {
+      // #2881: a caller that must tell an outage from a delisting gets the
+      // (already credential-free) request error; a 404 is an answered miss.
+      if (options.throwOnRequestError && !isUpstreamNotFound(error)) {
+        throw error;
+      }
       return null;
     }
   }

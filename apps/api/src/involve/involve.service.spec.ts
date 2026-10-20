@@ -4622,6 +4622,32 @@ describe('InvolveService', () => {
       });
     });
 
+    // #2881 gap 1 — the daily refresh must tell "Involve is down" from "the
+    // offer is gone". Default callers keep the swallow-to-null contract.
+    it('findOfferByOfferId > given throwOnRequestError and the catalogue read fails > then throws instead of returning null', async () => {
+      mockedAxios.post.mockRejectedValue(new Error('socket hang up'));
+
+      await expect(
+        service.findOfferByOfferId(1234, { throwOnRequestError: true }),
+      ).rejects.toThrow('socket hang up');
+    });
+
+    it('findOfferByOfferId > given throwOnRequestError and the catalogue lacks the offer > then returns null', async () => {
+      mockedAxios.post.mockResolvedValue({
+        data: { data: { data: [{ offer_id: 85 }] } },
+      } as never);
+
+      await expect(
+        service.findOfferByOfferId(1234, { throwOnRequestError: true }),
+      ).resolves.toBeNull();
+    });
+
+    it('findOfferByOfferId > given the catalogue read fails and no option > then still returns null', async () => {
+      mockedAxios.post.mockRejectedValue(new Error('socket hang up'));
+
+      await expect(service.findOfferByOfferId(1234)).resolves.toBeNull();
+    });
+
     // THE REGRESSION THE TWO TESTS ABOVE COULD NOT CATCH.
     //
     // Both of them mock a response whose row[0] IS the requested offer — i.e. they

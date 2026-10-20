@@ -158,6 +158,31 @@ export function programmeView(offer: ProgrammeOffer): ProgrammeView {
   };
 }
 
+/** Same order as the admin's country tabs; other countries follow A–Z. */
+const MARKET_TABS = ['TH', 'SG', 'MY', 'ID', 'PH', 'VN'];
+
+function tabOrder(a: string, b: string): number {
+  const ia = MARKET_TABS.indexOf(a);
+  const ib = MARKET_TABS.indexOf(b);
+  if (ia >= 0 || ib >= 0) return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+  return a.localeCompare(b);
+}
+
+/** A worldwide link works in every market, so it brings every market tab. */
+export function brandCountries(views: readonly ProgrammeView[]): string[] {
+  const set = new Set(views.flatMap((v) => v.countries));
+  if (views.some((v) => v.is_worldwide)) MARKET_TABS.forEach((c) => set.add(c));
+  return [...set].sort(tabOrder);
+}
+
+/** The links that work in one country: its own and every worldwide link. */
+export function serving(
+  views: readonly ProgrammeView[],
+  country: string,
+): ProgrammeView[] {
+  return views.filter((v) => v.is_worldwide || v.countries.includes(country));
+}
+
 /**
  * `programmes` are the links that work in one country. The pick made for that
  * country wins, then the pick made on the All tab, each only while it is live
