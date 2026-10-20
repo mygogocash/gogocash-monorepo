@@ -968,6 +968,27 @@ describe("mapMerchantOfferToShopDetail", () => {
     expect(shop.maxPerTransaction).toBe("");
   });
 
+  it("#2846 > given a non-THB partner currency > then the Max cap shows in USD", () => {
+    for (const currency of ["CNY", "MYR", "USD", " usd "]) {
+      const shop = mapMerchantOfferToShopDetail(
+        { ...liveOffer, max_cap: 100, currency },
+        fixtureShop,
+      );
+      expect(shop.maxCap).toBe(100);
+      expect(shop.maxCapCurrency).toBe("USD");
+    }
+  });
+
+  it("#2846 > given THB or no partner currency > then the Max cap shows in THB", () => {
+    for (const currency of [" thb ", "", undefined]) {
+      const shop = mapMerchantOfferToShopDetail(
+        { ...liveOffer, max_cap: 100, currency },
+        fixtureShop,
+      );
+      expect(shop.maxCapCurrency).toBe("THB");
+    }
+  });
+
   it("#955 > given missing / zero / null max_cap > then maxCap is null and fixture prose is cleared", () => {
     for (const max_cap of [undefined, null, 0, -1] as const) {
       const shop = mapMerchantOfferToShopDetail(
