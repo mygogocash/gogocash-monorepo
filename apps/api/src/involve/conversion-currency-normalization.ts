@@ -15,15 +15,21 @@
  * - Re-ingests of the same conversion (authoritative re-pulls, postback
  *   retries) MUST reuse the rate pinned at first ingest — re-pricing history
  *   at today's rate would make a user's credited cashback drift day to day.
- * - If no rate is available (FX outage on a cold cache, or a currency the
- *   provider does not serve), the row is UNPRICEABLE: the caller must not
- *   persist it. The next pull/postback retry re-attempts pricing. Delay is
- *   acceptable; wrong or zero money is not.
+ * - #3097: if no rate is available (FX outage with no young-enough stored
+ *   rate, or a currency the provider does not serve), the row is DEFERRED:
+ *   returned in its original currency and amounts with `ingest_fx_pending`,
+ *   never valued at zero and never at a guessed rate. The caller decides
+ *   whether to store it as pending or refuse it; the next pull/postback that
+ *   finds a rate fills in USD. Delay is acceptable; wrong or zero money is not.
+ * - Non-numeric money is UNPRICEABLE: retrying cannot help.
  */
 
 export const LEDGER_CURRENCIES = ['THB', 'USD'] as const;
 
 export type LedgerCurrency = (typeof LEDGER_CURRENCIES)[number];
+
+/** Machine flag_reason while a row awaits its first USD rate (#3097). */
+export const INGEST_FX_PENDING_REASON = 'ingest_fx_pending';
 
 /** Shape of `convertToUSD` in `utils/helper.ts`. */
 export type FxToUsd = (
@@ -42,11 +48,17 @@ const CONVERTIBLE_AMOUNT_FIELDS = [
 export type PinnedIngestFx = {
   original_currency?: unknown;
   ingest_fx_rate?: unknown;
+  ingest_fx_pending?: unknown;
 };
 
 export type ConversionCurrencyNormalization =
   | { outcome: 'ledger'; conversion: Record<string, unknown> }
   | { outcome: 'converted'; conversion: Record<string, unknown>; rate: number }
+  | {
+      outcome: 'deferred';
+      conversion: Record<string, unknown>;
+      currency: string;
+    }
   | { outcome: 'unpriceable'; currency: string };
 
 export function isLedgerCurrency(value: unknown): value is LedgerCurrency {
@@ -70,12 +82,19 @@ function canonicalCurrency(value: unknown): string {
  * matches — a provider changing a conversion's currency across pulls is not
  * a repricing we invent an answer for; it re-prices at a fresh rate and the
  * caller's audit fields record the change.
+ *
+ * A row stored while waiting for a rate (`ingest_fx_pending`) was never pinned
+ * at its current currency — any `ingest_fx_rate` left on it belongs to an
+ * earlier currency — so it always takes a fresh quote (#3097).
  */
 async function resolveUsdRate(
   currency: string,
   existing: PinnedIngestFx | null | undefined,
   fxToUsd: FxToUsd,
 ): Promise<number | null> {
+  if (existing?.ingest_fx_pending === true) {
+    return freshUsdRate(currency, fxToUsd);
+  }
   const pinnedRate = Number(existing?.ingest_fx_rate);
   const pinnedCurrency =
     typeof existing?.original_currency === 'string'
@@ -88,9 +107,44 @@ async function resolveUsdRate(
   ) {
     return pinnedRate;
   }
+  return freshUsdRate(currency, fxToUsd);
+}
+
+async function freshUsdRate(
+  currency: string,
+  fxToUsd: FxToUsd,
+): Promise<number | null> {
   const quoted = await fxToUsd(currency, 1);
   const rate = Number(quoted.exchangeRate);
   return Number.isFinite(rate) && rate > 0 ? rate : null;
+}
+
+/**
+ * #3097 — the row as it would be stored while it waits for a rate: money
+ * fields stay in the provider's currency and amounts, copied to `original_*`
+ * as well so the later USD conversion reads the same fields it always does.
+ * Null when a money field is not a number — that is unpriceable, not pending.
+ */
+function deferUnpricedConversion(
+  conversion: Record<string, unknown>,
+  currency: string,
+): Record<string, unknown> | null {
+  const deferred: Record<string, unknown> = {
+    ...conversion,
+    currency,
+    original_currency: currency,
+    ingest_fx_pending: true,
+  };
+  for (const field of CONVERTIBLE_AMOUNT_FIELDS) {
+    const raw = conversion[field];
+    if (raw === undefined || raw === null) continue;
+    const amount = Number(raw);
+    if (!Number.isFinite(amount)) return null;
+    deferred[`original_${field}`] = amount;
+    // Never a USD zero that could pass for a priced row.
+    deferred[field] = amount;
+  }
+  return deferred;
 }
 
 export async function normalizeConversionCurrency(
@@ -109,7 +163,10 @@ export async function normalizeConversionCurrency(
 
   const rate = await resolveUsdRate(currency, existing, fxToUsd);
   if (rate === null) {
-    return { outcome: 'unpriceable', currency };
+    const deferred = deferUnpricedConversion(conversion, currency);
+    return deferred
+      ? { outcome: 'deferred', conversion: deferred, currency }
+      : { outcome: 'unpriceable', currency };
   }
 
   const converted: Record<string, unknown> = {
@@ -118,6 +175,8 @@ export async function normalizeConversionCurrency(
     original_currency: currency,
     ingest_fx_rate: rate,
     ingest_fx_at: now,
+    // Explicit false so the write clears a pending flag a deferred ingest left.
+    ingest_fx_pending: false,
   };
   for (const field of CONVERTIBLE_AMOUNT_FIELDS) {
     const raw = conversion[field];

@@ -59,6 +59,8 @@ describe('audienceForOpsAlert', () => {
       'ops.conversion.attributed_quarantine',
       'ops.scheduler.heartbeat_healthy',
       'ops.affiliate.involve_mint_quota_warn',
+      // #3097 — orders waiting for an exchange rate: same conversion queue.
+      'ops.fx.rate_fetch_failed',
     ] as const) {
       expect(audienceForOpsAlert(key)).toEqual(['superadmin', 'approver']);
     }

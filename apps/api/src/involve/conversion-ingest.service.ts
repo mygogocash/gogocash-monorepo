@@ -12,6 +12,7 @@ import { User } from 'src/user/schemas/user.schema';
 import { conversionRowMarket } from './conversion-row-market';
 import { convertToUSD } from 'src/utils/helper';
 import {
+  INGEST_FX_PENDING_REASON,
   isLedgerCurrency,
   normalizeConversionCurrency,
   type PinnedIngestFx,
@@ -154,7 +155,10 @@ const OBJECT_ID_HEX_24 = /^[0-9a-fA-F]{24}$/;
  * - `retryable` — no USD rate was available (FX outage or a cold cache on a
  *   currency the provider does serve). The identical payload prices fine once
  *   the rate returns, so the provider must re-send it. ACKing 200 here is how
- *   a real, earned conversion disappears for good.
+ *   a real, earned conversion disappears for good. #3097: partner postbacks
+ *   and pulls no longer refuse on this — they store the row as pending in its
+ *   original currency (`canDeferUnpricedIngest`). It remains for the admin
+ *   lane and for a row that was already priced.
  * - `permanent` — a monetary field is not a number. No amount of retrying
  *   fixes a malformed payload, so keep the 200 and let the provider stop
  *   hammering a row that can never succeed.
@@ -196,8 +200,46 @@ function classifyPricingRefusal(
  * String discriminant to mirror `ConversionCurrencyNormalization`'s `outcome`.
  */
 type LedgerPricing<T> =
-  | { outcome: 'priced'; priced: T }
+  | {
+      outcome: 'priced';
+      priced: T;
+      /**
+       * #3097 — the stored row was waiting for a rate and this write prices
+       * it. Its credit side effects were skipped while it waited, so this
+       * write owns them even when the status did not move.
+       */
+      pricedFromFxPending?: boolean;
+    }
   | { outcome: 'refused'; refusal: IngestPricingRefusal };
+
+/** #3097 — what the pricing step reads back from an already-stored row. */
+type StoredIngestFx = PinnedIngestFx & {
+  flagged?: unknown;
+  flag_reason?: unknown;
+};
+
+/**
+ * #3097 — may a row with no usable USD rate be stored as pending in its
+ * original currency instead of refused?
+ *
+ * Only for partner orders (real-time postbacks and the scheduled pulls), where
+ * refusing loses the order: a postback is ACKed and never re-sent, and a pull
+ * stops re-reading it once it leaves the window. The admin lane keeps the
+ * refusal, because the operator sees it and can retry, and nothing would ever
+ * re-price an admin row left waiting.
+ *
+ * And only when there is no stored row yet, or the stored row is itself still
+ * waiting. A row that was already priced is left exactly as it is — replacing
+ * a valued (possibly approved) row with an unvalued pending one would take
+ * money a member can already see back out of their balance.
+ */
+function canDeferUnpricedIngest(
+  adapter: ConversionLifecycleOptions['adapter'],
+  existing: StoredIngestFx | null,
+): boolean {
+  if (adapter !== 'postback' && adapter !== 'authoritative_pull') return false;
+  return existing === null || existing.ingest_fx_pending === true;
+}
 
 /** aff_sub1 resolved a user, aff_sub2 resolved an activation, and they
  * belong to DIFFERENT users. That is a replay (someone else's activation id
@@ -281,6 +323,8 @@ export type QuarantineReleaseRefusal =
   | 'not_found'
   | 'already_released'
   | 'not_quarantined'
+  // #3097 — still waiting for a USD rate; its amounts are not ledger money yet.
+  | 'fx_pending'
   | 'wrong_flag_reason'
   | 'original_status_missing'
   | 'original_status_not_releasable'
@@ -1022,8 +1066,8 @@ export class ConversionIngestService {
       { source: 'involve', claimedUserId, matched, merchantId },
     );
 
-    // A retryable refusal (FX outage) throws out of here as a 503 so Involve
-    // re-sends. A null is the PERMANENT refusal: nothing was written, so the
+    // An FX outage no longer refuses here: the row is stored as pending in its
+    // original currency (#3097). A null is a refusal: nothing was written, so the
     // old `?? guarded` fallback was telling the member "we tracked your
     // purchase" and emitting conversion_recorded about a row that does not
     // exist. ACK it (retrying a malformed payload is pointless) and stay quiet.
@@ -1310,10 +1354,16 @@ export class ConversionIngestService {
     // M0.2 (SEA expansion): the ledger prices THB/USD only. Local-currency
     // rows are converted to USD here — after activation linkage (which
     // validates the PROVIDER currency against the catalog snapshot) and
-    // before any persist or lifecycle write. Unpriceable rows are refused
-    // whole and retried by the next pull/postback: delayed money over wrong
-    // money, and never the silent zero-valuation this replaces.
-    const pricing = await this.priceConversionForLedger(enriched, conversionId);
+    // before any persist or lifecycle write. #3097: a partner order with no
+    // usable rate is stored as pending in its original currency
+    // (`ingest_fx_pending`) and priced by the next pull/postback that finds a
+    // rate; the remaining refusals are delayed money over wrong money, and
+    // never the silent zero-valuation this replaces.
+    const pricing = await this.priceConversionForLedger(
+      enriched,
+      conversionId,
+      lifecycleOptions.adapter,
+    );
     if (pricing.outcome === 'refused') {
       // #1912 — refusing is only ever a DELAY on the pull/admin adapters: they
       // re-read the same conversion next cycle, so returning null there is
@@ -1345,6 +1395,11 @@ export class ConversionIngestService {
       return null;
     }
     const priced = pricing.priced;
+    // #3097 — a row stored in its original currency is not ledger money: no
+    // quest score and no sponsor observation until a later write prices it.
+    // The sponsor GMV is set once on first insert, so observing it now would
+    // pin an unconverted amount forever.
+    const awaitingFx = priced.ingest_fx_pending === true;
 
     const isAuthoritativePull =
       lifecycleOptions.adapter === 'authoritative_pull';
@@ -1370,10 +1425,19 @@ export class ConversionIngestService {
       // `stale` / `excluded_synthetic` leave the conversion row unchanged;
       // enqueueing them let a provider retry double-score the same vendor id.
       // Same predicate as conversion_recorded above.
-      if (
+      //
+      // #3097 — the one exception: the write that prices a row which was
+      // waiting for a rate. The legacy path reports it `duplicate` when the
+      // status did not move (pending -> pending), yet it did rewrite the row
+      // in USD, and the skipped side effects are owed exactly once. Both
+      // consumers are idempotent per conversion (the score is fingerprinted,
+      // the sponsor event is an upsert), so a racing second pricer is safe.
+      const firstCreditedWrite =
         outcome.outcome === 'applied' ||
-        outcome.outcome === 'legacy_applied'
-      ) {
+        outcome.outcome === 'legacy_applied' ||
+        (outcome.outcome === 'duplicate' &&
+          pricing.pricedFromFxPending === true);
+      if (firstCreditedWrite && !awaitingFx) {
         await this.enqueueProvisionalScore(priced, {
           authoritative: lifecycleOptions.authoritative === true,
           transitionVersion: outcome.transition_version,
@@ -1406,13 +1470,15 @@ export class ConversionIngestService {
         true,
       );
     }
-    await this.enqueueProvisionalScore(priced, {
-      authoritative: lifecycleOptions.authoritative === true,
-      transitionVersion:
-        typeof priced.lifecycle_transition_version === 'number'
-          ? priced.lifecycle_transition_version
-          : undefined,
-    });
+    if (!awaitingFx) {
+      await this.enqueueProvisionalScore(priced, {
+        authoritative: lifecycleOptions.authoritative === true,
+        transitionVersion:
+          typeof priced.lifecycle_transition_version === 'number'
+            ? priced.lifecycle_transition_version
+            : undefined,
+      });
+    }
     return priced;
   }
 
@@ -1464,14 +1530,17 @@ export class ConversionIngestService {
 
   /**
    * Convert a non-ledger-currency conversion to USD before it can touch the
-   * lifecycle machine or the collection. Refuses the row whole when it cannot
-   * be priced, and says WHY: `retryable` (no rate yet) versus `permanent`
-   * (malformed money). The caller turns that into either a provider re-send or
-   * a final ACK — see `IngestPricingRefusal`.
+   * lifecycle machine or the collection. When it cannot be priced it either
+   * stores the row as pending in its original currency (#3097, see
+   * `canDeferUnpricedIngest`) or refuses it whole, and says WHY: `retryable`
+   * (no rate yet) versus `permanent` (malformed money). The caller turns a
+   * refusal into either a provider re-send or a final ACK — see
+   * `IngestPricingRefusal`.
    */
   private async priceConversionForLedger<T extends Record<string, unknown>>(
     conversion: T,
     conversionId: unknown,
+    adapter: ConversionLifecycleOptions['adapter'],
   ): Promise<LedgerPricing<T>> {
     const currency = String(conversion.currency ?? 'THB')
       .trim()
@@ -1483,15 +1552,36 @@ export class ConversionIngestService {
       : ((await this.conversionModel
           .findOne(
             { conversion_id: conversionId },
-            { ingest_fx_rate: 1, original_currency: 1 },
+            {
+              ingest_fx_rate: 1,
+              original_currency: 1,
+              ingest_fx_pending: 1,
+              flagged: 1,
+              flag_reason: 1,
+            },
           )
           .lean()
-          .exec()) as PinnedIngestFx | null);
+          .exec()) as StoredIngestFx | null);
     const normalization = await normalizeConversionCurrency(
       conversion,
       convertToUSD,
       existing,
     );
+    if (normalization.outcome === 'deferred') {
+      if (canDeferUnpricedIngest(adapter, existing)) {
+        this.logger.error(
+          `conversion_fx_pending conversion_id=${String(conversionId)} currency=${normalization.currency}. Saved pending in the original currency until a USD rate returns.`,
+        );
+        return {
+          outcome: 'priced',
+          priced: this.stampFxPending(normalization.conversion) as T,
+        };
+      }
+      this.logger.error(
+        `Refusing conversion ${String(conversionId)} at ingest: no USD rate for ${normalization.currency}. Row left for retry.`,
+      );
+      return { outcome: 'refused', refusal: 'retryable' };
+    }
     if (normalization.outcome === 'unpriceable') {
       const refusal = classifyPricingRefusal(conversion);
       this.logger.error(
@@ -1501,7 +1591,89 @@ export class ConversionIngestService {
       );
       return { outcome: 'refused', refusal };
     }
+    if (
+      normalization.outcome === 'converted' &&
+      existing?.ingest_fx_pending === true
+    ) {
+      return {
+        outcome: 'priced',
+        priced: this.clearFxPending(normalization.conversion, existing) as T,
+        pricedFromFxPending: true,
+      };
+    }
     return { outcome: 'priced', priced: normalization.conversion as T };
+  }
+
+  /**
+   * #3097 — keep an unpriced partner order durable without inventing USD.
+   *
+   * - `approved` is held at `pending`: the amounts are not ledger money yet,
+   *   and the withdrawable balance is an aggregation over approved rows. Every
+   *   other status is kept — `rejected` carries no money, and `quarantined`
+   *   was set by a guard this step must never undo.
+   * - The row is flagged so the quest scorer and ops treat it as on hold. A
+   *   flag reason a guard already set is kept; only an unflagged row gets the
+   *   machine reason `ingest_fx_pending`.
+   */
+  private stampFxPending(
+    deferred: Record<string, unknown>,
+  ): Record<string, unknown> {
+    const rawBase =
+      deferred.raw &&
+      typeof deferred.raw === 'object' &&
+      !Array.isArray(deferred.raw)
+        ? (deferred.raw as Record<string, unknown>)
+        : {};
+    const providerStatus = deferred.conversion_status;
+    const heldStatus =
+      providerStatus === 'approved' ? 'pending' : providerStatus;
+    const guardReason =
+      deferred.flagged === true &&
+      typeof deferred.flag_reason === 'string' &&
+      deferred.flag_reason !== ''
+        ? deferred.flag_reason
+        : undefined;
+    return {
+      ...deferred,
+      conversion_status: heldStatus,
+      ingest_fx_pending: true,
+      flagged: true,
+      flag_reason: guardReason ?? INGEST_FX_PENDING_REASON,
+      raw: {
+        ...rawBase,
+        ...(heldStatus !== providerStatus
+          ? { provider_conversion_status: providerStatus }
+          : {}),
+        fx_pending_at: new Date().toISOString(),
+      },
+    };
+  }
+
+  /**
+   * #3097 — the write that prices a waiting row clears the machine flag this
+   * step set, and nothing else. A flag the incoming payload carries for its
+   * own reason (a guard re-ran on this ingest) always wins. `null` rather than
+   * a missing key, so the `$set` actually clears the stored reason.
+   */
+  private clearFxPending(
+    converted: Record<string, unknown>,
+    existing: StoredIngestFx,
+  ): Record<string, unknown> {
+    if (existing.flag_reason !== INGEST_FX_PENDING_REASON) return converted;
+    const incomingReason = converted.flag_reason;
+    const incomingIsOurs =
+      incomingReason === undefined ||
+      incomingReason === null ||
+      incomingReason === INGEST_FX_PENDING_REASON;
+    if (!incomingIsOurs) return converted;
+    return {
+      ...converted,
+      flag_reason: null,
+      // An incoming soft flag with no reason of its own stays flagged.
+      flagged:
+        converted.flagged === true &&
+        incomingReason !== INGEST_FX_PENDING_REASON,
+    };
   }
 
   private async enqueueProvisionalScore(
@@ -1848,6 +2020,14 @@ export class ConversionIngestService {
     }
     if (stored.conversion_status !== QUARANTINE_STATUS) {
       return { released: false, reason: 'not_quarantined' };
+    }
+    // #3097 — a held row stored while no USD rate was available still carries
+    // its original currency amounts. Releasing replays the stored row straight
+    // into the lifecycle, past pricing, so it would restore a payable status on
+    // money we never valued. Not persisted as a refusal: once a pull prices the
+    // row, the release becomes available.
+    if (stored.ingest_fx_pending === true) {
+      return { released: false, reason: 'fx_pending' };
     }
     // Scope fence. `amount_out_of_range` and the forgeable-`offer_name` guard
     // quarantine for different threats and must not be released by this path.

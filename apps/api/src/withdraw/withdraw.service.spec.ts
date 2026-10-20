@@ -36,7 +36,12 @@ import { NotificationService } from 'src/notification/notification.service';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { PointService } from 'src/point/point.service';
 import { AnalyticsService } from 'src/analytics/analytics.service';
-import { thaiBanks } from 'src/utils/helper';
+import {
+  FX_LAST_GOOD_MAX_AGE_MS,
+  resetFxRatesCacheForTests,
+  thaiBanks,
+} from 'src/utils/helper';
+import { configureFxRatePersistence } from 'src/fx/fx-rate-persistence';
 import {
   legacyQuestPayoutConfigChecksum,
   legacyRewardManifestHash,
@@ -5248,6 +5253,17 @@ describe('WithdrawService', () => {
   // Currency conversion — same-currency shortcut + network-failure fallback.
   // ---------------------------------------------------------------------------
   describe('currency conversion', () => {
+    // The shared helper's table is process-wide: start every case cold so a
+    // rate another test fetched cannot stand in for the stored snapshot.
+    beforeEach(() => {
+      resetFxRatesCacheForTests();
+      configureFxRatePersistence(null);
+    });
+    afterEach(() => {
+      configureFxRatePersistence(null);
+      resetFxRatesCacheForTests();
+    });
+
     it('convertCurrencyUsd > given USD input > then returns the amount untouched at rate 1 with no network call', async () => {
       const fetchSpy = jest.spyOn(global, 'fetch' as never);
 
@@ -5304,6 +5320,41 @@ describe('WithdrawService', () => {
 
       expect(stale).toEqual({ usdAmount: 3, exchangeRate: 0.03 });
       expect(fetchSpy).toHaveBeenCalledTimes(2);
+    });
+
+    it('convertCurrencyUsd > given a cold process, the upstream down and a stored rate under a day old > then prices from the stored rate (#3097)', async () => {
+      jest
+        .spyOn(global, 'fetch' as never)
+        .mockRejectedValue(new Error('upstream down') as never);
+      configureFxRatePersistence({
+        loadLastGood: async () => ({
+          rates: { USD: 0.22 },
+          fetchedAt: new Date(Date.now() - 60 * 60 * 1000),
+        }),
+        saveLastGood: async () => undefined,
+      });
+
+      const result = await mocks.service.convertCurrencyUsd('MYR', 10);
+
+      expect(result.exchangeRate).toBe(0.22);
+      expect(result.usdAmount).toBeCloseTo(2.2);
+    });
+
+    it('convertCurrencyUsd > given a cold process, the upstream down and only a stored rate over a day old > then still fails closed (#3097)', async () => {
+      jest
+        .spyOn(global, 'fetch' as never)
+        .mockRejectedValue(new Error('upstream down') as never);
+      configureFxRatePersistence({
+        loadLastGood: async () => ({
+          rates: { USD: 0.22 },
+          fetchedAt: new Date(Date.now() - FX_LAST_GOOD_MAX_AGE_MS - 60_000),
+        }),
+        saveLastGood: async () => undefined,
+      });
+
+      await expect(
+        mocks.service.convertCurrencyUsd('MYR', 10),
+      ).rejects.toBeDefined();
     });
   });
 

@@ -1,0 +1,116 @@
+import {
+  configureFxRatePersistence,
+  getFxRatePersistence,
+} from './fx-rate-persistence';
+import { FxRateStoreService } from './fx-rate-store.service';
+
+function snapshotModelReturning(doc: unknown) {
+  return {
+    findById: jest.fn().mockReturnValue({
+      lean: () => ({ exec: async () => doc }),
+    }),
+    updateOne: jest.fn().mockReturnValue({ exec: async () => ({}) }),
+  };
+}
+
+describe('FxRateStoreService (#3097)', () => {
+  afterEach(() => {
+    configureFxRatePersistence(null);
+  });
+
+  it('registers the Mongo hooks on init and clears them on destroy', () => {
+    const store = new FxRateStoreService(
+      snapshotModelReturning(null) as never,
+      { dispatch: jest.fn() } as never,
+    );
+
+    store.onModuleInit();
+    expect(getFxRatePersistence()).not.toBeNull();
+
+    store.onModuleDestroy();
+    expect(getFxRatePersistence()).toBeNull();
+  });
+
+  it('loads a cleaned table with its fetch time, dropping non-codes and non-positive rates', async () => {
+    const fetchedAt = new Date('2026-10-20T01:00:00.000Z');
+    const model = snapshotModelReturning({
+      rates: { USD: 0.03, BAD: -1, ZER: 0, NAN: 'x', $gt: 1 },
+      fetched_at: fetchedAt,
+    });
+    const store = new FxRateStoreService(model as never, {} as never);
+
+    await expect(store.loadLastGood('eur')).resolves.toEqual({
+      rates: { USD: 0.03 },
+      fetchedAt,
+    });
+    expect(model.findById).toHaveBeenCalledWith('EUR');
+  });
+
+  it('treats a stored row without a fetch time as missing', async () => {
+    const store = new FxRateStoreService(
+      snapshotModelReturning({ rates: { USD: 0.03 } }) as never,
+      {} as never,
+    );
+
+    await expect(store.loadLastGood('EUR')).resolves.toBeNull();
+  });
+
+  it('never overwrites a newer stored table', async () => {
+    const model = snapshotModelReturning(null);
+    const store = new FxRateStoreService(model as never, {} as never);
+    const fetchedAt = new Date('2026-10-20T01:00:00.000Z');
+
+    await store.saveLastGood('myr', { USD: 0.22 }, fetchedAt);
+
+    expect(model.updateOne).toHaveBeenCalledWith(
+      { _id: 'MYR', fetched_at: { $lt: fetchedAt } },
+      {
+        $set: {
+          rates: { USD: 0.22 },
+          fetched_at: fetchedAt,
+          source: 'exchangerate-api.com/v4/latest',
+        },
+      },
+      { upsert: true },
+    );
+  });
+
+  it('swallows the duplicate-key answer that means a newer table is already stored', async () => {
+    const model = snapshotModelReturning(null);
+    model.updateOne.mockReturnValue({
+      exec: async () => {
+        throw Object.assign(new Error('E11000'), { code: 11000 });
+      },
+    });
+    const store = new FxRateStoreService(model as never, {} as never);
+
+    await expect(
+      store.saveLastGood('MYR', { USD: 0.22 }, new Date()),
+    ).resolves.toBeUndefined();
+  });
+
+  it('alerts once per currency per Bangkok day, however many orders hit the outage', async () => {
+    const dispatch = jest.fn().mockResolvedValue({ status: 'sent' });
+    const store = new FxRateStoreService(
+      snapshotModelReturning(null) as never,
+      { dispatch } as never,
+    );
+    store.onModuleInit();
+
+    getFxRatePersistence()?.onColdFetchFailure?.('MYR');
+    getFxRatePersistence()?.onColdFetchFailure?.('MYR');
+    getFxRatePersistence()?.onColdFetchFailure?.('myr');
+    await Promise.resolve();
+
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: 'ops.fx.rate_fetch_failed',
+        vars: expect.objectContaining({ currency: 'MYR' }),
+      }),
+    );
+    expect(dispatch.mock.calls[0][0].occurrenceId).toMatch(
+      /^fx-rate-fetch-failed:\d{4}-\d{2}-\d{2}:MYR$/,
+    );
+  });
+});

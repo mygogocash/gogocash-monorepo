@@ -1810,12 +1810,14 @@ describe('ConversionIngestService', () => {
   });
 
   /**
-   * #1912 item 3 — an unpriceable row is refused whole and never stored. The
-   * postback handler used to swallow that and ACK 200, so Involve never
-   * re-sent: an FX outage silently deleted real conversions while the member
-   * had already been emailed "we tracked your purchase".
+   * #1912 / #3097 — an FX outage used to refuse the row whole: a postback was
+   * ACKed 200 and never re-sent, and a pull lost it once it left the re-read
+   * window. A partner order with no usable rate is now stored as pending in
+   * its original currency (`ingest_fx_pending`), and the next pull/postback
+   * that finds a rate fills in USD. Malformed money stays a permanent refusal,
+   * and the admin lane keeps refusing.
    */
-  describe('unpriceable ingest refusals (#1912)', () => {
+  describe('FX-pending ingest (#1912, #3097)', () => {
     const vndPostback = (overrides: Record<string, string> = {}) => ({
       conversion_id: '9101',
       offer_id: '100',
@@ -1828,75 +1830,247 @@ describe('ConversionIngestService', () => {
       status: 'pending',
       ...overrides,
     });
-
-    it('still ACKs an unpriceable postback, but logs it as deferred rather than losing it silently', async () => {
+    const fxDown = () =>
       mockedConvertToUSD.mockResolvedValue({
         usdAmount: null,
         exchangeRate: null,
       });
+    const fxBack = () =>
+      mockedConvertToUSD.mockResolvedValue({
+        usdAmount: 2,
+        exchangeRate: 0.00004,
+      });
+
+    it('saves the order as pending in its original currency when no USD rate exists', async () => {
+      fxDown();
       const logged = jest
         .spyOn(Logger.prototype, 'error')
         .mockImplementation(() => undefined);
 
-      const outcome = await service
-        .upsertFromPostback(vndPostback())
-        .then(() => 'acked')
-        .catch(() => 'threw');
+      await expect(service.upsertFromPostback(vndPostback())).resolves.toBe(
+        'upserted',
+      );
 
-      // A non-2xx would make the provider re-send — but the same 5xx reaches
-      // the Accesstrade and Optimise postback URLs too, and this repo ACKs 200
-      // on those precisely so a provider does not DISABLE them. An FX outage is
-      // exactly the sustained 5xx run that triggers a disable, and a disabled
-      // postback URL loses EVERY conversion until a human gets it re-enabled.
-      expect(outcome).toBe('acked');
+      expect(conversionModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      const [filter, written] = conversionModel.findOneAndUpdate.mock.calls[0];
+      expect(filter).toEqual({ conversion_id: 9101 });
+      expect(written).toEqual(
+        expect.objectContaining({
+          currency: 'VND',
+          payout: 50000,
+          sale_amount: 500000,
+          original_currency: 'VND',
+          original_payout: 50000,
+          original_sale_amount: 500000,
+          ingest_fx_pending: true,
+          conversion_status: 'pending',
+          flagged: true,
+          flag_reason: 'ingest_fx_pending',
+        }),
+      );
+      // Never a guessed rate, never a USD zero.
+      expect(written.ingest_fx_rate).toBeUndefined();
       expect(logged).toHaveBeenCalledWith(
-        expect.stringContaining('conversion_pricing_deferred'),
+        expect.stringContaining('conversion_fx_pending'),
+      );
+      // The member did buy: the tracked email goes out, in the real currency.
+      expect(notifications.dispatch).toHaveBeenCalledTimes(1);
+      expect(notifications.dispatch.mock.calls[0][0].vars).toEqual(
+        expect.objectContaining({ amount: '50000.00', currency: 'VND' }),
       );
 
       logged.mockRestore();
     });
 
-    it('tells nobody the purchase tracked when the row was never stored', async () => {
-      mockedConvertToUSD.mockResolvedValue({
-        usdAmount: null,
-        exchangeRate: null,
-      });
+    it('holds an approved order at pending so unvalued money is never withdrawable', async () => {
+      fxDown();
 
-      await service.upsertFromPostback(vndPostback()).catch(() => undefined);
+      // The pull is the lane that delivers approvals (an approved postback is
+      // held by the SEC-9 trust guard before pricing ever runs).
+      await service.upsertConversion(
+        {
+          conversion_id: 9109,
+          offer_id: 100,
+          currency: 'VND',
+          payout: 50000,
+          aff_sub1: `user_id:${HEX24}`,
+          conversion_status: 'approved',
+        },
+        { adapter: 'authoritative_pull', authoritative: true },
+      );
 
-      expect(conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
-      expect(notifications.dispatch).not.toHaveBeenCalled();
-      expect(analytics.capture).not.toHaveBeenCalledWith(
-        'conversion_recorded',
-        expect.anything(),
-        expect.anything(),
+      const written = conversionModel.findOneAndUpdate.mock.calls[0][1];
+      expect(written.conversion_status).toBe('pending');
+      expect(written.raw).toEqual(
+        expect.objectContaining({ provider_conversion_status: 'approved' }),
       );
     });
 
-    it('credits exactly once when the provider re-sends after the FX outage clears', async () => {
-      mockedConvertToUSD.mockResolvedValue({
-        usdAmount: null,
-        exchangeRate: null,
-      });
-      await service.upsertFromPostback(vndPostback()).catch(() => undefined);
-      expect(conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+    it('keeps a guard quarantine and its reason when FX is also down', async () => {
+      fxDown();
 
-      mockedConvertToUSD.mockResolvedValue({
-        usdAmount: 2,
-        exchangeRate: 0.00004,
-      });
+      const result = await service.upsertConversion(
+        {
+          conversion_id: 9104,
+          offer_id: 100,
+          currency: 'VND',
+          payout: 50000,
+          aff_sub1: `user_id:${HEX24}`,
+          conversion_status: 'quarantined',
+          flagged: true,
+          flag_reason: 'unmatched_attribution',
+        },
+        { adapter: 'postback', authoritative: false },
+      );
+
+      expect(result).toEqual(
+        expect.objectContaining({
+          conversion_status: 'quarantined',
+          flagged: true,
+          flag_reason: 'unmatched_attribution',
+          ingest_fx_pending: true,
+        }),
+      );
+    });
+
+    it('fills in USD and clears only its own flag when the rate returns', async () => {
+      fxDown();
+      await service.upsertFromPostback(vndPostback());
+      const stored = conversionModel.findOneAndUpdate.mock.calls[0][1];
+      conversionModel.findOne.mockImplementation(() => queryReturning(stored));
+
+      fxBack();
       await expect(service.upsertFromPostback(vndPostback())).resolves.toBe(
         'upserted',
       );
 
-      // The refusal left nothing behind, so the re-send is the FIRST write —
-      // and it is keyed on conversion_id, so any further re-send overwrites
-      // rather than adding a second credited row.
+      // Same key both times: one row, rewritten — never a second row.
+      expect(conversionModel.findOneAndUpdate).toHaveBeenCalledTimes(2);
+      const [filter, priced] = conversionModel.findOneAndUpdate.mock.calls[1];
+      expect(filter).toEqual({ conversion_id: 9101 });
+      expect(priced).toEqual(
+        expect.objectContaining({
+          currency: 'USD',
+          payout: 2,
+          original_currency: 'VND',
+          original_payout: 50000,
+          ingest_fx_rate: 0.00004,
+          ingest_fx_pending: false,
+          flagged: false,
+          flag_reason: null,
+        }),
+      );
+      // The second tracked email carries the same occurrence id, so the
+      // delivery ledger sends it once.
+      expect(notifications.dispatch).toHaveBeenCalledTimes(2);
+      expect(notifications.dispatch.mock.calls[1][0].occurrenceId).toBe(
+        notifications.dispatch.mock.calls[0][0].occurrenceId,
+      );
+    });
+
+    it('lets a guard that re-ran on the pricing ingest keep its own flag', async () => {
+      conversionModel.findOne.mockImplementation(() =>
+        queryReturning({
+          original_currency: 'VND',
+          ingest_fx_pending: true,
+          flagged: true,
+          flag_reason: 'ingest_fx_pending',
+        }),
+      );
+      fxBack();
+
+      const result = await service.upsertConversion(
+        {
+          conversion_id: 9105,
+          offer_id: 100,
+          currency: 'VND',
+          payout: 50000,
+          aff_sub1: `user_id:${HEX24}`,
+          conversion_status: 'quarantined',
+          flagged: true,
+          flag_reason: 'unmatched_attribution',
+        },
+        { adapter: 'authoritative_pull', authoritative: true },
+      );
+
+      expect(result).toEqual(
+        expect.objectContaining({
+          currency: 'USD',
+          conversion_status: 'quarantined',
+          flagged: true,
+          flag_reason: 'unmatched_attribution',
+          ingest_fx_pending: false,
+        }),
+      );
+    });
+
+    it('also stores FX-pending rows on the authoritative pull path', async () => {
+      fxDown();
+
+      const result = await service.upsertConversion(
+        {
+          conversion_id: 9103,
+          offer_id: 100,
+          currency: 'VND',
+          payout: 50000,
+          aff_sub1: `user_id:${HEX24}`,
+          conversion_status: 'pending',
+        },
+        { adapter: 'authoritative_pull', authoritative: true },
+      );
+
+      expect(result).toEqual(
+        expect.objectContaining({
+          currency: 'VND',
+          payout: 50000,
+          ingest_fx_pending: true,
+          conversion_status: 'pending',
+        }),
+      );
       expect(conversionModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
-      expect(conversionModel.findOneAndUpdate.mock.calls[0][0]).toEqual({
-        conversion_id: 9101,
-      });
-      expect(notifications.dispatch).toHaveBeenCalledTimes(1);
+    });
+
+    it('never replaces an already-priced row with an unvalued one', async () => {
+      // Priced earlier at a pinned VND rate; the provider now reports another
+      // currency while FX is down. The stored row must stay exactly as it is.
+      conversionModel.findOne.mockImplementation(() =>
+        queryReturning({ original_currency: 'VND', ingest_fx_rate: 0.00004 }),
+      );
+      fxDown();
+
+      await expect(
+        service.upsertConversion(
+          {
+            conversion_id: 9106,
+            offer_id: 100,
+            currency: 'PHP',
+            payout: 500,
+            aff_sub1: `user_id:${HEX24}`,
+            conversion_status: 'approved',
+          },
+          { adapter: 'authoritative_pull', authoritative: true },
+        ),
+      ).resolves.toBeNull();
+      expect(conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('keeps the admin lane on its refusal, so the operator sees it and retries', async () => {
+      fxDown();
+
+      await expect(
+        service.upsertConversion(
+          {
+            conversion_id: 9107,
+            offer_id: 100,
+            currency: 'VND',
+            payout: 50000,
+            aff_sub1: `user_id:${HEX24}`,
+            conversion_status: 'pending',
+          },
+          { adapter: 'admin', authoritative: true },
+        ),
+      ).resolves.toBeNull();
+      expect(conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
 
     it('keeps the 200 ACK for a malformed payload no retry can fix', async () => {
@@ -1923,28 +2097,119 @@ describe('ConversionIngestService', () => {
       expect(conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
 
-    it('leaves the authoritative pull path on its return-null contract', async () => {
-      mockedConvertToUSD.mockResolvedValue({
-        usdAmount: null,
-        exchangeRate: null,
-      });
+    it('leaves THB orders off the FX path entirely', async () => {
+      fxDown();
 
-      // The pull loop re-reads the same conversion next cycle, so a null there
-      // is a delay, not a loss — throwing would abort the whole batch.
-      await expect(
-        service.upsertConversion(
-          {
-            conversion_id: 9103,
-            offer_id: 100,
-            currency: 'VND',
-            payout: 50000,
-            aff_sub1: `user_id:${HEX24}`,
-            conversion_status: 'pending',
-          },
-          { adapter: 'authoritative_pull', authoritative: true },
-        ),
-      ).resolves.toBeNull();
-      expect(conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+      await service.upsertConversion(
+        {
+          conversion_id: 9108,
+          offer_id: 100,
+          currency: 'THB',
+          payout: 30,
+          aff_sub1: `user_id:${HEX24}`,
+          conversion_status: 'pending',
+        },
+        { adapter: 'postback', authoritative: false },
+      );
+
+      expect(mockedConvertToUSD).not.toHaveBeenCalled();
+      const written = conversionModel.findOneAndUpdate.mock.calls[0][1];
+      expect(written).toEqual(
+        expect.objectContaining({ currency: 'THB', payout: 30 }),
+      );
+      expect(written.ingest_fx_pending).toBeUndefined();
+      expect(written.flagged).toBeUndefined();
+    });
+
+    /**
+     * Production routes through the lifecycle service, whose legacy path
+     * reports `duplicate` whenever the status did not move — including the
+     * pending -> pending write that prices a waiting row. The credit side
+     * effects skipped while it waited must run on that write, once, and never
+     * again on later re-sends.
+     */
+    it('credits a deferred order exactly once across the outage and every retry', async () => {
+      const rows = new Map<string, Record<string, unknown>>();
+      const lifecycle = {
+        ingest: jest.fn(async (row: Record<string, unknown>) => {
+          const key = String(row.conversion_id);
+          const before = rows.get(key);
+          rows.set(key, { ...before, ...row });
+          return {
+            outcome:
+              before && before.conversion_status === row.conversion_status
+                ? 'duplicate'
+                : 'legacy_applied',
+          };
+        }),
+      };
+      const provisionalScore = {
+        enabledForIngestion: jest.fn().mockReturnValue(true),
+        enqueuePersistedConversion: jest.fn().mockResolvedValue(1),
+      };
+      const sponsor = { observeConversion: jest.fn() };
+      const lifecycleService = new ConversionIngestService(
+        {
+          findOne: jest.fn((filter: { conversion_id?: unknown }) =>
+            queryReturning(rows.get(String(filter?.conversion_id)) ?? null),
+          ),
+          findOneAndUpdate: jest.fn(),
+        } as never,
+        offerModel as never,
+        deeplinkModel as never,
+        userModel as never,
+        lifecycle as never,
+        analytics as never,
+        notifications as never,
+        undefined,
+        provisionalScore as never,
+        sponsor as never,
+      );
+      const pull = {
+        conversion_id: 9110,
+        offer_id: 100,
+        currency: 'VND',
+        payout: 50000,
+        datetime_conversion: '2026-06-01T10:00:00.000Z',
+        aff_sub1: `user_id:${HEX24}`,
+        conversion_status: 'pending',
+      };
+      const options = {
+        adapter: 'authoritative_pull' as const,
+        authoritative: true,
+      };
+
+      fxDown();
+      await lifecycleService.upsertConversion({ ...pull }, options);
+      await lifecycleService.upsertConversion({ ...pull }, options);
+      expect(rows.get('9110')?.ingest_fx_pending).toBe(true);
+      expect(
+        provisionalScore.enqueuePersistedConversion,
+      ).not.toHaveBeenCalled();
+      expect(sponsor.observeConversion).not.toHaveBeenCalled();
+
+      fxBack();
+      await lifecycleService.upsertConversion({ ...pull }, options);
+      await lifecycleService.upsertConversion({ ...pull }, options);
+      await lifecycleService.upsertConversion({ ...pull }, options);
+
+      expect(rows.size).toBe(1);
+      expect(rows.get('9110')).toEqual(
+        expect.objectContaining({
+          currency: 'USD',
+          payout: 2,
+          ingest_fx_pending: false,
+          flagged: false,
+          flag_reason: null,
+        }),
+      );
+      expect(provisionalScore.enqueuePersistedConversion).toHaveBeenCalledTimes(
+        1,
+      );
+      expect(sponsor.observeConversion).toHaveBeenCalledTimes(1);
+      expect(sponsor.observeConversion.mock.calls[0][0]).toEqual(
+        expect.objectContaining({ currency: 'USD', payout: 2 }),
+      );
     });
   });
 

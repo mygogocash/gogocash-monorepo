@@ -24,6 +24,7 @@ import { SavedModule } from './saved/saved.module';
 import { CatalogModule } from './catalog/catalog.module';
 import { InvolveModule } from './involve/involve.module';
 import { InvolveXtraModule } from './involve-xtra/involve-xtra.module';
+import { FxModule } from './fx/fx.module';
 import { TasksModule } from './tasks/tasks.module';
 import { PdpaModule } from './pdpa/pdpa.module';
 import { GolinkModule } from './golink/golink.module';
@@ -111,6 +112,9 @@ import { isTelegramPollerEnabled } from './common/telegram-poller-gate';
     // TELEGRAM_POLLER_ENABLED=false; only the worker runs the getUpdates
     // poller. See common/telegram-poller-gate.
     ...(isTelegramPollerEnabled() ? [TelegramBotModule] : []),
+    // #3097 — Mongo last-good FX rates for the shared helpers (convertToUSD at
+    // ingest, withdraw.fetchRate's cold fallback) and the no-rate ops alert.
+    FxModule,
     InvolveModule,
     InvolveXtraModule,
     TasksModule,

@@ -979,3 +979,42 @@ describe('ops.account.erasure_incomplete', () => {
     expect(rendered.subject).not.toContain('0 ');
   });
 });
+
+/**
+ * #3097 — the free exchange-rate site is down and no saved rate is young
+ * enough. The reader needs to know that no order is lost, that nobody can
+ * withdraw an unvalued order, and when to get a developer. Never a hostname,
+ * a variable or a ticket number.
+ */
+describe('ops.fx.rate_fetch_failed', () => {
+  it('given a currency > then it names it, says nothing is lost, and when to get a developer', () => {
+    const rendered = renderOpsAlertEvent('ops.fx.rate_fetch_failed', {
+      currency: 'PHP',
+      occurredAt: '2026-10-20T02:00:00.000Z',
+    });
+
+    expect(rendered.subject).toBe(
+      'No exchange rate for PHP — its orders are waiting',
+    );
+    expect(rendered.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ label: 'Currency', value: 'PHP' }),
+        // Bangkok clock: 02:00Z is 09:00 in Bangkok.
+        expect.objectContaining({
+          label: 'Noticed at',
+          value: '20-10-2026 (09:00)',
+        }),
+      ]),
+    );
+    expect(rendered.text).toContain('No order is lost');
+    expect(rendered.text).toContain('pending');
+    expect(rendered.text).toContain('developer');
+    expect(rendered.text).not.toMatch(/exchangerate-api|https?:|#\d{4}|_[A-Z]/);
+  });
+
+  it('given no currency > then the headline still reads as a sentence', () => {
+    const rendered = renderOpsAlertEvent('ops.fx.rate_fetch_failed', {});
+
+    expect(rendered.subject).toBe('No exchange rate — some orders are waiting');
+  });
+});

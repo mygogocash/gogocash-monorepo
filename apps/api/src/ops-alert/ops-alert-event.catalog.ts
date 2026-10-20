@@ -29,6 +29,7 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.offers.pending_review_batch',
   'ops.affiliate.stuck_mint_reservations',
   'ops.conversion.attributed_quarantine',
+  'ops.fx.rate_fetch_failed',
   'ops.scheduler.heartbeat_stale',
   'ops.scheduler.heartbeat_conflict',
   'ops.affiliate.tracking_hop_hidden_batch',
@@ -475,6 +476,38 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     // repeated on every row.
     tableHeader: ['Partner', 'Shop', 'Conversion ID', 'User ID', 'Date'],
     cta: () => ({ label: 'Review now', href: adminUrl('/conversion') }),
+  },
+  /**
+   * #3097 — the free exchange-rate site did not answer, and this server had no
+   * rate for the currency young enough to use (none in memory, and the stored
+   * one is missing or more than a day old). Orders in that currency are saved
+   * as pending in their original amount instead of being dropped; the US
+   * dollar value fills in when a rate returns. Currency code only — no
+   * conversion ids, no member.
+   */
+  'ops.fx.rate_fetch_failed': {
+    key: 'ops.fx.rate_fetch_failed',
+    label: 'Exchange rate unavailable (ops)',
+    tag: 'Exchange rate',
+    subject: (vars) => {
+      const currency = vars.currency?.trim();
+      return currency
+        ? `No exchange rate for ${currency} — its orders are waiting`
+        : 'No exchange rate — some orders are waiting';
+    },
+    // What happened, then the reassuring part the reader asks about first:
+    // nothing is lost and nobody can withdraw money we have not valued.
+    lines: () => [
+      'We could not get an exchange rate for this currency, and the last rate we saved is missing or more than a day old.',
+      'No order is lost. Orders in this currency are saved as pending in their original amount, and nobody can withdraw them until a rate returns.',
+    ],
+    rows: (vars) => [
+      ...optionalRow('Currency', vars.currency),
+      ...optionalRow('Noticed at', bangkokDateTime(vars.occurredAt)),
+    ],
+    closingLines: () => [
+      'The rate comes from a free public website. If this email comes again tomorrow, send it to a developer.',
+    ],
   },
   /**
    * The dead man's switch for the scheduler.

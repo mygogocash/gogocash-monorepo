@@ -252,6 +252,23 @@ describe('releaseQuarantinedAttribution', () => {
     ).resolves.toEqual({ released: false, reason: 'not_quarantined' });
   });
 
+  it('refuses a held row still waiting for a USD rate, without recording a refusal (#3097)', async () => {
+    // Release replays the stored row past pricing; its amounts are still VND.
+    const { service, lifecycle, conversionModel } = build({
+      ...QUARANTINED_ROW,
+      currency: 'VND',
+      payout: 50000,
+      ingest_fx_pending: true,
+    });
+
+    await expect(
+      service.releaseQuarantinedAttribution('4242', { reviewedBy: 'ops' }),
+    ).resolves.toEqual({ released: false, reason: 'fx_pending' });
+    expect(lifecycle.ingest).not.toHaveBeenCalled();
+    // Transient: once a pull prices the row, the release becomes available.
+    expect(conversionModel.updateOne).not.toHaveBeenCalled();
+  });
+
   it('is idempotent — a second release is a no-op, not a second transition', async () => {
     const { service, lifecycle } = build({
       ...QUARANTINED_ROW,

@@ -107,7 +107,11 @@ import { Withdraw, type WithdrawDocument } from './schemas/withdraw.schema';
 import { FeeRate } from './schemas/feeRate.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { WithdrawMethod } from './schemas/withdrawMethod.schema';
-import { rateCurrencyUSD, thaiBanks } from 'src/utils/helper';
+import {
+  lastGoodExchangeRates,
+  rateCurrencyUSD,
+  thaiBanks,
+} from 'src/utils/helper';
 import { toMarket } from 'src/utils/market';
 import {
   buildAutoMyCashbackWithdrawFields,
@@ -3235,6 +3239,18 @@ export class WithdrawService {
       return rate;
     } catch {
       if (cached) return cached.rate;
+      // #3097 — a cold process (fresh deploy) during an upstream outage: use
+      // the shared helper's last good table, which includes the stored Mongo
+      // snapshot and is bounded by its age limit. Deliberately NOT copied into
+      // this cache, whose fallback has no age limit.
+      const lastGood = (await lastGoodExchangeRates(base))?.[target];
+      if (
+        typeof lastGood === 'number' &&
+        Number.isFinite(lastGood) &&
+        lastGood > 0
+      ) {
+        return lastGood;
+      }
       throw new HttpException(
         { message: `Currency conversion temporarily unavailable (${base})` },
         503,

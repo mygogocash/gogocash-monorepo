@@ -6,12 +6,81 @@
 // transient outage is absorbed rather than corrupting output. Only a genuine
 // COLD-CACHE outage still returns the legacy null/[] sentinel, so every existing
 // caller contract is preserved.
+//
+// #3097 — when Nest has wired persistence (`configureFxRatePersistence`), every
+// good fetch is also stored in Mongo, so a process that restarts while the free
+// site is down can still price from the stored table. Every fallback, memory or
+// stored, is bounded by FX_LAST_GOOD_MAX_AGE_MS: past that age the helper
+// returns the null sentinel and the caller defers rather than price money at an
+// old rate. A failed fetch with nothing young enough fires the ops alert hook.
+import { cleanFxRates, getFxRatePersistence } from 'src/fx/fx-rate-persistence';
+
 const FX_TTL_MS = 10 * 60 * 1000;
 const FX_TIMEOUT_MS = 5000;
+/**
+ * #3097 — the oldest rate table any fallback may serve, measured from when our
+ * server fetched it. The free source publishes once a day, so a table younger
+ * than a day is at most one publication behind. There was no limit before
+ * #3097; a day is the conservative bound chosen with it.
+ */
+const FX_LAST_GOOD_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+/** Clock skew tolerated between the server that stored a table and the reader. */
+const FX_FUTURE_SKEW_MS = FX_TTL_MS;
 const fxRatesCache = new Map<
   string,
-  { rates: Record<string, number>; expiresAt: number }
+  { rates: Record<string, number>; expiresAt: number; fetchedAt: number }
 >();
+
+function isYoungEnough(fetchedAt: number, now: number): boolean {
+  const age = now - fetchedAt;
+  return (
+    Number.isFinite(age) &&
+    age <= FX_LAST_GOOD_MAX_AGE_MS &&
+    age >= -FX_FUTURE_SKEW_MS
+  );
+}
+
+/** Test seam: drop the process-local FX table so the next call is cold. */
+function resetFxRatesCacheForTests(): void {
+  fxRatesCache.clear();
+}
+
+/**
+ * #3097 — the last good table for `base` without calling the upstream: process
+ * memory first, then the stored snapshot. Either is used only while it is
+ * younger than FX_LAST_GOOD_MAX_AGE_MS. Never throws; null means "no usable
+ * rate", which callers already treat as unpriceable.
+ */
+async function lastGoodExchangeRates(
+  base: string,
+  now: number = Date.now(),
+): Promise<Record<string, number> | null> {
+  const cached = fxRatesCache.get(base);
+  if (cached && isYoungEnough(cached.fetchedAt, now)) {
+    return cached.rates;
+  }
+  const persistence = getFxRatePersistence();
+  if (!persistence) return null;
+  let snapshot: Awaited<ReturnType<typeof persistence.loadLastGood>> = null;
+  try {
+    snapshot = await persistence.loadLastGood(base);
+  } catch {
+    snapshot = null;
+  }
+  const fetchedAt = snapshot?.fetchedAt?.getTime();
+  const rates = cleanFxRates(snapshot?.rates);
+  if (!rates || fetchedAt === undefined || !isYoungEnough(fetchedAt, now)) {
+    return null;
+  }
+  // Hold the stored table for one TTL so a sustained outage does not read
+  // Mongo on every conversion, but never past the age limit.
+  fxRatesCache.set(base, {
+    rates,
+    fetchedAt,
+    expiresAt: Math.min(now + FX_TTL_MS, fetchedAt + FX_LAST_GOOD_MAX_AGE_MS),
+  });
+  return rates;
+}
 
 async function fetchExchangeRates(
   base: string,
@@ -38,20 +107,43 @@ async function fetchExchangeRates(
       if (!rates || typeof rates !== 'object') {
         throw new Error(`Exchange rates not found for ${base}`);
       }
-      fxRatesCache.set(base, { rates, expiresAt: now + FX_TTL_MS });
+      fxRatesCache.set(base, {
+        rates,
+        expiresAt: now + FX_TTL_MS,
+        fetchedAt: now,
+      });
+      persistLastGood(base, rates, now);
       return rates;
     } finally {
       clearTimeout(timer);
     }
   } catch (error) {
-    // Fail-soft: serve the last-known rates through a transient outage. Only a
-    // cold cache falls through to the caller's null/[] sentinel.
-    if (cached) {
-      return cached.rates;
+    // Fail-soft: serve the last-known rates through a transient outage — from
+    // process memory, else from the stored snapshot that survives deploys
+    // (#3097) — but only while they are young enough. Anything else falls
+    // through to the caller's null/[] sentinel.
+    const lastGood = await lastGoodExchangeRates(base, now);
+    if (lastGood) {
+      return lastGood;
     }
+    getFxRatePersistence()?.onColdFetchFailure?.(base);
     console.error(`Error fetching exchange rates for ${base}:`, error);
     return null;
   }
+}
+
+/** Fire-and-forget: storing the table must never slow down or break pricing. */
+function persistLastGood(
+  base: string,
+  rates: Record<string, number>,
+  fetchedAt: number,
+): void {
+  const persistence = getFxRatePersistence();
+  const cleaned = cleanFxRates(rates);
+  if (!persistence || !cleaned) return;
+  persistence
+    .saveLastGood(base, cleaned, new Date(fetchedAt))
+    .catch(() => undefined);
 }
 
 async function convertToUSD(
@@ -184,4 +276,12 @@ const thaiBanks = [
     nameTh: 'ธนาคารเกียรตินาคินภัทร',
   },
 ];
-export { convertToUSD, thaiBanks, convertToTHB, rateCurrencyUSD };
+export {
+  convertToUSD,
+  thaiBanks,
+  convertToTHB,
+  rateCurrencyUSD,
+  lastGoodExchangeRates,
+  resetFxRatesCacheForTests,
+  FX_LAST_GOOD_MAX_AGE_MS,
+};

@@ -47,6 +47,9 @@ const AUDIENCE_BY_EVENT: Record<
   'ops.affiliate.stuck_mint_reservations': ['superadmin', 'approver'],
   'ops.affiliate.tracking_hop_hidden_batch': ['superadmin', 'approver'],
   'ops.conversion.attributed_quarantine': ['superadmin', 'approver'],
+  // #3097 — orders waiting for an exchange rate; same audience as the other
+  // conversion alerts until a dedicated FX on-call list exists.
+  'ops.fx.rate_fetch_failed': ['superadmin', 'approver'],
   'ops.scheduler.heartbeat_healthy': ['superadmin', 'approver'],
   'ops.affiliate.involve_mint_quota_warn': ['superadmin', 'approver'],
   // #2781 — a privacy obligation. Escalated by the people who can act on it.
