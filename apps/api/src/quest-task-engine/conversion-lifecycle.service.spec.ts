@@ -1,4 +1,4 @@
-import { ServiceUnavailableException } from '@nestjs/common';
+import { Logger, ServiceUnavailableException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { QuestConversionLifecycleService } from './conversion-lifecycle.service';
@@ -91,6 +91,9 @@ describe('QuestConversionLifecycleService', () => {
       freezeMatchingInSession: jest.fn().mockResolvedValue(1),
     };
     const analytics = { capture: jest.fn().mockResolvedValue(undefined) };
+    const opsAlerts = {
+      dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
+    };
     const service = new QuestConversionLifecycleService(
       connection as never,
       conversionModel as never,
@@ -100,6 +103,7 @@ describe('QuestConversionLifecycleService', () => {
       transactions as never,
       revisionFence as never,
       analytics as never,
+      opsAlerts as never,
     );
     orderClaims.findOne.mockImplementation(
       (_filter: Record<string, unknown>) => {
@@ -112,6 +116,7 @@ describe('QuestConversionLifecycleService', () => {
     return {
       service,
       analytics,
+      opsAlerts,
       session,
       connection,
       orderClaims,
@@ -190,6 +195,13 @@ describe('QuestConversionLifecycleService', () => {
       }),
       expect.objectContaining({ session: mocks.session, upsert: true }),
     );
+    // #3093: a set-aside approval is never silent again.
+    expect(mocks.opsAlerts.dispatch).toHaveBeenCalledTimes(1);
+    expect(mocks.opsAlerts.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: 'ops.conversion.merchant_order_identity_conflict',
+      }),
+    );
   });
 
   it('quarantines the concurrent loser of the atomic merchant-order claim', async () => {
@@ -219,6 +231,7 @@ describe('QuestConversionLifecycleService', () => {
       }),
       expect.objectContaining({ session: mocks.session, upsert: true }),
     );
+    expect(mocks.opsAlerts.dispatch).toHaveBeenCalledTimes(1);
   });
 
   it('retries a transactional E11000 only when the committed order owner is the same conversion', async () => {
@@ -268,6 +281,7 @@ describe('QuestConversionLifecycleService', () => {
       }),
       { upsert: true },
     );
+    expect(mocks.opsAlerts.dispatch).toHaveBeenCalledTimes(1);
   });
 
   it('does not reserve an order for a stale provider transition', async () => {
@@ -311,6 +325,8 @@ describe('QuestConversionLifecycleService', () => {
     ).resolves.toMatchObject({ outcome: 'quarantined' });
 
     expect(mocks.orderClaims.updateOne).not.toHaveBeenCalled();
+    // A different quarantine reason; the merchant-order alert stays quiet.
+    expect(mocks.opsAlerts.dispatch).not.toHaveBeenCalled();
   });
 
   it('does not reserve an order for a rejected provider event', async () => {
@@ -1307,5 +1323,289 @@ describe('QuestConversionLifecycleService', () => {
     ).resolves.toMatchObject({ outcome: 'excluded_synthetic' });
     expect(mocks.conversionModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
     expect(mocks.outboxModel.create).not.toHaveBeenCalled();
+  });
+
+  /**
+   * #3093 — 715 Shopee TH approvals and 7 Trip.com bookings stayed Pending
+   * because the fence read the product name / booking type as the order
+   * number. These go through `ingest` with a claim store that behaves like the
+   * real `_id`-keyed collection, so a shared claim really does block the
+   * second writer. Each network is checked in both directions: different
+   * orders are paid, and a true repeat of one order is still refused.
+   */
+  describe('#3093 merchant-order identity', () => {
+    function useClaimStore(mocks: ReturnType<typeof makeService>) {
+      const store = new Map<string, Record<string, unknown>>();
+      mocks.orderClaims.updateOne.mockImplementation(
+        (
+          filter: Record<string, unknown>,
+          update: { $setOnInsert: Record<string, unknown> },
+        ) => {
+          const id = String(filter._id);
+          if (!store.has(id)) store.set(id, { ...update.$setOnInsert });
+          return Promise.resolve({ upsertedCount: 1 });
+        },
+      );
+      mocks.orderClaims.findOne.mockImplementation(
+        (filter: Record<string, unknown>) =>
+          Promise.resolve(store.get(String(filter._id)) ?? null),
+      );
+      return store;
+    }
+
+    function shopeeApproval(overrides: Record<string, unknown> = {}) {
+      return conversion({
+        offer_name: 'Shopee TH - CPS',
+        merchant_id: 5031,
+        provider_account: 'publisher-th',
+        provider_conversion_id: '742855124',
+        adv_sub1: '11100001 | 260224GR68U4U3',
+        adv_sub2: 'Popular phone case',
+        conversion_status: 'approved',
+        ...overrides,
+      });
+    }
+
+    function tripApproval(overrides: Record<string, unknown> = {}) {
+      return conversion({
+        offer_name: 'Trip.com - CPS',
+        merchant_id: 103949,
+        provider_account: 'publisher-th',
+        provider_conversion_id: '782778421',
+        adv_sub1: '1128471234567',
+        adv_sub2: 'FlightInternate',
+        conversion_status: 'approved',
+        ...overrides,
+      });
+    }
+
+    it('pays two Shopee customers who bought the same product', async () => {
+      const mocks = makeService();
+      useClaimStore(mocks);
+
+      await expect(
+        mocks.service.ingest(shopeeApproval()),
+      ).resolves.toMatchObject({ outcome: 'applied' });
+      await expect(
+        mocks.service.ingest(
+          shopeeApproval({
+            conversion_id: 9002,
+            provider_conversion_id: '755367943',
+            adv_sub1: '11100002 | 260301KX11B2C9',
+          }),
+        ),
+      ).resolves.toMatchObject({ outcome: 'applied' });
+
+      expect(mocks.quarantineModel.updateOne).not.toHaveBeenCalled();
+      expect(mocks.opsAlerts.dispatch).not.toHaveBeenCalled();
+    });
+
+    it('pays two Shopee lines of the same product in one order', async () => {
+      const mocks = makeService();
+      useClaimStore(mocks);
+
+      await expect(
+        mocks.service.ingest(shopeeApproval()),
+      ).resolves.toMatchObject({ outcome: 'applied' });
+      await expect(
+        mocks.service.ingest(
+          shopeeApproval({
+            conversion_id: 9002,
+            provider_conversion_id: '742855125',
+          }),
+        ),
+      ).resolves.toMatchObject({ outcome: 'applied' });
+
+      expect(mocks.conversionModel.findOneAndUpdate).toHaveBeenCalledTimes(2);
+      expect(mocks.opsAlerts.dispatch).not.toHaveBeenCalled();
+    });
+
+    it('refuses the same Shopee order line arriving under a second provider identity', async () => {
+      const mocks = makeService();
+      useClaimStore(mocks);
+
+      await expect(
+        mocks.service.ingest(shopeeApproval()),
+      ).resolves.toMatchObject({ outcome: 'applied' });
+      await expect(
+        mocks.service.ingest(shopeeApproval({ provider_account: 'default' })),
+      ).resolves.toMatchObject({ outcome: 'quarantined' });
+
+      // Only the first identity's row was ever projected.
+      expect(mocks.conversionModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      expect(mocks.quarantineModel.updateOne).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          $setOnInsert: expect.objectContaining({
+            reason: 'merchant_order_identity_conflict',
+            provider_account: 'default',
+          }),
+        }),
+        expect.objectContaining({ session: mocks.session, upsert: true }),
+      );
+      expect(mocks.opsAlerts.dispatch).toHaveBeenCalledTimes(1);
+      expect(mocks.opsAlerts.dispatch).toHaveBeenCalledWith({
+        event: 'ops.conversion.merchant_order_identity_conflict',
+        occurrenceId: expect.stringMatching(
+          /^merchant-order-conflict:\d{4}-\d{2}-\d{2}:5031$/,
+        ),
+        vars: expect.objectContaining({
+          shop: 'Shopee TH - CPS',
+          reference: '742855124',
+          occurredAt: expect.any(String),
+        }),
+      });
+      // PDPA: no order number, product name or member in the alert.
+      const alert = JSON.stringify(mocks.opsAlerts.dispatch.mock.calls[0][0]);
+      expect(alert).not.toContain('260224GR68U4U3');
+      expect(alert).not.toContain('Popular phone case');
+      expect(alert).not.toContain('68bf99fed9667685c1637607');
+    });
+
+    it('pays two Trip.com bookings of the same type', async () => {
+      const mocks = makeService();
+      useClaimStore(mocks);
+
+      await expect(mocks.service.ingest(tripApproval())).resolves.toMatchObject(
+        { outcome: 'applied' },
+      );
+      await expect(
+        mocks.service.ingest(
+          tripApproval({
+            conversion_id: 9002,
+            provider_conversion_id: '782778422',
+            adv_sub1: '1128479876543',
+          }),
+        ),
+      ).resolves.toMatchObject({ outcome: 'applied' });
+
+      expect(mocks.quarantineModel.updateOne).not.toHaveBeenCalled();
+      expect(mocks.opsAlerts.dispatch).not.toHaveBeenCalled();
+    });
+
+    it('refuses a second Trip.com conversion for a booking another identity already claimed', async () => {
+      const mocks = makeService();
+      useClaimStore(mocks);
+
+      await expect(mocks.service.ingest(tripApproval())).resolves.toMatchObject(
+        { outcome: 'applied' },
+      );
+      await expect(
+        mocks.service.ingest(
+          tripApproval({
+            conversion_id: 9002,
+            provider_conversion_id: '782778499',
+            adv_sub2: 'HotelInternate',
+          }),
+        ),
+      ).resolves.toMatchObject({ outcome: 'quarantined' });
+
+      expect(mocks.conversionModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      expect(mocks.opsAlerts.dispatch).toHaveBeenCalledTimes(1);
+    });
+
+    it('refuses a Trip.com booking that a pre-claim manual row holds in another adv_sub field', async () => {
+      const mocks = makeService();
+      useClaimStore(mocks);
+      const manual = current({
+        offer_name: 'Trip.com - CPS',
+        merchant_id: 103949,
+        provider_account: 'default',
+        provider_conversion_id: 'admin-order:def',
+        adv_sub2: '1128471234567',
+      });
+      mocks.conversionModel.findOne.mockImplementation(
+        (filter: { $or?: Record<string, unknown>[] }) =>
+          Promise.resolve(
+            filter.$or?.some((clause) => 'adv_sub1' in clause) ? manual : null,
+          ),
+      );
+
+      await expect(mocks.service.ingest(tripApproval())).resolves.toMatchObject(
+        { outcome: 'quarantined' },
+      );
+
+      expect(mocks.orderClaims.updateOne).not.toHaveBeenCalled();
+      expect(mocks.conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(mocks.opsAlerts.dispatch).toHaveBeenCalledTimes(1);
+    });
+
+    it('alerts only after the transaction that parked the approval has committed', async () => {
+      const mocks = makeService();
+      let committed = false;
+      mocks.session.withTransaction.mockImplementation(
+        async (operation: () => Promise<void>) => {
+          await operation();
+          committed = true;
+        },
+      );
+      let committedWhenAlerted: boolean | undefined;
+      mocks.opsAlerts.dispatch.mockImplementation(() => {
+        committedWhenAlerted = committed;
+        return Promise.resolve({ status: 'sent' });
+      });
+      mocks.orderClaims.findOne.mockResolvedValue({
+        canonical_identity: 'involve:other-account:other-conversion',
+      });
+
+      await expect(mocks.service.ingest(tripApproval())).resolves.toMatchObject(
+        { outcome: 'quarantined' },
+      );
+
+      expect(committedWhenAlerted).toBe(true);
+    });
+
+    it('logs and alerts a parked approval on the pre-journal (legacy) path, once per shop per day', async () => {
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      try {
+        const mocks = makeService();
+        mocks.transactions.durableJournalRequired.mockResolvedValue(false);
+        mocks.orderClaims.findOne.mockResolvedValue({
+          canonical_identity: 'involve:other-account:other-conversion',
+        });
+
+        for (const id of ['782778421', '782778422']) {
+          await expect(
+            mocks.service.ingest(
+              tripApproval({
+                conversion_id: Number(id),
+                provider_conversion_id: id,
+              }),
+            ),
+          ).resolves.toMatchObject({ outcome: 'quarantined' });
+        }
+
+        expect(mocks.quarantineModel.updateOne).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({
+            $setOnInsert: expect.objectContaining({
+              reason: 'merchant_order_identity_conflict',
+            }),
+          }),
+          { upsert: true },
+        );
+        // Every conflict is logged with the ids an operator searches by...
+        const lines = warn.mock.calls.map((call) => String(call[0]));
+        expect(
+          lines.filter((line) =>
+            line.startsWith('merchant_order_identity_conflict '),
+          ),
+        ).toEqual([
+          expect.stringContaining('provider_conversion_id=782778421'),
+          expect.stringContaining('provider_conversion_id=782778422'),
+        ]);
+        expect(lines.join('\n')).not.toContain('1128471234567');
+        // ...but one shop's conflicts on one Bangkok day share one email.
+        const occurrences = mocks.opsAlerts.dispatch.mock.calls.map(
+          (call) => (call[0] as { occurrenceId: string }).occurrenceId,
+        );
+        expect(occurrences).toHaveLength(2);
+        expect(new Set(occurrences).size).toBe(1);
+      } finally {
+        warn.mockRestore();
+      }
+    });
   });
 });

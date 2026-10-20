@@ -6,6 +6,7 @@ import { AnalyticsModule } from 'src/analytics/analytics.module';
 import { MarketAvailabilityModule } from 'src/market-availability/market-availability.module';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { NotificationModule } from 'src/notification/notification.module';
+import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { QUEST_TASK_STATE_INSPECTOR } from 'src/point/quest-task.contract';
 import { Point, PointSchema } from 'src/point/schemas/point.schema';
 import {
@@ -102,6 +103,11 @@ import { RevenueCatConfigurationModule } from 'src/customer-billing/revenuecat-c
     NotificationModule,
     RevenueCatConfigurationModule,
     AnalyticsModule,
+    // #3093: QuestConversionLifecycleService injects OpsAlertService
+    // @Optional() to alert when the merchant-order fence parks an approval.
+    // Optional means a missing import fails SILENTLY, so
+    // quest-task-engine.module.spec asserts it is here.
+    OpsAlertModule,
     // #1953: AccountRegistrationService holds a declared market to the markets
     // operators have actually opened, and that allowlist is recorded state now
     // rather than the LAUNCHED_MARKETS environment variable. Required, not

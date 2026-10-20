@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import {
+  MERCHANT_ORDER_ADV_SUB_FIELDS,
   MERCHANT_ORDER_CLAIMS_COLLECTION,
   merchantOrderClaim,
 } from './merchant-order-claim';
@@ -52,7 +53,13 @@ async function expectedClaims(
         conversion_status: {
           $in: [/^\s*pending\s*$/i, ...payableStatuses.$in],
         },
-        adv_sub2: { $type: 'string', $ne: '' },
+        // #3093: the order is not always in adv_sub2 (Shopee keeps it in
+        // adv_sub1, Trip.com in whichever field holds the booking id). Read
+        // every row that could resolve a claim; merchantOrderClaim still
+        // drops synthetic rewards and rows with no real order number.
+        $or: MERCHANT_ORDER_ADV_SUB_FIELDS.map((field) => ({
+          [field]: { $type: 'string', $ne: '' },
+        })),
       },
       {
         projection: {
@@ -62,7 +69,9 @@ async function expectedClaims(
           provider_conversion_id: 1,
           conversion_id: 1,
           merchant_id: 1,
-          adv_sub2: 1,
+          ...Object.fromEntries(
+            MERCHANT_ORDER_ADV_SUB_FIELDS.map((field) => [field, 1]),
+          ),
           offer_name: 1,
           quest_synthetic_reward: 1,
           reward_idempotency_key: 1,

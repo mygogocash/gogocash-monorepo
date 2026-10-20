@@ -1018,3 +1018,65 @@ describe('ops.fx.rate_fetch_failed', () => {
     expect(rendered.subject).toBe('No exchange rate — some orders are waiting');
   });
 });
+
+/**
+ * #3093 — the merchant-order fence held back an update because another
+ * conversion already holds the same order number. The reader needs to know
+ * that nothing was paid twice, that the member still sees Pending, which
+ * conversion to look up, and when to get a developer. Never an order number,
+ * a product name, a member, a ticket number or a variable name.
+ */
+describe('ops.conversion.merchant_order_identity_conflict', () => {
+  it('given a shop and conversion > then it names them, says nothing was paid twice, and when to get a developer', () => {
+    expect(OPS_ALERT_EVENT_KEYS).toContain(
+      'ops.conversion.merchant_order_identity_conflict',
+    );
+    const rendered = renderOpsAlertEvent(
+      'ops.conversion.merchant_order_identity_conflict',
+      {
+        shop: 'Shopee TH - CPS',
+        reference: '742855124',
+        method: 'Shopee order number and item',
+        occurredAt: '2026-10-20T02:00:00.000Z',
+      },
+    );
+
+    expect(rendered.subject).toBe(
+      'A Shopee TH - CPS order was held back as a possible repeat',
+    );
+    expect(rendered.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ label: 'Shop', value: 'Shopee TH - CPS' }),
+        expect.objectContaining({ label: 'Conversion ID', value: '742855124' }),
+        expect.objectContaining({
+          label: 'Matched on',
+          value: 'Shopee order number and item',
+        }),
+        // Bangkok clock: 02:00Z is 09:00 in Bangkok.
+        expect.objectContaining({
+          label: 'Noticed at',
+          value: '20-10-2026 (09:00)',
+        }),
+      ]),
+    );
+    expect(rendered.text).toContain('not paid a second time');
+    expect(rendered.text).toContain('Pending');
+    expect(rendered.text).toContain('developer');
+    expect(rendered.cta).toEqual({
+      label: 'Open conversions',
+      href: expect.stringMatching(/\/conversion$/),
+    });
+    expect(rendered.text).not.toMatch(/#\d{4}|_[A-Za-z]|adv_sub|quarantine/);
+  });
+
+  it('given no vars > then the headline still reads as a sentence', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.conversion.merchant_order_identity_conflict',
+      {},
+    );
+
+    expect(rendered.subject).toBe(
+      'An order was held back as a possible repeat',
+    );
+  });
+});

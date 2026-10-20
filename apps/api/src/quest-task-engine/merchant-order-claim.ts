@@ -11,12 +11,52 @@ export const MERCHANT_ORDER_CLAIMS_COLLECTION =
 export const CONVERSION_MERCHANT_ORDER_CLAIMS_READY_FLAG =
   'CONVERSION_MERCHANT_ORDER_CLAIMS_READY';
 
-export type MerchantOrderClaim = {
-  claimId: string;
-  canonicalIdentity: string;
+/** Quarantine reason when another identity already owns the merchant order. */
+export const MERCHANT_ORDER_IDENTITY_CONFLICT_REASON =
+  'merchant_order_identity_conflict';
+
+/**
+ * Where the fence found the real merchant order (#3093). Logged and reported;
+ * it never carries the order text itself.
+ */
+export type MerchantOrderIdentityStrategy =
+  'shopee_adv_sub1' | 'trip_booking' | 'adv_sub2';
+
+export type MerchantOrderIdentity = {
   merchantId: number;
   normalizedOrderId: string;
+  /**
+   * Set when one merchant order legitimately carries several conversions
+   * (Shopee reports one conversion per order line). Each line then reserves
+   * its own claim, so siblings never block each other.
+   */
+  lineItemKey: string | null;
+  strategy: MerchantOrderIdentityStrategy;
 };
+
+export type MerchantOrderClaim = MerchantOrderIdentity & {
+  claimId: string;
+  canonicalIdentity: string;
+};
+
+/** Every advertiser sub field a merchant order can be found in. */
+export const MERCHANT_ORDER_ADV_SUB_FIELDS = [
+  'adv_sub1',
+  'adv_sub2',
+  'adv_sub3',
+  'adv_sub4',
+  'adv_sub5',
+] as const;
+
+/** Involve stamps the Trip.com booking TYPE into adv_sub2, never its id. */
+const TRIP_BOOKING_TYPE_LABELS = new Set([
+  'flightinternate',
+  'hotelinternate',
+  'activity',
+  'bundle',
+  'flight',
+  'hotel',
+]);
 
 export function isConversionMerchantOrderClaimsReady(
   env: NodeJS.ProcessEnv = process.env,
@@ -24,49 +64,196 @@ export function isConversionMerchantOrderClaimsReady(
   return env[CONVERSION_MERCHANT_ORDER_CLAIMS_READY_FLAG] === 'true';
 }
 
+function normalizeToken(value: unknown): string {
+  return typeof value === 'string' ? value.normalize('NFKC').trim() : '';
+}
+
+/**
+ * The advertiser sub fields, Unicode-normalised and trimmed, for the fence
+ * only. Absent and non-string fields stay absent.
+ */
+export function merchantOrderAdvSubFields(
+  conversion: Record<string, unknown>,
+): Partial<Record<(typeof MERCHANT_ORDER_ADV_SUB_FIELDS)[number], string>> {
+  return Object.fromEntries(
+    MERCHANT_ORDER_ADV_SUB_FIELDS.flatMap((field) =>
+      typeof conversion[field] === 'string'
+        ? [[field, normalizeToken(conversion[field])]]
+        : [],
+    ),
+  );
+}
+
+/**
+ * True for an order- or booking-number-shaped token: 4 to 64 characters of
+ * letters, digits and `._/-`, at least one digit, and not a date. Product
+ * titles (spaces), booking type labels and country codes (no digits), dates
+ * and the `checkout|order` pair itself are all refused.
+ */
+export function looksLikeMerchantOrderId(value: string): boolean {
+  const token = value.trim();
+  if (token.length < 4 || token.length > 64) return false;
+  if (!/^[A-Za-z0-9._/-]+$/.test(token)) return false;
+  if (!/\d/.test(token)) return false;
+  return !/^\d{4}-\d{2}-\d{2}/.test(token);
+}
+
+function offerNetwork(offerName: unknown): 'shopee' | 'trip' | 'other' {
+  const name = normalizeToken(offerName).toLowerCase();
+  if (name.includes('shopee')) return 'shopee';
+  if (name.includes('trip.com')) return 'trip';
+  return 'other';
+}
+
+function isSyntheticReward(conversion: Record<string, unknown>): boolean {
+  return (
+    conversion.quest_synthetic_reward === true ||
+    (typeof conversion.reward_idempotency_key === 'string' &&
+      conversion.reward_idempotency_key.trim() !== '') ||
+    (typeof conversion.quest_payout_key === 'string' &&
+      conversion.quest_payout_key.trim() !== '') ||
+    conversion.offer_name === 'reward_conversion_quest'
+  );
+}
+
+/** The provider conversion id, read exactly as the canonical address reads it. */
+function lineItemKeyOf(conversion: Record<string, unknown>): string | null {
+  const raw = conversion.provider_conversion_id ?? conversion.conversion_id;
+  if (raw === undefined || raw === null) return null;
+  const key = String(raw).trim();
+  return key || null;
+}
+
+/** Shopee TH: adv_sub1 is `checkout_id | order_id`; adv_sub2 is the product. */
+function shopeeOrderId(conversion: Record<string, unknown>): string | null {
+  const parts = normalizeToken(conversion.adv_sub1)
+    .split('|')
+    .map((part) => part.trim());
+  // Anything but exactly one pipe is a format we have not seen: do not guess.
+  if (parts.length !== 2) return null;
+  return looksLikeMerchantOrderId(parts[1]) ? parts[1] : null;
+}
+
+/** Trip.com: the first adv_sub field that holds a booking id, never a label. */
+function tripBookingId(conversion: Record<string, unknown>): string | null {
+  for (const field of MERCHANT_ORDER_ADV_SUB_FIELDS) {
+    const candidate = normalizeToken(conversion[field]);
+    if (TRIP_BOOKING_TYPE_LABELS.has(candidate.toLowerCase())) continue;
+    if (looksLikeMerchantOrderId(candidate)) return candidate;
+  }
+  return null;
+}
+
+/**
+ * The real merchant order behind a conversion, per network (#3093).
+ *
+ * - Shopee: the order id from adv_sub1, plus the conversion's own id as the
+ *   line key. A Shopee row without that pair (a manual entry, another Shopee
+ *   programme) falls back to the adv_sub2 rule below.
+ * - Trip.com: the booking id from the adv_sub fields; adv_sub2 is the type.
+ * - Everyone else: adv_sub2, as before, when it reads as an order number.
+ *
+ * Null means no real order number is known. Callers skip the fence rather
+ * than claim a product name or booking type, which is what parked 715 Shopee
+ * approvals and 7 Trip.com bookings on Pending.
+ */
+export function resolveMerchantOrderIdentity(
+  conversion: Record<string, unknown>,
+): MerchantOrderIdentity | null {
+  if (isSyntheticReward(conversion)) return null;
+  const merchantId = Number(conversion.merchant_id);
+  if (!Number.isSafeInteger(merchantId) || merchantId <= 0) return null;
+
+  const network = offerNetwork(conversion.offer_name);
+  if (network === 'shopee') {
+    const orderId = shopeeOrderId(conversion);
+    const lineItemKey = lineItemKeyOf(conversion);
+    if (orderId && lineItemKey) {
+      return {
+        merchantId,
+        normalizedOrderId: orderId,
+        lineItemKey,
+        strategy: 'shopee_adv_sub1',
+      };
+    }
+  }
+  if (network === 'trip') {
+    const bookingId = tripBookingId(conversion);
+    return bookingId
+      ? {
+          merchantId,
+          normalizedOrderId: bookingId,
+          lineItemKey: null,
+          strategy: 'trip_booking',
+        }
+      : null;
+  }
+
+  const advSub2 = normalizeToken(conversion.adv_sub2);
+  if (!looksLikeMerchantOrderId(advSub2)) return null;
+  return {
+    merchantId,
+    normalizedOrderId: advSub2,
+    lineItemKey: null,
+    strategy: 'adv_sub2',
+  };
+}
+
+/**
+ * Filter for conversion rows written before the claim collection existed that
+ * already hold this merchant order. Null for Shopee lines: siblings share the
+ * order id and must not block each other.
+ */
+export function merchantOrderExistingOwnerFilter(
+  identity: MerchantOrderIdentity,
+): Record<string, unknown> | null {
+  if (identity.lineItemKey !== null) return null;
+  if (identity.strategy === 'trip_booking') {
+    return {
+      merchant_id: identity.merchantId,
+      $or: MERCHANT_ORDER_ADV_SUB_FIELDS.map((field) => ({
+        [field]: identity.normalizedOrderId,
+      })),
+    };
+  }
+  return {
+    merchant_id: identity.merchantId,
+    adv_sub2: identity.normalizedOrderId,
+  };
+}
+
 /**
  * Derive a provider-independent merchant-order fence.
  *
- * `adv_sub2` is the advertiser order id on ordinary affiliate conversions.
- * Synthetic rewards reuse that field for a human label, so they must never
+ * Synthetic rewards reuse the adv_sub fields for human labels, so they never
  * enter this namespace. The raw order is already stored on the conversion;
  * hashing keeps it out of duplicate-key diagnostics and collection indexes.
+ *
+ * A whole-order claim keeps the original `v1` digest byte for byte, so every
+ * claim written before #3093 still fences the same order (and a manual entry
+ * and a partner record of one booking meet on one claim). A Shopee line claim
+ * lives in `v2`, keyed by order and line, so it can never collide with a `v1`
+ * claim made from a product name.
  */
 export function merchantOrderClaim(
   conversion: Record<string, unknown>,
   address: CanonicalConversionAddress = canonicalConversionAddress(conversion),
 ): MerchantOrderClaim | null {
-  if (
-    conversion.quest_synthetic_reward === true ||
-    (typeof conversion.reward_idempotency_key === 'string' &&
-      conversion.reward_idempotency_key.trim()) ||
-    (typeof conversion.quest_payout_key === 'string' &&
-      conversion.quest_payout_key.trim()) ||
-    conversion.offer_name === 'reward_conversion_quest'
-  ) {
-    return null;
-  }
+  const identity = resolveMerchantOrderIdentity(conversion);
+  if (!identity) return null;
 
-  const merchantId = Number(conversion.merchant_id);
-  const normalizedOrderId =
-    typeof conversion.adv_sub2 === 'string'
-      ? conversion.adv_sub2.normalize('NFKC').trim()
-      : '';
-  if (
-    !Number.isSafeInteger(merchantId) ||
-    merchantId <= 0 ||
-    !normalizedOrderId
-  ) {
-    return null;
-  }
-
-  const digest = createHash('sha256')
-    .update(`v1\0${merchantId}\0${normalizedOrderId}`)
-    .digest('hex');
+  const { merchantId, normalizedOrderId, lineItemKey } = identity;
+  const claimId =
+    lineItemKey === null
+      ? `merchant-order:v1:${createHash('sha256')
+          .update(`v1\0${merchantId}\0${normalizedOrderId}`)
+          .digest('hex')}`
+      : `merchant-order:v2:${createHash('sha256')
+          .update(`v2\0${merchantId}\0${normalizedOrderId}\0${lineItemKey}`)
+          .digest('hex')}`;
   return {
-    claimId: `merchant-order:v1:${digest}`,
+    ...identity,
+    claimId,
     canonicalIdentity: canonicalConversionIdentity(address),
-    merchantId,
-    normalizedOrderId,
   };
 }

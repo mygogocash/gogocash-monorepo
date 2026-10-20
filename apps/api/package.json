@@ -93,6 +93,8 @@
     "audit:brand-affiliate-ownership": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types scripts/audit-brand-affiliate-ownership.ts --dry-run",
     "migrate:conversion-provider-identity": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-conversion-provider-identity.ts",
     "migrate:merchant-order-claims": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-merchant-order-claims.ts",
+    "repair:merchant-order-quarantine": "node -r ./scripts/register-swc-runtime.cjs scripts/repair-merchant-order-quarantine.ts",
+    "repair:merchant-order-quarantine:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/repair-merchant-order-quarantine.ts --dry-run",
     "migrate:referred-by-index": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-referred-by-index.ts",
     "migrate:reward-conversion-idempotency-index": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-reward-conversion-idempotency-index.ts",
     "migrate:conversion-user-status-index": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-conversion-user-status-index.ts",

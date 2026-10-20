@@ -8,6 +8,11 @@ function matchesFilter(
   filter: Record<string, unknown>,
 ): boolean {
   return Object.entries(filter).every(([field, condition]) => {
+    if (field === '$or' && Array.isArray(condition)) {
+      return condition.some((clause) =>
+        matchesFilter(row, clause as Record<string, unknown>),
+      );
+    }
     const value = row[field];
     if (!condition || typeof condition !== 'object') {
       return value === condition;
@@ -188,6 +193,101 @@ describe('merchant order claim migration', () => {
       migrateMerchantOrderClaims(fixture.db, { apply: true }),
     ).rejects.toThrow(/manual adjudication/i);
     expect(fixture.updateOne).not.toHaveBeenCalled();
+  });
+
+  /**
+   * #3093 — Shopee TH stores the product name in adv_sub2 and the order in
+   * adv_sub1. Before the fix this audit read two customers who bought the same
+   * product as one order owned twice, and refused to attest readiness.
+   */
+  it('reads the Shopee order from adv_sub1, so a shared product name is not a conflict', async () => {
+    const shopee = {
+      ...base,
+      merchant_id: 5031,
+      offer_name: 'Shopee TH - CPS',
+      adv_sub2: 'Popular phone case',
+    };
+    const fixture = database([
+      {
+        ...shopee,
+        _id: 'row-1',
+        conversion_id: 1,
+        provider_conversion_id: '742855124',
+        adv_sub1: '11100001 | 260224GR68U4U3',
+      },
+      {
+        ...shopee,
+        _id: 'row-2',
+        conversion_id: 2,
+        provider_conversion_id: '755367943',
+        adv_sub1: '11100002 | 260301KX11B2C9',
+      },
+      {
+        // A second line of the first order.
+        ...shopee,
+        _id: 'row-3',
+        conversion_id: 3,
+        provider_conversion_id: '742855125',
+        adv_sub1: '11100001 | 260224GR68U4U3',
+      },
+    ]);
+
+    await expect(
+      migrateMerchantOrderClaims(fixture.db, { apply: false }),
+    ).resolves.toMatchObject({
+      applicableConversions: 3,
+      canonicalClaims: 3,
+      conflicts: [],
+    });
+    // The fake declares only the filter; the migration also passes options.
+    const [filter, options] = fixture.conversionFind.mock
+      .calls[0] as unknown as [
+      Record<string, unknown>,
+      { projection: Record<string, number> },
+    ];
+    // Real Mongo drops unprojected fields; without these the resolver would
+    // fall back to adv_sub2 and the audit would lie.
+    for (const field of [
+      'adv_sub1',
+      'adv_sub2',
+      'adv_sub3',
+      'adv_sub4',
+      'adv_sub5',
+    ]) {
+      expect(options.projection[field]).toBe(1);
+    }
+    expect(filter.$or).toEqual(
+      expect.arrayContaining([{ adv_sub1: { $type: 'string', $ne: '' } }]),
+    );
+  });
+
+  it('still blocks two identities claiming one Trip.com booking', async () => {
+    const trip = {
+      ...base,
+      merchant_id: 103949,
+      offer_name: 'Trip.com - CPS',
+    };
+    const fixture = database([
+      {
+        ...trip,
+        _id: 'row-1',
+        conversion_id: 1,
+        provider_conversion_id: '782778421',
+        adv_sub1: '1128471234567',
+        adv_sub2: 'FlightInternate',
+      },
+      {
+        ...trip,
+        _id: 'row-2',
+        provider_account: 'default',
+        conversion_id: -2,
+        provider_conversion_id: 'admin-order:def',
+        adv_sub2: '1128471234567',
+      },
+    ]);
+
+    const dry = await migrateMerchantOrderClaims(fixture.db, { apply: false });
+    expect(dry.conflicts).toHaveLength(1);
   });
 
   it('excludes synthetic reward labels from merchant order claims', async () => {

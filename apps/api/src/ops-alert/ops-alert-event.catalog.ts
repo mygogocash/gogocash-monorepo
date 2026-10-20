@@ -29,6 +29,7 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.offers.pending_review_batch',
   'ops.affiliate.stuck_mint_reservations',
   'ops.conversion.attributed_quarantine',
+  'ops.conversion.merchant_order_identity_conflict',
   'ops.fx.rate_fetch_failed',
   'ops.scheduler.heartbeat_stale',
   'ops.scheduler.heartbeat_conflict',
@@ -86,6 +87,8 @@ export interface OpsAlertVars {
   readonly overflowCount?: string;
   /** Which service reported, e.g. the scheduler owner's name. Never a member. */
   readonly machine?: string;
+  /** The shop or partner programme a single record belongs to. Never a member. */
+  readonly shop?: string;
   /**
    * One pre-composed sentence per broken flow, comma-joined — already in plain
    * words, because the reason reaches a non-technical reader unedited.
@@ -476,6 +479,40 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     // repeated on every row.
     tableHeader: ['Partner', 'Shop', 'Conversion ID', 'User ID', 'Date'],
     cta: () => ({ label: 'Review now', href: adminUrl('/conversion') }),
+  },
+  /**
+   * #3093 — the merchant-order fence held back an update because a different
+   * conversion already holds the same order number. That is the guard against
+   * paying one order twice; when the order number was read wrongly it is also
+   * how 715 Shopee approvals went quiet. One email per shop per Bangkok day;
+   * every conflict is in the API log. Shop, conversion id and the field that
+   * matched only: never the order number, the product name or the member.
+   */
+  'ops.conversion.merchant_order_identity_conflict': {
+    key: 'ops.conversion.merchant_order_identity_conflict',
+    label: 'Order held back as a possible repeat (ops)',
+    tag: 'Conversions',
+    subject: (vars) => {
+      const shop = vars.shop?.trim();
+      return shop
+        ? `A ${shop} order was held back as a possible repeat`
+        : 'An order was held back as a possible repeat';
+    },
+    lines: () => [
+      'Another conversion already holds the same order number, so this update was set aside and the order was not paid a second time.',
+      'The member still sees this order as Pending until someone checks it.',
+    ],
+    rows: (vars) => [
+      ...optionalRow('Shop', vars.shop, 1),
+      ...optionalRow('Conversion ID', vars.reference, 1),
+      ...optionalRow('Matched on', vars.method, 1),
+      ...optionalRow('Noticed at', bangkokDateTime(vars.occurredAt), 2),
+    ],
+    closingLines: () => [
+      'If the two are separate purchases, send this email to a developer. Do not pay the member by hand: that is how one order gets paid twice.',
+      'Other orders from this shop held back today are logged without another email.',
+    ],
+    cta: () => ({ label: 'Open conversions', href: adminUrl('/conversion') }),
   },
   /**
    * #3097 — the free exchange-rate site did not answer, and this server had no

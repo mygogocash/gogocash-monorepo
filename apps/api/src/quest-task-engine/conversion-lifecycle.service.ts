@@ -12,6 +12,8 @@ import { amountBand } from '@gogocash/analytics-schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { hashAnalyticsId } from 'src/analytics/actor-key';
 import { foldPaidToApproved } from 'src/common/conversion-status';
+import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
+import { bangkokDayKey } from 'src/utils/bangkok-day';
 import {
   enrichConversionWithUserId,
   parseUserIdFromAffSub1,
@@ -42,8 +44,23 @@ import {
 import { QuestRevisionFenceService } from './quest-revision-fence.service';
 import {
   MERCHANT_ORDER_CLAIMS_COLLECTION,
+  MERCHANT_ORDER_IDENTITY_CONFLICT_REASON,
+  type MerchantOrderIdentityStrategy,
+  merchantOrderAdvSubFields,
   merchantOrderClaim,
+  merchantOrderExistingOwnerFilter,
+  resolveMerchantOrderIdentity,
 } from './merchant-order-claim';
+
+/** Plain words for the ops email; the strategy names are for logs. */
+const MERCHANT_ORDER_MATCH_LABEL: Record<
+  MerchantOrderIdentityStrategy,
+  string
+> = {
+  shopee_adv_sub1: 'Shopee order number and item',
+  trip_booking: 'Trip.com booking number',
+  adv_sub2: 'Order number',
+};
 
 export type ConversionLifecycleAdapter =
   | 'postback'
@@ -101,6 +118,12 @@ export type ConversionLifecycleOutcome = {
    * distinct from `occurred_at` on the transition record (when we learned of
    * this particular status). Only set on `applied`. */
   conversion_at?: Date;
+  /**
+   * Set only on a `quarantined` outcome from the merchant-order fence (#3093),
+   * so the conflict can be logged and alerted once the quarantine row has
+   * committed. Other quarantine reasons leave it unset.
+   */
+  quarantine_reason?: typeof MERCHANT_ORDER_IDENTITY_CONFLICT_REASON;
 };
 
 /**
@@ -298,6 +321,10 @@ export class QuestConversionLifecycleService {
     private readonly transactions: QuestTaskTransactionService,
     private readonly revisionFence: QuestRevisionFenceService,
     @Optional() private readonly analytics?: AnalyticsService,
+    // #3093: a parked approval must never be silent again. Optional so scripts
+    // that build this service by hand keep working; the module spec asserts
+    // QuestTaskEngineModule imports OpsAlertModule.
+    @Optional() private readonly opsAlerts?: OpsAlertService,
   ) {}
 
   payloadHash(conversion: Record<string, unknown>): string {
@@ -375,12 +402,14 @@ export class QuestConversionLifecycleService {
         this.shouldFenceMerchantOrder(conversion, options) &&
         !(await this.claimMerchantOrder(conversion, address))
       ) {
-        return this.quarantineImmutableTimestamp(
+        // No transaction on this path: the quarantine row is already written.
+        const parked = await this.quarantineMerchantOrderConflict(
           address,
           0,
           conversion,
-          'merchant_order_identity_conflict',
         );
+        this.reportMerchantOrderConflict(conversion, address);
+        return parked;
       }
       const canonicalConversion = preserveImmutableAttribution(
         existing,
@@ -565,12 +594,13 @@ export class QuestConversionLifecycleService {
         if (isDuplicateKeyError(error)) {
           const owner = await this.merchantOrderClaimOwner(conversion, address);
           if (owner === 'different') {
-            return this.quarantineImmutableTimestamp(
+            const parked = await this.quarantineMerchantOrderConflict(
               address,
               0,
               conversion,
-              'merchant_order_identity_conflict',
             );
+            this.reportMerchantOrderConflict(conversion, address);
+            return parked;
           }
           if (owner === 'same' && attempt === 0) continue;
         }
@@ -582,6 +612,11 @@ export class QuestConversionLifecycleService {
         throw new Error('Conversion lifecycle produced no outcome.');
       }
       // Emit AFTER commit — never inside withTransaction (retries double-fire).
+      if (
+        outcome.quarantine_reason === MERCHANT_ORDER_IDENTITY_CONFLICT_REASON
+      ) {
+        this.reportMerchantOrderConflict(conversion, address);
+      }
       this.captureLifecycleAnalytics(conversion, outcome, options);
       return outcome;
     }
@@ -979,15 +1014,22 @@ export class QuestConversionLifecycleService {
     // staleness and provider ordering have all passed. Provider rejection rows
     // do not need a payout fence; an admin pending row does because it is an
     // intentional candidate for later approval.
+    //
+    // #3093: the fence reads the merchant order from every adv_sub field
+    // (Shopee keeps it in adv_sub1). They are added for the fence only, so the
+    // journalled snapshot does not start carrying more order data.
+    const fenceSubject = {
+      ...current,
+      ...merchantOrderAdvSubFields(canonicalConversion),
+    };
     if (
-      this.shouldFenceMerchantOrder(current, options) &&
-      !(await this.claimMerchantOrder(current, address, session))
+      this.shouldFenceMerchantOrder(fenceSubject, options) &&
+      !(await this.claimMerchantOrder(fenceSubject, address, session))
     ) {
-      return this.quarantineImmutableTimestamp(
+      return this.quarantineMerchantOrderConflict(
         address,
         highWater,
         conversion,
-        'merchant_order_identity_conflict',
         session,
       );
     }
@@ -1116,15 +1158,16 @@ export class QuestConversionLifecycleService {
 
     // Protect rows created before the claim collection existed. The exact
     // normalized order is what new admin writes persist; the atomic claim
-    // below closes the race between two new ingresses.
-    const existingOrder = (await this.conversionModel.findOne(
-      {
-        merchant_id: claim.merchantId,
-        adv_sub2: claim.normalizedOrderId,
-      },
-      null,
-      session ? { session } : undefined,
-    )) as unknown as Record<string, unknown> | null;
+    // below closes the race between two new ingresses. Shopee lines skip the
+    // scan: siblings share one order id and must not block each other (#3093).
+    const existingOwnerFilter = merchantOrderExistingOwnerFilter(claim);
+    const existingOrder = existingOwnerFilter
+      ? ((await this.conversionModel.findOne(
+          existingOwnerFilter,
+          null,
+          session ? { session } : undefined,
+        )) as unknown as Record<string, unknown> | null)
+      : null;
     if (existingOrder) {
       try {
         if (
@@ -1211,6 +1254,85 @@ export class QuestConversionLifecycleService {
     return owner.canonical_identity === claim.canonicalIdentity
       ? 'same'
       : 'different';
+  }
+
+  /** Park a merchant-order conflict and mark the outcome for reporting. */
+  private async quarantineMerchantOrderConflict(
+    address: Address,
+    highWater: number,
+    conversion: Record<string, unknown>,
+    session?: ClientSession,
+  ): Promise<ConversionLifecycleOutcome> {
+    const outcome = await this.quarantineImmutableTimestamp(
+      address,
+      highWater,
+      conversion,
+      MERCHANT_ORDER_IDENTITY_CONFLICT_REASON,
+      session,
+    );
+    return {
+      ...outcome,
+      quarantine_reason: MERCHANT_ORDER_IDENTITY_CONFLICT_REASON,
+    };
+  }
+
+  /**
+   * #3093 — the fence used to park an approval with no log and no alert, so
+   * 715 Shopee TH cashbacks sat on Pending unnoticed. Call only once the
+   * quarantine row has committed.
+   *
+   * Every conflict is logged with the ids an operator searches by. The email
+   * is one per shop per Bangkok day (the ledger dedupes the rest), so a
+   * misread order field cannot flood the mailbox. Neither carries the order
+   * number, the product name or the member. Fire-and-forget: a mail outage
+   * must not fail ingestion.
+   */
+  private reportMerchantOrderConflict(
+    conversion: Record<string, unknown>,
+    address: Address,
+  ): void {
+    const identity = resolveMerchantOrderIdentity(conversion);
+    const rawMerchantId = Number(conversion.merchant_id);
+    const merchantId =
+      identity?.merchantId ??
+      (Number.isSafeInteger(rawMerchantId) && rawMerchantId > 0
+        ? rawMerchantId
+        : undefined);
+    this.logger.warn(
+      [
+        MERCHANT_ORDER_IDENTITY_CONFLICT_REASON,
+        `source=${address.source}`,
+        `provider_conversion_id=${address.provider_conversion_id}`,
+        `merchant_id=${merchantId ?? 'unknown'}`,
+        `strategy=${identity?.strategy ?? 'none'}`,
+      ].join(' '),
+    );
+    if (!this.opsAlerts) return;
+    const now = new Date();
+    const shop =
+      typeof conversion.offer_name === 'string'
+        ? conversion.offer_name.trim()
+        : '';
+    void this.opsAlerts
+      .dispatch({
+        event: 'ops.conversion.merchant_order_identity_conflict',
+        occurrenceId: `merchant-order-conflict:${bangkokDayKey(now)}:${merchantId ?? 'unknown'}`,
+        vars: {
+          ...(shop ? { shop } : {}),
+          reference: address.provider_conversion_id,
+          ...(identity
+            ? { method: MERCHANT_ORDER_MATCH_LABEL[identity.strategy] }
+            : {}),
+          occurredAt: now.toISOString(),
+        },
+      })
+      .catch((error: unknown) =>
+        this.logger.error(
+          `Ops alert failed for ${MERCHANT_ORDER_IDENTITY_CONFLICT_REASON}: ${
+            error instanceof Error ? error.name : 'unknown error'
+          }`,
+        ),
+      );
   }
 
   private async quarantineImmutableTimestamp(
