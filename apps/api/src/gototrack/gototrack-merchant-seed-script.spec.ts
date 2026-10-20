@@ -201,6 +201,39 @@ describe('defaultGototrackMerchants — #953 v1 launch catalog', () => {
     expect(tiktok?.supply_blocker).toMatch(/partner link|provider offer/i);
   });
 
+  // #3668: the 7 Sep 2026 Thai phone test found TikTok installed as
+  // `com.ss.android.ugc.trill` (Play TH: "TikTok", TikTok Pte. Ltd.).
+  // `com.zhiliaoapp.musically` is not sold in Thailand, so a row with only
+  // that id can never match a Thai phone.
+  it('lists the Thai TikTok app on the TikTok Shop row and keeps it partner-gated', () => {
+    const tiktok = defaultGototrackMerchants.find(
+      (merchant) => merchant.brand_slug === 'tiktok-shop',
+    );
+    expect(tiktok?.android_packages).toEqual([
+      'com.zhiliaoapp.musically',
+      'com.ss.android.ugc.trill',
+    ]);
+    expect(tiktok).toMatchObject({
+      enabled: false,
+      offer_id: 0,
+      supply_status: 'partner_required',
+    });
+
+    const otherOwners = defaultGototrackMerchants
+      .filter((merchant) => merchant.brand_slug !== 'tiktok-shop')
+      .filter((merchant) =>
+        merchant.android_packages.includes('com.ss.android.ugc.trill'),
+      );
+    expect(otherOwners).toEqual([]);
+
+    // android_packages is catalogue-owned, so a re-seed updates the existing
+    // production row instead of only new inserts.
+    const update = buildMerchantUpdate(tiktok!, undefined);
+    expect(update.$set).toMatchObject({
+      android_packages: expect.arrayContaining(['com.ss.android.ugc.trill']),
+    });
+  });
+
   it.each(['merchant-tiktok-shop'])(
     'refuses to enable partner-required brand %s even when explicitly selected',
     (merchantId) => {

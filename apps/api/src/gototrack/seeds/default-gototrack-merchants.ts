@@ -121,10 +121,15 @@ export const defaultGototrackMerchants: GototrackMerchantSeed[] = [
 
   // ── Marketplaces ────────────────────────────────────────────────────────────
   candidate('lazada', 'Lazada', ['com.lazada.android'], ['lazada.co.th'], 4648),
+  // Two TikTok apps, one brand (#3668). `com.zhiliaoapp.musically` is the
+  // global app and is not sold in Thailand. Thai phones run
+  // `com.ss.android.ugc.trill` (Play TH title "TikTok", developer TikTok Pte.
+  // Ltd.), found on the 7 Sep 2026 Seeker test. The row stays partner_required,
+  // so neither id reaches the detector until a partner link exists.
   candidate(
     'tiktok-shop',
     'TikTok Shop',
-    ['com.zhiliaoapp.musically'],
+    ['com.zhiliaoapp.musically', 'com.ss.android.ugc.trill'],
     ['tiktok.com'],
     0,
     0,
