@@ -605,6 +605,11 @@ describe('API route inventory', () => {
     //   /admin/shop-links/xtra-import/preview (+2 paths, +2 total, +2
     //   role_gated), both `superadmin`. Preview writes nothing; apply needs
     //   the preview's plan_hash and confirm: true.
+    // 2026-10-20 (#3664): change email. POST /auth/reauth/email and POST
+    //   /auth/reauth/password (step 1: a code to the current email, or the
+    //   account's password, for a single-use proof) and POST /auth/email/change
+    //   (step 3: spends the proof with a code to the new email). +3 paths,
+    //   +3 total, +3 authenticated; Firebase + terms + per-member rate limit.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -628,11 +633,13 @@ describe('API route inventory', () => {
       // port): ShopLinksController, described above.
       // +2 paths / +2 total / +2 role_gated 2026-10-20 (#2835 port): the
       // shop-link Xtra import preview and apply, described above.
-      total: 615,
+      // +3 paths / +3 total / +3 authenticated 2026-10-20 (#3664): the three
+      // change-email routes, described above.
+      total: 618,
       controllers: 98,
-      paths: 529,
+      paths: 532,
       public: 100,
-      authenticated: 142,
+      authenticated: 145,
       role_gated: 366,
       partner_scoped: 1,
       internal: 6,
@@ -1073,6 +1080,18 @@ describe('API route inventory', () => {
     });
     // #3665: proving the current phone, and the phone link that spends it.
     for (const path of ['/auth/reauth/phone', '/auth/firebase']) {
+      expect(findRoute(inventory, 'POST', path)).toMatchObject({
+        classification: 'authenticated',
+        guards: ['FirebaseAuthGuard', 'TermsAcceptanceGuard', 'RateLimitGuard'],
+        roles: [],
+      });
+    }
+    // #3664: proving it is you for an email change, and the change itself.
+    for (const path of [
+      '/auth/reauth/email',
+      '/auth/reauth/password',
+      '/auth/email/change',
+    ]) {
       expect(findRoute(inventory, 'POST', path)).toMatchObject({
         classification: 'authenticated',
         guards: ['FirebaseAuthGuard', 'TermsAcceptanceGuard', 'RateLimitGuard'],
