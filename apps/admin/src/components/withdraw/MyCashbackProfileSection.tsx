@@ -81,11 +81,7 @@ export default function MyCashbackProfileSection({
   }
 
   const m = user.metadata;
-  const token = user.buyerToken?.trim() ?? "";
-  const tokenPreview =
-    token.length > 14
-      ? `${token.slice(0, 8)}…${token.slice(-4)}`
-      : token || "—";
+  const tokenPreview = user.buyerTokenPreview?.trim() || "—";
 
   return (
     <div className="rounded-lg border border-gray-200 bg-white/90 p-4 dark:border-gray-800 dark:bg-white/[0.03]">
@@ -177,10 +173,7 @@ export default function MyCashbackProfileSection({
 
         <div className="space-y-2">
           <FieldRow label="Buyer token">
-            <>
-              <span className="font-mono text-xs">{tokenPreview}</span>
-              {token ? <CopyButton value={token} /> : null}
-            </>
+            <span className="font-mono text-xs">{tokenPreview}</span>
           </FieldRow>
           <FieldRow label="Address">
             {user.address?.trim() ? user.address : "—"}

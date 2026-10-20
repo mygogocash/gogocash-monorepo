@@ -1016,7 +1016,7 @@ export const mockMyCashback = Array.from({ length: 550 }, (_, i) => {
       expiredVipBonusAt: null,
     },
     flags: { hasRequestTNGDToken: false, isRedirectedFromBrowser: false },
-    buyerToken: `bt_${i + 1}`,
+    buyerTokenPreview: `…${String(i + 1).padStart(4, "0")}`,
     pictureProfile: null,
     firstName: first,
     lastName: last,

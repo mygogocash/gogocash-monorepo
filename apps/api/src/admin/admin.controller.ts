@@ -1271,7 +1271,10 @@ export class AdminController {
   @Roles('viewer')
   @Get('get-mycashback-user/:id')
   async viewMyCahsback(@Param('id') id: string, @Req() req?: Request) {
-    const result = await this.adminService.getMyCashBackUser(id);
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req ?? {})
+      : HQ_ACCESS;
+    const result = await this.adminService.getMyCashBackUser(id, access);
     await recordAdminRead(this.adminActivity, req, {
       action: 'usermycashback.detail_viewed',
       entity_type: 'usermycashback',

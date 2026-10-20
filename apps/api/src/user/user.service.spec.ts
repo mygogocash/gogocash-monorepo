@@ -1295,6 +1295,39 @@ describe('UserService', () => {
       });
     });
 
+    it('getBalanceMyCashback > given linked rows with a buyer token and withdrawal password > then neither is returned', async () => {
+      const linkedId = new Types.ObjectId();
+      const myCashbackFind = jest.fn().mockReturnValueOnce({
+        lean: jest.fn().mockResolvedValue([
+          {
+            _id: linkedId,
+            phoneNumber: '0812345678',
+            buyerToken: 'bt_partner_credential_9876',
+            withdrawalPassword: '$2b$10$hash',
+            balance: [{ currency: 'THB', amount: 10 }],
+          },
+        ]),
+      });
+      const moduleRef = await buildService({
+        user: {
+          _id: new Types.ObjectId(userId),
+          mobile: '+66812345678',
+          mycashback_linked_ids: [linkedId],
+        },
+        myCashbackFind,
+      });
+      const scoped = moduleRef.get<UserService>(UserService);
+
+      const result = await scoped.getBalanceMyCashback(userId);
+
+      const [row] = result.userMyCashback as Record<string, unknown>[];
+      expect(row._id).toBe(linkedId);
+      expect(row.phoneNumber).toBe('0812345678');
+      expect(row).not.toHaveProperty('buyerToken');
+      expect(row).not.toHaveProperty('withdrawalPassword');
+      expect(row.buyerTokenPreview).toBe('…9876');
+    });
+
     // Successor to the old "anchored escaped email regex" test: the query shape
     // is still what matters, but the only safe shape now is id-only. A linked
     // user still has a `mobile` and an `email` on the document, and neither may

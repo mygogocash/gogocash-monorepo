@@ -1540,7 +1540,10 @@ describe('AdminController', () => {
 
     it('viewMyCahsback > given a user id > then it delegates to getMyCashBackUser', async () => {
       await controller.viewMyCahsback('user-3', adminRequest());
-      expect(adminService.getMyCashBackUser).toHaveBeenCalledWith('user-3');
+      expect(adminService.getMyCashBackUser).toHaveBeenCalledWith(
+        'user-3',
+        HQ_ACCESS,
+      );
       expect(adminActivity.appendRead).toHaveBeenCalledWith(
         expect.objectContaining({
           action: 'usermycashback.detail_viewed',

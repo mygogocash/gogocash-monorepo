@@ -188,6 +188,8 @@ import {
 import { isOfferCoverMediaRef } from 'src/offer/offer-logo.util';
 import type { CompetitorRate } from 'src/offer/competitor-rates';
 import { buildSuggestedAppDeeplink } from './commission-management/commission-partner.util';
+import { toPublicMyCashbackRow } from 'src/user/mycashback-public-row';
+import { buildMyCashbackLinkOwnerFilter } from 'src/user/mycashback-link';
 
 type AdminOfferUpdateData = {
   logo_desktop?: Express.Multer.File;
@@ -3022,27 +3024,43 @@ export class AdminService {
    * contract). Never surface `UnauthorizedException` — the admin axios client
    * treats any HTTP 401 as session expiry and redirects to `/signin`.
    */
-  async getMyCashBackUser(id: string) {
+  async getMyCashBackUser(id: string, access: AdminGeoAccess = HQ_ACCESS) {
     const trimmed = String(id ?? '').trim();
-    if (/^[0-9a-f]{24}$/i.test(trimmed)) {
-      const row = await this.userMyCashbackModel
-        .findById(trimmed)
-        .select('-withdrawalPassword')
-        .lean()
-        .exec();
-      if (row) {
-        return [row];
+    if (!/^[0-9a-f]{24}$/i.test(trimmed)) {
+      return [];
+    }
+    const row = await this.userMyCashbackModel
+      .findById(trimmed)
+      // buyerToken is read only so toPublicMyCashbackRow can build the
+      // preview; the sanitiser below removes it before anything is returned.
+      .select('-withdrawalPassword')
+      .lean()
+      .exec();
+    if (row) {
+      // A MyCashback row has no market of its own: country tokens see it only
+      // through its linked owner's market, and never an unlinked row (the same
+      // rule as the withdraw detail page, #810).
+      if (!isHqCountrySet(access.countrySet)) {
+        const ownerFilter = buildMyCashbackLinkOwnerFilter(row._id);
+        const owner = ownerFilter
+          ? await this.userModel.findOne(ownerFilter).select('market').lean()
+          : null;
+        assertInScope(owner ? marketCodesOf(owner) : [], access.countrySet);
       }
+      return [toPublicMyCashbackRow(row)];
     }
 
     try {
-      const myCashBack = await this.userService.getBalanceMyCashback(trimmed);
+      const myCashBack = await this.userService.getBalanceMyCashback(
+        trimmed,
+        access,
+      );
       const rows = myCashBack?.userMyCashback;
       if (Array.isArray(rows)) {
-        return rows;
+        return rows.map(toPublicMyCashbackRow);
       }
       if (rows) {
-        return [rows];
+        return [toPublicMyCashbackRow(rows)];
       }
       return [];
     } catch (err) {

@@ -3,6 +3,7 @@ import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   HttpException,
   InternalServerErrorException,
   NotFoundException,
@@ -6255,6 +6256,7 @@ describe('AdminService', () => {
 
       expect(userService.getBalanceMyCashback).toHaveBeenCalledWith(
         '60583a4d1325b29fd914af5b',
+        HQ_ACCESS,
       );
       expect(result).toEqual([{ balance: 42 }]);
     });
@@ -6274,6 +6276,150 @@ describe('AdminService', () => {
       await expect(
         service.getMyCashBackUser('60583a4d1325b29fd914af5b'),
       ).resolves.toEqual([]);
+    });
+
+    it('getMyCashBackUser > given a UserMyCashback ObjectId > then it never selects the withdrawal password and returns only the token preview', async () => {
+      const select = jest.fn().mockReturnValue({
+        lean: jest.fn().mockReturnValue({
+          exec: jest.fn().mockResolvedValue({
+            _id: 'x',
+            buyerToken: 'bt_partner_credential_1234',
+          }),
+        }),
+      });
+      userMyCashbackModel.findById = jest.fn().mockReturnValue({ select });
+
+      const result = await service.getMyCashBackUser(
+        '60583a4d1325b29fd914af5b',
+      );
+
+      expect(select).toHaveBeenCalledWith('-withdrawalPassword');
+      expect(result).toEqual([{ _id: 'x', buyerTokenPreview: '…1234' }]);
+    });
+
+    it('getMyCashBackUser > given a row with a buyer token > then it returns only a masked preview', async () => {
+      userMyCashbackModel.findById = jest.fn().mockReturnValue({
+        select: jest.fn().mockReturnValue({
+          lean: jest.fn().mockReturnValue({
+            exec: jest.fn().mockResolvedValue(null),
+          }),
+        }),
+      });
+      userService.getBalanceMyCashback.mockResolvedValue({
+        userMyCashback: [
+          {
+            _id: 'mcb-1',
+            buyerToken: 'bt_secret_value_1234',
+            withdrawalPassword: 'hash',
+            balance: 42,
+          },
+        ],
+      });
+
+      const [row] = (await service.getMyCashBackUser(
+        '60583a4d1325b29fd914af5b',
+      )) as Record<string, unknown>[];
+
+      expect(row).not.toHaveProperty('buyerToken');
+      expect(row).not.toHaveProperty('withdrawalPassword');
+      expect(row.buyerTokenPreview).toBe('…1234');
+      expect(JSON.stringify(row)).not.toContain('bt_secret');
+    });
+
+    describe('given a country token', () => {
+      const TH_ACCESS = {
+        scope: { kind: 'country' as const, countryCodes: ['TH'] },
+        countrySet: ['TH'] as const,
+      };
+      const mcbId = '60583a4d1325b29fd914af5b';
+      const findByIdReturning = (value: unknown) =>
+        jest.fn().mockReturnValue({
+          select: jest.fn().mockReturnValue({
+            lean: jest.fn().mockReturnValue({
+              exec: jest.fn().mockResolvedValue(value),
+            }),
+          }),
+        });
+      const ownerFindOneReturning = (value: unknown) =>
+        jest.fn().mockReturnValue({
+          select: jest.fn().mockReturnValue({
+            lean: jest.fn().mockResolvedValue(value),
+          }),
+        });
+
+      it('getMyCashBackUser > given a MyCashback row linked to an in-scope member > then it returns the row', async () => {
+        userMyCashbackModel.findById = findByIdReturning({ _id: mcbId });
+        userModel.findOne = ownerFindOneReturning({ market: 'TH' });
+
+        await expect(
+          service.getMyCashBackUser(mcbId, TH_ACCESS),
+        ).resolves.toEqual([{ _id: mcbId }]);
+        expect(userModel.findOne).toHaveBeenCalledWith({
+          mycashback_linked_ids: expect.anything(),
+        });
+      });
+
+      it('getMyCashBackUser > given a MyCashback row linked to an out-of-scope member > then it refuses with 403', async () => {
+        userMyCashbackModel.findById = findByIdReturning({ _id: mcbId });
+        userModel.findOne = ownerFindOneReturning({ market: 'VN' });
+
+        await expect(
+          service.getMyCashBackUser(mcbId, TH_ACCESS),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+      });
+
+      it('getMyCashBackUser > given an unlinked MyCashback row > then it refuses with 403', async () => {
+        userMyCashbackModel.findById = findByIdReturning({ _id: mcbId });
+        userModel.findOne = ownerFindOneReturning(null);
+
+        await expect(
+          service.getMyCashBackUser(mcbId, TH_ACCESS),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+      });
+
+      it('getMyCashBackUser > given an app user id > then the user path is scope-checked', async () => {
+        userMyCashbackModel.findById = findByIdReturning(null);
+        userService.getBalanceMyCashback.mockResolvedValue({
+          userMyCashback: null,
+        });
+
+        await expect(
+          service.getMyCashBackUser(mcbId, TH_ACCESS),
+        ).resolves.toEqual([]);
+        expect(userService.getBalanceMyCashback).toHaveBeenCalledWith(
+          mcbId,
+          TH_ACCESS,
+        );
+      });
+    });
+
+    it('getMyCashBackUser > given a malformed id > then it returns [] without any lookup', async () => {
+      userMyCashbackModel.findById = jest.fn();
+
+      await expect(service.getMyCashBackUser('abc')).resolves.toEqual([]);
+      expect(userMyCashbackModel.findById).not.toHaveBeenCalled();
+      expect(userService.getBalanceMyCashback).not.toHaveBeenCalled();
+    });
+
+    it('getMyCashBackUser > given an out-of-scope user > then the 403 is not swallowed', async () => {
+      const TH_ACCESS = {
+        scope: { kind: 'country' as const, countryCodes: ['TH'] },
+        countrySet: ['TH'] as const,
+      };
+      userMyCashbackModel.findById = jest.fn().mockReturnValue({
+        select: jest.fn().mockReturnValue({
+          lean: jest.fn().mockReturnValue({
+            exec: jest.fn().mockResolvedValue(null),
+          }),
+        }),
+      });
+      userService.getBalanceMyCashback.mockRejectedValue(
+        new ForbiddenException('out of scope'),
+      );
+
+      await expect(
+        service.getMyCashBackUser('60583a4d1325b29fd914af5b', TH_ACCESS),
+      ).rejects.toBeInstanceOf(ForbiddenException);
     });
   });
 
