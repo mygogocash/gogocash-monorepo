@@ -1,0 +1,28 @@
+{
+  "repository": "mygogocash/gogocash-monorepo",
+  "labels": [
+    {"name":"source: customer-report","color":"1D76DB","description":"Origin: a customer reported this; not merely customer-facing work."},
+    {"name":"source: internal-finding","color":"1D76DB","description":"Origin: internal QA, manual audit, code review or investigation."},
+    {"name":"source: monitoring-alert","color":"1D76DB","description":"Origin: an automated health, error or security alert."},
+    {"name":"source: planned-work","color":"1D76DB","description":"Origin: an explicit roadmap, founder request or agreed work plan."},
+    {"name":"source: needs-triage","color":"BDBDBD","description":"Origin not established by available evidence; review needed."},
+    {"name":"area: backend","color":"EF4444","description":"Primary work: API, jobs, business data/schema or server integration code."},
+    {"name":"area: app","color":"06B6D4","description":"Primary work: customer native/web/mini-app behavior or screens."},
+    {"name":"area: admin","color":"EC4899","description":"Primary work: staff admin UI or operator workflow in admin."},
+    {"name":"area: partner-network","color":"10B981","description":"Primary work: partner account, programme, terms or upstream coordination."},
+    {"name":"area: infra","color":"006B75","description":"Primary work: hosting, DNS/WAF, CI/builds, database operations or backups."},
+    {"name":"area: design","color":"A855F7","description":"Primary work: design decision, art, tokens or shared design-system contract."},
+    {"name":"area: operations","color":"D97706","description":"Primary work: grants, legal policy, marketing or repository process."},
+    {"name":"area: needs-triage","color":"BDBDBD","description":"Primary area unclear, conflicting or awaiting diagnosis; review needed."}
+  ],
+  "legacyAreaHints": {
+    "api":"area: backend",
+    "mobile":"area: app",
+    "admin":"area: admin",
+    "devops":"area: infra",
+    "ci-cd":"area: infra",
+    "backups":"area: infra",
+    "railway":"area: infra",
+    "eas-build":"area: infra"
+  }
+}
