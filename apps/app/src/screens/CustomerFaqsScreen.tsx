@@ -28,6 +28,8 @@ import {
 } from "@mobile/navigation/appChrome";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { FaqsGuideRoute } from "@mobile/screens/guide/faqs/FaqsGuideRoute";
+import { useQuestTaskRows } from "@mobile/quest/questTaskResource";
+import { liveReferralRules } from "@mobile/referral/referralRewardCards";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
 import { Text } from "@mobile/theme/AppText";
@@ -55,8 +57,12 @@ export function CustomerFaqsScreen() {
   // Same per-market switch the Referral screen reads: a market with referral
   // hidden should not answer questions about a programme it does not run.
   const chrome = useSessionAppChrome();
+  // #2586 — the referral payout answer follows the rules the server runs, read
+  // through the same gate as the Referral screen's points card.
+  const referralRules = liveReferralRules(useQuestTaskRows().rows);
   const groups = customerFaqGroups({
     referralLive: resolveMarketLiveFeature(chrome.features.referral, true),
+    referralRules,
   });
   // Rail submenu deep-links (?section=): scroll to the group, or stay at the
   // page top for a bare /faqs. Group Views register here for the native

@@ -1,7 +1,10 @@
 import {
   DAILY_CHECKIN_ERROR_CODES,
+  MISSING_ORDER_ALREADY_TRACKED_CODE,
+  MISSING_ORDER_REPEAT_CLAIM_ERROR_CODES,
   NOTIFICATION_CAMPAIGN_ERROR_CODES,
   SUPPORT_CHAT_ERROR_CODES,
+  isMissingOrderTrackedStatus,
 } from '@gogocash/contracts';
 import {
   ArgumentsHost,
@@ -117,6 +120,10 @@ const ALLOWED_ERROR_CODES = new Set<string>([
   ...SUPPORT_CHAT_ERROR_CODES,
   ...NOTIFICATION_CAMPAIGN_ERROR_CODES,
   ...ENGAGEMENT_ERROR_CODES,
+  // Repeat missing-order claims (#3094): the app words the refusal from the
+  // code, and for MISSING_ORDER_ALREADY_TRACKED from the closed-set
+  // `tracked_status` that alone rides with it. Nothing else passes.
+  ...MISSING_ORDER_REPEAT_CLAIM_ERROR_CODES,
 ]);
 
 /** Only a flat object whose values are all finite numbers is surfaced. */
@@ -228,6 +235,14 @@ export class SanitisedExceptionFilter implements ExceptionFilter {
         )
           ? (body as { remediation: string }).remediation
           : undefined;
+      // #3094: pending | approved | rejected, and only on the one code.
+      const rawTrackedStatus = (body as { tracked_status?: unknown })
+        .tracked_status;
+      const trackedStatus =
+        code === MISSING_ORDER_ALREADY_TRACKED_CODE &&
+        isMissingOrderTrackedStatus(rawTrackedStatus)
+          ? rawTrackedStatus
+          : undefined;
       return {
         code,
         ...(referenceCounts ? { reference_counts: referenceCounts } : {}),
@@ -236,6 +251,7 @@ export class SanitisedExceptionFilter implements ExceptionFilter {
           : {}),
         ...(bucket ? { bucket } : {}),
         ...(remediation ? { remediation } : {}),
+        ...(trackedStatus ? { tracked_status: trackedStatus } : {}),
       };
     })();
 

@@ -6,6 +6,7 @@ import {
 import { Mongoose, Types } from 'mongoose';
 
 import {
+  TRACKING_TAP_FLOWS,
   TRACKING_TAP_MEMBER_OFFER_TIME_INDEX,
   TRACKING_TAP_RESULT_TIME_INDEX,
   TRACKING_TAP_RETENTION_SECONDS,
@@ -449,5 +450,83 @@ describe('TrackingTapSchema indexes', () => {
   it('has no field that could hold a destination URL', () => {
     const paths = Object.keys(TrackingTapSchema.paths);
     expect(paths.filter((p) => /url|deeplink|link|email/i.test(p))).toEqual([]);
+  });
+});
+
+describe('TrackingTapService.hasRecentFailure (#2880)', () => {
+  function buildWith(findOne: jest.Mock) {
+    return new TrackingTapService(
+      { create: jest.fn(), findOne } as never,
+      { findOne: jest.fn() } as never,
+    );
+  }
+
+  function latestRow(row: Record<string, unknown> | null) {
+    const chain = {
+      sort: jest.fn(() => chain),
+      select: jest.fn(() => chain),
+      maxTimeMS: jest.fn(() => chain),
+      lean: jest.fn(() => Promise.resolve(row)),
+    };
+    return chain;
+  }
+
+  it("reads the member's latest primary tap on that offer inside the window", async () => {
+    const chain = latestRow({ result: 'failure' });
+    const findOne = jest.fn(() => chain);
+    const service = buildWith(findOne);
+
+    await expect(
+      service.hasRecentFailure(USER, 'accesstrade', 520, 30_000),
+    ).resolves.toBe(true);
+
+    const filter = (findOne.mock.calls[0] as unknown[])[0] as Record<
+      string,
+      unknown
+    >;
+    expect(String(filter.user_id)).toBe(USER);
+    expect(filter).toMatchObject({
+      offer_id: 520,
+      partner: 'accesstrade',
+      flow: 'affiliate_tracking_link',
+    });
+    const since = (filter.occurred_at as { $gte: Date }).$gte.getTime();
+    expect(Date.now() - since).toBeGreaterThanOrEqual(30_000);
+    expect(Date.now() - since).toBeLessThan(31_000);
+    expect(chain.sort).toHaveBeenCalledWith({ occurred_at: -1 });
+  });
+
+  it('is false when the latest tap succeeded or there is none', async () => {
+    await expect(
+      buildWith(
+        jest.fn(() => latestRow({ result: 'success' })),
+      ).hasRecentFailure(USER, 'involve', 4648, 30_000),
+    ).resolves.toBe(false);
+    await expect(
+      buildWith(jest.fn(() => latestRow(null))).hasRecentFailure(
+        USER,
+        'involve',
+        4648,
+        30_000,
+      ),
+    ).resolves.toBe(false);
+  });
+
+  it('is false, never a throw, for a bad member id or a failed read', async () => {
+    const findOne = jest.fn(() => {
+      throw new Error('mongo down');
+    });
+    await expect(
+      buildWith(findOne).hasRecentFailure(USER, 'involve', 4648, 30_000),
+    ).resolves.toBe(false);
+    await expect(
+      buildWith(findOne).hasRecentFailure('not-an-id', 'involve', 4648, 30_000),
+    ).resolves.toBe(false);
+  });
+});
+
+describe('Tracking tap flows (#2880)', () => {
+  it('records backup-partner attempts under their own flow', () => {
+    expect(TRACKING_TAP_FLOWS).toContain('affiliate_tracking_link_backup');
   });
 });

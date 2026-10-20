@@ -123,6 +123,13 @@ export type QuestTaskProgressResponse = {
      * wrong one when it is absent.
      */
     completion_rule?: 'account_created' | 'first_earning_conversion';
+    /**
+     * friend_referral only, and only while REFERRAL_V2_ENABLED is on (#2586):
+     * the join half waits for the friend's verified phone, and at most
+     * `max_referrals_per_user` friends count per quest. Absent otherwise.
+     */
+    referral_rules?: 'v2';
+    max_referrals_per_user?: number;
     offer?: {
       id: string;
       name: string;

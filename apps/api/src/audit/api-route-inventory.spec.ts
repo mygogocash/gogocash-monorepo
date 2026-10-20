@@ -617,16 +617,19 @@ describe('API route inventory', () => {
       // port): BrandGroupingController, described above.
       // +1 path / +1 total / +1 role_gated 2026-10-20 (#2875 port): GET
       // /brand/{id}/delete-warnings, described above.
+      // +1 path / +1 total / +1 role_gated 2026-10-20 (#2586 port, archive
+      // ed1f12e5a): GET /point/quest-tasks/{questId}/referral-earnings,
+      // `viewer` under the insights route's country scope. Read only.
       // +1 controller / +1 path / +1 total / +1 role_gated 2026-10-20 (#2885):
       // FeatureStatusController, described above.
       // +1 path / +1 total / +1 role_gated 2026-10-20 (#2885): POST
       // /involve/import-offer, described above.
-      total: 609,
+      total: 610,
       controllers: 98,
-      paths: 525,
+      paths: 526,
       public: 100,
       authenticated: 142,
-      role_gated: 360,
+      role_gated: 361,
       partner_scoped: 1,
       internal: 6,
     });

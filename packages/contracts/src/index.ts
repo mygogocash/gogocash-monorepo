@@ -193,7 +193,14 @@ export {
   normalizeOfferDisplayTags,
 } from "./offer-display-tags.ts";
 export type { OfferDisplayTags } from "./offer-display-tags.ts";
-export { MISSING_ORDER_STATUSES } from "./missing-order.ts";
+export {
+  MISSING_ORDER_ALREADY_CLAIMED_CODE,
+  MISSING_ORDER_ALREADY_TRACKED_CODE,
+  MISSING_ORDER_REPEAT_CLAIM_ERROR_CODES,
+  MISSING_ORDER_STATUSES,
+  MISSING_ORDER_TRACKED_STATUSES,
+  isMissingOrderTrackedStatus,
+} from "./missing-order.ts";
 export type {
   MissingOrderBrandOption,
   MissingOrderClaim,
@@ -201,6 +208,8 @@ export type {
   MissingOrderPartnerTap,
   MissingOrderPartnerTracking,
   MissingOrderStatus,
+  MissingOrderTrackedConversion,
+  MissingOrderTrackedStatus,
 } from "./missing-order.ts";
 export {
   MISSING_ORDER_EVIDENCE_ALLOWED_MIME_TYPES,

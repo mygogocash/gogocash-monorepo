@@ -185,6 +185,8 @@ export class TasksService {
      * already exists.
      */
     await this.referralProgramme?.ensureStartLine(now);
+    // #2586 — the same for the approved referral rules' start line.
+    await this.referralProgramme?.ensureReferralV2StartLine(now);
     /*
      * Audited 2026-09-18: this scan had been finding nothing to pay, because
      * nothing scheduled ever stamps a conversion `ready` and the window looked

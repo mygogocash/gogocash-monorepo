@@ -1,4 +1,10 @@
-import type { MissingOrderClaim } from "@gogocash/contracts";
+import {
+  MISSING_ORDER_ALREADY_CLAIMED_CODE,
+  MISSING_ORDER_ALREADY_TRACKED_CODE,
+  MISSING_ORDER_REPEAT_CLAIM_ERROR_CODES,
+  type MissingOrderClaim,
+  type MissingOrderTrackedStatus,
+} from "@gogocash/contracts";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import { ApiError } from "@mobile/api/client";
 import {
@@ -379,8 +385,54 @@ export async function listMissingOrders(
   );
 }
 
+/*
+ * #3094 — repeat claims. The API refuses a claim for an order the member
+ * already has as a conversion (MISSING_ORDER_ALREADY_TRACKED, with the
+ * closed-set tracked status) or already claimed (MISSING_ORDER_ALREADY_CLAIMED).
+ * English is the tc() key; mobile-overlay.{en,th,vi}.json translate it.
+ */
+const MISSING_ORDER_ALREADY_TRACKED_COPY: Record<
+  MissingOrderTrackedStatus,
+  string
+> = {
+  approved: "We already tracked this order. Its cashback is in your Wallet.",
+  pending:
+    "We already tracked this order. It is waiting for the shop's confirmation.",
+  rejected:
+    "We already tracked this order, but the shop did not approve it, so a claim cannot change it.",
+};
+const MISSING_ORDER_ALREADY_TRACKED_FALLBACK_COPY =
+  "We already tracked this order. You can follow it in your Wallet.";
+const MISSING_ORDER_ALREADY_CLAIMED_COPY =
+  "You already filed a claim for this order.";
+
+/**
+ * True for the two repeat-claim refusals. Filing the same order again cannot
+ * succeed, so the screen offers no retry for them.
+ */
+export function isMissingOrderRepeatClaimError(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    (MISSING_ORDER_REPEAT_CLAIM_ERROR_CODES as readonly string[]).includes(
+      error.code ?? "",
+    )
+  );
+}
+
+function formatMissingOrderRepeatClaim(error: ApiError): string | null {
+  if (error.code === MISSING_ORDER_ALREADY_CLAIMED_CODE) {
+    return MISSING_ORDER_ALREADY_CLAIMED_COPY;
+  }
+  if (error.code !== MISSING_ORDER_ALREADY_TRACKED_CODE) return null;
+  return error.trackedStatus
+    ? MISSING_ORDER_ALREADY_TRACKED_COPY[error.trackedStatus]
+    : MISSING_ORDER_ALREADY_TRACKED_FALLBACK_COPY;
+}
+
 export function formatMissingOrderApiError(error: unknown): string {
   if (error instanceof ApiError) {
+    const repeatClaim = formatMissingOrderRepeatClaim(error);
+    if (repeatClaim) return repeatClaim;
     return error.status > 0
       ? `HTTP ${error.status}: ${error.message}`
       : error.message;

@@ -401,6 +401,7 @@ describe("i18n screen copy coverage — CustomerReferralScreen", () => {
       ...webReferralPage.invitation.columns,
       webReferralPage.faq.title,
       ...webReferralPage.faq.items.flatMap((i) => [i.question, i.answer]),
+      webReferralPage.faq.whenPaidAnswerV2,
       // Inline a11y + not-ready state literals
       "Copy referral link",
       "No referral activity yet",

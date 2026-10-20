@@ -14,6 +14,13 @@ import { Quest, QuestDocument } from 'src/point/schemas/quest.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { ReferralClaim } from 'src/user/schemas/referral-claim.schema';
 import { attributionRestsOnInviterWord } from 'src/user/referral-claim-settle';
+import {
+  friendHasVerifiedPhone,
+  isReferralV2Enabled,
+  REFERRAL_V2_START_LINE_PROVIDER,
+  referralV2AppliesToFriend,
+  type ReferralV2StartLineProvider,
+} from './referral-v2';
 import { Membership } from 'src/admin/membership/schemas/membership.schema';
 import { resolveGoGoPassQuestBonusLedger } from 'src/customer-billing/gogopass-benefits';
 import {
@@ -682,7 +689,64 @@ export class QuestTaskProgressService {
     @Optional()
     @InjectModel(ReferralClaim.name)
     private readonly referralClaimModel?: Model<ReferralClaim>,
+    /**
+     * #2586 — when REFERRAL_V2_ENABLED was first seen on. Optional: without it
+     * there is no line, and every friend stays on the old rules.
+     */
+    @Optional()
+    @Inject(REFERRAL_V2_START_LINE_PROVIDER)
+    private readonly referralV2StartLine?: ReferralV2StartLineProvider,
   ) {}
+
+  /** Cached once drawn: the line is written once and never moves. */
+  private referralV2Line: Date | null = null;
+
+  /**
+   * #2586 rule 5 — whether the approved rules apply to a friend who joined at
+   * `friendJoinedAt`. With the switch off this returns false without reading
+   * anything, so the flag-off path is the code path that ran before.
+   *
+   * A failed read of the line is NOT swallowed: it aborts the transaction and
+   * the outbox row is retried, rather than judging a friend under the wrong
+   * rules.
+   */
+  private async referralV2Applies(
+    friendJoinedAt: Date | null,
+  ): Promise<boolean> {
+    if (!isReferralV2Enabled()) return false;
+    if (!friendJoinedAt || !this.referralV2StartLine) return false;
+    if (!this.referralV2Line) {
+      this.referralV2Line = await this.referralV2StartLine();
+    }
+    return referralV2AppliesToFriend({
+      enabled: true,
+      startedAt: this.referralV2Line,
+      friendJoinedAt,
+    });
+  }
+
+  /**
+   * #2586 rule 3 — under the approved rules a join-half event is placed by the
+   * day the friend JOINED, not by when the row was written. The phone rescue
+   * is dated when the phone was verified, which may be after the quest the
+   * friend joined in has ended; that quest is still the one they count for.
+   * Null when the rules do not apply, which leaves the event's own date.
+   */
+  private async referralV2JoinAnchor(
+    sourceType: string,
+    payload: Record<string, unknown>,
+    session: ClientSession,
+  ): Promise<Date | null> {
+    if (sourceType !== 'account_registration') return null;
+    if (!isReferralV2Enabled()) return null;
+    const friendId = objectId(payload.user_id);
+    if (!friendId || !objectId(payload.referrer_id)) return null;
+    const friend = (await this.userModel.findById(friendId, null, {
+      session,
+    })) as unknown as { createdAt?: unknown } | null;
+    const joinedAt = validDate(friend?.createdAt);
+    return (await this.referralV2Applies(joinedAt)) ? joinedAt : null;
+  }
 
   async applyOutboxInSession(
     outbox: QuestOutboxDocument | Record<string, unknown>,
@@ -727,11 +791,9 @@ export class QuestTaskProgressService {
     // Account events select by account creation. Conversion events select by
     // immutable purchase time, so a pending conversion purchased in-window can
     // approve (and later reverse/correct) after the campaign has ended.
-    const selectionAt = questEventSelectionDate(
-      sourceType,
-      payload,
-      occurredAt,
-    );
+    const selectionAt =
+      (await this.referralV2JoinAnchor(sourceType, payload, session)) ??
+      questEventSelectionDate(sourceType, payload, occurredAt);
     // A conversion carries two candidate anchors: the purchase itself, and —
     // when the buyer was referred — the day they joined, which is what a
     // referral's purchased half is judged on (see questTaskWindowDate). Both
@@ -935,6 +997,13 @@ export class QuestTaskProgressService {
       // nothing to the referrer. Every sign-up method counts; farming is
       // bounded instead by the per-inviter cap (acquireAwardCapacity, #2819)
       // and, for rescued referrals, by the join-date rule just below.
+      //
+      // #2586 rule 7 — under the approved rules the phone gate is back, for
+      // the join half only. A friend with no verified phone pays nothing now;
+      // verifying later queues the phone-verified rescue, which pays then.
+      if (!(await this.referralV2JoinPhoneGatePasses(refereeId, session))) {
+        return null;
+      }
       if (
         payload.base_referral_reconciliation_required === true &&
         !(await this.recoveredReferralMayScore(
@@ -1092,6 +1161,33 @@ export class QuestTaskProgressService {
       return null;
     }
     const scopeKey = referralScopeKey(beneficiaryId, userId, 'purchased');
+    // #2586 rule 1 — under the approved rules the purchased half, like the
+    // joined half, pays once per friend across every quest. Two overlapping
+    // quests both contain the join date, and each would otherwise pay it. A
+    // half this quest already holds stays reversible.
+    if (
+      (await this.referralV2Applies(joinedAt)) &&
+      referralJoinedAlreadyPaid(
+        await this.progressModel.findOne(
+          {
+            progress_scope_key: scopeKey,
+            quest_id: { $ne: quest._id },
+            ...this.everAwardedFilter(),
+          },
+          null,
+          { session },
+        ),
+        quest._id,
+      ) &&
+      !(await this.holdsActiveAward(
+        quest._id,
+        task.task_key,
+        scopeKey,
+        session,
+      ))
+    ) {
+      return null;
+    }
     // An inviter credited on their own word earns cash from this purchase
     // through `referred_by`, but no quest points (D1). Returning here also
     // writes no progress row, so the friend takes none of the inviter's slots.
@@ -1120,6 +1216,27 @@ export class QuestTaskProgressService {
       sourceAggregateId,
       conversion,
     };
+  }
+
+  /**
+   * #2586 rule 7 — true unless the approved rules apply to this friend and
+   * they have no verified phone. The friend is read inside the transaction.
+   */
+  private async referralV2JoinPhoneGatePasses(
+    refereeId: Types.ObjectId,
+    session: ClientSession,
+  ): Promise<boolean> {
+    if (!isReferralV2Enabled()) return true;
+    const friend = (await this.userModel.findById(refereeId, null, {
+      session,
+    })) as unknown as {
+      createdAt?: unknown;
+      verified_phone_e164?: unknown;
+    } | null;
+    if (!(await this.referralV2Applies(validDate(friend?.createdAt)))) {
+      return true;
+    }
+    return friendHasVerifiedPhone(friend);
   }
 
   /**
@@ -1991,6 +2108,24 @@ export class QuestTaskProgressService {
             (task.completion_rule === 'account_created' ||
               task.completion_rule === 'first_earning_conversion')
               ? { completion_rule: task.completion_rule }
+              : {}),
+            // #2586 — the public mirror of REFERRAL_V2_ENABLED. The app words
+            // the referral card from it (verified phone before the join half,
+            // up to N friends per quest). Absent with the switch off, so the
+            // response is byte-for-byte what it was.
+            ...(isReferral && isReferralV2Enabled()
+              ? {
+                  referral_rules: 'v2' as const,
+                  ...(isPositiveReferralCap(
+                    quest.reward_caps?.max_referrals_per_user,
+                  )
+                    ? {
+                        max_referrals_per_user: Number(
+                          quest.reward_caps?.max_referrals_per_user,
+                        ),
+                      }
+                    : {}),
+                }
               : {}),
             progress: {
               state,

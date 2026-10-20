@@ -244,6 +244,57 @@ describe("CustomerMissingOrdersScreen — evidence upload (flag ON, web, backend
     expect(uploads[0].options.signal?.aborted).toBe(true);
   });
 
+  // #3094 — a repeat claim for an order we already tracked. Filing it again
+  // cannot succeed, so the member reads the tracked status and gets no retry.
+  it("a 409 ALREADY_TRACKED shows the tracked status in words and offers no Try again", async () => {
+    renderMissingOrders();
+    await fillClaimForm();
+    pickImages([pngFile("receipt-1.png")]);
+    await submitClaim();
+
+    await act(async () => {
+      uploads[0].reject(
+        new ApiError(
+          "We already tracked this order and its cashback is approved.",
+          409,
+          "MISSING_ORDER_ALREADY_TRACKED",
+          undefined,
+          undefined,
+          { trackedStatus: "approved" },
+        ),
+      );
+    });
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(
+      "We already tracked this order. Its cashback is in your Wallet.",
+    );
+    expect(screen.queryByText(/HTTP 409/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("a 409 ALREADY_CLAIMED says the claim was already filed and offers no Try again", async () => {
+    renderMissingOrders();
+    await fillClaimForm();
+    pickImages([pngFile("receipt-1.png")]);
+    await submitClaim();
+
+    await act(async () => {
+      uploads[0].reject(
+        new ApiError(
+          "You already filed a claim for this order.",
+          409,
+          "MISSING_ORDER_ALREADY_CLAIMED",
+        ),
+      );
+    });
+
+    expect(
+      await screen.findByText("You already filed a claim for this order."),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
   it("a server 400 surfaces its named reason and Try again re-submits the same claim once more", async () => {
     renderMissingOrders();
     await fillClaimForm();

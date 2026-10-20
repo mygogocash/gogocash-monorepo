@@ -92,6 +92,62 @@ export interface MissingOrderPartnerTracking {
   failureCodes?: string[];
 }
 
+/**
+ * #3094 — repeat claims. `POST /offer/saveMissingOrder` answers 409 with one
+ * of these codes instead of filing a claim the partner would reject as a
+ * duplicate:
+ * - `MISSING_ORDER_ALREADY_TRACKED`: the member already has this order as one
+ *   of their own conversions. Carries `tracked_status`, one of
+ *   `MISSING_ORDER_TRACKED_STATUSES`.
+ * - `MISSING_ORDER_ALREADY_CLAIMED`: the member already has an open claim for
+ *   this order number, under any programme of the shop. Code only.
+ * Both lookups read only the claimant's own rows; nothing about another
+ * member is ever part of the answer.
+ */
+export const MISSING_ORDER_ALREADY_TRACKED_CODE =
+  "MISSING_ORDER_ALREADY_TRACKED";
+export const MISSING_ORDER_ALREADY_CLAIMED_CODE =
+  "MISSING_ORDER_ALREADY_CLAIMED";
+
+export const MISSING_ORDER_REPEAT_CLAIM_ERROR_CODES = [
+  MISSING_ORDER_ALREADY_TRACKED_CODE,
+  MISSING_ORDER_ALREADY_CLAIMED_CODE,
+] as const;
+
+/**
+ * The closed set a tracked order's status is reported in: approved (or paid),
+ * pending, or rejected (rejected, cancelled, reversed or declined by the shop).
+ */
+export const MISSING_ORDER_TRACKED_STATUSES = [
+  "pending",
+  "approved",
+  "rejected",
+] as const;
+
+export type MissingOrderTrackedStatus =
+  (typeof MISSING_ORDER_TRACKED_STATUSES)[number];
+
+export function isMissingOrderTrackedStatus(
+  value: unknown,
+): value is MissingOrderTrackedStatus {
+  return (
+    typeof value === "string" &&
+    (MISSING_ORDER_TRACKED_STATUSES as readonly string[]).includes(value)
+  );
+}
+
+/**
+ * Admin only: one of the claimant's own conversions that is already this
+ * claim's order. Never sent to the customer app.
+ */
+export interface MissingOrderTrackedConversion {
+  conversionId: string;
+  /** Canonical stored status, lower case (`paid` reads as `approved`). */
+  status: string;
+  offerName: string;
+  convertedAt: string | null;
+}
+
 export interface MissingOrderClaim {
   id: string;
   userId: string;
@@ -124,4 +180,10 @@ export interface MissingOrderClaim {
   partnerSubmittedAt?: string | null;
   partnerSubmittedByName?: string | null;
   partnerSubmittedTo?: string | null;
+  /**
+   * Admin only (#3094): the claimant's own conversions that are already this
+   * claim's order. When any exist, Submit is refused: the partner would reject
+   * the claim as a repeat.
+   */
+  trackedConversions?: MissingOrderTrackedConversion[];
 }

@@ -1194,6 +1194,11 @@ function memoryEngine(
   options: {
     /** ReferralClaim rows; omitted, the engine runs without the claim model. */
     claims?: MemoryRow[];
+    /**
+     * #2586 — the REFERRAL_V2_ENABLED start line. Omitted, the engine runs
+     * without the provider, exactly as every module did before it existed.
+     */
+    v2StartLine?: () => Promise<Date | null>;
   } = {},
 ) {
   const usersById = new Map(users.map((user) => [String(user._id), user]));
@@ -1204,18 +1209,17 @@ function memoryEngine(
   const conversionStates = memoryCollection();
   const claims = options.claims ? memoryCollection() : undefined;
   claims?.rows.push(...(options.claims ?? []));
+  const userModel = {
+    findById: jest.fn(async (id: unknown) => usersById.get(String(id)) ?? null),
+    // The per-inviter lock (acquireAwardCapacity).
+    updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
+  };
   const service = new QuestTaskProgressService(
     {
       find: jest.fn().mockResolvedValue(Array.isArray(quest) ? quest : [quest]),
       updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
     } as never,
-    {
-      findById: jest.fn(
-        async (id: unknown) => usersById.get(String(id)) ?? null,
-      ),
-      // The per-inviter lock (acquireAwardCapacity).
-      updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
-    } as never,
+    userModel as never,
     { findOne: jest.fn().mockResolvedValue(null) } as never,
     points as never,
     ingestions as never,
@@ -1226,9 +1230,11 @@ function memoryEngine(
     { afterStage: jest.fn().mockResolvedValue(undefined) } as never,
     {} as never,
     claims as never,
+    options.v2StartLine as never,
   );
   return {
     service,
+    userModel,
     progress,
     points,
     claims,
@@ -2447,6 +2453,46 @@ describe('friend_referral getCustomerProgress aggregation (#2349)', () => {
     });
   });
 
+  describe('the approved referral rules mirror for the app (#2586)', () => {
+    const previous = process.env.REFERRAL_V2_ENABLED;
+    afterEach(() => {
+      if (previous === undefined) delete process.env.REFERRAL_V2_ENABLED;
+      else process.env.REFERRAL_V2_ENABLED = previous;
+    });
+
+    it('given REFERRAL_V2_ENABLED=true > tells the app the rules and the cap', async () => {
+      process.env.REFERRAL_V2_ENABLED = 'true';
+      const { service, userId } = harness({ maxReferrals: 10, rows: [] });
+
+      const [quest] = await service.getCustomerProgress(
+        userId.toHexString(),
+        at,
+      );
+
+      expect(quest.tasks[0]).toMatchObject({
+        referral_rules: 'v2',
+        max_referrals_per_user: 10,
+      });
+    });
+
+    it.each([undefined, 'false', 'TRUE'])(
+      'given REFERRAL_V2_ENABLED=%p > the response is exactly as today',
+      async (raw) => {
+        if (raw === undefined) delete process.env.REFERRAL_V2_ENABLED;
+        else process.env.REFERRAL_V2_ENABLED = raw;
+        const { service, userId } = harness({ maxReferrals: 10, rows: [] });
+
+        const [quest] = await service.getCustomerProgress(
+          userId.toHexString(),
+          at,
+        );
+
+        expect(quest.tasks[0]).not.toHaveProperty('referral_rules');
+        expect(quest.tasks[0]).not.toHaveProperty('max_referrals_per_user');
+      },
+    );
+  });
+
   it('does not put a completion rule on tasks that have none', async () => {
     // Only friend_referral carries one; anything else would be inventing a rule.
     const { service, userId } = harness({ maxReferrals: null, rows: [] });
@@ -2632,5 +2678,548 @@ describe('referralJoinedAlreadyPaid', () => {
     // stop paying inviters, which is the failure this whole audit is about.
     expect(referralJoinedAlreadyPaid({ quest_id: null }, QUEST_A)).toBe(false);
     expect(referralJoinedAlreadyPaid({ quest_id: QUEST_A }, null)).toBe(false);
+  });
+});
+
+describe('the approved referral rules behind REFERRAL_V2_ENABLED (#2586)', () => {
+  /*
+   * Owner decisions of 2026-09-29. The inviter earns quest points in two
+   * halves, once per friend; the join half waits for a verified phone; the
+   * friend must join inside the quest window; a reversed purchase takes that
+   * half back and keeps the cap slot; friends in flight when the switch went
+   * on stay on the old rules. With the switch off nothing changes.
+   */
+  const LINE = new Date('2026-07-05T00:00:00.000Z');
+  const AFTER_QUEST = new Date('2026-08-15T00:00:00.000Z');
+  const PHONE = '+66812345678';
+  const inviter = new Types.ObjectId();
+  const friendOf = (
+    fields: { createdAt?: Date; phone?: boolean } = {},
+  ): MemoryRow & { _id: Types.ObjectId } => ({
+    _id: new Types.ObjectId(),
+    referred_by: inviter.toHexString(),
+    createdAt: fields.createdAt ?? IN_WINDOW_2819,
+    ...(fields.phone ? { verified_phone_e164: PHONE } : {}),
+  });
+  const splitQuest = (maxReferrals: number | null = 10) =>
+    referralQuest2819({
+      completionRule: 'first_earning_conversion',
+      maxReferrals,
+    });
+  const line = async () => LINE;
+  const phoneVerifiedRow = (friend: Types.ObjectId, occurredAt: Date) =>
+    buildReferralPhoneVerifiedOutboxDoc({
+      userId: friend,
+      referrerId: inviter,
+      occurredAt,
+    }) as unknown as Record<string, unknown>;
+  const adds = (engine: ReturnType<typeof memoryEngine>) =>
+    engine.ledger().filter((row) => row.type === 'add');
+
+  let previousFlag: string | undefined;
+  beforeEach(() => {
+    previousFlag = process.env.REFERRAL_V2_ENABLED;
+    process.env.REFERRAL_V2_ENABLED = 'true';
+  });
+  afterEach(() => {
+    if (previousFlag === undefined) delete process.env.REFERRAL_V2_ENABLED;
+    else process.env.REFERRAL_V2_ENABLED = previousFlag;
+  });
+
+  describe('rule 7 — a verified phone before the join half pays', () => {
+    it('given a new friend with no verified phone > the join half pays nothing yet', async () => {
+      const friend = friendOf();
+      const engine = memoryEngine(splitQuest(), [friend], {
+        v2StartLine: line,
+      });
+      const row = signUpOutbox(friend._id, inviter);
+
+      await engine.apply(row);
+
+      expect(engine.ledger()).toHaveLength(0);
+      expect(engine.progress.rows).toHaveLength(0);
+      expect(engine.ingestionStatus(row.source_event_id)).toBe('ignored');
+    });
+
+    it('given a new friend who signed up with a verified phone > the join half pays', async () => {
+      const friend = friendOf({ phone: true });
+      const engine = memoryEngine(splitQuest(), [friend], {
+        v2StartLine: line,
+      });
+
+      await engine.apply(signUpOutbox(friend._id, inviter));
+
+      expect(adds(engine).map((row) => row.point)).toEqual([50]);
+      expect(adds(engine)[0].idempotency_key).toMatch(
+        new RegExp(`:referee:${friend._id.toHexString()}:epoch:0$`),
+      );
+    });
+
+    it('given the friend verifies their phone after the quest ended > the join half pays into the quest they joined in', async () => {
+      const friend = friendOf();
+      const quest = splitQuest();
+      const engine = memoryEngine(quest, [friend], { v2StartLine: line });
+
+      await engine.apply(signUpOutbox(friend._id, inviter));
+      friend.verified_phone_e164 = PHONE;
+      await engine.apply(phoneVerifiedRow(friend._id, AFTER_QUEST));
+
+      expect(
+        adds(engine).map((row) => [row.point, row.idempotency_key]),
+      ).toEqual([
+        [
+          50,
+          `quest:${String(quest._id)}:task:task_friend_referral_2819:referrer:${inviter.toHexString()}:referee:${friend._id.toHexString()}:epoch:0`,
+        ],
+      ]);
+    });
+
+    it('given the phone row, the sign-up row and the phone row again > the join half pays exactly once', async () => {
+      const friend = friendOf({ phone: true });
+      const engine = memoryEngine(splitQuest(), [friend], {
+        v2StartLine: line,
+      });
+
+      await engine.apply(phoneVerifiedRow(friend._id, AFTER_QUEST));
+      await engine.apply(signUpOutbox(friend._id, inviter));
+      await engine.apply(phoneVerifiedRow(friend._id, AFTER_QUEST));
+
+      expect(adds(engine).map((row) => row.point)).toEqual([50]);
+    });
+
+    it('does not gate the purchased half on the phone', async () => {
+      const friend = friendOf();
+      const engine = memoryEngine(splitQuest(), [friend], {
+        v2StartLine: line,
+      });
+
+      await engine.apply(signUpOutbox(friend._id, inviter));
+      await engine.apply(purchaseOutbox(friend._id, 'C-no-phone'));
+
+      expect(
+        adds(engine).map((row) =>
+          row.idempotency_key.endsWith(':stage:purchased:epoch:0'),
+        ),
+      ).toEqual([true]);
+    });
+  });
+
+  describe('rule 3 — the friend joins inside the quest window', () => {
+    it('given a friend who joined before the quest started > a later phone row pays nothing', async () => {
+      const friend = friendOf({
+        createdAt: new Date('2026-06-20T00:00:00.000Z'),
+        phone: true,
+      });
+      const engine = memoryEngine(splitQuest(), [friend], {
+        // A line before the join, so the friend is on the new rules.
+        v2StartLine: async () => new Date('2026-06-01T00:00:00.000Z'),
+      });
+
+      await engine.apply(phoneVerifiedRow(friend._id, IN_WINDOW_2819));
+
+      expect(engine.ledger()).toHaveLength(0);
+    });
+
+    it('given a purchase outside the friend’s own stamped window > the purchased half pays nothing', async () => {
+      const friend = { ...friendOf({ phone: true }), referral_window_days: 3 };
+      const engine = memoryEngine(splitQuest(), [friend], {
+        v2StartLine: line,
+      });
+
+      await engine.apply(
+        purchaseOutbox(
+          friend._id,
+          'C-late',
+          { eventType: 'approved', version: 1 },
+          new Date('2026-07-14T00:00:00.000Z'),
+        ),
+      );
+
+      expect(engine.ledger()).toHaveLength(0);
+    });
+  });
+
+  describe('rule 1 — each half pays once per friend', () => {
+    it('given two overlapping quests > the purchased half pays in one of them only', async () => {
+      const friend = friendOf({ phone: true });
+      const first = splitQuest();
+      const second = splitQuest();
+      const engine = memoryEngine([first, second], [friend], {
+        v2StartLine: line,
+      });
+
+      await engine.apply(signUpOutbox(friend._id, inviter));
+      await engine.apply(purchaseOutbox(friend._id, 'C-overlap'));
+
+      expect(
+        adds(engine).map((row) => [
+          /^quest:([^:]+):/.exec(row.idempotency_key)?.[1],
+          row.idempotency_key.includes(':stage:purchased'),
+        ]),
+      ).toEqual([
+        [String(first._id), false],
+        [String(first._id), true],
+      ]);
+    });
+
+    it('given the same purchase delivered again and a second purchase > the purchased half pays once', async () => {
+      const friend = friendOf({ phone: true });
+      const engine = memoryEngine(splitQuest(), [friend], {
+        v2StartLine: line,
+      });
+
+      await engine.apply(purchaseOutbox(friend._id, 'C-dup'));
+      await engine.apply(purchaseOutbox(friend._id, 'C-dup'));
+      await engine.apply(
+        purchaseOutbox(friend._id, 'C-dup', {
+          eventType: 'approved',
+          version: 2,
+        }),
+      );
+      await engine.apply(purchaseOutbox(friend._id, 'C-second'));
+
+      expect(adds(engine).map((row) => row.point)).toEqual([50]);
+    });
+  });
+
+  describe('rule 4 — a reversed purchase takes that half back, the slot stays', () => {
+    it('given the purchase is reversed > takes back exactly the purchased half, once', async () => {
+      const friend = friendOf({ phone: true });
+      const engine = memoryEngine(splitQuest(), [friend], {
+        v2StartLine: line,
+      });
+
+      await engine.apply(signUpOutbox(friend._id, inviter));
+      await engine.apply(purchaseOutbox(friend._id, 'C-refund'));
+      const reversal = purchaseOutbox(friend._id, 'C-refund', {
+        eventType: 'reversed',
+        version: 2,
+      });
+      await engine.apply(reversal);
+      await engine.apply(reversal);
+
+      const removes = engine.ledger().filter((row) => row.type === 'remove');
+      expect(removes.map((row) => [row.point, row.idempotency_key])).toEqual([
+        [50, expect.stringMatching(/:stage:purchased:epoch:0:compensation$/)],
+      ]);
+      // The joined half is untouched.
+      const net = engine
+        .ledger()
+        .reduce(
+          (sum, row) => sum + (row.type === 'add' ? row.point : -row.point),
+          0,
+        );
+      expect(net).toBe(50);
+    });
+
+    it('given a reversed friend at a cap of 1 > the next friend is still refused', async () => {
+      const reversed = friendOf({ phone: true });
+      const next = friendOf({ phone: true });
+      const engine = memoryEngine(splitQuest(1), [reversed, next], {
+        v2StartLine: line,
+      });
+
+      await engine.apply(purchaseOutbox(reversed._id, 'C-slot'));
+      await engine.apply(
+        purchaseOutbox(reversed._id, 'C-slot', {
+          eventType: 'reversed',
+          version: 2,
+        }),
+      );
+      await engine.apply(signUpOutbox(next._id, inviter));
+
+      expect(adds(engine).map((row) => String(row.referral_id))).toEqual([
+        String(reversed._id),
+      ]);
+    });
+
+    /*
+     * Founder decision of 2026-10-03: yes to re-earn. After a reversal, a later
+     * approved purchase inside the friend's own window pays the purchased half
+     * again under the next award epoch, with at most one active half per
+     * friend. These two pin the existing epoch:N behaviour either way.
+     */
+    const legOf = (key: string) => key.replace(/^.*:referee:[0-9a-f]{24}/, '');
+    const netOf = (engine: ReturnType<typeof memoryEngine>) =>
+      engine
+        .ledger()
+        .reduce(
+          (sum, row) => sum + (row.type === 'add' ? row.point : -row.point),
+          0,
+        );
+    const activePurchasedRows = (engine: ReturnType<typeof memoryEngine>) =>
+      engine.progress.rows.filter(
+        (row) =>
+          String(row.progress_scope_key).endsWith(':stage:purchased') &&
+          row.active_award === true,
+      );
+
+    it('given the purchase is reversed and a later approved purchase lands inside the window > pays the purchased half again under epoch:1, never two active', async () => {
+      const friend = friendOf({ phone: true });
+      const engine = memoryEngine(splitQuest(), [friend], {
+        v2StartLine: line,
+      });
+
+      await engine.apply(signUpOutbox(friend._id, inviter));
+      await engine.apply(purchaseOutbox(friend._id, 'C-1'));
+      await engine.apply(
+        purchaseOutbox(friend._id, 'C-1', {
+          eventType: 'reversed',
+          version: 2,
+        }),
+      );
+      const later = purchaseOutbox(
+        friend._id,
+        'C-2',
+        undefined,
+        new Date('2026-07-20T00:00:00.000Z'),
+      );
+      await engine.apply(later);
+      // Replaying C-2, and a third purchase while C-2's half is active, add
+      // nothing: one active purchased half per friend.
+      await engine.apply(later);
+      await engine.apply(
+        purchaseOutbox(
+          friend._id,
+          'C-3',
+          undefined,
+          new Date('2026-07-21T00:00:00.000Z'),
+        ),
+      );
+
+      expect(
+        adds(engine).map((row) => [row.point, legOf(row.idempotency_key)]),
+      ).toEqual([
+        [50, ':epoch:0'],
+        [50, ':stage:purchased:epoch:0'],
+        [50, ':stage:purchased:epoch:1'],
+      ]);
+      const removes = engine.ledger().filter((row) => row.type === 'remove');
+      expect(
+        removes.map((row) => [row.point, legOf(row.idempotency_key)]),
+      ).toEqual([[50, ':stage:purchased:epoch:0:compensation']]);
+      expect(netOf(engine)).toBe(100);
+      expect(activePurchasedRows(engine)).toHaveLength(1);
+    });
+
+    it('given the purchase is reversed and a later approved purchase lands outside the window > pays nothing more', async () => {
+      // Joined 10 Jul with a 3-day window: C-1 on 12 Jul counts, C-2 on
+      // 14 Jul does not.
+      const friend = { ...friendOf({ phone: true }), referral_window_days: 3 };
+      const engine = memoryEngine(splitQuest(), [friend], {
+        v2StartLine: line,
+      });
+
+      await engine.apply(signUpOutbox(friend._id, inviter));
+      await engine.apply(purchaseOutbox(friend._id, 'C-1'));
+      await engine.apply(
+        purchaseOutbox(friend._id, 'C-1', {
+          eventType: 'reversed',
+          version: 2,
+        }),
+      );
+      await engine.apply(
+        purchaseOutbox(
+          friend._id,
+          'C-2',
+          undefined,
+          new Date('2026-07-14T00:00:00.000Z'),
+        ),
+      );
+
+      expect(
+        adds(engine).map((row) => [row.point, legOf(row.idempotency_key)]),
+      ).toEqual([
+        [50, ':epoch:0'],
+        [50, ':stage:purchased:epoch:0'],
+      ]);
+      expect(netOf(engine)).toBe(50);
+      expect(activePurchasedRows(engine)).toHaveLength(0);
+    });
+  });
+
+  describe('rule 6 — the per-inviter cap and its lock', () => {
+    it('takes the inviter lock inside the award, before counting the cap', async () => {
+      const friend = friendOf({ phone: true });
+      const engine = memoryEngine(splitQuest(), [friend], {
+        v2StartLine: line,
+      });
+
+      await engine.apply(signUpOutbox(friend._id, inviter));
+
+      expect(engine.userModel.updateOne).toHaveBeenCalledWith(
+        { _id: inviter },
+        { $inc: { quest_task_award_lock_seq: 1 } },
+        { session: undefined },
+      );
+    });
+
+    it('given a cap of 10 > the eleventh friend earns nothing', async () => {
+      const friends = Array.from({ length: 11 }, () =>
+        friendOf({ phone: true }),
+      );
+      const engine = memoryEngine(splitQuest(10), friends, {
+        v2StartLine: line,
+      });
+
+      for (const friend of friends) {
+        await engine.apply(signUpOutbox(friend._id, inviter));
+      }
+
+      expect(adds(engine)).toHaveLength(10);
+      expect(engine.progress.rows[10]).toMatchObject({
+        cap_reached: true,
+        cap_reason: 'max_referrals_per_user',
+      });
+    });
+  });
+
+  describe('rule 5 — friends in flight keep the old rules', () => {
+    it('given a friend who joined before the start line > the join half pays without a phone', async () => {
+      const joinedAt = new Date('2026-07-03T00:00:00.000Z');
+      const friend = friendOf({ createdAt: joinedAt });
+      const engine = memoryEngine(splitQuest(), [friend], {
+        v2StartLine: line,
+      });
+
+      await engine.apply(signUpOutbox(friend._id, inviter, joinedAt));
+
+      expect(adds(engine).map((row) => row.point)).toEqual([50]);
+    });
+
+    it('given no start line has been drawn > everyone keeps the old rules', async () => {
+      const friend = friendOf();
+      const engine = memoryEngine(splitQuest(), [friend], {
+        v2StartLine: async () => null,
+      });
+
+      await engine.apply(signUpOutbox(friend._id, inviter));
+
+      expect(adds(engine).map((row) => row.point)).toEqual([50]);
+    });
+
+    it('given the start line cannot be read > the event fails and is retried rather than judged', async () => {
+      const friend = friendOf();
+      const engine = memoryEngine(splitQuest(), [friend], {
+        v2StartLine: async () => {
+          throw new Error('mongo down');
+        },
+      });
+
+      await expect(
+        engine.apply(signUpOutbox(friend._id, inviter)),
+      ).rejects.toThrow('mongo down');
+      expect(engine.ledger()).toHaveLength(0);
+    });
+  });
+
+  describe('with the switch off, behaviour is identical to today', () => {
+    const off = (raw: string | undefined) => {
+      if (raw === undefined) delete process.env.REFERRAL_V2_ENABLED;
+      else process.env.REFERRAL_V2_ENABLED = raw;
+    };
+
+    it.each([undefined, 'false', 'TRUE', '1'])(
+      'given REFERRAL_V2_ENABLED=%p > a new friend with no phone still earns the join half',
+      async (raw) => {
+        off(raw);
+        const friend = friendOf();
+        const engine = memoryEngine(splitQuest(), [friend], {
+          v2StartLine: line,
+        });
+
+        await engine.apply(signUpOutbox(friend._id, inviter));
+
+        expect(adds(engine).map((row) => row.point)).toEqual([50]);
+      },
+    );
+
+    it('given the switch is off > a phone row dated after the quest pays nothing, as today', async () => {
+      off(undefined);
+      const friend = friendOf({ phone: true });
+      const engine = memoryEngine(splitQuest(), [friend], {
+        v2StartLine: line,
+      });
+
+      await engine.apply(phoneVerifiedRow(friend._id, AFTER_QUEST));
+
+      expect(engine.ledger()).toHaveLength(0);
+    });
+
+    it('given the switch is off > two overlapping quests each pay the purchased half, as today', async () => {
+      off(undefined);
+      const friend = friendOf({ phone: true });
+      const engine = memoryEngine([splitQuest(), splitQuest()], [friend], {
+        v2StartLine: line,
+      });
+
+      await engine.apply(purchaseOutbox(friend._id, 'C-overlap-off'));
+
+      expect(adds(engine)).toHaveLength(2);
+    });
+
+    it('given the switch is off > the start line is never read', async () => {
+      off(undefined);
+      const friend = friendOf();
+      const startLine = jest.fn(line);
+      const engine = memoryEngine(splitQuest(), [friend], {
+        v2StartLine: startLine,
+      });
+
+      await engine.apply(signUpOutbox(friend._id, inviter));
+      await engine.apply(purchaseOutbox(friend._id, 'C-off'));
+
+      expect(startLine).not.toHaveBeenCalled();
+    });
+
+    /*
+     * The port pin (2026-10-20): with the switch off, one friend's whole life
+     * (join without a phone, approved purchase, reversal, later purchase)
+     * posts exactly the ledger main posted before the port: the same points,
+     * the same keys, the same quest. This spec passes against main's service.
+     */
+    it.each([undefined, 'false'])(
+      'given REFERRAL_V2_ENABLED=%p > the join half, the purchased half, the reversal and the re-earn post exactly the ledger they did before the port',
+      async (raw) => {
+        off(raw);
+        const friend = friendOf();
+        const quest = splitQuest();
+        const engine = memoryEngine(quest, [friend], { v2StartLine: line });
+        const keyPrefix = `quest:${String(quest._id)}:task:task_friend_referral_2819:referrer:${inviter.toHexString()}:referee:${friend._id.toHexString()}`;
+
+        await engine.apply(signUpOutbox(friend._id, inviter));
+        await engine.apply(purchaseOutbox(friend._id, 'C-pin'));
+        await engine.apply(
+          purchaseOutbox(friend._id, 'C-pin', {
+            eventType: 'reversed',
+            version: 2,
+          }),
+        );
+        await engine.apply(
+          purchaseOutbox(
+            friend._id,
+            'C-pin-2',
+            undefined,
+            new Date('2026-07-20T00:00:00.000Z'),
+          ),
+        );
+
+        expect(
+          engine
+            .ledger()
+            .map((row) => [row.type, row.point, row.idempotency_key]),
+        ).toEqual([
+          ['add', 50, `${keyPrefix}:epoch:0`],
+          ['add', 50, `${keyPrefix}:stage:purchased:epoch:0`],
+          ['remove', 50, `${keyPrefix}:stage:purchased:epoch:0:compensation`],
+          ['add', 50, `${keyPrefix}:stage:purchased:epoch:1`],
+        ]);
+        expect(
+          engine
+            .ledger()
+            .every((row) => String(row.user_id) === String(inviter)),
+        ).toBe(true);
+      },
+    );
   });
 });

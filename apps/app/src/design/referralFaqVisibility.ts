@@ -24,10 +24,34 @@ export const REWARD_PRESUPPOSING_FAQ_QUESTIONS: ReadonlyArray<string> = [
   "Other terms and conditions",
 ];
 
-type ReferralFaqItem = (typeof webReferralPage.faq.items)[number];
+type ReferralFaqItem = {
+  readonly question: string;
+  readonly answer: string;
+};
 
-export function referralFaqItems(): readonly ReferralFaqItem[] {
-  return webReferralPage.faq.items.filter(
-    (item) => !REWARD_PRESUPPOSING_FAQ_QUESTIONS.includes(item.question),
-  );
+/** The one answer whose facts change under the approved rules (#2586). */
+export const REFERRAL_V2_WHEN_PAID_QUESTION = "When do I get paid?";
+
+/**
+ * `referralRules` is what `liveReferralRules` reads off the quest rows — the
+ * gate the points card already uses. Under "v2" the join half waits for a
+ * verified phone, so "When do I get paid?" gets the v2 answer; anything else
+ * keeps the v1 answer. Optional, so callers without quest rows get v1.
+ */
+export function referralFaqItems(
+  options: { referralRules?: "v2" | null } = {},
+): readonly ReferralFaqItem[] {
+  const v2 = options.referralRules === "v2";
+  return webReferralPage.faq.items
+    .filter(
+      (item) => !REWARD_PRESUPPOSING_FAQ_QUESTIONS.includes(item.question),
+    )
+    .map((item) =>
+      v2 && item.question === REFERRAL_V2_WHEN_PAID_QUESTION
+        ? {
+            question: item.question,
+            answer: webReferralPage.faq.whenPaidAnswerV2,
+          }
+        : item,
+    );
 }

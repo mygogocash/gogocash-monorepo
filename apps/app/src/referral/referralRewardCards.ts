@@ -74,6 +74,9 @@ export type ReferralQuestTaskInput = {
   pointsValue?: number;
   completionRule?: "account_created" | "first_earning_conversion" | null;
   state?: string;
+  /** #2586 — present only while the server runs the approved rules. */
+  referralRules?: "v2";
+  maxReferrals?: number;
 };
 
 /** Payable range, matching `buildReferralCardCopy` — never advertise a 0%. */
@@ -105,6 +108,17 @@ function liveReferralTask(
         t.pointsValue > 0,
     ) ?? null
   );
+}
+
+/**
+ * #2586 — the referral rules the server says it runs, read off the same live
+ * referral task the points card is built from, so the FAQ and the card can
+ * never describe different rules. Null means the v1 copy.
+ */
+export function liveReferralRules(
+  tasks: readonly ReferralQuestTaskInput[],
+): "v2" | null {
+  return liveReferralTask(tasks)?.referralRules === "v2" ? "v2" : null;
 }
 
 /**
@@ -150,7 +164,51 @@ function cashCard(percent: number): ReferralRewardCard {
   };
 }
 
+/**
+ * #2586 — the points card under the rules the owner approved on 2026-09-29.
+ * The join half waits for the friend's verified phone, and at most
+ * `maxReferrals` friends count per quest. Quest points only: nothing here
+ * promises cash.
+ */
+function pointsCardV2(task: ReferralQuestTaskInput): ReferralRewardCard {
+  const points = task.pointsValue as number;
+  const isSplit = task.completionRule === "first_earning_conversion";
+  const { joined, purchased } = splitPoints(points);
+  const max = task.maxReferrals;
+  const days = REFERRAL_PURCHASE_WINDOW_DAYS;
+  const fine: ReferralCopyLine | null = isSplit
+    ? max
+      ? {
+          text: "Up to {max} friends count in this quest. They have {days} days from signing up to shop.",
+          values: { max, days },
+        }
+      : {
+          text: "They have {days} days from signing up to shop.",
+          values: { days },
+        }
+    : max
+      ? { text: "Up to {max} friends count in this quest.", values: { max } }
+      : null;
+  return {
+    kind: "points",
+    tag: { text: "This quest only" },
+    lead: {
+      value: `${points}`,
+      label: { text: "quest points per friend who joins" },
+    },
+    title: { text: "{points} points a friend", values: { points } },
+    body: isSplit
+      ? {
+          text: "{joined} when they join and verify their phone, {purchased} more when their first cashback is approved.",
+          values: { joined, purchased },
+        }
+      : { text: "Paid in full when they join and verify their phone." },
+    fine,
+  };
+}
+
 function pointsCard(task: ReferralQuestTaskInput): ReferralRewardCard {
+  if (task.referralRules === "v2") return pointsCardV2(task);
   const points = task.pointsValue as number;
   const isSplit = task.completionRule === "first_earning_conversion";
   const { joined, purchased } = splitPoints(points);

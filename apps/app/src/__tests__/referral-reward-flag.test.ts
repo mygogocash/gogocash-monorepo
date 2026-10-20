@@ -112,7 +112,9 @@ describe("referralFaqItems — the reward answers are dropped in every build", (
     expect(questions).toContain("Tracking Disclaimers");
   });
 
-  it("takes no flag, because there is no state in which they should return", () => {
+  it("takes no required flag, because there is no state in which they should return", () => {
+    // The only option left is #2586's referral rules, and it is optional:
+    // it swaps one payout answer, it never brings a reward answer back.
     expect(referralFaqItems).toHaveLength(0);
   });
 

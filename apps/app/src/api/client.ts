@@ -18,6 +18,11 @@ import {
 } from "@mobile/pdpa/consentIdRead";
 import { requestLegalAcceptanceRecheck } from "@mobile/legal/legalAcceptanceRecheck";
 import { CLIENT_BUILD_HEADER } from "@mobile/api/clientBuildHeader";
+import {
+  MISSING_ORDER_ALREADY_TRACKED_CODE,
+  isMissingOrderTrackedStatus,
+  type MissingOrderTrackedStatus,
+} from "@gogocash/contracts";
 
 export class ApiError extends Error {
   /**
@@ -26,6 +31,13 @@ export class ApiError extends Error {
    * the Play Integrity helper allowlists the dialog names it acts on.
    */
   public readonly remediation?: string;
+
+  /**
+   * #3094 — the closed-set status of the order a repeat missing-order claim
+   * is for, from a 409 MISSING_ORDER_ALREADY_TRACKED body's `tracked_status`.
+   * Validated against the closed set; absent for every other error.
+   */
+  public readonly trackedStatus?: MissingOrderTrackedStatus;
 
   constructor(
     message: string,
@@ -49,12 +61,19 @@ export class ApiError extends Error {
      * failed" with nothing saying whether the device was offline, DNS failed,
      * or the request was malformed (GH #1374).
      */
-    options?: { cause?: unknown; remediation?: string },
+    options?: {
+      cause?: unknown;
+      remediation?: string;
+      trackedStatus?: MissingOrderTrackedStatus;
+    },
   ) {
     super(message, options);
     this.name = "ApiError";
     if (options?.remediation !== undefined) {
       this.remediation = options.remediation;
+    }
+    if (options?.trackedStatus !== undefined) {
+      this.trackedStatus = options.trackedStatus;
     }
   }
 }
@@ -94,6 +113,20 @@ function readSafeRemediation(responseBody: unknown): string | undefined {
     SAFE_API_ERROR_CODE_PATTERN.test(remediation)
     ? remediation
     : undefined;
+}
+
+/**
+ * #3094 — `tracked_status` from a 409 MISSING_ORDER_ALREADY_TRACKED, only when
+ * it is in the closed set the server filter also enforces. The claim submit is
+ * multipart, so both multipart transports read it; nothing else is copied.
+ */
+function readSafeTrackedStatus(
+  code: string | undefined,
+  responseBody: unknown,
+): MissingOrderTrackedStatus | undefined {
+  if (code !== MISSING_ORDER_ALREADY_TRACKED_CODE) return undefined;
+  const trackedStatus = readObjectBody(responseBody)?.tracked_status;
+  return isMissingOrderTrackedStatus(trackedStatus) ? trackedStatus : undefined;
 }
 
 /** Parse the rate-limit metadata a 429 body carries, both fields optional. */
@@ -745,17 +778,24 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
         const remediation = sessionInvalidationFailed
           ? undefined
           : readSafeRemediation(responseBody);
+        const errorCode = sessionInvalidationFailed
+          ? "SESSION_TEARDOWN_FAILED"
+          : readSafeApiErrorCode(responseBody);
+        const trackedStatus = readSafeTrackedStatus(errorCode, responseBody);
         throw new ApiError(
           sessionInvalidationFailed
             ? "Could not clear the expired session."
             : errorMessage,
           response.status,
-          sessionInvalidationFailed
-            ? "SESSION_TEARDOWN_FAILED"
-            : readSafeApiErrorCode(responseBody),
+          errorCode,
           rateLimitMeta.retryAfterSeconds,
           rateLimitMeta.bucket,
-          remediation !== undefined ? { remediation } : undefined,
+          remediation !== undefined || trackedStatus !== undefined
+            ? {
+                ...(remediation !== undefined ? { remediation } : {}),
+                ...(trackedStatus !== undefined ? { trackedStatus } : {}),
+              }
+            : undefined,
         );
       }
 
@@ -954,17 +994,24 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
       const remediation = sessionInvalidationFailed
         ? undefined
         : readSafeRemediation(responseBody);
+      const errorCode = sessionInvalidationFailed
+        ? "SESSION_TEARDOWN_FAILED"
+        : readSafeApiErrorCode(responseBody);
+      const trackedStatus = readSafeTrackedStatus(errorCode, responseBody);
       throw new ApiError(
         sessionInvalidationFailed
           ? "Could not clear the expired session."
           : errorMessage,
         raw.status,
-        sessionInvalidationFailed
-          ? "SESSION_TEARDOWN_FAILED"
-          : readSafeApiErrorCode(responseBody),
+        errorCode,
         rateLimitMeta.retryAfterSeconds,
         rateLimitMeta.bucket,
-        remediation !== undefined ? { remediation } : undefined,
+        remediation !== undefined || trackedStatus !== undefined
+          ? {
+              ...(remediation !== undefined ? { remediation } : {}),
+              ...(trackedStatus !== undefined ? { trackedStatus } : {}),
+            }
+          : undefined,
       );
     }
 
