@@ -61,6 +61,8 @@ export type BrandGroupingPreview = {
   unchanged: string[];
   warnings: string[];
   blockers: string[];
+  /** The new name is already this brand's: offer to join it instead. */
+  join_brand: { _id: string; name: string } | null;
   /** Sent back on Apply; the API refuses if the plan changed since. */
   plan_hash: string;
 };

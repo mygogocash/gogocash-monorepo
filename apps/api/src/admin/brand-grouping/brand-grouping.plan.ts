@@ -130,6 +130,11 @@ export type BrandGroupingPreview = {
   /** Apply is refused while any is present. */
   blockers: string[];
   /**
+   * The new name is already a brand's: the admin can join that brand
+   * instead, in any market, even one where it has no links yet.
+   */
+  join_brand: { _id: string; name: string } | null;
+  /**
    * Fingerprint of what the admin approves: the writes, the resulting logo
    * and cover, and the main link and rate per country. Apply compares it.
    */
@@ -463,6 +468,7 @@ export function planBrandGrouping(
     unchanged: UNCHANGED,
     warnings,
     blockers,
+    join_brand: target.kind === 'new' ? target.slugTakenBy : null,
     plan_hash: planHash,
     changes,
   };

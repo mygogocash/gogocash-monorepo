@@ -13,6 +13,7 @@ import type {
 
 const mocks = vi.hoisted(() => ({
   getBrandPages: vi.fn(),
+  listCanonicalBrands: vi.fn(),
   previewBrandGrouping: vi.fn(),
   applyBrandGrouping: vi.fn(),
   undoBrandGrouping: vi.fn(),
@@ -23,6 +24,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/api", () => ({
   apiClient: {
     getBrandPages: mocks.getBrandPages,
+    listCanonicalBrands: mocks.listCanonicalBrands,
     previewBrandGrouping: mocks.previewBrandGrouping,
     applyBrandGrouping: mocks.applyBrandGrouping,
     undoBrandGrouping: mocks.undoBrandGrouping,
@@ -74,6 +76,18 @@ const LIST = {
   page: 1,
   limit: 100,
   total: 3,
+  totalPages: 1,
+};
+
+/** Brands from every market, as `GET /brand` lists them. */
+const ALL_BRANDS = {
+  data: [
+    { _id: "b-laz", brand_name: "Lazada", brand_slug: "lazada" },
+    { _id: "b-shopee", brand_name: "Shopee", brand_slug: "shopee" },
+  ],
+  page: 1,
+  limit: 100,
+  total: 2,
   totalPages: 1,
 };
 
@@ -151,6 +165,7 @@ const PREVIEW: BrandGroupingPreview = {
     "Some countries have two or more live links and no main link yet. Pick one on the brand page after grouping.",
   ],
   blockers: [],
+  join_brand: null,
   plan_hash: "a".repeat(64),
 };
 
@@ -201,6 +216,7 @@ async function chooseTwoAndPreview() {
 describe("BrandGroupingClient (#2875)", () => {
   beforeEach(() => {
     mocks.getBrandPages.mockReset().mockResolvedValue(LIST);
+    mocks.listCanonicalBrands.mockReset().mockResolvedValue(ALL_BRANDS);
     mocks.previewBrandGrouping.mockReset().mockResolvedValue(PREVIEW);
     mocks.applyBrandGrouping
       .mockReset()
@@ -235,6 +251,102 @@ describe("BrandGroupingClient (#2875)", () => {
     expect(mocks.getBrandPages).toHaveBeenCalledWith(
       expect.objectContaining({ country: "TH" }),
     );
+  });
+
+  it("given the Malaysia tab and a Shopee brand with only Thai links > then Shopee can be chosen under Group into, and Preview sends brand_id=Shopee with country MY", async () => {
+    mocks.getBrandPages.mockImplementation(({ country }: { country: string }) =>
+      Promise.resolve(
+        country === "MY"
+          ? { ...LIST, data: [loose("o-my", "Shopee MY - CPS")], total: 1 }
+          : LIST,
+      ),
+    );
+    renderClient();
+    await userEvent.click(await screen.findByRole("button", { name: "MY" }));
+    await userEvent.click(
+      await screen.findByRole("checkbox", { name: /Shopee MY - CPS/ }),
+    );
+    await userEvent.selectOptions(
+      screen.getByLabelText("Group into"),
+      await screen.findByRole("option", {
+        name: "Shopee (no links in Malaysia yet)",
+      }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Preview" }));
+
+    await waitFor(() =>
+      expect(mocks.previewBrandGrouping).toHaveBeenCalledWith({
+        country: "MY",
+        offer_ids: ["o-my"],
+        brand_id: "b-shopee",
+      }),
+    );
+    // Brands are looked up in every market, not only this one.
+    for (const [query] of mocks.listCanonicalBrands.mock.calls) {
+      expect(query).not.toHaveProperty("country");
+    }
+  });
+
+  it("given a brand from another market is chosen > then a new search keeps it chosen", async () => {
+    mocks.listCanonicalBrands.mockImplementation(
+      ({ search }: { search?: string }) =>
+        Promise.resolve(
+          search ? { ...ALL_BRANDS, data: [], total: 0 } : ALL_BRANDS,
+        ),
+    );
+    renderClient();
+    await userEvent.selectOptions(
+      screen.getByLabelText("Group into"),
+      await screen.findByRole("option", { name: /^Shopee/ }),
+    );
+    await userEvent.type(screen.getByLabelText("Find links"), "KOL");
+
+    await waitFor(() =>
+      expect(mocks.listCanonicalBrands).toHaveBeenLastCalledWith({
+        limit: 100,
+        search: "KOL",
+      }),
+    );
+    expect(
+      await screen.findByRole("option", { name: "Shopee" }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Group into")).toHaveValue("b-shopee");
+  });
+
+  it("given brands from other countries cannot be loaded > then it says so and this country's brands can still be joined", async () => {
+    mocks.listCanonicalBrands.mockRejectedValue(new Error("Network error"));
+    renderClient();
+
+    expect(
+      await screen.findByText(
+        "Brands from other countries could not be loaded.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Lazada" })).toBeInTheDocument();
+  });
+
+  it("given a new name that is already a brand > then the preview offers to join it, and joining previews again with that brand", async () => {
+    mocks.previewBrandGrouping.mockResolvedValueOnce({
+      ...PREVIEW,
+      blockers: [
+        'A brand called "Shopee" already exists. Join that brand instead of creating a second one.',
+      ],
+      join_brand: { _id: "b-shopee", name: "Shopee" },
+    });
+    await chooseTwoAndPreview();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Join Shopee instead" }),
+    );
+
+    await waitFor(() =>
+      expect(mocks.previewBrandGrouping).toHaveBeenLastCalledWith({
+        country: "TH",
+        offer_ids: ["o-cps", "o-kol"],
+        brand_id: "b-shopee",
+      }),
+    );
+    expect(screen.getByLabelText("Group into")).toHaveValue("b-shopee");
+    expect(screen.queryByLabelText("New brand name")).toBeNull();
   });
 
   it("given two links and a new name > then Preview shows what customers will see, the main link per country, and the warnings", async () => {
