@@ -104,6 +104,7 @@ import {
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 import { pickPublicOfferDetail } from 'src/offer/public-offer-fields';
+import { toPublicBrand, type PublicBrand } from './public-brand';
 
 /**
  * `GET /brand/resolve/:slug` is unauthenticated, so its variant passes the
@@ -148,7 +149,8 @@ export interface BrandListResponse {
   totalPages: number;
 }
 export interface BrandResolveResponse {
-  brand: BrandLean;
+  /** Public allowlist only: this route needs no login (see public-brand.ts). */
+  brand: PublicBrand;
   variant: VariantLean;
 }
 
@@ -1106,7 +1108,7 @@ export class BrandService {
     if (brand.route_mode === 'route-priority') {
       const variant = await this.resolveRoutedVariant(brand, userCountry);
       return {
-        brand: projectBrandPresentation(brand),
+        brand: toPublicBrand(brand),
         variant: publicVariant(brand, variant),
       };
     }
@@ -1135,7 +1137,7 @@ export class BrandService {
       );
       if (variant) {
         return {
-          brand: projectBrandPresentation(brandLean),
+          brand: toPublicBrand(brandLean),
           variant: publicVariant(brandLean, variant as VariantLean),
         };
       }
@@ -1145,7 +1147,7 @@ export class BrandService {
       const variant = variants.find((v) => matches(v as Offer, defaultTokens));
       if (variant) {
         return {
-          brand: projectBrandPresentation(brandLean),
+          brand: toPublicBrand(brandLean),
           variant: publicVariant(brandLean, variant as VariantLean),
         };
       }
