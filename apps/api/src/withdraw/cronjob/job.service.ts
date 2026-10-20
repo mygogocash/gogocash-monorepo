@@ -24,7 +24,7 @@ import {
  * `YYYY-MM` → the first and last calendar day of that month (UTC), the range
  * the Involve cohort reconciliation pulls.
  */
-export function involveCohortRange(cohort: string): {
+function involveCohortRange(cohort: string): {
   start_date: string;
   end_date: string;
 } {
