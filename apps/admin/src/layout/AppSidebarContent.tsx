@@ -207,6 +207,12 @@ export const navItems: NavItem[] = [
         permission: "brands:view",
       },
       {
+        name: "Shops (Shopee / Lazada)",
+        path: "/shops",
+        pro: false,
+        permission: "brands:view",
+      },
+      {
         name: "Tracking liveness",
         path: "/brands/tracking-liveness",
         pro: false,

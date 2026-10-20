@@ -95,6 +95,12 @@ import { CountriesModule } from 'src/countries/countries.module';
 import { TrackingLivenessController } from './tracking-liveness/tracking-liveness.controller';
 import { BrandPagesController } from './brand-pages/brand-pages.controller';
 import { BrandPagesService } from './brand-pages/brand-pages.service';
+import {
+  ShopLink,
+  ShopLinkSchema,
+} from './shop-links/schemas/shop-link.schema';
+import { ShopLinksController } from './shop-links/shop-links.controller';
+import { ShopLinksService } from './shop-links/shop-links.service';
 import { StuckReservationAdminController } from './stuck-reservations/stuck-reservation-admin.controller';
 import { InvolveQuotaAdminController } from './involve-quota/involve-quota-admin.controller';
 import { AffiliateCatalogAdminController } from './affiliate-catalog/affiliate-catalog-admin.controller';
@@ -300,6 +306,7 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
       { name: FeeRate.name, schema: FeeRateSchema },
       { name: Offer.name, schema: OfferSchema },
       { name: Brand.name, schema: BrandSchema },
+      { name: ShopLink.name, schema: ShopLinkSchema },
       { name: FavoriteOffer.name, schema: FavoriteOfferSchema },
       { name: Category.name, schema: CategorySchema },
       { name: Conversion.name, schema: ConversionSchema },
@@ -409,11 +416,13 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
     AffiliateCatalogAdminController,
     TrackingLivenessController,
     BrandPagesController,
+    ShopLinksController,
     AdminSessionController,
   ],
   providers: [
     AdminService,
     BrandPagesService,
+    ShopLinksService,
     AffiliateCatalogAdminService,
     UserAdminService,
     AdminLoginLockout,

@@ -5,8 +5,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import OffersManagementTabs from "@/components/offer/OffersManagementTabs";
-import Badge from "@/components/ui/badge/Badge";
-import { ControlButton } from "@/components/ui/control/Control";
 import { usePermissions } from "@/hooks/usePermissions";
 import { apiClient } from "@/lib/api";
 import { isSuperadminApiRole } from "@/lib/rbac/roles";
@@ -17,6 +15,9 @@ import BrandHeaderCard, { type BrandMediaFiles } from "./BrandHeaderCard";
 import BrandInfoCard from "./BrandInfoCard";
 import { CARD_CLASS, CardDescription, CardTitle } from "./brandPageUi";
 import ProgrammesCard from "./ProgrammesCard";
+import { ALL_TAB } from "./brandPageDisplay";
+import ShopsInsideCard from "../shop-links/ShopsInsideCard";
+import { marketplaceForBrand } from "../shop-links/shopLinkDisplay";
 
 const brandPageQueryKey = (brandId: string, country: string) =>
   ["brand-pages", "page", brandId, country] as const;
@@ -96,6 +97,8 @@ export default function BrandCountryPageClient({
   };
 
   const brandName = page?.brand.name || page?.info.name || "Brand";
+  // Shop links exist only for shops inside Shopee and Lazada (#2835).
+  const shopMarketplace = page ? marketplaceForBrand(brandName) : null;
 
   return (
     <div>
@@ -142,25 +145,13 @@ export default function BrandCountryPageClient({
               onMakeMain={makeMain}
               onPickTab={pickTab}
             />
-            <section
-              className={`${CARD_CLASS} flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between`}
-            >
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <CardTitle>Shops inside {brandName}</CardTitle>
-                  <Badge size="sm" color="light">
-                    Comes with the shop-links work
-                  </Badge>
-                </div>
-                <CardDescription>
-                  Shops inside this brand (for example Shopee Mall stores), each
-                  with its own shop link. Coming next.
-                </CardDescription>
-              </div>
-              <ControlButton role="secondary" disabled>
-                View all shops →
-              </ControlButton>
-            </section>
+            {shopMarketplace ? (
+              <ShopsInsideCard
+                brandName={brandName}
+                marketplace={shopMarketplace}
+                country={page.view === ALL_TAB ? undefined : page.view}
+              />
+            ) : null}
             {/* DELETE /brand/:id is `brands:manage`; forcing it is superadmin. */}
             {can("brands:manage") ? (
               <BrandDeleteCard

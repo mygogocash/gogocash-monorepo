@@ -276,6 +276,7 @@ export const PERMISSION_CATALOG: Record<Permission, PermissionMeta> = {
     routes: [
       "/brands",
       "/brands/create-brand",
+      "/shops",
       "/missing-orders",
       "/search-config",
       "/category",
@@ -299,6 +300,7 @@ export const PERMISSION_CATALOG: Record<Permission, PermissionMeta> = {
     routes: [
       "/brands",
       "/brands/create-brand",
+      "/shops",
       "/missing-orders",
       "/search-config",
       "/category",

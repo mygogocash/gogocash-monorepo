@@ -594,6 +594,12 @@ describe('API route inventory', () => {
     //   `support` with brands:manage like DELETE /brand/{id}. Read only: it
     //   warns that a brand emptied by a grouping move can no longer be
     //   restored exactly by that grouping's Undo.
+    // 2026-10-20: #2835 port (archive 60682b48b) adds ShopLinksController
+    //   (+1 controller) at /admin/shop-links: GET and POST /, GET
+    //   /programmes, GET and PATCH /{id} (+3 paths, +5 total, +5
+    //   role_gated). Reads are `viewer`; writes are `superadmin` with no
+    //   catalog permission, like the brand pages. Admin only; nothing
+    //   customer-facing reads shop links yet.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -613,12 +619,14 @@ describe('API route inventory', () => {
       // +1 path / +1 total / +1 role_gated 2026-10-20 (#2586 port, archive
       // ed1f12e5a): GET /point/quest-tasks/{questId}/referral-earnings,
       // `viewer` under the insights route's country scope. Read only.
-      total: 608,
-      controllers: 97,
-      paths: 524,
+      // +1 controller / +3 paths / +5 total / +5 role_gated 2026-10-20 (#2835
+      // port): ShopLinksController, described above.
+      total: 613,
+      controllers: 98,
+      paths: 527,
       public: 100,
       authenticated: 142,
-      role_gated: 359,
+      role_gated: 364,
       partner_scoped: 1,
       internal: 6,
     });
