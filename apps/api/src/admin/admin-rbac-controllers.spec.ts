@@ -27,6 +27,7 @@ import { FloatingWidgetAdminController } from 'src/floating-widget/floating-widg
 import { TrackingLinksController } from './tracking-links/tracking-links.controller';
 import { BrandGroupingController } from './brand-grouping/brand-grouping.controller';
 import { AdminMoneyOperationsController } from './money-operations/admin-money-operations.controller';
+import { ShopLinksController } from './shop-links/shop-links.controller';
 
 const GUARDS = '__guards__';
 const rolesOnMethod = (C: unknown, m: string): string[] => {
@@ -70,6 +71,7 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     TrackingLinksController,
     BrandGroupingController,
     AdminMoneyOperationsController,
+    ShopLinksController,
   ];
 
   it('all attach RolesGuard at the class level', () => {
@@ -181,6 +183,28 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     expect(rolesOnMethod(C, 'applyInvolveRefresh')).toEqual(['superadmin']);
     expect(permissionsOnMethod(C, 'applyInvolveRefresh')).toEqual([]);
     expect(classGuards(C)).toEqual([AuthAdminGuard, RolesGuard]);
+  });
+
+  // A shop link sets a customer cashback rate and picks the programme whose
+  // tracking the order goes through (#2835). Reads are `viewer`; every write,
+  // and the Xtra import preview that leads to one, is superadmin with no
+  // catalog permission, like the brand pages.
+  it('shop-link routes: reads are viewer, writes superadmin with no catalog permission', () => {
+    for (const method of ['list', 'programmes', 'get']) {
+      expect(rolesOnMethod(ShopLinksController, method)).toEqual(['viewer']);
+      expect(permissionsOnMethod(ShopLinksController, method)).toEqual([]);
+    }
+    for (const method of [
+      'create',
+      'update',
+      'previewXtraImport',
+      'applyXtraImport',
+    ]) {
+      expect(rolesOnMethod(ShopLinksController, method)).toEqual([
+        'superadmin',
+      ]);
+      expect(permissionsOnMethod(ShopLinksController, method)).toEqual([]);
+    }
   });
 
   it('config controllers carry a class-level minimum tier', () => {

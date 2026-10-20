@@ -600,6 +600,17 @@ describe('API route inventory', () => {
     //   role_gated), each named in the test below: held conversions,
     //   contested MyCashback ownership and the Involve refresh from partner.
     //   Every write is preview, confirm, idempotent apply; HQ-only; audited.
+    // 2026-10-20: #2835 port (archive 60682b48b) adds ShopLinksController
+    //   (+1 controller) at /admin/shop-links: GET and POST /, GET
+    //   /programmes, GET and PATCH /{id} (+3 paths, +5 total, +5
+    //   role_gated). Reads are `viewer`; writes are `superadmin` with no
+    //   catalog permission, like the brand pages. Admin only; nothing
+    //   customer-facing reads shop links yet.
+    // 2026-10-20: #2835 port (archive 52ca3b5e2) adds POST
+    //   /admin/shop-links/xtra-import and POST
+    //   /admin/shop-links/xtra-import/preview (+2 paths, +2 total, +2
+    //   role_gated), both `superadmin`. Preview writes nothing; apply needs
+    //   the preview's plan_hash and confirm: true.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -621,12 +632,16 @@ describe('API route inventory', () => {
       // `viewer` under the insights route's country scope. Read only.
       // +1 controller / +8 paths / +8 total / +8 role_gated 2026-10-20
       // (#2889 port): AdminMoneyOperationsController, described above.
-      total: 616,
-      controllers: 98,
-      paths: 532,
+      // +1 controller / +3 paths / +5 total / +5 role_gated 2026-10-20 (#2835
+      // port): ShopLinksController, described above.
+      // +2 paths / +2 total / +2 role_gated 2026-10-20 (#2835 port): the
+      // shop-link Xtra import preview and apply, described above.
+      total: 623,
+      controllers: 99,
+      paths: 537,
       public: 100,
       authenticated: 142,
-      role_gated: 367,
+      role_gated: 374,
       partner_scoped: 1,
       internal: 6,
     });
@@ -667,6 +682,21 @@ describe('API route inventory', () => {
         classification: 'role-gated',
         guards: admin,
         roles: [role],
+      });
+    }
+  });
+
+  // #2835: the Xtra import preview and apply both write-gate at `superadmin`,
+  // the bar every shop-link write keeps.
+  it('classifies the shop-link Xtra import routes', () => {
+    for (const path of [
+      '/admin/shop-links/xtra-import/preview',
+      '/admin/shop-links/xtra-import',
+    ]) {
+      expect(findRoute(inventory, 'POST', path)).toMatchObject({
+        classification: 'role-gated',
+        guards: ['AuthAdminGuard', 'RolesGuard'],
+        roles: ['superadmin'],
       });
     }
   });

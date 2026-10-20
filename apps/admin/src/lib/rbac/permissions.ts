@@ -140,6 +140,8 @@ const ROUTE_VIEW_PERMISSION: { prefix: string; permission: Permission }[] = [
   { prefix: "/credit-score", permission: "users:view" },
   { prefix: "/referral", permission: "users:view" },
   { prefix: "/brands", permission: "brands:view" },
+  // #2835: shops inside Shopee / Lazada, listed under Brands Management.
+  { prefix: "/shops", permission: "brands:view" },
   { prefix: "/missing-orders", permission: "brands:view" },
   { prefix: "/search-config", permission: "brands:view" },
   { prefix: "/category", permission: "brands:view" },
