@@ -1,6 +1,10 @@
 "use client";
 
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
+import Label from "@/components/form/Label";
+import TextArea from "@/components/form/input/TextArea";
+import { ControlButton } from "@/components/ui/control/Control";
+import { Modal } from "@/components/ui/modal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { apiClient } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
@@ -9,6 +13,7 @@ import { canFetchForCountrySet } from "@/lib/rbac/geoScope";
 import { toPendingOfferRow, type PendingOfferRow } from "@/types/pendingOffer";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { useCallback, useState } from "react";
 import toast from "react-hot-toast";
 import { PendingOfferReviewPage } from "./PendingOfferReviewContent";
@@ -44,6 +49,10 @@ export default function PendingOfferReviewRouteClient({
   const router = useRouter();
   const queryClient = useQueryClient();
   const [actionError, setActionError] = useState<string | null>(null);
+  const [rejectingOffer, setRejectingOffer] = useState<PendingOfferRow | null>(
+    null,
+  );
+  const [rejectionReason, setRejectionReason] = useState("");
   const { countrySet = "all" } = usePermissions();
   const canFetch = canFetchForCountrySet(countrySet);
   const pendingOffersQueryKey = [
@@ -69,6 +78,10 @@ export default function PendingOfferReviewRouteClient({
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: pendingOffersQueryKey });
+    void queryClient.invalidateQueries({
+      queryKey: ["getOffersDetailData", offerId],
+      refetchType: "all",
+    });
     // The bell derives from the same pending_review rows, so it must re-read too.
     void queryClient.invalidateQueries({
       queryKey: ["admin", "notifications"],
@@ -92,7 +105,18 @@ export default function PendingOfferReviewRouteClient({
     onSuccess: (_result, id) => {
       const row = offer && offer._id === id ? offer : null;
       toast.success(
-        `Approved “${row?.offer_name_display?.trim() || row?.offer_name || "offer"}”.`,
+        <span>
+          Approved “
+          {row?.offer_name_display?.trim() || row?.offer_name || "offer"}”.
+          Approval does not publish the brand.{" "}
+          <Link
+            href={`/brands/${encodeURIComponent(id)}`}
+            className="underline"
+          >
+            Finish brand setup
+          </Link>
+        </span>,
+        { duration: 8_000 },
       );
       invalidate();
       router.push(brandsListHref("pending_review"));
@@ -102,13 +126,15 @@ export default function PendingOfferReviewRouteClient({
   });
 
   const reject = useMutation({
-    mutationFn: (id: string) => apiClient.rejectOffer(id),
-    onSuccess: (_result, id) => {
+    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
+      apiClient.rejectOffer(id, reason),
+    onSuccess: (_result, { id }) => {
       const row = offer && offer._id === id ? offer : null;
       toast(
         `Rejected “${row?.offer_name_display?.trim() || row?.offer_name || "offer"}”.`,
         { icon: "⛔" },
       );
+      setRejectingOffer(null);
       invalidate();
       router.push(brandsListHref("pending_review"));
     },
@@ -118,27 +144,21 @@ export default function PendingOfferReviewRouteClient({
 
   const handleApprove = useCallback(
     (o: PendingOfferRow) => {
+      if (approve.isPending || reject.isPending || rejectingOffer) return;
       setActionError(null);
       approve.mutate(o._id);
     },
-    [approve],
+    [approve, reject.isPending, rejectingOffer],
   );
 
   const handleReject = useCallback(
     (o: PendingOfferRow) => {
-      const title = o.offer_name_display?.trim() || o.offer_name;
-      // Honest copy: this now writes to Mongo, so the warning is real.
-      if (
-        !confirm(
-          `Reject “${title}”? The offer stays hidden from the customer app until someone approves it.`,
-        )
-      ) {
-        return;
-      }
+      if (approve.isPending || reject.isPending) return;
       setActionError(null);
-      reject.mutate(o._id);
+      setRejectionReason("");
+      setRejectingOffer(o);
     },
-    [reject],
+    [approve.isPending, reject.isPending],
   );
 
   const handleClose = useCallback(() => {
@@ -218,7 +238,7 @@ export default function PendingOfferReviewRouteClient({
           { label: "Review" },
         ]}
       />
-      {actionError ? (
+      {actionError && !rejectingOffer ? (
         <p
           role="alert"
           className="border-error-200 bg-error-50 text-error-800 dark:border-error-800 dark:bg-error-950/30 dark:text-error-200 rounded-2xl border p-4 text-sm"
@@ -231,7 +251,76 @@ export default function PendingOfferReviewRouteClient({
         onClose={handleClose}
         onApprove={handleApprove}
         onReject={handleReject}
+        busy={approve.isPending || reject.isPending || Boolean(rejectingOffer)}
       />
+      <Modal
+        isOpen={Boolean(rejectingOffer)}
+        onClose={() => {
+          if (!reject.isPending) {
+            setRejectingOffer(null);
+            setActionError(null);
+          }
+        }}
+        labelledBy="reject-brand-title"
+        showCloseButton={false}
+        className="max-w-md p-6"
+      >
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            const reason = rejectionReason.trim();
+            if (!rejectingOffer || !reason || reject.isPending) return;
+            setActionError(null);
+            reject.mutate({ id: rejectingOffer._id, reason });
+          }}
+        >
+          <h3
+            id="reject-brand-title"
+            className="text-head-md font-semibold text-gray-900 dark:text-white"
+          >
+            Reject brand
+          </h3>
+          <p className="text-head-sm mt-2 mb-4 text-gray-600 dark:text-gray-400">
+            Give a short reason for rejecting “{title}”. It will leave the
+            review queue and stay hidden from customers.
+          </p>
+          <Label htmlFor="brand-rejection-reason">Rejection reason</Label>
+          <TextArea
+            id="brand-rejection-reason"
+            value={rejectionReason}
+            onChange={setRejectionReason}
+            disabled={reject.isPending}
+            rows={3}
+          />
+          {actionError ? (
+            <p
+              role="alert"
+              className="text-head-sm mt-3 text-red-600 dark:text-red-500"
+            >
+              {actionError}
+            </p>
+          ) : null}
+          <div className="mt-6 flex justify-end gap-3">
+            <ControlButton
+              role="secondary"
+              disabled={reject.isPending}
+              onClick={() => {
+                setRejectingOffer(null);
+                setActionError(null);
+              }}
+            >
+              Cancel
+            </ControlButton>
+            <ControlButton
+              role="danger"
+              type="submit"
+              disabled={reject.isPending || !rejectionReason.trim()}
+            >
+              {reject.isPending ? "Rejecting…" : "Reject brand"}
+            </ControlButton>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

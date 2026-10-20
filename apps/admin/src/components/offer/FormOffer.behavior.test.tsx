@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Offer, OfferRequestForm } from "@/types/api";
 import FormOffer from "./FormOffer";
+import { offerToEditForm } from "@/lib/offerEditForm";
 
 const mocks = vi.hoisted(() => ({
   fetcher: vi.fn(),
@@ -227,6 +228,61 @@ function rawCommissionInput(): HTMLInputElement {
 }
 
 describe("FormOffer behavior", () => {
+  it("lets an admin save the suggested partner name without retyping it", async () => {
+    mocks.fetcher.mockResolvedValue([]);
+    const loadedOffer = {
+      ...offer(),
+      offer_name: undefined,
+      offer_name_display: undefined,
+      partner_display_name: "Big C (TH)",
+      disabled: true,
+    } as unknown as Offer;
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(root(queryClient, offerToEditForm(loadedOffer), loadedOffer));
+    const brand = within(section("offer-section-brand"));
+    await userEvent.click(brand.getByRole("button", { name: "Edit" }));
+    await userEvent.click(brand.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalled());
+    expect(mocks.patch.mock.calls[0][1].get("offer_name_display")).toBe(
+      "Big C (TH)",
+    );
+  });
+
+  it.each(["Big C (TH)", undefined])(
+    "lets an unnamed synced draft be opened, named and saved (partner name: %s)",
+    async (partnerName) => {
+      mocks.fetcher.mockResolvedValue([]);
+      const loadedOffer = {
+        ...offer(),
+        offer_name: undefined,
+        offer_name_display: undefined,
+        partner_display_name: partnerName,
+        disabled: true,
+        status: "approved",
+      } as unknown as Offer;
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      render(root(queryClient, offerToEditForm(loadedOffer), loadedOffer));
+      const user = userEvent.setup();
+      const brand = section("offer-section-brand");
+      await user.click(within(brand).getByRole("button", { name: "Edit" }));
+      const name = brand.querySelector('input[name="offer_name_display"]')!;
+      expect(name).toHaveValue(partnerName ?? "");
+      fireEvent.change(name, { target: { value: "Big C" } });
+      await user.click(
+        within(brand).getByRole("button", { name: "Save changes" }),
+      );
+      await waitFor(() => expect(mocks.patch).toHaveBeenCalled());
+      const [path, payload] = mocks.patch.mock.calls[0] as [string, FormData];
+      expect(path).toBe("/admin/update-offer/offer-1");
+      expect(payload.get("offer_name_display")).toBe("Big C");
+      expect(payload.get("disabled")).toBe("true");
+    },
+  );
+
   beforeEach(() => {
     mocks.fetcher.mockReset().mockResolvedValue({});
     mocks.get.mockReset().mockResolvedValue({ data: { data: [] } });
