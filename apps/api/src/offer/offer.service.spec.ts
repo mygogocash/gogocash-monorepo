@@ -36,6 +36,10 @@ import { PolicyMediaWriteService } from 'src/policy/policy-media-write.service';
 import { PolicyMediaAssetRegistryService } from 'src/policy/policy-media-asset-registry.service';
 import { PolicyMediaCleanupService } from 'src/policy/policy-media-cleanup.service';
 import { buildMissionOrderDedupeKey } from './mission-order.contract';
+import {
+  internalMediaFieldsIn,
+  storedMediaAsset,
+} from 'src/test-support/stored-media-asset';
 
 /**
  * A chainable Mongoose query stub. Each builder method returns `this` so that
@@ -825,6 +829,104 @@ describe('OfferService', () => {
 
       expect(query.limit).toHaveBeenCalledWith(100);
       expect(query.skip).toHaveBeenCalledWith(100);
+    });
+  });
+
+  // Follow-up to #2842: the linked Brand's stored media assets carried their
+  // R2 storage and write-ownership fields (owner_attempt_token included) into
+  // every public offer list.
+  describe('public offer responses with stored media assets', () => {
+    const LOGO = 'https://media.gogocash.co/brands/acme.webp';
+    const COVER = 'https://media.gogocash.co/brand-banners/acme.webp';
+
+    function offerWithStoredMedia(id: string) {
+      return {
+        _id: id,
+        brand_id: 'brand-acme',
+        offer_id: 44,
+        merchant_id: 55,
+        offer_name: 'Acme',
+        tracking_link: 'https://partner.example/track',
+        extra_store: true,
+        extra_point: 5,
+        logo_asset: storedMediaAsset('https://media.gogocash.co/offers/a.webp'),
+        banner_asset: storedMediaAsset(
+          'https://media.gogocash.co/offers/b.webp',
+        ),
+      };
+    }
+
+    beforeEach(() => {
+      brandModel.find.mockReturnValue(
+        makeQuery([
+          {
+            _id: 'brand-acme',
+            brand_name: 'Acme',
+            logo: LOGO,
+            logo_asset: storedMediaAsset(LOGO),
+            banner: COVER,
+            banner_asset: storedMediaAsset(COVER),
+          },
+        ]),
+      );
+    });
+
+    function expectAppFields(offer: unknown) {
+      expect(offer).toMatchObject({
+        logo: LOGO,
+        logo_desktop: LOGO,
+        logo_circle: LOGO,
+        banner: COVER,
+        tracking_link: 'https://partner.example/track',
+      });
+    }
+
+    it('GET /offer > then the serialised list has no storage, owner or token field and keeps the app fields', async () => {
+      offerModel.find.mockReturnValue(
+        makeQuery([offerWithStoredMedia('offer-acme')]),
+      );
+      offerModel.countDocuments.mockResolvedValue(1);
+
+      const result = await service.findAll(1, 10, '', '');
+
+      expect(internalMediaFieldsIn(result)).toEqual([]);
+      expectAppFields(result.data[0]);
+      expect(result.data[0]).toMatchObject({
+        logo_asset: { url: LOGO, content_type: 'image/webp' },
+        banner_asset: { url: COVER, content_type: 'image/webp' },
+      });
+    });
+
+    it('GET /offer/extra > then the serialised list has no storage, owner or token field and keeps the app fields', async () => {
+      offerModel.find.mockReturnValue(
+        makeQuery([offerWithStoredMedia('offer-acme')]),
+      );
+
+      const result = await service.findAllExtra();
+
+      expect(internalMediaFieldsIn(result)).toEqual([]);
+      expectAppFields(result[0]);
+    });
+
+    it('GET /offer/extra-point > then the serialised list has no storage, owner or token field and keeps the app fields', async () => {
+      offerModel.find.mockReturnValue(
+        makeQuery([offerWithStoredMedia('offer-acme')]),
+      );
+
+      const result = await service.getOfferExtraPoint();
+
+      expect(internalMediaFieldsIn(result)).toEqual([]);
+      expectAppFields(result[0]);
+    });
+
+    it('GET /offer/:id > then the serialised detail has no storage, owner or token field and keeps the app fields', async () => {
+      const id = new Types.ObjectId().toHexString();
+      offerModel.findOne.mockReturnValue(makeQuery(offerWithStoredMedia(id)));
+
+      const result = await service.findOne(id);
+
+      expect(internalMediaFieldsIn(result)).toEqual([]);
+      expectAppFields(result);
     });
   });
 

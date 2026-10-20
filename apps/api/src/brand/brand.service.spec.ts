@@ -8,6 +8,10 @@ import { Types } from 'mongoose';
 import { BrandService } from './brand.service';
 import { AFFILIATE_SYNC_FORBIDDEN_FIELDS } from 'src/affiliate/affiliate-commercial-sync';
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
+import {
+  internalMediaFieldsIn,
+  storedMediaAsset,
+} from 'src/test-support/stored-media-asset';
 
 function makeLeanQuery<T>(value: T) {
   return {
@@ -1084,6 +1088,63 @@ describe('BrandService', () => {
       ]) {
         expect(resolved.variant).not.toHaveProperty(field);
       }
+    });
+
+    it('resolveVariant > given Brand and variant media assets as stored > then the unauthenticated response carries no storage, owner or token field', async () => {
+      // Follow-up to #2842: the Brand half of GET /brand/resolve/:slug spread
+      // each stored asset whole, owner_attempt_token included.
+      const logo = 'https://media.gogocash.co/brands/agoda.webp';
+      const circle = 'https://media.gogocash.co/brands/agoda-circle.webp';
+      const cover = 'https://media.gogocash.co/brand-banners/agoda.webp';
+      const brandId = new Types.ObjectId();
+      brandModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: brandId,
+          brand_name: 'Agoda',
+          brand_slug: 'agoda',
+          disabled: false,
+          logo,
+          logo_asset: storedMediaAsset(logo),
+          logo_circle: circle,
+          logo_circle_asset: storedMediaAsset(circle),
+          banner: cover,
+          banner_asset: storedMediaAsset(cover),
+        }),
+      );
+      offerModel.find.mockReturnValue(
+        makeLeanQuery([
+          {
+            _id: new Types.ObjectId(),
+            offer_id: 42,
+            brand_id: brandId,
+            tracking_link: 'https://affiliate.example/track',
+            countries_iso: ['TH'],
+            logo_asset: storedMediaAsset(
+              'https://media.gogocash.co/offers/agoda.webp',
+            ),
+          },
+        ]),
+      );
+
+      const resolved = await service.resolveVariant('agoda', 'TH');
+
+      expect(internalMediaFieldsIn(resolved)).toEqual([]);
+      expect(resolved.brand).toMatchObject({
+        brand_name: 'Agoda',
+        logo,
+        logo_circle: circle,
+        banner: cover,
+        logo_asset: { url: logo, content_type: 'image/webp' },
+        logo_circle_asset: { url: circle, content_type: 'image/webp' },
+        banner_asset: { url: cover, content_type: 'image/webp' },
+      });
+      expect(resolved.variant).toMatchObject({
+        offer_id: 42,
+        tracking_link: 'https://affiliate.example/track',
+        logo,
+        logo_circle: circle,
+        banner: cover,
+      });
     });
 
     it('resolveVariant > given a variant stored under the comma-containing "Korea, Republic of" spelling > then country=KR still matches it', async () => {
