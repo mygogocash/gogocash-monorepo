@@ -142,13 +142,16 @@ payout details) and the API has Google decode it.
 The library ships in every build from `1.0.10`, including while the server
 keeps the check off, so declare it for any AAB that contains it.
 
-**DECISION PENDING:** if the optional "app access risk" response is turned on
-in Play Console, Google Play also checks for running apps that can capture the
-screen or control the device (the Play Protect response adds Play Protect
-status, which is device information). The API stores only Google's category
-labels, never app names. Decide whether that needs an Installed apps or Other
-actions answer before turning app access risk on; Console changes apply to
-production immediately.
+**App access risk and Play Protect (on in Play Console since 2026-10-20):**
+Google Play also checks for running apps that can capture the screen, draw
+overlays or control the device, and reports Play Protect status, which is
+device information. The app never learns which apps are installed: Google
+returns only category labels (for example `KNOWN_CAPTURING`), not linked to
+user or device identifiers, and the API stores only those labels. The store
+binary has no `QUERY_ALL_PACKAGES` and never lists installed apps. Answer
+**Installed apps: No** and **Other actions: No**. If a reviewer reads the
+verdict as installed-app collection, the fallback is Installed apps: Yes,
+Fraud prevention, not shared.
 
 Rollout and operations: [docs/PLAY_INTEGRITY_PLAN.md](../../../../docs/PLAY_INTEGRITY_PLAN.md).
 
@@ -232,7 +235,6 @@ the strip happens at Gradle merge time, so the receipt is the merged
 | Gate EAS Observe on analytics consent, or keep it always on and name Expo in the privacy notice | Crash logs, Diagnostics, Other app performance data, App interactions: optional vs required |
 | Turn off IP-derived location in PostHog (client option plus project IP discard) | Approximate location: No vs Yes |
 | Whether account IDs passed to affiliate networks count as sharing | User IDs: Shared |
-| Turn on Play Integrity's optional app access risk response | Installed apps / Other actions |
 
 ---
 

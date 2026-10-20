@@ -3,7 +3,7 @@ type: Policy
 title: Play Integrity on money routes
 description: PLAY_INTEGRITY_MODE is the only switch (default off); the guard runs last; never store tokens, nonces or device IDs.
 tags: [audience:internal, identity, money-path]
-timestamp: 2026-09-26T00:00:00+07:00
+timestamp: 2026-10-20T00:00:00+07:00
 ---
 
 # Play Integrity on money routes
@@ -13,8 +13,9 @@ unmodified Android binary, installed from Play, on a genuine device. The API
 decodes and checks the verdict. Full design and rollout runbook:
 [docs/PLAY_INTEGRITY_PLAN.md](../../docs/PLAY_INTEGRITY_PLAN.md).
 
-**Status:** implemented, default off. Waiting on founder Phase 0, app `1.0.10`
-on the Play production track, then a shadow rollout.
+**Status:** implemented, default off. Every Play Console response has been on
+since 2026-10-20. Waiting on the founder's decoding service account, app
+`1.0.10` on the Play production track, then a shadow rollout.
 
 ## Rules
 

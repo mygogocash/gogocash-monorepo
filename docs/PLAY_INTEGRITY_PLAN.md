@@ -7,8 +7,9 @@ route answers `{ enabled: false }`.
 
 Waiting on, in order:
 
-1. **Founder Phase 0** — service account and Play Console responses (runbook
-   below). The Play Console ↔ Cloud project link is already done.
+1. **Founder Phase 0** — the decoding service account (runbook below). The
+   Play Console ↔ Cloud project link is done, and every Play Console response
+   has been on since 2026-10-20.
 2. **App `1.0.10` on the Play production track.** The native module cannot
    ship over the air; a `1.0.9` binary never sends a token.
 3. **Shadow rollout** on `gogocash-api`, then an enforce decision.
@@ -185,12 +186,14 @@ build is refused. Move testers to `production` or `production-closed` first.
 1. **Play Console → Test and release → App integrity → Play Integrity API.**
    The Cloud project link is done. Linking enables the Play Integrity API in
    that project.
-2. **Responses → Change responses.** This is the single checklist for
-   opt-ins. Turn on the responses the API consumes: Play Protect verdict,
-   recent device activity, device attributes, and app access risk. They apply
-   to production immediately; the parser already tolerates them.
-   - Before turning on **app access risk**, settle the Data safety answer the
-     kit marks **DECISION PENDING** (Installed apps / Other actions).
+2. **Responses → Change responses.** Done on 2026-10-20. Every response the
+   API consumes is on: app licensing, application integrity, device integrity
+   with the optional `MEETS_BASIC_INTEGRITY` and `MEETS_STRONG_INTEGRITY`
+   labels, recent device activity, device attributes, Play Protect status and
+   app access risk. Without the optional labels every verdict would record
+   `STRONG_INTEGRITY_MISSING`, so keep them on.
+   - App access risk is declared as **Installed apps: No** and **Other
+     actions: No** in the Data safety kit (Play Integrity section).
    - Do not opt in to any other response (for example a future
      location-spoofing verdict or device recall) until the Data safety kit
      has been re-derived for it.
