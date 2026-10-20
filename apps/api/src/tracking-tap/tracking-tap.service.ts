@@ -8,6 +8,7 @@ import {
   TrackingTapFlow,
   TrackingTapResult,
 } from './schemas/tracking-tap.schema';
+import { TapClient, toTapClient } from './tap-client';
 
 /**
  * Upper bound on tap writes waiting on Mongo at once. Beyond it a tap is
@@ -36,6 +37,11 @@ export type TrackingTapContext = {
   shopId?: string | number | null;
   /** `Date.now()` when the tap started; defaults to the moment of recording. */
   startedAtMs?: number;
+  /**
+   * #3096 — the app build that made the tap, from {@link readTapClient}.
+   * Absent for older builds and for callers that send no build header.
+   */
+  client?: TapClient | null;
 };
 
 export type TapFailureDescription = {
@@ -94,7 +100,8 @@ export function describeTapFailure(error: unknown): TapFailureDescription {
  *
  * Callers: InvolveController (create-affiliate, create-affiliate-ai,
  * xtra-click, manual-click), AffiliateTrackingService (/affiliate/tracking-link),
- * GototrackService.activate, SponsorGoService (/go mint).
+ * GototrackService.activate, SponsorGoService (/go mint). Each front door
+ * passes `readTapClient(req)` as `client` so the row carries the app build.
  */
 @Injectable()
 export class TrackingTapService {
@@ -220,6 +227,16 @@ export class TrackingTapService {
     if (shopId) row.shop_id = shopId.slice(0, 128);
     if (countries?.length) row.countries = countries;
     if (latencyMs !== undefined) row.latency_ms = latencyMs;
+    // #3096 — re-checked here so a value that skipped readTapClient can never
+    // fail schema validation and cost the whole tap row.
+    const client = toTapClient(
+      context.client?.platform,
+      context.client?.version,
+    );
+    if (client) {
+      row.client_platform = client.platform;
+      row.client_version = client.version;
+    }
     if (failure) Object.assign(row, failure);
     await this.tapModel.create(row);
   }

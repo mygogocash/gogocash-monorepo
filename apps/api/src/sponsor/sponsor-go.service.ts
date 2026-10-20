@@ -17,6 +17,7 @@ import {
   TrackingTapContext,
   TrackingTapService,
 } from 'src/tracking-tap/tracking-tap.service';
+import type { TapClient } from 'src/tracking-tap/tap-client';
 
 import {
   AttributionEvent,
@@ -92,6 +93,8 @@ export class SponsorGoService {
   async redirectAuthenticated(
     code: string,
     userId: string,
+    /** #3096 — the app build from `readTapClient(req)`; tap row only. */
+    client?: TapClient,
   ): Promise<SponsorGoRedirectResult> {
     if (isSponsorKillAllEnabled()) {
       throw new GoneException({
@@ -141,6 +144,7 @@ export class SponsorGoService {
         offerId: campaign.offer_id ?? null,
         merchantId: campaign.merchant_id ?? null,
         startedAtMs: Date.now(),
+        client,
       };
       try {
         location = await this.mintAndOverlay(

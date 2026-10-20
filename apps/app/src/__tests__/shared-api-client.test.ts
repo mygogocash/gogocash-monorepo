@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { Platform } from "react-native";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   getSharedMobileApiClient,
@@ -133,5 +134,47 @@ describe("shared api client consent wiring (#1496)", () => {
     // node lane's situation, so the assertion still proves the whole chain from
     // the wiring through to the header.
     expect(headers["X-PDPA-Consent-ID"]).toMatch(/^c_/);
+  });
+});
+
+/*
+ * #3096 — `sharedClient.ts` is the only non-test construction site of
+ * createMobileApiClient, so it is the one seam that puts the app build on every
+ * tracking-tap request (mint, Xtra click, manual click, GoGoTrack activate,
+ * sponsor /go). Asserted through a real request, like the consent wiring above.
+ */
+describe("shared api client build header wiring (#3096)", () => {
+  const originalOS = Platform.OS;
+
+  afterEach(() => {
+    (Platform as { OS: string }).OS = originalOS;
+    resetSharedMobileApiClientForTests();
+    resetSharedSessionStoreForTests();
+    vi.unstubAllGlobals();
+  });
+
+  async function mintHeaders(): Promise<Record<string, string>> {
+    await seedSharedStore(makeStore());
+    const fetchSpy = vi.fn(
+      async (_url: RequestInfo | URL, _init?: RequestInit) =>
+        Response.json({ deeplink: "https://invl.me/x" }, { status: 200 }),
+    );
+    vi.stubGlobal("fetch", fetchSpy);
+    const client = await getSharedMobileApiClient(
+      "https://api-staging.gogocash.co",
+    );
+    await client?.post("/affiliate/tracking-link", { offer_id: 5031 });
+    return fetchSpy.mock.calls[0]?.[1]?.headers as Record<string, string>;
+  }
+
+  it("puts X-GoGoCash-Client on a native build's mint request", async () => {
+    (Platform as { OS: string }).OS = "android";
+    // expo-application is stubbed to 1.0.0 in the node lane.
+    expect((await mintHeaders())["X-GoGoCash-Client"]).toBe("android/1.0.0");
+  });
+
+  it("sends no X-GoGoCash-Client from a web build yet (CORS rollout order)", async () => {
+    (Platform as { OS: string }).OS = "web";
+    expect(await mintHeaders()).not.toHaveProperty("X-GoGoCash-Client");
   });
 });

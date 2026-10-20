@@ -3,7 +3,7 @@ import {
   HttpException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { Types } from 'mongoose';
+import { Mongoose, Types } from 'mongoose';
 
 import {
   TRACKING_TAP_MEMBER_OFFER_TIME_INDEX,
@@ -17,6 +17,7 @@ import {
   TrackingTapService,
   describeTapFailure,
 } from './tracking-tap.service';
+import { readTapClient } from './tap-client';
 
 const USER = new Types.ObjectId().toHexString();
 
@@ -231,6 +232,165 @@ describe('TrackingTapService (#2873)', () => {
     });
     await service.flush();
     expect(create.mock.calls[0][0].user_id).toBeUndefined();
+  });
+});
+
+describe('TrackingTapService client build (#3096)', () => {
+  const base = {
+    flow: 'affiliate_tracking_link' as const,
+    partner: 'involve',
+    userId: USER,
+    offerId: 5031,
+  };
+
+  it('given X-GoGoCash-Client: android/1.0.10 > then the tap stores the platform and version', async () => {
+    const { service, create } = build();
+    service.recordSuccess({
+      ...base,
+      client: readTapClient({
+        headers: { 'x-gogocash-client': 'android/1.0.10' },
+      }),
+    });
+    await service.flush();
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create.mock.calls[0][0]).toMatchObject({
+      result: 'success',
+      client_platform: 'android',
+      client_version: '1.0.10',
+    });
+  });
+
+  it('stores the build on a failed tap too', async () => {
+    const { service, create } = build();
+    service.recordFailure(
+      {
+        ...base,
+        client: readTapClient({
+          headers: { 'x-gogocash-client': 'ios/1.0.9' },
+        }),
+      },
+      new ServiceUnavailableException(),
+    );
+    await service.flush();
+    expect(create.mock.calls[0][0]).toMatchObject({
+      result: 'failure',
+      client_platform: 'ios',
+      client_version: '1.0.9',
+    });
+  });
+
+  it.each([
+    ['malformed', 'android/latest'],
+    ['oversized', `android/${'1'.repeat(500)}`],
+    ['unknown platform', 'windows/1.0.10'],
+  ])(
+    'given a %s header > then drops it and still writes the tap',
+    async (_label, header) => {
+      const { service, create } = build();
+      service.recordSuccess({
+        ...base,
+        client: readTapClient({ headers: { 'x-gogocash-client': header } }),
+      });
+      await service.flush();
+      expect(create).toHaveBeenCalledTimes(1);
+      const row = create.mock.calls[0][0];
+      expect(row.result).toBe('success');
+      expect(row).not.toHaveProperty('client_platform');
+      expect(row).not.toHaveProperty('client_version');
+    },
+  );
+
+  it('re-checks a client that did not come from the parser, and still writes the tap', async () => {
+    const { service, create } = build();
+    service.recordSuccess({
+      ...base,
+      client: { platform: 'windows', version: '1.0.10<script>' } as never,
+    });
+    await service.flush();
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create.mock.calls[0][0]).not.toHaveProperty('client_platform');
+    expect(create.mock.calls[0][0]).not.toHaveProperty('client_version');
+  });
+
+  it('writes no client fields when no build header was sent', async () => {
+    const { service, create } = build();
+    service.recordSuccess({ ...base, client: readTapClient({ headers: {} }) });
+    await service.flush();
+    expect(create.mock.calls[0][0]).not.toHaveProperty('client_platform');
+    expect(create.mock.calls[0][0]).not.toHaveProperty('client_version');
+  });
+
+  it('never stores the raw User-Agent', async () => {
+    const userAgent = 'GoGoCash/1.0.10 (Linux; Android 14; Pixel 8)';
+    const { service, create } = build();
+    service.recordSuccess({
+      ...base,
+      client: readTapClient({
+        headers: {
+          'user-agent': userAgent,
+          'x-gogocash-client': 'android/1.0.10',
+        },
+      }),
+    });
+    await service.flush();
+    const serialized = JSON.stringify(create.mock.calls[0][0]);
+    expect(serialized).not.toContain('Pixel');
+    expect(serialized).not.toContain('Linux');
+    expect(serialized).not.toContain(userAgent);
+  });
+});
+
+describe('TrackingTapSchema client build fields (#3096)', () => {
+  const mongoose = new Mongoose();
+  const Tap = mongoose.model('TrackingTapClientBuildSpec', TrackingTapSchema);
+  const valid = {
+    occurred_at: new Date(),
+    flow: 'sponsor_go',
+    partner: 'involve',
+    result: 'success',
+  };
+
+  it('accepts a listed platform and a dotted numeric version', () => {
+    expect(
+      new Tap({
+        ...valid,
+        client_platform: 'miniapp',
+        client_version: '1.0.10',
+      }).validateSync(),
+    ).toBeUndefined();
+  });
+
+  it('rejects an unlisted platform', () => {
+    const error = new Tap({
+      ...valid,
+      client_platform: 'windows',
+    }).validateSync();
+    expect(error?.errors.client_platform).toBeDefined();
+  });
+
+  it.each([['1.0.10-beta'], ['1.' + '0'.repeat(19)], ['1.2.3.4.5']])(
+    'rejects the version %j',
+    (version) => {
+      const error = new Tap({
+        ...valid,
+        client_version: version,
+      }).validateSync();
+      expect(error?.errors.client_version).toBeDefined();
+    },
+  );
+
+  it('keeps both fields optional so older rows stay valid', () => {
+    expect(new Tap(valid).validateSync()).toBeUndefined();
+  });
+
+  it('has no field that could hold a raw User-Agent', () => {
+    const paths = Object.keys(TrackingTapSchema.paths);
+    expect(paths).toEqual(
+      expect.arrayContaining(['client_platform', 'client_version']),
+    );
+    expect(
+      paths.filter((p) => /agent|^ua$|_ua$|device|model/i.test(p)),
+    ).toEqual([]);
   });
 });
 

@@ -128,3 +128,32 @@ describe('GototrackController > merchants route guards', () => {
     expect(service.searchPublicMerchants).toHaveBeenCalledWith('shopee', 'TH');
   });
 });
+
+describe('GototrackController > activate client build (#3096)', () => {
+  it('passes the app build from X-GoGoCash-Client to the tap record', async () => {
+    const service = { activate: jest.fn().mockResolvedValue({ ok: true }) };
+    const controller = new GototrackController(service as never);
+    const body = { merchantId: 'merchant-shopee' } as never;
+
+    await controller.activate(body, {
+      user: { sub: 'user-1' },
+      headers: { 'x-gogocash-client': 'ios/1.0.10' },
+    } as never);
+    await controller.activate(body, {
+      user: { sub: 'user-1' },
+      headers: { 'x-gogocash-client': 'ios/not-a-version' },
+    } as never);
+
+    expect(service.activate).toHaveBeenNthCalledWith(1, 'user-1', body, {
+      platform: 'ios',
+      version: '1.0.10',
+    });
+    // Malformed: dropped, and the activation still runs.
+    expect(service.activate).toHaveBeenNthCalledWith(
+      2,
+      'user-1',
+      body,
+      undefined,
+    );
+  });
+});

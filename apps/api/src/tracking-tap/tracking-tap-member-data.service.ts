@@ -73,6 +73,9 @@ export class TrackingTapMemberDataService {
       httpStatus: row.http_status,
       upstreamStatus: row.upstream_status,
       latencyMs: row.latency_ms,
+      // #3096 — the app build that made the tap: a platform and a version.
+      clientPlatform: row.client_platform,
+      clientVersion: row.client_version,
     });
   }
 }

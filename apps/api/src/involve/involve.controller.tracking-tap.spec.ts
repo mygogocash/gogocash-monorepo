@@ -168,6 +168,104 @@ describe('InvolveController tracking taps (#2873)', () => {
     expect(JSON.stringify(row)).not.toContain('example.com');
   });
 
+  describe('client build header (#3096)', () => {
+    const appReq = {
+      headers: { 'x-gogocash-client': 'android/1.0.10' },
+      user: { sub: USER },
+    } as unknown as Request;
+    const BUILD = { client_platform: 'android', client_version: '1.0.10' };
+
+    it('create-affiliate: stores the build from X-GoGoCash-Client', async () => {
+      const { controller, taps, create } = build({
+        createAffiliate: jest.fn().mockResolvedValue({ deeplink: 'x' }),
+      });
+      await controller.createAffiliate(
+        { offer_id: 4648, merchant_id: 12, deeplink: '' },
+        appReq,
+      );
+      await taps.flush();
+      expect(create.mock.calls[0][0]).toMatchObject(BUILD);
+    });
+
+    it('xtra-click: stores the build on success and on failure', async () => {
+      const registerXtraClick = jest
+        .fn()
+        .mockResolvedValueOnce({
+          deeplink: 'https://invl.me/x',
+          merchantId: 9,
+          brandName: 'b',
+          shopName: 's',
+        })
+        .mockRejectedValueOnce(new ServiceUnavailableException());
+      const { controller, taps, create } = build({ registerXtraClick });
+      await controller.registerXtraClick(
+        { offer_id: 77, shop_id: 'shop-a' } as never,
+        appReq,
+      );
+      await expect(
+        controller.registerXtraClick(
+          { offer_id: 77, shop_id: 'shop-a' } as never,
+          appReq,
+        ),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+      await taps.flush();
+      expect(create).toHaveBeenCalledTimes(2);
+      for (const [row] of create.mock.calls) {
+        expect(row).toMatchObject(BUILD);
+      }
+    });
+
+    it('manual-click: stores the build', async () => {
+      const { controller, taps, create } = build({
+        activateManualOffer: jest
+          .fn()
+          .mockResolvedValue({ activationEventId: 'a', deeplink: 'd' }),
+      });
+      await controller.activateManualOffer(
+        { offer_id: 900001 } as never,
+        appReq,
+      );
+      await taps.flush();
+      expect(create.mock.calls[0][0]).toMatchObject(BUILD);
+    });
+
+    it('create-affiliate-ai: stores the build when the caller sends one', async () => {
+      const { controller, taps, create } = build({
+        createAffiliateAi: jest.fn().mockResolvedValue({ deeplink: 'x' }),
+      });
+      await controller.createAffiliateAi(
+        { offer_id: 5031, merchant_id: 3 } as never,
+        'someone@example.com',
+        { headers: { 'x-gogocash-client': 'web/3.1' } } as unknown as Request,
+      );
+      await taps.flush();
+      expect(create.mock.calls[0][0]).toMatchObject({
+        client_platform: 'web',
+        client_version: '3.1',
+      });
+    });
+
+    it('a malformed header is dropped and the tap is still written', async () => {
+      const { controller, taps, create } = build({
+        createAffiliate: jest.fn().mockResolvedValue({ deeplink: 'x' }),
+      });
+      await expect(
+        controller.createAffiliate(
+          { offer_id: 4648, merchant_id: 12, deeplink: '' },
+          {
+            headers: { 'x-gogocash-client': 'android/1.0.10; rm -rf' },
+            user: { sub: USER },
+          } as unknown as Request,
+        ),
+      ).resolves.toEqual({ deeplink: 'x' });
+      await taps.flush();
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(create.mock.calls[0][0]).toMatchObject({ result: 'success' });
+      expect(create.mock.calls[0][0]).not.toHaveProperty('client_platform');
+      expect(create.mock.calls[0][0]).not.toHaveProperty('client_version');
+    });
+  });
+
   it('works unchanged when the recorder is not wired', async () => {
     const controller = new InvolveController(
       {

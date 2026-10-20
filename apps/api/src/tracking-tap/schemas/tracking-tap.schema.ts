@@ -1,6 +1,13 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Types } from 'mongoose';
 
+import {
+  TAP_CLIENT_PLATFORMS,
+  TAP_CLIENT_VERSION_MAX_LENGTH,
+  TAP_CLIENT_VERSION_PATTERN,
+  TapClientPlatform,
+} from '../tap-client';
+
 /**
  * #2873 — append-only record of every tracking-link tap, successful or not.
  *
@@ -14,8 +21,10 @@ import { HydratedDocument, Types } from 'mongoose';
  * "same member, same shop, within a short window").
  *
  * Privacy (PDPA): no destination URL, no tracking link, no email, no IP, no
- * error message text. The member is the internal `user_id` ObjectId, the same
- * pseudonymous key `deeplinks` and the mint ledger already hold.
+ * error message text, no User-Agent. The member is the internal `user_id`
+ * ObjectId, the same pseudonymous key `deeplinks` and the mint ledger already
+ * hold. The app build (#3096) is a platform from a fixed list and a numeric
+ * version only.
  */
 export const TRACKING_TAP_COLLECTION = 'tracking_taps';
 
@@ -101,6 +110,22 @@ export class TrackingTap {
   /** Tap start to outcome, in milliseconds. */
   @Prop({ type: Number, required: false })
   latency_ms?: number;
+
+  /**
+   * #3096 — the app platform that made the tap, from the `X-GoGoCash-Client`
+   * header (see tap-client.ts). Absent for older builds and other callers.
+   */
+  @Prop({ type: String, required: false, enum: [...TAP_CLIENT_PLATFORMS] })
+  client_platform?: TapClientPlatform;
+
+  /** #3096 — the app version, e.g. `1.0.10`. Never the raw header or UA. */
+  @Prop({
+    type: String,
+    required: false,
+    maxlength: TAP_CLIENT_VERSION_MAX_LENGTH,
+    match: TAP_CLIENT_VERSION_PATTERN,
+  })
+  client_version?: string;
 }
 
 export const TrackingTapSchema = SchemaFactory.createForClass(TrackingTap);

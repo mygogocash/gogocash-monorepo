@@ -22,6 +22,7 @@ import {
   TrackingTapContext,
   TrackingTapService,
 } from 'src/tracking-tap/tracking-tap.service';
+import type { TapClient } from 'src/tracking-tap/tap-client';
 import { ActivationRequestDto } from './dto/activation-request.dto';
 import { DetectionRequestDto } from './dto/detection-request.dto';
 import { GototrackSettingsDto } from './dto/gototrack-settings.dto';
@@ -609,6 +610,8 @@ export class GototrackService {
   async activate(
     userId: string,
     request: ActivationRequestDto,
+    /** #3096 — the app build from `readTapClient(req)`; tap row only. */
+    client?: TapClient,
   ): Promise<ActivationResponse> {
     const tap: TrackingTapContext = {
       flow: 'gototrack_activate',
@@ -617,6 +620,7 @@ export class GototrackService {
       offerId: null,
       merchantId: null,
       startedAtMs: Date.now(),
+      client,
     };
     let response: ActivationResponse;
     try {

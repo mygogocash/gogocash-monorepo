@@ -2164,6 +2164,26 @@ describe('GototrackService.activate tracking taps (#2873)', () => {
     );
   });
 
+  it('records the app build on success and on failure (#3096)', async () => {
+    const client = { platform: 'android' as const, version: '1.0.10' };
+    const recorder = taps();
+    const { service, userSettingsModel } = makeService(recorder);
+    await service.activate(TEST_USER_ID, request, client);
+    expect(recorder.recordSuccess).toHaveBeenCalledWith(
+      expect.objectContaining({ flow: 'gototrack_activate', client }),
+    );
+    userSettingsModel.findOne.mockReturnValueOnce(
+      makeQueryResult({ user_id: TEST_USER_ID, enabled: false }),
+    );
+    await expect(
+      service.activate(TEST_USER_ID, request, client),
+    ).rejects.toThrow('GoGoTrack tracking is disabled');
+    expect(recorder.recordFailure).toHaveBeenCalledWith(
+      expect.objectContaining({ flow: 'gototrack_activate', client }),
+      expect.anything(),
+    );
+  });
+
   it('records a refusal that happens before the offer is resolved', async () => {
     const recorder = taps();
     const { service, userSettingsModel } = makeService(recorder);

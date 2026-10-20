@@ -16,6 +16,7 @@ import {
   TrackingTapContext,
   TrackingTapService,
 } from 'src/tracking-tap/tracking-tap.service';
+import type { TapClient } from 'src/tracking-tap/tap-client';
 
 import { AffiliateNetworkProvider } from './affiliate-provider.interface';
 import { AffiliateProviderRegistry } from './affiliate-provider.registry';
@@ -194,6 +195,8 @@ export class AffiliateTrackingService {
     request: CreateTrackingLinkDto,
     userId: string,
     budgetMs: number,
+    /** #3096 — the app build from `readTapClient(req)`; tap row only. */
+    client?: TapClient,
   ): Promise<MintAttemptOutcome> {
     // #2873 — one tap row per attempt. A catalogue refusal is recorded here;
     // the mint's own outcome is recorded whenever it settles, including after
@@ -205,6 +208,7 @@ export class AffiliateTrackingService {
       offerId: request.offer_id,
       merchantId: request.merchant_id,
       startedAtMs: Date.now(),
+      client,
     };
     let target: ResolvedMintTarget;
     try {

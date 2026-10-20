@@ -17,6 +17,7 @@ import {
   readValidatedConsentId,
 } from "@mobile/pdpa/consentIdRead";
 import { requestLegalAcceptanceRecheck } from "@mobile/legal/legalAcceptanceRecheck";
+import { CLIENT_BUILD_HEADER } from "@mobile/api/clientBuildHeader";
 
 export class ApiError extends Error {
   /**
@@ -146,6 +147,12 @@ export type XhrConstructor = new () => XhrLike;
 export type MobileApiClientOptions = {
   baseUrl: string;
   fetchImpl?: typeof fetch;
+  /**
+   * #3096 — the `X-GoGoCash-Client` value for this build (see
+   * clientBuildHeader.ts), read per request. Null or a throw sends no header;
+   * it can never block a request.
+   */
+  getClientBuildHeader?: () => string | null;
   getConsentId?: () => Promise<string | null>;
   /** Full token-conditional teardown for an authenticated 401. */
   invalidateSession?: (failedToken: string) => Promise<void> | void;
@@ -188,6 +195,14 @@ function isAuthRefreshPath(path: string): boolean {
 
 export function createMobileApiClient(options: MobileApiClientOptions) {
   const fetchImpl = options.fetchImpl ?? fetch;
+  // #3096 — telemetry only: a failing reader sends no header, never an error.
+  const readClientBuild = (): string | null => {
+    try {
+      return options.getClientBuildHeader?.() ?? null;
+    } catch {
+      return null;
+    }
+  };
   const baseUrl = normalizeBaseUrl(options.baseUrl);
 
   // Coalesce concurrent 401s for the same credential and bind both refresh and
@@ -494,6 +509,10 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
     }
     if (consentId) {
       headers[PDPA_CONSENT_ID_HEADER] = consentId;
+    }
+    const clientBuild = readClientBuild();
+    if (clientBuild) {
+      headers[CLIENT_BUILD_HEADER] = clientBuild;
     }
 
     const init: RequestInit = {

@@ -31,6 +31,8 @@ const storedFailure = () => ({
   http_status: 400,
   upstream_status: 503,
   latency_ms: 42,
+  client_platform: 'android',
+  client_version: '1.0.10',
   // A column added later must not ride along into an export by default.
   some_future_internal_field: 'must-not-export',
 });
@@ -72,6 +74,8 @@ describe('TrackingTapMemberDataService.gatherForUser (PDPA export, #2873)', () =
           httpStatus: 400,
           upstreamStatus: 503,
           latencyMs: 42,
+          clientPlatform: 'android',
+          clientVersion: '1.0.10',
         },
         {
           occurredAt: TAPPED,

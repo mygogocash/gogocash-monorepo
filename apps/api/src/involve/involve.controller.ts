@@ -50,6 +50,7 @@ import {
   TrackingTapContext,
   TrackingTapService,
 } from 'src/tracking-tap/tracking-tap.service';
+import { readTapClient } from 'src/tracking-tap/tap-client';
 
 /**
  * Product-safe mint budget: twenty attempts per authenticated member/minute
@@ -239,6 +240,7 @@ export class InvolveController {
         userId: id,
         offerId: Number(createInvolveDto.offer_id),
         merchantId: Number(createInvolveDto.merchant_id),
+        client: readTapClient(req),
       },
       this.involveService.createAffiliate(createInvolveDto, id),
     ).then(async (deeplink) => {
@@ -297,6 +299,7 @@ export class InvolveController {
         userId: user?.sub,
         offerId: dto.offer_id,
         shopId: dto.shop_id,
+        client: readTapClient(req),
       },
       this.involveService.registerXtraClick(
         user?.sub as string,
@@ -350,6 +353,7 @@ export class InvolveController {
         partner: 'manual',
         userId: user?.sub,
         offerId: dto.offer_id,
+        client: readTapClient(req),
       },
       this.involveService.activateManualOffer(
         user?.sub as string,
@@ -370,6 +374,7 @@ export class InvolveController {
   createAffiliateAi(
     @Body() createInvolveDto: CreateAffiliateAiDto,
     @Param('email') email: string,
+    @Req() req?: Request,
   ) {
     // No member id: this API-key caller names a member by email, and the tap
     // record must not hold an email (PDPA).
@@ -379,6 +384,7 @@ export class InvolveController {
         partner: 'involve',
         offerId: Number(createInvolveDto.offer_id),
         merchantId: Number(createInvolveDto.merchant_id),
+        client: readTapClient(req),
       },
       this.involveService.createAffiliateAi(createInvolveDto, email),
     );

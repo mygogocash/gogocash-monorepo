@@ -27,6 +27,7 @@ import { DetectionRequestDto } from './dto/detection-request.dto';
 import { GototrackSettingsDto } from './dto/gototrack-settings.dto';
 import { ACTIVATE_RATE_LIMIT, DETECT_RATE_LIMIT } from './gototrack-rate-limit';
 import { GototrackService } from './gototrack.service';
+import { readTapClient } from 'src/tracking-tap/tap-client';
 
 const getRequestUserId = (req: Request) => {
   const user = req['user'] as { sub?: string; userId?: string } | undefined;
@@ -94,6 +95,7 @@ export class GototrackController {
     return this.gototrackService.activate(
       getRequestUserId(req),
       activationRequest,
+      readTapClient(req),
     );
   }
 
