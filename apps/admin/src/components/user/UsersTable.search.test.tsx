@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import UsersTable from "./UsersTable";
 
@@ -51,6 +51,13 @@ describe("UsersTable search", () => {
     mocks.push.mockReset();
   });
 
+  // Unmount between tests and before the environment is torn down: a table
+  // left mounted can run React work after happy-dom is gone, which fails the
+  // run with "window is not defined" even though every assertion passed.
+  afterEach(() => {
+    cleanup();
+  });
+
   it("renders the supported email, user ID, and phone search contract", async () => {
     render(<UsersTable />);
 
@@ -58,5 +65,9 @@ describe("UsersTable search", () => {
       screen.getByPlaceholderText("Search by email, user ID, or phone"),
     ).toBeInTheDocument();
     await waitFor(() => expect(mocks.getUsers).toHaveBeenCalledTimes(1));
+    // Let the resolved fetch commit its state update inside the test.
+    await act(async () => {
+      await mocks.getUsers.mock.results[0].value;
+    });
   });
 });
