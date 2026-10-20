@@ -189,6 +189,11 @@ export type MobileApiClientOptions = {
   getConsentId?: () => Promise<string | null>;
   /** Full token-conditional teardown for an authenticated 401. */
   invalidateSession?: (failedToken: string) => Promise<void> | void;
+  /**
+   * How long a GET may take (response and body) before it fails as a
+   * NETWORK_ERROR. Defaults to DEFAULT_READ_TIMEOUT_MS; tests pass a short one.
+   */
+  requestTimeoutMs?: number;
   sessionStore: MobileSessionStore;
   /** Upload transport override for tests; defaults to the global XMLHttpRequest. */
   xhrImpl?: XhrConstructor;
@@ -221,6 +226,47 @@ function createUploadAbortError(): Error {
   return error;
 }
 
+/**
+ * #2760 — the upper bound on a read. An API that accepts the connection but
+ * never answers (restarting, overloaded, a stalled proxy) otherwise leaves a
+ * screen on its loading state forever with no way to retry. Past this the read
+ * fails as a NETWORK_ERROR, so resources resolve to their offline state with a
+ * retry, and the failure lands in the api_request_failed friction event.
+ *
+ * Reads only: a timeout cannot tell whether a write landed, and cutting one off
+ * would invite a duplicate submit, so writes still wait for the server.
+ */
+export const DEFAULT_READ_TIMEOUT_MS = 20_000;
+
+function createRequestTimeoutError(timeoutMs: number): Error {
+  const error = new Error(`Request timed out after ${timeoutMs}ms.`);
+  error.name = "TimeoutError";
+  return error;
+}
+
+/**
+ * Race a read against the timeout without touching the request's init, so a
+ * caller's own AbortSignal keeps its identity and meaning. The timer is always
+ * cleared, so a fast answer leaves nothing scheduled behind it.
+ */
+async function withReadTimeout<T>(
+  timeoutMs: number,
+  operation: Promise<T>,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(createRequestTimeoutError(timeoutMs)),
+      timeoutMs,
+    );
+  });
+  try {
+    return await Promise.race([operation, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function isAuthRefreshPath(path: string): boolean {
   const normalized = path.startsWith("/") ? path : `/${path}`;
   return normalized === "/auth/refresh";
@@ -237,6 +283,10 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
     }
   };
   const baseUrl = normalizeBaseUrl(options.baseUrl);
+  const readTimeoutMs =
+    typeof options.requestTimeoutMs === "number" && options.requestTimeoutMs > 0
+      ? options.requestTimeoutMs
+      : DEFAULT_READ_TIMEOUT_MS;
 
   // Coalesce concurrent 401s for the same credential and bind both refresh and
   // invalidation to the token that actually failed.
@@ -565,8 +615,14 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
     const startedAt = Date.now();
 
     try {
-      const response = await fetchImpl(buildUrl(baseUrl, path), init);
-      const responseBody = await parseResponseBody(response);
+      const send = async () => {
+        const sent = await fetchImpl(buildUrl(baseUrl, path), init);
+        return { response: sent, responseBody: await parseResponseBody(sent) };
+      };
+      const { response, responseBody } =
+        method === "GET"
+          ? await withReadTimeout(readTimeoutMs, send())
+          : await send();
       const latencyMs = Date.now() - startedAt;
 
       if (!response.ok) {
