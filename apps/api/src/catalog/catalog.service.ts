@@ -11,6 +11,7 @@ import { ClientSession, Model, QueryFilter, Types } from 'mongoose';
 
 import { Brand } from '../brand/schemas/brand.schema';
 import { projectBrandPresentation } from '../brand/brand-presentation';
+import { toPublicBrand } from '../brand/public-brand';
 import {
   CreateCatalogBannerDto,
   CreateCatalogProductDto,
@@ -152,7 +153,9 @@ export class CatalogService {
       .limit(Math.min(query.limit || 20, 100))
       .lean()
       .exec();
-    return shops.map((shop) => projectBrandPresentation(shop as Brand));
+    // Public, no-login route: the stored Brand carries admin-only fields
+    // (`main_links[].set_by`, audit timestamps), so only the allowlist leaves.
+    return shops.map((shop) => toPublicBrand(shop as Brand));
   }
 
   listAdminBanners(query: ListCatalogDto = {}) {

@@ -1,11 +1,17 @@
 import { ACTIVE_OFFER_FILTER } from './active-offer-filter';
+import { ConflictException } from '@nestjs/common';
 import {
   customerLiveOfferClauses,
   customerLiveOfferFilter,
 } from './customer-live-offer-filter';
 import { OfferSchema } from './schemas/offer.schema';
 import {
+  assertCashbackAllowedAnswered,
+  CASHBACK_ALLOWED_ALREADY_ANSWERED,
   CASHBACK_ALLOWED_CLAUSE,
+  cashbackAllowedAnswerToSave,
+  CASHBACK_ALLOWED_UNANSWERED,
+  isCashbackAllowedAnswered,
   isCashbackAllowedOffer,
   KNOWN_CASHBACK_DISALLOWED_PROGRAMMES,
 } from './cashback-allowed';
@@ -58,6 +64,9 @@ describe('cashback_allowed guard (#2874)', () => {
     });
   });
 
+  // #3112 leaves serving as it was: a new partner row is born null, but also
+  // pending_review and switched off, so it is never served; the go-live gate
+  // below, not this clause, keeps it out until an admin answers.
   it.each([
     [{}, true],
     [{ cashback_allowed: undefined }, true],
@@ -67,6 +76,131 @@ describe('cashback_allowed guard (#2874)', () => {
   ])('treats %p as allowed=%p, matching the $ne:false query', (offer, ok) => {
     expect(isCashbackAllowedOffer(offer)).toBe(ok);
   });
+
+  /*
+   * #3112 adds an admin answer with no default, but must not change what
+   * customers see: a programme that is live today and was never answered
+   * stays browsable and mintable. Only a "No" saved on the brand page takes
+   * it out. Evaluated with MongoDB's rules for the two operators these
+   * filters use: `$ne` and `$nin` both match a missing field.
+   */
+  describe('what customers see once the question exists (#3112)', () => {
+    function matches(filter: Record<string, unknown>, row: object): boolean {
+      return Object.entries(filter).every(([key, condition]) => {
+        const value = (row as Record<string, unknown>)[key];
+        const operators = condition as { $ne?: unknown; $nin?: unknown[] };
+        if ('$ne' in operators) return value !== operators.$ne;
+        if ('$nin' in operators) return !operators.$nin!.includes(value);
+        throw new Error(`no evaluator for ${key}`);
+      });
+    }
+    // A live row from before the question: the field is not there at all.
+    const liveToday: {
+      status: string;
+      disabled: boolean;
+      cashback_allowed?: boolean | null;
+    } = { status: 'approved', disabled: false };
+    const surfaces: Array<[string, Record<string, unknown>]> = [
+      [
+        'the liveness rule browse, spend and the mint spread',
+        ACTIVE_OFFER_FILTER,
+      ],
+      ['the customer catalogue rule', customerLiveOfferClauses()],
+    ];
+
+    it.each(surfaces)(
+      'a live programme that was never answered (missing or null) stays in %s',
+      (_surface, filter) => {
+        expect(matches(filter, liveToday)).toBe(true);
+        expect(matches(filter, { ...liveToday, cashback_allowed: null })).toBe(
+          true,
+        );
+        expect(isCashbackAllowedOffer(liveToday)).toBe(true);
+      },
+    );
+
+    it.each(surfaces)(
+      'answering "No" takes the programme out of %s',
+      (_surface, filter) => {
+        const answeredNo = { ...liveToday, cashback_allowed: false };
+        expect(matches(filter, answeredNo)).toBe(false);
+        expect(isCashbackAllowedOffer(answeredNo)).toBe(false);
+        expect(matches(filter, { ...liveToday, cashback_allowed: true })).toBe(
+          true,
+        );
+      },
+    );
+  });
+
+  it.each([
+    [true, true],
+    [false, true],
+    [null, false],
+    [undefined, false],
+    ['true', false],
+  ])('counts %p as answered=%p (#3112)', (value, answered) => {
+    expect(isCashbackAllowedAnswered(value)).toBe(answered);
+  });
+
+  it('refuses to approve or switch on an unanswered programme with a 409 and a code (#3112)', () => {
+    for (const value of [null, undefined]) {
+      let thrown: unknown;
+      try {
+        assertCashbackAllowedAnswered(value);
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(ConflictException);
+      const response = (thrown as ConflictException).getResponse();
+      expect(response).toMatchObject({
+        statusCode: 409,
+        code: CASHBACK_ALLOWED_UNANSWERED,
+        message: expect.stringContaining('Partner allows cashback'),
+      });
+    }
+    expect(() => assertCashbackAllowedAnswered(true)).not.toThrow();
+    expect(() => assertCashbackAllowedAnswered(false)).not.toThrow();
+  });
+
+  // #3112 review M1: approve and attach may record the answer only while
+  // none is stored. Changing a stored Yes/No is a brand page edit.
+  it.each([
+    [true, null, true],
+    [false, null, false],
+    [true, undefined, true],
+    [true, true, undefined],
+    [false, false, undefined],
+    [undefined, null, undefined],
+    [undefined, false, undefined],
+    ['true', null, undefined],
+  ])(
+    'given the answer %p sent and %p stored > then it saves %p',
+    (sent, stored, saved) => {
+      expect(cashbackAllowedAnswerToSave(stored, sent)).toBe(saved);
+    },
+  );
+
+  it.each([
+    [true, false],
+    [false, true],
+  ])(
+    'given the answer %p sent and a different %p stored > then it refuses with 409 and points to the brand page',
+    (sent, stored) => {
+      let thrown: unknown;
+      try {
+        cashbackAllowedAnswerToSave(stored, sent);
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(ConflictException);
+      expect((thrown as ConflictException).getResponse()).toEqual({
+        statusCode: 409,
+        code: CASHBACK_ALLOWED_ALREADY_ANSWERED,
+        message:
+          'Change "Partner allows cashback" on the brand page. Approving or attaching cannot change an answer that is already saved.',
+      });
+    },
+  );
 
   it('records Shopee TH KOL (Involve 5030) as confirmed, and the #3118 reports as unconfirmed', () => {
     expect(KNOWN_CASHBACK_DISALLOWED_PROGRAMMES).toContainEqual(

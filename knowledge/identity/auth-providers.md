@@ -73,6 +73,30 @@ the guard and `signInFirebase` refuse a Firebase login whose `auth_time` is
 older than that stamp (`SESSION_REVOKED` on the exchange). Whole-second
 comparison, as Firebase's own `checkRevoked`.
 
+## Changing a verified email (#3664)
+
+Three steps, all with the GoGoCash session in `Authorization`:
+
+1. Prove it is the member. `POST /auth/reauth/email` takes the
+   `/auth/email/verify-otp` temp token for the CURRENT email;
+   `POST /auth/reauth/password` takes a Firebase password sign-in made in the
+   last five minutes for one of the account's own password logins
+   (`id_password`, or `id_firebase` for a password sign-up). Either returns a
+   single-use, 10-minute `email_change` proof from the `reauth_proofs` store
+   (#3665).
+2. The member types the new email.
+3. `POST /auth/email/change` takes the proof, the temp token for the NEW email
+   and, when the account signs in with a password, a Firebase password login
+   for the new address. It swaps `email` (and `id_password`) on the same user
+   with a compare-and-set on the old address. Another account's address or
+   login is a 409; every proof failure is `400 CURRENT_EMAIL_PROOF_REQUIRED`.
+
+`POST /auth/link/email-password` stays add-only: it still refuses to replace a
+verified email. A member with no verified email gets `NO_CURRENT_EMAIL` and adds
+one instead. Known gaps: the old password login stays at Firebase (not tracked
+for erasure), and for a password sign-up the old address still signs in through
+`id_firebase`, the same open founder decision as the old phone number in #3665.
+
 ## Providers offered
 
 - Firebase **phone OTP** (`EXPO_PUBLIC_FIREBASE_*`, reCAPTCHA, authorized domains)

@@ -27,6 +27,10 @@ import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
 import FormOffer from "./FormOffer";
 import ImportInvolveBrandDialog from "./ImportInvolveBrandDialog";
+import OfferDeleteBlockedDialog, {
+  OFFER_DELETE_BLOCKED,
+  type BlockedOfferDelete,
+} from "./OfferDeleteBlockedDialog";
 import { isSuperadminApiRole } from "@/lib/rbac/roles";
 import { useRouter, useSearchParams } from "next/navigation";
 import toast from "react-hot-toast";
@@ -102,8 +106,14 @@ export default function OffersTable({
   const [offerToDelete, setOfferToDelete] = useState<{
     _id: string;
     name: string;
+    offer: Offer;
   } | null>(null);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  // #3112: a delete the API refused because the line has orders, taps or
+  // claims. Kept with its offer so "Open to switch off" can open the editor.
+  const [blockedDelete, setBlockedDelete] = useState<
+    (BlockedOfferDelete & { offer: Offer }) | null
+  >(null);
   // "Now" captured once at mount — drives the live "Upsize" status tag.
   const [nowMs] = useState(() => Date.now());
   const [isLoading, setIsLoading] = useState(false);
@@ -112,6 +122,10 @@ export default function OffersTable({
   // it, the option is hidden for roles it would refuse.
   const canImportInvolveBrand = isSuperadminApiRole(apiRole);
   const [importInvolveOpen, setImportInvolveOpen] = useState(false);
+  // #3112: the Live switch saves through PATCH /admin/update-offer, which the
+  // API keeps at superadmin, so only a Super Admin is offered "Open to switch
+  // off" when a delete is refused.
+  const canSwitchOff = isSuperadminApiRole(apiRole);
   const countryFilterOptions = filterCountryOptions(
     OFFERS_COUNTRY_FILTER_OPTIONS,
     countrySet,
@@ -314,6 +328,7 @@ export default function OffersTable({
     setOfferToDelete({
       _id: offer._id,
       name: offer.offer_name_display || offer.offer_name,
+      offer,
     });
     setDeleteConfirmOpen(true);
   };
@@ -327,6 +342,21 @@ export default function OffersTable({
       setOfferToDelete(null);
     } catch (err) {
       devError("Failed to delete offer:", err);
+      if ((err as { code?: unknown } | null)?.code === OFFER_DELETE_BLOCKED) {
+        // The API's reason, in a dialog that offers the way forward.
+        setDeleteConfirmOpen(false);
+        setOfferToDelete(null);
+        setBlockedDelete({
+          offer: offerToDelete.offer,
+          name: offerToDelete.name,
+          message: getApiErrorMessage(
+            err,
+            "This brand has history, so it cannot be deleted. Switch it off instead.",
+          ),
+          alreadyOff: offerToDelete.offer.disabled === true,
+        });
+        return;
+      }
       toast.error(getApiErrorMessage(err, "Could not delete offer."));
     }
   };
@@ -1046,6 +1076,16 @@ export default function OffersTable({
           onClose={() => setImportInvolveOpen(false)}
         />
       ) : null}
+      <OfferDeleteBlockedDialog
+        blocked={blockedDelete}
+        canSwitchOff={canSwitchOff}
+        onClose={() => setBlockedDelete(null)}
+        onSwitchOff={() => {
+          if (!blockedDelete) return;
+          setBlockedDelete(null);
+          openEditOfferModal(blockedDelete.offer);
+        }}
+      />
     </div>
   );
 }

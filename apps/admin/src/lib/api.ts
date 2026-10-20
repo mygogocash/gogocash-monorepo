@@ -11,6 +11,17 @@ import type {
   BrandGroupingRecord,
 } from "@/types/brandGrouping";
 import type {
+  ShopLink,
+  ShopLinkInput,
+  ShopLinkPatch,
+  ShopLinkProgrammeOption,
+  ShopLinksQuery,
+  ShopLinksResponse,
+  ShopMarketplace,
+  XtraImportPreview,
+  XtraImportResult,
+} from "@/types/shopLinks";
+import type {
   AdminNotificationInboxResponse,
   AdminNotificationReadResponse,
   AdminNotificationUnreadCountResponse,
@@ -348,6 +359,11 @@ export type AffiliateIntegrationCandidate = {
   partner_availability?: "available" | "unavailable" | "unknown";
   status: "pending_review" | "approved" | "rejected";
   disabled?: boolean;
+  /**
+   * #3112: "Partner allows cashback". `null` or missing = not answered yet;
+   * attaching needs an answer, stored or sent with the attach.
+   */
+  cashback_allowed?: boolean | null;
 };
 
 export type AffiliateIntegrationSyncResult = {
@@ -372,6 +388,11 @@ export type AttachAffiliateIntegrationInput = {
   commission_store?: number;
   max_cap?: number;
   affiliate_network_id?: string;
+  /**
+   * #3112: "Partner allows cashback" for a managed candidate that is not
+   * answered yet. The API saves it only while the candidate is unanswered.
+   */
+  cashback_allowed?: boolean;
 };
 
 type DashboardEndpoint = "stats" | "summary" | "insights";
@@ -2051,6 +2072,76 @@ class ApiClient {
     );
   }
 
+  // Shops inside Shopee / Lazada (#2835).
+  async getShopLinks(query: ShopLinksQuery): Promise<ShopLinksResponse> {
+    const params = new URLSearchParams();
+    if (query.marketplace) params.append("marketplace", query.marketplace);
+    if (query.country) params.append("country", query.country);
+    if (query.search) params.append("search", query.search);
+    if (query.enabled) params.append("enabled", query.enabled);
+    if (query.page) params.append("page", String(query.page));
+    if (query.limit) params.append("limit", String(query.limit));
+    const qs = params.toString();
+    return this.request<ShopLinksResponse>(
+      `/admin/shop-links${qs ? `?${qs}` : ""}`,
+      { method: "GET" },
+    );
+  }
+
+  async getShopLinkProgrammes(
+    marketplace: ShopMarketplace,
+    country: string,
+  ): Promise<{ data: ShopLinkProgrammeOption[] }> {
+    const params = new URLSearchParams({ marketplace, country });
+    return this.request<{ data: ShopLinkProgrammeOption[] }>(
+      `/admin/shop-links/programmes?${params.toString()}`,
+      { method: "GET" },
+    );
+  }
+
+  async createShopLink(input: ShopLinkInput): Promise<ShopLink> {
+    return this.request<ShopLink>("/admin/shop-links", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    });
+  }
+
+  async updateShopLink(id: string, patch: ShopLinkPatch): Promise<ShopLink> {
+    return this.request<ShopLink>(
+      `/admin/shop-links/${encodeURIComponent(id)}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      },
+    );
+  }
+
+  /** What an Xtra import would create, update and skip. Writes nothing. */
+  async previewXtraImport(country: string): Promise<XtraImportPreview> {
+    return this.request<XtraImportPreview>(
+      "/admin/shop-links/xtra-import/preview",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ country }),
+      },
+    );
+  }
+
+  /** Applies the previewed import; the API refuses if the plan changed. */
+  async applyXtraImport(
+    country: string,
+    planHash: string,
+  ): Promise<XtraImportResult> {
+    return this.request<XtraImportResult>("/admin/shop-links/xtra-import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ country, plan_hash: planHash, confirm: true }),
+    });
+  }
+
   // Brand-country pages (Brands › country › brand › programmes).
   async getBrandPages(query: BrandPagesQuery): Promise<BrandPagesResponse> {
     const params = new URLSearchParams({ country: query.country });
@@ -2375,11 +2466,19 @@ class ApiClient {
    * Approve an offer awaiting review. `POST /admin/offer/:id/approve`,
    * `@Roles('approver')`. Pending offers are listed via
    * `getOffers({ status: "pending_review" })`.
+   *
+   * #3112: `cashbackAllowed` is the "Partner allows cashback" answer, saved
+   * with the approval. The API refuses (409) to approve an unanswered offer.
    */
-  async approveOffer(id: string): Promise<unknown> {
+  async approveOffer(id: string, cashbackAllowed?: boolean): Promise<unknown> {
     return this.request<unknown>(
       `/admin/offer/${encodeURIComponent(id)}/approve`,
-      { method: "POST" },
+      {
+        method: "POST",
+        ...(typeof cashbackAllowed === "boolean"
+          ? { body: JSON.stringify({ cashback_allowed: cashbackAllowed }) }
+          : {}),
+      },
     );
   }
 

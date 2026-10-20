@@ -6,6 +6,8 @@ import {
 import {
   AffiliateNetworkProvider,
   NetworkSource,
+  offerLookupOptions,
+  type RefreshOfferOptions,
 } from 'src/affiliate/affiliate-provider.interface';
 import {
   belongsToTrustedTrackingAuthority,
@@ -71,9 +73,11 @@ export class AccesstradeAffiliateProvider implements AffiliateNetworkProvider {
 
   async refreshOffer(
     offer: Record<string, unknown>,
+    options?: RefreshOfferOptions,
   ): Promise<Record<string, unknown> | null> {
     const refreshed = await this.accesstradeService.findOfferByOfferId(
       Number(offer.offer_id),
+      ...offerLookupOptions(options),
     );
     if (!refreshed) {
       return null;

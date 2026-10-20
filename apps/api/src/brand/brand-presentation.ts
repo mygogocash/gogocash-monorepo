@@ -3,12 +3,12 @@ import type { Offer } from '../offer/schemas/offer.schema';
 import type { CategoryMediaAsset } from '../offer/schemas/category.schema';
 import { resolvePublicOfferLogo } from '../offer/offer-logo.util';
 import { isProductionDeployment } from '../customer-billing/revenuecat-deployment-environment';
+import {
+  type PublicMediaAsset,
+  toPublicMediaAsset,
+} from '../media/public-media-asset';
 
 const GOGOCASH_MEDIA_ORIGIN = 'https://media.gogocash.co';
-
-type MediaAssetCarrier = {
-  url?: unknown;
-};
 
 function configuredMediaOrigin(env: NodeJS.ProcessEnv = process.env): string {
   const value = env.R2_PUBLIC_BASE_URL?.trim() || GOGOCASH_MEDIA_ORIGIN;
@@ -43,7 +43,12 @@ function trustedMediaOrigins(
   return origins;
 }
 
-function trustedMediaUrl(value: unknown): string | undefined {
+/**
+ * The value when it is an https URL on a trusted GoGo media origin (the
+ * configured bucket origin plus R2_TRUSTED_EXTRA_ORIGINS), else undefined.
+ * In production that drops staging-bucket and third-party URLs.
+ */
+export function trustedMediaUrl(value: unknown): string | undefined {
   if (typeof value !== 'string' || !value.trim()) return undefined;
   try {
     const url = new URL(value.trim());
@@ -55,11 +60,17 @@ function trustedMediaUrl(value: unknown): string | undefined {
   }
 }
 
-function trustedAsset<T extends MediaAssetCarrier>(
-  asset: T | undefined,
-): T | undefined {
-  const url = trustedMediaUrl(asset?.url);
-  return url ? ({ ...asset, url } as T) : undefined;
+/**
+ * A stored media asset reduced to its public fields (`toPublicMediaAsset`),
+ * or undefined when its URL is not on a trusted GoGo media origin. The stored
+ * asset also holds R2 storage and write-ownership material (`owner_key`,
+ * `owner_attempt_token`, `bucket`, `object_key`, `sha256`, `original_name`,
+ * `provider`, `ownership`) that must never reach a response.
+ */
+function trustedAsset(
+  asset: { url?: unknown } | undefined,
+): PublicMediaAsset | undefined {
+  return toPublicMediaAsset(asset, trustedMediaUrl(asset?.url));
 }
 
 function firstTrusted(...values: unknown[]): string | undefined {

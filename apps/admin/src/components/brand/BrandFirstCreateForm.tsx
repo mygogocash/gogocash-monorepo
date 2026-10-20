@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 
 import Button from "@/components/ui/button/Button";
+import { CashbackAllowedChoice } from "@/components/offer/CashbackAllowedChoice";
 import { usePermissions } from "@/hooks/usePermissions";
 import { filterCountryOptions } from "@/lib/rbac/geoScope";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
@@ -16,6 +17,11 @@ import {
   useFeatureStatus,
 } from "@/lib/api/featureStatusApi";
 import { COMMISSION_MANAGEMENT_BRANDS_ROOT_QUERY_KEY } from "@/lib/query/offersQueries";
+import {
+  CASHBACK_ALLOWED_ATTACH_REASON,
+  CASHBACK_ALLOWED_CHANGE_ON_BRAND_PAGE,
+  cashbackAllowedAnswer,
+} from "@/lib/cashbackAllowed";
 
 const COUNTRIES = [
   "Thailand",
@@ -102,6 +108,12 @@ export default function BrandFirstCreateForm() {
   // `source: 'manual'` row for every other partner (#2156, #3562).
   const pastesManualLink = integrationMode === "manual" && partner !== "impact";
   const [createdBrandId, setCreatedBrandId] = useState<string | null>(null);
+  // #3112: the admin's "Partner allows cashback" pick, kept per campaign so a
+  // pick never carries over to another campaign.
+  const [cashbackPick, setCashbackPick] = useState<{
+    id: string;
+    value: boolean;
+  } | null>(null);
 
   const candidates = useQuery({
     queryKey: ["brand", "integration-candidates", partner],
@@ -109,6 +121,21 @@ export default function BrandFirstCreateForm() {
     enabled: integrationMode === "managed" && canManageAffiliateRoutes,
     staleTime: 30_000,
   });
+
+  // #3112: attaching puts the campaign live, so the API needs "Partner allows
+  // cashback" answered. A stored answer is shown read only (the attach can
+  // save one only while none is stored); otherwise the admin answers here.
+  const selectedCandidate = candidateId
+    ? (candidates.data ?? []).find((row) => row._id === candidateId)
+    : undefined;
+  const storedCashbackAllowed = cashbackAllowedAnswer(
+    selectedCandidate?.cashback_allowed,
+  );
+  const cashbackAllowed =
+    storedCashbackAllowed ??
+    (cashbackPick && cashbackPick.id === candidateId
+      ? cashbackPick.value
+      : null);
 
   const filteredCandidates = (candidates.data ?? []).filter((candidate) => {
     const query = candidateSearch.trim().toLowerCase();
@@ -145,6 +172,12 @@ export default function BrandFirstCreateForm() {
     }
     if (integrationMode === "managed" && !candidateId) {
       toast.error("Select one discovered partner campaign.");
+      return;
+    }
+    // Refuse before the Brand is created, so a missing answer never leaves a
+    // Brand without its campaign.
+    if (integrationMode === "managed" && cashbackAllowed === null) {
+      toast.error(CASHBACK_ALLOWED_ATTACH_REASON);
       return;
     }
     const parsedPriority = Number(priority);
@@ -192,7 +225,13 @@ export default function BrandFirstCreateForm() {
                     affiliate_network_id:
                       partner === "involve" ? "involve_asia" : partner,
                   }
-                : { integration_id: candidateId }),
+                : {
+                    integration_id: candidateId,
+                    ...(storedCashbackAllowed === null &&
+                    cashbackAllowed !== null
+                      ? { cashback_allowed: cashbackAllowed }
+                      : {}),
+                  }),
               countries: [selectedCountry],
               priority: parsedPriority,
               route_enabled: true,
@@ -542,6 +581,29 @@ export default function BrandFirstCreateForm() {
                   </Link>
                   .
                 </p>
+              ) : null}
+
+              {integrationMode === "managed" && candidateId ? (
+                <div>
+                  <CashbackAllowedChoice
+                    name="create-brand-cashback-allowed"
+                    value={cashbackAllowed}
+                    onChange={
+                      storedCashbackAllowed === null
+                        ? (value) => setCashbackPick({ id: candidateId, value })
+                        : undefined
+                    }
+                  />
+                  {storedCashbackAllowed !== null ? (
+                    <p className="text-head-sm-desc mt-1 text-gray-600 dark:text-gray-400">
+                      {CASHBACK_ALLOWED_CHANGE_ON_BRAND_PAGE}
+                    </p>
+                  ) : cashbackAllowed === null ? (
+                    <p className="text-head-sm-desc mt-1 text-amber-700 dark:text-amber-600">
+                      {CASHBACK_ALLOWED_ATTACH_REASON}
+                    </p>
+                  ) : null}
+                </div>
               ) : null}
 
               <label className="block max-w-xs text-sm font-medium text-gray-700 dark:text-gray-300">

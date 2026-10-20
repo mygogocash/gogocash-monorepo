@@ -26,6 +26,7 @@ import { FlashSaleAdminController } from 'src/flash-sale/flash-sale-admin.contro
 import { FloatingWidgetAdminController } from 'src/floating-widget/floating-widget-admin.controller';
 import { TrackingLinksController } from './tracking-links/tracking-links.controller';
 import { BrandGroupingController } from './brand-grouping/brand-grouping.controller';
+import { ShopLinksController } from './shop-links/shop-links.controller';
 import { FeatureStatusController } from './feature-status/feature-status.controller';
 
 const GUARDS = '__guards__';
@@ -69,6 +70,7 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     TrackingLivenessController,
     TrackingLinksController,
     BrandGroupingController,
+    ShopLinksController,
     FeatureStatusController,
   ];
 
@@ -153,6 +155,28 @@ describe('Admin money/sensitive controllers enforce roles', () => {
         'superadmin',
       ]);
       expect(permissionsOnMethod(BrandGroupingController, method)).toEqual([]);
+    }
+  });
+
+  // A shop link sets a customer cashback rate and picks the programme whose
+  // tracking the order goes through (#2835). Reads are `viewer`; every write,
+  // and the Xtra import preview that leads to one, is superadmin with no
+  // catalog permission, like the brand pages.
+  it('shop-link routes: reads are viewer, writes superadmin with no catalog permission', () => {
+    for (const method of ['list', 'programmes', 'get']) {
+      expect(rolesOnMethod(ShopLinksController, method)).toEqual(['viewer']);
+      expect(permissionsOnMethod(ShopLinksController, method)).toEqual([]);
+    }
+    for (const method of [
+      'create',
+      'update',
+      'previewXtraImport',
+      'applyXtraImport',
+    ]) {
+      expect(rolesOnMethod(ShopLinksController, method)).toEqual([
+        'superadmin',
+      ]);
+      expect(permissionsOnMethod(ShopLinksController, method)).toEqual([]);
     }
   });
 
@@ -257,6 +281,18 @@ describe('Admin Phase-2 RBAC gap closures', () => {
     expect(methodGuards(OfferController, 'findAllAdmin')).toContain(
       AuthAdminGuard,
     );
+  });
+
+  // #2842: the full category record (revision, lifecycle, banner) moved off
+  // the public list onto this admin read.
+  it('admin category list requires an admin session at viewer rank', () => {
+    expect(methodGuards(OfferController, 'getAdminCategoryList')).toEqual(
+      expect.arrayContaining([AuthAdminGuard, RolesGuard]),
+    );
+    expect(rolesOnMethod(OfferController, 'getAdminCategoryList')).toEqual([
+      'viewer',
+    ]);
+    expect(methodGuards(OfferController, 'getCategoryList')).toEqual([]);
   });
 
   it('brand write routes require support+ because they control customer-visible brand records', () => {

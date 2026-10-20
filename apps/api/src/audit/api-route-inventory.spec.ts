@@ -594,6 +594,27 @@ describe('API route inventory', () => {
     //   `support` with brands:manage like DELETE /brand/{id}. Read only: it
     //   warns that a brand emptied by a grouping move can no longer be
     //   restored exactly by that grouping's Undo.
+    // 2026-10-20: #2835 port (archive 60682b48b) adds ShopLinksController
+    //   (+1 controller) at /admin/shop-links: GET and POST /, GET
+    //   /programmes, GET and PATCH /{id} (+3 paths, +5 total, +5
+    //   role_gated). Reads are `viewer`; writes are `superadmin` with no
+    //   catalog permission, like the brand pages. Admin only; nothing
+    //   customer-facing reads shop links yet.
+    // 2026-10-20: #2835 port (archive 52ca3b5e2) adds POST
+    //   /admin/shop-links/xtra-import and POST
+    //   /admin/shop-links/xtra-import/preview (+2 paths, +2 total, +2
+    //   role_gated), both `superadmin`. Preview writes nothing; apply needs
+    //   the preview's plan_hash and confirm: true.
+    // 2026-10-20 (#3664): change email. POST /auth/reauth/email and POST
+    //   /auth/reauth/password (step 1: a code to the current email, or the
+    //   account's password, for a single-use proof) and POST /auth/email/change
+    //   (step 3: spends the proof with a code to the new email). +3 paths,
+    //   +3 total, +3 authenticated; Firebase + terms + per-member rate limit.
+    // 2026-10-20: #2842 port (archive 266df73ec) adds GET
+    //   /offer/admin/category/list (+1 path, +1 total, +1 role_gated) at
+    //   `viewer`. The public GET /offer/get-category/list now returns only
+    //   { _id, name, icon_key?, image? }; the admin console reads the full
+    //   record (revision, lifecycle, banner) from this admin route instead.
     // 2026-10-20 (#2885, ports #2886): FeatureStatusController (+1
     //   controller) with GET /admin/feature-status (+1 path, +1 total,
     //   +1 role_gated): `viewer`; booleans and fixed copy only, never a
@@ -620,16 +641,24 @@ describe('API route inventory', () => {
       // +1 path / +1 total / +1 role_gated 2026-10-20 (#2586 port, archive
       // ed1f12e5a): GET /point/quest-tasks/{questId}/referral-earnings,
       // `viewer` under the insights route's country scope. Read only.
+      // +1 controller / +3 paths / +5 total / +5 role_gated 2026-10-20 (#2835
+      // port): ShopLinksController, described above.
+      // +2 paths / +2 total / +2 role_gated 2026-10-20 (#2835 port): the
+      // shop-link Xtra import preview and apply, described above.
+      // +3 paths / +3 total / +3 authenticated 2026-10-20 (#3664): the three
+      // change-email routes, described above.
+      // +1 path / +1 total / +1 role_gated 2026-10-20 (#2842 port): GET
+      // /offer/admin/category/list, described above.
       // +1 controller / +1 path / +1 total / +1 role_gated 2026-10-20 (#2885):
       // FeatureStatusController, described above.
       // +1 path / +1 total / +1 role_gated 2026-10-20 (#2885): POST
       // /involve/import-offer, described above.
-      total: 610,
-      controllers: 98,
-      paths: 526,
+      total: 621,
+      controllers: 99,
+      paths: 535,
       public: 100,
-      authenticated: 142,
-      role_gated: 361,
+      authenticated: 145,
+      role_gated: 369,
       partner_scoped: 1,
       internal: 6,
     });
@@ -649,6 +678,21 @@ describe('API route inventory', () => {
         expect.objectContaining({ path: '/telegram-auth/complete' }),
       ]),
     );
+  });
+
+  // #2835: the Xtra import preview and apply both write-gate at `superadmin`,
+  // the bar every shop-link write keeps.
+  it('classifies the shop-link Xtra import routes', () => {
+    for (const path of [
+      '/admin/shop-links/xtra-import/preview',
+      '/admin/shop-links/xtra-import',
+    ]) {
+      expect(findRoute(inventory, 'POST', path)).toMatchObject({
+        classification: 'role-gated',
+        guards: ['AuthAdminGuard', 'RolesGuard'],
+        roles: ['superadmin'],
+      });
+    }
   });
 
   // v2 Home engagement: the thirteen routes counted above, with the guards and
@@ -1054,6 +1098,18 @@ describe('API route inventory', () => {
     });
     // #3665: proving the current phone, and the phone link that spends it.
     for (const path of ['/auth/reauth/phone', '/auth/firebase']) {
+      expect(findRoute(inventory, 'POST', path)).toMatchObject({
+        classification: 'authenticated',
+        guards: ['FirebaseAuthGuard', 'TermsAcceptanceGuard', 'RateLimitGuard'],
+        roles: [],
+      });
+    }
+    // #3664: proving it is you for an email change, and the change itself.
+    for (const path of [
+      '/auth/reauth/email',
+      '/auth/reauth/password',
+      '/auth/email/change',
+    ]) {
       expect(findRoute(inventory, 'POST', path)).toMatchObject({
         classification: 'authenticated',
         guards: ['FirebaseAuthGuard', 'TermsAcceptanceGuard', 'RateLimitGuard'],

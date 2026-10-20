@@ -178,11 +178,46 @@ describe("PendingOfferReviewRouteClient exit path", () => {
     renderPending("o1");
 
     await waitFor(() => expect(mocks.lastPageProps).not.toBeNull());
+    act(() => mocks.lastPageProps!.onCashbackAllowedChange?.(true));
     mocks.lastPageProps!.onApprove(mocks.lastPageProps!.offer);
 
     await waitFor(() =>
       expect(mocks.push).toHaveBeenCalledWith("/brands?status=pending_review"),
     );
+  });
+
+  // #3112: the answer picked on this page is sent with the approval, and an
+  // unanswered programme is never sent for approval at all.
+  it("sends the picked cashback answer with the approval", async () => {
+    mocks.approveOffer.mockResolvedValue({ ok: true });
+    renderPending("o1");
+
+    await waitFor(() => expect(mocks.lastPageProps).not.toBeNull());
+    act(() => mocks.lastPageProps!.onCashbackAllowedChange?.(false));
+    await waitFor(() =>
+      expect(mocks.lastPageProps!.cashbackAllowed).toBe(false),
+    );
+    act(() => mocks.lastPageProps!.onApprove(mocks.lastPageProps!.offer));
+
+    await waitFor(() =>
+      expect(mocks.approveOffer).toHaveBeenCalledWith("o1", false),
+    );
+  });
+
+  it("does not approve while the cashback question is unanswered", async () => {
+    renderPending("o1");
+
+    await waitFor(() => expect(mocks.lastPageProps).not.toBeNull());
+    expect(mocks.lastPageProps!.cashbackAllowed).toBeNull();
+    act(() => mocks.lastPageProps!.onApprove(mocks.lastPageProps!.offer));
+
+    expect(mocks.approveOffer).not.toHaveBeenCalled();
+    expect(
+      await screen.findByText(
+        "Answer “Partner allows cashback” before approving.",
+        { selector: "[role=alert]" },
+      ),
+    ).toBeInTheDocument();
   });
 
   it("returns to the queue after rejecting", async () => {
@@ -252,7 +287,12 @@ describe("PendingOfferReviewRouteClient exit path", () => {
     expect(
       screen.getByRole("link", { name: "Open brand setup" }),
     ).toHaveAttribute("href", "/brands/o1");
-    expect(screen.getByRole("button", { name: "Approve only" })).toBeEnabled();
+    // #3112 wins over "Approve only": it stays off until "Partner allows
+    // cashback" is answered, then the answer goes out with the approval.
+    const approveOnly = screen.getByRole("button", { name: "Approve only" });
+    expect(approveOnly).toBeDisabled();
+    fireEvent.click(screen.getByLabelText("Yes"));
+    await waitFor(() => expect(approveOnly).toBeEnabled());
   });
 
   it("disables both decisions during a rejection request and submits once", async () => {
@@ -302,6 +342,7 @@ describe("PendingOfferReviewRouteClient cache invalidation", () => {
           offer_name_display: "Merchant One",
           status: "pending_review",
           countries: "Thailand",
+          cashback_allowed: true,
         },
       ],
       total: 1,
@@ -315,7 +356,9 @@ describe("PendingOfferReviewRouteClient cache invalidation", () => {
     await waitFor(() => expect(mocks.lastPageProps).not.toBeNull());
     mocks.lastPageProps!.onApprove(mocks.lastPageProps!.offer);
 
-    await waitFor(() => expect(mocks.approveOffer).toHaveBeenCalledWith("o1"));
+    await waitFor(() =>
+      expect(mocks.approveOffer).toHaveBeenCalledWith("o1", true),
+    );
     await waitFor(() =>
       expect(spy).toHaveBeenCalledWith(
         expect.objectContaining({

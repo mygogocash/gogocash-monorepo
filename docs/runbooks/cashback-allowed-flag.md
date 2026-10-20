@@ -18,13 +18,22 @@ sites as prohibited.
   disabled one.
 
 It is separate from the admin Live switch on purpose: switching the programme
-back on does not bring it back. Absent or `true` means allowed, so no row
-needs a migration. There is no admin control for the flag yet (#3112); the
-owner sets it with the command below.
+back on does not bring it back. Absent, `null` or `true` means allowed for
+customers, so no row needs a migration and nothing was backfilled.
 
-Admin screens still show a flagged row as it was (the brand page's programme
-state and the tracking-liveness list do not know the flag yet). Use the dry
-run below to see the real state.
+#3112 adds the admin control: "Partner allows cashback" (Yes / No, nothing
+pre-selected) in a programme's Brand info section, saved by a Super Admin.
+Every change is written to the admin activity log as
+`offer.cashback_allowed.updated` (who, before, after). The question has no
+default for going live: approving a programme (Ready for review, a brand's
+integration, Create Brand's attach) or switching an Off programme on is
+refused with 409 `CASHBACK_ALLOWED_UNANSWERED` until it is answered. A
+programme that is already live and was never answered keeps working for
+customers exactly as before; saving or switching it off is not blocked.
+
+The brand page shows the stored answer ("Not answered" for a missing field),
+but the tracking-liveness list does not know the flag yet. Use the dry run
+below to see the real state.
 
 ## 1. Dry run (read-only)
 
@@ -50,9 +59,14 @@ written answer. The description text in our data may be older than the live
 page. Only flag a programme once that is confirmed, and record the evidence in
 the ticket.
 
-## 3. Flag it (owner, production primary)
+## 3. Flag it
 
-The dry run prints one `mongosh` command per unflagged row, keyed by `_id`:
+Preferred: open the programme in admin (Brands, then the programme's editor),
+Brand info, Edit, set "Partner allows cashback" to **No** and save. The change
+is audited and takes effect through the same guard.
+
+Fallback (owner, production primary): the dry run prints one `mongosh`
+command per unflagged row, keyed by `_id`:
 
 ```js
 db.offers.updateOne(

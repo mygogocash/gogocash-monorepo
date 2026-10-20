@@ -107,6 +107,9 @@ export const AFFILIATE_SYNC_FORBIDDEN_FIELDS = [
   'tracking_liveness_applied_at',
   'tracking_liveness_unhide_override_reason',
   'tracking_liveness_skip_auto_hide',
+  // #3112: "Partner allows cashback" is the admin's answer. A new row is born
+  // unanswered (null, in $setOnInsert below); no feed ever writes it.
+  'cashback_allowed',
 ] as const;
 
 /**
@@ -320,6 +323,10 @@ export function buildManagedAffiliateSyncUpdate(
       // New partner campaigns are review candidates, never customer cards.
       status: 'pending_review',
       disabled: true,
+      // #3112: no default. Null = nobody has answered "Partner allows
+      // cashback"; the admin API refuses to approve or switch the row on
+      // until it is answered (see offer/cashback-allowed.ts).
+      cashback_allowed: null,
       ...seedInsertCountries(mapped.countries, market),
       ...(seededTrackingLink ? { tracking_link: seededTrackingLink } : {}),
       ...(seededPreviewUrl ? { preview_url: seededPreviewUrl } : {}),

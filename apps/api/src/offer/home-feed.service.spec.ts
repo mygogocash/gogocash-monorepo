@@ -13,6 +13,10 @@ import {
 } from '@gogocash/contracts';
 import { Types } from 'mongoose';
 import { toCouponFlashSaleItem } from '../flash-sale/flash-sale-items';
+import {
+  internalMediaFieldsIn,
+  storedMediaAsset,
+} from '../test-support/stored-media-asset';
 import type { HomeFeedQueryDto } from './dto/home-feed-query.dto';
 import {
   HOME_FEED_ENABLED_ENV,
@@ -863,6 +867,39 @@ describe('HomeFeedService composition', () => {
     for (const item of response.items) {
       for (const key of Object.keys(item)) expect(allowed).toContain(key);
     }
+  });
+
+  it('given Brand and offer media assets as stored > then no storage, owner or token field reaches the feed, and the card media URLs do', async () => {
+    // Follow-up to #2842: cards are built field by field, so a stored asset
+    // can only ever contribute its URL.
+    const circle = `${MEDIA}/brands/alpha-circle.png`;
+    const cover = `${MEDIA}/brands/alpha-banner.jpg`;
+    const { service } = setup({
+      offers: offerRows().map((offer) => ({
+        ...offer,
+        logo_asset: storedMediaAsset(`${MEDIA}/offers/logo.webp`),
+        banner_asset: storedMediaAsset(`${MEDIA}/offers/banner.webp`),
+      })),
+      brands: [
+        {
+          ...brandRows()[0],
+          logo_circle_asset: storedMediaAsset(circle),
+          banner_asset: storedMediaAsset(cover),
+        },
+      ],
+    });
+
+    const response = await page(service, { limit: '30' });
+
+    expect(internalMediaFieldsIn(response)).toEqual([]);
+    expect(response.items).toContainEqual(
+      expect.objectContaining({
+        kind: 'brand',
+        brandName: 'Alpha Brand',
+        logoUrl: circle,
+        imageUrl: cover,
+      }),
+    );
   });
 });
 

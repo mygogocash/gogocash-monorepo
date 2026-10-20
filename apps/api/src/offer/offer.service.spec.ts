@@ -24,6 +24,7 @@ import { TopBrandConfig } from './schemas/top-brand-config.schema';
 import { LandingRailConfig } from './schemas/landing-rail-config.schema';
 import { MissionOrder } from './schemas/missing-order.schema';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
+import { TrackingTap } from 'src/tracking-tap/schemas/tracking-tap.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { StoredMediaService } from 'src/media/stored-media.service';
 import { Quest } from 'src/point/schemas/quest.schema';
@@ -35,6 +36,10 @@ import { PolicyMediaWriteService } from 'src/policy/policy-media-write.service';
 import { PolicyMediaAssetRegistryService } from 'src/policy/policy-media-asset-registry.service';
 import { PolicyMediaCleanupService } from 'src/policy/policy-media-cleanup.service';
 import { buildMissionOrderDedupeKey } from './mission-order.contract';
+import {
+  internalMediaFieldsIn,
+  storedMediaAsset,
+} from 'src/test-support/stored-media-asset';
 
 /**
  * A chainable Mongoose query stub. Each builder method returns `this` so that
@@ -99,6 +104,7 @@ describe('OfferService', () => {
   let conversionModel: any;
   let cacheManager: any;
   let missionOrderModel: any;
+  let trackingTapModel: any;
   let questModel: any;
   let featuredSearchModel: any;
   let searchBoostModel: any;
@@ -141,7 +147,11 @@ describe('OfferService', () => {
       },
     };
     brandModel = { find: jest.fn().mockReturnValue(makeQuery([])) };
-    deeplinkModel = { find: jest.fn().mockReturnValue(makeQuery([])) };
+    // `exists` defaults to "no row": the #3112 delete guard reads it.
+    deeplinkModel = {
+      find: jest.fn().mockReturnValue(makeQuery([])),
+      exists: jest.fn().mockReturnValue(makeQuery(null)),
+    };
     userModel = { findOne: jest.fn() };
     categoryModel = { find: jest.fn().mockReturnValue(makeQuery([])) };
     couponModel = {
@@ -164,7 +174,11 @@ describe('OfferService', () => {
     specificPageBannerModel = { findOne: jest.fn() };
     // #498 — default: no conversions → the Top Brands fill produces nothing, so
     // fully/short-curated tests keep asserting only the admin brands.
-    conversionModel = { aggregate: jest.fn().mockResolvedValue([]) };
+    conversionModel = {
+      aggregate: jest.fn().mockResolvedValue([]),
+      exists: jest.fn().mockReturnValue(makeQuery(null)),
+    };
+    trackingTapModel = { exists: jest.fn().mockReturnValue(makeQuery(null)) };
     cacheManager = {
       get: jest.fn().mockResolvedValue(undefined),
       set: jest.fn().mockResolvedValue(undefined),
@@ -196,6 +210,7 @@ describe('OfferService', () => {
     missionOrderModel = jest.fn();
     missionOrderModel.find = jest.fn().mockReturnValue(makeQuery([]));
     missionOrderModel.countDocuments = jest.fn().mockResolvedValue(0);
+    missionOrderModel.exists = jest.fn().mockReturnValue(makeQuery(null));
     questModel = { findOne: jest.fn().mockReturnValue(makeQuery(null)) };
     featuredSearchModel = {
       find: jest.fn().mockReturnValue({
@@ -345,6 +360,10 @@ describe('OfferService', () => {
         },
         { provide: PolicyMediaCleanupService, useValue: policyMediaCleanup },
         { provide: getModelToken(Conversion.name), useValue: conversionModel },
+        {
+          provide: getModelToken(TrackingTap.name),
+          useValue: trackingTapModel,
+        },
         { provide: CACHE_MANAGER, useValue: cacheManager },
         { provide: AnalyticsService, useValue: analytics },
       ],
@@ -813,6 +832,104 @@ describe('OfferService', () => {
     });
   });
 
+  // Follow-up to #2842: the linked Brand's stored media assets carried their
+  // R2 storage and write-ownership fields (owner_attempt_token included) into
+  // every public offer list.
+  describe('public offer responses with stored media assets', () => {
+    const LOGO = 'https://media.gogocash.co/brands/acme.webp';
+    const COVER = 'https://media.gogocash.co/brand-banners/acme.webp';
+
+    function offerWithStoredMedia(id: string) {
+      return {
+        _id: id,
+        brand_id: 'brand-acme',
+        offer_id: 44,
+        merchant_id: 55,
+        offer_name: 'Acme',
+        tracking_link: 'https://partner.example/track',
+        extra_store: true,
+        extra_point: 5,
+        logo_asset: storedMediaAsset('https://media.gogocash.co/offers/a.webp'),
+        banner_asset: storedMediaAsset(
+          'https://media.gogocash.co/offers/b.webp',
+        ),
+      };
+    }
+
+    beforeEach(() => {
+      brandModel.find.mockReturnValue(
+        makeQuery([
+          {
+            _id: 'brand-acme',
+            brand_name: 'Acme',
+            logo: LOGO,
+            logo_asset: storedMediaAsset(LOGO),
+            banner: COVER,
+            banner_asset: storedMediaAsset(COVER),
+          },
+        ]),
+      );
+    });
+
+    function expectAppFields(offer: unknown) {
+      expect(offer).toMatchObject({
+        logo: LOGO,
+        logo_desktop: LOGO,
+        logo_circle: LOGO,
+        banner: COVER,
+        tracking_link: 'https://partner.example/track',
+      });
+    }
+
+    it('GET /offer > then the serialised list has no storage, owner or token field and keeps the app fields', async () => {
+      offerModel.find.mockReturnValue(
+        makeQuery([offerWithStoredMedia('offer-acme')]),
+      );
+      offerModel.countDocuments.mockResolvedValue(1);
+
+      const result = await service.findAll(1, 10, '', '');
+
+      expect(internalMediaFieldsIn(result)).toEqual([]);
+      expectAppFields(result.data[0]);
+      expect(result.data[0]).toMatchObject({
+        logo_asset: { url: LOGO, content_type: 'image/webp' },
+        banner_asset: { url: COVER, content_type: 'image/webp' },
+      });
+    });
+
+    it('GET /offer/extra > then the serialised list has no storage, owner or token field and keeps the app fields', async () => {
+      offerModel.find.mockReturnValue(
+        makeQuery([offerWithStoredMedia('offer-acme')]),
+      );
+
+      const result = await service.findAllExtra();
+
+      expect(internalMediaFieldsIn(result)).toEqual([]);
+      expectAppFields(result[0]);
+    });
+
+    it('GET /offer/extra-point > then the serialised list has no storage, owner or token field and keeps the app fields', async () => {
+      offerModel.find.mockReturnValue(
+        makeQuery([offerWithStoredMedia('offer-acme')]),
+      );
+
+      const result = await service.getOfferExtraPoint();
+
+      expect(internalMediaFieldsIn(result)).toEqual([]);
+      expectAppFields(result[0]);
+    });
+
+    it('GET /offer/:id > then the serialised detail has no storage, owner or token field and keeps the app fields', async () => {
+      const id = new Types.ObjectId().toHexString();
+      offerModel.findOne.mockReturnValue(makeQuery(offerWithStoredMedia(id)));
+
+      const result = await service.findOne(id);
+
+      expect(internalMediaFieldsIn(result)).toEqual([]);
+      expectAppFields(result);
+    });
+  });
+
   describe('findAll (admin listing)', () => {
     // Admins curate the full catalogue: the public status/disabled guard must
     // NOT be applied, otherwise pending offers would be invisible to reviewers.
@@ -943,6 +1060,201 @@ describe('OfferService', () => {
           { lifecycle_status: { $exists: false } },
         ],
         name: { $regex: 'food\\+', $options: 'i' },
+      });
+    });
+
+    describe('stored category records', () => {
+      const originalPublicBaseUrl = process.env.R2_PUBLIC_BASE_URL;
+      const originalExtraOrigins = process.env.R2_TRUSTED_EXTRA_ORIGINS;
+      const uploadedAt = new Date('2026-01-01T00:00:00Z');
+      const storedAsset = (url: string) => ({
+        provider: 'r2',
+        ownership: 'command-owned',
+        owner_key: 'owner-key',
+        owner_attempt_token: 'attempt-token',
+        url,
+        bucket: 'gogocash-catalog-production',
+        object_key: 'categories/cover.webp',
+        sha256: 'abc123',
+        original_name: 'cover.png',
+        content_type: 'image/webp',
+        uploaded_at: uploadedAt,
+      });
+      // The exact shape production returned on 27 Sep 2026 (#2842), plus the
+      // Mongoose timestamps a newer record carries.
+      const storedCategories = () => [
+        {
+          _id: new Types.ObjectId('6946b2abe1e210338c1d2b35'),
+          name: 'Shopping Platform',
+          name_normalized: 'shopping platform',
+          icon_key: 'shopping',
+          lifecycle_status: 'active',
+          revision: 3,
+          image: 'https://media.gogocash.co/categories/icon.webp',
+          image_asset: storedAsset(
+            'https://media.gogocash.co/categories/icon.webp',
+          ),
+          banner: 'https://media-staging.gogocash.co/categories/cover.webp',
+          banner_asset: storedAsset(
+            'https://media-staging.gogocash.co/categories/cover.webp',
+          ),
+          createdAt: uploadedAt,
+          updatedAt: uploadedAt,
+          __v: 0,
+        },
+        {
+          _id: new Types.ObjectId('6946b2abe1e210338c1d2b36'),
+          name: 'Travel',
+          image: 'https://media-staging.gogocash.co/categories/travel.webp',
+        },
+        { _id: new Types.ObjectId('6946b2abe1e210338c1d2b37'), name: 'Others' },
+      ];
+
+      beforeEach(() => {
+        // Production: the bucket origin is media.gogocash.co, no extras.
+        delete process.env.R2_PUBLIC_BASE_URL;
+        delete process.env.R2_TRUSTED_EXTRA_ORIGINS;
+      });
+
+      afterEach(() => {
+        if (originalPublicBaseUrl === undefined) {
+          delete process.env.R2_PUBLIC_BASE_URL;
+        } else {
+          process.env.R2_PUBLIC_BASE_URL = originalPublicBaseUrl;
+        }
+        if (originalExtraOrigins === undefined) {
+          delete process.env.R2_TRUSTED_EXTRA_ORIGINS;
+        } else {
+          process.env.R2_TRUSTED_EXTRA_ORIGINS = originalExtraOrigins;
+        }
+      });
+
+      it('getCategoryList > given stored records > then returns only the allowlisted public fields', async () => {
+        categoryModel.find.mockReturnValueOnce(makeQuery(storedCategories()));
+
+        const result = await service.getCategoryList('');
+
+        expect(result).toEqual([
+          {
+            _id: '6946b2abe1e210338c1d2b35',
+            name: 'Shopping Platform',
+            icon_key: 'shopping',
+            image: 'https://media.gogocash.co/categories/icon.webp',
+          },
+          { _id: '6946b2abe1e210338c1d2b36', name: 'Travel' },
+          { _id: '6946b2abe1e210338c1d2b37', name: 'Others' },
+        ]);
+        const body = JSON.stringify(result);
+        for (const field of [
+          'banner',
+          'banner_asset',
+          'image_asset',
+          'name_normalized',
+          'lifecycle_status',
+          'revision',
+          'createdAt',
+          'updatedAt',
+          '__v',
+          'owner_key',
+          'owner_attempt_token',
+          'bucket',
+          'object_key',
+          'sha256',
+          'original_name',
+          'provider',
+          'ownership',
+        ]) {
+          expect(body).not.toContain(`"${field}"`);
+        }
+        expect(body).not.toContain('media-staging.gogocash.co');
+      });
+
+      it('getCategoryList > given the staging API (bucket origin is media-staging) > then its own images still show', async () => {
+        process.env.R2_PUBLIC_BASE_URL = 'https://media-staging.gogocash.co';
+        categoryModel.find.mockReturnValueOnce(makeQuery(storedCategories()));
+
+        const result = await service.getCategoryList('');
+
+        expect(result[1]).toEqual({
+          _id: '6946b2abe1e210338c1d2b36',
+          name: 'Travel',
+          image: 'https://media-staging.gogocash.co/categories/travel.webp',
+        });
+      });
+
+      it('getCategoryList > given an unknown icon_key or a non-string name > then neither is echoed', async () => {
+        categoryModel.find.mockReturnValueOnce(
+          makeQuery([
+            {
+              _id: new Types.ObjectId('6946b2abe1e210338c1d2b38'),
+              name: 'Finance',
+              icon_key: 'not-a-key',
+            },
+            { _id: new Types.ObjectId('6946b2abe1e210338c1d2b39'), name: 42 },
+          ]),
+        );
+
+        const result = await service.getCategoryList('');
+
+        expect(result).toEqual([
+          { _id: '6946b2abe1e210338c1d2b38', name: 'Finance' },
+        ]);
+      });
+
+      it('getAdminCategoryList > given stored records > then keeps the admin shape but strips storage material', async () => {
+        categoryModel.find.mockReturnValueOnce(makeQuery(storedCategories()));
+
+        const result = await service.getAdminCategoryList('');
+
+        expect(result[0]).toMatchObject({
+          name: 'Shopping Platform',
+          name_normalized: 'shopping platform',
+          icon_key: 'shopping',
+          lifecycle_status: 'active',
+          revision: 3,
+          image: 'https://media.gogocash.co/categories/icon.webp',
+          // Admin sees the stored staging cover so the owner can replace it.
+          banner: 'https://media-staging.gogocash.co/categories/cover.webp',
+          createdAt: uploadedAt,
+          updatedAt: uploadedAt,
+        });
+        expect(result[0].image_asset).toEqual({
+          url: 'https://media.gogocash.co/categories/icon.webp',
+          content_type: 'image/webp',
+          uploaded_at: uploadedAt,
+        });
+        expect(result[0].banner_asset).toEqual({
+          url: 'https://media-staging.gogocash.co/categories/cover.webp',
+          content_type: 'image/webp',
+          uploaded_at: uploadedAt,
+        });
+        expect(result[2].image_asset).toBeUndefined();
+        expect(result[2].banner_asset).toBeUndefined();
+        const body = JSON.stringify(result);
+        for (const field of [
+          'owner_key',
+          'owner_attempt_token',
+          'bucket',
+          'object_key',
+          'sha256',
+          'original_name',
+          'provider',
+          'ownership',
+        ]) {
+          expect(body).not.toContain(`"${field}"`);
+        }
+      });
+
+      it('getAdminCategoryList > given regex metacharacters > then uses the same active, escaped filter', async () => {
+        await service.getAdminCategoryList('food+');
+
+        expect(categoryModel.find.mock.calls[0][0]).toEqual({
+          $or: [
+            { lifecycle_status: 'active' },
+            { lifecycle_status: { $exists: false } },
+          ],
+          name: { $regex: 'food\\+', $options: 'i' },
+        });
       });
     });
   });
@@ -1603,6 +1915,10 @@ describe('OfferService', () => {
         legacy(),
       );
       const id = new Types.ObjectId().toHexString();
+      // #3112: the legacy path reads the row first for the history guard.
+      offerModel.findById.mockReturnValue(
+        makeQuery({ _id: new Types.ObjectId(id), offer_id: 4242 }),
+      );
 
       await expect(service.removeOffer(id)).resolves.toEqual({
         message: 'Offer deleted successfully',
@@ -1644,17 +1960,21 @@ describe('OfferService', () => {
       );
       const id = new Types.ObjectId().toHexString();
       offerModel.findOneAndDelete.mockResolvedValue(null);
-      offerModel.findById.mockResolvedValue({
-        _id: id,
-        source: 'manual',
-        provider_offer_id: 4648,
-        provider_merchant_id: 103494,
-      });
+      offerModel.findById.mockReturnValue(
+        makeQuery({
+          _id: id,
+          source: 'manual',
+          provider_offer_id: 4648,
+          provider_merchant_id: 103494,
+        }),
+      );
 
       await expect(service.removeOffer(id)).rejects.toThrow(
         'Provider-bound manual offers must be disabled, not deleted',
       );
-      expect(offerModel.findOneAndDelete).toHaveBeenCalled();
+      // #3112: the row is read first, so the refusal now comes before any
+      // write (the delete filter still fences the race).
+      expect(offerModel.findOneAndDelete).not.toHaveBeenCalled();
       expect(favoriteOfferModel.deleteMany).not.toHaveBeenCalled();
       expect(topBrandConfigModel.updateOne).not.toHaveBeenCalled();
       expect(searchBoostModel.deleteMany).not.toHaveBeenCalled();
@@ -1819,6 +2139,186 @@ describe('OfferService', () => {
         message: 'Offer deleted successfully',
         media_cleanup_pending: true,
         media_cleanup_request_key: `offer-delete:${id}:v1`,
+      });
+    });
+
+    /*
+     * #3112 — a programme with history is switched Off, never deleted. Deleting
+     * it rewrote old orders, blocked claims, and the next partner sync brought
+     * the row back. Orders, Shop now taps and missing-order claims each block.
+     */
+    describe('given the programme has history (#3112)', () => {
+      const involveOffer = (id: string) => ({
+        _id: new Types.ObjectId(id),
+        source: 'involve',
+        offer_id: 4242,
+        merchant_id: 909,
+      });
+      const blocked = (what: string) => ({
+        status: 409,
+        response: expect.objectContaining({
+          code: 'OFFER_DELETE_BLOCKED',
+          message: expect.stringContaining(what),
+        }),
+      });
+
+      function expectNothingDeleted() {
+        expect(offerModel.deleteOne).not.toHaveBeenCalled();
+        expect(offerModel.findOneAndDelete).not.toHaveBeenCalled();
+        expect(favoriteOfferModel.deleteMany).not.toHaveBeenCalled();
+        expect(topBrandConfigModel.updateOne).not.toHaveBeenCalled();
+        expect(searchBoostModel.deleteMany).not.toHaveBeenCalled();
+        expect(
+          policyMediaCleanup.journalCommandOwnedAssets,
+        ).not.toHaveBeenCalled();
+        expect(policyMediaCleanup.processRequest).not.toHaveBeenCalled();
+      }
+
+      it('removeOffer > given one order > refuses with 409 OFFER_DELETE_BLOCKED and deletes nothing', async () => {
+        const id = new Types.ObjectId().toHexString();
+        offerModel.findById.mockReturnValue(makeQuery(involveOffer(id)));
+        conversionModel.exists.mockReturnValue(makeQuery({ _id: 'order-1' }));
+
+        await expect(service.removeOffer(id)).rejects.toMatchObject(
+          blocked('orders'),
+        );
+
+        // Legacy Involve orders carry no source, so null must match too.
+        expect(conversionModel.exists).toHaveBeenCalledWith({
+          offer_id: 4242,
+          source: { $in: ['involve', null] },
+        });
+        expectNothingDeleted();
+      });
+
+      it('removeOffer > given one Shop now tap > refuses with 409 and deletes nothing', async () => {
+        const id = new Types.ObjectId().toHexString();
+        offerModel.findById.mockReturnValue(makeQuery(involveOffer(id)));
+        trackingTapModel.exists.mockReturnValue(makeQuery({ _id: 'tap-1' }));
+
+        await expect(service.removeOffer(id)).rejects.toMatchObject(
+          blocked('Shop now taps'),
+        );
+
+        expect(trackingTapModel.exists).toHaveBeenCalledWith({
+          offer_id: 4242,
+          partner: 'involve',
+        });
+        expectNothingDeleted();
+      });
+
+      it('removeOffer > given a saved tracking link from before the tap log > refuses with 409 and deletes nothing', async () => {
+        // `deeplinks` is the tap record older than tracking_taps (90-day TTL):
+        // one row per member link, with every tap time in click_date.
+        const id = new Types.ObjectId().toHexString();
+        offerModel.findById.mockReturnValue(makeQuery(involveOffer(id)));
+        deeplinkModel.exists.mockReturnValue(makeQuery({ _id: 'link-1' }));
+
+        await expect(service.removeOffer(id)).rejects.toMatchObject(
+          blocked('Shop now taps'),
+        );
+
+        expect(deeplinkModel.exists).toHaveBeenCalledWith({
+          offer_id: 4242,
+          source: { $in: ['involve', null, 'involve_xtra_click'] },
+        });
+        expectNothingDeleted();
+      });
+
+      it('removeOffer > given one missing-order claim > refuses with 409 and deletes nothing', async () => {
+        const id = new Types.ObjectId().toHexString();
+        offerModel.findById.mockReturnValue(makeQuery(involveOffer(id)));
+        missionOrderModel.exists.mockReturnValue(makeQuery({ _id: 'claim-1' }));
+
+        await expect(service.removeOffer(id)).rejects.toMatchObject(
+          blocked('missing-order claims'),
+        );
+
+        expect(missionOrderModel.exists).toHaveBeenCalledWith({
+          offer_id: new Types.ObjectId(id),
+        });
+        expectNothingDeleted();
+      });
+
+      it('removeOffer > given orders, taps and claims > names all three and tells the admin to switch it Off', async () => {
+        const id = new Types.ObjectId().toHexString();
+        offerModel.findById.mockReturnValue(makeQuery(involveOffer(id)));
+        conversionModel.exists.mockReturnValue(makeQuery({ _id: 'order-1' }));
+        trackingTapModel.exists.mockReturnValue(makeQuery({ _id: 'tap-1' }));
+        missionOrderModel.exists.mockReturnValue(makeQuery({ _id: 'claim-1' }));
+
+        await expect(service.removeOffer(id)).rejects.toMatchObject({
+          status: 409,
+          response: {
+            code: 'OFFER_DELETE_BLOCKED',
+            message:
+              'This programme cannot be deleted because it has orders, Shop now taps and missing-order claims. Deleting it would break those records. Switch it Off instead: members stop seeing it and its history stays.',
+          },
+        });
+        expectNothingDeleted();
+      });
+
+      it('removeOffer > given no orders, taps or claims > checks each and deletes as before', async () => {
+        const id = new Types.ObjectId().toHexString();
+        offerModel.findById.mockReturnValue(makeQuery(involveOffer(id)));
+
+        await expect(service.removeOffer(id)).resolves.toEqual({
+          message: 'Offer deleted successfully',
+        });
+
+        const session = { id: 'integrity-session' };
+        for (const model of [
+          conversionModel,
+          trackingTapModel,
+          deeplinkModel,
+          missionOrderModel,
+        ]) {
+          expect(model.exists).toHaveBeenCalledTimes(1);
+          expect(
+            model.exists.mock.results[0].value.session,
+          ).toHaveBeenCalledWith(session);
+        }
+        expect(offerModel.deleteOne).toHaveBeenCalledTimes(1);
+      });
+
+      it('removeOffer > before activation > the legacy delete refuses a programme with an order too', async () => {
+        categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+          legacy(),
+        );
+        const id = new Types.ObjectId().toHexString();
+        offerModel.findById.mockReturnValue(makeQuery(involveOffer(id)));
+        conversionModel.exists.mockReturnValue(makeQuery({ _id: 'order-1' }));
+
+        await expect(service.removeOffer(id)).rejects.toMatchObject(
+          blocked('orders'),
+        );
+        expectNothingDeleted();
+      });
+
+      it('removeOffer > given a manual programme > matches orders by its catalogue identity', async () => {
+        const id = new Types.ObjectId().toHexString();
+        offerModel.findById.mockReturnValue(
+          makeQuery({
+            _id: new Types.ObjectId(id),
+            source: 'manual',
+            offer_id: 900001,
+          }),
+        );
+        conversionModel.exists.mockReturnValue(makeQuery({ _id: 'order-1' }));
+
+        await expect(service.removeOffer(id)).rejects.toMatchObject(
+          blocked('orders'),
+        );
+
+        expect(conversionModel.exists).toHaveBeenCalledWith({
+          catalog_offer_source: 'manual',
+          catalog_offer_id: 900001,
+        });
+        expect(trackingTapModel.exists).toHaveBeenCalledWith({
+          offer_id: 900001,
+          partner: 'manual',
+        });
+        expectNothingDeleted();
       });
     });
   });

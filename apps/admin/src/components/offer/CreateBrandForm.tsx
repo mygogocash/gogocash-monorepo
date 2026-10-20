@@ -471,7 +471,7 @@ export default function CreateBrandForm() {
   const { data: policyCategories = [], isPending: policyCategoriesPending } =
     useQuery<ResCategoryList[]>({
       queryKey: ["getCategory", "create-brand-policy"],
-      queryFn: () => fetcher("/offer/get-category/list"),
+      queryFn: () => fetcher("/offer/admin/category/list"),
       staleTime: 60_000,
     });
 

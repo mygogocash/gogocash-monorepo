@@ -13,7 +13,13 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { OfferService } from './offer.service';
-import { ApiBearerAuth, ApiBody, ApiQuery, ApiSecurity } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiOperation,
+  ApiQuery,
+  ApiSecurity,
+} from '@nestjs/swagger';
 import { Request } from 'express';
 import { CreateAdminOfferDto } from './dto/create-admin-offer.dto';
 import {
@@ -475,10 +481,35 @@ export class OfferController {
     type: String,
     description: 'Search Category name',
   })
+  @ApiOperation({
+    summary:
+      'Public: active categories as { _id, name, icon_key?, image? } only.',
+  })
   @Get('get-category/list')
   getCategoryList(@Req() request: Request) {
     const search = request.query.search ? request.query.search?.toString() : '';
     return this.offerService.getCategoryList(search);
+  }
+
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @Roles('viewer')
+  @AdminMcpRead()
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiQuery({
+    name: 'search',
+    required: false,
+    type: String,
+    description: 'Search Category name',
+  })
+  @ApiOperation({
+    summary:
+      'Admin: active categories with revision, lifecycle and banner for editing.',
+  })
+  @Get('admin/category/list')
+  getAdminCategoryList(@Req() request: Request) {
+    const search = request.query.search ? request.query.search?.toString() : '';
+    return this.offerService.getAdminCategoryList(search);
   }
 
   @ApiQuery({

@@ -27,6 +27,7 @@ describe('UserService', () => {
   const originalQuestTaskV2Enabled = process.env.QUEST_TASK_V2_ENABLED;
   let service: UserService;
   let findByIdAndUpdate: jest.Mock;
+  let findOneAndUpdate: jest.Mock;
   let findById: jest.Mock;
   let find: jest.Mock;
   let countDocuments: jest.Mock;
@@ -47,6 +48,7 @@ describe('UserService', () => {
       process.env.QUEST_TASK_V2_ENABLED = originalQuestTaskV2Enabled;
     }
     findByIdAndUpdate = jest.fn().mockResolvedValue({});
+    findOneAndUpdate = jest.fn().mockResolvedValue(null);
     findById = jest.fn();
     find = jest.fn().mockReturnValue({
       select: jest.fn().mockReturnThis(),
@@ -89,6 +91,7 @@ describe('UserService', () => {
     const userModel = {
       findById,
       findByIdAndUpdate,
+      findOneAndUpdate,
       find,
       countDocuments,
       exists,
@@ -249,6 +252,89 @@ describe('UserService', () => {
             'This email is already linked to another account. Sign in with that account or use a different email.',
         }),
       );
+    });
+  });
+
+  // #3664 — change email swaps the address on the SAME account, and only while
+  // the account still holds the address the step-1 proof was issued for.
+  describe('replaceVerifiedEmail', () => {
+    const id = new Types.ObjectId();
+    const current = 'old.address@gogocash.co';
+    const next = 'new.address@gogocash.co';
+
+    it('replaceVerifiedEmail > given the account still holds the address > then swaps it and the password login in one compare-and-set', async () => {
+      const updated = {
+        _id: id,
+        email: next,
+        email_verified: true,
+        id_password: 'pw-new',
+      };
+      findOneAndUpdate.mockResolvedValue(updated);
+
+      await expect(
+        service.replaceVerifiedEmail(
+          id,
+          current,
+          '  New.Address@GoGoCash.co ',
+          'pw-new',
+        ),
+      ).resolves.toEqual(updated);
+      expect(findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: id, email: current, email_verified: true },
+        {
+          $set: { email: next, email_verified: true, id_password: 'pw-new' },
+        },
+        { returnDocument: 'after', runValidators: true },
+      );
+      expect(findByIdAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('replaceVerifiedEmail > given no password login > then leaves id_password alone', async () => {
+      await service.replaceVerifiedEmail(id, current, next);
+
+      expect(findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: id, email: current, email_verified: true },
+        { $set: { email: next, email_verified: true } },
+        { returnDocument: 'after', runValidators: true },
+      );
+    });
+
+    it('replaceVerifiedEmail > given the address moved on meanwhile > then returns null', async () => {
+      findOneAndUpdate.mockResolvedValue(null);
+
+      await expect(
+        service.replaceVerifiedEmail(id, current, next),
+      ).resolves.toBeNull();
+    });
+
+    it('replaceVerifiedEmail > given a blank address > then refuses before the unique index', async () => {
+      await expect(
+        service.replaceVerifiedEmail(id, current, '  '),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      await expect(
+        service.replaceVerifiedEmail(id, '', next),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('replaceVerifiedEmail > given another account won the address > then returns the coded conflict', async () => {
+      findOneAndUpdate.mockRejectedValue(
+        Object.assign(new Error('E11000 duplicate key with sensitive data'), {
+          code: 11000,
+          keyPattern: { email: 1 },
+        }),
+      );
+
+      const error = await service
+        .replaceVerifiedEmail(id, current, next)
+        .catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(ConflictException);
+      expect((error as ConflictException).getResponse()).toMatchObject({
+        code: 'EMAIL_ALREADY_LINKED',
+      });
+      expect(
+        JSON.stringify((error as ConflictException).getResponse()),
+      ).not.toContain('E11000');
     });
   });
 

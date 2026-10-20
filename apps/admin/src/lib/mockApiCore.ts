@@ -945,7 +945,7 @@ export function __resetAppOpenPopupsForTest(): void {
 // when the PUT includes it, so saving one block never clobbers the other.
 const policyStore = new Map<string, { banner?: unknown; terms?: unknown }>();
 // Categories created via Policy Management "Create New" (in-memory; resets on
-// server restart, like the rest of the mock). Merged into get-category/list.
+// server restart, like the rest of the mock). Merged into the category lists.
 type MockPolicyCategory = (typeof mockCategories)[number] & {
   icon_key?: string;
   name_normalized?: string;
@@ -2038,7 +2038,12 @@ function handleMockGET(
     });
   }
 
-  if (joined === "offer/get-category/list") {
+  // Admin reads the full category record from the admin route (#2842); the
+  // public route answers with the same rows here for simplicity.
+  if (
+    joined === "offer/admin/category/list" ||
+    joined === "offer/get-category/list"
+  ) {
     let filtered = [...mockCategories, ...createdCategories].filter(
       (category) =>
         !("lifecycle_status" in category) ||

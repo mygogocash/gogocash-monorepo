@@ -42,7 +42,7 @@ export default function ImportInvolveBrandDialog({
         : `Involve offer ${result.offer.offer_id}`;
       toast.success(
         result.outcome === "imported"
-          ? `${label} is now in admin as a draft. Name it, review it and switch it on to make it shoppable.`
+          ? `${label} is now in admin as a draft. Name it, answer “Partner allows cashback”, review it and switch it on to make it shoppable.`
           : `${label} is already in admin. Opening it.`,
       );
       setOfferIdText("");
@@ -98,8 +98,9 @@ export default function ImportInvolveBrandDialog({
         </h3>
         <p className="text-head-sm mt-2 mb-4 text-gray-600 dark:text-gray-400">
           For a brand Involve has approved that is not in admin yet. It arrives
-          as a draft that customers cannot see until you name it, review it and
-          switch it on. Rates come from Involve; no other brand is changed.
+          as a draft that customers cannot see until you name it, answer
+          “Partner allows cashback”, review it and switch it on. Rates come from
+          Involve; no other brand is changed.
         </p>
         <Label htmlFor="import-involve-offer-id">Involve offer ID</Label>
         <Input

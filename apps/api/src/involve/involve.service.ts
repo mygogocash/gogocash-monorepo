@@ -68,6 +68,7 @@ import {
 } from 'src/involve-xtra/schemas/involve-shop.schema';
 import { STUCK_RESERVATION_GRACE_MS } from 'src/ops-alert/stuck-mint-reservation-alert.service';
 import { isTrustedInvolveTrackingLink } from 'src/affiliate/tracking-link-authority';
+import type { OfferLookupOptions } from 'src/affiliate/affiliate-provider.interface';
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 import { CASHBACK_ALLOWED_CLAUSE } from 'src/offer/cashback-allowed';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
@@ -2943,6 +2944,7 @@ export class InvolveService implements OnModuleInit {
   /** Live lookup of a single Involve offer (used by admin commission fetch-best). */
   async findOfferByOfferId(
     offerId: number,
+    options: OfferLookupOptions = {},
   ): Promise<Record<string, unknown> | null> {
     if (!Number.isFinite(offerId)) {
       return null;
@@ -2974,6 +2976,10 @@ export class InvolveService implements OnModuleInit {
         'Error findOfferByOfferId:',
         error.response?.data || error.message,
       );
+      // #2881: the catalogue could not be read, so absence is unproven. A
+      // caller that must tell an outage from a delisting gets the error
+      // (`getOfferAll` re-throws a plain Error carrying only the message).
+      if (options.throwOnRequestError) throw error;
       return null;
     }
   }
@@ -3206,7 +3212,8 @@ export class InvolveService implements OnModuleInit {
    *
    * The insert writes the same fields as the monthly sync's
    * `buildManagedAffiliateSyncUpdate`, so the draft is born `pending_review` +
-   * `disabled` and still needs a name, review and the Active switch before
+   * `disabled` with `cashback_allowed: null` (#3112), and still needs a name,
+   * a "Partner allows cashback" answer, review and the Active switch before
    * customers see it. It sets no rates or caps of its own: commissions are the
    * partner feed's values. Every field rides in `$setOnInsert`, so a row that
    * appears between the lookup and the write is matched and left untouched.

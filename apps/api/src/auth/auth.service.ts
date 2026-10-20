@@ -111,6 +111,55 @@ function verifiedPhoneOf(user: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
+/**
+ * #3664 — how recent the password sign-in must be before it earns an
+ * email-change proof. Same window as the code to the current phone; a code to
+ * the current email is bounded by its five-minute temp token instead.
+ */
+export const CURRENT_PASSWORD_SIGN_IN_MAX_AGE_MS = 5 * 60_000;
+
+/**
+ * #3664 — the one refusal for an email change without a usable proof: missing,
+ * wrong, expired, already spent, issued to another member, or issued for an
+ * address the account no longer holds all read the same.
+ *
+ * 400, not 401/403, for the reason {@link currentPhoneProofRequired} gives:
+ * app builds read 401/403 on these routes as "your session expired".
+ */
+function currentEmailProofRequired(): BadRequestException {
+  return new BadRequestException({
+    code: 'CURRENT_EMAIL_PROOF_REQUIRED',
+    message:
+      'To change your email, first confirm it is you with your password or a code sent to your current email, then try again.',
+  });
+}
+
+/**
+ * The account's verified email, lowercased, or '' when it has none (no email,
+ * the legacy `'undefined'` string, or an address never proven).
+ */
+function verifiedEmailOf(user: unknown): string {
+  const row = user as { email?: unknown; email_verified?: unknown } | null;
+  if (row?.email_verified !== true || typeof row.email !== 'string') return '';
+  const email = row.email.trim().toLowerCase();
+  return email && email !== 'undefined' ? email : '';
+}
+
+/**
+ * Whether email-password sign-in reaches this account today: a password login
+ * linked from Profile (`id_password`), or an account registered with one
+ * (`id_firebase` is then that password login).
+ */
+function hasPasswordLogin(user: unknown): boolean {
+  const row = user as { id_password?: unknown; provider?: unknown } | null;
+  const linked =
+    typeof row?.id_password === 'string' && row.id_password.trim() !== '';
+  const registered =
+    typeof row?.provider === 'string' &&
+    row.provider.trim().toLowerCase() === 'password';
+  return linked || registered;
+}
+
 /** `sessions_revoked_at` as a Date, or undefined when unset or unreadable. */
 function sessionsRevokedAtOf(user: unknown): Date | undefined {
   const value = (user as { sessions_revoked_at?: unknown } | null)
@@ -1404,6 +1453,354 @@ export class AuthService {
       );
     }
     return { uid: passwordUid, user: userUpdate };
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // Change email (#3664), the owner-approved three steps:
+  //   1. confirm it is you: the account's password, or a code to the CURRENT
+  //      email ({@link provePasswordForEmailChange} /
+  //      {@link proveCurrentEmail}, each returning a single-use proof);
+  //   2. type the new email;
+  //   3. a code to the NEW email, then {@link changeEmail} swaps the address
+  //      on the same user id, and email sign-in moves to it with the same
+  //      password.
+  // The proofs live in the shared store from #3665 under `email_change`.
+  // ─────────────────────────────────────────────────────────────────────────
+
+  /**
+   * #3664 step 1, with a code to the current email. `tempToken` is what
+   * POST /auth/email/verify-otp returned for that code (five minutes). The
+   * backend session says who you are; the temp token proves the inbox.
+   * Nothing is written to the account, and no session is minted.
+   */
+  async proveCurrentEmail(tempToken: string, userId: string, now = new Date()) {
+    const freshCodeRequired = () =>
+      new BadRequestException({
+        code: 'FRESH_EMAIL_CODE_REQUIRED',
+        message: 'Request a new code to your current email and try again.',
+      });
+
+    let otp: { email: string; issuedAt?: number };
+    try {
+      otp = await this.verifyTempToken(tempToken);
+    } catch {
+      throw freshCodeRequired();
+    }
+
+    const user = await this.requireLinkableUser(userId);
+    // SEC-7: a code checked before sign out everywhere proves nothing now.
+    if (
+      firebaseLoginPredatesRevocation(
+        otp.issuedAt,
+        (user as { sessions_revoked_at?: unknown }).sessions_revoked_at,
+      )
+    ) {
+      throw freshCodeRequired();
+    }
+
+    const currentEmail = this.requireCurrentEmail(user);
+    const provenEmail =
+      typeof otp.email === 'string' ? otp.email.trim().toLowerCase() : '';
+    if (provenEmail !== currentEmail) {
+      throw new BadRequestException({
+        code: 'CURRENT_EMAIL_MISMATCH',
+        message: 'Use the code sent to the email already on this account.',
+      });
+    }
+
+    return this.issueEmailChangeProof(user, 'email_code', currentEmail, now);
+  }
+
+  /**
+   * #3664 step 1, with the account's password. `firebaseIdToken` is a Firebase
+   * password sign-in the client made moments ago. It must be one of this
+   * account's own password logins, made in the last five minutes and after the
+   * last sign out everywhere.
+   */
+  async provePasswordForEmailChange(
+    firebaseIdToken: string,
+    userId: string,
+    now = new Date(),
+  ) {
+    const freshSignInRequired = () =>
+      new BadRequestException({
+        code: 'FRESH_PASSWORD_SIGN_IN_REQUIRED',
+        message: 'Enter your password again and try again.',
+      });
+
+    let decoded: Awaited<
+      ReturnType<ReturnType<typeof getAdminAuth>['verifyIdToken']>
+    >;
+    try {
+      decoded = await verifyFirebaseIdToken(firebaseIdToken);
+    } catch (error: unknown) {
+      this.logger.warn(
+        `Email-change password token failed: ${error instanceof Error ? error.name : 'unknown error'}`,
+      );
+      throw freshSignInRequired();
+    }
+
+    const authTimeMs =
+      typeof decoded.auth_time === 'number' &&
+      Number.isFinite(decoded.auth_time)
+        ? decoded.auth_time * 1000
+        : Number.NaN;
+    if (
+      decoded.firebase?.sign_in_provider !== 'password' ||
+      typeof decoded.uid !== 'string' ||
+      !decoded.uid ||
+      !Number.isFinite(authTimeMs) ||
+      now.getTime() - authTimeMs > CURRENT_PASSWORD_SIGN_IN_MAX_AGE_MS
+    ) {
+      throw freshSignInRequired();
+    }
+
+    const user = await this.requireLinkableUser(userId);
+    if (
+      firebaseLoginPredatesRevocation(
+        decoded.auth_time,
+        (user as { sessions_revoked_at?: unknown }).sessions_revoked_at,
+      )
+    ) {
+      throw freshSignInRequired();
+    }
+
+    const currentEmail = this.requireCurrentEmail(user);
+    // The account's own password login: linked from Profile, or the one it
+    // registered with. A password for some other Firebase login proves nothing
+    // about this account.
+    const ownLogins = [user.id_password, user.id_firebase]
+      .filter((uid): uid is string => typeof uid === 'string')
+      .map((uid) => uid.trim())
+      .filter(Boolean);
+    if (!ownLogins.includes(decoded.uid)) {
+      throw new BadRequestException({
+        code: 'CURRENT_PASSWORD_MISMATCH',
+        message: 'Use the password for this account.',
+      });
+    }
+
+    return this.issueEmailChangeProof(user, 'password', currentEmail, now);
+  }
+
+  /**
+   * #3664 step 3: put the NEW email on the same account.
+   *
+   * - `tempToken` proves the new inbox (POST /auth/email/verify-otp).
+   * - `reauthProof` is the step-1 proof; it is spent here, once.
+   * - `firebaseIdToken` is a Firebase password login for the new address. It
+   *   is required when email-password sign-in reaches this account today, so
+   *   that sign-in moves to the new address; optional otherwise (it then adds
+   *   one, as linking an email does).
+   *
+   * Refusals are 400 with a `code`, except an address or password login held
+   * by another account (409). The proof is spent only after those checks, so a
+   * refused address does not burn it. Never logs the proof, a token or an
+   * email.
+   */
+  async changeEmail(input: {
+    userId: string;
+    tempToken: string;
+    reauthProof?: string;
+    firebaseIdToken?: string;
+  }) {
+    const newEmailCodeRequired = () =>
+      new BadRequestException({
+        code: 'NEW_EMAIL_CODE_REQUIRED',
+        message: 'Verify the new email with a new code and try again.',
+      });
+    const newEmailPasswordRequired = () =>
+      new BadRequestException({
+        code: 'NEW_EMAIL_PASSWORD_REQUIRED',
+        message:
+          'Set your password for the new email you just verified, then try again.',
+      });
+    const alreadyLinked = () =>
+      new ConflictException({
+        code: 'EMAIL_ALREADY_LINKED',
+        message:
+          'This email is already linked to another account. Sign in with that account or use a different email.',
+      });
+
+    let otp: { email: string };
+    try {
+      otp = await this.verifyTempToken(input.tempToken);
+    } catch {
+      throw newEmailCodeRequired();
+    }
+    const newEmail =
+      typeof otp.email === 'string' ? otp.email.trim().toLowerCase() : '';
+    if (!newEmail) throw newEmailCodeRequired();
+
+    const user = await this.requireLinkableUser(input.userId);
+    const currentEmail = this.requireCurrentEmail(user);
+    if (newEmail === currentEmail) {
+      throw new BadRequestException({
+        code: 'EMAIL_UNCHANGED',
+        message: 'This is already the email on your account.',
+      });
+    }
+
+    // The password login for the new address, when there is one.
+    const idToken =
+      typeof input.firebaseIdToken === 'string'
+        ? input.firebaseIdToken.trim()
+        : '';
+    let passwordUid = '';
+    if (idToken) {
+      let decoded: Awaited<
+        ReturnType<ReturnType<typeof getAdminAuth>['verifyIdToken']>
+      >;
+      try {
+        decoded = await verifyFirebaseIdToken(idToken);
+      } catch (error: unknown) {
+        this.logger.warn(
+          `Email-change new password token failed: ${error instanceof Error ? error.name : 'unknown error'}`,
+        );
+        throw newEmailPasswordRequired();
+      }
+      const tokenEmail =
+        typeof decoded.email === 'string'
+          ? decoded.email.trim().toLowerCase()
+          : '';
+      if (
+        decoded.firebase?.sign_in_provider !== 'password' ||
+        typeof decoded.uid !== 'string' ||
+        !decoded.uid ||
+        tokenEmail !== newEmail
+      ) {
+        throw newEmailPasswordRequired();
+      }
+      passwordUid = decoded.uid;
+    } else if (hasPasswordLogin(user)) {
+      throw newEmailPasswordRequired();
+    }
+
+    // SEC-4 / #2804: never attach an address or a login another account holds.
+    // Checked before the proof is spent, and only after the new inbox was
+    // proven, so only the inbox owner learns the address is taken.
+    const emailOwner = await this.userService.findOne({ email: newEmail });
+    if (emailOwner && emailOwner._id.toString() !== user._id.toString()) {
+      throw alreadyLinked();
+    }
+    if (
+      passwordUid &&
+      (await this.userService.firebaseLoginHeldByAnotherAccount(
+        user._id,
+        passwordUid,
+        this.firebaseLoginFieldsToCheck(user, passwordUid, 'id_password'),
+      ))
+    ) {
+      throw alreadyLinked();
+    }
+
+    await this.spendEmailChangeProof(user, currentEmail, input.reauthProof);
+
+    // Compare-and-set on the stored address the proof was issued for.
+    const updated = await this.userService.replaceVerifiedEmail(
+      user._id,
+      user.email,
+      newEmail,
+      passwordUid || undefined,
+    );
+    if (!updated) {
+      this.logger.warn(
+        `Email change refused for user=${user._id.toString()}: the email changed during the request`,
+      );
+      throw currentEmailProofRequired();
+    }
+    return { user: updated };
+  }
+
+  /** The account's verified email, or a 400 NO_CURRENT_EMAIL refusal. */
+  private requireCurrentEmail(user: unknown): string {
+    const currentEmail = verifiedEmailOf(user);
+    if (!currentEmail) {
+      // #3670 — nothing to change and nothing to confirm with. Members with no
+      // verified email add one from Profile (POST /auth/link/email-password)
+      // instead; "prove it's you" for members with no email, phone or password
+      // waits on the founder's sign-off in #3670.
+      throw new BadRequestException({
+        code: 'NO_CURRENT_EMAIL',
+        message:
+          'This account has no verified email to change. Add one from Profile instead.',
+      });
+    }
+    return currentEmail;
+  }
+
+  /** Issue the step-1 proof for an email change; never logs it. */
+  private async issueEmailChangeProof(
+    user: { _id: { toString(): string } },
+    method: 'email_code' | 'password',
+    currentEmail: string,
+    now: Date,
+  ) {
+    const unavailable = () =>
+      new ServiceUnavailableException(
+        "We couldn't confirm it's you right now. Please try again.",
+      );
+    if (!this.reauthProofs) {
+      this.logger.error(
+        'ReauthProofService is not wired; refusing to issue an email-change proof',
+      );
+      throw unavailable();
+    }
+    try {
+      const { proof, expiresAt } = await this.reauthProofs.issue({
+        userId: user._id.toString(),
+        purpose: 'email_change',
+        method,
+        subject: currentEmail,
+        now,
+      });
+      return {
+        reauth_proof: proof,
+        purpose: 'email_change' as const,
+        expires_at: expiresAt.toISOString(),
+      };
+    } catch (error: unknown) {
+      this.logger.error(
+        `Email-change proof could not be stored: ${error instanceof Error ? error.name : 'unknown error'}`,
+      );
+      throw new InternalServerErrorException(
+        "We couldn't confirm it's you right now. Please try again.",
+      );
+    }
+  }
+
+  /**
+   * Spend the step-1 proof before `currentEmail` is replaced. One refusal for
+   * every failure; the proof is never logged.
+   */
+  private async spendEmailChangeProof(
+    user: { _id: { toString(): string } },
+    currentEmail: string,
+    reauthProof: string | undefined,
+  ): Promise<void> {
+    const proof = typeof reauthProof === 'string' ? reauthProof.trim() : '';
+    if (!proof) throw currentEmailProofRequired();
+    if (!this.reauthProofs) {
+      this.logger.error(
+        'ReauthProofService is not wired; refusing an email change',
+      );
+      throw currentEmailProofRequired();
+    }
+    const userId = user._id.toString();
+    const result = await this.reauthProofs.consume({
+      proof,
+      userId,
+      purpose: 'email_change',
+      subject: currentEmail,
+      issuedAfter: sessionsRevokedAtOf(user),
+    });
+    // `=== false`: see spendPhoneChangeProof.
+    if (result.ok === false) {
+      this.logger.warn(
+        `Email change refused for user=${userId}: ${result.reason}`,
+      );
+      throw currentEmailProofRequired();
+    }
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -2708,9 +3105,12 @@ export class AuthService {
 
   /**
    * Verify temporary token (used by /line-login)
-   * Returns the email from the token payload
+   * Returns the email from the token payload, and `issuedAt` (the JWT `iat`,
+   * in seconds) when the token carries one, for the #3664 sign-out check.
    */
-  async verifyTempToken(token: string): Promise<{ email: string }> {
+  async verifyTempToken(
+    token: string,
+  ): Promise<{ email: string; issuedAt?: number }> {
     try {
       const decoded = this.jwtService.verify(token, {
         secret: this.config.get<string>('env.JWT_SECRET'),
@@ -2720,7 +3120,9 @@ export class AuthService {
         throw new Error('Invalid token type');
       }
 
-      return { email: decoded.email };
+      return typeof decoded.iat === 'number' && Number.isFinite(decoded.iat)
+        ? { email: decoded.email, issuedAt: decoded.iat }
+        : { email: decoded.email };
     } catch {
       throw new UnauthorizedException('Invalid or expired temporary token');
     }

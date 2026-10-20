@@ -35,10 +35,12 @@ export function hashReauthSubject(subject: string): string {
  * Issues and spends single-use "it's really you" proofs (#3665).
  *
  * A caller first checks that the member just passed a fresh check on a sign-in
- * method the account already holds (today: a text-message code to the current
- * phone), then calls `issue`. The sensitive change calls `consume` before it
- * writes. Nothing here knows about phones: a later change (email #3664, add
- * phone #3670) adds a purpose and a method and reuses both calls as they are.
+ * method the account already holds (a text-message code to the current phone
+ * for #3665; a code to the current email or the account's password for the
+ * email change in #3664), then calls `issue`. The sensitive change calls
+ * `consume` before it writes. Nothing here knows about phones or emails: a
+ * later change (add phone #3670) adds a purpose and a method and reuses both
+ * calls as they are.
  *
  * A proof is 32 random bytes as unpadded base64url, and only its SHA-256 is
  * written down. Neither the proof nor the subject is ever logged.

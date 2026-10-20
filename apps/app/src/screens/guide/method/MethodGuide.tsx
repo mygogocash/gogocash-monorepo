@@ -88,6 +88,12 @@ const KIND_CARD: Record<
   crypto: { icon: Wallet, title: "Crypto", sub: "Send it to your crypto wallet" },
 };
 
+/**
+ * Owner, 2026-10-20 (canvas "ชื่อบัญชีรับเงิน + ชื่อจริง", B picked): a note under
+ * each account-name box, so the name matches the bank account.
+ */
+const NAME_NOTE = "Please make sure the name matches the name on your bank account.";
+
 const FORM_TITLE: Record<MethodKind, string> = {
   promptpay: "PromptPay",
   bank: "Bank account",
@@ -221,12 +227,14 @@ function MethodForm(props: MethodGuideProps) {
           {/* Owner, 2026-10-14: "ชื่อบัญชี (ภาษาไทย/อังกฤษ)" on both forms; today's page keeps "Account Owner Name". */}
           <MethodField
             label={tc("Account name (Thai)")}
+            note={tc(NAME_NOTE)}
             onChangeText={props.bank.onOwnerTh}
             placeholder={tc("Full Name")}
             value={props.bank.ownerTh}
           />
           <MethodField
             label={tc("Account name (English)")}
+            note={tc(NAME_NOTE)}
             onChangeText={props.bank.onOwnerEn}
             placeholder={tc("English Name")}
             value={props.bank.ownerEn}
@@ -252,12 +260,14 @@ function MethodForm(props: MethodGuideProps) {
           />
           <MethodField
             label={tc("Account name (Thai)")}
+            note={tc(NAME_NOTE)}
             onChangeText={props.promptpay.onOwnerTh}
             placeholder={tc("ภาษาไทย")}
             value={props.promptpay.ownerTh}
           />
           <MethodField
             label={tc("Account name (English)")}
+            note={tc(NAME_NOTE)}
             onChangeText={props.promptpay.onOwnerEn}
             placeholder={tc("English Name")}
             value={props.promptpay.ownerEn}

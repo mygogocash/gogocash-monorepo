@@ -106,6 +106,13 @@ describe("permissionForRoute", () => {
     expect(permissionForRoute("/totally-unknown")).toBeNull();
   });
 
+  // #2835: the Shops page sits under Brands Management in the sidebar with
+  // `brands:view`, so the page route is gated the same way.
+  it("gates the Shops page like the brand pages", () => {
+    expect(permissionForRoute("/shops")).toBe("brands:view");
+    expect(permissionForRoute("/catalog/shops")).toBe("catalog:view");
+  });
+
   it("gates executive, category, discover and gogopass (were open)", () => {
     expect(permissionForRoute("/category")).toBe("brands:view");
     expect(permissionForRoute("/discover")).toBe("brands:view");

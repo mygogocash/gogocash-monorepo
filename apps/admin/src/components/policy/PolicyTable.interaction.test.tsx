@@ -133,7 +133,7 @@ describe("PolicyTable interactions", () => {
   beforeEach(() => {
     resetFixtures();
     apiMock.fetcher.mockImplementation(async (path: string) => {
-      if (path === "/offer/get-category/list") return [{ ...category }];
+      if (path === "/offer/admin/category/list") return [{ ...category }];
       if (path === "/policy/category-list") return policies;
       throw new Error(`Unexpected fetch: ${path}`);
     });

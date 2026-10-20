@@ -1370,6 +1370,57 @@ export class UserService {
   }
 
   /**
+   * #3664 — replaces the verified email on the SAME account (the owner's rule:
+   * a changed email stays on the same user id, never a second account).
+   *
+   * A compare-and-set: the write lands only while the account still holds
+   * `expectedEmail` as its verified email, so two changes racing with two
+   * proofs cannot both win, and a change cannot land on an address the account
+   * no longer has. Returns null when that check fails. `email_1` is UNIQUE
+   * sparse, so the database still arbitrates a race for the NEW address; that
+   * surfaces as the same conflict as {@link claimVerifiedEmail}.
+   *
+   * `passwordUid` is the Firebase password login for the new address. When
+   * given it replaces `id_password`, so email sign-in moves to the new address.
+   */
+  async replaceVerifiedEmail(
+    id: Types.ObjectId | string,
+    expectedEmail: string,
+    newEmail: string,
+    passwordUid?: string,
+  ) {
+    const normalized = newEmail.trim().toLowerCase();
+    if (!normalized || !expectedEmail) {
+      throw new BadRequestException(
+        'Enter an email address before linking it to this account.',
+      );
+    }
+    const passwordId = passwordUid?.trim() ?? '';
+    try {
+      return await this.userModel.findOneAndUpdate(
+        { _id: id, email: expectedEmail, email_verified: true },
+        {
+          $set: {
+            email: normalized,
+            email_verified: true,
+            ...(passwordId ? { id_password: passwordId } : {}),
+          },
+        },
+        { returnDocument: 'after', runValidators: true },
+      );
+    } catch (error) {
+      if ((error as { code?: number })?.code === 11000) {
+        throw new ConflictException({
+          code: 'EMAIL_ALREADY_LINKED',
+          message:
+            'This email is already linked to another account. Sign in with that account or use a different email.',
+        });
+      }
+      throw error;
+    }
+  }
+
+  /**
    * Atomically claims a Firebase-verified canonical phone for one user.
    *
    * `verified_phone_e164` is protected by a sparse unique Mongo index. The

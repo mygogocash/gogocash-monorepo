@@ -311,6 +311,81 @@ export class ProveCurrentPhoneDto {
 }
 
 /**
+ * POST /auth/reauth/email body (#3664, step 1 of changing an email with a code
+ * to the CURRENT email). `temp_token` is what POST /auth/email/verify-otp
+ * returned for that code.
+ */
+export class ProveCurrentEmailDto {
+  @ApiProperty({
+    description:
+      'Email OTP temp token from POST /auth/email/verify-otp for the current email',
+  })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(4096)
+  temp_token: string;
+}
+
+/**
+ * POST /auth/reauth/password body (#3664, step 1 of changing an email with the
+ * account's password). `idToken` is a Firebase password sign-in made moments
+ * ago.
+ */
+export class ProveCurrentPasswordDto {
+  @ApiProperty({
+    description:
+      "Firebase ID token from a fresh sign-in with the account's password",
+  })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(8192)
+  idToken: string;
+}
+
+/**
+ * POST /auth/email/change body (#3664, step 3). The GoGoCash session stays in
+ * `Authorization`.
+ */
+export class ChangeEmailDto {
+  /**
+   * The step-1 proof from POST /auth/reauth/email or /auth/reauth/password.
+   * Optional here so a missing proof gets the same refusal as a wrong one.
+   */
+  @ApiProperty({
+    required: false,
+    description:
+      'Proof from POST /auth/reauth/email or POST /auth/reauth/password',
+  })
+  @IsString()
+  @IsOptional()
+  @MaxLength(128)
+  reauth_proof?: string;
+
+  @ApiProperty({
+    description:
+      'Email OTP temp token from POST /auth/email/verify-otp for the NEW email',
+  })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(4096)
+  temp_token: string;
+
+  /**
+   * A Firebase password login for the new email. Required when the account
+   * signs in with email and password today, so that sign-in moves to the new
+   * address.
+   */
+  @ApiProperty({
+    required: false,
+    description: 'Firebase ID token of a password login for the new email',
+  })
+  @IsString()
+  @IsOptional()
+  @MaxLength(8192)
+  idToken?: string;
+}
+
+/**
  * Attach an email + Firebase password credential to the already-authenticated
  * account. The GoGoCash session stays in `Authorization`; `idToken` is the
  * Firebase password user; `temp_token` is the email OTP proof.
