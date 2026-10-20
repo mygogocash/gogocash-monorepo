@@ -63,9 +63,10 @@ describe("Add/Edit Withdrawal Method — edit is not add", () => {
   it("tabs > given an existing method > then the Bank/PromptPay choice is locked", () => {
     // The type is fixed at creation: a bank method cannot become a PromptPay one, and
     // an editable strip invited a change the save path never supported.
-    expect(source).toMatch(/disabled=\{isEditingMethod\}/);
+    // Since #2758 the lock rides on the shared section tabs' per-item `disabled`.
+    expect(source).toMatch(/disabled: isEditingMethod/);
     // Shown, not hidden — the member still needs to see WHICH type they are editing.
-    expect(source).toContain("tabPillLocked");
+    expect(source).toContain("<CustomerSectionTabs");
   });
 
   it("bottom > given the frame's back row > then the duplicate back button is gone", () => {

@@ -123,3 +123,28 @@ describe("CustomerSectionTabs adopts the Quest tab strip", () => {
     );
   });
 });
+
+describe("every account tab strip goes through CustomerSectionTabs", () => {
+  /*
+   * #2758: the payout method switcher was a hand-rolled copy that predated the founder
+   * call and was never migrated. Pinning the shared component against Quest only helps
+   * the screens that actually render it, so the adopters are enumerated here: a screen
+   * that drops back to its own strip fails this test instead of quietly drifting.
+   */
+  const ADOPTERS = [
+    "src/screens/CustomerWalletScreen.tsx",
+    "src/screens/CustomerReferralScreen.tsx",
+    "src/screens/CustomerMoneyActionScreen.tsx",
+  ] as const;
+
+  for (const screen of ADOPTERS) {
+    it(`${screen} renders the shared strip and owns no tablist of its own`, () => {
+      const code = read(screen)
+        .replace(/\/\/.*$/gm, "")
+        .replace(/\/\*[\s\S]*?\*\//g, "");
+
+      expect(code).toContain("<CustomerSectionTabs");
+      expect(code).not.toContain('accessibilityRole="tablist"');
+    });
+  }
+});

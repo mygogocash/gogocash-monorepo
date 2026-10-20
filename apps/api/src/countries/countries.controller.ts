@@ -6,7 +6,8 @@ import { CountriesService } from './countries.service';
 /**
  * Public country identity list. Unauthenticated so the customer app can
  * send `?country=` for a registered market without folding TW/SG to TH.
- * Reveals no secrets — iso2, name, timezone, locales, rails, fee lane.
+ * Reveals no secrets — iso2, name, timezone, locales, rails, fee lane. The
+ * editor (`updated_by`) stays on `GET /admin/countries`.
  */
 @ApiTags('Countries')
 @Controller('countries')
@@ -15,6 +16,6 @@ export class CountriesController {
 
   @Get()
   list() {
-    return this.countriesService.list();
+    return this.countriesService.listPublic();
   }
 }

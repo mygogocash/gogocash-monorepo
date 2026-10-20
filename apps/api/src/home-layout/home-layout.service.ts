@@ -27,6 +27,16 @@ export type HomeLayoutView = {
   updated_by?: string;
 };
 
+/**
+ * What `GET /home-layout` (no login) may carry. `updated_by` is the admin id
+ * of the last editor and `updated_at` is admin bookkeeping; both stay on the
+ * admin view. The app reads only `modules`.
+ */
+export type PublicHomeLayoutView = Pick<
+  HomeLayoutView,
+  'market' | 'modules' | 'source'
+>;
+
 type StoredLayout = {
   market?: unknown;
   modules?: unknown;
@@ -53,7 +63,7 @@ export class HomeLayoutService {
    * An unrecognised `?market=` resolves to the compiled default, never to
    * the home market's overlay.
    */
-  async getPublicLayout(market?: string): Promise<HomeLayoutView> {
+  async getPublicLayout(market?: string): Promise<PublicHomeLayoutView> {
     const code = knownQueryMarket(market);
     if (!code) {
       return {
@@ -62,7 +72,12 @@ export class HomeLayoutService {
         source: 'compiled',
       };
     }
-    return this.readMarket(code);
+    const view = await this.readMarket(code);
+    return {
+      market: view.market,
+      modules: view.modules,
+      source: view.source,
+    };
   }
 
   async getAdminLayout(market?: string): Promise<HomeLayoutView> {

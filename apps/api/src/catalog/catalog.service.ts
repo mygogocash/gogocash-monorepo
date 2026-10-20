@@ -11,6 +11,7 @@ import { ClientSession, Model, QueryFilter, Types } from 'mongoose';
 
 import { Brand } from '../brand/schemas/brand.schema';
 import { projectBrandPresentation } from '../brand/brand-presentation';
+import { toPublicBrand } from '../brand/public-brand';
 import {
   CreateCatalogBannerDto,
   CreateCatalogProductDto,
@@ -32,6 +33,10 @@ import {
 import { CatalogBanner } from './schemas/catalog-banner.schema';
 import type { CatalogBannerPlacement } from './schemas/catalog-banner.schema';
 import { CatalogProduct } from './schemas/catalog-product.schema';
+import {
+  toPublicCatalogBanner,
+  toPublicCatalogProduct,
+} from './public-catalog';
 import { Offer } from '../offer/schemas/offer.schema';
 import {
   HQ_ACCESS,
@@ -97,12 +102,18 @@ export class CatalogService {
       filter.locale = { $in: ['all', locale] };
     }
 
-    return this.bannerModel
+    const banners = await this.bannerModel
       .find(mongoFilter(filter))
       .sort({ priority: -1, createdAt: -1 })
       .limit(Math.min(query.limit || 10, 50))
       .lean()
       .exec();
+    // Public, no-login route: the stored banner carries `created_by` and
+    // `updated_by` (admin email) and scheduling fields, so only the
+    // allowlist leaves.
+    return banners.map((banner) =>
+      toPublicCatalogBanner(banner as CatalogBanner),
+    );
   }
 
   async listPublishedProducts(query: ListCatalogDto = {}) {
@@ -113,12 +124,16 @@ export class CatalogService {
       filter.title = mongoCaseInsensitiveRegex(query.search);
     }
 
-    return this.productModel
+    const products = await this.productModel
       .find(mongoFilter(filter))
       .sort({ published_at: -1, createdAt: -1 })
       .limit(Math.min(query.limit || 20, 100))
       .lean()
       .exec();
+    // Public, no-login route: same allowlist as the product detail.
+    return products.map((product) =>
+      toPublicCatalogProduct(product as CatalogProduct),
+    );
   }
 
   async getPublishedProduct(slug: string) {
@@ -133,7 +148,9 @@ export class CatalogService {
       .lean()
       .exec();
     if (!product) throw new NotFoundException('Product not found');
-    return product;
+    // Public, no-login route: the stored product carries `created_by` and
+    // `updated_by` (admin email), so only the allowlist leaves.
+    return toPublicCatalogProduct(product as CatalogProduct);
   }
 
   async listPublishedShops(query: ListCatalogDto = {}) {
@@ -152,7 +169,9 @@ export class CatalogService {
       .limit(Math.min(query.limit || 20, 100))
       .lean()
       .exec();
-    return shops.map((shop) => projectBrandPresentation(shop as Brand));
+    // Public, no-login route: the stored Brand carries admin-only fields
+    // (`main_links[].set_by`, audit timestamps), so only the allowlist leaves.
+    return shops.map((shop) => toPublicBrand(shop as Brand));
   }
 
   listAdminBanners(query: ListCatalogDto = {}) {
