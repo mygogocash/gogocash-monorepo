@@ -17,8 +17,10 @@ import { webShopDetailGroceryGalaxy } from "@mobile/design/webDesignParity";
 // per-brand windows (mapper's buildTrackingPeriodSteps) fit the same shape.
 export type ShopDetail = Omit<
   typeof webShopDetailGroceryGalaxy,
-  "brand" | "cashback" | "category" | "id" | "trackingPeriod"
+  "bannerAsset" | "brand" | "cashback" | "category" | "id" | "trackingPeriod"
 > & {
+  /** Design-parity fixture art only; a live shop never carries it (#2840). */
+  bannerAsset?: (typeof webShopDetailGroceryGalaxy)["bannerAsset"];
   /** #465 — single-rate offer ("All product types"); hides the per-type breakdown.
    *  Undefined for the design-parity fixture (a multi-type brand), which keeps it. */
   allProductTypes?: boolean;

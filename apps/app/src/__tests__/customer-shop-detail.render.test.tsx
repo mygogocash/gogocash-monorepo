@@ -424,6 +424,55 @@ describe("CustomerShopDetailScreen (render)", () => {
     expect(screen.queryByText("Grocery Galaxy")).toBeNull();
   });
 
+  // #2840 — a live shop with no name (AccessTrade offer 520 sends no
+  // offer_name at all) used to open the demo shop "Grocery Galaxy" with 26.5%
+  // cashback, and a live shop with no cover showed the demo watch photo.
+  it("#2840 > a live shop with no name shows a neutral name, never the demo shop", () => {
+    merchantResourceState.data = {
+      _id: "6a49f3e6ce2e0da81d6dc520",
+      categories: "Marketplace",
+      commissions: [{ Commission: "3%" }],
+      tracking_link: "https://tracking.example/520",
+    };
+    merchantResourceState.source = "backend";
+
+    renderScreen();
+
+    expect(screen.getAllByText("Unnamed shop").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("3%").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Grocery Galaxy")).toBeNull();
+    expect(screen.queryByText("26.5%")).toBeNull();
+  });
+
+  it("#2840 > a live shop with no cover shows a neutral placeholder, not the demo cover", () => {
+    merchantResourceState.data = {
+      _id: "6a49f3e6ce2e0da81d6dc521",
+      offer_name: "Coverless Merchant",
+      categories: "Marketplace",
+      commissions: [{ Commission: "2%" }],
+      tracking_link: "https://tracking.example/coverless",
+    };
+    merchantResourceState.source = "backend";
+
+    renderScreen();
+
+    expect(screen.getByTestId("shop-detail-hero-placeholder")).toBeTruthy();
+    expect(
+      screen.queryByLabelText("Coverless Merchant promotion banner"),
+    ).toBeNull();
+  });
+
+  it("#2840 > a backend answer that is not a shop shows the empty state, not the demo shop", () => {
+    merchantResourceState.data = { message: "not an offer" };
+    merchantResourceState.source = "backend";
+
+    renderScreen();
+
+    expect(screen.getByText("No merchant details yet")).toBeTruthy();
+    expect(screen.queryByText("Grocery Galaxy")).toBeNull();
+    expect(screen.queryByText("26.5%")).toBeNull();
+  });
+
   it("updates the browser tab title from the resolved merchant without a reload", async () => {
     const homeTitle = "GoGoCash — Earn Cashback on Every Spend";
     document.title = homeTitle;
@@ -1858,8 +1907,12 @@ describe("CustomerShopDetailScreen — Wave B foundations adopted (source signal
     // The status !== "ready" guard delegates to CustomerAccountResourceState (owned
     // centrally), which accepts an opt-in loadingSkeleton prop (Wave A/B3 enhancement).
     // The shop hands it a content-shaped placeholder so the loading state shows a skeleton
-    // instead of the generic spinner.
-    expect(shopSource).toContain('merchantResource.status !== "ready"');
+    // instead of the generic spinner. #2840: the guard is `merchantReady`, which
+    // also routes a backend answer that is not an offer doc to the empty state.
+    expect(shopSource).toMatch(
+      /const merchantReady =\s+merchantResource\.status === "ready" && !liveOfferMissing;/,
+    );
+    expect(shopSource).toContain("if (!merchantReady) {");
     expect(shopSource).toContain("loadingSkeleton=");
   });
 

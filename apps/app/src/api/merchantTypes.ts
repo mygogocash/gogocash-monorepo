@@ -11,7 +11,8 @@ export type MerchantCommission = {
 
 export type MerchantOfferResponse = {
   _id: string;
-  offer_name: string;
+  /** Absent on some live offers (#2840: AccessTrade offer 520 has no name). */
+  offer_name?: string;
   banner?: string;
   categories?: string;
   /** Affiliate-network ids — Shop Now needs both to mint a per-user link. */
@@ -91,9 +92,14 @@ export function isMerchantOfferResponse(
   ) {
     return false;
   }
+  // #2840 — `offer_name` may be missing on a live offer. Requiring it sent the
+  // shop page to the demo shop ("Grocery Galaxy", 26.5%); the mapper gives a
+  // nameless offer a neutral name instead. A present but non-string name is
+  // still not an offer doc.
   const candidate = payload as { _id?: unknown; offer_name?: unknown };
   return (
     typeof candidate._id === "string" &&
-    typeof candidate.offer_name === "string"
+    (candidate.offer_name === undefined ||
+      typeof candidate.offer_name === "string")
   );
 }

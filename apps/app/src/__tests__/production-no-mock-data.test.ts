@@ -3,8 +3,15 @@ import { resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import {
+  mapMerchantOfferToShopDetail,
+  UNNAMED_SHOP_NAME,
+} from "@mobile/api/merchantMapper";
+import { isMerchantOfferResponse } from "@mobile/api/merchantTypes";
 import { isProductionMobileEnv, validateMobileEnv } from "@mobile/config/env";
 import { envDefaults } from "@mobile/config/mobileAppConfig";
+import { webShopDetailGroceryGalaxy } from "@mobile/design/webDesignParity";
+import { translateCopy } from "@mobile/i18n/messages";
 
 /**
  * Contract: a PRODUCTION build must never serve fixture/mock data.
@@ -239,5 +246,76 @@ describe("production must not serve mock data", () => {
         frontendUrl: "https://beta.gogocash.co.evil.test",
       }),
     ).toBe(false);
+  });
+});
+
+// #2840 — the shop page used to fall back to the demo shop "Grocery Galaxy"
+// (26.5% cashback) whenever a live offer had no `offer_name`, and every live
+// shop with no cover kept the demo watch photo. Production has both today:
+// AccessTrade offer 520 (TH) sends no name, and 46 shops have no cover.
+describe("a live shop never shows the demo shop", () => {
+  const namelessOffer = {
+    _id: "6a49f3e6ce2e0da81d6dc520",
+    commissions: [{ Commission: "3%" }],
+    tracking_link: "https://tracking.example/520",
+  };
+
+  it("accepts a live offer with no offer_name instead of falling back to the demo shop", () => {
+    expect(isMerchantOfferResponse(namelessOffer)).toBe(true);
+  });
+
+  it("rejects the demo shop itself and a non-string offer_name", () => {
+    expect(isMerchantOfferResponse(webShopDetailGroceryGalaxy)).toBe(false);
+    expect(isMerchantOfferResponse({ ...namelessOffer, offer_name: 520 })).toBe(
+      false,
+    );
+  });
+
+  it("gives a nameless live offer a neutral name, not the demo shop's name", () => {
+    if (!isMerchantOfferResponse(namelessOffer)) {
+      throw new Error("nameless offer must narrow");
+    }
+    const shop = mapMerchantOfferToShopDetail(
+      namelessOffer,
+      webShopDetailGroceryGalaxy,
+    );
+    expect(shop.brand).toBe(UNNAMED_SHOP_NAME);
+    expect(shop.brand).not.toBe(webShopDetailGroceryGalaxy.brand);
+    expect(shop.logoText).toBe("GO");
+    expect(shop.cashback).toBe("3%");
+    expect(shop.cashback).not.toBe(webShopDetailGroceryGalaxy.cashback);
+    expect(shop.productRates.map((row) => row.name)).not.toContain(
+      webShopDetailGroceryGalaxy.brand,
+    );
+  });
+
+  it("uses the caller's translated neutral name when one is given", () => {
+    if (!isMerchantOfferResponse(namelessOffer)) {
+      throw new Error("nameless offer must narrow");
+    }
+    const shop = mapMerchantOfferToShopDetail(
+      namelessOffer,
+      webShopDetailGroceryGalaxy,
+      { unnamedShopName: "ร้านค้าที่ไม่มีชื่อ" },
+    );
+    expect(shop.brand).toBe("ร้านค้าที่ไม่มีชื่อ");
+  });
+
+  it("never gives a live offer with no cover the demo shop's cover art", () => {
+    const offer = { ...namelessOffer, offer_name: "Coverless" };
+    if (!isMerchantOfferResponse(offer)) {
+      throw new Error("offer must narrow");
+    }
+    const shop = mapMerchantOfferToShopDetail(
+      offer,
+      webShopDetailGroceryGalaxy,
+    );
+    expect(shop.bannerUri).toBeUndefined();
+    expect(shop.bannerAsset).toBeUndefined();
+  });
+
+  it("translates the neutral name for Thai and Vietnamese members", () => {
+    expect(translateCopy(UNNAMED_SHOP_NAME, "th")).toBe("ร้านค้าที่ไม่มีชื่อ");
+    expect(translateCopy(UNNAMED_SHOP_NAME, "vi")).toBe("Cửa hàng chưa có tên");
   });
 });

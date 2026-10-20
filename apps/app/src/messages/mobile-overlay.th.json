@@ -2104,5 +2104,6 @@
   "guideSettingsAllow": "อนุญาต",
   "guideBrandRatesTerms": "อัตราเงินคืนและเงื่อนไข",
   "guideBrandBarStarts": "เริ่มนับเมื่อช้อปผ่านหน้านี้",
-  "guideBrandBarNoRate": "รับเงินคืนเมื่อช้อปร้านนี้"
+  "guideBrandBarNoRate": "รับเงินคืนเมื่อช้อปร้านนี้",
+  "shopDetailUnnamedShop": "ร้านค้าที่ไม่มีชื่อ"
 }

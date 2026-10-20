@@ -440,6 +440,13 @@ function firstImageUri(
   return undefined;
 }
 
+/**
+ * #2840 — the neutral name a live offer gets when it has no name. English
+ * catalog value (mobile-overlay `shopDetailUnnamedShop`); callers that render
+ * it pass the translated text as `unnamedShopName`.
+ */
+export const UNNAMED_SHOP_NAME = "Unnamed shop";
+
 export function mapMerchantOfferToShopDetail<
   TShop extends ShopDetailIdentity & {
     trackingPeriod: readonly TrackingPeriodStep[];
@@ -447,13 +454,18 @@ export function mapMerchantOfferToShopDetail<
 >(
   offer: MerchantOfferResponse,
   fixtureShop: TShop,
-): Omit<TShop, keyof ShopDetailIdentity | "trackingPeriod"> &
+  options: { unnamedShopName?: string } = {},
+): Omit<TShop, keyof ShopDetailIdentity | "trackingPeriod" | "bannerAsset"> &
   ShopDetailIdentity &
-  LiveShopDetailFields {
-  const brand =
-    offer.offer_name_display?.trim() ||
-    offer.offer_name?.trim() ||
-    fixtureShop.brand;
+  LiveShopDetailFields & {
+    /** Never the fixture's demo cover art on a live offer (#2840). */
+    bannerAsset?: undefined;
+  } {
+  // #2840 — never the fixture's name ("Grocery Galaxy"): a nameless live offer
+  // gets a neutral placeholder, and the logo tile falls back to "GO".
+  const liveName =
+    offer.offer_name_display?.trim() || offer.offer_name?.trim() || "";
+  const brand = liveName || options.unnamedShopName || UNNAMED_SHOP_NAME;
   // Never fall back to fixture cashback on a live offer — that leaks Grocery Galaxy
   // rates (e.g. 26.5%) onto merchants whose commission fields are empty.
   // #471 — an active all-product upsize overrides the headline commission.
@@ -517,6 +529,9 @@ export function mapMerchantOfferToShopDetail<
 
   return {
     ...fixtureShop,
+    // #2840 — a live offer with no cover shows a neutral placeholder, never
+    // the fixture's demo cover art.
+    bannerAsset: undefined,
     // The per-type breakdown is redundant when the mapper collapses to a single
     // headline row (i.e. "All product types"); flag it so the screen hides it.
     allProductTypes: !preferProductTypeList,
@@ -537,7 +552,7 @@ export function mapMerchantOfferToShopDetail<
     extraCashback: cashback,
     id: offer._id,
     isPlatform: offer.is_platform === true,
-    logoText: initialsFromBrand(brand),
+    logoText: initialsFromBrand(liveName),
     logoUri: firstImageUri(
       apiBaseUrl,
       BRAND_LOGO_IMAGE_WIDTH,

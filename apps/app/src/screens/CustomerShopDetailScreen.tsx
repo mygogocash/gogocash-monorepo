@@ -77,6 +77,7 @@ import type { ShopCoupon } from "@mobile/api/shopCouponTypes";
 import { listedRateOutcome } from "@mobile/api/compareRank";
 import {
   mapMerchantOfferToShopDetail,
+  UNNAMED_SHOP_NAME,
   type ShopCompetitorRateLabel,
 } from "@mobile/api/merchantMapper";
 import { formatPercentValue } from "@mobile/api/offerCashbackFormat";
@@ -259,14 +260,27 @@ export function CustomerShopDetailScreen({
   });
   // Live merchant identity (name/category/cashback) overlays the fixture's
   // static product copy; fixtures mode rejects the guard and stays unchanged.
-  const shop: ShopDetail = isMerchantOfferResponse(merchantResource.data)
-    ? mapMerchantOfferToShopDetail(merchantResource.data, fixtureShop)
+  const liveOffer = isMerchantOfferResponse(merchantResource.data)
+    ? merchantResource.data
+    : null;
+  // #2840 — a backend answer that is not an offer doc shows the empty state;
+  // it must never fall through to the demo shop ("Grocery Galaxy", 26.5%).
+  const liveOfferMissing =
+    merchantResource.source === "backend" &&
+    merchantResource.status === "ready" &&
+    liveOffer === null;
+  const merchantReady =
+    merchantResource.status === "ready" && !liveOfferMissing;
+  const shop: ShopDetail = liveOffer
+    ? mapMerchantOfferToShopDetail(liveOffer, fixtureShop, {
+        unnamedShopName: tc(UNNAMED_SHOP_NAME),
+      })
     : fixtureShop;
   useEffect(() => {
     if (
       Platform.OS !== "web" ||
       typeof document === "undefined" ||
-      merchantResource.status !== "ready"
+      !merchantReady
     ) {
       return;
     }
@@ -277,7 +291,7 @@ export function CustomerShopDetailScreen({
     return () => {
       document.title = previousTitle;
     };
-  }, [merchantResource.status, shop.brand, shop.cashback]);
+  }, [merchantReady, shop.brand, shop.cashback]);
   // Dynamic "Share & earn {n}%" copy from the live FeeRate.referral_bonus_percent
   // (single source of truth). Falls back to the fixture copy until/if the public
   // read resolves, so the card never flashes a broken or 0% bonus.
@@ -291,15 +305,15 @@ export function CustomerShopDetailScreen({
     CategoryPolicyPayload
   >({
     enabled:
-      Boolean(shop.policyCategoryId) && merchantResource.source === "backend",
+      Boolean(shop.policyCategoryId) &&
+      merchantResource.source === "backend" &&
+      liveOffer !== null,
     fixtureData: null,
     merchantId: shop.policyCategoryId ?? "policy-unset",
     resourceId: "policyCategory",
   });
   const couponResource = useCustomerAccountResource<never[], unknown>({
-    enabled:
-      merchantResource.status === "ready" &&
-      merchantResource.source === "backend",
+    enabled: merchantReady && merchantResource.source === "backend",
     fixtureData: [],
     merchantId: shop.id,
     resourceId: "merchantCoupons",
@@ -954,7 +968,7 @@ export function CustomerShopDetailScreen({
         authReady,
         isAuthed,
         hasSessionIdentity,
-        merchantReady: merchantResource.status === "ready",
+        merchantReady,
       })
     ) {
       return;
@@ -988,7 +1002,7 @@ export function CustomerShopDetailScreen({
     couponResource.status,
     hasSessionIdentity,
     isAuthed,
-    merchantResource.status,
+    merchantReady,
     shop.id,
   ]);
 
@@ -1030,7 +1044,7 @@ export function CustomerShopDetailScreen({
   const compareDemoted =
     compareOutcome === "lose" || compareOutcome === "unknown";
 
-  if (merchantResource.status !== "ready") {
+  if (!merchantReady) {
     return (
       <CustomerAccountResourceState
         emptyBody={tc(
@@ -1040,7 +1054,11 @@ export function CustomerShopDetailScreen({
         loadingSkeleton={
           showShopBodyV2 ? <ShopDetailV2Skeleton /> : <ShopDetailSkeleton />
         }
-        resource={merchantResource}
+        resource={
+          liveOfferMissing
+            ? { ...merchantResource, status: "empty" }
+            : merchantResource
+        }
         resourceLabel="merchant details"
       />
     );
@@ -1392,31 +1410,39 @@ function ShopHero({
   useEffect(() => {
     setBannerFailed(false);
   }, [shop.bannerUri]);
-  const bannerSource =
-    shop.bannerUri && !bannerFailed
-      ? { uri: shop.bannerUri }
-      : shopBannerAssets[shop.bannerAsset];
+  const showBannerPhoto = Boolean(shop.bannerUri) && !bannerFailed;
+  // #2840 — a live shop with no (or a broken) cover keeps the neutral grey
+  // frame; the demo cover art belongs to the design-parity fixture only.
+  const fixtureBanner = shop.bannerAsset
+    ? shopBannerAssets[shop.bannerAsset]
+    : undefined;
 
   return (
     <View style={[styles.heroWrap, isDesktop ? null : styles.heroWrapMobile]}>
       <View style={styles.heroBanner}>
-        {shop.bannerUri && !bannerFailed ? (
+        {showBannerPhoto && shop.bannerUri ? (
           <ExpoImage
             accessibilityLabel={`${shop.brand} promotion banner`}
             cachePolicy="memory-disk"
             contentFit="cover"
             onError={() => setBannerFailed(true)}
             recyclingKey={shop.bannerUri}
-            source={bannerSource}
+            source={{ uri: shop.bannerUri }}
             style={styles.heroImage}
           />
-        ) : (
+        ) : fixtureBanner ? (
           <Image
             accessibilityLabel={`${shop.brand} promotion banner`}
             alt={`${shop.brand} promotion banner`}
             resizeMode="cover"
-            source={shopBannerAssets[shop.bannerAsset]}
+            source={fixtureBanner}
             style={styles.heroImage}
+          />
+        ) : (
+          <View
+            importantForAccessibility="no-hide-descendants"
+            style={styles.heroImage}
+            testID="shop-detail-hero-placeholder"
           />
         )}
         {/* #1090 — no floating back control on the cover. The reference design has

@@ -2104,5 +2104,6 @@
   "guideSettingsAllow": "Allow",
   "guideBrandRatesTerms": "Rates and terms",
   "guideBrandBarStarts": "Starts when you shop from here",
-  "guideBrandBarNoRate": "Earn cashback on this shop"
+  "guideBrandBarNoRate": "Earn cashback on this shop",
+  "shopDetailUnnamedShop": "Unnamed shop"
 }
