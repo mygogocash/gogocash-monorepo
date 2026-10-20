@@ -1,3 +1,4 @@
+import { BadGatewayException } from '@nestjs/common';
 import axios from 'axios';
 import { OptimiseService } from './optimise.service';
 
@@ -169,6 +170,50 @@ describe('OptimiseService', () => {
         .mockRejectedValue(new Error('404') as never);
 
       await expect(service.findOfferByOfferId(9999)).resolves.toBeNull();
+    });
+
+    // #2881 gap 1 — the daily refresh must tell an outage from a delisting.
+    it('given throwOnRequestError and a 404 > then returns null (not listed)', async () => {
+      const { service } = makeService();
+      jest
+        .spyOn(service as never as { httpGet: jest.Mock }, 'httpGet' as never)
+        .mockRejectedValue(
+          new BadGatewayException({
+            code: 'OPTIMISE_UPSTREAM_ERROR',
+            upstreamStatusCode: 404,
+          }) as never,
+        );
+
+      await expect(
+        service.findOfferByOfferId(9999, { throwOnRequestError: true }),
+      ).resolves.toBeNull();
+    });
+
+    it('given throwOnRequestError and a 503 or network error > then throws', async () => {
+      const { service } = makeService();
+      const httpGet = jest.spyOn(
+        service as never as { httpGet: jest.Mock },
+        'httpGet' as never,
+      );
+      httpGet.mockRejectedValueOnce(
+        new BadGatewayException({
+          code: 'OPTIMISE_UPSTREAM_ERROR',
+          upstreamStatusCode: 503,
+        }) as never,
+      );
+      await expect(
+        service.findOfferByOfferId(9999, { throwOnRequestError: true }),
+      ).rejects.toBeInstanceOf(BadGatewayException);
+
+      httpGet.mockRejectedValueOnce(
+        new BadGatewayException({
+          code: 'OPTIMISE_UPSTREAM_ERROR',
+          upstreamStatusCode: 0,
+        }) as never,
+      );
+      await expect(
+        service.findOfferByOfferId(9999, { throwOnRequestError: true }),
+      ).rejects.toBeInstanceOf(BadGatewayException);
     });
   });
 

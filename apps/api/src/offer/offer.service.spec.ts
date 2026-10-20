@@ -945,6 +945,201 @@ describe('OfferService', () => {
         name: { $regex: 'food\\+', $options: 'i' },
       });
     });
+
+    describe('stored category records', () => {
+      const originalPublicBaseUrl = process.env.R2_PUBLIC_BASE_URL;
+      const originalExtraOrigins = process.env.R2_TRUSTED_EXTRA_ORIGINS;
+      const uploadedAt = new Date('2026-01-01T00:00:00Z');
+      const storedAsset = (url: string) => ({
+        provider: 'r2',
+        ownership: 'command-owned',
+        owner_key: 'owner-key',
+        owner_attempt_token: 'attempt-token',
+        url,
+        bucket: 'gogocash-catalog-production',
+        object_key: 'categories/cover.webp',
+        sha256: 'abc123',
+        original_name: 'cover.png',
+        content_type: 'image/webp',
+        uploaded_at: uploadedAt,
+      });
+      // The exact shape production returned on 27 Sep 2026 (#2842), plus the
+      // Mongoose timestamps a newer record carries.
+      const storedCategories = () => [
+        {
+          _id: new Types.ObjectId('6946b2abe1e210338c1d2b35'),
+          name: 'Shopping Platform',
+          name_normalized: 'shopping platform',
+          icon_key: 'shopping',
+          lifecycle_status: 'active',
+          revision: 3,
+          image: 'https://media.gogocash.co/categories/icon.webp',
+          image_asset: storedAsset(
+            'https://media.gogocash.co/categories/icon.webp',
+          ),
+          banner: 'https://media-staging.gogocash.co/categories/cover.webp',
+          banner_asset: storedAsset(
+            'https://media-staging.gogocash.co/categories/cover.webp',
+          ),
+          createdAt: uploadedAt,
+          updatedAt: uploadedAt,
+          __v: 0,
+        },
+        {
+          _id: new Types.ObjectId('6946b2abe1e210338c1d2b36'),
+          name: 'Travel',
+          image: 'https://media-staging.gogocash.co/categories/travel.webp',
+        },
+        { _id: new Types.ObjectId('6946b2abe1e210338c1d2b37'), name: 'Others' },
+      ];
+
+      beforeEach(() => {
+        // Production: the bucket origin is media.gogocash.co, no extras.
+        delete process.env.R2_PUBLIC_BASE_URL;
+        delete process.env.R2_TRUSTED_EXTRA_ORIGINS;
+      });
+
+      afterEach(() => {
+        if (originalPublicBaseUrl === undefined) {
+          delete process.env.R2_PUBLIC_BASE_URL;
+        } else {
+          process.env.R2_PUBLIC_BASE_URL = originalPublicBaseUrl;
+        }
+        if (originalExtraOrigins === undefined) {
+          delete process.env.R2_TRUSTED_EXTRA_ORIGINS;
+        } else {
+          process.env.R2_TRUSTED_EXTRA_ORIGINS = originalExtraOrigins;
+        }
+      });
+
+      it('getCategoryList > given stored records > then returns only the allowlisted public fields', async () => {
+        categoryModel.find.mockReturnValueOnce(makeQuery(storedCategories()));
+
+        const result = await service.getCategoryList('');
+
+        expect(result).toEqual([
+          {
+            _id: '6946b2abe1e210338c1d2b35',
+            name: 'Shopping Platform',
+            icon_key: 'shopping',
+            image: 'https://media.gogocash.co/categories/icon.webp',
+          },
+          { _id: '6946b2abe1e210338c1d2b36', name: 'Travel' },
+          { _id: '6946b2abe1e210338c1d2b37', name: 'Others' },
+        ]);
+        const body = JSON.stringify(result);
+        for (const field of [
+          'banner',
+          'banner_asset',
+          'image_asset',
+          'name_normalized',
+          'lifecycle_status',
+          'revision',
+          'createdAt',
+          'updatedAt',
+          '__v',
+          'owner_key',
+          'owner_attempt_token',
+          'bucket',
+          'object_key',
+          'sha256',
+          'original_name',
+          'provider',
+          'ownership',
+        ]) {
+          expect(body).not.toContain(`"${field}"`);
+        }
+        expect(body).not.toContain('media-staging.gogocash.co');
+      });
+
+      it('getCategoryList > given the staging API (bucket origin is media-staging) > then its own images still show', async () => {
+        process.env.R2_PUBLIC_BASE_URL = 'https://media-staging.gogocash.co';
+        categoryModel.find.mockReturnValueOnce(makeQuery(storedCategories()));
+
+        const result = await service.getCategoryList('');
+
+        expect(result[1]).toEqual({
+          _id: '6946b2abe1e210338c1d2b36',
+          name: 'Travel',
+          image: 'https://media-staging.gogocash.co/categories/travel.webp',
+        });
+      });
+
+      it('getCategoryList > given an unknown icon_key or a non-string name > then neither is echoed', async () => {
+        categoryModel.find.mockReturnValueOnce(
+          makeQuery([
+            {
+              _id: new Types.ObjectId('6946b2abe1e210338c1d2b38'),
+              name: 'Finance',
+              icon_key: 'not-a-key',
+            },
+            { _id: new Types.ObjectId('6946b2abe1e210338c1d2b39'), name: 42 },
+          ]),
+        );
+
+        const result = await service.getCategoryList('');
+
+        expect(result).toEqual([
+          { _id: '6946b2abe1e210338c1d2b38', name: 'Finance' },
+        ]);
+      });
+
+      it('getAdminCategoryList > given stored records > then keeps the admin shape but strips storage material', async () => {
+        categoryModel.find.mockReturnValueOnce(makeQuery(storedCategories()));
+
+        const result = await service.getAdminCategoryList('');
+
+        expect(result[0]).toMatchObject({
+          name: 'Shopping Platform',
+          name_normalized: 'shopping platform',
+          icon_key: 'shopping',
+          lifecycle_status: 'active',
+          revision: 3,
+          image: 'https://media.gogocash.co/categories/icon.webp',
+          // Admin sees the stored staging cover so the owner can replace it.
+          banner: 'https://media-staging.gogocash.co/categories/cover.webp',
+          createdAt: uploadedAt,
+          updatedAt: uploadedAt,
+        });
+        expect(result[0].image_asset).toEqual({
+          url: 'https://media.gogocash.co/categories/icon.webp',
+          content_type: 'image/webp',
+          uploaded_at: uploadedAt,
+        });
+        expect(result[0].banner_asset).toEqual({
+          url: 'https://media-staging.gogocash.co/categories/cover.webp',
+          content_type: 'image/webp',
+          uploaded_at: uploadedAt,
+        });
+        expect(result[2].image_asset).toBeUndefined();
+        expect(result[2].banner_asset).toBeUndefined();
+        const body = JSON.stringify(result);
+        for (const field of [
+          'owner_key',
+          'owner_attempt_token',
+          'bucket',
+          'object_key',
+          'sha256',
+          'original_name',
+          'provider',
+          'ownership',
+        ]) {
+          expect(body).not.toContain(`"${field}"`);
+        }
+      });
+
+      it('getAdminCategoryList > given regex metacharacters > then uses the same active, escaped filter', async () => {
+        await service.getAdminCategoryList('food+');
+
+        expect(categoryModel.find.mock.calls[0][0]).toEqual({
+          $or: [
+            { lifecycle_status: 'active' },
+            { lifecycle_status: { $exists: false } },
+          ],
+          name: { $regex: 'food\\+', $options: 'i' },
+        });
+      });
+    });
   });
 
   describe('getCoupon', () => {

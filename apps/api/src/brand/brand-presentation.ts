@@ -43,7 +43,12 @@ function trustedMediaOrigins(
   return origins;
 }
 
-function trustedMediaUrl(value: unknown): string | undefined {
+/**
+ * The value when it is an https URL on a trusted GoGo media origin (the
+ * configured bucket origin plus R2_TRUSTED_EXTRA_ORIGINS), else undefined.
+ * In production that drops staging-bucket and third-party URLs.
+ */
+export function trustedMediaUrl(value: unknown): string | undefined {
   if (typeof value !== 'string' || !value.trim()) return undefined;
   try {
     const url = new URL(value.trim());

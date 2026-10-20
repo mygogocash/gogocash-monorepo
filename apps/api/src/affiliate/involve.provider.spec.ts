@@ -153,6 +153,22 @@ describe('InvolveAffiliateProvider', () => {
       });
     });
 
+    it('refreshOffer > given surfaceRequestErrors > then asks the lookup to throw on a request error (#2881)', async () => {
+      involveService.findOfferByOfferId.mockRejectedValue(
+        new Error('Failed to get offers'),
+      );
+
+      await expect(
+        provider.refreshOffer(
+          { offer_id: 1001 },
+          { surfaceRequestErrors: true },
+        ),
+      ).rejects.toThrow('Failed to get offers');
+      expect(involveService.findOfferByOfferId).toHaveBeenCalledWith(1001, {
+        throwOnRequestError: true,
+      });
+    });
+
     it('refreshOffer > given the live lookup returns null > then returns null', async () => {
       involveService.findOfferByOfferId.mockResolvedValue(null);
 

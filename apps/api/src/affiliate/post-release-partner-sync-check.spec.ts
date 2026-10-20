@@ -11,9 +11,7 @@ import { UNSENT_SUBMITTED_FILTER } from 'src/admin/missing-orders/missing-orders
 
 /*
  * #2877: the read-only report the team runs after a release to prove the
- * partner syncs actually ran in production. The #2834 multi-link refresh was
- * lost in the 16 Oct 2026 reset; the report must say so rather than pass or
- * fail it.
+ * partner syncs actually ran in production.
  */
 
 const SINCE = new Date('2026-10-01T00:00:00.000Z');
@@ -29,8 +27,21 @@ const base = {
   since: SINCE,
   claimsUnsentSubmitted: 0,
   catalogueOffers: [],
+  multiLinkOffers: [],
   integrityState: READY,
 };
+
+/** A live link of one grouped brand in Thailand. */
+function brandLink(id: string, overrides: Record<string, unknown> = {}) {
+  return {
+    _id: id,
+    brand_id: 'brand-shopee',
+    source: 'involve',
+    offer_name: `Shopee ${id}`,
+    countries_iso: ['TH'],
+    ...overrides,
+  };
+}
 
 describe('summarisePostReleaseChecks (#2877)', () => {
   it('passes the #2833 claims fix once no Submitted-but-unsent claim is left', () => {
@@ -48,10 +59,85 @@ describe('summarisePostReleaseChecks (#2877)', () => {
     expect(some.detail).toMatch(/migrate:missing-orders-unsent-to-new:dry/);
   });
 
-  it('reports the #2834 multi-link refresh as not on main', () => {
-    expect(summarisePostReleaseChecks(base).multiLink.status).toBe(
-      'NOT_ON_MAIN',
-    );
+  it('reports the #2834 multi-link refresh as not yet run when no grouped brand has two live links', () => {
+    const multiLink = summarisePostReleaseChecks({
+      ...base,
+      multiLinkOffers: [brandLink('a'), brandLink('b', { brand_id: 'other' })],
+    }).multiLink;
+    expect(multiLink).toMatchObject({ status: 'NOT_YET', pairs: 0, links: 0 });
+    expect(multiLink.detail).toMatch(/nothing to refresh/);
+  });
+
+  it('passes the #2834 refresh once every link it owns was refreshed since the release', () => {
+    const multiLink = summarisePostReleaseChecks({
+      ...base,
+      multiLinkOffers: [
+        brandLink('a', {
+          partner_last_sync_state: 'succeeded',
+          partner_last_synced_at: AFTER,
+        }),
+        brandLink('b', {
+          partner_last_sync_state: 'succeeded',
+          partner_last_synced_at: AFTER,
+        }),
+      ],
+    }).multiLink;
+    expect(multiLink).toMatchObject({
+      status: 'PASS',
+      pairs: 1,
+      links: 2,
+      refreshed_since: 2,
+      failed: 0,
+    });
+  });
+
+  it('reports the #2834 refresh as not yet run while its links are older than the release, naming the switch', () => {
+    const multiLink = summarisePostReleaseChecks({
+      ...base,
+      multiLinkOffers: [
+        brandLink('a', {
+          partner_last_sync_state: 'succeeded',
+          partner_last_synced_at: BEFORE,
+        }),
+        brandLink('b'),
+      ],
+    }).multiLink;
+    expect(multiLink).toMatchObject({ status: 'NOT_YET', refreshed_since: 0 });
+    expect(multiLink.detail).toMatch(/MULTI_LINK_RATE_REFRESH_ENABLED=1/);
+  });
+
+  it('fails the #2834 refresh when a link failed since the release, with its codes', () => {
+    const multiLink = summarisePostReleaseChecks({
+      ...base,
+      multiLinkOffers: [
+        brandLink('a', {
+          partner_last_sync_state: 'succeeded',
+          partner_last_synced_at: AFTER,
+        }),
+        brandLink('b', {
+          partner_last_sync_state: 'failed',
+          partner_last_sync_error: 'provider_request_failed',
+          partner_last_synced_at: BEFORE,
+          updatedAt: AFTER,
+        }),
+      ],
+    }).multiLink;
+    expect(multiLink).toMatchObject({
+      status: 'FAIL',
+      failed: 1,
+      errors: { provider_request_failed: 1 },
+    });
+  });
+
+  it('leaves a link that disallows cashback out of the #2834 links, as the job does', () => {
+    const multiLink = summarisePostReleaseChecks({
+      ...base,
+      multiLinkOffers: [
+        brandLink('a'),
+        brandLink('kol-5030', { cashback_allowed: false }),
+      ],
+    }).multiLink;
+    expect(multiLink).toMatchObject({ pairs: 0, links: 0 });
   });
 
   it('checks the monthly catalogue sync per partner, including a partner with no rows', () => {
@@ -146,7 +232,7 @@ describe('summarisePostReleaseChecks (#2877)', () => {
   it('formats every section with a status word', () => {
     const text = formatPostReleaseReport(summarisePostReleaseChecks(base));
     expect(text).toMatch(/Claims one-time fix \(#2833\): PASS/);
-    expect(text).toMatch(/Daily multi-link refresh \(#2834\): NOT_ON_MAIN/);
+    expect(text).toMatch(/Daily multi-link refresh \(#2834\): NOT_YET/);
     expect(text).toMatch(/optimise: NOT_YET/);
     expect(text).toMatch(/#2850 category integrity: PASS/);
   });
@@ -166,6 +252,7 @@ describe('runPostReleaseChecks', () => {
   it('reads the three collections it needs and nothing else', async () => {
     const names: string[] = [];
     const counted: unknown[] = [];
+    const found: unknown[] = [];
     const empty = Object.assign((async function* () {})(), {
       toArray: async () => [],
     });
@@ -173,7 +260,10 @@ describe('runPostReleaseChecks', () => {
       collection: (name) => {
         names.push(name);
         return {
-          find: () => empty,
+          find: (filter) => {
+            found.push(filter);
+            return empty;
+          },
           countDocuments: async (filter) => {
             counted.push(filter);
             return 0;
@@ -190,5 +280,10 @@ describe('runPostReleaseChecks', () => {
     ]);
     // The same filter the one-time fix moves with.
     expect(counted).toEqual([UNSENT_SUBMITTED_FILTER]);
+    // #2834: the daily refresh's candidates, grouped partner links only.
+    expect(found).toContainEqual({
+      source: { $in: ['involve', 'optimise', 'accesstrade'] },
+      brand_id: { $ne: null },
+    });
   });
 });

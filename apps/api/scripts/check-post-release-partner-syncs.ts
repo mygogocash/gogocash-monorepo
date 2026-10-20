@@ -10,8 +10,11 @@
  *      has to move (Submitted, never sent to a partner), with the fix's own
  *      filter. PASS when none is left; NOT_YET while the fix (a human step,
  *      `migrate:missing-orders-unsent-to-new`) has not been applied.
- *   2. Daily 05:00 Bangkok multi-link refresh (#2834). NOT ON MAIN either; no
- *      read is made. Status NOT_ON_MAIN.
+ *   2. Daily 05:00 Bangkok multi-link refresh (#2834). Finds the links the
+ *      job refreshes (grouped brands with two or more live partner links in a
+ *      country, the same rule as the job) and counts how many were refreshed,
+ *      or failed, since the release. The job is off until
+ *      MULTI_LINK_RATE_REFRESH_ENABLED=1 is set on the worker.
  *   3. Monthly catalogue sync (1st of the month, 12:00 server time,
  *      `offer/tasksService.ts`) - per partner (Optimise, AccessTrade): rows,
  *      rows synced since the release, failures and their codes, new rows.
@@ -36,6 +39,11 @@
 import 'dotenv/config';
 
 import { UNSENT_SUBMITTED_FILTER } from '../src/admin/missing-orders/missing-orders.unsent-submitted.migration';
+import {
+  MULTI_LINK_PARTNER_SOURCES,
+  multiLinkBrands,
+  type MultiLinkCandidate,
+} from '../src/affiliate/multi-link-brands';
 import { isCashbackAllowedOffer } from '../src/offer/cashback-allowed';
 import { MISSION_ORDER_COLLECTION } from '../src/offer/schemas/missing-order.schema';
 import {
@@ -81,10 +89,26 @@ export type CatalogueSection = Section & {
   has_lazada_th_520?: boolean;
 };
 
+/** A grouped partner link, with the sync fields the daily refresh writes. */
+export type MultiLinkOfferRow = MultiLinkCandidate & {
+  partner_last_sync_state?: string;
+  partner_last_synced_at?: Date | string | null;
+  partner_last_sync_error?: string | null;
+  updatedAt?: Date | string | null;
+};
+
+export type MultiLinkSection = Section & {
+  pairs: number;
+  links: number;
+  refreshed_since: number;
+  failed: number;
+  errors: Record<string, number>;
+};
+
 export type PostReleaseSummary = {
   since: string;
   claims: Section & { would_move: number };
-  multiLink: Section;
+  multiLink: MultiLinkSection;
   catalogue: CatalogueSection[];
   categoryIntegrity: Section;
 };
@@ -110,7 +134,9 @@ function isLive(offer: SyncOfferRow): boolean {
   );
 }
 
-function countErrors(rows: SyncOfferRow[]): Record<string, number> {
+function countErrors(
+  rows: Array<{ partner_last_sync_error?: string | null }>,
+): Record<string, number> {
   const out: Record<string, number> = {};
   for (const row of rows) {
     const code = String(row.partner_last_sync_error || 'unknown');
@@ -119,10 +145,62 @@ function countErrors(rows: SyncOfferRow[]): Record<string, number> {
   return out;
 }
 
+/**
+ * #2834: the links the daily refresh owns, found with the job's own rule, and
+ * what it wrote on them since the release. A success sets
+ * `partner_last_synced_at`; a failure sets only the state and code, so a
+ * failure is dated by `updatedAt`.
+ */
+export function summariseMultiLinkRefresh(
+  offers: readonly MultiLinkOfferRow[],
+  since: number,
+): MultiLinkSection {
+  const after = (value: unknown) => ms(value) >= since;
+  const pairs = multiLinkBrands(offers);
+  const links = [
+    ...new Map(
+      pairs
+        .flatMap((pair) => pair.offers as MultiLinkOfferRow[])
+        .map((o) => [String(o._id), o]),
+    ).values(),
+  ];
+  const refreshed = links.filter(
+    (o) =>
+      o.partner_last_sync_state === 'succeeded' &&
+      after(o.partner_last_synced_at),
+  );
+  const failedRows = links.filter(
+    (o) => o.partner_last_sync_state === 'failed' && after(o.updatedAt),
+  );
+  const status: CheckStatus = failedRows.length
+    ? 'FAIL'
+    : links.length > 0 && refreshed.length === links.length
+      ? 'PASS'
+      : 'NOT_YET';
+  const detail =
+    links.length === 0
+      ? 'no grouped brand has two live partner links in one country, so the job has nothing to refresh yet'
+      : status === 'FAIL'
+        ? `${failedRows.length} of ${links.length} link(s) failed their refresh since the release`
+        : status === 'PASS'
+          ? `all ${links.length} link(s) refreshed since the release; confirm with the worker log line "Multi-link rate refresh:" (the monthly sync writes the same fields)`
+          : `${refreshed.length} of ${links.length} link(s) refreshed since the release; the job is off until MULTI_LINK_RATE_REFRESH_ENABLED=1 is set on the worker, then runs at 05:00 Bangkok`;
+  return {
+    status,
+    detail,
+    pairs: pairs.length,
+    links: links.length,
+    refreshed_since: refreshed.length,
+    failed: failedRows.length,
+    errors: countErrors(failedRows),
+  };
+}
+
 export function summarisePostReleaseChecks(input: {
   since: Date;
   claimsUnsentSubmitted: number;
   catalogueOffers: SyncOfferRow[];
+  multiLinkOffers: MultiLinkOfferRow[];
   integrityState: {
     status?: unknown;
     migration_version?: unknown;
@@ -144,11 +222,7 @@ export function summarisePostReleaseChecks(input: {
         : `${wouldMove} claim(s) read Submitted but were never sent; run migrate:missing-orders-unsent-to-new:dry, then apply it with --apply --confirm-target`,
   };
 
-  const multiLink: Section = {
-    status: 'NOT_ON_MAIN',
-    detail:
-      'the #2834 daily multi-link refresh is not on main (archive only); nothing to check',
-  };
+  const multiLink = summariseMultiLinkRefresh(input.multiLinkOffers, since);
 
   const catalogue: CatalogueSection[] = MONTHLY_SOURCES.map((source) => {
     const rows = input.catalogueOffers.filter((o) => o.source === source);
@@ -223,7 +297,9 @@ export function formatPostReleaseReport(summary: PostReleaseSummary): string {
     '',
     `Claims one-time fix (#2833): ${summary.claims.status} - ${summary.claims.detail}`,
     '',
-    `Daily multi-link refresh (#2834): ${summary.multiLink.status} - ${summary.multiLink.detail}`,
+    `Daily multi-link refresh (#2834): ${summary.multiLink.status} - ${summary.multiLink.detail}; pairs=${summary.multiLink.pairs}` +
+      ` links=${summary.multiLink.links} refreshed_since=${summary.multiLink.refreshed_since} failed=${summary.multiLink.failed}` +
+      ` errors: ${errors(summary.multiLink.errors)}`,
     '',
     'Monthly catalogue sync (1st of month, 12:00 server time):',
     ...summary.catalogue.map(
@@ -259,12 +335,32 @@ const OFFER_PROJECTION = {
   createdAt: 1,
 } as const;
 
+const MULTI_LINK_PROJECTION = {
+  _id: 1,
+  brand_id: 1,
+  source: 1,
+  offer_id: 1,
+  offer_name: 1,
+  offer_name_display: 1,
+  countries: 1,
+  countries_iso: 1,
+  is_global: 1,
+  disabled: 1,
+  status: 1,
+  partner_availability: 1,
+  cashback_allowed: 1,
+  partner_last_sync_state: 1,
+  partner_last_synced_at: 1,
+  partner_last_sync_error: 1,
+  updatedAt: 1,
+} as const;
+
 export async function runPostReleaseChecks(
   db: ReadOnlyAuditDb,
   options: { since: Date },
 ): Promise<PostReleaseSummary> {
-  const [claimsUnsentSubmitted, catalogueOffers, integrity] = await Promise.all(
-    [
+  const [claimsUnsentSubmitted, catalogueOffers, integrity, multiLinkOffers] =
+    await Promise.all([
       db
         .collection(MISSION_ORDER_COLLECTION)
         .countDocuments({ ...UNSENT_SUBMITTED_FILTER }),
@@ -280,12 +376,24 @@ export async function runPostReleaseChecks(
           { limit: 1 },
         )
         .toArray(),
-    ],
-  );
+      // #2834: the job's own candidates; the live rule is applied in memory
+      // by multiLinkBrands, the same rule the job applies.
+      db
+        .collection('offers')
+        .find(
+          {
+            source: { $in: [...MULTI_LINK_PARTNER_SOURCES] },
+            brand_id: { $ne: null },
+          },
+          MULTI_LINK_PROJECTION,
+        )
+        .toArray(),
+    ]);
   return summarisePostReleaseChecks({
     since: options.since,
     claimsUnsentSubmitted,
     catalogueOffers: catalogueOffers as unknown as SyncOfferRow[],
+    multiLinkOffers: multiLinkOffers as unknown as MultiLinkOfferRow[],
     integrityState: integrity[0] ?? null,
   });
 }
@@ -307,9 +415,9 @@ export function parseSince(values: string[] | undefined): Date {
 const USAGE = `Usage: npm run check:post-release-partner-syncs -- --since=<release ISO time> [--json]
 
 Read-only (#2877). Reports the #2833 claims one-time fix (claims it still has
-to move), the monthly Optimise/AccessTrade catalogue sync and the #2850
-category-integrity latch: status, counts, error codes. The #2834 multi-link
-refresh is not on main; it reports NOT_ON_MAIN.
+to move), the #2834 daily multi-link refresh, the monthly Optimise/AccessTrade
+catalogue sync and the #2850 category-integrity latch: status, counts, error
+codes.
 
 Requires MONGO_URI (use a read-only user). Exit codes: 0 ok, 1 runtime error,
 2 usage/config.`;

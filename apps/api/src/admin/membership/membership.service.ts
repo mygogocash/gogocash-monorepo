@@ -115,6 +115,7 @@ export class MembershipService {
       search?: string;
       tierId?: string;
       status?: string;
+      autoRenew?: 'true' | 'false';
     },
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
@@ -136,6 +137,14 @@ export class MembershipService {
         ['active', 'cancelled', 'expired'] as const,
         'status',
       );
+    }
+
+    // Only RevenueCat rows carry will_renew; an admin-granted membership has
+    // no renewal of its own, so it counts as not auto-renewing.
+    if (query.autoRenew === 'true') {
+      filter.will_renew = true;
+    } else if (query.autoRenew === 'false') {
+      filter.will_renew = { $ne: true };
     }
 
     if (query.tierId) {

@@ -10,16 +10,16 @@ step 1, a separate human step that is never part of the check itself.
 
 ## What is and is not on `main`
 
-`main` was reset on 16 Oct 2026. The #2833 claims fix has been ported back;
-the #2834 multi-link refresh still exists only on the archive branch:
+`main` was reset on 16 Oct 2026. Both the #2833 claims fix and the #2834
+multi-link refresh have been ported back:
 
-| #2877 item                                        | On `main`? | What the check does                                                                    |
-| ------------------------------------------------- | ---------- | -------------------------------------------------------------------------------------- |
-| 1. Claims one-time fix (#2833)                    | Yes        | Counts the claims the fix still has to move. `PASS` at 0, `NOT_YET` while any is left. |
-| 2. Daily 05:00 Bangkok multi-link refresh (#2834) | **No**     | Reports `NOT_ON_MAIN`. No read.                                                        |
-| 3. Monthly Optimise / AccessTrade catalogue sync  | Yes        | `PASS` / `FAIL` / `NOT_YET` with counts and error codes.                               |
-| 4. #2850 category-integrity latch                 | Yes        | `PASS` when the latch reads `ready` at the current migration version.                  |
-| 4. #2844 Max cap back-pay                         | Audit only | The 0 = Off fix is **not on main**. See step 4.                                        |
+| #2877 item                                        | On `main`? | What the check does                                                                                  |
+| ------------------------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------- |
+| 1. Claims one-time fix (#2833)                    | Yes        | Counts the claims the fix still has to move. `PASS` at 0, `NOT_YET` while any is left.               |
+| 2. Daily 05:00 Bangkok multi-link refresh (#2834) | Yes        | `PASS` / `FAIL` / `NOT_YET` for the links the job owns, with counts and error codes. Off by default. |
+| 3. Monthly Optimise / AccessTrade catalogue sync  | Yes        | `PASS` / `FAIL` / `NOT_YET` with counts and error codes.                                             |
+| 4. #2850 category-integrity latch                 | Yes        | `PASS` when the latch reads `ready` at the current migration version.                                |
+| 4. #2844 Max cap back-pay                         | Audit only | The 0 = Off fix is **not on main**. See step 4.                                                      |
 
 ## Before you start
 
@@ -62,9 +62,32 @@ apply output: its `affected` list (each id with its previous status) is the
 rollback set. A second apply finds nothing. Then re-run step 0; the section
 should read `PASS`.
 
-## 2. Daily multi-link refresh (#2834): not on main
+## 2. Daily multi-link refresh (#2834)
 
-Nothing to check. If #2834 is ported later, extend this check with it.
+The job runs at **05:00 Asia/Bangkok** on the worker, and only when both
+`CRON_ENABLED` and `MULTI_LINK_RATE_REFRESH_ENABLED=1` are set there. It is
+**off by default**: turning it on is an owner step, not part of the release.
+
+It refreshes the links of grouped brands (`brand_id`) that have two or more
+live partner links serving one country, the same choices the brand page offers
+for the main link. Loose links and links with `cashback_allowed: false` are
+left out. It writes rates and sync state only: never `partner_availability`,
+`max_cap`, the brand's main links, or anything on conversions.
+
+- **Database**, step 0 section `Daily multi-link refresh`, with `--since` set
+  to just before a 05:00 Bangkok run (22:00 UTC the day before):
+  - `pairs` and `links`: how many brand-country pairs and distinct links the
+    job owns today. `pairs=0` means no grouped brand has two live partner
+    links in a country yet; group brands first (#2875).
+  - `NOT_YET` while the switch is off or the run has not happened.
+  - `FAIL` lists the failure codes (`provider_not_configured`,
+    `provider_no_confirmed_commercial_data`, `provider_request_failed`,
+    `save_failed`).
+- **Worker log** for the same run: one line
+  `Multi-link rate refresh: pairs=... links=... succeeded=... failed=...`.
+  The monthly catalogue sync writes the same sync fields, so this line is the
+  proof that the daily job ran. While the switch is off, the worker logs
+  `Multi-link rate refresh skipped` at 05:00 instead.
 
 ## 3. Monthly catalogue sync, 1st of the month, 12:00 server time
 

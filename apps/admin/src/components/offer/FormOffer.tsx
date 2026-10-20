@@ -1864,7 +1864,7 @@ const FormOffer = ({
   const { data: policyCategories = [], isPending: policyCategoriesPending } =
     useQuery<ResCategoryList[]>({
       queryKey: ["getCategory", "form-offer-policy"],
-      queryFn: () => fetcher("/offer/get-category/list"),
+      queryFn: () => fetcher("/offer/admin/category/list"),
       staleTime: 60_000,
     });
 

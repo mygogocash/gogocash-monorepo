@@ -25,14 +25,14 @@ import { createHash } from 'node:crypto';
 import type { CategoryMediaAsset } from 'src/offer/schemas/category.schema';
 
 import {
+  brandCountries,
   brandPageMedia,
   programmeView,
+  serving,
   type ProgrammeView,
 } from '../brand-pages/brand-page.util';
 import {
-  brandCountries,
   mainsByCountry,
-  serving,
   type PageBrand,
   type PageOffer,
 } from '../brand-pages/brand-pages.service';

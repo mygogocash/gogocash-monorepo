@@ -32,12 +32,14 @@ import {
 import {
   BRAND_PAGE_BRAND_FIELDS,
   BRAND_PAGE_OFFER_FIELDS as OFFER_FIELDS,
+  brandCountries,
   brandPageMedia as pageMedia,
   effectiveMainLinkId,
   isWorldwideLink,
   linkCountries,
   orderProgrammes,
   programmeView,
+  serving,
   type BrandPageMedia,
   type OfferMediaFields,
   type ProgrammeOffer,
@@ -156,30 +158,6 @@ const GLOBAL_TAB = 'GLOBAL';
 const WORLDWIDE_TOKENS = new Set(['GLOBAL', 'INTERNATIONAL']);
 /** Brand-wide main-link pick, made on the page's All tab. */
 const ALL_VIEW = 'ALL';
-/** Same order as the admin's country tabs; other countries follow A–Z. */
-const MARKET_TABS = ['TH', 'SG', 'MY', 'ID', 'PH', 'VN'];
-
-function tabOrder(a: string, b: string): number {
-  const ia = MARKET_TABS.indexOf(a);
-  const ib = MARKET_TABS.indexOf(b);
-  if (ia >= 0 || ib >= 0) return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
-  return a.localeCompare(b);
-}
-
-/** A worldwide link works in every market, so it brings every market tab. */
-export function brandCountries(views: readonly ProgrammeView[]): string[] {
-  const set = new Set(views.flatMap((v) => v.countries));
-  if (views.some((v) => v.is_worldwide)) MARKET_TABS.forEach((c) => set.add(c));
-  return [...set].sort(tabOrder);
-}
-
-export function serving(
-  views: readonly ProgrammeView[],
-  country: string,
-): ProgrammeView[] {
-  return views.filter((v) => v.is_worldwide || v.countries.includes(country));
-}
-
 function normalizeCountry(country: string): string {
   const raw = text(country).toUpperCase();
   if (WORLDWIDE_TOKENS.has(raw)) return GLOBAL_TAB;
