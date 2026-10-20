@@ -266,6 +266,23 @@ describe('Admin Phase-2 RBAC gap closures', () => {
     }
   });
 
+  // #2875: the delete warnings read has the same bar as the delete it warns
+  // about (support + brands:manage).
+  it('brand delete warnings use the same tier and permission as the delete', () => {
+    expect(methodGuards(BrandController, 'deleteWarnings')).toEqual(
+      expect.arrayContaining([AuthAdminGuard, RolesGuard]),
+    );
+    expect(rolesOnMethod(BrandController, 'deleteWarnings')).toEqual(
+      rolesOnMethod(BrandController, 'remove'),
+    );
+    expect(permissionsOnMethod(BrandController, 'deleteWarnings')).toEqual(
+      permissionsOnMethod(BrandController, 'remove'),
+    );
+    expect(permissionsOnMethod(BrandController, 'remove')).toEqual([
+      'brands:manage',
+    ]);
+  });
+
   it('affiliate integration routes preserve their stricter money-path tiers', () => {
     for (const method of [
       'listIntegrationCandidates',

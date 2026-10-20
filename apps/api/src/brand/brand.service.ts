@@ -3196,6 +3196,47 @@ export class BrandService {
   }
 
   /**
+   * What a delete of this brand would cost without blocking it (#2875 slice
+   * B): an applied grouping that moved links out of this brand puts them
+   * back here on Undo, but Undo never puts a link into a deleted brand, so
+   * after a delete that Undo leaves them where they are and the brand cannot
+   * be restored exactly. The admin sees this before confirming the delete.
+   */
+  async deleteWarnings(
+    id: string,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ): Promise<{ warnings: string[] }> {
+    const brandId = requireObjectId(id, 'brand id');
+    await this.assertExistingBrandMutable(id, access);
+    const groupings = (await this.brandGroupingModel
+      .find(
+        { status: 'applied', 'links.before_brand_id': brandId },
+        '_id country brand_after links',
+      )
+      .sort({ applied_at: -1 })
+      .limit(20)
+      .lean()) as unknown as Array<{
+      country?: unknown;
+      brand_after?: { brand_name?: unknown } | null;
+      links?: Array<{ before_brand_id?: unknown }>;
+    }> | null;
+    const warnings = (groupings ?? []).map((grouping) => {
+      const moved = (grouping.links ?? []).filter(
+        (link) => String(link.before_brand_id ?? '') === String(brandId),
+      ).length;
+      const name = grouping.brand_after?.brand_name;
+      const into =
+        typeof name === 'string' && name.trim() ? name.trim() : 'a brand';
+      const country =
+        typeof grouping.country === 'string' && grouping.country
+          ? ` (${grouping.country})`
+          : '';
+      return `Grouping into ${into}${country} moved ${plural(moved, 'link')} out of this brand. If you delete this brand, undoing that grouping leaves ${moved === 1 ? 'that link' : 'those links'} in ${into}, so this brand cannot be put back exactly.`;
+    });
+    return { warnings };
+  }
+
+  /**
    * What a delete of this brand would break (#2875): its linked offers (all
    * of them are switched off) and its grouping records that were not undone.
    * `null` when nothing blocks the delete.

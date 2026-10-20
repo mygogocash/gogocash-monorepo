@@ -18,6 +18,7 @@ import type {
   BrandGroupingInput,
   BrandGroupingPreview,
   BrandGroupingRecord,
+  BrandGroupingSource,
 } from "@/types/brandGrouping";
 import { pathImage } from "@/utils/helper";
 
@@ -38,18 +39,40 @@ function rate(value: number | null): string {
   return value == null ? "no rate" : `${value}%`;
 }
 
+function plural(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** " (1 moved from another brand)" when links left other brands, or "". */
+function movedSuffix(record: BrandGroupingRecord): string {
+  const moved = record.links.filter((l) => l.before_brand_id).length;
+  if (!moved) return "";
+  return ` (${moved} moved from ${moved === 1 ? "another brand" : "other brands"})`;
+}
+
 function groupedSummary(record: BrandGroupingRecord): string {
-  const n = record.links.length;
-  return `${record.brand_name} · ${n} ${n === 1 ? "link" : "links"}`;
+  return `${record.brand_name} · ${plural(record.links.length, "link", "links")}${movedSuffix(record)}`;
+}
+
+function sourceSummary(source: BrandGroupingSource): string {
+  const out = plural(source.moving.length, "link moves", "links move");
+  const left = source.links_left
+    ? plural(source.links_left, "link stays", "links stay")
+    : "no links stay";
+  return `${source.name}: ${out} out, ${left}`;
 }
 
 function undoneSummary(record: BrandGroupingRecord): string {
   const result = record.undo_result;
   if (!result) return "Undone.";
+  // A link that stayed because its old brand was deleted did not move since;
+  // the API's note says why it stayed.
+  const stayed = new Set(result.source_deleted ?? []);
+  const movedSince = result.skipped.filter((id) => !stayed.has(id)).length;
   const parts = [
     `Undone: ${result.reverted.length} ${result.reverted.length === 1 ? "link" : "links"} put back`,
-    ...(result.skipped.length
-      ? [`${result.skipped.length} had moved since and were left alone`]
+    ...(movedSince
+      ? [`${movedSince} had moved since and were left alone`]
       : []),
     ...(result.brand_removed ? ["the new brand was removed"] : []),
     ...(result.media_restored ? ["the old logo and cover are back"] : []),
@@ -61,7 +84,8 @@ function undoneSummary(record: BrandGroupingRecord): string {
  * Group links into one brand per country (#2875): choose links, preview what
  * customers will see (name, logo, cover, main link and rate per country),
  * apply, and undo. Nothing is saved until Apply; Apply sends one request id,
- * so a retry never groups twice.
+ * so a retry never groups twice. A chosen link that is already in another
+ * brand moves; the preview says what that brand loses (slice B).
  */
 export default function BrandGroupingClient() {
   const queryClient = useQueryClient();
@@ -129,6 +153,16 @@ export default function BrandGroupingClient() {
     (row) => row.kind === "programme" && !row.brand_id && row.offer_id,
   );
   const brands = rows.filter((row) => row.brand_id);
+  // Links already in a brand can move into another one (#2875 slice B). The
+  // brand being grouped into is left out: its links are already there.
+  const brandOfLink = new Map<string, string>();
+  const brandLinks = brands.flatMap((row) =>
+    row.programmes.map((programme) => {
+      brandOfLink.set(programme.offer_id, row.brand_id!);
+      return { ...programme, brand_id: row.brand_id!, brand_name: row.name };
+    }),
+  );
+  const movable = brandLinks.filter((link) => link.brand_id !== target);
   // "Group into": this market's brands, then brands from every market that
   // match the search, then the chosen brand (a new search can hide it). "No
   // links here yet" is said only when this market's list is complete, so a
@@ -359,6 +393,43 @@ export default function BrandGroupingClient() {
           )}
         </fieldset>
 
+        {links.isSuccess ? (
+          <fieldset className="mt-4">
+            <legend className="text-head-sm font-medium text-gray-800 dark:text-gray-300">
+              Links already in a brand in {countryLabel(country)}
+            </legend>
+            <p className="text-head-sm-desc mt-1 text-gray-600 dark:text-gray-400">
+              A chosen link moves out of its brand. The preview says what that
+              brand loses before anything is saved.
+            </p>
+            {movable.length === 0 ? (
+              <p className="text-head-sm-desc mt-2 text-gray-600 dark:text-gray-400">
+                No links in another brand match.
+              </p>
+            ) : (
+              <ul className="mt-2 grid gap-2 sm:grid-cols-2">
+                {movable.map((link) => (
+                  <li key={link.offer_id}>
+                    <label className="text-head-sm flex items-center gap-2 text-gray-900 dark:text-white">
+                      <input
+                        type="checkbox"
+                        checked={picked.includes(link.offer_id)}
+                        onChange={() => togglePick(link.offer_id)}
+                      />
+                      <span>
+                        {link.name}
+                        <span className="text-head-sm-desc ml-1 text-gray-600 dark:text-gray-400">
+                          in {link.brand_name} · {link.partner}
+                        </span>
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </fieldset>
+        ) : null}
+
         <div className="mt-4 grid max-w-2xl gap-4 sm:grid-cols-2">
           <div>
             <label
@@ -374,6 +445,10 @@ export default function BrandGroupingClient() {
                 const id = e.target.value;
                 const name = targets.get(id)?.name ?? id;
                 setChosen(id === NEW_BRAND ? null : { _id: id, name });
+                // Its own links are no longer offered, so they are not chosen.
+                setPicked((prev) =>
+                  prev.filter((offerId) => brandOfLink.get(offerId) !== id),
+                );
                 reset();
               }}
             >
@@ -443,7 +518,7 @@ export default function BrandGroupingClient() {
           >
             <span>
               {done.status === "applied"
-                ? `Grouped ${done.links.length} links into ${done.brand_name}.`
+                ? `Grouped ${done.links.length} links into ${done.brand_name}${movedSuffix(done)}.`
                 : undoneSummary(done)}
             </span>
             {done.status === "applied" ? (
@@ -530,6 +605,7 @@ function PreviewCard({
 }) {
   const blocked = preview.blockers.length > 0;
   const join = preview.join_brand;
+  const sources = preview.sources ?? [];
   return (
     <section className={CARD_CLASS} aria-labelledby="grouping-preview-title">
       <h4
@@ -595,6 +671,11 @@ function PreviewCard({
                 ? "already in this brand"
                 : `${link.partner} · ${rate(link.highest_rate)}${link.top_brands ? " · in Top Brands" : ""}`}
             </span>
+            {link.move_from ? (
+              <span className="ml-2">
+                <Chip>Move from {link.move_from.brand_name}</Chip>
+              </span>
+            ) : null}
           </li>
         ))}
       </ul>
@@ -611,6 +692,32 @@ function PreviewCard({
           </li>
         ))}
       </ul>
+
+      {sources.length ? (
+        <>
+          <h5 className="text-head-sm mt-4 font-medium text-gray-800 dark:text-gray-300">
+            What the brands they leave lose
+          </h5>
+          <ul className="text-head-sm mt-1 space-y-2 text-gray-900 dark:text-white">
+            {sources.map((source) => (
+              <li key={source.brand_id}>
+                <p>{sourceSummary(source)}</p>
+                {source.consequences.length ? (
+                  <ul className="text-head-sm-desc mt-1 list-disc space-y-1 pl-5 text-gray-800 dark:text-gray-300">
+                    {source.consequences.map((c) => (
+                      <li key={c}>{c}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-head-sm-desc mt-1 text-gray-600 dark:text-gray-400">
+                    Its main links do not change.
+                  </p>
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
 
       <MediaPicker
         kind="logo"

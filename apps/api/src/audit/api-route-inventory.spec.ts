@@ -589,6 +589,11 @@ describe('API route inventory', () => {
     //   /admin/brand-grouping/preview and POST /admin/brand-grouping/{id}/undo
     //   (+3 paths, +4 total, +4 role_gated). All `superadmin`, no catalog
     //   permission.
+    // 2026-10-20: #2875 port (archive 16a0ff0e5) adds GET
+    //   /brand/{id}/delete-warnings (+1 path, +1 total, +1 role_gated),
+    //   `support` with brands:manage like DELETE /brand/{id}. Read only: it
+    //   warns that a brand emptied by a grouping move can no longer be
+    //   restored exactly by that grouping's Undo.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -603,12 +608,14 @@ describe('API route inventory', () => {
       // POST /auth/reauth/phone, described above.
       // +1 controller / +3 paths / +4 total / +4 role_gated 2026-10-20 (#2875
       // port): BrandGroupingController, described above.
-      total: 606,
+      // +1 path / +1 total / +1 role_gated 2026-10-20 (#2875 port): GET
+      // /brand/{id}/delete-warnings, described above.
+      total: 607,
       controllers: 97,
-      paths: 522,
+      paths: 523,
       public: 100,
       authenticated: 142,
-      role_gated: 357,
+      role_gated: 358,
       partner_scoped: 1,
       internal: 6,
     });

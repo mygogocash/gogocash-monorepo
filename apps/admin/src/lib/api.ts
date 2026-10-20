@@ -2142,6 +2142,20 @@ class ApiClient {
     );
   }
 
+  /**
+   * What deleting this brand would cost without blocking it (#2875): e.g.
+   * an applied grouping that moved links out of it can no longer put them
+   * back. Shown before the delete is confirmed.
+   */
+  async getBrandDeleteWarnings(
+    brandId: string,
+  ): Promise<{ warnings: string[] }> {
+    return this.request<{ warnings: string[] }>(
+      `/brand/${encodeURIComponent(brandId)}/delete-warnings`,
+      { method: "GET" },
+    );
+  }
+
   async listBrandGroupings(
     country: string,
   ): Promise<{ data: BrandGroupingRecord[] }> {

@@ -13,6 +13,12 @@
  * logo and cover). It never touches a link's countries, rates, Max cap or
  * tracking, and never goes through brand routes: a route write flips
  * `route_mode` and rewrites offer countries.
+ *
+ * A chosen link that already belongs to another brand moves (slice B): the
+ * preview says "Move from <brand>" and what that brand loses (which link
+ * becomes its main link per country, a country it no longer covers, or that
+ * it is left with no links). The brand it leaves is never written or
+ * deleted, so Undo puts it back exactly by moving the link back.
  */
 import { createHash } from 'node:crypto';
 
@@ -66,8 +72,12 @@ export type GroupingPlanInput = {
   /** Chosen ids with no link behind them. */
   missingIds: string[];
   target: GroupingTarget;
-  /** Names of the brands the chosen links belong to today. */
+  /** The brands the chosen links belong to today (name and main links). */
   currentBrands: Map<string, GroupingBrand>;
+  /** Every link of each of those brands, to say what a move leaves behind. */
+  currentMembers?: Map<string, GroupingOffer[]>;
+  /** Chosen links a brand route of their current brand points at. */
+  routedLinkIds?: ReadonlySet<string>;
   logoOfferId?: string;
   coverOfferId?: string;
 };
@@ -85,6 +95,8 @@ export type GroupingLinkPreview = {
   top_brands: boolean;
   /** Already in the target brand: nothing changes for this link. */
   already_in_brand: boolean;
+  /** The link moves out of this brand into the target (slice B). */
+  move_from: { brand_id: string; brand_name: string } | null;
   before: ShownCard & { brand_id: string | null; brand_name: string | null };
   after: ShownCard;
 };
@@ -101,6 +113,34 @@ export type GroupingMainLinkPreview = {
 };
 
 export type MediaChoice = { offer_id: string; name: string; url: string };
+
+type LinkRef = { offer_id: string; name: string };
+
+/** A country of a brand that links leave, where its main link changes. */
+export type SourceMainLinkChange = {
+  country: string;
+  before: LinkRef | null;
+  after: LinkRef | null;
+  /** The brand has no link in this country once the links leave. */
+  country_left: boolean;
+};
+
+/** What a brand that chosen links move out of looks like afterwards. */
+export type SourceBrandPreview = {
+  brand_id: string;
+  name: string;
+  moving: LinkRef[];
+  links_left: number;
+  /** No links left; the brand is kept (grouping never deletes a brand). */
+  becomes_empty: boolean;
+  markets: { before: string[]; after: string[] };
+  /** Only the countries whose main link changes. */
+  main_links: SourceMainLinkChange[];
+  /** The same, said in words for the preview. */
+  consequences: string[];
+};
+
+export type GroupingMove = { offer_id: string; from_brand_id: string };
 
 export type BrandMediaChange = {
   logo?: { url: string; asset?: CategoryMediaAsset };
@@ -129,6 +169,8 @@ export type BrandGroupingPreview = {
   warnings: string[];
   /** Apply is refused while any is present. */
   blockers: string[];
+  /** Brands the chosen links move out of, and what each loses. */
+  sources: SourceBrandPreview[];
   /**
    * The new name is already a brand's: the admin can join that brand
    * instead, in any market, even one where it has no links yet.
@@ -142,6 +184,8 @@ export type BrandGroupingPreview = {
   /** Exactly what apply writes. */
   changes: {
     link_offer_ids: string[];
+    /** The links in `link_offer_ids` that leave another brand. */
+    moves: GroupingMove[];
     brand_media: BrandMediaChange;
   };
 };
@@ -192,6 +236,119 @@ function assetFor(
   return asset && text(asset.url) === url ? asset : undefined;
 }
 
+/** A link's brand_id can outlive its brand (a brand removed by hand). */
+const MISSING_BRAND = 'a brand that no longer exists';
+
+function sourceName(brand: GroupingBrand | undefined): string {
+  if (!brand) return MISSING_BRAND;
+  return text(brand.brand_name) || 'another brand';
+}
+
+function linkRef(views: readonly ProgrammeView[], id: string): LinkRef {
+  return {
+    offer_id: id,
+    name: views.find((v) => v.offer_id === id)?.name ?? id,
+  };
+}
+
+/**
+ * For each brand the chosen links leave: its links, countries and main link
+ * per country before and after, and what changes said in words. The main
+ * link is worked out exactly as the brand page does (its saved pick while
+ * that link is live and still in the brand, else its only live link).
+ */
+function sourcePreviews(
+  input: GroupingPlanInput,
+  moves: readonly GroupingMove[],
+  chosen: ReadonlyMap<string, ProgrammeView>,
+): SourceBrandPreview[] {
+  const bySource = new Map<string, string[]>();
+  for (const move of moves) {
+    bySource.set(move.from_brand_id, [
+      ...(bySource.get(move.from_brand_id) ?? []),
+      move.offer_id,
+    ]);
+  }
+  return [...bySource].map(([brandId, movingIds]) => {
+    const brand = input.currentBrands.get(brandId);
+    const name = sourceName(brand);
+    const members = input.currentMembers?.get(brandId) ?? [];
+    const leaving = new Set(movingIds);
+    const before = members.map((o) => programmeView(o));
+    const after = before.filter((v) => !leaving.has(v.offer_id));
+    const marketsBefore = brandCountries(before);
+    const marketsAfter = brandCountries(after);
+    const becomesEmpty = after.length === 0;
+    const shape = {
+      brand_id: brandId,
+      name,
+      moving: movingIds.map((id) => ({
+        offer_id: id,
+        name: chosen.get(id)?.name ?? id,
+      })),
+      links_left: after.length,
+      becomes_empty: becomesEmpty,
+      markets: { before: marketsBefore, after: marketsAfter },
+    };
+    if (!brand) {
+      // Nothing to lose: no brand page, main link or route reads it.
+      return {
+        ...shape,
+        main_links: [],
+        consequences: ['That brand no longer exists, so nothing else changes.'],
+      };
+    }
+
+    const mainsBefore = mainsByCountry(brand, before, marketsBefore);
+    const mainsAfter = mainsByCountry(brand, after, marketsAfter);
+    const mainLinks: SourceMainLinkChange[] = [];
+    const consequences: string[] = [];
+    for (const country of marketsBefore) {
+      const left = !marketsAfter.includes(country);
+      const was = mainsBefore.get(country) ?? null;
+      const now = left ? null : (mainsAfter.get(country) ?? null);
+      if (!left && was === now) continue;
+      mainLinks.push({
+        country,
+        before: was ? linkRef(before, was) : null,
+        after: now ? linkRef(after, now) : null,
+        country_left: left,
+      });
+      if (becomesEmpty) continue;
+      if (left) {
+        consequences.push(`${name} will have no link in ${country} any more.`);
+      } else if (now) {
+        consequences.push(
+          `${linkRef(after, now).name} becomes ${name}'s main link in ${country}.`,
+        );
+      } else {
+        const live = serving(after, country).filter((v) => v.state === 'live');
+        consequences.push(
+          live.length > 1
+            ? `${name} loses its main link in ${country}. Pick one on its brand page.`
+            : `${name} will have no live link in ${country}.`,
+        );
+      }
+    }
+    const deleted = brand.disabled === true;
+    if (becomesEmpty) {
+      consequences.push(
+        deleted
+          ? `${name} will have no links left.`
+          : `${name} will have no links left. The brand is kept, not deleted.`,
+      );
+    }
+    if (deleted) {
+      // Undo never puts a link back into a deleted brand: customers would
+      // stop seeing it.
+      consequences.push(
+        `${name} is deleted, so Undo will not put links back into it.`,
+      );
+    }
+    return { ...shape, main_links: mainLinks, consequences };
+  });
+}
+
 export function slugifyBrandName(name: string): string {
   return name
     .trim()
@@ -235,21 +392,27 @@ export function planBrandGrouping(
 
   const views = new Map(offers.map((o) => [idOf(o), programmeView(o)]));
   const toLink: string[] = [];
+  const moves: GroupingMove[] = [];
   for (const offer of offers) {
     const id = idOf(offer);
     const view = views.get(id)!;
     const current = offer.brand_id ? String(offer.brand_id) : null;
     if (current && current === targetId) continue;
-    if (current) {
-      const other = input.currentBrands.get(current);
-      blockers.push(
-        `${view.name} already belongs to ${text(other?.brand_name) || 'another brand'}. Take it out of that brand first.`,
-      );
-      continue;
-    }
     if (!view.is_worldwide && !view.countries.includes(country)) {
       blockers.push(`${view.name} does not work in ${country}.`);
       continue;
+    }
+    if (current) {
+      // A route of its brand sends customers to this link: moving it would
+      // leave that brand routing to another brand's link.
+      if (input.routedLinkIds?.has(id)) {
+        const from = sourceName(input.currentBrands.get(current));
+        blockers.push(
+          `${view.name} is a brand route of ${from}. Remove that route on ${from} first.`,
+        );
+        continue;
+      }
+      moves.push({ offer_id: id, from_brand_id: current });
     }
     toLink.push(id);
   }
@@ -360,6 +523,10 @@ export function planBrandGrouping(
     const current = offer.brand_id ? String(offer.brand_id) : null;
     const currentBrand = current ? input.currentBrands.get(current) : undefined;
     const joins = toLink.includes(id);
+    const moveFrom =
+      current && current !== targetId && joins
+        ? { brand_id: current, brand_name: sourceName(currentBrand) }
+        : null;
     return {
       offer_id: id,
       name: view.name,
@@ -370,6 +537,7 @@ export function planBrandGrouping(
       countries: view.countries,
       top_brands: offer.extra_store === true,
       already_in_brand: Boolean(current && current === targetId),
+      move_from: moveFrom,
       before: {
         ...shownCard(offer, currentBrand),
         brand_id: current,
@@ -429,8 +597,11 @@ export function planBrandGrouping(
     );
   }
 
+  const sources = sourcePreviews(input, moves, views);
+
   const changes = {
     link_offer_ids: blockers.length ? [] : toLink,
+    moves: blockers.length ? [] : moves,
     brand_media: blockers.length ? {} : media,
   };
   const planHash = createHash('sha256')
@@ -441,6 +612,14 @@ export function planBrandGrouping(
         banner: media.banner?.url ?? null,
         shown: [brandShown.logo, brandShown.cover, targetName],
         mains: mainLinks.map((m) => [m.country, m.offer_id, m.customer_rate]),
+        // What the admin approved for the brands the links leave.
+        moves: changes.moves.map((m) => [m.offer_id, m.from_brand_id]),
+        sources: sources.map((s) => [
+          s.brand_id,
+          s.links_left,
+          s.markets.after,
+          s.main_links.map((m) => [m.country, m.after?.offer_id ?? null]),
+        ]),
       }),
     )
     .digest('hex');
@@ -468,6 +647,7 @@ export function planBrandGrouping(
     unchanged: UNCHANGED,
     warnings,
     blockers,
+    sources,
     join_brand: target.kind === 'new' ? target.slugTakenBy : null,
     plan_hash: planHash,
     changes,
