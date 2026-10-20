@@ -10,7 +10,10 @@ import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import { Quest } from 'src/point/schemas/quest.schema';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
-import { resolvePublicOfferLogo } from 'src/offer/offer-logo.util';
+import {
+  resolvePublicOfferLogo,
+  type OfferLogoFields,
+} from 'src/offer/offer-logo.util';
 import { FavoriteOffer } from 'src/offer/schemas/favorite-offer.schema';
 import { Point } from 'src/point/schemas/point.schema';
 import { BANGKOK_TIMEZONE, MS_DAY, dashboardRange } from './dashboard-range';
@@ -487,6 +490,59 @@ function totalsGroup() {
   };
 }
 
+/**
+ * #3677: the brand logo for a Top brands row. Joined after the top eight are
+ * picked, so it costs eight indexed offer reads, not one per conversion.
+ *
+ * The join follows `buildConversionOfferLookupVariables`: a manual activation
+ * carries the catalogue identity that owns the brand's display, so it wins over
+ * the provider identity the row is grouped by. Only the fields
+ * `resolvePublicOfferLogo` reads leave the offers collection.
+ */
+function topOfferLogoLookup() {
+  return {
+    $lookup: {
+      from: 'offers',
+      let: {
+        oid: { $ifNull: ['$latest.catalogOfferId', '$_id.offerId'] },
+        src: { $ifNull: ['$latest.catalogOfferSource', '$_id.networkId'] },
+      },
+      pipeline: [
+        {
+          $match: {
+            $expr: {
+              $and: [
+                { $eq: [{ $ifNull: ['$source', 'involve'] }, '$$src'] },
+                { $eq: ['$offer_id', '$$oid'] },
+              ],
+            },
+          },
+        },
+        { $limit: 1 },
+        {
+          $project: {
+            _id: 0,
+            logo_desktop: 1,
+            logo_mobile: 1,
+            logo_circle: 1,
+            logo: 1,
+            banner: 1,
+            banner_mobile: 1,
+          },
+        },
+      ],
+      as: 'offer',
+    },
+  };
+}
+
+/** The joined offer's public logo, or null when it has none or is missing. */
+function topOfferLogoUrl(joined: unknown): string | null {
+  const offer = Array.isArray(joined) ? joined[0] : undefined;
+  if (offer == null || typeof offer !== 'object') return null;
+  return resolvePublicOfferLogo(offer as OfferLogoFields) || null;
+}
+
 function networkName(networkId: string): string {
   switch (networkId) {
     case 'involve':
@@ -814,6 +870,16 @@ export class DashboardService {
       },
       countrySet,
     );
+    // #3680: members who joined in the period before, for the New members
+    // Up/Down line. Same length and market scope as `periodUserFilter`.
+    const priorPeriodUserFilter = window.prior
+      ? mergeMarketScope(
+          {
+            createdAt: { $gte: window.prior.from, $lte: window.prior.to },
+          },
+          countrySet,
+        )
+      : null;
     const missingCreatedAtFilter = mergeMarketScope(
       {
         $or: [{ createdAt: { $exists: false } }, { createdAt: null }],
@@ -841,6 +907,7 @@ export class DashboardService {
       offerFacetRows,
       favoriteRows,
       pointFacetRows,
+      priorNewUsersInPeriod,
     ] = await Promise.all([
       this.userModel.countDocuments(mergeMarketScope({}, countrySet)),
       this.myCashbackModel.countDocuments({}),
@@ -958,6 +1025,8 @@ export class DashboardService {
             provider_account: 1,
             network_account: 1,
             user_id: 1,
+            catalog_offer_id: 1,
+            catalog_offer_source: 1,
           },
         },
         {
@@ -1029,6 +1098,8 @@ export class DashboardService {
                       output: {
                         offerName: '$offer_name',
                         merchantId: '$merchant_id',
+                        catalogOfferId: '$catalog_offer_id',
+                        catalogOfferSource: '$catalog_offer_source',
                       },
                     },
                   },
@@ -1048,6 +1119,7 @@ export class DashboardService {
                 },
               },
               { $limit: 8 },
+              topOfferLogoLookup(),
             ],
             networkBreakdown: [
               conversionMatch(window.current),
@@ -1504,6 +1576,9 @@ export class DashboardService {
           },
         },
       ]),
+      priorPeriodUserFilter
+        ? this.userModel.countDocuments(priorPeriodUserFilter)
+        : Promise.resolve<number | null>(null),
     ]);
 
     const facets = (conversionRows[0] ?? {}) as RawConversionFacets;
@@ -1711,6 +1786,7 @@ export class DashboardService {
         merchantId: finiteNumber(latest.merchantId),
         networkId: String(id.networkId ?? 'involve'),
         providerAccount: String(id.providerAccount ?? 'default'),
+        logoUrl: topOfferLogoUrl(row.offer),
         conversions: finiteNumber(row.conversions),
         gmv: roundMoney(row.gmv),
         payout: roundMoney(row.payout),
@@ -1944,6 +2020,8 @@ export class DashboardService {
                 conversionTotalSaleAmount: prior.totalSaleAmount,
               },
         newUsersInPeriod,
+        // null for the All range, which has no period before it.
+        priorNewUsersInPeriod,
       },
       withdrawByStatus: buckets,
       withdrawMetrics: {

@@ -804,6 +804,207 @@ describe('DashboardService response contract', () => {
     ]);
   });
 
+  it('top offers > given brands with and without a usable logo > then each row carries the logo link or null', async () => {
+    conversionModel.aggregate.mockResolvedValueOnce([
+      {
+        topOffers: [
+          {
+            _id: {
+              networkId: 'involve',
+              providerAccount: 'default',
+              offerId: 1,
+            },
+            latest: { offerName: 'Square Logo', merchantId: 11 },
+            conversions: 5,
+            gmv: 500,
+            payout: 50,
+            offer: [
+              {
+                logo_desktop: 'https://media.gogocash.co/brands/square.webp',
+                logo: 'https://img.involve.asia/legacy.png',
+              },
+            ],
+          },
+          {
+            _id: {
+              networkId: 'involve',
+              providerAccount: 'default',
+              offerId: 2,
+            },
+            latest: { offerName: 'Legacy Logo', merchantId: 12 },
+            conversions: 4,
+            gmv: 400,
+            payout: 40,
+            offer: [{ logo: 'https://img.involve.asia/legacy-only.png' }],
+          },
+          {
+            _id: {
+              networkId: 'involve',
+              providerAccount: 'default',
+              offerId: 3,
+            },
+            latest: { offerName: 'Banner Only', merchantId: 13 },
+            conversions: 3,
+            gmv: 300,
+            payout: 30,
+            // A logo field holding the banner is cover art, not a logo.
+            offer: [
+              {
+                logo_desktop: 'https://media.gogocash.co/brands/cover.webp',
+                banner: 'https://media.gogocash.co/brands/cover.webp?v=2',
+              },
+            ],
+          },
+          {
+            _id: { networkId: 'optimise', providerAccount: 'pub', offerId: 4 },
+            latest: { offerName: 'Not In Catalogue', merchantId: 14 },
+            conversions: 2,
+            gmv: 200,
+            payout: 20,
+            offer: [],
+          },
+        ],
+      },
+    ]);
+    withdrawModel.aggregate.mockResolvedValueOnce([]);
+
+    const result = await service.getInsights('30d');
+
+    expect(
+      result.topOffers.map(({ offerName, logoUrl }) => ({
+        offerName,
+        logoUrl,
+      })),
+    ).toEqual([
+      {
+        offerName: 'Square Logo',
+        logoUrl: 'https://media.gogocash.co/brands/square.webp',
+      },
+      {
+        offerName: 'Legacy Logo',
+        logoUrl: 'https://img.involve.asia/legacy-only.png',
+      },
+      { offerName: 'Banner Only', logoUrl: null },
+      { offerName: 'Not In Catalogue', logoUrl: null },
+    ]);
+  });
+
+  it('top offers > joins the logo after the top eight are picked, on the catalogue identity a conversion resolves to', async () => {
+    conversionModel.aggregate.mockResolvedValueOnce([{}]);
+    withdrawModel.aggregate.mockResolvedValueOnce([]);
+
+    await service.getInsights('30d');
+
+    const pipeline = conversionModel.aggregate.mock.calls[0][0];
+    // The manual catalogue identity rides through the projection so the join
+    // can prefer it, as every other conversion-to-offer join does.
+    expect(pipeline[1].$project).toMatchObject({
+      catalog_offer_id: 1,
+      catalog_offer_source: 1,
+    });
+    const stages = pipeline[2].$facet.topOffers;
+    const limitAt = stages.findIndex(
+      (stage: Record<string, unknown>) => '$limit' in stage,
+    );
+    const lookupAt = stages.findIndex(
+      (stage: Record<string, unknown>) => '$lookup' in stage,
+    );
+    expect(stages[limitAt]).toEqual({ $limit: 8 });
+    expect(lookupAt).toBeGreaterThan(limitAt);
+    expect(stages[1].$group.latest.$top.output).toMatchObject({
+      catalogOfferId: '$catalog_offer_id',
+      catalogOfferSource: '$catalog_offer_source',
+    });
+    const lookup = stages[lookupAt].$lookup;
+    expect(lookup.from).toBe('offers');
+    expect(lookup.let).toEqual({
+      oid: { $ifNull: ['$latest.catalogOfferId', '$_id.offerId'] },
+      src: { $ifNull: ['$latest.catalogOfferSource', '$_id.networkId'] },
+    });
+    expect(lookup.pipeline).toEqual(
+      expect.arrayContaining([
+        {
+          $match: {
+            $expr: {
+              $and: [
+                { $eq: [{ $ifNull: ['$source', 'involve'] }, '$$src'] },
+                { $eq: ['$offer_id', '$$oid'] },
+              ],
+            },
+          },
+        },
+        { $limit: 1 },
+      ]),
+    );
+    // Only the fields resolvePublicOfferLogo reads leave the offers collection.
+    const projection = lookup.pipeline.find(
+      (stage: Record<string, unknown>) => '$project' in stage,
+    ).$project;
+    expect(Object.keys(projection).sort()).toEqual(
+      [
+        '_id',
+        'banner',
+        'banner_mobile',
+        'logo',
+        'logo_circle',
+        'logo_desktop',
+        'logo_mobile',
+      ].sort(),
+    );
+  });
+
+  it('new members > given a 7d range > then also counts the members who joined in the 7 days before', async () => {
+    userModel.countDocuments.mockImplementation(
+      (filter: { createdAt?: { $gte?: Date } }) =>
+        Promise.resolve(
+          filter.createdAt?.$gte?.toISOString() === '2026-07-04T12:00:00.000Z'
+            ? 31
+            : 0,
+        ),
+    );
+    conversionModel.aggregate.mockResolvedValueOnce([{}]);
+    withdrawModel.aggregate.mockResolvedValueOnce([]);
+
+    const result = await service.getInsights('7d');
+
+    expect(userModel.countDocuments).toHaveBeenCalledWith({
+      createdAt: {
+        $gte: new Date('2026-07-04T12:00:00.000Z'),
+        $lte: new Date('2026-07-11T11:59:59.999Z'),
+      },
+    });
+    expect(result.kpis.priorNewUsersInPeriod).toBe(31);
+  });
+
+  it('new members > given a country admin > then the prior-period count is held to their markets', async () => {
+    userModel.countDocuments.mockResolvedValue(0);
+    conversionModel.aggregate.mockResolvedValueOnce([{}]);
+    withdrawModel.aggregate.mockResolvedValueOnce([]);
+
+    await service.getInsights('30d', {
+      scope: { kind: 'country', countryCodes: ['VN'] },
+      countrySet: ['VN'],
+    });
+
+    expect(userModel.countDocuments).toHaveBeenCalledWith({
+      createdAt: {
+        $gte: new Date('2026-05-19T12:00:00.000Z'),
+        $lte: new Date('2026-06-18T11:59:59.999Z'),
+      },
+      market: { $in: ['VN'] },
+    });
+  });
+
+  it('new members > given the All range > then there is no prior-period count', async () => {
+    userModel.countDocuments.mockResolvedValue(0);
+    conversionModel.aggregate.mockResolvedValueOnce([{}]);
+    withdrawModel.aggregate.mockResolvedValueOnce([]);
+
+    const result = await service.getInsights('all');
+
+    expect(result.kpis).toHaveProperty('priorNewUsersInPeriod', null);
+  });
+
   it('excludes both flagged and legacy-signature quest rewards and reports unknown statuses', async () => {
     userModel.countDocuments.mockResolvedValue(0);
     myCashbackModel.countDocuments.mockResolvedValue(0);

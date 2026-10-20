@@ -87,6 +87,7 @@ export class MissingOrdersService {
       approvedWeek: 0,
       rejectedWeek: 0,
       avgResolutionHours: null as number | null,
+      oldestPendingAt: null as string | null,
     };
   }
 
@@ -145,7 +146,13 @@ export class MissingOrdersService {
       await Promise.all([
         this.missingOrderModel.aggregate([
           ...(Object.keys(userMatch).length ? [{ $match: userMatch }] : []),
-          { $group: { _id: '$status', count: { $sum: 1 } } },
+          {
+            $group: {
+              _id: '$status',
+              count: { $sum: 1 },
+              oldestCreatedAt: { $min: '$createdAt' },
+            },
+          },
         ]),
         this.missingOrderModel.aggregate([
           { $match: { ...userMatch, resolved_at: { $ne: null } } },
@@ -183,9 +190,22 @@ export class MissingOrdersService {
       ]);
 
     const byStatus: Record<string, number> = {};
+    // #3676: when the oldest claim still to send was filed. Folded per stored
+    // status in the same pass as the counts, so it covers exactly the claims
+    // `byStatus.pending` counts, legacy statuses that read as New included.
+    let oldestPending: Date | null = null;
     for (const entry of statusCounts) {
       const status = normalizeMissionOrderStatus(entry._id);
       byStatus[status] = (byStatus[status] ?? 0) + entry.count;
+      const filedAt = entry.oldestCreatedAt;
+      if (
+        status === 'pending' &&
+        filedAt instanceof Date &&
+        !Number.isNaN(filedAt.getTime()) &&
+        (!oldestPending || filedAt < oldestPending)
+      ) {
+        oldestPending = filedAt;
+      }
     }
 
     const totalOpen =
@@ -198,6 +218,7 @@ export class MissingOrdersService {
       approvedWeek,
       rejectedWeek,
       avgResolutionHours: avgResolution[0]?.avgHours ?? null,
+      oldestPendingAt: oldestPending?.toISOString() ?? null,
     };
   }
 

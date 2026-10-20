@@ -66,9 +66,21 @@ function makeModel(row: Record<string, unknown> = canonicalClaim()) {
     aggregate: jest
       .fn()
       .mockResolvedValueOnce([
-        { _id: 'pending', count: 2 },
-        { _id: 'investigating', count: 1 },
-        { _id: 'approved', count: 3 },
+        {
+          _id: 'pending',
+          count: 2,
+          oldestCreatedAt: new Date('2026-07-03T08:00:00.000Z'),
+        },
+        {
+          _id: 'investigating',
+          count: 1,
+          oldestCreatedAt: new Date('2026-06-01T00:00:00.000Z'),
+        },
+        {
+          _id: 'approved',
+          count: 3,
+          oldestCreatedAt: new Date('2026-05-01T00:00:00.000Z'),
+        },
         { _id: 'rejected', count: 1 },
       ])
       .mockResolvedValueOnce([{ avgHours: 6.5 }]),
@@ -350,7 +362,134 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
       approvedWeek: 3,
       rejectedWeek: 1,
       avgResolutionHours: 6.5,
+      // Only New claims count: the older Submitted and Approved rows above
+      // are not waiting to be sent to the partner.
+      oldestPendingAt: '2026-07-03T08:00:00.000Z',
     });
+  });
+
+  it('stats > given New claims under several stored statuses > then the oldest filed date is the earliest of them', async () => {
+    const model = makeModel();
+    // An unrecognised legacy status reads as New (normalizeMissionOrderStatus),
+    // so its claims are still to send and its date counts.
+    model.aggregate = jest
+      .fn()
+      .mockResolvedValueOnce([
+        {
+          _id: 'pending',
+          count: 4,
+          oldestCreatedAt: new Date('2026-10-14T02:00:00.000Z'),
+        },
+        {
+          _id: 'legacy-open',
+          count: 3,
+          oldestCreatedAt: new Date('2026-10-12T14:33:00.000Z'),
+        },
+        {
+          _id: 'under_review',
+          count: 1,
+          oldestCreatedAt: new Date('2026-09-01T00:00:00.000Z'),
+        },
+      ])
+      .mockResolvedValueOnce([]);
+    const service = new MissingOrdersService(
+      model as never,
+      makeOfferModel() as never,
+    );
+
+    const stats = await service.getStats();
+
+    expect(stats.byStatus.pending).toBe(7);
+    expect(stats.oldestPendingAt).toBe('2026-10-12T14:33:00.000Z');
+    const statusPipeline = model.aggregate.mock.calls[0][0];
+    expect(statusPipeline).toEqual([
+      {
+        $group: {
+          _id: '$status',
+          count: { $sum: 1 },
+          oldestCreatedAt: { $min: '$createdAt' },
+        },
+      },
+    ]);
+  });
+
+  it('stats > given no claims still to send > then the oldest filed date is null', async () => {
+    const model = makeModel();
+    model.aggregate = jest
+      .fn()
+      .mockResolvedValueOnce([
+        {
+          _id: 'approved',
+          count: 2,
+          oldestCreatedAt: new Date('2026-08-01T00:00:00.000Z'),
+        },
+        // A New group with no usable date must not invent one.
+        { _id: 'pending', count: 1, oldestCreatedAt: null },
+      ])
+      .mockResolvedValueOnce([]);
+    const service = new MissingOrdersService(
+      model as never,
+      makeOfferModel() as never,
+    );
+
+    await expect(service.getStats()).resolves.toMatchObject({
+      oldestPendingAt: null,
+    });
+  });
+
+  it('stats > given a country admin > then the oldest filed date comes from claims in their markets only', async () => {
+    const model = makeModel();
+    const userModel = {
+      find: jest.fn().mockReturnValue({
+        select: jest.fn().mockReturnValue({
+          lean: jest.fn().mockReturnValue({
+            exec: jest.fn().mockResolvedValue([{ _id: USER_ID }]),
+          }),
+        }),
+      }),
+    };
+    const service = new MissingOrdersService(
+      model as never,
+      makeOfferModel() as never,
+      userModel as never,
+    );
+
+    const stats = await service.getStats({
+      scope: { kind: 'country', countryCodes: ['VN'] },
+      countrySet: ['VN'],
+    });
+
+    expect(userModel.find).toHaveBeenCalledWith({ market: { $in: ['VN'] } });
+    expect(model.aggregate.mock.calls[0][0][0]).toEqual({
+      $match: { user_id: { $in: [USER_ID] } },
+    });
+    expect(stats.oldestPendingAt).toBe('2026-07-03T08:00:00.000Z');
+  });
+
+  it('stats > given a country admin with no members in their markets > then the oldest filed date is null', async () => {
+    const model = makeModel();
+    const userModel = {
+      find: jest.fn().mockReturnValue({
+        select: jest.fn().mockReturnValue({
+          lean: jest.fn().mockReturnValue({
+            exec: jest.fn().mockResolvedValue([]),
+          }),
+        }),
+      }),
+    };
+    const service = new MissingOrdersService(
+      model as never,
+      makeOfferModel() as never,
+      userModel as never,
+    );
+
+    await expect(
+      service.getStats({
+        scope: { kind: 'country', countryCodes: ['LA'] },
+        countrySet: ['LA'],
+      }),
+    ).resolves.toMatchObject({ totalOpen: 0, oldestPendingAt: null });
+    expect(model.aggregate).not.toHaveBeenCalled();
   });
 
   it('assign > given a New claim > then only records the assignee and leaves the status alone', async () => {
