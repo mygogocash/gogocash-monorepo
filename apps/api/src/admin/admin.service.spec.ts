@@ -12,6 +12,17 @@ import {
 import { Types } from 'mongoose';
 import { SEEDED_COUNTRY_CODES } from '@gogocash/contracts';
 import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
+import {
+  conversionCapTimeExpression,
+  resolveMaxCapEnforceFrom,
+} from 'src/withdraw/withdraw-conversion-cap';
+import { SYNTHETIC_PAYOUT_OFFER_NAMES } from 'src/withdraw/synthetic-payout-conversion';
+import { buildConversionPayoutStages } from 'src/withdraw/conversion-payout-stages';
+import {
+  PAYOUT_PARITY_CASES,
+  PAYOUT_PARITY_FEE,
+  payoutNewOf,
+} from 'src/test-support/payout-new-evaluator';
 import { AdminService } from './admin.service';
 import { UserAdmin } from './user-admin/schemas/user-admin.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
@@ -3112,6 +3123,102 @@ describe('AdminService', () => {
       });
       expect(capFields.catalog_policy_resolved).toEqual(
         expect.objectContaining({ $cond: expect.any(Array) }),
+      );
+    });
+
+    // #2848 / #998: the admin list must apply the same Max cap cutoff as the
+    // wallet, so a pre-cutoff purchase shows the fee-only net here too.
+    it('getConversionAll > payoutNew skips the Max cap before the enforcement cutoff', async () => {
+      feeRateModel.findOne.mockReturnValue(
+        makeQuery({ system: 10, max_cap: 100 }),
+      );
+      conversionModel.aggregate.mockReturnValue(makeQuery([]));
+      conversionModel.countDocuments.mockReturnValue(makeQuery(0));
+
+      await service.getConversionAll(1, 10);
+
+      const pipeline = conversionModel.aggregate.mock.calls[0][0];
+      const payoutNew = pipeline.find(
+        (s: any) => s.$addFields && s.$addFields.payoutNew,
+      ).$addFields.payoutNew;
+      const capLet = payoutNew.$cond[2].$let;
+      // SEC-9: the same purchase-time rule the wallet judges the cutoff by.
+      expect(capLet.vars.conversionAt).toEqual(conversionCapTimeExpression());
+      expect(capLet.in.$cond[0]).toEqual({
+        $lt: [
+          '$$conversionAt',
+          resolveMaxCapEnforceFrom(process.env.MAX_CAP_ENFORCE_FROM),
+        ],
+      });
+      expect(capLet.in.$cond[1]).toBe('$$payoutAfterFee');
+    });
+
+    // #2848: referral bonuses and quest-synthetic rewards are paid in full by
+    // the wallet. The admin list used to exempt only quest rewards, so support
+    // saw a referral bonus with the fee and Max cap taken off it.
+    it('getConversionAll > payoutNew exempts every payout GoGoCash minted, as the wallet does', async () => {
+      feeRateModel.findOne.mockReturnValue(
+        makeQuery({ system: 10, max_cap: 100 }),
+      );
+      conversionModel.aggregate.mockReturnValue(makeQuery([]));
+      conversionModel.countDocuments.mockReturnValue(makeQuery(0));
+
+      await service.getConversionAll(1, 10);
+
+      const pipeline = conversionModel.aggregate.mock.calls[0][0];
+      const payoutNew = pipeline.find(
+        (s: any) => s.$addFields && s.$addFields.payoutNew,
+      ).$addFields.payoutNew;
+      expect(payoutNew.$cond[0]).toEqual({
+        $or: [
+          { $in: ['$offer_name', SYNTHETIC_PAYOUT_OFFER_NAMES] },
+          { $eq: ['$quest_synthetic_reward', true] },
+        ],
+      });
+      expect(payoutNew.$cond[1]).toBe('$payout');
+    });
+
+    // #2848: support reads the amount the wallet pays, conversion for
+    // conversion — the same table the wallet spec asserts.
+    it('getConversionAll > given the shared parity conversions > then it shows each the amount the wallet pays', async () => {
+      feeRateModel.findOne.mockReturnValue(makeQuery({ ...PAYOUT_PARITY_FEE }));
+      conversionModel.aggregate.mockReturnValue(makeQuery([]));
+      conversionModel.countDocuments.mockReturnValue(makeQuery(0));
+
+      await service.getConversionAll(1, 10);
+
+      const pipeline = conversionModel.aggregate.mock.calls[0][0];
+      expect(
+        PAYOUT_PARITY_CASES.map(({ name, conversion }) => [
+          name,
+          payoutNewOf(pipeline, conversion),
+        ]),
+      ).toEqual(PAYOUT_PARITY_CASES.map(({ name, wallet }) => [name, wallet]));
+    });
+
+    // #2848: not a lookalike of the wallet's rule — the same builder, so the
+    // admin list cannot drift from what the wallet pays again.
+    it("getConversionAll > given the cap and payoutNew stages > then they are the wallet's shared stages", async () => {
+      feeRateModel.findOne.mockReturnValue(
+        makeQuery({ system: 10, max_cap: 100 }),
+      );
+      conversionModel.aggregate.mockReturnValue(makeQuery([]));
+      conversionModel.countDocuments.mockReturnValue(makeQuery(0));
+
+      await service.getConversionAll(1, 10);
+
+      const pipeline = conversionModel.aggregate.mock.calls[0][0];
+      const capIndex = pipeline.findIndex(
+        (s: any) => s.$addFields && 'max_cap' in s.$addFields,
+      );
+      expect(pipeline.slice(capIndex, capIndex + 2)).toStrictEqual(
+        buildConversionPayoutStages({
+          feeSystemPercent: 10,
+          feeMaxCap: 100,
+          maxCapEnforceFrom: resolveMaxCapEnforceFrom(
+            process.env.MAX_CAP_ENFORCE_FROM,
+          ),
+        }),
       );
     });
   });

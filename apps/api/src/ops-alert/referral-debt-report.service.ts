@@ -10,6 +10,11 @@ import {
 import { resolveReferralBonusPercent } from 'src/point/referral-bonus-hook';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import { Offer } from 'src/offer/schemas/offer.schema';
+import {
+  CONVERSION_CAP_IDENTITY_FIELDS,
+  loadOfferMaxCapIndex,
+} from 'src/withdraw/conversion-offer-identity.util';
 
 /** One night, for the "did anything run?" half of the answer. */
 const MARKING_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -24,11 +29,14 @@ const PROJECTION = {
   referral_bonus_dispatch_next_attempt_at: 1,
   referral_bonus_dispatch_percent: 1,
   payout: 1,
-  catalog_max_cap: 1,
   datetime_conversion: 1,
   // SEC-9: the cap formula judges an undated row by when it was stored.
   createdAt: 1,
   updatedAt: 1,
+  // Which catalogue row owns the friend's Max cap (#2847).
+  ...Object.fromEntries(
+    CONVERSION_CAP_IDENTITY_FIELDS.map((field) => [field, 1 as const]),
+  ),
 } as const;
 
 @Injectable()
@@ -42,6 +50,10 @@ export class ReferralDebtReportService {
     @Optional()
     @InjectModel(FeeRate.name)
     private readonly feeRateModel?: Model<FeeRate>,
+    /** The partner shops' live Max cap (#2847). Optional like the rest. */
+    @Optional()
+    @InjectModel(Offer.name)
+    private readonly offerModel?: Model<Offer>,
   ) {}
 
   /**
@@ -53,7 +65,9 @@ export class ReferralDebtReportService {
    * the note and manufacture a false emergency.
    */
   async report(now: Date = new Date()): Promise<BonusDebtSummary | null> {
-    if (!this.conversionModel || !this.feeRateModel) return null;
+    if (!this.conversionModel || !this.feeRateModel || !this.offerModel) {
+      return null;
+    }
     try {
       const since = new Date(now.getTime() - MARKING_WINDOW_MS);
       const [fee, livePercent, docs, purchasesFinished] = await Promise.all([
@@ -76,8 +90,13 @@ export class ReferralDebtReportService {
         }),
       ]);
 
+      // One offers read for every marked row, never one per row.
+      const offerMaxCaps = await loadOfferMaxCapIndex(
+        this.offerModel as never,
+        (docs ?? []) as never,
+      );
       const rows = (docs ?? []).map((doc) =>
-        bonusDebtRowFrom(fee as never, doc as never),
+        bonusDebtRowFrom(fee as never, doc as never, offerMaxCaps),
       );
 
       return summariseBonusDebt({

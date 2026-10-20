@@ -333,6 +333,11 @@ export function accumulateMaxCapZeroBackpay(
   warnOnSafetyLimit(summary, input.fee);
   const feeMaxCap = safetyLimit ?? Number.POSITIVE_INFINITY;
   const now = input.now ?? new Date();
+  // The same live caps in the shape the debt note's `bonusDebtRowFrom` reads
+  // (`conversion-offer-identity.util` `OfferMaxCapIndex`, same join key).
+  const debtNoteOfferCaps = new Map(
+    [...input.offerMaxCaps].map(([key, offer]) => [key, offer.max_cap]),
+  );
 
   for (const row of input.conversions) {
     summary.scanned += 1;
@@ -417,21 +422,28 @@ export function accumulateMaxCapZeroBackpay(
       });
       owed.count += 1;
       owed.owed_minor += referralOwedMinor;
-      // The daily debt note values a partner purchase at the safety limit (it
-      // reads only the manual snapshot), so some of these already show as
-      // owed today. Ask main's own rule rather than guess.
+      // Whether the daily debt note already shows it as owed today. Since
+      // #2847 the note values a purchase with the wallet's own cap (a manual
+      // row's snapshot, a partner row's live offer cap), so on main a 0-cap
+      // purchase is not owed there. Ask main's own rule rather than guess.
       const debt = classifyBonusDebt(
-        bonusDebtRowFrom(input.fee, {
-          payout,
-          catalog_max_cap:
-            typeof row.catalog_max_cap === 'number'
-              ? row.catalog_max_cap
-              : undefined,
-          datetime_conversion: when as Date | string | null | undefined,
-          createdAt: firstStoredAt as Date | string | null | undefined,
-          referral_bonus_dispatch_status: 'settled',
-          referral_bonus_dispatch_outcome: 'zero_bonus',
-        }),
+        bonusDebtRowFrom(
+          input.fee,
+          {
+            payout,
+            offer_id: row.offer_id,
+            source: row.source,
+            catalog_offer_id: row.catalog_offer_id,
+            catalog_offer_source: row.catalog_offer_source,
+            attribution_source: row.attribution_source,
+            catalog_max_cap: row.catalog_max_cap,
+            datetime_conversion: when as Date | string | null | undefined,
+            createdAt: firstStoredAt as Date | string | null | undefined,
+            referral_bonus_dispatch_status: 'settled',
+            referral_bonus_dispatch_outcome: 'zero_bonus',
+          },
+          debtNoteOfferCaps,
+        ),
         now,
       );
       if (debt.verdict === 'owed') owed.already_in_debt_note += 1;

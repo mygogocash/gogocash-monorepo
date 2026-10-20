@@ -2,6 +2,11 @@ import {
   friendNetCashbackFrom,
   type FeeSingleton,
 } from './referral-bonus-hook';
+import {
+  conversionConfiguredMaxCap,
+  type ConversionCapIdentity,
+  type OfferMaxCapIndex,
+} from 'src/withdraw/conversion-offer-identity.util';
 
 /**
  * Deciding which unpaid inviter bonuses are actually money owed.
@@ -272,14 +277,16 @@ export function summariseBonusDebt(input: {
  * The cashback figure comes from the payment engine's own formula rather than
  * being worked out again here. A second copy of that arithmetic would drift,
  * and a report that quietly disagrees with the payment would be worse than no
- * report at all. The fields it reads are the same ones the payout
- * writer hands the bonus engine.
+ * report at all. The fields it reads are the same ones the payout writer
+ * hands the bonus engine, and the cap is chosen by the same
+ * `conversionConfiguredMaxCap`, so a partner shop's live Max cap values the
+ * debt exactly as it would be paid (#2847). `offerMaxCaps` is the batch's one
+ * offers read (`loadOfferMaxCapIndex`).
  */
 export function bonusDebtRowFrom(
   fee: FeeSingleton,
-  doc: {
+  doc: ConversionCapIdentity & {
     payout?: number;
-    catalog_max_cap?: number | null;
     datetime_conversion?: Date | string | null;
     createdAt?: Date | string | null;
     referral_bonus_dispatch_status?: string;
@@ -288,6 +295,7 @@ export function bonusDebtRowFrom(
     referral_bonus_dispatch_percent?: number;
     updatedAt?: Date;
   },
+  offerMaxCaps: OfferMaxCapIndex,
 ): BonusDebtRow {
   return {
     referral_bonus_dispatch_status: doc.referral_bonus_dispatch_status,
@@ -300,7 +308,7 @@ export function bonusDebtRowFrom(
       // Missing payout reads as zero here exactly as it does in the payout
       // writer, so the report cannot disagree with the payment about it.
       sourceRawPayout: Number(doc.payout ?? 0),
-      sourceMaxCap: doc.catalog_max_cap,
+      sourceMaxCap: conversionConfiguredMaxCap(doc, offerMaxCaps),
       sourceDatetimeConversion: doc.datetime_conversion,
       sourceFirstStoredAt: doc.createdAt,
     }),

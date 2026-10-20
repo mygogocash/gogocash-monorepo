@@ -2,6 +2,11 @@ import { conversionApprovedAt } from 'src/point/referral-bonus-launch';
 import { legacyPurchasePointKey } from './legacy-reward-identity';
 import { resolveConversionUserId } from 'src/withdraw/conversion-user-id.util';
 import { notASyntheticPayoutFilter } from 'src/withdraw/synthetic-payout-conversion';
+import {
+  conversionConfiguredMaxCap,
+  type ConversionCapIdentity,
+  type OfferMaxCapIndex,
+} from 'src/withdraw/conversion-offer-identity.util';
 
 const LEGACY_PURCHASE_RECONCILIATION_VERSION = 1;
 
@@ -12,7 +17,7 @@ export const legacyPurchaseReadyFilter = {
   ...notASyntheticPayoutFilter,
 } as const;
 
-interface LegacyPurchaseConversion {
+interface LegacyPurchaseConversion extends ConversionCapIdentity {
   _id: unknown;
   conversion_id: number;
   source?: string;
@@ -89,11 +94,18 @@ export type ReferralBonusHook = (input: {
    */
   sourceRawPayout: number;
   /**
-   * This conversion's own Max cap, denormalised from the offer catalogue, and
-   * the moment it happened. The hook needs both to work out what the friend
-   * actually received: the cap only applies on or after the disclosure cutoff.
+   * The Max cap configured for this conversion, chosen as the wallet chooses
+   * it (`conversionConfiguredMaxCap`): a manual row's click-time snapshot, a
+   * partner row's live `offer.max_cap` (#2847). And the moment it happened.
+   * The hook needs both to work out what the friend actually received: the
+   * cap only applies on or after the disclosure cutoff.
+   *
+   * The cap is a thunk the hook calls only once payouts are on and not
+   * paused. Without the batch's offer index it throws to fail closed, and
+   * resolving it here would throw before the hook could answer 'disabled' —
+   * spending a retry attempt while payouts are off.
    */
-  sourceMaxCap?: number | null;
+  sourceMaxCap?: () => number | null;
   sourceDatetimeConversion?: Date | string | number | null;
   /** The row's `createdAt`: Max cap judges an undated row by it (SEC-9). */
   sourceFirstStoredAt?: Date | string | number | null;
@@ -148,6 +160,15 @@ export async function awardReconciledPurchaseConversion(
      * rate rather than at tonight's.
      */
     referralBonusPercent?: () => Promise<number>;
+    /*
+     * The live Max cap of every partner offer in this batch, loaded ONCE by
+     * the caller (`loadOfferMaxCapIndex`) so the bonus is a share of what the
+     * wallet pays the friend (#2847). Absent with a bonus hook wired and
+     * payouts on, a partner purchase's bonus fails closed and the sweep comes
+     * back for it: guessing the global safety limit is the overpayment this
+     * replaced.
+     */
+    offerMaxCaps?: OfferMaxCapIndex;
     notify?: PurchaseNotifyHook;
   },
 ) {
@@ -294,8 +315,9 @@ export async function awardReconciledPurchaseConversion(
           : { percentOverride: pinnedPercent }),
         refereeUserId: userId,
         sourceRawPayout: Number(conversion.payout ?? 0),
-        sourceMaxCap: (conversion as { catalog_max_cap?: number | null })
-          .catalog_max_cap,
+        // Lazy: asked for only once payouts are on (see ReferralBonusHook).
+        sourceMaxCap: () =>
+          conversionConfiguredMaxCap(conversion, dependencies.offerMaxCaps),
         sourceDatetimeConversion: (
           conversion as { datetime_conversion?: Date | string | null }
         ).datetime_conversion,

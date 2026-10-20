@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { ApiError, createMobileApiClient } from "@mobile/api/client";
 import type { MobileSessionStore } from "@mobile/auth/session";
+import { createWithdrawApi } from "@mobile/withdraw/api";
 
 function createSessionStore(token: string | null): MobileSessionStore {
   return {
@@ -218,6 +219,149 @@ describe("GoGoCash mobile API client", () => {
       status: 0,
       cause: transportFailure,
     });
+  });
+
+  // #2760 — a GET against an API that accepts the connection but never answers
+  // used to hang forever, leaving the screen on its loading state with no retry.
+  it("mobile api client > given a GET that never answers > then it fails as a NETWORK_ERROR after the request timeout", async () => {
+    const fetchImpl = vi.fn(() => new Promise<Response>(() => {}));
+    const client = createMobileApiClient({
+      baseUrl: "https://api-staging.gogocash.co",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      requestTimeoutMs: 20,
+      sessionStore: createSessionStore(null),
+    });
+
+    const error = await client.get("/user/profile").catch((caught) => caught);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ code: "NETWORK_ERROR", status: 0 });
+    expect((error as ApiError).cause).toMatchObject({ name: "TimeoutError" });
+    // The caller's init is untouched: no signal is injected into the request.
+    expect((fetchImpl.mock.calls[0] as unknown[])[1]).not.toHaveProperty(
+      "signal",
+    );
+  });
+
+  it("mobile api client > given a GET whose body never finishes > then it also times out", async () => {
+    const client = createMobileApiClient({
+      baseUrl: "https://api-staging.gogocash.co",
+      fetchImpl: vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        text: () => new Promise<string>(() => {}),
+      })) as unknown as typeof fetch,
+      requestTimeoutMs: 20,
+      sessionStore: createSessionStore(null),
+    });
+
+    await expect(client.get("/user/profile")).rejects.toMatchObject({
+      code: "NETWORK_ERROR",
+      status: 0,
+    });
+  });
+
+  it("mobile api client > given a slow POST > then it is never cut off by the read timeout", async () => {
+    // A client-side timeout cannot tell whether a mutation landed, so writes
+    // keep waiting for the server instead of inviting a duplicate submit.
+    const client = createMobileApiClient({
+      baseUrl: "https://api-staging.gogocash.co",
+      fetchImpl: vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            setTimeout(() => resolve(Response.json({ ok: true })), 60);
+          }),
+      ) as unknown as typeof fetch,
+      requestTimeoutMs: 20,
+      sessionStore: createSessionStore(null),
+    });
+
+    await expect(client.post("/withdraw", { amount: 1 })).resolves.toEqual({
+      ok: true,
+    });
+  });
+
+  it("mobile api client > given slow money writes > then none is cut off or sent twice by the read timeout", async () => {
+    // #2760 — withdraw and payout-method create/update are not idempotent on the
+    // client's side of a timeout: a cut-off request may still have landed, and a
+    // re-send would double it. They must wait for the server, once each.
+    const fetchImpl = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          setTimeout(() => resolve(Response.json({ ok: true })), 60);
+        }),
+    );
+    const api = createWithdrawApi(
+      createMobileApiClient({
+        baseUrl: "https://api-staging.gogocash.co",
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+        requestTimeoutMs: 20,
+        sessionStore: createSessionStore("mobile-token"),
+      }),
+    );
+
+    await expect(
+      api.createMethod({
+        account_name: "Member",
+        account_no: "1234567890",
+        bank_code: "014",
+        bank_name: "SCB",
+        is_default: true,
+      }),
+    ).resolves.toEqual({ ok: true });
+    await expect(
+      api.updateMethod("method-1", { account_name: "Member" }),
+    ).resolves.toEqual({ ok: true });
+    await expect(
+      api.submitBankTransfer(
+        {
+          accountName: "Member",
+          accountNumber: "1234567890",
+          amountNet: 100,
+          bankName: "SCB",
+        },
+        "idempotency-bank",
+      ),
+    ).resolves.toEqual({ ok: true });
+    await expect(
+      api.requestManual(
+        { address: `0x${"a".repeat(40)}`, amount: 10, currency: "USDT" },
+        "idempotency-manual",
+      ),
+    ).resolves.toEqual({ ok: true });
+
+    const calls = fetchImpl.mock.calls as unknown as [string, RequestInit][];
+    expect(calls.map(([url, init]) => `${init.method} ${url}`)).toEqual([
+      "POST https://api-staging.gogocash.co/withdraw/methods",
+      "PATCH https://api-staging.gogocash.co/withdraw/methods/method-1",
+      "POST https://api-staging.gogocash.co/withdraw/bank-transfer",
+      "POST https://api-staging.gogocash.co/withdraw/request-manual",
+    ]);
+    for (const [, init] of calls) {
+      expect(init).not.toHaveProperty("signal");
+    }
+
+    // The same slow answer on a read does time out, so the bound above is real.
+    await expect(api.listMethods()).rejects.toMatchObject({
+      code: "NETWORK_ERROR",
+    });
+  });
+
+  it("mobile api client > given a GET that answers inside the timeout > then no timer is left behind", async () => {
+    vi.useFakeTimers();
+    try {
+      const client = createMobileApiClient({
+        baseUrl: "https://api-staging.gogocash.co",
+        fetchImpl: vi.fn(async () => Response.json({ ok: true })),
+        requestTimeoutMs: 20,
+        sessionStore: createSessionStore(null),
+      });
+
+      await expect(client.get("/offers")).resolves.toEqual({ ok: true });
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("mobile api client > given a form-data upload whose fetch rejects > then the NETWORK_ERROR keeps the original cause", async () => {

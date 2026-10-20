@@ -33,6 +33,7 @@ const payoutMethods = vi.hoisted(() => ({
     },
   ],
   saveMethod: vi.fn(),
+  findMethodById: vi.fn(),
 }));
 const analytics = vi.hoisted(() => ({
   trackWithdrawBlocked: vi.fn(),
@@ -98,7 +99,7 @@ vi.mock("@mobile/account/customerAccountResource", () => ({
 
 vi.mock("@mobile/withdraw/usePayoutMethods", () => ({
   usePayoutMethods: () => ({
-    findMethodById: vi.fn(),
+    findMethodById: payoutMethods.findMethodById,
     methods: payoutMethods.methods,
     saveMethod: payoutMethods.saveMethod,
     status: "ready",
@@ -185,6 +186,7 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
       },
     ];
     payoutMethods.saveMethod.mockReset();
+    payoutMethods.findMethodById.mockReset();
     analytics.trackWithdrawFormError.mockReset();
     analytics.trackWithdrawBlocked.mockReset();
     analytics.trackWithdrawFailed.mockReset();
@@ -772,5 +774,56 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
         globalThis.localStorage.getItem(withdrawCommandStorageKey),
       ).toBeNull(),
     );
+  });
+});
+
+describe("CustomerMoneyActionScreen payout method tabs (#2758)", () => {
+  beforeEach(() => {
+    searchParams.current = {};
+    payoutMethods.findMethodById.mockReset();
+  });
+
+  it("add > renders the shared section tabs with one selected tab that switches the form", () => {
+    renderMethodCreateScreen();
+
+    expect(screen.getByRole("tablist")).toBeTruthy();
+    const bank = screen.getByRole("tab", { name: "Bank" });
+    const promptPay = screen.getByRole("tab", { name: "PromptPay" });
+    expect(bank.getAttribute("aria-selected")).toBe("true");
+    expect(promptPay.getAttribute("aria-selected")).toBe("false");
+    expect(promptPay.getAttribute("aria-disabled")).not.toBe("true");
+
+    fireEvent.click(promptPay);
+
+    expect(
+      screen
+        .getByRole("tab", { name: "PromptPay" })
+        .getAttribute("aria-selected"),
+    ).toBe("true");
+    // The bank picker is the bank form's own field; PromptPay has no bank to choose.
+    expect(
+      screen.queryByPlaceholderText("Select bank (e.g. SCB, Kasikorn)"),
+    ).toBeNull();
+  });
+
+  it("edit > keeps the method's own type selected and the other types inert", () => {
+    searchParams.current = { id: "bank-1" };
+    payoutMethods.findMethodById.mockReturnValue(payoutMethods.methods[0]);
+
+    renderMethodCreateScreen();
+
+    const bank = screen.getByRole("tab", { name: "Bank" });
+    const promptPay = screen.getByRole("tab", { name: "PromptPay" });
+    expect(bank.getAttribute("aria-selected")).toBe("true");
+    expect(promptPay.getAttribute("aria-disabled")).toBe("true");
+
+    fireEvent.click(promptPay);
+
+    expect(
+      screen.getByRole("tab", { name: "Bank" }).getAttribute("aria-selected"),
+    ).toBe("true");
+    expect(
+      screen.getByPlaceholderText("Select bank (e.g. SCB, Kasikorn)"),
+    ).toBeTruthy();
   });
 });
