@@ -212,6 +212,28 @@ describe('shop link rules (#2835)', () => {
       expect(res.ok).toBe(false);
     });
 
+    // #2874: the mint's liveness rule (ACTIVE_OFFER_FILTER) refuses a
+    // programme whose partner terms forbid cashback, so no shop may use one.
+    it('refuses a programme whose partner does not allow cashback', () => {
+      const res = programmeCoversShop(
+        { ...shopeeTh, offer_name: 'Shopee TH - KOL', cashback_allowed: false },
+        'TH',
+        'shopee.co.th',
+      );
+      expect(res).toEqual({
+        ok: false,
+        reason:
+          "Shopee TH - KOL does not allow cashback under the partner's terms, so shops cannot go through it.",
+      });
+      expect(
+        programmeCoversShop(
+          { ...shopeeTh, cashback_allowed: true },
+          'TH',
+          'shopee.co.th',
+        ).ok,
+      ).toBe(true);
+    });
+
     it('does not accept a look-alike domain as the shop site', () => {
       const res = programmeCoversShop(
         { ...shopeeTh, merchant_domains: ['co.th'] },

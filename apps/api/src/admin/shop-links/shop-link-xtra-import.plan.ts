@@ -1,6 +1,8 @@
 import { createHash } from 'crypto';
 import type { Types } from 'mongoose';
 
+import { isCashbackAllowedOffer } from 'src/offer/cashback-allowed';
+
 import { programmeState } from '../brand-pages/brand-page.util';
 import {
   parseShopUrl,
@@ -265,6 +267,14 @@ export function planXtraImport(input: {
       skipAs(
         'programme_not_live',
         `The programme is ${state.replace(/_/g, ' ')}.`,
+      );
+      continue;
+    }
+    // #2874: the mint treats a programme that disallows cashback as not live.
+    if (!isCashbackAllowedOffer(programme)) {
+      skipAs(
+        'programme_not_live',
+        'The partner does not allow cashback on this programme.',
       );
       continue;
     }

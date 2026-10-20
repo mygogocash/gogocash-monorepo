@@ -50,7 +50,7 @@ import { marketplaceHost } from './shop-link.rules';
 const PREVIEW_LIST_LIMIT = 500;
 
 const PROGRAMME_FIELDS =
-  'offer_name offer_name_display source countries countries_iso is_global merchant_domains disabled status partner_availability';
+  'offer_name offer_name_display source countries countries_iso is_global merchant_domains disabled status partner_availability cashback_allowed';
 
 const EXISTING_FIELDS =
   'source involve_shop_id shop_key shop_name shop_url offer_id cashback_rate logo_url xtra_valid_from xtra_valid_until admin_edited_at';

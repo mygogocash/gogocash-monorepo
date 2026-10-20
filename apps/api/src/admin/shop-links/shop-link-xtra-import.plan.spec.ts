@@ -13,6 +13,7 @@ const SHOPEE_TH = new Types.ObjectId();
 const SHOPEE_TH_OFF = new Types.ObjectId();
 const SHOPEE_TH_NO_DOMAINS = new Types.ObjectId();
 const SHOPEE_SG = new Types.ObjectId();
+const SHOPEE_TH_NO_CASHBACK = new Types.ObjectId();
 
 const PROGRAMMES = new Map<string, XtraImportProgramme>(
   [
@@ -43,6 +44,14 @@ const PROGRAMMES = new Map<string, XtraImportProgramme>(
       source: 'involve',
       countries_iso: ['SG'],
       merchant_domains: ['shopee.sg'],
+    },
+    {
+      _id: SHOPEE_TH_NO_CASHBACK,
+      offer_name: 'Shopee TH - KOL',
+      source: 'involve',
+      countries_iso: ['TH'],
+      merchant_domains: ['shopee.co.th'],
+      cashback_allowed: false,
     },
   ].map((p) => [String(p._id), p as XtraImportProgramme]),
 );
@@ -231,6 +240,11 @@ describe('planXtraImport (#2835)', () => {
     ['no programme', { offerId: null }, 'no_programme'],
     ['an unknown programme', { offerId: new Types.ObjectId() }, 'no_programme'],
     ['a disabled programme', { offerId: SHOPEE_TH_OFF }, 'programme_not_live'],
+    [
+      'a programme whose partner does not allow cashback (#2874)',
+      { offerId: SHOPEE_TH_NO_CASHBACK },
+      'programme_not_live',
+    ],
     [
       'a programme without shopee.co.th in its merchant domains',
       { offerId: SHOPEE_TH_NO_DOMAINS },

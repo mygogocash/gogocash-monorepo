@@ -268,18 +268,19 @@ describe('ShopLinksXtraImportService (#2835)', () => {
     // tag. The import reads only the shop page; the member-tagged mint makes
     // the tracking link when a customer taps.
     it("never reads or copies the feed's untagged trackingLink", async () => {
-      const { service, involveShopModel, shopLinkModel } = makeService({
-        sources: [
-          {
-            ...xtraRow(1, 'alpha'),
-            trackingLink: 'https://invl.me/untagged-alpha',
-          },
-          {
-            ...xtraRow(2, 'beta'),
-            shopLink: 'https://invl.me/untagged-beta',
-          },
-        ],
-      });
+      const { service, involveShopModel, shopLinkModel, offerModel } =
+        makeService({
+          sources: [
+            {
+              ...xtraRow(1, 'alpha'),
+              trackingLink: 'https://invl.me/untagged-alpha',
+            },
+            {
+              ...xtraRow(2, 'beta'),
+              shopLink: 'https://invl.me/untagged-beta',
+            },
+          ],
+        });
       const preview = await service.preview({ country: 'TH' }, HQ_ACCESS);
       await service.apply(
         { country: 'TH', plan_hash: preview.plan_hash, confirm: true },
@@ -292,6 +293,13 @@ describe('ShopLinksXtraImportService (#2835)', () => {
         string,
       ];
       expect(projection.split(/\s+/)).not.toContain('trackingLink');
+      const [, programmeFields] = offerModel.find.mock.calls[0] as unknown as [
+        unknown,
+        string,
+      ];
+      // #2874: the cashback-allowed flag is read, so the plan can skip a
+      // programme the mint would refuse.
+      expect(programmeFields.split(/\s+/)).toContain('cashback_allowed');
       expect(preview.skip).toEqual([
         expect.objectContaining({ involve_shop_id: 2, reason: 'invalid_link' }),
       ]);

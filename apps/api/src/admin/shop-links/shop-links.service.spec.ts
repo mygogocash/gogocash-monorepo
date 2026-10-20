@@ -23,6 +23,7 @@ const SHOPEE_TH = new Types.ObjectId();
 const SHOPEE_SG = new Types.ObjectId();
 const NO_DOMAINS = new Types.ObjectId();
 const LAZADA_TH = new Types.ObjectId();
+const SHOPEE_TH_KOL = new Types.ObjectId();
 
 const OFFERS: Record<string, Record<string, unknown>> = {
   [String(SHOPEE_TH)]: {
@@ -52,6 +53,14 @@ const OFFERS: Record<string, Record<string, unknown>> = {
     countries_iso: ['TH'],
     merchant_domains: ['lazada.co.th'],
     disabled: true,
+  },
+  [String(SHOPEE_TH_KOL)]: {
+    _id: SHOPEE_TH_KOL,
+    offer_name: 'Shopee TH - KOL',
+    source: 'involve',
+    countries_iso: ['TH'],
+    merchant_domains: ['shopee.co.th'],
+    cashback_allowed: false,
   },
 };
 
@@ -209,6 +218,23 @@ describe('ShopLinksService (#2835)', () => {
           ACTOR,
         ),
       ).rejects.toThrow(/Add shopee\.co\.th to the merchant domains/);
+    });
+
+    it('given a programme whose partner does not allow cashback > refuses and reads that flag (#2874)', async () => {
+      const { service, shopLinkModel, offerModel } = makeService();
+
+      await expect(
+        service.create(
+          { ...VALID, offer_id: String(SHOPEE_TH_KOL) },
+          HQ_ACCESS,
+          ACTOR,
+        ),
+      ).rejects.toThrow(/does not allow cashback/);
+      expect(shopLinkModel.create).not.toHaveBeenCalled();
+      const select = offerModel.findById.mock.results[0].value.select;
+      expect(String(select.mock.calls[0][0]).split(' ')).toContain(
+        'cashback_allowed',
+      );
     });
 
     it('given an unknown programme > 400', async () => {

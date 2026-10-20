@@ -2,6 +2,7 @@ import { getDomain } from 'tldts';
 
 import { reviewedMerchantAuthorities } from 'src/affiliate/merchant-authorities';
 import { isShopeeProductDestination } from 'src/affiliate/product-deeplink-policy';
+import { isCashbackAllowedOffer } from 'src/offer/cashback-allowed';
 import type { CreateTrackingLinkDto } from 'src/affiliate/dto/create-tracking-link.dto';
 
 import {
@@ -24,7 +25,9 @@ import {
  *   durable shop identity;
  * - the programme it goes through covers the shop's country, and its reviewed
  *   `merchant_domains` include the shop's site, because the mint refuses any
- *   custom destination whose host is not listed there.
+ *   custom destination whose host is not listed there;
+ * - the programme's partner allows cashback (`cashback_allowed`, #2874), since
+ *   the mint's liveness rule refuses a programme that does not.
  *
  * Nothing here mints, and nothing here changes brand or offer attribution.
  */
@@ -197,6 +200,7 @@ export type ProgrammeForShop = ProgrammeOffer & {
   offer_name?: string | null;
   source?: string | null;
   merchant_domains?: unknown;
+  cashback_allowed?: unknown;
 };
 
 function hostOf(url: string): string {
@@ -239,6 +243,12 @@ export function programmeCoversShop(
   shopHost: string,
 ): ProgrammeCheck {
   const name = String(programme.offer_name ?? '').trim() || 'This programme';
+  if (!isCashbackAllowedOffer(programme)) {
+    return {
+      ok: false,
+      reason: `${name} does not allow cashback under the partner's terms, so shops cannot go through it.`,
+    };
+  }
   const covers =
     isWorldwideLink(programme) || linkCountries(programme).includes(country);
   if (!covers) {
