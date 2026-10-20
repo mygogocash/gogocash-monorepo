@@ -1251,6 +1251,7 @@
   "referralClaimFiled": "Đã gửi. Chúng tôi sẽ kiểm tra và thông báo cho bạn. Việc này không thanh toán khoản nào — nó chỉ xác định ai được ghi nhận từ giao dịch được duyệt tiếp theo của bạn bè.",
   "referralClaimAlreadyReferred": "Tài khoản đó đã có người mời, nên không cần thay đổi gì.",
   "referralClaimSelfReferral": "Đó là thông tin của chính bạn.",
+  "referralClaimReferralCycle": "Người này đã mời bạn, nên bạn không thể là người mời của họ.",
   "shortcutCardMissingInviteAccent": "Bạn bè bị thiếu",
   "referralClaimMethodEmailTab": "Email",
   "referralClaimMethodPhoneTab": "Điện thoại",

@@ -1535,6 +1535,9 @@ export const webReferralPage = {
       already_referred: "That account already has an inviter, so nothing needs changing.",
       not_found:
         "We could not find an account with those details. Check them again, and check that your friend finished creating their account.",
+      // #2608 — the friend invited the inviter, directly or further up, so
+      // recording the claim would make each the other's inviter.
+      referral_cycle: "That person invited you, so you can't be their inviter.",
       self_referral: "Those are your own details.",
     },
     errorLabel: "That did not go through. Please try again.",

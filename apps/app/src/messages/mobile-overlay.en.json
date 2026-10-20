@@ -1339,6 +1339,7 @@
   "referralClaimFiled": "Sent. We will check it and let you know. Nothing is paid for this — it only sets who is credited from your friend's next approved purchase.",
   "referralClaimAlreadyReferred": "That account already has an inviter, so nothing needs changing.",
   "referralClaimSelfReferral": "Those are your own details.",
+  "referralClaimReferralCycle": "That person invited you, so you can't be their inviter.",
   "shortcutCardMissingInviteAccent": "Missing Friend",
   "referralClaimMethodEmailTab": "Email",
   "referralClaimMethodPhoneTab": "Phone",

@@ -65,6 +65,19 @@ describe("filing a missing-inviter claim", () => {
     ).resolves.toEqual({ filed: false, reason: "already_referred" });
   });
 
+  it("passes the loop refusal back (#2608)", async () => {
+    const api = client({ filed: false, reason: "referral_cycle" });
+
+    await expect(
+      fileReferralClaim({
+        apiUrl: "https://api.example.test",
+        client: api,
+        method: "email",
+        value: "K7M2QX",
+      }),
+    ).resolves.toEqual({ filed: false, reason: "referral_cycle" });
+  });
+
   it("ignores a reason it does not recognise", async () => {
     const api = client({ filed: false, reason: "made_up" });
 

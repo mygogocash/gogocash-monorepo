@@ -6,6 +6,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 
+import {
+  REFERRAL_CHAIN_WALK_LIMIT,
+  walkInviterChain,
+} from '../../user/referral-chain';
+
 /**
  * Repairing who invited whom (#2608).
  *
@@ -44,8 +49,6 @@ import {
 
 export const REPAIR_REASON_MIN = 5;
 export const REPAIR_REASON_MAX = 500;
-/** How far up an inviter's own chain the cycle guard looks. */
-const CYCLE_WALK_LIMIT = 25;
 
 export type RepairAction = 'set' | 'undo';
 
@@ -127,17 +130,26 @@ export type RepairBlockCode =
   | 'no_change'
   | 'self_referral'
   | 'cycle'
+  | 'chain_too_deep'
   | 'inviter_not_found';
 
 const BLOCK_MESSAGES: Record<RepairBlockCode, string> = {
   rewards_already_credited:
-    'Referral rewards have already been credited for this friend. Repairing the inviter now would leave paid money attributed to a different member, so it is blocked. Any change to rewards already paid needs its own, separate decision.',
+    'Referral rewards have already been credited for this friend. ' +
+    'Repairing the inviter now would leave paid money attributed to a ' +
+    'different member, so it is blocked. Any change to rewards already paid ' +
+    'needs its own, separate decision.',
   inviter_already_recorded:
     'This friend already has an inviter. The only repair allowed is adding a missing inviter — moving a friend from one inviter to another is ruled out (owner decision on #2608).',
   no_change: 'That member is already recorded as this friend’s inviter.',
   self_referral: 'A member cannot be their own inviter.',
   cycle:
     'That would create a referral loop: the proposed inviter was themselves invited, directly or further up, by this friend.',
+  chain_too_deep:
+    `The proposed inviter has more than ${REFERRAL_CHAIN_WALK_LIMIT} members ` +
+    'above them in their own invite chain, so we cannot confirm this repair ' +
+    'would not create a referral loop. It is blocked; ask engineering to ' +
+    'check that chain.',
   inviter_not_found: 'No member matches that inviter.',
 };
 
@@ -212,24 +224,21 @@ export function verifyRepairChain(
   return { valid: true };
 }
 
-async function walksBackTo(
+/**
+ * The shared loop guard (`referral-chain.ts`), read through this store so a
+ * repair inside a transaction walks the same snapshot it writes into.
+ */
+function walksBackTo(
   store: AttributionRepairStore,
   startId: string,
   targetId: string,
   session?: unknown,
-): Promise<boolean> {
-  const seen = new Set<string>();
-  let cursor = startId;
-  for (let hop = 0; hop < CYCLE_WALK_LIMIT; hop += 1) {
-    const row = await store.readUser(cursor, session);
-    const next = inviterOf(row);
-    if (!next) return false;
-    if (next === targetId) return true;
-    if (seen.has(next)) return false;
-    seen.add(next);
-    cursor = next;
-  }
-  return false;
+) {
+  return walkInviterChain(
+    async (id) => inviterOf(await store.readUser(id, session)),
+    startId,
+    targetId,
+  );
 }
 
 export async function previewAttributionRepair(
@@ -263,8 +272,11 @@ export async function previewAttributionRepair(
   else if (currentId && currentId === proposedId) code = 'no_change';
   else if (credited.count > 0) code = 'rewards_already_credited';
   else if (currentId) code = 'inviter_already_recorded';
-  else if (await walksBackTo(ctx.store, proposedId, friendId, session)) {
-    code = 'cycle';
+  else {
+    // Fail closed: a walk that ran out of reads is refused, not allowed.
+    const chain = await walksBackTo(ctx.store, proposedId, friendId, session);
+    if (chain === 'reaches') code = 'cycle';
+    else if (chain === 'too_deep') code = 'chain_too_deep';
   }
 
   const allowed = code === null;
@@ -458,7 +470,11 @@ export async function undoAttributionRepair(
     if (paid.count > 0) {
       throw new ConflictException({
         code: 'rewards_already_credited',
-        message: `The repaired inviter has already been credited ${paid.total} points across ${paid.count} purchase(s) for this friend. Undoing now would leave that money attributed to a member who is no longer the inviter, so it is blocked.`,
+        message:
+          `The repaired inviter has already been credited ${paid.total} ` +
+          `points across ${paid.count} purchase(s) for this friend. Undoing ` +
+          'now would leave that money attributed to a member who is no ' +
+          'longer the inviter, so it is blocked.',
       });
     }
 

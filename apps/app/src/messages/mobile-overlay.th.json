@@ -1339,6 +1339,7 @@
   "referralClaimFiled": "ส่งแล้ว เราจะตรวจสอบและแจ้งผลให้ทราบ การส่งคำขอนี้ไม่มีการจ่ายเงินใด ๆ เพียงกำหนดว่าใครได้รับเครดิตจากการซื้อครั้งถัดไปของเพื่อนที่ได้รับอนุมัติ",
   "referralClaimAlreadyReferred": "บัญชีนี้มีผู้ชวนอยู่แล้ว จึงไม่ต้องแก้ไขอะไร",
   "referralClaimSelfReferral": "นั่นคือข้อมูลของคุณเอง",
+  "referralClaimReferralCycle": "คนนี้เป็นผู้ชวนคุณ คุณจึงเป็นผู้ชวนของเขาไม่ได้",
   "shortcutCardMissingInviteAccent": "เพื่อนที่หายไป",
   "referralClaimMethodEmailTab": "อีเมล",
   "referralClaimMethodPhoneTab": "เบอร์โทร",
