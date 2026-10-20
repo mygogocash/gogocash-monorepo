@@ -1,0 +1,111 @@
+# Post-release partner sync check (#2877)
+
+After a production release, prove the partner jobs actually ran. The crons run
+on the **worker** only; the API has `CRON_ENABLED=false`. None of these jobs
+writes a run log to the database, so the check reads the rows they touch and
+the worker log.
+
+Everything in this runbook is read-only. Nothing here writes production data.
+
+## What is and is not on `main`
+
+`main` was reset on 16 Oct 2026. Two of the jobs #2877 was written for exist
+only on the archive branch:
+
+| #2877 item                                        | On `main`? | What the check does                                                                                  |
+| ------------------------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------- |
+| 1. Claims one-time fix (#2833)                    | **No**     | Reports `NOT_ON_MAIN` and counts the claims the fix would move (Submitted, never sent to a partner). |
+| 2. Daily 05:00 Bangkok multi-link refresh (#2834) | **No**     | Reports `NOT_ON_MAIN`. No read.                                                                      |
+| 3. Monthly Optimise / AccessTrade catalogue sync  | Yes        | `PASS` / `FAIL` / `NOT_YET` with counts and error codes.                                             |
+| 4. #2850 category-integrity latch                 | Yes        | `PASS` when the latch reads `ready` at the current migration version.                                |
+| 4. #2844 Max cap back-pay                         | Audit only | The 0 = Off fix is **not on main**. See step 4.                                                      |
+
+## Before you start
+
+- A **read-only** production Mongo user. Put the URI in your shell only, never
+  in a ticket or chat: `read -rs MONGO_URI && export MONGO_URI`.
+- The release time in UTC (the production promote). Call it `RELEASE`, for
+  example `2026-10-21T00:00:00Z`.
+- Access to the production worker service's logs on Railway.
+- Run all commands from `apps/api`.
+
+## 0. One command for the database evidence
+
+```sh
+npm run check:post-release-partner-syncs -- --since="$RELEASE"
+npm run check:post-release-partner-syncs -- --since="$RELEASE" --json > post-release-check.json
+```
+
+Each section prints `PASS`, `FAIL`, `NOT_YET` or `NOT_ON_MAIN` with counts and
+error codes. `NOT_YET` means the job has not run since `RELEASE`: re-run after
+its scheduled time. The script refuses any write-looking flag (`--apply`,
+`--write`, ...) and exits 2.
+
+## 1. Claims one-time fix (#2833): not on main
+
+The section prints how many claims read "Submitted" but were never sent to a
+partner. On `main` nothing moves them back to New. A non-zero count is input
+for deciding whether to port #2833; it is not a failure of this release.
+
+## 2. Daily multi-link refresh (#2834): not on main
+
+Nothing to check. If #2834 is ported later, extend this check with it.
+
+## 3. Monthly catalogue sync, 1st of the month, 12:00 server time
+
+`CronExpression.EVERY_1ST_DAY_OF_MONTH_AT_NOON` in `offer/tasksService.ts` has
+no time zone, so it runs at 12:00 in the worker's zone: **12:00 UTC = 19:00
+Bangkok** if the worker runs on UTC. It runs only when the legacy cron gate is
+on for the worker.
+
+- **Worker log** around that time, one line per partner from
+  `syncEnabledAffiliateProviders`. On 1 Sep 2026, Optimise failed with
+  `OPTIMISE_CONTACT_ID is not configured` and AccessTrade never ran.
+- **Database**, step 0 section `Monthly catalogue sync`, with `--since` set to
+  just before that run (for example `--since=2026-11-01T11:00:00Z`):
+  - `optimise`: it had never had an offer row. After a good run expect
+    `rows > 0` (new rows arrive as `pending_review` for admin to approve).
+  - `accesstrade`: one live row was Lazada TH 520 (`Lazada TH 520
+present=true`); `synced_since` should be at least 1.
+  - `FAIL` lists the failure codes, for example `provider_request_failed`.
+  - `live` already leaves out any programme flagged
+    `cashback_allowed: false` (#2874).
+
+## 4. #2850 release checks and the #2844 back-pay count
+
+- **Category-integrity latch**: step 0 section `#2850 category integrity` must
+  be `PASS` (`status=ready` at the current `migration_version`).
+- **R2 keys for logo saves** (not in the database): confirm the R2 variables
+  the API expects are set on the production API service. Check names only,
+  never print values.
+- **`R2_TRUSTED_EXTRA_ORIGINS`**: must stay **unset** in production. Check it
+  is absent from the service's variable list; do not read other values.
+- **Max cap 0 = Off back-pay (#2844)**. The fix that reads a shop Max cap of 0
+  as "Off" is **not on main**: on `main` a 0 cap still pays 0. Whether to ship
+  it is a founder decision. This read-only audit counts what it **would**
+  release, as input for that decision. It pays nothing.
+
+  ```sh
+  npm run audit:max-cap-zero-backpay
+  npm run audit:max-cap-zero-backpay -- --json > backpay-summary.json
+  ```
+
+  It prints the production `feerates.max_cap` (the safety limit "Off" would
+  use), the 0-cap offers, the extra amount per currency split into
+  _withdrawable at once_ and _pending_, and the referral `zero_bonus` rows that
+  would turn owed, with how many of those the daily referral debt note already
+  shows as owed today. Every output repeats that the fix is not on main.
+
+  For a spot check of individual purchases, export the per-purchase list to a
+  protected file. It holds partner conversion ids and the last 6 characters
+  of member ids:
+
+  ```sh
+  (umask 077; npm run audit:max-cap-zero-backpay -- --list > backpay.csv)
+  ```
+
+## Close-out
+
+Paste into #2877 the step 0 output (offer ids and counts, no member data) and
+the worker log lines above. Paste the back-pay summary (not the CSV) into
+#2844. Never paste the Mongo URI, a secret value, or the `--list` CSV.

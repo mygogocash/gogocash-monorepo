@@ -1,5 +1,7 @@
 import { countryEligibilityClause } from 'src/utils/country';
 
+import { CASHBACK_ALLOWED_CLAUSE } from './cashback-allowed';
+
 /**
  * The customer catalogue's "live" rule. OfferService.findAll applies it to
  * every non-admin read, and GoGoTrack lists the same set, so what a member can
@@ -12,6 +14,8 @@ export function customerLiveOfferClauses() {
     // default to `status: 'approved'` via the Offer schema, so they remain visible.
     status: { $nin: ['pending_review', 'rejected'] },
     partner_availability: { $ne: 'unavailable' },
+    // #2874: the partner does not allow cashback on this programme.
+    ...CASHBACK_ALLOWED_CLAUSE,
   };
 }
 

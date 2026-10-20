@@ -563,6 +563,21 @@ describe('DashboardService response contract', () => {
     expect(authorityAlert?.body).not.toMatch(/preview_url/);
   });
 
+  it('counts mintable offers with the same cashback guard as ACTIVE_OFFER_FILTER (#2874)', async () => {
+    userModel.countDocuments.mockResolvedValue(0);
+    myCashbackModel.countDocuments.mockResolvedValue(0);
+    conversionModel.aggregate.mockResolvedValueOnce([{}]);
+    withdrawModel.aggregate.mockResolvedValueOnce([]);
+    withdrawModel.countDocuments.mockResolvedValueOnce(0);
+
+    await service.getInsights('30d');
+
+    const offerPipeline = JSON.stringify(offerModel.aggregate.mock.calls[0][0]);
+    // `$ne` on a missing field is true in an aggregation too, so absent and
+    // `true` both still count as mintable; only `false` is excluded.
+    expect(offerPipeline).toContain('{"$ne":["$cashback_allowed",false]}');
+  });
+
   it('surfaces first-party deeplink clicks in the statistics series and marks clicks available', async () => {
     userModel.countDocuments.mockResolvedValue(0);
     myCashbackModel.countDocuments.mockResolvedValue(0);

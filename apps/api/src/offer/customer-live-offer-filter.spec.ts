@@ -4,11 +4,13 @@ import {
 } from './customer-live-offer-filter';
 
 describe('customer live offer rule', () => {
-  it('hides disabled, unapproved and partner-unavailable offers', () => {
+  it('hides disabled, unapproved, partner-unavailable and cashback-disallowed offers', () => {
     expect(customerLiveOfferClauses()).toEqual({
       disabled: { $ne: true },
       status: { $nin: ['pending_review', 'rejected'] },
       partner_availability: { $ne: 'unavailable' },
+      // #2874
+      cashback_allowed: { $ne: false },
     });
   });
 

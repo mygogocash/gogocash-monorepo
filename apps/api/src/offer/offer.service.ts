@@ -1205,10 +1205,9 @@ export class OfferService implements OnApplicationBootstrap {
   }
 
   async findAllExtra() {
-    const filter: any = {};
-    filter.disabled = { $ne: true };
-    filter.status = { $nin: ['pending_review', 'rejected'] };
-    filter.partner_availability = { $ne: 'unavailable' };
+    // The customer catalogue rule, the same one `findAll` applies, so the
+    // cashback guard (#2874) cannot be missed here.
+    const filter: any = customerLiveOfferClauses();
     filter.extra_store = true;
 
     const dataExtra = await this.offerModel

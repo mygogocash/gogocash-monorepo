@@ -1,0 +1,90 @@
+# Flag a programme as not allowed for cashback (#2874, #3118)
+
+Some partner programmes are approved for us but forbid cashback or loyalty
+traffic. Shopee TH KOL (Involve 5030) allows Social Media only (#2874). #3118
+reports five more live Involve programmes whose rules list cashback or loyalty
+sites as prohibited.
+
+`cashback_allowed: false` on an offer row keeps it out of:
+
+- the shared liveness rule `ACTIVE_OFFER_FILTER` (shop detail, brand pages,
+  flash sale, spend, the generic affiliate mint, the tracking-liveness sweep);
+- the customer catalogue rule (`GET /offer` browse, the extra-store list and
+  the GoGoTrack catalogue);
+- the home feed and compare;
+- the admin dashboard's "mintable offers" count;
+- all three Involve mint lookups (Xtra click, manual link activation, owned
+  mint). A mint for a flagged programme is refused the same way as for a
+  disabled one.
+
+It is separate from the admin Live switch on purpose: switching the programme
+back on does not bring it back. Absent or `true` means allowed, so no row
+needs a migration. There is no admin control for the flag yet (#3112); the
+owner sets it with the command below.
+
+Admin screens still show a flagged row as it was (the brand page's programme
+state and the tracking-liveness list do not know the flag yet). Use the dry
+run below to see the real state.
+
+## 1. Dry run (read-only)
+
+From `apps/api`, with a **read-only** production user. Keep the URI in your
+shell only: `read -rs MONGO_URI && export MONGO_URI`.
+
+```sh
+npm run audit:cashback-disallowed-offers
+npm run audit:cashback-disallowed-offers -- --offer=involve:<id>   # any extra programme
+npm run audit:cashback-disallowed-offers -- --json > cashback-disallowed.json
+```
+
+For each programme it prints its state (`guarded`, `LIVE IN APP - not
+flagged`, `hidden now - not flagged`, or `no offer row`), the manual links
+that wrap it, and purchase counts by status. The five #3118 programmes are
+marked `reported, NOT confirmed`.
+
+## 2. Confirm first (#3118)
+
+For a `reported, NOT confirmed` programme, check the partner's live offer page
+(allowed promotion methods) while signed in, or get the account manager's
+written answer. The description text in our data may be older than the live
+page. Only flag a programme once that is confirmed, and record the evidence in
+the ticket.
+
+## 3. Flag it (owner, production primary)
+
+The dry run prints one `mongosh` command per unflagged row, keyed by `_id`:
+
+```js
+db.offers.updateOne(
+  { _id: ObjectId("<id>") },
+  { $set: { cashback_allowed: false } },
+);
+```
+
+Run it with a read-write user against the production primary. Flag any manual
+link the dry run lists as wrapping the programme too, or it keeps minting on
+the forbidden campaign. The script never runs these commands.
+
+## 4. Verify
+
+Re-run step 1. Each flagged row must read `guarded`. Then check the app: the
+shop is gone from browse and the home feed, and its shop page no longer loads
+the offer.
+
+## Rollback
+
+```js
+db.offers.updateOne(
+  { _id: ObjectId("<id>") },
+  { $unset: { cashback_allowed: "" } },
+);
+```
+
+## What flagging does not do
+
+- Open orders on the programme keep syncing to final; flagging never stops
+  that. What happens to purchases already made (for example the pending KOL
+  conversions, #2874) is a separate owner decision. The dry run's purchase
+  counts are the input for it.
+- It does not switch the brand off in admin. Do that as well when the brand
+  should disappear entirely.

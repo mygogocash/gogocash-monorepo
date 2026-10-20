@@ -1,0 +1,189 @@
+import {
+  formatPostReleaseReport,
+  parseSince,
+  runPostReleaseChecks,
+  summarisePostReleaseChecks,
+  UNSENT_SUBMITTED_CLAIMS_FILTER,
+} from '../../scripts/check-post-release-partner-syncs';
+import type { ReadOnlyAuditDb } from '../../scripts/read-only-audit-cli';
+import { ReadOnlyAuditUsageError } from '../../scripts/read-only-audit-cli';
+import { CATEGORY_INTEGRITY_MIGRATION_VERSION } from 'src/policy/policy-integrity-fence.service';
+
+/*
+ * #2877: the read-only report the team runs after a release to prove the
+ * partner syncs actually ran in production. The #2833 claims fix and the
+ * #2834 multi-link refresh were lost in the 16 Oct 2026 reset; the report must
+ * say so rather than pass or fail them.
+ */
+
+const SINCE = new Date('2026-10-01T00:00:00.000Z');
+const AFTER = new Date('2026-10-01T12:00:30.000Z');
+const BEFORE = new Date('2026-09-20T00:00:00.000Z');
+const READY = {
+  status: 'ready',
+  migration_version: CATEGORY_INTEGRITY_MIGRATION_VERSION,
+  updatedAt: BEFORE,
+};
+
+const base = {
+  since: SINCE,
+  claimsUnsentSubmitted: 0,
+  catalogueOffers: [],
+  integrityState: READY,
+};
+
+describe('summarisePostReleaseChecks (#2877)', () => {
+  it('reports the #2833 claims fix as not on main, with the count it would move', () => {
+    const none = summarisePostReleaseChecks(base).claims;
+    expect(none).toMatchObject({ status: 'NOT_ON_MAIN', would_move: 0 });
+    const some = summarisePostReleaseChecks({
+      ...base,
+      claimsUnsentSubmitted: 3,
+    }).claims;
+    expect(some.status).toBe('NOT_ON_MAIN');
+    expect(some.detail).toMatch(/3 claim/);
+  });
+
+  it('reports the #2834 multi-link refresh as not on main', () => {
+    expect(summarisePostReleaseChecks(base).multiLink.status).toBe(
+      'NOT_ON_MAIN',
+    );
+  });
+
+  it('checks the monthly catalogue sync per partner, including a partner with no rows', () => {
+    const summary = summarisePostReleaseChecks({
+      ...base,
+      catalogueOffers: [
+        {
+          _id: 'a',
+          source: 'accesstrade',
+          offer_id: 520,
+          partner_last_sync_state: 'succeeded',
+          partner_last_synced_at: AFTER,
+          createdAt: BEFORE,
+        },
+      ],
+    });
+    const accesstrade = summary.catalogue.find(
+      (c) => c.source === 'accesstrade',
+    )!;
+    expect(accesstrade).toMatchObject({
+      status: 'PASS',
+      rows: 1,
+      live: 1,
+      synced_since: 1,
+      has_lazada_th_520: true,
+    });
+    const optimise = summary.catalogue.find((c) => c.source === 'optimise')!;
+    expect(optimise.status).toBe('NOT_YET');
+    expect(optimise.rows).toBe(0);
+  });
+
+  it('fails a partner with a failed row since the release and counts its codes', () => {
+    const summary = summarisePostReleaseChecks({
+      ...base,
+      catalogueOffers: [
+        {
+          source: 'optimise',
+          offer_id: 1,
+          partner_last_sync_state: 'failed',
+          partner_last_sync_error: 'provider_request_failed',
+          partner_last_synced_at: AFTER,
+          updatedAt: AFTER,
+        },
+        {
+          source: 'optimise',
+          offer_id: 2,
+          partner_last_sync_state: 'failed',
+          partner_last_sync_error: 'provider_request_failed',
+          partner_last_synced_at: BEFORE,
+          updatedAt: BEFORE,
+        },
+      ],
+    });
+    expect(
+      summary.catalogue.find((c) => c.source === 'optimise'),
+    ).toMatchObject({
+      status: 'FAIL',
+      failed: 1,
+      errors: { provider_request_failed: 1 },
+    });
+  });
+
+  it('does not count a programme the partner forbids cashback on as live', () => {
+    const summary = summarisePostReleaseChecks({
+      ...base,
+      catalogueOffers: [
+        { source: 'accesstrade', offer_id: 520, cashback_allowed: false },
+        { source: 'accesstrade', offer_id: 521, cashback_allowed: true },
+        { source: 'accesstrade', offer_id: 522 },
+      ],
+    });
+    expect(
+      summary.catalogue.find((c) => c.source === 'accesstrade')!.live,
+    ).toBe(2);
+  });
+
+  it('fails the category-integrity check unless the latch reads ready at the current version', () => {
+    const status = (integrityState: typeof READY | null) =>
+      summarisePostReleaseChecks({ ...base, integrityState }).categoryIntegrity
+        .status;
+    expect(status(null)).toBe('FAIL');
+    expect(status({ ...READY, status: 'applying' })).toBe('FAIL');
+    expect(
+      status({
+        ...READY,
+        migration_version: CATEGORY_INTEGRITY_MIGRATION_VERSION - 1,
+      }),
+    ).toBe('FAIL');
+    expect(status(READY)).toBe('PASS');
+  });
+
+  it('formats every section with a status word', () => {
+    const text = formatPostReleaseReport(summarisePostReleaseChecks(base));
+    expect(text).toMatch(/Claims one-time fix \(#2833\): NOT_ON_MAIN/);
+    expect(text).toMatch(/Daily multi-link refresh \(#2834\): NOT_ON_MAIN/);
+    expect(text).toMatch(/optimise: NOT_YET/);
+    expect(text).toMatch(/#2850 category integrity: PASS/);
+  });
+});
+
+describe('parseSince', () => {
+  it('requires a valid release time', () => {
+    expect(parseSince(['2026-10-01T00:00:00Z']).toISOString()).toBe(
+      '2026-10-01T00:00:00.000Z',
+    );
+    expect(() => parseSince(undefined)).toThrow(ReadOnlyAuditUsageError);
+    expect(() => parseSince(['yesterday'])).toThrow(ReadOnlyAuditUsageError);
+  });
+});
+
+describe('runPostReleaseChecks', () => {
+  it('reads the three collections it needs and nothing else', async () => {
+    const names: string[] = [];
+    const counted: unknown[] = [];
+    const empty = Object.assign((async function* () {})(), {
+      toArray: async () => [],
+    });
+    const db: ReadOnlyAuditDb = {
+      collection: (name) => {
+        names.push(name);
+        return {
+          find: () => empty,
+          countDocuments: async (filter) => {
+            counted.push(filter);
+            return 0;
+          },
+        };
+      },
+    };
+    const summary = await runPostReleaseChecks(db, { since: SINCE });
+    expect(summary.claims.status).toBe('NOT_ON_MAIN');
+    expect([...new Set(names)].sort()).toEqual([
+      'missionorders',
+      'offers',
+      'policy_integrity_states',
+    ]);
+    expect(counted).toEqual([UNSENT_SUBMITTED_CLAIMS_FILTER]);
+  });
+});

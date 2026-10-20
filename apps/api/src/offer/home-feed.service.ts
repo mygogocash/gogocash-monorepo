@@ -34,6 +34,7 @@ import {
   toIso2Server,
 } from 'src/utils/country';
 import { ACTIVE_OFFER_FILTER } from './active-offer-filter';
+import { isCashbackAllowedOffer } from './cashback-allowed';
 import type { HomeFeedQueryDto } from './dto/home-feed-query.dto';
 import {
   boundedCardText,
@@ -132,6 +133,7 @@ const OFFER_POOL_SELECT = [
   'status',
   'disabled',
   'partner_availability',
+  'cashback_allowed',
   'is_global',
   'countries_iso',
   'commission_store',
@@ -337,6 +339,8 @@ function isServableParentOffer(
     return false;
   }
   if (offer.partner_availability === 'unavailable') return false;
+  // #2874: the partner does not allow cashback on this programme.
+  if (!isCashbackAllowedOffer(offer)) return false;
   if (!passesShopDetailGate(offer)) return false;
   if (offer.is_global === true) return true;
   const tokens: unknown[] = Array.isArray(offer.countries_iso)
