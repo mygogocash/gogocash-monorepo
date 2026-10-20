@@ -577,12 +577,17 @@ describe('API route inventory', () => {
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
-      total: 593,
-      controllers: 94,
-      paths: 512,
+      // +1 controller / +3 paths / +4 total / +4 role_gated 2026-10-20 (#2608):
+      // ReferralAttributionRepairController. GET (history, `viewer`) and POST
+      // (apply, `approver`) /admin/referrals/{friendId}/attribution-repairs,
+      // POST .../preview (`viewer`, writes nothing) and POST
+      // /admin/referral-attribution-repairs/{repairId}/undo (`approver`).
+      total: 597,
+      controllers: 95,
+      paths: 515,
       public: 100,
       authenticated: 141,
-      role_gated: 345,
+      role_gated: 349,
       partner_scoped: 1,
       internal: 6,
     });

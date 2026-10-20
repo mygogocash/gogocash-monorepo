@@ -6,6 +6,7 @@ import { WalletsController } from './wallets/wallets.controller';
 import { CreditScoresController } from './credit-scores/credit-scores.controller';
 import { MissingOrdersController } from './missing-orders/missing-orders.controller';
 import { ReferralsController } from './referrals/referrals.controller';
+import { ReferralAttributionRepairController } from './referrals/referral-attribution-repair.controller';
 import { TransactionsController } from './transactions/transactions.controller';
 import { SubscriptionsController } from './subscriptions/subscriptions.controller';
 import { MembershipController } from './membership/membership.controller';
@@ -56,6 +57,7 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     CreditScoresController,
     MissingOrdersController,
     ReferralsController,
+    ReferralAttributionRepairController,
     TransactionsController,
     SubscriptionsController,
     MembershipController,
@@ -105,6 +107,18 @@ describe('Admin money/sensitive controllers enforce roles', () => {
       'getInsights',
     ]) {
       expect(rolesOnMethod(ReferralsController, method)).toContain('viewer');
+    }
+    // Adding a missing inviter changes who earns from whom (#2608): both
+    // writes stay at the claim-settling bar; history and preview write nothing.
+    for (const method of ['apply', 'undo']) {
+      expect(
+        rolesOnMethod(ReferralAttributionRepairController, method),
+      ).toContain('approver');
+    }
+    for (const method of ['history', 'preview']) {
+      expect(
+        rolesOnMethod(ReferralAttributionRepairController, method),
+      ).toContain('viewer');
     }
     expect(rolesOnMethod(TrackingLivenessController, 'list')).toContain(
       'viewer',

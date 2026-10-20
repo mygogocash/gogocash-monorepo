@@ -27,6 +27,8 @@ export const PLATFORM_ACTIVITY_ACTION_OPTIONS = [
   "credit_score.overridden",
   "fee_coupon.created",
   "fee_coupon.updated",
+  "referral.attribution_repair_undone",
+  "referral.attribution_repaired",
   "wallet.adjusted",
   "wallet.frozen",
   "wallet.unfrozen",
