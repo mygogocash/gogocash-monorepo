@@ -413,6 +413,9 @@ test('app-web nginx runtime pins a libexpat floor past CVE-2026-93990', () => {
   // A version floor changes the RUN text (busting that stale layer) and, unlike
   // an exact pin, keeps resolving when Alpine ships a later revision. It must be
   // quoted: an unquoted `>` in the RUN shell is a redirect.
+  //
+  // 2026-10-20: the floor moved to 2.9.0-r0 for HIGH CVE-2026-77214 (nginx:alpine
+  // on Alpine 3.24.2 ships 2.8.5-r0; v3.24 main carries 2.9.0-r0).
   for (const file of [
     'apps/app/Dockerfile.web',
     'apps/app/Dockerfile.web.depot',
@@ -422,13 +425,38 @@ test('app-web nginx runtime pins a libexpat floor past CVE-2026-93990', () => {
     const runtime = source.slice(source.lastIndexOf('\nFROM nginx:alpine\n'));
     assert.match(
       runtime,
-      /apk add --no-cache --upgrade [^\n]*"libexpat>=2\.8\.5-r0"/,
-      `${file} runtime must upgrade libexpat to >=2.8.5-r0, quoted (CVE-2026-93990)`,
+      /apk add --no-cache --upgrade [^\n]*"libexpat>=2\.9\.0-r0"/,
+      `${file} runtime must upgrade libexpat to >=2.9.0-r0, quoted (CVE-2026-93990, CVE-2026-77214)`,
     );
     assert.doesNotMatch(
       runtime,
       /apk add[^\n]*[^"]libexpat>=/,
       `${file} must quote the libexpat floor so the shell does not redirect`,
+    );
+  }
+});
+
+test('app-web nginx runtime pins a libx11 floor past CVE-2026-88806', () => {
+  // The app-web candidate scan on fcefc6d7 (2026-10-20) failed closed on HIGH
+  // CVE-2026-88806 in libx11 1.8.13-r0, a package nginx:alpine ships itself.
+  // Alpine v3.24 main carries the fix (1.8.14-r0) on x86_64 and aarch64. Same
+  // quoted floor as libexpat, for the same cache and redirect reasons.
+  for (const file of [
+    'apps/app/Dockerfile.web',
+    'apps/app/Dockerfile.web.depot',
+    'apps/app/Dockerfile.web.railway',
+  ]) {
+    const source = read(file);
+    const runtime = source.slice(source.lastIndexOf('\nFROM nginx:alpine\n'));
+    assert.match(
+      runtime,
+      /apk add --no-cache --upgrade [^\n]*"libx11>=1\.8\.14-r0"/,
+      `${file} runtime must upgrade libx11 to >=1.8.14-r0, quoted (CVE-2026-88806)`,
+    );
+    assert.doesNotMatch(
+      runtime,
+      /apk add[^\n]*[^"]libx11>=/,
+      `${file} must quote the libx11 floor so the shell does not redirect`,
     );
   }
 });

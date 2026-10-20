@@ -30,10 +30,12 @@ ENV PORT=8080
 # the candidate digest blocks the GHCR publish — which stops the preview app
 # moving at all, not just this image.
 #   libcrypto3/libssl3 -> 3.5.8-r0 (CVE-2026-14456)
-#   libexpat           -> >=2.8.5-r0 (CVE-2026-66046, CVE-2026-76641,
-#                          CVE-2026-93990). A floor, not a bare name: an
-#                          unchanged RUN reuses a cached layer that still
-#                          holds the old build. Quoted: `>` is a redirect.
+#   libexpat           -> >=2.9.0-r0 (CVE-2026-66046, CVE-2026-76641,
+#                          CVE-2026-93990, CVE-2026-77214). A floor, not a
+#                          bare name: an unchanged RUN reuses a cached layer
+#                          that still holds the old build. Quoted: `>` is a
+#                          redirect.
+#   libx11             -> >=1.8.14-r0 (CVE-2026-88806). Floor, quoted, as above.
 #   libuuid            -> 2.42.3-r1 (CVE-2026-53612/53613/53614, CVE-2026-76642,
 #                          CVE-2026-78408/78409/78410)
 # Upgrades of the base image's own packages, not new dependencies.
@@ -43,7 +45,7 @@ ENV PORT=8080
 # aarch64 — so the edge/main repository override is no longer needed. Keep the
 # exact version pin: it is also what busts a stale apk layer in the BuildKit
 # cache when the package moves.
-RUN apk add --no-cache --upgrade libcrypto3 libssl3 "libexpat>=2.8.5-r0" libuuid=2.42.3-r1 \
+RUN apk add --no-cache --upgrade libcrypto3 libssl3 "libexpat>=2.9.0-r0" "libx11>=1.8.14-r0" libuuid=2.42.3-r1 \
  && rm -f /etc/nginx/conf.d/default.conf \
  && mkdir -p /etc/nginx/templates /var/cache/nginx /var/run \
  && chown -R nginx:nginx /etc/nginx/conf.d /etc/nginx/templates /var/cache/nginx /var/run
