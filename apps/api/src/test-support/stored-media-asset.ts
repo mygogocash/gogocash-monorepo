@@ -4,7 +4,7 @@
  * appear in a public response; `toPublicMediaAsset` keeps only `url`,
  * `content_type` and `uploaded_at`.
  */
-export const INTERNAL_MEDIA_ASSET_FIELDS = [
+const INTERNAL_MEDIA_ASSET_FIELDS = [
   'provider',
   'ownership',
   'owner_key',
