@@ -72,11 +72,15 @@ export type CustomerFaqGroup = {
  * just because the copy had moved to a different page. The reward is gone from
  * the payout engine now, so `referralFaqItems` drops those answers in every
  * build and there is no flag left to pass.
+ *
+ * `referralRules` (#2586) is `liveReferralRules(questRows)` — the gate the
+ * referral points card uses. "v2" swaps in the verified-phone payout answer;
+ * omitted, the referral group keeps the v1 answers.
  */
 export function customerFaqGroups(
-  options: { referralLive?: boolean } = {},
+  options: { referralLive?: boolean; referralRules?: "v2" | null } = {},
 ): readonly CustomerFaqGroup[] {
-  const { referralLive = true } = options;
+  const { referralLive = true, referralRules = null } = options;
   const groups: CustomerFaqGroup[] = [
     {
       heading: webMissingOrdersPage.faqTitle,
@@ -91,7 +95,7 @@ export function customerFaqGroups(
     groups.push({
       heading: webReferralPage.faq.title,
       id: "referral",
-      items: referralFaqItems(),
+      items: referralFaqItems({ referralRules }),
       subLabel: webReferralPage.faq.title,
     });
   }

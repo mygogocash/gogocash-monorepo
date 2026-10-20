@@ -76,6 +76,7 @@ import { useQuestTaskRows } from "@mobile/quest/questTaskResource";
 import {
   buildReferralRewardCards,
   FIXTURE_REFERRAL_REWARD_INPUT,
+  liveReferralRules,
   referralEarnSubtitle,
 } from "@mobile/referral/referralRewardCards";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
@@ -1055,6 +1056,9 @@ function ReferralStepsSection() {
 function ReferralFaqsSection() {
   const styles = useThemedStyles(createReferralScreenStyles);
   const tc = useCopy();
+  // #2586 — same quest rows (react-query dedupes the GET) and the same gate the
+  // points card reads, so the payout answer matches the card's rules.
+  const referralRules = liveReferralRules(useQuestTaskRows().rows);
   return (
     <View style={styles.faqSection}>
       <Text style={styles.faqTitle}>{tc(webReferralPage.faq.title)}</Text>
@@ -1062,7 +1066,7 @@ function ReferralFaqsSection() {
           drops them in every build, since there is no longer a state in which
           they would be true. Two answers written for the rules we actually run
           took their place, and Tracking Disclaimers always shows. */}
-      <CustomerFaqAccordion items={referralFaqItems()} />
+      <CustomerFaqAccordion items={referralFaqItems({ referralRules })} />
     </View>
   );
 }

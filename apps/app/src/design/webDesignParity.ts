@@ -1636,6 +1636,16 @@ export const webReferralPage = {
           "Reward amounts, eligibility, and rules may change over time. Continued use of the referral program means you accept the current terms. See our help center or terms of service for full details.",
       },
     ],
+    /*
+     * #2586 — "When do I get paid?" while the server runs the approved referral
+     * rules (`referral_rules: "v2"` on GET /point/quest-progress). The join
+     * half is paid only once the friend verifies their phone, so the v1 answer
+     * above ("as soon as your friend creates an account") would be untrue.
+     * `referralFaqItems` swaps this in on the same gate the points card uses;
+     * the v1 answer stays for every other state.
+     */
+    whenPaidAnswerV2:
+      "Your cash bonus arrives after your friend's cashback is approved, never before — the shop confirms the purchase with us first, which usually takes a few weeks. Quest points are different: the sign-up half lands once your friend joins and verifies their phone.",
   },
 } as const;
 
