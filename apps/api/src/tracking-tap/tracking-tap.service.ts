@@ -20,6 +20,8 @@ export const TRACKING_TAP_MAX_IN_FLIGHT = 200;
 
 /** Country lookups are an indexed findOne on `{source, offer_id}`; cap them. */
 const COUNTRY_LOOKUP_MAX_TIME_MS = 1_500;
+/** The member-history read sits on a status poll; it uses the member index. */
+const HISTORY_LOOKUP_MAX_TIME_MS = 500;
 const COUNTRY_CACHE_TTL_MS = 10 * 60 * 1000;
 const COUNTRY_CACHE_MAX_ENTRIES = 1_000;
 const DROP_WARN_INTERVAL_MS = 60_000;
@@ -148,6 +150,40 @@ export class TrackingTapService {
         throw error;
       },
     );
+  }
+
+  /**
+   * #2880 — whether this member's latest `/affiliate/tracking-link` tap on
+   * this link, within `windowMs`, failed. The backup-partner status poll uses
+   * it (shared across instances) to know the backup was started for this tap.
+   *
+   * Never throws: an unreadable history answers `false`, which keeps the poll
+   * on the primary link, exactly as without the backup feature.
+   */
+  async hasRecentFailure(
+    userId: string,
+    partner: string,
+    offerId: number,
+    windowMs: number,
+  ): Promise<boolean> {
+    try {
+      if (!isValidObjectId(userId)) return false;
+      const latest = (await this.tapModel
+        .findOne({
+          user_id: new Types.ObjectId(userId),
+          offer_id: offerId,
+          partner,
+          flow: 'affiliate_tracking_link',
+          occurred_at: { $gte: new Date(Date.now() - windowMs) },
+        })
+        .sort({ occurred_at: -1 })
+        .select('result')
+        .maxTimeMS(HISTORY_LOOKUP_MAX_TIME_MS)
+        .lean()) as { result?: unknown } | null;
+      return latest?.result === 'failure';
+    } catch {
+      return false;
+    }
   }
 
   /** Resolves once every accepted write has settled. For tests and shutdown. */

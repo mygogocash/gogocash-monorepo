@@ -41,6 +41,8 @@ export const TRACKING_TAP_FLOWS = [
   'involve_create_affiliate',
   'involve_create_affiliate_ai',
   'affiliate_tracking_link',
+  // #2880: the same tap retried through the backup partner.
+  'affiliate_tracking_link_backup',
   'involve_xtra_click',
   'involve_manual_click',
   'gototrack_activate',

@@ -17,6 +17,8 @@ import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { AffiliateController } from './affiliate.controller';
 import { AffiliateTrackingService } from './affiliate-tracking.service';
 import { TrackingTapModule } from 'src/tracking-tap/tracking-tap.module';
+import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
+import { BackupPartnerResolver } from './backup-partner';
 
 /**
  * The affiliate provider seam.
@@ -41,6 +43,8 @@ import { TrackingTapModule } from 'src/tracking-tap/tracking-tap.module';
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
       { name: User.name, schema: UserSchema },
+      // #2880: the backup partner reads the brand's main links.
+      { name: Brand.name, schema: BrandSchema },
     ]),
   ],
   controllers: [AffiliateController],
@@ -66,6 +70,7 @@ import { TrackingTapModule } from 'src/tracking-tap/tracking-tap.module';
     },
     AffiliateProviderRegistry,
     AffiliateTrackingService,
+    BackupPartnerResolver,
     JwtService,
     RateLimitGuard,
   ],
