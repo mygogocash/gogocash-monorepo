@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import type { Cache } from 'cache-manager';
 import { InjectModel } from '@nestjs/mongoose';
@@ -23,7 +23,9 @@ import {
   growthTruthWindows,
 } from './growth-truth';
 import {
+  ADMIN_GEO_OUT_OF_SCOPE,
   HQ_ACCESS,
+  clampRequestedMarket,
   marketScopeFilter,
   mergeMarketScope,
   type AdminCountrySet,
@@ -371,6 +373,27 @@ function dashboardCommercialConversionScope(
       countrySet,
     ),
   };
+}
+
+/**
+ * #3678: the countries one insights request may read. A requested market only
+ * ever narrows the admin's own set (`clampRequestedMarket`), and no market
+ * keeps that set unchanged.
+ *
+ * A market outside the set is refused, not answered with an empty dashboard:
+ * several blocks here have no market on their rows (MyCashback reach, clicks,
+ * catalogue health, rewards, quests, growth_truth) and would sit beside zeros
+ * as if they were that market's numbers.
+ */
+function insightsCountrySet(
+  market: string | undefined,
+  access: AdminGeoAccess,
+): AdminCountrySet {
+  const clamped = clampRequestedMarket(market, access.countrySet);
+  if (clamped.kind === 'empty') {
+    throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
+  }
+  return clamped.kind === 'value' ? [clamped.value] : access.countrySet;
 }
 
 function normalizedMongoString(field: string, casing: 'lower' | 'upper') {
@@ -792,7 +815,14 @@ export class DashboardService {
     };
   }
 
-  async getInsights(rawRange = '30d', access: AdminGeoAccess = HQ_ACCESS) {
+  async getInsights(
+    rawRange = '30d',
+    access: AdminGeoAccess = HQ_ACCESS,
+    market?: string,
+  ) {
+    // Resolved before anything is read, so a refused market costs no query.
+    // Every market-scoped block below reads this set, never `access` directly.
+    const countrySet = insightsCountrySet(market, access);
     const now = new Date();
     // Kicked off first so the growth queries overlap the main aggregation
     // fan-out below. Always trailing-30d from now — deliberately independent
@@ -803,7 +833,6 @@ export class DashboardService {
     const window = dashboardRange(rawRange, now);
     const earliestConversionBoundary =
       window.prior?.from ?? window.current.from;
-    const countrySet = access.countrySet;
     const userMarket = marketScopeFilter(countrySet);
     const priorUserFilter = window.prior
       ? mergeMarketScope({ createdAt: { $lte: window.prior.to } }, countrySet)

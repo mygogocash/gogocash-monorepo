@@ -1,3 +1,5 @@
+import { ForbiddenException } from '@nestjs/common';
+import { HQ_ACCESS as HQ } from '../scope/admin-geo-scope';
 import {
   DashboardService,
   buildQuestCountsPipeline,
@@ -1321,6 +1323,135 @@ describe('DashboardService response contract', () => {
       expect.arrayContaining([
         { $match: { currency: 'THB', market: { $in: ['TH', null] } } },
       ]),
+    );
+  });
+
+  describe('insights market filter (#3678)', () => {
+    const thailandTeam = {
+      scope: { kind: 'country' as const, countryCodes: ['TH'] },
+      countrySet: ['TH'],
+    };
+    const mekongLead = {
+      scope: { kind: 'region' as const, regionIds: ['mekong'] },
+      countrySet: ['TH', 'VN'],
+    };
+
+    beforeEach(() => {
+      // growth_truth comes from the cache, so every user count recorded below
+      // is one of the insights counts the market has to narrow.
+      cacheManager.get.mockResolvedValue({ cached: true });
+      userModel.countDocuments.mockResolvedValue(0);
+      myCashbackModel.countDocuments.mockResolvedValue(0);
+      conversionModel.aggregate.mockResolvedValue([{}]);
+      withdrawModel.aggregate.mockResolvedValue([]);
+    });
+
+    /**
+     * Every block that carries a market on its rows: member counts (current,
+     * prior, new in period, data-quality counts), the registrations facet, the
+     * conversion facets (KPIs, statistics, Top brands, By partner) and the
+     * withdrawal queue.
+     */
+    function scopedMatches() {
+      const userCounts = userModel.countDocuments.mock.calls.map(
+        ([filter]) => filter as Record<string, unknown>,
+      );
+      expect(userCounts.length).toBeGreaterThanOrEqual(4);
+      return {
+        userCounts,
+        userGrowthFirstStage: userModel.aggregate.mock.calls[0][0][0],
+        conversionScope: conversionModel.aggregate.mock.calls[0][0][0].$match,
+        withdrawScope: withdrawModel.aggregate.mock.calls[0][0][0].$match,
+      };
+    }
+
+    function expectEveryBlockNarrowedTo(market: { $in: (string | null)[] }) {
+      const matches = scopedMatches();
+      for (const filter of matches.userCounts) {
+        expect(filter).toMatchObject({ market });
+      }
+      expect(matches.userGrowthFirstStage).toEqual({ $match: { market } });
+      expect(matches.conversionScope).toMatchObject({ market });
+      expect(matches.withdrawScope).toEqual({ currency: 'THB', market });
+    }
+
+    it('given an HQ admin who picks Vietnam > then every market-bearing block is Vietnam only', async () => {
+      await service.getInsights('30d', HQ, 'VN');
+
+      expectEveryBlockNarrowedTo({ $in: ['VN'] });
+    });
+
+    it('given an HQ admin who picks Thailand > then rows written before markets existed still count as Thailand', async () => {
+      await service.getInsights('7d', HQ, 'th');
+
+      expectEveryBlockNarrowedTo({ $in: ['TH', null] });
+    });
+
+    it('given an HQ admin who picks a market with no launch > then the dashboard narrows to it rather than widening', async () => {
+      await service.getInsights('30d', HQ, 'SG');
+
+      expectEveryBlockNarrowedTo({ $in: ['SG'] });
+    });
+
+    it('given a country admin who picks their own market > then the numbers stay on that market', async () => {
+      await service.getInsights('30d', thailandTeam, 'TH');
+
+      expectEveryBlockNarrowedTo({ $in: ['TH', null] });
+    });
+
+    it('given a region lead who picks one of their countries > then the numbers narrow to that one country', async () => {
+      await service.getInsights('30d', mekongLead, 'VN');
+
+      expectEveryBlockNarrowedTo({ $in: ['VN'] });
+    });
+
+    it.each([
+      ['another market', 'VN'],
+      ['a market no one is assigned', 'ZZ'],
+    ])(
+      'given a country admin who picks %s > then the request is refused before any data is read',
+      async (_label, market) => {
+        await expect(
+          service.getInsights('30d', thailandTeam, market),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+
+        expect(userModel.countDocuments).not.toHaveBeenCalled();
+        expect(userModel.aggregate).not.toHaveBeenCalled();
+        expect(conversionModel.aggregate).not.toHaveBeenCalled();
+        expect(withdrawModel.aggregate).not.toHaveBeenCalled();
+        expect(cacheManager.get).not.toHaveBeenCalled();
+      },
+    );
+
+    it('given a region lead who picks a country outside their region > then the request is refused', async () => {
+      await expect(
+        service.getInsights('30d', mekongLead, 'PH'),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(conversionModel.aggregate).not.toHaveBeenCalled();
+    });
+
+    it.each([undefined, ''])(
+      'given an HQ admin and market %p > then nothing is narrowed (unchanged)',
+      async (market) => {
+        await service.getInsights('30d', HQ, market);
+
+        const matches = scopedMatches();
+        for (const filter of matches.userCounts) {
+          expect(filter).not.toHaveProperty('market');
+        }
+        expect(matches.userGrowthFirstStage).not.toHaveProperty('$match');
+        expect(matches.conversionScope).not.toHaveProperty('market');
+        expect(matches.withdrawScope).toEqual({ currency: 'THB' });
+      },
+    );
+
+    it.each([undefined, ''])(
+      'given a region lead and market %p > then the numbers cover their whole region (unchanged)',
+      async (market) => {
+        await service.getInsights('30d', mekongLead, market);
+
+        expectEveryBlockNarrowedTo({ $in: ['TH', 'VN', null] });
+      },
     );
   });
 });

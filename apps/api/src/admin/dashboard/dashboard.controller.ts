@@ -11,6 +11,7 @@ import type { Request } from 'express';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
 import { Roles } from '../roles.decorator';
+import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { DashboardService } from './dashboard.service';
 import { DashboardInsightsQueryDto } from './dto/dashboard-query.dto';
@@ -56,9 +57,11 @@ export class DashboardController {
   @Get('insights')
   getInsights(@Query() query: DashboardInsightsQueryDto, @Req() req?: Request) {
     return this.resolveAccess(req).then((access) =>
-      access
-        ? this.dashboardService.getInsights(query.range, access)
-        : this.dashboardService.getInsights(query.range),
+      this.dashboardService.getInsights(
+        query.range,
+        access ?? HQ_ACCESS,
+        query.market,
+      ),
     );
   }
 }
