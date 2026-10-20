@@ -29,7 +29,7 @@ import {
 import Label from "@/components/form/Label";
 import Input from "@/components/form/input/InputField";
 import DatePicker from "@/components/form/date-picker";
-import { MOCK_DEEPLINKS, filterDeeplinksForUser } from "@/data/mockDeeplinks";
+import { trackingLinkSourceLabel } from "@/lib/trackingLinkSource";
 import { normalizeUserEmails, normalizeUserMobiles } from "@/lib/userContact";
 import {
   conversionAdvSummary,
@@ -38,6 +38,7 @@ import {
 } from "@/lib/conversionFormat";
 import {
   getMembershipUsers,
+  getTrackingLinks,
   resolveCashbackRequest,
 } from "@/lib/api/adminModulesApi";
 import { pendingExtraCashbackRequests } from "@/lib/cashbackRequests";
@@ -883,7 +884,7 @@ const WithdrawDetail = () => {
         renderCell: (params) => (
           <div className="flex flex-col items-start gap-1 py-1 sm:flex-row sm:items-center sm:gap-2">
             <span className="text-head-sm-desc inline-flex rounded-full bg-gray-100 px-2 py-0.5 font-medium text-gray-800 dark:bg-white/[0.02] dark:text-gray-300">
-              {String(params.row.sourceType ?? "")}
+              {trackingLinkSourceLabel(String(params.row.source ?? ""))}
             </span>
             <span className="whitespace-nowrap text-gray-800 dark:text-white/90">
               {String(params.row.offerName ?? "")}
@@ -961,18 +962,20 @@ const WithdrawDetail = () => {
       rowIndex: index + 1,
     })) || [];
 
-  const userDeeplinks = useMemo(() => {
-    const uid = withdrawDetail?.user?._id ?? (typeof id === "string" ? id : "");
-    const emails = normalizeUserEmails(withdrawDetail?.user);
-    return filterDeeplinksForUser(MOCK_DEEPLINKS, uid, emails);
-  }, [withdrawDetail?.user, id]);
+  const trackingLinksUserId =
+    withdrawDetail?.user?._id ?? (typeof id === "string" ? id : "");
+  // The member's most recent 100 tracking links (#2882); the full history is
+  // on Brands Management → User tracking link.
+  const trackingLinksQ = useQuery({
+    queryKey: ["admin", "tracking-links", "user", trackingLinksUserId],
+    queryFn: () =>
+      getTrackingLinks({ userId: trackingLinksUserId, page: 1, limit: 100 }),
+    enabled: Boolean(trackingLinksUserId) && activeTab === "conversion",
+  });
+  const userDeeplinks = trackingLinksQ.data?.data ?? [];
 
   const rowsDataTrackingLinks = useMemo(
-    () =>
-      userDeeplinks.map((d, index) => ({
-        ...d,
-        _id: `tracking-link-${index}-${d.deeplink}`,
-      })),
+    () => userDeeplinks.map((d) => ({ ...d, _id: d.id })),
     [userDeeplinks],
   );
 
@@ -1953,15 +1956,20 @@ const WithdrawDetail = () => {
                     Tracking links from offers, shops & brands
                   </h2>
                   <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                    Tracking links associated with this user (mock data).
-                    Replace with API when available.
+                    Links this member opened from Shop Now, newest first.
                   </p>
                 </div>
-                {!withdrawDetail ? (
+                {!withdrawDetail || trackingLinksQ.isLoading ? (
                   <div className="h-40 animate-pulse rounded-lg bg-gray-100 dark:bg-white/[0.02]" />
+                ) : trackingLinksQ.isError ? (
+                  <p className="text-head-sm text-red-600 dark:text-red-500">
+                    {
+                      "Couldn't load this member's tracking links. Please refresh the page, or contact an administrator if it continues."
+                    }
+                  </p>
                 ) : userDeeplinks.length === 0 ? (
                   <NoData>
-                    No tracking link records for this user in mock data.
+                    This member has no tracking links yet.
                     <div className="mt-1">
                       Global tracking link admin:{" "}
                       <Link

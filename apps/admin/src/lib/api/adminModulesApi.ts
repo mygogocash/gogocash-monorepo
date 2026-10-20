@@ -32,6 +32,7 @@ import type {
   SubscriptionPlan,
   Transaction,
   UserMembership,
+  TrackingLinkRow,
   UserReferralSummary,
   UserWallet,
   WalletAdjustment,
@@ -175,6 +176,23 @@ function transactionFromApi(value: unknown): Transaction {
     isFlagged:
       typeof row.isFlagged === "boolean" ? row.isFlagged : row.flagged === true,
   } as Transaction;
+}
+
+function trackingLinkFromApi(value: unknown): TrackingLinkRow {
+  const row = isRecord(value) ? value : {};
+  return {
+    id: String(row._id ?? ""),
+    userId: String(row.user_id ?? ""),
+    email: String(row.email ?? ""),
+    source: String(row.source ?? ""),
+    offerId: typeof row.offer_id === "number" ? row.offer_id : null,
+    offerName: String(row.offer_name ?? ""),
+    deeplink: String(row.deeplink ?? ""),
+    clicks: numberOrDefault(row.clicks, 0),
+    lastClickAt: String(row.last_click_at ?? ""),
+    createDate: String(row.createdAt ?? ""),
+    updateDate: String(row.updatedAt ?? ""),
+  };
 }
 
 function emptyPage<T>(page = 1, limit = 10): Paginated<T> {
@@ -386,6 +404,19 @@ export async function getMembershipUsers(params: {
     },
   );
   return paginated<UserMembership>(data, params);
+}
+
+export async function getTrackingLinks(params: {
+  page?: number;
+  limit?: number;
+  search?: string;
+  userId?: string;
+}) {
+  const { data } = await client.get<unknown>("/admin/tracking-links", {
+    params: qp(params),
+  });
+  const page = paginated<unknown>(data, params);
+  return { ...page, data: page.data.map(trackingLinkFromApi) };
 }
 
 export async function putMembershipUserTier(userId: string, tierId: string) {

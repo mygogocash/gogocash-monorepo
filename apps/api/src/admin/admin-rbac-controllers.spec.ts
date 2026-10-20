@@ -23,6 +23,7 @@ import { AuthAdminGuard } from './jwt-auth-admin.guard';
 import { TrackingLivenessController } from './tracking-liveness/tracking-liveness.controller';
 import { FlashSaleAdminController } from 'src/flash-sale/flash-sale-admin.controller';
 import { FloatingWidgetAdminController } from 'src/floating-widget/floating-widget-admin.controller';
+import { TrackingLinksController } from './tracking-links/tracking-links.controller';
 
 const GUARDS = '__guards__';
 const rolesOnMethod = (C: unknown, m: string): string[] => {
@@ -62,6 +63,7 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     SearchController,
     CommissionManagementController,
     TrackingLivenessController,
+    TrackingLinksController,
   ];
 
   it('all attach RolesGuard at the class level', () => {

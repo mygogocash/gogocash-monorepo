@@ -570,15 +570,19 @@ describe('API route inventory', () => {
     // are their images. Public by necessity — a link preview is fetched by
     // LINE, Messenger and Facebook, never by a member — rate limited, and
     // they publish only fields the public quest and offer reads already do.
+    // 2026-10-20: #3681 ports #2882: TrackingLinksController (+1 controller)
+    //   with GET /admin/tracking-links (+1 path, +1 total, +1 role_gated):
+    //   `viewer` + RateLimitGuard like withdraw-all, market-scoped, every
+    //   read audited as tracking_link.list_viewed.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
-      total: 592,
-      controllers: 93,
-      paths: 511,
+      total: 593,
+      controllers: 94,
+      paths: 512,
       public: 100,
       authenticated: 141,
-      role_gated: 344,
+      role_gated: 345,
       partner_scoped: 1,
       internal: 6,
     });

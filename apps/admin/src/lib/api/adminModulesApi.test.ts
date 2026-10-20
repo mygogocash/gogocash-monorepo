@@ -26,6 +26,7 @@ import {
   getSubscriptionPlans,
   getSubscriptionStats,
   getSubscriptions,
+  getTrackingLinks,
   postMissingOrderNote,
   authProviderAvailabilityQueryKey,
   getAuthProviderAvailability,
@@ -125,6 +126,61 @@ describe("adminModulesApi", () => {
       total: 0,
       totalPages: 0,
     });
+  });
+
+  it("getTrackingLinks__given_the_real_list_contract__then_maps_rows_and_forwards_filters", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: {
+        data: [
+          {
+            _id: "d1",
+            user_id: "68bf99fed9667685c1637607",
+            email: "member@example.com",
+            source: "involve_xtra_click",
+            offer_id: 5116,
+            offer_name: "Makro PRO TH - CPS",
+            deeplink: "https://invol.co/abc",
+            clicks: 2,
+            last_click_at: "2026-09-28T02:42:10.000Z",
+            createdAt: "2026-09-28T02:41:00.000Z",
+            updatedAt: "2026-09-28T02:42:00.000Z",
+          },
+        ],
+        meta: { total: 1, page: 1, limit: 20, totalPages: 1 },
+      },
+    });
+
+    const page = await getTrackingLinks({
+      page: 1,
+      limit: 20,
+      search: "member",
+      userId: "68bf99fed9667685c1637607",
+    });
+
+    const [url, config] = mockClient.get.mock.calls[0];
+    expect(url).toBe("/admin/tracking-links");
+    expect(Object.fromEntries(config.params)).toEqual({
+      page: "1",
+      limit: "20",
+      search: "member",
+      userId: "68bf99fed9667685c1637607",
+    });
+    expect(page).toMatchObject({ total: 1, page: 1, totalPages: 1 });
+    expect(page.data).toEqual([
+      {
+        id: "d1",
+        userId: "68bf99fed9667685c1637607",
+        email: "member@example.com",
+        source: "involve_xtra_click",
+        offerId: 5116,
+        offerName: "Makro PRO TH - CPS",
+        deeplink: "https://invol.co/abc",
+        clicks: 2,
+        lastClickAt: "2026-09-28T02:42:10.000Z",
+        createDate: "2026-09-28T02:41:00.000Z",
+        updateDate: "2026-09-28T02:42:00.000Z",
+      },
+    ]);
   });
 
   it("getSubscriptions__given_missing_response_data__then_returns_empty_page", async () => {
