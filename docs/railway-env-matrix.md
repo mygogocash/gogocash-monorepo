@@ -51,6 +51,13 @@ railway variables --set 'NODE_ENV=production' --service gogocash-api
 # railway variables --set 'SPONSOR_PARTNER_EVENTS_API=1' --service gogocash-api
 # railway variables --set 'SPONSOR_PARTNER_BEARER_TOKEN=<SET_ME>' --service gogocash-api
 # railway variables --set 'SPONSOR_PARTNER_HMAC_SECRET=<SET_ME: openssl rand -hex 32>' --service gogocash-api
+# Upsize-event Max cap (#2845). OFF while unset/invalid (base max_cap as before).
+# The owner sets it to the production release time (ISO instant) at deploy, the
+# SAME value on gogocash-api and gogocash-worker (the worker runs the nightly
+# referral bonus and partner pulls; a mismatch would price the bonus and the
+# wallet differently):
+# railway variables --set 'UPSIZE_MAX_CAP_ENFORCE_FROM=<SET_ME: release time, e.g. 2026-10-01T03:00:00Z>' --service gogocash-api
+# railway variables --set 'UPSIZE_MAX_CAP_ENFORCE_FROM=<SET_ME: same value>' --service gogocash-worker
 
 # minimum to be USABLE (auth + Mongo-touching routes)
 railway variables --set 'JWT_SECRET=<SET_ME: openssl rand -hex 32 — customer JWT>' --service gogocash-api

@@ -333,11 +333,6 @@ export function accumulateMaxCapZeroBackpay(
   warnOnSafetyLimit(summary, input.fee);
   const feeMaxCap = safetyLimit ?? Number.POSITIVE_INFINITY;
   const now = input.now ?? new Date();
-  // The same live caps in the shape the debt note's `bonusDebtRowFrom` reads
-  // (`conversion-offer-identity.util` `OfferMaxCapIndex`, same join key).
-  const debtNoteOfferCaps = new Map(
-    [...input.offerMaxCaps].map(([key, offer]) => [key, offer.max_cap]),
-  );
 
   for (const row of input.conversions) {
     summary.scanned += 1;
@@ -442,7 +437,9 @@ export function accumulateMaxCapZeroBackpay(
             referral_bonus_dispatch_status: 'settled',
             referral_bonus_dispatch_outcome: 'zero_bonus',
           },
-          debtNoteOfferCaps,
+          // Same join key and value shape as the debt note's own index
+          // (`conversion-offer-identity.util` `OfferMaxCapIndex`).
+          input.offerMaxCaps,
         ),
         now,
       );

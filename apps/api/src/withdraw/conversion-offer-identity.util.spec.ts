@@ -7,6 +7,7 @@ import {
   OfferMaxCapIndexMissingError,
   tryLoadOfferMaxCapIndex,
 } from './conversion-offer-identity.util';
+import { buildUpsizeMaxCapExpression } from './upsize-max-cap';
 
 describe('buildConversionOfferLookupVariables', () => {
   it('prefers verified catalogue attribution and preserves the legacy provider fallback', () => {
@@ -18,8 +19,9 @@ describe('buildConversionOfferLookupVariables', () => {
     });
   });
 
-  it('pins manual rows to their click-time cap and fails closed when absent', () => {
-    expect(buildConversionMaxCapExpression(500)).toEqual({
+  it('pins manual rows to their click-time cap and fails closed when absent; with the upsize cap enforced, a live upsize cap wins inside its window (#2845)', () => {
+    const upsizeFrom = new Date('2026-10-01T00:00:00.000Z');
+    expect(buildConversionMaxCapExpression(500, upsizeFrom)).toEqual({
       $cond: [
         {
           $or: [
@@ -28,8 +30,35 @@ describe('buildConversionOfferLookupVariables', () => {
           ],
         },
         { $ifNull: ['$catalog_max_cap', null] },
-        { $ifNull: ['$offer.max_cap', 500] },
+        {
+          // #2845: a live upsize cap wins for purchases inside its window.
+          $ifNull: [
+            buildUpsizeMaxCapExpression(upsizeFrom),
+            { $ifNull: ['$offer.max_cap', 500] },
+          ],
+        },
       ],
+    });
+  });
+
+  it('#2845: with the upsize cap not enforced, the expression is exactly the pre-#2845 rule', () => {
+    const upsizeFrom = new Date('2026-10-01T00:00:00.000Z');
+    const enforced = buildConversionMaxCapExpression(500, upsizeFrom) as {
+      $cond: [unknown, unknown, { $ifNull: [unknown, unknown] }];
+    };
+    expect(buildConversionMaxCapExpression(500, null)).toEqual({
+      $cond: [
+        enforced.$cond[0],
+        enforced.$cond[1],
+        enforced.$cond[2].$ifNull[1],
+      ],
+    });
+    expect(
+      JSON.stringify(buildConversionMaxCapExpression(500, null)),
+    ).not.toContain('upsize');
+    // Main's base rule, unchanged: a cap of 0 is a cap (#2844 undecided).
+    expect(enforced.$cond[2].$ifNull[1]).toEqual({
+      $ifNull: ['$offer.max_cap', 500],
     });
   });
 
@@ -127,7 +156,16 @@ describe('loadOfferMaxCapIndex + conversionConfiguredMaxCap', () => {
     expect(model.find).toHaveBeenCalledTimes(1);
     expect(model.find).toHaveBeenCalledWith(
       { offer_id: { $in: [1, 2] } },
-      { offer_id: 1, source: 1, max_cap: 1 },
+      {
+        offer_id: 1,
+        source: 1,
+        max_cap: 1,
+        upsize_max_cap: 1,
+        upsize_start_date: 1,
+        upsize_end_date: 1,
+        upsize_start_time: 1,
+        upsize_end_time: 1,
+      },
     );
   });
 

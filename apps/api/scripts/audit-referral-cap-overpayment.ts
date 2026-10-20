@@ -332,6 +332,10 @@ export async function runReferralCapOverpaymentAudit(
               catalog_offer_source: 1,
               attribution_source: 1,
               catalog_max_cap: 1,
+              // #2845: the upsize decision saved at ingest wins over the
+              // live offer, exactly as in the payout paths.
+              upsize_window_matched: 1,
+              upsize_max_cap_snapshot: 1,
             },
           )
           .toArray()

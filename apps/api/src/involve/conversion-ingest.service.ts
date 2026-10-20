@@ -10,6 +10,8 @@ import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { conversionRowMarket } from './conversion-row-market';
+import { stampUpsizeMaxCapSnapshot } from 'src/withdraw/upsize-max-cap-snapshot';
+import { upsizeMaxCapEnforceFromEnv } from 'src/withdraw/upsize-max-cap';
 import { convertToUSD } from 'src/utils/helper';
 import {
   INGEST_FX_PENDING_REASON,
@@ -262,6 +264,11 @@ const INTERNAL_ATTRIBUTION_FIELDS = [
   'catalog_currency',
   'catalog_policy_version',
   'user_id',
+  // #2845: the upsize Max cap decision is ours, written once after ingest by
+  // `stampUpsizeMaxCapSnapshot`. No feed or replay may set or overwrite it.
+  'upsize_window_matched',
+  'upsize_max_cap_snapshot',
+  'upsize_snapshot_at',
   // `market` is deliberately NOT stripped here. It cannot be injected: both
   // postback lanes build their payload through `mapPostbackQueryToConversion`,
   // an explicit field whitelist, and the admin lane builds its payload
@@ -1409,6 +1416,7 @@ export class ConversionIngestService {
         priced,
         lifecycleOptions,
       );
+      await this.stampUpsizeSnapshot(priced);
       const sideEffectPayload =
         outcome.outcome === 'quarantined'
           ? this.quarantineActivationMismatch(priced, 'lifecycle_quarantined', {
@@ -1464,6 +1472,7 @@ export class ConversionIngestService {
       priced,
       { upsert: true, returnDocument: 'after' },
     );
+    await this.stampUpsizeSnapshot(priced);
     if (isAuthoritativePull) {
       this.captureAuthoritativeConversionRecorded(
         priced as Record<string, unknown>,
@@ -1480,6 +1489,35 @@ export class ConversionIngestService {
       });
     }
     return priced;
+  }
+
+  /**
+   * #2845 — save the upsize Max cap decision on the stored row, once. Off (no
+   * reads, no writes) while UPSIZE_MAX_CAP_ENFORCE_FROM is unset. A failure is
+   * logged and swallowed: the row then reads the live offer, as every row did
+   * before the snapshot existed, and the next ingest of it tries again.
+   */
+  private async stampUpsizeSnapshot(
+    conversion: Record<string, unknown>,
+  ): Promise<void> {
+    const enforceFrom = upsizeMaxCapEnforceFromEnv();
+    if (!enforceFrom) return;
+    try {
+      await stampUpsizeMaxCapSnapshot(
+        {
+          conversionModel: this.conversionModel as never,
+          offerModel: this.offerModel as never,
+          enforceFrom,
+        },
+        conversion,
+      );
+    } catch (error) {
+      this.logger.warn(
+        `upsize_snapshot_failed conversion_id=${String(conversion.conversion_id)} reason=${
+          error instanceof Error ? error.name : 'UnknownError'
+        }`,
+      );
+    }
   }
 
   /**
