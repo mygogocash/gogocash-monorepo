@@ -62,3 +62,28 @@ describe("brandSectionSaveBlockedMessage", () => {
     expect(brandSectionSaveBlockedMessage("Shopee")).toBeNull();
   });
 });
+
+// #2885 — a synced Involve draft can reach Brand Info → Edit with no name or
+// lookup slug at all; opening Edit threw `reading 'trim'` and hid the only
+// place a draft can be named and switched on.
+describe("unnamed synced drafts", () => {
+  const draft = {
+    ...baseSnapshot,
+    offer_name_display: undefined,
+    lookup_value: undefined,
+  } as unknown as BrandSectionEditValues;
+
+  it("isBrandSectionDirty > given a draft with no name or slug > then compares without throwing", () => {
+    expect(() => isBrandSectionDirty(draft, draft)).not.toThrow();
+    expect(isBrandSectionDirty(draft, draft)).toBe(false);
+    expect(
+      isBrandSectionDirty({ ...draft, offer_name_display: "Big C" }, draft),
+    ).toBe(true);
+  });
+
+  it("brandSectionSaveBlockedMessage > given no name at all > then asks for one instead of throwing", () => {
+    expect(brandSectionSaveBlockedMessage(undefined as unknown as string)).toBe(
+      "Enter a display name for this offer before saving.",
+    );
+  });
+});

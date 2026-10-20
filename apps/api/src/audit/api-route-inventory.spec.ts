@@ -598,6 +598,9 @@ describe('API route inventory', () => {
     //   controller) with GET /admin/feature-status (+1 path, +1 total,
     //   +1 role_gated): `viewer`; booleans and fixed copy only, never a
     //   variable's value.
+    // 2026-10-20 (#2885, ports #2907): POST /involve/import-offer (+1 path,
+    //   +1 total, +1 role_gated): `superadmin` audited write that imports
+    //   one Involve-approved brand as a hidden review draft.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -616,12 +619,14 @@ describe('API route inventory', () => {
       // /brand/{id}/delete-warnings, described above.
       // +1 controller / +1 path / +1 total / +1 role_gated 2026-10-20 (#2885):
       // FeatureStatusController, described above.
-      total: 608,
+      // +1 path / +1 total / +1 role_gated 2026-10-20 (#2885): POST
+      // /involve/import-offer, described above.
+      total: 609,
       controllers: 98,
-      paths: 524,
+      paths: 525,
       public: 100,
       authenticated: 142,
-      role_gated: 359,
+      role_gated: 360,
       partner_scoped: 1,
       internal: 6,
     });

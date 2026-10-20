@@ -1530,7 +1530,7 @@ const FormOffer = ({
     !inBrand &&
     !offer?.offer_name_display?.trim() &&
     !offer?.offer_name?.trim() &&
-    Boolean(form.offer_name_display.trim());
+    Boolean(form.offer_name_display?.trim());
   const brandDirty =
     unsavedDraftName ||
     isBrandSectionDirty(

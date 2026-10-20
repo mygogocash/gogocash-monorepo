@@ -34,7 +34,7 @@ export function isBrandSectionDirty(
 }
 
 export function brandSectionSaveBlockedMessage(
-  offerNameDisplay: string,
+  offerNameDisplay: string | null | undefined,
 ): string | null {
   if (!(offerNameDisplay ?? "").trim()) {
     return "Enter a display name for this offer before saving.";
