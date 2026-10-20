@@ -52,6 +52,7 @@ import { CustomerMissingOrdersScreen } from "@mobile/screens/CustomerMissingOrde
 import { ToastProvider } from "@mobile/components/Toast";
 import { openExternalUrl } from "@mobile/components/openExternalUrl";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
+import { ApiError } from "@mobile/api/client";
 import { findRefreshControls, getOnlyRefreshControl, pullToRefresh } from "@mobile/test-support/refreshControls";
 
 const CLAIM = {
@@ -179,6 +180,47 @@ describe("Missing orders · the picked page on the real screen", () => {
     expect(screen.getByRole("button", { name: "Copy claim-new-77" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "View claim status" }));
     expect(await screen.findByTestId("missing-guide-claims")).toBeTruthy();
+  });
+
+  // #3094 — #3570 left the repeat-claim refusal out because production's API
+  // had none. With the API refusing a repeat, the picked page shows the same
+  // member-facing words as today's page and never shows "Claim sent".
+  it("send > given a repeat claim for an order already tracked > shows the tracked status in words, not Claim sent", async () => {
+    const client = backendClient();
+    client.postFormData.mockImplementation(() =>
+      Promise.reject(
+        new ApiError(
+          "We already tracked this order.",
+          409,
+          "MISSING_ORDER_ALREADY_TRACKED",
+          undefined,
+          undefined,
+          { trackedStatus: "pending" },
+        ),
+      ),
+    );
+    renderScreen();
+    await fillForm();
+    await waitFor(() => {
+      fireEvent.click(screen.getByRole("button", { name: "Next" }));
+      expect(screen.getByTestId("missing-guide-check")).toBeTruthy();
+    });
+    await act(async () => {
+      fireEvent.click(
+        within(screen.getByTestId("missing-guide-check")).getByRole("button", {
+          name: "Submit claim",
+        }),
+      );
+    });
+
+    await waitFor(() => expect(client.postFormData).toHaveBeenCalledTimes(1));
+    expect(
+      await screen.findByText(
+        "We already tracked this order. It is waiting for the shop's confirmation.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/HTTP 409/)).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Claim sent" })).toBeNull();
   });
 
   it("sent > given Continue Shopping > goes to the brands, as today's Shop More does", async () => {

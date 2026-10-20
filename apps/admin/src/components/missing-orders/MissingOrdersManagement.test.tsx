@@ -508,6 +508,85 @@ describe("MissingOrdersManagement real API states", () => {
     expect(screen.getByRole("button", { name: "Submit" })).toBeDisabled();
   });
 
+  it("#3094 detail > given the order is already tracked > warns with the conversion and blocks Submit with a reason", async () => {
+    api.getMissingOrderDetail.mockResolvedValue({
+      ...claim,
+      partnerTracking: tracking,
+      trackedConversions: [
+        {
+          conversionId: "676970821",
+          status: "approved",
+          offerName: "Shopee TH - CPS",
+          convertedAt: "2026-06-24T10:00:00.000Z",
+        },
+      ],
+    });
+    renderManagement();
+
+    fireEvent.click(await screen.findByRole("button", { name: /actions/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open" }));
+
+    const warning = await screen.findByRole("region", {
+      name: "Already tracked",
+    });
+    expect(warning).toHaveTextContent("676970821");
+    expect(warning).toHaveTextContent("approved");
+    expect(warning).toHaveTextContent("Shopee TH - CPS");
+    const submit = screen.getByRole("button", { name: "Submit" });
+    expect(submit).toBeDisabled();
+    expect(submit).toHaveAccessibleDescription(
+      "Submit is off: the partner already reported this order, so it would reject a repeat claim.",
+    );
+  });
+
+  it.each(["under_review", "approved", "rejected"] as const)(
+    "#3094 detail > given a %s claim whose order the partner reported > names the conversion without talking about Submit",
+    async (status) => {
+      api.getMissingOrderDetail.mockResolvedValue({
+        ...claim,
+        status,
+        partnerTracking: tracking,
+        trackedConversions: [
+          {
+            conversionId: "765569554",
+            status: "rejected",
+            offerName: "Shopee TH - CPS",
+            convertedAt: "2026-06-25T10:00:00.000Z",
+          },
+        ],
+      });
+      renderManagement();
+
+      fireEvent.click(await screen.findByRole("button", { name: /actions/i }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Open" }));
+
+      const warning = await screen.findByRole("region", {
+        name: "Already tracked",
+      });
+      expect(warning).toHaveTextContent(
+        "Partner reported this order as conversion 765569554 (rejected).",
+      );
+      expect(warning).not.toHaveTextContent(/Submit is off/);
+    },
+  );
+
+  it("#3094 detail > given no tracked conversion > shows no warning and Submit works", async () => {
+    api.getMissingOrderDetail.mockResolvedValue({
+      ...claim,
+      partnerTracking: tracking,
+      trackedConversions: [],
+    });
+    renderManagement();
+
+    fireEvent.click(await screen.findByRole("button", { name: /actions/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open" }));
+
+    expect(await screen.findByRole("button", { name: "Submit" })).toBeEnabled();
+    expect(
+      screen.queryByRole("region", { name: "Already tracked" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("detail > Submit records the claim as sent to the partner", async () => {
     api.getMissingOrderDetail.mockResolvedValue({
       ...claim,

@@ -14,9 +14,18 @@ import {
   mongoFilter,
   requireOneOf,
 } from 'src/common/mongo-query';
+import type { MissingOrderTrackedConversion } from '@gogocash/contracts';
+import { canonicalConversionStatus } from 'src/common/conversion-status';
+import {
+  TRACKED_ORDER_PROJECTION,
+  normalizeClaimOrderNumber,
+  trackedOrderFilter,
+  trackedOrderIdentity,
+} from 'src/offer/missing-order-tracked-order';
 import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { User } from 'src/user/schemas/user.schema';
+import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import {
   ADMIN_GEO_OUT_OF_SCOPE,
   HQ_ACCESS,
@@ -32,6 +41,11 @@ import {
 import { normalizeMissionOrderStatus } from './missing-order-status';
 import { MissingOrderPartnerTracer } from './missing-order-partner-tracer.service';
 
+/** Rows the narrowing read may return before the identity keeps the order's own. */
+const TRACKED_CONVERSIONS_READ_LIMIT = 20;
+/** Enough to show admin every order line of one order. */
+const TRACKED_CONVERSIONS_LIMIT = 10;
+
 @Injectable()
 export class MissingOrdersService {
   constructor(
@@ -44,6 +58,9 @@ export class MissingOrdersService {
     private readonly userModel?: Model<User>,
     @Optional()
     private readonly partnerTracer?: MissingOrderPartnerTracer,
+    @Optional()
+    @InjectModel(Conversion.name)
+    private readonly conversionModel?: Model<Conversion>,
   ) {}
 
   private async userIdsInScope(
@@ -338,7 +355,65 @@ export class MissingOrdersService {
       toMissingOrderClaim(order as unknown as Record<string, unknown>),
     ]);
     const [claim] = await this.attachPartnerTracking(named, [order]);
-    return claim;
+    const trackedConversions = await this.trackedConversionsFor(order);
+    return trackedConversions === null
+      ? claim
+      : { ...claim, trackedConversions };
+  }
+
+  /**
+   * #3094 — the claimant's own conversions that already are the claim's
+   * order, read through the merchant-order identity (#3093) exactly as the
+   * customer claim guard reads them. Admin only: the customer mapper never
+   * sees this. Scoped to the claim's `user_id`, so another member's
+   * conversion for the same order number is never read. Null when there is
+   * no conversion store to ask.
+   */
+  private async trackedConversionsFor(
+    row: unknown,
+  ): Promise<MissingOrderTrackedConversion[] | null> {
+    if (!this.conversionModel) return null;
+    const claim = row as {
+      user_id?: unknown;
+      order_id?: unknown;
+      orderId?: unknown;
+    };
+    const orderNumber = normalizeClaimOrderNumber(
+      claim.order_id ?? claim.orderId,
+    );
+    const userId = claim.user_id;
+    if (!orderNumber || !userId || !Types.ObjectId.isValid(String(userId))) {
+      return [];
+    }
+    const candidates = (await this.conversionModel
+      .find(
+        trackedOrderFilter(
+          new Types.ObjectId(String(userId)),
+          orderNumber,
+        ) as never,
+      )
+      .select(TRACKED_ORDER_PROJECTION)
+      .sort({ datetime_conversion: -1 })
+      .limit(TRACKED_CONVERSIONS_READ_LIMIT)
+      .lean()
+      .exec()) as unknown as Record<string, unknown>[];
+    return candidates
+      .filter((conversion) => trackedOrderIdentity(conversion, orderNumber))
+      .slice(0, TRACKED_CONVERSIONS_LIMIT)
+      .map((conversion) => {
+        const raw = conversion.datetime_conversion;
+        const convertedAt =
+          raw instanceof Date ? raw : raw ? new Date(String(raw)) : null;
+        return {
+          conversionId: String(conversion.conversion_id ?? ''),
+          status: canonicalConversionStatus(conversion.conversion_status),
+          offerName: String(conversion.offer_name ?? ''),
+          convertedAt:
+            convertedAt && !Number.isNaN(convertedAt.getTime())
+              ? convertedAt.toISOString()
+              : null,
+        };
+      });
   }
 
   /** Rows are the raw claims `claims` were mapped from, in the same order. */
@@ -484,6 +559,13 @@ export class MissingOrdersService {
       (existing as { user_id?: unknown }).user_id,
       access,
     );
+    // #3094 — the partner rejects a claim for an order it already reported.
+    const [tracked] = (await this.trackedConversionsFor(existing)) ?? [];
+    if (tracked) {
+      throw new ConflictException(
+        `This order is already tracked as conversion ${tracked.conversionId} (${tracked.status}). Do not send it to the partner again.`,
+      );
+    }
     const tracking = this.partnerTracer
       ? await this.partnerTracer.traceClaim(existing)
       : null;

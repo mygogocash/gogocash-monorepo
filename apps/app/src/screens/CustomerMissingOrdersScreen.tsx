@@ -43,6 +43,7 @@ import {
   formatMissingOrderStatus,
   formatMissingOrderApiError,
   formatMissingOrderEvidenceRejectionReason,
+  isMissingOrderRepeatClaimError,
   listMissingOrders,
   MISSING_ORDER_STATUS_ANY,
   MISSING_ORDER_EVIDENCE_UNAVAILABLE_MESSAGE,
@@ -787,8 +788,12 @@ function MissingOrdersFormPanel({
               : null,
           );
           // The claim state is untouched, so Try again can re-submit the SAME
-          // claim — including the server's named 400 refusals.
-          setSubmitRetryAvailable(evidenceUploadEnabled);
+          // claim — including the server's named 400 refusals. Never for a
+          // repeat claim (#3094): the order is already tracked or claimed, so
+          // filing it again cannot succeed.
+          setSubmitRetryAvailable(
+            evidenceUploadEnabled && !isMissingOrderRepeatClaimError(error),
+          );
           haptics.error();
         } finally {
           uploadAbortRef.current = null;

@@ -117,6 +117,52 @@ function MoneyCell({ amount }: { amount: number }) {
   );
 }
 
+const TRACKED_REASON_ID = "missing-order-tracked-reason";
+
+/**
+ * #3094 — the claimant already has this claim's order as a conversion. On a
+ * New claim the partner would reject a repeat, so Submit is off while this
+ * shows. On a claim already sent or answered there is no Submit to explain;
+ * the frame names the conversion the partner reported instead.
+ */
+function AlreadyTrackedFrame({ claim }: { claim: MissingOrderClaim }) {
+  const conversions = claim.trackedConversions ?? [];
+  const [latest] = conversions;
+  if (!latest) return null;
+  return (
+    <section
+      aria-labelledby="missing-order-tracked-heading"
+      className="text-head-sm rounded-2xl border border-amber-300 bg-amber-50 p-5 text-amber-950 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-600"
+    >
+      <h3 id="missing-order-tracked-heading" className="font-semibold">
+        Already tracked
+      </h3>
+      {claim.status === "pending" ? (
+        <p id={TRACKED_REASON_ID} className="mt-1">
+          Submit is off: the partner already reported this order, so it would
+          reject a repeat claim.
+        </p>
+      ) : (
+        <p className="mt-1">
+          Partner reported this order as conversion {latest.conversionId} (
+          {latest.status}).
+        </p>
+      )}
+      <ul className="mt-3 space-y-1">
+        {conversions.map((conversion, index) => (
+          <li key={`${conversion.conversionId}-${index}`}>
+            <span className="font-mono">
+              Conversion {conversion.conversionId}
+            </span>{" "}
+            · {conversion.status} · {conversion.offerName || "—"} ·{" "}
+            {formatDateTime(conversion.convertedAt, { seconds: false })}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 // Which partner and programme the customer's last tap went through.
 function PartnerLine({ claim }: { claim: MissingOrderClaim }) {
   const tracking = claim.partnerTracking;
@@ -269,6 +315,7 @@ export default function MissingOrdersManagement() {
 
   const stats = statsQ.data;
   const rows = listQ.data?.data ?? [];
+  const alreadyTracked = (detailQ.data?.trackedConversions?.length ?? 0) > 0;
 
   return (
     <div className="space-y-6">
@@ -298,7 +345,11 @@ export default function MissingOrdersManagement() {
                 disabled={
                   (detailQ.data.partnerTracking != null &&
                     !detailQ.data.partnerTracking.partner) ||
+                  alreadyTracked ||
                   submitClaim.isPending
+                }
+                aria-describedby={
+                  alreadyTracked ? TRACKED_REASON_ID : undefined
                 }
                 onClick={() => void submitClaim.mutateAsync(claimId!)}
               >
@@ -318,6 +369,7 @@ export default function MissingOrdersManagement() {
             />
           ) : detailQ.data ? (
             <div className="max-w-2xl space-y-4">
+              <AlreadyTrackedFrame claim={detailQ.data} />
               <PartnerTrackingFrame
                 claim={detailQ.data}
                 onUndo={() => void unsubmitClaim.mutateAsync(claimId!)}
