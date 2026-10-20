@@ -38,6 +38,8 @@ const REFUSALS: Record<string, string> = {
     "Not approved — this friend already has an inviter. Nothing was changed.",
   not_found: "That claim no longer exists.",
   not_pending: "Somebody else already settled this claim.",
+  referral_cycle:
+    "Not approved — this friend invited the inviter, directly or further up, so it would make a referral loop. Nothing was changed.",
 };
 
 export default function ClaimQueueScreen() {
