@@ -43,6 +43,7 @@ describe('UserController', () => {
     getBalanceMyCashback: jest.fn().mockResolvedValue({ available: 0 }),
     getReferrerCard: jest.fn().mockResolvedValue(null),
     recordReferralLinkOpen: jest.fn().mockResolvedValue(undefined),
+    nameMyInviter: jest.fn().mockResolvedValue({ named: true }),
   };
   const adminActivity = {
     appendRead: jest.fn().mockResolvedValue(undefined),
@@ -578,6 +579,40 @@ describe('UserController', () => {
       // limiter is therefore the only thing standing in front of it.
       expect(guards).not.toContain(FirebaseAuthGuard);
       expect(guards.length).toBeGreaterThan(0);
+    });
+  });
+
+  describe('POST /user/referral-inviter', () => {
+    const FRIEND = '6a78a0fa0b79a708a0801222';
+    const req = { user: { sub: FRIEND } } as unknown as Request;
+
+    it.each(['post_signup', 'referral_page'] as const)(
+      'given source %s > then the service is told where the answer came from',
+      async (source) => {
+        await controller.nameMyInviter({ code: 'ABC234', source }, req);
+
+        expect(userService.nameMyInviter).toHaveBeenCalledWith({
+          code: 'ABC234',
+          source,
+          userId: FRIEND,
+        });
+      },
+    );
+
+    it('given no source > then the service gets none and the reply is unchanged', async () => {
+      userService.nameMyInviter.mockResolvedValueOnce({
+        named: false,
+        reason: 'referral_cycle',
+      });
+
+      await expect(
+        controller.nameMyInviter({ code: 'ABC234' }, req),
+      ).resolves.toEqual({ named: false, reason: 'referral_cycle' });
+      expect(userService.nameMyInviter).toHaveBeenCalledWith({
+        code: 'ABC234',
+        source: undefined,
+        userId: FRIEND,
+      });
     });
   });
 });

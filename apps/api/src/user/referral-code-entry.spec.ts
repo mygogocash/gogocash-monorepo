@@ -14,7 +14,12 @@ function deps() {
 
 describe('recording a typed referral code', () => {
   it('given the vocabulary > then it says where the keystroke happened', () => {
-    expect(REFERRAL_CODE_ENTRY_SOURCES).toEqual(['signup', 'named_after']);
+    expect(REFERRAL_CODE_ENTRY_SOURCES).toEqual([
+      'signup',
+      'named_after',
+      'post_signup',
+      'referral_page',
+    ]);
   });
 
   it('given a code that resolved > then the owner is recorded with it', async () => {
