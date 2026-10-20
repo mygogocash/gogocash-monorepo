@@ -6,10 +6,10 @@
  * in the app ever read the parameter, so every Firebase-path referral silently
  * credited nobody (found 2026-08-11).
  *
- * Founder decisions 2026-08-11: 30-day attribution window, most-recent link
- * wins, and the referral must survive a full app restart on phones — invite
- * links get shared in LINE and opened on mobile, so that is where the real
- * referrals live.
+ * Founder decisions 2026-08-11: most-recent link wins, and the referral must
+ * survive a full app restart on phones — invite links get shared in LINE and
+ * opened on mobile, so that is where the real referrals live. The attribution
+ * window started at 30 days and became 90 on 2026-09-14 (#2608).
  *
  * Storage is web `localStorage` or native `AsyncStorage`, whichever exists,
  * behind one async seam. Reads are async because every React Native store is;
@@ -21,8 +21,12 @@
 
 const STORAGE_KEY = "gogocash.pendingReferral.v1";
 
-/** Founder decision 2026-08-11 — credit the referrer for 30 days after the click. */
-const ATTRIBUTION_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+/**
+ * Owner decision 2026-09-14 on #2608 — an opened link holds its claim for 90
+ * days, matching the server's 90-day retention of link-open records. Links
+ * only: the friend's typed "who invited you" code keeps its own 30 days.
+ */
+const ATTRIBUTION_WINDOW_MS = 90 * 24 * 60 * 60 * 1000;
 
 /**
  * Referral codes are the referrer's Mongo ObjectId — `buildReferralInviteUrl`

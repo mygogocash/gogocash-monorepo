@@ -123,21 +123,23 @@ describe("pendingReferral", () => {
     await expect(peekPendingReferralId()).resolves.toBe(BOB);
   });
 
-  it("peekPendingReferralId > given a click 29 days ago > then still credited", async () => {
+  it("peekPendingReferralId > given a click 89 days ago > then still credited", async () => {
+    // Owner decision 2026-09-14 (#2608): an opened link holds its claim for 90
+    // days, the same as the server keeps the open record. It was 30 before.
     vi.useFakeTimers();
     vi.setSystemTime(CLICKED_AT);
     captureReferralId(ANN);
 
-    vi.setSystemTime(CLICKED_AT + 29 * DAY_MS);
+    vi.setSystemTime(CLICKED_AT + 89 * DAY_MS);
     await expect(peekPendingReferralId()).resolves.toBe(ANN);
   });
 
-  it("peekPendingReferralId > given a click 31 days ago > then expired and cleared", async () => {
+  it("peekPendingReferralId > given a click 91 days ago > then expired and cleared", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(CLICKED_AT);
     captureReferralId(ANN);
 
-    vi.setSystemTime(CLICKED_AT + 31 * DAY_MS);
+    vi.setSystemTime(CLICKED_AT + 91 * DAY_MS);
     await expect(peekPendingReferralId()).resolves.toBeNull();
     // Expiry must purge the store, not merely hide the value.
     await expect(consumePendingReferralId()).resolves.toBeNull();
@@ -150,7 +152,7 @@ describe("pendingReferral", () => {
     await expect(consumePendingReferralId()).resolves.toBeNull();
   });
 
-  it("survives an app restart — the founder's 30-day promise on phones", async () => {
+  it("survives an app restart — the founder's 90-day promise on phones", async () => {
     // The whole point of AsyncStorage over in-memory: kill the app, come back
     // tomorrow, still get credited. Simulated by wiping module memory while
     // leaving the persistent store intact.
@@ -165,7 +167,7 @@ describe("pendingReferral", () => {
 
   it("survives an app restart when the link carried a short ?ref= code", async () => {
     // The pretty link is the one members actually share, so it must clear the
-    // same 30-day bar as the raw-id link above. Until #2205 the stored entry was
+    // same 90-day bar as the raw-id link above. Until #2205 the stored entry was
     // validated on read-back against the 24-hex id shape ONLY, so a short code
     // was written to disk and then silently discarded on the next cold start —
     // tap today, sign up tomorrow, referrer paid nothing.
@@ -223,6 +225,18 @@ describe("pendingReferral", () => {
     expect(land).toHaveBeenCalledWith({ linkShape: "liff_state" });
   });
 
+  it("keeps a restart-restored entry that is still inside the window", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(CLICKED_AT);
+    captureReferralId(ANN);
+    await vi.advanceTimersByTimeAsync(0);
+
+    store = await simulateAppRestart(store);
+    vi.setSystemTime(CLICKED_AT + 89 * DAY_MS);
+
+    await expect(peekPendingReferralId()).resolves.toBe(ANN);
+  });
+
   it("drops a restart-restored entry that has since expired", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(CLICKED_AT);
@@ -230,7 +244,7 @@ describe("pendingReferral", () => {
     await vi.advanceTimersByTimeAsync(0);
 
     store = await simulateAppRestart(store);
-    vi.setSystemTime(CLICKED_AT + 31 * DAY_MS);
+    vi.setSystemTime(CLICKED_AT + 91 * DAY_MS);
 
     await expect(peekPendingReferralId()).resolves.toBeNull();
   });
