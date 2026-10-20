@@ -157,14 +157,20 @@ describe('Admin money/sensitive controllers enforce roles', () => {
   });
 
   // A shop link sets a customer cashback rate and picks the programme whose
-  // tracking the order goes through (#2835). Reads are `viewer`; every write
-  // is superadmin with no catalog permission, like the brand pages.
+  // tracking the order goes through (#2835). Reads are `viewer`; every write,
+  // and the Xtra import preview that leads to one, is superadmin with no
+  // catalog permission, like the brand pages.
   it('shop-link routes: reads are viewer, writes superadmin with no catalog permission', () => {
     for (const method of ['list', 'programmes', 'get']) {
       expect(rolesOnMethod(ShopLinksController, method)).toEqual(['viewer']);
       expect(permissionsOnMethod(ShopLinksController, method)).toEqual([]);
     }
-    for (const method of ['create', 'update']) {
+    for (const method of [
+      'create',
+      'update',
+      'previewXtraImport',
+      'applyXtraImport',
+    ]) {
       expect(rolesOnMethod(ShopLinksController, method)).toEqual([
         'superadmin',
       ]);

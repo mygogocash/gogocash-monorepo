@@ -9,7 +9,8 @@ import { SHOP_MARKETPLACES, type ShopMarketplace } from '../shop-link.rules';
  * Separate from `involve_shops` on purpose: that collection is the nightly
  * Involve Commissions Xtra feed, upserted and soft-deleted by the sync, so an
  * admin edit there would be overwritten. A shop link is owned by the admin;
- * `source: 'involve_xtra'` is reserved for shops imported from that feed later.
+ * `source: 'involve_xtra'` marks shops the admin imported from that feed (see
+ * `shop-link-xtra-import.plan.ts`).
  *
  * Nothing customer-facing reads this collection yet. `shop_url` is always the
  * shop's own page on the marketplace site, never a partner tracking link: a
@@ -18,11 +19,12 @@ import { SHOP_MARKETPLACES, type ShopMarketplace } from '../shop-link.rules';
  *
  * `autoIndex: false`, the repo rule: an API deploy never builds indexes. The
  * indexes below are created by `npm run migrate:shop-link-indexes`
- * (`shop-link-index.migration.ts`), and admin writes wait for the unique one.
+ * (`shop-link-index.migration.ts`), and admin writes wait for the unique ones.
  */
 export const SHOP_LINK_COLLECTION = 'shop_links';
 
 export const SHOP_LINK_KEY_INDEX = 'shop_link_key_unique_v1';
+export const SHOP_LINK_XTRA_SHOP_INDEX = 'shop_link_involve_shop_unique_v1';
 export const SHOP_LINK_MARKET_INDEX = 'shop_link_market_country_enabled_v1';
 export const SHOP_LINK_OFFER_INDEX = 'shop_link_offer_v1';
 
@@ -85,6 +87,17 @@ export class ShopLink {
   @Prop({ required: true, default: false })
   enabled!: boolean;
 
+  /**
+   * When an admin last changed an imported row's content (anything but the
+   * on/off switch). The Xtra import never touches a row once this is set.
+   */
+  @Prop({ type: Date, default: null })
+  admin_edited_at?: Date | null;
+
+  /** When the Xtra import last wrote this row. */
+  @Prop({ type: Date, default: null })
+  imported_at?: Date | null;
+
   @Prop({ trim: true })
   created_by?: string;
 
@@ -100,6 +113,19 @@ export const ShopLinkSchema = SchemaFactory.createForClass(ShopLink);
 ShopLinkSchema.index(
   { shop_key: 1 },
   { unique: true, name: SHOP_LINK_KEY_INDEX },
+);
+// One shop link per Xtra shop, so a repeated or concurrent import cannot add
+// the same Involve shop twice.
+ShopLinkSchema.index(
+  { involve_shop_id: 1 },
+  {
+    unique: true,
+    name: SHOP_LINK_XTRA_SHOP_INDEX,
+    partialFilterExpression: {
+      source: 'involve_xtra',
+      involve_shop_id: { $type: 'number' },
+    },
+  },
 );
 ShopLinkSchema.index(
   { marketplace: 1, country: 1, enabled: 1 },

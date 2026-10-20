@@ -10,8 +10,10 @@ import { RolesGuard } from '../roles.guard';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import {
+  ApplyXtraImportDto,
   CreateShopLinkDto,
   ListShopLinksQueryDto,
+  PreviewXtraImportDto,
   UpdateShopLinkDto,
 } from './dto/shop-links.dto';
 import { ShopLinksController } from './shop-links.controller';
@@ -42,6 +44,8 @@ describe('ShopLinksController (#2835)', () => {
     ['get', RequestMethod.GET, ':id'],
     ['create', RequestMethod.POST, '/'],
     ['update', RequestMethod.PATCH, ':id'],
+    ['previewXtraImport', RequestMethod.POST, 'xtra-import/preview'],
+    ['applyXtraImport', RequestMethod.POST, 'xtra-import'],
   ])('routes %s', (method, verb, path) => {
     expect(Reflect.getMetadata(METHOD_METADATA, proto[method])).toBe(verb);
     expect(Reflect.getMetadata(PATH_METADATA, proto[method])).toBe(path);
@@ -59,7 +63,12 @@ describe('ShopLinksController (#2835)', () => {
   });
 
   it('keeps writes at superadmin, the same bar as the brand page and offer saves', () => {
-    for (const method of ['create', 'update']) {
+    for (const method of [
+      'create',
+      'update',
+      'previewXtraImport',
+      'applyXtraImport',
+    ]) {
       expect(Reflect.getMetadata(ROLES_KEY, proto[method])).toEqual([
         'superadmin',
       ]);
@@ -71,7 +80,10 @@ describe('ShopLinksController (#2835)', () => {
 
   it('given a create > passes the signed-in admin as the actor', async () => {
     const create = jest.fn().mockResolvedValue({ id: 'x' });
-    const controller = new ShopLinksController({ create } as never);
+    const controller = new ShopLinksController(
+      { create } as never,
+      {} as never,
+    );
     const dto = { shop_name: 'A' } as CreateShopLinkDto;
     await controller.create(dto, {
       user: { sub: 'admin-1', email: 'ops@gogocash.co' },
@@ -81,6 +93,51 @@ describe('ShopLinksController (#2835)', () => {
       HQ_ACCESS,
       expect.objectContaining({ id: 'admin-1' }),
     );
+  });
+
+  it('given an Xtra import > passes the signed-in admin as the actor', async () => {
+    const apply = jest.fn().mockResolvedValue({ created: 0 });
+    const controller = new ShopLinksController(
+      {} as never,
+      {
+        apply,
+      } as never,
+    );
+    const dto = {
+      country: 'TH',
+      plan_hash: 'a'.repeat(64),
+      confirm: true,
+    } as ApplyXtraImportDto;
+    await controller.applyXtraImport(dto, {
+      user: { sub: 'admin-1', email: 'ops@gogocash.co' },
+    } as never);
+    expect(apply).toHaveBeenCalledWith(
+      dto,
+      HQ_ACCESS,
+      expect.objectContaining({ id: 'admin-1' }),
+    );
+  });
+
+  describe('Xtra import DTOs', () => {
+    it('accepts a preview for one country and upper-cases it', async () => {
+      const dto = plainToInstance(PreviewXtraImportDto, { country: 'th' });
+      expect(await validate(dto)).toEqual([]);
+      expect(dto.country).toBe('TH');
+    });
+
+    it('needs the preview hash and an explicit confirm to apply', async () => {
+      const valid = { country: 'TH', plan_hash: 'a'.repeat(64), confirm: true };
+      expect(await errorsFor(ApplyXtraImportDto, valid)).toEqual([]);
+      expect(
+        await errorsFor(ApplyXtraImportDto, { ...valid, confirm: false }),
+      ).toContain('Confirm the import to apply it.');
+      expect(
+        await errorsFor(ApplyXtraImportDto, { ...valid, confirm: 'true' }),
+      ).toContain('Confirm the import to apply it.');
+      expect(
+        await errorsFor(ApplyXtraImportDto, { ...valid, plan_hash: 'x' }),
+      ).toContain('plan_hash must come from a preview.');
+    });
   });
 
   describe('DTOs', () => {

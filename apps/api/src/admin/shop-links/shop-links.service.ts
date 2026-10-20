@@ -407,6 +407,14 @@ export class ShopLinksService {
       set.shop_url = checked.shop_url;
       set.shop_key = checked.shop_key;
     }
+    // An admin edit to an imported shop wins over the feed: once any field
+    // but the on/off switch changes, the Xtra import leaves the row alone.
+    if (
+      current.source === 'involve_xtra' &&
+      changed.some((field) => field !== 'enabled')
+    ) {
+      set.admin_edited_at = new Date();
+    }
 
     let saved: StoredShopLink | null;
     try {

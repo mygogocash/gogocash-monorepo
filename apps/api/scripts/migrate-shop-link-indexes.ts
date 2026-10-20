@@ -1,8 +1,10 @@
 /**
  * Audits and creates the `shop_links` indexes (#2835): the unique shop-key
- * index that backs "this shop is already on the list", and the two read
- * indexes behind the admin Shops page. The schema sets `autoIndex: false`, and
- * admin shop-link writes refuse to run until the unique index exists.
+ * index that backs "this shop is already on the list", the unique Xtra shop
+ * index that keeps an import from adding one Involve shop twice, and the two
+ * read indexes behind the admin Shops page. The schema sets
+ * `autoIndex: false`, and admin shop-link writes and the Xtra import refuse to
+ * run until both unique indexes exist.
  * Dry-run is the default and never changes indexes.
  *
  * Run:

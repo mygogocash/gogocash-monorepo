@@ -101,6 +101,11 @@ import {
 } from './shop-links/schemas/shop-link.schema';
 import { ShopLinksController } from './shop-links/shop-links.controller';
 import { ShopLinksService } from './shop-links/shop-links.service';
+import { ShopLinksXtraImportService } from './shop-links/shop-links-xtra-import.service';
+import {
+  InvolveShop,
+  InvolveShopSchema,
+} from 'src/involve-xtra/schemas/involve-shop.schema';
 import { StuckReservationAdminController } from './stuck-reservations/stuck-reservation-admin.controller';
 import { InvolveQuotaAdminController } from './involve-quota/involve-quota-admin.controller';
 import { AffiliateCatalogAdminController } from './affiliate-catalog/affiliate-catalog-admin.controller';
@@ -307,6 +312,8 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
       { name: Offer.name, schema: OfferSchema },
       { name: Brand.name, schema: BrandSchema },
       { name: ShopLink.name, schema: ShopLinkSchema },
+      // Read only here: the Xtra import reads the nightly Xtra shop feed.
+      { name: InvolveShop.name, schema: InvolveShopSchema },
       { name: FavoriteOffer.name, schema: FavoriteOfferSchema },
       { name: Category.name, schema: CategorySchema },
       { name: Conversion.name, schema: ConversionSchema },
@@ -423,6 +430,7 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
     AdminService,
     BrandPagesService,
     ShopLinksService,
+    ShopLinksXtraImportService,
     AffiliateCatalogAdminService,
     UserAdminService,
     AdminLoginLockout,

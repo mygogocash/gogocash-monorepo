@@ -5,6 +5,7 @@ import {
   SHOP_LINK_KEY_INDEX,
   SHOP_LINK_MARKET_INDEX,
   SHOP_LINK_OFFER_INDEX,
+  SHOP_LINK_XTRA_SHOP_INDEX,
 } from './schemas/shop-link.schema';
 
 /**
@@ -14,9 +15,10 @@ import {
  * declarations are inert for deployed collections. This migration is the only
  * path that creates them: `npm run migrate:shop-link-indexes`.
  *
- * The unique index is what makes "this shop is already on the list" hold
- * under concurrent saves, so the admin writes refuse to run until it exists
- * (`assertShopLinkUniqueIndexesReady`). Reads work without it.
+ * The unique indexes are what make "this shop is already on the list" and
+ * "one shop link per Xtra shop" hold under concurrent saves and imports, so
+ * the admin writes refuse to run until they exist
+ * (`shopLinkUniqueIndexesReady`). Reads work without them.
  *
  * The collection may not exist yet. `createIndex` on a missing collection
  * creates it, so the migration can safely run before the first shop is added.
@@ -44,6 +46,15 @@ export type ShopLinkIndexInfo = {
 
 export const SHOP_LINK_REQUIRED_INDEXES: readonly RequiredShopLinkIndex[] = [
   { name: SHOP_LINK_KEY_INDEX, key: { shop_key: 1 }, unique: true },
+  {
+    name: SHOP_LINK_XTRA_SHOP_INDEX,
+    key: { involve_shop_id: 1 },
+    unique: true,
+    partialFilterExpression: {
+      source: 'involve_xtra',
+      involve_shop_id: { $type: 'number' },
+    },
+  },
   {
     name: SHOP_LINK_MARKET_INDEX,
     key: { marketplace: 1, country: 1, enabled: 1 },

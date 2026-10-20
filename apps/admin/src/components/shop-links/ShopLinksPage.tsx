@@ -21,9 +21,11 @@ import type {
   ShopLink,
   ShopLinksQuery,
   ShopMarketplace,
+  XtraImportResult,
 } from "@/types/shopLinks";
 
 import ShopLinkEditor from "./ShopLinkEditor";
+import XtraImportPanel from "./XtraImportPanel";
 import {
   MARKETPLACES,
   countryName,
@@ -67,6 +69,7 @@ export default function ShopLinksPage() {
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<Editing>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
 
   const query: ShopLinksQuery = {
     page,
@@ -99,6 +102,14 @@ export default function ShopLinksPage() {
     void queryClient.invalidateQueries({ queryKey: ["shop-links", "list"] });
   };
 
+  const imported = (result: XtraImportResult) => {
+    setNotice(
+      `Imported from Xtra for ${countryName(result.country)}: ${result.created} added (off), ${result.updated} updated, ${result.skipped} skipped.`,
+    );
+    setImporting(false);
+    void queryClient.invalidateQueries({ queryKey: ["shop-links", "list"] });
+  };
+
   const rows = data?.data ?? [];
   const scopeLabel = [
     marketplace ? marketplaceLabel(marketplace) : "Shopee and Lazada",
@@ -116,6 +127,14 @@ export default function ShopLinksPage() {
           defaultCountry={country || countries[0] || "TH"}
           onSaved={saved}
           onCancel={() => setEditing(null)}
+        />
+      ) : null}
+      {importing && canEdit ? (
+        <XtraImportPanel
+          countries={countries}
+          defaultCountry={country || countries[0] || "TH"}
+          onImported={imported}
+          onClose={() => setImporting(false)}
         />
       ) : null}
 
@@ -143,15 +162,26 @@ export default function ShopLinksPage() {
                 </p>
               </div>
               {canEdit ? (
-                <ControlButton
-                  role="primary"
-                  onClick={() => {
-                    setNotice(null);
-                    setEditing({ mode: "new" });
-                  }}
-                >
-                  New shop
-                </ControlButton>
+                <div className="flex flex-wrap gap-2">
+                  <ControlButton
+                    role="secondary"
+                    onClick={() => {
+                      setNotice(null);
+                      setImporting(true);
+                    }}
+                  >
+                    Import from Xtra
+                  </ControlButton>
+                  <ControlButton
+                    role="primary"
+                    onClick={() => {
+                      setNotice(null);
+                      setEditing({ mode: "new" });
+                    }}
+                  >
+                    New shop
+                  </ControlButton>
+                </div>
               ) : null}
             </div>
 
