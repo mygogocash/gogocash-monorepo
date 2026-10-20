@@ -2699,7 +2699,6 @@ describe('AdminService', () => {
         makeQuery({ system: 10, max_cap: 100 }),
       );
       conversionModel.aggregate.mockReturnValue(makeQuery([]));
-      conversionModel.countDocuments.mockReturnValue(makeQuery(0));
 
       await service.getConversionAll(2, 5);
 
@@ -2721,7 +2720,6 @@ describe('AdminService', () => {
         makeQuery({ system: 10, max_cap: 100 }),
       );
       conversionModel.aggregate.mockReturnValue(makeQuery([]));
-      conversionModel.countDocuments.mockReturnValue(makeQuery(0));
 
       await service.getConversionAll(2, 5);
 
@@ -2741,7 +2739,6 @@ describe('AdminService', () => {
         makeQuery({ system: 10, max_cap: 100 }),
       );
       conversionModel.aggregate.mockReturnValue(makeQuery([]));
-      conversionModel.countDocuments.mockReturnValue(makeQuery(0));
 
       await service.getConversionAll();
 
@@ -2759,7 +2756,6 @@ describe('AdminService', () => {
         makeQuery({ system: 10, max_cap: 100 }),
       );
       conversionModel.aggregate.mockReturnValue(makeQuery([]));
-      conversionModel.countDocuments.mockReturnValue(makeQuery(0));
 
       await service.getConversionAll();
 
@@ -2789,7 +2785,6 @@ describe('AdminService', () => {
           makeQuery({ system: 10, max_cap: 100 }),
         );
         conversionModel.aggregate.mockReturnValue(makeQuery([]));
-        conversionModel.countDocuments.mockReturnValue(makeQuery(0));
       }
 
       function firstMatchStage() {
@@ -2855,7 +2850,7 @@ describe('AdminService', () => {
         );
 
         const match = firstMatchStage();
-        expect(match.conversion_id).toEqual({ $eq: 'CV123' });
+        expect(match.conversion_id).toEqual({ $in: ['CV123'] });
         expect(match.market).toBe('VN');
       });
 
@@ -2952,18 +2947,109 @@ describe('AdminService', () => {
 
         expect(firstMatchStage()).toEqual({ market: { $in: ['TH', null] } });
       });
+
+      // #3053: the Conversion ID search must not widen a country admin's view.
+      it('getConversionAll > given a TH token and a Conversion ID search > then the rows and the total stay scoped to TH', async () => {
+        arrangeEmptyLedger();
+
+        await service.getConversionAll(
+          1,
+          10,
+          '763322654',
+          'conversion_id',
+          undefined,
+          undefined,
+          TH_ACCESS,
+        );
+
+        const scoped = {
+          conversion_id: { $in: ['763322654', 763322654] },
+          market: { $in: ['TH', null] },
+        };
+        expect(firstMatchStage()).toEqual(scoped);
+        expect(conversionModel.aggregate).toHaveBeenCalledTimes(2);
+        expect(conversionModel.aggregate.mock.calls[1][0]).toEqual([
+          { $match: scoped },
+          { $count: 'total' },
+        ]);
+      });
     });
 
-    it('getConversionAll > given a conversion_id search key > then it filters by exact conversion_id', async () => {
+    // #3053: stored conversion ids are numbers and aggregation `$match` does
+    // not cast, so matching the search text alone never found a row.
+    it('getConversionAll > given a numeric conversion_id search > then it matches the id as a number or as text', async () => {
       feeRateModel.findOne.mockReturnValue(makeQuery({ system: 10 }));
       conversionModel.aggregate.mockReturnValue(makeQuery([]));
-      conversionModel.countDocuments.mockReturnValue(makeQuery(0));
+
+      await service.getConversionAll(1, 10, ' 763322654 ', 'conversion_id');
+
+      const pipeline = conversionModel.aggregate.mock.calls[0][0];
+      const match = pipeline.find((s: any) => s.$match).$match;
+      expect(match.conversion_id).toEqual({ $in: ['763322654', 763322654] });
+    });
+
+    it('getConversionAll > given a non-numeric conversion_id search > then it matches the text only', async () => {
+      feeRateModel.findOne.mockReturnValue(makeQuery({ system: 10 }));
+      conversionModel.aggregate.mockReturnValue(makeQuery([]));
 
       await service.getConversionAll(1, 10, 'CV123', 'conversion_id');
 
       const pipeline = conversionModel.aggregate.mock.calls[0][0];
       const match = pipeline.find((s: any) => s.$match).$match;
-      expect(match.conversion_id).toEqual({ $eq: 'CV123' });
+      expect(match.conversion_id).toEqual({ $in: ['CV123'] });
+    });
+
+    // #3053: `countDocuments` casts the filter to the schema and the rows
+    // pipeline does not, so the total disagreed with the rows (1 against none)
+    // and a non-numeric Conversion ID threw a CastError. The total now runs
+    // the rows' own `$match`.
+    it('getConversionAll > given a search > then the total counts the same uncast $match as the rows', async () => {
+      feeRateModel.findOne.mockReturnValue(makeQuery({ system: 10 }));
+      conversionModel.aggregate
+        .mockReturnValueOnce(makeQuery([{ conversion_id: 763322654 }]))
+        .mockReturnValueOnce(makeQuery([{ total: 1 }]));
+
+      const result = await service.getConversionAll(
+        1,
+        10,
+        '763322654',
+        'conversion_id',
+      );
+
+      expect(conversionModel.aggregate).toHaveBeenCalledTimes(2);
+      const rowsPipeline = conversionModel.aggregate.mock.calls[0][0];
+      const countPipeline = conversionModel.aggregate.mock.calls[1][0];
+      expect(countPipeline).toEqual([
+        { $match: rowsPipeline[0].$match },
+        { $count: 'total' },
+      ]);
+      expect(conversionModel.countDocuments).not.toHaveBeenCalled();
+      expect(result.pagination).toEqual({
+        page: 1,
+        limit: 10,
+        total: 1,
+        totalPages: 1,
+      });
+    });
+
+    it('getConversionAll > given no matching rows > then the total is 0', async () => {
+      feeRateModel.findOne.mockReturnValue(makeQuery({ system: 10 }));
+      // `$count` emits no document at all when nothing matches.
+      conversionModel.aggregate.mockReturnValue(makeQuery([]));
+
+      const result = await service.getConversionAll(
+        1,
+        10,
+        'CV123',
+        'conversion_id',
+      );
+
+      expect(result.pagination).toEqual({
+        page: 1,
+        limit: 10,
+        total: 0,
+        totalPages: 0,
+      });
     });
 
     // offer_id is unique only WITHIN a source (Involve vs Optimise/Accesstrade
@@ -2977,7 +3063,6 @@ describe('AdminService', () => {
         makeQuery({ system: 10, max_cap: 100 }),
       );
       conversionModel.aggregate.mockReturnValue(makeQuery([]));
-      conversionModel.countDocuments.mockReturnValue(makeQuery(0));
 
       await service.getConversionAll(1, 10);
 

@@ -7,6 +7,7 @@ import {
   mongoEq,
   mongoFilter,
   mongoIn,
+  mongoNumberOrTextIn,
   mongoSetUpdate,
   mongoUpdate,
   normalizeSlugSegment,
@@ -64,6 +65,25 @@ describe('mongo-query helpers', () => {
   it('mongoIn > given validated values > then wraps with $in', () => {
     expect(mongoIn([1, 2, 3])).toEqual({ $in: [1, 2, 3] });
   });
+
+  // #3053: aggregation `$match` does not cast, so a typed id must be offered
+  // in both BSON types to find a row stored as a number or as text.
+  it('mongoNumberOrTextIn > given an integer id > then matches it as text or as a number', () => {
+    expect(mongoNumberOrTextIn('763322654')).toEqual({
+      $in: ['763322654', 763322654],
+    });
+  });
+
+  it('mongoNumberOrTextIn > given a negative integer id > then keeps the sign', () => {
+    expect(mongoNumberOrTextIn('-42')).toEqual({ $in: ['-42', -42] });
+  });
+
+  it.each(['CV123', 'opt:123', '1e3', '12.5', '0x1F', '99999999999999999999'])(
+    'mongoNumberOrTextIn > given %p > then matches the text only',
+    (value) => {
+      expect(mongoNumberOrTextIn(value)).toEqual({ $in: [value] });
+    },
+  );
 
   it('mongoFilter > given validated filter > then returns same object', () => {
     const filter = { status: mongoEq('active') };

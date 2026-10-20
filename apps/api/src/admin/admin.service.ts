@@ -153,9 +153,9 @@ import {
 import { normalizeConversionStatus } from 'src/involve/involve-postback.mapper';
 import {
   mongoCaseInsensitiveRegex,
-  mongoEq,
   mongoFilter,
   mongoIn,
+  mongoNumberOrTextIn,
   mongoSetUpdate,
   normalizeSlugSegment,
   requireFiniteNumber,
@@ -1997,7 +1997,7 @@ export class AdminService {
         },
       ])
       .exec();
-    const [data, total] = await Promise.all([
+    const [data, counted] = await Promise.all([
       // this.conversionModel
       //   .find(filter)
       //   .skip(skip)
@@ -2005,8 +2005,14 @@ export class AdminService {
       //   .sort({ datetime_conversion: -1 })
       //   .exec(),
       allConversions,
-      this.conversionModel.countDocuments(filter).exec(),
+      // #3053: count with the rows' own uncast `$match`. `countDocuments`
+      // casts the filter to the schema, so a Conversion ID search counted a
+      // row the list never returned, and a non-numeric one threw a CastError.
+      this.conversionModel
+        .aggregate<{ total: number }>([{ $match: filter }, { $count: 'total' }])
+        .exec(),
     ]);
+    const total = counted[0]?.total ?? 0;
 
     const totalPages = Math.ceil(total / limit);
 
@@ -4474,7 +4480,9 @@ export class AdminService {
         'search key',
       );
       if (searchKey === 'conversion_id') {
-        filter.conversion_id = mongoEq(
+        // #3053: ids are stored as numbers (legacy rows may hold text), and
+        // this filter feeds an uncast aggregation `$match`.
+        filter.conversion_id = mongoNumberOrTextIn(
           requireTrimmedString(search, 200, 'conversion id'),
         );
       } else {
