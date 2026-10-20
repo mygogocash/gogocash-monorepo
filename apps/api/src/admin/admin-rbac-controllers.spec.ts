@@ -281,6 +281,18 @@ describe('Admin Phase-2 RBAC gap closures', () => {
     );
   });
 
+  // #2842: the full category record (revision, lifecycle, banner) moved off
+  // the public list onto this admin read.
+  it('admin category list requires an admin session at viewer rank', () => {
+    expect(methodGuards(OfferController, 'getAdminCategoryList')).toEqual(
+      expect.arrayContaining([AuthAdminGuard, RolesGuard]),
+    );
+    expect(rolesOnMethod(OfferController, 'getAdminCategoryList')).toEqual([
+      'viewer',
+    ]);
+    expect(methodGuards(OfferController, 'getCategoryList')).toEqual([]);
+  });
+
   it('brand write routes require support+ because they control customer-visible brand records', () => {
     for (const method of ['create', 'update', 'remove']) {
       expect(methodGuards(BrandController, method)).toEqual(

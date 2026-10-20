@@ -669,7 +669,7 @@ if [[ "$PHASE" == 'prepare-retire' ]]; then
   REFERENCE_OFFER_ID="$(printf '%s' "$RESPONSE_BODY" | json_get _id)"
   [[ "$REFERENCE_OFFER_ID" =~ ^[a-f0-9]{24}$ ]] || refuse 'reference offer id is missing'
 
-  request_json GET '/offer/get-category/list'
+  request_json GET '/offer/admin/category/list'
   REVISION="$(printf '%s' "$RESPONSE_BODY" | CATEGORY_ID="$CATEGORY_ID" node -e '
     let input=""; process.stdin.on("data",c=>input+=c); process.stdin.on("end",()=>{
       const row=JSON.parse(input).find(x=>String(x._id)===process.env.CATEGORY_ID);

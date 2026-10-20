@@ -605,6 +605,11 @@ describe('API route inventory', () => {
     //   /admin/shop-links/xtra-import/preview (+2 paths, +2 total, +2
     //   role_gated), both `superadmin`. Preview writes nothing; apply needs
     //   the preview's plan_hash and confirm: true.
+    // 2026-10-20: #2842 port (archive 266df73ec) adds GET
+    //   /offer/admin/category/list (+1 path, +1 total, +1 role_gated) at
+    //   `viewer`. The public GET /offer/get-category/list now returns only
+    //   { _id, name, icon_key?, image? }; the admin console reads the full
+    //   record (revision, lifecycle, banner) from this admin route instead.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -628,12 +633,14 @@ describe('API route inventory', () => {
       // port): ShopLinksController, described above.
       // +2 paths / +2 total / +2 role_gated 2026-10-20 (#2835 port): the
       // shop-link Xtra import preview and apply, described above.
-      total: 615,
+      // +1 path / +1 total / +1 role_gated 2026-10-20 (#2842 port): GET
+      // /offer/admin/category/list, described above.
+      total: 616,
       controllers: 98,
-      paths: 529,
+      paths: 530,
       public: 100,
       authenticated: 142,
-      role_gated: 366,
+      role_gated: 367,
       partner_scoped: 1,
       internal: 6,
     });

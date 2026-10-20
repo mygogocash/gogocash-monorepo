@@ -458,7 +458,8 @@ Important endpoints:
 - `GET /offer` (public listing with filters)
 - `GET /offer/admin` (admin-optimized listing)
 - `GET /offer/extra` and `/offer/extra-point`
-- `GET /offer/get-category/list`
+- `GET /offer/get-category/list` (public: `_id`, `name`, `icon_key`, `image` only)
+- `GET /offer/admin/category/list` (admin, `viewer`: full category record for editing)
 - `POST /offer/my-offers` (auth)
 - `POST /offer/favorite/:offerId` and `GET /offer/favorite/:page/:limit`
 - Coupon endpoints: `/offer/get-coupon`, `/offer/get-coupon-id/:offerId`, `/offer/update-coupon`

@@ -548,7 +548,7 @@ export default function PolicyTable() {
     ResCategoryList[]
   >({
     queryKey: ["getCategory", "policy-page"],
-    queryFn: () => fetcher("/offer/get-category/list"),
+    queryFn: () => fetcher("/offer/admin/category/list"),
     staleTime: 60_000,
   });
   const activeCategories = useMemo(

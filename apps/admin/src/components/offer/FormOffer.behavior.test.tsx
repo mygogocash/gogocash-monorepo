@@ -244,7 +244,7 @@ describe("FormOffer behavior", () => {
 
   it("derives configured terms from the raw policy-list cache shared with Policy Management", async () => {
     mocks.fetcher.mockImplementation((path: string) => {
-      if (path === "/offer/get-category/list") {
+      if (path === "/offer/admin/category/list") {
         return Promise.resolve([
           {
             _id: "shopping",
@@ -344,7 +344,7 @@ describe("FormOffer behavior", () => {
     const refreshedPolicy = deferred<unknown>();
     let policyRequest = 0;
     mocks.fetcher.mockImplementation((path: string) => {
-      if (path === "/offer/get-category/list") {
+      if (path === "/offer/admin/category/list") {
         return Promise.resolve([
           {
             _id: "shopping",
@@ -515,7 +515,7 @@ describe("FormOffer behavior", () => {
 
   it("reconciles fallback/configured fees and clears authored-raw ownership when the offer id changes", async () => {
     mocks.fetcher.mockImplementation((path: string) =>
-      Promise.resolve(path === "/offer/get-category/list" ? [] : {}),
+      Promise.resolve(path === "/offer/admin/category/list" ? [] : {}),
     );
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -581,7 +581,7 @@ describe("FormOffer behavior", () => {
   // partner URL without entering Edit. Both must be surfaced in this state.
   it("read-only summary shows the raw Affiliate tracking URL alongside the GoGoCash app tracking link", async () => {
     mocks.fetcher.mockImplementation((path: string) =>
-      Promise.resolve(path === "/offer/get-category/list" ? [] : {}),
+      Promise.resolve(path === "/offer/admin/category/list" ? [] : {}),
     );
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -608,7 +608,7 @@ describe("FormOffer behavior", () => {
   // brand deeplinks, and accepts a custom id (input + datalist, not a <select>).
   it("Affiliate brand name offers store ids derived from our brand deeplinks", async () => {
     mocks.fetcher.mockImplementation((path: string) =>
-      Promise.resolve(path === "/offer/get-category/list" ? [] : {}),
+      Promise.resolve(path === "/offer/admin/category/list" ? [] : {}),
     );
     // The brands endpoint that backs `brandsRes`.
     mocks.get.mockResolvedValue({
@@ -664,7 +664,7 @@ describe("FormOffer behavior", () => {
 
   it("edit mode prefills the raw tracking URL and reviewed merchant domains, and shows the app link read-only", async () => {
     mocks.fetcher.mockImplementation((path: string) =>
-      Promise.resolve(path === "/offer/get-category/list" ? [] : {}),
+      Promise.resolve(path === "/offer/admin/category/list" ? [] : {}),
     );
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -695,7 +695,7 @@ describe("FormOffer behavior", () => {
 
   it("saves the raw tracking_link via update-offer without a manual deeplink mutation", async () => {
     mocks.fetcher.mockImplementation((path: string) =>
-      Promise.resolve(path === "/offer/get-category/list" ? [] : {}),
+      Promise.resolve(path === "/offer/admin/category/list" ? [] : {}),
     );
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -761,7 +761,7 @@ describe("FormOffer behavior", () => {
   // save and cluttered the UI with identical links.
   it("with product types > Info from partner stays brand-level and saves tracking_link", async () => {
     mocks.fetcher.mockImplementation((path: string) =>
-      Promise.resolve(path === "/offer/get-category/list" ? [] : {}),
+      Promise.resolve(path === "/offer/admin/category/list" ? [] : {}),
     );
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -826,7 +826,7 @@ describe("FormOffer behavior", () => {
 
   it("saveBrandEdit > given API 400 with message > then surfaces the real API message instead of generic fallback", async () => {
     mocks.fetcher.mockImplementation((path: string) =>
-      Promise.resolve(path === "/offer/get-category/list" ? [] : {}),
+      Promise.resolve(path === "/offer/admin/category/list" ? [] : {}),
     );
     mocks.patch.mockRejectedValueOnce({
       isAxiosError: true,
