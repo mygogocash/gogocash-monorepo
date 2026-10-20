@@ -23,6 +23,10 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
 import { AdminRoleModule } from 'src/admin/roles/admin-role.module';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
+import {
+  BrandGrouping,
+  BrandGroupingSchema,
+} from 'src/admin/brand-grouping/brand-grouping.schema';
 
 /**
  * Brand parent collection + admin CRUD endpoints + customer variant resolver.
@@ -48,6 +52,9 @@ import { RolesGuard } from 'src/admin/roles.guard';
       },
       { name: CatalogProduct.name, schema: CatalogProductSchema },
       { name: FeeRate.name, schema: FeeRateSchema },
+      // Read-only here (#2875): deleting a brand that an active grouping
+      // made is refused until the grouping is undone.
+      { name: BrandGrouping.name, schema: BrandGroupingSchema },
     ]),
   ],
   controllers: [BrandController],

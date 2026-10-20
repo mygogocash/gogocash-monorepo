@@ -9,8 +9,10 @@ import Badge from "@/components/ui/badge/Badge";
 import { ControlButton } from "@/components/ui/control/Control";
 import { usePermissions } from "@/hooks/usePermissions";
 import { apiClient } from "@/lib/api";
+import { isSuperadminApiRole } from "@/lib/rbac/roles";
 import type { BrandPageInfoInput, BrandPageView } from "@/types/brandPages";
 
+import BrandDeleteCard from "./BrandDeleteCard";
 import BrandHeaderCard, { type BrandMediaFiles } from "./BrandHeaderCard";
 import BrandInfoCard from "./BrandInfoCard";
 import { CARD_CLASS, CardDescription, CardTitle } from "./brandPageUi";
@@ -32,7 +34,7 @@ export default function BrandCountryPageClient({
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { can } = usePermissions();
+  const { apiRole, can } = usePermissions();
   const key = brandPageQueryKey(brandId, country);
   const {
     data: page,
@@ -77,6 +79,14 @@ export default function BrandCountryPageClient({
 
   const makeMain = async (offerId: string) => {
     settle(await apiClient.setBrandMainLink(brandId, country, offerId));
+  };
+
+  const deleteBrand = (options: { force: boolean }) =>
+    apiClient.deleteBrand(brandId, options);
+
+  const afterDelete = () => {
+    reloadBrand();
+    router.push("/brands");
   };
 
   const pickTab = (code: string) => {
@@ -149,6 +159,15 @@ export default function BrandCountryPageClient({
                 View all shops →
               </ControlButton>
             </section>
+            {/* DELETE /brand/:id is `brands:manage`; forcing it is superadmin. */}
+            {can("brands:manage") ? (
+              <BrandDeleteCard
+                brandName={brandName}
+                canForce={isSuperadminApiRole(apiRole)}
+                onDelete={deleteBrand}
+                onDeleted={afterDelete}
+              />
+            ) : null}
           </>
         )}
       </div>
