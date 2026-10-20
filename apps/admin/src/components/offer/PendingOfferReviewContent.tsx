@@ -16,6 +16,12 @@ import { hasNonEmptyString, OFFER_REVIEW_MEDIA_SIZES } from "./offerMedia";
 import { FormSectionJumpNav } from "@/components/form/FormSectionJumpNav";
 import { OfferFullscreenCardShell } from "./OfferFullscreenCardShell";
 import { ControlButton } from "@/components/ui/control/Control";
+import {
+  CASHBACK_ALLOWED_APPROVE_REASON,
+  CASHBACK_ALLOWED_CHANGE_ON_BRAND_PAGE,
+  cashbackAllowedAnswer,
+} from "@/lib/cashbackAllowed";
+import { CashbackAllowedChoice } from "./CashbackAllowedChoice";
 
 const PENDING_OFFER_JUMP_LINKS = [
   { id: "pending-offer-section-basic", label: "Basic info" },
@@ -390,12 +396,25 @@ export function PendingOfferReviewPage({
   onClose,
   onApprove,
   onReject,
+  cashbackAllowed = cashbackAllowedAnswer(offer.cashback_allowed),
+  onCashbackAllowedChange,
 }: {
   offer: PendingOfferRow;
   onClose: () => void;
   onApprove: (o: PendingOfferRow) => void;
   onReject: (o: PendingOfferRow) => void;
+  /**
+   * #3112: the "Partner allows cashback" answer to approve with; `null` =
+   * not answered, so Approve stays off. Defaults to the stored answer.
+   */
+  cashbackAllowed?: boolean | null;
+  onCashbackAllowedChange?: (next: boolean) => void;
 }) {
+  // #3112 review M1: approve saves the answer only while none is stored, so
+  // a stored Yes/No is shown read only (it is changed on the brand page).
+  const storedAnswer = cashbackAllowedAnswer(offer.cashback_allowed);
+  const answer = storedAnswer ?? cashbackAllowed;
+  const unanswered = answer === null;
   return (
     <OfferFullscreenCardShell
       afterHeader={
@@ -427,9 +446,37 @@ export function PendingOfferReviewPage({
             >
               Reject
             </button>
-            <ControlButton onClick={() => onApprove(offer)}>
+            <ControlButton
+              onClick={() => onApprove(offer)}
+              disabled={unanswered}
+              aria-describedby={
+                unanswered ? "pending-offer-approve-reason" : undefined
+              }
+            >
               Approve
             </ControlButton>
+          </div>
+          <div className="w-full">
+            <CashbackAllowedChoice
+              name={`pending-offer-cashback-allowed-${offer._id}`}
+              value={answer}
+              onChange={
+                storedAnswer === null ? onCashbackAllowedChange : undefined
+              }
+            />
+            {storedAnswer !== null ? (
+              <p className="text-head-sm-desc mt-1 text-gray-600 dark:text-gray-400">
+                {CASHBACK_ALLOWED_CHANGE_ON_BRAND_PAGE}
+              </p>
+            ) : null}
+            {unanswered ? (
+              <p
+                id="pending-offer-approve-reason"
+                className="text-head-sm-desc mt-1 text-amber-700 dark:text-amber-600"
+              >
+                {CASHBACK_ALLOWED_APPROVE_REASON}
+              </p>
+            ) : null}
           </div>
         </div>
       }

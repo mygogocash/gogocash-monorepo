@@ -896,6 +896,45 @@ describe('AdminController', () => {
       expect(arg.max_cap).toBeUndefined();
     });
 
+    // #3112: the brand page sends the "Partner allows cashback" answer as a
+    // multipart string; anything but a clear yes/no leaves it unchanged.
+    it.each([
+      ['true', true],
+      ['false', false],
+      [undefined, undefined],
+      ['', undefined],
+      ['maybe', undefined],
+    ])(
+      'updateOffer > given cashback_allowed=%p > then it forwards %p',
+      async (raw, forwarded) => {
+        await controller.updateOffer(
+          'offer-1',
+          { cashback_allowed: raw } as never,
+          {},
+          { user: { sub: 'admin-7', username: 'ops' } } as never,
+        );
+
+        const arg = adminService.updateOffer.mock.calls[0][1];
+        expect(arg.cashback_allowed).toBe(forwarded);
+        // The answer is audited with who saved it; other saves need no actor.
+        expect(adminService.updateOffer.mock.calls[0][3]).toEqual(
+          forwarded === undefined ? undefined : { id: 'admin-7', label: 'ops' },
+        );
+      },
+    );
+
+    it('updateOffer > given a cashback answer from a session with no identity > then it is refused before any save (#3112)', async () => {
+      await expect(
+        controller.updateOffer(
+          'offer-1',
+          { cashback_allowed: 'false' } as never,
+          {},
+          { user: {} } as never,
+        ),
+      ).rejects.toThrow('missing an identity');
+      expect(adminService.updateOffer).not.toHaveBeenCalled();
+    });
+
     it('updateOffer > given missing money fields > then they stay undefined (no accidental overwrite)', async () => {
       await controller.updateOffer('offer-1', {} as never, {});
 
@@ -1210,6 +1249,7 @@ describe('AdminController', () => {
         'offer-5',
         'admin-77',
         { scope: { kind: 'hq' }, countrySet: 'all' },
+        { cashbackAllowed: undefined },
       );
     });
 
@@ -1221,6 +1261,25 @@ describe('AdminController', () => {
         'offer-5',
         'unknown',
         { scope: { kind: 'hq' }, countrySet: 'all' },
+        { cashbackAllowed: undefined },
+      );
+    });
+
+    // #3112: the review page sends the "Partner allows cashback" answer with
+    // the approval, so the two are saved together.
+    it('approveOffer > given a cashback answer in the body > then it is passed to the service', async () => {
+      const req = { user: { sub: 'admin-77' } } as unknown as Request;
+      await controller.approveOffer(
+        'offer-5',
+        { cashback_allowed: false },
+        req,
+      );
+
+      expect(adminService.approveOffer).toHaveBeenCalledWith(
+        'offer-5',
+        'admin-77',
+        { scope: { kind: 'hq' }, countrySet: 'all' },
+        { cashbackAllowed: false },
       );
     });
   });

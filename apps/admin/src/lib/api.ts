@@ -348,6 +348,11 @@ export type AffiliateIntegrationCandidate = {
   partner_availability?: "available" | "unavailable" | "unknown";
   status: "pending_review" | "approved" | "rejected";
   disabled?: boolean;
+  /**
+   * #3112: "Partner allows cashback". `null` or missing = not answered yet;
+   * attaching needs an answer, stored or sent with the attach.
+   */
+  cashback_allowed?: boolean | null;
 };
 
 export type AffiliateIntegrationSyncResult = {
@@ -372,6 +377,11 @@ export type AttachAffiliateIntegrationInput = {
   commission_store?: number;
   max_cap?: number;
   affiliate_network_id?: string;
+  /**
+   * #3112: "Partner allows cashback" for a managed candidate that is not
+   * answered yet. The API saves it only while the candidate is unanswered.
+   */
+  cashback_allowed?: boolean;
 };
 
 type DashboardEndpoint = "stats" | "summary" | "insights";
@@ -2445,11 +2455,19 @@ class ApiClient {
    * Approve an offer awaiting review. `POST /admin/offer/:id/approve`,
    * `@Roles('approver')`. Pending offers are listed via
    * `getOffers({ status: "pending_review" })`.
+   *
+   * #3112: `cashbackAllowed` is the "Partner allows cashback" answer, saved
+   * with the approval. The API refuses (409) to approve an unanswered offer.
    */
-  async approveOffer(id: string): Promise<unknown> {
+  async approveOffer(id: string, cashbackAllowed?: boolean): Promise<unknown> {
     return this.request<unknown>(
       `/admin/offer/${encodeURIComponent(id)}/approve`,
-      { method: "POST" },
+      {
+        method: "POST",
+        ...(typeof cashbackAllowed === "boolean"
+          ? { body: JSON.stringify({ cashback_allowed: cashbackAllowed }) }
+          : {}),
+      },
     );
   }
 

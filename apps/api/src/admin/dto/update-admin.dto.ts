@@ -379,6 +379,14 @@ export class UpdateOfferAdminDto {
   @IsOptional()
   is_platform: boolean | string;
 
+  /**
+   * #3112: "Partner allows cashback" Yes/No from the brand page (multipart, so
+   * "true"/"false"). Anything else leaves the stored answer unchanged.
+   */
+  @ApiProperty({ required: false })
+  @IsOptional()
+  cashback_allowed?: boolean | string;
+
   @ApiProperty()
   @IsString()
   @IsOptional()
@@ -899,6 +907,15 @@ export class ApproveOfferDto {
   @IsOptional()
   @IsString()
   notes?: string;
+
+  /**
+   * #3112: the "Partner allows cashback" answer, saved with the approval.
+   * Required (here or already on the offer) before an offer can be approved.
+   */
+  @ApiProperty({ required: false, type: Boolean })
+  @IsOptional()
+  @IsBoolean()
+  cashback_allowed?: boolean;
 }
 
 /** Payload for rejecting a pending offer. Reason is required so the admin

@@ -7,6 +7,8 @@ export type BrandSectionEditValues = {
   disabled: boolean;
   extra_store: boolean;
   is_platform?: boolean;
+  /** #3112: "Partner allows cashback"; null = not answered. */
+  cashback_allowed?: boolean | null;
   offer_display_tags: OfferDisplayTags;
   syncLookup: boolean;
 };

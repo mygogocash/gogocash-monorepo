@@ -33,6 +33,8 @@ import {
 } from "@/lib/offerPolicyMode";
 import { OfferPolicyModeSwitch } from "./OfferPolicyModeSwitch";
 import Switch from "../form/switch/Switch";
+import { CashbackAllowedChoice } from "./CashbackAllowedChoice";
+import { CASHBACK_ALLOWED_SWITCH_ON_REASON } from "@/lib/cashbackAllowed";
 import {
   Offer,
   OfferRequestForm,
@@ -1423,6 +1425,7 @@ const FormOffer = ({
     disabled: boolean;
     extra_store: boolean;
     is_platform: boolean;
+    cashback_allowed: boolean | null;
     offer_display_tags: OfferDisplayTags;
     syncLookup: boolean;
   } | null>(null);
@@ -1435,6 +1438,7 @@ const FormOffer = ({
       disabled: form.disabled,
       extra_store: form.extra_store,
       is_platform: form.is_platform ?? false,
+      cashback_allowed: form.cashback_allowed ?? null,
       offer_display_tags: { ...form.offer_display_tags },
       syncLookup: syncLookupFromBrandCountry,
     });
@@ -1452,6 +1456,7 @@ const FormOffer = ({
         disabled: brandSnapshot.disabled,
         extra_store: brandSnapshot.extra_store,
         is_platform: brandSnapshot.is_platform,
+        cashback_allowed: brandSnapshot.cashback_allowed,
         offer_display_tags: brandSnapshot.offer_display_tags,
       }));
       setSyncLookupFromBrandCountry(brandSnapshot.syncLookup);
@@ -1476,6 +1481,10 @@ const FormOffer = ({
       const fd = new FormData();
       fd.append("lookup_value", form.lookup_value ?? "");
       fd.append("disabled", String(form.disabled));
+      // #3112: only a real Yes/No is sent; "not answered" is never saved.
+      if (typeof form.cashback_allowed === "boolean") {
+        fd.append("cashback_allowed", String(form.cashback_allowed));
+      }
       // On a brand's programme page the name, tags, Top Brands and Platform
       // brand are the brand's, set on the brand page: never sent from here.
       if (!inBrand) {
@@ -1503,6 +1512,7 @@ const FormOffer = ({
           disabled: form.disabled,
           extra_store: form.extra_store,
           is_platform: form.is_platform ?? false,
+          cashback_allowed: form.cashback_allowed ?? null,
           offer_display_tags: { ...form.offer_display_tags },
         },
       }));
@@ -1523,6 +1533,15 @@ const FormOffer = ({
     }
   };
 
+  // #3112: an Off programme cannot be switched on until "Partner allows
+  // cashback" is answered (the API refuses with 409). Judged against the
+  // saved state, so switching a live programme off and back on is never
+  // blocked, as on the server.
+  const brandSwitchOnLocked =
+    offer?.disabled === true &&
+    form.disabled &&
+    typeof form.cashback_allowed !== "boolean";
+
   // Whether the Brand Info fields changed since Edit was opened (drives the
   // section Save button: disabled + "No changes" until something is edited).
   const brandDirty = isBrandSectionDirty(
@@ -1532,6 +1551,7 @@ const FormOffer = ({
       disabled: form.disabled,
       extra_store: form.extra_store,
       is_platform: form.is_platform ?? false,
+      cashback_allowed: form.cashback_allowed ?? null,
       offer_display_tags: form.offer_display_tags,
       syncLookup: syncLookupFromBrandCountry,
     },
@@ -2414,12 +2434,24 @@ const FormOffer = ({
                     </button>
                   </div>
                 </div>
+                <div className="mt-[18px]">
+                  <CashbackAllowedChoice
+                    name={`offer-cashback-allowed-${form.id}`}
+                    value={form.cashback_allowed ?? null}
+                    onChange={(next) =>
+                      setForm((prev) => ({ ...prev, cashback_allowed: next }))
+                    }
+                    disabled={isLoading}
+                  />
+                </div>
                 <div className="mt-[18px] flex flex-col gap-5 sm:flex-row sm:flex-wrap sm:items-start sm:gap-6">
                   <div className="flex min-w-0 items-start gap-3 sm:max-w-md">
                     <Switch
                       key={`brand-active-${brandEditKey}`}
                       label=""
+                      ariaLabel={inBrand ? "Live" : "Active offer"}
                       checked={!form.disabled}
+                      disabled={brandSwitchOnLocked}
                       onChange={(checked) =>
                         setForm((prev) => ({ ...prev, disabled: !checked }))
                       }
@@ -2433,6 +2465,11 @@ const FormOffer = ({
                           ? "On = shown to users. Off = inactive: never chosen as the main link."
                           : "Show this offer to users."}
                       </p>
+                      {brandSwitchOnLocked ? (
+                        <p className="text-head-sm-desc mt-1 text-amber-700 dark:text-amber-600">
+                          {CASHBACK_ALLOWED_SWITCH_ON_REASON}
+                        </p>
+                      ) : null}
                     </div>
                   </div>
                   {!inBrand && (
@@ -2543,6 +2580,18 @@ const FormOffer = ({
                   </dt>
                   <dd className="mt-0.5 text-sm break-all text-gray-900 dark:text-gray-100">
                     {form.lookup_value?.trim() || "—"}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-head-sm-desc font-medium tracking-wide text-gray-600 uppercase dark:text-gray-400">
+                    Partner allows cashback
+                  </dt>
+                  <dd className="text-head-sm mt-0.5 text-gray-900 dark:text-white">
+                    {form.cashback_allowed === true
+                      ? "Yes"
+                      : form.cashback_allowed === false
+                        ? "No"
+                        : "Not answered"}
                   </dd>
                 </div>
                 <div>

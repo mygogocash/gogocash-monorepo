@@ -982,6 +982,13 @@ export interface Offer {
   note_to_user?: string | null;
   /** Optional backend publication state; `disabled` remains the admin hide/live switch. */
   status?: string | null;
+  /**
+   * #3112: "Partner allows cashback". `true` Yes, `false` No (never served),
+   * `null` not answered yet (new partner rows). Missing on rows from before
+   * the question. The API refuses to approve or switch a programme on until
+   * it is answered, so the admin shows null and missing as not answered.
+   */
+  cashback_allowed?: boolean | null;
   /** Affiliate / performance network name (e.g. Involve Asia). Optional; UI may derive from offer id in mock. */
   affiliate_partner?: string | null;
   /** Admin-selected advertiser line (e.g. `shopee_cps`, `shopee_cps_new`); sent as store= in URL. */
@@ -1019,6 +1026,8 @@ export interface OfferRequestForm {
   extra_store: boolean;
   /** Platform/marketplace brand flag (Shopee/Lazada/TikTok Shop). See #503. */
   is_platform?: boolean;
+  /** #3112: "Partner allows cashback" answer; null = not answered. */
+  cashback_allowed?: boolean | null;
   /** Upsize event */
   upsize_start_date: string | null;
   upsize_end_date: string | null;

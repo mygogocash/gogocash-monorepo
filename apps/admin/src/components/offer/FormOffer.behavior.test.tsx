@@ -15,6 +15,7 @@ import toast from "react-hot-toast";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Offer, OfferRequestForm } from "@/types/api";
+import { offerToEditForm } from "@/lib/offerEditForm";
 import FormOffer from "./FormOffer";
 
 const mocks = vi.hoisted(() => ({
@@ -859,5 +860,97 @@ describe("FormOffer behavior", () => {
         "Top brands is limited to 30 offers. Remove one from Top brands setup before enabling Top Brand.",
       ),
     ).toBeInTheDocument();
+  });
+});
+
+// #3112: "Partner allows cashback" has no default. Brand info shows Yes/No
+// with nothing pre-selected, and an Off programme cannot be switched on until
+// it is answered. The answer saves with Brand info.
+describe("FormOffer partner allows cashback", () => {
+  const SWITCH_REASON =
+    "Answer “Partner allows cashback” before switching this on.";
+
+  beforeEach(() => {
+    mocks.fetcher.mockReset().mockResolvedValue([]);
+    mocks.get.mockReset().mockResolvedValue({ data: { data: [] } });
+    mocks.patch.mockReset().mockResolvedValue({ data: {} });
+    mocks.fetchOffers.mockReset();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  function renderOffer(overrides: Partial<Offer>) {
+    const loadedOffer = { ...offer(), ...overrides } as Offer;
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(root(queryClient, offerToEditForm(loadedOffer), loadedOffer));
+    return within(section("offer-section-brand"));
+  }
+
+  it("given an unanswered Off programme > then nothing is selected and switching on waits for an answer", async () => {
+    const user = userEvent.setup();
+    const brand = renderOffer({ disabled: true, cashback_allowed: null });
+
+    expect(brand.getByText("Not answered")).toBeInTheDocument();
+    await user.click(brand.getByRole("button", { name: "Edit" }));
+
+    expect(brand.getByRole("radio", { name: "Yes" })).not.toBeChecked();
+    expect(brand.getByRole("radio", { name: "No" })).not.toBeChecked();
+    expect(brand.getByRole("switch", { name: "Active offer" })).toBeDisabled();
+    expect(brand.getByText(SWITCH_REASON)).toBeInTheDocument();
+
+    await user.click(brand.getByRole("radio", { name: "Yes" }));
+    expect(brand.queryByText(SWITCH_REASON)).toBeNull();
+    const live = brand.getByRole("switch", { name: "Active offer" });
+    expect(live).toBeEnabled();
+    await user.click(live);
+    await user.click(brand.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalled());
+    const payload = mocks.patch.mock.calls[0][1] as FormData;
+    expect(payload.get("cashback_allowed")).toBe("true");
+    expect(payload.get("disabled")).toBe("false");
+  });
+
+  it("given only the answer changes > then Save is offered and sends it", async () => {
+    const user = userEvent.setup();
+    const brand = renderOffer({ disabled: true, cashback_allowed: null });
+
+    await user.click(brand.getByRole("button", { name: "Edit" }));
+    await user.click(brand.getByRole("radio", { name: "No" }));
+    await user.click(brand.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalled());
+    const payload = mocks.patch.mock.calls[0][1] as FormData;
+    expect(payload.get("cashback_allowed")).toBe("false");
+    expect(payload.get("disabled")).toBe("true");
+  });
+
+  it("given a live programme from before the question > then it can still be saved or switched off, and no answer is invented", async () => {
+    const user = userEvent.setup();
+    const brand = renderOffer({ disabled: false });
+
+    await user.click(brand.getByRole("button", { name: "Edit" }));
+    expect(brand.getByRole("radio", { name: "Yes" })).not.toBeChecked();
+    const live = brand.getByRole("switch", { name: "Active offer" });
+    expect(live).toBeEnabled();
+    await user.click(live);
+    await user.click(brand.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalled());
+    const payload = mocks.patch.mock.calls[0][1] as FormData;
+    expect(payload.get("disabled")).toBe("true");
+    expect(payload.get("cashback_allowed")).toBeNull();
+  });
+
+  it("given a programme answered No > then the summary says so", () => {
+    const brand = renderOffer({ cashback_allowed: false });
+
+    expect(brand.getByText("Partner allows cashback")).toBeInTheDocument();
+    expect(brand.getByText("No")).toBeInTheDocument();
   });
 });

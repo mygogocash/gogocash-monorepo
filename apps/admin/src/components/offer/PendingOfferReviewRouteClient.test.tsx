@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => ({
     onClose: () => void;
     onApprove: (offer: { _id: string }) => void;
     onReject: (offer: { _id: string; offer_name?: string }) => void;
+    cashbackAllowed?: boolean | null;
+    onCashbackAllowedChange?: (next: boolean) => void;
   } | null,
 }));
 
@@ -46,6 +48,8 @@ vi.mock("./PendingOfferReviewContent", () => ({
     onClose: () => void;
     onApprove: (offer: { _id: string }) => void;
     onReject: (offer: { _id: string; offer_name?: string }) => void;
+    cashbackAllowed?: boolean | null;
+    onCashbackAllowedChange?: (next: boolean) => void;
   }) => {
     mocks.lastPageProps = props;
     return <div data-testid="pending-review-page" />;
@@ -167,11 +171,46 @@ describe("PendingOfferReviewRouteClient exit path", () => {
     renderPending("o1");
 
     await waitFor(() => expect(mocks.lastPageProps).not.toBeNull());
+    act(() => mocks.lastPageProps!.onCashbackAllowedChange?.(true));
     mocks.lastPageProps!.onApprove({ _id: "o1" });
 
     await waitFor(() =>
       expect(mocks.push).toHaveBeenCalledWith("/brands?status=pending_review"),
     );
+  });
+
+  // #3112: the answer picked on this page is sent with the approval, and an
+  // unanswered programme is never sent for approval at all.
+  it("sends the picked cashback answer with the approval", async () => {
+    mocks.approveOffer.mockResolvedValue({ ok: true });
+    renderPending("o1");
+
+    await waitFor(() => expect(mocks.lastPageProps).not.toBeNull());
+    act(() => mocks.lastPageProps!.onCashbackAllowedChange?.(false));
+    await waitFor(() =>
+      expect(mocks.lastPageProps!.cashbackAllowed).toBe(false),
+    );
+    act(() => mocks.lastPageProps!.onApprove({ _id: "o1" }));
+
+    await waitFor(() =>
+      expect(mocks.approveOffer).toHaveBeenCalledWith("o1", false),
+    );
+  });
+
+  it("does not approve while the cashback question is unanswered", async () => {
+    renderPending("o1");
+
+    await waitFor(() => expect(mocks.lastPageProps).not.toBeNull());
+    expect(mocks.lastPageProps!.cashbackAllowed).toBeNull();
+    act(() => mocks.lastPageProps!.onApprove({ _id: "o1" }));
+
+    expect(mocks.approveOffer).not.toHaveBeenCalled();
+    expect(
+      await screen.findByText(
+        "Answer “Partner allows cashback” before approving.",
+        { selector: "[role=alert]" },
+      ),
+    ).toBeInTheDocument();
   });
 
   it("returns to the queue after rejecting", async () => {
@@ -221,6 +260,7 @@ describe("PendingOfferReviewRouteClient cache invalidation", () => {
           offer_name_display: "Merchant One",
           status: "pending_review",
           countries: "Thailand",
+          cashback_allowed: true,
         },
       ],
       total: 1,
@@ -234,7 +274,9 @@ describe("PendingOfferReviewRouteClient cache invalidation", () => {
     await waitFor(() => expect(mocks.lastPageProps).not.toBeNull());
     mocks.lastPageProps!.onApprove({ _id: "o1" });
 
-    await waitFor(() => expect(mocks.approveOffer).toHaveBeenCalledWith("o1"));
+    await waitFor(() =>
+      expect(mocks.approveOffer).toHaveBeenCalledWith("o1", true),
+    );
     await waitFor(() =>
       expect(spy).toHaveBeenCalledWith(
         expect.objectContaining({
