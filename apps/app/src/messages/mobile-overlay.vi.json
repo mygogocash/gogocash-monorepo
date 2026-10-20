@@ -1564,6 +1564,7 @@
   "solanaWithdrawFeeLabel": "Phí",
   "youreInV2PayoutHint": "Bạn có thể thêm phương thức nhận tiền ngay bây giờ hoặc khi rút tiền lần đầu.",
   "guideMethodNameEnRequired": "Vui lòng nhập tên tài khoản bằng tiếng Anh.",
+  "guideMethodNameNote": "Vui lòng đảm bảo tên trùng khớp với tên trên tài khoản ngân hàng của bạn.",
   "guideMethodNameThRequired": "Vui lòng nhập tên tài khoản bằng tiếng Thái.",
   "couponGetCode": "Lấy mã",
   "couponGetCodeNow": "Lấy mã ngay!",

@@ -1647,6 +1647,7 @@
   "solanaWithdrawFeeLabel": "Fee",
   "youreInV2PayoutHint": "You can add a payout method now or when you first withdraw.",
   "guideMethodNameEnRequired": "English account name is required.",
+  "guideMethodNameNote": "Please make sure the name matches the name on your bank account.",
   "guideMethodNameThRequired": "Thai account name is required.",
   "guideBrandCashbackInfo": "Cashback info",
   "guideBrandCashbackTerms": "Cashback and terms",

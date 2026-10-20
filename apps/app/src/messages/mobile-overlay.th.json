@@ -1647,6 +1647,7 @@
   "solanaWithdrawFeeLabel": "ค่าธรรมเนียม",
   "youreInV2PayoutHint": "เพิ่มช่องทางรับเงินตอนนี้ หรือตอนถอนเงินครั้งแรกก็ได้",
   "guideMethodNameEnRequired": "จำเป็นต้องระบุชื่อบัญชี (ภาษาอังกฤษ)",
+  "guideMethodNameNote": "โปรดตรวจสอบว่าชื่อตรงกับชื่อในบัญชีธนาคารของคุณ",
   "guideMethodNameThRequired": "จำเป็นต้องระบุชื่อบัญชี (ภาษาไทย)",
   "guideBrandCashbackInfo": "ข้อมูลเงินคืน",
   "guideBrandCashbackTerms": "เงินคืนและเงื่อนไข",
