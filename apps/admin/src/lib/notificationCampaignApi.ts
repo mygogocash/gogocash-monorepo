@@ -63,6 +63,8 @@ function readCampaign(data: unknown): NotificationCampaign {
  */
 type NotificationCampaignList = {
   campaigns: NotificationCampaign[];
+  /** `NOTIFICATION_CAMPAIGNS_ENABLED` on this API: may a campaign be sent at all. */
+  sendingEnabled: boolean;
   /** `CAMPAIGN_INBOX_ENABLED` on this API. */
   inboxEnabled: boolean;
   /** `PROMO_UPDATES_ENABLED` on this API. */
@@ -78,6 +80,7 @@ export async function fetchAdminNotificationCampaigns(
   const campaigns = res.data?.campaigns;
   return {
     campaigns: Array.isArray(campaigns) ? campaigns : [],
+    sendingEnabled: res.data?.sending_enabled === true,
     inboxEnabled: res.data?.inbox_enabled === true,
     promoUpdatesEnabled: res.data?.promo_updates_enabled === true,
   };

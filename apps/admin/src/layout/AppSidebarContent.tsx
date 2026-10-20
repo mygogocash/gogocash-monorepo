@@ -68,6 +68,12 @@ export const navItems: NavItem[] = [
     path: "/activity",
     permission: "activity:view",
   },
+  // Read-only, and the API allows every admin role (#2886): no permission.
+  {
+    icon: <ListIcon />,
+    name: "Feature status",
+    path: "/feature-status",
+  },
   {
     icon: <LockIcon />,
     name: "Legal",

@@ -26,6 +26,7 @@ import { FlashSaleAdminController } from 'src/flash-sale/flash-sale-admin.contro
 import { FloatingWidgetAdminController } from 'src/floating-widget/floating-widget-admin.controller';
 import { TrackingLinksController } from './tracking-links/tracking-links.controller';
 import { BrandGroupingController } from './brand-grouping/brand-grouping.controller';
+import { FeatureStatusController } from './feature-status/feature-status.controller';
 
 const GUARDS = '__guards__';
 const rolesOnMethod = (C: unknown, m: string): string[] => {
@@ -68,6 +69,7 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     TrackingLivenessController,
     TrackingLinksController,
     BrandGroupingController,
+    FeatureStatusController,
   ];
 
   it('all attach RolesGuard at the class level', () => {

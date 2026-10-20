@@ -764,6 +764,29 @@ export function tryMockAdminFeaturesRequest(
   const limit = parseInt(searchParams.get("limit") || "10", 10);
   const search = (searchParams.get("search") || "").trim();
 
+  /* ---------- Feature status (#2886): production's current state, all off ---------- */
+  if (path[1] === "feature-status" && m === "GET" && path.length === 2) {
+    return ok({
+      features: [
+        ["notification_campaign_sending", "Send notification campaigns"],
+        [
+          "quest_revisions",
+          "Change a running quest's rewards (future revisions)",
+        ],
+        [
+          "brand_affiliate_linking",
+          "Link a brand to Involve or a tracking URL",
+        ],
+        ["missing_order_evidence", "Customer proof on missing-order claims"],
+      ].map(([key, label]) => ({
+        key,
+        label,
+        enabled: false,
+        when_off: "Not available on this environment yet.",
+      })),
+    });
+  }
+
   /* ---------- Member tracking links (#2882) ---------- */
   if (path[1] === "tracking-links" && m === "GET" && path.length === 2) {
     const userId = searchParams.get("userId");

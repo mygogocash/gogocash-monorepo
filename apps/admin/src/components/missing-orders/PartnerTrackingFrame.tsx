@@ -240,10 +240,16 @@ export default function PartnerTrackingFrame({
   claim,
   onUndo,
   undoPending,
+  evidenceUploadsOff = false,
 }: {
   claim: MissingOrderClaim;
   onUndo: () => void;
   undoPending: boolean;
+  /**
+   * The API reported customer proof uploads switched off. An empty proof list
+   * then means the customer could not attach any, not that they chose not to.
+   */
+  evidenceUploadsOff?: boolean;
 }) {
   const tracking = claim.partnerTracking ?? null;
   const shop = claim.merchantName;
@@ -300,7 +306,9 @@ export default function PartnerTrackingFrame({
               </div>
             ) : (
               <span className="text-gray-600 dark:text-gray-400">
-                No proof attached.
+                {evidenceUploadsOff
+                  ? "Customers can't attach proof yet, so this claim has none. Judge it on the order details and partner tracking."
+                  : "No proof attached."}
               </span>
             )}
           </dd>

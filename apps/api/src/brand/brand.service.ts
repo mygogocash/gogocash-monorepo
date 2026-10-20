@@ -307,6 +307,15 @@ function countryTokensMatch(
 
 const LEGACY_ROUTE_PRIORITY = 1000;
 const BRAND_AFFILIATE_INDEXES_READY_ENV = 'BRAND_AFFILIATE_INDEXES_READY';
+
+/**
+ * Whether affiliate integrations, routes and product imports may be written:
+ * only once the audited index migration ran and the variable is exactly
+ * `true`. Also read by the admin feature-status view (#2886).
+ */
+export function isBrandAffiliateRoutingEnabled(): boolean {
+  return process.env[BRAND_AFFILIATE_INDEXES_READY_ENV] === 'true';
+}
 const MANAGED_AFFILIATE_SOURCES = new Set<ManagedAffiliateSource>([
   'involve',
   'optimise',
@@ -528,7 +537,7 @@ export class BrandService {
    * half-migrated production index catalogue.
    */
   private assertBrandAffiliateIndexesReady(): void {
-    if (process.env[BRAND_AFFILIATE_INDEXES_READY_ENV] !== 'true') {
+    if (!isBrandAffiliateRoutingEnabled()) {
       throw new ServiceUnavailableException(
         'Brand affiliate routing is not enabled. Complete the index migration and set BRAND_AFFILIATE_INDEXES_READY=true.',
       );

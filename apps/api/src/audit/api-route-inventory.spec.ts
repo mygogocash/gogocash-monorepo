@@ -594,6 +594,10 @@ describe('API route inventory', () => {
     //   `support` with brands:manage like DELETE /brand/{id}. Read only: it
     //   warns that a brand emptied by a grouping move can no longer be
     //   restored exactly by that grouping's Undo.
+    // 2026-10-20 (#2885, ports #2886): FeatureStatusController (+1
+    //   controller) with GET /admin/feature-status (+1 path, +1 total,
+    //   +1 role_gated): `viewer`; booleans and fixed copy only, never a
+    //   variable's value.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -610,12 +614,14 @@ describe('API route inventory', () => {
       // port): BrandGroupingController, described above.
       // +1 path / +1 total / +1 role_gated 2026-10-20 (#2875 port): GET
       // /brand/{id}/delete-warnings, described above.
-      total: 607,
-      controllers: 97,
-      paths: 523,
+      // +1 controller / +1 path / +1 total / +1 role_gated 2026-10-20 (#2885):
+      // FeatureStatusController, described above.
+      total: 608,
+      controllers: 98,
+      paths: 524,
       public: 100,
       authenticated: 142,
-      role_gated: 358,
+      role_gated: 359,
       partner_scoped: 1,
       internal: 6,
     });
