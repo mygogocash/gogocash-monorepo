@@ -149,8 +149,12 @@ describe('Withdraw TasksService', () => {
 
       await service.handleHistoricalReconciliation();
 
+      // #3098 — the 4-month window plus every older month still Pending.
       expect(jobService.reconcileInvolveHistoricalCohorts).toHaveBeenCalledWith(
-        4,
+        {
+          monthsBack: 4,
+          includeAllPending: true,
+        },
       );
     });
   });

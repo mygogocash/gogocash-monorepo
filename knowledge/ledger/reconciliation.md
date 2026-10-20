@@ -16,6 +16,7 @@ them, do not summarise them from memory.
 | --- | --- |
 | Affiliate mint did not credit | [affiliate-mint-reconciliation.md](../../docs/affiliate-mint-reconciliation.md) |
 | Conversions missing after migration | [missing-conversions-migration-runbook.md](../../docs/missing-conversions-migration-runbook.md) |
+| Involve Pending stuck past the 4-month window / Jan-May 2026 one-off (#3098) | [involve-conversion-reconciliation-runbook.md](../../docs/involve-conversion-reconciliation-runbook.md) |
 | Legacy quest rewards mismatched | [legacy-quest-reward-reconciliation.md](../../docs/legacy-quest-reward-reconciliation.md) |
 | Quest task v2 mismatched | [quest-task-v2-reconciliation.md](../../docs/quest-task-v2-reconciliation.md) |
 | Member says a GoGoQuest reward is missing | [missing-quest-reward-cs-sop.md](../../docs/missing-quest-reward-cs-sop.md) |

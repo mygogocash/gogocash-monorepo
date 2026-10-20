@@ -1,9 +1,107 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
 import { InvolveService } from 'src/involve/involve.service';
 import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
 import { OptimiseService } from 'src/optimise/optimise.service';
 import { AccesstradeService } from 'src/accesstrade/accesstrade.service';
 import { AnalyticsService } from 'src/analytics/analytics.service';
+import {
+  Conversion,
+  ConversionDocument,
+} from 'src/withdraw/schemas/conversion.schema';
+import {
+  INVOLVE_FINAL_STATUS_LOOKBACK_MONTHS,
+  INVOLVE_RECONCILIATION_BOUNDS,
+  decideInvolveReRead,
+  involveCohortsBetween,
+  isInvolveCohort,
+  pickOlderPendingCohorts,
+  recentInvolveCohorts,
+} from './involve-reconciliation-cohorts';
+
+/**
+ * `YYYY-MM` → the first and last calendar day of that month (UTC), the range
+ * the Involve cohort reconciliation pulls.
+ */
+export function involveCohortRange(cohort: string): {
+  start_date: string;
+  end_date: string;
+} {
+  const match = /^(\d{4})-(\d{2})$/.exec(cohort);
+  const month = match ? Number(match[2]) : 0;
+  if (!match || month < 1 || month > 12) {
+    throw new Error(`INVALID_COHORT: expected YYYY-MM, got "${cohort}"`);
+  }
+  const year = Number(match[1]);
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return {
+    start_date: `${cohort}-01`,
+    end_date: `${cohort}-${String(lastDay).padStart(2, '0')}`,
+  };
+}
+
+/** Options for {@link JobService.reconcileInvolveHistoricalCohorts} (#3098). */
+export type ReconcileInvolveHistoricalCohortsOptions = {
+  /**
+   * Always-pulled recent window in calendar months (default 4, at most 24).
+   * Confirmed/Rejected rows older than this are not re-read.
+   */
+  monthsBack?: number;
+  /**
+   * When true (the nightly cron), also pull older months that still have at
+   * least one Pending Involve conversion, however old, within the per-run
+   * limits below.
+   */
+  includeAllPending?: boolean;
+  /**
+   * Explicit cohort list (`YYYY-MM`) for a one-off re-read. Replaces the
+   * recent window and the Pending discovery; months older than `monthsBack`
+   * still follow the older-month rules and the time budget.
+   */
+  cohorts?: string[];
+  /** Overrides {@link INVOLVE_RECONCILIATION_BOUNDS.maxOlderCohortsPerRun}. */
+  maxOlderCohorts?: number;
+  /** Overrides {@link INVOLVE_RECONCILIATION_BOUNDS.maxPagesPerCohort}. */
+  maxPagesPerCohort?: number;
+  /** Overrides {@link INVOLVE_RECONCILIATION_BOUNDS.olderCohortsBudgetMs}. */
+  olderCohortsBudgetMs?: number;
+};
+
+export type InvolveCohortReconciliation = {
+  cohort: string;
+  start: string;
+  end: string;
+  /** Partner rows passed to the ingest path without an error. */
+  ingested: number;
+  /** Final rows in a month older than the lookback, left alone. */
+  skippedFinal: number;
+  /** Partner rows that would have moved a final row back to open. */
+  skippedBackwards: number;
+  /** Rows the ingest path threw on; retried by the next run. */
+  failedRows: number;
+  /** Set when the month stopped early at the page cap or the time budget. */
+  truncated?: 'page_cap' | 'budget';
+};
+
+export type ReconcileInvolveHistoricalCohortsResult = {
+  cohorts: InvolveCohortReconciliation[];
+  totalIngested: number;
+  skipped?: boolean;
+  /** Every month chosen for this run, oldest first. */
+  selectedCohorts?: string[];
+  /** Months whose partner read failed; retried by the next run. */
+  failedCohorts?: string[];
+  /** Older Pending months left for a later run by the per-run limits. */
+  deferredCohorts?: string[];
+};
+
+/** Involve rows only; legacy Involve rows have no `source`. */
+const INVOLVE_SOURCE_MATCH = { $in: ['involve', null] };
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
 
 @Injectable()
 export class JobService {
@@ -19,6 +117,15 @@ export class JobService {
     private readonly analytics: AnalyticsService,
     @Optional() private readonly optimiseService?: OptimiseService,
     @Optional() private readonly accesstradeService?: AccesstradeService,
+    /**
+     * #3098 — finds the months that still have Pending rows and reads our
+     * stored status before a re-read passes a partner row on. Every module
+     * that provides JobService registers this model; @Optional() only keeps
+     * the many test constructions that do not need it working.
+     */
+    @Optional()
+    @InjectModel(Conversion.name)
+    private readonly conversionModel?: Model<ConversionDocument>,
   ) {
     this.start = new Date(this.start_date).toISOString().split('T')[0];
     this.end = new Date(this.end_date).toISOString().split('T')[0];
@@ -146,22 +253,65 @@ export class JobService {
   }
 
   /**
-   * Reconciles Involve conversions across historical monthly cohorts (#2092).
-   *
-   * By default, pulls active monthly cohorts up to `monthsBack` in the past
-   * (e.g. 4 months: current month + past 3 months, covering the full 90-120 day
-   * e-commerce reconciliation lifecycle).
+   * Distinct `YYYY-MM` months (UTC, the calendar the cohort pull uses) that
+   * still hold Pending Involve conversions, oldest first (#3098). Negative
+   * conversion ids are our own synthetic payout rows, never a partner record,
+   * so they cannot keep a month open.
    */
-  async reconcileInvolveHistoricalCohorts(monthsBack = 4): Promise<{
-    cohorts: Array<{
-      cohort: string;
-      start: string;
-      end: string;
-      ingested: number;
-    }>;
-    totalIngested: number;
-    skipped?: boolean;
-  }> {
+  async listInvolvePendingCohorts(): Promise<string[]> {
+    if (!this.conversionModel) {
+      this.logger.warn(
+        'listInvolvePendingCohorts: Conversion model unavailable; older Pending months skipped',
+      );
+      return [];
+    }
+    const rows = await this.conversionModel
+      .aggregate<{ _id: unknown }>([
+        {
+          $match: {
+            conversion_status: 'pending',
+            source: INVOLVE_SOURCE_MATCH,
+            conversion_id: { $gt: 0 },
+            datetime_conversion: { $type: 'date' },
+          },
+        },
+        {
+          $group: {
+            _id: {
+              $dateToString: { format: '%Y-%m', date: '$datetime_conversion' },
+            },
+          },
+        },
+        { $sort: { _id: 1 } },
+      ])
+      .exec();
+    return rows
+      .map((row) => String(row._id ?? '').trim())
+      .filter(isInvolveCohort);
+  }
+
+  /**
+   * Reconciles Involve conversions across monthly cohorts (#2092, #3098).
+   *
+   * A number keeps the old meaning: a fixed recent window of that many months.
+   * The nightly cron passes `{ monthsBack: 4, includeAllPending: true }`: the
+   * 4-month window first, then older months that still have Pending rows,
+   * where only rows still open locally (or never stored) are passed on.
+   *
+   * Every write goes through `ConversionIngestService.upsertFromAuthoritativePull`.
+   * A partner row that would move a final row back to an open status is not
+   * passed on. A failed month or row is logged and retried by the next run;
+   * it never ends the run.
+   *
+   * Per-run limits ({@link INVOLVE_RECONCILIATION_BOUNDS}): at most 24 recent
+   * months, at most 6 older Pending months (rotating by day), at most 500
+   * pages per month, and a 30-minute budget for the older months.
+   */
+  async reconcileInvolveHistoricalCohorts(
+    monthsBackOrOptions:
+      | number
+      | ReconcileInvolveHistoricalCohortsOptions = INVOLVE_FINAL_STATUS_LOOKBACK_MONTHS,
+  ): Promise<ReconcileInvolveHistoricalCohortsResult> {
     if (process.env.INVOLVE_RECONCILIATION_ENABLED === 'false') {
       this.logger.log(
         'Involve historical reconciliation disabled via INVOLVE_RECONCILIATION_ENABLED=false',
@@ -169,51 +319,267 @@ export class JobService {
       return { cohorts: [], totalIngested: 0, skipped: true };
     }
 
+    const options: ReconcileInvolveHistoricalCohortsOptions =
+      typeof monthsBackOrOptions === 'number'
+        ? { monthsBack: monthsBackOrOptions }
+        : monthsBackOrOptions;
+    const bounds = {
+      maxOlderCohorts:
+        options.maxOlderCohorts ??
+        INVOLVE_RECONCILIATION_BOUNDS.maxOlderCohortsPerRun,
+      maxPagesPerCohort:
+        options.maxPagesPerCohort ??
+        INVOLVE_RECONCILIATION_BOUNDS.maxPagesPerCohort,
+      olderCohortsBudgetMs:
+        options.olderCohortsBudgetMs ??
+        INVOLVE_RECONCILIATION_BOUNDS.olderCohortsBudgetMs,
+    };
     const now = new Date();
-    const results: Array<{
-      cohort: string;
-      start: string;
-      end: string;
-      ingested: number;
-    }> = [];
-    let totalIngested = 0;
+    const lookback = recentInvolveCohorts(
+      now,
+      options.monthsBack ?? INVOLVE_FINAL_STATUS_LOOKBACK_MONTHS,
+    );
+    const inLookback = new Set(lookback);
 
-    for (let m = monthsBack - 1; m >= 0; m--) {
-      const d = new Date(
-        Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - m, 1),
-      );
-      const year = d.getUTCFullYear();
-      const month = String(d.getUTCMonth() + 1).padStart(2, '0');
-      const cohort = `${year}-${month}`;
-
-      const start = `${cohort}-01`;
-      const lastDay = new Date(
-        Date.UTC(year, d.getUTCMonth() + 1, 0),
-      ).getUTCDate();
-      const end = `${cohort}-${String(lastDay).padStart(2, '0')}`;
-
-      this.logger.log(
-        `Reconciling Involve cohort ${cohort} [${start}..${end}]...`,
-      );
-      try {
-        const syncResult = await this.syncConversion(undefined, {
-          start_date: start,
-          end_date: end,
-        });
-        const count = syncResult?.ingested ?? 0;
-        results.push({ cohort, start, end, ingested: count });
-        totalIngested += count;
-      } catch (err) {
-        this.logger.error(
-          `Failed to reconcile cohort ${cohort}: ${err instanceof Error ? err.message : String(err)}`,
+    let recent: string[];
+    let older: string[] = [];
+    let deferred: string[] = [];
+    if (options.cohorts && options.cohorts.length > 0) {
+      const explicit = [...new Set(options.cohorts)].sort();
+      if (
+        explicit.length > INVOLVE_RECONCILIATION_BOUNDS.maxLookbackMonths ||
+        !explicit.every(isInvolveCohort)
+      ) {
+        throw new Error(
+          `INVALID_COHORT_RANGE: expected at most ${INVOLVE_RECONCILIATION_BOUNDS.maxLookbackMonths} YYYY-MM months`,
         );
+      }
+      recent = explicit.filter((cohort) => inLookback.has(cohort));
+      older = explicit.filter((cohort) => !inLookback.has(cohort));
+    } else {
+      recent = lookback;
+      if (options.includeAllPending) {
+        let pending: string[] = [];
+        try {
+          pending = await this.listInvolvePendingCohorts();
+        } catch (err) {
+          this.logger.error(
+            `involve_reconciliation_pending_lookup_failed reason=${errorMessage(err)}`,
+          );
+        }
+        const picked = pickOlderPendingCohorts(
+          pending.filter((cohort) => cohort < lookback[0]),
+          bounds.maxOlderCohorts,
+          now,
+        );
+        older = picked.selected;
+        deferred = picked.deferred;
       }
     }
 
+    const results: InvolveCohortReconciliation[] = [];
+    const failedCohorts: string[] = [];
+    let totalIngested = 0;
+    const runCohort = async (
+      cohort: string,
+      cohortInLookback: boolean,
+      deadline?: number,
+    ) => {
+      try {
+        const result = await this.reconcileInvolveCohort(cohort, {
+          cohortInLookback,
+          maxPages: bounds.maxPagesPerCohort,
+          deadline,
+        });
+        results.push(result);
+        totalIngested += result.ingested;
+        if (result.truncated === 'budget') deferred.push(cohort);
+      } catch (err) {
+        failedCohorts.push(cohort);
+        this.logger.error(
+          `Failed to reconcile cohort ${cohort}: ${errorMessage(err)}`,
+        );
+      }
+    };
+
+    for (const cohort of recent) {
+      await runCohort(cohort, true);
+    }
+    const deadline = Date.now() + bounds.olderCohortsBudgetMs;
+    for (const cohort of older) {
+      if (Date.now() >= deadline) {
+        deferred.push(cohort);
+        continue;
+      }
+      await runCohort(cohort, false, deadline);
+    }
+
+    deferred = [...new Set(deferred)].sort();
+    if (deferred.length > 0) {
+      this.logger.warn(
+        `involve_reconciliation_deferred cohorts=${deferred.join(',')}`,
+      );
+    }
     this.logger.log(
-      `Involve historical reconciliation completed: ${totalIngested} conversions ingested across ${results.length} cohorts.`,
+      `Involve historical reconciliation completed: ${totalIngested} conversions ingested across ${results.length} cohorts (failed=${failedCohorts.length}, deferred=${deferred.length}).`,
     );
-    return { cohorts: results, totalIngested };
+    return {
+      cohorts: results,
+      totalIngested,
+      selectedCohorts: [...recent, ...older].sort(),
+      failedCohorts: failedCohorts.sort(),
+      deferredCohorts: deferred,
+    };
+  }
+
+  /**
+   * One-off inclusive month range re-read (CLI apply path), e.g. the
+   * Jan-May 2026 Pending backlog (#3098).
+   */
+  async reconcileInvolveCohortRange(
+    fromCohort: string,
+    toCohort: string,
+  ): Promise<ReconcileInvolveHistoricalCohortsResult> {
+    return this.reconcileInvolveHistoricalCohorts({
+      cohorts: involveCohortsBetween(fromCohort, toCohort),
+    });
+  }
+
+  /**
+   * Re-reads one month from Involve page by page, so the pages already read
+   * stay ingested when a later page fails. Throws only for a partner read
+   * failure or a run of row failures; the caller records the month as failed.
+   */
+  private async reconcileInvolveCohort(
+    cohort: string,
+    limits: { cohortInLookback: boolean; maxPages: number; deadline?: number },
+  ): Promise<InvolveCohortReconciliation> {
+    const { start_date: start, end_date: end } = involveCohortRange(cohort);
+    const result: InvolveCohortReconciliation = {
+      cohort,
+      start,
+      end,
+      ingested: 0,
+      skippedFinal: 0,
+      skippedBackwards: 0,
+      failedRows: 0,
+    };
+    this.logger.log(
+      `Reconciling Involve cohort ${cohort} [${start}..${end}]...`,
+    );
+    let consecutiveRowFailures = 0;
+    for (let page = 1; ; page += 1) {
+      if (page > limits.maxPages) {
+        result.truncated = 'page_cap';
+        this.logger.error(
+          `involve_reconciliation_page_cap cohort=${cohort} pages=${limits.maxPages}`,
+        );
+        break;
+      }
+      if (limits.deadline !== undefined && Date.now() >= limits.deadline) {
+        result.truncated = 'budget';
+        this.logger.warn(
+          `involve_reconciliation_budget_spent cohort=${cohort} page=${page}`,
+        );
+        break;
+      }
+      const response = await this.involveService.getConversionRange(
+        { page, limit: 100 },
+        { start_date: start, end_date: end },
+        undefined,
+      );
+      const rows: Array<Record<string, unknown>> = Array.isArray(
+        response?.data?.data,
+      )
+        ? response.data.data
+        : [];
+      const stored = await this.storedInvolveStatuses(
+        rows,
+        limits.cohortInLookback,
+      );
+      for (const row of rows) {
+        const decision = decideInvolveReRead(
+          stored.get(String(row.conversion_id)),
+          row.conversion_status,
+          limits.cohortInLookback,
+        );
+        if (decision === 'skip_final_outside_lookback') {
+          result.skippedFinal += 1;
+          continue;
+        }
+        if (decision === 'skip_backwards') {
+          result.skippedBackwards += 1;
+          this.logger.warn(
+            `involve_reconciliation_backwards_ignored cohort=${cohort} conversion_id=${String(row.conversion_id)}`,
+          );
+          continue;
+        }
+        try {
+          await this.conversionIngestService.upsertFromAuthoritativePull(
+            row,
+            'involve',
+          );
+          result.ingested += 1;
+          consecutiveRowFailures = 0;
+        } catch (err) {
+          result.failedRows += 1;
+          consecutiveRowFailures += 1;
+          this.logger.error(
+            `involve_reconciliation_row_failed cohort=${cohort} conversion_id=${String(row.conversion_id)} reason=${errorMessage(err)}`,
+          );
+          if (
+            consecutiveRowFailures >=
+            INVOLVE_RECONCILIATION_BOUNDS.maxConsecutiveRowFailures
+          ) {
+            throw new Error(
+              `INVOLVE_RECONCILIATION_ROW_FAILURES: ${consecutiveRowFailures} in a row`,
+            );
+          }
+        }
+      }
+      if (!response?.data?.nextPage) break;
+    }
+    this.logger.log(
+      `Involve cohort ${cohort}: ingested=${result.ingested} skipped_final=${result.skippedFinal} skipped_backwards=${result.skippedBackwards} failed_rows=${result.failedRows}`,
+    );
+    return result;
+  }
+
+  /**
+   * Our stored status per Involve `conversion_id` for one page of partner
+   * rows. Without the model the recent window behaves as before #3098 (every
+   * row passed on); an older month cannot be read safely and fails instead.
+   */
+  private async storedInvolveStatuses(
+    rows: ReadonlyArray<Record<string, unknown>>,
+    cohortInLookback: boolean,
+  ): Promise<Map<string, unknown>> {
+    const statuses = new Map<string, unknown>();
+    if (!this.conversionModel) {
+      if (!cohortInLookback) {
+        throw new Error('INVOLVE_RECONCILIATION_CONVERSION_MODEL_UNAVAILABLE');
+      }
+      return statuses;
+    }
+    const ids = [
+      ...new Set(
+        rows
+          .map((row) => Number(row.conversion_id))
+          .filter((id) => Number.isSafeInteger(id)),
+      ),
+    ];
+    if (ids.length === 0) return statuses;
+    const stored = await this.conversionModel
+      .find(
+        { conversion_id: { $in: ids }, source: INVOLVE_SOURCE_MATCH },
+        { conversion_id: 1, conversion_status: 1 },
+      )
+      .lean<Array<{ conversion_id: unknown; conversion_status?: unknown }>>()
+      .exec();
+    for (const row of stored) {
+      statuses.set(String(row.conversion_id), row.conversion_status);
+    }
+    return statuses;
   }
 
   async syncConversionByConversionId(conversionId?: string) {

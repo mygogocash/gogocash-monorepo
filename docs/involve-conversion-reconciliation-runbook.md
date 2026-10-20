@@ -1,4 +1,4 @@
-# Involve Conversion Reconciliation Runbook (#2092)
+# Involve Conversion Reconciliation Runbook (#2092, #3098)
 
 Operational runbook and architecture specification for auditing, reconciling, and backfilling historical Involve Asia affiliate conversion cohorts that are frozen in `pending` status.
 
@@ -64,25 +64,41 @@ npm --workspace=apps/api run audit:involve-pending-cohorts -- --json
 
 ### 3.2. Reconciliation Runner (`reconcile:involve-pending-cohorts`)
 
-Queries Involve's `conversions/range` endpoint for historical monthly date ranges and updates conversion statuses in MongoDB:
+Queries Involve's `conversions/range` endpoint for historical monthly date ranges and updates conversion statuses in MongoDB.
+
+**Default is dry-run** (read-only). `--apply` refuses without `--confirm`. Do **not** run apply against production from an agent VM; production apply is founder-authorized ops only.
 
 ```bash
 # Step 1: Dry-run preview (verifies targets and estimates backfill scope):
 npm --workspace=apps/api run reconcile:involve-pending-cohorts:dry
 
-# Step 2: Apply reconciliation across past 4 monthly cohorts (June, July, August, September):
+# Step 1b: Dry-run the Jan-May 2026 stuck-Pending backlog (#3098):
+npm --workspace=apps/api run reconcile:involve-pending-cohorts -- --dry-run --from=2026-01 --to=2026-05
+
+# Step 2: Apply reconciliation across past 4 monthly cohorts (fixed window):
 MONGO_URI='<uri>' npm --workspace=apps/api run reconcile:involve-pending-cohorts:apply
 
-# Custom lookback duration (e.g. past 6 months):
+# Step 2b: Apply an exact month range, e.g. Jan-May 2026 (founder-authorized production only):
+MONGO_URI='<uri>' npm --workspace=apps/api run reconcile:involve-pending-cohorts -- --apply --confirm --from=2026-01 --to=2026-05
+
+# Apply the nightly rule (4 months + older months that still have Pending rows):
+MONGO_URI='<uri>' npm --workspace=apps/api run reconcile:involve-pending-cohorts -- --apply --confirm --include-all-pending
+
+# Custom lookback duration (e.g. past 6 months, fixed window only, at most 24):
 MONGO_URI='<uri>' npm --workspace=apps/api run reconcile:involve-pending-cohorts -- --apply --confirm --months=6
 ```
+
+In a month older than the 4-month window, apply re-reads only rows that are still open in GoGoCash (Pending or held) or that GoGoCash has never stored; Confirmed and Rejected rows there are left alone. In every month, a partner row that would move a Confirmed or Rejected row back to Pending is not applied. If the output lists `deferredCohorts`, the per-run limits left those months for later; re-run with `--from/--to` for them.
 
 ---
 
 ### 3.3. Automated Daily Cron (`TasksService.handleHistoricalReconciliation`)
 
 - **Schedule:** Runs every day at 03:30 AM Asia/Bangkok (`0 30 3 * * *`).
-- **Scope:** Sweeps the past 4 monthly cohorts (120-day trailing window) to continuously pull settled conversions.
+- **Scope (#3098):** Always re-pulls the last 4 calendar months. Also re-pulls older months that still have at least one **Pending** Involve conversion: Pending is re-read until final, however old. In those older months only rows still open in GoGoCash (or never stored) are re-read; Confirmed/Rejected rows older than 4 months are not.
+- **Statuses only move forward:** a partner row that would move a Confirmed or Rejected row back to Pending is not applied (`involve_reconciliation_backwards_ignored` log line).
+- **Per-run limits:** at most 6 older Pending months per run (rotating by day, so every month is reached within a few nights), at most 500 pages of 100 rows per month, and a 30-minute budget for the older months, checked before each page. Months left over are logged as `involve_reconciliation_deferred`. A failed month or row is logged and retried the next night; it never ends the run.
+- **12-hourly pull:** still the rolling 30-day `syncConversion` window for recent freshness; older Pending months are the nightly job's work.
 - **Monitoring:** Heartbeat and execution duration are recorded under the `'purchase_pull'` scheduled flow health metric in MongoDB.
 
 ---
@@ -101,7 +117,9 @@ curl -X GET "https://api.gogocash.co/tasks/reconcile-conversions/<FIREBASE_API_K
 
 1. [ ] Run `npm --workspace=apps/api run audit:involve-pending-cohorts` to verify current pending counts by cohort.
 2. [ ] Execute dry-run preview: `npm --workspace=apps/api run reconcile:involve-pending-cohorts:dry`.
-3. [ ] Perform apply backfill on staging environment first.
-4. [ ] Verify that `approved` conversions have generated appropriate ledger point movements without duplicate credits.
-5. [ ] Execute apply on production worker.
-6. [ ] Re-run audit tool to confirm historical cohorts transition from `FROZEN` to `RESOLVED` / `SETTLING`.
+3. [ ] For the Jan-May 2026 Shopee backlog (#3098): dry-run `--from=2026-01 --to=2026-05` and confirm about 200 Pending rows.
+4. [ ] Perform apply backfill on staging environment first.
+5. [ ] Verify that `approved` conversions have generated appropriate ledger point movements without duplicate credits.
+6. [ ] Execute apply on production worker (founder-authorized): `--from=2026-01 --to=2026-05`, or `--include-all-pending`.
+7. [ ] Re-run audit tool to confirm historical cohorts transition from `FROZEN` to `RESOLVED` / `SETTLING`.
+8. [ ] Re-check the 58 old missing-order claims from #3094 after the same months have been re-read.

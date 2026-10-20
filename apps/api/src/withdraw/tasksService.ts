@@ -39,10 +39,13 @@ export class TasksService {
   }
 
   /**
-   * Daily reconciliation backstop for Involve historical conversion cohorts (#2092).
+   * Daily reconciliation backstop for Involve historical conversion cohorts
+   * (#2092, #3098).
    *
-   * Re-evaluates conversion statuses across the last 120 days (past 4 monthly cohorts)
-   * to capture affiliate merchant approvals that occur outside the 30-day window.
+   * Always re-pulls the last 4 calendar months. Also re-pulls older months
+   * that still have Pending Involve rows: Pending is re-read until final,
+   * however old; Confirmed/Rejected older than 4 months are not. The per-run
+   * limits live in `INVOLVE_RECONCILIATION_BOUNDS`.
    */
   @Cron('0 30 3 * * *', { timeZone: 'Asia/Bangkok' })
   async handleHistoricalReconciliation() {
@@ -50,7 +53,10 @@ export class TasksService {
     if (process.env.INVOLVE_RECONCILIATION_ENABLED === 'false') return;
     this.logger.debug('Running daily Involve conversion reconciliation sweep');
     await this.tracked('purchase_pull', () =>
-      this.jobService.reconcileInvolveHistoricalCohorts(4),
+      this.jobService.reconcileInvolveHistoricalCohorts({
+        monthsBack: 4,
+        includeAllPending: true,
+      }),
     );
   }
 
