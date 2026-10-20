@@ -5341,24 +5341,6 @@
       "count": 7
     },
     {
-      "file": "src/components/offer/TrackingLivenessPanel.tsx",
-      "rule": "color",
-      "token": "text-sky-300",
-      "count": 1
-    },
-    {
-      "file": "src/components/offer/TrackingLivenessPanel.tsx",
-      "rule": "color",
-      "token": "text-sky-700",
-      "count": 1
-    },
-    {
-      "file": "src/components/offer/TrackingLivenessPanel.tsx",
-      "rule": "size",
-      "token": "text-sm",
-      "count": 4
-    },
-    {
       "file": "src/components/offer/TrackingPeriodManualEditor.tsx",
       "rule": "size",
       "token": "text-sm",

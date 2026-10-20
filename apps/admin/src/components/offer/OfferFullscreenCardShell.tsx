@@ -21,8 +21,11 @@ export function OfferFullscreenCardShell({
   header,
   afterHeader,
   children,
+  bare = false,
 }: {
   header: ReactNode;
+  /** No frame and no header: the sections sit straight on the page. */
+  bare?: boolean;
   /** Renders below the main header row, inside the same non-scrolling top block (e.g. in-page section nav). */
   afterHeader?: ReactNode;
   children: ReactNode;
@@ -42,6 +45,17 @@ export function OfferFullscreenCardShell({
       behavior: reduceMotion ? "auto" : "smooth",
     });
   }, []);
+
+  if (bare) {
+    return (
+      <OfferFormScrollToSectionContext.Provider value={scrollToSection}>
+        <div className="min-w-0 space-y-6">
+          {afterHeader}
+          {children}
+        </div>
+      </OfferFormScrollToSectionContext.Provider>
+    );
+  }
 
   return (
     <div className="flex w-full min-w-0 flex-col overflow-clip rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]">

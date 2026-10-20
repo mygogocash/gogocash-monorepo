@@ -107,6 +107,8 @@ import {
 import { isDirty } from "@/lib/isDirty";
 import { multipartPostConfig } from "@/lib/multipartFormHeaders";
 import { COMMISSION_MANAGEMENT_BRANDS_ROOT_QUERY_KEY } from "@/lib/query/offersQueries";
+import { twMerge } from "tailwind-merge";
+import { CARD_CLASS } from "@/components/brand/brandPageUi";
 import { OfferFullscreenCardShell } from "./OfferFullscreenCardShell";
 import { TrackingPeriodManualEditor } from "./TrackingPeriodManualEditor";
 import MintabilityBadge from "./MintabilityBadge";
@@ -188,6 +190,23 @@ function FieldLabel({
 const OFFER_FORM_SECTION_SCROLL_CLASS = "scroll-mt-24";
 
 /**
+ * On a brand page the sections stand on the page as its cards, like the rest
+ * of the brand page: plain sections take the card surface, tinted ones keep
+ * their colour and take only the card shape.
+ */
+function sectionSurface(
+  framed: string,
+  pageLayout: boolean,
+  tint: "plain" | "tinted" = "plain",
+): string {
+  if (!pageLayout) return framed;
+  return twMerge(
+    framed,
+    tint === "plain" ? CARD_CLASS : "rounded-2xl p-5 sm:p-6",
+  );
+}
+
+/**
  * Commission entry-mode toggle (Manual / Auto) — compact "Support button" look
  * (h-7, text-xs). Inactive wears SUPPORT_BUTTON_CLASS; the selected mode is
  * brand-filled so the active choice stays obvious.
@@ -233,7 +252,13 @@ const SUPPORT_BUTTON_DEFAULT_CLASS = `${SUPPORT_BUTTON_CLASS} disabled:cursor-no
 
 type IdLabelOption = { id: string; label: string };
 
-function OfferFormSectionNav({ showReference }: { showReference: boolean }) {
+function OfferFormSectionNav({
+  showReference,
+  showMedia,
+}: {
+  showReference: boolean;
+  showMedia: boolean;
+}) {
   const links = useMemo(
     () =>
       [
@@ -243,7 +268,9 @@ function OfferFormSectionNav({ showReference }: { showReference: boolean }) {
         { id: "offer-section-brand", label: "Brand & Cashback" },
         { id: "offer-section-merch", label: "Promotion" },
         { id: "offer-section-upsize", label: "Upsize event" },
-        { id: "offer-section-media", label: "Logo & Medias" },
+        ...(showMedia
+          ? [{ id: "offer-section-media", label: "Logo & Medias" }]
+          : []),
         { id: "offer-section-tracking", label: "Partner & Tracking link" },
         {
           id: "offer-section-tracking-period",
@@ -251,7 +278,7 @@ function OfferFormSectionNav({ showReference }: { showReference: boolean }) {
         },
         { id: "offer-section-policy", label: "Terms & Conditions" },
       ] as const,
-    [showReference],
+    [showReference, showMedia],
   );
   return (
     <FormSectionJumpNav links={[...links]} ariaLabel="Jump to form section" />
@@ -281,9 +308,11 @@ function buildOfferTagPreviewChips(
 function FormOfferBrandReferenceStrip({
   offer,
   form,
+  pageLayout,
 }: {
   offer: Offer;
   form: OfferRequestForm;
+  pageLayout: boolean;
 }) {
   const persistedLogo = resolveAdminPartnerFeedLogoPath(offer);
   const logoDesktopObjectUrl = useObjectUrl(form.logo_desktop);
@@ -316,7 +345,11 @@ function FormOfferBrandReferenceStrip({
   return (
     <section
       id="offer-section-reference"
-      className={`border-brand-200/80 bg-brand-50/40 dark:border-brand-500/30 dark:bg-brand-500/5 rounded-xl border p-4 sm:p-5 ${OFFER_FORM_SECTION_SCROLL_CLASS}`}
+      className={sectionSurface(
+        `border-brand-200/80 bg-brand-50/40 dark:border-brand-500/30 dark:bg-brand-500/5 rounded-xl border p-4 sm:p-5 ${OFFER_FORM_SECTION_SCROLL_CLASS}`,
+        pageLayout,
+        "tinted",
+      )}
     >
       <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
         <div>
@@ -391,6 +424,17 @@ interface FormOfferProps {
   setForm: React.Dispatch<React.SetStateAction<OfferRequestForm>>;
   isLoading: boolean;
   setIsLoading: React.Dispatch<React.SetStateAction<boolean>>;
+  /**
+   * Set when this programme is grouped under a brand. Name, brand category,
+   * tags, Top Brands and Platform brand are then edited once on that brand
+   * page, so this section keeps only the Live switch and the lookup slug.
+   */
+  brandContext?: { brandName: string; country: string; href: string };
+  /**
+   * The form is the page itself (a brand's own page): no Edit offer frame,
+   * and each section is a card on the page.
+   */
+  pageLayout?: boolean;
 }
 const FormOffer = ({
   fetchOffers,
@@ -399,7 +443,10 @@ const FormOffer = ({
   form,
   setForm,
   isLoading,
+  brandContext,
+  pageLayout = false,
 }: FormOfferProps) => {
+  const inBrand = Boolean(brandContext);
   // Platform fee % from Fee Structure (falls back to 30 while loading / on error).
   const { feePercent, isFallback: feeIsFallback } = useSystemFeePercent();
   const logoDesktopUrl = useObjectUrl(form.logo_desktop);
@@ -1416,9 +1463,9 @@ const FormOffer = ({
 
   const saveBrandEdit = async () => {
     if (!form.id) return;
-    const validationMessage = brandSectionSaveBlockedMessage(
-      form.offer_name_display,
-    );
+    const validationMessage = inBrand
+      ? null
+      : brandSectionSaveBlockedMessage(form.offer_name_display);
     if (validationMessage) {
       setBrandSaveError(validationMessage);
       return;
@@ -1427,16 +1474,20 @@ const FormOffer = ({
     setBrandSaveError(null);
     try {
       const fd = new FormData();
-      fd.append("offer_name_display", form.offer_name_display);
       fd.append("lookup_value", form.lookup_value ?? "");
       fd.append("disabled", String(form.disabled));
-      fd.append("extra_store", String(form.extra_store));
-      fd.append("is_platform", String(form.is_platform ?? false));
-      // #728/#724: keep brand_category_enabled in lockstep with the picked label.
-      fd.append(
-        "offer_display_tags",
-        JSON.stringify(normalizeBrandCategoryTags(form.offer_display_tags)),
-      );
+      // On a brand's programme page the name, tags, Top Brands and Platform
+      // brand are the brand's, set on the brand page: never sent from here.
+      if (!inBrand) {
+        fd.append("offer_name_display", form.offer_name_display);
+        fd.append("extra_store", String(form.extra_store));
+        fd.append("is_platform", String(form.is_platform ?? false));
+        // #728/#724: keep brand_category_enabled in lockstep with the picked label.
+        fd.append(
+          "offer_display_tags",
+          JSON.stringify(normalizeBrandCategoryTags(form.offer_display_tags)),
+        );
+      }
       await client.patch(`/admin/update-offer/${form.id}`, fd, {
         headers: {
           "Content-Type": "multipart/form-data",
@@ -2064,7 +2115,13 @@ const FormOffer = ({
 
   return (
     <OfferFullscreenCardShell
-      afterHeader={<OfferFormSectionNav showReference={Boolean(offer)} />}
+      bare={pageLayout}
+      afterHeader={
+        <OfferFormSectionNav
+          showReference={Boolean(offer)}
+          showMedia={!inBrand && !pageLayout}
+        />
+      }
       header={
         <div className="flex w-full flex-col gap-4 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
           <div className="min-w-0 space-y-3">
@@ -2129,12 +2186,19 @@ const FormOffer = ({
     >
       <>
         {offer ? (
-          <FormOfferBrandReferenceStrip offer={offer} form={form} />
+          <FormOfferBrandReferenceStrip
+            offer={offer}
+            form={form}
+            pageLayout={pageLayout}
+          />
         ) : null}
 
         <section
           id="offer-section-brand"
-          className={`relative space-y-8 rounded-xl border border-gray-200 bg-gray-50/50 p-4 sm:p-5 dark:border-gray-800 dark:bg-white/[0.02] ${OFFER_FORM_SECTION_SCROLL_CLASS}`}
+          className={sectionSurface(
+            `relative space-y-8 rounded-xl border border-gray-200 bg-gray-50/50 p-4 sm:p-5 dark:border-gray-800 dark:bg-white/[0.02] ${OFFER_FORM_SECTION_SCROLL_CLASS}`,
+            pageLayout,
+          )}
         >
           {brandSaveError && (
             <p className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300">
@@ -2145,7 +2209,7 @@ const FormOffer = ({
           <div>
             <div className="flex flex-wrap items-start justify-between gap-3">
               <h4 className="text-lg font-semibold tracking-tight text-gray-900 dark:text-white">
-                Brand Info
+                {inBrand ? "Programme status" : "Brand Info"}
               </h4>
               <div className="relative z-20 flex shrink-0 flex-wrap items-center gap-2">
                 {!editingBrand ? (
@@ -2180,102 +2244,104 @@ const FormOffer = ({
             </div>
             {editingBrand ? (
               <>
-                <div
-                  key={`brand-edit-fields-${brandEditKey}`}
-                  className="mt-2 space-y-[18px]"
-                >
-                  <div>
-                    <FieldLabel
-                      label="Name of offer"
-                      description="Display name shown to users in the app."
-                    />
-                    <Input
-                      type="text"
-                      name="offer_name_display"
-                      value={form.offer_name_display}
-                      onChange={(e) =>
-                        setForm((prev) => ({
-                          ...prev,
-                          offer_name_display: e.target.value,
-                        }))
-                      }
-                    />
-                  </div>
-                  {/* Brand category dropdown — picks the system-category tag; the
-                  on/off toggle lives with the other tags under Offer tags. */}
-                  <div>
-                    <div className="mb-1.5">
-                      <p className="text-sm font-medium text-gray-800 dark:text-gray-200">
-                        Brand category
-                      </p>
-                      <p className="text-theme-xs text-gray-500 dark:text-gray-400">
-                        Partner feed:{" "}
-                        <span className="font-medium text-gray-700 dark:text-gray-300">
-                          {offer?.categories?.trim() ? offer.categories : "—"}
-                        </span>
-                        . Pick a system category, or keep “Use partner feed”.
-                        Enable the tag under Offer tags.
-                      </p>
+                {!inBrand && (
+                  <div
+                    key={`brand-edit-fields-${brandEditKey}`}
+                    className="mt-2 space-y-[18px]"
+                  >
+                    <div>
+                      <FieldLabel
+                        label="Name of offer"
+                        description="Display name shown to users in the app."
+                      />
+                      <Input
+                        type="text"
+                        name="offer_name_display"
+                        value={form.offer_name_display}
+                        onChange={(e) =>
+                          setForm((prev) => ({
+                            ...prev,
+                            offer_name_display: e.target.value,
+                          }))
+                        }
+                      />
                     </div>
-                    <label
-                      htmlFor="offer_tag_brand_category"
-                      className="sr-only"
-                    >
-                      Brand category tag
-                    </label>
-                    <select
-                      id="offer_tag_brand_category"
-                      name="offer_tag_brand_category"
-                      className="shadow-theme-xs w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
-                      value={form.offer_display_tags.brand_category_label}
-                      onChange={(e) => {
-                        const label = e.target.value;
-                        setForm({
-                          ...form,
-                          offer_display_tags: {
-                            ...form.offer_display_tags,
-                            brand_category_label: label,
-                            // #728/#724: picking a GoGoCash brand category auto-
-                            // enables it as the browse + policy key (reverting to
-                            // "Use partner feed" disables it). Prevents the
-                            // "category set but Active Tags: None" gotcha where a
-                            // brand never appears on its category page.
-                            brand_category_enabled: label.trim() !== "",
-                          },
-                        });
-                      }}
-                      disabled={isLoading || policyCategoriesPending}
-                    >
-                      <option value="">
-                        Use partner feed
-                        {offer?.categories?.trim()
-                          ? ` (${offer.categories.trim()})`
-                          : ""}
-                      </option>
-                      {legacyBrandCategoryLabel ? (
-                        <option value={legacyBrandCategoryLabel}>
-                          {legacyBrandCategoryLabel} (not in category list —
-                          choose a listed value to replace)
+                    {/* Brand category dropdown — picks the system-category tag; the
+                  on/off toggle lives with the other tags under Offer tags. */}
+                    <div>
+                      <div className="mb-1.5">
+                        <p className="text-sm font-medium text-gray-800 dark:text-gray-200">
+                          Brand category
+                        </p>
+                        <p className="text-theme-xs text-gray-500 dark:text-gray-400">
+                          Partner feed:{" "}
+                          <span className="font-medium text-gray-700 dark:text-gray-300">
+                            {offer?.categories?.trim() ? offer.categories : "—"}
+                          </span>
+                          . Pick a system category, or keep “Use partner feed”.
+                          Enable the tag under Offer tags.
+                        </p>
+                      </div>
+                      <label
+                        htmlFor="offer_tag_brand_category"
+                        className="sr-only"
+                      >
+                        Brand category tag
+                      </label>
+                      <select
+                        id="offer_tag_brand_category"
+                        name="offer_tag_brand_category"
+                        className="shadow-theme-xs w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+                        value={form.offer_display_tags.brand_category_label}
+                        onChange={(e) => {
+                          const label = e.target.value;
+                          setForm({
+                            ...form,
+                            offer_display_tags: {
+                              ...form.offer_display_tags,
+                              brand_category_label: label,
+                              // #728/#724: picking a GoGoCash brand category auto-
+                              // enables it as the browse + policy key (reverting to
+                              // "Use partner feed" disables it). Prevents the
+                              // "category set but Active Tags: None" gotcha where a
+                              // brand never appears on its category page.
+                              brand_category_enabled: label.trim() !== "",
+                            },
+                          });
+                        }}
+                        disabled={isLoading || policyCategoriesPending}
+                      >
+                        <option value="">
+                          Use partner feed
+                          {offer?.categories?.trim()
+                            ? ` (${offer.categories.trim()})`
+                            : ""}
                         </option>
+                        {legacyBrandCategoryLabel ? (
+                          <option value={legacyBrandCategoryLabel}>
+                            {legacyBrandCategoryLabel} (not in category list —
+                            choose a listed value to replace)
+                          </option>
+                        ) : null}
+                        {categoriesForTagSelect.map((cat) => (
+                          <option key={cat._id} value={cat.name}>
+                            {cat.name}
+                          </option>
+                        ))}
+                      </select>
+                      {policyCategoriesPending ? (
+                        <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                          Loading categories…
+                        </p>
+                      ) : categoriesForTagSelect.length === 0 ? (
+                        <NoData className="mt-1">
+                          No categories yet. Manage them under Policy Management
+                          (Brands → Policy tab), or use the partner feed.
+                        </NoData>
                       ) : null}
-                      {categoriesForTagSelect.map((cat) => (
-                        <option key={cat._id} value={cat.name}>
-                          {cat.name}
-                        </option>
-                      ))}
-                    </select>
-                    {policyCategoriesPending ? (
-                      <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                        Loading categories…
-                      </p>
-                    ) : categoriesForTagSelect.length === 0 ? (
-                      <NoData className="mt-1">
-                        No categories yet. Manage them under Policy Management
-                        (Brands → Policy tab), or use the partner feed.
-                      </NoData>
-                    ) : null}
+                    </div>
                   </div>
-                </div>
+                )}
                 <div className="mt-[18px]">
                   <div className="mb-1.5">
                     <label
@@ -2360,51 +2426,64 @@ const FormOffer = ({
                     />
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-gray-700 dark:text-gray-400">
-                        Active offer
+                        {inBrand ? "Live" : "Active offer"}
                       </p>
                       <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                        Show this offer to users.
+                        {inBrand
+                          ? "On = shown to users. Off = inactive: never chosen as the main link."
+                          : "Show this offer to users."}
                       </p>
                     </div>
                   </div>
-                  <div className="flex min-w-0 items-start gap-3 sm:max-w-md">
-                    <Switch
-                      key={`brand-top-${brandEditKey}`}
-                      label=""
-                      checked={form.extra_store}
-                      onChange={(checked) =>
-                        setForm((prev) => ({ ...prev, extra_store: checked }))
-                      }
-                    />
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-gray-700 dark:text-gray-400">
-                        Top Brands
-                      </p>
-                      <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                        Highlight this offer in top-brand placements in the app.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex min-w-0 items-start gap-3 sm:max-w-md">
-                    <Switch
-                      key={`brand-platform-${brandEditKey}`}
-                      label=""
-                      checked={form.is_platform ?? false}
-                      onChange={(checked) =>
-                        setForm((prev) => ({ ...prev, is_platform: checked }))
-                      }
-                    />
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-gray-700 dark:text-gray-400">
-                        Platform brand
-                      </p>
-                      <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                        Marketplace such as Shopee, Lazada, or TikTok Shop.
-                        Related suggestions show its own shops and products
-                        instead of similar brands.
-                      </p>
-                    </div>
-                  </div>
+                  {!inBrand && (
+                    <>
+                      <div className="flex min-w-0 items-start gap-3 sm:max-w-md">
+                        <Switch
+                          key={`brand-top-${brandEditKey}`}
+                          label=""
+                          checked={form.extra_store}
+                          onChange={(checked) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              extra_store: checked,
+                            }))
+                          }
+                        />
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-gray-700 dark:text-gray-400">
+                            Top Brands
+                          </p>
+                          <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                            Highlight this offer in top-brand placements in the
+                            app.
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex min-w-0 items-start gap-3 sm:max-w-md">
+                        <Switch
+                          key={`brand-platform-${brandEditKey}`}
+                          label=""
+                          checked={form.is_platform ?? false}
+                          onChange={(checked) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              is_platform: checked,
+                            }))
+                          }
+                        />
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-gray-700 dark:text-gray-400">
+                            Platform brand
+                          </p>
+                          <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                            Marketplace such as Shopee, Lazada, or TikTok Shop.
+                            Related suggestions show its own shops and products
+                            instead of similar brands.
+                          </p>
+                        </div>
+                      </div>
+                    </>
+                  )}
                 </div>
               </>
             ) : (
@@ -2412,48 +2491,52 @@ const FormOffer = ({
                 aria-label="Brand Info summary"
                 className="mt-2 grid gap-x-6 gap-y-4 sm:grid-cols-2"
               >
-                <div>
-                  <dt className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
-                    Name of offer
-                  </dt>
-                  <dd className="mt-0.5 text-sm text-gray-900 dark:text-gray-100">
-                    {form.offer_name_display?.trim() || "—"}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
-                    Brand category
-                  </dt>
-                  <dd className="mt-0.5 text-sm text-gray-900 dark:text-gray-100">
-                    {(() => {
-                      // #734: when a GoGoCash brand category overrides the partner
-                      // feed, show the two as a linked pair (GoGoCash value +
-                      // partner reference) rather than two unrelated labels. The
-                      // GoGoCash value is the one that drives browse + policy.
-                      const gogocash =
-                        form.offer_display_tags.brand_category_label?.trim();
-                      const partner = offer?.categories?.trim();
-                      if (!gogocash) {
-                        return partner
-                          ? `Use partner feed (${partner})`
-                          : "Use partner feed";
-                      }
-                      const overrides =
-                        partner &&
-                        partner.toLowerCase() !== gogocash.toLowerCase();
-                      return (
-                        <>
-                          {gogocash}
-                          {overrides ? (
-                            <span className="mt-0.5 block text-xs font-normal text-gray-500 dark:text-gray-400">
-                              GoGoCash override — partner feed: {partner}
-                            </span>
-                          ) : null}
-                        </>
-                      );
-                    })()}
-                  </dd>
-                </div>
+                {!inBrand && (
+                  <>
+                    <div>
+                      <dt className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
+                        Name of offer
+                      </dt>
+                      <dd className="mt-0.5 text-sm text-gray-900 dark:text-gray-100">
+                        {form.offer_name_display?.trim() || "—"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
+                        Brand category
+                      </dt>
+                      <dd className="mt-0.5 text-sm text-gray-900 dark:text-gray-100">
+                        {(() => {
+                          // #734: when a GoGoCash brand category overrides the partner
+                          // feed, show the two as a linked pair (GoGoCash value +
+                          // partner reference) rather than two unrelated labels. The
+                          // GoGoCash value is the one that drives browse + policy.
+                          const gogocash =
+                            form.offer_display_tags.brand_category_label?.trim();
+                          const partner = offer?.categories?.trim();
+                          if (!gogocash) {
+                            return partner
+                              ? `Use partner feed (${partner})`
+                              : "Use partner feed";
+                          }
+                          const overrides =
+                            partner &&
+                            partner.toLowerCase() !== gogocash.toLowerCase();
+                          return (
+                            <>
+                              {gogocash}
+                              {overrides ? (
+                                <span className="mt-0.5 block text-xs font-normal text-gray-500 dark:text-gray-400">
+                                  GoGoCash override — partner feed: {partner}
+                                </span>
+                              ) : null}
+                            </>
+                          );
+                        })()}
+                      </dd>
+                    </div>
+                  </>
+                )}
                 <div>
                   <dt className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
                     Lookup slug
@@ -2476,14 +2559,14 @@ const FormOffer = ({
                     >
                       {form.disabled ? "Disabled" : "Active"}
                     </span>
-                    {form.extra_store ? (
+                    {form.extra_store && !inBrand ? (
                       <span
                         className={`${STATUS_BADGE_BASE} bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200`}
                       >
                         Top brand
                       </span>
                     ) : null}
-                    {form.is_platform ? (
+                    {form.is_platform && !inBrand ? (
                       <span
                         className={`${STATUS_BADGE_BASE} bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-200`}
                       >
@@ -2492,32 +2575,34 @@ const FormOffer = ({
                     ) : null}
                   </dd>
                 </div>
-                <div className="sm:col-span-2">
-                  <dt className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
-                    Active tags
-                  </dt>
-                  <dd className="mt-0.5 text-sm text-gray-900 dark:text-gray-100">
-                    {offerTagPreviewChips.length > 0 ? (
-                      <div className="flex flex-wrap gap-2">
-                        {offerTagPreviewChips.map((c, i) => (
-                          <span
-                            key={`brand-summary-tag-${i}`}
-                            className="text-brand-900 dark:bg-brand-950/60 dark:text-brand-100 rounded-full bg-white/90 px-2.5 py-1 text-xs font-medium shadow-sm"
-                          >
-                            {c}
-                          </span>
-                        ))}
-                      </div>
-                    ) : (
-                      "None enabled"
-                    )}
-                  </dd>
-                </div>
+                {!inBrand && (
+                  <div className="sm:col-span-2">
+                    <dt className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
+                      Active tags
+                    </dt>
+                    <dd className="mt-0.5 text-sm text-gray-900 dark:text-gray-100">
+                      {offerTagPreviewChips.length > 0 ? (
+                        <div className="flex flex-wrap gap-2">
+                          {offerTagPreviewChips.map((c, i) => (
+                            <span
+                              key={`brand-summary-tag-${i}`}
+                              className="text-brand-900 dark:bg-brand-950/60 dark:text-brand-100 rounded-full bg-white/90 px-2.5 py-1 text-xs font-medium shadow-sm"
+                            >
+                              {c}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        "None enabled"
+                      )}
+                    </dd>
+                  </div>
+                )}
               </dl>
             )}
           </div>
 
-          {editingBrand && (
+          {editingBrand && !inBrand && (
             <div>
               <div>
                 <h4 className="text-sm font-semibold text-gray-800 dark:text-gray-200">
@@ -2708,7 +2793,11 @@ const FormOffer = ({
         {/* Cashback management, product types & upsize promotion */}
         <div
           id="offer-section-merch"
-          className={`border-brand-200/80 bg-brand-50/50 dark:border-brand-800/60 dark:bg-brand-950/25 rounded-xl border border-dashed p-4 ${OFFER_FORM_SECTION_SCROLL_CLASS}`}
+          className={sectionSurface(
+            `border-brand-200/80 bg-brand-50/50 dark:border-brand-800/60 dark:bg-brand-950/25 rounded-xl border border-dashed p-4 ${OFFER_FORM_SECTION_SCROLL_CLASS}`,
+            pageLayout,
+            "tinted",
+          )}
         >
           <section
             id="offer-section-cashback"
@@ -3410,7 +3499,11 @@ const FormOffer = ({
         {/* Upsize event — its own section, separate from Cashback Management */}
         <section
           id="offer-section-upsize"
-          className={`border-brand-200/80 bg-brand-50/50 dark:border-brand-800/60 dark:bg-brand-950/25 relative rounded-xl border border-dashed p-4 ${OFFER_FORM_SECTION_SCROLL_CLASS}`}
+          className={sectionSurface(
+            `border-brand-200/80 bg-brand-50/50 dark:border-brand-800/60 dark:bg-brand-950/25 relative rounded-xl border border-dashed p-4 ${OFFER_FORM_SECTION_SCROLL_CLASS}`,
+            pageLayout,
+            "tinted",
+          )}
         >
           {/* Section actions — Edit unlocks; Save persists via PATCH (#471). */}
           <div className="absolute top-4 right-4 z-10">
@@ -4249,136 +4342,144 @@ const FormOffer = ({
           </fieldset>
         </section>
 
-        {/* Logos & media */}
-        <section
-          id="offer-section-media"
-          className={`space-y-4 rounded-xl border border-gray-200 bg-gray-50/50 p-4 sm:p-5 dark:border-gray-800 dark:bg-white/[0.02] ${OFFER_FORM_SECTION_SCROLL_CLASS}`}
-        >
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <h4 className="text-lg font-semibold tracking-tight text-gray-900 dark:text-white">
-              Logos & media
-            </h4>
-            {!editingMedia ? (
-              <SecondaryButton onClick={beginEditMedia} disabled={!offer}>
-                Edit
-              </SecondaryButton>
-            ) : (
-              <div className="flex flex-wrap items-center gap-2">
-                <SecondaryButton
-                  onClick={cancelEditMedia}
-                  disabled={savingMedia}
-                >
-                  Cancel
-                </SecondaryButton>
-                <SecondaryButton
-                  variant="blue"
-                  onClick={() => void saveMediaEdit()}
-                  disabled={savingMedia}
-                >
-                  {savingMedia ? "Saving…" : "Save"}
-                </SecondaryButton>
-              </div>
+        {/* Logos & media: on a brand's own page they are edited on its header. */}
+        {!inBrand && !pageLayout ? (
+          <section
+            id="offer-section-media"
+            className={sectionSurface(
+              `space-y-4 rounded-xl border border-gray-200 bg-gray-50/50 p-4 sm:p-5 dark:border-gray-800 dark:bg-white/[0.02] ${OFFER_FORM_SECTION_SCROLL_CLASS}`,
+              pageLayout,
             )}
-          </div>
-          <p className="text-sm text-gray-500 dark:text-gray-400">
-            {editingMedia
-              ? "Upload a square logo for product/brand cards and a wide banner for the brand page hero."
-              : "Current images. Click Edit to replace them."}
-          </p>
-          {mediaSaveError ? (
-            <p
-              role="alert"
-              className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-700 dark:border-red-800 dark:bg-red-950/30 dark:text-red-300"
-            >
-              {mediaSaveError}
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <h4 className="text-lg font-semibold tracking-tight text-gray-900 dark:text-white">
+                Logos & media
+              </h4>
+              {!editingMedia ? (
+                <SecondaryButton onClick={beginEditMedia} disabled={!offer}>
+                  Edit
+                </SecondaryButton>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  <SecondaryButton
+                    onClick={cancelEditMedia}
+                    disabled={savingMedia}
+                  >
+                    Cancel
+                  </SecondaryButton>
+                  <SecondaryButton
+                    variant="blue"
+                    onClick={() => void saveMediaEdit()}
+                    disabled={savingMedia}
+                  >
+                    {savingMedia ? "Saving…" : "Save"}
+                  </SecondaryButton>
+                </div>
+              )}
+            </div>
+            <p className="text-sm text-gray-500 dark:text-gray-400">
+              {editingMedia
+                ? "Upload a square logo for product/brand cards and a wide banner for the brand page hero."
+                : "Current images. Click Edit to replace them."}
             </p>
-          ) : null}
+            {mediaSaveError ? (
+              <p
+                role="alert"
+                className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-700 dark:border-red-800 dark:bg-red-950/30 dark:text-red-300"
+              >
+                {mediaSaveError}
+              </p>
+            ) : null}
 
-          <div>
-            <FieldLabel
-              label="Logo"
-              description="Square (1:1), minimum 144 × 144 px — shown on product/brand cards across the app."
-            />
-            <div className="flex flex-wrap items-start gap-4">
-              {editingMedia && (
-                <div className="w-[320px] max-w-full shrink-0">
-                  <Input
-                    type="file"
-                    name="logo_desktop"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0] || null;
-                      setMediaSaveError(null);
-                      setForm((prev) => ({
-                        ...prev,
-                        logo_desktop: file,
-                        logo_mobile: null,
-                      }));
-                    }}
+            <div>
+              <FieldLabel
+                label="Logo"
+                description="Square (1:1), minimum 144 × 144 px — shown on product/brand cards across the app."
+              />
+              <div className="flex flex-wrap items-start gap-4">
+                {editingMedia && (
+                  <div className="w-[320px] max-w-full shrink-0">
+                    <Input
+                      type="file"
+                      name="logo_desktop"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0] || null;
+                        setMediaSaveError(null);
+                        setForm((prev) => ({
+                          ...prev,
+                          logo_desktop: file,
+                          logo_mobile: null,
+                        }));
+                      }}
+                    />
+                  </div>
+                )}
+                {(form.logo_desktop ||
+                  resolveAdminSquareLogoUploadPath(openModal as Offer)) && (
+                  <RemoteOrBlobImage
+                    src={
+                      logoDesktopUrl ??
+                      pathImage(
+                        resolveAdminSquareLogoUploadPath(openModal as Offer),
+                      )
+                    }
+                    alt="Preview"
+                    width={256}
+                    height={256}
+                    className="h-32 w-32 rounded-lg border border-gray-200 object-contain dark:border-gray-600"
                   />
-                </div>
-              )}
-              {(form.logo_desktop ||
-                resolveAdminSquareLogoUploadPath(openModal as Offer)) && (
-                <RemoteOrBlobImage
-                  src={
-                    logoDesktopUrl ??
-                    pathImage(
-                      resolveAdminSquareLogoUploadPath(openModal as Offer),
-                    )
-                  }
-                  alt="Preview"
-                  width={256}
-                  height={256}
-                  className="h-32 w-32 rounded-lg border border-gray-200 object-contain dark:border-gray-600"
-                />
-              )}
+                )}
+              </div>
             </div>
-          </div>
 
-          <div>
-            <FieldLabel
-              label="Banner"
-              description="Wide 1,200 × 410 ratio — shown as the banner on the brand/shop detail page."
-            />
-            <div className="flex flex-wrap items-start gap-4">
-              {editingMedia && (
-                <div className="w-[320px] max-w-full shrink-0">
-                  <Input
-                    type="file"
-                    name="banner"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0] || null;
-                      setMediaSaveError(null);
-                      setForm((prev) => ({
-                        ...prev,
-                        banner: file,
-                        banner_mobile: null,
-                        logo_circle: null,
-                      }));
-                    }}
+            <div>
+              <FieldLabel
+                label="Banner"
+                description="Wide 1,200 × 410 ratio — shown as the banner on the brand/shop detail page."
+              />
+              <div className="flex flex-wrap items-start gap-4">
+                {editingMedia && (
+                  <div className="w-[320px] max-w-full shrink-0">
+                    <Input
+                      type="file"
+                      name="banner"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0] || null;
+                        setMediaSaveError(null);
+                        setForm((prev) => ({
+                          ...prev,
+                          banner: file,
+                          banner_mobile: null,
+                          logo_circle: null,
+                        }));
+                      }}
+                    />
+                    <p className="mt-1.5 text-xs text-gray-500 dark:text-gray-400">
+                      Requested size: 1,200 × 410 px (W × H).
+                    </p>
+                  </div>
+                )}
+                {(form.banner || persistedBannerPath) && (
+                  <RemoteOrBlobImage
+                    src={bannerUrl ?? pathImage(persistedBannerPath, "banner")}
+                    alt="Preview"
+                    width={1200}
+                    height={410}
+                    className="aspect-[1200/410] h-auto w-[250px] shrink-0 rounded-lg border border-gray-200 object-cover dark:border-gray-600"
                   />
-                  <p className="mt-1.5 text-xs text-gray-500 dark:text-gray-400">
-                    Requested size: 1,200 × 410 px (W × H).
-                  </p>
-                </div>
-              )}
-              {(form.banner || persistedBannerPath) && (
-                <RemoteOrBlobImage
-                  src={bannerUrl ?? pathImage(persistedBannerPath, "banner")}
-                  alt="Preview"
-                  width={1200}
-                  height={410}
-                  className="aspect-[1200/410] h-auto w-[250px] shrink-0 rounded-lg border border-gray-200 object-cover dark:border-gray-600"
-                />
-              )}
+                )}
+              </div>
             </div>
-          </div>
-        </section>
+          </section>
+        ) : null}
 
         {/* Brand-level partner tracking (#1203/#1204) */}
         <div
           id="offer-section-tracking"
-          className={`relative rounded-xl border border-gray-200 bg-gray-50/50 p-4 sm:p-5 dark:border-gray-800 dark:bg-white/[0.02] ${OFFER_FORM_SECTION_SCROLL_CLASS}`}
+          className={sectionSurface(
+            `relative rounded-xl border border-gray-200 bg-gray-50/50 p-4 sm:p-5 dark:border-gray-800 dark:bg-white/[0.02] ${OFFER_FORM_SECTION_SCROLL_CLASS}`,
+            pageLayout,
+          )}
         >
           {/* Section actions — pinned top-right, out of normal flow (ignores auto layout) */}
           <div className="absolute top-4 right-4 z-10 sm:top-5 sm:right-5">
@@ -4783,7 +4884,10 @@ const FormOffer = ({
 
         <div
           id="offer-section-tracking-period"
-          className={`relative rounded-xl border border-gray-200 bg-gray-50/50 p-4 sm:p-5 dark:border-gray-800 dark:bg-white/[0.02] ${OFFER_FORM_SECTION_SCROLL_CLASS}`}
+          className={sectionSurface(
+            `relative rounded-xl border border-gray-200 bg-gray-50/50 p-4 sm:p-5 dark:border-gray-800 dark:bg-white/[0.02] ${OFFER_FORM_SECTION_SCROLL_CLASS}`,
+            pageLayout,
+          )}
         >
           <div className="absolute top-4 right-4 z-10 sm:top-5 sm:right-5">
             {!editingTrackingPeriod ? (
@@ -5048,7 +5152,10 @@ const FormOffer = ({
         {/* Policy (T&C source) — read-only by default; per-section Edit/Save. */}
         <section
           id="offer-section-policy"
-          className={`space-y-3 rounded-xl border border-gray-200 bg-gray-50/80 p-4 dark:border-gray-800 dark:bg-white/[0.02] ${OFFER_FORM_SECTION_SCROLL_CLASS}`}
+          className={sectionSurface(
+            `space-y-3 rounded-xl border border-gray-200 bg-gray-50/80 p-4 dark:border-gray-800 dark:bg-white/[0.02] ${OFFER_FORM_SECTION_SCROLL_CLASS}`,
+            pageLayout,
+          )}
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h4 className="text-lg font-semibold tracking-tight text-gray-900 dark:text-white">

@@ -1,0 +1,547 @@
+// @vitest-environment happy-dom
+import { createElement } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { BrandPageView } from "@/types/brandPages";
+
+const mocks = vi.hoisted(() => ({
+  getBrandPage: vi.fn(),
+  updateBrandPageInfo: vi.fn(),
+  setBrandMainLink: vi.fn(),
+  uploadBrandMedia: vi.fn(),
+  fetcher: vi.fn(),
+  replace: vi.fn(),
+  canManageBrands: true,
+}));
+
+vi.mock("@/lib/api", () => ({
+  apiClient: {
+    getBrandPage: mocks.getBrandPage,
+    updateBrandPageInfo: mocks.updateBrandPageInfo,
+    setBrandMainLink: mocks.setBrandMainLink,
+    uploadBrandMedia: mocks.uploadBrandMedia,
+  },
+}));
+
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({
+    can: (permission: string) =>
+      permission === "brands:manage" && mocks.canManageBrands,
+  }),
+}));
+
+vi.mock("@/lib/axios/client", () => ({ fetcher: mocks.fetcher }));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: mocks.replace }),
+  usePathname: () => "/brands/brand/b-shopee/TH",
+  useSearchParams: () => new URLSearchParams(),
+}));
+
+vi.mock("@/components/common/RemoteOrBlobImage", () => ({
+  RemoteOrBlobImage: () => null,
+}));
+
+vi.mock("@/components/offer/OffersManagementTabs", () => ({
+  default: () => null,
+}));
+
+import BrandCountryPageClient from "./BrandCountryPageClient";
+
+const TAGS = {
+  brand_category_enabled: true,
+  brand_category_label: "Marketplace",
+  extra_cashback_tag: false,
+  grab_coupon_tag: true,
+  expire_in_days_enabled: false,
+  expire_in_days: null,
+};
+
+const CPS = {
+  offer_id: "o-cps",
+  name: "Shopee TH - CPS",
+  partner: "Involve Asia",
+  source: "involve",
+  state: "live" as const,
+  highest_rate: 0.29,
+  total_approval_days: 105,
+  approval_is_default: false,
+  is_main: true,
+  is_worldwide: false,
+  countries: ["TH"],
+  main_in: ["TH"],
+};
+
+const SHOPEE: BrandPageView = {
+  brand: { _id: "b-shopee", name: "Shopee" },
+  view: "TH",
+  tabs: [
+    { code: "ALL", count: 3 },
+    { code: "TH", count: 2 },
+    { code: "SG", count: 1 },
+  ],
+  countries: ["TH", "SG"],
+  link_total: 3,
+  media: { logo: "", cover: "", logo_is_brand: false, cover_is_brand: false },
+  info: {
+    name: "Shopee",
+    category: "Marketplace",
+    offer_display_tags: TAGS,
+    top_brands: true,
+    platform: true,
+  },
+  programmes: [
+    CPS,
+    {
+      ...CPS,
+      offer_id: "o-kol",
+      name: "Shopee TH (KOL) - CPS",
+      state: "inactive",
+      highest_rate: 18.13,
+      is_main: false,
+      main_in: [],
+    },
+  ],
+  main_link: {
+    offer_id: "o-cps",
+    set_by: "ops@gogocash.co",
+    set_at: null,
+    picked_on: "country",
+  },
+  customer_rate: 0.29,
+  countries_without_main: [],
+};
+
+const LAZADA: BrandPageView = {
+  ...SHOPEE,
+  brand: { _id: "b-lazada", name: "Lazada" },
+  tabs: [
+    { code: "ALL", count: 2 },
+    { code: "TH", count: 2 },
+  ],
+  countries: ["TH"],
+  link_total: 2,
+  info: { ...SHOPEE.info, name: "Lazada", top_brands: false },
+  programmes: [
+    {
+      ...CPS,
+      offer_id: "o-cps-l",
+      name: "Lazada - CPS",
+      partner: "Manual link",
+      is_main: false,
+      main_in: [],
+      highest_rate: 1.12,
+      total_approval_days: 90,
+    },
+    {
+      ...CPS,
+      offer_id: "o-talent",
+      name: "Lazada Talent (TH)",
+      is_main: false,
+      main_in: [],
+      highest_rate: 1.12,
+      total_approval_days: 75,
+    },
+  ],
+  main_link: null,
+  customer_rate: null,
+  countries_without_main: ["TH"],
+};
+
+const SHOPEE_ALL: BrandPageView = {
+  ...SHOPEE,
+  view: "ALL",
+  programmes: [
+    { ...CPS, is_main: false },
+    {
+      ...CPS,
+      offer_id: "o-ww",
+      name: "Shopee Global",
+      is_worldwide: true,
+      countries: [],
+      is_main: false,
+      main_in: ["SG"],
+    },
+  ],
+  main_link: null,
+  customer_rate: null,
+};
+
+function renderPage(
+  brandId = "b-shopee",
+  country = "TH",
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
+  render(
+    createElement(
+      QueryClientProvider,
+      { client },
+      createElement(BrandCountryPageClient, { brandId, country }),
+    ),
+  );
+}
+
+const programmeRow = async (name: string) =>
+  (
+    await screen.findByText(name, { selector: "[data-programme-name]" })
+  ).closest("[data-programme]") as HTMLElement;
+
+const headerCard = async () =>
+  within(
+    (await screen.findByRole("heading", { name: "Shopee", level: 3 })).closest(
+      "section",
+    ) as HTMLElement,
+  );
+
+const brandInfoCard = async () =>
+  within(
+    (await screen.findByRole("heading", { name: "Brand info" })).closest(
+      "section",
+    ) as HTMLElement,
+  );
+
+describe("BrandCountryPageClient", () => {
+  beforeEach(() => {
+    mocks.getBrandPage.mockReset().mockResolvedValue(SHOPEE);
+    mocks.updateBrandPageInfo.mockReset().mockResolvedValue(SHOPEE);
+    mocks.setBrandMainLink.mockReset();
+    mocks.uploadBrandMedia.mockReset().mockResolvedValue(undefined);
+    mocks.canManageBrands = true;
+    mocks.replace.mockReset();
+    mocks.fetcher.mockReset().mockResolvedValue([
+      { _id: "c1", name: "Marketplace" },
+      { _id: "c2", name: "Fashion" },
+    ]);
+  });
+
+  afterEach(() => cleanup());
+
+  it("given Shopee opened from Thailand > then one Shopee page shows, on the TH tab, with a tab for every country", async () => {
+    renderPage();
+
+    expect(
+      (await screen.findAllByRole("heading", { name: "Shopee" })).length,
+    ).toBeGreaterThan(0);
+    expect(mocks.getBrandPage).toHaveBeenCalledWith("b-shopee", "TH");
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual([
+      "All3",
+      "TH2",
+      "SG1",
+    ]);
+    expect(screen.getByRole("tab", { name: /TH/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+
+  it("given another country tab is clicked > then that country's view opens", async () => {
+    renderPage();
+    await userEvent.click(await screen.findByRole("tab", { name: /SG/ }));
+
+    expect(mocks.replace).toHaveBeenCalledWith("/brands/brand/b-shopee/SG", {
+      scroll: false,
+    });
+  });
+
+  it("given the TH tab > then it says what Thailand customers see, from TH's main link", async () => {
+    renderPage();
+
+    expect(
+      await screen.findByText("Thailand customers see 0.29%"),
+    ).toBeInTheDocument();
+  });
+
+  it("given a main link > then it is first, marked for its country, and the row shows partner, rate, approval and countries", async () => {
+    renderPage();
+    const main = within(await programmeRow("Shopee TH - CPS"));
+    const rows = screen
+      .getAllByText(/.+/, { selector: "[data-programme-name]" })
+      .map((n) => n.textContent);
+
+    expect(rows).toEqual(["Shopee TH - CPS", "Shopee TH (KOL) - CPS"]);
+    expect(main.getByText("Main link · TH")).toBeInTheDocument();
+    expect(main.getByText("Involve Asia")).toBeInTheDocument();
+    expect(main.getByText("0.29%")).toBeInTheDocument();
+    expect(main.getByText("105 days")).toBeInTheDocument();
+    expect(main.getByText("TH")).toBeInTheDocument();
+    expect(main.getByRole("link", { name: /Open programme/ })).toHaveAttribute(
+      "href",
+      "/brands/o-cps?country=TH",
+    );
+  });
+
+  it("given an inactive programme > then it says so and can never become the main link", async () => {
+    renderPage();
+    const kol = within(await programmeRow("Shopee TH (KOL) - CPS"));
+
+    expect(kol.getByText("Inactive")).toBeInTheDocument();
+    expect(kol.queryByRole("button", { name: /Make main link/ })).toBeNull();
+  });
+
+  it("given two live links in TH and no choice yet > then admin is asked to pick for TH, and picking saves it for TH", async () => {
+    mocks.getBrandPage.mockResolvedValue(LAZADA);
+    mocks.setBrandMainLink.mockResolvedValue({
+      ...LAZADA,
+      programmes: [
+        { ...LAZADA.programmes[1], is_main: true, main_in: ["TH"] },
+        LAZADA.programmes[0],
+      ],
+      main_link: {
+        offer_id: "o-talent",
+        set_by: "ops",
+        set_at: null,
+        picked_on: "country",
+      },
+      countries_without_main: [],
+    });
+    renderPage("b-lazada");
+
+    expect(
+      await screen.findByText(/No main link for TH yet/),
+    ).toBeInTheDocument();
+    await userEvent.click(
+      within(await programmeRow("Lazada Talent (TH)")).getByRole("button", {
+        name: /Make main link/,
+      }),
+    );
+
+    expect(mocks.setBrandMainLink).toHaveBeenCalledWith(
+      "b-lazada",
+      "TH",
+      "o-talent",
+    );
+    await waitFor(() =>
+      expect(screen.queryByText(/No main link for TH yet/)).toBeNull(),
+    );
+  });
+
+  it("given the All tab > then picking a main link sets it for every country that link works in", async () => {
+    mocks.getBrandPage.mockResolvedValue(SHOPEE_ALL);
+    mocks.setBrandMainLink.mockResolvedValue(SHOPEE_ALL);
+    renderPage("b-shopee", "ALL");
+
+    const ww = within(await programmeRow("Shopee Global"));
+    expect(ww.getByText("Worldwide")).toBeInTheDocument();
+    expect(ww.getByText("Main in SG")).toBeInTheDocument();
+    await userEvent.click(
+      within(await programmeRow("Shopee TH - CPS")).getByRole("button", {
+        name: /Make main link/,
+      }),
+    );
+
+    expect(mocks.setBrandMainLink).toHaveBeenCalledWith(
+      "b-shopee",
+      "ALL",
+      "o-cps",
+    );
+  });
+
+  it("given brand info > then it shows the brand-wide name, category, tags and switches, without a per-country rate", async () => {
+    renderPage();
+    const card = await brandInfoCard();
+
+    expect(card.getByText("Shopee")).toBeInTheDocument();
+    expect(card.getAllByText("Marketplace").length).toBeGreaterThan(0);
+    expect(card.getByText("Grab Coupon")).toBeInTheDocument();
+    expect(card.getByText(/every link, in every country/)).toBeInTheDocument();
+    expect(card.queryByText("0.29%")).toBeNull();
+    expect(card.getByRole("switch", { name: "Top Brands" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+  });
+
+  it("given an edited name and platform switch > then saving sends the name, platform and tags for every link, but not Top Brands (unchanged)", async () => {
+    renderPage();
+    const card = await brandInfoCard();
+    await userEvent.click(card.getByRole("button", { name: "Edit" }));
+    const name = card.getByRole("textbox", { name: "Name" });
+    await userEvent.clear(name);
+    await userEvent.type(name, "Shopee Thailand");
+    await userEvent.click(card.getByRole("switch", { name: "Platform brand" }));
+    await userEvent.click(card.getByRole("button", { name: "Save changes" }));
+
+    expect(mocks.updateBrandPageInfo).toHaveBeenCalledWith("b-shopee", "TH", {
+      name: "Shopee Thailand",
+      platform: false,
+      offer_display_tags: TAGS,
+    });
+  });
+
+  it("given Edit with nothing changed > then saving closes the editor without sending anything", async () => {
+    renderPage();
+    const card = await brandInfoCard();
+    await userEvent.click(card.getByRole("button", { name: "Edit" }));
+    await userEvent.click(card.getByRole("button", { name: "Save changes" }));
+
+    expect(mocks.updateBrandPageInfo).not.toHaveBeenCalled();
+    expect(card.getByRole("button", { name: "Edit" })).toBeInTheDocument();
+  });
+
+  it("given brand info is saved > then the other tabs and the programme pages load fresh", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    client.setQueryData(["brand-pages", "page", "b-shopee", "ALL"], SHOPEE_ALL);
+    client.setQueryData(["getOffersDetailData", "o-cps"], { _id: "o-cps" });
+    renderPage("b-shopee", "TH", client);
+    const card = await brandInfoCard();
+    await userEvent.click(card.getByRole("button", { name: "Edit" }));
+    await userEvent.click(card.getByRole("switch", { name: "Platform brand" }));
+    await userEvent.click(card.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() =>
+      expect(
+        client.getQueryState(["brand-pages", "page", "b-shopee", "ALL"])
+          ?.isInvalidated,
+      ).toBe(true),
+    );
+    const offerState = client.getQueryState(["getOffersDetailData", "o-cps"]);
+    expect(offerState === undefined || offerState.isInvalidated).toBe(true);
+  });
+
+  it("given the save is refused > then the reason is shown on the card", async () => {
+    mocks.updateBrandPageInfo.mockRejectedValue({
+      response: { data: { message: "Choose a main link first." } },
+    });
+    renderPage();
+    const card = await brandInfoCard();
+    await userEvent.click(card.getByRole("button", { name: "Edit" }));
+    await userEvent.click(card.getByRole("switch", { name: "Platform brand" }));
+    await userEvent.click(card.getByRole("button", { name: "Save changes" }));
+
+    expect(
+      await card.findByText("Choose a main link first."),
+    ).toBeInTheDocument();
+  });
+
+  it("given the API client refuses the save with its own Error > then the server's reason is shown, not a generic line", async () => {
+    // apiClient.request throws an Error carrying the server message and
+    // status, not an axios-shaped `response`.
+    mocks.updateBrandPageInfo.mockRejectedValue(
+      Object.assign(
+        new Error(
+          "Choose a main link first. Top Brands shows the brand through its main link.",
+        ),
+        { status: 409 },
+      ),
+    );
+    renderPage();
+    const card = await brandInfoCard();
+    await userEvent.click(card.getByRole("button", { name: "Edit" }));
+    await userEvent.click(card.getByRole("switch", { name: "Platform brand" }));
+    await userEvent.click(card.getByRole("button", { name: "Save changes" }));
+
+    expect(
+      await card.findByText(
+        "Choose a main link first. Top Brands shows the brand through its main link.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("given an admin who manages brands > then the header has an Edit that opens the Logo and Cover boxes", async () => {
+    renderPage();
+    const header = await headerCard();
+    await userEvent.click(
+      header.getByRole("button", { name: "Edit logo and cover" }),
+    );
+
+    expect(header.getByLabelText("Logo")).toHaveAttribute("type", "file");
+    expect(header.getByLabelText("Cover")).toHaveAttribute("type", "file");
+    expect(header.getByText(/Wide 1,200 × 410 ratio/)).toBeInTheDocument();
+  });
+
+  it("given a new cover is saved > then it is saved once for the whole brand, and every view of the brand loads fresh", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    client.setQueryData(["brand-pages", "page", "b-shopee", "ALL"], SHOPEE_ALL);
+    client.setQueryData(["getOffersDetailData", "o-cps"], { _id: "o-cps" });
+    renderPage("b-shopee", "TH", client);
+    const header = await headerCard();
+    await userEvent.click(
+      header.getByRole("button", { name: "Edit logo and cover" }),
+    );
+    const cover = new File(["x"], "cover.webp", { type: "image/webp" });
+    await userEvent.upload(header.getByLabelText("Cover"), cover);
+    await userEvent.click(header.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() =>
+      expect(mocks.uploadBrandMedia).toHaveBeenCalledWith("b-shopee", {
+        logo: null,
+        banner: cover,
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        client.getQueryState(["brand-pages", "page", "b-shopee", "ALL"])
+          ?.isInvalidated,
+      ).toBe(true),
+    );
+    const offerState = client.getQueryState(["getOffersDetailData", "o-cps"]);
+    expect(offerState === undefined || offerState.isInvalidated).toBe(true);
+  });
+
+  it("given image storage is not available > then the header says nothing was saved, in plain words", async () => {
+    mocks.uploadBrandMedia.mockRejectedValue({
+      message: "Media storage is temporarily unavailable",
+      status: 503,
+    });
+    renderPage();
+    const header = await headerCard();
+    await userEvent.click(
+      header.getByRole("button", { name: "Edit logo and cover" }),
+    );
+    await userEvent.upload(
+      header.getByLabelText("Logo"),
+      new File(["x"], "logo.png", { type: "image/png" }),
+    );
+    await userEvent.click(header.getByRole("button", { name: "Save changes" }));
+
+    expect(
+      await header.findByText(/Images can't be saved right now/),
+    ).toBeInTheDocument();
+  });
+
+  it("given an admin who cannot manage brands > then there is no Edit on the header", async () => {
+    mocks.canManageBrands = false;
+    renderPage();
+    const header = await headerCard();
+
+    expect(
+      header.queryByRole("button", { name: "Edit logo and cover" }),
+    ).toBeNull();
+  });
+
+  it("given the brand has its own cover > then the header says so", async () => {
+    mocks.getBrandPage.mockResolvedValue({
+      ...SHOPEE,
+      media: { ...SHOPEE.media, cover_is_brand: true },
+    });
+    renderPage();
+    const header = await headerCard();
+
+    expect(header.getByText(/the brand's own cover/)).toBeInTheDocument();
+    expect(header.queryByText(/next round/)).toBeNull();
+  });
+
+  it("shows the shops line as coming with the shop-links work", async () => {
+    renderPage();
+
+    expect(
+      await screen.findByRole("heading", { name: "Shops inside Shopee" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Comes with the shop-links work"),
+    ).toBeInTheDocument();
+  });
+});

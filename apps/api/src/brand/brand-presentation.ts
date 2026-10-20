@@ -2,6 +2,7 @@ import type { Brand } from './schemas/brand.schema';
 import type { Offer } from '../offer/schemas/offer.schema';
 import type { CategoryMediaAsset } from '../offer/schemas/category.schema';
 import { resolvePublicOfferLogo } from '../offer/offer-logo.util';
+import { isProductionDeployment } from '../customer-billing/revenuecat-deployment-environment';
 
 const GOGOCASH_MEDIA_ORIGIN = 'https://media.gogocash.co';
 
@@ -19,11 +20,34 @@ function configuredMediaOrigin(env: NodeJS.ProcessEnv = process.env): string {
   }
 }
 
+/**
+ * The bucket's own origin, plus any https origins listed in
+ * R2_TRUSTED_EXTRA_ORIGINS (comma separated). The extra list is for display
+ * only: a local API writing to the staging bucket can still show the
+ * production images already in its database. A production deployment
+ * ignores the list, so it can never widen the hosts production trusts.
+ */
+function trustedMediaOrigins(
+  env: NodeJS.ProcessEnv = process.env,
+): Set<string> {
+  const origins = new Set([configuredMediaOrigin(env)]);
+  if (isProductionDeployment(env)) return origins;
+  for (const raw of (env.R2_TRUSTED_EXTRA_ORIGINS ?? '').split(',')) {
+    try {
+      const url = new URL(raw.trim());
+      if (url.protocol === 'https:') origins.add(url.origin);
+    } catch {
+      // Not a URL: ignored, never trusted.
+    }
+  }
+  return origins;
+}
+
 function trustedMediaUrl(value: unknown): string | undefined {
   if (typeof value !== 'string' || !value.trim()) return undefined;
   try {
     const url = new URL(value.trim());
-    return url.protocol === 'https:' && url.origin === configuredMediaOrigin()
+    return url.protocol === 'https:' && trustedMediaOrigins().has(url.origin)
       ? url.toString()
       : undefined;
   } catch {

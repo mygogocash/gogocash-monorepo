@@ -706,6 +706,16 @@ describe('the bonus is a share of what the friend actually receives', () => {
     expect(paidBonus(result)).toBe(15);
   });
 
+  it("given the offer's cap is 0 > then the friend's net is 0 and no bonus is paid (main today; #2844 undecided)", async () => {
+    // The brand-page port (#2850) deliberately leaves the "0 means Off"
+    // change out: the fee-wide 1000 limit must not replace the shop's 0.
+    const result = await pay(
+      { referral_bonus_percent: 15, system: 30, max_cap: 1000 },
+      { sourceMaxCap: 0 },
+    );
+    expect(result.status).toBe('zero_bonus');
+  });
+
   it('matches the wallet formula itself, not a copy of its answer', async () => {
     /*
      * The guard that survives a change to the cap rules. If cappedConversionNet

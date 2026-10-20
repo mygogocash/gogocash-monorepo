@@ -5499,6 +5499,58 @@ describe('WithdrawService', () => {
       expect(result.netAmount).toBe(460);
     });
 
+    it('checkWithdraw > given an offer Max cap of 0 after the cutoff > then that purchase still adds nothing to the balance, while no cap uses the global limit (main today; #2844 undecided)', async () => {
+      // The brand-page port (#2850) deliberately leaves the "0 means Off"
+      // change out: whether those purchases become payable is #2844.
+      const userDoc = { _id: new Types.ObjectId(VALID_USER_ID) };
+      mocks.userModel.findOne.mockResolvedValue(userDoc);
+      mocks.feeRateModel.findOne.mockReturnValue(
+        queryResult({ system: 10, max_cap: 1000 }),
+      );
+      const postDisclosure = new Date('2026-08-01T00:00:00.000Z');
+      mocks.conversionModel.aggregate.mockResolvedValue([
+        {
+          currency: 'USD',
+          payout: 500,
+          offer_name: 'zero-cap merchant',
+          max_cap: 0,
+          datetime_conversion: postDisclosure,
+        },
+        {
+          currency: 'USD',
+          payout: 500,
+          offer_name: 'uncapped merchant',
+          max_cap: null,
+          datetime_conversion: postDisclosure,
+        },
+      ]);
+      mocks.withdrawModel.find.mockReturnValue({
+        lean: jest.fn().mockResolvedValue([]),
+      });
+      jest
+        .spyOn(mocks.service, 'convertCurrencyThb')
+        .mockImplementation(async (_currency, amount) => ({
+          amount: amount * 35,
+          exchangeRate: 35,
+        }));
+      jest.spyOn(mocks.service, 'checkWithdrawMyCashback').mockResolvedValue({
+        availableTHB: 0,
+        availableUSD: 0,
+        conversionIdMyCashback: [],
+        totalMyCashbackTHB: 0,
+        totalMyCashbackUSD: 0,
+        withdrawnTHB: 0,
+        withdrawnUSD: 0,
+        pendingTHB: 0,
+        pendingUSD: 0,
+      });
+
+      const result = await mocks.service.checkWithdraw(VALID_USER_ID);
+
+      // Cap 0: min(450, 0) = 0. No cap: min(450, 1000) = 450.
+      expect(result.netAmount).toBe(450);
+    });
+
     it('checkWithdraw > given an approved manual conversion with unresolved policy > then blocks the wallet gate', async () => {
       const userDoc = { _id: new Types.ObjectId(VALID_USER_ID) };
       mocks.userModel.findOne.mockResolvedValue(userDoc);

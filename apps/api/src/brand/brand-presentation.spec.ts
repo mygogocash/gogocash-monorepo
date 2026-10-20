@@ -7,12 +7,89 @@ import type { Offer } from '../offer/schemas/offer.schema';
 
 describe('Brand presentation projection', () => {
   const originalPublicBaseUrl = process.env.R2_PUBLIC_BASE_URL;
+  const originalExtraOrigins = process.env.R2_TRUSTED_EXTRA_ORIGINS;
 
   afterEach(() => {
     if (originalPublicBaseUrl === undefined) {
       delete process.env.R2_PUBLIC_BASE_URL;
     } else {
       process.env.R2_PUBLIC_BASE_URL = originalPublicBaseUrl;
+    }
+    if (originalExtraOrigins === undefined) {
+      delete process.env.R2_TRUSTED_EXTRA_ORIGINS;
+    } else {
+      process.env.R2_TRUSTED_EXTRA_ORIGINS = originalExtraOrigins;
+    }
+  });
+
+  it('given a staging bucket and the production origin listed as extra > then production images still show', () => {
+    process.env.R2_PUBLIC_BASE_URL = 'https://media-staging.gogocash.co';
+    process.env.R2_TRUSTED_EXTRA_ORIGINS = 'https://media.gogocash.co';
+
+    const projected = projectBrandPresentation({
+      logo: 'https://media.gogocash.co/brands/shopee.png',
+      banner: 'https://media-staging.gogocash.co/brand-banners/shopee.png',
+    } as Brand);
+
+    expect(projected.logo).toBe('https://media.gogocash.co/brands/shopee.png');
+    expect(projected.banner).toBe(
+      'https://media-staging.gogocash.co/brand-banners/shopee.png',
+    );
+  });
+
+  it('given extra origins that are not https or not listed > then those images are still dropped', () => {
+    process.env.R2_PUBLIC_BASE_URL = 'https://media-staging.gogocash.co';
+    process.env.R2_TRUSTED_EXTRA_ORIGINS =
+      'http://media.gogocash.co, not a url';
+
+    const projected = projectBrandPresentation({
+      logo: 'http://media.gogocash.co/brands/shopee.png',
+      banner: 'https://partner.example/banner.png',
+    } as Brand);
+
+    expect(projected.logo).toBe('');
+    expect(projected.banner).toBe('');
+  });
+
+  it('given R2_TRUSTED_EXTRA_ORIGINS is unset > then only the bucket origin is trusted', () => {
+    process.env.R2_PUBLIC_BASE_URL = 'https://media-staging.gogocash.co';
+    delete process.env.R2_TRUSTED_EXTRA_ORIGINS;
+
+    const projected = projectBrandPresentation({
+      logo: 'https://media.gogocash.co/brands/shopee.png',
+      banner: 'https://media-staging.gogocash.co/brand-banners/shopee.png',
+    } as Brand);
+
+    expect(projected.logo).toBe('');
+    expect(projected.banner).toBe(
+      'https://media-staging.gogocash.co/brand-banners/shopee.png',
+    );
+  });
+
+  it('given a production deployment with extra origins set > then the extra list is ignored, so production trusts no new host', () => {
+    const originalRailway = process.env.RAILWAY_ENVIRONMENT_NAME;
+    process.env.R2_PUBLIC_BASE_URL = 'https://media.gogocash.co';
+    process.env.R2_TRUSTED_EXTRA_ORIGINS =
+      'https://media-staging.gogocash.co, https://cdn.partner.example';
+    process.env.RAILWAY_ENVIRONMENT_NAME = 'production';
+    try {
+      const projected = projectBrandPresentation({
+        logo: 'https://media-staging.gogocash.co/brands/shopee.png',
+        logo_circle: 'https://cdn.partner.example/circle.png',
+        banner: 'https://media.gogocash.co/brand-banners/shopee.png',
+      } as Brand);
+
+      expect(projected.logo).toBe('');
+      expect(projected.logo_circle).toBe('');
+      expect(projected.banner).toBe(
+        'https://media.gogocash.co/brand-banners/shopee.png',
+      );
+    } finally {
+      if (originalRailway === undefined) {
+        delete process.env.RAILWAY_ENVIRONMENT_NAME;
+      } else {
+        process.env.RAILWAY_ENVIRONMENT_NAME = originalRailway;
+      }
     }
   });
 

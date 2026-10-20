@@ -93,6 +93,19 @@ describe('effectiveMaxCap (#998 grandfather before disclosure)', () => {
     ).toBe(1000);
   });
 
+  it('on/after cutoff > given an offer cap of 0 > then the cap stays 0 and the wallet net is 0 (main today; #2844 undecided)', () => {
+    // The brand-page port (#2850) deliberately leaves the "0 means Off"
+    // change out: only #2844 may make those purchases payable.
+    const cap = effectiveMaxCap({
+      datetimeConversion: new Date('2026-08-01T00:00:00.000Z'),
+      cutoff,
+      offerMaxCap: 0,
+      feeMaxCap: 1000,
+    });
+    expect(cap).toBe(0);
+    expect(cappedConversionNet(100, 30, cap)).toBe(0);
+  });
+
   /*
    * SEC-9 — a missing or unreadable purchase time used to read as
    * "pre-disclosure", so the row escaped Max cap entirely. The exemption is a

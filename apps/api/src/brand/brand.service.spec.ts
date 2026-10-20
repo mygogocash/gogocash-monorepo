@@ -141,6 +141,37 @@ describe('BrandService', () => {
     }
   });
 
+  describe('updateMedia', () => {
+    it('updateMedia > given an admin saves a new cover for the whole brand > then who changed it is recorded', async () => {
+      const brandId = new Types.ObjectId();
+      policyMediaWrite.execute.mockResolvedValue({
+        _id: brandId,
+        brand_name: 'Shopee',
+        default_country: 'TH',
+        banner: 'https://media.gogocash.co/brand-banners/shopee.webp',
+      });
+
+      await service.updateMedia(
+        String(brandId),
+        { banner: [{ originalname: 'cover.webp' } as never] },
+        undefined,
+        undefined,
+        { id: 'admin-1', label: 'ops@gogocash.co' },
+      );
+
+      expect(adminActivity.append).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'brand.media.updated',
+          actor_id: 'admin-1',
+          actor_label: 'ops@gogocash.co',
+          entity_type: 'brand',
+          entity_id: String(brandId),
+          summary: 'Changed the brand cover',
+        }),
+      );
+    });
+  });
+
   describe('create', () => {
     it('create > given a duplicate slug > then it rejects instead of creating a second brand', async () => {
       brandModel.findOne.mockReturnValue(makeLeanQuery({ _id: 'existing' }));

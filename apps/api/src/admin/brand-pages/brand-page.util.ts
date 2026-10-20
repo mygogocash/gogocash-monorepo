@@ -1,0 +1,290 @@
+/**
+ * Brand-country page rules (admin only).
+ *
+ * A brand page lists every programme (offer) of one brand in one country. Each
+ * programme is shown by its partner programme name, partner, highest rate (its
+ * Max %, `commission_store`) and total approval days. One live programme is the
+ * main link: the one the app opens for the brand. These helpers are pure so the
+ * list, the page and the writes agree on the same rules.
+ */
+import {
+  resolveTrackingPeriod,
+  type TrackingPeriodFields,
+} from 'src/offer/tracking-period.util';
+import {
+  projectBrandPresentation,
+  projectIntegrationWithBrandPresentation,
+} from 'src/brand/brand-presentation';
+import type { Brand } from 'src/brand/schemas/brand.schema';
+import type { Offer } from 'src/offer/schemas/offer.schema';
+import { toIso2Server } from 'src/utils/country';
+
+import { tokensFromOffer } from '../scope/admin-geo-scope';
+
+export type ProgrammeState =
+  'live' | 'inactive' | 'hidden_by_partner' | 'pending_review' | 'rejected';
+
+export type ProgrammeView = {
+  offer_id: string;
+  name: string;
+  partner: string;
+  source: string;
+  state: ProgrammeState;
+  highest_rate: number | null;
+  total_approval_days: number;
+  approval_is_default: boolean;
+  is_main: boolean;
+  /** Used everywhere, so it shows under every country tab. */
+  is_worldwide: boolean;
+  /** Countries this link works in (ISO-2); empty for a worldwide link. */
+  countries: string[];
+  /** Countries where this link is the main link (filled on the brand page). */
+  main_in: string[];
+};
+
+export type ProgrammeOffer = TrackingPeriodFields & {
+  _id?: unknown;
+  countries?: string | null;
+  countries_iso?: string[] | null;
+  is_global?: boolean;
+  offer_name?: unknown;
+  offer_name_display?: unknown;
+  source?: unknown;
+  disabled?: unknown;
+  status?: unknown;
+  partner_availability?: unknown;
+  commission_store?: unknown;
+};
+
+const PARTNER_LABELS: Record<string, string> = {
+  involve: 'Involve Asia',
+  accesstrade: 'AccessTrade',
+  optimise: 'Optimise',
+  impact: 'Impact',
+  manual: 'Manual link',
+};
+
+/**
+ * Same order of truth as `ACTIVE_OFFER_FILTER`: the admin switch first, then
+ * the review status, then the partner's own availability. Anything else is live.
+ */
+export function programmeState(offer: {
+  disabled?: unknown;
+  status?: unknown;
+  partner_availability?: unknown;
+}): ProgrammeState {
+  if (offer.disabled === true) return 'inactive';
+  if (offer.status === 'rejected') return 'rejected';
+  if (offer.status === 'pending_review') return 'pending_review';
+  if (offer.partner_availability === 'unavailable') return 'hidden_by_partner';
+  return 'live';
+}
+
+export function partnerLabel(source: unknown): string {
+  if (typeof source !== 'string' || !source.trim())
+    return PARTNER_LABELS.manual;
+  return PARTNER_LABELS[source.trim().toLowerCase()] ?? source.trim();
+}
+
+export function highestRate(offer: {
+  commission_store?: unknown;
+}): number | null {
+  const value = offer.commission_store;
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? value
+    : null;
+}
+
+/** Tracking + confirm days; a two-step flow shows one combined window. */
+export function totalApproval(offer: TrackingPeriodFields): {
+  days: number;
+  isDefault: boolean;
+} {
+  const period = resolveTrackingPeriod(offer);
+  const days =
+    period.flow_type === 'two_step'
+      ? period.confirm_days
+      : period.tracking_days + period.confirm_days;
+  return {
+    days,
+    isDefault:
+      period.tracking_source === 'default' &&
+      period.confirm_source === 'default',
+  };
+}
+
+function text(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+const WORLDWIDE_TOKENS = new Set(['GLOBAL', 'INTERNATIONAL']);
+
+/** A link used everywhere rather than in a list of countries. */
+export function isWorldwideLink(offer: ProgrammeOffer): boolean {
+  return (
+    offer.is_global === true ||
+    tokensFromOffer(offer).some((t) => WORLDWIDE_TOKENS.has(t.toUpperCase()))
+  );
+}
+
+/** The countries a link works in, as ISO-2 codes; empty when worldwide. */
+export function linkCountries(offer: ProgrammeOffer): string[] {
+  if (isWorldwideLink(offer)) return [];
+  return [
+    ...new Set(
+      tokensFromOffer(offer)
+        .map((t) => toIso2Server(t))
+        .filter((c) => /^[A-Z]{2}$/.test(c)),
+    ),
+  ].sort();
+}
+
+export function programmeView(offer: ProgrammeOffer): ProgrammeView {
+  const approval = totalApproval(offer);
+  const id = String(offer._id ?? '');
+  return {
+    offer_id: id,
+    name: text(offer.offer_name) || text(offer.offer_name_display) || id,
+    partner: partnerLabel(offer.source),
+    source: text(offer.source) || 'manual',
+    state: programmeState(offer),
+    highest_rate: highestRate(offer),
+    total_approval_days: approval.days,
+    approval_is_default: approval.isDefault,
+    is_main: false,
+    is_worldwide: isWorldwideLink(offer),
+    countries: linkCountries(offer),
+    main_in: [],
+  };
+}
+
+/**
+ * `programmes` are the links that work in one country. The pick made for that
+ * country wins, then the pick made on the All tab, each only while it is live
+ * and works here. With nothing valid picked, a country with exactly one live
+ * link needs no choice; two or more wait for the admin.
+ */
+export function effectiveMainLinkId(
+  programmes: readonly ProgrammeView[],
+  ...pickedIds: Array<string | null>
+): string | null {
+  for (const id of pickedIds) {
+    const picked = id ? programmes.find((p) => p.offer_id === id) : undefined;
+    if (picked?.state === 'live') return picked.offer_id;
+  }
+  return pickOnly(programmes.filter((p) => p.state === 'live'));
+}
+
+function pickOnly(live: readonly ProgrammeView[]): string | null {
+  return live.length === 1 ? live[0].offer_id : null;
+}
+
+const STATE_RANK: Record<ProgrammeState, number> = {
+  live: 1,
+  inactive: 2,
+  hidden_by_partner: 3,
+  pending_review: 3,
+  rejected: 3,
+};
+
+/**
+ * Main link on top, then live worldwide links, then live, then switched off,
+ * then the partner-side rest.
+ */
+export function orderProgrammes(
+  programmes: readonly ProgrammeView[],
+  mainId: string | null,
+): ProgrammeView[] {
+  const rank = (p: ProgrammeView) => {
+    if (p.offer_id === mainId) return 0;
+    if (p.is_worldwide && p.state === 'live') return 0.5;
+    return STATE_RANK[p.state];
+  };
+  return programmes
+    .map((p) => ({ ...p, is_main: p.offer_id === mainId }))
+    .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+}
+
+/**
+ * Fields the brand list and page read; nothing else leaves the database. Kept
+ * here, in a module that never writes, so the media names below only ever
+ * appear on the read side.
+ */
+export const BRAND_PAGE_OFFER_FIELDS = [
+  '_id',
+  'brand_id',
+  'offer_name',
+  'offer_name_display',
+  'source',
+  'disabled',
+  'status',
+  'partner_availability',
+  'commission_store',
+  'countries',
+  'countries_iso',
+  'validation_terms',
+  'payment_terms',
+  'tracking_days',
+  'confirm_days',
+  'tracking_mode',
+  'confirm_mode',
+  'tracking_period_mode',
+  'flow_type',
+  'is_global',
+  'categories',
+  'offer_display_tags',
+  'extra_store',
+  'is_platform',
+  'logo',
+  'logo_desktop',
+  'logo_mobile',
+  'logo_circle',
+  'banner',
+  'banner_mobile',
+].join(' ');
+
+export type OfferMediaFields = {
+  logo?: string;
+  logo_desktop?: string;
+  logo_mobile?: string;
+  logo_circle?: string;
+  banner?: string;
+  banner_mobile?: string;
+};
+
+/** Brand fields the list and page read; media names stay in this read-only module. */
+export const BRAND_PAGE_BRAND_FIELDS =
+  '_id brand_name logo logo_circle banner logo_asset logo_circle_asset banner_asset main_links';
+
+export type BrandPageMedia = Partial<
+  Pick<
+    Brand,
+    | 'logo'
+    | 'logo_circle'
+    | 'banner'
+    | 'logo_asset'
+    | 'logo_circle_asset'
+    | 'banner_asset'
+  >
+>;
+
+/**
+ * Logo and cover exactly as the app shows them for this link: the brand's own
+ * first, else the link's, and only images the app trusts.
+ */
+export function brandPageMedia(
+  brand: BrandPageMedia,
+  link: OfferMediaFields | undefined,
+) {
+  const own = projectBrandPresentation(brand as Brand);
+  const shown = projectIntegrationWithBrandPresentation(
+    brand as Brand,
+    (link ?? {}) as Offer,
+  );
+  return {
+    logo: shown.logo ?? '',
+    cover: shown.banner ?? '',
+    logo_is_brand: Boolean(own.logo || own.logo_circle),
+    cover_is_brand: Boolean(own.banner),
+  };
+}

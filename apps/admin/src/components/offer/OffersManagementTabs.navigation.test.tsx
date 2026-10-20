@@ -115,4 +115,63 @@ describe("issue #611 Brands Management navigation", () => {
 
     expect(createShopTab.getAttribute("aria-selected")).toBe("true");
   });
+
+  it("given a brand page > then the Brands tab stays selected", () => {
+    navigation.pathname = "/brands/brand/b-shopee/TH";
+    navigation.searchParams = new URLSearchParams();
+    render(<OffersManagementTabs />);
+
+    const tablist = screen.getByRole("tablist", {
+      name: "Brands management sections",
+    });
+    expect(
+      within(tablist).getByRole("tab", { name: /^Brands$/ }),
+    ).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("given a brand's own page (one link) > then the Brands tab stays selected", () => {
+    navigation.pathname = "/brands/68e360bad1a55e0e7f455bbc";
+    navigation.searchParams = new URLSearchParams();
+    render(<OffersManagementTabs />);
+
+    const tablist = screen.getByRole("tablist", {
+      name: "Brands management sections",
+    });
+    expect(
+      within(tablist).getByRole("tab", { name: /^Brands$/ }),
+    ).toHaveAttribute("aria-selected", "true");
+  });
+
+  it.each([
+    "/brands/parents",
+    "/brands/parent/68e360bad1a55e0e7f455bbc",
+    "/brands/bulk-attach-tracking",
+  ])(
+    "given the Brand parents page %s > then the Brands tab is not selected",
+    (pathname) => {
+      navigation.pathname = pathname;
+      navigation.searchParams = new URLSearchParams();
+      render(<OffersManagementTabs />);
+
+      const tablist = screen.getByRole("tablist", {
+        name: "Brands management sections",
+      });
+      expect(
+        within(tablist).getByRole("tab", { name: /^Brands$/ }),
+      ).toHaveAttribute("aria-selected", "false");
+    },
+  );
+
+  it("given the tracking liveness page > then the Brands tab is not selected", () => {
+    navigation.pathname = "/brands/tracking-liveness";
+    navigation.searchParams = new URLSearchParams();
+    render(<OffersManagementTabs />);
+
+    const tablist = screen.getByRole("tablist", {
+      name: "Brands management sections",
+    });
+    expect(
+      within(tablist).getByRole("tab", { name: /^Brands$/ }),
+    ).toHaveAttribute("aria-selected", "false");
+  });
 });
