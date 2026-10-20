@@ -37,9 +37,22 @@ export type LinkVerifiedPhoneResult = {
   mobile?: string;
 };
 
-/** Native OTP needs an installed RN Firebase auth module; #332 ships on web. */
+/**
+ * Platforms that can send the add-phone code (#332 web, #3669 phone apps).
+ * Web sends it with the Firebase JS SDK; iOS and Android send it with
+ * @react-native-firebase/auth (nativePhoneAuth). Each path ends in
+ * linkVerifiedPhone, which uses the stored backend session to attach the
+ * number to the account that is already signed in. A binary that cannot reach
+ * the native module fails the send with the "native-sdk-unavailable" copy.
+ */
+const PROFILE_PHONE_LINK_PLATFORMS: ReadonlySet<string> = new Set([
+  "android",
+  "ios",
+  "web",
+]);
+
 export function isProfilePhoneLinkSupported(platform: string): boolean {
-  return platform === "web";
+  return PROFILE_PHONE_LINK_PLATFORMS.has(platform);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

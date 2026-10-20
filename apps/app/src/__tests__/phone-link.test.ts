@@ -14,13 +14,27 @@ function response(body: Record<string, unknown>, status = 200): Response {
   } as unknown as Response;
 }
 
-describe("linkVerifiedPhone", () => {
-  it("keeps the real profile phone-link flow web-only until native OTP ships in the installed build", () => {
-    expect(isProfilePhoneLinkSupported("web")).toBe(true);
-    expect(isProfilePhoneLinkSupported("ios")).toBe(false);
-    expect(isProfilePhoneLinkSupported("android")).toBe(false);
-  });
+describe("isProfilePhoneLinkSupported", () => {
+  // #3669: the web app sends the code through the Firebase JS SDK; the iPhone
+  // and Android apps send it through @react-native-firebase/auth. Both end in
+  // the same linkVerifiedPhone call, which attaches the number to the account
+  // that is already signed in.
+  it.each(["web", "ios", "android"])(
+    "lets a member add a phone number on %s",
+    (platform) => {
+      expect(isProfilePhoneLinkSupported(platform)).toBe(true);
+    },
+  );
 
+  it.each(["windows", "macos", ""])(
+    "keeps the add-phone flow off on a platform with no code-sending path (%s)",
+    (platform) => {
+      expect(isProfilePhoneLinkSupported(platform)).toBe(false);
+    },
+  );
+});
+
+describe("linkVerifiedPhone", () => {
   it("uses the stored backend JWT to link a confirmed Firebase phone token", async () => {
     const fetchImpl = vi
       .fn()

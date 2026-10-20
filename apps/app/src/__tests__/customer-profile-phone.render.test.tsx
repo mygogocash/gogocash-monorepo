@@ -21,6 +21,22 @@ const phoneFlowMocks = vi.hoisted(() => ({
   updateSessionIfAccessTokenMatches: vi.fn(),
 }));
 
+// The screen reads Platform.OS to decide whether the add-phone flow is on.
+// Default "web" keeps every existing case unchanged; the #3669 cases below
+// switch it to the phone apps.
+const platformState = vi.hoisted(() => ({ OS: "web" as string }));
+
+vi.mock("react-native", async () => {
+  const actual =
+    await vi.importActual<typeof import("react-native")>("react-native");
+  return {
+    ...actual,
+    get Platform() {
+      return { ...actual.Platform, OS: platformState.OS };
+    },
+  };
+});
+
 // CustomerProfilePhoneScreen -> AccountPageShell -> CustomerDesktopHeader ->
 // CustomerLocaleRegionControl -> i18n/LocaleProvider pulls in expo-localization
 // (-> expo-modules-core), which reaches for the native `expo` global that does
@@ -147,6 +163,7 @@ describe("CustomerProfilePhoneScreen (render)", () => {
       _id: "user-1",
       access_token: "stored-backend-jwt",
     };
+    platformState.OS = "web";
 
     phoneFlowMocks.confirmPhoneOtp.mockResolvedValue({
       idToken: "firebase-phone-token",
@@ -467,10 +484,105 @@ describe("CustomerProfilePhoneScreen (render)", () => {
       expect(phoneFlowMocks.routerReplace).not.toHaveBeenCalled();
     },
   );
+
+  // #3669 — the phone apps send the code themselves instead of pointing the
+  // member at the web app.
+  it.each(["ios", "android"])(
+    "sends the code from the %s app instead of sending the member to the browser",
+    async (platform) => {
+      platformState.OS = platform;
+      render(createElement(CustomerProfilePhoneScreen, { mode: "phone" }));
+
+      expect(
+        screen.queryByText(
+          "Phone verification isn't available in this app build yet. Open GoGoCash in your web browser to link your number.",
+        ),
+      ).toBeNull();
+
+      fireEvent.change(screen.getByPlaceholderText("08x xxx xxxx"), {
+        target: { value: "063 123 4567" },
+      });
+      fireEvent.click(screen.getByText("Continue"));
+
+      await waitFor(() => {
+        expect(phoneFlowMocks.sendPhoneOtpWithRecaptcha).toHaveBeenCalledWith(
+          "+66631234567",
+        );
+      });
+      expect(phoneFlowMocks.routerPush).toHaveBeenCalledWith(
+        "/profile/cf-phone",
+      );
+    },
+  );
+
+  // The code step signs in to Firebase as a phone user. What keeps the member
+  // on their own account is that the app sends that proof with the stored
+  // backend session and only patches `mobile` on it; it never stores a new
+  // session.
+  it.each(["ios", "android"])(
+    "links the verified number on %s to the signed-in account without starting a new session",
+    async (platform) => {
+      platformState.OS = platform;
+      const confirmation = {
+        confirm: vi.fn(),
+        phoneE164: "+66631234567",
+        verificationId: "native-verification-id",
+      };
+      setProfilePhoneAttempt({
+        confirmation,
+        maskedDestination: "+66 ••• ••• 4567",
+        phoneE164: "+66631234567",
+      });
+
+      render(createElement(CustomerProfilePhoneScreen, { mode: "otp" }));
+      fireEvent.change(screen.getByPlaceholderText("000000"), {
+        target: { value: "123456" },
+      });
+      fireEvent.click(screen.getByText("Continue"));
+
+      await waitFor(() => {
+        expect(phoneFlowMocks.routerReplace).toHaveBeenCalledWith(
+          "/profile/info",
+        );
+      });
+      expect(phoneFlowMocks.confirmPhoneOtp).toHaveBeenCalledWith(
+        confirmation,
+        "123456",
+      );
+      expect(phoneFlowMocks.linkVerifiedPhone).toHaveBeenCalledWith({
+        apiUrl: "https://api-staging.gogocash.co",
+        backendAccessToken: "stored-backend-jwt",
+        firebaseIdToken: "firebase-phone-token",
+      });
+      expect(
+        phoneFlowMocks.updateSessionIfAccessTokenMatches,
+      ).toHaveBeenCalledWith("stored-backend-jwt", {
+        mobile: "+66631234567",
+      });
+      expect(phoneFlowMocks.setSession).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps Send code off on a platform with no code-sending path", () => {
+    platformState.OS = "windows";
+    render(createElement(CustomerProfilePhoneScreen, { mode: "phone" }));
+
+    expect(
+      screen.getAllByText(
+        "Phone verification isn't available in this app build yet. Open GoGoCash in your web browser to link your number.",
+      ).length,
+    ).toBeGreaterThan(0);
+    fireEvent.change(screen.getByPlaceholderText("08x xxx xxxx"), {
+      target: { value: "063 123 4567" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+
+    expect(phoneFlowMocks.sendPhoneOtpWithRecaptcha).not.toHaveBeenCalled();
+  });
 });
 
 describe("CustomerProfilePhoneScreen — Wave B foundations adopted (source signals)", () => {
-  it("guards the real OTP send behind the web-only profile-link capability", () => {
+  it("guards the real OTP send behind the platform profile-link capability", () => {
     expect(phoneSource).toContain("isProfilePhoneLinkSupported(Platform.OS)");
     const handlerStart = phoneSource.indexOf("const handleSendCode");
     const nativeGuard = phoneSource.indexOf(
