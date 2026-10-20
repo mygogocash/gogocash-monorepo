@@ -36,6 +36,7 @@ import { PolicyMediaWriteService } from 'src/policy/policy-media-write.service';
 import { PolicyMediaAssetRegistryService } from 'src/policy/policy-media-asset-registry.service';
 import { PolicyMediaCleanupService } from 'src/policy/policy-media-cleanup.service';
 import { buildMissionOrderDedupeKey } from './mission-order.contract';
+import { PUBLIC_OFFER_LIST_SELECT } from './public-offer-fields';
 import {
   internalMediaFieldsIn,
   storedMediaAsset,
@@ -563,35 +564,65 @@ describe('OfferService', () => {
       expect(countryIsoTokens()).toEqual(['TH', 'INTERNATIONAL', 'GLOBAL']);
     });
 
-    it('findAll > given a public call > then hop and liveness fields are excluded from the list projection', async () => {
+    it('findAll > given a public call > then hop and liveness fields are not in the list projection', async () => {
       const query = makeQuery([]);
       offerModel.find.mockReturnValue(query);
 
       await service.findAll(1, 10, '', '');
 
-      const select = String(query.select.mock.calls[0][0]);
+      const select = String(query.select.mock.calls[0][0]).split(/\s+/);
       for (const field of [
         'tracking_hop_class',
         'tracking_hop_host',
         'tracking_liveness_applied_by_label',
         'tracking_liveness_skip_auto_hide',
       ]) {
-        expect(select).toContain(`-${field}`);
+        expect(select).not.toContain(field);
       }
     });
 
-    it('findAll > given a public call > then internal tracking and provider identity are excluded from the projection', async () => {
+    it('findAll > given a public call > then internal tracking and provider identity are not in the projection', async () => {
       const query = makeQuery([]);
       offerModel.find.mockReturnValue(query);
 
       await service.findAll(1, 10, '', '');
 
-      expect(query.select).toHaveBeenCalledWith(
-        '-tracking_period_mode -tracking_mode -confirm_mode -tracking_days -confirm_days -flow_type -tracking_subtitle -confirm_subtitle -provider_offer_id -provider_merchant_id -manual_policy_reserved_by_offer_id -merchant_domains -tracking_hop_class -tracking_hop_probed_at -tracking_hop_status -tracking_hop_host -tracking_hop_error -tracking_hop_remap_previous_offer_id -tracking_hop_remap_next_offer_id -tracking_relinked_at -tracking_relink_from_offer_id -tracking_relink_to_offer_id -tracking_liveness_applied_by_type -tracking_liveness_applied_by_id -tracking_liveness_applied_by_label -tracking_liveness_applied_at -tracking_liveness_unhide_override_reason -tracking_liveness_skip_auto_hide -competitor_rates' +
-          // Review audit and partner sync state are operational, not catalogue.
-          ' -reviewed_by -reviewed_at -partner_last_synced_at -partner_last_sync_state -partner_last_sync_error -mint_circuit_last_failure_at -provider_external_id -sync_mode' +
-          ' -consecutive_mint_failures -mint_circuit_updated_at -ops_alerted_at -rejection_reason',
-      );
+      // Follow-up to #2842: the projection names the public list fields
+      // (`PUBLIC_OFFER_LIST_SELECT`) instead of excluding known-private ones.
+      expect(query.select).toHaveBeenCalledWith(PUBLIC_OFFER_LIST_SELECT);
+      const select = PUBLIC_OFFER_LIST_SELECT.split(/\s+/);
+      for (const field of [
+        'tracking_period_mode',
+        'tracking_mode',
+        'confirm_mode',
+        'tracking_days',
+        'confirm_days',
+        'flow_type',
+        'tracking_subtitle',
+        'confirm_subtitle',
+        'provider_offer_id',
+        'provider_merchant_id',
+        'manual_policy_reserved_by_offer_id',
+        'merchant_domains',
+        'tracking_hop_probed_at',
+        'tracking_relinked_at',
+        'competitor_rates',
+        // Review audit and partner sync state are operational, not catalogue.
+        'reviewed_by',
+        'reviewed_at',
+        'partner_last_synced_at',
+        'partner_last_sync_state',
+        'partner_last_sync_error',
+        'mint_circuit_last_failure_at',
+        'provider_external_id',
+        'sync_mode',
+        'consecutive_mint_failures',
+        'mint_circuit_updated_at',
+        'ops_alerted_at',
+        'rejection_reason',
+      ]) {
+        expect(select).not.toContain(field);
+      }
     });
 
     it('findAll > given search/category/country terms > then they become case-insensitive regex filters', async () => {
@@ -938,6 +969,223 @@ describe('OfferService', () => {
       expect(internalMediaFieldsIn(result)).toEqual([]);
       expectAppFields(result);
     });
+  });
+
+  // Follow-up to #2842: the public offer lists hid private fields with an
+  // EXCLUDE projection, so any field added to the Offer schema later became
+  // public by default. These assertions run on the serialised JSON.
+  describe('public offer lists return an allow-listed shape', () => {
+    const MEDIA = 'https://media.gogocash.co/offers';
+
+    /** Every field the customer app reads from a list row (see public-offer.contract.spec.ts). */
+    const APP_LIST_FIELDS = [
+      '_id',
+      'offer_id',
+      'merchant_id',
+      'source',
+      'offer_name',
+      'offer_name_display',
+      'lookup_value',
+      'categories',
+      'countries',
+      'is_global',
+      'offer_display_tags',
+      'commission_store',
+      'product_type',
+      'logo',
+      'logo_desktop',
+      'logo_mobile',
+      'logo_circle',
+      'banner',
+      'banner_mobile',
+      'tracking_link',
+      'extra_store',
+      'disabled',
+      'status',
+    ];
+
+    /** Stored today, never read by the app from a list, and not public. */
+    const PRIVATE_FIELDS = {
+      brand_id: 'brand-acme',
+      description: 'Partner feed description',
+      preview_url: 'https://partner.example/preview',
+      currency: 'THB',
+      payment_terms: 60,
+      validation_terms: 15,
+      allows_deep_linking: true,
+      is_require_approval: false,
+      marketplace_store_offer: false,
+      categories_normalized: ['fashion'],
+      countries_iso: ['TH'],
+      special_commissions: [{ name: 'VIP', rate: '9%' }],
+      commissions: [{ Commission: '4%' }],
+      commission_tracking: '30 days',
+      tracking_type: 'cookie',
+      directory_page: 'https://partner.example/dir',
+      brand_color: '#123456',
+      max_cap: 500,
+      type: 'cps',
+      extra_store_sort: 3,
+      upsize_special_commission: 9,
+      upsize_max_cap: 800,
+      upsize_start_date: '2026-10-01',
+      upsize_end_date: '2026-10-31',
+      partner_availability: 'available',
+      cashback_allowed: true,
+      affiliate_network_id: 'network-1',
+      deeplink_store_id: 'store-1',
+      is_platform: false,
+      default_country: 'TH',
+      policy_category_id: 'policy-1',
+      custom_terms: 'Terms',
+      note_to_user: 'Note',
+      app_deeplink: 'acme://open',
+      all_product_types: true,
+      datetime_created: '2026-01-01',
+      datetime_updated: '2026-10-01',
+      createdAt: new Date('2026-01-01T00:00:00.000Z'),
+      updatedAt: new Date('2026-10-01T00:00:00.000Z'),
+      __v: 3,
+      // Stands for any admin field added to the schema later.
+      internal_review_note: 'Staff only: margin is negative',
+    };
+
+    function storedOffer(id: string) {
+      return {
+        _id: id,
+        offer_id: 44,
+        merchant_id: 55,
+        source: 'involve',
+        offer_name: 'Acme - CPS',
+        offer_name_display: 'Acme',
+        lookup_value: 'acme',
+        categories: 'Fashion',
+        countries: 'Thailand',
+        is_global: false,
+        offer_display_tags: { grab_coupon_tag: true },
+        commission_store: 4,
+        product_type: [{ name: 'All', commission_info: '4%' }],
+        logo: `${MEDIA}/logo.webp`,
+        logo_desktop: `${MEDIA}/logo.webp`,
+        logo_mobile: `${MEDIA}/logo.webp`,
+        logo_circle: `${MEDIA}/circle.webp`,
+        banner: `${MEDIA}/banner.webp`,
+        banner_mobile: `${MEDIA}/banner.webp`,
+        tracking_link: 'https://partner.example/track',
+        extra_store: true,
+        extra_point: 5,
+        disabled: false,
+        status: 'approved',
+        ...PRIVATE_FIELDS,
+      };
+    }
+
+    function serialised<T>(value: T): T {
+      return JSON.parse(JSON.stringify(value)) as T;
+    }
+
+    function expectListRow(row: Record<string, unknown>, extra: string[] = []) {
+      expect(Object.keys(row).sort()).toEqual(
+        [...APP_LIST_FIELDS, ...extra].sort(),
+      );
+      for (const field of Object.keys(PRIVATE_FIELDS)) {
+        expect(row).not.toHaveProperty(field);
+      }
+      expect(JSON.stringify(row)).not.toContain('Staff only');
+    }
+
+    it('GET /offer > then each row carries exactly the app list fields', async () => {
+      offerModel.find.mockReturnValue(makeQuery([storedOffer('offer-acme')]));
+      offerModel.countDocuments.mockResolvedValue(1);
+
+      const result = serialised(await service.findAll(1, 10, '', ''));
+
+      expect(result).toEqual(
+        expect.objectContaining({ page: 1, limit: 10, total: 1 }),
+      );
+      expectListRow(result.data[0] as Record<string, unknown>);
+    });
+
+    it('GET /offer > given a search term > then ranked rows carry exactly the app list fields', async () => {
+      offerModel.find.mockReturnValue(makeQuery([storedOffer('offer-acme')]));
+      offerModel.countDocuments.mockResolvedValue(1);
+
+      const result = serialised(await service.findAll(1, 10, 'acme', ''));
+
+      expectListRow(result.data[0] as Record<string, unknown>);
+    });
+
+    it('GET /offer/extra > then each row carries exactly the app list fields', async () => {
+      offerModel.find.mockReturnValue(makeQuery([storedOffer('offer-acme')]));
+
+      const result = serialised(await service.findAllExtra());
+
+      expectListRow(result[0] as Record<string, unknown>);
+    });
+
+    it('GET /offer/extra-point > given open quest tasks > then each row adds only the quest fields', async () => {
+      const offerId = new Types.ObjectId();
+      questModel.findOne.mockReturnValue(
+        makeQuery({
+          _id: new Types.ObjectId(),
+          status: 'open',
+          tasks: [
+            {
+              offer: offerId,
+              offer_id: 44,
+              merchant_id: 55,
+              extra_point: 50,
+              sort_order: 0,
+              enabled: true,
+            },
+          ],
+        }),
+      );
+      offerModel.find.mockReturnValue(
+        makeQuery([storedOffer(offerId.toHexString())]),
+      );
+
+      const result = serialised(await service.getOfferExtraPoint());
+
+      expectListRow(result[0] as Record<string, unknown>, [
+        'extra_point',
+        'quest_task_sort_order',
+        'quest_task_wording',
+        'quest_task_wording_en',
+        'quest_task_wording_th',
+      ]);
+      expect(result[0]).toEqual(expect.objectContaining({ extra_point: 50 }));
+    });
+
+    it('GET /offer/extra-point > given no quest tasks > then the legacy rows add only extra_point', async () => {
+      offerModel.find.mockReturnValue(makeQuery([storedOffer('offer-acme')]));
+
+      const result = serialised(await service.getOfferExtraPoint());
+
+      expectListRow(result[0] as Record<string, unknown>, ['extra_point']);
+      expect(result[0]).toEqual(expect.objectContaining({ extra_point: 5 }));
+    });
+
+    it.each([
+      ['GET /offer', () => service.findAll(1, 10, '', '')],
+      ['GET /offer/extra', () => service.findAllExtra()],
+      ['GET /offer/extra-point', () => service.getOfferExtraPoint()],
+    ])(
+      '%s > then Mongo is asked for named fields only, never an exclusion',
+      async (_label, run) => {
+        const query = makeQuery([]);
+        offerModel.find.mockReturnValue(query);
+
+        await run();
+
+        const projection = String(query.select.mock.calls[0]?.[0] ?? '');
+        expect(projection).not.toBe('');
+        expect(projection.split(/\s+/).some((f) => f.startsWith('-'))).toBe(
+          false,
+        );
+        expect(projection.split(/\s+/)).not.toContain('internal_review_note');
+      },
+    );
   });
 
   describe('findAll (admin listing)', () => {
@@ -2976,8 +3224,9 @@ describe('OfferService', () => {
 
       const result = await service.getOfferExtraPoint();
 
-      expect(query.select).toHaveBeenCalledWith(
-        expect.stringContaining('-competitor_rates'),
+      expect(query.select).toHaveBeenCalledWith(PUBLIC_OFFER_LIST_SELECT);
+      expect(PUBLIC_OFFER_LIST_SELECT.split(/\s+/)).not.toContain(
+        'competitor_rates',
       );
       expect(result[0]).not.toHaveProperty('competitor_rates');
       expect(result[0]).not.toHaveProperty('competitor_rate_labels');

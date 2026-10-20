@@ -174,7 +174,10 @@ import {
 } from './mintability';
 import {
   PUBLIC_OFFER_DETAIL_FIELDS,
+  PUBLIC_OFFER_EXTRA_POINT_SELECT,
+  PUBLIC_OFFER_LIST_SELECT,
   pickPublicOfferDetail,
+  pickPublicOfferListItem,
 } from './public-offer-fields';
 
 const EMPTY_BRAND_PRESENTATION = {} as Brand;
@@ -350,10 +353,6 @@ const OFFER_DETAIL_DERIVATION_FIELDS = [
   // still strips the raw array.
   'competitor_rates',
 ] as const;
-// Exclusion projection for the public LIST endpoints (which otherwise return
-// whole docs): raw tracking-period config stays admin-only there too.
-const PUBLIC_LIST_EXCLUDED_FIELDS_SELECT =
-  '-tracking_period_mode -tracking_mode -confirm_mode -tracking_days -confirm_days -flow_type -tracking_subtitle -confirm_subtitle -provider_offer_id -provider_merchant_id -manual_policy_reserved_by_offer_id -merchant_domains -tracking_hop_class -tracking_hop_probed_at -tracking_hop_status -tracking_hop_host -tracking_hop_error -tracking_hop_remap_previous_offer_id -tracking_hop_remap_next_offer_id -tracking_relinked_at -tracking_relink_from_offer_id -tracking_relink_to_offer_id -tracking_liveness_applied_by_type -tracking_liveness_applied_by_id -tracking_liveness_applied_by_label -tracking_liveness_applied_at -tracking_liveness_unhide_override_reason -tracking_liveness_skip_auto_hide -competitor_rates -reviewed_by -reviewed_at -partner_last_synced_at -partner_last_sync_state -partner_last_sync_error -mint_circuit_last_failure_at -provider_external_id -sync_mode -consecutive_mint_failures -mint_circuit_updated_at -ops_alerted_at -rejection_reason';
 const PUBLIC_OFFER_DETAIL_SELECT = [
   ...PUBLIC_OFFER_DETAIL_FIELDS,
   ...OFFER_DETAIL_DERIVATION_FIELDS,
@@ -1058,10 +1057,9 @@ export class OfferService implements OnApplicationBootstrap {
     }
     let listQuery = this.offerModel.find(filter);
     if (!admin) {
-      // Raw tracking-period config is admin-only (the detail route serves the
-      // derived tracking_period instead) — keep the public list surfaces
-      // consistent with that contract.
-      listQuery = listQuery.select(PUBLIC_LIST_EXCLUDED_FIELDS_SELECT);
+      // Follow-up to #2842 — named fields only (`PUBLIC_OFFER_LIST_FIELDS`),
+      // so a field added to the Offer schema later stays private by default.
+      listQuery = listQuery.select(PUBLIC_OFFER_LIST_SELECT);
     }
     if (admin) {
       listQuery = listQuery.sort({
@@ -1087,7 +1085,9 @@ export class OfferService implements OnApplicationBootstrap {
     // Admin only. `mintability` must never appear on a customer response.
     const presentedData = admin
       ? await this.attachMintability(presented)
-      : presented;
+      : presented.map((offer) =>
+          pickPublicOfferListItem(offer as unknown as Record<string, any>),
+        );
     const total = await this.offerModel.countDocuments(filter);
     const totalPages = Math.ceil(total / limit);
     return { page, limit, total, totalPages, data: presentedData };
@@ -1231,11 +1231,14 @@ export class OfferService implements OnApplicationBootstrap {
 
     const dataExtra = await this.offerModel
       .find(filter)
-      .select(PUBLIC_LIST_EXCLUDED_FIELDS_SELECT)
+      .select(PUBLIC_OFFER_LIST_SELECT)
       .sort({ extra_store_sort: 1 })
       .lean();
 
-    return this.projectLinkedBrandPresentation(dataExtra);
+    const presented = await this.projectLinkedBrandPresentation(dataExtra);
+    return presented.map((offer) =>
+      pickPublicOfferListItem(offer as unknown as Record<string, any>),
+    );
   }
 
   async findOne(id: string) {
@@ -2851,7 +2854,7 @@ export class OfferService implements OnApplicationBootstrap {
           _id: { $in: orderedOfferIds },
           ...ACTIVE_OFFER_FILTER,
         } as any)
-        .select(PUBLIC_LIST_EXCLUDED_FIELDS_SELECT)
+        .select(PUBLIC_OFFER_LIST_SELECT)
         .lean();
       const presentedOffers = await this.projectLinkedBrandPresentation(offers);
       const offerById = new Map(
@@ -2878,10 +2881,9 @@ export class OfferService implements OnApplicationBootstrap {
             typeof task.wording_th === 'string' && task.wording_th.trim()
               ? task.wording_th.trim()
               : `สั่งซื้อที่ ${brand}`;
-          const publicOffer = {
-            ...(offer as unknown as Record<string, unknown>),
-          };
-          delete publicOffer.competitor_rates;
+          const publicOffer = pickPublicOfferListItem(
+            offer as unknown as Record<string, any>,
+          );
           return {
             ...publicOffer,
             extra_point: Number(task.points ?? task.extra_point),
@@ -2900,14 +2902,18 @@ export class OfferService implements OnApplicationBootstrap {
 
     const offers = await this.offerModel
       .find({ extra_point: { $gt: 1 }, ...ACTIVE_OFFER_FILTER } as any)
-      .select(PUBLIC_LIST_EXCLUDED_FIELDS_SELECT)
+      .select(PUBLIC_OFFER_EXTRA_POINT_SELECT)
       .sort({ extra_point: -1, offer_name: 1 })
       .lean();
     const presented = await this.projectLinkedBrandPresentation(offers);
     return presented.map((offer) => {
-      const publicOffer = { ...(offer as unknown as Record<string, unknown>) };
-      delete publicOffer.competitor_rates;
-      return publicOffer;
+      const row = offer as unknown as Record<string, any>;
+      return {
+        ...pickPublicOfferListItem(row),
+        ...(row.extra_point !== undefined
+          ? { extra_point: row.extra_point }
+          : {}),
+      };
     });
   }
 
