@@ -114,6 +114,45 @@ describe('HomeLayoutService', () => {
     });
   });
 
+  /*
+   * GET /home-layout needs no login. The stored layout records `updated_by`
+   * (the admin id of the last editor); the public view answers with what the
+   * app reads and nothing else. GET /admin/home-layout keeps the editor.
+   */
+  it('getPublicLayout > given a layout an admin recorded > then the serialised view names no admin', async () => {
+    storedDoc({
+      market: 'VN',
+      modules: VN_REORDERED,
+      updated_at: new Date('2026-08-23T00:00:00.000Z'),
+      updated_by: ACTOR.id,
+    });
+
+    const json = JSON.parse(
+      JSON.stringify(await service.getPublicLayout('VN')),
+    );
+
+    expect(json).toEqual({
+      market: 'VN',
+      modules: [...VN_REORDERED],
+      source: 'recorded',
+    });
+    expect(JSON.stringify(json)).not.toContain(ACTOR.id);
+  });
+
+  it('getAdminLayout > given a layout an admin recorded > then admin keeps the editor behind admin auth', async () => {
+    storedDoc({
+      market: 'VN',
+      modules: VN_REORDERED,
+      updated_at: new Date('2026-08-23T00:00:00.000Z'),
+      updated_by: ACTOR.id,
+    });
+
+    await expect(service.getAdminLayout('VN')).resolves.toMatchObject({
+      market: 'VN',
+      updated_by: ACTOR.id,
+    });
+  });
+
   it('getPublicLayout > given an unknown market > then uses the compiled default, not TH overlay', async () => {
     entryModel.findOne.mockImplementation((filter: { market?: string }) => ({
       lean: jest.fn().mockReturnValue({

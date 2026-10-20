@@ -133,6 +133,25 @@ export class CountriesService implements OnApplicationBootstrap {
     };
   }
 
+  /**
+   * What `GET /countries` (no login) may carry: the `CountryRecord` fields the
+   * app reads. `updated_by` (the admin id of the last editor) and
+   * `updated_at` stay on the admin list, `GET /admin/countries`.
+   */
+  async listPublic(): Promise<{ countries: CountryRecord[] }> {
+    const { countries } = await this.list();
+    return {
+      countries: countries.map((country) => ({
+        iso2: country.iso2,
+        name: country.name,
+        timezone: country.timezone,
+        locale_ids: country.locale_ids,
+        payout_rails: country.payout_rails,
+        fee_lane: country.fee_lane,
+      })),
+    };
+  }
+
   async create(
     dto: CreateCountryDto,
     actor: AdminActor,
