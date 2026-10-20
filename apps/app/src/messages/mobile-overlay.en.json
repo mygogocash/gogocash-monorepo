@@ -230,6 +230,7 @@
   "mobilePhoneSessionExpired": "Your sign-in session expired. Sign in again with your original method, then return to Profile > Verify Phone.",
   "mobilePhoneLinkFailed": "We couldn't finish linking your phone. Please try again. Your original sign-in still works.",
   "mobilePhoneNativeUnavailable": "Phone verification isn't available in this app build yet. Open GoGoCash in your web browser to link your number.",
+  "mobilePhoneChangeNeedsCurrentCode": "This account already has a phone number. To change it, we must first send a code to your current number. Contact support if you no longer have that number.",
   "mobileW2_83": "Name / Username",
   "mobileW2_84": "Username",
   "mobileW2_85": "Identification Type",

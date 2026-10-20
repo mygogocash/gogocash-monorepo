@@ -1,0 +1,89 @@
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import { HydratedDocument, Types } from 'mongoose';
+
+export const REAUTH_PROOF_COLLECTION = 'reauth_proofs';
+
+/**
+ * How long a proof waits to be spent. Changing a phone number means typing the
+ * new number and waiting for its text message after the proof is issued, so
+ * this is longer than the five-minute email temp token.
+ */
+export const REAUTH_PROOF_TTL_MS = 10 * 60_000;
+
+/**
+ * What a proof may be spent on. A proof is only ever accepted for the purpose
+ * it was issued for, so a later change (email #3664, add phone #3670) adds its
+ * own purpose here instead of reusing this one.
+ */
+export const REAUTH_PROOF_PURPOSES = ['phone_change'] as const;
+export type ReauthProofPurpose = (typeof REAUTH_PROOF_PURPOSES)[number];
+
+/** How the member proved it was them. */
+export const REAUTH_PROOF_METHODS = ['phone_code'] as const;
+export type ReauthProofMethod = (typeof REAUTH_PROOF_METHODS)[number];
+
+export type ReauthProofStatus = 'issued' | 'consumed';
+
+export type ReauthProofDocument = HydratedDocument<ReauthProof>;
+
+/**
+ * One single-use "it's really you" proof (#3665), issued after the member
+ * passes a fresh check on a sign-in method the account already holds, and
+ * spent by the one sensitive change it was issued for.
+ *
+ * Only hashes are stored: `proof_hash` is the SHA-256 of the proof the client
+ * holds, so a database read cannot yield a proof that could still be spent,
+ * and `subject_hash` is the SHA-256 of the identifier that was proven (for a
+ * phone change, the current number), which binds the proof to it.
+ */
+@Schema({ collection: REAUTH_PROOF_COLLECTION, timestamps: true })
+// autoIndex stays ON: this is a new empty collection, and the unique proof
+// fence and the TTL must exist before the first proof is issued. Same choice
+// as PlayIntegrityChallenge and RewardedAdPermit.
+export class ReauthProof {
+  @Prop({ type: String, required: true })
+  proof_hash: string;
+
+  @Prop({ type: Types.ObjectId, required: true, ref: 'User' })
+  user_id: Types.ObjectId;
+
+  @Prop({ type: String, required: true, enum: REAUTH_PROOF_PURPOSES })
+  purpose: ReauthProofPurpose;
+
+  @Prop({ type: String, required: true, enum: REAUTH_PROOF_METHODS })
+  method: ReauthProofMethod;
+
+  @Prop({ type: String, required: true })
+  subject_hash: string;
+
+  @Prop({ type: String, required: true, enum: ['issued', 'consumed'] })
+  status: ReauthProofStatus;
+
+  @Prop({ type: Date, required: true })
+  issued_at: Date;
+
+  @Prop({ type: Date, required: true })
+  expires_at: Date;
+
+  @Prop({ type: Date, required: false })
+  consumed_at?: Date;
+
+  createdAt?: Date;
+  updatedAt?: Date;
+}
+
+export const ReauthProofSchema = SchemaFactory.createForClass(ReauthProof);
+
+ReauthProofSchema.index(
+  { proof_hash: 1 },
+  { name: 'uniq_reauth_proof_hash', unique: true },
+);
+
+// Mongo's TTL sweep runs about once a minute, so consume also filters on
+// `expires_at > now`; the index only keeps the collection small. Every row,
+// spent or not, is gone a few minutes after it expires, which is why account
+// erasure and the PDPA export need no entry for this collection.
+ReauthProofSchema.index(
+  { expires_at: 1 },
+  { name: 'ttl_reauth_proof_expires_at', expireAfterSeconds: 0 },
+);

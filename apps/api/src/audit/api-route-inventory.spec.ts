@@ -580,6 +580,10 @@ describe('API route inventory', () => {
     //   controller, +3 paths, +4 total, +4 role_gated). Reads are `viewer`;
     //   writes are `superadmin`, the same bar as the offer update they save
     //   through. Admin only; nothing customer-facing.
+    // 2026-10-20 (#3665): POST /auth/reauth/phone (+1 path, +1 total,
+    //   +1 authenticated). Firebase + terms + per-member rate limit; proves
+    //   the current phone with a fresh code and returns a single-use proof
+    //   that POST /auth/firebase needs before a different number replaces it.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -590,11 +594,13 @@ describe('API route inventory', () => {
       // /admin/referral-attribution-repairs/{repairId}/undo (`approver`).
       // +1 controller / +3 paths / +4 total / +4 role_gated 2026-10-20 (#2850
       // port): BrandPagesController, described above.
-      total: 601,
+      // +1 path / +1 total / +1 authenticated 2026-10-20 (#3665):
+      // POST /auth/reauth/phone, described above.
+      total: 602,
       controllers: 96,
-      paths: 518,
+      paths: 519,
       public: 100,
-      authenticated: 141,
+      authenticated: 142,
       role_gated: 353,
       partner_scoped: 1,
       internal: 6,
@@ -1018,6 +1024,14 @@ describe('API route inventory', () => {
       guards: ['FirebaseAuthGuard', 'TermsAcceptanceGuard', 'RateLimitGuard'],
       roles: [],
     });
+    // #3665: proving the current phone, and the phone link that spends it.
+    for (const path of ['/auth/reauth/phone', '/auth/firebase']) {
+      expect(findRoute(inventory, 'POST', path)).toMatchObject({
+        classification: 'authenticated',
+        guards: ['FirebaseAuthGuard', 'TermsAcceptanceGuard', 'RateLimitGuard'],
+        roles: [],
+      });
+    }
     expect(
       findRoute(
         inventory,

@@ -29,6 +29,8 @@ import {
   EmailOtpVerification,
   EmailOtpVerificationSchema,
 } from './schemas/email-otp.schema';
+import { ReauthProof, ReauthProofSchema } from './schemas/reauth-proof.schema';
+import { ReauthProofService } from './reauth-proof.service';
 import { AnalyticsModule } from 'src/analytics/analytics.module';
 import { PdpaModule } from 'src/pdpa/pdpa.module';
 import { CrossmintAuthGuard } from './jwt-auth.guard';
@@ -63,6 +65,8 @@ import { LegalDocumentModule } from 'src/legal-documents/legal-document.module';
       { name: TelegramAuthReplay.name, schema: TelegramAuthReplaySchema },
       { name: MobileAuthHandoff.name, schema: MobileAuthHandoffSchema },
       { name: EmailOtpVerification.name, schema: EmailOtpVerificationSchema }, // email-OTP subsystem
+      // Single-use "it's really you" proofs for sensitive changes (#3665).
+      { name: ReauthProof.name, schema: ReauthProofSchema },
     ]),
     JwtModule.register({
       secret: process.env.JWT_SECRET,
@@ -77,6 +81,7 @@ import { LegalDocumentModule } from 'src/legal-documents/legal-document.module';
     AuthService,
     JwtService,
     OtpService,
+    ReauthProofService,
     RateLimitGuard,
     CrossmintAuthGuard,
     FirebaseAuthGuard,

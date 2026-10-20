@@ -36,6 +36,7 @@ import {
   MiniPaySiweLinkDto,
   MobileAuthCallbackDto,
   MobileAuthHandoffDto,
+  ProveCurrentPhoneDto,
   RefreshTokenDto,
   RequestOtpDto,
   SignInAiDto,
@@ -514,9 +515,22 @@ export class AuthController {
     return Boolean(user);
   }
 
+  /**
+   * Link a Firebase-verified phone to the signed-in member. Replacing a
+   * different verified phone also needs `reauth_proof` from
+   * POST /auth/reauth/phone (#3665).
+   *
+   * Rate-limited per member (#3665): each call verifies a Firebase token and
+   * may spend a proof.
+   */
   @Post('firebase')
-  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
   @TermsAccess('essential')
+  @RateLimit({
+    windowMs: 60_000,
+    max: 10,
+    authenticatedPrincipal: { maxPerClient: 30 },
+  })
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   async authWithFirebase(
@@ -529,7 +543,39 @@ export class AuthController {
     // const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : null;
     const token = body.idToken ? body.idToken : null;
     if (!token) throw new UnauthorizedException('Missing token');
-    return this.auth.verifyPhone(token, id);
+    return this.auth.verifyPhone(token, id, body.reauth_proof);
+  }
+
+  /**
+   * #3665 step 1 of changing a phone number: prove the CURRENT number with a
+   * fresh text-message code. `idToken` is the Firebase phone sign-in the client
+   * just made with that code. Returns a single-use `reauth_proof` (10 minutes)
+   * for POST /auth/firebase. The proof is never logged, and only its hash is
+   * stored.
+   */
+  @Post('reauth/phone')
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @TermsAccess('essential')
+  @RateLimit({
+    windowMs: 60_000,
+    max: 5,
+    authenticatedPrincipal: { maxPerClient: 30 },
+  })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiBody({ type: ProveCurrentPhoneDto })
+  @ApiOperation({
+    summary:
+      'Prove the current phone number before changing it (single-use proof)',
+  })
+  @ApiResponse({ status: 201, description: 'Proof issued' })
+  async proveCurrentPhone(
+    @Req() req: Request,
+    @Body() body: ProveCurrentPhoneDto,
+  ) {
+    const id = (req['user'] as { sub?: string })?.sub ?? '';
+    if (!body.idToken) throw new UnauthorizedException('Missing token');
+    return this.auth.proveCurrentPhone(body.idToken, id);
   }
 
   @Post('link/email-password')

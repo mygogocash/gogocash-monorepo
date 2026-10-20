@@ -201,6 +201,7 @@
   "mobilePhoneSessionExpired": "Phiên đăng nhập của bạn đã hết hạn. Hãy đăng nhập lại bằng phương thức ban đầu, sau đó quay lại Hồ sơ > Xác minh số điện thoại.",
   "mobilePhoneLinkFailed": "Chúng tôi không thể hoàn tất liên kết số điện thoại của bạn. Vui lòng thử lại. Phương thức đăng nhập ban đầu của bạn vẫn hoạt động.",
   "mobilePhoneNativeUnavailable": "Xác minh số điện thoại chưa khả dụng trong phiên bản ứng dụng này. Hãy mở GoGoCash trên trình duyệt web để liên kết số của bạn.",
+  "mobilePhoneChangeNeedsCurrentCode": "Tài khoản này đã có số điện thoại. Để thay đổi, trước tiên chúng tôi cần gửi mã đến số hiện tại của bạn. Nếu bạn không còn dùng số đó, hãy liên hệ bộ phận hỗ trợ.",
   "mobileW2_83": "Tên / Tên người dùng",
   "mobileW2_84": "Tên người dùng",
   "mobileW2_85": "Loại giấy tờ tùy thân",

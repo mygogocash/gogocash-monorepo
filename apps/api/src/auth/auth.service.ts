@@ -77,6 +77,52 @@ import {
   isAllowedLineChannel,
   resolveLineChannelAllowlist,
 } from './line-channel-allowlist';
+import { ReauthProofService } from './reauth-proof.service';
+
+/**
+ * #3665 — how recent the text-message code to the current phone must be before
+ * it earns a phone-change proof. `auth_time` is when that Firebase phone login
+ * happened and survives every ID-token refresh, so a login made an hour ago and
+ * refreshed a minute ago is still an hour old.
+ */
+export const CURRENT_PHONE_CODE_MAX_AGE_MS = 5 * 60_000;
+
+/**
+ * #3665 — the one refusal for a phone change without a usable proof: missing,
+ * wrong, expired, already spent, or issued to another member all read the same,
+ * so the response says nothing about which proofs exist.
+ *
+ * 400, not 403: released app builds map 401/403 from POST /auth/firebase to
+ * "your sign-in session expired", which would send the member round a sign-in
+ * loop. Clients read `code`.
+ */
+function currentPhoneProofRequired(): BadRequestException {
+  return new BadRequestException({
+    code: 'CURRENT_PHONE_PROOF_REQUIRED',
+    message:
+      'To change your phone number, first confirm the code sent to your current number, then try again.',
+  });
+}
+
+/** The account's verified phone (E.164), or '' when it has none. */
+function verifiedPhoneOf(user: unknown): string {
+  const value = (user as { verified_phone_e164?: unknown } | null)
+    ?.verified_phone_e164;
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+/** `sessions_revoked_at` as a Date, or undefined when unset or unreadable. */
+function sessionsRevokedAtOf(user: unknown): Date | undefined {
+  const value = (user as { sessions_revoked_at?: unknown } | null)
+    ?.sessions_revoked_at;
+  const date =
+    value instanceof Date
+      ? value
+      : typeof value === 'string' || typeof value === 'number'
+        ? new Date(value)
+        : undefined;
+  return date && Number.isFinite(date.getTime()) ? date : undefined;
+}
 
 /** axios has no default timeout; a hung LINE endpoint must fail retryably. */
 const LINE_API_TIMEOUT_MS = 10_000;
@@ -258,6 +304,10 @@ export class AuthService {
     // identity registry.
     @Optional()
     private readonly userIdentityService?: UserIdentityService,
+    // #3665 phone-change proofs. Optional for the same reason; AuthModule always
+    // provides it. Without it a phone change fails closed, never open.
+    @Optional()
+    private readonly reauthProofs?: ReauthProofService,
   ) {}
 
   private registrationTermsAcceptance(evidence: {
@@ -386,8 +436,26 @@ export class AuthService {
         // #2803 — when `id_firebase` keeps another login, this phone login is
         // kept beside it. It holds the number at Google, and account erasure
         // can only remove a login whose id we have.
+        //
+        // #3665 — a phone sign-in proves the number it signed in with, not the
+        // one the account already holds. Replacing a different verified number
+        // needs a fresh code to that number first (POST /auth/reauth/phone,
+        // then POST /auth/firebase), so a sign-in never swaps it. That covers a
+        // phone login whose number was changed at Firebase, and an old number
+        // still signing in after the member moved to a new one.
+        const accountPhone = verifiedPhoneOf(userExist);
+        const signInWouldReplacePhone =
+          isPhoneSignIn &&
+          Boolean(data.phone_number) &&
+          Boolean(accountPhone) &&
+          accountPhone !== data.phone_number;
+        if (signInWouldReplacePhone) {
+          this.logger.warn(
+            `Phone sign-in kept the verified phone of user=${userExist._id.toString()}: the signed-in number differs (#3665)`,
+          );
+        }
         const verifiedPhoneUser =
-          isPhoneSignIn && data.phone_number
+          isPhoneSignIn && data.phone_number && !signInWouldReplacePhone
             ? (await this.userService.claimVerifiedPhone(
                 userExist._id,
                 data.phone_number,
@@ -1033,7 +1101,12 @@ export class AuthService {
     });
     return res;
   }
-  async verifyPhone(token: string, id: string) {
+  /**
+   * A Firebase ID token from a phone sign-in (the text-message code), with a
+   * well-formed E.164 number. Shared by linking a phone and by proving the
+   * current one, so both refuse the same tokens with the same words.
+   */
+  private async verifyPhoneCodeToken(token: string) {
     let decoded: Awaited<
       ReturnType<ReturnType<typeof getAdminAuth>['verifyIdToken']>
     >;
@@ -1057,6 +1130,145 @@ export class AuthService {
         'Verify this phone number with a new code before linking it.',
       );
     }
+    return decoded as typeof decoded & { phone_number: string };
+  }
+
+  /**
+   * #3665 step 1 of changing a phone number. The member proves they still hold
+   * the CURRENT number with a fresh text-message code (Firebase phone sign-in on
+   * the client, verified here) and gets back a short-lived, single-use proof
+   * bound to this member and that number. {@link verifyPhone} requires it
+   * before a different number replaces the current one.
+   *
+   * The backend session says who you are; the phone token proves the number.
+   * Nothing is written to the account, and no session is minted.
+   */
+  async proveCurrentPhone(token: string, userId: string, now = new Date()) {
+    const decoded = await this.verifyPhoneCodeToken(token);
+
+    const authTimeMs =
+      typeof decoded.auth_time === 'number' &&
+      Number.isFinite(decoded.auth_time)
+        ? decoded.auth_time * 1000
+        : Number.NaN;
+    if (
+      !Number.isFinite(authTimeMs) ||
+      now.getTime() - authTimeMs > CURRENT_PHONE_CODE_MAX_AGE_MS
+    ) {
+      throw new BadRequestException({
+        code: 'FRESH_PHONE_CODE_REQUIRED',
+        message:
+          'Request a new code to your current phone number and try again.',
+      });
+    }
+
+    const user = await this.requireLinkableUser(userId);
+    // SEC-7: a phone login made before sign out everywhere proves nothing now.
+    if (
+      firebaseLoginPredatesRevocation(
+        decoded.auth_time,
+        (user as { sessions_revoked_at?: unknown }).sessions_revoked_at,
+      )
+    ) {
+      throw new UnauthorizedException({
+        code: 'SESSION_REVOKED',
+        message: 'Your session has ended. Please sign in again.',
+      });
+    }
+
+    const currentPhone = verifiedPhoneOf(user);
+    if (!currentPhone) {
+      throw new BadRequestException({
+        code: 'NO_CURRENT_PHONE',
+        message:
+          'This account has no phone number to confirm. Add one from Profile instead.',
+      });
+    }
+    if (currentPhone !== decoded.phone_number) {
+      throw new BadRequestException({
+        code: 'CURRENT_PHONE_MISMATCH',
+        message:
+          'Use the code sent to the phone number already on this account.',
+      });
+    }
+
+    if (!this.reauthProofs) {
+      this.logger.error(
+        'ReauthProofService is not wired; refusing to issue a phone-change proof',
+      );
+      throw new ServiceUnavailableException(
+        "We couldn't confirm your phone number right now. Please try again.",
+      );
+    }
+    try {
+      const { proof, expiresAt } = await this.reauthProofs.issue({
+        userId: user._id.toString(),
+        purpose: 'phone_change',
+        method: 'phone_code',
+        subject: currentPhone,
+        now,
+      });
+      return {
+        reauth_proof: proof,
+        purpose: 'phone_change' as const,
+        expires_at: expiresAt.toISOString(),
+      };
+    } catch (error: any) {
+      this.logger.error(
+        `Phone-change proof could not be stored: ${error?.name ?? 'unknown error'}`,
+      );
+      throw new InternalServerErrorException(
+        "We couldn't confirm your phone number right now. Please try again.",
+      );
+    }
+  }
+
+  /**
+   * #3665 — spend the proof from {@link proveCurrentPhone} before a different
+   * number replaces `currentPhone`. Refuses with one response for every
+   * failure, and never logs the proof.
+   */
+  private async spendPhoneChangeProof(
+    user: { _id: { toString(): string } },
+    currentPhone: string,
+    reauthProof: string | undefined,
+  ): Promise<void> {
+    const proof = typeof reauthProof === 'string' ? reauthProof.trim() : '';
+    if (!proof) throw currentPhoneProofRequired();
+    if (!this.reauthProofs) {
+      this.logger.error(
+        'ReauthProofService is not wired; refusing a phone change',
+      );
+      throw currentPhoneProofRequired();
+    }
+    const userId = user._id.toString();
+    const result = await this.reauthProofs.consume({
+      proof,
+      userId,
+      purpose: 'phone_change',
+      subject: currentPhone,
+      issuedAfter: sessionsRevokedAtOf(user),
+    });
+    // `=== false`, not `!result.ok`: the API compiles without strictNullChecks,
+    // which only narrows the union on the literal comparison.
+    if (result.ok === false) {
+      this.logger.warn(
+        `Phone change refused for user=${userId}: ${result.reason}`,
+      );
+      throw currentPhoneProofRequired();
+    }
+  }
+
+  /**
+   * Link a Firebase-verified phone to the signed-in member.
+   *
+   * #3665 — a member who already has a verified phone must first prove the
+   * current number ({@link proveCurrentPhone}) and pass that proof here before
+   * a DIFFERENT number replaces it. A member with no verified phone, or one
+   * confirming the number they already have, needs no proof.
+   */
+  async verifyPhone(token: string, id: string, reauthProof?: string) {
+    const decoded = await this.verifyPhoneCodeToken(token);
 
     try {
       const user = await this.userService.findOne({
@@ -1073,6 +1285,13 @@ export class AuthService {
         throw new ConflictException(
           'This phone number is already linked to another account. Use a different number or contact support.',
         );
+      }
+
+      // #3665 — checked after the conflict above, so a number that cannot be
+      // linked anyway does not burn the member's proof.
+      const currentPhone = verifiedPhoneOf(user);
+      if (currentPhone && currentPhone !== decoded.phone_number) {
+        await this.spendPhoneChangeProof(user, currentPhone, reauthProof);
       }
 
       // #2803 — the check signed in to Firebase as a login of its own, which

@@ -279,6 +279,35 @@ export class FirebaseIdTokenDto {
   @IsString()
   @IsNotEmpty()
   idToken: string;
+
+  /**
+   * #3665 — required only when the account already has a verified phone and
+   * `idToken` proves a different number: the proof from
+   * POST /auth/reauth/phone. Ignored otherwise.
+   */
+  @ApiProperty({
+    required: false,
+    description:
+      'Proof from POST /auth/reauth/phone; needed to replace an existing verified phone',
+  })
+  @IsString()
+  @IsOptional()
+  @MaxLength(128)
+  reauth_proof?: string;
+}
+
+/**
+ * POST /auth/reauth/phone body (#3665). `idToken` is a Firebase phone sign-in
+ * made moments ago with a code to the account's CURRENT number.
+ */
+export class ProveCurrentPhoneDto {
+  @ApiProperty({
+    description:
+      'Firebase ID token from a fresh phone sign-in to the current number',
+  })
+  @IsString()
+  @IsNotEmpty()
+  idToken: string;
 }
 
 /**

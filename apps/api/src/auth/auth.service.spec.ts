@@ -453,6 +453,41 @@ describe('AuthService', () => {
       );
     });
 
+    it('signInFirebase > given a phone login whose number differs from the verified phone > then it signs in and keeps the verified phone (#3665)', async () => {
+      // The member moved to +66899999999; the old number still signs in as the
+      // account's original phone login. It must not swap the number back, and
+      // a phone login renumbered at Firebase must not swap it either.
+      const phoneAccount = {
+        ...makeUser({ id_firebase: 'phone-uid-main', provider: 'phone' }),
+        verified_phone_e164: '+66899999999',
+        mobile: '+66899999999',
+      };
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValueOnce(phoneAccount),
+          update: jest.fn().mockResolvedValue(phoneAccount),
+        },
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'phone-uid-main',
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+      });
+
+      const result = await service.signInFirebase(
+        'id-token',
+        { country: 'TH' } as any,
+        { allowPhoneRegistration: false },
+      );
+
+      expect(result.auth_flow).toBe('login');
+      expect(userService.claimVerifiedPhone).not.toHaveBeenCalled();
+      expect(userService.update).toHaveBeenCalledWith(
+        phoneAccount._id,
+        expect.not.objectContaining({ mobile: expect.anything() }),
+      );
+    });
+
     it('signInFirebase > given an unlinked phone login > then it returns an actionable recovery path', async () => {
       const { service } = makeService({
         userService: { findOne: jest.fn().mockResolvedValue(null) },

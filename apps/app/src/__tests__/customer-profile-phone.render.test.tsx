@@ -460,6 +460,11 @@ describe("CustomerProfilePhoneScreen (render)", () => {
       new PhoneLinkError("SESSION_REAUTH_REQUIRED", 401),
       "Your sign-in session expired. Sign in again with your original method, then return to Profile > Verify Phone.",
     ],
+    // #3665: a member with a verified phone cannot swap it from this page.
+    [
+      new PhoneLinkError("CURRENT_PHONE_PROOF_REQUIRED", 400),
+      "This account already has a phone number. To change it, we must first send a code to your current number. Contact support if you no longer have that number.",
+    ],
   ])(
     "shows actionable link/system recovery without replacing the original session",
     async (failure, expectedCopy) => {

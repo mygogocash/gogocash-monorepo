@@ -4,6 +4,7 @@ import {
   isProfilePhoneLinkSupported,
   linkVerifiedPhone,
   PhoneLinkError,
+  proveCurrentPhone,
 } from "@mobile/auth/phoneLink";
 
 function response(body: Record<string, unknown>, status = 200): Response {
@@ -150,4 +151,143 @@ describe("linkVerifiedPhone", () => {
       expect((error as Error).message).not.toContain("socket details");
     },
   );
+});
+
+describe("changing a verified phone (#3665)", () => {
+  it("sends the proof of the current number with the new number's token", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValue(response({ user: { mobile: "+66631234567" } }));
+
+    await linkVerifiedPhone({
+      apiUrl: "https://api-staging.gogocash.co",
+      backendAccessToken: "stored-backend-jwt",
+      fetchImpl,
+      firebaseIdToken: "firebase-phone-id-token",
+      reauthProof: " proof-from-step-one ",
+    });
+
+    const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
+    expect(url).not.toContain("proof-from-step-one");
+    expect(JSON.parse(String(init.body))).toEqual({
+      idToken: "firebase-phone-id-token",
+      reauth_proof: "proof-from-step-one",
+    });
+  });
+
+  it("sends no proof when adding a first phone", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response({ user: {} }));
+
+    await linkVerifiedPhone({
+      apiUrl: "https://api-staging.gogocash.co",
+      backendAccessToken: "stored-backend-jwt",
+      fetchImpl,
+      firebaseIdToken: "firebase-phone-id-token",
+      reauthProof: "  ",
+    });
+
+    const [, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({
+      idToken: "firebase-phone-id-token",
+    });
+  });
+
+  it("reads the server's refusal code, not the session mapping", async () => {
+    const error = await linkVerifiedPhone({
+      apiUrl: "https://api-staging.gogocash.co",
+      backendAccessToken: "stored-backend-jwt",
+      fetchImpl: vi.fn().mockResolvedValue(
+        response(
+          {
+            code: "CURRENT_PHONE_PROOF_REQUIRED",
+            message:
+              "To change your phone number, first confirm the code sent to your current number, then try again.",
+          },
+          400,
+        ),
+      ),
+      firebaseIdToken: "firebase-phone-id-token",
+    }).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(PhoneLinkError);
+    expect(error).toMatchObject({
+      code: "CURRENT_PHONE_PROOF_REQUIRED",
+      status: 400,
+    });
+  });
+
+  it("trades a fresh code to the current number for a proof", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      response({
+        expires_at: "2026-10-20T10:10:00.000Z",
+        purpose: "phone_change",
+        reauth_proof: "proof-from-server",
+      }),
+    );
+
+    await expect(
+      proveCurrentPhone({
+        apiUrl: "https://api-staging.gogocash.co/",
+        backendAccessToken: "stored-backend-jwt",
+        fetchImpl,
+        firebaseIdToken: "current-phone-id-token",
+      }),
+    ).resolves.toEqual({
+      expiresAt: "2026-10-20T10:10:00.000Z",
+      reauthProof: "proof-from-server",
+    });
+
+    const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("https://api-staging.gogocash.co/auth/reauth/phone");
+    expect(url).not.toContain("current-phone-id-token");
+    expect(init.headers).toMatchObject({
+      Authorization: "Bearer stored-backend-jwt",
+    });
+    expect(JSON.parse(String(init.body))).toEqual({
+      idToken: "current-phone-id-token",
+    });
+  });
+
+  it.each([
+    [400, "CURRENT_PHONE_MISMATCH", "CURRENT_PHONE_MISMATCH"],
+    [400, "NO_CURRENT_PHONE", "CURRENT_PHONE_MISMATCH"],
+    [400, "FRESH_PHONE_CODE_REQUIRED", "PHONE_VERIFICATION_REQUIRED"],
+    [401, "SESSION_REVOKED", "SESSION_REAUTH_REQUIRED"],
+    [429, "RATE_LIMITED", "AUTH_SERVICE_UNAVAILABLE"],
+  ])(
+    "maps a %s %s refusal of the current-number proof to %s",
+    async (status, code, expected) => {
+      const error = await proveCurrentPhone({
+        apiUrl: "https://api-staging.gogocash.co",
+        backendAccessToken: "stored-backend-jwt",
+        fetchImpl: vi
+          .fn()
+          .mockResolvedValue(response({ code, message: "details" }, status)),
+        firebaseIdToken: "current-phone-id-token",
+      }).catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(PhoneLinkError);
+      expect(error).toMatchObject({ code: expected, status });
+    },
+  );
+
+  it("refuses a success without a proof, and needs a session before the network", async () => {
+    const missing = await proveCurrentPhone({
+      apiUrl: "https://api-staging.gogocash.co",
+      backendAccessToken: "stored-backend-jwt",
+      fetchImpl: vi.fn().mockResolvedValue(response({})),
+      firebaseIdToken: "current-phone-id-token",
+    }).catch((caught: unknown) => caught);
+    expect(missing).toMatchObject({ code: "AUTH_SERVICE_UNAVAILABLE" });
+
+    const fetchImpl = vi.fn();
+    const noSession = await proveCurrentPhone({
+      apiUrl: "https://api-staging.gogocash.co",
+      backendAccessToken: " ",
+      fetchImpl,
+      firebaseIdToken: "current-phone-id-token",
+    }).catch((caught: unknown) => caught);
+    expect(noSession).toMatchObject({ code: "SESSION_REAUTH_REQUIRED" });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
 });

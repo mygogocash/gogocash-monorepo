@@ -374,7 +374,8 @@ Important endpoints:
 - `POST /auth/register`
 - `POST /auth/log-in/telegram`
 - `GET /auth/check-account-telegram/:id`
-- `POST /auth/firebase` (phone verification/update)
+- `POST /auth/firebase` (phone verification/update; replacing a verified phone needs `reauth_proof`)
+- `POST /auth/reauth/phone` (#3665: a fresh code to the current phone earns a single-use, 10-minute `reauth_proof`; only its SHA-256 is stored in `reauth_proofs`)
 - `POST /auth/log-in/ai`
 
 Core behavior:

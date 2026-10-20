@@ -63,11 +63,17 @@ const TAP_TARGET_HIT_SLOP = {
 
 type PhoneMode = "otp" | "phone";
 
-type OtpFlowErrorKind = "conflict" | "link" | "otp" | "session" | "system";
+type OtpFlowErrorKind =
+  "conflict" | "currentPhone" | "link" | "otp" | "session" | "system";
 
 const OTP_FLOW_ERROR_COPY: Record<OtpFlowErrorKind, string> = {
   conflict:
     "This phone number is already linked to another account. Keep using your original sign-in method or contact support.",
+  // #3665: the server refuses a different number until the current one is
+  // proven with a code. This page cannot send that code; the change-phone flow
+  // on Personal Information will.
+  currentPhone:
+    "This account already has a phone number. To change it, we must first send a code to your current number. Contact support if you no longer have that number.",
   link: "We couldn't link this phone to your account. Keep using your original sign-in method and try again, or contact support.",
   otp: "That code is invalid or expired. Check the code or request a new one.",
   session:
@@ -396,6 +402,8 @@ function PhoneOtpScreen() {
           setErrorKind("session");
         } else if (error.code === "PHONE_ALREADY_LINKED") {
           setErrorKind("conflict");
+        } else if (error.code === "CURRENT_PHONE_PROOF_REQUIRED") {
+          setErrorKind("currentPhone");
         } else if (error.code === "PHONE_LINK_FAILED") {
           setErrorKind("link");
         } else {

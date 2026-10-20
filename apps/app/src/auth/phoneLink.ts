@@ -1,5 +1,7 @@
 export type PhoneLinkErrorCode =
   | "AUTH_SERVICE_UNAVAILABLE"
+  | "CURRENT_PHONE_MISMATCH"
+  | "CURRENT_PHONE_PROOF_REQUIRED"
   | "PHONE_ALREADY_LINKED"
   | "PHONE_LINK_FAILED"
   | "PHONE_VERIFICATION_REQUIRED"
@@ -7,6 +9,10 @@ export type PhoneLinkErrorCode =
 
 const PHONE_LINK_ERROR_MESSAGES: Record<PhoneLinkErrorCode, string> = {
   AUTH_SERVICE_UNAVAILABLE: "Phone verification service is unavailable.",
+  CURRENT_PHONE_MISMATCH:
+    "The code was not for the phone number on this account.",
+  CURRENT_PHONE_PROOF_REQUIRED:
+    "Changing the phone number needs a code to the current number first.",
   PHONE_ALREADY_LINKED: "This phone number cannot be linked to this account.",
   PHONE_LINK_FAILED: "The verified phone number could not be linked.",
   PHONE_VERIFICATION_REQUIRED: "A fresh phone verification code is required.",
@@ -30,6 +36,12 @@ type LinkVerifiedPhoneArgs = {
   apiUrl: string;
   backendAccessToken: string;
   firebaseIdToken: string;
+  /**
+   * #3665 — the proof from proveCurrentPhone. The server needs it only when
+   * the account already has a verified phone and this token is for a
+   * different number; adding a first phone sends none.
+   */
+  reauthProof?: string;
   fetchImpl?: typeof fetch;
 };
 
@@ -57,6 +69,12 @@ export function isProfilePhoneLinkSupported(platform: string): boolean {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function getResponseCode(payload: unknown): string {
+  return isRecord(payload) && typeof payload.code === "string"
+    ? payload.code
+    : "";
 }
 
 function getResponseMessage(payload: unknown): string {
@@ -107,6 +125,7 @@ export async function linkVerifiedPhone({
   apiUrl,
   backendAccessToken,
   firebaseIdToken,
+  reauthProof,
   fetchImpl = fetch,
 }: LinkVerifiedPhoneArgs): Promise<LinkVerifiedPhoneResult> {
   const storedToken = backendAccessToken.trim();
@@ -124,9 +143,15 @@ export async function linkVerifiedPhone({
     throw new PhoneLinkError("AUTH_SERVICE_UNAVAILABLE");
   }
 
+  const proof = reauthProof?.trim();
+
   try {
     const response = await fetchImpl(`${normalizedApiUrl}/auth/firebase`, {
-      body: JSON.stringify({ idToken: phoneCredential }),
+      body: JSON.stringify(
+        proof
+          ? { idToken: phoneCredential, reauth_proof: proof }
+          : { idToken: phoneCredential },
+      ),
       headers: {
         Accept: "application/json",
         Authorization: `Bearer ${storedToken}`,
@@ -137,6 +162,12 @@ export async function linkVerifiedPhone({
     const payload = await response.json().catch(() => null);
 
     if (!response.ok) {
+      if (getResponseCode(payload) === "CURRENT_PHONE_PROOF_REQUIRED") {
+        throw new PhoneLinkError(
+          "CURRENT_PHONE_PROOF_REQUIRED",
+          response.status,
+        );
+      }
       if (isAlreadyLinkedResponse(response.status, payload)) {
         throw new PhoneLinkError("PHONE_ALREADY_LINKED", response.status);
       }
@@ -160,6 +191,101 @@ export async function linkVerifiedPhone({
     const mobile =
       user && typeof user.mobile === "string" ? user.mobile : undefined;
     return mobile ? { mobile } : {};
+  } catch (error) {
+    if (error instanceof PhoneLinkError) {
+      throw error;
+    }
+    throw new PhoneLinkError("AUTH_SERVICE_UNAVAILABLE");
+  }
+}
+
+type ProveCurrentPhoneArgs = {
+  apiUrl: string;
+  backendAccessToken: string;
+  /** Firebase ID token from a code sent moments ago to the CURRENT number. */
+  firebaseIdToken: string;
+  fetchImpl?: typeof fetch;
+};
+
+export type ProveCurrentPhoneResult = {
+  reauthProof: string;
+  expiresAt?: string;
+};
+
+/**
+ * #3665 step 1 of changing a phone number: trade a fresh code to the current
+ * number for a short-lived, single-use proof, which linkVerifiedPhone then
+ * passes as `reauthProof`. Keep the proof in memory only; never store or log
+ * it, and never put it in a URL.
+ */
+export async function proveCurrentPhone({
+  apiUrl,
+  backendAccessToken,
+  firebaseIdToken,
+  fetchImpl = fetch,
+}: ProveCurrentPhoneArgs): Promise<ProveCurrentPhoneResult> {
+  const storedToken = backendAccessToken.trim();
+  if (!storedToken) {
+    throw new PhoneLinkError("SESSION_REAUTH_REQUIRED");
+  }
+
+  const phoneCredential = firebaseIdToken.trim();
+  if (!phoneCredential) {
+    throw new PhoneLinkError("PHONE_VERIFICATION_REQUIRED");
+  }
+
+  const normalizedApiUrl = apiUrl.trim().replace(/\/+$/, "");
+  if (!normalizedApiUrl) {
+    throw new PhoneLinkError("AUTH_SERVICE_UNAVAILABLE");
+  }
+
+  try {
+    const response = await fetchImpl(`${normalizedApiUrl}/auth/reauth/phone`, {
+      body: JSON.stringify({ idToken: phoneCredential }),
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${storedToken}`,
+        "Content-Type": "application/json",
+      },
+      method: "POST",
+    });
+    const payload = await response.json().catch(() => null);
+
+    if (!response.ok) {
+      const code = getResponseCode(payload);
+      if (code === "CURRENT_PHONE_MISMATCH" || code === "NO_CURRENT_PHONE") {
+        throw new PhoneLinkError("CURRENT_PHONE_MISMATCH", response.status);
+      }
+      if (
+        code === "FRESH_PHONE_CODE_REQUIRED" ||
+        isPhoneVerificationResponse(response.status, payload)
+      ) {
+        throw new PhoneLinkError(
+          "PHONE_VERIFICATION_REQUIRED",
+          response.status,
+        );
+      }
+      if (response.status === 401 || response.status === 403) {
+        throw new PhoneLinkError("SESSION_REAUTH_REQUIRED", response.status);
+      }
+      if (response.status === 429 || response.status >= 500) {
+        throw new PhoneLinkError("AUTH_SERVICE_UNAVAILABLE", response.status);
+      }
+      throw new PhoneLinkError("PHONE_LINK_FAILED", response.status);
+    }
+
+    const reauthProof =
+      isRecord(payload) && typeof payload.reauth_proof === "string"
+        ? payload.reauth_proof.trim()
+        : "";
+    if (!reauthProof) {
+      throw new PhoneLinkError("AUTH_SERVICE_UNAVAILABLE", response.status);
+    }
+    const expiresAt =
+      isRecord(payload) && typeof payload.expires_at === "string"
+        ? payload.expires_at
+        : undefined;
+    return expiresAt ? { expiresAt, reauthProof } : { reauthProof };
   } catch (error) {
     if (error instanceof PhoneLinkError) {
       throw error;
