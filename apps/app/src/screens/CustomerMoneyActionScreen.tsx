@@ -28,6 +28,7 @@ import { AccountPageShell } from "@mobile/components/AccountPageShell";
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { ShortcutCardGroup } from "@mobile/components/ShortcutCardGroup";
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { CustomerSectionTabs } from "@mobile/components/CustomerSectionTabs";
 import {
   resolvePayoutMethodTabs,
   type PayoutMethodTab,
@@ -2566,110 +2567,50 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
             </Text>
           ) : null}
 
-          {/* Form tabs */}
-          <View style={styles.tabStrip}>
-            {showBankPayoutTab ? (
-              <Pressable
-                // The payout TYPE is fixed at creation — the save path has never supported
-                // turning a bank method into a PromptPay one. Shown but inert while editing,
-                // so the member can still read which type this method is.
-                disabled={isEditingMethod}
-                onPress={() => {
-                  setCreateTab("bank");
-                  setFocusedField(null);
-                }}
-                style={[
-                  styles.tabPill,
-                  createTab === "bank" && styles.tabPillActive,
-                  isEditingMethod && createTab !== "bank"
-                    ? styles.tabPillLocked
-                    : null,
-                ]}
-              >
-                <BankIcon
-                  color={
-                    createTab === "bank" ? colors.primaryDark : colors.muted
-                  }
-                  size={16}
-                />
-                <Text
-                  style={[
-                    styles.tabText,
-                    createTab === "bank" && styles.tabTextActive,
-                  ]}
-                >
-                  {tc("Bank")}
-                </Text>
-              </Pressable>
-            ) : null}
-            {showPromptPayPayoutTab ? (
-              <Pressable
-                // The payout TYPE is fixed at creation — the save path has never supported
-                // turning a bank method into a PromptPay one. Shown but inert while editing,
-                // so the member can still read which type this method is.
-                disabled={isEditingMethod}
-                onPress={() => {
-                  setCreateTab("promptpay");
-                  setFocusedField(null);
-                }}
-                style={[
-                  styles.tabPill,
-                  createTab === "promptpay" && styles.tabPillActive,
-                  isEditingMethod && createTab !== "promptpay"
-                    ? styles.tabPillLocked
-                    : null,
-                ]}
-              >
-                <PhoneIcon
-                  color={
-                    createTab === "promptpay"
-                      ? colors.primaryDark
-                      : colors.muted
-                  }
-                  size={16}
-                />
-                <Text
-                  style={[
-                    styles.tabText,
-                    createTab === "promptpay" && styles.tabTextActive,
-                  ]}
-                >
-                  PromptPay
-                </Text>
-              </Pressable>
-            ) : null}
-            {showCryptoPayoutTab ? (
-              <Pressable
-                disabled={isEditingMethod}
-                onPress={() => {
-                  setCreateTab("crypto");
-                  setFocusedField(null);
-                }}
-                style={[
-                  styles.tabPill,
-                  createTab === "crypto" && styles.tabPillActive,
-                  isEditingMethod && createTab !== "crypto"
-                    ? styles.tabPillLocked
-                    : null,
-                ]}
-              >
-                <CryptoIcon
-                  color={
-                    createTab === "crypto" ? colors.primaryDark : colors.muted
-                  }
-                  size={16}
-                />
-                <Text
-                  style={[
-                    styles.tabText,
-                    createTab === "crypto" && styles.tabTextActive,
-                  ]}
-                >
-                  {tc("Crypto")}
-                </Text>
-              </Pressable>
-            ) : null}
-          </View>
+          {/* Form tabs — the locked section-tab strip (#2758), not a local copy. The
+              set is market-driven (#1906). The payout TYPE is fixed at creation — the save
+              path has never supported turning a bank method into a PromptPay one — so while
+              editing the other types are shown but inert, and the member can still read
+              which type this method is. */}
+          <CustomerSectionTabs
+            items={[
+              ...(showBankPayoutTab
+                ? [
+                    {
+                      id: "bank" as const,
+                      icon: BankIcon,
+                      label: tc("Bank"),
+                      disabled: isEditingMethod,
+                    },
+                  ]
+                : []),
+              ...(showPromptPayPayoutTab
+                ? [
+                    {
+                      id: "promptpay" as const,
+                      icon: PhoneIcon,
+                      label: "PromptPay",
+                      disabled: isEditingMethod,
+                    },
+                  ]
+                : []),
+              ...(showCryptoPayoutTab
+                ? [
+                    {
+                      id: "crypto" as const,
+                      icon: CryptoIcon,
+                      label: tc("Crypto"),
+                      disabled: isEditingMethod,
+                    },
+                  ]
+                : []),
+            ]}
+            onValueChange={(tab) => {
+              setCreateTab(tab);
+              setFocusedField(null);
+            }}
+            value={createTab}
+          />
 
           {/* Notifications */}
           {errors.length > 0 ? (
@@ -3370,17 +3311,6 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
       fontSize: 13,
       fontWeight: "800",
     },
-    tabStrip: {
-      backgroundColor: pickThemed(colors, "#EBF3FA", colors.card),
-      borderRadius: radii.lg,
-      flexDirection: "row",
-      gap: 4,
-      padding: 4,
-    },
-    /** Editing: the type is settled, so the paths not taken read as unavailable. */
-    tabPillLocked: {
-      opacity: 0.4,
-    },
     /**
      * Commit row mirroring ProfileInfoPanel's `editActionsRow` / `cancelBtn` /
      * `saveBtnActive` (32pt pills, chip radius, right-aligned, 0.45 when disabled).
@@ -3428,28 +3358,6 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
       fontFamily: typography.family,
       fontSize: 13,
       fontWeight: "600",
-    },
-    tabPill: {
-      alignItems: "center",
-      borderRadius: radii.md,
-      flex: 1,
-      flexDirection: "row",
-      gap: 6,
-      height: 44,
-      justifyContent: "center",
-    },
-    tabPillActive: {
-      backgroundColor: colors.card,
-      boxShadow: "0 2px 8px rgba(0,0,0,0.06)",
-    },
-    tabText: {
-      color: colors.muted,
-      fontFamily: typography.family,
-      fontSize: 15,
-    },
-    tabTextActive: {
-      color: colors.primaryDark,
-      fontWeight: "700",
     },
     formCard: {
       backgroundColor: colors.card,

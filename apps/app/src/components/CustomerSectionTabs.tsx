@@ -20,6 +20,12 @@ export type CustomerSectionTabItem<TValue extends string> = {
    */
   readonly icon?: IconComponent;
   readonly label: string;
+  /**
+   * Shown but inert. Add/Edit payout method (#2758) needs it: the payout type is fixed at
+   * creation, so while editing the other types stay visible for context but cannot be
+   * chosen. A selected tab is never dimmed — it is the answer the member is reading.
+   */
+  readonly disabled?: boolean;
 };
 
 /**
@@ -61,13 +67,16 @@ export function CustomerSectionTabs<TValue extends string>({
     <View accessibilityRole="tablist" style={styles.tabStrip}>
       {items.map((item) => {
         const selected = item.id === value;
+        const disabled = item.disabled === true;
         const Glyph = item.icon;
         return (
           <MotionPressable
             accessibilityLabel={item.label}
             accessibilityRole="tab"
-            accessibilityState={{ selected }}
+            accessibilityState={{ disabled, selected }}
+            aria-disabled={disabled || undefined}
             aria-selected={selected}
+            disabled={disabled}
             hoverLift={false}
             key={item.id}
             onBlur={() =>
@@ -75,6 +84,7 @@ export function CustomerSectionTabs<TValue extends string>({
             }
             onFocus={() => setFocusedTab(item.id)}
             onPress={() => {
+              if (disabled) return;
               // Selection redistributes tab widths (the selected tab keeps its
               // full label) and usually swaps the panel below — one layout pass.
               if (!selected) configureStageChange(reducedMotion);
@@ -89,6 +99,7 @@ export function CustomerSectionTabs<TValue extends string>({
               selected ? styles.tabSegmentKeepsLabel : styles.tabSegmentAbsorbs,
               selected ? styles.tabButtonActive : null,
               focusedTab === item.id ? styles.tabButtonFocused : null,
+              disabled && !selected ? styles.tabButtonLocked : null,
             ]}
           >
             {Glyph ? (
@@ -165,6 +176,10 @@ export function createCustomerSectionTabsStyles(colors: ThemeColors) {
     },
     tabButtonFocused: {
       borderColor: colors.primary,
+    },
+    /** A disabled, unselected segment reads as unavailable rather than vanishing. */
+    tabButtonLocked: {
+      opacity: 0.4,
     },
     tabText: {
       color: colors.muted,
