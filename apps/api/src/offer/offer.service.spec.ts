@@ -802,6 +802,16 @@ describe('OfferService', () => {
       expect(result.totalPages).toBe(3); // ceil(25/10)
       expect(result.data).toHaveLength(2);
     });
+
+    // #2841 — without a sort, each page was an arbitrary slice of natural
+    // order, so paging could skip or repeat offers and All Brands lost shops.
+    it('findAll > given a public call > then it sorts by _id so pages are stable', async () => {
+      await service.findAll(1, 80, '', '', 'TH');
+
+      expect(offerModel.find.mock.results[0].value.sort).toHaveBeenCalledWith({
+        _id: 1,
+      });
+    });
   });
 
   describe('getFavoriteOfferByUser', () => {
