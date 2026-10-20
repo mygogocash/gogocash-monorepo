@@ -318,6 +318,11 @@ Each reads only `true` (trimmed, any case) as on; unset or anything else is off.
   owed bonuses without spending a retry attempt; it does not forfeit them. Switching it
   back on pays the deferred backlog through the nightly sweep (at most 200 per pass).
   Both services also run the start-line check at boot, so keep the value identical on both.
+- `REFERRAL_V2_ENABLED` — the referral quest-point rules approved on 2026-09-29 (#2586).
+  Only the literal `true` enables them. The first boot or nightly pass that sees it on
+  draws `referral_v2_started_at`; friends who joined before it stay on the old rules.
+  Set it on `gogocash-api` and `gogocash-worker` together (the outbox consumer and the
+  customer `GET /point/quest-progress` both read it). Off restores today's behaviour.
 
 Verify with the boot line on each service: `referral_bonus=on|off`,
 `referral_view_tracking=on|off`, `referral_reconcile=off|dry|apply` and

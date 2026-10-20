@@ -114,6 +114,15 @@ export class ReferralProgramme {
   inviter_bonus_started_at?: Date;
 
   /**
+   * #2586 — when the approved referral rules (`REFERRAL_V2_ENABLED`) were
+   * first seen switched on. Friends who joined before it stay on the old
+   * rules. System-stamped, written once, never moved, and not operator-edited,
+   * for the same reasons as `inviter_bonus_started_at` above.
+   */
+  @Prop({ type: Date, required: false })
+  referral_v2_started_at?: Date;
+
+  /**
    * A special bonus earning period. Both ends inclusive, both required for the
    * period to mean anything — half a period is no period.
    *

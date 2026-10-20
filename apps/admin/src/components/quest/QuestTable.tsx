@@ -144,6 +144,7 @@ import {
 import { QuestTaskBrandSelect } from "./QuestTaskBrandSelect";
 import { QuestTaskPartnerActionFields } from "./QuestTaskPartnerActionFields";
 import { QuestTaskTypeSelect } from "./QuestTaskTypeSelect";
+import { QuestReferralEarningsPanel } from "./QuestReferralEarningsPanel";
 import { QuestTaskWordingFields } from "./QuestTaskWordingFields";
 import QuestStepRail from "./QuestStepRail";
 import { isQuestStepperEnabled } from "./questStepperFlag";
@@ -408,6 +409,25 @@ export function makeTaskConfigDraft(
       quest?.reward_caps?.max_referrals_per_user == null
         ? ""
         : String(quest.reward_caps.max_referrals_per_user),
+  };
+}
+
+/**
+ * #2586 rule 6 — the per-inviter referral cap is 10 friends per quest unless
+ * an operator types another number. Applied when a task becomes a friend
+ * referral and the cap is still empty; a typed value is never replaced.
+ */
+export const DEFAULT_MAX_REFERRALS_PER_USER = 10;
+
+export function withDefaultReferralCap(
+  draft: TaskConfigDraft,
+  taskType: QuestTaskType,
+): TaskConfigDraft {
+  if (taskType !== "friend_referral") return draft;
+  if (draft.maxReferralsPerUser.trim() !== "") return draft;
+  return {
+    ...draft,
+    maxReferralsPerUser: String(DEFAULT_MAX_REFERRALS_PER_USER),
   };
 }
 
@@ -1768,6 +1788,11 @@ export default function QuestTable({
         i === index ? switchQuestTaskType(task, taskType) : task,
       ),
     );
+    if (canEditQuestEligibility) {
+      setTaskConfigDraft((current) =>
+        withDefaultReferralCap(current, taskType),
+      );
+    }
   };
 
   const updateTaskOffer = (index: number, offer: Offer) => {
@@ -3647,6 +3672,16 @@ export default function QuestTable({
                   />
                 </div>
               </div>
+
+              {/*
+                #2586 — the referral rules this quest runs and who earned what.
+                Renders nothing unless the API reports REFERRAL_V2_ENABLED on.
+              */}
+              {!creatingNew && selectedQuest?._id && hasEnabledReferralTask ? (
+                <div className="mb-4">
+                  <QuestReferralEarningsPanel questId={selectedQuest._id} />
+                </div>
+              ) : null}
 
               {/* Belongs to the audience frame above, not to any one task. */}
               {taskConfigError ? (

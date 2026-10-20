@@ -602,3 +602,146 @@ describe('ReferralProgrammeService > drawing the programme start line', () => {
     expect(reportedError).toHaveBeenCalled();
   });
 });
+
+describe('ReferralProgrammeService > drawing the REFERRAL_V2_ENABLED start line (#2586)', () => {
+  /*
+   * Owner decision 5: friends who joined before the approved rules were
+   * switched on stay on the old rules. The line between the two is drawn once,
+   * the first time a process sees the switch on, with the same two-write idiom
+   * as the bonus start line so two boots cannot leave two documents.
+   */
+  const originalV2 = process.env.REFERRAL_V2_ENABLED;
+  const originalBonus = process.env.REFERRAL_BONUS_ENABLED;
+  const API_BOOT = new Date('2026-10-01T03:00:00.000Z');
+  const WORKER_BOOT = new Date('2026-10-01T03:00:05.000Z');
+  let reportedError: jest.SpyInstance;
+
+  beforeEach(() => {
+    process.env.REFERRAL_V2_ENABLED = 'true';
+    delete process.env.REFERRAL_BONUS_ENABLED;
+    jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    reportedError = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    if (originalV2 === undefined) delete process.env.REFERRAL_V2_ENABLED;
+    else process.env.REFERRAL_V2_ENABLED = originalV2;
+    if (originalBonus === undefined) delete process.env.REFERRAL_BONUS_ENABLED;
+    else process.env.REFERRAL_BONUS_ENABLED = originalBonus;
+  });
+
+  it.each([undefined, 'false', 'TRUE', ' true'])(
+    'given REFERRAL_V2_ENABLED=%p > draws nothing',
+    async (raw) => {
+      if (raw === undefined) delete process.env.REFERRAL_V2_ENABLED;
+      else process.env.REFERRAL_V2_ENABLED = raw;
+      const docs: StoredDoc[] = [];
+      const prog = racingProgrammeModel(docs);
+
+      const line = await build(
+        feeRateModel(15),
+        prog,
+      ).ensureReferralV2StartLine(API_BOOT);
+
+      expect(line).toBeNull();
+      expect(prog.updateOne).not.toHaveBeenCalled();
+      expect(docs).toHaveLength(0);
+    },
+  );
+
+  it('given the switch is on > draws the line at the moment it was first seen', async () => {
+    const docs: StoredDoc[] = [];
+
+    const line = await build(
+      feeRateModel(15),
+      racingProgrammeModel(docs),
+    ).ensureReferralV2StartLine(API_BOOT);
+
+    expect(line).toEqual(API_BOOT);
+    expect(docs).toEqual([
+      { singleton_key: 'referral-programme', referral_v2_started_at: API_BOOT },
+    ]);
+  });
+
+  it('given a line already exists > never moves it', async () => {
+    const drawnAt = new Date('2026-09-30T00:00:00.000Z');
+    const docs: StoredDoc[] = [
+      { singleton_key: 'referral-programme', referral_v2_started_at: drawnAt },
+    ];
+    const prog = racingProgrammeModel(docs);
+
+    const line = await build(feeRateModel(15), prog).ensureReferralV2StartLine(
+      API_BOOT,
+    );
+
+    expect(line).toEqual(drawnAt);
+    expect(prog.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('given the bonus line exists > draws its own line without touching the bonus line', async () => {
+    const bonusLine = new Date('2026-09-22T14:27:02.000Z');
+    const docs: StoredDoc[] = [
+      {
+        singleton_key: 'referral-programme',
+        inviter_bonus_started_at: bonusLine,
+      },
+    ];
+
+    await build(
+      feeRateModel(15),
+      racingProgrammeModel(docs),
+    ).ensureReferralV2StartLine(API_BOOT);
+
+    expect(docs).toEqual([
+      {
+        singleton_key: 'referral-programme',
+        inviter_bonus_started_at: bonusLine,
+        referral_v2_started_at: API_BOOT,
+      },
+    ]);
+  });
+
+  it('given two concurrent boots on an empty collection > one document, one agreed line', async () => {
+    const docs: StoredDoc[] = [];
+    const gate = arrivalBarrier(2);
+    const api = build(feeRateModel(15), racingProgrammeModel(docs, gate));
+    const worker = build(feeRateModel(15), racingProgrammeModel(docs, gate));
+
+    const [fromApi, fromWorker] = await Promise.all([
+      api.ensureReferralV2StartLine(API_BOOT),
+      worker.ensureReferralV2StartLine(WORKER_BOOT),
+    ]);
+
+    expect(docs).toHaveLength(1);
+    expect(fromApi).toEqual(fromWorker);
+    expect(docs[0].referral_v2_started_at).toEqual(fromApi);
+  });
+
+  it('given the write fails > reports failure rather than throwing', async () => {
+    const prog = {
+      findOne: jest.fn(() => ({ lean: async () => null })),
+      updateOne: jest.fn(async () => {
+        throw new Error('no primary available');
+      }),
+    };
+
+    const line = await build(feeRateModel(15), prog).ensureReferralV2StartLine(
+      API_BOOT,
+    );
+
+    expect(line).toBeNull();
+    expect(reportedError).toHaveBeenCalled();
+  });
+
+  it('draws the line at boot', async () => {
+    const docs: StoredDoc[] = [];
+    const service = build(feeRateModel(15), racingProgrammeModel(docs));
+
+    await service.onModuleInit();
+
+    expect(docs[0]?.referral_v2_started_at).toBeInstanceOf(Date);
+  });
+});

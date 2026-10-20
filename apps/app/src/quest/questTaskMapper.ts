@@ -26,6 +26,14 @@ export type QuestTaskRow = {
    * unrecognised value: a server string must not become a rendered promise.
    */
   completionRule?: QuestTaskCompletionRule;
+  /**
+   * #2586 — `"v2"` while the server runs the referral rules the owner approved
+   * (REFERRAL_V2_ENABLED): the join half waits for the friend's verified
+   * phone. Absent otherwise, and for any other value.
+   */
+  referralRules?: "v2";
+  /** #2586 — friends that count per inviter in this quest, when stated. */
+  maxReferrals?: number;
   capReached?: boolean;
   capReason?: "max_awards_per_user" | "max_referrals_per_user";
   current: number;
@@ -54,6 +62,8 @@ type CanonicalQuestProgress = {
 
 type CanonicalQuestTask = {
   completion_rule?: unknown;
+  max_referrals_per_user?: unknown;
+  referral_rules?: unknown;
   offer?: unknown;
   points?: unknown;
   progress?: unknown;
@@ -161,6 +171,17 @@ function mapQuestTask(
       : undefined;
   const href = resolveProgressTaskHref(taskType, offerId);
   const completionRule = readCompletionRule(task.completion_rule);
+  const referralRules =
+    taskType === "friend_referral" && task.referral_rules === "v2"
+      ? ("v2" as const)
+      : undefined;
+  const maxReferrals =
+    referralRules &&
+    typeof task.max_referrals_per_user === "number" &&
+    Number.isSafeInteger(task.max_referrals_per_user) &&
+    task.max_referrals_per_user > 0
+      ? task.max_referrals_per_user
+      : undefined;
 
   return {
     ...(capReached
@@ -177,6 +198,8 @@ function mapQuestTask(
     key: `${questId}:${taskKey}`,
     ...(logoUri ? { logoUri } : {}),
     ...(completionRule ? { completionRule } : {}),
+    ...(referralRules ? { referralRules } : {}),
+    ...(maxReferrals !== undefined ? { maxReferrals } : {}),
     points: formatQuestPoints(points),
     pointsValue: points,
     progressLabel: formatProgress(

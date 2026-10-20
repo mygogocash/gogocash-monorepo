@@ -12,6 +12,7 @@ import type {
   QuestRewardSavePayload,
   QuestTaskConfigSavePayload,
   QuestTaskDeeplinkSummaryResponse,
+  QuestReferralEarningsResponse,
   QuestTaskInsightsResponse,
   ResponseQuestDate,
 } from "@/types/quest";
@@ -25,6 +26,8 @@ export const questTaskDeeplinkSummaryQueryKey = (questId: string) =>
   ["quest", questId, "task-deeplinks"] as const;
 export const questTaskInsightsQueryKey = (questId: string) =>
   ["quest", questId, "task-insights"] as const;
+export const questReferralEarningsQueryKey = (questId: string) =>
+  ["quest", questId, "referral-earnings"] as const;
 export const questLeaderboardQueryKey = (questId: string) =>
   ["quest", questId, "leaderboard"] as const;
 export const questEffectiveTasksQueryKey = (questId: string) =>
@@ -164,6 +167,16 @@ export async function publishQuestRevision(
   const { data } = await client.post<PublishQuestRevisionResponse>(
     `/point/admin-quest/${questId}/publish`,
     payload,
+  );
+  return data;
+}
+
+/** #2586 — a quest's referral rules and who earned what under them. */
+export async function fetchQuestReferralEarnings(
+  questId: string,
+): Promise<QuestReferralEarningsResponse> {
+  const { data } = await client.get<QuestReferralEarningsResponse>(
+    `/point/quest-tasks/${encodeURIComponent(questId)}/referral-earnings`,
   );
   return data;
 }

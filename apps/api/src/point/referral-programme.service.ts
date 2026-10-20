@@ -13,6 +13,7 @@ import {
   isReferralBonusEnabled,
 } from './referral-bonus';
 import { planStartLineStamp, readStoredDate } from './referral-bonus-launch';
+import { isReferralV2Enabled } from 'src/quest-task-engine/referral-v2';
 import {
   REFERRAL_COPY_FIELDS,
   resolveReferralProgrammeOverrides,
@@ -240,15 +241,7 @@ export class ReferralProgrammeService implements OnModuleInit {
        * to do but read it. Same idiom as the audit write in
        * referral-bonus-writer.ts, where E11000 means a successful replay.
        */
-      try {
-        await this.programmeModel.updateOne(
-          {},
-          { $set: { singleton_key: REFERRAL_PROGRAMME_SINGLETON_KEY } },
-          { upsert: true },
-        );
-      } catch (error) {
-        if ((error as { code?: number })?.code !== 11000) throw error;
-      }
+      await this.ensureSingletonDocument();
 
       /*
        * Then draw the line with NO upsert. An update that cannot insert cannot
@@ -283,8 +276,83 @@ export class ReferralProgrammeService implements OnModuleInit {
     }
   }
 
+  /**
+   * The one settings document, keyed, whichever process gets there first.
+   * See the two-write note in `ensureStartLine`: the filter is `{}` and a
+   * lost insert race (E11000) means the other process created it.
+   */
+  private async ensureSingletonDocument(): Promise<void> {
+    try {
+      await this.programmeModel.updateOne(
+        {},
+        { $set: { singleton_key: REFERRAL_PROGRAMME_SINGLETON_KEY } },
+        { upsert: true },
+      );
+    } catch (error) {
+      if ((error as { code?: number })?.code !== 11000) throw error;
+    }
+  }
+
+  /**
+   * #2586 — draw the REFERRAL_V2_ENABLED start line if it has never been drawn.
+   *
+   * Friends who joined before this moment stay on the old referral rules
+   * (owner decision 5); the quest engine reads the line through
+   * REFERRAL_V2_START_LINE_PROVIDER. Same rules as the bonus line above: drawn
+   * only while the switch is on, never moved once drawn, two writes so two
+   * boots cannot leave two documents, and NEVER THROWS — a line that cannot be
+   * written leaves every friend on the old rules until the next boot or
+   * nightly run, which is the behaviour with the switch off.
+   *
+   * Switching the rules off and on again keeps the original line, so a friend
+   * who joined while they were off is judged by the approved rules once they
+   * are back on.
+   */
+  async ensureReferralV2StartLine(now: Date): Promise<Date | null> {
+    try {
+      const readLine = async () =>
+        readStoredDate(
+          (
+            (await this.programmeModel.findOne().lean()) as {
+              referral_v2_started_at?: unknown;
+            } | null
+          )?.referral_v2_started_at,
+        );
+      const current = await readLine();
+      const stamp = planStartLineStamp({
+        enabled: isReferralV2Enabled(),
+        storedStartedAt: current,
+        now,
+      });
+      if (!stamp) return current;
+
+      await this.ensureSingletonDocument();
+      await this.programmeModel.updateOne(
+        { referral_v2_started_at: null },
+        { $set: { referral_v2_started_at: stamp } },
+      );
+
+      const drawn = await readLine();
+      if (drawn) {
+        this.logger.log(
+          `Referral v2 start line drawn at ${drawn.toISOString()}. ` +
+            'Only friends who join from this moment on earn under the approved rules.',
+        );
+      }
+      return drawn;
+    } catch (error) {
+      this.logger.error(
+        'Could not read or draw the referral v2 start line.',
+        error instanceof Error ? error.stack : String(error),
+      );
+      return null;
+    }
+  }
+
   async onModuleInit(): Promise<void> {
-    await this.ensureStartLine(new Date());
+    const now = new Date();
+    await this.ensureStartLine(now);
+    await this.ensureReferralV2StartLine(now);
   }
 
   /**

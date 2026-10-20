@@ -144,6 +144,51 @@ export interface QuestTaskInsightsResponse {
   totals: QuestTaskInsightsTotals;
 }
 
+/**
+ * #2586 — GET /point/quest-tasks/:questId/referral-earnings. Mirrors
+ * QuestReferralEarningsResponse in apps/api/src/quest-task-engine/
+ * quest-referral-earnings.service.ts.
+ */
+export type QuestReferralHalfState =
+  "paid" | "reversed" | "refused_cap" | "refused_no_cap" | "pending" | "none";
+
+export interface QuestReferralEarningsFriend {
+  friend_id: string;
+  friend_name: string | null;
+  joined: { state: QuestReferralHalfState; points: number };
+  purchased: { state: QuestReferralHalfState; points: number };
+}
+
+export interface QuestReferralEarningsInviter {
+  inviter_id: string;
+  inviter_name: string | null;
+  friends_counted: number;
+  points_active: number;
+  friends: QuestReferralEarningsFriend[];
+}
+
+export interface QuestReferralEarningsResponse {
+  quest_id: string;
+  has_referral_task: boolean;
+  rules: {
+    referral_v2_enabled: boolean;
+    referral_v2_started_at: string | null;
+    completion_rule: "account_created" | "first_earning_conversion" | null;
+    points: number;
+    joined_points: number;
+    purchased_points: number;
+    max_referrals_per_user: number | null;
+  };
+  totals: {
+    inviters: number;
+    friends_counted: number;
+    points_active: number;
+    friends_awaiting_phone: number | null;
+  };
+  inviters: QuestReferralEarningsInviter[];
+  truncated: boolean;
+}
+
 export type QuestEffectiveTaskCatalogSource =
   "canonical" | "legacy_compatibility" | "none";
 

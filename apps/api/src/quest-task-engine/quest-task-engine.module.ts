@@ -14,6 +14,7 @@ import {
   ReferralProgrammeSchema,
 } from 'src/point/schemas/referral-programme.schema';
 import { resolveInviterRewardSettings } from 'src/point/referral-reward-settings';
+import { readStoredDate } from 'src/point/referral-bonus-launch';
 import { Quest, QuestSchema } from 'src/point/schemas/quest.schema';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import {
@@ -50,8 +51,10 @@ import { QuestReconciliationService } from './quest-reconciliation.service';
 import { QuestRevisionFenceService } from './quest-revision-fence.service';
 import { QuestTaskProgressController } from './quest-task-progress.controller';
 import { QuestTaskProgressService } from './quest-task-progress.service';
+import { QuestReferralEarningsService } from './quest-referral-earnings.service';
 import { QuestTaskStateInspectorService } from './quest-task-state-inspector.service';
 import { QuestTaskTransactionService } from './quest-task-transaction.service';
+import { REFERRAL_V2_START_LINE_PROVIDER } from './referral-v2';
 import {
   QuestAccountTransition,
   QuestAccountTransitionSchema,
@@ -170,6 +173,7 @@ import { RevenueCatConfigurationModule } from 'src/customer-billing/revenuecat-c
       useExisting: DefaultQuestFxRateProvider,
     },
     QuestTaskProgressService,
+    QuestReferralEarningsService,
     QuestOutboxConsumerService,
     QuestReconciliationService,
     QuestTaskStateInspectorService,
@@ -199,6 +203,22 @@ import { RevenueCatConfigurationModule } from 'src/customer-billing/revenuecat-c
       inject: [getModelToken(ReferralProgramme.name)],
     },
     {
+      // #2586 — when REFERRAL_V2_ENABLED was first seen on. Drawn by
+      // ReferralProgrammeService at boot and nightly; read here so the award
+      // path can keep friends who joined earlier on the old rules. A read
+      // failure throws inside the outbox transaction, which retries the row.
+      provide: REFERRAL_V2_START_LINE_PROVIDER,
+      useFactory: (programmeModel: Model<ReferralProgramme>) => async () =>
+        readStoredDate(
+          (
+            (await programmeModel.findOne().lean()) as {
+              referral_v2_started_at?: unknown;
+            } | null
+          )?.referral_v2_started_at,
+        ),
+      inject: [getModelToken(ReferralProgramme.name)],
+    },
+    {
       provide: REFERRAL_SIGNUP_ATTACHED_ANALYTICS,
       useFactory: (analytics: AnalyticsService) =>
         buildReferralSignupAttachedHook(analytics),
@@ -211,6 +231,7 @@ import { RevenueCatConfigurationModule } from 'src/customer-billing/revenuecat-c
     AccountRegistrationService,
     QuestConversionLifecycleService,
     QuestTaskProgressService,
+    QuestReferralEarningsService,
     QuestOutboxConsumerService,
     QuestReconciliationService,
     QuestTaskStateInspectorService,

@@ -24,6 +24,12 @@ const questQueries = vi.hoisted(() => ({
   fetchQuestManagementCapabilities: vi.fn(),
   fetchQuestTaskDeeplinkSummary: vi.fn(),
   fetchQuestTaskInsights: vi.fn(),
+  // #2586 — the referral earnings panel. Switched off here, as in every
+  // environment where REFERRAL_V2_ENABLED is not set, so it renders nothing.
+  fetchQuestReferralEarnings: vi.fn(async () => ({
+    has_referral_task: true,
+    rules: { referral_v2_enabled: false },
+  })),
   publishQuestRevision: vi.fn(),
   saveQuestCampaign: vi.fn(),
   saveQuestRewards: vi.fn(),
@@ -197,6 +203,12 @@ vi.mock("@/lib/query/questQueries", () => ({
     questQueries.fetchQuestManagementCapabilities,
   fetchQuestTaskDeeplinkSummary: questQueries.fetchQuestTaskDeeplinkSummary,
   fetchQuestTaskInsights: questQueries.fetchQuestTaskInsights,
+  fetchQuestReferralEarnings: questQueries.fetchQuestReferralEarnings,
+  questReferralEarningsQueryKey: (questId: string) => [
+    "quest",
+    questId,
+    "referral-earnings",
+  ],
   questLeaderboardQueryKey: (questId: string) => [
     "quest",
     questId,
@@ -2047,8 +2059,12 @@ describe("QuestTable management tabs", () => {
       screen.getByLabelText("English title"),
       "Invite a friend who creates an account",
     );
+    // #2586 rule 6: choosing a referral task fills the cap with the default of
+    // 10 friends per inviter.
+    expect(screen.getByLabelText("Max referrals per user")).toHaveValue(10);
     // #2819: a referral task cannot save without a per-inviter cap. The form
     // says so before the request rather than surfacing the API refusal after.
+    await user.clear(screen.getByLabelText("Max referrals per user"));
     expect(
       screen.getByText(/Set Max referrals per user to 1 or more/i),
     ).toBeVisible();
