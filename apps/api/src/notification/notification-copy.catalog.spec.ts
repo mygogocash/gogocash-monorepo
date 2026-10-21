@@ -6,6 +6,7 @@ import {
 } from './notification-copy.catalog';
 import {
   NOTIFICATION_EVENT_KEYS,
+  type NotificationEventKey,
   renderNotificationEvent,
 } from './notification-event.catalog';
 
@@ -230,6 +231,160 @@ describe('notification copy catalog > says what actually happens', () => {
       expect(body).not.toMatch(/phone/i);
       expect(body).not.toContain('เบอร์โทร');
       expect(body).not.toContain('số điện thoại');
+    },
+  );
+});
+
+/**
+ * #2588 — member emails say what happened, what it means and what to do next.
+ *
+ * Pins the shape, not every word: each rewritten email must still carry the
+ * caller's values (amount, store, method, reason, quest, reference) in every
+ * locale, keep its subject short enough for an inbox preview, and end its
+ * explanation with a next step the member can act on.
+ */
+describe('notification copy catalog > what happened, what it means, what to do', () => {
+  const SUBJECT_MAX = 70;
+
+  /** The caller values each email must still print, by key. */
+  const REQUIRED_VARS: Record<string, readonly string[]> = {
+    'cashback.tracked': ['1,250.75 THB', 'Shopee', 'ref-42'],
+    'cashback.confirmed': ['1,250.75 THB', 'Shopee', 'ref-42'],
+    'withdrawal.requested': ['1,250.75 THB', 'promptpay', 'ref-42'],
+    'withdrawal.approved': ['1,250.75 THB', 'ref-42'],
+    'withdrawal.paid': ['1,250.75 THB', 'promptpay', 'ref-42'],
+    'withdrawal.rejected': ['1,250.75 THB', 'account name mismatch', 'ref-42'],
+    'quest.points_earned': ['120', 'Weekly streak', 'ref-42'],
+  };
+
+  /** The next-step phrase each locale uses, by key. */
+  const NEXT_STEP: Record<string, Record<string, string>> = {
+    'cashback.tracked': {
+      en: 'You do not need to do anything',
+      th: 'คุณไม่ต้องทำอะไรเพิ่ม',
+      vi: 'Bạn không cần làm gì thêm',
+    },
+    'cashback.confirmed': {
+      en: 'open Withdraw in the GoGoCash app',
+      th: 'เปิดเมนูถอนเงินในแอป GoGoCash',
+      vi: 'mở mục Rút tiền trong ứng dụng GoGoCash',
+    },
+    'withdrawal.requested': {
+      en: 'You do not need to do anything',
+      th: 'คุณไม่ต้องทำอะไรเพิ่ม',
+      vi: 'Bạn không cần làm gì thêm',
+    },
+    'withdrawal.approved': {
+      en: 'You do not need to do anything',
+      th: 'คุณไม่ต้องทำอะไรเพิ่ม',
+      vi: 'Bạn không cần làm gì thêm',
+    },
+    'withdrawal.paid': {
+      en: 'contact support and quote the reference below',
+      th: 'ติดต่อฝ่ายสนับสนุนพร้อมแจ้งเลขอ้างอิงด้านล่าง',
+      vi: 'liên hệ bộ phận hỗ trợ và cung cấp mã tham chiếu bên dưới',
+    },
+    'withdrawal.rejected': {
+      en: 'request the withdrawal again',
+      th: 'ส่งคำขอถอนเงินอีกครั้ง',
+      vi: 'gửi lại yêu cầu rút tiền',
+    },
+    'quest.points_earned': {
+      en: 'Open Quest in the GoGoCash app',
+      th: 'เปิดเมนู Quest ในแอป GoGoCash',
+      vi: 'Mở mục Quest trong ứng dụng GoGoCash',
+    },
+  };
+
+  const cases = USER_LOCALES.flatMap((locale) =>
+    Object.keys(REQUIRED_VARS).map((key) => [key, locale] as const),
+  );
+
+  it.each(cases)(
+    '%s in %s > keeps every caller value, a short subject and a next step',
+    (key, locale) => {
+      const rendered = renderNotificationCopy(
+        key as NotificationEventKey,
+        FULL_VARS,
+        locale,
+      );
+      const body = rendered.lines.join('\n');
+
+      expect(rendered.locale).toBe(locale);
+      expect(rendered.subject.length).toBeLessThanOrEqual(SUBJECT_MAX);
+      for (const value of REQUIRED_VARS[key]) {
+        expect(`${key}:${locale}:${body}`).toContain(value);
+      }
+      expect(body).toContain(NEXT_STEP[key][locale]);
+      // The next step comes after what happened, never as the opening line.
+      expect(rendered.lines[0]).not.toContain(NEXT_STEP[key][locale]);
+    },
+  );
+
+  it.each([...USER_LOCALES])(
+    'in %s > every money subject still names the amount',
+    (locale) => {
+      for (const key of Object.keys(REQUIRED_VARS)) {
+        if (key === 'quest.points_earned') continue;
+        const rendered = renderNotificationCopy(
+          key as NotificationEventKey,
+          FULL_VARS,
+          locale,
+        );
+        expect(`${key}:${rendered.subject}`).toContain('1,250.75 THB');
+      }
+    },
+  );
+
+  it('cashback.tracked in en > explains pending and that returns earn nothing', () => {
+    const body = renderNotificationCopy(
+      'cashback.tracked',
+      FULL_VARS,
+      'en',
+    ).lines.join('\n');
+    expect(body).toContain('cashback is now pending');
+    expect(body).toContain('the store still has to confirm your order');
+    expect(body).toContain('returned orders do not earn cashback');
+  });
+
+  it('withdrawal.rejected in en > says the balance was not reduced', () => {
+    const body = renderNotificationCopy(
+      'withdrawal.rejected',
+      FULL_VARS,
+      'en',
+    ).lines.join('\n');
+    expect(body).toContain('Your balance was not reduced');
+    expect(body).toContain('Reason: account name mismatch.');
+  });
+
+  it.each([...USER_LOCALES])(
+    'in %s > the next step never promises an email, because the same lines go out as push and LINE text',
+    (locale) => {
+      for (const key of Object.keys(REQUIRED_VARS)) {
+        const body = renderNotificationCopy(
+          key as NotificationEventKey,
+          FULL_VARS,
+          locale,
+        ).lines.join('\n');
+        expect(`${key}:${body}`).not.toMatch(/e-?mail|อีเมล/i);
+      }
+    },
+  );
+
+  it.each([...USER_LOCALES])(
+    'in %s > given no optional values > then no email prints a blank or "undefined"',
+    (locale) => {
+      for (const key of Object.keys(REQUIRED_VARS)) {
+        const rendered = renderNotificationCopy(
+          key as NotificationEventKey,
+          {},
+          locale,
+        );
+        const copy = [rendered.subject, ...rendered.lines].join('\n');
+        expect(copy).not.toContain('undefined');
+        expect(copy).not.toMatch(/: *$/m);
+        expect(rendered.subject.length).toBeLessThanOrEqual(SUBJECT_MAX);
+      }
     },
   );
 });

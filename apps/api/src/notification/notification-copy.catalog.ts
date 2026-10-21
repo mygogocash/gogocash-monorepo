@@ -101,45 +101,56 @@ const enReference = (vars: NotificationEventVars) =>
   referenceLine(vars, 'Reference');
 
 const en: NotificationLocaleCopy = {
+  // #2588 — every member email follows the same order: what happened, what it
+  // means for their money, and what (if anything) they should do next. Detail
+  // rows (method, reference) come last because they are only read when
+  // something looks wrong. Keep th and vi in step with this shape. The same
+  // lines also go out as push and LINE text, so a next step never says
+  // "email"; it says "we will let you know".
   'cashback.tracked': {
-    subject: (vars) => `We tracked ${enMoney(vars)} cashback`,
+    subject: (vars) => `We tracked ${enMoney(vars)} cashback on your purchase`,
     lines: (vars) => [
-      `Your purchase at ${vars.merchant?.trim() || 'a partner store'} was tracked.`,
-      `Pending cashback: ${enMoney(vars)}.`,
-      'It becomes withdrawable once the store confirms the order.',
+      `We tracked your purchase at ${vars.merchant?.trim() || 'a partner store'}. ${enMoney(vars)} cashback is now pending.`,
+      'Pending means the store still has to confirm your order. Once it does, the cashback moves to your withdrawable balance. Cancelled, refunded or returned orders do not earn cashback.',
+      'You do not need to do anything. We will let you know when it is confirmed.',
       ...enReference(vars),
     ],
   },
   'cashback.confirmed': {
-    subject: (vars) => `${enMoney(vars)} cashback is confirmed`,
+    subject: (vars) => `Your ${enMoney(vars)} cashback is confirmed`,
     lines: (vars) => [
-      `Good news — ${enMoney(vars)} cashback from ${vars.merchant?.trim() || 'a partner store'} is confirmed.`,
-      'It is now part of your withdrawable balance.',
+      `${vars.merchant?.trim() || 'The store'} confirmed your order, so ${enMoney(vars)} cashback is now confirmed.`,
+      'It has been added to your withdrawable balance.',
+      'To cash it out, open Withdraw in the GoGoCash app.',
       ...enReference(vars),
     ],
   },
   'withdrawal.requested': {
     subject: (vars) => `We received your ${enMoney(vars)} withdrawal request`,
     lines: (vars) => [
-      `Your withdrawal request for ${enMoney(vars)} is in the queue.`,
-      `Payout method: ${vars.method?.trim() || 'the method on your account'}.`,
-      'We will email you again when it is approved and when it is paid.',
+      `We received your request to withdraw ${enMoney(vars)}.`,
+      'Our team checks each request before sending the money.',
+      'You do not need to do anything. We will let you know when it is paid, or if there is a problem.',
+      `Payout method: ${vars.method?.trim() || 'the method on your account'}`,
       ...enReference(vars),
     ],
   },
   'withdrawal.approved': {
     subject: (vars) => `Your ${enMoney(vars)} withdrawal is approved`,
     lines: (vars) => [
-      `Your withdrawal of ${enMoney(vars)} has been approved.`,
-      'The payout is on its way — we will confirm once it has settled.',
+      `We approved your request to withdraw ${enMoney(vars)}.`,
+      'The money is now being sent to your payout account.',
+      'You do not need to do anything. We will let you know once it has been paid.',
       ...enReference(vars),
     ],
   },
   'withdrawal.paid': {
-    subject: (vars) => `${enMoney(vars)} has been paid out`,
+    subject: (vars) => `We paid out your ${enMoney(vars)} withdrawal`,
     lines: (vars) => [
-      `We have sent ${enMoney(vars)} to your payout destination.`,
-      `Method: ${vars.method?.trim() || 'the method on your account'}.`,
+      `We sent ${enMoney(vars)} to your payout account.`,
+      'Your withdrawal is complete.',
+      'If you cannot see the money, check your payout details in the GoGoCash app, then contact support and quote the reference below.',
+      `Payout method: ${vars.method?.trim() || 'the method on your account'}`,
       ...enReference(vars),
     ],
   },
@@ -147,17 +158,19 @@ const en: NotificationLocaleCopy = {
     subject: (vars) =>
       `Your ${enMoney(vars)} withdrawal could not be completed`,
     lines: (vars) => [
-      `Your withdrawal of ${enMoney(vars)} was not completed.`,
+      `We could not complete your request to withdraw ${enMoney(vars)}.`,
       `Reason: ${vars.reason?.trim() || 'the payout could not be verified'}.`,
-      'Your balance has not been reduced. You can request the withdrawal again.',
+      'Your balance was not reduced, so the money is still yours.',
+      'Check your payout details in the GoGoCash app and request the withdrawal again. If it fails again, contact support and quote the reference below.',
       ...enReference(vars),
     ],
   },
   'quest.points_earned': {
     subject: (vars) => `You earned ${vars.points?.trim() || 'new'} points`,
     lines: (vars) => [
-      `${vars.questName?.trim() || 'A quest'} is complete.`,
-      `Points added: ${vars.points?.trim() || 'see your balance'}.`,
+      `You completed ${vars.questName?.trim() || 'a quest'}.`,
+      `Points added to your balance: ${vars.points?.trim() || 'see your balance'}.`,
+      'Open Quest in the GoGoCash app to see your points and your next quest.',
       ...enReference(vars),
     ],
   },
@@ -212,61 +225,70 @@ const thReference = (vars: NotificationEventVars) =>
 
 const th: Partial<NotificationLocaleCopy> = {
   'cashback.tracked': {
-    subject: (vars) => `บันทึกเงินคืน ${thMoney(vars)} แล้ว`,
+    subject: (vars) => `เราบันทึกเงินคืน ${thMoney(vars)} จากการซื้อของคุณแล้ว`,
     lines: (vars) => [
-      `การซื้อของคุณที่ ${vars.merchant?.trim() || 'ร้านค้าพันธมิตร'} ถูกบันทึกแล้ว`,
-      `เงินคืนที่รอดำเนินการ: ${thMoney(vars)}`,
-      'เงินคืนจะถอนได้เมื่อร้านค้ายืนยันคำสั่งซื้อแล้ว',
+      `เราบันทึกการซื้อของคุณที่ ${vars.merchant?.trim() || 'ร้านค้าพันธมิตร'} แล้ว เงินคืน ${thMoney(vars)} อยู่ระหว่างรอดำเนินการ`,
+      'รอดำเนินการหมายความว่าร้านค้ายังต้องยืนยันคำสั่งซื้อของคุณ เมื่อยืนยันแล้ว เงินคืนจะเข้าสู่ยอดที่ถอนได้ของคุณ คำสั่งซื้อที่ถูกยกเลิก คืนเงิน หรือส่งคืนจะไม่ได้รับเงินคืน',
+      'คุณไม่ต้องทำอะไรเพิ่ม เราจะแจ้งให้ทราบเมื่อเงินคืนได้รับการยืนยัน',
       ...thReference(vars),
     ],
   },
   'cashback.confirmed': {
-    subject: (vars) => `ยืนยันเงินคืน ${thMoney(vars)} แล้ว`,
+    subject: (vars) => `เงินคืน ${thMoney(vars)} ของคุณได้รับการยืนยันแล้ว`,
     lines: (vars) => [
-      `ข่าวดี — เงินคืน ${thMoney(vars)} จาก ${vars.merchant?.trim() || 'ร้านค้าพันธมิตร'} ได้รับการยืนยันแล้ว`,
-      'ยอดนี้เข้าเป็นส่วนหนึ่งของยอดที่ถอนได้ของคุณแล้ว',
+      `${vars.merchant?.trim() || 'ร้านค้า'} ยืนยันคำสั่งซื้อของคุณแล้ว เงินคืน ${thMoney(vars)} จึงได้รับการยืนยัน`,
+      'ยอดนี้ถูกเพิ่มเข้ายอดที่ถอนได้ของคุณแล้ว',
+      'หากต้องการถอนเงิน เปิดเมนูถอนเงินในแอป GoGoCash',
       ...thReference(vars),
     ],
   },
   'withdrawal.requested': {
-    subject: (vars) => `ได้รับคำขอถอนเงิน ${thMoney(vars)} ของคุณแล้ว`,
+    subject: (vars) => `เราได้รับคำขอถอนเงิน ${thMoney(vars)} ของคุณแล้ว`,
     lines: (vars) => [
-      `คำขอถอนเงิน ${thMoney(vars)} ของคุณอยู่ในคิวรอดำเนินการ`,
-      `วิธีการถอนเงิน: ${vars.method?.trim() || 'วิธีที่ตั้งไว้ในบัญชีของคุณ'}`,
-      'เราจะแจ้งคุณอีกครั้งเมื่อคำขอได้รับการอนุมัติ และเมื่อโอนเงินเรียบร้อยแล้ว',
+      `เราได้รับคำขอถอนเงิน ${thMoney(vars)} ของคุณแล้ว`,
+      'ทีมงานจะตรวจสอบทุกคำขอก่อนโอนเงิน',
+      'คุณไม่ต้องทำอะไรเพิ่ม เราจะแจ้งให้คุณทราบเมื่อโอนเงินแล้ว หรือหากมีปัญหา',
+      `วิธีรับเงิน: ${vars.method?.trim() || 'วิธีที่ตั้งไว้ในบัญชีของคุณ'}`,
       ...thReference(vars),
     ],
   },
   'withdrawal.approved': {
     subject: (vars) => `อนุมัติการถอนเงิน ${thMoney(vars)} ของคุณแล้ว`,
     lines: (vars) => [
-      `การถอนเงิน ${thMoney(vars)} ของคุณได้รับการอนุมัติแล้ว`,
-      'กำลังดำเนินการโอนเงิน เราจะยืนยันอีกครั้งเมื่อเงินเข้าเรียบร้อย',
+      `เราอนุมัติคำขอถอนเงิน ${thMoney(vars)} ของคุณแล้ว`,
+      'กำลังโอนเงินไปยังบัญชีรับเงินของคุณ',
+      'คุณไม่ต้องทำอะไรเพิ่ม เราจะแจ้งให้คุณทราบเมื่อโอนเงินเรียบร้อยแล้ว',
       ...thReference(vars),
     ],
   },
   'withdrawal.paid': {
-    subject: (vars) => `โอนเงิน ${thMoney(vars)} เรียบร้อยแล้ว`,
+    subject: (vars) => `เราโอนเงินที่ถอน ${thMoney(vars)} ให้คุณแล้ว`,
     lines: (vars) => [
-      `เราได้โอนเงิน ${thMoney(vars)} ไปยังปลายทางรับเงินของคุณแล้ว`,
-      `วิธีการ: ${vars.method?.trim() || 'วิธีที่ตั้งไว้ในบัญชีของคุณ'}`,
+      `เราโอนเงิน ${thMoney(vars)} ไปยังบัญชีรับเงินของคุณแล้ว`,
+      'การถอนเงินของคุณเสร็จสมบูรณ์',
+      'หากยังไม่เห็นเงินเข้า โปรดตรวจสอบข้อมูลบัญชีรับเงินในแอป GoGoCash แล้วติดต่อฝ่ายสนับสนุนพร้อมแจ้งเลขอ้างอิงด้านล่าง',
+      `วิธีรับเงิน: ${vars.method?.trim() || 'วิธีที่ตั้งไว้ในบัญชีของคุณ'}`,
       ...thReference(vars),
     ],
   },
   'withdrawal.rejected': {
     subject: (vars) => `ไม่สามารถดำเนินการถอนเงิน ${thMoney(vars)} ของคุณได้`,
     lines: (vars) => [
-      `การถอนเงิน ${thMoney(vars)} ของคุณไม่สำเร็จ`,
+      `เราไม่สามารถดำเนินการคำขอถอนเงิน ${thMoney(vars)} ของคุณได้`,
       `เหตุผล: ${vars.reason?.trim() || 'ไม่สามารถตรวจสอบการโอนเงินได้'}`,
-      'ยอดเงินของคุณไม่ถูกหัก คุณสามารถส่งคำขอถอนเงินใหม่ได้',
+      'ยอดเงินของคุณไม่ถูกหัก เงินจำนวนนี้ยังเป็นของคุณ',
+      'โปรดตรวจสอบข้อมูลบัญชีรับเงินในแอป GoGoCash แล้วส่งคำขอถอนเงินอีกครั้ง หากยังไม่สำเร็จ โปรดติดต่อฝ่ายสนับสนุนพร้อมแจ้งเลขอ้างอิงด้านล่าง',
       ...thReference(vars),
     ],
   },
   'quest.points_earned': {
     subject: (vars) => `คุณได้รับ ${vars.points?.trim() || 'คะแนนใหม่'} คะแนน`,
     lines: (vars) => [
-      `${vars.questName?.trim() || 'ภารกิจ'} สำเร็จแล้ว`,
-      `คะแนนที่เพิ่ม: ${vars.points?.trim() || 'ดูได้ที่ยอดคะแนนของคุณ'}`,
+      vars.questName?.trim()
+        ? `คุณทำภารกิจ ${vars.questName.trim()} สำเร็จแล้ว`
+        : 'คุณทำภารกิจสำเร็จแล้ว',
+      `คะแนนที่เพิ่มเข้ายอดของคุณ: ${vars.points?.trim() || 'ดูได้ที่ยอดคะแนนของคุณ'}`,
+      'เปิดเมนู Quest ในแอป GoGoCash เพื่อดูคะแนนและภารกิจถัดไปของคุณ',
       ...thReference(vars),
     ],
   },
@@ -315,44 +337,52 @@ const viReference = (vars: NotificationEventVars) =>
 
 const vi: Partial<NotificationLocaleCopy> = {
   'cashback.tracked': {
-    subject: (vars) => `Đã ghi nhận ${viMoney(vars)} hoàn tiền`,
+    subject: (vars) =>
+      `Đã ghi nhận ${viMoney(vars)} hoàn tiền cho đơn hàng của bạn`,
     lines: (vars) => [
-      `Đơn hàng của bạn tại ${vars.merchant?.trim() || 'cửa hàng đối tác'} đã được ghi nhận.`,
-      `Hoàn tiền đang chờ xử lý: ${viMoney(vars)}.`,
-      'Khoản này sẽ rút được sau khi cửa hàng xác nhận đơn hàng.',
+      `Chúng tôi đã ghi nhận đơn hàng của bạn tại ${vars.merchant?.trim() || 'cửa hàng đối tác'}. Khoản hoàn tiền ${viMoney(vars)} đang chờ xử lý.`,
+      'Chờ xử lý nghĩa là cửa hàng vẫn cần xác nhận đơn hàng của bạn. Khi được xác nhận, khoản hoàn tiền sẽ chuyển vào số dư có thể rút của bạn. Đơn hàng bị hủy, hoàn tiền hoặc trả lại sẽ không được hoàn tiền.',
+      'Bạn không cần làm gì thêm. Chúng tôi sẽ báo cho bạn khi khoản này được xác nhận.',
       ...viReference(vars),
     ],
   },
   'cashback.confirmed': {
-    subject: (vars) => `Đã xác nhận ${viMoney(vars)} hoàn tiền`,
+    subject: (vars) =>
+      `Khoản hoàn tiền ${viMoney(vars)} của bạn đã được xác nhận`,
     lines: (vars) => [
-      `Tin vui — khoản hoàn tiền ${viMoney(vars)} từ ${vars.merchant?.trim() || 'cửa hàng đối tác'} đã được xác nhận.`,
+      `${vars.merchant?.trim() || 'Cửa hàng'} đã xác nhận đơn hàng của bạn, nên khoản hoàn tiền ${viMoney(vars)} đã được xác nhận.`,
       'Khoản này đã được cộng vào số dư có thể rút của bạn.',
+      'Để rút tiền, hãy mở mục Rút tiền trong ứng dụng GoGoCash.',
       ...viReference(vars),
     ],
   },
   'withdrawal.requested': {
     subject: (vars) => `Chúng tôi đã nhận yêu cầu rút ${viMoney(vars)} của bạn`,
     lines: (vars) => [
-      `Yêu cầu rút ${viMoney(vars)} của bạn đang trong hàng chờ xử lý.`,
-      `Phương thức rút tiền: ${vars.method?.trim() || 'phương thức đã lưu trong tài khoản của bạn'}.`,
-      'Chúng tôi sẽ thông báo lại khi yêu cầu được duyệt và khi tiền được chi trả.',
+      `Chúng tôi đã nhận yêu cầu rút ${viMoney(vars)} của bạn.`,
+      'Đội ngũ của chúng tôi kiểm tra từng yêu cầu trước khi chuyển tiền.',
+      'Bạn không cần làm gì thêm. Chúng tôi sẽ báo cho bạn khi tiền đã được chi trả hoặc nếu có vấn đề.',
+      `Phương thức nhận tiền: ${vars.method?.trim() || 'phương thức đã lưu trong tài khoản của bạn'}`,
       ...viReference(vars),
     ],
   },
   'withdrawal.approved': {
     subject: (vars) => `Yêu cầu rút ${viMoney(vars)} của bạn đã được duyệt`,
     lines: (vars) => [
-      `Yêu cầu rút ${viMoney(vars)} của bạn đã được duyệt.`,
-      'Khoản tiền đang được chuyển đi — chúng tôi sẽ xác nhận khi giao dịch hoàn tất.',
+      `Chúng tôi đã duyệt yêu cầu rút ${viMoney(vars)} của bạn.`,
+      'Tiền đang được chuyển đến tài khoản nhận tiền của bạn.',
+      'Bạn không cần làm gì thêm. Chúng tôi sẽ báo cho bạn khi tiền đã được chi trả.',
       ...viReference(vars),
     ],
   },
   'withdrawal.paid': {
-    subject: (vars) => `Đã chi trả ${viMoney(vars)}`,
+    subject: (vars) =>
+      `Chúng tôi đã chi trả khoản rút ${viMoney(vars)} của bạn`,
     lines: (vars) => [
       `Chúng tôi đã chuyển ${viMoney(vars)} đến tài khoản nhận tiền của bạn.`,
-      `Phương thức: ${vars.method?.trim() || 'phương thức đã lưu trong tài khoản của bạn'}.`,
+      'Yêu cầu rút tiền của bạn đã hoàn tất.',
+      'Nếu bạn chưa thấy tiền, hãy kiểm tra thông tin nhận tiền trong ứng dụng GoGoCash, sau đó liên hệ bộ phận hỗ trợ và cung cấp mã tham chiếu bên dưới.',
+      `Phương thức nhận tiền: ${vars.method?.trim() || 'phương thức đã lưu trong tài khoản của bạn'}`,
       ...viReference(vars),
     ],
   },
@@ -360,17 +390,19 @@ const vi: Partial<NotificationLocaleCopy> = {
     subject: (vars) =>
       `Không thể hoàn tất yêu cầu rút ${viMoney(vars)} của bạn`,
     lines: (vars) => [
-      `Yêu cầu rút ${viMoney(vars)} của bạn chưa được hoàn tất.`,
+      `Chúng tôi không thể hoàn tất yêu cầu rút ${viMoney(vars)} của bạn.`,
       `Lý do: ${vars.reason?.trim() || 'không xác minh được khoản chi trả'}.`,
-      'Số dư của bạn không bị trừ. Bạn có thể gửi lại yêu cầu rút tiền.',
+      'Số dư của bạn không bị trừ, nên số tiền này vẫn là của bạn.',
+      'Hãy kiểm tra thông tin nhận tiền trong ứng dụng GoGoCash và gửi lại yêu cầu rút tiền. Nếu vẫn không thành công, hãy liên hệ bộ phận hỗ trợ và cung cấp mã tham chiếu bên dưới.',
       ...viReference(vars),
     ],
   },
   'quest.points_earned': {
     subject: (vars) => `Bạn đã nhận ${vars.points?.trim() || 'điểm mới'} điểm`,
     lines: (vars) => [
-      `${vars.questName?.trim() || 'Một nhiệm vụ'} đã hoàn thành.`,
-      `Điểm được cộng: ${vars.points?.trim() || 'xem số dư điểm của bạn'}.`,
+      `Bạn đã hoàn thành ${vars.questName?.trim() || 'một nhiệm vụ'}.`,
+      `Điểm được cộng vào số dư: ${vars.points?.trim() || 'xem số dư điểm của bạn'}.`,
+      'Mở mục Quest trong ứng dụng GoGoCash để xem điểm và nhiệm vụ tiếp theo của bạn.',
       ...viReference(vars),
     ],
   },
