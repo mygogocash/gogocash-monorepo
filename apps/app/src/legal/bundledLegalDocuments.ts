@@ -3,7 +3,8 @@ import { currentTermsOfServiceMarkdown } from "./currentTermsOfServiceMarkdown";
 import { sha256Hex, type RuntimeLegalDocument } from "./runtimeLegalDocuments";
 
 const TERMS_EFFECTIVE_AT = "2026-08-01T17:00:00.000Z";
-const PRIVACY_32_EFFECTIVE_AT = "2026-09-04T17:00:00.000Z";
+// Bangkok midnight of the notice's own "Effective Date" line (21 October 2026).
+const PRIVACY_33_EFFECTIVE_AT = "2026-10-20T17:00:00.000Z";
 
 function bundled(
   slug: string,
@@ -29,10 +30,10 @@ export const bundledLegalDocuments = {
   "privacy-notice": bundled(
     "privacy-notice",
     "privacy_notice",
-    "3.2",
+    "3.3",
     currentPrivacyNoticeMarkdown,
     "Privacy Notice",
-    PRIVACY_32_EFFECTIVE_AT,
+    PRIVACY_33_EFFECTIVE_AT,
   ),
   "terms-of-service": bundled(
     "terms-of-service",

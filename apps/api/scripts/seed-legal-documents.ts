@@ -5,7 +5,7 @@ import { currentPrivacyNoticeMarkdown } from '../../app/src/legal/currentPrivacy
 import { currentTermsOfServiceMarkdown } from '../../app/src/legal/currentTermsOfServiceMarkdown';
 import {
   COOKIE_1_0_CONTENT_SHA256,
-  PRIVACY_3_2_CONTENT_SHA256,
+  PRIVACY_3_3_CONTENT_SHA256,
   TERMS_2_2_CONTENT_SHA256,
 } from '../src/legal-documents/legal-baseline-hashes';
 
@@ -25,7 +25,7 @@ const CONFIRMED_ENVIRONMENT = process.argv
  * them against the live revision, and a fresh database inserts them verbatim.
  */
 const AUGUST_2_2026_BANGKOK = new Date('2026-08-01T17:00:00.000Z');
-const SEPTEMBER_5_2026_BANGKOK = new Date('2026-09-04T17:00:00.000Z');
+const OCTOBER_21_2026_BANGKOK = new Date('2026-10-20T17:00:00.000Z');
 
 function canonical(value: string): string {
   return value.replace(/\r\n?/g, '\n').normalize('NFC');
@@ -56,11 +56,11 @@ const BASELINES = [
     slug: 'privacy-notice',
     type: 'privacy_notice',
     title: 'Privacy Notice / ประกาศความเป็นส่วนตัว',
-    // Must track the bundled notice (3.2 since #2441, floored live by #2497):
+    // Must track the bundled notice (3.3 since #2819; 3.2 was #2441/#2497):
     // the hash pre-check in main() refuses the whole seed when this pin drifts.
-    version: '3.2',
-    effectiveAt: SEPTEMBER_5_2026_BANGKOK,
-    expectedSha256: PRIVACY_3_2_CONTENT_SHA256,
+    version: '3.3',
+    effectiveAt: OCTOBER_21_2026_BANGKOK,
+    expectedSha256: PRIVACY_3_3_CONTENT_SHA256,
     markdown: canonical(currentPrivacyNoticeMarkdown),
     navigation: {
       profile: true,

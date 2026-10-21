@@ -32,6 +32,78 @@ const REWARDED_ADS_DISCLOSURE_TH = `### 4.7 โฆษณาแบบให้ร
 
 การประมวลผลนี้เริ่มเมื่อท่านแตะ Watch ไม่ใช่เมื่อเปิดแอปพลิเคชัน บน iOS เราจะขอความยินยอม App Tracking Transparency ในขณะนั้น หากท่านปฏิเสธการติดตาม โฆษณาแบบไม่เจาะจงบุคคลอาจยังแสดงได้ เหรียญจากโฆษณาแบบให้รางวัลไม่ใช่เงินคืนที่ถอนได้`;
 
+/*
+ * #2819 step 5 — people who open an invitation link before they have an
+ * account. Every statement below is pinned to code, not to intent:
+ *   - record shape: apps/api/src/user/schemas/referral-visit.schema.ts
+ *   - visitor code: apps/api/src/user/referral-view-id.ts (HMAC of the install's
+ *     PDPA consent id, never the id itself)
+ *   - device word: apps/api/src/user/referral-device.ts (agent read, not kept)
+ *   - steps and the 50-entry trail: apps/api/src/user/referral-visit.ts
+ *   - trail only with product_analytics consent: hasReferralTrackingConsent in
+ *     apps/api/src/user/user.service.ts
+ *   - linking at sign-in, only for visits first seen at or before the account
+ *     was created: apps/api/src/user/referral-visit-conversion.ts
+ *   - deletion with the Account: the converted-visit purge in user.service.ts
+ *   - anonymous link-open rows (90 days) and day tallies (kept):
+ *     referral-link-open.schema.ts, referral-funnel-day.schema.ts
+ *   - staff view: apps/api/src/admin/referrals/referrals.service.ts (totals for
+ *     visitors, per-member journey only after sign-up)
+ *   - visitor self-service: apps/app/src/components/InviteRecordSection.tsx
+ * Change the text when any of those change.
+ */
+const INVITE_VISITOR_DISCLOSURE_EN = `### 4.8 Opening an invitation link without an account
+
+This section applies when you open a GoGoCash invitation link that a member has shared with you and you do not have a GoGoCash account. If you already have an account when you open the link, the same record is made, but it is never linked to your account.
+
+We keep one record for each invitation you open. It contains:
+
+- The invitation code in the link, or for older links the inviter's account ID, which identifies the member who invited you, and the type of link (standard, older format, or LINE)
+- A pseudonymous visitor code. Our server derives it, using a one-way function, from an ID that the GoGoCash website or app creates and stores on your device to record your privacy choices. That ID itself is not stored in this record
+- Your device type, as one word from a fixed list (for example iPhone, Samsung, Android, or Windows). We use your browser's or app's user-agent only to choose that word and do not keep it
+- The steps you reached: opening the link, the link matching a member whose profile we could show you, being shown the cookie banner, declining or accepting it, and starting sign-up
+- Whether you allowed product analytics
+- When we first and last recorded activity on the invitation
+- Only if you allowed product analytics (Section 9): the time of each step, up to the latest 50
+
+The record does not contain your name, email address, telephone number, IP address, or full browser details.
+
+**Why we keep it.** To credit the member who invited you if you sign up, including when the invitation is lost between opening the link and signing up; to check referral claims and prevent referral abuse, such as an existing member being credited as someone's new referral; and to find where invitations stop working. The legal bases are in row 16 of Section 6.
+
+**Who can see it.** For people who have not signed up, our admin tools show authorised staff only totals: how many people reached each step, by device type, and how many times each invitation code was opened. They do not show any individual visitor. The member who invited you does not see this record. We store it in our own database, hosted by Railway (Sections 10.1 and 11), and do not share it with analytics, advertising, or other third parties. If you allowed product analytics, the app separately sends PostHog (Section 10.1) an event saying that an invitation link was opened and its type of link, without the invitation code or the visitor code.
+
+**If you sign up.** If you then create a GoGoCash account on the same device and browser, the records of visits made before your account was created are linked to your account when you sign in. They become part of your referral relationship (Section 4.2), and we add later referral steps to them: phone number verification, first Cashback activation, and first approved Cashback. From then on, our staff who handle referrals can see these steps on your member record, and the records are deleted when your Account is deleted, as described in row 1 of Section 6.
+
+**How long we keep it.** If you do not sign up, the record is deleted automatically 90 days after your last activity on the invitation; opening the link again or reaching a further step restarts the 90 days. Separately, we keep a record of each opening of an invitation link (the invitation code, the type of link, and whether the code matched a member), which contains nothing that identifies you and is deleted after 90 days, and daily counts of how many people reached each step, by device type and by whether they allowed product analytics. These counts contain no identifier and are kept after your record is deleted.
+
+**Your choices.** You can see whether we hold a record for your device, and delete it at once, under "Your invite visit" in the [Privacy center](https://gogocash.co/privacy-center); you do not need an account. You may also exercise your rights under Section 13, including by email to **dpo@gogocash.co**. Declining product analytics does not stop the record above; it means we do not add the time of each step.`;
+
+const INVITE_VISITOR_DISCLOSURE_TH = `### 4.8 การเปิดลิงก์คำเชิญโดยยังไม่มีบัญชี
+
+ข้อนี้ใช้บังคับเมื่อท่านเปิดลิงก์คำเชิญของ GoGoCash ที่สมาชิกแชร์ให้ท่าน ในขณะที่ท่านยังไม่มีบัญชี GoGoCash หากท่านมีบัญชีอยู่แล้วในขณะที่เปิดลิงก์ เราจะจัดทำบันทึกในลักษณะเดียวกัน แต่บันทึกนั้นจะไม่ถูกเชื่อมโยงกับบัญชีของท่าน
+
+เราเก็บบันทึกหนึ่งรายการต่อหนึ่งคำเชิญที่ท่านเปิด ซึ่งประกอบด้วย:
+
+- รหัสคำเชิญในลิงก์ หรือรหัสบัญชีของผู้เชิญสำหรับลิงก์รูปแบบเดิม ซึ่งระบุตัวสมาชิกที่เชิญท่าน และประเภทของลิงก์ (ลิงก์มาตรฐาน ลิงก์รูปแบบเดิม หรือลิงก์ผ่าน LINE)
+- รหัสผู้เยี่ยมชมแบบนามแฝง ซึ่งเซิร์ฟเวอร์ของเราสร้างขึ้นด้วยฟังก์ชันทางเดียวจากรหัสที่เว็บไซต์หรือแอปพลิเคชัน GoGoCash สร้างและจัดเก็บไว้บนอุปกรณ์ของท่านเพื่อบันทึกการเลือกด้านความเป็นส่วนตัวของท่าน โดยรหัสดังกล่าวจะไม่ถูกจัดเก็บไว้ในบันทึกนี้
+- ประเภทอุปกรณ์ของท่าน เป็นคำเดียวจากรายการที่กำหนดไว้ (เช่น iPhone, Samsung, Android หรือ Windows) เราใช้ข้อมูล user-agent ของเบราว์เซอร์หรือแอปพลิเคชันของท่านเพื่อเลือกคำดังกล่าวเท่านั้น และไม่เก็บข้อมูลนั้นไว้
+- ขั้นตอนที่ท่านไปถึง ได้แก่ การเปิดลิงก์ การที่ลิงก์ตรงกับสมาชิกซึ่งเราสามารถแสดงโปรไฟล์ให้ท่านเห็นได้ การแสดงแบนเนอร์คุกกี้ การปฏิเสธหรือยอมรับในแบนเนอร์ดังกล่าว และการเริ่มลงทะเบียน
+- ท่านอนุญาตการวิเคราะห์ผลิตภัณฑ์หรือไม่
+- เวลาที่เราบันทึกกิจกรรมบนคำเชิญนั้นครั้งแรกและครั้งล่าสุด
+- เฉพาะในกรณีที่ท่านอนุญาตการวิเคราะห์ผลิตภัณฑ์ (ข้อ 9): เวลาของแต่ละขั้นตอน สูงสุด 50 รายการล่าสุด
+
+บันทึกนี้ไม่มีชื่อ ที่อยู่อีเมล หมายเลขโทรศัพท์ หมายเลข IP หรือรายละเอียดเบราว์เซอร์แบบครบถ้วนของท่าน
+
+**เหตุผลที่เราเก็บบันทึกนี้** เพื่อให้เครดิตแก่สมาชิกที่เชิญท่านหากท่านลงทะเบียน รวมถึงกรณีที่คำเชิญสูญหายไประหว่างการเปิดลิงก์และการลงทะเบียน เพื่อตรวจสอบคำร้องเกี่ยวกับการแนะนำเพื่อนและป้องกันการใช้โปรแกรมแนะนำเพื่อนโดยมิชอบ เช่น การที่สมาชิกเดิมถูกนับเป็นเพื่อนใหม่ที่ได้รับการแนะนำ และเพื่อค้นหาจุดที่คำเชิญไม่สำเร็จ ฐานทางกฎหมายระบุไว้ในลำดับ 16 ของข้อ 6
+
+**ผู้ที่สามารถเห็นบันทึกนี้** สำหรับบุคคลที่ยังไม่ได้ลงทะเบียน เครื่องมือผู้ดูแลระบบของเราแสดงต่อเจ้าหน้าที่ที่ได้รับอนุญาตเฉพาะยอดรวม ได้แก่ จำนวนผู้ที่ไปถึงแต่ละขั้นตอนแยกตามประเภทอุปกรณ์ และจำนวนครั้งที่มีการเปิดรหัสคำเชิญแต่ละรหัส โดยไม่แสดงข้อมูลของผู้เยี่ยมชมรายบุคคล สมาชิกที่เชิญท่านไม่สามารถเห็นบันทึกนี้ได้ เราจัดเก็บบันทึกนี้ในฐานข้อมูลของเราเองซึ่งให้บริการโดย Railway (ข้อ 10.1 และข้อ 11) และไม่เปิดเผยแก่ผู้ให้บริการด้านการวิเคราะห์ ผู้ให้บริการด้านโฆษณา หรือบุคคลภายนอกอื่น หากท่านอนุญาตการวิเคราะห์ผลิตภัณฑ์ แอปพลิเคชันจะส่งเหตุการณ์แยกต่างหากไปยัง PostHog (ข้อ 10.1) ว่ามีการเปิดลิงก์คำเชิญและเป็นลิงก์ประเภทใด โดยไม่มีรหัสคำเชิญหรือรหัสผู้เยี่ยมชม
+
+**หากท่านลงทะเบียน** หากท่านสร้างบัญชี GoGoCash ในภายหลังบนอุปกรณ์และเบราว์เซอร์เดียวกัน บันทึกการเยี่ยมชมที่เกิดขึ้นก่อนการสร้างบัญชีจะถูกเชื่อมโยงกับบัญชีของท่านเมื่อท่านเข้าสู่ระบบ และกลายเป็นส่วนหนึ่งของความสัมพันธ์การแนะนำเพื่อนของท่าน (ข้อ 4.2) โดยเราจะเพิ่มขั้นตอนการแนะนำเพื่อนในภายหลังลงในบันทึกดังกล่าว ได้แก่ การยืนยันหมายเลขโทรศัพท์ การเปิดใช้งานเงินคืนครั้งแรก และเงินคืนครั้งแรกที่ได้รับอนุมัติ นับแต่นั้นเจ้าหน้าที่ที่ดูแลการแนะนำเพื่อนจะสามารถเห็นขั้นตอนเหล่านี้ในข้อมูลสมาชิกของท่าน และบันทึกดังกล่าวจะถูกลบเมื่อบัญชีของท่านถูกลบ ตามที่อธิบายไว้ในลำดับ 1 ของข้อ 6
+
+**ระยะเวลาเก็บรักษา** หากท่านไม่ได้ลงทะเบียน บันทึกจะถูกลบโดยอัตโนมัติเมื่อครบ 90 วันนับจากกิจกรรมครั้งล่าสุดของท่านบนคำเชิญ โดยการเปิดลิงก์อีกครั้งหรือการไปถึงขั้นตอนถัดไปจะเริ่มนับ 90 วันใหม่ นอกจากนี้ เราเก็บบันทึกการเปิดลิงก์คำเชิญแต่ละครั้ง (รหัสคำเชิญ ประเภทของลิงก์ และรหัสนั้นตรงกับสมาชิกหรือไม่) ซึ่งไม่มีข้อมูลที่ระบุตัวท่านและจะถูกลบเมื่อครบ 90 วัน รวมถึงยอดนับรายวันของจำนวนผู้ที่ไปถึงแต่ละขั้นตอน แยกตามประเภทอุปกรณ์และตามการอนุญาตการวิเคราะห์ผลิตภัณฑ์ ยอดนับเหล่านี้ไม่มีรหัสระบุตัวตนใด ๆ และยังคงเก็บไว้หลังจากบันทึกของท่านถูกลบแล้ว
+
+**ทางเลือกของท่าน** ท่านสามารถตรวจสอบว่าเราเก็บบันทึกสำหรับอุปกรณ์ของท่านหรือไม่ และลบบันทึกนั้นได้ทันทีในส่วน "การเข้าชมจากคำเชิญของคุณ" ใน [ศูนย์ความเป็นส่วนตัว](https://gogocash.co/privacy-center) โดยไม่ต้องมีบัญชี ท่านยังสามารถใช้สิทธิตามข้อ 13 ได้ รวมถึงทางอีเมลที่ **dpo@gogocash.co** การปฏิเสธการวิเคราะห์ผลิตภัณฑ์ไม่ได้ทำให้การเก็บบันทึกข้างต้นหยุดลง แต่เราจะไม่เพิ่มเวลาของแต่ละขั้นตอน`;
+
 const PROCESSOR_ROWS_EN = `| RevenueCat | Subscription entitlement and in-app billing verification | App User ID, store transaction identifiers, subscription status, purchase timestamp |
 | Google Analytics 4 | Server-side measurement protocol analytics | Pseudonymous client ID, page views, conversion events — consent-gated |
 | Meta / Messenger | Customer support message delivery and inbox synchronization | Customer sender ID, message body, message timestamps |
@@ -363,11 +435,94 @@ function applyPrivacyNotice32(document: string): string {
 }
 
 /**
- * Live / bundled Privacy Notice 3.2.
- * Legal Management published these bytes on production 2026-09-07
- * (SHA e49519a3…) and preview the same day. 3.1 remains pinned for
- * historical Mongo rows in legal-availability-readiness.
+ * Privacy Notice 3.3 — #2819 step 5: people who open an invitation link
+ * without an account (Section 4.8, row 16). Text only; nothing collected
+ * changes. Invitation tracking is always on since #3101, so this has to be
+ * live before that code reaches production.
  */
-export const currentPrivacyNoticeMarkdown = applyPrivacyNotice32(
-  buildCurrentPrivacyNoticeMarkdown(),
+function applyPrivacyNotice33(document: string): string {
+  document = replaceOnce(
+    document,
+    "**Effective Date:** 5 September 2026",
+    "**Effective Date:** 21 October 2026",
+  );
+  document = replaceOnce(
+    document,
+    "**Last Updated:** 5 September 2026",
+    "**Last Updated:** 21 October 2026",
+  );
+  document = replaceOnce(document, "**Version:** 3.2", "**Version:** 3.3");
+  document = replaceOnce(
+    document,
+    "**Supersedes:** Privacy Notice 3.1 (Effective 2 August 2026)",
+    "**Supersedes:** Privacy Notice 3.2 (Effective 5 September 2026)",
+  );
+  document = replaceOnce(
+    document,
+    "**วันที่มีผลบังคับใช้:** 5 กันยายน 2569",
+    "**วันที่มีผลบังคับใช้:** 21 ตุลาคม 2569",
+  );
+  document = replaceOnce(document, "**เวอร์ชัน:** 3.2", "**เวอร์ชัน:** 3.3");
+  document = replaceOnce(
+    document,
+    "**ใช้แทน:** ประกาศความเป็นส่วนตัว ฉบับที่ 3.1 (มีผลบังคับใช้ 2 สิงหาคม 2569)",
+    "**ใช้แทน:** ประกาศความเป็นส่วนตัว ฉบับที่ 3.2 (มีผลบังคับใช้ 5 กันยายน 2569)",
+  );
+
+  document = replaceOnce(
+    document,
+    "- Referral relationships, where you use a referral feature\n",
+    "- Referral relationships, where you use a referral feature, including any invitation-link record linked to your Account under Section 4.8\n",
+  );
+  document = replaceOnce(
+    document,
+    "- ความสัมพันธ์การแนะนำเพื่อน ในกรณีที่ท่านใช้ฟีเจอร์แนะนำเพื่อน\n",
+    "- ความสัมพันธ์การแนะนำเพื่อน ในกรณีที่ท่านใช้ฟีเจอร์แนะนำเพื่อน รวมถึงบันทึกการเปิดลิงก์คำเชิญที่เชื่อมโยงกับบัญชีของท่านตามข้อ 4.8\n",
+  );
+
+  // After 4.7, which 3.2 inserted directly before Section 5.
+  document = insertBeforeOnce(
+    document,
+    "\n\n## 5. Sources of Personal Data",
+    `\n\n${INVITE_VISITOR_DISCLOSURE_EN}`,
+  );
+  document = insertBeforeOnce(
+    document,
+    "\n\n## 5. แหล่งที่มาของข้อมูลส่วนบุคคล",
+    `\n\n${INVITE_VISITOR_DISCLOSURE_TH}`,
+  );
+
+  document = insertBeforeOnce(
+    document,
+    "\n\n**On legitimate interest.**",
+    "\n| 16 | Record visits to invitation links by people without an account; credit inviters, check referral claims, prevent referral abuse, and find where invitations stop working | 4.8 | **Legitimate interest** — s.24(5); the time of each step only with **Consent** — s.19, the same consent as row 7 | **90 days** from the last activity on the invitation; if you sign up, kept with your referral relationship until your Account is deleted (row 1) |",
+  );
+  document = insertBeforeOnce(
+    document,
+    "\n\n**เกี่ยวกับฐานประโยชน์โดยชอบด้วยกฎหมาย**",
+    "\n| 16 | บันทึกการเปิดลิงก์คำเชิญของบุคคลที่ยังไม่มีบัญชี เพื่อให้เครดิตแก่ผู้เชิญ ตรวจสอบคำร้องเกี่ยวกับการแนะนำเพื่อน ป้องกันการใช้โปรแกรมแนะนำเพื่อนโดยมิชอบ และค้นหาจุดที่คำเชิญไม่สำเร็จ | 4.8 | **ฐานประโยชน์โดยชอบด้วยกฎหมาย** — ม.24(5); เวลาของแต่ละขั้นตอนเฉพาะเมื่อได้รับ **ความยินยอม** — ม.19 ซึ่งเป็นความยินยอมเดียวกับลำดับ 7 | **90 วัน** นับจากกิจกรรมครั้งล่าสุดบนคำเชิญ หากท่านลงทะเบียน จะเก็บไว้พร้อมความสัมพันธ์การแนะนำเพื่อนจนกว่าบัญชีของท่านจะถูกลบ (ลำดับ 1) |",
+  );
+  document = replaceOnce(
+    document,
+    "Where we rely on legitimate interest (rows 4, 8, 9, 11, 14)",
+    "Where we rely on legitimate interest (rows 4, 8, 9, 11, 14, 16)",
+  );
+  document = replaceOnce(
+    document,
+    "ในกรณีที่เราอาศัยฐานประโยชน์โดยชอบด้วยกฎหมาย (ลำดับ 4, 8, 9, 11 และ 14)",
+    "ในกรณีที่เราอาศัยฐานประโยชน์โดยชอบด้วยกฎหมาย (ลำดับ 4, 8, 9, 11, 14 และ 16)",
+  );
+
+  return document;
+}
+
+/**
+ * Bundled Privacy Notice 3.3 (#2819). Legal Management must publish exactly
+ * these bytes (PRIVACY_3_3_CONTENT_SHA256 in the API) on preview and
+ * production. 3.2 (SHA e49519a3…, published 2026-09-07) stays pinned in the
+ * API as the previous live revision; 3.1 remains pinned for historical Mongo
+ * rows in legal-availability-readiness.
+ */
+export const currentPrivacyNoticeMarkdown = applyPrivacyNotice33(
+  applyPrivacyNotice32(buildCurrentPrivacyNoticeMarkdown()),
 );

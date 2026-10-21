@@ -3,7 +3,7 @@ import { currentPrivacyNoticeMarkdown } from '../../../app/src/legal/currentPriv
 import { currentTermsOfServiceMarkdown } from '../../../app/src/legal/currentTermsOfServiceMarkdown';
 import {
   COOKIE_1_0_CONTENT_SHA256,
-  PRIVACY_3_2_CONTENT_SHA256,
+  PRIVACY_3_3_CONTENT_SHA256,
   TERMS_2_2_CONTENT_SHA256,
 } from './legal-baseline-hashes';
 import {
@@ -17,7 +17,7 @@ describe('pinned legal baseline hashes', () => {
       TERMS_2_2_CONTENT_SHA256,
     );
     expect(legalContentSha256(currentPrivacyNoticeMarkdown)).toBe(
-      PRIVACY_3_2_CONTENT_SHA256,
+      PRIVACY_3_3_CONTENT_SHA256,
     );
     expect(() =>
       assertLegalMarkdown(currentTermsOfServiceMarkdown, {
@@ -28,7 +28,7 @@ describe('pinned legal baseline hashes', () => {
     expect(() =>
       assertLegalMarkdown(currentPrivacyNoticeMarkdown, {
         type: 'privacy_notice',
-        version: '3.2',
+        version: '3.3',
       }),
     ).not.toThrow();
   });
