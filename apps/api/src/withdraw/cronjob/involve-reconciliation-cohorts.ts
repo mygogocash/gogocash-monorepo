@@ -12,8 +12,15 @@
  * older cohort only the rows that are still open locally (or that we have
  * never stored) are passed to the ingest path; final rows there are left
  * alone. In every cohort, a partner row that would move a final row back to
- * an open status is not passed on (statuses only move forward).
+ * an open status is not passed on (statuses only move forward). The rule
+ * itself lives in `movesFinalConversionStatusBackwards`, which the conversion
+ * lifecycle also applies to every partner notice (#3107).
  */
+
+import {
+  isFinalConversionStatus,
+  movesFinalConversionStatusBackwards,
+} from 'src/common/conversion-status';
 
 export const INVOLVE_FINAL_STATUS_LOOKBACK_MONTHS = 4;
 
@@ -34,16 +41,6 @@ export const INVOLVE_RECONCILIATION_BOUNDS = {
   /** Consecutive row failures that end a cohort (likely a systemic fault). */
   maxConsecutiveRowFailures: 20,
 } as const;
-
-/** Stored statuses that are final: Confirmed (approved/paid) or Rejected. */
-const FINAL_CONVERSION_STATUSES = new Set([
-  'approved',
-  'paid',
-  'rejected',
-  'reversed',
-  'cancelled',
-  'declined',
-]);
 
 const COHORT_RE = /^(\d{4})-(\d{2})$/;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -158,10 +155,6 @@ export type InvolveReReadDecision =
   /** The partner row would move a final row back to an open status. */
   | 'skip_backwards';
 
-function canonicalStatus(value: unknown): string {
-  return typeof value === 'string' ? value.trim().toLowerCase() : '';
-}
-
 /**
  * Whether one partner row from the re-read goes to the ingest path.
  *
@@ -175,9 +168,9 @@ export function decideInvolveReRead(
   partnerStatus: unknown,
   cohortInLookback: boolean,
 ): InvolveReReadDecision {
-  const stored = canonicalStatus(storedStatus);
-  if (!FINAL_CONVERSION_STATUSES.has(stored)) return 'ingest';
+  if (!isFinalConversionStatus(storedStatus)) return 'ingest';
   if (!cohortInLookback) return 'skip_final_outside_lookback';
-  const partner = canonicalStatus(partnerStatus) || 'pending';
-  return FINAL_CONVERSION_STATUSES.has(partner) ? 'ingest' : 'skip_backwards';
+  return movesFinalConversionStatusBackwards(storedStatus, partnerStatus)
+    ? 'skip_backwards'
+    : 'ingest';
 }

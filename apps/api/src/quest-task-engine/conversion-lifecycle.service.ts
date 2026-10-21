@@ -11,7 +11,10 @@ import { ClientSession, Connection, Model } from 'mongoose';
 import { amountBand } from '@gogocash/analytics-schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { hashAnalyticsId } from 'src/analytics/actor-key';
-import { foldPaidToApproved } from 'src/common/conversion-status';
+import {
+  foldPaidToApproved,
+  movesFinalConversionStatusBackwards,
+} from 'src/common/conversion-status';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { bangkokDayKey } from 'src/utils/bangkok-day';
 import {
@@ -107,7 +110,9 @@ export type ConversionLifecycleOutcome = {
     | 'duplicate'
     | 'stale'
     | 'quarantined'
-    | 'excluded_synthetic';
+    | 'excluded_synthetic'
+    /** #3107 — the notice would move a final row back to open; not written. */
+    | 'ignored_regression';
   event_type?: string;
   from_status?: string;
   to_status?: string;
@@ -124,7 +129,17 @@ export type ConversionLifecycleOutcome = {
    * committed. Other quarantine reasons leave it unset.
    */
   quarantine_reason?: typeof MERCHANT_ORDER_IDENTITY_CONFLICT_REASON;
+  /** Set only on an `ignored_regression` outcome. */
+  ignore_reason?: typeof STATUS_REGRESSION_IGNORED_REASON;
 };
+
+/**
+ * #3107 — reason on the `quest_conversion_quarantine` record of a partner
+ * notice or re-read that was not written because it would have moved a final
+ * conversion back to an open status. Recorded as already `dismissed`: there is
+ * nothing to release, the stored row stays as it was.
+ */
+const STATUS_REGRESSION_IGNORED_REASON = 'status_regression_ignored';
 
 /**
  * `ingest_mode` for analytics: 'live' is the ordinary automated path (postback
@@ -396,6 +411,21 @@ export class QuestConversionLifecycleService {
           0,
           conversion,
           'immutable_attribution_conflict',
+        );
+      }
+      // #3107 — production still writes through this path, which used to save
+      // whichever notice arrived last: a late or repeated "pending" after
+      // "approved" moved the order back and pulled the money out of Available.
+      if (
+        existing &&
+        this.refusesBackwardsMove(existing, conversion, options)
+      ) {
+        return this.recordIgnoredRegression(
+          address,
+          0,
+          existing,
+          conversion,
+          options,
         );
       }
       if (
@@ -918,6 +948,18 @@ export class QuestConversionLifecycleService {
       );
     }
     const conversionAt = storedConversionAt ?? incomingConversionAt!;
+    // #3107 — before versions and ordering: a newer or authoritative payload
+    // still may not move a final row back to open.
+    if (existing && this.refusesBackwardsMove(existing, conversion, options)) {
+      return this.recordIgnoredRegression(
+        address,
+        highWater,
+        existing,
+        conversion,
+        options,
+        session,
+      );
+    }
     const canonicalConversion = {
       ...preserveImmutableAttribution(existing, conversion),
       datetime_conversion: conversionAt,
@@ -1237,6 +1279,91 @@ export class QuestConversionLifecycleService {
       conversionStatus === 'approved' ||
       (options.adapter === 'admin' && conversionStatus === 'pending')
     );
+  }
+
+  /**
+   * #3107 — statuses only move forward: a partner notice or re-read never moves
+   * a final (approved / paid / rejected) row back to an open status, the same
+   * rule the Involve re-read applies before it calls ingest (#3098). Operator
+   * writes (admin, break-glass) are not partner notices and keep their own
+   * guards.
+   */
+  private refusesBackwardsMove(
+    existing: Record<string, unknown>,
+    conversion: Record<string, unknown>,
+    options: ConversionLifecycleOptions,
+  ): boolean {
+    if (options.adapter === 'admin' || options.adapter === 'break_glass') {
+      return false;
+    }
+    return movesFinalConversionStatusBackwards(
+      existing.conversion_status,
+      status(conversion.conversion_status),
+    );
+  }
+
+  /**
+   * Record an ignored notice without touching the conversion. Insert-only on a
+   * key of the conversion, the high-water version and the two statuses, so a
+   * partner repeating the same notice adds nothing. The record carries ids and
+   * statuses only: no member, amount or order number.
+   */
+  private async recordIgnoredRegression(
+    address: Address,
+    highWater: number,
+    existing: Record<string, unknown>,
+    incoming: Record<string, unknown>,
+    options: ConversionLifecycleOptions,
+    session?: ClientSession,
+  ): Promise<ConversionLifecycleOutcome> {
+    const fromStatus = String(existing.conversion_status ?? '')
+      .trim()
+      .toLowerCase();
+    const toStatus = status(incoming.conversion_status);
+    const adapter = options.adapter ?? 'unspecified';
+    const ambiguityKey = createHash('sha256')
+      .update(
+        `${address.source}\0${address.provider_account}\0${address.provider_conversion_id}\0${highWater}\0${fromStatus}\0${toStatus}\0${STATUS_REGRESSION_IGNORED_REASON}`,
+      )
+      .digest('hex');
+    const now = new Date();
+    await this.quarantineModel.updateOne(
+      { ambiguity_key: ambiguityKey },
+      {
+        $setOnInsert: {
+          ambiguity_key: ambiguityKey,
+          ...address,
+          reason: STATUS_REGRESSION_IGNORED_REASON,
+          observed_high_water_version: highWater,
+          payload: {
+            from_status: fromStatus,
+            to_status: toStatus,
+            adapter,
+            conversion_id: incoming.conversion_id ?? existing.conversion_id,
+          },
+          status: 'dismissed',
+          resolved_at: now,
+        },
+      },
+      { upsert: true, ...(session ? { session } : {}) },
+    );
+    this.logger.warn(
+      [
+        STATUS_REGRESSION_IGNORED_REASON,
+        `source=${address.source}`,
+        `provider_conversion_id=${address.provider_conversion_id}`,
+        `from=${fromStatus}`,
+        `to=${toStatus}`,
+        `adapter=${adapter}`,
+      ].join(' '),
+    );
+    return {
+      outcome: 'ignored_regression',
+      from_status: fromStatus,
+      to_status: toStatus,
+      high_water_version: highWater,
+      ignore_reason: STATUS_REGRESSION_IGNORED_REASON,
+    };
   }
 
   /** Resolve only a duplicate from the dedicated order-claim namespace. */

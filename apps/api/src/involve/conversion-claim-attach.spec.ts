@@ -515,6 +515,7 @@ describe('attachClaimMemberToUnattributedConversion (#3103)', () => {
     ['quarantined', 'lifecycle_quarantined'],
     ['duplicate', 'lifecycle_rejected'],
     ['stale', 'lifecycle_rejected'],
+    ['ignored_regression', 'lifecycle_rejected'],
   ])(
     'reports a lifecycle %s outcome as a refusal, with no audit',
     async (outcome, reason) => {

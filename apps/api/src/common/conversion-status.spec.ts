@@ -4,7 +4,9 @@ import {
   CANONICAL_APPROVED_CONVERSION_STATUS,
   canonicalConversionStatus,
   foldPaidToApproved,
+  isFinalConversionStatus,
   isReleasableOriginalConversionStatus,
+  movesFinalConversionStatusBackwards,
   isReleasableQuarantineReason,
   RELEASABLE_QUARANTINE_ORIGINAL_STATUSES,
   RELEASABLE_QUARANTINE_REASONS,
@@ -271,5 +273,56 @@ describe('RELEASABLE_QUARANTINE_REASONS (#1874, SEC-9)', () => {
     undefined,
   ])('refuses %p — those holds guard a different threat', (reason) => {
     expect(isReleasableQuarantineReason(reason)).toBe(false);
+  });
+});
+
+describe('#3107 statuses only move forward', () => {
+  it.each([
+    'approved',
+    'paid',
+    'rejected',
+    'reversed',
+    'cancelled',
+    'declined',
+  ])('treats stored %s as final', (stored) => {
+    expect(isFinalConversionStatus(stored)).toBe(true);
+    expect(isFinalConversionStatus(`  ${stored.toUpperCase()} `)).toBe(true);
+  });
+
+  it.each(['pending', 'processing', 'quarantined', '', null, undefined, 7])(
+    'treats stored %p as open',
+    (stored) => {
+      expect(isFinalConversionStatus(stored)).toBe(false);
+    },
+  );
+
+  it.each([
+    ['approved', 'pending'],
+    ['paid', 'pending'],
+    ['approved', 'quarantined'],
+    ['rejected', 'pending'],
+    ['reversed', 'processing'],
+    [' Approved ', 'pending'],
+    // A notice with no status is written as pending by the normalizers.
+    ['approved', undefined],
+    ['approved', ''],
+  ])('refuses %p -> %p', (stored, incoming) => {
+    expect(movesFinalConversionStatusBackwards(stored, incoming)).toBe(true);
+  });
+
+  it.each([
+    ['pending', 'approved'],
+    ['pending', 'pending'],
+    ['pending', 'rejected'],
+    ['quarantined', 'pending'],
+    [undefined, 'pending'],
+    ['approved', 'approved'],
+    ['approved', 'paid'],
+    ['paid', 'approved'],
+    // Final-to-final is not this rule's call (reversal rule still open, #3107).
+    ['approved', 'rejected'],
+    ['rejected', 'approved'],
+  ])('allows %p -> %p', (stored, incoming) => {
+    expect(movesFinalConversionStatusBackwards(stored, incoming)).toBe(false);
   });
 });

@@ -93,6 +93,9 @@ describe('postback duplicate vendor-id credit (#2066)', () => {
       ['duplicate', 'duplicate'],
       ['stale', 'stale'],
       ['excluded_synthetic', 'excluded_synthetic'],
+      // #3107 — a notice that would move a final row back to open is not
+      // written, so it must not score either.
+      ['ignored_regression', 'ignored_regression'],
     ] as const)(
       'given a %s lifecycle outcome > then it does not enqueue a quest score',
       async (_label, outcome) => {

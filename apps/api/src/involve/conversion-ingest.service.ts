@@ -2361,7 +2361,14 @@ export class ConversionIngestService {
       });
       return { released: false, reason: 'lifecycle_quarantined' };
     }
-    if (outcome.outcome === 'duplicate' || outcome.outcome === 'stale') {
+    // `ignored_regression` cannot come back for an admin write today (#3107
+    // judges partner notices only); refuse it anyway rather than report a
+    // release that never applied.
+    if (
+      outcome.outcome === 'duplicate' ||
+      outcome.outcome === 'stale' ||
+      outcome.outcome === 'ignored_regression'
+    ) {
       await this.persistReleaseRefusal(conversionId, {
         reason: 'lifecycle_rejected',
         reviewedBy,

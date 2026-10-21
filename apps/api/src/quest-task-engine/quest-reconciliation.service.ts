@@ -159,6 +159,16 @@ export class QuestReconciliationService {
         authoritative: true,
         occurred_at: row.authoritative_verified_at,
       });
+      if (outcome.outcome === 'ignored_regression') {
+        // #3107 — the verified partner state would move a final row back to
+        // open, which statuses never do. Left pending, it would be replayed
+        // every tick and hold one of the oldest-first slots for good.
+        await this.quarantineModel.updateOne(
+          { _id: row._id, status: 'pending' },
+          { $set: { status: 'dismissed', resolved_at: new Date() } },
+        );
+        continue;
+      }
       if (outcome.outcome !== 'applied' && outcome.outcome !== 'duplicate') {
         continue;
       }

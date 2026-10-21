@@ -1326,6 +1326,193 @@ describe('QuestConversionLifecycleService', () => {
   });
 
   /**
+   * #3107 — statuses only move forward. Production writes through the
+   * pre-task-v2 (legacy) path, which saved whichever notice arrived last: a
+   * late or repeated "pending" after "approved" moved the order back to
+   * Pending and pulled the money out of Available until the next re-read.
+   */
+  describe('#3107 statuses only move forward', () => {
+    function legacyService(storedStatus: string) {
+      const mocks = makeService(
+        current({
+          conversion_status: storedStatus,
+          lifecycle_transition_version: undefined,
+        }),
+      );
+      mocks.transactions.durableJournalRequired.mockResolvedValue(false);
+      return mocks;
+    }
+
+    function ignoredNoticeRecord(mocks: ReturnType<typeof makeService>) {
+      const call = mocks.quarantineModel.updateOne.mock.calls.find(
+        ([, update]) =>
+          (update as { $setOnInsert?: { reason?: string } }).$setOnInsert
+            ?.reason === 'status_regression_ignored',
+      );
+      return call as
+        | [
+            { ambiguity_key: string },
+            { $setOnInsert: Record<string, unknown> },
+            Record<string, unknown>,
+          ]
+        | undefined;
+    }
+
+    it.each([
+      ['approved', 'pending'],
+      ['paid', 'pending'],
+      ['rejected', 'pending'],
+      ['reversed', 'processing'],
+    ])(
+      'ignores a %s -> %s notice on the legacy path and records it',
+      async (storedStatus, incomingStatus) => {
+        const mocks = legacyService(storedStatus);
+
+        await expect(
+          mocks.service.ingest(
+            conversion({ conversion_status: incomingStatus, payout: 9 }),
+            { adapter: 'postback', authoritative: false },
+          ),
+        ).resolves.toMatchObject({
+          outcome: 'ignored_regression',
+          from_status: storedStatus,
+          to_status: incomingStatus,
+          ignore_reason: 'status_regression_ignored',
+        });
+        // Nothing about the conversion is rewritten: not the status, not the
+        // amount the late notice carried.
+        expect(mocks.conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+        expect(mocks.orderClaims.updateOne).not.toHaveBeenCalled();
+        const record = ignoredNoticeRecord(mocks);
+        expect(record).toBeDefined();
+        expect(record![1].$setOnInsert).toMatchObject({
+          source: 'involve',
+          provider_conversion_id: '9001',
+          reason: 'status_regression_ignored',
+          status: 'dismissed',
+          payload: {
+            from_status: storedStatus,
+            to_status: incomingStatus,
+            adapter: 'postback',
+            conversion_id: 9001,
+          },
+        });
+        expect(record![2]).toEqual({ upsert: true });
+      },
+    );
+
+    it('ignores a held (quarantined) notice over an approved row', async () => {
+      const mocks = legacyService('approved');
+
+      await expect(
+        mocks.service.ingest(
+          conversion({
+            conversion_status: 'quarantined',
+            flagged: true,
+            flag_reason: 'predates_mint',
+            raw: { original_conversion_status: 'approved' },
+          }),
+          { adapter: 'postback', authoritative: false },
+        ),
+      ).resolves.toMatchObject({
+        outcome: 'ignored_regression',
+        from_status: 'approved',
+        to_status: 'quarantined',
+      });
+      expect(mocks.conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('records a repeated ignored notice once (same key, insert-only)', async () => {
+      const first = legacyService('approved');
+      const second = legacyService('approved');
+
+      await first.service.ingest(conversion({ conversion_status: 'pending' }));
+      await second.service.ingest(conversion({ conversion_status: 'pending' }));
+
+      const a = ignoredNoticeRecord(first);
+      const b = ignoredNoticeRecord(second);
+      expect(a![0].ambiguity_key).toEqual(b![0].ambiguity_key);
+      expect(Object.keys(a![1])).toEqual(['$setOnInsert']);
+    });
+
+    it('still lets a legacy notice move Pending forward and a settled row to Rejected', async () => {
+      const forward = legacyService('pending');
+      await expect(
+        forward.service.ingest(conversion({ conversion_status: 'approved' })),
+      ).resolves.toEqual({ outcome: 'legacy_applied' });
+
+      const reversed = legacyService('approved');
+      await expect(
+        reversed.service.ingest(conversion({ conversion_status: 'rejected' })),
+      ).resolves.toEqual({ outcome: 'legacy_applied' });
+      expect(ignoredNoticeRecord(forward)).toBeUndefined();
+      expect(ignoredNoticeRecord(reversed)).toBeUndefined();
+    });
+
+    it('leaves operator writes to their own guards', async () => {
+      const mocks = legacyService('approved');
+
+      await expect(
+        mocks.service.ingest(conversion({ conversion_status: 'pending' }), {
+          adapter: 'admin',
+          authoritative: true,
+        }),
+      ).resolves.toEqual({ outcome: 'legacy_applied' });
+      expect(ignoredNoticeRecord(mocks)).toBeUndefined();
+    });
+
+    it('ignores a newer pending notice after approved on the durable path', async () => {
+      const mocks = makeService(
+        current({
+          conversion_status: 'approved',
+          lifecycle_transition_version: 2,
+        }),
+      );
+
+      await expect(
+        mocks.service.ingest(conversion({ conversion_status: 'pending' }), {
+          adapter: 'postback',
+          provider_transition_version: 3,
+        }),
+      ).resolves.toMatchObject({
+        outcome: 'ignored_regression',
+        from_status: 'approved',
+        to_status: 'pending',
+        high_water_version: 2,
+      });
+      expect(mocks.conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(mocks.transitionModel.create).not.toHaveBeenCalled();
+      expect(mocks.outboxModel.create).not.toHaveBeenCalled();
+      expect(mocks.orderClaims.updateOne).not.toHaveBeenCalled();
+      const record = ignoredNoticeRecord(mocks);
+      expect(record![1].$setOnInsert).toMatchObject({
+        observed_high_water_version: 2,
+        status: 'dismissed',
+      });
+      expect(record![2]).toEqual({ upsert: true, session: mocks.session });
+    });
+
+    it('ignores an authoritative re-read that would move a paid row back to pending', async () => {
+      const mocks = makeService(
+        current({ conversion_status: 'paid', lifecycle_transition_version: 4 }),
+      );
+
+      await expect(
+        mocks.service.ingest(conversion({ conversion_status: 'pending' }), {
+          adapter: 'authoritative_pull',
+          authoritative: true,
+        }),
+      ).resolves.toMatchObject({
+        outcome: 'ignored_regression',
+        from_status: 'paid',
+        to_status: 'pending',
+      });
+      expect(mocks.conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(mocks.outboxModel.create).not.toHaveBeenCalled();
+    });
+  });
+
+  /**
    * #3093 — 715 Shopee TH approvals and 7 Trip.com bookings stayed Pending
    * because the fence read the product name / booking type as the order
    * number. These go through `ingest` with a claim store that behaves like the

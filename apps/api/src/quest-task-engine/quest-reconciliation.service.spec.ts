@@ -171,6 +171,51 @@ describe('QuestReconciliationService', () => {
       expect.anything(),
     );
   });
+
+  it('dismisses a verified payload that would move a final row back to open (#3107)', async () => {
+    const row = {
+      _id: new Types.ObjectId(),
+      payload: { conversion_status: 'pending' },
+      authoritative_payload: {
+        conversion_id: 99,
+        conversion_status: 'pending',
+      },
+      authoritative_verified_at: new Date('2026-07-17T04:00:00.000Z'),
+    };
+    const quarantineModel = {
+      find: jest.fn().mockReturnValue(queryResult([row])),
+      updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
+    };
+    const lifecycle = {
+      ingest: jest.fn().mockResolvedValue({
+        outcome: 'ignored_regression',
+        from_status: 'approved',
+        to_status: 'pending',
+      }),
+    };
+    const service = new QuestReconciliationService(
+      {} as never,
+      {} as never,
+      {} as never,
+      quarantineModel as never,
+      {} as never,
+      {} as never,
+      lifecycle as never,
+      {
+        enabled: true,
+        assertReady: jest.fn().mockResolvedValue({ supported: true }),
+      } as never,
+    );
+
+    // Not counted as resolved, but no longer pending: left pending it would be
+    // replayed every tick and hold one of the oldest-first slots forever.
+    await expect(service.resolveAuthoritativeQuarantine(10)).resolves.toBe(0);
+    expect(quarantineModel.updateOne).toHaveBeenCalledTimes(1);
+    expect(quarantineModel.updateOne).toHaveBeenCalledWith(
+      { _id: row._id, status: 'pending' },
+      { $set: { status: 'dismissed', resolved_at: expect.any(Date) } },
+    );
+  });
 });
 
 // The 60 s tick used to re-read both transition collections from the start

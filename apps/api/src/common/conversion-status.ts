@@ -131,6 +131,49 @@ export function canonicalConversionStatus(value: unknown): string {
 }
 
 /**
+ * Stored statuses that are final: the partner settled the sale (`approved`,
+ * legacy `paid`) or turned it down (`rejected`, `reversed`, `cancelled`,
+ * `declined`). Anything else (`pending`, `processing`, a `quarantined` hold,
+ * a blank status) is still open and reads as Pending to the member.
+ */
+const FINAL_CONVERSION_STATUSES: ReadonlySet<string> = new Set([
+  'approved',
+  'paid',
+  'rejected',
+  'reversed',
+  'cancelled',
+  'declined',
+]);
+
+function trimmedLowerStatus(value: unknown): string {
+  return typeof value === 'string' ? value.trim().toLowerCase() : '';
+}
+
+export function isFinalConversionStatus(value: unknown): boolean {
+  return FINAL_CONVERSION_STATUSES.has(trimmedLowerStatus(value));
+}
+
+/**
+ * #3107 — statuses only move forward (owner rule, 2 Oct 2026). A partner
+ * notice or re-read may create a conversion or keep it open, but may never
+ * move a final row back to an open status. The Involve re-read (#3098) and
+ * the conversion lifecycle both apply this one rule.
+ *
+ * `incoming` is the status about to be written; a missing one reads as
+ * `pending`, as the write-path normalizers default it. A final-to-final move
+ * (`approved -> rejected`, `rejected -> approved`) is not judged here.
+ */
+export function movesFinalConversionStatusBackwards(
+  stored: unknown,
+  incoming: unknown,
+): boolean {
+  if (!isFinalConversionStatus(stored)) return false;
+  return !FINAL_CONVERSION_STATUSES.has(
+    trimmedLowerStatus(incoming) || 'pending',
+  );
+}
+
+/**
  * Statuses a reviewed `unmatched_attribution` quarantine may be restored TO
  * (#1874).
  *

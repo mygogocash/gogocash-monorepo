@@ -342,7 +342,7 @@ describe('releaseQuarantinedAttribution', () => {
     );
   });
 
-  it.each(['duplicate', 'stale'])(
+  it.each(['duplicate', 'stale', 'ignored_regression'])(
     'reports a lifecycle %s as lifecycle_rejected and stamps the refusal',
     async (outcome) => {
       const { service, conversionModel } = build(QUARANTINED_ROW, { outcome });
