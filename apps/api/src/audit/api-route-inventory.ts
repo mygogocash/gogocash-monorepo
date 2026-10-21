@@ -22,6 +22,7 @@ import { ApiKeyGuard } from '../common/api-key.guard';
 import { FirebaseAuthGuard } from '../auth/firebase-auth.guard';
 import { CrossmintAuthGuard } from '../auth/jwt-auth.guard';
 import { DailyCheckinEnabledGuard } from '../daily-checkin/daily-checkin-enabled.guard';
+import { GoLinkPreviewSignInGuard } from '../golink/golink-preview-sign-in.guard';
 import { OptionalFirebaseAuthGuard } from '../auth/optional-firebase-auth.guard';
 import { RateLimitGuard } from '../auth/rate-limit.guard';
 import { InvolvePostbackTokenGuard } from '../involve/involve-postback-token.guard';
@@ -96,6 +97,7 @@ const GUARD_NAMES = new Map<GuardConstructor, string>([
   [CrossmintAuthGuard, 'CrossmintAuthGuard'],
   [DailyCheckinEnabledGuard, 'DailyCheckinEnabledGuard'],
   [FirebaseAuthGuard, 'FirebaseAuthGuard'],
+  [GoLinkPreviewSignInGuard, 'GoLinkPreviewSignInGuard'],
   [InvolvePostbackTokenGuard, 'InvolvePostbackTokenGuard'],
   [MyCashbackLinkingClosedGuard, 'MyCashbackLinkingClosedGuard'],
   [OptimisePostbackTokenGuard, 'OptimisePostbackTokenGuard'],
@@ -121,7 +123,15 @@ const INTERNAL_AUTH_GUARDS = new Set<GuardConstructor>([
   InvolvePostbackTokenGuard,
   OptimisePostbackTokenGuard,
 ]);
+/**
+ * Guards that may let a guest through. GoLinkPreviewSignInGuard (#2587) runs
+ * FirebaseAuthGuard + TermsAcceptanceGuard only while
+ * GOLINK_PREVIEW_REQUIRE_SIGNIN is the literal `1`, a runtime flag this static
+ * inventory cannot read, so it counts as optional: a route behind it stays
+ * `public`, its default and the conservative answer.
+ */
 const OPTIONAL_AUTH_GUARDS = new Set<GuardConstructor>([
+  GoLinkPreviewSignInGuard,
   OptionalFirebaseAuthGuard,
 ]);
 const SUPPLEMENTAL_GUARDS = new Set<GuardConstructor>([

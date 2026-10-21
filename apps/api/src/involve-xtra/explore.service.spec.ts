@@ -500,4 +500,55 @@ describe('ExploreService raw partner link (#3130)', () => {
     expect(JSON.stringify(res)).not.toContain('trackingLink');
     expect(JSON.stringify(res)).not.toContain('invol.co');
   });
+
+  // #2587 — the GoGoLink server resolver's coverage check. Internal only: the
+  // resolver reads `trackingLink` for presence and never returns it.
+  it('findShopCoverage (internal, GoGoLink) reads trackingLink with the public filter', async () => {
+    const shopModel = chainModel(
+      [
+        {
+          shopId: 2422275,
+          shopName: 'OPA Official',
+          cashbackRate: 0.7147,
+          trackingLink: RAW_XTRA_LINK,
+          offerId: 'offer-shopee',
+        },
+      ],
+      1,
+    );
+    const service = new ExploreService(
+      shopModel as never,
+      chainModel([], 0) as never,
+    );
+
+    const row = await service.findShopCoverage(2422275, NOW);
+
+    expect(row).toEqual({
+      shopId: 2422275,
+      shopName: 'OPA Official',
+      cashbackRate: 0.7147,
+      trackingLink: RAW_XTRA_LINK,
+      offerId: 'offer-shopee',
+    });
+    const filter = shopModel.find.mock.calls[0][0];
+    expect(filter.shopId).toBe(2422275);
+    expect(filter.source).toBe('involve_shopeextra');
+    expect(filter.marketplace).toBe('shopee');
+    expect(filter.active).toBe(true);
+    expect(String(filter.country)).toBe('/^(thailand|th)$/i');
+    expect(filter.$or).toEqual(
+      expect.arrayContaining([{ periodEnd: { $gte: NOW } }]),
+    );
+    expect(projectionOf(shopModel)).toContain('trackingLink');
+    expect(shopModel.__chain.limit).toHaveBeenCalledWith(1);
+  });
+
+  it('findShopCoverage resolves null when no active row matches', async () => {
+    const service = new ExploreService(
+      chainModel([], 0) as never,
+      chainModel([], 0) as never,
+    );
+
+    await expect(service.findShopCoverage(1, NOW)).resolves.toBeNull();
+  });
 });

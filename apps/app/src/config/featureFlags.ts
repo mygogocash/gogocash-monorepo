@@ -205,6 +205,23 @@ export function isGoLinkEnabled(): boolean {
   return resolveGoLinkMode() === "enabled";
 }
 
+// #2587 slice 1 — GoGoLink asks the API for the brand/offer decision
+// (`POST /golink/preview` with `resolve: true`) instead of deciding on the
+// client. Fail-CLOSED: only the literal "1" turns it on, so an omitted EAS env
+// entry or Docker ARG keeps today's client resolver. When on, any server error
+// or a response without a decision still falls back to the client resolver.
+export function resolveGoLinkServerResolverEnabled(
+  value: string | undefined,
+): boolean {
+  return value === "1";
+}
+
+export function isGoLinkServerResolverEnabled(): boolean {
+  return resolveGoLinkServerResolverEnabled(
+    process.env.EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER,
+  );
+}
+
 // ── #1861 slice 2: missing-order evidence upload (client half) ──────────────
 // EXPO_PUBLIC_MISSING_ORDER_EVIDENCE gates whether the claim form's receipt
 // picker reaches the live backend. Like GoLink coming-soon above, this INVERTS

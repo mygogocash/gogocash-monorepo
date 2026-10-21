@@ -125,6 +125,8 @@ const ACTIVE_EVENTS: ReadonlySet<EventName> = new Set<EventName>([
   "compare_kit_open",
   "compare_rank_view",
   "compare_winner_click",
+  // apps/app/src/features/useGoLinkResolution.ts (#2587 slice 0)
+  "golink_paste_resolved",
   // apps/app/src/gototrack/telemetry.ts
   "gototrack_permission_requested",
   "gototrack_permission_granted",
@@ -591,6 +593,13 @@ export const EVENT_METADATA_RAW: Record<EventName, EventMetadataRaw> = {
     pii: "none",
     owner: "growth",
     description: "GoGoCompare winner Shop Now tapped",
+  },
+  golink_paste_resolved: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description: "GoGoLink paste settled on a resolution status (funnel measure)",
   },
 
   conversion_recorded: {

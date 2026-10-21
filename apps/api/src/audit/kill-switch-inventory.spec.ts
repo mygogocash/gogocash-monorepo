@@ -138,6 +138,24 @@ describe('kill-switch inventory', () => {
     expect(runbook).toMatch(/PUSH_ENABLED[\s\S]{0,400}?literal `1`/);
   });
 
+  it('registers GOLINK_PREVIEW_REQUIRE_SIGNIN, which the _ENABLED scan cannot see', () => {
+    // #2587. Not an `_ENABLED` name, so the scan above misses it; pinned by
+    // hand instead. It only tightens a route (literal `1` = member-only
+    // POST /golink/preview), and unsetting it is the rollback, so an operator
+    // must find it in the table and see which way it defaults.
+    const guardSource = readFileSync(
+      path.join(API_SRC, 'golink/golink-preview-sign-in.guard.ts'),
+      'utf8',
+    );
+    expect(guardSource).toContain("'GOLINK_PREVIEW_REQUIRE_SIGNIN'");
+    expect(runbook).toMatch(
+      /GOLINK_PREVIEW_REQUIRE_SIGNIN[^|]*\|[^|]*fail-closed/i,
+    );
+    expect(runbook).toMatch(
+      /GOLINK_PREVIEW_REQUIRE_SIGNIN[\s\S]{0,400}?literal `1`/,
+    );
+  });
+
   it('keeps the mock-auth flag documented as never-on-in-production', () => {
     // TELEGRAM_MOCK_AUTH_ENABLED mints a JWT_SECRET-signed token from an
     // unvalidated, attacker-controlled sessionId, accepted platform-wide by

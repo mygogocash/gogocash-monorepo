@@ -34,6 +34,10 @@ secrets to _function_, but not to boot.
 railway variables --set 'NODE_ENV=production' --service gogocash-api
 # GoGoCompare (#2122). Fail-closed. Unset/0 404s POST /compare/rank.
 # railway variables --set 'COMPARE_ENABLED=1' --service gogocash-api
+# GoGoLink paste-to-resolve sign-in (#2587). Fail-closed: only 1 makes
+# POST /golink/preview member-only. Leave unset until the app release that
+# sends the member token is adopted; unset is the rollback (read per request).
+# railway variables --set 'GOLINK_PREVIEW_REQUIRE_SIGNIN=1' --service gogocash-api
 # Rewarded-ad SSV mint (#2312). Fail-closed. Do not set 1 until Play ads Yes.
 # railway variables --set 'REWARDED_ADS_ENABLED=1' --service gogocash-api
 # v2 Home engagement (design mix). Fail-closed and read per request: ONLY the
@@ -512,6 +516,9 @@ railway variables --set 'EXPO_PUBLIC_EAS_PROJECT_ID=0039c25f-f88e-491d-8da9-85b8
 # Hide entirely: EXPO_PUBLIC_ENABLE_GOLINK=0 (wins over coming-soon).
 # railway variables --set 'EXPO_PUBLIC_GOLINK_COMING_SOON=0' --service app-web
 # railway variables --set 'EXPO_PUBLIC_ENABLE_GOLINK=1' --service app-web
+# GoGoLink server resolver (#2587 slice 1, build-time, fail-closed: only "1").
+# Unset/0 keeps the client resolver; on, a server error still falls back to it.
+# railway variables --set 'EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER=0' --service app-web
 
 # GoGoPass customer visibility (BUILD-TIME). Pin 0 until gogopass-launch §6 sign-off.
 # Fail-open: unset ≠ "0" reveals membership UI — always set explicitly.

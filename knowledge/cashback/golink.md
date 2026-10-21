@@ -44,6 +44,159 @@ Do **not** use `host.includes(needle)` — that over-matches
 `golink-host-alias-parity.test.ts` (lists stay in two apps because the API does
 not runtime-load `@gogocash/contracts`).
 
+A preview walk that redirected and then got a non-2xx at the destination still
+returns `resolvedUrl` (Open Graph fields null), so the client judges the real
+destination instead of failing as `link_unresolved` (#2587). A non-2xx on the
+first request, with no redirect, still returns all-null.
+
+## Funnel measure (#2587 slice 0)
+
+Every settled paste emits one `golink_paste_resolved` event: `status`
+(`matched`, `unmatched`, `product_not_covered`, `coverage_check_failed`,
+`link_unresolved`, `invalid_url` for a paste rejected before resolution, or
+`sign_in_required` for a guest's valid paste stopped at the sign-in gate),
+`brand_token`, `unmatched_reason` (`no_brand_token`, `no_catalog_match`,
+`resolution_error`), `is_xtra` and `was_short_link`. No URL rides on it. The
+emit is best-effort and cannot change the resolution.
+
+## Server resolver (#2587 slice 1)
+
+`POST /golink/preview` with `{ url, resolve: true, country? }` adds a
+`decision` to the usual Open Graph fields. Without `resolve` the response is
+unchanged. It is the same route, so the same 30/min per-IP limit applies.
+
+| Field | Meaning |
+| --- | --- |
+| `status` | `matched`, `unmatched`, `product_not_covered`, `coverage_check_failed`, `link_unresolved`, `invalid_url` |
+| `reason` | `merchant_domain_match`, `catalog_match`, `xtra_shop_match`, `no_brand_token`, `no_catalog_match`, `no_xtra_coverage`, `xtra_lookup_failed`, `short_link_unresolved`, `invalid_url` |
+| `brand_token`, `was_short_link` | Which token was matched, and whether the paste was a redirect-only short link. |
+| `offer` | Uses the app's `GoLinkOfferLike` field names. It is non-null only when `status` is `matched`. Xtra offers carry `isXtra` and `xtraShopId`, never `tracking_link` (#3130): `POST /involve/xtra-click` loads the shop link from the row and adds the member tag. |
+
+The decision carries no link at all: no raw partner link from any stored field
+(#3130), and not the judged URL either (the walk's `resolvedUrl` already rides
+on the preview fields beside it). It holds only what the app needs to start a
+tracked activation through the existing member-tagged flows: the signed-in
+mint for a catalog offer, or `POST /involve/xtra-click` for an Xtra shop. The
+Xtra coverage check reads the shop row through the internal
+`ExploreService.findShopCoverage`, because the public `/explore/shops`
+projection carries no `trackingLink`.
+
+`decision: null` means the resolver failed (for example, a catalog outage).
+The server makes the same decisions the client does:
+
+- It matches catalog offers with the shared matcher in
+  `golink-offer-match.ts`, which Compare also uses.
+- An allow-listed host takes its brand token from the preview allowlist. Any
+  other host falls back to its registrable label, so `oppo.com` and
+  `central.co.th` can match.
+- Short links are expanded by the same SSRF-bounded walk. The server makes no
+  new outbound fetch.
+- A Shopee TH product is covered only by an Xtra row. It never falls back to
+  the parent campaign.
+
+One thing is new: an admin-reviewed `merchant_domains` entry on the judged host
+wins over the name guess. If two offers claim the same host, neither wins.
+
+**Untrusted input.** The pasted link is member input, so:
+
+- The route refuses a `url` longer than 2048 characters, one with credentials
+  (`user:pass@`), or one that is not an http(s) URL (400). `country` must be
+  two letters, and unknown body fields are refused.
+- The resolver settles an IP host, an undotted host, credentials, an explicit
+  port or an oversized value as `invalid_url` before any catalog read.
+- Only the preview walk fetches, and only allow-listed marketplace hosts
+  (https, no credentials, no port, every DNS answer public, every redirect
+  re-validated, at most 5 redirects, 5 s, 512 KiB). A host the resolver judges
+  by name alone (`oppo.com`) is never fetched.
+- Failures log the host only, never the path or query string.
+- The route keeps its 30/min per-IP rate limit.
+
+The temporary #2254 / GGC-332 parent-mint exception for allow-listed Shopee
+shops is client-only. With the server resolver on, those products settle as
+`product_not_covered` like every other uncovered Shopee TH product.
+
+The app only asks the server when `EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER=1`.
+The flag is fail-closed and pinned `"0"` in eas.json, both web Dockerfiles, and
+docker-bake. With the flag on, the app still falls back to the client resolver
+on any error: a non-2xx response, a missing decision, or a malformed decision.
+Two client-side rules still apply on top of the server's answer. With
+`EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS` off, an Xtra outcome is downgraded to
+`product_not_covered`. A server `invalid_url` settles as `unmatched` and is
+reported as `no_brand_token`. `golink_paste_resolved` keeps the same
+properties on both paths.
+
+## Sign-in required (#2587, founder decision 2026-10-03)
+
+GoGoLink paste-to-resolve requires sign-in. The app gates guests
+unconditionally; the API enforces it only behind a flag, because installed
+native builds send the preview with no token.
+
+**API.** `POST /golink/preview` carries `GoLinkPreviewSignInGuard`, then the
+30/min per-IP rate limit (unchanged). The guard reads
+`GOLINK_PREVIEW_REQUIRE_SIGNIN` on every request:
+
+- Literal `1`: it runs `FirebaseAuthGuard` (401 without a valid member token,
+  session revocation honoured), then `TermsAcceptanceGuard` with the route's
+  `essential` classification. A member who owes the new Terms can still
+  resolve a link, because resolving writes nothing; the mint stays
+  `current_required`.
+- Unset or any other value: the route is public exactly as before.
+
+The route inventory counts the route as `public` (the guard is classed with
+optional auth, since the static inventory cannot read the flag). The flag is
+in `knowledge/delivery/kill-switches.md`, `apps/api/.env.example` and
+`docs/railway-env-matrix.md`.
+
+**App.** The preview goes through the shared authenticated client
+(`getSharedMobileApiClient`), so a member's request carries the session token
+and gets the usual refresh retry; an unrecoverable 401 clears the stored
+member session, like every other member route. A guest who pastes a valid
+link into any GoGoLink entry point (the sheet in both presentations, or the
+Home hero banner) sees "Sign in to check this link for cashback." and goes to
+`/login?callbackUrl=%2Fgolink`; nothing is resolved, the API is not called,
+and `golink_paste_resolved` is emitted with `status: sign_in_required`. On
+native the session is read asynchronously, so only a settled read counts as a
+guest: a paste in the moment before it settles resolves as it does today
+rather than sending a member to sign-in. Fixtures mode keeps the demo flow.
+The gate is `goLinkPasteSignInRoute` in
+`apps/app/src/features/goLinkSignInGate.ts`.
+
+**Rollout.**
+
+1. Ship the app change: an OTA for native (it is JS only) and the next
+   app-web image for web. The API flag stays unset, so older builds keep
+   resolving.
+2. Wait until the update is adopted by nearly all active native installs;
+   older builds send no token. `golink_paste_resolved` with
+   `status: sign_in_required` shows how many guest pastes the new builds stop.
+3. Set `GOLINK_PREVIEW_REQUIRE_SIGNIN=1` on `gogocash-api`. It is read per
+   request, so no deploy is needed.
+4. Rollback: unset it. The route reopens at once. A build that still sends no
+   token while the flag is on gets 401 on every paste and degrades to the
+   client resolver (an empty preview, or `link_unresolved` for a short link).
+
+## Failure reasons (#2587 slice 2)
+
+With the server resolver on, the hook keeps the server's `decision.reason` on
+the resolution state. `goLinkResolutionFailureCopy` in
+`goLinkFailureRemedy.ts` turns the status and reason into a title, a next step
+and a retryable flag. The legacy dialog reads it directly. The v2 sheet keeps
+the same words as `tc()` literals, because its boundary test bans that module
+and non-literal `tc()` calls; a render test holds the two dialogs to the same
+words.
+
+| Server status / reason | What the member reads |
+| --- | --- |
+| `unmatched` / `no_catalog_match` | "This store isn't supported by GoGoLink yet." plus "Browse shops in GoGoCash…" |
+| `unmatched` / `no_brand_token` | "We couldn't tell which store this link is from." plus "Paste a link to a product or store page…" |
+| `invalid_url` | "This doesn't look like a shop link." plus "Copy the full link…" |
+| `product_not_covered`, `coverage_check_failed`, `link_unresolved` | Unchanged; each already names its reason and next step |
+
+With the flag off, the client path sets no reason, and every status keeps its
+existing copy. When the Xtra flag overrides the server's status, the reason is
+dropped, so the copy matches the status shown. The new strings live in
+`mobile-overlay.{en,th,vi}.json`.
+
 ## Live-flow requirements
 
 Resolution is skipped unless `accountDataSource === "backend"`. Minting needs an

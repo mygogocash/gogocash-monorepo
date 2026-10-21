@@ -652,6 +652,12 @@ describe('API route inventory', () => {
     //   +1 role_gated). `viewer` plus conversion:view, users:view,
     //   withdraw:view and brands:view, rate limited, country-scoped and
     //   access-logged as universal_search.viewed. Read only.
+    // 2026-10-21 (#2587, ports archive a5b70712d): POST /golink/preview
+    //   goes behind GoLinkPreviewSignInGuard, which runs FirebaseAuthGuard +
+    //   TermsAcceptanceGuard only while GOLINK_PREVIEW_REQUIRE_SIGNIN is the
+    //   literal `1` (read per request). The inventory is static metadata and
+    //   cannot read the flag, so the route stays counted `public`, its
+    //   default (flag unset) and the conservative answer. No count moves.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -1091,6 +1097,18 @@ describe('API route inventory', () => {
     expect(findRoute(inventory, 'POST', '/compare/rank')).toMatchObject({
       classification: 'public',
       guards: ['OptionalFirebaseAuthGuard', 'RateLimitGuard'],
+      roles: [],
+    });
+    // #2587 — founder decision 2026-10-03: GoGoLink paste-to-resolve
+    // requires sign-in, enforced only while GOLINK_PREVIEW_REQUIRE_SIGNIN=1.
+    // GoLinkPreviewSignInGuard is a flag-conditional member gate, counted like
+    // optional auth: `public` until the flag is on, because a guest reaches
+    // the route by default. If the gate is ever replaced by FirebaseAuthGuard
+    // itself (after the flag has been on and the old builds are gone), this
+    // moves to `authenticated` and the counts above move with it.
+    expect(findRoute(inventory, 'POST', '/golink/preview')).toMatchObject({
+      classification: 'public',
+      guards: ['GoLinkPreviewSignInGuard', 'RateLimitGuard'],
       roles: [],
     });
     expect(findRoute(inventory, 'GET', '/product-access/me')).toMatchObject({

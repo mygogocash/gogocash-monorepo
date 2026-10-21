@@ -21,6 +21,8 @@ import {
   type ActivationDetailInput,
   type BrandDetailSourceSection,
   type CashbackActivationLastStage,
+  type GoLinkPasteStatus,
+  type GoLinkUnmatchedReason,
 } from "@gogocash/analytics-schema";
 
 import { setAnalyticsLoginState } from "@mobile/analytics/analyticsAmbient";
@@ -916,6 +918,31 @@ export function trackCompareWinnerClick(args: {
       brand_token: COMPARE_BRAND_TOKEN_PATTERN.test(token) ? token : undefined,
       has_competitor_rate: Boolean(args.hasCompetitorRate),
       gogocash_net_beats_competitor: Boolean(args.gogocashNetBeatsCompetitor),
+    }),
+  );
+}
+
+/**
+ * #2587 slice 0 — one event per settled GoGoLink paste, so the share of pastes
+ * that can earn is measurable and the next slice is chosen on data. The brand
+ * token is host-derived; the pasted and resolved URLs never ride on the event.
+ */
+export function trackGoLinkPasteResolved(args: {
+  status: GoLinkPasteStatus;
+  brandToken?: string | null;
+  unmatchedReason?: GoLinkUnmatchedReason;
+  isXtra?: boolean;
+  wasShortLink?: boolean;
+}): void {
+  const token = args.brandToken?.trim().toLowerCase() ?? "";
+  trackClientEvent(
+    ANALYTICS_EVENTS.goLinkPasteResolved,
+    compact({
+      status: args.status,
+      brand_token: COMPARE_BRAND_TOKEN_PATTERN.test(token) ? token : undefined,
+      unmatched_reason: args.unmatchedReason,
+      is_xtra: args.isXtra,
+      was_short_link: args.wasShortLink,
     }),
   );
 }

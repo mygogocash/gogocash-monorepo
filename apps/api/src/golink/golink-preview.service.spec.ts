@@ -1,16 +1,23 @@
+import { Logger } from '@nestjs/common';
+import { lookup } from 'node:dns/promises';
 import { EventEmitter } from 'node:events';
 import { request as httpsRequest } from 'node:https';
 import { Readable } from 'node:stream';
 import {
   fetchGoLinkPreview,
+  GolinkPreviewService,
   requestPinnedHttps,
   type GoLinkPreviewNetwork,
   type GoLinkPreviewNetworkResponse,
 } from './golink-preview.service';
 
 jest.mock('node:https', () => ({ request: jest.fn() }));
+// No spec in this file may reach real DNS: the default network's lookup is
+// faked, and only the service-level logging test below drives it.
+jest.mock('node:dns/promises', () => ({ lookup: jest.fn() }));
 
 const mockedHttpsRequest = jest.mocked(httpsRequest);
+const mockedLookup = jest.mocked(lookup);
 
 const EMPTY_PREVIEW = {
   title: null,
@@ -160,6 +167,36 @@ describe('fetchGoLinkPreview', () => {
     );
   });
 
+  /*
+   * #2587 slice 2 — a walk that redirected to its destination and then got a
+   * non-2xx there (a marketplace bot wall, a 404 product page) has still learned
+   * where the link lands. Discarding that turned a resolvable short link into
+   * `link_unresolved`. Only the Open Graph fields are unknown.
+   */
+  it('keeps the resolved destination when the final hop answers non-2xx (#2587)', async () => {
+    const redirect = response(302, {
+      location: 'https://shopee.co.th/opaanlp/33910323/46611519741',
+    });
+    const blocked = response(403);
+    const previewNetwork = network({ responses: [redirect, blocked] });
+
+    await expect(
+      fetchGoLinkPreview('https://s.shopee.co.th/3LPkLZg1iP', previewNetwork),
+    ).resolves.toEqual({
+      ...EMPTY_PREVIEW,
+      resolvedUrl: 'https://shopee.co.th/opaanlp/33910323/46611519741',
+    });
+    expect(blocked.dispose).toHaveBeenCalled();
+  });
+
+  it('still reports nothing when the first request answers non-2xx without redirecting (#2587)', async () => {
+    const previewNetwork = network({ responses: [response(404)] });
+
+    await expect(
+      fetchGoLinkPreview('https://s.shopee.co.th/3LPkLZg1iP', previewNetwork),
+    ).resolves.toEqual(EMPTY_PREVIEW);
+  });
+
   it('reports the requested URL as resolved when nothing redirected (#1410)', async () => {
     const success = response(200, {
       chunks: [Buffer.from('<meta property="og:title" content="Direct" />')],
@@ -301,6 +338,70 @@ describe('fetchGoLinkPreview', () => {
 
     await rejection;
     expect(previewNetwork.request).not.toHaveBeenCalled();
+  });
+});
+
+/*
+ * #2587 port — the server resolver judges hosts outside the preview allowlist
+ * (`oppo.com`, `central.co.th`) by their name alone. The walk must still refuse
+ * every one of them before DNS: only allow-listed marketplace hosts are ever
+ * fetched, so a member-pasted link cannot steer the API at an arbitrary or
+ * internal address.
+ */
+describe('fetchGoLinkPreview — no fetch off the allow-list (#2587)', () => {
+  it.each([
+    'https://www.oppo.com/th/',
+    'https://central.co.th/product/1',
+    'https://api.gogocash.co/admin',
+    'https://metadata.google.internal/computeMetadata/v1/',
+    'https://localhost/x',
+    'https://169.254.169.254/latest/meta-data',
+    'https://[fd00::1]/x',
+    'https://shopee.co.th.attacker.example/x',
+    'file:///etc/passwd',
+    'gopher://shopee.co.th/x',
+  ])('never resolves or requests %s', async (url) => {
+    const previewNetwork = network();
+
+    await expect(fetchGoLinkPreview(url, previewNetwork)).resolves.toEqual(
+      EMPTY_PREVIEW,
+    );
+    expect(previewNetwork.resolve).not.toHaveBeenCalled();
+    expect(previewNetwork.request).not.toHaveBeenCalled();
+  });
+});
+
+describe('GolinkPreviewService.preview — logging (#2587)', () => {
+  afterEach(() => {
+    mockedLookup.mockReset();
+  });
+
+  it('logs only the host on failure, never the path or a query token', async () => {
+    mockedLookup.mockRejectedValueOnce(
+      Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' }),
+    );
+    const warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    try {
+      await expect(
+        new GolinkPreviewService().preview(
+          'https://s.shopee.co.th/abc123?af_token=secret-session',
+        ),
+      ).resolves.toEqual(EMPTY_PREVIEW);
+
+      expect(mockedLookup).toHaveBeenCalledWith('s.shopee.co.th', {
+        all: true,
+        verbatim: true,
+      });
+      expect(warn).toHaveBeenCalledTimes(1);
+      const message = String(warn.mock.calls[0][0]);
+      expect(message).toContain('s.shopee.co.th');
+      expect(message).not.toContain('abc123');
+      expect(message).not.toContain('secret-session');
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 

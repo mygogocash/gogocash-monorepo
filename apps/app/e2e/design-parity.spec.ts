@@ -520,6 +520,11 @@ test.describe("mobile design QA parity", () => {
     await page.getByLabel("Product or shop link").fill("not a url");
     await page.getByRole("button", { name: "Paste and Go" }).click();
     await expect(page.getByText("Please paste a valid product or shop link.")).toBeVisible();
+    // #2587 — GoGoLink paste-to-resolve requires sign-in. This paste opens the
+    // result only because the seeded design-QA session counts as signed in; a
+    // guest is sent to /login instead. With GOLINK_PREVIEW_REQUIRE_SIGNIN=1 on
+    // the API under test, the preview 401s on the fake token and the client
+    // clears the seeded session, so run this against an API with it unset.
     await page.getByLabel("Product or shop link").fill("www.lazada.co.th/products/demo");
     await page.getByRole("button", { name: "Paste and Go" }).click();
     await expect(page.getByText("Link pasted successfully!")).toBeVisible();
@@ -904,6 +909,11 @@ test.describe("mobile design QA parity", () => {
 
     await page.goto("/golink", { waitUntil: "networkidle" });
 
+    // #2587 — GoGoLink paste-to-resolve requires sign-in. This paste opens the
+    // result only because the seeded design-QA session counts as signed in; a
+    // guest is sent to /login instead. With GOLINK_PREVIEW_REQUIRE_SIGNIN=1 on
+    // the API under test, the preview 401s on the fake token and the client
+    // clears the seeded session, so run this against an API with it unset.
     await page.getByLabel("Product or shop link").fill("www.lazada.co.th/products/demo");
     await page.getByRole("button", { name: "Paste and Go" }).click();
 

@@ -239,7 +239,14 @@ export async function fetchGoLinkPreview(
 
       if (response.statusCode < 200 || response.statusCode >= 300) {
         response.dispose();
-        return EMPTY_PREVIEW;
+        // #2587 — after at least one validated redirect the walk has learned
+        // where the link lands even though this hop refused to serve a page (a
+        // bot wall, a removed product). Keep that destination; only the Open
+        // Graph fields are unknown. Every hop passed `parseGoLinkPreviewUrl`,
+        // so the URL is https, credential-free and on an allow-listed host.
+        return redirectCount > 0
+          ? { ...EMPTY_PREVIEW, resolvedUrl: currentUrl.toString() }
+          : EMPTY_PREVIEW;
       }
 
       const contentLength = headerValue(response.headers, 'content-length');

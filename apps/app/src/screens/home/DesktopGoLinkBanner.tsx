@@ -13,6 +13,7 @@ import { webGoLinkFeature } from "@mobile/design/webDesignParity";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { isValidGoLinkUrl, looksLikeGoLinkBrandName } from "@mobile/features/golink";
+import { trackGoLinkPasteResolved } from "@mobile/analytics/events";
 import { LinearGradientFill } from "@mobile/components/GradientFill";
 import { pickThemed } from "@mobile/theme/colorPalettes";
 import { motion } from "@mobile/theme/motion";
@@ -67,6 +68,7 @@ export function DesktopGoLinkBanner({
     }
 
     if (!isValidGoLinkUrl(nextGoLinkInput)) {
+      trackGoLinkPasteResolved({ status: "invalid_url" });
       setGoLinkError(
         looksLikeGoLinkBrandName(nextGoLinkInput)
           ? webGoLinkFeature.brandNameError
