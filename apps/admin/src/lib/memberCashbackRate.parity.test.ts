@@ -1,3 +1,6 @@
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { describe, expect, it } from "vitest";
 
 import { memberCashbackRate } from "./memberCashbackRate";
@@ -5,11 +8,22 @@ import {
   formatOfferCashbackLabel,
   resolveTopBrandCashbackLabel,
 } from "./offerDeeplink";
-// The API's copy of the rule and the label it sends to the app, imported by
-// relative path (no build step). Admin code must not import the API package,
-// so the parity check lives in this test only.
-import { memberCashbackRate as apiMemberCashbackRate } from "../../../api/src/offer/member-cashback-rate";
-import { resolveOfferCashbackLabel as apiCashbackLabel } from "../../../api/src/offer/top-brand.contract";
+
+// The API's copy of the rule and the label it sends to the app. Admin code
+// must not import the API package, so the parity check lives in this test
+// only, and it loads the API files at run time from a computed path: a static
+// import is type-checked by `next build`, and the admin image's build context
+// has no apps/api (buildContextImports.test.ts).
+const apiOfferDir = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  "../../../api/src/offer",
+);
+const { memberCashbackRate: apiMemberCashbackRate } = (await import(
+  /* @vite-ignore */ resolve(apiOfferDir, "member-cashback-rate.ts")
+)) as { memberCashbackRate: typeof memberCashbackRate };
+const { resolveOfferCashbackLabel: apiCashbackLabel } = (await import(
+  /* @vite-ignore */ resolve(apiOfferDir, "top-brand.contract.ts")
+)) as { resolveOfferCashbackLabel: typeof formatOfferCashbackLabel };
 
 /*
  * #3129 — founder decision (2026-10-21, "Option A"): rate labels show the
@@ -116,13 +130,19 @@ const CORPUS: ReadonlyArray<Record<string, unknown>> = [
 ];
 
 type AdminOffer = Parameters<typeof formatOfferCashbackLabel>[0];
-type ApiOffer = Parameters<typeof apiCashbackLabel>[0];
 
 describe("admin member-rate rule matches the API's (#3129)", () => {
+  it("compares against the API's own functions, not the admin's", () => {
+    expect(typeof apiMemberCashbackRate).toBe("function");
+    expect(typeof apiCashbackLabel).toBe("function");
+    expect(apiMemberCashbackRate).not.toBe(memberCashbackRate);
+    expect(apiCashbackLabel).not.toBe(formatOfferCashbackLabel);
+  });
+
   it.each(CORPUS.map((offer) => [JSON.stringify(offer), offer] as const))(
     "given %s > then the admin previews exactly the label the API sends",
     (_label, offer) => {
-      const api = apiCashbackLabel(offer as ApiOffer);
+      const api = apiCashbackLabel(offer as AdminOffer);
       expect(formatOfferCashbackLabel(offer as AdminOffer)).toBe(api);
       expect(resolveTopBrandCashbackLabel(offer as AdminOffer, "")).toBe(api);
       expect(memberCashbackRate(offer)).toBe(apiMemberCashbackRate(offer));

@@ -790,6 +790,19 @@ test("lockfile > qs > every copy is >= 6.16.0 (Dependabot #94/#95)", () => {
   );
 });
 
+test("lockfile > vite > every 8.x copy is >= 8.1.6 (CVE-2026-112942)", () => {
+  const stale = lockEntriesFor("vite").filter(
+    ({ version }) =>
+      compareVersions(version, "8.0.0") >= 0 &&
+      compareVersions(version, "8.1.6") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "vite 8.x below 8.1.6 — CVE-2026-112942 (launch-editor command injection via file path validation). It arrives through vitest and @vitejs/plugin-react, lands in the API image's node_modules, and fails the Images Trivy HIGH gate on every preview push. Keep the root override at >= 8.1.6 and regenerate package-lock.json",
+  );
+});
+
 // THE ROOT TYPESCRIPT ALIAS PAIR — load-bearing, and easy to mistake for a typo.
 //
 // The root manifest carries two aliases instead of a plain `typescript` entry:
