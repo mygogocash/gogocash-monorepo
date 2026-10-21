@@ -823,8 +823,8 @@ describe("FormOffer behavior", () => {
       defaultOptions: { queries: { retry: false } },
     });
     const perProductForm: OfferRequestForm = {
-      // Seed commission_store to the per-row max so the sync-during-render
-      // pass does not loop (same pattern as the prior per-product save test).
+      // Seed commission_store to the per-row max, as a saved per-row brand
+      // normally holds it.
       ...form("offer-1", 2.8),
       all_product_types: false,
       product_types: [
