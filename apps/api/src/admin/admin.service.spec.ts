@@ -239,6 +239,10 @@ describe('AdminService', () => {
       findOne: jest.fn(),
       findOneAndUpdate: jest.fn(),
       findByIdAndUpdate: jest.fn(),
+      // A returned transfer bumps the member's withdraw lock (#3113).
+      updateOne: jest
+        .fn()
+        .mockReturnValue(makeQuery({ acknowledged: true, modifiedCount: 1 })),
     };
     feeRateModel = jest.fn() as any;
     feeRateModel.find = jest.fn();
@@ -2495,8 +2499,15 @@ describe('AdminService', () => {
           { $set: expect.objectContaining({ status: 'returned' }) },
           { session },
         );
-        // No payout lock: nothing is being paid.
+        // No payout lock (nothing is being paid, so a frozen wallet does not
+        // stop it), but the member's withdraw lock is bumped so a concurrent
+        // createBankTransfer serialises behind the return and sees its block.
         expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
+        expect(userModel.updateOne).toHaveBeenCalledWith(
+          { _id: expect.any(Types.ObjectId) },
+          { $inc: { withdraw_lock_seq: 1 } },
+          { session },
+        );
         // Audited with the actor and the reason.
         expect(adminActivity.appendRequired).toHaveBeenCalledWith(
           expect.objectContaining({
@@ -2807,6 +2818,7 @@ describe('AdminService', () => {
 
         await returnTransfer(id);
         await flush();
+        expect(userModel.updateOne).not.toHaveBeenCalled();
 
         expect(withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
         expect(withdrawFeeCouponModel.updateOne).not.toHaveBeenCalled();

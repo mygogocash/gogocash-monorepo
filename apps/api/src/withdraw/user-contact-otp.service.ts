@@ -13,6 +13,8 @@ import { EmailService } from 'src/email/email.service';
 import { NotificationService } from 'src/notification/notification.service';
 import { User } from 'src/user/schemas/user.schema';
 import { requireObjectId } from 'src/common/mongo-query';
+import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
+import { assertNotOwnMemberContact } from 'src/admin/two-person-approval';
 import { hashOtp, verifyOtpHash } from 'src/common/otp-hash';
 import {
   UserContactOtp,
@@ -171,6 +173,7 @@ export class UserContactOtpService {
   async updateWithdrawUser(
     dto: UpdateWithdrawUserDto,
     access: AdminGeoAccess = HQ_ACCESS,
+    actor?: AdminActor,
   ) {
     const userId = requireObjectId(dto.userId);
     const user = await this.userModel.findById(userId).exec();
@@ -178,6 +181,13 @@ export class UserContactOtpService {
       throw new NotFoundException('User not found');
     }
     assertInScope(marketCodesOf(user), access.countrySet);
+    // #3113 two-person rule: an admin may not rewrite the contacts of the
+    // member account that has their own sign-in email, or they could clear
+    // the email and then approve their own withdrawal.
+    assertNotOwnMemberContact({
+      adminEmail: actor?.email,
+      memberEmail: user.email,
+    });
 
     const patch: Record<string, unknown> = {};
     const proofsToConsume: Array<{

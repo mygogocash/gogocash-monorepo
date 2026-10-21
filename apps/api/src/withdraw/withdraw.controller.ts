@@ -166,6 +166,8 @@ export class WithdrawController {
     return this.userContactOtpService.updateWithdrawUser(
       body,
       await this.resolveAccess(req),
+      // The admin's email, so nobody edits their own member account (#3113).
+      requireMoneyApprovalActor(req),
     );
   }
 

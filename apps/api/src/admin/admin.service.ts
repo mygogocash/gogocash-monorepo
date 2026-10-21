@@ -1050,6 +1050,20 @@ export class AdminService {
           return;
         }
 
+        if (statusChanged && nextStatus === WITHDRAW_RETURNED) {
+          // Same per-member serialisation point as withdrawal creation: a
+          // createBankTransfer running now conflicts with this transaction and
+          // retries after it, so it sees the returned-account block (#3113).
+          // No frozen-wallet check: money coming back is not a payout.
+          await this.userModel
+            .updateOne(
+              { _id: existing.user_id },
+              { $inc: { withdraw_lock_seq: 1 } },
+              { session },
+            )
+            .exec();
+        }
+
         let liveCompanions: DualPayoutCompanionRow[] = [];
         if (statusChanged) {
           liveCompanions = (await this.withdrawModel

@@ -1,7 +1,9 @@
 import { ForbiddenException } from '@nestjs/common';
 import {
+  OWN_MEMBER_CONTACT_FORBIDDEN_MESSAGE,
   SELF_APPROVAL_FORBIDDEN_MESSAGE,
   approvalEmailKey,
+  assertNotOwnMemberContact,
   assertTwoPersonApproval,
   isSameApprovalPerson,
 } from './two-person-approval';
@@ -28,6 +30,16 @@ describe('two-person approval (#3113)', () => {
         '\uff4f\uff57\uff4e\uff45\uff52@gogocash.co',
       ),
     ).toBe(true);
+  });
+
+  it('folds Gmail dots and googlemail.com, which reach the same Gmail inbox', () => {
+    expect(isSameApprovalPerson('j.doe@gmail.com', 'JDoe@googlemail.com')).toBe(
+      true,
+    );
+    // Dots are only ignored on Gmail.
+    expect(isSameApprovalPerson('j.doe@gogocash.co', 'jdoe@gogocash.co')).toBe(
+      false,
+    );
   });
 
   it('keeps different people apart', () => {
@@ -66,6 +78,21 @@ describe('two-person approval (#3113)', () => {
       assertTwoPersonApproval({
         approverEmail: 'owner@gogocash.co',
         requesterEmail: 'member@example.com',
+      }),
+    ).not.toThrow();
+  });
+
+  it('refuses an admin editing the contacts of their own member account', () => {
+    expect(() =>
+      assertNotOwnMemberContact({
+        adminEmail: 'owner@gogocash.co',
+        memberEmail: 'OWNER@gogocash.co',
+      }),
+    ).toThrow(OWN_MEMBER_CONTACT_FORBIDDEN_MESSAGE);
+    expect(() =>
+      assertNotOwnMemberContact({
+        adminEmail: 'owner@gogocash.co',
+        memberEmail: 'member@example.com',
       }),
     ).not.toThrow();
   });

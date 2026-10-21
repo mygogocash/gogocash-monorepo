@@ -228,11 +228,46 @@ describe('RolesGuard money approval', () => {
       guard.canActivate(contextWith({ role: 'finance_ops' }).ctx),
     ).resolves.toBe(true);
 
+    expect(adminRoles.permissionsForRole).toHaveBeenCalledWith('finance_ops');
+
+    // Flag off: main's rank rules, so a custom role cannot pass a superadmin
+    // floor that declares no permission.
     delete process.env[FLAG];
     await expect(
-      guard.canActivate(contextWith({ role: 'finance_ops' }).ctx),
+      Promise.resolve().then(() =>
+        guard.canActivate(contextWith({ role: 'finance_ops' }).ctx),
+      ),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(adminRoles.permissionsForRole).toHaveBeenCalledWith('finance_ops');
+  });
+
+  // With the switch off, every role but the Accountant takes main's path:
+  // rank first, and no database read that could fail an approval that passed
+  // on rank before.
+  it.each(['superadmin', 'super_admin', 'approver', 'admin'])(
+    'flag off: %s passes on rank without reading role permissions',
+    (role) => {
+      delete process.env[FLAG];
+      const adminRoles = rolesWith([]);
+      const guard = moneyGuard(['approver'], 'route', {
+        permissions: ['withdraw:approve'],
+        adminRoles,
+      });
+      expect(guard.canActivate(contextWith({ role }).ctx)).toBe(true);
+      expect(adminRoles.permissionsForRole).not.toHaveBeenCalled();
+    },
+  );
+
+  it('flag off: the Accountant still passes through its permission', async () => {
+    delete process.env[FLAG];
+    const adminRoles = rolesWith(['withdraw:view', 'withdraw:approve']);
+    const guard = moneyGuard(['approver'], 'route', {
+      permissions: ['withdraw:approve'],
+      adminRoles,
+    });
+    await expect(
+      guard.canActivate(contextWith({ role: 'accountant' }).ctx),
+    ).resolves.toBe(true);
+    expect(adminRoles.permissionsForRole).toHaveBeenCalledWith('accountant');
   });
 
   it('reads the database-authoritative role, not the rank, for superadmin', async () => {

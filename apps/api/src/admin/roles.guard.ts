@@ -105,7 +105,13 @@ export class RolesGuard implements CanActivate {
     const moneyScope = this.reflector.getAllAndOverride<
       MoneyApprovalScope | undefined
     >(MONEY_APPROVAL_KEY, [context.getHandler(), context.getClass()]);
-    if (moneyScope) {
+    // Switch off: main's rank/permission rules exactly, plus the built-in
+    // Accountant. Only the Accountant needs the permission read then, so no
+    // other role's approval depends on a database read it did not need before.
+    if (
+      moneyScope &&
+      (isAccountantOnlyApproval() || user?.role === ACCOUNTANT_ROLE_ID)
+    ) {
       const granted = this.adminRoles
         ? this.adminRoles.permissionsForRole(user?.role)
         : permissionsForAdminRole(user?.role);
