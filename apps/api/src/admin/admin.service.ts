@@ -139,6 +139,7 @@ import {
   assertCanMutateGlobal,
   assertInScope,
   assertMintingIsHq,
+  assertOfferReadable,
   assertOfferWritable,
   clampRequestedMarket,
   isEmptyCountryAssignment,
@@ -189,6 +190,12 @@ import {
   cashbackAllowedAlreadyAnsweredConflict,
   cashbackAllowedAnswerToSave,
 } from 'src/offer/cashback-allowed';
+import {
+  assertMemberRateForGoLive,
+  memberRateCheck,
+  resolveMemberRateFeePercent,
+  type MemberRateCheck,
+} from 'src/offer/member-rate-rule';
 import type { CompetitorRate } from 'src/offer/competitor-rates';
 import { buildSuggestedAppDeeplink } from './commission-management/commission-partner.util';
 import { toPublicMyCashbackRow } from 'src/user/mycashback-public-row';
@@ -459,6 +466,56 @@ function assertAdminSaveGoLiveAnswered(
   if (approves || switchesOn) {
     assertCashbackAllowedAnswered(offer.cashback_allowed);
   }
+}
+
+/**
+ * #3112 S4: refuses an editor save that puts a programme live without a
+ * member rate (`assertMemberRateForGoLive`), using the row the write path just
+ * read merged with the rates sent in the same save.
+ *
+ * Going live here means the row is on after the save and was not live before:
+ * it was switched off, or it was waiting for review and this save approves it
+ * while keeping it on. A save that approves a row but leaves it off (Top
+ * Brands on an Off row) is not live yet; its switch-on is checked later. A row
+ * that is already live is never blocked, so a live programme with no member
+ * rate can still be edited or switched off.
+ */
+function assertAdminSaveGoLiveMemberRate(
+  offer: {
+    status?: unknown;
+    disabled?: unknown;
+    commission_store?: unknown;
+    product_type?: unknown;
+  },
+  updateData: AdminOfferUpdateData,
+): void {
+  const nextDisabled = Boolean(updateData.disabled ?? offer.disabled);
+  if (nextDisabled) return;
+  const waitingForReview =
+    typeof offer.status === 'string' &&
+    offer.status.trim().toLowerCase() === 'pending_review';
+  if (offer.disabled !== true && !waitingForReview) return;
+  assertMemberRateForGoLive({
+    commission_store: updateData.commission_store ?? offer.commission_store,
+    product_type:
+      updateData.product_type !== undefined
+        ? coerceProductTypeForPersist(updateData.product_type)
+        : offer.product_type,
+  });
+}
+
+/** #3112 S4: the saved row the member-rate flag reads. */
+type MemberRateFlagRow = Parameters<typeof memberRateCheck>[0] & {
+  countries_iso?: readonly string[] | null;
+  countries?: string | null;
+};
+
+/** #3112 S4: a save that writes a member rate (headline or product rows). */
+function adminSaveSendsMemberRates(updateData: AdminOfferUpdateData): boolean {
+  return (
+    updateData.commission_store !== undefined ||
+    updateData.product_type !== undefined
+  );
 }
 
 type AdminCategoryUpdateData = {
@@ -2148,6 +2205,14 @@ export class AdminService {
         'Your admin session is missing an identity. Please sign in again.',
       );
     }
+    // #3112 S4: a member rate above partner x (1 - fee) is flagged in the
+    // activity log with who saved it. The admin editor's save always passes
+    // its admin when it sends rates (AdminController.updateOffer); the fee is
+    // read before anything is written.
+    const memberRateFee =
+      actor && adminSaveSendsMemberRates(updateData)
+        ? await this.memberRateFeePercent()
+        : undefined;
     if (updateData.merchant_domains !== undefined) {
       updateData = {
         ...updateData,
@@ -2157,6 +2222,15 @@ export class AdminService {
       };
     }
     const updated = await this.writeOfferUpdate(id, updateData);
+    if (memberRateFee !== undefined && actor && updated) {
+      await this.flagMemberRateAbovePartner(
+        id,
+        updated,
+        memberRateFee,
+        actor,
+        access,
+      );
+    }
     if (cashbackChange && actor) {
       // #3112: the brand page's "Partner allows cashback" answer is the
       // #2874 guard, so every change is in the activity log. Appended after
@@ -2252,15 +2326,19 @@ export class AdminService {
     const offer = await this.offerModel
       .findById(requireObjectId(id))
       .select(
-        'status disabled extra_store cashback_allowed countries countries_iso',
+        'status disabled extra_store cashback_allowed countries countries_iso commission_store product_type',
       )
       .lean()
       .exec();
     if (!offer) throw new NotFoundException('Offer not found');
     if (!sendsAnswer) {
       assertAdminSaveGoLiveAnswered(offer, updateData);
-      return undefined;
     }
+    // #3112 S4: the member rate too, before Top Brands is synced.
+    if (updateData.extra_store === true) {
+      assertAdminSaveGoLiveMemberRate(offer, updateData);
+    }
+    if (!sendsAnswer) return undefined;
     return {
       stored:
         typeof offer.cashback_allowed === 'boolean'
@@ -2436,6 +2514,7 @@ export class AdminService {
     if (!offer) throw new NotFoundException('Offer not found');
     // #3112: before any media upload or write.
     assertAdminSaveGoLiveAnswered(offer, updateData);
+    assertAdminSaveGoLiveMemberRate(offer, updateData);
     // #493 — the wide hero and the square logo need different width caps.
     const logoFolder = MEDIA_FOLDER.BRANDS;
     const bannerFolder = MEDIA_FOLDER.BRAND_BANNERS;
@@ -2579,6 +2658,7 @@ export class AdminService {
     }
     // #3112: before any media upload or write.
     assertAdminSaveGoLiveAnswered(offer, updateData);
+    assertAdminSaveGoLiveMemberRate(offer, updateData);
     if (updateData.policy_category_id !== undefined) {
       await this.categoryIntegrity.assertPolicyCategoryAssignmentReady(
         updateData.policy_category_id,
@@ -4485,6 +4565,15 @@ export class AdminService {
       options.cashbackAllowed,
     );
     assertCashbackAllowedAnswered(answer ?? existing.cashback_allowed);
+    // #3112 S4: approving a row that is waiting for review (or rejected) and
+    // switched on puts it live, so it needs a member rate. "Approve only" on
+    // an Off row does not; its switch-on is checked when it happens. A row
+    // that is already live is never blocked.
+    const waitingForReview =
+      existing.status === 'pending_review' || existing.status === 'rejected';
+    if (waitingForReview && existing.disabled !== true) {
+      assertMemberRateForGoLive(existing);
+    }
     const update = {
       $set: {
         status: 'approved',
@@ -4534,6 +4623,80 @@ export class AdminService {
       },
     });
     return updated;
+  }
+
+  /**
+   * #3112 S4: Fee Structure's `system` percent for the member-rate rule (the
+   * fee payouts take), with the 30% fallback, so members get 70% by default.
+   */
+  private async memberRateFeePercent(): Promise<number> {
+    const fee = (await this.feeRateModel.findOne().exec()) as {
+      system?: unknown;
+    } | null;
+    return resolveMemberRateFeePercent(fee?.system);
+  }
+
+  /**
+   * #3112 S4: flags (never blocks) a saved member rate above partner x
+   * (1 - fee), cut to 2 decimals, in the admin activity log with who saved it,
+   * the fee, the ceiling and each value above it. It reads the row as saved,
+   * and is appended after the write, as offer.approved is; a failed append is
+   * not swallowed.
+   */
+  private async flagMemberRateAbovePartner(
+    id: string,
+    saved: unknown,
+    feePercent: number,
+    actor: AdminActor,
+    access: AdminGeoAccess,
+  ): Promise<void> {
+    const row = (
+      saved && typeof (saved as { toObject?: unknown }).toObject === 'function'
+        ? (saved as { toObject: () => unknown }).toObject()
+        : saved
+    ) as MemberRateFlagRow;
+    const check = memberRateCheck(row, feePercent);
+    if (!check.above_partner) return;
+    await this.adminActivity.append({
+      actor_type: 'admin',
+      actor_id: actor.id,
+      actor_label: actor.label,
+      action: 'offer.member_rate.above_partner',
+      entity_type: 'offer',
+      entity_id: id,
+      summary: `Saved a member rate above partner x ${check.member_share_percent}% (${check.status})`,
+      metadata: {
+        ...activityGeoMetadata(tokensFromOffer(row), access),
+        fee_percent: check.fee_percent,
+        status: check.status,
+        percent_ceiling: check.percent_ceiling,
+        amount_ceilings: check.amount_ceilings,
+        findings: check.findings
+          .filter((finding) => finding.ceiling !== null)
+          .map(({ field, member, ceiling }) => ({ field, member, ceiling })),
+      },
+    });
+  }
+
+  /**
+   * #3112 S4: the member-rate check for one programme, read only: the partner
+   * ceiling at Fee Structure's fee, whether it has a member rate, and each
+   * value above the ceiling. The brand page shows it as a warning.
+   */
+  async getOfferMemberRateCheck(
+    offerId: string,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ): Promise<MemberRateCheck> {
+    const offer = await this.offerModel
+      .findById(requireObjectId(offerId))
+      .select(
+        'source offer_id offer_name offer_name_display commission_store commissions product_type countries countries_iso',
+      )
+      .lean()
+      .exec();
+    if (!offer) throw new NotFoundException('Offer not found');
+    assertOfferReadable(tokensFromOffer(offer), access.countrySet);
+    return memberRateCheck(offer, await this.memberRateFeePercent());
   }
 
   /** Reject an offer. Reason is required for audit and is surfaced on the detail view. */

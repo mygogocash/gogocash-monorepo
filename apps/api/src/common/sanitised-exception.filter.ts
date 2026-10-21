@@ -20,6 +20,7 @@ import {
   CASHBACK_ALLOWED_ALREADY_ANSWERED,
   CASHBACK_ALLOWED_UNANSWERED,
 } from '../offer/cashback-allowed';
+import { MEMBER_RATE_MISSING } from '../offer/member-rate-rule';
 import { sanitiseLogUrl } from './sanitise-log-url';
 import {
   PLAY_INTEGRITY_FAILED,
@@ -145,6 +146,10 @@ const ALLOWED_ERROR_CODES = new Set<string>([
   // the stored one (changing it is a brand page edit).
   CASHBACK_ALLOWED_UNANSWERED,
   CASHBACK_ALLOWED_ALREADY_ANSWERED,
+  // No member rate (#3112 S4): the same go-live writes answer 409 with this
+  // code until the programme has a member rate (Cashback). Only the code
+  // passes.
+  MEMBER_RATE_MISSING,
 ]);
 
 /** Only a flat object whose values are all finite numbers is surfaced. */

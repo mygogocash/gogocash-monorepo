@@ -1079,9 +1079,13 @@ export class AdminController {
     const access = this.adminScope
       ? await this.adminScope.resolveFromRequest(req ?? {})
       : HQ_ACCESS;
-    // #3112: a "Partner allows cashback" answer is audited with who saved it.
+    // #3112: a "Partner allows cashback" answer is audited with who saved it,
+    // and so is a member rate above partner x 70% (S4), so a save that sends
+    // either needs the admin's identity.
     const actor =
-      updateData.cashback_allowed !== undefined
+      updateData.cashback_allowed !== undefined ||
+      updateData.commission_store !== undefined ||
+      updateData.product_type !== undefined
         ? requireAdminActor(req ?? {})
         : undefined;
     return this.adminService.updateOffer(id, updateData, access, actor);
@@ -1174,6 +1178,25 @@ export class AdminController {
     return this.adminService.approveOffer(id, adminId, access, {
       cashbackAllowed: body?.cashback_allowed,
     });
+  }
+
+  /**
+   * #3112 S4: the member-rate rule for one programme, read only: partner x
+   * (1 - Fee Structure fee), cut to 2 decimals, whether it has a member rate,
+   * and each member value above that ceiling. The brand page shows it as a
+   * warning; nothing is written.
+   */
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Roles('viewer')
+  @RequirePermission('brands:view')
+  @Get('offer/:id/member-rate-check')
+  async getOfferMemberRateCheck(@Param('id') id: string, @Req() req: Request) {
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req)
+      : HQ_ACCESS;
+    return this.adminService.getOfferMemberRateCheck(id, access);
   }
 
   @UseGuards(AuthAdminGuard)

@@ -297,6 +297,20 @@ describe('Admin Phase-2 RBAC gap closures', () => {
     );
   });
 
+  // #3112 S4: the member-rate check is a read for the brand page warning; it
+  // writes nothing, so it sits at the brand read bar.
+  it('offer member-rate check is a viewer read with brands:view', () => {
+    expect(methodGuards(AdminController, 'getOfferMemberRateCheck')).toEqual(
+      expect.arrayContaining([AuthAdminGuard, RolesGuard]),
+    );
+    expect(rolesOnMethod(AdminController, 'getOfferMemberRateCheck')).toEqual([
+      'viewer',
+    ]);
+    expect(
+      permissionsOnMethod(AdminController, 'getOfferMemberRateCheck'),
+    ).toEqual(['brands:view']);
+  });
+
   it('quest task updates require superadmin because they edit point economics', () => {
     expect(rolesOnMethod(PointController, 'updateQuestTasks')).toContain(
       'superadmin',

@@ -644,6 +644,10 @@ describe('API route inventory', () => {
     //   +1 role_gated). `viewer` plus conversion:view, users:view,
     //   withdraw:view and brands:view, rate limited, country-scoped and
     //   access-logged as universal_search.viewed. Read only.
+    // 2026-10-21 (#3112 S4): GET /admin/offer/{id}/member-rate-check (+1
+    //   path, +1 total, +1 role_gated) at `viewer` + brands:view, country
+    //   scoped. Read only: the member-rate rule (partner x 70%, cut) for the
+    //   brand page warning.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -683,12 +687,14 @@ describe('API route inventory', () => {
       // order approve and reject routes, described above.
       // +1 controller / +1 path / +1 total / +1 role_gated 2026-10-21
       // (#3132): UniversalSearchController, described above.
-      total: 630,
+      // +1 path / +1 total / +1 role_gated 2026-10-21 (#3112 S4): GET
+      // /admin/offer/{id}/member-rate-check, described above.
+      total: 631,
       controllers: 101,
-      paths: 544,
+      paths: 545,
       public: 100,
       authenticated: 145,
-      role_gated: 378,
+      role_gated: 379,
       partner_scoped: 1,
       internal: 6,
     });

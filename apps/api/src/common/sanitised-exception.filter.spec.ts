@@ -25,6 +25,10 @@ import {
   CASHBACK_ALLOWED_UNANSWERED,
   cashbackAllowedAnswerToSave,
 } from '../offer/cashback-allowed';
+import {
+  assertMemberRateForGoLive,
+  MEMBER_RATE_MISSING,
+} from '../offer/member-rate-rule';
 
 function invoke(exception: unknown, url = '/policy/category/abc/retire') {
   const json = jest.fn();
@@ -306,6 +310,29 @@ describe('SanitisedExceptionFilter', () => {
       code: CASHBACK_ALLOWED_ALREADY_ANSWERED,
       message:
         'Change "Partner allows cashback" on the brand page. Approving or attaching cannot change an answer that is already saved.',
+      timestamp: expect.any(String),
+      path: '/admin/offer/abc/approve',
+    });
+  });
+
+  // #3112 S4: a go-live write with no member rate. The admin shows the
+  // message; only the code and message pass.
+  it('given a go-live write with no member rate > then surfaces only its code and message', () => {
+    let refusal: unknown;
+    try {
+      assertMemberRateForGoLive({ commission_store: 0 });
+    } catch (error) {
+      refusal = error;
+    }
+
+    const { status, body } = invoke(refusal, '/admin/offer/abc/approve');
+
+    expect(status).toBe(409);
+    expect(body).toEqual({
+      statusCode: 409,
+      code: MEMBER_RATE_MISSING,
+      message:
+        "Set the member rate (Cashback) before this programme goes live. Without it customers see the partner's full rate.",
       timestamp: expect.any(String),
       path: '/admin/offer/abc/approve',
     });

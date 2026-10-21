@@ -22,6 +22,7 @@ import {
   CASHBACK_ALLOWED_CHANGE_ON_BRAND_PAGE,
   cashbackAllowedAnswer,
 } from "@/lib/cashbackAllowed";
+import { MEMBER_RATE_ATTACH_REASON } from "@/lib/memberRate";
 
 const COUNTRIES = [
   "Thailand",
@@ -136,6 +137,12 @@ export default function BrandFirstCreateForm() {
     (cashbackPick && cashbackPick.id === candidateId
       ? cashbackPick.value
       : null);
+  // #3112 S4: attaching puts the campaign live, which the API refuses
+  // (409 MEMBER_RATE_MISSING) without a member rate. Only an explicit `false`
+  // from the API blocks here; an older API that does not say leaves the
+  // check to the attach itself.
+  const candidateMissesMemberRate =
+    selectedCandidate?.has_member_rate === false;
 
   const filteredCandidates = (candidates.data ?? []).filter((candidate) => {
     const query = candidateSearch.trim().toLowerCase();
@@ -178,6 +185,10 @@ export default function BrandFirstCreateForm() {
     // Brand without its campaign.
     if (integrationMode === "managed" && cashbackAllowed === null) {
       toast.error(CASHBACK_ALLOWED_ATTACH_REASON);
+      return;
+    }
+    if (integrationMode === "managed" && candidateMissesMemberRate) {
+      toast.error(MEMBER_RATE_ATTACH_REASON);
       return;
     }
     const parsedPriority = Number(priority);
@@ -601,6 +612,11 @@ export default function BrandFirstCreateForm() {
                   ) : cashbackAllowed === null ? (
                     <p className="text-head-sm-desc mt-1 text-amber-700 dark:text-amber-600">
                       {CASHBACK_ALLOWED_ATTACH_REASON}
+                    </p>
+                  ) : null}
+                  {candidateMissesMemberRate ? (
+                    <p className="text-head-sm-desc mt-1 text-amber-700 dark:text-amber-600">
+                      {MEMBER_RATE_ATTACH_REASON}
                     </p>
                   ) : null}
                 </div>

@@ -364,6 +364,35 @@ export type AffiliateIntegrationCandidate = {
    * attaching needs an answer, stored or sent with the attach.
    */
   cashback_allowed?: boolean | null;
+  /**
+   * #3112 S4: whether the campaign has a member rate. Attaching puts it live,
+   * which the API refuses (409 MEMBER_RATE_MISSING) without one. Missing on
+   * an older API; then the API's answer to the attach is the only check.
+   */
+  has_member_rate?: boolean;
+};
+
+/**
+ * #3112 S4: the member-rate rule for one programme, read only
+ * (`GET /admin/offer/:id/member-rate-check`). The ceiling is partner x
+ * (1 - Fee Structure fee), cut to 2 decimals (70% of the partner rate by
+ * default). A rate above it is saved as typed and flagged, never blocked.
+ */
+export type MemberRateCheck = {
+  fee_percent: number;
+  member_share_percent: number;
+  has_member_rate: boolean;
+  above_partner: boolean;
+  status:
+    "ok" | "over_ceiling" | "fixed_amount_shown_as_percent" | "not_checkable";
+  percent_ceiling: number | null;
+  amount_ceilings: Record<string, number>;
+  findings: Array<{
+    field: string;
+    member: string;
+    ceiling: string | null;
+    fix: string;
+  }>;
 };
 
 export type AffiliateIntegrationSyncResult = {

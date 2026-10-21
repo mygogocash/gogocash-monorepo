@@ -27,6 +27,12 @@ import {
   assertCashbackAllowedAnswered,
   cashbackAllowedAnswerToSave,
 } from '../offer/cashback-allowed';
+import {
+  assertMemberRateForGoLive,
+  hasMemberRate,
+  memberRateCheck,
+  resolveMemberRateFeePercent,
+} from '../offer/member-rate-rule';
 import { BrandRoute, BrandRouteDocument } from './schemas/brand-route.schema';
 import {
   AffiliateProductImport,
@@ -447,6 +453,15 @@ export class BrandService {
   private async loadBulkPlatformFeePercent(): Promise<number> {
     const fee = await this.feeRateModel.findOne().select('system').lean();
     return resolveBulkFeePercent(fee?.system);
+  }
+
+  /**
+   * #3112 S4: Fee Structure's `system` percent for the member-rate rule, with
+   * the 30% fallback (members get 70%).
+   */
+  private async loadMemberRateFeePercent(): Promise<number> {
+    const fee = await this.feeRateModel.findOne().select('system').lean();
+    return resolveMemberRateFeePercent(fee?.system);
   }
 
   private assertBrandCreateAccess(
@@ -1455,6 +1470,9 @@ export class BrandService {
       assertCashbackAllowedAnswered(
         cashbackAllowed ?? candidate.cashback_allowed,
       );
+      // #3112 S4: and a member rate, or customers see the partner's full
+      // rate. The attach writes no rate; set it on the campaign first.
+      assertMemberRateForGoLive(candidate);
     }
     const updated = await this.offerModel.findOneAndUpdate(
       {
@@ -1539,7 +1557,7 @@ export class BrandService {
   ): Promise<void> {
     const current = await this.offerModel
       .findOne({ _id: integrationId, brand_id: brandId })
-      .select('status disabled cashback_allowed')
+      .select('status disabled cashback_allowed commission_store product_type')
       .lean();
     if (!current)
       throw new NotFoundException('Affiliate integration not found.');
@@ -1550,6 +1568,66 @@ export class BrandService {
     if (approves || switchesOn) {
       assertCashbackAllowedAnswered(current.cashback_allowed);
     }
+    // #3112 S4: a link that is live after this write and was not before
+    // needs a member rate, stored or sent with it. Approving a link that
+    // stays off is not live yet; its switch-on is checked when it happens.
+    const nextDisabled =
+      dto.enabled !== undefined ? !dto.enabled : current.disabled === true;
+    const nextStatus =
+      dto.approved !== undefined
+        ? dto.approved
+          ? 'approved'
+          : 'pending_review'
+        : current.status;
+    const reviewed = (status: unknown) =>
+      status !== 'pending_review' && status !== 'rejected';
+    const liveBefore = current.disabled !== true && reviewed(current.status);
+    const liveAfter = !nextDisabled && reviewed(nextStatus);
+    if (liveAfter && !liveBefore) {
+      assertMemberRateForGoLive({
+        commission_store: dto.commission_store ?? current.commission_store,
+        product_type: current.product_type,
+      });
+    }
+  }
+
+  /**
+   * #3112 S4: flags (never blocks) a saved member rate above partner x
+   * (1 - fee), cut to 2 decimals, in the admin activity log, with the same
+   * action as the brand page editor's save. Reads the link as saved.
+   */
+  private async flagMemberRateAbovePartner(
+    actor: BrandMutationActor,
+    saved: unknown,
+    brandId: Types.ObjectId,
+    feePercent: number,
+  ): Promise<void> {
+    const row = (
+      saved && typeof (saved as { toObject?: unknown }).toObject === 'function'
+        ? (saved as { toObject: () => unknown }).toObject()
+        : saved
+    ) as Parameters<typeof memberRateCheck>[0] & { _id?: unknown };
+    const check = memberRateCheck(row, feePercent);
+    if (!check.above_partner) return;
+    await this.adminActivity.append({
+      actor_type: 'admin',
+      actor_id: actor.id,
+      actor_label: actor.label,
+      action: 'offer.member_rate.above_partner',
+      entity_type: 'offer',
+      entity_id: String(row._id),
+      summary: `Saved a member rate above partner x ${check.member_share_percent}% (${check.status})`,
+      metadata: {
+        brand_id: String(brandId),
+        fee_percent: check.fee_percent,
+        status: check.status,
+        percent_ceiling: check.percent_ceiling,
+        amount_ceilings: check.amount_ceilings,
+        findings: check.findings
+          .filter((finding) => finding.ceiling !== null)
+          .map(({ field, member, ceiling }) => ({ field, member, ceiling })),
+      },
+    });
   }
 
   /**
@@ -2276,6 +2354,12 @@ export class BrandService {
     if (dto.approved === true || dto.enabled === true) {
       await this.assertIntegrationGoLiveAnswered(brandId, integrationId, dto);
     }
+    // #3112 S4: a member rate above partner x (1 - fee) is flagged; the fee
+    // is read before anything is written.
+    const memberRateFee =
+      dto.commission_store !== undefined
+        ? await this.loadMemberRateFeePercent()
+        : undefined;
     const updated = await this.offerModel.findOneAndUpdate(
       { _id: integrationId, brand_id: brandId },
       { $set: patch },
@@ -2293,6 +2377,14 @@ export class BrandService {
         { fields: Object.keys(patch).sort() },
       ),
     );
+    if (memberRateFee !== undefined) {
+      await this.flagMemberRateAbovePartner(
+        auditActor,
+        updated,
+        brandId,
+        memberRateFee,
+      );
+    }
     return projectIntegrationMutationResponse(brand as BrandLean, updated);
   }
 
@@ -2755,18 +2847,22 @@ export class BrandService {
       .select(
         // #3112: cashback_allowed lets the Create Brand form show a stored
         // "Partner allows cashback" answer and ask only when it is unanswered.
-        '_id source offer_id merchant_id provider_external_id partner_display_name offer_name offer_name_display countries preview_url partner_availability partner_last_synced_at status disabled cashback_allowed',
+        // #3112 S4: commission_store and product_type answer has_member_rate
+        // (attaching puts the campaign live, which needs a member rate) and
+        // are not returned.
+        '_id source offer_id merchant_id provider_external_id partner_display_name offer_name offer_name_display countries preview_url partner_availability partner_last_synced_at status disabled cashback_allowed commission_store product_type',
       )
       .sort({ partner_display_name: 1, offer_name: 1, _id: 1 })
       .limit(500)
       .lean();
-    return rows.map((row) => ({
+    return rows.map(({ commission_store, product_type, ...row }) => ({
       ...row,
       partner_display_name:
         row.partner_display_name ||
         row.offer_name_display ||
         row.offer_name ||
         undefined,
+      has_member_rate: hasMemberRate({ commission_store, product_type }),
     }));
   }
 

@@ -1683,6 +1683,8 @@ describe('BrandService', () => {
           tracking_link: 'https://partner.example/track',
           preview_url: 'https://partner.example/store',
           cashback_allowed: true,
+          // #3112 S4: attaching puts it live, which needs a member rate.
+          commission_store: 2.8,
         }),
       );
       offerModel.findOneAndUpdate.mockResolvedValue(updated);
@@ -1907,6 +1909,8 @@ describe('BrandService', () => {
         status: 'pending_review',
         partner_availability: 'available',
         tracking_link: 'https://partner.example/track',
+        // #3112 S4: attaching puts it live, which needs a member rate.
+        commission_store: 2.8,
         ...answer,
       });
       const attach = (cashbackAllowed: boolean) =>
@@ -2129,6 +2133,8 @@ describe('BrandService', () => {
           brand_id: brandId,
           disabled: true,
           cashback_allowed: true,
+          // #3112 S4: switching on also needs a member rate.
+          commission_store: 2.8,
         }),
       );
       offerModel.findOneAndUpdate.mockResolvedValue({
@@ -2991,6 +2997,265 @@ describe('BrandService', () => {
           partner_last_sync_error: 'provider_not_configured',
         }),
       );
+    });
+  });
+
+  describe('member rate rule (#3112 S4)', () => {
+    const actor = { id: 'admin-1', label: 'Admin' };
+
+    it('attachIntegration > an answered managed candidate with no member rate > refuses with 409 MEMBER_RATE_MISSING before claiming it', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findOne.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          source: 'optimise',
+          offer_id: 42,
+          sync_mode: 'managed',
+          status: 'pending_review',
+          partner_availability: 'available',
+          tracking_link: 'https://partner.example/track',
+          cashback_allowed: true,
+          commissions: [{ Commission: '4%' }],
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue(null);
+
+      const failure = await service
+        .attachIntegration(
+          String(brandId),
+          {
+            source: 'optimise',
+            sync_mode: 'managed',
+            integration_id: String(integrationId),
+            countries: ['Thailand'],
+          } as never,
+          actor,
+        )
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(ConflictException);
+      expect((failure as ConflictException).getResponse()).toMatchObject({
+        code: 'MEMBER_RATE_MISSING',
+      });
+      expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [
+        'switching on an approved off link',
+        { enabled: true },
+        { status: 'approved', disabled: true },
+      ],
+      [
+        'approving a pending link that is on',
+        { approved: true },
+        { status: 'pending_review', disabled: false },
+      ],
+    ])(
+      'updateIntegration > %s with no member rate > refuses with 409 MEMBER_RATE_MISSING and saves nothing',
+      async (_label, dto, stored) => {
+        const brandId = new Types.ObjectId();
+        const integrationId = new Types.ObjectId();
+        brandModel.findById.mockReturnValue(
+          makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+        );
+        offerModel.findOne.mockReturnValue(
+          makeLeanQuery({
+            _id: integrationId,
+            brand_id: brandId,
+            cashback_allowed: true,
+            ...stored,
+          }),
+        );
+        offerModel.findOneAndUpdate.mockResolvedValue({ _id: integrationId });
+
+        const failure = await service
+          .updateIntegration(
+            String(brandId),
+            String(integrationId),
+            dto as never,
+            actor,
+          )
+          .catch((error: unknown) => error);
+
+        expect(failure).toBeInstanceOf(ConflictException);
+        expect((failure as ConflictException).getResponse()).toMatchObject({
+          code: 'MEMBER_RATE_MISSING',
+        });
+        expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+      },
+    );
+
+    it('updateIntegration > a member rate sent with the switch-on > saves', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          brand_id: brandId,
+          status: 'approved',
+          disabled: true,
+          cashback_allowed: true,
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        brand_id: brandId,
+        disabled: false,
+        commission_store: 2.8,
+      });
+
+      await service.updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { enabled: true, commission_store: 2.8 } as never,
+        actor,
+      );
+
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: integrationId, brand_id: brandId },
+        { $set: { commission_store: 2.8, disabled: false } },
+        { returnDocument: 'after', runValidators: true },
+      );
+    });
+
+    it('updateIntegration > approving a pending link that stays off > is not refused (it does not go live)', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          brand_id: brandId,
+          status: 'pending_review',
+          disabled: true,
+          cashback_allowed: true,
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({ _id: integrationId });
+
+      await service.updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { approved: true } as never,
+        actor,
+      );
+
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalled();
+    });
+
+    it('updateIntegration > a member rate above partner x 70% > is saved as typed and flagged in the activity log', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        brand_id: brandId,
+        source: 'optimise',
+        offer_id: 42,
+        countries_iso: ['TH'],
+        commission_store: 4.9,
+        commissions: [{ Commission: '4.2%' }],
+      });
+
+      await service.updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { commission_store: 4.9 } as never,
+        actor,
+      );
+
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: integrationId, brand_id: brandId },
+        { $set: { commission_store: 4.9 } },
+        { returnDocument: 'after', runValidators: true },
+      );
+      expect(adminActivity.append).toHaveBeenCalledWith(
+        expect.objectContaining({
+          actor_type: 'admin',
+          actor_id: 'admin-1',
+          action: 'offer.member_rate.above_partner',
+          entity_type: 'offer',
+          entity_id: String(integrationId),
+          summary: 'Saved a member rate above partner x 70% (over_ceiling)',
+          metadata: expect.objectContaining({
+            brand_id: String(brandId),
+            fee_percent: 30,
+            status: 'over_ceiling',
+            percent_ceiling: 2.94,
+            findings: [
+              {
+                field: 'commission_store',
+                member: '4.9%',
+                ceiling: '2.94%',
+              },
+            ],
+          }),
+        }),
+      );
+    });
+
+    it('updateIntegration > a member rate within partner x 70% > is not flagged', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        brand_id: brandId,
+        commission_store: 2.94,
+        commissions: [{ Commission: '4.2%' }],
+      });
+
+      await service.updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { commission_store: 2.94 } as never,
+        actor,
+      );
+
+      expect(adminActivity.append).not.toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'offer.member_rate.above_partner' }),
+      );
+    });
+
+    it('listIntegrationCandidates > tells Create Brand whether each candidate has a member rate', async () => {
+      const selectChain = {
+        sort: jest.fn().mockReturnThis(),
+        limit: jest.fn().mockReturnThis(),
+        lean: jest.fn().mockResolvedValue([
+          {
+            _id: new Types.ObjectId(),
+            commission_store: 2.8,
+            product_type: [],
+          },
+          { _id: new Types.ObjectId(), commission_store: 0, product_type: [] },
+        ]),
+      };
+      const select = jest.fn().mockReturnValue(selectChain);
+      offerModel.find.mockReturnValue({ select });
+
+      const result = await service.listIntegrationCandidates('involve');
+
+      const fields = String(select.mock.calls[0]?.[0] ?? '').split(' ');
+      expect(fields).toEqual(
+        expect.arrayContaining(['commission_store', 'product_type']),
+      );
+      expect(result.map((row) => row.has_member_rate)).toEqual([true, false]);
+      // Only the answer leaves the API, not the rows it was read from.
+      expect(result[0]).not.toHaveProperty('product_type');
     });
   });
 

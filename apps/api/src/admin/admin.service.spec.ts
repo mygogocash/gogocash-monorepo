@@ -4478,6 +4478,8 @@ describe('AdminService', () => {
             disabled: true,
             cashback_allowed: null,
             countries_iso: ['TH'],
+            // #3112 S4: going live also needs a member rate.
+            commission_store: 2.8,
           }),
         );
         offerModel.findByIdAndUpdate.mockReturnValue(
@@ -4639,6 +4641,217 @@ describe('AdminService', () => {
       );
     });
 
+    describe('member rate rule (#3112 S4)', () => {
+      const actor = { id: 'admin-7', label: 'ops@gogocash.co' };
+      const answered = { cashback_allowed: true, countries_iso: ['TH'] };
+
+      it.each([
+        ['missing', {}],
+        ['0', { commission_store: 0 }],
+      ])(
+        'given an answered switched-off row whose member rate is %s > then switching it on is refused with 409 MEMBER_RATE_MISSING and nothing is saved',
+        async (_label, rate) => {
+          categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+            legacy(),
+          );
+          offerModel.findByIdAndUpdate.mockReturnValue(
+            makeQuery({ _id: offerId }),
+          );
+          offerModel.findById.mockReturnValue(
+            makeQuery({ _id: offerId, disabled: true, ...answered, ...rate }),
+          );
+
+          const failure = await service
+            .updateOffer(offerId, { disabled: false })
+            .catch((error: unknown) => error);
+
+          expect(failure).toBeInstanceOf(ConflictException);
+          expect((failure as ConflictException).getResponse()).toMatchObject({
+            code: 'MEMBER_RATE_MISSING',
+          });
+          expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+          expect(adminActivity.append).not.toHaveBeenCalled();
+        },
+      );
+
+      it('given a member rate sent in the same save > then it switches on', async () => {
+        categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+          legacy(),
+        );
+        feeRateModel.findOne.mockReturnValue(makeQuery({ system: 30 }));
+        offerModel.findById.mockReturnValue(
+          makeQuery({ _id: offerId, disabled: true, ...answered }),
+        );
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId }),
+        );
+
+        await service.updateOffer(
+          offerId,
+          { disabled: false, commission_store: 2.8 },
+          undefined,
+          actor,
+        );
+
+        const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+        expect(persisted.disabled).toBe(false);
+        expect(persisted.commission_store).toBe(2.8);
+      });
+
+      it('given a fixed-amount programme (cash rows only) > then switching it on is allowed', async () => {
+        categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+          legacy(),
+        );
+        offerModel.findById.mockReturnValue(
+          makeQuery({
+            _id: offerId,
+            disabled: true,
+            ...answered,
+            commission_store: 0,
+            product_type: [
+              { name: 'Plan', pay_in: 'cash', amount: 6.37, currency: 'USD' },
+            ],
+          }),
+        );
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId }),
+        );
+
+        await service.updateOffer(offerId, { disabled: false });
+
+        expect(offerModel.findByIdAndUpdate).toHaveBeenCalled();
+      });
+
+      it('given an answered row waiting for review that the save keeps on, put in Top Brands > then it is refused before Top Brands is synced', async () => {
+        categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+          legacy(),
+        );
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId }),
+        );
+        topBrandConfigModel.findOne.mockReturnValue(
+          makeQuery({ brands: [], brandsDesktop: [], brandsMobile: [] }),
+        );
+        topBrandConfigModel.updateOne.mockResolvedValue({ acknowledged: true });
+        offerModel.findById.mockReturnValue(
+          makeQuery({
+            _id: offerId,
+            status: 'pending_review',
+            disabled: false,
+            ...answered,
+          }),
+        );
+
+        const failure = await service
+          .updateOffer(offerId, { lookup_value: 'brand_th', extra_store: true })
+          .catch((error: unknown) => error);
+
+        expect(failure).toBeInstanceOf(ConflictException);
+        expect((failure as ConflictException).getResponse()).toMatchObject({
+          code: 'MEMBER_RATE_MISSING',
+        });
+        expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+        expect(topBrandConfigModel.updateOne).not.toHaveBeenCalled();
+      });
+
+      it('given a row that is already live with no member rate > then editing it is not blocked', async () => {
+        categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+          legacy(),
+        );
+        offerModel.findById.mockReturnValue(
+          makeQuery({ _id: offerId, disabled: false, status: 'approved' }),
+        );
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId }),
+        );
+
+        await service.updateOffer(offerId, { lookup_value: 'brand_th' });
+
+        expect(offerModel.findByIdAndUpdate).toHaveBeenCalled();
+      });
+
+      it('given a saved member rate above partner x 70% > then it is saved as typed and flagged in the activity log', async () => {
+        categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+          legacy(),
+        );
+        feeRateModel.findOne.mockReturnValue(makeQuery({ system: 30 }));
+        const stored = {
+          _id: offerId,
+          source: 'involve',
+          offer_id: 4883,
+          offer_name: 'Agoda',
+          disabled: false,
+          status: 'approved',
+          countries_iso: ['TH'],
+          commissions: [{ Commission: '4.2%' }],
+          product_type: [],
+        };
+        offerModel.findById.mockReturnValue(makeQuery(stored));
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ ...stored, commission_store: 4.9 }),
+        );
+
+        await service.updateOffer(
+          offerId,
+          { commission_store: 4.9 },
+          undefined,
+          actor,
+        );
+
+        const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+        // Flag, never block: the admin's rate is saved exactly as typed.
+        expect(persisted.commission_store).toBe(4.9);
+        expect(adminActivity.append).toHaveBeenCalledWith({
+          actor_type: 'admin',
+          actor_id: 'admin-7',
+          actor_label: 'ops@gogocash.co',
+          action: 'offer.member_rate.above_partner',
+          entity_type: 'offer',
+          entity_id: offerId,
+          summary: 'Saved a member rate above partner x 70% (over_ceiling)',
+          metadata: expect.objectContaining({
+            market: 'TH',
+            fee_percent: 30,
+            status: 'over_ceiling',
+            percent_ceiling: 2.94,
+            findings: [
+              {
+                field: 'commission_store',
+                member: '4.9%',
+                ceiling: '2.94%',
+              },
+            ],
+          }),
+        });
+      });
+
+      it('given a saved member rate at partner x 70%, cut > then nothing is flagged', async () => {
+        categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+          legacy(),
+        );
+        feeRateModel.findOne.mockReturnValue(makeQuery({ system: 30 }));
+        const stored = {
+          _id: offerId,
+          disabled: false,
+          status: 'approved',
+          commissions: [{ Commission: '4.2%' }],
+        };
+        offerModel.findById.mockReturnValue(makeQuery(stored));
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ ...stored, commission_store: 2.94 }),
+        );
+
+        await service.updateOffer(
+          offerId,
+          { commission_store: 2.94 },
+          undefined,
+          actor,
+        );
+
+        expect(adminActivity.append).not.toHaveBeenCalled();
+      });
+    });
+
     it('updateOffer > given omitted booleans and zero economics > then it preserves flags and persists zeros', async () => {
       offerModel.findById.mockReturnValue(
         makeQuery({
@@ -4711,6 +4924,8 @@ describe('AdminService', () => {
           disabled: true,
           // #3112: switching on needs "Partner allows cashback" answered.
           cashback_allowed: true,
+          // #3112 S4: and a member rate.
+          commission_store: 2.8,
           extra_store: false,
           partner_display_name: 'Makro PRO - CPS',
           partner_description: '<p>Makro PRO partner description</p>',
@@ -6529,6 +6744,55 @@ describe('AdminService', () => {
 
     // #3112: "Partner allows cashback" has no default and must be answered
     // before a programme can go live.
+    describe('member rate rule (#3112 S4)', () => {
+      it('given an answered row that is switched on and has no member rate > then approving it is refused with 409 MEMBER_RATE_MISSING', async () => {
+        const offerId = new Types.ObjectId().toString();
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId, status: 'approved' }),
+        );
+        offerModel.findById.mockReturnValue(
+          makeQuery({
+            _id: offerId,
+            countries_iso: ['TH'],
+            status: 'pending_review',
+            disabled: false,
+            cashback_allowed: true,
+          }),
+        );
+
+        const failure = await service
+          .approveOffer(offerId, 'admin-1')
+          .catch((error: unknown) => error);
+
+        expect(failure).toBeInstanceOf(ConflictException);
+        expect((failure as ConflictException).getResponse()).toMatchObject({
+          code: 'MEMBER_RATE_MISSING',
+        });
+        expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+        expect(adminActivity.append).not.toHaveBeenCalled();
+      });
+
+      it('given an answered switched-off row with no member rate > then "Approve only" still approves (it does not put the row live)', async () => {
+        const offerId = new Types.ObjectId().toString();
+        offerModel.findById.mockReturnValue(
+          makeQuery({
+            _id: offerId,
+            countries_iso: ['TH'],
+            status: 'pending_review',
+            disabled: true,
+            cashback_allowed: true,
+          }),
+        );
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId, status: 'approved' }),
+        );
+
+        await service.approveOffer(offerId, 'admin-1');
+
+        expect(offerModel.findByIdAndUpdate).toHaveBeenCalled();
+      });
+    });
+
     describe('partner allows cashback (#3112)', () => {
       it.each([
         ['null (a new partner programme)', { cashback_allowed: null }],
@@ -6574,6 +6838,8 @@ describe('AdminService', () => {
               _id: offerId,
               countries_iso: ['TH'],
               status: 'pending_review',
+              // #3112 S4: the row is on, so approving it needs a member rate.
+              commission_store: 2.8,
               ...stored,
             }),
           );
@@ -6660,6 +6926,8 @@ describe('AdminService', () => {
               countries_iso: ['TH'],
               status: 'pending_review',
               cashback_allowed: answer,
+              // #3112 S4: the row is on, so approving it needs a member rate.
+              commission_store: 2.8,
             }),
           );
           offerModel.findByIdAndUpdate.mockReturnValue(
@@ -6686,6 +6954,8 @@ describe('AdminService', () => {
             countries_iso: ['TH'],
             status: 'pending_review',
             cashback_allowed: null,
+            // #3112 S4: the row is on, so approving it needs a member rate.
+            commission_store: 2.8,
           }),
         );
         // The guarded write matches nothing: someone saved an answer first.
@@ -6725,6 +6995,94 @@ describe('AdminService', () => {
         expect(update.$set.status).toBe('approved');
         expect(update.$set).not.toHaveProperty('cashback_allowed');
       });
+    });
+  });
+
+  describe('getOfferMemberRateCheck (#3112 S4)', () => {
+    const TH_ACCESS = {
+      scope: { kind: 'country' as const, countryCodes: ['TH'] },
+      countrySet: ['TH'] as const,
+    };
+
+    it('given a programme above partner x (1 - Fee Structure fee) > then it reports the ceiling and the finding, read only', async () => {
+      const offerId = new Types.ObjectId().toString();
+      feeRateModel.findOne.mockReturnValue(makeQuery({ system: 30 }));
+      offerModel.findById.mockReturnValue(
+        makeQuery({
+          _id: offerId,
+          source: 'involve',
+          offer_id: 4883,
+          offer_name: 'Agoda',
+          countries_iso: ['TH'],
+          commission_store: 4.9,
+          commissions: [{ Commission: '4.2%' }, { Commission: '1.05%' }],
+          product_type: [],
+        }),
+      );
+
+      const check = await service.getOfferMemberRateCheck(offerId);
+
+      expect(check).toEqual({
+        fee_percent: 30,
+        member_share_percent: 70,
+        has_member_rate: true,
+        above_partner: true,
+        status: 'over_ceiling',
+        percent_ceiling: 2.94,
+        amount_ceilings: {},
+        findings: [
+          {
+            field: 'commission_store',
+            member: '4.9%',
+            ceiling: '2.94%',
+            fix: 'Set commission_store to at most 2.94%.',
+          },
+        ],
+      });
+      expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('given no Fee Structure row > then the 30% fallback (members get 70%) applies', async () => {
+      const offerId = new Types.ObjectId().toString();
+      feeRateModel.findOne.mockReturnValue(makeQuery(null));
+      offerModel.findById.mockReturnValue(
+        makeQuery({
+          _id: offerId,
+          countries_iso: ['TH'],
+          commissions: [{ Commission: '4%' }],
+        }),
+      );
+
+      const check = await service.getOfferMemberRateCheck(offerId);
+
+      expect(check).toMatchObject({
+        fee_percent: 30,
+        member_share_percent: 70,
+        has_member_rate: false,
+        above_partner: false,
+        percent_ceiling: 2.8,
+      });
+    });
+
+    it('given an unknown offer > then 404', async () => {
+      offerModel.findById.mockReturnValue(makeQuery(null));
+
+      await expect(
+        service.getOfferMemberRateCheck(new Types.ObjectId().toString()),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('given a country-TH admin and a VN programme > then it is refused', async () => {
+      offerModel.findById.mockReturnValue(
+        makeQuery({ _id: 'x', countries_iso: ['VN'], commissions: [] }),
+      );
+
+      await expect(
+        service.getOfferMemberRateCheck(
+          new Types.ObjectId().toString(),
+          TH_ACCESS,
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenException);
     });
   });
 

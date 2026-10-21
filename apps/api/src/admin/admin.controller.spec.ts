@@ -75,6 +75,7 @@ describe('AdminController', () => {
       findAll: stub(),
       updateOffer: stub(),
       approveOffer: stub(),
+      getOfferMemberRateCheck: stub(),
       rejectOffer: stub(),
       createCategory: stub(),
       updateCategory: stub(),
@@ -873,6 +874,8 @@ describe('AdminController', () => {
           offer_name_display: 'Nike',
         } as never,
         {},
+        // #3112 S4: a rate save is flagged with who saved it.
+        { user: { sub: 'admin-7', username: 'ops' } } as never,
       );
 
       const arg = adminService.updateOffer.mock.calls[0][1];
@@ -923,6 +926,37 @@ describe('AdminController', () => {
       },
     );
 
+    // #3112 S4: a member rate above partner x 70% is flagged in the activity
+    // log with who saved it, so a rate save passes the admin to the service.
+    it.each([
+      ['commission_store', { commission_store: 4.9 }],
+      ['product_types', { product_types: '[]' }],
+    ])(
+      'updateOffer > given %s > then the admin is passed for the member-rate flag',
+      async (_label, body) => {
+        await controller.updateOffer('offer-1', body as never, {}, {
+          user: { sub: 'admin-7', username: 'ops' },
+        } as never);
+
+        expect(adminService.updateOffer.mock.calls[0][3]).toEqual({
+          id: 'admin-7',
+          label: 'ops',
+        });
+      },
+    );
+
+    it('updateOffer > given a rate from a session with no identity > then it is refused before any save (#3112 S4)', async () => {
+      await expect(
+        controller.updateOffer(
+          'offer-1',
+          { commission_store: 4.9 } as never,
+          {},
+          { user: {} } as never,
+        ),
+      ).rejects.toThrow('missing an identity');
+      expect(adminService.updateOffer).not.toHaveBeenCalled();
+    });
+
     it('updateOffer > given a cashback answer from a session with no identity > then it is refused before any save (#3112)', async () => {
       await expect(
         controller.updateOffer(
@@ -948,6 +982,7 @@ describe('AdminController', () => {
         'offer-1',
         { commission_store: 0 as never, max_cap: 0 as never } as never,
         {},
+        { user: { sub: 'admin-7', username: 'ops' } } as never,
       );
 
       const arg = adminService.updateOffer.mock.calls[0][1];
@@ -1280,6 +1315,19 @@ describe('AdminController', () => {
         'admin-77',
         { scope: { kind: 'hq' }, countrySet: 'all' },
         { cashbackAllowed: false },
+      );
+    });
+  });
+
+  // #3112 S4: the brand page's member-rate warning, read only.
+  describe('getOfferMemberRateCheck', () => {
+    it('getOfferMemberRateCheck > given an offer id > then it reads the check under the admin scope', async () => {
+      const req = { user: { sub: 'admin-77' } } as unknown as Request;
+      await controller.getOfferMemberRateCheck('offer-5', req);
+
+      expect(adminService.getOfferMemberRateCheck).toHaveBeenCalledWith(
+        'offer-5',
+        { scope: { kind: 'hq' }, countrySet: 'all' },
       );
     });
   });

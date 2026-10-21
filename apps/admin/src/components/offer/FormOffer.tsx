@@ -34,6 +34,7 @@ import {
 import { OfferPolicyModeSwitch } from "./OfferPolicyModeSwitch";
 import Switch from "../form/switch/Switch";
 import { CashbackAllowedChoice } from "./CashbackAllowedChoice";
+import { MemberRateCheckNotice } from "./MemberRateCheckNotice";
 import { CASHBACK_ALLOWED_SWITCH_ON_REASON } from "@/lib/cashbackAllowed";
 import {
   Offer,
@@ -2933,6 +2934,14 @@ const FormOffer = ({
                 until it loads.
               </p>
             ) : null}
+            {/* #3112 S4: the server's member-rate rule for this programme. */}
+            <MemberRateCheckNotice
+              offerId={offer?._id}
+              savedKey={JSON.stringify([
+                formBaseline.snapshot.commission_store ?? null,
+                formBaseline.snapshot.product_types ?? null,
+              ])}
+            />
             <fieldset
               key={cashbackEditKey}
               disabled={!editingCashback || isLoading}
