@@ -22,7 +22,7 @@ export const ADD_CONVERSION_FROZEN = 'ADD_CONVERSION_FROZEN';
  * Admin activity action written for every refused attempt, so an operator or
  * script still calling the frozen route is visible in Platform Activity.
  */
-export const ADD_CONVERSION_REFUSED_ACTION = 'conversion.create_refused';
+const ADD_CONVERSION_REFUSED_ACTION = 'conversion.create_refused';
 
 const ADD_CONVERSION_FROZEN_MESSAGE =
   'Adding a conversion by hand is switched off. Orders come only from partner records. To pay a member by hand, use Create Reward.';
