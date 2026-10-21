@@ -60,10 +60,10 @@ export function partnerRecordSyncMode(
 }
 
 /** `resolved_by` on a claim the partner's own record decided. */
-export const PARTNER_RECORD_RESOLVER = 'partner_record';
+const PARTNER_RECORD_RESOLVER = 'partner_record';
 
 /** Claims still waiting for the partner's answer (legacy `investigating` too). */
-export const OPEN_CLAIM_STATUSES = [
+const OPEN_CLAIM_STATUSES = [
   'pending',
   'under_review',
   'investigating',

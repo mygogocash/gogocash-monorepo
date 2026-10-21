@@ -137,7 +137,7 @@ type SendPackClaim = Pick<
  * Entered in the partner's tool, the partner's answer comes back tagged to
  * the claimant, so the claim links to it on its own.
  */
-export function memberTag(userId: string): string {
+function memberTag(userId: string): string {
   return `user_id:${userId.trim()}`;
 }
 
