@@ -84,10 +84,11 @@ describe('flash-sale projections', () => {
     }
   });
 
-  it('loads the offer economics resolveOfferCashbackLabel reads for the brand rate', () => {
+  it('loads the member-rate fields resolveOfferCashbackLabel reads for the brand rate, never the partner terms (#3129)', () => {
     const fields = FLASH_SALE_OFFER_SELECT.split(/\s+/);
     expect(fields).toContain('commission_store');
-    expect(fields).toContain('commissions');
+    expect(fields).toContain('product_type');
+    expect(fields).not.toContain('commissions');
   });
 
   it('loads every field isPublicCouponEligible reads', () => {
@@ -368,11 +369,26 @@ describe('toBrandFlashSaleItem', () => {
     expect(findForbiddenEngagementFields(item)).toEqual([]);
   });
 
-  it('derives the rate from partner commissions at the customer share when commission_store is unset', () => {
+  it('#3129 > given only partner commissions > then the rate is null, never partner x 70%', () => {
     const item = toBrandFlashSaleItem(
       offerRow({ commissions: [{ rate: '10%' }, { rate: '4%' }] }),
     );
-    expect(item?.cashbackRate).toBe('7%');
+    expect(item?.cashbackRate).toBeNull();
+    expect(JSON.stringify(item)).not.toMatch(/7%|10%/);
+  });
+
+  it('#3129 > given member product-type rows under a 0 headline > then the highest row is the rate', () => {
+    const item = toBrandFlashSaleItem(
+      offerRow({
+        commission_store: 0,
+        commissions: [{ rate: '13.37%' }],
+        product_type: [
+          { name: 'Electronics', pay_in: 'cashback', commission_info: '4.44' },
+          { name: 'Fashion', pay_in: 'cashback', commission_info: '6.66' },
+        ],
+      }),
+    );
+    expect(item?.cashbackRate).toBe('6.66%');
   });
 
   it.each([

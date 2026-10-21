@@ -356,9 +356,11 @@ describe('FlashSaleService.getCurrent', () => {
       }
       const select = offerFind.mock.results[0].value.select as jest.Mock;
       const [fields] = select.mock.calls[0] as [string];
+      // #3129: the member-rate fields, never the partner's own terms.
       expect(fields.split(/\s+/)).toEqual(
-        expect.arrayContaining(['commission_store', 'commissions']),
+        expect.arrayContaining(['commission_store', 'product_type']),
       );
+      expect(fields.split(/\s+/)).not.toContain('commissions');
       expect(findForbiddenEngagementFields(response)).toEqual([]);
     });
 

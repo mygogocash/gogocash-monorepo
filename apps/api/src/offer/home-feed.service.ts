@@ -136,8 +136,10 @@ const OFFER_POOL_SELECT = [
   'cashback_allowed',
   'is_global',
   'countries_iso',
+  // #3129: the member-rate fields the brand rate reads. The partner's
+  // `commissions` are never a shown rate, so they are not selected.
   'commission_store',
-  'commissions',
+  'product_type',
   'logo',
   'logo_desktop',
   'logo_mobile',

@@ -10,6 +10,11 @@ import {
   parseMapMerchantsArgs,
   runMapMerchants,
 } from '../../scripts/map-gototrack-merchants';
+import type { MemberCashbackFields } from 'src/offer/member-cashback-rate';
+
+/** The whole offer goes in, partner terms included: the rule ignores them. */
+const derive = (offer: object) =>
+  deriveCashbackRate(offer as MemberCashbackFields);
 
 type FakeBrand = { _id: string; brand_slug: string };
 type FakeOffer = {
@@ -134,6 +139,9 @@ function shopeeState(): FakeState {
         merchant_id: 103876,
         brand_id: SHOPEE_BRAND_ID,
         source: 'involve',
+        // #3129: the member rate is what the mapped row carries; the
+        // partner's 5% beside it is never read.
+        commission_store: 3.5,
         commissions: [{ Commission: '5%' }],
       },
     ],
@@ -205,25 +213,42 @@ describe('isRealBrandObjectId', () => {
 });
 
 describe('deriveCashbackRate', () => {
-  it('reads Commission percent from Involve-shaped commission objects and applies the platform fee', () => {
-    expect(deriveCashbackRate({ commissions: [{ Commission: '5%' }] })).toBe(
-      '3.5%',
-    );
+  // #3129 (founder decision, 2026-10-21): the GoGoTrack rate is the member
+  // rate the app shows, never derived from the partner's rate.
+  it('#3129 > given only Involve partner commissions > then there is no rate, not partner x 70%', () => {
+    expect(derive({ commissions: [{ Commission: '5%' }] })).toBe('');
+  });
+
+  it('#3129 > given member product-type rows under a 0 headline > then the highest row is the rate', () => {
+    expect(
+      derive({
+        commission_store: 0,
+        commissions: [{ Commission: '13.37%' }],
+        product_type: [
+          { name: 'Electronics', pay_in: 'cashback', commission_info: '4.44' },
+          { name: 'Fashion', pay_in: 'cashback', commission_info: '6.66' },
+        ],
+      }),
+    ).toBe('6.66%');
+  });
+
+  it('#3106 > cuts the member rate to 2 decimals, never rounds it up', () => {
+    expect(derive({ commission_store: 2.958 })).toBe('2.95%');
   });
 
   it('never returns "[object Object]" when commissions are Involve-shaped', () => {
-    const label = deriveCashbackRate({ commissions: [{ Commission: '5%' }] });
+    const label = derive({ commissions: [{ Commission: '5%' }] });
     expect(label).not.toContain('[object Object]');
   });
 
   it('returns empty string when no commissions are present', () => {
-    expect(deriveCashbackRate({ commissions: [] })).toBe('');
-    expect(deriveCashbackRate({})).toBe('');
+    expect(derive({ commissions: [] })).toBe('');
+    expect(derive({})).toBe('');
   });
 
   it('prefers commission_store when present and positive', () => {
     expect(
-      deriveCashbackRate({
+      derive({
         commission_store: 4,
         commissions: [{ Commission: '5%' }],
       }),

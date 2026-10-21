@@ -67,6 +67,11 @@ import 'dotenv/config';
 import { readFileSync } from 'node:fs';
 import mongoose from 'mongoose';
 
+import {
+  memberCashbackRate,
+  type MemberCashbackFields,
+} from '../src/offer/member-cashback-rate';
+
 export type MapMerchantsMode = 'map' | 'enable';
 
 /**
@@ -134,8 +139,9 @@ type OfferRow = {
   merchant_id: number;
   brand_id: string;
   source: string;
-  commissions?: unknown[];
+  /** #3129: the member-rate fields `deriveCashbackRate` reads. */
   commission_store?: number;
+  product_type?: unknown;
 };
 
 type RemoteOffer = { offer_id: number; merchant_id: number };
@@ -198,53 +204,16 @@ export function isRealBrandObjectId(value: unknown): boolean {
   return typeof value === 'string' && /^[a-f0-9]{24}$/.test(value);
 }
 
-const DEFAULT_PLATFORM_FEE_PERCENT = 30;
-const round2 = (n: number) => Math.round(n * 100) / 100;
-
-function parseCommissionPercent(value: unknown): number | null {
-  if (value == null) return null;
-  const str = typeof value === 'string' ? value : String(value);
-  const match = str.trim().match(/([\d.]+)\s*%/);
-  if (!match) return null;
-  const parsed = parseFloat(match[1]);
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
-function collectInvolvePercents(commissions: unknown[] | undefined): number[] {
-  const percents: number[] = [];
-  for (const row of commissions ?? []) {
-    if (row != null && typeof row === 'object' && !Array.isArray(row)) {
-      for (const value of Object.values(row as Record<string, unknown>)) {
-        const percent = parseCommissionPercent(value);
-        if (percent != null) percents.push(percent);
-      }
-    } else {
-      const percent = parseCommissionPercent(row);
-      if (percent != null) percents.push(percent);
-    }
-  }
-  return percents;
-}
-
 /**
- * Mirrors `apps/admin/src/lib/offerDeeplink.ts#formatOfferCashbackLabel` — the
- * customer-facing label. Keeps the mapping script from re-inventing what the
- * admin already agreed on: `commission_store` wins when positive, otherwise the
- * best Involve `Commission` percent net of the platform fee.
+ * The GoGoTrack merchant's shown rate: the customer-facing member rate, by the
+ * shared API rule (`memberCashbackRate`, #3129, the same rule as the app).
+ * `commission_store` above 0, else the member's product-type rows; '' when the
+ * offer has no member rate. The partner's `commissions` are never read
+ * (founder decision, 2026-10-21): this used to fall back to the partner's
+ * rate x 70%, rounded.
  */
-export function deriveCashbackRate(offer: {
-  commission_store?: number;
-  commissions?: unknown[];
-}): string {
-  const store = offer.commission_store;
-  if (typeof store === 'number' && Number.isFinite(store) && store > 0) {
-    return `${store}%`;
-  }
-  const percents = collectInvolvePercents(offer.commissions);
-  if (percents.length === 0) return '';
-  const max = Math.max(...percents);
-  const net = round2(max * (1 - DEFAULT_PLATFORM_FEE_PERCENT / 100));
-  return `${net}%`;
+export function deriveCashbackRate(offer: MemberCashbackFields): string {
+  return memberCashbackRate(offer) ?? '';
 }
 
 export function buildMappingUpdate(resolved: {
@@ -777,8 +746,8 @@ export function createMongoosePort(
         merchant_id: row.merchant_id,
         brand_id: row.brand_id ? String(row.brand_id) : '',
         source: row.source,
-        commissions: row.commissions,
         commission_store: row.commission_store,
+        product_type: row.product_type,
       };
     },
     async findInvolveOffersByBrand(brandId) {
@@ -795,16 +764,16 @@ export function createMongoosePort(
           merchant_id: number;
           brand_id: unknown;
           source: string;
-          commissions?: unknown[];
           commission_store?: number;
+          product_type?: unknown;
         }) => ({
           _id: String(row._id),
           offer_id: row.offer_id,
           merchant_id: row.merchant_id,
           brand_id: String(row.brand_id),
           source: row.source,
-          commissions: row.commissions,
           commission_store: row.commission_store,
+          product_type: row.product_type,
         }),
       );
     },

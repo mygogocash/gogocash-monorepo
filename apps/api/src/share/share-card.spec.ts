@@ -187,13 +187,43 @@ describe('shopCard', () => {
     });
   });
 
-  it('given only partner commissions > then the platform share is taken off, as GET /offer/:id does', () => {
+  it('#3129 > given only partner commissions > then the card shows no figure, never partner x 70%', () => {
     const card = shopCard({
       _id: OFFER_ID,
       offer_name: 'Lazada',
       commissions: [{ rate: '10%' }],
     });
-    expect(card).toMatchObject({ kind: 'shop', cashback: '7%' });
+    expect(card).toMatchObject({
+      kind: 'shop',
+      cashback: '',
+      title: 'Lazada | GoGoCash',
+      description:
+        'Shop Lazada through GoGoCash and get cashback on your order.',
+    });
+    expect(JSON.stringify(card)).not.toMatch(/7%|10%/);
+  });
+
+  it('#3129 > given member product-type rows > then the card shows the highest member row', () => {
+    const card = shopCard({
+      _id: OFFER_ID,
+      offer_name: 'Lazada',
+      commission_store: 0,
+      commissions: [{ rate: '13.37%' }],
+      product_type: [
+        { name: 'Electronics', pay_in: 'cashback', commission_info: '4.44' },
+        { name: 'Fashion', pay_in: 'cashback', commission_info: '6.66' },
+      ],
+    });
+    expect(card).toMatchObject({
+      cashback: '6.66%',
+      title: 'Lazada · up to 6.66% cashback | GoGoCash',
+    });
+  });
+
+  it('#3129 > the card reads the member fields, not the partner terms', () => {
+    expect(SHARE_OFFER_FIELDS).toContain('commission_store');
+    expect(SHARE_OFFER_FIELDS).toContain('product_type');
+    expect(SHARE_OFFER_FIELDS).not.toContain('commissions');
   });
 
   it('given no usable rate > then it promises cashback without a number', () => {

@@ -40,8 +40,10 @@ const COMPARE_OFFER_SOURCES = new Set([
   'impact',
 ]);
 
+// #3129: the rate is the member rate (`commission_store`, `product_type`);
+// the partner's `commissions` are never read, so they are not selected.
 const COMPARE_OFFER_SELECT =
-  '_id offer_id merchant_id source offer_name offer_name_display lookup_value commission_store commissions max_cap upsize_max_cap upsize_start_date upsize_end_date upsize_start_time upsize_end_time competitor_rates';
+  '_id offer_id merchant_id source offer_name offer_name_display lookup_value commission_store product_type max_cap upsize_max_cap upsize_start_date upsize_end_date upsize_start_time upsize_end_time competitor_rates';
 
 const CATALOG_OFFER_ID = /^[a-fA-F0-9]{24}$/;
 
@@ -66,7 +68,7 @@ type OfferMatch = {
   offer_name_display?: string;
   lookup_value?: string;
   commission_store?: unknown;
-  commissions?: unknown;
+  product_type?: unknown;
   max_cap?: unknown;
   upsize_max_cap?: unknown;
   upsize_start_date?: unknown;

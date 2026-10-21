@@ -8,6 +8,7 @@ import type { TopBrandCard } from "@mobile/account/topBrandResource";
 import { referralCashBonusPercent, useReferralProgramme } from "@mobile/api/referralProgramme";
 import { mapPublicShopCoupons } from "@mobile/api/shopCouponMapper";
 import type { ShopCoupon } from "@mobile/api/shopCouponTypes";
+import { resolveListRate } from "@mobile/components/v2/shops/shopListV2Model";
 import { getMobileEnv } from "@mobile/config/env";
 import { isDailyCheckinEnabled } from "@mobile/config/featureFlags";
 import { applyDesignMixSoonTags } from "@mobile/design/designMix";
@@ -219,14 +220,21 @@ const TopShops = forwardRef<View, { brands: readonly TopBrandCard[] }>(function 
               <GText bold numberOfLines={1} size={14} style={{ marginTop: 8 }}>
                 {brand.brand}
               </GText>
-              <View style={{ alignItems: "baseline", flexDirection: "row", justifyContent: "space-between" }}>
+              {/* #3129 — no member rate ('' from the API): "Earn cashback", no figure. */}
+              {resolveListRate(brand.cashback) === null ? (
                 <GText color={g.ink3} size={12}>
-                  {tc("Cashback up to")}
+                  {tc("Earn cashback")}
                 </GText>
-                <GText bold color={g.greenText} size={20}>
-                  {brand.cashback}
-                </GText>
-              </View>
+              ) : (
+                <View style={{ alignItems: "baseline", flexDirection: "row", justifyContent: "space-between" }}>
+                  <GText color={g.ink3} size={12}>
+                    {tc("Cashback up to")}
+                  </GText>
+                  <GText bold color={g.greenText} size={20}>
+                    {brand.cashback}
+                  </GText>
+                </View>
+              )}
             </Pressable>
           ))}
         </View>

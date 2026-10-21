@@ -1,3 +1,7 @@
+import {
+  memberCashbackPercent,
+  type MemberCashbackFields,
+} from 'src/offer/member-cashback-rate';
 import { cutMoneyToMinor } from 'src/withdraw/cut-money';
 import { cappedConversionNet } from 'src/withdraw/withdraw-conversion-cap';
 import { parseUpsizeBound } from 'src/withdraw/upsize-max-cap';
@@ -45,50 +49,21 @@ export type CompareRankedItem = {
   canonical_merchant_url: string | null;
 };
 
-function parsePercent(value: unknown): number | null {
-  if (value == null) return null;
-  const match = String(value)
-    .trim()
-    .match(/([\d.]+)\s*%/);
-  if (!match) return null;
-  const parsed = Number(match[1]);
-  return Number.isFinite(parsed) && parsed > 0 && parsed <= 100 ? parsed : null;
-}
-
-function bestPartnerPercent(commissions: unknown): number {
-  if (!Array.isArray(commissions)) return 0;
-
-  let best = 0;
-  for (const row of commissions) {
-    const values =
-      row != null && typeof row === 'object' && !Array.isArray(row)
-        ? Object.values(row as Record<string, unknown>)
-        : [row];
-    for (const value of values) {
-      const percent = parsePercent(value);
-      if (percent != null) best = Math.max(best, percent);
-    }
-  }
-  return best;
-}
-
 /**
- * Customer-facing net rate. `commission_store` is already net; partner
- * commissions fall back to the same 30% platform share as shop labels.
- * Never return inbound bps.
+ * Customer-facing net rate: the member rate the app shows, as a number
+ * (`memberCashbackPercent`, the shared #3129 rule). Never return inbound bps,
+ * so a figure above 100 is no rate.
+ *
+ * #3129 (founder decision, 2026-10-21): an offer with no member rate is never
+ * ranked by the partner's rate. It has no rate here, so `CompareService`
+ * marks it `zero_commission`: no estimate, and `pickWinnerSlot` never picks
+ * it. A fixed-amount member rate has no percent to rank by, as before.
  */
-export function parseCustomerNetRatePercent(offer: {
-  commission_store?: unknown;
-  commissions?: unknown;
-}): number | null {
-  const storeRaw = String(offer.commission_store ?? '').trim();
-  const storeMatch = storeRaw.match(/^([\d.]+)\s*%?$/);
-  const storeRate = storeMatch ? Number(storeMatch[1]) : Number.NaN;
-  if (Number.isFinite(storeRate) && storeRate > 0 && storeRate <= 100) {
-    return storeRate;
-  }
-  const partnerRate = bestPartnerPercent(offer.commissions);
-  return partnerRate > 0 ? partnerRate * 0.7 : null;
+export function parseCustomerNetRatePercent(
+  offer: MemberCashbackFields,
+): number | null {
+  const rate = memberCashbackPercent(offer);
+  return rate != null && rate > 0 && rate <= 100 ? rate : null;
 }
 
 function isCompareUpsizeActive(

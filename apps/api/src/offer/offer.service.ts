@@ -230,8 +230,10 @@ const MISSING_ORDER_TRACKED_LOOKUP_LIMIT = 20;
 // #498 — Top Brands rail always shows at least this many; short admin curation
 // is auto-filled with the highest-conversion brands.
 const MIN_TOP_BRANDS = 10;
+// #3129: the card's rate reads the member-rate fields (`commission_store`,
+// `product_type`) only; the partner's `commissions` are not selected.
 const TOP_BRAND_CARD_FIELDS =
-  'brand_id offer_id offer_name offer_name_display logo logo_desktop logo_mobile logo_circle banner banner_mobile commission_store commissions';
+  'brand_id offer_id offer_name offer_name_display logo logo_desktop logo_mobile logo_circle banner banner_mobile commission_store product_type';
 // Conversion-ranking window + cache for the fill (aggregation runs at most once
 // per TTL, not per homepage request).
 const TOP_BRAND_FILL_WINDOW_MS = 90 * 24 * 60 * 60 * 1000; // 90 days
@@ -277,7 +279,7 @@ function toTopBrandCard(offer: unknown, canonicalBrand?: Brand): TopBrandCard {
     banner?: string;
     banner_mobile?: string;
     commission_store?: unknown;
-    commissions?: unknown[];
+    product_type?: unknown;
   };
   const projected = projectIntegrationWithBrandPresentation(
     canonicalBrand ?? EMPTY_BRAND_PRESENTATION,
@@ -2212,6 +2214,11 @@ export class OfferService implements OnApplicationBootstrap {
        * anywhere else in the app.
        *
        * Keep this list aligned with what CatalogBrand reads.
+       *
+       * #3129: the card's rate is the member rate (`commission_store`,
+       * `product_type`), as on every other shop card. The partner's
+       * `commissions` used to be the only rate field here, so a favorite showed
+       * the partner's raw rate; they are not a member rate and are not sent.
        */
       .populate('offer_id', [
         'offer_name',
@@ -2219,7 +2226,8 @@ export class OfferService implements OnApplicationBootstrap {
         'logo_desktop',
         'logo',
         'logo_mobile',
-        'commissions',
+        'commission_store',
+        'product_type',
         'offer_name_display',
         'offer_display_tags',
         'categories',

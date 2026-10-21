@@ -448,4 +448,72 @@ describe('CompareService.rank', () => {
       canonical_merchant_url: 'https://shopee.co.th',
     });
   });
+
+  // #3129 (founder decision, 2026-10-21): an offer with no member rate is
+  // never ranked by the partner's rate. It is excluded from the rate ranking
+  // (`zero_commission`, no estimate, never the winner), however high the
+  // partner's own rate is.
+  it('#3129 > given an offer with only a partner rate > then it is never ranked by it and never the winner', async () => {
+    const memberShopId = '6a49f3e6ce2e0da81d6dc301';
+    const partnerOnlyShopId = '6a49f3e6ce2e0da81d6dc302';
+    const selects: string[] = [];
+    const byId = new CompareService(
+      {
+        find: () => ({
+          select: () => ({ limit: () => ({ lean: async () => [] }) }),
+        }),
+        findOne: (filter: { _id?: string }) => ({
+          select: (fields: string) => {
+            selects.push(fields);
+            return {
+              lean: async () =>
+                filter._id === memberShopId
+                  ? offerDoc({
+                      _id: { toString: () => memberShopId },
+                      commission_store: 5,
+                    })
+                  : filter._id === partnerOnlyShopId
+                    ? offerDoc({
+                        _id: { toString: () => partnerOnlyShopId },
+                        offer_id: 12,
+                        commission_store: 0,
+                        // 40% x 70% = 28% would beat the member's 5% by far.
+                        commissions: [{ Commission: '40%' }],
+                      })
+                    : null,
+            };
+          },
+        }),
+      } as never,
+      { findOne: () => ({ lean: feeFindOne }) } as never,
+    );
+
+    const result = await byId.rank({
+      authenticated: true,
+      items: [
+        { slot: 0, shop_id: partnerOnlyShopId, sticker_minor: 100_000 },
+        { slot: 1, shop_id: memberShopId, sticker_minor: 100_000 },
+      ],
+    });
+
+    expect(result.items[0]).toMatchObject({
+      slot: 0,
+      status: 'zero_commission',
+      expected_cb_minor: null,
+      net_pay_minor: null,
+      is_winner: false,
+    });
+    expect(result.items[1]).toMatchObject({
+      slot: 1,
+      status: 'matched',
+      expected_cb_minor: 5_000,
+      net_pay_minor: 95_000,
+      is_winner: true,
+    });
+    // The rate is read from the member fields only.
+    for (const fields of selects) {
+      expect(fields.split(/\s+/)).toContain('product_type');
+      expect(fields.split(/\s+/)).not.toContain('commissions');
+    }
+  });
 });

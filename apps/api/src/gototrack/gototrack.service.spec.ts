@@ -2092,7 +2092,7 @@ describe('GototrackService customer catalogue (every live brand, 2026-10-19)', (
     { offer_id: 7, offer_name: '   ' },
   ];
 
-  function serviceWithOffers(offers = liveOffers) {
+  function serviceWithOffers(offers: readonly object[] = liveOffers) {
     const made = makeService();
     made.offerModel.find.mockReturnValue(makeQueryResult(offers));
     return made;
@@ -2149,6 +2149,41 @@ describe('GototrackService customer catalogue (every live brand, 2026-10-19)', (
     expect(
       rows.find((row) => row.merchant_name === 'Shopee')?.android_packages,
     ).toEqual(['com.shopee.th']);
+  });
+
+  it('#3129 > gives an offer-derived brand the member rate only, never partner x 70%', async () => {
+    const { service, offerModel } = serviceWithOffers([
+      {
+        offer_id: 4942,
+        offer_name: 'Gother (TH) - CPS',
+        commissions: [{ Commission: '10%' }],
+      },
+      {
+        offer_id: 3579,
+        offer_name: 'AliExpress (Global) - CPS',
+        commission_store: 0,
+        commissions: [{ Commission: '13.37%' }],
+        product_type: [
+          { name: 'Electronics', pay_in: 'cashback', commission_info: '4.44' },
+          { name: 'Fashion', pay_in: 'cashback', commission_info: '6.66' },
+        ],
+      },
+    ]);
+
+    const rows = await service.listCatalogMerchants('TH');
+
+    const gother = rows.find((row) => row.merchant_name === 'Gother');
+    expect(gother).toBeDefined();
+    expect(gother?.cashback_rate).toBeUndefined();
+    expect(
+      rows.find((row) => row.merchant_name === 'AliExpress')?.cashback_rate,
+    ).toBe('6.66%');
+    const select = offerModel.find.mock.results[0].value.select as jest.Mock;
+    const fields = String(select.mock.calls[0][0]).split(/\s+/);
+    expect(fields).toEqual(
+      expect.arrayContaining(['commission_store', 'product_type']),
+    );
+    expect(fields).not.toContain('commissions');
   });
 
   it('reads offers with the customer catalogue live rule for the requested market', async () => {

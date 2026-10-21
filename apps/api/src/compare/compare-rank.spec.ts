@@ -7,6 +7,11 @@ import {
   resolveOfferMaxCapMajor,
   type CompareRankedItem,
 } from './compare-rank';
+import type { MemberCashbackFields } from 'src/offer/member-cashback-rate';
+
+/** The whole offer goes in, partner terms included: the rule ignores them. */
+const netRate = (offer: object) =>
+  parseCustomerNetRatePercent(offer as MemberCashbackFields);
 
 function item(
   overrides: Partial<CompareRankedItem> & Pick<CompareRankedItem, 'slot'>,
@@ -35,28 +40,56 @@ function item(
 describe('parseCustomerNetRatePercent', () => {
   it('uses commission_store as the already-net customer rate', () => {
     expect(
-      parseCustomerNetRatePercent({
+      netRate({
         commission_store: 7,
         commissions: [{ rate: '10%' }],
       }),
     ).toBe(7);
   });
 
-  it('falls back to partner commission reduced by 30%', () => {
+  // #3129 (founder decision, 2026-10-21): GoGoCompare ranks by the member
+  // rate the app shows. An offer with no member rate is never ranked by the
+  // partner's rate: it has no rate here, so the service marks it
+  // `zero_commission` and it can never be the winner.
+  it('#3129 > given only the partner rate > then there is no rate, not partner x 70%', () => {
     expect(
-      parseCustomerNetRatePercent({
+      netRate({
         commission_store: 0,
         commissions: [{ rate: '10%' }],
       }),
-    ).toBe(7);
-  });
-
-  it('ignores numeric commission fields that are not percents', () => {
+    ).toBeNull();
     expect(
-      parseCustomerNetRatePercent({
+      netRate({
         commissions: [{ Id: 1844674407370955, Commission: '10%' }],
       }),
-    ).toBe(7);
+    ).toBeNull();
+  });
+
+  it('#3129 > given member product-type rows under a 0 headline > then the highest row is the rate', () => {
+    expect(
+      netRate({
+        commission_store: 0,
+        commissions: [{ Commission: '13.37%' }],
+        product_type: [
+          { name: 'Electronics', pay_in: 'cashback', commission_info: '4.44' },
+          { name: 'Fashion', pay_in: 'cashback', commission_info: '6.66' },
+        ],
+      }),
+    ).toBe(6.66);
+  });
+
+  it('#3129 > given a fixed-amount member rate > then there is no percent to rank by', () => {
+    expect(
+      netRate({
+        product_type: [
+          { name: 'Plan', pay_in: 'cash', amount: 17.64, currency: 'USD' },
+        ],
+      }),
+    ).toBeNull();
+  });
+
+  it('#3106 > ranks by the rate as shown: cut to 2 decimals, never rounded', () => {
+    expect(parseCustomerNetRatePercent({ commission_store: 9.367 })).toBe(9.36);
   });
 
   it('returns null when there is no customer-facing rate', () => {

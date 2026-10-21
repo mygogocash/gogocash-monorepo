@@ -8,6 +8,7 @@ import { resolveFavoriteOfferId } from "@mobile/account/resolveFavoriteOfferId";
 import type { SavedKind } from "@mobile/account/savedItemsResource";
 import { resolveTopBrands, type TopBrandCard } from "@mobile/account/topBrandResource";
 import { useSavedItems } from "@mobile/account/useSavedItems";
+import { resolveListRate } from "@mobile/components/v2/shops/shopListV2Model";
 import { getMobileEnv } from "@mobile/config/env";
 import { webTopBrandCards } from "@mobile/design/webDesignParity";
 import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
@@ -124,7 +125,10 @@ export function GuideLogoTile({ brand }: { brand: TopBrandCard }) {
         {brand.brand}
       </GText>
       <GText bold color={g.greenText} size={14}>
-        {tc("Up to {rate}", { rate: brand.cashback })}
+        {/* #3129 — no member rate ('' from the API): "Earn cashback", no figure. */}
+        {resolveListRate(brand.cashback) === null
+          ? tc("Earn cashback")
+          : tc("Up to {rate}", { rate: brand.cashback })}
       </GText>
     </Pressable>
   );

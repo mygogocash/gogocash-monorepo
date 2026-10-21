@@ -568,8 +568,10 @@ describe('HomeFeedService composition', () => {
   it('interleaves coupon, deal, coupon, deal, brand, brand with stable tiebreaks', async () => {
     const { service } = setup();
     const response = await page(service, { limit: '30' });
+    // Brands rank by member rate: Alpha (5%), then Bravo and Charlie, which
+    // have none (#3129: Bravo's partner-only 10% is not a member rate).
     expect(ids(response.items)).toEqual(
-      [C1, D3, C2, D1, OFFER_B, OFFER_A, C3, D2, OFFER_C].map(String),
+      [C1, D3, C2, D1, OFFER_A, OFFER_B, C3, D2, OFFER_C].map(String),
     );
     expect(response.items.map((item) => item.kind)).toEqual([
       'coupon',
@@ -807,14 +809,9 @@ describe('HomeFeedService composition', () => {
       deals: [],
     });
     const { items } = await page(service, { limit: '30' });
+    // #3129: Bravo carries only the partner's 10%. It has no member rate, so
+    // it shows no figure (never partner x 70% = 7%) and ranks after Alpha.
     expect(items).toEqual([
-      expect.objectContaining({
-        kind: 'brand',
-        id: String(OFFER_B),
-        brandId: String(OFFER_B),
-        title: 'Bravo',
-        cashbackRate: '7%',
-      }),
       {
         kind: 'brand',
         id: String(OFFER_A),
@@ -826,11 +823,28 @@ describe('HomeFeedService composition', () => {
         cashbackRate: '5%',
       },
       expect.objectContaining({
+        kind: 'brand',
+        id: String(OFFER_B),
+        brandId: String(OFFER_B),
+        title: 'Bravo',
+        cashbackRate: null,
+      }),
+      expect.objectContaining({
         id: String(OFFER_C),
         cashbackRate: null,
         logoUrl: `${MEDIA}/offers/charlie.png`,
       }),
     ]);
+  });
+
+  it('#3129 > reads the member-rate fields for the brand rate, never the partner terms', async () => {
+    const { service, offers } = setup();
+    await page(service, { limit: '30' });
+    const fields = String(offers.chain.select.mock.calls[0][0]).split(/\s+/);
+    expect(fields).toEqual(
+      expect.arrayContaining(['commission_store', 'product_type']),
+    );
+    expect(fields).not.toContain('commissions');
   });
 
   it('never serialises a forbidden field or a code, tracking or destination value', async () => {

@@ -49,8 +49,9 @@ export type LiveCatalogOffer = {
   offer_name_display?: string;
   source?: string;
   preview_url?: string;
+  /** #3129: the member-rate fields; the partner's `commissions` are never read. */
   commission_store?: unknown;
-  commissions?: unknown;
+  product_type?: unknown;
 };
 
 const CATALOG_PLATFORMS = ['android', 'ios', 'web', 'line'];

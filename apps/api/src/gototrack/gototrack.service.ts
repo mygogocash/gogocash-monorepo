@@ -336,7 +336,7 @@ export class GototrackService {
       this.offerModel
         .find(liveFilter)
         .select(
-          'offer_id offer_name offer_name_display source preview_url commission_store commissions',
+          'offer_id offer_name offer_name_display source preview_url commission_store product_type',
         )
         .lean() as Promise<LiveCatalogOffer[]>,
     ]);

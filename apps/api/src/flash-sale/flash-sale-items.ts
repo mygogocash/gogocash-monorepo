@@ -42,8 +42,9 @@ export const FLASH_SALE_COUPON_SELECT = [
 /**
  * Offer fields for the brand name, logo and cover, the linked Brand, the
  * shop-detail gate (`source`, `offer_id`, `merchant_id`) and the brand card's
- * cashback rate (`commission_store`, `commissions`: what
- * `resolveOfferCashbackLabel` reads). No `tracking_link`, no `competitor_rates`.
+ * member rate (`commission_store`, `product_type`: what
+ * `resolveOfferCashbackLabel` reads, #3129). No partner `commissions`, no
+ * `tracking_link`, no `competitor_rates`.
  */
 export const FLASH_SALE_OFFER_SELECT = [
   '_id',
@@ -54,7 +55,7 @@ export const FLASH_SALE_OFFER_SELECT = [
   'offer_name',
   'offer_name_display',
   'commission_store',
-  'commissions',
+  'product_type',
   'logo',
   'logo_desktop',
   'logo_mobile',

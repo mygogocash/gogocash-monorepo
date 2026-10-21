@@ -4,6 +4,11 @@ import {
   resolveDeviceBrandEntries,
   resolveOfferCashbackLabel,
 } from './top-brand.contract';
+import type { MemberCashbackFields } from './member-cashback-rate';
+
+/** The whole offer goes in, partner terms included: the rule ignores them. */
+const label = (offer: object) =>
+  resolveOfferCashbackLabel(offer as MemberCashbackFields);
 
 describe('top brand contract', () => {
   it('caps the curated homepage rail at thirty entries', () => {
@@ -12,45 +17,67 @@ describe('top brand contract', () => {
 
   it('prefers the current customer-facing offer commission over legacy saved copy', () => {
     expect(
-      resolveOfferCashbackLabel({
+      label({
         commission_store: 5.6,
         commissions: [{ Commission: '20%' }],
       }),
     ).toBe('5.6%');
   });
 
-  it('falls back to the best partner rate minus the default platform fee', () => {
+  // #3129 (founder decision, 2026-10-21): the label follows the app's member
+  // rate rule. Without a member rate there is no figure at all, never the
+  // partner's rate and never 70% of it.
+  it('#3129 > given only the partner rate > then there is no label, not partner x 70%', () => {
     expect(
-      resolveOfferCashbackLabel({
+      label({
         commission_store: 0,
         commissions: [{ Commission: '8%' }, { Commission: '10%' }],
       }),
-    ).toBe('7%');
+    ).toBe('');
+    expect(label({ commissions: [{ Commission: '13.37%' }] })).toBe('');
   });
 
-  it('uses the upper bound when a partner commission row is a percent range', () => {
+  it('#3129 > given a partner percent range and no member rate > then there is no label', () => {
     expect(
-      resolveOfferCashbackLabel({
+      label({
         commission_store: 0,
         commissions: [
           { 'Successful Sales (refer to offer description)': '0.49% - 1.47%' },
         ],
       }),
-      // #3106: 1.47 x 0.7 = 1.029 is cut to 1.02, never rounded up to 1.03.
-    ).toBe('1.02%');
+    ).toBe('');
+  });
+
+  it('#3129 > given member product-type rows under a 0 headline > then the highest row is the label', () => {
+    expect(
+      label({
+        commission_store: 0,
+        commissions: [{ Commission: '13.37%' }],
+        product_type: [
+          { name: 'Electronics', pay_in: 'cashback', commission_info: '4.44' },
+          { name: 'Fashion', pay_in: 'cashback', commission_info: '6.66' },
+        ],
+      }),
+    ).toBe('6.66%');
+  });
+
+  it('#3129 > given fixed-amount member rows only > then the highest THB/USD amount is the label', () => {
+    expect(
+      label({
+        commission_store: 0,
+        commissions: [{ Commission: 'USD 9.10' }],
+        product_type: [
+          { name: '1-month', pay_in: 'cash', amount: 6.37, currency: 'USD' },
+          { name: '12-month', pay_in: 'cash', amount: 17.64, currency: 'USD' },
+        ],
+      }),
+    ).toBe('USD 17.64');
   });
 
   it('#3106 > cuts a shown rate to 2 decimals without losing a hundredth to float noise', () => {
-    // 9.1 x 0.7 is 6.369999999999999 in binary; a bare cut would show 6.36.
-    expect(
-      resolveOfferCashbackLabel({
-        commission_store: 0,
-        commissions: [{ Commission: '9.1%' }],
-      }),
-    ).toBe('6.37%');
-    expect(resolveOfferCashbackLabel({ commission_store: 2.958 })).toBe(
-      '2.95%',
-    );
+    // 6.37 x 100 is 636.9999999999999 in binary; a bare cut would show 6.36.
+    expect(label({ commission_store: 6.37 })).toBe('6.37%');
+    expect(label({ commission_store: 2.958 })).toBe('2.95%');
   });
 
   it('#378 normalizeTopBrandEntries > drops empties/dupes and caps at MAX_TOP_BRANDS', () => {

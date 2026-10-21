@@ -4467,6 +4467,57 @@ describe('OfferService', () => {
       });
     });
 
+    // #3129 (founder decision, 2026-10-21): the Top Brands card shows the
+    // member rate only. With no member rate it carries no figure (''), never
+    // the partner's rate x 70%.
+    it('#3129 getDisplayTopBrands > given an offer with only a partner rate > then its card has no cashback figure', async () => {
+      topBrandConfigModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({
+          brands: [
+            { offerId: 'offer-partner-only', cashback: '' },
+            { offerId: 'offer-rows', cashback: '' },
+          ],
+        }),
+      });
+      const offersQuery = makeQuery([
+        {
+          _id: 'offer-partner-only',
+          offer_id: 45,
+          offer_name: 'Partner Only',
+          commission_store: 0,
+          commissions: [{ Commission: '10%' }],
+        },
+        {
+          _id: 'offer-rows',
+          offer_id: 46,
+          offer_name: 'Member Rows',
+          commission_store: 0,
+          commissions: [{ Commission: '13.37%' }],
+          product_type: [
+            {
+              name: 'Electronics',
+              pay_in: 'cashback',
+              commission_info: '4.44',
+            },
+            { name: 'Fashion', pay_in: 'cashback', commission_info: '6.66' },
+          ],
+        },
+      ]);
+      offerModel.find.mockReturnValue(offersQuery);
+      brandModel.find.mockReturnValue(makeQuery([]));
+
+      const result = await service.getDisplayTopBrands();
+
+      expect(
+        result.dataMobile.map((card: { cashback: string }) => card.cashback),
+      ).toEqual(['', '6.66%']);
+      const fields = String(offersQuery.select.mock.calls[0][0]).split(/\s+/);
+      expect(fields).toEqual(
+        expect.arrayContaining(['commission_store', 'product_type']),
+      );
+      expect(fields).not.toContain('commissions');
+    });
+
     it('getDisplayTopBrands > given divergent device orders > then returns independent desktop and mobile lists', async () => {
       topBrandConfigModel.findOne.mockReturnValue({
         exec: jest.fn().mockResolvedValue({

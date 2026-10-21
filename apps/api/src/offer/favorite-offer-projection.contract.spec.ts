@@ -61,7 +61,8 @@ describe('favorite offers > client card projection contract', () => {
     for (const field of [
       'offer_name',
       'offer_name_display',
-      'commissions',
+      'commission_store',
+      'product_type',
       'logo',
       'logo_desktop',
       'logo_mobile',
@@ -72,6 +73,17 @@ describe('favorite offers > client card projection contract', () => {
     ]) {
       expect(projection).toContain(field);
     }
+  });
+
+  it("#3129 > sends the member-rate fields for the card's rate, never the partner's own terms", () => {
+    // The card's rate is `formatCatalogCashback`: commission_store, then the
+    // member's product-type rows. With only `commissions` here a favorite
+    // showed the partner's raw rate, above what members are paid.
+    const projection = favoritesProjection();
+
+    expect(projection).toContain('commission_store');
+    expect(projection).toContain('product_type');
+    expect(projection).not.toContain('commissions');
   });
 
   it('still matches what the client mapper actually consumes', () => {

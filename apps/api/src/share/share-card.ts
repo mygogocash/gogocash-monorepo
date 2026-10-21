@@ -32,7 +32,8 @@ export const SHARE_QUEST_FIELDS = [
 /**
  * Fields the shop card reads from the `GET /offer/:id` answer. A strict subset
  * of PUBLIC_OFFER_DETAIL_FIELDS: the banner pair is read only so
- * resolvePublicOfferLogo can refuse a banner copied into a logo slot.
+ * resolvePublicOfferLogo can refuse a banner copied into a logo slot. The rate
+ * reads the member-rate fields only (#3129), never the partner's `commissions`.
  */
 export const SHARE_OFFER_FIELDS = [
   '_id',
@@ -45,7 +46,7 @@ export const SHARE_OFFER_FIELDS = [
   'banner',
   'banner_mobile',
   'commission_store',
-  'commissions',
+  'product_type',
 ] as const;
 
 /** Consecutive ranks paying the same prize, as the Quest page lists them. */
@@ -74,7 +75,7 @@ export type ShareCard =
       kind: 'shop';
       id: string;
       name: string;
-      /** "7%", or '' when the offer carries no usable rate. */
+      /** "7%" or "USD 17.64", or '' when the offer has no member rate (#3129). */
       cashback: string;
       logoUrl: string;
     })
