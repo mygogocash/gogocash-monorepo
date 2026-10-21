@@ -20,6 +20,7 @@ import {
   type XtraShopCoverageRow,
 } from 'src/involve-xtra/explore.service';
 import { Offer } from 'src/offer/schemas/offer.schema';
+import { cutMoney2 } from 'src/withdraw/cut-money';
 
 /** Offer sources the customer app can mint through. */
 const GOLINK_OFFER_SOURCES = new Set([
@@ -30,10 +31,33 @@ const GOLINK_OFFER_SOURCES = new Set([
   'impact',
 ]);
 
-/** Display + mint identity only. No tracking link for catalog offers. */
+/**
+ * Display + mint identity only. No tracking link for catalog offers.
+ * `product_type` is already public on `GET /offer` list rows; only its rate
+ * fields leave this service (`GOLINK_PRODUCT_TYPE_FIELDS`).
+ */
 const GOLINK_OFFER_SELECT =
   '_id offer_id merchant_id source offer_name offer_name_display lookup_value ' +
-  'commission_store logo logo_circle logo_mobile logo_desktop banner banner_mobile';
+  'commission_store product_type logo logo_circle logo_mobile logo_desktop banner banner_mobile';
+
+/**
+ * #3129 — the product-type fields the app's shop-page rate rule reads
+ * (`ProductTypeCashbackRow` in apps/app/src/api/offerCashbackFormat.ts):
+ * percent rows and fixed-amount rows. Every other row key stays here.
+ */
+const GOLINK_PRODUCT_TYPE_FIELDS = [
+  'name',
+  'commission_info',
+  'minimum',
+  'pay_in',
+  'is_tagline',
+  'amount',
+  'currency',
+] as const;
+
+type GoLinkDecisionProductType = Partial<
+  Record<(typeof GOLINK_PRODUCT_TYPE_FIELDS)[number], string | number | boolean>
+>;
 
 type CatalogOfferRow = {
   _id: { toString(): string };
@@ -44,6 +68,7 @@ type CatalogOfferRow = {
   offer_name_display?: string;
   lookup_value?: string;
   commission_store?: unknown;
+  product_type?: unknown;
   logo?: unknown;
   logo_circle?: unknown;
   logo_mobile?: unknown;
@@ -65,6 +90,11 @@ export type GoLinkDecisionOffer = {
   offer_name_display?: string;
   lookup_value?: string;
   commission_store?: number | string;
+  /**
+   * #3129 — the offer's member rates per product type, so the result shows
+   * the shop page's rate. Rate fields only; absent on an Xtra shop.
+   */
+  product_type?: GoLinkDecisionProductType[];
   logo?: string;
   logo_circle?: string;
   logo_mobile?: string;
@@ -109,6 +139,33 @@ function optionalFiniteNumber(value: unknown): number | undefined {
     : undefined;
 }
 
+/** Product-type rows with only their rate fields, as plain values; none → undefined. */
+function toDecisionProductTypes(
+  value: unknown,
+): GoLinkDecisionProductType[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const rows: GoLinkDecisionProductType[] = [];
+  for (const entry of value) {
+    if (!entry || typeof entry !== 'object') continue;
+    const raw = entry as Record<string, unknown>;
+    const row: GoLinkDecisionProductType = {};
+    for (const field of GOLINK_PRODUCT_TYPE_FIELDS) {
+      const fieldValue = raw[field];
+      if (
+        typeof fieldValue === 'string' ||
+        typeof fieldValue === 'boolean' ||
+        (typeof fieldValue === 'number' && Number.isFinite(fieldValue))
+      ) {
+        row[field] = fieldValue;
+      }
+    }
+    if (Object.keys(row).length > 0) rows.push(row);
+  }
+  return rows.length > 0 ? rows : undefined;
+}
+
 function toDecisionOffer(row: CatalogOfferRow): GoLinkDecisionOffer {
   const source =
     typeof row.source === 'string' ? row.source.trim().toLowerCase() : '';
@@ -117,6 +174,7 @@ function toDecisionOffer(row: CatalogOfferRow): GoLinkDecisionOffer {
     Number.isFinite(row.commission_store)
       ? row.commission_store
       : optionalString(row.commission_store);
+  const productType = toDecisionProductTypes(row.product_type);
   return {
     _id: row._id.toString(),
     offer_id: optionalFiniteNumber(row.offer_id),
@@ -126,6 +184,7 @@ function toDecisionOffer(row: CatalogOfferRow): GoLinkDecisionOffer {
     offer_name_display: optionalString(row.offer_name_display),
     lookup_value: optionalString(row.lookup_value),
     commission_store: commissionStore,
+    ...(productType ? { product_type: productType } : {}),
     logo: optionalString(row.logo),
     logo_circle: optionalString(row.logo_circle),
     logo_mobile: optionalString(row.logo_mobile),
@@ -164,7 +223,8 @@ function toXtraDecisionOffer(
     offer_name: parent?.offer_name ?? optionalString(row.parentOfferName),
     offer_name_display: shopName,
     lookup_value: parent?.lookup_value,
-    commission_store: Number((rate * 100).toFixed(2)),
+    // #3106: shown cut to 2 decimals, never rounded (mirrors the app).
+    commission_store: cutMoney2(rate * 100),
     logo: parent?.logo,
     logo_circle: parent?.logo_circle,
     logo_mobile: parent?.logo_mobile,

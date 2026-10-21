@@ -31,7 +31,10 @@ import {
   loadOfferMaxCapIndex,
 } from 'src/withdraw/conversion-offer-identity.util';
 import { PURCHASE_TERMS_NET_FIELDS } from 'src/withdraw/withdraw-conversion-cap';
-import { sumMoneyLines } from 'src/withdraw/cut-money';
+import {
+  cutMoneyToMinorExpression,
+  sumMoneyLines,
+} from 'src/withdraw/cut-money';
 import { ReferralClaim } from 'src/user/schemas/referral-claim.schema';
 import {
   QuestOutbox,
@@ -909,9 +912,11 @@ export class ReferralsService {
    * Scoped like the receipt it sits beside: the friend has to be inside this
    * operator's markets before anything is read about them.
    *
-   * Answers an empty list rather than a 404 when nothing was recorded. Tracking
-   * has an off switch and a ninety-day expiry, so "no trail" is an ordinary
-   * state for a real member, not a missing person.
+   * Answers an empty list rather than a 404 when nothing was recorded. A member
+   * who joined before tracking existed, signed up on a different install from
+   * the one that opened the invite, or stayed away ninety days before signing
+   * up has no trail, so "no trail" is an ordinary state for a real member, not
+   * a missing person.
    */
   async getFriendJourney(friendId: string, access: AdminGeoAccess = HQ_ACCESS) {
     const friendObjectId = requireObjectId(friendId, 'friend id');
@@ -1182,9 +1187,27 @@ export class ReferralsService {
           },
         },
       ]),
-      this.referralPayoutModel.aggregate<{ bonus_paid?: number }>([
+      /*
+       * #3106: each paid bonus is cut to whole satang before it is added, so
+       * the total is a whole number of satang and never a rounding of a float
+       * sum. A row that is not a number adds nothing, as `$sum` would skip it.
+       */
+      this.referralPayoutModel.aggregate<{ bonus_paid_satang?: number }>([
         { $match: { ...withinWindow } },
-        { $group: { _id: null, bonus_paid: { $sum: '$bonus_amount' } } },
+        {
+          $group: {
+            _id: null,
+            bonus_paid_satang: {
+              $sum: {
+                $cond: [
+                  { $isNumber: '$bonus_amount' },
+                  cutMoneyToMinorExpression('$bonus_amount'),
+                  0,
+                ],
+              },
+            },
+          },
+        },
       ]),
     ]);
 
@@ -1199,9 +1222,9 @@ export class ReferralsService {
       friends_joined: friendsJoined,
       friends_shopped: friendsShopped,
       join_to_shop_percent: percentOf(friendsShopped, friendsJoined),
-      // Rounded because a tile is read, not reconciled — the ledger behind the
-      // tile is where the individual amounts are.
-      bonus_paid: Math.round(countOf(money[0]?.bonus_paid) * 100) / 100,
+      // Whole satang added in MongoDB, shown in baht: the sum of the cut lines
+      // in the ledger behind the tile, never cut or rounded again.
+      bonus_paid: countOf(money[0]?.bonus_paid_satang) / 100,
     };
   }
 

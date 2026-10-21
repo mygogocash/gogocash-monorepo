@@ -136,14 +136,21 @@ export function GoLinkResultBodyV2({
             ) : null
           }
           rateFigure={
-            <>
-              <Text style={[styles.rateUnit, { color: palette.ink }]}>{tc("up to")}</Text>
-              <Text style={[styles.rateFigure, { color: palette.inkStrong }]}>
-                {result.cashbackLabel}
-              </Text>
-            </>
+            // #3129 — no member rate, no figure: never "0%" or a partner rate.
+            result.cashbackLabel ? (
+              <>
+                <Text style={[styles.rateUnit, { color: palette.ink }]}>{tc("up to")}</Text>
+                <Text style={[styles.rateFigure, { color: palette.inkStrong }]}>
+                  {result.cashbackLabel}
+                </Text>
+              </>
+            ) : null
           }
-          rateLabel={`${tc("Earn cashback")} ${tc("up to")} ${result.cashbackLabel}`}
+          rateLabel={
+            result.cashbackLabel
+              ? `${tc("Earn cashback")} ${tc("up to")} ${result.cashbackLabel}`
+              : tc("Earn cashback")
+          }
           sourceHost={result.sourceHost}
           successVisible={successVisible}
           testID="golink-v2-result-matched"
@@ -375,7 +382,8 @@ function ResultOfferV2({
   readonly onShopNow: () => void;
   readonly palette: GoLinkV2Palette;
   readonly price: ReactNode;
-  readonly rateFigure: ReactNode;
+  /** Null when the offer has no member rate (#3129): the card shows no figure row. */
+  readonly rateFigure: ReactNode | null;
   /** One spoken line for the whole figure row. */
   readonly rateLabel: string;
   readonly sourceHost: string;
@@ -447,23 +455,30 @@ function ResultOfferV2({
       </Animated.View>
 
       <View style={[styles.rateCard, styles.gap16, { backgroundColor: palette.tone.tint }]}>
-        {/* The figure row below speaks this label as part of its own line. */}
-        <View
-          accessibilityElementsHidden
-          aria-hidden
-          importantForAccessibility="no-hide-descendants"
-        >
+        {rateFigure ? (
+          <>
+            {/* The figure row below speaks this label as part of its own line. */}
+            <View
+              accessibilityElementsHidden
+              aria-hidden
+              importantForAccessibility="no-hide-descendants"
+            >
+              <Text style={[styles.label, { color: palette.ink }]}>{tc("Earn cashback")}</Text>
+            </View>
+            <View
+              accessible
+              accessibilityLabel={rateLabel}
+              accessibilityRole="text"
+              style={styles.figureRow}
+              testID="golink-v2-result-rate"
+            >
+              {rateFigure}
+            </View>
+          </>
+        ) : (
+          // No figure row to speak it, so the label is read as itself.
           <Text style={[styles.label, { color: palette.ink }]}>{tc("Earn cashback")}</Text>
-        </View>
-        <View
-          accessible
-          accessibilityLabel={rateLabel}
-          accessibilityRole="text"
-          style={styles.figureRow}
-          testID="golink-v2-result-rate"
-        >
-          {rateFigure}
-        </View>
+        )}
         {/*
          * Card-coloured hairline: it reads on the violet tint in both themes,
          * where the v2 subtle border all but vanishes.

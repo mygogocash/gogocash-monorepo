@@ -2,6 +2,7 @@ import {
   cutMoney2,
   cutMoney2Expression,
   cutMoneyToMinor,
+  cutMoneyToMinorExpression,
   sumMoneyLines,
 } from './cut-money';
 
@@ -85,6 +86,17 @@ describe('cutMoney2Expression — the MongoDB twin', () => {
         { $trunc: { $round: [{ $multiply: ['$amount', 100] }, 6] } },
         100,
       ],
+    });
+  });
+});
+
+describe('cutMoneyToMinorExpression — whole satang in MongoDB', () => {
+  it('is cutMoney2Expression without the scale back', () => {
+    expect(cutMoneyToMinorExpression('$amount')).toEqual({
+      $trunc: { $round: [{ $multiply: ['$amount', 100] }, 6] },
+    });
+    expect(cutMoney2Expression('$amount')).toEqual({
+      $divide: [cutMoneyToMinorExpression('$amount'), 100],
     });
   });
 });

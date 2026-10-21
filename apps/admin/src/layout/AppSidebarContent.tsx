@@ -241,6 +241,12 @@ export const navItems: NavItem[] = [
         permission: "brands:view",
       },
       {
+        name: "Programme rules",
+        path: "/brands/programme-rules",
+        pro: false,
+        permission: "brands:view",
+      },
+      {
         name: "Top brands",
         path: "/brands?tab=top-brands",
         pro: false,
@@ -380,6 +386,15 @@ export const navItems: NavItem[] = [
         // #3130: orders with no member tag, per shop per week. Read only.
         name: "Untagged orders",
         path: "/conversion/untagged",
+        pro: false,
+        permission: "conversion:view",
+      },
+      {
+        // #3131: partner notes on rejected orders the rules could not sort.
+        // The list is HQ `viewer` on the API; choosing a type is gated on the
+        // page (`approver` + conversion:manage).
+        name: "Rejection notes",
+        path: "/conversion/rejection-notes",
         pro: false,
         permission: "conversion:view",
       },

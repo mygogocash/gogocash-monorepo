@@ -3,7 +3,7 @@ import { Platform, Share } from "react-native";
 import { useRouter } from "expo-router";
 
 import type { ReferralInviteRow } from "@mobile/api/referralMapper";
-import { useReferralProgramme } from "@mobile/api/referralProgramme";
+import { referralCashBonusPercent, useReferralProgramme } from "@mobile/api/referralProgramme";
 import { trackReferralLinkShared } from "@mobile/analytics/events";
 import { reportReferralShare } from "@mobile/auth/referralShare";
 import { AccountPageShell } from "@mobile/components/AccountPageShell";
@@ -18,7 +18,7 @@ import { useActiveLocale, useCopy } from "@mobile/i18n/useCopy";
 import { copyToClipboard } from "@mobile/lib/clipboard";
 import { haptics } from "@mobile/lib/haptics";
 import { resolveMarketLiveFeature, useSessionAppChrome } from "@mobile/navigation/appChrome";
-import { buildReferralRewardCards, FIXTURE_REFERRAL_REWARD_INPUT } from "@mobile/referral/referralRewardCards";
+import { FIXTURE_REFERRAL_REWARD_INPUT } from "@mobile/referral/referralRewardCards";
 import { useNameInviter } from "@mobile/referral/useNameInviter";
 import { goBackOr } from "@mobile/navigation/goBackOr";
 
@@ -69,10 +69,10 @@ export function InviteGuideScreen({
   const referralLive = resolveMarketLiveFeature(useSessionAppChrome().features.referral, true);
   const programme = useReferralProgramme();
   const invite = useNameInviter({ source: "referral_page" });
-  const bonusPercent = getMobileEnv().accountDataSource === "fixtures" ? FIXTURE_REFERRAL_REWARD_INPUT.bonusPercent : programme?.percent;
-  // Today's payable rule decides whether a percent may be printed.
-  const payable = referralLive && buildReferralRewardCards({ bonusPercent, questTasks: [] }).some((card) => card.kind === "cash");
-  const percent = payable && typeof bonusPercent === "number" ? bonusPercent : null;
+  // A percent is printed only while the admin bonus switch is on and it is payable (#3101);
+  // null drops every bonus promise on the page. Fixtures mode keeps the fixture offer.
+  const bonusPercent = getMobileEnv().accountDataSource === "fixtures" ? FIXTURE_REFERRAL_REWARD_INPUT.bonusPercent : referralCashBonusPercent(programme);
+  const percent = referralLive ? bonusPercent : null;
   return (
     <AccountPageShell activeRouteId="profile" contentEdgeToEdge onRefresh={onRefresh} showTitle={false} title={tc(webReferralPage.title)}>
       <InviteGuide
@@ -82,8 +82,8 @@ export function InviteGuideScreen({
         // rules switch, so the drawn page answers exactly as today's does.
         faqItems={referralFaqItems(
           getMobileEnv().accountDataSource === "fixtures"
-            ? {}
-            : { friendPurchaseLimit: programme?.maxConversions, purchaseWindowDays: programme?.windowDays },
+            ? { cashBonus: percent !== null }
+            : { cashBonus: percent !== null, friendPurchaseLimit: programme?.maxConversions, purchaseWindowDays: programme?.windowDays },
         )}
         friendPurchaseLimit={getMobileEnv().accountDataSource === "fixtures" ? undefined : programme?.maxConversions}
         friends={friends}

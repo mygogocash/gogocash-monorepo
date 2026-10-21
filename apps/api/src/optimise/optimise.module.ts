@@ -4,15 +4,29 @@ import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
 import { InvolveModule } from 'src/involve/involve.module';
+import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
+import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
+import {
+  PartnerFeedBaseline,
+  PartnerFeedBaselineSchema,
+} from 'src/affiliate/schemas/partner-feed-baseline.schema';
 import { OptimiseService } from './optimise.service';
 import { OptimiseController } from './optimise.controller';
 
 @Module({
   imports: [
     InvolveModule,
+    // #3112 S1: the catalogue sync's hide audit trail and its short-list
+    // alert. Both are @Optional() in OptimiseService, so a dropped import
+    // would fail silently; optimise.module.spec asserts them.
+    AdminActivityModule,
+    OpsAlertModule,
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
       { name: Deeplink.name, schema: DeeplinkSchema },
+      // #3112 S1: the short-list guard's baseline; without it the guard
+      // fails closed and the sync hides nothing.
+      { name: PartnerFeedBaseline.name, schema: PartnerFeedBaselineSchema },
     ]),
   ],
   controllers: [OptimiseController],

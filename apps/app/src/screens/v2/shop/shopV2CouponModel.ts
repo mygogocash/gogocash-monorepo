@@ -1,4 +1,5 @@
 import type { CustomerAccountResourceStatus } from "@mobile/account/customerAccountResource";
+import { cutMoney2 } from "@gogocash/contracts";
 import type { ShopCoupon } from "@mobile/api/shopCouponTypes";
 import {
   conditionParts,
@@ -36,8 +37,9 @@ export function resolveShopV2CouponListState(
   };
 }
 
+/** #3106: cut to 2 decimals, never rounded. */
 function formatAmount(value: number): string {
-  return Number.isInteger(value) ? String(value) : value.toFixed(2);
+  return Number.isInteger(value) ? String(value) : cutMoney2(value).toFixed(2);
 }
 
 function isPositive(value: number | null): value is number {

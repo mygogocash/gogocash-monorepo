@@ -1,0 +1,315 @@
+import { HttpException, Injectable, Logger, Optional } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model, Types } from 'mongoose';
+
+import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
+import { appliedByFields } from 'src/involve/involve-tracking-liveness-persist';
+import { isTrackingLivenessProbesEnabled } from 'src/involve/involve-tracking-liveness-gate';
+import {
+  mapPool,
+  probeInvolveTrackingHop,
+  trackingHopPersistFields,
+  TRACKING_HOP_PROBE_CONCURRENCY,
+} from 'src/involve/involve-tracking-hop';
+import {
+  CASHBACK_ALLOWED_CLAUSE,
+  CASHBACK_ALLOWED_UNANSWERED,
+} from 'src/offer/cashback-allowed';
+import { hasMemberRate, MEMBER_RATE_MISSING } from 'src/offer/member-rate-rule';
+import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
+import {
+  Offer,
+  type PartnerHiddenReason,
+} from 'src/offer/schemas/offer.schema';
+import { dispatchCatalogueVisibilityAlert } from 'src/ops-alert/catalogue-visibility-alert';
+import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
+import { ProgrammeRulesService } from 'src/programme-rules/programme-rules.service';
+
+import {
+  auditCatalogueVisibility,
+  AUTO_RETURN_HIDDEN_REASONS,
+  catalogueRowName,
+  PARTNER_HIDDEN_CLEARED,
+  type CatalogueActor,
+  type CatalogueVisibilityRow,
+} from './catalogue-visibility';
+
+/**
+ * #3112 S2 switch for the auto-return WRITE. Fail-closed like
+ * `MULTI_LINK_RATE_REFRESH_ENABLED`: only the literal `1` turns it on. Off, the
+ * run is report-only: it checks every candidate and logs what it would bring
+ * back, and changes nothing. Read on every run.
+ */
+const CATALOGUE_AUTO_RETURN_ENABLED_ENV = 'CATALOGUE_AUTO_RETURN_ENABLED';
+
+export function isCatalogueAutoReturnEnabled(
+  raw: string | undefined = process.env[CATALOGUE_AUTO_RETURN_ENABLED_ENV],
+): boolean {
+  return raw === '1';
+}
+
+/** Link checks per run. Hidden programmes past this wait for the next run. */
+export const AUTO_RETURN_MAX_PER_RUN = 200;
+
+const AUTO_RETURN_ACTOR: CatalogueActor = {
+  type: 'system',
+  id: 'catalogue-auto-return:involve',
+  label: 'Catalogue auto-return',
+};
+
+export type AutoReturnReport = {
+  enabled: boolean;
+  candidates: number;
+  returned: string[];
+  wouldReturn: string[];
+  /**
+   * Listed again but kept hidden this run, and why: `link_unsafe`,
+   * `link_not_shop`, `link_check_off`, `changed_meanwhile`, or the go-live
+   * gate's own code (`CASHBACK_ALLOWED_UNANSWERED`, `MEMBER_RATE_MISSING`,
+   * `PROGRAMME_RULES_MISSING`, `PROGRAMME_RULES_PROHIBIT_CASHBACK`,
+   * `PROGRAMME_RULES_UNREADABLE`).
+   */
+  kept: { offerId: string; why: string }[];
+};
+
+type Candidate = {
+  _id: Types.ObjectId;
+  source?: string | null;
+  offer_id?: number;
+  offer_name?: string;
+  offer_name_display?: string;
+  tracking_link?: string;
+  cashback_allowed?: boolean | null;
+  commission_store?: unknown;
+  product_type?: unknown;
+  partner_hidden_reason?: PartnerHiddenReason | null;
+};
+
+const LIVE_ROW = {
+  source: { $in: ['involve', null] },
+  disabled: { $ne: true },
+  status: { $nin: ['pending_review', 'rejected'] },
+  ...CASHBACK_ALLOWED_CLAUSE,
+};
+
+function feedOfferIds(rows: readonly Record<string, unknown>[]): number[] {
+  const ids = new Set<number>();
+  for (const row of rows) {
+    const id = Number(row?.offer_id);
+    if (Number.isSafeInteger(id) && id > 0) ids.add(id);
+  }
+  return [...ids];
+}
+
+/**
+ * #3112 S2: "bring it back automatically when the partner lists it again and
+ * its link opens the shop; send the "returned" email" (owner decision,
+ * 2 Oct 2026).
+ *
+ * Runs after each Involve catalogue sync with that sync's list. A programme
+ * comes back only when ALL of these hold:
+ *  - it is on and approved (the admin's Live switch was never turned off),
+ *    cashback is allowed, and it is hidden with a saved reason the partner
+ *    can answer: `partner_dropped` or `link_paused` (`AUTO_RETURN_HIDDEN_REASONS`).
+ *    A mint-circuit hide, a hide from before #3112 with no saved reason, and
+ *    anything an admin switched off never come back here;
+ *  - the partner's list has it again (its catalogue id or its relinked live id);
+ *  - its own tracking link, probed now, reaches the shop (`merchant`), the same
+ *    check the admin Unhide button makes;
+ *  - it passes today's go-live gates: "Partner allows cashback" answered
+ *    (#3737; a legacy row with no answer at all counts as allowed, as it does
+ *    for serving), a member rate (#3810), and the programme rules gate (#3829).
+ *    A programme that fails one stays hidden and is logged with the gate's code.
+ *
+ * Only `partner_availability` and the saved reason change. Rates, payouts,
+ * `disabled` and `status` are never written. Off by default
+ * (`CATALOGUE_AUTO_RETURN_ENABLED`): report-only until switched on. Never
+ * throws, so a failure cannot turn a good sync into a failed one.
+ */
+@Injectable()
+export class CatalogueAutoReturnService {
+  private readonly logger = new Logger(CatalogueAutoReturnService.name);
+
+  constructor(
+    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
+    private readonly programmeRules: ProgrammeRulesService,
+    @Optional() private readonly adminActivity?: AdminActivityService,
+    @Optional() private readonly opsAlerts?: OpsAlertService,
+  ) {}
+
+  async returnRelistedInvolve(
+    feedRows: readonly Record<string, unknown>[],
+    now: Date = new Date(),
+  ): Promise<AutoReturnReport> {
+    const enabled = isCatalogueAutoReturnEnabled();
+    const report: AutoReturnReport = {
+      enabled,
+      candidates: 0,
+      returned: [],
+      wouldReturn: [],
+      kept: [],
+    };
+    try {
+      await this.run(feedRows, now, report);
+    } catch (error) {
+      this.logger.error(
+        `Catalogue auto-return failed: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+    return report;
+  }
+
+  private async run(
+    feedRows: readonly Record<string, unknown>[],
+    now: Date,
+    report: AutoReturnReport,
+  ): Promise<void> {
+    const ids = feedOfferIds(feedRows);
+    if (ids.length === 0) return;
+    const filter = {
+      ...LIVE_ROW,
+      partner_availability: 'unavailable',
+      partner_hidden_reason: { $in: [...AUTO_RETURN_HIDDEN_REASONS] },
+      tracking_link: { $type: 'string' },
+      $or: [{ offer_id: { $in: ids } }, { provider_offer_id: { $in: ids } }],
+    };
+    const candidates = (await this.offerModel
+      .find(filter as never)
+      .select(
+        '_id source offer_id offer_name offer_name_display tracking_link cashback_allowed commission_store product_type partner_hidden_reason',
+      )
+      .limit(AUTO_RETURN_MAX_PER_RUN)
+      .lean()
+      .exec()) as unknown as Candidate[];
+    report.candidates = candidates.length;
+    if (candidates.length === 0) return;
+
+    if (!isTrackingLivenessProbesEnabled()) {
+      // No link check, no return: "its link opens the shop" cannot be shown.
+      for (const row of candidates) {
+        report.kept.push({ offerId: String(row._id), why: 'link_check_off' });
+      }
+      this.logSummary(report);
+      return;
+    }
+
+    const returned: { row: Candidate; reason: PartnerHiddenReason }[] = [];
+    await mapPool(candidates, TRACKING_HOP_PROBE_CONCURRENCY, async (row) => {
+      const offerId = String(row._id);
+      const url = safeTrackingUrlOrNull(row.tracking_link);
+      if (!url) {
+        report.kept.push({ offerId, why: 'link_unsafe' });
+        return;
+      }
+      const observation = await probeInvolveTrackingHop(url);
+      if (observation.class !== 'merchant') {
+        report.kept.push({ offerId, why: 'link_not_shop' });
+        if (report.enabled) {
+          await this.offerModel.updateOne(
+            { _id: row._id },
+            { $set: trackingHopPersistFields(observation, now) },
+          );
+        }
+        return;
+      }
+      const blocked = await this.goLiveBlock(row);
+      if (blocked) {
+        report.kept.push({ offerId, why: blocked });
+        return;
+      }
+      if (!report.enabled) {
+        report.wouldReturn.push(offerId);
+        return;
+      }
+      const reason = row.partner_hidden_reason as PartnerHiddenReason;
+      const unchanged = {
+        _id: row._id,
+        ...LIVE_ROW,
+        partner_availability: 'unavailable',
+        partner_hidden_reason: reason,
+      };
+      const result = await this.offerModel.updateOne(unchanged as never, {
+        $set: {
+          partner_availability: 'available',
+          ...PARTNER_HIDDEN_CLEARED,
+          ...trackingHopPersistFields(observation, now),
+          ...appliedByFields(AUTO_RETURN_ACTOR, now),
+        },
+      });
+      if ((result?.matchedCount ?? 0) === 0) {
+        report.kept.push({ offerId, why: 'changed_meanwhile' });
+        return;
+      }
+      report.returned.push(offerId);
+      returned.push({ row, reason });
+    });
+
+    for (const reason of AUTO_RETURN_HIDDEN_REASONS) {
+      const rows: CatalogueVisibilityRow[] = returned
+        .filter((entry) => entry.reason === reason)
+        .map(({ row }) => ({
+          _id: row._id,
+          offer_id: row.offer_id,
+          source: row.source ?? 'involve',
+          name: catalogueRowName(row),
+          live: true,
+        }));
+      await auditCatalogueVisibility(this.adminActivity, {
+        kind: 'returned',
+        reason,
+        actor: AUTO_RETURN_ACTOR,
+        rows,
+        now,
+      });
+    }
+    await dispatchCatalogueVisibilityAlert(this.opsAlerts, {
+      kind: 'returned',
+      source: 'involve',
+      programmeIds: returned.map(({ row }) => String(row._id)),
+      names: returned.map(({ row }) => catalogueRowName(row)),
+      now,
+    });
+    this.logSummary(report);
+  }
+
+  /**
+   * The go-live gates a fresh go-live would pass, or the code of the first
+   * one that refuses. A rules read that fails keeps the programme hidden.
+   */
+  private async goLiveBlock(row: Candidate): Promise<string | null> {
+    if (row.cashback_allowed === null) return CASHBACK_ALLOWED_UNANSWERED;
+    if (!hasMemberRate(row)) return MEMBER_RATE_MISSING;
+    try {
+      await this.programmeRules.assertGoLiveAllowed(row._id);
+    } catch (error) {
+      if (error instanceof HttpException) {
+        const body = error.getResponse();
+        const code =
+          body && typeof body === 'object'
+            ? (body as { code?: unknown }).code
+            : undefined;
+        if (typeof code === 'string' && code) return code;
+      }
+      return 'PROGRAMME_RULES_UNREADABLE';
+    }
+    return null;
+  }
+
+  private logSummary(report: AutoReturnReport): void {
+    const kept = new Map<string, number>();
+    for (const entry of report.kept) {
+      kept.set(entry.why, (kept.get(entry.why) ?? 0) + 1);
+    }
+    const keptText = [...kept.entries()]
+      .map(([why, count]) => `${why}=${count}`)
+      .join(' ');
+    this.logger.log(
+      `Catalogue auto-return (involve, ${report.enabled ? 'on' : 'report-only'}): ` +
+        `candidates=${report.candidates} returned=${report.returned.length} ` +
+        `would_return=${report.wouldReturn.length} kept=${report.kept.length}` +
+        (keptText ? ` (${keptText})` : ''),
+    );
+  }
+}

@@ -1,5 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { InvolveService } from 'src/involve/involve.service';
+import {
+  ProgrammeRulesService,
+  type PartnerTermsObservation,
+} from 'src/programme-rules/programme-rules.service';
 import {
   seedOnlyPartnerPreviewUrl,
   seedOnlyPartnerTrackingLink,
@@ -8,8 +12,10 @@ import {
   AffiliateNetworkProvider,
   NetworkSource,
   offerLookupOptions,
+  type CatalogueSyncOptions,
   type RefreshOfferOptions,
 } from './affiliate-provider.interface';
+import { CatalogueAutoReturnService } from './catalogue-auto-return.service';
 import { isTrustedInvolveTrackingLink } from './tracking-link-authority';
 
 /**
@@ -21,7 +27,13 @@ import { isTrustedInvolveTrackingLink } from './tracking-link-authority';
 export class InvolveAffiliateProvider implements AffiliateNetworkProvider {
   readonly source: NetworkSource = 'involve';
 
-  constructor(private readonly involveService: InvolveService) {}
+  constructor(
+    private readonly involveService: InvolveService,
+    private readonly programmeRules: ProgrammeRulesService,
+    // #3112 S2. Optional for hand-built specs; affiliate.module.spec asserts
+    // the service is registered.
+    @Optional() private readonly autoReturn?: CatalogueAutoReturnService,
+  ) {}
 
   isEnabled(): boolean {
     // Match the whitespace-tolerant check every other INVOLVE_SECRET consumer
@@ -30,9 +42,24 @@ export class InvolveAffiliateProvider implements AffiliateNetworkProvider {
     return Boolean(process.env.INVOLVE_SECRET?.trim());
   }
 
-  async syncOffers(): Promise<{ upserted: number }> {
-    const result = await this.involveService.findAll();
-    return { upserted: Array.isArray(result) ? result.length : 0 };
+  async syncOffers(
+    options?: CatalogueSyncOptions,
+  ): Promise<{ upserted: number }> {
+    const result = await this.involveService.findAll(options);
+    const rows = Array.isArray(result) ? result : [];
+    // #3130 slice D: the offer description is where Involve states a
+    // programme's allowed and prohibited promotion methods. Record it when it
+    // changes (append-only; never touches the offer rows). Never throws.
+    await this.programmeRules.recordPartnerTerms(
+      'involve',
+      involveTermsObservations(rows),
+    );
+    // #3112 S2: bring back hidden programmes this list has again whose link
+    // opens the shop (report-only until CATALOGUE_AUTO_RETURN_ENABLED=1).
+    // After the terms record, so the rules gate reads this run's terms.
+    // Never throws.
+    if (this.autoReturn) await this.autoReturn.returnRelistedInvolve(rows);
+    return { upserted: rows.length };
   }
 
   async mintTrackingLink(req: {
@@ -135,4 +162,28 @@ export class InvolveAffiliateProvider implements AffiliateNetworkProvider {
     }
     return Object.keys(patch).length === 0 ? null : patch;
   }
+}
+
+/**
+ * #3130 slice D: the terms text of each Involve feed row, keyed by the
+ * partner's offer id. Rows without a usable id are skipped, as the sync
+ * itself skips them.
+ */
+export function involveTermsObservations(
+  rows: readonly unknown[],
+): PartnerTermsObservation[] {
+  const out: PartnerTermsObservation[] = [];
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue;
+    const record = row as Record<string, unknown>;
+    const offerId = Number(record.offer_id);
+    if (!Number.isSafeInteger(offerId) || offerId <= 0) continue;
+    out.push({
+      programme_id: String(offerId),
+      programme_name:
+        typeof record.offer_name === 'string' ? record.offer_name : null,
+      text: typeof record.description === 'string' ? record.description : '',
+    });
+  }
+  return out;
 }

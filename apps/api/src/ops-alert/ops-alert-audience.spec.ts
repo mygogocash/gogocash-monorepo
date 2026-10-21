@@ -83,6 +83,14 @@ describe('audienceForOpsAlert', () => {
       // #3130 — untagged orders over the weekly level: the same conversion
       // operators until the email alert plan (#3127) names its own audience.
       'ops.conversion.untagged_orders',
+      // #3130 slice D: a programme's rules changed; the people who approve
+      // and switch programmes on.
+      'ops.affiliate.programme_rules_changed',
+      // #3112: the short-list guard and the brand hidden / returned emails,
+      // the same people as the hidden-brands (tracking hop) alert.
+      'ops.affiliate.catalogue_short_list',
+      'ops.affiliate.catalogue_brands_hidden',
+      'ops.affiliate.catalogue_brands_returned',
     ] as const) {
       expect(audienceForOpsAlert(key)).toEqual(['superadmin', 'approver']);
     }

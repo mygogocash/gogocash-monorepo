@@ -1,5 +1,6 @@
 import { HttpException, Logger } from '@nestjs/common';
 import { AffiliateProviderRegistry } from './affiliate-provider.registry';
+import type { CatalogueSyncOptions } from './affiliate-provider.interface';
 
 /** Structural type, so this util does not import the ops-alert module. */
 interface PendingReviewAlerter {
@@ -21,8 +22,20 @@ interface PendingReviewAlerter {
  */
 export type AffiliateSyncProviderResult =
   | { source: string; status: 'upserted'; upserted: number }
-  | { source: string; status: 'skipped'; reason: 'disabled' }
+  | { source: string; status: 'skipped'; reason: 'disabled' | 'time_budget' }
   | { source: string; status: 'failed'; error: string };
+
+/**
+ * #3112 S3: how the daily 05:00 run bounds itself. Absent is the monthly sync
+ * and the admin "sync now", unchanged.
+ */
+export type AffiliateSyncRunOptions = CatalogueSyncOptions & {
+  /**
+   * Epoch ms. A network not started by then is skipped as `time_budget`; one
+   * already running is never interrupted (its own page budget bounds it).
+   */
+  deadlineAt?: number;
+};
 
 export type AffiliateSyncReport = {
   providers: AffiliateSyncProviderResult[];
@@ -80,7 +93,10 @@ export async function syncEnabledAffiliateProviders(
   registry: AffiliateProviderRegistry,
   logger: Logger,
   alerts?: PendingReviewAlerter,
+  runOptions: AffiliateSyncRunOptions = {},
 ): Promise<AffiliateSyncReport> {
+  const { deadlineAt, ...syncOptions } = runOptions;
+  const passOptions = Object.keys(syncOptions).length > 0;
   const providers: AffiliateSyncProviderResult[] = [];
   const registered =
     typeof registry.registeredProviders === 'function'
@@ -97,8 +113,21 @@ export async function syncEnabledAffiliateProviders(
       });
       continue;
     }
+    if (deadlineAt !== undefined && Date.now() >= deadlineAt) {
+      logger.warn(
+        `affiliate sync: ${provider.source} skipped (time budget used up)`,
+      );
+      providers.push({
+        source: provider.source,
+        status: 'skipped',
+        reason: 'time_budget',
+      });
+      continue;
+    }
     try {
-      const { upserted } = await provider.syncOffers();
+      const { upserted } = passOptions
+        ? await provider.syncOffers(syncOptions)
+        : await provider.syncOffers();
       logger.log(`affiliate sync: ${provider.source} upserted ${upserted}`);
       providers.push({
         source: provider.source,

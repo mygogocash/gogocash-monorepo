@@ -46,9 +46,12 @@ describe('persistHopObservationAndMaybeHide', () => {
     });
     expect(result.hidden).toBe(true);
     expect(updateOne).toHaveBeenCalledTimes(1);
+    // #3112 S1: the first write is the fresh hide, which saves why; it only
+    // matches a row that is not hidden already.
     expect(updateOne.mock.calls[0][0]).toEqual({
       _id: offerId,
       tracking_liveness_skip_auto_hide: { $ne: true },
+      partner_availability: { $ne: 'unavailable' },
     });
     expect(updateOne.mock.calls[0][1].$set.partner_availability).toBe(
       'unavailable',
@@ -61,6 +64,8 @@ describe('persistHopObservationAndMaybeHide', () => {
   it('writes hop fields only when the hide predicate matches nothing', async () => {
     const updateOne = jest
       .fn()
+      // #3112 S1: neither the fresh hide nor the re-hide matches (skip set).
+      .mockResolvedValueOnce({ matchedCount: 0, n: 0 })
       .mockResolvedValueOnce({ matchedCount: 0, n: 0 })
       .mockResolvedValueOnce({ matchedCount: 1 });
     const result = await persistHopObservationAndMaybeHide({
@@ -70,13 +75,117 @@ describe('persistHopObservationAndMaybeHide', () => {
       actor,
     });
     expect(result.hidden).toBe(false);
-    expect(updateOne).toHaveBeenCalledTimes(2);
-    expect(updateOne.mock.calls[1][1].$set.tracking_hop_class).toBe(
+    expect(updateOne).toHaveBeenCalledTimes(3);
+    expect(updateOne.mock.calls[2][1].$set.tracking_hop_class).toBe(
       'paused_interstitial',
     );
     expect(
-      updateOne.mock.calls[1][1].$set.partner_availability,
+      updateOne.mock.calls[2][1].$set.partner_availability,
     ).toBeUndefined();
+  });
+
+  describe('#3112 S1 saved hide reason', () => {
+    const now = new Date('2026-10-21T22:00:00.000Z');
+    const system = {
+      type: 'system' as const,
+      id: 'cron:offer-sync',
+      label: 'monthly-findAll',
+    };
+
+    it('saves why, who and when on a fresh hide', async () => {
+      const updateOne = jest.fn().mockResolvedValueOnce({ matchedCount: 1 });
+      const result = await persistHopObservationAndMaybeHide({
+        offerModel: offerModel(updateOne),
+        offerId,
+        observation: paused,
+        actor,
+        now,
+      });
+      expect(result).toEqual(
+        expect.objectContaining({ hidden: true, newlyHidden: true }),
+      );
+      expect(updateOne.mock.calls[0][1].$set).toEqual(
+        expect.objectContaining({
+          partner_availability: 'unavailable',
+          partner_hidden_reason: 'link_paused',
+          partner_hidden_at: now,
+          partner_hidden_by_type: 'admin',
+          partner_hidden_by_id: 'admin-1',
+          partner_hidden_by_label: 'ops',
+        }),
+      );
+    });
+
+    it('keeps the older reason on a row that was hidden already', async () => {
+      const updateOne = jest
+        .fn()
+        .mockResolvedValueOnce({ matchedCount: 0 })
+        .mockResolvedValueOnce({ matchedCount: 1 });
+      const result = await persistHopObservationAndMaybeHide({
+        offerModel: offerModel(updateOne),
+        offerId,
+        observation: paused,
+        actor,
+        now,
+      });
+      expect(result).toEqual(
+        expect.objectContaining({ hidden: true, newlyHidden: false }),
+      );
+      expect(updateOne.mock.calls[1][0]).toEqual({
+        _id: offerId,
+        tracking_liveness_skip_auto_hide: { $ne: true },
+      });
+      expect(updateOne.mock.calls[1][1].$set.partner_availability).toBe(
+        'unavailable',
+      );
+      expect(updateOne.mock.calls[1][1].$set).not.toHaveProperty(
+        'partner_hidden_reason',
+      );
+    });
+
+    it('audits a system hide once, and leaves an admin probe to its caller', async () => {
+      const append = jest.fn().mockResolvedValue(undefined);
+      await persistHopObservationAndMaybeHide({
+        offerModel: offerModel(
+          jest.fn().mockResolvedValueOnce({ matchedCount: 1 }),
+        ),
+        offerId,
+        observation: paused,
+        actor: system,
+        now,
+        activity: { append },
+        label: 'Double A Thailand',
+        wasLive: true,
+      });
+      expect(append).toHaveBeenCalledTimes(1);
+      expect(append.mock.calls[0][0]).toEqual(
+        expect.objectContaining({
+          actor_type: 'system',
+          actor_id: 'cron:offer-sync',
+          action: 'catalogue.brand_hidden',
+          entity_id: String(offerId),
+          summary:
+            'Hid Double A Thailand: its link reaches a pause page, not the shop',
+          metadata: expect.objectContaining({
+            reason: 'link_paused',
+            was_live: true,
+          }),
+        }),
+      );
+
+      const adminAppend = jest.fn();
+      await persistHopObservationAndMaybeHide({
+        offerModel: offerModel(
+          jest.fn().mockResolvedValueOnce({ matchedCount: 1 }),
+        ),
+        offerId,
+        observation: paused,
+        actor,
+        now,
+        activity: { append: adminAppend },
+      });
+      expect(adminAppend).not.toHaveBeenCalled();
+    });
   });
 
   it('never hides a merchant hop', async () => {

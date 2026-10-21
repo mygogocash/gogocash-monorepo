@@ -1,4 +1,5 @@
 import type { QuestWindow } from "@mobile/quest/questRankMapper";
+import { cutMoney2 } from "@gogocash/contracts";
 import type { QuestTaskRow } from "@mobile/quest/questTaskMapper";
 import { motion } from "@mobile/theme/motion";
 
@@ -95,7 +96,9 @@ export function questGap(mine: number, leader: number): { fraction: number; gap:
 
 /** "1,250" with grouping, for numbers the page works out itself. */
 export function groupNumber(value: number): string {
-  return Math.round(value).toLocaleString("en-US");
+  // #3106: a prize in whole baht is cut, never rounded up (2,999.99 is 2,999).
+  // Points are whole numbers already, so they print as before.
+  return Math.trunc(cutMoney2(value)).toLocaleString("en-US");
 }
 
 /** One task row on the tasks tab (drawing "Quest tasks"). */

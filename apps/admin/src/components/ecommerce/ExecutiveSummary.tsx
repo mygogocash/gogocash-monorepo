@@ -50,9 +50,11 @@ import {
 } from "@/components/ecommerce/DashboardInsightRangeControl";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { withdrawListHref } from "@/lib/withdrawStatusFilter";
+import { cutMoney2 } from "@gogocash/contracts";
 
-function formatPayoutAmount(value: number, currency = "THB"): string {
-  const amount = value.toLocaleString(undefined, {
+/** #3106: cut to 2 decimals, never rounded. */
+export function formatPayoutAmount(value: number, currency = "THB"): string {
+  const amount = cutMoney2(value).toLocaleString(undefined, {
     minimumFractionDigits: 0,
     maximumFractionDigits: 2,
   });

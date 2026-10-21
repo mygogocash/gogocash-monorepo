@@ -129,6 +129,14 @@ function evaluate(expr: unknown, doc: Doc, vars: Vars): unknown {
       return Math.trunc(evaluate(arg, doc, vars) as number);
     case '$toUpper':
       return String(evaluate(arg, doc, vars) ?? '').toUpperCase();
+    // #3106: the admin dashboard's money operands (`normalizedMongoString`,
+    // `numericMongoField`).
+    case '$toLower':
+      return String(evaluate(arg, doc, vars) ?? '').toLowerCase();
+    case '$trim': {
+      const spec = arg as Doc;
+      return String(evaluate(spec.input, doc, vars) ?? '').trim();
+    }
     case '$let': {
       const spec = arg as { vars: Doc; in: unknown };
       const bound: Vars = { ...vars };
@@ -139,7 +147,29 @@ function evaluate(expr: unknown, doc: Doc, vars: Vars): unknown {
     }
     case '$convert': {
       const spec = arg as Doc;
-      if (spec.to !== 'date') throw new Error('Only $convert to date');
+      if (spec.to === 'string' || spec.to === 'double') {
+        const input = evaluate(spec.input, doc, vars);
+        if (input === null || input === undefined) {
+          return evaluate(spec.onNull, doc, vars);
+        }
+        if (spec.to === 'string') {
+          return typeof input === 'string' || typeof input === 'number'
+            ? String(input)
+            : evaluate(spec.onError, doc, vars);
+        }
+        const number =
+          typeof input === 'number'
+            ? input
+            : typeof input === 'string' && input.trim()
+              ? Number(input)
+              : Number.NaN;
+        return Number.isNaN(number)
+          ? evaluate(spec.onError, doc, vars)
+          : number;
+      }
+      if (spec.to !== 'date') {
+        throw new Error('Only $convert to date, string or double');
+      }
       return toDate(
         evaluate(spec.input, doc, vars),
         evaluate(spec.onError, doc, vars),
@@ -149,6 +179,25 @@ function evaluate(expr: unknown, doc: Doc, vars: Vars): unknown {
     default:
       throw new Error(`Unsupported operator ${op}`);
   }
+}
+
+/**
+ * #3106: sum one `$group` accumulator over fixture rows the way MongoDB's
+ * `$sum` does: the operand is evaluated per row with the same operator
+ * coverage (and the same throw on anything else) as the stages above, and
+ * anything that is not a number is skipped. Throws when the accumulator is
+ * not a `$sum`.
+ */
+export function sumAccumulator(
+  accumulator: unknown,
+  rows: readonly Doc[],
+): number {
+  const operand = (accumulator as { $sum?: unknown } | null)?.$sum;
+  if (operand === undefined) throw new Error('Only $sum accumulators');
+  return rows.reduce<number>((total, row) => {
+    const value = evaluate(operand, row, {});
+    return typeof value === 'number' ? total + value : total;
+  }, 0);
 }
 
 /**

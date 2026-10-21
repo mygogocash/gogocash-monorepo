@@ -7,6 +7,7 @@ import {
   lookUpInviter,
   normalizeInviteCode,
 } from "@mobile/auth/inviterLookup";
+import { referralCashBonusPercent, useReferralProgramme } from "@mobile/api/referralProgramme";
 import { captureReferralId, peekPendingReferralId } from "@mobile/auth/pendingReferral";
 import { getMobileEnv } from "@mobile/config/env";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -68,6 +69,10 @@ export function InviteCodeField({
   const [checking, setChecking] = useState(false);
   const [inviter, setInviter] = useState<InviterCard | null>(null);
   const [missed, setMissed] = useState(false);
+  // #3101 — the switch at the moment of sign-up decides whether the inviter
+  // earns anything from this account, so the line below shows only while it
+  // is on; off or not known yet, the field promises nothing.
+  const bonus = referralCashBonusPercent(useReferralProgramme()) !== null;
 
   const resolvedApiUrl = useMemo(
     () => (apiUrl === undefined ? getMobileEnv().apiUrl : apiUrl),
@@ -205,9 +210,11 @@ export function InviteCodeField({
             </Text>
           ) : null}
 
-          <Text style={styles.help}>
-            {tc("Whoever invited you earns a bonus from your shopping.")}
-          </Text>
+          {bonus ? (
+            <Text style={styles.help}>
+              {tc("Whoever invited you earns a bonus from your shopping.")}
+            </Text>
+          ) : null}
         </View>
       ) : null}
     </View>

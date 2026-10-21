@@ -187,10 +187,23 @@ import { RevenueCatConfigurationModule } from 'src/customer-billing/revenuecat-c
       // imported inside AccountRegistrationService, so that service keeps no
       // dependency on the notification module — the same seam the referral
       // BONUS hook uses.
+      //
+      // #3101 — the message promises a cash share only for a friend stamped
+      // eligible while payouts are not on hold. The hold is read from the
+      // programme singleton through the same fallback chain the payout engine
+      // uses, so the message and the payout agree on it.
       provide: REFERRAL_FRIEND_JOINED_NOTIFY,
-      useFactory: (notifications: NotificationService) =>
-        buildReferralFriendJoinedNotifyHook(notifications),
-      inject: [NotificationService],
+      useFactory: (
+        notifications: NotificationService,
+        programmeModel: Model<ReferralProgramme>,
+      ) =>
+        buildReferralFriendJoinedNotifyHook(notifications, {
+          bonusPaused: async () =>
+            resolveInviterRewardSettings(
+              (await programmeModel.findOne().lean()) as never,
+            ).referral_bonus_paused,
+        }),
+      inject: [NotificationService, getModelToken(ReferralProgramme.name)],
     },
     {
       // The window a newly referred friend is stamped with (#2598). Reads the

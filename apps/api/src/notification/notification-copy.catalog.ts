@@ -71,6 +71,15 @@ export interface RenderedNotificationCopy {
 /* -------------------------------------------------------------------------- */
 
 /**
+ * Whether the friend-joined message may promise the inviter a cash share
+ * (#3101). Only the exact value the sender writes counts, so a missing, blank
+ * or mistyped selector sends the version that promises nothing.
+ */
+function promisesInviterCash(vars: NotificationEventVars): boolean {
+  return vars.inviterReward === 'cash';
+}
+
+/**
  * "25.00 USDT" — the amount and currency exactly as the caller formatted them.
  *
  * Only the no-amount fallback is localized. Translating the number itself (Thai
@@ -189,11 +198,18 @@ const en: NotificationLocaleCopy = {
   // row, which was deleted with the flat bonus. `resolveReferrerId` reads
   // `User.referred_by`, which carries no such gate, so the old sentence named a
   // condition nothing checks and made the bonus sound further away than it is.
+  //
+  // #3101 — the share is promised only for a friend who earns the inviter one
+  // (see `promisesInviterCash`). Every other friend gets a sentence with no
+  // money and no points in it: quest points, when a quest pays them, arrive
+  // in their own `quest.points_earned` message once they are credited.
   'referral.friend_joined': {
     subject: () => 'Your friend joined GoGoCash',
     lines: (vars) => [
       'Someone you invited just created their account.',
-      'You earn your share once they shop and their cashback is approved by the store.',
+      promisesInviterCash(vars)
+        ? 'You earn your share once they shop and their cashback is approved by the store.'
+        : 'Open the GoGoCash app to see the friends who joined with your invite.',
       ...enReference(vars),
     ],
   },
@@ -316,7 +332,9 @@ const th: Partial<NotificationLocaleCopy> = {
     subject: () => 'เพื่อนของคุณเข้าร่วม GoGoCash แล้ว',
     lines: (vars) => [
       'เพื่อนที่คุณชวนเพิ่งสมัครบัญชีเรียบร้อยแล้ว',
-      'คุณจะได้รับส่วนแบ่งเมื่อเพื่อนช้อปและร้านค้าอนุมัติเงินคืนของเขา',
+      promisesInviterCash(vars)
+        ? 'คุณจะได้รับส่วนแบ่งเมื่อเพื่อนช้อปและร้านค้าอนุมัติเงินคืนของเขา'
+        : 'เปิดแอป GoGoCash เพื่อดูเพื่อนที่สมัครผ่านคำเชิญของคุณ',
       ...thReference(vars),
     ],
   },
@@ -439,7 +457,9 @@ const vi: Partial<NotificationLocaleCopy> = {
     subject: () => 'Bạn bè của bạn đã tham gia GoGoCash',
     lines: (vars) => [
       'Người bạn mời vừa tạo tài khoản.',
-      'Bạn sẽ nhận phần của mình khi họ mua sắm và cửa hàng duyệt hoàn tiền cho họ.',
+      promisesInviterCash(vars)
+        ? 'Bạn sẽ nhận phần của mình khi họ mua sắm và cửa hàng duyệt hoàn tiền cho họ.'
+        : 'Mở ứng dụng GoGoCash để xem những người bạn đã tham gia qua lời mời của bạn.',
       ...viReference(vars),
     ],
   },

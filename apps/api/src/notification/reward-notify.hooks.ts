@@ -54,21 +54,60 @@ export function buildReferralBonusNotifyHook(
     });
 }
 
+export interface ReferralFriendJoinedNotifyDeps {
+  /**
+   * The Referral programme's emergency hold (`referral_bonus_paused`), read
+   * live. Only an explicit `false` lets the message promise money; `true`, any
+   * other answer or a failed read sends the version that promises nothing.
+   */
+  bonusPaused: () => Promise<boolean>;
+}
+
+/**
+ * Whether this friend's inviter may be promised a cash share (#3101).
+ *
+ * Two facts, both required. The friend's own sign-up stamp must be exactly
+ * `true`: it is the value every payout for this friend is decided from, so a
+ * friend stamped `false` never pays and an unstamped friend waits for the
+ * backfill. And payouts must not be on hold. The hold is read only for a
+ * stamped-eligible friend, and a failed read is "do not promise", never a
+ * reason to skip the message.
+ */
+async function promisesInviterCash(
+  friendBonusEligible: boolean | null,
+  deps: ReferralFriendJoinedNotifyDeps,
+): Promise<boolean> {
+  if (friendBonusEligible !== true) return false;
+  try {
+    return (await deps.bonusPaused()) === false;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The referrer's FIRST signal, at signup — distinct from the bonus message,
  * which only fires once the friend spends. Without this, inviting someone was
  * silent for days and read as broken.
+ *
+ * Only reads and copy are decided here; nothing about a payout. The message
+ * follows the friend's stamp, it never sets or changes it.
  */
 export function buildReferralFriendJoinedNotifyHook(
   notifications: NotificationDispatcher,
+  deps: ReferralFriendJoinedNotifyDeps,
 ): ReferralFriendJoinedNotifyHook {
-  return (input) =>
-    notifications.dispatch({
+  return async (input) => {
+    const cash = await promisesInviterCash(input.friendBonusEligible, deps);
+    return notifications.dispatch({
       userId: input.userId,
       event: 'referral.friend_joined',
       // Same grain as the base referral ledger key, so a retried registration
       // cannot mail the same member twice.
       occurrenceId: input.idempotencyKey,
-      vars: {},
+      // The copy selector only. Nothing about the friend (name, email, phone)
+      // goes in: none of it is the referrer's business.
+      vars: cash ? { inviterReward: 'cash' } : {},
     });
+  };
 }

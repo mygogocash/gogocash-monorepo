@@ -6,6 +6,7 @@ import { resolvePublicOfferLogo } from 'src/offer/offer-logo.util';
 import { resolveOfferCashbackLabel } from 'src/offer/top-brand.contract';
 import { normalizeQuestType, type QuestType } from 'src/point/quest-type';
 import { normalizeReferralLinkValue } from 'src/user/referral-link-open';
+import { cutMoney2 } from 'src/withdraw/cut-money';
 
 /**
  * What a smart link (`/q/<quest>`, `/s/<shop>`, `/i/<code>`) shows in a chat
@@ -123,8 +124,9 @@ export function clipText(value: unknown, max: number): string {
     .trimEnd()}…`;
 }
 
+/** Whole baht, grouped. #3106: cut, never rounded up (1,499.99 is 1,499). */
 function groupNumber(value: number): string {
-  return Math.round(value).toLocaleString('en-US');
+  return Math.trunc(cutMoney2(value)).toLocaleString('en-US');
 }
 
 function currencyWord(currency: string): string {

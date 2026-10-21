@@ -42,6 +42,7 @@ function serviceWith(brand: unknown, offers: unknown[], routes: unknown[]) {
     unused,
     unused,
     unused,
+    unused, // ProgrammeRulesService (#3130 slice D)
   );
 }
 

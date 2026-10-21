@@ -1,3 +1,4 @@
+import { cutMoneyToMinor } from 'src/withdraw/cut-money';
 import { cappedConversionNet } from 'src/withdraw/withdraw-conversion-cap';
 import { parseUpsizeBound } from 'src/withdraw/upsize-max-cap';
 import type {
@@ -7,7 +8,7 @@ import type {
 } from 'src/offer/competitor-rates';
 
 export const COMPARE_MAX_ITEMS = 3;
-export const STICKER_MINOR_PER_MAJOR = 100;
+const STICKER_MINOR_PER_MAJOR = 100;
 export const COMPARE_KIT_PASTE = 'paste';
 
 export type CompareItemStatus =
@@ -175,7 +176,9 @@ export function estimateCashbackMinor(args: {
     args.feeSystemPercent,
     maxCap,
   );
-  return Math.max(0, Math.round(netMajor * STICKER_MINOR_PER_MAJOR));
+  // #3106: the estimate shown is cut to whole satang, never rounded up
+  // (STICKER_MINOR_PER_MAJOR is 100, the satang `cutMoneyToMinor` counts).
+  return Math.max(0, cutMoneyToMinor(netMajor));
 }
 
 export function pickWinnerSlot(

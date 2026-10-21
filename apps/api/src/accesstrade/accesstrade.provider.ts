@@ -7,6 +7,7 @@ import {
   AffiliateNetworkProvider,
   NetworkSource,
   offerLookupOptions,
+  type CatalogueSyncOptions,
   type RefreshOfferOptions,
 } from 'src/affiliate/affiliate-provider.interface';
 import {
@@ -43,8 +44,10 @@ export class AccesstradeAffiliateProvider implements AffiliateNetworkProvider {
     return isAccesstradeEnabled();
   }
 
-  async syncOffers(): Promise<{ upserted: number }> {
-    return this.accesstradeService.syncOffers();
+  async syncOffers(
+    options?: CatalogueSyncOptions,
+  ): Promise<{ upserted: number }> {
+    return this.accesstradeService.syncOffers(options);
   }
 
   async mintTrackingLink(req: {

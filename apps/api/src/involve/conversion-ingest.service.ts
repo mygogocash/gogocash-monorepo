@@ -11,6 +11,7 @@ import { Offer } from 'src/offer/schemas/offer.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { conversionRowMarket } from './conversion-row-market';
 import { stampUpsizeMaxCapSnapshot } from 'src/withdraw/upsize-max-cap-snapshot';
+import { cutMoney2 } from 'src/withdraw/cut-money';
 import {
   PURCHASE_TERMS_SNAPSHOT_FIELDS,
   stampPurchaseTermsSnapshot,
@@ -1479,7 +1480,8 @@ export class ConversionIngestService {
         // Involve's in the shared delivery ledger.
         occurrenceId: `involve:conversion:${String(payload.conversion_id ?? '')}`,
         vars: {
-          amount: Number.isFinite(payout) ? payout.toFixed(2) : '',
+          // #3106: cut to 2 decimals, never rounded.
+          amount: Number.isFinite(payout) ? cutMoney2(payout).toFixed(2) : '',
           currency: String(payload.currency ?? ''),
           merchant: String(payload.offer_name ?? ''),
           reference: String(payload.conversion_id ?? ''),

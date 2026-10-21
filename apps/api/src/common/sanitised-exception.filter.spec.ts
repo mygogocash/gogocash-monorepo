@@ -29,6 +29,12 @@ import {
   assertMemberRateForGoLive,
   MEMBER_RATE_MISSING,
 } from '../offer/member-rate-rule';
+import {
+  PROGRAMME_RULES_MISSING,
+  PROGRAMME_RULES_PROHIBIT_CASHBACK,
+  programmeRulesConflict,
+  programmeRulesGoLiveBlock,
+} from '../programme-rules/programme-rules.policy';
 
 function invoke(exception: unknown, url = '/policy/category/abc/retire') {
   const json = jest.fn();
@@ -358,6 +364,48 @@ describe('SanitisedExceptionFilter', () => {
       path: '/admin/offer/abc/approve',
     });
   });
+
+  // #3130 slice D: a go-live write with no rules record, or rules that
+  // prohibit cashback. Only the code and message pass.
+  it.each([
+    [PROGRAMME_RULES_MISSING, { operator: null, partnerTerms: null } as const],
+    [
+      PROGRAMME_RULES_PROHIBIT_CASHBACK,
+      {
+        operator: {
+          sequence: 1,
+          cashback: 'prohibited' as const,
+          allowed_methods: [],
+          prohibited_methods: ['cashback' as const],
+          source_url: 'https://app.involve.asia/offers/4648',
+          checked_on: new Date('2026-10-01T00:00:00Z'),
+          recorded_at: new Date('2026-10-01T03:00:00Z'),
+          recorded_by_label: 'ops',
+          note: null,
+          against_terms_hash: null,
+        },
+        partnerTerms: null,
+      },
+    ],
+  ])(
+    'given a go-live refusal %s > then surfaces only its code and message',
+    (code, state) => {
+      const block = programmeRulesGoLiveBlock(state);
+      const { status, body } = invoke(
+        programmeRulesConflict(block!),
+        '/admin/offer/abc/approve',
+      );
+
+      expect(status).toBe(409);
+      expect(body).toEqual({
+        statusCode: 409,
+        code,
+        message: block!.message,
+        timestamp: expect.any(String),
+        path: '/admin/offer/abc/approve',
+      });
+    },
+  );
 
   it('given a rewarded-ad daily cap > then preserves the stable client code', () => {
     const { status, body } = invoke(

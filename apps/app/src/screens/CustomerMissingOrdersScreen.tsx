@@ -76,7 +76,7 @@ import { BirthDateField } from "@mobile/components/BirthDateField";
 import { ContactSupportSection } from "@mobile/components/ContactSupportSection";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { CustomerFaqAccordion } from "@mobile/components/CustomerFaqAccordion";
-import { MISSING_ORDER_EVIDENCE_MAX_FILES } from "@gogocash/contracts";
+import { MISSING_ORDER_EVIDENCE_MAX_FILES, cutMoney2 } from "@gogocash/contracts";
 import { isDesignMixOn } from "@mobile/design/designMix";
 import { MissingClaimsWithChat } from "@mobile/screens/guide/missing/MissingClaimsWithChat";
 import { MissingFillGuide } from "@mobile/screens/guide/missing/MissingFillGuide";
@@ -1939,7 +1939,8 @@ function MissingOrderClaimCard({
           {claim.purchaseDate.slice(0, 10)}
         </Text>
         <Text style={styles.claimMetaText}>
-          {claim.orderAmount.toLocaleString("en-US", {
+          {/* #3106: cut to 2 decimals, never rounded. */}
+          {cutMoney2(claim.orderAmount).toLocaleString("en-US", {
             maximumFractionDigits: 2,
           })}{" "}
           {claim.currency}

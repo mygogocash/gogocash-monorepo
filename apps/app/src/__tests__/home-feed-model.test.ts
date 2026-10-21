@@ -487,15 +487,23 @@ describe("card copy", () => {
     expect(feedPromoLabel(brandItem, tc)).toBeNull();
   });
 
-  it("feedPromoLabel > a tiny percent that rounds to 0% never reads '0% off'", () => {
-    const [tinyWithCode, tinyNoCode, smallest] = page([
+  it("feedPromoLabel > a tiny percent that cuts to 0% never reads '0% off'", () => {
+    const [tinyWithCode, tinyNoCode, smallest, belowSmallest] = page([
       coupon({ id: "t1", value: { type: "percent", percent: 0.004 }, hasCode: true }),
       coupon({ id: "t2", value: { type: "percent", percent: 0.004 }, hasCode: false }),
-      coupon({ id: "t3", value: { type: "percent", percent: 0.005 } }),
+      coupon({ id: "t3", value: { type: "percent", percent: 0.01 } }),
+      coupon({ id: "t4", value: { type: "percent", percent: 0.009 }, hasCode: false }),
     ]).items;
     expect(feedPromoLabel(tinyWithCode, tc)).toBe("Code");
     expect(feedPromoLabel(tinyNoCode, tc)).toBeNull();
     expect(feedPromoLabel(smallest, tc)).toBe("0.01% off");
+    // #3106: cut, never rounded up to 0.01%.
+    expect(feedPromoLabel(belowSmallest, tc)).toBeNull();
+  });
+
+  it("feedPromoLabel > a percent past 2 decimals is cut, never rounded (#3106)", () => {
+    const [cut] = page([coupon({ id: "p1", value: { type: "percent", percent: 24.958 } })]).items;
+    expect(feedPromoLabel(cut, tc)).toBe("24.95% off");
   });
 
   it("feedExpiryLabel > counts Bangkok days to the last valid moment", () => {

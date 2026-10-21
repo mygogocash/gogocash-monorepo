@@ -668,6 +668,17 @@ describe('API route inventory', () => {
     //   `viewer`, HQ-only in the controller. Counts of orders with no member
     //   tag per shop per Bangkok ISO week; no order number, no member. Read
     //   only.
+    // 2026-10-21 (#3130 slice D): ProgrammeRulesController (+1 controller)
+    //   with GET /admin/programme-rules/report, GET and POST
+    //   /admin/programme-rules/offer/{offerId} (+2 paths, +3 total, +3
+    //   role_gated). Reads are `viewer` + brands:view, country scoped; the
+    //   POST appends an operator's dated rules record, `superadmin`, audited.
+    // 2026-10-21 (#3112, accept this list): PartnerListsController (+1
+    //   controller) with GET /admin/partner-lists (`viewer`, list sizes and
+    //   dates only), POST /admin/partner-lists/{source}/accept/preview and
+    //   POST /admin/partner-lists/{source}/accept (both `superadmin`, no
+    //   permission below it, HQ-only, audited) (+3 paths, +3 total, +3
+    //   role_gated).
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -713,12 +724,16 @@ describe('API route inventory', () => {
       // /admin/offer/{id}/member-rate-check, described above.
       // +1 controller / +1 path / +1 total / +1 role_gated 2026-10-21
       // (#3130): UntaggedOrdersAdminController, described above.
-      total: 634,
-      controllers: 103,
-      paths: 548,
+      // +1 controller / +2 paths / +3 total / +3 role_gated 2026-10-21
+      // (#3130 slice D): ProgrammeRulesController, described above.
+      // +1 controller / +3 paths / +3 total / +3 role_gated 2026-10-21
+      // (#3112 accept this list): PartnerListsController, described above.
+      total: 640,
+      controllers: 105,
+      paths: 553,
       public: 100,
       authenticated: 145,
-      role_gated: 382,
+      role_gated: 388,
       partner_scoped: 1,
       internal: 6,
     });
@@ -791,6 +806,38 @@ describe('API route inventory', () => {
       guards: ['AuthAdminGuard', 'RolesGuard'],
       roles: ['viewer'],
     });
+  });
+
+  // #3130 slice D: programme rules. Reads are `viewer` (brands:view);
+  // recording an operator's rules record is `superadmin`.
+  it('classifies the programme-rules routes', () => {
+    for (const [method, path, role] of [
+      ['GET', '/admin/programme-rules/report', 'viewer'],
+      ['GET', '/admin/programme-rules/offer/{offerId}', 'viewer'],
+      ['POST', '/admin/programme-rules/offer/{offerId}', 'superadmin'],
+    ] as const) {
+      expect(findRoute(inventory, method, path)).toMatchObject({
+        classification: 'role-gated',
+        guards: ['AuthAdminGuard', 'RolesGuard'],
+        roles: [role],
+      });
+    }
+  });
+
+  // #3112 accept this list: every admin can read the short-list guard's
+  // state; previewing and accepting a refused list is `superadmin` only.
+  it('classifies the partner-list routes', () => {
+    for (const [method, path, role] of [
+      ['GET', '/admin/partner-lists', 'viewer'],
+      ['POST', '/admin/partner-lists/{source}/accept/preview', 'superadmin'],
+      ['POST', '/admin/partner-lists/{source}/accept', 'superadmin'],
+    ] as const) {
+      expect(findRoute(inventory, method, path)).toMatchObject({
+        classification: 'role-gated',
+        guards: ['AuthAdminGuard', 'RolesGuard'],
+        roles: [role],
+      });
+    }
   });
 
   // #3132: one admin search box (member, partner record, claim, tap, payout)

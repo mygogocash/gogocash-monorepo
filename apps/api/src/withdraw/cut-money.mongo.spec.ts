@@ -4,7 +4,12 @@ import {
   optionalLocalMongoUri,
 } from '../test-support/local-mongo-uri';
 import { purchaseTermsPayoutExpression } from './conversion-payout-stages';
-import { cutMoney2, cutMoney2Expression } from './cut-money';
+import {
+  cutMoney2,
+  cutMoney2Expression,
+  cutMoneyToMinor,
+  cutMoneyToMinorExpression,
+} from './cut-money';
 import {
   purchaseTermsNet,
   storedPurchaseTerms,
@@ -65,6 +70,24 @@ describeLocalMongo('cutMoney2Expression / terms payout (local Mongo)', () => {
       .toArray();
     expect(rows.map((row) => row.cut)).toEqual(
       amounts.map((amount) => cutMoney2(amount)),
+    );
+  });
+
+  it('given awkward binary amounts > then a $sum of cut satang is the sum of the JS cut lines', async () => {
+    const collection = connection.collection('cut_minor_rows');
+    await collection.insertMany(amounts.map((amount, i) => ({ i, amount })));
+    const [row] = await collection
+      .aggregate<{ minor: number }>([
+        {
+          $group: {
+            _id: null,
+            minor: { $sum: cutMoneyToMinorExpression('$amount') },
+          },
+        },
+      ])
+      .toArray();
+    expect(row.minor).toBe(
+      amounts.reduce((sum, amount) => sum + cutMoneyToMinor(amount), 0),
     );
   });
 

@@ -5,6 +5,7 @@
  * yields [] and the directory falls back to the existing offer path (REQ-APP-7).
  */
 import type { BrandDirectoryStore } from "@mobile/screens/discovery/discoveryTypes";
+import { cutMoney2 } from "@gogocash/contracts";
 
 // A single row from GET /explore/shops (display-safe projection, see ExploreService).
 export type ExploreShopRow = {
@@ -47,7 +48,8 @@ export function platformFromShopLink(link: string | undefined): string | undefin
  */
 export function formatXtraCashback(rate: number | undefined): string {
   if (rate == null || !Number.isFinite(rate) || rate <= 0) return "";
-  const percent = Number((rate * 100).toFixed(2));
+  // #3106: cut to 2 decimals, never rounded.
+  const percent = cutMoney2(rate * 100);
   return `${percent}%`;
 }
 

@@ -32,6 +32,8 @@ import { FeatureStatusController } from './feature-status/feature-status.control
 import { RejectionReasonsAdminController } from './rejection-reasons/rejection-reasons-admin.controller';
 import { UniversalSearchController } from './universal-search/universal-search.controller';
 import { UntaggedOrdersAdminController } from './untagged-orders/untagged-orders-admin.controller';
+import { ProgrammeRulesController } from 'src/programme-rules/programme-rules.controller';
+import { PartnerListsController } from './partner-lists/partner-lists.controller';
 
 const GUARDS = '__guards__';
 const rolesOnMethod = (C: unknown, m: string): string[] => {
@@ -80,6 +82,9 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     RejectionReasonsAdminController,
     UniversalSearchController,
     UntaggedOrdersAdminController,
+    ProgrammeRulesController,
+    // #3112: accepting a smaller partner list as the new baseline.
+    PartnerListsController,
   ];
 
   it('all attach RolesGuard at the class level', () => {
@@ -221,10 +226,37 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     expect(classGuards(C)).toEqual([AuthAdminGuard, RolesGuard]);
   });
 
+  // #3130 slice D: a programme's rules record decides whether it may go live,
+  // so recording one is superadmin (the "Partner allows cashback" tier) with
+  // no catalog permission. The report and one programme's rules are reads.
+  it('programme rules: reads are viewer + brands:view, recording is superadmin', () => {
+    const C = ProgrammeRulesController;
+    expect(rolesOnMethod(C, 'report')).toEqual(['viewer']);
+    expect(permissionsOnMethod(C, 'report')).toEqual(['brands:view']);
+    expect(rolesOnMethod(C, 'viewForOffer')).toEqual(['viewer']);
+    expect(permissionsOnMethod(C, 'viewForOffer')).toEqual(['brands:view']);
+    expect(rolesOnMethod(C, 'record')).toEqual(['superadmin']);
+    expect(permissionsOnMethod(C, 'record')).toEqual([]);
+    expect(classGuards(C)).toEqual([AuthAdminGuard, RolesGuard]);
+  });
+
   // A shop link sets a customer cashback rate and picks the programme whose
   // tracking the order goes through (#2835). Reads are `viewer`; every write,
   // and the Xtra import preview that leads to one, is superadmin with no
   // catalog permission, like the brand pages.
+  // #3112 accept this list: the read is viewer; preview and accept move the
+  // short-list guard's baseline for a whole partner, so they are superadmin
+  // with no permission a custom role could use to get below it.
+  it('partner-list routes: read is viewer, preview and accept are superadmin with no permission', () => {
+    expect(rolesOnMethod(PartnerListsController, 'status')).toEqual(['viewer']);
+    for (const method of ['preview', 'accept']) {
+      expect(rolesOnMethod(PartnerListsController, method)).toEqual([
+        'superadmin',
+      ]);
+      expect(permissionsOnMethod(PartnerListsController, method)).toEqual([]);
+    }
+  });
+
   it('shop-link routes: reads are viewer, writes superadmin with no catalog permission', () => {
     for (const method of ['list', 'programmes', 'get']) {
       expect(rolesOnMethod(ShopLinksController, method)).toEqual(['viewer']);

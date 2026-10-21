@@ -10,16 +10,22 @@
 export { cutMoney2, cutMoneyToMinor, sumMoneyLines } from '@gogocash/contracts';
 
 /**
- * MongoDB twin of `cutMoney2`: scale to satang, settle float noise at six
- * places (the JS `toFixed(6)` guard), cut toward zero, scale back.
+ * MongoDB twin of `cutMoneyToMinor`: scale to satang, settle float noise at six
+ * places (the JS `toFixed(6)` guard), cut toward zero. A `$sum` of these is a
+ * whole number of satang, so a total of many lines carries no binary dust.
+ */
+export function cutMoneyToMinorExpression(
+  amountExpr: unknown,
+): Record<string, unknown> {
+  return { $trunc: { $round: [{ $multiply: [amountExpr, 100] }, 6] } };
+}
+
+/**
+ * MongoDB twin of `cutMoney2`: the cut satang (`cutMoneyToMinorExpression`),
+ * scaled back.
  */
 export function cutMoney2Expression(
   amountExpr: unknown,
 ): Record<string, unknown> {
-  return {
-    $divide: [
-      { $trunc: { $round: [{ $multiply: [amountExpr, 100] }, 6] } },
-      100,
-    ],
-  };
+  return { $divide: [cutMoneyToMinorExpression(amountExpr), 100] };
 }

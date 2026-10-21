@@ -1,4 +1,5 @@
 import { ForbiddenException } from '@nestjs/common';
+import { sumAccumulator } from '../../test-support/payout-new-evaluator';
 import { HQ_ACCESS as HQ } from '../scope/admin-geo-scope';
 import {
   DashboardService,
@@ -1290,6 +1291,164 @@ describe('DashboardService response contract', () => {
     ]);
     expect(statistics.year.categories).toEqual(['2025', '2026', '2027']);
     expect(statistics.year.series[2].data).toEqual([100, 900, 500]);
+  });
+
+  /*
+   * #3106: every money figure on the dashboard is cut to 2 decimals, never
+   * rounded, and a total is the sum of lines that were already cut.
+   */
+  describe('money is cut, never rounded (#3106)', () => {
+    it('summary > given figures past 2 decimals > then each is cut and the bucket adds cut lines', async () => {
+      conversionModel.aggregate.mockResolvedValueOnce([
+        { count: 3, totalPayout: 24.958, totalSaleAmount: 0.1 + 0.2 },
+      ]);
+      withdrawModel.aggregate.mockResolvedValueOnce([
+        { _id: 'pending', count: 1, totalAmount: 10.559 },
+        { _id: 'completed', count: 1, totalAmount: 97.87000000000012 },
+        { _id: 'approved', count: 1, totalAmount: 0.999 },
+      ]);
+
+      const summary = await service.getSummary();
+
+      expect(summary).toMatchObject({
+        conversionTotalPayout: 24.95,
+        conversionTotalSaleAmount: 0.3,
+        withdrawByStatus: {
+          pending: { total: 10.55 },
+          // 97.87 + 0.99, never a rounding of 98.869.
+          approved: { total: 98.86 },
+        },
+      });
+    });
+
+    it('insights > given figures past 2 decimals > then tiles, breakdowns and chart buckets are cut', async () => {
+      userModel.countDocuments.mockResolvedValue(0);
+      myCashbackModel.countDocuments.mockResolvedValue(0);
+      conversionModel.aggregate.mockResolvedValueOnce([
+        {
+          currentTotals: [
+            { count: 2, totalPayout: 24.958, totalSaleAmount: 0.999 },
+          ],
+          currencyBreakdown: [
+            { _id: 'THB', conversions: 2, gmv: 24.958, payout: 0.999 },
+          ],
+          topOffers: [
+            {
+              _id: { offerId: 101 },
+              latest: { offerName: 'Shop' },
+              conversions: 2,
+              gmv: 24.958,
+              payout: 0.999,
+            },
+          ],
+          networkBreakdown: [
+            {
+              _id: 'involve',
+              offerIds: [101],
+              conversions: 2,
+              gmv: 24.958,
+              payout: 0.999,
+            },
+          ],
+          timeSeries: [
+            {
+              _id: '2026-01-01',
+              count: 1,
+              totalPayout: 24.958,
+              totalSaleAmount: 0.999,
+            },
+            {
+              _id: '2026-01-02',
+              count: 1,
+              totalPayout: 0.999,
+              totalSaleAmount: 0.999,
+            },
+          ],
+        },
+      ]);
+      withdrawModel.aggregate.mockResolvedValueOnce([
+        { _id: 'pending', count: 1, totalAmount: 10.559, netAmount: 9.991 },
+        {
+          _id: 'completed',
+          count: 1,
+          totalAmount: 0.999,
+          netAmount: 0.999,
+          feeAmount: 0.009,
+        },
+        {
+          _id: 'paid',
+          count: 1,
+          totalAmount: 97.87000000000012,
+          netAmount: 0.1 + 0.2,
+          feeAmount: 0.999,
+        },
+      ]);
+      withdrawModel.countDocuments.mockResolvedValueOnce(0);
+
+      const result = await service.getInsights('all');
+
+      expect(result.kpis.current).toMatchObject({
+        conversionTotalPayout: 24.95,
+        conversionTotalSaleAmount: 0.99,
+      });
+      expect(result.currencyBreakdown[0]).toMatchObject({
+        gmv: 24.95,
+        payout: 0.99,
+      });
+      expect(result.topOffers[0]).toMatchObject({ gmv: 24.95, payout: 0.99 });
+      expect(result.networkBreakdown[0]).toMatchObject({
+        gmv: 24.95,
+        payout: 0.99,
+      });
+      expect(result.withdrawQueue).toMatchObject({
+        pendingGross: 10.55,
+        pendingNet: 9.99,
+        approvedGross: 98.86,
+        approvedNet: 1.29,
+        feesCollected: 0.99,
+      });
+      // The year adds the cut days: 0.99 + 0.99 and 24.95 + 0.99.
+      expect(result.statistics.year.series[2].data).toEqual([1.98]);
+      expect(result.statistics.year.series[3].data).toEqual([25.94]);
+    });
+
+    it('pipelines > given rows past 2 decimals > then MongoDB adds each row cut, never a raw float', async () => {
+      userModel.countDocuments.mockResolvedValue(0);
+      myCashbackModel.countDocuments.mockResolvedValue(0);
+      conversionModel.aggregate.mockResolvedValueOnce([{}]);
+      withdrawModel.aggregate.mockResolvedValueOnce([]);
+      withdrawModel.countDocuments.mockResolvedValueOnce(0);
+
+      await service.getInsights('30d');
+
+      const facet = conversionModel.aggregate.mock.calls[0][0][2].$facet;
+      const conversions = [
+        { currency: 'THB', conversion_status: 'approved', payout: 24.958 },
+        { currency: ' thb ', conversion_status: 'pending', payout: 0.999 },
+        // Not money on the dashboard: wrong status, wrong currency.
+        { currency: 'THB', conversion_status: 'reversed', payout: 5 },
+        { currency: 'USD', conversion_status: 'approved', payout: 7 },
+      ];
+      expect(
+        sumAccumulator(facet.currentTotals[1].$group.totalPayout, conversions),
+      ).toBeCloseTo(25.94, 9);
+
+      const withdrawals = [
+        { amount_total: 10.559, amount_net: 9.991 },
+        { amount_total: 0.999, amount_net: 0.999 },
+      ];
+      const group = withdrawModel.aggregate.mock.calls[0][0][1].$group;
+      expect(sumAccumulator(group.totalAmount, withdrawals)).toBeCloseTo(
+        11.54,
+        9,
+      );
+      expect(sumAccumulator(group.netAmount, withdrawals)).toBeCloseTo(
+        10.98,
+        9,
+      );
+      // The fee is the cut total less the cut net: 10.55 - 9.99.
+      expect(sumAccumulator(group.feeAmount, withdrawals)).toBeCloseTo(0.56, 9);
+    });
   });
 
   // #3113: a returned bank transfer released its reservation like a reject.

@@ -27,6 +27,7 @@ import {
   BrandGrouping,
   BrandGroupingSchema,
 } from 'src/admin/brand-grouping/brand-grouping.schema';
+import { ProgrammeRulesModule } from '../programme-rules/programme-rules.module';
 
 /**
  * Brand parent collection + admin CRUD endpoints + customer variant resolver.
@@ -37,6 +38,8 @@ import {
 @Module({
   imports: [
     CategoryIntegrityModule,
+    // #3130 slice D: the go-live gate reads programme rules records.
+    ProgrammeRulesModule,
     AdminActivityModule,
     CatalogModule,
     AffiliateModule,

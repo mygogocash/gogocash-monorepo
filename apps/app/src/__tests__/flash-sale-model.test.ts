@@ -395,9 +395,11 @@ describe("item presentation", () => {
     );
     expect(formatFlashSalePromoValue(null)).toBeNull();
     expect(formatFlashSalePromoValue({ type: "percent", percent: 0 } as never)).toBeNull();
-    // Displayable (> 0) upstream but rounds to "0%": no "0% off" tag.
+    // Displayable (> 0) upstream but cuts to "0%": no "0% off" tag. #3106: a
+    // share is cut, never rounded up, so 0.005 is no tag and 0.01 is the least.
     expect(formatFlashSalePromoValue({ type: "percent", percent: 0.004 })).toBeNull();
-    expect(formatFlashSalePromoValue({ type: "percent", percent: 0.005 })).toBe("0.01%");
+    expect(formatFlashSalePromoValue({ type: "percent", percent: 0.005 })).toBeNull();
+    expect(formatFlashSalePromoValue({ type: "percent", percent: 0.01 })).toBe("0.01%");
   });
 
   it("shows a claimed share only when the server sent a real non-zero one", () => {

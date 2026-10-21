@@ -47,6 +47,7 @@ import {
   looksLikeGoLinkBrandName,
 } from "@mobile/features/golink";
 import { type GoLinkOfferLike } from "@mobile/features/golinkResolve";
+import { goLinkCashbackLabel } from "@mobile/features/goLinkCashbackLabel";
 import {
   openGoLinkTracked,
   useGoLinkResolution,
@@ -755,17 +756,6 @@ export function GoLinkGuidelineDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-function goLinkCashbackLabel(offer: GoLinkOfferLike): string {
-  const value =
-    typeof offer.commission_store === "number"
-      ? String(offer.commission_store)
-      : offer.commission_store?.trim();
-  if (!value) {
-    return "0%";
-  }
-  return value.endsWith("%") ? value : `${value}%`;
-}
-
 export function GoLinkResultDialog({
   href,
   live,
@@ -792,6 +782,8 @@ export function GoLinkResultDialog({
   const tc = useCopy();
   const sourceHost = getGoLinkSourceHost(productPreview.resolvedUrl || href);
   const matchedOffer = live && match.status === "matched" ? match.offer : null;
+  // #3129 — the shop page's member rate for this offer, or null for none.
+  const matchedCashback = matchedOffer ? goLinkCashbackLabel(matchedOffer) : null;
   // #1410 / #2587 slice 2 — every failed paste gets its own honest copy, and
   // none advertises a rate. See `goLinkResolutionFailureCopy` for why each
   // status and server reason reads the way it does.
@@ -977,10 +969,13 @@ export function GoLinkResultDialog({
                 {matchedOffer ? (
                   <>
                     <Text style={styles.resultCashbackText}>{tc("Earn cashback")}</Text>
-                    <Text style={styles.resultCashbackText}>{tc("up to")}</Text>
-                    <Text style={styles.resultCashbackText}>
-                      {goLinkCashbackLabel(matchedOffer)}
-                    </Text>
+                    {/* No member rate, no figure: never "0%" or a partner rate. */}
+                    {matchedCashback ? (
+                      <>
+                        <Text style={styles.resultCashbackText}>{tc("up to")}</Text>
+                        <Text style={styles.resultCashbackText}>{matchedCashback}</Text>
+                      </>
+                    ) : null}
                   </>
                 ) : (
                   <>

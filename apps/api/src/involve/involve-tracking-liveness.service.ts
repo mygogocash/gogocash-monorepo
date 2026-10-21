@@ -90,6 +90,10 @@ type LivenessOfferDoc = {
   tracking_liveness_applied_at?: Date | string;
   tracking_liveness_unhide_override_reason?: string | null;
   tracking_liveness_skip_auto_hide?: boolean;
+  partner_hidden_reason?: string | null;
+  partner_hidden_at?: Date | string | null;
+  partner_hidden_by_type?: 'admin' | 'system' | null;
+  partner_hidden_by_label?: string | null;
   disabled?: boolean;
   status?: string;
   merchant_domains?: string[];
@@ -557,6 +561,9 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
         offerId: row._id,
         observation,
         actor,
+        activity: this.adminActivity,
+        label: this.offerLabel(row),
+        wasLive: true,
       });
       this.logProbe(row, observation, persist.hidden, actor);
       if (persist.hidden) {
@@ -676,6 +683,8 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
         offerId: row._id,
         observation,
         actor,
+        activity: this.adminActivity,
+        label: this.offerLabel(row),
       });
       this.logProbe(row, observation, persist.hidden, actor);
       counts[observation.class] = (counts[observation.class] ?? 0) + 1;
@@ -1096,12 +1105,32 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
         typeof offer.tracking_liveness_unhide_override_reason === 'string'
           ? offer.tracking_liveness_unhide_override_reason
           : null,
+      // #3112 S1: why, when and by whom the hide in force was made. Only
+      // while the row is hidden; a row hidden before #3112 has none.
+      ...this.hiddenReasonView(offer, availability),
       skip_auto_hide: skip,
       can_relink: cacheWarm
         ? Boolean(findUniqueInvolveTrackingReplacement(offer, feed))
         : false,
       can_unhide:
         availability === 'unavailable' && (hopClass === 'merchant' || skip),
+    };
+  }
+
+  private hiddenReasonView(
+    offer: LivenessOfferDoc,
+    availability: 'available' | 'unavailable' | 'unknown',
+  ) {
+    const hidden = availability === 'unavailable';
+    const reason =
+      hidden && typeof offer.partner_hidden_reason === 'string'
+        ? offer.partner_hidden_reason
+        : null;
+    return {
+      hidden_reason: reason,
+      hidden_at: reason ? this.iso(offer.partner_hidden_at) : null,
+      hidden_by_type: reason ? (offer.partner_hidden_by_type ?? null) : null,
+      hidden_by_label: reason ? (offer.partner_hidden_by_label ?? null) : null,
     };
   }
 

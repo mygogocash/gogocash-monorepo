@@ -15,9 +15,11 @@ import { insightRangeLabel } from "@/components/ecommerce/DashboardInsightRangeC
 import { DashboardQuestAnalyticsSection } from "@/components/ecommerce/DashboardQuestAnalyticsSection";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { formatDateTime } from "@/lib/dateFormat";
+import { cutMoney2 } from "@gogocash/contracts";
 
-function money(value: number, currency = "THB"): string {
-  return `${value.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${currency}`;
+/** #3106: cut to 2 decimals, never rounded. */
+export function formatInsightMoney(value: number, currency = "THB"): string {
+  return `${cutMoney2(value).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${currency}`;
 }
 
 function Panel({
@@ -393,7 +395,9 @@ export function DashboardInsightDetails({
               </dl>
               <p className="mt-4 text-sm text-gray-600 dark:text-gray-400">
                 Pending gross:{" "}
-                <strong>{money(queue.pendingGross, data.currency)}</strong>
+                <strong>
+                  {formatInsightMoney(queue.pendingGross, data.currency)}
+                </strong>
                 {queue.oldestPendingAt
                   ? ` · oldest ${formatDateTime(queue.oldestPendingAt, { seconds: false })}`
                   : ""}

@@ -12,6 +12,7 @@ import { SponsorAttributionModule } from 'src/sponsor/sponsor-attribution.module
 import { InvolveModule } from './involve.module';
 import { InvolveMintQuotaService } from './involve-mint-quota.service';
 import { InvolveTrackingLivenessRun } from './schemas/involve-tracking-liveness-run.schema';
+import { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline.schema';
 import { RejectionReasonService } from './rejection-reason.service';
 import { RejectionReasonNoteMap } from './schemas/rejection-reason-note-map.schema';
 import { UnmappedRejectionNote } from './schemas/unmapped-rejection-note.schema';
@@ -81,6 +82,15 @@ describe('InvolveModule wiring', () => {
     ['SponsorAttributionModule', SponsorAttributionModule],
   ])('imports %s for an @Optional() ingest dependency', (_label, module) => {
     expect(importedModules()).toContain(module);
+  });
+
+  // #3112 S1 — injected @Optional() into InvolveService for hand-built specs.
+  // Unregistered, the short-list guard fails closed and the catalogue sync
+  // never hides a dropped programme, which nothing else would notice.
+  it('registers the PartnerFeedBaseline model the short-list guard reads', () => {
+    expect(registeredModelTokens()).toContain(
+      getModelToken(PartnerFeedBaseline.name),
+    );
   });
 
   it('imports AdminActivityModule for tracking liveness mutation audit', () => {

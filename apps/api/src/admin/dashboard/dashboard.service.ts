@@ -7,6 +7,12 @@ import { User } from 'src/user/schemas/user.schema';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
+import {
+  cutMoney2,
+  cutMoney2Expression,
+  cutMoneyToMinorExpression,
+  sumMoneyLines,
+} from 'src/withdraw/cut-money';
 import { Quest } from 'src/point/schemas/quest.schema';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
@@ -207,8 +213,13 @@ function finiteNumber(value: unknown): number {
   return Number.isFinite(number) ? number : 0;
 }
 
-function roundMoney(value: unknown): number {
-  return Math.round(finiteNumber(value) * 100) / 100;
+/**
+ * #3106: a money figure on the dashboard, cut to 2 decimals and never rounded.
+ * The pipelines add rows that were already cut (`moneyLine`), so on a MongoDB
+ * total this only settles binary dust; it never rounds a satang up.
+ */
+function moneyFigure(value: unknown): number {
+  return cutMoney2(finiteNumber(value));
 }
 
 function isoDate(value: unknown): string | null {
@@ -277,9 +288,10 @@ function aggregateWithdrawBuckets(
     // Terminally rejected requests remain visible as a count, but they are not
     // money owed or paid and must not inflate the dashboard's financial total.
     if (status !== 'rejected') {
-      buckets[status].total = roundMoney(
-        buckets[status].total + finiteNumber(row.totalAmount),
-      );
+      buckets[status].total = sumMoneyLines([
+        buckets[status].total,
+        moneyFigure(row.totalAmount),
+      ]);
     }
     if (status === 'pending') {
       const oldestAt = isoDate(row.oldestAt);
@@ -312,25 +324,16 @@ function withdrawQueueFromRows(rows: unknown[]) {
       over48h: finiteNumber(pending?.pendingOver48h),
     },
     oldestPendingAt: isoDate(pending?.oldestAt),
-    pendingGross: roundMoney(pending?.totalAmount),
-    pendingNet: roundMoney(pending?.netAmount),
-    approvedGross: roundMoney(
-      approvedRows.reduce(
-        (total, row) => total + finiteNumber(row.totalAmount),
-        0,
-      ),
+    pendingGross: moneyFigure(pending?.totalAmount),
+    pendingNet: moneyFigure(pending?.netAmount),
+    approvedGross: sumMoneyLines(
+      approvedRows.map((row) => moneyFigure(row.totalAmount)),
     ),
-    approvedNet: roundMoney(
-      approvedRows.reduce(
-        (total, row) => total + finiteNumber(row.netAmount),
-        0,
-      ),
+    approvedNet: sumMoneyLines(
+      approvedRows.map((row) => moneyFigure(row.netAmount)),
     ),
-    feesCollected: roundMoney(
-      approvedRows.reduce(
-        (total, row) => total + finiteNumber(row.feeAmount),
-        0,
-      ),
+    feesCollected: sumMoneyLines(
+      approvedRows.map((row) => moneyFigure(row.feeAmount)),
     ),
   };
 }
@@ -339,8 +342,8 @@ function conversionTotals(value: unknown): ConversionTotals {
   const row = (value ?? {}) as Record<string, unknown>;
   return {
     count: finiteNumber(row.count),
-    totalPayout: roundMoney(row.totalPayout),
-    totalSaleAmount: roundMoney(row.totalSaleAmount),
+    totalPayout: moneyFigure(row.totalPayout),
+    totalSaleAmount: moneyFigure(row.totalSaleAmount),
   };
 }
 
@@ -466,6 +469,14 @@ function canonicalConversionStatusExpr() {
   };
 }
 
+/**
+ * #3106: one stored amount as a dashboard money line, cut to 2 decimals before
+ * any `$sum` adds it, so a total is the sum of cut lines.
+ */
+function moneyLine(field: string) {
+  return cutMoney2Expression(numericMongoField(field));
+}
+
 function financiallyEligibleAmount(field: string) {
   return {
     $cond: [
@@ -485,7 +496,7 @@ function financiallyEligibleAmount(field: string) {
           },
         ],
       },
-      numericMongoField(field),
+      moneyLine(field),
       0,
     ],
   };
@@ -500,7 +511,7 @@ function nativeFinanciallyEligibleAmount(field: string) {
           FINANCIAL_INCLUDED_STATUSES,
         ],
       },
-      numericMongoField(field),
+      moneyLine(field),
       0,
     ],
   };
@@ -747,8 +758,8 @@ function bucketStatisticsRows(
     };
     bucket.clicks += row.clicks;
     bucket.conversions += row.conversions;
-    bucket.saleAmount = roundMoney(bucket.saleAmount + row.saleAmount);
-    bucket.payout = roundMoney(bucket.payout + row.payout);
+    bucket.saleAmount = sumMoneyLines([bucket.saleAmount, row.saleAmount]);
+    bucket.payout = sumMoneyLines([bucket.payout, row.payout]);
     buckets.set(key, bucket);
   }
   return [...buckets.values()].sort((a, b) => a.date.localeCompare(b.date));
@@ -799,8 +810,8 @@ function statisticsFromTimeSeries(
     if (!date) continue;
     const target = rowFor(date);
     target.conversions = finiteNumber(row.count);
-    target.saleAmount = roundMoney(row.totalSaleAmount);
-    target.payout = roundMoney(row.totalPayout);
+    target.saleAmount = moneyFigure(row.totalSaleAmount);
+    target.payout = moneyFigure(row.totalPayout);
   }
   for (const [date, clicks] of clicksByDate) {
     if (!date) continue;
@@ -1698,8 +1709,8 @@ export class DashboardService {
       return {
         currency: normalizeBreakdownLabel(row._id, 'UNKNOWN').toUpperCase(),
         conversions: finiteNumber(row.conversions),
-        gmv: roundMoney(row.gmv),
-        payout: roundMoney(row.payout),
+        gmv: moneyFigure(row.gmv),
+        payout: moneyFigure(row.payout),
       };
     });
 
@@ -1839,8 +1850,8 @@ export class DashboardService {
         providerAccount: String(id.providerAccount ?? 'default'),
         logoUrl: topOfferLogoUrl(row.offer),
         conversions: finiteNumber(row.conversions),
-        gmv: roundMoney(row.gmv),
-        payout: roundMoney(row.payout),
+        gmv: moneyFigure(row.gmv),
+        payout: moneyFigure(row.payout),
         currency: DASHBOARD_CURRENCY,
       };
     });
@@ -1853,8 +1864,8 @@ export class DashboardService {
         networkName: networkName(networkId),
         offersCount: Array.isArray(row.offerIds) ? row.offerIds.length : 0,
         conversions: finiteNumber(row.conversions),
-        gmv: roundMoney(row.gmv),
-        payout: roundMoney(row.payout),
+        gmv: moneyFigure(row.gmv),
+        payout: moneyFigure(row.payout),
         currency: DASHBOARD_CURRENCY,
       };
     });
@@ -2280,30 +2291,33 @@ export class DashboardService {
         $group: {
           _id: { $toLower: { $ifNull: ['$status', 'unknown'] } },
           count: { $sum: 1 },
-          totalAmount: { $sum: numericMongoField('$amount_total') },
-          netAmount: { $sum: numericMongoField('$amount_net') },
+          // #3106: each withdrawal is cut to 2 decimals before it is added; the
+          // fee line is the cut total less the cut net, in whole satang.
+          totalAmount: { $sum: moneyLine('$amount_total') },
+          netAmount: { $sum: moneyLine('$amount_net') },
           feeAmount: {
             $sum: {
-              $cond: [
-                {
-                  $gt: [
-                    {
-                      $subtract: [
+              $let: {
+                vars: {
+                  feeSatang: {
+                    $subtract: [
+                      cutMoneyToMinorExpression(
                         numericMongoField('$amount_total'),
+                      ),
+                      cutMoneyToMinorExpression(
                         numericMongoField('$amount_net'),
-                      ],
-                    },
+                      ),
+                    ],
+                  },
+                },
+                in: {
+                  $cond: [
+                    { $gt: ['$$feeSatang', 0] },
+                    { $divide: ['$$feeSatang', 100] },
                     0,
                   ],
                 },
-                {
-                  $subtract: [
-                    numericMongoField('$amount_total'),
-                    numericMongoField('$amount_net'),
-                  ],
-                },
-                0,
-              ],
+              },
             },
           },
           oldestAt: { $min: '$createdAt' },

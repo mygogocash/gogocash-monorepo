@@ -28,9 +28,10 @@ import { FaqsGuide, type FaqsGuideProps } from "@mobile/screens/guide/faqs/FaqsG
 /*
  * Fixture adapted for production: its catalogue has no `os` option (gogocash-v2's
  * membershipFaqItemsForPlatform). This is the list v2 gives iOS: every group, minus
- * the one GoGoPass answer that names web billing.
+ * the one GoGoPass answer that names web billing. Drawn with the referral bonus
+ * on, so the two cash-bonus answers are in it (#3101 drops them while it is off).
  */
-const IOS_GROUPS = customerFaqGroups().map((group) =>
+const IOS_GROUPS = customerFaqGroups({ cashBonus: true }).map((group) =>
   group.id === "membership"
     ? { ...group, items: group.items.filter((item) => item.question !== "Does account deletion cancel my subscription?") }
     : group,

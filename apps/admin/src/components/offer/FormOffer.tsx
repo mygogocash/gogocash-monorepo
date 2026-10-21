@@ -35,6 +35,7 @@ import { OfferPolicyModeSwitch } from "./OfferPolicyModeSwitch";
 import Switch from "../form/switch/Switch";
 import { CashbackAllowedChoice } from "./CashbackAllowedChoice";
 import { MemberRateCheckNotice } from "./MemberRateCheckNotice";
+import { ProgrammeRulesPanel } from "./ProgrammeRulesPanel";
 import { CASHBACK_ALLOWED_SWITCH_ON_REASON } from "@/lib/cashbackAllowed";
 import {
   Offer,
@@ -2482,6 +2483,10 @@ const FormOffer = ({
                     }
                     disabled={isLoading}
                   />
+                </div>
+                {/* #3130 slice D: the programme's dated promotion rules. */}
+                <div className="mt-[18px]">
+                  <ProgrammeRulesPanel offerId={offer?._id} />
                 </div>
                 <div className="mt-[18px] flex flex-col gap-5 sm:flex-row sm:flex-wrap sm:items-start sm:gap-6">
                   <div className="flex min-w-0 items-start gap-3 sm:max-w-md">

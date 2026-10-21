@@ -625,7 +625,11 @@ describe("Missing Orders — two sub-sections", () => {
     it("the date leads the meta row and the amount trails it", () => {
       const metaRow = missingOrdersSource.indexOf("styles.claimMetaRow");
       const date = missingOrdersSource.indexOf("purchaseDate.slice(0, 10)", metaRow);
-      const amount = missingOrdersSource.indexOf("orderAmount.toLocaleString", metaRow);
+      // #3106: the amount is cut before it is formatted.
+      const amount = missingOrdersSource.indexOf(
+        "cutMoney2(claim.orderAmount).toLocaleString",
+        metaRow,
+      );
 
       expect(metaRow).toBeGreaterThan(-1);
       expect(date).toBeGreaterThan(metaRow);

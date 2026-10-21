@@ -1,8 +1,9 @@
 // Dynamic customer copy for the Share & Earn referral card. The percentage is
-// the single source of truth from the backend (FeeRate.referral_bonus_percent,
-// served by GET /admin/referral-bonus-percent). When the live value is missing
-// or out of range we keep the marketing fixture copy so the card never renders
-// a broken or misleading bonus (e.g. "0%").
+// the single source of truth from the backend (the rate the payout engine runs
+// on, served by GET /point/referral-programme), and the shop page builds this
+// only while the admin bonus switch is on (#3101). When the live value is
+// missing or out of range we keep the marketing fixture copy so the card never
+// renders a broken or misleading bonus (e.g. "0%").
 
 export interface ReferralCardCopy {
   title: string;

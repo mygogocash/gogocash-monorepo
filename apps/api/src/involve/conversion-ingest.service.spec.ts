@@ -1904,6 +1904,19 @@ describe('ConversionIngestService', () => {
       });
     });
 
+    it('given a payout past 2 decimals > then the notice prints it cut, never rounded (#3106)', async () => {
+      await service.upsertFromPostback(
+        trackedPostback({ payout_local: '24.958', conversion_id: '9110' }),
+      );
+
+      expect(notifications.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'cashback.tracked',
+          vars: expect.objectContaining({ amount: '24.95' }),
+        }),
+      );
+    });
+
     it('given an already-approved postback > then no tracked notification is dispatched', async () => {
       // cashback.confirmed owns the approved transition. Sending "we tracked it,
       // it becomes withdrawable once the store confirms" for a row that is

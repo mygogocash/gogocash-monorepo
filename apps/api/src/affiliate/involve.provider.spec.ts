@@ -1,4 +1,7 @@
-import { InvolveAffiliateProvider } from './involve.provider';
+import {
+  InvolveAffiliateProvider,
+  involveTermsObservations,
+} from './involve.provider';
 
 describe('InvolveAffiliateProvider', () => {
   let involveService: {
@@ -6,6 +9,7 @@ describe('InvolveAffiliateProvider', () => {
     createAffiliate: jest.Mock;
     findOfferByOfferId: jest.Mock;
   };
+  let programmeRules: { recordPartnerTerms: jest.Mock };
   let provider: InvolveAffiliateProvider;
   const originalSecret = process.env.INVOLVE_SECRET;
 
@@ -15,7 +19,13 @@ describe('InvolveAffiliateProvider', () => {
       createAffiliate: jest.fn(),
       findOfferByOfferId: jest.fn(),
     };
-    provider = new InvolveAffiliateProvider(involveService as never);
+    programmeRules = {
+      recordPartnerTerms: jest.fn().mockResolvedValue({ failed: false }),
+    };
+    provider = new InvolveAffiliateProvider(
+      involveService as never,
+      programmeRules as never,
+    );
   });
 
   afterEach(() => {
@@ -63,6 +73,111 @@ describe('InvolveAffiliateProvider', () => {
       const result = await provider.syncOffers();
 
       expect(result).toEqual({ upserted: 0 });
+      expect(programmeRules.recordPartnerTerms).toHaveBeenCalledWith(
+        'involve',
+        [],
+      );
+    });
+
+    it('syncOffers > #3130 slice D > records each programme terms text after the sync', async () => {
+      involveService.findAll.mockResolvedValue([
+        {
+          offer_id: 4648,
+          offer_name: 'Lazada TH',
+          description: 'Prohibited Promotion Methods: Cashback',
+        },
+        { offer_id: 'not-a-number', description: 'x' },
+        { offer_id: 3337, offer_name: 'B2S' },
+      ]);
+
+      await expect(provider.syncOffers()).resolves.toEqual({ upserted: 3 });
+
+      expect(programmeRules.recordPartnerTerms).toHaveBeenCalledTimes(1);
+      expect(programmeRules.recordPartnerTerms).toHaveBeenCalledWith(
+        'involve',
+        [
+          {
+            programme_id: '4648',
+            programme_name: 'Lazada TH',
+            text: 'Prohibited Promotion Methods: Cashback',
+          },
+          { programme_id: '3337', programme_name: 'B2S', text: '' },
+        ],
+      );
+    });
+
+    it('syncOffers > given the sync fails > then no terms are recorded', async () => {
+      involveService.findAll.mockRejectedValue(new Error('upstream down'));
+
+      await expect(provider.syncOffers()).rejects.toThrow('upstream down');
+      expect(programmeRules.recordPartnerTerms).not.toHaveBeenCalled();
+    });
+
+    describe('#3112 S2/S3', () => {
+      it('passes the daily run options to findAll', async () => {
+        involveService.findAll.mockResolvedValue([]);
+
+        await provider.syncOffers({ keepPayoutCap: true });
+
+        expect(involveService.findAll).toHaveBeenCalledWith({
+          keepPayoutCap: true,
+        });
+      });
+
+      it('runs the auto-return with this sync list, after the terms are recorded', async () => {
+        const order: string[] = [];
+        programmeRules.recordPartnerTerms.mockImplementation(async () => {
+          order.push('terms');
+          return { failed: false };
+        });
+        const autoReturn = {
+          returnRelistedInvolve: jest.fn(async () => {
+            order.push('auto-return');
+            return {};
+          }),
+        };
+        const rows = [{ offer_id: 3317 }];
+        involveService.findAll.mockResolvedValue(rows);
+        const withAutoReturn = new InvolveAffiliateProvider(
+          involveService as never,
+          programmeRules as never,
+          autoReturn as never,
+        );
+
+        await expect(withAutoReturn.syncOffers()).resolves.toEqual({
+          upserted: 1,
+        });
+
+        expect(autoReturn.returnRelistedInvolve).toHaveBeenCalledWith(rows);
+        expect(order).toEqual(['terms', 'auto-return']);
+      });
+
+      it('never runs the auto-return when the sync fails', async () => {
+        const autoReturn = { returnRelistedInvolve: jest.fn() };
+        involveService.findAll.mockRejectedValue(new Error('upstream down'));
+        const withAutoReturn = new InvolveAffiliateProvider(
+          involveService as never,
+          programmeRules as never,
+          autoReturn as never,
+        );
+
+        await expect(withAutoReturn.syncOffers()).rejects.toThrow();
+        expect(autoReturn.returnRelistedInvolve).not.toHaveBeenCalled();
+      });
+    });
+  });
+
+  describe('involveTermsObservations', () => {
+    it('skips rows without a usable offer id and non-object rows', () => {
+      expect(
+        involveTermsObservations([
+          null,
+          'x',
+          { offer_id: 0 },
+          { offer_id: -1, description: 'a' },
+          { offer_id: '12', description: 'b' },
+        ]),
+      ).toEqual([{ programme_id: '12', programme_name: null, text: 'b' }]);
     });
   });
 

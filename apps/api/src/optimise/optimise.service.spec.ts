@@ -1,6 +1,9 @@
 import { BadGatewayException } from '@nestjs/common';
 import axios from 'axios';
-import { OptimiseService } from './optimise.service';
+import {
+  OPTIMISE_CATALOG_MAX_PAGES,
+  OptimiseService,
+} from './optimise.service';
 
 jest.mock('axios');
 const mockedAxios = axios as jest.Mocked<typeof axios>;
@@ -9,21 +12,56 @@ const leanExec = <T>(value: T) => ({
   lean: () => ({ exec: () => Promise.resolve(value) }),
 });
 
-function makeService() {
+function makeService(
+  options: { baseline?: number | null; transitions?: unknown[] } = {},
+) {
   const offerModel = {
     updateOne: jest.fn().mockResolvedValue({}),
     updateMany: jest.fn().mockResolvedValue({}),
+    // #3112 S1: the sweep's "not hidden yet" lookup.
+    find: jest.fn(() => ({
+      lean: () => Promise.resolve(options.transitions ?? []),
+    })),
   };
   const deeplinkModel = {
     findOne: jest.fn().mockReturnValue(leanExec(null)),
     create: jest.fn(),
     updateOne: jest.fn().mockResolvedValue({}),
   };
+  // #3112 S1: the short-list guard's baseline. No good run on record by
+  // default, so the sweep runs exactly as before.
+  const feedBaselines = {
+    findOne: jest.fn(() =>
+      leanExec(
+        options.baseline == null
+          ? null
+          : { _id: 'optimise', last_good_count: options.baseline },
+      ),
+    ),
+    updateOne: jest.fn(() => ({ exec: () => Promise.resolve({}) })),
+  };
+  const adminActivity = { append: jest.fn().mockResolvedValue(undefined) };
+  const opsAlerts = { dispatch: jest.fn().mockResolvedValue({}) };
   const service = new OptimiseService(
     offerModel as never,
     deeplinkModel as never,
+    feedBaselines as never,
+    adminActivity as never,
+    opsAlerts as never,
   );
-  return { service, offerModel, deeplinkModel };
+  return {
+    service,
+    offerModel,
+    deeplinkModel,
+    feedBaselines,
+    adminActivity,
+    opsAlerts,
+  };
+}
+
+/** The campaign list a sync reads, complete unless told otherwise. */
+function feed(campaigns: Record<string, unknown>[], complete = true) {
+  return { campaigns, complete };
 }
 
 describe('OptimiseService', () => {
@@ -41,10 +79,12 @@ describe('OptimiseService', () => {
   describe('syncOffers', () => {
     it('upserts each campaign scoped to source optimise and sweeps stale offers', async () => {
       const { service, offerModel } = makeService();
-      jest.spyOn(service, 'fetchAllCampaigns').mockResolvedValue([
-        { productId: 1001, name: 'A', status: 'live', advertiserId: '778' },
-        { productId: 1002, name: 'B', status: 'waiting' },
-      ]);
+      jest.spyOn(service, 'fetchCampaignFeed').mockResolvedValue(
+        feed([
+          { productId: 1001, name: 'A', status: 'live', advertiserId: '778' },
+          { productId: 1002, name: 'B', status: 'waiting' },
+        ]),
+      );
 
       await expect(service.syncOffers()).resolves.toEqual({ upserted: 2 });
 
@@ -88,8 +128,10 @@ describe('OptimiseService', () => {
     it('never widens its filters to source-less legacy (Involve) documents', async () => {
       const { service, offerModel } = makeService();
       jest
-        .spyOn(service, 'fetchAllCampaigns')
-        .mockResolvedValue([{ productId: 1001, name: 'A', status: 'live' }]);
+        .spyOn(service, 'fetchCampaignFeed')
+        .mockResolvedValue(
+          feed([{ productId: 1001, name: 'A', status: 'live' }]),
+        );
 
       await service.syncOffers();
 
@@ -107,8 +149,10 @@ describe('OptimiseService', () => {
     it('seeds status only on insert, so a re-sync cannot revert admin curation', async () => {
       const { service, offerModel } = makeService();
       jest
-        .spyOn(service, 'fetchAllCampaigns')
-        .mockResolvedValue([{ productId: 1001, name: 'A', status: 'live' }]);
+        .spyOn(service, 'fetchCampaignFeed')
+        .mockResolvedValue(
+          feed([{ productId: 1001, name: 'A', status: 'live' }]),
+        );
 
       await service.syncOffers();
 
@@ -125,8 +169,8 @@ describe('OptimiseService', () => {
     it('skips campaigns without a usable product id', async () => {
       const { service, offerModel } = makeService();
       jest
-        .spyOn(service, 'fetchAllCampaigns')
-        .mockResolvedValue([{ name: 'no-id', status: 'live' }]);
+        .spyOn(service, 'fetchCampaignFeed')
+        .mockResolvedValue(feed([{ name: 'no-id', status: 'live' }]));
 
       await expect(service.syncOffers()).resolves.toEqual({ upserted: 0 });
       expect(offerModel.updateOne).not.toHaveBeenCalled();
@@ -134,10 +178,152 @@ describe('OptimiseService', () => {
 
     it('does NOT sweep when the pull is empty (guards against wiping the catalogue)', async () => {
       const { service, offerModel } = makeService();
-      jest.spyOn(service, 'fetchAllCampaigns').mockResolvedValue([]);
+      jest.spyOn(service, 'fetchCampaignFeed').mockResolvedValue(feed([]));
 
       await expect(service.syncOffers()).resolves.toEqual({ upserted: 0 });
       expect(offerModel.updateMany).not.toHaveBeenCalled();
+    });
+
+    describe('#3112 S1 short-list guard', () => {
+      const hideWrites = (offerModel: { updateMany: jest.Mock }) =>
+        offerModel.updateMany.mock.calls.filter(
+          (call: unknown[]) =>
+            (call[1] as { $set?: { partner_availability?: string } })?.$set
+              ?.partner_availability === 'unavailable',
+        );
+
+      it('hides nothing and alerts when the list is under 80% of the last good run', async () => {
+        const { service, offerModel, opsAlerts } = makeService({
+          baseline: 10,
+        });
+        jest
+          .spyOn(service, 'fetchCampaignFeed')
+          .mockResolvedValue(
+            feed([{ productId: 1001, name: 'A', status: 'live' }]),
+          );
+
+        await expect(service.syncOffers()).resolves.toEqual({ upserted: 1 });
+
+        expect(hideWrites(offerModel)).toHaveLength(0);
+        expect(offerModel.updateOne).toHaveBeenCalledTimes(1);
+        expect(opsAlerts.dispatch).toHaveBeenCalledWith(
+          expect.objectContaining({
+            event: 'ops.affiliate.catalogue_short_list',
+            vars: expect.objectContaining({
+              partner: 'Optimise',
+              reason: 'short_list',
+              count: '1',
+              lastGoodCount: '10',
+              threshold: '8',
+            }),
+          }),
+        );
+      });
+
+      it('hides nothing from a list cut at the page budget', async () => {
+        const { service, offerModel } = makeService();
+        jest
+          .spyOn(service, 'fetchCampaignFeed')
+          .mockResolvedValue(
+            feed([{ productId: 1001, name: 'A', status: 'live' }], false),
+          );
+
+        await service.syncOffers();
+
+        expect(hideWrites(offerModel)).toHaveLength(0);
+      });
+
+      it('saves why on each programme it hides and audits it', async () => {
+        const hiddenId = '64b7f0c2a1b2c3d4e5f60718';
+        const { service, offerModel, adminActivity, feedBaselines } =
+          makeService({
+            baseline: 1,
+            transitions: [
+              { _id: hiddenId, offer_id: 1003, offer_name: 'Gone' },
+            ],
+          });
+        jest
+          .spyOn(service, 'fetchCampaignFeed')
+          .mockResolvedValue(
+            feed([{ productId: 1001, name: 'A', status: 'live' }]),
+          );
+
+        await service.syncOffers();
+
+        const writes = hideWrites(offerModel);
+        expect(writes).toHaveLength(2);
+        expect(writes[0][1].$set).toEqual(
+          expect.objectContaining({
+            partner_hidden_reason: 'partner_dropped',
+            partner_hidden_by_id: 'catalogue-sync:optimise',
+          }),
+        );
+        expect(writes[1][0]).toEqual({
+          source: 'optimise',
+          offer_id: { $nin: [1001] },
+        });
+        expect(adminActivity.append).toHaveBeenCalledWith(
+          expect.objectContaining({
+            action: 'catalogue.brand_hidden',
+            entity_id: hiddenId,
+          }),
+        );
+        expect(feedBaselines.updateOne).toHaveBeenCalledWith(
+          { _id: 'optimise' },
+          { $set: { last_good_count: 1, last_good_at: expect.any(Date) } },
+          { upsert: true },
+        );
+      });
+
+      it('keeps a stored max_cap on the daily run (#3112 S3)', async () => {
+        const { service, offerModel } = makeService();
+        jest.spyOn(service, 'fetchCampaignFeed').mockResolvedValue(
+          feed([
+            {
+              productId: 1001,
+              name: 'A',
+              status: 'live',
+              advertiserId: '778',
+            },
+          ]),
+        );
+
+        await service.syncOffers({ keepPayoutCap: true });
+
+        const update = offerModel.updateOne.mock.calls[0][1];
+        expect(update.$set).not.toHaveProperty('max_cap');
+      });
+    });
+  });
+
+  describe('fetchCampaignFeed (#3112 S3 page budget)', () => {
+    it('stops at the page budget and reports the list incomplete', async () => {
+      const { service } = makeService();
+      const fullPage = Array.from({ length: 50 }, (_, i) => ({
+        productId: i + 1,
+      }));
+      const httpGet = jest
+        .spyOn(service as never, 'httpGet' as never)
+        .mockResolvedValue({ data: fullPage, headers: {} } as never);
+
+      const result = await service.fetchCampaignFeed();
+
+      expect(httpGet).toHaveBeenCalledTimes(OPTIMISE_CATALOG_MAX_PAGES);
+      expect(result.complete).toBe(false);
+      expect(result.campaigns).toHaveLength(50 * OPTIMISE_CATALOG_MAX_PAGES);
+    });
+
+    it('reports a list that ended on a short page as complete', async () => {
+      const { service } = makeService();
+      jest.spyOn(service as never, 'httpGet' as never).mockResolvedValue({
+        data: [{ productId: 1 }],
+        headers: {},
+      } as never);
+
+      await expect(service.fetchCampaignFeed()).resolves.toEqual({
+        campaigns: [{ productId: 1 }],
+        complete: true,
+      });
     });
   });
 

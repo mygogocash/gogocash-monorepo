@@ -27,6 +27,7 @@ export default function ConversionSubNav() {
   const isHeldPage = pathname === "/conversion/held";
   const isRefreshPage = pathname === "/conversion/refresh";
   const isUntaggedPage = pathname === "/conversion/untagged";
+  const isRejectionNotesPage = pathname === "/conversion/rejection-notes";
   const listTab = searchParams.get("tab") === "created" ? "created" : "lists";
 
   const onList =
@@ -35,7 +36,8 @@ export default function ConversionSubNav() {
     !isPayoutsPage &&
     !isHeldPage &&
     !isRefreshPage &&
-    !isUntaggedPage;
+    !isUntaggedPage &&
+    !isRejectionNotesPage;
   const listsActive = onList && listTab === "lists";
   const createdActive = onList && listTab === "created";
   const transactionsActive = isTransactionsPage;
@@ -103,6 +105,18 @@ export default function ConversionSubNav() {
         }}
       >
         Untagged orders
+      </Link>
+      {/* #3131: partner notes on rejected orders the rules could not sort. */}
+      <Link
+        href="/conversion/rejection-notes"
+        role="tab"
+        aria-selected={isRejectionNotesPage}
+        className={tabButtonClass(isRejectionNotesPage)}
+        ref={(node) => {
+          if (isRejectionNotesPage) scrollAdminSubnavTabIntoView(node);
+        }}
+      >
+        Rejection notes
       </Link>
       <Link
         href="/transactions"

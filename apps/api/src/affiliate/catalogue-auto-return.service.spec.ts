@@ -1,0 +1,350 @@
+import { ConflictException } from '@nestjs/common';
+import { Types } from 'mongoose';
+
+import { probeInvolveTrackingHop } from 'src/involve/involve-tracking-hop';
+
+import {
+  AUTO_RETURN_MAX_PER_RUN,
+  CatalogueAutoReturnService,
+  isCatalogueAutoReturnEnabled,
+} from './catalogue-auto-return.service';
+
+jest.mock('src/involve/involve-tracking-hop', () => ({
+  ...jest.requireActual('src/involve/involve-tracking-hop'),
+  probeInvolveTrackingHop: jest.fn(),
+}));
+const probe = probeInvolveTrackingHop as jest.Mock;
+
+const merchantHop = {
+  class: 'merchant',
+  status: 302,
+  host: 'www.shop.example',
+  error: null,
+  remap_previous_offer_id: null,
+  remap_next_offer_id: null,
+};
+const pausedHop = { ...merchantHop, class: 'paused_interstitial', status: 200 };
+
+const now = new Date('2026-10-21T22:00:00.000Z');
+
+type Row = Record<string, unknown>;
+
+function hiddenRow(overrides: Row = {}): Row {
+  return {
+    _id: new Types.ObjectId(),
+    source: 'involve',
+    offer_id: 3317,
+    offer_name: 'Double A Thailand',
+    tracking_link: 'https://invl.me/aff_m?offer_id=102163',
+    commission_store: '2.8%',
+    partner_hidden_reason: 'partner_dropped',
+    ...overrides,
+  };
+}
+
+function setup(rows: Row[], options: { rulesError?: unknown } = {}) {
+  const query = {
+    select: jest.fn(() => query),
+    limit: jest.fn(() => query),
+    lean: jest.fn(() => query),
+    exec: jest.fn().mockResolvedValue(rows),
+  };
+  const offerModel = {
+    find: jest.fn(() => query),
+    updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
+  };
+  const programmeRules = {
+    assertGoLiveAllowed: jest.fn(() =>
+      options.rulesError
+        ? Promise.reject(options.rulesError)
+        : Promise.resolve(),
+    ),
+  };
+  const adminActivity = { append: jest.fn().mockResolvedValue(undefined) };
+  const opsAlerts = { dispatch: jest.fn().mockResolvedValue({}) };
+  const service = new CatalogueAutoReturnService(
+    offerModel as never,
+    programmeRules as never,
+    adminActivity as never,
+    opsAlerts as never,
+  );
+  return {
+    service,
+    offerModel,
+    query,
+    programmeRules,
+    adminActivity,
+    opsAlerts,
+  };
+}
+
+const feed = [{ offer_id: 3317 }, { offer_id: 'bad' }];
+
+/** The write that shows a programme again, if any. */
+function returnWrites(offerModel: { updateOne: jest.Mock }) {
+  return offerModel.updateOne.mock.calls.filter(
+    (call: unknown[]) =>
+      (call[1] as { $set?: { partner_availability?: string } })?.$set
+        ?.partner_availability === 'available',
+  );
+}
+
+describe('#3112 S2 CatalogueAutoReturnService', () => {
+  const OLD = { ...process.env };
+  beforeEach(() => {
+    probe.mockReset();
+    probe.mockResolvedValue(merchantHop);
+    delete process.env.TRACKING_LIVENESS_PROBES_ENABLED;
+    delete process.env.CATALOGUE_AUTO_RETURN_ENABLED;
+    delete process.env.CATALOGUE_VISIBILITY_EMAILS_ENABLED;
+  });
+  afterEach(() => {
+    process.env = { ...OLD };
+    jest.clearAllMocks();
+  });
+
+  it('is off unless the switch is exactly 1', () => {
+    expect(isCatalogueAutoReturnEnabled(undefined)).toBe(false);
+    expect(isCatalogueAutoReturnEnabled('true')).toBe(false);
+    expect(isCatalogueAutoReturnEnabled(' 1 ')).toBe(false);
+    expect(isCatalogueAutoReturnEnabled('1')).toBe(true);
+  });
+
+  it('only looks at live, hidden programmes with a reason the partner can answer, listed in this feed', async () => {
+    const { service, offerModel, query } = setup([]);
+
+    await service.returnRelistedInvolve(feed, now);
+
+    expect(offerModel.find).toHaveBeenCalledWith({
+      source: { $in: ['involve', null] },
+      disabled: { $ne: true },
+      status: { $nin: ['pending_review', 'rejected'] },
+      cashback_allowed: { $ne: false },
+      partner_availability: 'unavailable',
+      partner_hidden_reason: { $in: ['partner_dropped', 'link_paused'] },
+      tracking_link: { $type: 'string' },
+      $or: [
+        { offer_id: { $in: [3317] } },
+        { provider_offer_id: { $in: [3317] } },
+      ],
+    });
+    expect(query.limit).toHaveBeenCalledWith(AUTO_RETURN_MAX_PER_RUN);
+  });
+
+  it('reads nothing when the feed has no usable ids', async () => {
+    const { service, offerModel } = setup([hiddenRow()]);
+
+    await service.returnRelistedInvolve([{ offer_id: 0 }], now);
+
+    expect(offerModel.find).not.toHaveBeenCalled();
+  });
+
+  it('is report-only while the switch is off: it checks and writes nothing', async () => {
+    const row = hiddenRow();
+    const { service, offerModel, adminActivity, opsAlerts } = setup([row]);
+
+    const report = await service.returnRelistedInvolve(feed, now);
+
+    expect(report).toEqual(
+      expect.objectContaining({
+        enabled: false,
+        candidates: 1,
+        returned: [],
+        wouldReturn: [String(row._id)],
+      }),
+    );
+    expect(probe).toHaveBeenCalledWith(row.tracking_link);
+    expect(offerModel.updateOne).not.toHaveBeenCalled();
+    expect(adminActivity.append).not.toHaveBeenCalled();
+    expect(opsAlerts.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('brings a listed programme back when its link opens the shop, clears the reason and audits it', async () => {
+    process.env.CATALOGUE_AUTO_RETURN_ENABLED = '1';
+    const row = hiddenRow();
+    const { service, offerModel, adminActivity, opsAlerts } = setup([row]);
+
+    const report = await service.returnRelistedInvolve(feed, now);
+
+    expect(report.returned).toEqual([String(row._id)]);
+    const writes = returnWrites(offerModel);
+    expect(writes).toHaveLength(1);
+    // Guarded: only a row still hidden for the same reason, still on and
+    // approved, is changed.
+    expect(writes[0][0]).toEqual(
+      expect.objectContaining({
+        _id: row._id,
+        disabled: { $ne: true },
+        status: { $nin: ['pending_review', 'rejected'] },
+        partner_availability: 'unavailable',
+        partner_hidden_reason: 'partner_dropped',
+      }),
+    );
+    expect(writes[0][1].$set).toEqual(
+      expect.objectContaining({
+        partner_availability: 'available',
+        partner_hidden_reason: null,
+        partner_hidden_at: null,
+        partner_hidden_by_type: null,
+        tracking_hop_class: 'merchant',
+        tracking_liveness_applied_by_type: 'system',
+        tracking_liveness_applied_by_id: 'catalogue-auto-return:involve',
+      }),
+    );
+    // Rates, payouts and the admin's switches are never written.
+    for (const field of [
+      'disabled',
+      'status',
+      'commissions',
+      'commission_store',
+      'max_cap',
+    ]) {
+      expect(writes[0][1].$set).not.toHaveProperty(field);
+    }
+    expect(adminActivity.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actor_type: 'system',
+        action: 'catalogue.brand_returned',
+        entity_id: String(row._id),
+        metadata: expect.objectContaining({ reason: 'partner_dropped' }),
+      }),
+    );
+    // The returned email is behind its own switch.
+    expect(opsAlerts.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('sends the returned email when the email switch is on', async () => {
+    process.env.CATALOGUE_AUTO_RETURN_ENABLED = '1';
+    process.env.CATALOGUE_VISIBILITY_EMAILS_ENABLED = '1';
+    const { service, opsAlerts } = setup([
+      hiddenRow({ offer_name_display: 'Double A' }),
+    ]);
+
+    await service.returnRelistedInvolve(feed, now);
+
+    expect(opsAlerts.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: 'ops.affiliate.catalogue_brands_returned',
+        batchSize: 1,
+        vars: expect.objectContaining({ count: '1', items: 'Double A' }),
+      }),
+    );
+  });
+
+  it('keeps it hidden when its link still does not reach the shop', async () => {
+    process.env.CATALOGUE_AUTO_RETURN_ENABLED = '1';
+    probe.mockResolvedValue(pausedHop);
+    const row = hiddenRow({ partner_hidden_reason: 'link_paused' });
+    const { service, offerModel } = setup([row]);
+
+    const report = await service.returnRelistedInvolve(feed, now);
+
+    expect(report.kept).toEqual([
+      { offerId: String(row._id), why: 'link_not_shop' },
+    ]);
+    expect(returnWrites(offerModel)).toHaveLength(0);
+    // The probe result is still saved, as every probe's is.
+    expect(offerModel.updateOne).toHaveBeenCalledWith(
+      { _id: row._id },
+      {
+        $set: expect.objectContaining({
+          tracking_hop_class: 'paused_interstitial',
+        }),
+      },
+    );
+  });
+
+  it('never returns anything while link checks are switched off', async () => {
+    process.env.CATALOGUE_AUTO_RETURN_ENABLED = '1';
+    process.env.TRACKING_LIVENESS_PROBES_ENABLED = 'false';
+    const { service, offerModel } = setup([hiddenRow()]);
+
+    const report = await service.returnRelistedInvolve(feed, now);
+
+    expect(report.kept[0].why).toBe('link_check_off');
+    expect(probe).not.toHaveBeenCalled();
+    expect(offerModel.updateOne).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'an unanswered "Partner allows cashback" (#3737)',
+      { cashback_allowed: null },
+      'CASHBACK_ALLOWED_UNANSWERED',
+    ],
+    [
+      'no member rate (#3810)',
+      { commission_store: '0' },
+      'MEMBER_RATE_MISSING',
+    ],
+  ])('keeps it hidden with %s', async (_label, overrides, code) => {
+    process.env.CATALOGUE_AUTO_RETURN_ENABLED = '1';
+    const { service, offerModel } = setup([hiddenRow(overrides)]);
+
+    const report = await service.returnRelistedInvolve(feed, now);
+
+    expect(report.kept[0].why).toBe(code);
+    expect(returnWrites(offerModel)).toHaveLength(0);
+  });
+
+  it('keeps it hidden when the programme rules gate refuses (#3829)', async () => {
+    process.env.CATALOGUE_AUTO_RETURN_ENABLED = '1';
+    const { service, offerModel } = setup([hiddenRow()], {
+      rulesError: new ConflictException({
+        statusCode: 409,
+        code: 'PROGRAMME_RULES_MISSING',
+      }),
+    });
+
+    const report = await service.returnRelistedInvolve(feed, now);
+
+    expect(report.kept[0].why).toBe('PROGRAMME_RULES_MISSING');
+    expect(returnWrites(offerModel)).toHaveLength(0);
+  });
+
+  it('keeps it hidden when the rules cannot be read', async () => {
+    process.env.CATALOGUE_AUTO_RETURN_ENABLED = '1';
+    const { service, offerModel } = setup([hiddenRow()], {
+      rulesError: new Error('mongo down'),
+    });
+
+    const report = await service.returnRelistedInvolve(feed, now);
+
+    expect(report.kept[0].why).toBe('PROGRAMME_RULES_UNREADABLE');
+    expect(returnWrites(offerModel)).toHaveLength(0);
+  });
+
+  it('a legacy row with no cashback answer at all counts as allowed, as it does for serving', async () => {
+    process.env.CATALOGUE_AUTO_RETURN_ENABLED = '1';
+    const row = hiddenRow();
+    delete row.cashback_allowed;
+    const { service } = setup([row]);
+
+    const report = await service.returnRelistedInvolve(feed, now);
+
+    expect(report.returned).toEqual([String(row._id)]);
+  });
+
+  it('reports a row that changed meanwhile and does not audit it', async () => {
+    process.env.CATALOGUE_AUTO_RETURN_ENABLED = '1';
+    const { service, offerModel, adminActivity } = setup([hiddenRow()]);
+    offerModel.updateOne.mockResolvedValue({ matchedCount: 0 });
+
+    const report = await service.returnRelistedInvolve(feed, now);
+
+    expect(report.returned).toEqual([]);
+    expect(report.kept[0].why).toBe('changed_meanwhile');
+    expect(adminActivity.append).not.toHaveBeenCalled();
+  });
+
+  it('never throws', async () => {
+    const { service, offerModel } = setup([]);
+    offerModel.find.mockImplementation(() => {
+      throw new Error('mongo down');
+    });
+
+    await expect(service.returnRelistedInvolve(feed, now)).resolves.toEqual(
+      expect.objectContaining({ returned: [] }),
+    );
+  });
+});

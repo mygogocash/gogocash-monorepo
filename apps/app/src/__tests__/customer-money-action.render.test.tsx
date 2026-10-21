@@ -50,6 +50,8 @@ import {
 import {
   CustomerMoneyActionScreen,
   evaluateWithdraw,
+  formatThb,
+  formatWithdrawAmountText,
   parseWithdrawAmount,
   resolveWithdrawAvailableBalance,
   shouldStackWithdrawMyCashbackToggle,
@@ -89,6 +91,23 @@ function renderWithdrawScreen() {
     ),
   );
 }
+
+// #3106: every figure on the withdraw screen is cut to 2 decimals, never
+// rounded. The balance gate (`evaluateWithdraw`) is unchanged.
+describe("withdraw screen money figures (#3106)", () => {
+  it("formatThb > cuts balances, fees and limits, never rounding", () => {
+    expect(formatThb(24.958)).toBe("24.95");
+    expect(formatThb(0.1 + 0.2)).toBe("0.30");
+    expect(formatThb(97.87000000000012)).toBe("97.87");
+    expect(formatThb(1234.999)).toBe("1,234.99");
+  });
+
+  it("formatWithdrawAmountText > cuts the amount in the withdrawal copy", () => {
+    expect(formatWithdrawAmountText(10.559)).toBe("10.55");
+    expect(formatWithdrawAmountText(0.1 + 0.2)).toBe("0.30");
+    expect(formatWithdrawAmountText(500)).toBe("500.00");
+  });
+});
 
 describe("parseWithdrawAmount", () => {
   it("parses a plain decimal", () => {

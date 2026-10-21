@@ -208,6 +208,7 @@ import {
   type MemberRateCheck,
 } from 'src/offer/member-rate-rule';
 import type { CompetitorRate } from 'src/offer/competitor-rates';
+import { ProgrammeRulesService } from 'src/programme-rules/programme-rules.service';
 import { buildSuggestedAppDeeplink } from './commission-management/commission-partner.util';
 import { toPublicMyCashbackRow } from 'src/user/mycashback-public-row';
 import { buildMyCashbackLinkOwnerFilter } from 'src/user/mycashback-link';
@@ -500,12 +501,7 @@ function assertAdminSaveGoLiveMemberRate(
   },
   updateData: AdminOfferUpdateData,
 ): void {
-  const nextDisabled = Boolean(updateData.disabled ?? offer.disabled);
-  if (nextDisabled) return;
-  const waitingForReview =
-    typeof offer.status === 'string' &&
-    offer.status.trim().toLowerCase() === 'pending_review';
-  if (offer.disabled !== true && !waitingForReview) return;
+  if (!adminSaveGoesLive(offer, updateData)) return;
   assertMemberRateForGoLive({
     commission_store: updateData.commission_store ?? offer.commission_store,
     product_type:
@@ -513,6 +509,24 @@ function assertAdminSaveGoLiveMemberRate(
         ? coerceProductTypeForPersist(updateData.product_type)
         : offer.product_type,
   });
+}
+
+/**
+ * #3112 S4 / #3130 slice D: an editor save puts the row live when it is on
+ * after the save and was not live before (switched off, or waiting for review
+ * and approved by this save while kept on). The member-rate rule and the
+ * programme-rules gate both go by it.
+ */
+function adminSaveGoesLive(
+  offer: { status?: unknown; disabled?: unknown },
+  updateData: AdminOfferUpdateData,
+): boolean {
+  const nextDisabled = Boolean(updateData.disabled ?? offer.disabled);
+  if (nextDisabled) return false;
+  const waitingForReview =
+    typeof offer.status === 'string' &&
+    offer.status.trim().toLowerCase() === 'pending_review';
+  return offer.disabled === true || waitingForReview;
 }
 
 /** #3112 S4: the saved row the member-rate flag reads. */
@@ -630,6 +644,8 @@ export class AdminService {
     private readonly policyMediaRegistry: PolicyMediaAssetRegistryService,
     private readonly adminActivity: AdminActivityService,
     private readonly countries: CountriesService,
+    // #3130 slice D: going live needs the programme's rules record.
+    private readonly programmeRules: ProgrammeRulesService,
     @InjectConnection() private readonly connection: Connection,
     @Optional() private readonly analytics?: AnalyticsService,
     /**
@@ -2632,6 +2648,21 @@ export class AdminService {
   }
 
   /**
+   * #3130 slice D: an editor save that puts the programme live needs a rules
+   * record an operator entered, and one that does not prohibit cashback
+   * (`ProgrammeRulesService.assertGoLiveAllowed`, 409). Same go-live rule as
+   * the member rate; a live row is never blocked.
+   */
+  private async assertSaveGoLiveProgrammeRules(
+    id: string,
+    offer: { status?: unknown; disabled?: unknown },
+    updateData: AdminOfferUpdateData,
+  ): Promise<void> {
+    if (!adminSaveGoesLive(offer, updateData)) return;
+    await this.programmeRules.assertGoLiveAllowed(id);
+  }
+
+  /**
    * #3112: what this save needs for "Partner allows cashback" before anything
    * is written.
    *
@@ -2664,6 +2695,8 @@ export class AdminService {
     // #3112 S4: the member rate too, before Top Brands is synced.
     if (updateData.extra_store === true) {
       assertAdminSaveGoLiveMemberRate(offer, updateData);
+      // #3130 slice D: and the programme's rules record.
+      await this.assertSaveGoLiveProgrammeRules(id, offer, updateData);
     }
     if (!sendsAnswer) return undefined;
     return {
@@ -2842,6 +2875,7 @@ export class AdminService {
     // #3112: before any media upload or write.
     assertAdminSaveGoLiveAnswered(offer, updateData);
     assertAdminSaveGoLiveMemberRate(offer, updateData);
+    await this.assertSaveGoLiveProgrammeRules(id, offer, updateData);
     // #493 — the wide hero and the square logo need different width caps.
     const logoFolder = MEDIA_FOLDER.BRANDS;
     const bannerFolder = MEDIA_FOLDER.BRAND_BANNERS;
@@ -2986,6 +3020,7 @@ export class AdminService {
     // #3112: before any media upload or write.
     assertAdminSaveGoLiveAnswered(offer, updateData);
     assertAdminSaveGoLiveMemberRate(offer, updateData);
+    await this.assertSaveGoLiveProgrammeRules(id, offer, updateData);
     if (updateData.policy_category_id !== undefined) {
       await this.categoryIntegrity.assertPolicyCategoryAssignmentReady(
         updateData.policy_category_id,
@@ -4900,6 +4935,8 @@ export class AdminService {
       existing.status === 'pending_review' || existing.status === 'rejected';
     if (waitingForReview && existing.disabled !== true) {
       assertMemberRateForGoLive(existing);
+      // #3130 slice D: and a rules record that allows cashback.
+      await this.programmeRules.assertGoLiveAllowed(offerId);
     }
     const update = {
       $set: {

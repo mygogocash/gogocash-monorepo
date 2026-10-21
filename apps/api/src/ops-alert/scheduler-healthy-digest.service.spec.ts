@@ -242,6 +242,28 @@ describe('SchedulerHealthyDigestService > the referral money line', () => {
     );
   });
 
+  it('given a satang figure with a fraction > then the baht is cut, never rounded (#3106)', async () => {
+    const { service, dispatch } = harness([beat()], [], 'sent', {
+      report: () =>
+        Promise.resolve({
+          ...owed,
+          owedSatang: 2495.8,
+          byReasonSatang: { gave_up: 2495.8 },
+        }),
+    });
+
+    await service.sendIfHealthy(now);
+
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        vars: expect.objectContaining({
+          referralOwed: '24.95',
+          referralOwedSplit: '฿24.95 gave up',
+        }),
+      }),
+    );
+  });
+
   it('given the figure cannot be trusted > then the note says so instead of printing a reassuring zero', async () => {
     /*
      * Zero over zero is not the all-clear. A count read on a night when

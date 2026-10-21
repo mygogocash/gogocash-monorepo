@@ -25,6 +25,7 @@ import { AdminActivityService } from '../activity/admin-activity.service';
 import { AdminActor } from '../activity/admin-activity.actor';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
+import { cutMoney2 } from 'src/withdraw/cut-money';
 import { requireTrimmedString } from 'src/common/mongo-query';
 import {
   HQ_ACCESS,
@@ -383,7 +384,8 @@ export class WalletsService {
           );
           if (!Number.isFinite(available) || amount > available + 1e-6) {
             throw new ConflictException(
-              `Debit exceeds available balance (${Math.max(0, available || 0).toFixed(2)} ${currency})`,
+              // #3106: the text prints the balance cut; the check is unchanged.
+              `Debit exceeds available balance (${cutMoney2(Math.max(0, available || 0)).toFixed(2)} ${currency})`,
             );
           }
         }

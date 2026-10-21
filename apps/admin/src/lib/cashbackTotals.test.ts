@@ -16,6 +16,16 @@ describe("ggcWithdrawableDisplay", () => {
     expect(ggcWithdrawableDisplay({ netAmountTHB: 0 })).toBe("0.00 THB");
   });
 
+  it("cuts the figure to 2 decimals, never rounds (#3106)", () => {
+    expect(ggcWithdrawableDisplay({ netAmountTHB: 24.958 })).toBe("24.95 THB");
+    expect(ggcWithdrawableDisplay({ netAmountTHB: 0.1 + 0.2 })).toBe(
+      "0.30 THB",
+    );
+    expect(ggcWithdrawableDisplay({ netAmountTHB: 97.87000000000012 })).toBe(
+      "97.87 THB",
+    );
+  });
+
   it("never renders a number when the balance could not be read", () => {
     // The load-bearing assertion. `checkWithdraw` throws 503
     // MANUAL_CASHBACK_POLICY_UNRESOLVED for a member with an unverified manual
@@ -191,14 +201,15 @@ describe("mcbWalletDisplay", () => {
   });
 
   it("given values carrying more than two decimals > then the headline stays the server figure", () => {
-    // Each figure is rounded on its own, so the rows can land 0.01 from the
-    // headline. The headline must NOT be re-derived from them to close that
-    // gap: it is the same number the payout cap and the customer app read, and
-    // a tile quietly disagreeing with those is worse than a satang of drift.
+    // Each figure is cut on its own (#3106: cut, never rounded), so the rows
+    // can land 0.01 from the headline. The headline must NOT be re-derived from
+    // them to close that gap: it is the same number the payout cap and the
+    // customer app read, and a tile quietly disagreeing with those is worse
+    // than a satang of drift.
     const display = mcbWalletDisplay({
       detail: {
         totalMyCashbackTHB: 565.098,
-        availableTHB: 65.08,
+        availableTHB: 65.089,
         withdrawnTHB: 100.003,
         pendingTHB: 400.015,
       },
@@ -206,7 +217,7 @@ describe("mcbWalletDisplay", () => {
 
     expect(display.headline).toBe("65.08 THB");
     expect(display.breakdown.map((r) => r.value)).toEqual([
-      "565.10 THB",
+      "565.09 THB",
       "100.00 THB",
       "400.01 THB",
     ]);

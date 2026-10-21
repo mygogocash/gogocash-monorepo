@@ -70,6 +70,15 @@ export interface NotificationEventVars {
   readonly reason?: string;
   readonly occurredAt?: string;
   readonly detail?: string;
+  /**
+   * `referral.friend_joined` only, and never printed: which sentence the
+   * inviter is sent (#3101). Exactly `'cash'` promises the inviter a cash
+   * share of this friend's cashback; the sender writes it only for a friend
+   * stamped `referral_bonus_eligible: true` at sign-up while payouts are not
+   * on hold. Absent or anything else sends the version that announces the
+   * friend and promises nothing, so a missing value can never promise money.
+   */
+  readonly inviterReward?: string;
 }
 
 export interface RenderedNotification {

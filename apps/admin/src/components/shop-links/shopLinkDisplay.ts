@@ -1,3 +1,4 @@
+import { cutMoney2 } from "@gogocash/contracts";
 import type {
   ShopLink,
   ShopLinkInput,
@@ -79,8 +80,9 @@ export function shopsHref(
   return `/shops${qs ? `?${qs}` : ""}`;
 }
 
+/** #3106: a shown rate is cut to 2 decimals, never rounded. */
 export function formatShopRate(rate: number): string {
-  return Number.isFinite(rate) ? `${rate.toFixed(2)}%` : "—";
+  return Number.isFinite(rate) ? `${cutMoney2(rate).toFixed(2)}%` : "—";
 }
 
 /** `2026-10-01T00:00:00.000Z` → `2026-10-01` for a date input; UTC day. */

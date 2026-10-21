@@ -1,4 +1,5 @@
 import { isOfferListResponse } from "@mobile/api/catalogTypes";
+import { cutMoney2 } from "@gogocash/contracts";
 import type { ShopCoupon } from "@mobile/api/shopCouponTypes";
 
 import { guideDaysFrom, guideSampleCoupon } from "../brand/brandGuideModel";
@@ -8,8 +9,9 @@ function rateNumber(value: number | string | undefined): number | null {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
+/** #3106: a shown rate is cut to 2 decimals, never rounded. */
 function percent(n: number | null): string | null {
-  return n === null ? null : `${Math.round(n * 100) / 100}%`;
+  return n === null ? null : `${cutMoney2(n)}%`;
 }
 
 /**

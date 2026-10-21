@@ -39,6 +39,8 @@ describe('AccountRegistrationService', () => {
        * Absent: no provider is wired at all. An Error: the read fails.
        */
       bonusSwitch?: boolean | Error;
+      /** The friend-joined notify hook; absent means none is wired. */
+      joinNotify?: jest.Mock;
     } = {},
   ) {
     const session = {
@@ -142,7 +144,7 @@ describe('AccountRegistrationService', () => {
       topology as never,
       revisionFence as never,
       marketAvailability as never,
-      undefined,
+      options.joinNotify,
       undefined,
       undefined,
       bonusSwitchProvider,
@@ -1128,6 +1130,75 @@ describe('AccountRegistrationService', () => {
       expect(mocks.bonusSwitchProvider).not.toHaveBeenCalled();
       expect(mocks.userModel.create).not.toHaveBeenCalled();
       expect(mocks.userModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+  });
+
+  /*
+   * #3101 — the inviter's "your friend joined" message may only promise a
+   * cash share for a friend who earns one, and that is decided by the stamp
+   * saved above. The hook is handed exactly the value written on the new
+   * account, so the message and every later payout read the same answer.
+   */
+  describe('telling the inviter which stamp their friend got (#3101)', () => {
+    const joinKey = `referral:base:v1:referrer:${referrerId.toHexString()}:referee:${refereeId.toHexString()}`;
+
+    it.each([
+      ['on', true, true],
+      ['off', false, false],
+      ['unreadable', new Error('mongo down'), null],
+    ] as const)(
+      'given the switch is %s at sign-up > then the hook gets the stamp saved on the friend',
+      async (_label, bonusSwitch, stamp) => {
+        process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
+        const warn = jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        try {
+          const joinNotify = jest.fn().mockResolvedValue(undefined);
+          const mocks = makeService({ bonusSwitch, joinNotify });
+
+          await mocks.service.registerVerified(input());
+
+          const saved = mocks.userModel.create.mock.calls[0][0][0] as Record<
+            string,
+            unknown
+          >;
+          expect(saved.referral_bonus_eligible ?? null).toBe(stamp);
+          expect(joinNotify).toHaveBeenCalledTimes(1);
+          expect(joinNotify).toHaveBeenCalledWith({
+            userId: referrerId.toHexString(),
+            idempotencyKey: joinKey,
+            friendBonusEligible: stamp,
+          });
+        } finally {
+          warn.mockRestore();
+        }
+      },
+    );
+
+    it('given no switch provider is wired > then the hook is told the friend is unstamped', async () => {
+      process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
+      const joinNotify = jest.fn().mockResolvedValue(undefined);
+      const mocks = makeService({ joinNotify });
+
+      await mocks.service.registerVerified(input());
+
+      expect(joinNotify).toHaveBeenCalledWith(
+        expect.objectContaining({ friendBonusEligible: null }),
+      );
+    });
+
+    it('given nobody invited the new account > then nobody is told', async () => {
+      process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
+      const joinNotify = jest.fn().mockResolvedValue(undefined);
+      const mocks = makeService({ bonusSwitch: true, joinNotify });
+
+      await mocks.service.registerVerified({
+        ...input(),
+        referral_id: undefined,
+      });
+
+      expect(joinNotify).not.toHaveBeenCalled();
     });
   });
 });

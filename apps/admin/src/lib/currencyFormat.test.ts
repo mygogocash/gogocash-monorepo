@@ -23,8 +23,26 @@ describe("formatMoney", () => {
     expect(formatMoney(1234.5, "USD", { decimals: 2 })).toBe("1,234.50 USD");
   });
 
-  it("rounds to the requested decimals", () => {
-    expect(formatMoney(1234.567, "THB", { decimals: 0 })).toBe("1,235 THB");
+  // #3106: money is cut, never rounded (owner decision, 2 Oct 2026).
+  it("cuts to the requested decimals, never rounds (#3106)", () => {
+    expect(formatMoney(1234.567, "THB", { decimals: 0 })).toBe("1,234 THB");
+    expect(formatMoney(24.958, "THB", { decimals: 1 })).toBe("24.9 THB");
+    expect(formatMoney(24.958, "USD", { decimals: 2 })).toBe("24.95 USD");
+    expect(formatMoney(0.1 + 0.2, "USD", { decimals: 2 })).toBe("0.30 USD");
+    expect(formatMoney(97.87000000000012, "THB", { decimals: 2 })).toBe(
+      "97.87 THB",
+    );
+  });
+
+  it("given no decimals > then cuts to 2 decimals, never rounds (#3106)", () => {
+    expect(formatMoney(24.958)).toBe("24.95 THB");
+    expect(formatMoney(1.239)).toBe("1.23 THB");
+    expect(formatMoney(0.1 + 0.2)).toBe("0.3 THB");
+    expect(formatMoney(-24.958)).toBe("-24.95 THB");
+  });
+
+  it("given a 3-decimal currency > then its minor units are shown as they are", () => {
+    expect(formatMoney(1.234, "KWD", { decimals: 3 })).toBe("1.234 KWD");
   });
 
   it("accepts numeric strings", () => {

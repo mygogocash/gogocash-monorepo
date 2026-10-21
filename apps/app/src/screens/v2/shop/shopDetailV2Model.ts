@@ -1,4 +1,5 @@
 import type { TrackingPeriodStep } from "@mobile/api/merchantMapper";
+import { cutMoney2 } from "@gogocash/contracts";
 import type { ShopCoupon } from "@mobile/api/shopCouponTypes";
 import type { CustomerAccountResourceStatus } from "@mobile/account/customerAccountResource";
 import type { ShopTermsViewModel } from "@mobile/account/policyResource";
@@ -147,7 +148,8 @@ export function formatShopV2MaxCap(
 
 function formatShopV2Figure(value: number, locale: string): string {
   try {
-    return new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(value);
+    // #3106: cut to 2 decimals, never rounded.
+    return new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(cutMoney2(value));
   } catch {
     // An unrecognised locale tag must never hide the cap.
     return String(value);

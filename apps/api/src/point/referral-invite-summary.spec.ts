@@ -114,6 +114,19 @@ describe('summariseReferralFriends > given referral payouts > then it counts and
     expect(get(result, 'friend-a').bonusEarned).toBe(0.3);
   });
 
+  it('cuts each bonus to whole satang before adding, never rounding (#3106)', () => {
+    // 24.958 is 24.95 and 0.999 is 0.99 once cut; a rounding would show
+    // 24.96 + 1.00 and invent two satang the member was never paid.
+    const result = summary({
+      payouts: [
+        { refereeId: 'friend-a', bonusAmount: 24.958 },
+        { refereeId: 'friend-a', bonusAmount: 0.999 },
+        { refereeId: 'friend-a', bonusAmount: 97.87000000000012 },
+      ],
+    });
+    expect(get(result, 'friend-a').bonusEarned).toBe(123.81);
+  });
+
   it('ignores a payout with an unusable amount rather than poisoning the total', () => {
     const result = summary({
       payouts: [

@@ -1,3 +1,4 @@
+import { cutMoney2 } from "@gogocash/contracts";
 import {
   parsePhoneNumberFromString,
   AsYouType,
@@ -182,9 +183,10 @@ function isPrivateGcsMediaUrl(url: string): boolean {
   );
 }
 
+/** #3106: cut to 2 decimals, never rounded (24.958 is "24.95"). */
 export const formatPrice = (price?: number) => {
   if (price == null || Number.isNaN(price)) return "N/A";
-  return price.toLocaleString("en-US", {
+  return cutMoney2(price).toLocaleString("en-US", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });

@@ -33,6 +33,7 @@ import {
   memberRateCheck,
   resolveMemberRateFeePercent,
 } from '../offer/member-rate-rule';
+import { ProgrammeRulesService } from '../programme-rules/programme-rules.service';
 import { BrandRoute, BrandRouteDocument } from './schemas/brand-route.schema';
 import {
   AffiliateProductImport,
@@ -447,6 +448,8 @@ export class BrandService {
     private readonly affiliateProviders: AffiliateProviderRegistry,
     @InjectModel(BrandGrouping.name)
     private readonly brandGroupingModel: Model<BrandGrouping>,
+    // #3130 slice D: going live needs the programme's rules record.
+    private readonly programmeRules: ProgrammeRulesService,
   ) {}
 
   /** Fee Structure `system` % with the same 30% fallback as admin offer forms. */
@@ -1473,6 +1476,8 @@ export class BrandService {
       // #3112 S4: and a member rate, or customers see the partner's full
       // rate. The attach writes no rate; set it on the campaign first.
       assertMemberRateForGoLive(candidate);
+      // #3130 slice D: and a rules record that allows cashback.
+      await this.programmeRules.assertGoLiveAllowed(integrationId);
     }
     const updated = await this.offerModel.findOneAndUpdate(
       {
@@ -1588,6 +1593,8 @@ export class BrandService {
         commission_store: dto.commission_store ?? current.commission_store,
         product_type: current.product_type,
       });
+      // #3130 slice D: and a rules record that allows cashback.
+      await this.programmeRules.assertGoLiveAllowed(integrationId);
     }
   }
 

@@ -236,6 +236,93 @@ describe('notification copy catalog > says what actually happens', () => {
 });
 
 /**
+ * #3101 — the friend-joined message promises the inviter a cash share only
+ * when that friend actually earns them one.
+ *
+ * Who earns is decided at sign-up: the admin Referral bonus switch is copied
+ * onto the friend as `User.referral_bonus_eligible`, and a payout follows that
+ * copy. A friend who signed up while the bonus was off never earns their
+ * inviter anything, yet every locale told the inviter "You earn your share once
+ * they shop". The sender now says `inviterReward: 'cash'` only when the friend
+ * is stamped eligible and payouts are not on hold; everything else gets the
+ * version that announces the friend and promises nothing.
+ */
+describe('notification copy catalog > referral.friend_joined promises cash only when it is owed', () => {
+  const CASH_LINE: Record<string, string> = {
+    en: 'You earn your share once they shop and their cashback is approved by the store.',
+    th: 'คุณจะได้รับส่วนแบ่งเมื่อเพื่อนช้อปและร้านค้าอนุมัติเงินคืนของเขา',
+    vi: 'Bạn sẽ nhận phần của mình khi họ mua sắm và cửa hàng duyệt hoàn tiền cho họ.',
+  };
+  const NEUTRAL_LINE: Record<string, string> = {
+    en: 'Open the GoGoCash app to see the friends who joined with your invite.',
+    th: 'เปิดแอป GoGoCash เพื่อดูเพื่อนที่สมัครผ่านคำเชิญของคุณ',
+    vi: 'Mở ứng dụng GoGoCash để xem những người bạn đã tham gia qua lời mời của bạn.',
+  };
+  /** Words that promise money or points, per locale. */
+  const REWARD_WORDS: Record<string, RegExp> = {
+    en: /share|earn|cashback|bonus|reward|points|money/i,
+    th: /ส่วนแบ่ง|เงินคืน|โบนัส|รางวัล|คะแนน|เงิน/,
+    vi: /phần của mình|hoàn tiền|thưởng|điểm|tiền/i,
+  };
+
+  const render = (vars: Record<string, string>, locale: string) =>
+    renderNotificationCopy(
+      'referral.friend_joined',
+      vars as Parameters<typeof renderNotificationCopy>[1],
+      locale,
+    );
+
+  it.each([...USER_LOCALES])(
+    'in %s > given nothing says the friend earns the inviter cash > then it announces the friend and promises nothing',
+    (locale) => {
+      const rendered = render({}, locale);
+      const copy = [rendered.subject, ...rendered.lines].join('\n');
+
+      expect(rendered.locale).toBe(locale);
+      expect(rendered.lines).toContain(NEUTRAL_LINE[locale]);
+      expect(copy).not.toMatch(REWARD_WORDS[locale]);
+    },
+  );
+
+  it.each([...USER_LOCALES])(
+    'in %s > given the sender says the friend earns the inviter cash > then it promises the share',
+    (locale) => {
+      const rendered = render({ inviterReward: 'cash' }, locale);
+
+      expect(rendered.locale).toBe(locale);
+      expect(rendered.lines).toContain(CASH_LINE[locale]);
+      expect(rendered.lines).not.toContain(NEUTRAL_LINE[locale]);
+    },
+  );
+
+  it.each([['CASH'], ['true'], ['yes'], [' cash '], ['points'], ['']] as const)(
+    'given an inviterReward of %p > then it is not read as cash',
+    (value) => {
+      for (const locale of USER_LOCALES) {
+        const rendered = render({ inviterReward: value }, locale);
+        expect(rendered.lines).not.toContain(CASH_LINE[locale]);
+        expect(rendered.lines).toContain(NEUTRAL_LINE[locale]);
+      }
+    },
+  );
+
+  it.each([...USER_LOCALES])(
+    'in %s > both versions keep the push and LINE rules: no email, no phone gate, a short subject',
+    (locale) => {
+      for (const vars of [{}, { inviterReward: 'cash' }]) {
+        const rendered = render(vars, locale);
+        const body = rendered.lines.join('\n');
+        // The same lines go out as push and LINE text, which are not email.
+        expect(body).not.toMatch(/e-?mail|อีเมล/i);
+        expect(body).not.toMatch(/phone|เบอร์โทร|số điện thoại/i);
+        expect(rendered.subject.length).toBeLessThanOrEqual(70);
+        expect(rendered.push.body).toBe(rendered.lines.join(' '));
+      }
+    },
+  );
+});
+
+/**
  * #2588 — member emails say what happened, what it means and what to do next.
  *
  * Pins the shape, not every word: each rewritten email must still carry the

@@ -90,6 +90,21 @@ describe('ogImageSvg', () => {
     expect(svg).toContain('font-family="Anuphan"');
   });
 
+  it('given a prize with satang > then the whole-baht prize is cut, never rounded up (#3106)', () => {
+    const svg = ogImageSvg(
+      questCard(
+        {
+          _id: '6716f0a1b2c3d4e5f6a7b8c9',
+          end_date: new Date('2026-10-31T16:59:00.000Z'),
+          rewards: [{ rank: 1, reward: 999.99, currency: 'THB' }],
+        },
+        NOW,
+      ),
+    );
+    expect(svg).toContain('฿999<');
+    expect(svg).not.toContain('฿1,000');
+  });
+
   it('given a logo > then it is embedded as a PNG data URI and nothing else is referenced', () => {
     const svg = ogImageSvg(SHOP, Buffer.from('png-bytes'));
     expect(svg).toContain(

@@ -1231,6 +1231,54 @@ describe('ops.conversion.overdue_confirmation', () => {
  * #2878 — the 06:00 daily ops report. Report only: what happened, how many,
  * what to do. Counts and shop names only, never a member (PDPA).
  */
+describe('ops.affiliate.programme_rules_changed (#3130 slice D)', () => {
+  it('names the programme, the partner, the cashback rule and the methods, and links to the report', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.affiliate.programme_rules_changed',
+      {
+        reason: 'partner_terms_changed',
+        shop: 'Lazada TH',
+        partner: 'Involve Asia',
+        offerId: '4648',
+        cashbackRule: 'Prohibited',
+        occurredAt: '2026-10-21T05:00:00.000Z',
+        reference: '#2',
+        items:
+          'Prohibited: Cashback, Incentivised traffic / Loyalty | Allowed: Social media',
+      },
+    );
+
+    expect(rendered.subject).toBe('Partner terms changed for Lazada TH');
+    expect(rendered.items).toEqual([
+      'Prohibited: Cashback, Incentivised traffic / Loyalty',
+      'Allowed: Social media',
+    ]);
+    expect(rendered.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ label: 'Cashback', value: 'Prohibited' }),
+        expect.objectContaining({ label: 'Partner offer id', value: '4648' }),
+        expect.objectContaining({
+          label: 'Changed at',
+          value: '21-10-2026 (12:00)',
+        }),
+      ]),
+    );
+    expect(rendered.cta?.href).toMatch(/\/brands\/programme-rules$/);
+    expect(rendered.text).toContain('Nothing was switched off');
+  });
+
+  it('words an admin record change differently', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.affiliate.programme_rules_changed',
+      { reason: 'rules_record_changed', shop: 'B2S' },
+    );
+    expect(rendered.subject).toBe('Promotion rules updated for B2S');
+    expect(rendered.lines[0]).toContain(
+      'An admin recorded new promotion rules',
+    );
+  });
+});
+
 describe('ops.daily.report', () => {
   const FULL = {
     unsentClaims: '4',
@@ -1630,5 +1678,85 @@ describe('ops.conversion.untagged_orders', () => {
     const whole = `${rendered.subject}\n${rendered.text}`;
     expect(whole).not.toMatch(/aff_sub|user_id|quarantin|#3130|orphan/i);
     expect(whole).not.toMatch(/conversion id|member ref/i);
+  });
+});
+
+describe('#3112 catalogue visibility alerts', () => {
+  it('says the short list hid nothing, with the counts the guard compared', () => {
+    const rendered = renderOpsAlertEvent('ops.affiliate.catalogue_short_list', {
+      partner: 'Involve',
+      reason: 'short_list',
+      count: '12',
+      lastGoodCount: '141',
+      threshold: '113',
+      reference: 'abc',
+    });
+
+    expect(rendered.subject).toBe(
+      'Involve sent a short brand list, so no brand was hidden',
+    );
+    expect(rendered.lines[0]).toContain('under 80%');
+    expect(rendered.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ label: 'Brands in this list', value: '12' }),
+        expect.objectContaining({
+          label: 'Brands in the last good list',
+          value: '141',
+        }),
+        expect.objectContaining({
+          label: 'Smallest list that may hide brands',
+          value: '113',
+        }),
+      ]),
+    );
+    expect(rendered.text).toContain('Brands that were live stay live.');
+    // A real drop keeps every list short, so the guard keeps refusing until a
+    // super admin accepts the list in admin (no database step).
+    expect(rendered.text).toContain(
+      'a super admin accepts this list on Tracking health',
+    );
+    expect(rendered.text).not.toMatch(/engineer|database|deleteOne/i);
+    expect(rendered.cta).toEqual({
+      label: 'Open tracking health',
+      href: expect.stringMatching(/\/brands\/tracking-liveness$/),
+    });
+  });
+
+  it('explains an incomplete list in its own words', () => {
+    const rendered = renderOpsAlertEvent('ops.affiliate.catalogue_short_list', {
+      reason: 'feed_incomplete',
+    });
+    expect(rendered.subject).toBe(
+      'A partner sent a short brand list, so no brand was hidden',
+    );
+    expect(rendered.lines[0]).toContain('stopped before its last page');
+    expect(rendered.text).toContain('The next complete list hides');
+    // Accepting a cut-short list would not help, so the email never offers it.
+    expect(rendered.text).not.toContain('accepts this list');
+  });
+
+  it('lists the hidden brands and says how they come back', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.affiliate.catalogue_brands_hidden',
+      { count: '2', partner: 'Optimise', items: 'Shop A, Shop B' },
+    );
+    expect(rendered.subject).toBe(
+      '2 brand(s) hidden: no longer listed by Optimise',
+    );
+    expect(rendered.items).toEqual(['Shop A', 'Shop B']);
+    expect(rendered.text).toContain('Nothing was switched off or deleted.');
+    expect(rendered.text).toContain('comes back by itself');
+  });
+
+  it('lists the brands that came back', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.affiliate.catalogue_brands_returned',
+      { count: '1', items: 'Double A' },
+    );
+    expect(rendered.subject).toBe(
+      '1 brand(s) are back: listed again and the link opens the shop',
+    );
+    expect(rendered.items).toEqual(['Double A']);
+    expect(rendered.cta?.href).toMatch(/\/brands\/tracking-liveness$/);
   });
 });

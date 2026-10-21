@@ -1,7 +1,19 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
 
-import { SUMMARY_TILE_ICONS } from "./ExecutiveSummary";
+import { formatInsightMoney } from "./DashboardInsightDetails";
+import { SUMMARY_TILE_ICONS, formatPayoutAmount } from "./ExecutiveSummary";
+
+describe("dashboard money tiles (#3106)", () => {
+  it("given amounts past 2 decimals > then the tiles cut them, never round", () => {
+    expect(formatPayoutAmount(24.958)).toBe("24.95 THB");
+    expect(formatPayoutAmount(0.999, "USD")).toBe("0.99 USD");
+    expect(formatPayoutAmount(97.87000000000012)).toBe("97.87 THB");
+    expect(formatInsightMoney(24.958)).toBe("24.95 THB");
+    expect(formatInsightMoney(0.1 + 0.2)).toBe("0.3 THB");
+    expect(formatInsightMoney(1234.999)).toBe("1,234.99 THB");
+  });
+});
 
 /**
  * The executive summary is read at a glance, so the icon column has to carry

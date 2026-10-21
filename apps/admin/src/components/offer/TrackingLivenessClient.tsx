@@ -8,6 +8,7 @@ import toast from "react-hot-toast";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
 import { AdminQueryError } from "@/components/common/AdminQueryError";
 import { AdminTableSkeleton } from "@/components/common/AdminTableSkeleton";
+import PartnerListGuardPanel from "@/components/offer/PartnerListGuardPanel";
 import TrackingHopBadge from "@/components/offer/TrackingHopBadge";
 import { usePermissions } from "@/hooks/usePermissions";
 import {
@@ -21,6 +22,7 @@ import {
   postTrackingLivenessRelinkScan,
   postTrackingLivenessUnhide,
 } from "@/lib/api/adminModulesApi";
+import { catalogueHiddenReasonText } from "@/lib/catalogueHiddenReason";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import type {
   InvolveTrackingHopClass,
@@ -254,6 +256,10 @@ export default function TrackingLivenessClient() {
         </div>
       ) : null}
 
+      {/* #3112: a partner list the short-list guard refused, and the super
+          admin "accept this list" action. Renders nothing while none is. */}
+      <PartnerListGuardPanel />
+
       <div className="flex flex-wrap gap-2 text-xs">
         {[
           ["Paused", summary?.paused_interstitial ?? 0],
@@ -348,6 +354,11 @@ export default function TrackingLivenessClient() {
                   <td className="px-4 py-3">
                     {row.partner_availability}
                     {row.skip_auto_hide ? " (skip auto-hide)" : ""}
+                    {catalogueHiddenReasonText(row) ? (
+                      <div className="text-head-sm-desc mt-1 text-gray-600 dark:text-gray-400">
+                        {catalogueHiddenReasonText(row)}
+                      </div>
+                    ) : null}
                   </td>
                   <td className="px-4 py-3">{formatUtc(row.hop_probed_at)}</td>
                   <td className="px-4 py-3">{row.applied_by_label || "—"}</td>

@@ -128,7 +128,10 @@ export class ReferralVisit {
    * Every visitor row carries one: the writer always sets it, so no stranger's
    * record can survive by the field simply never being written. It is REMOVED
    * exactly once, at conversion, because the self-destruct exists to clear away
-   * strangers and a member has stopped being one.
+   * strangers and a member has stopped being one. No later beacon writes it
+   * back, even when the same device opens the same invite again
+   * (`referral-visit.ts`), so a converted row is kept until the account is
+   * deleted.
    */
   @Prop({ type: Date })
   expires_at?: Date;

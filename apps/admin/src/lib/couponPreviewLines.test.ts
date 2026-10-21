@@ -44,6 +44,19 @@ describe("buildCouponPreviewLines > headline", () => {
     );
   });
 
+  it("given a discount past 2 decimals > then it is cut, never rounded (#3106)", () => {
+    expect(lines({ discount: 24.958, discount_type: "percent" }).headline).toBe(
+      "24.95% off",
+    );
+    expect(
+      lines({
+        discount: 0.1 + 0.2,
+        discount_type: "cash",
+        discount_currency: "THB",
+      }).headline,
+    ).toBe("THB 0.30 off");
+  });
+
   it("given no discount type picked yet > then there is no headline", () => {
     expect(lines({ discount: 8 }).headline).toBeNull();
   });

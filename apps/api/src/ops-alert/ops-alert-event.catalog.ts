@@ -43,6 +43,10 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.scheduler.heartbeat_healthy',
   'ops.account.erasure_incomplete',
   'ops.daily.report',
+  'ops.affiliate.programme_rules_changed',
+  'ops.affiliate.catalogue_short_list',
+  'ops.affiliate.catalogue_brands_hidden',
+  'ops.affiliate.catalogue_brands_returned',
 ] as const;
 
 export type OpsAlertEventKey = (typeof OPS_ALERT_EVENT_KEYS)[number];
@@ -171,6 +175,17 @@ export interface OpsAlertVars {
    */
   readonly threshold?: string;
   readonly week?: string;
+  /**
+   * #3130 slice D: what a programme's rules say about cashback after the
+   * change, already worded (`Prohibited`, `Allowed`, `Not clear from the
+   * text`). Programme data only, never a member.
+   */
+  readonly cashbackRule?: string;
+  /**
+   * #3112 S1: how many programmes the partner's last good catalogue list had,
+   * the baseline the short-list guard compares a new list against.
+   */
+  readonly lastGoodCount?: string;
 }
 
 /** #2878: printed in place of a count whose section could not be read. */
@@ -1229,6 +1244,150 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     ],
   },
   'ops.daily.report': dailyOpsReport,
+  /**
+   * #3130 slice D. Raised once per programme per change (the occurrence is the
+   * programme's record sequence) when the partner's terms text changes, or
+   * when an admin records rules that differ from the programme's last record.
+   * OPT-IN via `PROGRAMME_RULES_ALERT_ENABLED=1`. Programme data only.
+   */
+  'ops.affiliate.programme_rules_changed': {
+    key: 'ops.affiliate.programme_rules_changed',
+    label: 'Partner programme rules changed (ops)',
+    tag: 'Catalog',
+    subject: (vars) => {
+      const shop = vars.shop?.trim() || vars.offerId?.trim() || 'a programme';
+      return vars.reason?.trim() === 'rules_record_changed'
+        ? `Promotion rules updated for ${shop}`
+        : `Partner terms changed for ${shop}`;
+    },
+    lines: (vars) =>
+      vars.reason?.trim() === 'rules_record_changed'
+        ? [
+            "An admin recorded new promotion rules for this programme. They differ from the programme's last record.",
+          ]
+        : [
+            "The partner's terms text for this programme changed since we last saw it. The promotion methods it allows may have changed.",
+          ],
+    rows: (vars) => [
+      ...optionalRow('Programme', vars.shop, 1),
+      ...optionalRow('Partner', vars.partner, 1),
+      ...optionalRow('Partner offer id', vars.offerId, 1),
+      ...optionalRow('Cashback', vars.cashbackRule, 2),
+      ...optionalRow('Changed at', bangkokDateTime(vars.occurredAt), 2),
+      ...optionalRow('Record', vars.reference, 2),
+    ],
+    items: (vars) =>
+      (vars.items ?? '')
+        .split('|')
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0),
+    itemsLabel: 'Methods:',
+    closingLines: (vars) =>
+      vars.reason?.trim() === 'rules_record_changed'
+        ? [
+            'Nothing was switched off by this. A programme whose rules prohibit cashback cannot be put live again until its rules allow it.',
+          ]
+        : [
+            "Check the partner's programme page and record the rules again in admin.",
+            'Nothing was switched off by this. If the new terms prohibit cashback, the programme cannot be put live again until its rules are recorded.',
+          ],
+    cta: () => ({
+      label: 'Open programme rules',
+      href: adminUrl('/brands/programme-rules'),
+    }),
+  },
+  // #3112 S1: the short-list guard refused to hide anything this run.
+  'ops.affiliate.catalogue_short_list': {
+    key: 'ops.affiliate.catalogue_short_list',
+    label: 'Partner list looked short, nothing was hidden (ops)',
+    tag: 'Catalog',
+    subject: (vars) => {
+      const partner = vars.partner?.trim() || 'A partner';
+      return `${partner} sent a short brand list, so no brand was hidden`;
+    },
+    lines: (vars) => {
+      switch (vars.reason?.trim()) {
+        case 'feed_incomplete':
+          return [
+            'The brand list stopped before its last page, so it is incomplete. A brand missing from it may still be live with the partner.',
+          ];
+        case 'baseline_unavailable':
+          return [
+            'The size of the last good list could not be read, so this list could not be checked. Nothing was hidden.',
+          ];
+        default:
+          return [
+            "This list is under 80% of the partner's last good list, which looks like an outage rather than brands leaving. Hiding every brand missing from it would hide brands that are still live.",
+          ];
+      }
+    },
+    rows: (vars) => [
+      ...optionalRow('Partner', vars.partner, 1),
+      ...optionalRow('Brands in this list', vars.count, 1),
+      ...optionalRow('Brands in the last good list', vars.lastGoodCount, 1),
+      ...optionalRow('Smallest list that may hide brands', vars.threshold, 1),
+      ...optionalRow('Run ref', vars.reference, 2),
+    ],
+    closingLines: (vars) => [
+      'Rates and new brands from this list were still saved. Brands that were live stay live.',
+      // #3112 "accept this list": a real drop keeps every list short, so the
+      // guard refuses until a super admin accepts the list in admin.
+      vars.reason?.trim() === 'short_list'
+        ? "Check the partner's dashboard. If the brands really did leave, every list stays this short and nothing is hidden until a super admin accepts this list on Tracking health (Partner lists, Accept this list). The next sync then hides the brands that left."
+        : "Check the partner's dashboard. The next complete list hides any brand that really left.",
+    ],
+    cta: () => ({
+      label: 'Open tracking health',
+      href: adminUrl('/brands/tracking-liveness'),
+    }),
+  },
+  // #3112 S2: "alert email when a brand hides or returns" (owner decision A5).
+  'ops.affiliate.catalogue_brands_hidden': {
+    key: 'ops.affiliate.catalogue_brands_hidden',
+    label: 'Brands hidden because the partner stopped listing them (ops)',
+    tag: 'Catalog',
+    subject: (vars) => {
+      const count = vars.count?.trim();
+      const partner = vars.partner?.trim() || 'the partner';
+      return count
+        ? `${count} brand(s) hidden: no longer listed by ${partner}`
+        : `Brands hidden: no longer listed by ${partner}`;
+    },
+    lines: () => [
+      "These brands are no longer in the partner's brand list, so they are hidden from members. Nothing was switched off or deleted.",
+    ],
+    items: (vars) => bulletItems(vars.items),
+    itemsLabel: 'Brands:',
+    footerRows: (vars) => [...optionalRow('Batch ref', vars.reference)],
+    closingLines: () => [
+      'A brand comes back by itself when the partner lists it again and its link opens the shop.',
+    ],
+    cta: () => ({
+      label: 'Open tracking health',
+      href: adminUrl('/brands/tracking-liveness'),
+    }),
+  },
+  'ops.affiliate.catalogue_brands_returned': {
+    key: 'ops.affiliate.catalogue_brands_returned',
+    label: 'Hidden brands brought back (ops)',
+    tag: 'Catalog',
+    subject: (vars) => {
+      const count = vars.count?.trim();
+      return count
+        ? `${count} brand(s) are back: listed again and the link opens the shop`
+        : 'Brands are back: listed again and the link opens the shop';
+    },
+    lines: () => [
+      'These brands were hidden because the partner dropped or paused them. The partner lists them again and their link opens the shop, so members can see them again.',
+    ],
+    items: (vars) => bulletItems(vars.items),
+    itemsLabel: 'Brands:',
+    footerRows: (vars) => [...optionalRow('Batch ref', vars.reference)],
+    cta: () => ({
+      label: 'Open tracking health',
+      href: adminUrl('/brands/tracking-liveness'),
+    }),
+  },
 };
 
 export const OPS_ALERT_EVENT_CATALOG: Readonly<

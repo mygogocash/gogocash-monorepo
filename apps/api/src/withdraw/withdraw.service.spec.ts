@@ -2152,6 +2152,17 @@ describe('WithdrawService', () => {
   // backs both the customer withdraw screen and the admin per-user ledger, so a
   // single mixed-case row was enough to break them.
   describe('CUSD reporting currency normalisation', () => {
+    // These tests prove the peg is resolved locally; the USD -> THB step that
+    // follows must not depend on the live FX provider, or a provider outage
+    // fails CI on every PR. A fixed rate keeps them offline and deterministic.
+    beforeEach(() => {
+      resetFxRatesCacheForTests();
+      jest.spyOn(global, 'fetch' as never).mockResolvedValue({
+        ok: true,
+        json: async () => ({ rates: { THB: 36.5, USD: 1 } }),
+      } as never);
+    });
+
     it('listCheckWithdrawNew > given a cUSD withdrawal row > then the summary still resolves instead of 503ing', async () => {
       mocks.userModel.findOne.mockResolvedValue({
         _id: new Types.ObjectId(VALID_USER_ID),
@@ -8104,6 +8115,16 @@ describe('WithdrawService', () => {
   // withdrawn" and "pending withdrawal" tiles must treat it like a rejection:
   // in neither total.
   describe('listCheckWithdrawNew returned transfers (#3113)', () => {
+    // The summary converts each currency to USD; keep that offline with a
+    // fixed rate so a live FX provider outage cannot fail this test.
+    beforeEach(() => {
+      resetFxRatesCacheForTests();
+      jest.spyOn(global, 'fetch' as never).mockResolvedValue({
+        ok: true,
+        json: async () => ({ rates: { USD: 0.0274, THB: 36.5 } }),
+      } as never);
+    });
+
     it('listCheckWithdrawNew > given a returned THB transfer > then it is in neither the withdrawn nor the pending total', async () => {
       const userId = new Types.ObjectId(VALID_USER_ID);
       mocks.userModel.findOne.mockResolvedValue({
@@ -8996,6 +9017,88 @@ describe('WithdrawService notification dispatch', () => {
           'ops-alert-idem-6',
         ),
       ).resolves.toMatchObject({ success: true });
+    });
+  });
+
+  /*
+   * #3106: amounts printed in alerts and error text are cut to 2 decimals,
+   * never rounded. Only the text changes: the balance gate itself still
+   * compares exactly as before.
+   */
+  describe('display amounts are cut, never rounded (#3106)', () => {
+    const messageOf = (error: unknown) =>
+      (error as { getResponse: () => unknown }).getResponse();
+
+    it('alertOpsWithdrawRequested / alertOpsWithdrawPaid > given amounts past 2 decimals > then the alert prints them cut', () => {
+      const service = mocks.service as unknown as {
+        alertOpsWithdrawRequested: (input: Record<string, unknown>) => void;
+        alertOpsWithdrawPaid: (input: Record<string, unknown>) => void;
+      };
+      const base = {
+        userId: VALID_USER_ID,
+        withdrawMethod: 'bank_transfer',
+        currency: 'THB',
+        withdrawalId: 'wd-cut',
+      };
+
+      service.alertOpsWithdrawRequested({ ...base, amount: 24.958 });
+      service.alertOpsWithdrawPaid({ ...base, amount: 0.1 + 0.2 });
+      service.alertOpsWithdrawPaid({ ...base, amount: 97.87000000000012 });
+
+      const amounts = (
+        mocks.opsAlerts.dispatch.mock.calls as [{ vars: { amount: string } }][]
+      ).map(([alert]) => alert.vars.amount);
+      expect(amounts).toEqual(['24.95', '0.30', '97.87']);
+    });
+
+    it('assertWithinBalance (create / bank transfer) > given a request above a balance past 2 decimals > then the error prints the balance cut', async () => {
+      jest.spyOn(mocks.service, 'checkWithdraw').mockResolvedValue({
+        netAmount: 10.559,
+        netAmountTHB: 24.958,
+      } as never);
+      const gate = mocks.service as unknown as {
+        assertWithinBalance: (
+          userId: string,
+          amount: number,
+          currency: string,
+        ) => Promise<unknown>;
+      };
+
+      const thb: unknown = await gate
+        .assertWithinBalance(VALID_USER_ID, 200, 'THB')
+        .catch((caught: unknown) => caught);
+      const usd: unknown = await gate
+        .assertWithinBalance(VALID_USER_ID, 200, 'USD')
+        .catch((caught: unknown) => caught);
+
+      expect(messageOf(thb)).toEqual({
+        message: 'Requested amount exceeds available balance (24.95 THB)',
+      });
+      expect(messageOf(usd)).toEqual({
+        message: 'Requested amount exceeds available balance (10.55 USD)',
+      });
+    });
+
+    it('createManualWithdrawRequest > given a request above a USD balance past 2 decimals > then the error prints the balance cut', async () => {
+      mocks.userModel.findOne.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+        email: 'member@gogocash.co',
+      });
+      jest
+        .spyOn(mocks.service, 'checkWithdraw')
+        .mockResolvedValue({ netAmount: 10.559 } as never);
+
+      const error: unknown = await mocks.service
+        .createManualWithdrawRequest(
+          { address: VALID_ADDRESS, amount: 50, currency: 'USDT' } as never,
+          VALID_USER_ID,
+          'manual-idem-cut-text',
+        )
+        .catch((caught: unknown) => caught);
+
+      expect(messageOf(error)).toEqual({
+        message: 'Requested amount exceeds available balance (10.55 USD)',
+      });
     });
   });
 

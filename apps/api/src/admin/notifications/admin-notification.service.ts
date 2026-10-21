@@ -18,6 +18,7 @@ import { Offer } from 'src/offer/schemas/offer.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
+import { cutMoney2 } from 'src/withdraw/cut-money';
 import {
   formatAdminNotificationKey,
   parseAdminNotificationKey,
@@ -500,8 +501,9 @@ export class AdminNotificationService implements OnModuleInit {
     const entityId = String(row._id);
     const amount = Number(row.amount_net ?? Number.NaN);
     const currency = (row.currency ?? '').trim();
+    // #3106: cut to 2 decimals before formatting, never rounded.
     const formattedAmount = Number.isFinite(amount)
-      ? `${amount.toLocaleString('en-US', { maximumFractionDigits: 2 })}${currency ? ` ${currency}` : ''}`
+      ? `${cutMoney2(amount).toLocaleString('en-US', { maximumFractionDigits: 2 })}${currency ? ` ${currency}` : ''}`
       : 'Amount unavailable';
 
     return {

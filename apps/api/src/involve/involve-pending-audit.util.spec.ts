@@ -6,6 +6,7 @@ import {
   getCohortEndUtc,
   CohortAuditStats,
 } from './involve-pending-audit.util';
+import { sumAccumulator } from '../test-support/payout-new-evaluator';
 
 describe('involve-pending-audit.util', () => {
   describe('getCohortEndUtc', () => {
@@ -119,6 +120,55 @@ describe('involve-pending-audit.util', () => {
         (stage: any) => stage?.$match && 'cohort' in stage.$match,
       );
       expect(cohortMatch).toBeDefined();
+    });
+  });
+
+  describe('pending payout money is cut, never rounded (#3106)', () => {
+    const stats = (
+      cohort: string,
+      pendingPayoutThb: number,
+    ): CohortAuditStats => ({
+      cohort,
+      totalCount: 10,
+      pendingCount: 5,
+      approvedCount: 5,
+      paidCount: 0,
+      rejectedCount: 0,
+      quarantinedCount: 0,
+      pendingPayoutThb,
+      newestUpdatedAt: new Date('2026-09-01T00:00:00.000Z'),
+    });
+
+    it('given cohort payouts past 2 decimals > then the row and the total are cut lines', () => {
+      const report = compileAuditSummary(
+        [stats('2026-05', 24.958), stats('2026-06', 0.999)],
+        new Date('2026-09-03T12:00:00.000Z'),
+      );
+
+      // 24.95 + 0.99, never a rounding of 25.957.
+      expect(report.totalLockedPayoutThb).toBe(25.94);
+      const formatted = formatCohortAuditReport(report);
+      expect(formatted).toContain('24.95');
+      expect(formatted).not.toContain('24.96');
+      expect(formatted).toContain('Total Locked Pending Payout:   25.94 THB');
+    });
+
+    it('given pending rows past 2 decimals > then the pipeline adds each payout cut', () => {
+      const group = buildCohortAggregationPipeline().find(
+        (stage) => '$group' in (stage as Record<string, unknown>),
+      ) as { $group: Record<string, unknown> };
+      const rows = [
+        { conversion_status: 'pending', payout: 24.958 },
+        { conversion_status: 'pending', payout: 0.999 },
+        { conversion_status: 'approved', payout: 5 },
+        // A payout that is not a number adds nothing, as $sum skips it.
+        { conversion_status: 'pending', payout: 'n/a' },
+      ];
+
+      expect(sumAccumulator(group.$group.pendingPayoutThb, rows)).toBeCloseTo(
+        25.94,
+        9,
+      );
     });
   });
 

@@ -95,6 +95,7 @@ import { AdminScopeModule } from './scope/admin-scope.module';
 import { AdminRoleModule } from './roles/admin-role.module';
 import { AdminNotificationModule } from './notifications/admin-notification.module';
 import { BrandGroupingModule } from './brand-grouping/brand-grouping.module';
+import { PartnerListsModule } from './partner-lists/partner-lists.module';
 import { CountriesModule } from 'src/countries/countries.module';
 import { TrackingLivenessController } from './tracking-liveness/tracking-liveness.controller';
 import { BrandPagesController } from './brand-pages/brand-pages.controller';
@@ -284,6 +285,7 @@ import { AnalyticsModule } from 'src/analytics/analytics.module';
 import { CategoryIntegrityModule } from 'src/policy/category-integrity.module';
 import { NotificationModule } from 'src/notification/notification.module';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
+import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module';
 
 @Module({
   imports: [
@@ -311,6 +313,8 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
     // (index 16, NotificationService), which took the staging api down.
     NotificationModule,
     OpsAlertModule,
+    // #3130 slice D: the go-live gate reads programme rules records.
+    ProgrammeRulesModule,
     // Exactly that failure mode again (#1953): WithdrawService now reads the
     // per-market launch and brake state from `market_availability`, so the
     // module exporting MarketAvailabilityService has to be resolvable wherever
@@ -423,6 +427,9 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
     AdminNotificationModule,
     // Group links into a brand with preview and undo (#2875): /admin/brand-grouping/*.
     BrandGroupingModule,
+    // #3112 accept this list: the short-list guard's state and the super
+    // admin accept of a refused partner list, /admin/partner-lists/*.
+    PartnerListsModule,
   ],
   controllers: [
     AdminController,

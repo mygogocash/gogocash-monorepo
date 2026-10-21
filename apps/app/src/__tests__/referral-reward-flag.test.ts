@@ -88,7 +88,9 @@ describe("the ฿20 claims are gone, so the flag no longer gates them", () => {
   });
 
   it("shows the Step-by-Step section unconditionally now", () => {
-    expect(screen).toContain("<ReferralStepsSection />");
+    // #3101 gates only the section's cash step on the admin bonus switch; the
+    // section itself always renders.
+    expect(screen).toContain("<ReferralStepsSection cashBonus={cashBonus} />");
   });
 
   it("leaves the invite mechanics alone, exactly as before", () => {

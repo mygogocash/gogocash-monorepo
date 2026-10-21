@@ -30,8 +30,8 @@ export type GoLinkResultV2Input = {
   readonly match: GoLinkResolutionState;
   readonly productPreview: GoLinkProductPreview;
   readonly apiUrl: string;
-  /** The screen's rate formatter; its output is shown verbatim. */
-  readonly formatCashbackLabel: (offer: GoLinkOfferLike) => string;
+  /** The screen's rate formatter; its output is shown verbatim, null shows no figure. */
+  readonly formatCashbackLabel: (offer: GoLinkOfferLike) => string | null;
 };
 
 /**
@@ -63,8 +63,11 @@ export type GoLinkResultV2 =
       readonly merchantLogoUri: string | undefined;
       readonly merchantName: string;
       readonly productPriceLabel: string | null;
-      /** The screen formatter's output for the matched offer, untouched. */
-      readonly cashbackLabel: string;
+      /**
+       * The screen formatter's output for the matched offer, untouched. Null
+       * when the offer has no member rate (#3129): the card shows no figure.
+       */
+      readonly cashbackLabel: string | null;
     }
   | { readonly kind: "demo"; readonly sourceHost: string }
   /** Live and "matched" with no offer: legacy shows only its close button. */

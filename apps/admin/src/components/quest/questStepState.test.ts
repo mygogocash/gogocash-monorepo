@@ -71,6 +71,12 @@ describe("questStepStates > rewards", () => {
     expect(step.label).toContain("5");
   });
 
+  it("given a pool with satang > then the whole-baht pool is cut, never rounded up (#3106)", () => {
+    const step = stateFor("rewards", { ...complete, rewardTotalTHB: 2999.99 });
+    expect(step.label).toContain("฿2,999");
+    expect(step.label).not.toContain("3,000");
+  });
+
   it("given no tiers at all > then it says how many are needed", () => {
     const step = stateFor("rewards", {
       ...complete,

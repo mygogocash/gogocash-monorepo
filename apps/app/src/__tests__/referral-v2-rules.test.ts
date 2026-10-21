@@ -191,6 +191,10 @@ describe("the referral FAQ under the approved rules (#2586)", () => {
     items.find((item) => item.question === REFERRAL_V2_WHEN_PAID_QUESTION)
       ?.answer;
 
+  // Both answers describe the cash bonus, so they show only while it is
+  // promised (#3101); referral-bonus-switch.test.ts covers the off state.
+  const on = { cashBonus: true } as const;
+
   // The rules as the screens derive them: quest rows -> the card's own gate.
   const rulesFrom = (task: Record<string, unknown>) =>
     liveReferralRules(mapBackendQuestTasks(payload(task), [], "en"));
@@ -202,7 +206,7 @@ describe("the referral FAQ under the approved rules (#2586)", () => {
   it("given the server sends v2 > the join half waits for a verified phone", () => {
     const rules = rulesFrom({ referral_rules: "v2" });
     expect(rules).toBe("v2");
-    expect(whenPaid(referralFaqItems({ referralRules: rules }))).toBe(
+    expect(whenPaid(referralFaqItems({ ...on, referralRules: rules }))).toBe(
       V2_ANSWER,
     );
   });
@@ -213,13 +217,13 @@ describe("the referral FAQ under the approved rules (#2586)", () => {
   ])("given the rules are %s > keeps the v1 answer", (_label, fields) => {
     const rules = rulesFrom(fields);
     expect(rules).toBeNull();
-    expect(whenPaid(referralFaqItems({ referralRules: rules }))).toBe(
+    expect(whenPaid(referralFaqItems({ ...on, referralRules: rules }))).toBe(
       V1_ANSWER,
     );
   });
 
-  it("given no argument > keeps the v1 answer", () => {
-    expect(whenPaid(referralFaqItems())).toBe(V1_ANSWER);
+  it("given no rules > keeps the v1 answer", () => {
+    expect(whenPaid(referralFaqItems(on))).toBe(V1_ANSWER);
   });
 
   it("given a zero-point referral task > no card, so no v2 answer either", () => {
@@ -229,8 +233,8 @@ describe("the referral FAQ under the approved rules (#2586)", () => {
   });
 
   it("changes only the payout answer; questions and order stay put", () => {
-    const v1 = referralFaqItems();
-    const v2 = referralFaqItems({ referralRules: "v2" });
+    const v1 = referralFaqItems(on);
+    const v2 = referralFaqItems({ ...on, referralRules: "v2" });
     expect(v2.map((i) => i.question)).toEqual(v1.map((i) => i.question));
     const changed = v2.filter((item, i) => item.answer !== v1[i].answer);
     expect(changed.map((i) => i.question)).toEqual([
@@ -240,7 +244,7 @@ describe("the referral FAQ under the approved rules (#2586)", () => {
 
   it("carries the same gate through the FAQs page groups", () => {
     const referral = (rules?: "v2" | null) =>
-      customerFaqGroups({ referralRules: rules }).find(
+      customerFaqGroups({ ...on, referralRules: rules }).find(
         (g) => g.id === "referral",
       )?.items ?? [];
     expect(whenPaid(referral("v2"))).toBe(V2_ANSWER);

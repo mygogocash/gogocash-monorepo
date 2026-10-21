@@ -1,0 +1,393 @@
+import { Types } from 'mongoose';
+
+import { BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD } from './brand-mint-circuit';
+import { InvolveService } from './involve.service';
+
+/**
+ * #3112 S1: the Involve catalogue sync's missing-from-feed sweep, behind the
+ * short-list guard, with the saved reason, the audit trail and the emails.
+ *
+ * Owner decision (2 Oct 2026): "Short-list guard: refuse to hide anything when
+ * the list is under ~80% of the last good run; alert instead." and "Save why a
+ * brand was hidden".
+ */
+
+type Row = Record<string, unknown>;
+
+function feedPage(rows: Row[], nextPage: number | null = null) {
+  return { data: { data: rows, nextPage } };
+}
+
+function setup(input: {
+  baseline?: number | null;
+  transitions?: Row[];
+  feed?: Row[];
+  nextPage?: number | null;
+}) {
+  const transitions = input.transitions ?? [];
+  const offerModel = {
+    // Catalogue query and pause-check query use `.select().lean()`; the
+    // sweep's "not hidden yet" lookup passes a projection string.
+    find: jest.fn((_filter: unknown, projection?: unknown) => {
+      const rows = typeof projection === 'string' ? transitions : [];
+      const query = {
+        select: jest.fn(() => query),
+        lean: jest.fn().mockResolvedValue(rows),
+      };
+      return query;
+    }),
+    updateOne: jest.fn().mockResolvedValue({}),
+    updateMany: jest.fn().mockResolvedValue({}),
+  };
+  const feedBaselines = {
+    findOne: jest.fn(() => ({
+      lean: () => ({
+        exec: () =>
+          Promise.resolve(
+            input.baseline == null
+              ? null
+              : { _id: 'involve', last_good_count: input.baseline },
+          ),
+      }),
+    })),
+    updateOne: jest.fn(() => ({ exec: () => Promise.resolve({}) })),
+  };
+  const adminActivity = { append: jest.fn().mockResolvedValue(undefined) };
+  const opsAlerts = {
+    dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
+  };
+  const categoryIntegrity = {
+    withNormalWrite: jest.fn(({ legacy }: { legacy: () => unknown }) =>
+      legacy(),
+    ),
+    withIntegrityMutation: jest.fn(),
+  };
+  const service = new InvolveService(
+    { get: jest.fn(), set: jest.fn() } as never,
+    offerModel as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    categoryIntegrity as never,
+    opsAlerts as never,
+    undefined,
+    adminActivity as never,
+    feedBaselines as never,
+  );
+  jest.spyOn(service, 'getOfferAll').mockResolvedValue(
+    feedPage(
+      input.feed ?? [
+        { offer_id: 1, merchant_id: 11, offer_name: 'A', max_cap: 500 },
+        { offer_id: 2, merchant_id: 22, offer_name: 'B' },
+      ],
+      input.nextPage ?? null,
+    ) as never,
+  );
+  return { service, offerModel, feedBaselines, adminActivity, opsAlerts };
+}
+
+/** The availability writes the sweep made (not the per-row upserts). */
+function hideWrites(offerModel: { updateMany: jest.Mock }) {
+  return offerModel.updateMany.mock.calls.filter(
+    (call: unknown[]) =>
+      (call[1] as { $set?: { partner_availability?: string } })?.$set
+        ?.partner_availability === 'unavailable',
+  );
+}
+
+describe('InvolveService.findAll: #3112 S1 short-list guard', () => {
+  const OLD = { ...process.env };
+  beforeEach(() => {
+    process.env.TRACKING_LIVENESS_PROBES_ENABLED = 'false';
+  });
+  afterEach(() => {
+    process.env = { ...OLD };
+    jest.clearAllMocks();
+  });
+
+  it('hides nothing and alerts when the list is under 80% of the last good run', async () => {
+    const { service, offerModel, feedBaselines, opsAlerts } = setup({
+      baseline: 100,
+    });
+
+    await service.findAll();
+
+    expect(hideWrites(offerModel)).toHaveLength(0);
+    expect(opsAlerts.dispatch).toHaveBeenCalledTimes(1);
+    expect(opsAlerts.dispatch.mock.calls[0][0]).toEqual(
+      expect.objectContaining({
+        event: 'ops.affiliate.catalogue_short_list',
+        vars: expect.objectContaining({
+          partner: 'Involve',
+          reason: 'short_list',
+          count: '2',
+          lastGoodCount: '100',
+          threshold: '80',
+        }),
+      }),
+    );
+    // Recorded beside the baseline, never as the new one.
+    const [, update] = feedBaselines.updateOne.mock.calls[0] as unknown as [
+      unknown,
+      { $set: Record<string, unknown> },
+    ];
+    expect(update.$set).toEqual(
+      expect.objectContaining({
+        last_refused_count: 2,
+        last_refused_why: 'short_list',
+      }),
+    );
+    expect(update.$set).not.toHaveProperty('last_good_count');
+  });
+
+  it('still saves the rates and new programmes from a refused list', async () => {
+    const { service, offerModel } = setup({ baseline: 100 });
+
+    await service.findAll();
+
+    const upserts = offerModel.updateOne.mock.calls.filter(
+      (call: unknown[]) =>
+        (call[2] as { upsert?: boolean } | undefined)?.upsert === true,
+    );
+    expect(upserts).toHaveLength(2);
+  });
+
+  it('hides nothing from a list that stopped at the page budget', async () => {
+    const { service, offerModel, opsAlerts } = setup({
+      baseline: null,
+      nextPage: 2,
+    });
+
+    await service.findAll();
+
+    expect(hideWrites(offerModel)).toHaveLength(0);
+    expect(opsAlerts.dispatch.mock.calls[0][0]).toEqual(
+      expect.objectContaining({
+        event: 'ops.affiliate.catalogue_short_list',
+        vars: expect.objectContaining({ reason: 'feed_incomplete' }),
+      }),
+    );
+  });
+
+  it('hides nothing when the baseline store is missing', async () => {
+    const { service, offerModel } = setup({ baseline: 100 });
+    // A hand-built service without the store: the guard fails closed.
+    (service as unknown as { feedBaselines?: unknown }).feedBaselines =
+      undefined;
+
+    await service.findAll();
+
+    expect(hideWrites(offerModel)).toHaveLength(0);
+  });
+
+  it('hides programmes missing from a good list, saving why, and makes it the baseline', async () => {
+    const hiddenId = new Types.ObjectId();
+    const { service, offerModel, feedBaselines, adminActivity, opsAlerts } =
+      setup({
+        baseline: 2,
+        transitions: [
+          {
+            _id: hiddenId,
+            offer_id: 3,
+            offer_name: 'Dropped Shop',
+            source: 'involve',
+            status: 'approved',
+          },
+        ],
+      });
+
+    await service.findAll();
+
+    const writes = hideWrites(offerModel);
+    expect(writes).toHaveLength(2);
+    expect(writes[0][0]).toEqual({
+      _id: { $in: [hiddenId] },
+      partner_availability: { $ne: 'unavailable' },
+    });
+    expect(writes[0][1].$set).toEqual(
+      expect.objectContaining({
+        partner_availability: 'unavailable',
+        partner_hidden_reason: 'partner_dropped',
+        partner_hidden_at: expect.any(Date),
+        partner_hidden_by_type: 'system',
+        partner_hidden_by_id: 'catalogue-sync:involve',
+      }),
+    );
+    // The pre-#3112 sweep is unchanged for every row it matches.
+    expect(writes[1][0]).toEqual({
+      source: { $in: ['involve', null] },
+      offer_id: { $nin: [1, 2] },
+      $nor: [{ provider_offer_id: { $in: [1, 2] } }],
+      tracking_liveness_skip_auto_hide: { $ne: true },
+    });
+    expect(writes[1][1].$set).not.toHaveProperty('partner_hidden_reason');
+
+    expect(feedBaselines.updateOne).toHaveBeenCalledWith(
+      { _id: 'involve' },
+      { $set: { last_good_count: 2, last_good_at: expect.any(Date) } },
+      { upsert: true },
+    );
+    expect(adminActivity.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actor_type: 'system',
+        action: 'catalogue.brand_hidden',
+        entity_id: String(hiddenId),
+        metadata: expect.objectContaining({
+          reason: 'partner_dropped',
+          was_live: true,
+        }),
+      }),
+    );
+    // The hidden email is behind CATALOGUE_VISIBILITY_EMAILS_ENABLED (off).
+    expect(opsAlerts.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('emails the live brands it hid when the email switch is on', async () => {
+    process.env.CATALOGUE_VISIBILITY_EMAILS_ENABLED = '1';
+    const hiddenId = new Types.ObjectId();
+    const { service, opsAlerts } = setup({
+      baseline: null,
+      transitions: [
+        { _id: hiddenId, offer_id: 3, offer_name: 'Dropped Shop' },
+        { _id: new Types.ObjectId(), offer_id: 4, disabled: true },
+      ],
+    });
+
+    await service.findAll();
+
+    expect(opsAlerts.dispatch).toHaveBeenCalledTimes(1);
+    expect(opsAlerts.dispatch.mock.calls[0][0]).toEqual(
+      expect.objectContaining({
+        event: 'ops.affiliate.catalogue_brands_hidden',
+        batchSize: 1,
+        vars: expect.objectContaining({
+          count: '1',
+          items: 'Dropped Shop',
+          partner: 'Involve',
+        }),
+      }),
+    );
+  });
+
+  it('never records an empty list as a good run', async () => {
+    const { service, offerModel, feedBaselines, opsAlerts } = setup({
+      baseline: null,
+      feed: [],
+    });
+
+    await service.findAll();
+
+    expect(offerModel.updateMany).not.toHaveBeenCalled();
+    expect(feedBaselines.updateOne).not.toHaveBeenCalled();
+    expect(opsAlerts.dispatch).not.toHaveBeenCalled();
+  });
+});
+
+describe('InvolveService.findAll: #3112 S3 keepPayoutCap', () => {
+  const OLD = { ...process.env };
+  beforeEach(() => {
+    process.env.TRACKING_LIVENESS_PROBES_ENABLED = 'false';
+  });
+  afterEach(() => {
+    process.env = { ...OLD };
+    jest.clearAllMocks();
+  });
+
+  function upsertFor(offerModel: { updateOne: jest.Mock }, offerId: number) {
+    return offerModel.updateOne.mock.calls.find(
+      (call: unknown[]) =>
+        (call[0] as { offer_id?: number }).offer_id === offerId,
+    )?.[1] as { $set: Row; $setOnInsert: Row };
+  }
+
+  it('keeps a stored programme max_cap on the daily run and seeds it on insert', async () => {
+    const { service, offerModel } = setup({ baseline: null });
+
+    await service.findAll({ keepPayoutCap: true });
+
+    const update = upsertFor(offerModel, 1);
+    expect(update.$set).not.toHaveProperty('max_cap');
+    expect(update.$setOnInsert).toHaveProperty('max_cap', 500);
+  });
+
+  it('refreshes max_cap on the monthly sync as before', async () => {
+    const { service, offerModel } = setup({ baseline: null });
+
+    await service.findAll();
+
+    const update = upsertFor(offerModel, 1);
+    expect(update.$set).toHaveProperty('max_cap', 500);
+  });
+});
+
+describe('InvolveService mint circuit hide: #3112 S1 saved reason', () => {
+  afterEach(() => jest.clearAllMocks());
+
+  function circuitSetup(firstHideMatched: number) {
+    const { service, offerModel, adminActivity } = setup({});
+    (offerModel as Record<string, unknown>).findOneAndUpdate = jest.fn(() => ({
+      lean: () =>
+        Promise.resolve({
+          consecutive_mint_failures: BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD,
+        }),
+    }));
+    offerModel.updateOne.mockResolvedValueOnce({
+      matchedCount: firstHideMatched,
+    });
+    const record = (
+      service as unknown as {
+        recordBrandMintCircuitFailure(id: Types.ObjectId): Promise<void>;
+      }
+    ).recordBrandMintCircuitFailure.bind(service);
+    return { record, offerModel, adminActivity };
+  }
+
+  it('saves why on the hide that trips the circuit, and audits it', async () => {
+    const id = new Types.ObjectId();
+    const { record, offerModel, adminActivity } = circuitSetup(1);
+
+    await record(id);
+
+    expect(offerModel.updateOne).toHaveBeenCalledTimes(1);
+    const [filter, update] = offerModel.updateOne.mock.calls[0];
+    expect(filter).toEqual({
+      _id: id,
+      tracking_liveness_skip_auto_hide: { $ne: true },
+      partner_availability: { $ne: 'unavailable' },
+    });
+    expect(update.$set).toEqual(
+      expect.objectContaining({
+        partner_availability: 'unavailable',
+        partner_hidden_reason: 'mint_failures',
+        partner_hidden_by_id: 'mint-circuit:involve',
+      }),
+    );
+    expect(adminActivity.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'catalogue.brand_hidden',
+        entity_id: String(id),
+        metadata: expect.objectContaining({ reason: 'mint_failures' }),
+      }),
+    );
+  });
+
+  it('keeps the older reason on a programme that was hidden already', async () => {
+    const id = new Types.ObjectId();
+    const { record, offerModel, adminActivity } = circuitSetup(0);
+
+    await record(id);
+
+    expect(offerModel.updateOne).toHaveBeenCalledTimes(2);
+    const [filter, update] = offerModel.updateOne.mock.calls[1];
+    expect(filter).toEqual({
+      _id: id,
+      tracking_liveness_skip_auto_hide: { $ne: true },
+    });
+    expect(update.$set.partner_availability).toBe('unavailable');
+    expect(update.$set).not.toHaveProperty('partner_hidden_reason');
+    expect(adminActivity.append).not.toHaveBeenCalled();
+  });
+});

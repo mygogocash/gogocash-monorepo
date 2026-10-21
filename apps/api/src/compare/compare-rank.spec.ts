@@ -97,6 +97,18 @@ describe('estimateCashbackMinor', () => {
     ).toBe(5_000);
   });
 
+  it('cuts the estimate to whole satang, never rounding up (#3106)', () => {
+    // ฿1,234.56 at 7.77% net, 30% fee: ฿95.925312 shows ฿95.92, not ฿95.93.
+    expect(
+      estimateCashbackMinor({
+        stickerMinor: 123_456,
+        netRatePercent: 7.77,
+        feeSystemPercent: 30,
+        maxCapMajor: null,
+      }),
+    ).toBe(9_592);
+  });
+
   it('returns 0 for a zero-commission rate', () => {
     expect(
       estimateCashbackMinor({

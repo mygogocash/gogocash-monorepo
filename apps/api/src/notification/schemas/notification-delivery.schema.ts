@@ -72,6 +72,14 @@ export class NotificationDeliveryVars {
 
   @Prop({ type: String, required: false })
   detail?: string;
+
+  /**
+   * The `referral.friend_joined` copy selector (#3101). Stored so the Activity
+   * row repeats the sentence the push, LINE message and email carried; without
+   * it the row would re-render as the version that promises nothing.
+   */
+  @Prop({ type: String, required: false })
+  inviterReward?: string;
 }
 
 export const NotificationDeliveryVarsSchema = SchemaFactory.createForClass(

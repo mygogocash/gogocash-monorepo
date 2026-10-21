@@ -16,6 +16,9 @@ export const NAME_INVITER_COPY = {
   skip: "Skip",
   successNamed: "{name} will get a bonus when you shop.",
   success: "Your friend will get a bonus when you shop.",
+  // While the referral bonus is off (#3101) the answer promises nothing: named,
+  // it repeats `found`; unnamed, it says the code was saved (existing copy).
+  successNoBonus: "Saved.",
   selfReferral: "That's your own code. Enter the code a friend sent you.",
   alreadyReferred: "Your account already has an inviter.",
   windowClosed: "The time to add an inviter has passed.",

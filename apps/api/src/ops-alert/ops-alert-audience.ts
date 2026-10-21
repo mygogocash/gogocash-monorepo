@@ -77,6 +77,12 @@ const AUDIENCE_BY_EVENT: Record<
   // #2878 — the morning queue: Admins send claims to partners, so they get it
   // with the super admins.
   'ops.daily.report': ['superadmin', 'approver'],
+  // #3130 slice D: the people who approve and switch programmes on.
+  'ops.affiliate.programme_rules_changed': ['superadmin', 'approver'],
+  // #3112: the same people as the hidden-brands (tracking hop) alert.
+  'ops.affiliate.catalogue_short_list': ['superadmin', 'approver'],
+  'ops.affiliate.catalogue_brands_hidden': ['superadmin', 'approver'],
+  'ops.affiliate.catalogue_brands_returned': ['superadmin', 'approver'],
 };
 
 export function audienceForOpsAlert(
