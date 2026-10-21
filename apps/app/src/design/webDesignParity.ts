@@ -1623,7 +1623,7 @@ export const webReferralPage = {
       {
         question: "How long does my friend have to shop?",
         answer:
-          "Quest points give your friend 90 days from signing up to make their first purchase. The cash bonus has no deadline — it pays on each of their first 10 approved purchases, whenever those happen.",
+          "Quest points give your friend {days} days from signing up to make their first purchase. The cash bonus has no deadline — it pays on each of their first {limit} approved purchases, whenever those happen.",
       },
       {
         question: "Tracking Disclaimers",

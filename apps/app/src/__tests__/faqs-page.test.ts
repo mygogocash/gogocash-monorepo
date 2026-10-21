@@ -60,7 +60,17 @@ describe("FAQs page — the catalogue behind it", () => {
     expect(groups[0]!.items).toBe(webMissingOrdersPage.faqs);
     expect(groups[2]!.items).toBe(MEMBERSHIP_FAQ_ITEMS);
     // The referral set is filtered, so it is a new array of the same objects.
+    // One exception (#2598): the friend-window answer is a template, so it is the
+    // parity item plus the live numbers. Its question and answer are still the
+    // parity object's own strings, so it cannot drift either.
     for (const item of groups[1]!.items) {
+      if (item.values) {
+        const source = webReferralPage.faq.items.find((p) => p.question === item.question);
+        expect(source).toBeDefined();
+        expect(item.answer).toBe(source!.answer);
+        expect(Object.keys(item).sort()).toEqual(["answer", "question", "values"]);
+        continue;
+      }
       expect(webReferralPage.faq.items).toContain(item);
     }
   });

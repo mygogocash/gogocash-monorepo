@@ -5,6 +5,7 @@ import { GuideButton } from "@mobile/design/guide/GuideControls";
 import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
+import type { CustomerFaqItem } from "@mobile/components/CustomerFaqAccordion";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { feedbackCopy } from "@mobile/referral/NameInviterCard";
 import { NAME_INVITER_COPY } from "@mobile/referral/nameInviterCopy";
@@ -64,7 +65,7 @@ export function InviteStepsSheet({
 }
 
 /** "คำถามที่พบบ่อย" pop-up: today's questions in one Line-edged card, the first one open. */
-export function InviteFaqSheet({ items, onClose }: { items: ReadonlyArray<{ question: string; answer: string }>; onClose(): void }) {
+export function InviteFaqSheet({ items, onClose }: { items: ReadonlyArray<CustomerFaqItem>; onClose(): void }) {
   const g = useGuide();
   const tc = useCopy();
   const [open, setOpen] = useState<number | null>(0);
@@ -96,7 +97,7 @@ export function InviteFaqSheet({ items, onClose }: { items: ReadonlyArray<{ ques
                 </Pressable>
                 {expanded ? (
                   <GText color={g.ink2} size={14} style={{ paddingLeft: 32, paddingTop: 8 }}>
-                    {tc(item.answer)}
+                    {tc(item.answer, item.values)}
                   </GText>
                 ) : null}
               </View>

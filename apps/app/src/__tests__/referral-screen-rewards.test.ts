@@ -5,7 +5,8 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { webReferralPage } from "@mobile/design/webDesignParity";
-import { referralFaqItems } from "@mobile/design/referralFaqVisibility";
+import { REFERRAL_FRIEND_WINDOW_QUESTION, referralFaqItems } from "@mobile/design/referralFaqVisibility";
+import { translateCopy } from "@mobile/i18n/messages";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (rel: string) => readFileSync(resolve(here, "..", rel), "utf8");
@@ -109,5 +110,33 @@ describe("referral screen > the FAQs answer the rules we actually run", () => {
   it("takes no required argument — nothing is flag-gated here", () => {
     // #2586's optional `referralRules` only swaps the payout answer.
     expect(referralFaqItems).toHaveLength(0);
+  });
+});
+
+/**
+ * #2598: "How long does my friend have to shop?" quotes the purchase ceiling and
+ * the window, which are admin settings. The answer is a template filled in after
+ * the catalogue lookup, so every language shows the live numbers and none shows
+ * a raw placeholder.
+ */
+describe("referral FAQ > live ceiling and window", () => {
+  const windowItem = (options?: Parameters<typeof referralFaqItems>[0]) =>
+    referralFaqItems(options).find((item) => item.question === REFERRAL_FRIEND_WINDOW_QUESTION);
+
+  it("carries the shipped 90 days and 10 purchases when nothing live is known", () => {
+    expect(windowItem()?.values).toEqual({ days: 90, limit: 10 });
+  });
+
+  it("carries the live numbers when the programme read has them", () => {
+    expect(windowItem({ friendPurchaseLimit: 6, purchaseWindowDays: 45 })?.values).toEqual({ days: 45, limit: 6 });
+  });
+
+  it.each(["en", "th", "vi"] as const)("fills both numbers in %s, with no placeholder left", (locale) => {
+    const item = windowItem({ friendPurchaseLimit: 6, purchaseWindowDays: 45 });
+    const text = translateCopy(item?.answer ?? "", locale, item?.values);
+    expect(text).toContain("45");
+    expect(text).toContain("6");
+    expect(text).not.toMatch(/[{}]/);
+    if (locale !== "en") expect(text).not.toBe(translateCopy(item?.answer ?? "", "en", item?.values));
   });
 });

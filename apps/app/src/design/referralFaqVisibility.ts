@@ -1,3 +1,6 @@
+import type { CopyValues } from "@mobile/i18n/messages";
+import { REFERRAL_BONUS_FRIEND_PURCHASE_LIMIT, REFERRAL_PURCHASE_WINDOW_DAYS } from "@mobile/referral/referralRewardCards";
+
 import { webReferralPage } from "./webDesignParity";
 
 /*
@@ -27,7 +30,15 @@ export const REWARD_PRESUPPOSING_FAQ_QUESTIONS: ReadonlyArray<string> = [
 type ReferralFaqItem = {
   readonly question: string;
   readonly answer: string;
+  readonly values?: CopyValues;
 };
+
+/**
+ * The answer that quotes the purchase ceiling and the friend's window (#2598).
+ * Both are admin settings, so the answer is a template and the numbers are
+ * filled in after the catalogue lookup, from the same read the reward card uses.
+ */
+export const REFERRAL_FRIEND_WINDOW_QUESTION = "How long does my friend have to shop?";
 
 /** The one answer whose facts change under the approved rules (#2586). */
 export const REFERRAL_V2_WHEN_PAID_QUESTION = "When do I get paid?";
@@ -39,19 +50,33 @@ export const REFERRAL_V2_WHEN_PAID_QUESTION = "When do I get paid?";
  * keeps the v1 answer. Optional, so callers without quest rows get v1.
  */
 export function referralFaqItems(
-  options: { referralRules?: "v2" | null } = {},
+  options: {
+    referralRules?: "v2" | null;
+    /** The live purchase ceiling; the shipped default when absent. */
+    friendPurchaseLimit?: number;
+    /** The live window for a newly referred friend; the shipped default when absent. */
+    purchaseWindowDays?: number;
+  } = {},
 ): readonly ReferralFaqItem[] {
   const v2 = options.referralRules === "v2";
+  const values = {
+    days: options.purchaseWindowDays ?? REFERRAL_PURCHASE_WINDOW_DAYS,
+    limit: options.friendPurchaseLimit ?? REFERRAL_BONUS_FRIEND_PURCHASE_LIMIT,
+  };
   return webReferralPage.faq.items
     .filter(
       (item) => !REWARD_PRESUPPOSING_FAQ_QUESTIONS.includes(item.question),
     )
-    .map((item) =>
-      v2 && item.question === REFERRAL_V2_WHEN_PAID_QUESTION
-        ? {
-            question: item.question,
-            answer: webReferralPage.faq.whenPaidAnswerV2,
-          }
-        : item,
-    );
+    .map((item) => {
+      if (v2 && item.question === REFERRAL_V2_WHEN_PAID_QUESTION) {
+        return {
+          question: item.question,
+          answer: webReferralPage.faq.whenPaidAnswerV2,
+        };
+      }
+      if (item.question === REFERRAL_FRIEND_WINDOW_QUESTION) {
+        return { ...item, values };
+      }
+      return item;
+    });
 }

@@ -1190,7 +1190,7 @@
   "referralFaqWhenPaidA": "Thưởng tiền mặt của bạn đến sau khi hoàn tiền của bạn bè được duyệt, không bao giờ sớm hơn — cửa hàng xác nhận đơn hàng với chúng tôi trước, thường mất vài tuần. Điểm nhiệm vụ thì khác: nửa đầu đến ngay khi bạn bè tạo tài khoản.",
   "referralFaqWhenPaidAV2": "Thưởng tiền mặt của bạn đến sau khi hoàn tiền của bạn bè được duyệt, không bao giờ sớm hơn — cửa hàng xác nhận đơn hàng với chúng tôi trước, thường mất vài tuần. Điểm nhiệm vụ thì khác: nửa đầu đến khi bạn bè tham gia và xác minh số điện thoại.",
   "referralFaqFriendWindowQ": "Bạn tôi có bao lâu để mua sắm?",
-  "referralFaqFriendWindowA": "Với điểm nhiệm vụ, bạn bè có 90 ngày kể từ khi đăng ký để mua lần đầu. Thưởng tiền mặt không có hạn chót — nó áp dụng cho 10 đơn hàng được duyệt đầu tiên của họ, bất kể khi nào.",
+  "referralFaqFriendWindowA": "Với điểm nhiệm vụ, bạn bè có {days} ngày kể từ khi đăng ký để mua lần đầu. Thưởng tiền mặt không có hạn chót — nó áp dụng cho {limit} đơn hàng được duyệt đầu tiên của họ, bất kể khi nào.",
   "referralStepEarnCash": "Bạn nhận tiền mặt mỗi lần họ mua sắm.",
   "referralStepsAlt": "Từng bước: Chia sẻ với bạn bè và nhận thưởng. Sao chép liên kết giới thiệu riêng của bạn. Chia sẻ với bạn bè qua trò chuyện, email hoặc mạng xã hội. Bạn nhận tiền mặt mỗi lần họ mua sắm.",
   "referralHeroAlt": "Mời bạn bè đến GOGOCASH và nhận tiền mặt khi họ mua sắm. Chia sẻ liên kết hoặc mã giới thiệu của bạn bên dưới.",

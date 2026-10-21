@@ -83,7 +83,7 @@ export function FaqsGuide(props: FaqsGuideProps) {
     const key = `${groupId}:${item.question}`;
     return (
       <QuestionRow
-        answer={tc(item.answer)}
+        answer={tc(item.answer, item.values)}
         key={key}
         label={label}
         last={last}

@@ -26,6 +26,7 @@ import {
   resolveMarketLiveFeature,
   useSessionAppChrome,
 } from "@mobile/navigation/appChrome";
+import { useReferralProgramme } from "@mobile/api/referralProgramme";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { FaqsGuideRoute } from "@mobile/screens/guide/faqs/FaqsGuideRoute";
 import { useQuestTaskRows } from "@mobile/quest/questTaskResource";
@@ -60,7 +61,11 @@ export function CustomerFaqsScreen() {
   // #2586 — the referral payout answer follows the rules the server runs, read
   // through the same gate as the Referral screen's points card.
   const referralRules = liveReferralRules(useQuestTaskRows().rows);
+  // #2598 — the window answer quotes the live ceiling and window.
+  const programme = useReferralProgramme();
   const groups = customerFaqGroups({
+    friendPurchaseLimit: programme?.maxConversions,
+    purchaseWindowDays: programme?.windowDays,
     referralLive: resolveMarketLiveFeature(chrome.features.referral, true),
     referralRules,
   });

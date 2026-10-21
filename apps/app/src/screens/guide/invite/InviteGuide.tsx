@@ -3,6 +3,7 @@ import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { ReferralInviteRow } from "@mobile/api/referralMapper";
+import type { CustomerFaqItem } from "@mobile/components/CustomerFaqAccordion";
 import { GuideButton, GuideRoundButton } from "@mobile/design/guide/GuideControls";
 import { GuideGradientFill } from "@mobile/design/guide/GuideGradient";
 import { GText } from "@mobile/design/guide/GuideText";
@@ -37,7 +38,7 @@ export type InviteGuideProps = {
   friends: readonly ReferralInviteRow[] | null;
   /** The list's own loading or error card, shown in its place. */
   friendsState: ReactNode | null;
-  faqItems: ReadonlyArray<{ question: string; answer: string }>;
+  faqItems: ReadonlyArray<CustomerFaqItem>;
   onCopyCode(): Promise<boolean>;
   onCopyLink(): Promise<boolean>;
   onShare(): Promise<InviteShareOutcome>;

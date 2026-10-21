@@ -78,7 +78,13 @@ export type CustomerFaqGroup = {
  * omitted, the referral group keeps the v1 answers.
  */
 export function customerFaqGroups(
-  options: { referralLive?: boolean; referralRules?: "v2" | null } = {},
+  options: {
+    referralLive?: boolean;
+    referralRules?: "v2" | null;
+    /** The live referral ceiling and window (#2598); shipped defaults when absent. */
+    friendPurchaseLimit?: number;
+    purchaseWindowDays?: number;
+  } = {},
 ): readonly CustomerFaqGroup[] {
   const { referralLive = true, referralRules = null } = options;
   const groups: CustomerFaqGroup[] = [
@@ -95,7 +101,11 @@ export function customerFaqGroups(
     groups.push({
       heading: webReferralPage.faq.title,
       id: "referral",
-      items: referralFaqItems({ referralRules }),
+      items: referralFaqItems({
+        friendPurchaseLimit: options.friendPurchaseLimit,
+        purchaseWindowDays: options.purchaseWindowDays,
+        referralRules,
+      }),
       subLabel: webReferralPage.faq.title,
     });
   }

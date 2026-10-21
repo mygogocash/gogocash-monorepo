@@ -232,7 +232,7 @@ export function CustomerReferralScreen() {
           report. Same route the missing-orders claim takes from its own host
           page. */}
       <ShortcutCardGroup cards={["withdraw", "missingInvite"]} />
-      <ReferralFaqsSection />
+      <ReferralFaqsSection programme={programme} />
     </ProfileSubPageFrame>
   );
 }
@@ -1072,7 +1072,7 @@ function ReferralStepsSection() {
   );
 }
 
-function ReferralFaqsSection() {
+function ReferralFaqsSection({ programme }: { programme: ReferralProgramme | undefined }) {
   const styles = useThemedStyles(createReferralScreenStyles);
   const tc = useCopy();
   // #2586 — same quest rows (react-query dedupes the GET) and the same gate the
@@ -1085,7 +1085,13 @@ function ReferralFaqsSection() {
           drops them in every build, since there is no longer a state in which
           they would be true. Two answers written for the rules we actually run
           took their place, and Tracking Disclaimers always shows. */}
-      <CustomerFaqAccordion items={referralFaqItems({ referralRules })} />
+      <CustomerFaqAccordion
+        items={referralFaqItems({
+          friendPurchaseLimit: programme?.maxConversions,
+          purchaseWindowDays: programme?.windowDays,
+          referralRules,
+        })}
+      />
     </View>
   );
 }

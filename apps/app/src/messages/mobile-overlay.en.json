@@ -1278,7 +1278,7 @@
   "referralFaqWhenPaidA": "Your cash bonus arrives after your friend's cashback is approved, never before — the shop confirms the purchase with us first, which usually takes a few weeks. Quest points are different: the sign-up half lands as soon as your friend creates an account.",
   "referralFaqWhenPaidAV2": "Your cash bonus arrives after your friend's cashback is approved, never before — the shop confirms the purchase with us first, which usually takes a few weeks. Quest points are different: the sign-up half lands once your friend joins and verifies their phone.",
   "referralFaqFriendWindowQ": "How long does my friend have to shop?",
-  "referralFaqFriendWindowA": "Quest points give your friend 90 days from signing up to make their first purchase. The cash bonus has no deadline — it pays on each of their first 10 approved purchases, whenever those happen.",
+  "referralFaqFriendWindowA": "Quest points give your friend {days} days from signing up to make their first purchase. The cash bonus has no deadline — it pays on each of their first {limit} approved purchases, whenever those happen.",
   "referralStepEarnCash": "You earn cash each time they shop.",
   "referralStepsAlt": "Step-by-Step: Share with Friends and Get Rewards. Copy your unique referral link. Share it with your friends via chat, email, or social media. You earn cash each time they shop.",
   "referralHeroAlt": "Invite friends to GOGOCASH and earn cash when they shop. Share your link or referral code below.",

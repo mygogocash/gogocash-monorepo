@@ -6,6 +6,7 @@ import {
   CircleHelp as HelpIcon,
 } from "@mobile/theme/icons";
 import { Text } from "@mobile/theme/AppText";
+import type { CopyValues } from "@mobile/i18n/messages";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { minimumTapTargetStyle, TAP_TARGET_HIT_SLOP } from "@mobile/theme/tapTarget";
@@ -28,6 +29,8 @@ import { typography } from "@mobile/theme/tokens";
 export type CustomerFaqItem = {
   readonly answer: string;
   readonly question: string;
+  /** Numbers for the answer's {placeholders}, filled in after the catalogue lookup. */
+  readonly values?: CopyValues;
 };
 
 export function CustomerFaqAccordion({ items }: { items: readonly CustomerFaqItem[] }) {
@@ -75,7 +78,7 @@ function FaqRow({
   onToggle: () => void;
   open: boolean;
   styles: ReturnType<typeof createCustomerFaqAccordionStyles>;
-  tc: (s: string) => string;
+  tc: (s: string, values?: CopyValues) => string;
 }) {
   const reduceMotion = useReducedMotion();
   const progress = useRef(new Animated.Value(open ? 1 : 0)).current;
@@ -145,7 +148,7 @@ function FaqRow({
       </Pressable>
       {answerVisible ? (
         <Animated.View style={{ opacity: progress, transform: [{ translateY: answerSlide }] }}>
-          <Text style={styles.faqAnswer}>{tc(item.answer)}</Text>
+          <Text style={styles.faqAnswer}>{tc(item.answer, item.values)}</Text>
         </Animated.View>
       ) : null}
     </View>
